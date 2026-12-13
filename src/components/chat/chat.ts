@@ -132,7 +132,6 @@ export default class Chat extends EventListenerBase<{
   private setPeerPromiseOpens: boolean;
   private setPeerPromiseChangesSearch: boolean;
   private jumpAfterOpening: ChatSetPeerOptions;
-  /** the opening or the jump Bubble Mode switched during, to render the chat anew after (`updateBubbleless`) */
   private bubblelessAfterSetPeer: Promise<void>;
   public peerChanged: boolean;
 
@@ -172,31 +171,20 @@ export default class Chat extends EventListenerBase<{
   public isPremiumRequired: boolean;
   public isMonoforum: boolean;
   public isBotforum: boolean;
-  /** A bot that runs on the user's own AI provider key (`isAgentBotPeer`): its chat is bubble-free, its scheduled too */
   public isAgentPeer: boolean;
-  /** The conversation with such a bot itself (`ChatType.Chat`): the agent composer, and the room left for its answers */
   public isAgent: boolean;
-  /**
-   * Messages without bubbles (`isBubblelessChat`): decided as the chat opens and kept until the next peer change or
-   * Bubble Mode switch (`updateBubbleless`), so that every message of one rendering agrees
-   */
+  /** Snapshot the mode for the whole render so messages agree even if the setting changes mid-open. */
   public isBubbleless: boolean;
   public canManageDirectMessages: boolean;
   public canManageBotforumTopics: boolean;
   public isTemporaryThread: boolean;
   public noInput: boolean;
-  /** opened from a post in News: the top bar shows its back arrow, which returns there */
   public fromNews: boolean;
   /**
-   * A recommended post of News opened here, as the iOS client's visit: while it lasts, the channel's posts are read with
-   * the recommendation — the post opened as `opened`, the others as `neighbour` (`ChatBubbles`' read metrics). Another
-   * way into the chat ends it, and so does a return after 5 minutes away
+   * Attribute reads to the recommendation that opened the channel: `opened` for that post, `neighbour` for the
+   * others.
    */
   public newsVisit: ChatNewsVisit;
-  /**
-   * Where the chat's bubbles are drawn into a list of another's (News's feed: `ChatType.News`), what scrolls that list to
-   * an element of a bubble (a rich message's anchor): set by the list's owner
-   */
   public scrollHostTo: (element: HTMLElement) => void;
 
   public starsAmount: number | undefined;
@@ -288,7 +276,6 @@ export default class Chat extends EventListenerBase<{
       this.appConfig = useAppConfig();
       this.fullPeer = createMemo(() => useFullPeer(this.peerIdSignal[0]())());
       createEffect(on(useTopbarBarsHeight(), (height) => this.updateTopRoom(this.pinnedFloatingHeightPx, height)));
-      // * Bubble Mode switched in the settings: an open chat is rendered again in its new look
       createEffect(on(() => this.appSettings.bubbleMode, () => this.updateBubbleless(), {defer: true}));
     });
   }
@@ -324,7 +311,6 @@ export default class Chat extends EventListenerBase<{
     const delta = surplus - this.chatInputSurplusPx;
     if(!delta) return;
     this.chatInputSurplusPx = surplus;
-    // * as it is once laid out: the composer back meanwhile may have changed it (a reply's helper)
     this.moveBottomRoom('panel', delta, '--chat-input-height-surplus', () => this.chatInputSurplusPx, duration);
   }
 
@@ -333,7 +319,6 @@ export default class Chat extends EventListenerBase<{
     if(this.chatInputSurplusPx === surplus) return;
     this.preservePaddingScroll();
     this.chatInputSurplusPx = surplus;
-    // * the paddings first: what they measure (an agent's answer room) is read before anything is written
     this.recomputePaddings();
     this.setChatInputRuleProperty('--chat-input-height-surplus', surplus);
   }
@@ -356,7 +341,6 @@ export default class Chat extends EventListenerBase<{
     return px;
   }
 
-  // The room under an agent question absorbs changes in the bottom padding, so the list can stay in place.
   private moveBottomRoom(kind: keyof Chat['bottomRoomFinish'], delta: number, property: string, value: () => number, duration?: number) {
     const bubbles = this.bubbles;
     const scrollable = bubbles?.scrollable;
@@ -370,6 +354,7 @@ export default class Chat extends EventListenerBase<{
       if(atEnd) scrollable.setScrollPositionSilently(position + delta + roomChange);
     };
 
+    // The answer spacer absorbs the padding change. Translating the list would displace the question.
     if(!duration || !liteMode.isAvailable('motion') || bubbles?.hasAgentAnswerRoom()) {
       commit();
       return;
@@ -496,11 +481,7 @@ export default class Chat extends EventListenerBase<{
     this.preservePaddingScrollAbort?.();
   }
 
-  /**
-   * @param instant the room under the history changes without its transition: what goes with it moves the list
-   * itself (`setChatInputKeyboardHeight`)
-   * @returns by how much the room under an agent's question changed with it (`ChatBubbles.followChatPadding`)
-   */
+  /** Returns the change in the agent answer spacer, not the change in padding. */
   public recomputePaddings(instant?: boolean) {
     const rem = 16;
     // the preview shows no floating-plate buffers, nor do handhelds: spacers collapse to match (kept in sync by the 'changeScreen' listener)
@@ -514,7 +495,6 @@ export default class Chat extends EventListenerBase<{
     const changed = bottomChanged || top !== this.chatPaddingTop[0]();
     this.chatPaddingTop[1](top);
     this.chatPaddingBottom[1](bottom);
-    // * measured before the writes below; only a chat with the room reads anything
     const roomChange = changed && this.bubbles?.followChatPadding(bottomChanged && !instant) || 0;
     this.setChatInputRuleProperty('--bubbles-padding-height', top + bottom);
     if(this.bubbles?.paddingTop) this.bubbles.paddingTop.style.height = top + 'px';
@@ -595,8 +575,6 @@ export default class Chat extends EventListenerBase<{
 
     return this.appImManager.appChatBackground.setBackground({
       theme: this.currentTheme,
-      // * a bubble-free chat stands on a plain page instead of its wallpaper, of the colour of the theme it is in (the
-      // * empty column, with no chat in it, has the wallpaper again)
       wallPaper: this.hasBubblelessPage ? getBubblelessWallPaper(this.container) : this.currentWallPaper,
       resolveWallPaper: this.hasBubblelessPage ? () => getBubblelessWallPaper(this.container) : undefined,
       transition: finalTransition,
@@ -779,8 +757,6 @@ export default class Chat extends EventListenerBase<{
 
     this.bubblesViewport = document.createElement('div');
     this.bubblesViewport.classList.add('bubbles-viewport', 'disable-hover');
-    // * the bubbles run on under the topbar and the input: their media open from what is seen between them. Only theirs:
-    // * the chat's panels (stickers, emoji, GIFs) scroll in areas of their own
     setMediaSourceViewport(this.bubbles.scrollable.container, () => this.bubblesViewport.getBoundingClientRect());
 
     this.container.append(this.topbar.container, this.bubbles.container, this.bubblesViewport, this.input.chatInput);
@@ -801,7 +777,7 @@ export default class Chat extends EventListenerBase<{
         if(
           dialog.peerId === this.peerId &&
           (isDialog(dialog) || this.threadId === getDialogKey(dialog)) &&
-          // * a channel taken out of Chats into News is still joined for News: it only left the chat list
+          // A channel moved to News leaves the chat list but remains followed.
           !isChannelInNews(this.peer as MTChat.channel)
         ) {
           this.appImManager.setPeer({isDeleting: true});
@@ -836,7 +812,7 @@ export default class Chat extends EventListenerBase<{
       }
     };
 
-    // * for the composer, and an attachment popup over it: News's drawing chat has neither, and the popup is another chat's
+    // A popup over the feed belongs to another chat.
     if(this.type !== ChatType.News) {
       this.bubbles.listenerSetter.add(rootScope)('chat_update', onChatOrFullUpdate);
       this.bubbles.listenerSetter.add(rootScope)('chat_full_update', onChatOrFullUpdate);
@@ -879,7 +855,6 @@ export default class Chat extends EventListenerBase<{
       }
     };
 
-    // * News's drawing chat is never the chat shown: its animations are the feed's, which holds and lets them go itself
     if(this.type !== ChatType.News) {
       this.bubbles.listenerSetter.add(this.appImManager)('chat_changing', ({to}) => {
         freezeObservers(to !== this);
@@ -1033,15 +1008,10 @@ export default class Chat extends EventListenerBase<{
     else this.searchSignal?.(undefined);
   }
 
-  /**
-   * The chat pins a background of its own (a theme, a wallpaper, or the plain page of a bubble-free chat): a theme switch
-   * leaves it to the chat to re-publish its own variant
-   */
   public get ownsBackground() {
     return !!(this.currentTheme || this.currentWallPaper || this.hasBubblelessPage);
   }
 
-  /** The chat stands on the plain page of a chat without bubbles, not on a wallpaper */
   public get hasBubblelessPage() {
     return !!(this.peerId && this.isBubbleless);
   }
@@ -1055,10 +1025,8 @@ export default class Chat extends EventListenerBase<{
   }
 
   /**
-   * Bubble Mode switched while the chat is open: the look changes the names, the avatars and the times every
-   * message has, so the messages are rendered again rather than restyled. While the chat is opening, or going to a
-   * message, it is rendered anew once it is there: taken over, the opening would leave its other parts (the topbar, the
-   * input) unfinished, and a jump would land where the chat was read before it
+   * Bubble Mode changes the markup. Interrupting `setPeer` to rebuild it can leave the top bar and composer
+   * unfinished or lose a pending jump.
    */
   public updateBubbleless() {
     if(!this.peerId || this.isBubbleless === undefined) {
@@ -1069,8 +1037,6 @@ export default class Chat extends EventListenerBase<{
     if(settling) {
       if(this.bubblelessAfterSetPeer !== settling) {
         this.bubblelessAfterSetPeer = settling;
-        // * settled, it is no longer the chat's (`setPeer`): a next one on its way is waited for in its turn. A chat
-        // * destroyed meanwhile (an account switched) has nothing left to change
         const middleware = this.destroyMiddlewareHelper.get();
         settling.then(() => {
           if(!middleware() || this.bubblelessAfterSetPeer !== settling) return;
@@ -1087,8 +1053,6 @@ export default class Chat extends EventListenerBase<{
       return;
     }
 
-    // * on the messages being read, not the latest page: where they stand before the look changes (none at the end,
-    // * where it stays)
     const position = this.bubbles.getScrollPosition();
     this.isBubbleless = isBubbleless;
     if(this.container) {
@@ -1107,7 +1071,6 @@ export default class Chat extends EventListenerBase<{
   public async onChangePeer(options: ChatSetPeerOptions, m: ReturnType<typeof middlewarePromise>) {
     const {peerId, threadId} = options;
 
-    // * the search of the chat on screen: News's drawing chat, on no screen, leaves it open
     if(!this.excludeParts.elements && this.type !== ChatType.News) {
       const searchTab = hotReloadGuard.appSidebarRight.getTab(hotReloadGuard.tabs.AppPrivateSearchTab);
       searchTab?.close();
@@ -1261,15 +1224,12 @@ export default class Chat extends EventListenerBase<{
     }
 
     const samePeer = this.appImManager.isSamePeer(this, options);
-    // * the chat opened again from News, or by a way that says it is no visit (`newsVisit` given, as nothing): its visit
-    // * is that one's now. A move inside the chat says nothing of it, and the visit goes on
     if(samePeer && options.hasOwnProperty('newsVisit')) {
       this.newsVisit = options.newsVisit;
     }
 
     let takesOverSearchChange = false;
     if(!samePeer) {
-      // * News's drawing chat is no chat on screen: nothing follows its peer
       if(this.type !== ChatType.News) this.appImManager.dispatchEvent('peer_changing', this);
       this.peerIdSignal[1](this.peerId = peerId || NULL_PEER_ID);
       this.threadId = threadId;
@@ -1548,7 +1508,7 @@ export default class Chat extends EventListenerBase<{
   }
 
   public getMessageByPeer(peerId: PeerId, mid: number) {
-    // * a search's, and News's — whose chat draws every channel's posts — are of the peer they are of, not of the chat's
+    // Search and News can render messages from other peers with the same mid.
     if(!this.query && this.type !== ChatType.News) {
       return this.getMessage(mid);
     }
@@ -1673,9 +1633,8 @@ export default class Chat extends EventListenerBase<{
   }
 
   public isOurMessage(message: Message.message | Message.messageService) {
-    // a welcome message is shown the way a new member receives it, as Android does: incoming,
-    // from whoever it is from — and with no read state, it is delivered to nobody yet. And so is a post in News, the
-    // user's own channel's too: the feed has no side of its own
+    // Android previews welcome messages as the recipient would see them. News also shows own channel posts as
+    // incoming.
     if((message as Message.message).pFlags?.welcome_template || this.type === ChatType.News) {
       return false;
     }

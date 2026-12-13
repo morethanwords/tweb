@@ -197,7 +197,6 @@ describe('peer message language accounting', () => {
     expect(mocks.detectLanguage).not.toHaveBeenCalled();
   });
 
-  // * a post News got before the tab's copy of its message came is told by the message given, not dropped
   test('a message given that the tab has no copy of yet is told by itself; a stale copy still wins', async() => {
     const peerId = 711 as PeerId;
     await processMessageForTranslation(peerId, 1, message(peerId, 1, 'fr post'));
@@ -216,7 +215,6 @@ describe('peer message language accounting', () => {
     mocks.dispatch('news_posts_deleted', {peerId, mids: [1]});
     expect(getMessageLanguage(peerId, 1)).toBeUndefined();
 
-    // * or as a reading of the channel's posts finds it gone
     await processMessageForTranslation(peerId, 2, message(peerId, 2, 'fr post'));
     mocks.dispatch('news_posts_reread', {peerId, posts: [], gone: [2]});
     expect(getMessageLanguage(peerId, 2)).toBeUndefined();

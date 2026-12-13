@@ -24,10 +24,6 @@ export default function getDoNotTranslateLanguages(picked: TranslatableLanguageI
   return languages;
 }
 
-/**
- * The list as a row shows it beside its title (Settings → Language, News's settings): the languages' names while there
- * are one or two, how many past that
- */
 export function wrapDoNotTranslateLanguages(languages: TranslatableLanguageISO[]): (string | Node)[] | HTMLElement {
   return languages.length < 3 ?
     join(languages.map((lang) => i18n(`Language.${lang}`)), false) :

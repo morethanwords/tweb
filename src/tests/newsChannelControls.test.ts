@@ -3,11 +3,6 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {CLICK_EVENT_NAME, simulateClickEvent} from '@helpers/dom/clickEvent';
 import pause from '@helpers/schedulers/pause';
 
-// The plate of a channel of News, as the iOS client has it: "Add to News" joins it for News alone and says "Added to
-// News" at once, in a toast too; "Remove from Chats" shows the channel left at once and leaves it once its toast has
-// gone without an Undo.
-
-// * what the plate's menus and leaving would bring in is not what is looked at here
 vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@components/buttonMenuToggle', () => ({default: vi.fn()}));
 vi.mock('@components/news/newspaperIcon', () => ({newspaperMenuIcon: vi.fn()}));
@@ -27,7 +22,6 @@ function setup(start: {inNews: boolean, left: boolean} = {inNews: false, left: t
   const state = {...start};
   vi.mocked(isChannelInNews).mockImplementation(() => state.inNews);
   vi.mocked(toast).mockReset();
-  // * joined for News alone: the server keeps it left, and in News
   vi.mocked(joinChat).mockReset().mockImplementation(async({forNews}) => {
     if(forNews) state.inNews = true;
     else state.left = false;
@@ -68,7 +62,6 @@ function setup(start: {inNews: boolean, left: boolean} = {inNews: false, left: t
 
   const [add, news, chats] = controls.buttons;
   const shown = () => controls.buttons.filter((button) => !button.classList.contains('hide'));
-  // * the toast's content, and what closing it does
   const lastToast = () => {
     const calls = vi.mocked(toast).mock.calls;
     return calls[calls.length - 1] as [HTMLElement, (() => void)?, number?];
@@ -77,7 +70,6 @@ function setup(start: {inNews: boolean, left: boolean} = {inNews: false, left: t
 }
 
 describe('the plate of a channel of News', () => {
-  // * jsdom has no animations; the buttons here are not in the document, so none would run
   beforeEach(() => {
     (Element.prototype as any).getAnimations = (): Animation[] => [];
   });
@@ -135,7 +127,6 @@ describe('the plate of a channel of News', () => {
     (controls as any).removeFromChats(PEER_ID);
     await vi.waitFor(() => expect(toast).toHaveBeenCalled());
     const [, onClose] = lastToast();
-    // * the toast as it is: a press anywhere closes it, and goes no further
     const closeToast = (e: Event) => {
       e.stopPropagation();
       onClose();
@@ -205,7 +196,6 @@ describe('the plate of a channel of News', () => {
     content.querySelector('a').dispatchEvent(new MouseEvent('click', {bubbles: true}));
     expect(shown()).toEqual([chats]);
 
-    // * the toast closing after the Undo makes no leave
     onClose();
     await Promise.resolve();
     expect(managers.appChatsManager.leaveChannelFromChats).not.toHaveBeenCalled();

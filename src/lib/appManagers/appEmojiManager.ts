@@ -309,10 +309,8 @@ export class AppEmojiManager extends AppManager {
   }
 
   /**
-   * Documents of custom emoji asked for with every other caller's of the same moment (`getCustomEmojiDocument`), a
-   * hundred to a request, rather than in a request of their own: what draws many texts at once (a feed of a hundred
-   * cards, each its own renderer) asks the server once, not once a text, which it answers with FLOOD_WAIT. One the
-   * server does not give is `undefined`
+   * Batch across renderers to avoid FLOOD_WAIT when a page requests emoji for many cards at once. Missing
+   * documents yield `undefined`.
    */
   public getCustomEmojiDocumentsTogether(docIds: DocId[]) {
     return Promise.all(docIds.map((docId) => this.getCustomEmojiDocument(docId)));

@@ -59,7 +59,7 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
   position?: (e: ContextMenuEvent, element: HTMLElement, target: HTMLElement) => void,
   reopenOnTrigger?: boolean,
   cancelOnOpenFalse?: boolean,
-  /** what opened the menu, which the focus goes back to as it closes, where that is not the element it was found for */
+  /** Focus may need to return to a different element than the menu target. */
   getTrigger?: (e: ContextMenuEvent, target: HTMLElement) => HTMLElement
 }) {
   attachListenerSetter ??= new ListenerSetter();

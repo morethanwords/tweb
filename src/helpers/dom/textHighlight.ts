@@ -93,7 +93,6 @@ const TEXT_STANDING_SELECTOR = '[data-sticker-emoji], img[alt]:not([alt=""])';
 /** icons are text glyphs in a private-use range — never part of the searchable text */
 const DEFAULT_SKIP = `.tgico, .${OVERLAY_CLASS}`;
 
-/** What a word is made of, for a regular expression's character class: letters, digits and the marks combining with them. */
 export const WORD_CHARACTER = '\\p{L}\\p{N}\\p{M}';
 const WORD_START = `(?<![${WORD_CHARACTER}])`;
 

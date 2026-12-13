@@ -365,7 +365,6 @@ export class AppSidebarLeft extends SidebarSlider {
       appDialogsManager.resizeStoriesList?.();
     };
 
-    // * News right after the search, before the emoji status and the lock
     this.inputSearch.container.after(newsToggle);
 
     const toggleRightButtons = (isPremium: boolean, isUsingPasscode: boolean) => {
@@ -684,13 +683,7 @@ export class AppSidebarLeft extends SidebarSlider {
     });
   }
 
-  /**
-   * News, in the empty chat column (the main menu, the newspaper beside the search): from a chat, every chat is closed
-   * first — one opened over another (a discussion, a thread), then the one under it
-   */
   private async openNews(session = getAccountSession()) {
-    // * asked in one account: a switch to another meanwhile opens nothing there
-    // * News gone meanwhile (a menu open since): the chats are left as they are
     if(isSessionLeaving(session) || !isNewsAvailable()) return;
     const wasOpen = isNewsOpen();
     for(let left = appImManager.chats.length; left && appImManager.chat?.peerId; --left) {
@@ -700,7 +693,6 @@ export class AppSidebarLeft extends SidebarSlider {
 
     if(isNewsAvailable() && !isSessionLeaving(session)) {
       setNewsOpen(true);
-      // * open already, under the phone's chat list (a chat left by its Back stays behind it): its column comes again
       if(wasOpen && mediaSizes.isMobile) appImManager.selectTab(APP_TABS.CHAT);
     }
   }
@@ -766,11 +758,9 @@ export class AppSidebarLeft extends SidebarSlider {
       },
       separator: true
     }, btnArchive, {
-      // * News opens in the empty chat column, which only the wide layout has
       iconElement: newspaperMenuIcon(),
       text: 'News',
       onClick: () => {
-        // * the account it was asked in, taken now: the menu closes first
         const session = getAccountSession();
         setTimeout(() => this.openNews(session), 0);
       },

@@ -1,9 +1,5 @@
 @use "../../scss/mixins" as *;
 
-// The plate's centre for a channel of News: what it says between its icons, as one line — a box of its own, which
-// the button centres; set on a line of text, the icon's baseline would put it off the middle. The press is the
-// button's alone: a menu opens only on a click that ends where it started (`hasMouseMovedSinceDown`), and the
-// ripple a press draws over what it says would take the release from it.
 .content {
   display: flex;
   align-items: center;
@@ -24,7 +20,6 @@
   font-size: 1.25rem;
 }
 
-// the menu's mark, after what it says
 .chevron {
   flex: 0 0 auto;
   font-size: 1.125rem;

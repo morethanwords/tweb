@@ -960,7 +960,7 @@ export default class AppMediaViewerBase<
     }
   }
 
-  /** The queue a download goes in: the open chat's; none drawn yet (opened from News before any chat), the default one */
+  /** News can open the viewer before any chat has created a download queue. */
   protected getDownloadQueueId() {
     return hotReloadGuard.appImManager.chat?.bubbles?.lazyLoadQueue?.queueId;
   }
@@ -1256,8 +1256,6 @@ export default class AppMediaViewerBase<
     const delay = animationLevel === 2 ?
       (wasActive ? MOVE_TRANSITION_TIME : OPEN_TRANSITION_TIME) :
       (animationLevel && !wasActive ? OPEN_TRANSITION_TIME : 0);
-    // * so does it from a source no longer on the page (drawn anew meanwhile: an edited post), which it has nowhere to
-    // * close into
     if(closing && (animationLevel === 1 || !target?.isConnected)) {
       target = undefined;
     }
@@ -1297,9 +1295,6 @@ export default class AppMediaViewerBase<
     if(target === this.content.media) {
       needOpacity = true;
     } else if(!target.classList.contains('profile-avatars-avatar')) {
-      // A scrollable may run on under what stands over it (a chat's bubbles under the topbar and
-      // the input, News's feed under its header): the source is measured against the part of it
-      // that is seen (`setMediaSourceViewport`).
       const sourceClip = getMediaSourceClip(realParent, rect);
       overflowElement = sourceClip.overflowElement;
 
@@ -1412,8 +1407,7 @@ export default class AppMediaViewerBase<
     const wrapper = mover.parentElement;
     if(useClipPath) {
       if(closing && !wrapper.style.clipPath) {
-        // can interpolate instead of switching none -> inset() discretely - and a fade
-        // of the source's top gone above the screen, to come down from there.
+        // Start with an empty inset: CSS cannot interpolate from `none` to `inset()`.
         applyWithoutTransition([wrapper], () => setMediaSourceClip(wrapper, NO_MEDIA_VIEWER_CLIP_PATH, viewportFade, true));
       } else if(!closing) {
         wrapper.style.transition = 'none';

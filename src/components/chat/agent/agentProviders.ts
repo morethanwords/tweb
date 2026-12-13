@@ -1,18 +1,10 @@
 import type {AgentProviderId} from '@components/chat/agent/agentOptions';
 
-/**
- * The AI providers an agent runs on, as the iOS build's demo source lists them (`AgentConnectDemoSource`): the
- * server's catalog (`agent.getProviders`) is not on this client's layer yet. The names are brands, never translated.
- */
 export type AgentProvider = {
   id: AgentProviderId,
-  /** What the user knows it by: "Claude" */
   title: string,
-  /** Who makes it: "Anthropic". The key field asks for a key of theirs */
   vendor: string,
-  /** The page of the vendor's console where a key is made */
   keyUrl: string,
-  /** It sells other makers' models (OpenRouter): its rows say so instead of naming itself twice */
   manyModels?: boolean
 };
 

@@ -54,12 +54,9 @@ export type ChatRights = keyof ChatBannedRights['pFlags'] | keyof ChatAdminRight
   'invite_links' | 'create_giveaway' | 'just_admin' | 'toggle_forum';
 
 const TEST_SPONSORED = false;
-/** How long a move made here holds over answers that may have left before it. */
 const MOVE_HOLD_TIME = 15e3;
-/** How long after a chat is first seen an update of it is taken as the one it came with (`isJustSeen`). */
 const JUST_SEEN_TIME = 10e3;
 
-/** A channel whose posts News's Added reads: one joined, or one put into News alone (`in_news`). */
 const isInNewsFeed = (chat: Chat) => chat?._ === 'channel' && !!chat.pFlags.broadcast && (!chat.pFlags.left || !!chat.pFlags.in_news);
 
 export type MySponsoredPeer = Omit<SponsoredPeer, 'peer'> & {peer: PeerId};
@@ -88,19 +85,12 @@ export class AppChatsManager extends AppManager {
   public loaded: Promise<unknown>;
 
   private chats: {[id: ChatId]: Exclude<Chat, Chat.chatEmpty>};
-  // * the chats first seen a moment ago, let go of all together a while after (`isJustSeen`)
   private firstSeen: Map<ChatId, number> = new Map();
-  // * the memberships of moves made here, held a while over older answers (`keepMovedMembership`); `at`: when, by the
-  // * server's clock
   private movedMembership: Map<ChatId, {left: boolean, inNews: boolean, until: number, at: number, confirming?: boolean}> = new Map();
-  // * the channels being moved into News here, till the move is made whole (`editChannelNews`), and whether a record of
-  // * one was read as the move's meanwhile
   private movingToNews = new Map<ChatId, boolean>();
-  // * the chats being saved are of updates (`saveApiChatsOfUpdates`), dated `savingUpdatesDate` where their container is
   private savingUpdates = false;
   private savingUpdatesDate: number;
-  // * A channel's moves between News and Chats — its joins and leaves too — go one after another, whichever view asks:
-  // * one never overtakes another, nor a check it made before it
+  // Serialize moves, joins and leaves per channel across all views, including their preflight reads.
   private moves = new KeyedQueue<ChatId>();
   private firstSeenClear: number;
 
@@ -192,11 +182,6 @@ export class AppChatsManager extends AppManager {
     apiChats.forEach((chat) => this.saveApiChat(chat, override));
   }
 
-  /**
-   * The chats updates bring (pushed, a difference caught up, a change's own answer): the server's newest word, which
-   * a move made here holds no longer against (`keepMovedMembership` is for answers that may have left before it) — but
-   * where their container is dated (`date`, the server's) before the move: that one left before it too
-   */
   public saveApiChatsOfUpdates(apiChats: any[], override?: boolean, date?: number) {
     this.savingUpdates = true;
     this.savingUpdatesDate = date;
@@ -216,9 +201,8 @@ export class AppChatsManager extends AppManager {
       return;
     }
 
-    // * A channel being moved into News here: a record of it left and not said in News yet is of the move — its answer,
-    // * the read confirming it. Published so, it would go as a channel left for good, its dialog and its widgets' storage
-    // * with it, before the move is made whole
+    // A move to News may briefly report `left` without `in_news`. Publishing that as a leave would delete the
+    // dialog and widget storage.
     if(chat._ === 'channel' && this.movingToNews.has(chat.id) && chat.pFlags?.left && !chat.pFlags.in_news) {
       chat.pFlags.in_news = true;
       this.movingToNews.set(chat.id, true);
@@ -339,19 +323,15 @@ export class AppChatsManager extends AppManager {
         (oldChat as Chat.channel).pFlags.scam !== (chat as Chat.channel).pFlags.scam ||
         (oldChat as Chat.channel).pFlags.fake !== (chat as Chat.channel).pFlags.fake;
 
-      // * an answer that left before a move made here (News, Chats) does not take it back; an update is newer than it
-      // * one that says what the move made keeps the hold: an answer that left before the move may still be on its way
-      // * One dated not after the move that says otherwise is held — but the move's date here is when its answer came, not
-      // * when the server made it, and another device may have moved it since: the channel is asked about once the hold
-      // * is over
+      // The hold uses local receipt time, not the server's move time. Recheck after expiry in case an update
+      // from another device fell inside that interval.
       const moved = this.movedMembership.get(chat.id);
-      // * — a difference's chats too, which carry no date and may have been read before the move
+      // Difference responses have no timestamp and may predate the move.
       const olderThanMove = moved && (this.savingUpdatesDate === undefined || this.savingUpdatesDate <= moved.at);
       const agrees = moved && !!(chat as Chat.channel).pFlags.left === moved.left &&
         !!(chat as Chat.channel).pFlags.in_news === moved.inNews;
       if(this.savingUpdates && olderThanMove && !agrees) this.confirmAfterHold(chat.id);
-      // * A newer one that says otherwise (a move on another device) is the membership held from then on, for what is
-      // * left of the hold: an answer that left before both may still come
+      // A newer update replaces the held value but not the deadline: stale responses can still arrive.
       if(moved && Date.now() <= moved.until && this.savingUpdates && !olderThanMove && !agrees) {
         this.movedMembership.set(chat.id, {
           ...moved,
@@ -364,8 +344,6 @@ export class AppChatsManager extends AppManager {
       }
       const changedParticipation = (oldChat as Chat.channel).pFlags.left !== (chat as Chat.channel).pFlags.left;
       const cameToNews = !isInNewsFeed(oldChat) && isInNewsFeed(chat);
-      // * a channel of News alone that an answer says is left (on another device too): no dialog of it goes, which would
-      // * take its widgets' storage
       const leftNewsAlone = this.isNewsOnlyChat(oldChat) && !isInNewsFeed(chat);
 
       const changedProfileSignatures = (oldChat as Chat.channel).pFlags.signature_profiles !== (chat as Chat.channel).pFlags.signature_profiles;
@@ -455,7 +433,6 @@ export class AppChatsManager extends AppManager {
     return this.chats[id];
   }
 
-  /** A channel the server says is private now (`CHANNEL_PRIVATE`): forbidden, as an update of it would make it. */
   public forbidChannel(id: ChatId) {
     const chat = this.getChat(id) as Chat.channel | Chat.channelForbidden;
     if(chat?._ === 'channel') {
@@ -824,19 +801,12 @@ export class AppChatsManager extends AppManager {
     return this.onChatUpdated(chatId, updates, true);
   }
 
-  /**
-   * A channel of News moved into Chats as well (`!news`), or one of Chats taken out of them and kept in News alone: out
-   * of the chat list, its posts in News's Added. What the answer says of the channel's News is made what was asked: an
-   * answer can still say what it was before.
-   */
   public editChannelNews(id: ChatId, news: boolean) {
     return this.moves.run(id, () => this.editChannelNewsNow(id, news));
   }
 
   private async editChannelNewsNow(id: ChatId, news: boolean) {
     this.beginMove(id);
-    // * its records meanwhile are of the move (`saveApiChat`) — where it fails, one read so is read again as the server has
-    // * it (a leave told meanwhile, from another device): the move did not happen
     if(news) this.movingToNews.set(id, false);
     try {
       await this.editChannelNewsMove(id, news);
@@ -856,23 +826,14 @@ export class AppChatsManager extends AppManager {
       news
     });
     this.onChatUpdated(id, updates);
-    // * an answer that does not say the channel moved (it has none of it, or as it was) is not taken for its word:
-    // * the channel is asked about
     const isMoved = () => {
       const chat = this.chats[id] as Chat.channel;
       return chat?._ === 'channel' && (news ? isChannelInNews(chat) : !chat.pFlags.left);
     };
-    // * not said by the channel asked about either (the read failed, or is behind): the server took the move, which is
-    // * made whole here — left for News alone, a member in Chats
     const confirmed = isMoved() || (await this.getChannels([id]).then(isMoved, () => false));
     this.setChannelInNews(id, news, confirmed ? undefined : news);
   }
 
-  /**
-   * A channel put into News: joined for News alone (`for_news`); an answer that says nothing of News yet is told it. A
-   * channel whose guard bot lets members in answers with its window first (`chatInviteJoinWebView`), which the caller
-   * opens: the join is the bot's to decide
-   */
   public addChannelToNews(id: ChatId) {
     return this.moves.run(id, () => this.addChannelToNewsNow(id));
   }
@@ -888,21 +849,15 @@ export class AppChatsManager extends AppManager {
     }
   }
 
-  /**
-   * A channel taken out of News: it is left, and says nothing of News any more, whatever the leave's answer says. What
-   * its widgets kept goes, as a left chat's does: it had no dialog to take it with it
-   */
   public removeChannelFromNews(id: ChatId) {
     return this.moves.run(id, () => this.removeChannelFromNewsNow(id));
   }
 
   private async removeChannelFromNewsNow(id: ChatId) {
-    // * one put into Chats meanwhile is not left: it is in Chats, and so in Added, as it should be
     if(!this.isNewsOnlyChat(await this.readBeforeLeave(id))) {
       return;
     }
 
-    // * one left already (elsewhere) is as good as left here
     await this.leaveChannelNow(id).catch((err: ApiError) => {
       if(err?.type !== 'USER_NOT_PARTICIPANT' && err?.type !== 'CHANNEL_PRIVATE') throw err;
     });
@@ -916,8 +871,6 @@ export class AppChatsManager extends AppManager {
       return;
     }
 
-    // * back in Chats: its chat comes back to the list (out of them, `canSaveDialog` takes it out on the change) — the
-    // * flags may say so already, from an answer that did not bring the dialog
     const peerId = id.toPeerId(true);
     const restoreDialog = () => {
       if(!inNews && this.isInChat(id) && !this.appMessagesManager.getDialogOnly(peerId)) {
@@ -937,7 +890,6 @@ export class AppChatsManager extends AppManager {
     if(left !== undefined) setBooleanFlag(chat.pFlags, 'left', left);
     this.onChatChanged(chat);
     this.rememberMove(id);
-    // * a membership made whole here is told as a saved one's is (its stories go, or come)
     if(wasLeft !== !!chat.pFlags.left) {
       this.rootScope.dispatchEvent('chat_participation', {chatId: id, left: !!chat.pFlags.left});
     }
@@ -949,38 +901,30 @@ export class AppChatsManager extends AppManager {
     restoreDialog();
   }
 
-  /** A channel joined for News alone: no chat of the list, its posts read in News. */
   public isNewsOnly(id: ChatId) {
     return this.isNewsOnlyChat(this.getChat(id));
   }
 
-  // * An answer older than a join here may still say the channel is left: it is asked about again, and only one left
-  // * still has its widgets' storage go. The answer saved puts what it is now back too
+  // Confirm a leave before deleting widget storage. An old response can arrive after a local join.
   private confirmNewsLeft(id: ChatId) {
     const confirm = () => {
       if(!isInNewsFeed(this.chats[id])) {
         this.appWidgetsManager.deletePeerWidgetStorage(id.toPeerId(true));
       }
     };
-    // * one private now (`CHANNEL_PRIVATE`) is as good as left, as a removal from News takes it; any other failure tells
-    // * nothing
     this.getChannels([id]).then(confirm, (err: ApiError) => err?.type === 'CHANNEL_PRIVATE' && confirm());
   }
 
-  /** Whether the chat was first seen a moment ago: by the answer or the updates an update came with. */
   public isJustSeen(id: ChatId) {
     const seen = this.firstSeen.get(id);
     this.firstSeen.delete(id);
     return seen !== undefined && Date.now() - seen < JUST_SEEN_TIME;
   }
 
-  // * a move begun here: what it is answered with is its own, over the hold of the one before
   private beginMove(id: ChatId) {
     this.movedMembership.delete(id);
   }
 
-  // * A move made here (`setChannelInNews`, a join), as it was answered, held a while: an answer that left before it may
-  // * still say what was. One that holds after that is the server's, from another device too
   private rememberMove(id: ChatId) {
     const chat = this.chats[id];
     if(chat?._ !== 'channel') return;
@@ -992,7 +936,6 @@ export class AppChatsManager extends AppManager {
     });
   }
 
-  // * the channel asked about once its hold is over: what the server says then is not held against
   private confirmAfterHold(id: ChatId) {
     const moved = this.movedMembership.get(id);
     if(!moved || moved.confirming) return;
@@ -1003,7 +946,6 @@ export class AppChatsManager extends AppManager {
     }, Math.max(0, moved.until - Date.now()));
   }
 
-  // * the channel asked about, and what it says goes as an update of it would: its dialog comes back to the list, or goes
   private rereadChannel(id: ChatId) {
     this.getChannels([id]).then(() => {
       this.apiUpdatesManager.processLocalUpdate({_: 'updateChannel', channel_id: id});
@@ -1023,7 +965,6 @@ export class AppChatsManager extends AppManager {
     setBooleanFlag(flags, 'in_news', moved.inNews);
   }
 
-  // * joined for News alone: left, and in News. A member whose channel is in News too is in Chats, as any member is
   private isNewsOnlyChat(chat: Chat) {
     return chat?._ === 'channel' && !!chat.pFlags.broadcast && isChannelInNews(chat);
   }
@@ -1032,10 +973,6 @@ export class AppChatsManager extends AppManager {
     return this.moves.run(id, () => this.leaveChannelNow(id));
   }
 
-  /**
-   * A channel taken out of Chats: left — unless it was put into News meanwhile (left already, and in News), which a leave
-   * would take back
-   */
   public leaveChannelFromChats(id: ChatId) {
     return this.moves.run(id, async() => {
       const chat = await this.readBeforeLeave(id);
@@ -1045,9 +982,7 @@ export class AppChatsManager extends AppManager {
     });
   }
 
-  // * The channel as the server has it, read before a leave, which is not taken back: a move on another device meanwhile
-  // * (its update not here yet) is not undone, and where it is not known nothing is left. Its own record decides, not
-  // * the chats kept: an older answer may be saved over them meanwhile
+  // Check the server response itself before leaving. The cache may lag behind a move to News on another device.
   private async readBeforeLeave(id: ChatId) {
     this.beginMove(id);
     const chats = await this.getChannels([id]);
@@ -1055,7 +990,6 @@ export class AppChatsManager extends AppManager {
   }
 
   private leaveChannelNow(id: ChatId) {
-    // * a move of its own: the hold a join here left does not take its answer back
     this.beginMove(id);
     return this.apiManager.invokeApi('channels.leaveChannel', {
       channel: this.getChannelInput(id)
@@ -1081,7 +1015,6 @@ export class AppChatsManager extends AppManager {
     return result.updates;
   }
 
-  /** `forNews`: joined for News alone, out of the chat list (`isNewsOnly`). */
   public joinChannel(id: ChatId, forNews?: boolean) {
     return this.moves.run(id, () => this.joinChannelNow(id, forNews));
   }
@@ -1099,15 +1032,14 @@ export class AppChatsManager extends AppManager {
       }
 
       this.onChatUpdated(id, processed);
-      // * held once the channel says it is joined: an answer without it (`updatesTooLong`) holds nothing yet
       const chat = this.chats[id] as Chat.channel;
       if(chat?._ === 'channel' && (forNews ? !!chat.pFlags.in_news : !chat.pFlags.left)) this.rememberMove(id);
     });
   }
 
   /**
-   * A channel first known by its join (a private invite's): no copy of it before says it changed, so News's Added is
-   * told here that it reads it now
+   * A private invite can be the first sight of a channel, leaving `saveApiChat` no earlier membership to
+   * compare.
    */
   public onChannelFirstJoined(id: ChatId) {
     if(isInNewsFeed(this.chats[id])) {
@@ -1684,7 +1616,6 @@ export class AppChatsManager extends AppManager {
     }) as T;
   }
 
-  /** The channels as the server has them now: saved, and given back as it gave them. */
   public getChannels(chatIds: ChatId[]) {
     return this.apiManager.invokeApi('channels.getChannels', {
       id: chatIds.map((chatId) => this.getChannelInput(chatId))

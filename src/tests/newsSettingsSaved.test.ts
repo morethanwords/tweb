@@ -1,9 +1,6 @@
 import showNewsSettings, {NewsSettingsPayload} from '@components/news/settingsTab';
 import {setNewsOpen} from '@components/news/openState';
 
-// "Settings saved" is said once the window has gone, where anything was kept: what was kept before it went, or a save the
-// server takes after it went (the topics picked, sent a moment later).
-
 let onClose: () => void, payload: NewsSettingsPayload;
 const popup = {show: vi.fn(), close: vi.fn()};
 vi.mock('@components/sliderPopup', () => ({default: (options: {onClose: () => void}) => {

@@ -111,11 +111,9 @@ describe('ButtonMenu keyboard accessibility', () => {
     expect(pressKey(item, 'ArrowDown').defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(range);
 
-    // its own keys are left to it, and neither Enter nor Space press anything
     expect(pressKey(range, 'ArrowRight').defaultPrevented).toBe(false);
     expect(pressKey(range, 'Enter').defaultPrevented).toBe(false);
     expect(pressKey(range, ' ').defaultPrevented).toBe(false);
-    // Home and End set its ends, they do not move to the menu's first or last item
     expect(pressKey(range, 'Home').defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(range);
     expect(pressKey(range, 'End').defaultPrevented).toBe(false);
@@ -243,7 +241,6 @@ describe('ButtonMenu choice of one shown by the items', () => {
     setChosen('b');
     expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(['false', 'true']);
 
-    // * the menu gone, nothing of it is kept up
     listenerSetter.removeAll();
     setChosen('a');
     expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(['false', 'true']);

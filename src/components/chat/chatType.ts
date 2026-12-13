@@ -14,8 +14,6 @@ export enum ChatType {
   Static = 'static',
   Logs = 'logs',
   Welcome = 'welcome',
-  // * no list of its own: draws the posts of News, each of its own channel, one by one into the feed's cards
-  // * (`@components/news/bubbleHost`) — messages of the history, acted on in their channels
   News = 'news'
 }
 

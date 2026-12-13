@@ -9,10 +9,6 @@ export type ChatAutoDownloadSettings = {
   file: number
 };
 
-/**
- * What a chat's media load by themselves, by the chat (`peer`), or by the kind of chat one with none is read as (`type`:
- * a feed's ad, among channels' posts).
- */
 export default function useAutoDownloadSettings(
   peer: ReturnType<typeof usePeer<PeerId>> | keyof AutoDownloadPeerTypeSettings,
   appSettings: ReturnType<typeof useAppSettings>[0]

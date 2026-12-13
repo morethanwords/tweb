@@ -6945,11 +6945,9 @@ const lang = {
   'ChatTips.Title': 'Tips',
   'ChatTips.PreviousTip': 'Previous Tip',
   'ChatTips.NextTip': 'Next Tip',
-  // Channel posts laid out as a news site, opened from the empty chat column (@components/news)
   'News': 'News',
   'News.ForYou': 'For you',
   'News.Added': 'Added',
-  // the search field's placeholder: what the feed shows while nothing is searched
   'News.Search': 'Recent news',
   'News.Expanded': 'Expanded View',
   'News.Refresh': 'Refresh',
@@ -6971,7 +6969,6 @@ const lang = {
   'News.Interests.Title': 'What are you interested in?',
   'News.Interests.Error': 'Couldn\'t save your interests. Please try again.',
   'News.ShowMore': 'Show more',
-  // how long ago a post was posted, as short as beside a name in a list
   'News.Time.Now': 'now',
   'News.Time.Minutes': '%dm',
   'News.Time.Hours': '%dh',
@@ -6991,7 +6988,6 @@ const lang = {
   'News.Notify': 'Notify',
   'News.DoNotNotify': 'Do Not Notify',
   'News.ReloadFeed': 'Reload Feed',
-  // what a channel's plate did, said as it is done (the iOS client's keys)
   'Channel.Toast.AddedToNews': '**%s** added to **News** tab.',
   'Channel.Toast.AddedToChats': '**%s** added to **Chats**.',
   'Channel.Toast.RemovedFromNews': '**%s** removed from **News**.',

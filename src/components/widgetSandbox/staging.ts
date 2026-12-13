@@ -97,7 +97,7 @@ export async function stageInChat(
   cancelled?: Promise<void>
 ): Promise<WidgetStage | undefined> {
   const bubble = block.closest('.bubble');
-  // * a chat whose bubbles are drawn into another's list (News) is not in the page: its scrollable never gets a width
+  // A detached News renderer never reports a scrollable width.
   if(!bubble || !chat?.bubbles?.container?.isConnected) return;
   const entry = getLayer(chat);
   ++entry.users;

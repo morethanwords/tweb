@@ -237,15 +237,11 @@ export type BroadcastEvents = {
   'premium_toggle': boolean,
   'premium_toggle_private': {isNew: boolean, isPremium: boolean},
   'sponsored_messages_toggle': boolean,
-  // * News's Added read up to this post, on this device or another
   'news_feed_read': FeedPosition,
-  // * a channel whose posts News's Added reads now and did not: joined, or put into News alone
   'news_channel_added': ChatId,
-  // * a channel's posts News asked about again (`reloadPosts`), as the server has them now: those there, and those gone
   'news_posts_reread': {peerId: PeerId} & Awaited<ReturnType<AppNewsManager['reloadPosts']>>,
-  // * a channel's posts deleted, as the update says (`history_delete` names only those the chats have cached)
+  // `history_delete` covers only messages cached by the chat.
   'news_posts_deleted': {peerId: PeerId, mids: number[]},
-  // * a channel's history cut off up to a post, however it was learned
   'news_channel_cutoff': {peerId: PeerId, availableMinMid: number},
 
   'saved_tags': {savedPeerId: PeerId, tags: SavedReactionTag[]},

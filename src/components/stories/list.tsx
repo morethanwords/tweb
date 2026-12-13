@@ -229,8 +229,8 @@ function _StoriesList(props: {
   };
 
   const MOVE_Y = -69, CONTAINER_PADDING = 6, CONTAINER_HEIGHT = 92;
-  // * the header the avatars fold into may stand its search lower in the same height (the chat list's, padded at its
-  // * top to stand level with News beside it): they fold down by as much (`onResize`)
+  // The search field can shift inside a fixed-height header, so the fold target moves even when the header size
+  // doesn't.
   let foldShift = 0;
   let scrolling = false;
   // * given to the boxes that move with it alone (_leftSidebar.scss): set on the list's container, it

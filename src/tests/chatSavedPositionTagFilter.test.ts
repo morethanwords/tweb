@@ -2,12 +2,6 @@ import '@/tests/mocks/chatInputIntegrationUi';
 import {AppImManager} from '@lib/appImManager';
 import makeSilentLogger from '@/tests/helpers/silentLogger';
 
-/**
- * Where a chat is reopened at is kept by the chat (`saveChatPosition`): Saved Messages filtered by a reaction tag keeps
- * none, its filter not being kept with it, though the filtered history itself keeps where it is read when its look is
- * rendered anew (`ChatBubbles.getScrollPosition`, tested beside the room under an agent's question).
- */
-
 const POSITION = {mids: [3, 2, 1], top: 120};
 
 function makeHost(savedReaction?: any[]) {

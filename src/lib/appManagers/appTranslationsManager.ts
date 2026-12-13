@@ -296,17 +296,14 @@ export default class AppTranslationsManager extends AppManager {
     return promise.then((result: MessagesTranslatedText) => result.result);
   }
 
-  /** A text as the server takes it: its entities as they are sent */
   private getInputTextWithEntities(text: TextWithEntities): TextWithEntities {
     return {_: 'textWithEntities', text: text.text, entities: this.getInputEntities(text.entities)};
   }
 
-  // * what a language's translations are kept in, made as it is first asked for
   private getTextBatch(lang: string) {
     return this.translateTextBatch[lang] ??= {text: new Map(), messages: new Map(), messagesPromises: new Map()};
   }
 
-  // * and a peer's messages' of it
   private getPeerTranslations(batch: AppTranslationsManager['translateTextBatch'][string], peerId: PeerId) {
     let map = batch.messages.get(peerId);
     if(!map) {
@@ -534,12 +531,8 @@ export default class AppTranslationsManager extends AppManager {
   }
 
   /**
-   * Texts translated in one request, as many as they are: for a caller that sends them at its own pace — News, whose
-   * posts of many channels are sent as texts. The server answers too much at a time with FLOOD_WAIT, passed back here
-   * rather than waited out, so the caller can send less, later. A text that is a message's own (`peerId`, `mid`) is
-   * translated as the message: one its chat has got is taken from there rather than asked for — only while the message
-   * says what is sent (`saysAsSent`): the text of another edit of it is asked for —, and one got here is kept as the
-   * message's, so its chat shows it at once. One that did not come is `undefined`.
+   * The caller controls batching and handles FLOOD_WAIT. Missing results are `undefined`. Only exact matches of
+   * text and entities share the chat's translation cache.
    */
   public async translateTexts(items: {text: TextWithEntities, peerId?: PeerId, mid?: number}[], lang: string) {
     const batch = this.getTextBatch(lang);
@@ -573,11 +566,6 @@ export default class AppTranslationsManager extends AppManager {
     }));
   }
 
-  /**
-   * A message's text translated elsewhere (`translateTexts`), kept as the message's translation: only while the message
-   * still says what was sent — its text and its entities, as an edit resets its translation for either —, and unless its
-   * chat asked for one meanwhile
-   */
   private keepMessageTranslation(peerId: PeerId, mid: number, lang: string, source: TextWithEntities, value: TextWithEntities) {
     if(
       !this.saysAsSent(peerId, mid, source) ||
@@ -596,7 +584,6 @@ export default class AppTranslationsManager extends AppManager {
     this.trackMessageTranslation(peerId, mid, lang);
   }
 
-  // * whether a message, as cached, says what `source` does: its text and its entities, as they are sent
   private saysAsSent(peerId: PeerId, mid: number, source: TextWithEntities) {
     const message = this.appMessagesManager.getMessageByPeer(peerId, mid);
     const asSent = (text: TextWithEntities) => JSON.stringify(this.getInputTextWithEntities(text));

@@ -32,7 +32,6 @@ export interface MTAppConfig {
   ringtone_saved_count_max?:                 number;
   premium_purchase_blocked?:                 boolean;
   web_widgets_disabled?:                     boolean;
-  // Who may read News (`feed.*`): every account, Premium ones, or none (@components/news/access).
   news_feed?:                                'enabled' | 'premium' | 'disabled';
   group_call_dred_loss?:                     boolean | number;
   web_killswitch_disable_group_call_dred_receive?: boolean | number;
@@ -130,7 +129,6 @@ export interface MTAppConfig {
   can_edit_factcheck?:                       boolean;
   message_primary_edited_date?:              boolean;
   message_typing_draft_ttl?:                 number;
-  // * bots that run on the user's own AI provider key: their chats are agent chats (@components/chat/agent)
   agent_bot_ids?:                            (number | string)[];
   stories_pinned_to_top_count_max?:          number;
   stars_paid_post_amount_max?:               number;

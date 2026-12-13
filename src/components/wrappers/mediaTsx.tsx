@@ -37,8 +37,7 @@ export function MediaTsx<T, R>(props: T & {
   });
   const componentMiddleware = createMiddleware().get();
   let loadMiddlewareHelper: MiddlewareHelper;
-  // * a load the wrapper queued (`lazyLoadQueue`, by the container) and not yet started goes with what it was for — the
-  // * item replaced, the component gone: a queue keeps what it was given until it is seen, and a box taken away never is
+  // The queue waits for visibility, which a removed container will never regain.
   const dropQueued = () => {
     const queue = (others as {lazyLoadQueue?: LazyLoadQueue | false}).lazyLoadQueue;
     if(queue) queue.delete({div: ref});

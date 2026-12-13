@@ -61,10 +61,7 @@ export type ButtonMenuItemOptions = {
   loadPromise?: Promise<any>,
   waitForAnimation?: boolean,
   radioGroup?: string,
-  /**
-   * An item of a choice of one among the menu's own that shows the chosen one itself (a check): a `menuitemradio`,
-   * `aria-checked` by this, kept up for as long as the menu is
-   */
+  /** Use for mutually exclusive items that draw their own check mark. The menu supplies the radio semantics. */
   chosen?: () => boolean,
   inner?: (() => MaybePromise<ButtonMenuItemInner>) | ButtonMenuItemInner,
   dispose?: () => void,

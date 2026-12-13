@@ -4,13 +4,6 @@ import flushTimers from '@/tests/helpers/flushTimers';
 import {getMiddleware} from '@helpers/middleware';
 import '@helpers/peerIdPolyfill';
 
-/**
- * Bubble Mode switched renders the open chat anew where it is read (`updateBubbleless` → `bubbles.reload`). Switched
- * while the chat is still opening, a re-render then would take the opening over and leave its topbar and input
- * unfinished, and one while it goes to a message would land where it was read before: the chat is rendered anew once
- * it is there, once, where it is read then — unless it is gone by then (an account switched destroys it).
- */
-
 vi.mock('@hooks/useAutoDownloadSettings', () => ({default: () => ({})}));
 vi.mock('@hooks/usePeerTranslation', () => ({default: (): undefined => undefined}));
 
@@ -44,7 +37,6 @@ function makeHarness() {
     }
   });
 
-  // * as `setPeer` keeps it: no longer the chat's once settled
   const open = () => {
     const opening = deferred<void>();
     const promise = harness.setPeerPromise = opening.promise.finally(() => {
@@ -101,7 +93,6 @@ test('destroyed while it opens, it is not rendered anew once the opening is over
   const opening = open();
   mode.bubbleless = true;
   harness.updateBubbleless();
-  // * as `destroy` leaves it
   harness.destroyMiddlewareHelper.destroy();
   harness.bubbles = undefined;
 

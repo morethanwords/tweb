@@ -20,13 +20,9 @@ export type FinalizedReadMetric = {
   metric: Omit<InputMessageReadMetric.inputMessageReadMetric, '_'>
 };
 
-/**
- * Where a read was and what brought the post there (News: its list and the recommendation it came in, with the layout as
- * its role). A read is of one attribution: another one for the same post ends it and starts the next, as on iOS
- */
+/** As on iOS, a change of attribution starts a new read even for the same message. */
 export type ReadMetricAttribution = Pick<InputMessageReadMetric.inputMessageReadMetric, 'surface' | 'recommendation_id' | 'recommendation_rank' | 'recommendation_role'>;
 
-/** A post pushed of a peer other than the batch's (a feed of many channels' posts), or with an attribution. */
 export type ReadMetricEntry = {peerId?: PeerId, attribution?: ReadMetricAttribution};
 
 type TrackedItem = {
@@ -48,10 +44,9 @@ type TrackedItem = {
   exitGraceStart: number
 };
 
-// * the activity window is 15 s: a second's granularity is plenty
+// The activity window is 15 s, so one-second granularity suffices.
 const ACTIVITY_THROTTLE = 1000;
 
-/** The user's input for a tracker's active time, taken at most once a second, from however many events. */
 export function createReadMetricsActivity(getTracker: () => ReadMetricsTracker | undefined) {
   let last = 0;
   return () => {
@@ -68,7 +63,6 @@ const getKey = (peerId: PeerId, msgId: number, attribution?: ReadMetricAttributi
 };
 
 export default class ReadMetricsTracker {
-  // * by `getKey`: the post, of its peer, as attributed
   private tracked: Map<string, TrackedItem> = new Map();
   private currentlyVisible: Set<string> = new Set();
 

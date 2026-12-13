@@ -6,22 +6,19 @@ import makeColorWallPaper from '@helpers/makeColorWallPaper';
 import cacheCallback from '@helpers/cacheCallback';
 
 /**
- * The plain page a bubble-free chat (`Chat.isBubbleless`) stands on, as its wallpaper: the column's background is
- * shared by every chat and drawn around the chat's card too, so the page has to be the background itself rather than a
- * fill of the chat. iOS's softer page: white → F9F9FB, black → 141415 (`bubblelessPageColor`); a theme of a colour of
- * its own keeps its background (Tinted's, which its accent makes).
+ * The column also paints outside the chat card, so a fill on the chat alone would expose the wallpaper. Use
+ * iOS's softer white and black, but preserve tinted themes.
  */
 const PAGE_COLORS: {[theme in 'day' | 'night']: number} = {
   day: 0xf9f9fb,
   night: 0x141415
 };
 
-// * one object per colour: the background is not drawn again for the same wallpaper (`setBackground` compares them)
+// Reuse the wallpaper object so `setBackground` can skip redundant draws.
 const getColorWallPaper = cacheCallback(makeColorWallPaper);
 
 function getPageColor() {
   if(themeController.getTheme()?.name === 'tinted') {
-    // * the background as the theme was applied, of its accent (`applyAppColor` keeps it with a night theme's colours)
     const background = customProperties.getProperty('background-color', true);
     if(background?.[0] === '#') {
       const [r, g, b] = hexToRgb(background);
@@ -35,10 +32,6 @@ function getPageColor() {
 export default function getBubblelessWallPaper(chatElement: HTMLElement): WallPaper.wallPaperNoFile {
   const color = getPageColor();
 
-  // * what an incoming message's parts painted in its bubble's colour take instead, standing on the page: the rings
-  // * that cut overlapping avatars apart, a photo's hairline, a checklist's rows (`.chat.is-bubbleless`); asked for
-  // * whenever the page is drawn, a theme switch included (`resolveWallPaper`). The chat's own: elsewhere (News, a chat
-  // * drawn after a theme switch) the theme's stands
   chatElement.style.setProperty('--bubbleless-page-color', rgbIntToHex(color));
 
   return getColorWallPaper(color);

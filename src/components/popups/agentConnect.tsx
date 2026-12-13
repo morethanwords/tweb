@@ -23,17 +23,12 @@ import {_i18n, i18n} from '@lib/langPack';
 import Modes from '@config/modes';
 import styles from '@components/popups/agentConnect.module.scss';
 
-/**
- * The agent API is not on this client's layer, so connecting only waits, as the iOS build's demo source does
- * (`AgentConnectDemoSource`): the key goes nowhere, and nothing of it is kept
- */
+/** Sandbox only, like iOS's `AgentConnectDemoSource`. Never store or send the entered key. */
 const CONNECT_DELAY = 1000;
-/** A shorter key is refused once the wait is over, to show that state */
 const MIN_KEY_LENGTH = 8;
 
 export type AgentConnectPopupOptions = {
   peerId: PeerId,
-  /** The account of the chat that opened it: the key is kept for that one, whichever the tab shows by the time it is saved */
   account: ActiveAccountNumber,
   onConnected?: (provider: AgentProviderId) => void
 };
@@ -50,13 +45,8 @@ function ProviderRowParts(props: {provider: AgentProvider}) {
   );
 }
 
-/**
- * The key page: the chosen provider, the field for its key and Connect. The key lives in the field alone, and only
- * while the page is up: leaving it, or the popup closing, empties the field and drops a try in flight
- */
 function KeyPage(props: {
   provider: AgentProvider,
-  /** It is the page shown, not one left or being left */
   active: boolean,
   inputRef: (input: HTMLInputElement) => void,
   onConnected: () => void
@@ -65,7 +55,6 @@ function KeyPage(props: {
   const [hasKey, setHasKey] = createSignal(false);
   const [connecting, setConnecting] = createSignal(false);
   const [invalid, setInvalid] = createSignal(false);
-  // * what a try finds after its wait counts only while it is the latest, its key unchanged, and the page is still up
   let attempt = 0;
 
   const nameId = createUniqueId();
@@ -76,7 +65,6 @@ function KeyPage(props: {
   });
   _i18n(field.placeholder, 'AgentConnect.KeyPlaceholder', [props.provider.vendor]);
   const input = field.input as HTMLInputElement;
-  // * a key is a token, not words: left to right whatever the interface's direction, and nothing guesses at it
   input.dir = 'ltr';
   input.setAttribute('aria-labelledby', nameId);
   input.spellcheck = false;
@@ -89,7 +77,6 @@ function KeyPage(props: {
   const captionId = createUniqueId();
 
   input.addEventListener('input', () => {
-    // * a key changed while it connects is not the key that was tried: the try is dropped
     ++attempt;
     batch(() => {
       setHasKey(!!input.value.trim());
@@ -120,7 +107,6 @@ function KeyPage(props: {
   createEffect(on(popup.shown, (shown) => !shown && drop(), {defer: true}));
   onCleanup(drop);
 
-  // * while it connects the button stays as it is, the focus on it, and only says that it does nothing
   let button: HTMLButtonElement;
   createEffect(() => {
     if(connecting()) button.setAttribute('aria-disabled', 'true');
@@ -133,7 +119,6 @@ function KeyPage(props: {
       return false;
     }
 
-    // * all the wait needs of the key is whether it could be one
     const isValid = length >= MIN_KEY_LENGTH;
     const id = ++attempt;
     batch(() => {
@@ -157,7 +142,6 @@ function KeyPage(props: {
       props.onConnected();
     });
 
-    // * the popup stays: it goes once the provider is connected
     return false;
   };
 
@@ -172,7 +156,6 @@ function KeyPage(props: {
         </Row>
       </Section>
       <Section
-        // * the field is named by the title alone: what stands at its end (the key refused) describes it
         name={<span id={nameId}>{i18n('AgentConnect.KeyTitle')}</span>}
         nameRight={invalid() && (
           <span id={invalidId} class={styles.invalid} role="alert">{i18n('AgentConnect.KeyInvalid')}</span>
@@ -209,13 +192,11 @@ function AgentConnect(props: {options: AgentConnectPopupOptions}) {
   const [chosen, setChosen] = createSignal<AgentProvider>();
   let chosenRow: HTMLElement, keyInput: HTMLInputElement;
 
-  // * the providers the chat has no key for yet
   const providers = createMemo(() => {
     const connected = getAgentProviders(props.options.peerId, props.options.account);
     return AGENT_PROVIDERS.filter((provider) => !connected.includes(provider.id));
   });
 
-  // * Escape and the browser's back go back to the list first
   const keyPageNavigationItem: NavigationItem = {
     type: 'popup',
     noBlurOnPop: Modes.a11y,
@@ -273,9 +254,6 @@ function AgentConnect(props: {options: AgentConnectPopupOptions}) {
         <PopupElement.Title class={styles.title}>{title}</PopupElement.Title>
       </PopupElement.Header>
       <PopupElement.Body>
-        {/* the pages are of their own heights: the popup goes from one to the other as the pages slide instead of
-          jumping (the slider holds both while they slide, and only the one shown after), or holding the list's height
-          for the key's page and leaving a hole above its button */}
         <AutoHeight overflowHidden>
           <TransitionSliderTsx
             class={styles.pages}
@@ -284,14 +262,10 @@ function AgentConnect(props: {options: AgentConnectPopupOptions}) {
             animateFirst={false}
             currentPage={page()}
             onTransitionEnd={(id) => {
-              // * a popup closed while its pages slid takes no focus on its way out: its close gives it back to what
-              // * opened it
               const shown = popup.shown();
               if(id === 1) {
-                // * the field takes the keys once its page is in (not on touch: no keyboard pops up unasked)
                 shown && keyInput && placeCaretAtEnd(keyInput);
               } else if(page() === 0 && chosen()) {
-                // * the key page goes once it is out of sight, and the focus returns to the provider it was for
                 setChosen(undefined);
                 if(shown && Modes.a11y && chosenRow?.isConnected) {
                   chosenRow.focus();
@@ -329,10 +303,6 @@ function AgentConnect(props: {options: AgentConnectPopupOptions}) {
   );
 }
 
-/**
- * Connect API Key: the AI providers the chat's agent has no key for yet, then the key for the one picked. A key
- * connected makes its provider the agent's active one (`connectAgentProvider`). Nothing reaches Telegram
- */
 export default function showAgentConnectPopup(options: AgentConnectPopupOptions) {
   createPopup(() => (
     <PopupElement class={styles.popup} closable>

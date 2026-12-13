@@ -2,12 +2,6 @@ import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBu
 import {createSignal} from 'solid-js';
 import '@helpers/peerIdPolyfill';
 
-/**
- * The room under an agent's question is the screen less the paddings: a change of the room under the list (the
- * composer growing, a bot keyboard) is given to it before the padding is written, and the list at its end stays where
- * it is on the screen by what the room took (`Chat.recomputePaddings` → `ChatBubbles.followChatPadding`).
- */
-
 vi.mock('@hooks/useAutoDownloadSettings', () => ({default: () => ({})}));
 vi.mock('@hooks/usePeerTranslation', () => ({default: (): undefined => undefined}));
 
@@ -37,7 +31,6 @@ function makeHarness(roomTakes: () => number) {
       chatInner: document.createElement('div'),
       hasAgentAnswerRoom: () => true,
       followChatPadding: vi.fn((_animate: boolean) => {
-        // * read before the padding is written
         writtenBefore.push(paddingBottom.style.height);
         return roomTakes();
       })
@@ -73,7 +66,6 @@ test('a padding that does not change asks nothing of the room', () => {
 test('a bot keyboard taken by the room leaves the list at its end where it is on the screen', () => {
   const {harness, scrollable} = makeHarness(() => -120);
   harness.setChatInputKeyboardHeight(120, 200);
-  // * the keyboard moves the list itself: the room changes at once
   expect(harness.bubbles.followChatPadding).toHaveBeenCalledWith(false);
   expect(scrollable.setScrollPositionSilently).toHaveBeenCalledWith(1000);
 });

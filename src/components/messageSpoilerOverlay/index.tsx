@@ -266,8 +266,8 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
   // every read before a write: sizing the bands and canvases first would lay the page out anew before the spoilers are measured
   function update() {
     const rect = props.parentElement.getBoundingClientRect();
-    // * in the message's own px, a transform over it (a card scaled as it comes in) aside: measured then in the screen's,
-    // * the spoilers would stay of the wrong size and place, as nothing resizes once it is over
+    // A scale animation doesn't trigger resize when it ends. Measuring in screen pixels would leave the dots
+    // misaligned.
     const scale = getLayoutScale(props.parentElement, rect);
     size = scale === 1 ? rect : {width: rect.width / scale, height: rect.height / scale};
     batch(() => {
@@ -429,8 +429,6 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     setParticleColor(getParticleColor());
   }
 
-  // * where a press is in the message's own px, where the spoilers are measured and drawn: a transform over it (a card
-  // * scaled as it comes in) aside
   function getPressPoint(e: PressPoint): ParentPoint {
     const rect = props.parentElement.getBoundingClientRect();
     const scale = getLayoutScale(props.parentElement, rect);

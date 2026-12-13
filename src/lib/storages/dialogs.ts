@@ -1340,8 +1340,8 @@ export default class DialogsStorage extends AppManager {
   }
 
   /**
-   * A chat no longer in the list: deleted or left, its dialog goes with what it kept; a channel joined for News alone
-   * only leaves the list, its posts still read there, and what its widgets keep with them
+   * Moving a channel to News removes its dialog but must preserve widget storage for posts still accessible
+   * there.
    */
   public dropDialogOutOfList(peerId: PeerId) {
     if(peerId.isAnyChat() && this.appChatsManager.isNewsOnly(peerId.toChatId())) {
@@ -1541,7 +1541,6 @@ export default class DialogsStorage extends AppManager {
       const chat: Chat = this.appChatsManager.getChat(peerId.toChatId());
       if(
         chat._ === 'channelForbidden' ||
-        // * left — joined for News alone too (`in_news`): read there, not in the chat list
         (chat as Chat.chat).pFlags.left
       ) {
         return false;

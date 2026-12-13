@@ -4,19 +4,15 @@ import type {AgentProviderId} from '@components/chat/agent/agentOptions';
 import styles from '@components/chat/agent/agentProviderIcon.module.scss';
 
 type AgentProviderBrand = {
-  /** The square's colour */
   color: string,
   viewBox: string,
-  /** The mark, drawn in white */
   path: string,
-  /**
-   * The mark's box in the square, as shares of its side (measured from the design for iOS; OpenRouter's mark, newer
-   * than the design, is as wide as Claude's): the mark fits it
-   */
+  /** Fractions of the icon's side measured on iOS. OpenRouter uses Claude's width. */
   box: [width: number, height: number]
 };
 
-// * marks: Simple Icons 16.37.0 (Claude, OpenAI, Gemini), openrouter.ai/brand (OpenRouter), Wikimedia Commons File:XAI-Logo.svg (xAI, public domain)
+// Marks: Simple Icons 16.37.0 (Claude, OpenAI, Gemini), openrouter.ai/brand (OpenRouter),
+// Wikimedia Commons File:XAI-Logo.svg (xAI, public domain).
 const BRANDS: {[id in AgentProviderId]: AgentProviderBrand} = {
   anthropic: {
     color: '#d97757',
@@ -43,7 +39,6 @@ const BRANDS: {[id in AgentProviderId]: AgentProviderBrand} = {
     box: [.469, .52]
   },
   openrouter: {
-    // * OpenRouter's own icon: its glyph on its ink colour
     color: '#03080a',
     viewBox: '0 0 24 17.1',
     path: 'M18.654 0C21.463 0 23.741 2.297 23.741 5.13C23.741 7.963 21.463 10.26 18.654 10.26L23.7 15.348C24.341 15.995 23.887 17.1 22.981 17.1H8.479C3.796 17.1 0 13.272 0 8.55C0 3.828 3.796 0 8.479 0L18.654 0ZM8.479 3.42C5.669 3.42 3.392 5.717 3.392 8.55C3.392 11.383 5.669 13.68 8.479 13.68C11.289 13.68 13.566 11.383 13.566 8.55C13.566 5.717 11.289 3.42 8.479 3.42Z',
@@ -51,14 +46,8 @@ const BRANDS: {[id in AgentProviderId]: AgentProviderBrand} = {
   }
 };
 
-/**
- * A provider's official mark in white on its colour, in a rounded square, as the design has it — the provider list,
- * the agent's profile, the composer. The square takes a white sheen at the top, added to its colour (plus-lighter,
- * 14% fading to nothing at the bottom, as iOS draws it). It stands for a name written beside it, so it is not read out
- */
 export default function AgentProviderIcon(props: {
   provider: AgentProviderId,
-  /** Its side, px */
   size?: number,
   class?: string
 }) {

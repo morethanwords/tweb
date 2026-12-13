@@ -8,7 +8,6 @@ const peerId = channelId.toPeerId(true);
 const generateMessageId = (id: number) => id > 0 ? 0x100000000 + id : id;
 const mid = (serverId: number) => generateMessageId(serverId);
 
-// * by default a profile manager with nothing cached
 function makeMessagesManager(appProfileManager: unknown = {
   getCachedFullChat: (): undefined => undefined,
   clearBotCommands: () => {}

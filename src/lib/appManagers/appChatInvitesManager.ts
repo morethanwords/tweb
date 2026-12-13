@@ -102,7 +102,7 @@ export default class AppChatInvitesManager extends AppManager {
         return processed;
       }
 
-      // * an answer without chats (`updatesTooLong`) still goes to the updates, which then ask for what was missed
+      // `updatesTooLong` omits chats but still triggers gap recovery.
       const chat = (processed as Updates.updates).chats?.[0];
       const isNew = chat && !this.appChatsManager.getChat(chat.id);
       this.apiUpdatesManager.processUpdateMessage(processed);

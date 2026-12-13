@@ -1,9 +1,6 @@
 import ReadMetricsTracker, {FinalizedReadMetric} from '@helpers/readMetricsTracker';
 import '@helpers/peerIdPolyfill';
 
-// A feed of many channels' posts reads each post of its own channel, with where it was read and what brought it there;
-// a read is of one attribution — the post's layout changing (Show more) ends it and starts the next, as on iOS.
-
 const A = (1 as ChatId).toPeerId(true), B = (2 as ChatId).toPeerId(true);
 
 describe('Read metrics of a feed', () => {

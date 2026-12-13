@@ -1,5 +1,3 @@
-// A video's length over its picture's top corner, as a message shows it (`wrapVideo`'s `.video-time`): a dark plate
-// at the line's start, of the messages' time size, and the sound mark in it
 @mixin video-time {
   --height: calc(var(--messages-time-text-size) + .375rem);
   position: absolute;
@@ -20,7 +18,6 @@
 }
 
 @mixin video-time-icon {
-  // * same as .iconVolume
   order: 1;
   padding-block: 0;
   padding-inline: 3px 1px;
@@ -28,8 +25,6 @@
   color: #fff;
 }
 
-// A video's play mark over its middle, as a message shows it (`wrapVideo`'s `.video-play`): a dark round plate over the
-// picture and its poster, the glyph white in it. Only a mark: a press goes to what holds the video
 @mixin video-play {
   background-color: var(--message-time-background);
   color: #fff;

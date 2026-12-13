@@ -49,7 +49,6 @@ export default function showSliderPopup(options: {
   navigationType: NavigationItem['type'],
   hidden?: boolean,
   onClose?: () => void,
-  /** No taller than what its tab on top shows (a screen of a few rows), up to the window's height. */
   fitContent?: boolean
 }) {
   const [shown, setShown] = createSignal(!options.hidden);
@@ -76,7 +75,6 @@ export default function showSliderPopup(options: {
     container.setAttribute('aria-labelledby', tab.title.id);
   };
 
-  // * its header and its content, followed as they change
   let unobserveFit: () => void;
   const fitTopTab = () => {
     unobserveFit?.();
@@ -84,8 +82,6 @@ export default function showSliderPopup(options: {
     const history = slider.getHistory();
     const tab = history[history.length - 1];
     if(!(tab instanceof SliderSuperTab)) return;
-    // * by what it holds (past the scrollbar's own thumb, where it draws one): the scrollable itself is stretched to the
-    // * window
     const content = tab.scrollable.container;
     unobserveFit = observeResize(tab.scrollable.firstElementChild ?? content, () => {
       const style = getComputedStyle(content);
@@ -101,6 +97,7 @@ export default function showSliderPopup(options: {
 
   slider.onTabsCountChange = () => {
     if(slider.hasTabsInNavigation()) {
+      // The count changes before the slider pushes the tab into history.
       queueMicrotask(() => {
         nameByTopTab();
         if(options.fitContent) fitTopTab();

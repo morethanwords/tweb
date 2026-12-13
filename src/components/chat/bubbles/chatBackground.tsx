@@ -618,11 +618,7 @@ const appChatBackground = (() => {
   let backgroundOwnedByChat = false;
   let ownedTheme: ChatBackgroundTheme | undefined;
   let ownedWallPaper: WallPaper | undefined;
-  // * a wallpaper of the chat's that depends on the theme (a bubble-free chat's page): asked for again when the theme
-  // * switches, as the per-chat theme is re-resolved
   let ownedWallPaperResolver: (() => WallPaper) | undefined;
-  // * the wallpaper the background is drawn with again (a theme switch, a forced re-render): the chat's own while it
-  // * owns it, asked for anew if it depends on the theme; the theme's otherwise
   const getRepublishedWallPaper = () => backgroundOwnedByChat ? {
     wallPaper: ownedWallPaperResolver ? ownedWallPaperResolver() : ownedWallPaper,
     resolveWallPaper: ownedWallPaperResolver
@@ -666,7 +662,7 @@ const appChatBackground = (() => {
     onCachedStatus?: (cached: boolean) => void,
     onHighlightColor?: (hsla: string) => void,
     deferReveal?: (reveal: () => void) => void,
-    /** `wallPaper` as the theme has it: what a theme switch re-publishes instead of the one passed */
+    /** Theme switches must resolve the chat's own wallpaper again instead of restoring the theme default. */
     resolveWallPaper?: () => WallPaper
   } = {}): Promise<void> => {
     // resolved up front: the Chat Wallpaper tab mutates the global wallpaper and calls with no opts, which would match the previous `undefined` and skip the re-render

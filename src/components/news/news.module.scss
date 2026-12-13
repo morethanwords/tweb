@@ -1,16 +1,8 @@
-/*
- * News (see `@components/news/index.tsx`): an island beside the chat list, laid out as a news site after
- * the iOS client — the tabs, the search and the buttons over the feed, which fades into them as it scrolls
- * under; the posts as a compact grid of cells of one height, or as a feed of whole posts.
- */
-
 @use "../../scss/shared" as *;
 @use "../../scss/partials/chatVariables" as *;
 
 $header-height: 4rem;
-// The header's ground is solid down past the bottom of its controls (the search field, the tallest, ends 3.375rem
-// down), so nothing shows through them, and fades below (`ground-fade()`); the feed's first row starts where the fade
-// has gone.
+// The search field ends at 3.375rem. Keep the header opaque through the bottom of its controls.
 $header-solid: 3.5rem;
 $header-fade: 1.75rem;
 $feed-top: $header-solid + $header-fade - .25rem;
@@ -19,22 +11,15 @@ $posts-max-width: 42rem;
 $source-height: 1.25rem;
 $cell-row-gap: .25rem;
 $cell-padding: .75rem;
-// a compact cell's control, the plate it shows on hover
 $cell-radius: 1.25rem;
-// The column count follows the width of the feed, not of the window: two once each column's text, beside its picture,
-// keeps a line of some length (about as long as the iOS client's); one column of long lines before that.
 $two-columns-from: 48rem;
 
-// the view button's icon, in a button of the icon font's size
 .modeIcon {
   display: block;
   width: 1.5rem;
   height: 1.5rem;
 }
 
-// News's place in the empty chat column (`mountNewsColumn`): the whole of `#column-center`, over the column's tips
-// (z-index 1) and under the audio (2, later in the column) and call (3) plates. It catches nothing itself, so the tips
-// under it keep their clicks while News is closed.
 .mount {
   display: contents;
 }
@@ -46,17 +31,10 @@ $two-columns-from: 48rem;
   pointer-events: none;
 }
 
-// While a chat is on screen: kept, as the island's feed is, only not painted and not hit
 .hostHidden {
   visibility: hidden;
 }
 
-// The visible part of the empty chat column, with the chat list's own gap around it. The host it hangs off is
-// `#column-center`'s full box, which is moved (`_chat.scss`):
-// - docked, to centre the chat beside the chat list, running past the window's edge by as much: the same half taken
-//   off each side leaves the part that is seen, in either direction;
-// - beside a floating list (601–925px), by the list and the gap after it while the list is shown, its start that gap
-//   past the list and its end out of the window by as much; the whole box with the list hidden.
 .island {
   position: absolute;
   inset-block: 0;
@@ -75,15 +53,12 @@ $two-columns-from: 48rem;
   border-radius: var(--main-column-border-radius);
   background-color: var(--surface-color);
   box-shadow: var(--column-box-shadow);
-  // Grows out of its own middle. Closed it is not painted and catches nothing; open it takes the column's own
-  // visibility, which a chat on screen hides.
   transform-origin: center;
   visibility: hidden;
   opacity: 0;
   transform: scale(.96);
   transition: opacity var(--transition-standard-out), transform var(--transition-standard-out), visibility 0s var(--transition-standard-out-time);
 
-  // reduced: it fades where it stands
   @include animation-level-below-global(2) {
     transform: none;
   }
@@ -92,9 +67,6 @@ $two-columns-from: 48rem;
     transition: none;
   }
 
-  // On a phone the empty column is a screen of its own, slid in and out as a chat's is (`NewsColumn`): News fills it
-  // edge to edge, and the slide is its coming and going — there at once as the column comes, and kept as it goes until
-  // the column is out of sight
   @include respond-to(handhelds) {
     inset: calc(var(--page-chats-padding) * -1);
     border-radius: 0;
@@ -116,21 +88,13 @@ $two-columns-from: 48rem;
   }
 }
 
-// Everything the island holds, under the frame it opens and closes in. How wide it is lays the header out.
 .islandContent {
   position: absolute;
   inset: 0;
   container: news-island / inline-size;
 }
 
-// ----- Header: tabs, search, buttons --------------------------------------
-//
-// Over the feed, which scrolls under it: what goes under fades out in the band below it, as the chat list
-// fades under its tabs. The search sits in the middle while both sides have room for theirs; short of it,
-// the sides keep their content and the search gives way.
-
-// * its ground's solid stretch and its fade, read by the feed in px: a picture opened from the feed grows out from under
-// * the ground as what scrolls there fades through it (`setMediaSourceViewport`)
+// The media viewer reads both lengths in pixels to match the header mask.
 @property --news-header-solid {
   syntax: '<length>';
   inherits: false;
@@ -144,7 +108,7 @@ $two-columns-from: 48rem;
 }
 
 .header {
-  // the order its controls are put in the document in, for the keyboard (`orderHeader`); narrower islands have theirs
+  // `orderHeader` uses this value to keep DOM and keyboard order in sync with the layout.
   --news-header-layout: wide;
   --news-header-solid: #{$header-solid};
   --news-header-fade: #{$header-fade};
@@ -159,9 +123,6 @@ $two-columns-from: 48rem;
   gap: .5rem;
   padding-inline: .75rem;
 
-  // Its ground, under its controls and always there: the surface, fading out along its last stretch and a little
-  // past its edge, into the feed's own margin. What scrolls under it fades from the first pixel on, with no edge to
-  // cross; at rest the fade lies over nothing but the island's surface, short of the first row.
   &:before {
     content: "";
     position: absolute;
@@ -174,8 +135,6 @@ $two-columns-from: 48rem;
   }
 }
 
-// The folders' row (`.menu-horizontal-div`) as it is, but as wide as its tabs rather than the column; the tab not chosen
-// in the text's own colour, as the folders' are.
 .tabs:global(.menu-horizontal-div) {
   justify-self: start;
   width: auto;
@@ -187,12 +146,10 @@ $two-columns-from: 48rem;
     flex: 0 0 auto;
   }
 
-  // * those not chosen a step lighter than the chosen one's medium, as the folders' are
   :global(.menu-horizontal-div-item:not(.active)) {
     @include font-weight-450();
   }
 
-  // a tab just pressed: its hover fades out, on the tabs' own transition, for the plate sliding onto it (`NewsTabs`)
   :global(.menu-horizontal-div-item).tabPressed {
     background-color: transparent;
   }
@@ -203,7 +160,6 @@ $two-columns-from: 48rem;
   display: flex;
 }
 
-// The chat list's own field, ending with the refresh; its clear button stands before the refresh.
 .searchInput:global(.input-search) {
   --refresh-size: 2.25rem;
   margin-inline: 0;
@@ -216,7 +172,6 @@ $two-columns-from: 48rem;
     inset-inline-end: calc((var(--height) - var(--refresh-size)) / 2 + var(--refresh-size));
   }
 
-  // its words stop before the refresh, with an ellipsis where the field is narrow
   :global(.input-search-placeholder) {
     inset-inline-end: calc(var(--padding-horizontal) + var(--refresh-size));
     overflow: hidden;
@@ -243,7 +198,6 @@ $two-columns-from: 48rem;
   color: var(--secondary-text-color);
 }
 
-// the gear of the settings, before the tabs: of the colour of the buttons across the header (`.btn-icon`'s own)
 .lead {
   justify-self: start;
   display: flex;
@@ -256,8 +210,6 @@ $two-columns-from: 48rem;
   flex: 0 0 auto;
 }
 
-// The font's cross is drawn a tenth of a pixel thinner than its other glyphs — 1.6px against 1.7px at 24px, the
-// arrows beside it and the gear included — and reads lighter among them: it is given that tenth, half on either side.
 .closeButton :global(.button-icon) {
   -webkit-text-stroke: .1px currentColor;
 }
@@ -274,8 +226,6 @@ $two-columns-from: 48rem;
   }
 }
 
-// The arrows of the view button: out for compact, in for expanded — each turned half a turn about its own middle. The
-// change between them is the button's to move (`ExpandIcon`: through the middle).
 .modeArrow {
   transform-box: fill-box;
   transform-origin: center;
@@ -285,21 +235,13 @@ $two-columns-from: 48rem;
   transform: rotate(180deg);
 }
 
-// A narrow island — beside a floating chat list, 601–925px windows — has no room for the search between the tabs and
-// the buttons: the search takes a row of its own under them, of its own height, close under them, and the header's
-// ground and what stands under the header go down by as much. The ground fades out over a shorter band here, so the
-// feed starts about as near under the search as it does under the header's one row.
 $narrow-island: 34rem;
-// the search field's row: the field (`.input-search`'s `--height`, 2.75rem) at its foot, so it stands level with the
-// chat list's folders beside the island (their row's middle 5.5rem down, as the field's is)
 $search-row: 2.875rem;
 $narrow-header-solid: $header-height + $search-row + .25rem;
 $narrow-header-fade: 1rem;
 
 @container news-island (max-width: #{$narrow-island}) {
-  // the buttons keep their room whatever is left of it for the tabs
   .header {
-    // the order the controls are put in the document in, for the keyboard (`orderHeader`)
     --news-header-layout: narrow;
     --news-header-solid: #{$narrow-header-solid};
     --news-header-fade: #{$narrow-header-fade};
@@ -320,7 +262,6 @@ $narrow-header-fade: 1rem;
     overflow: hidden;
   }
 
-  // the tabs scroll sideways when there is not room for them all, rather than run under the buttons
   .tabs:global(.menu-horizontal-div) {
     min-width: 0;
     max-width: 100%;
@@ -337,10 +278,7 @@ $narrow-header-fade: 1rem;
   }
 }
 
-// A very narrow island — a window of hardly more than a floating list — has no room for the tabs beside the gear and
-// the buttons either: they take a row of their own under them, above the search's.
 $tiny-island: 20.5rem;
-// * the tabs' own height, their middle level with the chat list's folders beside the island
 $tabs-row: 3rem;
 $tiny-header-solid: $narrow-header-solid + $tabs-row;
 
@@ -374,43 +312,33 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   }
 }
 
-// Hardly wider than its buttons: the switch between the views goes, the feed being one narrow column either way.
 @container news-island (max-width: 9.5rem) {
   .modeButton {
     display: none;
   }
 }
 
-// ----- Feed ---------------------------------------------------------------
-
 .scrollable {
   height: 100%;
   container: news-feed / inline-size;
-  // what is brought into view — a control focused — clear of the header over the list (its height, measured)
   scroll-padding-top: var(--news-header-height, 0px);
 }
 
-// starts under the header, clear of the band it fades through
 .feed {
-  // the compact grid's columns: the feed fills whole rows of them, read where it does (`columns`)
   --news-columns: 1;
   max-width: $feed-max-width;
   margin: 0 auto;
   padding: $feed-top 1rem 1.5rem;
 }
 
-// what compact and expanded swap: the zoom between them scales it about the middle of what is in sight
 .content {
   position: relative;
 }
 
-// The cells stand on spacing alone: each is a plate that shows on hover, and the plates' own padding is
-// what keeps the text of one from the next.
 .grid {
   --news-text-line: calc(var(--messages-text-size) * var(--messages-line-height));
   --news-text-height: calc(var(--news-text-line) * 3);
   --news-thumb-size: calc(#{$source-height} + #{$cell-row-gap} + var(--news-text-height));
-  // every cell's height: its picture's and its padding — the text takes its three lines beside it
   --news-cell-height: calc(var(--news-thumb-size) + #{2 * $cell-padding});
   display: grid;
   grid-template-columns: repeat(var(--news-columns), minmax(0, 1fr));
@@ -424,13 +352,11 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   }
 }
 
-// ----- Compact cell: the channel and the time above three lines of text, the picture beside them ----------
-
 .cell {
   position: relative;
   min-width: 0;
-  // of every cell's height, whatever it holds a moment: a cell remembers the size it was last drawn at for when it is
-  // not (`content-visibility`), and the rows are all of the tallest one's — one drawn taller once held them at it
+  // `content-visibility` remembers stretched cell heights. One tall cell would keep all equal-height grid rows
+  // stretched.
   height: var(--news-cell-height);
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -442,7 +368,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   row-gap: $cell-row-gap;
   padding: $cell-padding;
 
-  // what the cell shows lets the pointer through to the control under it
   > :not(.cellButton) {
     position: relative;
     z-index: 1;
@@ -456,7 +381,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
     "text text";
 }
 
-// One control under the whole cell opens the post; its plate shows on hover.
 .cellButton {
   position: absolute;
   inset: 0;
@@ -468,11 +392,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   overflow: hidden;
 }
 
-// What is off screen is neither laid out nor painted — the browser's own virtualization: a feed scrolled far costs what
-// its screen does. A cell is of the height every cell has, its picture's and its padding, drawn or not: a grid made anew
-// is of its whole height at once, and a card in it is where it will be drawn (the place put back by its post); a post
-// keeps the size it was last drawn at (a guess till then, below the screen), and the browser keeps the scroll where one
-// above the screen changes
 .cell,
 .post {
   content-visibility: auto;
@@ -482,14 +401,10 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   contain-intrinsic-size: auto var(--news-cell-height);
 }
 
-// what a card of the feed or its stand-in is drawn in (`drawnOrStandIn`): no box of its own, the card lays out as
-// the list's own
 .slot {
   display: contents;
 }
 
-// a cell put away (`putAwayFar`): of that height, not of the one measured — the rows are all of the tallest one's,
-// and a stand-in measured stretched by them would stretch them on
 .standInCell {
   height: var(--news-cell-height);
 }
@@ -498,7 +413,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   contain-intrinsic-size: auto 30rem;
 }
 
-// what opens a post — the compact cell's control, the expanded post — shows its plate on hover
 .cellButton,
 .post {
   cursor: pointer;
@@ -513,9 +427,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   }
 }
 
-// The post a news widget opened News at flashes in that plate, as a chat flashes the message it opens at: in and out
-// again, with the chat's timing. The card itself, which the flash's end is told by (`revealPost`): a cell under its
-// control, in the control's shape
 .flash {
   &.post,
   &.cell {
@@ -535,7 +446,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   }
 }
 
-// the channel, its badges and how long ago, on one line
 .source {
   grid-area: source;
   height: $source-height;
@@ -558,7 +468,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   font-weight: var(--font-weight-bold);
 }
 
-// a phrase of its own direction, isolated from what stands beside it
 .time {
   flex: 0 0 auto;
   unicode-bidi: isolate;
@@ -566,9 +475,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   color: var(--secondary-text-color);
 }
 
-// "EN → RU": the post is shown translated. The app's rectangle badge (`Badge rectangle`) of the secondary colour,
-// quieter than the time beside it is loud; its arrow points along the line, the languages standing in the order it is
-// read in
 .translated:global(.badge-rectangle) {
   flex: 0 0 auto;
   white-space: nowrap;
@@ -582,9 +488,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   gap: .125rem;
 }
 
-// The text a translation takes the place of, or gives back, fades out over the new one where it stood
-// (`crossfadeContent`) in its own lines: the shared overlay is set for a status of one line. A compact cell's text, an
-// expanded post's bubble (`NewsTextBox`)
 .text,
 .postBubble {
   :global(.crossfade-leaving) {
@@ -597,8 +500,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   font-size: .75rem;
 }
 
-// The post's text set as in messages — the size chosen in Settings, the messages' line height — run on as
-// one paragraph, three lines of it, in the secondary colour as iOS has it.
 .text {
   @include text-overflow(3);
 
@@ -607,7 +508,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   font-size: var(--messages-text-size);
   line-height: var(--messages-line-height);
   color: var(--secondary-text-color);
-  // a post's lines start where its own language starts them, whatever the interface's direction
   text-align: start;
   overflow-wrap: anywhere;
 }
@@ -623,9 +523,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   background-color: var(--light-secondary-text-color);
 }
 
-// ----- Media, either size -------------------------------------------------
-
-// A video's length and sound, as a message shows them (`wrapVideo`'s plate), a cell's still one's too
 .thumb,
 .postMediaSingle,
 .postAlbumItem {
@@ -642,17 +539,12 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   }
 }
 
-// A still video playing over its first frame while a mouse rests on its cell: it comes in as its own first frame is
-// drawn, rather than the frames changing at once
 .mediaPlaying :global(video) {
   @include animation-level-global(1) {
     animation: global(fade-in-opacity) .2s ease-out;
   }
 }
 
-// ----- Expanded: whole posts, as their channel shows them ------------------
-
-// one column of posts, as wide as a channel's
 .list {
   max-width: $posts-max-width;
   margin: 0 auto;
@@ -680,8 +572,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   gap: .25rem;
 }
 
-// The channel in its colour on the start, the views, the time and the way into the post on the end; an ad's sponsor,
-// with its badge after it.
 .postHeader,
 .adHeader {
   display: flex;
@@ -694,7 +584,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   flex: 1 1 auto;
 }
 
-// what opens the post, or the ad: a button drawn as the line it is
 .postHeader {
   padding: 0;
   border: none;
@@ -741,9 +630,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   font-size: 1rem;
 }
 
-// The whole text, set as in messages. A spoilers' container, as a message's text is: a custom emoji's canvas goes
-// under the text there (`z-index: -1`), and stays above what is behind the text, here as in a message.
-// Selected and copied with a mouse as a message's text is — but a protected post's
 .postText,
 .postBubble {
   position: relative;
@@ -766,13 +652,9 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   overflow-wrap: anywhere;
 }
 
-// The post as its channel's bubble draws it (`bubbleHost.ts`), in the feed's column: without the chat's layout — the
-// history's height and width, a bubble's own width and its room for a tail — and without what the card's line says
-// (the author, the time, the views), as iOS draws it
 .postBubble {
   :global {
     .bubbles-inner.news-bubbles {
-      // * what an incoming message's parts take for the page they stand on: the feed's
       --bubbleless-page-color: var(--surface-color);
       min-height: 0;
       max-width: none;
@@ -786,7 +668,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
       padding: 0;
     }
 
-    // * the card keeps the room around the post: none of a run's gap in a chat, nor of a text's room in a bubble
     .bubble {
       --max-width: 100%;
       max-width: 100%;
@@ -794,9 +675,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
       padding: 0;
     }
 
-    // * none of a text's room in a bubble; a forward's source and a reply stand apart from the text under them (a chat
-    // * pulls the text up to a bubble's header, important), and nothing stands over the first of them: the card keeps the
-    // * room around the post
     .bubble-content > .message {
       margin-block: 0;
     }
@@ -813,8 +691,6 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
       margin-top: 0 !important;
     }
 
-    // * the column's width, whatever the text's above it: its link previews, buttons and polls span it, as iOS lays them
-    // * out on its text column
     .bubble-content-wrapper,
     .bubble-content {
       width: 100%;
@@ -822,9 +698,8 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
       margin: 0;
     }
 
-    // * a sticker's or a round video's reply keeps its plate beside it, as in a chat, and within the text's column (a
-    // * container: `.postBody`), which on a phone has less room beside the media than a chat has. What it is placed by is
-    // * the media's width, not the column's
+    // Position replies relative to the media, but bound them by the post column, which can be narrower than a
+    // chat.
     .bubble.just-media .bubble-content {
       width: fit-content;
     }
@@ -833,22 +708,18 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
       max-width: min(15rem, calc(100cqw - 100% - 10px));
     }
 
-    // * a bubble's band (its highlight, its selection) runs the width of a chat's screen: here it would take the pointer
-    // * far out of the card, which would stay hovered
+    // A chat's selection band spans the viewport. Here it would keep a card hovered far outside its bounds.
     .bubble::before,
     .bubble::after {
       pointer-events: none;
     }
 
-    // * the share button beside it too: the card's menu shares it (iOS `hidesShareButton`). The tail and the time go
-    // * as in any chat without bubbles, and the post has no header of its own (`ChatBubbles`, `ChatType.News`)
     .bubble-beside-button {
       display: none;
     }
   }
 }
 
-// a link of a button: its plate shows on hover and ripples as it is pressed, its text where the post's text starts
 .showMore {
   align-self: flex-start;
   margin-inline-start: -.5rem;
@@ -862,17 +733,10 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
   line-height: var(--messages-line-height);
   color: var(--link-color, var(--primary-color));
   cursor: pointer;
-  // * its ripple of the accent too, as its plate on hover (`btn-primary-transparent`)
   --ripple-color: var(--light-primary-color);
 
   @include hover-global(primary, background-color, true);
 }
-
-// ----- Expanded media: as tall as in a chat at most --------------------------
-//
-// The text's column is a container: a picture is as wide as it, and as tall as its shape makes it, up to the
-// chat's height for media. One that is narrower at that height has its sides filled with itself, blurred. An
-// album stands as its chat lays it out, in that shape, the narrower when it would be taller than wide.
 
 $media-max-height: $attachment-max-height;
 
@@ -890,9 +754,6 @@ $media-max-height: $attachment-max-height;
   background-color: var(--light-secondary-text-color);
 }
 
-// an album as its chat lays it out (`layoutAlbum`), in that shape (`--album-ratio`: its width to its height) as wide as
-// the text, the narrower when it would be taller than wide — the square a chat's album stands in; its outer cells
-// rounded as its corners
 .postAlbum {
   @include bubble-corners-of(.875rem);
 
@@ -908,8 +769,6 @@ $media-max-height: $attachment-max-height;
   background-color: var(--light-secondary-text-color);
 }
 
-// a link preview's picture (`NewsBubbleHost.render`): as wide as the preview, in its shape (`--ratio`), no taller than
-// the media are — over the size the chat gave it for its bubbles
 .widePreview {
   width: min(100%, calc(#{$media-max-height} * var(--ratio))) !important;
   max-width: 100% !important;
@@ -917,12 +776,10 @@ $media-max-height: $attachment-max-height;
   aspect-ratio: var(--ratio);
 }
 
-// opens in the media viewer
 .postMediaOpen {
   cursor: zoom-in;
 }
 
-// the media drawn whole, in the middle of its box, and the same blurred under it
 .mediaContain,
 .mediaCover,
 .mediaBackdrop {
@@ -934,8 +791,6 @@ $media-max-height: $attachment-max-height;
   @include media-fill-global(contain);
 }
 
-// * a post's one picture of its own shape, in the middle of its box: what it is opened from in the media viewer, and
-// * closed back into — not the box with its blurred sides
 .postMediaSingle > .mediaContain {
   inset: 0 auto;
   left: 50%;
@@ -955,23 +810,13 @@ $media-max-height: $attachment-max-height;
   pointer-events: none;
 }
 
-// ----- Ads ----------------------------------------------------------------
-
 .adTitle {
   color: var(--primary-text-color);
 }
 
-// "Ad ⋮": the search's sponsored chip (`.sponsored-peer-chip`), not shrunk by the line it stands in
 .adBadge {
   flex: 0 0 auto;
 }
-
-// ----- A post said not to be of interest: what is left of it ----------------
-//
-// In its place: what was done and Undo, and what more can be said — no posts of its channel, none like it. In the
-// grid it is a cell's height, whatever it holds (it adds nothing to its row's), in the list as tall as it needs. Its
-// line and its choices stand in one column: their marks one over another (`--dismissed-icon` wide, a channel's avatar
-// as wide), their texts starting at one line — the same inset and gap in both.
 
 .dismissed {
   --dismissed-inset: .625rem;
@@ -994,7 +839,6 @@ $media-max-height: $attachment-max-height;
   --dismissed-gap: .5rem;
   --dismissed-icon: 1.25rem;
 
-  // a cell's, whatever its row holds: a row of no other cell has none to stretch it to
   height: var(--news-cell-height);
   contain: size;
   gap: .25rem;
@@ -1017,7 +861,6 @@ $media-max-height: $attachment-max-height;
   }
 }
 
-// a mark of the line or of a choice, in the middle of the marks' column
 .dismissedIcon {
   flex: 0 0 auto;
   display: inline-flex;
@@ -1096,8 +939,6 @@ $media-max-height: $attachment-max-height;
   min-width: 0;
 }
 
-// ----- New posts: a pill under the header, once the tab has newer posts than those shown ----
-
 .newPosts {
   position: absolute;
   top: $header-height;
@@ -1112,7 +953,6 @@ $media-max-height: $attachment-max-height;
   border-radius: 1.125rem;
   overflow: hidden;
   background-color: var(--surface-color);
-  // * lifted off the feed by a soft shadow, of the folders' bar's colour (deeper at night), with no ring round it
   box-shadow: 0 1px 2px var(--section-box-shadow-big-color), 0 .25rem .875rem var(--section-box-shadow-big-color);
   color: var(--primary-color);
   font: inherit;
@@ -1122,7 +962,6 @@ $media-max-height: $attachment-max-height;
   transform: translateX(-50%);
   cursor: pointer;
 
-  // it comes down from under the header; reduced, it fades in
   @include animation-level-global(1) {
     animation: global(fade-in-opacity) .2s ease-out;
   }
@@ -1131,8 +970,6 @@ $media-max-height: $attachment-max-height;
     animation: news-pill-in .3s cubic-bezier(.2, 0, 0, 1);
   }
 
-  // * a tint over it on hover and a ripple as it is pressed, of its text's colour, as the app's buttons of the accent's
-  // * colour have them (`btn-primary-transparent`)
   --ripple-color: var(--light-primary-color);
 
   &::after {
@@ -1162,8 +999,6 @@ $media-max-height: $attachment-max-height;
   }
 }
 
-// ----- What are you interested in? ------------------------------------------
-
 .interests {
   padding: 1.25rem .75rem;
   text-align: center;
@@ -1185,9 +1020,6 @@ $media-max-height: $attachment-max-height;
   margin: 0 auto;
 }
 
-// A topic. Picked, the chip fills with the accent — the same chip filled (`interestFill`), over it — from where it was
-// pressed, as a circle growing over it (`interests.tsx`), and gives a little as it is pressed; let go, the fill draws
-// back the same way.
 .interest {
   position: relative;
   display: inline-flex;
@@ -1209,7 +1041,6 @@ $media-max-height: $attachment-max-height;
   }
 }
 
-// what it says, as the chip shows it and as its fill does, in the same place
 .interestContent {
   display: inline-flex;
   align-items: center;
@@ -1217,7 +1048,6 @@ $media-max-height: $attachment-max-height;
   padding-inline: .75rem .875rem;
 }
 
-// filled as the app's buttons are (`btn-color-primary`)
 .interestFill {
   position: absolute;
   inset: 0;
@@ -1234,14 +1064,11 @@ $media-max-height: $attachment-max-height;
   font-size: 1.125rem;
 }
 
-// what a chip that opens something ends with: the way on, as a row's chevron
 .chipIcon {
   margin-inline-end: -.25rem;
   font-size: 1.125rem;
 }
 
-// The answers to a question among the posts, in the middle under it: the one that goes on filled with the accent,
-// the others transparent (`NewsPromptButton`).
 .promptActions {
   display: flex;
   flex-wrap: wrap;
@@ -1253,14 +1080,10 @@ $media-max-height: $attachment-max-height;
   margin-top: 1rem;
 }
 
-// the app's buttons stand apart by their own margins (`btn-control`'s); here the row's gap does it
 .promptActions .promptButton {
   margin: 0;
 }
 
-// ----- Settings: behind the gear, a screen of settings (settingsTab.ts) ---
-
-// chips under a section's title, as the questions among the posts have them
 .settingsChips {
   display: flex;
   flex-wrap: wrap;
@@ -1268,9 +1091,6 @@ $media-max-height: $attachment-max-height;
   padding: .5rem 1rem .75rem;
 }
 
-// ----- Peek: a post held down, in the middle of the island, until it is let go ----
-
-// the feed stays as it is under it, a little dimmed; nothing here takes the pointer, which the hold has
 .peekLayer {
   position: absolute;
   inset: 0;
@@ -1283,7 +1103,6 @@ $media-max-height: $attachment-max-height;
   pointer-events: none;
 }
 
-// as wide as the expanded feed's posts
 .peekCard {
   position: relative;
   width: min(100%, #{$posts-max-width});
@@ -1294,13 +1113,11 @@ $media-max-height: $attachment-max-height;
   box-shadow: 0 .25rem 1.5rem rgba(0, 0, 0, .15);
 }
 
-// on screen from its first frame: laid out whole at once. Left to `content-visibility: auto`, a post just put in is of
-// the feed's guess (`contain-intrinsic-size`) until the next frame, and the peek took that for its size
+// The peek measures synchronously. With `auto` it would see the feed's estimated height for the first frame.
 .peekCard > .post {
   content-visibility: visible;
 }
 
-// the post the peek was dragged off, a picture of it over the one it goes to as it fades out (`switchPeek`)
 .peekLeaving {
   position: absolute;
   top: 0;
@@ -1308,33 +1125,22 @@ $media-max-height: $attachment-max-height;
   pointer-events: none;
 }
 
-// a touch's, shown with the post's menu: a tap on it opens the post
 .peekCardTappable {
   pointer-events: auto;
   cursor: pointer;
 }
 
-// a post taller than the island fades out at the bottom rather than ending cut
 .peekCardOverflow {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 4rem), transparent);
 }
-
-// ----- States -------------------------------------------------------------
-
-// ----- Loading: the news' silhouettes, glinting, until they are in --------
-//
-// The compact cell's and the expanded post's own layout, its parts drawn as the shared skeleton's shapes
-// (`Skeleton.Div`), so what comes in takes their places as they stood.
 
 .skeletonGroup {
   margin-top: .25rem;
 }
 
-// nothing in them is there to point at
 .skeletonItem {
   pointer-events: none;
 
-  // the glint over them softer than the shared skeleton's: over the pictures' squares a full one reads as glare
   :global(.skeleton-base) {
     --gradient-color: rgba(0, 0, 0, .025);
   }
@@ -1367,7 +1173,6 @@ $media-max-height: $attachment-max-height;
   margin-inline-start: auto;
 }
 
-// bars a line of text apart, in the text's own place
 .skeletonText {
   display: flex;
   flex-direction: column;
@@ -1407,8 +1212,6 @@ $media-max-height: $attachment-max-height;
   height: 1px;
 }
 
-// A narrow island's header is taller by the search's row (above): the feed and the new posts' pill start under it.
-// Here, after their own rules, so the narrow ones take their place.
 @container news-island (max-width: #{$narrow-island}) {
   .feed {
     padding-top: $narrow-header-solid + $narrow-header-fade - .25rem;
@@ -1429,14 +1232,7 @@ $media-max-height: $attachment-max-height;
   }
 }
 
-// ----- On a phone ----------------------------------------------------------
-//
-// News is a screen of its own there (`NewsColumn`), and its header stands as the chat list's does on a phone: the way
-// back where the list has its menu, the search beside it and the buttons after it in a row of the list header's
-// height, then the tabs in a bar of their own, as the folders' is, a gap in from the screen's edges. Here, after the
-// narrow islands' rules, which a phone's width also meets.
 $phone-row: 3.5rem;
-// * the bar (the folders' `$menu-height`) and its gap above and below
 $phone-tabs-row: $menu-height + 1rem;
 $phone-header-solid: $phone-row + $phone-tabs-row;
 
@@ -1468,7 +1264,6 @@ $phone-header-solid: $phone-row + $phone-tabs-row;
     grid-area: back;
   }
 
-  // * the arrow back is the font's, at its own weight: the cross's added tenth is for the cross
   .backButton :global(.button-icon) {
     -webkit-text-stroke: 0;
   }

@@ -8,16 +8,12 @@ import rootScope from '@lib/rootScope';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 
-/**
- * Joins a chat, or asks to: `joined` once in, `verifying` while a guard bot's check (a web view) decides, `handled` where
- * the refusal was told already (a community's)
- */
+/** `verifying` defers the outcome to a guard bot's web view. `handled` means the refusal was already shown. */
 export default async function joinChat(options: {
   peerId: PeerId,
   managers: AppManagers,
   appImManager?: AppImManager,
   communityId?: ChatId,
-  /** a channel joined for News alone, out of the chat list (`appChatsManager.addChannelToNews`) */
   forNews?: boolean
 }) {
   const {peerId, managers} = options;

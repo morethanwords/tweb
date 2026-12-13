@@ -2,7 +2,6 @@
 // * more, and the overlay keeps no more room around it than that, or the two scroll it
 .popup {
   --popup-width: 25rem !important;
-  // * no taller than its tab where it is to fit it (`fitContent`: the height measured, set on it)
   --popup-height: min(var(--slider-popup-fit-height, 100vh), calc(var(--vh) * 100 - 2rem)) !important;
   --popup-max-height: var(--popup-height) !important;
 

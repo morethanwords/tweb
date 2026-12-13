@@ -1,7 +1,5 @@
-// A weight between the regular and the medium, a 450, which the app's Roboto has no file of: it comes in 400 and 500
-// only (its 600 is the medium's file again). The regular, thickened by a stroke of half the difference between the
-// two's stems (.0937em and .1218em): a stroke adds its whole width to a stem, half on either side. The stroke is
-// inherited: a child of colours of its own (a counter) takes it off.
+// Roboto ships only 400 and 500 here. Approximate 450 by adding half the difference between their stem widths
+// (.0937em and .1218em). Children inherit the stroke.
 @mixin font-weight-450() {
   font-weight: var(--font-weight-normal);
   -webkit-text-stroke: .014em currentColor;

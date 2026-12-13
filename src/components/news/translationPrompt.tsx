@@ -9,19 +9,6 @@ import {swapIn} from '@components/news/motion';
 import {getOfferedLanguages, toggleLanguage, withPickedLanguages} from '@components/news/translation';
 import pickNewsLanguage from '@components/news/pickLanguage';
 
-/**
- * The question among the posts once some of them are in other languages: "Translate posts in other languages into
- * English?" — and, translated, which languages the user reads and are not to be translated, the interface's picked
- * already, as the iOS client asks it. The languages are the list chats keep too (Settings → Language → Do Not
- * Translate), so what is read in one is read in the other.
- */
-
-/**
- * The languages not to be translated, as chips: the common ones and the feed's, those `picked`, a press says which
- * (`onToggle`); and "Other", every language in a list to pick from (`onPick`, with what is picked there). Offered as
- * they were when shown (`offered`), so a chip stays where it is as it is pressed; those picked from the list join
- * them.
- */
 export function NewsLanguageChips(props: {
   offered: readonly TranslatableLanguageISO[],
   picked: readonly TranslatableLanguageISO[],
@@ -43,25 +30,17 @@ export function NewsLanguageChips(props: {
 }
 
 export default function NewsTranslationPrompt(props: {
-  /** the languages being picked, after "Translate" */
   picking: boolean,
-  /** what posts are translated into */
   language: TranslatableLanguageISO,
-  /** the languages of the feed's posts that would be translated, by how many posts */
   feedLanguages: () => ReadonlyMap<TranslatableLanguageISO, number>,
   onTranslate: () => void,
   onNotNow: () => void
 }) {
   const [appSettings, setAppSettings] = useAppSettings();
-  // * the list is the chats' one, kept as it is picked
   const picked = () => getDoNotTranslateLanguages(appSettings.translations.doNotTranslate);
 
-  // * The question and the languages take each other's place, the languages coming in from the question's height. The
-  // * question's height is read before the swap, and the languages are animated once they are in the feed: the swap
-  // * puts them there after the change that asks for it
   let section: HTMLElement, fromHeight: number;
-  // * the languages offered as they are when they are asked for (the feed's counted until then), and then as they were,
-  // * with those picked from the list of all of them after them
+  // Freeze the offer while the user picks languages so new detections don't reorder the chips.
   const offer = () => getOfferedLanguages(untrack(picked), untrack(props.feedLanguages));
   const [offered, setOffered] = createSignal(offer());
   const [picking, setPicking] = createSignal(untrack(() => props.picking));
@@ -95,7 +74,6 @@ export default function NewsTranslationPrompt(props: {
         />
       }
     >
-      {/* kept as they are picked: the block stays until News is opened again */}
       <NewsPrompt ref={ref} title={i18n('News.Translation.DoNotTranslate')}>
         <NewsLanguageChips
           offered={offered()}

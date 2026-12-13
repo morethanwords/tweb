@@ -9,24 +9,12 @@ import A11yButton from '@components/a11yButton';
 import {IconTsx} from '@components/iconTsx';
 import styles from '@components/news/news.module.scss';
 
-/**
- * A choice among News's chips — a topic of interest, a chat folder, a language — picked or not, as the iOS client
- * has them: picked, the chip fills with the accent from where it was pressed.
- */
-
-/** The fill growing over a chip picked, and drawing back from one let go. */
 const FILL_DURATION = 420;
 const UNFILL_DURATION = 260;
-/** The reduced level's fill fades instead. */
 const FADE_DURATION = 180;
-/** The emoji of a chip picked pops as the fill reaches it. */
 const POP_DURATION = 460;
 const POP_DELAY = 60;
 
-/**
- * The fill of a chip picked (`choose`) or let go, from where it was pressed — from its middle, pressed with a key: a
- * circle growing over it, and its emoji popping, or drawing back to there. Reduced, it fades.
- */
 function animateFill(chip: HTMLElement, fill: HTMLElement, emoji: HTMLElement | undefined, e: MouseEvent, choose: boolean) {
   if(!liteMode.isAvailable('animations')) return;
   fill.getAnimations().forEach((animation) => animation.cancel());
@@ -38,7 +26,6 @@ function animateFill(chip: HTMLElement, fill: HTMLElement, emoji: HTMLElement | 
     return;
   }
 
-  // * the press in the chip's own size: it gives a little while pressed
   const rect = chip.getBoundingClientRect();
   const scale = rect.width / chip.offsetWidth || 1;
   const width = chip.offsetWidth, height = chip.offsetHeight;
@@ -63,7 +50,6 @@ function animateFill(chip: HTMLElement, fill: HTMLElement, emoji: HTMLElement | 
   }
 }
 
-/** A chip that does something rather than being picked: "Other", which opens the list of every language. */
 export function NewsChipButton(props: {onClick: () => void, icon?: Icon, children: JSX.Element}) {
   return (
     <A11yButton class={styles.interest} onClick={props.onClick}>
@@ -79,7 +65,6 @@ export default function NewsChip(props: {
   chosen: boolean,
   onToggle: () => void,
   emoji?: string,
-  /** the emoji drawn as this custom emoji, `emoji` standing for it where it cannot be */
   emojiDocumentId?: DocId,
   children: JSX.Element
 }) {
@@ -116,7 +101,6 @@ export default function NewsChip(props: {
       }}
     >
       <span class={styles.interestContent}>{content()}</span>
-      {/* the chip picked, over it: what it says once more, for the eye alone */}
       <span ref={fill} class={classNames(styles.interestContent, styles.interestFill, 'btn-color-primary')} aria-hidden="true">
         {content((element) => fillEmoji = element)}
       </span>

@@ -10,12 +10,11 @@ $large-screen: 1680px;
 
 // the floating↔docked boundary, also medium↔large (ScreenSize)
 $floating-left-sidebar: 925px;
-// How far #column-center moves aside for the chat list (partials/_chat.scss). It spans the whole middle area, under
-// the list too: docked, it moves to the middle of the room the list and the folders panel leave, and what is seen of
-// it is this far in from either side; floating, it moves past the shown list and the gap between columns after it, so
-// it stands beside the list as a docked one does, and this much of its far side is out of the window.
+// The centre column extends under the chat list. When docked, centre it in the remaining space; when floating,
+// shift it past the list and the gap.
 $column-center-docked-shift: calc((var(--folders-sidebar-offset) + var(--left-column-width) + var(--page-chats-padding)) / 2);
 $column-center-floating-shift: calc(var(--left-column-visual-width) + var(--page-chats-padding));
+// Keep in sync with DEFAULT_COLUMN_WIDTH in helpers/updateColumnWidths.ts.
 $default-column-width: 360px;
 $max-sidebar-width: 480px;
 
@@ -46,5 +45,5 @@ $menu-height: 3rem;
 
 $message-shade-color: color-mix(in srgb, var(--message-status-color) 10%, var(--message-background-color));
 
-// The tallest a chat's photo or video is drawn (`mediaSizes`' regular height on a desktop), and an expanded News post's
+// Match the desktop height in `mediaSizes`.
 $attachment-max-height: 400px;

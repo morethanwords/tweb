@@ -5,7 +5,7 @@
   justify-content: center;
   width: var(--size);
   height: var(--size);
-  // * the corner of the design's 30pt square, 8pt
+  // The iOS design rounds 8 of 30 points.
   border-radius: calc(var(--size) * 8 / 30);
   background: var(--background);
 }

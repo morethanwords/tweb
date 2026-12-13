@@ -844,7 +844,6 @@ export default class ChatSelection extends AppSelection {
   // Plate listeners must be released when selection ends because the shared listener setter lives until peer change.
   private containerListenerSetter: ListenerSetter;
 
-  // * bubble-free: the selected messages' bands are joined up at the end of the task (`scheduleBandJoins`)
   private runBandJoins = throttleWith(queueMicrotask, () => this.updateBandJoins());
 
   public get isReportSelection() {
@@ -969,7 +968,7 @@ export default class ChatSelection extends AppSelection {
     return ret;
   }
 
-  /** The rendered messages' bubbles, oldest first: an album's once for each of its items */
+  /** Oldest first. Album items yield the same bubble more than once. */
   private *renderedBubbles() {
     for(const fullMid of this.bubbles.getRenderedHistory('asc')) {
       if(this.bubbles.skippedMids.has(fullMid)) {
@@ -993,7 +992,6 @@ export default class ChatSelection extends AppSelection {
         this.bubbles.getBubbleGroupedItems(bubble).forEach((item) => this.toggleElementCheckbox(item, show));
       }
 
-      // * a message rendered while selecting can come in selected
       this.scheduleBandJoins();
     }
 
@@ -1005,12 +1003,7 @@ export default class ChatSelection extends AppSelection {
     this.scheduleBandJoins();
   }
 
-  /**
-   * Without bubbles a selected message stands on a band, and selected neighbours stand on one: each marks the side its
-   * band meets the next one's (`is-band-joined-above` / `-below`), which squares it off and closes the gap between
-   * them (iOS `ChatHistoryListNode.updateSelectionBandJoins`). Worked out once for every change in a task, from the
-   * marks the selection sets — not from `is-selected` alone, which stays on a message while its band fades out
-   */
+  /** `is-selected` persists during fade-out, so it cannot determine which selection bands still join. */
   private scheduleBandJoins() {
     if(!this.chat.isBubbleless) {
       return;
@@ -1026,13 +1019,11 @@ export default class ChatSelection extends AppSelection {
 
     let previous: HTMLElement, previousSelected = false;
     for(const bubble of this.renderedBubbles()) {
-      // * an album's items are one message here
       if(bubble === previous) {
         continue;
       }
 
       const selected = isSelected(bubble);
-      // * never across a date between them
       const joins = selected && previousSelected &&
         previous.closest('.bubbles-date-group') === bubble.closest('.bubbles-date-group');
       previous?.classList.toggle('is-band-joined-below', joins);
@@ -1144,7 +1135,7 @@ export default class ChatSelection extends AppSelection {
       // * welcome messages are templates, not the chat's messages: there is nothing to forward, and
       // * the few there are get edited and deleted one by one from their menu
       this.chat.type !== ChatType.Welcome &&
-      // * nor News's posts: its drawing chat has no selection to show (a widget's hold would start one unseen)
+      // A long press on a News widget would start an invisible selection.
       this.chat.type !== ChatType.News &&
       // * a report is about what someone posted, and a service message is not that — tdesktop
       // * rules them out of the choose-messages flow too (HistoryItem::suggestReport)

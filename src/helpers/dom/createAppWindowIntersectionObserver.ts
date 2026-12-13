@@ -17,7 +17,6 @@ export default function createAppWindowIntersectionObserver(
     const made: IntersectionObserver = observer = new IO((entries, self) => observer === made && callback(entries, self), options);
   };
 
-  // * made anew, and given everything observed
   const rebuild = () => {
     observer.disconnect();
     create();
@@ -44,7 +43,6 @@ export default function createAppWindowIntersectionObserver(
       observer?.unobserve(element);
     },
 
-    /** Made anew with these options (a root margin that follows a size), and given everything observed. */
     setOptions(next: IntersectionObserverInit) {
       options = next;
       if(observer) rebuild();

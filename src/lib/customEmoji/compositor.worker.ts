@@ -11,7 +11,6 @@ type CompositorTile = {canvas: OffscreenCanvas, context: OffscreenCanvasRenderin
 type CompositorRenderer = {tiles: CompositorTile[], dpr: number, color: string, fadeEnabled: boolean, groups: Map<DocId, CompositorGroup>, dirty: boolean, suspended: boolean};
 
 const renderers: Map<number, CompositorRenderer> = new Map();
-// * a Lottie player's frame, or a video emoji's (`videoFrame`)
 type CompositorFrame = ImageBitmap | VideoFrame;
 const latestFrames: Map<number, CompositorFrame> = new Map();
 const isVideoFrame = (frame: CompositorFrame): frame is VideoFrame => (frame as VideoFrame).displayWidth !== undefined;
@@ -131,8 +130,7 @@ const paintRenderer = (rendererId: number, renderer: CompositorRenderer, tiles =
 
       const elementWidth = Math.round(group.offsets[i + 2] * dpr);
       if(elementWidth !== frameWidth) {
-        // * a video's frame keeps its shape (a video sticker in a rich text, in a box of its own size), a Lottie one's is
-        // * square
+        // Unlike Lottie frames, video frames need not be square.
         frameHeight = isVideoFrame(frame) ? Math.round(elementWidth * frameHeight / frameWidth) : elementWidth;
         frameWidth = elementWidth;
       }
@@ -221,7 +219,6 @@ const resizeTile = ({canvas, context}: CompositorTile, width: number, height: nu
   }
 };
 
-// * the latest frame of a player the groups drawing it are drawn with
 const takeFrame = (reqId: number, frame: CompositorFrame) => {
   latestFrames.get(reqId)?.close?.();
 
@@ -352,7 +349,6 @@ compositorMessagePort.addMultipleEventsListeners({
     scheduleFlush();
   },
 
-  // * a video emoji's frame, as a Lottie player's come over the decode ports
   videoFrame: ({playerReqId, frame}) => takeFrame(playerReqId, frame),
 
   resetFade: ({rendererId, groupId}) => {

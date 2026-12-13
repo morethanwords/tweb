@@ -427,7 +427,7 @@ let queueId = 0;
 type GenerateLocalMessageType<IsService> = IsService extends true ? Message.messageService : Message.message;
 
 const SPONSORED_MESSAGE_ID_OFFSET = 1;
-// * how long the app may be away before a News visit of the chat ends (`Chat.newsVisit`), as on iOS
+// Match the iOS visit timeout.
 const NEWS_VISIT_AWAY_LIMIT = 5 * 60e3;
 export const STICKY_OFFSET = 3;
 const SCROLLED_DOWN_THRESHOLD = 300;
@@ -843,7 +843,6 @@ type RenderMessageArgs = {
   bubble: HTMLElement;
   middleware: Middleware;
   previewOnly?: boolean;
-  /** what the message holds is a translation of it given as its own (News's posts): its checklists edit nothing */
   translated?: boolean;
   sight?: RenderSight;
 };
@@ -892,13 +891,8 @@ export default class ChatBubbles {
   /** As Android's `welcomeTemplateFirst`: only the oldest welcome message says who sees them. */
   private welcomeFirstMid: number;
   private streamFollowInvalidatedUntil = 0;
-  /**
-   * An agent's chat (`Chat.isAgent`): the room left under the question just sent, for the answer to come into while the
-   * question stays at the top of the screen (`reserveAgentAnswerRoom`)
-   */
   private agentAnswerRoom: HTMLElement;
   private agentQuestionBubble: HTMLElement;
-  /** What stands from the question to the list's end, watched while the room is left (`watchAgentAnswerRoomContent`) */
   private agentAnswerRoomWatch: {
     inner: HTMLElement,
     resize: ResizeObserver,
@@ -1869,31 +1863,23 @@ export default class ChatBubbles {
     container.append(removerContainer, this.scrollable.container, floatingSeparatorsContainer);
   }
 
-  /**
-   * Bubbles drawn outside the list (`renderPreviewBubble`) take a click where they are as the list's do: News's cards
-   * (`@components/news/bubbleHost`). Only a click in a bubble: the rest of the element is its own
-   */
+  /** The host handles its own clicks outside bubbles. */
   public attachBubbleClicks(element: HTMLElement, listenerSetter: ListenerSetter) {
     const inBubble = (e: Event) => !!findUpClassName(e.target, 'bubble');
     this.cancelHiddenLinksIn(element, listenerSetter, inBubble);
     this.listenBubbleClicks(element, listenerSetter, inBubble);
   }
 
-  /**
-   * What a hidden link's open that waits is cancelled by (`cancelPendingHiddenLinksEvent`), in `element`: a mousedown too,
-   * where a touch device presses (`attachClickEvent`) — an invoice's button opens its payment there
-   */
+  /** On touch devices `attachClickEvent` can open a payment on mousedown, before click. */
   private cancelHiddenLinksIn(element: HTMLElement, listenerSetter: ListenerSetter, accepts?: (e: Event) => boolean) {
     USER_PRESS_EVENTS.forEach((type) => {
       listenerSetter.add(element)(type, (e) => (!accepts || accepts(e)) && cancelPendingHiddenLinksEvent(e), {capture: true});
     });
   }
 
-  /** The bubbles' clicks in `element`, and Enter and Space on their controls drawn as buttons (`role="button"`) */
   private listenBubbleClicks(element: HTMLElement, listenerSetter: ListenerSetter, accepts?: (e: Event) => boolean) {
     attachClickEvent(element, (e) => (!accepts || accepts(e)) && this.onBubblesClick(e), {listenerSetter});
-    // * after the listener above, which is not called for every click: a web page's link that asks before it opens
-    // * asks before any other click the browser would follow, too
+    // Register after the bubble handler: even clicks it ignores can follow a masked link.
     listenerSetter.add(element)('click', (e) => (!accepts || accepts(e)) && this.onMaskedWebPageClick(e));
     listenerSetter.add(element)('keydown', (e: KeyboardEvent) => {
       const target = (e.target as HTMLElement).closest<HTMLElement>('[role="button"]');
@@ -2725,8 +2711,8 @@ export default class ChatBubbles {
   }
 
   /**
-   * News's drawing chat (`ChatType.News`) keeps no list of its peer's: nothing comes into it or goes from it, and
-   * nothing is fetched or kept up for it — it is on the first post's channel only to draw every channel's posts
+   * News reuses one channel to render posts from many. Loading or polling its history would keep an unrelated
+   * channel active for the lifetime of the feed.
    */
   private get keepsNoList() {
     return this.chat.type === ChatType.News;
@@ -2979,10 +2965,7 @@ export default class ChatBubbles {
     return fullMid ? {fullMid, top: top.offset} : undefined;
   }
 
-  /**
-   * Where the chat is scrolled to, to come back to (`saveChatPosition`, `reload`): nothing at its end or close to it
-   * (or with a sponsored message below), where it opens anyway. It drops what is out of sight on the way
-   */
+  /** Also prunes offscreen messages. Near the end the default opening position already suffices. */
   public getScrollPosition(): ChatSavedPosition {
     const {scrollable} = this;
     if(
@@ -3001,11 +2984,6 @@ export default class ChatBubbles {
     };
   }
 
-  /**
-   * Whether what is read is above the chat's end: a message below the screen, or the last one on it going on below it
-   * (only the start or the middle of a long message in sight). The screen is what the composer leaves of it
-   * (`bubblesViewport`): the list goes on behind the composer
-   */
   private isReadingAboveEnd() {
     const {visible, invisibleBottom} = this.getViewportSlice();
     if(invisibleBottom.length) return true;
@@ -3233,7 +3211,6 @@ export default class ChatBubbles {
     };
     updateScreenActive();
 
-    // * since when the app is away: a News visit (`Chat.newsVisit`) ends on a return after 5 minutes of it, as on iOS
     let awaySince = 0;
     const updateAppActive = () => {
       const active = !getAppWindow().document.hidden && getAppWindow().document.hasFocus();
@@ -3298,7 +3275,6 @@ export default class ChatBubbles {
     }
 
     const rect = this.scrollable.container.getBoundingClientRect();
-    // * a recommended post of News opened here: the channel's posts are read with its recommendation, the post as `opened`
     const visit = this.chat.newsVisit;
     tracker.startBatch(this.peerId, rect.top, rect.bottom);
     this.readMetricsBubbles.forEach((mid, bubble) => {
@@ -3344,7 +3320,6 @@ export default class ChatBubbles {
   };
 
   private messageEffectObserverCallback = (entry: IntersectionObserverEntry) => {
-    // * without bubbles the effect is in the message's header, its own time being hidden (`makeBubblelessHeaderTime`)
     this._stickerEffectObserverCallback(entry, this.messageEffectObserverCallback, '.bubble-name-time .time-effect, .time-inner .time-effect');
   };
 
@@ -3392,7 +3367,6 @@ export default class ChatBubbles {
     const processEntries: ResizeObserverCallback = (entries) => {
       const {width: containerWidth, height: containerHeight} = entries[0].contentRect;
       this.scrollableSize = {width: containerWidth, height: containerHeight};
-      // * the room under an agent's question is as high as the screen it is left on
       this.updateAgentAnswerRoom();
 
       if(skip) {
@@ -3866,7 +3840,6 @@ export default class ChatBubbles {
     if(widgetNetwork) {
       showTooltip({
         element: widgetNetwork,
-        // * within the list it is in: News's drawing chat, whose own is on no page, draws its posts into the feed's
         container: this.keepsNoList ? findUpClassName(widgetNetwork, 'bubbles-inner') : this.container,
         vertical: 'top',
         textElement: i18n('Widget.NetworkMarker')
@@ -4375,7 +4348,6 @@ export default class ChatBubbles {
             offset: replyQuote.offset,
             source: replyQuote.rich && getRichQuoteFlatText(replyQuote.rich)
           } : undefined,
-          // * News's drawing chat has no list to go in: the reply opens in its own chat
           type: this.chat.type === ChatType.Logs || this.chat.type === ChatType.News ? undefined : this.chat.type,
           threadId: this.chat.type === ChatType.News ? undefined : this.chat.threadId,
           monoforumThreadId: this.chat.type === ChatType.News ? undefined : this.chat.monoforumThreadId
@@ -4512,7 +4484,6 @@ export default class ChatBubbles {
       }
 
       const SINGLE_MEDIA_CLASSNAME = 'single-media';
-      // * News's chat draws every channel's posts, none of them in its history: what opens is the post pressed, its own
       const pressedNewsBubble = this.chat.type === ChatType.News ? bubble : undefined;
       const isSingleMedia = !!pressedNewsBubble || bubble.classList.contains(SINGLE_MEDIA_CLASSNAME);
 
@@ -4622,9 +4593,8 @@ export default class ChatBubbles {
         return;
       }
 
-      // * a search over other chats pages through what it found, as a list of no one chat: neither the open chat's
-      // * media around a found message nor what arrives in the open chat meanwhile belong to it. A post of News is of its
-      // * own channel, not of the chat that draws it, and its viewer opens chats from News, as the card's gallery does
+      // A cross-chat search must page through its results only. Live messages and adjacent media in the open
+      // chat don't belong to that list.
       const {isOtherChatsSearch} = this.chat;
       const viewer = new hotReloadGuard.AppMediaViewer(undefined, isSponsored);
       viewer.fromNews = !!pressedNewsBubble;
@@ -5765,16 +5735,14 @@ export default class ChatBubbles {
 
         // the composer may have shrunk since the message came, pinning the view to the bottom: the pin would jump to the new end before the scroll below starts
         this.chat.cancelPreservePaddingScroll();
-        // the message may have been sent before its bubble came out, and the bubble is under its new id then
+        // The server may have assigned the final ID before the bubble mounted.
         const sentBubble = () => this.getBubble(message.peerId, this.changedMids.get(message.mid) ?? message.mid);
-        // * a question to an agent goes to the top of the screen, for the answer to come in under it (iOS: `chatIsAgentChat`),
-        // * and the answer comes into the room left under it, which needs no scroll
+        // As on iOS, scroll the question to the top and stream the answer below it.
         const agentQuestion = this.chat.isAgent && message._ === 'message' && message.pFlags.out ? sentBubble() : undefined;
         if(agentQuestion) {
           this.reserveAgentAnswerRoom(agentQuestion);
         }
 
-        // * by the room left once it has taken the message: an answer longer than the room is scrolled into view
         const intoAgentAnswerRoom = !agentQuestion && this.hasAgentAnswerRoom() && this.updateAgentAnswerRoom();
 
         const promise = agentQuestion ?
@@ -5898,7 +5866,6 @@ export default class ChatBubbles {
   }
 
   public scrollToEnd(scroll?: ScrollTiming) {
-    // * the end of an agent's chat is the end of the room left under its question (`reserveAgentAnswerRoom`)
     return this.scrollToBubbleEnd(this.hasAgentAnswerRoom() ? this.agentAnswerRoom : this.chatInner, scroll);
   }
 
@@ -6283,10 +6250,7 @@ export default class ChatBubbles {
     this.chat.container.classList.toggle('is-go-down-visible', visible);
   }
 
-  /**
-   * `cleanup`, and of the same peer what is known of it holds through the rebuild: the links of a peer offered to be
-   * reported or blocked stay hidden from the first paint (`retainMessageLinkPolicyOnCleanup`)
-   */
+  /** Preserve the link policy across a rebuild so blocked links never flash on the first paint. */
   private cleanupKeepingPeer(samePeer: boolean, bubblesToo?: boolean) {
     const {peerSettings, testPeerNonContactState} = retainMessageLinkPolicyOnCleanup(
       samePeer,
@@ -6479,7 +6443,6 @@ export default class ChatBubbles {
     samePeer: boolean,
     sameSearch: boolean,
     forceIsFirstLoad?: boolean,
-    /** Where a chat rendered anew in place goes back to (`reload`) */
     savedPosition?: ChatSavedPosition
   }): Promise<{cached?: boolean, promise: Chat['setPeerPromise']}> {
     const {samePeer, sameSearch, peerId, stack, monoforumThreadId, forceIsFirstLoad, pollOption, highlight, wholeAlbum} = options;
@@ -6540,7 +6503,6 @@ export default class ChatBubbles {
     } else if(historyStorage.searchHistory) {
       topMessageFullMid = (historyStorage.searchHistory.first[0] as FullMid) ?? EMPTY_FULL_MID;
     } else if(chatType !== ChatType.Static && this.chat.type !== ChatType.Logs && !this.keepsNoList) {
-      // * not News's drawing chat's: its channel's last messages would be drawn into it, for nothing and nobody
       topMessageFullMid = historyStorage.maxId ? makeFullMid(peerId, historyStorage.maxId) : EMPTY_FULL_MID;
     } else {
       topMessageFullMid = EMPTY_FULL_MID;
@@ -7209,7 +7171,6 @@ export default class ChatBubbles {
     samePeer: boolean
   }) {
     const peerId = this.peerId;
-    // * News's drawing chat polls no channel: one it is on (unjoined, For you's) would be polled for as long as News lives
     if(peerId.isUser() || this.keepsNoList) {
       return;
     }
@@ -7500,7 +7461,6 @@ export default class ChatBubbles {
         scrollSaver.replaceSaved(transaction.source, bubble);
       }
 
-      // * an agent's question made anew (an edit that renders it again) is still the question the room is left under
       if(this.agentQuestionBubble === transaction.source) {
         this.agentQuestionBubble = bubble;
       }
@@ -8651,21 +8611,14 @@ export default class ChatBubbles {
     scrollSaver.restore();
   }
 
-  /**
-   * A bubble-free message's header time: the time a corner would show (a forward's own day in Saved Messages), only
-   * that, as iOS has it; who signed a post and when it was edited are in its context menu. Made anew wherever the
-   * corner's time is (`updateSolidMessageBodyTime`)
-   */
   private makeBubblelessHeaderTime(
     bubble: HTMLElement,
     message: Message.message | Message.messageService,
     isOut: boolean,
     loadPromises?: Promise<any>[]
   ) {
-    // * a widget's network marker, which the corner would carry: every such message keeps its header for it, not only
-    // * the run's first (it is the message's own disclosure); its title explains it on hover, as the corner's
+    // The network disclosure belongs to each widget, even when adjacent messages share an author header.
     const widgetNetwork = MessageRender.makeWidgetNetworkMarker(this.chat.type, message);
-    // * a post of News has its time and its views on its card's line: its header is the marker alone, where it has one
     const markerOnly = this.chat.type === ChatType.News;
     if(markerOnly && !widgetNetwork) {
       return;
@@ -8675,7 +8628,6 @@ export default class ChatBubbles {
     nameTime.classList.add('bubble-name-time');
     if(!markerOnly) {
       nameTime.append(MessageRender.makeTimeOf(MessageRender.getTimeParts({chatType: this.chat.type, message, isOut})));
-      // * a post keeps its view count, which a bubble shows in its corner: an eye and the count after the time (iOS)
       const views = (message as Message.message).views;
       if(views) {
         nameTime.append(Icon('channelviews_filled', 'bubble-name-views-icon'), MessageRender.makePostViews(views));
@@ -8687,7 +8639,6 @@ export default class ChatBubbles {
       nameTime.append(widgetNetwork);
     }
 
-    // * a message's effect, which the corner would carry to be played again (and played from, the first time)
     const effect = !markerOnly && (message as Message.message).effect;
     if(effect) {
       nameTime.append(MessageRender.makeTimeEffect(effect, bubble.middlewareHelper.get(), loadPromises));
@@ -8724,7 +8675,6 @@ export default class ChatBubbles {
     }
     previous.replaceChildren(...Array.from(next.childNodes));
     previous.classList.toggle('is-floating', floating);
-    // * a bubble-free message shows its time in its header instead, which the edit changes the same way
     const headerTime = bubble.querySelector('.bubble-name-time');
     if(headerTime) {
       const nextHeaderTime = this.makeBubblelessHeaderTime(bubble, message, this.chat.isOutMessage(message));
@@ -8779,9 +8729,8 @@ export default class ChatBubbles {
     const container = this.scrollable?.container;
     if(!container) return;
 
-    // * an answer growing into the room under its question takes the room it grows by, and the question stays where it
-    // * is: there is no growth to follow then (nor a layout to read again). Asked here and not left to the room's own
-    // * watch, which sees the growth only once laid out: whether to follow it is to be known now
+    // Decide whether to scroll before layout. The resize observer sees growth too late to tell whether the
+    // spacer absorbed it.
     if(this.updateAgentAnswerRoom()) {
       return;
     }
@@ -8988,7 +8937,6 @@ export default class ChatBubbles {
       loadPromises
     } as any;
 
-    // * the chat the message is of: News's drawing chat draws every channel's posts (`ChatType.News`)
     const chatPeerId = this.chat.type === ChatType.News ? message.peerId : this.peerId;
 
     this.contexts.set(bubble, context);
@@ -9889,8 +9837,8 @@ export default class ChatBubbles {
       }
     });
 
-    // * one's own messages too, once the server has them (the body asks by the message's id). Not News's: its bubbles
-    // * draw a post's text cut or translated by News itself, and a language told from that would be told for the message
+    // News passes truncated or translated copies. Detecting their language as the original's can trigger an
+    // endless translation loop.
     const canTranslate = !bigEmojis &&
       this.chat.type !== ChatType.Search &&
       this.chat.type !== ChatType.News &&
@@ -10029,8 +9977,6 @@ export default class ChatBubbles {
     }
 
     let richLayout: RichMessageBubbleLayout, syncRichTime: () => void, syncRichHeader: () => void;
-    // * where a rich message's own link to a part of it scrolls: a post of News is in the feed's list, which News
-    // * scrolls (`Chat.scrollHostTo`)
     const scrollToRichElement = (element: HTMLElement) => {
       if(this.keepsNoList) this.chat.scrollHostTo?.(element);
       else if(ownsCurrentBubble()) this.scrollToBubble(element, 'start');
@@ -10169,12 +10115,7 @@ export default class ChatBubbles {
     }
 
     const isOut = context.isOut = this.chat.isOutMessage(message);
-    // * without bubbles an incoming message stands on the page under its author's name and time, in a private chat too,
-    // * whatever it starts with: a photo, a sticker or a round video is headed as a text is (iOS `ignoreNameHiding`);
-    // * an ad has neither an author nor a time to head it with
     const isBubblelessIncoming = this.chat.isBubbleless && !isOut && !isSponsored;
-    // * News's card has the author, the time and the views such a header would: its posts are headed by none (a
-    // * forward keeps its source, a reply its plate)
     const hasBubblelessHeader = isBubblelessIncoming && this.chat.type !== ChatType.News;
 
     // no message-info block: a call bubble prints the time itself (tdesktop's `customInfoLayout`), a welcome template's own date means nothing, and a message this client cannot show is a plate and nothing else, as on Android
@@ -10236,8 +10177,6 @@ export default class ChatBubbles {
       syncRichTime();
 
       if(isBroadcast) {
-        // * a post is read once its end is seen, where its time stands: without bubbles the time is shown in the header,
-        // * and the message's own stays there unseen, to be read by (`_chatBubbleless.scss`)
         setUnreadObserver?.(timeSpan);
       }
     } else if(isSponsored) {
@@ -10256,7 +10195,6 @@ export default class ChatBubbles {
     if(isMessage && message.views) {
       bubble.classList.add('channel-post');
 
-      // * without bubbles a post is shared from its context menu, with no button beside it (iOS)
       if(!message.fwd_from?.saved_from_msg_id && this.chat.type !== ChatType.Pinned && !isBubblelessIncoming) {
         const forward = document.createElement('div');
         forward.classList.add('bubble-beside-button', 'with-hover', 'forward');
@@ -10364,7 +10302,6 @@ export default class ChatBubbles {
     }
 
     context.isOutgoing = !previewOnly && message.pFlags.is_outgoing;
-    // * News's drawing chat: the post's own channel's
     const sensitive = (this.chat.type === ChatType.News ? isPeerSensitive(chatPeerId) : this.chat.isSensitive) || isMessageSensitive(message);
 
     if(context.isOutgoing && !message.error) {
@@ -10569,7 +10506,7 @@ export default class ChatBubbles {
           }
 
           let wrapped = wrapUrl(webPage.url);
-          // * News draws a post's link preview apart from its text (after Show more): its link is found in the whole post
+          // A News preview can be in a separate fragment from its link.
           const whole = this.keepsNoList ? apiManagerProxy.getMessageByPeer(message.peerId, message.mid) as Message.message : undefined;
           const linkEntities = whole ? whole.totalEntities ?? whole.entities : totalEntities;
           const linkText = whole ? whole.message ?? '' : context.messageMessage;
@@ -11871,8 +11808,6 @@ export default class ChatBubbles {
               timeOver: () => bubble.classList.contains('has-floating-time') ? bubble.timeSpan : undefined
             }), context.attachmentDiv, middleware);
 
-            // * a post of News has no time of its own to carry the network marker, nor a header (its card's line says
-            // * both): the marker heads the post alone
             if(this.chat.type === ChatType.News) {
               const header = this.makeBubblelessHeaderTime(bubble, widgetMessage, false);
               if(header) bubbleContainer.prepend(header);
@@ -11922,7 +11857,6 @@ export default class ChatBubbles {
         if(invertMedia) messageDiv.after(context.attachmentDiv);
         else messageDiv.before(context.attachmentDiv);
 
-        // * without a bubble the media does not set the message's width: its caption may run wider (iOS)
         const width = context.attachmentDiv.style.width;
         if(width && !isBubblelessIncoming) {
           bubbleContainer.style.maxWidth = `min(100%, ${width})`;
@@ -11992,7 +11926,6 @@ export default class ChatBubbles {
       setPeerColorToElement({
         peerId: (message as Message.message).fwdFromId || message.fromId,
         element: bubble,
-        // * a sticker's name stands on a plate beside it, in white, but without bubbles over it, in its author's colour
         messageHighlighting: context.isStandaloneMedia && !isBubblelessIncoming,
         colorAsOut: isOut,
         color: sponsoredMessage?.color
@@ -12239,17 +12172,15 @@ export default class ChatBubbles {
 
       if(nameDiv && !bubble.classList.contains('hide-name')) {
         nameDiv.classList.add('name');
-        // * a bubble-free header is a row of the name and the time, in the interface's direction: the name has its own
-        // * (`PeerTitle`), and the row taking it from its text would put the time on the name's other side
+        // Keep the row in UI direction. `PeerTitle` handles the name's direction without moving the time to the
+        // other side.
         if(!hasBubblelessHeader) {
           setDirection(nameDiv);
         }
 
-        // * the time of a bubble-free message stands after its author's name, where a run of messages starts
         if(hasBubblelessHeader) {
           nameDiv.append(this.makeBubblelessHeaderTime(bubble, message, isOut, loadPromises));
 
-          // * a bot's own messages are headed by its name in the colour of their text (iOS `isBubblelessBotAuthor`)
           const fromId = message.fromId;
           const isBotAuthor = !(message as Message.message).fwd_from &&
             fromId?.isUser() &&
@@ -12264,8 +12195,6 @@ export default class ChatBubbles {
         };
 
         if(context.isStandaloneMedia && isBubblelessIncoming) {
-          // * a sticker's or a round video's header stands over it on the page, as a text's does, and not on a plate
-          // * beside it (a sticker is drawn out of its container's flow); what it answers keeps its plate there
           bubbleContainer.before(nameDiv);
           replyContainer?.classList.add('floating-part');
         } else {
@@ -15085,11 +15014,6 @@ export default class ChatBubbles {
     return (this.chat.isLikeGroup || this.hasBubblelessPeerAvatars()) && !this.chat.isOutMessage(message);
   }
 
-  /**
-   * Leaves room under an agent's question as high as the screen less the question, so that the scroll to the end that
-   * follows the send puts the question at the top of the screen; the answer streams into the room
-   * (`updateAgentAnswerRoom`). The room is no part of the list: it stands between the list and the bottom padding
-   */
   private reserveAgentAnswerRoom(question: HTMLElement) {
     if(!question || !this.paddingBottom?.isConnected) {
       return;
@@ -15106,13 +15030,13 @@ export default class ChatBubbles {
       this.paddingBottom.before(room);
     }
 
-    // * measured with the room of the last question still in place, its top being where the list ends whatever its
-    // * height, and written once: emptied first, it would shorten the scroll for a moment and pull the view back
+    // Clearing the previous spacer before measuring would briefly shorten the scroll range and pull the viewport
+    // back.
     this.agentQuestionBubble = question;
     this.updateAgentAnswerRoom();
   }
 
-  /** The question is in the list yet: one being deleted is moved out of it for its way out (`destroyBubble`) */
+  /** `destroyBubble` moves a departing bubble out of the list before removing it. */
   private hasAgentQuestion() {
     const question = this.agentQuestionBubble;
     return !!question && this.chatInner.contains(question);
@@ -15124,9 +15048,8 @@ export default class ChatBubbles {
   }
 
   /**
-   * The room above or under the list is changing (`Chat.recomputePaddings`, before it writes it): the room under an
-   * agent's question gives or takes what the screen does, `animate` in the bottom padding's time, so that what the
-   * two add up to stays and the question stays where it is. Says by how much the room changed
+   * Called before `Chat.recomputePaddings` writes. Match its transition so the combined padding and spacer
+   * height stays constant. Returns the spacer delta.
    */
   public followChatPadding(animate: boolean) {
     if(!this.hasAgentAnswerRoom()) {
@@ -15139,13 +15062,7 @@ export default class ChatBubbles {
     return (parseFloat(room.style.height) || 0) - was;
   }
 
-  /**
-   * The room under an agent's question: the screen less what stands from the question to the end of the list. Asked
-   * again whenever that changes: what stands under the question by its size, whatever changed it (a message rendered,
-   * deleted or going out, an answer or a widget growing: `watchAgentAnswerRoomContent`), the screen (the list's
-   * resize observer) and the paddings (`followChatPadding`); and by whoever has to know at once whether the room is
-   * still left (a message coming in, a body growing). Says whether the room still stands, taking all an answer grows by
-   */
+  /** Returns true while the spacer absorbs all growth, so callers can skip scrolling. */
   private updateAgentAnswerRoom(followsPadding?: boolean) {
     const room = this.agentAnswerRoom;
     if(!room?.isConnected) {
@@ -15153,7 +15070,6 @@ export default class ChatBubbles {
       return false;
     }
 
-    // * a change of the padding's own goes in its time; anything else (an answer growing into the room) at once
     room.classList.toggle('follows-padding', !!followsPadding);
 
     const question = this.agentQuestionBubble;
@@ -15170,8 +15086,6 @@ export default class ChatBubbles {
     }
 
     if(!height) {
-      // * the answer has outgrown the screen, or the question is gone (deleted, the history cleared): the list goes on
-      // * as usual
       this.agentQuestionBubble = undefined;
     }
 
@@ -15180,11 +15094,8 @@ export default class ChatBubbles {
   }
 
   /**
-   * While the room is left, the room follows the size of what stands from the question to the list's end, whatever
-   * changes it: the list's parts from the question's on are watched for their size (a growth or a shrink is seen
-   * once laid out, before it is drawn, at most once a frame), and the list for parts coming and going (a new day, a
-   * deletion's placeholder), which only changes what is watched. The list itself is not watched for its size: a
-   * short one is as high as the screen whatever it holds (`.bubbles-inner`'s least height)
+   * `.bubbles-inner` has a viewport-sized minimum height. Observing only the list would miss changes to short
+   * answers.
    */
   private watchAgentAnswerRoomContent(watch: boolean) {
     let state = this.agentAnswerRoomWatch;
@@ -15209,8 +15120,6 @@ export default class ChatBubbles {
       inner: undefined,
       resize: new ResizeObserver(() => this.updateAgentAnswerRoom()),
       mutation: new MutationObserver(() => {
-        // * the question gone out of the list (deleted with its day) takes the room along, reading nothing; else only
-        // * what is watched changes, and a part watched anew is seen by its size
         if(this.hasAgentQuestion()) this.watchAgentAnswerRoomContent(true);
         else this.updateAgentAnswerRoom();
       }),
@@ -15242,7 +15151,6 @@ export default class ChatBubbles {
     });
   }
 
-  /** The avatars' column a chat that is no group keeps for its messages (`isAvatarNeeded`) */
   public updateMessageAvatarsClass(peerId = this.peerId) {
     const withAvatars = isVerificationBot(peerId) || this.hasBubblelessPeerAvatars();
     [this.chatInner, this.remover].forEach((element) => {
@@ -15250,19 +15158,11 @@ export default class ChatBubbles {
     });
   }
 
-  /**
-   * A bubble-free private chat with a person shows their avatar beside the messages, as a group does: without a bubble
-   * the avatar is what tells their messages from yours at a glance. A bot's chat (an agent's) has none, as on iOS
-   */
   private hasBubblelessPeerAvatars() {
     const {chat} = this;
     return !!chat.isBubbleless && chat.peerId.isUser() && !chat.isBot && chat.peerId !== rootScope.myId;
   }
 
-  /**
-   * Renders the chat anew: from its end, or on the messages of `savedPosition` (`getScrollPosition`), the one at the top
-   * of the screen where it stood, as a chat reopened is
-   */
   public reload(savedPosition?: ChatSavedPosition) {
     this.cleanupKeepingPeer(true, true);
     this.setPeer({

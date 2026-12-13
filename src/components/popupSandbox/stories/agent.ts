@@ -1,15 +1,8 @@
-/*
- * The AI agent's Connect API Key popup: the provider list, the key page, and a key refused. It makes no manager
- * calls: connecting only waits, the key goes nowhere.
- */
-
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import {defineStories} from '../registry';
 import waitForElement, {clickWhenShown} from '../waitForElement';
 
-// * a provider connected here is kept for a chat of the story's own, a new one at each opening, which no chat of the
-// * app can be (no peer's id has a fraction; the popup shows nothing of the chat): the app's agent chats keep their
-// * providers, and every opening starts with all of them
+// Fractional peer IDs cannot collide with real chats. Each opening gets fresh provider state.
 let storyChats = 0;
 
 const openConnect = async() => {
@@ -17,7 +10,6 @@ const openConnect = async() => {
   showAgentConnectPopup({peerId: -(++storyChats + .5) as PeerId, account: getCurrentAccount()});
 };
 
-/** the list, then its first provider picked the way a user picks it */
 const openKeyPage = async() => {
   await openConnect();
   await clickWhenShown('.popup.active .row-clickable');
@@ -48,6 +40,5 @@ defineStories('AI agent', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
+// The sandbox already reloads on edits. Stop popup updates propagating through this story to the app root.
 if(import.meta.hot) import.meta.hot.accept();

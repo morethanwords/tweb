@@ -78,10 +78,7 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
 
   const folded = () => hidden() || !revealed();
 
-  // Park the cards' animations whenever they aren't on screen: the deck is hidden with `visibility`,
-  // not unmounted.
-  // * News open over the column covers the deck and has a cross of its own in the corner: the deck is not drawn and
-  // * not reached under it, and the corner toggle steps aside
+  // `visibility` hides the deck without triggering the intersection observer.
   const underNews = () => isNewsOpen();
 
   let host: HTMLElement;
@@ -119,7 +116,7 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
         pinServiceColor(element);
       }}
       class={classNames(styles.host, !shown() && styles.hostHidden, underNews() && styles.hostUnderNews)}
-      // * out of the keyboard's way at once under News, with the keyboard layer: it fades out before it is hidden
+      // The fade delays visibility changes, but keyboard access must stop immediately.
       inert={Modes.a11y && underNews()}
     >
       {/* Portalled to the page and fixed, the way the auth flow pins its corner buttons.
@@ -135,7 +132,6 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
             ref={pinServiceColor}
             class={classNames(styles.toggleButton, underNews() && styles.toggleButtonHidden)}
             aria-hidden={underNews() || undefined}
-            // * out of the keyboard's way at once too: it fades out before it is hidden
             tabIndex={underNews() ? -1 : undefined}
             icon={hidden() ? 'lamp_filled' : 'close'}
             aria-label={I18n.format('ChatTips.Title', true)}

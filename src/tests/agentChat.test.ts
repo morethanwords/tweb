@@ -3,7 +3,6 @@ import {afterEach, describe, expect, test, vi} from 'vitest';
 import {ChatType} from '@components/chat/chatType';
 import {isAgentBotPeer, isBubblelessChat} from '@components/chat/agent/agentChat';
 
-// * the settings and the app config the agent's chat is decided by
 const settings = vi.hoisted(() => ({bubbleMode: true as boolean}));
 const appConfig = vi.hoisted(() => ({agent_bot_ids: undefined as (number | string)[]}));
 vi.mock('@stores/appSettings', () => ({appSettings: settings}));
@@ -53,7 +52,6 @@ describe('bubble-free chat', () => {
       expect(isBubblelessChat({peerId: AGENT_BOT, type, isAgent: true})).toBe(false);
     }
 
-    // * a chat held to peek at is drawn on its wallpaper
     expect(isBubblelessChat({peerId: AGENT_BOT, type: ChatType.Chat, isAgent: true, isPreview: true})).toBe(false);
   });
 });

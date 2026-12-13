@@ -95,7 +95,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   protected btnMenuShareAtTime: ButtonMenuItemOptionsVerifiable;
   protected btnMenuSetMainPhoto: ButtonMenuItemOptionsVerifiable;
   protected btnMenuReportPhoto: ButtonMenuItemOptionsVerifiable;
-  /** opened from News: the chat its author opens is opened from News too (its way back is News's) */
   public fromNews: boolean;
   private deleteAsChatPhoto = false;
   private btnMenuEditText = new I18n.IntlElement({key: 'EditThisPhoto'});
@@ -116,8 +115,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   constructor(protected local?: boolean, sponsored?: boolean) {
     super(new SearchListLoader({
       processItem: (item) => {
-        // * one of messages at hand (`local`) pages through those it was given: one the list comes upon in a chat (a
-        // * post published meanwhile) it has no message of to open
         if(this.local) return;
 
         const isForDocument = this.searchContext.inputFilter._ === 'inputMessagesFilterDocument';

@@ -5,7 +5,6 @@ import type {Document, Photo} from '@layer';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 
 export const ALBUM_ITEM_SPACING = 1;
-// the width a message's album lays its cells out against, which holds them to their least sizes
 export const ALBUM_MIN_WIDTH = 100;
 
 export type AlbumOptions = {
@@ -16,7 +15,6 @@ export type AlbumOptions = {
   maxHeight?: number
 };
 
-/** The size an album lays a part out by: a photo's size a chat draws it in, a video's own */
 export function getAlbumMediaSize(media: Photo.photo | Document.document): AlbumOptions['items'][number] {
   return media._ === 'photo' ? choosePhotoSize(media, 480, 480) as AlbumOptions['items'][number] : {w: media.w, h: media.h};
 }
@@ -25,11 +23,7 @@ export function resetAlbumItemCorners(div: HTMLElement) {
   div.style.borderStartStartRadius = div.style.borderEndStartRadius = div.style.borderStartEndRadius = div.style.borderEndEndRadius = '';
 }
 
-/**
- * Where an album's cell stands in the album's box, in shares of it — its left being the line's start, as an album reads
- * from the right in RTL — and the corners it rounds as one of the album's outer ones (none it does not): CSS properties
- * by their names, for `style.setProperty` or a component's `style`.
- */
+/** `geometry.x` is measured from the album's inline start, on the right in RTL. */
 export function getAlbumItemPlace({geometry, sides}: GroupMediaLayout, width: number, height: number, spacing: number) {
   const corner = (corner: string, has: number) => has ? `calc(var(--border-${corner}-radius) - ${spacing}px)` : '';
   return {
@@ -107,7 +101,6 @@ export default function prepareAlbum(options: AlbumOptions & {
     div.classList.add('album-item');
     if(!options.noGroupedItem) div.classList.add('grouped-item');
 
-    // * a cell reused by a new layout (reorder, resize) drops the corners it had as an outer one: none is ''
     const place = getAlbumItemPlace(item, width, height, options.spacing);
     for(const property in place) {
       div.style.setProperty(property, place[property as keyof typeof place]);

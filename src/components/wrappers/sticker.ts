@@ -90,8 +90,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
   relativeEffect?: boolean,
   loopEffect?: boolean,
   isCustomEmoji?: boolean,
-  // * the video every renderer's emoji of the file share (a custom emoji's): its owner makes it, loads it from the file's
-  // * URL and lets go of it, the sticker only waits for it
   syncedVideo?: (url: string) => Promise<HTMLVideoElement>,
   liteModeKey?: LiteModeKey | false,
   isEffect?: boolean,
@@ -423,8 +421,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
 
       return animation;
     } else if(asStatic || stickerType === StickerType.WebM) {
-      // * the frame a video shows kept as its preview, at the size it is shown at: a video sticker can have arbitrary
-      // * dimensions
       const saveVideoPreview = (video: HTMLVideoElement) => {
         const {videoWidth, videoHeight} = video;
         const ratio = videoWidth / videoHeight;
@@ -447,8 +443,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
         }
       };
 
-      // * one video for every renderer's emoji of the file (`syncedVideo`): its owner's, only waited for here. The emoji
-      // * keep their thumbnails: the renderers take them off once they draw it
+      // Leave thumbnails in place until the renderer draws its first shared frame.
       if(isAnimated && syncedVideo) {
         getCacheContext();
         const url = cacheContext.url || await appDownloadManager.downloadMediaURL({media: doc, queueId: lazyLoadQueue?.queueId});

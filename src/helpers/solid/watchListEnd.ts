@@ -7,7 +7,10 @@
 import {Accessor, createEffect, onCleanup} from 'solid-js';
 import createAppWindowIntersectionObserver from '@helpers/dom/createAppWindowIntersectionObserver';
 
-/** Each time what `canLoad` reads changes the observer is made again, and a new one says at once whether the end is still near: a page of few shown rows still fills the view. */
+/**
+ * Recreating the observer triggers an immediate check, even when a short page leaves the end visible without a
+ * scroll.
+ */
 export default function watchListEnd(options: {
   root: Accessor<HTMLElement>,
   end: Accessor<HTMLElement>,

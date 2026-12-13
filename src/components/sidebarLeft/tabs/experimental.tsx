@@ -200,7 +200,7 @@ const ExperimentalTab = () => {
   };
 
   const [appSettings, setAppSettings] = useAppSettings();
-  // * on unless turned off: a state from before it had none
+  // Older settings omit this field and must keep bubbles enabled.
   const bubbleMode = () => appSettings.bubbleMode !== false;
 
   const isAllDefault = () => !RESTART_FLAGS.some((flag) => isSet(flag) && !FORCED[flag]) &&

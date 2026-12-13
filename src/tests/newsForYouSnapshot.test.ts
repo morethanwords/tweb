@@ -3,18 +3,13 @@ import '@helpers/peerIdPolyfill';
 import {createRoot} from 'solid-js';
 import {createNewsFeed, NewsFeed} from '@components/news/feed';
 
-// * the feed reads the channels' restrictions from the tab's mirror of them, which a unit test has none of
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: (): undefined => undefined}}));
-
-// For you's batches are handed out by the server once: what was shown is kept on this device, as the official clients
-// keep it, and shown again before more is asked for. Not another user's, and not more than the first 300 posts.
 
 const ME = 100 as PeerId;
 const CHANNEL_ID = 7;
 const CHANNEL_PEER = (CHANNEL_ID as ChatId).toPeerId(true);
 
 const channelMessage = (id: number) => ({_: 'message', id, peer_id: {_: 'peerChannel', channel_id: CHANNEL_ID}, date: 1, message: 'post ' + id, pFlags: {}});
-// * a part of an album
 const part = (id: number) => ({...channelMessage(id), grouped_id: '5'});
 const forYouBatch = (ids: number[], recommendationId = 1) => ({
   _: 'feed.forYouFeed',
@@ -47,7 +42,6 @@ function setup(stored?: any, knownChat = false) {
   return {manager, storage, saveApiPeers};
 }
 
-// * the snapshot last written, whatever user's key it is under
 const lastKept = (storage: {set: any}): any => Object.values(storage.set.mock.calls[storage.set.mock.calls.length - 1][0])[0];
 
 const keptIds = (storage: {set: any}) => {
@@ -138,7 +132,6 @@ describe('For you kept on this device', () => {
     Object.assign((manager as any).appMessagesManager, {isMessageDeleted: (peerId: PeerId, mid: number) => mid === 50});
     await manager.getForYou({limit: 40});
     await manager.getForYouSnapshot();
-    // * nothing of it left: it adds no post, and is not kept
     expect(keptIds(storage)).toEqual([[1]]);
 
     const empty = setup({userId: ME, batches: [forYouBatch([1])]});
@@ -322,7 +315,6 @@ describe('For you kept on this device', () => {
     storage.getAllKeys.mockResolvedValue(['newsForYou2:' + ME, 'newsForYou2:200', 'other']);
     Object.assign((manager as any).apiManager, {invokeApi: vi.fn(async() => true)});
     Object.assign(manager as any, {appPeersManager: {...(manager as any).appPeersManager, getInputPeerById: () => ({})}});
-    // * the card knew only of 1: 2 joined it since
     await manager.votePost(CHANNEL_PEER, 1, true, [CHANNEL_PEER + '_1'] as any);
     await (manager as any).forYou;
     expect(storage.get).toHaveBeenCalledWith('newsForYou2:' + ME);
@@ -335,7 +327,6 @@ describe('For you kept on this device', () => {
     vi.useFakeTimers();
     try {
       const {manager} = setup({userId: ME, batches: [forYouBatch([1])], stale: [CHANNEL_PEER + '_1']});
-      // * the answer, late, goes to the feeds as any reading's does (`news_posts_reread`, from `reloadPosts`)
       vi.spyOn(manager, 'reloadPosts').mockImplementation(() => new Promise(() => {}));
       const shown = manager.getForYouSnapshot();
       await vi.advanceTimersByTimeAsync(1500);
@@ -422,7 +413,6 @@ describe('For you kept on this device', () => {
     const kept = keptIds(storage);
     expect(kept.flat()).toHaveLength(300);
     expect(kept[1]).toEqual(ids(1000, 15));
-    // * its items past the limit kept empty, for the ranks after them
     expect(lastKept(storage).batches[1].items).toHaveLength(40);
   });
 
@@ -437,7 +427,6 @@ describe('For you kept on this device', () => {
       ['feedItemMessageGroup', 'feedItemMessageGroup', 'feedItemInterestCategories'],
       ['feedItemMessage', 'feedItemMessage']
     ]);
-    // * once: a later one asking again adds nothing
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(asking)});
     await manager.getForYou({limit: 100, refresh: true});
     await (manager as any).forYou;
@@ -483,7 +472,6 @@ describe('For you kept on this device', () => {
     const dispatchEvent = vi.fn();
     Object.assign((manager as any).rootScope, {dispatchEvent});
     manager.dropForYouByChannelCutoff(CHANNEL_PEER, 2);
-    // * and told to the feeds shown, which may show posts no chat has cached
     expect(dispatchEvent).toHaveBeenCalledWith('news_channel_cutoff', {peerId: CHANNEL_PEER, availableMinMid: 2});
     const [batch] = await manager.getForYouSnapshot();
     expect(batch.entries.map((entry: any) => entry.messages.map((message: any) => message.id))).toEqual([[], [], [3]]);
@@ -533,7 +521,6 @@ describe('For you kept on this device', () => {
 });
 
 describe('For you shown again', () => {
-  // * a feed of For you on the manager's answers, as the tab has it; `prepare`: what happens as each page is prepared
   const feedOf = (manager: AppNewsManager, prepare?: (feed: NewsFeed) => void) => {
     const managers = {appNewsManager: {
       getSponsoredMessages: async() => ({_: 'messages.sponsoredMessagesEmpty'}),
@@ -547,7 +534,6 @@ describe('For you shown again', () => {
 
   const item = (...messages: any[]) => ({_: 'feedItemMessageGroup', messages});
   const batch = (recommendationId: number, ...items: any[]) => ({...forYouBatch([], recommendationId), items});
-  // * the manager answering with `answers`, one after another
   const answering = (answers: any[]) => {
     const {manager} = setup(undefined);
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(answers.shift())});
@@ -561,8 +547,6 @@ describe('For you shown again', () => {
   };
 
   test('after a restart has the cards it had, its posts grouped as they were shown', async() => {
-    // * two cards shown; a batch with a post of each and new ones they share; a refresh on top with an album and a post
-    // * shown again; then the album's other part, alone
     const answers = [
       batch(1, item(channelMessage(1)), item(channelMessage(2))),
       batch(2, item(channelMessage(2), channelMessage(3)), item(channelMessage(1), channelMessage(3), channelMessage(4))),
@@ -591,7 +575,6 @@ describe('For you shown again', () => {
 
   test('after a restart has an album whose shown part was deleted where the feed had it, whenever it was deleted', async() => {
     const deleted = new Set([21]);
-    // * deleted before the batch with its other part came: that part is a card of that batch
     const between = answering([batch(1, item(part(21)), item(channelMessage(1))), batch(2, item(part(22)), item(channelMessage(2)))]);
     const live = feedOf(between);
     await live.loadMore();
@@ -601,7 +584,7 @@ describe('For you shown again', () => {
     expect(cards(live).map(([ids]) => ids)).toEqual([[1], [22], [2]]);
     expect(cards(await restartOf(between))).toEqual(cards(live));
 
-    // * deleted as that batch is prepared, which put the part with the album already: where the album stood
+    // Deletion during preparation happens after grouping, so the surviving part keeps the album's original slot.
     const meanwhile = answering([batch(1, item(part(21)), item(channelMessage(1))), batch(2, item(part(22)), item(channelMessage(2)))]);
     let prepared = 0;
     const during = feedOf(meanwhile, (feed) => {

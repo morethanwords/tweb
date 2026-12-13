@@ -25,18 +25,12 @@ import {createNewsInterests, NewsInterestChips} from '@components/news/interests
 import type {NewsSettingsPayload} from '@components/news/settingsTab';
 import styles from '@components/news/news.module.scss';
 
-/**
- * News's settings (`settingsTab.ts`): the topics For you leans to, as the server keeps them; whether posts are
- * translated, into which language, and from which languages not; and the channels said not to be of interest, to be
- * shown again. Each change is kept at once and answers its question.
- */
 export default function NewsSettings() {
   const [tab] = useSuperTab();
   const payload = (tab as typeof tab & {payload: NewsSettingsPayload}).payload;
   const [appSettings, setAppSettings] = useAppSettings();
   const {managers} = tab;
 
-  // * the window's own close rather than a way back: there is nothing behind the screen in its window
   onMount(() => {
     replaceButtonIcon(tab.closeBtn, 'close');
     tab.closeBtn.setAttribute('aria-label', I18n.format('Close', true));
@@ -44,7 +38,6 @@ export default function NewsSettings() {
 
   const changed = () => payload.state.changed = true;
   const interests = createNewsInterests(() => managers, changed);
-  // * the window shows once the topics are in, not empty and then filled (`settingsTab.ts`)
   usePromiseCollector().collect(interests.ready);
   const doNotTranslate = () => getDoNotTranslateLanguages(appSettings.translations.doNotTranslate);
   const translateTo = () => getNewsTranslationLanguage(appSettings);
@@ -105,7 +98,6 @@ export default function NewsSettings() {
             {i18n('News.Settings.TranslateTo')}
           </RowTsx.Title>
         </RowTsx>
-        {/* the chats' list too (Settings → Language → Do Not Translate), shown as it is there */}
         <RowTsx
           clickable={() => pickNewsLanguage(true, doNotTranslate()).then((languages) => {
             changed();
@@ -132,12 +124,9 @@ export default function NewsSettings() {
                   <span id={titleId}><PeerTitleTsx peerId={peerId} /></span>
                 </RowTsx.Title>
                 <RowTsx.Subtitle>
-                  {/* * as every channel's row says it (`getChatMembersString`): the whole number */}
                   {subscribers() ? i18n('Peer.Status.Subscribers', [numberThousandSplitter(subscribers())]) : ''}
                 </RowTsx.Subtitle>
                 <RowTsx.RightContent>
-                  {/* named with the channel's title: one of many in the list */}
-                  {/* the app's button in a row, as Chat Folders' Add */}
                   <ButtonTsx
                     ref={(element) => element.dataset.newsUnhide = ''}
                     class="btn-control-small"
@@ -145,8 +134,6 @@ export default function NewsSettings() {
                     aria-labelledby={`${unhideId} ${titleId}`}
                     onClick={(e: MouseEvent) => {
                       changed();
-                      // * with the keyboard layer: the focus goes on to the next channel's Unhide, or the one before; the
-                      // * last one gone, to the window's close
                       const unhides = Modes.a11y ? Array.from(tab.container.querySelectorAll<HTMLElement>('[data-news-unhide]')) : [];
                       const index = unhides.indexOf(e.currentTarget as HTMLElement);
                       const next = unhides[index + 1] ?? unhides[index - 1];

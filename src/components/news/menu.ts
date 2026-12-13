@@ -12,10 +12,6 @@ import {showAdReport} from '@components/popups/reportAd';
 import {isNewsAd, NewsItem, NewsPost} from '@components/news/feed';
 import type {NewsTranslator} from '@components/news/translation';
 
-/**
- * What can be done with an ad, from its card's menu or its "Ad" chip: what the chat's ads offer — about it, report it
- * (`onHidden`: reported, it goes), copy it, the sponsor's details.
- */
 export function getNewsAdButtons(ad: SponsoredMessage.sponsoredMessage, onHidden: (ad: SponsoredMessage.sponsoredMessage) => void) {
   return getSponsoredMessageButtons({
     message: ad,
@@ -25,39 +21,27 @@ export function getNewsAdButtons(ad: SponsoredMessage.sponsoredMessage, onHidden
   });
 }
 
-/** What a post's menu can do with its language. */
 type NewsPostTranslationState = Awaited<ReturnType<NewsTranslator['getPostMenuState']>>;
 
-/**
- * What can be done with a post or an ad of the news, on a right click. A post: interesting, not interested; translated,
- * into another language or shown as it is; share. An ad: what its "Ad" chip offers (`getNewsAdButtons`).
- */
 export function createNewsMenu(options: {
   listenTo: HTMLElement,
   findItem: (key: string) => NewsItem | undefined,
-  /** whether a menu may open now: not while a held post is peeked at */
   canOpen: () => boolean,
-  /** For you's: what it recommends is told more or less of this (Added's and a search's are what they are) */
   canVote: (post: NewsPost) => boolean,
   onInteresting: (post: NewsPost) => void,
   onNotInterested: (post: NewsPost) => void,
   onShare: (post: NewsPost) => void,
-  /** whether the post may be forwarded: not one its channel protects */
   canShare: (post: NewsPost) => MaybePromise<boolean>,
   getTranslationState: (post: NewsPost) => Promise<NewsPostTranslationState>,
   onTranslate: (post: NewsPost) => void,
-  /** into a language picked */
   onTranslateTo: (post: NewsPost) => void,
   onShowOriginal: (post: NewsPost) => void,
-  /** the ad was reported and is to go */
   onAdHidden: (ad: SponsoredMessage.sponsoredMessage) => void,
-  /** the menu opens for this one, and closes (a touch's long press shows the post with it, as on iOS) */
   onShown?: (item: NewsItem) => void,
   onHidden?: () => void,
   middleware: Middleware
 }) {
   let item: NewsItem;
-  // * the account the menu was asked for: one left while its items were checked does not open
   let session: AccountSession;
 
   const getButtons = (): ButtonMenuItemOptionsVerifiable[] => {
@@ -108,11 +92,10 @@ export function createNewsMenu(options: {
     }];
   };
 
-  // * the card the menu is being made for
   let target: HTMLElement;
   return createContextMenu({
     listenTo: options.listenTo,
-    // * on text selected in a post, with a mouse: the browser's own menu, which copies it
+    // Preserve the browser's Copy menu for mouse selections.
     findElement: (e) => {
       const target = e.target as HTMLElement;
       const selection = !IS_TOUCH_SUPPORTED && target.ownerDocument.getSelection();
@@ -120,8 +103,6 @@ export function createNewsMenu(options: {
       return target.closest<HTMLElement>('[data-news-key]');
     },
     buttons: [],
-    // * made for a card still there, of the feed shown: one whose card went, or whose feed was left, while its items
-    // * were checked does not open
     filterButtons: async() => {
       const asked = item, card = target;
       const buttons = await filterAsync(getButtons(), verifyMenuItem);
@@ -130,7 +111,6 @@ export function createNewsMenu(options: {
       return still ? buttons : [];
     },
     cancelOnOpenFalse: true,
-    // * a control of the card that opened it (a link), or the part of it the keyboard is on, gets the focus back, not the card
     getTrigger: (e, target) => (e.target as HTMLElement).closest<HTMLElement>('button, [role="button"], a[href], [tabindex]') ?? target,
     onOpen: (e, element) => {
       target = element;
@@ -143,7 +123,7 @@ export function createNewsMenu(options: {
       options.onShown?.(item);
     },
     onClose: () => options.onHidden?.(),
-    // * `item` stays as the last request left it: one superseded closes after a newer one has set its own
+    // A superseded menu can finish closing after its successor has set `item`.
     middleware: options.middleware
   });
 }

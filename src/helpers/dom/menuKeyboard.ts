@@ -14,7 +14,6 @@ export function getEnabledMenuItems(menu: HTMLElement) {
     return actions.length ? actions : [item];
   })
   .filter((item) => {
-    // a slider inside an item is reached by the arrows like any item, but it is not an action
     if(!(isRangeItem(item) || item.getAttribute('role')?.startsWith('menuitem')) ||
       item.matches(':disabled, [aria-disabled="true"]') || item.closest('[hidden], [inert], [aria-hidden="true"], .hide')) return false;
     const style = item.ownerDocument.defaultView.getComputedStyle(item);
@@ -37,8 +36,6 @@ export function handleMenuKeyDown(event: KeyboardEvent, menu = event.currentTarg
   // * a row's own action is pressed itself, the row a checkbox or radio is in as a whole
   const activate = (item: HTMLElement) => (item.matches('.btn-menu-item [role="menuitem"]') ? item : item.closest<HTMLElement>('.btn-menu-item')).click();
 
-  // * a slider keeps its own keys (its arrows along the line, Home and End for its ends, Enter and Space): only Up and
-  // * Down leave it for the menu's other items
   if(isRangeItem(current) && event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
 
   if(event.key === 'Enter' || event.key === ' ') {

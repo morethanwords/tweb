@@ -8,25 +8,16 @@ import {IconTsx} from '@components/iconTsx';
 import type {NewsPost} from '@components/news/feed';
 import styles from '@components/news/news.module.scss';
 
-/** A post said not to be of interest, and what more was said of it: no posts of its channel, or fewer like it. */
-/** `vote`: the Not Interested it stands on, which a reason said after keeps (`reason`) */
-// * `channel`: the channel hidden, as it was when it was hidden — the card's message may be another's of its group since;
-// * `target`: the post Not Interested was said of, which its Undo takes back (the card's first may be another post since)
+// Keep the original channel and vote target for Undo. Regrouping can change both the displayed message and the
+// card's first part.
 export type NewsDismissal = {
   reason?: 'channel' | 'similar',
   vote?: Promise<unknown>,
   channel?: PeerId,
   target?: {peerId: PeerId, mid: number},
-  /** what more was said has been confirmed, and gone: the post is not shown at all */
   gone?: boolean
 };
 
-/**
- * What is left in the feed of a post said not to be of interest, in its place, as the iOS client has it: "Post hidden.
- * Tell us more?" and Undo, and what more can be said — none of its channel's posts, none like it — or, once that is
- * said, what it does, with a check and no Undo, before it goes. `data-news-dismissed` is its post's key: the feed finds
- * it by that.
- */
 export default function NewsDismissedPost(props: {
   post: NewsPost,
   dismissal: NewsDismissal,
@@ -36,7 +27,6 @@ export default function NewsDismissedPost(props: {
   onHideSimilar: () => void
 }) {
   const peerId = () => props.dismissal.channel ?? props.post.message.peerId;
-  // * its channel's name, as a phrase puts it
   const channelTitle = () => new PeerTitle({peerId: peerId()}).element;
   const title = () => {
     switch(props.dismissal.reason) {
@@ -61,7 +51,6 @@ export default function NewsDismissedPost(props: {
       <Show when={!props.dismissal.reason}>
         <div class={styles.dismissedOptions}>
           <A11yButton class={styles.dismissedOption} onClick={props.onHideChannel}>
-            {/* as wide as the marks' column */}
             <AvatarNewTsx class={styles.dismissedAvatar} peerId={peerId()} size={props.compact ? 20 : 24} />
             <span class={styles.dismissedOptionText}>{i18n('News.Hidden.NotFromChannel', [channelTitle()])}</span>
           </A11yButton>

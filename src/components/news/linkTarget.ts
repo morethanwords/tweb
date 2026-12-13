@@ -3,22 +3,15 @@ import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUserna
 import matchTelegramUrlHost from '@lib/richTextProcessor/matchTelegramUrlHost';
 import {isWebAppNameValid} from '@lib/richTextProcessor/validators';
 
-/**
- * The chat a link of a News post names, which opens from News as a card's channel does: a public one by its username
- * (t.me/<username>, tg://resolve?domain=<username>, a mention), a private one by its id (t.me/c/<id>/<post>,
- * tg://privatepost?channel=<id>), a user mentioned by name by theirs. A link the app opens as no chat (an invite, a sticker set, a story, a call, a mini
- * app) names none — read as the app's link handlers read it (`internalLinkProcessor`).
- */
+/** Match `internalLinkProcessor`: only links that actually open a chat should give it a route back to News. */
 export type NewsLinkTarget = {username?: string, chatId?: ChatId, peerId?: PeerId};
 
-// * what a link opens instead of its chat, by its parameters
 const NOT_THE_CHAT = ['voicechat', 'videochat', 'livestream', 'boost', 'story', 'appname', 'startapp', 'phone'];
 
 export function getNewsLinkTarget(anchor: Element): NewsLinkTarget | undefined {
-  // * a mention by name: the user's own link (`messageEntityMentionName`), which the app's router opens
   const follow = anchor instanceof HTMLAnchorElement ? anchor.dataset.follow : undefined;
   if(follow !== undefined) return /^\d+$/.test(follow) ? {peerId: (+follow as UserId).toPeerId()} : undefined;
-  // * its handler by either carrier, as the app's links have it: a link's inline `onclick`, or a link preview's dataset
+  // Inline links store their handler in `onclick`; previews use the dataset.
   const callback = anchor instanceof HTMLAnchorElement && (anchor.dataset.callback || anchor.getAttribute('onclick'));
   const handler = callback && callback.match(/^(im|tg_resolve|tg_privatepost)(\(|$)/)?.[1];
   if(!handler) return;
@@ -35,12 +28,10 @@ export function getNewsLinkTarget(anchor: Element): NewsLinkTarget | undefined {
   if(handler === 'tg_resolve') return named(url.searchParams.get('domain'));
   if(handler === 'tg_privatepost') return byId(url.searchParams.get('channel'));
 
-  // * a username's subdomain (durov.t.me/123) leads the path; t.me/s/<username> names it as t.me/<username> does
   const prefix = matchTelegramUrlHost(url)?.prefix;
   let path = [prefix, ...url.pathname.split('/')].filter(Boolean);
   if(path[0] === 's' && path.length > 1) path = path.slice(1);
   if(path[0] === 'c') return byId(path[1]);
-  // * a story (s), a story album (a), a collection of gifts (c) of the chat, or a bot's mini app by its name, not the chat
   if(['s', 'a', 'c'].includes(path[1]) || (path[1] && isWebAppNameValid(path[1]))) return;
   return named(path[0]);
 }

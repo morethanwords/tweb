@@ -7,7 +7,6 @@ import noop from '@helpers/noop';
 import sequentialDom from '@helpers/sequentialDom';
 
 export const CROSS_FADE_KEYFRAMES: Keyframe[] = [{opacity: 0}, {opacity: 1}];
-/** the same, the other way: what goes fades out */
 export const FADE_OUT_KEYFRAMES: Keyframe[] = [{opacity: 1}, {opacity: 0}];
 
 export function getAnimatedOptions(duration = 200): KeyframeAnimationOptions {
@@ -174,7 +173,6 @@ export default function crossfadeContent(
   const leaving = document.createElement('span');
   leaving.className = 'crossfade-leaving';
   leaving.setAttribute('aria-hidden', 'true');
-  // * and, with the keyboard layer, out of the tab order as it fades: a link of it would take the focus to what goes
   if(Modes.a11y) leaving.inert = true;
   leaving.append(...element.childNodes);
   element.classList.add('is-crossfading');

@@ -3,8 +3,6 @@
 .popup {
   --popup-width: 26.25rem;
 
-  // * the two titles stand over each other and slide-fade from one to the other with the pages, out of the
-  // * title's own box for a moment
   .title {
     overflow: visible;
   }
@@ -19,7 +17,6 @@
 }
 
 .pages {
-  // * the page that comes slides over the one that goes, so neither may show through the other
   > :global(.tabs-tab) {
     background-color: var(--popup-background-color);
   }
@@ -41,7 +38,6 @@
   color: var(--danger-color);
 }
 
-// * where the popup's footer would be
 .footer {
   padding: var(--popup-footer-padding);
 }

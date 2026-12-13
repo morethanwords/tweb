@@ -1,13 +1,6 @@
 import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
 import '@helpers/peerIdPolyfill';
 
-/**
- * An agent's chat leaves room under the user's question for the answer (`reserveAgentAnswerRoom`): the screen less
- * what stands from the question to the end of the list. A new question is measured with the last one's room in place
- * and the room written once; whether a message coming in needs a scroll is by the room left after it.
- * Bubble Mode switched re-renders the chat on the messages being read (`reload` with `getScrollPosition`).
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -30,7 +23,6 @@ function makeHarness(roomHeight: string) {
   room.style.height = roomHeight;
   paddingBottom.before(room);
 
-  // * where the question and the list's end stand: the room's top is the list's end, whatever the room's height
   let questionTop = 100;
   let listEnd = 200;
   let paddingTopPx = 0, paddingBottomPx = 0;
@@ -86,11 +78,9 @@ test('the room left after a message comes in says whether it needs a scroll', ()
   harness.reserveAgentAnswerRoom(question);
   expect(harness.hasAgentAnswerRoom()).toBe(true);
 
-  // * an answer that fits in the room: no scroll
   setLayout(100, 400);
   expect(harness.updateAgentAnswerRoom()).toBe(true);
 
-  // * an answer longer than the room has taken it all: the list scrolls as usual
   setLayout(100, 900);
   expect(harness.updateAgentAnswerRoom()).toBe(false);
   expect(harness.hasAgentAnswerRoom()).toBe(false);
@@ -121,8 +111,7 @@ test('at the chat\'s end there is no position to keep: it is rendered from its e
   expect(harness.getScrollPosition()).toBeUndefined();
 });
 
-// * a chat of one long last message, its screen 600 px high from 100 to 700, the message from `top` to `bottom`; the
-// * composer takes `composer` px of the screen's bottom, the list going on behind it by `behind` px more
+// The viewport spans y=100…700. `behind` is the extra distance the list extends under the composer.
 function makeLongLastMessage(top: number, bottom: number, {composer = 0, behind = 0, chat = {}}: {
   composer?: number,
   behind?: number,
@@ -157,7 +146,6 @@ function makeLongLastMessage(top: number, bottom: number, {composer = 0, behind 
 }
 
 test('only the start of the last message in sight: the position is kept on that message, where it stands', () => {
-  // * the message starts 50 px under the screen's top and goes on 2000 px below the screen
   const {harness} = makeLongLastMessage(150, 2700);
   const position = harness.getScrollPosition();
   expect(position).toBeDefined();
@@ -176,7 +164,6 @@ test('the end of the last message in sight: the chat is at its end, no position 
 });
 
 test('the end of the last message behind the composer is not in sight: the position is kept on that message', () => {
-  // * the composer takes the screen's lowest 100 px, and the message ends 20 px above the list's end, behind it
   const {harness} = makeLongLastMessage(-900, 680, {composer: 100, behind: 100});
   expect(harness.getScrollPosition()?.anchor).toEqual({fullMid: '10_7', top: -1000});
 });
@@ -194,22 +181,18 @@ test('Saved Messages filtered by a tag keeps where it is read for a re-render of
 test('the room gives the bottom padding what it takes, the question staying where it is', () => {
   const {harness, room, question, setPaddings} = makeHarness('0px');
   harness.reserveAgentAnswerRoom(question);
-  // * the screen less what stands from the question to the list's end
   expect(room.style.height).toBe(SCREEN - 100 + 'px');
 
-  // * the composer grows by two lines: the room is that much lower, in the padding's time
   setPaddings(0, 40);
   expect(harness.followChatPadding(true)).toBe(-40);
   expect(room.style.height).toBe(SCREEN - 100 - 40 + 'px');
   expect(room.classList.contains('follows-padding')).toBe(true);
 
-  // * back: the room is as high as before, at once with the padding when it changes at once
   setPaddings(0, 0);
   expect(harness.followChatPadding(false)).toBe(40);
   expect(room.style.height).toBe(SCREEN - 100 + 'px');
   expect(room.classList.contains('follows-padding')).toBe(false);
 
-  // * an answer growing into the room changes it at once
   harness.followChatPadding(true);
   harness.updateAgentAnswerRoom();
   expect(room.classList.contains('follows-padding')).toBe(false);
@@ -231,7 +214,6 @@ test('with no room under a question the padding reads nothing', () => {
   expect(room.style.height).toBe('0px');
 });
 
-// * the room's own watch over what stands under the question (`watchAgentAnswerRoomContent`), as the browser calls it
 function contentWatch(harness: any) {
   const {resize, observed} = harness.agentAnswerRoomWatch;
   return {
@@ -247,12 +229,10 @@ test('an answer deleted gives the room back once its placeholder has gone', () =
   const {observed, resized} = contentWatch(harness);
   expect(observed.has(question)).toBe(true);
 
-  // * the answer came in under the question
   setLayout(100, 400);
   resized();
   expect(room.style.height).toBe(SCREEN - 300 + 'px');
 
-  // * deleted, it leaves a placeholder as high as it was, which goes down to nothing
   resized();
   expect(room.style.height).toBe(SCREEN - 300 + 'px');
   setLayout(100, 300);
@@ -272,7 +252,6 @@ test('a part under the question growing by itself (a widget) takes the room it g
   resized();
   expect(room.style.height).toBe(SCREEN - 160 + 'px');
 
-  // * outgrown the screen: the room ends, and nothing is watched any longer
   setLayout(100, 900);
   resized();
   expect(room.style.height).toBe('0px');
@@ -288,14 +267,12 @@ test('a part coming in under the question is watched, one above it is not', asyn
   const {observed} = contentWatch(harness);
   expect(observed.has(above)).toBe(false);
 
-  // * a new day's messages
   const day = document.createElement('div');
   harness.chatInner.append(day);
   await Promise.resolve();
   expect(observed.has(day)).toBe(true);
   expect(observed.has(question)).toBe(true);
 
-  // * gone again (a deletion's placeholder going)
   day.remove();
   await Promise.resolve();
   expect(observed.has(day)).toBe(false);
@@ -306,7 +283,6 @@ test('the question going out of the list takes the room along', async() => {
   harness.reserveAgentAnswerRoom(question);
   expect(harness.hasAgentAnswerRoom()).toBe(true);
 
-  // * deleted with its day: moved out of the list for its way out
   document.body.append(question);
   await Promise.resolve();
   expect(room.style.height).toBe('0px');

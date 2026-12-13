@@ -55,10 +55,6 @@ import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 const MAX_VIDEO_AUTOPLAY_SIZE = 50 * 1024 * 1024;
 export const USE_VIDEO_OBSERVER = false;
 
-/**
- * Whether a GIF, or a video not too large for it, plays by itself where it is shown, as Power Saving lets it.
- * A video that is a part of an album does not (`wrapVideo`'s own default): what shows one decides that.
- */
 export function canAutoplayDocument(doc: MyDocument) {
   return (doc.type !== 'video' || doc.size <= MAX_VIDEO_AUTOPLAY_SIZE) &&
     (doc.type === 'gif' ? liteMode.isAvailable('gif') : liteMode.isAvailable('video'));
@@ -87,10 +83,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   lazyLoadQueue?: LazyLoadQueue,
   noInfo?: boolean,
   noPlayButton?: boolean,
-  /**
-   * The play button is only a mark of what a press does, where what holds the video is the control: no control itself,
-   * and a press on a GIF that does not play by itself does not start it here
-   */
   playMarkOnly?: boolean,
   group?: AnimationItemGroup,
   onlyPreview?: boolean,
@@ -171,7 +163,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     if(needPlayButton) {
       const className = 'btn-circle video-play position-center';
       if(playMarkOnly) {
-        // * as the button is drawn: its glyph in its middle
         spanPlay = document.createElement('span');
         spanPlay.className = className + ' text-center';
         spanPlay.setAttribute('aria-hidden', 'true');
@@ -828,7 +819,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         attachSoundObserver?.();
       }, onError);
 
-      // * a loop reads the file again: what it plays is kept resolvable while the video lives (a stream's is no object URL)
+      // Looping can resolve the URL again after the worker's cache has evicted it.
       const keepURL = (url: string) => {
         middleware.onClean(pinObjectURL(url));
         return url;
@@ -861,8 +852,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
   container && ((container as any).preloader = preloader);
 
-  // * A GIF that does not play by itself waits for a press — not where what holds it is the control (`playMarkOnly`):
-  // * a press is that control's, and the GIF stays still
   if(doc.type === 'gif' && !canAutoplay) {
     if(!playMarkOnly) {
       const detach = attachClickEvent(container, (e) => {

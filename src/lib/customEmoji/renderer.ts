@@ -266,8 +266,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
     if(this.auto) {
       this.destroy();
     } else if(this.offscreen) {
-      // * kept to be put back, its canvas is not painted meanwhile: an emoji's player it shares with a renderer in sight
-      // * would have it painted with every frame. The first pass after it is put back wakes it (`updateSuspended`)
+      // A visible renderer sharing the player can keep frames coming while this canvas is detached.
       this.setSuspended(true);
     }
   }
@@ -645,7 +644,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   }
 
   private hasFrame(player: LottiePlayer | HTMLVideoElement) {
-    if(this.offscreen) { // frames never land UI-side - the player tracks its first ack, a video's record its first frame sent
+    if(this.offscreen) {
       return player instanceof HTMLVideoElement ?
         !!sharedVideos.get(player)?.hasFrame :
         player instanceof LottiePlayer && player.offscreen === 'emoji' && player.hasRenderedFirstFrame;
@@ -966,13 +965,14 @@ export class CustomEmojiRendererElement extends HTMLElement {
     element.clear();
 
     syncedPlayer.middlewares.delete(middleware);
-    syncedPlayer.pausedElements.delete(element); // * one gone before it was drawn
+    syncedPlayer.pausedElements.delete(element);
     syncedPlayer.video?.forget(element);
 
     if(syncedPlayer.middlewares.size) {
       return;
     }
 
+    // Redrawing text briefly removes the last emoji. Give its replacement time to reuse the player.
     setTimeout(() => this.releaseSyncedPlayer(syncedPlayer), SYNCED_PLAYER_RELEASE_DELAY);
   };
 
@@ -986,7 +986,6 @@ export class CustomEmojiRendererElement extends HTMLElement {
       return;
     }
 
-    // * a video emoji's video goes with it, loaded or still loading: the one place its record lets go of it
     syncedPlayer.video?.release();
 
     if(syncedPlayer.player) {
@@ -1083,8 +1082,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     const docId = doc.id;
     const newElements = addCustomEmojis.get(docId);
-    // * one let go of while its document was asked for (its text drawn anew meanwhile) is neither drawn nor registered:
-    // * its middleware, cleaned, would give a new one that nothing ever cleans, and its player would be kept for good
+    // If the text was replaced during the fetch, registering the old element would create a middleware nobody
+    // cleans up.
     for(const element of newElements) {
       if(element.clean) newElements.delete(element);
     }
@@ -1098,9 +1097,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
     const stickerType = doc.sticker ?? (this.renderNonSticker ? StickerType.Static : undefined);
     const isLottie = stickerType === StickerType.Lottie;
     const isStatic = newElementsArray[0].static || (doc.mime_type === 'video/webm' && !IS_WEBM_SUPPORTED);
-    // * a video one too where the renderer's canvas can draw it: an editor's in the page, an offscreen one's by its frames
-    // * (`SharedEmojiVideo`); elsewhere it is a `<video>` of its own in the text. So is one in a box of its own size (a
-    // * rich text's picture), which the video fits into whatever its shape, where the canvas draws at the emoji's width
+    // Custom-sized images can be rectangular. The emoji canvas sizes them by width alone.
     const customSized = newElementsArray.some((element) => element.classList.contains('custom-emoji-custom-sized'));
     const isSyncedVideo = stickerType === StickerType.WebM &&
       (this.isSelectable || (this.offscreen && drawsVideoFrames() && !customSized));
@@ -1116,10 +1113,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
     const isAlreadyAvailable = !!(cacheContext.downloaded && cacheContext.url);
 
     let syncedPlayer: SyncedPlayer;
-    // The delivery mode is part of the key: the loader segregates legacy and offscreen renderers into two LottiePlayers, and a shared entry would
-    // cross-couple pause refcounts and leak the player onRender assigned first.
-    // * a video's is one for every renderer: one video plays for all, an editor drawing it as it is and the others by
-    // * its frames, of every size, and it plays while any of them shows it (`SharedEmojiVideo`, which it holds)
+    // Lottie creates separate players for legacy and offscreen rendering. Sharing their pause counts would leak
+    // the first player. Video uses one source across sizes and renderers.
     const key = isSyncedVideo ? docId + '-video' : [docId, size.width, size.height, +!!this.offscreen].join('-');
     if(willHaveSyncedPlayer) {
       syncedPlayer = syncedPlayers.get(key);
@@ -1141,14 +1136,12 @@ export class CustomEmojiRendererElement extends HTMLElement {
       for(const element of newElements) {
         const middleware = element.middlewareHelper.get();
         syncedPlayer.middlewares.add(middleware);
-        // * still to be drawn (its load may wait in a queue till it comes in sight), it keeps the player going no more
-        // * than a paused one does: drawn, it plays it, or stays paused, as it is (`onRender`)
+        // A queued element must not keep playback alive before its first draw.
         syncedPlayer.pausedElements.add(element);
         middleware.onClean(this.onElementCleanup.bind(this, element, syncedPlayer, middleware));
       }
     }
 
-    // * a video emoji's video is its record's to make, load and let go of: the renderer only waits for it
     const sharedVideo = syncedPlayer?.video;
     const loadStickerMiddleware = willHaveSyncedPlayer && !sharedVideo ? middleware.create().get(() => {
       return !!syncedPlayer.middlewares.size;
@@ -1254,8 +1247,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
         const isSynced = player instanceof LottiePlayer || (player instanceof HTMLVideoElement && !!sharedVideo);
 
         if(!middleware() || !doc.animated) {
-          // * its record's, which lets go of it with its last emoji). Another renderer that asked for the emoji since
-          // * has a synced player of its own, which takes the same player
+          // The Lottie loader outlives the renderer. Release an unclaimed player unless a new renderer has
+          // already requested it.
           const current = syncedPlayers.get(syncedPlayer?.key);
           if(syncedPlayer && player instanceof LottiePlayer && !syncedPlayer.player && (!current || current === syncedPlayer)) {
             this.dropSyncedPlayer(syncedPlayer, player);
@@ -1264,8 +1257,6 @@ export class CustomEmojiRendererElement extends HTMLElement {
           return;
         }
 
-        // * a video emoji's is drawn while its record has that video (it is let go of with the record's last emoji) and
-        // * any of these emoji are still there
         if(sharedVideo && (syncedPlayer.player !== player || newElementsArray.every((element) => element.clean))) {
           return;
         }
@@ -1290,7 +1281,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
               element.syncedPlayer.pausedElements.add(element);
             } else {
               element.syncedPlayer.pausedElements.delete(element);
-              if(player.paused) safePlay(player); // * a video's play turned down is no failure
+              if(player.paused) safePlay(player);
             }
           }
 
@@ -1311,22 +1302,19 @@ export class CustomEmojiRendererElement extends HTMLElement {
             return;
           }
 
-          if(!sharedVideo) syncedPlayer.player = player; // * a video's record has it already
+          if(!sharedVideo) syncedPlayer.player = player;
 
           renderer.playersSynced.set(customEmojis, player);
         }
 
-        // * the group drawn by the compositor with the frames of its player (a Lottie one's, a video's). Offsets are
-        // * sent anew on the next tick: a re-attach for an already-known docId (reactions re-render, instantView shared
-        // * renderer) re-arms the compositor group, and stale identical triples in lastSentOffsets would otherwise
-        // * suppress the send
+        // Reattaching resets the compositor group. Resend offsets even if the coordinates haven't changed.
         const attachGroup = (playerReqId: number) => {
           renderer.lastSentOffsets.delete(docId);
           renderer.sendCompositor('attachGroup', {
             groupId: docId,
             playerReqId,
             textColored: renderer.textColored.has(customEmojis),
-            skipFade: held || hasRasterThumbPlaceholder(customEmojis) // same DOM read the legacy fade does
+            skipFade: held || hasRasterThumbPlaceholder(customEmojis)
           });
         };
 
@@ -1345,8 +1333,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
             };
           }
         } else if(sharedVideo && renderer.offscreen) {
-          // * drawn with the Lottie ones, by the frames its video shows out of the page. Its frames come after the
-          // * group: one that comes before it has nothing to be drawn in, and goes
+          // The compositor discards frames that arrive before their group.
           attachGroup(sharedVideo.frameId);
           sharedVideo.drawOffPage(newElementsArray.filter((element) => !element.clean));
         }
@@ -1599,7 +1586,6 @@ export type SyncedPlayer = {
   middlewares: Set<Middleware>,
   pausedElements: Set<CustomEmojiElement>,
   key: string,
-  // * a video emoji's: the record of its video, which sets `player` once it has loaded (`SharedEmojiVideo`)
   video?: SharedEmojiVideo
 };
 export type CustomEmojiFrame = Parameters<LottiePlayer['overrideRender']>[0] | HTMLVideoElement;
@@ -1675,43 +1661,30 @@ const syncedPlayersFrames: Map<LottiePlayer | HTMLVideoElement, CustomEmojiFrame
 const elementsFadeInStartTimes: WeakMap<CustomEmojiElements, number> = new WeakMap();
 
 /**
- * A video emoji drawn off the page with the others: its video plays out of the page and hands each frame it shows to
- * the compositor, which draws it where the emoji are. A `<video>` playing in the page holds Chrome at the video's frame
- * rate (~30 Hz on a 120 Hz screen) for everything in it, the page's animations too, until it stops. Chromium's only:
- * elsewhere a video out of the page is not known to call back with its frames.
+ * On a 120 Hz display, playing an inline video in Chrome capped the whole page at ~30 Hz. Detached playback
+ * avoided the cap. Other engines may not deliver frames for detached videos.
  */
 const drawsVideoFrames = () => IS_CHROMIUM &&
   typeof VideoFrame !== 'undefined' &&
   'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 let lastVideoFrameId = 0;
-// * the record of each video emoji's video, by the video a renderer draws
 const sharedVideos: WeakMap<HTMLVideoElement, SharedEmojiVideo> = new WeakMap();
 
 /**
- * The one video of a video emoji that every renderer showing it draws (`syncedVideo`): an editor draws the video as it
- * is, a renderer off the page by the frames it hands the compositor. The whole of its life is here: it is made and
- * loaded once, for the first renderer to have the file, in the window the app is in; its source is kept resolvable while
- * it lives (a loop reads it again); it plays when one of its emoji plays it, never on its own; its frames go to the
- * compositor while an emoji drawn off the page plays it; it goes where the app goes, into a Document PiP window and back
- * (a video gives its frames in its own document's, and the tab left under the window draws none); and it is let go of in
- * one place, `release`, once its last emoji has been gone a while (`releaseSyncedPlayer`). A renderer only registers its
- * emoji, waits for the video and draws it while they are there
+ * Editors draw the video directly; offscreen renderers consume its frames. The shared player owns the source
+ * until the last emoji releases it, regardless of which renderer started the load.
  */
 export class SharedEmojiVideo {
   public video: HTMLVideoElement;
-  /** The id its frames go to the compositor under: below zero, never a Lottie player's */
   public frameId: number;
-  /** Whether a frame of it has gone to the compositor */
   public hasFrame: boolean;
   private syncedPlayer: SyncedPlayer;
   private loading: Promise<HTMLVideoElement>;
   private cancelLoading: (error: ApiError) => void;
   private unpin: VoidFunction;
   private offAppWindowChange: VoidFunction;
-  // * its emoji drawn off the page: its frames go while one of them plays
   private drawnOffPage: Set<CustomEmojiElement>;
   private inCompositor: boolean;
-  // * the callback its next frame is sent from, while its frames are sent
   private frameCallback: number;
   private released: boolean;
 
@@ -1721,24 +1694,22 @@ export class SharedEmojiVideo {
     this.drawnOffPage = new Set();
   }
 
-  /** Its video, loaded from the file at `url`: made and loaded by the first ask, which every later one waits for */
   public load(url: string): Promise<HTMLVideoElement> {
     if(this.released) {
       return Promise.reject(makeError('MIDDLEWARE'));
     }
 
     return this.loading ??= new Promise<HTMLVideoElement>((resolve, reject) => {
-      const video = this.video = createVideo({}); // * no asker's middleware: it is the record's
+      const video = this.video = createVideo({});
       video.muted = true;
       video.loop = true;
-      video.preload = 'auto'; // * loaded whole, though nothing plays it yet
+      video.preload = 'auto';
       sharedVideos.set(video, this);
       this.follow(getAppWindow());
       this.offAppWindowChange = onAppWindowChange((win) => this.follow(win));
       this.unpin = pinObjectURL(url);
       this.cancelLoading = reject;
       video.src = url;
-      // * one that cannot be played fails its load, and its emoji stay on their thumbnails: it is let go of with them
       onMediaLoad(video).then(() => {
         if(this.released) {
           return;
@@ -1750,31 +1721,28 @@ export class SharedEmojiVideo {
     });
   }
 
-  /** Drawn off the page by these emoji too, from now on: its frames go to the compositor while one of them plays */
   public drawOffPage(elements: CustomEmojiElement[]) {
     elements.forEach((element) => this.drawnOffPage.add(element));
     this.inCompositor = true;
-    this.sendFrame(true); // * the one it shows, for the group just attached: a paused video gives no other
+    this.sendFrame(true); // A paused video won't emit another frame for the new group.
     if(this.frameCallback === undefined) {
       this.requestFrame();
     }
   }
 
-  /** One of its emoji gone: it draws it nowhere any more */
   public forget(element: CustomEmojiElement) {
     if(this.drawnOffPage.delete(element) && !this.drawnOffPage.size) {
       this.stopFrames();
     }
   }
 
-  /** Its last emoji gone for good: its frames stop, the compositor drops it, and its source is let go of */
   public release() {
     if(this.released) {
       return;
     }
 
     this.released = true;
-    this.cancelLoading?.(makeError('MIDDLEWARE')); // * nothing if it has loaded
+    this.cancelLoading?.(makeError('MIDDLEWARE'));
     this.drawnOffPage.clear();
     if(!this.video) {
       return;
@@ -1790,7 +1758,7 @@ export class SharedEmojiVideo {
     clearMediaElementSource(this.video);
   }
 
-  /** Into the window the app is in: a video gives its frames in its own document's, which a hidden tab gives none of */
+  /** Frame callbacks run in the video's document. They stall in the hidden tab behind Document PiP. */
   private follow(win: Window) {
     const {video, syncedPlayer} = this;
     if(video.ownerDocument === win.document) {
@@ -1798,7 +1766,7 @@ export class SharedEmojiVideo {
     }
 
     win.document.adoptNode(video);
-    // * moved, it may be loaded anew, which leaves it paused while its emoji play
+    // Adoption can reload the video and leave it paused.
     if(video.paused && syncedPlayer.pausedElements.size < syncedPlayer.middlewares.size) {
       safePlay(video);
     }
@@ -1823,7 +1791,6 @@ export class SharedEmojiVideo {
     }
   }
 
-  /** The frame it shows, to the compositor: while an emoji drawn off the page plays it - none sees it else - or `anyway` */
   private sendFrame(anyway?: boolean) {
     if(!anyway && !this.isPlayedOffPage()) {
       return;
@@ -1832,7 +1799,7 @@ export class SharedEmojiVideo {
     let frame: VideoFrame;
     try {
       frame = new VideoFrame(this.video);
-    } catch(err) { // * none to give yet
+    } catch(err) {
       return;
     }
 

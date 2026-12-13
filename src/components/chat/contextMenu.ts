@@ -146,7 +146,6 @@ export function getSponsoredMessageButtons(options: {
   handleReportAd: () => void,
   handleCopy?: () => void,
   extraVerify?: () => boolean,
-  /** the ads are shown with Premium too (News's): nothing offers it as their way out */
   shownWithPremium?: boolean
 }): ChatContextMenuButton[] {
   const {

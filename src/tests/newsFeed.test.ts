@@ -8,11 +8,7 @@ import pause from '@helpers/schedulers/pause';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import deferred from '@/tests/helpers/deferred';
 
-// * the channels' restrictions are read from the tab's mirror of them, which a unit test has none of
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: (): undefined => undefined}}));
-
-// News's feeds as the server keeps them, read as the official clients read them: For you a batch at a time in the
-// server's order, Added paged down by position with a read mark of its own, and the ads put where the server says.
 
 const CHANNEL = (7 as ChatId).toPeerId(true);
 
@@ -26,8 +22,6 @@ const position = (id: number): FeedPosition.feedPosition => ({
 
 const photo = {_: 'messageMediaPhoto', photo: {_: 'photo', id: 1, sizes: [] as any[]}, pFlags: {}};
 
-// * `prepare`: what happens as each page is prepared (`createNewsFeed`'s), with the feed and the page's posts;
-// * `beforePrepend`: the feed's, as posts go in among those shown
 function setup(
   tab: NewsTab,
   appNewsManager: any,
@@ -38,7 +32,6 @@ function setup(
     appNewsManager: {
       getSponsoredMessages: vi.fn(async() => ({_: 'messages.sponsoredMessagesEmpty'})),
       readAddedFeed: vi.fn(async() => {}),
-      // * nothing kept on this device
       getForYouSnapshot: vi.fn(async(): Promise<any[]> => []),
       ...appNewsManager
     }
@@ -47,7 +40,6 @@ function setup(
   return {feed, managers};
 }
 
-// * For you's answers, a batch at a time: each of its groups an item
 const forYouQueue = (batches: any[]) => async() => ({entries: batches.shift().map((messages: any[]) => ({messages}))});
 
 describe('For you', () => {
@@ -162,7 +154,6 @@ describe('For you', () => {
     const {feed} = setup('forYou', {getForYou: async() => ({entries: batches.shift()})});
     await feed.loadMore();
     expect(feed.interestsAfter()).toBe(null);
-    // * one block only: the server's question later on does not move it
     await feed.loadMore();
     expect(feed.interestsAfter()).toBe(null);
   });
@@ -231,11 +222,8 @@ describe('Added', () => {
   test('Added opens around its read mark; with a whole half of it unread, what is over its top is paged in as it is read on up', async() => {
     const unread = Array.from({length: 50}, (_, idx) => post(300 - idx));
     const pages: any[] = [
-      // * around the read mark: 50 unread over it, the read ones under it
       {messages: [...unread, post(100), post(99)], readPosition: position(100)},
-      // * the newest page does not reach what is shown: a gap
       {messages: Array.from({length: 40}, (_, idx) => post(500 - idx))},
-      // * the page over the top: a whole one, and then the rest up to the newest
       {messages: Array.from({length: 40}, (_, idx) => post(340 - idx))},
       {messages: [post(342), post(341)]}
     ];
@@ -326,15 +314,11 @@ describe('Added', () => {
 });
 
 describe('what changes after a feed was read', () => {
-  // * what a card cannot show: no words, no picture and nothing its bubble draws (a file, a poll would be drawn there)
   const file = {_: 'messageMediaUnsupported'};
-  // * a photo of an album, with no caption but the one given; one of another album, with its post's; a file with no
-  // * caption, which makes no card
   const part = (id: number, extra: any = {}) => post(id, {grouped_id: '5', media: photo as any, message: '', ...extra});
   const album = (id: number, extra: any = {}) => post(id, {grouped_id: '3', media: photo as any, ...extra});
   const bare = (id: number, extra: any = {}) => post(id, {media: file as any, message: '', ...extra});
 
-  // * Added of an album over two pages, the part the second brings restricted; `deleted` go as that page is prepared
   const loadAlbumOverTwoPages = async(deleted: number[]) => {
     const pages: any[] = [
       {messages: [post(20), album(10, {date: 1015})]},
@@ -403,7 +387,6 @@ describe('what changes after a feed was read', () => {
     const {feed} = setup('added', {
       getAddedFeed: async() => ({...pages.shift(), minPosition: position(1)})
     }, (feed) => {
-      // * told as the second page waits for its translations
       if(++prepared === 2) feed.cutOff(CHANNEL, 2);
     });
     await feed.loadMore();
@@ -481,7 +464,6 @@ describe('what changes after a feed was read', () => {
     const {feed} = setup('forYou', {getForYou: () => pages.shift()});
     await feed.loadMore();
     const loading = feed.loadMore();
-    // * given as the next page is on its way, then 3 edited in the same second, differently
     await feed.revalidate(CHANNEL, Promise.resolve({posts: [post(3, {message: 'read', edit_date: 2000}) as any], gone: [] as number[]}), true);
     feed.editMessage(post(3, {message: 'pushed', edit_date: 2000}));
     page();
@@ -549,7 +531,6 @@ describe('what changes after a feed was read', () => {
   });
 
   test('For you keeps a post it held in the group it came in: a later item that gives it with a post shown makes no second card of it', async() => {
-    // * nothing a card shows: no words, no picture, nothing its bubble draws
     const pdf = {_: 'messageMediaUnsupported'} as any;
     const batches: any[] = [
       {entries: [{messages: [post(30)]}, {messages: [post(31, {message: '', media: pdf})]}]},
@@ -570,7 +551,6 @@ describe('what changes after a feed was read', () => {
     ];
     const {feed} = setup('forYou', {getForYou: async() => batches.shift()});
     await feed.loadMore();
-    // * restricted since, told by an edit
     feed.editMessage(part(22, {...restricted, message: 'caption', edit_date: 2000}));
     await feed.loadMore();
     feed.removeMessages(CHANNEL, new Set([21]));
@@ -633,7 +613,6 @@ describe('what changes after a feed was read', () => {
   });
 
   test('a post deleted while its page is prepared is not put in; a restricted channel\'s posts go from For you', async() => {
-    // * deleted as the page is prepared, after the answer was read
     const {feed} = setup('forYou', {
       getForYou: async() => ({entries: [{messages: [post(3)]}, {messages: [post(2)]}, {messages: [post(1, {peerId: (8 as ChatId).toPeerId(true)})]}]})
     }, (feed) => feed.removeMessages(CHANNEL, new Set([2])));
@@ -878,7 +857,6 @@ describe('what changes after a feed was read', () => {
 
   test('an album\'s parts that came apart, in a page or across pages, are one card where its first part is', async() => {
     const other = (8 as ChatId).toPeerId(true);
-    // * the parts of an album sent a little apart, with another channel's post between them in the feed's order
     const album = (id: number, date: number) => post(id, {grouped_id: '3', media: photo as any, date});
     const pages: any[] = [
       {messages: [album(10, 1100), post(50, {peerId: other, date: 1099}), album(9, 1098), post(7)]},
@@ -934,7 +912,6 @@ describe('what changes after a feed was read', () => {
     await feed.loadMore();
     feed.removeMessages(CHANNEL, new Set([10]));
     await feed.loadMore();
-    // * where its newest part stands in the feed's order
     expect(feed.posts().map((post) => post.message.id)).toEqual([9, 7, 6]);
   });
 
@@ -1107,7 +1084,6 @@ describe('what changes after a feed was read', () => {
         if(!pages.length) await new Promise<void>((resolve) => release = resolve);
         return page;
       },
-      // * as the server has them now: 2 deleted, the rest edited
       reloadPosts: async(peerId: PeerId, mids: number[]) => ({
         posts: mids.filter((mid) => mid !== 2).map((mid) => post(mid, {message: 'now ' + mid, edit_date: 3000})),
         gone: mids.filter((mid) => mid === 2)
@@ -1180,7 +1156,6 @@ describe('what changes after a feed was read', () => {
     });
     await feed.loadMore();
     const revalidated = feed.revalidate(CHANNEL);
-    // * told while it was asked about, in the same second as the copy that comes back
     feed.editMessage(post(2, {message: 'two told', edit_date: 3000}));
     answer.resolve({posts: [post(3, {message: 'second', edit_date: 3000}), post(2, {message: 'two read', edit_date: 3000})], gone: []});
     await revalidated;
@@ -1201,7 +1176,6 @@ describe('what changes after a feed was read', () => {
     await newer;
     expect(feed.posts()[0].message.message).toBe('third');
 
-    // * the newer answered first: the older one's copy, of an earlier edit, takes nothing back
     older = feed.revalidate(CHANNEL), newer = feed.revalidate(CHANNEL);
     answers[3]({posts: [post(3, {message: 'fifth', edit_date: 7000})], gone: []});
     await newer;
@@ -1351,7 +1325,6 @@ describe('what changes after a feed was read', () => {
     feed.removeMessages(CHANNEL, new Set([10]));
     feed.editMessage(post(11, {message: 'edited', edit_date: 2000}));
     expect(feed.posts().map((post) => [post.key, post.parts.map((part) => part.id)])).toEqual([[key, [11, 12]]]);
-    // * taken out by an edit and put back by the next one: the same card
     feed.editMessage(post(12, {...restricted, edit_date: 3000}));
     feed.editMessage(post(12, {edit_date: 4000}));
     expect(feed.posts().map((post) => [post.key, post.parts.map((part) => part.id)])).toEqual([[key, [11, 12]]]);
@@ -1468,7 +1441,8 @@ describe('what changes after a feed was read', () => {
     const at = (id: number, date: number): FeedPosition.feedPosition => ({_: 'feedPosition', date, peer: {_: 'peerChannel', channel_id: 7}, id});
     const pages: any[] = [
       {messages: [post(10, {date: 1100})], dates: {[`${CHANNEL}_10`]: 1100}, minPosition: at(10, 1100)},
-      // * this device's clock taken 60 seconds on meanwhile: the post's own date looks newer than the page before
+      // The local clock jumped forward 60 seconds between pages. The post still precedes the cursor in server
+      // time.
       {messages: [post(9, {date: 1150})], dates: {[`${CHANNEL}_9`]: 1090}, minPosition: at(9, 1090)},
       {messages: []}
     ];
@@ -1819,9 +1793,7 @@ describe('what changes after a feed was read', () => {
   test('Added read on up over a whole page with nothing to show goes on from the top of that page', async() => {
     const pages: any[] = [
       {messages: [...Array.from({length: 50}, (_, idx) => post(300 - idx)), post(100)], readPosition: position(100)},
-      // * the newest page does not reach what is shown: a gap
       {messages: Array.from({length: 40}, (_, idx) => post(500 - idx))},
-      // * over the top: a whole page of files with no caption, then what can be shown
       {messages: Array.from({length: 40}, (_, idx) => bare(340 - idx))},
       {messages: [post(342), post(341)]}
     ];
@@ -1928,7 +1900,6 @@ describe('what changes after a feed was read', () => {
     expect(await feed.loadNewer()).toBe(0);
     expect(await feed.loadNewer()).toBe(0);
     expect(getAddedFeed).toHaveBeenCalledTimes(3);
-    // * the pill over the feed: there is more over it still
     expect(feed.hasNewer()).toBe(true);
     await feed.reload();
     expect(feed.posts().map((post) => post.message.id)).toEqual([500, 499]);
@@ -2289,9 +2260,7 @@ describe('what changes after a feed was read', () => {
   test('Added reads on up from the top it had where a gap was found, not from an album a post held put above the gap', async() => {
     const albumPart = (id: number, extra: any = {}) => post(id, {grouped_id: '9', message: '', ...extra});
     const pages: any[] = [
-      // * the album makes no card yet: nothing of it to draw
       {messages: [post(10), albumPart(6), post(4)]},
-      // * a whole page that does not reach the top: a gap, of which only the album's new part goes in
       {messages: [post(40), albumPart(30, {media: photo})], given: 1000},
       {messages: [] as any[]}
     ];
@@ -2313,9 +2282,7 @@ describe('what changes after a feed was read', () => {
     const pages: any[] = [
       {messages: [post(10), albumPart(6), post(4)]},
       gap(),
-      // * the same gap again: seeing the album is not reaching the top
       gap(),
-      // * the posts filling the gap, read on up: they go on top, no read anew
       {messages: [post(20)]}
     ];
     const getAddedFeed = vi.fn(async() => pages.shift());
@@ -2466,8 +2433,7 @@ describe('the ads of a feed', () => {
     const anchors = new Map<string, NewsAdAnchor>();
     placeNewsAds(keys(10), ads('a'), {first: 2, between: 4}, anchors);
     const above = ['n0', 'n1', ...keys(10)];
-    // * the old ad stands after p1, the fourth post now: the slots after the second and the sixth post are within 4 posts
-    // * of it, the one after the tenth is not
+    // The pinned ad is now after post 4. Slots 2 and 6 are too close; slot 10 is free.
     expect(placedAfter(placeNewsAds(above, ads('b', 'c'), {first: 2, between: 4}, anchors)))
     .toEqual([['p1', 'a'], ['p7', 'b']]);
   });

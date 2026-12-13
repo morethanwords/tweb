@@ -59,8 +59,7 @@ export default class CustomEmojiElement extends HTMLElement {
         type: 'emoji'
       });
 
-      // * one of a shared video back in the document (`disconnectedCallback`) plays again if the observer last saw it in
-      // * view: one put back within a frame tells the observer nothing new
+      // A same-frame reinsertion may not trigger a new intersection notification.
       if(this.syncedPlayer?.video) {
         animationIntersector.getAnimations(this).forEach((item) => animationIntersector.checkAnimation(item));
       }
@@ -75,8 +74,7 @@ export default class CustomEmojiElement extends HTMLElement {
     if(this.renderer?.isSelectable) {
       this.clear();
     } else if(this.syncedPlayer?.video) {
-      // * out of the document and kept to be put back (a list's row out of its window): the observer pauses nothing out
-      // * of the document, and the shared video would play on, and send its frames, for it
+      // The observer doesn't pause detached rows kept for reuse. They would keep the shared video decoding.
       this.pause();
     }
   }
@@ -158,8 +156,7 @@ export default class CustomEmojiElement extends HTMLElement {
 
     this.paused = false;
 
-    // * a video of its own, in step with the one paused last; a shared one is not sought: a seek, to the very time it is
-    // * at too, starts its decoding over
+    // Even seeking to the current time restarts decoding for every user of a shared video.
     if(this.player instanceof HTMLVideoElement && !this.syncedPlayer) {
       this.player.currentTime = this.renderer.lastPausedVideo?.currentTime ?? this.player.currentTime;
       safePlay(this.player);
@@ -169,7 +166,7 @@ export default class CustomEmojiElement extends HTMLElement {
       this.syncedPlayer.pausedElements.delete(this);
 
       if(this.syncedPlayer.pausedElements.size !== this.syncedPlayer.middlewares.size) {
-        safePlay(this.player); // * a video's play turned down is no failure
+        safePlay(this.player);
       }
     }
   }

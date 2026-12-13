@@ -33,7 +33,6 @@ export function hideToast() {
   }, 200);
 }
 
-/** A toast's words with Undo after them: a press on Undo is `onUndo`'s, and goes no further. */
 export function makeUndoToastContent(text: string | Node, onUndo: () => void) {
   const content = document.createElement('span');
   const undoLink = anchorCallback(() => onUndo());

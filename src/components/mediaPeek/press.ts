@@ -8,10 +8,6 @@ export type MediaPeekPress = {
   cancel: () => void
 };
 
-/**
- * The same for everything held to peek at it (media, a News post): a press held this long turns into a peek. Let go
- * before the peek has shown, and it is a click after all
- */
 export const PEEK_HOLD_DELAY = 125;
 
 let press: MediaPeekPress;

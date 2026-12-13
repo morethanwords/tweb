@@ -18,7 +18,6 @@ export type CustomDOMRect = {
 type RGBA = Record<'a' | 'r' | 'g' | 'b', number>;
 
 
-/** `scale`: what the screen's px are of the parent's own, under a transform (`getLayoutScale`) */
 export function getInnerCustomRect(parentRect: DOMRect, rect: CustomDOMRect, scale = 1): CustomDOMRect {
   return {
     left: Math.floor((rect.left - parentRect.left) / scale),
@@ -30,7 +29,6 @@ export function getInnerCustomRect(parentRect: DOMRect, rect: CustomDOMRect, sca
 
 export type PressPoint = Pick<MouseEvent, 'clientX' | 'clientY'>;
 
-// * a press's place in the parent's own px, from its top left corner, as the spoilers are measured (`getInnerCustomRect`)
 export type ParentPoint = {x: number, y: number};
 
 export function computeMaxDistToMargin(point: ParentPoint, rects: CustomDOMRect[]) {
@@ -128,8 +126,7 @@ export function computeFinalBackgroundColor(element: HTMLElement, maxDepth?: num
   return color.a === 1 ? toRgb(color) : undefined;
 }
 
-// * A message without a bubble of its own (`.chat.is-bubbleless`, News's posts) stands on the page its bubble's colour is
-// * set to, which no box between them paints: the spoiler hides the text under it with that
+// In bubble-free layouts no ancestor paints the message background, but the spoiler still needs an opaque cover.
 function getBubblePageColor(element: HTMLElement) {
   const bubble = element.closest<HTMLElement>('.bubble');
   const value = bubble && window.getComputedStyle(bubble).getPropertyValue('--message-background-color').trim();
@@ -159,6 +156,7 @@ function getSpoilerClipRect(el: HTMLElement, root: HTMLElement) {
 export function getCustomDOMRectsForSpoilerSpan(el: HTMLElement, parentRect: DOMRect, root: HTMLElement, scale = 1): CustomDOMRect[] {
   const content = el.closest('.bubble-content');
   const gradient = content && readOutgoingMessageGradient(content);
+  // The gradient is painted outside the bubble. Composite any tint inside it over the colour at each rect.
   const over = gradient && blendBackgrounds(el, content);
   const color = gradient ? undefined : computeFinalBackgroundColor(el) ?? getBubblePageColor(el);
   const getColor = (rect: CustomDOMRect) => {

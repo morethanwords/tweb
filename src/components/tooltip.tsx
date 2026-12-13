@@ -86,8 +86,7 @@ export default function showTooltip({
       const minX = Math.min(containerRect.left + paddingX, containerRect.right);
       const maxX = Math.max(containerRect.left, containerRect.right - Math.min(containerRect.width, rect.width) - paddingX);
 
-      // * On the device's pixels (`snap`): the notch meets the plate on a row of pixels of its own. Where both shared one,
-      // * each covering part of it, the two see-through plates would leave a lighter line there between them
+      // Snap the seam to a device pixel. Two translucent edges sharing a pixel leave a lighter line.
       const centerX = elementRect.left + (elementRect.width - rect.width) / 2;
       const left = snap(clamp(centerX, minX, maxX));
       if(placement() === 'top') css.top = snap(getTopAbove(rect)) - mountTop + 'px';

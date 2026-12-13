@@ -138,14 +138,10 @@ export type StateSettings = {
     showInMenu: boolean,
     doNotTranslate: TranslatableLanguageISO[]
   },
-  // * News (@components/news): how it shows its posts, as its settings and the question it asks among them set it. The
-  // * question is asked until it is answered: what it sets is unset until then. What For you leans to is the server's
   news: {
-    /** posts in other languages shown translated */
     translate?: boolean,
-    /** what they are translated into: the interface's language while unset */
+    /** Defaults to the interface language. */
     translateTo?: TranslatableLanguageISO,
-    /** the posts shown whole (Expanded View) rather than as compact cells */
     expanded?: boolean
   },
   chatContextMenuHintWasShown: boolean,
@@ -250,7 +246,6 @@ export type State = {
   confirmedWebViews: BotId[],
   confirmedGames: BotId[],
   hiddenSimilarChannels: number[],
-  /** The channels whose posts News is not to show, said not to be of interest (@components/news) */
   newsHiddenChannels: PeerId[],
   appConfig: MTAppConfig,
   accountThemes: AccountThemes.accountThemes,

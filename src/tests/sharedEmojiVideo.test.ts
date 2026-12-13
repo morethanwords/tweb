@@ -5,13 +5,6 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import withAppInFrame from '@/tests/helpers/appWindowFrame';
 
-/*
- * A video emoji drawn by the renderers (an editor's in the page, the others' by the compositor) is one video for every
- * renderer that shows it, and the whole of its life is its record's: made and loaded once, its source pinned while it
- * lives, its frames sent while an emoji drawn off the page plays it, moved with the app into a Document PiP window and
- * back, and let go of in one place - once its last emoji is gone. A load that ends after that changes nothing.
- */
-
 const invokeCompositorVoid = vi.fn();
 const unpin = vi.fn();
 const pinObjectURL = vi.fn((url: string) => unpin);
@@ -37,7 +30,6 @@ vi.mock('@lib/customEmoji/compositorMessagePort', () => ({
 }));
 vi.mock('@helpers/objectUrl', () => ({pinObjectURL: (url: string) => pinObjectURL(url)}));
 vi.mock('@helpers/onMediaLoad', () => ({default: () => onMediaLoad()}));
-// * a video whose frame callbacks the test runs itself
 vi.mock('@helpers/dom/createVideo', () => ({
   default: () => {
     const video = document.createElement('video');
@@ -68,7 +60,6 @@ let CustomEmojiElementClass: typeof CustomEmojiElement;
 let animationIntersector: typeof import('@components/animationIntersector').default;
 beforeAll(async() => {
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
-  // * a frame of a video, which the compositor gets
   vi.stubGlobal('VideoFrame', class {
     constructor(public video: HTMLVideoElement) {}
     close() {}
@@ -93,7 +84,6 @@ const makeRecord = () => {
   return {syncedPlayer, record};
 };
 
-/** An emoji of the record's, registered as a renderer registers it: paused till it is drawn */
 const makeEmoji = (syncedPlayer: SyncedPlayer) => {
   const element = {paused: true} as CustomEmojiElement;
   syncedPlayer.middlewares.add((() => true) as any);
@@ -161,7 +151,7 @@ describe('the video of a video emoji', () => {
     mediaLoad.resolve();
     const {syncedPlayer, record} = makeRecord();
     const emoji = makeEmoji(syncedPlayer);
-    const editors = makeEmoji(syncedPlayer); // * an editor's, drawn in the page
+    const editors = makeEmoji(syncedPlayer);
     const video = await record.load(URL);
     const presentFrame = (video as any).presentFrame as () => void;
 
@@ -210,7 +200,6 @@ describe('the video of a video emoji', () => {
     const video = await record.load(URL);
     record.drawOffPage([emoji]);
     play(syncedPlayer, emoji);
-    // * as the load anew a move may start leaves it
     Object.defineProperty(video, 'paused', {value: true, configurable: true});
 
     withAppInFrame((win) => {
@@ -235,7 +224,6 @@ describe('the video of a video emoji', () => {
     const {syncedPlayer, record} = makeRecord();
     const video = await record.load(URL);
     video.pause = vi.fn();
-    // * an emoji of a chat list's row, drawn and playing: the row goes out of the list's window and comes back
     const element = CustomEmojiElementClass.create('1');
     syncedPlayer.middlewares.add((() => true) as any);
     element.renderer = {isSelectable: false, animationGroup: 'test', customEmojis: new Map()} as any;

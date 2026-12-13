@@ -41,7 +41,7 @@ export default function StepInput<T = any>(props: {
           step="1"
           value={stepIndex()}
           onInput={(e) => {
-            const newValue = getStepIndex(e.currentTarget.valueAsNumber, props.steps.length); // just in case
+            const newValue = getStepIndex(e.currentTarget.valueAsNumber, props.steps.length);
             props.onChange(props.steps[newValue].value);
           }}
           onKeyDown={onRangeInlineArrowKey}

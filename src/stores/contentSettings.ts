@@ -26,8 +26,6 @@ export default function useContentSettings() {
   };
 }
 
-// * the page's copy of what the shown account ignores, to be followed: what is drawn already covers itself again
-// * (or not) as it changes
 const [pageIgnoredRestrictionReasons, setPageIgnoredRestrictionReasons] = createRoot(() => createSignal<IgnoredRestrictionReasons>(new Set()));
 export const usePageIgnoredRestrictionReasons = () => pageIgnoredRestrictionReasons;
 

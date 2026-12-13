@@ -43,7 +43,7 @@ export type CreateSolidMessageBodyOptions = {
   chat?: Chat,
   richTextOptions?: WrapRichTextOptions,
   translation?: SolidMessageBodyTranslationOptions,
-  // * what the message shows is a translation of it given as its own (News's posts): nothing of it edits the message
+  // News passes the translation as the message body. Its checklist must not edit the original.
   isTranslation?: boolean,
   reducedMotion?: Accessor<boolean>,
   scrollToElement?: (element: HTMLElement) => void,

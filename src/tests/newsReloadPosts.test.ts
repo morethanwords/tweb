@@ -2,9 +2,6 @@ import AppNewsManager from '@appManagers/appNewsManager';
 import '@helpers/peerIdPolyfill';
 import deferred from '@/tests/helpers/deferred';
 
-// A channel's history read anew has News ask about the posts it shows: those the server says are not there (an empty
-// message for an id) go, whatever copy of them is kept here; those it gives are saved and shown as they are now.
-
 const CHANNEL_ID = 7 as ChatId;
 const PEER_ID = CHANNEL_ID.toPeerId(true);
 
@@ -25,7 +22,6 @@ function setup(answer: any) {
       isMessageIdUnavailableByChannelCutoff: () => false,
       isMessageDeleted: () => false,
       takeMessageEditedAnew: vi.fn(),
-      // * a copy kept here, as a page on its way may have put back after the history was cleared
       getMessageByPeer: (peerId: PeerId, mid: number) => ({_: 'message', id: mid, mid, peerId, message: 'kept'})
     }
   });
@@ -45,17 +41,13 @@ describe('News asking about a channel\'s posts again', () => {
     }));
     const result = await manager.reloadPosts(PEER_ID, [3, 2]);
     expect(result.gone).toEqual([2]);
-    // * told to every tab's feeds, whose own readings of them may have given way to this one
     expect((manager as any).rootScope.dispatchEvent).toHaveBeenCalledWith('news_posts_reread', {peerId: PEER_ID, posts: result.posts, gone: [2]});
     expect(result.posts.map((post) => [post.mid, post.message])).toEqual([[3, 'now']]);
     expect(saveMessages).toHaveBeenCalledWith([channelMessage(3)]);
-    // * saved in another edit than its copy kept: what an edit lets go of (its translation…) goes
     expect((manager as any).appMessagesManager.takeMessageEditedAnew).toHaveBeenCalledWith(
       expect.objectContaining({mid: 3, message: 'kept'}),
       expect.objectContaining({mid: 3, message: 'now'})
     );
-    // * asked anew every time, each its own answer: one on its way may hold what was before the change it is asked again
-    // * for, and a later one failing takes nothing from it
     const [first] = (manager as any).apiManager.invokeApiSingleProcess.mock.calls[0];
     await manager.reloadPosts(PEER_ID, [3, 2]);
     const [second] = (manager as any).apiManager.invokeApiSingleProcess.mock.calls[1];
@@ -69,7 +61,6 @@ describe('News asking about a channel\'s posts again', () => {
       chats: [] as any[],
       users: [] as any[]
     }));
-    // * the saving keeps a newer edit of 4 that came meanwhile
     saveMessages.mockImplementation((messages: any[]) => messages.map((message) => ({
       ...message,
       mid: message.id,
@@ -90,7 +81,6 @@ describe('News asking about a channel\'s posts again', () => {
     const cachedCopy = {...channelMessage(4), mid: 4, peerId: PEER_ID, message: 'told'};
     Object.assign((manager as any).appMessagesManager, {getMessageByPeer: (peerId: PeerId, mid: number) => mid === 4 ? cachedCopy : undefined});
     const reloaded = manager.reloadPosts(PEER_ID, [3, 4]);
-    // * told while it was on its way
     (manager as any).asking && (manager as any).editsSeen.set(PEER_ID + '_4', ++(manager as any).editsCount);
     answer.resolve({_: 'messages.channelMessages', messages: [channelMessage(3), channelMessage(4)], chats: [] as any[], users: [] as any[]});
     const result = await reloaded;
@@ -104,10 +94,8 @@ describe('News asking about a channel\'s posts again', () => {
     const answer = deferred<any>();
     const {manager, saveMessages} = setup(() => answer.promise);
     const mark = vi.spyOn(manager as any, 'markForYouStale').mockImplementation(() => {});
-    // * nothing cached: the channel's history read anew emptied it
     Object.assign((manager as any).appMessagesManager, {getMessageByPeer: (): undefined => undefined});
     const reloaded = manager.reloadPosts(PEER_ID, [3, 4]);
-    // * told while it was on its way: 3 edited in the answer's second, 4 before the answer's later edit
     for(const id of [3, 4]) {
       (manager as any).editsSeen.set(PEER_ID + '_' + id, ++(manager as any).editsCount);
       (manager as any).editsTold.set(PEER_ID + '_' + id, {...channelMessage(id), message: 'told', edit_date: 10});
@@ -126,8 +114,6 @@ describe('News asking about a channel\'s posts again', () => {
     expect(mark).not.toHaveBeenCalledWith(PEER_ID, 4);
   });
 
-  // * Readings of the same posts answered in whatever order: none takes back what another gave. The saving writes a
-  // * cache, as the messages manager's does
   function setupCached() {
     const answers: ((value: any) => void)[] = [];
     const {manager, saveMessages} = setup((): any => undefined);
@@ -226,7 +212,6 @@ describe('News asking about a channel\'s posts again', () => {
     const told = {...channelMessage(3), mid: 3, peerId: PEER_ID, message: 'told'};
     Object.assign((manager as any).appMessagesManager, {getMessageByPeer: (peerId: PeerId, mid: number) => mid === 3 ? told : undefined});
     const page = manager.getAddedFeed({limit: 20});
-    // * told while it was on its way, of the same edit date as the page's copy
     (manager as any).editsSeen.set(PEER_ID + '_3', ++(manager as any).editsCount);
     answer();
     expect((await page).messages.map((message: any) => message.message)).toEqual(['told']);
@@ -258,7 +243,6 @@ describe('News asking about a channel\'s posts again', () => {
       users: [] as any[]
     })));
     const page = manager.getAddedFeed({limit: 20});
-    // * 3 cached as the edit told it, 4 not cached: both told an edit older than the page's
     const told = {...channelMessage(3), mid: 3, peerId: PEER_ID, message: 'told', edit_date: 10};
     Object.assign((manager as any).appMessagesManager, {getMessageByPeer: (peerId: PeerId, mid: number) => mid === 3 ? told : undefined});
     for(const id of [3, 4]) {
@@ -291,7 +275,6 @@ describe('News asking about a channel\'s posts again', () => {
     const {manager} = setup(async() => {
       throw {type: 'CHANNEL_PRIVATE'};
     });
-    // * as the request's own processing has it
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processError}: any) => processError({type: 'CHANNEL_PRIVATE'})});
     const forbidChannel = vi.fn();
     Object.assign((manager as any).appChatsManager, {forbidChannel});

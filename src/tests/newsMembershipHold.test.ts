@@ -5,14 +5,10 @@ import {isChannelInNews} from '@components/news/membership';
 import type {Chat} from '@layer';
 import '@helpers/peerIdPolyfill';
 
-// A channel moved into News or out of it here is held so for a while over answers that left before the move. Updates
-// are the server's newest word and end the hold — but for a container dated before the move, which left before it too.
-
 const CHAT_ID = 9 as ChatId;
 
 function setup(moved = true) {
   vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid: vi.fn()} as any);
-  // * joined for News alone: left, and in News
   const chat = {_: 'channel', id: CHAT_ID, title: 'News', access_hash: '1', pFlags: {broadcast: true, left: true, in_news: true}} as any as Chat.channel;
   const manager = new AppChatsManager();
   Object.assign(manager as any, {
@@ -25,9 +21,7 @@ function setup(moved = true) {
     rootScope: {dispatchEvent: vi.fn()},
     confirmNewsLeft: vi.fn()
   });
-  // * the move into News, as it was answered
   if(moved) (manager as any).rememberMove(CHAT_ID);
-  // * as it was before: left, and not in News
   const stale = () => ({...chat, pFlags: {broadcast: true, left: true}}) as Chat.channel;
   return {manager, chat, stale};
 }
@@ -43,7 +37,6 @@ describe('a channel moved into News', () => {
     const {manager, chat, stale} = setup();
     manager.saveApiChatsOfUpdates([stale()], false, tsNow(true) + 1);
     expect(chat.pFlags).toEqual({broadcast: true, left: true});
-    // * as it was before the move here: in News
     manager.saveApiChats([{...chat, pFlags: {broadcast: true, left: true, in_news: true}} as Chat.channel]);
     expect(chat.pFlags).toEqual({broadcast: true, left: true});
   });
@@ -75,7 +68,6 @@ describe('a channel moved into News', () => {
       expect(getChannels).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(15e3);
       expect(getChannels).toHaveBeenCalledWith([CHAT_ID]);
-      // * and what it says goes as an update of the channel would: its dialog comes back, or goes
       expect(processLocalUpdate).toHaveBeenCalledWith({_: 'updateChannel', channel_id: CHAT_ID});
     } finally {
       vi.useRealTimers();
@@ -107,7 +99,6 @@ describe('a channel moved into News', () => {
 describe('a channel moved from Chats into News', () => {
   test('is published as one left for News by the move\'s answer and the read confirming it, though they say nothing of News yet', async() => {
     const {manager, chat} = setup(false);
-    // * a member of it in Chats, moving
     chat.pFlags = {broadcast: true};
     const leftNotInNews = () => ({_: 'channel', id: CHAT_ID, access_hash: '1', title: 'News', pFlags: {broadcast: true, left: true}});
     const published: any[] = [];
@@ -136,7 +127,6 @@ describe('a channel moved from Chats into News, the move failing', () => {
     });
     const moving = manager.editChannelNews(CHAT_ID, true);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    // * left on another device meanwhile
     manager.saveApiChats([{_: 'channel', id: CHAT_ID, access_hash: '1', title: 'News', pFlags: {broadcast: true, left: true}} as any]);
     fail({type: 'CHANNEL_INVALID'});
     await expect(moving).rejects.toEqual({type: 'CHANNEL_INVALID'});

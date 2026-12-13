@@ -1,5 +1,3 @@
-// A picture filling its box: its image, canvas or video laid over the whole of it, fitted as `$fit` says (none: as the
-// rules beside it say). For a CSS module: its elements are reached as `:global`
 @mixin media-fill-global($fit: null) {
   :global(img),
   :global(canvas),

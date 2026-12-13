@@ -449,9 +449,7 @@ export default class ChatInput {
   private replyKeyboard: ReplyKeyboard;
 
   public attachMenu: InstanceType<typeof AttachMenuButton>;
-  /** The agent composer is shown: an agent's chat (`updateAgentComposer`) */
   private isAgentComposer: boolean;
-  /** The agent composer's chip (`updateAgentComposer`), made with the first agent's chat this input shows */
   private agentModelChip: HTMLElement;
   private agentPeerId = createSignal<PeerId>(NULL_PEER_ID);
   private attachMenuButtons: ChatInputAttachMenuButton[];
@@ -612,10 +610,8 @@ export default class ChatInput {
   private welcomeLimitReached: number;
   private joinBtn: HTMLButtonElement;
   private channelMuteBtn: HTMLButtonElement;
-  // * a channel of News is added to News and to Chats rather than subscribed to, as on iOS
   private newsControls: NewsChannelControls;
-  // * the chat they stand for: the one the composer was laid out for, not one opening meanwhile, whose press would
-  // * act on a channel not shown
+  // Until the new chat finishes layout, the visible controls still belong to the previous peer.
   private newsControlsPeerId: PeerId;
   private directControlBtn: HTMLButtonElement;
   private giftControlBtn: HTMLButtonElement;
@@ -1939,14 +1935,12 @@ export default class ChatInput {
       this.updateGiftButtonVisibility();
     });
 
-    // * joined or left, a channel of News says so at once
     this.listenerSetter.add(rootScope)('chat_update', (chatId) => {
       const {peerId} = this.chat;
       if(peerId?.isAnyChat() && peerId.toChatId() === chatId) {
         this.updateNewsControls();
       }
     });
-    // * and as News comes or goes
     createRoot((dispose) => {
       this.chat.destroyMiddlewareHelper.onDestroy(dispose);
       createEffect(on(isNewsAvailable, () => this.chat.peerId?.isAnyChat() && this.updateNewsControls(), {defer: true}));
@@ -2417,12 +2411,7 @@ export default class ChatInput {
     });
   }
 
-  // * a channel of News, joined or left, added to News or taken out of it, shows what it is in now; a private one
-  // * left is subscribed to again the usual way
-  // * — and News come or gone since (its config, a subscription): a channel's plate offering to subscribe or mute takes
-  // * News's controls, and one with them goes back to subscribing where the channel is left, to muting where it is joined
   private updateNewsControls() {
-    // * a chat opening has its plate from its layout
     if(!this.newsControls || this.chat.peerId !== this.newsControlsPeerId) {
       return;
     }
@@ -2435,8 +2424,6 @@ export default class ChatInput {
       if(!isNews || !plain || !channel.pFlags.broadcast) return;
     }
 
-    // * with the keyboard layer, the focus the plate's button had goes on to the one in its place (News's own pass it
-    // * between them themselves)
     const centre = [this.joinBtn, this.channelMuteBtn, ...this.newsControls.buttons];
     const hadFocus = Modes.a11y && wasNews !== isNews && centre.includes(this.joinBtn.ownerDocument.activeElement as HTMLElement);
 
@@ -3250,7 +3237,6 @@ export default class ChatInput {
         const good = !haveSomethingInControl && (showJoin || showMute);
         haveSomethingInControl ||= good;
 
-        // * a channel of News takes the centre with its own: added to News, then to Chats
         const newsChannel = good && cantPost && isNewsAvailable() && isNewsChannel(channel) ? channel : undefined;
         this.newsControlsPeerId = peerId;
         this.newsControls?.update(newsChannel, peerMuted);
@@ -3626,7 +3612,6 @@ export default class ChatInput {
 
       yieldsToKeyboard = true;
     } else if(this.chat.isAgent && !this.chat.starsAmount) {
-      // * "Ask Agent anything", as the agent composer on iOS asks
       key = 'AgentChat.Placeholder';
       args = [await wrapPeerTitle({peerId, onlyFirstName: true})];
       yieldsToKeyboard = true;
@@ -3769,17 +3754,11 @@ export default class ChatInput {
     return draftRestored;
   }
 
-  /**
-   * An agent's chat (`Chat.isAgent`) asks its question in the agent composer, as Telegram for iOS does: the text on top
-   * and a row under it with the attachment button, the chip of the model and the effort (`AgentModelChip`) and, at its
-   * end, the emoji and the send buttons. The chip is made once and moved between the agents' chats
-   */
   private updateAgentComposer() {
     const isAgent = !!this.chat?.isAgent && !this.excludeParts.attachMenu && !!this.attachMenu;
     const wasAgent = !!this.isAgentComposer;
     this.isAgentComposer = isAgent;
     this.chatInput?.classList.toggle('is-agent-composer', isAgent);
-    // * no model to pick while the client has no agent API (`AGENT_API_AVAILABLE`): the row keeps its other controls
     const withChip = isAgent && AGENT_API_AVAILABLE;
     this.chatInput?.classList.toggle('has-agent-chip', withChip);
     if(!withChip) {
@@ -3816,8 +3795,6 @@ export default class ChatInput {
   }
 
   private openAgentConnect() {
-    // * the chat it was asked in, of the account it was asked on: gone by the time the popup's code is in (another
-    // * chat, an account switch), it is not opened over what the tab shows then
     const peerId = this.chat.peerId;
     const session = getManagersSession(this.managers);
     const middleware = this.getMiddleware();
@@ -3830,7 +3807,6 @@ export default class ChatInput {
   private notifyChatInputHeight() {
     const baseHeight = CHAT_INPUT_BASE_HEIGHT;
     const helperPx = this.helperVisible ? 48 : 0;
-    // * an agent's composer has its controls in a row of their own under the text (`updateAgentComposer`)
     const agentToolbarPx = this.isAgentComposer ? AGENT_COMPOSER_TOOLBAR_HEIGHT : 0;
     const collapsedHeight = Math.max(baseHeight, this.messageInputNaturalHeight + 8) + helperPx + agentToolbarPx;
     this.chatInput?.style.setProperty('--message-input-collapsed-height', `${collapsedHeight}px`);

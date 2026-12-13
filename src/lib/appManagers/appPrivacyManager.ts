@@ -198,10 +198,7 @@ export class AppPrivacyManager extends AppManager {
     this.ignoredRestrictionReasons = makeIgnoredRestrictionReasons(this.appConfigIgnoredReasons, this.contentSettings);
   }
 
-  /**
-   * Whether a sensitive mark closes the whole chat (`isSensitiveContentBlocked`). Only the server's word counts here, as
-   * in tdesktop and Android: a mark kept on this device could be set by anyone.
-   */
+  /** Only server settings can authorize sensitive content. Local preferences are editable. */
   public isSensitiveBlocked(settings: AccountContentSettings) {
     return isSensitiveContentBlocked(!!settings.pFlags.sensitive_can_change, this.needAgeVerification);
   }

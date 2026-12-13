@@ -4,12 +4,6 @@ import {ChatType} from '@components/chat/chatType';
 import '@helpers/peerIdPolyfill';
 import type {Message} from '@layer';
 
-/**
- * A channel's post is read once its end is seen, where its time stands. Without bubbles the time is shown in the header,
- * and the message's own stays at the post's end, unseen and of no size (not `display: none`, which is never seen:
- * _chatBubbleless.scss), for the post to be read by as with bubbles: by its end, not as soon as its start shows.
- */
-
 vi.mock('@components/wrappers/getPeerTitle', () => ({default: async() => 'Channel'}));
 vi.mock('@components/generateTitleIcons', () => ({default: async() => ({elements: [] as HTMLElement[]})}));
 
@@ -44,7 +38,6 @@ function makeHarness(isBubbleless: boolean) {
     getMessage: (): undefined => undefined
   };
 
-  // * the post is above what was read
   return makeRenderMessageHarness(ChatBubbles, chat, {getRenderReadMaxId: () => Promise.resolve(0)});
 }
 

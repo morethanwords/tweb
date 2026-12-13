@@ -2,9 +2,6 @@ import {cutNewsText, NewsBubbles} from '@components/news/bubbleHost';
 import type ListenerSetter from '@helpers/listenerSetter';
 import '@helpers/peerIdPolyfill';
 
-// An expanded post's bubbles are drawn ahead for its card, which takes the one drawn; one a card had to draw there and
-// then is not drawn ahead again; another account's host takes the clicks over, and what the old one drew goes with it.
-
 const fakeHost = () => {
   const clicked = vi.fn();
   return {
@@ -53,7 +50,6 @@ describe('News bubbles', () => {
     expect(old.destroy).toHaveBeenCalled();
     expect(drawn.destroy).toHaveBeenCalled();
     expect(bubbles.isHost(next as any)).toBe(true);
-    // * the old host takes no click any more, the new one does
     list.click();
     expect(old.clicked).toHaveBeenCalledTimes(1);
     expect(next.clicked).toHaveBeenCalledTimes(1);
@@ -83,7 +79,6 @@ describe('News bubbles', () => {
   });
 });
 
-// A long post's start, cut at Show more: what acts on its own text keeps acting on it, or is not a link any more.
 describe('a post cut at Show more', () => {
   test('a bare link the cut runs through keeps its whole address', () => {
     const url = 'https://example.com/very/long/path';

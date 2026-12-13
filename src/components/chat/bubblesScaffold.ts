@@ -1,7 +1,4 @@
-/**
- * The chain a bubble stands in, in a chat — its bubbles column, a date group, a group — which the bubbles' styles are
- * under: for a bubble drawn outside the list (a widget's staged copy, News's posts). The column's class is the caller's
- */
+/** Widget staging and News need the same ancestor classes as a chat for bubble styles to apply. */
 export default function createBubblesScaffold(columnClassName: string) {
   const column = document.createElement('div');
   column.className = columnClassName;

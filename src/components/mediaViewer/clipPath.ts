@@ -59,30 +59,18 @@ function isClippedAway(element: HTMLElement, rect: DOMRectMinified, boundary: HT
   return false;
 }
 
-/**
- * The part of a scrolling area that is seen, in viewport pixels. `fade`: what scrolls under its top edge does not stop
- * there but fades out above it, through a header's ground (`ground-fade`), from wholly seen this far below the edge
- */
+/** `fade` is the distance in viewport pixels from the top edge to full visibility. */
 export type MediaSourceViewport = DOMRectMinified & {fade?: number};
 
-/**
- * A scrolling area that runs on under what stands over it — a chat's bubbles under its topbar and input, News's feed
- * under its header — and the part of it that is seen (`getRect`): what is opened from a picture in it grows out from
- * under those, not over them (`getMediaSourceClip`)
- */
+/** A scrollable can extend underneath a chat's top bar and composer or the News header. */
 const sourceViewports: WeakMap<HTMLElement, () => MediaSourceViewport> = new WeakMap();
 export function setMediaSourceViewport(scrollable: HTMLElement, getRect: () => MediaSourceViewport) {
   sourceViewports.set(scrollable, getRect);
 }
 
 /**
- * How much of `element` its scrolling area shows, and - when the area cuts it - the clip that
- * reproduces the area's edges in viewport pixels, for what is opened from it to grow out from under
- * them. The area is the part of the scrollable that is seen, where something stands over the rest
- * (`setMediaSourceViewport`). An element that a box inside the area hides whole is off screen, as
- * one scrolled away is. Where the area's top fades out under a header's ground, what is in the fade
- * is seen, and what reaches into it is faded the same way (`fade`: where it starts, and how long it
- * takes; `clipPath` leaves the top to it, `insets` cut it where the fade starts)
+ * An ancestor inside the viewport can hide the entire source. In the header fade, `insets` cuts at the start of
+ * the fade but `clipPath` leaves the top edge to the mask.
  */
 export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified = element.getBoundingClientRect()) {
   const overflowElement = findUpClassName(element, 'scrollable');
@@ -94,7 +82,6 @@ export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified =
   const viewportRect = sourceViewports.get(overflowElement)?.();
   if(viewportRect) {
     const baseRect = overflowElement.getBoundingClientRect();
-    // * a top that fades shows what goes under it down from where the fade starts: seen there, if not whole
     if(viewportRect.fade && viewportRect.top >= baseRect.top) fadeFrom = viewportRect.top;
     overflowRect = {
       top: Math.max(baseRect.top, viewportRect.top),
@@ -109,24 +96,17 @@ export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified =
     visibleRect = null;
   }
 
-  // * one reaching into the fade goes under the ground as what scrolls there does
   const fade = visibleRect && fadeFrom !== undefined && rect.top < fadeFrom + viewportRect.fade ?
     {top: fadeFrom, size: viewportRect.fade} :
     undefined;
   const insets = visibleRect && (fade || visibleRect.overflow.vertical || visibleRect.overflow.horizontal) ?
     getMediaViewerClipInsets({visibleRect, viewportWidth: windowSize.width, viewportHeight: windowSize.height}) :
     undefined;
-  // * the fade takes the place of the top's cut, which would show as an edge across it while both move
   const clipPath = insets && insetClipPathOf(fade ? {...insets, top: 0} : insets);
   const canCloseInto = !!visibleRect && visibleRect.overflow.vertical !== 2 && visibleRect.overflow.horizontal !== 2;
   return {overflowElement, visibleRect, insets, clipPath, fade, canCloseInto};
 }
 
-/**
- * What grows out of a source cut as the source is (`getMediaSourceClip`'s `clipPath`; none, '') and the fade of the
- * source's top on it (`fade`): where the source's is, or gone above the screen (`open`) — the stylesheet moves the fade
- * between the two as it does the clip. No fade, and it goes
- */
 export function setMediaSourceClip(element: HTMLElement, clipPath = '', fade?: {top: number, size: number}, open?: boolean) {
   element.style.clipPath = clipPath;
   element.classList.toggle('is-faded', !!fade);

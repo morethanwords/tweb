@@ -1,8 +1,5 @@
 import {getNewsSnippet} from '@components/news/postText';
 
-// A search's compact result starts near its first match, as the iOS client and the chat list's results do: from the
-// word more than 12 characters before it, behind an "…", where the match is more than 24 characters in.
-
 const TEXT = 'The quick brown fox jumps over the lazy dog and then runs far away';
 
 describe('a search\'s snippet of a post', () => {
@@ -15,7 +12,7 @@ describe('a search\'s snippet of a post', () => {
   });
 
   test('is cut where the match is in the text itself, whatever its letters become in lower case', () => {
-    // * "İ" is two characters in lower case: twenty of them would move a match found there by twenty
+    // Lowercasing `İ` adds a combining dot. Offsets in the lowercased string would overshoot by 20 characters.
     const text = 'İ'.repeat(20) + ' one two three four five six target end';
     expect(getNewsSnippet({message: text, entities: []}, 'target').message).toBe('…four five six target end');
   });

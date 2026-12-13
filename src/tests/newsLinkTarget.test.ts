@@ -1,9 +1,6 @@
 import '@helpers/peerIdPolyfill';
 import {getNewsLinkTarget, isNewsLinkTarget} from '@components/news/linkTarget';
 
-// A link of a News post that the app opens as a chat names that chat, which then opens from News as a card's channel
-// does; the next chat opened anywhere else does not.
-
 vi.mock('@lib/apiManagerProxy', () => ({default: {
   getPeer: (peerId: PeerId) => peerId === (7 as ChatId).toPeerId(true) ? {_: 'channel', id: 7, username: 'Durov', pFlags: {}} : undefined
 }}));
@@ -26,7 +23,6 @@ describe('a link of a News post', () => {
     const mentionName = anchor('#100');
     mentionName.dataset.follow = '100';
     expect(getNewsLinkTarget(mentionName)).toEqual({peerId: 100});
-    // * a link preview's box: its handler in its dataset, a masked one's the alert's
     const preview = anchor('https://t.me/Durov/12');
     preview.dataset.callback = 'im';
     expect(getNewsLinkTarget(preview)).toEqual({username: 'durov'});
@@ -34,7 +30,6 @@ describe('a link of a News post', () => {
     expect(getNewsLinkTarget(preview)).toBeUndefined();
     expect(getNewsLinkTarget(anchor('https://t.me/+abc', 'joinchat(this)'))).toBeUndefined();
     expect(getNewsLinkTarget(anchor('https://example.com/'))).toBeUndefined();
-    // * what it opens is no chat: a story, a story album, a call, a mini app
     expect(getNewsLinkTarget(anchor('https://t.me/Durov/s/12', 'im(this)'))).toBeUndefined();
     expect(getNewsLinkTarget(anchor('https://t.me/Durov/a/3', 'im(this)'))).toBeUndefined();
     expect(getNewsLinkTarget(anchor('https://t.me/somebot/myapp', 'im(this)'))).toBeUndefined();

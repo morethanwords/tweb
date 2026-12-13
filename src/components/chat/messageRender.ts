@@ -273,11 +273,6 @@ function isSameReplySource(shown: ReplySource, source: ReplySource) {
 }
 
 export namespace MessageRender {
-  /**
-   * What a message's time is: in Saved Messages a forward's own date, with its day; the time it was edited in place of
-   * the one it was sent, where the app config puts that first. The time in a message's corner (`setTime`), and in a
-   * bubble-free message's header (`ChatBubbles`)
-   */
   export const getTimeParts = (options: {
     chatType: ChatType,
     message: Message.message | Message.messageService,
@@ -307,19 +302,16 @@ export namespace MessageRender {
     return {includeDate, date, fwdFrom, editDate, editedPrimary};
   };
 
-  /** A message's effect, beside its time: a click plays it again (`fireMessageEffectByBubble`) */
   export const makeTimeEffect = (docId: DocId, middleware: Middleware, loadPromises?: Promise<any>[]) => {
     return makeEffect({docId, middleware, loadPromises});
   };
 
-  /** The time itself, of `getTimeParts` */
   export const makeTimeOf =({date, includeDate, editDate, editedPrimary}: ReturnType<typeof getTimeParts>) => {
     return editedPrimary ?
       makeEditedTime(date, new Date(editDate * 1000)) :
       makeTime(date, includeDate);
   };
 
-  /** A post's view count, kept up by `messages_views` (`ChatBubbles`) wherever the bubble shows it */
   export const makePostViews = (views: number) => {
     const postViewsSpan = document.createElement('span');
     postViewsSpan.classList.add('post-views');
@@ -327,11 +319,7 @@ export namespace MessageRender {
     return postViewsSpan;
   };
 
-  /**
-   * The network marker (docs/integration.md): a tap on this widget may send data to the bot's server; a message that is
-   * not of the chat's history asks nothing (bubbles.ts). It explains itself on a tap (`ChatBubbles`) and on hover. In
-   * the time's corner, and in a bubble-free message's header, which shows the time instead
-   */
+  // Widgets outside chat history cannot query the bot even if `can_query` is set.
   export const makeWidgetNetworkMarker = (chatType: ChatType, message: Message.message | Message.messageService) => {
     if(message._ !== 'message') {
       return;
@@ -366,7 +354,6 @@ export namespace MessageRender {
     loadPromises?: Promise<any>[]
   }) => {
     const {chatType, message, groupedMessagesCount} = options;
-    // * narrows the message where it is read, as a value from elsewhere would not
     const isMessage = !('action' in message);
     const timeParts = getTimeParts(options);
     const {fwdFrom, editedPrimary} = timeParts;
@@ -451,8 +438,6 @@ export namespace MessageRender {
         args.unshift(i);
       }
 
-      // * not by the hidden time of an incoming message without bubbles: its header carries the effect
-      // * (`ChatBubbles.makeBubblelessHeaderTime`)
       if(message.effect && !(options.chat?.isBubbleless && !options.isOut)) {
         effectSpan = makeEffect({onlyElement: true});
         args.push(effectSpan);

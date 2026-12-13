@@ -19,12 +19,7 @@ export default class ScrollSaver {
   private elements: {element: HTMLElement, rect: SavedRect}[];
   private edge: Edge;
 
-  /**
-   * @param inLayout where the elements stand is read in the container's own px, through their offsets
-   * (`getOffsetTopIn`), rather than on the screen: a transform playing on the list, or on the container, as it is
-   * saved and restored (a list zoomed in as it is made anew, a column scaled as it opens) moves nothing then. The
-   * container has to be positioned
-   */
+  /** @param inLayout Use layout coordinates during zoom transitions. Requires a positioned scroll container. */
   constructor(
     private scrollable: Scrollable | ScrollableContextValue,
     private query: string,

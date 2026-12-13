@@ -1287,7 +1287,6 @@ export default class ChatTopbar {
 
     let newAvatar: ChatTopbar['avatar'], newAvatarMiddlewareHelper: ChatTopbar['avatarMiddlewareHelper'];
     const isSaved = this.chat.type === ChatType.Saved;
-    // * a search is left back to where it was opened from; a chat opened from News is closed back to them, by a cross
     const {fromNews} = this.chat;
     const needArrowBack = this.chat.type === ChatType.Search || fromNews;
     if([ChatType.Chat, ChatType.Static, ChatType.Logs].includes(this.chat.type) || isSaved) {
@@ -1445,7 +1444,6 @@ export default class ChatTopbar {
     };
   }
 
-  // * the back button's arrow, or the cross of a chat that closes back to News
   private setBackIcon(icon: Icon) {
     if(this.chat.isPreview || this.backIcon === icon) {
       return;
@@ -1624,7 +1622,6 @@ export default class ChatTopbar {
     const middlewareHelper = getMiddleware();
     const middleware = middlewareHelper.get();
     const listenerSetter = new ListenerSetter();
-    // * `setAuto` is made below, before any of these events comes
     const listenPeerTypings = (peerId: PeerId) => listenerSetter.add(rootScope)('peer_typings', ({peerId: _peerId}) => {
       if(peerId === _peerId) {
         setAuto();
@@ -1711,9 +1708,6 @@ export default class ChatTopbar {
         return () => replaceContent(this.subtitle, el.element);
       };
     } else if(this.chat.isAgent && AGENT_API_AVAILABLE) {
-      // * an agent's chat names the model it answers with ("Claude Opus 5.5"), as on iOS, or says what the agent is doing
-      // * while it answers; an agent with no key has no model to name yet and is a bot. Without the agent API there is
-      // * no model, and the title is a bot's
       const peerId = this.peerId;
       const account = getManagersSession(this.managers).accountNumber;
       const modelTitle = () => agentNeedsKey(peerId, account) ? '' : getAgentSelection(peerId, account).model.fullTitle;

@@ -1,10 +1,6 @@
 import AppNewsManager from '@appManagers/appNewsManager';
 import '@helpers/peerIdPolyfill';
 
-// What was done with News's posts is told to the server as the iOS client tells it: in batches a second later, kept on
-// this device till the server has taken them (a tab that goes before leaves them to the next), an action going on held
-// till it ends, a refusal narrowed down to the event refused, a send the server said nothing about tried again later.
-
 const ME = 100 as PeerId;
 const CHANNEL_PEER = (7 as ChatId).toPeerId(true);
 const HOUR = 60 * 60e3;
@@ -157,10 +153,10 @@ describe('News events', () => {
     const {report, sent, refuse, keptActions} = setup();
     report('a');
     report('b');
-    refuse(); // a, b
-    refuse(); // a alone
-    refuse(); // a alone, twice
-    refuse(); // a alone, a third time: given up
+    refuse();
+    refuse();
+    refuse();
+    refuse();
     await flush();
     for(let i = 0; i < 5; ++i) await flush(1);
     expect(sent.map((batch) => batch.map((event) => event.action))).toEqual([['a', 'b'], ['a'], ['a'], ['a'], ['b']]);
@@ -181,7 +177,7 @@ describe('News events', () => {
     silent.refuse('RPC_CALL_FAIL', 500);
     await flush();
     expect(silent.sent.length).toBe(1);
-    // * tried again by the outbox, not by the request itself, which would send the same batch on and on
+    // An automatic retry would resend the original batch instead of letting the outbox split it.
     expect(silent.invokeApi.mock.calls[0][2]).toMatchObject({noRetry: true, floodMaxTimeout: 0});
     await flush(2000);
     expect(silent.sent.length).toBe(2);

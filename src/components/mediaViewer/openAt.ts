@@ -3,20 +3,13 @@ import type {MediaSearchContext} from '@components/appMediaPlaybackController';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {NULL_PEER_ID} from '@appManagers/constants';
 
-/**
- * The media viewer opened at one of a list of media already at hand (`targets[at]`), paging through the rest of the
- * list in its order and nothing else: the search the viewer would page by is not asked (`useSearch: false`).
- */
+/** The local viewer pages only through `targets`, even when a chat is supplied for context. */
 export default function openMediaViewerAt(options: {
   targets: AppMediaViewer['target'][],
   at: number,
-  /** what the viewer opens from */
   target: HTMLElement,
-  /** what the list is of: of no chat unless said, so that what a chat gets meanwhile does not join it */
   searchContext?: Omit<MediaSearchContext, 'useSearch'>,
-  /** opened from News: the chat its author opens is too */
   fromNews?: boolean,
-  /** the viewer's class as the caller has it (a component's, from its context): the app's own otherwise */
   Viewer?: typeof AppMediaViewer
 }) {
   const {targets, at} = options;

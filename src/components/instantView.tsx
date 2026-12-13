@@ -182,7 +182,6 @@ function getAnchorElement(anchorPrefix: string, hash: string, doc: HTMLElement['
   return decoded !== name ? doc.getElementById(anchorPrefix + decoded) : null;
 }
 
-// * what an anchor names, out of every details and folded quote it is in, to be seen where it is scrolled to
 function revealAnchorElement(anchorPrefix: string, hash: string, found?: HTMLElement) {
   const element = found ?? getAnchorElement(anchorPrefix, hash) as HTMLElement;
   if(element) {

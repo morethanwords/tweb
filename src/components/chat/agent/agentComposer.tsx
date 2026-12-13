@@ -21,14 +21,6 @@ import {
   setAgentSelection
 } from '@components/chat/agent/agentOptions';
 
-/**
- * The agent composer's controls (Telegram for iOS: `AgentComposerToolbarView`): one chip for the model and the effort
- * ("Opus 5.5 High": the model in the text colour, the effort in gray, violet at Max) under the field, which opens a
- * menu of the models with the effort slider under them. While the agent has no provider key the chip reads "Connect
- * Model" and opens the connect popup instead.
- */
-
-/** The row the agent composer's controls take under the text, in px: what the composer grows by (`ChatInput`) */
 export const AGENT_COMPOSER_TOOLBAR_HEIGHT = 40;
 
 function effortIndex(peerId: PeerId, account: ActiveAccountNumber) {
@@ -38,7 +30,6 @@ function effortIndex(peerId: PeerId, account: ActiveAccountNumber) {
 
 export function AgentModelChip(props: {
   peerId: Accessor<PeerId>,
-  /** The account of the chat, which the options are kept under */
   account: ActiveAccountNumber,
   ref?: (element: HTMLElement) => void
 }) {
@@ -46,7 +37,6 @@ export function AgentModelChip(props: {
   const needsKey = () => agentNeedsKey(props.peerId(), props.account);
   const hasEffort = () => !needsKey() && selection().model.effortSupported;
   const isMax = () => hasEffort() && isAgentMaxEffort(selection().effort);
-  // * "Model and effort: Opus 5.5, High": what the chip shows and what it is for
   const label = () => {
     if(needsKey()) {
       return I18n.format('AgentChat.ConnectModel', true);
@@ -84,7 +74,7 @@ export function AgentModelChip(props: {
 }
 
 function AgentModelMenuItem(props: {model: AgentModel, isSelected: Accessor<boolean>}) {
-  // * classList, not a class written whole: the menu marks the element as its item's text (`btn-menu-item-text`)
+  // A reactive `class` would overwrite `btn-menu-item-text` added by the menu.
   return (
     <span class="agent-model-menu-item" classList={{'is-selected': props.isSelected()}}>
       <span class="agent-model-menu-item-text">
@@ -96,10 +86,6 @@ function AgentModelMenuItem(props: {model: AgentModel, isSelected: Accessor<bool
   );
 }
 
-/**
- * How hard the agent thinks: five steps, Low to Max. A native range lies over the drawn track, so dragging, the keys and
- * assistive technology all work as they do on any slider; the drawn knob follows its value. Max is violet and glows.
- */
 export function AgentEffortSlider(props: {peerId: Accessor<PeerId>, account: ActiveAccountNumber}) {
   const index = () => effortIndex(props.peerId(), props.account);
   const isMax = () => index() === AGENT_MAX_EFFORT_INDEX;
@@ -113,7 +99,6 @@ export function AgentEffortSlider(props: {peerId: Accessor<PeerId>, account: Act
     }
   };
 
-  // * classList, as on a model's item: the menu adds a class of its own here
   return (
     <div
       class="agent-effort"
@@ -154,24 +139,17 @@ export function AgentEffortSlider(props: {peerId: Accessor<PeerId>, account: Act
   );
 }
 
-/**
- * Hangs the model menu on the chip: the models, each with its line under the title and a check on the one in use, and
- * the effort slider under a separator when the model takes an effort. The menu stands above the chip, at its start.
- * A chip that offers to connect a key opens the connect popup instead (`onConnect`).
- */
 export function attachAgentModelMenu(options: {
   chip: HTMLElement,
   peerId: Accessor<PeerId>,
-  /** The account of the chat, which the options are kept under */
   account: ActiveAccountNumber,
   middleware: Middleware,
   onConnect: () => void
 }) {
   const {chip, peerId, account, middleware, onConnect} = options;
 
-  // * the items' contents are kept for the life of the chip: the menu is built anew on every opening, around them
+  // The menu is rebuilt on each open, but reuses the chip's item nodes.
   const dispose = createRoot((dispose) => {
-    // * a memo, as the selection is a new object on every change, an effort's included
     const effortSupported = createMemo(() => getAgentSelection(peerId(), account).model.effortSupported);
     const modelItems = AGENT_MODELS.map((model) => {
       const isSelected = () => getAgentSelection(peerId(), account).model.id === model.id;
@@ -192,7 +170,6 @@ export function attachAgentModelMenu(options: {
           textElement: sliderElement,
           className: 'agent-model-menu-effort',
           separator: true,
-          // * a slider, not an action: no menu item role, and a click on it keeps the menu open
           onClick: undefined,
           verify: effortSupported
         }
@@ -215,14 +192,10 @@ export function attachAgentModelMenu(options: {
       }
     });
 
-    // * what the chip opens: the connect popup while there is no key, the menu after (`createContextMenu` has set the
-    // * chip up as a menu's button, whatever it opens)
     createEffect(() => {
       chip.setAttribute('aria-haspopup', agentNeedsKey(peerId(), account) ? 'dialog' : 'menu');
     });
 
-    // * a model with an effort for one without (or back) changes what the menu holds: it is closed rather than left
-    // * stale
     createEffect(on(effortSupported, () => menu.close(), {defer: true}));
 
     return () => {

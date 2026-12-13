@@ -1051,7 +1051,6 @@ export class AppMessagesManager extends AppManager {
     });
 
     this.rootScope.addEventListener('dialog_drop', (dialog) => {
-      // * but a channel joined for News alone, which only left the list: its posts are read, and edited, in News still
       if(isDialog(dialog) && !(dialog.peerId.isAnyChat() && this.appChatsManager.isNewsOnly(dialog.peerId.toChatId()))) {
         this.flushStoragesByPeerId(dialog.peerId);
       }
@@ -8603,7 +8602,6 @@ export class AppMessagesManager extends AppManager {
       throw makeError('UNKNOWN');
     }
 
-    // * given back: a caller may wait for the server's answer, and know of its failure
     return this.apiManager.invokeApi('folders.editPeerFolders', {
       folder_peers: peerIds.map((peerId) => {
         return {
@@ -12203,13 +12201,11 @@ export class AppMessagesManager extends AppManager {
     }
 
     const needDialog = this.appChatsManager.isInChat(channelId) && !this.appChatsManager.isNewsOnly(channelId);
-    // * a channel of News alone first seen with this update (joined for it elsewhere, never seen here before): News's
-    // * Added reads its posts now. One seen before changed its membership through `saveApiChat`, which says so itself
     if(this.appChatsManager.isNewsOnly(channelId) && this.appChatsManager.isJustSeen(channelId)) {
       this.rootScope.dispatchEvent('news_channel_added', channelId);
     }
 
-    // * a channel of News alone is read still (its posts in News's Added), private too: its history is not forbidden
+    // News-only channels remain readable even when private and marked `left`.
     const canViewHistory = !!getPeerActiveUsernames(channel)[0] || !channel.pFlags.left || this.appChatsManager.isNewsOnly(channelId);
     const historyStorage = this.historiesStorage[peerId];
     const hasHistory = historyStorage !== undefined;
@@ -12231,7 +12227,6 @@ export class AppMessagesManager extends AppManager {
     if(!!dialog !== needDialog) {
       if(needDialog) {
         this.reloadConversation(peerId);
-        // * a channel subscribed to (elsewhere too, one never seen here before): News's Added reads its posts now
         if(channel.pFlags.broadcast) this.rootScope.dispatchEvent('news_channel_added', channelId);
       } else {
         this.dialogsStorage.dropDialogOutOfList(peerId);
@@ -14055,11 +14050,6 @@ export class AppMessagesManager extends AppManager {
     return this.apiManager.invokeApi('channels.checkSearchPostsFlood', {query});
   }
 
-  /**
-   * Loads into a channel's history the page a chat opened at `mid` asks for first — a channel's page on either
-   * side of it — so that opening the channel there is drawn from what is kept, at once (News loads it while a
-   * post is pointed at)
-   */
   public preloadChannelHistoryAround(peerId: PeerId, mid: number) {
     return this.getHistory({
       peerId,
@@ -14959,9 +14949,8 @@ export class AppMessagesManager extends AppManager {
   }
 
   /**
-   * A message saved in another edit from an answer, not from an edit's update (News: the posts of channels not joined,
-   * which send none): what an edit lets go of goes as it does — its translation, summaries, full rich content and media
-   * — and the chats showing it hear of it as of an edit (`message_edit`)
+   * Unjoined channels don't push edits. An edit discovered in a response needs the same invalidation and
+   * notification as a pushed edit.
    */
   public takeMessageEditedAnew(oldMessage: Message.message, newMessage: Message.message) {
     const richMessageChanged = this.releaseEditedMessageRichMedia(oldMessage, newMessage);
@@ -15356,7 +15345,6 @@ export class AppMessagesManager extends AppManager {
         return sponsoredMessages;
       }
 
-      // * the answer is kept five minutes: each ask after the first shows the next of its ads first
       const sponsoredMessage = sponsoredMessages.messages.shift();
       sponsoredMessages.messages.push(sponsoredMessage);
 
@@ -15364,7 +15352,6 @@ export class AppMessagesManager extends AppManager {
     });
   }
 
-  /** The sponsors and the pictures of an answer of ads, saved: a chat's ads, or News's (`appNewsManager`). */
   public saveSponsoredMessages(sponsoredMessages: MessagesSponsoredMessages) {
     if(sponsoredMessages._ !== 'messages.sponsoredMessages') {
       return sponsoredMessages;
@@ -15384,7 +15371,6 @@ export class AppMessagesManager extends AppManager {
     return sponsoredMessages;
   }
 
-  /** Whether a Premium account hid the ads (Android's `isSponsoredDisabled`): a chat's, and News's. */
   public isSponsoredHidden() {
     if(!this.rootScope.premium) {
       return false;
@@ -15416,7 +15402,6 @@ export class AppMessagesManager extends AppManager {
     });
   }
 
-  // * `media`: the ad's picture was what was pressed
   public clickSponsoredMessage(randomId: SponsoredMessage['random_id'], media?: boolean) {
     return this.apiManager.invokeApiSingle('messages.clickSponsoredMessage', {
       random_id: randomId,

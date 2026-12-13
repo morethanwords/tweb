@@ -21,7 +21,6 @@ export const QUALITY_FILE_MIME_TYPE = 'application/x-mpegurl';
 export const TOPIC_COLORS = [0x6FB9F0, 0xFFD67E, 0xCB86DB, 0x8EEE98, 0xFF93B2, 0xFB6F5F];
 export const ATTACH_MENU_BOT_ICON_NAME = 'default_static';
 export const MESSAGES_ALBUM_MAX_SIZE = 10;
-/** Messages a channel's history loads at a time, on each side of the one it opens at */
 export const BROADCAST_HISTORY_PAGE = 20;
 export const MESSAGE_ID_OFFSET = 0x100000000;
 export const EPHEMERAL_MESSAGE_ID_OFFSET = MESSAGE_ID_OFFSET * 2;

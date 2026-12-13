@@ -316,7 +316,6 @@
   --message-status-color: var(--secondary-color);
 }
 
-// * the colours of messages, a chat's — and a bubble's drawn outside a chat (News's posts: `is-bubbleless-standalone`)
 .chat,
 .is-bubbleless-standalone {
   --message-highlighting-color: hsla(85.5319, 36.9171%, 40.402%, .4);

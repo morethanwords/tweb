@@ -1,7 +1,5 @@
 import '@helpers/peerIdPolyfill';
 
-// * the translator tells a post's language as a chat tells a message's, through the app's store: none of it is run here
-// * but the store itself, with a detector that says German
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 vi.mock('@lib/tinyld/detect', () => ({default: vi.fn(async() => 'de')}));
 vi.mock('@stores/appSettings', async(importOriginal) => {
@@ -20,8 +18,6 @@ import {createNewsTranslator, getNewsTranslationTarget, getOfferedLanguages, isT
 import {getNewsBubbleMessage} from '@components/news/bubbleHost';
 import {getNewsShownText} from '@components/news/postText';
 import {details, paragraph, plain, richMessage} from '@/tests/helpers/richText';
-
-// What a post of News is shown in: its own language, or the one the feed translates into, or the one its menu asked for.
 
 const base = {auto: true, to: 'ru' as TranslatableLanguageISO, doNotTranslate: ['ru'] as TranslatableLanguageISO[]};
 
@@ -42,7 +38,6 @@ describe('a post of News translated', () => {
   test('as its menu asked, over the feed', () => {
     expect(getNewsTranslationTarget({...base, language: 'en', override: false})).toBeUndefined();
     expect(getNewsTranslationTarget({...base, language: 'en', override: 'de', auto: false})).toBe('de');
-    // * into a language the user reads, or a short one, all the same: it was asked for
     expect(getNewsTranslationTarget({...base, language: 'ru', override: 'en'})).toBe('en');
     expect(getNewsTranslationTarget({...base, language: 'en', override: 'en'})).toBeUndefined();
   });
@@ -132,7 +127,6 @@ describe('a rich post translated', () => {
   test('is translated as its message, blocks and all, and drawn so: its text is its blocks written out', async() => {
     const translated = rich('Быстрая бурая лиса прыгает');
     const appTranslationsManager = {
-      // * none its channel has got yet
       translateRichMessage: vi.fn(async({onlyCache}: {onlyCache?: boolean}) => onlyCache ? undefined : translated),
       translateTexts: vi.fn(async(): Promise<any[]> => [])
     };
@@ -150,7 +144,6 @@ describe('a rich post translated', () => {
       expect(shown().rich).toBe(translated);
       expect(shown().text.text).toContain('Быстрая бурая лиса прыгает');
 
-      // * the bubble draws the translated blocks, its own nowhere
       const text = getNewsShownText(message, translator.shownText(post));
       expect(getNewsBubbleMessage(post, text, 'whole').rich_message).toBe(translated);
       expect(getNewsBubbleMessage(post, getNewsShownText(message), 'whole').rich_message).toBe(message.rich_message);
@@ -170,7 +163,6 @@ describe('a rich post translated', () => {
 
     await createRoot(async(dispose) => {
       const translator = createNewsTranslator(() => ({appTranslationsManager} as any));
-      // * a card of each copy, the edited one's in place of the one before
       for(const body of ['Eins', 'Zwei']) {
         const edited = {key: 'edited', message: withBody(body), parts: []} as NewsPost;
         await createRoot(async(disposeCard) => {
