@@ -443,8 +443,8 @@ describe('isRichMessageFullWidth', () => {
   });
 
   test('a quote or a list is as wide as what is inside it', () => {
-    expect(isRichMessageFullWidth([{_: 'pageBlockBlockquoteBlocks', blocks: [paragraph], caption: {_: 'textEmpty'}}])).toBe(false);
-    expect(isRichMessageFullWidth([{_: 'pageBlockBlockquoteBlocks', blocks: [table], caption: {_: 'textEmpty'}}])).toBe(true);
+    expect(isRichMessageFullWidth([{_: 'pageBlockBlockquoteBlocks', pFlags: {}, blocks: [paragraph], caption: {_: 'textEmpty'}}])).toBe(false);
+    expect(isRichMessageFullWidth([{_: 'pageBlockBlockquoteBlocks', pFlags: {}, blocks: [table], caption: {_: 'textEmpty'}}])).toBe(true);
     expect(isRichMessageFullWidth([{_: 'pageBlockList', items: [{_: 'pageListItemText', pFlags: {}, text: text('item')}]} as PageBlock])).toBe(false);
     expect(isRichMessageFullWidth([{_: 'pageBlockList', items: [{_: 'pageListItemBlocks', pFlags: {}, blocks: [buttonRow]}]} as PageBlock])).toBe(true);
     expect(isRichMessageFullWidth([{_: 'pageBlockOrderedList', pFlags: {}, items: [{_: 'pageListOrderedItemBlocks', pFlags: {}, num: '1', blocks: [table]}]} as PageBlock])).toBe(true);
@@ -603,6 +603,7 @@ describe('richMessageToPlainMessage', () => {
   test('quotes a quote with its author, and a quote inside it is not quoted twice', () => {
     const plain = richMessageToPlainMessage(richMessage([{
       _: 'pageBlockBlockquoteBlocks',
+      pFlags: {},
       caption: text('Author'),
       blocks: [
         {_: 'pageBlockParagraph', text: text('Words')},

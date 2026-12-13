@@ -60,7 +60,7 @@ describe('rich quotes', () => {
         {_: 'pageListItemText', pFlags: {}, text: text('li')},
         {_: 'pageListItemBlocks', pFlags: {}, blocks: [paragraph(text('lb'))]}
       ]},
-      {_: 'pageBlockBlockquoteBlocks', blocks: [paragraph(text('q'))], caption: text('qc')},
+      {_: 'pageBlockBlockquoteBlocks', pFlags: {}, blocks: [paragraph(text('q'))], caption: text('qc')},
       {_: 'pageBlockPullquote', text: text('p'), caption: text('pc')},
       {_: 'pageBlockTable', pFlags: {}, title: text('tt'), rows: [
         {_: 'pageTableRow', cells: [cell('a'), cell('b')]},
@@ -334,7 +334,7 @@ describe('what a selection of a rich message copies', () => {
   });
 
   it('makes the author of a quote whose blocks read nothing a paragraph, as the field sends no such quote', () => {
-    const blocks: PageBlock[] = [{_: 'pageBlockBlockquoteBlocks', caption: plain('Author'), blocks: [
+    const blocks: PageBlock[] = [{_: 'pageBlockBlockquoteBlocks', pFlags: {}, caption: plain('Author'), blocks: [
       {_: 'pageBlockPhoto', pFlags: {}, photo_id: 1, caption: caption('', '')},
       paragraph({_: 'textEmpty'}),
       {_: 'pageBlockPhoto', pFlags: {}, photo_id: 2, caption: caption('', '')}

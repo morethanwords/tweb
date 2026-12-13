@@ -131,6 +131,7 @@ describe('collectInputRichMessageReferences', () => {
       },
       {
         _: 'pageBlockBlockquoteBlocks',
+        pFlags: {},
         blocks: [{
           _: 'pageBlockVideo',
           pFlags: {},

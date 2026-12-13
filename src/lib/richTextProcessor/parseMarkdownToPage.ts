@@ -240,7 +240,7 @@ function makeBlockquote(quoteLines: string[], refs: Refs): PageBlock {
     return {_: 'pageBlockBlockquote', pFlags: {}, text: innerBlocks[0].text, caption};
   }
 
-  return {_: 'pageBlockBlockquoteBlocks', blocks: innerBlocks, caption};
+  return {_: 'pageBlockBlockquoteBlocks', pFlags: {}, blocks: innerBlocks, caption};
 }
 
 function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, content: string}>, skipLines: Set<number>} {

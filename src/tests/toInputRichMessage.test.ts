@@ -13,7 +13,7 @@ const list: PageBlock = {_: 'pageBlockOrderedList', pFlags: {reversed: true}, st
 const containers: PageBlock[] = [
   list,
   {_: 'pageBlockList', items: [{_: 'pageListItemBlocks', pFlags: {}, blocks: [list]}]},
-  {_: 'pageBlockBlockquoteBlocks', caption: auto, blocks: [list]},
+  {_: 'pageBlockBlockquoteBlocks', pFlags: {}, caption: auto, blocks: [list]},
   {_: 'pageBlockDetails', pFlags: {open: true}, title: plain, blocks: [list]},
   {_: 'pageBlockTable', pFlags: {striped: true}, title: auto, rows: [{_: 'pageTableRow', cells: [{_: 'pageTableCell', pFlags: {}, text: auto}]}]},
   {_: 'pageBlockPhoto', pFlags: {spoiler: true}, photo_id: '1', caption},

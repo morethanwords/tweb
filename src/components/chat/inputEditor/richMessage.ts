@@ -454,6 +454,7 @@ function quotePageBlock(node: JSONContent, draft: boolean): PageBlock {
     caption
   } : {
     _: 'pageBlockBlockquoteBlocks',
+    pFlags: {},
     blocks,
     caption
   };
