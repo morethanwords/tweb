@@ -302,7 +302,7 @@ class ApiUpdatesManager {
       case 'updatesCombined':
       case 'updates':
         this.appUsersManager.saveApiUsers(updateMessage.users, options.override);
-        this.appChatsManager.saveApiChats(updateMessage.chats, options.override);
+        this.appChatsManager.saveApiChatsOfUpdates(updateMessage.chats, options.override, updateMessage.date);
 
         updateMessage.updates.forEach((update: Update) => {
           this.processUpdate(update, processOpts);
@@ -417,7 +417,7 @@ class ApiUpdatesManager {
 
       if(differenceResult._ !== 'updates.differenceTooLong') {
         this.appUsersManager.saveApiUsers(differenceResult.users);
-        this.appChatsManager.saveApiChats(differenceResult.chats);
+        this.appChatsManager.saveApiChatsOfUpdates(differenceResult.chats);
 
         // Should be first because of updateMessageID
         log('applying', differenceResult.other_updates.length, 'other updates');
@@ -541,7 +541,7 @@ class ApiUpdatesManager {
       }
 
       this.appUsersManager.saveApiUsers(differenceResult.users);
-      this.appChatsManager.saveApiChats(differenceResult.chats);
+      this.appChatsManager.saveApiChatsOfUpdates(differenceResult.chats);
 
       // Should be first because of updateMessageID
       log('applying', differenceResult.other_updates.length, 'channel other updates');

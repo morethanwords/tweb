@@ -51,6 +51,7 @@ import type AppBoostsManager from '@appManagers/appBoostsManager';
 import type AppStatisticsManager from '@appManagers/appStatisticsManager';
 import type AppBusinessManager from '@appManagers/appBusinessManager';
 import type AppTranslationsManager from '@appManagers/appTranslationsManager';
+import type AppNewsManager from '@appManagers/appNewsManager';
 import type {AppManagers} from '@lib/managers';
 import type AppGifsManager from '@appManagers/appGifsManager';
 import type AppGiftsManager from '@appManagers/appGiftsManager';
@@ -120,6 +121,7 @@ export class AppManager {
   protected appStatisticsManager: AppStatisticsManager;
   protected appBusinessManager: AppBusinessManager;
   protected appTranslationsManager: AppTranslationsManager;
+  protected appNewsManager: AppNewsManager;
   protected appGifsManager: AppGifsManager;
   protected appGiftsManager: AppGiftsManager;
   protected appSavedMusicManager: AppSavedMusicManager;

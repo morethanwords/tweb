@@ -1,4 +1,5 @@
 import {InputPrivacyKey, InputPrivacyRule, PrivacyRule, PrivacyKey, GlobalPrivacySettings, AccountSetContentSettings, AccountContentSettings} from '@layer';
+import isSensitiveContentBlocked from '@helpers/isSensitiveContentBlocked';
 import convertInputKeyToKey from '@helpers/string/convertInputKeyToKey';
 import {AppManager} from '@appManagers/manager';
 import App from '@config/app';
@@ -197,8 +198,12 @@ export class AppPrivacyManager extends AppManager {
     this.ignoredRestrictionReasons = makeIgnoredRestrictionReasons(this.appConfigIgnoredReasons, this.contentSettings);
   }
 
+  /**
+   * Whether a sensitive mark closes the whole chat (`isSensitiveContentBlocked`). Only the server's word counts here, as
+   * in tdesktop and Android: a mark kept on this device could be set by anyone.
+   */
   public isSensitiveBlocked(settings: AccountContentSettings) {
-    return !settings.pFlags.sensitive_can_change && this.needAgeVerification;
+    return isSensitiveContentBlocked(!!settings.pFlags.sensitive_can_change, this.needAgeVerification);
   }
 
   public getIgnoredRestrictionReasons() {

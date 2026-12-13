@@ -11,6 +11,6 @@ export default function isMessageRestricted(message: Message.message) {
   return !!getMessageRestrictionReason(message);
 }
 
-export function isMessageSensitive(message: Message) {
-  return (message._ === 'message' && message.restriction_reason != null && isSensitive(message.restriction_reason));
+export function isMessageSensitive(message: Message, ignored?: Parameters<typeof isSensitive>[1]) {
+  return (message._ === 'message' && message.restriction_reason != null && isSensitive(message.restriction_reason, ignored));
 }

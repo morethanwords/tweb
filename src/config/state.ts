@@ -240,6 +240,8 @@ export type State = {
   confirmedWebViews: BotId[],
   confirmedGames: BotId[],
   hiddenSimilarChannels: number[],
+  /** The channels whose posts News is not to show, said not to be of interest (@components/news) */
+  newsHiddenChannels: PeerId[],
   appConfig: MTAppConfig,
   accountThemes: AccountThemes.accountThemes,
   shownUploadSpeedTimestamp?: number,
@@ -598,6 +600,7 @@ export const STATE_INIT: State = {
   confirmedWebViews: [],
   confirmedGames: [],
   hiddenSimilarChannels: [],
+  newsHiddenChannels: [],
   appConfig: {} as any,
   accountThemes: {} as any,
   birthdayContactsDismissedDayKey: undefined,

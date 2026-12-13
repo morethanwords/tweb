@@ -10,7 +10,7 @@ export default function createUpdatesManager() {
   Object.assign(manager, {
     log: logger('UPDATES', LogTypes.None),
     appUsersManager: {saveApiUsers: vi.fn(), hasUser: () => true},
-    appChatsManager: {saveApiChats: vi.fn(), hasChat: () => true, getChat: (): undefined => undefined},
+    appChatsManager: {saveApiChatsOfUpdates: vi.fn(), hasChat: () => true, getChat: (): undefined => undefined},
     appPeersManager: {getPeerId},
     saveUpdate: (update: Update) => saved.push(update)
   });

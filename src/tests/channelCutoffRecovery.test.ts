@@ -8,7 +8,11 @@ const peerId = channelId.toPeerId(true);
 const generateMessageId = (id: number) => id > 0 ? 0x100000000 + id : id;
 const mid = (serverId: number) => generateMessageId(serverId);
 
-function makeMessagesManager(appProfileManager: unknown): any {
+// * by default a profile manager with nothing cached
+function makeMessagesManager(appProfileManager: unknown = {
+  getCachedFullChat: (): undefined => undefined,
+  clearBotCommands: () => {}
+}): any {
   const manager = new AppMessagesManager() as any;
   Object.assign(manager, {
     rootScope: {dispatchEvent: () => {}},
@@ -42,11 +46,16 @@ function makeMessagesManager(appProfileManager: unknown): any {
 }
 
 describe('channel available_min_id cutoff recovery', () => {
+  test('a cutoff learned, however it was, takes what News keeps of the channel up to it', () => {
+    const manager = makeMessagesManager();
+    const dropForYouByChannelCutoff = vi.fn();
+    manager.appNewsManager = {dropForYouByChannelCutoff};
+    manager.applyChannelAvailableMinId(channelId, 100, true);
+    expect(dropForYouByChannelCutoff).toHaveBeenCalledWith(peerId, mid(100));
+  });
+
   test('a difference-too-long clear forgets the cutoff', () => {
-    const manager = makeMessagesManager({
-      getCachedFullChat: (): undefined => undefined,
-      clearBotCommands: () => {}
-    });
+    const manager = makeMessagesManager();
 
     manager.applyChannelAvailableMinId(channelId, 100);
     expect(manager.isMessageIdUnavailableByChannelCutoff(peerId, mid(50))).toBe(true);

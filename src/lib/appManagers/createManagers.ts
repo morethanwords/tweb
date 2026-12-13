@@ -53,6 +53,7 @@ import AppBoostsManager from '@appManagers/appBoostsManager';
 import AppStatisticsManager from '@appManagers/appStatisticsManager';
 import AppBusinessManager from '@appManagers/appBusinessManager';
 import AppTranslationsManager from '@appManagers/appTranslationsManager';
+import AppNewsManager from '@appManagers/appNewsManager';
 import AppGifsManager from '@appManagers/appGifsManager';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import {AppManager} from '@appManagers/manager';
@@ -124,6 +125,7 @@ export function constructManagers(
     appStatisticsManager: new AppStatisticsManager,
     appBusinessManager: new AppBusinessManager,
     appTranslationsManager: new AppTranslationsManager,
+    appNewsManager: new AppNewsManager,
     appGifsManager: new AppGifsManager,
     appGiftsManager: new AppGiftsManager,
     appSavedMusicManager: new AppSavedMusicManager,

@@ -27,7 +27,8 @@ import type {BotConnectionReview} from '@appManagers/appBusinessManager';
 import type {NotifyException} from '@appManagers/appNotificationsManager';
 import type {StreamedMessageDraft, StreamedMessageDraftRemovalReason} from '@appManagers/utils/messages/streamedMessageDrafts';
 import type {WalletSentTransfer, WalletStatus, WalletTonConnectRequestAction} from '@appManagers/appWalletManager';
-import type {TonConnectSession} from '@layer';
+import type AppNewsManager from '@appManagers/appNewsManager';
+import type {FeedPosition, TonConnectSession} from '@layer';
 import {NULL_PEER_ID, UserAuth} from '@appManagers/constants';
 import EventListenerBase, {EventListenerListeners} from '@helpers/eventListenerBase';
 import {MOUNT_CLASS_TO} from '@config/debug';
@@ -236,6 +237,16 @@ export type BroadcastEvents = {
   'premium_toggle': boolean,
   'premium_toggle_private': {isNew: boolean, isPremium: boolean},
   'sponsored_messages_toggle': boolean,
+  // * News's Added read up to this post, on this device or another
+  'news_feed_read': FeedPosition,
+  // * a channel whose posts News's Added reads now and did not: joined, or put into News alone
+  'news_channel_added': ChatId,
+  // * a channel's posts News asked about again (`reloadPosts`), as the server has them now: those there, and those gone
+  'news_posts_reread': {peerId: PeerId} & Awaited<ReturnType<AppNewsManager['reloadPosts']>>,
+  // * a channel's posts deleted, as the update says (`history_delete` names only those the chats have cached)
+  'news_posts_deleted': {peerId: PeerId, mids: number[]},
+  // * a channel's history cut off up to a post, however it was learned
+  'news_channel_cutoff': {peerId: PeerId, availableMinMid: number},
 
   'saved_tags': {savedPeerId: PeerId, tags: SavedReactionTag[]},
   'saved_tags_clear': void,

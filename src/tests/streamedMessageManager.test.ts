@@ -814,7 +814,7 @@ function makeDifferenceUpdateManager(result: any) {
     apiManager: {invokeApi},
     appUsersManager: {saveApiUsers: vi.fn()},
     appChatsManager: {
-      saveApiChats: vi.fn(),
+      saveApiChatsOfUpdates: vi.fn(),
       getChannelInput: () => ({_: 'inputChannel', channel_id: 50, access_hash: '1'})
     },
     appMessagesManager: {
