@@ -10,7 +10,8 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {hasMediaSpoiler} from '@components/wrappers/mediaSpoiler';
 import createVideo from '@helpers/dom/createVideo';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
-import renderImageFromUrl, {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
+import renderImageFromUrl from '@helpers/dom/renderImageFromUrl';
+import {pinObjectURL} from '@helpers/objectUrl';
 import getImageFromStrippedThumb from '@helpers/getImageFromStrippedThumb';
 import getPreviewURLFromThumb from '@helpers/getPreviewURLFromThumb';
 import makeError from '@helpers/makeError';
@@ -460,14 +461,18 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
         return [video];
       }
 
-      const media: HTMLElement[] = (div as HTMLElement[]).map(() => {
+      // The emoji renderer observes its elements itself and is cleaned, not destroyed, when a pack leaves view.
+      const inlineEmoji = isAnimated && isCustomEmoji && group === 'none';
+      const videoMiddleware = inlineEmoji ? middleware.create().get() : middleware;
+      const players: HTMLElement[] = (div as HTMLElement[]).map(() => {
         let media: HTMLElement;
         if(asStatic) {
           media = new Image();
         } else {
-          const video = media = createVideo({middleware});
+          const video = media = createVideo({middleware: videoMiddleware});
           video.muted = true;
-          if(play) video.autoplay = true;
+          if(inlineEmoji) video.preload = 'auto';
+          else if(play) video.autoplay = true;
           video._autoplay = play || false;
           // * a number of plays is counted by their ends: with the attribute a wrap shows only in `timeupdate`,
           // * and a play shorter than its period (an emoji status of 0.11 s) reads 0 there before and after
@@ -503,25 +508,25 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
 
       const thumbImage = (div as HTMLElement[]).map((div, idx) => {
         const thumb = getThumbFromContainer(div);
-        return (thumb as HTMLElement) !== media[idx] && thumb;
+        return (thumb as HTMLElement) !== players[idx] && thumb;
       }) as HTMLElement[];
       if(needFadeIn !== false) {
         needFadeIn = (needFadeIn || !downloaded || (asStatic ? thumbImage[0] : (!thumbImage[0] || thumbImage[0].tagName === 'svg'))) && liteMode.isAvailable('animations');
       }
 
       if(needFadeIn) {
-        media.forEach((media) => media.classList.add('fade-in'));
+        players.forEach((media) => media.classList.add('fade-in'));
       }
 
-      const promise = new Promise<HTMLVideoElement[] | HTMLImageElement[]>(async(resolve, reject) => {
-        const r = async() => {
+      const promise = new Promise<HTMLVideoElement[] | HTMLImageElement[]>((resolve, reject) => {
+        if(inlineEmoji) videoMiddleware.onClean(() => reject(middlewareError));
+        const r = () => {
           if(middleware && !middleware()) {
             reject(middlewareError);
             return;
           }
 
-          const mediaLength = media.length;
-          const loaded: HTMLElement[] = [];
+          let remaining = players.length;
           const onLoad = (div: HTMLElement, media: HTMLElement, thumbImage: HTMLElement) => {
             sequentialDom.mutateElement(div, () => {
               if(middleware && !middleware()) {
@@ -594,16 +599,18 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
                 });
               }
 
-              if(loaded.push(media) === mediaLength) {
-                resolve(loaded as any);
+              if(!--remaining) {
+                resolve(players as HTMLVideoElement[] | HTMLImageElement[]);
               }
             });
           };
 
           getCacheContext();
+          if(inlineEmoji) videoMiddleware.onClean(pinObjectURL(cacheContext.url));
           (div as HTMLElement[]).forEach((div, idx) => {
-            const _media = media[idx];
-            renderImageFromUrlPromise(_media, cacheContext.url, useCache).then(() => onLoad(div, _media, thumbImage[idx]));
+            const media = players[idx];
+            const loading = renderImageFromUrl(media, cacheContext.url, () => onLoad(div, media, thumbImage[idx]), useCache);
+            if(loading) loading.catch(reject);
           });
         };
 
@@ -618,7 +625,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
             promise = appDownloadManager.downloadMediaURL({media: doc, queueId: lazyLoadQueue?.queueId});
           }
 
-          promise.then(r, reject);
+          promise.then(r).catch(reject);
         }
       });
 

@@ -25,7 +25,7 @@ import rootScope from '@lib/rootScope';
 import CustomEmojiElement, {CustomEmojiElements} from '@lib/customEmoji/element';
 import assumeType from '@helpers/assumeType';
 import {IS_WEBM_SUPPORTED} from '@environment/videoSupport';
-import {IS_CHROMIUM} from '@environment/userAgent';
+import {IS_ANDROID, IS_CHROMIUM, USER_AGENT} from '@environment/userAgent';
 import safePlay from '@helpers/dom/safePlay';
 import createVideo from '@helpers/dom/createVideo';
 import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
@@ -1057,7 +1057,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
   private wrap({
     doc,
     isPaidReactionEmoji,
-    addCustomEmojis,
+    newElements,
+    isSyncedVideo,
     registered,
     usingOwnQueue,
     lazyLoadQueue,
@@ -1067,7 +1068,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
   }: {
     doc: MyDocument,
     isPaidReactionEmoji?: boolean,
-    addCustomEmojis: Parameters<typeof wrapRichText>[1]['customEmojis'],
+    newElements: CustomEmojiElements,
+    isSyncedVideo?: boolean,
     registered: Map<CustomEmojiElement, Middleware>,
     usingOwnQueue?: boolean,
     lazyLoadQueue?: LazyLoadQueue | false,
@@ -1078,10 +1080,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
     const renderer = this;
     const size = this.size;
     const managers = bindManagersToSession(rootScope.managers);
-    const middleware = this.middlewareHelper.get();
-
     const docId = doc.id;
-    const newElements = addCustomEmojis.get(docId);
     // If the text was replaced during the fetch, registering the old element would create a middleware nobody
     // cleans up.
     for(const element of newElements) {
@@ -1097,10 +1096,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
     const stickerType = doc.sticker ?? (this.renderNonSticker ? StickerType.Static : undefined);
     const isLottie = stickerType === StickerType.Lottie;
     const isStatic = newElementsArray[0].static || (doc.mime_type === 'video/webm' && !IS_WEBM_SUPPORTED);
-    // Custom-sized images can be rectangular. The emoji canvas sizes them by width alone.
-    const customSized = newElementsArray.some((element) => element.classList.contains('custom-emoji-custom-sized'));
-    const isSyncedVideo = stickerType === StickerType.WebM &&
-      (this.isSelectable || (this.offscreen && drawsVideoFrames() && !customSized));
+    const inlineVideo = stickerType === StickerType.WebM && !isSyncedVideo && !onlyThumb && !isStatic;
+    const middleware = inlineVideo ? registered.get(newElementsArray[0]) : this.middlewareHelper.get();
     const willHaveSyncedPlayer = (isLottie || isSyncedVideo) && !onlyThumb && !isStatic;
 
     const attribute = doc.attributes.find((attribute) => attribute._ === 'documentAttributeCustomEmoji') as DocumentAttribute.documentAttributeCustomEmoji;
@@ -1194,8 +1191,10 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     const addition: {
       onRender?: (_p: Awaited<Awaited<typeof promise>['render']>) => Promise<void>,
+      inlineVideo: boolean,
       elements: typeof newElements
     } = {
+      inlineVideo,
       elements: newElements
     };
 
@@ -1412,8 +1411,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
     const loadPromise = managers.appEmojiManager.getCachedCustomEmojiDocuments(docIds).then((docs) => {
       if(!middleware()) return;
 
-      const wrapOptions: Omit<Parameters<CustomEmojiRendererElement['wrap']>[0], 'doc'> = {
-        addCustomEmojis,
+      const wrapOptions = {
         registered,
         usingOwnQueue,
         lazyLoadQueue,
@@ -1423,13 +1421,33 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
       const loadPromises: Promise<any>[] = [];
 
+      const wrapDocument = (doc: MyDocument, promises?: Promise<any>[]) => {
+        const elements = addCustomEmojis.get(doc.id);
+        const options = {...wrapOptions, doc, loadPromises: promises};
+        if(doc.sticker === StickerType.WebM && IS_WEBM_SUPPORTED && !onlyThumb) {
+          // Custom-sized images can be rectangular. The emoji canvas sizes them by width alone.
+          const shared = this.isSelectable || (this.offscreen && drawsVideoFrames() &&
+            !Array.from(elements).some((element) => element.classList.contains('custom-emoji-custom-sized')));
+          if(shared) return this.wrap({...options, newElements: elements, isSyncedVideo: true});
+
+          // Inline copies have independent visibility, load failures and lifetimes.
+          return Array.from(elements, (element) => {
+            if(element.clean) return;
+            registered.set(element, element.middlewareHelper.get());
+            return this.wrap({...options, newElements: new Set([element])});
+          });
+        }
+        return this.wrap({...options, newElements: elements});
+      };
+
       const missing: DocId[] = [];
-      const cachedPromises = docs.map((doc, idx) => {
+      const cachedPromises = docs.flatMap((doc, idx) => {
         if(!doc) {
           const docId = docIds[idx];
           if(docId === PAID_REACTION_EMOJI_DOCID) {
             return this.wrap({
               ...wrapOptions,
+              newElements: addCustomEmojis.get(docId),
               doc: {
                 _: 'document',
                 id: docId,
@@ -1444,27 +1462,27 @@ export class CustomEmojiRendererElement extends HTMLElement {
           return;
         }
 
-        return this.wrap({...wrapOptions, doc, loadPromises});
+        return wrapDocument(doc, loadPromises);
       }).filter(Boolean);
 
       const uncachedPromisesPromise = !missing.length ?
         Promise.resolve([] as typeof cachedPromises) :
         managers.appEmojiManager.getCustomEmojiDocumentsTogether(missing).then((docs) => {
           if(!middleware()) return [];
-          return docs.filter(Boolean).map((doc) => this.wrap({...wrapOptions, doc})).filter(Boolean);
+          return docs.filter(Boolean).flatMap((doc) => wrapDocument(doc)).filter(Boolean);
         });
 
       const loadFromPromises = async(_promises: typeof cachedPromises) => {
         const arr = await Promise.all(_promises);
-        const promises = arr.map(({load, onRender, elements}) => {
+        const promises = arr.map(({load, onRender, elements, inlineVideo}) => {
           if(!load) {
             return;
           }
 
           const l = () => load().then(onRender);
 
-          if(!usingOwnQueue) {
-            return l();
+          if(!usingOwnQueue && !(inlineVideo && lazyLoadQueue)) {
+            return inlineVideo ? l().catch(noop) : l();
           }
 
           // The queue knows a load by its emoji: one let go and added again meanwhile is the later call's.
@@ -1662,9 +1680,13 @@ const elementsFadeInStartTimes: WeakMap<CustomEmojiElements, number> = new WeakM
 
 /**
  * On a 120 Hz display, playing an inline video in Chrome capped the whole page at ~30 Hz. Detached playback
- * avoided the cap. Other engines may not deliver frames for detached videos.
+ * avoided the cap. Other engines may not deliver frames for detached videos. Keep inline playback on
+ * Samsung Internet for Android as a precaution after reports of tab crashes in version 31.
+ * DeX, large tablets and desktop mode report X11 instead of Android.
  */
-const drawsVideoFrames = () => IS_CHROMIUM &&
+const samsungInternetOnAndroid = /\bSamsungBrowser\//.test(USER_AGENT) &&
+  (IS_ANDROID || USER_AGENT.includes('X11; Linux x86_64'));
+const drawsVideoFrames = () => IS_CHROMIUM && !samsungInternetOnAndroid &&
   typeof VideoFrame !== 'undefined' &&
   'requestVideoFrameCallback' in HTMLVideoElement.prototype;
 let lastVideoFrameId = 0;
