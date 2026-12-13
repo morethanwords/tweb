@@ -11,7 +11,12 @@ type CompositorTile = {canvas: OffscreenCanvas, context: OffscreenCanvasRenderin
 type CompositorRenderer = {tiles: CompositorTile[], dpr: number, color: string, fadeEnabled: boolean, groups: Map<DocId, CompositorGroup>, dirty: boolean, suspended: boolean};
 
 const renderers: Map<number, CompositorRenderer> = new Map();
-const latestFrames: Map<number, ImageBitmap> = new Map();
+// * a Lottie player's frame, or a video emoji's (`videoFrame`)
+type CompositorFrame = ImageBitmap | VideoFrame;
+const latestFrames: Map<number, CompositorFrame> = new Map();
+const isVideoFrame = (frame: CompositorFrame): frame is VideoFrame => (frame as VideoFrame).displayWidth !== undefined;
+const getFrameWidth = (frame: CompositorFrame) => (frame as ImageBitmap).width ?? (frame as VideoFrame).displayWidth;
+const getFrameHeight = (frame: CompositorFrame) => (frame as ImageBitmap).height ?? (frame as VideoFrame).displayHeight;
 const decodePorts: Map<number, MessagePort> = new Map(); // lottie workerId -> port
 
 // Sticker path: a lottie item owning its own OffscreenCanvas(es) 1:1, keyed by the item reqId its decoded frames arrive with over decodePort. Separate from the emoji renderer/group model on purpose.
@@ -121,13 +126,15 @@ const paintRenderer = (rendererId: number, renderer: CompositorRenderer, tiles =
     for(let i = 0; i < group.offsets.length; i += 3) {
       const top = Math.round(group.offsets[i] * dpr);
       const left = Math.round(group.offsets[i + 1] * dpr);
-      let frameWidth = frame.width;
-      let frameHeight = frame.height;
+      let frameWidth = getFrameWidth(frame);
+      let frameHeight = getFrameHeight(frame);
 
       const elementWidth = Math.round(group.offsets[i + 2] * dpr);
       if(elementWidth !== frameWidth) {
+        // * a video's frame keeps its shape (a video sticker in a rich text, in a box of its own size), a Lottie one's is
+        // * square
+        frameHeight = isVideoFrame(frame) ? Math.round(elementWidth * frameHeight / frameWidth) : elementWidth;
         frameWidth = elementWidth;
-        frameHeight = elementWidth;
       }
 
       for(const {canvas, context, top: tileTop} of tiles) {
@@ -214,6 +221,27 @@ const resizeTile = ({canvas, context}: CompositorTile, width: number, height: nu
   }
 };
 
+// * the latest frame of a player the groups drawing it are drawn with
+const takeFrame = (reqId: number, frame: CompositorFrame) => {
+  latestFrames.get(reqId)?.close?.();
+
+  let dirty = false;
+  forEachRendererReferencing(reqId, (renderer) => {
+    renderer.dirty = dirty = true;
+  });
+
+  if(!dirty) {
+    // No group references the player: a trailing in-flight frame racing a detach (the decode ports have no FIFO with the RPC port) or an early
+    // frame before attachGroup; nothing would close the bitmap.
+    frame.close?.();
+    latestFrames.delete(reqId);
+    return;
+  }
+
+  latestFrames.set(reqId, frame);
+  scheduleFlush();
+};
+
 const onDecodedFrame = ({data}: MessageEvent<{reqId: number, frame: ImageBitmap}>) => {
   const sticker = stickerRenderers.get(data.reqId);
   if(sticker) {
@@ -223,23 +251,7 @@ const onDecodedFrame = ({data}: MessageEvent<{reqId: number, frame: ImageBitmap}
     return;
   }
 
-  latestFrames.get(data.reqId)?.close?.();
-
-  let dirty = false;
-  forEachRendererReferencing(data.reqId, (renderer) => {
-    renderer.dirty = dirty = true;
-  });
-
-  if(!dirty) {
-    // No group references the player: a trailing in-flight frame racing a detach (the decode ports have no FIFO with the RPC port) or an early
-    // frame before attachGroup; nothing would close the bitmap.
-    data.frame.close?.();
-    latestFrames.delete(data.reqId);
-    return;
-  }
-
-  latestFrames.set(data.reqId, data.frame);
-  scheduleFlush();
+  takeFrame(data.reqId, data.frame);
 };
 
 compositorMessagePort.addMultipleEventsListeners({
@@ -339,6 +351,9 @@ compositorMessagePort.addMultipleEventsListeners({
     releasePlayerFrameIfOrphan(playerReqId);
     scheduleFlush();
   },
+
+  // * a video emoji's frame, as a Lottie player's come over the decode ports
+  videoFrame: ({playerReqId, frame}) => takeFrame(playerReqId, frame),
 
   resetFade: ({rendererId, groupId}) => {
     const group = renderers.get(rendererId)?.groups.get(groupId);
@@ -452,7 +467,7 @@ compositorMessagePort.addMultipleEventsListeners({
       stickerBytes += sumCanvasBytes(sticker.surfaces.map(({canvas}) => canvas));
     }
 
-    frameBytes = sumCanvasBytes(latestFrames.values());
+    frameBytes = sumCanvasBytes([...latestFrames.values()].map((frame) => ({width: getFrameWidth(frame), height: getFrameHeight(frame)})));
 
     return readThreadMemory('compositor', {
       renderers: renderers.size,

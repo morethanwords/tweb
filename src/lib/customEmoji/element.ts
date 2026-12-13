@@ -58,15 +58,27 @@ export default class CustomEmojiElement extends HTMLElement {
         controlled: true,
         type: 'emoji'
       });
+
+      // * one of a shared video back in the document (`disconnectedCallback`) plays again if the observer last saw it in
+      // * view: one put back within a frame tells the observer nothing new
+      if(this.syncedPlayer?.video) {
+        animationIntersector.getAnimations(this).forEach((item) => animationIntersector.checkAnimation(item));
+      }
     }
   }
 
   public disconnectedCallback() {
-    if(this.isConnected || !this.renderer?.isSelectable) { // prepend on sibling can invoke disconnectedCallback
+    if(this.isConnected) { // prepend on sibling can invoke disconnectedCallback
       return;
     }
 
-    this.clear();
+    if(this.renderer?.isSelectable) {
+      this.clear();
+    } else if(this.syncedPlayer?.video) {
+      // * out of the document and kept to be put back (a list's row out of its window): the observer pauses nothing out
+      // * of the document, and the shared video would play on, and send its frames, for it
+      this.pause();
+    }
   }
 
   public destroy() {
@@ -146,7 +158,9 @@ export default class CustomEmojiElement extends HTMLElement {
 
     this.paused = false;
 
-    if(this.player instanceof HTMLVideoElement) {
+    // * a video of its own, in step with the one paused last; a shared one is not sought: a seek, to the very time it is
+    // * at too, starts its decoding over
+    if(this.player instanceof HTMLVideoElement && !this.syncedPlayer) {
       this.player.currentTime = this.renderer.lastPausedVideo?.currentTime ?? this.player.currentTime;
       safePlay(this.player);
     }
@@ -155,7 +169,7 @@ export default class CustomEmojiElement extends HTMLElement {
       this.syncedPlayer.pausedElements.delete(this);
 
       if(this.syncedPlayer.pausedElements.size !== this.syncedPlayer.middlewares.size) {
-        this.player.play();
+        safePlay(this.player); // * a video's play turned down is no failure
       }
     }
   }

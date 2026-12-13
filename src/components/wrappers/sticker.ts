@@ -32,7 +32,6 @@ import animationIntersector, {AnimationItemGroup} from '@components/animationInt
 import LazyLoadQueue from '@components/lazyLoadQueue';
 import wrapStickerAnimation from '@components/wrappers/stickerAnimation';
 import createStickerAppearance, {onAnimationEnd} from '@components/wrappers/stickerAppearance';
-import framesCache from '@helpers/framesCache';
 import liteMode, {LiteModeKey} from '@helpers/liteMode';
 import Scrollable from '@components/scrollable';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -53,8 +52,6 @@ const EMOJI_EFFECT_MULTIPLIER = 3;
 const UNMOUNT_THUMBS = true;
 
 const locksUrls: {[docId: string]: string} = {};
-
-export const videosCache: {[key: string]: Promise<any>} = {};
 
 const getThumbFromContainer = (container: HTMLElement) => {
   let element = container.firstElementChild as HTMLElement;
@@ -93,7 +90,9 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
   relativeEffect?: boolean,
   loopEffect?: boolean,
   isCustomEmoji?: boolean,
-  syncedVideo?: boolean,
+  // * the video every renderer's emoji of the file share (a custom emoji's): its owner makes it, loads it from the file's
+  // * URL and lets go of it, the sticker only waits for it
+  syncedVideo?: (url: string) => Promise<HTMLVideoElement>,
   liteModeKey?: LiteModeKey | false,
   isEffect?: boolean,
   textColor?: WrapSomethingOptions['textColor'],
@@ -424,16 +423,49 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
 
       return animation;
     } else if(asStatic || stickerType === StickerType.WebM) {
-      const isSingleVideo = isAnimated && syncedVideo;
-      const cacheName = isSingleVideo ? framesCache.generateName('' + doc.id, 0, 0, undefined, undefined) : undefined;
+      // * the frame a video shows kept as its preview, at the size it is shown at: a video sticker can have arbitrary
+      // * dimensions
+      const saveVideoPreview = (video: HTMLVideoElement) => {
+        const {videoWidth, videoHeight} = video;
+        const ratio = videoWidth / videoHeight;
 
-      const cachePromise = videosCache[cacheName];
-      if(cachePromise) {
-        return cachePromise as typeof promise;
+        let w = width * window.devicePixelRatio;
+        let h = height * window.devicePixelRatio;
+        if(ratio < 1) {
+          w = h * ratio;
+        } else {
+          h = w / ratio;
+        }
+
+        if(!isSavingLottiePreview(doc, toneIndex, w, h)) {
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          saveLottiePreview(doc, canvas, toneIndex);
+        }
+      };
+
+      // * one video for every renderer's emoji of the file (`syncedVideo`): its owner's, only waited for here. The emoji
+      // * keep their thumbnails: the renderers take them off once they draw it
+      if(isAnimated && syncedVideo) {
+        getCacheContext();
+        const url = cacheContext.url || await appDownloadManager.downloadMediaURL({media: doc, queueId: lazyLoadQueue?.queueId});
+        if(middleware && !middleware()) {
+          throw middlewareError;
+        }
+
+        const video = await syncedVideo(url);
+        if(middleware && !middleware()) {
+          throw middlewareError;
+        }
+
+        saveVideoPreview(video);
+        return [video];
       }
 
-      const d = isSingleVideo ? (div as HTMLElement[]).slice(0, 1) : div as HTMLElement[];
-      const media: HTMLElement[] = d.map(() => {
+      const media: HTMLElement[] = (div as HTMLElement[]).map(() => {
         let media: HTMLElement;
         if(asStatic) {
           media = new Image();
@@ -502,40 +534,9 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
                 return;
               }
 
-              if(!media) {
-                if(!isSingleVideo || !isAnimated) {
-                  UNMOUNT_THUMBS && !keepThumb && thumbImage?.remove();
-                }
-
-                return;
-              }
-
               const isVideo = media instanceof HTMLVideoElement;
               if(isVideo) {
-                const {videoWidth, videoHeight} = media;
-                const ratio = videoWidth / videoHeight;
-
-                let w = width * window.devicePixelRatio;
-                let h = height * window.devicePixelRatio;
-                if(ratio < 1) {
-                  w = h * ratio;
-                } else {
-                  h = w / ratio;
-                }
-
-                if(!isSavingLottiePreview(doc, toneIndex, w, h)) {
-                  const canvas = document.createElement('canvas');
-                  canvas.width = w;
-                  canvas.height = h;
-                  const ctx = canvas.getContext('2d');
-                  ctx.drawImage(media, 0, 0, canvas.width, canvas.height);
-                  saveLottiePreview(doc, canvas, toneIndex);
-                }
-              }
-
-              if(isSingleVideo) {
-                resolve(media as any);
-                return;
+                saveVideoPreview(media);
               }
 
               if(isVideo && SHOULD_HANDLE_VIDEO_LEAK) {
@@ -605,12 +606,9 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
           };
 
           getCacheContext();
-          let lastPromise: Promise<any>;
           (div as HTMLElement[]).forEach((div, idx) => {
             const _media = media[idx];
-            const cb = () => onLoad(div, _media, thumbImage[idx]);
-            if(_media) lastPromise = renderImageFromUrlPromise(_media, cacheContext.url, useCache);
-            lastPromise.then(cb);
+            renderImageFromUrlPromise(_media, cacheContext.url, useCache).then(() => onLoad(div, _media, thumbImage[idx]));
           });
         };
 
@@ -628,15 +626,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
           promise.then(r, reject);
         }
       });
-
-      if(cacheName) {
-        videosCache[cacheName] = promise as any;
-        loadStickerMiddleware && promise.finally(() => {
-          if(!loadStickerMiddleware()) {
-            delete videosCache[cacheName];
-          }
-        });
-      }
 
       return promise;
     }

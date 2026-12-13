@@ -11,7 +11,9 @@ export type EmojiCompositorMethods = {
   resizeRenderer: (p: {rendererId: number, width: number, height: number, tiles?: EmojiCompositorTile[]}) => void,
   configRenderer: (p: {rendererId: number} & Partial<{color: string, fadeEnabled: boolean, dpr: number}>) => void,
   attachGroup: (p: {rendererId: number, groupId: DocId, playerReqId: number, textColored: boolean, skipFade: boolean}) => void,
-  detachPlayer: (p: {playerReqId: number}) => void,
+  detachPlayer: (p: {playerReqId: number}) => void, // gone for good: every renderer's groups drawing it go
+  // * a frame a video emoji shows, as Lottie's come over their decode ports: its player id is below zero
+  videoFrame: (p: {playerReqId: number, frame: VideoFrame}) => void, // [frame] in transfer
   resetFade: (p: {rendererId: number, groupId: DocId}) => void,
   setOffsets: (p: {batch: {rendererId: number, groups: {groupId: DocId, offsets: number[]}[]}[]}) => void, // [top,left,width] triples, pre-dpr
   clearRenderer: (p: {rendererId: number}) => void,

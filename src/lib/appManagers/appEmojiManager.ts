@@ -308,6 +308,16 @@ export class AppEmojiManager extends AppManager {
     });
   }
 
+  /**
+   * Documents of custom emoji asked for with every other caller's of the same moment (`getCustomEmojiDocument`), a
+   * hundred to a request, rather than in a request of their own: what draws many texts at once (a feed of a hundred
+   * cards, each its own renderer) asks the server once, not once a text, which it answers with FLOOD_WAIT. One the
+   * server does not give is `undefined`
+   */
+  public getCustomEmojiDocumentsTogether(docIds: DocId[]) {
+    return Promise.all(docIds.map((docId) => this.getCustomEmojiDocument(docId)));
+  }
+
   public getCachedCustomEmojiDocuments(docIds: DocId[]) {
     return docIds.map((docId) => this.appDocsManager.getDoc(docId));
   }
@@ -388,7 +398,7 @@ export class AppEmojiManager extends AppManager {
           pushPremiumGroup(messagesEmojiGroups.groups);
         }
 
-        const documents = await Promise.all(messagesEmojiGroups.groups.map((emojiGroup) => this.getCustomEmojiDocument(emojiGroup.icon_emoji_id)));
+        const documents = await this.getCustomEmojiDocumentsTogether(messagesEmojiGroups.groups.map((emojiGroup) => emojiGroup.icon_emoji_id));
         return this.emojiGroups[type] = messagesEmojiGroups.groups.map((group, idx) => {
           return {group, document: documents[idx]};
         });
