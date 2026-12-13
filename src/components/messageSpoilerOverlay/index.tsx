@@ -17,6 +17,7 @@ import type {AnimationItemGroup} from '@components/animationIntersector';
 import BluffSpoilerController from '@components/bluffSpoilerController';
 import DotRenderer from '@components/dotRenderer';
 import {observeResize} from '@components/resizeObserver';
+import getLayoutScale from '@helpers/dom/getLayoutScale';
 import {drawImageFromSource} from '@components/messageSpoilerOverlay/drawImageFromSource';
 import drawGlyphMasks, {type GlyphMaskTarget} from '@components/messageSpoilerOverlay/glyphMask';
 import {
@@ -26,7 +27,8 @@ import {
   getCustomDOMRectsForSpoilerSpan,
   getParticleColor,
   getTimeForDist,
-  isMouseCloseToAnySpoilerElement,
+  isPointOnAnySpoiler,
+  ParentPoint,
   PressPoint,
   UnwrapEasing
 } from '@components/messageSpoilerOverlay/utils';
@@ -263,9 +265,13 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
   // every read before a write: sizing the bands and canvases first would lay the page out anew before the spoilers are measured
   function update() {
-    const rect = size = props.parentElement.getBoundingClientRect();
+    const rect = props.parentElement.getBoundingClientRect();
+    // * in the message's own px, a transform over it (a card scaled as it comes in) aside: measured then in the screen's,
+    // * the spoilers would stay of the wrong size and place, as nothing resizes once it is over
+    const scale = getLayoutScale(props.parentElement, rect);
+    size = scale === 1 ? rect : {width: rect.width / scale, height: rect.height / scale};
     batch(() => {
-      updateSpanRects(rect);
+      updateSpanRects(rect, scale);
       updateColors();
       bands.setHeight(size.height);
       setTilesCount(bands.count);
@@ -393,10 +399,10 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     return resized;
   }
 
-  function updateSpanRects(parentRect: DOMRect) {
+  function updateSpanRects(parentRect: DOMRect, scale: number) {
     const spoilers = Array.from(props.messageElement.querySelectorAll('.spoiler-text'));
 
-    const rects = spoilers.map((el) => getCustomDOMRectsForSpoilerSpan(el as HTMLElement, parentRect, props.messageElement)).flat();
+    const rects = spoilers.map((el) => getCustomDOMRectsForSpoilerSpan(el as HTMLElement, parentRect, props.messageElement, scale)).flat();
     const adjustedRects = adjustSpaceBetweenCloseRects(rects);
     setSpanRects(adjustedRects);
   }
@@ -423,12 +429,20 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     setParticleColor(getParticleColor());
   }
 
+  // * where a press is in the message's own px, where the spoilers are measured and drawn: a transform over it (a card
+  // * scaled as it comes in) aside
+  function getPressPoint(e: PressPoint): ParentPoint {
+    const rect = props.parentElement.getBoundingClientRect();
+    const scale = getLayoutScale(props.parentElement, rect);
+    return {x: (e.clientX - rect.left) / scale, y: (e.clientY - rect.top) / scale};
+  }
+
   function onMessageClick(e: MouseEvent) {
     if(e.type === 'auxclick' && e.button !== 1) return;
 
     // a keyboard click (Enter on a link under it) has no place: taken to be in the middle of what it presses
     let point: PressPoint = e;
-    if(!isMouseCloseToAnySpoilerElement(e, props.parentElement, spanRects())) {
+    if(!isPointOnAnySpoiler(getPressPoint(e), spanRects())) {
       const target = e.target as Element;
       if(!target.closest?.('.spoiler-text')) return;
       point = getRectMiddle(target.getBoundingClientRect());
@@ -444,10 +458,9 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
     if(!spanRects().length) return;
 
-    const rect = props.parentElement.getBoundingClientRect();
-
-    setClickCoordinates([point.clientX - rect.left, point.clientY - rect.top]);
-    setMaxDist(computeMaxDistToMargin(point, rect, spanRects()) + 20);
+    const pressed = getPressPoint(point);
+    setClickCoordinates([pressed.x, pressed.y]);
+    setMaxDist(computeMaxDistToMargin(pressed, spanRects()) + 20);
 
     props.messageElement.classList.remove('is-hovering-spoiler');
 
@@ -474,7 +487,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     if(unwrapProgress()) return;
     props.messageElement.classList.toggle(
       'is-hovering-spoiler',
-      isMouseCloseToAnySpoilerElement(e, props.parentElement, spanRects())
+      isPointOnAnySpoiler(getPressPoint(e), spanRects())
     );
   }
 

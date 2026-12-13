@@ -8,7 +8,6 @@ import confirmationPopup from '@components/confirmationPopup';
 import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import overlayAvatarVideoOnMover from '@components/mediaViewer/avatarVideo';
 import {i18n} from '@lib/langPack';
-import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getPeerProfilePhotoActions, reportProfilePhoto, setMainProfilePhoto} from '@components/mediaViewer/profilePhotoActions';
 import noop from '@helpers/noop';
@@ -98,7 +97,7 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
   onDownloadClick = () => {
     appDownloadManager.downloadToDisc({
       media: this.target.photo,
-      queueId: hotReloadGuard.appImManager.chat.bubbles.lazyLoadQueue.queueId
+      queueId: this.getDownloadQueueId()
     });
   };
 

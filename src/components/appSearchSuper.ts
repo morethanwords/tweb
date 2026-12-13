@@ -99,14 +99,12 @@ import SortedDialogList from '@components/sortedDialogList';
 import Icon from '@components/icon';
 import {showAdReport} from '@components/popups/reportAd';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
-import {isSensitive} from '@helpers/restrictions';
-import {isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
+import isPeerSensitive, {isMessageOrPeerSensitive} from '@helpers/isPeerSensitive';
 import {MediaSearchContext} from '@components/appMediaPlaybackController';
 import {StarGiftsProfileTab} from '@components/stargifts/profileList';
 import {MyStarGift} from '@appManagers/appGiftsManager';
 import wrapSticker from '@components/wrappers/sticker';
 import {unwrap} from 'solid-js/store';
-import {usePeer} from '@stores/peers';
 import {useAppState} from '@stores/appState';
 import {AutonomousSavedDialogList} from '@components/autonomousDialogList/savedDialogs';
 import liteMode from '@helpers/liteMode';
@@ -119,7 +117,7 @@ import createTopPeersList from '@components/topPeersList';
 import {fastRaf} from '@helpers/schedulers';
 import pause from '@helpers/schedulers/pause';
 import flatten from '@helpers/array/flatten';
-import {CROSS_FADE_KEYFRAMES, getAnimatedOptions} from '@helpers/dom/crossfadeContent';
+import {CROSS_FADE_KEYFRAMES, FADE_OUT_KEYFRAMES, getAnimatedOptions} from '@helpers/dom/crossfadeContent';
 import {SearchSuperMediaInputFilter} from '@components/sharedMediaFilters';
 import {getMediaTypeForProfileTab, orderMediaTabsByMain, ProfileTabMediaType} from '@components/sharedMediaProfileTab';
 import {supportsSharedMediaScrollDate} from '@components/sharedMediaScrollDate';
@@ -127,6 +125,7 @@ import createSharedMediaScrollDateBadge from '@components/sharedMediaScrollDateB
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type appSidebarRight from '@components/sidebarRight';
 import type AppMediaViewer from '@components/mediaViewer';
+import openMediaViewerAt from '@components/mediaViewer/openAt';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
@@ -958,7 +957,7 @@ export default class AppSearchSuper {
         return;
       }
 
-      const skipSensitive = this.isMessageSensitive(message as Message.message);
+      const skipSensitive = isMessageOrPeerSensitive(message as Message.message);
 
       const targets = (Array.from(this.tabs[inputFilter].querySelectorAll('.' + targetClassName)) as HTMLElement[]).map((el) => {
         const containerEl = findUpClassName(el, className);
@@ -1423,7 +1422,7 @@ export default class AppSearchSuper {
   }
 
   private async processPhotoVideoFilter({message, promises, middleware}: ProcessSearchSuperResult) {
-    const sensitive = this.isMessageSensitive(message);
+    const sensitive = isMessageOrPeerSensitive(message);
     const element = await this.wrapGridMedia({
       media: getMediaFromMessageOrRich(message),
       message,
@@ -2566,7 +2565,7 @@ export default class AppSearchSuper {
 
     if(!middleware()) return;
 
-    const sensitive = this.isPeerSensitive(this.searchContext.peerId);
+    const sensitive = isPeerSensitive(this.searchContext.peerId);
     const promises: Promise<any>[] = [];
     const elements = await Promise.all(previews.map((preview) => {
       return this.wrapGridMedia({media: getBotPreviewMedia(preview), middleware, promises, sensitive});
@@ -2617,16 +2616,11 @@ export default class AppSearchSuper {
       return;
     }
 
-    new hotReloadGuard.AppMediaViewer(true)
-    .setSearchContext({peerId: NULL_PEER_ID, inputFilter: {_: 'inputMessagesFilterEmpty'}, useSearch: false})
-    .openMedia({
-      message: targets[index].message,
-      index,
+    openMediaViewerAt({
+      targets,
+      at: index,
       target: element,
-      fromRight: 0,
-      reverse: false,
-      prevTargets: targets.slice(0, index),
-      nextTargets: targets.slice(index + 1)
+      searchContext: {peerId: NULL_PEER_ID, inputFilter: {_: 'inputMessagesFilterEmpty'}}
     });
   }
 
@@ -3174,14 +3168,6 @@ export default class AppSearchSuper {
     return !this.loaded[mediaTab.type] || (this.historyStorage[inputFilter] && this.usedFromHistory[inputFilter] < this.historyStorage[inputFilter].length);
   }
 
-  private isPeerSensitive(peerId: PeerId) {
-    return isSensitive((usePeer(peerId) as User.user)?.restriction_reason || []);
-  }
-
-  private isMessageSensitive(message: Message.message) {
-    return this.isPeerSensitive(message.peerId) || isMessageSensitive(message);
-  }
-
   public getSearchCounters(filters: MessagesFilter[], canCache = true) {
     const {peerId, threadId} = this.searchContext;
     return this.managers.appMessagesManager.getSearchCounters(peerId, filters, canCache, threadId);
@@ -3465,7 +3451,7 @@ export default class AppSearchSuper {
         (child as HTMLElement).animate(CROSS_FADE_KEYFRAMES, options);
       }
     });
-    ghost.animate(CROSS_FADE_KEYFRAMES.slice().reverse(), {...options, fill: 'forwards'}).finished.then(drop, drop);
+    ghost.animate(FADE_OUT_KEYFRAMES, {...options, fill: 'forwards'}).finished.then(drop, drop);
   }
 
   private revealWhenLoaded(mediaTab: SearchSuperMediaTab, promise: Promise<any>, isNewQuery?: boolean) {

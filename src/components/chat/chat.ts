@@ -69,6 +69,7 @@ import {AckedResult} from '@lib/superMessagePort';
 import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import {ChatType} from '@components/chat/chatType';
+import {setMediaSourceViewport} from '@components/mediaViewer/clipPath';
 import {animateSingle} from '@helpers/animation';
 import {EASING_Y} from '@components/chat/bubbleShape';
 import {measureOutgoingMessageGradientCounterMove} from '@helpers/outgoingMessageGradient';
@@ -764,6 +765,9 @@ export default class Chat extends EventListenerBase<{
 
     this.bubblesViewport = document.createElement('div');
     this.bubblesViewport.classList.add('bubbles-viewport', 'disable-hover');
+    // * the bubbles run on under the topbar and the input: their media open from what is seen between them. Only theirs:
+    // * the chat's panels (stickers, emoji, GIFs) scroll in areas of their own
+    setMediaSourceViewport(this.bubbles.scrollable.container, () => this.bubblesViewport.getBoundingClientRect());
 
     this.container.append(this.topbar.container, this.bubbles.container, this.bubblesViewport, this.input.chatInput);
 

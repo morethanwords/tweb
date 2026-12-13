@@ -80,7 +80,7 @@ import getQualityLevels, {playsOverHls} from '@lib/hls/getQualityLevels';
 import {snapQualityHeight} from '@lib/hls/snapQualityHeight';
 import {ButtonMenuItemWithAuxiliaryText} from '@lib/mediaPlayer/qualityLevelsSwitchButton';
 import formatBytes from '@helpers/formatBytes';
-import {getMediaSourceClip} from '@components/mediaViewer/clipPath';
+import {getMediaSourceClip, setMediaSourceClip} from '@components/mediaViewer/clipPath';
 import getEffectiveCornerRadii from '@components/mediaViewer/cornerRadii';
 import snapshotRenderedMedia, {copyRenderedImage, RenderedMedia} from '@components/mediaViewer/snapshotRenderedMedia';
 import createViewerFocusTrap from '@components/mediaViewer/viewerFocusTrap';
@@ -102,6 +102,7 @@ import {getMoverTransform, MOVER_TRANSFORM_PROPERTY, MOVER_TRANSFORM_SYNCED_CLAS
 import createSourceFloatings from '@components/mediaViewer/sourceFloatings';
 import {bindManagersToSession, getSessionOf} from '@lib/accounts/bindManagersToAccount';
 import {isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {SVG_NS} from '@helpers/dom/namespaces';
 
 const ZOOM_STEP = 0.5;
@@ -959,6 +960,11 @@ export default class AppMediaViewerBase<
     }
   }
 
+  /** The queue a download goes in: the open chat's; none drawn yet (opened from News before any chat), the default one */
+  protected getDownloadQueueId() {
+    return hotReloadGuard.appImManager.chat?.bubbles?.lazyLoadQueue?.queueId;
+  }
+
   /** The slide the shown menu was opened on, while it is still shown: what an action only a menu has acts on */
   protected getMenuTarget() {
     return this.slideMenu.target();
@@ -1250,7 +1256,9 @@ export default class AppMediaViewerBase<
     const delay = animationLevel === 2 ?
       (wasActive ? MOVE_TRANSITION_TIME : OPEN_TRANSITION_TIME) :
       (animationLevel && !wasActive ? OPEN_TRANSITION_TIME : 0);
-    if(animationLevel === 1 && closing) {
+    // * so does it from a source no longer on the page (drawn anew meanwhile: an edited post), which it has nowhere to
+    // * close into
+    if(closing && (animationLevel === 1 || !target?.isConnected)) {
       target = undefined;
     }
 
@@ -1284,11 +1292,14 @@ export default class AppMediaViewerBase<
     }
 
     let needOpacity = false;
-    let viewportClipPath: string;
+    let viewportClipPath: string, viewportFade: ReturnType<typeof getMediaSourceClip>['fade'];
     let overflowElement: HTMLElement;
     if(target === this.content.media) {
       needOpacity = true;
     } else if(!target.classList.contains('profile-avatars-avatar')) {
+      // A scrollable may run on under what stands over it (a chat's bubbles under the topbar and
+      // the input, News's feed under its header): the source is measured against the part of it
+      // that is seen (`setMediaSourceViewport`).
       const sourceClip = getMediaSourceClip(realParent, rect);
       overflowElement = sourceClip.overflowElement;
 
@@ -1303,6 +1314,7 @@ export default class AppMediaViewerBase<
       } else {
         // only the clipping ancestor's boundaries: the target's own edges stay open so the mover can grow out of its source
         viewportClipPath = sourceClip.clipPath;
+        viewportFade = sourceClip.fade;
       }
     }
 
@@ -1400,14 +1412,15 @@ export default class AppMediaViewerBase<
     const wrapper = mover.parentElement;
     if(useClipPath) {
       if(closing && !wrapper.style.clipPath) {
-        // prime inset(0) so the browser interpolates instead of switching none -> inset() discretely
-        applyWithoutTransition([wrapper], () => wrapper.style.clipPath = NO_MEDIA_VIEWER_CLIP_PATH);
+        // can interpolate instead of switching none -> inset() discretely - and a fade
+        // of the source's top gone above the screen, to come down from there.
+        applyWithoutTransition([wrapper], () => setMediaSourceClip(wrapper, NO_MEDIA_VIEWER_CLIP_PATH, viewportFade, true));
       } else if(!closing) {
         wrapper.style.transition = 'none';
       }
-      wrapper.style.clipPath = viewportClipPath;
+      setMediaSourceClip(wrapper, viewportClipPath, viewportFade);
     } else {
-      wrapper.style.clipPath = '';
+      setMediaSourceClip(wrapper);
     }
     mover.style.clipPath = '';
 
@@ -1564,7 +1577,7 @@ export default class AppMediaViewerBase<
         mover.classList.remove('moving', 'active', 'hiding');
         mover.style.cssText = 'visibility: hidden; width: 1px; height: 1px;';
         wrapper.style.transition = 'none';
-        wrapper.style.clipPath = '';
+        setMediaSourceClip(wrapper);
         this.sourceFloatings.reveal();
 
         deferred.resolve();
@@ -1584,7 +1597,7 @@ export default class AppMediaViewerBase<
     setMoverTransform(mover, `translate3d(${containerRect.left}px,${containerRect.top}px,0) scale3d(1,1,1)`);
     needOpacity && (mover.style.opacity = ''/* closing ? '0' : '' */);
     if(useClipPath) {
-      wrapper.style.clipPath = NO_MEDIA_VIEWER_CLIP_PATH;
+      setMediaSourceClip(wrapper, NO_MEDIA_VIEWER_CLIP_PATH, viewportFade, true);
     }
 
     if(aspecter) {
@@ -1599,7 +1612,7 @@ export default class AppMediaViewerBase<
     void openTransitionPromise.then((completed) => {
       if(!completed) {
         wrapper.style.transition = 'none';
-        wrapper.style.clipPath = '';
+        setMediaSourceClip(wrapper);
         deferred.resolve();
         return;
       }
@@ -1619,7 +1632,7 @@ export default class AppMediaViewerBase<
       applyWithoutTransition([mover], () => this.applyCenterStyles(mover));
 
       mover.classList.add('active');
-      wrapper.style.clipPath = '';
+      setMediaSourceClip(wrapper);
 
       deferred.resolve();
     });

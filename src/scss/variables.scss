@@ -40,3 +40,6 @@ $header-height: 3.5rem;
 $menu-height: 3rem;
 
 $message-shade-color: color-mix(in srgb, var(--message-status-color) 10%, var(--message-background-color));
+
+// The tallest a chat's photo or video is drawn (`mediaSizes`' regular height on a desktop), and an expanded News post's
+$attachment-max-height: 400px;

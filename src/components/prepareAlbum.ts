@@ -1,8 +1,12 @@
 import {GroupMediaLayout, Layouter, RectPart} from '@components/groupedLayout';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 import chunk from '@helpers/array/chunk';
+import type {Document, Photo} from '@layer';
+import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 
 export const ALBUM_ITEM_SPACING = 1;
+// the width a message's album lays its cells out against, which holds them to their least sizes
+export const ALBUM_MIN_WIDTH = 100;
 
 export type AlbumOptions = {
   items: {w: number, h: number}[],
@@ -12,8 +16,32 @@ export type AlbumOptions = {
   maxHeight?: number
 };
 
+/** The size an album lays a part out by: a photo's size a chat draws it in, a video's own */
+export function getAlbumMediaSize(media: Photo.photo | Document.document): AlbumOptions['items'][number] {
+  return media._ === 'photo' ? choosePhotoSize(media, 480, 480) as AlbumOptions['items'][number] : {w: media.w, h: media.h};
+}
+
 export function resetAlbumItemCorners(div: HTMLElement) {
   div.style.borderStartStartRadius = div.style.borderEndStartRadius = div.style.borderStartEndRadius = div.style.borderEndEndRadius = '';
+}
+
+/**
+ * Where an album's cell stands in the album's box, in shares of it — its left being the line's start, as an album reads
+ * from the right in RTL — and the corners it rounds as one of the album's outer ones (none it does not): CSS properties
+ * by their names, for `style.setProperty` or a component's `style`.
+ */
+export function getAlbumItemPlace({geometry, sides}: GroupMediaLayout, width: number, height: number, spacing: number) {
+  const corner = (corner: string, has: number) => has ? `calc(var(--border-${corner}-radius) - ${spacing}px)` : '';
+  return {
+    'width': (geometry.width / width * 100) + '%',
+    'height': (geometry.height / height * 100) + '%',
+    'top': (geometry.y / height * 100) + '%',
+    'inset-inline-start': (geometry.x / width * 100) + '%',
+    'border-start-start-radius': corner('start-start', sides & RectPart.Left && sides & RectPart.Top),
+    'border-end-start-radius': corner('end-start', sides & RectPart.Left && sides & RectPart.Bottom),
+    'border-start-end-radius': corner('start-end', sides & RectPart.Right && sides & RectPart.Top),
+    'border-end-end-radius': corner('end-end', sides & RectPart.Right && sides & RectPart.Bottom)
+  };
 }
 
 export function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: AlbumOptions) {
@@ -68,7 +96,7 @@ export default function prepareAlbum(options: AlbumOptions & {
   container.style.height = height + 'px';
   const children = container.children;
 
-  const items = layout.map(({geometry, sides}, idx) => {
+  const items = layout.map((item, idx) => {
     let div: HTMLElement;
     div = children[idx] as HTMLElement;
     if(!div) {
@@ -79,27 +107,10 @@ export default function prepareAlbum(options: AlbumOptions & {
     div.classList.add('album-item');
     if(!options.noGroupedItem) div.classList.add('grouped-item');
 
-    div.style.width = (geometry.width / width * 100) + '%';
-    div.style.height = (geometry.height / height * 100) + '%';
-    div.style.top = (geometry.y / height * 100) + '%';
-    div.style.insetInlineStart = (geometry.x / width * 100) + '%';
-
-    resetAlbumItemCorners(div);
-
-    if(sides & RectPart.Left && sides & RectPart.Top) {
-      div.style.borderStartStartRadius = `calc(var(--border-start-start-radius) - ${options.spacing}px)`;
-    }
-
-    if(sides & RectPart.Left && sides & RectPart.Bottom) {
-      div.style.borderEndStartRadius =  `calc(var(--border-end-start-radius) - ${options.spacing}px)`;
-    }
-
-    if(sides & RectPart.Right && sides & RectPart.Top) {
-      div.style.borderStartEndRadius =  `calc(var(--border-start-end-radius) - ${options.spacing}px)`;
-    }
-
-    if(sides & RectPart.Right && sides & RectPart.Bottom) {
-      div.style.borderEndEndRadius =  `calc(var(--border-end-end-radius) - ${options.spacing}px)`;
+    // * a cell reused by a new layout (reorder, resize) drops the corners it had as an outer one: none is ''
+    const place = getAlbumItemPlace(item, width, height, options.spacing);
+    for(const property in place) {
+      div.style.setProperty(property, place[property as keyof typeof place]);
     }
 
     if(options.forMedia) {

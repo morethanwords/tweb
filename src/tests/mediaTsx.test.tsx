@@ -29,6 +29,26 @@ describe('MediaTsx', () => {
     expect(root.textContent).toBe('2');
     dispose();
   });
+  test('takes the load it queued out of the queue as another item replaces it, and as it goes', async() => {
+    const queued: HTMLElement[] = [];
+    const lazyLoadQueue = {delete: vi.fn(({div}: {div: HTMLElement}) => queued.splice(queued.indexOf(div), 1))};
+    const loader = vi.fn(async({container}: {container: HTMLElement}) => {
+      queued.push(container);
+      return container;
+    });
+    const [doc, setDoc] = createSignal<any>({_: 'document', id: '1'});
+    const root = document.createElement('div');
+    const Media = MediaTsx as any;
+    const dispose = render(() => <Media itemKey="doc" doc={doc()} loader={loader} lazyLoadQueue={lazyLoadQueue} />, root);
+    await pause(0);
+    expect(queued).toHaveLength(1);
+    setDoc({_: 'document', id: '2'});
+    await pause(0);
+    expect(queued).toHaveLength(1);
+    dispose();
+    expect(queued).toHaveLength(0);
+  });
+
   test('keeps the classes the wrapper put on the container when the holder renders again', async() => {
     const loader = vi.fn(async({container}: {container: HTMLElement}) => {
       container.classList.add('media-container', 'media-container-fitted');

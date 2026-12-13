@@ -34,7 +34,7 @@ import snapshotRenderedMedia, {copyRenderedImage} from '@components/mediaViewer/
 import createSourceFloatings from '@components/mediaViewer/sourceFloatings';
 import {STICKER_EFFECT_MULTIPLIER} from '@components/wrappers/sticker';
 import styles from '@components/mediaPeek/mediaPeek.module.scss';
-import {setMediaPeekPress} from '@components/mediaPeek/press';
+import {PEEK_HOLD_DELAY, setMediaPeekPress} from '@components/mediaPeek/press';
 
 export type MediaPeekKind = 'sticker' | 'gif' | 'photo' | 'video';
 
@@ -84,7 +84,6 @@ type EntryOrigin = {
 };
 
 const GROUP: AnimationItemGroup = 'MEDIA-PEEK';
-const HOLD_DELAY = 125;
 const TRANSITION_DURATION = 200;
 const MEDIA_MARGIN = 48;
 const DEFAULT_SELECTOR = '.media-sticker-wrapper, .media-gif-wrapper';
@@ -598,7 +597,7 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
 
   gesture.onClean(setMediaPeekPress({element, isShown: () => !!shown, cancel: onRelease}));
 
-  const timeout = activeWindow.setTimeout(open, HOLD_DELAY);
+  const timeout = activeWindow.setTimeout(open, PEEK_HOLD_DELAY);
   const detachedInterval = activeWindow.setInterval(() => {
     if(!target.isConnected) {
       onRelease();

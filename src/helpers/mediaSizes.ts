@@ -61,7 +61,7 @@ class MediaSizes extends EventListenerBase<{
     {key: ScreenSize.large, value: LARGE_SIZE}
   ];
 
-  private sizes: {[k in 'desktop' | 'handhelds']: MediaTypeSizes} = {
+  public readonly sizes: {[k in 'desktop' | 'handhelds']: MediaTypeSizes} = {
     handhelds: {
       regular: makeMediaSize(340, 340),
       webpage: makeMediaSize(340, 200),

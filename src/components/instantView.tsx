@@ -65,10 +65,11 @@ import {NULL_PEER_ID} from '@appManagers/constants';
 import isPlayableDocument from '@appManagers/utils/docs/isPlayableDocument';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import Modes from '@config/modes';
-import prepareAlbum, {ALBUM_ITEM_SPACING} from '@components/prepareAlbum';
+import prepareAlbum, {ALBUM_ITEM_SPACING, ALBUM_MIN_WIDTH} from '@components/prepareAlbum';
 import ripple from '@components/ripple';
 import {observeResize} from '@components/resizeObserver';
 import type AppMediaViewer from '@components/mediaViewer';
+import openMediaViewerAt from '@components/mediaViewer/openAt';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {useAppSettings} from '@stores/appSettings';
@@ -914,16 +915,11 @@ async function onMediaClick({
     target.element.querySelector(':scope > .media-container-aspecter') || target.element.lastElementChild
   ) as HTMLElement);
 
-  new AppMediaViewer(true)
-  .setSearchContext({peerId: NULL_PEER_ID, inputFilter: {_: 'inputMessagesFilterEmpty'}, useSearch: false})
-  .openMedia({
-    message: target.message,
-    index: target.index,
+  openMediaViewerAt({
+    targets,
+    at: target.index,
     target: target.element,
-    fromRight: 0,
-    reverse: false,
-    prevTargets: targets.slice(0, target.index),
-    nextTargets: targets.slice(target.index + 1)
+    Viewer: AppMediaViewer
   });
 }
 
@@ -2048,7 +2044,7 @@ function Block(props: {
           container: ref,
           items: sizes,
           maxWidth: layoutWidth() || (ref.isConnected && ref.clientWidth) || 400,
-          minWidth: 100,
+          minWidth: ALBUM_MIN_WIDTH,
           spacing: ALBUM_ITEM_SPACING,
           maxHeight: INSTANT_VIEW_MEDIA_MAX_HEIGHT,
           // the items are blocks of the page, not messages: the chat's selection and context menu read a mid off a `grouped-item`, and these have none

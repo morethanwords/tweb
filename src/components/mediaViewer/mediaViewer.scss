@@ -2,7 +2,13 @@
 
 $inactive-opacity: .4;
 
-// the mover moves by a registered property (moverTransform.ts), so its transition runs on the main thread together with the clip, corners and size
+// * where the top of a source under a header's fading ground starts to fade (`setMediaSourceClip`): moved, as a clip is
+@property --media-viewer-fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 @property --media-viewer-mover-transform {
   syntax: '<transform-list>';
   inherits: false;
@@ -610,7 +616,13 @@ $inactive-opacity: .4;
     will-change: clip-path;
 
     @include animation-level(2) {
-      transition: clip-path var(--open-duration);
+      transition: clip-path var(--open-duration), --media-viewer-fade-top var(--open-duration);
+    }
+
+    // * a source under a header's fading ground: its top goes under the ground as what scrolls there does, rather than
+    // * cut at a line (`MediaSourceViewport.fade`)
+    &.is-faded {
+      mask-image: ground-fade-mask(var(--media-viewer-fade-top), var(--media-viewer-fade-size));
     }
 
     // no overflow:hidden: the mover slides freely outside the wrapper during prev/next navigation

@@ -1028,7 +1028,7 @@
   &:not(.sticker) {
     .attachment {
       max-width: string.unquote('min(420px, 100%)');
-      max-height: string.unquote('min(400px, 100%)');
+      max-height: string.unquote('min(#{$attachment-max-height}, 100%)');
 
       width: max-content;
     }
@@ -1872,27 +1872,8 @@
     }
   }
 
-  .video-time,
-  .video-play {
-    pointer-events: none;
-  }
-
   .video-time {
-    --height: calc(var(--messages-time-text-size) + .375rem);
-    position: absolute;
-    top: 3px;
-    inset-inline-start: 3px;
-    border-radius: var(--height);
-    background-color: var(--message-time-background);
-    padding: 0px 6px;
-    z-index: 2;
-    font-size: var(--messages-time-text-size);
-    color: #fff;
-    display: flex;
-    align-items: center;
-    user-select: none;
-    height: var(--height);
-    line-height: 1;
+    @include video-time;
     opacity: 1;
 
     @include animation-level(1) {
@@ -1900,11 +1881,7 @@
     }
 
     &-icon {
-      order: 1;
-      padding-block: 0;
-      padding-inline: 3px 1px;
-      font-size: calc(var(--messages-time-text-size) + 8px);
-      color: #fff;
+      @include video-time-icon;
     }
 
     &.is-error .video-time-icon {
@@ -1963,14 +1940,7 @@
   }
 
   .video-play {
-    background-color: var(--message-time-background);
-    color: #fff;
-    text-align: center;
-    font-size: 2.125rem;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 2;
+    @include video-play;
   }
 
   .peer-title {

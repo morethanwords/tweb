@@ -61,10 +61,15 @@ export default async function wrapGroupedDocuments({
 }) {
   let nameContainer: HTMLElement;
   const {peerId} = message;
-  const mids = albumMustBeRenderedFull ? await chat.getMidsByMid(message.peerId, message.mid) : [message.mid];
+  // * an album's others asked for, as the chat has them; one of no album is all of it — whether or not its chat has it:
+  // * one drawn from a copy (News's post, whose chat is another channel's) is in none
+  const mids = albumMustBeRenderedFull && message.grouped_id ? await chat.getMidsByMid(message.peerId, message.mid) : [message.mid];
 
+  const given = message;
   const promises = mids.map(async(mid, idx, arr) => {
-    const message = chat.getMessageByPeer(peerId, mid) as Message.message;
+    // * the message given as it is (one drawn from a copy — News's post, its text cut or translated — whose chat is
+    // * another's, has none in its chat); an album's others as the chat has them
+    const message = (mid === given.mid ? given : chat.getMessageByPeer(peerId, mid)) as Message.message;
     const div = await wrapDocument({
       message,
       middleware,

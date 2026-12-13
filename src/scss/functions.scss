@@ -1,4 +1,40 @@
+@use "sass:list";
 @use "variables" as *;
+
+// The alpha of a ground fading out along an S-curve (ease-in-out, as easing gradients have it), so the fade neither
+// starts at an edge nor stops at a line, as a plain two-stop one does. A gradient of these many stops is drawn as
+// cheaply as one of two.
+$-ground-fade-curve: (
+  0: 1, 8.1: .987, 15.5: .951, 22.5: .896, 29: .825, 35.3: .741, 41.2: .648, 47.1: .55,
+  52.9: .45, 58.8: .352, 64.7: .259, 71: .175, 77.5: .104, 84.5: .049, 91.9: .013, 100: 0
+);
+
+/// A ground (`--…-rgb`) fading out downward along that curve: the band what scrolls under a header fades through
+@function ground-fade($rgb: '--surface-color-rgb') {
+  $stops: ();
+  @each $at, $alpha in $-ground-fade-curve {
+    $stops: list.append($stops, rgba(var(#{$rgb}), $alpha) $at * 1%, $separator: comma);
+  }
+
+  @return linear-gradient(180deg, $stops);
+}
+
+/// What a ground fading along that curve lets be seen of what is under it, as a mask: nothing above `$top`, all past
+/// `$top` + `$size`, and between, the inverse of the curve — for what stands over the ground to go under it as the rest does
+@function ground-fade-mask($top, $size) {
+  $stops: ();
+  @each $at, $alpha in $-ground-fade-curve {
+    $stops: list.append($stops, rgba(0, 0, 0, 1 - $alpha) calc(#{$top} + #{$size} * #{$at * .01}), $separator: comma);
+  }
+
+  @return linear-gradient(180deg, $stops);
+}
+
+/// A header's ground: `$solid` of the colour (`--…`), then fading out along `$fade` (`ground-fade`)
+@function header-ground($solid, $fade, $color: '--surface-color') {
+  @return linear-gradient(var(#{$color}), var(#{$color})) top / 100% $solid no-repeat,
+    ground-fade('#{$color}-rgb') bottom / 100% $fade no-repeat;
+}
 
 @function hover-color($color, $alpha: $hover-alpha) {
   @return rgba($color, $alpha);

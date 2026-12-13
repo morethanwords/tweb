@@ -23,9 +23,18 @@ export default function makeMediaPreviewsAccessible(container: HTMLElement) {
   });
 }
 
+/**
+ * The preview a spoiler covers, to be the media's button once the spoiler goes: a media grid's tile — one named as such
+ * (`makeGridMediaAccessible`), whatever its class — or a message's
+ */
 export function getSpoilerMediaPreview(mediaSpoiler: HTMLElement) {
-  const tile = mediaSpoiler.closest<HTMLElement>('.grid-item');
-  return tile && gridTileLabels.has(tile) ? tile : mediaSpoiler.closest<HTMLElement>(MEDIA_PREVIEW_SELECTOR);
+  for(let element = mediaSpoiler.parentElement; element; element = element.parentElement) {
+    if(gridTileLabels.has(element)) {
+      return element;
+    }
+  }
+
+  return mediaSpoiler.closest<HTMLElement>(MEDIA_PREVIEW_SELECTOR);
 }
 
 export function makeGridMediaAccessible(tile: HTMLElement, media?: Photo.photo | Document.document) {

@@ -1,7 +1,8 @@
-import {JSX, Ref, Show, createMemo, createResource, splitProps} from 'solid-js';
+import {JSX, Ref, Show, createMemo, createResource, onCleanup, splitProps} from 'solid-js';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {attachClassName} from '@helpers/solid/classname';
 import {Middleware, MiddlewareHelper} from '@helpers/middleware';
+import type LazyLoadQueue from '@components/lazyLoadQueue';
 
 export type MediaComponentProps = {
   class?: string,
@@ -36,7 +37,15 @@ export function MediaTsx<T, R>(props: T & {
   });
   const componentMiddleware = createMiddleware().get();
   let loadMiddlewareHelper: MiddlewareHelper;
+  // * a load the wrapper queued (`lazyLoadQueue`, by the container) and not yet started goes with what it was for — the
+  // * item replaced, the component gone: a queue keeps what it was given until it is seen, and a box taken away never is
+  const dropQueued = () => {
+    const queue = (others as {lazyLoadQueue?: LazyLoadQueue | false}).lazyLoadQueue;
+    if(queue) queue.delete({div: ref});
+  };
+  onCleanup(dropQueued);
   const [result] = createResource(item, (item) => {
+    if(loadMiddlewareHelper) dropQueued();
     loadMiddlewareHelper?.destroy();
     loadMiddlewareHelper = componentMiddleware.create();
     const middleware = loadMiddlewareHelper.get();

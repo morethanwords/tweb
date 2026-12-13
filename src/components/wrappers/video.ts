@@ -18,6 +18,7 @@ import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
 import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import onMediaLoad, {shouldIgnoreVideoError} from '@helpers/onMediaLoad';
+import {pinObjectURL} from '@helpers/objectUrl';
 import {fastRaf} from '@helpers/schedulers';
 import throttle from '@helpers/schedulers/throttle';
 import sequentialDom from '@helpers/sequentialDom';
@@ -34,7 +35,7 @@ import {ThumbCache} from '@lib/storages/thumbs';
 import animationIntersector, {AnimationItemGroup} from '@components/animationIntersector';
 import appMediaPlaybackController, {AppMediaPlaybackController, MediaSearchContext} from '@components/appMediaPlaybackController';
 import {DeferredMediaElement, findMediaTargets} from '@components/audio';
-import Button from '@components/button';
+import Button, {replaceButtonIcon} from '@components/button';
 import Icon from '@components/icon';
 import {createProgressRing, getProgressRingCircumference} from '@components/progressRing';
 import LazyLoadQueue from '@components/lazyLoadQueue';
@@ -54,6 +55,15 @@ import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 const MAX_VIDEO_AUTOPLAY_SIZE = 50 * 1024 * 1024;
 export const USE_VIDEO_OBSERVER = false;
 
+/**
+ * Whether a GIF, or a video not too large for it, plays by itself where it is shown, as Power Saving lets it.
+ * A video that is a part of an album does not (`wrapVideo`'s own default): what shows one decides that.
+ */
+export function canAutoplayDocument(doc: MyDocument) {
+  return (doc.type !== 'video' || doc.size <= MAX_VIDEO_AUTOPLAY_SIZE) &&
+    (doc.type === 'gif' ? liteMode.isAvailable('gif') : liteMode.isAvailable('video'));
+}
+
 const roundVideoProgressRingResizers = new Set<() => void>();
 hotListen(import.meta.hot, mediaSizes, 'changeScreen', (from: ScreenSize, to: ScreenSize) => {
   if(to === ScreenSize.mobile || from === ScreenSize.mobile) {
@@ -63,7 +73,7 @@ hotListen(import.meta.hot, mediaSizes, 'changeScreen', (from: ScreenSize, to: Sc
 
 let turnedObserverOn = false;
 
-export default async function wrapVideo({doc, altDoc, container, message, boxWidth, boxHeight, fillBox, withTail, isOut, middleware, lazyLoadQueue, noInfo, group, onlyPreview, noPreview, withoutPreloader, loadPromises, noPlayButton, photoSize, videoSize, searchContext, autoDownload, managers = rootScope.managers, noAutoplayAttribute, ignoreStreaming, canAutoplay, useBlur, observer, setShowControlsOn, uploadingFileName, onGlobalMedia, onLoad, withPreview, hlsStreaming, streamablePreloader}: {
+export default async function wrapVideo({doc, altDoc, container, message, boxWidth, boxHeight, fillBox, withTail, isOut, middleware, lazyLoadQueue, noInfo, group, onlyPreview, noPreview, withoutPreloader, loadPromises, noPlayButton, playMarkOnly, photoSize, videoSize, searchContext, autoDownload, managers = rootScope.managers, noAutoplayAttribute, ignoreStreaming, canAutoplay, useBlur, observer, setShowControlsOn, uploadingFileName, onGlobalMedia, onLoad, withPreview, hlsStreaming, streamablePreloader}: {
   doc: MyDocument,
   altDoc?: MyDocument,
   container?: HTMLElement,
@@ -77,6 +87,11 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   lazyLoadQueue?: LazyLoadQueue,
   noInfo?: boolean,
   noPlayButton?: boolean,
+  /**
+   * The play button is only a mark of what a press does, where what holds the video is the control: no control itself,
+   * and a press on a GIF that does not play by itself does not start it here
+   */
+  playMarkOnly?: boolean,
   group?: AnimationItemGroup,
   onlyPreview?: boolean,
   noPreview?: boolean,
@@ -117,14 +132,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   uploadingFileName ??= message?.uploadingFileName?.[0];
   // Round notes loop their muted preview during upload, as in the official clients. Regular videos wait for the transfer.
   const suppressAutoplayWhileUploading = !!uploadingFileName && doc.type !== 'round';
-  canAutoplay ??= (
-    (
-      doc.type !== 'video' || (
-        doc.size <= MAX_VIDEO_AUTOPLAY_SIZE &&
-        !isGroupedItem
-      )
-    ) && (doc.type === 'gif' ? liteMode.isAvailable('gif') : liteMode.isAvailable('video'))
-  );
+  canAutoplay ??= (doc.type !== 'video' || !isGroupedItem) && canAutoplayDocument(doc);
   let spanTime: HTMLElement, spanPlay: HTMLElement;
 
   let willObserveSound = false, myMiddlewareHelper: MiddlewareHelper, originalMiddleware: Middleware;
@@ -161,7 +169,17 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     }
 
     if(needPlayButton) {
-      spanPlay = Button('btn-circle video-play position-center', {icon: 'largeplay_filled', noRipple: true});
+      const className = 'btn-circle video-play position-center';
+      if(playMarkOnly) {
+        // * as the button is drawn: its glyph in its middle
+        spanPlay = document.createElement('span');
+        spanPlay.className = className + ' text-center';
+        spanPlay.setAttribute('aria-hidden', 'true');
+        replaceButtonIcon(spanPlay, 'largeplay_filled', false);
+      } else {
+        spanPlay = Button(className, {icon: 'largeplay_filled', noRipple: true});
+      }
+
       container.append(spanPlay);
     }
   }
@@ -810,13 +828,19 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         attachSoundObserver?.();
       }, onError);
 
+      // * a loop reads the file again: what it plays is kept resolvable while the video lives (a stream's is no object URL)
+      const keepURL = (url: string) => {
+        middleware.onClean(pinObjectURL(url));
+        return url;
+      };
+
       if(altDoc && altCacheContext) {
         const sources = [
           {context: cacheContext, type: 'video/mp4; codecs="hev1"', width: doc.w},
           {context: altCacheContext, type: 'video/mp4; codecs="avc1.64001E"', width: altDoc.w}
         ].map(({context, type, width}) => {
           const source = document.createElement('source');
-          source.src = context.url;
+          source.src = keepURL(context.url);
           source.width = width;
           return source;
         });
@@ -824,7 +848,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         video.append(...sources);
         video.load();
       } else {
-        renderImageFromUrl(video, hlsStreaming && supportsStreaming ? getDocumentURL(doc, {supportsHlsStreaming: true}) : cacheContext.url);
+        renderImageFromUrl(video, keepURL(hlsStreaming && supportsStreaming ? getDocumentURL(doc, {supportsHlsStreaming: true}) : cacheContext.url));
       }
     }, noop);
 
@@ -837,15 +861,19 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
   container && ((container as any).preloader = preloader);
 
+  // * A GIF that does not play by itself waits for a press — not where what holds it is the control (`playMarkOnly`):
+  // * a press is that control's, and the GIF stays still
   if(doc.type === 'gif' && !canAutoplay) {
-    const detach = attachClickEvent(container, (e) => {
-      if(hasMediaSpoiler(container)) return;
-      detach();
-      cancelEvent(e);
-      spanPlay?.remove();
-      video.autoplay = true;
-      load();
-    }, {capture: true});
+    if(!playMarkOnly) {
+      const detach = attachClickEvent(container, (e) => {
+        if(hasMediaSpoiler(container)) return;
+        detach();
+        cancelEvent(e);
+        spanPlay?.remove();
+        video.autoplay = true;
+        load();
+      }, {capture: true});
+    }
   } else {
     res.loadPromise = !lazyLoadQueue ?
       (await load()).render :

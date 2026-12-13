@@ -95,6 +95,8 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   protected btnMenuShareAtTime: ButtonMenuItemOptionsVerifiable;
   protected btnMenuSetMainPhoto: ButtonMenuItemOptionsVerifiable;
   protected btnMenuReportPhoto: ButtonMenuItemOptionsVerifiable;
+  /** opened from News: the chat its author opens is opened from News too (its way back is News's) */
+  public fromNews: boolean;
   private deleteAsChatPhoto = false;
   private btnMenuEditText = new I18n.IntlElement({key: 'EditThisPhoto'});
   private btnMenuCopyText = new I18n.IntlElement({key: 'MediaViewer.Context.Copy'});
@@ -114,6 +116,10 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   constructor(protected local?: boolean, sponsored?: boolean) {
     super(new SearchListLoader({
       processItem: (item) => {
+        // * one of messages at hand (`local`) pages through those it was given: one the list comes upon in a chat (a
+        // * post published meanwhile) it has no message of to open
+        if(this.local) return;
+
         const isForDocument = this.searchContext.inputFilter._ === 'inputMessagesFilterDocument';
         const {mid, peerId} = item;
         const media = getMediaFromMessageOrRich(item);
@@ -369,13 +375,13 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   onDownloadClick = async(_: any, docId?: DocId) => {
     if(docId) {
       const doc = await this.managers.appDocsManager.getDoc(docId);
-      appDownloadManager.downloadToDisc({media: doc, queueId: hotReloadGuard.appImManager.chat.bubbles.lazyLoadQueue.queueId});
+      appDownloadManager.downloadToDisc({media: doc, queueId: this.getDownloadQueueId()});
       return;
     }
     const {message, index} = this.target;
     const media = getMediaFromMessageOrRich(message, index);
     if(!media) return;
-    appDownloadManager.downloadToDisc({media, queueId: hotReloadGuard.appImManager.chat.bubbles.lazyLoadQueue.queueId});
+    appDownloadManager.downloadToDisc({media, queueId: this.getDownloadQueueId()});
   };
 
   onCopyMediaClick = () => {

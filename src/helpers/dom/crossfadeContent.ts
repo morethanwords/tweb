@@ -1,3 +1,4 @@
+import Modes from '@config/modes';
 import {getTransition} from '@config/transitions';
 import getLayoutWidth from '@helpers/dom/getLayoutWidth';
 import isInSight from '@helpers/dom/isInSight';
@@ -6,6 +7,8 @@ import noop from '@helpers/noop';
 import sequentialDom from '@helpers/sequentialDom';
 
 export const CROSS_FADE_KEYFRAMES: Keyframe[] = [{opacity: 0}, {opacity: 1}];
+/** the same, the other way: what goes fades out */
+export const FADE_OUT_KEYFRAMES: Keyframe[] = [{opacity: 1}, {opacity: 0}];
 
 export function getAnimatedOptions(duration = 200): KeyframeAnimationOptions {
   return {duration, easing: getTransition('standard').easing};
@@ -171,6 +174,8 @@ export default function crossfadeContent(
   const leaving = document.createElement('span');
   leaving.className = 'crossfade-leaving';
   leaving.setAttribute('aria-hidden', 'true');
+  // * and, with the keyboard layer, out of the tab order as it fades: a link of it would take the focus to what goes
+  if(Modes.a11y) leaving.inert = true;
   leaving.append(...element.childNodes);
   element.classList.add('is-crossfading');
   element.append(leaving);
@@ -179,7 +184,7 @@ export default function crossfadeContent(
   const crossfade: Crossfade = {
     leaving,
     // * faded out it stays so: it is dropped only once `finished` comes, which can be a frame later
-    fadingOut: leaving.animate(CROSS_FADE_KEYFRAMES.slice().reverse(), {...options, fill: 'forwards'}),
+    fadingOut: leaving.animate(FADE_OUT_KEYFRAMES, {...options, fill: 'forwards'}),
     nodes,
     wrappers: [],
     fadingIn: [],
