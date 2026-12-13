@@ -366,7 +366,8 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
           peerId: message.peerId,
           lastMsgId: mid,
           threadId,
-          type: type === ChatType.Chat ? undefined : type
+          type: type === ChatType.Chat ? undefined : type,
+          fromNews: this.fromNews || undefined
         });
       });
     }

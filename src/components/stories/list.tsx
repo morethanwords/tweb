@@ -229,6 +229,9 @@ function _StoriesList(props: {
   };
 
   const MOVE_Y = -69, CONTAINER_PADDING = 6, CONTAINER_HEIGHT = 92;
+  // * the header the avatars fold into may stand its search lower in the same height (the chat list's, padded at its
+  // * top to stand level with News beside it): they fold down by as much (`onResize`)
+  let foldShift = 0;
   let scrolling = false;
   // * given to the boxes that move with it alone (_leftSidebar.scss): set on the list's container, it
   // * restyled the whole chat list in every frame of the fold
@@ -249,7 +252,7 @@ function _StoriesList(props: {
       });
     }
 
-    const translateY = value * MOVE_Y;
+    const translateY = value * (MOVE_Y + foldShift);
     const translate = `translateY(${translateY}px)`;
     if(!scrolledRule) {
       const className = scrolledClassName = 'stories-scrolled-' + Math.random().toString(36).slice(2);
@@ -299,6 +302,10 @@ function _StoriesList(props: {
     toRect = props.foldInto.getBoundingClientRect();
     fromRect = props.foldInto.parentElement.getBoundingClientRect();
     setContainerRect(props.foldInto.parentElement.parentElement.getBoundingClientRect());
+
+    const header = props.foldInto.closest<HTMLElement>('.sidebar-header');
+    const style = header && getComputedStyle(header);
+    foldShift = style ? ((parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0)) / 2 : 0;
   };
   subscribeOn(mediaSizes)('resize', onResize);
   onResize();

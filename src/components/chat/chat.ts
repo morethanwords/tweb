@@ -1,7 +1,7 @@
 import type {AdminLog, ChatRights} from '@appManagers/appChatsManager';
 import type {RequestWebViewOptions} from '@appManagers/appAttachMenuBotsManager';
 import type {HistoryStorageKey, MessageSendingParams, MessagesStorageKey, MyMessage, RequestHistoryOptions} from '@appManagers/appMessagesManager';
-import type {AppImManager, ChatSetPeerOptions} from '@lib/appImManager';
+import type {AppImManager, ChatNewsVisit, ChatSetPeerOptions} from '@lib/appImManager';
 import EventListenerBase from '@helpers/eventListenerBase';
 import {logger, LogTypes} from '@lib/logger';
 import rootScope from '@lib/rootScope';
@@ -52,7 +52,8 @@ import namedPromises from '@helpers/namedPromises';
 import {getCurrentNewMediaPopup} from '@components/popups/newMedia';
 import PriceChangedInterceptor from '@components/chat/priceChangedInterceptor';
 import {isVerificationBot} from '@components/chat/utils';
-import {isSensitive} from '@helpers/restrictions';
+import isPeerSensitive from '@helpers/isPeerSensitive';
+import {isChannelInNews} from '@components/news/membership';
 import {isTempId} from '@appManagers/utils/messages/isTempId';
 import {usePeer} from '@stores/peers';
 import {useAppSettings} from '@stores/appSettings';
@@ -184,6 +185,19 @@ export default class Chat extends EventListenerBase<{
   public canManageBotforumTopics: boolean;
   public isTemporaryThread: boolean;
   public noInput: boolean;
+  /** opened from a post in News: the top bar shows its back arrow, which returns there */
+  public fromNews: boolean;
+  /**
+   * A recommended post of News opened here, as the iOS client's visit: while it lasts, the channel's posts are read with
+   * the recommendation — the post opened as `opened`, the others as `neighbour` (`ChatBubbles`' read metrics). Another
+   * way into the chat ends it, and so does a return after 5 minutes away
+   */
+  public newsVisit: ChatNewsVisit;
+  /**
+   * Where the chat's bubbles are drawn into a list of another's (News's feed: `ChatType.News`), what scrolls that list to
+   * an element of a bubble (a rich message's anchor): set by the list's owner
+   */
+  public scrollHostTo: (element: HTMLElement) => void;
 
   public starsAmount: number | undefined;
   public stealthMode: StoriesStealthMode | undefined;
@@ -781,10 +795,15 @@ export default class Chat extends EventListenerBase<{
       this.recomputePaddings();
     });
 
-    if(!this.isPreview) {
-      // the preview popup owns its lifecycle: these would close the real chat behind it
+    // Neither a preview nor the News renderer owns the active chat.
+    if(!this.isPreview && this.type !== ChatType.News) {
       this.bubbles.listenerSetter.add(rootScope)('dialog_drop', (dialog) => {
-        if(dialog.peerId === this.peerId && (isDialog(dialog) || this.threadId === getDialogKey(dialog))) {
+        if(
+          dialog.peerId === this.peerId &&
+          (isDialog(dialog) || this.threadId === getDialogKey(dialog)) &&
+          // * a channel taken out of Chats into News is still joined for News: it only left the chat list
+          !isChannelInNews(this.peer as MTChat.channel)
+        ) {
           this.appImManager.setPeer({isDeleting: true});
         }
       });
@@ -817,8 +836,11 @@ export default class Chat extends EventListenerBase<{
       }
     };
 
-    this.bubbles.listenerSetter.add(rootScope)('chat_update', onChatOrFullUpdate);
-    this.bubbles.listenerSetter.add(rootScope)('chat_full_update', onChatOrFullUpdate);
+    // * for the composer, and an attachment popup over it: News's drawing chat has neither, and the popup is another chat's
+    if(this.type !== ChatType.News) {
+      this.bubbles.listenerSetter.add(rootScope)('chat_update', onChatOrFullUpdate);
+      this.bubbles.listenerSetter.add(rootScope)('chat_full_update', onChatOrFullUpdate);
+    }
 
     this.bubbles.listenerSetter.add(rootScope)('botforum_pending_topic_created', ({peerId, tempId, newId}) => {
       if(peerId !== this.peerId || (this.threadId && this.threadId !== tempId)) return;
@@ -857,15 +879,18 @@ export default class Chat extends EventListenerBase<{
       }
     };
 
-    this.bubbles.listenerSetter.add(this.appImManager)('chat_changing', ({to}) => {
-      freezeObservers(to !== this);
-    });
+    // * News's drawing chat is never the chat shown: its animations are the feed's, which holds and lets them go itself
+    if(this.type !== ChatType.News) {
+      this.bubbles.listenerSetter.add(this.appImManager)('chat_changing', ({to}) => {
+        freezeObservers(to !== this);
+      });
 
-    this.bubbles.listenerSetter.add(this.appImManager)('tab_changing', (tabId) => {
-      const offScreenOnMobile = tabId !== APP_TABS.CHAT && mediaSizes.activeScreen === ScreenSize.mobile;
-      freezeObservers(this.appImManager.chat !== this || offScreenOnMobile);
-      this.setBackgroundHidden(offScreenOnMobile);
-    });
+      this.bubbles.listenerSetter.add(this.appImManager)('tab_changing', (tabId) => {
+        const offScreenOnMobile = tabId !== APP_TABS.CHAT && mediaSizes.activeScreen === ScreenSize.mobile;
+        freezeObservers(this.appImManager.chat !== this || offScreenOnMobile);
+        this.setBackgroundHidden(offScreenOnMobile);
+      });
+    }
 
     const setInChatQueryDebounced = debounce((query: string) => {
       this.bubbles.setInChatQuery(query);
@@ -1076,13 +1101,14 @@ export default class Chat extends EventListenerBase<{
   }
 
   public get isSensitive() {
-    return isSensitive((usePeer(this.peerId) as User.user)?.restriction_reason || []);
+    return isPeerSensitive(this.peerId);
   }
 
   public async onChangePeer(options: ChatSetPeerOptions, m: ReturnType<typeof middlewarePromise>) {
     const {peerId, threadId} = options;
 
-    if(!this.excludeParts.elements) {
+    // * the search of the chat on screen: News's drawing chat, on no screen, leaves it open
+    if(!this.excludeParts.elements && this.type !== ChatType.News) {
       const searchTab = hotReloadGuard.appSidebarRight.getTab(hotReloadGuard.tabs.AppPrivateSearchTab);
       searchTab?.close();
     }
@@ -1235,16 +1261,25 @@ export default class Chat extends EventListenerBase<{
     }
 
     const samePeer = this.appImManager.isSamePeer(this, options);
+    // * the chat opened again from News, or by a way that says it is no visit (`newsVisit` given, as nothing): its visit
+    // * is that one's now. A move inside the chat says nothing of it, and the visit goes on
+    if(samePeer && options.hasOwnProperty('newsVisit')) {
+      this.newsVisit = options.newsVisit;
+    }
+
     let takesOverSearchChange = false;
     if(!samePeer) {
-      this.appImManager.dispatchEvent('peer_changing', this);
+      // * News's drawing chat is no chat on screen: nothing follows its peer
+      if(this.type !== ChatType.News) this.appImManager.dispatchEvent('peer_changing', this);
       this.peerIdSignal[1](this.peerId = peerId || NULL_PEER_ID);
       this.threadId = threadId;
       this.monoforumThreadId = monoforumThreadId;
       // `onChangePeer` assigns `isForum` only after its await: set it here too, or the `chat_update` listener in bubbles resets the threadId of a just-created topic in a cold forum
       this.isForum = apiManagerProxy.isForum(this.peerId);
       this.isTemporaryThread = isTempId(threadId);
-      this.noInput = [ChatType.Static, ChatType.Logs].includes(type);
+      this.noInput = [ChatType.Static, ChatType.Logs, ChatType.News].includes(type);
+      this.fromNews = !!options.fromNews;
+      this.newsVisit = options.newsVisit;
       this.middlewareHelper.clean();
       this.backgroundHidden = false;
 
@@ -1305,7 +1340,7 @@ export default class Chat extends EventListenerBase<{
         hotReloadGuard.appSidebarRight.toggleSidebar(false);
         this.cleanup(true);
         this.bubbles.setPeer({peerId, samePeer: false, sameSearch: false});
-        this.appImManager.dispatchEvent('peer_changed', this);
+        this.type !== ChatType.News && this.appImManager.dispatchEvent('peer_changed', this);
 
         if(!this.excludeParts.sharedMedia) {
           hotReloadGuard.appSidebarRight.replaceSharedMediaTab();
@@ -1480,7 +1515,7 @@ export default class Chat extends EventListenerBase<{
       this.log.setPrefix('CHAT-' + peerId + '-' + this.type);
 
       if(this.isMainChat) {
-        this.appImManager.dispatchEvent('peer_changed', this);
+        this.type !== ChatType.News && this.appImManager.dispatchEvent('peer_changed', this);
       }
     };
   }
@@ -1513,7 +1548,8 @@ export default class Chat extends EventListenerBase<{
   }
 
   public getMessageByPeer(peerId: PeerId, mid: number) {
-    if(!this.query) {
+    // * a search's, and News's — whose chat draws every channel's posts — are of the peer they are of, not of the chat's
+    if(!this.query && this.type !== ChatType.News) {
       return this.getMessage(mid);
     }
 
@@ -1637,7 +1673,10 @@ export default class Chat extends EventListenerBase<{
   }
 
   public isOurMessage(message: Message.message | Message.messageService) {
-    if((message as Message.message).pFlags?.welcome_template) {
+    // a welcome message is shown the way a new member receives it, as Android does: incoming,
+    // from whoever it is from — and with no read state, it is delivered to nobody yet. And so is a post in News, the
+    // user's own channel's too: the feed has no side of its own
+    if((message as Message.message).pFlags?.welcome_template || this.type === ChatType.News) {
       return false;
     }
 

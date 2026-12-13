@@ -17,6 +17,13 @@ export default function createAppWindowIntersectionObserver(
     const made: IntersectionObserver = observer = new IO((entries, self) => observer === made && callback(entries, self), options);
   };
 
+  // * made anew, and given everything observed
+  const rebuild = () => {
+    observer.disconnect();
+    create();
+    observed.forEach((element) => observer.observe(element));
+  };
+
   return {
     observe(element: Element) {
       if(typeof(IntersectionObserver) === 'undefined') {
@@ -25,11 +32,7 @@ export default function createAppWindowIntersectionObserver(
 
       if(!observer) {
         create();
-        stopFollowing = onAppWindowChange(() => {
-          observer.disconnect();
-          create();
-          observed.forEach((element) => observer.observe(element));
-        });
+        stopFollowing = onAppWindowChange(rebuild);
       }
 
       observed.add(element);
@@ -39,6 +42,12 @@ export default function createAppWindowIntersectionObserver(
     unobserve(element: Element) {
       observed.delete(element);
       observer?.unobserve(element);
+    },
+
+    /** Made anew with these options (a root margin that follows a size), and given everything observed. */
+    setOptions(next: IntersectionObserverInit) {
+      options = next;
+      if(observer) rebuild();
     },
 
     disconnect() {

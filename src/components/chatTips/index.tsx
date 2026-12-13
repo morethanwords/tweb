@@ -1,5 +1,6 @@
 import {Component, createEffect, createSignal, createUniqueId, For, onCleanup, Show} from 'solid-js';
-import {Dynamic, Portal, render} from 'solid-js/web';
+import {Dynamic, Portal} from 'solid-js/web';
+import mountAfter from '@components/mountAfter';
 
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import Modes from '@config/modes';
@@ -9,10 +10,11 @@ import classNames from '@helpers/string/classNames';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import I18n, {i18n} from '@lib/langPack';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
-import SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
 import {useAppSettings} from '@stores/appSettings';
+import {isNewsOpen} from '@components/news/openState';
 
 import animationIntersector from '@components/animationIntersector';
+import useAnimationGroupActive from '@hooks/useAnimationGroupActive';
 import Button from '@components/buttonTsx';
 import Scrollable from '@components/scrollable2';
 
@@ -76,20 +78,14 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
 
   const folded = () => hidden() || !revealed();
 
-  // Park the cards' animations whenever they aren't on screen. `lockGroup` alone only stops new
-  // playback — the stickers already running have to be paused explicitly, since the intersection
-  // observer still counts them as on-screen (the deck is hidden with `visibility`, not unmounted).
-  // `unlockGroup` re-checks the group on its own and picks them back up.
-  createEffect(() => {
-    if(shown() && !folded()) {
-      animationIntersector.unlockGroup(ANIMATION_GROUP);
-      animationIntersector.refreshGroup(ANIMATION_GROUP);
-    } else {
-      animationIntersector.lockGroup(ANIMATION_GROUP);
-      animationIntersector.checkAnimations(true, ANIMATION_GROUP);
-    }
-  });
-  onCleanup(() => animationIntersector.unlockGroup(ANIMATION_GROUP));
+  // Park the cards' animations whenever they aren't on screen: the deck is hidden with `visibility`,
+  // not unmounted.
+  // * News open over the column covers the deck and has a cross of its own in the corner: the deck is not drawn and
+  // * not reached under it, and the corner toggle steps aside
+  const underNews = () => isNewsOpen();
+
+  let host: HTMLElement;
+  useAnimationGroupActive(ANIMATION_GROUP, () => shown() && !folded() && !underNews(), () => host);
 
   // A waiting card is only faded out, and the intersection observer counts what is on it as on
   // screen: the trending stickers looped unseen behind the card in front. Nothing under a card
@@ -117,7 +113,15 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
   };
 
   return (
-    <div ref={pinServiceColor} class={classNames(styles.host, !shown() && styles.hostHidden)}>
+    <div
+      ref={(element) => {
+        host = element;
+        pinServiceColor(element);
+      }}
+      class={classNames(styles.host, !shown() && styles.hostHidden, underNews() && styles.hostUnderNews)}
+      // * out of the keyboard's way at once under News, with the keyboard layer: it fades out before it is hidden
+      inert={Modes.a11y && underNews()}
+    >
       {/* Portalled to the page and fixed, the way the auth flow pins its corner buttons.
           `#column-center` carries a translateX that centres the chat beside the sidebar, so its
           box overflows the viewport on the right — anything pinned to that box's own corner
@@ -129,7 +133,10 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
         <Portal mount={props.page}>
           <Button.Icon
             ref={pinServiceColor}
-            class={styles.toggleButton}
+            class={classNames(styles.toggleButton, underNews() && styles.toggleButtonHidden)}
+            aria-hidden={underNews() || undefined}
+            // * out of the keyboard's way at once too: it fades out before it is hidden
+            tabIndex={underNews() ? -1 : undefined}
             icon={hidden() ? 'lamp_filled' : 'close'}
             aria-label={I18n.format('ChatTips.Title', true)}
             aria-expanded={!hidden()}
@@ -210,25 +217,9 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
  */
 const MOUNT_CLASS = 'chat-tips-mount';
 
-type MountElement = HTMLElement & {disposeChatTips?: () => void};
-
 export function renderChatTips(anchor: HTMLElement) {
-  // Find old mounts in the DOM because hot updates can leave them owned by earlier module instances.
-  document.querySelectorAll<MountElement>('.' + MOUNT_CLASS).forEach((el) => {
-    el.disposeChatTips?.();
-    el.remove();
-  });
-
-  const container: MountElement = document.createElement('div');
-  container.classList.add(MOUNT_CLASS, styles.mount);
-  anchor.after(container);
-
   const page = anchor.closest<HTMLElement>('.page-chats') || document.body;
-  container.disposeChatTips = render(() => (
-    <SolidJSHotReloadGuardProvider>
-      <ChatTips page={page} />
-    </SolidJSHotReloadGuardProvider>
-  ), container);
+  mountAfter(anchor, MOUNT_CLASS, () => <ChatTips page={page} />).classList.add(styles.mount);
 
   if(import.meta.hot) {
     import.meta.hot.data.anchor = anchor;

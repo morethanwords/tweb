@@ -3,9 +3,12 @@ import type {ScrollableContextValue} from '@components/scrollable2';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import {IS_SAFARI} from '@environment/userAgent';
 import getVisibleRect from '@helpers/dom/getVisibleRect';
+import getOffsetTopIn from '@helpers/dom/getOffsetTopIn';
 import {fastRaf} from '@helpers/schedulers';
 
 type Edge = 'top' | 'bottom';
+
+type SavedRect = Pick<DOMRect, 'top' | 'bottom' | 'height'>;
 
 export default class ScrollSaver {
   private scrollHeight: number;
@@ -13,15 +16,40 @@ export default class ScrollSaver {
   private scrollTop: number;
   private scrolledToEnd: boolean;
   private clientHeight: number;
-  private elements: {element: HTMLElement, rect: DOMRect}[];
+  private elements: {element: HTMLElement, rect: SavedRect}[];
   private edge: Edge;
 
+  /**
+   * @param inLayout where the elements stand is read in the container's own px, through their offsets
+   * (`getOffsetTopIn`), rather than on the screen: a transform playing on the list, or on the container, as it is
+   * saved and restored (a list zoomed in as it is made anew, a column scaled as it opens) moves nothing then. The
+   * container has to be positioned
+   */
   constructor(
     private scrollable: Scrollable | ScrollableContextValue,
     private query: string,
-    private reverse: boolean
+    private reverse: boolean,
+    private inLayout?: boolean
   ) {
 
+  }
+
+  private measure(element: HTMLElement): SavedRect {
+    if(!this.inLayout) {
+      return element.getBoundingClientRect();
+    }
+
+    const top = getOffsetTopIn(element, this.container) - this.container.scrollTop;
+    return {top, bottom: top + element.offsetHeight, height: element.offsetHeight};
+  }
+
+  private measureContainer(): SavedRect {
+    if(!this.inLayout) {
+      return this.container.getBoundingClientRect();
+    }
+
+    const height = this.container.clientHeight;
+    return {top: 0, bottom: height, height};
   }
 
   private get container() {
@@ -40,13 +68,15 @@ export default class ScrollSaver {
     if(!this.query) return [];
 
     const {container} = this;
-    const containerRect = container.getBoundingClientRect();
+    const containerRect = this.measureContainer();
     const bubbles = Array.from(container.querySelectorAll(this.query)) as HTMLElement[];
     const elements: ScrollSaver['elements'] = [];
     for(const bubble of bubbles) {
-      const elementRect = bubble.getBoundingClientRect();
-      const visibleRect = getVisibleRect(bubble, container, undefined, elementRect, containerRect);
-      if(visibleRect) {
+      const elementRect = this.measure(bubble);
+      const visible = this.inLayout ?
+        elementRect.bottom > containerRect.top && elementRect.top < containerRect.bottom :
+        !!getVisibleRect(bubble, container, undefined, elementRect as DOMRect, containerRect as DOMRect);
+      if(visible) {
         elements.push({element: bubble, rect: elementRect});
       } else if(elements.length) {
         break;
@@ -56,7 +86,7 @@ export default class ScrollSaver {
     if(!elements.length) {
       const bubble = bubbles[0];
       if(bubble) {
-        elements.push({element: bubble, rect: bubble.getBoundingClientRect()});
+        elements.push({element: bubble, rect: this.measure(bubble)});
       }
     }
 
@@ -79,7 +109,7 @@ export default class ScrollSaver {
   }
 
   public saveElement(element: HTMLElement, edge: Edge) {
-    this.elements = [{element, rect: element.getBoundingClientRect()}];
+    this.elements = [{element, rect: this.measure(element)}];
     this.edge = edge;
     this._save();
   }
@@ -155,8 +185,8 @@ export default class ScrollSaver {
     }
 
     const {element, rect} = anchor;
-    const newRect = element.getBoundingClientRect();
-    const containerRect = this.container.getBoundingClientRect();
+    const newRect = this.measure(element);
+    const containerRect = this.measureContainer();
     const isOverflowingTop = rect.top < containerRect.top;
     const isOverflowingBottom = rect.bottom > containerRect.bottom;
     let positionKey: Edge = this.edge ?? (this.reverse ? 'top' : 'bottom');

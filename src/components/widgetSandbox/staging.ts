@@ -1,6 +1,7 @@
 import type Chat from '@components/chat/chat';
 import noop from '@helpers/noop';
 import shallowCopy from '@helpers/dom/shallowCopy';
+import createBubblesScaffold from '@components/chat/bubblesScaffold';
 
 /**
  * A hidden copy of the bubble's chain, where a widget runs its first task before its bubble is in the chat. Hidden by
@@ -96,7 +97,8 @@ export async function stageInChat(
   cancelled?: Promise<void>
 ): Promise<WidgetStage | undefined> {
   const bubble = block.closest('.bubble');
-  if(!bubble || !chat?.bubbles?.container) return;
+  // * a chat whose bubbles are drawn into another's list (News) is not in the page: its scrollable never gets a width
+  if(!bubble || !chat?.bubbles?.container?.isConnected) return;
   const entry = getLayer(chat);
   ++entry.users;
   const release = () => {
@@ -112,16 +114,9 @@ export async function stageInChat(
     return;
   }
 
-  const column = document.createElement('div');
-  column.className = chat.bubbles.chatInner.className;
+  const {column, group} = createBubblesScaffold(chat.bubbles.chatInner.className);
   column.style.cssText = 'position:absolute;top:0;left:0;right:0;min-height:0;transform:none;transition:none;';
   column.inert = true;
-  const dateGroup = document.createElement('div');
-  dateGroup.className = 'bubbles-date-group';
-  const group = document.createElement('div');
-  group.className = 'bubbles-group';
-  column.append(dateGroup);
-  dateGroup.append(group);
 
   const path: HTMLElement[] = [];
   for(let node: HTMLElement = block; node; node = node === bubble ? null : node.parentElement) path.unshift(node);

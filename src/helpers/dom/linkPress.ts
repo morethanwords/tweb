@@ -112,7 +112,7 @@ function getPressableLink(target: EventTarget, now?: boolean) {
  * A spoiler over the link (or in it) still hides it: a message's spoilers are a particle overlay,
  * shown until its canvas goes, others open in place (`.is-spoiler-visible`).
  */
-function isUnderHiddenSpoiler(link: HTMLElement) {
+export function isUnderHiddenSpoiler(link: HTMLElement) {
   if(!link.closest('.spoiler') && !link.querySelector('.spoiler')) {
     return false;
   }

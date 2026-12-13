@@ -19,6 +19,25 @@ $card-padding: 1rem;
   z-index: 1;
 }
 
+// The deck and its corner toggle fade out under News, which covers the column (and has a cross of its own in that
+// corner), and in again as it goes; not hit meanwhile
+.host,
+.toggleButton {
+  transition: opacity var(--transition-standard-in), visibility 0s;
+
+  @include animation-level-global(0) {
+    transition: none;
+  }
+}
+
+.hostUnderNews,
+.toggleButtonHidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--transition-standard-out), visibility 0s var(--transition-standard-out-time);
+}
+
 .hostHidden {
   visibility: hidden;
   pointer-events: none;

@@ -5,6 +5,7 @@ import {LEFT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';
 import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import ButtonIcon from '@components/buttonIcon';
+import {replaceButtonIcon} from '@components/button';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import createChatPinnedMessage, {ChatPinnedMessageController} from '@components/chat/pinnedMessage';
 import getPinnedMessagesKey from '@appManagers/utils/messages/getPinnedMessagesKey';
@@ -85,6 +86,7 @@ export default class ChatTopbar {
   public container: HTMLDivElement;
   public floatingPlatesWrapper: HTMLDivElement;
   private btnBack: HTMLButtonElement;
+  private backIcon: Icon = 'left';
   private btnBackBadge: HTMLElement;
   private chatInfo: HTMLDivElement;
   private avatar: ReturnType<typeof avatarNew>;
@@ -1285,7 +1287,9 @@ export default class ChatTopbar {
 
     let newAvatar: ChatTopbar['avatar'], newAvatarMiddlewareHelper: ChatTopbar['avatarMiddlewareHelper'];
     const isSaved = this.chat.type === ChatType.Saved;
-    const needArrowBack = this.chat.type === ChatType.Search;
+    // * a search is left back to where it was opened from; a chat opened from News is closed back to them, by a cross
+    const {fromNews} = this.chat;
+    const needArrowBack = this.chat.type === ChatType.Search || fromNews;
     if([ChatType.Chat, ChatType.Static, ChatType.Logs].includes(this.chat.type) || isSaved) {
       const usePeerId = monoforumThreadId ||(isSaved ? threadId : peerId);
       const useThreadId = isSaved ? undefined : threadId;
@@ -1437,7 +1441,18 @@ export default class ChatTopbar {
       });
 
       this.container.classList.toggle('show-back-button', needArrowBack);
+      this.setBackIcon(fromNews ? 'close' : 'left');
     };
+  }
+
+  // * the back button's arrow, or the cross of a chat that closes back to News
+  private setBackIcon(icon: Icon) {
+    if(this.chat.isPreview || this.backIcon === icon) {
+      return;
+    }
+
+    this.backIcon = icon;
+    replaceButtonIcon(this.btnBack, icon);
   }
 
   public async setTitleManual(count?: number) {

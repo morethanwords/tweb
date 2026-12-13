@@ -1,4 +1,4 @@
-import {createMemo, batch, untrack, createRoot, createEffect, on, Accessor} from 'solid-js';
+import {createMemo, batch, untrack, createRoot, createEffect, createSignal, on, Accessor} from 'solid-js';
 import {createStore, SetStoreFunction} from 'solid-js/store';
 import {Message} from '@layer';
 import I18n from '@lib/langPack';
@@ -41,6 +41,9 @@ export type MessageTranslationTextSource = {
 
 let state: T, setState: SetStoreFunction<T>, myLanguages: Accessor<Set<TranslatableLanguageISO>>;
 const processingMessages = new Map<string, ProcessingMessage>();
+// * how many times the store has forgotten what it was told: all of it (the account's state cleared, another account) or
+// * a chat's (its history flushed) — never a message's alone, which that message's own events tell
+const [resets, setResets] = createSignal(0);
 let _createStore = () => {
   _createStore = undefined;
   [state, setState] = createStore({});
@@ -94,7 +97,7 @@ let _createStore = () => {
     onMessageEdit(peerId, mid, message);
   });
 
-  const onMessagesDelete = (peerId: PeerId, msgs: Set<number>) => {
+  const onMessagesDelete = (peerId: PeerId, msgs: Iterable<number>) => {
     for(const mid of msgs) {
       const key = getMessageKey(peerId, mid);
       if(isMessageTracked(peerId, mid, key)) {
@@ -107,6 +110,14 @@ let _createStore = () => {
   });
   rootScope.addEventListener('ephemeral_history_delete', ({peerId, msgs}) => {
     onMessagesDelete(peerId, msgs);
+  });
+  // * a channel's posts deleted that only News had, told by themselves (no chat has them cached to say so): as their
+  // * update says, or as a reading of them finds them gone
+  rootScope.addEventListener('news_posts_deleted', ({peerId, mids}) => {
+    onMessagesDelete(peerId, mids);
+  });
+  rootScope.addEventListener('news_posts_reread', ({peerId, gone}) => {
+    onMessagesDelete(peerId, gone);
   });
   rootScope.addEventListener('peer_history_flush', ({peerId}) => {
     resetPeerLanguage(peerId);
@@ -141,14 +152,28 @@ export function resetPeerLanguage(peerId: PeerId) {
       processingMessages.delete(key);
     }
   }
-  setState(peerId, undefined);
+  batch(() => {
+    setState(peerId, undefined);
+    setResets((count) => count + 1);
+  });
 }
 
 function resetPeerLanguages() {
   processingMessages.clear();
-  for(const peerId of untrack(() => Object.keys(state))) {
-    setState(+peerId as PeerId, undefined);
-  }
+  batch(() => {
+    for(const peerId of untrack(() => Object.keys(state))) {
+      setState(+peerId as PeerId, undefined);
+    }
+    setResets((count) => count + 1);
+  });
+}
+
+/**
+ * Followed: how many times the store has forgotten what it was told, all of it or a chat's. What keeps a language the
+ * store told (News's posts) asks again then
+ */
+export function getPeerLanguageResets() {
+  return resets();
 }
 
 function getMessageKey(peerId: PeerId, mid: number) {
@@ -188,7 +213,8 @@ function getCurrentMessage(peerId: PeerId, mid: number) {
   return message?._ === 'message' ? message as Message.message : undefined;
 }
 
-function isMessageTracked(peerId: PeerId, mid: number, key = getMessageKey(peerId, mid)) {
+/** Whether the store knows a message's language, or is telling it */
+export function isMessageTracked(peerId: PeerId, mid: number, key = getMessageKey(peerId, mid)) {
   return !!untrack(() => state[peerId]?.messages[mid]) || processingMessages.has(key);
 }
 
@@ -295,7 +321,8 @@ export function processMessageForTranslation(
   .then((language) => {
     if(processingMessages.get(key) !== processing) return;
 
-    const currentMessage = getCurrentMessage(peerId, mid);
+    // * a message given (News's post) that this tab has no copy of yet is told by itself
+    const currentMessage = getCurrentMessage(peerId, mid) ?? messageSource;
     if(!currentMessage || getMessageTranslationSourceToken(currentMessage) !== token) return;
     addMessageLanguage(peerId, mid, token, language);
   })
@@ -306,6 +333,15 @@ export function processMessageForTranslation(
   });
   processingMessages.set(key, processing);
   return processing.promise;
+}
+
+/**
+ * The language a message was told to be in (`processMessageForTranslation`), followed: none while it is being told, nor
+ * for a message of no text
+ */
+export function getMessageLanguage(peerId: PeerId, mid: number): TranslatableLanguageISO | undefined {
+  _createStore?.();
+  return state[peerId]?.messages[mid]?.language;
 }
 
 export default function usePeerLanguage(peerId: () => PeerId, onlyIfForeign?: boolean) {

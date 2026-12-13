@@ -10,6 +10,7 @@ import {I18nTsx} from '@helpers/solid/i18n';
 type ButtonAccessibilityProps = Pick<JSX.ButtonHTMLAttributes<HTMLButtonElement>,
   | 'aria-hidden'
   | 'aria-label'
+  | 'aria-labelledby'
   | 'aria-pressed'
   | 'aria-expanded'
   | 'aria-controls'
@@ -80,6 +81,7 @@ const Button = (props: Partial<{
       tabIndex={props.tabIndex}
       aria-hidden={props['aria-hidden']}
       aria-label={props['aria-label']}
+      aria-labelledby={props['aria-labelledby']}
       aria-pressed={props['aria-pressed']}
       aria-expanded={props['aria-expanded']}
       aria-controls={props['aria-controls']}

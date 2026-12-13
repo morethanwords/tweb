@@ -10,7 +10,8 @@ export default function Badge(props: {
   children?: JSX.Element,
   count?: number,
   format?: (count: number) => string,
-  class?: string
+  class?: string,
+  ref?: (element: HTMLElement) => void
 }) {
   let element: HTMLElement;
   // * given at all, even with no count yet: the store it comes from may not have filled in
@@ -27,7 +28,10 @@ export default function Badge(props: {
   return (
     <Dynamic
       component={props.tag}
-      ref={(el: HTMLElement) => element = el}
+      ref={(el: HTMLElement) => {
+        element = el;
+        props.ref?.(el);
+      }}
       class="badge"
       classList={{
         [`badge-${props.size}`]: !!props.size,

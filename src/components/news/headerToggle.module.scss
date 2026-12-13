@@ -1,0 +1,47 @@
+@use "../../scss/shared" as *;
+
+// The two newspapers in one place (`headerToggle.ts`): the outline, in the header's colour, while News is closed, the
+// filled one, in the accent, while it is open, the one giving way to the other; with the full animations the filled
+// one's page scrolls by as it comes
+// * a size of its own, as the font's glyph gives the header's other buttons theirs
+.toggle {
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.outline,
+.filled {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  pointer-events: none;
+
+  @include animation-level-global(1) {
+    transition: opacity .2s;
+  }
+}
+
+// * in the accent from its first frame, never the header's colour on its way to it: it is seen only while News is
+// * open. Scaled from the page's bottom edge (21.25 of the 24), which stands while its top springs (`scrollThrough`)
+.filled {
+  color: var(--primary-color);
+  transform-origin: 50% 88.5%;
+}
+
+.filled,
+.open .outline {
+  opacity: 0;
+}
+
+// * the outline going goes in the accent too, at once, so nothing of the header's colour shows over the filled one coming
+.open .outline {
+  color: var(--primary-color);
+}
+
+.open .filled {
+  opacity: 1;
+}

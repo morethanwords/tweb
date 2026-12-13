@@ -13,6 +13,7 @@ import {
 } from '@lib/widgetSandbox/bench';
 import panelStyles from '@components/popupSandbox/sandbox.module.scss';
 import styles from '@components/widgetSandbox/sandbox.module.scss';
+import toggleInSet from '@helpers/toggleInSet';
 
 function CheckboxGroup<T>(props: {
   legend: string,
@@ -21,11 +22,7 @@ function CheckboxGroup<T>(props: {
   setPicked: (value: Set<T>) => void,
   disabled: boolean
 }) {
-  const toggle = (id: T) => {
-    const next = new Set(props.picked());
-    if(!next.delete(id)) next.add(id);
-    props.setPicked(next);
-  };
+  const toggle = (id: T) => props.setPicked(toggleInSet(props.picked(), id));
 
   return (
     <fieldset class={styles.BenchGroup} disabled={props.disabled}>

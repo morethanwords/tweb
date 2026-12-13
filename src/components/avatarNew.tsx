@@ -1126,8 +1126,13 @@ export const AvatarNew = (props: {
   return ret;
 };
 
-export function AvatarNewTsx(props: Parameters<typeof AvatarNew>[0] & {class?: string}) {
+export function AvatarNewTsx(props: Parameters<typeof AvatarNew>[0] & {
+  class?: string,
+  /** what is drawn only once its picture is ready waits for this one's too */
+  loadPromises?: Promise<any>[]
+}) {
   const el = AvatarNew(props);
+  props.loadPromises?.push(el.readyThumbPromise);
   createEffect(on(() => props.peerId, () => {
     el.render()
   }));

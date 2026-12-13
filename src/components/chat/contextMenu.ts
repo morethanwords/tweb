@@ -146,12 +146,15 @@ export function getSponsoredMessageButtons(options: {
   handleReportAd: () => void,
   handleCopy?: () => void,
   extraVerify?: () => boolean,
+  /** the ads are shown with Premium too (News's): nothing offers it as their way out */
+  shownWithPremium?: boolean
 }): ChatContextMenuButton[] {
   const {
     message,
     extraVerify = () => true,
     handleReportAd,
-    handleCopy
+    handleCopy,
+    shownWithPremium
   } = options;
   if(!message) return []
 
@@ -180,7 +183,7 @@ export function getSponsoredMessageButtons(options: {
       onClick: () => {
         hotReloadGuard.showPremiumPopup({feature: 'no_ads'});
       },
-      verify: () => extraVerify() && !canReport,
+      verify: () => extraVerify() && !canReport && !shownWithPremium,
       isSponsored: true
     }, {
       icon: 'hand',
@@ -194,7 +197,7 @@ export function getSponsoredMessageButtons(options: {
       onClick: () => {
         hotReloadGuard.showPremiumPopup({feature: 'no_ads'});
       },
-      verify: () => extraVerify() && !!canReport,
+      verify: () => extraVerify() && !!canReport && !shownWithPremium,
       isSponsored: true
     }, {
       icon: 'copy',

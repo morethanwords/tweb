@@ -569,7 +569,7 @@
 	// adds one more to sit the chat symmetrically between the left bar and the viewport edge (JS clamps --chat-width to the
 	// same space). --folders-sidebar-offset is folded into the left side.
 	@include respond-to(no-floating-left-sidebar) {
-		transform: translateX(calc((var(--folders-sidebar-offset) + var(--left-column-width) + var(--page-chats-padding)) / 2 * var(--reflect)));
+		transform: translateX(calc(#{$column-center-docked-shift} * var(--reflect)));
 		transition: transform var(--transition-standard-out);
 	}
 
@@ -606,7 +606,7 @@
 
 	@include respond-to(floating-left-sidebar) {
 		body.is-left-column-shown & {
-			transform: translate3d(calc(26.5625rem * var(--reflect)), 0, 0);
+			transform: translate3d(calc(#{$column-center-floating-shift} * var(--reflect)), 0, 0);
 
 			.sidebar-close-button {
         &:before {

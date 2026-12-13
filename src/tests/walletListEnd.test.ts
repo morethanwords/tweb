@@ -9,7 +9,7 @@ vi.mock('@helpers/dom/createAppWindowIntersectionObserver', () => ({
 const fakes = fakeAppWindowObservers();
 const {observers, live} = fakes;
 
-import watchWalletListEnd from '@components/wallet/listEnd';
+import watchListEnd from '@helpers/solid/watchListEnd';
 
 let dispose: () => void;
 afterEach(() => {
@@ -30,7 +30,7 @@ function setup(options: {canLoad?: boolean, withElements?: boolean} = {}) {
   const loadMore = vi.fn(() => setLoading(true));
   createRoot((d) => {
     dispose = d;
-    watchWalletListEnd({
+    watchListEnd({
       root: () => options.withElements === false ? undefined : root,
       end: () => options.withElements === false ? undefined : end,
       canLoad: () => !blocked() && !loading() && !ended(),

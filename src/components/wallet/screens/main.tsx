@@ -10,7 +10,7 @@ import {bindActiveWindowListener} from '@helpers/appWindow';
 import {AnimationList} from '@helpers/solid/animationList';
 import {CROSS_FADE_KEYFRAMES} from '@helpers/dom/crossfadeContent';
 import createHistoryMotion from '@components/wallet/historyMotion';
-import watchWalletListEnd from '@components/wallet/listEnd';
+import watchListEnd from '@helpers/solid/watchListEnd';
 import useStars from '@stores/stars';
 import A11yButton from '@components/a11yButton';
 import {ButtonMenuToggleTsx} from '@components/buttonMenuToggleTsx';
@@ -237,7 +237,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     navFiat
   });
 
-  watchWalletListEnd({
+  watchListEnd({
     root: scroller,
     end: room,
     margin: 400,

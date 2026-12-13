@@ -1,4 +1,4 @@
-import {createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show} from 'solid-js';
+import {createMemo, createSignal, For, onCleanup, onMount, Show} from 'solid-js';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import InputSearch from '@components/inputSearch';
 import RadioFieldTsx from '@components/radioFieldTsx';
@@ -6,7 +6,7 @@ import Row from '@components/rowTsx';
 import Section from '@components/section';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppTimezoneTab} from '@components/solidJsTabs/tabs';
-import highlightText from '@helpers/dom/textHighlight';
+import useSearchHighlight from '@hooks/useSearchHighlight';
 import {randomLong} from '@helpers/random';
 import {getSystemTimezoneId, getTimezoneName, getTimezoneOffsetName} from '@helpers/timezones';
 import {Timezone} from '@layer';
@@ -100,7 +100,7 @@ const TimezoneTab = () => {
                     }}
                   />
                 </Row.RadioField>
-                <Row.Title ref={(element) => useHighlight(element, query)}>
+                <Row.Title ref={(element) => useSearchHighlight(element, query)}>
                   {getTimezoneName(timezones, timezone.id)}
                 </Row.Title>
                 <Row.Subtitle>{getTimezoneOffsetName(timezone)}</Row.Subtitle>
@@ -112,15 +112,5 @@ const TimezoneTab = () => {
     </>
   );
 };
-
-function useHighlight(container: HTMLElement, query: () => string) {
-  createEffect(on(query, (value) => {
-    const trimmed = value.trim();
-    if(!trimmed) return;
-
-    const highlight = highlightText({container, match: {type: 'search', query: trimmed}});
-    onCleanup(() => highlight.dispose());
-  }));
-}
 
 export default TimezoneTab;

@@ -49,7 +49,7 @@ import {bindActiveWindowListener, getAppWindow, getOverlayRoot, requestAppWindow
 import {addFullScreenListener, cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
 import {fullScreenPopupHolder, isUnderModalPopup} from '@components/popups/indexTsx';
 import {isFocusWithinOrLost, refocusIfLost} from '@helpers/dom/focusTrap';
-import overlayCounter from '@helpers/overlayCounter';
+import useIsOverlayActive from '@hooks/useIsOverlayActive';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import {INTERNAL_LINK_TYPE} from '@lib/internalLink';
 import {InstantView} from '@components/instantView';
@@ -791,9 +791,7 @@ function Browser(props: {
   // * be reached then - by Tab, nor by a frame's own script where a frame can take the focus without the window knowing
   // * (Firefox). Unless the popup is in them: one over a Mini App in full screen is put into its page, and taken out of it
   // * over them when the app leaves full screen. A frame of theirs in full screen holds no popup: it is left at once
-  const [overlaid, setOverlaid] = createSignal(overlayCounter.isOverlayActive);
-  overlayCounter.addEventListener('change', setOverlaid);
-  onCleanup(() => overlayCounter.removeEventListener('change', setOverlaid));
+  const overlaid = useIsOverlayActive();
   let popupsWereInside = false, focusedBeforePopupsLeft: HTMLElement;
   createEffect(() => {
     const popupsInside = bodyRef.contains(fullScreenPopupHolder());

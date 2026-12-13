@@ -1,6 +1,6 @@
-import {createEffect, createMemo, createRoot} from 'solid-js';
+import {createEffect, createMemo, createRoot, createSignal} from 'solid-js';
 import {useAppState} from '@stores/appState';
-import {makeIgnoredRestrictionReasons, setIgnoredRestrictionReasons} from '@helpers/restrictions';
+import {IgnoredRestrictionReasons, makeIgnoredRestrictionReasons, setIgnoredRestrictionReasons} from '@helpers/restrictions';
 import {hotEffect} from '@helpers/hotModule';
 
 export default function useContentSettings() {
@@ -26,11 +26,17 @@ export default function useContentSettings() {
   };
 }
 
-// the page's copy of what the account ignores: without it sensitive media would be hidden again after a reload
+// * the page's copy of what the shown account ignores, to be followed: what is drawn already covers itself again
+// * (or not) as it changes
+const [pageIgnoredRestrictionReasons, setPageIgnoredRestrictionReasons] = createRoot(() => createSignal<IgnoredRestrictionReasons>(new Set()));
+export const usePageIgnoredRestrictionReasons = () => pageIgnoredRestrictionReasons;
+
 hotEffect(import.meta.hot, () => createRoot((dispose) => {
   const contentSettings = useContentSettings();
   createEffect(() => {
-    setIgnoredRestrictionReasons(contentSettings.ignoredRestrictionReasons());
+    const ignored = contentSettings.ignoredRestrictionReasons();
+    setIgnoredRestrictionReasons(ignored);
+    setPageIgnoredRestrictionReasons(ignored);
   });
 
   return dispose;

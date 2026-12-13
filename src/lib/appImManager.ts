@@ -124,6 +124,9 @@ import partition from '@helpers/array/partition';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import liteMode, {LiteModeKey} from '@helpers/liteMode';
 import applyAnimationLevelClasses from '@helpers/dom/applyAnimationLevelClasses';
+import {CHANNEL_AWAY_WAIT, fadeAway} from '@components/news/motion';
+import {isNewsOpen} from '@components/news/openState';
+import {isNewsLinkTarget, NewsLinkTarget} from '@components/news/linkTarget';
 import LottiePlayer from '@lib/lottie/lottiePlayer';
 import showGiftPremiumPopup from '@components/popups/giftPremium';
 import internalLinkProcessor from '@lib/internalLinkProcessor';
@@ -197,6 +200,17 @@ export type ChatSavedPosition = {
   pinnedMessages?: {mid: number, index: number, count: number}
 };
 
+/** A recommended post of News opened in its channel: the post and the recommendation it came in. */
+export type ChatNewsVisit = {mid: number, recommendationId: string | number, rank: number};
+
+/** A link of a News post's waiting to be opened (`openNextFromNews`): the chat it names, and until when. */
+type PendingNewsLink = {target: NewsLinkTarget, until: number};
+
+/** The link waiting (`pending`), if it is not too late and names `peerId` */
+function getPendingNewsLink(pending: PendingNewsLink, peerId: PeerId) {
+  return pending && Date.now() < pending.until && isNewsLinkTarget(peerId, pending.target) ? pending : undefined;
+}
+
 export type ChatSetPeerOptions = {
   peerId: PeerId,
   lastMsgId?: number,
@@ -216,7 +230,16 @@ export type ChatSetPeerOptions = {
   call?: string | number,
   isDeleting?: boolean,
   fromTemporaryThread?: boolean,
-  messages?: MyMessage[]
+  messages?: MyMessage[],
+  /** opened from a post in News (`@components/news`): the top bar has a way back to them */
+  fromNews?: boolean,
+  /** opened from a post For you recommends: its channel's reads carry the recommendation (`Chat.newsVisit`) */
+  newsVisit?: ChatNewsVisit,
+  /**
+   * News takes the chat's place: the chat is closed for good, on a phone and beside a floating sidebar too, where a
+   * chat closed otherwise stays behind the chat list to be seen again
+   */
+  forNews?: boolean
 } & Partial<ChatSearchKeys>;
 
 export type ChatSetInnerPeerOptions = Modify<ChatSetPeerOptions, {
@@ -286,6 +309,12 @@ export class AppImManager extends EventListenerBase<{
   chat_changing: (details: {from: Chat, to: Chat}) => void,
   peer_changed: (chat: Chat) => void,
   peer_changing: (chat: Chat) => void,
+  /** a chat opened from News is about to close, animated: News comes in over it as it goes */
+  peer_leaving: (chat: Chat) => void,
+  // * a close begun (`peer_leaving`) called off: the chat stays
+  peer_leaving_canceled: (chat: Chat) => void,
+  /** the chat opened has its first screen and its background in: what is shown of it now is what it looks like */
+  peer_ready: (chat: Chat) => void,
   tab_changing: (tabId: number) => void,
   premium_toggle: (premium: boolean) => void
 }> {
@@ -296,10 +325,14 @@ export class AppImManager extends EventListenerBase<{
   public offline = false;
   public updateStatusInterval = 0;
   private isSwitchingAccount = false;
+  // * the chat a News post's link names, and until when it is opened from News (`openNextFromNews`)
+  private nextFromNews: PendingNewsLink;
 
   public log: ReturnType<typeof logger>;
 
   public setPeerPromise: Promise<void> = null;
+  // * the chats asked for so far (`setPeer` with a peer): a close that waits meanwhile gives way to the one asked for
+  private peersAskedFor = 0;
 
   private tabId: APP_TABS;
 
@@ -396,6 +429,7 @@ export class AppImManager extends EventListenerBase<{
     this.columnEl.append(this.chatsContainer);
 
     this.renderChatTips();
+    this.renderNews();
 
     this.createNewChat();
     this.chatsSelectTab(this.chat);
@@ -1684,7 +1718,8 @@ export class AppImManager extends EventListenerBase<{
 
     const chatContainer = findUpClassName(possibleBubble, 'chat');
     const chat = chatContainer && this.chats.find((chat) => chat.container === chatContainer);
-    const peerId = chat?.peerId;
+    // * a bubble outside any chat (a post of News, `renderPreviewBubble`) says whose it is itself
+    const peerId = chat ? chat.peerId : possibleBubble.dataset.peerId?.toPeerId();
     const mid = +possibleBubble.dataset.mid;
     const message = possibleBubble.message || (peerId && apiManagerProxy.getMessageByPeer(peerId, mid));
     return {
@@ -1906,11 +1941,13 @@ export class AppImManager extends EventListenerBase<{
           element = root.host as HTMLElement;
         }
 
-        if(!findUpClassName(element, 'no-forwards')) {
+        const restricted = findUpClassName(element, 'no-forwards');
+        if(!restricted) {
           return false;
         }
 
-        const bubble = findUpClassName(element, 'bubble');
+        // * a chat's bubble, or a message shown elsewhere that says whose it is (a post in News)
+        const bubble = findUpClassName(element, 'bubble') || (restricted.dataset.peerId ? restricted : undefined);
         if(!bubble) {
           return false;
         }
@@ -1919,7 +1956,27 @@ export class AppImManager extends EventListenerBase<{
         return true;
       });
 
-      if(foundRestrictedNode) {
+      // * a selection over several of News's posts, of channels of their own: a protected one it passes through counts,
+      // * not only those at its ends — one shown: a chat on screen hides News, whose cards stay in the page
+      let passesRestricted = false;
+      if(!foundRestrictedNode) {
+        const doc = e.currentTarget as Document;
+        const selection = doc.getSelection();
+        const protectedPosts: HTMLElement[] = selection?.rangeCount ?
+          Array.from(doc.querySelectorAll<HTMLElement>('.no-forwards[data-news-key][data-peer-id]')) :
+          [];
+        const isShown = (element: HTMLElement) => doc.defaultView.getComputedStyle(element).visibility !== 'hidden';
+        for(let i = 0; i < selection?.rangeCount && !passesRestricted; ++i) {
+          const range = selection.getRangeAt(i);
+          const post = protectedPosts.find((element) => range.intersectsNode(element) && isShown(element));
+          if(post) {
+            peerId = post.dataset.peerId.toPeerId();
+            passesRestricted = true;
+          }
+        }
+      }
+
+      if(foundRestrictedNode || passesRestricted) {
         e.preventDefault();
         toastCopyRestricted(peerId);
       }
@@ -2061,8 +2118,9 @@ export class AppImManager extends EventListenerBase<{
     this.onSponsoredMessageClick(sponsoredMessage);
   };
 
-  public onSponsoredMessageClick = (message: SponsoredMessage) => {
-    this.managers.appMessagesManager.clickSponsoredMessage(message.random_id);
+  // * `media`: its picture was what was pressed (News's ads tell it)
+  public onSponsoredMessageClick = (message: SponsoredMessage, media?: boolean) => {
+    this.managers.appMessagesManager.clickSponsoredMessage(message.random_id, media);
     const wrapped = wrapUrl(message.url);
 
     if(wrapped.onclick) {
@@ -2237,6 +2295,8 @@ export class AppImManager extends EventListenerBase<{
     commentId: number
   } & Pick<ChatSetPeerOptions, 'wholeAlbum'>) {
     const managers = bindManagersToSession(this.managers);
+    // * a News post's link to a post's comments names the channel, and opens its discussion: that one opens from News
+    const fromNews = getPendingNewsLink(this.nextFromNews, options.peerId);
     let message: Awaited<ReturnType<typeof managers.appMessagesManager.getDiscussionMessage>>;
     try {
       message = await managers.appMessagesManager.getDiscussionMessage(options.peerId, options.msgId);
@@ -2256,6 +2316,10 @@ export class AppImManager extends EventListenerBase<{
     if(!message) {
       toastNew({langPackKey: 'MessageNotFound'});
       return;
+    }
+
+    if(fromNews && this.nextFromNews === fromNews) {
+      this.nextFromNews = {target: {chatId: message.peerId.toChatId()}, until: fromNews.until};
     }
 
     return this.openThread({
@@ -3511,6 +3575,13 @@ export class AppImManager extends EventListenerBase<{
     import('@components/chatTips').then(({renderChatTips}) => renderChatTips(this.chatsContainer));
   }
 
+  // * News's place in the chat column (@components/news): put in at once, so its feed is in before News is first opened
+  // * — on a phone too, where the column is a screen News slides in. Imported lazily, as the column's other parts are.
+  // * A second render replaces the first.
+  private renderNews() {
+    import('@components/news').then(({mountNewsColumn}) => mountNewsColumn(this.chatsContainer));
+  }
+
   private loadSavedReactionTags() {
     savedReactionTags.splice(0, savedReactionTags.length);
     this.managers.appReactionsManager.getSavedReactionTags().then((tags) => {
@@ -3552,6 +3623,11 @@ export class AppImManager extends EventListenerBase<{
     this.chatsSelectTab(this.chat);
   }
 
+  /** The chat a link of a News post's names, asked for within `timeout`, is opened from News; none (`target`) forgets it. */
+  public openNextFromNews(target: NewsLinkTarget | undefined, timeout: number) {
+    this.nextFromNews = target && {target, until: Date.now() + timeout};
+  }
+
   public openAfterAccountSwitch() {
     this.isSwitchingAccount = false;
     this.offline = idleController.isIdle;
@@ -3563,6 +3639,7 @@ export class AppImManager extends EventListenerBase<{
     apiManagerProxy.updateTabState('chatPeerIds', []);
     this.loadSavedReactionTags();
     this.renderChatTips();
+    // * News is not mounted anew: its island reads the new account's feeds itself (`account_switched`)
   }
 
   private scheduleStatusUpdates() {
@@ -3658,7 +3735,14 @@ export class AppImManager extends EventListenerBase<{
   }
 
   public async setPeer(options: Partial<ChatSetInnerPeerOptions> = {}, animate?: boolean): Promise<boolean> {
+    // * the chat a News post's link names is opened from News, as its card's own (`openNextFromNews`), once
+    if(options.peerId && getPendingNewsLink(this.nextFromNews, options.peerId)) {
+      options.fromNews ??= true;
+      this.nextFromNews = undefined;
+    }
+
     const managers = bindManagersToSession(this.managers);
+    const askedFor = options.peerId ? ++this.peersAskedFor : this.peersAskedFor;
     options.peerId ??= NULL_PEER_ID;
     options.peerId = await this.getPeerMigratedTo(options.peerId, managers) || options.peerId;
 
@@ -3695,7 +3779,40 @@ export class AppImManager extends EventListenerBase<{
       managers.appDraftsManager.setDraft(peerId, options.threadId, options.text, options.entities);
     }
 
+    // * on a phone, or beside a floating sidebar, a chat opened from News goes back to News, in the place the two share
+    // * (`NewsColumn`): it is closed for News to show there, rather than left behind the chat list
+    const sharesScreen = mediaSizes.activeScreen === ScreenSize.mobile || mediaSizes.isFloatingLeftSidebar;
+    const backToNews = !peerId && sharesScreen && chat?.fromNews && isNewsOpen();
+    const clears = backToNews || (!peerId && options.forNews);
     if(!peerId) {
+      // * a chat opened from News fades out, as it came in, before it is taken down and they fade back in over it;
+      // * held faded until it is closed, and let go then for what opens in it next. Only where it is taken down here
+      // * (`chat.setPeer` below): a chat over another one goes as it does, and where the chat list only comes over it —
+      // * a floating sidebar, a phone — it stays to be seen again
+      if(
+        chat?.fromNews &&
+        animate !== false &&
+        !options.isDeleting &&
+        chatIndex <= 0 &&
+        !sharesScreen
+      ) {
+        this.dispatchEvent('peer_leaving', chat);
+        const away = fadeAway(chat.container);
+        if(away) {
+          // * not longer than it takes: a hidden tab draws no frames, and its animations never finish
+          await Promise.race([away.finished.catch(noop), pause(CHANNEL_AWAY_WAIT)]);
+          // * a chat asked for meanwhile opens in its place, to be seen, and a chat taken down meanwhile (the tab moved
+          // * to another account) is closed already: either way the close is over
+          if(askedFor !== this.peersAskedFor || this.chat !== chat) {
+            away.cancel();
+            this.dispatchEvent('peer_leaving_canceled', chat);
+            return false;
+          }
+
+          this.addEventListener('peer_changed', () => away.cancel(), {once: true});
+        }
+      }
+
       if(options.isDeleting) {
         await this.selectTab(APP_TABS.CHATLIST, animate);
         await chat.setPeer(options as any as Parameters<Chat['setPeer']>[0]);
@@ -3703,9 +3820,11 @@ export class AppImManager extends EventListenerBase<{
       }
 
       if(chatIndex > 0) {
+        // * closed for News, not by its Back: its way back goes with it (a Back pops it before it comes here)
+        if(options.forNews) appNavigationController.removeByType('chat', true);
         this.spliceChats(chatIndex, undefined, animate);
         return;
-      } else if(mediaSizes.isFloatingLeftSidebar) {
+      } else if(mediaSizes.isFloatingLeftSidebar && !clears) {
         this.selectTab(+!this.tabId, animate);
         return;
       }
@@ -3726,11 +3845,19 @@ export class AppImManager extends EventListenerBase<{
       return false;
     }
 
-    if(peerId || mediaSizes.activeScreen !== ScreenSize.mobile) {
+    if(peerId || clears || mediaSizes.activeScreen !== ScreenSize.mobile) {
       const result = await chat.setPeer(options as any as Parameters<Chat['setPeer']>[0]);
 
       const promise = result?.cached ? result.promise : Promise.resolve();
       if(peerId) {
+        // * a chat opened from News is drawn once its first screen — from the server too — and its background are in
+        // * (News waits for it, its only listener)
+        if(chat.fromNews) Promise.all([result?.promise, this.appChatBackground.getReadyPromise()]).then(() => {
+          if(this.chat === chat && chat.peerId === peerId) {
+            this.dispatchEvent('peer_ready', chat);
+          }
+        }, noop);
+
         Promise.all([
           promise,
           this.appChatBackground.getReadyPromise()
@@ -3746,7 +3873,21 @@ export class AppImManager extends EventListenerBase<{
     }
 
     if(!peerId) {
-      this.selectTab(APP_TABS.CHATLIST, animate);
+      // * News shows in the chat's screen instead (`NewsColumn`) where the two share one; docked, the chat list's tab is
+      // * the one selected, as after any chat, so the next chat opened has its way back above News's
+      if(!clears || !sharesScreen) {
+        this.selectTab(APP_TABS.CHATLIST, animate);
+      } else {
+        // * News in the chat's screen: the address names the chat closed no more (`selectTab` would have said so), or a
+        // * reload would open it again
+        this.overrideHash();
+      }
+
+      // * docked, the chat News takes the place of takes its way back with it: Back is News's then
+      if(options.forNews && !sharesScreen) {
+        appNavigationController.removeByType('im', true);
+      }
+
       return false;
     }
   }

@@ -5,6 +5,7 @@ import appNavigationController, {type NavigationItem} from '@components/appNavig
 import type {ReadingManagers} from '@lib/managers';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import pause from '@helpers/schedulers/pause';
+import {observeResize} from '@components/resizeObserver';
 import styles from '@components/sliderPopup.module.scss';
 
 let titleIdSeed = 0;
@@ -47,7 +48,9 @@ export default function showSliderPopup(options: {
   managers: ReadingManagers,
   navigationType: NavigationItem['type'],
   hidden?: boolean,
-  onClose?: () => void
+  onClose?: () => void,
+  /** No taller than what its tab on top shows (a screen of a few rows), up to the window's height. */
+  fitContent?: boolean
 }) {
   const [shown, setShown] = createSignal(!options.hidden);
   const managers = bindManagersToSession(options.managers);
@@ -73,12 +76,39 @@ export default function showSliderPopup(options: {
     container.setAttribute('aria-labelledby', tab.title.id);
   };
 
+  // * its header and its content, followed as they change
+  let unobserveFit: () => void;
+  const fitTopTab = () => {
+    unobserveFit?.();
+    unobserveFit = undefined;
+    const history = slider.getHistory();
+    const tab = history[history.length - 1];
+    if(!(tab instanceof SliderSuperTab)) return;
+    // * by what it holds (past the scrollbar's own thumb, where it draws one): the scrollable itself is stretched to the
+    // * window
+    const content = tab.scrollable.container;
+    unobserveFit = observeResize(tab.scrollable.firstElementChild ?? content, () => {
+      const style = getComputedStyle(content);
+      let height = tab.header.offsetHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+      for(const child of Array.from(content.children) as HTMLElement[]) {
+        const childStyle = getComputedStyle(child);
+        height += child.offsetHeight + parseFloat(childStyle.marginTop) + parseFloat(childStyle.marginBottom);
+      }
+
+      element.closest<HTMLElement>('.popup')?.style.setProperty('--slider-popup-fit-height', height + 'px');
+    });
+  };
+
   slider.onTabsCountChange = () => {
     if(slider.hasTabsInNavigation()) {
-      // The tab count changes before the slider pushes the tab into history. Read the top tab in a microtask.
-      queueMicrotask(nameByTopTab);
+      queueMicrotask(() => {
+        nameByTopTab();
+        if(options.fitContent) fitTopTab();
+      });
       return;
     }
+
+    unobserveFit?.();
 
     setShown(false);
   };

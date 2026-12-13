@@ -44,7 +44,7 @@ import findUpAnchorWithin from '@helpers/dom/findUpAnchorWithin';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {refocusIfLost} from '@helpers/dom/focusTrap';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
-import onQuoteClick from '@helpers/dom/onQuoteClick';
+import onQuoteClick, {expandFoldedQuotesAround} from '@helpers/dom/onQuoteClick';
 import Scrollable, {ScrollableContext} from '@components/scrollable2';
 import fastSmoothScroll, {fastSmoothScrollToStart} from '@helpers/fastSmoothScroll';
 import Animated from '@helpers/solid/animations';
@@ -180,6 +180,17 @@ function getAnchorElement(anchorPrefix: string, hash: string, doc: HTMLElement['
 
   const decoded = tryDecodeURIComponent(name);
   return decoded !== name ? doc.getElementById(anchorPrefix + decoded) : null;
+}
+
+// * what an anchor names, out of every details and folded quote it is in, to be seen where it is scrolled to
+function revealAnchorElement(anchorPrefix: string, hash: string, found?: HTMLElement) {
+  const element = found ?? getAnchorElement(anchorPrefix, hash) as HTMLElement;
+  if(element) {
+    expandDetailsAncestors(element);
+    expandFoldedQuotesAround(element);
+  }
+
+  return element;
 }
 
 const FRAGMENT_HREF_RE = /^(?:[a-z]+:\/\/)?(#[^#?]+)$/i;
@@ -361,13 +372,10 @@ export function InstantViewBlocks(props: {
         return;
       }
 
-      const element = found ?? getAnchorElement(value.anchorPrefix, anchor) as HTMLElement;
-      if(!element) {
-        return;
+      const element = revealAnchorElement(value.anchorPrefix, anchor, found);
+      if(element) {
+        props.scrollToElement?.(element);
       }
-
-      expandDetailsAncestors(element);
-      props.scrollToElement?.(element);
     },
     customEmojiRenderer,
     savingScroll: false,
@@ -478,13 +486,10 @@ export function InstantView(props: {
         return;
       }
 
-      const element = found ?? getAnchorElement(value.anchorPrefix, anchor) as HTMLElement;
-      if(!element) {
-        return;
+      const element = revealAnchorElement(value.anchorPrefix, anchor, found);
+      if(element) {
+        fastSmoothScroll({container: scrollableRef, element, position: 'start', forceDuration});
       }
-
-      expandDetailsAncestors(element);
-      fastSmoothScroll({container: scrollableRef, element, position: 'start', forceDuration});
     },
     customEmojiRenderer: CustomEmojiRendererElement.create({
       textColor: 'primary-text-color',

@@ -2,7 +2,7 @@ import {createEffect, createRoot, createSignal, createUniqueId, on} from 'solid-
 import appImManager from '@lib/appImManager';
 import rootScope from '@lib/rootScope';
 import {createSearchGroup, getSearchTransitionDuration, SearchGroup} from '@components/searchGroup';
-import crossfadeContent, {CROSS_FADE_KEYFRAMES, getAnimatedOptions} from '@helpers/dom/crossfadeContent';
+import crossfadeContent, {CROSS_FADE_KEYFRAMES, FADE_OUT_KEYFRAMES, getAnimatedOptions} from '@helpers/dom/crossfadeContent';
 import DialogsContextMenu from '@components/dialogsContextMenu';
 import Scrollable, {ScrollableX} from '@components/scrollable';
 import InputSearch from '@components/inputSearch';
@@ -76,7 +76,7 @@ import ReactionElement from '@components/chat/reaction';
 import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import AccountController from '@lib/accounts/accountController';
 import {MAX_ACCOUNTS, MAX_ACCOUNTS_FREE} from '@lib/accounts/constants';
-import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import {getAccountSession, getCurrentAccount, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {createProxiedManagersForAccount} from '@lib/getProxiedManagers';
 import limitSymbols from '@helpers/string/limitSymbols';
 import filterAsync from '@helpers/array/filterAsync';
@@ -113,6 +113,11 @@ import {useAppSettings} from '@stores/appSettings';
 import {useCollapsedCommunityDialogsKey} from '@stores/communities';
 import isCommunity from '@appManagers/utils/communities/isCommunity';
 import {openEmojiStatusPicker} from '@components/sidebarLeft/emojiStatusPicker';
+import {isNewsOpen, setNewsOpen} from '@components/news/openState';
+import {APP_TABS} from '@lib/appColumns';
+import {newspaperMenuIcon} from '@components/news/newspaperIcon';
+import createNewsHeaderToggle from '@components/news/headerToggle';
+import {isNewsAvailable} from '@components/news/access';
 import IS_CONFERENCE_CALL_SUPPORTED from '@environment/conferenceCallSupport';
 import IS_CALL_SUPPORTED from '@environment/callSupport';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -279,6 +284,7 @@ export class AppSidebarLeft extends SidebarSlider {
     const statusBtnIcon = ButtonIcon(' sidebar-emoji-status', {noRipple: true, ariaLabel: 'SetAsEmojiStatus'});
 
     const lockButton = createLockButton();
+    const newsToggle = createNewsHeaderToggle({onOpen: () => this.openNews()});
 
     attachClickEvent(statusBtnIcon, () => {
       openEmojiStatusPicker({
@@ -359,14 +365,15 @@ export class AppSidebarLeft extends SidebarSlider {
       appDialogsManager.resizeStoriesList?.();
     };
 
+    // * News right after the search, before the emoji status and the lock
+    this.inputSearch.container.after(newsToggle);
+
     const toggleRightButtons = (isPremium: boolean, isUsingPasscode: boolean) => {
       if(isPremium) sidebarHeader.append(statusBtnIcon);
       else statusBtnIcon.remove();
 
       if(isUsingPasscode) sidebarHeader.append(lockButton.element);
       else lockButton.element.remove();
-
-      sidebarHeader.classList.toggle('is-input-the-last-child', !isPremium && !isUsingPasscode);
     };
 
     appImManager.addEventListener('premium_toggle', onPremium);
@@ -677,6 +684,27 @@ export class AppSidebarLeft extends SidebarSlider {
     });
   }
 
+  /**
+   * News, in the empty chat column (the main menu, the newspaper beside the search): from a chat, every chat is closed
+   * first — one opened over another (a discussion, a thread), then the one under it
+   */
+  private async openNews(session = getAccountSession()) {
+    // * asked in one account: a switch to another meanwhile opens nothing there
+    // * News gone meanwhile (a menu open since): the chats are left as they are
+    if(isSessionLeaving(session) || !isNewsAvailable()) return;
+    const wasOpen = isNewsOpen();
+    for(let left = appImManager.chats.length; left && appImManager.chat?.peerId; --left) {
+      await appImManager.setPeer({forNews: true});
+      if(isSessionLeaving(session)) return;
+    }
+
+    if(isNewsAvailable() && !isSessionLeaving(session)) {
+      setNewsOpen(true);
+      // * open already, under the phone's chat list (a chat left by its Back stays behind it): its column comes again
+      if(wasOpen && mediaSizes.isMobile) appImManager.selectTab(APP_TABS.CHAT);
+    }
+  }
+
   public createToolsMenu(mountTo?: HTMLElement, positionPadding?: Parameters<typeof ButtonMenuToggle>[0]['positionPadding']) {
     const closeTabsBefore = (clb: () => void) => this.closeTabsBefore(clb);
 
@@ -738,6 +766,16 @@ export class AppSidebarLeft extends SidebarSlider {
       },
       separator: true
     }, btnArchive, {
+      // * News opens in the empty chat column, which only the wide layout has
+      iconElement: newspaperMenuIcon(),
+      text: 'News',
+      onClick: () => {
+        // * the account it was asked in, taken now: the menu closes first
+        const session = getAccountSession();
+        setTimeout(() => this.openNews(session), 0);
+      },
+      verify: () => isNewsAvailable() && !mediaSizes.isLessThanFloatingLeftSidebar
+    }, {
       icon: 'stories',
       text: 'MyStories.Title',
       onClick: () => {
@@ -1515,7 +1553,7 @@ export class AppSidebarLeft extends SidebarSlider {
       const options = getAnimatedOptions(getSearchTransitionDuration());
       const animations = [
         shown.animate(CROSS_FADE_KEYFRAMES, options),
-        leaving.animate(CROSS_FADE_KEYFRAMES.slice().reverse(), {...options, fill: 'forwards'})
+        leaving.animate(FADE_OUT_KEYFRAMES, {...options, fill: 'forwards'})
       ];
       const finish = finishHelperSwap = () => {
         finishHelperSwap = undefined;

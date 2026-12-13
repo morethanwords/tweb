@@ -28,7 +28,7 @@ import ListenerSetter from '@helpers/listenerSetter';
 import showChatToast from '@components/chat/chatToast';
 import {AudioElement, DeferredMediaElement, isAudioElement} from '@components/audio';
 import {ChannelParticipant, Chat as MTChat, ChatParticipant, Document, Game, Message, MessageEntity,  MessageMedia,  MessageReplyHeader, Photo, PhotoSize, ReactionCount, SponsoredMessage, User, UserFull, WebPage, WebPageAttribute, Reaction, DocumentAttribute, InputStickerSet, TextWithEntities, FactCheck, WebDocument, MessageExtendedMedia, PeerSettings, LangPackString, ForumTopic, MessageAction, StarGift} from '@layer';
-import {BOT_START_PARAM, NULL_PEER_ID, REPLIES_PEER_ID, SEND_WHEN_ONLINE_TIMESTAMP, SERVICE_PEER_ID, STARS_CURRENCY} from '@appManagers/constants';
+import {BOT_START_PARAM, BROADCAST_HISTORY_PAGE, NULL_PEER_ID, REPLIES_PEER_ID, SEND_WHEN_ONLINE_TIMESTAMP, SERVICE_PEER_ID, STARS_CURRENCY} from '@appManagers/constants';
 import {FocusDirection, ScrollStartCallbackDimensions} from '@helpers/fastSmoothScroll';
 import useHeavyAnimationCheck, {getHeavyAnimationPromise, dispatchHeavyAnimationEvent, interruptHeavyAnimation} from '@hooks/useHeavyAnimationCheck';
 import {doubleRaf, fastRaf, fastRafPromise} from '@helpers/schedulers';
@@ -109,7 +109,7 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {AppManagers} from '@lib/managers';
 import idleController from '@helpers/idleController';
 import overlayCounter from '@helpers/overlayCounter';
-import ReadMetricsTracker from '@helpers/readMetricsTracker';
+import ReadMetricsTracker, {createReadMetricsActivity} from '@helpers/readMetricsTracker';
 import {cancelContextMenuOpening} from '@helpers/dom/attachContextMenuListener';
 import contextMenuController from '@helpers/contextMenuController';
 import {AckedResult} from '@lib/superMessagePort';
@@ -206,7 +206,6 @@ import wrapPeerColorPattern from '@components/wrappers/peerColorPattern';
 import showTooltip from '@components/tooltip';
 import wrapTextWithEntities from '@lib/richTextProcessor/wrapTextWithEntities';
 import clearfix from '@helpers/dom/clearfix';
-import {usePeer} from '@stores/peers';
 import {setAppSettings} from '@stores/appSettings';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 import findAndSplice from '@helpers/array/findAndSplice';
@@ -246,6 +245,7 @@ import {advanceOutgoingMessageGradient, holdOutgoingMessageGradient, measureOutg
 import OutgoingGradientUnion from '@components/chat/outgoingGradientUnion';
 import {ChecklistBubble} from '@components/chat/bubbles/checklist';
 import {getRestrictionReason} from '@helpers/restrictions';
+import isPeerSensitive from '@helpers/isPeerSensitive';
 import {isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
 import {getPriceChangedActionMessageLangParams} from '@lib/lang';
 import addSuggestedPostServiceMessage, {checkIfNotMePosted} from '@components/chat/bubbleParts/suggestPostServiceMessage';
@@ -292,6 +292,7 @@ import {keepWidgetHeights} from '@lib/widgetSandbox/heights';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isContentProtected from '@lib/widgetSandbox/protection';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
+import canForwardMessage from '@components/chat/canForwardMessage';
 import canReplyToMessage from '@appManagers/utils/messages/canReplyToMessage';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
 import {
@@ -426,6 +427,8 @@ let queueId = 0;
 type GenerateLocalMessageType<IsService> = IsService extends true ? Message.messageService : Message.message;
 
 const SPONSORED_MESSAGE_ID_OFFSET = 1;
+// * how long the app may be away before a News visit of the chat ends (`Chat.newsVisit`), as on iOS
+const NEWS_VISIT_AWAY_LIMIT = 5 * 60e3;
 export const STICKY_OFFSET = 3;
 const SCROLLED_DOWN_THRESHOLD = 300;
 // more than its corner, so neither that nor where it is cut shows
@@ -840,6 +843,8 @@ type RenderMessageArgs = {
   bubble: HTMLElement;
   middleware: Middleware;
   previewOnly?: boolean;
+  /** what the message holds is a translation of it given as its own (News's posts): its checklists edit nothing */
+  translated?: boolean;
   sight?: RenderSight;
 };
 
@@ -972,7 +977,6 @@ export default class ChatBubbles {
   private readMetricsTracker: ReadMetricsTracker;
   private readMetricsBubbles: Map<HTMLElement, number> = new Map();
   private updateReadMetricsBatchScheduled: boolean;
-  private lastReadMetricsActivity = 0;
 
   private topPaddingHolds = 0;
 
@@ -1676,14 +1680,7 @@ export default class ChatBubbles {
         return element.dataset.docId ? getMediaPeekDocSource(element) : this.getMediaPeekSource(element);
       }
     });
-    attachClickEvent(this.scrollable.container, this.onBubblesClick, {listenerSetter: this.listenerSetter});
-    // after the listener above: a web page's link that asks before it opens asks before any other click the browser would follow
-    this.listenerSetter.add(this.scrollable.container)('click', this.onMaskedWebPageClick);
-    this.listenerSetter.add(this.scrollable.container)('keydown', (e: KeyboardEvent) => {
-      const target = (e.target as HTMLElement).closest<HTMLElement>('[role="button"]');
-      if(!target || !this.scrollable.container.contains(target)) return;
-      buttonKeyDown(e, target);
-    });
+    this.listenBubbleClicks(this.scrollable.container, this.listenerSetter);
 
     this.listenerSetter.add(this.scrollable.container)('mousedown', (e) => {
       if(e.button !== 0) return;
@@ -1872,12 +1869,43 @@ export default class ChatBubbles {
     container.append(removerContainer, this.scrollable.container, floatingSeparatorsContainer);
   }
 
+  /**
+   * Bubbles drawn outside the list (`renderPreviewBubble`) take a click where they are as the list's do: News's cards
+   * (`@components/news/bubbleHost`). Only a click in a bubble: the rest of the element is its own
+   */
+  public attachBubbleClicks(element: HTMLElement, listenerSetter: ListenerSetter) {
+    const inBubble = (e: Event) => !!findUpClassName(e.target, 'bubble');
+    this.cancelHiddenLinksIn(element, listenerSetter, inBubble);
+    this.listenBubbleClicks(element, listenerSetter, inBubble);
+  }
+
+  /**
+   * What a hidden link's open that waits is cancelled by (`cancelPendingHiddenLinksEvent`), in `element`: a mousedown too,
+   * where a touch device presses (`attachClickEvent`) — an invoice's button opens its payment there
+   */
+  private cancelHiddenLinksIn(element: HTMLElement, listenerSetter: ListenerSetter, accepts?: (e: Event) => boolean) {
+    USER_PRESS_EVENTS.forEach((type) => {
+      listenerSetter.add(element)(type, (e) => (!accepts || accepts(e)) && cancelPendingHiddenLinksEvent(e), {capture: true});
+    });
+  }
+
+  /** The bubbles' clicks in `element`, and Enter and Space on their controls drawn as buttons (`role="button"`) */
+  private listenBubbleClicks(element: HTMLElement, listenerSetter: ListenerSetter, accepts?: (e: Event) => boolean) {
+    attachClickEvent(element, (e) => (!accepts || accepts(e)) && this.onBubblesClick(e), {listenerSetter});
+    // * after the listener above, which is not called for every click: a web page's link that asks before it opens
+    // * asks before any other click the browser would follow, too
+    listenerSetter.add(element)('click', (e) => (!accepts || accepts(e)) && this.onMaskedWebPageClick(e));
+    listenerSetter.add(element)('keydown', (e: KeyboardEvent) => {
+      const target = (e.target as HTMLElement).closest<HTMLElement>('[role="button"]');
+      if(!target || !element.contains(target) || (accepts && !accepts(e))) return;
+      buttonKeyDown(e, target);
+    });
+  }
+
   public attachContainerListeners() {
     const container = this.container;
 
-    USER_PRESS_EVENTS.forEach((event) => {
-      this.listenerSetter.add(container)(event, cancelPendingHiddenLinksEvent, {capture: true});
-    });
+    this.cancelHiddenLinksIn(container, this.listenerSetter);
 
     if(this.chat.isPreview) {
       // preview is read-only: sponsored / menu / close buttons bind their own listeners and skip the delegates, so swallow in the capture phase
@@ -2256,7 +2284,7 @@ export default class ChatBubbles {
 
   public constructPeerHelpers() {
     this.listenerSetter.add(rootScope)('history_append', async({storageKey, message}) => {
-      if(storageKey !== this.chat.messagesStorageKey || this.chat.type === ChatType.Scheduled || this.chat.type === ChatType.Static || this.chat.type === ChatType.Logs || this.chat.type === ChatType.Pinned) return;
+      if(storageKey !== this.chat.messagesStorageKey || this.chat.type === ChatType.Scheduled || this.chat.type === ChatType.Static || this.chat.type === ChatType.Logs || this.chat.type === ChatType.Pinned || this.keepsNoList) return;
 
       if(liteMode.isAvailable('chat_background')) {
         this.updateGradient = true;
@@ -2292,7 +2320,7 @@ export default class ChatBubbles {
     });
 
     this.listenerSetter.add(rootScope)('history_multiappend', (message) => {
-      if(this.peerId !== message.peerId || isNonHistoryChatType(this.chat.type) || this.chat.type === ChatType.Pinned) return;
+      if(this.peerId !== message.peerId || isNonHistoryChatType(this.chat.type) || this.chat.type === ChatType.Pinned || this.keepsNoList) return;
       const streamedFinal = this.streamedMessageFinals.get(makeFullMid(message));
       if(streamedFinal) {
         window.clearTimeout(streamedFinal.timeout);
@@ -2313,7 +2341,7 @@ export default class ChatBubbles {
     });
 
     this.listenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
-      if((peerId !== this.peerId && !GLOBAL_MIDS) || isNonHistoryChatType(this.chat.type)) {
+      if((peerId !== this.peerId && !GLOBAL_MIDS) || isNonHistoryChatType(this.chat.type) || this.keepsNoList) {
         return;
       }
 
@@ -2694,6 +2722,14 @@ export default class ChatBubbles {
 
   private get peerId() {
     return this.chat.peerId;
+  }
+
+  /**
+   * News's drawing chat (`ChatType.News`) keeps no list of its peer's: nothing comes into it or goes from it, and
+   * nothing is fetched or kept up for it — it is on the first post's channel only to draw every channel's posts
+   */
+  private get keepsNoList() {
+    return this.chat.type === ChatType.News;
   }
 
   public get messagesQueuePromise() {
@@ -3197,8 +3233,17 @@ export default class ChatBubbles {
     };
     updateScreenActive();
 
+    // * since when the app is away: a News visit (`Chat.newsVisit`) ends on a return after 5 minutes of it, as on iOS
+    let awaySince = 0;
     const updateAppActive = () => {
-      this.readMetricsTracker.setAppActive(!getAppWindow().document.hidden && getAppWindow().document.hasFocus());
+      const active = !getAppWindow().document.hidden && getAppWindow().document.hasFocus();
+      if(!active) {
+        awaySince ||= Date.now();
+      } else if(awaySince) {
+        if(Date.now() - awaySince > NEWS_VISIT_AWAY_LIMIT) this.chat.newsVisit = undefined;
+        awaySince = 0;
+      }
+      this.readMetricsTracker.setAppActive(active);
     };
     updateAppActive();
 
@@ -3214,15 +3259,7 @@ export default class ChatBubbles {
     });
   }
 
-  private registerReadMetricsActivity = () => {
-    const now = Date.now();
-    if(now - this.lastReadMetricsActivity < 1000) {
-      return;
-    }
-
-    this.lastReadMetricsActivity = now;
-    this.readMetricsTracker?.registerActivity();
-  };
+  private registerReadMetricsActivity = createReadMetricsActivity(() => this.readMetricsTracker);
 
   private readMetricsObserverCallback = (entry: IntersectionObserverEntry) => {
     const bubble = entry.target as HTMLElement;
@@ -3261,6 +3298,8 @@ export default class ChatBubbles {
     }
 
     const rect = this.scrollable.container.getBoundingClientRect();
+    // * a recommended post of News opened here: the channel's posts are read with its recommendation, the post as `opened`
+    const visit = this.chat.newsVisit;
     tracker.startBatch(this.peerId, rect.top, rect.bottom);
     this.readMetricsBubbles.forEach((mid, bubble) => {
       if(!bubble.isConnected) {
@@ -3272,7 +3311,14 @@ export default class ChatBubbles {
         return;
       }
 
-      tracker.push(mid, bubbleRect.top, bubbleRect.height);
+      tracker.push(mid, bubbleRect.top, bubbleRect.height, visit && {
+        attribution: {
+          surface: 'channel',
+          recommendation_id: visit.recommendationId,
+          recommendation_rank: visit.rank,
+          recommendation_role: mid === visit.mid ? 'opened' : 'neighbour'
+        }
+      });
     });
     tracker.endBatch();
   }
@@ -3820,7 +3866,8 @@ export default class ChatBubbles {
     if(widgetNetwork) {
       showTooltip({
         element: widgetNetwork,
-        container: this.container,
+        // * within the list it is in: News's drawing chat, whose own is on no page, draws its posts into the feed's
+        container: this.keepsNoList ? findUpClassName(widgetNetwork, 'bubbles-inner') : this.container,
         vertical: 'top',
         textElement: i18n('Widget.NetworkMarker')
       });
@@ -4328,9 +4375,10 @@ export default class ChatBubbles {
             offset: replyQuote.offset,
             source: replyQuote.rich && getRichQuoteFlatText(replyQuote.rich)
           } : undefined,
-          type: this.chat.type === ChatType.Logs ? undefined : this.chat.type,
-          threadId: this.chat.threadId,
-          monoforumThreadId: this.chat.monoforumThreadId
+          // * News's drawing chat has no list to go in: the reply opens in its own chat
+          type: this.chat.type === ChatType.Logs || this.chat.type === ChatType.News ? undefined : this.chat.type,
+          threadId: this.chat.type === ChatType.News ? undefined : this.chat.threadId,
+          monoforumThreadId: this.chat.type === ChatType.News ? undefined : this.chat.monoforumThreadId
         });
 
         return;
@@ -4464,7 +4512,9 @@ export default class ChatBubbles {
       }
 
       const SINGLE_MEDIA_CLASSNAME = 'single-media';
-      const isSingleMedia = bubble.classList.contains(SINGLE_MEDIA_CLASSNAME);
+      // * News's chat draws every channel's posts, none of them in its history: what opens is the post pressed, its own
+      const pressedNewsBubble = this.chat.type === ChatType.News ? bubble : undefined;
+      const isSingleMedia = !!pressedNewsBubble || bubble.classList.contains(SINGLE_MEDIA_CLASSNAME);
 
       const f = documentDiv ? (media: any) => {
         return hotReloadGuard.AppMediaViewer.isMediaCompatibleForDocumentViewer(media);
@@ -4491,7 +4541,7 @@ export default class ChatBubbles {
       }).filter(Boolean) as FullMid[];
 
       fullMids.forEach((fullMid) => {
-        let bubble = this.skippedMids.has(fullMid) ? undefined : this.getBubble(fullMid);
+        let bubble = pressedNewsBubble ?? (this.skippedMids.has(fullMid) ? undefined : this.getBubble(fullMid));
         if(!bubble) {
           bubble = this.chatInner.querySelector(`.grouped-item:not(.album-item)[data-mid="${fullMid}"]`);
           if(bubble) {
@@ -4572,11 +4622,15 @@ export default class ChatBubbles {
         return;
       }
 
+      // * a search over other chats pages through what it found, as a list of no one chat: neither the open chat's
+      // * media around a found message nor what arrives in the open chat meanwhile belong to it. A post of News is of its
+      // * own channel, not of the chat that draws it, and its viewer opens chats from News, as the card's gallery does
       const {isOtherChatsSearch} = this.chat;
-      new hotReloadGuard.AppMediaViewer(undefined, isSponsored)
-      .setSearchContext({
+      const viewer = new hotReloadGuard.AppMediaViewer(undefined, isSponsored);
+      viewer.fromNews = !!pressedNewsBubble;
+      viewer.setSearchContext({
         threadId: isOtherChatsSearch ? undefined : this.chat.threadId,
-        peerId: isOtherChatsSearch ? NULL_PEER_ID : this.peerId,
+        peerId: pressedNewsBubble ? message.peerId : isOtherChatsSearch ? NULL_PEER_ID : this.peerId,
         monoforumThreadId: isOtherChatsSearch ? undefined : this.chat.monoforumThreadId,
         inputFilter: {_: documentDiv ? 'inputMessagesFilterDocument' : 'inputMessagesFilterPhotoVideo'},
         useSearch: this.chat.type !== ChatType.Scheduled && !isSingleMedia && !isOtherChatsSearch,
@@ -6485,7 +6539,8 @@ export default class ChatBubbles {
       topMessageFullMid = makeFullMid(peerId, await m(this.managers.appMessagesManager.getPinnedMessagesMaxId(peerId, this.chat.threadId)));
     } else if(historyStorage.searchHistory) {
       topMessageFullMid = (historyStorage.searchHistory.first[0] as FullMid) ?? EMPTY_FULL_MID;
-    } else if(chatType !== ChatType.Static && this.chat.type !== ChatType.Logs) {
+    } else if(chatType !== ChatType.Static && this.chat.type !== ChatType.Logs && !this.keepsNoList) {
+      // * not News's drawing chat's: its channel's last messages would be drawn into it, for nothing and nobody
       topMessageFullMid = historyStorage.maxId ? makeFullMid(peerId, historyStorage.maxId) : EMPTY_FULL_MID;
     } else {
       topMessageFullMid = EMPTY_FULL_MID;
@@ -7104,7 +7159,7 @@ export default class ChatBubbles {
 
   private async setFetchReactionsInterval(afterSetPromise: Promise<any>) {
     const middleware = this.getMiddleware();
-    const needReactionsInterval = this.chat.isChannel;
+    const needReactionsInterval = this.chat.isChannel && !this.keepsNoList;
     if(needReactionsInterval) {
       const fetchReactions = () => {
         if(!middleware()) return;
@@ -7154,7 +7209,8 @@ export default class ChatBubbles {
     samePeer: boolean
   }) {
     const peerId = this.peerId;
-    if(peerId.isUser()) {
+    // * News's drawing chat polls no channel: one it is on (unjoined, For you's) would be polled for as long as News lives
+    if(peerId.isUser() || this.keepsNoList) {
       return;
     }
 
@@ -7822,13 +7878,13 @@ export default class ChatBubbles {
     return box;
   }
 
-  public async renderPreviewBubble(message: Message.message, middlewareHelper: MiddlewareHelper) {
+  public async renderPreviewBubble(message: Message.message, middlewareHelper: MiddlewareHelper, translated?: boolean) {
     const bubble = document.createElement('div');
     bubble.middlewareHelper = middlewareHelper;
     bubble.dataset.mid = '' + message.mid;
     bubble.dataset.peerId = '' + message.peerId;
     bubble.dataset.timestamp = '' + message.date;
-    const result = await this.renderMessage({message, bubble, middleware: middlewareHelper.get(), previewOnly: true});
+    const result = await this.renderMessage({message, bubble, middleware: middlewareHelper.get(), previewOnly: true, translated});
     return {bubble, result};
   }
 
@@ -8859,6 +8915,7 @@ export default class ChatBubbles {
     bubble,
     middleware,
     previewOnly = false,
+    translated = false,
     sight
   }: RenderMessageArgs) {
     const loadPromises: Promise<any>[] = [...additionalPromises];
@@ -8931,6 +8988,9 @@ export default class ChatBubbles {
       loadPromises
     } as any;
 
+    // * the chat the message is of: News's drawing chat draws every channel's posts (`ChatType.News`)
+    const chatPeerId = this.chat.type === ChatType.News ? message.peerId : this.peerId;
+
     this.contexts.set(bubble, context);
     middleware.onDestroy(() => {
       if(this.contexts.get(bubble) === context) {
@@ -8945,7 +9005,7 @@ export default class ChatBubbles {
       bubble,
       message,
       our,
-      peerId: this.peerId,
+      peerId: chatPeerId,
       groupedMessages
     });
     if(tmpPromise) await tmpPromise;
@@ -8953,7 +9013,7 @@ export default class ChatBubbles {
     tmpPromise = addSuggestedPostServiceMessage({
       bubble,
       message,
-      peerId: this.peerId,
+      peerId: chatPeerId,
       canManageDirectMessages: this.chat.canManageDirectMessages,
       loadPromises
     });
@@ -9789,7 +9849,7 @@ export default class ChatBubbles {
 
     let replyTo = message.reply_to;
     if(replyTo?._ === 'messageReplyHeader') {
-      const replyToPeerId = replyTo.reply_to_peer_id ? getPeerId(replyTo.reply_to_peer_id) : this.peerId;
+      const replyToPeerId = replyTo.reply_to_peer_id ? getPeerId(replyTo.reply_to_peer_id) : chatPeerId;
       bubble.dataset.replyToPeerId = '' + replyToPeerId;
       bubble.dataset.replyToMid = '' + message.reply_to_mid;
 
@@ -9829,8 +9889,11 @@ export default class ChatBubbles {
       }
     });
 
+    // * one's own messages too, once the server has them (the body asks by the message's id). Not News's: its bubbles
+    // * draw a post's text cut or translated by News itself, and a language told from that would be told for the message
     const canTranslate = !bigEmojis &&
       this.chat.type !== ChatType.Search &&
+      this.chat.type !== ChatType.News &&
       (!our || !!(isMessage && (translatesOwnMessage(this.chat.type, message) || message.summary_from_language)));
     context.canTranslate = canTranslate;
     const ownsCurrentBubble = () => isBubbleUiCurrent(
@@ -9966,6 +10029,12 @@ export default class ChatBubbles {
     }
 
     let richLayout: RichMessageBubbleLayout, syncRichTime: () => void, syncRichHeader: () => void;
+    // * where a rich message's own link to a part of it scrolls: a post of News is in the feed's list, which News
+    // * scrolls (`Chat.scrollHostTo`)
+    const scrollToRichElement = (element: HTMLElement) => {
+      if(this.keepsNoList) this.chat.scrollHostTo?.(element);
+      else if(ownsCurrentBubble()) this.scrollToBubble(element, 'start');
+    };
     let hasShellFooter = false;
     const onRichBubbleLayout = (layout: RichMessageBubbleLayout) => {
       richLayout = layout;
@@ -9993,6 +10062,7 @@ export default class ChatBubbles {
           chat: this.chat,
           richTextOptions: getPolicy(),
           reducedMotion: useReducedMotion(),
+          isTranslation: translated,
           translation: canTranslate ? {
             enabled: true,
             summarizing,
@@ -10000,9 +10070,7 @@ export default class ChatBubbles {
             onCommit: commitTranslation,
             onError: onTranslationError
           } : undefined,
-          scrollToElement: (element) => {
-            if(ownsCurrentBubble()) this.scrollToBubble(element, 'start');
-          },
+          scrollToElement: scrollToRichElement,
           onRichBubbleLayout: ownsTime ? onRichBubbleLayout : undefined,
           onLayout: () => {
             if(holder.entry) this.onSolidMessageBodyLayout(holder.entry);
@@ -10087,10 +10155,9 @@ export default class ChatBubbles {
             richMessage,
             page: richMessagePage,
             richTextOptions,
+            checklistsDisabled: translated,
             onBubbleLayout: onRichBubbleLayout,
-            scrollToElement: (element: HTMLElement) => {
-              if(ownsCurrentBubble()) this.scrollToBubble(element, 'start');
-            }
+            scrollToElement: scrollToRichElement
           },
           middleware,
           HotReloadGuard: SolidJSHotReloadGuardProvider
@@ -10297,7 +10364,8 @@ export default class ChatBubbles {
     }
 
     context.isOutgoing = !previewOnly && message.pFlags.is_outgoing;
-    const sensitive = this.chat.isSensitive || isMessageSensitive(message);
+    // * News's drawing chat: the post's own channel's
+    const sensitive = (this.chat.type === ChatType.News ? isPeerSensitive(chatPeerId) : this.chat.isSensitive) || isMessageSensitive(message);
 
     if(context.isOutgoing && !message.error) {
       bubble.classList.add('is-outgoing');
@@ -10501,11 +10569,15 @@ export default class ChatBubbles {
           }
 
           let wrapped = wrapUrl(webPage.url);
-          const urlEntities = totalEntities ? totalEntities.map((entity) => {
+          // * News draws a post's link preview apart from its text (after Show more): its link is found in the whole post
+          const whole = this.keepsNoList ? apiManagerProxy.getMessageByPeer(message.peerId, message.mid) as Message.message : undefined;
+          const linkEntities = whole ? whole.totalEntities ?? whole.entities : totalEntities;
+          const linkText = whole ? whole.message ?? '' : context.messageMessage;
+          const urlEntities = linkEntities ? linkEntities.map((entity) => {
             try {
               let entityUrl = (entity as MessageEntity.messageEntityTextUrl).url;
               if(!entityUrl && entity._ === 'messageEntityUrl') {
-                entityUrl = context.messageMessage.slice(entity.offset, entity.offset + entity.length);
+                entityUrl = linkText.slice(entity.offset, entity.offset + entity.length);
               }
 
               if(!entityUrl) {
@@ -10676,7 +10748,7 @@ export default class ChatBubbles {
                 sizeType: 'documentName',
                 searchContext: {
                   useSearch: false,
-                  peerId: this.peerId,
+                  peerId: chatPeerId,
                   inputFilter: {
                     _: 'inputMessagesFilterEmpty'
                   }
@@ -10973,7 +11045,7 @@ export default class ChatBubbles {
                 sizeType: 'documentName',
                 searchContext: {
                   useSearch: false,
-                  peerId: this.peerId,
+                  peerId: chatPeerId,
                   inputFilter: {_: 'inputMessagesFilterEmpty'}
                 },
                 fontSize: this.chat.appSettings.messagesTextSize
@@ -11107,7 +11179,7 @@ export default class ChatBubbles {
                 loadPromises,
                 autoDownload: this.chat.autoDownload,
                 searchContext: isRound ? searchContext = {
-                  peerId: this.peerId,
+                  peerId: chatPeerId,
                   inputFilter: {_: 'inputMessagesFilterRoundVoice'},
                   threadId: this.chat.threadId,
                   useSearch: !(message as Message.message).pFlags.is_scheduled,
@@ -11145,7 +11217,7 @@ export default class ChatBubbles {
               autoDownloadSize: this.chat.autoDownload.file,
               lazyLoadQueue: this.lazyLoadQueue,
               searchContext: doc.type === 'voice' || doc.type === 'audio' ? {
-                peerId: this.peerId,
+                peerId: chatPeerId,
                 inputFilter: {_: doc.type === 'voice' ? 'inputMessagesFilterRoundVoice' : 'inputMessagesFilterMusic'},
                 threadId: this.chat.threadId,
                 useSearch: !(message as Message.message).pFlags.is_scheduled,
@@ -11258,7 +11330,7 @@ export default class ChatBubbles {
               isOutgoing: isOut,
               isRegularSurface: ![ChatType.Logs, ChatType.Static, ChatType.Scheduled].includes(this.chat.type),
               message,
-              peerId: this.peerId,
+              peerId: chatPeerId,
               poll: context.messageMedia.poll,
               results: context.messageMedia.results,
               media: context.messageMedia,
@@ -11765,7 +11837,7 @@ export default class ChatBubbles {
             }));
 
             const historyEntry = isHistoryMessage(this.chat.type, widgetMessage);
-            const isProtected = () => isContentProtected(widgetMessage, {canForward: this.canForward(widgetMessage), chatNoForwards: this.chat.noForwards});
+            const isProtected = () => isContentProtected(widgetMessage, {canForward: this.canForward(widgetMessage), chatNoForwards: this.chat.type === ChatType.News ? !!(apiManagerProxy.getPeer(chatPeerId) as MTChat.channel)?.pFlags?.noforwards : this.chat.noForwards});
             this.wrapSomeSolid(() => WidgetBlock({
               get html() {
                 return source();
@@ -11798,6 +11870,13 @@ export default class ChatBubbles {
               // Read the time when the widget starts, by which point the bubble has placed it. The widget uses it for the content safe area.
               timeOver: () => bubble.classList.contains('has-floating-time') ? bubble.timeSpan : undefined
             }), context.attachmentDiv, middleware);
+
+            // * a post of News has no time of its own to carry the network marker, nor a header (its card's line says
+            // * both): the marker heads the post alone
+            if(this.chat.type === ChatType.News) {
+              const header = this.makeBubblelessHeaderTime(bubble, widgetMessage, false);
+              if(header) bubbleContainer.prepend(header);
+            }
             break;
           }
 
@@ -12488,28 +12567,7 @@ export default class ChatBubbles {
   }
 
   public canForward(message: Message.message | Message.messageService) {
-    // an anchored message is not forwardable: what it shows belongs to a message it only stands in front of
-    if(
-      message?._ !== 'message' ||
-      message.pFlags.noforwards ||
-      isAnchoredEphemeralMessage(message)
-    ) {
-      return false;
-    }
-
-    if(message.peerId.isUser()) {
-      const userFull = this.chat.fullPeer() as UserFull;
-      if(userFull?.pFlags?.noforwards_my_enabled || userFull?.pFlags?.noforwards_peer_enabled) {
-        return false;
-      }
-      return true;
-    }
-
-    if((usePeer(message.peerId) as MTChat.channel).pFlags.noforwards) {
-      return false;
-    }
-
-    return true;
+    return canForwardMessage(message, this.chat.fullPeer() as UserFull);
   }
 
   private appendReactionsElementToBubble(
@@ -13169,7 +13227,7 @@ export default class ChatBubbles {
           };
         })()
       });
-    } else if(this.chat.type === ChatType.Static) {
+    } else if(this.chat.type === ChatType.Static || this.chat.type === ChatType.News) {
       return Promise.resolve({
         cached: true,
         result: Promise.resolve({
@@ -14366,7 +14424,7 @@ export default class ChatBubbles {
 
     const isBroadcast = this.chat.isBroadcast;
     const pageCount = Math.min(40, windowSize.height / 40 | 0);
-    const realLoadCount = isBroadcast ? 20 : (this.getRenderedHistory(undefined, true).length > 0 ? Math.max(35, pageCount) : pageCount);
+    const realLoadCount = isBroadcast ? BROADCAST_HISTORY_PAGE : (this.getRenderedHistory(undefined, true).length > 0 ? Math.max(35, pageCount) : pageCount);
     let loadCount = realLoadCount;
 
     let backLimit = 0;

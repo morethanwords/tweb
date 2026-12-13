@@ -8,7 +8,7 @@ import {Accessor, createEffect, onCleanup} from 'solid-js';
 import createAppWindowIntersectionObserver from '@helpers/dom/createAppWindowIntersectionObserver';
 
 /** Each time what `canLoad` reads changes the observer is made again, and a new one says at once whether the end is still near: a page of few shown rows still fills the view. */
-export default function watchWalletListEnd(options: {
+export default function watchListEnd(options: {
   root: Accessor<HTMLElement>,
   end: Accessor<HTMLElement>,
   canLoad: Accessor<boolean>,

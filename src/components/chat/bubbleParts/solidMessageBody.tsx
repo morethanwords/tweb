@@ -43,6 +43,8 @@ export type CreateSolidMessageBodyOptions = {
   chat?: Chat,
   richTextOptions?: WrapRichTextOptions,
   translation?: SolidMessageBodyTranslationOptions,
+  // * what the message shows is a translation of it given as its own (News's posts): nothing of it edits the message
+  isTranslation?: boolean,
   reducedMotion?: Accessor<boolean>,
   scrollToElement?: (element: HTMLElement) => void,
   onRichBubbleLayout?: (layout: RichMessageBubbleLayout) => void,
@@ -125,6 +127,7 @@ function SolidMessageBody(props: {
   chat?: Chat,
   richTextOptions: Accessor<WrapRichTextOptions | undefined>,
   translation?: SolidMessageBodyTranslationOptions,
+  isTranslation?: boolean,
   reducedMotion?: Accessor<boolean>,
   scrollToElement?: (element: HTMLElement) => void,
   onRichBubbleLayout?: (layout: RichMessageBubbleLayout) => void,
@@ -375,7 +378,7 @@ function SolidMessageBody(props: {
             chat={props.chat}
             richMessage={() => displayedRichMessage()!}
             page={currentPage}
-            checklistsDisabled={() => !!display() || loading()}
+            checklistsDisabled={() => !!props.isTranslation || !!display() || loading()}
             sourceRevision={() => props.snapshot().sourceRevision}
             phase={() => props.snapshot().phase}
             richTextOptions={props.richTextOptions}
@@ -409,6 +412,7 @@ export function createSolidMessageBody(
         snapshot={snapshot}
         richTextOptions={richTextOptions}
         translation={options.translation}
+        isTranslation={options.isTranslation}
         reducedMotion={options.reducedMotion}
         scrollToElement={options.scrollToElement}
         onRichBubbleLayout={options.onRichBubbleLayout}

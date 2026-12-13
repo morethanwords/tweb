@@ -69,21 +69,23 @@
     }
   }
 
+  // * the chat list's header and the one of the selection over it: their controls stand as those of News beside the
+  // * list do (a 4rem header, centred 2rem down) — lower in the same height, so nothing under them moves
+  .main-search-sidebar-header,
+  .chatlist-selection-header {
+    box-sizing: border-box;
+    padding-top: .5rem;
+  }
+
   .main-search-sidebar-header {
     transition: background-color var(--transition-standard-in), opacity var(--transition-standard-in);
     opacity: 1;
 
-    &.is-input-the-last-child {
-      padding-inline-end: .5rem;
-    }
-
+    // * the start padding is read by the collapsed column's burger too, to stand centred over the avatars; the end
+    // * always has a button past the search (News's)
     .has-vertical-folders & {
       --header-padding-inline-start: .5rem;
-      padding-inline: var(--header-padding-inline-start);
-
-      &:not(.is-input-the-last-child) {
-        padding-inline-end: 1rem;
-      }
+      padding-inline: var(--header-padding-inline-start) 1rem;
     }
   }
 
@@ -212,6 +214,7 @@
     &.force-hide-search {
       .main-search-sidebar-header {
         .input-search,
+        .sidebar-news-button,
         .sidebar-emoji-status,
         .sidebar-lock-button {
           display: none;
@@ -272,7 +275,7 @@
     top: 0;
     bottom: 0;
     inset-inline-start: 0;
-    transform: translate3d(calc((var(--left-column-visual-width) + var(--page-chats-padding)) * -1 * var(--reflect)), 0, 0);
+    transform: translate3d(calc(#{$column-center-floating-shift} * -1 * var(--reflect)), 0, 0);
     transition: transform var(--layer-transition);
 
     @include animation-level-below(2) {
@@ -329,6 +332,20 @@
 
       .has-horizontal-folders & {
         display: block;
+      }
+
+      // * the folders not chosen in the text's own colour, as News's tabs beside them, rather than the menus' grey,
+      // * and a step lighter than the chosen one's medium
+      .menu-horizontal-div {
+        color: var(--primary-text-color);
+      }
+
+      .menu-horizontal-div-item:not(.active) {
+        @include font-weight-450();
+
+        .badge {
+          -webkit-text-stroke: 0;
+        }
       }
     }
 
@@ -1428,10 +1445,12 @@
   }
 }
 
+// "Ad ⋮": its own line height, the one it has in a chat list's row, wherever it stands (News's cards have their own)
 .sponsored-peer-chip {
   display: flex;
   align-items: center;
   font-size: 11px;
+  line-height: .875rem;
   background: rgba(var(--primary-color-rgb), 0.1);
   padding-block: 0.125rem;
   padding-inline: 5px 2px;

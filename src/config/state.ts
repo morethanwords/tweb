@@ -138,6 +138,16 @@ export type StateSettings = {
     showInMenu: boolean,
     doNotTranslate: TranslatableLanguageISO[]
   },
+  // * News (@components/news): how it shows its posts, as its settings and the question it asks among them set it. The
+  // * question is asked until it is answered: what it sets is unset until then. What For you leans to is the server's
+  news: {
+    /** posts in other languages shown translated */
+    translate?: boolean,
+    /** what they are translated into: the interface's language while unset */
+    translateTo?: TranslatableLanguageISO,
+    /** the posts shown whole (Expanded View) rather than as compact cells */
+    expanded?: boolean
+  },
   chatContextMenuHintWasShown: boolean,
   // ! DEPRECATED: moved to the accounts' state, which a passcode encrypts (moveAiSendStylesToAccounts reads it)
   aiSendStyles: State['aiSendStyles'],
@@ -532,6 +542,7 @@ export const SETTINGS_INIT: StateSettings = {
     showInMenu: true,
     doNotTranslate: []
   },
+  news: {},
   aiSendStyles: {},
   passcode: {
     enabled: false,

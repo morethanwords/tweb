@@ -1,4 +1,5 @@
 import {createEffect, createMemo, createResource, createSignal, createUniqueId, on, onCleanup, Show} from 'solid-js';
+import useIsAppDocumentVisible from '@hooks/useIsAppDocumentVisible';
 import styles from '@components/pdfViewer/pdfViewer.module.scss';
 import getPdfJailHtml from '@components/pdfViewer/jail';
 import {fetchPdfAsset, fetchPdfViewerCode} from '@components/pdfViewer/assets';
@@ -19,7 +20,7 @@ import noop from '@helpers/noop';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {isImeKeyEvent} from '@helpers/dom/isSendShortcutPressed';
 import appNavigationController from '@components/appNavigationController';
-import {bindActiveWindowListener, getAppWindow, onAppWindowChange, onBeforeAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
+import {onBeforeAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import {toastNew} from '@components/toast';
 import {isFocusWithinOrLost, refocusIfLost} from '@helpers/dom/focusTrap';
 
@@ -66,12 +67,7 @@ export default function createPdfViewer(props: {
 
   let frameElement: HTMLIFrameElement, bodyElement: HTMLDivElement;
 
-  // out of sight too while the app's document is (another browser tab, a minimized window); a shown PiP window keeps it in sight
-  const isAppDocumentShown = () => getAppWindow().document.visibilityState !== 'hidden';
-  const [appDocumentShown, setAppDocumentShown] = createSignal(isAppDocumentShown());
-  const onVisibilityChange = () => setAppDocumentShown(isAppDocumentShown());
-  onCleanup(bindActiveWindowListener((win) => win.document, 'visibilitychange', onVisibilityChange));
-  onCleanup(onAppWindowChange(onVisibilityChange));
+  const appDocumentShown = useIsAppDocumentVisible();
 
   const [live, setLive] = createSignal(false);
   let cancelSuspend: () => void, keyboardWasIn = false, everShown = false;

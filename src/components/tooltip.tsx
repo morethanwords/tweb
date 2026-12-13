@@ -7,6 +7,7 @@ import {Portal} from 'solid-js/web';
 import {IconTsx} from '@components/iconTsx';
 import SetTransition from '@components/singleTransition';
 import tooltipController from '@helpers/tooltipController';
+import {snap} from '@components/chat/bubbleShape';
 
 const KEEP_TOOLTIP = true;
 const tooltipOverlayClickHandler = new OverlayClickHandler(undefined, true);
@@ -85,10 +86,12 @@ export default function showTooltip({
       const minX = Math.min(containerRect.left + paddingX, containerRect.right);
       const maxX = Math.max(containerRect.left, containerRect.right - Math.min(containerRect.width, rect.width) - paddingX);
 
+      // * On the device's pixels (`snap`): the notch meets the plate on a row of pixels of its own. Where both shared one,
+      // * each covering part of it, the two see-through plates would leave a lighter line there between them
       const centerX = elementRect.left + (elementRect.width - rect.width) / 2;
-      const left = clamp(centerX, minX, maxX);
-      if(placement() === 'top') css.top = getTopAbove(rect) - mountTop + 'px';
-      else css.top = elementRect.bottom + verticalOffset - mountTop + 'px';
+      const left = snap(clamp(centerX, minX, maxX));
+      if(placement() === 'top') css.top = snap(getTopAbove(rect)) - mountTop + 'px';
+      else css.top = snap(elementRect.bottom + verticalOffset) - mountTop + 'px';
       css.left = left - mountLeft + 'px';
 
       const notchCenterX = elementRect.left + (elementRect.width - 19) / 2;
