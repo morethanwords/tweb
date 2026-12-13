@@ -2,7 +2,7 @@ import {createSignal, onCleanup} from 'solid-js';
 import type {CommunityPeerRequest} from '@layer';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {i18n, LangPackKey} from '@lib/langPack';
-import {hideToast, toast} from '@components/toast';
+import {hideToast, makeUndoToastContent, toast} from '@components/toast';
 
 type StagedAction = {
   peerId: PeerId,
@@ -19,17 +19,7 @@ function getRequestSuccessKey(reject: boolean): LangPackKey {
 }
 
 function createUndoToast(action: StagedAction, undo: () => void) {
-  const content = document.createElement('span');
-  const undoLink = document.createElement('a');
-  undoLink.href = '#';
-  undoLink.append(i18n('Undo'));
-  undoLink.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    undo();
-  });
-  content.append(i18n(getRequestSuccessKey(action.reject)), ' ', undoLink);
-  return content;
+  return makeUndoToastContent(i18n(getRequestSuccessKey(action.reject)), undo);
 }
 
 export default function createCommunityPendingRequestActions(options: {

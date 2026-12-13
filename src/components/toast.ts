@@ -3,6 +3,7 @@ import OverlayClickHandler from '@helpers/overlayClickHandler';
 import {getOverlayRoot} from '@helpers/appWindow';
 import {FormatterArguments, i18n, LangPackKey} from '@lib/langPack';
 import {hotListen} from '@helpers/hotModule';
+import anchorCallback from '@helpers/dom/anchorCallback';
 
 const toastsContainer = document.createElement('div');
 toastsContainer.classList.add('toasts-container');
@@ -30,6 +31,15 @@ export function hideToast() {
     toastEl.remove();
     timeout = undefined;
   }, 200);
+}
+
+/** A toast's words with Undo after them: a press on Undo is `onUndo`'s, and goes no further. */
+export function makeUndoToastContent(text: string | Node, onUndo: () => void) {
+  const content = document.createElement('span');
+  const undoLink = anchorCallback(() => onUndo());
+  undoLink.append(i18n('Undo'));
+  content.append(text, ' ', undoLink);
+  return content;
 }
 
 export function toast(content: string | Node, onClose?: () => void, duration = 3000) {

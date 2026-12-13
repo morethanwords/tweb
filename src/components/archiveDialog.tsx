@@ -27,6 +27,7 @@ import Badge from './badge';
 import {IconTsx} from './iconTsx';
 import {createStoriesStore, StoriesContextValue} from './stories/store';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import isArchivedDialog from '@appManagers/utils/dialogs/isArchivedDialog';
 
 
 const limit = 10;
@@ -211,7 +212,6 @@ function useArchivedDialogsState() {
   };
 }
 
-const isArchivedDialog = (dialog: Dialog.dialog) => dialog?.folder_id === FOLDER_ID_ARCHIVE;
 const getArchivedDialogIndex = (dialog: Dialog.dialog) => getDialogIndex(dialog, getDialogIndexKey(FOLDER_ID_ARCHIVE));
 
 type UseDialogEventsArgs = {

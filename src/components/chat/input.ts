@@ -52,6 +52,9 @@ import {
 } from '@layer';
 import StickersHelper from '@components/chat/stickersHelper';
 import ChatInputPlate, {CHAT_INPUT_PLATE_SINGLE_CLASS} from '@components/chat/controlPlate';
+import NewsChannelControls from '@components/news/channelControls';
+import {isNewsChannel} from '@components/news/membership';
+import {isNewsAvailable} from '@components/news/access';
 import showSendGiftPopup from '@components/popups/sendGift';
 import ButtonIcon from '@components/buttonIcon';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
@@ -609,6 +612,11 @@ export default class ChatInput {
   private welcomeLimitReached: number;
   private joinBtn: HTMLButtonElement;
   private channelMuteBtn: HTMLButtonElement;
+  // * a channel of News is added to News and to Chats rather than subscribed to, as on iOS
+  private newsControls: NewsChannelControls;
+  // * the chat they stand for: the one the composer was laid out for, not one opening meanwhile, whose press would
+  // * act on a channel not shown
+  private newsControlsPeerId: PeerId;
   private directControlBtn: HTMLButtonElement;
   private giftControlBtn: HTMLButtonElement;
   private controlPlate: HTMLElement;
@@ -1829,6 +1837,13 @@ export default class ChatInput {
     this.joinBtn = this.chat.topbar && makeControlButton('ChannelJoin', true);
     this.channelMuteBtn = makeControlButton('ChatList.Context.Mute');
     this.channelMuteBtn.classList.add('hide');
+    this.newsControls = this.chat.topbar && new NewsChannelControls({
+      getPeerId: () => this.newsControlsPeerId,
+      managers: this.managers,
+      listenerSetter: this.listenerSetter,
+      makeButton: makeControlButton,
+      onChange: () => this.updateNewsControls()
+    });
     this.onlyPremiumBtnText = new I18n.IntlElement({key: 'Chat.Input.PremiumRequiredButton', args: [0, document.createElement('a')]});
     this.onlyPremiumBtn = makeControlButton(this.onlyPremiumBtnText.element);
     const frozenText = document.createElement('span');
@@ -1904,6 +1919,7 @@ export default class ChatInput {
         this.unblockBtn,
         this.joinBtn,
         this.channelMuteBtn,
+        ...(this.newsControls?.buttons ?? []),
         this.onlyPremiumBtn,
         this.frozenBtn,
         this.welcomeLimitPlate,
@@ -1921,6 +1937,19 @@ export default class ChatInput {
   private setChatListeners() {
     this.listenerSetter.add(rootScope)('global_privacy_update', () => {
       this.updateGiftButtonVisibility();
+    });
+
+    // * joined or left, a channel of News says so at once
+    this.listenerSetter.add(rootScope)('chat_update', (chatId) => {
+      const {peerId} = this.chat;
+      if(peerId?.isAnyChat() && peerId.toChatId() === chatId) {
+        this.updateNewsControls();
+      }
+    });
+    // * and as News comes or goes
+    createRoot((dispose) => {
+      this.chat.destroyMiddlewareHelper.onDestroy(dispose);
+      createEffect(on(isNewsAvailable, () => this.chat.peerId?.isAnyChat() && this.updateNewsControls(), {defer: true}));
     });
 
     this.listenerSetter.add(rootScope)('welcome_message_new', (message) => {
@@ -2384,7 +2413,49 @@ export default class ChatInput {
       }
 
       this.channelMuteBtn.replaceChildren(i18n(muted ? 'ChatList.Context.Unmute' : 'ChatList.Context.Mute'));
+      this.newsControls?.setMuted(muted);
     });
+  }
+
+  // * a channel of News, joined or left, added to News or taken out of it, shows what it is in now; a private one
+  // * left is subscribed to again the usual way
+  // * — and News come or gone since (its config, a subscription): a channel's plate offering to subscribe or mute takes
+  // * News's controls, and one with them goes back to subscribing where the channel is left, to muting where it is joined
+  private updateNewsControls() {
+    // * a chat opening has its plate from its layout
+    if(!this.newsControls || this.chat.peerId !== this.newsControlsPeerId) {
+      return;
+    }
+
+    const channel = this.chat.peer as MTChat.channel;
+    const isNews = isNewsAvailable() && isNewsChannel(channel);
+    const wasNews = this.newsControls.shown;
+    if(!wasNews) {
+      const plain = !this.joinBtn.classList.contains('hide') || !this.channelMuteBtn.classList.contains('hide');
+      if(!isNews || !plain || !channel.pFlags.broadcast) return;
+    }
+
+    // * with the keyboard layer, the focus the plate's button had goes on to the one in its place (News's own pass it
+    // * between them themselves)
+    const centre = [this.joinBtn, this.channelMuteBtn, ...this.newsControls.buttons];
+    const hadFocus = Modes.a11y && wasNews !== isNews && centre.includes(this.joinBtn.ownerDocument.activeElement as HTMLElement);
+
+    if(isNews) {
+      this.joinBtn.classList.add('hide');
+      this.channelMuteBtn.classList.add('hide');
+      this.newsControls.update(channel);
+    } else {
+      this.newsControls.update(undefined);
+      const left = !!channel?.pFlags?.left;
+      if(left) this.joinBtn.replaceChildren(i18n('Chat.Subscribe'));
+      this.joinBtn.classList.toggle('hide', !left);
+      this.channelMuteBtn.classList.toggle('hide', left);
+      if(!left) this.updateChannelMuteButton();
+    }
+
+    if(hadFocus) {
+      centre.find((button) => !button.classList.contains('hide'))?.focus();
+    }
   }
 
   public async getNeededFakeContainer(startParam = this.startParam) {
@@ -3179,7 +3250,12 @@ export default class ChatInput {
         const good = !haveSomethingInControl && (showJoin || showMute);
         haveSomethingInControl ||= good;
 
-        this.joinBtn.classList.toggle('hide', !(good && showJoin));
+        // * a channel of News takes the centre with its own: added to News, then to Chats
+        const newsChannel = good && cantPost && isNewsAvailable() && isNewsChannel(channel) ? channel : undefined;
+        this.newsControlsPeerId = peerId;
+        this.newsControls?.update(newsChannel, peerMuted);
+
+        this.joinBtn.classList.toggle('hide', !(good && showJoin) || !!newsChannel);
         if(good && showJoin) {
           const joinKey: LangPackKey = type === 'request' ?
             'ChannelJoinRequest' :
@@ -3187,7 +3263,7 @@ export default class ChatInput {
           this.joinBtn.replaceChildren(i18n(joinKey));
         }
 
-        this.channelMuteBtn.classList.toggle('hide', !(good && showMute));
+        this.channelMuteBtn.classList.toggle('hide', !(good && showMute) || !!newsChannel);
         if(good && showMute) {
           this.channelMuteBtn.replaceChildren(i18n(peerMuted ? 'ChatList.Context.Unmute' : 'ChatList.Context.Mute'));
         }
