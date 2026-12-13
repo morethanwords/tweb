@@ -1,0 +1,599 @@
+@use "sass:string";
+@use "../shared" as *;
+@use "chatVariables" as *;
+
+// * The bubble-free look (`Chat.isBubbleless`: General Settings ▸ Bubble Mode off, and an agent's chat whatever the setting
+// * says), as Telegram for iOS draws it. The chat stands on a plain page instead of its wallpaper. An incoming message is
+// * on the page itself, the full width of the column, its text in line with its author's name, which a run of messages
+// * starts with, the time after it (`isBubblelessIncoming` in `ChatBubbles`); your own messages are plain rounded gray
+// * blocks with no tail. Service lines and dates are plain text; a date that floats over the list has a frosted plate.
+
+// * between two runs of messages, and between the lines of one: iOS lays runs ~24pt apart
+$bubbleless-run-gap: 1.25rem;
+
+// * a button on the page: a light plate with a hairline, a touch lighter under the pointer (a bot's buttons, a post's comments)
+@mixin bubbleless-button-paint {
+  background: var(--bubbleless-button-background);
+  box-shadow: inset 0 0 0 1px var(--bubbleless-button-border);
+
+  @include hover() {
+    background: var(--bubbleless-button-hover-background);
+  }
+}
+$bubbleless-message-gap: .375rem;
+$bubbleless-out-radius: 1.125rem;
+// * your own message's text in its block, as a bubble's (iOS: 11pt at the sides)
+$bubbleless-out-padding-block: .375rem .4375rem;
+$bubbleless-out-padding-inline: .75rem;
+// * the plates over a plain page cast a lighter shadow than over a wallpaper
+$bubbleless-plate-shadow: 0 1px 3px rgba(0, 0, 0, .06), 0 0 0 .5px rgba(0, 0, 0, .04);
+// * name to time (iOS `chatMessageBubblelessHeaderTimeSpacing`)
+$bubbleless-header-time-gap: .375rem;
+// * where an incoming message starts beside the avatars' column (iOS: the avatar's 34pt and 10pt more)
+$bubbleless-avatar-inset: 3.125rem;
+// * the band a highlighted, selected or pressed message stands on (iOS `ChatMessageItemView.layoutRowBands`): this far
+// * past the message's sides (less on a phone, where the column all but reaches the screen's edges) and above and
+// * below it, rounded concentric with an own message's block inside it
+$bubbleless-band-inline: .75rem;
+$bubbleless-band-inline-handhelds: .375rem;
+$bubbleless-band-block: .375rem;
+$bubbleless-band-radius: $bubbleless-out-radius + $bubbleless-band-block;
+// * a reply's, a link preview's and a quote's block: rounder than inside a bubble (iOS
+// * `chatMessageBubblelessInlineBlockCornerRadius`)
+$bubbleless-inline-block-radius: .625rem;
+
+:root {
+  // * the page itself, until a chat draws it (`getBubblelessWallPaper` sets the chat's own then, a theme's own included)
+  --bubbleless-page-color: #f9f9fb;
+  // * your own message: the Neutral theme's gray (`bubblelessOutgoingBubbleColors`: F4F4F4 → EBEBF0)
+  --bubbleless-out-background-color: #ebebf0;
+  // * a bot's button on the page: a light capsule (iOS draws it of glass)
+  --bubbleless-button-background: rgba(255, 255, 255, .9);
+  --bubbleless-button-hover-background: #fff;
+  --bubbleless-button-border: rgba(0, 0, 0, .06);
+  // * a poll's or a checklist's card on the page: an outline alone, a little stronger than a button's, which is filled
+  --bubbleless-card-border: rgba(0, 0, 0, .1);
+}
+
+html.night {
+  --bubbleless-page-color: #141415;
+  --bubbleless-out-background-color: #2f2f2f;
+  --bubbleless-button-background: rgba(255, 255, 255, .07);
+  --bubbleless-button-hover-background: rgba(255, 255, 255, .12);
+  --bubbleless-button-border: rgba(255, 255, 255, .06);
+  --bubbleless-card-border: rgba(255, 255, 255, .1);
+}
+
+// * and a bubble drawn outside a chat in that look, in a column of its own (News's posts: `is-bubbleless-standalone`)
+.chat.is-bubbleless,
+.bubbles-inner.is-bubbleless-standalone {
+  // * the page itself is the chat's background (`getBubblelessWallPaper`)
+
+  // * the band under a selected or pressed message, and under the one a jump lands on: the chat's accent, as on iOS
+  --bubbleless-band-color: rgba(var(--primary-color-rgb), .1);
+  --bubbleless-highlight-band-color: rgba(var(--primary-color-rgb), .12);
+  // * the secondary text on the page (service lines): the chat's, not a bubble's dimmer one for its status (`.bubble`
+  // * takes `--message-status-color` for it), which is too faint on the page at night
+  --bubbleless-secondary-text-color: var(--secondary-text-color);
+
+  // * the colours of your own messages, here rather than on the chat, where a chat theme sets its own inline
+  .bubbles {
+    --message-out-background-color: var(--bubbleless-out-background-color);
+    --light-message-out-background-color: rgba(var(--primary-color-rgb), .08);
+    --light-filled-message-out-background-color: var(--bubbleless-out-background-color);
+    --dark-message-out-background-color: var(--bubbleless-out-background-color);
+    --message-out-primary-color: var(--primary-color);
+    --message-out-primary-color-rgb: var(--primary-color-rgb);
+    --light-message-out-primary-color: rgba(var(--primary-color-rgb), .08);
+    --light-filled-message-out-primary-color: rgba(var(--primary-color-rgb), .12);
+    // * a glyph on the accent (a voice message's play button, a chosen poll answer's check): white, as an incoming one's
+    --message-out-icon-text-color: #fff;
+    --message-out-time-color: var(--secondary-text-color);
+    --message-out-status-color: var(--primary-color);
+    --message-out-peer-border-background: var(--primary-color);
+    --message-out-selection-background-color: rgba(var(--primary-color-rgb), .2);
+    --message-out-reaction-tag-dot-color: var(--primary-color);
+    // * a gray block has no gradient of the theme's: none drawn, and none read for what takes its colours (a sent
+    // * message's flight, a piece held as a message moves: `readOutgoingMessageGradient`, the chat's frame being this),
+    // * nor its one colour for a widget's block (`.widget-message`), nor its see-through tint for a reaction
+    @include message-out-gradient-none;
+    --message-out-gradient-solid-color: initial;
+    --message-out-gradient-light-primary-color: initial;
+    --message-out-gradient-under: var(--bubbleless-out-background-color);
+    --message-out-gradient-content-background: var(--bubbleless-out-background-color);
+  }
+
+  .bubbles-gradient {
+    display: none;
+  }
+
+  // * the header, the composer and the corner buttons over the page
+  .topbar {
+    --topbar-box-shadow: #{$bubbleless-plate-shadow};
+  }
+
+  .chat-input-wrapper {
+    box-shadow: $bubbleless-plate-shadow;
+  }
+
+  .chat-secondary-button {
+    box-shadow: $bubbleless-plate-shadow !important;
+  }
+
+  // * the avatar leads its run of messages, beside the author's name, and stays in sight under the header as the run
+  // * scrolls (iOS: centred on the name and the first line, sticky under the navigation bar)
+  .bubbles-group-avatar-container {
+    flex-direction: column;
+
+    // * the room a bubble's avatar keeps under it for the last message's buttons, to stand above them: here it would
+    // * stand above the avatar and push it away from the name
+    &.avatar-for-reply-markup::before {
+      content: none;
+    }
+  }
+
+  // * a run that starts under the unread line: its avatar beside its author, under the line too
+  .bubbles-group:has(> .bubble.is-group-first.is-first-unread) > .bubbles-group-avatar-container {
+    padding-top: calc(#{$bubble-unread-line-height} + #{$bubble-overflow-big});
+  }
+
+  .bubbles-group-avatar {
+    top: calc(var(--chat-padding-top) + .25rem);
+  }
+
+  // * with no bubble's tail in between, the avatar keeps a little more room from what it heads (iOS: 10pt); a guest
+  // * chat's message has its bot's avatar in a private chat too
+  .bubbles-inner.is-chat,
+  .bubbles-inner.with-message-avatars,
+  .bubble.is-guest-chat {
+    --bubbleless-avatar-inset: #{$bubbleless-avatar-inset};
+  }
+
+  // * a selection moves incoming messages aside for its checkmarks (`_chat.scss`), but one it cannot take
+  .bubbles.is-selecting.forwards {
+    --bubbleless-selection-shift: #{$bubble-selection-shift};
+
+    .bubble.selection-group-incompatible {
+      --bubbleless-selection-shift: 0px;
+    }
+  }
+
+  .bubble-tail {
+    display: none !important;
+  }
+
+  // * a run of messages starts a little apart from the one before it
+  .bubble.is-group-last {
+    margin-bottom: $bubbleless-run-gap;
+  }
+
+  .bubble:not(.is-group-last) {
+    margin-bottom: $bubbleless-message-gap;
+  }
+
+  // * your own message: a rounded gray block without a tail or a shadow, the end of a run too (a bubble squares the
+  // * corner its tail grows from with `!important`, and so does one with buttons under it)
+  .bubble.is-out {
+    @include bubble-corners-of($bubbleless-out-radius, $important: true);
+
+    .bubble-content {
+      box-shadow: none;
+    }
+
+    // * and a picture with no caption, whose corner by a bubble's tail is rounded less
+    &.has-plain-media-tail .attachment {
+      border-end-end-radius: $bubbleless-out-radius;
+    }
+
+    .message {
+      color: var(--primary-text-color);
+    }
+
+    // * a text's block: its words a little further from the rounded edge than in a bubble (not media, which fill it),
+    // * and a quote of what it answers in line with them
+    &:not(.just-media) > .bubble-content-wrapper > .bubble-content > .message {
+      margin-block: $bubbleless-out-padding-block;
+      margin-inline: $bubbleless-out-padding-inline;
+    }
+
+    .reply {
+      margin-inline: $bubbleless-out-padding-inline;
+    }
+  }
+
+  // * an incoming message: on the page itself, which what a bubble paints in its own colour takes instead
+  // * (`getBubblelessWallPaper`)
+  .bubble.is-in:not(.service) {
+    --max-width: 100%;
+    --message-background-color: var(--bubbleless-page-color);
+
+    .bubble-content {
+      background-color: transparent;
+      box-shadow: none;
+    }
+
+    // * a picture does not set the message's width, as a bubble around it would: its caption may run wider (iOS)
+    &.photo,
+    &.video {
+      .bubble-content {
+        width: auto;
+      }
+    }
+
+    .bubble-content-background {
+      display: none;
+    }
+
+    // * a picture or a video on the page is rounded all round: there is no bubble's edge or tail to square it off against
+    // * beside a name, a caption or the end of a run
+    .bubble-content > .attachment {
+      @include bubble-corners-big;
+    }
+
+    .message,
+    .name,
+    .reply,
+    .bubble-name-chip-container,
+    .ephemeral-badge-container {
+      margin-inline: 0;
+    }
+
+    .message {
+      padding-inline: 0;
+    }
+
+    // * name and time in one line, where a run starts; the rest of the run keeps its name hidden, as a bubble does
+    // * (`.bubble:not(.is-group-first) .name`), and so its time, which iOS keeps in the run's header alone
+    &.is-group-first,
+    &.forwarded,
+    &.must-have-name,
+    &.has-header-marker {
+      .name {
+        display: flex;
+      }
+    }
+
+    // * a forward's "Forwarded from" puts its source on a line of its own, and the time follows the source in its line
+    &.forwarded .name {
+      display: flow-root;
+
+      .bubble-name-time {
+        margin-inline-start: $bubbleless-header-time-gap;
+      }
+    }
+
+    .name {
+      align-items: baseline;
+      gap: $bubbleless-header-time-gap;
+      margin-top: 0;
+      margin-bottom: .125rem;
+
+      > .peer-title {
+        flex: 0 1 auto;
+        min-width: 0;
+        @include text-overflow();
+      }
+
+      > .title-flex {
+        flex: 0 1 auto;
+        min-width: 0;
+      }
+    }
+
+    // * a sticker's or a round video's header: over it on the page, as a text's, not on the plate a bubble's chat puts
+    // * beside it (`isBubblelessIncoming` in `ChatBubbles`)
+    &.just-media > .bubble-content-wrapper > .name {
+      color: rgb(var(--peer-color-rgb, var(--primary-color-rgb))) !important;
+      padding: 0;
+      margin-bottom: .25rem;
+      line-height: calc(var(--messages-secondary-text-size) + .25rem);
+
+      .bubble-name-rank {
+        display: inline;
+      }
+    }
+
+    // * the time is in the header: a message shows none of its own, nor its widget's network marker or its effect, which
+    // * the header carries on every message that has one (`has-header-marker`). Its own stays where it stands, unseen
+    // * and of no size, for a channel's post to be read once its end is seen, as with bubbles
+    .time {
+      position: absolute;
+      width: 0;
+      height: 0;
+      padding: 0;
+      margin: 0;
+      overflow: hidden;
+      visibility: hidden;
+
+      // * its contents too, which a bubble shows through a hidden time: clipped, they would still be read out, after
+      // * the header's
+      .time-inner {
+        visibility: hidden;
+      }
+    }
+
+    &.is-group-first .reply {
+      margin-top: .25rem;
+    }
+  }
+
+  // * a bot's name heads its messages in the colour of their text, as on iOS (`isBubblelessBotAuthor`)
+  .bubble.is-in .name.is-bot-author {
+    --peer-color-rgb: var(--primary-text-color-rgb);
+    color: var(--primary-text-color);
+
+    .peer-title {
+      color: inherit;
+    }
+  }
+
+  // * in the colour of the time it stands for, a bubble's corner's
+  .bubble-name-time {
+    flex: 0 0 auto;
+    color: var(--message-time-color);
+    font-weight: var(--font-weight-normal);
+    font-size: var(--messages-time-text-size);
+    white-space: nowrap;
+  }
+
+  // * a forward inside a run names its source, but the time is the run's header's alone (iOS); a widget's network
+  // * marker and an effect are their own message's, and keep the header's time with them
+  .bubble:not(.is-group-first):not(.has-header-marker) .bubble-name-time {
+    display: none;
+  }
+
+  .bubble-name-time .time-widget-network {
+    margin-inline-start: .25rem;
+    font-size: 1rem;
+    vertical-align: -.1875rem;
+  }
+
+  // * after the time, as in a bubble's corner, where a click plays it again
+  .bubble-name-time .time-effect {
+    display: inline-block;
+    margin-inline: .25rem 0;
+    vertical-align: -.0625rem;
+    cursor: pointer;
+  }
+
+  // * the eye and the count each apart from the time, in the interface's order: right to left the two numbers would
+  // * run together into one
+  .bubble-name-views-icon,
+  .bubble-name-time .post-views {
+    unicode-bidi: isolate;
+  }
+
+  // * a post's views after its time (iOS: 8pt after the time, the count 2pt after the eye)
+  .bubble-name-views-icon {
+    margin-inline: .5rem .125rem;
+    font-size: 1rem;
+    vertical-align: -.25rem;
+  }
+
+  // * a bot's buttons: capsules titled in the text's colour (iOS); a coloured one (`reply-markup-button-bg`) keeps its
+  // * colour. The mark of a link or a payment sits in the middle of the capsule's end, where a bubble's square corner
+  // * would have it: the capsule's round end has no corner (iOS `centersTypeIcon`)
+  .reply-markup-button {
+    border-radius: 1.25rem !important;
+
+    // * the room from the capsule's ends, and a button with a mark room for it at both ends for the title to stay in the
+    // * middle, is the title's own, not the button's: a row of many buttons shares its width out as a bubble's does,
+    // * however narrow, rather than pushing the row's last out of sight. The title is one line, cut with an ellipsis
+    // * inside that room, clear of the mark
+    &-text {
+      min-width: 0;
+      padding-inline: .75rem;
+      @include text-overflow();
+    }
+
+    // * In a button too narrow for that room and a few letters (iOS: 44pt at least) the room gives way, out over the
+    // * button's edges, the title staying in the middle, and the mark goes (past the button's end, which clips it): the
+    // * title is what says what the button does. Both by the button's width, which a margin and an inset of a share of
+    // * it follow with no query: neither counts while the message takes its width from what it holds
+    &:has(> .reply-markup-button-icon) > .reply-markup-button-text {
+      padding-inline: 1.75rem;
+      margin-inline: min(0px, (100% - 2.75rem) * .5 - 1.75rem);
+    }
+
+    &:not(.reply-markup-button-bg) {
+      color: var(--primary-text-color) !important;
+      @include bubbleless-button-paint;
+    }
+
+    &-icon {
+      top: 0;
+      bottom: 0;
+      height: 1em;
+      margin-block: auto;
+      line-height: 1;
+      // * .625rem in a button as wide as the title's room at both ends and a few letters (6.25rem), out of it below
+      inset-inline-end: min(.625rem, (100% - 6.25rem) * 1000);
+    }
+  }
+
+  // * a post's comments and a reply's "View in chat": a button of its own under the message, as a bot's are, not the
+  // * last row of a bubble that is not there (iOS: the reply count pill)
+  .bubble.is-in:not(.service) .replies-footer {
+    width: fit-content;
+    max-width: 100%;
+    min-width: 0;
+    height: 2.5rem;
+    margin-top: .5rem;
+    padding-inline: .5rem .875rem;
+    gap: .5rem;
+    border-top: none;
+    border-radius: 1.25rem;
+    @include bubbleless-button-paint;
+
+    .replies-footer-icon-comments {
+      margin-inline: .125rem 0;
+    }
+
+    .replies-footer-text {
+      margin-inline-start: 0;
+    }
+
+    // * the arrow points into the chat from a row; on a button the button says it
+    .replies-footer-icon-next {
+      display: none;
+    }
+  }
+
+  // * a reply's, a link preview's and a quote's block
+  .quote-like {
+    --border-radius: #{$bubbleless-inline-block-radius};
+  }
+
+  // * a poll and a checklist stand on a card of their own under the header, their reactions under it: a bubble's
+  // * outline with no fill, the content laid out in it as in a bubble (iOS `chatMessageIsBubblelessCard`)
+  .bubble.is-in.poll-message,
+  .bubble.is-in.checklist-message {
+    > .bubble-content-wrapper > .bubble-content > .name {
+      margin-bottom: .5rem;
+    }
+
+    .poll-message-content,
+    .checklist-content {
+      border-radius: $bubble-border-radius-big;
+      box-shadow: inset 0 0 0 1px var(--bubbleless-card-border);
+    }
+
+    // * a poll keeps a bubble's insets of its own, a checklist takes a message's
+    .checklist-content {
+      padding: .375rem $message-padding-horizontal $message-padding-bottom;
+    }
+
+    .poll-message-content ~ .reactions,
+    .checklist-content ~ .reactions {
+      margin-top: .5rem;
+    }
+  }
+
+  // * a highlighted, selected or pressed message stands on a soft rounded band a little past its edges, not on a
+  // * stripe across the whole chat; selected neighbours join into one band, squared off where they meet and closing
+  // * the gap between them (`ChatSelection.updateBandJoins`)
+  .bubble.is-highlighted,
+  .bubble.is-selected,
+  .bubble.is-active {
+    &:after {
+      // * both sides alike, whatever the direction
+      left: calc(#{$bubbleless-band-inline} * -1);
+      right: calc(#{$bubbleless-band-inline} * -1);
+      width: auto;
+      transform: none;
+      top: calc(#{$bubbleless-band-block} * -1);
+      bottom: calc(#{$bubbleless-band-block} * -1);
+      border-radius: $bubbleless-band-radius;
+
+      @include respond-to(handhelds) {
+        left: calc(#{$bubbleless-band-inline-handhelds} * -1);
+        right: calc(#{$bubbleless-band-inline-handhelds} * -1);
+      }
+    }
+  }
+
+  .bubble.is-selected,
+  .bubble.is-active {
+    &:after {
+      background-color: var(--bubbleless-band-color);
+    }
+  }
+
+  .bubble.is-highlighted:after {
+    background-color: var(--bubbleless-highlight-band-color);
+  }
+
+  .bubble.is-selected.is-band-joined-above:after {
+    top: 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+
+  .bubble.is-selected.is-band-joined-below:after {
+    bottom: calc(#{$bubbleless-message-gap} * -1);
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .bubble.is-selected.is-band-joined-below.is-group-last:after {
+    bottom: calc(#{$bubbleless-run-gap} * -1);
+  }
+
+  // * under the unread line a message starts with
+  .bubble.is-first-unread:after {
+    top: calc(#{$bubble-unread-line-height} + #{$bubble-overflow-big} - #{$bubbleless-band-block});
+  }
+
+  // * the checkmark of a message being selected stands at its start, not at its last line (a post can be taller than
+  // * the screen): beside a run's first message between the author's name and the first line, as the avatar does,
+  // * beside the first line otherwise, and an own message's in its block (iOS `chatMessageBubblelessLeadCenterY`)
+  .bubble > .bubble-select-checkbox {
+    top: 0;
+    bottom: auto;
+  }
+
+  .bubble.is-in.is-group-first:not(.hide-name) > .bubble-select-checkbox {
+    top: .5625rem;
+  }
+
+  .bubble.is-out > .bubble-select-checkbox {
+    top: .3125rem;
+  }
+
+  // * and under the unread line a message starts with, as its band is
+  .bubble.is-first-unread > .bubble-select-checkbox {
+    margin-top: calc(#{$bubble-unread-line-height} + #{$bubble-overflow-big});
+  }
+
+  // * service lines and dates: plain text on the page
+  .bubble.service:not(.is-sticky) .service-msg {
+    --link-plate-color: rgba(var(--primary-text-color-rgb, 0, 0, 0), .08);
+    color: var(--bubbleless-secondary-text-color);
+    background-color: transparent;
+
+    a {
+      color: inherit;
+    }
+  }
+
+  // * a date floating over the list: on a frosted plate
+  .bubble.service.is-date.is-sticky .service-msg {
+    color: var(--primary-text-color);
+    background-color: rgba(var(--surface-color-rgb, 255, 255, 255), .72);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .04), inset 0 0 0 .5px rgba(0, 0, 0, .05);
+    backdrop-filter: blur(1rem) saturate(1.6);
+    -webkit-backdrop-filter: blur(1rem) saturate(1.6);
+  }
+
+  html.night & .bubble.service.is-date.is-sticky .service-msg {
+    box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .08);
+  }
+}
+
+// * the width an incoming message may take on the page, in a chat: News sizes its posts to its card itself
+// * (`news.module.scss`)
+.chat.is-bubbleless .bubble.is-in:not(.service) {
+  // * a phone's width too, where every bubble keeps room for the other side's (`--message-handhelds-margin`, important);
+  // * a post keeps room for the share button beside it, and a round video for its comments and its transcription
+  // * beside them (`.with-beside-replies`)
+  &:not(.is-sponsored) {
+    @include respond-to(handhelds) {
+      --max-width: 100% !important;
+    }
+
+    &.with-beside-button {
+      --max-width: calc(100% - var(--message-beside-button-margin) * -1) !important;
+    }
+
+    &.with-beside-replies {
+      --max-width: calc(100% - (var(--message-beside-button-margin) - var(--message-beside-button-size) - .25rem) * -1) !important;
+    }
+  }
+
+  // * the avatars' column and the room a selection moves the message aside by are no part of the width it may take:
+  // * a message as wide as the column (a long line, a link's preview on a phone) would run past the column's end
+  > .bubble-content-wrapper {
+    margin-inline-start: var(--bubbleless-avatar-inset, 0px);
+    max-width: string.unquote('min(var(--max-content-width, 100%), var(--max-width) - var(--bubbleless-avatar-inset, 0px) - var(--bubbleless-selection-shift, 0px))');
+  }
+}

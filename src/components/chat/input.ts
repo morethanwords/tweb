@@ -178,6 +178,8 @@ import showTooltip from '@components/tooltip';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import {Accessor, createComponent, createEffect, createRoot, createSignal, on, Setter} from 'solid-js';
 import {unwrapSolidElement, wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
+import {AGENT_COMPOSER_TOOLBAR_HEIGHT, AgentModelChip, attachAgentModelMenu} from '@components/chat/agent/agentComposer';
+import {AGENT_API_AVAILABLE} from '@components/chat/agent/agentChat';
 import SelectedEffect from '@components/chat/selectedEffect';
 import windowSize from '@helpers/windowSize';
 import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
@@ -202,6 +204,7 @@ import appDownloadManager, {DownloadBlob} from '@lib/appDownloadManager';
 import {canEditMessageMediaWithEditor, getEditMediaLangKey, getOpenMediaPayload, getSourceSize} from './editMessageMedia';
 import pause from '@helpers/schedulers/pause';
 import {Middleware, getMiddleware, MiddlewareHelper} from '@helpers/middleware';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {createAutoDeleteIcon} from '@components/autoDeleteIcon';
 import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
 import {LocalTextWithEntities, LocalTextWithOptionalEntities} from '@types';
@@ -443,6 +446,11 @@ export default class ChatInput {
   private replyKeyboard: ReplyKeyboard;
 
   public attachMenu: InstanceType<typeof AttachMenuButton>;
+  /** The agent composer is shown: an agent's chat (`updateAgentComposer`) */
+  private isAgentComposer: boolean;
+  /** The agent composer's chip (`updateAgentComposer`), made with the first agent's chat this input shows */
+  private agentModelChip: HTMLElement;
+  private agentPeerId = createSignal<PeerId>(NULL_PEER_ID);
   private attachMenuButtons: ChatInputAttachMenuButton[];
 
   public btnSuggestPost: HTMLElement;
@@ -3151,6 +3159,7 @@ export default class ChatInput {
       this.stopAiSendStyle?.();
       this.aiStyledContent = undefined;
       this.setAiSendStyleKey(this.getChatAiSendStyleKey());
+      this.updateAgentComposer();
 
       let haveSomethingInControl = false;
       if(this.chat && this.frozenBtn) {
@@ -3540,6 +3549,11 @@ export default class ChatInput {
       }
 
       yieldsToKeyboard = true;
+    } else if(this.chat.isAgent && !this.chat.starsAmount) {
+      // * "Ask Agent anything", as the agent composer on iOS asks
+      key = 'AgentChat.Placeholder';
+      args = [await wrapPeerTitle({peerId, onlyFirstName: true})];
+      yieldsToKeyboard = true;
     } else if(this.chat.starsAmount) {
       key = 'PaidMessages.MessageForStars';
       const starsElement = document.createElement('span');
@@ -3679,10 +3693,70 @@ export default class ChatInput {
     return draftRestored;
   }
 
+  /**
+   * An agent's chat (`Chat.isAgent`) asks its question in the agent composer, as Telegram for iOS does: the text on top
+   * and a row under it with the attachment button, the chip of the model and the effort (`AgentModelChip`) and, at its
+   * end, the emoji and the send buttons. The chip is made once and moved between the agents' chats
+   */
+  private updateAgentComposer() {
+    const isAgent = !!this.chat?.isAgent && !this.excludeParts.attachMenu && !!this.attachMenu;
+    const wasAgent = !!this.isAgentComposer;
+    this.isAgentComposer = isAgent;
+    this.chatInput?.classList.toggle('is-agent-composer', isAgent);
+    // * no model to pick while the client has no agent API (`AGENT_API_AVAILABLE`): the row keeps its other controls
+    const withChip = isAgent && AGENT_API_AVAILABLE;
+    this.chatInput?.classList.toggle('has-agent-chip', withChip);
+    if(!withChip) {
+      this.agentModelChip?.remove();
+      if(isAgent !== wasAgent) {
+        this.notifyChatInputHeight();
+      }
+
+      return;
+    }
+
+    this.agentPeerId[1](this.chat.peerId);
+    if(!this.agentModelChip) {
+      const middleware = this.chat.destroyMiddlewareHelper.get();
+      createRoot((dispose) => {
+        middleware.onDestroy(dispose);
+        this.agentModelChip = unwrapSolidElement(AgentModelChip({peerId: this.agentPeerId[0], account: getManagersSession(this.managers).accountNumber})) as HTMLElement;
+      });
+
+      attachAgentModelMenu({
+        chip: this.agentModelChip,
+        peerId: this.agentPeerId[0],
+        account: getManagersSession(this.managers).accountNumber,
+        middleware,
+        onConnect: () => this.openAgentConnect()
+      });
+    }
+
+    if(this.agentModelChip.previousElementSibling !== this.attachMenu) {
+      this.attachMenu.after(this.agentModelChip);
+    }
+
+    this.notifyChatInputHeight();
+  }
+
+  private openAgentConnect() {
+    // * the chat it was asked in, of the account it was asked on: gone by the time the popup's code is in (another
+    // * chat, an account switch), it is not opened over what the tab shows then
+    const peerId = this.chat.peerId;
+    const session = getManagersSession(this.managers);
+    const middleware = this.getMiddleware();
+    import('@components/popups/agentConnect').then(({default: showAgentConnectPopup}) => {
+      if(!middleware() || isSessionLeaving(session)) return;
+      showAgentConnectPopup({peerId, account: session.accountNumber});
+    });
+  }
+
   private notifyChatInputHeight() {
     const baseHeight = CHAT_INPUT_BASE_HEIGHT;
     const helperPx = this.helperVisible ? 48 : 0;
-    const collapsedHeight = Math.max(baseHeight, this.messageInputNaturalHeight + 8) + helperPx;
+    // * an agent's composer has its controls in a row of their own under the text (`updateAgentComposer`)
+    const agentToolbarPx = this.isAgentComposer ? AGENT_COMPOSER_TOOLBAR_HEIGHT : 0;
+    const collapsedHeight = Math.max(baseHeight, this.messageInputNaturalHeight + 8) + helperPx + agentToolbarPx;
     this.chatInput?.style.setProperty('--message-input-collapsed-height', `${collapsedHeight}px`);
     this.chat.updateChatInputHeight(collapsedHeight - baseHeight);
   }

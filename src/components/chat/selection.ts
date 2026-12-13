@@ -1,4 +1,5 @@
 import type {MessagesStorageKey} from '@appManagers/appMessagesManager';
+import throttleWith from '@helpers/schedulers/throttleWith';
 import type ChatBubbles from '@components/chat/bubbles';
 import type ChatInput from '@components/chat/input';
 import type Chat from '@components/chat/chat';
@@ -843,6 +844,9 @@ export default class ChatSelection extends AppSelection {
   // Plate listeners must be released when selection ends because the shared listener setter lives until peer change.
   private containerListenerSetter: ListenerSetter;
 
+  // * bubble-free: the selected messages' bands are joined up at the end of the task (`scheduleBandJoins`)
+  private runBandJoins = throttleWith(queueMicrotask, () => this.updateBandJoins());
+
   public get isReportSelection() {
     return !!this.reportSelectionData;
   }
@@ -957,18 +961,26 @@ export default class ChatSelection extends AppSelection {
     }
 
     if(ret && toggleCheckboxes) {
-      const history = this.bubbles.getRenderedHistory('asc');
-      for(const fullMid of history) {
-        if(this.bubbles.skippedMids.has(fullMid)) {
-          continue;
-        }
-
-        const bubble = this.bubbles.getBubble(fullMid);
+      for(const bubble of this.renderedBubbles()) {
         this.toggleElementCheckbox(bubble, this.isSelecting);
       }
     }
 
     return ret;
+  }
+
+  /** The rendered messages' bubbles, oldest first: an album's once for each of its items */
+  private *renderedBubbles() {
+    for(const fullMid of this.bubbles.getRenderedHistory('asc')) {
+      if(this.bubbles.skippedMids.has(fullMid)) {
+        continue;
+      }
+
+      const bubble = this.bubbles.getBubble(fullMid);
+      if(bubble) {
+        yield bubble;
+      }
+    }
   }
 
   public toggleElementCheckbox(bubble: HTMLElement, show: boolean) {
@@ -980,9 +992,56 @@ export default class ChatSelection extends AppSelection {
       if(isGrouped) {
         this.bubbles.getBubbleGroupedItems(bubble).forEach((item) => this.toggleElementCheckbox(item, show));
       }
+
+      // * a message rendered while selecting can come in selected
+      this.scheduleBandJoins();
     }
 
     return ret;
+  }
+
+  protected toggleElementSelected(element: HTMLElement, isSelected: boolean) {
+    super.toggleElementSelected(element, isSelected);
+    this.scheduleBandJoins();
+  }
+
+  /**
+   * Without bubbles a selected message stands on a band, and selected neighbours stand on one: each marks the side its
+   * band meets the next one's (`is-band-joined-above` / `-below`), which squares it off and closes the gap between
+   * them (iOS `ChatHistoryListNode.updateSelectionBandJoins`). Worked out once for every change in a task, from the
+   * marks the selection sets — not from `is-selected` alone, which stays on a message while its band fades out
+   */
+  private scheduleBandJoins() {
+    if(!this.chat.isBubbleless) {
+      return;
+    }
+
+    this.runBandJoins();
+  }
+
+  private updateBandJoins() {
+    const isSelected = (bubble: HTMLElement) => this.isSelecting &&
+      bubble.classList.contains('is-selected') &&
+      !bubble.classList.contains('backwards');
+
+    let previous: HTMLElement, previousSelected = false;
+    for(const bubble of this.renderedBubbles()) {
+      // * an album's items are one message here
+      if(bubble === previous) {
+        continue;
+      }
+
+      const selected = isSelected(bubble);
+      // * never across a date between them
+      const joins = selected && previousSelected &&
+        previous.closest('.bubbles-date-group') === bubble.closest('.bubbles-date-group');
+      previous?.classList.toggle('is-band-joined-below', joins);
+      bubble.classList.toggle('is-band-joined-above', joins);
+      previous = bubble;
+      previousSelected = selected;
+    }
+
+    previous?.classList.remove('is-band-joined-below');
   }
 
   public toggleByElement = (bubble: HTMLElement, selected?: boolean): Promise<void> => {
@@ -1085,6 +1144,8 @@ export default class ChatSelection extends AppSelection {
       // * welcome messages are templates, not the chat's messages: there is nothing to forward, and
       // * the few there are get edited and deleted one by one from their menu
       this.chat.type !== ChatType.Welcome &&
+      // * nor News's posts: its drawing chat has no selection to show (a widget's hold would start one unseen)
+      this.chat.type !== ChatType.News &&
       // * a report is about what someone posted, and a service message is not that — tdesktop
       // * rules them out of the choose-messages flow too (HistoryItem::suggestReport)
       !(this.isReportSelection && bubble.classList.contains('service')) &&
@@ -1105,17 +1166,7 @@ export default class ChatSelection extends AppSelection {
     const isEphemeral = getMessageSelectionGroup(this.selectedMids);
 
     const groups = new Map<HTMLElement, boolean>();
-    const history = this.bubbles.getRenderedHistory('asc');
-    for(const fullMid of history) {
-      if(this.bubbles.skippedMids.has(fullMid)) {
-        continue;
-      }
-
-      const bubble = this.bubbles.getBubble(fullMid);
-      if(!bubble) {
-        continue;
-      }
-
+    for(const bubble of this.renderedBubbles()) {
       const isCompatible = isEphemeral === undefined ||
         isEphemeral === bubble.classList.contains('is-ephemeral');
       bubble.classList.toggle('selection-group-incompatible', !isCompatible);

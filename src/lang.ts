@@ -5651,6 +5651,15 @@ const lang = {
   'Text.CopyLabel_Id': 'Copy ID',
   'GeneralSettings.BigEmoji': 'Large Emoji',
   'GeneralSettings.EmojiPrediction': 'Suggest Emoji',
+  'AgentChat.Placeholder': 'Ask %1$s anything',
+  'AgentChat.ConnectModel': 'Connect Model',
+  'AgentChat.ChooseModel': 'Model and effort',
+  'AgentChat.Effort': 'Effort',
+  'AgentChat.Effort.Low': 'Low',
+  'AgentChat.Effort.Medium': 'Medium',
+  'AgentChat.Effort.High': 'High',
+  'AgentChat.Effort.ExtraHigh': 'Extra High',
+  'AgentChat.Effort.Max': 'Max',
   'GeneralSettings.IncreaseContrast': 'Increase Contrast',
   'GeneralSettings.IncreaseContrastInfo': 'Make text and buttons easier to see.',
   'GeneralSettings.IncreaseContrast.SearchKeywords': 'accessibility, a11y, high contrast, readability, colors',
@@ -6960,6 +6969,9 @@ const lang = {
   'Experimental.Interface': 'Interface',
   'Experimental.ShowPeerIds': 'Show Peer IDs',
   'Experimental.ShowPeerIds.Subtitle': 'The ID and data center of users, bots, groups and channels, in their profiles',
+  'Experimental.BubbleMode': 'Bubble Mode',
+  'Experimental.BubbleMode.Subtitle': 'Off: every chat without bubbles, on a plain page, as chats with AI agents are',
+  'Experimental.BubbleMode.SearchKeywords': 'bubbles, bubble-free, bubbleless, message style, chat look, layout',
   'Experimental.RTL': 'Right-to-Left Layout',
   'Experimental.RTL.Subtitle': 'Lays the app out right to left in any language',
   'Experimental.InstantChatList': 'Instant Chat List',
@@ -7013,7 +7025,19 @@ const lang = {
   'Experimental.Restart.ThisTab': 'The changes apply after this tab reloads.',
   'UnsavedChangesDescription.Experimental': 'Some settings you have changed apply only after a restart. Restart now?',
 
-  'Apply': 'Apply'
+  'Apply': 'Apply',
+
+  'AgentConnect.Title': 'Connect API Key',
+  'AgentConnect.ProviderHeader': 'Provider',
+  'AgentConnect.ProviderInfo': 'Select the AI provider you have an account with.',
+  'AgentConnect.ManyModels': 'Hundreds of models',
+  'AgentConnect.KeyTitle': 'API Key',
+  'AgentConnect.KeyInvalid': 'Invalid API Key',
+  'AgentConnect.KeyPlaceholder': 'Paste your %1$s API key',
+  'AgentConnect.KeyInfo': 'Get your API key or API token in your [AI provider\'s settings]().',
+  'AgentConnect.Connect': 'Connect %1$s',
+  'AgentConnect.Connecting': 'Connecting…',
+  'AgentConnect.Connected': '%1$s connected!'
 };
 
 export default lang;

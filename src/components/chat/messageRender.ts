@@ -273,20 +273,19 @@ function isSameReplySource(shown: ReplySource, source: ReplySource) {
 }
 
 export namespace MessageRender {
-  export const setTime = (options: {
-    chat: Chat,
+  /**
+   * What a message's time is: in Saved Messages a forward's own date, with its day; the time it was edited in place of
+   * the one it was sent, where the app config puts that first. The time in a message's corner (`setTime`), and in a
+   * bubble-free message's header (`ChatBubbles`)
+   */
+  export const getTimeParts = (options: {
     chatType: ChatType,
     message: Message.message | Message.messageService,
-    groupedMessagesCount?: number,
-    reactionsMessage?: Message.message | Message.messageService,
-    isOut: boolean,
-    middleware: Middleware,
-    loadPromises?: Promise<any>[]
+    isOut: boolean
   }) => {
-    const {chatType, message, groupedMessagesCount} = options;
+    const {chatType, message} = options;
     const isMessage = !('action' in message);
     const includeDate = message.peerId === rootScope.myId && (!options.isOut);
-    const args: (HTMLElement | string)[] = [];
 
     let timestamp = message.date;
     if(includeDate && isMessage && message.fwd_from) {
@@ -294,10 +293,6 @@ export namespace MessageRender {
       timestamp = fwdTime || timestamp;
     }
     const date = new Date(timestamp * 1000);
-
-    let editedSpan: HTMLElement,
-      importedSpan: HTMLElement,
-      effectSpan: HTMLElement;
 
     const fwdFrom = isMessage && message.fwd_from;
 
@@ -309,9 +304,79 @@ export namespace MessageRender {
       !(message as Message.message).pFlags.edit_hide &&
       !(includeDate && !!fwdFrom);
 
-    const time: HTMLElement = editedPrimary ?
+    return {includeDate, date, fwdFrom, editDate, editedPrimary};
+  };
+
+  /** A message's effect, beside its time: a click plays it again (`fireMessageEffectByBubble`) */
+  export const makeTimeEffect = (docId: DocId, middleware: Middleware, loadPromises?: Promise<any>[]) => {
+    return makeEffect({docId, middleware, loadPromises});
+  };
+
+  /** The time itself, of `getTimeParts` */
+  export const makeTimeOf =({date, includeDate, editDate, editedPrimary}: ReturnType<typeof getTimeParts>) => {
+    return editedPrimary ?
       makeEditedTime(date, new Date(editDate * 1000)) :
       makeTime(date, includeDate);
+  };
+
+  /** A post's view count, kept up by `messages_views` (`ChatBubbles`) wherever the bubble shows it */
+  export const makePostViews = (views: number) => {
+    const postViewsSpan = document.createElement('span');
+    postViewsSpan.classList.add('post-views');
+    postViewsSpan.textContent = formatNumber(views, 1);
+    return postViewsSpan;
+  };
+
+  /**
+   * The network marker (docs/integration.md): a tap on this widget may send data to the bot's server; a message that is
+   * not of the chat's history asks nothing (bubbles.ts). It explains itself on a tap (`ChatBubbles`) and on hover. In
+   * the time's corner, and in a bubble-free message's header, which shows the time instead
+   */
+  export const makeWidgetNetworkMarker = (chatType: ChatType, message: Message.message | Message.messageService) => {
+    if(message._ !== 'message') {
+      return;
+    }
+
+    const messageMedia = message.media;
+    if(
+      messageMedia?._ !== 'messageMediaWidget' ||
+      !messageMedia.pFlags.can_query ||
+      !isHistoryMessage(chatType, message) ||
+      !isWidgetRenderingEnabled()
+    ) {
+      return;
+    }
+
+    const marker = Icon('web_filled', 'time-icon', 'time-part', 'time-widget-network');
+    const explanation = I18n.format('Widget.NetworkMarker', true);
+    marker.removeAttribute('aria-hidden');
+    marker.setAttribute('role', 'img');
+    marker.setAttribute('aria-label', explanation);
+    return marker;
+  };
+
+  export const setTime = (options: {
+    chat: Chat,
+    chatType: ChatType,
+    message: Message.message | Message.messageService,
+    groupedMessagesCount?: number,
+    reactionsMessage?: Message.message | Message.messageService,
+    isOut: boolean,
+    middleware: Middleware,
+    loadPromises?: Promise<any>[]
+  }) => {
+    const {chatType, message, groupedMessagesCount} = options;
+    // * narrows the message where it is read, as a value from elsewhere would not
+    const isMessage = !('action' in message);
+    const timeParts = getTimeParts(options);
+    const {fwdFrom, editedPrimary} = timeParts;
+    const args: (HTMLElement | string)[] = [];
+
+    let editedSpan: HTMLElement,
+      importedSpan: HTMLElement,
+      effectSpan: HTMLElement;
+
+    const time: HTMLElement = makeTimeOf(timeParts);
 
     let title = getFullDate(new Date(message.date * 1000));
     if(isMessage) {
@@ -332,27 +397,14 @@ export namespace MessageRender {
         args.push(span, icon);
       }
 
-      // the network marker (docs/integration.md): a tap on this widget may send data to the bot's server; a message
-      // that is not of the chat's history asks nothing (bubbles.ts)
-      if(
-        messageMedia?._ === 'messageMediaWidget' &&
-        messageMedia.pFlags.can_query &&
-        isHistoryMessage(chatType, message) &&
-        isWidgetRenderingEnabled()
-      ) {
-        const marker = Icon('web_filled', 'time-icon', 'time-part', 'time-widget-network');
-        const explanation = I18n.format('Widget.NetworkMarker', true);
-        marker.removeAttribute('aria-hidden');
-        marker.setAttribute('role', 'img');
-        marker.setAttribute('aria-label', explanation);
+      const marker = makeWidgetNetworkMarker(chatType, message);
+      if(marker) {
         args.push(marker);
-        title += '\n' + explanation;
+        title += '\n' + marker.getAttribute('aria-label');
       }
 
       if(message.views) {
-        const postViewsSpan = document.createElement('span');
-        postViewsSpan.classList.add('post-views');
-        postViewsSpan.textContent = formatNumber(message.views, 1);
+        const postViewsSpan = makePostViews(message.views);
 
         const channelViews = Icon('channelviews_filled', 'time-icon', 'time-part', 'time-icon-views');
 
@@ -399,7 +451,9 @@ export namespace MessageRender {
         args.unshift(i);
       }
 
-      if(message.effect) {
+      // * not by the hidden time of an incoming message without bubbles: its header carries the effect
+      // * (`ChatBubbles.makeBubblelessHeaderTime`)
+      if(message.effect && !(options.chat?.isBubbleless && !options.isOut)) {
         effectSpan = makeEffect({onlyElement: true});
         args.push(effectSpan);
       }
@@ -446,11 +500,7 @@ export namespace MessageRender {
       clonedArgs[clonedArgs.indexOf(repeatSpan)] = makeScheduleRepeatPeriod((message as Message.message).schedule_repeat_period);
     }
     if(effectSpan) {
-      clonedArgs[clonedArgs.indexOf(effectSpan)] = makeEffect({
-        docId: (message as Message.message).effect,
-        middleware: options.middleware,
-        loadPromises: options.loadPromises
-      });
+      clonedArgs[clonedArgs.indexOf(effectSpan)] = makeTimeEffect((message as Message.message).effect, options.middleware, options.loadPromises);
     }
     clonedArgs = clonedArgs.map((a) => {
       return a instanceof HTMLElement &&
@@ -461,9 +511,7 @@ export namespace MessageRender {
           a;
     });
     if(time) {
-      clonedArgs[clonedArgs.length - 1] = editedPrimary ?
-        makeEditedTime(date, new Date(editDate * 1000)) :
-        makeTime(date, includeDate);
+      clonedArgs[clonedArgs.length - 1] = makeTimeOf(timeParts);
     }
     inner.append(...clonedArgs);
 

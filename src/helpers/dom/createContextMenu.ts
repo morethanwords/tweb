@@ -38,7 +38,8 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
   listenForClick,
   position,
   reopenOnTrigger,
-  cancelOnOpenFalse
+  cancelOnOpenFalse,
+  getTrigger
 }: {
   buttons: T[],
   findElement?: (e: MouseEvent | TouchEvent) => HTMLElement,
@@ -57,7 +58,9 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
   listenForClick?: boolean,
   position?: (e: ContextMenuEvent, element: HTMLElement, target: HTMLElement) => void,
   reopenOnTrigger?: boolean,
-  cancelOnOpenFalse?: boolean
+  cancelOnOpenFalse?: boolean,
+  /** what opened the menu, which the focus goes back to as it closes, where that is not the element it was found for */
+  getTrigger?: (e: ContextMenuEvent, target: HTMLElement) => HTMLElement
 }) {
   attachListenerSetter ??= new ListenerSetter();
   if(listenForClick && !findElement) {
@@ -148,7 +151,7 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
           onCloseAfter?.();
           destroy();
         }, 300);
-      }, target, activatedWithKeyboard || undefined);
+      }, getTrigger?.(e, target) ?? target, activatedWithKeyboard || undefined);
       onOpenAfter?.(_element, target);
     };
 

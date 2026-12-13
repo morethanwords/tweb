@@ -1,0 +1,423 @@
+@use "sass:color";
+@use "../shared" as *;
+
+// * An AI agent's chat (`Chat.isAgent`, @components/chat/agent): the agent composer, its model chip and the menu of
+// * the models with the effort slider, as Telegram for iOS has them (`AgentComposerToolbarView`,
+// * `AgentComposerEffortSlider`).
+
+$agent-chip-height: 2rem;
+$agent-chip-expanded-max-width: 10rem;
+$agent-violet: #7b45ff;
+$agent-violet-night: #b18cff;
+// * the effort slider's Max: its fill, label and knob run from a deep violet to a lighter one
+$agent-max-from: #5b3bff;
+$agent-max-to: #a855ff;
+// * the knob and the fill under it move together, with an overshoot
+$agent-effort-move: .25s cubic-bezier(.3, 1.3, .5, 1);
+
+// * the composer: the text on top, the controls in a row of their own under it (`AGENT_COMPOSER_TOOLBAR_HEIGHT`)
+.chat-input.is-agent-composer {
+  .new-message-wrapper {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .input-message-container {
+    order: -1;
+    flex: 1 0 100%;
+    padding-inline: .5rem;
+  }
+
+  // * the field's corner buttons, which come once the text has grown round them (the AI editor's at the start, the
+  // * expand button at the end), stand over the text's first lines here, with no column of controls under them: the
+  // * text keeps clear of them while they are there
+  &:not(.is-message-input-expanded):not(.is-message-input-resizing) .new-message-wrapper {
+    &.has-ai-editor-button > .input-message-container {
+      padding-inline-start: var(--button-size);
+    }
+
+    &:has(> .message-input-editor-toolbar-top > .toggle-message-input-size.is-shown) > .input-message-container {
+      padding-inline-end: var(--button-size);
+    }
+  }
+
+  .agent-model-chip {
+    margin-inline-end: auto;
+  }
+
+  // * no model chip (`AGENT_API_AVAILABLE`): the attachment button keeps the row's start, the rest goes to its end (the
+  // * editor expanded lays its controls out as an ordinary composer's)
+  &:not(.has-agent-chip):not(.is-message-input-expanded):not(.is-message-input-resizing) .new-message-wrapper > .attach-file {
+    margin-inline-end: auto;
+  }
+
+  // * in the middle of the row of 40px buttons (the row lines its items up at their bottom)
+  &:not(.is-message-input-expanded):not(.is-message-input-resizing) .agent-model-chip {
+    align-self: center;
+  }
+
+  // * the editor expanded takes the whole plate and the text is laid over it: the chip stays with the controls at its
+  // * bottom, beside the attachment button and in the middle of their 40px, and the formatting buttons between them
+  // * are centred in what the chip leaves (it is cut to the room kept for it)
+  &.has-agent-chip.is-message-input-expanded .new-message-wrapper.is-expanded,
+  &.has-agent-chip.is-message-input-resizing .new-message-wrapper.is-message-input-resizing {
+    > .attach-file {
+      margin-inline-end: 0;
+    }
+
+    .agent-model-chip {
+      align-self: flex-end;
+      max-width: $agent-chip-expanded-max-width;
+      margin-block-end: calc((2.5rem - #{$agent-chip-height}) * .5);
+      pointer-events: auto;
+      z-index: 4;
+    }
+
+    .message-input-editor-toolbar-bottom {
+      padding-inline: calc(var(--message-input-editor-side-controls-width) + #{$agent-chip-expanded-max-width}) var(--message-input-editor-side-controls-width);
+    }
+
+    .message-input-editor-toolbar-actions-bottom {
+      max-width: 100%;
+    }
+  }
+
+  // * a bot's menu button takes the start of the controls' row: the attachment button and the chip step aside for it
+  // * (as the chat's input moves them), the text above stays where it is
+  .new-message-wrapper.has-offset {
+    &,
+    &.forwards {
+      .input-message-container {
+        margin-inline-end: 0;
+        transform: none;
+      }
+    }
+  }
+}
+
+.agent-model-chip {
+  --agent-chip-background: rgba(var(--primary-text-color-rgb), .06);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 14rem;
+  height: $agent-chip-height;
+  padding-inline: .75rem;
+  border-radius: $agent-chip-height * .5;
+  background-color: var(--agent-chip-background);
+  color: var(--primary-text-color);
+  font-size: .9375rem;
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  overflow: hidden;
+
+  @include animation-level(1) {
+    transition: background-color .2s ease;
+  }
+
+  @include hover() {
+    background-color: rgba(var(--primary-text-color-rgb), .1);
+  }
+
+  &.menu-open {
+    background-color: rgba(var(--primary-text-color-rgb), .1);
+  }
+
+  &-title {
+    min-width: 0;
+    @include text-overflow();
+  }
+
+  // * the effort is never cut: a long model's name gives way to it
+  &-effort {
+    flex: 0 0 auto;
+    color: var(--secondary-text-color);
+  }
+
+  &-icon {
+    font-size: 1.25rem;
+    margin-inline-start: -.25rem;
+  }
+
+  // * no key yet: the chip offers to connect one, in the accent
+  &.is-connect {
+    color: var(--primary-color);
+    --agent-chip-background: rgba(var(--primary-color-rgb), .1);
+
+    @include hover() {
+      background-color: rgba(var(--primary-color-rgb), .16);
+    }
+  }
+
+  // * at Max the chip carries a little of the slider's Max: a violet capsule, the effort in violet
+  &.is-max {
+    --agent-chip-background: #{color.change($agent-violet, $alpha: .12)};
+
+    .agent-model-chip-effort {
+      color: $agent-violet;
+    }
+
+    html.night & {
+      --agent-chip-background: rgba(143, 107, 255, .26);
+
+      .agent-model-chip-effort {
+        color: $agent-violet-night;
+      }
+    }
+  }
+}
+
+// * the menu of the models: two lines a model, a check on the one in use; the effort slider under them
+.agent-model-menu {
+  width: 18.75rem;
+  max-width: calc(100vw - 2rem);
+  // * a lighter shadow than a menu's over a wallpaper: the agent's chat is a plain page
+  box-shadow: 0 .25rem 1rem rgba(0, 0, 0, .08), 0 0 0 .5px rgba(0, 0, 0, .05);
+
+  html.night & {
+    box-shadow: 0 .25rem 1rem rgba(0, 0, 0, .3), inset 0 0 0 .5px rgba(255, 255, 255, .06);
+  }
+
+  .agent-model-menu-model {
+    min-height: 3.25rem;
+    height: auto;
+    padding-block: .375rem;
+  }
+
+  .agent-model-menu-model .btn-menu-item-text {
+    width: 100%;
+  }
+
+  .agent-model-menu-effort {
+    height: auto;
+    padding: 0;
+    cursor: default;
+
+    // * nor the press of an item
+    &:active {
+      transform: none !important;
+    }
+
+    // * the slider is a control, not an item: no highlight under the pointer
+    @include hover() {
+      background-color: transparent;
+    }
+  }
+}
+
+.agent-model-menu-item {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  width: 100%;
+
+  &-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: 1.25rem;
+  }
+
+  &-title {
+    font-weight: var(--font-weight-bold);
+  }
+
+  &-subtitle {
+    color: var(--secondary-text-color);
+    font-size: .8125rem;
+    line-height: 1.0625rem;
+    white-space: normal;
+  }
+
+  &-check {
+    flex: 0 0 auto;
+    font-size: 1.5rem;
+    color: var(--primary-color);
+    visibility: hidden;
+  }
+
+  &.is-selected &-check {
+    visibility: visible;
+  }
+}
+
+// * the effort slider: five steps, a blue fill up to the knob, violet with a glow at Max
+.agent-effort {
+  --agent-effort-track-height: 1.875rem;
+  --agent-effort-knob-size: 1.5rem;
+  --agent-effort-inset: .1875rem;
+  --agent-effort-fill-from: #5cadff;
+  --agent-effort-fill-to: #007aff;
+  // * how far the knob goes from one end to the other: the track less the knob and its inset at both ends (the share
+  // * of the box of what uses it, the track's or the slider's, which are the same)
+  --agent-effort-travel: calc(100% - var(--agent-effort-knob-size) - var(--agent-effort-inset) * 2);
+  padding: .625rem 1rem .875rem;
+
+  &-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: .625rem;
+    font-size: .9375rem;
+  }
+
+  &-label {
+    font-weight: var(--font-weight-bold);
+  }
+
+  &-value {
+    color: var(--secondary-text-color);
+  }
+
+  &-slider {
+    position: relative;
+    height: var(--agent-effort-track-height);
+    border-radius: calc(var(--agent-effort-track-height) * .5);
+  }
+
+  // * the range itself is transparent (its outline with it): the keyboard focus is drawn around the slider
+  :where(.a11y) &-slider:has(.agent-effort-input:focus-visible) {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  &-track {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: rgba(var(--primary-text-color-rgb), .08);
+    overflow: hidden;
+  }
+
+  // * from the track's start to the knob's far edge, under the knob
+  &-fill {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: calc(var(--agent-effort-knob-size) + var(--agent-effort-inset) * 2 + var(--agent-effort-travel) * var(--agent-effort-value));
+    border-radius: inherit;
+    background-image: linear-gradient(calc(90deg * var(--reflect)), var(--agent-effort-fill-from), var(--agent-effort-fill-to));
+
+    // * its far edge is the knob's: it goes with the knob, at the full level only
+    @include animation-level(2) {
+      transition: width $agent-effort-move;
+    }
+  }
+
+  &-dot {
+    position: absolute;
+    top: 50%;
+    inset-inline-start: calc(var(--agent-effort-inset) + var(--agent-effort-knob-size) * .5 + var(--agent-effort-travel) * var(--agent-effort-dot));
+    width: .3125rem;
+    height: .3125rem;
+    margin-block-start: -.15625rem;
+    margin-inline-start: -.15625rem;
+    border-radius: 50%;
+    background-color: rgba(var(--primary-text-color-rgb), .2);
+
+    &.is-filled {
+      background-color: rgba(255, 255, 255, .55);
+    }
+  }
+
+  &-knob {
+    position: absolute;
+    top: var(--agent-effort-inset);
+    inset-inline-start: calc(var(--agent-effort-inset) + var(--agent-effort-travel) * var(--agent-effort-value));
+    width: var(--agent-effort-knob-size);
+    height: var(--agent-effort-knob-size);
+    border-radius: 50%;
+    background-color: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .14), 0 0 0 .5px rgba(0, 0, 0, .04);
+    pointer-events: none;
+
+    // * a movement, with an overshoot: below the full level it is where it goes at once
+    @include animation-level(2) {
+      transition: inset-inline-start $agent-effort-move;
+    }
+  }
+
+  // * the native range lies over the drawn slider: it takes the pointer, the keys and assistive technology (a menu
+  // * item's contents take no pointer of their own)
+  &-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  // * Max: violet, glowing, with a slow shimmer running along the fill
+  &.is-max {
+    --agent-effort-fill-from: #6a4bff;
+    --agent-effort-fill-to: #{$agent-max-to};
+
+    .agent-effort-value {
+      background-image: linear-gradient(calc(90deg * var(--reflect)), $agent-max-from, $agent-max-to);
+      background-clip: text;
+      -webkit-background-clip: text;
+      color: transparent;
+      font-weight: var(--font-weight-bold);
+    }
+
+    .agent-effort-track {
+      box-shadow: 0 0 .5rem color.change($agent-violet, $alpha: .22);
+    }
+
+    .agent-effort-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background-image: linear-gradient(calc(100deg * var(--reflect)), transparent 30%, rgba(255, 255, 255, .35) 50%, transparent 70%);
+      background-size: 250% 100%;
+      opacity: .7;
+
+      @include animation-level(2) {
+        animation: agent-effort-shimmer 2.6s ease-in-out infinite;
+
+        // * the sweep runs from the inline start: from the right in RTL
+        .is-rtl & {
+          animation-direction: reverse;
+        }
+      }
+    }
+
+    .agent-effort-knob {
+      box-shadow: 0 0 0 .125rem color.change($agent-max-to, $alpha: .16), 0 1px 4px color.change($agent-max-from, $alpha: .26);
+    }
+  }
+}
+
+@keyframes agent-effort-shimmer {
+  from {
+    background-position: 125% 0;
+  }
+
+  to {
+    background-position: -125% 0;
+  }
+}
+
+// * the room under an agent's question that its answer comes into (`ChatBubbles.reserveAgentAnswerRoom`)
+.agent-answer-room {
+  flex: none;
+  pointer-events: none;
+
+  // * it gives the bottom padding what that takes, in its time (`.bubbles-padding`): the two add up to the same
+  &.follows-padding {
+    @include animation-level(2) {
+      transition: height var(--transition-standard-out);
+    }
+  }
+}

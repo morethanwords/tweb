@@ -1164,13 +1164,16 @@
         --offset-translateX: calc(var(--commands-size) + var(--button-horizontal-margin));
       }
 
+      // * an agent's chip of the model stands beside the attachment button and steps aside with it
       .attach-file,
+      .agent-model-chip,
       .input-message-container {
         transform: translateX(0);
       }
 
       &.forwards {
-        .attach-file {
+        .attach-file,
+        .agent-model-chip {
           transform: translateX(calc(var(--offset-translateX) * var(--reflect)));
         }
 
@@ -1189,6 +1192,7 @@
 
       &.animating {
         .attach-file,
+        .agent-model-chip,
         .input-message-container {
           @include animation-level-transition(transform var(--transition-standard-in));
         }
@@ -1361,11 +1365,11 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
       }
 
       .is-in .bubble-content-wrapper {
-        transform: translateX(calc(2.5rem * var(--reflect))) scale(1);
+        transform: translateX(calc(#{$bubble-selection-shift} * var(--reflect))) scale(1);
       }
 
       .bubbles-group-avatar {
-        transform: translate3d(calc(2.5rem * var(--reflect)), 0, 0) scale3d(.76, .76, 1);
+        transform: translate3d(calc(#{$bubble-selection-shift} * var(--reflect)), 0, 0) scale3d(.76, .76, 1);
       }
 
       .bubble.selection-group-incompatible .bubble-content-wrapper {

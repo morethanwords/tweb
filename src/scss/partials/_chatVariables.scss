@@ -20,6 +20,52 @@ $reply-markup-row-height: $reply-markup-row-min-height + $bubble-margin;
 $bubble-beside-button-width: 38px;
 $bubble-border-radius-medium: 5px;
 $bubble-border-radius-big: 15px;
+
+// * the "Unread messages" line a message starts with (`.bubble.is-first-unread:before`)
+$bubble-unread-line-height: 30px;
+
+// * how far incoming messages step aside for the selection's checkboxes (`.chat.is-selecting`)
+$bubble-selection-shift: 2.5rem;
+
+// * the outgoing bubbles' gradient's phases (`GRADIENT_PHASES`): the freeform one's, the same picture at every one of
+// * them otherwise
+$message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
+
+/// all four corners of a message's part rounded by `$radius` (what a tail or a neighbour would have squared off);
+/// `$important` over the corners a bubble squares with `!important` (its tail's, its buttons')
+@mixin bubble-corners-of($radius, $important: false) {
+  $priority: '';
+  @if $important {
+    $priority: ' !important';
+  }
+
+  --border-start-start-radius: #{$radius}#{$priority};
+  --border-start-end-radius: #{$radius}#{$priority};
+  --border-end-end-radius: #{$radius}#{$priority};
+  --border-end-start-radius: #{$radius}#{$priority};
+}
+
+/// all four corners rounded the full way
+@mixin bubble-corners-big {
+  @include bubble-corners-of($bubble-border-radius-big);
+}
+
+/// no piece of the outgoing gradient drawn, nor laid out: a piece is a layer of the compositor's even when it draws
+/// nothing
+@mixin message-out-gradient-hidden {
+  --message-out-gradient-display: none;
+  --message-out-gradient-next-display: none;
+}
+
+/// no gradient at all: none drawn, and no picture of it for what takes its colours (`readOutgoingMessageGradient`)
+@mixin message-out-gradient-none {
+  @include message-out-gradient-hidden;
+
+  @each $phase in $message-out-gradient-phases {
+    --message-out-gradient-image-#{$phase}: none;
+  }
+}
+
 $message-padding-top: 4px;
 $message-padding-bottom: 5px;
 $message-padding-horizontal: 8px;

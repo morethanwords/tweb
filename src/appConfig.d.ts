@@ -128,6 +128,8 @@ export interface MTAppConfig {
   can_edit_factcheck?:                       boolean;
   message_primary_edited_date?:              boolean;
   message_typing_draft_ttl?:                 number;
+  // * bots that run on the user's own AI provider key: their chats are agent chats (@components/chat/agent)
+  agent_bot_ids?:                            (number | string)[];
   stories_pinned_to_top_count_max?:          number;
   stars_paid_post_amount_max?:               number;
   stars_gifts_enabled?:                      boolean;

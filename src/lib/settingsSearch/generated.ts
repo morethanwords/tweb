@@ -212,6 +212,7 @@ const generated: GeneratedSettingsSearchData = {
     {id: 'AppEditProfileTab:TelegramBusiness', sectionId: 'AppEditProfileTab', kind: 'subsection', titleLangKey: 'TelegramBusiness'},
     {id: 'AppExperimentalTab:Calls', sectionId: 'AppExperimentalTab', kind: 'subsection', titleLangKey: 'Calls'},
     {id: 'AppExperimentalTab:Experimental.A11y', sectionId: 'AppExperimentalTab', kind: 'row', titleLangKey: 'Experimental.A11y'},
+    {id: 'AppExperimentalTab:Experimental.BubbleMode', sectionId: 'AppExperimentalTab', kind: 'row', titleLangKey: 'Experimental.BubbleMode'},
     {id: 'AppExperimentalTab:Experimental.BubbleSandbox', sectionId: 'AppExperimentalTab', kind: 'option', titleLangKey: 'Experimental.BubbleSandbox'},
     {id: 'AppExperimentalTab:Experimental.Connection', sectionId: 'AppExperimentalTab', kind: 'subsection', titleLangKey: 'Experimental.Connection'},
     {id: 'AppExperimentalTab:Experimental.Debug', sectionId: 'AppExperimentalTab', kind: 'row', titleLangKey: 'Experimental.Debug'},

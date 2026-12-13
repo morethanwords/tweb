@@ -1,0 +1,70 @@
+@use "../../scss/mixins" as *;
+
+.popup {
+  --popup-width: 26.25rem;
+
+  // * the two titles stand over each other and slide-fade from one to the other with the pages, out of the
+  // * title's own box for a moment
+  .title {
+    overflow: visible;
+  }
+}
+
+.titles {
+  height: var(--line-height-20);
+
+  > :global(.transition-item) {
+    @include text-overflow();
+  }
+}
+
+.pages {
+  // * the page that comes slides over the one that goes, so neither may show through the other
+  > :global(.tabs-tab) {
+    background-color: var(--popup-background-color);
+  }
+}
+
+.page {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
+.chevron {
+  display: flex;
+  font-size: 1.5rem;
+  color: var(--secondary-text-color);
+}
+
+.invalid {
+  color: var(--danger-color);
+}
+
+// * where the popup's footer would be
+.footer {
+  padding: var(--popup-footer-padding);
+}
+
+.connecting {
+  pointer-events: none;
+}
+
+.progress {
+  display: inline-flex;
+  align-items: center;
+  gap: .625rem;
+  vertical-align: top;
+  height: 100%;
+}
+
+.spinner {
+  position: relative;
+  flex: 0 0 auto;
+  width: 1.25rem;
+  height: 1.25rem;
+
+  :global(.preloader-path) {
+    stroke: currentColor;
+  }
+}

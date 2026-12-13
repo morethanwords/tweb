@@ -16,7 +16,7 @@ import ripple from '@components/ripple';
 import Icon from '@components/icon';
 import RadioForm from '@components/radioForm';
 import wrapAttachBotIcon from '@components/wrappers/attachBotIcon';
-import {createRoot} from 'solid-js';
+import {createEffect, createRoot} from 'solid-js';
 import {AvatarNew} from '@components/avatarNew';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import {putPreloader} from '@components/putPreloader';
@@ -61,6 +61,11 @@ export type ButtonMenuItemOptions = {
   loadPromise?: Promise<any>,
   waitForAnimation?: boolean,
   radioGroup?: string,
+  /**
+   * An item of a choice of one among the menu's own that shows the chosen one itself (a check): a `menuitemradio`,
+   * `aria-checked` by this, kept up for as long as the menu is
+   */
+  chosen?: () => boolean,
   inner?: (() => MaybePromise<ButtonMenuItemInner>) | ButtonMenuItemInner,
   dispose?: () => void,
   onOpen?: () => void,
@@ -131,7 +136,7 @@ export function ButtonMenuItem(options: ButtonMenuItemOptions) {
 
   // a11y: each clickable item is a menuitem; tabindex lets the focus trap and arrow keys reach it (the hidden menu is not tab-reachable until `.active`)
   if(onClick || options.inner) {
-    el.setAttribute('role', 'menuitem');
+    el.setAttribute('role', options.chosen ? 'menuitemradio' : 'menuitem');
     if(Modes.a11y) el.tabIndex = 0;
   }
 
@@ -192,6 +197,24 @@ export function ButtonMenuItem(options: ButtonMenuItemOptions) {
 
   textElement.classList.add('btn-menu-item-text');
   el.append(textElement);
+
+  if(options.chosen) {
+    const disposeChecked = createRoot((dispose) => {
+      createEffect(() => el.setAttribute('aria-checked', '' + !!options.chosen()));
+      return dispose;
+    });
+
+    const listenerSetter = options.options?.listenerSetter;
+    if(listenerSetter) {
+      listenerSetter.addCleanup(disposeChecked);
+    } else {
+      const dispose = options.dispose;
+      options.dispose = () => {
+        dispose?.();
+        disposeChecked();
+      };
+    }
+  }
 
   if(options.new) {
     el.append(createNewBadge());

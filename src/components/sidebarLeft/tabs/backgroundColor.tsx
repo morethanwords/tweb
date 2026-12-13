@@ -5,6 +5,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import markGridCornerItem, {GRID_CORNER_CLASSES} from '@helpers/dom/markGridCornerItem';
 import highlightingColor from '@helpers/highlightingColor';
+import makeColorWallPaper from '@helpers/makeColorWallPaper';
 import throttle from '@helpers/schedulers/throttle';
 import ColorPicker, {ColorPickerColor} from '@components/colorPicker';
 import Section from '@components/section';
@@ -62,16 +63,7 @@ const BackgroundColor = () => {
       const settings = themeController.getThemeSettings(theme);
       const hsla = highlightingColor(rgba);
 
-      let wallPaper: WallPaper = {
-        _: 'wallPaperNoFile',
-        id: 0,
-        pFlags: {},
-        settings: {
-          _: 'wallPaperSettings',
-          background_color: parseInt(hex.slice(1), 16),
-          pFlags: {}
-        }
-      };
+      let wallPaper: WallPaper = makeColorWallPaper(parseInt(hex.slice(1), 16));
 
       if(theme.name === 'tinted') {
         wallPaper = blendWallpaperForTinted(wallPaper, settings.accent_color);

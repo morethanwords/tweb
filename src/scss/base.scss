@@ -284,7 +284,8 @@
 // * re-declared on every element that carries one — a chat with its own theme included
 :root,
 .night,
-.chat {
+.chat,
+.is-bubbleless-standalone {
   --peer-color: var(--primary-color);
   --peer-color-rgb: var(--primary-color-rgb);
 }
@@ -315,7 +316,9 @@
   --message-status-color: var(--secondary-color);
 }
 
-.chat {
+// * the colours of messages, a chat's — and a bubble's drawn outside a chat (News's posts: `is-bubbleless-standalone`)
+.chat,
+.is-bubbleless-standalone {
   --message-highlighting-color: hsla(85.5319, 36.9171%, 40.402%, .4);
   --message-highlighting-hover-color: rgba(var(--message-highlighting-color-rgb), calc(var(--message-highlighting-alpha) + .24));
 
@@ -340,7 +343,8 @@
   --message-out-reaction-tag-dot-color: var(--message-reaction-tag-dot-color);
 }
 
-.night .chat {
+.night .chat,
+.night .is-bubbleless-standalone {
   --message-time-color: var(--secondary-text-color);
   --message-checkbox-color: var(--primary-color);
   --message-checkbox-border-color: #fff;

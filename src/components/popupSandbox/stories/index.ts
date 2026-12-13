@@ -18,4 +18,5 @@ import './memberTags';
 import './pdfViewer';
 import './wallet';
 import './walletTonConnect';
+import './agent';
 import './wallpapers';

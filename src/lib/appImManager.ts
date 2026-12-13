@@ -156,7 +156,6 @@ import {
 } from '@components/chat/inputEditor/mediaPaste';
 import useProfileColors from '@hooks/useProfileColors';
 import {wrapSlowModeLeftDuration} from '@components/wrappers/wrapDuration';
-import {splitFullMid} from '@components/chat/bubbles';
 import type {FullMid} from '@appManagers/utils/messages/fullMid';
 import getSelectedNodes from '@helpers/dom/getSelectedNodes';
 import showChatToast from '@components/chat/chatToast';
@@ -510,7 +509,7 @@ export class AppImManager extends EventListenerBase<{
       // When the active chat pins its own per-chat theme/wallpaper it re-publishes its own
       // day/night variant via Chat._handleBackgrounds. `applyCurrentTheme` re-applies the *global*
       // background, which would race and clobber the per-chat one — so defer to the chat here.
-      if(this.chat?.currentTheme || this.chat?.currentWallPaper) return;
+      if(this.chat?.ownsBackground) return;
       this.applyCurrentTheme({
         broadcastEvent: true,
         noSetTheme: true,
@@ -2771,9 +2770,14 @@ export class AppImManager extends EventListenerBase<{
 
   public setBackground(broadcastEvent = true, skipAnimation?: boolean): Promise<void> {
     this.log('setBackground', broadcastEvent, skipAnimation);
-    return this.appChatBackground.setBackground({
-      transition: skipAnimation ? 'instant' : 'fade'
-    }).then(() => {
+    const transition = skipAnimation ? 'instant' : 'fade';
+    // * a chat without bubbles stands on its plain page whatever wallpaper is chosen meanwhile (Chat Wallpaper): the
+    // * one chosen is for the chats that show one
+    const {chat} = this;
+    const promise = chat?.hasBubblelessPage ?
+      chat.publishBackground(transition) :
+      this.appChatBackground.setBackground({transition});
+    return promise.then(() => {
       if(broadcastEvent) {
         rootScope.dispatchEvent('background_change');
       }
@@ -2790,20 +2794,11 @@ export class AppImManager extends EventListenerBase<{
 
     const chatPositions = this.chatPositions;
     const pinnedMessages = chat.topbar?.pinnedMessage?.pinnedMessages;
-    const shouldSavePosition =
-      !(chatBubbles.scrollable.getDistanceToEnd() <= 16 && chatBubbles.scrollable.loadedAll.bottom) &&
-      chatBubbles.getRenderedLength() &&
-      !chat.savedReaction &&
-      chatBubbles.getViewportSlice().invisibleBottom.length; // * don't save if we're close to the end (or sponsored is below)
+    // * a history filtered by a tag is no position to reopen the chat at: positions are kept by the chat, not the filter
+    const position = !chat.savedReaction && chatBubbles.getScrollPosition();
 
-    if(shouldSavePosition) {
-      chatBubbles.sliceViewport(true);
-      const position: ChatSavedPosition = {
-        mids: chatBubbles.getRenderedHistory('desc', true, false).map((fullMid) => splitFullMid(fullMid).mid),
-        top: chatBubbles.scrollable.scrollPosition,
-        anchor: chatBubbles.getScrollAnchor(),
-        pinnedMessages
-      };
+    if(position) {
+      position.pinnedMessages = pinnedMessages;
       chatPositions[key] = position;
       this.log('saved chat position:', position);
     } else if(pinnedMessages) {

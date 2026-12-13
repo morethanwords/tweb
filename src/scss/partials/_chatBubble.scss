@@ -35,13 +35,6 @@
   pointer-events: none;
 }
 
-$message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
-
-@mixin message-out-gradient-hidden {
-  --message-out-gradient-display: none;
-  --message-out-gradient-next-display: none;
-}
-
 @mixin message-out-gradient {
   @supports (clip-path: border-box) {
     &::before {
@@ -370,7 +363,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
     &:before {
       content: var(--unread-messages-text);
-      height: 30px;
+      height: $bubble-unread-line-height;
       margin-bottom: $bubble-overflow-big;
       margin-left: -50%;
       margin-right: -50%;
@@ -389,7 +382,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     &.is-selected,
     &.is-active {
       &:after {
-        top: calc(#{$bubble-overflow} + 30px);
+        top: calc(#{$bubble-overflow} + #{$bubble-unread-line-height});
       }
     }
   }
@@ -1156,10 +1149,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   }
 
   &-first {
-    --border-start-start-radius: #{$bubble-border-radius-big};
-    --border-start-end-radius: #{$bubble-border-radius-big};
-    --border-end-end-radius: #{$bubble-border-radius-big};
-    --border-end-start-radius: #{$bubble-border-radius-big};
+    @include bubble-corners-big;
     order: -1;
     margin-top: .5rem;
     justify-content: center;
@@ -3633,11 +3623,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   // so it is not cut out of the chat's piece (`OutgoingGradientUnion`) and its pieces have no picture
   &.widget-message {
     --message-background-color: var(--message-out-gradient-solid-color, var(--message-out-background-color));
-    @include message-out-gradient-hidden;
-
-    @each $phase in $message-out-gradient-phases {
-      --message-out-gradient-image-#{$phase}: none;
-    }
+    @include message-out-gradient-none;
 
     @supports (clip-path: border-box) {
       &:not(.just-media) .bubble-content.has-gradient {
@@ -4054,10 +4040,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 }
 
 .botforum-new-topic-bubble {
-  --border-start-start-radius: #{$bubble-border-radius-big};
-  --border-start-end-radius: #{$bubble-border-radius-big};
-  --border-end-end-radius: #{$bubble-border-radius-big};
-  --border-end-start-radius: #{$bubble-border-radius-big};
+  @include bubble-corners-big;
   order: 1000000;
   margin-top: 1.5rem;
   justify-content: center;

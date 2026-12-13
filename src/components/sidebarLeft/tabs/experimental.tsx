@@ -200,12 +200,15 @@ const ExperimentalTab = () => {
   };
 
   const [appSettings, setAppSettings] = useAppSettings();
+  // * on unless turned off: a state from before it had none
+  const bubbleMode = () => appSettings.bubbleMode !== false;
 
   const isAllDefault = () => !RESTART_FLAGS.some((flag) => isSet(flag) && !FORCED[flag]) &&
     !logs() &&
     !rtl() &&
     !memoryWatch() &&
-    !appSettings.showPeerIds;
+    !appSettings.showPeerIds &&
+    bubbleMode();
 
   const resetAll = () => {
     setFlags(new Set(RESTART_FLAGS.filter((flag) => FORCED[flag])));
@@ -213,6 +216,7 @@ const ExperimentalTab = () => {
     if(rtl()) onRtlChange(false);
     if(memoryWatch()) onMemoryWatchChange(false);
     if(appSettings.showPeerIds) setAppSettings('showPeerIds', false);
+    if(!bubbleMode()) setAppSettings('bubbleMode', true);
   };
 
   let exporting = false;
@@ -403,6 +407,12 @@ const ExperimentalTab = () => {
           subtitle="Experimental.ShowPeerIds.Subtitle"
           checked={appSettings.showPeerIds}
           onChange={(checked) => setAppSettings('showPeerIds', checked)}
+        />
+        <LiveToggle
+          title="Experimental.BubbleMode"
+          subtitle="Experimental.BubbleMode.Subtitle"
+          checked={bubbleMode()}
+          onChange={(checked) => setAppSettings('bubbleMode', checked)}
         />
         <LiveToggle
           title="Experimental.RTL"

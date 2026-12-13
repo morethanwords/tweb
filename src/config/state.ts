@@ -119,6 +119,7 @@ export type StateSettings = {
   notifyAllAccounts: boolean,
   tabsInSidebar: boolean,
   showPeerIds: boolean,
+  bubbleMode: boolean,
   settingsSearchRecent: string[],
   seenTooltips: {
     storySound: boolean,
@@ -497,6 +498,7 @@ export const SETTINGS_INIT: StateSettings = {
   notifyAllAccounts: true,
   tabsInSidebar: false,
   showPeerIds: false,
+  bubbleMode: true,
   settingsSearchRecent: [],
   playbackParams: {
     volume: 1,

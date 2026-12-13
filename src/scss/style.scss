@@ -20,6 +20,8 @@
 @use "partials/chat";
 @use "partials/chatTopbar";
 @use "partials/chatBubble";
+@use "partials/chatBubbleless";
+@use "partials/agentChat";
 @use "partials/memberTag";
 @use "partials/chatPinned";
 @use "partials/chatMarkupTooltip";

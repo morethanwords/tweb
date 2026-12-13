@@ -633,7 +633,7 @@ PopupElement.CloseButton = (props: {
     <button
       class={classNames('btn-icon popup-close', props.class)}
       onClick={handleClick}
-      aria-label={I18n.format('Close', true)}
+      aria-label={I18n.format(props.canGoBack && props.onBackClick ? 'AccDescr.Back' : 'Close', true)}
     >
       <Show when={props.onBackClick} fallback={<IconTsx icon="close" />}>
         <div class={classNames('animated-close-icon', props.canGoBack && 'state-back')} />

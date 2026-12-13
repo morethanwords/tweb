@@ -15,6 +15,7 @@ import {
 } from '../fixtures';
 import pause from '@helpers/schedulers/pause';
 import type {PopupStoryContext} from '../context';
+import waitForElement, {clickWhenShown} from '../waitForElement';
 import type {Message, WalletTransaction} from '@layer';
 import type {WalletPendingTransfer} from '@components/wallet/store';
 import type {WalletTransactionLive} from '@components/wallet/transactionPopup';
@@ -123,15 +124,10 @@ async function openWalletWindow() {
 async function showWalletRecipientQuery(query: string) {
   const {default: showWalletPopup} = await import('@components/wallet');
   await showWalletPopup({screen: 'recipient', params: {}});
-  for(let i = 0; i < 100; ++i) {
-    const input = document.querySelector<HTMLInputElement>('.popup .selector-search-input-container input');
-    if(input) {
-      input.value = query;
-      input.dispatchEvent(new Event('input', {bubbles: true}));
-      return;
-    }
-
-    await pause(50);
+  const input = await waitForElement<HTMLInputElement>('.popup .selector-search-input-container input', 100, 50);
+  if(input) {
+    input.value = query;
+    input.dispatchEvent(new Event('input', {bubbles: true}));
   }
 }
 
@@ -1500,9 +1496,7 @@ defineStories('Wallet', [
       const key = 'tweb-wallet-unlock:' + walletSandboxUserId;
       localStorage.setItem(key, JSON.stringify({fails: 7, until: Date.now() + 125e3}));
       showWalletVaultUnlockPopup(vault).catch(() => {});
-      const field = '.popup input.input-field-input[type="password"]';
-      for(let attempt = 0; attempt < 50 && !document.querySelector(field); ++attempt) await pause(20);
-      const input = document.querySelector<HTMLInputElement>(field);
+      const input = await waitForElement<HTMLInputElement>('.popup input.input-field-input[type="password"]');
       if(input) {
         input.value = '1234';
         input.dispatchEvent(new Event('input', {bubbles: true}));
@@ -1516,18 +1510,6 @@ defineStories('Wallet', [
 ]);
 
 const SANDBOX_FIAT = {fiatPerGram: () => 2.12, currency: () => 'USD'};
-
-async function clickWhenShown(selector: string) {
-  for(let attempt = 0; attempt < 50; ++attempt) {
-    const element = document.querySelector<HTMLElement>(selector);
-    if(element) {
-      element.click();
-      return;
-    }
-
-    await pause(20);
-  }
-}
 
 const tickRotationUpdate = () => clickWhenShown('.popup .popup-peer-checkbox-row input[type="checkbox"]');
 
@@ -1558,10 +1540,7 @@ function openBackupDisable(options: {
 }
 
 async function answerQuiz(words: string[], wrong?: boolean) {
-  for(let attempt = 0; attempt < 50 && !document.querySelector('.popup [data-screen="quiz"] input'); ++attempt) {
-    await pause(20);
-  }
-
+  await waitForElement('.popup [data-screen="quiz"] input');
   document.querySelectorAll<HTMLInputElement>('.popup [data-screen="quiz"] input').forEach((input) => {
     const number = +input.getAttribute('aria-label').match(/\d+/)[0];
     input.value = wrong ? 'abandon' : words[number - 1];
@@ -1583,10 +1562,7 @@ function openRestoreTyped(text: string) {
   return async() => {
     const {default: showWalletPopup} = await import('@components/wallet');
     await showWalletPopup({screen: 'restore', params: {}});
-    for(let attempt = 0; attempt < 50 && !document.querySelector('.popup [data-screen="restore"] input'); ++attempt) {
-      await pause(20);
-    }
-
+    await waitForElement('.popup [data-screen="restore"] input');
     await pause(600);
     const input = document.querySelector<HTMLInputElement>('.popup [data-screen="restore"] input');
     input.focus();

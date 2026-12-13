@@ -618,6 +618,15 @@ const appChatBackground = (() => {
   let backgroundOwnedByChat = false;
   let ownedTheme: ChatBackgroundTheme | undefined;
   let ownedWallPaper: WallPaper | undefined;
+  // * a wallpaper of the chat's that depends on the theme (a bubble-free chat's page): asked for again when the theme
+  // * switches, as the per-chat theme is re-resolved
+  let ownedWallPaperResolver: (() => WallPaper) | undefined;
+  // * the wallpaper the background is drawn with again (a theme switch, a forced re-render): the chat's own while it
+  // * owns it, asked for anew if it depends on the theme; the theme's otherwise
+  const getRepublishedWallPaper = () => backgroundOwnedByChat ? {
+    wallPaper: ownedWallPaperResolver ? ownedWallPaperResolver() : ownedWallPaper,
+    resolveWallPaper: ownedWallPaperResolver
+  } : {};
 
   const attach = (parent: HTMLElement = document.body) => {
     if(element.parentElement !== parent) {
@@ -656,7 +665,9 @@ const appChatBackground = (() => {
     transition?: ChatBackgroundTransition,
     onCachedStatus?: (cached: boolean) => void,
     onHighlightColor?: (hsla: string) => void,
-    deferReveal?: (reveal: () => void) => void
+    deferReveal?: (reveal: () => void) => void,
+    /** `wallPaper` as the theme has it: what a theme switch re-publishes instead of the one passed */
+    resolveWallPaper?: () => WallPaper
   } = {}): Promise<void> => {
     // resolved up front: the Chat Wallpaper tab mutates the global wallpaper and calls with no opts, which would match the previous `undefined` and skip the re-render
     const {theme: resolvedTheme, wallPaper: resolvedWallPaper} =
@@ -666,6 +677,7 @@ const appChatBackground = (() => {
     backgroundOwnedByChat = (!!opts.theme && opts.theme !== untrack(() => themeControllerSingleton.getTheme())) || !!opts.wallPaper;
     ownedTheme = opts.theme;
     ownedWallPaper = opts.wallPaper;
+    ownedWallPaperResolver = opts.wallPaper ? opts.resolveWallPaper : undefined;
 
     // a render for the same resolved background is in flight (the theme switch re-publishes twice): attach to it, as superseding would resolve `getReadyPromise()` early and snapshot a half-done state. Not for `deferReveal` callers (peer changes), which own the reveal
     if(pendingResolve && !opts.deferReveal && pendingTheme === resolvedTheme && pendingWallPaper === resolvedWallPaper) {
@@ -723,7 +735,7 @@ const appChatBackground = (() => {
     if(!hasSettled) return;
     setBackground({
       theme: backgroundOwnedByChat ? ownedTheme : themeControllerSingleton.getTheme(),
-      wallPaper: backgroundOwnedByChat ? ownedWallPaper : undefined,
+      ...getRepublishedWallPaper(),
       transition: 'instant'
     });
   });
@@ -747,7 +759,7 @@ const appChatBackground = (() => {
     /** The canvas / gradient renderer does not survive a Document PiP move: cloning the theme gives a new reference so both reference guards re-fire. */
     reRender: () => setBackground({
       theme: backgroundOwnedByChat ? (ownedTheme && {...ownedTheme}) : {...themeControllerSingleton.getTheme()},
-      wallPaper: backgroundOwnedByChat ? ownedWallPaper : undefined,
+      ...getRepublishedWallPaper(),
       transition: 'instant'
     })
   };

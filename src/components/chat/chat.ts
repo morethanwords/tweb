@@ -74,6 +74,8 @@ import {EASING_Y} from '@components/chat/bubbleShape';
 import {measureOutgoingMessageGradientCounterMove} from '@helpers/outgoingMessageGradient';
 import focusSearchInput from '@components/chat/focusSearchInput';
 import createStyleRule from '@helpers/dom/createStyleRule';
+import {isAgentBotPeer, isBubblelessChat} from '@components/chat/agent/agentChat';
+import getBubblelessWallPaper from '@components/chat/bubblelessBackground';
 
 export type ChatSearchKeys = Pick<RequestHistoryOptions, 'query' | 'isCacheableSearch' | 'isPublicHashtag' | 'savedReaction' | 'fromPeerId' | 'inputFilter' | 'hashtagType'>;
 
@@ -128,6 +130,8 @@ export default class Chat extends EventListenerBase<{
   private setPeerPromiseOpens: boolean;
   private setPeerPromiseChangesSearch: boolean;
   private jumpAfterOpening: ChatSetPeerOptions;
+  /** the opening or the jump Bubble Mode switched during, to render the chat anew after (`updateBubbleless`) */
+  private bubblelessAfterSetPeer: Promise<void>;
   public peerChanged: boolean;
 
   public log: ReturnType<typeof logger>;
@@ -166,6 +170,15 @@ export default class Chat extends EventListenerBase<{
   public isPremiumRequired: boolean;
   public isMonoforum: boolean;
   public isBotforum: boolean;
+  /** A bot that runs on the user's own AI provider key (`isAgentBotPeer`): its chat is bubble-free, its scheduled too */
+  public isAgentPeer: boolean;
+  /** The conversation with such a bot itself (`ChatType.Chat`): the agent composer, and the room left for its answers */
+  public isAgent: boolean;
+  /**
+   * Messages without bubbles (`isBubblelessChat`): decided as the chat opens and kept until the next peer change or
+   * Bubble Mode switch (`updateBubbleless`), so that every message of one rendering agrees
+   */
+  public isBubbleless: boolean;
   public canManageDirectMessages: boolean;
   public canManageBotforumTopics: boolean;
   public isTemporaryThread: boolean;
@@ -260,6 +273,8 @@ export default class Chat extends EventListenerBase<{
       this.appConfig = useAppConfig();
       this.fullPeer = createMemo(() => useFullPeer(this.peerIdSignal[0]())());
       createEffect(on(useTopbarBarsHeight(), (height) => this.updateTopRoom(this.pinnedFloatingHeightPx, height)));
+      // * Bubble Mode switched in the settings: an open chat is rendered again in its new look
+      createEffect(on(() => this.appSettings.bubbleMode, () => this.updateBubbleless(), {defer: true}));
     });
   }
 
@@ -294,10 +309,8 @@ export default class Chat extends EventListenerBase<{
     const delta = surplus - this.chatInputSurplusPx;
     if(!delta) return;
     this.chatInputSurplusPx = surplus;
-    this.moveBottomRoom('panel', delta, () => {
-      this.setChatInputRuleProperty('--chat-input-height-surplus', this.chatInputSurplusPx);
-      this.recomputePaddings(true);
-    }, duration);
+    // * as it is once laid out: the composer back meanwhile may have changed it (a reply's helper)
+    this.moveBottomRoom('panel', delta, '--chat-input-height-surplus', () => this.chatInputSurplusPx, duration);
   }
 
   private applyChatInputSurplus() {
@@ -305,8 +318,9 @@ export default class Chat extends EventListenerBase<{
     if(this.chatInputSurplusPx === surplus) return;
     this.preservePaddingScroll();
     this.chatInputSurplusPx = surplus;
-    this.setChatInputRuleProperty('--chat-input-height-surplus', surplus);
+    // * the paddings first: what they measure (an agent's answer room) is read before anything is written
     this.recomputePaddings();
+    this.setChatInputRuleProperty('--chat-input-height-surplus', surplus);
   }
 
   /** Kept apart from the surplus (which the corner buttons also read): each of the two tells its own height. */
@@ -317,10 +331,7 @@ export default class Chat extends EventListenerBase<{
     const delta = height - this.chatInputKeyboardPx;
     if(!delta) return;
     this.chatInputKeyboardPx = height;
-    this.moveBottomRoom('keyboard', delta, () => {
-      this.recomputePaddings(true);
-      this.setChatInputRuleProperty('--chat-input-keyboard-height', height);
-    }, duration);
+    this.moveBottomRoom('keyboard', delta, '--chat-input-keyboard-height', () => height, duration);
   }
 
   public handOverChatInputRoom(to: keyof Chat['chatInputUnderPx']) {
@@ -330,8 +341,8 @@ export default class Chat extends EventListenerBase<{
     return px;
   }
 
-  /** With `duration`, only the messages are moved, by a `translate`: nothing is laid out or scrolled on the way. */
-  private moveBottomRoom(kind: keyof Chat['bottomRoomFinish'], delta: number, layout: () => void, duration?: number) {
+  // The room under an agent question absorbs changes in the bottom padding, so the list can stay in place.
+  private moveBottomRoom(kind: keyof Chat['bottomRoomFinish'], delta: number, property: string, value: () => number, duration?: number) {
     const bubbles = this.bubbles;
     const scrollable = bubbles?.scrollable;
     const inner = bubbles?.chatInner;
@@ -339,11 +350,12 @@ export default class Chat extends EventListenerBase<{
     const commit = () => {
       // * read before the writes, which would have it laid out for the read
       const position = atEnd && scrollable.scrollPosition;
-      layout();
-      if(atEnd) scrollable.setScrollPositionSilently(position + delta);
+      const roomChange = this.recomputePaddings(true);
+      this.setChatInputRuleProperty(property, value());
+      if(atEnd) scrollable.setScrollPositionSilently(position + delta + roomChange);
     };
 
-    if(!duration || !liteMode.isAvailable('motion')) {
+    if(!duration || !liteMode.isAvailable('motion') || bubbles?.hasAgentAnswerRoom()) {
       commit();
       return;
     }
@@ -469,6 +481,11 @@ export default class Chat extends EventListenerBase<{
     this.preservePaddingScrollAbort?.();
   }
 
+  /**
+   * @param instant the room under the history changes without its transition: what goes with it moves the list
+   * itself (`setChatInputKeyboardHeight`)
+   * @returns by how much the room under an agent's question changed with it (`ChatBubbles.followChatPadding`)
+   */
   public recomputePaddings(instant?: boolean) {
     const rem = 16;
     // the preview shows no floating-plate buffers, nor do handhelds: spacers collapse to match (kept in sync by the 'changeScreen' listener)
@@ -478,8 +495,12 @@ export default class Chat extends EventListenerBase<{
     const bars = this.isPreview ? 0 : this.topbarBarsPx;
     const top = Math.round(topBase * rem + this.pinnedFloatingHeightPx + bars);
     const bottom = Math.round(bottomBase * rem + this.chatInputSurplusPx + this.chatInputKeyboardPx);
+    const bottomChanged = bottom !== this.chatPaddingBottom[0]();
+    const changed = bottomChanged || top !== this.chatPaddingTop[0]();
     this.chatPaddingTop[1](top);
     this.chatPaddingBottom[1](bottom);
+    // * measured before the writes below; only a chat with the room reads anything
+    const roomChange = changed && this.bubbles?.followChatPadding(bottomChanged && !instant) || 0;
     this.setChatInputRuleProperty('--bubbles-padding-height', top + bottom);
     if(this.bubbles?.paddingTop) this.bubbles.paddingTop.style.height = top + 'px';
     const paddingBottom = this.bubbles?.paddingBottom;
@@ -494,6 +515,7 @@ export default class Chat extends EventListenerBase<{
     }
 
     this.bubbles?.updateStickyIntersectorRootMargin?.();
+    return roomChange;
   }
 
   public canChooseTheme() {
@@ -558,7 +580,10 @@ export default class Chat extends EventListenerBase<{
 
     return this.appImManager.appChatBackground.setBackground({
       theme: this.currentTheme,
-      wallPaper: this.currentWallPaper,
+      // * a bubble-free chat stands on a plain page instead of its wallpaper, of the colour of the theme it is in (the
+      // * empty column, with no chat in it, has the wallpaper again)
+      wallPaper: this.hasBubblelessPage ? getBubblelessWallPaper(this.container) : this.currentWallPaper,
+      resolveWallPaper: this.hasBubblelessPage ? () => getBubblelessWallPaper(this.container) : undefined,
       transition: finalTransition,
       onCachedStatus,
       // scoped to this chat's container: on root it would leak into other chats
@@ -979,8 +1004,71 @@ export default class Chat extends EventListenerBase<{
     else this.searchSignal?.(undefined);
   }
 
+  /**
+   * The chat pins a background of its own (a theme, a wallpaper, or the plain page of a bubble-free chat): a theme switch
+   * leaves it to the chat to re-publish its own variant
+   */
+  public get ownsBackground() {
+    return !!(this.currentTheme || this.currentWallPaper || this.hasBubblelessPage);
+  }
+
+  /** The chat stands on the plain page of a chat without bubbles, not on a wallpaper */
+  public get hasBubblelessPage() {
+    return !!(this.peerId && this.isBubbleless);
+  }
+
   public get isForumTopic() {
     return !!(this.isForum && this.threadId);
+  }
+
+  private toggleBubblelessClasses() {
+    this.container.classList.toggle('is-bubbleless', !!this.isBubbleless);
+  }
+
+  /**
+   * Bubble Mode switched while the chat is open: the look changes the names, the avatars and the times every
+   * message has, so the messages are rendered again rather than restyled. While the chat is opening, or going to a
+   * message, it is rendered anew once it is there: taken over, the opening would leave its other parts (the topbar, the
+   * input) unfinished, and a jump would land where the chat was read before it
+   */
+  public updateBubbleless() {
+    if(!this.peerId || this.isBubbleless === undefined) {
+      return;
+    }
+
+    const settling = this.setPeerPromise;
+    if(settling) {
+      if(this.bubblelessAfterSetPeer !== settling) {
+        this.bubblelessAfterSetPeer = settling;
+        // * settled, it is no longer the chat's (`setPeer`): a next one on its way is waited for in its turn. A chat
+        // * destroyed meanwhile (an account switched) has nothing left to change
+        const middleware = this.destroyMiddlewareHelper.get();
+        settling.then(() => {
+          if(!middleware() || this.bubblelessAfterSetPeer !== settling) return;
+          this.bubblelessAfterSetPeer = undefined;
+          if(this.setPeerPromise !== settling) this.updateBubbleless();
+        });
+      }
+
+      return;
+    }
+
+    const isBubbleless = isBubblelessChat({peerId: this.peerId, type: this.type, isAgent: this.isAgentPeer, isPreview: this.isPreview});
+    if(isBubbleless === this.isBubbleless) {
+      return;
+    }
+
+    // * on the messages being read, not the latest page: where they stand before the look changes (none at the end,
+    // * where it stays)
+    const position = this.bubbles.getScrollPosition();
+    this.isBubbleless = isBubbleless;
+    if(this.container) {
+      this.toggleBubblelessClasses();
+    }
+
+    this.bubbles.updateMessageAvatarsClass();
+    this.bubbles.reload(position);
+    this.publishBackground('fade');
   }
 
   public get isSensitive() {
@@ -1061,6 +1149,9 @@ export default class Chat extends EventListenerBase<{
     this.isPremiumRequired = isPremiumRequired;
     this.isMonoforum = !!(chat?._ === 'channel' && chat?.pFlags?.monoforum);
     this.isBotforum = isBotforum;
+    this.isAgentPeer = isBot && isAgentBotPeer(peerId, this.appConfig);
+    this.isAgent = this.isAgentPeer && type === ChatType.Chat;
+    this.isBubbleless = isBubblelessChat({peerId, type, isAgent: this.isAgentPeer, isPreview: this.isPreview});
     this.canManageDirectMessages = canManageDirectMessages;
     this.canManageBotforumTopics = canManageBotforumTopics;
 
@@ -1379,6 +1470,7 @@ export default class Chat extends EventListenerBase<{
       if(this.container) {
         this.container.dataset.type = this.type === ChatType.Search ? 'chat' : this.type;
         this.container.classList.toggle('can-click-date', [ChatType.Chat, ChatType.Discussion, ChatType.Saved].includes(this.type));
+        this.toggleBubblelessClasses();
       }
 
       this.log.setPrefix('CHAT-' + peerId + '-' + this.type);

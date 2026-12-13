@@ -3,6 +3,7 @@ import {ChatTheme, StarGift, Theme, UserFull, WallPaper, WallPaperSettings} from
 import {chooseGiftSymbolIndex, parseGiftPatternSymbols} from '@components/chat/giftPatternSymbols';
 import {getChatBackgroundFromFullPeer, getChatThemeKey, getGiftChatTheme, getThemeFromChatTheme, isSameWallPaper} from '@components/chat/chatTheme';
 import {setAppStateSilent} from '@stores/appState';
+import makeColorWallPaper from '@helpers/makeColorWallPaper';
 
 const SVG = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 2960">
@@ -172,7 +173,7 @@ describe('chat theme helpers', () => {
     expect(isSameWallPaper(paper, {...paper, settings: settings({pFlags: {blur: true}})})).toBe(false);
     expect(isSameWallPaper(paper, wallPaper('other'))).toBe(false);
 
-    const gradient = (color: number): WallPaper.wallPaperNoFile => ({_: 'wallPaperNoFile', id: 0, pFlags: {}, settings: settings({background_color: color})});
+    const gradient = makeColorWallPaper;
     expect(isSameWallPaper(gradient(1), gradient(1))).toBe(true);
     expect(isSameWallPaper(gradient(1), gradient(2))).toBe(false);
   });
