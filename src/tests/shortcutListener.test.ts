@@ -1,4 +1,4 @@
-import {appleEnv} from '@/tests/mocks/isApple';
+import {appleEnv} from '@/tests/mocks/userAgent';
 import {addShortcutListener} from '@helpers/shortcutListener';
 import pressKey from '@/tests/helpers/pressKey';
 

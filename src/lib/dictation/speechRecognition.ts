@@ -5,6 +5,7 @@
  */
 
 import {getElectronHelpers} from '@helpers/electronHelpers';
+import {CHROMIUM_VERSION, IS_ANDROID} from '@environment/userAgent';
 import Languages from '@lib/tinyld/languages';
 import {joinSpoken} from '@lib/dictation/spokenPunctuation';
 import type {DictationSession} from '@lib/dictation/dictationSession';
@@ -39,15 +40,24 @@ type LocalSpeechRecognitionConstructor = {
   install(options: SpeechRecognitionOptions): Promise<boolean>
 };
 
-const EMBEDDER_WITHOUT_MODELS = /^(HeadlessChrome|Electron)$/;
+/** Only Chrome's own browser layer has a handler for a question about the browser's models; an embedder without it
+ * kills the page for asking ("No binder found for interface media.mojom.OnDeviceSpeechRecognition" in the headless
+ * shell, Electron and Qt WebEngine; Samsung Browser and Opera for Android lose the page the same way). So a Chromium
+ * browser is asked only when its brands name one of these and nothing else but Chromium: a bare Chromium may be any
+ * embedder (and a build of Chromium has no models to download), and Opera for Android also names itself `OperaMobile`.
+ * Any other browser keeps dictation with the app's own models. */
+const BROWSERS_WITH_MODELS = new Set(['Google Chrome', 'Microsoft Edge', 'Brave', 'Opera']);
+const GREASE_BRAND = /^\s*Not.A.Brand$/;
 
-/** Asking for a model kills the renderer in Chromium embedders without a browser-side handler.
- * Automation can replace the user agent; Ferdium also reports Google Chrome in the brands. */
+/** Playwright's device presets replace the user agent alone, so the headless shell still names itself in the brands;
+ * Ferdium reports Google Chrome in both. */
 export function canAskBrowserModels() {
   const {userAgentData} = navigator as Navigator & {userAgentData?: {brands?: {brand: string}[]}};
   const {ferdium} = globalThis as typeof globalThis & {ferdium?: {setBadge?: unknown}};
+  const products = userAgentData?.brands?.map(({brand}) => brand)
+  .filter((brand) => brand !== 'Chromium' && !GREASE_BRAND.test(brand));
   return !/\b(HeadlessChrome|Electron)\//.test(navigator.userAgent) &&
-    !userAgentData?.brands?.some(({brand}) => EMBEDDER_WITHOUT_MODELS.test(brand)) &&
+    (products ? !!products.length && products.every((brand) => BROWSERS_WITH_MODELS.has(brand)) : !CHROMIUM_VERSION) &&
     typeof ferdium?.setBadge !== 'function' &&
     !getElectronHelpers();
 }
@@ -81,7 +91,9 @@ function options(lang: string): SpeechRecognitionOptions {
 
 export async function getSpeechAvailability(lang: string): Promise<SpeechAvailabilityProbe> {
   const Recognition = getLocalSpeechRecognition();
-  if(!Recognition) return 'unavailable';
+  // * Chrome on Android answers `unavailable` to every language (OnDeviceSpeechRecognitionImpl::Available): nothing to
+  // ask there, of Chrome or of a fork that takes its name
+  if(!Recognition || IS_ANDROID) return 'unavailable';
   try {
     return await Recognition.available(options(lang));
   } catch{

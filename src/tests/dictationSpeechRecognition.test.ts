@@ -1,3 +1,4 @@
+import {androidEnv, chromiumEnv} from '@/tests/mocks/userAgent';
 import {FakeSpeechRecognition, useFakeSpeechRecognition} from '@/tests/helpers/fakeSpeechRecognition';
 import {
   canRecognizeOnGoogleServers,
@@ -11,6 +12,10 @@ import {
 
 describe('dictation: the browser recognizer', () => {
   const browser = useFakeSpeechRecognition();
+  afterEach(() => {
+    androidEnv.isAndroid = false;
+    chromiumEnv.version = undefined;
+  });
 
   test('is offered only where the browser can recognise on the device', () => {
     expect(getLocalSpeechRecognition()).toBe(FakeSpeechRecognition);
@@ -48,13 +53,61 @@ describe('dictation: the browser recognizer', () => {
     expect(await getSpeechAvailability('en-US')).toBe('unavailable');
     expect(FakeSpeechRecognition.available).not.toHaveBeenCalled();
 
+    browser.brands = [{brand: 'Microsoft Edge'}, {brand: 'Chromium'}, {brand: 'Not=A?Brand'}];
+    expect(getLocalSpeechRecognition()).toBe(FakeSpeechRecognition);
+  });
+
+  test('is never asked in a Chromium browser without Chrome\'s own layer, on whatever device it runs', async() => {
+    // * desktop class: a large tablet, DeX or "Desktop site" has no Android in the user agent
+    browser.userAgent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/31.0 Chrome/148.0.0.0 Safari/537.36';
     for(const brands of [
+      [{brand: 'Chromium'}, {brand: 'Samsung Browser'}, {brand: 'Not.A/Brand'}],
+      [{brand: 'Samsung Internet'}, {brand: 'Chromium'}, {brand: 'Not A(Brand'}],
+      [{brand: 'OperaMobile'}, {brand: ' Not;A Brand'}, {brand: 'Chromium'}, {brand: 'Opera'}],
+      [{brand: 'XiaoMiBrowser'}, {brand: 'Not-A.Brand'}, {brand: 'Chromium'}],
+      [{brand: 'Not=A?Brand'}, {brand: 'Android WebView'}, {brand: 'Chromium'}],
+      // * Qt WebEngine, Electron, a build of Chromium: a bare Chromium tells nothing of the browser
       [{brand: 'Chromium'}, {brand: 'Not)A;Brand'}],
-      [{brand: 'Microsoft Edge'}, {brand: 'Chromium'}, {brand: 'Not=A?Brand'}]
+      undefined
     ]) {
       browser.brands = brands;
-      expect(getLocalSpeechRecognition()).toBe(FakeSpeechRecognition);
+      chromiumEnv.version = 148;
+      expect(getLocalSpeechRecognition()).toBeUndefined();
+      expect(await getSpeechLanguagesAvailability(['en-US', 'uk'])).toEqual({onDevice: [], server: []});
     }
+
+    expect(FakeSpeechRecognition.available).not.toHaveBeenCalled();
+  });
+
+  test('is asked in a browser of its own that names no brands', async() => {
+    browser.userAgent = 'Mozilla/5.0 (X11; Linux x86_64; rv:160.0) Gecko/20100101 Firefox/160.0';
+    browser.brands = undefined;
+    expect(await getSpeechAvailability('en-US')).toBe('available');
+    expect(FakeSpeechRecognition.available).toHaveBeenCalledTimes(1);
+  });
+
+  test('is asked in the desktop browsers built on Chrome\'s own layer', async() => {
+    for(const brands of [
+      [{brand: 'Opera'}, {brand: 'Chromium'}, {brand: 'Not?A_Brand'}],
+      [{brand: 'Not=A?Brand'}, {brand: 'Brave'}, {brand: 'Chromium'}]
+    ]) {
+      browser.brands = brands;
+      FakeSpeechRecognition.available.mockClear();
+      expect(await getSpeechAvailability('en-US')).toBe('available');
+      expect(FakeSpeechRecognition.available).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  test('is never asked on Android, where Chrome has no model for any language, and Google Chrome still recognises on its servers', async() => {
+    androidEnv.isAndroid = true;
+    browser.userAgent = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Mobile Safari/537.36';
+    expect(await getSpeechAvailability('en-US')).toBe('unavailable');
+    expect(await getSpeechLanguagesAvailability(['en-US', 'uk'])).toEqual({onDevice: [], server: ['en-US', 'uk']});
+
+    browser.brands = [{brand: 'Chromium'}, {brand: 'Not?A_Brand'}, {brand: 'Microsoft Edge'}];
+    expect(await getSpeechLanguagesAvailability(['en-US', 'uk'])).toEqual({onDevice: [], server: []});
+
+    expect(FakeSpeechRecognition.available).not.toHaveBeenCalled();
   });
 
   test('asks about recognition on the device only', async() => {

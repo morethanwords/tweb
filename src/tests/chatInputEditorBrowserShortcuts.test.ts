@@ -1,6 +1,6 @@
 import type {Editor} from '@tiptap/core';
 import '@/tests/mocks/chatInputEditorNodes';
-import {appleEnv} from '@/tests/mocks/isApple';
+import {appleEnv} from '@/tests/mocks/userAgent';
 import {useMountedChatInputEditors} from '@/tests/helpers/chatInputEditor';
 import type {ChatInputEditor, ChatInputEditorOptions} from '@components/chat/inputEditor/types';
 import isSelectionEmpty from '@helpers/dom/isSelectionEmpty';
