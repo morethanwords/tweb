@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{$u as e,Ba as t,Ja as n,Qc as r,Wa as i,el as a}from"./index-B7cSwcT-.js";var o=n(`<span>`);function s(n,s){return(()=>{var c=o();return t(c,()=>r(n.filter(e=>typeof e==`string`?e:e?.ltr).map(e=>{let n=typeof e!=`string`,r=n?e.ltr:e;return(()=>{var e=o();return i(e,`dir`,n?`ltr`:`auto`),t(e,r),e})()}),s)),e(()=>i(c,`dir`,a.isRTL()?`rtl`:`ltr`)),c})()}export{s as t};
-//# sourceMappingURL=joinSessionParts-b5Iqd1Nm.js.map

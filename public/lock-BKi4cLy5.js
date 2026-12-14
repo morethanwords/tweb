@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Au as e,Bp as t,Cu as n,Eu as r,Su as i,bu as a,du as o,hu as s,vu as c,xu as l,zp as u}from"./index-C8ynvVR5.js";function d(t){return e(o,`exclusive`,()=>(n(),t()))}async function f(e,n,o,d){if(typeof navigator>`u`||!navigator.locks||!n)return!1;try{return!!await r(()=>{if(!l(e,n,d)||i())return!1;let r=c(e);return t(r,o)?a(d)?!0:(u(r),!1):(s([e]),!1)})}catch{return!1}}export{d as n,f as t};
+//# sourceMappingURL=lock-BKi4cLy5.js.map

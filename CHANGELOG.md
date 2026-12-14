@@ -63,7 +63,7 @@ Move a photo within its album or into another one. On a touch screen, hold it fo
 
 - pressing ↑ right after sending a message could open the previous one for editing;
 - expanding a post in **News** could hide a spoiler you had just revealed;
-- opening a chat in Ferdium could turn the screen grey;
+- opening a chat could crash the tab in Samsung Internet and Opera on Android, or turn the screen grey in Ferdium;
 - switching chats quickly could save one chat's text as another chat's draft, or clear a draft;
 - if you switched chats while the browser was asking for microphone access, recording could start in the wrong chat;
 - opening the same settings screen twice could leave you with two copies of it;
