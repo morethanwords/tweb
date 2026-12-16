@@ -1,0 +1,15 @@
+ARG PYTHON_IMAGE
+FROM ${PYTHON_IMAGE}
+WORKDIR /app
+COPY selfhost/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt httpx==0.28.1
+COPY selfhost/backend.py selfhost/test_backend.py ./
+COPY selfhost/frontend/ frontend/
+COPY public/assets/img/pattern.svg assets/pattern.svg
+COPY public/assets/fonts/tgico.woff assets/tgico.woff
+# Local checkouts may use umask 077; image permissions must not depend on it.
+RUN find /app -type d -exec chmod 0755 {} + \
+    && find /app -type f -exec chmod 0644 {} +
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+USER 1000:1000
+RUN python -m unittest -v test_backend

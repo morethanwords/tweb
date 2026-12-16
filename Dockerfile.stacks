@@ -1,0 +1,14 @@
+ARG CHAT_WEB_BUILD_IMAGE
+ARG CHAT_WEB_RUNTIME_IMAGE
+FROM ${CHAT_WEB_BUILD_IMAGE} AS build
+WORKDIR /app
+COPY . .
+RUN npm install -g "$(node -p 'require("./package.json").packageManager')"
+RUN pnpm install --frozen-lockfile
+ARG VITE_API_ID
+ARG VITE_API_HASH
+RUN node -e 'if(!/^[1-9][0-9]*$/.test(process.env.VITE_API_ID || "") || !/^[0-9a-f]{32}$/i.test(process.env.VITE_API_HASH || "")) process.exit(1)' && pnpm run build
+FROM ${CHAT_WEB_RUNTIME_IMAGE}
+COPY --from=build /app/public/ /usr/share/nginx/html/
+COPY --from=build /app/dist/ /usr/share/nginx/html/
+COPY nginx.stacks.conf /etc/nginx/conf.d/default.conf
