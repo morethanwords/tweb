@@ -1,0 +1,14 @@
+**
+!selfhost/
+!selfhost/backend.py
+!selfhost/requirements.txt
+!selfhost/frontend/
+!selfhost/frontend/**
+!public/
+!public/assets/
+!public/assets/img/
+!public/assets/img/pattern.svg
+!public/assets/fonts/
+!public/assets/fonts/tgico.woff
+!LICENSE
+!selfhost/test_backend.py

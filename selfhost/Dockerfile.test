@@ -1,0 +1,10 @@
+ARG CHAT_LOCAL_PYTHON_IMAGE
+FROM ${CHAT_LOCAL_PYTHON_IMAGE}
+WORKDIR /app
+COPY selfhost/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt httpx==0.28.1
+COPY selfhost/backend.py selfhost/test_backend.py ./
+COPY selfhost/frontend/ frontend/
+COPY public/assets/img/pattern.svg assets/pattern.svg
+COPY public/assets/fonts/tgico.woff assets/tgico.woff
+RUN python -m unittest -v test_backend
