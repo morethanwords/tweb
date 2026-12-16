@@ -1,0 +1,17 @@
+ .git
+**/.git
+node_modules
+**/node_modules
+.pnpm-store
+dist
+coverage
+tmp
+certs
+.env.local
+.env.*.local
+**/*.session
+**/*.session-journal
+**/*.pem
+**/*.key
+test-results
+playwright-report
