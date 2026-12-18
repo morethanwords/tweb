@@ -37,7 +37,10 @@ type ResetStorages = Awaited<ResetStoragesPromise>;
 
 type ThreadedSharedWorker = {
   urls: string[],
-  members: Set<number>,
+  // the port of every member the worker has, by the member's number
+  members: Map<number, MessagePort>,
+  // how many members the tabs were last asked to have
+  askedFor: number,
   promise: CancellablePromise<void>,
   superMessagePort?: SuperMessagePort<any, any, any>,
   threads: number
@@ -77,7 +80,8 @@ export class AppManagersManager {
     ) {
       this.threadedSharedWorkers[type] = {
         urls: [],
-        members: new Set(),
+        members: new Map(),
+        askedFor: 0,
         promise: deferredPromise(),
         superMessagePort,
         threads
@@ -122,29 +126,25 @@ export class AppManagersManager {
     });
 
     port.addEventListener('threadedPort', ({type, member}, source, event) => {
-      const threadedWorker = this.threadedSharedWorkers[type];
-      const port = event.ports[0];
-      // one port per member; a threaded worker can post its MessagePort before createProxyWorkerURLs has populated urls, so cap by the thread count too
-      if(threadedWorker.members.has(member) || threadedWorker.members.size >= threadedWorker.threads) {
-        port.close();
-        return;
-      }
-
-      threadedWorker.members.add(member);
-      threadedWorker.superMessagePort.attachPort(port);
-      threadedWorker.promise?.resolve();
+      this.onThreadedPort(type, member, source, event.ports[0]);
     });
 
-    let cryptoWorkersAskedFor = 0;
+    for(const type of THREADED_WORKER_TYPES) {
+      // * a member that went with the last tab connected to it (`SuperMessagePort.processLockTask`, the lock its
+      // * worker tells): its place is free again, and the tabs that stay are asked to make it anew
+      this.threadedSharedWorkers[type].superMessagePort.setOnPortDisconnect((gone) => {
+        this.onThreadedPortGone(type, gone as MessagePort);
+      });
+    }
+
     cryptoMessagePort.onBusy = () => {
-      const {members, threads} = this.threadedSharedWorkers.crypto;
+      const {members, threads, askedFor} = this.threadedSharedWorkers.crypto;
       const attached = members.size;
-      if(attached >= threads || cryptoWorkersAskedFor > attached) {
+      if(attached >= threads || askedFor > attached) {
         return;
       }
 
-      cryptoWorkersAskedFor = attached + 1;
-      port.invokeVoid('growThreadedWorkers', {type: 'crypto', workers: cryptoWorkersAskedFor});
+      this.askForThreadedWorkers('crypto', attached + 1);
     };
 
     port.addEventListener('createProxyWorkerURLs', ({originalUrl, blob, type}) => {
@@ -188,6 +188,54 @@ export class AppManagersManager {
           (accountNumber === undefined || details.parts[0] === accountNumber);
       });
     });
+  }
+
+  /**
+   * One port per member. A tab hands its port to the first member over as it starts: one that came after the pool
+   * grew is told how many members it is to have, so that every tab is connected to every member - a member only the
+   * tabs of before were connected to would go with the last of them, and what was sent to it would wait for good
+   */
+  public onThreadedPort(type: ThreadedWorkerType, member: number, source: MessageEventSource, threadedPort: MessagePort) {
+    const threadedWorker = this.threadedSharedWorkers[type];
+    if(!member && threadedWorker.askedFor > 1) {
+      MTProtoMessagePort.getInstance<false>().invokeVoid(
+        'growThreadedWorkers',
+        {type, workers: threadedWorker.askedFor},
+        source as MessagePort
+      );
+    }
+
+    // a threaded worker can post its MessagePort before createProxyWorkerURLs has populated urls, so cap by the thread count too
+    if(threadedWorker.members.has(member) || threadedWorker.members.size >= threadedWorker.threads) {
+      threadedPort.close();
+      return;
+    }
+
+    threadedWorker.members.set(member, threadedPort);
+    threadedWorker.superMessagePort.attachPort(threadedPort);
+    threadedWorker.promise?.resolve();
+  }
+
+  private onThreadedPortGone(type: ThreadedWorkerType, gone: MessagePort) {
+    const threadedWorker = this.threadedSharedWorkers[type];
+    for(const [member, threadedPort] of threadedWorker.members) {
+      if(threadedPort !== gone) {
+        continue;
+      }
+
+      threadedWorker.members.delete(member);
+      this.log.warn('threaded worker is gone', type, member);
+      if(threadedWorker.askedFor > 1) {
+        this.askForThreadedWorkers(type, threadedWorker.askedFor);
+      }
+
+      break;
+    }
+  }
+
+  private askForThreadedWorkers(type: ThreadedWorkerType, workers: number) {
+    this.threadedSharedWorkers[type].askedFor = workers;
+    MTProtoMessagePort.getInstance<false>().invokeVoid('growThreadedWorkers', {type, workers});
   }
 
   private async createManagers(accountNumber: ActiveAccountNumber) {

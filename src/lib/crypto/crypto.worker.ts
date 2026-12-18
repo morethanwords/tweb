@@ -32,5 +32,9 @@ cryptoMessagePort.addMultipleEventsListeners({
 if(IS_WORKER && typeof(MessageChannel) !== 'undefined') listenMessagePort(cryptoMessagePort, (source) => {
   const channel = new MessageChannel();
   cryptoMessagePort.attachPort(channel.port1);
+  // * whoever takes the other end (a tab's MTProto worker) learns by this lock that the worker is gone: the browser
+  // * ends a shared worker with the last tab connected to it, and a port says nothing of it - what was sent there
+  // * would wait for good
+  cryptoMessagePort.holdLock(channel.port1);
   cryptoMessagePort.invokeVoid('port', undefined, source, [channel.port2]);
 });
