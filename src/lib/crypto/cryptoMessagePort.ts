@@ -69,7 +69,17 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
     // * read before the call: a transferred buffer is empty after it
     const aesBytes = isSpread && this.onBusy ? (args[0] as Uint8Array)?.byteLength || 0 : 0;
     // @ts-ignore
-    const promise: Promise<any> = this.invoke('invoke', payload, undefined, port, getTransfer(port));
+    const sent: Promise<any> = this.invoke('invoke', payload, undefined, port, getTransfer(port));
+    // * the worker it went to is gone (`detachPort`): asked again of one that is there - but for a call that handed
+    // * its buffers over, which has nothing left to ask with
+    const promise = transfer ? sent : sent.catch((err: ApiError) => {
+      if(err?.type !== 'PORT_DISCONNECTED') {
+        throw err;
+      }
+
+      return this.invokeCryptoNew({method, args});
+    });
+
     if(aesBytes) {
       this.aesBytesInFlight += aesBytes;
       if(this.aesBytesInFlight > AES_BYTES_PER_WORKER * this.sendPorts.length) {
@@ -77,7 +87,7 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
       }
 
       const settle = () => this.aesBytesInFlight -= aesBytes;
-      promise.then(settle, settle);
+      sent.then(settle, settle);
     }
 
     return promise;
