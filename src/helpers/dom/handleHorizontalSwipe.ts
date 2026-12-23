@@ -4,7 +4,6 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import isSwipingBackSafari from '@helpers/dom/isSwipingBackSafari';
 
 export type SwipeHandlerHorizontalOptions = SwipeHandlerOptions & {
-  // xThreshold?: number
   // how far a gesture goes before its axis is decided: a mouse's first move is a pixel or two,
   // as often down as sideways
   axisThreshold?: number
@@ -37,10 +36,6 @@ export default function handleHorizontalSwipe(options: SwipeHandlerHorizontalOpt
       } else if(!cancelY && Math.abs(yDiff) > Math.abs(xDiff)/*  || Math.abs(yDiff) > 20 */) {
         return true;
       }
-
-      /* if(!cancelY && options.xThreshold !== undefined && xDiff >= options.xThreshold) {
-        cancelY = true;
-      } */
 
       hadMove = true;
       return options.onSwipe(xDiff, yDiff, e);

@@ -1,38 +1,10 @@
-/*
- * A message changed where it stands — edited, reacted to, or rendered anew in its place — changes on the compositor,
- * as Telegram for Android and iOS change a message (ChatListItemAnimator's change of an item with ChatMessageCell's
- * TransitionParams and ReactionsLayoutInBubble's buttons; ChatMessageTextBubbleContentNode's crossfade):
- *
- * - its background goes from its old size to its new one, its corners staying round, its tail with its corner;
- * - what it shows goes with the side it stands by: its name, quote and text with the top of the line's start,
- *   its time with the bottom of the line's end, what stands beside it with its corner there; text that changed
- *   gives way to the new, the old fading as the new comes;
- * - what it shows anew comes where it stands (a quote, its reactions), and what it no longer shows goes from where
- *   it was, cut by the background as it shrinks; a reaction grows as it comes and shrinks as it goes, the way the
- *   others make room for it or take its place;
- * - "edited" comes where it stands in the time; a time that reads otherwise gives way to the new one;
- * - the messages it moves go there instead of jumping: taller, it pushes the ones above up, as the list keeps
- *   its end where it is.
- *
- * A message rendered anew (a reply it got or lost) is a new bubble: what it shows is matched with what the old one
- * showed by what it is (`getRole`) — its quote with its quote, its text with its text, a reaction with the same one.
- *
- * Measured once before the change and once after, both where the list already reads its layout around a batch
- * of changes (`ChatBubbles.flushBubbleModifications`, with its scroll saver, and the commit of the bubbles rendered
- * anew); everything is laid out at its end once, and only moved, stretched and faded from where it was, by the
- * compositor, on the curves the animation of a sent message goes on. Nothing of it stays: what a change needs is
- * made for it and gone when it ends, and a message that does not change costs nothing.
- *
- * Only with full animations ("motion"); at the reduced level what changed gives way, comes and goes where it stands,
- * and nothing moves; with none, the message just changes.
- */
-
 import liteMode from '@helpers/liteMode';
 import {markEmojiLayoutMoving} from '@lib/customEmoji/layoutWatch';
 import getViewportSlice from '@helpers/dom/getViewportSlice';
 import copyElement, {CopyPairs, keepStyle, paintPlayerFrame} from '@components/chat/copyElement';
 import drawMediaToCanvas from '@helpers/canvas/drawMediaToCanvas';
 import getLayoutScale from '@helpers/dom/getLayoutScale';
+import {insetClipPath} from '@helpers/dom/boxGeometry';
 import type CustomEmojiElement from '@lib/customEmoji/element';
 import {settleSendingStatusIconCopy} from '@components/sendingStatusIcon';
 import {markOutgoingMessageGradientHeld, measureOutgoingMessageGradientHold, readOutgoingMessageGradient} from '@helpers/outgoingMessageGradient';
@@ -71,50 +43,36 @@ import {
   Tracks
 } from '@components/chat/bubbleShape';
 import styles from '@components/chat/bubbleTransitions.module.scss';
+import serviceStyles from '@components/chat/bubbles/service.module.scss';
 
-// as long as Android changes a message (ChatListItemAnimator.DEFAULT_DURATION)
 const DURATION = 250;
-// the old text is gone within this much of the way, the new one shows within this much, as on iOS
 const TEXT_OUT = 120;
 const TEXT_IN = 150;
 // a background that grows has the old text go with it till it is grown most of the way, and gives way to the new
 // one then: laid out as big as it is at the end, the new text would stand out of the background as it grows
 const GROWN_AT = 100;
 const GROWN_SWAP = 100;
-// at the reduced level only fades, quicker: they have no way for the eye to follow
 const REDUCED_DURATION = 180;
-// how small a reaction comes from and goes to (ReactionsLayoutInBubble's ANIMATION_TYPE_IN)
 const REACTION_SCALE = .5;
 
 const motionTracks = createTracks({x: EASING_X, y: EASING_Y, duration: DURATION});
 const reducedTracks = createTracks({x: EASING_X, y: EASING_Y, duration: REDUCED_DURATION});
 
-/** which corner of its box a part goes with */
 type Anchor = {right: boolean, bottom: boolean};
 
-/** what changes in a bubble: its text may (an edit), or only what is around it (its reactions, views, a pin) */
 export type BubbleChange = 'edit' | 'meta';
 
 type PartCapture = {
   element: HTMLElement,
-  // what it is in its bubble: what stands for it in a bubble rendered anew
   role: string,
   anchor: Anchor,
   from: Point,
-  // where it was, to show it there once it is gone
   box: Box,
-  // the part it is in
   parent?: PartCapture,
-  // a picture of it as it was, for a part that can be gone: a reaction, or any of a bubble to be rendered anew; what
-  // in it stands for what (what is in it may stay: it goes by itself then)
   copy?: HTMLElement,
   copies?: CopyPairs,
-  // how it looks (`getLook`): what stands for it in a bubble rendered anew may look otherwise
   look: string,
-  // a reaction's count as it read and how many it was, a picture of it and where it stood from the reaction's start and
-  // top
   counter?: {text: string, count: number, copy: HTMLElement, offset: Point},
-  // not shown, though laid out (a control that shows on hover): nothing of it goes or gives way
   unseen: boolean
 };
 
@@ -123,40 +81,43 @@ type OwnBackground = {element: HTMLElement, box: Box, anchor: Anchor};
 type BubbleCapture = {
   bubble: HTMLElement,
   content: HTMLElement,
-  // the bubble rendered in its place, which the change is shown in
   replacement?: HTMLElement,
   box: Box,
-  // whether its background shows: a bubble of a big emoji has none
   filled: boolean,
   background?: BubbleBackground,
   tail?: {offset: TailOffset, element: HTMLElement},
-  // a picture of the whole of a bubble to be rendered anew: for one of another kind, which gives way to it as a whole;
-  // where its content stood (`.bubble-content-wrapper`), and what kind it is (`getKind`)
   ghost?: {copy: HTMLElement, box: Box, wrapper: Box, kind: string},
   parts: PartCapture[],
-  // what has a background of its own in it: a reply's quote, a quote or code in the text, a reaction
   backgrounds: OwnBackground[],
-  // its text, if it was to be read: a picture of the message with nothing but its text in it (not the file it is the
-  // caption of), how wide it was laid out, what it read
   text?: {
     anchor: Anchor,
     signature: string,
     copy: HTMLElement,
     width: number
   },
-  // whether it had a text at all
   hadText: boolean,
-  // where it stood, if it was highlighted (`HIGHLIGHTED`): the highlight behind it goes from there with it
+  downward?: boolean,
   row?: Box,
   time?: {
     from: Point,
     copy: HTMLElement,
     text: string,
     edited: boolean,
-    // how it is drawn: in the line, or over a picture (a big emoji's)
     look: string
   }
 };
+
+function cssRadii({topLeft, topRight, bottomRight, bottomLeft}: ReturnType<typeof getRadii>) {
+  return `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`;
+}
+
+function cutTrack(element: HTMLElement, from: Box, to: Box, laidOut: Box, round?: string): Track {
+  return {
+    element,
+    keyframes: [{clipPath: insetClipPath(from, laidOut, round)}, {clipPath: insetClipPath(to, laidOut, round)}],
+    easing: EASING_Y
+  };
+}
 
 const pointOf = (rect: DOMRect | Box, {right, bottom}: Anchor): Point => ({
   x: right ? rect.right : rect.left,
@@ -173,18 +134,12 @@ const createLayer = () => {
   return layer;
 };
 
-// where a part stands at the end: across in its wrapper, up in itself
 function place({across, part}: Axes, {x, y}: Point) {
   across.style.transform = `translateX(${x}px)`;
   part.style.transform = `translateY(${y}px)`;
 }
 
-/**
- * What cuts what is put in it by a background as that changes: two boxes as big as the list (or the background, if it
- * is bigger) that only move, one cutting what is before the background's top left corner, the other what is after its
- * bottom right one. `from` and `to` are the background's boxes, and the points `at` gives a place to are, from the
- * corner of what holds them
- */
+// Intersect two fixed-size clips so all four edges can move on the compositor with transforms alone.
 function createClip(holder: HTMLElement, list: Point, from: Box, to: Box, tracks: Track[], ways?: Tracks) {
   const size: Point = {
     x: Math.ceil(Math.max(list.x, boxWidth(from), boxWidth(to))),
@@ -211,9 +166,7 @@ function createClip(holder: HTMLElement, list: Point, from: Box, to: Box, tracks
   });
 
   return {
-    // what is cut is put in here
     over: clipEnd.part,
-    // where a point is in there: from the corner the second box cuts at, as it is at the start or at the end
     at: (point: Point, end: boolean) => {
       const {start, end: offset} = corners[+end];
       return subtract(point, add(start, offset));
@@ -221,15 +174,10 @@ function createClip(holder: HTMLElement, list: Point, from: Box, to: Box, tracks
   };
 }
 
-// the content box of a bubble: what its background is drawn on
 const getContent = (bubble: HTMLElement) => {
   return bubble.querySelector<HTMLElement>(':scope > .bubble-content-wrapper > .bubble-content');
 };
 
-/**
- * What a part goes with: what is laid out in the flow, with the top of its line's start; what is put at a side
- * of the bubble (its buttons, a badge), with the corner it is put at
- */
 function getAnchor(element: HTMLElement, contentRect: DOMRect): Anchor {
   const style = getComputedStyle(element);
   if(style.position !== 'absolute') {
@@ -252,25 +200,21 @@ function isRightToLeft(element: HTMLElement, style = getComputedStyle(element)) 
   return style.direction === 'rtl';
 }
 
-// the time stands at the bottom of its line's end (`inset-inline-end`)
 function getTimeAnchor(time: HTMLElement): Anchor {
   return {right: getComputedStyle(time).direction !== 'rtl', bottom: true};
 }
 
-// what draws a background of its own in a bubble: a quote, a reaction, a tag's body (its point is a picture at its end)
-const OWN_BACKGROUNDS = '.quote-like, reaction-element.reaction-block, reaction-element.reaction-tag > .reaction-tag-background';
+const SERVICE_ADDON = '.' + serviceStyles.addon;
+const OWN_BACKGROUNDS = '.quote-like, reaction-element.reaction-block, ' +
+  'reaction-element.reaction-tag > .reaction-tag-background, ' + SERVICE_ADDON;
 
 const isReactions = (element: Element) => element.localName === 'reactions-element';
 const isReaction = (element: Element) => element.localName === 'reaction-element';
-// a part that can go, or be made anew, as only what is around a message changes: its reactions, its reply's quote once
-// what it quotes comes (`MessageRender.setReply`), a voice message's text
 const isSwapped = (element: Element) => isReactions(element) ||
   isReaction(element) ||
   element.classList.contains('reply') ||
   element.classList.contains('audio-transcribed-text');
 
-// how a part looks: what it is made as, how big it is (a reply in the bubble, or beside a big emoji) and what it shows
-// (a quote of a message edited since reads otherwise, a picture may be another one of the same size)
 const getLook = (element: HTMLElement) => {
   const {width, height} = element.getBoundingClientRect();
   const pictures = Array.from(element.querySelectorAll<HTMLImageElement | HTMLVideoElement>('img, video'))
@@ -289,26 +233,14 @@ function splitAlpha(color: string) {
     {color, alpha: color === 'transparent' ? 0 : 1};
 }
 
-/**
- * What a bubble shows, as its classes say: a text, a photo, a file, a link's preview... A bubble rendered anew as one
- * of another kind has little of the old one's parts where they were (a file stands in its text), and shows as a whole
- */
 const KINDS = ['photo', 'video', 'round', 'sticker', 'emoji-big', 'document-message', 'has-webpage', 'is-album', 'poll-message', 'contact-message'];
 const getKind = (bubble: HTMLElement) => KINDS.filter((kind) => bubble.classList.contains(kind)).join(' ');
 
-// a background that shows: a bubble of a big emoji has none
 const isFilled = (background: BubbleBackground) => !!background && splitAlpha(background.color).alpha > 0;
 
-/**
- * The parts of a bubble that move each by itself: what its content box holds, its reactions and a voice message's
- * text in its text, what stands beside it or under it, and each of its reactions. Its time is not one: it is made anew
- * as it changes
- */
 function getParts(content: HTMLElement) {
   const elements: HTMLElement[] = [];
   const add = (element: Element) => {
-    // the time stands by itself over a big emoji: it goes by itself all the same; the outgoing bubbles' gradient is
-    // the background's, and gives way to the shape with it (`.morphing`)
     if(element instanceof HTMLElement && isVisible(element) && !element.classList.contains('time') && !isGradient(element)) {
       elements.push(element);
     }
@@ -329,7 +261,6 @@ const isGradient = (element: Element) => element.classList.contains('bubble-grad
 const HIGHLIGHTED = '.is-active, .is-selected, .is-highlighted';
 const canMovePseudo = typeof KeyframeEffect !== 'undefined' && 'pseudoElement' in KeyframeEffect.prototype;
 
-// the part an element is in: the nearest of those holding it, the last of them as the parts go from the outside in
 function getHolder<T>(parts: T[], elementOf: (part: T) => HTMLElement, element: HTMLElement) {
   for(let index = parts.length - 1; index >= 0; --index) {
     const holder = elementOf(parts[index]);
@@ -339,16 +270,11 @@ function getHolder<T>(parts: T[], elementOf: (part: T) => HTMLElement, element: 
   }
 }
 
-/**
- * What a part is in its bubble, the same in a bubble rendered anew in its place: what it is made as (its tag and
- * first class), and for a reaction which one
- */
 function getRole(element: HTMLElement) {
   const reaction = isReaction(element) && (element as ReactionElement).reactionCount?.reaction;
   return element.localName + '.' + (element.classList[0] ?? '') + (reaction ? ' ' + JSON.stringify(reaction) : '');
 }
 
-// a picture of what a pseudo-element draws (a glyph of the icon font), laid out as it is
 function copyPseudo(element: HTMLElement, pseudo: '::before' | '::after') {
   const style = getComputedStyle(element, pseudo);
   const copy = document.createElement('span');
@@ -366,7 +292,6 @@ function copyPseudo(element: HTMLElement, pseudo: '::before' | '::after') {
   return copy;
 }
 
-// a picture of what was there: nothing in it is read out, reached by Tab or clicked
 function makeCopy(element: HTMLElement, classNames: string[], pairs?: CopyPairs) {
   const copy = copyElement(element, pairs);
   copy.classList.add(...classNames);
@@ -395,7 +320,6 @@ function copyCustomEmoji(element: HTMLElement, copies: CopyPairs) {
       paintPlayerFrame(player, picture, player.curFrame);
     }
 
-    // over the room the emoji keeps in its line (`::before`), out of the line itself
     const {width, height} = emoji.getBoundingClientRect();
     picture.classList.add(styles.emoji);
     picture.style.width = `${width}px`;
@@ -410,8 +334,6 @@ function copyCustomEmoji(element: HTMLElement, copies: CopyPairs) {
   });
 }
 
-// a reaction's count: what it reads, and where it stands from the reaction's start and top, in the reaction's pixels
-// (a paid one is drawn bigger while it is pressed)
 function captureCounter(element: HTMLElement, box: Box, anchor: Anchor): PartCapture['counter'] {
   const counter = element.querySelector<HTMLElement>(':scope > .reaction-counter');
   if(!counter || !isVisible(counter)) {
@@ -428,13 +350,10 @@ function captureCounter(element: HTMLElement, box: Box, anchor: Anchor): PartCap
   };
 }
 
-// the text of a message as it is drawn, but for the revision it was drawn from
 function getTextSignature(host: HTMLElement) {
   return host.innerHTML.replace(/ data-source-revision="\d+"/g, '');
 }
 
-// what shows a message's text (`host`; not its time, nor its reactions, nor the file it is the caption of): boxes that
-// can fade
 function getTextLayers(host: HTMLElement): HTMLElement[] {
   const layers: HTMLElement[] = [];
   const collect = (element: Element) => {
@@ -454,7 +373,6 @@ function getTextLayers(host: HTMLElement): HTMLElement[] {
 
 const getTextHost = (message: HTMLElement) => message?.querySelector<HTMLElement>('[data-message-text-source]');
 
-// what a time reads, but for "edited"
 function getTimeText(time: HTMLElement) {
   let text = '';
   const walker = document.createTreeWalker(time, NodeFilter.SHOW_TEXT);
@@ -464,27 +382,22 @@ function getTimeText(time: HTMLElement) {
     }
   }
 
-  // and a pin, which its glyph draws: no text of its own
   return text + (time.querySelector('.time-pinned') ? ' pinned' : '');
 }
 
-// a chat that another one is open over is laid out still, but not seen
 function isSeen(container: HTMLElement) {
   const chat = container.closest('.chat');
   return !chat || chat.classList.contains('active');
 }
 
-/**
- * @param replacing it is to be rendered anew: any of its parts can be gone, and has a picture taken
- * @param textOf its text may change: a picture of it is taken
- */
 function captureBubble(
   bubble: HTMLElement,
   content: HTMLElement,
   rect: DOMRect,
   motion: boolean,
   replacing: boolean,
-  textOf: boolean
+  textOf: boolean,
+  regrouping: boolean
 ): BubbleCapture {
   const style = getComputedStyle(content);
   const capture: BubbleCapture = {
@@ -536,9 +449,16 @@ function captureBubble(
     const anchor = getAnchor(element, rect);
     const box = toBox(element.getBoundingClientRect());
     const copies: CopyPairs = new Map();
-    const copy = replacing || isSwapped(element) ? makeCopy(element, [styles.copy], copies) : undefined;
+    const isName = regrouping && element.classList.contains('name');
+    const copy = replacing || isSwapped(element) || isName ? makeCopy(element, [styles.copy], copies) : undefined;
     if(copy) {
       copyCustomEmoji(element, copies);
+    }
+
+    // * shown first in a group only (`.bubble:not(.is-group-first) .name`): its picture, in the bubble, keeps showing
+    // * once the bubble is not
+    if(isName) {
+      keepStyle(element, copy, ['display']);
     }
 
     capture.parts.push({
@@ -563,11 +483,8 @@ function captureBubble(
     const pairs: CopyPairs = new Map();
     const copy = makeCopy(message, [styles.copy, styles.textCopy], pairs);
     copyCustomEmoji(host, pairs);
-    // nothing of it but its text: what is beside it in the message (the file it is the caption of) stays where it is,
-    // and keeps its room
     for(let element = pairs.get(host); element && element !== copy; element = element.parentElement) {
       for(const sibling of Array.from(element.parentElement.children)) {
-        // (but for what hides its spoilers, a part of how it looks)
         if(sibling !== element && !sibling.classList.contains('message-spoiler-overlay')) {
           (sibling as HTMLElement).style.visibility = 'hidden';
         }
@@ -598,7 +515,6 @@ function captureBubble(
   return capture;
 }
 
-// where the other messages and the groups' avatars stand, around what can be seen, before a change moves them
 function captureNeighbours(container: HTMLElement, containerRect: DOMRect, captures: BubbleCapture[]) {
   const {visible} = getViewportSlice({
     overflowElement: container,
@@ -623,7 +539,6 @@ export class BubbleTransition {
   // what is put in the page, once everything the change needs is read from it: a read after a write would have it
   // laid out again, once for every bubble and reaction
   private writes: VoidFunction[];
-  // what plays it
   private animations: Animation[];
 
   constructor(
@@ -633,24 +548,16 @@ export class BubbleTransition {
     private motion: boolean
   ) {}
 
-  /**
-   * The bubbles it shows changing. While it plays, the background of each is drawn by it, not by the bubble
-   * (`.morphing`): what reads a bubble's colours then reads none
-   */
   public get bubbles() {
     return this.captures.map(({bubble, replacement}) => replacement ?? bubble);
   }
 
-  /** The bubble `source` was is rendered anew as `bubble`: the change is shown in that one */
   public replace(source: HTMLElement, bubble: HTMLElement) {
     const capture = this.captures.find((capture) => capture.bubble === source);
     if(capture) capture.replacement = bubble;
   }
 
-  /**
-   * To call once the change is made and the list is where it keeps itself: from where it was to there. Says when
-   * it is over: the next change of the list goes from there
-   */
+  // Play after the mutation and scroll restoration so the destination boxes are measured where the list settles.
   public play(): Promise<void> | undefined {
     const {width, height} = this.container.getBoundingClientRect();
     this.clipSize = {x: width, y: height};
@@ -660,12 +567,10 @@ export class BubbleTransition {
     for(const capture of this.captures) {
       const {bubble, replacement} = capture;
       const content = replacement ? getContent(replacement) : capture.content;
-      // made anew rather than changed, and not shown as such: nothing to go from
       if(!content?.isConnected || (!replacement && getContent(bubble) !== content)) {
         continue;
       }
 
-      // nor does one that cannot be shown keep the others from being shown: what it left goes with them
       try {
         this.playBubble(capture, content, tracks, cleanups);
       } catch{}
@@ -690,8 +595,8 @@ export class BubbleTransition {
       const still = keyframes.every((keyframe) => keyframe.transform === last.transform &&
         keyframe.translate === last.translate &&
         keyframe.scale === last.scale &&
-        keyframe.opacity === last.opacity);
-      // where it is anyway (a part of the message that only moves across) is left as it is
+        keyframe.opacity === last.opacity &&
+        keyframe.clipPath === last.clipPath);
       if(still && !pseudoElement && !/^(translate[XY]\(0px\)|0px 0px)$/.test((last.transform ?? last.translate) as string)) {
         if(last.transform !== undefined) element.style.transform = last.transform as string;
         if(last.translate !== undefined) element.style.translate = last.translate as string;
@@ -723,7 +628,6 @@ export class BubbleTransition {
     return promise;
   }
 
-  /** Over at once, where it ends: what it made goes */
   public finish() {
     this.animations?.forEach((animation) => animation.cancel());
   }
@@ -741,12 +645,9 @@ export class BubbleTransition {
       return;
     }
 
-    // what each part is now: itself, or what stands for it in a bubble rendered anew; none, gone. What is left
-    // unclaimed came
     const current = getParts(content);
     const came = new Set(current);
     const now = new Map<PartCapture, HTMLElement>();
-    // what is made anew (all of a bubble rendered anew, a reply's quote) stands for what it is
     const madeAnew = new Set<PartCapture>();
     const claim = (part: PartCapture, element: HTMLElement) => {
       now.set(part, element);
@@ -764,7 +665,6 @@ export class BubbleTransition {
       }
     }
 
-    // how far each part has come, from where it stood to where it stands; it is moved by what holds it too
     const moves = new Map<PartCapture, Point>();
     now.forEach((element, part) => {
       moves.set(part, subtract(part.from, pointOf(element.getBoundingClientRect(), part.anchor)));
@@ -781,7 +681,6 @@ export class BubbleTransition {
       deltas.set(time, subtract(capture.time.from, to));
     }
 
-    // its own way, but for the way of what holds it
     const getOwn = (element: HTMLElement) => {
       const delta = deltas.get(element);
       for(let parent = element.parentElement; parent && parent !== wrapper; parent = parent.parentElement) {
@@ -798,8 +697,6 @@ export class BubbleTransition {
 
     deltas.forEach((_, element) => shift(element, getOwn(element)));
 
-    // what stands out of the content box (its reactions under a picture) and comes from where it is now (a caption) is
-    // drawn over it on the way, not under its background
     now.forEach((element) => {
       const delta = deltas.get(element);
       if(element.parentElement === wrapper && delta && isMoved(delta) && getComputedStyle(element).position !== 'static') {
@@ -808,28 +705,19 @@ export class BubbleTransition {
       }
     });
 
-    // the background's box where it was and where it is, from the content box's corner; nothing moves at the
-    // reduced level, and it is where it is
     const boxTo = fromOrigin(snapBox(toBox(rect)), origin);
     const boxFrom = this.motion ? fromOrigin(snapBox(capture.box), origin) : boxTo;
 
-    // what needs the room the background is growing to (the new text, the new time, "edited") comes once it has
-    // grown most of the way, and what it replaces goes then; what fits comes at once
-    const grows = boxTo.right - boxTo.left > boxFrom.right - boxFrom.left + .5 ||
-      boxTo.bottom - boxTo.top > boxFrom.bottom - boxFrom.top + .5;
+    const grownBy = boxHeight(boxTo) - boxHeight(boxFrom);
+    const grows = boxWidth(boxTo) > boxWidth(boxFrom) + .5 || grownBy > .5;
     const [outFrom, outTo, inFrom, inTo] = grows ?
       [GROWN_AT, GROWN_AT + GROWN_SWAP, GROWN_AT - 10, GROWN_AT - 10 + GROWN_SWAP] :
       [0, TEXT_OUT, 0, Math.min(TEXT_IN, this.duration)];
     const fadeOut = (element: HTMLElement) => ways.fade(element, [1, 0], [1, outFrom], [0, outTo], [0, this.duration]);
     const fadeIn = (element: HTMLElement) => ways.fade(element, [0, 0], [0, inFrom], [1, inTo], [1, this.duration]);
-    // what comes where the bubble was (buttons under it), or makes it bigger (a caption, a voice message's text), comes
-    // once the bubble has made most of the room for it: laid out as big as it ends, it would stand out of it till then
     const late = (element: HTMLElement) => ways.fade(element, [0, 0], [0, this.duration * .5], [1, this.duration]);
 
-    // what was there and is not, shown as it was: over the parts, cut by the background as it changes
     let clip: ReturnType<typeof createClip>, free: HTMLElement;
-    // moved by what holds it, as what it shows may grow or shrink about its middle, which a move of its own would
-    // grow and shrink with; uncut, it is put from the content box's corner
     const addCopy = (copy: HTMLElement, start: Point, end: Point, cut = true) => {
       const holder = createPart();
       holder.append(copy);
@@ -861,14 +749,12 @@ export class BubbleTransition {
       }
     };
 
-    // a reaction comes growing and goes shrinking where it stands, the others making room for it
     const scale = (element: HTMLElement, from: number, to: number) => {
       if(this.motion) {
         tracks.push(ways.scale(element, from, to));
       }
     };
 
-    // the text that changed (or is gone, a file's caption), and a text where there was none
     const text = capture.text;
     const message = content.querySelector<HTMLElement>('.message');
     const host = isVisible(message) ? getTextHost(message) : undefined;
@@ -876,8 +762,6 @@ export class BubbleTransition {
     const messagePart = capture.parts.find((part) => part.element.classList.contains('message'));
     const textCame = !capture.hadText && !!host && !!messagePart && now.get(messagePart) === message;
 
-    // reactions go each by itself, shrinking where it stands as it fades, uncut by the background
-    // (ReactionsLayoutInBubble's outButtons)
     const fadeAway = (element: HTMLElement) => ways.fade(element, [1, 0], [0, this.duration * .7], [0, this.duration]);
     const showGoing = (part: PartCapture, way: Point, cut: boolean) => {
       const start = subtract({x: part.box.left, y: part.box.top}, origin);
@@ -888,37 +772,28 @@ export class BubbleTransition {
     };
 
     capture.parts.forEach((part) => {
-      // in a part that is gone too, it goes with that one's picture
       if(now.has(part) || !part.copy || part.unseen || (part.parent && !now.has(part.parent))) {
         return;
       }
 
-      // what of it stays (its reactions, in a caption that is gone) goes by itself, not in its picture
       now.forEach((_, other) => {
         if(other !== part && part.element.contains(other.element)) {
           (part.copies.get(other.element) as HTMLElement).style.opacity = '0';
         }
       });
 
-      // it goes with the part it is in, or with its corner of the bubble; a row of reactions, at the bubble's bottom,
-      // with that: the text above takes its place as the bubble closes over it
       const row = isReactions(part.element);
       const anchor: Anchor = row ? {right: part.anchor.right, bottom: true} : part.anchor;
       const way = part.parent && !row ?
         moves.get(part.parent) :
         subtract(pointOf(capture.box, anchor), pointOf(rect, anchor));
-      // what stood out of the background (its buttons under it) is not cut by it
       const reactions = row || isReaction(part.element);
       showGoing(part, way, !reactions && capture.content.contains(part.element));
       tracks.push(reactions ? fadeAway(part.copy) : fadeOut(part.copy));
-      // (a copy of a reaction is an element of no kind, found by its class: `copyElement`)
       (row ? Array.from(part.copy.querySelectorAll<HTMLElement>('.reaction')) : reactions ? [part.copy] : [])
       .forEach((element) => scale(element, 1, REACTION_SCALE));
     });
 
-    // in a bubble rendered anew, what stands for a part may look otherwise (a reply beside a big emoji, not in a
-    // bubble, a picture with its corners round or not): the old one gives way to it as they go, uncut, over it, the new
-    // one there at once (the text gives way by itself, below; reactions only move: they look as they did)
     const crossfaded = new Set<PartCapture>();
     now.forEach((element, part) => {
       if(
@@ -937,9 +812,7 @@ export class BubbleTransition {
       crossfaded.add(part);
       showGoing(part, moves.get(part), false);
       tracks.push(ways.fade(part.copy, [1, 0], [0, this.duration * .6], [0, this.duration]));
-      // what the old one covers needs no fade: both showing a part of the way, the two would show less than one. A
-      // bigger one comes once the bubble has made most of the room for it, as a block that comes does; one with a
-      // background of its own (a quote, stretched below) has what it shows come, not its background
+      // Leave the new part opaque beneath the old copy unless it needs more room. Fading both would let the background show through.
       const {width, height} = element.getBoundingClientRect();
       if(width > boxWidth(part.box) + .5 || height > boxHeight(part.box) + .5) {
         const shows = this.motion && element.matches(OWN_BACKGROUNDS) ?
@@ -950,14 +823,11 @@ export class BubbleTransition {
     });
 
     came.forEach((element) => {
-      // a row of reactions has nothing to show by itself: its reactions come each by itself; what is in a part that
-      // came, comes with it
       const parent = getHolder(current, (other) => other, element);
       if(isReactions(element) || (parent && came.has(parent) && !isReactions(parent))) {
         return;
       }
 
-      // a caption fades by its text: what of it stays (its reactions) goes by itself
       const inside = content.contains(element);
       if(isReaction(element)) {
         tracks.push(inside ? fadeIn(element) : late(element));
@@ -969,7 +839,6 @@ export class BubbleTransition {
       }
     });
 
-    // a voice message's text that changed (it comes in pieces) gives way to the new one as a message's text does
     now.forEach((element, part) => {
       if(
         !madeAnew.has(part) &&
@@ -982,8 +851,19 @@ export class BubbleTransition {
       }
     });
 
+    if(this.motion && capture.downward && message && grownBy > .5) {
+      const way = (messagePart && moves.get(messagePart)) || {x: 0, y: 0};
+      const from = {
+        left: capture.box.left - way.x,
+        top: capture.box.top - way.y,
+        right: capture.box.right - way.x,
+        bottom: capture.box.bottom - way.y
+      };
+      const round = cssRadii(getRadii(getComputedStyle(content), rect));
+      tracks.push(cutTrack(message, from, toBox(rect), toBox(message.getBoundingClientRect()), round));
+    }
+
     if(textChanged) {
-      // the old text stands where the new one does and goes with it
       const {copy, width} = text;
       copy.style.width = `${width}px`;
       const to = pointOf(message.getBoundingClientRect(), text.anchor);
@@ -992,13 +872,9 @@ export class BubbleTransition {
       addCopy(copy, delta ? add(end, delta) : end, end);
       tracks.push(fadeOut(copy), ...(host ? getTextLayers(host).map(fadeIn) : []));
     } else if(textCame) {
-      // a file that got a caption: the caption comes as a block that makes the bubble bigger does
       tracks.push(...getTextLayers(host).map(grows ? late : fadeIn));
     }
 
-    // what has a background of its own in it goes from its old size to its new one as the bubble does, rather than
-    // standing out of it as big as it ends (one made anew too: what it shows gives way over it); a quote of a text that
-    // changed gives way with the text
     if(this.motion) for(const background of capture.backgrounds) {
       let element = background.element;
       if(!wrapper.contains(element)) {
@@ -1010,9 +886,6 @@ export class BubbleTransition {
       }
     }
 
-    // a reaction's count that changed, as the reaction stretches: its digits that changed roll to the new ones, up as
-    // it grows and down as it drops (the Android and iOS apps' counters); at the reduced level it gives way to the new
-    // one where it stands
     now.forEach((element, part) => {
       const counter = part.counter;
       const next = counter && element.querySelector<HTMLElement>(':scope > .reaction-counter');
@@ -1027,8 +900,6 @@ export class BubbleTransition {
       this.writes.push(() => element.append(copy));
       cleanups.push(() => copy.remove());
       const count = (element as ReactionElement).reactionCount?.count;
-      // a count with a name of its own (a tag's), or that is not a number written as one (`formatNumber`), gives way as
-      // a whole
       const isNumber = (text: string) => /^[\d.]+[KMBT]?$/.test(text);
       if(
         !this.motion ||
@@ -1047,15 +918,12 @@ export class BubbleTransition {
 
     if(capture.time && isVisible(time)) {
       const edited = time.querySelector<HTMLElement>('.time-edited');
-      // over a big emoji it is drawn otherwise
       const looksTheSame = !capture.replacement || time.parentElement.className === capture.time.look;
       if(getTimeText(time) === capture.time.text && looksTheSame) {
         if(edited && !capture.time.edited) {
           tracks.push(fadeIn(edited));
         }
       } else {
-        // it reads otherwise ("edited at"), or looks otherwise: the old one gives way where the new one stands, and
-        // goes with it
         const {copy} = capture.time;
         const parent = time.parentElement;
         this.writes.push(() => parent.append(copy));
@@ -1071,10 +939,6 @@ export class BubbleTransition {
     this.playBackground(capture, content, rect, origin, tracks, cleanups);
   }
 
-  /**
-   * The stripe a highlighted bubble is lit by goes from where the bubble stood to where it stands, as the messages
-   * about it do, rather than standing over them as tall as it ends: moved and stretched about its middle
-   */
   private playHighlight(capture: BubbleCapture, tracks: Track[]) {
     const bubble = capture.replacement ?? capture.bubble;
     if(!capture.row || !bubble.matches(HIGHLIGHTED)) {
@@ -1086,7 +950,6 @@ export class BubbleTransition {
       return;
     }
 
-    // from the bubble's edges, as it is laid out by them
     const [top, bottom] = [parseFloat(style.top), parseFloat(style.bottom)];
     const stripe = (box: Box | DOMRect) => ({top: box.top + top, bottom: box.bottom - bottom});
     const [from, to] = [stripe(capture.row), stripe(bubble.getBoundingClientRect())];
@@ -1096,7 +959,6 @@ export class BubbleTransition {
       return;
     }
 
-    // its own transform (centring it across) goes on under the way
     const base = style.transform && style.transform !== 'none' ? ' ' + style.transform : '';
     tracks.push({
       element: bubble,
@@ -1106,11 +968,6 @@ export class BubbleTransition {
     });
   }
 
-  /**
-   * What stands where it ends going there from `own` away, across by its `translate` and up by its `transform`, each
-   * on its curve: a transform of its own (a button turned round) goes on under the way, and an axis it does not go along
-   * is left alone
-   */
   private shift(ways: Tracks, element: HTMLElement, own: Point, tracks: Track[]) {
     if(Math.abs(own.x) >= .5) {
       tracks.push({element, keyframes: [{translate: `${own.x}px 0px`}, {translate: '0px 0px'}], easing: EASING_X});
@@ -1123,11 +980,6 @@ export class BubbleTransition {
     }
   }
 
-  /**
-   * A count rolling from what it read (`copy`, put where it stood) to what it reads (`next`, of the reaction `element`):
-   * both as pictures, a letter at a time, each cut by its line - what reads the same where it stands stays, what does
-   * not goes out of its line and the new one comes in, `up` or down
-   */
   private rollCounter(
     element: HTMLElement,
     next: HTMLElement,
@@ -1164,7 +1016,6 @@ export class BubbleTransition {
     const ways = motionTracks;
     for(let index = 0; index < Math.max(from.length, to.length); ++index) {
       const [was, is] = [from[index], to[index]];
-      // the same letter where it stood, in a count as long: it stays (the new picture shows it)
       if(was && is && was.textContent === is.textContent && from.length === to.length) {
         was.style.visibility = 'hidden';
         continue;
@@ -1180,16 +1031,9 @@ export class BubbleTransition {
       );
     }
 
-    // the count itself shows once the picture of it is gone (a way that changes nothing would be no way at all)
     tracks.push(ways.fade(next, [0, 0], [0, this.duration - 1], [1, this.duration]));
   }
 
-  /**
-   * A bubble that becomes one of another kind (a big emoji, which has no background, and back; a text that gets a
-   * photo, a photo that becomes a file): the old one gives way to the new one as a whole, both going with the corner
-   * a bubble stands by — its bottom, at the side of who sent it — and the background changes its size, coming or
-   * going when one of them has none
-   */
   private playKindChange(
     capture: BubbleCapture,
     content: HTMLElement,
@@ -1222,8 +1066,6 @@ export class BubbleTransition {
     place(axes, {x: 0, y: 0});
     (inList ? container : content).append(layer);
     cleanups.push(() => layer.remove());
-    // its content stands where it stood: out of its group, the room the group keeps at its side (for an avatar) is
-    // not kept in it
     const layerRect = layer.getBoundingClientRect();
     const wrapperRect = copy.querySelector('.bubble-content-wrapper')?.getBoundingClientRect() ?? layerRect;
     const start = subtract(
@@ -1231,8 +1073,6 @@ export class BubbleTransition {
       {x: wrapperRect.left, y: wrapperRect.top}
     );
     const end = subtract(start, way);
-    // cut by the background as it changes, as an old text is: shrinking, it stood out of it over the messages about it;
-    // at the reduced level nothing moves, and it is cut where the background is
     const layerOrigin = {x: layerRect.left, y: layerRect.top};
     const boxTo = fromOrigin(snapBox(toBox(rect)), layerOrigin);
     const clip = createClip(
@@ -1250,8 +1090,6 @@ export class BubbleTransition {
       tracks.push(...ways.move(axes, from, to));
     }
 
-    // what is bigger than the old one comes in the second half of the way, as the background has grown most of it and
-    // the messages about it have made room: laid out as big as it ends, it stands out of the background till then
     const duration = this.duration;
     const grows = this.motion && (rect.width > boxWidth(capture.box) + .5 || rect.height > boxHeight(capture.box) + .5);
     const [comes, came] = grows ? [duration * .5, duration] : [0, duration * .6];
@@ -1259,7 +1097,6 @@ export class BubbleTransition {
     for(const element of shows) {
       this.shift(ways, element, way, tracks);
 
-      // as much as it shows (a button shown on hover, none of it)
       const opacity = +getComputedStyle(element).opacity;
       if(opacity) {
         tracks.push(ways.fade(element, [0, 0], [0, comes], [opacity, came], [opacity, duration]));
@@ -1269,7 +1106,6 @@ export class BubbleTransition {
     this.playBackground(capture, content, rect, origin, tracks, cleanups);
   }
 
-  // the background, from its old box to its new one; a bubble that has none (a big emoji's) has it come or go
   private playBackground(
     capture: BubbleCapture,
     content: HTMLElement,
@@ -1286,7 +1122,6 @@ export class BubbleTransition {
       const background = fromFilled ? capture.background : toBackground;
       const radii = toFilled ? toBackground.radii : capture.background.radii;
       const tailOffset = getTailOffset(content, rect);
-      // a tail it got or lost comes or goes at once, with the bubble's own — with the background, when that does
       const tail = tailOffset ?
         capture.tail ?? (fromFilled ? undefined : copyTail(content, rect)) :
         (toFilled ? undefined : capture.tail);
@@ -1298,8 +1133,6 @@ export class BubbleTransition {
       });
       const fades = fromFilled !== toFilled;
       if((fromFilled || toFilled) && (isResized || fades)) {
-        // a bubble of a gradient is of the part of it where it ends up, which the shape is drawn of, its own piece giving
-        // way (`.morphing`); one that has no background any more keeps the colour it was
         const gradient = readOutgoingMessageGradient(content);
         const color = gradient ? toBackground.color : background.color;
         const parts = createShapeParts({...background, color, radii}, tail?.element);
@@ -1328,11 +1161,6 @@ export class BubbleTransition {
     }
   }
 
-  /**
-   * A background of its own (a quote's, a reaction's) drawn by pieces from its old box to its new one, as the
-   * bubble's is, its own given way: of its colour, opaque, shown as much as the colour shows. What stands at a quote's
-   * end (the peer's pattern) goes with it
-   */
   private stretchBackground(
     quote: OwnBackground,
     element: HTMLElement,
@@ -1346,7 +1174,6 @@ export class BubbleTransition {
       return;
     }
 
-    // a reaction chosen is drawn in its colour by what is over it (`::before`)
     const reaction = isReaction(element);
     const style = getComputedStyle(element);
     const chosen = reaction && element.classList.contains('is-chosen') && element.classList.contains('forwards');
@@ -1356,12 +1183,20 @@ export class BubbleTransition {
     }
 
     const morphing = reaction ? styles.reactionMorphing : styles.quoteMorphing;
+    const addon = element.matches(SERVICE_ADDON);
 
-    // it goes with its start, as it moves: its old box laid against where that is now
     const [oldStart, newStart] = [pointOf(quote.box, quote.anchor), pointOf(to, quote.anchor)];
     const by = subtract(newStart, oldStart);
     const from = {left: quote.box.left + by.x, top: quote.box.top + by.y, right: quote.box.right + by.x, bottom: quote.box.bottom + by.y};
     const origin: Point = {x: to.left, y: to.top};
+    // * in its own pixels, from its corner: a transform on it or above it (a card's bounce) scales what is measured
+    const scale = getLayoutScale(element, rect);
+    const own = (box: Box): Box => scale === 1 ? box : {
+      left: origin.x + (box.left - origin.x) / scale,
+      top: origin.y + (box.top - origin.y) / scale,
+      right: origin.x + (box.right - origin.x) / scale,
+      bottom: origin.y + (box.bottom - origin.y) / scale
+    };
     const radii = getRadii(style, rect);
     const parts = createShapeParts({color, shadow: 'none', radii});
     parts.background.style.opacity = '' + alpha;
@@ -1371,28 +1206,32 @@ export class BubbleTransition {
     this.writes.push(() => {
       element.prepend(layer);
       element.classList.add(morphing);
+      if(addon) element.classList.add(styles.addonMorphing);
     });
     cleanups.push(() => {
       layer.remove();
-      element.classList.remove(morphing);
+      element.classList.remove(morphing, styles.addonMorphing);
     });
+    const [ownFrom, ownTo] = [from, to].map((box) => snapBox(own(box)));
     tracks.push(...getShapeTracks(
       motionTracks,
       parts,
-      getShapePlaces(snapBox(from), origin, radii),
-      getShapePlaces(snapBox(to), origin, radii)
+      getShapePlaces(ownFrom, origin, radii),
+      getShapePlaces(ownTo, origin, radii)
     ));
+
+    if(addon) {
+      tracks.push(cutTrack(element, ownFrom, ownTo, own(to), cssRadii(radii)));
+    }
 
     const end: Anchor = {right: !quote.anchor.right, bottom: false};
     const endWay = subtract(subtract(pointOf(quote.box, end), oldStart), subtract(pointOf(to, end), newStart));
     element.querySelectorAll<HTMLElement>(':scope > .quote-like-pattern').forEach((pattern) => shift(pattern, endWay));
-    // a tag's point and dot stand at its end
     if(element.classList.contains('reaction-tag-background')) {
       element.parentElement.querySelectorAll<HTMLElement>(':scope > .reaction-tag-svg, :scope > .reaction-tag-dot')
       .forEach((end) => shift(end, endWay));
     }
 
-    // a quote's border (its `::before`, as tall as it is) gives way to a picture of it, as tall as its background
     if(element.classList.contains('quote-like-border') && Math.abs(boxHeight(to) - boxHeight(from)) >= .5) {
       const border = copyPseudo(element, '::before');
       border.classList.add(styles.border);
@@ -1407,7 +1246,6 @@ export class BubbleTransition {
       tracks.push(motionTracks.up(border, `scaleY(${boxHeight(from) / boxHeight(to)})`, 'scaleY(1)'));
     }
 
-    // and so does a quote's mark, which its `::after` draws: a picture of it goes, the mark itself waits
     if(element.classList.contains('quote-like-icon')) {
       const mark = copyPseudo(element, '::after');
       mark.classList.add(styles.mark);
@@ -1423,7 +1261,6 @@ export class BubbleTransition {
     }
   }
 
-  // the other messages a change moved go there from where they were: only what can be seen, before or after
   private playNeighbours(tracks: Track[], cleanups: VoidFunction[]) {
     const containerRect = this.container.getBoundingClientRect();
     const isSeen = (top: number, bottom: number) => bottom > containerRect.top && top < containerRect.bottom;
@@ -1439,7 +1276,6 @@ export class BubbleTransition {
         return;
       }
 
-      // on top of where the list keeping up with a growing message has it go (`followGrowth`), both read with that
       tracks.push({
         element,
         keyframes: [{translate: `0px ${y}px`}, {translate: '0px 0px'}],
@@ -1449,7 +1285,6 @@ export class BubbleTransition {
       moved.push(element);
     });
 
-    // the move takes the pieces of an outgoing bubble's gradient in (`holdOutgoingMessageGradient`)
     const hold = measureOutgoingMessageGradientHold(moved);
     if(hold) {
       this.writes.push(() => {
@@ -1464,22 +1299,14 @@ export class BubbleTransition {
   }
 }
 
-// where a bubble that grows by itself stood in the list's content (not on the screen: the list scrolls under it) and how
-// tall it was, when it was last followed (`followGrowth`)
 const followed = new WeakMap<HTMLElement, {top: number, height: number}>();
-// and the ways it has things go, while they go
 const following: Set<Animation> = new Set();
 
-// how far a running way has an element from where it stands (`translate`, which the ways below add up)
 function getTranslateY(element: HTMLElement) {
   const [, y] = getComputedStyle(element).translate.split(' ');
   return parseFloat(y) || 0;
 }
 
-/**
- * Where a message that is to grow by itself (a streamed answer) stands as it is laid out first: its first growth is
- * followed from there (`followGrowth`)
- */
 export function noteGrowth(
   container: HTMLElement,
   bubble: HTMLElement,
@@ -1490,13 +1317,6 @@ export function noteGrowth(
   followed.set(bubble, {top, height: rect.height});
 }
 
-/**
- * The list keeps up with a message that grows at its end (a streamed answer, a line at a time), which pushes what is
- * above it up (the list keeps its end where it is shorter than the screen) or goes on under the edge: with `follow`, the
- * list goes to its end at once. With full animations what that moved goes up from where it stood, as the list goes when
- * a message comes, on top of a way still being gone - line after line. What stays where it is (a date held at the top)
- * stays.
- */
 export function followGrowth(container: HTMLElement, bubble: HTMLElement, follow: boolean) {
   const scrollToEnd = () => {
     const before = container.scrollTop;
@@ -1510,13 +1330,11 @@ export function followGrowth(container: HTMLElement, bubble: HTMLElement, follow
     !bubble.isConnected ||
     !isSeen(container)
   ) {
-    // what it grew by unseen is never shown going: the next growth goes from where it is then
     followed.delete(bubble);
     scrollToEnd();
     return;
   }
 
-  // where it stands in the content now, and how far it went up there by the room it took since it was followed
   const containerRect = container.getBoundingClientRect();
   const rect = bubble.getBoundingClientRect();
   const last = followed.get(bubble);
@@ -1524,7 +1342,6 @@ export function followGrowth(container: HTMLElement, bubble: HTMLElement, follow
   const top = followed.get(bubble).top;
   const grown = last ? rect.height - last.height : 0;
   const pushed = grown > 0 ? Math.max(0, Math.min(last.top - top, grown)) : 0;
-  // nothing moves (it laid out as it was, or grew where the list does not go after it): nothing to read about the rest
   if(pushed < .5 && (!follow || container.scrollHeight - container.clientHeight - container.scrollTop < .5)) {
     return;
   }
@@ -1539,9 +1356,8 @@ export function followGrowth(container: HTMLElement, bubble: HTMLElement, follow
     return;
   }
 
-  // how far each went, all read before any way starts: a way started restyles what the next read would wait for
+  // Read all destinations before starting any animations, which would invalidate layout for the next measurement.
   const ways = visible.map(({element, rect: was}) => {
-    // the list scrolled under it (not under a date held at its top), and what is above the message was pushed up
     let moved = scrolled ? was.top - element.getBoundingClientRect().top : 0;
     if(pushed && (element === bubble || was.bottom <= rect.top + .5) && !element.classList.contains('is-sticky')) {
       moved += pushed;
@@ -1551,7 +1367,6 @@ export function followGrowth(container: HTMLElement, bubble: HTMLElement, follow
   });
 
   const going = ways.filter(({moved}) => Math.abs(moved) >= .5);
-  // the move takes the pieces of an outgoing bubble's gradient in (`holdOutgoingMessageGradient`)
   const hold = measureOutgoingMessageGradientHold(going.map(({element}) => element));
   hold?.();
   const animations = going.map(({element, moved}) => element.animate(
@@ -1564,7 +1379,6 @@ export function followGrowth(container: HTMLElement, bubble: HTMLElement, follow
   }
 
   startOnNextFrame(animations);
-  // custom emoji are drawn by canvases over what moves
   markEmojiLayoutMoving(Promise.allSettled(animations.map((animation) => animation.finished)));
   animations.forEach((animation) => {
     following.add(animation);
@@ -1573,28 +1387,21 @@ export function followGrowth(container: HTMLElement, bubble: HTMLElement, follow
   });
 }
 
-/** The ways of keeping up with growth over at once (the chat goes to another window, whose clock it does not run on) */
 export function finishGrowth() {
   following.forEach((animation) => animation.cancel());
   following.clear();
 }
 
-/**
- * Before a batch of changes to bubbles: what those of them that can be seen look like, and where what is around
- * them stands. Undefined when there is nothing to show: no animations, a hidden chat, nothing on the screen.
- *
- * @param busy a bubble something else animates (a message still flying in): it just changes
- * @param replacing the bubbles are to be rendered anew (`BubbleTransition.replace`)
- * @param textOf whether a bubble's text may change (`BubbleChange`): none, it may
- */
-export default function captureBubbleTransition({bubbles, container, busy, replacing = false, textOf}: {
+// Capture during the chat's pre-change layout read, then play after the whole batch and scroll restoration.
+export default function captureBubbleTransition({bubbles, container, busy, replacing = false, textOf, regrouping = false, downward}: {
   bubbles: Iterable<HTMLElement>,
   container: HTMLElement,
   busy?: (bubble: HTMLElement) => boolean,
   replacing?: boolean,
-  textOf?: (bubble: HTMLElement) => boolean
+  textOf?: (bubble: HTMLElement) => boolean,
+  regrouping?: boolean,
+  downward?: (bubble: HTMLElement) => boolean
 }) {
-  // a bubble changed this way is no longer followed as it grows (`followGrowth`): the batch keeps the view in place
   bubbles = Array.from(bubbles);
   for(const bubble of bubbles) {
     followed.delete(bubble);
@@ -1618,14 +1425,17 @@ export default function captureBubbleTransition({bubbles, container, busy, repla
     }
 
     const rect = content.getBoundingClientRect();
-    // off the screen: it just changes
-    if(rect.bottom <= containerRect.top || rect.top >= containerRect.bottom) {
+    // off the screen: it just changes. What is beside its content counts (a service message's card under its line),
+    // looked at only when the content itself is out of sight: what holds the content is in sight wherever it is
+    const isOut = (box: DOMRect) => box.bottom <= containerRect.top || box.top >= containerRect.bottom;
+    if(isOut(rect) && isOut(content.parentElement.getBoundingClientRect())) {
       continue;
     }
 
-    // a change is shown at best: one that cannot be read (a picture that cannot be taken) is just made
     try {
-      captures.push(captureBubble(bubble, content, rect, motion, replacing, textOf?.(bubble) ?? true));
+      const capture = captureBubble(bubble, content, rect, motion, replacing, textOf?.(bubble) ?? true, regrouping);
+      capture.downward = downward?.(bubble);
+      captures.push(capture);
     } catch{}
   }
 

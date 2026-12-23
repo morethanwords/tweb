@@ -22,10 +22,7 @@ export default function showFrozenPopup() {
     {icon: 'lock', title: i18n('Frozen.ReadOnly.Title'), subtitle: i18n('Frozen.ReadOnly.Subtitle')}
   ];
 
-  // The appeal line names the support account and the deadline; both come with the freeze, but both
-  // are optional in the app config. Without them there is nothing to point the user at — and reading
-  // them unguarded used to throw before the popup was even built, leaving a frozen account with no
-  // explanation at all.
+  // both are optional in the app config; read unguarded they threw before the popup was built
   const canAppeal = !!url && !!untilDate;
   if(canAppeal) {
     const anchor = anchorCallback(onClick, true);

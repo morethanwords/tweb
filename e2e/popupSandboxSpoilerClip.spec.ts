@@ -1,10 +1,6 @@
 import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
 
-// Where a hidden spoiler's dots go is the browser's layout: jsdom lays nothing out, so the lines of a
-// spoiler are measured here, inside a box that clips them the way a collapsed quote or a closed
-// details does. The sandbox page is only a host with the app's modules.
-
 type Line = {top: number, height: number};
 
 async function measure(page: Page, clipHeight?: number): Promise<Line[]> {
@@ -40,7 +36,6 @@ test('a spoiler that nothing clips is drawn over every line it takes', async({pa
 
 test('a clipping box keeps a spoiler\'s dots to what it shows, and a closed one to nothing', async({page}) => {
   const [first, second] = await measure(page);
-  // 30px of 20px lines: the first one whole, the second one cut
   const clipped = await measure(page, 30);
   expect(clipped).toHaveLength(2);
   // a glyph box may stick out of its line by a pixel (Firefox's does), which the box cuts too

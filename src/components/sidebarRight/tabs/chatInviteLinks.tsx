@@ -6,7 +6,6 @@ import createContextMenu from '@helpers/dom/createContextMenu';
 import customProperties from '@helpers/dom/customProperties';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import toggleDisability from '@helpers/dom/toggleDisability';
-import tsNow from '@helpers/tsNow';
 import {MessagesExportedChatInvite} from '@layer';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import {LangPackKey, i18n, joinElementsWith} from '@lib/langPack';
@@ -31,6 +30,8 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import toastError from '@components/toastError';
 import ScrollableLoader from '@helpers/scrollableLoader';
 import lastItem from '@helpers/array/lastItem';
+import {getServerTime} from '@stores/serverTime';
+import {TEXT_LINK_ATTRIBUTE} from '@helpers/dom/linkPress';
 
 const ChatInviteLinks: Component = () => {
   const [tab] = useSuperTab<typeof AppChatInviteLinksTab>();
@@ -52,7 +53,6 @@ const ChatInviteLinks: Component = () => {
     const usernames = getPeerActiveUsernames(chat);
     const invitesLoader = getChatInvitesLoader({chatId, adminId, managers: tab.managers});
 
-    // title is set by the scaffold (title: 'InviteLinks')
     tab.container.classList.add('chat-folders-container', 'chat-discussion-container');
 
     let stickerContainer: HTMLElement, caption: HTMLElement;
@@ -192,9 +192,9 @@ const ChatInviteLinks: Component = () => {
       });
 
       inviteLink.subtitle.setAttribute('role', 'button');
+      inviteLink.subtitle.setAttribute(TEXT_LINK_ATTRIBUTE, '');
       if(Modes.a11y) inviteLink.subtitle.tabIndex = 0;
       attachClickEvent(inviteLink.subtitle, () => {
-        // menuInvite = primaryInvite;
         openLink(primaryInvite);
       }, {listenerSetter: tab.listenerSetter});
 
@@ -476,7 +476,7 @@ const ChatInviteLinks: Component = () => {
         const elements: HTMLElement[] = [];
         const joined = invite.usage || 0;
         const requested = invite.requested || 0;
-        const time = tsNow(true);
+        const time = getServerTime();
         const expireDate = invite.expire_date;
         const isExpired = expireDate && expireDate <= time;
         const isLimit = joined && joined >= invite.usage_limit;
@@ -564,7 +564,6 @@ const ChatInviteLinks: Component = () => {
       if((invite.expire_date || invite.usage_limit) && isActiveInvite(invite)) {
         if(invite.expire_date) {
           onClean = () => {
-            // invitesMap.delete(row);
             updateCallbacks.delete(update);
           };
           updateCallbacks.add(update);
@@ -600,8 +599,6 @@ const ChatInviteLinks: Component = () => {
       }
     };
 
-    // * the active links go on as the end of their section comes near, not the end of the tab: the sections after
-    // them stay where they are, and a page put above what is in view asks for no next one
     const watchActiveLinksEnd = () => {
       const end = document.createElement('div');
       additionalLinksContent.after(end);
@@ -624,11 +621,10 @@ const ChatInviteLinks: Component = () => {
             observer.disconnect();
             end.remove();
           } else {
-            // * observed anew, it tells at once whether the end is still near: a page that did not move it away goes on
+            // Reobserve the sentinel so a short page that leaves it in range can trigger another load without a scroll.
             observer.observe(end);
           }
         }, () => {
-          // * a page that failed is asked for again as the end comes near anew
           loading = false;
         });
       }, {root: tab.scrollable.container, rootMargin: `0px 0px ${tab.scrollable.onScrollOffset}px`});
@@ -650,12 +646,10 @@ const ChatInviteLinks: Component = () => {
       appendInvites(true, invitesLoader.takePage(true, chatInvitesRevoked));
       onRevokedLinksUpdate();
 
-      // * the rest of the links, a page at a time
       if(!invitesLoader.isEnd(false)) {
         watchActiveLinksEnd();
       }
 
-      // * the revoked links end the tab
       if(!invitesLoader.isEnd(true)) {
         new ScrollableLoader({
           scrollable: tab.scrollable,

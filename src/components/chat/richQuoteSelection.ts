@@ -3,8 +3,10 @@ import type {MessageSendingParams} from '@appManagers/appMessagesManager';
 import {alignDrawnText, getTextOffset} from '@components/chat/messageTextCopy';
 import {extractText, getTextSkip} from '@helpers/dom/textHighlight';
 import clamp from '@helpers/number/clamp';
+import getElementOfNode from '@helpers/dom/getElementOfNode';
 import fixEmoji from '@lib/richTextProcessor/fixEmoji';
 import {
+  findRichQuotePage,
   getRichQuotePage,
   getRichQuoteSource,
   RICH_QUOTE_PAGE_ATTRIBUTE,
@@ -15,11 +17,11 @@ import {
   getRichQuoteSelectionBoundaries,
   getRichQuoteTextWithEntities,
   makeRichQuote,
+  RICH_QUOTE_SEPARATOR,
   RichQuoteBoundary,
   RichQuoteNode
 } from '@lib/richQuote';
 
-/** what a selection takes of a rich message: its blocks and texts, and where it starts and ends in those */
 export type RichQuoteSelection = {
   blocks: PageBlock[],
   nodes: RichQuoteNode[],
@@ -27,10 +29,7 @@ export type RichQuoteSelection = {
   end: RichQuoteBoundary
 };
 
-const getElement = (node: Node) => node.nodeType === node.ELEMENT_NODE ? node as Element : node.parentElement;
-
-/** The rich message a node is drawn in */
-export const getRichQuotePageElement = (node: Node) => getElement(node)?.closest(`[${RICH_QUOTE_PAGE_ATTRIBUTE}]`);
+export const getRichQuotePageElement = (node: Node) => getElementOfNode(node)?.closest(`[${RICH_QUOTE_PAGE_ATTRIBUTE}]`);
 
 /**
  * What a text of a rich message is drawn as (`wrapTelegramRichText`): a picture or a custom emoji with no text of its
@@ -43,7 +42,6 @@ function getDrawnText({text: richText, flat: read, code}: RichQuoteNode) {
     return {text: read, toFlat: Array.from({length: read.length + 1}, (_, index) => index)};
   }
 
-  // what is drawn before an emoji is completed, a formula held out of that, and where each place of it is read
   let drawn = '', completable = '', flat = 0;
   const drawnToFlat: number[] = [];
   const add = (text: string, reads: number, isFormula?: boolean) => {
@@ -68,7 +66,6 @@ function getDrawnText({text: richText, flat: read, code}: RichQuoteNode) {
         add(alt || '\x01', alt.length);
         break;
       }
-      // * drawn as its source, as `extractText` reads a formula
       case 'textMath':
         add(richText.source, richText.source.length, true);
         break;
@@ -88,7 +85,6 @@ function getDrawnText({text: richText, flat: read, code}: RichQuoteNode) {
   const toFlat: number[] = [];
   for(let index = 0, drawnIndex = 0; index < completed.length; ++index) {
     toFlat.push(drawnToFlat[drawnIndex]);
-    // what the completion put in reads nothing
     if(completed[index] === completable[drawnIndex]) text += drawn[drawnIndex++];
     else text += completed[index];
   }
@@ -97,12 +93,6 @@ function getDrawnText({text: richText, flat: read, code}: RichQuoteNode) {
   return {text, toFlat};
 }
 
-/**
- * What `range` takes of the rich message it is in, as Telegram for iOS takes it (`richQuoteSelectionBoundaries`): from
- * the first text it takes, as far in as it starts there, to the last one, as far as it goes there — every text between
- * whole, as the message has it. Read off the message as it is drawn now; none if it is in no rich message, or takes
- * none of its texts
- */
 export function getRichQuoteSelection(range: Range): RichQuoteSelection {
   const [startPage, endPage] = [range.startContainer, range.endContainer].map(getRichQuotePageElement);
   const page = startPage || endPage;
@@ -118,7 +108,7 @@ export function getRichQuoteSelection(range: Range): RichQuoteSelection {
     const index = range.intersectsNode(element) ? indices.get(getRichQuoteSource(element)) : undefined;
     const node = nodes[index];
     const drawn = node && getDrawnText(node);
-    // what is drawn but read otherwise than the message has it (a change of a text shown) is not quoted
+    // Only quote text that still aligns with the message source, since quote offsets refer to that source.
     const pieces = drawn && alignDrawnText(element, drawn.text);
     if(!pieces) {
       return;
@@ -148,7 +138,7 @@ export function getRichQuoteSelection(range: Range): RichQuoteSelection {
  * into the text it starts in as it starts there; as it is, in a message that is not rich
  */
 export function getRichQuoteTextOffset(container: HTMLElement, offset: number, skip?: string) {
-  const page = container.querySelector(`[${RICH_QUOTE_PAGE_ATTRIBUTE}]`);
+  const page = findRichQuotePage(container);
   const blocks = page && getRichQuotePage(page);
   if(!blocks) {
     return offset;
@@ -157,7 +147,7 @@ export function getRichQuoteTextOffset(container: HTMLElement, offset: number, s
   const nodes = getRichQuoteNodes(blocks);
   let index = 0, start = 0;
   while(index < nodes.length - 1 && offset > start + nodes[index].flat.length) {
-    start += nodes[index++].flat.length + 1;
+    start += nodes[index++].flat.length + RICH_QUOTE_SEPARATOR.length;
   }
 
   const node = nodes[index];
@@ -169,7 +159,6 @@ export function getRichQuoteTextOffset(container: HTMLElement, offset: number, s
     return offset - index;
   }
 
-  // * where it starts in what the text is drawn as: an emoji completed there, a line break drawn as none
   const {toFlat} = drawn;
   let at = 0;
   while(at + 1 < toFlat.length && toFlat[at + 1] <= offset - start) ++at;
@@ -179,7 +168,6 @@ export function getRichQuoteTextOffset(container: HTMLElement, offset: number, s
   return segment ? segment.start + (piece.atomic ? 0 : clamp(at - piece.start, 0, piece.end - piece.start)) : offset - index;
 }
 
-/** The quote of what a selection took, at most `maxLength` of what it reads; none if it takes nothing */
 export function makeRichQuoteOfSelection({nodes, start, end}: RichQuoteSelection, maxLength: number): MessageSendingParams['replyToQuote'] {
   const quote = makeRichQuote(nodes, start, end, maxLength);
   if(!quote) {

@@ -175,7 +175,6 @@ const StatisticsOverviewItem = ({
     const n = (value.part / value.total * 100).toFixed(2);
     v = `${n}%`;
 
-    // * an approximate or signed number reads left to right in any language
     if(describePercentage) {
       v = (
         <>
@@ -365,7 +364,6 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
     const renderGraph = ({statsGraph, title, percentage, dcId}: typeof graphs[0]) => {
       onMount(() => {
         let data: TChatOriginalData = JSON.parse(statsGraph.json.data);
-        // console.log('data', JSON.parse(statsGraph.json.data));
 
         const prepareData = (data: TChatOriginalData, percentage?: boolean) => {
           for(const i in data.colors) {
@@ -402,8 +400,6 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
               if(statsGraph._ === 'statsGraphError') {
                 return;
               }
-
-              // console.log('zoom data', JSON.parse((statsGraph as StatsGraph.statsGraph).json.data));
 
               return {
                 ...prepareData(JSON.parse((statsGraph as StatsGraph.statsGraph).json.data), percentage),
@@ -456,13 +452,6 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
       const t = i18n(title);
       t.classList.add('statistics-title-text');
       titleElement.append(t);
-      // let zoomOutElement: HTMLElement;
-      // if(graph.zoomToken || graph.isPercentage) {
-      //   zoomOutElement = document.createElement('div');
-      //   zoomOutElement.classList.add('statistics-title-zoom');
-      //   zoomOutElement.append(Icon('zoomout', 'statistics-title-zoom-icon'), i18n('ZoomOut'));
-      //   titleElement.append(zoomOutElement);
-      // }
       let container: HTMLDivElement;
       return (
         <Section name={titleElement} nameRight={captionElement}>

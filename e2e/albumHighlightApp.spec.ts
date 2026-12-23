@@ -1,19 +1,12 @@
 import {expect, Page, test} from '@playwright/test';
 
 /*
- * A jump to one photo or video of an album (a reply, a search result, a link with `?single`) lights
- * up that item, not the whole album; a message link without `?single` names the album as a whole
- * and lights all of it up (tdlib's `for_album`, the server's `channels.exportMessageLink` without
- * `grouped` adds `?single` to the link of an album's item).
- *
- * It needs a signed-in account with an album in its recent chats, so like the other signed-in specs
- * it runs against an authorized preview and skips rather than reporting a pass it never made:
+ * Needs a signed-in account with an album in its recent chats; skips without an authorized preview rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 npx playwright test e2e/albumHighlightApp.spec.ts
  */
 
-// * how far down the chat list to look for an album
 const DIALOGS_LIMIT = 30;
 
 type Album = {peerId: number, mids: number[], channelId?: string};
@@ -23,7 +16,6 @@ test.describe('the highlight of a jump into an album', () => {
 
   test.use({viewport: {width: 1280, height: 800}});
 
-  // * looked up once: `null` when the account has no album to jump into
   let found: Album | null;
 
   test.beforeEach(async({page}) => {
@@ -35,14 +27,13 @@ test.describe('the highlight of a jump into an album', () => {
   });
 
   test('a jump to an item of an album lights up that item only', async({page}) => {
-    // * not the item that carries the album's caption and stands for the bubble: the last one
+    // Use a later item because the bubble itself is keyed by the album's first message.
     const mid = found.mids[found.mids.length - 1];
     const lit = await jump(page, async({peerId, mid}) => {
       await (window as any).appImManager.setInnerPeer({peerId, lastMsgId: mid});
     }, {peerId: found.peerId, mid});
     expect(lit).toEqual([`album-item:${mid}`]);
 
-    // * and it is seen: the item is tinted while the rest of the album is not
     const tinted = await page.evaluate((mid) => {
       const item = document.querySelector(`#column-center .album-item[data-mid="${mid}"]`);
       return getComputedStyle(item, '::after').backgroundColor;
@@ -73,8 +64,7 @@ test.describe('the highlight of a jump into an album', () => {
   });
 });
 
-// * an album of two or more photos or videos in the chat list — in a channel or a supergroup, whose
-// * messages have links, when there is one
+// an album of two or more photos or videos, in a channel or supergroup (their messages have links)
 async function findAlbum(page: Page): Promise<Album> {
   return page.evaluate(async({limit}) => {
     const managers = (window as any).appImManager.managers;
@@ -124,7 +114,7 @@ type JumpArgs = {peerId: number, mid: number, url?: string};
  */
 async function jump(page: Page, go: (args: JumpArgs) => Promise<void>, args: JumpArgs) {
   await page.evaluate(async({limit}) => {
-    // * a fresh page knows only the chats its list has drawn: load as many as the search went through
+    // a fresh page knows only the chats its list has drawn: load as many as the search went through
     await (window as any).appImManager.managers.dialogsStorage.getDialogs({filterId: 0, limit});
     const w = window as any;
     w.__lit?.disconnect();
@@ -142,7 +132,6 @@ async function jump(page: Page, go: (args: JumpArgs) => Promise<void>, args: Jum
 
   await page.evaluate<void, JumpArgs>(go, args);
   await page.waitForFunction(() => (window as any).__litElements.length > 0, null, {timeout: 30_000});
-  // * whatever else lights up with it does so in the same frame
   await page.waitForTimeout(300);
   return page.evaluate(() => {
     const w = window as any;

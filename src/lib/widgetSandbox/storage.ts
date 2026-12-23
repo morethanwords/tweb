@@ -9,38 +9,18 @@ import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId'
 import mapDeleteWhere from '@helpers/mapDeleteWhere';
 import {forgetWidgetHeights, getWidgetKey} from '@lib/widgetSandbox/sizing';
 
-/**
- * A widget's Web Storage as the client keeps it (docs/sdk-v1.md §5.4): `local` on disk per message
- * (appWidgetsManager), written a moment after a commit and at once when the widget hides or stops or the
- * app goes to the background; `session` in this page's memory until it reloads. Both are preloaded when
- * the widget starts.
- */
 export type WidgetStorageBinding = {
   load: () => Promise<WidgetStorage>,
-  /** The new full content of an area, from `onStorageCommit`. */
   commit: (area: WidgetStorageArea, values: Record<string, string>) => void,
-  /** Writes what is waiting now. */
   flush: () => void
 };
 
-/** How long a `local` commit waits for the next one before it goes to disk. */
 const LOCAL_WRITE_DELAY = 1000;
 
-/** `sessionStorage` of every widget this page ran, by account and message. */
 const sessions = new Map<string, Values>();
-/**
- * `localStorage` not on disk yet, by account and message: a bubble built again before the write (a re-render) starts
- * its widget from it.
- */
 const unsaved = new Map<string, Values>();
-/** What waits for its disk write. */
 const pendingFlushes = new Set<() => void>();
-/**
- * A widget of a message being sent: its message gets the server's id (`mid`, once known), and what it keeps goes under
- * it, written as its own writes are (`boundAt`)
- */
 type SendingWidget = {managers: AppManagers, boundAt: number, mid?: number};
-/** The widgets of messages being sent, by account and temporary id. */
 const sending = new Map<string, SendingWidget>();
 /**
  * When "Clear cache" ran, or a chat's history went, by the prefix of the keys it took, or a part of the history, by the
@@ -50,15 +30,17 @@ const sending = new Map<string, SendingWidget>();
  * nothing is built again to start from it.)
  */
 const clearedAt = new Map<string, number>();
+/**
+ * The messages this page made a widget's storage for (createMessageWidgetStorage), by key: a deletion of messages marks
+ * only these, the others have no binding made before it to keep from writing — a channel's deletions, told of every
+ * message, widget or not, would pile up in `clearedAt` for good
+ */
+const bound = new Set<string>();
 
 const flushAll = () => [...pendingFlushes].forEach((flush) => flush());
 hotListen(import.meta.hot, document, 'visibilitychange', () => document.hidden && flushAll());
 hotListen(import.meta.hot, window, 'pagehide', flushAll);
 
-/**
- * Writes `values` as the `local` area of the message, and forgets them as unsaved once there (unless newer came) — but
- * a message being sent's, which the bubble built again under the server's id starts from (widget_storage_remap below).
- */
 function writeLocal(managers: AppManagers, peerId: PeerId, mid: number, key: string, values: Values, boundAt: number) {
   managers.appWidgetsManager.setWidgetStorage(peerId, mid, values, boundAt).finally(() => {
     if(Number.isInteger(mid) && unsaved.get(key) === values) unsaved.delete(key);
@@ -75,6 +57,8 @@ hotListen(import.meta.hot, rootScope, 'widget_storage_remap', ({accountNumber, p
   const widget = sending.get(from);
   if(!widget) return;
   sending.delete(from);
+  bound.delete(from);
+  bound.add(to);
   widget.mid = mid;
   const session = sessions.get(from), local = unsaved.get(from);
   sessions.delete(from);
@@ -104,22 +88,22 @@ hotListen(import.meta.hot, rootScope, 'widget_storage_delete', ({accountNumber, 
   };
   const now = Date.now();
   if(taken) {
-    if(peerId !== undefined) taken.forEach((mid) => clearedAt.set(getWidgetKey(accountNumber, peerId, mid), now));
+    if(peerId !== undefined) taken.forEach((mid) => {
+      const key = getWidgetKey(accountNumber, peerId, mid);
+      if(bound.has(key)) clearedAt.set(key, now);
+    });
   } else if(maxId === undefined) {
     clearedAt.set(prefix, now);
   }
 
   mapDeleteWhere(unsaved, gone);
   mapDeleteWhere(sessions, gone);
+  // * a message being sent that is called off (its send failed and it was deleted) never gets the server's id
+  mapDeleteWhere(sending, gone);
+  mapDeleteWhere(bound, gone);
   forgetWidgetHeights(gone);
 });
 
-/**
- * The storage of the widget in a message, of the account `chatManagers` are of. A write waits a moment and the last one
- * goes as the widget stops, so it goes to that account even after the tab has switched to another one. A message being
- * sent writes under its temporary id, which the account's worker keeps in memory and moves under the server's id with
- * the message.
- */
 export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: PeerId, mid: number): WidgetStorageBinding {
   const {accountNumber} = getManagersSession(chatManagers);
   const managers = bindManagersToAccount(chatManagers, accountNumber);
@@ -127,16 +111,18 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
   const boundAt = Date.now();
   const widget: SendingWidget = Number.isInteger(mid) ? undefined : {managers, boundAt};
   if(widget) sending.set(getWidgetKey(accountNumber, peerId, mid), widget);
-  /** The message's id now: the server's, once a message being sent has it. */
+  bound.add(getWidgetKey(accountNumber, peerId, mid));
   const getMid = () => widget?.mid ?? mid;
   const getKey = () => getWidgetKey(accountNumber, peerId, getMid());
-  /** Made before "Clear cache", before its chat's history went or a part of it with its message: what its widget holds is gone. */
   const isCleared = () => boundAt <= Math.max(
     clearedAt.get(`${accountNumber}_`) ?? 0,
     clearedAt.get(`${accountNumber}_${peerId}_`) ?? 0,
     clearedAt.get(getKey()) ?? 0
   );
   let pending: Values, timer: number;
+  // * started from nothing as its area could not be read (the account's store is not settled as its user's yet): what it
+  // * commits, from nothing, would go over what is kept - its `local` stays with the widget, as a run that keeps nothing
+  let unread = false;
 
   const flush = () => {
     clearTimeout(timer);
@@ -153,10 +139,13 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
 
   return {
     load: async() => {
-      const stored = unsaved.has(getKey()) ? undefined : await managers.appWidgetsManager.getWidgetStorage(peerId, getMid());
+      const stored = unsaved.has(getKey()) ? undefined : await managers.appWidgetsManager.getWidgetStorage(peerId, getMid())
+      .then((values) => values ?? {}, (): Values => undefined);
       // what the widget before it in the bubble (a restart, a replacement) committed while the worker answered is newer
       const key = getKey();
-      return {local: unsaved.get(key) ?? stored ?? {}, session: sessions.get(key) ?? {}};
+      const local = unsaved.get(key) ?? stored;
+      unread = !local;
+      return {local: local ?? {}, session: sessions.get(key) ?? {}};
     },
     commit: (area, values) => {
       if(isCleared()) return;
@@ -165,6 +154,7 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
         return;
       }
 
+      if(unread) return;
       pending = values;
       unsaved.set(getKey(), values);
       pendingFlushes.add(flush);
@@ -174,9 +164,12 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
   };
 }
 
+export function getWidgetStorageSizes() {
+  return {sending: sending.size, cleared: clearedAt.size, bound: bound.size};
+}
+
 const memoryLocal = new Map<string, Values>();
 
-/** Storage that lives until the page reloads, for widgets outside a message (the widget sandbox). */
 export function createMemoryWidgetStorage(key: string): WidgetStorageBinding {
   return {
     load: async() => ({local: memoryLocal.get(key) ?? {}, session: sessions.get(key) ?? {}}),

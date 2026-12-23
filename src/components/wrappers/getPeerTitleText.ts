@@ -16,10 +16,8 @@ export type GetPeerTitleOptions = {
   limitSymbols?: number,
   threadId?: number,
   useManagers?: boolean,
-  /** The account the peer is of, when the tab may show another: its mirrors know nothing of it then. */
   accountNumber?: ActiveAccountNumber
 } & Pick<WrapSomethingOptions, 'managers'>;
-
 
 async function getTitleIfMonoforum(chat: Chat, managers?: ReadingManagers) {
   if(chat?._ !== 'channel' || !chat?.pFlags?.monoforum || !chat.linked_monoforum_id) return;
@@ -30,7 +28,6 @@ async function getTitleIfMonoforum(chat: Chat, managers?: ReadingManagers) {
   return linkedChannel?.title;
 }
 
-/** A peer's title as plain text; getPeerTitle wraps it into emoji, and code with no DOM to fill takes this one */
 export default async function getPeerTitleText(options: GetPeerTitleOptions): Promise<string> {
   const {
     peerId = rootScope.myId,

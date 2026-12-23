@@ -5,20 +5,14 @@
  * https://github.com/evgeny-nadymov/telegram-react/blob/master/LICENSE
  */
 
-// NOTE: telegram returns sign source, while webrtc uses unsign source internally
-// unsign => sign
+// Telegram returns signed sources, webrtc uses unsigned ones internally.
 export function toTelegramSource(source: number) {
   return source << 0;
 }
 
-// NOTE: telegram returns sign source, while webrtc uses unsign source internally
-// sign => unsign
 export function fromTelegramSource(source: number) {
   return source >>> 0;
 }
 
-// Same bit-op, named for the other intent: canonicalizing an already-unsigned
-// (or unknown-provenance) SSRC into the unsigned form every SSRC map is keyed
-// by. Use `fromTelegramSource` when the value is known to come from a Telegram
-// row, `normalizeSsrc` when keying/looking up a map.
+// `fromTelegramSource` for values from a Telegram row, `normalizeSsrc` when keying or looking up an SSRC map.
 export const normalizeSsrc = fromTelegramSource;

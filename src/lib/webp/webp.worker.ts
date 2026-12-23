@@ -3,20 +3,14 @@ import type {ConvertWebPTask} from '@lib/webp/webpWorkerController';
 
 const ctx = self as any as DedicatedWorkerGlobalScope;
 const tasks: ConvertWebPTask[] = [];
-// let isProcessing = false;
 
 function finishTask() {
-  // isProcessing = false;
   processTasks();
 }
 
 function processTasks() {
-  // if(isProcessing) return;
-
   const task = tasks.shift();
   if(!task) return;
-
-  // isProcessing = true;
 
   switch(task.type) {
     case 'convertWebp': {
@@ -49,12 +43,6 @@ function processTasks() {
 
 function scheduleTask(task: ConvertWebPTask) {
   tasks.push(task);
-  /* if(task.payload.fileName.indexOf('main-') === 0) {
-    tasks.push(task);
-  } else {
-    tasks.unshift(task);
-  } */
-
   processTasks();
 }
 

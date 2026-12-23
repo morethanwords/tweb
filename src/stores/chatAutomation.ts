@@ -21,7 +21,6 @@ export default function useBotConnectionReviews() {
     fetchBotConnectionReviews();
 
     rootScope.addEventListener('bot_connection_reviews_update', setBotConnectionReviews);
-    // * the reviews are the account's own
     rootScope.addEventListener('account_switched', () => {
       setBotConnectionReviews([]);
       fetchBotConnectionReviews();

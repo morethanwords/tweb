@@ -2,8 +2,9 @@ import type {Editor, JSONContent} from '@tiptap/core';
 import {AllSelection, NodeSelection} from '@tiptap/pm/state';
 import '@/tests/mocks/chatInputEditorEngineUi';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
+import {anchor, bold, concat, plain, richMessage, textUrl} from '@/tests/helpers/richText';
 import type {ChatInputEditor} from '@components/chat/inputEditor/types';
-import type {PageBlock, Photo, RichMessage, RichText} from '@layer';
+import type {PageBlock, Photo, RichText} from '@layer';
 import canSafelyEditRichMessage from '@components/chat/inputEditor/richMessageEditability';
 import type wrapPhoto from '@components/wrappers/photo';
 
@@ -39,15 +40,6 @@ const EMPTY_CAPTION = {
   text: EMPTY_RICH_TEXT
 };
 
-function richMessage(blocks: PageBlock[], pFlags: RichMessage['pFlags'] = {}): RichMessage {
-  return {
-    _: 'richMessage',
-    pFlags,
-    blocks,
-    photos: [],
-    documents: []
-  };
-}
 
 describe('chat input editor rich engine coverage', () => {
   const editors: ChatInputEditor[] = [];
@@ -474,7 +466,6 @@ describe('chat input editor rich engine coverage', () => {
     expect(paragraph?.content?.find((node) => node.text === 'date')?.marks).toContainEqual(
       expect.objectContaining({type: 'formattedDate'})
     );
-    // sent the way the composer sends any anchor: a marker where its text starts
     expect(editor.getRichMessage().output.blocks).toEqual([{
       _: 'pageBlockParagraph',
       text: {_: 'textConcat', texts: [
@@ -485,16 +476,14 @@ describe('chat input editor rich engine coverage', () => {
     }]);
   });
 
-  // the editability check lets these through: the loader has to decide the same, inside the marks
-  // around the anchor, or the link mark it would add conflicts with them and the document is invalid
   test.each([
     ['code', (anchor: RichText): RichText => ({_: 'textFixed', text: anchor})],
-    ['a link', (anchor: RichText): RichText => ({_: 'textUrl', text: anchor, url: 'https://example.com', webpage_id: 0})],
-    ['another anchor', (anchor: RichText): RichText => ({_: 'textAnchor', name: 'outer', text: {_: 'textConcat', texts: [{_: 'textPlain', text: 'See '}, anchor]}})]
+    ['a link', (anchor: RichText) => textUrl(anchor, 'https://example.com')],
+    ['another anchor', (inner: RichText) => anchor('outer', concat(plain('See '), inner))]
   ])('loads an anchor inside %s as a marker', (_name, wrap) => {
     const rich = richMessage([{
       _: 'pageBlockParagraph',
-      text: wrap({_: 'textAnchor', name: 'inner', text: {_: 'textPlain', text: 'here'}})
+      text: wrap(anchor('inner', plain('here')))
     }]);
     const {editor} = mountEditor();
 
@@ -504,10 +493,7 @@ describe('chat input editor rich engine coverage', () => {
   });
 
   test('preserves quote captions and both visible and empty rich anchors', () => {
-    const caption: RichText = {
-      _: 'textBold',
-      text: {_: 'textPlain', text: 'Source'}
-    };
+    const caption = bold(plain('Source'));
     const anchoredText: RichText = {
       _: 'textConcat',
       texts: [
@@ -572,7 +558,6 @@ describe('chat input editor rich engine coverage', () => {
       from: captionTextPosition,
       to: captionTextPosition + 'Edited source'.length
     }, false);
-    // italic: an author is drawn bold, so Bold is not offered there
     expect(editor.applyMarkup({type: 'italic'})).toBe(true);
     expect((editor.getRichMessage().output.blocks[0] as PageBlock.pageBlockBlockquote).caption).toEqual({
       _: 'textItalic',

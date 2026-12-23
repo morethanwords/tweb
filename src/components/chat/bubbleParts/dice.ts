@@ -74,7 +74,6 @@ export default function wrapDice(context: BubbleContext) {
     const wrapPart = (index: number, promise: Promise<Document>) => {
       const div = document.createElement('div');
       div.classList.add('bubble-slot-part');
-      // div.dataset.slotIndex = index + '';
 
       const shouldHide = (isSlotOption(index) || index === backgroundWinIndex) && play;
 
@@ -85,7 +84,6 @@ export default function wrapDice(context: BubbleContext) {
         noFadeIn: shouldHide || commonOptions.noFadeIn
       }).then(({render}) => render as Promise<LottiePlayer>);
 
-      // * keep frame the last child
       if(isSlotOption(index) || spinningIndexes.includes(index)) {
         context.attachmentDiv.insertBefore(div, context.attachmentDiv.lastElementChild);
       } else {
@@ -131,14 +129,12 @@ export default function wrapDice(context: BubbleContext) {
     });
 
     context.releaseDice = (value) => {
-      // value = winValue;
       context.releaseDice = undefined;
 
       const newPartsReadyPromises = [...getSlots(value), backgroundWinIndex]
       .map((index) => getPartReady(wrapPart(index, getDocument(index))));
       const readyPromise = Promise.all([...partsReadyPromises, ...newPartsReadyPromises]);
       readyPromise.then((parts) => {
-        // console.log('parts', parts);
         const slotsParts = parts.filter(({index}) => isSlotOption(index));
         const spinningParts = parts.filter(({index}) => spinningIndexes.includes(index));
         const replaceBackground = () => {

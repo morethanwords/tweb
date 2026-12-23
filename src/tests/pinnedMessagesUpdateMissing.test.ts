@@ -3,10 +3,6 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {Message, Update} from '@layer';
 import {stubModifyMessage} from '@/tests/helpers/modifyMessageStub';
 
-// An update pinning or unpinning messages may name one the client cannot have: deleted since, or
-// before the history a new member of a group sees. The others are still pinned or unpinned, and
-// the pinned messages are asked for again.
-
 const peerId = (42 as UserId).toPeerId(false);
 
 function setup() {
@@ -29,7 +25,6 @@ function setup() {
     appMessagesIdsManager: {generateMessageId: (id: number) => id}
   });
   vi.spyOn(manager, 'getHistoryMessagesStorage').mockReturnValue(storage);
-  // * the server has nothing by that id: an empty message comes back, and nothing is saved
   const reloadMessages = vi.spyOn(manager, 'reloadMessages').mockImplementation((_peerId, mids: number[]) => {
     return Promise.resolve(mids.map((mid) => ({_: 'messageEmpty', id: mid, mid} as any)));
   });

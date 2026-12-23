@@ -6,11 +6,9 @@ import type {Progress} from '@lib/appDownloadManager';
 describe('ApiFileManager.upload progress', () => {
   it('tells the upload\'s listeners how far it has gone, as well as the tabs', async() => {
     const {manager, dispatchEvent} = makeUploadFileManager();
-    // two parts of 64 KB: the part size of a file this small
     const file = new Blob([new Uint8Array(64 * 1024 + 1)]);
     const upload = manager.upload({file, fileName: 'two-parts'});
     const heard: Progress[] = [];
-    // * how the message being sent hears it, to tell the chat that a file is being sent
     upload.addNotifyListener((progress: Progress) => heard.push(progress));
 
     await upload;
@@ -43,7 +41,6 @@ describe('AppMessagesManager: telling a chat that files are being sent', () => {
     });
     vi.spyOn(manager, 'canSendToPeer').mockResolvedValue(true);
 
-    // what reaches the server: [chat, topic, action]
     const sent = () => invokeApi.mock.calls
     .filter(([method]) => method === 'messages.setTyping')
     .map(([, params]) => [params.peer.chat_id, params.top_msg_id, params.action._]);
@@ -64,7 +61,6 @@ describe('AppMessagesManager: telling a chat that files are being sent', () => {
     const otherChat = (43 as ChatId).toPeerId(true);
     const {sent, report} = makeMessagesManager();
 
-    // an album of photos and videos: their parts answer in turns
     for(let i = 0; i < 8; ++i) {
       await report(chat, i % 2 ? VIDEO : PHOTO);
     }

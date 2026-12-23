@@ -1,11 +1,3 @@
-/**
- * The weather pill a story can carry (`mediaAreaWeather`): the temperature text every client
- * agrees on — whole degrees, °C straight off the wire, °F converted.
- *
- * The soundtrack panel's naming lives in audioTitles.test.ts, with the helper the rest of the app
- * shares.
- */
-
 import formatTemperature from '@helpers/temperature';
 
 describe('story weather pill', () => {

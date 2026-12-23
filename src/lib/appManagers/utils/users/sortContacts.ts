@@ -2,18 +2,12 @@ import {User} from '@layer';
 import removeAccents from '@helpers/string/removeAccents';
 import getUserStatusForSort from '@appManagers/utils/users/getUserStatusForSort';
 
-/** How the contacts are put in order: by how recently each was seen, or alphabetically */
 export type ContactsSortMode = 'online' | 'name';
 
-/** The section of the names that do not start with a letter - one, after all the lettered ones */
 export const NON_LETTER_SECTION = '#';
 
 const LETTER_REGEXP = /\p{L}/u;
 
-/**
- * The name a user is sorted by, put together the way tdesktop's `UserData::setName` does it: a
- * blank first name leaves the last name alone, otherwise it is "first last" (`langFullName`).
- */
 export function getUserSortName(user: User.user) {
   const firstName = user.first_name || '';
   const lastName = user.last_name || '';
@@ -24,20 +18,13 @@ export function getUserSortName(user: User.user) {
   return lastName ? firstName + ' ' + lastName : firstName;
 }
 
-/**
- * tdesktop's `TextUtilities::NameSortKey`: the name with its accents folded away, in lower case.
- * Keys are compared unit by unit, as `QString::compare` does - never by locale.
- */
+/** Keys are compared by code unit, never by locale (tdesktop's `QString::compare`) */
 export function getNameSortKey(name: string) {
   return removeAccents(name).toLowerCase();
 }
 
-/**
- * The section a key is listed under, as tdesktop's `ContactsBoxController::applySectionHeaders`
- * has it: the key's first letter in upper case, or `#` for a key that does not start with one.
- * Like a `QChar` it looks at one UTF-16 unit, so half of a surrogate pair is no letter.
- */
 export function getNameSortSection(key: string) {
+  // Match Desktop's QChar check by using one UTF-16 code unit. A leading surrogate pair falls under #.
   const first = key[0];
   if(!first || !LETTER_REGEXP.test(first)) {
     return NON_LETTER_SECTION;
@@ -52,15 +39,7 @@ function compareKeys(a: string, b: string) {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/**
- * Puts contacts in the order a mode lists them in. By name it is tdesktop's order, and every
- * contact comes with the section it is listed under - except that the names that do not start
- * with a letter are all gathered in one `#` section at the end, the way Android puts its `#` last:
- * in tdesktop's order a name starting with a digit comes before the letters and one starting with
- * an emoji after all of them, and `#` would head two sections. By last seen the most recent come
- * first, and the ones seen equally recently keep their alphabetical order - the list tdesktop
- * sorts by presence is the alphabetical one, and its sort is stable.
- */
+/** By name it is tdesktop's order, except that names with no leading letter share one `#` section at the end, as in Android; ties by last seen keep the alphabetical order (stable sort) */
 export default function sortContacts(
   peerIds: PeerId[],
   mode: ContactsSortMode,

@@ -54,6 +54,7 @@ import {MOUNT_CLASS_TO} from '@config/debug';
 import WeakRefSet from '@helpers/weakRefSet';
 import {hotListen} from '@helpers/hotModule';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import drawMediaCrop from '@helpers/canvas/drawMediaCrop';
 
 const FADE_IN_DURATION = 200;
 const TEST_SWAPPING = 0;
@@ -62,16 +63,7 @@ const TEST_SWAPPING = 0;
 // * makes AvatarNew's own return-type inference circular, since it registers itself below.
 type TrackedAvatar = {render: (...args: any[]) => any, updateStoriesSegments: (...args: any[]) => any};
 
-// * This registry must NOT own what it tracks. It used to hold avatars strongly and let go only on
-// * a key change or from onCleanup, so an avatar whose owner never disposed it - a caller outside a
-// * Solid root, a middleware that never fired - kept its whole detached subtree alive for the tab's
-// * lifetime. In a day-old tab 14 197 detached nodes hung off this map, the single biggest retainer
-// * in the heap. Now the ELEMENT owns the avatar (avatarByElement) and the map only points at it
-// * weakly: an avatar whose element is still reachable - mounted, or deliberately kept for
-// * re-mounting like the chat list does - keeps updating, and one that was dropped for good takes
-// * its entry with it.
-// * `believeMe` below is the same kind of registry and gets the same treatment, so both share the
-// * type and the finalizer rather than growing a second copy of this bookkeeping
+// * The registry must not own what it tracks: the ELEMENT owns the avatar (avatarByElement), the map points at it weakly - strong refs kept whole detached subtrees alive for the tab's lifetime. `believeMe` is the same kind and shares the type and the finalizer
 type AvatarRegistry = Map<string, WeakRefSet<TrackedAvatar>>;
 
 const avatarsMap: AvatarRegistry = new Map();
@@ -85,7 +77,6 @@ const collectedAvatars = new FinalizationRegistry<{map: AvatarRegistry, key: str
   map.delete(key);
 });
 
-// * Iterating also prunes refs whose avatar is already gone but whose finalizer has not run yet
 const forEachAvatar = (map: AvatarRegistry, key: string, callback: (avatar: TrackedAvatar) => void) => {
   const set = map.get(key);
   if(!set?.size) {
@@ -99,20 +90,12 @@ const forEachAvatar = (map: AvatarRegistry, key: string, callback: (avatar: Trac
   }
 };
 
-// * Exposed for diagnosis: this map was the biggest single retainer in a leaked heap, and its size
-// * is the cheapest way to tell whether avatars are still being released (see memoryReport)
 MOUNT_CLASS_TO && (MOUNT_CLASS_TO.avatarsMap = avatarsMap);
 
-// * Avatars queued for a peer nobody has rendered yet, so the first render can wake the rest. An
-// * entry leaves only when that render happens - and for an avatar whose row is dropped before it
-// * ever scrolls into view, it never does. Holding them strongly kept 3 430 avatars, and through
-// * `element` their whole detached rows, in a day-old tab: the map's 286 peers outnumbered the 10
-// * avatars actually on screen. Weak for the same reason as avatarsMap above
+// * Avatars queued for a peer nobody rendered yet: weak for the same reason as avatarsMap
 const believeMe: AvatarRegistry = new Map();
 const seen: Set<PeerId> = new Set();
 
-// * Exposed for the same reason as avatarsMap: memoryReport counts both, and a believeMe that keeps
-// * growing while the tab sits idle is the signature of this leak coming back
 MOUNT_CLASS_TO && (MOUNT_CLASS_TO.believeMe = believeMe);
 
 function getAvatarQueueKey(peerId: PeerId, threadId?: number) {
@@ -196,8 +179,6 @@ async function loadAvatarVideoOverlay(
   middleware: Middleware,
   videoSize: PeerPhotoSize = 'photo_video'
 ): Promise<HTMLVideoElement | undefined> {
-  // Load the URL and the video_start_ts (cover/start frame) in parallel so
-  // playback can begin at that frame, matching the static cover.
   const [url, videoStartTs] = await Promise.all([
     Promise.resolve(apiManagerProxy.loadAvatar(peerId, photo, videoSize)).catch((): string => undefined),
     rootScope.managers.appAvatarsManager.getAvatarVideoStartTs(peerId, photo, videoSize === 'photo_video_full').catch((): number => undefined)
@@ -206,8 +187,7 @@ async function loadAvatarVideoOverlay(
     return;
   }
 
-  // Android's ImageReceiver limits small video avatars to three repeats.
-  // Full profile avatars retain continuous playback.
+  // Small video avatars repeat three times, as in Android's ImageReceiver; full profile avatars loop
   return createAvatarVideo(url, videoStartTs, middleware, videoSize === 'photo_video' ? 3 : undefined);
 }
 
@@ -232,10 +212,7 @@ export function wrapPhotoToAvatar(
   boxSize: number = 100,
   photoSize?: PhotoSize
 ) {
-  // The profile re-mounts its avatar several times while peer data loads. If the
-  // full photo is already cached, skip the appearance fade so the re-mounts are
-  // seamless instead of replaying the fade-in (avatar "blinking" away and back).
-  // The first, uncached load still fades in normally.
+  // The profile re-mounts its avatar while peer data loads: with the full photo already cached skip the appearance fade so it does not blink
   const middleware = avatarElem.getMiddleware();
   const cacheContext = apiManagerProxy.getCacheContext(photo as any, photoSize?.type);
   return wrapPhoto({
@@ -263,8 +240,6 @@ export function wrapPhotoToAvatar(
       result.images.thumb.classList.add('avatar-photo-thumbnail');
     }
 
-    // For photos that include a video variant (animated profile photo), overlay
-    // a muted looping <video> on top of the still image once it is loaded.
     if((photo as any)?.video_sizes?.length) {
       attachAvatarVideoFromPhoto(avatarElem.node, photo as any, middleware);
     }
@@ -315,10 +290,6 @@ export function StoriesSegments(props: {
     return calculateSegmentsDimensions(props.size as number);
   });
   const storiesCircle = createMemo(() => {
-    // if(isStoryFolded()) {
-    //   return;
-    // }
-
     const dimensions = storyDimensions();
     if(!dimensions) {
       return;
@@ -481,12 +452,7 @@ export const AvatarNew = (props: {
     const imgW = mediaElement.naturalWidth;
     const imgH = mediaElement.naturalHeight;
 
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(
-      mediaElement,
-      imgW * 0.75, imgH * 0.75, imgW * 0.25, imgH * 0.25,
-      0, 0, smallSize, smallSize
-    );
+    drawMediaCrop(canvas.getContext('2d'), mediaElement, {x: imgW * 0.75, y: imgH * 0.75, width: imgW * 0.25, height: imgH * 0.25});
 
     return computeLockColor(canvas);
   });
@@ -494,7 +460,6 @@ export const AvatarNew = (props: {
   const readyPromise = deferredPromise<void>();
   const readyThumbPromise = deferredPromise<void>();
   const myId = rootScope.myId;
-  // * of the account it is asked for by name (a call's), else of the session it is made in
   const managers = props.accountNumber ? getAccountManagers(props.accountNumber) : bindManagersToSession(rootScope.managers);
   const middlewareHelper = props.wrapOptions?.middleware ? props.wrapOptions.middleware.create() : getMiddleware();
   let addedToQueue = false, lastRenderPromise: ReturnType<typeof _render>;
@@ -511,8 +476,6 @@ export const AvatarNew = (props: {
     (props.lazyLoadQueue as LazyLoadQueue)?.delete({div: node});
   });
 
-  // const owner = getOwner();
-
   const _setMedia = (media?: JSX.Element) => {
     setMedia(media);
     setReady(true);
@@ -527,15 +490,13 @@ export const AvatarNew = (props: {
   };
 
   const getKey = () => getAvatarQueueKey(props.peerId, props.threadId);
-  // * a peer of an account the tab does not show is not in its mirrors: it is asked of that account
+  // The tab's peer mirrors only cover its current account. Read other peers through their own account.
   const isOtherAccount = () => !!props.accountNumber && props.accountNumber !== getCurrentAccount();
   const cleanLastKey = () => {
     if(!lastKey) {
       return;
     }
 
-    // * this used to delete `this`, which is undefined inside this arrow - so a key change never
-    // * took the avatar out of believeMe, and nothing else did either
     const set = believeRef && believeMe.get(lastKey);
     if(set?.delete(believeRef) && !set.size) {
       believeMe.delete(lastKey);
@@ -564,11 +525,7 @@ export const AvatarNew = (props: {
     const middleware = middlewareHelper.get();
     const {peerId, useCache} = props;
     const {photo, size} = options;
-    // Drop any previously rendered video overlay — the new avatar load will
-    // re-issue the lazy video fetch if this photo also has a video variant.
-    // Must clear for the FINAL size of this avatar (photo_big for big avatars,
-    // photo_small for dialog/topbar), otherwise a recycled small avatar keeps
-    // playing the previous peer's video.
+    // Clear the video overlay for the FINAL size (photo_big for big avatars, photo_small otherwise), or a recycled small avatar keeps playing the previous peer's video
     const finalSizeForClear: PeerPhotoSize = props.isBig ? 'photo_big' : 'photo_small';
     if(size === finalSizeForClear) setVideo();
     const result = apiManagerProxy.loadAvatar(peerId, photo, size, props.accountNumber);
@@ -593,7 +550,7 @@ export const AvatarNew = (props: {
         _setMedia(element);
       };
     } else {
-      if(size === 'photo_big') { // let's load small photo first
+      if(size === 'photo_big') {
         const res = await putAvatar({photo, size: 'photo_small'});
         if(!middleware()) {
           return;
@@ -637,12 +594,7 @@ export const AvatarNew = (props: {
       };
     }
 
-    // Resolves to whether the image actually rendered: the download can fail
-    // (e.g. FILE_ID_INVALID when the cached peer references a stale photo_id).
-    // On failure keep the colour/initials placeholder and settle the ready
-    // promises — chat opening (bubbleGroups.createAvatar), the media viewer and
-    // profile avatars all await readyThumbPromise, so leaving it pending blocks
-    // them — and swallow the rejection so it doesn't surface as unhandled.
+    // Resolves to whether the image rendered (the download can fail, e.g. FILE_ID_INVALID for a stale photo_id): on failure keep the placeholder and settle the ready promises, which chat opening, the media viewer and the profile await, and swallow the rejection
     const renderPromise = callbackify(loadPromise, (url) => {
       const result = renderImageFromUrl(image, url, undefined, useCache, props.processImageOnLoad);
       callbackify(result, callback);
@@ -657,34 +609,17 @@ export const AvatarNew = (props: {
       return false;
     });
 
-    // After the static image loads, if the photo has a video variant, lazily
-    // load and overlay the looping muted video. Played in the profile (isBig)
-    // and in opted-in surfaces (chat list / topbar via withVideoAvatar), but
-    // NOT in message bubbles. Gated by lite-mode video so power-saving disables
-    // it everywhere. The final loaded size is photo_big for big avatars and
-    // photo_small otherwise — guard on it so we trigger exactly once.
-    //
-    // In the small surfaces (chat list / topbar) a video avatar animates ONLY for a
-    // Premium USER — matching Telegram Android exactly. ImageReceiver.setForUserOrChat
-    // sets a videoLocation only when isPremiumUser(user) && has_video; its chat branch
-    // sets no video at all. So in the list/topbar non-Premium users, bots (bots can't
-    // hold Premium) and groups/channels are all STATIC — only Premium users animate.
-    // The big profile (isBig) and the avatar viewer are separate, ungated paths and
-    // animate for everyone. Owner Premium is read synchronously from the cached peers
-    // mirror, so this adds no request to the avatar-render path.
+    // Video avatar once the static image loaded (gated by lite-mode video): in the profile (isBig) and opted-in surfaces (withVideoAvatar), never in message bubbles. In small surfaces only a Premium USER animates, as in Android's ImageReceiver (bots, groups, channels are static); owner Premium is read from the cached peers mirror, so no request on the render path. Guard on the final size so it triggers once
     const finalSize: PeerPhotoSize = props.isBig ? 'photo_big' : 'photo_small';
     const photoHasVideo = (photo._ === 'userProfilePhoto' || photo._ === 'chatPhoto') && photo.pFlags?.has_video;
     const ownerIsPremiumUser = photo._ === 'userProfilePhoto' && !!peerId &&
       !!apiManagerProxy.getUser(peerId.toUserId())?.pFlags?.premium;
-    // * the video is fetched for the account the tab shows
     const wantsVideo = (props.isBig || (props.withVideoAvatar && ownerIsPremiumUser)) &&
       liteMode.isAvailable('video') &&
       !isOtherAccount();
     if(wantsVideo && photoHasVideo && size === finalSize) {
       renderPromise.then((rendered) => {
         if(!rendered || !middleware()) return;
-        // Big profile avatar gets the full-quality video ('u'); chat list /
-        // topbar use the small preview ('p') to save bandwidth.
         const videoSize: PeerPhotoSize = props.isBig ? 'photo_video_full' : 'photo_video';
         loadAvatarVideoOverlay(peerId, photo, middleware, videoSize).then((videoElement) => {
           if(!middleware() || !videoElement) return;
@@ -785,7 +720,6 @@ export const AvatarNew = (props: {
       return;
     }
 
-    // * fix monoforum
     if(threadId && apiManagerProxy.isMonoforum(peerId)) {
       peerId = threadId;
       threadId = undefined;
@@ -837,7 +771,6 @@ export const AvatarNew = (props: {
 
     const _isForum = !!(peer as Chat.channel)?.pFlags?.forum;
     const _isSubscribed = props.isSubscribed ?? !!(peer as Chat.channel)?.subscription_until_date;
-    // * what a peer the story feed does not follow has in stories is asked again while it is in sight
     if(withStories && !isOtherAccount() && canPollPeerStories(peer)) {
       watchPeerStories(node, peerId, managers);
     } else {
@@ -856,13 +789,10 @@ export const AvatarNew = (props: {
 
     const photo = getPeerPhoto(linkedMonoforumPeer || peer);
     const avatarAvailable = !!photo;
-    const avatarRendered = avatarAvailable && !!media(); // if avatar isn't available, let's reset it
+    const avatarRendered = avatarAvailable && !!media();
     const sameAccount = props.accountNumber === getCurrentAccount();
     let isAvatarCached = sameAccount && avatarAvailable && apiManagerProxy.isAvatarCached(peerId, size);
-    // A big avatar's photo_big often isn't cached on first open, but the small
-    // thumb usually is (loaded by the chat list). Treat it as cached so we render
-    // that thumb instantly instead of flashing the colour placeholder while
-    // photo_big downloads (the visible "blink" when opening/switching profiles).
+    // A big avatar's photo_big is often uncached on first open but the small thumb is: treat it as cached so the thumb renders instead of flashing the placeholder
     if(!isAvatarCached && isBig && avatarAvailable && sameAccount) {
       isAvatarCached = apiManagerProxy.isAvatarCached(peerId, 'photo_small');
     }
@@ -897,7 +827,6 @@ export const AvatarNew = (props: {
         storiesSegments
       });
       isSet = true;
-      // return Promise.resolve(true);
     }
 
     if(storiesSegmentsResult && !storiesSegmentsResult.cached) {
@@ -907,6 +836,13 @@ export const AvatarNew = (props: {
     if(avatarAvailable/*  && false */) {
       const promise = putAvatar({photo, size, onlyThumb});
       if(isSet) {
+        // * the initials stand in for the picture until it comes, which may be from the network: a picture with no
+        // * preview of its own to draw first leaves whoever waits for the thumb (a chat list's page, a chat's
+        // * avatars) nothing more to wait for, and it fades in over them
+        if(!photo.stripped_thumb) {
+          readyThumbPromise.resolve();
+        }
+
         return promise;
       }
 
@@ -939,7 +875,6 @@ export const AvatarNew = (props: {
           }, 3e3);
         }
       });
-      // recordPromise(promise, 'putAvatar-' + peerId);
       return promise;
     }
   };
@@ -995,8 +930,6 @@ export const AvatarNew = (props: {
         // * which mints a new one every call and would leave the old key holding a stale entry
         believeRef ??= new WeakRef(ret);
         set.add(believeRef);
-        // * no unregister token: a finalizer that fires after the entry is gone finds nothing to
-        // * delete and returns, so the stale registration costs nothing
         collectedAvatars.register(ret, {map: believeMe, key, ref: believeRef});
 
         props.lazyLoadQueue.push({
@@ -1061,8 +994,6 @@ export const AvatarNew = (props: {
       'is-topic': isTopic(),
       'is-monoforum': isMonoforum(),
       'is-relative': !!autoDeletePeriod(),
-      // The video overlay is absolutely positioned (inset: 0); without a
-      // positioning context it would anchor to the wrong ancestor.
       'avatar-relative': !!thumb() || isSubscribed() || !!video()
     };
   };
@@ -1082,9 +1013,6 @@ export const AvatarNew = (props: {
     };
   };
 
-  // Accessible name for the avatar — the peer's display name, mirroring the
-  // string that getPeerInitials() abbreviates. Lets screen readers announce
-  // photo avatars, which otherwise expose nothing.
   const accessibleName = createMemo(() => {
     if(props.peerTitle !== undefined) {
       return props.peerTitle;
@@ -1184,7 +1112,6 @@ export const AvatarNew = (props: {
     color
   };
 
-  // * The strong edge the weak registry leans on: while the element is reachable, so is its avatar
   avatarByElement.set(node, ret);
   middlewareHelper.onDestroy(() => unwatchPeerStories(node));
 
@@ -1196,22 +1123,15 @@ export const AvatarNew = (props: {
     render();
   }
 
-  // let resolved = false;
-  // readyThumbPromise.finally(() => {
-  //   resolved = true;
-  // });
-  // setTimeout(() => {
-  //   if(!resolved) {
-  //     console.error('wtf');
-  //     readyThumbPromise.resolve();
-  //   }
-  // }, 1e3);
-
   return ret;
 };
 
-export function AvatarNewTsx(props: Parameters<typeof AvatarNew>[0] & {class?: string}) {
+export function AvatarNewTsx(props: Parameters<typeof AvatarNew>[0] & {
+  class?: string,
+  loadPromises?: Promise<any>[]
+}) {
   const el = AvatarNew(props);
+  props.loadPromises?.push(el.readyThumbPromise);
   createEffect(on(() => props.peerId, () => {
     el.render()
   }));

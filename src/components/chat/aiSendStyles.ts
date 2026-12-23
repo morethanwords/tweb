@@ -2,23 +2,18 @@ import type {ComposeMessageWithAiArgs} from '@appManagers/aiTonesManager';
 import type {MessageEntity} from '@layer';
 import getPeerThreadKey from '@appManagers/utils/messages/getPeerThreadKey';
 import LETTER_REG_EXP from '@helpers/string/letterRegExp';
+import {parseStoredJSON} from '@helpers/storedChoice';
 import I18n, {LangPackKey} from '@lib/langPack';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 
-/**
- * An AI editor's request saved to be made again on what a chat sends: all of it but the text, which is the
- * message's own at the time it goes. Kept in the settings, which every account of the tab shares, by account and chat
- * (`getAiSendStyleKey`)
- */
+/** Kept in the account's state, by account and chat, not in the settings: those are read before the passcode is entered, so it would not encrypt them */
 export type AiSendStyle = Pick<ComposeMessageWithAiArgs, 'customPrompt' | 'toneNameOrId' | 'proofRead' | 'translateTo' | 'emojify'> & {
-  /** the style's title as it was saved, to name it: the tone itself is looked up by `toneNameOrId` */
   toneTitle?: string
 };
 
 type AiSendStyleRequestKey = Exclude<keyof AiSendStyle, 'toneTitle'>;
 const REQUEST_KEYS: AiSendStyleRequestKey[] = ['customPrompt', 'toneNameOrId', 'proofRead', 'translateTo', 'emojify'];
 
-/** The part of a request that is made again, or nothing when it asks for no change */
 export function getAiSendStyleOfRequest(request: ComposeMessageWithAiArgs, toneTitle?: string): AiSendStyle {
   if(!request) return;
   let style: AiSendStyle;
@@ -31,29 +26,21 @@ export function getAiSendStyleOfRequest(request: ComposeMessageWithAiArgs, toneT
   return style;
 }
 
-/** Whether the two ask for the same, whatever they are called: nothing, both of them, too */
 export function isSameAiSendStyle(a: AiSendStyle, b: AiSendStyle) {
   if(!a || !b) return !a === !b;
   return REQUEST_KEYS.every((key) => (a[key] || undefined) === (b[key] || undefined));
 }
 
-/**
- * A style as the settings keep it: a string, which takes the place of the one before whole. An object would be merged
- * into it by the settings' store - and in the other tabs, which get the change as the settings stand once it is sent
- * there, also after the old one was cleared first - keeping the keys of the style before (a translation by a fix)
- */
+/** Kept as a string: an object would be merged by the state's store, keeping the keys of the style before */
 export function keepAiSendStyle(style: AiSendStyle | undefined) {
   return style ? JSON.stringify(style) : undefined;
 }
 
 export function readKeptAiSendStyle(kept: string | undefined): AiSendStyle {
   if(typeof(kept) !== 'string') return;
-  try {
-    return JSON.parse(kept);
-  } catch{}
+  return parseStoredJSON(kept);
 }
 
-/** A chat of an account (by its own peer), or a topic of it, or a conversation of a channel's direct messages */
 export function getAiSendStyleKey(accountPeerId: PeerId, peerId: PeerId, threadId?: number) {
   return `${accountPeerId}:${getPeerThreadKey(peerId, threadId)}`;
 }
@@ -68,11 +55,9 @@ const CUTTING_ENTITIES: Set<MessageEntity['_']> = new Set([
 // * a link the parser does not take at all: from a scheme or `www.` at a word's start, past what opens it (a bracket)
 const LINK_START_REG_EXP = /^(?:[a-z][\w+.-]*:\/\/|www\.)/i;
 const OPENING_REG_EXP = /^[^\p{L}\p{N}@#$]+/u;
-// * a word's own characters: letters with their marks, digits, the underscore, and the joiners some scripts write with
 const WORD_CHARACTER_REG_EXP = /[\p{L}\p{M}\p{N}_\u200c\u200d]/u;
 const TAG_SIGNS = new Set(['@', '#', '$']);
 
-/** A word without its usernames, hashtags and cashtags: a sign where no word goes on, with all of a word after it */
 function withoutTags(word: string) {
   let rest = '', afterWordCharacter = false, inTag = false;
   for(const character of word) {
@@ -86,11 +71,7 @@ function withoutTags(word: string) {
   return rest;
 }
 
-/**
- * Whether a message has words for the AI editor to rewrite: one that starts with a bot command goes to the bot as typed,
- * and one of nothing but emoji, digits, links, emails or usernames goes as it is. Word by word, once over the text: in
- * doubt a message goes as written
- */
+/** Word by word, once over the text: in doubt a message goes as written */
 export function hasTextToRewrite(text: string) {
   const trimmed = text.trim();
   if(!trimmed) return false;
@@ -102,7 +83,6 @@ export function hasTextToRewrite(text: string) {
   let rest = '', next = 0;
   for(const {0: word, index: start} of trimmed.matchAll(/\S+/g)) {
     if(LINK_START_REG_EXP.test(word.replace(OPENING_REG_EXP, ''))) continue;
-    // * the words go in order, and so do the entities: the ones ended before this word are behind for good
     const end = start + word.length;
     while(next < entities.length && entities[next].offset + entities[next].length <= start) ++next;
     const cut = entities[next]?.offset < end ? entities[next] : undefined;
@@ -112,7 +92,6 @@ export function hasTextToRewrite(text: string) {
   return LETTER_REG_EXP.test(rest);
 }
 
-/** What the style is called in a sentence and on a button, in the interface's language as it is now */
 export function formatAiSendStyleLabel(style: AiSendStyle): string {
   let label: string;
   if(style.customPrompt) {

@@ -17,8 +17,6 @@ import {Middleware, MiddlewareHelper} from '@helpers/middleware';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
-// * a row's tag; an `editable` one opens its editor on a click, and one with no `rank` is
-// * my own missing tag, offered as "Add tag"
 export type SortedUserListRank = Partial<MemberTagBadge> & {editable?: boolean};
 
 interface SortedUser extends SortedElementBase<PeerId> {
@@ -136,8 +134,6 @@ export default class SortedUserList extends SortedList<SortedUser> {
     };
 
     doTimeout();
-    // * otherwise the loop ends only at its next tick, once the list is out of the DOM - holding a closed
-    // * list and every row of it for up to SORT_INTERVAL
     this.middlewareHelper.onDestroy(() => window.clearTimeout(timeout));
   }
 
@@ -155,7 +151,6 @@ export default class SortedUserList extends SortedList<SortedUser> {
     if(element && rank.editable) {
       element.classList.add('member-tag-editable');
       makeMemberTagPressable(element);
-      // * the row opens its chat on a press anywhere but here (setListClickListener)
       element.dataset.dialogListAction = 'true';
     }
 

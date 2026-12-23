@@ -28,14 +28,11 @@ export type BusinessIntroTabPayload = {
   userFull: MaybePromise<UserFull.userFull>
 };
 
-/** tdesktop's fallbacks for `intro_title_length_limit` and `intro_description_length_limit`. */
 const DEFAULT_TITLE_LENGTH_LIMIT = 32;
 const DEFAULT_DESCRIPTION_LENGTH_LIMIT = 70;
-/** The size the greeting's sticker has in an empty chat (`.empty-bubble-placeholder-sticker`). */
 const PREVIEW_STICKER_SIZE = 200;
 const ROW_STICKER_SIZE = 24;
 
-/** The way the field counts: an emoji is one character. */
 const textLength = (text: string) => [...text].length;
 
 const BusinessIntroTab = () => {
@@ -58,10 +55,6 @@ const BusinessIntroTab = () => {
 
 export default BusinessIntroTab;
 
-/**
- * The start page as others will see it in an empty chat: the same greeting bubble, on the chat's
- * background, without the line that says who set it (tdesktop's preview leaves it out too).
- */
 function BusinessIntroPreview(props: {
   title: string,
   description: string,
@@ -75,7 +68,6 @@ function BusinessIntroPreview(props: {
   });
 
   return (
-    // * the fields above say all of it to a screen reader
     <FakeBubbles class={styles.preview}>
       <div
         aria-hidden="true"
@@ -126,7 +118,6 @@ const BusinessIntroForm = (props: {
   const [description, setDescription] = createSignal(savedDescription);
   const [sticker, setSticker] = createSignal<MyDocument>(savedSticker);
   const [saving, setSaving] = createSignal(false);
-  // * what an intro with no sticker of its own shows: one of the greeting stickers, as tdesktop's "Random"
   const [randomSticker] = createResource(() => managers.appStickersManager.getGreetingSticker().catch((): MyDocument => undefined));
 
   let titleField: InputField, descriptionField: InputField;
@@ -142,14 +133,9 @@ const BusinessIntroForm = (props: {
   ));
   const canSave = createMemo(() => hasChanges() && !isTooLong());
 
-  /**
-   * Resolves to whether the intro was saved. The header button closes the tab once it is; the
-   * "unsaved changes" popup does not, since the slider is closing the tab already.
-   */
+  /** Resolves to whether the intro was saved. The "unsaved changes" popup must not close the tab: the slider is already closing it. */
   const save = async(close: boolean) => {
     if(saving()) return false;
-    // * only the "unsaved changes" popup gets here with a field over its limit: the field, red
-    // * already, says why the tab stays open
     if(isTooLong()) {
       if(isTitleTooLong()) shake(titleField.container);
       if(isDescriptionTooLong()) shake(descriptionField.container);
@@ -176,7 +162,6 @@ const BusinessIntroForm = (props: {
     }
   };
 
-  // * tdesktop's "Reset to Default" empties the form; saving it then removes the intro
   const reset = () => {
     setTitle('');
     setDescription('');
@@ -192,9 +177,7 @@ const BusinessIntroForm = (props: {
   });
 
   tab.isConfirmationNeededOnClose = useIsConfirmationNeededOnClose({
-    // * a draft over a limit is a draft too: leaving asks all the same
     hasChanges,
-    // a failed save keeps the tab open, changes and all
     saveAllSettings: async() => {
       if(!await save(false)) throw new Error('BUSINESS_INTRO_NOT_SAVED');
     },
@@ -224,7 +207,6 @@ const BusinessIntroForm = (props: {
             onRawInput={setTitle}
             instanceRef={(ref) => titleField = ref}
           />
-          {/* * several lines, as Android's editor takes them and the greeting shows them */}
           <InputFieldTsx
             label="BusinessIntroMessageHint"
             name="business-intro-message"

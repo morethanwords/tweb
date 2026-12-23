@@ -11,11 +11,8 @@ const FALLBACK_WIDTH = 1280;
 const FALLBACK_HEIGHT = 720;
 
 export function createHlsVideoSource(
-  // message: Message.message
   altDocs: Document.document[]
 ): string | null {
-  // const altDocs = getAltDocsFromMessage(message);
-
   let qualityEntries = getQualityFilesEntries(altDocs);
 
   if(!getEnvironment().IS_AV1_SUPPORTED) {

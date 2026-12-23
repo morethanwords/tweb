@@ -1,9 +1,3 @@
-/*
- * What a wallet window that opens again starts from, and what keeps a transfer "Sending" past the window and a reload
- * (lib/wallet/historyCache.ts, appWalletManager's window cache), and what the provider's stream may show before the
- * server lists it (lib/wallet/stream.ts). Nothing here talks to a server.
- */
-
 import type {WalletTransaction} from '@layer';
 import type {WalletStatus} from '@appManagers/appWalletManager';
 import AppWalletManager from '@appManagers/appWalletManager';
@@ -22,11 +16,11 @@ import bytesToHex from '@helpers/bytes/bytesToHex';
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
 import fixBase64String from '@helpers/fixBase64String';
 import {canonicalTonAddress} from '@lib/wallet/transferMessages';
+import {TON_EXAMPLE_NON_BOUNCEABLE, TON_OTHER_ADDRESS} from '@/tests/helpers/tonAddresses';
 
-// * one account in its friendly and raw spellings, and another one
-const WALLET = 'UQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqEBI';
+const WALLET = TON_OTHER_ADDRESS;
 const WALLET_RAW = canonicalTonAddress(WALLET);
-const OTHER = 'UQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPuwA';
+const OTHER = TON_EXAMPLE_NON_BOUNCEABLE;
 const OTHER_RAW = canonicalTonAddress(OTHER);
 
 const clone = <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value));
@@ -106,7 +100,6 @@ describe('the rows of a window, kept for the next one', () => {
       pendingRow('c', 1)
     ]);
 
-    // * a copy that is behind takes nothing back, and nothing changed is the same list
     expect(mergeWalletPending(merged, [pendingRow('a', 3), pendingRow('b', 2)], new Set())).toBe(merged);
   });
 
@@ -183,13 +176,11 @@ describe('the manager\'s window cache', () => {
     let reads = 0;
     invokeApi.mockImplementation((method: string) => {
       if(method === 'wallet.disableBackup') return new Promise((resolve) => answer = resolve);
-      // * a read already out when the change was made answers with what was before it
       if(method === 'wallet.getState') return ++reads === 1 ? new Promise((resolve) => early = resolve) : Promise.resolve(fresh);
     });
     const polling = manager.getStatus(true);
     const disabling = manager.disableBackup({newPublicKey: new Uint8Array(32), proof: undefined} as any);
 
-    // * another device replaced the wallet meanwhile
     any.onUpdateWalletState({_: 'updateWalletState', state: {...fresh, public_key: new Uint8Array(32).fill(1)}});
     answer({_: 'walletState', pFlags: {}, address: WALLET, public_key: new Uint8Array(32), balance: '5000000000'});
     expect((await disabling).state.address).toBe('UQ-new');
@@ -209,7 +200,6 @@ describe('the manager\'s window cache', () => {
       if(method === 'wallet.disableBackup') return new Promise((resolve) => answer = resolve);
       if(method === 'wallet.getState') {
         ++reads;
-        // * every read is overtaken by an update that lands while it is out
         any.onUpdateWalletState({_: 'updateWalletState', state: state(10 + reads)});
         return state(reads);
       }
@@ -227,12 +217,43 @@ describe('the manager\'s window cache', () => {
     invokeApi.mockImplementation((method: string) => method === 'wallet.getState' ? new Promise((resolve) => answer = resolve) : undefined);
     const fetching = manager.getStatus(true);
 
-    // * the wallet was replaced meanwhile: the update names the new one
     const replaced = {_: 'walletState', pFlags: {}, address: 'UQ-new', public_key: new Uint8Array(32).fill(1), balance: '0'};
     any.onUpdateWalletState({_: 'updateWalletState', state: replaced});
     answer({_: 'walletState', pFlags: {backup_enabled: true}, address: WALLET, public_key: new Uint8Array(32), balance: '5000000000'});
     await fetching;
     expect(manager.getCachedStatus().state.address).toBe('UQ-new');
+  });
+
+  it('shows the wallet\'s last state after a reload at once, dated so the server is still asked', async() => {
+    vi.useFakeTimers();
+    const disk = {};
+    const first = makeManager(disk);
+    first.invokeApi.mockResolvedValue({_: 'walletState', pFlags: {backup_enabled: true}, address: WALLET, public_key: new Uint8Array(32).fill(3), balance: '7000000000'});
+    await first.manager.getStatus(true);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    const second = makeManager(disk);
+    second.any.status = {presence: 'unknown', date: 0};
+    const remembered = await second.manager.getRememberedStatus();
+    expect(remembered).toMatchObject({presence: 'ready', date: 0, state: {address: WALLET, balance: '7000000000', pFlags: {backup_enabled: true}}});
+    expect(remembered.state.public_key).toEqual(new Uint8Array(32).fill(3));
+    expect(second.manager.getCachedStatus().presence).toBe('unknown');
+    second.invokeApi.mockRejectedValueOnce({type: 'NETWORK_ERROR'});
+    expect((await second.manager.getStatus(true)).presence).toBe('error');
+
+    second.invokeApi.mockResolvedValue({_: 'walletStateEmpty', pFlags: {}});
+    await second.manager.getStatus(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    const third = makeManager(disk);
+    third.any.status = {presence: 'unknown', date: 0};
+    expect((await third.manager.getRememberedStatus()).presence).toBe('unknown');
+  });
+
+  it('reads back no state of another wallet than its lists\'', () => {
+    const state = {_: 'walletState', pFlags: {}, address: OTHER, public_key: new Uint8Array(32), balance: '1'} as const;
+    const stored = toStoredWalletHistory({address: WALLET, state, pending: []}, []);
+    expect(readStoredWalletHistory(stored, Date.now()).cache.state).toBeUndefined();
+    expect(readStoredWalletHistory({...stored, state: {...state, address: WALLET_RAW}}, Date.now()).cache.state.address).toBe(WALLET_RAW);
   });
 
   it('keeps a "Sending" row past a reload of the page, until the send\'s window closes', async() => {
@@ -241,7 +262,6 @@ describe('the manager\'s window cache', () => {
     await first.manager.addPendingTransfer(WALLET, pendingRow('op', Date.now(), {comment: 'hi', msgHash: 'h'}));
     await flush();
 
-    // * a new worker: what the old one wrote is all there is
     const second = makeManager(disk);
     const restored = await second.manager.getHistoryCache(WALLET);
     expect(restored).toMatchObject({address: WALLET, pending: [{id: 'op', msgHash: 'h'}]});
@@ -270,10 +290,8 @@ describe('the manager\'s window cache', () => {
     await manager.removePendingTransfer(OTHER, 'op');
     expect((await manager.getPendingTransfers(WALLET)).map((transfer) => transfer.id)).toEqual(['op']);
     expect(await manager.getHistoryCache(OTHER)).toBeUndefined();
-    // * the raw spelling of the same wallet is the same wallet
     expect(await manager.getHistoryCache(WALLET_RAW)).toBeDefined();
 
-    // * the wallet replaced: the old one's rows are dropped with its lists
     const replaced = makeManager(disk, OTHER);
     await replaced.manager.addPendingTransfer(OTHER, pendingRow('new', Date.now()));
     expect(await replaced.manager.getHistoryCache(WALLET)).toBeUndefined();
@@ -316,7 +334,6 @@ describe('the manager\'s window cache', () => {
     await manager.getTransactions('');
     await flush();
 
-    // * this device's own: the receipt in the answer to its send
     const receipt = (hash: string, id: string) => ({_: 'updateSentWalletTransaction', pFlags: {}, msg_hash: hash, transaction: transaction(id, 5)});
     invokeApi.mockResolvedValueOnce({_: 'updates', updates: [receipt('own', 'mine')], users: [], chats: [], date: 0, seq: 0});
     await manager.sendTransfer({dataNormal: new Uint8Array([1])});
@@ -350,14 +367,11 @@ describe('the manager\'s window cache', () => {
 
     manager.applyStreamBalance(WALLET_RAW, '7000000000');
     expect(manager.getCachedStatus().state.balance).toBe('7000000000');
-    // * the server still names the balance the frame replaced: the frame's stands
     served('5000000000');
     expect(manager.getCachedStatus().state.balance).toBe('7000000000');
-    // * any other answer is news
     served('9000000000');
     expect(manager.getCachedStatus().state.balance).toBe('9000000000');
 
-    // * only for a while: past it the server is right again
     manager.applyStreamBalance(WALLET, '8000000000');
     vi.setSystemTime(Date.now() + 31e3);
     served('9000000000');
@@ -377,7 +391,6 @@ describe('the manager\'s window cache', () => {
     invokeApi.mockRejectedValueOnce({type: 'TIMEOUT'});
     await expect(manager.getStreamingUrl()).rejects.toMatchObject({type: 'TIMEOUT'});
 
-    // * seconds from now for a small value: always a unix time from here on
     invokeApi.mockResolvedValueOnce({_: 'toncenter.streamingUrl', url: 'wss://b', expires: 300});
     expect((await manager.getStreamingUrl()).expires).toBe(Math.floor(Date.now() / 1000) + 300);
   });
@@ -449,7 +462,6 @@ describe('the provider\'s stream, as data', () => {
       }]
     });
 
-    // * an empty body and a private comment are plain transfers too
     expect(transactions([incomingTransaction({}, {opcode: null})])).toMatchObject({incoming: [{amount: '2500000000'}]});
     expect(transactions([incomingTransaction({}, {opcode: '0x2167DA4B'})])).toMatchObject({incoming: [{amount: '2500000000'}]});
   });
@@ -470,7 +482,6 @@ describe('the provider\'s stream, as data', () => {
     ];
 
     none.forEach((event, index) => expect(event, String(index)).toMatchObject({type: 'transactions', incoming: []}));
-    // * another account's transaction is no frame of this wallet's
     expect(transactions([incomingTransaction({account: OTHER_RAW})])).toBeUndefined();
   });
 

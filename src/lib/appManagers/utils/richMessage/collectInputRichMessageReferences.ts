@@ -28,7 +28,7 @@ export default function collectInputRichMessageReferences(
   const documentIds = new Map<string, string | number>();
   const photoIds = new Map<string, string | number>();
 
-  // a profile button names its user by id; the users vector is what lets the server find them
+  // A profile button carries only a user ID. The server resolves it through the users vector.
   const visitButton = (button: {text: RichText, type: InlineButtonType}) => {
     if(button.type._ === 'inlineButtonTypeUserProfile') {
       addId(userIds, button.type.user_id);

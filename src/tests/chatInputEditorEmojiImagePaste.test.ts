@@ -4,7 +4,7 @@ import type {MessageEntity} from '@layer';
 import prepareTextWithEntitiesForCopying from '@helpers/prepareTextWithEntitiesForCopying';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 
-// * outside Apple's systems a message draws its emoji as pictures (wrapRichText), and so does this file
+// On non-Apple platforms the chat renders non-native emoji as images, whose alt text has to survive paste.
 vi.mock('@lib/richTextProcessor/emojiImage', async(importOriginal) => ({
   ...await importOriginal<typeof import('@lib/richTextProcessor/emojiImage')>(),
   areAllEmojiNative: () => false,
@@ -16,7 +16,6 @@ describe('chat input editor: emoji drawn as pictures, pasted', () => {
     document.body.replaceChildren();
   });
 
-  // * a copy of several messages is the browser's copy of the chat's HTML: the emoji are in the alts
   test('pastes an emoji picture as the emoji, in the composer and a plain field', () => {
     for(const plainOnly of [false, true]) {
       const {editor, tiptap} = mountChatInputEditor({plainOnly});
@@ -39,8 +38,6 @@ describe('chat input editor: emoji drawn as pictures, pasted', () => {
     editor.destroy();
   });
 
-  // * the chat's Copy puts the message's text and entities beside its HTML, vouched by the HTML's shape,
-  // * emoji pictures included: pasted from those, its code block keeps its language
   test('pastes a message copied with its entities from them, emoji pictures in its HTML', () => {
     const {editor, tiptap} = mountChatInputEditor();
     const text = 'Hi 🔥\nconst a = 1;';

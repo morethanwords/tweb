@@ -20,35 +20,6 @@ import type {AppManagers, TabManagers} from '@lib/managers';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 
-/**
- * The two steps of email verification — "type an address" and "type the code we
- * mailed you" — as standalone components, so that every surface that needs them
- * renders the same thing:
- *
- * - `showEmailSetupPopup()` (`@components/popups/emailSetup`) — the suggestion popup;
- * - `ChangeLoginEmailTab` — Settings → Privacy and Security → Login Email;
- * - the auth-flow cards, when the server answers `auth.sentCodeTypeSetUpEmailRequired`
- *   and a login email has to be added before the account can be signed into.
- *
- * The steps only own their own layout; the shell around them (popup, sidebar
- * tab, auth card) picks it with `variant` and passes `class` to fit them in.
- *
- * The `purpose` is what makes the same pair work in all three places:
- * `emailVerifyPurposeLoginChange` for an existing account,
- * `emailVerifyPurposeLoginSetup` (which carries the pending phone login) while
- * signing in. A login-setup verification answers with
- * `account.emailVerifiedLogin`, whose `sent_code` continues the login — which is
- * why `onSuccess` hands the result over instead of swallowing it.
- */
-
-/**
- * Which surface the step is drawn on. `popup` — its own look, a pill button on a
- * fixed-height sheet. `card` — the sign-in shell, where the design system's button
- * radius, the cards' sticker size and their grey subtitle already rule, so the
- * step stops being the odd one out next to the other auth cards. `tab` — a settings
- * tab, drawn the way the other tabs are: the header on the tab's background, the
- * field and its button in a section of their own.
- */
 export type StepVariant = 'popup' | 'card' | 'tab';
 
 const VARIANT_CLASSES: {[variant in StepVariant]?: string} = {
@@ -56,14 +27,12 @@ const VARIANT_CLASSES: {[variant in StepVariant]?: string} = {
   tab: styles.onTab
 };
 
-/** Auth cards size their sticker with the screen; the popup's is fixed, a tab's the tabs' own. */
 function stickerSize(variant: StepVariant) {
   if(variant === 'tab') return 130;
   if(variant !== 'card') return 120;
   return mediaSizes.isMobile ? 100 : 130;
 }
 
-/** A tab holds the step's field and its button in a section, the way the other settings tabs hold theirs. */
 function StepForm(props: {variant?: StepVariant, children: JSX.Element}) {
   if(props.variant !== 'tab') {
     return props.children;
@@ -76,11 +45,6 @@ function StepForm(props: {variant?: StepVariant, children: JSX.Element}) {
   );
 }
 
-/**
- * A second button under the step's own — the way back to an earlier step of the
- * flow the step is embedded in. It is the same button as the primary one, so a
- * card never grows a differently sized control next to it.
- */
 export type StepSecondaryAction = {
   text: LangPackKey,
   onClick: () => void
@@ -104,7 +68,6 @@ function SecondaryButton(props: {action?: StepSecondaryAction}) {
   );
 }
 
-/** Renders `a***b@c***.com`-style patterns with the masked runs as spoilers. */
 export function wrapEmailPattern(pattern: string) {
   if(pattern.includes(' ') || !pattern.includes('*')) return pattern;
 
@@ -125,7 +88,6 @@ export function wrapEmailPattern(pattern: string) {
   }
 
   const wrapper = document.createElement('span');
-  // an address reads left to right in any language
   wrapper.dir = 'ltr';
   wrapper.classList.add(styles.emailPattern);
   wrapper.append(wrapRichText(pattern, {entities, noTextFormat: true}));
@@ -140,8 +102,6 @@ export function EnterEmailStep(props: {
   isInitialSetup?: boolean
   class?: string
   purpose: EmailVerifyPurpose
-  // * of the account whose email it is, when the tab may show another one (the sign-in of an account
-  // * added over the app of the tab's); the tab's own without them
   managers?: StepManagers
   onCodeSent: (code: AccountSentEmailCode.accountSentEmailCode) => void
   /** Return `true` to take the error over — the step then shows nothing itself. */
@@ -171,8 +131,6 @@ export function EnterEmailStep(props: {
       setLoading(false);
       props.onCodeSent({
         ...sentCode,
-        // the address was just typed in — show it in full rather than the
-        // server's masked pattern
         email_pattern: email()
       });
     }).catch((err: ApiError) => {
@@ -190,7 +148,6 @@ export function EnterEmailStep(props: {
         setError('Error.AnError');
       }
 
-      // avoid flashing while transitioning to error state
       setTimeout(() => {
         setLoading(false);
       }, 200);
@@ -269,9 +226,9 @@ export function EnterCodeStep(props: {
   class?: string
   visible?: boolean
   purpose: EmailVerifyPurpose
-  // * as EnterEmailStep's
   managers?: StepManagers
   sentCode: AccountSentEmailCode.accountSentEmailCode
+  // Login setup needs the verification result's `sent_code` to continue the pending sign-in.
   onSuccess: (result: AccountEmailVerified) => void
   onExpired: () => void
   /** Return `true` to take the error over — the step then shows nothing itself. */
@@ -286,9 +243,7 @@ export function EnterCodeStep(props: {
   let inputRef!: HTMLInputElement;
 
   createEffect(() => {
-    // `visible` says which slider page is current — the popup keeps both in the
-    // DOM, and focusing the one behind would steal the caret. The waiting for
-    // the page to actually arrive is `focusWhenSettled`'s job.
+    // `visible` says which slider page is current: focusing the page behind would steal the caret
     if(props.visible === false) return;
     onCleanup(focusWhenSettled(inputRef));
   })
@@ -324,7 +279,6 @@ export function EnterCodeStep(props: {
 
       codeSignal[1]('');
 
-      // avoid flashing while transitioning to error state
       setTimeout(() => {
         setLoading(false);
         fastRaf(() => inputRef.focus());

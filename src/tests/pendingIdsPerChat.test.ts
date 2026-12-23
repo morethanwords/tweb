@@ -5,10 +5,6 @@ import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
 import {Message} from '@layer';
 
-// A temporary id is its chat's own: two empty chats both give their first pending message 0.0001. A server id of a
-// private chat or a basic group names one message account-wide, and such a message is kept in the global storage too;
-// a pending one is not, or finding, calling off, deleting or sending it in one chat would take the other chat's.
-
 const userPeerId = (42 as UserId).toPeerId(false);
 const groupPeerId = (77 as ChatId).toPeerId(true);
 const TEMP_ID = 0.0001;
@@ -38,7 +34,6 @@ function setup() {
   vi.spyOn(manager as any, 'onMessageModification').mockImplementation(() => {});
   const handleReleasingMessage = vi.spyOn(manager as any, 'handleReleasingMessage').mockImplementation(() => {});
 
-  // * a pending message of the chat, kept the way a send keeps it
   const pend = (peerId: PeerId, randomId: string) => {
     const message = {
       _: 'message',
@@ -57,7 +52,6 @@ function setup() {
     return message;
   };
 
-  // * what the tab was told to forget
   const deletedFromTab = () => mirror.mock.calls
   .filter(([type, payload]) => type === 'mirror' && payload.name === 'messages' && !('value' in payload))
   .map(([, payload]) => payload.key as string);
@@ -77,9 +71,7 @@ describe('pending messages of two chats with the same temporary id', () => {
 
     expect(manager.getMessageByPeer(userPeerId, TEMP_ID)).toBe(inUser);
     expect(manager.getMessageByPeer(groupPeerId, TEMP_ID)).toBe(inGroup);
-    // * a basic group's server ids are asked for account-wide, its temporary ones are not
     expect(manager.reloadMessage(groupPeerId, TEMP_ID)).toBe(inGroup);
-    // * nothing names a chat by a temporary id alone
     expect(manager.getMessageById(TEMP_ID)).toBeUndefined();
     expect((manager as any).findPeerIdByMids([TEMP_ID])).toBeUndefined();
   });
@@ -114,7 +106,6 @@ describe('pending messages of two chats with the same temporary id', () => {
 
     expect(manager.getMessageByPeer(userPeerId, TEMP_ID)).toBeUndefined();
     expect(manager.getMessageByPeer(groupPeerId, TEMP_ID)).toMatchObject({peerId: groupPeerId});
-    // * the server id from the global storage, the temporary one from the chat's own
     expect(deletedFromTab().sort()).toEqual([
       joinDeepPath(`${userPeerId}_history`, TEMP_ID),
       joinDeepPath('0_history', sent.mid)
@@ -162,5 +153,42 @@ describe('pending messages of two chats with the same temporary id', () => {
     await editInUser;
     expect(edit).toHaveBeenCalledOnce();
     expect(edit).toHaveBeenCalledWith(sent, 'edited in the private chat', {});
+  });
+});
+
+describe('a send waiting for its message in a supergroup', () => {
+  const groupId = 50 as ChatId, channelId = 60 as ChatId;
+  const supergroupPeerId = groupId.toPeerId(true), channelPeerId = channelId.toPeerId(true);
+
+  function sendWaiting() {
+    const context = setup();
+    const {manager, pend} = context;
+    Object.assign(manager as any, {
+      appPeersManager: {isChannel: (peerId: PeerId) => peerId === supergroupPeerId || peerId === channelPeerId}
+    });
+    vi.spyOn(manager as any, 'adoptStreamedMessageDraft').mockImplementation(() => {});
+    const pending = pend(supergroupPeerId, '3');
+    (manager as any).onUpdateMessageId({_: 'updateMessageID', id: 31, random_id: '3'});
+
+    const ids = (manager as any).appMessagesIdsManager;
+    const mid = ids.generateMessageId(31, groupId);
+    expect(ids.generateMessageId(31, channelId)).toBe(mid);
+    const message = (peerId: PeerId) => ({...served(peerId, 31), mid});
+    return {...context, pending, message};
+  }
+
+  test('is not finished by the message with its id in another channel', () => {
+    const {manager, message} = sendWaiting();
+
+    expect((manager as any).checkPendingMessage(message(channelPeerId))).toBeUndefined();
+    expect(manager.getMessageByPeer(supergroupPeerId, TEMP_ID)).toMatchObject({pending: true});
+  });
+
+  test('is finished by its own message, after the other channel\'s came', () => {
+    const {manager, pending, message} = sendWaiting();
+
+    (manager as any).checkPendingMessage(message(channelPeerId));
+    expect((manager as any).checkPendingMessage(message(supergroupPeerId))).toBe(pending);
+    expect(manager.getMessageByPeer(supergroupPeerId, TEMP_ID)).toBeUndefined();
   });
 });

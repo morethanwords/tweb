@@ -79,7 +79,6 @@ export type UpdateGroupCallConnectionData = {
 
 export type UpgradeGroupCallConnectionPresentationData = Omit<UpdateGroupCallConnectionData, 'audio'>;
 
-// * Peer-to-Peer — tgcalls v2 signaling protocol (NegotiateChannels)
 export type P2PPayloadType = {
   id: number,
   name: string,
@@ -103,7 +102,6 @@ export type P2PFingerprint = {
   fingerprint: string
 };
 
-// A single negotiated media channel (audio / camera video / screencast video).
 export type P2PMediaContent = {
   type: 'audio' | 'video',
   ssrc: string,
@@ -156,8 +154,6 @@ export type CallMediaState = {
   videoState: CallMediaState['screencastState']
 };
 
-// Any message exchanged over the P2P call: signaling messages travel encrypted
-// through phone.sendSignalingData, MediaState travels over the WebRTC data channel.
 export type P2PMessage = CallSignalingData | CallMediaState;
 
 export type DiffieHellmanInfo = DiffieHellmanInfo.a | DiffieHellmanInfo.b;
@@ -179,13 +175,8 @@ export namespace DiffieHellmanInfo {
 }
 
 export type CallType = 'video' | 'voice';
-// * Peer-to-Peer end
 
 declare global {
-  /* interface HTMLMediaElement {
-    e?: string;
-  } */
-
   interface MediaStream {
     source?: string;
   }

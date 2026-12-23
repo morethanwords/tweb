@@ -37,7 +37,6 @@ const EnterPasswordTab = () => {
   }, 400); // Smaller timeout will make the tab animation jerky
 
   onCleanup(() => {
-    // Just in case
     setValue('');
     (inputField.input as HTMLInputElement).value = '';
   });

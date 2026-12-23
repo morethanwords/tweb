@@ -1,11 +1,3 @@
-/*
- * TON Connect: the connect sheet in each of its states, an app's transfer request (with its emulated preview, still
- * emulating, and with a trace that fails), data to sign, and the connected apps. Nothing reaches a dApp or the
- * server: the flows are the views alone, fed made-up requests, and their buttons answer after a moment.
- *
- * Popup modules are imported inside `open()` — see the note in `confirmations.ts`.
- */
-
 import {defineStories} from '../registry';
 import {
   walletSandboxAddress,
@@ -25,10 +17,8 @@ import bytesToHex from '@helpers/bytes/bytesToHex';
 import bytesFromHex from '@helpers/bytes/bytesFromHex';
 
 const INFO: TonConnectManifestInfo = {name: 'Fragment', domain: 'fragment.com', url: 'https://fragment.com'};
-/** a contract the app pays: a bounceable address */
 const CONTRACT = formatTonAddress({workchain: 0, hash: new Uint8Array(32).fill(0x5a), bounceable: true});
 
-/** the wallet's answers with its connected apps */
 function withTonConnect(base: ReturnType<ReturnType<typeof walletSandboxManagers>>) {
   return {
     ...base,
@@ -58,7 +48,6 @@ async function showConnect(phase: TonConnectConnectPhase, notice?: LangPackKey) 
   });
 }
 
-/** a dApp's request as it comes out of its box */
 async function parseRequest(method: string, payload: object) {
   const {parseAppRequest} = await import('@lib/wallet/tonConnectWire');
   return parseAppRequest(JSON.stringify({method, params: [JSON.stringify(payload)], id: '42'}), {
@@ -131,11 +120,6 @@ async function showSign(payload: object) {
   });
 }
 
-/**
- * A dApp on the other side of the server, for the request flow: its key, the request it sealed to the wallet's
- * session key, and the answers the made-up server took. The wallet's key is the derivation of a made-up phrase,
- * laid over the session for the story — the vault is never touched.
- */
 const flow: {pending?: any, envelope?: any, dappSecret?: Uint8Array, w?: Uint8Array, responses: Uint8Array[], claims: any[]} = {responses: [], claims: []};
 
 async function setUpRequestFlow(request: object) {
@@ -181,7 +165,6 @@ async function setUpRequestFlow(request: object) {
   })) as any;
   walletSession.previewTonConnect = async() => preview();
   walletSession.sendTonConnect = async() => ({result: {operationId: 'ton-connect:sandbox', messageHash: '' as any, signedBoc: 'te6cSandboxSigned', phase: 'submitted'}});
-  // * the dApp's side of the answer, for a script driving the story
   (window as any).tonConnectSandbox = {
     answers: async() => Promise.all(flow.responses.map(async(response) => {
       return JSON.parse(new TextDecoder().decode(await crypto.openFromPeer(flow.dappSecret, flow.w, response)));
@@ -195,7 +178,6 @@ async function setUpRequestFlow(request: object) {
   };
 }
 
-/** the made-up server: its challenge sealed to the registered key, and whatever it is answered */
 function withServer(base: ReturnType<typeof withTonConnect>) {
   return {
     ...base,
@@ -238,7 +220,6 @@ defineStories('Wallet', [
     open: () => showConnect('confirm')
   },
   {
-    // * the manifest has not come yet: Connect stays busy
     id: 'wallet/tonConnect/connectLoading',
     fixtureOnly: true,
     title: 'Wallet: connect an app, loading its manifest',
@@ -253,7 +234,6 @@ defineStories('Wallet', [
     open: () => showConnect('notice', 'Wallet.Connect.ManifestInvalid')
   },
   {
-    // * this device holds no key of the wallet
     id: 'wallet/tonConnect/connectRestore',
     fixtureOnly: true,
     title: 'Wallet: connect an app without the key',
@@ -268,7 +248,6 @@ defineStories('Wallet', [
     open: () => showTransfer(Promise.resolve(preview()))
   },
   {
-    // * the emulation still runs: no fee yet, Confirm waits
     id: 'wallet/tonConnect/transferLoading',
     fixtureOnly: true,
     title: 'Wallet: an app requests a transfer, emulating',
@@ -276,7 +255,6 @@ defineStories('Wallet', [
     open: () => showTransfer(new Promise<never>(() => {}))
   },
   {
-    // * every digit of an amount as long as there are Grams: it fits a narrow sheet, rounded never
     id: 'wallet/tonConnect/transferLongAmount',
     fixtureOnly: true,
     title: 'Wallet: an app requests a transfer of a long amount',
@@ -284,7 +262,6 @@ defineStories('Wallet', [
     open: () => showTransfer(Promise.resolve(preview()), [{address: walletSandboxOtherAddress, amount: '5000000000123456789'}])
   },
   {
-    // * part of the trace fails: said so, and Confirm stays off
     id: 'wallet/tonConnect/transferTraceFailed',
     fixtureOnly: true,
     title: 'Wallet: an app requests a transfer that would fail',
@@ -316,7 +293,6 @@ defineStories('Wallet', [
     }
   },
   {
-    // * the whole flow from a dApp's link, on a device that holds no key of the wallet: the sheet offers the restore
     id: 'wallet/tonConnect/linkNoKey',
     fixtureOnly: true,
     title: 'Wallet: a dApp\'s connect link, no key here',
@@ -328,8 +304,6 @@ defineStories('Wallet', [
     }
   },
   {
-    // * the whole flow from a dApp's link with the key here: the sheet waits for the manifest the server fetches
-    // * (asked for again after a moment), then asks. The key itself is not in the sandbox: Connect fails at it
     id: 'wallet/tonConnect/linkFlow',
     fixtureOnly: true,
     title: 'Wallet: a dApp\'s connect link, the manifest arriving',
@@ -360,8 +334,6 @@ defineStories('Wallet', [
     }
   },
   {
-    // * the whole request flow from its message in the service chat: read with the session's key, previewed,
-    // * claimed and answered — against a made-up dApp and server, with a made-up key laid over the session
     id: 'wallet/tonConnect/requestFlow',
     fixtureOnly: true,
     title: 'Wallet: an app\'s request, opened from its message',
@@ -379,7 +351,6 @@ defineStories('Wallet', [
     }
   },
   {
-    // * the wallet's menu offers the connected apps while there are any
     id: 'wallet/tonConnect/menu',
     fixtureOnly: true,
     title: 'Wallet: the menu with connected apps',
@@ -406,6 +377,4 @@ defineStories('Wallet', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
 if(import.meta.hot) import.meta.hot.accept();

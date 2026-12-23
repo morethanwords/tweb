@@ -11,19 +11,14 @@ const cache: {
   [key in HistoryStorageKey]: S
 } = {};
 
-/**
- * How many hold the storage of a key (`useHistoryStorage`, for as long as their root lives: an open chat). The worker
- * deleting its storage - a history cleared, a channel reloaded - empties a held one in place (`apiManagerProxy`) and
- * leaves it here: the next updates of the key go to the very storage its holders read. Dropped, they went to a new
- * one, and a chat kept reading the emptied one until it was opened again
- */
+/** Holders of a key's storage. The worker deleting it empties a held one in place and leaves it here, so the key's updates go to the storage its holders read (dropped, they went to a new one) */
 const held: Map<HistoryStorageKey, number> = new Map();
 
 export default function useHistoryStorage(key: HistoryStorageKey) {
   if(!key) return;
   const storage = _useHistoryStorage(key)[0];
   holdCount(held, key);
-  // * by the key it has by then: a storage is renamed in place
+  // Read storage.key at cleanup time. A rename moves the hold count to the new key while the storage remains mounted.
   onCleanup(() => releaseCount(held, storage.key));
 
   return storage;

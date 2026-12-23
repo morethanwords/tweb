@@ -68,8 +68,6 @@ export function moveDetailsBodyStartToSummary(
   }
   if(bodyDepth < 1) return false;
 
-  // Backspace should only leave the body from its first editable position.
-  // Inside later paragraphs or list items the regular join behavior still applies.
   for(let depth = $from.depth - 1; depth >= bodyDepth; --depth) {
     if($from.index(depth) !== 0) return false;
   }

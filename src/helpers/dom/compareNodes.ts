@@ -23,10 +23,6 @@ export default function compareNodes(node1: ChildNode, node1Offset: number, node
     } while(parentElement = parentElement.parentElement);
 
     const commonAncestorContainer = parentElement;
-    // const range = document.createRange();
-    // range.setStart(node1, 0);
-    // range.setEnd(node2, node2.textContent.length);
-    // const {commonAncestorContainer} = range;
     node1 = findUpAsChild(node1 as HTMLElement, commonAncestorContainer as HTMLElement);
     node2 = findUpAsChild(node2 as HTMLElement, commonAncestorContainer as HTMLElement);
     diff = whichChild(node1, true) - whichChild(node2, true);

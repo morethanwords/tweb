@@ -10,9 +10,6 @@ const FALLBACK_TIMEOUT = SEND_PAID_WITH_STARS_DELAY + 2e3;
 
 export default class PaidMessagesQueue {
   private queued = new Map<PeerId, PaidMessagesQueueItem[]>();
-  /**
-   * In case the client doesn't handle the sending properly
-   */
   private fallbackTimeouts = new Map<PeerId, number>();
 
   add(peerId: PeerId, item: PaidMessagesQueueItem) {

@@ -1,4 +1,5 @@
 import type {MessagesStorageKey} from '@appManagers/appMessagesManager';
+import throttleWith from '@helpers/schedulers/throttleWith';
 import type ChatBubbles from '@components/chat/bubbles';
 import type ChatInput from '@components/chat/input';
 import type Chat from '@components/chat/chat';
@@ -35,6 +36,7 @@ import {AppManagers, ReadingManagers} from '@lib/managers';
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
 import {Message} from '@layer';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
+import {isTempId} from '@appManagers/utils/messages/isTempId';
 import flatten from '@helpers/array/flatten';
 import IS_STANDALONE from '@environment/standalone';
 import {toastNew} from '@components/toast';
@@ -49,13 +51,12 @@ import ChatInputPlate from '@components/chat/controlPlate';
 import {isWidgetTarget} from '@lib/widgetSandbox/gestures';
 import isSameMessageSelectionGroup, {getMessageSelectionGroup} from '@components/chat/isSameMessageSelectionGroup';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const accumulateMapSet = <T extends {size: number}>(map: Map<any, T>) => {
   return [...map.values()].reduce((acc, v) => acc + v.size, 0);
 };
-
-// const MIN_CLICK_MOVE = 32; // minimum bubble height
 
 export class AppSelection extends EventListenerBase<{
   toggle: (isSelecting: boolean) => void
@@ -87,12 +88,6 @@ export class AppSelection extends EventListenerBase<{
 
   protected doNotAnimate: boolean;
   protected managers: ReadingManagers;
-  /**
-   * How far the pointer has to travel before a press turns into a drag that selects what it runs
-   * across. Without it the shake of an ordinary click counts as a drag, and the row it was meant to
-   * toggle is done the other way round instead. Off by default - the elements of a chat and of the
-   * search are selected one at a time, so their press has nothing else to be.
-   */
   protected dragThreshold = 0;
 
   protected onTouchLongPress: () => void;
@@ -169,8 +164,6 @@ export class AppSelection extends EventListenerBase<{
 
     // * these two lines will fix instant text selection on iOS Safari
     document.body.classList.add('no-select'); // * need no-select on body because chat-input transforms in channels
-    // * until the press ends, however it does: a finger's with its touch, a pen's or a mouse's (a widget's hold) with its
-    // * pointer, which may be let go anywhere in the document
     const doc = listenElement.ownerDocument;
     const release = () => {
       document.body.classList.remove('no-select');
@@ -180,12 +173,10 @@ export class AppSelection extends EventListenerBase<{
       doc.removeEventListener('pointercancel', onPointerEnd, {capture: true});
     };
     const onTouchEnd = (e: TouchEvent) => {
-      cancelEvent(e); // ! this one will fix propagation to document loader button, etc
+      cancelEvent(e);
       release();
-
-      // this.chat.bubbles.onBubblesClick(e);
     };
-    // * a finger's pointer goes before its touchend, which has to be cancelled
+    // A finger's pointerup arrives before touchend. Keep the touchend listener in place to cancel touchend.
     const onPointerEnd = (e: PointerEvent) => {
       if(e.pointerType !== 'touch') release();
     };
@@ -208,7 +199,6 @@ export class AppSelection extends EventListenerBase<{
   }
 
   private onMouseDown = (e: MouseEvent) => {
-    // console.log('selection mousedown', e);
     const element = findUpClassName(e.target, this.targetLookupClassName);
     if(e.button !== 0) {
       return;
@@ -227,20 +217,7 @@ export class AppSelection extends EventListenerBase<{
     const {clientX: startX, clientY: startY} = e;
     const seen = new Map<string, HTMLElement>();
     let selecting: boolean;
-    // * the first element the drag has actually processed — everything belonging to its selection
-    // * unit is not a second element
     let dragAnchor: HTMLElement;
-
-    /* let good = false;
-    const {x, y} = e; */
-
-    /* const bubbles = appImManager.bubbles;
-    for(const mid in bubbles) {
-      const bubble = bubbles[mid];
-      bubble.addEventListener('mouseover', () => {
-        console.log('mouseover');
-      }, {once: true});
-    } */
 
     let firstTarget = element;
 
@@ -262,7 +239,6 @@ export class AppSelection extends EventListenerBase<{
 
       const isSelected = this.isElementShouldBeSelected(element);
       if(selecting === undefined) {
-        // bubblesContainer.classList.add('no-select');
         selecting = !isSelected;
       }
 
@@ -279,7 +255,6 @@ export class AppSelection extends EventListenerBase<{
           }
 
           const elementsBetween = this.getElementsBetween(firstTarget, element);
-          // console.log(elementsBetween);
           if(elementsBetween.length) {
             elementsBetween.forEach((element) => {
               processElement(element, false);
@@ -299,7 +274,6 @@ export class AppSelection extends EventListenerBase<{
       }
     };
 
-    // const foundTargets: Map<HTMLElement, true> = new Map();
     let canceledSelection = false, travelled = !this.dragThreshold;
     const onMouseMove = (e: MouseEvent) => {
       if(!travelled) {
@@ -314,22 +288,10 @@ export class AppSelection extends EventListenerBase<{
         cancelSelection();
         canceledSelection = true;
         document.body.classList.add('no-select');
-        // const chat = document.querySelector('.chat');
-        // chat.classList.add('no-select');
       }
-      /* if(!good) {
-        if(Math.abs(e.x - x) > MIN_CLICK_MOVE || Math.abs(e.y - y) > MIN_CLICK_MOVE) {
-          good = true;
-        } else {
-          return;
-        }
-      } */
 
-      /* if(foundTargets.has(e.target as HTMLElement)) return;
-      foundTargets.set(e.target as HTMLElement, true); */
       const element = this.getElementFromTarget(e.target as HTMLElement);
       if(!element) {
-        // console.error('found no bubble', e);
         return;
       }
 
@@ -352,9 +314,7 @@ export class AppSelection extends EventListenerBase<{
       }
 
       this.listenerSetter.removeManual(this.listenElement, 'mousemove', onMouseMove);
-      // bubblesContainer.classList.remove('no-select');
 
-      // ! CANCEL USER SELECTION !
       cancelSelection();
     };
 
@@ -363,18 +323,10 @@ export class AppSelection extends EventListenerBase<{
     this.listenerSetter.add(activeDocument)('mouseup', onMouseUp, documentListenerOptions);
   };
 
-  /**
-   * Whether `element` is a part of the same selectable unit the drag has started on, and so must not
-   * count as another element of the range
-   */
   protected isSameSelectionUnit(anchor: HTMLElement, element: HTMLElement) {
     return false;
   }
 
-  /**
-   * What an element the drag runs over is held under, so it is passed over on the way back. One per
-   * message here; a selection of something else (a chat list) answers in its own terms.
-   */
   protected getKeyFromElement(element: HTMLElement): string {
     const mid = +element.dataset.mid;
     if(!mid || !element.dataset.peerId) {
@@ -384,12 +336,10 @@ export class AppSelection extends EventListenerBase<{
     return makeFullMid(element.dataset.peerId.toPeerId(), mid);
   }
 
-  /** What the element's checkbox is named after */
   protected getCheckboxName(element: HTMLElement) {
     return element.dataset.mid;
   }
 
-  /** Drops everything the selection holds, out of wherever it is held */
   protected clearSelection() {
     this.selectedMids.clear();
   }
@@ -401,7 +351,6 @@ export class AppSelection extends EventListenerBase<{
 
     const firstRect = first.getBoundingClientRect();
     const lastRect = last.getBoundingClientRect();
-    // * on one row, what comes first is at the line's start: the right in RTL
     const difference = (firstRect.top - lastRect.top) || (firstRect.left - lastRect.left) * (I18n.getIsRTL() ? -1 : 1);
     const isHigher = difference < 0;
 
@@ -419,8 +368,6 @@ export class AppSelection extends EventListenerBase<{
     }
 
     const slice = elements.slice(firstIndex + 1, lastIndex);
-
-    // console.log('getElementsBetween', first, last, slice, firstIndex, lastIndex, isHigher);
 
     return slice;
   }
@@ -451,7 +398,6 @@ export class AppSelection extends EventListenerBase<{
         element.removeAttribute('tabindex');
       }
 
-      // * if it is a render of new message
       if(this.isSelecting) { // ! avoid breaking animation on start
         if(this.isElementShouldBeSelected(element)) {
           checkboxField.input.checked = true;
@@ -553,7 +499,6 @@ export class AppSelection extends EventListenerBase<{
       this.listenElement.classList.toggle('no-select', this.isSelecting);
 
       if(wasSelecting) {
-        // ! CANCEL USER SELECTION !
         cancelSelection();
       }
     }/*  else {
@@ -653,25 +598,6 @@ export class AppSelection extends EventListenerBase<{
         }
       }
     } else {
-      // const diff = rootScope.config.forwarded_count_max - this.length() - 1;
-      // if(diff < 0) {
-      //   toast(I18n.format('Chat.Selection.LimitToast', true));
-      //   return false;
-      //   /* const it = this.selectedMids.values();
-      //   do {
-      //     const mid = it.next().value;
-      //     const mounted = this.appImManager.getMountedBubble(mid);
-      //     if(mounted) {
-      //       this.toggleByBubble(mounted.bubble);
-      //     } else {
-      //       const mids = this.appMessagesManager.getMidsByMid(mid);
-      //       for(const mid of mids) {
-      //         this.selectedMids.delete(mid);
-      //       }
-      //     }
-      //   } while(this.selectedMids.size > MAX_SELECTION_LENGTH); */
-      // }
-
       if(!set) {
         set = new Set();
         this.selectedMids.set(peerId, set);
@@ -741,16 +667,6 @@ export class SearchSelection extends AppSelection {
     !IS_TOUCH_SUPPORTED && this.attachListeners(searchSuper.container, listenerSetter);
   }
 
-  /* public appendCheckbox(element: HTMLElement, checkboxField: CheckboxField) {
-    checkboxField.label.classList.add('bubble-select-checkbox');
-
-    if(element.classList.contains('document') || element.classList.contains('audio')) {
-      element.querySelector('.document, .audio').append(checkboxField.label);
-    } else {
-      super.appendCheckbox(bubble, checkboxField);
-    }
-  } */
-
   public toggleSelection(toggleCheckboxes = true, forceSelection = false) {
     const ret = super.toggleSelection(toggleCheckboxes, forceSelection);
 
@@ -784,8 +700,28 @@ export class SearchSelection extends AppSelection {
     replaceContent(this.selectionCountEl, i18n('messages', [length]));
     this.selectionGotoBtn.classList.toggle('hide', length !== 1);
     this.selectionForwardBtn.classList.toggle('hide', cantForward);
-    this.selectionDeleteBtn && this.selectionDeleteBtn.classList.toggle('hide', cantDelete);
+    this.selectionDeleteBtn && this.selectionDeleteBtn.classList.toggle('hide', cantDelete || this.getDeletePeerId() === undefined);
   };
+
+  /**
+   * The chat the selected messages are deleted in. A profile's Saved tab lists Saved Messages from it, whose ids are
+   * not the profile chat's; the other tabs list the profile's chat, with the group a supergroup was made of, whose
+   * ids deleteMessages splits off by itself. A selection outlives a switch of tabs, so it may hold both kinds: then
+   * there is none
+   */
+  private getDeletePeerId() {
+    let deletePeerId: PeerId;
+    for(const peerId of this.selectedMids.keys()) {
+      const chatPeerId = peerId === rootScope.myId ? peerId : this.searchSuper.searchContext.peerId;
+      if(deletePeerId !== undefined && deletePeerId !== chatPeerId) {
+        return;
+      }
+
+      deletePeerId = chatPeerId;
+    }
+
+    return deletePeerId;
+  }
 
   protected onToggleSelection = (forwards: boolean, animate: boolean) => {
     SetTransition({
@@ -858,7 +794,11 @@ export class SearchSelection extends AppSelection {
         if(this.isPrivate) {
           this.selectionDeleteBtn = ButtonIcon(`delete danger ${BASE_CLASS}-delete`, {ariaLabel: 'Delete'});
           attachClickEvent(this.selectionDeleteBtn, () => {
-            const peerId = this.searchSuper.searchContext.peerId;
+            const peerId = this.getDeletePeerId();
+            if(peerId === undefined) {
+              return;
+            }
+
             showDeleteMessagesPopup(
               peerId,
               this.getSelectedMids(),
@@ -882,7 +822,7 @@ export class SearchSelection extends AppSelection {
         transitionElement.style.opacity = '0';
         this.searchSuper.navScrollableContainer.append(transitionElement);
 
-        void transitionElement.offsetLeft; // reflow
+        void transitionElement.offsetLeft;
         transitionElement.style.opacity = '';
       }
     }
@@ -898,17 +838,24 @@ export default class ChatSelection extends AppSelection {
   public selectionDeleteBtn: HTMLElement;
   public selectionReportBtn: HTMLElement;
 
-  // * "select messages to report" mode (entered on MESSAGE_ID_REQUIRED):
-  // * the plate shows a "Report N Messages" action instead of forward/delete
   private reportSelectionData: {option: Uint8Array, text?: string};
   private selectionContainerForReport: boolean;
 
-  // * plate-scoped: this.listenerSetter lives until peer change, so plate button
-  // * listeners must not accumulate there across selection sessions
+  // Plate listeners must be released when selection ends because the shared listener setter lives until peer change.
   private containerListenerSetter: ListenerSetter;
+
+  private runBandJoins = throttleWith(queueMicrotask, () => this.updateBandJoins());
 
   public get isReportSelection() {
     return !!this.reportSelectionData;
+  }
+
+  private get deletePeerId(): PeerId {
+    if(!this.chat.isOtherChatsSearch) {
+      return this.chat.peerId;
+    }
+
+    return this.selectedMids.size === 1 ? this.selectedMids.keys().next().value : undefined;
   }
 
   constructor(
@@ -921,8 +868,6 @@ export default class ChatSelection extends AppSelection {
       managers,
       getElementFromTarget: getSelectionElementFromTarget,
       verifyTarget: (e, target) => {
-        // LEFT BUTTON
-        // проверка внизу нужна для того, чтобы не активировать селект если target потомок .bubble
         const bad = !this.selectedMids.size &&
           !(e.target as HTMLElement).classList.contains('bubble') &&
           !(e.target as HTMLElement).classList.contains('document-selection') &&
@@ -937,7 +882,6 @@ export default class ChatSelection extends AppSelection {
           !this.selectedMids.size;
         return !bad;
       },
-      // * a hold over a widget is the shared gesture policy's: its renderer gives the bubble's to `holdOn` (on the bubble)
       verifyTouchLongPress: (target) => !this.chat.input.recording && !isWidgetTarget(target),
       targetLookupClassName: 'bubble',
       lookupBetweenParentClassName: 'bubbles-inner',
@@ -980,13 +924,12 @@ export default class ChatSelection extends AppSelection {
 
   public enterReportSelection(data: ChatSelection['reportSelectionData']) {
     if(this.isSelecting) {
-      // * an unrelated active selection must not become the report payload — start fresh
       this.cancelSelection(true);
     }
 
     this.reportSelectionData = data;
+    // The old plate can survive a synchronous cancel and must be rebuilt for report mode.
     if(!this.toggleSelection(true, true)) {
-      // * the previous plate can survive the synchronous cancel — rebuild it for the report mode
       Promise.resolve(this.onToggleSelection(true, !this.doNotAnimate))
       .then(() => this.updateContainer(true));
     }
@@ -999,7 +942,6 @@ export default class ChatSelection extends AppSelection {
 
   protected async updateContainer(forceSelection = false) {
     if(this.isReportSelection) {
-      // * no forward/delete state to compute — only the count matters here
       this.onUpdateContainer(true, true, true);
       return;
     }
@@ -1018,18 +960,26 @@ export default class ChatSelection extends AppSelection {
     }
 
     if(ret && toggleCheckboxes) {
-      const history = this.bubbles.getRenderedHistory('asc');
-      for(const fullMid of history) {
-        if(this.bubbles.skippedMids.has(fullMid)) {
-          continue;
-        }
-
-        const bubble = this.bubbles.getBubble(fullMid);
+      for(const bubble of this.renderedBubbles()) {
         this.toggleElementCheckbox(bubble, this.isSelecting);
       }
     }
 
     return ret;
+  }
+
+  /** Oldest first. Album items yield the same bubble more than once. */
+  private *renderedBubbles() {
+    for(const fullMid of this.bubbles.getRenderedHistory('asc')) {
+      if(this.bubbles.skippedMids.has(fullMid)) {
+        continue;
+      }
+
+      const bubble = this.bubbles.getBubble(fullMid);
+      if(bubble) {
+        yield bubble;
+      }
+    }
   }
 
   public toggleElementCheckbox(bubble: HTMLElement, show: boolean) {
@@ -1041,9 +991,48 @@ export default class ChatSelection extends AppSelection {
       if(isGrouped) {
         this.bubbles.getBubbleGroupedItems(bubble).forEach((item) => this.toggleElementCheckbox(item, show));
       }
+
+      this.scheduleBandJoins();
     }
 
     return ret;
+  }
+
+  protected toggleElementSelected(element: HTMLElement, isSelected: boolean) {
+    super.toggleElementSelected(element, isSelected);
+    this.scheduleBandJoins();
+  }
+
+  /** `is-selected` persists during fade-out, so it cannot determine which selection bands still join. */
+  private scheduleBandJoins() {
+    if(!this.chat.isBubbleless) {
+      return;
+    }
+
+    this.runBandJoins();
+  }
+
+  private updateBandJoins() {
+    const isSelected = (bubble: HTMLElement) => this.isSelecting &&
+      bubble.classList.contains('is-selected') &&
+      !bubble.classList.contains('backwards');
+
+    let previous: HTMLElement, previousSelected = false;
+    for(const bubble of this.renderedBubbles()) {
+      if(bubble === previous) {
+        continue;
+      }
+
+      const selected = isSelected(bubble);
+      const joins = selected && previousSelected &&
+        previous.closest('.bubbles-date-group') === bubble.closest('.bubbles-date-group');
+      previous?.classList.toggle('is-band-joined-below', joins);
+      bubble.classList.toggle('is-band-joined-above', joins);
+      previous = bubble;
+      previousSelected = selected;
+    }
+
+    previous?.classList.remove('is-band-joined-below');
   }
 
   public toggleByElement = (bubble: HTMLElement, selected?: boolean): Promise<void> => {
@@ -1066,14 +1055,12 @@ export default class ChatSelection extends AppSelection {
       if(!this.isGroupedBubbleSelected(bubble)) {
         const set = this.selectedMids.get(peerId);
         if(set) {
-          // const mids = await this.chat.getMidsByMid(mid);
           const mids = this.getMidsFromGroupContainer(bubble);
           mids.forEach(({mid}) => set.delete(mid));
         }
       }
 
-      /* const promises =  */this.bubbles.getBubbleGroupedItems(bubble).map((item) => this.toggleByElement(item));
-      // await Promise.all(promises);
+      this.bubbles.getBubbleGroupedItems(bubble).map((item) => this.toggleByElement(item));
       return;
     }
 
@@ -1148,10 +1135,15 @@ export default class ChatSelection extends AppSelection {
       // * welcome messages are templates, not the chat's messages: there is nothing to forward, and
       // * the few there are get edited and deleted one by one from their menu
       this.chat.type !== ChatType.Welcome &&
+      // A long press on a News widget would start an invisible selection.
+      this.chat.type !== ChatType.News &&
       // * a report is about what someone posted, and a service message is not that — tdesktop
       // * rules them out of the choose-messages flow too (HistoryItem::suggestReport)
       !(this.isReportSelection && bubble.classList.contains('service')) &&
       !bubble.classList.contains('is-outgoing') &&
+      // * a message with no id on the server yet, as a bot's answer still streamed in: whatever is done to the
+      // * selection names messages to the server
+      !isTempId(+bubble.dataset.mid) &&
       !bubble.classList.contains('is-error') &&
       !bubble.classList.contains('bubble-first') &&
       !bubble.classList.contains('avoid-selection') &&
@@ -1165,17 +1157,7 @@ export default class ChatSelection extends AppSelection {
     const isEphemeral = getMessageSelectionGroup(this.selectedMids);
 
     const groups = new Map<HTMLElement, boolean>();
-    const history = this.bubbles.getRenderedHistory('asc');
-    for(const fullMid of history) {
-      if(this.bubbles.skippedMids.has(fullMid)) {
-        continue;
-      }
-
-      const bubble = this.bubbles.getBubble(fullMid);
-      if(!bubble) {
-        continue;
-      }
-
+    for(const bubble of this.renderedBubbles()) {
       const isCompatible = isEphemeral === undefined ||
         isEphemeral === bubble.classList.contains('is-ephemeral');
       bubble.classList.toggle('selection-group-incompatible', !isCompatible);
@@ -1195,9 +1177,7 @@ export default class ChatSelection extends AppSelection {
   }
 
   protected onToggleSelection = async(forwards: boolean, animate: boolean) => {
-    // * the selection's actions stand in the composer, which the theme picker stands in for
     if(forwards) this.chat.themeChooser?.close();
-    // Every plate is the same width now, so this just cross-fades.
     await this.chat.input.center(animate);
 
     SetTransition({
@@ -1220,7 +1200,6 @@ export default class ChatSelection extends AppSelection {
       }
     });
 
-    // * the plate layout depends on the mode — rebuild it if the mode has changed
     if(
       this.isSelecting &&
       this.selectionContainer &&
@@ -1241,8 +1220,6 @@ export default class ChatSelection extends AppSelection {
       this.selectionCountEl.classList.add('selection-container-count');
 
       if(this.isReportSelection) {
-        // * report-selection mode (tdesktop's choose-for-report): cancel on the left,
-        // * a "Report N Messages" action in the centre, nothing on the right
         const cancelBtn = ButtonIcon('close selection-container-close', {ariaLabel: 'Cancel'});
         attachClickEvent(cancelBtn, () => this.cancelSelection(), attachClickOptions);
 
@@ -1266,17 +1243,19 @@ export default class ChatSelection extends AppSelection {
           center: this.selectionReportBtn
         }) as HTMLElement;
       } else {
-        // Centre slot — the "N selected" count, styled as a transparent button;
-        // tapping it clears the selection.
         const countButton = Button('btn-primary btn-transparent text-bold chat-input-plate-button');
         countButton.append(this.selectionCountEl);
         attachClickEvent(countButton, () => this.cancelSelection(), attachClickOptions);
 
-        // Left slot — delete.
         this.selectionDeleteBtn = ButtonIcon('delete danger selection-container-delete', {ariaLabel: 'Delete'});
         attachClickEvent(this.selectionDeleteBtn, () => {
+          const peerId = this.deletePeerId;
+          if(peerId === undefined) {
+            return;
+          }
+
           showDeleteMessagesPopup(
-            this.chat.peerId,
+            peerId,
             this.getSelectedMids(),
             this.chat.type,
             () => {
@@ -1285,7 +1264,6 @@ export default class ChatSelection extends AppSelection {
           );
         }, attachClickOptions);
 
-        // Right slot — forward (or "send now" for scheduled messages).
         let rightButton: HTMLElement;
         if(this.chat.type === ChatType.Scheduled) {
           rightButton = this.selectionSendNowBtn = ButtonIcon('send2 selection-container-send', {ariaLabel: 'MessageScheduleSend'});
@@ -1320,7 +1298,7 @@ export default class ChatSelection extends AppSelection {
       this.selectionInputWrapper.append(this.selectionContainer);
       this.input.inputContainer.append(this.selectionInputWrapper);
 
-      void this.selectionInputWrapper.offsetLeft; // reflow
+      void this.selectionInputWrapper.offsetLeft;
       this.selectionInputWrapper.style.opacity = '';
     }
   };
@@ -1342,7 +1320,7 @@ export default class ChatSelection extends AppSelection {
 
     this.selectionSendNowBtn?.toggleAttribute('disabled', cantSend);
     this.selectionForwardBtn?.toggleAttribute('disabled', cantForward);
-    this.selectionDeleteBtn?.toggleAttribute('disabled', cantDelete);
+    this.selectionDeleteBtn?.toggleAttribute('disabled', cantDelete || this.deletePeerId === undefined);
     this.selectionReportBtn?.toggleAttribute('disabled', !length);
   };
 
@@ -1363,20 +1341,7 @@ export default class ChatSelection extends AppSelection {
 
   protected onCancelSelection = async() => {
     this.reportSelectionData = undefined;
-    // return;
-    // const promises: Promise<HTMLElement>[] = [];
-    // for(const [peerId, mids] of this.selectedMids) {
-    //   for(const mid of mids) {
-    //     promises.push(this.bubbles.getMountedBubble(mid).then((m) => m?.bubble));
-    //   }
-    // }
-
-    // const bubbles = filterUnique((await Promise.all(promises)).filter(Boolean));
-    // bubbles.forEach((bubble) => {
-    //   this.toggleByElement(bubble);
-    // });
   };
 }
 
-// a method edited here takes effect on the open chats' and searches' selections, without a reload (see @helpers/hotRegistry)
 if(import.meta.hot) import.meta.hot.accept();

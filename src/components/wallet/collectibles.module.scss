@@ -7,11 +7,9 @@
 @use "../../scss/mixins" as *;
 
 .grid {
-  // * the profile's gift grid, its edges where the card's are
   padding-inline: 1.5rem;
 }
 
-// * a gift tile of the profile's grid that is a button
 .item {
   border: 0;
   color: inherit;
@@ -19,7 +17,6 @@
   text-align: center;
   min-width: 0;
 
-  // * the grid's own overlay, hidden there: it lights the tile under the pointer, and on a touch while pressed
   &::before {
     border-radius: inherit;
   }
@@ -34,7 +31,6 @@
     opacity: .5;
   }
 
-  // * the press's and the pointer's feedback: a fade, with reduced animations too
   @include animation-level-global(1) {
     &::before {
       transition: opacity .2s ease-in-out;
@@ -58,7 +54,6 @@
 }
 
 .text {
-  // * above the overlay, which would wash the text out
   position: relative;
   z-index: 1;
   width: 100%;
@@ -80,7 +75,6 @@
   text-overflow: ellipsis;
 }
 
-// * what the collectible is: "Collectible username" is wider than a tile, so it may take a second line
 .kind {
   display: block;
   font-size: .75rem;
@@ -89,7 +83,6 @@
   @include text-overflow(2);
 }
 
-// * a gift's `#N`: the name reads first (iOS)
 .number {
   color: var(--secondary-text-color);
 }

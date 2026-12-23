@@ -1,12 +1,3 @@
-/**
- * The play button's glyph is a statement about the media, not about the click: whatever moved the
- * track — this button, the topbar plate, another row playing it, the playlist advancing, the OS
- * media keys — the button morphs to match. The click's only job is to ask the media to change.
- *
- * Two halves are pinned here: that `createPlayPauseIcon` morphs on a change and holds still
- * otherwise, and that the row drives it from the media's own events rather than from its click
- * handler.
- */
 
 import {readFile} from 'fs/promises';
 import {createPlayPauseIcon, readGlyphAnimations} from '@components/audioAnimatedIcon';
@@ -21,8 +12,7 @@ describe('play/pause glyph', () => {
 
   const glyph = () => container.firstElementChild as SVGSVGElement;
   const label = () => glyph()?.getAttribute('aria-label');
-  // the markup ships frozen on its first frame; a glyph that is meant to move is mounted with its
-  // animations already begun (see createAudioAnimatedIcon)
+  // jsdom exercises the SMIL fallback, where the shipped SVG starts with animation disabled.
   const isMoving = () => Array.from(glyph().querySelectorAll('animate, animateTransform'))
   .every((animation) => animation.getAttribute('begin') === '0s');
 
@@ -34,7 +24,7 @@ describe('play/pause glyph', () => {
   test('a row built mid-playback takes the state without performing it', () => {
     setPlayIcon(true, false);
 
-    expect(label()).toBe('Pause to play'); // rests on the pause glyph it is named after
+    expect(label()).toBe('Pause to play');
     expect(isMoving()).toBe(false);
   });
 
@@ -82,16 +72,11 @@ describe('the row drives the glyph from the media', () => {
   });
 
   test('the glyph is set in one place, so no path can change the media and skip it', () => {
-    expect(source.match(/setPlayIcon\(/g)).toHaveLength(1); // the one call, inside the sync
+    expect(source.match(/setPlayIcon\(/g)).toHaveLength(1);
     expect(source).toContain('const syncPlayState = (animate?: boolean) => {');
   });
 });
 
-/**
- * Chrome stopped rendering SMIL, so the glyph's own declarations are replayed through the Web
- * Animations API. The conversion is the joint between the assets and the code: it has to keep
- * meaning what the SVG says, including the parts SMIL expresses differently from CSS.
- */
 describe('SMIL declarations read as keyframes', () => {
   let animations: ReturnType<typeof readGlyphAnimations>;
 
@@ -100,7 +85,6 @@ describe('SMIL declarations read as keyframes', () => {
   });
 
   test('every animated element gets one set of keyframes on the asset clock', () => {
-    // the rotating group, and a path for each half of the glyph
     expect(animations).toHaveLength(3);
     animations.forEach(({keyframes, duration}) => {
       expect(duration).toBeCloseTo(233.333, 2);
@@ -110,7 +94,6 @@ describe('SMIL declarations read as keyframes', () => {
 
   test('the two transforms on one element compose the way SMIL stacks them', () => {
     const group = animations.find(({target}) => target.tagName === 'g');
-    // `translate` replaces the base transform, the additive `rotate` stacks onto it
     expect(group.keyframes[0].transform).toBe('translate(120px, 120px) rotate(270deg)');
     expect(group.keyframes[2].transform).toBe('translate(120px, 120px) rotate(360deg)');
   });
@@ -125,15 +108,10 @@ describe('SMIL declarations read as keyframes', () => {
     const [{keyframes}] = animations;
     expect(keyframes[0].easing).toBe('cubic-bezier(0.6, 0, 0.4, 1)');
     expect(keyframes[1].easing).toBe('cubic-bezier(0, 0, 1, 1)');
-    expect(keyframes[2].easing).toBeUndefined(); // nothing starts at the last frame
+    expect(keyframes[2].easing).toBeUndefined();
   });
 });
 
-/**
- * The conversion above is pinned against one glyph in detail; this is the sweep that says the other
- * three are authored the same way, so an asset redrawn into a shape the reader cannot express does
- * not quietly stop animating.
- */
 describe('every glyph converts', () => {
   test.each(['playpause', 'pauseplay', 'forward', 'rewind'] as const)('%s', async(name) => {
     const markup: string = (await import(`../assets/audioIcons/${name}.svg?raw`)).default;
@@ -143,7 +121,6 @@ describe('every glyph converts', () => {
     animations.forEach(({keyframes, duration}) => {
       expect(duration).toBeGreaterThan(0);
       expect(keyframes.length).toBeGreaterThan(1);
-      // a keyframe that carries neither property would animate nothing at all
       keyframes.forEach((keyframe) => expect(keyframe.transform || keyframe.d).toBeTruthy());
     });
   });

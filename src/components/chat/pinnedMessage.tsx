@@ -28,15 +28,11 @@ import TopbarPlate, {createTopbarPlate, TopbarPlateController} from '@components
 import {createSignal, JSX} from 'solid-js';
 import classNames from '@helpers/string/classNames';
 import getWebPageActionOnClick from '@components/chat/getWebPageActionOnClick';
+import {translatesMessage} from '@components/chat/chatType';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import {setDirection} from '@helpers/dom/setInnerHTML';
 
-/**
- * Top-level body component so solid-refresh can swap it on HMR. All
- * inputs are stable DOM elements / callbacks owned by the factory's
- * closure — the closure (signals, listeners, pin-list state) is
- * preserved across reloads because the factory isn't re-invoked.
- */
+/** Top-level so solid-refresh can swap it on HMR; the factory's closure state survives because the factory is not re-invoked. */
 function PinnedMessagePlateBody(props: {
   menu: HTMLElement,
   actionContainer: HTMLElement,
@@ -72,31 +68,18 @@ const LOAD_COUNT = 50;
 const LOAD_OFFSET = 5;
 
 export type ChatPinnedMessageController = TopbarPlateController & {
-  /** Mutable "user has hidden the plate" flag (matches old `pinnedMessage.hidden`). */
   setUserHidden: (hidden: boolean) => void,
   isUserHidden: () => boolean,
-  /** Read-only "currently following a click — ignore scroll" flag. */
   isLocked: () => boolean,
 
-  /** Push the bottom-visible bubble's mid; recomputes which pin to show. */
   testMid: (mid: number, lastScrollDirection?: number) => void,
   setCorrectIndex: (lastScrollDirection?: number) => void,
   setCorrectIndexThrottled: (lastScrollDirection?: number) => void,
   handleFollowingPinnedMessage: () => Promise<void>,
   unsetScrollDownListener: (refreshPosition?: boolean) => void,
 
-  /**
-   * Discussion-mode: forces the plate to display a single static message
-   * (the thread root) without paging or scroll tracking.
-   */
   setStaticMessage: (mid: number) => void,
 
-  /**
-   * Currently displayed plate state, or undefined when no pin is shown.
-   * Captured on chat exit into `ChatSavedPosition.pinnedMessages` so the
-   * next `prepareInitial` can restore the exact same view (mid + index
-   * within the pinned list + total count) atomically with bubbles.
-   */
   readonly pinnedMessages: {mid: number, index: number, count: number} | undefined,
   /**
    * Populate state and content from a hint (saved plate state or just a
@@ -106,9 +89,7 @@ export type ChatPinnedMessageController = TopbarPlateController & {
    * Returns a promise that resolves once `prepared` flips true.
    */
   prepareInitial: (data: {mid: number, index?: number, count?: number}) => Promise<void>,
-  /** Flip the prepared plate visible. No-op if `prepareInitial` was skipped. */
   revealPrepared: () => void,
-  /** The chat started or stopped holding back the links and buttons of the pin's sender. */
   refreshActionButton: () => void
 };
 
@@ -120,8 +101,6 @@ export default function createChatPinnedMessage(
   const log = logger('PM');
   const debug = true;
 
-  // Imperative animation pieces — kept as-is per refactor scope; only refs are
-  // threaded through JSX below.
   const animatedSubtitle = new AnimatedSuper();
   const animatedMedia = new AnimatedSuper();
   animatedMedia.container.classList.add('pinned-message-media-container');
@@ -130,7 +109,6 @@ export default function createChatPinnedMessage(
   let wasPinnedIndex = 0;
   let wasPinnedMediaIndex = 0;
   let customButtonMiddleware: MiddlewareHelper | undefined;
-  // * the message the action button is for, and whether the chat held its button back (`refreshActionButton`)
   let actionMessage: Message.message | undefined;
   let actionHeldBack = false;
   /**
@@ -139,15 +117,11 @@ export default function createChatPinnedMessage(
    * slower earlier run must not commit its pin over the newer one.
    */
   let renderSeq = 0;
-  /** Pending `is-leaving` action-button removals, cleared on destroy. */
   const leavingButtonTimeouts = new Set<number>();
 
-  // Listeners — top-level for the lifetime of this plate, plus a transient
-  // one for the wait-for-bottom-scroll flow.
   const listenerSetter = new ListenerSetter();
   let scrollDownListenerSetter: ListenerSetter | undefined;
 
-  // State (closure vars — were class fields).
   let mids: number[] = [];
   let offsetIndex = 0;
   let count = 0;
@@ -164,23 +138,13 @@ export default function createChatPinnedMessage(
   let userHidden = false;
   let locked = false;
   const isStatic = !chat.isPinnedMessagesNeeded();
-
-  // Captured from inside the plate's render fn — drives `hide` class.
   let plateSetHidden!: (hidden: boolean) => void;
-  // True when `prepareInitial` has populated state/content but the visual
-  // reveal is deferred until `revealPrepared` is called — so the plate
-  // flips visible in the same paint frame as bubbles mount.
+
   let prepared = false;
 
-  // Reactive flags applied to the plate root via `createTopbarPlate({class})`
-  // so we don't mutate `plate.container.classList` from imperative paths.
   const [isMedia, setIsMedia] = createSignal(false);
   const [isMany, setIsMany] = createSignal(false);
   const [hasCustomActionButton, setHasCustomActionButton] = createSignal(false);
-
-  // ────────────────────────────────────────────────────────────────────────
-  // DOM bits that live as siblings of the Body inside the plate root.
-  // ────────────────────────────────────────────────────────────────────────
 
   const menu = ButtonMenuToggle({
     buttonOptions: {ariaLabel: 'MultiAccount.More'},
@@ -229,10 +193,6 @@ export default function createChatPinnedMessage(
   actionContainer.classList.add('pinned-message-action');
   actionContainer.append(btnUnpin);
 
-  // ────────────────────────────────────────────────────────────────────────
-  // Plate
-  // ────────────────────────────────────────────────────────────────────────
-
   const plate = createTopbarPlate({
     modifier: 'message',
     height: 48,
@@ -258,10 +218,6 @@ export default function createChatPinnedMessage(
       );
     }
   });
-
-  // ────────────────────────────────────────────────────────────────────────
-  // rootScope listeners
-  // ────────────────────────────────────────────────────────────────────────
 
   /**
    * Does a pin update touch the list this plate renders? A thread-scoped update
@@ -289,24 +245,8 @@ export default function createChatPinnedMessage(
     // previous pin, or an empty plate when the last one was just removed.
     userHidden = false;
 
-    // Anchor the post-update display at the pin the user was looking at
-    // — `setCorrectIndex(0)` would derive the new pin from whatever bubble
-    // is at the viewport bottom, and after following a mid-list pin the
-    // bottom-visible bubble usually has a mid greater than every remaining
-    // pin, so the plate would snap to the newest pin (mids[0]) regardless
-    // of where the user was browsing.
-    //
-    // That only applies while the user is actually walking the pin list
-    // (`followPinnedMessage` sets `locked` / `waitForScrollBottom`, and the
-    // plate then deliberately shows an older pin than the viewport implies).
-    // Anywhere else the viewport is the truth — pinning a new message while
-    // sitting at the bottom of the chat must move the plate onto that new
-    // pin, not keep the previous one with a bumped counter.
-    // `waitForScrollBottom` is cleared by the first downward wheel/touch, so it
-    // can still be set while the user is already sitting at the end of the
-    // history (chat opened on an unread message just above the bottom). Reading
-    // the viewport keeps the invariant: at the end of the chat the plate shows
-    // the newest pin.
+    // Anchor at the pin being browsed only while the user walks the pin list (`locked` / `waitForScrollBottom`);
+    // elsewhere the viewport decides. `waitForScrollBottom` can stay set at the end of the history, so read the viewport.
     const scrollable = chat.bubbles.scrollable;
     const atHistoryEnd = scrollable.loadedAll.bottom && scrollable.isScrolledToEnd;
     const anchorMid = locked || (waitForScrollBottom && !atHistoryEnd) ? pinnedMid : 0;
@@ -320,10 +260,6 @@ export default function createChatPinnedMessage(
     pinnedMaxMid = 0;
 
     if(anchorMid) {
-      // Fetch around the anchor so the new mids window contains its
-      // neighbours, then re-position at the anchor. If still pinned,
-      // testMid finds it exactly; if unpinned, it falls onto the
-      // next-older pin (the one now occupying the same slot).
       const promise = getCurrentIndexPromise ??= getCurrentIndex(anchorMid, false);
       promise.then(() => {
         if(count) testMid(anchorMid);
@@ -334,15 +270,10 @@ export default function createChatPinnedMessage(
   });
 
   listenerSetter.add(rootScope)('peer_pinned_hidden', ({peerId, threadId}) => {
-    // hiding is per-peer / per-topic, so it must match this plate's scope exactly
     if(peerId !== chat.peerId || (threadId || undefined) !== (chat.threadId || undefined)) return;
     userHidden = true;
     plateSetHidden(true);
   });
-
-  // ────────────────────────────────────────────────────────────────────────
-  // Implementation
-  // ────────────────────────────────────────────────────────────────────────
 
   const setPinnedMessageDebounced = debounce(() => _setPinnedMessage(), 100, true, true);
 
@@ -408,7 +339,7 @@ export default function createChatPinnedMessage(
     const changed = pinnedIndex !== currentIndex || pinnedMid !== newPinnedMid;
     if(changed) {
       if(waitForScrollBottom && lastScrollDirection !== undefined) {
-        if(pinnedIndex === 0 || pinnedIndex > currentIndex) { // если не скроллил вниз и пытается поставить нижний пиннед - выйти
+        if(pinnedIndex === 0 || pinnedIndex > currentIndex) {
           return;
         }
       }
@@ -516,7 +447,6 @@ export default function createChatPinnedMessage(
         setPinnedMessageDebounced();
       }
     } catch(err) {
-      // * what came back after the chat was gone was dropped
       if(destroyed) return;
       log.error('getCurrentIndex error', err);
     }
@@ -592,7 +522,7 @@ export default function createChatPinnedMessage(
     }
 
     chat.setMessageId({lastMsgId: mid});
-    (chat.setPeerPromise || Promise.resolve()).then(() => { // * debounce fast clicker
+    (chat.setPeerPromise || Promise.resolve()).then(() => {
       handleFollowingPinnedMessage();
       // wrap to the newest pin from the last one. `pinnedMaxMid` is still 0 when
       // the plate was painted from a hint and nothing has been fetched yet —
@@ -617,7 +547,6 @@ export default function createChatPinnedMessage(
       debug && log('setPinnedMessage: fromTop', fromTop, pinnedIndex, wasPinnedIndex);
 
       const writeTo = animatedSubtitle.getRow(pinnedIndex);
-      // * the message's text: ordered and truncated by its own direction
       setDirection(writeTo);
       const writeMediaTo = animatedMedia.getRow(pinnedIndex);
       writeMediaTo.classList.add('pinned-message-media');
@@ -631,13 +560,12 @@ export default function createChatPinnedMessage(
         animationGroup: chat.animationGroup,
         isSensitive: chat.isSensitive || isMessageSensitive(message),
         textColor: 'primary-text-color',
-        canTranslate: !message.pFlags.out,
+        canTranslate: translatesMessage(chat.type, message as Message.message),
         middleware: animatedSubtitle.getRow(pinnedIndex).middlewareHelper.get()
       });
 
       await Promise.all(loadPromises);
 
-      // a newer run started while we were wrapping — it owns the plate now
       if(seq !== renderSeq) {
         return;
       }
@@ -699,10 +627,6 @@ export default function createChatPinnedMessage(
     let newBtn: HTMLElement | undefined;
     let buttonText: string | undefined;
 
-    // Join-call button: when the pinned message is a `telegram_call` web-page
-    // preview, reuse the exact onclick the bubble web-page renderer attaches
-    // (wrapUrl → internal-link dispatch), gated to that single type so no other
-    // preview type produces an action here. Labelled `PinnedJoinCall`.
     const media = message?.media;
     const webPage = media?._ === 'messageMediaWebPage' ? media.webpage : undefined;
     const onCallClick = webPage && getWebPageActionOnClick(webPage, ['telegram_call'], message.fromId);
@@ -745,9 +669,6 @@ export default function createChatPinnedMessage(
     if(newBtn) {
       actionContainer.append(newBtn);
 
-      // Measure the actual button width: text + horizontal padding (1rem each side = 32px),
-      // capped at the button's max-width (10rem = 160px). Add a small gap so the wrapper
-      // text doesn't run flush against the button.
       const BUTTON_PADDING_X = 32;
       const BUTTON_MAX_WIDTH = 160;
       const TEXT_TO_BUTTON_GAP = 8;
@@ -779,11 +700,6 @@ export default function createChatPinnedMessage(
     }
   }
 
-  /**
-   * Build the cross-fading action button. The TopbarPlate.ActionButton primitive
-   * is intentionally JSX-only; here we need an imperative one because the swap
-   * (old.is-leaving + remove after 200ms) is driven from `updateActionButton`.
-   */
   function createCustomActionButton(opts: {
     text: HTMLElement | DocumentFragment | string,
     onClick?: (e: Event) => void,
@@ -809,10 +725,6 @@ export default function createChatPinnedMessage(
     }
     return btn;
   }
-
-  // ────────────────────────────────────────────────────────────────────────
-  // Controller
-  // ────────────────────────────────────────────────────────────────────────
 
   const controller: ChatPinnedMessageController = {
     container: plate.container,
@@ -853,7 +765,6 @@ export default function createChatPinnedMessage(
     revealPrepared: () => {
       if(!prepared) return;
       prepared = false;
-      // the real list resolved to empty while we were preparing — nothing to show
       if(!count) return;
       // * the sender's settings may have come to the chat after the plate was prepared, while the old plate was still up
       refreshActionButton();

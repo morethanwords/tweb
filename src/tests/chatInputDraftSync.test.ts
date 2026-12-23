@@ -25,7 +25,6 @@ const richDraft = (value: string): DraftMessage.draftMessage => ({
   ]}
 });
 
-/** `pageBlockTitle` has no editable counterpart, so the composer refuses it. */
 const unsupportedDraft = (): DraftMessage.draftMessage => ({
   _: 'draftMessage', date: 0, pFlags: {no_webpage: true}, message: '',
   rich_message: {_: 'richMessage', pFlags: {}, photos: [], documents: [], blocks: [
@@ -40,7 +39,6 @@ function setup({canWriteRich = true} = {}) {
   mounted = mountChatInputEditor();
   const {editor, input} = mounted;
   let effect: string;
-  // * a save is on its way until `confirmSaves` (or `failSave`) answers it, as the worker does once the server has
   const saves: ReturnType<typeof deferredPromise<boolean>>[] = [];
   const syncDraft = vi.fn((_args: {localDraft?: DraftMessage.draftMessage}) => {
     const save = deferredPromise<boolean>();
@@ -49,6 +47,7 @@ function setup({canWriteRich = true} = {}) {
   });
   const host = Object.assign(Object.create(ChatInput.prototype), {
     chat: {type: ChatType.Chat, peerId: 42, threadId: undefined},
+    fieldOwner: {peerId: 42, threadId: undefined, monoforumThreadId: undefined},
     messageInput: input,
     richMessageInput: {
       editor,
@@ -57,7 +56,6 @@ function setup({canWriteRich = true} = {}) {
       field: {input, syncFromInput() {}, setValueSilently: (value: string | Node) => host.richMessageInput.editor.setContent(value)}
     },
     inputValueGeneration: 0,
-    // * as a chat opens with no draft (`setDraft` restoring): the empty field is what the server has
     appliedInputDraft: {value: undefined},
     draftSaveRevision: 0,
     managers: {appDraftsManager: {syncDraft, getDraft: async(): Promise<undefined> => undefined}},
@@ -65,12 +63,10 @@ function setup({canWriteRich = true} = {}) {
     effect: () => effect,
     setEffect: (value?: string) => effect = value,
     clearHelper: vi.fn(),
-    // the field's resets ask for its save a while on (`clearHelper`): a test sets `pending` for that
     saveDraftDebounced: {pending: false, isDebounced() {return this.pending;}, clearTimeout() {this.pending = false;}},
     clearInput: vi.fn(async(_restore: boolean, _emit: boolean, value: string | {text: string, entities?: MessageEntity[]} = '') => {
       ++host.inputValueGeneration;
       host.appliedInputDraft = undefined;
-      // * a plain draft comes as its text with entities
       if(typeof value === 'string') host.richMessageInput.editor.setTextWithEntities(value);
       else host.richMessageInput.editor.setTextWithEntities(value.text, value.entities);
     }),
@@ -79,14 +75,12 @@ function setup({canWriteRich = true} = {}) {
     })
   });
   const flush = () => {while(frames.length) frames.shift()!();};
-  /** a draft from elsewhere: the server's, another session's or tab's */
   const fromElsewhere = (draft: DraftMessage.draftMessage) => host.setDraft(draft, true);
   const apply = async(value: string) => {
     const result = await fromElsewhere(richDraft(value));
     flush();
     return result;
   };
-  /** the saves on their way have gone through */
   const confirmSaves = async() => {
     saves.splice(0).forEach((save) => save.resolve(true));
     await pause(0);
@@ -115,7 +109,6 @@ test('keeps local changes ahead of a remote update and sends them once', async()
   const {host, editor, apply, syncDraft} = setup();
   await apply('Remote');
   editor.setTextWithEntities('My edit');
-  // * typed: its save is to go a while on (`onMessageInput` asks for it)
   expect(await apply('Other session')).toBe(false);
   host.saveDraft();
   expect(editor.getRichValue().value).toBe('My edit');
@@ -123,8 +116,6 @@ test('keeps local changes ahead of a remote update and sends them once', async()
   expect(syncDraft.mock.calls[0][0].localDraft.message).toBe('My edit');
 });
 
-// * the local text went to the server before the other session's draft did: that draft is the newer, and left out,
-// * the field's older text would be saved over it as the chat is left
 test('takes a newer draft from another session over text already saved here', async() => {
   const {host, editor, flush, syncDraft, fromElsewhere, confirmSaves} = setup();
   editor.setTextWithEntities('Typed and saved');
@@ -134,12 +125,10 @@ test('takes a newer draft from another session over text already saved here', as
   expect(await fromElsewhere(richDraft('Newer elsewhere'))).toBe(true);
   flush();
   expect(editor.getRichValue().value).toBe('Newer elsewhere');
-  // * leaving the chat does not put the older text back
   host.saveDraft();
   expect(syncDraft).toHaveBeenCalledTimes(1);
 });
 
-// * two saves back to back (structural changes save at once): the first one's notice comes while the second is on its way
 test('keeps the field over a save of its own that comes back late', async() => {
   const {host, editor, syncDraft} = setup();
   editor.setTextWithEntities('First');
@@ -151,7 +140,6 @@ test('keeps the field over a save of its own that comes back late', async() => {
   expect(editor.getRichValue().value).toBe('Second');
 });
 
-// * the field emptied and saved at once: the notice of the save of its text before must not fill it again
 test('keeps the field it emptied over a save of its own that comes back late', async() => {
   const {host, editor, syncDraft} = setup();
   editor.setTextWithEntities('First');
@@ -164,8 +152,6 @@ test('keeps the field it emptied over a save of its own that comes back late', a
   expect(editor.isEmpty()).toBe(true);
 });
 
-// * a save that did not go through leaves the text the newest there is: no draft from elsewhere takes it, though no
-// * save of it is pending any more
 test('keeps text whose save failed over a draft from elsewhere', async() => {
   const {host, editor, saves, fromElsewhere} = setup();
   editor.setTextWithEntities('Mine, not saved');
@@ -176,7 +162,6 @@ test('keeps text whose save failed over a draft from elsewhere', async() => {
   expect(editor.getRichValue().value).toBe('Mine, not saved');
 });
 
-// * the effect is the draft's: chosen after the text was saved, it is the field's own until saved too
 test('keeps an effect chosen after the text was saved over a draft from elsewhere', async() => {
   const {host, editor, flush, fromElsewhere, confirmSaves} = setup();
   editor.setTextWithEntities('With an effect');
@@ -189,8 +174,6 @@ test('keeps an effect chosen after the text was saved over a draft from elsewher
   expect(host.effect()).toBe('42');
 });
 
-// * a change that saves at once (a structural one) still has its save on the way to the worker: a draft sent from
-// * there before it came is older
 test('keeps a change whose save is on its way over a draft that came meanwhile', async() => {
   const {host, editor, fromElsewhere, confirmSaves} = setup();
   editor.setTextWithEntities('Saved');
@@ -217,7 +200,7 @@ test('puts no draft over messages picked to forward', async() => {
 test('puts no draft over a post being suggested', async() => {
   const {host, editor, fromElsewhere, confirmSaves} = setup();
   editor.setTextWithEntities('A post to suggest');
-  // * its price and schedule are no part of a draft: the server's would turn it into an ordinary message
+  // Drafts carry neither a suggested post's price nor its schedule. Restoring one here would turn the suggestion into an ordinary message.
   host.suggestedPost = {stars: 100};
   host.saveDraft();
   await confirmSaves();
@@ -233,7 +216,6 @@ test('keeps what is written while a draft from another session waits for the edi
   const ready = deferredPromise<void>();
   host.richMessageInput.richReady = ready;
   const applying = fromElsewhere(richDraft('Older elsewhere'));
-  // * written and saved before the editor is ready: newer than the draft that came
   editor.setTextWithEntities('Written meanwhile');
   host.saveDraft();
   await confirmSaves();
@@ -242,7 +224,6 @@ test('keeps what is written while a draft from another session waits for the edi
   expect(editor.getRichValue().value).toBe('Written meanwhile');
 });
 
-// * the send emptied the field and its draft clear is back: the server's draft is as empty as the field
 test('takes a draft from elsewhere into a field a send emptied once the send\'s clear is back', async() => {
   const {host, editor, flush, fromElsewhere} = setup();
   host.ownSends = [{clears: 1, until: Date.now() + 30e3, saveRevision: host.draftSaveRevision}];
@@ -253,7 +234,6 @@ test('takes a draft from elsewhere into a field a send emptied once the send\'s 
   expect(editor.getRichValue().value).toBe('Elsewhere');
 });
 
-// * a draft that came while the field's save was on its way is older than it, even if the save ends while it waits
 test('keeps text whose save ends while a draft that came during it waits for the editor', async() => {
   const {host, editor, confirmSaves, fromElsewhere} = setup();
   editor.setTextWithEntities('Mine');
@@ -267,7 +247,6 @@ test('keeps text whose save ends while a draft that came during it waits for the
   expect(editor.getRichValue().value).toBe('Mine');
 });
 
-// * the clear comes back after the next message was begun, saved and erased: the erasing is the field's own, to save
 test('saves the erasing of a message begun after a send whose clear comes back late', () => {
   const {host, editor, syncDraft} = setup();
   host.ownSends = [{clears: 1, until: Date.now() + 30e3, saveRevision: host.draftSaveRevision}];
@@ -281,7 +260,6 @@ test('saves the erasing of a message begun after a send whose clear comes back l
   expect(syncDraft.mock.calls[1][0].localDraft).toBeUndefined();
 });
 
-// * a rich draft the field cannot show leaves it holding nothing of its own: the next draft that can be shown comes in
 test('takes a draft from elsewhere after a restore whose rich draft it could not load', async() => {
   const {host, editor, flush, fromElsewhere} = setup();
   host.appliedInputDraft = undefined;
@@ -302,7 +280,6 @@ test('takes a plain draft from elsewhere after a restore whose rich draft it may
   expect(editor.getRichValue().value).toBe('Plain');
 });
 
-// * a field restored with nothing there holds what the server has: the first draft from elsewhere fills it
 test('fills a field restored empty with a draft from elsewhere', async() => {
   const {host, editor, flush, fromElsewhere} = setup();
   host.appliedInputDraft = undefined;
@@ -354,8 +331,6 @@ test('clears an untouched received draft without restoring or echoing it', async
   expect(syncDraft).not.toHaveBeenCalled();
 });
 
-// * left pending, the save the resets before a received draft asked for would hold off the draft's clear coming next
-// * from the server (another session sent it), and then publish the draft back
 test('leaves no save pending once a received draft is in', async() => {
   const {host, apply} = setup();
   host.saveDraftDebounced.pending = true;
@@ -420,13 +395,11 @@ test('keeps the undo history of an emptied composer when its own cleared draft c
   const {host, editor, syncDraft} = setup();
   editor.setTextWithEntities('Typed and saved');
   host.saveDraft();
-  // Cmd+A, Backspace
   mounted.tiptap.chain().selectAll().deleteSelection().run();
   expect(editor.isEmpty()).toBe(true);
   host.saveDraft();
   expect(syncDraft).toHaveBeenCalledTimes(2);
   expect(syncDraft.mock.calls[1][0].localDraft).toBeUndefined();
-  // the drafts manager announces the cleared draft to every composer, this one included
   expect(await host.setDraft(undefined, true)).toBe(true);
   expect(host.clearInput).not.toHaveBeenCalled();
   expect(editor.undo()).toBe(true);
@@ -437,7 +410,6 @@ test('a cleared draft still takes a reply off an otherwise empty composer', asyn
   const {host} = setup();
   host.replyToMsgId = 9;
   host.getReplyTo = () => ({replyToMsgId: 9});
-  // * the reply the server's draft brought
   host.appliedInputDraft = {value: host.getCurrentInputAsDraft()};
   await host.setDraft(undefined, true);
   expect(host.clearInput).toHaveBeenCalledWith(false, false);
@@ -469,7 +441,6 @@ test('saves what is typed over a rich draft the composer could not load', async(
   expect(await host.setDraft(unsupportedDraft(), true)).toBe(false);
   expect(toastNew).toHaveBeenCalled();
 
-  // Nothing of our own yet: the received draft must survive a chat leave.
   host.saveDraft();
   expect(syncDraft).not.toHaveBeenCalled();
 
@@ -480,8 +451,6 @@ test('saves what is typed over a rich draft the composer could not load', async(
   expect(syncDraft.mock.calls[0][0].localDraft.message).toBe('My own text');
 });
 
-// as Android has it: where rich text may not be written, a rich draft is not shown, and it stays on
-// the server until something of the field's own replaces it
 test('keeps a rich draft out of a field that may not write rich text', async() => {
   const {host, editor, syncDraft} = setup({canWriteRich: false});
   toastNew.mockClear();
@@ -499,8 +468,6 @@ test('keeps a rich draft out of a field that may not write rich text', async() =
   expect(syncDraft.mock.calls[0][0].localDraft.message).toBe('My own text');
 });
 
-// the field picks its schema once rich posting's answer is in, replacing the editor: a draft fetched
-// meanwhile must land in the new one, not be dropped as stale and then saved over as an empty field
 test('restores a draft into the editor the field settles on', async() => {
   const {host, editor, syncDraft, flush} = setup();
   let settle: () => void;

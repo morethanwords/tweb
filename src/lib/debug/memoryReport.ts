@@ -1,40 +1,17 @@
-/*
- * await window.memoryReport() - a one-call snapshot of the structures that dominate this TAB'S
- * PROCESS. Not just this thread: Chrome hosts a same-origin SharedWorker inside an existing
- * renderer process for that site - the tab's own - so the figure Chrome's task manager charges to
- * "Telegram Web" covers the page plus the MTProto worker, the crypto pool, the lottie pool and the
- * per-tab compositor. `performance.memory` only ever reports the isolate that asks, which is how a
- * tab can read 125 MB of JS heap while its process holds 2.6 GB.
- *
- * So the report has two halves: what this thread can count directly, and a `memoryStats` round-trip
- * to every other isolate in the process. The `detached` numbers in the first half are the ones to
- * watch: an object still registered while its element is out of the DOM is one nothing will ever
- * come back for. On a healthy tab they stay near zero.
- *
- * Everything marked (GPU) is canvas surface, which lives in the GPU process - counting it toward
- * this process's footprint is wrong, and was a dead end worth signposting.
- *
- * Reads everything off MOUNT_CLASS_TO rather than importing the registries, so this module stays a
- * leaf and cannot introduce an import cycle into the render path (see mountLogExport.ts for why that
- * matters here).
- */
+// Reads everything off MOUNT_CLASS_TO instead of importing the registries: stays a leaf, no import cycle in the render path
 
 import {MOUNT_CLASS_TO} from '@config/debug';
-import {canvasBytes, formatBytes, MemoryEvent, ThreadMemoryStats, withMemoryStatsTimeout} from '@lib/debug/memoryStats';
+import {formatBytes, MemoryEvent, sumCanvasBytes, ThreadMemoryStats, withMemoryStatsTimeout} from '@lib/debug/memoryStats';
 
 type Counted = {total: number, detached: number};
 
-// * Canvas pixels are NOT in this process: Chrome keeps canvas backing stores GPU-resident, and a
-// * painted 764x10500 canvas (30 MB of pixels) moves the renderer's footprint by nothing at all.
-// * The figures are still worth having - they say how much surface exists - but they must never be
-// * added to the process total, which is exactly the trap that sent an earlier hunt chasing canvases.
+// Canvas pixels are GPU-resident, not in this process: never add them to the process total
 const describe = (counted: Counted, canvasBytesTotal?: number) => {
   const attached = counted.total - counted.detached;
   return `${counted.total} total | ${attached} attached | ${counted.detached} detached` +
     (canvasBytesTotal === undefined ? '' : ` | ${formatBytes(canvasBytesTotal)} of canvas (GPU)`);
 };
 
-// * One row per isolate. A pool answers per worker, so lottie/crypto show up several times.
 function collectThreadStats(ctx: any): Promise<ThreadMemoryStats>[] {
   const promises: Promise<ThreadMemoryStats>[] = [];
 
@@ -59,7 +36,6 @@ function collectThreadStats(ctx: any): Promise<ThreadMemoryStats>[] {
     ));
   });
 
-  // * The compositor is spawned lazily - no port means no worker, which is itself worth knowing
   const compositorPort = ctx.compositorMessagePort;
   if(compositorPort?.sendPorts?.length) {
     promises.push(withMemoryStatsTimeout(
@@ -72,8 +48,6 @@ function collectThreadStats(ctx: any): Promise<ThreadMemoryStats>[] {
 }
 
 function formatThreadRow(stats: ThreadMemoryStats) {
-  // * jsHeap is normally absent off the main thread - performance.memory is window-only, so a
-  // * worker cannot read its own isolate. The counts are what that thread can actually vouch for.
   const row: Record<string, string | number> = {
     jsHeap: stats.jsHeap === undefined ? 'unreadable' : formatBytes(stats.jsHeap)
   };
@@ -86,9 +60,6 @@ function formatThreadRow(stats: ThreadMemoryStats) {
   return row;
 }
 
-// * The console tables are for a human reading one snapshot; `metrics` is the same numbers in a
-// * shape something can chart over time (memoryWatch samples it). Collected here rather than
-// * re-derived by the caller so there is exactly one definition of what each figure counts.
 export type MemoryMetrics = Record<string, number>;
 
 export default async function memoryReport(options?: {quiet?: boolean}) {
@@ -96,7 +67,6 @@ export default async function memoryReport(options?: {quiet?: boolean}) {
   const report: Record<string, any> = {};
   const metrics: MemoryMetrics = {};
 
-  // * Fire the round-trips first so the workers answer while this thread counts its own structures
   const threadPromises = collectThreadStats(ctx);
 
   const memory = (performance as any).memory;
@@ -107,13 +77,20 @@ export default async function memoryReport(options?: {quiet?: boolean}) {
 
   const renderers: Counted = {total: 0, detached: 0};
   let rendererBytes = 0, rendererDetachedBytes = 0;
-  // * The registry holds WeakRefs so it cannot keep a dropped renderer alive; a ref that no longer
-  // * derefs is one already collected, which is exactly the healthy case and counts as nothing
+  const shownSyncedPlayers = new Set<any>();
   ctx.emojiRenderers?.forEach((entry: any) => {
     const renderer = entry?.deref ? entry.deref() : entry;
     if(!renderer) return;
     ++renderers.total;
-    const bytes = canvasBytes(renderer.canvas);
+    renderer.playersSynced?.forEach((player: any, elements: Set<HTMLElement>) => {
+      for(const element of elements) {
+        if(element.isConnected) {
+          shownSyncedPlayers.add(player);
+          break;
+        }
+      }
+    });
+    const bytes = renderer.querySelectorAll ? sumCanvasBytes(renderer.querySelectorAll('canvas')) : 0;
     rendererBytes += bytes;
     if(!renderer.isConnected) {
       ++renderers.detached;
@@ -137,7 +114,6 @@ export default async function memoryReport(options?: {quiet?: boolean}) {
   report.animationItems = describe(items);
   metrics.animationItems = items.total;
   metrics.animationItemsDetached = items.detached;
-  // * Only the detached ones are broken down - a healthy tab leaves this empty
   report.detachedByGroup = byGroup;
 
   const players: Counted = {total: 0, detached: 0};
@@ -147,16 +123,13 @@ export default async function memoryReport(options?: {quiet?: boolean}) {
   for(const player of allPlayers) {
     ++players.total;
     const canvases = asArray(player.canvas);
-    let attached = false;
-    for(const canvas of canvases) {
-      playerBytes += canvasBytes(canvas);
-      if(canvas.isConnected) attached = true;
-    }
+    playerBytes += sumCanvasBytes(canvases);
+    let attached = canvases.some((canvas) => canvas.isConnected);
 
-    // * An 'emoji' offscreen player owns no canvas of its own - it paints onto its renderer's - so
-    // * fall back to its containers. LottiePlayer.el is an ARRAY: reading .isConnected off it
-    // * directly is always undefined and would report every such player as detached.
+    // LottiePlayer.el is an ARRAY: .isConnected on it directly is always undefined
     if(!attached) attached = asArray(player.el).some((el) => el.isConnected);
+    // A renderer's synced player keeps a container outside the page: attached while an emoji it draws for is in the page
+    if(!attached) attached = shownSyncedPlayers.has(player);
     if(!attached) ++players.detached;
   }
   report.lottiePlayers = describe(players, playerBytes);
@@ -166,7 +139,7 @@ export default async function memoryReport(options?: {quiet?: boolean}) {
   let frames = 0, frameBytes = 0;
   ctx.framesCache?.cache?.forEach((entry: any) => {
     entry.frames?.forEach((frame: any) => frameBytes += frame.byteLength || 0);
-    entry.framesNew?.forEach((frame: any) => frameBytes += canvasBytes(frame));
+    frameBytes += sumCanvasBytes(entry.framesNew?.values() ?? []);
     frames += (entry.frames?.size || 0) + (entry.framesNew?.size || 0);
   });
   report.lottieFrameCache = `${ctx.framesCache?.cache?.size || 0} caches | ${frames} frames | ${formatBytes(frameBytes)}`;
@@ -174,8 +147,6 @@ export default async function memoryReport(options?: {quiet?: boolean}) {
   metrics.lottieFrames = frames;
   metrics.lottieFrameBytes = frameBytes;
 
-  // * Both avatar registries point at avatars they must not own; a count that climbs while the tab
-  // * is idle means one of them started owning again (see avatarNew.tsx)
   const countRefs = (registry: Map<string, Set<any>> | Set<any>) => {
     let refs = 0, live = 0;
     const countSet = (set: Set<any>) => set?.forEach((ref) => {
@@ -197,21 +168,16 @@ export default async function memoryReport(options?: {quiet?: boolean}) {
   metrics.avatarsBelievedRefs = believed.refs;
   metrics.avatarsBelievedLive = believed.live;
 
-  // * Scrollables subscribe to window resize and heavy animations through one shared, weak registry;
-  // * refs far above live means instances are being abandoned without their elements being collected
   const scrollables = countRefs(ctx.listeningScrollables);
   report.scrollables = `${scrollables.refs} refs | ${scrollables.live} live`;
   metrics.scrollablesRefs = scrollables.refs;
   metrics.scrollablesLive = scrollables.live;
 
   const canvases = document.querySelectorAll('canvas');
-  let domCanvasBytes = 0;
-  canvases.forEach((canvas) => domCanvasBytes += canvasBytes(canvas));
+  const domCanvasBytes = sumCanvasBytes(canvases);
   report.domCanvases = `${canvases.length} | ${formatBytes(domCanvasBytes)} of canvas (GPU)`;
   metrics.domCanvases = canvases.length;
 
-  // * The worker's data caches are mirrored here 1:1, so counting the mirror is the cheapest
-  // * estimate of what the MTProto isolate is carrying - and no RPC is needed for it.
   const mirrors = ctx.apiManagerProxy?.mirrors;
   let mirroredMessages = 0;
   for(const peerId in mirrors?.messages) {
@@ -241,7 +207,6 @@ export default async function memoryReport(options?: {quiet?: boolean}) {
     byThread[stats.thread] = formatThreadRow(stats);
     stats.events?.forEach((event) => events.push({...event, thread: stats.thread}));
 
-    // * one flat key per figure so a sample is charted without knowing which isolates answered
     const prefix = stats.thread.replace(/[^a-z0-9]+/gi, '_');
     if(stats.jsHeap !== undefined) metrics[prefix + '.jsHeapBytes'] = stats.jsHeap;
     for(const key in stats.details) {

@@ -1,5 +1,4 @@
 import rootScope from '@lib/rootScope';
-// import { generatePathData } from '@helpers/dom';
 import {MyMessage} from '@appManagers/appMessagesManager';
 import type Chat from '@components/chat/chat';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
@@ -26,12 +25,7 @@ import {BubbleTimelineKey, compareBubbleTimelineKeys, isPendingTimelineMessage, 
 import filterReplyMarkupRows from '@components/chat/bubbleParts/filterReplyMarkupRows';
 import updateChatThreadSeparators from '@components/chat/bubbleParts/updateChatThreadSeparators';
 
-/**
- * Where the sends still on their way stand behind an earlier send that has taken its server id: one place
- * for all of them, so among themselves they go by date and id — in the order they were sent, whichever
- * bubble came in first (`compareBubbleTimelineKeys`). Below the temporary id a send made after them takes
- * from that server id (+0.0001, `generateTempMessageId`), which so comes after them.
- */
+/** Sends still on their way stand behind an earlier send that has taken its server id: one place for all of them (below the temporary id a later send takes from that server id, +0.0001), so they order by date and id (`compareBubbleTimelineKeys`) */
 const BEHIND_SENT = 0.00005;
 
 type GroupItem = {
@@ -144,9 +138,7 @@ export class BubbleGroup {
       NULL_PEER_ID;
 
     return {
-      // peerId: fwdFromName ? NULL_PEER_ID : peerId,
       peerId,
-      // peerTitle: !fwdFromId && fwdFrom && fwdFromName && peerId === NULL_PEER_ID ? /* '🔥 FF 🔥' */fwdFromName : undefined
       peerTitle: peerId === NULL_PEER_ID ? fwdFromName : undefined
     };
   }
@@ -182,16 +174,6 @@ export class BubbleGroup {
 
     this.updateAvatarClassNames(message);
 
-    // this.avatarLoadPromise = Promise.all([
-    //   avatarLoadPromise,
-    //   peerId && peerId.isUser() ? this.chat.managers.appUsersManager.getUser(peerId.toUserId()) : undefined
-    // ]).then(([result, user]) => {
-    //   if(user?.pFlags?.premium) {
-    //     avatar.classList.add('is-premium', 'tgico-star');
-    //   }
-
-    //   return result;
-    // });
     this.avatarLoadPromise = this.avatar.readyThumbPromise;
 
     this.avatarContainer.append(this.avatar.node);
@@ -247,38 +229,26 @@ export class BubbleGroup {
       return;
     }
 
-    // const elements = Array.from(this.container.children);
-    // if(this.offset) elements.splice(0, this.offset);
-
-    // const length = elements.length;
-    // if(!length) {
-    //   return;
-    // }
-
     const first = items[length - 1].bubble;
 
     this.updateAvatarClassNames();
 
     if(items.length === 1) {
       first.classList.add('is-group-first', 'is-group-last');
-      // this.setClipIfNeeded(first);
       return;
     } else {
       first.classList.remove('is-group-last');
       first.classList.add('is-group-first');
-      // this.setClipIfNeeded(first, true);
     }
 
     for(let i = 1, _length = length - 1; i < _length; ++i) {
       const bubble = items[i].bubble;
       bubble.classList.remove('is-group-last', 'is-group-first');
-      // this.setClipIfNeeded(bubble, true);
     }
 
     const last = items[0].bubble;
     last.classList.remove('is-group-first');
     last.classList.add('is-group-last');
-    // this.setClipIfNeeded(last);
   }
 
   insertItem(item: GroupItem) {
@@ -308,7 +278,7 @@ export class BubbleGroup {
   }
 
   mount(updateClassNames?: boolean) {
-    if(!this.groups.groups.includes(this) || !this.items.length) { // group can be already removed
+    if(!this.groups.groups.includes(this) || !this.items.length) {
       debugger;
 
       if(this.mounted) {
@@ -356,7 +326,6 @@ export class BubbleGroup {
     }
 
     const dateContainer = this.dateContainer = this.chat.bubbles.getDateContainerByTimestamp(this.dateTimestamp / 1000);
-    // const idx = this.groups.indexOf(group);
     const dateGroups = this.groups.groups.filter((_group) => _group.dateTimestamp === this.dateTimestamp);
     const dateGroupsLength = dateGroups.length;
     const idx = dateGroups.indexOf(this);
@@ -369,7 +338,6 @@ export class BubbleGroup {
 
   onItemUnmount() {
     if(!this.mounted) {
-      // * emptied before it was ever mounted: it has left the list for good all the same (removeItem)
       if(!this.items.length) this.middlewareHelper.destroy();
       return;
     }
@@ -380,8 +348,7 @@ export class BubbleGroup {
       this.dateContainer = undefined;
       this.chat.bubbles.deleteEmptyDateGroups();
       this.mounted = false;
-      // * destroyed, not cleaned: an empty group has left the list for good (removeItem, and nothing puts a bubble
-      // * into it again), and what it owns - its avatar's root - goes now rather than when the chat is left
+      // Destroy empty groups so their avatar roots are released without waiting for the chat to close.
       this.middlewareHelper.destroy();
       this.groups?.updateGroupsClassNames();
     } else {
@@ -389,21 +356,6 @@ export class BubbleGroup {
     }
   }
 }
-
-// class BubbleGroupItem implements GroupItem {
-//   bubble: HTMLElement;
-//   fromId: PeerId;
-//   mid: number;
-//   timestamp: number;
-//   dateTimestamp: number;
-//   mounted: boolean;
-//   single: boolean;
-//   group: BubbleGroup;
-
-//   constructor(details: GroupItem) {
-//     Object.assign(this, details);
-//   }
-// }
 
 export default class BubbleGroups {
   public itemsArr: Array<GroupItem> = []; // descend sorted
@@ -441,7 +393,7 @@ export default class BubbleGroups {
 
   removeAndUnmountBubble(bubble: HTMLElement, deferredGroups?: Set<BubbleGroup>) {
     const item = this.getItemByBubble(bubble);
-    if(!item) { // * can be a placeholder
+    if(!item) {
       const parentElement = bubble.parentElement;
       if(parentElement) {
         if(parentElement.classList.contains('bubbles-group')) {
@@ -478,7 +430,6 @@ export default class BubbleGroups {
       this.f(nextSibling.group.items);
       group.onItemUnmount();
       modifiedGroups.add(previousSibling.group);
-      // the items of the group taken apart do not all have to fit the previous one
       for(const group of this.groupUngrouped()) {
         modifiedGroups.add(group);
       }
@@ -494,8 +445,6 @@ export default class BubbleGroups {
   }
 
   mountUnmountGroups(groups: BubbleGroup[]) {
-    // groups.sort((a, b) => (b.lastItem?.mid ?? 0) - (a.lastItem?.mid ?? 0));
-
     const [toMount, toUnmount] = partition(groups, (group) => !!group.items.length);
     toUnmount.forEach((group) => {
       group.onItemUnmount();
@@ -513,9 +462,6 @@ export default class BubbleGroups {
     updateChatThreadSeparators(this.itemsArr, this.chat);
   }
 
-  /**
-   * Makes the reply markup of the last message bubble visible
-   */
   private addContinueLastTopicReplyMarkup() {
     if(!this.chat.isBotforum) return;
 
@@ -558,13 +504,7 @@ export default class BubbleGroups {
     return this.groups[0];
   }
 
-  /**
-   * Gives an item its message's new identity (a send the server confirmed, a streamed draft made final) in
-   * place, as long as the item still belongs where it stands: between the same neighbours, in the same group
-   * and date. Otherwise it changes nothing and returns false, and the bubble has to be regrouped
-   * (`ChatBubbles.repositionMessageBubble`): re-sorting the item in one array here would leave its group, the
-   * group's place among the groups and the DOM behind.
-   */
+  /** In-place new identity for an item (a send confirmed, a draft made final) while it still belongs where it stands (same neighbours, group and date); else it changes nothing and returns false, and the bubble must be regrouped (`ChatBubbles.repositionMessageBubble`): re-sorting here would leave its group and the DOM behind */
   changeBubbleMessage(bubble: HTMLElement, message: GroupItem['message']) {
     const item = this.getItemByBubble(bubble);
     if(!item) {
@@ -591,7 +531,7 @@ export default class BubbleGroups {
     if(
       !group ||
       changed.dateTimestamp !== item.dateTimestamp ||
-      changed.fromId !== item.fromId // the group's avatar is the sender's
+      !this.isSameSender(changed, item)
     ) {
       return false;
     }
@@ -619,7 +559,6 @@ export default class BubbleGroups {
       return false;
     }
 
-    // neighbours share a group exactly when they can be grouped (`groupUngrouped`)
     const siblings = this.getSiblingsAtIndex(this.itemsArr.indexOf(item), this.itemsArr);
     return siblings.every((sibling) => {
       return !sibling || (sibling.group === group) === this.canItemsBeGrouped(changed, sibling);
@@ -639,6 +578,14 @@ export default class BubbleGroups {
     }
 
     this.changeItemBubble(item, to);
+  }
+
+  /** Forwards from accounts that hide themselves have no id: they are one sender under one name only (tdesktop compares the hidden senders) */
+  private isSameSender(item1: GroupItem, item2: GroupItem) {
+    return item1.fromId === item2.fromId && (
+      item1.fromId !== NULL_PEER_ID ||
+      getFwdFromName((item1.message as Message.message).fwd_from) === getFwdFromName((item2.message as Message.message).fwd_from)
+    );
   }
 
   canItemsBeGrouped(item1: GroupItem, item2: GroupItem) {
@@ -666,8 +613,7 @@ export default class BubbleGroups {
     ) return false;
 
     const isOut1 = this.chat.isOutMessage(item1.message);
-    return item2.fromId === item1.fromId &&
-      // * keep guest-chat messages from different visitors in separate groups (own avatar + "for <visitor>")
+    return this.isSameSender(item1, item2) &&
       getGuestChatViaFromId(item1.message) === getGuestChatViaFromId(item2.message) &&
       item1.dateTimestamp === item2.dateTimestamp &&
       // welcome messages are read in one go whenever they were written (Android and desktop)
@@ -686,10 +632,6 @@ export default class BubbleGroups {
   getSiblingsAtIndex(itemIndex: number, items: GroupItem[]) {
     return [items[itemIndex - 1], items[itemIndex + 1]] as const;
   }
-
-  // findGroupSiblingInSiblings(item: GroupItem, siblings: ReturnType<BubbleGroups['getSiblingsAtIndex']>) {
-  //   return siblings.find((sibling) => sibling && this.canItemsBeGrouped(item, sibling));
-  // }
 
   findGroupSiblingInItems(item: GroupItem, items: GroupItem[], index = items.indexOf(item), length = items.length) {
     const previousItem = items[index - 1];
@@ -737,7 +679,6 @@ export default class BubbleGroups {
       this.reverse,
       this.compareGroups
     );
-    // this.updateGroupsClassNames();
     return idx;
   }
 
@@ -789,7 +730,6 @@ export default class BubbleGroups {
       groupMid: this.generateGroupMid(message, dateTimestamp),
       fromId: this.getMessageFromId(message),
       bubble,
-      // timestamp: this.chat.type === 'scheduled' ? +`${(timestamp * 1000 - dateTimestamp) / 1000}.${mid}` : timestamp,
       timestamp,
       dateTimestamp,
       mounted: false,
@@ -816,12 +756,7 @@ export default class BubbleGroups {
     return position ?? mid;
   }
 
-  /**
-   * Where a send still on its way goes when its bubble comes in after an earlier send has taken its server id
-   * (`ChatBubbles.changedMids`): behind that one, where `raiseLaterSends` would have put it had the bubble been
-   * in by then. Sends follow so fast that this is common: a bubble rendered at its temporary id above the
-   * earlier one, then moved, made the chat jump.
-   */
+  /** A send still on its way goes behind an earlier send that took its server id (`ChatBubbles.changedMids`), where `raiseLaterSends` would have put it: a bubble rendered at its temporary id and then moved made the chat jump */
   private getLateSendPosition(mid: number) {
     let sentPosition: number;
     for(const [tempMid, sentMid] of this.chat.bubbles.changedMids) {
@@ -833,14 +768,10 @@ export default class BubbleGroups {
     return sentPosition === undefined ? undefined : sentPosition + BEHIND_SENT;
   }
 
-  /**
-   * Where an ephemeral message dated `date` goes: right after the newest message dated no later, or right
-   * before the oldest one rendered when they are all later. The place is kept once the bubble is in, so
-   * history that comes later is ordered around it as it arrives, the way desktop appends it.
-   */
+  /** Right after the newest message dated no later, or right before the oldest rendered when all are later. Kept once the bubble is in, so history that comes later is ordered around it, as desktop appends it */
   private getEphemeralPosition(date: number) {
     let oldest: GroupItem;
-    for(const item of this.itemsArr) { // newest first
+    for(const item of this.itemsArr) {
       const key = item.timelineKey;
       if(key.ephemeral) {
         continue;
@@ -856,11 +787,7 @@ export default class BubbleGroups {
     return oldest ? oldest.timelineKey.position - 0.5 : 0;
   }
 
-  /**
-   * A send took its server id, `position`. The sends made after it get higher ones, so the ones still on their
-   * way move behind it now rather than stay above it at their temporary ids — the screen keeps the order
-   * they were sent in. Returns the items to move.
-   */
+  /** A send took its server id, `position`: the sends still on their way move behind it. Returns the items to move */
   raiseLaterSends(sent: BubbleTimelineKey, position: number) {
     if(!this.compareItems) {
       return [];
@@ -868,7 +795,7 @@ export default class BubbleGroups {
 
     const later = this.itemsArr.filter(({timelineKey: key}) => {
       return key.pending && key.mid > sent.mid && key.position < position;
-    }).reverse(); // in the order they stand
+    }).reverse();
 
     for(const item of later) {
       this.positions.set(item.timelineKey.mid, position + BEHIND_SENT);
@@ -877,11 +804,7 @@ export default class BubbleGroups {
     return later;
   }
 
-  /**
-   * The ephemeral messages filed right after an item that moved from `from` to `to` keep following it while
-   * it is dated no later than they are, `date` (a bot's answer stays under the command it answers). Returns
-   * the items to move.
-   */
+  /** Ephemeral messages filed right after an item that moved from `from` to `to` follow it while dated no later than `date` (a bot's answer stays under its command). Returns the items to move */
   takeEphemeralFollowers(from: number, to: number, date: number) {
     if(!this.compareItems) {
       return [];
@@ -907,8 +830,6 @@ export default class BubbleGroups {
       return;
     }
 
-    // will refresh group
-    // if(previousGroup === nextGroup) {
     const items = previousGroup.items;
     const index = items.indexOf(previousSibling) + 1;
     const length = items.length;
@@ -917,19 +838,13 @@ export default class BubbleGroups {
     }
 
     const modifiedGroups: BubbleGroup[] = [previousGroup];
-    // if(previousGroup !== nextGroup && nextGroup) {
-    //   modifiedGroups.push(nextGroup);
-    // }
-
     this.f(items, index, length);
     return modifiedGroups;
-    // }
   }
 
   prepareForGrouping(bubble: HTMLElement, message: MyMessage | AdminLog, reverse: boolean) {
     const foundItem = this.getItemByBubble(bubble);
     if(foundItem) { // should happen only on edit
-      // debugger;
       return;
     }
 
@@ -941,7 +856,6 @@ export default class BubbleGroups {
     const items = this.itemsArr;
     const length = items.length;
     const modifiedGroups: Set<BubbleGroup> = new Set();
-    // for(let i = length - 1; i >= 0; --i) {
     for(let i = 0; i < length; ++i) {
       const item = items[i];
       if(item.group) {
@@ -952,7 +866,6 @@ export default class BubbleGroups {
       const siblings = this.getSiblingsAtIndex(i, items);
       const siblingGroupedItem = this.findGroupSiblingInItems(item, items, i, length);
 
-      // const foundItem = this.findGroupSiblingInSiblings(item, siblings);
       const foundItem = siblingGroupedItem;
       const group = foundItem?.group ?? (hadGroup = false, new BubbleGroup(this.chat, this, item.dateTimestamp));
 
@@ -970,103 +883,10 @@ export default class BubbleGroups {
     return modifiedGroups;
   }
 
-  // addBubble(bubble: HTMLElement, message: MyMessage, unmountIfFound?: boolean) {
-  //   const oldItem = this.getItemByBubble(bubble);
-  //   if(unmountIfFound) { // updating position
-  //     this.removeAndUnmountBubble(bubble);
-  //   } else if(oldItem) { // editing
-  //     const group = oldItem.group;
-  //     this.changeItemBubble(oldItem, bubble);
-  //     oldItem.mounted = false;
-
-  //     return {item: oldItem, group};
-  //   }
-
-  //   const item = this.createItem(bubble, message);
-
-  //   const foundItem = this.findSameGroupItem(item, this.itemsArr);
-
-  //   const group = foundItem?.group ?? new BubbleGroup(this.chat, this, item.dateTimestamp);
-  //   this.addItemToGroup(item, group);
-
-  //   return {item, group};
-  // }
-
-  /* setClipIfNeeded(bubble: HTMLDivElement, remove = false) {
-    //console.log('setClipIfNeeded', bubble, remove);
-    const className = bubble.className;
-    if(className.includes('is-message-empty') && (className.includes('photo') || className.includes('video'))) {
-      let container = bubble.querySelector('.bubble__media-container') as SVGSVGElement;
-      //console.log('setClipIfNeeded', bubble, remove, container);
-      if(!container) return;
-
-      try {
-        Array.from(container.children).forEach((object) => {
-          if(object instanceof SVGDefsElement) return;
-
-          if(remove) {
-            object.removeAttributeNS(null, 'clip-path');
-          } else {
-            let clipId = container.dataset.clipId;
-            let path = container.firstElementChild.firstElementChild.lastElementChild as SVGPathElement;
-            let width = +object.getAttributeNS(null, 'width');
-            let height = +object.getAttributeNS(null, 'height');
-            let isOut = className.includes('is-out');
-            let isReply = className.includes('is-reply');
-            let d = '';
-
-            //console.log('setClipIfNeeded', object, width, height, isOut);
-
-            let tr: number, tl: number;
-            if(className.includes('forwarded') || isReply) {
-              tr = tl = 0;
-            } else if(isOut) {
-              tr = className.includes('is-group-first') ? 12 : 6;
-              tl = 12;
-            } else {
-              tr = 12;
-              tl = className.includes('is-group-first') ? 12 : 6;
-            }
-
-            if(isOut) {
-              d = generatePathData(0, 0, width - 9, height, tl, tr, 0, 12);
-            } else {
-              d = generatePathData(9, 0, width - 9, height, tl, tr, 12, 0);
-            }
-
-            path.setAttributeNS(null, 'd', d);
-            object.setAttributeNS(null, 'clip-path', 'url(#' + clipId + ')');
-          }
-        });
-      } catch(err) {}
-    }
-  } */
-
-  // updateGroupByMessageId(mid: number) {
-  //   const item = this.itemsArr.find((g) => g.mid === mid);
-  //   if(item) {
-  //     item.group.updateGroup();
-  //   }
-  // }
-
   cleanup() {
     this.itemsArr = [];
     this.groups = [];
     this.itemsMap.clear();
     this.positions.clear();
   }
-
-  // findIncorrentPositions() {
-  //   var bubbles = Array.from(this.chat.bubbles.chatInner.querySelectorAll('.bubbles-group .bubble')).reverse();
-  //   var items = this.itemsArr;
-  //   for(var i = 0, length = items.length; i < length; ++i) {
-  //     const item = items[i];
-  //     const foundBubble = bubbles[i];
-  //     if(item.bubble !== foundBubble) {
-  //       console.log('incorrect position', i, item, foundBubble);
-  //       // debugger;
-  //       // break;
-  //     }
-  //   }
-  // }
 }

@@ -7,21 +7,22 @@ import {InputState} from '@components/inputField';
 import PasswordInputField from '@components/passwordInputField';
 import showPeerPopup, {PopupPeerOptions} from '@components/popups/peer';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import retryWithFreshSrp from '@appManagers/utils/account/retryWithFreshSrp';
 
 export async function passwordPopup<Result>(options: Omit<PopupPeerOptions, 'inputField'> & {
   button?: Omit<PopupPeerOptions['buttons'][0], 'callback'>;
   callback: (inputCheckPassword: InputCheckPasswordSRP) => Promise<Result>;
-  /** a wrong password shakes the field */
   shakeOnWrongPassword?: boolean;
-  /** a failure that is not about the password closes the prompt and rejects with it, for the caller to tell */
   rejectOtherErrors?: boolean;
-  /** the password was removed meanwhile: `callback` is tried once more, with none */
   retryWithoutPassword?: boolean;
 }) {
   let state = await rootScope.managers.passwordManager.getState();
 
   const passwordInputField = new PasswordInputField({
-    labelText: state.hint ?? '',
+    // * named by the password's hint, as text (an emoji drawn as a picture leaves a label no text, which hides it), or
+    // * as a password when it has none
+    label: state.hint ? undefined : 'LoginPassword',
+    labelText: state.hint || undefined,
     onRawInput: () => {
       passwordInputField.setState(InputState.Neutral);
     }
@@ -37,16 +38,11 @@ export async function passwordPopup<Result>(options: Omit<PopupPeerOptions, 'inp
       const managers = bindManagersToSession(rootScope.managers);
       buttonOptions.element.disabled = true
       try {
-        const attempt = async() => options.callback(await managers.passwordManager.getInputCheckPassword(passwordInputField.value, state));
-        let result: Result;
-        try {
-          result = await attempt();
-        } catch(err) {
-          // * the check was made for a state another request used up meanwhile: once more, for a fresh one
-          if((err as ApiError)?.type !== 'SRP_ID_INVALID') throw err;
-          state = await managers.passwordManager.getState();
-          result = await attempt();
-        }
+        const result = await retryWithFreshSrp(
+          state,
+          async(passwordState) => options.callback(await managers.passwordManager.getInputCheckPassword(passwordInputField.value, passwordState)),
+          async() => state = await managers.passwordManager.getState()
+        );
 
         deferred.resolve(result);
         resolved = true;

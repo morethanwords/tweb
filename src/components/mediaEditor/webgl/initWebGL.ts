@@ -55,6 +55,7 @@ export async function initWebGL({gl, mediaSrc, mediaType, videoTime, waitToSeek,
       uTranslation: gl.getUniformLocation(shaderProgram, 'uTranslation'),
       uScale: gl.getUniformLocation(shaderProgram, 'uScale'),
       uImageSize: gl.getUniformLocation(shaderProgram, 'uImageSize'),
+      uOnWhite: gl.getUniformLocation(shaderProgram, 'uOnWhite'),
       ...(Object.fromEntries(
         adjustmentsConfig.map(({uniform}) => [uniform, gl.getUniformLocation(shaderProgram, uniform)])
       ) as Record<AdjustmentsConfig[number]['uniform'], WebGLUniformLocation>)

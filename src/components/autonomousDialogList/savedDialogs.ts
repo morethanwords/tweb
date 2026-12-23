@@ -10,14 +10,6 @@ export class AutonomousSavedDialogList extends AutonomousDialogListBase<SavedDia
   constructor({appDialogsManager}: BaseConstructorArgs) {
     super({appDialogsManager});
 
-    // this.listenerSetter.add(rootScope)('dialog_flush', ({dialog}) => {
-    //   if(!dialog) {
-    //     return;
-    //   }
-
-    //   this.updateDialog(dialog);
-    // });
-
     this.listenerSetter.add(rootScope)('dialogs_multiupdate', (dialogs) => {
       let hasAnyUpdate = false;
       for(const [peerId, {saved}] of dialogs) {
@@ -37,7 +29,7 @@ export class AutonomousSavedDialogList extends AutonomousDialogListBase<SavedDia
         return;
       }
 
-      this.deleteDialogByKey(this.getDialogKey(dialog));
+      this.dropDialog(this.getDialogKey(dialog));
       this.onAnyUpdate?.();
     });
   }

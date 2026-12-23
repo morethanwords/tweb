@@ -1,8 +1,3 @@
-/**
- * A transcription arrives in pieces: the server answers `pending` first and fills the text in later
- * updates, and it reports failure by answering with no text and nothing more coming. The row folds
- * every one of those updates through `reduceTranscribed`, so the transition table lives here.
- */
 
 import {vi} from 'vitest';
 import {reduceTranscribed, TranscriptionState} from '@components/audioTranscription';
@@ -42,7 +37,6 @@ describe('audio transcription state', () => {
 
   test('no text and nothing more coming is a failure', () => {
     expect(fold(IDLE, {text: ''}).error).toBe(true);
-    // ...whereas no text with more to come is just the server still working
     expect(fold(IDLE, {text: '', pending: true}).error).toBe(false);
   });
 

@@ -31,10 +31,7 @@ export function getRichTextFlatText(text: RichText): string {
   }
 }
 
-/**
- * What a reply asks for of its quote: a quote of a rich message (`rich`, `@lib/richQuote`) goes by itself, its
- * fragments and where it starts — with a text beside it the server takes it for a quote of a text
- */
+/** What a reply asks for of its quote: a quote of a rich message (`rich`) goes by itself, with its fragments and where it starts; with a text beside it the server takes it for a quote of a text */
 export function getInputReplyQuote(quote: MessageSendingParams['replyToQuote']) {
   return quote.rich ? {
     quote_rich: quote.rich,
@@ -47,9 +44,7 @@ export function getInputReplyQuote(quote: MessageSendingParams['replyToQuote']) 
 }
 
 export function richMessageToPage(richMessage: RichMessage): Page.page {
-  // A streamed draft is rendered from every revision the sender pushes, so this runs on
-  // partial data far more often than on a finished message. Reading through `pFlags` blindly
-  // turns one unexpected revision into a throw inside `renderMessage`, which loses the bubble.
+  // a streamed draft is rendered from every revision the sender pushes, so this runs on partial data far more often than on a finished message: reading `pFlags` blindly turns one unexpected revision into a throw inside `renderMessage` that loses the bubble
   const pFlags = richMessage.pFlags || {};
   return {
     _: 'page',
@@ -73,12 +68,10 @@ export function flattenRichMessageSummary(richMessage?: RichMessage): Summary {
   return flattenRichMessage(richMessage, true);
 }
 
-/** Real rich-message text only, without UI fallback labels such as Photo or Unsupported. */
 export function flattenRichMessageContent(richMessage?: RichMessage): Summary {
   return flattenRichMessage(richMessage, false);
 }
 
-// A preview cut to a length is getRichMessagePreview's (wrappers/richMessagePreview).
 function flattenRichMessage(richMessage: RichMessage, includeFallbacks: boolean): Summary {
   const summary = emptySummary();
   if(richMessage) appendBlocks(summary, richMessage.blocks || [], '', includeFallbacks);
@@ -92,7 +85,6 @@ export function flattenRichMessageSummaryText(richMessage?: RichMessage) {
 // a revision of a rich message is never changed in place, so its answer can be kept
 const spoilersCache: WeakMap<RichMessage, boolean> = new WeakMap();
 
-/** Whether a rich message hides any of its text behind a spoiler. */
 export function hasRichMessageSpoilers(richMessage?: RichMessage) {
   if(!richMessage) return false;
   let hasSpoilers = spoilersCache.get(richMessage);
@@ -104,16 +96,11 @@ export function hasRichMessageSpoilers(richMessage?: RichMessage) {
   return hasSpoilers;
 }
 
-/**
- * Whether a rich message is as wide as a message gets, the way tdesktop lays one out: text takes the
- * width of its longest line, but a table (stretched over the width), a row of buttons, details, a
- * pullquote and media take all of it, and a quote or a list as much as what is inside. So a message
- * with one of them keeps its width whatever its text is - a bot editing it in place does not resize it.
- */
 export function isRichMessageFullWidth(blocks: PageBlock[]): boolean {
   return blocks.some(isFullWidthBlock);
 }
 
+// Follow tdesktop's full-width block layout so editing the text leaves a bubble with these blocks at the same width.
 function isFullWidthBlock(block: PageBlock): boolean {
   switch(block._) {
     case 'pageBlockTitle':
@@ -148,21 +135,12 @@ function isFullWidthBlock(block: PageBlock): boolean {
   }
 }
 
-/**
- * The blocks of a rich message that meet its bubble's edges, by their index among the top-level blocks
- * (an anchor draws nothing, so it is passed over), -1 for none: a photo, a video, a slideshow, a collage
- * or a map — a cover's too — at the top or the bottom is cut by the bubble's corners there (at the bottom,
- * with no caption under it, the message's time is drawn over it, as over a photo), a paragraph
- * or a heading at the top starts where a message's own text does, and a paragraph with text at the end
- * takes the message's time on its last line, as tdesktop lays one out (a heading, a list, a quote, code
- * or a caption does not).
- */
+/** The blocks of a rich message that meet its bubble's edges, by index among the top-level blocks (an anchor draws nothing, so it is passed over), -1 for none, as tdesktop lays them out: media at the top or bottom is cut by the bubble's corners (at the bottom with no caption, the time is drawn over it); a paragraph or heading at the top starts where a message's text does; a paragraph with text at the end takes the time on its last line (a heading, list, quote, code or caption does not) */
 export type RichMessageBubbleEdges = {
   firstMedia: number,
   firstText: number,
   lastMedia: number,
   lastParagraph: number,
-  // what that paragraph reads: the time goes by its direction
   lastParagraphText?: string
 };
 
@@ -184,7 +162,6 @@ export function getRichMessageBubbleEdges(blocks: PageBlock[]): RichMessageBubbl
   else if(firstBlock._ === 'pageBlockParagraph' || isHeadingBlock(firstBlock)) edges.firstText = first;
 
   if(isEdgeMediaBlock(lastBlock)) {
-    // * its caption is drawn under it
     if(isPageCaptionEmpty((unwrapPageBlockCover(lastBlock) as PageBlock.pageBlockPhoto).caption)) {
       edges.lastMedia = last;
     }
@@ -199,10 +176,7 @@ export function getRichMessageBubbleEdges(blocks: PageBlock[]): RichMessageBubbl
   return edges;
 }
 
-/**
- * What a cover presents: a cover only presents its block, and a cover's cover the same one (tdesktop appends
- * the cover's block in its place). Any other block is itself
- */
+/** What a cover presents: its block, and a cover's cover the same one (tdesktop appends the cover's block in its place). Any other block is itself */
 export function unwrapPageBlockCover(block: PageBlock): PageBlock {
   while(block?._ === 'pageBlockCover') block = block.cover;
   return block;
@@ -212,7 +186,6 @@ export function isRichTextEmpty(text: RichText) {
   return text._ === 'textEmpty' || (text._ === 'textPlain' && !text.text.trim());
 }
 
-// * whether a caption draws nothing: no text and no credit
 export function isPageCaptionEmpty(caption: PageCaption) {
   return !caption || (isRichTextEmpty(caption.text) && isRichTextEmpty(caption.credit));
 }
@@ -249,10 +222,6 @@ function isHeadingBlock(block: PageBlock): boolean {
   }
 }
 
-/**
- * A file or an audio of a rich message: one document drawn as the document row a message's own
- * file or audio is, with its caption under it — never in a collage or a slideshow.
- */
 export type DocumentRowBlock = PageBlock.pageBlockAudio | PageBlock.pageBlockDocument;
 
 export function isDocumentRowBlock(block: PageBlock | undefined): block is DocumentRowBlock {
@@ -264,8 +233,7 @@ export function getDocumentRowBlockId(block: DocumentRowBlock) {
 }
 
 /** The number an ordered list shows for its item, the one it carries or the one its place gives. */
-// A list's marker is a number or a few letters. A summary repeats the markers of the lists a line
-// stands in before it, so one the size of a message would be repeated for each of its lines.
+// a list's marker is a number or a few letters; a summary repeats the markers of the lists a line stands in, so one the size of a message would be repeated for each line
 const MAX_LIST_MARKER_LENGTH = 16;
 
 /** `value`: the number counted for the item (`orderedListValues`), when its place alone does not give it */
@@ -448,12 +416,9 @@ function appendRichTextLine(summary: Summary, richText: RichText, prefix = '') {
   appendTextWithEntitiesLine(summary, wrapSummaryRichText(richText), prefix);
 }
 
-// wrapTelegramRichText carries inline math (`textMath`) as an opaque `\x02<base64>\x02` marker for the
-// IV's Temml renderer. Summaries are plain text, so decode markers back to the raw LaTeX source and
-// shift any following entities by the length delta so their offsets stay aligned.
+// wrapTelegramRichText carries inline math (`textMath`) as an opaque `\x02<base64>\x02` marker for the IV's Temml renderer: summaries are plain text, so decode markers back to the LaTeX source and shift the following entities by the length delta
 export function wrapSummaryRichText(richText: RichText): TextWithEntities {
   const textWithEntities = wrapTelegramRichText(richText);
-  // a summary is text: an inline button is only its label there
   textWithEntities.entities = textWithEntities.entities?.filter((entity) => entity._ !== 'messageEntityRichButton');
   const {text} = textWithEntities;
   if(!text.includes('\x02')) {
@@ -472,12 +437,10 @@ export function wrapSummaryRichText(richText: RichText): TextWithEntities {
   }
   out += text.slice(last);
 
-  // * the sum of the deltas of the formulas up to each, so an entity finds its own in the sorted ones
   let totalDelta = 0;
   const shiftFroms = shifts.map((shift) => shift.from);
   const deltasUpTo = shifts.map((shift) => totalDelta += shift.delta);
   const shiftOffset = (offset: number) => {
-    // offsets are whole numbers: the shifts at or before one are those before the next
     const count = lowerBound(0, shiftFroms.length - 1, offset + 1, (index) => shiftFroms[index]);
     return offset + (count ? deltasUpTo[count - 1] : 0);
   };
@@ -554,13 +517,7 @@ function joinTexts(texts: TextWithEntities[], separator: string): Summary {
 const PLAIN_MESSAGE_DIVIDER = '——————————';
 const PLAIN_MESSAGE_TABLE_CELL_SEPARATOR = '  |  ';
 
-/**
- * A rich message as a plain one, for a sender who may not post rich text. What a plain message
- * carries stays — bold, links, code, a quote with its author; a heading turns bold and a formula
- * code, a list and a table are written out as text, and a picture leaves its caption. Android's
- * conversion (RichMessageConvert) does the same. Entities only a rich message carries (a highlight,
- * an index) are left for the receiving field to drop.
- */
+/** A rich message as a plain one, for a sender who may not post rich text (as Android's RichMessageConvert does): what a plain message carries stays, a heading turns bold, a formula code, a list and a table are written out as text, a picture leaves its caption. Entities only a rich message carries are left for the receiving field to drop */
 export function richMessageToPlainMessage(richMessage: RichMessage): Summary {
   const plain = joinTexts(plainMessageBlocks(richMessage.blocks || []), '\n');
   sortEntities(plain.entities);
@@ -604,7 +561,6 @@ function plainMessageBlock(block: PageBlock, depth: number): Summary | undefined
       return joinTexts(nonEmpty([wrapSummaryRichText(block.title), ...plainMessageBlocks(block.blocks, depth)]), '\n');
     case 'pageBlockList':
     case 'pageBlockOrderedList': {
-      // * the numbers the list is drawn with, an item's own value counted on from
       const values = block._ === 'pageBlockOrderedList' ?
         [...orderedListValues(block.items.length, block.start, !!block.pFlags.reversed, (index) => block.items[index].value)] :
         [];

@@ -59,12 +59,6 @@ const isAttached = (value: string) => isMark(value) ||
   isEmojiModifier(value) ||
   isEmojiTag(value);
 
-/**
- * A compact fallback for runtimes without `Intl.Segmenter`. `Array.from`
- * keeps surrogate pairs intact; the remaining rules cover the clusters that
- * occur most often in message text: combining marks, emoji modifiers,
- * regional-indicator pairs, emoji tags and chained ZWJ sequences.
- */
 function splitGraphemesFallbackPlain(text: string): string[] {
   const points = Array.from(text);
   const result: string[] = [];
@@ -123,42 +117,30 @@ export function splitGraphemesFallback(text: string): string[] {
 
 const MATH_MARKER_PAYLOAD_RE = /^[A-Za-z0-9+/=]$/;
 
-/**
- * Index of the grapheme opening an unterminated inline-math marker, or -1.
- *
- * `splitMathMarkers` groups only COMPLETE markers, so while one is still streaming its
- * opening sentinel and payload sit in the array as separate single-character tokens. The
- * append fast paths below rescan the final cluster, which cannot reach back to that
- * sentinel — so without this the finished marker never coalesces and reveals as raw base64.
- */
+/** Index of the grapheme opening an unterminated inline-math marker, or -1: `splitMathMarkers` groups only complete markers, so a streaming one sits as separate tokens that the append fast paths cannot reach back to - without this the finished marker never coalesces and reveals as raw base64 */
 function getPendingMathMarkerIndex(length: number, getGrapheme: (index: number) => string) {
   for(let index = length - 1; index >= 0; --index) {
     const grapheme = getGrapheme(index);
-    // A complete marker is one multi-character token, so it stops the walk like any
-    // other non-payload grapheme.
     if(grapheme === STX) return index;
     if(!MATH_MARKER_PAYLOAD_RE.test(grapheme)) return -1;
   }
   return -1;
 }
 
-/** Only a closing sentinel inside the appended text can complete a pending marker. */
 function appendCanCompleteMathMarker(previousText: string, text: string) {
   return text.indexOf(STX, previousText.length) !== -1;
 }
 
-function splitGraphemesPlain(text: string): string[] {
+export function splitGraphemesPlain(text: string): string[] {
   if(!text) return [];
   if(!segmenter) return splitGraphemesFallbackPlain(text);
   return Array.from(segmenter.segment(text), ({segment}) => segment);
 }
 
-/** Complete inline-math markers are one reveal token, never visible as raw base64. */
 export function splitGraphemes(text: string): string[] {
   return splitMathMarkers(text, splitGraphemesPlain);
 }
 
-/** Sorted UTF-16 indices of every grapheme boundary, including both ends. */
 export function getGraphemeOffsets(text: string): number[] {
   const offsets = [0];
   let offset = 0;
@@ -169,11 +151,7 @@ export function getGraphemeOffsets(text: string): number[] {
   return offsets;
 }
 
-/**
- * Re-segments only the previous tail cluster when text is appended. A new
- * code point can change the final cluster (ZWJ, combining mark, RI, CRLF), but
- * cannot affect a completed cluster before it.
- */
+/** Re-segments only the previous tail cluster on append: a new code point can change the final cluster (ZWJ, combining mark, RI, CRLF) but not a completed one */
 export function updateGraphemes(
   previousText: string,
   previousGraphemes: string[],
@@ -213,7 +191,6 @@ export function updateGraphemes(
   return previousGraphemes;
 }
 
-/** Incremental counterpart of `getGraphemeOffsets` for append-only updates. */
 export function updateGraphemeOffsets(
   previousText: string,
   previousOffsets: number[],
@@ -241,7 +218,6 @@ export function updateGraphemeOffsets(
   return previousOffsets;
 }
 
-/** Smallest grapheme boundary greater than or equal to `offset`. */
 export function snapGraphemeOffsetUp(offsets: readonly number[], offset: number): number {
   let low = 0;
   let high = offsets.length - 1;
@@ -253,7 +229,6 @@ export function snapGraphemeOffsetUp(offsets: readonly number[], offset: number)
   return offsets[low];
 }
 
-/** Largest grapheme boundary less than or equal to `offset`. */
 export function snapGraphemeOffsetDown(offsets: readonly number[], offset: number): number {
   let low = 0;
   let high = offsets.length - 1;

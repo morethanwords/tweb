@@ -182,9 +182,7 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
           return;
         }
 
-        // * reading a rejected resource throws, which would abort this effect before it
-        // * ever sets the data - the previous query's results would stay on screen with no
-        // * spinner and no error, making every following query look like it never ran
+        // reading a rejected resource throws, which would abort this effect before it sets the data: stale results would stay with no spinner and no error
         setLoadedData(() => useData.error === undefined ? useData() : undefined);
       });
 
@@ -201,7 +199,6 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
         onValue: setQuery,
         onFocusChange: setFocused,
         onGroup: this.groupFetcher ? setGroup : undefined,
-        // categoryColor: this.textColor
         categoryColor: 'primary-text-color'
       });
     }, searchContainer);
@@ -224,11 +221,7 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
     styles
   }: {
     stickerSet?: StickerSet,
-    /**
-     * Overrides the key the category is filed under. The group's own set needs one of these:
-     * keyed by the set id it would fight for the slot with the same set installed by the user,
-     * and with the events (install / delete / reorder) that address installed sets by id.
-     */
+    /** Overrides the key the category is filed under: keyed by the set id, the group's own set would fight the same set installed by the user, and the events that address installed sets by id. */
     id?: string,
     title?: HTMLElement | DocumentFragment,
     isLocal?: boolean,
@@ -254,8 +247,6 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
           const element = this.emoticonsDropdown.getElement();
           const propertyWidth = element.style.getPropertyValue('--width');
           width = propertyWidth ? parseInt(propertyWidth) : element.offsetWidth;
-          // const esgWidth = customProperties.getPropertyAsSize('esg-width');
-          // width = esgWidth === undefined ? windowSize.width : esgWidth;
         }
 
         return {width: width - styles.padding, height};
@@ -332,7 +323,6 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
     }
 
     category.mounted = visible;
-    // category.elements.container.classList.toggle('hide', !visible);
   }
 
   protected createLocalCategory({
@@ -446,12 +436,7 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
     this.disposeSearch?.();
   }
 
-  /**
-   * Holds an event back until the panel is off screen. The check is `isDisplayed` rather than
-   * `isActive`: sending closes the dropdown, which drops the `active` class right away while
-   * the panel keeps fading out for another animation frame or two — an update landing in that
-   * window would be seen rearranging the panel, which is exactly what postponing avoids.
-   */
+  /** Held until the panel is off screen, by `isDisplayed` rather than `isActive`: sending drops `active` at once while the panel keeps fading out. */
   protected postponedEvent = <K>(cb: (...args: K[]) => void) => {
     return (...args: K[]) => {
       if(this.emoticonsDropdown?.isDisplayed()) {
@@ -459,6 +444,30 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
       } else {
         cb(...args);
       }
+    };
+  };
+
+  /** Of the events held back only the last shows, in its own place among the others (earlier or later would reorder it against them); nothing shows if the last value is shown already, or it would take back what changed after it. */
+  protected postponedLatestEvent = <T>(cb: (value: T) => void) => {
+    let latest: T, isShown = true, lastHeld = 0;
+    const show = () => {
+      isShown = true;
+      cb(latest);
+    };
+    return (value: T, postpone: boolean) => {
+      latest = value;
+      isShown = false;
+      if(!postpone) {
+        show();
+        return;
+      }
+
+      const held = ++lastHeld;
+      this.postponedEvent(() => {
+        if(held === lastHeld && !isShown) {
+          show();
+        }
+      })();
     };
   };
 
@@ -479,7 +488,7 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
     const type: IgnoreMouseOutType = 'menu';
     this.emoticonsDropdown && createStickersContextMenu({
       listenTo: this.content,
-      chatInput: this.emoticonsDropdown.chatInput,
+      getChatInput: () => this.emoticonsDropdown.chatInput,
       verifyRecent,
       isEmojis: !!getTextColor,
       isGif,
@@ -498,8 +507,6 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
   protected get animationGroup() {
     return this.emoticonsDropdown?.animationGroup || EMOTICONSSTICKERGROUP;
   }
-
-  // * common methods for tabs
 
   public renderStickerSetThumb({set, menuTabPadding, middleware, textColor}: {
     set: StickerSet.stickerSet,

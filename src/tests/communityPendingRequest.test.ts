@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   toastNew: vi.fn()
 }));
 
-vi.mock('@components/toast', () => mocks);
+vi.mock('@components/toast', async(importOriginal) => ({...await importOriginal<typeof import('@components/toast')>(), ...mocks}));
 
 import {
   default as createCommunityPendingRequestActions

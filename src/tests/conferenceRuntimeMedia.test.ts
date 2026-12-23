@@ -13,6 +13,7 @@ import GroupCallInstance from '@lib/calls/groupCallInstance';
 import CallInstanceBase from '@lib/calls/callInstanceBase';
 import rootScope from '@lib/rootScope';
 import deferred from './helpers/deferred';
+import {makeSender, makeStream} from '@/tests/helpers/callMedia';
 
 class FakeTrack extends EventTarget {
   public enabled = true;
@@ -27,15 +28,6 @@ class FakeTrack extends EventTarget {
     this.readyState = 'ended';
   });
 }
-
-function makeStream(track = new FakeTrack()) {
-  return {
-    getTracks: () => [track],
-    getVideoTracks: () => track.kind === 'video' ? [track] : [],
-    getAudioTracks: () => track.kind === 'audio' ? [track] : []
-  } as unknown as MediaStream;
-}
-
 
 const PRESENTATION_CALL = {
   _: 'inputGroupCall',
@@ -199,12 +191,8 @@ describe('GroupCallInstance runtime media transactions', () => {
     const start = instance.startScreenSharing();
     await vi.waitFor(() => expect(mediaMocks.getScreenStream).toHaveBeenCalledTimes(1));
 
-    // Recovery tears the call down while the picker is still open. Its cleanup
-    // must not queue behind getDisplayMedia: the transport is already closed,
-    // so waiting on the user's dialog left a dead call until it was dismissed.
     await expect(instance.hangUp(false, false, true)).resolves.toBeUndefined();
 
-    // The abandoned acquisition is released once the user finally acts.
     acquisition.resolve(makeStream(track));
     await expect(start).rejects.toThrow(/cancelled before media became ready/);
     expect(track.stop).toHaveBeenCalledTimes(1);
@@ -224,20 +212,14 @@ describe('GroupCallInstance runtime media transactions', () => {
     const unmute = instance.changeUserMuted(0 as PeerId, false);
     await vi.waitFor(() => expect(managers.appGroupCallsManager.editParticipant).toHaveBeenCalledTimes(1));
 
-    // A stale self row computed before the server accepted the unmute lands
-    // mid-RPC and replaces the cached row.
     instance.onParticipantUpdate({
       ...instance.participant,
       pFlags: {self: true, muted: true, can_self_unmute: true}
     });
     resolveEdit!();
     await unmute;
-    // The newest row wins for now — an admin mute racing the unmute must stay
-    // fail-closed…
     expect(track.enabled).toBe(false);
 
-    // …but the accepted unmute stays armed: the next consistent self row opens
-    // capture instead of leaving a server-unmuted user transmitting silence.
     instance.onParticipantUpdate({
       ...instance.participant,
       pFlags: {self: true, can_self_unmute: true}
@@ -265,7 +247,6 @@ describe('GroupCallInstance runtime media transactions', () => {
     resolveEdit!();
     await unmute;
 
-    // A much later unmuted row must not surprise-open the microphone.
     const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => Date.now() + 60000);
     try {
       instance.onParticipantUpdate({
@@ -369,6 +350,117 @@ describe('GroupCallInstance runtime media transactions', () => {
     expect(managers.appGroupCallsManager.leaveGroupCallPresentation).toHaveBeenCalledWith(PRESENTATION_CALL);
   });
 
+  describe('a capture made already (a 1-on-1\'s screen going on in the conference)', () => {
+    function mockPresentation(instance: GroupCallInstance, negotiate = vi.fn(async() => {})) {
+      const presentation = {
+        joinAccepted: true,
+        acceptedCallInput: PRESENTATION_CALL,
+        streamManager: {inputStream: undefined as MediaStream},
+        connection: new EventTarget(),
+        createPeerConnection: vi.fn(() => presentation.connection),
+        createDescription: vi.fn(),
+        addInputVideoStream: vi.fn(async(stream: MediaStream) => {
+          presentation.streamManager.inputStream = stream;
+        }),
+        negotiate,
+        closeConnectionAndStream: vi.fn()
+      } as any;
+      vi.spyOn(instance, 'createConnectionInstance').mockImplementation(() => {
+        (instance.connections as any).presentation = presentation;
+        return presentation;
+      });
+      return presentation;
+    }
+
+    it('shares it through the presentation\'s own path, without asking the browser', async() => {
+      const {instance} = makeReadyInstance();
+      instances.push(instance);
+      const track = new FakeTrack();
+      const stream = makeStream(track);
+      const presentation = mockPresentation(instance);
+
+      await instance.startScreenSharing(stream);
+
+      expect(mediaMocks.getScreenStream).not.toHaveBeenCalled();
+      expect(presentation.addInputVideoStream).toHaveBeenCalledWith(stream);
+      expect(instance.isSharingScreen).toBe(true);
+      expect(instance.screenCaptureStream).toBe(stream);
+      expect(track.stop).not.toHaveBeenCalled();
+    });
+
+    it('stops it when the conference cannot share yet', async() => {
+      const {instance} = makeReadyInstance();
+      instances.push(instance);
+      instance.joined = false;
+      const track = new FakeTrack();
+
+      await expect(instance.startScreenSharing(makeStream(track))).rejects.toThrow(/not ready/);
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(mediaMocks.getScreenStream).not.toHaveBeenCalled();
+    });
+
+    it('stops it when a share the user started is under way, which wins', async() => {
+      const {instance} = makeReadyInstance();
+      instances.push(instance);
+      const acquisition = deferred<MediaStream>();
+      mediaMocks.getScreenStream.mockReturnValue(acquisition.promise);
+      const own = instance.startScreenSharing();
+      const track = new FakeTrack();
+
+      expect(instance.startScreenSharing(makeStream(track))).toBe(own);
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      instance.stopScreenSharing();
+      acquisition.resolve(makeStream(new FakeTrack()));
+      await own.catch(() => {});
+    });
+
+    it('stops it and rolls the presentation back when its join fails', async() => {
+      const {instance, managers} = makeReadyInstance();
+      instances.push(instance);
+      const track = new FakeTrack();
+      const failure = new Error('presentation join failed');
+      mockPresentation(instance, vi.fn(async() => {
+        throw failure;
+      }));
+
+      await expect(instance.startScreenSharing(makeStream(track))).rejects.toBe(failure);
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(instance.isSharingScreen).toBe(false);
+      expect(managers.appGroupCallsManager.leaveGroupCallPresentation).toHaveBeenCalledWith(PRESENTATION_CALL);
+      expect(mediaMocks.getScreenStream).not.toHaveBeenCalled();
+    });
+  });
+
+  it('announces a screen press with the state it asks for, and the browser\'s "Stop sharing" as a stop', async() => {
+    const {instance} = makeReadyInstance();
+    instances.push(instance);
+    const seen: Array<[string, boolean]> = [];
+    instance.addEventListener('userMediaAction', (kind: string, target: boolean) => seen.push([kind, target]));
+    const track = new FakeTrack();
+    mediaMocks.getScreenStream.mockResolvedValue(makeStream(track));
+    const presentation = {
+      joinAccepted: false,
+      streamManager: {inputStream: undefined as MediaStream},
+      connection: new EventTarget(),
+      createPeerConnection: vi.fn(() => presentation.connection),
+      createDescription: vi.fn(),
+      addInputVideoStream: vi.fn(async() => {}),
+      negotiate: vi.fn(async() => {}),
+      closeConnectionAndStream: vi.fn()
+    } as any;
+    vi.spyOn(instance, 'createConnectionInstance').mockImplementation(() => {
+      (instance.connections as any).presentation = presentation;
+      return presentation;
+    });
+
+    await instance.toggleScreenSharing();
+    expect(seen).toEqual([['screen', true]]);
+
+    track.dispatchEvent(new Event('ended'));
+    expect(seen).toEqual([['screen', true], ['screen', false]]);
+    expect(instance.isSharingScreen).toBe(false);
+  });
+
   it('compensates an initial screen join accepted after stop detached the connection', async() => {
     const {instance, managers} = makeReadyInstance();
     instances.push(instance);
@@ -453,9 +545,6 @@ describe('GroupCallInstance runtime media transactions', () => {
   });
 
   describe('presentation across a main-connection rejoin', () => {
-    // The presentation is joined onto our participant; a main rejoin replaces
-    // that participant. Like tdesktop checkNextJoinAction, the presentation is
-    // rebuilt only after the main join — never concurrently with it.
     function makePresentation(instance: GroupCallInstance) {
       const track = new FakeTrack();
       const streamManager = {
@@ -520,7 +609,6 @@ describe('GroupCallInstance runtime media transactions', () => {
       await vi.waitFor(() => expect(replacements).toHaveLength(1));
       instance.beginMainRejoin();
       const finished = instance.finishMainRejoin(true);
-      // The early join may have landed on the participant the rejoin replaced.
       negotiations[0].resolve();
       await early;
       await vi.waitFor(() => expect(replacements).toHaveLength(2));
@@ -539,10 +627,8 @@ describe('GroupCallInstance runtime media transactions', () => {
       await vi.waitFor(() => expect(replacements).toHaveLength(1));
       instance.beginMainRejoin();
       negotiations[0].reject(new Error('GROUPCALL_JOIN_MISSING'));
-      // Deferred to the rebuild after the main join, not a failure.
       await expect(early).resolves.toBeUndefined();
 
-      // Not torn down: same capture, same presentation slot, no leave.
       expect(track.stop).not.toHaveBeenCalled();
       expect(replacements[0].closeConnection).toHaveBeenCalledTimes(1);
       expect(replacements[0].closeConnectionAndStream).not.toHaveBeenCalled();
@@ -566,7 +652,6 @@ describe('GroupCallInstance runtime media transactions', () => {
       await instance.finishMainRejoin(false);
       expect(replacements).toHaveLength(0);
 
-      // Self-recovery works again once no rejoin is in flight.
       void instance.recoverPresentationConnection(previous);
       await vi.waitFor(() => expect(replacements).toHaveLength(1));
     });
@@ -762,6 +847,22 @@ describe('GroupCallInstance runtime media transactions', () => {
     expect(track.enabled).toBe(true);
   });
 
+  it('announces a microphone press once: when made, not again when a queued one is carried out', async() => {
+    const {instance} = makeReadyInstance();
+    instances.push(instance);
+    const seen: string[] = [];
+    instance.addEventListener('userMediaAction', (kind: string) => seen.push(kind));
+
+    instance.announceUserMediaAction('microphone', true);
+    expect(seen).toEqual(['microphone']);
+
+    await instance.toggleMuted(true).catch(() => {});
+    expect(seen).toEqual(['microphone']);
+
+    await instance.toggleMuted().catch(() => {});
+    expect(seen).toEqual(['microphone', 'microphone']);
+  });
+
   it('unmutes disabled capture when the cached participant row already says unmuted', async() => {
     const {instance, managers, main} = makeReadyInstance();
     instances.push(instance);
@@ -796,12 +897,7 @@ describe('GroupCallInstance runtime media transactions', () => {
     (main.streamManager as any).replaceInputAudio = vi.fn((stream: MediaStream) => {
       currentTrack = stream.getAudioTracks()[0] as unknown as FakeTrack;
     });
-    const sender = {
-      track: oldTrack as unknown as MediaStreamTrack,
-      replaceTrack: vi.fn(async(track: MediaStreamTrack) => {
-        sender.track = track;
-      })
-    };
+    const sender = makeSender(oldTrack as unknown as MediaStreamTrack);
     main.connection.getSenders = () => [sender as unknown as RTCRtpSender];
     mediaMocks.getStream.mockResolvedValue(makeStream(newTrack));
 
@@ -840,12 +936,7 @@ describe('GroupCallInstance runtime media transactions', () => {
     (main.streamManager as any).replaceInputAudio = vi.fn((stream: MediaStream) => {
       currentTrack = stream.getAudioTracks()[0] as unknown as FakeTrack;
     });
-    const sender = {
-      track: oldTrack as unknown as MediaStreamTrack,
-      replaceTrack: vi.fn(async(track: MediaStreamTrack) => {
-        sender.track = track;
-      })
-    };
+    const sender = makeSender(oldTrack as unknown as MediaStreamTrack);
     main.connection.getSenders = () => [sender as unknown as RTCRtpSender];
     mediaMocks.getStream.mockResolvedValue(makeStream(newTrack));
 
@@ -1123,8 +1214,6 @@ describe('GroupCallInstance runtime media transactions', () => {
     const stopVideoSharing = vi.spyOn(instance, 'stopVideoSharing')
     .mockRejectedValueOnce(new Error('temporary stopped-state publish failure'))
     .mockImplementation(async() => {
-      // A stale retry reaching this branch would stop media that the user
-      // started after the newer unmute row.
       newerMediaLive = false;
     });
     const hangUp = vi.spyOn(instance, 'hangUp').mockResolvedValue();
@@ -1363,7 +1452,6 @@ describe('GroupCallInstance runtime media transactions', () => {
     const track = new FakeTrack();
     mediaMocks.getScreenStream.mockResolvedValue(makeStream(track));
 
-    // The rest of the presentation setup is not under test here.
     await instance.startScreenSharing().catch(() => {});
 
     expect(mediaMocks.getScreenStream).toHaveBeenCalledTimes(1);

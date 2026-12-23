@@ -33,6 +33,8 @@ export type PendingPaidReaction = {
   setSendTime: Setter<number>,
   sendTimeout: number,
   abortController: AbortController,
+  reservationId?: string,
+  sendAsPeerId?: PeerId
 };
 
 const PENDING_PAID_REACTIONS: Map<string, PendingPaidReaction> = new Map();
@@ -43,9 +45,6 @@ export function getPendingPaidReactionKey(message: ReactionsContext) {
   return message.peerId + '_' + message.mid;
 }
 
-// Cache of "may this peer's posts show a paid (star) reaction" so we don't make a
-// worker round-trip per bubble. Resolves to a boolean once known; cleared when the
-// peer's full info changes (an admin may toggle paid reactions on/off).
 const PAID_REACTION_AVAILABLE: Map<PeerId, MaybePromise<boolean>> = new Map();
 
 function getPaidReactionAvailable(managers: ReadingManagers, peerId: PeerId): MaybePromise<boolean> {
@@ -92,7 +91,7 @@ hotListen(import.meta.hot, rootScope, 'saved_tags', ({savedPeerId, tags}) => {
 
 export default class ReactionsElement extends HTMLElement {
   public static create() {
-    // the registered class: after a hot update this module's class is a copy, which the element registry does not know
+    // HMR can recreate this class while the element registry still holds the original constructor.
     return new (customElements.get(TAG_NAME) as typeof ReactionsElement)();
   }
 
@@ -282,8 +281,6 @@ export default class ReactionsElement extends HTMLElement {
 
     const available = getPaidReactionAvailable(this.managers, this.context.peerId);
     if(available instanceof Promise) {
-      // Availability isn't known yet — re-render once it resolves (if still mounted).
-      // Swallow rejections (e.g. CHANNEL_PRIVATE): a failed lookup just means no button.
       available.then((value) => {
         if(value && this.middleware?.()) {
           this.render();
@@ -301,15 +298,8 @@ export default class ReactionsElement extends HTMLElement {
     this.classList.toggle('has-no-reactions', !hasReactions);
     if(!hasReactions && !this.sorted.length) return;
 
-    // const availableReactionsResult = this.managers.appReactionsManager.getAvailableReactions();
-    // callbackify(availableReactionsResult, () => {
     let counts = hasReactions ? (
       reactions.results
-        // availableReactionsResult instanceof Promise ?
-        //   reactions.results :
-        //   reactions.results.filter((reactionCount) => {
-        //     return this.managers.appReactionsManager.isReactionActive(reactionCount.reaction);
-        //   })
       ) : [];
 
     // Like the official clients: on channel/group posts that already have reactions
@@ -318,14 +308,6 @@ export default class ReactionsElement extends HTMLElement {
     if(this.shouldAddEmptyPaidReaction(counts)) {
       counts = [{_: 'reactionCount', reaction: {_: 'reactionPaid'}, count: 0}, ...counts];
     }
-
-    // counts = counts.filter((count) => count.reaction._ !== 'reactionPaid');
-
-    // if(this.context.peerId.isUser()) {
-    //   counts.sort((a, b) => (b.count - a.count) || ((b.chosen_order ?? 0) - (a.chosen_order ?? 0)));
-    // } else {
-    // counts.sort((a, b) => (b.count - a.count) || ((a.chosen_order ?? 0) - (b.chosen_order ?? 0)));
-    // }
 
     forEachReverse(this.sorted, (reactionElement, idx, arr) => {
       const reaction = reactionElement.reactionCount.reaction;
@@ -346,7 +328,6 @@ export default class ReactionsElement extends HTMLElement {
       totalReactions < REACTIONS_DISPLAY_COUNTER_AT[this.type];
     const customEmojiElements: ReturnType<ReactionElement['render']>[] = new Array(counts.length);
     let paidReactionElement: ReactionElement, pendingPaidReaction: PendingPaidReaction;
-    // the reactions it did not show before
     const created: Set<ReactionElement> = new Set();
     this.sorted = counts.map((reactionCount, idx, arr) => {
       let reactionElement: ReactionElement = this.sorted.find((reactionElement) => reactionsEqual(reactionElement.reactionCount.reaction, reactionCount.reaction));
@@ -492,7 +473,6 @@ export default class ReactionsElement extends HTMLElement {
       key: this.key,
       reaction: element.reactionCount.reaction,
       target: element.stickerContainer,
-      // one it showed before shows on as the flight lands on it (ReactionsLayoutInBubble's drawImage)
       hide: created.has(element) ? () => this.hideSticker(element) : undefined
     });
     flight?.landed.then(() => {
@@ -524,21 +504,17 @@ export default class ReactionsElement extends HTMLElement {
 
   private async handleChangedResults(changedResults: ReactionCount[], waitPromise?: Promise<any>, withDelay?: boolean) {
     await getHeavyAnimationPromise();
-    // ! temp
     const isShown = () => this.context.peerId === hotReloadGuard.appImManager.chat.peerId;
     const getElement = (reactionCount: ReactionCount) => this.sorted.find((reactionElement) => {
       return reactionsEqual(reactionElement.reactionCount.reaction, reactionCount.reaction);
     });
 
-    // one flown to plays as its flight comes near and lands: it loads meanwhile, and takes its place as it starts
     const flown = changedResults.filter((reactionCount) => getElement(reactionCount)?.flight);
     if(isShown()) flown.forEach((reactionCount) => {
       const element = getElement(reactionCount);
       element.fireAroundAnimation(element.flight.hit, element.flight.landed);
     });
 
-    // the others play as they are chosen, loading meanwhile, and keep to their reaction while the bubble is shown
-    // changing around it (`waitPromise`); one read plays a moment after it stands where it ends
     if(!isShown()) return;
     const playPromise = withDelay ? Promise.resolve(waitPromise).then(() => pause(150)) : undefined;
     changedResults.forEach((reactionCount) => {
@@ -553,5 +529,4 @@ if(!customElements.get(TAG_NAME)) {
   customElements.define(TAG_NAME, ReactionsElement);
 }
 
-// a method edited here takes effect on the reactions on screen, without a reload (see @helpers/hotRegistry)
 if(import.meta.hot) import.meta.hot.accept();

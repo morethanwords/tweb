@@ -17,6 +17,7 @@ import wrapStickerSetThumb from '@components/wrappers/stickerSetThumb';
 import ReactionStickerPreview from '@components/reactionStickerPreview';
 import {useAppSettings} from '@stores/appSettings';
 import {getStickerSetInputById} from '@lib/appManagers/utils/stickers/getStickerSetInput';
+import getStickerSetType from '@lib/appManagers/utils/stickers/getStickerSetType';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {IconTsx} from '@components/iconTsx';
@@ -35,8 +36,6 @@ const StickersAndEmoji: Component = () => {
       tab.managers.appEmojiManager.getCustomEmojiDocument(reaction.document_id);
   });
 
-  // * the row to the archive stands only while there is something in it, as in Android; a failed
-  // * answer leaves it out rather than failing the tab
   const [archivedCount, {refetch: refetchArchivedCount}] = createResource(() => {
     return tab.managers.appStickersManager.getArchivedStickers(0, 0).then(({count}) => count, () => 0);
   });
@@ -229,18 +228,20 @@ const StickersAndEmoji: Component = () => {
       promises.push(promise);
 
       tab.listenerSetter.add(rootScope)('stickers_installed', (set) => {
+        if(getStickerSetType(set) !== 'stickers') {
+          return;
+        }
+
         if(!stickerSets[set.id]) {
           renderStickerSet(set, 'prepend');
         }
 
-        // * it may have come out of the archive
         if(archivedCount()) {
           refetchArchivedCount();
         }
       });
 
       tab.listenerSetter.add(rootScope)('stickers_deleted', (set) => {
-        // * archived by hand, or by the server to make room for a set just added
         if(set.pFlags.archived) {
           refetchArchivedCount();
         }

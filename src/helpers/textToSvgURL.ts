@@ -9,5 +9,4 @@ export default function textToSvgURL(text: string) {
     };
     reader.readAsDataURL(blob);
   });
-  // return URL.createObjectURL(blob);
 }

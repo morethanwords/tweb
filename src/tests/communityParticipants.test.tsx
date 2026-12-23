@@ -104,30 +104,11 @@ vi.mock('@lib/rootScope', () => ({
 }));
 
 import RemovedUsers from '@components/sidebarRight/tabs/removedUsers';
+import {makeBannedParticipant} from '@/tests/helpers/participants';
 
 const communityId = 10 as ChatId;
 const chatId = 11 as ChatId;
 const participantId = (20 as UserId).toPeerId(false);
-
-function makeBannedParticipant(
-  peerId = participantId
-): ChannelParticipant.channelParticipantBanned {
-  return {
-    _: 'channelParticipantBanned',
-    pFlags: {left: true},
-    peer: {
-      _: 'peerUser',
-      user_id: peerId.toUserId()
-    },
-    kicked_by: 1 as UserId,
-    date: 1,
-    banned_rights: {
-      _: 'chatBannedRights',
-      pFlags: {view_messages: true},
-      until_date: 0
-    }
-  };
-}
 
 function createSelector() {
   const list = document.createElement('div');
@@ -259,7 +240,7 @@ describe('shared RemovedUsers tab', () => {
   }
 
   it('uses the standard selector with server search and pagination', async() => {
-    const bannedParticipant = makeBannedParticipant();
+    const bannedParticipant = makeBannedParticipant(participantId);
     getParticipants.mockResolvedValue({
       _: 'channels.channelParticipants',
       count: 1,
@@ -313,7 +294,7 @@ describe('shared RemovedUsers tab', () => {
   });
 
   it('uses a single-select contact picker and syncs a new ban', async() => {
-    const bannedParticipant = makeBannedParticipant();
+    const bannedParticipant = makeBannedParticipant(participantId);
     getParticipant
     .mockRejectedValueOnce({type: 'COMMUNITY_ID_INVALID'})
     .mockResolvedValueOnce(bannedParticipant);
@@ -379,7 +360,7 @@ describe('shared RemovedUsers tab', () => {
   });
 
   it('unbans through the standard participant context menu adapter', async() => {
-    const participant = makeBannedParticipant();
+    const participant = makeBannedParticipant(participantId);
     mocks.selector.participants.set(participantId, participant);
     await mocks.selector.renderResultsFunc([participantId]);
     await renderTab();

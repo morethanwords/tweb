@@ -1,5 +1,3 @@
-// * Jolly Cobra's fastSmoothScroll slightly patched
-
 import {dispatchHeavyAnimationEvent} from '@hooks/useHeavyAnimationCheck';
 import {fastRafPromise} from '@helpers/schedulers';
 import {animateSingle, cancelAnimationByKey, createAnimationInstance, getAnimationInstance} from '@helpers/animation';
@@ -13,11 +11,8 @@ const MIN_JS_DURATION = 250;
 const MAX_JS_DURATION = 600;
 const LONG_TRANSITION_MAX_DISTANCE = 1500;
 const SHORT_TRANSITION_MAX_DISTANCE = 500;
-/** A scroll that follows its element (`follow`) stays with it after arriving until it holds still this long… */
 const FOLLOW_SETTLE_DURATION = 1000;
-/** …and no longer than this. */
 const FOLLOW_MAX_DURATION = 3000;
-/** What the person does that takes the scroll over from a scroll following its element. */
 const FOLLOW_INPUT_EVENTS = ['wheel', 'touchstart', 'pointerdown'] as const;
 
 export enum FocusDirection {
@@ -28,7 +23,6 @@ export enum FocusDirection {
 
 export type ScrollGetNormalSizeCallback = (options: {rect: DOMRect}) => number;
 export type ScrollGetElementPositionCallback = (options: {elementRect: DOMRect, containerRect: DOMRect, elementPosition: number}) => number;
-/** The part of the element a centred scroll is about: its offset from the element's start and its height. */
 export type ScrollFocus = {offset: number, height: number};
 export type ScrollStartCallbackDimensions = {
   scrollSize: number,
@@ -90,7 +84,6 @@ export default function fastSmoothScroll(options: ScrollOptions) {
   options.margin ??= 0;
   options.maxDistance ??= LONG_TRANSITION_MAX_DISTANCE;
   options.axis ??= 'y';
-  // return;
 
   if(!liteMode.isAvailable('motion') || options.forceDuration === 0) {
     options.forceDirection = FocusDirection.Static;
@@ -99,12 +92,6 @@ export default function fastSmoothScroll(options: ScrollOptions) {
   if(options.forceDirection === FocusDirection.Static) {
     options.forceDuration = 0;
     return scrollWithJs(options);
-    /* return Promise.resolve();
-
-    element.scrollIntoView({ block: position });
-
-    cancelAnimationByKey(container);
-    return Promise.resolve(); */
   }
 
   const promise = fastRafPromise().then(() => scrollWithJs(options));
@@ -130,13 +117,9 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
   const elementScrollSizeKey = axis === 'y' ? 'scrollHeight' : 'offsetWidth'; // can use offsetWidth for X, since it's almost same as scrollWidth
   const scrollPositionKey = axis === 'y' ? 'scrollTop' : 'scrollLeft';
 
-  // const { offsetTop: elementTop, offsetHeight: elementHeight } = element;
   const elementRect = element.getBoundingClientRect();
   const containerRect = container.getBoundingClientRect ? container.getBoundingClientRect() : document.body.getBoundingClientRect();
 
-  // const transformable = container.firstElementChild as HTMLElement;
-
-  // * what a centred scroll is about inside the element, measured once now: where it goes and what a `follow` keeps to
   const measureFocus = () => position === 'center' || position === 'nearest' ? options.getFocus?.() : undefined;
   const focus = measureFocus();
   const getPosition = (rect: DOMRect) => {
@@ -146,20 +129,10 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
   const elementPosition = getPosition(elementRect) + (focus?.offset ?? 0);
   const elementSize = focus ? focus.height : element[elementScrollSizeKey]; // margin is exclusive in DOMRect
 
-  /* const containerTrueSize = containerRect[sizeKey];
-  const containerNormalSize = getNormalSize ? getNormalSize({rect: containerRect}) : containerTrueSize;
-  const containerSize = containerNormalSize;
-  const containerSizeDifference = containerTrueSize - containerNormalSize; */
   const containerSize = getNormalSize ? getNormalSize({rect: containerRect}) : containerRect[sizeKey];
 
   let scrollPosition = container[scrollPositionKey] * sign;
   const scrollSize = container[scrollSizeKey];
-  /* const elementPosition = element.offsetTop;
-  const elementSize = element.offsetHeight;
-
-  const scrollPosition = container[scrollPositionKey];
-  const scrollSize = container[scrollSizeKey];
-  const containerSize = container.offsetHeight; */
 
   let path!: number;
 
@@ -168,9 +141,8 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
       path = elementPosition - margin;
       break;
     case 'end':
-      path = (elementRect[rectEndKey] /* + (elementSize - elementRect[sizeKey]) */ - containerRect[rectEndKey]) * sign + margin;
+      path = (elementRect[rectEndKey] - containerRect[rectEndKey]) * sign + margin;
       break;
-    // 'nearest' is not supported yet
     case 'nearest':
     case 'center':
       if(elementSize < containerSize) {
@@ -185,11 +157,9 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
       break;
   }
 
-  // where the element is aligned as asked, were the scroll free to go anywhere: what a scroll following it keeps to
   const alignedPosition = scrollPosition + path;
   const getMaxScrollPosition = () => container[scrollSizeKey] - containerSize;
   if(position === 'center' || position === 'nearest') {
-    // * check if the scroll is possible at all
     const maxScrollPosition = getMaxScrollPosition();
     if((path + scrollPosition) > maxScrollPosition) {
       path = Math.max(0, maxScrollPosition - scrollPosition);
@@ -198,10 +168,6 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
     }
   }
 
-  // where the scroll lands now (`follow`): where the element is aligned as asked, moved by as much as what it is aligned
-  // by has moved in the content since the scroll started — the edge it lands by, or (centred) the middle of the part the
-  // jump is about (`getFocus`) or of the element at the size it has now, and the start it falls back to once it no
-  // longer fits — within what can be scrolled now
   const following = options.follow && axis === 'y';
   const getAlignedOffset = (focus: ScrollFocus) => {
     const contentTop = container.getBoundingClientRect().top - container.scrollTop;
@@ -219,32 +185,15 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
     const start = fallback && fallback !== element && isInDOM(fallback) ? fallback.getBoundingClientRect().top : rect.top;
     return start - contentTop - margin;
   };
-  // * from the same measurement as where it goes
   const startOffset = following ? getAlignedOffset(focus) : 0;
   let drift = 0;
   const getFollowedPosition = () => {
     if(isInDOM(element)) drift = getAlignedOffset(measureFocus()) - startOffset;
     return clamp(alignedPosition + drift, 0, Math.max(0, getMaxScrollPosition()));
   };
-  /* switch (position) {
-    case 'start':
-      path = (elementPosition - margin) - scrollPosition;
-      break;
-    case 'end':
-      path = (elementPosition + elementSize + margin) - (scrollPosition + containerSize);
-      break;
-    // 'nearest' is not supported yet
-    case 'nearest':
-    case 'center':
-      path = elementSize < containerSize
-        ? (elementPosition + elementSize / 2) - (scrollPosition + containerSize / 2)
-        : (elementPosition - margin) - scrollPosition;
-      break;
-  } */
 
-  if(Math.abs(path/*  - (margin || 0) */) < 1) {
+  if(Math.abs(path) < 1) {
     cancelAnimationByKey(container);
-    // there already: it stays with the element all the same
     if(following) followAfterArrival(container, getFollowedPosition);
     return Promise.resolve();
   }
@@ -259,21 +208,8 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
         jumpToScrollPosition = scrollPosition += path + maxDistance;
         path = -maxDistance;
       }
-    }/*  else if(forceDirection === FocusDirection.Up) { // * not tested yet
-      container.scrollTop = offsetTop + container.scrollTop + maxDistance;
-    } else if(forceDirection === FocusDirection.Down) { // * not tested yet
-      container.scrollTop = Math.max(0, offsetTop + container.scrollTop - maxDistance);
-    } */
+    }
   }
-
-  // console.log('scrollWithJs: will scroll path:', path, element);
-
-  /* let existsTransform = 0;
-  const currentTransform = transformable.style.transform;
-  if(currentTransform) {
-    existsTransform = parseInt(currentTransform.match(/\((.+?), (.+?), .+\)/)[2]);
-    //path += existsTransform;
-  } */
 
   if(path < 0) {
     const remainingPath = -scrollPosition;
@@ -290,50 +226,8 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
   );
   const startAt = Date.now();
 
-  /* transformable.classList.add('no-transition');
-
-  const tickTransform = () => {
-    const t = duration ? Math.min((Date.now() - startAt) / duration, 1) : 1;
-    const currentPath = path * transition(t);
-
-    transformable.style.transform = `translate3d(0, ${-currentPath}px, 0)`;
-    container.dataset.translate = '' + -currentPath;
-
-    const willContinue = t < 1;
-    if(!willContinue) {
-      fastRaf(() => {
-        delete container.dataset.transform;
-        container.dataset.transform = '';
-        transformable.style.transform = '';
-        void transformable.offsetLeft; // reflow
-        transformable.classList.remove('no-transition');
-        void transformable.offsetLeft; // reflow
-        container[scrollPositionKey] = Math.round(target);
-      });
-    }
-
-    return willContinue;
-  };
-
-  return animateSingle(tickTransform, container); */
-
-  /* return new Promise((resolve) => {
-    fastRaf(() => {
-      transformable.style.transform = '';
-      transformable.style.transition = '';
-
-      setTimeout(resolve, duration);
-    });
-  });
-
-  const transformableHeight = transformable.scrollHeight;
-  //transformable.style.minHeight = `${transformableHeight}px`;
-  */
-
   const transition = transitionFunction ?? (absPath < SHORT_TRANSITION_MAX_DISTANCE ? shortTransition : longTransition);
   const getProgress = () => duration ? Math.min((Date.now() - startAt) / duration, 1) : 1;
-  // * where the last tick took the scroll to: the follower goes on from there, not from where the element is by the time
-  // * it starts (what moved it in between is its to catch up with)
   let destination: number;
   const tick = () => {
     if(jumpToScrollPosition !== undefined) {
@@ -357,24 +251,6 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
     return Promise.resolve();
   }
 
-  /* return new Promise((resolve) => {
-    setTimeout(resolve, duration);
-  }).then(() => {
-    transformable.classList.add('no-transition');
-    void transformable.offsetLeft; // reflow
-    transformable.style.transform = '';
-    transformable.style.transition = '';
-    void transformable.offsetLeft; // reflow
-    transformable.classList.remove('no-transition');
-    void transformable.offsetLeft; // reflow
-    fastRaf(() => {
-
-      container[scrollPositionKey] = Math.round(target);
-      //transformable.style.minHeight = ``;
-    });
-
-  }); */
-
   if(options.startCallback) {
     const distanceToEnd = scrollSize - Math.round(target + container[axis === 'y' ? 'offsetHeight' : 'offsetWidth']);
     options.startCallback({
@@ -392,6 +268,7 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
   const instance = createAnimationInstance(container);
   animateSingle(tick, container, instance);
   if(following) {
+    // Pass the last scroll tick's destination so the follower catches movement between the last tick and its own start.
     instance.deferred.then(() => {
       if(!instance.isCancelled) followAfterArrival(container, getFollowedPosition, destination);
     });
@@ -400,11 +277,6 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
   return instance.deferred;
 }
 
-/**
- * Keeps a scroll that has arrived with its element (`follow`) while the element still moves — a widget near it starting
- * as it comes into view — until it holds still for FOLLOW_SETTLE_DURATION, the person scrolls, or another scroll of the
- * container begins. `from`: where the scroll was taken to as it arrived (none: where the element is now).
- */
 function followAfterArrival(container: HTMLElement, getTarget: () => number, from = getTarget()) {
   const instance = createAnimationInstance(container);
   const arrivedAt = Date.now();

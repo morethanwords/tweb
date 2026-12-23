@@ -18,11 +18,16 @@ export default function showPaymentCardConfirmationPopup(options: {
 
   const passwordInputField = new PasswordInputField({labelText: passwordState.hint ?? ''});
 
+  // * the prompt can be closed while the password is checked, and closing it takes the payment back:
+  // * `onFinish` pays, so an answer that comes to a closed prompt must not reach it
+  let closed = false;
   const onPay = async() => {
     const managers = bindManagersToSession(rootScope.managers);
     try {
       const inputCheckPassword = await managers.passwordManager.getInputCheckPassword(passwordInputField.value, passwordState);
+      if(closed) return;
       const tmpPassword = await managers.passwordManager.getTmpPassword(inputCheckPassword, 60);
+      if(closed) return;
 
       options.onFinish?.(tmpPassword);
     } catch(err) {
@@ -52,6 +57,7 @@ export default function showPaymentCardConfirmationPopup(options: {
         closable
         show
         initialFocus={() => passwordInputField.input}
+        onClose={() => closed = true}
       >
         <PopupElement.Header>
           <PopupElement.CloseButton />

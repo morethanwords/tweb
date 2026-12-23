@@ -2,8 +2,12 @@ import type {Database} from '.';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import {MOUNT_CLASS_TO} from '@config/debug';
 
-export type AccountDatabase = Database<'session' | 'stickerSets' | 'users' | 'chats' | 'messages' | 'dialogs' | 'webapp' | 'widgets'>;
+export type AccountDatabase = Database<'session' | 'stickerSets' | 'users' | 'chats' | 'messages' | 'dialogs' | BotStoreName>;
 export type CommonDatabase = Database<'session' | 'localStorage'>;
+
+export const BOT_STORE_NAMES = ['webapp', 'widgets', 'transcriptions'] as const;
+export type BotStoreName = typeof BOT_STORE_NAMES[number];
+export const STORE_OWNER_KEY = 'owner';
 
 export const getOldDatabaseState = (): AccountDatabase => ({
   name: `tweb`,
@@ -38,7 +42,7 @@ export const getCommonDatabaseState = (): CommonDatabase => ({
       name: 'session'
     },
     {
-      name: 'localStorage', // not used (
+      name: 'localStorage',
       encryptedName: 'localStorage__encrypted'
     }
   ]
@@ -46,9 +50,9 @@ export const getCommonDatabaseState = (): CommonDatabase => ({
 
 export const getDatabaseState = (
   accountNumber: ActiveAccountNumber
-): Database<'session' | 'stickerSets' | 'users' | 'chats' | 'messages' | 'dialogs' | 'webapp' | 'widgets'> => ({
+): Database<'session' | 'stickerSets' | 'users' | 'chats' | 'messages' | 'dialogs' | 'webapp' | 'widgets' | 'transcriptions'> => ({
   name: `tweb-account-${accountNumber}`,
-  version: 10,
+  version: 11,
   stores: [
     {
       name: 'session',
@@ -81,6 +85,11 @@ export const getDatabaseState = (
     {
       name: 'widgets',
       encryptedName: 'widgets__encrypted'
+    },
+    {
+      name: 'transcriptions',
+      encryptedName: 'transcriptions__encrypted',
+      sharedEncrypted: true
     }
   ]
 });

@@ -110,16 +110,14 @@ export const getArchiveContextMenuButtons = (): ButtonMenuItemOptionsVerifiable[
 function createMarkAllAsReadHandler() {
   let isLoading = false;
 
+  // * out of the menu while the archive is being read: a second press would read every chat of it anew
   const markAllAsRead = async() => {
-    try {
-      isLoading = true;
-      rootScope.managers.dialogsStorage.markFolderAsRead(
-        FOLDER_ID_ARCHIVE,
-        true
-      );
-    } finally {
-      isLoading = false;
-    }
+    isLoading = true;
+    await rootScope.managers.dialogsStorage.markFolderAsRead(
+      FOLDER_ID_ARCHIVE,
+      true
+    ).catch(noop);
+    isLoading = false;
   };
 
   markAllAsRead.isLoading = () => isLoading;

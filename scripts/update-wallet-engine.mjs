@@ -1,11 +1,4 @@
 // Keeps the wallet engine (https://github.com/i582/wallet-engine) on its latest release.
-//
-// The engine is not published to npm: each GitHub release carries the web package as
-// ton-wallet-engine-<version>.tgz next to a .sha256 of it, and package.json depends on that
-// asset's URL. This script finds the newest release, checks the tarball against the published
-// checksum, re-points the dependency with `pnpm add` and makes sure the lockfile pinned the very
-// bytes it checked. It prints the release notes, since an engine release can break its API.
-//
 //   node scripts/update-wallet-engine.mjs              install the latest release if it is newer
 //   node scripts/update-wallet-engine.mjs --check      only report; exits 1 when an update is due
 //   node scripts/update-wallet-engine.mjs --tag v0.0.7 install that release (also to roll back)
@@ -48,7 +41,6 @@ async function request(url, accept) {
   return response;
 }
 
-/** The dependency in package.json that points at a release asset of the engine. */
 function currentDependency() {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   for(const field of ['dependencies', 'devDependencies']) {
@@ -65,7 +57,6 @@ function installedVersion(name) {
   } catch{}
 }
 
-/** The integrity pnpm recorded for a tarball URL. */
 function lockedIntegrity(url) {
   const lock = fs.readFileSync(path.join(root, 'pnpm-lock.yaml'), 'utf8');
   const line = lock.split('\n').find((line) => line.includes(`tarball: ${url}`));
@@ -109,7 +100,6 @@ if(!expected || expected.toLowerCase() !== actual) {
 }
 log(`${asset.name}: ${tarball.length} bytes, sha256 matches the release`);
 
-// what the install changes, kept to put back: a rejected engine never stays installed
 const manifests = ['package.json', 'pnpm-lock.yaml'].map((file) => [file, fs.readFileSync(path.join(root, file), 'utf8')]);
 function rollBack(message) {
   manifests.forEach(([file, text]) => fs.writeFileSync(path.join(root, file), text));

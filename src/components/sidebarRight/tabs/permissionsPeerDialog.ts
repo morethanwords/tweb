@@ -4,9 +4,7 @@ import type {User} from '@layer';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export default function appendPermissionsPeerDialog(options: {
-  /** The section's content element … */
   content: HTMLElement,
-  /** … and its title, which the peer row is placed above. */
   title: HTMLElement,
   userId: UserId,
   user: User.user,

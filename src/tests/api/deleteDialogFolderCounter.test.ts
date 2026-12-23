@@ -5,13 +5,6 @@ const ENABLED = process.env.TG_API_TEST === '1';
 const seedPath = process.env.TG_API_SEED;
 const describeOrSkip = ENABLED && seedPath ? describe : describe.skip;
 
-// Repro for: "deleting a dialog with unread messages doesn't update the folder counter".
-// The folder badge reads dialogsStorage.getFolderUnreadCount(filterId), a cached set of peer ids
-// maintained by modifyFolderUnreadCount. Dropping a dialog (delete chat / leave channel / the same
-// from another device) must remove it from that set, and so must archiving it.
-//
-// The bug was forum-only: modifyFolderUnreadCount recomputes a forum's aggregate unread from its
-// (still cached, still unread) topics and thus re-added the peer that was being removed.
 describeOrSkip('folder unread counter on dialog deletion', () => {
   let client: Awaited<ReturnType<typeof createTestClient>>;
 
@@ -31,7 +24,6 @@ describeOrSkip('folder unread counter on dialog deletion', () => {
   const makeFilters = () => {
     const filtersStorage: any = client.managers.filtersStorage;
 
-    // register the real folders as filters, the same way prependFilters does in a live session
     filtersStorage.saveDialogFilter(filtersStorage.localFilters[FOLDER_ID_ALL], false);
     filtersStorage.saveDialogFilter(filtersStorage.localFilters[FOLDER_ID_ARCHIVE], false);
 
@@ -181,6 +173,6 @@ describeOrSkip('folder unread counter on dialog deletion', () => {
     console.log('[forum/archived] folder0:', main, 'folder1:', archive);
 
     expect(archive.inPeerIds).toBe(true);
-    expect(main.inPeerIds).toBe(false); // was: stayed counted in "All chats" as well
+    expect(main.inPeerIds).toBe(false);
   });
 });

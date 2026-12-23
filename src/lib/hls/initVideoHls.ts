@@ -19,7 +19,6 @@ export async function initVideoHls({video, src, middleware}: InitVideoHlsParamet
     debug: DEBUG,
     startLevel: 0,
     testBandwidth: false,
-    // autoStartLoad: false
     backBufferLength: 30,
     maxBufferLength: 60,
     maxMaxBufferLength: 60,

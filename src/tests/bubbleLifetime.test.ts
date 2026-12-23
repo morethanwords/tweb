@@ -6,12 +6,6 @@ import {getMiddleware} from '@helpers/middleware';
 import {ChatType} from '@components/chat/chatType';
 import isCollected from '@/tests/helpers/collectGarbage';
 
-/**
- * What a chat keeps of the bubbles it took off, the rule written before the code: a bubble a slice or a deletion
- * took off the list, and a group left with no bubbles, are let go of at once - not when the chat is left, which
- * kept every bubble scrolled past in memory, its whole DOM with it, for as long as the chat stayed open.
- */
-
 // * jsdom's selector engines keep the node the last query of a selector ran on - a finished bubble's media query
 // * would hold it there, which a browser does not
 vi.mock('@helpers/dom/mediaPreviewAccessibility', () => ({default: () => {}}));
@@ -35,7 +29,6 @@ describe('a bubble taken off the list', () => {
   function setup() {
     const chatInner = document.createElement('div');
     document.body.append(chatInner);
-    // * the peer's generation: it lives as long as the chat shows this peer
     const peerMiddlewareHelper = getMiddleware();
     const chatInnerMiddlewareHelper = getMiddleware().get().create();
     cleanups.push(() => peerMiddlewareHelper.destroy());
@@ -81,7 +74,6 @@ describe('a bubble taken off the list', () => {
     let bubble = bubbles['10_100'];
     chatInner.append(bubble);
 
-    // * as a slice takes it off (deleteBubble)
     bubble.remove();
     delete bubbles['10_100'];
     bubble.middlewareHelper.destroy();
@@ -95,7 +87,6 @@ describe('a bubble taken off the list', () => {
   test('still has its work stopped when the chat is left', async() => {
     const {harness, bubbles, peerMiddlewareHelper} = setup();
     await harness.safeRenderMessage({message: message(100)});
-    // * never mounted, so nothing else ever takes it off
     const bubble = bubbles['10_100'];
     const stopped = vi.fn();
     bubble.middlewareHelper.get().onClean(stopped);
@@ -107,7 +98,6 @@ describe('a bubble taken off the list', () => {
 
 describe('a group left with no bubbles', () => {
   function setup() {
-    // * the peer's generation, whose child each group's middleware is
     const peerMiddlewareHelper = getMiddleware();
     cleanups.push(() => peerMiddlewareHelper.destroy());
     const container = document.createElement('div');
@@ -140,7 +130,6 @@ describe('a group left with no bubbles', () => {
     };
   }
 
-  // * what the group's avatar is: a Solid root disposed when the group's middleware is destroyed
   function rootOwnedBy(group: {middlewareHelper: ReturnType<typeof getMiddleware>}) {
     const disposed = vi.fn();
     createRoot((dispose) => {
@@ -163,7 +152,6 @@ describe('a group left with no bubbles', () => {
 
   test('settles its avatar wait when it goes before its avatar has loaded', async() => {
     const {groups, add} = setup();
-    // * as a batch does: the group and its avatar first, its mount once the avatar is there (processBatch)
     const {bubble, group} = add(1, false);
     const avatarLoaded = group.createAvatar(group.firstItem.message);
     let settled = false;

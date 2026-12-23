@@ -1,14 +1,11 @@
 import {makeOutgoingGradientPath, movePath, OutgoingGradientShape} from '@components/chat/outgoingGradientUnion';
 import {getRadii, Radii} from '@components/chat/bubbleShape';
 
-// * the outgoing tails as the stylesheet cuts them (`.bubble.is-out.is-group-last.can-have-tail .bubble-tail`)
 const TAIL_LTR = 'M8 19H2V2c.193 2.84.876 5.767 2.05 8.782.904 2.325 2.446 4.485 4.625 6.48A1 1 0 0 1 8 19z';
 const TAIL_RTL = 'M3 19h6V2c-.193 2.84-.876 5.767-2.05 8.782-.904 2.325-2.446 4.485-4.625 6.48A1 1 0 0 0 3 19z';
 
-// * the numbers of a path, in order
 const numbers = (path: string) => path.match(/[+-]?(?:\d*\.\d+|\d+\.?)/g).map(Number);
 const radii = (topLeft: number, topRight: number, bottomRight: number, bottomLeft: number): Radii => ({topLeft, topRight, bottomRight, bottomLeft});
-// * the way each piece of a path goes round
 const ways = (path: string) => path.split(/(?=M)/).map((piece) => movePath(piece, 0, 0).way);
 
 describe('the outgoing bubbles\' gradient cut out for a whole chat', () => {
@@ -16,7 +13,6 @@ describe('the outgoing bubbles\' gradient cut out for a whole chat', () => {
     const {path} = movePath(TAIL_LTR, 100, 50);
     expect(path.startsWith('M108 69H102V52c')).toBe(true);
     expect(path.endsWith('A1 1 0 0 1 108 69z')).toBe(true);
-    // * the curve's numbers are where they were
     expect(numbers(path).slice(4, 16)).toEqual(numbers(TAIL_LTR).slice(4, 16).map((value) => Math.round(value * 100) / 100));
   });
 
@@ -37,7 +33,6 @@ describe('the outgoing bubbles\' gradient cut out for a whole chat', () => {
       expect(rect).toBe(tail);
     }
 
-    // * and one with no tail the way of the clock
     expect(ways(makeOutgoingGradientPath([bubble]))).toEqual([1]);
   });
 
@@ -47,12 +42,10 @@ describe('the outgoing bubbles\' gradient cut out for a whole chat', () => {
   });
 
   test('a bubble too short for its corners has them as the browser draws them: smaller together', () => {
-    // * a line of a small text: shorter than its two big corners on a side
     const style = {borderTopLeftRadius: '15px', borderTopRightRadius: '6px', borderBottomRightRadius: '6px', borderBottomLeftRadius: '15px'} as CSSStyleDeclaration;
     const shape = {left: 0, top: 0, width: 120, height: 24, radii: getRadii(style, {width: 120, height: 24})};
     expect(shape.radii.topLeft + shape.radii.bottomLeft).toBeCloseTo(24);
     const path = makeOutgoingGradientPath([shape]);
-    // * its left side's arcs meet and do not cross: each ends where the other starts, at the middle
     expect(path).toContain('A12 12 0 0 1 0 12V12A12 12');
   });
 

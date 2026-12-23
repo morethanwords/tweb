@@ -73,7 +73,6 @@ describe('inbox read cursor', () => {
       const readMaxId = MESSAGE_ID_OFFSET + 40;
       const manager = makeManager({chat: {readMaxId, maxId: readMaxId}});
 
-      // what made every bubble of a read chat look unread (dice/effects replayed on each open)
       expect(manager.getReadMaxIdIfUnread(PEER_ID)).toBe(0);
       expect(manager.getInboxReadMaxId(PEER_ID)).toBe(readMaxId);
     });
@@ -114,7 +113,6 @@ describe('inbox read cursor', () => {
 
     it('reports an unknown cursor for a peer whose dialog has not been loaded', () => {
       const manager = makeManager({chat: {maxId: MESSAGE_ID_OFFSET + 40}});
-      // the renderer treats a non-number as "unknown" and keeps the message unread
       expect(manager.getInboxReadMaxId(PEER_ID) >= 0).toBe(false);
     });
   });
@@ -135,8 +133,6 @@ describe('inbox read cursor', () => {
       expect(isUnreadByReadCursor(0, mid)).toBe(true);
     });
 
-    // the read observer is the ONLY thing that marks a history as read, so an unknown
-    // cursor must never answer "read" — it would leave the chat unread forever
     it('stays conservative for an unknown cursor', () => {
       expect(isUnreadByReadCursor(undefined, mid)).toBe(true);
       expect(isUnreadByReadCursor(NaN, mid)).toBe(true);
@@ -147,7 +143,7 @@ describe('inbox read cursor', () => {
     const cursors = [
       undefined,
       0,
-      MESSAGE_ID_OFFSET, // a channel that has never been read (server id 0)
+      MESSAGE_ID_OFFSET,
       MESSAGE_ID_OFFSET + 5,
       MESSAGE_ID_OFFSET + 40,
       MESSAGE_ID_OFFSET + 100

@@ -14,25 +14,12 @@ export default function RangeStepsSelector<T = any>(props: {
   index?: number,
   indexByValue?: T,
   noFirstLast?: boolean,
-  // generateStep?: (value: T) => RangeStep<T>,
-  // generateSteps?: (values: T[]) => RangeStep<T>[],
   onValue?: (value: T) => void
 }) {
   const steps = createMemo<RangeStep<T>[]>(() => {
     if(props.steps) {
       return props.steps;
     }
-
-    // const values = props.values ?? [];
-    // if(!props.generateStep && !props.generateSteps) {
-    //   return [] as RangeStep<T>[];
-    // }
-
-    // if(props.generateSteps) {
-    //   return props.generateSteps(values);
-    // }
-
-    // return values.map((value) => props.generateStep!(value));
   });
 
   const maxIndex = createMemo(() => Math.max(steps().length - 1, 0));
@@ -88,7 +75,6 @@ export default function RangeStepsSelector<T = any>(props: {
                   'is-chosen': index() === currentIndex
                 }}
                 style={{
-                  // * from the inline start, as the track fills from there
                   'inset-inline-start': isLast ? undefined : left,
                   'inset-inline-end': isLast ? '0' : undefined
                 }}

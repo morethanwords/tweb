@@ -3,10 +3,6 @@ import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import type {Chat, ChatBannedRights, Update} from '@layer';
 import '@helpers/peerIdPolyfill';
 
-// A group's restrictions for its members (what they may send, whether they may set their own tag) come with
-// updateChatDefaultBannedRights. The worker changed its chat, but not the tabs' copy of it - which they read
-// synchronously, e.g. the members list deciding whether a tag opens its editor - nor the copy kept for the next start.
-
 const CHAT_ID = 5 as ChatId;
 
 function setup() {

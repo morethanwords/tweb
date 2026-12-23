@@ -9,7 +9,6 @@ const SELECTED = 'selected';
 const paragraph = (text: string): JSONContent => ({type: 'paragraph', content: [{type: 'text', text}]});
 const text = (value: string): JSONContent[] => [{type: 'text', text: value}];
 
-// Each context holds the word the selection covers.
 const CONTEXTS: Record<string, JSONContent> = {
   paragraph: paragraph(SELECTED),
   tableCell: {type: 'chatTableWrapper', content: [
@@ -53,10 +52,7 @@ const AVAILABLE: Record<Context, ChatInputFormatting[]> = {
   tableTitle: TEXT_ONLY,
   detailsSummary: TEXT_ONLY,
   pullquote: TEXT_ONLY,
-  // A code block holds plain text: no inline nodes, and a math dialog would
-  // put the formula on a line of its own outside it. It is a code block already.
   codeBlock: ALL.filter((type) => !TEXT_ONLY.includes(type) && type !== 'codeBlock'),
-  // Details, footer and pullquote convert top-level lines only.
   listItem: ALL.filter((type) => !['details', 'footer', 'pullquote'].includes(type)),
   blockquote: ALL.filter((type) => !['details', 'footer', 'pullquote'].includes(type))
 };
@@ -136,13 +132,10 @@ describe('Tiptap chat input editor: formatting availability', () => {
   test.each([
     ['paragraph', MARKUP],
     ['tableCell', MARKUP.filter((type) => type !== 'quote')],
-    // a header cell, a table's title and a details' summary draw their text bold already, a
-    // pullquote italic
     ['tableHeader', MARKUP.filter((type) => type !== 'quote' && type !== 'bold')],
     ['tableTitle', MARKUP.filter((type) => type !== 'quote' && type !== 'bold')],
     ['pullquote', MARKUP.filter((type) => type !== 'quote' && type !== 'italic')],
     ['detailsSummary', MARKUP.filter((type) => type !== 'quote' && type !== 'bold')],
-    // plain text: a quote of it would split the block or wrap it whole
     ['codeBlock', []],
     ['listItem', MARKUP]
   ] as const)('the selection tooltip offers in a %s only %j', (context, expected) => {
@@ -151,7 +144,6 @@ describe('Tiptap chat input editor: formatting availability', () => {
   });
 });
 
-// The editor with the word SELECTED of `block` selected.
 function mountSelected(mountEditor: ReturnType<typeof useChatInputEditorHarness>['mountEditor'], block: JSONContent) {
   const {editor} = mountEditor();
   const tiptap = (editor as TiptapEditorInternals).editor;
@@ -166,9 +158,6 @@ function mountSelected(mountEditor: ReturnType<typeof useChatInputEditorHarness>
   return {editor, tiptap};
 }
 
-// What a block's style already draws is offered neither by the tooltip nor by a shortcut, even over
-// text that carries the mark (pasted). Which blocks those are is measured in a browser
-// (e2e/popupSandboxRichTextMarkup.spec.ts); this holds the editor's side of it.
 describe('Tiptap chat input editor: a mark a block draws already', () => {
   const {mountEditor} = useChatInputEditorHarness();
   const word = (marks?: JSONContent['marks']): JSONContent[] => [{type: 'text', text: SELECTED, marks}];
@@ -205,7 +194,6 @@ describe('Tiptap chat input editor: markup over marked text', () => {
   const {mountEditor} = useChatInputEditorHarness();
   const marked = (mark: {type: string, attrs?: Record<string, unknown>}): JSONContent => ({type: 'paragraph', content: [{type: 'text', text: SELECTED, marks: [mark]}]});
 
-  // applyMarkup takes off what would exclude the new mark, so the tooltip offers it
   test.each([
     ['inline code', {type: 'code'}, ['bold', 'italic', 'link']],
     ['a date', {type: 'formattedDate', attrs: {date: 1700000000, pFlags: {}}}, ['bold', 'italic', 'link']],

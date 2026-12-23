@@ -27,6 +27,11 @@ let validator: Validator | null = null;
 let preview = false;
 let port: MessagePort | null = null;
 let captured: Extract<RendererToHost, { type: 'result' }> | null = null;
+// tweb (Web A 4.3): the host's latest theme and reduced motion, kept from the first message. The page makes `init` wait for
+// the engine's files, and the `init` config is what the host knew when the widget was made: an update sent meanwhile
+// is not lost with the validator that does not exist yet, the validator is made from the latest value.
+let latestTheme: 'light' | 'dark' | undefined;
+let latestReducedMotion: boolean | undefined;
 
 const toPage = (msg: unknown, transfer: Transferable[] = []) => port?.postMessage(msg, transfer);
 const engineToPage = (msg: WorkerToHost) => toPage({ type: 'tw-engine', msg, nodes: validator?.nodeCount ?? 0 });
@@ -47,6 +52,8 @@ const post = (msg: WorkerToHost) => {
     case 'anim': {
       if (!validator) return;
       const anims = validator.validateAnim(msg.anims);
+      // tweb: the images of a script's keyframes count as the document's (validator.ts holdImages)
+      if (validator.stopped) return glue.kill(validator.stopped);
       const now = finiteNumber(msg.now);
       if (anims.length && now !== undefined) core.onMessage({ type: 'anim', now, anims });
       return;
@@ -103,11 +110,23 @@ function fromPage(data: any) {
     const msg = data.msg as HostToWorker;
     if (msg.type === 'init' || msg.type === 'warm') {
       preview = msg.config.isPreview === true;
-      validator = new Validator((kind, detail) => engineToPage({ type: 'diag', kind, detail }), { colorScheme: msg.config.theme, scope: 'document' });
+      // tweb: with the client's reduced motion (Web A 4.3)
+      validator = new Validator((kind, detail) => engineToPage({ type: 'diag', kind, detail }), { colorScheme: latestTheme ?? msg.config.theme, scope: 'document', reducedMotion: latestReducedMotion ?? msg.config.reducedMotion === true });
       validator.setPolicy(resolvePolicy(msg.config.policy));
-    } else if (msg.type === 'theme' && validator) {
-      const ops = validator.setTheme(msg.theme);
+    } else if (msg.type === 'theme') {
+      latestTheme = msg.theme;
+      const ops = validator?.setTheme(msg.theme) ?? [];
+      // tweb: a sheet's other branch may pass a counted cap (its images)
+      if (validator?.stopped) return glue.kill(validator.stopped);
       if (ops.length) core.onMessage({ type: 'ops', ops });
+    } else if (msg.type === 'reducedMotion') {
+      // tweb (Web A 4.3): the validator's alone; the host's `theme` that follows tells the widget's media lists
+      latestReducedMotion = msg.reduced === true;
+      const ops = validator?.setReducedMotion(latestReducedMotion) ?? [];
+      // tweb: so may the sheets sanitized again for reduced motion
+      if (validator?.stopped) return glue.kill(validator.stopped);
+      if (ops.length) core.onMessage({ type: 'ops', ops });
+      return;
     }
     glue.receive(msg);
     return;

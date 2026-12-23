@@ -1,14 +1,4 @@
-/*
- * Accent-color presets ported from Telegram iOS' ThemeColorPresets.swift.
- * See submodules/SettingsUI/Sources/Themes/ThemeColorPresets.swift in TelegramMessenger/Telegram-iOS
- * for the upstream definitions; the index numbers are kept identical so a preset can be
- * recognised across platforms.
- *
- * Each preset is a (accent, bubble gradient, optional pattern wallpaper) bundle. Tapping a preset
- * applies it to the *currently active* AppTheme via themeController.applyAccentPreset — the four
- * built-in default AppThemes (`day` / `night` / `light` / `tinted`) keep their factory look as a
- * separate "no preset" choice.
- */
+// Indices match iOS ThemeColorPresets.swift (submodules/SettingsUI/Sources/Themes) so presets are recognised across platforms.
 
 import type {BaseTheme, Theme, ThemeSettings, WallPaper} from '@layer';
 import {getColorsFromWallPaper, hsvToRgb, rgbToHsv} from '@helpers/color';
@@ -23,13 +13,12 @@ export type AccentPresetWallpaper = {
 };
 
 export type AccentPreset = {
-  id: number,                   // matches iOS PresentationThemeAccentColor.index
+  id: number,
   accent_color: number,
-  message_colors: number[],     // 1-2 colors (gradient stops for outgoing bubble fill)
+  message_colors: number[],
   wallpaper?: AccentPresetWallpaper
 };
 
-// dayClassic — tweb's `day` AppTheme. iOS dayClassicColorPresets, indices 101..107.
 const dayClassicAccentPresets: AccentPreset[] = [
   {id: 106, accent_color: 0xf55783, message_colors: [0xd6f5ff, 0xc9fdfe], wallpaper: {intensity: 50, background_color: 0x8dc0eb, second_background_color: 0xb9d1ea, third_background_color: 0xc6b1ef, fourth_background_color: 0xebd7ef}},
   {id: 102, accent_color: 0xff5fa9, message_colors: [0xfff4d7],            wallpaper: {intensity: 50, background_color: 0xeaa36e, second_background_color: 0xf0e486, third_background_color: 0xf29ebf, fourth_background_color: 0xe8c06e}},
@@ -40,7 +29,6 @@ const dayClassicAccentPresets: AccentPreset[] = [
   {id: 105, accent_color: 0xda90d9, message_colors: [0x94fff9, 0xccffc7],  wallpaper: {intensity: 50, background_color: 0xffc3b2, second_background_color: 0xe2c0ff, third_background_color: 0xffe7b2}}
 ];
 
-// `light` AppTheme = baseThemeDay. iOS dayColorPresets — no wallpaper, gradient bubbles only.
 const dayAccentPresets: AccentPreset[] = [
   {id: 101, accent_color: 0x0088ff, message_colors: [0x0088ff, 0xff53f4]},
   {id: 102, accent_color: 0x00b09b, message_colors: [0xaee946, 0x00b09b]},
@@ -48,17 +36,13 @@ const dayAccentPresets: AccentPreset[] = [
   {id: 104, accent_color: 0xea8ced, message_colors: [0xea8ced, 0x00c2ed]}
 ];
 
-// `night` AppTheme. iOS nightColorPresets — index 101 is commented out upstream,
-// presets carry dark pattern wallpapers (intensity stored positive; sign is applied via `dark: true`).
 const nightAccentPresets: AccentPreset[] = [
   {id: 102, accent_color: 0x00b09b, message_colors: [0xaee946, 0x00b09b], wallpaper: {dark: true, intensity: 35, background_color: 0xe4b2ea, second_background_color: 0x8376c2, third_background_color: 0xeab9d9, fourth_background_color: 0xb493e6}},
   {id: 103, accent_color: 0xd33213, message_colors: [0xf9db00, 0xd33213], wallpaper: {dark: true, intensity: 40, background_color: 0xfec496, second_background_color: 0xdd6cb9, third_background_color: 0x962fbf, fourth_background_color: 0x4f5bd5}},
   {id: 104, accent_color: 0xea8ced, message_colors: [0xea8ced, 0x00c2ed], wallpaper: {dark: true, intensity: 30, background_color: 0x8adbf2, second_background_color: 0x888dec, third_background_color: 0xe39fea, fourth_background_color: 0x679ced}}
 ];
 
-// iOS PresentationThemeBaseColor enum — plain accent presets without bubble gradient or wallpaper.
 // Index = enum rawValue + 10, matching iOS PresentationThemeAccentColor.index serialization.
-// See submodules/TelegramUIPreferences/Sources/PresentationThemeSettings.swift L390-436.
 type BaseColorName = 'blue' | 'cyan' | 'green' | 'pink' | 'orange' | 'purple' | 'red' | 'yellow' | 'gray';
 
 const BASE_COLOR_RGB: {[name in BaseColorName]: number} = {
@@ -84,10 +68,6 @@ function baseColorAccent(name: BaseColorName, base: BaseTheme['_']): number {
   return BASE_COLOR_RGB[name];
 }
 
-// Per base-color wallpaper presets for nightAccent (Dark) — verbatim from iOS
-// DefaultDarkTintedPresentationTheme.swift L11–38 (PresentationThemeBaseColor.colorWallpaper).
-// Gradient stops are deliberately dark muted variants of the hue, with intensity 40 (positive,
-// overlay mode) so the pattern reads against the dark gradient. Black/white/sentinels return nil.
 const TINTED_BASE_WALLPAPERS: {[name in BaseColorName]?: AccentPresetWallpaper} = {
   blue:   {intensity: 40, background_color: 0x1e3557, second_background_color: 0x182036, third_background_color: 0x1c4352, fourth_background_color: 0x16263a, dark: true},
   cyan:   {intensity: 40, background_color: 0x1e3557, second_background_color: 0x151a36, third_background_color: 0x1c4352, fourth_background_color: 0x2a4541, dark: true},
@@ -100,8 +80,6 @@ const TINTED_BASE_WALLPAPERS: {[name in BaseColorName]?: AccentPresetWallpaper} 
   gray:   {intensity: 40, background_color: 0x1c2731, second_background_color: 0x1a1c25, third_background_color: 0x27303b, fourth_background_color: 0x1b1b21, dark: true}
 };
 
-// HSV "withMultiplied" — direct port of iOS UIColor.withMultiplied(hue:saturation:brightness:).
-// Each channel is independently scaled; saturation/value clamp at 1.0. Hue wraps mod 360.
 function withMul(rgbInt: number, hMul: number, sMul: number, vMul: number): number {
   const r = (rgbInt >> 16) & 0xff, g = (rgbInt >> 8) & 0xff, b = rgbInt & 0xff;
   const hsv = rgbToHsv(r, g, b);
@@ -109,21 +87,13 @@ function withMul(rgbInt: number, hMul: number, sMul: number, vMul: number): numb
   return (out[0] << 16) | (out[1] << 8) | out[2];
 }
 
-// iOS DefaultDarkTintedPresentationTheme.swift:88-91 — outgoing bubble gradient for Dark Blue.
-// When a custom accent is picked but bubbleColors is empty, iOS derives a 2-stop gradient:
-//   bottomColor = accent.withMultiplied(1.019, 0.731, 0.59)  ← muted, ~59% brightness
-//   topColor    = bottomColor.withMultiplied(0.966, 0.61, 0.98)
-// We use the same formula so plain base-color picks (cyan, green, …) get a proper bubble fill
-// instead of a blinding solid-accent rectangle.
+// iOS derives a muted 2-stop bubble gradient from a custom accent; a solid accent is blinding on dark.
 function darkBubbleColors(accent: number): number[] {
   const bottom = withMul(accent, 1.019, 0.731, 0.59);
   const top = withMul(bottom, 0.966, 0.61, 0.98);
   return [top, bottom];
 }
 
-// Find the BaseColorName closest to `accentRgb` in plain RGB Euclidean distance. Used by
-// applyNewTheme on tinted to pick a per-accent dark wallpaper as the blend target — so cloud
-// themes with e.g. orange accents blend toward iOS' orange dark gradient, not always navy.
 export function nearestTintedBaseColor(accentRgb: number): BaseColorName {
   const ar = (accentRgb >> 16) & 0xff, ag = (accentRgb >> 8) & 0xff, ab = accentRgb & 0xff;
   let bestName: BaseColorName = 'blue';
@@ -144,10 +114,7 @@ export function tintedBaseWallpaperFor(baseColor: BaseColorName): AccentPresetWa
   return TINTED_BASE_WALLPAPERS[baseColor];
 }
 
-// The server gives the Day base of its cloud themes a plain white instead of a wallpaper; the theme's
-// own wallpaper is on its Classic base, which is a light one too. A white picked by the user is
-// kept on the AppTheme and never comes through here. Only a white alone gives way (its trailing 0
-// stop is no colour, see getWallPaperColors): a gradient that starts at white is a wallpaper.
+// The server gives a cloud theme's Day base a plain white instead of a wallpaper; only a white alone gives way (its trailing 0 stop is no colour, see getWallPaperColors).
 export function getCloudThemeWallpaper(theme: Theme, themeSettings: ThemeSettings): WallPaper {
   const wallPaper = themeSettings.wallpaper;
   const isPlainDay = themeSettings.base_theme._ === 'baseThemeDay' &&
@@ -156,14 +123,7 @@ export function getCloudThemeWallpaper(theme: Theme, themeSettings: ThemeSetting
   return isPlainDay ? theme.settings.find((s) => s.base_theme._ === 'baseThemeClassic')?.wallpaper ?? wallPaper : wallPaper;
 }
 
-// Blend an arbitrary wallpaper toward the iOS Dark Blue palette so it reads navy-dominant on
-// tinted base. Used everywhere a non-curated wallpaper lands on tinted: cloud themes from the
-// carousel (applyNewTheme), grid picks from Chat Wallpaper, color-picker single-color picks,
-// uploaded files. The blend target is the iOS `colorWallpaper` of the BaseColor closest to
-// `accent` — so an orange-accented theme blends toward iOS' orange dark gradient, etc. Caller
-// is responsible for deciding *whether* to blend; this helper just performs the math.
 export function blendWallpaperForTinted(wallPaper: WallPaper, accent: number): WallPaper {
-  // wallPaperNoFile (single color picker) and wallPaper with file both expose `settings`.
   const wpSettings = (wallPaper as WallPaper.wallPaper).settings;
   if(!wpSettings || typeof wpSettings.background_color !== 'number') return wallPaper;
 
@@ -203,42 +163,28 @@ export function blendWallpaperForTinted(wallPaper: WallPaper, accent: number): W
 
 function baseColorPreset(name: BaseColorName, base: BaseTheme['_']): AccentPreset {
   const accent = baseColorAccent(name, base);
-  // For night-class bases (tinted/Dark, night/Night) iOS auto-derives the outgoing bubble pair
-  // from the accent — without this the bubble renders as a blinding solid-accent rectangle on a
-  // dark theme (most visible on bright accents like cyan/yellow).
   const isDarkBase = base === 'baseThemeTinted' || base === 'baseThemeNight';
   return {
     id: BASE_COLOR_INDEX[name],
     accent_color: accent,
     message_colors: isDarkBase ? darkBubbleColors(accent) : [accent],
-    // For nightAccent (Dark) iOS pairs each base color with a dedicated dark-muted wallpaper —
-    // see DefaultDarkTintedPresentationTheme.swift `colorWallpaper`. Other bases skip the
-    // wallpaper override so the picker only swaps accent + bubbles (matches iOS behavior:
-    // .day / .dayClassic / .night use their own wallpaper logic, not this map).
     wallpaper: base === 'baseThemeTinted' ? TINTED_BASE_WALLPAPERS[name] : undefined
   };
 }
 
-// Per-base picker contents, matching the iOS ThemePickerController layout (lines 184-225).
-// Order: curated combo presets first (when present), then base colors. The "default" / factory-
-// reset choice is a separate UI element rendered in generalSettings.tsx, not part of this list.
 const BASE_COLORS_DARK: BaseColorName[] = ['blue', 'cyan', 'green', 'pink', 'orange', 'purple', 'red', 'yellow', 'gray'];
-const BASE_COLORS_NIGHT: BaseColorName[] = ['blue', 'cyan', 'green', 'pink', 'orange', 'purple', 'red', 'yellow']; // gray excluded
+const BASE_COLORS_NIGHT: BaseColorName[] = ['blue', 'cyan', 'green', 'pink', 'orange', 'purple', 'red', 'yellow'];
 const BASE_COLORS_DAY: BaseColorName[] = ['blue', 'cyan', 'green', 'pink', 'orange', 'purple', 'red', 'yellow', 'gray'];
 
 export function getAccentPresetsForBase(base: BaseTheme['_']): AccentPreset[] {
   switch(base) {
     case 'baseThemeClassic':
-      // dayClassic — 7 curated combos + 9 base colors.
       return [...dayClassicAccentPresets, ...BASE_COLORS_DAY.map((c) => baseColorPreset(c, base))];
     case 'baseThemeNight':
-      // night — 3 curated combos (with vivid wallpapers) + 8 base colors (no gray).
       return [...nightAccentPresets, ...BASE_COLORS_NIGHT.map((c) => baseColorPreset(c, base))];
     case 'baseThemeDay':
-      // day — 4 curated combos (no wallpaper) + 9 base colors.
       return [...dayAccentPresets, ...BASE_COLORS_DAY.map((c) => baseColorPreset(c, base))];
     case 'baseThemeTinted':
-      // nightAccent ("Dark") — NO curated combos in iOS, just 9 base colors. Total 9 + default = 10.
       return BASE_COLORS_DARK.map((c) => baseColorPreset(c, base));
     default:
       return [];

@@ -1,7 +1,8 @@
 import PopupElement, {createPopup, PopupContext} from '@components/popups/indexTsx';
+import {GROUP_CALL_POPUP_KIND, isGroupCallPopupShown} from '@components/groupCall/popupKind';
 import {hexToRgb} from '@helpers/color';
 import customProperties from '@helpers/dom/customProperties';
-import {GroupCallParticipant} from '@layer';
+import {GroupCall, GroupCallParticipant} from '@layer';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import {LottieColor} from '@lib/lottie/lottiePlayer';
 import rootScope from '@lib/rootScope';
@@ -44,28 +45,25 @@ import {
   shouldCarryOutMicrophonePress,
   MicrophonePressBeforeListed
 } from '@components/groupCall/microphoneControl';
-import showPickUserPopup, {createCopyLinkFooter} from '@components/popups/pickUser';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import shareGroupCallInviteLink from '@components/call/shareInviteLink';
-import createInviteViaLinkRow from '@components/groupCall/inviteViaLinkRow';
+import pickConferenceInvitees, {countConferenceOccupiedSlots} from '@components/groupCall/pickConferenceInvitees';
+import pickVideoChatInvitees from '@components/groupCall/pickVideoChatInvitees';
+import {getPendingInvitesExcludedFromPicker} from '@components/groupCall/pendingInvites';
+import {getVideoChatInviteAction, VideoChatInviteRights, watchVideoChatInviteRights} from '@components/groupCall/videoChatInvite';
 import {
   GroupCallInviteKind,
-  inviteConferenceParticipants,
-  inviteVideoChatParticipants,
-  showConferenceInviteResultToast
+  inviteIntoGroupCall
 } from '@components/groupCall/inviteParticipants';
 import {GroupCallParticipantsActions} from '@components/groupCall/participantsSection';
 import {GROUP_CALL_STAGE_GAP} from '@components/groupCall/videoLayout';
 
 export enum GROUP_CALL_PARTICIPANT_MUTED_STATE {
-  // Microphone open, not speaking right now.
   UNMUTED,
   MUTED,
   MUTED_FOR_ME,
   MUTED_BY_ADMIN,
   HAND,
-  // Microphone open and actually speaking (audio level, GroupCallInstance
-  // `speaking`).
   SPEAKING
 }
 
@@ -109,8 +107,6 @@ export function getColorByMutedState(state: GROUP_CALL_PARTICIPANT_MUTED_STATE) 
     case states.HAND:
       colorStr = 'blue';
       break;
-    // An open microphone stays grey until its owner speaks, then turns green;
-    // green for every unmuted row said "speaking" to people who were silent.
     case states.UNMUTED:
     case states.MUTED:
     case states.MUTED_FOR_ME:
@@ -135,10 +131,10 @@ let previousState: MovableState = {
 
 const className = 'group-call';
 
-export const GROUP_CALL_POPUP_KIND = Symbol('group-call-popup');
+export {GROUP_CALL_POPUP_KIND};
 
 export default function showGroupCallPopup() {
-  if(PopupElement.getPopups(GROUP_CALL_POPUP_KIND).length) {
+  if(isGroupCallPopupShown()) {
     return;
   }
 
@@ -147,15 +143,11 @@ export default function showGroupCallPopup() {
   const [show, setShow] = createSignal(true);
   const [isFull, setIsFull] = createSignal(false);
   const [isBigLayout, setIsBigLayout] = createSignal(false);
-  // the constructor used to flip this on right after building the popup
   const [isRightColumnShown, setIsRightColumnShown] = createSignal(true);
   const [showControls, setShowControls] = createSignal(false);
 
   let containerEl!: HTMLDivElement;
 
-  // Everything below is built by DOM-returning helpers (ButtonIcon, makeButton,
-  // the group-call widgets), so it stays imperative — only the container's own
-  // classes are driven by signals.
   let videosCount = 0;
   let btnFullScreen: HTMLButtonElement;
   let btnFullScreen2: HTMLButtonElement;
@@ -175,9 +167,7 @@ export default function showGroupCallPopup() {
   let bodyEl!: HTMLDivElement;
   let fingerprintBadge: HTMLElement;
 
-  // How much of the stage the participants column covers, plus a gap before it. Read off layout
-  // offsets rather than boxes, so a column still sliding in reads where it is going. The column is
-  // at the inline end: on the left in RTL.
+  // read off offsets rather than boxes, so a column still sliding in reads where it is going
   const getColumnCover = () => {
     if(!untrack(isBigLayout) || !untrack(isRightColumnShown) || !bodyEl) {
       return 0;
@@ -196,7 +186,6 @@ export default function showGroupCallPopup() {
 
   const toggleRightColumn = () => {
     setIsRightColumnShown((shown) => !shown);
-    // the column slides with a transform and the tiles move aside with theirs, in step
     updateGridMode(true);
   };
 
@@ -204,21 +193,15 @@ export default function showGroupCallPopup() {
     const movable = movablePanel?.movable;
     const isBig = (isFullScreen() || !!(movable && movable.width >= 680)) && !!videosCount;
 
-    /* if(!isBig && isFull) {
-      cancelFullScreen();
-      return;
-    } */
-
     const wasBig = untrack(isBigLayout);
     if(isBig !== wasBig && fingerprintBadge) {
-      // A restored wide panel places the pill at once; only toggling its column slides it.
       disableTransition(Array.from(fingerprintBadge.querySelectorAll<HTMLElement>(
-        '.conference-encryption-track, .conference-encryption-card'
+        '.encryption-badge-track, .encryption-badge-card'
       )));
     }
 
     let buttons: HTMLElement[];
-    if(isBig && !wasBig) { // fix buttons transition to 0 opacity
+    if(isBig && !wasBig) {
       buttons = Array.from(buttonsContainer.querySelectorAll<HTMLElement>('.' + className + '-button'));
       buttons.forEach((element) => {
         element.style.opacity = '0';
@@ -229,20 +212,16 @@ export default function showGroupCallPopup() {
 
     setIsBigLayout(isBig);
     btnShowColumn.classList.toggle('hide', !isBig);
-    // A resize of the panel runs this on every step of the drag. The column keeps its width
-    // whatever the panel's, so the stage it covers changes with the layout only — measuring it
-    // each step forced a layout for nothing.
+    // runs on every step of a panel resize drag: the stage the column covers changes with the layout only, so do not measure it
     if(isBig !== wasBig) {
       updateGridMode(false);
     }
     updateBlobsVisibility?.();
 
     if(buttons) {
-      // window.requestAnimationFrame(() => {
       buttons.forEach((element) => {
         element.style.opacity = '';
       });
-      // });
     }
   };
 
@@ -254,7 +233,6 @@ export default function showGroupCallPopup() {
     setIsFull(isFullNow);
     btnFullScreen && btnFullScreen.classList.toggle('hide', isFullNow);
     btnExitFullScreen && btnExitFullScreen.classList.toggle('hide', !isFullNow);
-    // the column is wider in full screen, which only its new class tells
     updateGridMode(false);
 
     if(isFullNow !== wasFullScreen) {
@@ -297,9 +275,7 @@ export default function showGroupCallPopup() {
     const headerInfo = document.createElement('div');
     headerInfo.classList.add(className + '-header-info');
 
-    // The popup shell renders the title itself, but this header duplicates
-    // itself into the participants column, so the title has to be a node this
-    // module owns and can clone.
+    // this header is duplicated into the participants column, so the title is a node this module owns and can clone
     const title = document.createElement('div');
     title.classList.add('popup-title', className + '-header-title');
 
@@ -308,8 +284,6 @@ export default function showGroupCallPopup() {
 
     headerInfo.append(title, subtitle);
 
-    // A shallow copy of the header for the participants column: same classes,
-    // its own back button, its own title.
     const newHeader = document.createElement('div');
     newHeader.classList.add('popup-header', className + '-header');
     const newHeaderInfo = headerInfo.cloneNode(false) as HTMLElement;
@@ -332,18 +306,12 @@ export default function showGroupCallPopup() {
       }
     });
 
-    // A language switched on the fly moves the column to the other side and the tiles follow it
-    // (the stage it leaves is as wide either way, so only the layout changes).
     createEffect(on(I18n.isRTL, () => videoGrid.relayout(), {defer: true}));
 
     groupCallTitle = new GroupCallTitleElement(title);
     groupCallDescription = new GroupCallDescriptionElement(subtitle);
     groupCallBodyHeaderDescription = new GroupCallDescriptionElement(newHeaderTitle);
 
-    // When this popup is hosting a TdE2E conference (instance.e2e is set), the
-    // call's key, under the header, lets users visually verify the call is
-    // encrypted to the same key on every participant's device. No key for a
-    // legacy voice chat.
     if(instance?.e2e) {
       const [hash, setHash] = createSignal<Uint8Array | undefined>(
         instance.e2eStatus?.verification?.emojiHash
@@ -357,15 +325,14 @@ export default function showGroupCallPopup() {
       ), middleware);
     }
 
-    // What the call's buttons show; `updateInstance` keeps it in step with the call.
     const [sharingVideo, setSharingVideo] = createSignal(false);
     const [sharingScreen, setSharingScreen] = createSignal(false);
     const [mediaReady, setMediaReady] = createSignal(false);
+    const [rejoining, setRejoining] = createSignal(false);
     const [videoBusy, setVideoBusy] = createSignal(false);
     const [screenBusy, setScreenBusy] = createSignal(false);
     const [microphoneLabel, setMicrophoneLabel] = createSignal<LangPackKey>('VoipUnmute');
 
-    // `setBusy`, when the action has one of the call's buttons to show busy meanwhile
     const runControlAction = async(
       setBusy: ((busy: boolean) => void) | undefined,
       action: () => MaybePromise<void>,
@@ -385,7 +352,8 @@ export default function showGroupCallPopup() {
         updateInstance();
       }
 
-      if(failed && instance.state !== GROUP_CALL_STATE.CLOSED) {
+      // * an action from before a rejoin acted on media that are gone: its outcome says nothing now
+      if(failed && instance.state !== GROUP_CALL_STATE.CLOSED && !instance.isRejoining) {
         toastNew({langPackKey: errorKey});
       }
     };
@@ -410,21 +378,24 @@ export default function showGroupCallPopup() {
       );
     };
 
-    // A press before the server lists us (a conference takes our row a roster
-    // poll after the join) asks for the state the label offered, and is carried
-    // out once we are listed rather than lost (shouldCarryOutMicrophonePress).
+    // a press before the server lists us is carried out once we are listed (shouldCarryOutMicrophonePress)
     let pressBeforeListed: MicrophonePressBeforeListed;
 
-    // Fire-and-forget behind the leading-edge throttle, like the topbar plate:
-    // the icon follows the instance's own state events, so making the press wait
-    // out (and lock the button for) a round trip only made muting feel sluggish.
-    const onMuteClick = () => {
-      if(!instance.participant) {
-        pressBeforeListed = {muted: !instance.isMicrophoneMuted, at: performance.now()};
+    // fire-and-forget: the icon follows the instance's own state events, so waiting out a round trip only made muting sluggish
+    const onMuteClick = (announced = false) => {
+      if(instance.isRejoining) {
+        void instance.toggleMuted(announced);
         return;
       }
 
-      performMicrophoneControlAction(instance).catch((err) => {
+      if(!instance.participant) {
+        const muted = !instance.isMicrophoneMuted;
+        instance.announceUserMediaAction('microphone', muted);
+        pressBeforeListed = {muted, at: performance.now()};
+        return;
+      }
+
+      performMicrophoneControlAction(instance, announced).catch((err) => {
         console.error('group call microphone action failed', err);
         if(instance.state !== GROUP_CALL_STATE.CLOSED) {
           toastNew({langPackKey: 'ConferenceCall.Media.MicrophoneError'});
@@ -439,137 +410,102 @@ export default function showGroupCallPopup() {
         !inviteInstance.isClosing;
     };
 
-    const runInvites = async(inviteInstance: GroupCallInstance, kind: GroupCallInviteKind, peerIds: PeerId[]) => {
-      const isAlive = () => isInviteContextCurrent(inviteInstance);
-      const result = kind === 'conference' ?
-        await inviteConferenceParticipants(peerIds, {isAlive}) :
-        await inviteVideoChatParticipants(inviteInstance, peerIds, {isAlive});
-      if(!isAlive()) return;
-
-      await showConferenceInviteResultToast(result, kind);
+    const runInvites = (inviteInstance: GroupCallInstance, kind: GroupCallInviteKind, peerIds: PeerId[]) => {
+      return inviteIntoGroupCall(inviteInstance, kind, peerIds, () => isInviteContextCurrent(inviteInstance));
     };
 
-    // A conference has no admins, so nobody mints a speaker link.
-    const onConferenceShareLinkClick = () => shareGroupCallInviteLink(instance, {
-      canManage: false,
+    const onShareLinkClick = () => shareGroupCallInviteLink(instance, {
       isAlive: () => isInviteContextCurrent(instance)
     });
 
+    const prepareInvitePicker = async() => {
+      const [participants, shown] = await Promise.all([
+        instance.participants,
+        showCallAccount(instance.accountNumber)
+      ]);
+      return shown ? participants : undefined;
+    };
+
+    const pickConferenceAndInvite = async() => {
+      // fetched with the participants, not on click: the clipboard only accepts a write in the same tick as the user gesture
+      const [participants, link] = await Promise.all([
+        prepareInvitePicker(),
+        managers.appGroupCallsManager.exportGroupCallInvite(instance.id).catch((err): string => {
+          console.error('export group call invite failed', err);
+          return undefined;
+        })
+      ]);
+      if(!participants || !isInviteContextCurrent(instance)) return;
+
+      const memberWithAccessPeerIds = instance.memberWithAccessPeerIds;
+      const callingPeerIds = getPendingInvitesExcludedFromPicker(instance.getPendingInvites(), 'conference');
+      const peerIds = await pickConferenceInvitees({
+        managers: instance.managers,
+        accountNumber: instance.accountNumber,
+        excludePeerIds: [...participants.keys(), ...memberWithAccessPeerIds, ...callingPeerIds],
+        occupiedSlots: countConferenceOccupiedSlots({
+          selfPeerId: rootScope.myId,
+          participantPeerIds: participants.keys(),
+          memberWithAccessPeerIds,
+          callingPeerIds,
+          participantsCount: (instance.groupCall as GroupCall.groupCall)?.participants_count
+        }),
+        onInviteViaLink: () => void onShareLinkClick(),
+        onCopyLink: () => {
+          if(!link) {
+            toastNew({langPackKey: 'Error.AnError'});
+            return;
+          }
+
+          copyTextToClipboard(link);
+          toastNew({langPackKey: 'LinkCopied'});
+        }
+      });
+      if(!peerIds || !isInviteContextCurrent(instance)) return;
+
+      void runInvites(instance, 'conference', peerIds);
+    };
+
+    const pickVideoChatMembersAndInvite = async() => {
+      const participants = await prepareInvitePicker();
+      if(!participants || !isInviteContextCurrent(instance)) return;
+
+      await pickVideoChatInvitees({
+        managers: instance.managers,
+        accountNumber: instance.accountNumber,
+        chatId: instance.chatId,
+        excludePeerIds: [
+          ...participants.keys(),
+          ...instance.memberWithAccessPeerIds,
+          ...getPendingInvitesExcludedFromPicker(instance.getPendingInvites(), 'videoChat')
+        ],
+        isAlive: () => isInviteContextCurrent(instance),
+        invite: (peerIds) => void runInvites(instance, 'videoChat', peerIds)
+      });
+    };
+
     // one picker at a time: the row that opens it stays clickable while the list loads
     let isPickingInvitees = false;
-    /**
-     * Who to call in: a conference picks from the account's chats and contacts and offers its link
-     * besides (tdesktop's ConfInviteController, calls_group_invite_controller.cpp:806), a video chat
-     * picks from its chat's members (InviteController). Both select several, send once the box is
-     * confirmed and report the whole batch in one toast.
-     */
     function onInviteClick(kind: GroupCallInviteKind) {
       if(isPickingInvitees) return;
       isPickingInvitees = true;
-      const isConference = kind === 'conference';
       return runControlAction(
         undefined,
-        async() => {
-          // The link is fetched with the participants rather than on the click:
-          // the clipboard only accepts a write in the same tick as the user
-          // gesture, and a round trip in between loses that activation.
-          const [participants, link] = await Promise.all([
-            instance.participants,
-            isConference ? managers.appGroupCallsManager.exportGroupCallInvite(instance.id).catch((err): string => {
-              console.error('export group call invite failed', err);
-              return undefined;
-            }) : undefined,
-            // * the people to pick are the call's account's contacts and members
-            showCallAccount(instance.accountNumber)
-          ]);
-          if(!isInviteContextCurrent(instance)) return;
-
-          await new Promise<void>((resolve) => {
-            // Confirming with nothing picked used to be a dead button. It is the
-            // moment you want the link itself, so that is what it offers.
-            const copyFooter = isConference && createCopyLinkFooter({
-              confirmLangKey: 'ConferenceCall.Invite.Button',
-              copy: () => {
-                if(!link) {
-                  toastNew({langPackKey: 'Error.AnError'});
-                  return;
-                }
-
-                copyTextToClipboard(link);
-                toastNew({langPackKey: 'LinkCopied'});
-              },
-              confirm: () => popup.finalize()
-            });
-
-            const popup = showPickUserPopup({
-              ...(isConference ? {
-                titleLangKey: 'ConferenceCall.Invite.Title',
-                peerType: ['dialogs', 'contacts'],
-                ...copyFooter
-              } : {
-                titleLangKey: 'VoipGroupInviteMember',
-                peerType: ['channelParticipants'],
-                peerId: instance.chatId.toPeerId(true),
-                footerButtonProps: {langKey: 'VoiceChat.Invite.Button'}
-              }),
-              placeholder: 'Search',
-              exceptSelf: true,
-              multiSelect: true,
-              excludePeerIds: new Set([
-                ...participants.keys(),
-                ...instance.memberWithAccessPeerIds
-              ]),
-              filterPeerTypeBy: (peer) => peer._ === 'user' && !peer.pFlags.bot && !peer.pFlags.deleted,
-              onSelect: (chosen) => {
-                const peerIds = chosen.map(({peerId}) => peerId);
-                if(!peerIds.length || !isInviteContextCurrent(instance)) return;
-
-                // Don't hold the picker open for the round trips — tdesktop
-                // closes its box on confirm and toasts once the batch answers.
-                void runInvites(instance, kind, peerIds);
-              },
-              onClose: resolve
-            });
-
-            if(isConference) popup.selector.section.content.prepend(createInviteViaLinkRow({
-              middleware: popup.middleware,
-              onClick: () => {
-                popup.hide();
-                void onConferenceShareLinkClick();
-              }
-            }));
-          });
-        },
+        kind === 'conference' ? pickConferenceAndInvite : pickVideoChatMembersAndInvite,
         'Error.AnError'
       ).finally(() => {
         isPickingInvitees = false;
       });
     }
 
-    // tdesktop Members::setupAddMember: a video chat's members are invited by whoever may write
-    // there and is in the call as themselves (a channel invites nobody); a live stream has no
-    // members to invite.
-    const [canInviteMembers, setCanInviteMembers] = createSignal(false);
+    const [videoChatInviteRights, setVideoChatInviteRights] = createSignal<VideoChatInviteRights>();
     const [joinedAsSelf, setJoinedAsSelf] = createSignal(!instance.joinAsPeerId);
-    // * asked again on every change of the chat - rights given or taken away while the panel is open -
-    // * of the call's own account; the latest question's answer is the one kept
-    let inviteRightsGeneration = 0;
-    const updateCanInviteMembers = () => {
-      const generation = ++inviteRightsGeneration;
-      const {appChatsManager} = instance.managers;
-      Promise.all([
-        appChatsManager.isBroadcast(instance.chatId),
-        appChatsManager.hasRights(instance.chatId, 'send_plain')
-      ]).then(([isBroadcast, canSend]) => {
-        if(generation === inviteRightsGeneration) setCanInviteMembers(!isBroadcast && canSend);
-      }).catch((err) => {
-        console.error('group call invite rights failed', err);
-      });
-    };
     if(!instance.e2e) {
-      updateCanInviteMembers();
-      listenerSetter.add(rootScope)('chat_update', (chatId) => {
-        if(chatId === instance.chatId) updateCanInviteMembers();
+      watchVideoChatInviteRights({
+        managers: instance.managers,
+        chatId: instance.chatId,
+        listenerSetter,
+        onChange: setVideoChatInviteRights
       });
     }
 
@@ -577,20 +513,24 @@ export default function showGroupCallPopup() {
       if(instance.e2e) return {
         addPeople: () => void onInviteClick('conference'),
         addPeopleLabel: 'ConferenceCall.Invite.Title',
-        shareLink: () => void onConferenceShareLinkClick()
+        shareLink: () => void onShareLinkClick()
       };
 
-      if(canInviteMembers() && joinedAsSelf()) return {
-        addPeople: () => void onInviteClick('videoChat'),
-        addPeopleLabel: 'VoipGroupInviteMember'
-      };
+      switch(getVideoChatInviteAction(videoChatInviteRights(), joinedAsSelf())) {
+        case 'addMembers': return {
+          addPeople: () => void onInviteClick('videoChat'),
+          addPeopleLabel: 'VoipGroupInviteMember'
+        };
+        case 'shareLink': return {
+          addPeople: () => void onShareLinkClick(),
+          addPeopleLabel: 'VoipGroupInviteMember'
+        };
+      }
     };
 
     const onMoreClick = async() => {
       try {
-        // Conferences have no backing chat. Asking hasRights(NULL_PEER_ID) is both
-        // meaningless and capable of preventing the settings/share surface from
-        // opening when the manager rejects the pseudo peer.
+        // conferences have no backing chat: hasRights(NULL_PEER_ID) is meaningless and may stop the settings/share surface from opening
         const canManage = instance.e2e ? false :
           await managers.appChatsManager.hasRights(instance.chatId, 'manage_call');
         showCallSettingsPopup({mode: 'groupCall', instance, canManage});
@@ -624,12 +564,10 @@ export default function showGroupCallPopup() {
           label="Call.Camera"
           icon="videocamera_filled"
           pressed={sharingVideo()}
-          // Starting capture before the canonical join and our participant update
-          // complete either races negotiation or leaves a local-only camera/mic
-          // indicator. An already-active share must remain stoppable if a transient
-          // participant update disappears while the call recovers.
-          disabled={!mediaReady() && !sharingVideo()}
-          busy={videoBusy()}
+          // capture started before the canonical join and our participant update races negotiation or leaves a local-only indicator; an active share must stay stoppable if a transient update drops it
+          disabled={!mediaReady() && !rejoining() && !sharingVideo()}
+          // * an action from before the rejoin may wait on the transport that is gone for as long as it is gone
+          busy={videoBusy() && !rejoining()}
           onClick={onVideoClick}
         />
         {IS_SCREEN_SHARING_SUPPORTED && (
@@ -650,7 +588,7 @@ export default function showGroupCallPopup() {
           containerClass={className + '-microphone'}
           buttonClass={className + '-microphone-button'}
           noRipple
-          onClick={throttle(onMuteClick, 600, true)}
+          onClick={throttle(() => onMuteClick(), 600, true)}
           ref={(button) => btnMute = button}
         >
           {groupCallMicrophoneIcon.container}
@@ -671,8 +609,6 @@ export default function showGroupCallPopup() {
       </div>
     ) as HTMLDivElement;
 
-    // No waves until there is a microphone to listen to, nor while the controls of a wide panel are
-    // faded out — the canvas would only be drawing under opacity 0.
     updateBlobsVisibility = () => {
       microphoneBlobs?.setHidden(
         !instance.participant ||
@@ -699,11 +635,9 @@ export default function showGroupCallPopup() {
       setSharingVideo(instance.isSharingVideo);
       setSharingScreen(instance.isSharingScreen);
       setMediaReady(instance.isMediaRuntimeReady);
+      setRejoining(instance.isRejoining);
 
-      // Before the server lists us the microphone is what capture says — not a
-      // blank: no icon, the default fill and "Connecting..." under it. The label
-      // names the next action (Mute / Unmute / Raise hand), so the button has no
-      // pressed state: it would say the opposite.
+      // before the server lists us the microphone is what capture says, not blank; the label names the next action, so the button has no pressed state
       const {participant} = instance;
       const muted = instance.isMicrophoneMuted;
       setMicrophoneLabel(getMicrophoneControlAccessibility(participant, muted).label);
@@ -720,7 +654,7 @@ export default function showGroupCallPopup() {
         const press = pressBeforeListed;
         pressBeforeListed = undefined;
         if(shouldCarryOutMicrophonePress(press, participant, muted)) {
-          onMuteClick();
+          onMuteClick(true);
         }
       }
     };
@@ -747,11 +681,9 @@ export default function showGroupCallPopup() {
         managers,
         videoList: videoGrid.list,
         videoGrid,
-        // under the last participant, as tdesktop has them (a voice chat's link is in its settings)
         actions: participantsActions
       });
 
-      // On the stage the controls step aside while the pointer rests, the way a player's do.
       const controlsHover = new ControlsHover();
       controlsHover.setup({
         element: videoGrid.stage,
@@ -764,8 +696,6 @@ export default function showGroupCallPopup() {
         updateBlobsVisibility();
       });
 
-      // A muted microphone reads as silence anyway; it is zeroed outright so the waves settle the
-      // moment it mutes.
       microphoneBlobs = new GroupCallMicrophoneBlobs(btnMute.offsetWidth / 2 || 27, () => {
         return instance.isMicrophoneMuted ? 0 : instance.connections.main?.streamManager.getInputAudioLevel();
       });
@@ -832,7 +762,6 @@ export default function showGroupCallPopup() {
     }
   };
 
-  // The panel fades out with its videos and rows still in it; they go once it is gone.
   const onCloseAfterTimeout = () => {
     videoGrid?.destroy();
     groupCallParticipants?.destroy();

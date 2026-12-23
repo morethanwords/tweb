@@ -26,14 +26,13 @@ import ChatThemesPicker from '@components/chatThemesPicker';
 import ChatBackgroundStore from '@lib/chatBackgroundStore';
 import appDownloadManager from '@lib/appDownloadManager';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Section 1 — text size, chat background, animations toggle, lite mode entry
-// ─────────────────────────────────────────────────────────────────────────────
+import openSettingsTab from '@components/openSettingsTab';
+import useSpeechToTextAvailable from '@components/sidebarLeft/tabs/speechToTextAvailable';
 
 const SettingsSection = () => {
   const [tab] = useSuperTab();
   const [appSettings, setAppSettings] = useAppSettings();
+  const speechToTextAvailable = useSpeechToTextAvailable();
 
   const liteModeStatus = (): LangPackKey =>
     appSettings.liteMode.all ? 'Checkbox.Enabled' : 'Checkbox.Disabled';
@@ -46,8 +45,6 @@ const SettingsSection = () => {
 
   onMount(() => {
     onUpdate();
-    // Warm the Chat Wallpaper picker (one tap away via the row below) so it opens instantly
-    // instead of fetching the list + downloading thumbnails only once it's already on screen.
     ChatBackgroundStore.preloadWallPapers(rootScope.managers, appDownloadManager);
   });
   subscribeOn(rootScope)('settings_updated', onUpdate);
@@ -76,35 +73,21 @@ const SettingsSection = () => {
           <Row.Subtitle>{i18n('GeneralSettings.IncreaseContrastInfo')}</Row.Subtitle>
         </Row>
       </Show>
-      {/* <Row
-        clickable={() => {
-          if(liteMode.isEnabled()) {
-            toastNew({langPackKey: 'LiteMode.DisableAlert'});
-          }
-        }}
-        disabled={liteMode.isEnabled()}
-      >
-        <Row.CheckboxField>
-          <CheckboxFieldTsx
-            checked={!appSettings.liteMode.animations}
-            onChange={(value) => setAppSettings('liteMode', 'animations', !value)}
-          />
-        </Row.CheckboxField>
-        <Row.Title>{i18n('EnableAnimations')}</Row.Title>
-      </Row> */}
       <Row clickable={() => tab.slider.createTab(hotReloadGuard.tabs.AppPowerSavingTab).open()}>
         <Row.Icon icon="sputnik_filled" />
         <Row.Title titleRight={liteModeStatusEl.element} titleRightSecondary>
           {i18n('LiteMode.EnableText')}
         </Row.Title>
       </Row>
+      <Show when={speechToTextAvailable()}>
+        <Row clickable={() => openSettingsTab(tab.slider, hotReloadGuard.tabs.AppSpeechToTextTab)}>
+          <Row.Icon icon="microphone_filled" />
+          <Row.Title>{i18n('SpeechToText.Title')}</Row.Title>
+        </Row>
+      </Show>
     </Section>
   );
 };
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Section 2 — color theme picker (horizontal scroller + variant radios)
-// ─────────────────────────────────────────────────────────────────────────────
 
 const THEME_VARIANTS: [StateSettings['theme'], LangPackKey][] = [
   ['day', 'ThemeDay'],
@@ -117,13 +100,6 @@ const THEME_VARIANTS: [StateSettings['theme'], LangPackKey][] = [
 const ThemeSection = () => {
   const stateKey = joinDeepPath('settings', 'theme');
 
-  // Live (id, name) of the global theme. `id` drives the shared picker's
-  // selection ring (empty string = the DEFAULT_THEME tile; 'preset:N' from the
-  // accent picker matches no tile, so the ring clears — same as the legacy tab);
-  // `name` drives the brightness its thumbnails render at (via base theme).
-  // Tracked as primitives with a custom equality so we only re-notify the picker
-  // when a relevant field actually changes. Every theme apply (tile pick, radio,
-  // accent preset, auto-night) dispatches `theme_changed`.
   const readThemeState = () => {
     const theme = themeController.getTheme();
     return {id: String(theme.id ?? ''), name: theme.name};
@@ -136,28 +112,18 @@ const ThemeSection = () => {
   const selectedThemeId = () => themeState().id;
   const pickerBaseTheme = (): BaseTheme['_'] => themeController.getBaseThemeForName(themeState().name);
 
-  // Theme variant changes flow through the radio's `stateKey`. Bridge the
-  // resulting `settings_updated` to a `theme_change` dispatch (preserved from
-  // the legacy tab — this is what reapplies the picked theme everywhere).
   subscribeOn(rootScope)('settings_updated', ({key}) => {
     if(key === stateKey) {
       rootScope.dispatchEvent('theme_change');
     }
   });
 
-  // Accent-color picker is Dark-only: only `baseThemeTinted` has the per-base wallpaper map and
-  // surface-derivation formulas wired up (see themeController + themePresets). For day/night/light
-  // the picker would render but selections wouldn't visually behave — hide and grow-height-reveal
-  // when the user actually lands on Dark.
+  // Only the tinted base has accent-dependent wallpapers and surface colours, so only it can offer the accent picker.
   const [isDark, setIsDark] = createSignal(themeController.getResolvedThemeName() === 'tinted');
   subscribeOn(rootScope)('theme_changed', () => setIsDark(themeController.getResolvedThemeName() === 'tinted'));
 
   return (
     <Section name="ColorTheme">
-      {/* Shared with the My QR popup (chatThemesPicker.tsx). Pure-UI: selection
-          state is owned here. onSelect → applyNewTheme themes the whole app and
-          dispatches theme_changed, which feeds selectedThemeId back to re-stripe
-          the active tile. baseTheme repaints thumbnails on day/night/tinted switch. */}
       <ChatThemesPicker
         selectedId={selectedThemeId}
         baseTheme={pickerBaseTheme}
@@ -181,17 +147,6 @@ const ThemeSection = () => {
   );
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Accent-color picker row — ported from iOS' ThemePickerController. Shows a
-// "default" swatch + the per-base presets defined in @config/themePresets.
-// Tapping a circle routes through themeController.applyAccentPreset so the
-// existing applyNewTheme array-preserving codepath is reused; tapping
-// "default" calls resetActiveTheme to restore the bundled SETTINGS_INIT entry
-// for the current base (so the user can always get back to factory day/night).
-// On tinted ("Dark") we skip the default swatch — the factory entry uses the
-// blue base-color preset's values, so the blue circle covers both roles.
-// ─────────────────────────────────────────────────────────────────────────────
-
 const hexFromInt = (n: number) => '#' + n.toString(16).padStart(6, '0');
 
 const AccentPickerRow = () => {
@@ -203,8 +158,7 @@ const AccentPickerRow = () => {
     const presets = getAccentPresetsForBase(base);
     const isTinted = base === 'baseThemeTinted';
     let activeId = String(theme.id ?? '');
-    // Tinted factory state has theme.id === '' but the same accent/bubble values as the blue
-    // base preset — surface that to the picker so blue reads as active right after install/reset.
+    // The factory tinted theme has an empty id but uses the first preset's blue colours. Mark that swatch active after a reset.
     if(isTinted && activeId === '' && presets.length) {
       activeId = presetThemeId(presets[0]);
     }
@@ -213,8 +167,6 @@ const AccentPickerRow = () => {
 
   const [state, setState] = createSignal(computeState());
 
-  // Center the active circle horizontally — mirrors the .themes-container behavior where the
-  // active thumbnail is auto-scrolled into view after a theme_changed (see ThemeSection).
   const scrollActiveIntoView = () => {
     const active = scrollableEl?.querySelector<HTMLElement>('.accent-circle--active');
     if(!active) return;
@@ -269,10 +221,6 @@ const AccentPickerRow = () => {
   );
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Section 3 — distance units (geolocation only)
-// ─────────────────────────────────────────────────────────────────────────────
-
 const DistanceUnitsSection = () => {
   const stateKey = joinDeepPath('settings', 'distanceUnit');
   const radios: [StateSettings['distanceUnit'], LangPackKey][] = [
@@ -295,10 +243,6 @@ const DistanceUnitsSection = () => {
     </Section>
   );
 };
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Section 4 — time format (h12 / h23) with a live "current time" subtitle
-// ─────────────────────────────────────────────────────────────────────────────
 
 const TimeFormatSection = () => {
   const stateKey = joinDeepPath('settings', 'timeFormat');
@@ -343,10 +287,6 @@ const TimeFormatSection = () => {
     </Section>
   );
 };
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Tab root
-// ─────────────────────────────────────────────────────────────────────────────
 
 const GeneralSettings = () => {
   return (

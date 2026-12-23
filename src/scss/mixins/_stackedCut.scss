@@ -1,0 +1,9 @@
+// The circle a stack element gives up where the one before it overlaps: centred at `$x`, `$radius` round with a
+// half-pixel edge, showing `$inner` (transparent: a gap through to what is behind).
+@mixin stacked-cut($x, $radius, $inner: transparent) {
+  mask-image: radial-gradient(
+    circle at $x 50%,
+    $inner $radius,
+    #000 calc(#{$radius} + .5px)
+  );
+}

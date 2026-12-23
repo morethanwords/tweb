@@ -5,16 +5,10 @@ type Cell = {colspan?: number, rowspan?: number};
 const row = (...cells: Cell[]) => ({cells});
 const one = {};
 
-// Row i holds a cell reaching down to the last row and one filling the rest of the width: every row
-// starts after the cells of all the rows above.
 const stairs = (rows: number) => Array.from({length: rows}, (_, i) => rows - i > 1 ?
   row({rowspan: rows - i}, {colspan: rows - i - 1}) :
   row({rowspan: 1}));
 
-/**
- * The table model of HTML, slot by slot: a cell takes the first slot of its row no earlier cell
- * covers, then covers its colspan × rowspan slots (rows past the last one dropped).
- */
 function slotGrid(rows: {cells: Cell[]}[], maxColumns = Number.MAX_SAFE_INTEGER) {
   const covered = new Set<string>();
   let width = 0;
@@ -54,13 +48,11 @@ describe('table grid', () => {
 
   test('counts a column spanned by a cell, and a row that a cell from above reaches into', () => {
     expect(measureTableGrid([row({colspan: 3}), row(one, one)]).columns).toBe(3);
-    // A takes the first column of both rows, so the second row's cells start at the second
     expect(measureTableGrid([row({rowspan: 2}, one), row(one, one)]).columns).toBe(3);
     expect(measureTableGrid([row({rowspan: 3}, {colspan: 2}), row(one, one), row(one, one, one)]).columns).toBe(4);
   });
 
   test('tells of cells on one slot and of invalid spans', () => {
-    // the second row's first cell goes after A's column, its colspan then runs into B
     expect(measureTableGrid([row(one, {rowspan: 2}), row({colspan: 2})]).conflict).toBe(true);
     expect(measureTableGrid([row({colspan: 0})]).conflict).toBe(true);
     expect(measureTableGrid([row({rowspan: 1.5})]).conflict).toBe(true);
@@ -76,8 +68,6 @@ describe('table grid', () => {
   });
 
   test('measures a large staircase at once', () => {
-    // A message can carry a table like this one: it took the tab ~50 s when every row looked through
-    // all the cells above it on every row they reach.
     const rows = stairs(2200);
     const startedAt = performance.now();
     expect(measureTableGrid(rows)).toEqual({columns: 2200, conflict: false});

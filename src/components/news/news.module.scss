@@ -1,0 +1,1305 @@
+@use "../../scss/shared" as *;
+@use "../../scss/partials/chatVariables" as *;
+
+$header-height: 4rem;
+// The search field ends at 3.375rem. Keep the header opaque through the bottom of its controls.
+$header-solid: 3.5rem;
+$header-fade: 1.75rem;
+$feed-top: $header-solid + $header-fade - .25rem;
+$feed-max-width: 66rem;
+$posts-max-width: 42rem;
+$source-height: 1.25rem;
+$cell-row-gap: .25rem;
+$cell-padding: .75rem;
+$cell-radius: 1.25rem;
+$two-columns-from: 48rem;
+
+.modeIcon {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.mount {
+  display: contents;
+}
+
+.host {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.hostHidden {
+  visibility: hidden;
+}
+
+.island {
+  position: absolute;
+  inset-block: 0;
+  inset-inline: $column-center-docked-shift;
+
+  @include respond-to(floating-left-sidebar) {
+    inset-inline: 0;
+
+    :global(body.is-left-column-shown) & {
+      inset-inline-end: $column-center-floating-shift;
+    }
+  }
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: auto;
+  border-radius: var(--main-column-border-radius);
+  background-color: var(--surface-color);
+  box-shadow: var(--column-box-shadow);
+  transform-origin: center;
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(.96);
+  transition: opacity var(--transition-standard-out), transform var(--transition-standard-out), visibility 0s var(--transition-standard-out-time);
+
+  @include animation-level-below-global(2) {
+    transform: none;
+  }
+
+  @include animation-level-global(0) {
+    transition: none;
+  }
+
+  @include respond-to(handhelds) {
+    inset: calc(var(--page-chats-padding) * -1);
+    border-radius: 0;
+    box-shadow: none;
+    opacity: 1;
+    transform: none;
+    transition: visibility 0s .35s;
+  }
+}
+
+.islandOpen {
+  visibility: inherit;
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--transition-standard-in), transform var(--transition-standard-in), visibility 0s;
+
+  @include animation-level-global(0) {
+    transition: none;
+  }
+}
+
+.islandContent {
+  position: absolute;
+  inset: 0;
+  container: news-island / inline-size;
+}
+
+// The media viewer reads both lengths in pixels to match the header mask.
+@property --news-header-solid {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --news-header-fade {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.header {
+  // `orderHeader` uses this value to keep DOM and keyboard order in sync with the layout.
+  --news-header-layout: wide;
+  --news-header-solid: #{$header-solid};
+  --news-header-fade: #{$header-fade};
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  z-index: 2;
+  height: $header-height;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(12rem, 30rem) minmax(max-content, 1fr);
+  align-items: center;
+  gap: .5rem;
+  padding-inline: .75rem;
+
+  &:before {
+    content: "";
+    position: absolute;
+    top: 0;
+    height: $header-solid + $header-fade;
+    inset-inline: 0;
+    z-index: -1;
+    background: header-ground($header-solid, $header-fade);
+    pointer-events: none;
+  }
+}
+
+.tabs:global(.menu-horizontal-div) {
+  justify-self: start;
+  width: auto;
+  justify-content: flex-start;
+  background: none;
+  color: var(--primary-text-color);
+
+  :global(.menu-horizontal-div-item) {
+    flex: 0 0 auto;
+  }
+
+  :global(.menu-horizontal-div-item:not(.active)) {
+    @include font-weight-450();
+  }
+
+  :global(.menu-horizontal-div-item).tabPressed {
+    background-color: transparent;
+  }
+}
+
+.search {
+  min-width: 0;
+  display: flex;
+}
+
+.searchInput:global(.input-search) {
+  --refresh-size: 2.25rem;
+  margin-inline: 0;
+
+  :global(.input-search-input) {
+    padding-inline-end: calc(var(--padding-horizontal) + var(--refresh-size));
+  }
+
+  :global(.input-search-clear) {
+    inset-inline-end: calc((var(--height) - var(--refresh-size)) / 2 + var(--refresh-size));
+  }
+
+  :global(.input-search-placeholder) {
+    inset-inline-end: calc(var(--padding-horizontal) + var(--refresh-size));
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.searchRefresh {
+  position: absolute;
+  inset-inline-end: calc((var(--height) - var(--refresh-size)) / 2);
+  z-index: 1;
+  width: var(--refresh-size);
+  height: var(--refresh-size);
+  padding: 0;
+  font-size: 1.5rem;
+  color: var(--secondary-text-color);
+}
+
+.actions {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: .125rem;
+  color: var(--secondary-text-color);
+}
+
+.lead {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  min-width: 0;
+}
+
+.settingsButton {
+  flex: 0 0 auto;
+}
+
+.closeButton :global(.button-icon) {
+  -webkit-text-stroke: .1px currentColor;
+}
+
+.refreshIcon {
+  display: inline-block;
+}
+
+.refreshIconSpinning {
+  animation: global(rotate) .8s linear infinite;
+
+  @include animation-level-global(0) {
+    animation: none;
+  }
+}
+
+.modeArrow {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.modeIconCollapse .modeArrow {
+  transform: rotate(180deg);
+}
+
+$narrow-island: 34rem;
+$search-row: 2.875rem;
+$narrow-header-solid: $header-height + $search-row + .25rem;
+$narrow-header-fade: 1rem;
+
+@container news-island (max-width: #{$narrow-island}) {
+  .header {
+    --news-header-layout: narrow;
+    --news-header-solid: #{$narrow-header-solid};
+    --news-header-fade: #{$narrow-header-fade};
+    height: $header-height + $search-row;
+    row-gap: 0;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-rows: $header-height $search-row;
+    grid-template-areas: "lead actions" "search search";
+
+    &:before {
+      height: $narrow-header-solid + $narrow-header-fade;
+      background: header-ground($narrow-header-solid, $narrow-header-fade);
+    }
+  }
+
+  .lead {
+    grid-area: lead;
+    overflow: hidden;
+  }
+
+  .tabs:global(.menu-horizontal-div) {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+  }
+
+  .actions {
+    grid-area: actions;
+  }
+
+  .search {
+    grid-area: search;
+    align-self: end;
+  }
+}
+
+$tiny-island: 20.5rem;
+$tabs-row: 3rem;
+$tiny-header-solid: $narrow-header-solid + $tabs-row;
+
+@container news-island (max-width: #{$tiny-island}) {
+  .header {
+    --news-header-layout: tiny;
+    --news-header-solid: #{$tiny-header-solid};
+    height: $header-height + $tabs-row + $search-row;
+    column-gap: .25rem;
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    grid-template-rows: $header-height $tabs-row $search-row;
+    grid-template-areas: "gear . actions" "tabs tabs tabs" "search search search";
+
+    &:before {
+      height: $tiny-header-solid + $narrow-header-fade;
+      background: header-ground($tiny-header-solid, $narrow-header-fade);
+    }
+  }
+
+  .lead {
+    display: contents;
+  }
+
+  .settingsButton {
+    grid-area: gear;
+  }
+
+  .tabs:global(.menu-horizontal-div) {
+    grid-area: tabs;
+    align-self: start;
+  }
+}
+
+@container news-island (max-width: 9.5rem) {
+  .modeButton {
+    display: none;
+  }
+}
+
+.scrollable {
+  height: 100%;
+  container: news-feed / inline-size;
+  scroll-padding-top: var(--news-header-height, 0px);
+}
+
+.feed {
+  --news-columns: 1;
+  max-width: $feed-max-width;
+  margin: 0 auto;
+  padding: $feed-top 1rem 1.5rem;
+}
+
+.content {
+  position: relative;
+}
+
+.grid {
+  --news-text-line: calc(var(--messages-text-size) * var(--messages-line-height));
+  --news-text-height: calc(var(--news-text-line) * 3);
+  --news-thumb-size: calc(#{$source-height} + #{$cell-row-gap} + var(--news-text-height));
+  --news-cell-height: calc(var(--news-thumb-size) + #{2 * $cell-padding});
+  display: grid;
+  grid-template-columns: repeat(var(--news-columns), minmax(0, 1fr));
+  grid-auto-rows: 1fr;
+  gap: .25rem 1rem;
+}
+
+@container news-feed (min-width: #{$two-columns-from}) {
+  .feed {
+    --news-columns: 2;
+  }
+}
+
+.cell {
+  position: relative;
+  min-width: 0;
+  // `content-visibility` remembers stretched cell heights. One tall cell would keep all equal-height grid rows
+  // stretched.
+  height: var(--news-cell-height);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    "source thumb"
+    "text thumb";
+  column-gap: 1rem;
+  row-gap: $cell-row-gap;
+  padding: $cell-padding;
+
+  > :not(.cellButton) {
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+  }
+}
+
+.cellNoThumb {
+  grid-template-areas:
+    "source source"
+    "text text";
+}
+
+.cellButton {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  padding: 0;
+  border: none;
+  border-radius: $cell-radius;
+  background: none;
+  overflow: hidden;
+}
+
+.cell,
+.post {
+  content-visibility: auto;
+}
+
+.cell {
+  contain-intrinsic-size: auto var(--news-cell-height);
+}
+
+.slot {
+  display: contents;
+}
+
+.standInCell {
+  height: var(--news-cell-height);
+}
+
+.post {
+  contain-intrinsic-size: auto 30rem;
+}
+
+.cellButton,
+.post {
+  cursor: pointer;
+  transition: background-color var(--transition-standard-in);
+
+  @include hover-global() {
+    background-color: var(--light-secondary-text-color);
+  }
+
+  @include animation-level-global(0) {
+    transition: none;
+  }
+}
+
+.flash {
+  &.post,
+  &.cell {
+    @include animation-level-global(1) {
+      animation: news-flash 2s linear;
+    }
+  }
+
+  &.cell {
+    border-radius: $cell-radius;
+  }
+}
+
+@keyframes news-flash {
+  25% {
+    background-color: rgba(var(--primary-color-rgb), .14);
+  }
+}
+
+.source {
+  grid-area: source;
+  height: $source-height;
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  min-width: 0;
+  font-size: var(--font-size-15);
+  line-height: var(--line-height-15);
+}
+
+.sourceAvatar {
+  flex: 0 0 auto;
+}
+
+.sourceTitle {
+  @include text-overflow();
+
+  min-width: 0;
+  font-weight: var(--font-weight-bold);
+}
+
+.time {
+  flex: 0 0 auto;
+  unicode-bidi: isolate;
+  white-space: nowrap;
+  color: var(--secondary-text-color);
+}
+
+.translated:global(.badge-rectangle) {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--secondary-text-color);
+  background-color: rgba(var(--secondary-text-color-rgb), .12);
+}
+
+.translatedCodes {
+  display: inline-flex;
+  align-items: center;
+  gap: .125rem;
+}
+
+.text,
+.postBubble {
+  :global(.crossfade-leaving) {
+    white-space: inherit;
+    text-overflow: clip;
+  }
+}
+
+.translatedArrow {
+  font-size: .75rem;
+}
+
+.text {
+  @include text-overflow(3);
+
+  grid-area: text;
+  height: var(--news-text-height);
+  font-size: var(--messages-text-size);
+  line-height: var(--messages-line-height);
+  color: var(--secondary-text-color);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.thumb {
+  grid-area: thumb;
+  position: relative;
+  align-self: start;
+  width: var(--news-thumb-size);
+  height: var(--news-thumb-size);
+  overflow: hidden;
+  border-radius: .75rem;
+  background-color: var(--light-secondary-text-color);
+}
+
+.thumb,
+.postMediaSingle,
+.postAlbumItem {
+  :global(.video-time) {
+    @include video-time;
+  }
+
+  :global(.video-time-icon) {
+    @include video-time-icon;
+  }
+
+  :global(.video-play) {
+    @include video-play;
+  }
+}
+
+.mediaPlaying :global(video) {
+  @include animation-level-global(1) {
+    animation: global(fade-in-opacity) .2s ease-out;
+  }
+}
+
+.list {
+  max-width: $posts-max-width;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+
+.post {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: .75rem;
+  padding: .75rem;
+  border-radius: 1.25rem;
+}
+
+.postAvatar {
+  align-self: start;
+}
+
+.postBody {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+}
+
+.postHeader,
+.adHeader {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-width: 0;
+}
+
+.adHeader > .postHeader {
+  flex: 1 1 auto;
+}
+
+.postHeader {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.postTitle {
+  @include text-overflow();
+
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--font-size-16);
+  line-height: var(--line-height-16);
+  font-weight: var(--font-weight-bold);
+  color: rgb(var(--peer-color-rgb, var(--primary-color-rgb)));
+}
+
+.postMeta {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: var(--font-size-14);
+  line-height: var(--line-height-14);
+  color: var(--secondary-text-color);
+}
+
+.postChevron {
+  font-size: 1.125rem;
+  margin-inline-start: -.25rem;
+}
+
+.views {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+}
+
+.viewsIcon {
+  font-size: 1rem;
+}
+
+.postText,
+.postBubble {
+  position: relative;
+  isolation: isolate;
+  text-align: start;
+
+  :global(html.no-touch) & {
+    user-select: text;
+  }
+
+  :global(html.no-touch .no-forwards) & {
+    user-select: none;
+  }
+}
+
+.postText {
+  font-size: var(--messages-text-size);
+  line-height: var(--messages-line-height);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.postBubble {
+  :global {
+    .bubbles-inner.news-bubbles {
+      --bubbleless-page-color: var(--surface-color);
+      min-height: 0;
+      max-width: none;
+      width: auto;
+      margin: 0;
+    }
+
+    .bubbles-date-group,
+    .bubbles-group {
+      margin: 0;
+      padding: 0;
+    }
+
+    .bubble {
+      --max-width: 100%;
+      max-width: 100%;
+      margin: 0 !important;
+      padding: 0;
+    }
+
+    .bubble-content > .message {
+      margin-block: 0;
+    }
+
+    .bubble-content > .name,
+    .bubble-content > .reply {
+      margin-bottom: .375rem !important;
+    }
+
+    .bubble-content > .reply:first-child,
+    .bubble-content > .name:first-child,
+    .bubble-content-background + .reply,
+    .bubble-content-background + .name {
+      margin-top: 0 !important;
+    }
+
+    .bubble-content-wrapper,
+    .bubble-content {
+      width: 100%;
+      max-width: 100%;
+      margin: 0;
+    }
+
+    // Position replies relative to the media, but bound them by the post column, which can be narrower than a
+    // chat.
+    .bubble.just-media .bubble-content {
+      width: fit-content;
+    }
+
+    .bubble.just-media .floating-part {
+      max-width: min(15rem, calc(100cqw - 100% - 10px));
+    }
+
+    // A chat's selection band spans the viewport. Here it would keep a card hovered far outside its bounds.
+    .bubble::before,
+    .bubble::after {
+      pointer-events: none;
+    }
+
+    .bubble-beside-button {
+      display: none;
+    }
+  }
+}
+
+.showMore {
+  align-self: flex-start;
+  margin-inline-start: -.5rem;
+  padding: 0 .5rem;
+  border: none;
+  border-radius: .5rem;
+  background: none;
+  overflow: hidden;
+  font: inherit;
+  font-size: var(--messages-text-size);
+  line-height: var(--messages-line-height);
+  color: var(--link-color, var(--primary-color));
+  cursor: pointer;
+  --ripple-color: var(--light-primary-color);
+
+  @include hover-global(primary, background-color, true);
+}
+
+$media-max-height: $attachment-max-height;
+
+.postBody {
+  container-type: inline-size;
+}
+
+.postMediaSingle {
+  position: relative;
+  width: 100%;
+  height: min(#{$media-max-height}, calc(100cqw / var(--ratio)));
+  margin-top: .375rem;
+  overflow: hidden;
+  border-radius: .875rem;
+  background-color: var(--light-secondary-text-color);
+}
+
+.postAlbum {
+  @include bubble-corners-of(.875rem);
+
+  position: relative;
+  width: min(100%, calc(100cqw * var(--album-ratio)));
+  aspect-ratio: var(--album-ratio);
+  margin-top: .375rem;
+}
+
+.postAlbumItem {
+  position: absolute;
+  overflow: hidden;
+  background-color: var(--light-secondary-text-color);
+}
+
+.widePreview {
+  width: min(100%, calc(#{$media-max-height} * var(--ratio))) !important;
+  max-width: 100% !important;
+  height: auto !important;
+  aspect-ratio: var(--ratio);
+}
+
+.postMediaOpen {
+  cursor: zoom-in;
+}
+
+.mediaContain,
+.mediaCover,
+.mediaBackdrop {
+  position: absolute;
+  inset: 0;
+}
+
+.mediaContain {
+  @include media-fill-global(contain);
+}
+
+.postMediaSingle > .mediaContain {
+  inset: 0 auto;
+  left: 50%;
+  height: 100%;
+  aspect-ratio: var(--ratio);
+  transform: translateX(-50%);
+}
+
+.mediaCover,
+.mediaBackdrop {
+  @include media-fill-global(cover);
+}
+
+.mediaBackdrop {
+  inset: -2rem;
+  filter: blur(1.5rem);
+  pointer-events: none;
+}
+
+.adTitle {
+  color: var(--primary-text-color);
+}
+
+.adBadge {
+  flex: 0 0 auto;
+}
+
+.dismissed {
+  --dismissed-inset: .625rem;
+  --dismissed-gap: .625rem;
+  --dismissed-icon: 1.5rem;
+
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .5rem;
+  min-width: 0;
+  padding: .75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 1.25rem;
+  overflow: hidden;
+}
+
+.dismissedCompact {
+  --dismissed-inset: .5rem;
+  --dismissed-gap: .5rem;
+  --dismissed-icon: 1.25rem;
+
+  height: var(--news-cell-height);
+  contain: size;
+  gap: .25rem;
+  padding: .375rem .625rem;
+}
+
+.dismissedHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--dismissed-gap);
+  min-width: 0;
+  padding-inline: var(--dismissed-inset);
+  font-size: var(--font-size-15);
+  line-height: var(--line-height-15);
+  font-weight: var(--font-weight-bold);
+
+  .dismissedCompact & {
+    font-size: var(--font-size-14);
+    line-height: var(--line-height-14);
+  }
+}
+
+.dismissedIcon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  justify-content: center;
+  width: var(--dismissed-icon);
+  font-size: 1.25rem;
+  color: var(--secondary-text-color);
+}
+
+.dismissedAvatar {
+  flex: 0 0 auto;
+}
+
+.dismissedTitle {
+  @include text-overflow();
+
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dismissedUndo {
+  flex: 0 0 auto;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--primary-color);
+  cursor: pointer;
+}
+
+.dismissedOptions {
+  display: flex;
+  flex-direction: column;
+  gap: .25rem;
+
+  .dismissedCompact & {
+    gap: .1875rem;
+  }
+}
+
+.dismissedOption {
+  display: flex;
+  align-items: center;
+  gap: var(--dismissed-gap);
+  min-width: 0;
+  height: 2.5rem;
+  padding-inline: var(--dismissed-inset);
+  border: none;
+  border-radius: .75rem;
+  background-color: var(--light-secondary-text-color);
+  color: var(--primary-text-color);
+  font: inherit;
+  font-size: var(--font-size-15);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--transition-standard-in);
+
+  @include hover-global() {
+    background-color: var(--light-filled-secondary-text-color);
+  }
+
+  @include animation-level-global(0) {
+    transition: none;
+  }
+
+  .dismissedCompact & {
+    height: 1.625rem;
+    border-radius: .5rem;
+    font-size: var(--font-size-14);
+  }
+}
+
+.dismissedOptionText {
+  @include text-overflow();
+
+  min-width: 0;
+}
+
+.newPosts {
+  position: absolute;
+  top: $header-height;
+  left: 50%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  height: 2.25rem;
+  padding-inline: .75rem 1rem;
+  border: none;
+  border-radius: 1.125rem;
+  overflow: hidden;
+  background-color: var(--surface-color);
+  box-shadow: 0 1px 2px var(--section-box-shadow-big-color), 0 .25rem .875rem var(--section-box-shadow-big-color);
+  color: var(--primary-color);
+  font: inherit;
+  font-size: var(--font-size-15);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  cursor: pointer;
+
+  @include animation-level-global(1) {
+    animation: global(fade-in-opacity) .2s ease-out;
+  }
+
+  @include animation-level-global(2) {
+    animation: news-pill-in .3s cubic-bezier(.2, 0, 0, 1);
+  }
+
+  --ripple-color: var(--light-primary-color);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    transition: background-color var(--transition-standard-in);
+  }
+
+  @include hover-global() {
+    &::after {
+      background-color: var(--light-primary-color);
+    }
+  }
+}
+
+.newPostsIcon {
+  font-size: 1.25rem;
+}
+
+@keyframes news-pill-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -.75rem);
+  }
+}
+
+.interests {
+  padding: 1.25rem .75rem;
+  text-align: center;
+}
+
+.interestsTitle {
+  margin: 0 0 .875rem;
+  font-size: var(--font-size-16);
+  line-height: var(--line-height-16);
+  font-weight: var(--font-weight-bold);
+}
+
+.interestsTopics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .5rem;
+  max-width: 34rem;
+  margin: 0 auto;
+}
+
+.interest {
+  position: relative;
+  display: inline-flex;
+  height: 2.25rem;
+  border-radius: 1.125rem;
+  overflow: hidden;
+  background-color: rgba(var(--primary-color-rgb), .1);
+  color: var(--primary-color);
+  font-size: var(--font-size-15);
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+
+  @include animation-level-global(2) {
+    transition: transform .15s ease-out;
+
+    &:active {
+      transform: scale(.96);
+    }
+  }
+}
+
+.interestContent {
+  display: inline-flex;
+  align-items: center;
+  gap: .375rem;
+  padding-inline: .75rem .875rem;
+}
+
+.interestFill {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.interestChosen .interestFill {
+  clip-path: none;
+}
+
+.interestEmoji {
+  display: inline-flex;
+  font-size: 1.125rem;
+}
+
+.chipIcon {
+  margin-inline-end: -.25rem;
+  font-size: 1.125rem;
+}
+
+.promptActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .5rem;
+}
+
+.interestsTopics + .promptActions {
+  margin-top: 1rem;
+}
+
+.promptActions .promptButton {
+  margin: 0;
+}
+
+.settingsChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: .5rem 1rem .75rem;
+}
+
+.peekLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background-color: rgba(0, 0, 0, .12);
+  pointer-events: none;
+}
+
+.peekCard {
+  position: relative;
+  width: min(100%, #{$posts-max-width});
+  max-height: 100%;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  background-color: var(--surface-color);
+  box-shadow: 0 .25rem 1.5rem rgba(0, 0, 0, .15);
+}
+
+// The peek measures synchronously. With `auto` it would see the feed's estimated height for the first frame.
+.peekCard > .post {
+  content-visibility: visible;
+}
+
+.peekLeaving {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+  pointer-events: none;
+}
+
+.peekCardTappable {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.peekCardOverflow {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 4rem), transparent);
+}
+
+.skeletonGroup {
+  margin-top: .25rem;
+}
+
+.skeletonItem {
+  pointer-events: none;
+
+  :global(.skeleton-base) {
+    --gradient-color: rgba(0, 0, 0, .025);
+  }
+
+  :global(.night) & :global(.skeleton-base) {
+    --gradient-color: rgba(255, 255, 255, .05);
+  }
+}
+
+.skeletonAvatar {
+  flex: 0 0 auto;
+  width: $source-height;
+  height: $source-height;
+  border-radius: 50%;
+}
+
+.skeletonPostAvatar {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+}
+
+.skeletonBar {
+  flex: 0 0 auto;
+  height: .625rem;
+  border-radius: 1000px;
+}
+
+.skeletonEnd {
+  margin-inline-start: auto;
+}
+
+.skeletonText {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+}
+
+.skeletonLines {
+  display: flex;
+  flex-direction: column;
+  gap: .625rem;
+  padding-block: .5rem;
+}
+
+.skeletonMedia {
+  height: 14rem;
+  border-radius: .75rem;
+}
+
+.empty {
+  padding: 5rem 1rem;
+  text-align: center;
+  font-size: var(--font-size-15);
+  line-height: var(--line-height-15);
+  color: var(--secondary-text-color);
+}
+
+.retry {
+  display: block;
+  margin: .5rem auto 0;
+  padding: .5rem 1rem;
+  border-radius: $border-radius-medium;
+  color: var(--primary-color);
+  font-weight: var(--font-weight-bold);
+}
+
+.sentinel {
+  height: 1px;
+}
+
+@container news-island (max-width: #{$narrow-island}) {
+  .feed {
+    padding-top: $narrow-header-solid + $narrow-header-fade - .25rem;
+  }
+
+  .newPosts {
+    top: $header-height + $search-row;
+  }
+}
+
+@container news-island (max-width: #{$tiny-island}) {
+  .feed {
+    padding-top: $tiny-header-solid + $narrow-header-fade - .25rem;
+  }
+
+  .newPosts {
+    top: $header-height + $tabs-row + $search-row;
+  }
+}
+
+$phone-row: 3.5rem;
+$phone-tabs-row: $menu-height + 1rem;
+$phone-header-solid: $phone-row + $phone-tabs-row;
+
+@include respond-to(handhelds) {
+  .header {
+    --news-header-layout: phone;
+    --news-header-solid: #{$phone-header-solid};
+    --news-header-fade: #{$narrow-header-fade};
+    height: $phone-header-solid;
+    padding-inline: .5rem;
+    column-gap: .25rem;
+    row-gap: 0;
+    grid-template-columns: max-content minmax(0, 1fr) max-content max-content max-content;
+    grid-template-rows: $phone-row $phone-tabs-row;
+    grid-template-areas: "back search mode gear more" "tabs tabs tabs tabs tabs";
+
+    &:before {
+      height: $phone-header-solid + $narrow-header-fade;
+      background: header-ground($phone-header-solid, $narrow-header-fade);
+    }
+  }
+
+  .lead,
+  .actions {
+    display: contents;
+  }
+
+  .closeButton {
+    grid-area: back;
+  }
+
+  .backButton :global(.button-icon) {
+    -webkit-text-stroke: 0;
+  }
+
+  .search {
+    grid-area: search;
+    align-self: center;
+  }
+
+  .modeButton {
+    grid-area: mode;
+  }
+
+  .settingsButton {
+    grid-area: gear;
+  }
+
+  .moreButton {
+    grid-area: more;
+  }
+
+  .tabs:global(.menu-horizontal-div) {
+    grid-area: tabs;
+    align-self: center;
+    justify-self: stretch;
+    height: $menu-height;
+    border-radius: $border-radius-big;
+    box-shadow: var(--section-box-shadow-big);
+    background-color: var(--surface-color);
+  }
+
+  .feed {
+    padding-top: $phone-header-solid + $narrow-header-fade - .25rem;
+  }
+
+  .newPosts {
+    top: $phone-header-solid;
+  }
+}

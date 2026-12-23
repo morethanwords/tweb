@@ -243,22 +243,63 @@ describe('selector dialog readiness', () => {
     for(const ready of [...titles.values(), ...avatars.values()]) ready.resolve();
     await rendering;
     const rowAlive = mocks.addDialogNew.mock.results[0].value.middlewareHelper.get();
-    // * a new search: the list stays on screen until its results are in
     middlewareHelper.clean();
     expect(rowAlive()).toBe(true);
-    // * the results took its place
     listMiddlewareHelper.destroy();
     expect(rowAlive()).toBe(false);
+  });
+  it('titles each source\'s rows once, and puts a member joining first under the members\' title', async() => {
+    const renderStage = (ids: PeerId[], append: boolean, stage: string): Promise<void> => (selector as any).renderResults(ids, append, stage);
+    const ready = (ids: number[]) => ids.forEach((id) => {
+      titles.get(peerId(id)).resolve();
+      avatars.get(peerId(id)).resolve();
+    });
+    Object.assign(selector, {
+      query: '',
+      getStageHeader: (stage: string) => stage === 'channelParticipants' ? 'VoiceChat.Invite.Members' : stage === 'contacts' ? 'Contacts' : undefined
+    });
+    const order = () => Array.from(selector.list.children, (child) => {
+      const element = child as HTMLElement;
+      return element.classList.contains('selector-list-header') ? 'header' : element.dataset.peerId;
+    });
+
+    let rendering = renderStage([peerId(1), peerId(2)], undefined, 'channelParticipants');
+    ready([1, 2]);
+    await rendering;
+    rendering = renderStage([peerId(3)], undefined, 'contacts');
+    ready([3]);
+    await rendering;
+    rendering = renderStage([peerId(4)], undefined, 'contacts');
+    ready([4]);
+    await rendering;
+    rendering = renderStage([peerId(5)], false, 'channelParticipants');
+    ready([5]);
+    await rendering;
+
+    expect(order()).toEqual(['header', '5', '1', '2', 'header', '3', '4']);
+    expect((selector as any).getRowCount()).toBe(5);
+  });
+
+  it('loads the members before the contacts when asked to', () => {
+    const stages: string[] = [];
+    Object.assign(selector, {
+      peerType: ['channelParticipants', 'contacts'],
+      channelParticipantsFirst: true,
+      loadedWhat: {channelParticipants: false, contacts: false},
+      folderId: 0,
+      getMoreSomething: (stage: string) => {
+        stages.push(stage);
+        return new Promise(() => {});
+      }
+    });
+    (selector as any)._getMoreResults();
+    expect(stages).toEqual(['channelParticipants']);
   });
 });
 
 describe('selector channel members paging', () => {
   const range = (from: number, to: number) => Array.from({length: to - from + 1}, (_, i) => (from + i).toPeerId());
 
-  /**
-   * A selector over a chat whose members the server lists as `members` (changed by a test the way the
-   * server's list changes), with a row for each member neither `excluded` nor listed already.
-   */
   function makeSelector(members: PeerId[], excluded: Set<PeerId> = new Set()) {
     const list = document.createElement('ul');
     const selector = Object.assign(Object.create(AppSelectPeers.prototype), {
@@ -303,7 +344,6 @@ describe('selector channel members paging', () => {
       },
       rows: () => Array.from(list.children, (row) => (row as HTMLElement).dataset.peerId.toPeerId()),
       offsets: (): number[] => selector.managers.appProfileManager.getParticipants.mock.calls.map(([{offset}]: any) => offset),
-      // * what the chat_participant handler does for a member that left the list
       leave: (peerId: PeerId) => {
         members.splice(members.indexOf(peerId), 1);
         selector.participants.delete(peerId);
@@ -324,7 +364,6 @@ describe('selector channel members paging', () => {
       getMoreCustom
     });
 
-    // * an empty list never scrolls to ask for the next stage, so it comes with the members' last page
     await selector._getMoreResults();
     expect(getMoreCustom).toHaveBeenCalledWith('bot', expect.any(Function));
     expect(rows()).toEqual([found]);
@@ -344,7 +383,6 @@ describe('selector channel members paging', () => {
     });
 
     const promise = selector._getMoreResults();
-    // * what a typed query does to the search that was running
     middlewareHelperLoader.clean();
     await promise;
     expect(getMoreCustom).not.toHaveBeenCalled();
@@ -364,7 +402,6 @@ describe('selector channel members paging', () => {
 
     const stage = selector._getMoreCustom();
     await vi.waitFor(() => expect(renderResultsFunc).toHaveBeenCalled());
-    // * what a typed query does: every stage's request goes stale, and the stages start over
     for(const type in selector.tempIds) ++selector.tempIds[type];
     selector.loadedWhat = {channelParticipants: false, custom: false};
     rendered.resolve();
@@ -374,7 +411,6 @@ describe('selector channel members paging', () => {
 
   it('pages on past members that got no row, and gives up the place of one that left', async() => {
     const members = range(1, 120);
-    // * in the call already: the whole first page, and one further on
     const excluded = new Set([...range(1, 50), (60).toPeerId()]);
     const {selector, loadAll, rows, offsets, leave} = makeSelector(members, excluded);
 
@@ -382,7 +418,6 @@ describe('selector channel members paging', () => {
     await selector.getMoreChannelParticipants();
     expect(offsets()).toEqual([0, 50]);
 
-    // * unbanned, demoted: one with no row leaves the server's list
     leave((3).toPeerId());
     await loadAll();
 
@@ -396,7 +431,6 @@ describe('selector channel members paging', () => {
     const {selector, loadAll, rows, leave} = makeSelector(members);
 
     await selector.getMoreChannelParticipants();
-    // * the server lists who joined first, the list shows them on top
     const joined = (201).toPeerId();
     members.unshift(joined);
     await selector.renderResultsFunc([joined], false);
@@ -412,7 +446,6 @@ describe('selector channel members paging', () => {
     const answer = deferredPromise<any>();
     selector.managers.appProfileManager.getParticipants.mockReturnValueOnce(answer);
     const loading = selector.getMoreChannelParticipants();
-    // * what onInput does for a new query
     ++selector.tempIds.channelParticipants;
     answer.resolve({_: 'channels.channelParticipants', count: 5, participants: [], chats: [], users: []});
     await loading;

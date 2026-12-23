@@ -4,8 +4,9 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import {createSignal, For, JSX} from 'solid-js';
+import {createSignal, For, Show} from 'solid-js';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
+import Section from '@components/section';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import PasswordInputField from '@components/passwordInputField';
 import {InputState} from '@components/inputField';
@@ -13,7 +14,7 @@ import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
 import deferredPromise from '@helpers/cancellablePromise';
 import shake from '@helpers/dom/shake';
-import {i18n, LangPackKey} from '@lib/langPack';
+import {LangPackKey} from '@lib/langPack';
 import type WalletVault from '@lib/wallet/vault';
 import {WalletVaultExistsError} from '@lib/wallet/vault';
 import type {WalletSessionUi} from '@lib/wallet/walletSession';
@@ -21,14 +22,9 @@ import {showWalletAlert} from '@components/wallet/alerts';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import formatDuration from '@helpers/formatDuration';
+import {readStoredJSON} from '@helpers/storedChoice';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import styles from '@components/wallet/vaultPrompts.module.scss';
-
-/**
- * The questions the wallet asks about its key on this device: how to protect it the first time it is stored, the
- * passcode whenever it is needed again after the 15-minute grace, and — from the wallet's menu — another passcode
- * or none.
- */
 
 const MIN_PASSCODE_LENGTH = 4;
 
@@ -43,8 +39,7 @@ function showPasscodePopup(options: {
   button: LangPackKey,
   danger?: boolean,
   submit: (fields: PasswordInputField[]) => Promise<boolean>,
-  /** under the fields: a way out of the question */
-  footer?: (close: () => void) => JSX.Element
+  secondary?: {langKey: LangPackKey, shown?: () => boolean, onClick: (close: () => void) => void}
 }): Promise<void> {
   const deferred = deferredPromise<void>();
   const [show, setShow] = createSignal(false);
@@ -52,7 +47,6 @@ function showPasscodePopup(options: {
   let done = false;
 
   const close = () => setShow(false);
-  // * one submission at a time: Enter and the button, or Enter twice, would make a vault twice
   let submitting = false;
   const submit = async() => {
     if(submitting || done) {
@@ -78,7 +72,6 @@ function showPasscodePopup(options: {
       class={styles.popup}
       show={show()}
       closable
-      // * left the moment it starts closing: a submission that ends while it fades out no longer counts
       onClose={() => {
         if(!done) deferred.reject('canceled');
       }}
@@ -88,12 +81,10 @@ function showPasscodePopup(options: {
         <PopupElement.Title title={options.title} />
       </PopupElement.Header>
       <PopupElement.Body>
-        <div class={styles.body}>
-          <div class={styles.text}>{i18n(options.text)}</div>
+        <Section caption={options.text}>
           <form
             class={styles.fields}
             onSubmit={(e) => e.preventDefault()}
-            // * Enter in any of the fields acts, as in a form with one field
             onKeyDown={(e) => {
               if(e.key !== 'Enter' || e.isComposing) return;
               e.preventDefault();
@@ -109,11 +100,20 @@ function showPasscodePopup(options: {
               />
             )}</For>
           </form>
-          {options.footer?.(close)}
-        </div>
+        </Section>
       </PopupElement.Body>
       <PopupElement.Footer>
         <PopupElement.FooterButton langKey={options.button} color={options.danger ? 'danger' : undefined} callback={submit} />
+        <Show when={options.secondary && (options.secondary.shown?.() ?? true)}>
+          <PopupElement.FooterButton
+            color="secondary"
+            langKey={options.secondary.langKey}
+            callback={() => {
+              options.secondary.onClick(close);
+              return false;
+            }}
+          />
+        </Show>
       </PopupElement.Footer>
     </PopupElement>
   ));
@@ -122,14 +122,12 @@ function showPasscodePopup(options: {
   return deferred;
 }
 
-/** a field that is wrong: its error, and a shake (iOS) */
 function refuse(field: PasswordInputField, label: LangPackKey, args?: any[]) {
   field.setState(InputState.Error, label, args);
   shake(field.container);
   return false;
 }
 
-/** a new passcode and its repeat: long enough, and the same */
 function checkNewPasscode(passcode: PasswordInputField, repeat: PasswordInputField) {
   if(passcode.value.length < MIN_PASSCODE_LENGTH) {
     return refuse(passcode, 'Wallet.Vault.PasscodeShort');
@@ -155,14 +153,12 @@ export function showWalletVaultCreatePopup(vault: WalletVault): Promise<void> {
     }
 
     await vault.create({kind: 'device'}).catch((err) => {
-      // * another tab made the vault meanwhile: it is unlocked the usual way
       if(!(err instanceof WalletVaultExistsError)) throw err;
     });
     created.resolve();
     close();
   };
 
-  // * skipping the passcode is a way to done as well
   const created = deferredPromise<void>();
   const popup = showPasscodePopup({
     title: 'Wallet.Vault.CreateTitle',
@@ -176,33 +172,26 @@ export function showWalletVaultCreatePopup(vault: WalletVault): Promise<void> {
       });
       return true;
     },
-    footer: (close) => (
-      <button type="button" class={styles.link} onClick={() => skip(close)}>{i18n('Wallet.Vault.SkipPasscode')}</button>
-    )
+    secondary: {langKey: 'Wallet.Vault.SkipPasscode', onClick: skip}
   });
 
   popup.then(() => created.resolve(), (err) => {
-    // * closed by the skip: that one settled it already
     if(!created.isFulfilled) created.reject(err);
   });
   return created;
 }
 
-/** wrong passcodes in a row before each next try waits, and that wait: it doubles with every miss after */
 const UNLOCK_FREE_TRIES = 5;
 const UNLOCK_FIRST_WAIT = 30;
 const UNLOCK_MAX_WAIT = 3600;
 
 type UnlockThrottle = {fails: number, until: number};
 
-// * kept across reloads, per account: a reload is no new try
 const unlockThrottleKey = (vault: WalletVault) => 'tweb-wallet-unlock:' + vault.ownerId;
 
 function readUnlockThrottle(vault: WalletVault): UnlockThrottle {
-  try {
-    const value = JSON.parse(localStorage.getItem(unlockThrottleKey(vault)));
-    if(Number.isFinite(value?.fails) && Number.isFinite(value?.until)) return value;
-  } catch(err) {}
+  const value = readStoredJSON<UnlockThrottle>(unlockThrottleKey(vault));
+  if(Number.isFinite(value?.fails) && Number.isFinite(value?.until)) return value;
   return {fails: 0, until: 0};
 }
 
@@ -213,10 +202,6 @@ function writeUnlockThrottle(vault: WalletVault, value: UnlockThrottle) {
   } catch(err) {}
 }
 
-/**
- * A try of the passcode in `field`: `attempt` answers whether it was right. Misses in a row are counted for the
- * account, and after a few each next try waits, longer every time.
- */
 async function tryPasscode(vault: WalletVault, field: PasswordInputField, attempt: () => Promise<boolean>) {
   const throttle = readUnlockThrottle(vault);
   const wait = Math.ceil((throttle.until - Date.now()) / 1000);
@@ -242,7 +227,6 @@ export function showWalletVaultUnlockPopup(vault: WalletVault): Promise<void> {
   const [forgot, setForgot] = createSignal(false);
   const onForgot = async(close: () => void) => {
     const wallet = bindManagersToSession(rootScope.managers).appWalletManager;
-    // * every key on this device goes: what that destroys is said, as the logout confirmation says it
     let description: DocumentFragment;
     try {
       const {readWalletLoss, describeWalletLoss} = await import('@lib/wallet/logoutLoss');
@@ -275,16 +259,10 @@ export function showWalletVaultUnlockPopup(vault: WalletVault): Promise<void> {
       setForgot(true);
       return false;
     },
-    footer: (close) => forgot() && (
-      <button type="button" class={styles.link} onClick={() => onForgot(close)}>{i18n('Wallet.Vault.Forgot')}</button>
-    )
+    secondary: {langKey: 'Wallet.Vault.Forgot', shown: forgot, onClick: onForgot}
   });
 }
 
-/**
- * The passcode the key on this device is protected with, from the wallet's menu (iOS: "Passcode & Face ID"):
- * another one, or none — after the current one, every time
- */
 export function showWalletPasscodeSettings(vault: WalletVault) {
   const change = () => showPasscodePopup({
     title: 'Wallet.Vault.Change',
@@ -306,7 +284,6 @@ export function showWalletPasscodeSettings(vault: WalletVault) {
     submit: ([current]) => tryPasscode(vault, current, () => vault.changePasscode(current.value))
   }).then(() => toastNew({langPackKey: 'PasscodeLock.PasscodeHasBeenDisabled'}), () => {});
 
-  // * a key kept without one gets a passcode later, as iOS and Android allow
   const set = () => showPasscodePopup({
     title: 'Wallet.Vault.Set',
     text: 'Wallet.Vault.SetText',

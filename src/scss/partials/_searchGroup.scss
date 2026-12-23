@@ -1,7 +1,6 @@
 @use "../shared" as *;
 
 .search-group {
-  // * what leaves on a new query's results is laid over them (`commitSearchGroups`)
   position: relative;
 
   &-content {

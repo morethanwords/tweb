@@ -1,0 +1,34 @@
+.cell {
+  display: grid;
+  justify-items: center;
+
+  > * {
+    grid-area: 1 / 1;
+  }
+}
+
+.over {
+  height: 0;
+  pointer-events: none;
+}
+
+// * the cover's dust in a box of its own, the one the circle is drawn in: an inline one would be masked line by line
+.ink {
+  display: block;
+}
+
+.isWaving .text {
+  mask-image: radial-gradient(
+    circle at var(--reveal-x) var(--reveal-y),
+    #000 var(--reveal-inner),
+    transparent var(--reveal-outer)
+  );
+}
+
+.isBlown {
+  mask-image: radial-gradient(
+    circle at var(--reveal-x) var(--reveal-y),
+    transparent var(--reveal-inner),
+    #000 var(--reveal-outer)
+  );
+}

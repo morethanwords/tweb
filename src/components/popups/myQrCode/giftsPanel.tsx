@@ -17,28 +17,21 @@ import {getMiddleware} from '@helpers/middleware';
 import {attachPickerGrid} from '@helpers/dom/attachListNavigation';
 import styles from '@components/popups/myQrCode.module.scss';
 
-/** Scrolling this close to the end asks for the next page */
 const NEXT_PAGE_MARGIN = 200;
-/** The grid's padding and the gap between its tiles */
 const GIFTS_PAD = 8;
-/** The sheet of an owner with no gifts (`QrShareView.EMPTY_H`) */
 export const GIFTS_EMPTY_HEIGHT = 286;
-/** The dog of the empty state: the first sticker of this set (`QrShareView.DOG_SET`) */
 const EMPTY_STICKER_SET = 'Redo_edc21keMa';
 const EMPTY_STICKER_SIZE = 99;
 
 export type ThemeGift = {
   gift: StarGift.starGiftUnique,
-  /** How the owner names it, for a chat's gift */
   input: MyStarGift['input']
 };
 
 export type GiftsLayout = {count: number, done: boolean};
 
-/** A row of tiles: as high as a third of the sheet, whatever their width */
 export const giftRowHeight = (sheetWidth: number) => (sheetWidth - 4 * GIFTS_PAD) / 3;
 
-/** The sheet's height for a short list, as on Android: one row up to three gifts, the empty state for none */
 export function giftsSheetHeight(layout: GiftsLayout | undefined, sheetWidth: number) {
   if(!layout?.done || layout.count > 3) return;
   return layout.count ? giftRowHeight(sheetWidth) + 2 * GIFTS_PAD : GIFTS_EMPTY_HEIGHT;
@@ -84,7 +77,6 @@ function GiftTile(props: {
   );
 }
 
-/** "No gifts yet": the dog of the set Android takes it from, the gift icon until it has come */
 function GiftsEmpty(props: {managers: AppManagers, isSelf: boolean, onBrowse?: () => void}) {
   let dog: HTMLDivElement;
   const [dogShown, setDogShown] = createSignal(false);
@@ -105,7 +97,6 @@ function GiftsEmpty(props: {managers: AppManagers, isSelf: boolean, onBrowse?: (
         height: EMPTY_STICKER_SIZE,
         play: liteMode.isAvailable('stickers_panel'),
         loop: true,
-        // watched as any sticker is: it stops while its panel is hidden
         group: '',
         managers: props.managers
       });
@@ -133,45 +124,31 @@ function GiftsEmpty(props: {managers: AppManagers, isSelf: boolean, onBrowse?: (
   );
 }
 
-/**
- * The collectible gifts the owner has, shown or hidden, paged as they scroll: three to a row, and one or two at the end
- * of the list share the row (as the profile's gifts do). One picked is the whole theme. The theme's own gift stands
- * first while the pages loaded so far do not hold it. Nothing here asks for a gift that cannot be a theme.
- */
 export function GiftsPanel(props: {
   managers: AppManagers,
   ownerId: PeerId,
   isSelf: boolean,
-  /** The gift on show */
   selected: Accessor<StarGift.starGiftUnique | undefined>,
-  /** The sheet's width: a row is a third of it high */
   width: Accessor<number>,
   onPick: (pick: ThemeGift) => void,
-  /** The own profile's: the gift store, where collectibles come from */
   onBrowse?: () => void,
-  /** How many there are, once they are all known: the sheet shrinks for a few */
   onLayout?: (layout: GiftsLayout) => void
 }) {
   const {managers, ownerId} = props;
-  // only the unique ones: everything else is left out by the request itself
   const [store, actions] = createProfileGiftsStore({
     peerId: ownerId,
     managers,
     initialFilters: {unlimited: false, limited: false, upgradable: false}
   });
-  // a page that does not come leaves the panel as it is: what came, or the empty state
   const [failed, setFailed] = createSignal(false);
   const done = () => store.loaded || failed();
 
   const loaded = createMemo(() => unwrap(store.items).filter(isThemeGift));
-  // the gift on show that the pages so far do not hold, wrapped as the list's are
   const missing = () => {
     const gift = props.selected();
     return gift && !loaded().some((item) => giftId(item) === gift.id) ? gift : undefined;
   };
   const [missingItem] = createResource(missing, (gift) => managers.appGiftsManager.wrapGift(gift));
-  // nothing till the first page is in, and the gift on show with it: it does not stand alone before the others. Once
-  // shown, the list stays (a gift on show that comes later joins it): the grid is not made anew
   let revealed = false;
   const items = createMemo(() => {
     if(!revealed && ((!store.items.length && !done()) || missingItem.loading)) return [];
@@ -197,7 +174,6 @@ export function GiftsPanel(props: {
     loadNext();
   });
 
-  // a page that fills less than the sheet has to ask for the next one itself
   createEffect(() => {
     if(!store.items.length || store.loading || done()) return;
     if(scrollable.scrollHeight <= scrollable.clientHeight + NEXT_PAGE_MARGIN) loadNext();

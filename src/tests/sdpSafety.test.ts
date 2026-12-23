@@ -1,11 +1,3 @@
-/*
- * Everything the SDP builders interpolate besides the 1-on-1 InitialSetup —
- * the peer's NegotiateChannels contents, the SFU's join answer and the
- * participants' source groups — comes from JSON. These guards reject a value
- * that would end an SDP line early, stringify to something the builder does
- * not expect, or grow without bound.
- */
-
 import {describe, expect, it} from 'vitest';
 import {isSdpSafeConnectionData, isSdpSafeContents, isSdpSafeSourceGroups} from '@lib/calls/helpers/sdpSafety';
 

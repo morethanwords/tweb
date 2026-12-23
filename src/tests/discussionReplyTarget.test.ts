@@ -1,12 +1,6 @@
 import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
 import '@helpers/peerIdPolyfill';
 
-/**
- * A reply clicked in a post's discussion: one to the channel's post goes to the post's copy that starts the thread.
- * The start is the thread's first message, asked of its history; a history that came back empty used to throw on the
- * click (the first message of none read), and the reply went nowhere.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {

@@ -1,24 +1,8 @@
 import {expect, Page, test} from '@playwright/test';
 import {editMessageLocally, openChatList} from './chatList.helpers';
 
-/*
- * Text selected in a message of a chat that forbids copying is not offered to be searched for: the
- * chat's search field would hand it out to be copied. A message that can be copied keeps the item, and
- * the item to copy the selection follows the same rule.
- *
- * A message of Saved Messages with text is made protected locally (an edit handed to the update pipeline,
- * the way the server's would be - nothing is sent), its text selected and the message's menu opened on it;
- * the message is put back after.
- *
- * It needs a signed-in account, so it runs against an authorized preview, and skips without one:
- *
- *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
- *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm exec playwright test e2e/searchSelectedNoForwardsApp.spec.ts
- */
-
 type Found = {peerId: number, mid: number, original: any};
 
-/** a message of Saved Messages with text of its own */
 function findMessage(page: Page): Promise<Found> {
   return page.evaluate(async() => {
     const w = window as any;
@@ -34,7 +18,6 @@ function findMessage(page: Page): Promise<Found> {
   });
 }
 
-/** selects the message's text and opens its menu on it; returns the items the menu offers */
 async function menuOnSelection(page: Page, {mid}: Found) {
   const at = await page.evaluate((mid) => {
     const bubble = (window as any).appImManager.chat.bubbles.chatInner.querySelector(`.bubble[data-mid="${mid}"]`);
@@ -60,7 +43,6 @@ async function menuOnSelection(page: Page, {mid}: Found) {
   await page.mouse.click(at.x, at.y, {button: 'right'});
   const menu = page.locator('#bubble-contextmenu');
   await expect(menu).toBeVisible();
-  // * without its icon's glyph, once every item has its text
   const readItems = async() => (await menu.locator('.btn-menu-item').allInnerTexts())
   .map((item) => item.replace(/[^\p{L}\p{N} ]/gu, '').trim());
   await expect.poll(async() => {
@@ -82,7 +64,6 @@ test.describe('text selected in a message', () => {
     await openChatList(page);
     found = await findMessage(page);
     test.skip(!found, 'no message with text in Saved Messages');
-    // * opened at the message: it may lie past what the chat draws first
     await page.evaluate(({peerId, mid}) => (window as any).appImManager.setInnerPeer({peerId, lastMsgId: mid}), found);
     await page.waitForFunction(({peerId, mid}) => {
       const chat = (window as any).appImManager.chat;

@@ -1,14 +1,3 @@
-/*
- * A network-free stand-in for `rootScope.managers`.
- *
- * The real managers proxy forwards every call over a MessagePort into the shared worker, which owns
- * the MTProto connection. This one resolves each call from a plain lookup table instead, so a popup
- * can be opened, rendered and driven with no worker, no auth and no socket.
- *
- * Anything a story does not describe resolves to `undefined` and is recorded in `unhandled` — the
- * sandbox surfaces that list, so "this popup renders empty" points straight at the call to fill in.
- */
-
 import type {AppManagers, TabManagers} from '@lib/managers';
 import {SETTINGS_INIT, STATE_INIT} from '@config/state';
 import {
@@ -85,18 +74,12 @@ export const mockAppConfig = {
   verify_age_country: 'GB',
   freeze_appeal_url: 'https://t.me/spambot',
   freeze_since_date: 0,
-  freeze_until_date: 1719792000 // 2024-07-01, so the frozen popup renders a real date
+  freeze_until_date: 1719792000
 } as any as MTAppConfig;
 
-/** What every limit reports. Stories that care about a specific one override `getLimit`. */
 export const MOCK_LIMIT = 10;
 export const MOCK_PREMIUM_LIMIT = 20;
 
-/**
- * Defaults broad enough that a popup which only needs "who am I / what is configured" renders on its
- * own. Everything peer-shaped reads the same fixtures the mirrors are seeded from, so a story never
- * has to keep two copies of a peer in sync.
- */
 const makeStarsStatus = (balance: typeof starsAmount) => ({
   _: 'payments.starsStatus',
   balance,
@@ -115,6 +98,7 @@ function createDefaultHandlers(): ManagerHandlers {
       getConfig: () => ({_: 'config', test_mode: true, this_dc: 2, date: NOW, message_length_max: 4096, caption_length_max: 1024}),
       getLimit: (_type: string, isPremium?: boolean) => (isPremium ? MOCK_PREMIUM_LIMIT : MOCK_LIMIT),
       getAccountNumber: () => 1,
+      getServerTimeOffset: () => 0,
       setThemeParams: () => undefined
     },
     appStateManager: {
@@ -167,7 +151,6 @@ function createDefaultHandlers(): ManagerHandlers {
     appStoriesManager: {
       getUnreadType: () => undefined,
       getPeerStoriesSegments: () => undefined,
-      // * avatars of peers the feed does not follow ask what they have in stories while in sight
       pollPeersStories: () => undefined
     },
     appNotificationsManager: {
@@ -185,7 +168,6 @@ function createDefaultHandlers(): ManagerHandlers {
       getDoc: (docId: DocId) => [stickerDocument, animatedStickerDocument].find((doc) => doc.id === docId)
     },
     appStickersManager: {
-      // No sticker set to resolve against; callers guard on a missing `doc`.
       preloadAnimatedEmojiSticker: () => ({doc: undefined as any, animation: undefined as any, sound: undefined as any})
     },
     appPaymentsManager: {
@@ -198,7 +180,6 @@ function createDefaultHandlers(): ManagerHandlers {
       getStarsTransactions: () => makeStarsStatus(starsAmount),
       getStarsSubscriptions: () => makeStarsStatus(starsAmount),
       getPremiumPromo: () => premiumPromo,
-      // the Premium offer's statistics: answered, so the sandbox reports nothing
       reportPremiumPromoShown: () => true,
       reportPremiumPromoAccepted: () => true,
       getStarsTopupOptions: () => [100, 500, 1000].map((stars) => ({
@@ -225,7 +206,6 @@ function createDefaultHandlers(): ManagerHandlers {
     dialogsStorage: {
       getForumTopic: () => undefined,
       getAnyDialog: (peerId: PeerId) => dialogs.find((dialog) => dialog.peerId === peerId),
-      // One page, everything, always the end — peer pickers stop after the first request.
       getDialogs: ({query}: {query?: string} = {}) => ({
         dialogs: query ? [] : dialogs.slice(),
         count: dialogs.length,
@@ -248,17 +228,11 @@ function createDefaultHandlers(): ManagerHandlers {
 }
 
 export type MockManagersController = {
-  /** Drop-in for `rootScope.managers` - and for whatever is bound from them, which they stay. */
   managers: AppManagers & TabManagers,
-  /** Every call the popups made, newest last. Handy for assertions in an automated run. */
   calls: ManagerCall[],
-  /** Calls no handler answered — the to-do list for making a story render fully. */
   unhandled: ManagerCall[],
-  /** Layer extra handlers on top; returns a revert for when the story closes. */
   override(handlers: ManagerHandlers): () => void,
-  /** Called for each unanswered call, so the panel can list them as the popup makes them. */
   onUnhandled?: (call: ManagerCall) => void,
-  /** Forget recorded calls and every story-supplied override. */
   reset(): void
 };
 
@@ -308,7 +282,6 @@ export function createMockManagers(): MockManagersController {
   });
 
   const managers = createRootProxy((value) => value);
-  // `managers.acknowledged.x.y()` resolves to an AckedResult, `managers.all.x.y()` to one entry per account.
   managers.acknowledged = createRootProxy((value) => ({cached: true, result: Promise.resolve(value)}));
   managers.all = createRootProxy((value) => [value]);
 

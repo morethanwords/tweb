@@ -195,7 +195,6 @@ export const ChatMentionName = Mark.create({
       // ahead of the link's `a[href]`: a mention's href is the user id, and as a link it would be one to "#42"
       priority: 51,
       getAttrs: (element) => {
-        // any pasted HTML can bring `data-follow`: only a user id makes a mention
         const follow = element.getAttribute('data-follow');
         return /^\d+$/.test(follow) && +follow ? {userId: follow} : false;
       }
@@ -238,16 +237,9 @@ export const ChatSuperscript = Mark.create({
 });
 
 /**
- * `@tiptap/extension-link` shipped autolinking, link-on-paste and click
- * handling — all of them disabled here — plus `linkifyjs` for the autolinking
- * nobody enabled. What the composer actually uses is this schema: the mark is
- * applied through `setMark`/`unsetMark`, extended with `richAnchorName` in
- * `attributes.ts`, and read back by the Telegram serializer.
- *
- * The href whitelist must survive: it is what stops a pasted
- * `<a href="javascript:…">` from becoming a link. It is now the same protocol
- * list the link dialog validates against, and it keeps upstream's contract of
- * letting relative hrefs through (see `chatInputEditorUpstreamContracts`).
+ * Only the schema of `@tiptap/extension-link` is used. The href whitelist must stay: it stops a pasted
+ * `<a href="javascript:…">` from becoming a link. It keeps upstream's contract of letting relative
+ * hrefs through (see `chatInputEditorUpstreamContracts`).
  */
 const LINK_HTML_ATTRIBUTES = {
   rel: 'noopener noreferrer nofollow',
@@ -263,11 +255,10 @@ export const ChatLink = Mark.create({
 
   addAttributes() {
     return {
-      href: {default: null},
-      target: {default: LINK_HTML_ATTRIBUTES.target},
-      rel: {default: LINK_HTML_ATTRIBUTES.rel},
-      class: {default: null},
-      title: {default: null}
+      // * the address only: Tiptap reads every declared attribute off a pasted `<a>` and puts it back on the one it
+      // * draws, where a page's `class` is styled by the app's sheets (`hide` keeps the text out of sight, and it is
+      // * still sent); `rel` and `target` are the constants `renderHTML` sets
+      href: {default: null}
     };
   },
 

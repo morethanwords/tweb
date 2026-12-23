@@ -7,10 +7,6 @@ import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 import testListChangeRefusals, {ids, makeDocs} from '@/tests/helpers/listChangeRefusals';
 import makeReferenceRequestFileManager from '@/tests/helpers/referenceRequestFileManager';
 
-/**
- * Saving or removing a GIF changes the saved list at once and tells the panel and the toast (`gif_updated`). When the
- * server did not take it, the GIF stayed (un)saved here until a reload, after which it was gone (or back).
- */
 describe('AppGifsManager.saveGif', () => {
   const refusal = {type: 'MEDIA_INVALID'};
 
@@ -67,7 +63,6 @@ describe('AppGifsManager.saveGif', () => {
     const limit = deferred<number>();
     (manager as any).apiManager.getLimit.mockReturnValueOnce(limit.promise);
 
-    // * a save waiting for the limit, with the list it read put out of place meanwhile by the server's
     const stale = manager.saveGif('2').catch((err) => err);
     replaceList(['5']);
     const saving = manager.saveGif('3').catch((err) => err);

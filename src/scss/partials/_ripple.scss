@@ -9,8 +9,7 @@
 .menu-horizontal-div-item.rp, 
 .btn-corner.rp,
 .pinned-container-wrapper.rp,
-.btn-control-small.rp
-/* , html.is-safari .c-ripple */ {
+.btn-control-small.rp {
   .c-ripple {
     width: 100%;
     height: 100%;
@@ -23,22 +22,11 @@
   }
 }
 
-/**
- * Utility: Ripple
- * --------------------------------------------------
- */
 .c-ripple {
-  //display: none !important;
   position: absolute;
   inset: 0;
-  // pointer-events: none;
 
   // ! with these rules ripple lags
-  /* width: 100%;
-  height: 100%; */
-  //overflow: hidden;
-  /* background: transparent;
-  border-radius: inherit; */
 
   html.is-safari & {
     -webkit-mask-image: -webkit-radial-gradient(circle, white 100%, black 100%); // fix safari overflow
@@ -56,11 +44,8 @@
     animation-fill-mode: forwards;
     animation-duration: var(--ripple-duration);
     transition: calc(var(--ripple-duration) / 2) opacity, calc(var(--ripple-duration) / 2) background-color;
-    // transition: calc(var(--ripple-duration) / 2.5) opacity, calc(var(--ripple-duration) / 2) background-color;
     pointer-events: none;
 
-    // * reduced animations: no wave spreading from the press, only the highlight it grows into -
-    // * there at once, fading in quickly and out as usual (animations off draw none at all)
     @include animation-level-below(2) {
       animation: none;
       transform: scale(var(--ripple-end-scale));
@@ -74,7 +59,6 @@
   &__circle.hiding, 
   &__square.hiding {
     opacity: 0;
-    // transition: calc(var(--ripple-duration) / 2) opacity, calc(var(--ripple-duration) / 2) background-color;
   }
 }
 

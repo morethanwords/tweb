@@ -1,17 +1,12 @@
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 vi.mock('@lib/apiManagerProxy', () => ({default: new Proxy({}, {get: () => (): undefined => undefined})}));
-// * a widget whose engine never comes: it failed to start
 vi.mock('@lib/widgetSandbox/runtime', async(importOriginal) => ({
   ...(await importOriginal<typeof import('@lib/widgetSandbox/runtime')>()),
   isWidgetSandboxSupported: () => true,
   loadWidgetRuntime: () => Promise.reject(new Error('no engine'))
 }));
 
-/**
- * The control that starts a failed widget again is a native button only with the a11y layer: without it, a button
- * that takes the focus would hand Enter on to the chat's input, which sends the draft.
- */
 describe('a failed widget\'s control to start it again', () => {
   let WidgetBlock: typeof import('@components/widgetSandbox/widgetBlock').default;
   let render: typeof import('solid-js/web').render;

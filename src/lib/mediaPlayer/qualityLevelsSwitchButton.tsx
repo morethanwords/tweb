@@ -44,11 +44,6 @@ function QualityLevelsSwitchButton(props: InternalQualityLevelsSwitchButtonProps
 
   props.controlsRef(controls);
 
-  // Uncomment during development
-  // createEffect(() => {
-  //   setQualityLevelsLoaded(true);
-  // });
-
   createEffect(() => {
     if(qualityLevelsLoaded()) (async() => {
       const options = await getButtonMenuQualityOptions(props.video, setSelectedHeight);
@@ -163,7 +158,6 @@ async function getButtonMenuQualityOptions(
 
       hls.currentLevel = idx;
       onHeightSelect(height);
-      // hls.autoLevelCapping = idx;
     }
 
     return {
@@ -182,7 +176,6 @@ async function getButtonMenuQualityOptions(
       onClick: () => {
         hls.currentLevel = -1;
         onHeightSelect();
-      // hls.autoLevelCapping = -1;
       }
     },
     ...qualityButtons

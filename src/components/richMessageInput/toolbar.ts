@@ -128,8 +128,6 @@ export default class EditorToolbar {
     if(this.tableButton) {
       this.tableButton.disabled = !editor.canInsertTable();
     }
-    // A table cell or a code block takes only some of the formatting; the rest
-    // stays in place, dimmed, instead of doing nothing on a click.
     if(this.listButton) {
       this.listButton.disabled = !LIST_FORMATTING.some((type) => editor.canApplyFormatting(type));
       this.codeButton.disabled = !editor.canApplyFormatting('codeBlock');
@@ -192,13 +190,15 @@ export default class EditorToolbar {
     const preview = document.createElement('div');
     preview.classList.add(mathStyles.preview);
     previewSection.append(previewLabel, preview);
+    const previews = getMiddleware();
     const renderPreview = () => {
       const source = inputField.value.trim();
       const content = document.createElement('div');
       content.classList.add(mathStyles.previewContent);
       preview.replaceChildren(content);
       content.classList.toggle(mathStyles.previewContentEmpty, !source);
-      renderLatexInto(content, source || mathSample, separateLineField.checked, undefined, true);
+      previews.clean();
+      renderLatexInto(content, source || mathSample, separateLineField.checked, previews.get(), true);
     };
     inputField.input.addEventListener('input', renderPreview);
     separateLineField.input.addEventListener('change', renderPreview);
@@ -220,6 +220,7 @@ export default class EditorToolbar {
     } finally {
       inputField.input.removeEventListener('input', renderPreview);
       separateLineField.input.removeEventListener('change', renderPreview);
+      previews.destroy();
     }
 
     if(!isCurrent()) return;
@@ -279,7 +280,6 @@ export default class EditorToolbar {
     this.update();
   }
 
-  /** Desktop's "Add Button": one inside the text, or a row of its own with "Separate Line Button". */
   public async insertRichButton(
     selection?: ReturnType<ChatInputEditor['captureSelection']>
   ) {
@@ -467,7 +467,6 @@ export default class EditorToolbar {
       },
       createSubmenu: () => ButtonMenuSync({buttons: headingMenuButtons})
     });
-    // Each item with what tells whether it can act at the selection.
     const plusMenuItems: [ButtonMenuItemOptions, (editor: ChatInputEditor) => boolean][] = [
       [{
         icon: 'text_block',
@@ -518,7 +517,6 @@ export default class EditorToolbar {
       buttons: plusMenuItems.map(([item]) => item),
       onOpenBefore: () => {
         plusMenuSelection = this.editor?.captureSelection();
-        // a menu reopened while it fades out is the same one, and gets no onOpen
         disableUnavailable(plusMenuItems);
       },
       onOpen: () => {
@@ -699,7 +697,6 @@ export default class EditorToolbar {
         text: 'Chat.Input.Editor.Toolbar.Details',
         onClick: () => runListCommand((editor) => editor.insertDetails())
       }), (editor) => editor.canApplyFormatting('details')],
-      // Both styles make the list first when there is none.
       [orderedListStyleSubmenu, canOrderList],
       [orderedListItemStyleSubmenu, canOrderList],
       [{

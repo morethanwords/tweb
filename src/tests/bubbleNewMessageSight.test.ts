@@ -1,11 +1,6 @@
 import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
+import pause from '@helpers/schedulers/pause';
 import '@helpers/peerIdPolyfill';
-
-/**
- * A message that comes while the list is at its end goes in in sight: the list goes to it, and a widget in it starts at
- * once. One that comes while the list is scrolled up from its end goes in out of sight: a widget in it keeps its place
- * and starts as it comes near the screen, holding nothing of the queue up and asking nothing before it is seen.
- */
 
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
@@ -13,7 +8,7 @@ beforeAll(async() => {
   ChatBubbles = (await loadChatBubbles()).bubbles.default;
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
 
-function makeHarness(scrolledDown: boolean) {
+function makeHarness(scrolledDown: boolean, own: object = {setTopPadding: () => ({})}) {
   const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
     scrollable: {loadedAll: {bottom: true, top: true}},
     chat: {type: 'chat', cancelPreservePaddingScroll: vi.fn()},
@@ -21,10 +16,9 @@ function makeHarness(scrolledDown: boolean) {
     getBubble: (): undefined => undefined,
     renderGroupedItem: (): undefined => undefined,
     getMiddleware: () => () => true,
-    setTopPadding: () => ({}),
     scrollToEnd: vi.fn(() => Promise.resolve()),
     performHistoryResult: vi.fn(() => Promise.resolve())
-  });
+  }, own);
 
   return harness;
 }
@@ -45,4 +39,60 @@ test('a message coming while the list is scrolled up from its end goes in out of
   const [, , , sight] = harness.performHistoryResult.mock.calls[0];
   expect(sight.isOutOfSight(message.mid)).toBe(true);
   expect(harness.scrollToEnd).not.toHaveBeenCalled();
+});
+
+const SCREEN = 500;
+
+function makeShortHistoryHarness() {
+  const scrolls: (() => void)[] = [];
+  const chatInner = document.createElement('div');
+  const harness = makeHarness(true, {
+    scrollable: {
+      loadedAll: {bottom: true, top: true},
+      container: {clientHeight: SCREEN, scrollHeight: SCREEN},
+      setScrollPositionSilently: vi.fn()
+    },
+    chatInner,
+    topPaddingHolds: 0,
+    getLastBubble: (): undefined => undefined,
+    scrollToEnd: vi.fn(() => new Promise<void>((resolve) => scrolls.push(resolve)))
+  });
+
+  return {harness, chatInner, scrolls};
+}
+
+test('the room above a short history stays until the last scroll to a new message ends', async() => {
+  const {harness, chatInner, scrolls} = makeShortHistoryHarness();
+
+  await harness._renderNewMessage(message);
+  await pause(0);
+  expect(chatInner.style.paddingTop).toBe(`${SCREEN}px`);
+
+  await harness._renderNewMessage({...message, mid: message.mid + 1});
+  await pause(0);
+  expect(scrolls).toHaveLength(2);
+
+  scrolls[0]();
+  await pause(0);
+  expect(chatInner.style.paddingTop).toBe(`${SCREEN}px`);
+
+  scrolls[1]();
+  await pause(0);
+  expect(chatInner.style.paddingTop).toBe('');
+  expect(harness.topPaddingHolds).toBe(0);
+});
+
+test('a short history gets its room again for the next message after the last scroll ends', async() => {
+  const {harness, chatInner, scrolls} = makeShortHistoryHarness();
+
+  await harness._renderNewMessage(message);
+  await pause(0);
+  scrolls[0]();
+  await pause(0);
+  expect(chatInner.style.paddingTop).toBe('');
+
+  await harness._renderNewMessage({...message, mid: message.mid + 1});
+  await pause(0);
+  expect(chatInner.style.paddingTop).toBe(`${SCREEN}px`);
+  expect(harness.scrollable.setScrollPositionSilently).toHaveBeenCalledTimes(2);
 });

@@ -6,13 +6,14 @@ import AppBoostsManager from '@appManagers/appBoostsManager';
 import {Chat, ChatBannedRights, ChatFull} from '@layer';
 import '@helpers/peerIdPolyfill';
 import {bannedRights as banned} from '@/tests/helpers/bannedRights';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
+
 
 const self = (1 as UserId).toPeerId();
 const user = (2 as UserId).toPeerId();
 const groupId = 10 as ChatId;
 const group = groupId.toPeerId(true);
 
-// * a member of a supergroup: no admin rights, the group's own restrictions and the member's in person
 function groupChat(options: {
   defaults?: ChatBannedRights['pFlags'],
   own?: ChatBannedRights['pFlags'],
@@ -57,7 +58,8 @@ function managers(chat: Chat.channel, chatFull?: Partial<ChatFull.channelFull>, 
     appPeersManager,
     appChatsManager,
     appProfileManager,
-    apiManager
+    apiManager,
+    timeManager: makeTimeManager(0)
   }) as AppMessagesManager;
   const stories = Object.assign(Object.create(AppStoriesManager.prototype), {
     appPeersManager,
@@ -103,7 +105,6 @@ describe('story reply mode', () => {
     const bannedInPerson = managers(groupChat({own: {send_plain: true}}), {boosts_unrestrict: 5, boosts_applied: 9});
     expect(await bannedInPerson.stories.getReplyMode(group)).toEqual({mode: 'none'});
 
-    // * a broadcast group, where only admins write: no number of boosts opens it
     for(const boosts_applied of [0, 9]) {
       const gigagroup = managers(groupChat({gigagroup: true, defaults: {send_plain: true}}), {boosts_unrestrict: 5, boosts_applied});
       expect(await gigagroup.stories.getReplyMode(group)).toEqual({mode: 'none'});
@@ -161,7 +162,6 @@ describe('restrictions lifted by boosts', () => {
     expect(appChatsManager.isRestrictionLiftedByBoosts(groupId, 'send_plain')).toBe(true);
     expect(await appMessagesManager.canSendToPeer(group, undefined, 'send_plain')).toBe(true);
     expect(await appMessagesManager.canSendToPeer(group, undefined, 'send_photos')).toBe(true);
-    // * wherever the rights are asked, the media popup's check among them; what is not sent stays restricted
     expect(appChatsManager.hasRights(groupId, 'send_photos')).toBe(true);
     expect(appChatsManager.hasRights(groupId, 'send_videos')).toBe(true);
   });

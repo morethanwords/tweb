@@ -1,17 +1,27 @@
-/*
- * Star gifts: the collectible's info card and everything reachable from it.
- *
- * Two fixtures carry the whole group — a plain `starGift` and an upgraded (unique) one with its
- * model/backdrop/pattern attributes. Popup modules are imported inside `open()` — see the note in
- * `confirmations.ts`.
- */
-
 import noop from '@helpers/noop';
+import makeError from '@helpers/makeError';
 import {defineStories} from '../registry';
 import type {PopupStoryContext} from '@components/popupSandbox/context';
 import {starGiftUpgradePreview, starGiftValueInfo} from '../fixtures';
 import {STARS_CURRENCY} from '@appManagers/constants';
-import type {StarGift} from '@layer';
+import type {SavedStarGift, StarGift} from '@layer';
+
+async function openFreeTransfer(ctx: PopupStoryContext) {
+  const {default: transferStarGift} = await import('@components/popups/transferStarGift');
+  const gift = ctx.uniqueGift();
+  const saved: SavedStarGift = {...gift.saved, transfer_stars: undefined, can_transfer_at: undefined};
+  void transferStarGift({...gift, saved}, ctx.peer('private'));
+}
+
+async function openGiftInfo(ctx: PopupStoryContext) {
+  const {default: showStarGiftInfoPopup} = await import('@components/popups/starGiftInfo');
+  showStarGiftInfoPopup({gift: ctx.uniqueGift()});
+}
+
+async function openGiftOffer(ctx: PopupStoryContext) {
+  const {showCreateStarGiftOfferPopup} = await import('@components/popups/createStarGiftOffer');
+  await showCreateStarGiftOfferPopup({gift: ctx.uniqueGift()});
+}
 
 defineStories('Star gifts', [
   {
@@ -25,11 +35,22 @@ defineStories('Star gifts', [
   {
     id: 'gift/info',
     title: 'Gift info — collectible',
-    open: async(ctx: PopupStoryContext) => {
-      const {default: showStarGiftInfoPopup} = await import('@components/popups/starGiftInfo');
-
-      showStarGiftInfoPopup({gift: ctx.uniqueGift()});
-    }
+    open: openGiftInfo
+  },
+  {
+    id: 'gift/info-pinned',
+    title: 'Gift info — collectible pinned, from its notice',
+    managers: (ctx) => ({
+      appGiftsManager: {getSavedGiftBySlug: () => {
+        const {saved} = ctx.uniqueGift();
+        const msgId = saved.msg_id + 100;
+        return {
+          saved: {...saved, msg_id: msgId, pFlags: {...saved.pFlags, pinned_to_top: true}},
+          input: {_: 'inputSavedStarGiftUser', msg_id: msgId}
+        };
+      }}
+    }),
+    open: openGiftInfo
   },
   ...[false, true].map((catalog) => ({
     id: catalog ? 'gift/info-catalog' : 'gift/info-plain',
@@ -77,8 +98,6 @@ defineStories('Star gifts', [
     }
   },
   {
-    // the seller raised the price after the buyer saw it: the payment form comes back dearer, and
-    // the purchase stops to ask again instead of paying the new price silently
     id: 'gift/buyResalePriceChanged',
     title: 'Buy a resold gift — the price changed',
     fixtureOnly: true,
@@ -116,8 +135,6 @@ defineStories('Star gifts', [
     }
   },
   {
-    // the same popup as above, but paid for someone else: every line switches to the `...For` /
-    // `...Prepaid` strings, which put the recipient's name where "you" would otherwise be
     id: 'gift/upgradePrepaid',
     title: 'Upgrade a gift — paid for someone else',
     open: async(ctx) => {
@@ -147,12 +164,42 @@ defineStories('Star gifts', [
     }
   },
   {
+    id: 'gift/transferError',
+    title: 'Transfer a gift — refused',
+    fixtureOnly: true,
+    managers: {
+      appGiftsManager: {transferStarGift: () => {
+        throw makeError('STARGIFT_INVALID' as ErrorType);
+      }}
+    },
+    open: openFreeTransfer
+  },
+  {
+    id: 'gift/transferTooEarly',
+    title: 'Transfer a gift — too early',
+    fixtureOnly: true,
+    managers: {
+      appGiftsManager: {transferStarGift: () => {
+        throw makeError('STARGIFT_TRANSFER_TOO_EARLY_7200' as ErrorType);
+      }}
+    },
+    open: openFreeTransfer
+  },
+  {
     id: 'gift/offer',
     title: 'Offer to buy a gift',
-    open: async(ctx) => {
-      const {showCreateStarGiftOfferPopup} = await import('@components/popups/createStarGiftOffer');
-      await showCreateStarGiftOfferPopup({gift: ctx.uniqueGift()});
-    }
+    open: openGiftOffer
+  },
+  {
+    id: 'gift/offerError',
+    title: 'Offer to buy a gift — refused',
+    fixtureOnly: true,
+    managers: {
+      appGiftsManager: {createGiftOffer: () => {
+        throw makeError('STARGIFT_OFFER_INVALID' as ErrorType);
+      }}
+    },
+    open: openGiftOffer
   },
   {
     id: 'gift/choose',
@@ -164,6 +211,4 @@ defineStories('Star gifts', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
 if(import.meta.hot) import.meta.hot.accept();

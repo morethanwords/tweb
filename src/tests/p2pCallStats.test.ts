@@ -1,7 +1,3 @@
-/*
- * The signal bars and the stats log of a 1-on-1 call (p2P/callStats), against
- * native tgcalls v2 (InstanceV2Impl.cpp writeStateLogRecords / stop).
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import P2PCallStats, {
   getSignalBars,
@@ -47,7 +43,6 @@ describe('P2P stats log', () => {
   it('is the native JSON: coalesced network records with relative string times, kbps bitrates', () => {
     const json = serializeStatsLog([
       {timestamp: 1000, record: {isConnected: false, isFailed: false}},
-      // Within 5 ms of the previous one, which is dropped.
       {timestamp: 1002, record: {isConnected: false, isFailed: false, route, connection}},
       {timestamp: 2500, record: {isConnected: true, isFailed: false, route, connection}},
       {timestamp: 9000, record: {isConnected: false, isFailed: true, route, connection}}
@@ -142,8 +137,6 @@ describe('P2P stats polling', () => {
 
     await vi.advanceTimersByTimeAsync(P2P_STATS_INTERVAL_MS * 2);
 
-    // 5000 bytes a second = 40 kbps, logged from the second sample on. What
-    // was sent says nothing about what the link could carry, so no bars.
     expect(JSON.parse(stats.getReport().json).bitrate).toEqual([{b: 40}]);
     expect(onSignalBars).not.toHaveBeenCalled();
   });

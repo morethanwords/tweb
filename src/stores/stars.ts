@@ -5,9 +5,12 @@ import rootScope, {BroadcastEventsListeners} from '@lib/rootScope';
 import formatStarsAmount from '@appManagers/utils/payments/formatStarsAmount';
 import bigInt from 'big-integer';
 import {hotListen} from '@helpers/hotModule';
+import {randomLong} from '@helpers/random';
 
 const [stars, setStars] = createSignal<Long>();
 const [reservedStars, setReservedStars] = createSignal<number>(0);
+// held back by reservation: every tab hears of every payment and lets go of its own reservations only
+const reservations: Map<string, number> = new Map();
 
 const [tonBalance, setTonBalance] = createSignal<Long>();
 const [reservedTonBalance, setReservedTonBalance] = createSignal<number>(0);
@@ -35,15 +38,44 @@ export function prefetchStars(middleware: Middleware) {
   });
 }
 
-export {hasTonTransactions, setReservedStars};
+export {hasTonTransactions};
+
+export function reserveStars(amount: number, reservationId?: string) {
+  reservationId ??= randomLong();
+  reservations.set(reservationId, (reservations.get(reservationId) || 0) + amount);
+  setReservedStars((reserved) => reserved + amount);
+  return reservationId;
+}
+
+export function releaseReservedStars(reservationId: string, amount = Infinity) {
+  const held = reservations.get(reservationId);
+  if(!held) {
+    return;
+  }
+
+  const released = Math.min(held, amount);
+  if(released < held) {
+    reservations.set(reservationId, held - released);
+  } else {
+    reservations.delete(reservationId);
+  }
+
+  setReservedStars((reserved) => reserved - released);
+}
+
+hotListen(import.meta.hot, rootScope, 'insufficent_stars_for_message', ({reservationId, reservedStars}) => {
+  if(reservationId) {
+    releaseReservedStars(reservationId, reservedStars);
+  }
+});
 
 let cached: Accessor<Long>;
 let cachedTon: Accessor<Long>;
 
-// * the balances are the account's own
 hotListen(import.meta.hot, rootScope, 'account_switched', () => {
   batch(() => {
     setStars(undefined);
+    reservations.clear();
     setReservedStars(0);
     setTonBalance(undefined);
     setReservedTonBalance(0);
@@ -62,25 +94,24 @@ function _useStars(ton: boolean) {
 
   return useDynamicCachedValue(() => 'useStars' + (ton ? 'ton' : ''), () => {
     (ton ? fetchTonBalance : fetchStars)();
-    const handler: BroadcastEventsListeners['stars_balance'] = ({balance, fulfilledReservedStars, ton}) => {
+    const handler: BroadcastEventsListeners['stars_balance'] = ({balance, fulfilledReservedStars, ton: isTon}) => {
       batch(() => {
-        (ton ? setTonBalance : setStars)(balance);
-        if(ton) setHasTonTransactions(true);
-        if(fulfilledReservedStars) (ton ? setReservedTonBalance : setReservedStars)(prev => Math.max(0, prev - fulfilledReservedStars));
+        (isTon ? setTonBalance : setStars)(balance);
+        if(isTon) setHasTonTransactions(true);
+        // Both currency listeners receive this event. Release fulfilled Stars reservations only in the Stars listener.
+        if(fulfilledReservedStars && !isTon && !ton) {
+          for(const reservationId in fulfilledReservedStars) {
+            releaseReservedStars(reservationId, fulfilledReservedStars[reservationId]);
+          }
+        }
       });
     }
     rootScope.addEventListener('stars_balance', handler);
 
-    // const interval = setInterval(() => {
-    //   fetchStars();
-    // }, 60e3);
-
     onCleanup(() => {
-      // clearInterval(interval);
       rootScope.removeEventListener('stars_balance', handler);
     });
 
-    // return stars;
     return createMemo(() => {
       if(ton) {
         return bigInt(tonBalance() as string).minus(reservedTonBalance()).toString();
@@ -90,7 +121,6 @@ function _useStars(ton: boolean) {
   })();
 }
 
-// * cache once and for all
 export default function useStars(ton = false) {
   if(ton) {
     return cachedTon ??= createRoot(() => _useStars(ton));

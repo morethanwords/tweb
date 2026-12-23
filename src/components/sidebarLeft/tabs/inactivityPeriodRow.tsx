@@ -15,7 +15,6 @@ const makeOptions = (periods: {days: number, duration: number, type: DurationTyp
   }));
 };
 
-/** The periods tdesktop offers for `account.setAuthorizationTTL`, in days. */
 export const SESSION_TTL_OPTIONS = makeOptions([
   {days: 7, duration: 1, type: DurationType.Weeks},
   {days: 30, duration: 1, type: DurationType.Months},
@@ -24,7 +23,6 @@ export const SESSION_TTL_OPTIONS = makeOptions([
   {days: 365, duration: 1, type: DurationType.Years}
 ]);
 
-/** The periods tdesktop's `SelfDestructionBox` offers for `account.setAccountTTL`, every one of them in months. */
 export const ACCOUNT_TTL_OPTIONS = makeOptions([
   {days: 30, duration: 1, type: DurationType.Months},
   {days: 90, duration: 3, type: DurationType.Months},
@@ -34,18 +32,12 @@ export const ACCOUNT_TTL_OPTIONS = makeOptions([
   {days: 720, duration: 24, type: DurationType.Months}
 ]);
 
-/** A server is free to hold a period the list doesn't offer (183 days, or the 730 Android sets). */
 export const nearestInactivityPeriod = (options: InactivityPeriodOption[], days: number) => {
   return options.reduce((nearest, option) => {
     return Math.abs(days - option.value) < Math.abs(days - nearest.value) ? option : nearest;
   }, options[0]).value;
 };
 
-/**
- * How long the user may stay away before the server acts — terminates a session (Active Sessions),
- * deletes the account (Privacy and Security). A new period shows at once; refused, the row shows what the
- * server holds then, with a toast. While `days` is 0 the period is not known, and the row offers nothing.
- */
 export default function InactivityPeriodRow(props: {
   title: LangPackKey,
   options: InactivityPeriodOption[],

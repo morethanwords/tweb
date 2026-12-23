@@ -31,7 +31,6 @@ export default class GroupCallParticipantMutedIcon extends SuperLottieIcon<{
       getColor: colored ? (state, prevState) => {
         return getColorByMutedState(state);
       } : undefined,
-      // speaking comes and goes with the voice; the colour should not flicker with it
       colorTransition: 200
     });
 

@@ -1,15 +1,9 @@
 import CryptoWorker from '@lib/crypto/cryptoMessagePort';
 
 export class MTAuthKey {
-  /**
-   * The freshest salt known for a temporary key — whichever networker picks
-   * the key up next starts from it
-   */
+  /** The freshest salt known for a temporary key: whichever networker picks the key up next starts from it */
   public serverSalt?: Uint8Array;
-  /**
-   * The server has forgotten a temporary key (-404) or its binding
-   * (AUTH_KEY_PERM_EMPTY), so nothing can be sent over it anymore
-   */
+  /** The server has forgotten a temporary key (-404) or its binding (AUTH_KEY_PERM_EMPTY): nothing can be sent over it anymore */
   public invalid?: boolean;
 
   /**
@@ -24,9 +18,6 @@ export class MTAuthKey {
   ) {
   }
 
-  /**
-   * A key identified the usual way: by the lower 64 bits of its SHA1
-   */
   public static async fromKey(key: Uint8Array) {
     return new MTAuthKey(key, (await CryptoWorker.invokeCrypto('sha1', key)).slice(-8));
   }

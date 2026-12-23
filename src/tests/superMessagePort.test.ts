@@ -1,4 +1,7 @@
 import SuperMessagePort from '@lib/superMessagePort';
+import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
+import filterUnique from '@helpers/array/filterUnique';
+import pause from '@helpers/schedulers/pause';
 
 type TestMethods = {
   call: (payload: {
@@ -72,11 +75,15 @@ class TestMessagePort extends SuperMessagePort<TestMethods, TestMethods, true> {
   }
 }
 
+function createPorts() {
+  const ports = [new StructuredClonePort(), new StructuredClonePort()] as const;
+  ports[0].peer = ports[1];
+  ports[1].peer = ports[0];
+  return ports;
+}
+
 function createPair() {
-  const clientPort = new StructuredClonePort();
-  const workerPort = new StructuredClonePort();
-  clientPort.peer = workerPort;
-  workerPort.peer = clientPort;
+  const [clientPort, workerPort] = createPorts();
 
   const client = new TestMessagePort();
   const worker = new TestMessagePort();
@@ -124,7 +131,6 @@ describe('SuperMessagePort structured-clone failures', () => {
   });
 
   test('answers a result nested deeper than cloning goes with a clone error, not with nothing', async() => {
-    // the clone of such a payload runs out of stack: a RangeError, not a DataCloneError, left the caller waiting
     const {client, worker} = createPair();
     worker.addEventListener('call', () => {
       let deep: object = {};
@@ -169,5 +175,258 @@ describe('SuperMessagePort structured-clone failures', () => {
 
     await expect(promise).rejects.toBe(error);
     expect(client.awaitingCount).toBe(0);
+  });
+});
+
+function stubLocks() {
+  type Request = {name: string, isHeldBack: boolean, grant: () => void, drop: () => void};
+  const held = new Map<string, Request>();
+  const pending: Request[] = [];
+  let grantsPages = true;
+
+  const next = (name: string) => {
+    const request = pending.find((request) => request.name === name);
+    if(request && !request.isHeldBack && !held.has(name)) request.grant();
+  };
+
+  const request = (name: string, callback: () => Promise<any> | void) => new Promise((resolve) => {
+    const isPage = !held.has(name) && !pending.some((request) => request.name === name);
+    const request: Request = {
+      name,
+      isHeldBack: isPage && !grantsPages,
+      grant: () => {
+        indexOfAndSplice(pending, request);
+        held.set(name, request);
+        Promise.resolve(callback()).then(resolve).then(() => request.drop());
+      },
+      drop: () => {
+        indexOfAndSplice(pending, request);
+        if(held.get(name) === request) held.delete(name);
+        next(name);
+      }
+    };
+    pending.push(request);
+    queueMicrotask(() => next(name));
+  });
+
+  vi.stubGlobal('navigator', {
+    locks: {
+      request,
+      query: async() => ({held: [...held.keys()].map((name) => ({name})), pending: pending.map(({name}) => ({name}))})
+    }
+  });
+
+  return {
+    holdPagesGrants: () => grantsPages = false,
+    grantPage: (name: string) => {
+      const request = pending.find((request) => request.name === name);
+      request.isHeldBack = false;
+      next(name);
+    },
+    pageGone: (name: string) => [...held.values(), ...pending].find((request) => request.name === name).drop(),
+    names: () => filterUnique([...held.keys(), ...pending.map(({name}) => name)])
+  };
+}
+
+class TabMessagePort extends TestMessagePort {
+  public get sendPortsCount() {
+    return this.sendPorts.length;
+  }
+}
+
+function connectPage(asWorker?: boolean) {
+  const [pagePort, otherPort] = createPorts();
+
+  const page = new TabMessagePort();
+  const other = new TabMessagePort();
+  other.connect(otherPort);
+  asWorker && vi.stubGlobal('window', undefined);
+  page.attachPort(pagePort as any);
+  asWorker && vi.unstubAllGlobals();
+
+  return {page, other, pagePort, otherPort};
+}
+
+function useFakeTimersAndStubs() {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+}
+
+describe('SuperMessagePort: a page that goes is detached', () => {
+  useFakeTimersAndStubs();
+
+  test('when it goes before its lock is granted', async() => {
+    const locks = stubLocks();
+    locks.holdPagesGrants();
+    const {other} = connectPage();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(other.sendPortsCount).toBe(1);
+
+    locks.pageGone(locks.names()[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(other.sendPortsCount).toBe(0);
+  });
+
+  test('when it goes before the other side has looked for its lock', async() => {
+    const locks = stubLocks();
+    locks.holdPagesGrants();
+    const {other} = connectPage();
+    locks.pageGone(locks.names()[0]);
+
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(other.sendPortsCount).toBe(0);
+  });
+
+  test('not while it lives, even when its lock is granted after the other side hears of it', async() => {
+    const locks = stubLocks();
+    locks.holdPagesGrants();
+    const {other} = connectPage();
+    await vi.advanceTimersByTimeAsync(0);
+    const [name] = locks.names();
+
+    locks.grantPage(name);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(other.sendPortsCount).toBe(1);
+
+    locks.pageGone(name);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(other.sendPortsCount).toBe(0);
+  });
+
+  test('and what was waiting for all the pages goes on without it', async() => {
+    const locks = stubLocks();
+    const {page, other} = connectPage();
+    page.addEventListener('notify', () => new Promise<void>(() => {}));
+    await vi.advanceTimersByTimeAsync(0);
+
+    let told = false;
+    other.invokeExceptSourceAsync('notify', {value: 'never answered'}).then(() => told = true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told).toBe(false);
+
+    locks.pageGone(locks.names()[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told).toBe(true);
+  });
+});
+
+describe('SuperMessagePort: a worker that holds a lock for a port', () => {
+  useFakeTimersAndStubs();
+
+  test('is known to the other side, which lets go of the port once the worker goes', async() => {
+    const {page: worker, other, pagePort: workerPort, otherPort} = connectPage(true);
+    const locks = stubLocks();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(locks.names(), 'none of its own accord').toHaveLength(0);
+    expect(other.isLockTold(otherPort as any)).toBe(false);
+
+    worker.holdLock(workerPort as any);
+    worker.holdLock(workerPort as any);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(locks.names(), 'one for the port').toHaveLength(1);
+    expect(other.isLockTold(otherPort as any)).toBe(true);
+    expect(other.sendPortsCount).toBe(1);
+
+    locks.pageGone(locks.names()[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(other.sendPortsCount).toBe(0);
+  });
+
+  test('lets go of it with the port, and the other side lets go of the port', async() => {
+    const {page: worker, other, pagePort: workerPort} = connectPage(true);
+    const locks = stubLocks();
+    worker.holdLock(workerPort as any);
+    await vi.advanceTimersByTimeAsync(0);
+
+    worker.detachPort(workerPort as any);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(locks.names()).toHaveLength(0);
+    expect(other.sendPortsCount).toBe(0);
+  });
+});
+
+describe('SuperMessagePort: a port one side closes', () => {
+  test('is let go of by the other side too, and what waits on it there fails', async() => {
+    const {client, worker, clientPort, workerPort} = createPair();
+    client.addEventListener('call', () => new Promise(() => {}));
+    let failedWith: string;
+    worker.invoke('call', {kind: 'value', value: 'never answered'}, undefined, workerPort as any)
+    .catch((error: ApiError) => failedWith = error.type);
+    await pause(0);
+
+    client.closePort(clientPort as any);
+    await pause(0);
+
+    expect(failedWith).toBe('PORT_DISCONNECTED');
+    expect(worker.awaitingCount).toBe(0);
+    expect((worker as TabMessagePort as any).sendPorts).toHaveLength(0);
+  });
+});
+
+describe('SuperMessagePort: what is asked of whoever is there', () => {
+  test('is asked again of whoever is there once every port it went to has gone unanswered', async() => {
+    const [toFirst, firstPort] = createPorts();
+    const [toLater, laterPort] = createPorts();
+    const asking = new TestMessagePort();
+    const first = new TestMessagePort();
+    const later = new TestMessagePort();
+    asking.connect(toFirst);
+    first.connect(firstPort);
+    later.connect(laterPort);
+
+    const askedFirst: any[] = [], askedLater: any[] = [];
+    first.addEventListener('call', ({value}) => {
+      askedFirst.push(value);
+      return new Promise(() => {});
+    });
+    later.addEventListener('call', ({value}) => {
+      askedLater.push(value);
+      return value;
+    });
+
+    const answer = asking.invoke('call', {kind: 'value', value: 'asked'});
+    await vi.waitFor(() => expect(askedFirst).toEqual(['asked']));
+
+    asking.connect(toLater);
+    asking.detachPort(toFirst as any);
+
+    await vi.waitFor(() => expect(askedLater).toEqual(['asked']));
+    await expect(answer).resolves.toBe('asked');
+    expect(asking.awaitingCount).toBe(0);
+  });
+
+  test('is not asked again while a port it went to stays', async() => {
+    const [toFirst, firstPort] = createPorts();
+    const [toSecond, secondPort] = createPorts();
+    const asking = new TestMessagePort();
+    const first = new TestMessagePort();
+    const second = new TestMessagePort();
+    asking.connect(toFirst);
+    asking.connect(toSecond);
+    first.connect(firstPort);
+    second.connect(secondPort);
+
+    const asked: string[] = [];
+    first.addEventListener('call', () => {
+      asked.push('first');
+      return new Promise(() => {});
+    });
+    second.addEventListener('call', ({value}) => {
+      asked.push('second');
+      return new Promise((resolve) => setTimeout(() => resolve(value), 10));
+    });
+
+    const answer = asking.invoke('call', {kind: 'value', value: 'asked'});
+    await vi.waitFor(() => expect(asked).toEqual(['first', 'second']));
+    asking.detachPort(toFirst as any);
+
+    await expect(answer).resolves.toBe('asked');
+    expect(asked).toEqual(['first', 'second']);
   });
 });

@@ -1,0 +1,25 @@
+diff --git a/dist/lib/core/list-files-and-perform-sanity-checks.js b/dist/lib/core/list-files-and-perform-sanity-checks.js
+index f8e2cdf5cf6e285ff52fb8fe862ba1cc22efc54c..aea71f0d75fbb5ec80e7b3668fed5179a2b0342b 100644
+--- a/dist/lib/core/list-files-and-perform-sanity-checks.js
++++ b/dist/lib/core/list-files-and-perform-sanity-checks.js
+@@ -1,10 +1,7 @@
+ "use strict";
+-var __importDefault = (this && this.__importDefault) || function (mod) {
+-    return (mod && mod.__esModule) ? mod : { "default": mod };
+-};
+ Object.defineProperty(exports, "__esModule", { value: true });
+ exports.listFilesAndPerformSanityChecks = void 0;
+-const glob_1 = __importDefault(require("glob"));
++const { globSync } = require("glob");
+ const alerts_1 = require("./alerts");
+ /**
+  * Return the files matching the given pattern and alert the user if only 0 or 1
+@@ -15,7 +12,7 @@ const alerts_1 = require("./alerts");
+  */
+ function listFilesAndPerformSanityChecks(pattern, options) {
+     // Find all the files that match the provided pattern.
+-    const files = glob_1.default.sync(pattern, { ignore: options.ignore });
++    const files = globSync(pattern, { ignore: options.ignore });
+     if (!files || !files.length) {
+         alerts_1.alerts.error("No files found.");
+     }

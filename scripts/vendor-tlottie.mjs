@@ -5,8 +5,6 @@ import {fileURLToPath} from 'node:url';
 
 const SOURCE_COMMIT = '758c7cb74444f1c3c9923065c40fdb3aad8b7d60';
 
-// Upstream builds the same sources twice: with and without `-C target-feature=simd128`.
-// Both variants are vendored so browsers without WebAssembly SIMD still get a renderer.
 const VARIANTS = [{
   name: 'tlottie.wasm',
   sourceSha256: 'adaca5c88e5df75abffc7b8bb43f145fc1dcfd0a6cf208164f3a16b1c5e998b3',

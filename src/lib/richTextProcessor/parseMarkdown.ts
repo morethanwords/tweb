@@ -14,10 +14,6 @@ import mergeEntities from '@lib/richTextProcessor/mergeEntities';
 import trimRichText from '@lib/richTextProcessor/trimRichText';
 
 export default function parseMarkdown(raw: string, currentEntities: MessageEntity[] = [], noTrim?: boolean) {
-  /* if(!markdownTestRegExp.test(text)) {
-    return noTrim ? text : text.trim();
-  } */
-
   const entities: MessageEntity[] = [];
   let pushedEntity = false;
   const pushEntity = (
@@ -25,15 +21,11 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
     adjustOffset = 0,
     adjustLength = 0
   ) => {
-    // * we have to push entity even if it has no length
-    // * to match the logic of other apps
-    // if(!entity.length) {
-    //   return pushedEntity = false;
-    // }
+    // push the entity even with no length, as the other apps do
 
     const conflictingEntity = findConflictingEntity(
       currentEntities,
-      adjustOffset || adjustLength ? {...entity/* , offset: entity.offset + adjustOffset */, length: entity.length + adjustLength + adjustOffset} : entity,
+      adjustOffset || adjustLength ? {...entity, length: entity.length + adjustLength + adjustOffset} : entity,
       true
     );
 
@@ -52,23 +44,15 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
     const possibleNextRawOffset = matchIndex + matchValueAfterWhitespace.length;
     const beforeMatch = matchIndexAfterWhitespace > 0 && raw.slice(0, matchIndexAfterWhitespace);
     beforeMatch && newTextParts.push(beforeMatch);
-    const text = match[3] || match[8] || match[11] || match[13];
-    // rawOffset -= text.length;
-    // text = text.replace(/^\s+|\s+$/g, '');
-    // rawOffset += text.length;
+    const text = match[3] || match[8] || match[11];
 
     let entity: MessageEntity;
     pushedEntity = false;
     if(text.match(/^`*$/)) {
-      // * the matched "content" is only backticks (e.g. a lone ``` that isn't a real fence): it's
-      // * not inline code, so skip entity creation and fall through to the `!pushedEntity` push
-      // * below, which emits the run verbatim ONCE. pushing here too duplicated it (` ``` ` on send).
-    } else if(match[3]) { // pre
+      // content of only backticks is not inline code: skip, the `!pushedEntity` push below emits the run once
+    } else if(match[3]) {
       const languageMatch = match[3].match(/(.*?)\n/);
-      // * the first line of a ``` block is treated as a language tag only when it's a single
-      // * identifier token (e.g. ```json). otherwise it's code and must NOT be swallowed — this
-      // * keeps a leading `{` / `<` / etc. when the opening fence sits on the same line as the
-      // * content (```{ ... }), which previously ate the first character(s) of the code.
+      // the first line is a language tag only when it is a single identifier token (```json); otherwise it is code and must not be swallowed
       let language = languageMatch?.[1] || '';
       if(language && !/^[\w+#.-]{1,32}$/.test(language)) {
         language = '';
@@ -114,13 +98,12 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
 
         rawOffset -= match[2].length + match[4].length;
       }
-    } else if(match[7]) { // code|italic|bold
+    } else if(match[7]) {
       const isSOH = match[6] === '\x01';
       const symbol = match[7];
 
       entity = {
         _: MARKDOWN_ENTITIES[symbol] as (MessageEntity.messageEntityBold | MessageEntity.messageEntityCode | MessageEntity.messageEntityItalic | MessageEntity.messageEntitySpoiler)['_'],
-        // offset: matchIndex + match[6].length,
         offset: matchIndex + (isSOH ? 0 : match[6].length),
         length: text.length
       };
@@ -134,21 +117,8 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
 
         rawOffset -= symbol.length * 2 + (isSOH ? 2 : 0);
       }
-    } else if(match[11]) { // custom mention
-      entity = {
-        _: 'messageEntityMentionName',
-        user_id: match[10].toUserId(),
-        offset: matchIndex,
-        length: text.length
-      };
-
-      if(pushEntity(entity)) {
-        newTextParts.push(text);
-
-        rawOffset -= matchValueAfterWhitespace.length - text.length;
-      }
-    } else if(match[12]) { // text url
-      const url = match[14];
+    } else if(match[10]) {
+      const url = match[12];
       entity = {
         _: 'messageEntityTextUrl',
         url: url,
@@ -161,7 +131,7 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
       if(pushEntity(entity, adjustOffset, adjustLength)) {
         newTextParts.push(text);
 
-        rawOffset -= match[12].length - text.length;
+        rawOffset -= match[10].length - text.length;
       }
     }
 
@@ -189,18 +159,11 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
     entities.splice(0, entities.length);
   }
 
-  // ! idk what it was here for
-  // if(!entities.length && !noTrim) {
-  //   newText = newText.trim();
-  // }
-
   currentEntities = mergeEntities(currentEntities, entities);
   combineSameEntities(currentEntities);
 
   if(!noTrim) {
-    // * the formatting keeps the part of the text still there, and what was over nothing but the whitespace goes:
-    // * shifted by hand, one off a leading space landed on the letter after it, and one of a trailing space ended
-    // * at the end with no length or less than none, which the server refuses the message for
+    // trimRichText, not a hand shift: a trailing space left an entity of zero or negative length, which the server refuses the message for
     ({text: newText, entities: currentEntities} = trimRichText(newText, currentEntities));
   }
 

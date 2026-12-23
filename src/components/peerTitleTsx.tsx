@@ -18,10 +18,9 @@ export const PeerTitleTsx = (props: {
 }) => {
   const peerTitle = new PeerTitle();
   const listenerSetter = createListenerSetter();
-  // * what the title draws (its icons' players) lives as long as the component
   const middleware = createMiddleware().get();
 
-  props.ref instanceof Function && props.ref?.(peerTitle.element); // solid will always make it a function
+  props.ref instanceof Function && props.ref?.(peerTitle.element);
 
   const [loaded] = createResource(
     () => [props.peerId, props.threadId],
@@ -35,7 +34,6 @@ export const PeerTitleTsx = (props: {
         limitSymbols: props.limitSymbols,
         withIcons: props.withIcons,
         wrapOptions: {middleware},
-        // * as without a middleware: no emoji status here
         noPremiumIcon: true
       });
       if(props.onClick) {

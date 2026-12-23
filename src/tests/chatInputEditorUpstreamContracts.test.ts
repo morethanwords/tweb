@@ -503,7 +503,6 @@ describe('upstream editor behavior through the tweb schema', () => {
     '| code |\n| --- |\n| `a || b` |',
     'hello $$$x^2$$$', '$x$ and $$$y$$$', '```js\n<x>\n```',
     '**bold** and _italic_', 'a. alpha\nb. beta',
-    // a list is rich-only: list markers in Telegram text stay its lines
     '- [ ] parent\n  - [ ] checkbox child\n  - plain child',
     '- [ ] parent\n  - [ ] level2\n    - [ ] level3\n    - deep plain',
     '- [ ] parent\n  - plain first\n  - [ ] checkbox after',
@@ -585,7 +584,6 @@ describe('upstream editor behavior through the tweb schema', () => {
       if(input === 'html') result.tiptap.view.pasteHTML(`<p><a href="${url}">Link</a></p>`, new Event('paste') as ClipboardEvent);
       else result.editor.setDocument({type: 'doc', content: [{type: 'paragraph', content: [text('Link', [{type: 'link', attrs: {href: url}}])]}]});
       expect(result.tiptap.state.doc.textContent).toBe('Link');
-      // The HTML parser replaces NUL with U+FFFD, making this a relative URL.
       const replacedNull = input === 'html' && url.startsWith('\0');
       expect([...result.input.querySelectorAll('a')].every((a) => replacedNull ?
         a.getAttribute('href') === '\ufffd' + url.slice(1) : !a.getAttribute('href'))).toBe(true);

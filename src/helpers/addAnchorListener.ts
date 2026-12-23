@@ -1,9 +1,9 @@
-import wrapUrl, {getAnchorHandlerName, isAnchorHandlerName} from '@lib/richTextProcessor/wrapUrl';
+import wrapUrl, {getAnchorHandlerName, isAnchorHandlerName, UNDRAWN_TEXT_ANCHOR_ATTRIBUTE} from '@lib/richTextProcessor/wrapUrl';
 import matchTelegramUrlHost from '@lib/richTextProcessor/matchTelegramUrlHost';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import parseUriParams from '@helpers/string/parseUriParams';
+import {bindActiveWindowListener, getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 
-// * https://core.telegram.org/api/links
 
 type InternalLinkAnchorType =
   | 'showMaskedAlert'
@@ -52,6 +52,20 @@ export const UNSAFE_ANCHOR_LINK_TYPES: Set<InternalLinkAnchorType> = new Set([
   'execBotCommand'
 ]);
 
+const linkHandlers: Map<string, Function> = new Map();
+let followingAppWindow = false;
+
+/** A window function a link's inline `onclick` calls by name: the app's window must have it too (it may be a Document PiP window). */
+export function setLinkHandler(name: string, handler: Function) {
+  linkHandlers.set(name, handler);
+  (window as any)[name] = handler;
+  (getAppWindow() as any)[name] = handler;
+  if(!followingAppWindow) {
+    followingAppWindow = true;
+    onAppWindowChange((win) => linkHandlers.forEach((handler, name) => (win as any)[name] = handler));
+  }
+}
+
 export default function addAnchorListener<
   Params extends {
     pathnameParams?: any,
@@ -70,8 +84,14 @@ export default function addAnchorListener<
     throw new Error(`a link handler is called by its name from an anchor's onclick, which ${handlerName} cannot be`);
   }
 
-  (window as any)[handlerName] = (element?: HTMLAnchorElement, e?: Event) => {
-    !options.noCancelEvent && cancelEvent(null);
+  setLinkHandler(handlerName, (element?: HTMLAnchorElement, e?: Event) => {
+    // * the click an inline `onclick` runs for, at the link itself: the current event of the window whose code that
+    // * `onclick` was compiled as - this one's, or that of the Document PiP window the client is in. A click handed to
+    // * the link by a press beside it (`link.click()`) runs within that press, the other window's current event
+    const event = e ||
+      [window.event, getAppWindow().event].find((event) => event?.currentTarget === element) ||
+      window.event;
+    !options.noCancelEvent && cancelEvent(event);
 
     let href = element.href;
     if(!href) {
@@ -91,40 +111,37 @@ export default function addAnchorListener<
     if(!options.noPathnameParams) pathnameParams = new URL(href).pathname.split('/').slice(1);
     if(!options.noUriParams) uriParams = parseUriParams(href);
 
-    const masked = element.href !== wrapUrl(element.textContent).url && element.getAttribute('safe') === null;
+    const masked = (element.href !== wrapUrl(element.textContent).url || element.hasAttribute(UNDRAWN_TEXT_ANCHOR_ATTRIBUTE)) &&
+      element.getAttribute('safe') === null;
     const result = options.callback({
       ...{pathnameParams, uriParams} as Params,
       element,
       masked,
-      event: e || window.event
+      event
     });
 
     if(!e?.isTrusted) {
       return result;
     }
-  };
+  });
 }
 
 const MIDDLE_BUTTON = 1;
 
-/** The handler's name, spelled by either carrier: an inline `onclick`, or a web-page box's dataset. */
 function getAnchorCallbackName(anchor: HTMLAnchorElement) {
   const fromDataset = anchor.dataset.callback;
   if(fromDataset) {
     return fromDataset;
   }
 
-  const onclick = anchor.getAttribute('onclick'); // `showMaskedAlert(this)`
+  const onclick = anchor.getAttribute('onclick');
   const index = onclick ? onclick.indexOf('(') : -1;
   return index > 0 ? onclick.slice(0, index) : undefined;
 }
 
 /**
- * A masked link asks before it opens, and that question hangs off the anchor's `onclick` — which
- * the browser fires for the primary button alone. A middle click went around it and opened the
- * real host in a new tab, i.e. exactly the navigation the alert is there to hold back, so it is
- * answered with the same alert. The remaining ways past it (the native context menu, dragging
- * the link out) belong to the browser and cannot be taken back from it.
+ * A middle click skips the `onclick` that asks before a masked link opens, so it is answered with the same alert. The native
+ * context menu and dragging the link out cannot be held back.
  */
 function onMaskedAnchorAuxClick(e: MouseEvent) {
   if(e.button !== MIDDLE_BUTTON || e.defaultPrevented) {
@@ -156,6 +173,7 @@ export function listenForMaskedAnchorAuxClicks() {
 
   listeningForMaskedAnchorAuxClicks = true;
   // bubble phase on purpose: a capture-phase guard closer to the content (hidden links inside
-  // bubbles, the read-only preview chat) gets to swallow the click before this one sees it
-  document.addEventListener('auxclick', onMaskedAnchorAuxClick);
+  // bubbles, the read-only preview chat) gets to swallow the click before this one sees it.
+  // In the document the app is in: a Document PiP window's, when the client has moved there
+  bindActiveWindowListener((win) => win.document, 'auxclick', onMaskedAnchorAuxClick);
 }

@@ -16,20 +16,13 @@ import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppArchivedStickersTab} from '@components/solidJsTabs/tabs';
 
-/**
- * The sticker sets the user has archived — by hand, or by the server to make room for new ones — page by page
- * as the list is scrolled (Android's ArchivedStickersActivity, tdesktop's archived section). Each can be
- * added back from here, and archived again; a click opens the set.
- */
 const ArchivedStickers: Component = () => {
   const [tab] = useSuperTab<typeof AppArchivedStickersTab>();
   const promiseCollector = usePromiseCollector();
   const lazyLoadQueue = new LazyLoadQueue();
-  // * thumbnails still waiting off screen are let go with the tab
   onCleanup(() => lazyLoadQueue.clear());
   const [sets, setSets] = createSignal<StickerSet.stickerSet[]>([]);
   const [loaded, setLoaded] = createSignal(false);
-  // * out of the archive now, whether from here or anywhere else
   const [added, setAdded] = createSignal<ReadonlySet<StickerSet.stickerSet['id']>>(new Set());
 
   const setAddedState = (id: StickerSet.stickerSet['id'], isAdded: boolean) => {
@@ -41,7 +34,6 @@ const ArchivedStickers: Component = () => {
   subscribeOn(rootScope)('stickers_installed', (set) => setAddedState(set.id, true));
   subscribeOn(rootScope)('stickers_deleted', (set) => setAddedState(set.id, false));
 
-  // * a page that comes after the tab closed is dropped, and asks for none after it
   const middleware = tab.middlewareHelper.get();
   let loading = false;
   const load = () => {
@@ -63,15 +55,12 @@ const ArchivedStickers: Component = () => {
       setSets([...loadedSets, ...fresh]);
       setLoaded(true);
 
-      // * a page with nothing new is the end of the archive; with the end still in reach — a screen the
-      // page did not fill — the next one is asked for at once
       if(!fresh.length) {
         tab.scrollable.onScrolledBottom = null;
       } else {
         tab.scrollable.checkForTriggers();
       }
     }, () => {
-      // * a page that failed is asked for again on the next scroll to the end
       loading = false;
     });
   };

@@ -93,8 +93,6 @@ vi.mock('@components/chat/markupTooltip', () => ({
   }
 }));
 
-// the row as the wrapper makes it: its document from the message, as a bubble's; the message, and with
-// it the document, replaced once the upload is done, as a bubble's is once sent
 vi.mock('@components/wrappers/document', () => ({
   default: vi.fn(async({doc: docOverride, message, uploadingFileName}: {
     doc?: Document.document,
@@ -188,10 +186,7 @@ vi.mock('@components/buttonMenuToggle', () => ({
   }
 }));
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
-
 vi.mock('@lib/richTextProcessor/wrapRichText', () => ({
-  // a button chip draws its label through it; the text is what these tests read
   default: (text: string) => {
     const fragment = document.createDocumentFragment();
     fragment.append(text);
@@ -384,8 +379,6 @@ export function useChatInputEditorHarness() {
       '.chat-input-trailing-placeholder'
     );
     const position = doc.content.size - terminal!.nodeSize;
-    // An empty document is this paragraph and nothing else: the field's own placeholder
-    // stands there, so the terminal one is labelled only once it follows something.
     if(doc.childCount < 2) {
       expect(placeholders).toHaveLength(0);
       return {node: terminal!, position};

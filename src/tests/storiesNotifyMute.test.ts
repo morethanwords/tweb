@@ -1,7 +1,7 @@
 import {AppNotificationsManager} from '@appManagers/appNotificationsManager';
-import {AppUsersManager} from '@appManagers/appUsersManager';
 import {PeerNotifySettings} from '@layer';
 import '@helpers/peerIdPolyfill';
+import {makeTopPeersManager} from '@/tests/helpers/contactsManager';
 
 const userPeerId = (100 as UserId).toPeerId(false);
 const channelPeerId = (300 as ChatId).toPeerId(true);
@@ -69,7 +69,6 @@ describe('stories notifications mute', () => {
     expect(getTopPeers).not.toHaveBeenCalled();
 
     const {manager: allMuted} = createManager({users: {stories_muted: true}});
-    // * notifyBroadcasts.stories_muted = false is not a stories setting and is ignored
     expect(await allMuted.isPeerStoriesMuted(channelPeerId)).toBe(true);
   });
 
@@ -99,7 +98,6 @@ describe('stories notifications mute', () => {
     });
 
     await manager.toggleStoriesMute(userPeerId, false);
-    // * no global mute_until/silent leaks into the peer's exception
     expect(updateNotifySettings.mock.calls[0][1]).toEqual({
       _: 'inputPeerNotifySettings',
       mute_until: 0,
@@ -122,7 +120,6 @@ describe('stories notifications mute', () => {
     });
 
     await manager.editNotifySettings({_: 'inputNotifyPeer', peer: {_: 'inputPeerMock', peerId: userPeerId} as any}, {mute_until: 2147483647});
-    // * the hidden peer's stories stay muted, nothing global leaks in
     expect(updateNotifySettings.mock.calls[0][1]).toEqual({
       _: 'inputPeerNotifySettings',
       mute_until: 2147483647,
@@ -167,16 +164,10 @@ describe('stories notifications mute', () => {
 
 describe('top peers', () => {
   test('a failed request answers an empty list and is asked again instead of staying cached', async() => {
-    const manager = new AppUsersManager();
-    const invokeApi = vi.fn()
+    const {manager, invokeApi} = makeTopPeersManager();
+    invokeApi
     .mockRejectedValueOnce(new Error('FLOOD_WAIT_X'))
     .mockResolvedValueOnce({_: 'contacts.topPeersDisabled'});
-    Object.assign(manager as any, {
-      getTopPeersPromises: {},
-      topPeersFloods: {},
-      appStateManager: {getState: () => Promise.resolve({topPeersCache: {}}), pushToState: vi.fn()},
-      apiManager: {invokeApi}
-    });
 
     await expect(manager.getTopPeers('correspondents')).resolves.toEqual([]);
     await expect(manager.getTopPeers('correspondents')).resolves.toEqual([]);
@@ -184,17 +175,10 @@ describe('top peers', () => {
   });
 
   const createFloodedManager = (topPeersCache: any) => {
-    const manager = new AppUsersManager();
-    const invokeApi = vi.fn()
+    const {manager, invokeApi} = makeTopPeersManager(topPeersCache);
+    invokeApi
     .mockRejectedValueOnce({code: 420, type: 'FLOOD_WAIT_60'})
     .mockResolvedValueOnce({_: 'contacts.topPeersDisabled'});
-    Object.assign(manager as any, {
-      getTopPeersPromises: {},
-      topPeersFloods: {},
-      appStateManager: {getState: () => Promise.resolve({topPeersCache}), pushToState: vi.fn()},
-      appPeersManager: {getPeer: () => ({})},
-      apiManager: {invokeApi}
-    });
 
     return {manager, invokeApi};
   };
@@ -205,7 +189,6 @@ describe('top peers', () => {
     try {
       const {manager, invokeApi} = createFloodedManager({});
 
-      // * nobody had the list: none, at once, rather than a refusal every caller would have to handle
       await expect(manager.getTopPeers('correspondents')).resolves.toEqual([]);
       await expect(manager.getTopPeers('correspondents')).resolves.toEqual([]);
       expect(invokeApi).toHaveBeenCalledTimes(1);

@@ -18,7 +18,6 @@ export function animateImageToTarget({animatedImg, target, targetIsRound}: Anima
   const leftDiff = (targetBcr.left + targetBcr.width / 2) - left;
   const topDiff = (targetBcr.top + targetBcr.height / 2) - top;
 
-  // * with reduced animations the image lands at once
   const cancelAnimation = animateValue(
     0, 1, liteMode.isAvailable('motion') ? 200 : 0,
     (progress) => {

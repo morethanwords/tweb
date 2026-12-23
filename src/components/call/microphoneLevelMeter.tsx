@@ -3,24 +3,12 @@ import getAudioConstraints from '@lib/calls/helpers/getAudioConstraints';
 import acquireStream, {StreamAcquisition} from '@lib/calls/helpers/acquireStream';
 import {i18n} from '@lib/langPack';
 
-// A live microphone level meter. Acquires its own MediaStream so the user
-// can confirm "is my mic actually working" outside an active call — the bar
-// fills proportionally to the captured amplitude and re-acquires when the
-// `deviceId` prop changes.
-//
-// We intentionally re-request the stream instead of piggy-backing on an
-// existing call's StreamManager: the meter is mounted in places where a call
-// may not be running (Speakers and Camera settings tab), and a parallel
-// MediaStream is cheap on every browser that supports `enumerateDevices`.
-
 export type MicrophoneLevelMeterProps = {
   deviceId?: string,
-  // Visual height in px. The meter spans 100% of the parent's width.
   height?: number
 };
 
 export default function MicrophoneLevelMeter(props: MicrophoneLevelMeterProps) {
-  // 0..1 amplitude; the bar's width = amplitude * 100%.
   const [amplitude, setAmplitude] = createSignal(0);
   const [hasError, setHasError] = createSignal(false);
 
@@ -30,9 +18,7 @@ export default function MicrophoneLevelMeter(props: MicrophoneLevelMeterProps) {
   let analyser: AnalyserNode | undefined;
   let stream: MediaStream | undefined;
   let buffer: Uint8Array | undefined;
-  // Holds the in-flight / active mic acquire so teardown can dispose() it —
-  // getUserMedia can't be cancelled, so a stream resolving after unmount / mic
-  // switch is stopped instead of leaking. See acquireStream.
+  // dispose() stops a stream that resolves after unmount / mic switch (getUserMedia cannot be cancelled). See acquireStream
   let acquisition: StreamAcquisition | undefined;
 
   const teardown = () => {
@@ -48,14 +34,11 @@ export default function MicrophoneLevelMeter(props: MicrophoneLevelMeterProps) {
       try { analyser.disconnect(); } catch(_) {}
       analyser = undefined;
     }
-    // dispose() owns the mic stream's tracks (stops the in-flight one too).
     acquisition?.dispose();
     acquisition = undefined;
     stream = undefined;
     if(context) {
-      // AudioContext is recreated for every acquired stream. Closing the old
-      // one releases its audio thread/device resources; suspending and losing
-      // the reference would leak a context on every device switch.
+      // A new AudioContext per stream: close the old one, or every device switch leaks a context
       try {
         context.close().catch(() => {});
       } catch(_) {}
@@ -68,8 +51,7 @@ export default function MicrophoneLevelMeter(props: MicrophoneLevelMeterProps) {
     teardown();
     setHasError(false);
 
-    // `getStream` self-heals a stale persisted mic id (clears appSettings,
-    // retries with the default) so the meter doesn't lock on an error.
+    // Acquire a separate stream because the meter also runs in settings when there is no active call.
     const current = acquisition = acquireStream({
       audio: getAudioConstraints(props.deviceId)
     });
@@ -77,15 +59,11 @@ export default function MicrophoneLevelMeter(props: MicrophoneLevelMeterProps) {
     try {
       acquired = await current.promise;
     } catch(err) {
-      // A disposed acquire resolves undefined, so only a real, still-wanted
-      // error reaches here.
       console.error('microphone level meter acquisition failed', err);
       setHasError(true);
       return;
     }
 
-    // Disposed (unmount / mic switch) while getUserMedia resolved — dispose()
-    // already stopped the orphaned stream.
     if(!acquired) return;
     stream = acquired;
 
@@ -95,8 +73,7 @@ export default function MicrophoneLevelMeter(props: MicrophoneLevelMeterProps) {
       source = context.createMediaStreamSource(stream);
       analyser = context.createAnalyser();
       analyser.fftSize = 256;
-      // Tight smoothing keeps the meter visibly responsive — the default 0.8
-      // washes out short syllables into a slow ramp.
+      // Tight smoothing: the default 0.8 washes short syllables into a slow ramp
       analyser.smoothingTimeConstant = 0.2;
       source.connect(analyser);
       buffer = new Uint8Array(analyser.frequencyBinCount);
@@ -109,15 +86,8 @@ export default function MicrophoneLevelMeter(props: MicrophoneLevelMeterProps) {
 
     const tick = () => {
       if(!analyser || !buffer) return;
-      // Cast to `Uint8Array<ArrayBuffer>` for getByteFrequencyData — TS infers
-      // the buffer's backing type as `ArrayBufferLike` (which includes
-      // SharedArrayBuffer), but AnalyserNode only accepts ArrayBuffer-backed
-      // typed arrays. The cast is safe because `new Uint8Array(number)`
-      // always allocates a plain ArrayBuffer.
+      // Uint8Array<ArrayBuffer>: AnalyserNode rejects the ArrayBufferLike TS infers
       analyser.getByteFrequencyData(buffer as Uint8Array<ArrayBuffer>);
-      // Use the loudest bin (rather than the average): the eye reads peaks
-      // as "the mic heard me", whereas averaged level looks dead at typical
-      // speech volumes.
       let peak = 0;
       for(let i = 0; i < buffer.length; i++) {
         if(buffer[i] > peak) peak = buffer[i];
@@ -135,8 +105,7 @@ export default function MicrophoneLevelMeter(props: MicrophoneLevelMeterProps) {
     });
   });
 
-  // Re-acquire when the selected mic changes. `defer: true` so we don't
-  // double-start on mount.
+  // `defer: true`: do not double-start on mount
   createEffect(on(() => props.deviceId, () => {
     start();
   }, {defer: true}));

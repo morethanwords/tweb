@@ -20,12 +20,9 @@ export default function createComponentContext<
         const resolved = children(() => element);
         createRenderEffect(() => {
           setStore(kind as any, resolved() as any);
-          // console.log('resolved', kind, resolved(), untrack(() => children(() => store[kind]))());
         });
-        // setStore(kind as any, element as any);
         onCleanup(() => setStore(kind as any, undefined));
         return undefined;
-        // return element;
       };
 
       const value: ComponentContextValue<Kind> = {

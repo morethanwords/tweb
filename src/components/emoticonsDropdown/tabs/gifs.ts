@@ -13,9 +13,8 @@ import {Middleware} from '@helpers/middleware';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import rootScope from '@lib/rootScope';
 import {MyDocument} from '@appManagers/appDocsManager';
+import {logger} from '@lib/logger';
 
-// * a query keeps its results (and the pages scrolled into them) for as long as the search
-// * lasts, so going back to an earlier query is instant and costs no inline bot request
 type GifsSearchResults = Awaited<ReturnType<AppGifsManager['searchGifs']>> & {query: string};
 
 export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
@@ -29,7 +28,6 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
       noMenu: true,
       searchFetcher: (value) => {
         if(!value) {
-          // * the cache lives for one search, exactly like tdesktop's cancelGifsSearch
           this.searchCache?.clear();
           return {documents: [], nextOffset: '', query: value};
         }
@@ -40,8 +38,6 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
         if(group?._ !== 'emojiGroup') return {documents: [], nextOffset: '', query: ''};
         return this.getSearchResults(group.emoticons.join(''));
       },
-      // * only a value that still has to be asked for waits out the debounce - clearing the
-      // * search and returning to an already fetched query both answer at once
       searchVerifyDebounce: (value) => {
         value = value.trim();
         return !!value && !this.searchCache?.has(value);
@@ -51,7 +47,6 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
           return;
         }
 
-        // * `data` is undefined until the first fetch resolves and again whenever one fails
         const gifs = data?.documents;
         if(!gifs?.length) {
           const span = i18n('NoGIFsFound');
@@ -74,13 +69,10 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
             return;
           }
 
-          // prevent multiple requests
           data.nextOffset = undefined;
 
           this.managers.appGifsManager.searchGifs(data.query, nextOffset).then((result) => {
-            // * this view is what the results were rendered into - once it is gone the page
-            // * has nowhere to go, so put the offset back and let the next view ask again,
-            // * otherwise the rebuilt view would carry on past a page it never got
+            // the view the results were rendered into is gone: put the offset back so the next view asks again
             if(!middleware()) {
               data.nextOffset = nextOffset;
               return;
@@ -90,7 +82,6 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
             data.documents.push(...result.documents);
             data.nextOffset = result.nextOffset;
           }, () => {
-            // * let a later scroll retry the page instead of ending the list here
             data.nextOffset = nextOffset;
           });
         };
@@ -104,9 +95,7 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
       searchNoLoader: true,
       searchPlaceholder: 'SearchGIFs',
       searchType: 'gifs',
-      // * every keystroke is an inline bot query - firing one per character earns a
-      // * multi-minute FLOOD_WAIT that freezes the whole panel on its last results.
-      // * 400ms is what tdesktop waits (kSearchRequestDelay in gifs_list_widget.cpp)
+      // every keystroke is an inline bot query: one per character earns a multi-minute FLOOD_WAIT
       searchDebounceTime: 400
     });
 
@@ -122,13 +111,10 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
       return cached;
     }
 
-    // * the promise is cached too so the pending query is never requested twice, and it is
-    // * swapped for the plain results afterwards - a repeat of the query then resolves
-    // * synchronously and the search input skips its debounce for it
+    // the promise is cached too so a pending query is never requested twice, then swapped for the plain results so a repeat resolves synchronously
     const promise = this.managers.appGifsManager.searchGifs(query).then((result) => {
       const results: GifsSearchResults = {...result, query};
-      // * the search may have been cancelled (dropping the cache) while this was in flight -
-      // * results of a search that is over must not reappear in the next one
+      // results of a search that is over (cache dropped) must not reappear in the next one
       if(cache.get(query) === promise) {
         cache.set(query, results);
       }
@@ -168,27 +154,26 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
     const preloader = putPreloader(this.content, true);
 
     let rendered = 0;
-    // * every update carries the whole list, and one held back shows the last of them rather than its own: it would
-    // put an older list over one shown since
-    let gifs: MyDocument[];
-    const onGifsUpdated = () => {
+    const onGifsUpdated = this.postponedLatestEvent((gifs: MyDocument[]) => {
       masonry.update(gifs);
       rendered = gifs.length;
-    };
+    });
 
     this.managers.appGifsManager.getGifs().then((docs) => {
       masonry.addBatch(docs);
       rendered = docs.length;
+    }, (err: ApiError) => {
+      // no saved GIFs could be had: show none rather than a spinner for good; an account switched away from meanwhile is no failure (MIDDLEWARE)
+      if(err?.type !== 'MIDDLEWARE') {
+        logger('GIFS').error('saved gifs', err);
+      }
+    }).finally(() => {
       preloader.remove();
     });
 
-    const onGifsUpdatedPostponed = this.postponedEvent(onGifsUpdated);
-    this.listenerSetter.add(rootScope)('gifs_updated', (data) => {
-      gifs = data.gifs;
-      // a shorter list means a gif was taken out of the saved ones — the user did that and has
-      // to see it go, as a change of theirs that the server did not take going back; a list of
-      // the same length is the reorder that follows using one, which waits for the panel to hide
-      (gifs.length < rendered || data.reverted ? onGifsUpdated : onGifsUpdatedPostponed)();
+    this.listenerSetter.add(rootScope)('gifs_updated', ({gifs, reverted}) => {
+      // a shorter list is the user's own removal and shows at once; the same length is the reorder after using one, which waits for the panel to hide
+      onGifsUpdated(gifs, !(gifs.length < rendered || reverted));
     });
 
     this.attachHelpers({

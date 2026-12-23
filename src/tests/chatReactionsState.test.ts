@@ -73,7 +73,6 @@ describe('group reactions', () => {
     const draft = toggleGroupReaction(initGroupDraft(some(emoji('🔥'))), emoji('🔥'), false);
     expect(draft.mode).toBe('none');
     expect(buildGroupPayload(draft)).toEqual({reactions: none, options: {}});
-    // * and Some seeds again afterwards
     expect(setGroupMode(draft, 'some', ACTIVE).reactions).toEqual([emoji('👍'), emoji('👎')]);
   });
 
@@ -128,7 +127,6 @@ describe('channel reactions: editing', () => {
     expect(full.refused).toBe('limit');
     expect(full.draft.reactions).toEqual([emoji('👍'), custom('7')]);
 
-    // * past the end lands at the end
     expect(insertChannelReaction(base(), emoji('🔥'), 99, 100).draft.reactions).toEqual([emoji('👍'), custom('7'), emoji('🔥')]);
   });
 
@@ -242,7 +240,6 @@ describe('the field as text', () => {
   const catalog = [{emoticon: '👍', docId: '100'}, {emoticon: '🔥', docId: '200'}, {emoticon: '❤', docId: '300'}, {emoticon: '🍌', docId: '400'}];
   const options = {catalog, activeEmoticons: ['👍', '🔥', '❤'], paidShown: true, max: 100};
   const text = (value: string) => [...value].map((char) => ({emoji: char}));
-  // * the tokens the field draws for a list
   const tokensOf = (draft: ReturnType<typeof base>) => getChannelFieldReactions(draft).map((reaction) => {
     if(reaction._ === 'reactionPaid') return {docId: PAID_REACTION_EMOJI_DOCID};
     if(reaction._ === 'reactionCustomEmoji') return {docId: reaction.document_id, emoji: '🙂'};
@@ -270,7 +267,6 @@ describe('the field as text', () => {
 
   test('a paste keeps only new reactions, once, where it went in', () => {
     const draft = base();
-    // * 👍abc🔥❤️ pasted between 👍 and the custom one: 👍 is there already, the letters are nothing
     const tokens = [...tokensOf(draft).slice(0, 1), ...text('👍abc🔥'), {emoji: '❤️'}, ...tokensOf(draft).slice(1)];
     const result = editChannelField(draft, tokens, 7, options);
     expect(result.draft.reactions).toEqual([emoji('👍'), emoji('🔥'), emoji('❤'), custom('7')]);
@@ -289,13 +285,10 @@ describe('the field as text', () => {
   test('deleting, typing letters and moving keep what stands', () => {
     const draft = {...base(), reactions: [emoji('👍'), custom('7'), emoji('🔥')]};
     const own = tokensOf(draft);
-    // * Backspace on a selection of two
     expect(editChannelField(draft, [own[0]], 1, options).draft.reactions).toEqual([emoji('👍')]);
-    // * a letter typed goes
     const typed = editChannelField(draft, [own[0], {emoji: 'x'}, own[1], own[2]], 2, options);
     expect(typed.draft).toBe(draft);
     expect(typed.caret).toBe(1);
-    // * a reaction dragged to the end
     expect(editChannelField(draft, [own[1], own[2], own[0]], 3, options).draft.reactions).toEqual([custom('7'), emoji('🔥'), emoji('👍')]);
   });
 
@@ -311,12 +304,10 @@ describe('the field as text', () => {
     const result = editChannelField(draft, [own[0], {docId: PAID_REACTION_EMOJI_DOCID}, own[1]], 2, options);
     expect(result.draft.paid).toBe(true);
     expect(result.draft.reactions).toEqual(draft.reactions);
-    // * the caret stays after 👍, which is now second
     expect(result.caret).toBe(2);
 
     expect(editChannelField(draft, [...own, {docId: PAID_REACTION_EMOJI_DOCID}], 3, {...options, paidShown: false}).draft).toBe(draft);
 
-    // * Stars deleted turn them off
     const withStars = setChannelPaid(draft, true);
     const off = editChannelField(withStars, tokensOf(withStars).slice(1), 0, options);
     expect(off.draft.paid).toBe(false);

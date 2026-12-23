@@ -17,7 +17,6 @@ export default function insertInDescendSortedArray<T extends {[smth in K]?: numb
     const prev = array[pos - 1];
     const next = array[pos + 1];
     if((!prev || cmp(getProperty(prev), sortProperty) >= 0) && (!next || cmp(getProperty(next), sortProperty) <= 0)) {
-      // console.warn('same pos', pos, sortProperty, prev, next);
       return pos;
     }
 

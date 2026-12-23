@@ -9,7 +9,6 @@ import '@helpers/peerIdPolyfill';
 const self = (1 as UserId).toPeerId();
 
 describe('getSortableGridTarget', () => {
-  // * a grid of three columns of 100x100 cells, two rows
   const slots = [0, 1, 2, 3, 4, 5].map((idx) => ({left: (idx % 3) * 100, top: Math.floor(idx / 3) * 100, width: 100, height: 100}));
 
   it('lands on the cell under the middle of what is held', () => {
@@ -72,25 +71,15 @@ const album = (album_id: number): StoryAlbum => ({_: 'storyAlbum', album_id, tit
 
 type Request = {method: string, params: any};
 
-/**
- * The manager with a server of albums behind it: the server takes what it is sent the way the real one does
- * (an added story goes first, an order leaves what it does not name after the rest, each story names its albums),
- * refuses what `refuse` says, and answers while `hold` is off - else each request waits for `answer()`, in the
- * order they came, or is read by the server at `answerLate()` and comes back when told. The manager is the real
- * one, but for the managers and the network around it.
- */
 function withServer(server: {albums: number[], stories: {[albumId: number]: number[]}}) {
   const dispatchEvent = vi.fn();
   const sent: Request[] = [];
-  // * each answers its request on the server, giving what brings the answer back
   const held: Array<() => () => void> = [];
   const control = {
     hold: false,
     refuse: (request: Request) => false as boolean,
     sent,
-    /** answers a held request, the oldest unless told which */
     answer: (idx = 0) => held.splice(idx, 1)[0]()(),
-    /** has the server answer a held request now, the answer coming back when the returned function is called */
     answerLate: (idx = 0) => held.splice(idx, 1)[0]()
   };
 
@@ -148,7 +137,6 @@ function withServer(server: {albums: number[], stories: {[albumId: number]: numb
         }
       }));
     }),
-    // * the real one: a request asked for again while it is on its way joins it
     apiPromisesSingleProcess: {},
     invokeApiSingleProcess: ApiManagerMethods.prototype.invokeApiSingleProcess,
     getAppConfig: vi.fn().mockResolvedValue({stories_pinned_to_top_count_max: 3})
@@ -167,7 +155,6 @@ function withServer(server: {albums: number[], stories: {[albumId: number]: numb
     appMessagesIdsManager: {generateMessageId: (id: number) => id}
   });
 
-  // * the manager has loaded what the server has
   const cache = manager.getPeerStoriesCache(self);
   cache.albumsOrder = server.albums.slice();
   for(const albumId of server.albums) {
@@ -179,7 +166,6 @@ function withServer(server: {albums: number[], stories: {[albumId: number]: numb
   return {manager, cache, control, dispatchEvent};
 }
 
-/** Waits until every write of the lists has settled, the lists read again included */
 const settled = (manager: AppStoriesManager) => vi.waitFor(async() => {
   for(const list of (manager as any).listWrites.values()) {
     await list.queue;
@@ -230,7 +216,6 @@ describe('the order of an album', () => {
     await vi.waitFor(() => expect(control.sent).toHaveLength(1));
     control.answer();
     await expect(reordered).rejects.toBeTruthy();
-    // * the addition goes only now, and the album is read once it is in
     await vi.waitFor(() => expect(control.sent).toHaveLength(2));
     control.answer();
     await added;
@@ -250,7 +235,6 @@ describe('the order of an album', () => {
     control.answer();
     await expect(refused).rejects.toBeTruthy();
     await vi.waitFor(() => expect(control.sent).toHaveLength(2));
-    // * the album is being read when the next order comes: what is read is behind it
     const taken = manager.reorderAlbumStories(self, 1, [2, 3, 1]);
     control.answer();
     await vi.waitFor(() => expect(control.sent).toHaveLength(3));
@@ -272,13 +256,11 @@ describe('the order of an album', () => {
     await expect(manager.reorderAlbumStories(self, 1, [1, 2, 3])).rejects.toBeTruthy();
     await settled(manager);
     expect(cache.albums.get(1).stale).toBe(true);
-    // * the next write that goes through has it read again
     control.refuse = ({params}) => !!params.order;
     cache.storiesMap.set(4, story(4));
     await manager.updateAlbum(self, 1, {addStories: [4]});
     await settled(manager);
     expect(cache.albums.get(1)).toMatchObject({ids: [4, 3, 2, 1], stale: false});
-    // * and failing that, loading it from the top does
     control.refuse = ({method, params}) => !!params.order || method === 'stories.getAlbumStories';
     await expect(manager.reorderAlbumStories(self, 1, [1, 2, 3, 4])).rejects.toBeTruthy();
     await settled(manager);
@@ -317,7 +299,6 @@ describe('the order of an album', () => {
     await vi.waitFor(() => expect(control.sent).toHaveLength(1));
     const added = manager.updateAlbum(self, 1, {addStories: [9]});
     await vi.waitFor(() => expect(control.sent).toHaveLength(2));
-    // * the server adds it before it reads the page
     control.answer(1);
     await added;
     control.answer();
@@ -346,7 +327,6 @@ describe('the order of an album', () => {
     control.hold = true;
     const page = manager.getAlbumStories(self, 1, 2, 4) as Promise<{stories: StoryItem.storyItem[]}>;
     await vi.waitFor(() => expect(control.sent).toHaveLength(1));
-    // * a story goes to the top of the album before the page is answered: the server's pages shift by one
     server.stories[1].unshift(6);
     cache.albums.get(1).ids.unshift(6);
     control.answer();
@@ -409,22 +389,20 @@ describe('an album read again', () => {
     Object.assign(cache.albums.get(1), {ids: stories.slice(0, 150), loadedAll: false});
     control.hold = true;
     control.refuse = ({params}) => !!params.order;
-    // * the page after the 150th is on its way when a refused order has the album read again
     const page = manager.getAlbumStories(self, 1, 30, stories[149]) as Promise<{stories: StoryItem.storyItem[]}>;
     await vi.waitFor(() => expect(control.sent).toHaveLength(1));
     const refused = manager.reorderAlbumStories(self, 1, [1]);
     await vi.waitFor(() => expect(control.sent).toHaveLength(2));
-    // * the page stays held first in line; what comes after it is answered
-    control.answer(1); // the order, refused
+    control.answer(1);
     await expect(refused).rejects.toBeTruthy();
     await vi.waitFor(() => expect(control.sent).toHaveLength(3));
-    control.answer(1); // the album, first hundred
+    control.answer(1);
     await vi.waitFor(() => expect(control.sent).toHaveLength(4));
-    control.answer(1); // the album, the next fifty
+    control.answer(1);
     await settled(manager);
     expect(cache.albums.get(1).ids).toEqual(stories.slice(0, 150));
     control.hold = false;
-    control.answer(); // the page asked for before
+    control.answer();
     expect((await page).stories.map((story) => story.id)).toEqual(stories.slice(150));
     expect(cache.albums.get(1).ids).toEqual(stories);
   });
@@ -439,13 +417,11 @@ describe('the albums read again', () => {
     await vi.waitFor(() => expect(control.sent).toHaveLength(1));
     control.answer();
     await expect(refused).rejects.toBeTruthy();
-    // * the albums are being read, and the server reads them before the album is renamed
     await vi.waitFor(() => expect(control.sent).toHaveLength(2));
     const read = control.answerLate();
     control.hold = false;
     const renamed = manager.updateAlbum(self, 1, {title: 'renamed'});
     if(readComesBackAfterRename) {
-      // * whatever of the rename could reach the server and come back has
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
 
@@ -472,5 +448,16 @@ describe('the stories pinned to the top', () => {
     await manager.togglePinnedToTop(self, [4], true);
     expect([...cache.pinnedToTop.entries()]).toEqual([[2, 0], [1, 1], [4, 2]]);
     expect(cache.pinnedStories).toEqual([2, 1, 4, 3]);
+  });
+
+  it('names a story that is already pinned once when it is pinned again', async() => {
+    const {manager, cache, control} = withServer({albums: [], stories: {}});
+    [3, 2, 1].forEach((id) => cache.storiesMap.set(id, story(id)));
+    cache.pinnedToTop = new Map([[1, 0], [2, 1]]);
+    cache.pinnedStories = [1, 2, 3];
+    await expect(manager.togglePinnedToTop(self, [2, 3], true)).resolves.not.toThrow();
+    const request = control.sent.find((sent) => sent.method === 'stories.togglePinnedToTop');
+    expect(request.params.id).toEqual([1, 2, 3]);
+    expect([...cache.pinnedToTop.entries()]).toEqual([[1, 0], [2, 1], [3, 2]]);
   });
 });

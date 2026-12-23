@@ -16,9 +16,6 @@ vi.mock('@helpers/math/loadTemml', () => ({
   })
 }));
 
-// `\label{…}` is the only way message content can put an `id` of its choosing into the document.
-// Ids are exposed on `window` under their own name, and they collide with whatever already owns
-// them — so a rendered formula must never keep the name it asked for.
 describe('rendered LaTeX labels', () => {
   afterEach(() => {
     document.body.textContent = '';
@@ -33,13 +30,11 @@ describe('rendered LaTeX labels', () => {
   }
 
   test('a label cannot mint a global of its own name', async() => {
-    // the click-XSS report used `\label{electronHelpers}` to forge the Electron bridge binding
     const element = await render('a=b \\tag{1}\\label{electronHelpers}');
 
     expect(document.getElementById('electronHelpers')).toBeNull();
     const id = element.querySelector('[id]').getAttribute('id');
     expect(id).toMatch(/^tml-label-\d+-electronHelpers$/);
-    // cross-references keep pointing at the namespaced id
     expect(element.querySelector('[href]').getAttribute('href')).toEqual('#' + id);
   });
 

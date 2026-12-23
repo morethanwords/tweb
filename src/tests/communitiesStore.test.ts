@@ -215,10 +215,6 @@ describe('communities Solid stores', () => {
     expect(key()).toBe('');
   });
 
-  // The key used to be derived with Object.values(peers). That enumerates the whole peer
-  // store and, because it is a reactive proxy, subscribes the memo to every peer — so an
-  // unrelated user coming online re-ran the entire walk (~1s of main thread on a large
-  // account). Assert it now touches ONLY the Community ids and never enumerates.
   test('derives the projection key without enumerating the peer store', () => {
     const collapsed = makeCommunity(COMMUNITY_ID, 'Community');
     collapsed.pFlags.collapsed_in_dialogs = true;
@@ -274,8 +270,6 @@ describe('communities Solid stores', () => {
     expect(key()).toBe(`${OTHER_COMMUNITY_ID}:301`);
   });
 
-  // A Community known only through the mirrored dialogs map (not yet in
-  // joinedCommunityIds) still has to show up in the key.
   test('picks up a Community that only exists in the dialogs store', () => {
     const key = useCollapsedCommunityDialogsKey();
     setAppStateSilent('joinedCommunityIds', null);

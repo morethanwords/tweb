@@ -32,7 +32,6 @@ vi.mock('@lib/appDialogsManager', () => ({
     filterId: 0,
     openDialogInNewTab: vi.fn(),
     toggleForumTabByPeerId: vi.fn(),
-    // the rows of these tests are standalone elements, so they are in no list and no selection
     getSelectionForRow: (): undefined => undefined
   },
   findDialogListElement: (target: HTMLElement) => target
@@ -71,7 +70,6 @@ vi.mock('@lib/langPack', () => ({
 }));
 
 vi.mock('@components/createSubmenuTrigger', () => ({
-  // keep the item itself — only its submenu machinery is out of scope here
   default: ({options}: any) => ({...options, onClick: vi.fn()})
 }));
 
@@ -357,7 +355,6 @@ describe('DialogsContextMenu on a Community chat row', () => {
       communityChatKind: 'viewable'
     }));
 
-    // no dialog of its own, so nothing that acts on one — but its history is previewable
     expect(texts(buttons)).toEqual([
       'OpenInNewTab',
       'ChatList.Context.Preview',
@@ -374,7 +371,6 @@ describe('DialogsContextMenu on a Community chat row', () => {
         communityChatKind: kind
       }));
 
-      // nothing that opens or reads a chat we have no access to
       expect(texts(buttons)).toEqual(['Community.RemoveChat']);
     }
   });
@@ -405,7 +401,6 @@ describe('DialogsContextMenu on a Community chat row', () => {
       'Community.ShowSeparately',
       'Community.Leave'
     ]);
-    // unlinking a chat from the Community means nothing on the Community itself
     expect(texts(buttons)).not.toContain('Community.RemoveChat');
   });
 

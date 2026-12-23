@@ -65,9 +65,7 @@ describe('contacts sort key', () => {
     expect(getNameSortSection('(mom)')).toBe('#');
     expect(getNameSortSection('123')).toBe('#');
     expect(getNameSortSection('')).toBe('#');
-    // half of a surrogate pair is no letter
     expect(getNameSortSection('😀 smile')).toBe('#');
-    // one unit stays one unit
     expect(getNameSortSection('ßtefan')).toBe('ß');
   });
 });
@@ -88,7 +86,6 @@ describe('sortContacts', () => {
   });
 
   it('gathers every name that does not start with a letter in one # section at the end', () => {
-    // in tdesktop's order the digit comes before the letters and the emoji after all of them
     const {names, sections} = sort([
       makeUser('😀 Smile'),
       makeUser('Anna'),

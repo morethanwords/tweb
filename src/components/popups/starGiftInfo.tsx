@@ -23,7 +23,6 @@ import {ButtonMenuToggleTsx} from '@components/buttonMenuToggleTsx';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import {showPickUser2Popup, showSharingPicker2Popup} from '@components/popups/pickUser';
 import {I18nTsx} from '@helpers/solid/i18n';
-import tsNow from '@helpers/tsNow';
 import {useAppState} from '@stores/appState';
 import transferStarGift from '@components/popups/transferStarGift';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
@@ -39,6 +38,7 @@ import {updateStarGift} from '@appManagers/utils/gifts/updateStarGift';
 import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
 import showStarGiftValuePopup from '@components/popups/starGiftValue';
 import Icon from '@components/icon';
+import {animateSingle, cancelAnimationByKey} from '@helpers/animation';
 import {openStarGiftWear} from '@components/popups/starGiftWear';
 import {setQuizHint} from '@components/quizHint';
 import createStarGiftUpgradePopup from '@components/popups/starGiftUpgrade';
@@ -57,10 +57,13 @@ import {ConfettiContainer, ConfettiRef} from '@components/confetti';
 import {PreloaderTsx} from '@components/putPreloader';
 import {showCreateStarGiftOfferPopup} from '@components/popups/createStarGiftOffer';
 import {getCanManagePeerGifts} from '@components/stargifts/canManageGifts';
+import {giftPinMenuButtons} from '@components/stargifts/giftPinMenuButtons';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {GiftAttributeValue} from '@components/stargifts/giftAttributeValue';
 import toastError from '@components/toastError';
+import {getServerTime} from '@stores/serverTime';
 
 const attributeValueKeyFrames = (element: Element, removed: boolean) => [
   {opacity: 0, transform: `translateY(${removed ? '-14px' : '14px'}) scaleY(0.5)`},
@@ -194,14 +197,11 @@ function UpgradeAnimation(props: {
   const colors = backdrops.map((b) => rgbIntToHex(b.edge_color));
   const lastColor = colors[colors.length - 1];
   const gradientStopsStr = [
-    // initial padding
     `${colors[0]} 0%`, `${colors[0]} ${sectionSize}%`,
     ...colors.flatMap((color, i) => {
       const base = (i + 1) * sectionSize;
-      // 33% transition in, 34% solid, 33% transition out
       return [`${color} ${base + sectionSize * 0.33}%`, `${color} ${base + sectionSize * 0.67}%`];
     }),
-    // final padding
     `${lastColor} ${(totalSections - 1) * sectionSize}%`, `${lastColor} 100%`
   ].join(', ');
 
@@ -242,7 +242,6 @@ function UpgradeAnimation(props: {
 
     const containerWidth = modelsContainer.parentElement!.offsetWidth;
     const totalModelsWidth = MODELS_COUNT * MODEL_WIDTH + (MODELS_COUNT - 1) * MODEL_GAP;
-    // * the strip starts at the inline start and rolls toward it: rightward in a right-to-left layout
     const reflect = I18n.getIsRTL() ? -1 : 1;
     const startGap = (containerWidth - MODEL_WIDTH) / 2;
     const startOffset = startGap * reflect;
@@ -259,8 +258,6 @@ function UpgradeAnimation(props: {
       fill: 'forwards'
     });
 
-    // 3d-ish scrolling animation
-    let rafId: number;
     let finishing = false;
     const updateModels = () => {
       const containerRect = modelsContainer.parentElement!.getBoundingClientRect();
@@ -277,12 +274,10 @@ function UpgradeAnimation(props: {
           div.style.opacity = `${opacity}`;
         }
       }
-      if(animation.playState === 'running') {
-        rafId = requestAnimationFrame(updateModels);
-      }
+      return animation.playState === 'running';
     };
-    rafId = requestAnimationFrame(updateModels);
-    animation.addEventListener('finish', () => cancelAnimationFrame(rafId));
+    animateSingle(updateModels, modelsContainer);
+    animation.addEventListener('finish', () => cancelAnimationByKey(modelsContainer));
 
     setTimeout(() => {
       modelsContainer.classList.add('finishing');
@@ -300,7 +295,6 @@ function UpgradeAnimation(props: {
       props.confetti.create({mode: 'poppers'});
     }, MODELS_DURATION - 750);
 
-    // * the colours follow the models: the gradient runs toward the inline end (see its style)
     setTimeout(() => backdropEl.animate([
       {backgroundPosition: `${reflect > 0 ? 0 : 100}% 0%`},
       {backgroundPosition: `${reflect > 0 ? 100 : 0}% 0%`}
@@ -466,7 +460,6 @@ export default function showStarGiftInfoPopup(options: {
     myGift.saved?.prepaid_upgrade_hash !== undefined
   );
 
-  // the popup only opens once its value is known, so the handle has to be able to cancel that
   let cancelled = false;
   const [show, setShow] = createSignal(true);
   const handle = {
@@ -478,7 +471,11 @@ export default function showStarGiftInfoPopup(options: {
 
   let containerEl!: HTMLDivElement;
 
-  function Inner(props: {value: PaymentsUniqueStarGiftValueInfo | null, canManageGifts: boolean}) {
+  function Inner(props: {
+    value: PaymentsUniqueStarGiftValueInfo | null,
+    canManageGifts: boolean,
+    listed: () => Pick<MyStarGift, 'saved' | 'input'> | null | undefined
+  }) {
     const context = useContext(PopupContext);
     const middleware = untrack(() => context.middlewareHelper).get();
     const {
@@ -611,7 +608,7 @@ export default function showStarGiftInfoPopup(options: {
         }
       })
 
-      return false; // the resale flow closes this popup itself once it is paid
+      return false;
     };
 
     const confirmContent = () => {
@@ -796,7 +793,7 @@ export default function showStarGiftInfoPopup(options: {
       const canConvert = saved?.convert_stars &&
         isIncoming &&
         !isConverted &&
-        (tsNow(true) - (date.getTime() / 1000 | 0)) < useAppState()[0].appConfig.stargifts_convert_period_max;
+        (getServerTime() - (date.getTime() / 1000 | 0)) < useAppState()[0].appConfig.stargifts_convert_period_max;
       rows.push([
         'StarGiftValue',
         <>
@@ -939,7 +936,6 @@ export default function showStarGiftInfoPopup(options: {
       });
     }
 
-    // * as tdesktop does it: the chat is picked, the theme set there and the chat opened
     const handleSetAsTheme = async() => {
       let peerId: PeerId;
       try {
@@ -983,7 +979,7 @@ export default function showStarGiftInfoPopup(options: {
         return
       }
 
-      const now = tsNow(true);
+      const now = getServerTime();
       if(saved.can_resell_at !== undefined && saved.can_resell_at > now) {
         toastNew({
           langPackKey: 'StarGiftResaleCooldown',
@@ -1022,7 +1018,6 @@ export default function showStarGiftInfoPopup(options: {
     let stickerContainer!: HTMLDivElement;
     onMount(() => {
       if(isEditableUniqueGift) {
-        // ! preload options for resale floor price
         context.managers.appGiftsManager.getStarGiftOptions().catch(() => {})
       }
 
@@ -1089,17 +1084,20 @@ export default function showStarGiftInfoPopup(options: {
               buttonOptions={{ariaLabel: 'MultiAccount.More'}}
               direction="bottom-left"
               buttons={[
-                {
-                  icon: saved?.pFlags.pinned_to_top ? 'unpin' : 'pin',
-                  text: saved?.pFlags.pinned_to_top ? 'StarGiftUnpin' : 'StarGiftPin',
-                  verify: () => isEditableUniqueGift,
-                  onClick: () => {
+                ...giftPinMenuButtons(
+                  () => {
+                    const listed = props.listed();
+                    return listed === undefined ? undefined : !!(listed?.saved ?? saved)?.pFlags.pinned_to_top;
+                  },
+                  () => isEditableUniqueGift,
+                  (pinned) => {
                     if(ownerPeerId === undefined) return;
-                    context.managers.appGiftsManager.togglePinnedGift(input, ownerPeerId).then(() => {
+                    // Prefer the input returned by the owner's gift list. The gift notice can refer to it by a different address.
+                    context.managers.appGiftsManager.togglePinnedGift(props.listed()?.input ?? input, ownerPeerId, pinned).then(() => {
                       context.hide();
-                    });
+                    }, (err) => toastError(err as ApiError, 'pin gift error', context.managers));
                   }
-                },
+                ),
                 {
                   icon: 'tag_alt',
                   text: 'StarGiftChangePrice',
@@ -1118,7 +1116,6 @@ export default function showStarGiftInfoPopup(options: {
                 {
                   icon: 'image',
                   text: 'GiftThemesSetIn',
-                  // * a gift of this account's, owned or hosted, as Android offers it
                   verify: () => !!gift.pFlags.theme_available &&
                     [gift.owner_id, gift.host_id].some((peer) => peer && getPeerId(peer) === rootScope.myId),
                   onClick: handleSetAsTheme
@@ -1294,12 +1291,22 @@ export default function showStarGiftInfoPopup(options: {
 
   (async() => {
     const managers = bindManagersToSession(rootScope.managers);
+    const session = getManagersSession(managers);
     const raw = myGift.raw;
+    const canManagePromise = myGift.ownerId !== undefined ? getCanManagePeerGifts(myGift.ownerId) : Promise.resolve(false);
+    // Read pin state from the owner's list. A gift notice lacks it, and an earlier list entry can be stale after a pin on another device.
+    let listed: Pick<MyStarGift, 'saved' | 'input'> | null = null;
+    if(raw._ === 'starGiftUnique') {
+      listed = undefined;
+      canManagePromise.then((canManage) => canManage ? managers.appGiftsManager.getSavedGiftBySlug(raw.slug, myGift.ownerId) : null)
+      .catch((): null => null)
+      .then((answer) => listed = answer ?? null);
+    }
     const [value, canManageGifts] = await Promise.all([
-      raw._ === 'starGiftUnique' ? rootScope.managers.appGiftsManager.getGiftValue(raw.slug) : Promise.resolve(null),
-      myGift.ownerId !== undefined ? getCanManagePeerGifts(myGift.ownerId) : Promise.resolve(false)
+      raw._ === 'starGiftUnique' ? rootScope.managers.appGiftsManager.getGiftValue(raw.slug).catch((): null => null) : Promise.resolve(null),
+      canManagePromise
     ]);
-    if(cancelled) {
+    if(cancelled || isSessionLeaving(session)) {
       return;
     }
 
@@ -1312,7 +1319,7 @@ export default function showStarGiftInfoPopup(options: {
         containerProps={{ref: (element) => containerEl = element}}
         old
       >
-        <Inner value={value} canManageGifts={canManageGifts} />
+        <Inner value={value} canManageGifts={canManageGifts} listed={() => listed} />
       </PopupElement>
     ));
   })();

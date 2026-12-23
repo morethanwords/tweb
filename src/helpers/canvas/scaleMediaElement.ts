@@ -1,6 +1,41 @@
 import type {MediaSize} from '@helpers/mediaSize';
 import IS_IMAGE_BITMAP_SUPPORTED from '@environment/imageBitmapSupport';
 import canvasToBlob from '@helpers/canvas/canvasToBlob';
+import fillUnderJpeg from '@helpers/canvas/fillUnderJpeg';
+import drawMediaCrop, {MediaCrop} from '@helpers/canvas/drawMediaCrop';
+
+function createMediaCanvas(width: number, height: number, mimeType: string, opaque?: boolean) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if(opaque) {
+    fillUnderJpeg(ctx, mimeType, width, height);
+  }
+
+  return {canvas, ctx};
+}
+
+type MediaCropOptions = {
+  media: CanvasImageSource,
+  crop: MediaCrop,
+  width: number,
+  height: number,
+  mimeType: string,
+  opaque?: boolean,
+  smoothingQuality?: ImageSmoothingQuality
+};
+
+function drawMediaCropCanvas(options: MediaCropOptions) {
+  const {canvas, ctx} = createMediaCanvas(options.width, options.height, options.mimeType, options.opaque);
+  if(options.smoothingQuality) ctx.imageSmoothingQuality = options.smoothingQuality;
+  drawMediaCrop(ctx, options.media, options.crop);
+  return canvas;
+}
+
+export function mediaCropToDataURL(options: MediaCropOptions & {quality?: number}) {
+  return drawMediaCropCanvas(options).toDataURL(options.mimeType, options.quality);
+}
 
 export default async function scaleMediaElement<T extends {
   media: CanvasImageSource,
@@ -8,32 +43,32 @@ export default async function scaleMediaElement<T extends {
   boxSize?: MediaSize,
   quality?: number,
   mimeType?: 'image/jpeg' | 'image/png',
+  opaque?: boolean,
   size?: MediaSize,
-  // * the part of `media` to draw, in its natural pixels; the whole of it when omitted
-  crop?: {x: number, y: number, width: number, height: number},
+  crop?: MediaCrop,
   toDataURL?: boolean
 }>(options: T): Promise<T['toDataURL'] extends true ? {url: string, size: MediaSize} : {blob: Blob, size: MediaSize}> {
-  const canvas = document.createElement('canvas');
   const size = options.size ?? options.mediaSize.aspectFitted(options.boxSize);
   const dpr = window.devicePixelRatio && 1;
-  canvas.width = size.width * dpr;
-  canvas.height = size.height * dpr;
-  const ctx = canvas.getContext('2d');
-
-  const {crop} = options;
-  if(crop) {
-    // * not createImageBitmap's source rect: Chromium cuts the wrong part of an EXIF-rotated image
-    ctx.drawImage(options.media, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
-  } else if(IS_IMAGE_BITMAP_SUPPORTED) {
-    const source = await createImageBitmap(options.media, {resizeWidth: size.width, resizeHeight: size.height});
-    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-    source.close();
-  } else {
-    ctx.drawImage(options.media, 0, 0, canvas.width, canvas.height);
-  }
-
+  const width = size.width * dpr, height = size.height * dpr;
   const mimeType = options.mimeType ?? 'image/jpeg';
   const quality = options.quality ?? 1;
+  const {crop} = options;
+  let canvas: HTMLCanvasElement;
+  if(crop) {
+    canvas = drawMediaCropCanvas({media: options.media, crop, width, height, mimeType, opaque: options.opaque});
+  } else {
+    const created = createMediaCanvas(width, height, mimeType, options.opaque);
+    canvas = created.canvas;
+    if(IS_IMAGE_BITMAP_SUPPORTED) {
+      const source = await createImageBitmap(options.media, {resizeWidth: size.width, resizeHeight: size.height});
+      created.ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+      source.close();
+    } else {
+      created.ctx.drawImage(options.media, 0, 0, canvas.width, canvas.height);
+    }
+  }
+
   if(options.toDataURL) {
     const url = canvas.toDataURL(mimeType, quality);
     return {url, size} as any;

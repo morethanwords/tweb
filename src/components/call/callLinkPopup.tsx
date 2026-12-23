@@ -20,40 +20,15 @@ import type {GroupCallId} from '@appManagers/appGroupCallsManager';
 import styles from '@components/call/callLinkPopup.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
-
-/**
- * The slug a conference invite link carries. tdesktop pulls it out of the link
- * the same way (`ExtractConferenceSlug`, calls_group_common.cpp:528) rather
- * than keeping it beside the link.
- */
-export function extractConferenceSlug(link: string): string | undefined {
-  return /[?&#]slug=([^&#]+)/.exec(link)?.[1] ||
-    /\/call\/([^/?&#]+)/.exec(link)?.[1];
-}
+import extractConferenceSlug from '@lib/calls/helpers/extractConferenceSlug';
 
 export type CallLinkPopupOptions = {
   link: string,
-  /**
-   * The box straight after creating the link, which is the only one that
-   * offers "be the first to join" — tdesktop gates the whole footer on
-   * `args.initial` (calls_group_common.cpp:424).
-   */
   initial?: boolean,
-  /** The call the link belongs to. Revoking needs it; without it that item is hidden. */
   callId?: GroupCallId,
-  /**
-   * Whether this account may reset the link. tdesktop's `canManage()` for a
-   * conference is the `creator` flag and nothing else (data_group_call.cpp:154).
-   */
   canManage?: boolean
 };
 
-/**
- * "Call Link" — the box tdesktop shows once a conference exists only as a link
- * (`ShowConferenceCallLinkBox`, calls_group_common.cpp:283). Same shape as the
- * join box it is a sibling of: logo, title, one line of explanation, then the
- * link itself and what you can do with it.
- */
 export default function showCallLinkPopup(options: CallLinkPopupOptions) {
   const {initial, callId, canManage} = options;
   // Revoking mints a new link in place, so nothing may capture the old one.
@@ -70,11 +45,6 @@ export default function showCallLinkPopup(options: CallLinkPopupOptions) {
     });
   };
 
-  /**
-   * `reset_invite_hash` is how tdesktop revokes a call link
-   * (calls_group_common.cpp:315-337): reset it, then show the box again on the
-   * link the server just minted.
-   */
   const revoke = async() => {
     const {appGroupCallsManager} = bindManagersToSession(rootScope.managers);
     await confirmationPopup({
@@ -95,9 +65,6 @@ export default function showCallLinkPopup(options: CallLinkPopupOptions) {
     }
   };
 
-  // The shared link box — the link itself (click to copy), a menu on it the way
-  // iOS hangs one off an invite link (InviteLinkInviteController.swift:384),
-  // and its actions underneath.
   const listenerSetter = createListenerSetter();
   const shareButton = Button('', {text: 'Share'});
   const copyButton = Button('', {text: 'Copy'});
@@ -123,8 +90,6 @@ export default function showCallLinkPopup(options: CallLinkPopupOptions) {
       className: 'danger',
       text: 'RevokeLink',
       onClick: () => void revoke().catch(noop),
-      // The box that opens right after creating a link never offers to throw
-      // it away, and only the creator may (calls_group_common.cpp:315).
       verify: () => !!callId && !initial && !!canManage
     }],
     button: [shareButton, copyButton]
@@ -169,7 +134,6 @@ export default function showCallLinkPopup(options: CallLinkPopupOptions) {
           <div class={classNames('text-center', 'secondary', styles.joinLine)}>
             {i18n('CallLink.Join', [
               (() => {
-                // The `>` in the string becomes the arrow icon (superFormatter).
                 const a = anchorCallback(join);
                 a.classList.add('primary');
                 a.append(i18n('CallLink.JoinLink'));

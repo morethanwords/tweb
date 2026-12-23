@@ -150,7 +150,6 @@ for(const {target, canEdit} of [
       ];
       const [{createStoriesViewerWithStory}, {default: rootScope}, {createMockManagers}, fixtures] =
         await Promise.all(paths.map((path) => window.e2eImport(path)));
-      // No media download is needed to exercise the real viewer's settings entrypoints.
       const story = {...fixtures.storyItem, media: {_: 'messageMediaPhoto', pFlags: {}, photo: {_: 'photoEmpty', id: 0}}};
       const peerId = target === 'self' ? rootScope.myId : target === 'group' ? fixtures.MEGAGROUP_PEER_ID : fixtures.CHANNEL_PEER_ID;
       let keepOnPage = true;

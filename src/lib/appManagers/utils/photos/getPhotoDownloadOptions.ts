@@ -7,14 +7,11 @@ export default function getPhotoDownloadOptions(photo: MyPhoto | MyDocument, pho
   const isDocument = photo._ === 'document';
 
   if(!photoSize || photoSize._ === 'photoSizeEmpty') {
-    // console.error('no photoSize by photo:', photo);
     throw new Error('photoSizeEmpty!');
   }
 
-  // A videoSize is an animated profile photo's video variant ('p'/'u').
   const isVideoSize = photoSize._ === 'videoSize';
 
-  // maybe it's a thumb
   const isPhoto = !!((photoSize._ === 'photoSize' || photoSize._ === 'photoSizeProgressive') && photo.access_hash && photo.file_reference);
   const location: InputFileLocation.inputPhotoFileLocation | InputFileLocation.inputDocumentFileLocation = {
     _: isDocument ? 'inputDocumentFileLocation' : 'inputPhotoFileLocation',

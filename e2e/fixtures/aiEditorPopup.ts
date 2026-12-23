@@ -9,14 +9,11 @@ import HotReloadGuard from '@lib/solidjs/hotReloadGuardProvider';
 import type {LocalTextWithEntities} from '@types';
 import type {AiSendStyle} from '@components/chat/aiSendStyles';
 
-/** Actual popup UI, with local generation/send outcomes controlled by the test. */
 export function openAiPopupHarness(options: {
   rich: boolean,
   create?: boolean,
   scheduled?: boolean,
-  /** "Always use in this chat" is offered, with this request kept for the chat; `refuse` has keeping fail */
   sendStyle?: {saved?: AiSendStyle, refuse?: boolean},
-  /** how many styles the style tab lists besides its own Prompt and Create */
   tones?: number
 }) {
   const controller = createMockManagers();

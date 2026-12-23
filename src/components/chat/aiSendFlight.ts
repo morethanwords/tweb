@@ -5,18 +5,7 @@ import removeWithAnimations from '@helpers/dom/removeWithAnimations';
 import {CROSS_FADE_KEYFRAMES} from '@helpers/dom/crossfadeContent';
 import styles from '@components/chat/aiSendFlight.module.scss';
 
-/**
- * The send button while what it sends is rewritten first, after Telegram for iOS's: the paper plane is in flight, the
- * way Telegram's plane logo flies (a fine shake, a slow drift and sway, speed streaks rushing past it inside the
- * button), a little smaller so it keeps clear of the button's edge; a comet of light with a fading tail runs round
- * just inside that edge, and the rim glows and breathes. When the message goes, the light dies down and the plane
- * dashes off through the button's edge with it; when it does not, the plane settles back where it rests.
- *
- * It covers the button's own glyph and sparkles in the button's color, drawing the very same glyph in the same place,
- * and moves only by transforms and opacity. Only at the full animation level: it is all motion.
- */
-
-// * the plane logo's numbers: a 512-unit canvas played at 60 fps, its plane 270 units wide
+// Match the plane logo's 60 fps timeline and its 270-unit plane on a 512-unit canvas.
 const LOOP = 54 / 60 * 1000;
 const FRAMES = 54;
 const PLANE_UNITS = 270;
@@ -25,7 +14,6 @@ const LAP = 1250;
 const BREATH = 1400;
 const EASE = 'cubic-bezier(.31, 0, .69, 1)';
 
-// * the streaks, folded into one loop: from and to on the canvas, shown between frames
 const STREAKS: [number, number, number, number, number, number][] = [
   [306, 219.75, 156, 433.75, 6, 24],
   [295, 115.75, 61, 251.75, 7, 24],
@@ -39,7 +27,6 @@ const STREAKS: [number, number, number, number, number, number][] = [
   [419, 205.75, 231, 452.75, 53, 70]
 ];
 
-// * a streak: a thin crescent from its head back along the flight, in canvas units around its head
 const STREAK_PATH = 'M15.662 84.004C-36.93 102.54 -90.5 140.75 -90.5 140.75C-90.5 140.75 -33.102 121.843 15.662 84.004Z';
 const STREAK_BOX = {left: -92, top: 82, width: 110, height: 61};
 
@@ -51,7 +38,6 @@ export default class AiSendFlight {
   private element: HTMLElement;
   private cover: HTMLElement;
   private aura: HTMLElement;
-  // * the comet's orbit, its head and tail turning round
   private ring: HTMLElement;
   private streaks: HTMLElement;
   private departure: HTMLElement;
@@ -60,10 +46,8 @@ export default class AiSendFlight {
 
   constructor(private button: HTMLElement) {}
 
-  /** the plane takes off, and the comet starts round the edge */
   public start() {
     this.glyph = this.button.querySelector('.btn-send-icon-send');
-    // * only the plane flies: a scheduled send's clock stays as it is
     if(this.stage !== 'idle' || !liteMode.isAvailable('motion') || !this.button.classList.contains('send') || !this.glyph) {
       return;
     }
@@ -74,14 +58,12 @@ export default class AiSendFlight {
     const glyphStyle = getComputedStyle(this.glyph);
     const fontSize = parseFloat(glyphStyle.fontSize);
     const scale = fontSize / PLANE_UNITS;
-    // * the flight goes along the line, as the plane points
     const reflect = getComputedStyle(this.button).direction === 'rtl' ? -1 : 1;
     const center = {x: glyph.left - button.left + glyph.width / 2, y: glyph.top - button.top + glyph.height / 2};
 
     this.element = document.createElement('div');
     this.element.className = styles.flight;
 
-    // * the speed streaks rush past behind it, down and back
     this.streaks = document.createElement('div');
     this.streaks.className = styles.layer;
     const streakMask = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${STREAK_BOX.left} ${STREAK_BOX.top} ${STREAK_BOX.width} ${STREAK_BOX.height}"><path d="${STREAK_PATH}"/></svg>`)}")`;
@@ -117,7 +99,6 @@ export default class AiSendFlight {
     }
     this.streaks.animate(CROSS_FADE_KEYFRAMES, 300);
 
-    // * the plane: its size and shake outside, its drift and sway inside, each loop of its own
     this.departure = document.createElement('div');
     this.departure.className = styles.layer;
     this.shake = document.createElement('div');
@@ -135,7 +116,6 @@ export default class AiSendFlight {
     this.shake.append(this.plane);
     this.departure.append(this.shake);
 
-    // * take-off: it ducks, then settles smaller, in flight
     this.shake.animate([{scale: 1}, {scale: .66, offset: .3}, {scale: FLIGHT_SCALE + .05, offset: .7}, {scale: FLIGHT_SCALE}], {duration: 500, easing: 'ease-in-out', fill: 'forwards'});
     const shakeBy = {x: 3.56 * scale * reflect, y: 3.25 * scale};
     this.shake.animate([20, 24, 28, 33, 38, 42, 47, 51, 55, 60, 64, 69, 73].map((frame, index) => ({
@@ -155,7 +135,6 @@ export default class AiSendFlight {
       {rotate: `${-4 * reflect}deg`}
     ], {duration: LOOP, iterations: Infinity});
 
-    // * the comet: a bright head with a fading tail, at an even speed round the edge
     this.ring = document.createElement('div');
     this.ring.className = styles.orbit;
     if(reflect < 0) this.ring.classList.add(styles.reflected);
@@ -167,7 +146,6 @@ export default class AiSendFlight {
     this.ring.animate([{rotate: '0deg'}, {rotate: `${360 * reflect}deg`}], {duration: LAP, iterations: Infinity});
     this.ring.animate(CROSS_FADE_KEYFRAMES, 300);
 
-    // * over the button's own glyph and sparkles, in its color
     this.cover = document.createElement('div');
     this.cover.className = styles.layer;
     this.cover.style.backgroundColor = getComputedStyle(this.button).backgroundColor;
@@ -175,7 +153,6 @@ export default class AiSendFlight {
     this.element.append(this.cover, this.streaks, this.departure, this.ring);
     this.button.append(this.element);
 
-    // * the rim glows and breathes, round the button: outside what it clips
     this.aura = document.createElement('div');
     this.aura.className = styles.aura;
     Object.assign(this.aura.style, {
@@ -188,7 +165,6 @@ export default class AiSendFlight {
     this.aura.animate([{opacity: .25}, {opacity: .85}, {opacity: .25}], {duration: BREATH, iterations: Infinity, easing: 'ease-in-out'});
   }
 
-  /** the message goes: the light dies down and the plane dashes off through the edge, up along its nose */
   public depart() {
     if(this.stage !== 'flying') return;
     this.stage = 'gone';
@@ -198,7 +174,6 @@ export default class AiSendFlight {
     fadeOutFromCurrent(this.streaks, 150);
     const reflect = getComputedStyle(this.button).direction === 'rtl' ? -1 : 1;
     this.departure.animate([{translate: '0 0'}, {translate: `${24 * reflect}px -24px`}], {duration: 160, easing: 'ease-in', fill: 'forwards'});
-    // * what the button turns into as the field empties (the microphone) comes in through it at once
     const uncover = new MutationObserver(() => {
       if(this.button.classList.contains('send')) return;
       uncover.disconnect();
@@ -217,7 +192,6 @@ export default class AiSendFlight {
     }, 350);
   }
 
-  /** stops without sending: the light fades and the plane settles back where it rests */
   public cancel() {
     if(this.stage !== 'flying') return;
     this.stage = 'gone';
@@ -225,14 +199,12 @@ export default class AiSendFlight {
     fadeOutFromCurrent(this.ring, 250);
     fadeOutFromCurrent(this.streaks, 250);
     fadeOutFromCurrent(aura, 250);
-    // * from wherever the loops have it
     const shakeStyle = getComputedStyle(shake), planeStyle = getComputedStyle(plane);
     const from = {scale: shakeStyle.scale, shake: shakeStyle.translate, drift: planeStyle.translate, sway: planeStyle.rotate};
     shake.getAnimations().forEach((animation) => animation.cancel());
     plane.getAnimations().forEach((animation) => animation.cancel());
     const options: KeyframeAnimationOptions = {duration: 300, easing: 'ease-out', fill: 'forwards'};
     shake.animate([{scale: from.scale, translate: from.shake}, {scale: '1', translate: '0 0'}], options);
-    // * the button's sparkles come back as it settles, under the copy now on the glyph's very pixels
     this.cover.animate([{opacity: 1}, {opacity: 1, offset: .5}, {opacity: 0}], options);
     plane.animate([{translate: from.drift, rotate: from.sway}, {translate: '0 0', rotate: '0deg'}], options)
     .finished.catch(() => {}).then(() => {
@@ -241,7 +213,6 @@ export default class AiSendFlight {
     });
   }
 
-  // * the button draws its own glyph again
   private land() {
     removeWithAnimations(this.element);
   }

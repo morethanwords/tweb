@@ -1,19 +1,10 @@
 const disk = vi.hoisted(() => new Map<string, any>());
-/**
- * AppStorage's cache: what a read brings is kept, and answers the next ones; a write, a deletion and a clear change it at
- * once. A read from the database answers what was there as it went out, and two at once are one.
- */
 const cache = vi.hoisted(() => new Map<string, any>());
-/** What a read from the database waits for: a slow disk. */
 const reads = vi.hoisted(() => ({ready: Promise.resolve()}));
-/**
- * With a passcode (encryptedStorageLayer.ts): the store is kept in memory and saved whole a moment after a change, of
- * what it holds then, and once more after a save on its way if it changed meanwhile; `saving` holds a save back, as
- * encrypting it does. A clear empties both at once.
- */
 const encrypted = vi.hoisted(() => ({on: false, memory: new Map<string, any>(), saving: Promise.resolve(), running: false, again: false}));
 
-vi.mock('@lib/storage', () => {
+vi.mock('@lib/storage', async() => {
+  const {default: mapDeleteWhere} = await import('@helpers/mapDeleteWhere');
   const save = async(): Promise<void> => {
     if(encrypted.running) {
       encrypted.again = true;
@@ -61,19 +52,22 @@ vi.mock('@lib/storage', () => {
         store().delete(key);
         if(encrypted.on) save();
       };
-      clear = async() => {
-        cache.clear();
-        encrypted.memory.clear();
-        disk.clear();
-      };
       getAllKeys = async() => [...store().keys()];
+      getCache = () => Object.fromEntries(cache);
+      clearAllBut = async(kept: string) => {
+        [cache, store()].forEach((map) => mapDeleteWhere(map, (key) => encrypted.on || key !== kept));
+        if(encrypted.on) save();
+      };
     }
   };
 });
 
 import '@helpers/peerIdPolyfill';
+import {SETTLED_BOT_STORES} from '@/tests/helpers/settledBotStores';
 import AppWidgetsManager from '@appManagers/appWidgetsManager';
-import DialogsStorage from '@lib/storages/dialogs';
+import AppStorage from '@lib/storage';
+import {STORE_OWNER_KEY} from '@config/databases/state';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {MESSAGE_ID_OFFSET, WIDGET_POLL_DEFAULT_PERIOD, WIDGET_POLL_MAX_PERIOD, WIDGET_POLL_MIN_PERIOD} from '@appManagers/constants';
 import {MAX_REMEMBERED_HEIGHTS, type StoredWidgetHeight} from '@lib/widgetSandbox/sizing';
 
@@ -84,16 +78,14 @@ const dispatched: [string, any][] = [];
 function createManager() {
   const manager = new AppWidgetsManager() as any;
   const messages = {
-    /** The channel's history is hidden up to this message. */
     cutoff: 0,
     deleted: new Set<string>(),
-    /** The messages loaded here (all of them unless set). */
     loaded: undefined as Set<string>,
-    /** What a loaded message has beyond being one. */
     fields: new Map<string, any>()
   };
   Object.assign(manager, {
     getAccountNumber: () => 1,
+    appStoragesManager: {...SETTLED_BOT_STORES, getBotStore: () => new AppStorage(undefined, 'widgets')},
     rootScope: {
       dispatchEvent: (name: string, arg: any) => dispatched.push([name, arg]),
       dispatchEventOfAccount: (accountNumber: number, name: string, arg: any) => dispatched.push([name, arg])
@@ -103,7 +95,6 @@ function createManager() {
       isMessageIdUnavailableByChannelCutoff: (peerId: PeerId, mid: number) => peerId === CHANNEL && mid <= messages.cutoff,
       isMessageDeleted: (peerId: PeerId, mid: number) => messages.deleted.has(`${peerId}_${mid}`),
       getMessageByPeer: (peerId: PeerId, mid: number) => (!messages.loaded || messages.loaded.has(`${peerId}_${mid}`)) ? {_: 'message', ...messages.fields.get(`${peerId}_${mid}`)} : undefined,
-      // the chat's messages loaded here: those with fields
       getHistoryMessagesStorage: (peerId: PeerId) => new Map([...messages.fields]
       .filter(([key]) => key.startsWith(`${peerId}_`) && (!messages.loaded || messages.loaded.has(key)))
       .map(([key, fields]) => {
@@ -132,29 +123,70 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     expect([...disk.keys()]).toEqual([]);
   });
 
+  async function createOwnedManager() {
+    const manager = createManager();
+    disk.set(STORE_OWNER_KEY, 1000);
+    await manager.setWidgetStorage(USER, 1, {a: '1'});
+    return manager;
+  }
+
+  test('whose the store is (AppStoragesManager.settleBotStore) is no message\'s storage: it stays through every deletion and "Clear cache"', async() => {
+    const manager = await createOwnedManager();
+    await manager.setWidgetStorage(CHANNEL, MESSAGE_ID_OFFSET + 1, {a: '2'});
+    await manager.setWidgetHeights([[makeFullMid(USER, 1), 100, '904_16']], MAX_REMEMBERED_HEIGHTS);
+
+    await manager.deletePeerWidgetStorage(USER);
+    await manager.deleteWidgetStorageOf(CHANNEL, () => false);
+    expect(Object.fromEntries(disk)).toEqual({
+      [STORE_OWNER_KEY]: 1000,
+      [makeFullMid(CHANNEL, MESSAGE_ID_OFFSET + 1)]: {values: {a: '2'}, message: expect.anything()},
+      heights: []
+    });
+
+    await manager.clearWidgetStorage();
+    expect(Object.fromEntries(disk)).toEqual({[STORE_OWNER_KEY]: 1000});
+  });
+
+  test('whose the store is is never gone through "Clear cache", not even for a moment a write could fail in', async() => {
+    const manager = await createOwnedManager();
+    (manager as any).storage.set = () => Promise.reject(new Error('the quota is exceeded'));
+
+    await manager.clearWidgetStorage();
+
+    expect(Object.fromEntries(disk)).toEqual({[STORE_OWNER_KEY]: 1000});
+  });
+
+  test('"Clear cache" takes what a read brought into this worker that another worker deleted from the store meanwhile: a widget built again here reads nothing of it', async() => {
+    const manager = createManager();
+    await manager.setWidgetStorage(USER, 1, {a: '1'});
+    disk.set(makeFullMid(USER, 2), {values: {b: '2'}});
+    expect(await manager.getWidgetStorage(USER, 2)).toEqual({b: '2'});
+    disk.delete(makeFullMid(USER, 2));
+
+    await manager.clearWidgetStorage();
+
+    expect(await manager.getWidgetStorage(USER, 1)).toBeUndefined();
+    expect(await manager.getWidgetStorage(USER, 2)).toBeUndefined();
+  });
+
   test('remembered heights: of messages the server knows and still has, gone with them', async() => {
     const manager = createManager();
     manager.messages.deleted.add(`${USER}_3`);
     await manager.setWidgetHeights([
       [`${USER}_1`, 120, '904_16'], [`${USER}_2`, 80, '904_16'], [`${USER}_3`, 90, '904_16'],
-      // * a message being sent, a bubble of the widget sandbox's own
       [`${USER}_4.0001`, 70, '904_16'], [`${USER}_-1000000001`, 60, '904_16'],
       [`${CHANNEL}_${MESSAGE_ID_OFFSET + 1}`, 100, '904_16'], [`${CHANNEL}_${MESSAGE_ID_OFFSET + 9}`, 110, '904_16']
     ], MAX_REMEMBERED_HEIGHTS);
     expect((await manager.getWidgetHeights()).map(([key]) => key)).toEqual([
       `${USER}_1`, `${USER}_2`, `${CHANNEL}_${MESSAGE_ID_OFFSET + 1}`, `${CHANNEL}_${MESSAGE_ID_OFFSET + 9}`
     ]);
-    // * the heights are no message's storage
     expect(await manager.getWidgetStorage(USER, 1)).toBeUndefined();
 
-    // * deleted in a tab that shows another account: the worker drops them all the same
     await manager.deleteWidgetStorage(USER, [1]);
     await manager.deletePeerWidgetStorage(CHANNEL, 5);
     expect((await manager.getWidgetHeights()).map(([key]) => key)).toEqual([`${USER}_2`, `${CHANNEL}_${MESSAGE_ID_OFFSET + 9}`]);
 
-    // * changes that overlap — two deletions, a save — each start from what the one before wrote
     await manager.setWidgetHeights([[`${USER}_5`, 50, '904_16'], [`${USER}_6`, 60, '904_16'], [`${USER}_7`, 70, '904_16']], MAX_REMEMBERED_HEIGHTS);
-    // (a message is marked deleted before its widget's storage goes)
     manager.messages.deleted.add(`${USER}_5`).add(`${USER}_6`);
     await Promise.all([
       manager.deleteWidgetStorage(USER, [5]),
@@ -172,13 +204,11 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
   test('remembered heights of every tab of the account stay: a save puts its own over them, the newest kept', async() => {
     const manager = createManager();
     await manager.setWidgetHeights([[`${USER}_1`, 100, '904_16']], MAX_REMEMBERED_HEIGHTS);
-    // * another tab, which read the disk before the first saved
     await manager.setWidgetHeights([[`${USER}_2`, 200, '904_16']], MAX_REMEMBERED_HEIGHTS);
     expect(await manager.getWidgetHeights()).toEqual([[`${USER}_1`, 100, '904_16'], [`${USER}_2`, 200, '904_16']]);
     await manager.setWidgetHeights([[`${USER}_1`, 120, '904_16']], MAX_REMEMBERED_HEIGHTS);
     expect(await manager.getWidgetHeights()).toEqual([[`${USER}_2`, 200, '904_16'], [`${USER}_1`, 120, '904_16']]);
 
-    // * no more than a page keeps, the oldest go
     await manager.setWidgetHeights([[`${USER}_3`, 300, '904_16']], 2);
     expect(await manager.getWidgetHeights()).toEqual([[`${USER}_1`, 120, '904_16'], [`${USER}_3`, 300, '904_16']]);
   });
@@ -190,22 +220,18 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     await manager.setWidgetStorage(CHANNEL, MESSAGE_ID_OFFSET + 1, {a: '3'});
     await manager.setWidgetStorage(CHANNEL, MESSAGE_ID_OFFSET + 9, {a: '4'});
 
-    // * every deletion tells the tabs of every account (storage.ts): a tab showing another one hears nothing else of it
     dispatched.length = 0;
     await manager.deleteWidgetStorage(USER, [1]);
     expect(disk.has(`${USER}_1`)).toBe(false);
 
-    // a channel's history hidden up to a message: the cut-off as the client keeps it, the message's id here
     manager.messages.cutoff = MESSAGE_ID_OFFSET + 5;
     await manager.deleteWidgetStorageByChannelCutoff(CHANNEL, MESSAGE_ID_OFFSET + 5);
     expect([...disk.keys()].sort()).toEqual([`${CHANNEL}_${MESSAGE_ID_OFFSET + 9}`, `${USER}_2`].sort());
-    // * the tabs are told the server's id: a newer message keeps what they keep of it (widgetSandboxClient.test.ts)
     expect(dispatched).toEqual([
       ['widget_storage_delete', {accountNumber: 1, peerId: USER, mids: [1]}],
       ['widget_storage_delete', {accountNumber: 1, peerId: CHANNEL, maxId: 5}]
     ]);
 
-    // a deleted chat (DialogsStorage.dropDialogOnDeletion, below): the tabs hear it too
     dispatched.length = 0;
     await manager.deletePeerWidgetStorage(CHANNEL);
     expect([...disk.keys()]).toEqual([`${USER}_2`]);
@@ -225,13 +251,11 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     await manager.setWidgetStorage(CHANNEL, later, {a: '2'});
     manager.messages.loaded = new Set();
 
-    // * their heights go with them: the storage tells which messages they were
     await manager.setWidgetHeights([[`${CHANNEL}_${inTopic}`, 100, '904_16'], [`${CHANNEL}_${later}`, 110, '904_16']], MAX_REMEMBERED_HEIGHTS);
 
     dispatched.length = 0;
     await manager.deleteWidgetStorageOf(CHANNEL, (message) => message.date >= 150);
     expect([...disk.keys()].filter((key) => key !== 'heights')).toEqual([`${CHANNEL}_${inTopic}`]);
-    // * the tabs are told which messages, whichever account they show: nothing else tells them of a topic found deleted
     expect(dispatched).toEqual([['widget_storage_delete', {accountNumber: 1, peerId: CHANNEL, mids: [later]}]]);
     expect((await manager.getWidgetHeights()).map(([key]) => key)).toEqual([`${CHANNEL}_${inTopic}`]);
     await manager.deleteWidgetStorageOf(CHANNEL, (message) => (message.reply_to as any)?.reply_to_msg_id === 7);
@@ -247,19 +271,16 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     const heights: StoredWidgetHeight[] = [[`${CHANNEL}_${inTopic}`, 100, '904_16'], [`${CHANNEL}_${other}`, 110, '904_16']];
     await manager.setWidgetHeights(heights, MAX_REMEMBERED_HEIGHTS, Date.now());
 
-    // * another tab took them just before the topic was found deleted
     const takenBefore = Date.now();
     await manager.deleteWidgetStorageOf(CHANNEL, (message) => (message.reply_to as any)?.reply_to_msg_id === 7);
     await manager.setWidgetHeights(heights, MAX_REMEMBERED_HEIGHTS, takenBefore);
     expect(await manager.getWidgetHeights()).toEqual([[`${CHANNEL}_${other}`, 110, '904_16']]);
 
-    // * and just before "Clear cache"
     const takenBeforeClear = Date.now();
     await manager.clearWidgetStorage();
     await manager.setWidgetHeights(heights, MAX_REMEMBERED_HEIGHTS, takenBeforeClear);
     expect(await manager.getWidgetHeights()).toEqual([]);
 
-    // * taken after them: kept
     await manager.setWidgetHeights([[`${CHANNEL}_${other}`, 120, '904_16']], MAX_REMEMBERED_HEIGHTS, Date.now() + 1);
     expect(await manager.getWidgetHeights()).toEqual([[`${CHANNEL}_${other}`, 120, '904_16']]);
   });
@@ -269,15 +290,12 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     const [inTopic, other] = [MESSAGE_ID_OFFSET + 1, MESSAGE_ID_OFFSET + 2];
     manager.messages.fields.set(`${CHANNEL}_${inTopic}`, {reply_to: {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: 7}});
     manager.messages.fields.set(`${CHANNEL}_${other}`, {date: 200});
-    // * saved while the messages are loaded, as their widgets ran; one saved before what tells it was kept has nothing
     disk.set('heights', [[`${USER}_1`, 90, '904_16']]);
     await manager.setWidgetHeights([[`${CHANNEL}_${inTopic}`, 100, '904_16'], [`${CHANNEL}_${other}`, 110, '904_16']], MAX_REMEMBERED_HEIGHTS);
-    // * a page gets them as it keeps them
     expect(await manager.getWidgetHeights()).toEqual([
       [`${USER}_1`, 90, '904_16'], [`${CHANNEL}_${inTopic}`, 100, '904_16'], [`${CHANNEL}_${other}`, 110, '904_16']
     ]);
 
-    // * a reload: nothing of them is loaded, and none has storage
     manager.messages.loaded = new Set();
     expect(disk.has(`${CHANNEL}_${inTopic}`)).toBe(false);
     dispatched.length = 0;
@@ -285,7 +303,6 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     expect(await manager.getWidgetHeights()).toEqual([[`${USER}_1`, 90, '904_16'], [`${CHANNEL}_${other}`, 110, '904_16']]);
     expect(dispatched).toEqual([['widget_storage_delete', {accountNumber: 1, peerId: CHANNEL, mids: [inTopic]}]]);
 
-    // * a page's save keeps what tells a height's message, also of one not loaded then: a span of dates takes it
     await manager.setWidgetHeights([[`${CHANNEL}_${other}`, 120, '904_16']], MAX_REMEMBERED_HEIGHTS);
     await manager.deleteWidgetStorageOf(CHANNEL, (message) => message.date >= 150);
     expect(await manager.getWidgetHeights()).toEqual([[`${USER}_1`, 90, '904_16']]);
@@ -293,7 +310,6 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
 
   test('a commit made before "Clear cache" or a deletion that starts while it is on its way does not land after it', async() => {
     const manager = createManager();
-    // * not loaded: the commit reads what the message's storage was told of it first
     manager.messages.loaded = new Set();
     const boundAt = Date.now() - 1;
     let read: () => void;
@@ -305,7 +321,6 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     await Promise.all([committed, cleared]);
     expect(disk.size).toBe(0);
 
-    // a deletion takes what was committed before it, also where nothing marks the message deleted (a topic)
     manager.messages.loaded = undefined;
     manager.messages.fields.set(`${CHANNEL}_${MESSAGE_ID_OFFSET + 1}`, {date: 100});
     await Promise.all([
@@ -332,14 +347,11 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     manager.messages.cutoff = MESSAGE_ID_OFFSET + 5;
     await manager.setWidgetStorage(CHANNEL, MESSAGE_ID_OFFSET + 2, {a: '2'});
 
-    // a cleared history, or a chat left whose messages stay loaded here: a widget that ran before it writes nothing
-    // more, one started after it does
     const before = Date.now() - 1;
     await manager.deletePeerWidgetStorage(USER);
     await manager.setWidgetStorage(USER, 3, {a: '3'}, before);
     await manager.setWidgetStorage(USER, 9, {a: '9'}, Date.now() + 1);
 
-    // a message still being sent has a temporary id: its widget starts again under the server's
     await manager.setWidgetStorage(USER, 9.0001, {a: '10'});
     expect([...disk.keys()]).toEqual([`${USER}_9`]);
   });
@@ -351,10 +363,8 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     dispatched.length = 0;
     await manager.deleteWidgetStorageByLegacyMids([4]);
     expect([...disk.keys()]).toEqual([`${CHANNEL}_4`]);
-    // * the tabs are told by the ids, of whichever chats they are
     expect(dispatched).toEqual([['widget_storage_delete', {accountNumber: 1, mids: [4]}]]);
 
-    // a widget's last commit after it does not bring it back, whichever chat the deletion was marked in
     await manager.setWidgetStorage(USER, 4, {a: '3'});
     expect([...disk.keys()]).toEqual([`${CHANNEL}_4`]);
   });
@@ -363,7 +373,6 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     const manager = createManager();
     await manager.setWidgetStorage(CHANNEL, MESSAGE_ID_OFFSET + 3, {a: '1'});
     await manager.setWidgetStorage(CHANNEL, MESSAGE_ID_OFFSET + 8, {a: '2'});
-    // * a message being sent: its temporary id, rounded, falls within, but the server's id comes after
     const pending = MESSAGE_ID_OFFSET + 5.0001;
     await manager.setWidgetStorage(CHANNEL, pending, {a: '5'}, Date.now());
     dispatched.length = 0;
@@ -378,7 +387,6 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     ]);
     await manager.setWidgetStorage(CHANNEL, MESSAGE_ID_OFFSET + 9, {a: '3'});
     expect(disk.has(`${CHANNEL}_${MESSAGE_ID_OFFSET + 9}`)).toBe(true);
-    // a widget's last commit within the cleared part does not bring its storage back
     await manager.setWidgetStorage(CHANNEL, MESSAGE_ID_OFFSET + 3, {a: '4'});
     expect(disk.has(`${CHANNEL}_${MESSAGE_ID_OFFSET + 3}`)).toBe(false);
   });
@@ -386,12 +394,10 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
   test('a widget that ran before a part of its chat\'s history went writes nothing more for a message it took; one started after it does', async() => {
     const manager = createManager();
     const [inTopic, other] = [MESSAGE_ID_OFFSET + 1, MESSAGE_ID_OFFSET + 2];
-    // * still loaded, and marked deleted nowhere: a topic learned deleted takes its messages' storage, nothing else
     manager.messages.fields.set(`${CHANNEL}_${inTopic}`, {reply_to: {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: 7}});
     const before = Date.now() - 1;
     dispatched.length = 0;
     await manager.deleteWidgetStorageOf(CHANNEL, (message) => (message.reply_to as any)?.reply_to_msg_id === 7);
-    // * the tabs are told of a loaded one too, which has nothing on disk
     expect(dispatched).toEqual([['widget_storage_delete', {accountNumber: 1, peerId: CHANNEL, mids: [inTopic]}]]);
     await manager.setWidgetStorage(CHANNEL, inTopic, {a: '1'}, before);
     await manager.setWidgetStorage(CHANNEL, other, {a: '2'}, before);
@@ -399,11 +405,9 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
 
     await manager.setWidgetStorage(CHANNEL, inTopic, {a: '3'}, Date.now() + 1);
     expect(disk.has(`${CHANNEL}_${inTopic}`)).toBe(true);
-    // * nor clears it (a commit that leaves nothing): the newer widget's stays
     await manager.setWidgetStorage(CHANNEL, inTopic, {}, before);
     expect(disk.has(`${CHANNEL}_${inTopic}`)).toBe(true);
 
-    // * of a message not loaded here: what told it was in the part that went was kept with its storage, which went too
     const unloaded = MESSAGE_ID_OFFSET + 3;
     manager.messages.fields.set(`${CHANNEL}_${unloaded}`, {reply_to: {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: 8}});
     await manager.setWidgetStorage(CHANNEL, unloaded, {a: '4'});
@@ -413,8 +417,6 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     await manager.setWidgetStorage(CHANNEL, unloaded, {a: '5'}, before);
     expect(disk.has(`${CHANNEL}_${unloaded}`)).toBe(false);
 
-    // * written while its message was not loaded (nothing kept of it), loaded again as the part goes: its storage goes
-    // by the message, and a writer from before writes nothing more for it, loaded or not
     const unscoped = MESSAGE_ID_OFFSET + 4;
     await manager.setWidgetStorage(CHANNEL, unscoped, {a: '6'});
     expect(disk.get(`${CHANNEL}_${unscoped}`).message).toBeUndefined();
@@ -435,19 +437,15 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     expect(disk.size).toBe(0);
     expect(await manager.getWidgetStorage(USER, temp)).toEqual({a: '1'});
 
-    // * as the send is finished in the account's own worker, also while every tab shows another account; the tabs are
-    // told, whichever account they show
     dispatched.length = 0;
     manager.onWidgetMessageSent(USER, temp, 12);
     expect(dispatched).toEqual([['widget_storage_remap', {accountNumber: 1, peerId: USER, tempId: temp, mid: 12}]]);
     await vi.waitFor(async() => expect(await manager.getWidgetStorage(USER, 12)).toEqual({a: '1'}));
     expect(await manager.getWidgetStorage(USER, temp)).toBeUndefined();
 
-    // * the widget's last write under the temporary id, as it stopped with the switch, comes after it
     await manager.setWidgetStorage(USER, temp, {a: '2'}, boundAt);
     expect(await manager.getWidgetStorage(USER, 12)).toEqual({a: '2'});
 
-    // a message being sent called off takes what waits for it, in its own chat only: a temporary id is the chat's
     const OTHER_USER = 101 as PeerId;
     await manager.setWidgetStorage(USER, 14.0001, {a: '4'}, boundAt);
     await manager.setWidgetStorage(OTHER_USER, 14.0001, {a: '5'}, boundAt);
@@ -455,7 +453,6 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     expect(await manager.getWidgetStorage(USER, 14.0001)).toBeUndefined();
     expect(await manager.getWidgetStorage(OTHER_USER, 14.0001)).toEqual({a: '5'});
 
-    // "Clear cache" takes what waits too
     await manager.setWidgetStorage(USER, 13.0001, {a: '3'}, boundAt);
     await manager.clearWidgetStorage();
     expect(await manager.getWidgetStorage(USER, 13.0001)).toBeUndefined();
@@ -464,7 +461,6 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
   test('a write for a message being sent from a widget that ran before a deletion that took it is not kept: a bubble built again would start from it', async() => {
     const before = Date.now() - 1;
     const pending = MESSAGE_ID_OFFSET + 5.0001;
-    // "Clear cache" (in another tab: the write comes after it), the chat's history, a part of it with the message
     for(const deletion of [
       (manager: AppWidgetsManager) => manager.clearWidgetStorage(),
       (manager: AppWidgetsManager) => manager.deletePeerWidgetStorage(CHANNEL),
@@ -476,7 +472,6 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
       await manager.setWidgetStorage(CHANNEL, pending, {a: '1'}, before);
       expect(await manager.getWidgetStorage(CHANNEL, pending)).toBeUndefined();
 
-      // a widget started after it keeps what it writes, and the old one's late write leaves that alone
       await manager.setWidgetStorage(CHANNEL, pending, {a: '2'}, Date.now() + 1);
       await manager.setWidgetStorage(CHANNEL, pending, {a: '3'}, before);
       await manager.setWidgetStorage(CHANNEL, pending, {}, before);
@@ -490,7 +485,6 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     let read: () => void;
     const holdReads = () => reads.ready = new Promise((resolve) => read = resolve);
 
-    // * the clear waits behind a write that reads first (its message is not loaded)
     manager.messages.loaded = new Set();
     holdReads();
     const writing = manager.setWidgetStorage(USER, 2, {a: '2'});
@@ -501,15 +495,12 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     expect(await during).toBeUndefined();
     await Promise.all([writing, cleared]);
 
-    // * a read from the database that began before the clear was asked for: what it brings does not stay in the store's
-    // cache either, for the reads after it
     manager.messages.loaded = undefined;
     await manager.setWidgetStorage(USER, 3, {a: '3'}, Date.now() + 1);
     cache.clear();
     holdReads();
     const begun = manager.getWidgetStorage(USER, 3);
     const clearedAgain = manager.clearWidgetStorage();
-    // * the read comes back after the clear has done what it can without it
     await new Promise((resolve) => setTimeout(resolve));
     read();
     reads.ready = Promise.resolve();
@@ -526,13 +517,11 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     reads.ready = new Promise((resolve) => read = resolve);
     const reading = manager.getWidgetStorage(USER, 1);
     const committed = manager.setWidgetStorage(USER, 1, {a: '2'});
-    // * the read comes back after the commit has done what it can without it
     await new Promise((resolve) => setTimeout(resolve));
     read();
     reads.ready = Promise.resolve();
     expect(await reading).toEqual({a: '2'});
     await committed;
-    // * nor in the store's cache, which the next widget started starts from
     expect(await manager.getWidgetStorage(USER, 1)).toEqual({a: '2'});
   });
 
@@ -599,8 +588,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
       await vi.advanceTimersByTimeAsync(1e3);
       await failed;
 
-      // * nothing takes it back: still on its way, it goes once the connection is back, and the bot would get the
-      // widget's next one as well — that fails at once, until the first is done
       await expect(manager.getBotWidgetQueryAnswer(USER, 7, 'vote')).rejects.toMatchObject({type: 'TIMEOUT'});
       expect(invokeApi).toHaveBeenCalledTimes(1);
       answer({_: 'messages.botWidgetQueryAnswer'});
@@ -617,7 +604,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
   test('a message being sent asks nothing: its temporary id would name the message before it', async() => {
     const {manager, calls} = createConnectedManager({_: 'messages.widgetPublicData', hash: '78', data: 'x', period: 5});
     await expect(manager.getBotWidgetQueryAnswer(USER, 7.0001, 'vote')).rejects.toMatchObject({type: 'MESSAGE_ID_INVALID'});
-    // * the tab asks again the default period later
     const at = Date.now();
     expect(await manager.pollWidgetPublicData(USER, 7.0001, [{peerId: USER, mid: 7.0001}])).toBeGreaterThanOrEqual(at + WIDGET_POLL_DEFAULT_PERIOD * 1e3);
     expect(calls).toEqual([]);
@@ -630,7 +616,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
     };
     const {manager, applied} = createConnectedManager(undefined);
     Object.assign((manager as any).apiManager, {invokeApi: async() => {
-      // the bot replaces the widget in message 8 with another one while the poll is out
       media[`${USER}_8`] = {_: 'messageMediaWidget', pFlags: {}, widget_id: '6'};
       return {_: 'messages.widgetPublicData', hash: '78', data: 'new', period: 5};
     }});
@@ -649,7 +634,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
       const changed = createConnectedManager({_: 'messages.widgetPublicData', hash: '78', data: '{"v":[1]}', period: 12});
       expect(await changed.manager.pollWidgetPublicData(USER, 7, carriers)).toBe(now + 12e3);
       expect(changed.calls[0].params.hash).toBe('77');
-      // * once: a failure is not asked again a second later but when the next poll goes (as told the tabs)
       expect(changed.calls[0].options).toEqual({floodMaxTimeout: 0, noRetry: true});
       expect(changed.applied).toEqual([{messages: carriers, data: {public_data: '{"v":[1]}', public_data_hash: '78'}}]);
 
@@ -712,7 +696,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
     const answers: any[] = [{_: 'messages.widgetPublicData', hash: '78', data: 'new', period: 5}, {_: 'messages.widgetPublicDataNotModified', period: 5}];
     const {manager, applied} = createConnectedManager(undefined);
     Object.assign((manager as any).apiManager, {invokeApi: async() => answers.shift()});
-    // * each poll comes the period after the one before, as a tab's do
     let now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now += 5e3);
     Object.assign((manager as any).appMessagesManager, {
@@ -727,14 +710,12 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
     expect(applied.map(({messages}) => messages)).toEqual([[{peerId: USER, mid: 7}], [{peerId: USER, mid: 8}]]);
     expect(media[`${USER}_8`]).toMatchObject({public_data: 'new', public_data_hash: '78'});
 
-    // the bot's edit took the message further since: "not modified" for its hash confirms that one, not an older poll's
     Object.assign(media[`${USER}_7`], {public_data: 'newer', public_data_hash: '79'});
     answers.push({_: 'messages.widgetPublicDataNotModified', period: 5});
     await manager.pollWidgetPublicData(USER, 7, [{peerId: USER, mid: 7}, {peerId: USER, mid: 8}]);
     expect(media[`${USER}_7`]).toMatchObject({public_data: 'newer', public_data_hash: '79'});
     expect(media[`${USER}_8`]).toMatchObject({public_data: 'newer', public_data_hash: '79'});
 
-    // the message asked through is edited while the poll is out: nothing older is written over it
     answers.push({_: 'messages.widgetPublicDataNotModified', period: 5});
     const invoke = (manager as any).apiManager.invokeApi;
     (manager as any).apiManager.invokeApi = async(...args: any[]) => {
@@ -745,7 +726,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
     expect(media[`${USER}_7`]).toMatchObject({public_data: 'edited', public_data_hash: '80'});
     expect(media[`${USER}_8`]).toMatchObject({public_data: 'newer', public_data_hash: '79'});
 
-    // another carrier gets an update of its own while the poll is out: the answer is older, it keeps the update
     answers.push({_: 'messages.widgetPublicData', hash: '81', data: 'polled', period: 5});
     (manager as any).apiManager.invokeApi = async(...args: any[]) => {
       Object.assign(media[`${USER}_8`], {public_data: 'pushed', public_data_hash: '82'});
@@ -756,7 +736,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
     expect(media[`${USER}_8`]).toMatchObject({public_data: 'pushed', public_data_hash: '82'});
     (manager as any).apiManager.invokeApi = invoke;
 
-    // an emptied state is a value: a carrier that came in after the poll that emptied it is emptied by the next one
     answers.push({_: 'messages.widgetPublicData', hash: 0, data: '', period: 5}, {_: 'messages.widgetPublicDataNotModified', period: 5});
     await manager.pollWidgetPublicData(USER, 7, [{peerId: USER, mid: 7}]);
     expect(media[`${USER}_7`]).toEqual({_: 'messageMediaWidget', pFlags: {}, widget_id: '5', public_data: '', public_data_hash: 0});
@@ -786,11 +765,9 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
     let now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
     try {
-      // * a poll that fails, then a bot's edit of the message: the next poll's answer goes to it
       answers.push({type: 'INTERNAL', code: 500});
       const held = now + WIDGET_POLL_DEFAULT_PERIOD * 1e3;
       expect(await manager.pollWidgetPublicData(USER, 7, [{peerId: USER, mid: 7}])).toBe(held);
-      // * before any answer gave the server's period, a failure holds another tab a second later for the default one
       now += 1e3;
       expect(await manager.pollWidgetPublicData(USER, 8, [{peerId: USER, mid: 8}])).toBe(held);
       expect(calls.length).toBe(1);
@@ -801,7 +778,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
       expect(await manager.pollWidgetPublicData(USER, 7, [{peerId: USER, mid: 7}])).toBe(next);
       expect(media[`${USER}_7`]).toMatchObject({public_data: 'polled', public_data_hash: '79'});
 
-      // * another tab's poll within the period, then its message read again: the next answer goes to it
       now += 5e3;
       expect(await manager.pollWidgetPublicData(USER, 8, [{peerId: USER, mid: 8}])).toBe(next);
       Object.assign(media[`${USER}_8`], {public_data: 'read', public_data_hash: '80'});
@@ -810,7 +786,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
       await manager.pollWidgetPublicData(USER, 7, [{peerId: USER, mid: 7}]);
       for(const mid of [7, 8]) expect(media[`${USER}_${mid}`]).toMatchObject({public_data: 'polled again', public_data_hash: '81'});
 
-      // * a failure holds the other tabs for the last answer's period, and its carriers go with the next request
       now += 10e3;
       answers.push({type: 'INTERNAL', code: 500});
       expect(await manager.pollWidgetPublicData(USER, 7, [{peerId: USER, mid: 7}])).toBe(now + 10e3);
@@ -839,11 +814,9 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
         for(const {peerId, mid} of messages) Object.assign(media[`${peerId}_${mid}`], data);
       }
     });
-    // * one tab through 7 for 7 and 8, the other through 8 for 8 and 9, while the first is out
     const first = manager.pollWidgetPublicData(USER, 7, [{peerId: USER, mid: 7}, {peerId: USER, mid: 8}]);
     const second = manager.pollWidgetPublicData(USER, 8, [{peerId: USER, mid: 8}, {peerId: USER, mid: 9}]);
     answer({_: 'messages.widgetPublicData', hash: '78', data: 'new', period: 5});
-    // * both tabs poll next at the same time
     const [firstNext, secondNext] = await Promise.all([first, second]);
     expect(firstNext).toBe(secondNext);
     expect(calls.length).toBe(1);
@@ -873,7 +846,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
     let now = Date.now();
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
     try {
-      // * two tabs at once: one request, its answer for both
       const tabs = await Promise.all([
         manager.pollWidgetPublicData(USER, 7, [{peerId: USER, mid: 7}]),
         manager.pollWidgetPublicData(USER, 8, [{peerId: USER, mid: 8}])
@@ -882,7 +854,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
       expect(calls.length).toBe(1);
       expect(media[`${USER}_8`]).toMatchObject({public_data: 'new', public_data_hash: '78'});
 
-      // * within the period: nothing asked, nothing written; the next answer goes to that tab's message too
       media[`${USER}_8`] = {_: 'messageMediaWidget', pFlags: {}, widget_id: '6', public_data_hash: '77'};
       now += 5e3;
       expect(await manager.pollWidgetPublicData(USER, 8, [{peerId: USER, mid: 8}])).toBe(now + 5e3);
@@ -894,7 +865,6 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
       expect(calls.length).toBe(2);
       expect(media[`${USER}_8`]).toMatchObject({public_data: 'newer', public_data_hash: '79'});
 
-      // * a flood wait told one tab holds the other until it ends: both poll next then
       now += 10e3;
       answer = {type: 'FLOOD_WAIT_60'};
       const floodEnds = now + 60e3;
@@ -910,22 +880,5 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
     } finally {
       clock.mockRestore();
     }
-  });
-});
-
-describe('a chat\'s dialog dropped as it goes (DialogsStorage.dropDialogOnDeletion)', () => {
-  test('takes its widgets\' storage when the whole chat goes, not with a topic or a saved dialog, whatever is cached', () => {
-    const deletePeerWidgetStorage = vi.fn();
-    const dialogsStorage = Object.assign(Object.create(DialogsStorage.prototype), {
-      dropDialogWithEvent: vi.fn(),
-      appPeersManager: {isBroadcast: () => false},
-      rootScope: {dispatchEvent: vi.fn()},
-      appWidgetsManager: {deletePeerWidgetStorage}
-    }) as DialogsStorage;
-    // * a saved dialog of the account's own chat, whose dialog is not cached
-    dialogsStorage.dropDialogOnDeletion(USER, 5);
-    expect(deletePeerWidgetStorage).not.toHaveBeenCalled();
-    dialogsStorage.dropDialogOnDeletion(CHANNEL);
-    expect(deletePeerWidgetStorage).toHaveBeenCalledWith(CHANNEL);
   });
 });

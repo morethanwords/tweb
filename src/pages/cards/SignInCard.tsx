@@ -11,13 +11,10 @@ import cancelEvent from '@helpers/dom/cancelEvent';
 import focusWhenSettled from '@helpers/dom/focusWhenSettled';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import replaceContent from '@helpers/dom/replaceContent';
-import formatDuration from '@helpers/formatDuration';
 import {HelpCountry, HelpCountryCode} from '@layer';
-import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 import I18n, {i18n} from '@lib/langPack';
 import AccountController from '@lib/accounts/accountController';
 import commonStateStorage from '@lib/commonStateStorage';
-import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import {TrueDcId} from '@types';
 
 import AuthCard from '@/pages/AuthCard';
@@ -25,33 +22,22 @@ import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import {continueLogin} from '@/pages/continueLogin';
 import styles from '@/pages/authFlow.module.scss';
+import tooManyAttempts from '@/pages/tooManyAttempts';
 import {preloadTrackingMonkey} from '@components/monkeys/tracking';
 
 if(import.meta.hot) import.meta.hot.accept();
 
 type Spec = Extract<CardSpec, {name: 'signIn'}>;
 
-/**
- * Card variant of `pageSignIn`. Country picker + tel input → `auth.sendCode` →
- * branches to authCode (default), pageIm (rare authorization-on-send case),
- * password (passkey path). Also exposes a QR-login button and the passkey
- * button. On mount kicks off `tryAgain()` — a DC pre-warming cascade — that's
- * cancelled on unmount via a local `cancelled` flag.
- */
 export default function SignInCard(_props: {spec: Spec}) {
   const {accountNumber, managers, navigate, toIm} = useAuthFlow();
 
   let cancelled = false;
 
-  /* ---------- state ---------- */
-
   const [submitting, setSubmitting] = createSignal(false);
   const [hasValidInput, setHasValidInput] = createSignal(false);
   const [nextContent, setNextContent] = createSignal<JSX.Element>(i18n('Login.Next'));
-  // a whole sentence with a duration: too long for the field's floating label, so it gets a line under it
   const [floodError, setFloodError] = createSignal<JSX.Element>();
-
-  /* ---------- inputs ---------- */
 
   let lastCountrySelected: HelpCountry | undefined;
   let lastCountryCodeSelected: HelpCountryCode | undefined;
@@ -77,7 +63,6 @@ export default function SignInCard(_props: {spec: Spec}) {
 
   const telInputField = new TelInputField({
     onInput: (formatted) => {
-      // * what the code card's sticker is drawn from, while the number is typed (preloadTrackingMonkey)
       preloadTrackingMonkey();
 
       const {country, code} = formatted || {};
@@ -109,8 +94,6 @@ export default function SignInCard(_props: {spec: Spec}) {
     }
   });
 
-  /* ---------- submit ---------- */
-
   function onSubmit(e?: Event) {
     if(e) cancelEvent(e);
 
@@ -131,7 +114,6 @@ export default function SignInCard(_props: {spec: Spec}) {
     const stickerLoaded = preloadTrackingMonkey();
     managers.appAccountManager.sendCode(phone_number).then(async(code) => {
       await stickerLoaded;
-      // the very first send has no previous `phone_code_hash` to sign up with
       return continueLogin(code, {managers, navigate, toIm, phone_number});
     }).catch((err: ApiError) => {
       setSubmitting(false);
@@ -145,10 +127,10 @@ export default function SignInCard(_props: {spec: Spec}) {
           break;
         default: {
           console.error('auth.sendCode error:', err);
-          const floodWait = getFloodWaitTime(err);
-          if(floodWait.hasWaitTime) {
+          const floodError = tooManyAttempts(err);
+          if(floodError) {
             telInputField.setError();
-            setFloodError(i18n('Login.Code.TooManyAttempts', [wrapFormattedDuration(formatDuration(floodWait.waitTime))]));
+            setFloodError(floodError);
             setNextContent(i18n('Login.Next'));
           } else {
             setNextContent(err.type);
@@ -158,8 +140,6 @@ export default function SignInCard(_props: {spec: Spec}) {
       }
     });
   }
-
-  /* ---------- DC pre-warm cascade ---------- */
 
   function tryAgain() {
     managers.apiManager.getNearestDc().then((nearestDcResult) => {
@@ -217,14 +197,15 @@ export default function SignInCard(_props: {spec: Spec}) {
     });
   }
 
-  /* ---------- lifecycle ---------- */
-
   let cancelFocus: (() => void) | undefined;
   onMount(() => {
     managers.appStateManager.pushToState('authState', {_: 'authStateSignIn'});
 
     if(!IS_TOUCH_SUPPORTED) {
-      cancelFocus = focusWhenSettled(telEl, () => !cancelled);
+      // the country's code may be in the field before the card has settled (the
+      // connection is warm when it comes from the QR card): the caret goes after it
+      // — `focus()` would put it before
+      cancelFocus = focusWhenSettled(telEl, () => !cancelled, () => placeCaretAtEnd(telEl));
     }
 
     tryAgain();
@@ -234,8 +215,6 @@ export default function SignInCard(_props: {spec: Spec}) {
     cancelled = true;
     cancelFocus?.();
   });
-
-  /* ---------- render ---------- */
 
   return (
     <AuthCard

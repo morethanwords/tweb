@@ -1,9 +1,6 @@
 @use "../../../scss/variables" as *;
 @use "../../../scss/mixins" as *;
 
-// Typed custom properties so the scroll-fade mask can be transitioned.
-// In browsers without @property support these still work as plain variables,
-// just without the animation.
 @property --mask-top {
   syntax: '<length-percentage>';
   inherits: false;
@@ -87,9 +84,6 @@
 
   position: relative;
 
-  // The height never animates - when collapsible, the box always keeps the collapsed
-  // height, the rest of the layout space is given by .originalFakeHeight, and the
-  // overflowing text gets covered by the overlay (opacity only)
   &.collapsible {
     height: var(--original-collapsed-height);
   }
@@ -232,7 +226,6 @@
       color: var(--primary-color);
     }
 
-    // Non-interactive preview (AI editor): the text is just shown, not clickable
     &.nonInteractive {
       pointer-events: none;
       user-select: none;

@@ -11,7 +11,6 @@ const PEER_ID = (42 as UserId).toPeerId(false);
 const PEER = {_: 'peerUser', user_id: 42} as const;
 const RECONCILE_DELAY = 2000;
 
-/** `serverTimeLag`: how far the server's clock as this session keeps it is behind the server's own */
 async function setup({serverTimeLag = 0} = {}) {
   const manager = new AppDraftsManager();
   const invokeApi = vi.fn(async(_method: string, _params?: unknown): Promise<unknown> => true);
@@ -42,7 +41,6 @@ async function setup({serverTimeLag = 0} = {}) {
   });
 
   (manager as unknown as {after(): void}).after();
-  // * the drafts kept from before come in
   await Promise.resolve();
 
   const save = (message: string) => manager.syncDraft({
@@ -50,13 +48,11 @@ async function setup({serverTimeLag = 0} = {}) {
     localDraft: draftMessage({date: 0, message})
   });
 
-  /** what the server pushes of the draft */
   const receive = (message: string, date = 0) => updates.receive({
     peer: PEER,
     draft: draftMessage({date, message})
   });
 
-  /** a read of the drafts: answered with `message` once `answer` is called */
   const read = () => {
     const answer = deferredPromise<unknown>();
     invokeApi.mockImplementationOnce(() => answer);
@@ -75,7 +71,6 @@ async function setup({serverTimeLag = 0} = {}) {
   const rereads = () => invokeApi.mock.calls.filter(([method]) => method === 'messages.getAllDrafts').length;
   const announced = () => dispatchEvent.mock.calls.filter(([name]) => name === 'draft_updated').map(([, {draft}]) => draft?.message);
 
-  /** the reads of the drafts after the first answer this, holding none */
   const holdNoDrafts = () => invokeApi.mockImplementation(async(method: string) => {
     return method === 'messages.getAllDrafts' ? {_: 'updates', users: [], chats: [], updates: []} : true;
   });
@@ -86,8 +81,6 @@ async function setup({serverTimeLag = 0} = {}) {
 beforeEach(() => vi.useFakeTimers({now: new Date('2026-11-03T00:00:00Z')}));
 afterEach(() => vi.useRealTimers());
 
-// * pushed while the save is on its way: the server may have taken either first, so the drafts are read again once
-// * it has ended, and that read is the server's draft as it stands
 test('leaves out what the server pushes while its own save is on its way, and reads the drafts again after', async() => {
   const {invokeApi, receive, rereads, save, text, announced} = await setup();
   const request = deferredPromise<unknown>();
@@ -119,7 +112,6 @@ test('leaves out a pushed draft dated before its save ended, and takes one dated
   expect(text()).toBe('Newer');
 });
 
-// * the read at the start goes on to the updates only once they are in step (`syncLoading`), which can take long
 test('leaves the saved text alone for a read of the drafts asked for before it, however late that comes', async() => {
   const {read, save, text} = await setup();
   const reading = read();
@@ -129,10 +121,6 @@ test('leaves the saved text alone for a read of the drafts asked for before it, 
   expect(text()).toBe('Mine');
 });
 
-// * the server answered the read before it took the save: what it brings is older than the save, though dated after
-// * the save began - and after it ended, by a clock of the server's this session keeps behind
-// * the server may also have taken another session's draft after the save before it answered: what the read brought is
-// * asked for again once no save is under way
 test('leaves the saved text alone for a read under way as it saved, whatever its date, and reads again', async() => {
   const {invokeApi, read, rereads, save, text} = await setup({serverTimeLag: 10});
   const request = deferredPromise<unknown>();
@@ -152,7 +140,6 @@ test('leaves the saved text alone for a read under way as it saved, whatever its
   expect(rereads()).toBe(2);
 });
 
-// * a dialog is measured by the drafts clock's tick it was asked for at, as a read of the drafts is
 test('leaves the saved text alone for a dialog read under way as it saved', async() => {
   const {invokeApi, manager, save, text} = await setup({serverTimeLag: 10});
   const request = deferredPromise<unknown>();
@@ -169,12 +156,10 @@ test('leaves the saved text alone for a dialog read under way as it saved', asyn
   const kept = manager.saveDraft({peerId: PEER_ID, draft: draftMessage({date: answeredAt, message: 'In the dialog'}), cloud: true, askedAt});
   expect(kept?.message).toBe('Mine');
   expect(text()).toBe('Mine');
-  // * nor does one with no draft in it take the saved one away
   manager.saveDraft({peerId: PEER_ID, draft: undefined, cloud: true, askedAt});
   expect(text()).toBe('Mine');
 });
 
-// * another session sent or cleared it: a dialog asked for after the save ended has none, which is the server's word
 test('lets a dialog read asked for after its save ended take the draft away', async() => {
   const {manager, save, text} = await setup();
   await save('Mine');
@@ -183,8 +168,6 @@ test('lets a dialog read asked for after its save ended take the draft away', as
   expect(text()).toBeUndefined();
 });
 
-// * another session wrote right after the save, within the seconds the clocks are given: a read asked for after the
-// * save ended brings it as the server has it
 test('takes what a read asked for after its save ended brings, whatever its date', async() => {
   const {read, save, text} = await setup();
   await save('Mine');
@@ -210,7 +193,6 @@ test('waits for its saves to end before reading the drafts again', async() => {
   expect(rereads()).toBe(1);
 });
 
-// * the field takes it as the server's only when it is (ChatInput.saveDraft)
 test('tells whether the draft it was given is the server\'s once the save ends', async() => {
   const {invokeApi, save} = await setup();
   const request = deferredPromise<unknown>();
@@ -228,8 +210,6 @@ test('tells whether the draft it was given is the server\'s once the save ends',
   await expect(save('Failed')).rejects.toMatchObject({type: 'NETWORK_BAD_REQUEST'});
 });
 
-// * another session sent it or cleared it right after the save: the read of the drafts asked for after leaves it out,
-// * which says it is gone - and whoever shows it is told, as of a clear pushed then
 test('clears a draft whose clear it left out as it saved once a read of the drafts leaves it out', async() => {
   const {save, text, updates, rereads, holdNoDrafts, announced} = await setup();
   await save('Mine');
@@ -243,7 +223,6 @@ test('clears a draft whose clear it left out as it saved once a read of the draf
   expect(announced()).toEqual(['Mine', undefined]);
 });
 
-// * the check of a rich draft that a newer save took the place of may never end: it holds nothing back after that save
 test('takes a newer pushed draft after a save that took the place of a rich one still being prepared', async() => {
   const {manager, receive, save, text} = await setup();
   vi.spyOn((manager as any).appMessagesManager, 'assertRichMessage').mockReturnValueOnce(new Promise(() => {}));
@@ -256,7 +235,6 @@ test('takes a newer pushed draft after a save that took the place of a rich one 
   expect(text()).toBe('From another session');
 });
 
-// * its request failed for a file reference, and the reference is being refreshed when a newer save takes its place
 test('takes a newer pushed draft after a save that took the place of a rich one between its tries', async() => {
   const {manager, invokeApi, receive, save, text} = await setup();
   vi.spyOn((manager as any).appMessagesManager, 'invokeWithRichMessageReferenceRetry')
@@ -272,7 +250,6 @@ test('takes a newer pushed draft after a save that took the place of a rich one 
   expect(text()).toBe('From another session');
 });
 
-// * a newer save takes its place while its request is on its way, which then fails for a file reference
 test('takes a newer pushed draft after a save that took the place of a rich one whose try was on its way', async() => {
   const {manager, invokeApi, receive, save, text} = await setup();
   vi.spyOn((manager as any).appMessagesManager, 'invokeWithRichMessageReferenceRetry')
@@ -291,13 +268,11 @@ test('takes a newer pushed draft after a save that took the place of a rich one 
   expect(text()).toBe('From another session');
 });
 
-// * its save failed: the server not having the draft says nothing of it - it stays here, to be saved again
 test('keeps a draft whose save failed when the read of the drafts asked for again leaves it out', async() => {
   const {invokeApi, receive, rereads, save, text, holdNoDrafts} = await setup();
   const request = deferredPromise<unknown>();
   invokeApi.mockReturnValueOnce(request);
   const saving = save('Mine');
-  // * pushed while the save is on its way: left out, and asked for again
   receive('From another session', tsNow(true));
 
   request.reject({type: 'NETWORK_BAD_REQUEST'});
@@ -308,7 +283,6 @@ test('keeps a draft whose save failed when the read of the drafts asked for agai
   expect(text()).toBe('Mine');
 });
 
-// * the read asked for again was answered before another session wrote the draft anew, which was pushed meanwhile
 test('keeps a draft pushed while the read asked for again is on its way, which leaves it out', async() => {
   const {invokeApi, save, text, updates, receive} = await setup();
   await save('Mine');
@@ -342,7 +316,6 @@ test('clears a monoforum thread\'s draft whose clear it left out as it saved onc
   }));
 });
 
-// * the server names a channel's topic by its own id, the client by its id here: both are the one draft
 test('keeps a topic\'s draft that a read of the drafts holds, by the topic\'s id there', async() => {
   const {invokeApi, manager, updates} = await setup();
   const channelId = (7 as ChatId).toPeerId(true);
@@ -355,10 +328,8 @@ test('keeps a topic\'s draft that a read of the drafts holds, by the topic\'s id
     draft: draftMessage({date: tsNow(true), message})
   });
 
-  // * pushed right as it saved: left out, and asked for again
   updates.receive(topicDraft('Right after it'));
   expect(manager.getDraft(channelId, topicId)?.message).toBe('Mine');
-  // * a topic's dialog read as it saved, with no draft in it: left out too
   manager.saveDraft({peerId: channelId, threadId: topicId, draft: undefined, cloud: true, askedAt: -1});
   expect(manager.getDraft(channelId, topicId)?.message).toBe('Mine');
 
@@ -370,7 +341,6 @@ test('keeps a topic\'s draft that a read of the drafts holds, by the topic\'s id
   expect(manager.getDraft(channelId, 5)).toBeUndefined();
 });
 
-// * the field saves the same text again (a save on leaving, one asked for a while on) before the first is through
 test('answers the same draft given again while it is on its way as that save does', async() => {
   const {invokeApi, save} = await setup();
   const request = deferredPromise<unknown>();
@@ -391,4 +361,22 @@ test('sends the message effect of a draft with it', async() => {
     localDraft: draftMessage({date: 0, message: 'With an effect', effect: '5104841245755180586'})
   });
   expect(invokeApi).toHaveBeenCalledWith('messages.saveDraft', expect.objectContaining({effect: '5104841245755180586'}));
+});
+
+test('a draft put back only over none: a newer one stays, an empty one takes it', async() => {
+  const {manager, invokeApi, receive, text} = await setup();
+  const putBack = () => manager.syncDraft({
+    peerId: PEER_ID,
+    localDraft: draftMessage({date: 0, message: 'Taken'}),
+    onlyOverEmpty: true
+  });
+
+  receive('Newer', tsNow(true));
+  expect(await putBack()).toBe(false);
+  expect(text()).toBe('Newer');
+  expect(invokeApi.mock.calls.filter(([method]) => method === 'messages.saveDraft')).toEqual([]);
+
+  await manager.syncDraft({peerId: PEER_ID, localDraft: {_: 'draftMessageEmpty'}});
+  await putBack();
+  expect(text()).toBe('Taken');
 });

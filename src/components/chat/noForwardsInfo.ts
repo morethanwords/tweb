@@ -1,14 +1,8 @@
 import type {Chat, User, UserFull} from '@layer';
 import type {LangPackKey} from '@lib/langPack';
 
-/**
- * The line at the bottom of a message's menu saying why it cannot be copied or forwarded (desktop's
- * `AddSelectRestrictionAction`, Android's no-forwards hint): by the chat's kind, and in a private chat
- * by who turned the protection on. `withName` asks for the user's name as the string's argument.
- */
 export default function getNoForwardsInfo(options: {
   peer: User | Chat,
-  /** the private chat's `userFull` flags, as far as they are known */
   userFullFlags?: UserFull.userFull['pFlags']
 }): {langPackKey: LangPackKey, withName?: true} {
   const {peer, userFullFlags} = options;

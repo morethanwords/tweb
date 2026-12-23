@@ -6,10 +6,8 @@ const mocks = vi.hoisted(() => {
   type Listener = (payload: any) => unknown;
 
   const listeners = new Map<string, Listener[]>();
-  // * what the worker counts as unread in a folder at the moment it is asked
   const unread = {count: 0};
 
-  // * reads of the worker held back while `holding.on`, until `release` lets them go
   const held: Array<() => void> = [];
   const holding = {on: false};
   const read = async<T>(value: T) => {
@@ -28,7 +26,7 @@ const mocks = vi.hoisted(() => {
           unreadCount: unread.count,
           unreadMentionsCount: 0
         })),
-        getFolder: vi.fn(() => read({dialogs: []}))
+        getFolderDialogsCount: vi.fn(() => read(0))
       },
       filtersStorage: {
         isFilterIdAvailable: vi.fn(async() => true)
@@ -54,8 +52,6 @@ const mocks = vi.hoisted(() => {
     hold() {
       holding.on = true;
     },
-    // * one read at a time, in the order they were asked for or the other way round, each with what it set off
-    // * run to its end
     async release({lastFirst}: {lastFirst?: boolean} = {}) {
       holding.on = false;
       const resolvers = held.splice(0);
@@ -124,7 +120,6 @@ describe('folders store recovery', () => {
     const store = await openStore([allChats, folder]);
     store.setSelectedFolderId(2);
 
-    // * the previous account's folders were still being read when the switch came
     const late = store.hydrateFilters([allChats, folder]);
     store.resetForAccountSwitch();
     expect(store.folderItems).toHaveLength(0);
@@ -135,15 +130,63 @@ describe('folders store recovery', () => {
   });
 });
 
-// * the events of the folders come in bursts, and each tab is read from the worker in between: what comes back
-// * has to land on the tabs as they are by then
 describe('folders store under a burst of folder events', () => {
   const renamed = (filter: MyDialogFilter, text: string) => ({...filter, title: {...filter.title, text}});
+
+  it('shows the unread count a folder got while its tabs were first being read', async() => {
+    const folder = makeDialogFilter(2, 2);
+    const useFolders = (await import('@stores/folders')).default;
+    const store = useFolders();
+    store.setOnClick(() => vi.fn());
+
+    mocks.hold();
+    const hydrating = store.hydrateFilters([allChats, folder]);
+    await pause(0);
+    mocks.unread.count = 5;
+    await mocks.emit('folder_unread', folder);
+    await mocks.release();
+    await hydrating;
+    await pause(0);
+
+    expect(store.folderItems[1].notifications.count).toBe(5);
+  });
+
+  it('publishes no tab for a folder removed while the first tabs were being read', async() => {
+    const folder = makeDialogFilter(2, 2);
+    const useFolders = (await import('@stores/folders')).default;
+    const store = useFolders();
+    store.setOnClick(() => vi.fn());
+
+    mocks.hold();
+    const hydrating = store.hydrateFilters([allChats, folder]);
+    await pause(0);
+    await mocks.emit('filter_delete', folder);
+    await mocks.release();
+    await hydrating;
+
+    expect(folderIds(store)).toEqual([0]);
+  });
+
+  it('shows the unread count All chats got while the tabs were first being read', async() => {
+    const useFolders = (await import('@stores/folders')).default;
+    const store = useFolders();
+    store.setOnClick(() => vi.fn());
+
+    mocks.hold();
+    const hydrating = store.hydrateFilters([allChats, makeDialogFilter(2, 2)]);
+    await pause(0);
+    mocks.unread.count = 3;
+    await mocks.emit('folder_unread', allChats);
+    await mocks.release();
+    await hydrating;
+    await pause(0);
+
+    expect(store.folderItems[0].notifications.count).toBe(3);
+  });
 
   it('takes a reload that found folders added and removed elsewhere as the worker has it, in its order', async() => {
     const store = await openStore([allChats, makeDialogFilter(2, 2), makeDialogFilter(3, 3)]);
 
-    // * as the worker sends a reload that found folder 3 gone and folder 4 new, put first
     mocks.hold();
     const burst = Promise.all([
       mocks.emit('filter_update', renamed(makeDialogFilter(2, 3), 'Renamed')),
@@ -219,7 +262,6 @@ describe('folders store under a burst of folder events', () => {
     const secondFolder = makeDialogFilter(3, 3);
     const store = await openStore([allChats, firstFolder, secondFolder]);
 
-    // * the state cleared and loaded again, while the folders change
     mocks.hold();
     const hydration = store.hydrateFilters([allChats, firstFolder, secondFolder]);
     void mocks.emit('filter_delete', secondFolder);
@@ -235,7 +277,6 @@ describe('folders store under a burst of folder events', () => {
     const secondFolder = makeDialogFilter(3, 3);
     const store = await openStore([allChats, firstFolder, secondFolder]);
 
-    // * one folder was on its way in before the hydration began, another one changed after it did
     mocks.hold();
     const before = mocks.emit('filter_new', makeDialogFilter(5, 5));
     const hydration = store.hydrateFilters([allChats, firstFolder]);
@@ -261,11 +302,9 @@ describe('folders store under a burst of folder events', () => {
   });
 });
 
-// * the folder tabs are picked by their place in the row (`onClick` is the row's `selectTab`), never by a folder's id
 describe('folders store picking a tab', () => {
   const pickTab = (store: Awaited<ReturnType<typeof openStore>>) => store.onClick() as ReturnType<typeof vi.fn>;
 
-  // * as the worker sends a join: the folder, then the word that it was joined - while the folder is still read
   const join = (joined: MyDialogFilter) => {
     mocks.hold();
     return Promise.all([

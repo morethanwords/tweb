@@ -2,22 +2,19 @@ import {createSignal, getOwner, runWithOwner} from 'solid-js';
 
 import deferredPromise from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';
+import {fillWhite} from '@helpers/canvas/fillUnderJpeg';
 
 import {useMediaEditorContext} from '@components/mediaEditor/context';
 import {delay} from '@components/mediaEditor/utils';
 
-import {FRAMES_PER_SECOND, STICKER_SIZE} from '@components/mediaEditor/finalRender/constants';
+import {FRAMES_PER_SECOND} from '@components/mediaEditor/finalRender/constants';
 import {MediaEditorFinalResultPayload} from '@components/mediaEditor/finalRender/createFinalResult';
 import drawStickerLayer from '@components/mediaEditor/finalRender/drawStickerLayer';
 import drawTextLayer from '@components/mediaEditor/finalRender/drawTextLayer';
 import {generateVideoPreview} from '@components/mediaEditor/finalRender/generateVideoPreview';
 import {ScaledLayersAndLines} from '@components/mediaEditor/finalRender/getScaledLayersAndLines';
-import ImageStickerFrameByFrameRenderer from '@components/mediaEditor/finalRender/imageStickerFrameByFrameRenderer';
-import LottieStickerFrameByFrameRenderer from '@components/mediaEditor/finalRender/lottieStickerFrameByFrameRenderer';
-import {StickerFrameByFrameRenderer} from '@components/mediaEditor/finalRender/types';
-import VideoStickerFrameByFrameRenderer from '@components/mediaEditor/finalRender/videoStickerFrameByFrameRenderer';
 import createMp4VideoEncoder from '@components/mediaEditor/finalRender/createMp4VideoEncoder';
-import StickerType from '@config/stickerType';
+import createRenderResources from '@components/mediaEditor/finalRender/renderResources';
 
 type Args = {
   scaledLayers: ScaledLayersAndLines['scaledLayers'];
@@ -46,7 +43,7 @@ export default async function renderToVideoGIF({
   const creationProgress = createSignal(0);
   const [, setProgress] = creationProgress;
 
-  const renderers = new Map<number, StickerFrameByFrameRenderer>();
+  const {renderers, release, setEncoder, startSticker} = createRenderResources();
 
   let canceled = false;
 
@@ -68,7 +65,8 @@ export default async function renderToVideoGIF({
     );
     await Promise.all(promises);
 
-    ctx.clearRect(0, 0, scaledWidth, scaledHeight);
+    // * H.264 has no alpha: what nothing covers goes white, as the picture is drawn (`isDrawnOnWhite`), not black
+    fillWhite(ctx, scaledWidth, scaledHeight);
     ctx.drawImage(imageCanvas, 0, 0);
     ctx.drawImage(brushCanvas, 0, 0);
 
@@ -88,50 +86,21 @@ export default async function renderToVideoGIF({
     videoFrame.close();
   }
 
-  function cleanup(encoder: VideoEncoder) {
-    encoder.close();
-    Array.from(renderers.values()).forEach((renderer) => renderer.destroy());
-  }
-
   const resultPromise = new Promise<MediaEditorFinalResultPayload>(async(resolve, reject) => {
-    let encoder: VideoEncoder | undefined;
-
-    const finishCanceled = () => {
-      if(encoder) {
-        try { cleanup(encoder); } catch{}
-      } else {
-        Array.from(renderers.values()).forEach((renderer) => {
-          try { renderer.destroy(); } catch{}
-        });
-      }
-      reject(CANCELED);
-    };
-
     try {
       let maxFrames = 0;
 
       const [mp4Encoder] = await raceCancel(Promise.all([
-        createMp4VideoEncoder({width: scaledWidth, height: scaledHeight, frameRate: FRAMES_PER_SECOND}),
+        createMp4VideoEncoder({width: scaledWidth, height: scaledHeight, frameRate: FRAMES_PER_SECOND}).then(setEncoder),
         ...scaledLayers.map(async(layer) => {
-          if(!layer.sticker) return;
-
-          const stickerType = layer.sticker?.sticker;
-          let renderer: StickerFrameByFrameRenderer;
-
-          if(stickerType === StickerType.Static) renderer = new ImageStickerFrameByFrameRenderer();
-          if(stickerType === StickerType.Lottie) renderer = new LottieStickerFrameByFrameRenderer();
-          if(stickerType === StickerType.WebM) renderer = new VideoStickerFrameByFrameRenderer();
-          if(!renderer) return;
-
-          renderers.set(layer.id, renderer);
-          await renderer.init(layer.sticker!, STICKER_SIZE * layer.scale * pixelRatio);
-          maxFrames = Math.max(maxFrames, renderer.getTotalFrames());
+          const renderer = await startSticker(layer, pixelRatio);
+          if(renderer) maxFrames = Math.max(maxFrames, renderer.getTotalFrames());
         }),
         delay(200)
       ]));
       throwIfCanceled();
 
-      encoder = mp4Encoder.encoder;
+      const {encoder} = mp4Encoder;
 
       for(let frameNo = 0; frameNo <= maxFrames; frameNo++) {
         throwIfCanceled();
@@ -145,18 +114,15 @@ export default async function renderToVideoGIF({
       const blob = await raceCancel(mp4Encoder.finalize());
       throwIfCanceled();
 
-      cleanup(encoder);
+      release();
 
       resolve({
         blob,
         hasSound: false
       });
     } catch(e) {
-      if(e === CANCELED || canceled) {
-        finishCanceled();
-        return;
-      }
-      reject(e);
+      release();
+      reject(e === CANCELED || canceled ? CANCELED : e);
     }
   });
 

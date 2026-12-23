@@ -1,20 +1,5 @@
-/*
- * Widget sandbox — every fixture widget (src/lib/widgetSandbox/fixtures) on the real engine, validator
- * and renderers, opened by click: no account, no chat, nothing on the wire. The popup sandbox's panel
- * and mock environment, and one view of its own: every listed widget one after another, scrolled.
- *
- * Two ways in, as with the popup sandbox:
- *  - `?widgets=1` on a dev or preview build — `src/index.ts` hands over before the session;
- *  - `(await widgetSandbox()).show()` over a running app; closing it puts the app back.
- *
- * While it is open, what widgets ask the client for (open a link, a t.me link, a haptic) is listed in the
- * panel instead of done — in the chat behind it too. Each widget keeps its Web Storage in memory until the
- * page reloads, as a message keeps it on disk. A mock bot plays the server and the bot around each widget's
- * state (mockBot.ts): the kind of message it is in (its flags), its requests and the bot's edits, a shared
- * widget's polls.
- */
-
 // First import on purpose — see the note in popupSandbox/bootstrapState.ts.
+import cutWithEllipsis from '@helpers/string/cutWithEllipsis';
 import '@components/popupSandbox/bootstrapState';
 import {createEffect, createMemo, createResource, createSignal, For, JSX, lazy, Show} from 'solid-js';
 import {render} from 'solid-js/web';
@@ -70,22 +55,15 @@ import {
 import panelStyles from '@components/popupSandbox/sandbox.module.scss';
 import styles from '@components/widgetSandbox/sandbox.module.scss';
 
-/**
- * `one`: the widget picked in the list; `all`: every listed widget in a column, as the list filters them; `bench`:
- * the engines measured against each other (benchView.tsx).
- */
 export type WidgetSandboxView = 'one' | 'all' | 'bench';
 
-/** The panel's header and name, and the in-app sandbox's, as a dialog. */
 const TITLE = 'Widget sandbox';
 const VIEW_STORAGE_KEY = 'widget-sandbox-view';
-/** The list's filter, kept with the view: the `all` view, back after a reload, starts only what it listed. */
 const QUERY_STORAGE_KEY = 'widget-sandbox-query';
 const TIME_STORAGE_KEY = 'widget-sandbox-time';
 const MAX_ACTIONS = 50;
 const MAX_ACTION_LENGTH = 160;
 
-/** `showcase/05-recipe` is listed as `05-recipe` under `showcase`. */
 const stories: SandboxStory[] = listWidgetFixtures().map((id) => {
   const slash = id.indexOf('/');
   return {id, title: id.slice(slash + 1), group: id.slice(0, slash)};
@@ -96,27 +74,18 @@ const checked = createCheckedStories('widget-sandbox-checked');
 const [activeId, setActiveId] = createSignal('');
 const [view, setViewSignal] = createSignal(readStoredChoice<WidgetSandboxView>(VIEW_STORAGE_KEY, ['one', 'all', 'bench'], 'one'));
 
-/**
- * Where a message's time is: `corner`, over the widget's bottom corner, as the chat draws it for a widget with no caption
- * below it — the widget is told the band and the corner (the content safe area); `none`, elsewhere (a caption below).
- */
 export type WidgetSandboxTime = 'none' | 'corner';
 const [time, setTimeSignal] = createSignal(readStoredChoice<WidgetSandboxTime>(TIME_STORAGE_KEY, ['none', 'corner'], 'none'));
 
-/** The widgets start again with the time there. */
 export function setWidgetSandboxTime(value: WidgetSandboxTime) {
   storeChoice(TIME_STORAGE_KEY, value);
   setTimeSignal(value);
 }
 const [actions, setActions] = createSignal<string[]>([]);
-/** What the client got from widgets: their actions, and the texts they copied. */
 type LoggedAction = WidgetAction | {kind: 'copyText', text: string};
-/** The same actions as the widget gave them, oldest first (the conformance runner reads them). */
 let actionLog: LoggedAction[] = [];
-/** The column's width in CSS px; a message's (30rem) when unset. */
 const [stageWidth, setStageWidth] = createSignal<number>();
 
-/** Only the standalone sandbox owns the URL; over a running app the hash belongs to the app. */
 let ownsLocationHash = false;
 let readyPromise: Promise<void>;
 let showPromise: Promise<void>;
@@ -124,19 +93,16 @@ let closeOverlay: () => void;
 
 export {actions};
 
-/** What widgets asked for since the last call, oldest first; the log starts over. */
 export function takeActionLog() {
   const log = actionLog;
   actionLog = [];
   return log;
 }
 
-/** The width the widgets are laid out at (the conformance set's reference is 390); none for a message's. */
 export function setWidgetSandboxWidth(width?: number) {
   setStageWidth(width);
 }
 
-/** The light or dark variant of the shipped themes, as the panel's select would set it. */
 export function setWidgetSandboxTheme(scheme: 'light' | 'dark') {
   setSandboxTheme(scheme === 'dark' ? 'night' : 'day');
 }
@@ -144,24 +110,17 @@ export function setWidgetSandboxTheme(scheme: 'light' | 'dark') {
 const logAction = (action: LoggedAction) => {
   actionLog.push(action);
   const {kind, ...args} = action;
-  let line = `${kind}(${JSON.stringify(Object.values(args)).slice(1, -1)})`;
-  if(line.length > MAX_ACTION_LENGTH) line = line.slice(0, MAX_ACTION_LENGTH) + '…';
-  setActions((list) => [line, ...list].slice(0, MAX_ACTIONS));
+  const line = `${kind}(${JSON.stringify(Object.values(args)).slice(1, -1)})`;
+  setActions((list) => [cutWithEllipsis(line, MAX_ACTION_LENGTH), ...list].slice(0, MAX_ACTIONS));
 };
 
-/** What the bubble took of a press (a finger's hold, swipe, scroll or back; a right click): the widget got pointercancel. */
 const logBubbleGesture = ({action, gesture}: BubbleGesture) => {
   setActions((list) => [`bubble: ${action} (${gesture})`, ...list].slice(0, MAX_ACTIONS));
 };
 
-/**
- * A sandbox mounted: its list (as the search and the checked filter leave it) and its stage. One over the app may stand
- * over the page's own: the last one is on top, and the one beneath is again when it goes.
- */
-type Mount = {list: StoryList<SandboxStory>, stage?: HTMLDivElement, /** What it is mounted in. */ root: HTMLElement};
+type Mount = {list: StoryList<SandboxStory>, stage?: HTMLDivElement, root: HTMLElement};
 const mounts: Mount[] = [];
 
-/** In the `all` view: scrolls the stage on top to the widget. */
 function scrollToWidget(id: string) {
   lastItem(mounts)?.stage?.querySelector(`[data-story-id="${CSS.escape(id)}"]`)?.scrollIntoView({block: 'start'});
 }
@@ -169,11 +128,9 @@ function scrollToWidget(id: string) {
 export function setWidgetSandboxView(value: WidgetSandboxView) {
   storeChoice(VIEW_STORAGE_KEY, value);
   setViewSignal(value);
-  // the picked widget stays in sight when its neighbours come in around it
   if(value === 'all' && activeId()) queueMicrotask(() => scrollToWidget(activeId()));
 }
 
-/** Picks the widget the stage shows, or in the `all` view scrolls to; the hash brings it back after a reload. */
 function selectWidget(id: string) {
   if(!stories.some((story) => story.id === id)) throw new Error(`widgetSandbox: no widget "${id}"`);
   setActiveId(id);
@@ -181,18 +138,12 @@ function selectWidget(id: string) {
   if(view() === 'all') queueMicrotask(() => scrollToWidget(id));
 }
 
-
-/**
- * Shows the widget: picked in the list, by a script or by a typed hash. The Bench view shows none, and the `all` view
- * only what the list does: one the search or the checked filter leaves out is shown on its own, the filter kept.
- */
 export function openWidget(id: string) {
   selectWidget(id);
   const listed = lastItem(mounts)?.list.visible().some((story) => story.id === id);
   if(view() === 'bench' || (view() === 'all' && !listed)) setWidgetSandboxView('one');
 }
 
-/** A mount's stage as the scrollable a widget's height change corrects (its anchored edge stays in place). */
 const stageScroller = (mount: Mount): WidgetScroller => ({
   get container() {
     return mount.stage;
@@ -230,7 +181,6 @@ function StageWidget(props: {story: SandboxStory, scroller: WidgetScroller}) {
           let timeElement: HTMLDivElement;
           return (
             <div class={styles.Bubble}>
-              {/* in the document before the block, which measures it as it starts */}
               <Show when={current.time === 'corner'}>
                 <div ref={timeElement} class={styles.Time}>
                   <span class={styles.TimeInner}>12:34</span>
@@ -297,11 +247,6 @@ function WidgetColumn(props: {list: StoryList<SandboxStory>, scroller: WidgetScr
   );
 }
 
-/**
- * Over a running app the sandbox covers it as a popup does, until what this returns: the chat beneath takes none of its
- * keys (Enter on a focused button would send the chat's draft, a letter would go to its composer, an arrow would edit a
- * message), the app's shortcuts are off, and Escape closes the sandbox.
- */
 function coverApp(container: HTMLElement, close: () => void) {
   const navigationItem: NavigationItem = {
     type: 'popup',
@@ -311,21 +256,17 @@ function coverApp(container: HTMLElement, close: () => void) {
     }
   };
   appNavigationController.pushItem(navigationItem);
+  // Mark the overlay active so document-level shortcuts cannot send keys to the chat behind the sandbox.
   overlayCounter.isOverlayActive = true;
   const focusTrap = createFocusTrap(container);
-  // in the window it is shown in (the app's Document PiP one, when the app is there)
   if(!Modes.a11y) (container.ownerDocument.activeElement as HTMLElement)?.blur?.();
   focusTrap.activate();
-  // the app moving between the tab and its Document PiP window leaves it where the app no longer is: it goes, the
-  // overlay with it, as a popup would with its window
   const stopFollowingWindow = onAppWindowChange(() => close());
   // an account switch (another account's notification clicked) drops what Escape and Back do to it without calling it
   // (appNavigationController.resetForAccountSwitch): it goes with the account it was opened over, as the add-account
   // screens do
   const onAccountSwitched = () => close();
   rootScope.addEventListener('account_switched', onAccountSwitched);
-  // what it stands over is out of sight while it is there: nothing of it plays (the chat's widgets, its stickers), the
-  // sandbox's own widgets do
   const releaseAnimations = [...container.parentElement.children]
   .filter((element) => element !== container)
   .map((element) => animationIntersector.holdUnder(element));
@@ -339,15 +280,10 @@ function coverApp(container: HTMLElement, close: () => void) {
   };
 }
 
-/**
- * Mounts the stage and the panel in the window the app is shown in (the tab, or its Document PiP window). `onClose` is
- * what turns them into a closeable overlay over a running app.
- */
 function mountSandbox(onClose?: () => void) {
   const container = appendToOverlayRoot();
   const root = container.parentElement;
   if(onClose) {
-    // over the app it is a dialog, its content the user's while it is there (the page's own sandbox is the page)
     container.setAttribute('role', 'dialog');
     container.setAttribute('aria-modal', 'true');
     container.setAttribute('aria-label', TITLE);
@@ -360,7 +296,6 @@ function mountSandbox(onClose?: () => void) {
   root.classList.add(styles.Open);
   const dispose = render(() => {
     const list = mount.list = createStoryList(() => stories, checked);
-    // before the stage lists anything
     list.setQuery(readStoredText(QUERY_STORAGE_KEY));
     createEffect(() => storeChoice(QUERY_STORAGE_KEY, list.query()));
     return (
@@ -446,7 +381,6 @@ function mountSandbox(onClose?: () => void) {
             layout answer, JSPI or the asyncify build (Firefox's, about twice as slow). Engines: auto takes a second
             worker past four widgets on asyncify only.
           </div>
-          {/* two rows: the originals, then the copies and the preview */}
           <SandboxSegmented
             label="Message: an original"
             options={MOCK_MESSAGE_KINDS.slice(0, 4).map((id) => ({id, label: id}))}
@@ -502,7 +436,6 @@ function mountSandbox(onClose?: () => void) {
       </>
     );
   }, container);
-  // once it has its controls: with the a11y layer the focus goes to the first of them
   const uncover = onClose && coverApp(container, onClose);
 
   return () => {
@@ -515,7 +448,6 @@ function mountSandbox(onClose?: () => void) {
   };
 }
 
-/** The `?widgets=1` entry: the sandbox owns the page, on the popup sandbox's mock environment. */
 export function startWidgetSandbox() {
   return readyPromise ??= (async() => {
     ownsLocationHash = true;
@@ -527,8 +459,6 @@ export function startWidgetSandbox() {
     idleController.isIdle = false;
     mountSandbox();
 
-    // Deep link: ?widgets=1#showcase/05-recipe, in the view the sandbox was left in; a typed hash shows the widget it
-    // names (`watchSandboxHash`)
     const isWidget = (id: string) => stories.some((story) => story.id === id);
     watchSandboxHash((id) => {
       if(id !== activeId() && isWidget(id)) openWidget(id);
@@ -538,7 +468,6 @@ export function startWidgetSandbox() {
   })();
 }
 
-/** The in-app entry: the sandbox over whatever is on screen, closeable. The app keeps its managers. */
 export function showWidgetSandbox() {
   return showPromise ??= (async() => {
     closeOverlay = mountSandbox(hideWidgetSandbox);

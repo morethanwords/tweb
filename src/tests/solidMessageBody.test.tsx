@@ -92,7 +92,6 @@ beforeAll(async() => {
   translationMocks.translationEnabled = translationEnabled;
   setTranslationEnabled = setEnabled;
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,');
   ({createSolidMessageBody, makeSolidMessageBodySnapshot} =
     await import('@components/chat/bubbleParts/solidMessageBody'));
 });
@@ -466,11 +465,9 @@ describe('createSolidMessageBody', () => {
       else setTranslationEnabled(false);
       await Promise.resolve();
 
-      // The chat must still measure the translated layout when it saves its anchor.
       expect(host.textContent).toBe('translated content');
       expect(commits).toHaveLength(1);
       flush();
-      // Solid must finish the DOM change inside the batch, before scroll restoration.
       expect(host.textContent).toBe('original content');
     }
   );

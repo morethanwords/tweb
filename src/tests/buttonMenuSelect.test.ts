@@ -2,6 +2,7 @@ import {createRoot} from 'solid-js';
 import {createButtonMenuSelect} from '@components/buttonMenuSelect';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import {queueAnimationFrames} from '@/tests/helpers/animationFrames';
+import Modes from '@config/modes';
 
 vi.mock('@components/emoticonsDropdown/tabs/SuperStickerRenderer', () => ({
   default: class SuperStickerRenderer {}
@@ -69,6 +70,45 @@ describe('button menu select', () => {
 
     dispose();
     expect(menu.isConnected).toBe(false);
+  });
+
+  test('its options are tab stops only with the a11y layer; their roles and states are there either way', async() => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
+    const options = async(a11y: boolean, single: boolean) => {
+      Modes.a11y = a11y;
+      const trigger = document.createElement('button');
+      document.body.append(trigger);
+      let dispose: () => void;
+      const select = createRoot((disposeRoot) => {
+        dispose = disposeRoot;
+        return createButtonMenuSelect<string>({
+          direction: 'bottom-left',
+          onValueChange: () => {},
+          optionKey: (option) => option,
+          options: ['Latin', 'Cyrillic'],
+          renderOption: ({option}) => option,
+          single,
+          value: ['Latin']
+        });
+      });
+      await select.open(trigger);
+      const items = [...document.querySelectorAll<HTMLElement>('.btn-menu-select [role="option"]')];
+      const read = items.map((item) => [item.getAttribute('tabindex'), item.getAttribute('aria-selected')]);
+      dispose();
+      document.body.replaceChildren();
+      return read;
+    };
+
+    try {
+      expect(await options(false, true)).toEqual([[null, 'true'], [null, 'false']]);
+      expect(await options(false, false)).toEqual([[null, 'false'], [null, 'true'], [null, 'false']]);
+      expect(await options(true, true)).toEqual([['0', 'true'], ['0', 'false']]);
+    } finally {
+      Modes.a11y = false;
+    }
   });
 
   test('cancels an opening menu when its owner is disposed', async() => {
@@ -147,6 +187,44 @@ describe('button menu select', () => {
     expect(menu.classList.contains('active')).toBe(true);
     expect(onValueChange).not.toHaveBeenCalled();
 
+    dispose();
+  });
+  test('a height-constrained menu chooses its side by its whole height, then is held to that side\'s room', async() => {
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+      return 1;
+    });
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function(this: HTMLElement) {
+      const max = parseFloat(this.style.maxHeight);
+      return Number.isNaN(max) ? 200 : Math.min(200, max);
+    });
+    const trigger = document.createElement('button');
+    document.body.append(trigger);
+    const {innerHeight} = window;
+    const rect = {top: innerHeight - 60, bottom: innerHeight - 20, left: 100, right: 200, width: 100, height: 40, x: 100, y: innerHeight - 60};
+    vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({...rect, toJSON: () => rect} as DOMRect);
+    let dispose: () => void;
+    const select = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      return createButtonMenuSelect<string>({
+        class: 'test-constrained-select',
+        direction: 'bottom-left',
+        floatingDirection: 'bottom-start',
+        floatingOptions: {constrainHeight: true},
+        onValueChange: () => {},
+        optionKey: (option) => option,
+        options: ['Latin', 'Cyrillic'],
+        renderOption: ({option}) => option,
+        single: true,
+        value: []
+      });
+    });
+
+    await select.open(trigger);
+    const menu = document.querySelector<HTMLElement>('.test-constrained-select');
+    expect(parseFloat(menu.style.maxHeight)).toBe(rect.top - 8 - 16);
+    expect(parseFloat(menu.style.top)).toBe(rect.top - 8 - 200);
     dispose();
   });
 });

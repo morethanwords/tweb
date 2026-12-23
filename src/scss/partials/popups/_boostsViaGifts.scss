@@ -7,7 +7,6 @@
   --popup-max-height: 43.5rem;
 
   &-type {
-    // the leading checkbox + media layout comes from `row-with-checkbox-and-media`
     .row-title {
       font-weight: var(--font-weight-bold);
     }
@@ -102,7 +101,6 @@
         --background-offset: 11px;
         display: inline-flex;
         vertical-align: middle;
-        // * the pile is drawn left to right (`dir="ltr"`), so its own inline start is the left
         margin-left: -.25rem;
 
         :where(.is-rtl) & {

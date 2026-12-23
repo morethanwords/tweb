@@ -7,14 +7,7 @@ import {CALL_SIGNAL_BARS_COUNT} from '@lib/calls/constants';
 
 const BARS = createArray(CALL_SIGNAL_BARS_COUNT, 0, (_: number, index: number) => index + 1);
 
-/**
- * The call's reception as four rising bars, lit up to the count — tdesktop `Calls::SignalBars`,
- * Android `VoIPTimerView`. Height and brightness tell the lit from the unlit, never colour alone,
- * and a screen reader gets the count in words. Hidden while there is no count.
- *
- * A node rather than a component: the call panel is put together imperatively. Call it inside a
- * reactive owner.
- */
+// Invoke under a reactive owner so the imperative panel disposes the bars' effects with the panel.
 export default function createCallSignalBars(bars: Accessor<number | undefined>) {
   return (
     <span

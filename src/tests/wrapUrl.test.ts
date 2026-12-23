@@ -21,7 +21,6 @@ describe('wrapUrl Telegram links', () => {
     'https://durov.t.me/',
     'https://web.t.me/durov',
     'https://T.ME:443/durov?start=source#fragment',
-    // a port is not a host check: an explicit one on the real host stays internal, as it always has
     'https://t.me:8443/durov'
   ])('keeps the internal handler for the Telegram host %s', (url) => {
     vi.stubGlobal('im', vi.fn());
@@ -45,8 +44,6 @@ describe('wrapUrl Telegram links', () => {
     vi.stubGlobal('im', vi.fn());
     vi.stubGlobal('joinchat', vi.fn());
 
-    // `durov.t.me` is `t.me/durov`, so the path a client prefix carries is read one level down:
-    // `k.t.me/+abc` is the invite `t.me/+abc`, while `durov.t.me/+abc` is not an invite at all
     expect(wrapUrl('https://k.t.me/+AbCdEf').onclick).toBe('joinchat');
     expect(wrapUrl('https://durov.t.me/+AbCdEf').onclick).toBe('im');
   });
@@ -75,8 +72,6 @@ describe('wrapUrl Telegram links', () => {
   test('hands back a URL the parser rejects instead of throwing', () => {
     vi.stubGlobal('im', vi.fn());
 
-    // a port out of range parses nowhere. `wrapRichText` has no catch around `wrapUrl`, so a throw
-    // here would take down the render of every message quoting such a link
     const url = 'https://t.me:99999/durov';
     expect(() => wrapUrl(url)).not.toThrow();
     expect(wrapUrl(url)).toEqual({url, onclick: undefined});
@@ -89,7 +84,6 @@ describe('wrapUrl Telegram links', () => {
 
     expect(wrapUrl('https://t.me/contact/AbC123_-').onclick).toBe('contact');
     expect(wrapUrl('tg://contact?token=AbC123').onclick).toBe('tg_contact');
-    // with no token there is nothing but a name
     expect(wrapUrl('https://t.me/contact').onclick).toBe('im');
   });
 });
@@ -101,7 +95,6 @@ describe('wrapUrl unknown tg:// links', () => {
 
     expect(wrapUrl('tg://nothing_like_it?x=1').onclick).toBe('unknownDeepLink');
     expect(wrapUrl('tg://nothing/like/it').onclick).toBe('unknownDeepLink');
-    // a known one keeps its own
     expect(wrapUrl('tg://resolve?domain=durov').onclick).toBe('tg_resolve');
   });
 
@@ -114,7 +107,6 @@ describe('wrapUrl unknown tg:// links', () => {
     vi.stubGlobal('tg_iv', vi.fn());
 
     expect(wrapUrl('tg://iv?url=' + encodeURIComponent('https://example.com/')).onclick).toBeUndefined();
-    // `call` is not registered where group calls are not supported: not a tg:// link either way
     expect(wrapUrl('https://t.me/call/abc').onclick).toBeUndefined();
   });
 });
@@ -144,7 +136,6 @@ describe('wrapUrl handlers are the app\'s own', () => {
   });
 
   test('takes a handler only as a function set on the window itself', () => {
-    // * an `<embed>` or `<object>` was callable in some engines
     showByName('tg_resolve', () => {});
     expect(wrapUrl('tg://resolve?domain=durov').onclick).toBeUndefined();
 
@@ -180,11 +171,9 @@ describe('wrapUrl wallet links', () => {
     vi.stubGlobal('share', vi.fn());
     vi.stubGlobal('boost', vi.fn());
     expect(wrapUrl('https://t.me/sendgrams?to=@durov&amount=1').onclick).toBe('sendgrams');
-    // * written any case, with a closing slash, as iOS and Android take it
     expect(wrapUrl('https://t.me/sendgrams/?to=@durov').onclick).toBe('sendgrams');
     expect(wrapUrl('https://t.me/SendGrams?to=@durov').onclick).toBe('sendgrams');
     expect(wrapUrl('https://t.me/sendgrams/x?to=@durov').onclick).not.toBe('sendgrams');
-    // one path segment of the shared group is a username link, as it always was
     expect(wrapUrl('https://t.me/share?url=https://x').onclick).toBe('im');
     expect(wrapUrl('https://t.me/boost?c=123').onclick).toBe('im');
     expect(wrapUrl('https://t.me/share/url?url=https://x').onclick).toBe('share');

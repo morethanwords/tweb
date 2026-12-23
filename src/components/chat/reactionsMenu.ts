@@ -47,7 +47,7 @@ const REACTIONS_CLASS_NAME = 'btn-menu-reactions';
 const REACTION_CLASS_NAME = REACTIONS_CLASS_NAME + '-reaction';
 
 const REACTIONS_MAX_LENGTH = 7;
-const REACTION_SIZE = 28; // 36
+const REACTION_SIZE = 28;
 const PADDING = 6;
 export const REACTION_CONTAINER_SIZE = REACTION_SIZE + PADDING * 2;
 
@@ -65,7 +65,6 @@ export class ChatReactionsMenu {
   public widthContainer: HTMLElement;
   public container: HTMLElement;
   private reactionsMap: Map<HTMLElement, ChatReactionsMenuPlayers>;
-  // private scrollable: ScrollableBase;
   private animationGroup: AnimationItemGroup;
   private middlewareHelper: ReturnType<typeof getMiddleware>;
   private managers: ReadingManagers;
@@ -85,9 +84,7 @@ export class ChatReactionsMenu {
   private noSearch: boolean;
   public freeCustomEmoji: Set<DocId>;
   public inited: boolean;
-  /** once the reactions are there, after `init` when they were not at hand */
   public rendered: Promise<unknown>;
-  // * the whole choice while it stands open: mounted outside the strip, it outlives it
   private expanded: EmoticonsDropdown;
 
   constructor(options: {
@@ -95,18 +92,14 @@ export class ChatReactionsMenu {
     type: 'horizontal' | 'vertical',
     middleware: Middleware,
     onFinish: ChatReactionsMenu['onFinish'],
-    /** a reaction chosen, by what shows it (a reaction of the strip, an emoji of the whole choice): before it goes */
     onPick?: ChatReactionsMenu['onPick'],
     size?: ChatReactionsMenu['size'],
     openSide?: ChatReactionsMenu['openSide'],
-    /** where the whole choice opens; over the strip, its reactions where the strip has them, if not given */
     getOpenPosition?: ChatReactionsMenu['getOpenPosition'],
     noMoreButton?: boolean,
     isTags?: boolean,
     isEffects?: boolean,
-    /** what choosing does, above the reactions — tags and effects have theirs */
     description?: HTMLElement,
-    /** the whole choice dark, as over a story */
     night?: boolean
   }) {
     this.managers = options.managers;
@@ -156,21 +149,11 @@ export class ChatReactionsMenu {
       (element) => element.getAttribute('aria-label')
     ));
 
-    // const shadow = document.createElement('div');
-    // shadow.classList.add('inner-shadow');
-
-    // const reactionsScrollable = this.scrollable = type === 'vertical' ? new Scrollable(undefined) : new ScrollableX(undefined);
-    // reactionsContainer.append(reactionsScrollable.container/* , shadow */);
-    // reactionsScrollable.onAdditionalScroll = this.onScroll;
-    // reactionsScrollable.setListeners();
-    // reactionsScrollable.container.classList.add('no-scrollbar');
-
     ['big'].forEach((type) => {
       const bubble = document.createElement('div');
       bubble.classList.add(
         REACTIONS_CLASS_NAME + '-bubble',
         REACTIONS_CLASS_NAME + '-bubble-' + type
-        // 'btn-menu-transition'
       );
       widthContainer.append(bubble);
     });
@@ -190,8 +173,6 @@ export class ChatReactionsMenu {
       const players = this.reactionsMap.get(reactionDiv);
       if(!players) return;
 
-      // * snapshot the clicked element (instant flight source) + kick off the
-      // * clean first-frame render that upgrades it
       if(!this.isEffects) {
         stashFlightSource(players.reaction, reactionDiv);
       }
@@ -256,8 +237,6 @@ export class ChatReactionsMenu {
   }
 
   private async prepareReactions(message?: Message.message | Message.messageService) {
-    // * most reactions resolve to the generic effect - have its assets ready
-    // * by the time the user picks one
     warmUpGenericEffectAssets(this.managers);
 
     const middleware = this.middlewareHelper.get();
@@ -272,7 +251,6 @@ export class ChatReactionsMenu {
         return;
       }
 
-      // a channel with Stars reactions only still shows the Stars reaction
       if(peerAvailableReactions.type === 'chatReactionsNone' && !peerAvailableReactions.reactions.length) {
         return;
       }
@@ -342,7 +320,7 @@ export class ChatReactionsMenu {
     this.inited = true;
   }
 
-  /** closes the whole choice if it stands open: for a host that goes while it does (the stories viewer) */
+  // The expanded picker mounts outside the strip and can outlive it, so the host must close it when it goes away.
   public closeExpanded() {
     this.expanded?.hideAndDestroy();
   }
@@ -357,17 +335,10 @@ export class ChatReactionsMenu {
 
   public cleanup() {
     this.middlewareHelper.clean();
-    // this.scrollable.removeListeners();
     this.reactionsMap.clear();
     animationIntersector.setOverrideIdleGroup(this.animationGroup, false);
     animationIntersector.checkAnimations(true, this.animationGroup, true);
   }
-
-  // private onScroll = () => {
-  //   this.reactionsMap.forEach((players, div) => {
-  //     this.onScrollProcessItem(div, players);
-  //   });
-  // };
 
   private reactionToDocId = (reaction: Reaction) => {
     return getReactionDocId(reaction, (emoticon) => {
@@ -398,7 +369,6 @@ export class ChatReactionsMenu {
 
   private loadReactions = () => {
     const topReactionsPromise = Promise.resolve(this.reactions)
-    // const topReactionsPromise = this.managers.appReactionsManager.getTopReactions()
     .then(this.reactionsToDocIds);
 
     const allRecentReactionsPromise = this.managers.appReactionsManager.getRecentReactions()
@@ -411,7 +381,6 @@ export class ChatReactionsMenu {
       allRecentReactionsPromise,
       topReactionsSlicedPromise
     ]).then(([topDocIds, recentDocIds, topSlicedDocIds]) => {
-      // filter recent reactions and add left top reactions
       recentDocIds = recentDocIds.filter((docId) => !topSlicedDocIds.includes(docId));
       recentDocIds.push(...topDocIds.slice(16));
       return filterUnique(recentDocIds);
@@ -431,8 +400,6 @@ export class ChatReactionsMenu {
       noSearch: this.noSearch,
       managers: this.managers,
       mainSets: this.isTags ? this.loadTags : (this.isEffects ? this.loadEffects : this.loadReactions),
-      // * the recent reactions can be cleared from the picker, as in Web A, iOS and Android; the top
-      // * reactions past the first row stay in their place
       clearRecent: this.isTags || this.isEffects ? undefined : {
         titleLangKey: 'ClearRecentReactionsAlertTitle',
         descriptionLangKey: 'ClearRecentReactionsAlertMessage',
@@ -452,8 +419,6 @@ export class ChatReactionsMenu {
         // * heart can be different, like '❤' and '❤️'
         const reaction: Reaction = emoji.docId ? docIdToReaction(emoji.docId, getStandardEmoticon) : createEmojiReaction(cleanEmoji(emoji.emoji));
 
-        // * snapshot the clicked element (instant flight source) + kick off the
-        // * clean first-frame render that upgrades it
         if(!this.isEffects) {
           stashFlightSource(reaction, emoji.element);
         }
@@ -465,7 +430,6 @@ export class ChatReactionsMenu {
       freeCustomEmoji: this.freeCustomEmoji,
       onReady: () => {
         const element = emoticonsDropdown.getElement();
-        // element.style.setProperty('--width', element.offsetWidth + 'px');
         if(canShrink) {
           const container = element.querySelector<HTMLElement>('.emoticons-categories-container');
           element.style.setProperty('--height', container.offsetHeight + 'px');
@@ -522,8 +486,6 @@ export class ChatReactionsMenu {
       emoticonsDropdown.setTextColor('white');
     }
 
-    // * with the keyboard layer the whole choice takes the focus while it is open, over any trap around the
-    // * strip, and gives it back to where it was as it goes
     const deferred = deferredPromise<Reaction>();
     this.expanded = emoticonsDropdown;
     this.onFinish(deferred);
@@ -568,7 +530,6 @@ export class ChatReactionsMenu {
       warmUpReactionEffect(availableReaction);
     }
 
-    // a native button only with the keyboard layer: it takes the focus on click
     const reactionDiv = Button(REACTION_CLASS_NAME, {
       noRipple: true,
       ariaLabel: reaction._ === 'reactionPaid' ? 'StarsReactionTitle' : 'Reactions',
@@ -673,8 +634,6 @@ export class ChatReactionsMenu {
       let doc = availableReaction?.static_icon, delay = false;
       if(!doc) {
         const result = await this.managers.acknowledged.appEmojiManager.getCustomEmojiDocument((reaction as Reaction.reactionCustomEmoji).document_id);
-        // * a custom emoji reaction fires the effect of its base emoji - warm
-        // * it up so the click plays it instead of the generic fallback
         if(!this.isEffects && reaction._ === 'reactionCustomEmoji') {
           Promise.resolve(result.result).then((doc) => {
             return doc?.stickerEmojiRaw && Promise.resolve(apiManagerProxy.getReaction(doc.stickerEmojiRaw)).then((availableReaction) => {
@@ -739,45 +698,9 @@ export class ChatReactionsMenu {
     scaleContainer.append(appearWrapper);
     selectWrapper && scaleContainer.append(selectWrapper);
     reactionDiv.append(scaleContainer);
-    // this.scrollable.append(reactionDiv);
 
     return Promise.all(loadPromises);
   }
-
-  // private onScrollProcessItem(div: HTMLElement, players: ChatReactionsMenuPlayers) {
-  //   // return;
-
-  //   const scaleContainer = div.firstElementChild as HTMLElement;
-  //   const visibleRect = getVisibleRect(div, this.scrollable.container);
-  //   let transform: string;
-  //   if(!visibleRect) {
-  //     if(!players.appearWrapper.classList.contains('hide') || !players.appear) {
-  //       return;
-  //     }
-
-  //     if(players.select) {
-  //       players.select.stop();
-  //     }
-
-  //     players.appear.stop();
-  //     players.appear.autoplay = true;
-  //     players.appearWrapper.classList.remove('hide');
-  //     players.selectWrapper.classList.add('hide');
-
-  //     transform = '';
-  //   } else if(visibleRect.overflow.left || visibleRect.overflow.right) {
-  //     const diff = Math.abs(visibleRect.rect.left - visibleRect.rect.right);
-  //     const scale = Math.min(diff ** 2 / REACTION_CONTAINER_SIZE ** 2, 1);
-
-  //     transform = 'scale(' + scale + ')';
-  //   } else {
-  //     transform = '';
-  //   }
-
-  //   if(CAN_USE_TRANSFORM) {
-  //     scaleContainer.style.transform = transform;
-  //   }
-  // }
 
   private onMouseMove = (e: MouseEvent) => {
     const reactionDiv = findUpClassName(e.target, REACTION_CLASS_NAME);
@@ -790,7 +713,6 @@ export class ChatReactionsMenu {
       return;
     }
 
-    // do not play select animation when appearing
     if(!players.appear?.paused) {
       return;
     }

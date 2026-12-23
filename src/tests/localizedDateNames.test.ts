@@ -15,8 +15,7 @@ afterEach(() => {
 });
 
 describe('getWeekDays', () => {
-  // The schedule it labels (OpeningHours.getDaysHours) starts on Monday whatever
-  // the timezone, so the labels have to as well.
+  // OpeningHours.getDaysHours expects Monday at index zero in every time zone.
   test.each(ZONES)('starts on Monday in %s', (zone) => {
     process.env.TZ = zone;
     expect(getWeekDays()).toEqual(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']);
@@ -24,8 +23,7 @@ describe('getWeekDays', () => {
 });
 
 describe('getMonths', () => {
-  // The birthday popup saves the month a name stands at here (index + 1), and the
-  // chat names a month by its number from the same list.
+  // The birthday picker saves the month as its index plus one, and the chat uses that number to label it.
   test.each(ZONES)('runs from January to December in %s', (zone) => {
     process.env.TZ = zone;
     expect(getMonths()).toEqual([

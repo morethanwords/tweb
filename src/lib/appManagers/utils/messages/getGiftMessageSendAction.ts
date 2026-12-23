@@ -1,10 +1,6 @@
 import type {Chat, Message, User} from '@layer';
 import {REPLIES_PEER_ID, SERVICE_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 
-/**
- * Whether a gift can be sent to a peer at all, as desktop's `CanSendStarGiftTo`: a person other than
- * me, a bot or one of the service accounts, while Premium can be bought; a channel I do not own
- */
 export function canSendGiftToPeer(peer: User | Chat, myId: PeerId, premiumPurchaseBlocked?: boolean) {
   if(peer?._ === 'user') {
     const peerId = peer.id.toPeerId(false);
@@ -25,17 +21,9 @@ export function canSendGiftToPeer(peer: User | Chat, myId: PeerId, premiumPurcha
     !peer.pFlags.creator;
 }
 
-/**
- * What a gift's service message offers to send in its menu, as desktop's `AddGiftMessageAction` does:
- * "Send Another Gift" under a gift I sent (`'another'`), "Send a Gift" under one I got (`'send'`), or
- * nothing. A giveaway's code or prize came from a channel and is no gift of a person; an upgrade's
- * message is the other way around (the one who upgraded a gift I sent is its receiver); a chat
- * theme made of a gift and an offer to buy one only lead to another gift of mine. Nothing goes to a
- * deleted account or the notifications.
- */
+/** Mirrors desktop's `AddGiftMessageAction`: nothing for a giveaway's code or prize, a chat theme or an offer (they only lead to another gift of mine), a deleted account or the notifications; an upgrade's message is the other way around (the upgrader of a gift I sent is its receiver) */
 export default function getGiftMessageSendAction(options: {
   message: Message.messageService,
-  /** the chat's peer */
   peer: User | Chat,
   myId: PeerId,
   premiumPurchaseBlocked?: boolean

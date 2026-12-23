@@ -1,25 +1,9 @@
 import {expect, Page, test} from '@playwright/test';
 import {openChatList} from './chatList.helpers';
+import {layoutCounter} from './performance.helpers';
 
 /*
- * The unread badge of a chat-list row rolls its count when it changes, as the official apps do:
- * the characters that change slide out and in - up for a count that grows, down for one that
- * shrinks - and the badge widens or narrows with them (`setRollingText`). Only while it moves:
- * a badge that comes in brings its count with it, and once the roll is over the badge holds the
- * plain text again.
- *
- * So do the other unread counters a count can change on in sight - the go-down button of the open
- * chat, the folder tabs above the list - through the very updates that change them.
- *
- * A badge that goes leaves from where it stands, out of the row's flow: the message takes its room as
- * it starts going and comes out from under it, rather than widening in one step once it is gone.
- *
- * The counts are rendered locally only: the row is handed a copy of its dialog with the counters
- * it is meant to show, or the update pipeline a read-history update the server could have sent,
- * marking nothing read; nothing is sent anywhere, and the count the chat had is put back after.
- *
- * It needs a signed-in account, so like the other signed-in specs it runs against an authorized
- * preview, and skips rather than reporting a pass it never made:
+ * Needs a signed-in account. Counts are rendered locally (a patched dialog copy, or a read-history update that marks nothing read) and the chat's own count is put back. Skips without an authorized preview rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm exec playwright test e2e/dialogUnreadCounter.spec.ts
@@ -34,7 +18,6 @@ const READ = {
 
 type Frame = {
   width: number,
-  /** what the badge holds while it stands still - null while its count rolls */
   text: string,
   rows: {text: string, opacity: number, y: number}[]
 };
@@ -61,16 +44,8 @@ function findRows(page: Page, max: number, cutShort?: boolean) {
   }, {max, cutShort});
 }
 
-/** a row of the main list that is in sight */
 async function findRow(page: Page) {
   return (await findRows(page, 1))[0];
-}
-
-/** the layouts the page has run so far - Chrome's count of them */
-async function layoutCounter(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Performance.enable');
-  return async() => (await cdp.send('Performance.getMetrics')).metrics.find((metric) => metric.name === 'LayoutCount').value;
 }
 
 /**
@@ -146,7 +121,6 @@ function renderDialog(page: Page, peerId: number, patch?: Record<string, any>, i
       isBatch
     });
 
-    // * well past the roll, and past the badge settling back to its text
     return new Promise<Frame[]>((resolve) => {
       const tick = () => {
         snapshot();
@@ -158,13 +132,11 @@ function renderDialog(page: Page, peerId: number, patch?: Record<string, any>, i
   }, {peerId, patch, isBatch});
 }
 
-/** the badge never held anything but its plain text */
 function expectStill(frames: Frame[], text: string) {
   expect(frames.length).toBeGreaterThan(0);
   expect(frames.map((frame) => frame.text), 'the count rolled').toEqual(frames.map(() => text));
 }
 
-/** it rolled, and settled on `text` - the plain text, as wide as the roll left it */
 function expectRolled(frames: Frame[], text: string) {
   const rolling = frames.filter((frame) => frame.text === null);
   expect(rolling.length, 'the count did not roll').toBeGreaterThan(0);
@@ -174,7 +146,6 @@ function expectRolled(frames: Frame[], text: string) {
   return rolling;
 }
 
-/** some frame had `leaving` on its way out and `coming` on its way in, each on its own side */
 function hasPassing(frames: Frame[], leaving: string, coming: string, up: boolean) {
   const sign = up ? 1 : -1;
   return frames.some((frame) => {
@@ -204,13 +175,11 @@ test.describe('the unread count of a chat-list row', () => {
   });
 
   test.afterEach(async({page}) => {
-    // * whatever the account really has
     if(peerId) await renderDialog(page, peerId).catch(() => {});
   });
 
   test('rolls to a new count, up as it grows and down as it shrinks', async({page}) => {
     await renderDialog(page, peerId, READ);
-    // * a badge that comes in brings its count with it
     expectStill(await renderDialog(page, peerId, {...READ, unread_count: 9}), '9');
 
     const up = expectRolled(await renderDialog(page, peerId, {...READ, unread_count: 10}), '10');
@@ -224,7 +193,6 @@ test.describe('the unread count of a chat-list row', () => {
     const narrowing = down.map((frame) => frame.width);
     expect(narrowing.every((width, i) => !i || width <= narrowing[i - 1] + 0.5), 'the badge did not narrow steadily').toBe(true);
 
-    // * only the characters that change, and the shortened count of a large one is no exception
     await renderDialog(page, peerId, {...READ, unread_count: 12});
     const one = expectRolled(await renderDialog(page, peerId, {...READ, unread_count: 13}), '13');
     expect(hasPassing(one, '2', '3', true)).toBe(true);
@@ -253,10 +221,8 @@ test.describe('the unread count of a chat-list row', () => {
 
   test('stays put where it should not roll', async({page}) => {
     await renderDialog(page, peerId, {...READ, unread_count: 9});
-    // * the rows rendered in a batch, as the list does when it loads them
     expectStill(await renderDialog(page, peerId, {...READ, unread_count: 10}, true), '10');
 
-    // * the `@` of a single unread mention has a badge cut otherwise, and only swaps with a number
     expectStill(await renderDialog(page, peerId, {...READ, unread_count: 1, unread_mentions_count: 1}), '@');
     const swapped = await renderDialog(page, peerId, {...READ, unread_count: 2, unread_mentions_count: 1});
     expectStill(swapped, '2');
@@ -274,12 +240,10 @@ test.describe('the unread count of a chat-list row', () => {
         dialogElement: w.appDialogsManager.xd.getDialogElement(peerId)
       });
 
-      // * what the list does to every row as it narrows (`AppSidebarLeft.onCollapsedChange`)
       w.appDialogsManager.xd.toggleAvatarUnreadBadges(true, 0);
       const counter = row.querySelector('.dialog-subtitle-badge-unread .animated-counter');
       const result = {
         rolling: !!counter,
-        // * the counter holds every character twice, and the old ones on their way out
         hidden: counter?.getAttribute('aria-hidden'),
         label: row.querySelector('.dialog-subtitle-badge-unread .sr-only')?.textContent,
         avatar: row.querySelector('.avatar-badge')?.textContent
@@ -295,7 +259,6 @@ test.describe('the unread count of a chat-list row', () => {
   });
 
   test('reads no layout while the counts of many rows change at once', async({page}) => {
-    // * the rows in sight, as many as there are of them up to 8
     const peerIds = await findRows(page, 8);
     const setCounts = (count: number) => setUnreadBadges(page, peerIds, {unread: true, count});
     const layouts = await layoutCounter(page);
@@ -306,7 +269,6 @@ test.describe('the unread count of a chat-list row', () => {
 
       const before = await layouts();
       const rolling = await setCounts(10);
-      // * a frame may have rendered the change before the count is read
       expect(await layouts() - before, 'the rolls read the layout as they were set').toBeLessThanOrEqual(2);
       expect(rolling, 'the counts did not roll').toBe(peerIds.length);
     } finally {
@@ -330,7 +292,6 @@ test.describe('the unread count of a chat-list row', () => {
         const frames: {message: number, at: number, scale: number}[] = [];
         const snapshot = () => frames.push({
           message: dialogElement().subtitle.getBoundingClientRect().width,
-          // * where the badge stands, untransformed, and how much of it is left
           at: badge.isConnected ? badge.offsetLeft : null,
           scale: badge.isConnected ? new DOMMatrix(getComputedStyle(badge).transform).a : 0
         });
@@ -367,9 +328,6 @@ test.describe('the unread count of a chat-list row', () => {
     test.skip(peerIds.length < 4, 'too few rows in sight');
     const layouts = await layoutCounter(page);
 
-    // * a folder read at once lets go of the badges of its rows in one task - or of the counts, for
-    // * the mentions left (`withMention`), which come in as they go; the frames after are waited out,
-    // * the one their places are read in among them
     const letGo = async(peerIds: number[], withMention?: boolean) => {
       await setUnreadBadges(page, peerIds, {unread: true, count: 3});
       await page.waitForTimeout(600);
@@ -384,7 +342,6 @@ test.describe('the unread count of a chat-list row', () => {
     };
 
     try {
-      // * once unmeasured: the rows leave what they really show (a pin, a bot's button) on the first
       await letGo(peerIds);
 
       const costs = [];
@@ -407,10 +364,8 @@ test.describe('the unread count of a chat-list row', () => {
 });
 
 type BadgeState = {
-  /** shown, at all */
   shown: boolean,
   rolling: boolean,
-  /** what it says - while it rolls, what it rolls to */
   text: string
 };
 
@@ -469,7 +424,6 @@ test.describe('the unread counters of a chat', () => {
       'animations are off in this client'
     );
 
-    // * a user's chat with nothing unread, and history enough to scroll away from its end
     const peerId = await page.evaluate(async() => {
       const w = window as any;
       for(const row of Array.from(document.querySelectorAll<HTMLElement>('#column-left .chatlist-chat[data-peer-id]'))) {
@@ -490,17 +444,14 @@ test.describe('the unread counters of a chat', () => {
       const chat = (window as any).appImManager.chat;
       return chat?.peerId === peerId && chat.bubbles.scrollable.container.querySelector('.bubble');
     }, peerId);
-    // * away from the end of the chat, where the go-down button shows
     await page.evaluate(() => (window as any).appImManager.chat.bubbles.scrollable.container.scrollTop = 0);
     await expect(page.locator('.chat.active .bubbles-go-down')).toBeVisible();
 
     try {
-      // * the chat getting unread changes how many unread chats the folders it is in hold
       const written = await setUnreadCount(page, peerId, 9);
       const [first, last] = [written[0], written[written.length - 1]];
       expect(last.goDown).toEqual({shown: true, rolling: false, text: '9'});
       expect(last.row).toEqual({shown: true, rolling: false, text: '9'});
-      // * a badge that comes in brings its count with it
       expect(written.some((frame) => frame.goDown.rolling || frame.row.rolling), 'a count rolled in with its badge').toBe(false);
       const rolledTabs = first.tabs.map((tab, i) => tab.shown && last.tabs[i].shown && tab.text !== last.tabs[i].text ? i : -1).filter((i) => i !== -1);
       for(const i of rolledTabs) {
@@ -513,7 +464,6 @@ test.describe('the unread counters of a chat', () => {
       expect(more[more.length - 1].goDown).toEqual({shown: true, rolling: false, text: '10'});
       expect(more[more.length - 1].row).toEqual({shown: true, rolling: false, text: '10'});
     } finally {
-      // * what the chat really had
       await setUnreadCount(page, peerId, 0).catch(() => {});
     }
   });

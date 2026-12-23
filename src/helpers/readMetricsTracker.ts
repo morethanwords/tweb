@@ -1,18 +1,11 @@
 import {InputMessageReadMetric} from '@layer';
 import {randomLong} from './random';
 import clamp from './number/clamp';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 
 /**
  * Port of tdesktop's `HistoryView::ReadMetricsTracker` (history_view_read_metrics_tracker.cpp):
  * collects per-post engagement metrics (`messages.reportReadMetrics`) while channel posts are in
- * the viewport.
- *
- * The DOM layer drives it with a batch each time visibility may have changed — call
- * {@link startBatch}, then {@link push} for every channel post currently overlapping the viewport
- * (with its top/height in the SAME coordinate space as the viewport bounds passed to startBatch),
- * then {@link endBatch}. Between batches an internal timer advances grace periods, accumulates
- * in-view time and enforces the max-duration cap. Finalized metrics are handed to `onFinalize`.
- *
  * Coordinate space is arbitrary but must be consistent within a batch; this port uses client
  * (getBoundingClientRect) pixels.
  */
@@ -27,8 +20,15 @@ export type FinalizedReadMetric = {
   metric: Omit<InputMessageReadMetric.inputMessageReadMetric, '_'>
 };
 
+/** As on iOS, a change of attribution starts a new read even for the same message. */
+export type ReadMetricAttribution = Pick<InputMessageReadMetric.inputMessageReadMetric, 'surface' | 'recommendation_id' | 'recommendation_rank' | 'recommendation_role'>;
+
+export type ReadMetricEntry = {peerId?: PeerId, attribution?: ReadMetricAttribution};
+
 type TrackedItem = {
   peerId: PeerId,
+  msgId: number,
+  attribution?: ReadMetricAttribution,
   viewId: string,
   entryGraceStart: number,
   trackingStarted: number,
@@ -44,16 +44,34 @@ type TrackedItem = {
   exitGraceStart: number
 };
 
+// The activity window is 15 s, so one-second granularity suffices.
+const ACTIVITY_THROTTLE = 1000;
+
+export function createReadMetricsActivity(getTracker: () => ReadMetricsTracker | undefined) {
+  let last = 0;
+  return () => {
+    const now = Date.now();
+    if(now - last < ACTIVITY_THROTTLE) return;
+    last = now;
+    getTracker()?.registerActivity();
+  };
+}
+
+const getKey = (peerId: PeerId, msgId: number, attribution?: ReadMetricAttribution): string => {
+  const key = makeFullMid(peerId, msgId);
+  return attribution ? key + ':' + [attribution.surface, attribution.recommendation_id, attribution.recommendation_rank, attribution.recommendation_role].join(':') : key;
+};
+
 export default class ReadMetricsTracker {
-  private tracked: Map<number, TrackedItem> = new Map();
-  private currentlyVisible: Set<number> = new Set();
+  private tracked: Map<string, TrackedItem> = new Map();
+  private currentlyVisible: Set<string> = new Set();
 
   private batchNow = 0;
   private batchPeerId: PeerId;
   private batchViewportHeight = 0;
   private batchVisibleTop = 0;
   private batchVisibleBottom = 0;
-  private batchVisible: Set<number> = new Set();
+  private batchVisible: Set<string> = new Set();
 
   private lastActivity = 0;
   private appActive = true;
@@ -64,6 +82,7 @@ export default class ReadMetricsTracker {
 
   constructor(private onFinalize: (finalized: FinalizedReadMetric) => void) {}
 
+  // Push every post overlapping the viewport before endBatch. Omitted posts enter the exit grace period.
   public startBatch(peerId: PeerId, visibleTop: number, visibleBottom: number) {
     this.batchNow = Date.now();
     this.sync(this.batchNow);
@@ -74,15 +93,20 @@ export default class ReadMetricsTracker {
     this.batchVisible.clear();
   }
 
-  public push(msgId: number, itemTop: number, itemHeight: number) {
-    this.batchVisible.add(msgId);
+  public push(msgId: number, itemTop: number, itemHeight: number, entry?: ReadMetricEntry) {
+    const peerId = entry?.peerId ?? this.batchPeerId;
+    const attribution = entry?.attribution;
+    const key = getKey(peerId, msgId, attribution);
+    this.batchVisible.add(key);
 
     const clippedTop = Math.max(itemTop, this.batchVisibleTop) - itemTop;
     const clippedBottom = Math.min(itemTop + itemHeight, this.batchVisibleBottom) - itemTop;
 
     const addTracked = () => {
-      this.tracked.set(msgId, {
-        peerId: this.batchPeerId,
+      this.tracked.set(key, {
+        peerId,
+        msgId,
+        attribution,
         viewId: '',
         entryGraceStart: this.batchNow,
         trackingStarted: 0,
@@ -99,7 +123,7 @@ export default class ReadMetricsTracker {
       });
     };
 
-    const tracked = this.tracked.get(msgId);
+    const tracked = this.tracked.get(key);
     if(!tracked) {
       addTracked();
       return;
@@ -107,8 +131,8 @@ export default class ReadMetricsTracker {
 
     if(tracked.exitGracePending) {
       if(this.batchNow - tracked.exitGraceStart >= GRACE_PERIOD) {
-        this.finalize(msgId, tracked);
-        this.tracked.delete(msgId);
+        this.finalize(tracked);
+        this.tracked.delete(key);
         addTracked();
         return;
       }
@@ -125,13 +149,13 @@ export default class ReadMetricsTracker {
   }
 
   public endBatch() {
-    for(const [msgId, tracked] of this.tracked) {
-      if(this.batchVisible.has(msgId)) {
+    for(const [key, tracked] of this.tracked) {
+      if(this.batchVisible.has(key)) {
         continue;
       }
 
       if(tracked.entryGracePending) {
-        this.tracked.delete(msgId);
+        this.tracked.delete(key);
         continue;
       }
 
@@ -181,12 +205,10 @@ export default class ReadMetricsTracker {
     this.refreshPaused(Date.now());
   }
 
-  // Finalizes (and reports, if long enough) every tracked post and stops the timer. Call when the
-  // screen is destroyed or its content (peer) is replaced.
   public finalizeAll() {
     this.sync(Date.now());
-    for(const [msgId, tracked] of this.tracked) {
-      this.finalize(msgId, tracked);
+    for(const [, tracked] of this.tracked) {
+      this.finalize(tracked);
     }
 
     this.tracked.clear();
@@ -207,7 +229,7 @@ export default class ReadMetricsTracker {
   }
 
   private processTransitions(now: number, activeUntil: number) {
-    for(const [msgId, tracked] of this.tracked) {
+    for(const [key, tracked] of this.tracked) {
       if(tracked.entryGracePending && !this.paused && now - tracked.entryGraceStart >= GRACE_PERIOD) {
         tracked.entryGracePending = false;
         tracked.viewId = randomLong();
@@ -216,21 +238,21 @@ export default class ReadMetricsTracker {
       }
 
       if(tracked.exitGracePending && !this.paused && now - tracked.exitGraceStart >= GRACE_PERIOD) {
-        this.finalize(msgId, tracked);
-        this.tracked.delete(msgId);
+        this.finalize(tracked);
+        this.tracked.delete(key);
         continue;
       }
 
       if(tracked.viewId && !tracked.entryGracePending && !tracked.exitGracePending) {
         const deadline = tracked.trackingStarted + MAX_TRACKING_DURATION;
         if(now >= deadline) {
-          if(!this.paused && this.currentlyVisible.has(msgId) && tracked.lastUpdate < deadline) {
+          if(!this.paused && this.currentlyVisible.has(key) && tracked.lastUpdate < deadline) {
             this.addElapsed(tracked, tracked.lastUpdate, deadline, activeUntil);
             tracked.lastUpdate = deadline;
           }
 
-          this.finalize(msgId, tracked);
-          this.tracked.delete(msgId);
+          this.finalize(tracked);
+          this.tracked.delete(key);
           continue;
         }
       }
@@ -238,12 +260,12 @@ export default class ReadMetricsTracker {
   }
 
   private accumulate(now: number, activeUntil: number) {
-    for(const [msgId, tracked] of this.tracked) {
+    for(const [key, tracked] of this.tracked) {
       if(!tracked.viewId || tracked.entryGracePending || tracked.exitGracePending || tracked.lastUpdate <= 0) {
         continue;
       }
 
-      if(this.paused || !this.currentlyVisible.has(msgId)) {
+      if(this.paused || !this.currentlyVisible.has(key)) {
         tracked.lastUpdate = now;
         continue;
       }
@@ -309,14 +331,14 @@ export default class ReadMetricsTracker {
     };
 
     const activityDeadline = this.activeUntil();
-    for(const [msgId, tracked] of this.tracked) {
+    for(const [key, tracked] of this.tracked) {
       if(tracked.entryGracePending && !this.paused) {
         updateNearest(tracked.entryGraceStart + GRACE_PERIOD);
       } else if(tracked.exitGracePending && !this.paused) {
         updateNearest(tracked.exitGraceStart + GRACE_PERIOD);
       } else if(tracked.viewId) {
         updateNearest(tracked.trackingStarted + MAX_TRACKING_DURATION);
-        if(!this.paused && this.currentlyVisible.has(msgId) && activityDeadline > now) {
+        if(!this.paused && this.currentlyVisible.has(key) && activityDeadline > now) {
           updateNearest(activityDeadline);
         }
       }
@@ -354,7 +376,7 @@ export default class ReadMetricsTracker {
     }
   }
 
-  private finalize(msgId: number, tracked: TrackedItem) {
+  private finalize(tracked: TrackedItem) {
     if(!tracked.viewId || tracked.totalInView < MIN_REPORT_THRESHOLD) {
       return;
     }
@@ -369,7 +391,8 @@ export default class ReadMetricsTracker {
     this.onFinalize({
       peerId: tracked.peerId,
       metric: {
-        msg_id: msgId,
+        ...tracked.attribution,
+        msg_id: tracked.msgId,
         view_id: tracked.viewId,
         time_in_view_ms: Math.round(tracked.totalInView),
         active_time_in_view_ms: Math.round(tracked.activeInView),

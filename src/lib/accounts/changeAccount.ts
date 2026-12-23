@@ -1,6 +1,6 @@
 import appNavigationController from '@components/appNavigationController';
 
-import {CURRENT_ACCOUNT_QUERY_PARAM} from '@lib/accounts/constants';
+import {setURLAccount} from '@lib/accounts/constants';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 
 export function changeAccount(
@@ -10,8 +10,7 @@ export function changeAccount(
 ) {
   const url = new URL(location.href);
 
-  if(accountNumber === 1) url.searchParams.delete(CURRENT_ACCOUNT_QUERY_PARAM);
-  else url.searchParams.set(CURRENT_ACCOUNT_QUERY_PARAM, accountNumber + '');
+  setURLAccount(url, accountNumber);
 
   if(!preserveHash) url.hash = '';
 

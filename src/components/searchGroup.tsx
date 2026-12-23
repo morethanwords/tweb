@@ -15,38 +15,26 @@ export type SearchGroupType = 'contacts' | 'globalContacts' | 'messages' | strin
 
 export type SearchGroup = ReturnType<typeof createSearchGroup>;
 
-/**
- * What a group is given for a query while the previous one's results stay on screen: its rows go to a
- * list of their own, out of the document, and take the shown ones' place in one go (`commitSearchGroups`)
- */
 type SearchGroupDraft = {
   list: HTMLElement,
   active: boolean,
   placeholder?: HTMLElement,
   showMoreClassName?: string,
-  /** adds to what the group shows instead of replacing it - the part of a query that came after it was shown */
   merge?: boolean
 };
 
-/** One group's part of a commit, run phase by phase for all of them: every read before any write */
 type SearchGroupCommit = {
   measure: () => void,
   apply: () => void,
   measureApplied: () => void,
   play: () => void,
-  /** what it showed is off screen */
   finished: Promise<void>
 };
 
-/**
- * How long a group takes to go from one query's results to the next one's: a fade and the height it
- * follows, quicker with reduced animations, where a fade stands alone
- */
 export function getSearchTransitionDuration() {
   return liteMode.getAnimationLevel() === 2 ? 250 : 180;
 }
 
-/** Ends the rows a group showed, the dialog elements' own parts with them */
 export function destroySearchRows(rows: Element[]) {
   rows.forEach((row) => {
     const dialogElement = (row as any).dialogElement;
@@ -55,12 +43,6 @@ export function destroySearchRows(rows: Element[]) {
   });
 }
 
-/**
- * Puts what the groups were given aside (`startDraft`) in place of what they show. Done for all of
- * them at once, so the reads of every group come before the writes of any: one layout for the lot.
- * Animated, a group that comes grows in (`fadeOnly`: fades in, when nothing was shown before), one that
- * goes shrinks away, and one that stays crossfades its rows while its height follows them
- */
 export function commitSearchGroups(groups: SearchGroup[], options: {animate: boolean, fadeOnly?: boolean}) {
   const commits = groups.map((group) => group.commitDraft(options)).filter(Boolean);
   commits.forEach((commit) => commit.measure());
@@ -101,10 +83,13 @@ export function createSearchGroup(options: {
   }) => {
     return (
       <span
-        class="cursor-pointer hover-underline"
+        class="cursor-pointer"
+        data-text-link={props.onClick ? '' : undefined}
         onClick={props.onClick}
       >
-        {props.children}
+        {/* its own box: the press's plate goes first in the link, and Solid puts a sole child's next value where
+          the first child is */}
+        <span>{props.children}</span>
       </span>
     );
   };
@@ -139,7 +124,6 @@ export function createSearchGroup(options: {
   let nameEl: HTMLDivElement;
   let placeholder: HTMLElement;
   let draft: SearchGroupDraft;
-  // * ends the transition of the last commit at once, leaving what it was going to
   let finishTransition: () => void;
 
   createRoot((dispose) => {
@@ -217,7 +201,6 @@ export function createSearchGroup(options: {
     const hasRows = newRows.length || (merge && list.childElementCount);
     const oldPlaceholder = placeholder;
     let newPlaceholder = merge ? (hasRows ? undefined : _draft.placeholder || oldPlaceholder) : _draft.placeholder;
-    // * the same notice for this query: it stays as it is, its animation not played again
     if(isSamePlaceholder(oldPlaceholder, newPlaceholder)) {
       newPlaceholder = oldPlaceholder;
     }
@@ -226,14 +209,12 @@ export function createSearchGroup(options: {
 
     const applyRows = () => {
       if(merge) {
-        // * a sponsored row is put first, as it is rendered
         list.prepend(...newRows.filter((row) => (row as HTMLElement).dataset.sponsored));
         list.append(...newRows.filter((row) => !(row as HTMLElement).dataset.sponsored));
       } else {
         list.append(...newRows);
       }
 
-      // * moved from the draft, as the rows leaving are into their list: their highlights are found again
       reapplyTextHighlights(container);
     };
 
@@ -243,7 +224,6 @@ export function createSearchGroup(options: {
       }
 
       placeholder = newPlaceholder;
-      // * what is added can bring a "show more" in, never take it away
       if(!merge || _draft.showMoreClassName) {
         setShowMore(_draft.showMoreClassName);
       }
@@ -251,7 +231,6 @@ export function createSearchGroup(options: {
       setHide(!willShow);
     };
 
-    // * no transition: the new state at once
     if(!animate || !container.isConnected || (!wasShown && !willShow)) {
       return {
         measure: () => {},
@@ -296,7 +275,6 @@ export function createSearchGroup(options: {
       animations.forEach((animation) => animation.cancel());
       animations.length = 0;
       if(!willShow) {
-        // * it shrank away showing what it had: what it has now goes in hidden
         destroySearchRows(oldRows);
         applyRows();
         applyRest();
@@ -316,7 +294,6 @@ export function createSearchGroup(options: {
       }, () => {});
     };
 
-    // * comes: grows in (or fades in, with nothing shown around it before)
     if(!wasShown) {
       return {
         measure: () => {
@@ -339,7 +316,6 @@ export function createSearchGroup(options: {
       };
     }
 
-    // * goes: shrinks away with what it showed, what it has now goes in when it is gone
     if(!willShow) {
       return {
         measure: () => {
@@ -357,7 +333,6 @@ export function createSearchGroup(options: {
       };
     }
 
-    // * stays: the rows crossfade where they stand, the height following them
     return {
       measure: () => {
         fromHeight = container.offsetHeight;
@@ -378,12 +353,10 @@ export function createSearchGroup(options: {
       },
       apply: () => {
         if(oldRows.length) {
-          // * the old rows leave over the new ones, in a list of their own kind for the same look
           leavingRows = list.cloneNode(false) as HTMLElement;
           leavingRows.removeAttribute('id');
           leavingRows.classList.add('search-group-leaving');
           leavingRows.setAttribute('aria-hidden', 'true');
-          // * nor in the tab order: rows of a query that is over
           leavingRows.inert = true;
           // * measured, so physical
           leavingRows.style.top = listRect.top + 'px';
@@ -444,7 +417,6 @@ export function createSearchGroup(options: {
 
   const group = {
     container,
-    /** where the rows go: the draft's list while there is one */
     get list() {
       return draft ? draft.list : list;
     },
@@ -458,11 +430,9 @@ export function createSearchGroup(options: {
     get isDrafting() {
       return !!draft;
     },
-    /** what is on screen, a draft aside */
     get isShown() {
       return !hide();
     },
-    /** whether it is to be on screen once its draft is committed */
     get willShow() {
       if(!draft) {
         return !hide();
@@ -470,12 +440,6 @@ export function createSearchGroup(options: {
 
       return draft.merge ? !hide() || draft.active : draft.active;
     },
-    /**
-     * A look-alike of the group as it is shown, holding its rows - moved, not copied - to be laid over
-     * the tab while it crossfades as a whole. Its notice goes too, unless the draft's is the same one
-     * and stays (`commitDraft`). A custom element of the title (a menu) is left out: one made again
-     * would start over
-     */
     ghost() {
       finishTransition?.();
       const keepPlaceholder = isSamePlaceholder(placeholder, draft?.placeholder);
@@ -558,7 +522,6 @@ export function createSearchGroup(options: {
       if(group.list.childElementCount) {
         group.setActive();
       } else if(draft?.merge) {
-        // * what the group already shows stays
       } else {
         group.clear();
       }
@@ -571,11 +534,6 @@ export function createSearchGroup(options: {
 
       setShowMoreClassName(toggleClassName);
     },
-    /**
-     * From now on the group gets the rows of a new query aside, out of the document, while it goes on
-     * showing what it has until `commitSearchGroups` - from scratch, or to add them to what it shows
-     * (`merge`). A draft under way is dropped
-     */
     startDraft(merge?: boolean) {
       discardDraft();
       const draftList = list.cloneNode(false) as HTMLElement;
@@ -594,20 +552,18 @@ export function createSearchGroup(options: {
   return group;
 }
 
-/** Two notices of nothing found that say the same (`dataset.key`): the one on screen stays for the other */
 function isSamePlaceholder(shown: HTMLElement, next: HTMLElement) {
   return !!shown && !!next && shown !== next && !!next.dataset.key && next.dataset.key === shown.dataset.key;
 }
 
-/** The padding the box of `element` cannot shrink past, which a negative margin takes back while it grows */
 function getVerticalPadding(element: HTMLElement) {
   const style = getComputedStyle(element);
   return parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
 }
 
-/** From nothing to `height`: the margin takes back the padding a box of no height still has */
 function growFromNothingKeyframes(height: number, padding: number): Keyframe[] {
   return [
+    // Zero height still leaves the box's vertical padding in the layout. Offset it with a negative margin at the start of the animation.
     {height: '0px', marginBottom: -padding + 'px', opacity: 0},
     {height: height + 'px', marginBottom: '0px', opacity: 1}
   ];

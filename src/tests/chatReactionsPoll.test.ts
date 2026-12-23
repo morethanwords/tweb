@@ -3,13 +3,6 @@ import {getMiddleware} from '@helpers/middleware';
 import {makeFullMid, FullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
 import '@helpers/peerIdPolyfill';
 
-/**
- * The reactions of a channel's or a supergroup's messages on screen are asked for again every 10 seconds
- * (`messages.getMessagesReactions`). The next round was set off only by a request that answered: one the server
- * refused (a flood wait the client does not wait out, any error of it) stopped the refresh for as long as the chat
- * stayed open.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -32,7 +25,6 @@ function makeHarness(getMessagesReactions: (peerId: PeerId, mids: number[]) => P
     chat: {
       peerId: PEER_ID,
       isChannel: true,
-      // * a service message is asked for as it is (a message by its album's first one)
       getMessage: (fullMid: FullMid) => ({_: 'messageService', peerId: PEER_ID, mid: splitFullMid(fullMid).mid})
     },
     middlewareHelper,

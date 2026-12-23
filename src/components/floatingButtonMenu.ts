@@ -87,7 +87,6 @@ export default function attachFloatingButtonMenu({
 
   triggerEvents.forEach((event) => element.addEventListener(event, listener));
   const hoverTriggered = triggerEvents.includes('mouseenter');
-  // a menu that opens on hover opens on activation too, unless a click already opens it
   const detachActivation = Modes.a11y && hoverTriggered && !triggerEvents.includes('click') ?
     attachClickEvent(element, listener) :
     undefined;

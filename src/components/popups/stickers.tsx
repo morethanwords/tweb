@@ -12,7 +12,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {toastNew} from '@components/toast';
 import createStickersContextMenu from '@helpers/dom/createStickersContextMenu';
 import attachMediaPeekListeners from '@components/mediaPeek';
-import {Document, StickerSet} from '@layer';
+import {Document, MessageEntity, StickerSet} from '@layer';
 import RowTsx from '@components/rowTsx';
 import rootScope from '@lib/rootScope';
 import wrapCustomEmoji from '@components/wrappers/customEmoji';
@@ -20,6 +20,7 @@ import emoticonsDropdown from '@components/emoticonsDropdown';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
+import {MESSAGE_LINK_ENTITY_TYPES} from '@lib/richTextProcessor/filterDisabledEntities';
 import DEBUG from '@config/debug';
 import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import appDownloadManager from '@lib/appDownloadManager';
@@ -35,6 +36,17 @@ import isStickerSetAdded from '@appManagers/utils/stickers/isStickerSetAdded';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 const ANIMATION_GROUP: AnimationItemGroup = 'STICKERS-POPUP';
+
+// * a set's title is its author's plain text: an @mention in it is a link, as tdesktop has it, and nothing else is — an
+// * address in it would open as what is left of it at the line's end, which cuts the title. Emoji are drawn as anywhere
+const STICKER_SET_TITLE_DISABLED_ENTITIES: ReadonlySet<MessageEntity['_']> = new Set(
+  [...MESSAGE_LINK_ENTITY_TYPES, 'messageEntityBotCommand' as const].filter((type) => type !== 'messageEntityMention')
+);
+
+function wrapStickerSetTitle(title: string) {
+  return wrapRichText(title, {disabledEntities: STICKER_SET_TITLE_DISABLED_ENTITIES});
+}
+
 export const STICKERS_POPUP_KIND = Symbol('stickers-popup');
 
 const TEST_LOADING_DELAY = 0;
@@ -42,7 +54,7 @@ const TEST_LOADING_DELAY = 0;
 export default function showStickersPopup(
   stickerSetInput: Parameters<AppStickersManager['getStickerSet']>[0] | Parameters<AppStickersManager['getStickerSet']>[0][],
   isEmojisInitial?: boolean,
-  chatInput: ChatInput = hotReloadGuard.appImManager.chat?.input,
+  chatInput: ChatInput | null = hotReloadGuard.appImManager.chat?.input,
   onClose?: () => void
 ) {
   const [show, setShow] = createSignal(true);
@@ -127,7 +139,7 @@ export default function showStickersPopup(
         const buttonRight = Button('btn-primary btn-color-primary btn-control-small');
         const row = wrapSolidComponent(() => (
           <RowTsx>
-            <RowTsx.Title>{wrapRichText(set.title)}</RowTsx.Title>
+            <RowTsx.Title>{wrapStickerSetTitle(set.title)}</RowTsx.Title>
             <RowTsx.Subtitle>
               {i18n(set.pFlags.emojis ? 'EmojiCount' : 'Stickers', [set.count])}
             </RowTsx.Subtitle>
@@ -153,7 +165,7 @@ export default function showStickersPopup(
     };
 
     const onStickersClick = async(e: MouseEvent) => {
-      if(!chatInput.chat.peerId) return;
+      if(!chatInput?.chat.peerId) return;
 
       const target = findUpClassName(e.target, 'sticker-set-sticker') || findUpClassName(e.target, 'custom-emoji');
       if(!target) return;
@@ -167,7 +179,7 @@ export default function showStickersPopup(
 
       const shouldHide = isEmojis ?
         chatInput.onEmojiSelected(emoji, false) :
-        await hotReloadGuard.appImManager.chat.input.sendMessageWithDocument({document: docId, target});
+        await chatInput.sendMessageWithDocument({document: docId, target});
       if(shouldHide) handle.hide();
     };
 
@@ -194,7 +206,7 @@ export default function showStickersPopup(
 
       const {destroy} = createStickersContextMenu({
         listenTo: scrollableEl,
-        chatInput,
+        getChatInput: () => chatInput,
         isPack: true,
         isEmojis,
         onSend: () => handle.hide()
@@ -270,7 +282,7 @@ export default function showStickersPopup(
       if(!middleware()) return;
 
       const title = rawSets.length === 1 ?
-        wrapRichText(firstSet.set.title) :
+        wrapStickerSetTitle(firstSet.set.title) :
         i18n('Emoji');
 
       updateButton();
@@ -375,8 +387,9 @@ export default function showStickersPopup(
             noRipple
             color={isLoaded() ? (isAdd() ? 'primary' : 'danger') : 'secondary'}
             callback={async() => {
-              await managers.appStickersManager.toggleStickerSets(
-                rawSetsRef.map((set) => set.set)
+              await managers.appStickersManager.setStickerSetsAdded(
+                rawSetsRef.map((set) => set.set),
+                isAdd()
               );
             }}
             disabled={!isLoaded()}

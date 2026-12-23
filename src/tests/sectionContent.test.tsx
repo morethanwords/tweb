@@ -3,18 +3,6 @@ import {createMemo, createRoot} from 'solid-js';
 import Section, {appendSectionContent} from '@components/section';
 import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
 
-/*
- * `<Section/>` is a component, and a component's result is not always the node
- * it renders. The dev server wraps every component in a memo for hot reload
- * (`vite-plugin-solid` turns solid-refresh on only for `command === 'serve'`),
- * so the same expression is a function there and an element in a production
- * build. Imperative code that keeps the value and reaches into it — the chat
- * folder editor builds three sections this way — has to resolve it first.
- *
- * Vitest does not apply that transform, so these tests stand the memo up by
- * hand: that is the shape the dev server produces, and the shape that used to
- * take the folder editor down with `section.querySelector is not a function`.
- */
 describe('a section handed to imperative code', () => {
   test('appends its content element and returns it', () => {
     const section = (<Section name={'InviteLinks'} noDelimiter />) as HTMLElement;
@@ -24,6 +12,7 @@ describe('a section handed to imperative code', () => {
     expect(content.parentElement).toBe(section.querySelector('.sidebar-left-section'));
   });
 
+  // Vitest skips Solid's hot-reload transform, so createMemo stands in for the value the dev server returns.
   test('says what is wrong when it is handed the component result instead of the node', () => {
     createRoot((dispose) => {
       const asDevServerWrapsIt = createMemo(() => (<Section name={'InviteLinks'} noDelimiter />));

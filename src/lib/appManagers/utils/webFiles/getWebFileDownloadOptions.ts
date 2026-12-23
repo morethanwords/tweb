@@ -9,10 +9,5 @@ export default function getWebFileDownloadOptions(location: InputWebFileLocation
     mimeType: 'image/jpeg'
   };
 
-  // if(location._ === 'inputWebFileGeoPointLocation') {
-  //   downloadOptions.size = 512 * 1024;
-  //   downloadOptions.mimeType = 'image/jpeg';
-  // }
-
   return downloadOptions;
 }

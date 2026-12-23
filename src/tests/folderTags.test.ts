@@ -12,7 +12,6 @@ import makeFiltersStorage from '@/tests/helpers/filtersStorage';
 const folder = (id: number, localId: number, color?: number) => makeDialogFilter(id, localId, color === undefined ? undefined : {color});
 
 describe('fitFolderTags', () => {
-  // * a "+N" is 20 wide here, and the tags stand 4 apart
   const fit = (widths: number[], available: number) => fitFolderTags(widths, available, () => 20, 4);
 
   it('puts every tag in when they fit', () => {
@@ -20,12 +19,10 @@ describe('fitFolderTags', () => {
   });
 
   it('counts every tag after the first one that does not fit, even one that would', () => {
-    // 50 leaves 46, 60 does not fit there, and 10 goes into the "+2" all the same
     expect(fit([50, 60, 10], 100)).toEqual({visible: 1, more: 2});
   });
 
   it('gives the last tag that fitted up to a "+N" that does not', () => {
-    // 50 and 40 leave 2, too little for the "+1" - which becomes a "+2" in the place of the 40
     expect(fit([50, 40, 10], 100)).toEqual({visible: 1, more: 2});
   });
 
@@ -41,7 +38,6 @@ describe('fitFolderTags', () => {
 describe('getDialogFolderTags', () => {
   const work = folder(2, 2, 0), news = folder(3, 3, 5), family = folder(4, 4, 1);
   const filters = [work, news, family];
-  // * a chat in Work and Family, but not in News: the folders it is in are its indexes
   const dialog = {_: 'dialog', peerId: 1, index_0: 10, index_2: 10, index_4: 10} as any;
 
   it('tags a chat with every folder it is in, in the folders\' order', () => {
@@ -76,7 +72,6 @@ describe('getSortableDragStep', () => {
   });
 
   it('passes a taller row only half-way past its own height', () => {
-    // the row below is a line taller: 40 is not yet half of it
     expect(getSortableDragStep([72, 82, 72], 0, 40)).toMatchObject({count: 0, passedHeight: 0});
     expect(getSortableDragStep([72, 82, 72], 0, 41)).toMatchObject({count: 1, passedHeight: 82});
   });
@@ -87,13 +82,11 @@ describe('getSortableDragStep', () => {
   });
 
   it('goes up past the rows above', () => {
-    // past the 82 at 41, and not yet past the 72 above it, which takes 82 + 36
     expect(getSortableDragStep([72, 82, 72], 2, -100)).toMatchObject({count: 1, passedHeight: 82});
   });
 });
 
 describe('FiltersStorage folder tags', () => {
-  // * the server: the folders it sends, and the switch it keeps
   const makeStorage = (serverTagsEnabled = false, serverFilters: any[] = []) => {
     const storage = makeFiltersStorage();
     storage.apiManager = {
@@ -136,7 +129,6 @@ describe('FiltersStorage folder tags', () => {
     await storage.toggleDialogFilterTags(true);
 
     expect(storage.apiManager.invokeApi).toHaveBeenCalledWith('messages.toggleDialogFilterTags', {enabled: true});
-    // * the second one changes nothing, and the state is not written for it
     expect(tagsPushes(storage)).toEqual([true]);
   });
 
@@ -147,13 +139,11 @@ describe('FiltersStorage folder tags', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(storage.apiManager.invokeApiSingle).toHaveBeenCalledWith('messages.getDialogFilters');
-    // * and what they say about the switch is what was just set
     expect(tagsEnabled(storage)).toBe(true);
   });
 
   it('asks the server whether the tags are on once a session, whatever the state says', async() => {
     const storage = makeStorage(true);
-    // * a state from before the switch was thrown on another device
     (storage as any).tagsEnabled = false;
     (storage as any).stateLoaded = Promise.resolve();
 
@@ -167,7 +157,6 @@ describe('FiltersStorage folder tags', () => {
   });
 
   it('takes the folders the server has once a session, over the ones the state kept', async() => {
-    // * on another device, while this one was closed: folder 2 renamed, folder 3 removed, folder 4 made
     const storage = makeStorage(false, [
       {...folder(4, undefined), title: {_: 'textWithEntities', text: 'Made', entities: []}},
       {...folder(2, undefined), title: {_: 'textWithEntities', text: 'Renamed', entities: []}}
@@ -177,7 +166,6 @@ describe('FiltersStorage folder tags', () => {
 
     storage.syncDialogFilters();
     await pause(0);
-    // * nothing is asked before the state's folders are in place, for them not to go over the server's
     expect(storage.apiManager.invokeApiSingle).not.toHaveBeenCalled();
 
     [folder(2, undefined), folder(3, undefined)].forEach((filter) => storage.saveDialogFilter(filter, false, true));
@@ -191,19 +179,16 @@ describe('FiltersStorage folder tags', () => {
     expect((storage as any).rootScope.dispatchEvent).toHaveBeenCalledWith('filter_order', [0, 1, 4, 2]);
   });
 
-  // * the folders a state keeps, put in place as after() does: the real ones with them
   const loadState = (storage: ReturnType<typeof makeStorage>, filters: MyDialogFilter[]) => {
     (storage as any).prependFilters(filters).forEach((filter: MyDialogFilter) => storage.saveDialogFilter(filter, false, true));
     (storage as any).stateLoaded = Promise.resolve();
   };
 
-  // * the folder events the storage has told the screen
   const folderEvents = (storage: ReturnType<typeof makeStorage>) => (storage as any).rootScope.dispatchEvent.mock.calls
   .map(([event]: [string]) => event)
   .filter((event: string) => event.startsWith('filter_'));
 
   it('starts with the folders kept when the server refuses them, and takes its own when asked again', async() => {
-    // * an account whose state keeps no folders of its own: the chat list asks the server for them as it starts
     const storage = makeStorage(false, [folder(2, undefined)]);
     loadState(storage, []);
     storage.apiManager.invokeApiSingle.mockRejectedValueOnce(new Error('INTERNAL'));
@@ -212,7 +197,6 @@ describe('FiltersStorage folder tags', () => {
     expect(filters.map((filter) => filter.id)).toEqual([0, 1]);
     expect(folderEvents(storage)).toEqual([]);
 
-    // * the sync the chat list starts once it is up asks again
     storage.syncDialogFilters();
     await pause(0);
     expect(storage.apiManager.invokeApiSingle).toHaveBeenCalledTimes(2);
@@ -221,7 +205,6 @@ describe('FiltersStorage folder tags', () => {
   });
 
   it('does not take the folders kept for the server\'s when they are asked for after the start', async() => {
-    // * a folder made now would take the id of one the server has
     const storage = makeStorage(false, [folder(2, undefined)]);
     loadState(storage, []);
     storage.apiManager.invokeApiSingle.mockRejectedValueOnce(new Error('INTERNAL'));
@@ -240,12 +223,8 @@ describe('FiltersStorage folder tags', () => {
     expect(folderEvents(storage)).toEqual([]);
   });
 
-  // * folder 2 as the server has it, by its title
   const titled = (text: string) => makeDialogFilter(2, undefined, {title: {_: 'textWithEntities', text, entities: []}});
 
-  // * a start whose state kept folder 2, with the server's answers to the sync and an edit's held back until a test
-  // * gives them - `answer(n, title)` answers the n-th time the folders were asked for, with folder 2 so titled (and
-  // * the folders `more` after it), and `fail(n)` fails it
   const holdSync = () => {
     const storage = makeStorage();
     loadState(storage, [folder(2, undefined)]);
@@ -267,7 +246,6 @@ describe('FiltersStorage folder tags', () => {
   };
 
   it('tells the screen nothing on a start whose folder pins chats, which the kept one includes as well', async() => {
-    // * as the server lists it: the pinned chat in pinned_peers only
     const pinning = () => makeDialogFilter(2, undefined, {pinned_peers: [inputPeerUser(5)], include_peers: [inputPeerUser(6)]});
     const storage = makeStorage(false, [pinning()]);
     loadState(storage, [pinning()]);
@@ -355,7 +333,6 @@ describe('FiltersStorage folder tags', () => {
 
     storage.syncDialogFilters();
     await pause(0);
-    // * a shared folder joined meanwhile, as joinChatlistInvite hands it over
     (storage as any).onUpdateDialogFilter({_: 'updateDialogFilter', id: 9, filter: folder(9, undefined)});
     answer(0, 'Folder 2');
     await pause(0);
@@ -375,7 +352,6 @@ describe('FiltersStorage folder tags', () => {
     storage.syncDialogFilters();
     await pause(0);
     await storage.exportChatlistInvite(shared);
-    // * the server's folders from before it was shared
     answer(0, 'Folder 2');
     await pause(0);
     expect(storage.getFilter(2)._).toBe('dialogFilterChatlist');
@@ -388,7 +364,6 @@ describe('FiltersStorage folder tags', () => {
     storage.syncDialogFilters();
     await pause(0);
     (storage as any).onUpdateDialogFilter({_: 'updateDialogFilter', id: 2});
-    // * the server's folders from before it was removed
     answer(0, 'Folder 2');
     await pause(0);
     expect(storage.getFilter(2)).toBeUndefined();
@@ -400,7 +375,6 @@ describe('FiltersStorage folder tags', () => {
 
     storage.syncDialogFilters();
     await pause(0);
-    // * folder 7 was made elsewhere while this client was closed, and is removed now
     (storage as any).onUpdateDialogFilter({_: 'updateDialogFilter', id: 7});
     answer(0, 'Folder 2', {}, [folder(7, undefined)]);
     await pause(0);
@@ -417,7 +391,6 @@ describe('FiltersStorage folder tags', () => {
     answer(0, 'Before the change');
     await pause(0);
     expect(storage.getFilter(2).title.text).toBe('Folder 2');
-    // * the reload the word asks for, and the sync's again
     expect(storage.apiManager.invokeApiSingle).toHaveBeenCalledTimes(3);
   });
 
@@ -430,7 +403,6 @@ describe('FiltersStorage folder tags', () => {
     const toggling = storage.toggleDialogFilterTags(false);
     edit.resolve(true);
     await toggling;
-    // * the server's folders from before the switch
     answer(0, 'Folder 2', {tags_enabled: true});
     await pause(0);
     expect(tagsEnabled(storage)).toBe(false);
@@ -458,7 +430,6 @@ describe('FiltersStorage folder tags', () => {
   });
 
   it('asks for the folders again when an order names one it does not have, instead of throwing', async() => {
-    // * folder 4 was made elsewhere and its updateDialogFilter missed; the server has it
     const storage = makeStorage(false, [folder(4, undefined), folder(2, undefined)]);
     (storage as any).prependFilters([folder(2, undefined)]).forEach((filter: any) => storage.saveDialogFilter(filter, false, true));
 

@@ -41,7 +41,7 @@ async function compile(url: string): Promise<WebAssembly.Module> {
   }
 }
 
-async function boot(sandboxBundle: string, kind: SuspendKind, shared?: Extract<EngineToPage, { type: 'shared' }>) {
+async function boot(kind: SuspendKind, shared?: Extract<EngineToPage, { type: 'shared' }>) {
   const t0 = performance.now();
   // another engine's: its module is the one compiled for this engine's kind, its snapshot taken on it
   if (shared && shared.kind === kind) {
@@ -50,13 +50,15 @@ async function boot(sandboxBundle: string, kind: SuspendKind, shared?: Extract<E
     return { module, snapshot, kind: shared.kind as SuspendKind };
   }
   const module = await compile(kind === 'jspi' ? wasmUrl : asyncifyWasmUrl);
-  const snapshot = await takeSnapshot(module, sandboxBundle);
+  // tweb: the worker imports the bundle itself, and only to make a snapshot (an engine sharing another's needs none)
+  const snapshot = await takeSnapshot(module, (await import('virtual:sandbox-bundle')).default);
   toPage({ type: 'ready', kind, bootMs: Math.round(performance.now() - t0) });
   return { module, snapshot, kind };
 }
 
 function start(id: number, html: string, config: Extract<PageToEngine, { type: 'start' }>['config']) {
-  const validator = new Validator((kind, detail) => toHost({ type: 'diag', kind, detail }), { colorScheme: config.theme, scope: 'shadow' });
+  // tweb: with the client's reduced motion (Web A 4.3)
+  const validator = new Validator((kind, detail) => toHost({ type: 'diag', kind, detail }), { colorScheme: config.theme, scope: 'shadow', reducedMotion: config.reducedMotion === true });
   validator.setPolicy(resolvePolicy(config.policy));
   const render = (msg: HostToRenderer) => toPage({ type: 'render', id, msg });
   const toHost = (msg: WorkerToHost) => toPage({ type: 'host', id, msg, nodes: validator.nodeCount });
@@ -74,6 +76,8 @@ function start(id: number, html: string, config: Extract<PageToEngine, { type: '
       case 'pd': render({ type: 'preventDefault', keys: validator.validatePreventDefault(msg.keys) }); return;
       case 'anim': {
         const anims = validator.validateAnim(msg.anims);
+        // tweb: the images of a script's keyframes count as the document's (validator.ts holdImages)
+        if (validator.stopped) return widget.glue.kill(validator.stopped);
         const now = finiteNumber(msg.now);
         if (anims.length && now !== undefined) render({ type: 'anim', now, anims });
         return;
@@ -131,7 +135,7 @@ function onMessage(e: MessageEvent<PageToEngine>) {
   switch (msg.type) {
     case 'boot':
       clockOffset = msg.timeOrigin - performance.timeOrigin;
-      engine ??= boot(msg.sandboxBundle, suspendKind(msg.suspend), msg.shared);
+      engine ??= boot(suspendKind(msg.suspend), msg.shared);
       engine.catch((err) => toPage({ type: 'failed', error: (err as Error).message }));
       return;
     case 'share':
@@ -156,7 +160,16 @@ function onMessage(e: MessageEvent<PageToEngine>) {
       if (input.type === 'theme') {
         // the host owns the theme: stylesheets are sanitized again against the scheme
         const ops = widget.validator.setTheme(input.theme);
+        // tweb: a sheet's other branch may pass a counted cap (its images)
+        if (widget.validator.stopped) return widget.glue.kill(widget.validator.stopped);
         if (ops.length) toPage({ type: 'render', id: msg.id, msg: { type: 'ops', ops } });
+      } else if (input.type === 'reducedMotion') {
+        // tweb (Web A 4.3): so is reduced motion; the host's `theme` that follows tells the widget's media lists
+        const ops = widget.validator.setReducedMotion(input.reduced === true);
+        // tweb: so may the sheets sanitized again for reduced motion
+        if (widget.validator.stopped) return widget.glue.kill(widget.validator.stopped);
+        if (ops.length) toPage({ type: 'render', id: msg.id, msg: { type: 'ops', ops } });
+        return;
       }
       widget.glue.receive(input.type === 'frame' ? { type: 'frame', time: input.time + clockOffset } : input);
     }

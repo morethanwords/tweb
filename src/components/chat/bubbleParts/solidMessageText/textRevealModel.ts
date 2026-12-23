@@ -26,12 +26,7 @@ export type TextRevealState = {
   caughtUp: boolean
 };
 
-/**
- * State-only streaming reveal model. It deliberately knows nothing about the
- * DOM or scrolling, which lets a bubble-level viewport coordinator own layout
- * anchoring. Incoming revisions are monotonic: a late older revision is
- * ignored, while a rewrite clamps the reveal cursor to the grapheme LCP.
- */
+/** State-only: knows nothing of the DOM or scrolling. Revisions are monotonic: a late older one is ignored, a rewrite clamps the reveal cursor to the grapheme LCP */
 export class TextRevealModel {
   private graphemes: string[] = [];
   private text = '';
@@ -62,17 +57,13 @@ export class TextRevealModel {
     }, details.changedFrom);
   }
 
-  /**
-   * Updates from an already-segmented sequence. Rich text uses this so
-   * graphemes cannot merge across independently rendered leaf boundaries.
-   */
+  /** Updates from an already-segmented sequence: graphemes cannot merge across independently rendered leaf boundaries */
   public updateGraphemes(snapshot: TextRevealGraphemeSnapshot): TextRevealState {
     if(snapshot.sourceRevision < this.state.sourceRevision) return this.state;
     this.text = '';
     return this.applyGraphemes(snapshot);
   }
 
-  /** Count-only path for rich leaves that own and distribute their graphemes. */
   public updateCounts(snapshot: TextRevealCountSnapshot): TextRevealState {
     if(snapshot.sourceRevision < this.state.sourceRevision) return this.state;
     this.text = '';

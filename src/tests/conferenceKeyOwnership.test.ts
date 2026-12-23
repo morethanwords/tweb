@@ -1,11 +1,3 @@
-/*
- * The conference signing key is generated inside the encrypt worker; the main
- * thread only ever handles the public key. These tests pin the controller's
- * side of that contract: every worker RPC the create / join paths issue is
- * seedless, and the public key advertised to the server is the one the worker
- * returned from `createKey`.
- */
-
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const hostMocks = vi.hoisted(() => ({

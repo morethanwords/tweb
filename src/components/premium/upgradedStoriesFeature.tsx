@@ -6,7 +6,6 @@ import {PremiumPromoFeature} from '@components/premium/featuresConfig';
 import RowTsx from '@components/rowTsx';
 import {i18n, LangPackKey} from '@lib/langPack';
 
-/** The avatar with a story ring + the slide's title, above the scrolling list. */
 export function UpgradedStoriesHeader(props: {
   premiumPromo: HelpPremiumPromo,
   middleware: Middleware,
@@ -28,7 +27,6 @@ export function UpgradedStoriesHeader(props: {
   );
 }
 
-/** What upgraded stories give you, one icon-title-subtitle row each. */
 export default function UpgradedStoriesList(props: {
   features: PremiumPromoFeature['content']
 }) {

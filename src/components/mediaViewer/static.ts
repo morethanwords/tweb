@@ -91,7 +91,7 @@ export default class AppMediaViewerStatic extends AppMediaViewerBase<never, 'for
   };
 
   onDownloadClick = wrapAsyncClickHandler(async() => {
-    await appDownloadManager.downloadToDisc({media: this.target.media, queueId: hotReloadGuard.appImManager.chat.bubbles.lazyLoadQueue.queueId});
+    await appDownloadManager.downloadToDisc({media: this.target.media, queueId: this.getDownloadQueueId()});
   });
 
   public openMedia({allTargets, index, ...rest}: OpenMediaArgs) {

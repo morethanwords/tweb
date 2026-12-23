@@ -28,10 +28,7 @@ import type {
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export type RichButtonPopupOptions = {
-  // the button being edited; a new one is made when absent
   button?: ChatInputRichButton,
-  // offer to put a new button on a line of its own (`pageBlockButtonRow`) — desktop's
-  // "Separate Line Button"; `separateLine` is where the switch starts
   canChooseLine?: boolean,
   separateLine?: boolean
 };
@@ -59,10 +56,6 @@ const COLOR_ROWS: [ChatInputRichButtonColor | '', LangPackKey][][] = [
   ]
 ];
 
-/**
- * The user a mention button opens, drawn as the picker drew them — avatar, name, status — and
- * pressed to choose another.
- */
 function MentionedUser(props: {userId: UserId, onClick: () => void}) {
   const list = hotReloadGuard.appDialogsManager.createChatList();
 
@@ -77,11 +70,9 @@ function MentionedUser(props: {userId: UserId, onClick: () => void}) {
       container: list,
       rippleEnabled: true,
       avatarSize: 'abitbigger',
-      // the button opens this person's profile, even when it is one's own
       meAsSaved: false,
       wrapOptions: {middleware}
     });
-    // a row of a list elsewhere, a link with nowhere to go here: a button that picks another user
     ensureButtonSemantics(dom.listEl);
     attachClickEvent(dom.listEl, props.onClick);
     void rootScope.managers.appUsersManager.getUser(props.userId).then((user) => {
@@ -92,10 +83,6 @@ function MentionedUser(props: {userId: UserId, onClick: () => void}) {
   return list;
 }
 
-/**
- * Makes or edits a button of layer 229 in the composer: its text, what it does and how it looks,
- * the way desktop's "Add Button" box does. Rejects when dismissed.
- */
 export default function showRichButtonPopup(
   options: RichButtonPopupOptions = {}
 ): Promise<RichButtonPopupResult> {
@@ -131,7 +118,6 @@ export default function showRichButtonPopup(
       const urlInput = urlInputField.input as HTMLInputElement;
       urlInput.autocapitalize = 'none';
       urlInput.spellcheck = false;
-      // * a URL reads left to right in any language
       urlInput.dir = 'ltr';
       if(button?.text) textInputField.setValueSilently(button.text);
       if(button?.url) urlInputField.setValueSilently(button.url);
@@ -153,10 +139,8 @@ export default function showRichButtonPopup(
         }
       };
 
-      // `fallback` is the action to go back to when the picker is closed without a user
       const chooseUser = async(fallback?: ChatInputRichButtonAction) => {
         try {
-          // one's contacts, as desktop offers them: not oneself, a bot or Telegram's service account
           const peerId = await showPickUser2Popup({
             peerType: ['contacts'],
             filterPeerTypeBy: ['isRegularUser'],
@@ -193,8 +177,6 @@ export default function showRichButtonPopup(
           });
         });
 
-        // sections without names: what each holds speaks for itself, and the groups are named for
-        // assistive tech instead
         return (
           <>
             <Section noDelimiter>

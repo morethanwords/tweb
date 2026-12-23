@@ -14,6 +14,7 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import styles from '@components/popups/memberTagInfo.module.scss';
+import InfoSheet from '@components/popups/infoSheet';
 
 const TITLES: {[role in MemberTagRole]: LangPackKey} = {
   member: 'MemberTag.Info.TitleMember',
@@ -35,20 +36,14 @@ const PREVIEWS: {[role in MemberTagRole]: LangPackKey} = {
 
 export type MemberTagInfoPopupOptions = {
   chatId: ChatId,
-  // * whose tag was clicked, the tag, and the colour it wore
   peerId: PeerId,
   rank: string,
   role: MemberTagRole
 };
 
-/**
- * What a tag is (desktop's TagInfoBox): whose it is and in which group, a member's tag beside an
- * admin's (or the owner's), and — when I may set mine — a button that does
- */
 export default async function showMemberTagInfoPopup(options: MemberTagInfoPopupOptions) {
   const {chatId, peerId, rank, role} = options;
   const chatPeerId = chatId.toPeerId(true);
-  // * the account it is asked on: it does not open once the tab is on another
   const managers = bindManagersToSession(rootScope.managers);
 
   const chat = apiManagerProxy.getChat(chatId);
@@ -70,69 +65,66 @@ export default async function showMemberTagInfoPopup(options: MemberTagInfoPopup
     };
 
     return (
-      <PopupElement class={styles.popup} managers={managers} show={show()} closable old>
-        <PopupElement.Header floating>
-          <PopupElement.CloseButton />
-        </PopupElement.Header>
-        <PopupElement.Body class={styles.body}>
-          <MediaHeader marginTop>
-            <MediaHeader.Sticker
-              size={80}
-              element={(
-                <div class={classNames(styles.logo, role !== 'member' && 'member-tag-' + role)}>
-                  <IconTsx icon="tag" />
-                </div>
-              )}
-            />
-            <MediaHeader.Title>
-              <I18nTsx key={TITLES[role]} />
-            </MediaHeader.Title>
-            <MediaHeader.Subtitle>
-              <I18nTsx
-                key={TEXTS[role]}
-                args={[
-                  tag,
-                  <PeerTitleTsx peerId={peerId} onlyFirstName />,
-                  <PeerTitleTsx peerId={chatPeerId} />
-                ]}
-              />
-            </MediaHeader.Subtitle>
-          </MediaHeader>
-          <div class={styles.previews} aria-hidden="true">
-            <MemberTagPreview
-              class={styles.preview}
-              chatPeerId={chatPeerId}
-              peerId={peerId}
-              rank={I18n.format(PREVIEWS.member, true)}
-              role="member"
-              cropped
-            />
-            <MemberTagPreview
-              class={styles.preview}
-              chatPeerId={chatPeerId}
-              peerId={peerId}
-              rank={I18n.format(PREVIEWS[sideRole], true)}
-              role={sideRole}
-              cropped
-            />
-          </div>
-        </PopupElement.Body>
-        <PopupElement.Footer class={styles.footer}>
-          {canEditMine ? (
-            <PopupElement.FooterButton
-              langKey={myRank ? 'MemberTag.Info.EditMine' : 'MemberTag.Info.AddMine'}
-              callback={editMine}
-            />
-          ) : (
-            <>
-              <div class={styles.adminsOnly}>
-                <I18nTsx key="MemberTag.Info.AdminsOnly" />
+      <InfoSheet
+        managers={managers}
+        show={show()}
+        footerClass={styles.footer}
+        footer={canEditMine ? (
+          <PopupElement.FooterButton
+            langKey={myRank ? 'MemberTag.Info.EditMine' : 'MemberTag.Info.AddMine'}
+            callback={editMine}
+          />
+        ) : (
+          <>
+            <div class={styles.adminsOnly}>
+              <I18nTsx key="MemberTag.Info.AdminsOnly" />
+            </div>
+            <PopupElement.FooterButton langKey="MemberTag.Info.Understood" />
+          </>
+        )}
+      >
+        <MediaHeader marginTop>
+          <MediaHeader.Sticker
+            size={80}
+            element={(
+              <div class={classNames(styles.logo, role !== 'member' && 'member-tag-' + role)}>
+                <IconTsx icon="tag" />
               </div>
-              <PopupElement.FooterButton langKey="MemberTag.Info.Understood" />
-            </>
-          )}
-        </PopupElement.Footer>
-      </PopupElement>
+            )}
+          />
+          <MediaHeader.Title>
+            <I18nTsx key={TITLES[role]} />
+          </MediaHeader.Title>
+          <MediaHeader.Subtitle>
+            <I18nTsx
+              key={TEXTS[role]}
+              args={[
+                tag,
+                <PeerTitleTsx peerId={peerId} onlyFirstName />,
+                <PeerTitleTsx peerId={chatPeerId} />
+              ]}
+            />
+          </MediaHeader.Subtitle>
+        </MediaHeader>
+        <div class={styles.previews} aria-hidden="true">
+          <MemberTagPreview
+            class={styles.preview}
+            chatPeerId={chatPeerId}
+            peerId={peerId}
+            rank={I18n.format(PREVIEWS.member, true)}
+            role="member"
+            cropped
+          />
+          <MemberTagPreview
+            class={styles.preview}
+            chatPeerId={chatPeerId}
+            peerId={peerId}
+            rank={I18n.format(PREVIEWS[sideRole], true)}
+            role={sideRole}
+            cropped
+          />
+        </div>
+      </InfoSheet>
     );
   });
 }

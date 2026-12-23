@@ -69,8 +69,6 @@ function changeVersion(langVersion) {
   child.stdout.on('data', (chunk) => {
     console.log(chunk.toString());
   });
-
-  // * why a version was refused
   child.stderr.pipe(process.stderr);
 
   return new Promise((resolve, reject) => {
@@ -184,16 +182,6 @@ function compressFolder(folderPath) {
   return compressedArchive;
 }
 
-/* exec(`npm run change-version ${version}${changelog ? ' ' + changelog : ''}; npm run build`, (err, stdout, stderr) => {
-  if(err) {
-    return;
-  }
-
-  // the *entire* stdout and stderr (buffered)
-  console.log(`stdout: ${stdout}`);
-  console.log(`stderr: ${stderr}`);
-}); */
-
 if(process.argv[3]) {
   console.error('A version\'s changelog is the "### Unreleased" section of CHANGELOG.md and CHANGELOG_ru.md, not an argument');
   process.exit(1);
@@ -214,7 +202,6 @@ formatLang()
     console.log(chunk.toString());
   });
 
-  // * as it comes: a build waiting for its turn in the test queue says so on stderr
   child.stderr.pipe(process.stderr);
 
   child.on('close', (code) => {

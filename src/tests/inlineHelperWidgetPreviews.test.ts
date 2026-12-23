@@ -1,3 +1,4 @@
+import '@helpers/peerIdPolyfill';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 vi.mock('@lib/apiManagerProxy', () => ({default: new Proxy({}, {get: () => (): undefined => undefined})}));
@@ -11,15 +12,10 @@ vi.mock('@lib/widgetSandbox/runtime', async(importOriginal) => ({
   isWidgetSandboxSupported: () => true
 }));
 
-/**
- * The widget previews of an inline bot's results go with the set they are of: as the helper hides (another helper's
- * suggestions taking its place), or shows the next set.
- */
 describe('the inline helper\'s widget previews', () => {
   let InlineHelper: typeof import('@components/chat/inlineHelper').default;
   let AutocompleteHelper: typeof import('@components/chat/autocompleteHelper').default;
   let AutocompleteHelperController: typeof import('@components/chat/autocompleteHelperController').default;
-  // * the previews alive: each registers its playback with the chat's animations, and takes it back as it goes
   const previews = {mounted: 0, disposed: 0};
 
   beforeAll(async() => {
@@ -65,7 +61,6 @@ describe('the inline helper\'s widget previews', () => {
     return {controller, helper, other};
   };
 
-  // * the previews load their code first
   const settle = async(mounted: number) => {
     for(let i = 0; i < 200 && previews.mounted < mounted; i++) await new Promise((resolve) => setTimeout(resolve, 10));
   };
@@ -83,7 +78,6 @@ describe('the inline helper\'s widget previews', () => {
     expect(previews.mounted).toBe(2);
     expect(previews.disposed).toBe(0);
 
-    // * an emoji's suggestions now: the inline helper hides
     controller.hideOtherHelpers(new Set([other]));
     expect(previews.disposed).toBe(2);
   });
@@ -96,5 +90,87 @@ describe('the inline helper\'s widget previews', () => {
     await settle(4);
     expect(previews.mounted).toBe(4);
     expect(previews.disposed).toBe(2);
+  });
+});
+
+describe('an inline result picked while dictating', () => {
+  let InlineHelper: typeof import('@components/chat/inlineHelper').default;
+  let AutocompleteHelperController: typeof import('@components/chat/autocompleteHelperController').default;
+  beforeAll(async() => {
+    stubBrowserGlobals();
+    InlineHelper = (await import('@components/chat/inlineHelper')).default;
+    AutocompleteHelperController = (await import('@components/chat/autocompleteHelperController')).default;
+  }, 60_000);
+
+  it('in Scheduled Messages: it is scheduled, and its query and reply leave the composer', () => {
+    let turn = 1;
+    let running = true;
+    const input = {
+      isEphemeralComposerMode: () => false,
+      getDictationTurn: () => turn,
+      isDictationNewerThan: (sent: number) => sent !== undefined && sent !== turn,
+      stopDictationForHandOff: vi.fn(() => {
+        if(!running) return;
+        running = false;
+        ++turn;
+      }),
+      handOffForQuickSend: () => {
+        input.stopDictationForHandOff();
+        return true;
+      },
+      getReadyToSend: (send: () => void) => {
+        input.stopDictationForHandOff();
+        send();
+        return true;
+      },
+      whenSendingConfirmed: (send: () => void) => send(),
+      onMessageSent: vi.fn(),
+      expectOwnDraftClears: vi.fn()
+    };
+    const sendInlineResult = vi.fn(() => {
+      expect(input.expectOwnDraftClears).toHaveBeenCalledWith(1);
+    });
+    const appendTo = document.createElement('div');
+    document.body.append(appendTo);
+    const chat = {input, getMessageSendingParams: () => ({peerId: 10})};
+    const helper = new InlineHelper(appendTo, new AutocompleteHelperController(), chat as any, {appInlineBotsManager: {sendInlineResult}} as any);
+    const list = (helper as any).list = document.createElement('div');
+    Object.assign(list.dataset, {peerId: '10', botId: '7', queryId: '1'});
+    const target = document.createElement('div');
+    target.dataset.resultId = 'a';
+
+    (helper as any).onSelect(target);
+    expect(sendInlineResult).toHaveBeenCalledWith(10, '7', expect.anything(), expect.objectContaining({clearDraft: true}));
+    expect(input.onMessageSent).toHaveBeenCalledWith(true, true, false, turn, false);
+    expect(input.isDictationNewerThan(input.onMessageSent.mock.lastCall[3])).toBe(false);
+    expect(input.expectOwnDraftClears).toHaveBeenCalledOnce();
+    document.body.replaceChildren();
+  });
+
+  it('while the dictation finishes (its last words coming), the result waits: nothing is stopped or sent', () => {
+    const stopDictationForHandOff = vi.fn();
+    const getReadyToSend = vi.fn();
+    const input = {
+      isEphemeralComposerMode: () => false,
+      getDictationTurn: () => 1,
+      stopDictationForHandOff,
+      handOffForQuickSend: () => false,
+      getReadyToSend
+    };
+    const sendInlineResult = vi.fn();
+    const appendTo = document.createElement('div');
+    document.body.append(appendTo);
+    const chat = {input, getMessageSendingParams: () => ({peerId: 10})};
+    const helper = new InlineHelper(appendTo, new AutocompleteHelperController(), chat as any, {appInlineBotsManager: {sendInlineResult}} as any);
+    const list = (helper as any).list = document.createElement('div');
+    Object.assign(list.dataset, {peerId: '10', botId: '7', queryId: '1'});
+    const target = document.createElement('div');
+    target.dataset.resultId = 'a';
+
+    expect((helper as any).onSelect(target)).toBe(false);
+    expect(stopDictationForHandOff).not.toHaveBeenCalled();
+    expect(getReadyToSend).not.toHaveBeenCalled();
+    expect(sendInlineResult).not.toHaveBeenCalled();
+    document.body.replaceChildren();
   });
 });

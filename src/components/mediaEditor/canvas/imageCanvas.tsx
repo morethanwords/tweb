@@ -1,30 +1,25 @@
-import {adjustmentsConfig, AdjustmentsConfig} from '@components/mediaEditor/adjustments';
 import initVideoPlayback from '@components/mediaEditor/canvas/initVideoPlayback';
 import {useMediaEditorContext} from '@components/mediaEditor/context';
-import {cleanupWebGl, snapToAvailableQuality, snapToViewport} from '@components/mediaEditor/utils';
+import {cleanupWebGl, getDrawOptions, snapToAvailableQuality, snapToViewport} from '@components/mediaEditor/utils';
 import {draw} from '@components/mediaEditor/webgl/draw';
 import {initWebGL} from '@components/mediaEditor/webgl/initWebGL';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {withCurrentOwner} from '@helpers/solid/withCurrentOwner';
 import {batch, createEffect, createReaction, onCleanup, onMount} from 'solid-js';
+import {getCoverScale} from '@helpers/canvas/getCoverCrop';
 import {useCropOffset} from './useCropOffset';
 
 
 function drawAdjustedImage(gl: WebGLRenderingContext) {
-  const {editorState, mediaState} = useMediaEditorContext();
+  const context = useMediaEditorContext();
+  const {editorState, mediaState} = context;
 
   const payload = editorState.renderingPayload;
   if(!payload) return;
 
   draw(gl, payload, {
     ...editorState.finalTransform,
-    imageSize: [payload.media.width, payload.media.height],
-    ...(Object.fromEntries(
-      adjustmentsConfig.map(({key, to100}) => {
-        const value = mediaState.adjustments[key];
-        return [key, value / (to100 ? 100 : 50)];
-      })
-    ) as Record<AdjustmentsConfig[number]['key'], number>)
+    ...getDrawOptions(context, payload, mediaState.adjustments)
   });
 }
 
@@ -74,7 +69,7 @@ export default function ImageCanvas() {
         const [w1, h1] = snapToViewport(editorState.mediaRatio, cropOffset().width, cropOffset().height);
         const [w2, h2] = snapToViewport(squareRatio, cropOffset().width, cropOffset().height);
 
-        mediaState.scale = Math.max(w2 / w1, h2 / h1);
+        mediaState.scale = getCoverScale(w1, h1, w2, h2);
         mediaState.currentImageRatio = squareRatio;
 
         editorState.fixedImageRatioKey = '1x1';

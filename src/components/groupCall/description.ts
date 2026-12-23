@@ -26,8 +26,6 @@ export default class GroupCallDescriptionElement {
     const {state} = instance;
     const groupCall = instance.groupCall as GroupCall.groupCall | undefined;
     const isConnecting = state === GROUP_CALL_STATE.CONNECTING;
-    // Only use the compact "icon + count" form while connected — `Connecting`
-    // is text, no count to show, so fall back to the i18n element.
     const useShort = this.useIcon && !isConnecting;
 
     let mount: HTMLElement;
@@ -53,10 +51,7 @@ export default class GroupCallDescriptionElement {
       mount = this.descriptionIntl.element;
     }
 
-    // The host (`appendTo`) is sometimes cleared externally — e.g. topbarCall's
-    // `clearCurrentInstance` does `statusEl.replaceChildren()`. After such a
-    // clear, `this.mounted` keeps pointing at a detached node, so a plain
-    // `replaceWith` silently no-ops. Re-mount unconditionally when needed.
+    // the host may be cleared externally (topbarCall's `clearCurrentInstance`), leaving `this.mounted` detached so `replaceWith` no-ops: re-mount
     if(this.mounted && this.mounted !== mount) {
       this.mounted.remove();
     }

@@ -40,7 +40,6 @@ describe('a chat type\'s settings in the notifications tab', () => {
       await tick();
       expect(settings()).toBe(old);
 
-      // * the reset's own read of them failed, and so does the one asked for here
       mocks.getNotifySettings.mockRejectedValueOnce({type: 'INTERNAL'});
       emit('notify_settings_reset');
       expect(settings()).toBeUndefined();
@@ -48,7 +47,6 @@ describe('a chat type\'s settings in the notifications tab', () => {
       await tick();
       expect(settings()).toBeUndefined();
 
-      // * the next time it succeeds; a change of another type leaves them be
       mocks.getNotifySettings.mockResolvedValueOnce(fresh);
       emit('notify_settings_reset');
       emit('notify_settings', {_: 'updateNotifySettings', peer: {_: 'notifyChats'}, notify_settings: old});
@@ -58,7 +56,6 @@ describe('a chat type\'s settings in the notifications tab', () => {
       dispose();
     });
 
-    // * gone with the tab
     expect([...mocks.listeners.values()].every((listeners) => !listeners.size)).toBe(true);
   });
 });

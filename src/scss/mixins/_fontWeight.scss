@@ -1,0 +1,6 @@
+// Roboto ships only 400 and 500 here. Approximate 450 by adding half the difference between their stem widths
+// (.0937em and .1218em). Children inherit the stroke.
+@mixin font-weight-450() {
+  font-weight: var(--font-weight-normal);
+  -webkit-text-stroke: .014em currentColor;
+}

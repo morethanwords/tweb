@@ -30,6 +30,8 @@ import EditFolderInput from '@components/sidebarLeft/tabs/editFolderInput';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 import trimRichText from '@lib/richTextProcessor/trimRichText';
 import {deleteFolder} from './editFolderShared';
+import noop from '@helpers/noop';
+import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -62,7 +64,6 @@ const EditFolder: Component = () => {
   let loadAnimationPromise: ReturnType<LottieLoader['waitForFirstFrame']>;
   let tempId = 0;
   let showMoreClicked: {[key in 'includePeerIds' | 'excludePeerIds']?: boolean} = {};
-  // * what the folder colour section shows: the folder's name, as it is being typed, and its colour
   const [tagTitle, setTagTitle] = createSignal<TextWithEntities>();
   const [tagColor, setTagColor] = createSignal<number>();
 
@@ -82,7 +83,6 @@ const EditFolder: Component = () => {
   };
 
   const onCreateOpen = () => {
-    // this.caption.style.display = '';
     tab.title.replaceChildren(i18n('FilterNew'));
     menuBtn.classList.add('hide');
     confirmBtn.classList.remove('hide');
@@ -126,7 +126,6 @@ const EditFolder: Component = () => {
       const section = key === 'includePeerIds' ? includePeerIds : excludePeerIds;
       const ul = hotReloadGuard.appDialogsManager.createChatList({ignoreClick: true});
 
-      // filter peers where we're kicked
       const hasPeer = async(peerId: PeerId) => {
         return !!(await tab.managers.appMessagesManager.getDialogOnly(peerId)) || (peerId.isUser() ? (await tab.managers.appUsersManager.getUser(peerId.toUserId()))._ === 'user' : false);
       };
@@ -209,7 +208,6 @@ const EditFolder: Component = () => {
       toggleExcludedPeers();
 
       if(tab.container) {
-        // cleanup
         Array.from(tab.container.querySelectorAll('.chatlist, .load-more')).forEach((el) => el.parentElement.remove());
       }
 
@@ -217,8 +215,8 @@ const EditFolder: Component = () => {
     });
   };
 
-  const setFilter = (_filter: MyDialogFilter, firstTime: boolean) => {
-    if(firstTime) {
+  const setFilter = (_filter: MyDialogFilter, firstTime: boolean, saved = firstTime) => {
+    if(saved) {
       originalFilter = _filter;
       filter = copy(_filter);
     } else {
@@ -247,8 +245,6 @@ const EditFolder: Component = () => {
         pinnedPeerIds: [],
         includePeerIds: [],
         excludePeerIds: [],
-        // * a new folder is tagged from the start while the tags are on, as on Android and iOS -
-        // * otherwise it would be the one folder whose chats say nothing of it
         ...(untrack(useFolderTagsShown()) ? {color: getNewFolderTagColor()} : {})
       }, true);
       type = 'create';
@@ -259,7 +255,7 @@ const EditFolder: Component = () => {
   };
 
   const updateFilter = (_filter: DialogFilter.dialogFilterChatlist | DialogFilter.dialogFilter) => {
-    setFilter(_filter, false);
+    setFilter(_filter, false, true);
   };
 
   (tab as any)._onOpenAfterTimeout = () => {
@@ -284,22 +280,13 @@ const EditFolder: Component = () => {
   showMoreClicked = {};
 
   const confirmBtn = ButtonIcon('check btn-confirm hide blue', {ariaLabel: 'Save'});
-  let deleting = false;
   const deleteFolderButton: ButtonMenuItemOptions = {
     icon: 'delete',
     className: 'danger',
     text: 'FilterMenuDelete',
-    onClick: () => {
-      if(deleting) {
-        return;
-      }
-
-      deleteFolder(filter.id).then(() => {
-        tab.close();
-      }).finally(() => {
-        deleting = false;
-      });
-    }
+    onClick: wrapAsyncClickHandler(() => deleteFolder(filter.id).then(() => {
+      tab.slider.closeTabIfOpen(tab);
+    }, noop))
   };
   const menuBtn = ButtonMenuToggle({
     listenerSetter: tab.listenerSetter,
@@ -351,7 +338,6 @@ const EditFolder: Component = () => {
       />
     ) as HTMLElement;
 
-    // the buttons get a content element of their own — `.folder-categories` is queried by class
     const categories = appendSectionContent(section);
     categories.classList.add('folder-categories');
 
@@ -498,7 +484,7 @@ const EditFolder: Component = () => {
 
     return promise.then((dialogFilter) => {
       if(closeAfter) {
-        tab.close();
+        tab.slider.closeTabIfOpen(tab);
       }
 
       return dialogFilter;
@@ -701,7 +687,6 @@ const EditFolder: Component = () => {
           const f = await result as DialogFilter.dialogFilter;
           updateFilter(f);
           type = 'edit';
-          originalFilter = f;
           editCheckForChange();
         } catch(err) {
           toggle();
@@ -732,12 +717,13 @@ const EditFolder: Component = () => {
       }, {listenerSetter: tab.listenerSetter});
 
       const openChatlistInvite = (chatlistInvite?: ExportedChatlistInvite) => {
-        const row = invitesMap.get(chatlistInvite?.url);
         const sharedTab = tab.slider.createTab(hotReloadGuard.tabs.AppSharedFolderTab);
         sharedTab.eventListener.addEventListener('delete', () => {
           onLinkDeletion(chatlistInvite);
         });
         sharedTab.eventListener.addEventListener('edit', (chatlistInvite) => {
+          const row = invitesMap.get(chatlistInvite.url);
+          if(!row) return;
           map.set(row.container, chatlistInvite);
           updateLink(row, chatlistInvite);
         });

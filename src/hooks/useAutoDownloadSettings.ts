@@ -1,4 +1,4 @@
-import type {StateSettings} from '@config/state';
+import type {AutoDownloadPeerTypeSettings} from '@config/state';
 import type {Chat} from '@layer';
 import type {useAppSettings} from '@stores/appSettings';
 import type {usePeer} from '@stores/peers';
@@ -10,14 +10,16 @@ export type ChatAutoDownloadSettings = {
 };
 
 export default function useAutoDownloadSettings(
-  peer: ReturnType<typeof usePeer<PeerId>>,
+  peer: ReturnType<typeof usePeer<PeerId>> | keyof AutoDownloadPeerTypeSettings,
   appSettings: ReturnType<typeof useAppSettings>[0]
 ): ChatAutoDownloadSettings {
-  let type: keyof StateSettings['autoDownload'];
+  let type: keyof AutoDownloadPeerTypeSettings;
 
   let photoSizeMax = 0, videoSizeMax = 0, fileSizeMax = 0;
   if(!appSettings.autoDownloadNew.pFlags.disabled && peer) {
-    if(peer._ === 'user') {
+    if(typeof peer === 'string') {
+      type = peer;
+    } else if(peer._ === 'user') {
       if(peer.pFlags.contact) {
         type = 'contacts';
       } else {

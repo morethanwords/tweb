@@ -31,19 +31,13 @@ import wrapVideo from '@components/wrappers/video';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 export type MediaPeekPlayback = {
-  // * starts the media moving once the peek has finished opening
   play: (withSound?: boolean) => void,
-  // * there is sound to play: this silences it
   mute?: () => void
 };
 
 const NO_PLAYBACK: MediaPeekPlayback = {play: noop};
 
-/**
- * Draws the media of a peek into `container` and resolves once there is something to show: the first
- * frame of a sticker, a GIF that can play, what the element showed or else the cached size of a photo,
- * the poster of a video.
- */
+/** Draws the media of a peek into `container`; resolves once there is something to show (a first frame, a snapshot, a cached size, a poster) */
 export default async function renderMediaPeek({
   kind,
   media,
@@ -61,9 +55,7 @@ export default async function renderMediaPeek({
   media: MyDocument | MyPhoto,
   emoji: string,
   container: HTMLElement,
-  // * what the peek was opened on: its animation or video hands over its position
   element: HTMLElement,
-  // * what it showed: under the media until the media draws, in place of a blurred thumbnail
   snapshot?: HTMLElement,
   size: MediaSize,
   isOut: boolean,
@@ -73,7 +65,6 @@ export default async function renderMediaPeek({
 }): Promise<MediaPeekPlayback> {
   const managers = bindManagersToSession(rootScope.managers);
   const {width, height} = size;
-  // * a copy of a rendered image draws from the picture the browser has decoded, once it has caught up
   const snapshotDecoded = snapshot instanceof HTMLImageElement && snapshot.decode().catch(noop);
   if(snapshot) {
     container.append(snapshot);
@@ -122,7 +113,6 @@ export default async function renderMediaPeek({
             safePlay(player);
           }
 
-          // * a premium sticker plays its effect on click
           if(getStickerEffectThumb(doc)) {
             simulateClickEvent(container);
           }
@@ -133,14 +123,11 @@ export default async function renderMediaPeek({
     case 'gif':
     case 'video': {
       const doc = media as MyDocument;
-      // * streamed the way the media viewer streams it: over HLS when it comes in several qualities
       const altDocs = kind === 'video' && doc.supportsStreaming && apiManagerProxy.isServiceWorkerOnline() ?
         await managers.appDocsManager.getAltDocsByDocument(doc.id) :
         undefined;
       if(!middleware()) return NO_PLAYBACK;
-      // * a video nothing can stream is downloaded whole. Putting the peek away leaves the download
-      // * going, as closing the media viewer does: it is one per file, shared with the chat's own and a
-      // * save to disk, so calling it off would call theirs off too
+      // a video nothing can stream is downloaded whole; putting the peek away leaves the download going, it is shared with the chat's and a save to disk
       const result = await wrapVideo({
         doc,
         container,
@@ -150,9 +137,7 @@ export default async function renderMediaPeek({
         canAutoplay: true,
         middleware,
         noInfo: true,
-        // * a GIF is waited for before the peek opens; a video shows how far it has got
         withoutPreloader: kind === 'gif',
-        // * the frame the element showed is the poster
         noPreview: !!snapshot,
         ...(kind === 'video' && {
           withPreview: !snapshot,
@@ -162,19 +147,16 @@ export default async function renderMediaPeek({
         })
       });
 
-      // * a GIF file (not an MP4 one) is laid out by wrapPhoto, which never grows a picture past its own
-      // * size: it is shown at the peek's
+      // wrapPhoto never grows a GIF file past its own size, so it is laid out at the peek's
       if(kind === 'gif') {
         container.style.width = width + 'px';
         container.style.height = height + 'px';
       }
 
-      // * a GIF or a downloaded video loops from a shared blob URL: kept alive while the peek plays it
       result.loadPromise?.then(() => {
         middleware.onClean(pinObjectURL(apiManagerProxy.getCacheContext(doc).url));
       }, noop);
 
-      // * a GIF is small enough to wait for, a video plays over its poster once it can
       if(kind === 'gif') {
         await result.loadPromise;
       } else if(result.thumb) {
@@ -190,7 +172,6 @@ export default async function renderMediaPeek({
 
       syncVideoTime(video, element);
 
-      // * a stream that stalls on its way shows its loader again, as in the media viewer
       const preloader: ProgressivePreloader = (container as any).preloader;
       if(preloader && doc.supportsStreaming) {
         video.addEventListener('waiting', () => {
@@ -232,22 +213,17 @@ export default async function renderMediaPeek({
         noThumb: !!snapshot
       });
 
-      // * what the element showed, or else whatever size is downloaded already, stands in until the
-      // * bigger one arrives
       await (snapshot ? snapshotDecoded : waitForPlaceholder(result));
-      // * a cached photo is ready before the page has drawn the peek where it starts from
       await doubleRaf();
       return NO_PLAYBACK;
     }
   }
 }
 
-// * the thumbnail a photo, or a video's poster, shows first: the stripped one, or else the cached size
 function waitForPlaceholder(result: Awaited<ReturnType<typeof wrapPhoto>>) {
   return result.images.thumb ? result.loadPromises.thumb : result.loadPromises.full;
 }
 
-// * carry on from where the small copy is, instead of starting over
 function syncVideoTime(video: HTMLVideoElement, element: HTMLElement) {
   const playing = element.querySelector<HTMLVideoElement>('video');
   if(playing?.currentTime) {

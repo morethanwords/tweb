@@ -9,7 +9,7 @@ import type {Chat, DialogPeer, InputDialogPeer, InputNotifyPeer, InputPeer, Mess
 import type {LangPackKey} from '@lib/langPack';
 import isObject from '@helpers/object/isObject';
 import {AppManager} from '@appManagers/manager';
-import getPeerId from '@appManagers/utils/peers/getPeerId';
+import getPeerId, {getPeerIdWithSelf} from '@appManagers/utils/peers/getPeerId';
 import getChatMigratedTo from '@appManagers/utils/peers/getChatMigratedTo';
 import isUser from '@appManagers/utils/peers/isUser';
 import isAnyChat from '@appManagers/utils/peers/isAnyChat';
@@ -23,7 +23,6 @@ import callbackify from '@helpers/callbackify';
 import {isTempId} from '@appManagers/utils/messages/isTempId';
 
 export type PeerType = 'channel' | 'community' | 'chat' | 'megagroup' | 'group' | 'saved' | 'savedDialog' | 'monoforum' | 'monoforum_thread' | 'botforum_thread';
-// * a few messages per `min` peer are enough: one of them is still around when it is needed
 const MESSAGES_WITH_PEER_LIMIT = 3;
 
 export class AppPeersManager extends AppManager {
@@ -32,21 +31,13 @@ export class AppPeersManager extends AppManager {
   public get peerId() {
     return this.appUsersManager.userId.toPeerId();
   }
-  /* public savePeerInstance(peerId: PeerId, instance: any) {
-    if(peerId < 0) appChatsManager.saveApiChat(instance);
-    else appUsersManager.saveApiUser(instance);
-  } */
 
   public saveApiPeers(object: {chats?: Chat[], users?: User[]}) {
     this.appChatsManager.saveApiChats(object.chats);
     this.appUsersManager.saveApiUsers(object.users);
   }
 
-  /**
-   * The access_hash of a `min` user or channel is accepted by a handful of methods only (bans,
-   * reports, its photo); everywhere else the server wants `input*FromMessage` — a message the peer
-   * appears in. So messages are remembered for every peer that is not fully known, as tdesktop does
-   */
+  /** A `min` peer's access_hash works for a few methods only; the rest need `input*FromMessage`, so messages are remembered for every peer not fully known */
   public registerMessagePeers(message: Message.message | Message.messageService) {
     const {peerId, mid} = message;
     if(!peerId || !mid || isTempId(mid) || !getServerMessageId(mid)) {
@@ -72,7 +63,6 @@ export class AppPeersManager extends AppManager {
     }
 
     for(const minPeerId of peerIds) {
-      // * a peer that is not loaded yet may still arrive as `min` later
       if(!minPeerId || minPeerId === peerId || (this.getPeer(minPeerId) && !this.isMinPeer(minPeerId))) {
         continue;
       }
@@ -92,10 +82,6 @@ export class AppPeersManager extends AppManager {
     return !!(this.getPeer(peerId) as User.user | Chat.channel)?.pFlags?.min;
   }
 
-  /**
-   * A message to name a `min` peer through, or nothing when the peer is complete or no such message
-   * is still around
-   */
   public getMessageWithPeer(peerId: PeerId) {
     const refs = this.isMinPeer(peerId) && this.messagesWithPeer.get(peerId);
     if(!refs) {
@@ -173,7 +159,7 @@ export class AppPeersManager extends AppManager {
   }
 
   public getPeerId(peerId: Parameters<typeof getPeerId>[0]) {
-    return getPeerId(peerId) || (isObject<InputPeer>(peerId) && peerId._ === 'inputPeerSelf' && this.peerId) || NULL_PEER_ID;
+    return getPeerIdWithSelf(peerId, this.peerId);
   }
 
   public getDialogPeer(peerId: PeerId): DialogPeer {
@@ -292,50 +278,12 @@ export class AppPeersManager extends AppManager {
     return peerId && !peerId.isUser() && this.appChatsManager.canManageDirectMessages(peerId.toChatId());
   }
 
-  /**
-   * The amount of stars necessary to be paid for every message if the target peer had enabled it
-   */
   public getStarsAmount(peerId: PeerId, onlyCached?: boolean): MaybePromise<number | undefined> {
     if(peerId.isUser()) return this.appUsersManager.getStarsAmount(peerId.toUserId(), undefined, onlyCached);
 
     return this.appChatsManager.getStarsAmount(peerId.toChatId());
   }
 
-  /* public getInputPeer(peerString: string): InputPeer {
-    var firstChar = peerString.charAt(0);
-    var peerParams = peerString.substr(1).split('_');
-    let id = +peerParams[0];
-
-    if(firstChar === 'u') {
-      //appUsersManager.saveUserAccess(id, peerParams[1]);
-
-      return {
-        _: 'inputPeerUser',
-        user_id: id,
-        access_hash: peerParams[1]
-      };
-    } else if(firstChar === 'c' || firstChar === 's') {
-      //appChatsManager.saveChannelAccess(id, peerParams[1]);
-      if(firstChar === 's') {
-        appChatsManager.saveIsMegagroup(id);
-      }
-
-      return {
-        _: 'inputPeerChannel',
-        channel_id: id,
-        access_hash: peerParams[1] || '0'
-      };
-    } else {
-      return {
-        _: 'inputPeerChat',
-        chat_id: id
-      };
-    }
-  } */
-
-  // public getInputNotifyPeerById(peerId: PeerId, ignorePeerId: true): Exclude<InputNotifyPeer, InputNotifyPeer.inputNotifyPeer>;
-  // public getInputNotifyPeerById(peerId: PeerId, ignorePeerId?: false): InputNotifyPeer.inputNotifyPeer;
-  // public getInputNotifyPeerById(peerId: PeerId, ignorePeerId?: boolean): InputNotifyPeer {
   public getInputNotifyPeerById<T extends {
     peerId: PeerId,
     ignorePeerId?: boolean,

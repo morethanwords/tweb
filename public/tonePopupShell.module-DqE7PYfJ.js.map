@@ -1,0 +1,1 @@
+{"version":3,"file":"tonePopupShell.module-DqE7PYfJ.js","names":["tonePopupShell_module_default"],"sources":["../src/scss/modulePartials/tonePopupShell.module.scss"],"sourcesContent":["\n.popup {\n  --popup-min-width: 26.25rem;\n  --popup-max-width: 26.25rem;\n}\n"],"mappings":";"}

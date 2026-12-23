@@ -1,6 +1,6 @@
 import {SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';
 import type {AppManagers} from '@lib/managers';
-import useStars, {setReservedStars} from '@stores/stars';
+import useStars, {reserveStars} from '@stores/stars';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import rootScope from '@lib/rootScope';
 import {i18n} from '@lib/langPack';
@@ -15,6 +15,8 @@ import type Chat from '@components/chat/chat';
 import {useAppState} from '@stores/appState';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import accumulate from '@helpers/array/accumulate';
+import type {RepayRequest} from '@appManagers/utils/repayRequestHandler';
 
 
 type PassedDownArgs = {
@@ -24,9 +26,6 @@ type PassedDownArgs = {
 };
 
 enum UserConfirmationResult {
-  /**
-   * In case 'Don't show again' was checked previously
-   */
   Skipped,
 
   Confirmed,
@@ -36,6 +35,8 @@ enum UserConfirmationResult {
 export type ConfirmedPaymentResult = {
   starsAmount: number;
   canUndo: boolean;
+  // * the stars held back for it in this tab while it can be undone: what it comes to lets go of them here alone
+  reservationId?: string;
 };
 
 /**
@@ -50,19 +51,10 @@ export const PAYMENT_REJECTED: typeof PAYMENT_REJECTED_SYMBOL = PAYMENT_REJECTED
 export default class PaidMessagesInterceptor {
   private pendingUndoableMessage = createPendingUndoableMessage();
 
-  /**
-   * Mininum required params to make the message(s) undoable
-   *
-   * (Editable through global class attached to the window)
-   */
   private static MIN_UNDO_SENDING_PARAMS = {
     starsAmount: 100,
     messageCount: 3
   };
-  // private static MIN_UNDO_SENDING_PARAMS = {
-  //   starsAmount: 2,
-  //   messageCount: 3
-  // };
 
   public static PaymentRejectedSymbol: typeof PAYMENT_REJECTED = PAYMENT_REJECTED;
 
@@ -105,15 +97,34 @@ export default class PaidMessagesInterceptor {
       !!this.pendingUndoableMessage.messageCount() // Allow undo if there's some pending undoable messages already
     );
 
+    let reservationId: string;
     if(canUndo)
     {
-      setReservedStars(prev => prev + totalStarsAmount);
-      this.pendingUndoableMessage.setReserved(prev => prev + totalStarsAmount);
+      reservationId = reserveStars(totalStarsAmount);
+      this.pendingUndoableMessage.addReservation(reservationId);
 
       this.triggerUndoableMessages({peerId, messageCount, starsAmount});
     }
 
-    return {starsAmount, canUndo};
+    return {starsAmount, canUndo, reservationId};
+  }
+
+  public async confirmRepayRequests(requests: RepayRequest[], preparedPaymentResult: ConfirmedPaymentResult) {
+    const managers = bindManagersToSession(this.managers);
+    const confirmed = await Promise.all(requests.map(({id}) => {
+      return managers.appMessagesManager.confirmRepayRequest(id, preparedPaymentResult);
+    }));
+
+    // The worker accepts only the first confirmation across tabs. Release this tab's reservation for any request it lost.
+    const unsent = accumulate(requests.map(({messageCount}, i) => confirmed[i] ? 0 : messageCount), 0);
+    this.takeBackPayment(preparedPaymentResult, unsent);
+  }
+
+  public takeBackPayment(preparedPaymentResult: ConfirmedPaymentResult | undefined, messageCount: number) {
+    const reservationId = preparedPaymentResult?.reservationId;
+    if(messageCount && reservationId) {
+      this.pendingUndoableMessage.takeBack(reservationId, messageCount, messageCount * preparedPaymentResult.starsAmount);
+    }
   }
 
   private static canUndoMessageSending(args: {userConfirmation: UserConfirmationResult, messageCount: number, starsAmount: number}) {
@@ -128,8 +139,6 @@ export default class PaidMessagesInterceptor {
   }
 
   /**
-   * Static method - to be used outside a chat instance
-   *
    * The starsAmount better be provided by this interceptor and then passed manually to the send method
    * to make sure we don't accidentally send stars in a case that might have not been handled
    */

@@ -21,7 +21,6 @@ const I18n = {
     plain ? formatted(key, args) : i18n(key, args)
   ),
   getIsRTL: () => false,
-  // a formatted date in a drawn message
   getDateTimeFormat: (options?: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en', options)
 };
 

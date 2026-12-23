@@ -12,7 +12,6 @@ keepMe(ripple);
 
 const SaveButton: Component<{
   hasChanges: boolean;
-  /** The save is in flight: a preloader takes the check's place in the button, which takes no clicks */
   saving?: boolean;
   onClick: () => void;
 }> = (props) => {

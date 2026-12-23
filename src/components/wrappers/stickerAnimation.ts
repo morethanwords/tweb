@@ -55,7 +55,7 @@ export default function wrapStickerAnimation({
   onUnmount?: () => void,
   scrollable?: Scrollable,
   textColor?: string,
-  animation?: MaybePromise<LottiePlayer>, // * a player prepared in advance, ready to be played
+  animation?: MaybePromise<LottiePlayer>,
   noOffscreen?: boolean,
   addOffsetX?: number,
   addOffsetY?: number
@@ -63,7 +63,6 @@ export default function wrapStickerAnimation({
   const animationDiv = document.createElement('div');
   animationDiv.classList.add('emoji-animation');
 
-  // const size = 280;
   animationDiv.style.width = size + 'px';
   animationDiv.style.height = size + 'px';
 
@@ -143,6 +142,8 @@ export default function wrapStickerAnimation({
     return animation;
   });
 
+  stickerPromise.catch(unmountAnimation);
+
   const generateRandomSigned = (max: number) => {
     const r = Math.random() * max * 2;
     return r > max ? -r % max : r;
@@ -150,9 +151,7 @@ export default function wrapStickerAnimation({
 
   const randomOffsetX = withRandomOffset ? generateRandomSigned(16) : 0;
   const randomOffsetY = withRandomOffset ? generateRandomSigned(4) : 0;
-  // * the target's box it was last placed by
   let placedBy: DOMRect;
-  // * `rect`: the target's, read already (two effects around one target are placed by one read)
   const setPosition = (rect?: DOMRect) => {
     if(!isInDOM(target)) {
       unmountAnimation();
@@ -165,7 +164,6 @@ export default function wrapStickerAnimation({
 
     const factor = rect.width / 200;
     const stableOffsetX = side === 'center' ? 0 : 16 * (side === 'right' ? 1 : -1) * factor;
-    // const stableOffsetY = side === 'center' ? 0 : -50 * factor;
     const stableOffsetY = side === 'center' ? 0 : 0 * factor;
 
     const rectX = side === 'right' ? rect.right : rect.left;
@@ -197,8 +195,6 @@ export default function wrapStickerAnimation({
     scrollable.container.addEventListener('scroll', onScroll);
   }
 
-  // setPosition();
-
   if(relativeEffect) {
     animationDiv.classList.add('is-relative');
     target.parentElement.append(animationDiv);
@@ -206,8 +202,6 @@ export default function wrapStickerAnimation({
     emojiAnimationContainer.append(animationDiv);
   }
 
-  // * `follow`: moves it after its target from where it was placed, on the compositor - its own `translate`, which a
-  // * flip in its `transform` keeps - for a target moving every frame
   const follow = (rect: DOMRect) => {
     if(!placedBy) {
       setPosition(rect);
@@ -219,7 +213,5 @@ export default function wrapStickerAnimation({
     animationDiv.style.translate = `${x}px ${y}px`;
   };
 
-  // * `setPosition`: places it at its target again (it is placed as its first frame is drawn, which may be before its
-  // * target stands where it ends)
   return {animationDiv, stickerPromise, setPosition, follow};
 }

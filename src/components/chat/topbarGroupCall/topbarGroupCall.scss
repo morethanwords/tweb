@@ -4,9 +4,8 @@
   height: var(--pinned-group-call-height) !important;
   gap: .25rem;
 
-  // Equal-basis columns on both sides — that is what puts the avatar stack on
-  // the plate's centre and keeps it there no matter how long the title is.
   &-side {
+    // Use equal flex bases on both sides so the avatar stack stays at the plate's centre as the title changes.
     flex: 1 1 0;
     min-width: 0;
     display: flex;

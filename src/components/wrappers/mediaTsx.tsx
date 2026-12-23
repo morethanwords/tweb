@@ -1,13 +1,13 @@
-import {JSX, Ref, Show, createMemo, createResource, splitProps} from 'solid-js';
+import {JSX, Ref, Show, createMemo, createResource, onCleanup, splitProps} from 'solid-js';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {attachClassName} from '@helpers/solid/classname';
 import {Middleware, MiddlewareHelper} from '@helpers/middleware';
+import type LazyLoadQueue from '@components/lazyLoadQueue';
 
 export type MediaComponentProps = {
   class?: string,
   ref?: Ref<HTMLDivElement>,
   onClick?: (e: MouseEvent) => void,
-  // what stands in the media's place until it is there
   fallback?: JSX.Element
 };
 
@@ -32,15 +32,19 @@ export function MediaTsx<T, R>(props: T & {
   // * which a re-render of what holds the media (an edited rich message) would otherwise do
   attachClassName(ref, () => local.class);
 
-  // * a photo or a document comes again as another object of the same one when what holds it is rebuilt (a page of a
-  // * sent rich message): it is not drawn again
   const item = createMemo(() => (others as any)[local.itemKey], undefined, {
     equals: (a, b) => a === b || (!!a && !!b && (a._ === 'photo' || a._ === 'document') && a._ === b._ && a.id === b.id)
   });
   const componentMiddleware = createMiddleware().get();
   let loadMiddlewareHelper: MiddlewareHelper;
+  // The queue waits for visibility, which a removed container will never regain.
+  const dropQueued = () => {
+    const queue = (others as {lazyLoadQueue?: LazyLoadQueue | false}).lazyLoadQueue;
+    if(queue) queue.delete({div: ref});
+  };
+  onCleanup(dropQueued);
   const [result] = createResource(item, (item) => {
-    // * a wrapper draws into the container: another item replaces what the one before drew there
+    if(loadMiddlewareHelper) dropQueued();
     loadMiddlewareHelper?.destroy();
     loadMiddlewareHelper = componentMiddleware.create();
     const middleware = loadMiddlewareHelper.get();

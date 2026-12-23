@@ -6,25 +6,14 @@ import {getSandboxDirection, SandboxDirection, setSandboxDirection, setSandboxTh
 import type {CheckedStories, StoryCheckedFilter} from './checkedStories';
 import styles from './sandbox.module.scss';
 
-/*
- * The panel a sandbox is driven from — the popup sandbox's and the widget sandbox's: a story list in
- * groups with a search, "looked at" marks and a filter over them, the theme, and whatever controls
- * and footer the sandbox adds.
- */
-
 export type SandboxStory = {id: string, title: string, group: string};
 
-/** The three ways to slice the list by what has been looked at. Order is the order they render in. */
 const CHECKED_FILTERS: Array<{id: StoryCheckedFilter, label: string}> = [
   {id: 'all', label: 'All'},
   {id: 'unchecked', label: 'Unchecked'},
   {id: 'checked', label: 'Checked'}
 ];
 
-/**
- * The list as the search and the checked filter leave it. Built by the sandbox rather than inside
- * the panel, so what is listed can be shown elsewhere too (the widget sandbox's "all" view).
- */
 export function createStoryList<T extends SandboxStory>(stories: Accessor<T[]>, checked: CheckedStories) {
   const [query, setQuery] = createSignal('');
 
@@ -35,8 +24,6 @@ export function createStoryList<T extends SandboxStory>(stories: Accessor<T[]>, 
       stories();
   });
 
-  // Counted within the search, not over the whole registry: while a query is up, what a reviewer
-  // wants to know is how much of THAT is still to look at.
   const counts = createMemo(() => {
     const list = matchingQuery();
     const checkedCount = list.filter((story) => checked.isChecked(story.id)).length;
@@ -62,7 +49,6 @@ export function createStoryList<T extends SandboxStory>(stories: Accessor<T[]>, 
 
 export type StoryList<T extends SandboxStory> = ReturnType<typeof createStoryList<T>>;
 
-/** A row of buttons of which one is on — the checked filter, a sandbox's own switches. */
 export function SandboxSegmented<T extends string>(props: {
   label: string,
   options: Array<{id: T, label: JSX.Element}>,
@@ -86,7 +72,6 @@ export function SandboxSegmented<T extends string>(props: {
   );
 }
 
-/** A titled list under the panel's stories, shown only while it has entries (what a sandbox logs). */
 export function SandboxLog<T>(props: {title: string, entries: Accessor<T[]>, children: (entry: T) => JSX.Element}) {
   return (
     <Show when={props.entries().length}>
@@ -101,37 +86,22 @@ export function SandboxLog<T>(props: {title: string, entries: Accessor<T[]>, chi
 }
 
 export default function SandboxPanel<T extends SandboxStory>(props: {
-  /** The header, and the panel's accessible name. */
   title: string,
   searchPlaceholder: string,
   list: StoryList<T>,
   checked: CheckedStories,
   onOpen: (story: T) => void,
   activeId: () => string,
-  /** Set only when the sandbox is an overlay over a running app — closing it restores the app. */
   onClose?: () => void,
-  /**
-   * Only a standalone sandbox owns the theme. Over a running app the app's own switcher does,
-   * and changing it from here would outlive the panel.
-   */
   canSetTheme: boolean,
-  /**
-   * The panel's width in px as it is drawn, at first and as its handle resizes it: what the sandbox beside it keeps
-   * clear of it by.
-   */
   onWidth?: (width: number) => void,
-  /** Appended to a story's id line. */
   itemNote?: (story: T) => JSX.Element,
-  /** The sandbox's own controls, under the checked filter. */
   children?: JSX.Element,
   footer?: JSX.Element
 }) {
   const [collapsed, setCollapsed] = createSignal(false);
   const [appSettings] = useAppSettings();
 
-  // Derived from the themes the app actually ships rather than a second list to keep in sync; the
-  // raw names are also what `appSettings.theme` and the SCSS use, so they read better here than
-  // localized labels would.
   const themeNames = createMemo<AppTheme['name'][]>(() => [
     'system',
     ...appSettings.themes.map((theme) => theme.name)
@@ -146,9 +116,6 @@ export default function SandboxPanel<T extends SandboxStory>(props: {
       'Everything is checked off.';
   };
 
-  // The sandbox reloads on every edit and reopens the story from the hash, so the active one is
-  // usually somewhere far down a list that came back scrolled to the top. `nearest` leaves it alone
-  // when it is already on screen — clicking an item never scrolls the list under the cursor.
   let list!: HTMLDivElement, panel!: HTMLDivElement;
   // its own window's observer: in a Document PiP window the tab's would see no change while the tab is out of sight
   onMount(() => {
@@ -187,7 +154,6 @@ export default function SandboxPanel<T extends SandboxStory>(props: {
         <div class={styles.Header}>
           <span>
             {props.title}{' '}
-            {/* How many are listed; the filter row below breaks that down into checked and not. */}
             <span class={styles.Count}>{total()}</span>
           </span>
           <Show when={props.checked.count()}>

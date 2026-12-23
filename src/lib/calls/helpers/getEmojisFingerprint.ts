@@ -80,7 +80,6 @@ export default async function getEmojisFingerprint(key: Uint8Array, g_a: Uint8Ar
     const value = readBigIntFromBytesBE(bytes);
     const index = value.mod(emojisLength).toJSNumber();
 
-    // const emoji = emojiFromCodePoints(emojis[index]);
     const codePoints = emojis[index];
     result.push(codePoints);
   }

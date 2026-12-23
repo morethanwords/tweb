@@ -35,7 +35,6 @@ export default function formatStarsAmount<T extends StarsAmount | Long, K extend
   return starsAmount as any;
 }
 
-/** Keep int64 amounts and all nine fractional digits intact in transaction receipts. */
 export function starsAmountNanounits(amount: StarsAmount) {
   const value = bigInt(String(amount.amount));
   return amount._ === 'starsAmount' ? value.multiply(1e9).add(amount.nanos || 0) : value;

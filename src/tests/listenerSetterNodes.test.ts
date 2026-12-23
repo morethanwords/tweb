@@ -76,7 +76,6 @@ describe('listener setter', () => {
 
   it('does not keep alive a node that left the DOM with its listeners', async() => {
     const setter = new ListenerSetter();
-    // * the usual shape: an item of a list that outlives the setter's owner, its callback holding it
     const mount = () => {
       const tree = document.createElement('div');
       const item = tree.appendChild(document.createElement('button'));
@@ -88,7 +87,6 @@ describe('listener setter', () => {
     ref.deref().remove();
 
     expect(await isCollected(ref)).toBe(true);
-    // * and goes on working
     const node = document.createElement('div');
     const callback = vi.fn();
     setter.add(node)('click', callback);

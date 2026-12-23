@@ -1,4 +1,3 @@
-vi.mock('@environment/webpSupport', () => ({default: false}));
 vi.mock('@environment/videoSupport', () => ({IS_MOV_SUPPORTED: false}));
 
 import {
@@ -67,7 +66,6 @@ describe('rich-message media paste and drop routing', () => {
     expect(isRichMediaInsertSelectionCurrent({from: 4, to: 4}, 8)).toBe(true);
   });
 
-  // what is no photo, video or music goes in as a file block (the other clients do the same)
   test('takes any file into the editor at the captured target', () => {
     const image = new File(['image'], 'image.png', {type: 'image/png'});
     const audio = new File(['audio'], 'audio.mp3', {type: 'audio/mpeg'});

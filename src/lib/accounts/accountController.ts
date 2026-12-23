@@ -10,43 +10,37 @@ import StaticUtilityClass from '@lib/staticUtilityClass';
 
 import {AccountSessionData, ActiveAccountNumber, SessionUserFields, StoredAccountSessionData} from '@lib/accounts/types';
 import getAuthKeyFingerprint from '@lib/accounts/authKeyFingerprint';
-import {DC_IDS, MAX_ACCOUNTS} from '@lib/accounts/constants';
+import {ACCOUNT_NUMBERS, DC_IDS, MAX_ACCOUNTS, getAccountKey, isForeignAccount} from '@lib/accounts/constants';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import randomize from '@helpers/array/randomize';
 import noop from '@helpers/noop';
 
-const ACCOUNT_NUMBERS: ActiveAccountNumber[] = [1, 2, 3, 4];
-// * the first account's keys, by DC, as they are kept for Web A beside its slot as well, without a passcode only
+const MAX_RECORD_WRITES = 10;
+// also kept for Web A beside its slot, without a passcode only
 const LEGACY_KEYS = DC_IDS.map((dcId) => [`dc${dcId}_auth_key`, `dc${dcId}_server_salt`] as const);
 const SESSION_USER_FIELDS: (keyof SessionUserFields)[] = ['firstName', 'lastName', 'phone', 'color', 'isPremium', 'emojiStatusId'];
 
 type AccountDataChanges = Partial<AccountSessionData> | ((data: AccountSessionData) => Partial<AccountSessionData> | undefined);
+type Clears = Promise<number | undefined>;
 
 export class AccountController extends StaticUtilityClass {
-  // * the write in progress of each account: every update reads the whole data, merges and writes it
-  // * back, so two at once would lose one of them
+  // every update reads the whole data, merges and writes it back, so two at once would lose one
   private static updates: Map<ActiveAccountNumber, Promise<unknown>> = new Map();
-  // * Set once the slots start moving after a log out, and never cleared: the worker is terminated
-  // * right after, and until then every live writer still holds its old account number. A write that
-  // * can be skipped (the temporary auth keys) checks it and writes nothing
+  // Set once the slots start moving after a log out and never cleared (the worker is terminated right after); a skippable write (the temporary auth keys) checks it
   public static shifting: boolean;
 
-  static async getTotalAccounts() {
-    return (await this.getAccounts()).length;
+  static async getTotalAccounts(fresh?: boolean) {
+    return (await this.getAccounts(fresh)).length;
   }
 
   static async getUnencryptedTotalAccounts() {
     return sessionStorage.get('number_of_accounts');
   }
 
-  /**
-   * The signed-in accounts, by their slots. Web A keeps its accounts in the same slots and leaves one empty
-   * when its account signs out, so they are not always the first ones; and its accounts of the test
-   * servers are not K's (see isForeign)
-   */
-  static async getAccounts() {
+  /** Web A keeps its accounts in the same slots and leaves one empty when it signs out, so they are not always the first ones. `fresh`: as `get` has it */
+  static async getAccounts(fresh?: boolean) {
     const accounts = await Promise.all(ACCOUNT_NUMBERS.map(async(accountNumber) => {
-      return [accountNumber, await this.get(accountNumber)] as const;
+      return [accountNumber, await this.get(accountNumber, undefined, fresh)] as const;
     }));
 
     return accounts.filter(([, accountData]) => this.isSignedIn(accountData));
@@ -60,9 +54,13 @@ export class AccountController extends StaticUtilityClass {
     return (await this.getAccounts()).map(([, accountData]) => accountData.userId);
   }
 
-  /**
-   * The slot a new account goes to: the first one nobody is signed in to here or in Web A
-   */
+  static async findOtherSlotOf(accountNumber: ActiveAccountNumber, userId: UserId, fresh?: boolean) {
+    return (await this.getAccounts(fresh)).find(([otherAccountNumber, accountData]) => {
+      return otherAccountNumber !== accountNumber && accountData.userId === userId;
+    });
+  }
+
+  /** The first slot nobody is signed in to, here or in Web A */
   static async getFreeAccountNumber() {
     for(const accountNumber of ACCOUNT_NUMBERS) {
       const accountData = await this.get(accountNumber);
@@ -80,18 +78,17 @@ export class AccountController extends StaticUtilityClass {
     return !!accountData.userId && !this.isForeign(accountData);
   }
 
-  /**
-   * An account Web A has on the test servers, in a slot of production ones: this client can't use it, and
-   * leaves it as it is
-   */
-  static isForeign(accountData: AccountSessionData) {
-    return !!accountData.isTest && !Modes.test;
+  /** None for Web A's account of the test servers, which this client can't use */
+  static getSignedInUserId(accountData: AccountSessionData) {
+    return this.isSignedIn(accountData) ? accountData.userId : undefined;
   }
 
-  /**
-   * Who the account is, as Web A writes it to the account's slot from its own user (useMultiaccountInfo): its
-   * menu of accounts shows the accounts it has not opened yet from these
-   */
+  /** An account of Web A's on the test servers in a slot of production ones: unusable here and left as it is */
+  static isForeign(accountData: AccountSessionData) {
+    return isForeignAccount(accountData, Modes.test);
+  }
+
+  /** As Web A writes it to the slot from its own user (useMultiaccountInfo), for its menu of unopened accounts */
   static getSessionUserFields(user: User.user): SessionUserFields {
     const emojiStatus = user.emoji_status as EmojiStatus.emojiStatus | EmojiStatus.emojiStatusCollectible;
     return {
@@ -108,9 +105,7 @@ export class AccountController extends StaticUtilityClass {
     return SESSION_USER_FIELDS.every((key) => a[key] === b[key]);
   }
 
-  /**
-   * What the slot has otherwise, or only what it lacks: Web A may have written there what is newer
-   */
+  /** Web A may have written something newer to the slot */
   static getSessionUserFieldsChanges(fields: SessionUserFields, slot: SessionUserFields, onlyMissing?: boolean) {
     const changes: Record<string, SessionUserFields[keyof SessionUserFields]> = {};
     for(const key of SESSION_USER_FIELDS) {
@@ -122,19 +117,81 @@ export class AccountController extends StaticUtilityClass {
     return Object.keys(changes).length ? changes as SessionUserFields : undefined;
   }
 
-  static async get(accountNumber: ActiveAccountNumber, updating?: boolean) {
-    const stored: StoredAccountSessionData = await sessionStorage.get(`account${accountNumber}`);
+  /** `fresh`: as it is stored now, past what the tab answering keeps of it - Web A writes it in another */
+  static async get(accountNumber: ActiveAccountNumber, updating?: boolean, fresh?: boolean) {
+    const key = getAccountKey(accountNumber);
+    const stored: StoredAccountSessionData = await (fresh ? sessionStorage.get(key, false) : sessionStorage.get(key));
+    const data = this.fromStored(stored);
+
+    // made from the record as stored by then, not as read here: that may be the tab's copy or another account's by then
+    if(!updating && !this.isForeign(data) && this.fillMissingData({...data})) {
+      return this.update(accountNumber, (stored) => {
+        const filled = {...stored};
+        return this.fillMissingData(filled) ? filled : undefined;
+      });
+    }
+
+    return data;
+  }
+
+  // Web A writes the user's id as a string
+  private static fromStored(stored: StoredAccountSessionData) {
     const data = {...stored} as AccountSessionData;
     if(stored?.userId !== undefined) {
       data.userId = +stored.userId;
     }
 
-    if(!updating && !this.isForeign(data) && this.fillMissingData(data)) {
-      await this.update(accountNumber, data);
-    }
-
     return data;
   }
+
+  /** Only while the record is still the one `isIt` took: Web A writes the slots too and takes no lock. Whether it removed it */
+  static removeIf(accountNumber: ActiveAccountNumber, isIt: (data: AccountSessionData) => boolean) {
+    // after what is on its way to the slot: a write that read the record before would bring it back
+    return this.queue(accountNumber, (clears) => this.removeNow(accountNumber, isIt, clears));
+  }
+
+  private static removeNow(accountNumber: ActiveAccountNumber, isIt: (data: AccountSessionData) => boolean, clears: Clears) {
+    // compared again while it is still that session: Web A rewrites the same account's record as it goes on - a few times, no more
+    return this.compareAndWrite<boolean>(accountNumber, clears, (stored, compares) => {
+      // gone by a later compare: what was asked for is done
+      if(!stored) return {answer: compares > 0};
+      if(!isIt(this.fromStored(stored)) || compares === 3) return {answer: false};
+      return {answer: true, writes: true, unwritten: false};
+    });
+  }
+
+  /**
+   * Writes what `decide` makes of the record as stored now only while the slot still holds it, else reads and decides
+   * again: Web A takes no lock and another worker may have moved the slots (a sign-out). `decide` answers `{answer}` to
+   * write nothing, `{answer, writes, value, unwritten}` to write `value` (none removes the record); `unwritten` is
+   * answered when the store was cleared (the last account signed out) since the `clears` counted as the write was asked for.
+   */
+  private static async compareAndWrite<T>(
+    accountNumber: ActiveAccountNumber,
+    clears: Clears,
+    decide: (stored: StoredAccountSessionData, attempt: number) => {
+      answer: T,
+      writes?: boolean,
+      value?: StoredAccountSessionData,
+      unwritten?: T
+    }
+  ): Promise<T> {
+    const key = getAccountKey(accountNumber);
+    const counted = await clears;
+    for(let attempt = 0; ; ++attempt) {
+      const stored: StoredAccountSessionData = await sessionStorage.get(key, false);
+      const {answer, writes, value, unwritten} = decide(stored, attempt);
+      if(!writes) {
+        return answer;
+      }
+
+      const written = await sessionStorage.setIfEqual(key, value, stored, counted);
+      if(written || written === undefined) {
+        return written ? answer : unwritten;
+      }
+    }
+  }
+
 
   static fillMissingData(data: AccountSessionData) {
     return [
@@ -166,53 +223,52 @@ export class AccountController extends StaticUtilityClass {
     return false;
   }
 
-  /**
-   * One at a time per account. `changes` can be a function of the data as it is at that moment, and
-   * can return `undefined` to write nothing
-   */
+  /** One at a time per account. `changes` may be a function of the data at that moment, returning `undefined` to write nothing */
   static update(accountNumber: ActiveAccountNumber, changes: AccountDataChanges, overrideAll = false) {
-    const promise = (this.updates.get(accountNumber) || Promise.resolve())
-    .catch(noop)
-    .then(() => this.write(accountNumber, changes, overrideAll));
+    return this.queue(accountNumber, (clears) => this.write(accountNumber, changes, overrideAll, clears));
+  }
+
+  /** `task` in its turn, with the store's clears counted as it is asked for: a store cleared before its turn takes nothing of it */
+  private static queue<T>(accountNumber: ActiveAccountNumber, task: (clears: Clears) => Promise<T>) {
+    const clears: Clears = sessionStorage.clearsOf(getAccountKey(accountNumber)).catch((): undefined => undefined);
+    const promise = (this.updates.get(accountNumber) || Promise.resolve()).catch(noop).then(() => task(clears));
     this.updates.set(accountNumber, promise);
     return promise;
   }
 
-  /**
-   * Settles once the updates of the account asked for so far are written
-   */
   static async whenUpdated(accountNumber: ActiveAccountNumber) {
     await this.updates.get(accountNumber)?.catch(noop);
   }
 
-  private static async write(accountNumber: ActiveAccountNumber, changes: AccountDataChanges, overrideAll: boolean) {
-    const prevData = await this.get(accountNumber, true);
-    // * Web A's account of the other servers stays as Web A wrote it
-    if(this.isForeign(prevData)) {
-      return prevData;
-    }
+  /** Written only while the record is still as read: what Web A wrote since stays, and another worker may have moved the slots or written the record - read and made again then, so `changes` sees whose it is */
+  private static async write(accountNumber: ActiveAccountNumber, changes: AccountDataChanges, overrideAll: boolean, clears: Clears) {
+    type Outcome = {data: AccountSessionData, written?: boolean};
+    const {data: updatedData, written} = await this.compareAndWrite<Outcome>(accountNumber, clears, (stored, writes) => {
+      const prevData = this.fromStored(stored);
+      const data = this.isForeign(prevData) ? undefined : typeof(changes) === 'function' ? changes(prevData) : changes;
+      // Web A's account of the other servers stays as it wrote it; a record written over all the time is left to them
+      if(!data || writes === MAX_RECORD_WRITES) {
+        return {answer: {data: prevData}};
+      }
 
-    const data = typeof(changes) === 'function' ? changes(prevData) : changes;
-    if(!data) {
-      return prevData;
-    }
+      const nextData: AccountSessionData = {
+        ...(overrideAll ? {} : prevData),
+        ...data
+      };
 
-    const updatedData = {
-      ...(overrideAll ? {} : prevData),
-      ...data
-    };
+      this.fillMissingData(nextData);
 
-    this.fillMissingData(updatedData);
+      const value: StoredAccountSessionData = {...nextData};
+      if(nextData.userId !== undefined) {
+        value.userId = '' + nextData.userId;
+      }
 
-    // * as Web A writes and compares it
-    const stored: StoredAccountSessionData = {...updatedData};
-    if(updatedData.userId !== undefined) {
-      stored.userId = '' + updatedData.userId;
-    }
-
-    await sessionStorage.set({
-      [`account${accountNumber}`]: stored
+      return {answer: {data: nextData, written: true}, writes: true, value, unwritten: {data: prevData}};
     });
+
+    if(!written) {
+      return updatedData;
+    }
 
     if(accountNumber === 1) {
       await this.updateStorageForLegacy(updatedData);
@@ -227,13 +283,10 @@ export class AccountController extends StaticUtilityClass {
     return updatedData;
   }
 
-  /**
-   * Shifts 4 -> 3, 3 -> 2 ... depending on which account you need to delete
-   * @param upTo Account to delete basically
-   */
+  /** Shifts 4 -> 3, 3 -> 2 ... after the account signed out of `upTo`, whose record is removed already (`removeIf`) */
   static async shiftAccounts(upTo: ActiveAccountNumber) {
     this.shifting = true;
-    // * what is already on its way to any of the moving slots lands first, then they move
+    // what is already on its way to any of the moving slots lands first, then they move
     const slots: ActiveAccountNumber[] = [];
     for(let i = upTo; i <= MAX_ACCOUNTS; i++) {
       slots.push(i as ActiveAccountNumber);
@@ -242,17 +295,19 @@ export class AccountController extends StaticUtilityClass {
     await Promise.all(slots.map((accountNumber) => this.whenUpdated(accountNumber)));
 
     for(let i = upTo; i <= MAX_ACCOUNTS; i++) {
-      await sessionStorage.delete(`account${i as ActiveAccountNumber}`);
+      // removed while it still held the account signed out: deleted again, it would take what Web A has put there since
+      if(i > upTo) {
+        await sessionStorage.delete(getAccountKey(i as ActiveAccountNumber));
+      }
+
       if(i < MAX_ACCOUNTS) {
-        const toMove = await this.get((i + 1) as ActiveAccountNumber);
+        const toMove = await this.get((i + 1) as ActiveAccountNumber, true, true);
         toMove.userId && (await this.update(i as ActiveAccountNumber, toMove, true));
       }
     }
   }
 
-  /**
-   * Use `null` when needing to remove the values (e.g. when enabling passcode)
-   */
+  /** `null` removes the values (e.g. when enabling passcode) */
   static async updateStorageForLegacy(accountData: Partial<AccountSessionData> | null) {
     if(accountData !== null && await DeferredIsUsingPasscode.isUsingPasscode()) return; // We can't expose keys if there's a passcode set
 
@@ -286,11 +341,9 @@ export class AccountController extends StaticUtilityClass {
   }
 
   /**
-   * Turning the passcode on removes the plain copy of the keys (`updateStorageForLegacy(null)`) once the worker has the
-   * accounts encrypted. Turning it on that stopped before then leaves the copy in localStorage, where nothing removes it
-   * with the passcode on: a start does. A key goes only while it is the first account's own as the encrypted store
-   * keeps it, so the copy is never the only one; another one is Web A's, which signs in on the same origin, and stays
-   * with its salt
+   * The plain copy of the keys goes once the encrypted store has them; a turn-on that stopped before leaves it in
+   * localStorage, so a start removes it. A key goes only while it is the first account's own in the encrypted store
+   * (never the only copy); another is Web A's and stays with its salt.
    */
   static async removeLegacyCopyBehindPasscode() {
     if(!(await DeferredIsUsingPasscode.isUsingPasscode())) return;
@@ -311,7 +364,6 @@ export class AccountController extends StaticUtilityClass {
       ]);
     }));
 
-    // * the rest of what turning it on removes, which the encrypted store keeps by then
     if(hadCopy) {
       await Promise.all([sessionStorage.delete('user_auth'), sessionStorage.delete('dc')]);
     }

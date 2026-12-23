@@ -8,8 +8,7 @@ export const ChatListKeymap = ListKeymap.extend({
   name: 'chatListKeymap',
 
   addKeyboardShortcuts() {
-    // A handler can change which list type surrounds the cursor. Stop once it
-    // handles the key so the next type cannot process the same press again.
+    // Stop at the first successful handler because it can change which list type surrounds the cursor.
     const backspace = () => this.options.listTypes.some(({itemName, wrapperNames}) => (
       !!this.editor.schema.nodes[itemName] && listHelpers.handleBackspace(this.editor, itemName, wrapperNames)
     ));

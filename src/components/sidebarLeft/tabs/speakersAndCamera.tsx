@@ -16,32 +16,15 @@ import {Authorization} from '@layer';
 
 import '@components/call/settingsPopup.scss';
 
-// Speakers-and-Camera settings tab. Mirrors tdesktop's settings_calls
-// "Calls" panel: Speakers → Microphone (+ live level meter) → Camera (+
-// preview) → Accept calls toggle. We deliberately do NOT include tdesktop's
-// "Open system sound preferences" entry — there is no web-platform analog.
-//
-// The "use the same devices for calls" toggle that tdesktop carries is also
-// omitted: tweb has no separate "global" audio output device (the only
-// non-call output device picker is the RTMP livestream sink, which is
-// per-livestream-popup), so the toggle would always be a no-op here.
-
 export default function SpeakersAndCamera() {
   const [tab] = useSuperTab();
   const promiseCollector = usePromiseCollector();
   const callDevices = useCallDeviceSettings();
 
-  // Current authorization carries the `call_requests_disabled` flag; we read
-  // it on mount and write back via account.changeAuthorizationSettings.
-  // Optimistic UI mirrors tdesktop's pattern — the server has no echo, so a
-  // failed call rolls the signal back.
   const [currentAuth, setCurrentAuth] = createSignal<Authorization.authorization | undefined>(undefined);
   const acceptCalls = () => !(currentAuth()?.pFlags?.call_requests_disabled);
 
-  // Fetch the current authorization once on mount. Stored in the tab's
-  // promise collector so the tab waits for it to render — the toggle is
-  // checkbox-with-no-loading-state today, and showing it briefly OFF before
-  // flipping back ON would look like a flicker.
+  // stored in the promise collector so the tab waits for it: showing the toggle briefly OFF would flicker
   promiseCollector.collect(
     rootScope.managers.appAccountManager.getAuthorizations()
     .then((res) => {
@@ -59,8 +42,6 @@ export default function SpeakersAndCamera() {
     const auth = currentAuth();
     if(!auth) return;
     const previous = auth.pFlags?.call_requests_disabled;
-    // Optimistic local flip — re-create the pFlags object so Solid's signal
-    // equality fires.
     setCurrentAuth({
       ...auth,
       pFlags: {...auth.pFlags, call_requests_disabled: checked ? undefined : true}

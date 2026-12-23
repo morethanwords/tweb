@@ -31,14 +31,6 @@
     }
   }
 
-  // &-inline {
-  //   display: inline-flex;
-
-  //   &:not(:empty) {
-  //     margin-right: .125rem;
-  //   }
-  // }
-
   .tooltip {
     --notch-offset: calc(38px + (var(--width) - 53.5px) / 2);
     height: 3.25rem;
@@ -52,7 +44,6 @@
   }
 }
 
-// docking/animation comes from .chat-toast (_chatToast.scss)
 .paid-reaction-tooltip {
   &--a-little-wider {
     min-width: 300px;

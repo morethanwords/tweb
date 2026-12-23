@@ -1,17 +1,3 @@
-// Just the visual for a round video note while recording: a 360x360 circular
-// camera preview centered on screen with a drop shadow (no dimming layer) and
-// the same SVG progress ring incoming round videos use (the shared ProgressRing
-// component, @components/progressRing).
-//
-// All recording *controls* (trash / waveform / timer / pause / preview / send)
-// are the regular VoiceRecordingPanel + send button that live in the chat input
-// — this owns none of them. ChatRecording drives the voice panel for video
-// exactly as for audio; this overlay is purely the кружок.
-//
-// Authored in Solid: reactive signals (mode / playing / progress) back the JSX,
-// and createVideoRecordingPanel() exposes the same imperative handle ChatRecording
-// drives (mirrors createProgressRing in progressRing.tsx).
-
 import {Accessor, createRoot, createSignal, JSX} from 'solid-js';
 import classNames from '@helpers/string/classNames';
 import ProgressRing from '@components/progressRing';
@@ -24,9 +10,6 @@ export default function VideoRecordingPanel(props: {
   mode: Accessor<VideoRecordingMode | undefined>,
   playing: Accessor<boolean>,
   progress: Accessor<number>,
-  // Refs fire synchronously while the body runs — that's how the handle below
-  // gets the real DOM nodes (calling the component returns the HMR wrapper, not
-  // the <div>). rootRef = the stage element to mount; ref = the preview <video>.
   rootRef: (stage: HTMLDivElement) => void,
   ref: (video: HTMLVideoElement) => void,
   // * recorded as a reply to a story: the stage stands over the stories viewer
@@ -80,8 +63,6 @@ export interface VideoRecordingPanelHandle {
   destroy(): void;
 }
 
-// Imperative handle for the (non-Solid) ChatRecording controller. Owns its own
-// reactive root; destroy() disposes it.
 export function createVideoRecordingPanel(overStories?: boolean): VideoRecordingPanelHandle {
   return createRoot((dispose) => {
     const [mode, setModeSignal] = createSignal<VideoRecordingMode | undefined>(undefined);
@@ -90,13 +71,9 @@ export function createVideoRecordingPanel(overStories?: boolean): VideoRecording
 
     let element: HTMLDivElement;
     let previewVideo: HTMLVideoElement;
-    // Bumped on each startLivePreview()/reset() so a pending "reveal on first
-    // frame" callback from a superseded session is ignored.
     let liveToken = 0;
     let clearVideoTimer: number;
 
-    // Capture the real DOM nodes via refs (set synchronously while the body
-    // runs); the component's return value is the HMR wrapper, not the <div>.
     VideoRecordingPanel({
       mode,
       playing,
@@ -107,8 +84,6 @@ export function createVideoRecordingPanel(overStories?: boolean): VideoRecording
     });
 
     const setMode = (m: VideoRecordingMode) => {
-      // A fresh recording/preview is about to show — cancel any pending
-      // fade-out cleanup.
       if(clearVideoTimer) {
         clearTimeout(clearVideoTimer);
         clearVideoTimer = undefined;
@@ -127,9 +102,6 @@ export function createVideoRecordingPanel(overStories?: boolean): VideoRecording
       }
     };
 
-    // Attach the live camera stream and reveal the circle only once the first
-    // frame is actually painted — revealing immediately fades in a black circle
-    // while the camera spins up. Cancelled if reset() runs first.
     const startLivePreview = (stream: MediaStream) => {
       const token = ++liveToken;
       previewVideo.srcObject = stream;
@@ -139,10 +111,10 @@ export function createVideoRecordingPanel(overStories?: boolean): VideoRecording
       let safety: number;
       const reveal = () => {
         if(safety) {
-          clearTimeout(safety); // don't let the safety net fire after a real reveal
+          clearTimeout(safety);
           safety = undefined;
         }
-        if(liveToken !== token) return; // a newer call / reset superseded us
+        if(liveToken !== token) return;
         setMode('recording');
       };
 
@@ -152,7 +124,6 @@ export function createVideoRecordingPanel(overStories?: boolean): VideoRecording
       } else {
         previewVideo.addEventListener('loadeddata', reveal, {once: true});
       }
-      // Safety net: reveal anyway if the frame callback never fires.
       safety = window.setTimeout(reveal, 800);
     };
 
@@ -161,7 +132,7 @@ export function createVideoRecordingPanel(overStories?: boolean): VideoRecording
     // transition while the last camera frame stays painted, so the brief
     // camera-off black frame never shows. The source is released after the fade.
     const reset = () => {
-      ++liveToken; // cancel any pending reveal-on-first-frame
+      ++liveToken;
       setModeSignal(undefined);
       setPlayingSignal(false);
       setProgressSignal(0);

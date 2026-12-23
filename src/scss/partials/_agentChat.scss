@@ -1,0 +1,386 @@
+@use "sass:color";
+@use "../shared" as *;
+
+$agent-chip-height: 2rem;
+$agent-chip-expanded-max-width: 10rem;
+$agent-violet: #7b45ff;
+$agent-violet-night: #b18cff;
+$agent-max-from: #5b3bff;
+$agent-max-to: #a855ff;
+$agent-effort-move: .25s cubic-bezier(.3, 1.3, .5, 1);
+
+.chat-input.is-agent-composer {
+  .new-message-wrapper {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .input-message-container {
+    order: -1;
+    flex: 1 0 100%;
+    padding-inline: .5rem;
+  }
+
+  &:not(.is-message-input-expanded):not(.is-message-input-resizing) .new-message-wrapper {
+    &.has-ai-editor-button > .input-message-container {
+      padding-inline-start: var(--button-size);
+    }
+
+    &:has(> .message-input-editor-toolbar-top > .toggle-message-input-size.is-shown) > .input-message-container {
+      padding-inline-end: var(--button-size);
+    }
+  }
+
+  .agent-model-chip {
+    margin-inline-end: auto;
+  }
+
+  &:not(.has-agent-chip):not(.is-message-input-expanded):not(.is-message-input-resizing) .new-message-wrapper > .attach-file {
+    margin-inline-end: auto;
+  }
+
+  &:not(.is-message-input-expanded):not(.is-message-input-resizing) .agent-model-chip {
+    align-self: center;
+  }
+
+  &.has-agent-chip.is-message-input-expanded .new-message-wrapper.is-expanded,
+  &.has-agent-chip.is-message-input-resizing .new-message-wrapper.is-message-input-resizing {
+    > .attach-file {
+      margin-inline-end: 0;
+    }
+
+    .agent-model-chip {
+      align-self: flex-end;
+      max-width: $agent-chip-expanded-max-width;
+      margin-block-end: calc((2.5rem - #{$agent-chip-height}) * .5);
+      pointer-events: auto;
+      z-index: 4;
+    }
+
+    .message-input-editor-toolbar-bottom {
+      padding-inline: calc(var(--message-input-editor-side-controls-width) + #{$agent-chip-expanded-max-width}) var(--message-input-editor-side-controls-width);
+    }
+
+    .message-input-editor-toolbar-actions-bottom {
+      max-width: 100%;
+    }
+  }
+
+  .new-message-wrapper.has-offset {
+    &,
+    &.forwards {
+      .input-message-container {
+        margin-inline-end: 0;
+        transform: none;
+      }
+    }
+  }
+}
+
+.agent-model-chip {
+  --agent-chip-background: rgba(var(--primary-text-color-rgb), .06);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 14rem;
+  height: $agent-chip-height;
+  padding-inline: .75rem;
+  border-radius: $agent-chip-height * .5;
+  background-color: var(--agent-chip-background);
+  color: var(--primary-text-color);
+  font-size: .9375rem;
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  overflow: hidden;
+
+  @include animation-level(1) {
+    transition: background-color .2s ease;
+  }
+
+  @include hover() {
+    background-color: rgba(var(--primary-text-color-rgb), .1);
+  }
+
+  &.menu-open {
+    background-color: rgba(var(--primary-text-color-rgb), .1);
+  }
+
+  &-title {
+    min-width: 0;
+    @include text-overflow();
+  }
+
+  &-effort {
+    flex: 0 0 auto;
+    color: var(--secondary-text-color);
+  }
+
+  &-icon {
+    font-size: 1.25rem;
+    margin-inline-start: -.25rem;
+  }
+
+  &.is-connect {
+    color: var(--primary-color);
+    --agent-chip-background: rgba(var(--primary-color-rgb), .1);
+
+    @include hover() {
+      background-color: rgba(var(--primary-color-rgb), .16);
+    }
+  }
+
+  &.is-max {
+    --agent-chip-background: #{color.change($agent-violet, $alpha: .12)};
+
+    .agent-model-chip-effort {
+      color: $agent-violet;
+    }
+
+    html.night & {
+      --agent-chip-background: rgba(143, 107, 255, .26);
+
+      .agent-model-chip-effort {
+        color: $agent-violet-night;
+      }
+    }
+  }
+}
+
+.agent-model-menu {
+  width: 18.75rem;
+  max-width: calc(100vw - 2rem);
+  box-shadow: 0 .25rem 1rem rgba(0, 0, 0, .08), 0 0 0 .5px rgba(0, 0, 0, .05);
+
+  html.night & {
+    box-shadow: 0 .25rem 1rem rgba(0, 0, 0, .3), inset 0 0 0 .5px rgba(255, 255, 255, .06);
+  }
+
+  .agent-model-menu-model {
+    min-height: 3.25rem;
+    height: auto;
+    padding-block: .375rem;
+  }
+
+  .agent-model-menu-model .btn-menu-item-text {
+    width: 100%;
+  }
+
+  .agent-model-menu-effort {
+    height: auto;
+    padding: 0;
+    cursor: default;
+
+    &:active {
+      transform: none !important;
+    }
+
+    @include hover() {
+      background-color: transparent;
+    }
+  }
+}
+
+.agent-model-menu-item {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  width: 100%;
+
+  &-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    line-height: 1.25rem;
+  }
+
+  &-title {
+    font-weight: var(--font-weight-bold);
+  }
+
+  &-subtitle {
+    color: var(--secondary-text-color);
+    font-size: .8125rem;
+    line-height: 1.0625rem;
+    white-space: normal;
+  }
+
+  &-check {
+    flex: 0 0 auto;
+    font-size: 1.5rem;
+    color: var(--primary-color);
+    visibility: hidden;
+  }
+
+  &.is-selected &-check {
+    visibility: visible;
+  }
+}
+
+.agent-effort {
+  --agent-effort-track-height: 1.875rem;
+  --agent-effort-knob-size: 1.5rem;
+  --agent-effort-inset: .1875rem;
+  --agent-effort-fill-from: #5cadff;
+  --agent-effort-fill-to: #007aff;
+  --agent-effort-travel: calc(100% - var(--agent-effort-knob-size) - var(--agent-effort-inset) * 2);
+  padding: .625rem 1rem .875rem;
+
+  &-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: .625rem;
+    font-size: .9375rem;
+  }
+
+  &-label {
+    font-weight: var(--font-weight-bold);
+  }
+
+  &-value {
+    color: var(--secondary-text-color);
+  }
+
+  &-slider {
+    position: relative;
+    height: var(--agent-effort-track-height);
+    border-radius: calc(var(--agent-effort-track-height) * .5);
+  }
+
+  :where(.a11y) &-slider:has(.agent-effort-input:focus-visible) {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  &-track {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: rgba(var(--primary-text-color-rgb), .08);
+    overflow: hidden;
+  }
+
+  &-fill {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: calc(var(--agent-effort-knob-size) + var(--agent-effort-inset) * 2 + var(--agent-effort-travel) * var(--agent-effort-value));
+    border-radius: inherit;
+    background-image: linear-gradient(calc(90deg * var(--reflect)), var(--agent-effort-fill-from), var(--agent-effort-fill-to));
+
+    @include animation-level(2) {
+      transition: width $agent-effort-move;
+    }
+  }
+
+  &-dot {
+    position: absolute;
+    top: 50%;
+    inset-inline-start: calc(var(--agent-effort-inset) + var(--agent-effort-knob-size) * .5 + var(--agent-effort-travel) * var(--agent-effort-dot));
+    width: .3125rem;
+    height: .3125rem;
+    margin-block-start: -.15625rem;
+    margin-inline-start: -.15625rem;
+    border-radius: 50%;
+    background-color: rgba(var(--primary-text-color-rgb), .2);
+
+    &.is-filled {
+      background-color: rgba(255, 255, 255, .55);
+    }
+  }
+
+  &-knob {
+    position: absolute;
+    top: var(--agent-effort-inset);
+    inset-inline-start: calc(var(--agent-effort-inset) + var(--agent-effort-travel) * var(--agent-effort-value));
+    width: var(--agent-effort-knob-size);
+    height: var(--agent-effort-knob-size);
+    border-radius: 50%;
+    background-color: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .14), 0 0 0 .5px rgba(0, 0, 0, .04);
+    pointer-events: none;
+
+    @include animation-level(2) {
+      transition: inset-inline-start $agent-effort-move;
+    }
+  }
+
+  // Menu items normally suppress pointer events on their contents. The native range must receive them.
+  &-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    pointer-events: auto;
+  }
+
+  &.is-max {
+    --agent-effort-fill-from: #6a4bff;
+    --agent-effort-fill-to: #{$agent-max-to};
+
+    .agent-effort-value {
+      background-image: linear-gradient(calc(90deg * var(--reflect)), $agent-max-from, $agent-max-to);
+      background-clip: text;
+      -webkit-background-clip: text;
+      color: transparent;
+      font-weight: var(--font-weight-bold);
+    }
+
+    .agent-effort-track {
+      box-shadow: 0 0 .5rem color.change($agent-violet, $alpha: .22);
+    }
+
+    .agent-effort-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background-image: linear-gradient(calc(100deg * var(--reflect)), transparent 30%, rgba(255, 255, 255, .35) 50%, transparent 70%);
+      background-size: 250% 100%;
+      opacity: .7;
+
+      @include animation-level(2) {
+        animation: agent-effort-shimmer 2.6s ease-in-out infinite;
+
+        .is-rtl & {
+          animation-direction: reverse;
+        }
+      }
+    }
+
+    .agent-effort-knob {
+      box-shadow: 0 0 0 .125rem color.change($agent-max-to, $alpha: .16), 0 1px 4px color.change($agent-max-from, $alpha: .26);
+    }
+  }
+}
+
+@keyframes agent-effort-shimmer {
+  from {
+    background-position: 125% 0;
+  }
+
+  to {
+    background-position: -125% 0;
+  }
+}
+
+.agent-answer-room {
+  flex: none;
+  pointer-events: none;
+
+  &.follows-padding {
+    @include animation-level(2) {
+      transition: height var(--transition-standard-out);
+    }
+  }
+}

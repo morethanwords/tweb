@@ -13,17 +13,12 @@ import type {FeatureRow} from '@components/featureRows';
 import type {MediaHeaderStickerProps} from '@components/mediaHeader';
 import {formatFiat, NANOS_PER_GRAM} from '@components/wallet/format';
 import {readCurrency} from '@components/wallet/store';
+import type {AppManagers} from '@lib/managers';
 
-/** free transfers a day when the app config does not say */
 export const WALLET_GASLESS_DAILY_DEFAULT = 5;
-/** the live gem over an info sheet (iOS: the 3D diamond of PremiumDiamondComponent) */
 const GEM_SIZE = 130;
 const GEM_WIDTH = 78;
 
-/**
- * What the wallet is about, in the app's feature rows: in "How It Works" and on an empty wallet (tdesktop's
- * instant / fees / chain list)
- */
 export function walletAboutRows(gaslessDaily = WALLET_GASLESS_DAILY_DEFAULT): FeatureRow[] {
   return [{
     icon: 'send_filled',
@@ -40,9 +35,6 @@ export function walletAboutRows(gaslessDaily = WALLET_GASLESS_DAILY_DEFAULT): Fe
   }];
 }
 
-/**
- * The header of the wallet's info sheets: the live gem, a click spins it. Its code comes with the first sheet.
- */
 export async function loadWalletGemSticker(): Promise<Omit<MediaHeaderStickerProps, 'onReady'>> {
   const {default: WalletGem} = await import('@components/wallet/gem');
   return {
@@ -51,9 +43,6 @@ export async function loadWalletGemSticker(): Promise<Omit<MediaHeaderStickerPro
   };
 }
 
-/**
- * `$2.12`: one Gram in the wallet's currency, once the rates know it
- */
 export function createGramRate() {
   const [rate, setRate] = createSignal<string>();
   const currency = readCurrency();
@@ -67,13 +56,10 @@ export function createGramRate() {
   return rate;
 }
 
-/**
- * "How It Works" — what the wallet is, from "What is Wallet?" in its menus (tdesktop: WalletHowItWorksBox), with
- * the Terms under it (iOS)
- */
-export default async function showWalletHowItWorksPopup() {
+export default async function showWalletHowItWorksPopup(managers?: AppManagers) {
   const [appConfig, sticker] = await Promise.all([apiManagerProxy.getAppConfig(), loadWalletGemSticker()]);
   showFeatureDetailsPopup({
+    managers,
     sticker,
     title: i18n('WalletHowItWorks'),
     subtitle: i18n('WalletHowItWorksInfo'),
@@ -83,10 +69,6 @@ export default async function showWalletHowItWorksPopup() {
   });
 }
 
-/**
- * "Gram" — what the currency is and what one is worth now, from "What is Gram?" of a transfer (iOS: WalletInfoScreen
- * in its .gram mode)
- */
 export async function showWalletGramInfoPopup() {
   const sticker = await loadWalletGemSticker();
   const rate = createGramRate();

@@ -1,9 +1,10 @@
 import {render} from 'solid-js/web';
 import {createSignal} from 'solid-js';
 import {Message, Page, PageButton, PageCaption, RichMessage, RichText} from '@layer';
-import {InstantViewBlocks} from '@components/instantView';
+import {InstantViewBlocks, type InstantViewRichTextOptions} from '@components/instantView';
 import {expandTextMatchDetails} from '@components/instantView/details';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import {ADDRESS_ENDING_IN_ANOTHER, details, linkButton} from '@/tests/helpers/richText';
 import Modes from '@config/modes';
 import {RichMessageBubble, isRichMessageTarget} from '@components/chat/bubbles/richMessage';
 import {
@@ -31,7 +32,6 @@ const mocks = vi.hoisted(() => ({
     onClick: mocks.pageButtonClick
   })),
   documentProps: vi.fn((_props: any) => {}),
-  // what each custom emoji renderer was asked to paint, by the colour it paints in
   customEmojiRendererAdds: vi.fn((_textColor: string, _docIds: string[]) => {}),
   wrapMediaSpoiler: vi.fn(async(_options: any) => {
     const element = document.createElement('div');
@@ -61,10 +61,6 @@ vi.hoisted(() => {
   Object.defineProperty(window, 'IntersectionObserver', {
     configurable: true,
     value: IntersectionObserverMock
-  });
-  Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
-    configurable: true,
-    value: () => 'data:image/webp;base64,'
   });
   Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
     configurable: true,
@@ -143,7 +139,8 @@ vi.mock('@components/browser', () => ({
 }));
 
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
-  default: class {}
+  default: class {},
+  hotReloadGuard: {}
 }));
 
 vi.mock('@components/tooltip', () => ({
@@ -483,7 +480,6 @@ describe('Instant View rich rendering', () => {
       />
     ), container);
 
-    // the server's name is no id of the document: the page's prefix makes it its own, and the link still finds it
     const reference = container.querySelector('.tg-reference');
     expect(reference.id).not.toBe('fn-note');
     expect(reference.id.endsWith('fn-note')).toBe(true);
@@ -497,16 +493,35 @@ describe('Instant View rich rendering', () => {
     expect(scrollToElement).not.toHaveBeenCalled();
   });
 
+  test('finds an anchor with a non-ASCII name by the percent-encoded fragment of a link', () => {
+    const scrollToElement = vi.fn();
+    dispose = render(() => (
+      <InstantViewBlocks
+        webPageId={0}
+        page={page([
+          {
+            _: 'pageBlockParagraph',
+            text: {_: 'textUrl', webpage_id: 0, url: '#' + encodeURIComponent('раздел'), text: text('go')}
+          },
+          {_: 'pageBlockAnchor', name: 'раздел'}
+        ])}
+        openNewPage={() => {}}
+        collapse={() => {}}
+        scrollToElement={scrollToElement}
+      />
+    ), container);
+
+    const link = container.querySelector('a.anchor-url') as HTMLAnchorElement;
+    link.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+
+    expect(scrollToElement).toHaveBeenCalledOnce();
+  });
+
   test('makes details a keyboard-native disclosure with synchronized aria and inert state', () => {
     dispose = render(() => (
       <InstantViewBlocks
         webPageId={0}
-        page={page([{
-          _: 'pageBlockDetails',
-          pFlags: {},
-          title: text('More'),
-          blocks: [{_: 'pageBlockParagraph', text: text('Hidden')}]
-        }])}
+        page={page([details(text('More'), 'Hidden')])}
         openNewPage={() => {}}
         collapse={() => {}}
       />
@@ -587,7 +602,6 @@ describe('Instant View rich rendering', () => {
     expect(author?.textContent).toBe('Author');
     expect(author?.classList.contains(instantViewStyles.BlockquoteCaption)).toBe(true);
     expect(author?.classList.contains('text-bold')).toBe(true);
-    // the composer's own markup, so a pullquote copied out of a bubble pastes back as one
     expect(pullquote?.hasAttribute('data-pullquote')).toBe(true);
     expect(quote?.hasAttribute('data-pullquote-text')).toBe(true);
     expect(author?.hasAttribute('data-pullquote-caption')).toBe(true);
@@ -633,18 +647,15 @@ describe('Instant View rich rendering', () => {
     ), container);
 
     const [audioProps, fileProps, otherAudioProps] = mocks.documentProps.mock.calls.map(([props]) => props);
-    // the player's plate then leads back to the bubble, and two audios of it do not share a player
     for(const [props, doc] of [[audioProps, audio], [otherAudioProps, otherAudio]]) {
       expect(props.message).toBe(richMessage);
       expect(props.doc).toBe(doc);
       expect(props.slot).toBeGreaterThan(0);
     }
     expect(otherAudioProps.slot).not.toBe(audioProps.slot);
-    // a file downloads from a stand-in: the message's own sending state is not the file's
     expect(fileProps.message).not.toBe(richMessage);
     expect(fileProps.message.media.document).toBe(file);
     expect(fileProps.slot).toBeUndefined();
-    // a piece of the message, with no hover of its own, as a message's own audio is
     expect(audioProps.clickable).toBe(false);
     expect(fileProps.clickable).toBe(false);
   });
@@ -743,7 +754,7 @@ describe('Instant View rich rendering', () => {
   });
 
   test('makes a photo or a video that opens the viewer a keyboard button', () => {
-    Modes.a11y = true; // the keyboard and screen-reader layer, off unless ?a11y=1
+    Modes.a11y = true;
     dispose = render(() => (
       <InstantViewBlocks
         webPageId={0}
@@ -771,6 +782,7 @@ describe('Instant View rich rendering', () => {
 });
 
 describe('Instant View buttons (layer 229)', () => {
+  const crown: RichText = {_: 'textCustomEmoji', document_id: '7', alt: '👑'};
   let container: HTMLDivElement;
   let dispose: () => void;
 
@@ -785,13 +797,17 @@ describe('Instant View buttons (layer 229)', () => {
     document.body.replaceChildren();
   });
 
-  const renderBlocks = (blocks: Page.page['blocks'], context: {chat?: any, message?: Message.message} = {}) => {
+  const renderBlocks = (
+    blocks: Page.page['blocks'],
+    context: {chat?: any, message?: Message.message, richTextOptions?: InstantViewRichTextOptions} = {}
+  ) => {
     dispose = render(() => (
       <InstantViewBlocks
         webPageId={0}
         page={page(blocks)}
         chat={context.chat}
         message={context.message}
+        richTextOptions={context.richTextOptions}
         openNewPage={() => {}}
         collapse={() => {}}
       />
@@ -819,13 +835,11 @@ describe('Instant View buttons (layer 229)', () => {
     const row = container.querySelector(`.${instantViewStyles.PageButtonRow}`);
     expect(row.classList.contains(instantViewStyles.PageButtonRowCenter)).toBe(true);
     const [site, soon, press] = Array.from(row.children) as HTMLElement[];
-    // a link button is a link, with the link's own checks
     expect(site.tagName).toBe('A');
     expect(site.getAttribute('href')).toBe('https://telegram.org');
     expect(site.classList.contains(instantViewStyles['PageButton-primary'])).toBe(true);
     expect(site.textContent).toContain('Site');
     expect((soon as HTMLButtonElement).disabled).toBe(true);
-    // a callback acts on a message: a page read on its own has none
     expect((press as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -847,7 +861,6 @@ describe('Instant View buttons (layer 229)', () => {
   });
 
   test('a coloured button inside the text paints its custom emoji in its own colour', async() => {
-    const crown: RichText = {_: 'textCustomEmoji', document_id: '7', alt: '👑'};
     renderBlocks([{
       _: 'pageBlockParagraph',
       text: {_: 'textConcat', texts: [
@@ -863,11 +876,37 @@ describe('Instant View buttons (layer 229)', () => {
     }]);
     await flush();
 
-    // the text's emoji stay with the page, the button's go to a canvas in the button, white
     expect(mocks.customEmojiRendererAdds).toHaveBeenCalledWith('primary-text-color', ['5']);
     expect(mocks.customEmojiRendererAdds).toHaveBeenCalledWith('white', ['7']);
     const button = container.querySelector<HTMLElement>('[data-rich-button]');
     expect(button.querySelector(':scope > div:not(.c-ripple)')).not.toBeNull();
+  });
+
+  test('the buttons of all pages hold a limited number of custom emoji canvases between them', async() => {
+    const style: PageButton['style'] = {_: 'richButtonStyle', pFlags: {bg_primary: true}};
+    const type: PageButton['type'] = {_: 'inlineButtonTypeCopy', copy_text: 'x'};
+    const blocks: Page.page['blocks'] = [
+      {_: 'pageBlockParagraph', text: {_: 'textConcat', texts: new Array(150).fill({_: 'textButton', text: crown, type, style})}},
+      {_: 'pageBlockButtonRow', pFlags: {}, buttons: new Array(10).fill({_: 'pageButton', text: crown, type, style})}
+    ];
+    const pages = [0, 1].map(() => {
+      const host = document.createElement('div');
+      container.append(host);
+      return render(() => (
+        <InstantViewBlocks webPageId={0} page={page(blocks)} openNewPage={() => {}} collapse={() => {}} />
+      ), host);
+    });
+    await flush();
+
+    const ownCanvases = () => mocks.customEmojiRendererAdds.mock.calls.filter(([textColor]) => textColor === 'white').length;
+    expect(ownCanvases()).toBe(200);
+    expect(mocks.customEmojiRendererAdds).toHaveBeenCalledWith('primary-text-color', ['7']);
+
+    pages.forEach((dispose) => dispose());
+    mocks.customEmojiRendererAdds.mockClear();
+    renderBlocks(blocks);
+    await flush();
+    expect(ownCanvases()).toBe(160);
   });
 
   test('a block draws its custom emoji on a canvas of its own, laid over it', async() => {
@@ -877,7 +916,6 @@ describe('Instant View buttons (layer 229)', () => {
     ]);
     await flush();
 
-    // the canvas moves with the block when what is above it opens (a details), the page's would not
     const [withEmoji, plain] = Array.from(container.querySelectorAll<HTMLElement>(`.${instantViewStyles.Paragraph}`));
     expect(withEmoji.classList.contains(instantViewStyles.EmojiCanvasHost)).toBe(true);
     expect(withEmoji.firstElementChild?.tagName).toBe('DIV');
@@ -906,7 +944,6 @@ describe('Instant View buttons (layer 229)', () => {
     const button = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`);
     expect(button.disabled).toBe(true);
 
-    // the row and the button stay - only what the button is changes
     setDisplayed(row({_: 'inlineButtonTypeCallback', pFlags: {}, data: new Uint8Array([1])}));
     await vi.waitFor(() => expect(container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`).disabled).toBe(false));
     expect(container.querySelector(`.${instantViewStyles.PageButton}`).classList.contains(instantViewStyles.PageButtonDisabled)).toBe(false);
@@ -954,16 +991,40 @@ describe('Instant View buttons (layer 229)', () => {
 
     const button = container.querySelector<HTMLElement>('[data-rich-button]');
     const link = button.querySelector('a');
-    // the app's handler for a masked link (its inline onclick) is not there in a test
     link.removeAttribute('onclick');
     const opened = vi.fn((e: Event) => e.preventDefault());
     link.addEventListener('click', opened);
 
-    // the padding and the ripple over the label are the button's own, not the link's
     simulateClickEvent(button);
     await flush();
     expect(opened).toHaveBeenCalledTimes(1);
     expect(mocks.getRichPageButtonHandler).not.toHaveBeenCalled();
+  });
+
+  test('the label of a row\'s button has no link or button of its own', async() => {
+    const address = ADDRESS_ENDING_IN_ANOTHER;
+    const link = linkButton(address);
+    const onEntitiesDisabled = vi.fn();
+    renderBlocks([{
+      _: 'pageBlockButtonRow',
+      pFlags: {},
+      buttons: [
+        {_: 'pageButton', text: link, type: {_: 'inlineButtonTypeUrl', url: 'https://telegram.org/'}},
+        {_: 'pageButton', text: link, type: {_: 'inlineButtonTypeDisabled'}},
+        {_: 'pageButton', text: {_: 'textUrl', text: text(address), url: address, webpage_id: '0'}, type: {_: 'inlineButtonTypeCopy', copy_text: 'code'}}
+      ]
+    }], {richTextOptions: {onEntitiesDisabled}});
+    await flush();
+
+    const buttons = Array.from(container.querySelectorAll<HTMLElement>(`.${instantViewStyles.PageButtonRow} > *`));
+    expect(buttons).toHaveLength(3);
+    for(const button of buttons) {
+      const label = button.querySelector(`.${instantViewStyles.PageButtonLabel}`);
+      expect(label.textContent).toBe(address);
+      expect(label.querySelector('a, [data-rich-button]')).toBeNull();
+    }
+    expect(buttons[0].getAttribute('href')).toBe('https://telegram.org/');
+    expect(onEntitiesDisabled).not.toHaveBeenCalled();
   });
 
   test('inside a message a callback button answers through that message', async() => {
@@ -993,7 +1054,6 @@ describe('Rich message clicks', () => {
     const outside = document.createElement('img');
     document.body.append(page, outside);
 
-    // the bubble's media viewer must leave the page's own photo to the page
     expect(isRichMessageTarget(photo)).toBe(true);
     expect(isRichMessageTarget(outside)).toBe(false);
     document.body.replaceChildren();
@@ -1064,7 +1124,7 @@ describe('RichMessageBubble partial hydration', () => {
     });
   });
 
-  test('fetches a part once on screen and reactively replaces its preview', async() => {
+  test('fetches the rest of a part when "Read more" is pressed and replaces its preview in place', async() => {
     const preview: RichMessage.richMessage = {
       _: 'richMessage',
       pFlags: {part: true},
@@ -1090,12 +1150,114 @@ describe('RichMessageBubble partial hydration', () => {
     ), container);
 
     expect(container.textContent).toContain('Preview');
-    expect(container.querySelector(`.${instantViewStyles.RichMessageMore}`)).toBeTruthy();
+    const more = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.RichMessageMore}`);
+    expect(more).toBeTruthy();
+    await Promise.resolve();
+    expect(mocks.getRichMessage).not.toHaveBeenCalled();
+
+    more.click();
     await vi.waitFor(() => expect(container.textContent).toContain('Full message'));
     expect(container.textContent).not.toContain('Preview');
     expect(container.querySelector(`.${instantViewStyles.RichMessageMore}`)).toBeNull();
     expect(mocks.getRichMessage).toHaveBeenCalledOnce();
     expect(mocks.getRichMessage).toHaveBeenCalledWith(10, 42);
+    expect(mocks.openInstantViewInAppBrowser).not.toHaveBeenCalled();
+  });
+
+  test('with the a11y layer, "Read more" hands the focus to where the part ended, not to the message\'s start', async() => {
+    const a11y = Modes.a11y;
+    Modes.a11y = true;
+    const preview: RichMessage.richMessage = {
+      _: 'richMessage',
+      pFlags: {part: true},
+      blocks: [{_: 'pageBlockParagraph', text: text('Preview')}],
+      photos: [],
+      documents: []
+    };
+    const full: RichMessage.richMessage = {
+      ...preview,
+      pFlags: {},
+      blocks: [...preview.blocks, {_: 'pageBlockParagraph', text: text('Full message')}]
+    };
+    mocks.getRichMessage.mockResolvedValue(full);
+
+    dispose = render(() => (
+      <RichMessageBubble
+        message={{peerId: 10 as PeerId, mid: 42} as Message.message}
+        richMessage={preview}
+        page={page(preview.blocks)}
+      />
+    ), container);
+
+    const more = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.RichMessageMore}`);
+    more.focus();
+    more.click();
+    await vi.waitFor(() => expect(document.activeElement.textContent).toBe('Full message'));
+    Modes.a11y = a11y;
+  });
+
+  test('a link to what a part does not show opens the rest, and goes there', async() => {
+    const link: RichText = {_: 'textUrl', webpage_id: 0, url: '#later', text: text('to the end')};
+    const preview: RichMessage.richMessage = {
+      _: 'richMessage',
+      pFlags: {part: true},
+      blocks: [{_: 'pageBlockParagraph', text: link}],
+      photos: [],
+      documents: []
+    };
+    const full: RichMessage.richMessage = {
+      ...preview,
+      pFlags: {},
+      blocks: [...preview.blocks, {_: 'pageBlockAnchor', name: 'later'}, {_: 'pageBlockParagraph', text: text('The end')}]
+    };
+    mocks.getRichMessage.mockResolvedValue(full);
+    const scrollToElement = vi.fn();
+
+    dispose = render(() => (
+      <RichMessageBubble
+        message={{peerId: 10 as PeerId, mid: 42} as Message.message}
+        richMessage={preview}
+        page={page(preview.blocks)}
+        scrollToElement={scrollToElement}
+      />
+    ), container);
+
+    container.querySelector('a.anchor-url').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    expect(mocks.getRichMessage).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(scrollToElement).toHaveBeenCalledOnce());
+    expect(container.textContent).toContain('The end');
+  });
+
+  test('a footnote whose text a part does not show opens over its mark once the rest is shown, as any footnote', async() => {
+    const preview: RichMessage.richMessage = {
+      _: 'richMessage',
+      pFlags: {part: true},
+      blocks: [{_: 'pageBlockParagraph', text: {_: 'textUrl', webpage_id: 0, url: '#fn-note', text: text('1')}}],
+      photos: [],
+      documents: []
+    };
+    const full: RichMessage.richMessage = {
+      ...preview,
+      pFlags: {},
+      blocks: [...preview.blocks, {_: 'pageBlockFooter', text: {_: 'textAnchor', name: 'fn-note', text: text('Footnote definition')}}]
+    };
+    mocks.getRichMessage.mockResolvedValue(full);
+    const scrollToElement = vi.fn();
+
+    dispose = render(() => (
+      <RichMessageBubble
+        message={{peerId: 10 as PeerId, mid: 42} as Message.message}
+        richMessage={preview}
+        page={page(preview.blocks)}
+        scrollToElement={scrollToElement}
+      />
+    ), container);
+
+    container.querySelector('a.anchor-url').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    await vi.waitFor(() => expect(mocks.showTooltip).toHaveBeenCalledOnce());
+    expect(mocks.showTooltip.mock.calls[0][0].textElement.textContent).toBe('Footnote definition');
+    expect(mocks.showTooltip.mock.calls[0][0].element.isConnected).toBe(true);
+    expect(scrollToElement).not.toHaveBeenCalled();
   });
 
   test('reactively renders a translated rich page supplied by the message body without flattening its blocks', async() => {

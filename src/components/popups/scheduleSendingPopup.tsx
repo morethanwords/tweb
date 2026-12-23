@@ -25,13 +25,8 @@ const REPEAT_OPTIONS: {value: number, label: () => HTMLElement}[] = [
   {value: 365 * DAY, label: () => i18n('Schedule.Repeat.Yearly')}
 ];
 
-/** tdesktop's least distance into the future a message can be scheduled at */
 const SCHEDULE_MIN_SECONDS = 10;
 
-/**
- * Whether a time picked to send at has gone already, or is too close to be told from now — then it is refused, and
- * the user is told so: such a time is not "now"
- */
 export function refuseScheduleTimeInPast(timestamp: number) {
   if(timestamp === SEND_WHEN_ONLINE_TIMESTAMP || timestamp > tsNow(true) + SCHEDULE_MIN_SECONDS) {
     return false;
@@ -51,18 +46,6 @@ export type ScheduleSendingPopupOptions = {
   onPick: (timestamp: number, repeatPeriod: number | undefined, silent: boolean) => void
 };
 
-/**
- * Schedule-message variant of the date picker.
- *
- * Wraps {@link showDatePickerPopup} with two schedule-specific extras that
- * don't belong in the generic picker:
- *  - a "Repeat" row (premium-gated) that surfaces a recurring period selector
- *  - a "Send when online" secondary footer button that emits a sentinel
- *    {@link SEND_WHEN_ONLINE_TIMESTAMP}
- *
- * The picker stays domain-agnostic; everything specific to scheduling
- * messages lives here.
- */
 export default function showScheduleSendingPopup(opts: ScheduleSendingPopupOptions): void {
   // Plain mutable variable rather than a Solid signal — we only need to read
   // it once at confirm time, and the RepeatRow component owns the reactive
@@ -73,11 +56,9 @@ export default function showScheduleSendingPopup(opts: ScheduleSendingPopupOptio
   showDatePickerPopup({
     initDate: opts.initDate ?? new Date(),
     addMinutes: opts.addMinutes ?? (opts.initDate === undefined),
-    // * the days before today cannot be picked, as in tdesktop's schedule box
     minDate: new Date(),
     withTime: true,
     onPick: (timestamp) => {
-      // * a time already gone (picked so, or gone by while the picker was open): the picker stays
       if(refuseScheduleTimeInPast(timestamp)) {
         return false;
       }

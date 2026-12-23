@@ -50,7 +50,6 @@ describe('Row.RadioField interaction', () => {
     expect(open).toHaveBeenCalledOnce();
   });
 
-  // a weekday of the business-hours schedule: the row opens the day, its switch turns it on
   it('keeps the primary action reachable beside a toggle of its own in the right column', () => {
     const open = vi.fn();
     const onChange = vi.fn();

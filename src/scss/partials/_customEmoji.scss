@@ -7,7 +7,6 @@
   height: var(--custom-emoji-size) !important;
   min-width: var(--custom-emoji-size) !important;
   min-height: var(--custom-emoji-size) !important;
-  // pointer-events: none;
 
   &:before {
     content: " ";
@@ -18,7 +17,6 @@
     min-height: inherit;
   }
 
-  // * mostly for instant view's `textImage` entities
   &-custom-sized {
     width: var(--width) !important;
     height: var(--height) !important;
@@ -46,7 +44,6 @@
     bottom: 0;
     left: 0;
 
-    // CustomEmojiRendererElement.showsCommittedSize
     &-committed-size {
       @include offscreen-canvas-committed-size;
     }

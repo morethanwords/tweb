@@ -1,4 +1,4 @@
-import {CURRENT_ACCOUNT_QUERY_PARAM} from '@lib/accounts/constants';
+import {setURLAccount} from '@lib/accounts/constants';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 
 export function createAppURLForAccount(
@@ -21,8 +21,7 @@ export function createAppURLForAccount(
     url.hash = '';
   }
 
-  if(accountNumber === 1) url.searchParams.delete(CURRENT_ACCOUNT_QUERY_PARAM);
-  else url.searchParams.set(CURRENT_ACCOUNT_QUERY_PARAM, accountNumber + '');
+  setURLAccount(url, accountNumber);
 
   return url;
 }

@@ -45,7 +45,6 @@ describe('getProfilePhotoActions', () => {
   it('reports anyone else\'s photo but Telegram\'s and the personal one given to a contact', () => {
     expect(getProfilePhotoActions({peerId: userId, myId, photoId: 'a', currentPhoto: userPhoto('a')})).toEqual({canSetMain: false, canReport: true});
     expect(getProfilePhotoActions({peerId: userId, myId, photoId: 'a', currentPhoto: userPhoto('a', true)}).canReport).toBe(false);
-    // * their own photos stay reportable behind the personal one
     expect(getProfilePhotoActions({peerId: userId, myId, photoId: 'b', currentPhoto: userPhoto('a', true)}).canReport).toBe(true);
     expect(getProfilePhotoActions({peerId: SERVICE_PEER_ID, myId, photoId: 'a'}).canReport).toBe(false);
   });
@@ -97,7 +96,6 @@ describe('profile photo actions', () => {
   });
 
   it('says nothing when the account it was asked on is left meanwhile', async() => {
-    // * session-bound managers drop the answer of an account the tab switched away from
     managers.appChatsManager.setExistingPhoto.mockRejectedValue({type: 'MIDDLEWARE'});
     await expect(setMainProfilePhoto(managers as any, groupId, 'old')).resolves.toBe(false);
     expect(mocks.toastNew).not.toHaveBeenCalled();

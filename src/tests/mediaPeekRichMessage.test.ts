@@ -13,9 +13,6 @@ beforeAll(async() => {
   ({getMessageMediaPeekSource} = await import('@components/mediaPeek'));
 });
 
-// * a tile of the shared media holding a rich message is that message's photo or video (`getMediaFromMessageOrRich`),
-// * and a hold on it peeks at that, as on any other tile
-
 describe('a rich message held in the shared media', () => {
   const {richPhoto, richVideoAfterPhoto, richText, plainPhoto} = makeSharedMediaMessages();
 
@@ -30,7 +27,6 @@ describe('a rich message held in the shared media', () => {
     const outgoing = makeSharedMediaMessages().richPhoto;
     outgoing.pFlags.is_outgoing = true;
     expect(getMessageMediaPeekSource(outgoing, undefined, true)).toBeUndefined();
-    // * in the chat a rich message is held by its blocks' own media, never by the message
     expect(getMessageMediaPeekSource(richPhoto)).toBeUndefined();
   });
 });

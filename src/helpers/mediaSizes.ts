@@ -61,7 +61,7 @@ class MediaSizes extends EventListenerBase<{
     {key: ScreenSize.large, value: LARGE_SIZE}
   ];
 
-  private sizes: {[k in 'desktop' | 'handhelds']: MediaTypeSizes} = {
+  public readonly sizes: {[k in 'desktop' | 'handhelds']: MediaTypeSizes} = {
     handhelds: {
       regular: makeMediaSize(340, 340),
       webpage: makeMediaSize(340, 200),
@@ -135,7 +135,6 @@ class MediaSizes extends EventListenerBase<{
 
   private handleResize = () => {
     const innerWidth = this.win.innerWidth;
-    // this.isMobile = innerWidth <= 720;
 
     let activeScreen = this.screenSizes[0].key;
     for(let i = this.screenSizes.length - 1; i >= 0; --i) {
@@ -162,14 +161,7 @@ class MediaSizes extends EventListenerBase<{
       activeScreen: this.activeScreen
     });
 
-    // console.time('esg');
-    // const computedStyle = window.getComputedStyle(document.documentElement);
-    // this.active.esgSticker.width = parseFloat(computedStyle.getPropertyValue('--esg-sticker-size'));
-    // console.timeEnd('esg');
-
     if(wasScreen !== activeScreen) {
-      // console.log('changeScreen', this.activeScreen, activeScreen);
-
       if(wasScreen !== undefined) {
         this.dispatchEvent('changeScreen', wasScreen, activeScreen);
       }
@@ -178,14 +170,6 @@ class MediaSizes extends EventListenerBase<{
     if(wasScreen !== undefined) {
       this.dispatchEvent('resize');
     }
-
-    /* if(this.isMobile) {
-      for(let i in this.active) {
-        // @ts-ignore
-        let size = this.active[i];
-        size.width = innerWidth
-      }
-    } */
   };
 }
 

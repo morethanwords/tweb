@@ -10,11 +10,6 @@ import {useIsSidebarCollapsed} from '@stores/foldersSidebar';
 import {Accessor, Show} from 'solid-js';
 import {render} from 'solid-js/web';
 
-/**
- * Says over the chat list that it shows only unread chats, and takes it back to every chat. It
- * comes and goes at its full height, with the rows it tells about (`shown`), so the list under it
- * is never seen moving - whoever shows it fades `toElement`
- */
 export function renderUnreadOnlyBar(toElement: HTMLElement, props: {
   shown: Accessor<boolean>,
   onShowAll: () => void

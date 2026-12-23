@@ -23,7 +23,6 @@ export default function showWebAppEmojiStatusAccessPopup(options: {
   onFinish: (result: boolean) => void
 }) {
   const {botId, sticker: givenSticker, defaultStatusEmojis, period} = options;
-  // closing without answering reads as a decline, but the buttons answer for themselves
   let finished = false;
   const finish = (result: boolean) => {
     finished = true;

@@ -7,8 +7,8 @@
 
 import type {TrueDcId} from '@types';
 import {BASE_DC_ID} from '@lib/accounts/authKeyFingerprint';
+import {isMainDomain} from '@lib/accounts/redirectedStart';
 
-export const MAIN_DOMAINS = ['web.telegram.org', 'webk.telegram.org'];
 export const DEFAULT_BACKGROUND_SLUG = 'pattern';
 
 const threads = Math.min(4, navigator.hardwareConcurrency ?? 4);
@@ -23,9 +23,8 @@ const App = {
   langPackVersion: +import.meta.env.VITE_LANG_PACK_VERSION,
   langPack: 'webk',
   langPackCode: 'en',
-  domains: MAIN_DOMAINS,
   baseDcId: BASE_DC_ID as TrueDcId,
-  isMainDomain: MAIN_DOMAINS.includes(location.hostname),
+  isMainDomain: isMainDomain(),
   suffix: 'K',
   threads,
   lottieWorkers: threads,
@@ -33,12 +32,11 @@ const App = {
   interclientBroadcastChannel: 'tgweb'
 };
 
-// * "Telegram WebK 2.2 (681)" - how the app names itself, in the main menu and under Settings
 export function getAppVersionText() {
   return `Telegram Web${App.suffix} ${App.version} (${App.build})`;
 }
 
-if(App.isMainDomain) { // use Webogram credentials then
+if(App.isMainDomain) {
   App.id = 2496;
   App.hash = '8da85b0d5bfe62527e5b244c209159c3';
   App.pushServerKey = 'BHEbKOXt-GD8MCTTYiAYT3I5R4MB0epIE7Tbbymj1uR0xJRE_7m27eXTVAC_P19TeZnO9413lRz-0oZ87JRPKPM';

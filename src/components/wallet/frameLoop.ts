@@ -5,55 +5,39 @@
  */
 
 import {createComputed, createRoot, on} from 'solid-js';
-import {bindActiveWindowListener, getAppWindow, onAppWindowChange, requestAppWindowFrame} from '@helpers/appWindow';
+import {bindActiveWindowListener, getAppWindow, onAppWindowChange, requestAppWindowFrame, setAppWindowTimeout} from '@helpers/appWindow';
 import {clock} from '@components/wallet/visual/clock';
 import {hotEffect} from '@helpers/hotModule';
 
 /**
- * One frame loop for the whole wallet window: the card, the amount screen and the send flight draw in the same
- * frame, after the deferred storyboard steps of `clock`. It runs only while something is visible on a visible
- * page. At rest it draws at most ~60 times a second (the gems are smooth enough and the GPU is shared), while
- * something moves it follows the display, or a gem would stutter against a page that moves twice as often.
- *
- * With nothing to draw it asks for no frames: it looks again now and then (`IDLE_POLL`, the clock's timers run
- * then), and a client that shows again — its visibility signal, its element back on screen — wakes it at once.
- * The frames, the page's visibility and the viewport are those of the window the app is in: the tab, or the
- * Document PiP window it moved to.
+ * One frame loop for the whole wallet window. At rest it draws at most ~60 times a second (the GPU is shared); while
+ * something moves it follows the display. With nothing to draw it asks for no frames and polls (`IDLE_POLL`); a
+ * visibility signal or an element back on screen wakes it. Frames, visibility and viewport are those of the window
+ * the app is in (the tab or Document PiP).
  */
 
-/** with nothing to draw, how often the loop looks whether something came back, ms */
 const IDLE_POLL = 200;
 
 export type WalletFrameClient = {
   frame: (now: number) => void,
-  /** draws only while this says so; a signal read here wakes the resting loop when it turns true */
   isVisible: () => boolean,
-  /**
-   * draws only while this element is on screen too: not scrolled away, its screen not hidden under another. One
-   * intersection observer watches them all, nothing is measured per frame
-   */
   element?: Element,
-  /** moving right now: follow the display's rate */
   isBusy?: () => boolean,
-  /** the page was hidden: drop the time step so nothing jumps on return */
   onHidden?: () => void
 };
 
 const clients: Set<WalletFrameClient> = new Set();
-/** cancels the next tick: a frame, or a poll while resting */
 let cancelNext: () => void;
 let resting = false;
 let last = 0;
 let wasHidden = false;
 let unbindVisibility: () => void;
 
-// * an element counts as on screen until the observer says otherwise: the first frame is drawn at once
 const offScreen: Set<Element> = new Set();
 const observed: Map<Element, number> = new Map();
 let observer: IntersectionObserver;
 
 function createObserver() {
-  // * its viewport is the one of the window whose constructor made it
   const IO = (getAppWindow() as Window & typeof globalThis).IntersectionObserver;
   if(!IO) return;
   observer = new IO((entries) => {
@@ -67,7 +51,6 @@ function createObserver() {
   });
 }
 
-/** `element` is watched for being on screen until the returned function is called (see `isWalletElementOnScreen`) */
 export function watchWalletElement(element: Element) {
   if(!observer) createObserver();
   const count = observed.get(element) || 0;
@@ -90,12 +73,10 @@ export function watchWalletElement(element: Element) {
   };
 }
 
-/** a watched element is on screen: not scrolled away, its screen not hidden under another */
 export function isWalletElementOnScreen(element: Element) {
   return !offScreen.has(element);
 }
 
-/** A frame of the window the app is in; the function it gives cancels it */
 export const requestWalletFrame = requestAppWindowFrame;
 
 const isShown = (client: WalletFrameClient) => client.isVisible() && !(client.element && offScreen.has(client.element));
@@ -114,19 +95,15 @@ function requestFrame() {
 function requestPoll() {
   stop();
   resting = true;
-  const win = getAppWindow();
-  const id = win.setTimeout(poll, IDLE_POLL);
-  cancelNext = () => win.clearTimeout(id);
+  cancelNext = setAppWindowTimeout(poll, IDLE_POLL);
 }
 
-/** something may show again: the loop looks in the next frame instead of the next poll */
 function wake() {
   if(clients.size && (resting || !cancelNext)) {
     requestFrame();
   }
 }
 
-/** the page is hidden: the clients are told once, nothing is drawn */
 function isPageHidden() {
   if(!getAppWindow().document.hidden) {
     wasHidden = false;
@@ -141,11 +118,9 @@ function isPageHidden() {
   return true;
 }
 
-/** nothing to draw: the clock's due timers run, and the loop rests unless the next one is due before its poll */
 function rest() {
   const now = clock.now();
   clock.run(now);
-  // * a timer showed something: the loop is awake already
   if(cancelNext) return;
   let due = Infinity;
   for(const timer of clock.timers) {
@@ -159,7 +134,6 @@ function rest() {
 function poll() {
   cancelNext = undefined;
   if(!clients.size) return;
-  // * a hidden page gives no frames: the next one comes when it shows
   if(clock.manual || isPageHidden()) requestFrame();
   else if([...clients].some(isShown)) requestFrame();
   else rest();
@@ -188,7 +162,6 @@ function tick(ms: number) {
     return;
   }
 
-  // * asked before the clients draw: one that goes in its frame cancels it with the last of them
   requestFrame();
   if(!busy && ms - last < 1000 / 64) {
     return;
@@ -204,9 +177,8 @@ function tick(ms: number) {
   }
 }
 
-// * the app moved into a Document PiP window or back: its frames, its viewport, its visibility
 hotEffect(import.meta.hot, () => onAppWindowChange(() => {
-  // * the frame times count from that window's own origin
+  // Animation frame timestamps use the active window's time origin, which changes when the app moves into or out of PiP.
   last = 0;
   if(observer) {
     observer.disconnect();
@@ -219,7 +191,6 @@ hotEffect(import.meta.hot, () => onAppWindowChange(() => {
   }
 
   if(cancelNext) {
-    // * the window it was asked of may be closed already
     const cancel = cancelNext;
     cancelNext = undefined;
     try {
@@ -233,7 +204,6 @@ hotEffect(import.meta.hot, () => onAppWindowChange(() => {
 export function addWalletFrameClient(client: WalletFrameClient) {
   clients.add(client);
   const unwatch = client.element ? watchWalletElement(client.element) : undefined;
-  // * what shows it again wakes the loop at once, not at its next poll
   const disposeWatch = createRoot((dispose) => {
     createComputed(on(client.isVisible, (visible) => visible && wake(), {defer: true}));
     return dispose;

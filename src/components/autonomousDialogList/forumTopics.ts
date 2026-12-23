@@ -1,7 +1,8 @@
 import {ForumTopic} from '@appManagers/appMessagesManager';
-import {isDialog, isForumTopic} from '@appManagers/utils/dialogs/isDialog';
+import {isDialog, isForumTopic, isTopicSkipped} from '@appManagers/utils/dialogs/isDialog';
 import {CAN_HIDE_TOPIC} from '@appManagers/constants';
 import rootScope from '@lib/rootScope';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {AutonomousDialogListBase, BaseConstructorArgs} from '@components/autonomousDialogList/base';
 
 
@@ -58,27 +59,25 @@ export class AutonomousForumTopicList extends AutonomousDialogListBase<ForumTopi
         return;
       }
 
-      this.appDialogsManager.setUnreadMessagesN({dialog, dialogElement: this.getDialogElement(this.getDialogKey(dialog))});
+      // * counted as any update of the topic: a row a page on its way builds from an older copy gets it (`commitPage`)
+      this.updateDialog(dialog);
     });
 
-    this.listenerSetter.add(rootScope)('dialog_notify_settings', async(dialog) => {
+    this.listenerSetter.add(rootScope)('dialog_notify_settings', (dialog) => {
       if(dialog.peerId !== this.peerId) {
         return;
       }
 
       if(isDialog(dialog)) {
-        const all = this.sortedList.getAllDialogElementsMap();
-        const entries = [...all.entries()];
-        const promises = entries.map(([id]) => this.managers.dialogsStorage.getForumTopic(this.peerId, id));
-        const topics = await Promise.all(promises);
-        entries.forEach(([id, element], idx) => {
-          this.appDialogsManager.setUnreadMessagesN({dialog: topics[idx], dialogElement: element}); // возможно это не нужно, но нужно менять is-muted
+        const managers = bindManagersToSession(this.managers);
+        this.changeRows('mute', (id, dialogElement) => {
+          this.paintUnreadFrom(managers.dialogsStorage.getForumTopic(this.peerId, id), dialogElement);
         });
 
         return;
       }
 
-      this.appDialogsManager.setUnreadMessagesN({dialog, dialogElement: this.getDialogElement(this.getDialogKey(dialog))}); // возможно это не нужно, но нужно менять is-muted
+      this.updateDialog(dialog);
     });
 
     this.listenerSetter.add(rootScope)('dialog_drop', (dialog) => {
@@ -86,7 +85,7 @@ export class AutonomousForumTopicList extends AutonomousDialogListBase<ForumTopi
         return;
       }
 
-      this.deleteDialogByKey(this.getDialogKey(dialog));
+      this.dropDialog(this.getDialogKey(dialog));
     });
 
     this.listenerSetter.add(rootScope)('dialog_draft', ({dialog, drop}) => {
@@ -94,11 +93,7 @@ export class AutonomousForumTopicList extends AutonomousDialogListBase<ForumTopi
         return;
       }
 
-      if(drop) {
-        this.deleteDialog(dialog);
-      } else {
-        this.updateDialog(dialog);
-      }
+      this.onDraftChange(dialog, drop);
     });
   }
 
@@ -118,8 +113,8 @@ export class AutonomousForumTopicList extends AutonomousDialogListBase<ForumTopi
     return this.peerId;
   }
 
-  protected canUpdateDialog(dialog: ForumTopic): boolean {
-    if(dialog.pFlags.hidden) return false;
-    return super.canUpdateDialog(dialog);
+  // * a hidden topic (General) is the page's while topics cannot be hidden, as the storage reads it
+  protected isDialogOfList(dialog: ForumTopic) {
+    return !isTopicSkipped(dialog, this.skipMigrated);
   }
 }

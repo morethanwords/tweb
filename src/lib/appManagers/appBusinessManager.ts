@@ -26,8 +26,7 @@ import ctx from '@environment/ctx';
 import isSameUserId from '@helpers/isSameUserId';
 import createSerializedQueue, {SerializedQueue} from '@helpers/createSerializedQueue';
 import noop from '@helpers/noop';
-
-const MAX_TIMEOUT = 0x7fffffff;
+import {MAX_TIMEOUT} from '@lib/constants';
 
 export type UpdateConnectedBotOptions = {
   botId?: UserId,
@@ -79,7 +78,6 @@ export function filterExpiredBotConnectionReviews(
   return reviews.filter((review) => !review.date || review.date + autoconfirmPeriod > now);
 }
 
-/** A link to chat as it is edited: the preset message and the name only its owner sees. */
 export type BusinessChatLinkDraft = {
   message: string,
   entities?: MessageEntity[],
@@ -93,10 +91,7 @@ export type BusinessIntroDraft = {
   stickerId?: DocId
 };
 
-/**
- * What `account.createBusinessChatLink` and `editBusinessChatLink` take: an empty name and no entities
- * are left out, as tdesktop's `Api::ChatLinks` sends them.
- */
+/** An empty name and no entities are left out of the request. */
 export function toInputBusinessChatLink(
   draft: BusinessChatLinkDraft,
   getInputEntities: (entities: MessageEntity[]) => MessageEntity[] | undefined
@@ -171,11 +166,9 @@ export default class AppBusinessManager extends AppManager {
   private authorizationAutoconfirmPeriod = DEFAULT_AUTHORIZATION_AUTOCONFIRM_PERIOD;
   private authorizationAutoconfirmPeriodVersion = 0;
 
-  /** The links to chat as the server last gave them, by the link: what a change of one part keeps the rest of */
   private chatLinks = new Map<string, BusinessChatLink.businessChatLink>();
   /** One link's edits and its deletion go out one at a time, each from what the one before it left */
   private chatLinkWrites = new Map<string, SerializedQueue>();
-  /** Counts the writes to links as they start and as they end */
   private chatLinkWriteVersion = 0;
   /** Each link's last such count: a list asked for before it knows less of the link than `chatLinks` does */
   private chatLinkWritten = new Map<string, number>();
@@ -211,10 +204,7 @@ export default class AppBusinessManager extends AppManager {
     return intro;
   }
 
-  /**
-   * `account.updateBusinessWorkHours` — pass nothing to stop showing business hours.
-   * Mirrors Android's OpeningHoursActivity.processDone.
-   */
+  /** Pass nothing to stop showing business hours. */
   public async updateBusinessWorkHours(workHours?: BusinessWorkHours.businessWorkHours) {
     const hours = workHours?.weekly_open?.length ? workHours : undefined;
     const result = await this.apiManager.invokeApi('account.updateBusinessWorkHours', {
@@ -233,10 +223,7 @@ export default class AppBusinessManager extends AppManager {
     return hours;
   }
 
-  /**
-   * `account.updateBusinessLocation` — pass nothing to remove the location.
-   * The geo point is optional: an address alone is a valid business location.
-   */
+  /** Pass nothing to remove the location; the geo point is optional. */
   public async updateBusinessLocation(location?: {address: string, geoPoint?: GeoPoint.geoPoint}) {
     const address = location?.address?.trim();
     const geoPoint = address ? location.geoPoint : undefined;
@@ -267,11 +254,7 @@ export default class AppBusinessManager extends AppManager {
     return businessLocation;
   }
 
-  /**
-   * `account.updateBusinessIntro` — the start page others see in an empty chat with this account.
-   * Nothing to show (no title, no message, no sticker) resets it to the default one, as tdesktop's
-   * `BusinessInfo::saveChatIntro` does.
-   */
+  /** Nothing to show (no title, message, sticker) resets the intro to the default one. */
   public async updateBusinessIntro(draft?: BusinessIntroDraft) {
     const title = draft?.title?.trim() || '';
     const description = draft?.description?.trim() || '';
@@ -306,11 +289,7 @@ export default class AppBusinessManager extends AppManager {
     return intro;
   }
 
-  /**
-   * `account.getBusinessChatLinks` — the account's links to chat, in the server's order. Asked once the
-   * writes on their way have gone out, so that it has them as the server does; a link written to while
-   * it was on its way (from another tab, say) is taken as that write left it, not as the answer has it.
-   */
+  /** Asked once the writes on their way have gone out; a link written to meanwhile is taken as that write left it. */
   public async getBusinessChatLinks() {
     await Promise.all([...this.chatLinkWrites.values()].map((queue) => queue.enqueue(noop)));
     const askedAt = this.chatLinkWriteVersion;
@@ -322,11 +301,9 @@ export default class AppBusinessManager extends AppManager {
         this.appPeersManager.saveApiPeers(result);
         const chatLinks = new Map<string, BusinessChatLink.businessChatLink>();
         (result.links as BusinessChatLink.businessChatLink[]).forEach((link) => {
-          // * a link deleted since is not there any more
           const kept = isWrittenSince(link.link) ? this.chatLinks.get(link.link) : link;
           if(kept) chatLinks.set(link.link, kept);
         });
-        // * and one created since comes after the rest, the newest last as the server lists them
         this.chatLinks.forEach((link, key) => {
           if(isWrittenSince(key) && !chatLinks.has(key)) chatLinks.set(key, link);
         });
@@ -365,11 +342,7 @@ export default class AppBusinessManager extends AppManager {
     });
   }
 
-  /**
-   * `account.editBusinessChatLink`. The link itself is the slug the server takes, the way tdesktop
-   * and Android pass it; the name and the message are replaced together, so what `changes` leaves out
-   * is taken from the link as the edits before this one left it, when this one goes out.
-   */
+  /** The name and the message are replaced together: what `changes` leaves out is taken from the link as the preceding edits left it. */
   public editBusinessChatLink(link: string, changes: Partial<BusinessChatLinkDraft>) {
     return this.writeBusinessChatLink(link, async() => {
       const current = this.chatLinks.get(link);
@@ -417,13 +390,12 @@ export default class AppBusinessManager extends AppManager {
 
         const peerId = getPeerId(resolved.peer);
         const {message, entities} = resolved;
-        const out: {peerId: PeerId, message: string, entities?: MessageEntity[]/* , totalEntities?: MessageEntity[] */} = {
+        const out: {peerId: PeerId, message: string, entities?: MessageEntity[]} = {
           peerId,
           message,
           entities
         };
 
-        // this.appMessagesManager.wrapMessageEntities(out);
         return out;
       }
     });

@@ -2,14 +2,6 @@ import {expect} from '@playwright/test';
 import {test} from './workerContext';
 import {preparePopupSandbox} from './popupSandbox.helpers';
 
-/*
- * Chrome never collects an image that was never in the document, loaded, and then lost its src
- * attribute: it shows the broken-image fallback and stays registered with the document for good,
- * with whatever its listeners and properties hold. Such images are everywhere a picture is decoded
- * or drawn off-screen (the chat wallpaper's pattern, blurred thumbnails), and clearing them leaked
- * one per use. jsdom has none of this, so it is checked here, in the browser.
- */
-
 declare global {
   interface Window {
     imageCollected: Record<string, boolean>;

@@ -38,7 +38,6 @@ function SponsoredPlateBody(props: {
   setHidden: (hidden: boolean) => void
 }) {
   const [message, setMessage] = createSignal<SponsoredMessage>();
-  // * a toggle of Do Not Hide Ads outdates an answer on its way
   let generation = 0;
 
   const hide = () => {
@@ -46,7 +45,6 @@ function SponsoredPlateBody(props: {
     props.setHidden(true);
   };
 
-  // * turned off, the bot's ad goes at once, as a channel's do (`ChatBubbles`); turned on, the next chat asks again
   subscribeOn(rootScope)('sponsored_messages_toggle', (enabled) => {
     ++generation;
     if(!enabled) hide();

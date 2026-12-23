@@ -4,11 +4,6 @@ import type {ChatBannedRights} from '@layer';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import {makeSupergroup} from '@/tests/helpers/supergroup';
 
-// A member restricted in one thing (no media for a week) is still held by what the group forbids everyone (no
-// stickers, no links, no pinning): the two restrictions add up, as Telegram Desktop (PeerData::amRestricted) and
-// Android (ChatObject.canUserDoAction) read them. The member's own restriction only counted, so the composer
-// offered what the server then refused.
-
 type BannedFlags = ChatBannedRights['pFlags'];
 
 describe('a restricted member in a group with restrictions of its own', () => {

@@ -25,7 +25,6 @@ import rootScope from '@lib/rootScope';
 import {Middleware, MiddlewareHelper, getMiddleware} from '@helpers/middleware';
 import wrapRichText, {WrapRichTextOptions} from '@lib/richTextProcessor/wrapRichText';
 import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
-import tsNow from '@helpers/tsNow';
 import I18n, {LangPackKey, i18n, joinElementsWith} from '@lib/langPack';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import Modes from '@config/modes';
@@ -42,7 +41,6 @@ import emoticonsDropdown from '@components/emoticonsDropdown';
 import showStoryViewersPopup from '@components/popups/storyViewers';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import {hideToast, toastNew} from '@components/toast';
-import debounce from '@helpers/schedulers/debounce';
 import appDownloadManager from '@lib/appDownloadManager';
 import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage';
 import confirmationPopup from '@components/confirmationPopup';
@@ -53,6 +51,7 @@ import {AvatarNew, avatarNew} from '@components/avatarNew';
 import documentFragmentToNodes from '@helpers/dom/documentFragmentToNodes';
 import {SERVICE_PEER_ID} from '@appManagers/constants';
 import idleController from '@helpers/idleController';
+import {useIsCleaned} from '@hooks/useIsCleaned';
 import OverlayClickHandler from '@helpers/overlayClickHandler';
 import getStoryPrivacyType, {StoryPrivacyType} from '@appManagers/utils/stories/privacyType';
 import {STORY_PRIVACY_ICONS} from '@components/stories/privacyIcons';
@@ -82,6 +81,7 @@ import {IS_MOBILE} from '@environment/userAgent';
 import formatNumber from '@helpers/number/formatNumber';
 import callbackify from '@helpers/callbackify';
 import noop from '@helpers/noop';
+import createReadDebounce from '@components/stories/readDebounce';
 import {dispatchHeavyAnimationEvent} from '@hooks/useHeavyAnimationCheck';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import wrapReply from '@components/wrappers/reply';
@@ -100,6 +100,8 @@ import showTooltip from '@components/tooltip';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 import isVideoStalled from '@helpers/dom/isVideoStalled';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
+import {normalizeUrlProtocol} from '@lib/richTextProcessor/matchUrlProtocol';
+import wrapLinkAddress from '@components/linkAddress';
 import {showStoryReport} from '@components/popups/reportAd';
 import {useAppSettings} from '@stores/appSettings';
 import showStoriesStealthModePopup from '@components/popups/storiesStealthMode';
@@ -133,6 +135,7 @@ import {getStoryContainedPacks, storyHasContainedPacks, StoryContainedPacks, Sto
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
 import openBoosts from '@components/openBoosts';
 import type {StoryReplyMode} from '@appManagers/appStoriesManager';
+import {getServerTimeOffset} from '@stores/serverTime';
 
 const STORY_HEADER_AVATAR_SIZE = 32;
 const STORY_SCALE_SMALL = 0.33;
@@ -185,7 +188,6 @@ const StorySlides = (props: {
     storyIndex = createMemo(() => {
       const story = props.currentStory();
       const stories = storiesForSlides();
-      // return props.state.index;
       return stories.indexOf(story);
     });
   } else {
@@ -217,7 +219,6 @@ const StorySlide = (props: {
   const fill = document.createElement('div');
   fill.classList.add(styles.ViewerStorySlidesSlideFill);
 
-  // * stands at `progress`, and with `left` grows from it to the end in that many ms
   const show = (progress: number, left?: number) => {
     animation?.cancel();
     animation = undefined;
@@ -232,19 +233,18 @@ const StorySlide = (props: {
     }
   };
 
-  // * none for a story not started yet (no start time, or no length yet: still loading), which stands empty
   const getProgress = () => {
     const {startTime, storyDuration} = stories;
     return startTime && storyDuration ? (Date.now() - startTime) / storyDuration : undefined;
   };
 
-  createEffect(() => { // on peer change
+  createEffect(() => {
     if(stories.peer !== props.state) {
-      animation?.pause(); // * stands where it is, another peer's stories playing
+      animation?.pause();
       return;
     }
 
-    createEffect(on( // on story change
+    createEffect(on(
       () => [props.storyIndex(), props.slideIndex()],
       ([storyIndex, slideIndex]) => {
         if(storyIndex !== slideIndex) {
@@ -253,12 +253,10 @@ const StorySlide = (props: {
         }
 
         show(0);
-        createEffect(() => { // on story toggle
+        createEffect(() => {
           if(stories.paused || stories.buffering) {
-            // * stands where it is drawn: the clock ran on while it buffered, the story did not
             animation?.pause();
           } else {
-            // * a play that moves the start or learns the length starts the bar again from there
             const progress = getProgress();
             show(progress ?? 0, progress === undefined ? 0 : stories.storyDuration * (1 - progress));
           }
@@ -277,8 +275,10 @@ const StorySlide = (props: {
 };
 
 const DEFAULT_REACTION_EMOTICON = '❤';
-const SWIPE_UP_RISE = 20; // * how far the reply field or the footer rises after a drag up, till it opens (Android)
+const SWIPE_UP_RISE = 20;
 const isDefaultReaction = (reaction: Reaction) => (reaction as Reaction.reactionEmoji)?.emoticon === DEFAULT_REACTION_EMOTICON;
+
+import createStoryDictationFocus, {followStoryReplyTarget, isStoryHeldByReply} from '@components/stories/dictationFocus';
 
 const StoryInput = (props: {
   state: StoriesContextPeerState,
@@ -306,7 +306,6 @@ const StoryInput = (props: {
   const middlewareHelper = createMiddleware();
   const middleware = middlewareHelper.get();
 
-  // * the reply field is a chat of the account the stories are watched on, and goes with it
   const chatManagers = bindManagersToSession(rootScope.managers);
   const chat = new Chat(hotReloadGuard.appImManager, chatManagers, false, {elements: true, sharedMedia: true});
   chat.setType(ChatType.Stories);
@@ -347,25 +346,7 @@ const StoryInput = (props: {
   input.globalMentions = true;
   input.getMiddleware = (...args) => middleware.create().get(...args);
 
-  // const onMouseDown = (e: MouseEvent) => {
-  //   if(
-  //     focused() &&
-  //     !findUpClassName(e.target, styles.ViewerStoryPrivacy) &&
-  //     !findUpClassName(e.target, 'btn-icon') &&
-  //     !findUpClassName(e.target, styles.small) &&
-  //     !findUpAsChild(e.target as HTMLElement, input.emoticonsDropdown.getElement())
-  //   ) {
-  //     document.addEventListener('click', cancelEvent, {capture: true, once: true});
-  //   }
-
-  //   onFocusChange(false);
-  // };
-
   const onClick = (e: MouseEvent) => {
-    // if(!inputEmpty()) {
-    //   return;
-    // }
-
     const target = e.target as HTMLElement;
     const good = !findUpClassName(target, styles.ViewerStoryReactions) && (
       findUpClassName(target, styles.ViewerStory) ||
@@ -385,14 +366,21 @@ const StoryInput = (props: {
       navigationItem = undefined;
     }
 
-    // * gone while focused — the member may write there no more, or the story cannot be answered: as if unfocused
     if(untrack(focused)) {
-      getAppWindow().document.removeEventListener('click', onClick, {capture: true});
+      dictationFocus.dispose();
       setFocused(false);
       if(playAfterFocus) {
         actions.play();
       }
     }
+  });
+
+  const dictationFocus = createStoryDictationFocus({
+    isFocused: () => untrack(focused),
+    setFocused,
+    cancelDictation: () => input.cancelDictation(),
+    stopDictation: () => input.pressDictationStop(),
+    onClick
   });
 
   let navigationItem: NavigationItem;
@@ -402,25 +390,27 @@ const StoryInput = (props: {
       (focused) => {
         if(focused) {
           playAfterFocus = untrack(() => !stories.paused);
-          // document.addEventListener('mousedown', onMouseDown, {capture: true, once: true});
-          getAppWindow().document.addEventListener('click', onClick, {capture: true});
+          dictationFocus.onFocusSet();
           appNavigationController.pushItem(navigationItem = {
             type: 'stories-focus',
             onPop: () => {
               setFocused(false);
+            },
+            onEscape: (e) => {
+              if(!dictationFocus.onEscape()) return true;
+              cancelEvent(e);
+              return false;
             }
           });
         } else {
-          // document.removeEventListener('mousedown', onMouseDown, {capture: true});
-          getAppWindow().document.removeEventListener('click', onClick, {capture: true});
           appNavigationController.removeItem(navigationItem);
           navigationItem = undefined;
+          dictationFocus.onFocusCleared();
         }
 
         actions.toggle(focused ? false : playAfterFocus);
         input.freezeFocused(focused);
         input.chatInput.classList.toggle('is-focused', focused);
-        // input.setShrinking(!focused);
       },
       {defer: true}
     )
@@ -436,8 +426,12 @@ const StoryInput = (props: {
       return;
     }
 
+    dictationFocus.onFocusTaken();
     setFocused(_focused);
   };
+
+  input.onDictationChange = dictationFocus.onDictationChange;
+  input.isFocusHeldByDictation = dictationFocus.isHeldByDictation;
 
   let playAfter = false;
   const onMenuToggle = (open: boolean) => {
@@ -451,15 +445,12 @@ const StoryInput = (props: {
   input.onMenuToggle = onMenuToggle;
   input.construct();
   input.constructPeerHelpers();
-  // input.setShrinking(true);
-  // input.chatInput.classList.add(styles.hideOnSmall);
-  // input.rowsWrapper.classList.add('night');
   input.messageInput.dataset.textColor = 'white';
 
   createEffect(() => {
     if(props.isActive()) {
-      const onOpen = (): void => (onMenuToggle(true)/* , setFocused(true) */, undefined);
-      const onClose = (): void => (onMenuToggle(false)/* , setFocused(false) */, undefined);
+      const onOpen = (): void => (onMenuToggle(true), undefined);
+      const onClose = (): void => (onMenuToggle(false), undefined);
       emoticonsDropdown.addEventListener('open', onOpen);
       emoticonsDropdown.addEventListener('close', onClose);
       emoticonsDropdown.chatInput = input;
@@ -471,18 +462,19 @@ const StoryInput = (props: {
     }
   });
 
+  followStoryReplyTarget({isActive: props.isActive, storyId: () => props.currentStory()?.id, input});
+
   createEffect(() => {
     input.chatInput.classList.toggle('is-private', !props.isPublic());
     input.setCanForwardStory(props.isPublic());
   });
 
-  // * set only while it moves: a transform left on it would hold what it positions as fixed
   createEffect(() => {
     const progress = props.swipeProgress();
+    // Clear the transform when the swipe ends. Leaving it set changes the containing block of fixed descendants.
     input.chatInput.style.transform = progress ? `translateY(${-progress * SWIPE_UP_RISE}px)` : '';
   });
 
-  // * every button is in the field, which is as wide as the story, and focused grows past it on a wide screen
   createEffect(() => {
     const _focused = focused();
     const chatInputPadding = props.isFull() ? 8 : 0;
@@ -516,8 +508,10 @@ const StoryInput = (props: {
       });
 
       createEffect(async() => {
-        JSON.stringify(stories.stealthMode); // * track every key change
+        JSON.stringify(stories.stealthMode);
         chat.stealthMode = stories.stealthMode;
+        // Track the server clock offset so a correction refreshes the Stealth Mode countdown in the placeholder.
+        getServerTimeOffset();
         input.updateMessageInputPlaceholder(await input.getPlaceholderParams());
       });
     });
@@ -525,6 +519,7 @@ const StoryInput = (props: {
 
   onCleanup(() => {
     input.onFocusChange =
+      input.onDictationChange =
       input.onFileSelection =
       input.onMenuToggle =
       input.onUpdateSendBtn =
@@ -548,9 +543,12 @@ const StoryInput = (props: {
     setInputEmpty(icon === 'record' || icon === 'forward');
   };
 
-  input.onMessageSent2 = () => {
-    blurActiveElement();
-    setFocused(false);
+  input.onMessageSent2 = (composerTaken) => {
+    if(!composerTaken) {
+      blurActiveElement();
+      setFocused(false);
+    }
+
     props.onMessageSent();
   };
 
@@ -562,8 +560,7 @@ const StoryInput = (props: {
 };
 
 const JOINER = ' • ';
-// * the marks, embeddings, overrides and isolates that change the order text is shown in
-const BIDI_CONTROLS_REG_EXP = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const MEDIA_AREA_URL_TAIL_LENGTH = 48;
 
 const renderStoryReaction = async(props: {
   reaction: Reaction,
@@ -596,10 +593,9 @@ const renderStoryReaction = async(props: {
     const availableReactions = await availableReactionsResult;
     if(!middleware()) return;
     availableReaction = availableReactions.find((availableReaction) => reactionsEqual(reaction, availableReaction));
-    doc = /* availableReaction.center_icon ??  */play ? availableReaction.select_animation : availableReaction.static_icon;
+    doc = play ? availableReaction.select_animation : availableReaction.static_icon;
   }
 
-  // preload animation
   availableReaction && callbackify(availableReaction, (availableReaction) => {
     if(availableReaction?.around_animation) {
       appDownloadManager.downloadMedia({
@@ -615,7 +611,6 @@ const renderStoryReaction = async(props: {
     width: size,
     height: size,
     play,
-    // isCustomEmoji,
     textColor,
     middleware,
     loadPromises,
@@ -638,9 +633,6 @@ const StoryMediaArea = (props: {
 }) => {
   const [stories, actions] = useStories();
   const {x, y, w, h, rotation} = props.mediaArea.coordinates;
-  // const rotation = 10;
-  // const w = 100 / stories.width * 100;
-  // const h = 100 / stories.height * 100;
   const playingMemo = createMemo((prev) => prev || (props.isActive() && stories.startTime));
   const [children, setChildren] = createSignal<JSX.Element>();
   const isLocation = createMemo(() => props.mediaArea._ === 'mediaAreaGeoPoint' || props.mediaArea._ === 'mediaAreaVenue');
@@ -651,7 +643,6 @@ const StoryMediaArea = (props: {
   const isGift = createMemo(() => props.mediaArea._ === 'mediaAreaStarGift');
   const middleware = createMiddleware().get();
 
-  // * the place leads to the public stories posted from it, its map is there too
   const onLocationClick = () => {
     showNotCenteredTooltip({
       callback: () => {
@@ -722,8 +713,6 @@ const StoryMediaArea = (props: {
       });
     };
 
-    // * as iOS has it: the post is looked up first. One that is gone says so over the story, and a
-    // * channel this account cannot read opens as it is, without the post
     const openPost = async() => {
       const managers = bindManagersToSession(rootScope.managers);
       const chatId = peerId.toChatId();
@@ -756,12 +745,9 @@ const StoryMediaArea = (props: {
 
   const onLinkClick = () => {
     const url = (props.mediaArea as MediaArea.mediaAreaUrl).url;
-    // * the address goes under the action, as iOS and Android have it, read left to right; a
-    // * direction override in it is left out, or it could make the address read as another
-    const urlElement = document.createElement('span');
+    // Keep the full host visible so the story author cannot hide the site's actual domain behind a long subdomain.
+    const urlElement = wrapLinkAddress(normalizeUrlProtocol(url), MEDIA_AREA_URL_TAIL_LENGTH);
     urlElement.classList.add(styles.ViewerStoryMediaAreaUrl);
-    urlElement.dir = 'ltr';
-    urlElement.textContent = url.replace(BIDI_CONTROLS_REG_EXP, '');
 
     showNotCenteredTooltip({
       callback: () => {
@@ -770,7 +756,6 @@ const StoryMediaArea = (props: {
             hotReloadGuard.appImManager.openUrl(url);
           });
         } else {
-          // * a lookalike host is asked about there, before it opens
           safeWindowOpen(url);
         }
       },
@@ -857,7 +842,6 @@ const StoryMediaArea = (props: {
               mediaArea.pFlags.dark && styles.dark,
               count() && styles.hasCount
             )}
-            // style={{'font-size': size * .275 + 'px'}}
             style={{'font-size': `calc(var(--stories-width) * ${w / 100 * 0.72 * .275})`}}
           >
             {count() ? formatNumber(count(), 1) : ''}
@@ -898,7 +882,6 @@ const StoryMediaArea = (props: {
     props.setReady(true);
   }
 
-  // accessible name for the interactive overlay (only when the area has an action)
   const interactiveLabel = createMemo<LangPackKey>(() => {
     if(isReaction()) return 'Reactions';
     if(isLocation()) return 'StoryViewLocation';
@@ -945,19 +928,13 @@ type StorySendReactionAnimation = {
 };
 type StorySendReaction = (params: StorySendReactionAnimation) => void;
 
-/** who posted a group's story: the header names them, and opens them */
 type StoryAuthor = {peerId: PeerId, name: string, header: JSX.Element};
 
-/** the story's heart, wherever it stands: in the reply field or in the footer */
 type StoryLikeButton = {
   toggle: (target: HTMLElement) => void,
   bind: (button: HTMLElement) => void
 };
 
-/**
- * A drag up over the active story, by how far it went, and its end. What it does is the story's to say: the
- * reply field takes it on a user's story (iOS, Android); the list of who viewed one's own would take it too
- */
 type StorySwipeUp = {
   move: (offset: number) => void,
   end: () => void
@@ -1066,7 +1043,7 @@ const Stories = (props: {
   };
 
   const avatarInfo = AvatarNew({
-    size: 162/* 54 */,
+    size: 162,
     peerId: props.state.peerId,
     isDialog: false,
     withStories: true,
@@ -1090,9 +1067,7 @@ const Stories = (props: {
   const [videoDuration, setVideoDuration] = createSignal<number>();
   const [caption, setCaption] = createSignal<JSX.Element>();
   const [repost, setRepost] = createSignal<{reply: JSX.Element, header: JSX.Element}>();
-  // * who posted a group's story, when it is someone else than the group (iOS, Android)
   const [author, setAuthor] = createSignal<StoryAuthor>();
-  // * media this client cannot show stands as a note, and is not replied to (iOS, Android)
   const [mediaUnsupported, setMediaUnsupported] = createSignal(false);
   const [reaction, setReaction] = createSignal<JSX.Element>();
   const [captionOpacity, setCaptionOpacity] = createSignal(0);
@@ -1113,13 +1088,10 @@ const Stories = (props: {
   const [noSound, setNoSound] = createSignal(false);
   const [sliding, setSliding] = props.transitionSignal;
   const [privacyType, setPrivacyType] = createSignal<StoryPrivacyType>();
-  // The story's own track, shown as a pill under the caption — set from setStoryMeta so it changes
-  // with the rest of the story's chrome, not the moment the index moves.
   const [music, setMusic] = createSignal<MyDocument>();
   const [mediaAreas, setMediaAreas] = createSignal<JSX.Element>();
   const [stackedAvatars, setStackedAvatars] = createSignal<StackedAvatars>();
   const [tooltipCloseCallback, setTooltipCloseCallback] = createSignal<VoidFunction>();
-  // * the stories whose caption is shown translated, till "Hide Translation" (Android's storyItem.translated)
   const [translatedStories, setTranslatedStories] = createSignal(new Set<number>(), {equals: false});
   const isCaptionTranslated = (storyId: number) => translatedStories().has(storyId);
   const toggleCaptionTranslation = (storyId: number, translated: boolean) => {
@@ -1135,7 +1107,7 @@ const Stories = (props: {
     const story = currentStory();
     const expireDate = (story as StoryItem.storyItem).expire_date;
     if(!expireDate) return false;
-    return expireDate <= tsNow(true);
+    return expireDate <= stories.serverNow;
   });
   const isActive = createMemo(() => stories.peer === props.state);
   const [forceReaction, setForceReaction] = createSignal(false, {equals: false});
@@ -1180,11 +1152,10 @@ const Stories = (props: {
     fireReactionAnimation(reaction);
   });
 
-  // * Stealth Mode keeps a view out of the list, and a reply or a reaction puts it back in: said once ever,
-  // * before the first of them (iOS)
+  // Replies and added reactions can put a hidden view back in the viewer list. Warn before the first such action in Stealth Mode.
   const confirmStealthReply = async() => {
     if(
-      !((stories.stealthMode?.active_until_date || 0) > tsNow(true)) ||
+      !((stories.stealthMode?.active_until_date || 0) > stories.serverNow) ||
       appSettings.seenTooltips.storyStealthReply
     ) {
       return true;
@@ -1213,7 +1184,6 @@ const Stories = (props: {
     const storyId = story.id;
     const sentReaction = story.sent_reaction;
 
-    // * wait for picker
     if(reaction instanceof Promise) {
       reaction = await reaction;
       if(!reaction) {
@@ -1226,7 +1196,6 @@ const Stories = (props: {
       reaction = undefined;
     }
 
-    // * only what puts a reaction on asks: taking one off shows nothing
     if(reaction && !(await confirmStealthReply())) {
       return;
     }
@@ -1246,11 +1215,8 @@ const Stories = (props: {
     setSendingReaction();
   };
 
-  // * the reply field of the story, once it is there: a reaction picked over it goes as a message
   let storyChatInput: ChatInput;
 
-  // * picked over the focused reply field, a reaction is a message that answers the story — privately, or in the
-  // * group — not a reaction on it, as iOS, Android and Desktop have it; it plays in the middle of the story
   const sendReactionAsMessage = async(_reaction: Reaction | Promise<Reaction>) => {
     const input = storyChatInput;
     if(!input) {
@@ -1322,13 +1288,9 @@ const Stories = (props: {
     setTimeout(() => center.remove(), 3000);
   };
 
-  // * the heart, in the reply field or the footer: a tap puts ❤ on, or takes off whatever is on; a long tap — a
-  // * right click with a mouse, the context menu key — opens the whole choice over it (iOS, Android)
   const [likePicker, setLikePicker] = createSignal<HTMLElement>();
   const [likeButtonElement, setLikeButtonElement] = createSignal<HTMLElement>();
   let playAfterLikePicker = false;
-  // * dismissed as a menu is: a press anywhere but on it — a tap, a click, the control under it — only
-  // * closes it (iOS), and Escape does too
   const likePickerOverlay = new OverlayClickHandler('menu');
   likePickerOverlay.addEventListener('toggle', (open) => !open && closeLikePicker());
   onCleanup(() => likePickerOverlay.close());
@@ -1346,8 +1308,6 @@ const Stories = (props: {
     likePickerOverlay.open(untrack(reactionsMenu).menu.widthContainer);
   };
 
-  // * the story goes on once the choice is gone, or once the whole choice it opened is (a question asked after
-  // * the pick covers the viewer, which holds the story till it is answered)
   const closeLikePicker = (waitFor?: Promise<any>) => {
     if(!likePicker()) {
       return;
@@ -1365,7 +1325,6 @@ const Stories = (props: {
 
   const likeButton: StoryLikeButton = {
     toggle: (target) => {
-      // * one tapped while the choice is open only closes it, by the click outside
       if(likePicker()) {
         return;
       }
@@ -1389,8 +1348,7 @@ const Stories = (props: {
         callback: (e) => {
           cancelEvent(e);
           openLikePicker(button);
-          // * the release of the long tap that opened it is no tap, as for a context menu
-          if(e instanceof TouchEvent || (e as PointerEvent).pointerType === 'touch') {
+          if('touches' in e || (e as PointerEvent).pointerType === 'touch') {
             button.addEventListener('touchend', cancelEvent, {once: true});
           }
         },
@@ -1399,7 +1357,6 @@ const Stories = (props: {
     }
   };
 
-  // * the whole choice a strip opened stands outside the story: it goes with the story it was opened over
   let expandedMenu: ChatReactionsMenu;
   const watchExpanded = (menu: ChatReactionsMenu, picked: Promise<Reaction>) => {
     expandedMenu = menu;
@@ -1420,17 +1377,14 @@ const Stories = (props: {
 
   const onLikePicked = (reaction: Reaction | Promise<Reaction>) => {
     const target = likePicker();
-    // * the whole choice opens over the strip, and the story waits for what is picked there
     closeLikePicker(reaction instanceof Promise ? reaction : undefined);
     sendReaction({reaction, target});
   };
 
-  // * the strip of reactions: over the focused empty reply field, and over the heart a long tap opens it on
   type StoryReactionsMenuMode = 'message' | 'like';
   type StoryReactionsMenu = {
     mode: StoryReactionsMenuMode,
     menu: ChatReactionsMenu,
-    // * the menu's own, destroyed as it goes: the story's would keep every menu it had till it went
     middlewareHelper: MiddlewareHelper,
     timeout?: number,
     restoreFocus?: HTMLElement
@@ -1441,6 +1395,7 @@ const Stories = (props: {
     if(focused() && inputEmpty() && !inputMenuOpen()) return 'message';
   });
 
+  // Give each reactions menu its own middleware so closing the menu can release its resources before the story ends.
   const createReactionsMenu = (mode: StoryReactionsMenuMode) => {
     const middlewareHelper = getMiddleware();
     const menu = new ChatReactionsMenu({
@@ -1475,8 +1430,6 @@ const Stories = (props: {
       }
 
       menu.widthContainer.classList.add('is-visible');
-      // * opened from the keyboard, the choice takes the focus once its reactions are there, and gives it
-      // * back to the heart as it goes
       const button = likePicker();
       if(mode !== 'like' || !Modes.a11y || !button) {
         return;
@@ -1484,7 +1437,6 @@ const Stories = (props: {
 
       menu.rendered.then(() => {
         const first = menu.container.querySelector<HTMLElement>('.btn-menu-reactions-reaction');
-        // * still open, over the same heart, which still has the focus
         if(
           reactionsMenu() !== item ||
           untrack(likePicker) !== button ||
@@ -1540,14 +1492,10 @@ const Stories = (props: {
     onCleanup(() => {
       cleaned = true;
       video.pause();
-      // video.src = '';
-      // video.load();
       video.removeEventListener('waiting', onWaiting);
       video.removeEventListener('canplay', onCanPlay);
     });
 
-    // * this video's part in the viewer's buffering, taken back once it can play, goes away or stops being
-    // * the active one
     const setVideoBuffering = (buffering: boolean) => actions.setBuffering(video, buffering);
 
     const onCanPlay = () => {
@@ -1573,7 +1521,6 @@ const Stories = (props: {
       setCurrentTime(video, 0);
     };
 
-    // * to a point of the story: the video is as long as the story, whatever its speed
     const seekToProgress = (progress: number) => {
       const duration = video.duration;
       if(progress === undefined || !Number.isFinite(duration)) {
@@ -1588,7 +1535,6 @@ const Stories = (props: {
     onCleanup(() => setVideoBuffering(false));
     createEffect(on(isActive, (isActive) => !isActive && setVideoBuffering(false), {defer: true}));
 
-    // pause the video on viewer pause or story change
     createEffect(() => {
       if(stories.paused || !isActive()) {
         video.pause();
@@ -1598,10 +1544,9 @@ const Stories = (props: {
     });
 
     const onFirstActive = () => {
-      // seek to start on story change
       createEffect(on(
-        () => [/* props.state.index,  */isActive()],
-        ([/* index,  */isActive]) => {
+        () => [isActive()],
+        ([isActive]) => {
           if(isActive) {
             return;
           }
@@ -1628,12 +1573,10 @@ const Stories = (props: {
       }
     });
 
-    // * a video put in while its story plays - the other quality chosen - goes on from where it is
     if(untrack(() => isActive() && stories.startTime && currentStory() === story)) {
       seekToProgress(actions.getProgress());
     }
 
-    // * plays at the viewer's speed, and the story lasts as long as the video does at it
     const setPlaybackRate = (rate: number) => {
       video.defaultPlaybackRate = video.playbackRate = rate;
     };
@@ -1646,8 +1589,6 @@ const Stories = (props: {
       }
     }, {defer: true}));
 
-    // * held and dragged along: the video follows the point of the story the finger takes it to, a
-    // * few times a second, and lands where it is let go
     createEffect(() => {
       if(!stories.seeking || !isActive() || currentStory() !== story) {
         return;
@@ -1699,15 +1640,14 @@ const Stories = (props: {
     // proxy cannot be structure-cloned across the worker port
     const musicDoc = unwrap((story as StoryItem.storyItem).music) as MyDocument;
 
+    // Update music with the other story metadata so the next track does not appear while the previous story is still showing.
     setMusic(musicDoc && getAudioTitles(musicDoc) ? musicDoc : undefined);
     setPrivacyType(privacyType);
     setDate({timestamp: date, edited});
     setNoSound(noSound);
     setVideoDuration(videoDuration && (videoDuration * 1000));
     setIsPublic(isPublic);
-    // * a story that cannot be forwarded is shared by its link alone
     setCanShareStory(isPublic && (!(story as StoryItem.storyItem).pFlags.noforwards || hasStoryLink(story, props.state.peerId)));
-    // shareButton.classList.toggle('hide', !isPublic);
   };
 
   const setStory = async(story: StoryItem) => {
@@ -1782,18 +1722,15 @@ const Stories = (props: {
     });
 
     createEffect(async() => {
-      // * this run's: a translation shown or hidden meanwhile starts another one, which this must not undo
       const runMiddleware = createMiddleware().get();
       let captionNode: JSX.Element;
       const {caption, entities} = story;
       if(caption?.trim()) {
         const loadPromises: Promise<any>[] = [];
         let translated: HTMLElement, wrapped: DocumentFragment;
-        // * in place of the original once it has come, as Android shows it
         if(isCaptionTranslated(story.id)) {
           translated = TranslatableMessageTsx({
             peerId: props.state.peerId,
-            // * the store's own entities, not its proxy: they go to the worker
             textWithEntities: {_: 'textWithEntities', text: caption, entities: unwrap(entities) || []},
             richTextOptions: getRichTextOptions(props.state.peerId, undefined, loadPromises),
             enabled: true,
@@ -1803,7 +1740,7 @@ const Stories = (props: {
             }
           });
         } else {
-          const {message, totalEntities} = wrapMessageEntities(caption, entities?.slice());
+          const {message, totalEntities} = wrapMessageEntities(caption, entities);
           wrapped = wrapRichText(
             message,
             getRichTextOptions(props.state.peerId, totalEntities, loadPromises)
@@ -1822,7 +1759,6 @@ const Stories = (props: {
       uCaption(captionNode);
     });
 
-    // * the file a video plays from follows the quality chosen: another one is put in in its place
     const videoDocId = story.media?._ === 'messageMediaDocument' && createMemo(() => {
       const media = story.media as MessageMedia.messageMediaDocument;
       return getStoryVideoDocuments(media, isStoryHighQuality(props.state.peerId, story)).doc?.id;
@@ -1830,15 +1766,11 @@ const Stories = (props: {
 
     let wasWrapped = false;
     createEffect(() => {
-      // * read for the effect to follow: an edit that puts other media in is wrapped anew. Media of a
-      // * kind this client cannot show has no id, and is wrapped all the same, into a note in its place
       void untrack(() => getMediaFromMessage(story)).id;
       videoDocId && videoDocId();
 
       uContent(null);
 
-      // * the other file starts where the story is (setVideoListeners), and the story waits for it as for a
-      // * stalled video: played or paused meanwhile, it is that once the file is in
       const replacing = wasWrapped;
       wasWrapped = true;
       const bufferingOwner = {};
@@ -1878,7 +1810,6 @@ const Stories = (props: {
         if(!replacing || !untrack(() => stories.startTime)) {
           untrack(() => playOnOpen());
         }
-        // props.onReady?.();
       };
 
       const onMedia = () => {
@@ -1995,8 +1926,6 @@ const Stories = (props: {
         fromName: fwdFromName
       };
 
-      // * the avatar fills in as it loads: the story waits for the names alone, never for a download, as the
-      // * author's does
       const {node: headerAvatar} = avatarNew({
         peerId: fwdFromPeerId,
         peerTitle: fwdFromName,
@@ -2008,19 +1937,19 @@ const Stories = (props: {
         <span>{subtitle()}</span>
       );
 
-      const processStoryPromise = async(promise: Promise<StoryItem.storyItem>, cached: boolean) => {
+      const processStoryPromise = async(promise: Promise<StoryItem.storyItem>) => {
         const storyItem = await promise;
         if(!middleware()) {
           return;
         }
 
-        if(cached && !storyItem.caption) {
+        if(!storyItem?.caption) {
           setSubtitle(i18n('Story'));
           return;
         }
 
         const loadPromises: Promise<any>[] = [];
-        const {message, totalEntities} = wrapMessageEntities(storyItem.caption, storyItem.entities?.slice());
+        const {message, totalEntities} = wrapMessageEntities(storyItem.caption, storyItem.entities);
         const wrapped = wrapRichText(
           message,
           getRichTextOptions(fwdFromPeerId, totalEntities, loadPromises)
@@ -2037,7 +1966,7 @@ const Stories = (props: {
         fwdFromPeerId,
         fwdFromStoryId
       ).then(async(ackedResult) => {
-        const promise = processStoryPromise(ackedResult.result, ackedResult.cached);
+        const promise = processStoryPromise(ackedResult.result);
         if(!ackedResult.cached) {
           setSubtitle(i18n('Story'));
           return;
@@ -2097,7 +2026,6 @@ const Stories = (props: {
       uRepost(ret);
     });
 
-    // * the author, before the time: a story reposted names where it comes from there instead
     createEffect(async() => {
       const authorPeerId = !props.state.peerId.isUser() && story.from_id && getPeerId(story.from_id);
       if(!authorPeerId || authorPeerId === props.state.peerId) {
@@ -2106,7 +2034,6 @@ const Stories = (props: {
       }
 
       uAuthor(null);
-      // * the avatar fills in as it loads: the story waits for the name alone, never for a download
       const {node} = avatarNew({
         peerId: authorPeerId,
         size: 16,
@@ -2156,7 +2083,7 @@ const Stories = (props: {
     );
   };
 
-  createEffect(() => { // on story change
+  createEffect(() => {
     const story = currentStory();
     setCaptionOpacity(0);
     setCaptionActive(false);
@@ -2164,15 +2091,8 @@ const Stories = (props: {
     createEffect(() => {
       setStory(story);
     });
-    // createEffect(on( // on story update
-    //   () => story._,
-    //   () => {
-    //     setStory(unwrap(story), hasViewer);
-    //   }
-    // ));
   });
 
-  // * once the story has loaded, the next ones are fetched behind it, so that going on shows them at once
   createEffect(() => {
     if(!isActive() || loading()) {
       return;
@@ -2198,8 +2118,6 @@ const Stories = (props: {
       return;
     }
 
-    // * stopped as the peer stops being the active one, and as the viewer closes on it: left running then, it held
-    // * this whole peer's part of the viewer for good
     const pollViewedStoriesInterval = window.setInterval(pollViewedStories, 60e3);
     onCleanup(() => clearInterval(pollViewedStoriesInterval));
 
@@ -2218,17 +2136,24 @@ const Stories = (props: {
   };
 
   const viewedStories: Set<number> = new Set();
-  const readDebounced = debounce(readStories, 5e3, true, true);
-  createEffect(() => { // read stories
+  const readDebounced = createReadDebounce(readStories);
+  createEffect(() => {
     if(!isActive()) {
       return;
     }
 
-    let lastId: number;
     createEffect(() => {
       const story = currentStory();
-      if(props.pinned && untrack(() => isExpired())) viewedStories.add(story.id);
-      readDebounced(lastId = story.id);
+      if(story?._ !== 'storyItem') return;
+      const isCleaned = useIsCleaned();
+      idleController.getFocusPromise().then(() => {
+        if(isCleaned()) {
+          return;
+        }
+
+        if(props.pinned && untrack(() => isExpired())) viewedStories.add(story.id);
+        readDebounced(story.id);
+      });
     });
 
     onCleanup(() => {
@@ -2237,7 +2162,7 @@ const Stories = (props: {
       }
 
       readDebounced.clearTimeout();
-      readStories(lastId);
+      readStories(readDebounced.getMaxId());
     });
   });
 
@@ -2249,7 +2174,7 @@ const Stories = (props: {
     playOnReady();
   };
 
-  createEffect(playOnOpen); // play on open
+  createEffect(playOnOpen);
 
   const slides = <StorySlides {...mergeProps(props, {currentStory})} />;
 
@@ -2272,7 +2197,6 @@ const Stories = (props: {
 
     const storyWidth = stories.width;
     const MARGIN = 40;
-    // * the sets further on in the list stand at the inline end: on the left in RTL
     const multiplier = (diff > 0 ? 1 : -1) * (I18n.isRTL() ? -1 : 1);
     const smallStoryWidth = storyWidth * STORY_SCALE_SMALL;
     let offset = storyWidth * multiplier;
@@ -2298,14 +2222,12 @@ const Stories = (props: {
     actions.play(storyDuration);
   };
 
-  // let transitionPromise: CancellablePromise<void>;
   const onTransitionStart = (e?: TransitionEvent) => {
     if(e && e.target !== div) {
       return;
     }
 
     setSliding(true);
-    // transitionPromise = deferredPromise();
   };
 
   const onTransitionEnd = (e?: TransitionEvent) => {
@@ -2315,7 +2237,6 @@ const Stories = (props: {
 
     shouldAddTranslateX = true;
     setSliding(false);
-    // transitionPromise?.resolve();
     if(!isActive()) {
       return;
     }
@@ -2371,8 +2292,6 @@ const Stories = (props: {
     }
   };
 
-  // * caption start
-
   const CAPTION_ACTIVE_THRESHOLD = 0.2;
   createEffect(() => {
     if(!isActive()) {
@@ -2388,7 +2307,6 @@ const Stories = (props: {
     const active = progress >= CAPTION_ACTIVE_THRESHOLD;
     setCaptionOpacity(progress);
     setCaptionActive(active);
-    // console.log('caption progress', progress);
 
     if(videoDuration() !== undefined) {
       return;
@@ -2446,7 +2364,6 @@ const Stories = (props: {
     }
 
     cancelEvent(e);
-    // const visibleTextHeight = captionScrollable.clientHeight - captionScrollable.clientWidth * 0.7 - 8;
     const visibleTextHeight = 56;
     const path = Math.min(captionText.scrollHeight - visibleTextHeight, captionScrollable.clientHeight - 60);
     scrollPath(path);
@@ -2464,7 +2381,8 @@ const Stories = (props: {
         'no-scrollbar',
         styles.ViewerStoryCaption,
         repost() && caption() && styles.hasReply,
-        music() && styles.hasMusic
+        music() && styles.hasMusic,
+        mediaAreas() && !captionOpacity() && styles.overMediaAreas
       )}
       onScroll={onCaptionScroll}
     >
@@ -2480,8 +2398,6 @@ const Stories = (props: {
       </div>
     </div>
   );
-
-  // * caption end
 
   const contentItem = (
     <div
@@ -2500,28 +2416,18 @@ const Stories = (props: {
       return;
     }
 
-    const elapsedTime = tsNow(true) - timestamp;
+    const elapsedTime = Math.max(0, stories.serverNow - timestamp);
     const formatted = formatDuration(elapsedTime);
     const map: {[type in DurationType]?: LangPackKey} = {
       [DurationType.Seconds]: 'StoryJustNow',
       [DurationType.Minutes]: 'MinutesShortAgo',
       [DurationType.Hours]: 'HoursShortAgo'
-      // [DurationType.Days]: 'DaysShortAgo'
     };
-
-    // if(formatted[0].type === DurationType.Seconds) {
-    //   formatted[0] = {
-    //     type: DurationType.Minutes,
-    //     duration: 0
-    //   };
-    // }
 
     const first = formatted[0];
     const key = map[first.type];
     const elements: (Node | string | (Node | string)[])[] = [];
     if(!key) {
-      // return formatFullSentTime(timestamp);
-      // elements.push(getFullDate(new Date(timestamp * 1000), {shortYear: true}));
       elements.push(<span>{documentFragmentToNodes(formatFullSentTime(timestamp))}</span> as any);
     } else if(first.type === DurationType.Days && first.duration !== 1) {
       elements.push(formatDateAccordingToTodayNew(new Date(timestamp * 1000)));
@@ -2573,7 +2479,6 @@ const Stories = (props: {
     });
   };
 
-  // * a user's story is answered at once; a group's as its full chat says, which may come later
   const isChangelog = props.state.peerId === CHANGELOG_PEER_ID;
   const [replyMode, setReplyMode] = createSignal<StoryReplyMode>(
     isMe || isChangelog ? 'none' : (props.state.peerId.isUser() ? 'reply' : undefined)
@@ -2587,7 +2492,6 @@ const Stories = (props: {
     const updateReplyMode = () => {
       managers.appStoriesManager.getReplyMode(peerId).then((result) => {
         if(!middleware()) return;
-        // * no answer (the popup sandbox's managers give none) is no field
         setBoostsNeeded(result?.boostsNeeded);
         setReplyMode(result?.mode || 'none');
       }, () => {
@@ -2597,7 +2501,6 @@ const Stories = (props: {
     };
 
     updateReplyMode();
-    // * the member's rights, and the boosts the member has given, change while the story is open
     const listenerSetter = createListenerSetter();
     const onChatUpdate = (id: ChatId) => id === chatId && updateReplyMode();
     listenerSetter.add(rootScope)('chat_update', onChatUpdate);
@@ -2606,7 +2509,6 @@ const Stories = (props: {
 
   const canReply = () => replyMode() === 'reply' && !mediaUnsupported();
   const [inputReady, setInputReady] = createSignal(replyMode() === 'none');
-  // * the story waits for its field only where it has one: not where the footer stands instead
   createEffect(() => {
     if(replyMode() && !canReply()) {
       setInputReady(true);
@@ -2639,8 +2541,6 @@ const Stories = (props: {
     />
   );
 
-  // * who saw one's own story, and who reacted to a channel's or a group's one, which its stories' editors see
-  // * (iOS, Android's viewsAllowed)
   const [canViewInteractions, setCanViewInteractions] = createSignal(isMe);
   if(!props.state.peerId.isUser()) {
     const managers = bindManagersToSession(rootScope.managers);
@@ -2654,12 +2554,9 @@ const Stories = (props: {
     };
 
     updateCanViewInteractions();
-    // * the admin's rights change while the story is open
     createListenerSetter().add(rootScope)('chat_update', (id) => id === chatId && updateCanViewInteractions());
   }
 
-  // * a drag up opens that list where it is seen, and otherwise a user's story's reply field with the keyboard
-  // * (iOS, Android) — never a group's or a channel's; what comes rises after the finger until then
   const [swipeUpProgress, setSwipeUpProgress] = createSignal(0);
   const canSwipeToViews = () => canViewInteractions() && currentStory()?._ === 'storyItem';
   const canSwipeToReply = () => canReply() && props.state.peerId.isUser();
@@ -2678,7 +2575,7 @@ const Stories = (props: {
       if(canSwipeToViews()) {
         openViewsList();
       } else if(canSwipeToReply() && storyChatInput) {
-        // * in the touch's own end, or the keyboard does not come
+        // Focus synchronously in the touchend handler so the mobile browser opens the keyboard.
         focusInput(storyChatInput.messageInput);
       }
     }
@@ -2690,7 +2587,6 @@ const Stories = (props: {
     }
   });
 
-  // * once ever, a while after the heart first stands on a story that plays: how to get past ❤ (iOS, Android)
   createEffect(() => {
     const button = likeButtonElement();
     if(
@@ -2722,8 +2618,6 @@ const Stories = (props: {
     }, 1000);
     onCleanup(() => clearTimeout(timeout));
   });
-
-  // * top menu start
 
   const isPeerArchived = async(visible: boolean) => {
     const peerId = props.state.peerId;
@@ -2764,8 +2658,6 @@ const Stories = (props: {
     peerId: PeerId,
     story: StoryItem.storyItem | StoryItem.storyItemSkipped,
     ignoreOnClose = false,
-    // * the story is the viewer's own, or a channel's whose stories they edit: what is left is someone
-    // * else's, whose menu holds what only a viewer needs (iOS performOtherMoreAction, Android's second one)
     canEdit = false;
 
   const isVideoStory = () => !!videoDuration();
@@ -2777,7 +2669,6 @@ const Stories = (props: {
       text: 'Story.PlaybackSpeed',
       separatorDown: true,
       verify: () => {
-        // * its icon says the speed the videos play at
         speedButton.icon = getPlaybackRateIcon(stories.playbackRate);
         return isVideoStory();
       }
@@ -2843,18 +2734,14 @@ const Stories = (props: {
   const isQualityShown = async() => isVideoStory() && isOthersStory() && !(await apiManagerProxy.isPremiumFeaturesHidden());
   const isHighQuality = () => isStoryHighQuality(peerId, story as StoryItem.storyItem);
 
-  // * one's own story or a channel's one edits is saved freely; someone else's, unless it is protected,
-  // * with Premium only, which the item offers otherwise
   const canSaveFreely = () => props.state.peerId === rootScope.myId || canEdit;
   const canSaveWithPremium = () => story?._ === 'storyItem' && !story.pFlags.noforwards;
 
-  // * asked for as the menu opens, once for both of its items
   let containedPacks: Promise<Record<StoryContainedPacksKind, StoryContainedPacks>>;
   const createContainedPacksButton = (kind: StoryContainedPacksKind) => {
     const button: ButtonMenuItemOptionsVerifiable = {
       text: 'Loading',
       multiline: true,
-      // * the line above the two goes with the first, and stays while either of them does
       separator: kind === 'stickers',
       onClick: () => {
         ignoreOnClose = true;
@@ -2862,7 +2749,8 @@ const Stories = (props: {
         containedPacks.then((packs) => {
           const {inputs} = packs[kind];
           if(inputs.length) {
-            showStickersPopup(inputs, kind === 'emoji', undefined, onAnyPopupClose);
+            // Pass null when the story has no reply field so the sticker picker cannot send to the chat behind the viewer.
+            showStickersPopup(inputs, kind === 'emoji', storyChatInput ?? null, onAnyPopupClose);
           } else {
             onAnyPopupClose();
           }
@@ -2875,7 +2763,6 @@ const Stories = (props: {
           return;
         }
 
-        // * one row says it is loading, the other one waits out of sight to be known; neither opens before
         if(kind === 'emoji') {
           element.classList.add('hide');
         }
@@ -2905,7 +2792,6 @@ const Stories = (props: {
 
   const containedPacksButtons = [createContainedPacksButton('stickers'), createContainedPacksButton('emoji')];
 
-  // * the submenus and the packs' items set themselves up on the menu built
   const menuButtonsWithSetup = [albumButton, speedButton, ...containedPacksButtons];
 
   const btnMenu = ButtonMenuToggle({
@@ -2992,7 +2878,6 @@ const Stories = (props: {
             hideToast();
             hotReloadGuard.showPremiumPopup({feature: 'stories'});
           })],
-          // * it has a link to follow: longer than a toast that only tells
           duration: 5000
         });
       },
@@ -3008,8 +2893,7 @@ const Stories = (props: {
         ignoreOnClose = true;
         const onAnyPopupClose = bindOnAnyPopupClose(wasPlaying);
         const stealthMode = await managers.appStoriesManager.getStealthMode();
-        // * already on: for how much longer, instead of the window that turns it on
-        const activeFor = (stealthMode?.active_until_date || 0) - tsNow(true);
+        const activeFor = (stealthMode?.active_until_date || 0) - stories.serverNow;
         if(activeFor > 0) {
           setQuizHint({
             title: i18n('Story.ToastStealthModeActiveTitle'),
@@ -3041,7 +2925,6 @@ const Stories = (props: {
           onClose: onAnyPopupClose
         });
       },
-      // * a channel's stories are watched in the open either way: neither iOS nor Android offers it there
       verify: () => props.state.peerId.isUser()
     }, ...createStoriesNotifyMuteButtons(
       () => props.state.peerId,
@@ -3088,8 +2971,7 @@ const Stories = (props: {
       },
       verify: () => rootScope.managers.appProfileManager.canViewStatistics(peerId)
     }, {
-      // * a group's story with a reply field has no footer to open who reacted from: its admins open it here,
-      // * as the mouse and the keyboard have no swipe up
+      // The reply field replaces the reactions footer. This menu item gives mouse and keyboard users a way to open the list.
       icon: 'reactions',
       text: 'Reactions',
       onClick: () => {
@@ -3133,7 +3015,6 @@ const Stories = (props: {
         showStoryReport(props.state.peerId, [currentStory().id], onAnyPopupClose);
       },
       verify: () => !(story as StoryItem.storyItem).pFlags?.out && props.state.peerId !== CHANGELOG_PEER_ID
-      // separator: true
     }, ...containedPacksButtons],
     direction: 'bottom-left',
     positionPadding: {top: STORY_MENU_PADDING, bottom: STORY_MENU_PADDING},
@@ -3148,8 +3029,6 @@ const Stories = (props: {
     },
     onOpen: (e, element) => {
       topMenuOptions.onOpen(e, element);
-      // * as many items as it can have do not fit under the header of a short screen: it scrolls in the room it has,
-      // * as a floating menu does
       const top = btnMenu.getBoundingClientRect().bottom + STORY_MENU_PADDING;
       element.style.maxHeight = `${Math.max(0, getAppWindow().innerHeight - top - DEFAULT_MENU_WINDOW_MARGIN)}px`;
       element.style.overflowY = 'auto';
@@ -3161,10 +3040,6 @@ const Stories = (props: {
   });
   btnMenu.classList.add('night');
   btnMenu.setAttribute('aria-label', I18n.format('MultiAccount.More', true));
-
-  // * top menu end
-
-  // * privacy icon start
 
   const onPrivacyIconClick = async() => {
     if(isMe) {
@@ -3223,10 +3098,6 @@ const Stories = (props: {
     </A11yButton>
   );
 
-  // * privacy icon end
-
-  // * my footer start
-
   const getViews = isMe && (() => {
     const story = currentStory();
     if(story._ !== 'storyItem') {
@@ -3235,7 +3106,7 @@ const Stories = (props: {
 
     const viewsCount = story.views?.views_count ?? 0;
     if(!viewsCount) {
-      const isExpired = story.expire_date <= tsNow(true);
+      const isExpired = story.expire_date <= stories.serverNow;
       if(isExpired) {
         return i18n('NobodyViewsArchived');
       } else {
@@ -3252,14 +3123,12 @@ const Stories = (props: {
       return;
     }
 
-    // * held still from the start, not once the list has come, and played on once it closes
     const onClose = bindOnAnyPopupClose(wasPlaying);
     actions.pause();
     showStoryViewersPopup({
       peerId: props.state.peerId,
       storyId: story.id,
       stories: () => props.state.stories,
-      // * the story the list goes to is the one the viewer stands on once it closes (iOS, Android)
       onStoryChange: (id) => {
         const index = props.state.stories.findIndex((story) => story.id === id);
         if(index !== -1) {
@@ -3300,6 +3169,11 @@ const Stories = (props: {
     const getAround = 2;
     let promise: Promise<any>;
     const getStoriesViews = async() => {
+      // let's clear after last execution, not before viewer is closed - and even if the one before never ends
+      if(cleaned) {
+        clearInterval(interval);
+      }
+
       if(promise) {
         return;
       }
@@ -3313,14 +3187,9 @@ const Stories = (props: {
 
       const ids = Array.from(viewedStories);
       viewedStories.clear();
-      promise = rootScope.managers.appStoriesManager.getStoriesViews(props.state.peerId, ids).then(() => {
+      promise = rootScope.managers.appStoriesManager.getStoriesViews(props.state.peerId, ids).catch(noop).finally(() => {
         promise = undefined;
       });
-
-      // let's clear after last execution, not before viewer is closed
-      if(cleaned) {
-        clearInterval(interval);
-      }
     };
     const interval = setInterval(getStoriesViews, 10e3);
 
@@ -3339,12 +3208,9 @@ const Stories = (props: {
     });
   }
 
-  // * a group whose own restrictions hold the member back lifts them for enough boosts (iOS, Android)
   const openBoostToUnrestrict = async() => {
-    // * of the account the story is watched on: a switch while it opens opens nothing on the next one
     const managers = bindManagersToSession(rootScope.managers);
     const peerId = props.state.peerId;
-    // * held still while the popup loads, and played on once it closes, as for the story's other popups
     const onClose = bindOnAnyPopupClose();
     actions.pause();
     try {
@@ -3365,17 +3231,12 @@ const Stories = (props: {
     }
   };
 
-  // * the footer of a story with no reply field: what stands on its start is the story's own to say, the
-  // * heart and the sharing stand on its end
   let footerReactionIcon: HTMLElement, footerShareButton: HTMLElement;
   const storyViews = () => (currentStory() as StoryItem.storyItem).views;
-  // * a count stands beside its icon for as long as there is something to count, and one's own reaction is
-  // * counted before the server has (iOS, Android)
   const footerCount = (count: number) => count > 0 && (
     <span class={styles.ViewerStoryFooterCount}>{formatNumber(count, 1)}</span>
   );
   const reactionsCount = () => Math.max((currentStory() as StoryItem.storyItem).sent_reaction ? 1 : 0, storyViews()?.reactions_count || 0);
-  // * a channel's or a group's story is seen at least once, by whoever is looking at it (Android)
   const channelViews = () => [
     Icon('eye1_filled', styles.ViewerStoryFooterIconIcon),
     footerCount(storyViews()?.views_count || 1)
@@ -3395,7 +3256,6 @@ const Stories = (props: {
           <A11yButton class={styles.ViewerStoryFooterLeft} onClick={() => openViewsList()}>
             {stackedAvatars() && stackedAvatars().container}
             {getViews()}
-            {/* * the reactions in red and the reposts in green follow the views (iOS, Android) */}
             {storyViews()?.views_count > 0 && storyViews().reactions_count > 0 && (
               <span class={classNames(styles.ViewerStoryFooterStat, styles.reactions)}>
                 {Icon('reactions_filled', styles.ViewerStoryFooterStatIcon)}
@@ -3427,7 +3287,6 @@ const Stories = (props: {
                 <span class={styles.ViewerStoryFooterLockedButton}>{i18n('Unlock')}</span>
               </A11yButton>
             ) : canViewInteractions() ? (
-              // * the admins who edit the stories open who reacted to them from the views (Android, iOS)
               <A11yButton
                 as="span"
                 class={classNames(styles.ViewerStoryFooterIcon, styles.ViewerStoryFooterReaction)}
@@ -3443,7 +3302,6 @@ const Stories = (props: {
             )}
           </div>
           <div class={styles.ViewerStoryFooterRight}>
-            {/* * a story shown as a note is not shared either (Android) */}
             {canShareStory() && !mediaUnsupported() && (
               <A11yButton
                 as="span"
@@ -3455,7 +3313,6 @@ const Stories = (props: {
                 }}
               >
                 {Icon('forward', styles.ViewerStoryFooterIconIcon)}
-                {/* * how many times it was shared, with the button that shares it (iOS, Android) */}
                 {footerCount(storyViews()?.forwards_count)}
               </A11yButton>
             )}
@@ -3468,7 +3325,6 @@ const Stories = (props: {
               onClick={() => likeButton.toggle(footerReactionIcon)}
             >
               <span ref={footerReactionIcon} class={styles.ViewerStoryFooterReactionIcon}>{reaction()}</span>
-              {/* * counted for a channel's or a group's story, not for a person's */}
               {!props.state.peerId.isUser() && footerCount(reactionsCount())}
             </A11yButton>
           </div>
@@ -3476,8 +3332,6 @@ const Stories = (props: {
       ) : i18n('StoryCantReply'))}
     </div>
   );
-
-  // * my footer end
 
   createEffect(
     on(
@@ -3495,22 +3349,11 @@ const Stories = (props: {
     )
   );
 
-  // createEffect(() => {
-  //   if(stories.peer && !liteMode.isAvailable('animations')) {
-  //     untrack(() => {
-  //       onTransitionStart();
-  //       onTransitionEnd();
-  //     });
-  //   }
-  // });
-
   const onProfileClick = (e: MouseEvent) => {
-    // * I'm handling it elsewhere
     if(findUpClassName(e.target, styles.ViewerStoryHeaderRepost)) {
       return;
     }
 
-    // * the author's name opens the author, the rest of it the group (Android)
     openPeer(findUpClassName(e.target, styles.ViewerStoryHeaderAuthor) && author() ?
       author().peerId :
       props.state.peerId);
@@ -3526,7 +3369,6 @@ const Stories = (props: {
     return props.index() - props.peers.indexOf(stories.peer);
   });
 
-  // * a set further on in the list turns in from the inline end: from the left in RTL
   const fromLeft = createMemo<boolean>((prev) => {
     return sliding() ? prev : (I18n.isRTL() ? diffToActive() > 0 : diffToActive() < 0);
   });
@@ -3550,18 +3392,12 @@ const Stories = (props: {
       shouldBeVisible = diff <= STORIES_PRESERVE;
     }
 
-    // if(!shouldBeVisible && prev) {
-    //   return sliding();
-    // }
-
     return shouldBeVisible;
   });
 
   createEffect<boolean>((prev) => {
     if(!shouldShow()) {
-      // if(prev) {
       setFadeIn(true);
-      // }
 
       return true;
     } else if(prev) {
@@ -3575,7 +3411,6 @@ const Stories = (props: {
     }
   });
 
-  // * where the story stands while held: its clock is stopped there
   const seekProgress = () => stories.storyDuration ? clamp(stories.elapsedTimeOnPause / stories.storyDuration, 0, 1) : 0;
 
   let div: HTMLDivElement, storyDiv: HTMLDivElement, headerDiv: HTMLDivElement;
@@ -3630,8 +3465,7 @@ const Stories = (props: {
                   id: fwdFrom.story_id
                 });
               } else {
-                // * the post by the client's id of it, not the server's: given the server's, the chat stopped
-                // * at the nearest post and said the one asked for did not exist
+                // setInnerPeer expects a client message ID. The channel post area carries the server ID.
                 const lastMsgId = mediaAreaChannelPost && await managers.appMessagesIdsManager.generateMessageId(
                   mediaAreaChannelPost.msg_id,
                   peerId.toChatId()
@@ -3656,7 +3490,6 @@ const Stories = (props: {
           findUpClassName(e.target, styles.ViewerStory)
         ) {
           const rect = div.getBoundingClientRect();
-          // * the first third from the inline start goes back: the right one in RTL
           const x = I18n.getIsRTL() ? rect.right - e.clientX : e.clientX - rect.left;
           const next = x > rect.width / 3;
           actions.goToNearestStorySafe(next);
@@ -3666,7 +3499,6 @@ const Stories = (props: {
       onTransitionEnd={onTransitionEnd}
     >
       <div ref={storyDiv} class={styles.ViewerStory}>
-        {/* fades out with the media fading in, rather than going in one frame */}
         <Transition name="fade-2">
           {loading() && isActive() && <div class={classNames(styles.ViewerStoryShimmer, 'shimmer')} />}
         </Transition>
@@ -3692,7 +3524,6 @@ const Stories = (props: {
                 </div>
                 <div
                   class={classNames(
-                    // styles.ViewerStoryHeaderRow,
                     repost() || author() ? styles.hasRepost : styles.ViewerStoryHeaderSecondary,
                     styles.ViewerStoryHeaderTime
                   )}
@@ -3701,8 +3532,6 @@ const Stories = (props: {
                 </div>
               </div>
             </A11yButton>
-            {/* * the author's name inside the header's button opens the author by pointer only; from the
-              keyboard it is a control of its own, as the viewer's other ones for the keyboard */}
             {Modes.a11y && author() && (
               <button type="button" class="sr-only sr-only-focusable" onClick={() => openPeer(author().peerId)}>
                 {author().name}
@@ -3716,7 +3545,6 @@ const Stories = (props: {
                 aria-label={I18n.format(stories.paused && !stories.playAfterGesture ? 'Play' : 'Pause', true)}
               />
               {videoDuration() && muteButton}
-              {/* <ButtonIconTsx icon={'more'} /> */}
               {btnMenu}
               {props.isFull() && (
                 <ButtonIconTsx
@@ -3736,8 +3564,6 @@ const Stories = (props: {
           </Show>
           {reactionsMenu()?.menu.widthContainer}
         </div>
-        {/* held and dragged along, the story's own line stands alone, as a video's seek bar: it is not
-          mirrored (playback runs left to right), and holding hides the rest of the interface */}
         <Transition name="fade-2">
           {isActive() && stories.seeking && (
             <div class={styles.ViewerStorySeek}>
@@ -3748,13 +3574,10 @@ const Stories = (props: {
             </div>
           )}
         </Transition>
-        {/* Media areas are part of the story, not of the interface drawn over it — holding to
-          pause fades the interface away and has to leave them where they are (iOS keeps them in
-          the content view for the same reason), so they live outside `hideOnSmall`. */}
         {mediaAreas() && (
           <div
             class={styles.ViewerStoryMediaAreas}
-            style={captionOpacity() && {'opacity': 1 - captionOpacity() * 0.5, 'z-index': 0}}
+            style={captionOpacity() && {opacity: 1 - captionOpacity() * 0.5}}
           >
             {mediaAreas()}
           </div>
@@ -3769,7 +3592,6 @@ const Stories = (props: {
       <Show when={canReply()} fallback={replyMode() && footer()}>
         {storyInput()}
       </Show>
-      {/* <MessageInputField /> */}
     </div>
   );
 
@@ -3804,7 +3626,6 @@ export default function StoriesViewer(props: {
   });
   const wasShown = createMemo((shown) => shown || show());
 
-  // * fix `ended` property
   actions.viewerReady(false);
 
   const CANCELABLE_KEYS: Set<string> = new Set([
@@ -3848,6 +3669,11 @@ export default function StoriesViewer(props: {
       return;
     }
 
+    if(e.code === 'Space' && isStoryHeldByReply(activeStoryContainer)) {
+      throttledKeyDown.clear();
+      return;
+    }
+
     throttledKeyDown(e);
   };
 
@@ -3862,8 +3688,6 @@ export default function StoriesViewer(props: {
     }
   }, 200, true);
 
-  // Follow the active window so the stories keyboard handler keeps firing when the overlay
-  // moves into a Document PiP window.
   let disposeKeyDownListener: () => void;
 
   emoticonsDropdown.getElement().classList.add('night');
@@ -3904,7 +3728,7 @@ export default function StoriesViewer(props: {
   };
 
   let div: HTMLDivElement, backgroundDiv: HTMLDivElement, closeButton: HTMLButtonElement;
-  let dispose: () => void; // * dispose listeners on close to avoid effects during animation
+  let dispose: () => void;
   const swipeUpHandlers: Map<StoriesContextPeerState, StorySwipeUp> = new Map();
   const ret = createRoot((_dispose) => {
     dispose = _dispose;
@@ -3922,7 +3746,6 @@ export default function StoriesViewer(props: {
 
     const openOnReady = () => {
       clearTimeout(timeout)
-      // * closed while it waited for its stories: it does not open after all
       if(closed) return;
       wasReady = true;
       runWithOwner(owner, () => {
@@ -3950,8 +3773,6 @@ export default function StoriesViewer(props: {
         if(wasReady) {
           return;
         }
-
-        // console.log('stories ready', peer.peerId, storiesReadiness.size, performance.now() - perf);
 
         if(storiesReadiness.size === storiesShouldBeReady.size) {
           openOnReady();
@@ -4028,7 +3849,6 @@ export default function StoriesViewer(props: {
       >
         <div ref={backgroundDiv} class={styles.ViewerBackground} />
         {!isFull() && btnClose}
-        {/* <For each={stories.peers}>{createStories}</For> */}
         <TransitionGroup noWait={() => isFull()/*  || !stories.hasViewer */} transitions={transitions}>
           <For each={itemsToRender()}>{createStories}</For>
         </TransitionGroup>
@@ -4044,9 +3864,6 @@ export default function StoriesViewer(props: {
     );
   });
 
-  // * a video held still for a moment is moved through by dragging along it, the whole of it in 220 px
-  // * (Android) - the finger's own coordinates, as the video is not mirrored. Touch only, as on iOS and
-  // * Android: a mouse holds to pause alone
   const SEEK_HOLD = 500, SEEK_DISTANCE = 220, SEEK_MOVE_TOLERANCE = 10;
   let pauseTimeout: number, seekTimeout: number, seekFrom: number;
   const startSeeking = () => {
@@ -4059,23 +3876,20 @@ export default function StoriesViewer(props: {
     actions.setSeeking(true);
   };
 
-  // * which way the drag goes, told by its first few pixels: one going up is the story's, never a jump to
-  // * the next set or a close; the story waits meanwhile, its interface in sight, and plays on after it as
-  // * it did before it
   let swipeAxis: 'up' | 'other', playingBeforeSwipeUp: boolean;
   const swipeHandler = new SwipeHandler({
     element: div,
     onSwipe: (xDiff, yDiff, e) => {
-      if(!(e instanceof TouchEvent)) {
+      if(!('touches' in e)) {
         return;
       }
 
       if(stories.seeking) {
+        // Android seeks through the full video in 220 px. Use physical drag direction because the video keeps its orientation in RTL.
         actions.seek(seekFrom + xDiff / SEEK_DISTANCE);
         return false;
       }
 
-      // * a finger that moves first swipes, as before
       if(Math.abs(xDiff) > SEEK_MOVE_TOLERANCE || Math.abs(yDiff) > SEEK_MOVE_TOLERANCE) {
         window.clearTimeout(seekTimeout);
       }
@@ -4107,7 +3921,6 @@ export default function StoriesViewer(props: {
       }
 
       const peerIndex = stories.peers.indexOf(stories.peer);
-      // * a swipe toward the inline start brings the next set: to the right in RTL
       const neighbourIndex = peerIndex + ((xDiff < 0) !== I18n.getIsRTL() ? 1 : -1);
       const neighbour = stories.peers[neighbourIndex];
       if(!neighbour) {
@@ -4132,10 +3945,6 @@ export default function StoriesViewer(props: {
         !findUpClassName(e.target, styles.focused);
     },
     onStart: () => {
-      // if(stories.paused && !stories.hideInterface) {
-      //   return;
-      // }
-
       pauseTimeout = window.setTimeout(() => {
         actions.pause(true);
       }, 200);
@@ -4154,11 +3963,11 @@ export default function StoriesViewer(props: {
       const swipedUp = swipeAxis === 'up';
       swipeAxis = undefined;
       if(swipedUp) {
+        // Resume before ending the swipe so anything it opens can pause playback until it closes.
         if(playingBeforeSwipeUp) {
           actions.play();
         }
 
-        // * after the story plays on again, so that what the drag opens pauses it for as long as it is open
         swipeUpHandlers.get(stories.peer)?.end();
         return;
       }
@@ -4193,7 +4002,6 @@ export default function StoriesViewer(props: {
   let avatarFrom: ReturnType<typeof AvatarNew>;
   const open = () => {
     const target = props.target?.();
-    // * the avatar flies to the header with full animations only, so below them nothing waits for it
     if(!target || !target.classList.contains('avatar') || !liteMode.isAvailable('motion')) {
       setShow(true);
       return;
@@ -4248,7 +4056,6 @@ export default function StoriesViewer(props: {
       return;
     }
 
-    // * a hashtag of a story looks for the public stories with it, not for messages
     const hashtag = findUpClassName(e.target, 'anchor-hashtag') as HTMLAnchorElement;
     const session = getAccountSession();
     close(hashtag ? () => openStoriesSearchByHashtag(hashtag, session) : callback);
@@ -4270,7 +4077,6 @@ export default function StoriesViewer(props: {
       close();
     },
     closeOutright: async() => {
-      // * still waiting for its first story: nothing has shown, so nothing has to move away
       if(!wasShown()) {
         close();
         animating = false;
@@ -4318,7 +4124,6 @@ export default function StoriesViewer(props: {
         return;
       }
 
-      // reduced animations: the viewer fades where it stands instead of flying from the avatar
       if(!liteMode.isAvailable('motion')) {
         dropAvatarFrom();
         return;
@@ -4357,15 +4162,12 @@ export default function StoriesViewer(props: {
     const options: KeyframeAnimationOptions = {
       duration: 250,
       easing: 'cubic-bezier(0.4, 0.0, 0.6, 1)'
-      // direction: forwards ? 'normal' : 'reverse'
     };
 
-    // * animate avatar movement
     let avatarAnimation: Animation, avatar: HTMLElement;
     if(avatarFrom) {
       avatar = container.querySelector<HTMLElement>(`.${styles.ViewerStoryHeaderAvatar}`);
       avatar.style.visibility = 'hidden';
-      // const rectFrom = props.target.querySelector('.avatar').getBoundingClientRect();
       const rectTo = avatar.getBoundingClientRect();
       avatarFrom.node.style.top = `${rectFrom.top}px`;
       avatarFrom.node.style.left = `${rectFrom.left}px`;
@@ -4391,14 +4193,12 @@ export default function StoriesViewer(props: {
     }
 
     const setOverflow = (overflow: boolean) => {
-      // container.style.overflow = overflow ? 'visible' : '';
     };
 
     if(!forwards) {
       setOverflow(false);
     }
 
-    // * animate main container
     const translateX = rectFrom && rectFrom.left - (windowSize.width / 2) + rectFrom.width / 2;
     const translateY = rectFrom && rectFrom.top - (windowSize.height / 2) + rectFrom.height / 2;
     const containerAnimation = rectFrom && container.animate(makeKeyframes([{
@@ -4413,7 +4213,6 @@ export default function StoriesViewer(props: {
       transform: `translate3d(0, 0, 0) scale3d(1, 1, 1)`
     }]), options);
 
-    // * animate simple opacity
     const opacityAnimations = (containerAnimation ?
       [backgroundDiv, !isFull() && closeButton].filter(Boolean) :
       [container, el]
@@ -4421,7 +4220,6 @@ export default function StoriesViewer(props: {
       return element.animate(makeKeyframes([{opacity: 0}, {opacity: 1}]), options);
     });
 
-    // * animate small containers
     const activeIndex = containers.indexOf(container);
     containers.splice(activeIndex, 1);
     const before = containers.slice(0, activeIndex);
@@ -4472,7 +4270,6 @@ export default function StoriesViewer(props: {
   };
 
   let overlaysActive: number;
-  // * taken as it shows: one closed before it ever showed gives back nothing
   let holdsOverlay = false;
   const toggleOverlay = (active: boolean) => {
     if(holdsOverlay === active) {
@@ -4490,11 +4287,19 @@ export default function StoriesViewer(props: {
   };
 
   const listenerSetter = createListenerSetter();
-  let wasPlayingBeforeIdle: boolean;
-  listenerSetter.add(idleController)('change', (idle) => {
-    if(idle) {
-      wasPlayingBeforeIdle = !stories.paused;
-      actions.pause();
+  // * what opens over the viewer holds the story, and so does a window that lost the focus: it plays on, if it
+  // * played, once nothing is over it and the window has the focus again. The store holds it - a pause here would
+  // * not: a story deleted or expired meanwhile has the next one asked to play, which has to wait as well. Taken from
+  // * the event rather than `isIdle`, which is also true from the load to the first move of the mouse
+  let idle = false;
+  const checkCovered = () => {
+    actions.setCovered(idle || overlayCounter.overlaysActive > overlaysActive);
+  };
+
+  listenerSetter.add(idleController)('change', (_idle) => {
+    idle = _idle;
+    checkCovered();
+    if(_idle) {
       x.open();
       return;
     }
@@ -4508,16 +4313,9 @@ export default function StoriesViewer(props: {
       document.body.removeEventListener('mousedown', onMouseDown);
       x.close();
     }, 100);
-
-    if(wasPlayingBeforeIdle) {
-      actions.play();
-    }
   });
 
-  // * what opens over the viewer holds the story, and it plays on, if it played, once nothing is over it
-  listenerSetter.add(overlayCounter)('change', () => {
-    actions.setCovered(overlayCounter.overlaysActive > overlaysActive);
-  });
+  listenerSetter.add(overlayCounter)('change', checkCovered);
 
   let deferred: CancellablePromise<void> = deferredPromise<void>();
 
@@ -4539,7 +4337,6 @@ export default function StoriesViewer(props: {
           focusTrap.activate(previouslyFocused, div);
           actions.viewerReady(true);
           deferred.resolve();
-          // play();
         }}
         onExit={(el, done) => {
           focusTrap?.deactivate();
@@ -4642,9 +4439,6 @@ export const createStoriesViewerWithPeer = async(
       toastNew({langPackKey: 'Story.ExpiredToast'});
       return;
     }
-    // if(storyItem) { // own story can be missed in PeerStories
-    //   return createStoriesViewerWithPeer(props);
-    // }
 
     createStoriesViewerWithStory({
       ...rest,
@@ -4667,14 +4461,3 @@ export const createStoriesViewerWithPeer = async(
     index: 0
   });
 };
-
-// export const openStories = (target?: Parameters<typeof StoriesViewer>[0]['target'], onExit?: () => void) => {
-//   const dispose = render(
-//     () => (
-//       <StoriesProvider stories={[]}>
-//         <StoriesViewer onExit={() => {dispose(); onExit?.();}} target={target} />
-//       </StoriesProvider>
-//     ),
-//     document.getElementById('stories-viewer')
-//   );
-// };

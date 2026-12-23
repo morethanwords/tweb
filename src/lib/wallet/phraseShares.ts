@@ -12,14 +12,7 @@ import {
 } from '@lib/calls/e2e/crypto';
 import {decryptData, encryptData} from '@lib/calls/e2e/messageEncryption';
 
-/**
- * Telegram keeps the wallet's recovery phrase as an n-of-n XOR split, one share per holder DC. Each share is
- * sealed to its holder's Ed25519 key with the tde2e "message for one" envelope: an ephemeral key pair,
- * the domain-separated ECDH secret, and `encrypt_data`. On the wire a share is `senderPublicKey(32) || cipher`,
- * and the plaintext is the TL object `mnemonic.decryptedKeyPart#8b90dd08 share:bytes`.
- *
- * The seed is the words joined with single spaces, UTF-8, padded with spaces to 215 bytes.
- */
+/** An n-of-n XOR split, one share per holder DC, each sealed to its holder's Ed25519 key with the tde2e "message for one" envelope. On the wire a share is `senderPublicKey(32) || cipher`, the plaintext the TL `mnemonic.decryptedKeyPart#8b90dd08 share:bytes`. The seed is the words joined with single spaces, UTF-8, padded with spaces to 215 bytes. */
 
 export const PHRASE_SEED_LENGTH = 215;
 const PUBLIC_KEY_SIZE = 32;

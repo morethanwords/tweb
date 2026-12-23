@@ -12,16 +12,7 @@ import {getAppWindow} from '@helpers/appWindow';
 import liteMode from '@helpers/liteMode';
 import styles from '@components/wallet/screens/wordFields.module.scss';
 
-/**
- * The numbered word fields of iOS's import and "Test Time" screens (WalletImportScreen): suggestions from the word
- * list in a bubble under the field being typed in, Space and Enter going on to the next field, Backspace in an empty
- * one going back, a word that is no word refusing to be left, a phrase pasted (or typed) at once spread over the
- * fields.
- */
-
-/** the most suggestions a bubble holds (iOS) */
 const SUGGESTIONS = 3;
-/** suggestions start at this many letters (iOS) */
 const SUGGEST_FROM = 2;
 
 export function normalizeWalletWord(word: string) {
@@ -39,12 +30,7 @@ function stripFormatting(token: string) {
   return token.slice(start, end);
 }
 
-/**
- * The words of a pasted phrase (iOS: parseWalletPastedWords). Words split at whitespace, commas and semicolons;
- * bullets, dashes and quotes around them go, and so does a number before each — `1.`, `1)`, `1:`, `(1)`, `[1]` or a
- * lone `1`. A complete, unambiguous numbered list of 12 or 24 is put back in order: a phrase copied from two columns
- * may come row by row.
- */
+/** The words of a pasted phrase: split at whitespace, commas and semicolons; bullets, quotes and numbering go. A complete numbered list of 12 or 24 is put back in order (a phrase copied from two columns may come row by row). */
 export function parseWalletPastedWords(text: string): string[] {
   const words: {number?: number, word: string}[] = [];
   let pendingNumber: number;
@@ -79,7 +65,6 @@ export function parseWalletPastedWords(text: string): string[] {
           hasExtraNumbers = true;
         }
 
-        // * a number too long to read still counts as numbering, but cannot be sorted
         pendingNumber = +digits <= Number.MAX_SAFE_INTEGER ? +digits : 0;
         token = stripFormatting(wordAfterNumber);
       }
@@ -107,30 +92,22 @@ export function parseWalletPastedWords(text: string): string[] {
 }
 
 export type WalletWordFieldsHandle = {
-  /** focuses a field, its word selected */
   focus: (index: number) => void,
   shake: (index: number) => void,
   blur: () => void
 };
 
 export default function WalletWordFields(props: {
-  /** what each field is numbered: 1…n, or the quiz's words */
   numbers: number[],
   words: Accessor<string[]>,
   setWord: (index: number, word: string) => void,
-  /** the word list; empty until it is in */
   wordlist: Accessor<ReadonlySet<string>>,
-  /** fields a check found wrong: red, tinted */
   mismatched?: Accessor<ReadonlySet<number>>,
   disabled?: boolean,
-  /** two columns, numbered down each */
   columns?: boolean,
-  /** several words pasted, or typed, at once into field `index` */
   onWords: (index: number, words: string[]) => void,
-  /** Enter in the last field, every word in */
   onSubmit: () => void,
   canSubmit: () => boolean,
-  /** the Paste button in the first field, while it is shown */
   paste?: {shown: Accessor<boolean>, onClick: () => void},
   ref?: (handle: WalletWordFieldsHandle) => void
 }) {
@@ -138,7 +115,6 @@ export default function WalletWordFields(props: {
   const inputs: HTMLInputElement[] = [];
   const fields: HTMLElement[] = [];
   let grid: HTMLDivElement, bubble: HTMLDivElement, invalidItem: HTMLElement;
-  // * a field is being moved to by the screen itself: an invalid word left behind does not hold it
   let moving = false;
 
   const isInvalid = (index: number) => {
@@ -147,7 +123,6 @@ export default function WalletWordFields(props: {
     return !!word && !!list.size && !list.has(word);
   };
 
-  // * what the bubble under the active field holds (iOS: updateWordSuggestions)
   const suggestions = createMemo<{words: string[], invalid?: boolean, query: string}>(() => {
     const index = active();
     const word = index === undefined ? '' : props.words()[index] || '';
@@ -175,15 +150,12 @@ export default function WalletWordFields(props: {
     return found.length ? {words: found, query: word} : undefined;
   });
 
-  // * the bubble keeps what it last held while it fades out
   const [shown, setShown] = createSignal<ReturnType<typeof suggestions>>();
   createEffect(() => {
     const value = suggestions();
     if(value) setShown(value);
   });
 
-  // * the suggestion Enter, Space and Tab take: the first, or the one Up and Down moved to, as in the chat's
-  // * suggestions and tdesktop's (Left and Right stay the caret's). A new list starts over at its first
   const [pick, setPick] = createSignal<{list: ReturnType<typeof suggestions>, index: number}>();
   const picked = () => {
     const value = pick();
@@ -207,7 +179,6 @@ export default function WalletWordFields(props: {
     invalidItem.animate([{transform: 'scale(1)'}, {transform: 'scale(1.04)'}, {transform: 'scale(1)'}], {duration: 200, easing: 'ease-in-out'});
   };
 
-  // * a word that is no word does not let the focus go to another field (iOS: rejectInvalidWord)
   const reject = (index: number) => {
     shake(fields[index]);
     pulse();
@@ -236,8 +207,6 @@ export default function WalletWordFields(props: {
     }
   };
 
-  // * Enter (and Space, which never types into a word): the picked suggestion is taken, then the next field — or,
-  // * in the last one with every word in, the screen's action
   const onReturn = (index: number, submit: boolean) => {
     const current = suggestions();
     if(active() === index && current && !current.invalid) {
@@ -259,7 +228,6 @@ export default function WalletWordFields(props: {
       e.preventDefault();
       onReturn(index, e.key === 'Enter');
     } else if(e.key === 'Tab' && !e.shiftKey && suggestions() && !suggestions().invalid) {
-      // * a word typed in full is taken and Tab goes on as Tab does — out of the last field too, never held in it
       if(pickedWord() === normalizeWalletWord(inputs[index].value)) {
         accept(index, pickedWord(), false);
         return;
@@ -282,7 +250,6 @@ export default function WalletWordFields(props: {
 
   const onInput = (index: number, input: HTMLInputElement) => {
     const value = input.value;
-    // * words typed at once (a keyboard's autocomplete, a drop): spread like a paste
     if(/[\s,;]/.test(value.trim())) {
       const words = parseWalletPastedWords(value);
       if(words.length > 1) {
@@ -293,7 +260,6 @@ export default function WalletWordFields(props: {
     }
 
     const word = normalizeWalletWord(value);
-    // * a space typed past the key handler (a touch keyboard's): the next field, as Space does
     if(word && /\s$/.test(value)) {
       accept(index, word, true);
       return;
@@ -319,7 +285,6 @@ export default function WalletWordFields(props: {
 
   const onFocus = (index: number) => {
     setActive(index);
-    // * a filled field is selected as it is entered: typing replaces the word (iOS)
     const input = inputs[index];
     if(input.value) setTimeout(() => input.ownerDocument.activeElement === input && input.select(), 0);
   };
@@ -335,8 +300,6 @@ export default function WalletWordFields(props: {
     if(active() === index) setActive(undefined);
   };
 
-  // * the bubble under the active field, inside the grid: centred on the field, kept within the grid, its notch on
-  // * the field's middle. One read of the sizes, then the writes.
   createEffect(on([active, shown], ([index]) => {
     if(index === undefined || !bubble || !fields[index]) return;
     const field = fields[index];
@@ -431,7 +394,6 @@ export default function WalletWordFields(props: {
                 role="option"
                 aria-selected={index() === picked()}
                 tabIndex={-1}
-                // * the field keeps the focus: the word goes into it
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   const field = active();

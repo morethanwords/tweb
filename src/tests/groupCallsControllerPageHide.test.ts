@@ -1,11 +1,3 @@
-/*
- * A tab closed mid-call posts a leave. The browser tears the media stack down
- * by itself; what the server needs is the leave, or the closed tab lingers as a
- * ghost participant — still listed, still holding a chain key in a conference —
- * until it times out. The SharedWorker outlives the tab, so the request gets
- * out. Nothing else runs at pagehide: no local teardown, never a discard.
- */
-
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
 vi.mock('@components/groupCall/getAudioAsset', () => ({
@@ -32,7 +24,7 @@ const appGroupCallsManager = {
 };
 let controller: GroupCallsController;
 
-// One controller, constructed once — production registers exactly one listener.
+// Reuse the controller because construct registers a pagehide listener that survives the test.
 beforeAll(() => {
   controller = new GroupCallsController();
   controller.construct({appGroupCallsManager} as any);
@@ -45,7 +37,6 @@ afterEach(() => {
 
 function instanceWith(main?: Record<string, unknown>, cachedInput: InputGroupCall | null = CACHED) {
   return {
-    // * the call leaves through its own account's managers
     managers: {appGroupCallsManager},
     connections: main ? {main} : {},
     toInputGroupCall: vi.fn(() => cachedInput ?? undefined),

@@ -8,6 +8,7 @@ import {
 import {CellSelection, TableMap} from '@tiptap/pm/tables';
 import '@/tests/mocks/chatInputEditorTableUi';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
+import pressKey from '@/tests/helpers/pressKey';
 import {
   buildChatTableClipboardSerializer,
   replaceChatTableClipboardEmojiNodes
@@ -21,6 +22,9 @@ import {
 import type {ChatInputEditor} from '@components/chat/inputEditor/types';
 import type {RichMessage} from '@layer';
 import I18n from '@lib/langPack';
+import Modes from '@config/modes';
+import DictationWriter from '@components/chat/dictation/dictationWriter';
+import {getEnabledMenuItems, handleMenuKeyDown} from '@helpers/dom/menuKeyboard';
 
 
 const clipboardSchema = new Schema({
@@ -170,16 +174,6 @@ function pointerEvent(
     pointerId: {value: pointerId}
   });
   return event as PointerEvent;
-}
-
-function pressKey(target: EventTarget, key: string) {
-  const event = new KeyboardEvent('keydown', {
-    bubbles: true,
-    cancelable: true,
-    key
-  });
-  target.dispatchEvent(event);
-  return event;
 }
 
 function openGripMenu(input: HTMLElement, pointerId: number) {
@@ -353,13 +347,7 @@ describe('telegram-tt final table parity', () => {
     expect(selectionBeforeEscape).toBeInstanceOf(CellSelection);
     expect(tableWrapper.classList.contains('chat-input-table-range-dragging')).toBe(true);
 
-    const escape = new KeyboardEvent('keydown', {
-      bubbles: true,
-      cancelable: true,
-      key: 'Escape'
-    });
-    document.dispatchEvent(escape);
-    expect(escape.defaultPrevented).toBe(true);
+    expect(pressKey(document, 'Escape').defaultPrevented).toBe(true);
     expect(tableWrapper.classList.contains('chat-input-table-range-dragging')).toBe(false);
 
     document.dispatchEvent(pointerEvent('pointermove', {
@@ -471,11 +459,7 @@ describe('telegram-tt final table parity', () => {
     ]);
 
     alignmentItems[0].focus();
-    alignmentItems[0].dispatchEvent(new KeyboardEvent('keydown', {
-      bubbles: true,
-      cancelable: true,
-      key: 'ArrowDown'
-    }));
+    pressKey(alignmentItems[0], 'ArrowDown');
     expect(document.activeElement).toBe(alignmentItems[1]);
     expect(pressKey(alignmentItems[1], 'Escape').defaultPrevented).toBe(true);
     expect(alignmentSubmenu.classList.contains('active')).toBe(false);
@@ -528,6 +512,37 @@ describe('telegram-tt final table parity', () => {
     expect(menu.parentElement).toBe(document.body);
     expect(grip.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(grip);
+  });
+
+  test('the caret at the end of a draft that ends in a table: in its last cell, or after it for what is added (dictation)', () => {
+    const {editor, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([['A', 'B']]))).toBe(true);
+    expect(tiptap.state.doc.lastChild.type.name).toBe('paragraph');
+
+    editor.focusAtEnd(false);
+    expect(tiptap.state.selection.$from.parent.textContent).toBe('B');
+
+    editor.focusAtEnd(false, true);
+    const {$from} = tiptap.state.selection;
+    expect($from.depth).toBe(1);
+    expect($from.parent).toBe(tiptap.state.doc.lastChild);
+  });
+
+  test('dictation keeps the caret the composer put after a trailing table: the words never go into its last cell', () => {
+    const {editor, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([['A', 'B']]))).toBe(true);
+    editor.focusAtEnd(false, true);
+    const writer = new DictationWriter(editor);
+    expect(writer.update(editor, 'hello', '')).toBe(true);
+    expect(tiptap.state.doc.firstChild.textContent).toBe('AB');
+    expect(tiptap.state.doc.child(1).textContent.trim()).toBe('hello');
+
+    const {editor: other, tiptap: otherTiptap} = mountEditor();
+    expect(other.setDocument(tableDocument([['A', 'B']]))).toBe(true);
+    const otherWriter = new DictationWriter(other);
+    expect(otherWriter.update(other, 'there', '')).toBe(true);
+    expect(otherTiptap.state.doc.firstChild.textContent).toBe('AB');
+    expect(otherTiptap.state.doc.child(1).textContent.trim()).toBe('there');
   });
 
   test('uses visual title edges for ArrowUp and ArrowDown before leaving the title', () => {
@@ -949,5 +964,45 @@ describe('telegram-tt final table parity', () => {
     addColumn.click();
     await flushTableChrome();
     expect(tableData(tiptap).map.width).toBe(3);
+  });
+
+  test('a key the menu controller already handled is not handled again by the table menu', async() => {
+    const {editor, input, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([
+      ['A1', 'A2'],
+      ['B1', 'B2']
+    ]))).toBe(true);
+    const {positions} = tableData(tiptap);
+    tiptap.view.dispatch(tiptap.state.tr.setSelection(
+      CellSelection.create(tiptap.state.doc, positions[0], positions[1])
+    ));
+    await flushTableChrome();
+
+    const {menu} = openGripMenu(input, 81);
+    await flushTableChrome();
+    const items = getEnabledMenuItems(menu);
+    expect(items.length).toBeGreaterThan(3);
+    const borderless = menuButton(menu, 'Chat.Input.Editor.Toolbar.TableBorderless')!;
+    expect(items).toContain(borderless);
+
+    // * with the keyboard layer the menu controller listens on the document first, and `handleMenuKeyDown` moves the
+    // * focus or activates the item and cancels the key (the controller of this file's mock does not listen)
+    const controller = (event: KeyboardEvent) => handleMenuKeyDown(event, menu);
+    document.addEventListener('keydown', controller, true);
+    Modes.a11y = true;
+    try {
+      items[0].focus();
+      pressKey(items[0], 'ArrowDown');
+      expect(document.activeElement).toBe(items[1]);
+
+      let clicks = 0;
+      borderless.addEventListener('click', () => ++clicks);
+      borderless.focus();
+      pressKey(borderless, 'Enter');
+      expect(clicks).toBe(1);
+    } finally {
+      Modes.a11y = false;
+      document.removeEventListener('keydown', controller, true);
+    }
   });
 });

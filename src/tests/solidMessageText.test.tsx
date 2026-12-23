@@ -164,9 +164,6 @@ describe('Solid message text graphemes', () => {
   });
 
   test('coalesces a math marker completed by an append, like a full re-split', () => {
-    // Streaming only ever appends, and `splitMathMarkers` groups COMPLETE markers only — so
-    // until the closing sentinel lands the marker sits in the cache as loose base64 chars.
-    // Rescanning just the last cluster cannot reach its opening sentinel.
     const marker = '\x02YV4yK2JeMg==\x02';
     const partial = `A${marker.slice(0, -1)}`;
     const full = `A${marker}`;
@@ -175,13 +172,11 @@ describe('Solid message text graphemes', () => {
     expect(updateGraphemeOffsets(partial, getGraphemeOffsets(partial), full))
     .toEqual(getGraphemeOffsets(full));
 
-    // An append that adds no sentinel must keep taking the cheap last-cluster path.
     const grown = `${partial}Z`;
     expect(updateGraphemes(partial, splitGraphemes(partial), grown)).toEqual(splitGraphemes(grown));
     expect(updateGraphemeOffsets(partial, getGraphemeOffsets(partial), grown))
     .toEqual(getGraphemeOffsets(grown));
 
-    // A marker that is already complete must not be re-opened by a later append.
     const after = `${full}B`;
     expect(updateGraphemes(full, splitGraphemes(full), after)).toEqual(splitGraphemes(after));
     expect(updateGraphemeOffsets(full, getGraphemeOffsets(full), after))
@@ -348,8 +343,7 @@ describe('rich message reveal coordinator', () => {
     processor.mockClear();
 
     update({revision: 1, value: textWithEntities(encodeInlineMath('xy'))});
-    // No await: the new value is already reactive, but its old visibility is
-    // not allowed to reach the processor before the coordinator clamps it.
+    // Assert before yielding so the coordinator cannot mask a synchronous render that used the old visibility.
     expect(processor).not.toHaveBeenCalled();
     expect(leaf.textContent).toBe('x');
 

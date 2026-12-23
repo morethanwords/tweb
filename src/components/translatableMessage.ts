@@ -10,6 +10,7 @@ import SuperIntersectionObserver from '@helpers/dom/superIntersectionObserver';
 import {processMessageForTranslation} from '@stores/peerLanguage';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import wrapTextWithEntities from '@lib/richTextProcessor/wrapTextWithEntities';
+import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
 
 const USE_OBSERVER = false;
 
@@ -99,8 +100,12 @@ export function TranslatableMessageTsx(props: {
 
     const summarizing = props.summarizing?.();
 
-    // if the message is invisible and it's not the first time we're opening the chat
-    if(!summarizing && ((!translation.enabled() && !props.enabled) || (!wasVisible() && !_first))) {
+    if(
+      // if the message is invisible and it's not the first time we're opening the chat
+      (!summarizing && ((!translation.enabled() && !props.enabled) || (!wasVisible() && !_first))) ||
+      // * a message on its way has no id on the server yet: its temporary one names the message before it
+      (props.message && isLocalMessage(props.message))
+    ) {
       setOriginalText();
       return;
     }

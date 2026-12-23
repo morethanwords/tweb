@@ -1,0 +1,342 @@
+@use "../../shared" as *;
+
+$pill-height: 2rem;
+$radius: $pill-height * .5;
+
+.encryption-badge {
+  &-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    background-color: rgba(0, 0, 0, .3);
+    opacity: 0;
+    visibility: hidden;
+
+    @include animation-level(1) {
+      transition: opacity .2s ease-in-out, visibility 0s .2s;
+    }
+
+    .is-expanded > & {
+      opacity: 1;
+      visibility: visible;
+
+      @include animation-level(1) {
+        transition: opacity .2s ease-in-out, visibility 0s;
+      }
+    }
+  }
+
+  &-track {
+    position: absolute;
+    inset: 0;
+    z-index: 11;
+    pointer-events: none;
+  }
+
+  &-card {
+    --encryption-badge-surface: var(--light-filled-secondary-text-color);
+    position: absolute;
+    top: var(--encryption-badge-top, 0);
+    right: 0;
+    left: 0;
+    // The key reads left to right in every language, as a hash does (two people compare it side by side); its words follow the
+    // interface (`-label`, `-details`). So the card's sides below are physical.
+    direction: ltr;
+    isolation: isolate;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    column-gap: .125rem;
+    width: fit-content;
+    height: $pill-height;
+    margin: 0 auto;
+    padding: 0 .5rem;
+    border: 0;
+    border-radius: $radius;
+    background-color: var(--encryption-badge-surface);
+    color: var(--gc-primary-text-color);
+    font: inherit;
+    font-size: var(--font-size-14);
+    cursor: pointer;
+    user-select: none;
+    pointer-events: auto;
+
+    // Keep the fill out of the transition. The morph surface takes over the card's background in one frame.
+    @include animation-level(1) {
+      transition: scale .15s ease-out;
+    }
+
+    &.is-morphing {
+      background: none;
+    }
+
+    &:not(.is-expanded) {
+      max-width: var(--encryption-badge-max-width, none);
+
+      // opaque: the slices overlap, and a translucent fill would show where they do
+      @include hover() {
+        --encryption-badge-surface: color-mix(in srgb, var(--gc-primary-text-color) 6%, var(--light-filled-secondary-text-color));
+      }
+
+      &:active {
+        scale: .97;
+      }
+    }
+
+    :where(.a11y) &:focus-visible {
+      outline: 2px solid var(--gc-primary-text-color);
+      outline-offset: 2px;
+    }
+
+    &.is-expanded {
+      inset: 0;
+      width: 18.5rem;
+      display: grid;
+      grid-template-columns: repeat(4, auto);
+      justify-content: center;
+      align-items: start;
+      column-gap: 1rem;
+      height: fit-content;
+      margin: auto;
+      padding: 1.25rem 1rem;
+      cursor: default;
+    }
+  }
+
+  &-room {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 0;
+    max-width: var(--encryption-badge-max-width, none);
+    margin: 0 auto;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  &-label-measure {
+    position: absolute;
+    top: 0;
+    left: 0;
+    font-weight: var(--font-weight-bold);
+    white-space: nowrap;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  // The card's background while it changes shape (encryptionBadge.tsx): nine pieces laid out as the open card; each reaches 4px
+  // past where the next begins, so no seam opens between them.
+  &-surface {
+    display: none;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: -1;
+    translate: -50% -50%;
+    pointer-events: none;
+
+    .is-morphing > & {
+      display: block;
+    }
+
+    > span {
+      position: absolute;
+      background-color: var(--encryption-badge-surface);
+    }
+
+    &-tl,
+    &-tr,
+    &-bl,
+    &-br {
+      width: calc(#{$radius} + 4px);
+      height: calc(#{$radius} + 4px);
+    }
+
+    &-tl {
+      top: 0;
+      left: 0;
+      border-top-left-radius: $radius;
+    }
+
+    &-tr {
+      top: 0;
+      right: 0;
+      border-top-right-radius: $radius;
+    }
+
+    &-bl {
+      bottom: 0;
+      left: 0;
+      border-bottom-left-radius: $radius;
+    }
+
+    &-br {
+      right: 0;
+      bottom: 0;
+      border-bottom-right-radius: $radius;
+    }
+
+    &-t,
+    &-b {
+      right: $radius;
+      left: $radius;
+      height: calc(#{$radius} + 4px);
+    }
+
+    &-t {
+      top: 0;
+    }
+
+    &-b {
+      bottom: 0;
+    }
+
+    &-l,
+    &-r {
+      top: $radius;
+      bottom: $radius;
+      width: calc(#{$radius} + 4px);
+    }
+
+    &-l {
+      left: 0;
+    }
+
+    &-r {
+      right: 0;
+    }
+
+    &-c {
+      inset: $radius;
+    }
+  }
+
+  &-emoji {
+    z-index: 1;
+    flex: 0 0 auto;
+    width: 1.25em;
+    height: 1.25em;
+    margin-top: calc(($pill-height - 1.25em) / 2);
+    font-size: 1rem;
+    line-height: 1.25em;
+    text-align: center;
+    overflow: hidden;
+    transform-origin: 0 0;
+
+    .is-expanded > & {
+      margin-top: 0;
+      font-size: 2rem;
+    }
+
+    .is-syncing > & {
+      mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+    }
+
+    .emoji {
+      width: 1em;
+      height: 1em;
+      vertical-align: -.125em;
+    }
+
+    &-value {
+      display: block;
+
+      @include animation-level(1) {
+        animation: fade-in-opacity .2s ease-out;
+      }
+    }
+
+    &-pending {
+      display: block;
+      width: .375em;
+      height: .375em;
+      margin: .4375em auto;
+      border-radius: 50%;
+      background-color: currentColor;
+      opacity: .4;
+    }
+  }
+
+  &-reel {
+    display: flex;
+    flex-direction: column;
+    transform: translateY(-6.25em);
+
+    > span {
+      flex: 0 0 1.25em;
+    }
+
+    @include animation-level(2) {
+      animation: encryption-badge-reel .7s linear infinite;
+    }
+  }
+
+  &-label,
+  &-details {
+    :where(.is-rtl) & {
+      direction: rtl;
+    }
+  }
+
+  &-label {
+    min-width: 0;
+    margin-inline: .375rem;
+    font-weight: var(--font-weight-bold);
+    line-height: $pill-height;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    .is-expanded > & {
+      position: absolute;
+      top: 0;
+      right: 0;
+      left: 0;
+      margin: 0;
+      text-align: center;
+      opacity: 0;
+    }
+  }
+
+  &-title {
+    display: block;
+    margin-top: .75rem;
+    font-size: var(--font-size-20);
+    font-weight: var(--font-weight-bold);
+    line-height: 1.5rem;
+  }
+
+  &-details {
+    display: none;
+    grid-column: 1 / -1;
+    text-align: center;
+
+    .is-expanded > & {
+      display: block;
+
+      @include animation-level(1) {
+        animation: fade-in-opacity .2s .1s ease-out backwards;
+      }
+    }
+  }
+
+  &-info {
+    display: block;
+    margin-top: .375rem;
+    color: var(--secondary-text-color);
+    font-size: var(--font-size-15);
+    line-height: 1.25rem;
+    white-space: normal;
+  }
+}
+
+@keyframes encryption-badge-reel {
+  from {
+    transform: translateY(-6.25em);
+  }
+
+  to {
+    transform: translateY(-1.25em);
+  }
+}

@@ -78,14 +78,12 @@ describe('chat archive format', () => {
       ]
     };
 
-    // without a flattener (mark.sh, plain Node) the record has no text, as before
     expect(archiveMessage(message({rich_message: richMessage}), ctx).text).toBeUndefined();
 
     ctx.flattenRichMessage = (rich) => flattenRichMessageContent(rich);
     const rich = archiveMessage(message({rich_message: richMessage}), ctx);
     expect(rich.text).toBe('Sessions\nSee [the spec](https://x.y)\n- step one');
 
-    // a record archived empty before the archiver could read it takes the content on a re-read
     const empty = markDone(archiveMessage(message({rich_message: richMessage}), {...ctx, flattenRichMessage: undefined}), 'spec read');
     const filled = mergeArchivedMessage(empty, rich);
     expect(filled.text).toBe(rich.text);
@@ -130,14 +128,12 @@ describe('chat archive format', () => {
     });
     const stored = markDone(archiveMessage(message({message: 'build X', ...reactions(1)}), ctx), 'X shipped', '2026-09-24T00:00:00.000Z');
 
-    // re-read, not edited: the stored record stands, the counters move, the mark stays fresh
     const reread = mergeArchivedMessage(stored, archiveMessage(message({message: 'build X', ...reactions(3)}), ctx));
     expect(reread.text).toBe('build X');
     expect(reread.reactions).toEqual({'👍': 3});
     expect(reread.done).toEqual({at: '2026-09-24T00:00:00.000Z', note: 'X shipped'});
     expect(isDoneStale(reread)).toBe(false);
 
-    // edited since: the new text wins, the mark is kept and reads as stale — a hidden edit counts
     const edited = mergeArchivedMessage(reread, archiveMessage(message({
       message: 'build X and Y',
       edit_date: 1758700500,
@@ -149,14 +145,11 @@ describe('chat archive format', () => {
     expect(isDoneStale(edited)).toBe(true);
     expect(isDoneStale(markDone(edited))).toBe(false);
 
-    // a record archived before editTs existed: its editDate stands in, so a plain re-read of an
-    // old edited message is not taken for a new edit
     const legacy = markDone({...archiveMessage(message({message: 'old', edit_date: 1758700400}), ctx), editTs: undefined});
     expect(isDoneStale(legacy)).toBe(false);
     const legacyReread = mergeArchivedMessage(legacy, archiveMessage(message({message: 'old', edit_date: 1758700400}), ctx));
     expect(isDoneStale(legacyReread)).toBe(false);
 
-    // a message read again is not gone from the server
     expect(mergeArchivedMessage({...stored, deleted: true}, archiveMessage(message({message: 'build X'}), ctx)).deleted).toBeUndefined();
   });
 

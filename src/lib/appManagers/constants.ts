@@ -17,9 +17,11 @@ export const BANNED_RIGHTS_UNTIL_FOREVER = 0x7FFFFFFF;
 export const BOT_START_PARAM = '';
 export const MAX_FILE_SAVE_SIZE = 20 * 1024 * 1024;
 export const THUMB_TYPE_FULL = '';
+export const QUALITY_FILE_MIME_TYPE = 'application/x-mpegurl';
 export const TOPIC_COLORS = [0x6FB9F0, 0xFFD67E, 0xCB86DB, 0x8EEE98, 0xFF93B2, 0xFB6F5F];
 export const ATTACH_MENU_BOT_ICON_NAME = 'default_static';
 export const MESSAGES_ALBUM_MAX_SIZE = 10;
+export const BROADCAST_HISTORY_PAGE = 20;
 export const MESSAGE_ID_OFFSET = 0x100000000;
 export const EPHEMERAL_MESSAGE_ID_OFFSET = MESSAGE_ID_OFFSET * 2;
 export const EPHEMERAL_MESSAGE_ID_LIMIT = MESSAGE_ID_OFFSET * 3;
@@ -35,17 +37,11 @@ export const SEND_PAID_REACTION_ANONYMOUS_PEER_ID: PeerId = -1;
 export const SUGGESTED_POST_WAIT_FOR_REWARD_HOURS = 24;
 export const SUGGESTED_POST_DEFAULT_STARS_COMMISSION = 850;
 export const PEER_FULL_TTL = 3 * 60e3;
-/**
- * A shared widget's poll (appWidgetsManager.pollWidgetPublicData): the period before the server's first answer gives
- * one, and the periods it may ask for, in seconds — anything else is taken as the nearest of them
- */
 export const WIDGET_POLL_DEFAULT_PERIOD = 30;
 export const WIDGET_POLL_MIN_PERIOD = 5;
 export const WIDGET_POLL_MAX_PERIOD = 3600;
-// A request that raced updateChannelAvailableMessages is reissued so its answer cannot describe
-// history the client has already purged. The cutoff generation only moves when available_min_id
-// really changes, so this normally costs at most one extra round trip; the cap turns a peer whose
-// cutoff keeps moving into a stale answer instead of an unbounded request loop.
+// A request that raced updateChannelAvailableMessages is reissued so its answer cannot describe purged history;
+// the cap turns a peer whose cutoff keeps moving into a stale answer instead of an unbounded loop.
 export const CHANNEL_CUTOFF_RETRY_LIMIT = 5;
 
 export const FOLDER_ID_ALL: REAL_FOLDER_ID = 0;

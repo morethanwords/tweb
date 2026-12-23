@@ -28,6 +28,7 @@ type PipState = {
   placeholderScreen: HTMLElement,
   disposePlaceholder: () => void,
   disposeStyles: () => void,
+  restoreDelegation: () => void,
   cleanup: () => void
 };
 
@@ -37,12 +38,6 @@ export function isClientPipOpen() {
   return !!state;
 }
 
-/**
- * Move the WHOLE live client (`#main-columns`) into `pipWindow`'s document — same app instance, so
- * it's instant (no boot). Pure DOM move + style mirror + metrics rebind; parameterized by the target
- * window so the headless harness can drive it with a plain iframe (which has a real viewport, unlike
- * the 0×0 preview tab). Returns false if already popped out or the shell is missing.
- */
 export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAppBack): boolean {
   if(state) return false;
   const appRoot = document.getElementById(APP_ROOT_ID);
@@ -51,61 +46,74 @@ export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAp
   const doc = pipWindow.document;
   const disposeStyles = mirrorDocumentStyles(document, doc);
 
-  // The pip document is bare — give html/body the resets the app shell expects to fill.
   const reset = doc.createElement('style');
   reset.textContent = 'html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden}';
   doc.head.append(reset);
   doc.title = document.title;
-
-  // Point the metrics layer (windowSize / mediaSizes / updateColumnWidths / --vh) at the pip window
-  // BEFORE the move, so the very first layout pass sizes for the pip viewport instead of the tab's.
-  setAppWindow(pipWindow);
-
-  // Move every top-level app node — the #page-chats shell AND the body-level overlay roots (stories
-  // viewer, audio player, media-recording stage, sidebar drawer overlay, svg defs) — so overlays
-  // opened in the pip have their roots there too. Each leaves a placeholder comment so it returns to
-  // the exact same spot. Skip <script>s and the pip target itself (the harness iframe is in the body).
-  const moved: {node: Element, placeholder: Comment}[] = [];
-  Array.from(document.body.children).forEach((node) => {
-    if(node.tagName === 'SCRIPT') return;
-    if((node as HTMLIFrameElement).contentWindow === pipWindow) return;
-    const placeholder = document.createComment('client-pip');
-    node.before(placeholder);
-    doc.body.append(node); // cross-document adopt; listeners & state survive
-    moved.push({node, placeholder});
-  });
 
   // Solid delegates onClick/onInput/etc. to the MAIN document (`delegateEvents` defaults to
   // `window.document`), running ONE handler that walks up from the target to the node's `$$click`
   // prop. The moved nodes keep those props, but the handler isn't on the pip document — so every
   // Solid `onClick` is dead in the pip until we install the same delegated handlers there. (The
   // event-name Set lives at the documented `_$DX_DELEGATE` key.)
-  const delegated = (document as any)['_$DX_DELEGATE'] as Set<string> | undefined;
-  if(delegated?.size) delegateEvents([...delegated], doc);
+  // Modules loaded later (a lazy popup, a tab) delegate their own events on the main document only, so
+  // every name the main document gets from now on is delegated in the pip document too.
+  // Before the app's window changes: the listeners that follow it (bindActiveWindowListener) come after these there, as
+  // in the tab, where the app delegates as its modules load — Electron's link opener acts on a click nothing took.
+  delegateEvents([], document);
+  const delegated = (document as any)['_$DX_DELEGATE'] as Set<string>;
+  delegateEvents([...delegated], doc);
+  const mainAdd = delegated.add;
+  delegated.add = function(this: Set<string>, name: string) {
+    const result = mainAdd.call(this, name);
+    delegateEvents([name], doc);
+    return result;
+  };
+  const restoreDelegation = () => {
+    delete (delegated as any).add;
+  };
 
-  // Shown in the now-empty tab so it doesn't read as a blank page; the button brings the client back
-  // without the user having to find the pip window's own close control.
+  // Point the metrics layer (windowSize / mediaSizes / updateColumnWidths / --vh) at the pip window
+  // BEFORE the move, so the very first layout pass sizes for the pip viewport instead of the tab's.
+  setAppWindow(pipWindow);
+
+  const moved: {node: Element, placeholder: Comment}[] = [];
+  // Move the body-level overlay roots with the chat shell so menus and popups have their hosts in the PiP document.
+  Array.from(document.body.children).forEach((node) => {
+    if(node.tagName === 'SCRIPT') return;
+    if((node as HTMLIFrameElement).contentWindow === pipWindow) return;
+    const placeholder = document.createComment('client-pip');
+    node.before(placeholder);
+    doc.body.append(node);
+    moved.push({node, placeholder});
+  });
+
   const placeholderScreen = document.createElement('div');
   document.body.append(placeholderScreen);
   const disposePlaceholder = render(() => <ClientPipPlaceholder onReturn={onReturn} />, placeholderScreen);
 
-  state = {pipWindow, moved, placeholderScreen, disposePlaceholder, disposeStyles, cleanup: () => {}};
+  state = {pipWindow, moved, placeholderScreen, disposePlaceholder, disposeStyles, restoreDelegation, cleanup: () => {}};
 
-  // The wallpaper canvas/gradient renderer doesn't survive the cross-document move — rebuild it fresh
-  // in the pip document.
+  // Rebuild the wallpaper renderer after crossing documents because its canvas does not survive the move.
   appChatBackground.reRender();
 
   return true;
 }
 
-/** Move the client back into the main tab and tear down the pip plumbing. */
+/**
+ * A link's inline `onclick` (`showMaskedAlert(this)`) first pressed in the pip was compiled as the pip window's code,
+ * which goes with that window, and the browser would leave the click to the link from then on. Set anew, it compiles as
+ * the tab's at its next press.
+ */
+function rearmInlineClickHandlers(root: Element) {
+  root.querySelectorAll('[onclick]').forEach((element) => element.setAttribute('onclick', element.getAttribute('onclick')));
+}
+
 export function moveAppBack(): void {
   if(!state) return;
-  const {pipWindow, moved, placeholderScreen, disposePlaceholder, disposeStyles, cleanup} = state;
+  const {pipWindow, moved, placeholderScreen, disposePlaceholder, disposeStyles, restoreDelegation, cleanup} = state;
   const movedNodes = new Set(moved.map(({node}) => node));
-  // Transient roots created while the app lives in Document PiP (popups,
-  // menus, media editor, tooltips) were not part of the initial snapshot.
-  // Preserve them as well instead of abandoning live UI in the closing realm.
+  // Collect overlays created after entering PiP so open UI returns with the app instead of being lost with the window.
   let transientNodes: Element[] = [];
   try {
     transientNodes = Array.from(pipWindow.document.body.children)
@@ -113,25 +121,28 @@ export function moveAppBack(): void {
   } catch{}
 
   cleanup();
+  restoreDelegation();
   disposePlaceholder();
   placeholderScreen.remove();
-  setAppWindow(window); // rebind metrics to the tab before the move so it reflows for the real viewport
-  moved.forEach(({node, placeholder}) => placeholder.replaceWith(node));
+  setAppWindow(window);
+  moved.forEach(({node, placeholder}) => {
+    placeholder.replaceWith(node);
+    rearmInlineClickHandlers(node);
+  });
   // only what is still there: a root torn down by the window change above (a closing peek) stays gone
-  transientNodes.forEach((node) => node.isConnected && document.body.append(node));
+  transientNodes.forEach((node) => {
+    if(node.isConnected) {
+      document.body.append(node);
+      rearmInlineClickHandlers(node);
+    }
+  });
 
-  // Same as on the way out — the wallpaper canvas didn't survive moving back; rebuild it in the tab.
   appChatBackground.reRender();
 
   disposeStyles();
   state = undefined;
 }
 
-/**
- * Return the client to the tab AND dismiss the pip window. Mirrors the internal `closePip` closure wired
- * to the pip's own pagehide/visibility auto-return; exported so the "Exit Picture-in-Picture" menu entry
- * (and any other in-app affordance) can close the pip without the user reaching for the OS chrome.
- */
 export function closeClientPip(): void {
   const pipWindow = state?.pipWindow;
   moveAppBack();
@@ -188,10 +199,7 @@ export default async function openClientPip(): Promise<void> {
   };
 
   document.addEventListener('visibilitychange', onVisibility);
-  // Dismissing via the OS chrome fires `pagehide`, not our close().
   pipWindow.addEventListener('pagehide', closePip);
 }
 
-// Expose the core for the headless harness — a plain iframe (real viewport) stands in for the pip
-// window, letting the move + metrics-rebind be validated where requestWindow can't run.
 MOUNT_CLASS_TO && ((MOUNT_CLASS_TO as any).clientPip = {moveAppToWindow, moveAppBack, closeClientPip, openClientPip, isClientPipOpen, getOverlayRoot});

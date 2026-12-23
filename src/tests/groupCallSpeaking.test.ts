@@ -1,14 +1,3 @@
-/*
- * "Speaking" in a group call used to mean "unmuted", and a 100 ms analyser loop
- * ran over every remote track with nobody listening. Now remote speech comes
- * from the RTP audio-level extension (RTCRtpReceiver.getSynchronizationSources),
- * ours from one analyser on the microphone, with a hold so the indicator does
- * not flicker — and only while the participant list is on screen.
- *
- * The same participant rows carry the per-viewer volume and muted_by_you that
- * playback now applies, and after a transport rejoin our own rows of the
- * previous connection must not end the call.
- */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -17,6 +6,7 @@ vi.mock('@components/groupCall/allowedToSpeakCue', () => ({default: cue.notifyAl
 vi.mock('@helpers/dom/safePlay', () => ({default: vi.fn()}));
 
 import SpeakingDetector, {SPEAKING_HOLD_MS, SPEAKING_POLL_INTERVAL_MS} from '@lib/calls/helpers/speakingDetector';
+import {setAppWindow} from '@helpers/appWindow';
 import GroupCallInstance from '@lib/calls/groupCallInstance';
 import LocalConferenceDescription from '@lib/calls/localConferenceDescription';
 import {getOutputAudioElementKey} from '@lib/calls/callInstanceBase';
@@ -121,6 +111,7 @@ function selfRow(source: number, pFlags: Record<string, true> = {}) {
 
 const instances: GroupCallInstance[] = [];
 afterEach(() => {
+  setAppWindow(window);
   for(const instance of instances.splice(0)) instance.cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -145,7 +136,6 @@ describe('SpeakingDetector', () => {
     expect(onChange).toHaveBeenLastCalledWith('a', true);
     expect(detector.isSpeaking('a')).toBe(true);
 
-    // Gaps between syllables do not flicker the indicator.
     level = 0;
     now += SPEAKING_HOLD_MS - 1;
     detector.tick();
@@ -186,7 +176,6 @@ describe('GroupCallInstance speaking', () => {
     instance.addEventListener('speaking', (change) => changes.push(change));
     const release = instance.watchSpeaking();
 
-    // Unmuted but silent: not speaking.
     setRemoteLevel(0, 0.01);
     vi.advanceTimersByTime(SPEAKING_POLL_INTERVAL_MS * 3);
     expect(changes).toEqual([]);
@@ -197,8 +186,6 @@ describe('GroupCallInstance speaking', () => {
     expect(changes).toEqual([{peerId: 5, speaking: true}]);
     expect(instance.isSpeaking(5 as PeerId)).toBe(true);
 
-    // A source that stopped delivering packets keeps its last level; it must
-    // not keep the participant speaking.
     setRemoteLevel(0, 0.3, 5000);
     vi.advanceTimersByTime(SPEAKING_HOLD_MS + SPEAKING_POLL_INTERVAL_MS * 2);
     expect(changes).toEqual([{peerId: 5, speaking: true}, {peerId: 5, speaking: false}]);
@@ -212,7 +199,6 @@ describe('GroupCallInstance speaking', () => {
     instance.onParticipantUpdate(remoteRow(5, 500, {muted: true}));
     const receiver = receivers.get(0);
 
-    // Nothing is sampled until the list is on screen.
     vi.advanceTimersByTime(1000);
     expect(receiver.getSynchronizationSources).not.toHaveBeenCalled();
 
@@ -246,6 +232,26 @@ describe('GroupCallInstance speaking', () => {
     expect(instance.isSpeaking(42 as PeerId)).toBe(false);
     release();
   });
+
+  it('samples while the app window is visible, whatever the hidden tab behind a Document PiP says', () => {
+    vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance']});
+    const {instance, setInputLevel} = makeInstance();
+    instances.push(instance);
+    instance.onParticipantUpdate(selfRow(1));
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const pipWindow = frame.contentWindow;
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    vi.spyOn(pipWindow.document, 'hidden', 'get').mockReturnValue(false);
+    setAppWindow(pipWindow);
+    const release = instance.watchSpeaking();
+
+    setInputLevel(0.4);
+    vi.advanceTimersByTime(SPEAKING_POLL_INTERVAL_MS);
+    expect(instance.isSpeaking(42 as PeerId)).toBe(true);
+    release();
+    frame.remove();
+  });
 });
 
 describe('GroupCallInstance participant playback', () => {
@@ -272,9 +278,6 @@ describe('GroupCallInstance participant playback', () => {
     expect(element.volume).toBe(1);
     expect(element.muted).toBe(false);
 
-    // A `min` row reaches the instance merged by the manager
-    // (keepPersonalFieldsFromCachedParticipant): an admin's volume rides on it
-    // and must apply.
     instance.onParticipantUpdate(remoteRow(5, 500, {min: true, volume_by_admin: true}, {volume: 2500}));
     expect(element.volume).toBeCloseTo(0.25);
   });
@@ -298,8 +301,6 @@ describe('GroupCallInstance participant playback', () => {
     const first = addTrack(5, 500);
     const second = addTrack(6, 600);
 
-    // Left: the entry goes inactive, the next answer rejects it, and the
-    // negotiation hands the removed entries over.
     instance.onParticipantUpdate(remoteRow(5, 500, {left: true}));
     expect(first.entry.direction).toBe('inactive');
     instance.releaseRemovedEntries([first.entry]);
@@ -307,7 +308,6 @@ describe('GroupCallInstance participant playback', () => {
     expect(first.element.isConnected).toBe(false);
     expect(second.element.isConnected).toBe(true);
 
-    // A rebuilt connection starts from nothing: every remote element goes.
     instance.prepareMainConnectionRejoin();
     expect(instance.getElement(getOutputAudioElementKey(600) as any)).toBeUndefined();
     expect(second.element.isConnected).toBe(false);

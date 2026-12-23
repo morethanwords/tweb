@@ -30,7 +30,6 @@ describe('group call stage layout', () => {
   });
 
   it('puts two cameras side by side on a wide stage', () => {
-    // two 497px columns (1000 + 6 gap, halved, minus the gap) letterbox far less than two 197px rows
     expect(layoutStage([landscape, landscape], 1000, 400)).toEqual([
       {x: 0, y: 0, width: 497, height: 400},
       {x: 503, y: 0, width: 497, height: 400}
@@ -54,7 +53,6 @@ describe('group call stage layout', () => {
     const rects = layoutStage(Array(5).fill(landscape), 1200, 675);
     expectInsideWithoutOverlaps(rects, 1200, 675);
 
-    // whichever way it sliced, three slices hold two, two and one tile
     const byColumn = new Map<number, number>();
     const byRow = new Map<number, number>();
     rects.forEach((rect) => {
@@ -63,7 +61,6 @@ describe('group call stage layout', () => {
     });
     const slices = byColumn.size === 3 ? [...byColumn.values()] : [...byRow.values()];
     expect(slices).toEqual([2, 2, 1]);
-    // and the last slice's lone tile spans it
     const last = rects[4];
     expect(byColumn.size === 3 ? last.height : last.width).toBe(byColumn.size === 3 ? 675 : 1200);
   });
@@ -75,7 +72,6 @@ describe('group call stage layout', () => {
 
 describe('group call list layout', () => {
   it('gives a lone camera the width at 16:9, and a gap before the list', () => {
-    // 404 * 9 / 16 = 227.25, inside the 16:9..4:3 band
     expect(layoutList([landscape], 404, false)).toEqual({
       rects: [{x: 0, y: 0, width: 404, height: 227}],
       height: 231
@@ -88,7 +84,6 @@ describe('group call list layout', () => {
   });
 
   it('pairs cameras into squares, an odd one out spanning its own row on top', () => {
-    // half = floor((404 - 4) / 2) = 200
     expect(layoutList([landscape, landscape, landscape], 404, false)).toEqual({
       rects: [
         {x: 0, y: 0, width: 404, height: 200},
@@ -117,7 +112,6 @@ describe('group call list layout', () => {
 
 describe('group call column layout', () => {
   it('stacks 16:9 tiles the width of the column', () => {
-    // 280 * 9 / 16 = 157.5
     expect(layoutColumn(2, 280)).toEqual({
       rects: [
         {x: 0, y: 0, width: 280, height: 158},
@@ -135,14 +129,11 @@ describe('video box', () => {
   };
 
   it('fills a tile when that cuts off little enough', () => {
-    // 444.44 wide: a tenth of the frame is cut
     expect(box(16 / 9, 400, 250, 0.2)).toEqual([444.44, 250]);
   });
 
   it('cuts off no more than allowed, and shows the rest of the tile around the picture', () => {
-    // filling would cut a quarter; a fifth is cut, and 9.4 px are left above and below
     expect(box(16 / 9, 400, 300, 0.2)).toEqual([500, 281.25]);
-    // portrait in a landscape tile: 55% of its height is shown
     expect(box(9 / 16, 320, 180, 0.45)).toEqual([184.09, 327.27]);
   });
 
@@ -152,7 +143,6 @@ describe('video box', () => {
   });
 
   it('follows a tile that grows taller without a jump', () => {
-    // the old cover/contain switch dropped the picture from 200 px high to 160 at once
     let previous: number;
     for(let height = 150; height <= 260; height += 0.5) {
       const {height: boxHeight} = getVideoBox(16 / 9, 285, height, 0.2);

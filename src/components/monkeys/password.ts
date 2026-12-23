@@ -5,7 +5,6 @@ import noop from '@helpers/noop';
 
 const ASSET = 'TwoFactorSetupMonkeyPeek';
 
-/** What the password card's monkey is drawn from, fetched on the card before it (the code), as the card opens */
 export function preloadPasswordMonkey() {
   lottieLoader.loadAnimationFromURLManually(ASSET).catch(noop);
 }
@@ -30,13 +29,9 @@ export default class PasswordMonkey {
       width: this.size,
       height: this.size,
       noCache: true
-    // }, 'assets/img/TwoFactorSetupMonkeyClose.tgs').then((_animation) => {
     }, ASSET).then((_animation) => {
-      // return;
       this.animation = _animation;
       this.animation.addEventListener('enterFrame', (currentFrame) => {
-        // console.log('enterFrame', currentFrame, this.needFrame);
-
         if((this.animation.direction === 1 && currentFrame >= this.needFrame) ||
           (this.animation.direction === -1 && currentFrame <= this.needFrame)) {
           this.animation.setSpeed(1);

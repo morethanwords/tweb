@@ -39,14 +39,6 @@ export function setButtonLoader(elem: HTMLButtonElement, icon: Icon = 'check') {
   };
 }
 
-/* export function parseMenuButtonsTo(to: {[name: string]: HTMLElement}, elements: HTMLCollection | NodeListOf<HTMLElement>) {
-  Array.from(elements).forEach((el) => {
-    const match = el.className.match(/(?:^|\s)menu-(.+?)(?:$|\s)/);
-    if(!match) return;
-    to[match[1]] = el as HTMLElement;
-  });
-} */
-
 export function PreloaderTsx(props?: {class?: string}) {
   const div = document.createElement('div');
   div.className = classNames('preloader', props?.class);

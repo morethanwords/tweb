@@ -7,6 +7,8 @@ import type HTTP from '@lib/mtproto/transports/http';
 import type TcpObfuscated from '@lib/mtproto/transports/tcpObfuscated';
 import MTTransport from '@lib/mtproto/transports/transport';
 
+type PingResult = {https: boolean, websocket: boolean};
+
 export class MTTransportController extends EventListenerBase<{
   change: (opened: MTTransportController['opened']) => void,
   transport: (type: TransportType) => void
@@ -20,33 +22,55 @@ export class MTTransportController extends EventListenerBase<{
     super(true);
 
     this.opened = new Map();
-    /* this.addEventListener('change', (opened) => {
-      this.dispatchEvent('transport', opened.get('websocket') || !opened.get('https') ? 'websocket' : 'https');
-    }); */
 
     this.addEventListener('change', (opened) => {
       if(!opened.get('websocket')) {
         this.waitForWebSocket();
       }
     });
-
-    // setTimeout(() => {
-    // this.waitForWebSocket();
-    // }, 200); // wait for first transport so won't have delay for first WS
   }
 
-  public async pingTransports() {
+  private probes: Set<MTTransport> = new Set();
+  private pingPromise: Promise<PingResult>;
+
+  public isOpened(type: TransportType) {
+    return this.opened.get(type) > 0;
+  }
+
+  public pingTransports() {
+    return this.pingPromise ??= this._pingTransports().finally(() => {
+      this.pingPromise = undefined;
+    });
+  }
+
+  public pingTransportsRecent(): Promise<PingResult> {
+    if(this.isOpened('websocket')) {
+      return Promise.resolve({https: this.isOpened('https'), websocket: true});
+    }
+
+    return this.pingTransports();
+  }
+
+  private dropProbe(transport: MTTransport) {
+    transport.destroy();
+    this.probes.delete(transport);
+  }
+
+  private async _pingTransports(): Promise<PingResult> {
     const dcConfigurator = this.dcConfigurator ??= new DcConfigurator();
     const timeout = 2000;
     const transports: {[k in TransportType]?: MTTransport} = this.transports = {
       https: dcConfigurator.chooseServer(App.baseDcId, 'client', 'https', false),
       websocket: dcConfigurator.chooseServer(App.baseDcId, 'client', 'websocket', false)
     };
+    this.probes.add(transports.https);
+    this.probes.add(transports.websocket);
 
     const httpPromise = deferredPromise<boolean>();
     ((this.transports.https as HTTP)._send(new Uint8Array(), 'no-cors') as any as Promise<any>)
     .then(() => httpPromise.resolve(true), () => httpPromise.resolve(false));
     setTimeout(() => httpPromise.resolve(false), timeout);
+    httpPromise.finally(() => this.dropProbe(transports.https));
 
     const websocketPromise = deferredPromise<boolean>();
     const socket = transports.websocket as TcpObfuscated;
@@ -65,19 +89,15 @@ export class MTTransportController extends EventListenerBase<{
       websocketPromise.resolve(false);
     }, timeout);
 
-    const [isHttpAvailable, isWebSocketAvailable] = await Promise.all([httpPromise, websocketPromise]);
+    const isWebSocketAvailable = await websocketPromise;
+    this.dropProbe(transports.websocket);
+    const isHttpAvailable = isWebSocketAvailable ? httpPromise.isFulfilled && await httpPromise : await httpPromise;
 
-    for(const transportType in transports) {
-      const transport = transports[transportType as TransportType];
-      transport.destroy();
-    }
-
-    const result = {
-      https: isHttpAvailable || this.opened.get('https') > 0,
-      websocket: isWebSocketAvailable || this.opened.get('websocket') > 0
+    const result: PingResult = {
+      https: isHttpAvailable || this.isOpened('https'),
+      websocket: isWebSocketAvailable || this.isOpened('websocket')
     };
 
-    // result.websocket = false;
     return result;
   }
 
@@ -101,7 +121,12 @@ export class MTTransportController extends EventListenerBase<{
     this.pinging = false;
   }
 
-  public setTransportValue(type: TransportType, value: boolean) {
+  /** @param transport the one that opened or closed: a ping's own are not counted, or taking them down would ask for another ping, and that one's for another */
+  public setTransportValue(type: TransportType, value: boolean, transport?: MTTransport) {
+    if(transport && this.probes.has(transport)) {
+      return;
+    }
+
     let length = this.opened.get(type) || 0;
     length += value ? 1 : -1;
 
@@ -109,12 +134,12 @@ export class MTTransportController extends EventListenerBase<{
     this.dispatchEvent('change', this.opened);
   }
 
-  public setTransportOpened(type: TransportType) {
-    return this.setTransportValue(type, true);
+  public setTransportOpened(type: TransportType, transport?: MTTransport) {
+    return this.setTransportValue(type, true, transport);
   }
 
-  public setTransportClosed(type: TransportType) {
-    return this.setTransportValue(type, false);
+  public setTransportClosed(type: TransportType, transport?: MTTransport) {
+    return this.setTransportValue(type, false, transport);
   }
 }
 

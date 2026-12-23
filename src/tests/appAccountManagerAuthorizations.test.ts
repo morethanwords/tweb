@@ -359,7 +359,6 @@ describe('unconfirmed authorizations', () => {
       _: 'account.authorizations',
       authorization_ttl_days: 30,
       authorizations: [
-        // the server flags a brand new session as unconfirmed for the others
         makeAuthorization(0, true, NOW - 2 * FRESH_AUTHORIZATION_PERIOD, true),
         makeAuthorization(20, true, NOW - 1)
       ]
@@ -382,8 +381,6 @@ describe('unconfirmed authorizations', () => {
       period: 3 * FRESH_AUTHORIZATION_PERIOD
     });
 
-    // the session's own age comes from the server, never from the event payload:
-    // a plain start of a signed-in account stamps that one with the current time
     rootListeners.user_auth({date: NOW - 10 * FRESH_AUTHORIZATION_PERIOD, id: 1, dcID: 2});
     await vi.advanceTimersByTimeAsync(0);
     expect(pushToState).toHaveBeenCalledWith('currentAuthorizationDate', NOW);

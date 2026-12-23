@@ -1,5 +1,6 @@
 import {Message, MessageReactions, Update} from '@layer';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
+import {AppReactionsManager} from '@appManagers/appReactionsManager';
 import SlicedArray, {SliceEnd} from '@helpers/slicedArray';
 import '@helpers/peerIdPolyfill';
 
@@ -84,7 +85,8 @@ function makeHarness(unreadReactionsCount: number) {
     },
     rootScope: {dispatchEvent: (name: string, payload: any) => events.push([name, payload])},
     apiManager: {invokeApi},
-    apiUpdatesManager: {processLocalUpdate: vi.fn()}
+    apiUpdatesManager: {processLocalUpdate: vi.fn()},
+    appReactionsManager: new AppReactionsManager()
   });
 
   const update = (reactions: MessageReactions): Update.updateMessageReactions => ({
@@ -100,7 +102,6 @@ function makeHarness(unreadReactionsCount: number) {
 describe('unread reactions counter', () => {
   test('a reaction taken off before it was seen takes the badge with it', () => {
     const {manager, dialog, update} = makeHarness(1);
-    // * the last reaction gone: the server sends the message's reactions without any recent ones
     manager.onUpdateMessageReactions(update({_: 'messageReactions', pFlags: {can_see_list: true}, results: []}));
     expect(dialog.unread_reactions_count).toBe(0);
   });
@@ -167,9 +168,6 @@ describe('unread reactions counter', () => {
   });
 });
 
-// * `messages.readReactions` reads every reaction of the chat on every device: a message seen reads its
-// * own (`readMessageContents`), and the whole chat's only when it was all that was left, as Android does
-// * (ChatActivity: markReactionsAsRead once its count of unseen ones is 0)
 describe('reading the messages seen', () => {
   const methods = (invokeApi: ReturnType<typeof makeHarness>['invokeApi']) => invokeApi.mock.calls.map(([method]) => method);
 
@@ -185,7 +183,6 @@ describe('reading the messages seen', () => {
     expect(methods(invokeApi)).toEqual(['messages.readMessageContents', 'messages.readReactions']);
   });
 
-  /** A mention to us that is not read, the chat counting `unreadMentionsCount`, the server `serverUnreadIds` */
   function makeMentionHarness(unreadMentionsCount: number, serverUnreadIds: number[]) {
     const harness = makeHarness(0);
     const {manager, message, dialog, invokeApi} = harness;
@@ -294,7 +291,6 @@ describe('reading the messages seen', () => {
       reloadConversationOrTopic: vi.fn()
     });
 
-    // * the jump-to-mention lists of the topic and of the forum viewed as messages
     const cached = [`${forumPeerId}_${topicId}`, `${forumPeerId}`].map((key) => {
       const slicedArray = manager.unreadMentions[key] = new SlicedArray<number>();
       slicedArray.insertSlice([12, 11]);

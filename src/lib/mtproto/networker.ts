@@ -41,16 +41,13 @@ import type TempAuthKeys from '@lib/mtproto/tempAuthKeys';
 import getTransportError from '@lib/mtproto/transports/getTransportError';
 import gzipCompress from '@helpers/gzipCompress';
 
-// console.error('networker included!', new Error().stack);
-
 export type MTMessageOptions = InvokeApiOptions & Partial<{
-  noResponse: boolean, // http_wait
+  noResponse: boolean,
   longPoll: boolean,
 
   canCleanup: boolean,
-  notContentRelated: boolean, // https://core.telegram.org/mtproto/description#content-related-message
+  notContentRelated: boolean,
   noSchedule: boolean,
-  // withResult: boolean,
   messageId: MTLong,
 
   resending: Set<MTLong>
@@ -61,7 +58,6 @@ export type MTMessage = InvokeApiOptions & MTMessageOptions & {
   seq_no: number,
   body?: Uint8Array | number[],
   isAPI?: boolean,
-  // only these four are important
 
   acked?: boolean,
 
@@ -72,9 +68,6 @@ export type MTMessage = InvokeApiOptions & MTMessageOptions & {
   resending?: Set<MTLong>,
 
   humanReadable?: string,
-  // sentTime?: number,
-
-  // below - options
 
   notContentRelated?: boolean,
   noSchedule?: boolean,
@@ -98,18 +91,11 @@ type InitConnectionParams = {
   langCode?: string
 };
 
-/**
- * Whether a transport brings the answer back in the response to `send`, the
- * way HTTP does, instead of through a read loop of its own. A socket's `send`
- * returns nothing at all (MTTransport), so everything an HTTP send is followed
- * up with - the response body, the long poll, the offline state - belongs to
- * the transport that actually took the bytes and to no other.
- */
+/** Whether a transport brings the answer in the response to `send` (HTTP), instead of a read loop of its own: a socket's `send` returns nothing (MTTransport), so what an HTTP send is followed up with (response body, long poll, offline state) belongs to the transport that took the bytes */
 function isHTTPTransport(transport: MTTransport) {
   return !import.meta.env.VITE_MTPROTO_HAS_WS || transport instanceof HTTP;
 }
 
-// const TEST_RESEND_RPC: string = 'upload.file';
 const TEST_RESEND_RPC: string = undefined;
 let TESTING_RESENDING_RPC = !!TEST_RESEND_RPC;
 const TEST_NO_ACKS = false;
@@ -118,6 +104,8 @@ const HTTP_POLLING_NEEDED_FOR_FILES = true;
 const CHECK_CONNECTION_MAX_PERIOD = TEST_HTTP_DROPPING_REQUESTS ? 0 : 15;
 
 const DRAIN_TIMEOUT = 10000;
+// `cleanupSent` goes through all that waits for an answer: done for every message sent, it would cost the square of what is in flight
+const CLEANUP_SENT_PERIOD = 1000;
 const delays: {
   [k in 'client' | 'file']: {
     disconnectDelayMin: number,
@@ -142,8 +130,7 @@ const delays: {
     connectionTimeout: 7500
   }
 };
-// * don't clean these messages in `cleanupSent`,
-// * can ask the server to resend the response
+// don't clean these in `cleanupSent`: the server can be asked to resend the response
 const RESEND_OPTIONS: MTMessageOptions = {notContentRelated: true, noSchedule: true};
 const HTTP_WAIT_OPTIONS: MTMessageOptions = {notContentRelated: true, canCleanup: true, longPoll: true};
 let invokeAfterMsgConstructor: number;
@@ -160,8 +147,7 @@ export default class MTPNetworker {
 
   private lastServerMessages: Set<MTLong> = new Set();
 
-  // * Sent-but-unacked requests keep their serialized body alive (an upload part is 512 KB of it),
-  // * so a networker that stops acking is a growing buffer pile - see memoryStats.
+  // sent-but-unacked requests keep their serialized body alive (an upload part is 512 KB), so a networker that stops acking is a growing buffer pile (see memoryStats)
   public getMemoryStats() {
     let bodyBytes = 0, sent = 0;
     for(const msgId in this.sentMessages) {
@@ -187,14 +173,12 @@ export default class MTPNetworker {
   private pendingMessages: {[msgId: MTLong]: number} = {};
   private pendingAcks: Array<MTLong> = [];
   private pendingResendReq: MTLong[] = [];
-  // private pendingResendAnsReq: MTLong[] = [];
-  private sentResendReq: Map<MTLong, MTMessage> = new Map(); // * server answer message id -> msg_resend_req message
+  private sentResendReq: Map<MTLong, MTMessage> = new Map();
   public connectionInited: boolean;
 
   private nextReqTimeout: number;
   private nextReq: number = 0;
 
-  // HTTP-only
   private longPollInterval: number;
   private longPollPending: number;
   private checkConnectionRetryAt: number;
@@ -213,7 +197,6 @@ export default class MTPNetworker {
     reqMsgId: MTLong,
     msgIds: MTPNetworker['pendingResendReq']
   };
-  // private lastResendAnsReq: MTPNetworker['lastResendReq'];
 
   private name: string;
   private log: ReturnType<typeof logger>;
@@ -221,6 +204,7 @@ export default class MTPNetworker {
   public isOnline = false;
   private status: ConnectionStatus = ConnectionStatus.Closed;
   private lastResponseTime = 0;
+  private lastCleanupSentTime = 0;
 
   private debug = Modes.debug;
 
@@ -231,19 +215,13 @@ export default class MTPNetworker {
 
   public transport: MTTransport;
 
-  // WS-only
   private pingDelayDisconnectDeferred: CancellablePromise<string>;
-  // private pingPromise: Promise<void>;
-  // private pingInterval: number;
   private lastPingTime: number;
-  // private lastPingRealTime: number;
   private lastPingStartTime: number;
   private lastPingDelayDisconnectId: string;
 
   private delays: typeof delays[keyof typeof delays];
-  // private getNewTimeOffset: boolean;
 
-  // * Perfect Forward Secrecy: the temporary keys of this DC, `authKey` is one of them
   private tempAuthKeys?: TempAuthKeys;
 
   private timeManager: TimeManager;
@@ -255,12 +233,12 @@ export default class MTPNetworker {
   private updatesProcessor?: (obj: any) => void;
   private onConnectionStatus?: (status: ConnectionStatusChange) => void;
   private onServerSalt?: (serverSalt: Uint8Array) => void;
+  private onAuthKeyNotFound?: () => void;
 
   constructor(options: {
     timeManager: TimeManager,
     dcId: DcId,
     permAuthKey: MTAuthKey,
-    // * with `tempAuthKeys` the key and the salt come from there
     authKey?: MTAuthKey,
     serverSalt?: Uint8Array,
     tempAuthKeys?: TempAuthKeys,
@@ -272,7 +250,8 @@ export default class MTPNetworker {
     isForcedStopped?: MTPNetworker['isForcedStopped'],
     updatesProcessor?: MTPNetworker['updatesProcessor'],
     onConnectionStatus?: MTPNetworker['onConnectionStatus'],
-    onServerSalt?: MTPNetworker['onServerSalt']
+    onServerSalt?: MTPNetworker['onServerSalt'],
+    onAuthKeyNotFound?: MTPNetworker['onAuthKeyNotFound']
   }) {
     safeAssign(this, options);
     this.tempAuthKeys?.attach(this);
@@ -282,18 +261,11 @@ export default class MTPNetworker {
 
     const suffix = this.isFileUpload ? '-U' : this.isFileDownload ? '-D' : '';
     this.name = 'NET-' + this.dcId + suffix;
-    // this.log = logger(this.name, this.upload && this.dcId === 2 ? LogLevels.debug | LogLevels.warn | LogLevels.log | LogLevels.error : LogLevels.error);
     this.log = (this.createLogger ?? logger)(
       this.name + (suffix ? '' : '-C') + '-' + networkerTempId++,
       LogTypes.Log | LogTypes.Error | LogTypes.Warn | (this.debug ? LogTypes.Debug : 0)
     );
-    this.log('constructor'/* , this.authKey, this.authKeyID, this.serverSalt */);
-
-    // Test resend after bad_server_salt
-    /* if(this.dcId === 2 && this.upload) {
-      //timeManager.applyServerTime((Date.now() / 1000 - 86400) | 0);
-      this.serverSalt[0] = 0;
-    } */
+    this.log('constructor');
 
     this.updateSession();
   }
@@ -420,7 +392,7 @@ export default class MTPNetworker {
     const log = this.log.bindPrefix('wrapApiCall');
     const serializer = new TLSerialization(options);
 
-    if(!this.connectionInited) { // this will call once for each new session
+    if(!this.connectionInited) {
       log('adding invokeWithLayer');
 
       serializer.storeMethod('invokeWithLayer', {
@@ -468,13 +440,7 @@ export default class MTPNetworker {
     return this.pushMessage(message, options);
   }
 
-  /**
-   * Bind the temporary key this networker talks over to the permanent one.
-   * The inner message is MTProto 1.0 encrypted with the permanent key and
-   * carries the msg_id and the session of the call itself, so the call goes
-   * as it is, with no initConnection around it. Re-sent under another msg_id
-   * or in another session it is refused — and simply made again.
-   */
+  /** Binds the temporary key this networker talks over to the permanent one. The inner message carries the msg_id and session of the call itself, so the call goes as it is with no initConnection around it; re-sent under another msg_id or session it is refused and simply made again */
   public async bindTempAuthKey(): Promise<boolean> {
     const {authKey, permAuthKey, sessionId} = this;
     const permAuthKeyId = longFromBytes(permAuthKey.id);
@@ -494,6 +460,7 @@ export default class MTPNetworker {
       expires_at: authKey.expiresAt
     }, 'BindAuthKeyInner');
 
+    // The server expects the inner binding message encrypted with the permanent key under MTProto 1.0.
     const encryptedMessage = await this.getEncryptedOutput({
       msg_id: msgId,
       seq_no: 0,
@@ -543,13 +510,6 @@ export default class MTPNetworker {
 
     if(import.meta.env.VITE_MTPROTO_HAS_WS) {
       this.clearPingDelayDisconnect();
-
-      // if(this.pingInterval !== undefined) {
-      //   clearInterval(this.pingInterval);
-      //   this.pingInterval = undefined;
-      // }
-
-      // this.clearPing();
     }
 
     this.transport = transport;
@@ -572,16 +532,10 @@ export default class MTPNetworker {
     }
 
     if(import.meta.env.VITE_MTPROTO_HAS_WS) {
-      // * handle outcoming dead socket, server will close the connection
       if((transport as TcpObfuscated).connection) {
-        // this.sendPingDelayDisconnect();
-
         if(transport.connected) {
           this.setConnectionStatus(ConnectionStatus.Connected);
         }
-
-        // this.pingInterval = ctx.setInterval(this.sendPing, PING_INTERVAL);
-        // this.sendPing();
       }
     }
 
@@ -594,10 +548,6 @@ export default class MTPNetworker {
     this.tempAuthKeys?.detach(this);
   }
 
-  /**
-   * Says whether there is a key to send over. Over temporary keys, moves to
-   * the next one once the current key has expired or is gone.
-   */
   private hasAuthKey() {
     const tempAuthKeys = this.tempAuthKeys;
     if(!tempAuthKeys || tempAuthKeys.isUsable(this.authKey)) {
@@ -613,10 +563,7 @@ export default class MTPNetworker {
     return true;
   }
 
-  /**
-   * A new key is a new session on the server: everything sent is sent again
-   * there, under ids of the new session.
-   */
+  /** A new key is a new session on the server: everything sent is sent again there, under ids of the new session */
   private setAuthKey(authKey: MTAuthKey) {
     this.log('switching to temporary auth key', bytesToHex(authKey.id), authKey.expiresAt);
 
@@ -627,7 +574,6 @@ export default class MTPNetworker {
 
     for(const msgId of sortLongsArray(Object.keys(this.sentMessages))) {
       delete this.pendingMessages[msgId];
-      // * a container has no body: what it held goes again on its own
       if(this.sentMessages[msgId].container) {
         delete this.sentMessages[msgId];
       } else {
@@ -654,48 +600,6 @@ export default class MTPNetworker {
     }
   }
 
-  /* private clearPing() {
-    if(this.pingPromise) {
-      this.pingPromise = undefined;
-    }
-
-    this.lastPingTime = undefined;
-  }
-
-  private sendPing = () => {
-    // return;
-
-    // if(!(this.transport as TcpObfuscated).connected) {
-    //   this.clearPing();
-    //   return;
-    // }
-
-    if(this.pingPromise) {
-      return;
-    }
-
-    const startTime = Date.now();
-    this.log('sendPing: ping', startTime);
-    const promise = this.pingPromise = this.wrapMtpCall('ping', {
-      ping_id: randomLong()
-    }, {
-      notContentRelated: true
-    }).then(() => {
-      const elapsedTime = Date.now() - startTime;
-      this.lastPingTime = elapsedTime / 1000;
-      this.log('sendPing: pong', elapsedTime);
-
-      setTimeout(() => {
-        if(this.pingPromise !== promise) {
-          return;
-        }
-
-        this.pingPromise = undefined;
-        this.sendPing();
-      }, Math.max(0, PING_INTERVAL - elapsedTime));
-    });
-  }; */
-
   private clearPingDelayDisconnect() {
     const deferred = this.pingDelayDisconnectDeferred;
     this.pingDelayDisconnectDeferred = undefined;
@@ -707,22 +611,12 @@ export default class MTPNetworker {
   }
 
   public sendPingDelayDisconnect = () => {
-    // return;
-
     if(
       this.pingDelayDisconnectDeferred ||
       !this.transport ||
       !this.transport.connected ||
       this.isStopped()
     ) return;
-
-    /* if(!this.isOnline) {
-      if((this.transport as TcpObfuscated).connected) {
-        (this.transport as TcpObfuscated).connection.close();
-      }
-
-      return;
-    } */
 
     const deferred = this.pingDelayDisconnectDeferred = deferredPromise();
     const delays = this.delays;
@@ -750,7 +644,7 @@ export default class MTPNetworker {
       if(elapsedTime > timeoutTime) {
         throw undefined;
       } else {
-        return pause(Math.max(0, this.delays.pingInterval - elapsedTime/* timeoutTime - elapsedTime - PING_INTERVAL */));
+        return pause(Math.max(0, this.delays.pingInterval - elapsedTime));
       }
     };
 
@@ -936,9 +830,7 @@ export default class MTPNetworker {
         this.checkConnectionTimeout = ctx.setTimeout(() => this.checkConnection('from toggleOffline'), delay);
         this.checkConnectionPeriod = Math.min(CHECK_CONNECTION_MAX_PERIOD, (1 + this.checkConnectionPeriod) * 1.5);
 
-        // Attach when running in the main realm (legacy main-thread MTProto OR
-        // Modes.noWorker). The build-time VITE_MTPROTO_WORKER flag is unset only
-        // in the legacy case; IS_WORKER covers both at runtime.
+        // attach in the main realm (legacy main-thread MTProto or Modes.noWorker): VITE_MTPROTO_WORKER is unset only in the legacy case, IS_WORKER covers both at runtime
         if(!IS_WORKER) {
           document.body.addEventListener('online', this.checkConnection, false);
           document.body.addEventListener('focus', this.checkConnection, false);
@@ -964,9 +856,6 @@ export default class MTPNetworker {
     if(!import.meta.env.VITE_MTPROTO_HAS_HTTP) {
       return;
     }
-    // let timeout = setTimeout(() => {
-    //   this.log.error('handleSentEncryptedRequestHTTP timeout', promise, message, noResponseMessages);
-    // }, 5e3);
 
     promise.then(async(result) => {
       this.toggleOffline(false);
@@ -995,19 +884,11 @@ export default class MTPNetworker {
 
       return false;
     }).then((shouldResolve) => {
-      // clearTimeout(timeout);
       this.settleNoResponseMessages(noResponseMessages, shouldResolve);
     });
   }
 
-  /**
-   * An http_wait is answered by the response to its own send and by nothing
-   * else, so whoever sent it settles it - a long poll left pending keeps
-   * `sendLongPoll` from ever sending another one.
-   *
-   * ! by the message and not by its id: `cleanupSent` takes an http_wait out
-   * ! of `sentMessages` as soon as it goes out, and an id no longer leads to it
-   */
+  /** An http_wait is answered by the response to its own send and by nothing else, so whoever sent it settles it: a pending long poll keeps `sendLongPoll` from sending another. By the message and not by its id: an http_wait leaves `sentMessages` as soon as it goes out */
   private settleNoResponseMessages(noResponseMessages: MTMessage[], shouldResolve: boolean) {
     if(!import.meta.env.VITE_MTPROTO_HAS_HTTP) {
       return;
@@ -1020,7 +901,6 @@ export default class MTPNetworker {
     });
   }
 
-  // тут можно сделать таймаут и выводить дисконнект
   private pushMessage(message: MTMessage, options: MTMessageOptions) {
     let promise: CancellablePromise<void>;
     if(!options.notContentRelated || options.noResponse) {
@@ -1057,10 +937,6 @@ export default class MTPNetworker {
       if(this.isOnline) {
         this.setConnectionStatus(ConnectionStatus.TimedOut);
       }
-
-      /* this.getEncryptedOutput(message).then((bytes) => {
-        this.log.error('timeout encrypted', bytes);
-      }); */
     }, this.delays.connectionTimeout);
 
     promise.catch(noop).finally(() => {
@@ -1118,8 +994,6 @@ export default class MTPNetworker {
         this.clearPingDelayDisconnect();
         this.sendPingDelayDisconnect();
       }
-
-      // this.getNewTimeOffset = true;
     }
   }
 
@@ -1177,7 +1051,6 @@ export default class MTPNetworker {
       return false;
     }
 
-    // * everything waits here while the next temporary key is being made
     if(!this.hasAuthKey()) {
       log('waiting for temporary auth key');
       return false;
@@ -1231,54 +1104,29 @@ export default class MTPNetworker {
       if(this.pendingResendReq.length) {
         lengthOverflow = true;
       }
-      /* this.lastResendReq = {
-        reqMsgId: options.messageId,
-        msgIds: msgIds
-      }; */
-
-      // this.pendingResendReq.length = 0;
     }
-
-    // if(this.pendingResendAnsReq.length) {
-    //   const options: MTMessageOptions = {...RESEND_OPTIONS};
-    //   const msgIds = this.pendingResendAnsReq.slice();
-    //   this.wrapMtpMessage({
-    //     _: 'msg_resend_ans_req',
-    //     msg_ids: msgIds
-    //   }, options);
-
-    //   this.log('resend: requesting answers', options.messageId, msgIds);
-    //   this.lastResendAnsReq = {
-    //     reqMsgId: options.messageId,
-    //     msgIds: msgIds
-    //   };
-
-    //   // this.pendingResendAnsReq.length = 0;
-    // }
 
     let outMessage: MTMessage;
     const messages: typeof outMessage[] = [];
 
-    // const currentTime = Date.now();
     let messagesByteLen = 0;
 
-    // * Сюда никогда не попадут контейнеры, так как их не будет в pendingMessages
+    // containers never get here: they are not in pendingMessages
     const keys = sortLongsArray(Object.keys(this.pendingMessages));
     for(const messageId of keys) {
       const message = this.sentMessages[messageId];
       if(message?.body) {
         const messageByteLength = message.body.length + 32;
 
-        if((messagesByteLen + messageByteLength) > 655360) { // 640 Kb
+        if((messagesByteLen + messageByteLength) > 655360) {
           log.warn('length overflow', message, messages);
           lengthOverflow = true;
 
-          if(outMessage) { // if it's not a first message
+          if(outMessage) {
             break;
           }
         }
 
-        // message.sentTime = time;
         messages.push(message);
         messagesByteLen += messageByteLength;
 
@@ -1327,7 +1175,6 @@ export default class MTPNetworker {
     }
 
     if(messages.length > 1) {
-      // log.debug('packing messages into container', messagesByteLen, messages.map((m) => m.msg_id));
       const container = this.generateContainerMessage(messagesByteLen, messages);
       outMessage = container.messageWithBody;
 
@@ -1337,11 +1184,21 @@ export default class MTPNetworker {
     }
 
     const promise = this.sendEncryptedRequest(outMessage, noResponseMessages);
-    // * over a socket nothing waits for it: what doesn't go out (the networker
-    // * has been taken off its connection meanwhile) is sent again on reconnect
+    // over a socket nothing waits for it: what doesn't go out (the networker was taken off its connection meanwhile) is sent again on reconnect
     promise.catch(noop);
 
-    this.cleanupSent();
+    // what needs no answer is forgotten as it goes out, and so is a container of nothing else
+    for(const message of messages) {
+      this.cleanupSentMessage(message.msg_id);
+    }
+
+    if(outMessage.container) {
+      this.cleanupSentMessage(outMessage.msg_id);
+    }
+
+    if((Date.now() - this.lastCleanupSentTime) >= CLEANUP_SENT_PERIOD) {
+      this.cleanupSent();
+    }
 
     if(lengthOverflow) {
       log('scheduling next request because of overflow');
@@ -1479,10 +1336,7 @@ export default class MTPNetworker {
     try {
       requestData = await this.getEncryptedOutput(message);
     } catch(error) {
-      // * nothing went out at all, and the follow-up below is never reached:
-      // * the batch stays unanswered, and over HTTP nothing else would settle
-      // * the http_wait it was carrying. The transport has not been read yet,
-      // * so the one it would have gone to is the one that answers for it
+      // nothing went out and the follow-up below is never reached: over HTTP nothing else would settle the http_wait the batch carried. The transport has not been read yet, so the one it would have gone to answers for it
       if(import.meta.env.VITE_MTPROTO_HAS_HTTP && noResponseMessages && isHTTPTransport(this.transport)) {
         this.handleSentEncryptedRequestHTTP(Promise.reject(error), message, noResponseMessages);
       } else {
@@ -1492,9 +1346,7 @@ export default class MTPNetworker {
       throw error;
     }
 
-    // * taken once, after the encryption: the transport may have been swapped
-    // * meanwhile (`https` -> `websocket` right after startup), and the bytes
-    // * go to the one that is here now - so everything below follows it too
+    // taken once, after the encryption: the transport may have been swapped meanwhile (`https` -> `websocket` right after startup), and everything below follows the one that is here now
     const transport = this.transport;
     if(!transport) {
       log.error('trying to send something when offline', transport, this);
@@ -1507,8 +1359,7 @@ export default class MTPNetworker {
       return promise;
     }
 
-    // * a socket returns nothing here and answers through its own read loop,
-    // * where an http_wait of this batch would wait for an answer forever
+    // a socket returns nothing here and answers through its own read loop, where an http_wait of this batch would wait forever
     if(!isHTTPTransport(transport)) {
       if(noResponseMessages) {
         this.settleNoResponseMessages(noResponseMessages, false);
@@ -1525,7 +1376,6 @@ export default class MTPNetworker {
         throw baseError;
       }
 
-      // this.debug && this.log.debug('sendEncryptedRequest: got response for:', message, [message.msg_id].concat(message.inner || []));
       return result;
     }, (error) => {
       if(error !== baseError) {
@@ -1537,9 +1387,7 @@ export default class MTPNetworker {
       throw error;
     });
 
-    // * the follow-up is attached here and not by the caller: only now is it
-    // * known that the message went out over HTTP and that its answer is on
-    // * its way back in the response body
+    // attached here, not by the caller: only now is it known that the message went out over HTTP and its answer is on its way in the response body
     if(noResponseMessages) {
       this.handleSentEncryptedRequestHTTP(responsePromise, message, noResponseMessages);
     }
@@ -1548,10 +1396,7 @@ export default class MTPNetworker {
   }
 
   public async onTransportData(data: Uint8Array, packetTime: number = Date.now()) {
-    // * nothing readable came back, and it is never silently dropped. An empty
-    // * packet off a socket is a stray frame that carries no answer to recover;
-    // * no packet at all means a send that was to bring one answered nothing,
-    // * so everything still unanswered goes out again, as after a reconnect
+    // nothing readable came back and it is never silently dropped: an empty packet off a socket is a stray frame, but no packet at all means a send that was to bring an answer answered nothing, so everything unanswered goes out again, as after a reconnect
     if(!data?.byteLength) {
       this.log.error('no packet to handle', data, this.transport);
       if(!data) {
@@ -1575,12 +1420,10 @@ export default class MTPNetworker {
       return;
     }
 
-    // * the networker has moved to another key while this was being decrypted
     if(response.authKey !== this.authKey) {
       return;
     }
 
-    // this.debug && this.log.debug('server response', response);
     this.processMessage(response.response, response.messageId, response.sessionId, packetTime);
   }
 
@@ -1590,55 +1433,46 @@ export default class MTPNetworker {
       return;
     }
 
-    // * the server does not know the key: a temporary one has expired or been
-    // * dropped, and a new one takes its place
-    this.tempAuthKeys?.invalidate(this.authKey);
+    if(this.tempAuthKeys) {
+      this.tempAuthKeys.invalidate(this.authKey);
+    } else {
+      this.onAuthKeyNotFound?.();
+    }
   }
 
   public async parseResponse(responseBuffer: Uint8Array) {
-    // const perf = performance.now();
-    /* if(this.debug) {
-      this.log.debug('Start parsing response', responseBuffer);
-    } */
-
     this.lastResponseTime = Date.now();
 
     let deserializer = new TLDeserialization(responseBuffer);
 
-    // * a late answer of a session left on the previous key doesn't match anymore
     const authKey = this.authKey;
     const authKeyId = deserializer.fetchIntBytes(64, true, 'auth_key_id');
     if(!authKey || !bytesCmp(authKeyId, authKey.id)) {
       const hex = bytesToHex(authKeyId.slice().reverse());
       const possibleNumber = 0xffffffff - parseInt(hex, 16);
       throw new Error('[MT] Invalid auth_key_id error: ' + possibleNumber + ' ' + hex);
-      // throw new Error('[MT] Invalid server auth_key_id: ' + bytesToHex(authKeyId));
     }
 
     const msgKey = deserializer.fetchIntBytes(128, true, 'msg_key');
     const encryptedData = deserializer.fetchRawBytes(responseBuffer.byteLength - deserializer.getOffset(), true, 'encrypted_data');
 
     const dataWithPadding = await this.getDecryptedMessage(authKey, msgKey, encryptedData);
-    // this.log('after decrypt')
     const calcMsgKey = await MessageKeyUtils.getMsgKey(authKey.key, dataWithPadding, true);
     if(!bytesCmpConstTime(msgKey, calcMsgKey)) {
       this.log.warn('[MT] msg_keys', msgKey, calcMsgKey);
-      this.updateSession(); // fix 28.01.2020
+      this.updateSession();
       throw new Error('[MT] server msgKey mismatch, updating session');
     }
-    // this.log('after msgKey check')
 
     deserializer = new TLDeserialization<MTLong>(dataWithPadding, {mtproto: true});
 
-    /* const salt =  */deserializer.fetchIntBytes(64, true, 'salt'); // need
+    deserializer.fetchIntBytes(64, true, 'salt');
     const sessionId = deserializer.fetchIntBytes(64, true, 'session_id');
     const messageId = deserializer.fetchLong('message_id') as MTLong;
 
     if(!bytesCmp(sessionId, this.sessionId) &&
       (!this.prevSessionId || !bytesCmp(sessionId, this.prevSessionId))) {
       this.log.warn('sessions', sessionId, this.sessionId, this.prevSessionId, dataWithPadding);
-      // this.updateSession();
-      // this.sessionID = sessionID;
       throw new Error('[MT] Invalid server session_id: ' + bytesToHex(sessionId));
     }
 
@@ -1662,7 +1496,6 @@ export default class MTPNetworker {
     }
 
     const response = this.parseResponseMessageBody(messageBody);
-    // this.log('parse response time', performance.now() - perf);
     return {
       response,
       messageId,
@@ -1694,11 +1527,8 @@ export default class MTPNetworker {
           }
 
           if(deserializer.getOffset() !== (offset + result.bytes)) {
-            // this.log.warn('set offset', deserializer.offset, offset, result.bytes)
-            // this.log(result)
             deserializer.setOffset(offset + result.bytes);
           }
-          // this.log('override message', result)
         },
         mt_rpc_result: (result: any, field: any) => {
           result.req_msg_id = deserializer.fetchLong(field + '[req_msg_id]');
@@ -1707,22 +1537,16 @@ export default class MTPNetworker {
           const type = sentMessage && sentMessage.resultType || 'Object';
 
           if(result.req_msg_id && !sentMessage) {
-            // this.log.warn('Result for unknown message', result);
             return;
           }
 
-          // deserializer.setMtproto(false);
           try {
             result.result = deserializer.fetchObject(type, field + '[result]');
           } catch(err) {
-            // * a result this client cannot read (one nested deeper than the stack goes, say) reads the
-            // * same way every time: its request fails, rather than waiting for good and being sent
-            // * again on every reconnect
+            // a result this client cannot read (nested deeper than the stack goes) reads the same way every time: its request fails, rather than waiting for good and being sent again on every reconnect
             this.log.error('can\'t parse result', type, err);
             result.result = {_: 'rpc_error', error_code: 400, error_message: 'NETWORK_RESULT_UNREADABLE'};
           }
-          // deserializer.setMtproto(true);
-          // this.log('override rpc_result', sentMessage, type, result);
         }
       }
     });
@@ -1734,7 +1558,6 @@ export default class MTPNetworker {
     const serverSalt = longToBytes(newServerSalt);
     this.serverSalt = new Uint8Array(serverSalt);
     this.authKey.serverSalt = this.serverSalt;
-    // * a salt of a temporary key is not worth keeping
     if(!this.tempAuthKeys) {
       this.onServerSalt?.(this.serverSalt);
     }
@@ -1747,7 +1570,6 @@ export default class MTPNetworker {
       return;
     }
 
-    // * can have nextReq without nextReqTimeout
     if(this.nextReqTimeout) {
       log('clear');
       clearTimeout(this.nextReqTimeout);
@@ -1757,12 +1579,9 @@ export default class MTPNetworker {
     this.nextReq = 0;
   }
 
-  // ! таймаут очень сильно тормозит скорость работы сокета (даже нулевой)
+  // ! a timeout slows the socket down a lot (even zero)
   public scheduleRequest(delay?: number) {
     const log = this.log.bindPrefix('scheduleRequest').debug;
-    /* if(!this.isOnline) {
-      return;
-    } */
 
     if(import.meta.env.VITE_MTPROTO_HAS_HTTP) {
       if(isHTTPTransport(this.transport)) {
@@ -1822,7 +1641,6 @@ export default class MTPNetworker {
       return;
     }
 
-    // this.log('ack message', msgID)
     this.pendingAcks.push(msgId);
 
     let delay: number;
@@ -1836,9 +1654,6 @@ export default class MTPNetworker {
     this.scheduleRequest(delay);
   }
 
-  /**
-   * will clear `msg_resend_req` message from sentMessages when all messages are acked
-   */
   private processResentReqMessage(messageId: MTLong) {
     const resendRequestMessage = this.sentResendReq.get(messageId);
     if(resendRequestMessage) {
@@ -1851,10 +1666,9 @@ export default class MTPNetworker {
     }
   }
 
-  private reqResend(msgId: MTLong/* , isAnswer?: boolean */) {
-    this.log.debug('req resend', msgId/* , isAnswer */);
+  private reqResend(msgId: MTLong) {
+    this.log.debug('req resend', msgId);
 
-    // (isAnswer ? this.pendingResendAnsReq : this.pendingResendReq).push(msgId);
     if(!this.pendingResendReq.includes(msgId)) this.pendingResendReq.push(msgId);
     this.scheduleRequest(100);
   }
@@ -1863,26 +1677,10 @@ export default class MTPNetworker {
     const log = this.log.bindPrefix('cleanupSent', this.debug ? LogTypes.Log : LogTypes.None);
     let notEmpty = false;
     const sentMessages = this.sentMessages;
+    this.lastCleanupSentTime = Date.now();
     log.group('start');
     Object.keys(sentMessages).forEach((msgId) => {
-      const message = sentMessages[msgId];
-
-      // log('clean iter', msgId, message);
-      if(message.canCleanup && this.pendingMessages[msgId] === undefined) {
-        log('clean canCleanup', msgId);
-        delete sentMessages[msgId];
-      } else if(message.container) {
-        for(const innerMsgId of message.inner) {
-          if(sentMessages[innerMsgId]) {
-            log(`clean failed, found item=${innerMsgId} in container=${msgId}`);
-            notEmpty = true;
-            return;
-          }
-        }
-
-        log('clean container', msgId);
-        delete sentMessages[msgId];
-      } else {
+      if(this.cleanupSentMessage(msgId)) {
         log('clean failed', msgId);
         notEmpty = true;
       }
@@ -1893,10 +1691,33 @@ export default class MTPNetworker {
     return !notEmpty;
   }
 
+  private cleanupSentMessage(msgId: MTLong) {
+    const sentMessages = this.sentMessages;
+    const message = sentMessages[msgId];
+    if(!message) {
+      return false;
+    }
+
+    if(message.canCleanup && this.pendingMessages[msgId] === undefined) {
+      delete sentMessages[msgId];
+      return false;
+    }
+
+    if(message.container) {
+      if(message.inner.some((innerMsgId) => sentMessages[innerMsgId])) {
+        return true;
+      }
+
+      delete sentMessages[msgId];
+      return false;
+    }
+
+    return true;
+  }
+
   private processMessageAck(messageId: Long) {
     const sentMessage = this.sentMessages[messageId];
     if(sentMessage && !sentMessage.acked) {
-      // delete sentMessage.body;
       sentMessage.acked = true;
     }
   }
@@ -1931,40 +1752,18 @@ export default class MTPNetworker {
     }
   }
 
-  /* public requestMessageStatus() {
-    const ids: string[] = [];
-    for(const id in this.sentMessages) {
-      const message = this.sentMessages[id];
-      if(message.isAPI && message.fileUpload) {
-        ids.push(message.msg_id);
-      }
-    }
-
-    this.wrapMtpMessage({
-      _: 'msgs_state_req',
-      msg_ids: ids
-    }, {
-      notContentRelated: true
-    }).then((res) => {
-      this.log('status', res);
-    });
-  } */
-
   private applyServerTime(messageId: string) {
     const serverTime = bigInt(messageId).shiftRight(32).toJSNumber();
     this.log('applying server time', serverTime);
     return this.timeManager.applyServerTime(serverTime);
   }
 
-  // * https://core.telegram.org/mtproto/service_messages_about_messages#notice-of-ignored-error-message
   public processMessage(message: any, messageId: MTLong, sessionId: Uint8Array | number[], packetTime?: number) {
     const log = this.log.bindPrefix('processMessage');
     if(message._ === 'messageEmpty') {
       log.warn('messageEmpty', message, messageId);
       return;
     }
-
-    // messageId = messageId.toString();
 
     const msgidInt = parseInt(messageId.substr(0, -10), 10);
     if(msgidInt % 2) {
@@ -1975,12 +1774,6 @@ export default class MTPNetworker {
     log.debug('process message', message, messageId, packetTime ? Date.now() - packetTime : undefined);
 
     this.pingDelayDisconnectDeferred?.resolve('any message');
-
-    // let changedTimeOffset: boolean;
-    // if(this.getNewTimeOffset) {
-    //   changedTimeOffset = this.applyServerTime(messageId);
-    //   this.getNewTimeOffset = undefined;
-    // }
 
     switch(message._) {
       case 'msg_container': {
@@ -2002,15 +1795,6 @@ export default class MTPNetworker {
 
         this.ackMessage(messageId);
 
-        // simulate disconnect
-        /* try {
-          this.log('networker state:', this);
-          // @ts-ignore
-          this.transport.ws.close(1000);
-        } catch(err) {
-          this.log.error('transport', this.transport, err);
-        } */
-
         break;
       }
 
@@ -2023,10 +1807,6 @@ export default class MTPNetworker {
           case 32:    // * msg_seqno too low
           case 33:    // * msg_seqno too high
           case 64: {  // * invalid container
-            // if(changedTimeOffset === undefined) {
-            //   changedTimeOffset = this.applyServerTime(messageId);
-            // }
-
             const changedTimeOffset = this.applyServerTime(messageId);
             if(message.error_code === 17 || changedTimeOffset) {
               this.updateSession();
@@ -2037,19 +1817,6 @@ export default class MTPNetworker {
               this.pushResend(badMessage.msg_id);
             }
           }
-
-          // * invalid container
-          /* case 64: {
-            const badMessage = this.sentMessages[message.bad_msg_id];
-            if(badMessage) {
-              for(const msgId of badMessage.inner) {
-                if(this.sentMessages[msgId] !== undefined) {
-                  this.updateSentMessage
-                }
-              }
-              const inner = badMessage.inner;
-            }
-          } */
         }
 
         break;
@@ -2076,7 +1843,6 @@ export default class MTPNetworker {
         this.ackMessage(messageId);
 
         log.debug('new_session_created', message);
-        // this.updateSession();
 
         this.processMessageAck(message.first_msg_id);
         this.applyServerSalt(message.server_salt);
@@ -2106,8 +1872,6 @@ export default class MTPNetworker {
           this.ackMessage(message.answer_msg_id);
           break;
         }
-
-        // * continue to resend below
       }
 
       case 'msg_new_detailed_info': {
@@ -2119,17 +1883,23 @@ export default class MTPNetworker {
         break;
       }
 
-      case 'msgs_state_info': { // https://core.telegram.org/mtproto/service_messages_about_messages#informational-message-regarding-status-of-messages
+      case 'msgs_state_info': {
         const sentMessageId = message.req_msg_id;
-        const sentMessage = this.sentMessages[sentMessageId]; // should be msg_resend_req or msgs_state_req
+        const sentMessage = this.sentMessages[sentMessageId];
         log('got msgs_state_info', sentMessage, message);
         if(sentMessage) {
           delete this.sentMessages[sentMessageId];
+
+          // * a msg_resend_req is done with its state: the answers it waited for are not coming
+          sentMessage.resending?.forEach((answerId) => {
+            if(this.sentResendReq.get(answerId) === sentMessage) {
+              this.sentResendReq.delete(answerId);
+            }
+          });
         }
 
         const arr = [
           [this.lastResendReq, this.pendingResendReq] as const
-          // [this.lastResendAnsReq, this.pendingResendAnsReq] as const
         ];
 
         for(const [lastResend, pendingResend] of arr) {
@@ -2155,8 +1925,6 @@ export default class MTPNetworker {
         const sentMessageId = message.req_msg_id;
         const sentMessage = this.sentMessages[sentMessageId];
 
-        // log('rpc response', message.result, sentMessage);
-
         this.processMessageAck(sentMessageId);
         if(sentMessage) {
           const {deferred} = sentMessage;
@@ -2174,7 +1942,7 @@ export default class MTPNetworker {
             log('rpc error', result, sentMessage, error);
             deferred?.reject(error);
           } else {
-            log('rpc result', result, sentMessage/* , Date.now() - sentMessage.sentTime, sentMessage.sentTime */);
+            log('rpc result', result, sentMessage);
             deferred?.resolve(result);
 
             if(sentMessage.isAPI && !this.connectionInited) {
@@ -2192,14 +1960,7 @@ export default class MTPNetworker {
         break;
       }
 
-      case 'pong': { // * https://core.telegram.org/mtproto/service_messages#ping-messages-pingpong - These messages don't require acknowledgments
-        /* const sentMessageId = message.msg_id;
-        const sentMessage = this.sentMessages[sentMessageId];
-
-        if(sentMessage) {
-          sentMessage.deferred.resolve(message);
-          delete this.sentMessages[sentMessageId];
-        } */
+      case 'pong': {
         const pingId = message.ping_id;
         if(this.lastPingDelayDisconnectId === pingId) {
           const deferred = this.pingDelayDisconnectDeferred;
@@ -2208,9 +1969,6 @@ export default class MTPNetworker {
           } else {
             log('ping deferred deleted', pingId);
           }
-
-          // this.lastPingRealTime = Date.now() - this.lastPingStartTime;
-          // log('last ping real time', this.lastPingRealTime);
         }
 
         break;
@@ -2218,10 +1976,6 @@ export default class MTPNetworker {
 
       default:
         this.ackMessage(messageId);
-
-        /* if(this.debug) {
-          this.log.debug('Update', message);
-        } */
 
         this.updatesProcessor?.(message);
         break;

@@ -133,7 +133,7 @@
   &-subtitle {
     font-size: var(--font-size);
     line-height: var(--line-height);
-    position: relative; // ! WARNING (for custom emoji)
+    position: relative;
 
     @include text-overflow();
   }
@@ -150,12 +150,6 @@
       border-radius: 50%;
     }
 
-    // sticker
-    /* > img {
-      object-fit: contain !important;
-      max-width: 100%;
-      max-height: 100%;
-    } */
     > img,
     > video {
       object-fit: cover;
@@ -166,7 +160,6 @@
 
   i {
     font-style: normal;
-    //color: var(--primary-color);
     color: var(--secondary-text-color);
   }
 
@@ -175,11 +168,6 @@
     width: 1rem;
     vertical-align: top;
   }
-
-  /* span.emoji {
-    font-size: 1rem;
-    vertical-align: unset;
-  } */
 }
 
 .reply {
@@ -188,9 +176,6 @@
   white-space: initial;
   font-size: var(--font-size);
   overflow: hidden;
-  // width: min-content;
-  // max-width: 100%;
-  // min-width: 100%;
 
   &-content {
     padding: 3px 0;
@@ -247,9 +232,6 @@
 .pinned-container {
   --container-height: var(--pinned-container-height);
   --pc-button-height: 2.5rem;
-  // Width of a pill centred between two button slots — one at each end of the
-  // plate, whether or not both actually carry a button (`.pinned-translation`,
-  // `.pinned-requests`).
   --pc-centered-button-width: calc(100% - var(--pc-button-height) * 2 - 1rem);
   position: relative;
   inset-inline: 0;
@@ -263,16 +245,6 @@
   flex: 0 0 auto;
   background-color: var(--surface-color) !important;
   padding: .25rem;
-
-  // &.is-first {
-  //   border-top-left-radius: $border-radius-big;
-  //   border-top-right-radius: $border-radius-big;
-  // }
-
-  // &.is-last {
-  //   border-bottom-left-radius: $border-radius-big;
-  //   border-bottom-right-radius: $border-radius-big;
-  // }
 
   &-content {
     flex: 1 1 auto;
@@ -391,11 +363,8 @@
       padding-inline-end: var(--action-button-width, 8rem);
     }
 
-    // The action button is absolutely positioned over the unpin button and
-    // covers it completely — the bar shows one control, not two. Its box still
-    // spaces the wrapper, so it stays in the layout, but a control nobody can
-    // see must not be a tab stop or be announced; `visibility` takes it out of
-    // both without moving anything.
+    // covers the unpin button completely, so the bar shows one control; its box still spaces the wrapper, and
+    // `visibility` takes it out of the tab order and announcements without moving anything
     :where(.a11y) & .pinned-message-unpin {
       visibility: hidden;
     }
@@ -471,7 +440,6 @@
       transform: scale(0.68);
       opacity: 0;
 
-      // reduced: it fades out where it stands
       @include animation-level-below(2) {
         transform: none;
       }
@@ -516,8 +484,6 @@
 
   z-index: 2;
   top: 0 !important;
-  // Hidden state: shift the plate fully past column-center's top inset so no
-  // sliver peeks through the page-chats gutter on the first animation frame.
   transform: translateY(calc(-1 * (var(--topbar-audio-height) + var(--page-chats-padding))));
 
   body.is-pinned-audio-shown & {
@@ -525,12 +491,8 @@
   }
 
   position: absolute;
-  // No explicit `width` — inherit `.pinned-container`'s `width: auto` so the
-  // plate fills the inset #column-center, capped + centred by max-width +
-  // margin-inline:auto (mirrors `.topbar`). An explicit `width: var(--chat-width)`
-  // overflows on handhelds, where --chat-width is the full vw but #column-center
-  // is inset by --page-chats-padding (8px) each side, so the plate would be 16px
-  // too wide and spill past the screen edge.
+  // No explicit `width`: `var(--chat-width)` overflows on handhelds, where #column-center is inset by --page-chats-padding
+  // on each side
   max-width: var(--chat-width);
   margin-inline: auto !important;
   border-radius: $border-radius-big;
@@ -539,15 +501,12 @@
     display: none !important;
   }
 
-  // No glyph on the plate is painted primary — a toggle that is on (repeat, playback rate) takes the
-  // same gray plate the chat input's buttons do.
   .btn-icon {
     &.active {
       @include btn-icon-active-plate();
     }
 
-    // Slotted playback has no next track to advance to, so the glyph dims to say so. The button
-    // stays enabled — its click is a safe no-op on the empty list loader.
+    // Slotted playback has no next track, so the glyph dims; the button stays enabled, its click a safe no-op
     &.pinned-audio-no-next {
       color: var(--secondary-text-color);
     }
@@ -565,7 +524,6 @@
     }
   }
 
-  // previous · play · next, kept left to right (`dir="ltr"`) in either layout
   &-transport {
     display: flex;
     flex: 0 0 auto;
@@ -604,8 +562,6 @@
     border-radius: .5rem;
     cursor: pointer;
 
-    // Nothing to open behind this track (see `inert` in chat/audio.tsx) — handing the events back
-    // to the wrapper drops the hover tint, the ripple and the pointer cursor in one go.
     &-inert {
       pointer-events: none;
       cursor: default;
@@ -696,15 +652,6 @@
         visibility: hidden;
         transition: opacity .2s ease-in-out, visibility 0s .2s;
 
-        // make a tunnel so volume won't hide during moving the cursor
-        /* &:before {
-          position: absolute;
-          top: -50%;
-          left: 0;
-          right: -1rem;
-          content: " ";
-        } */
-
         @include animation-level(0) {
           transition: none !important;
         }
@@ -736,19 +683,13 @@
 }
 
 .pinned-requests {
-  // The faces take the start slot exactly the way the close button takes the
-  // end one — out of flow, so neither of them shifts the centred label. Same
-  // .25rem inset: an avatar is `--pc-button-height` tall, like that button.
   .stacked-avatars {
     position: absolute;
     inset-inline-start: .25rem;
     pointer-events: none;
 
-    // A phone's plate is too narrow for the full-size stack: the label is
-    // centred on the plate, so it would run under the faces. Same trade-off as
-    // `.pinned-group-call` — shrink the stack (the avatars are still rendered
-    // at full size, so they stay sharp) rather than give up the centring.
-    // `!important` because StackedAvatars writes the var as an inline style.
+    // A phone's plate is too narrow for the full stack and the label is centred: shrink the stack (the avatars still render
+    // at full size) rather than give up the centring. `!important`: StackedAvatars writes the var inline.
     @include respond-to(handhelds) {
       --avatar-size: 2rem !important;
     }
@@ -761,11 +702,8 @@
 }
 
 .pinned-actions {
-  // The join-request line and the emoji-status note both wrap, so the plate measures
-  // itself; a plain row of buttons still keeps the usual plate height.
   --container-height: auto;
   min-height: var(--pinned-container-height);
-  // a column: the buttons keep their own row, the note goes under it
   flex-direction: column;
   gap: .25rem;
   opacity: 1;
@@ -800,15 +738,13 @@
     width: 100%;
     padding: 0 .75rem;
 
-    // the link carries no `href`, so it gets neither the UA pointer nor a way to beat
-    // the `cursor: default` the plate inherits from `.sidebar-header`
+    // the link carries no `href`: no UA pointer, and the `cursor: default` of `.sidebar-header` would win
     a {
       cursor: pointer;
     }
 
-    // `.emoji-status` is a `display: flex` box built for the peer title, where it is a
-    // flex item next to the name; inside a sentence it has to stay inline or it breaks
-    // the line, sit on the baseline, and drop the spacing meant for the title
+    // `.emoji-status` is a `display: flex` box built for the peer title: inside a sentence it has to stay inline or it
+    // breaks the line and drops the title's spacing
     .emoji-status {
       display: inline-flex;
       vertical-align: sub;
@@ -821,28 +757,18 @@
     margin-inline-end: .375rem;
   }
 
-  // Join-request line: the plate's own button, just quiet and free to wrap —
-  // tdesktop's `_requestChatBg` + `_requestChatInfo`. Width, ripple and centring
-  // come from `.pinned-container-primary-button`.
   &-info {
-    // no cross to leave an end slot free for, so drop the centred pill width
     width: 100%;
     height: auto;
     min-height: var(--pc-button-height);
-    // the line grows instead of being clipped; the ripple is kept inside by the
-    // `rp-overflow` utility, which clips `.c-ripple` rather than the button
     overflow: visible;
     padding-block: .375rem;
     font-size: var(--font-size-14);
     font-weight: var(--font-weight-normal);
     line-height: var(--line-height-14);
-    // the chat's title is server-supplied and can be one long unbreakable word
     word-break: break-word;
   }
 
-  // Either the buttons share the row (`is-multiple`), or a lone button has no
-  // close beside it to keep an end slot free for (`is-single`) — both stretch
-  // instead of sitting in the centred pill width.
   &.is-multiple,
   &.is-single {
     .pinned-actions-primary-button {
@@ -898,10 +824,7 @@
   }
 }
 
-// Animatable color slots for the call panel's center gradient.
-// Registering them via @property lets the browser interpolate the colors,
-// which means switching state classes cross-fades the gradient (the old
-// TopbarWeave used to animate this over ~250ms).
+// Registered with @property so switching state classes cross-fades the gradient.
 @property --pc-c1 {
   syntax: '<color>';
   inherits: false;
@@ -929,10 +852,7 @@
   max-height: var(--container-height) !important;
   position: absolute;
   top: 0 !important;
-  // No explicit `width` — see `.pinned-audio`: inherit `.pinned-container`'s
-  // `width: auto` so the plate fills the inset #column-center (capped + centred
-  // by max-width + margin-inline:auto, like `.topbar`). An explicit width spills
-  // past the screen edge on handhelds.
+  // No explicit `width`, see `.pinned-audio`.
   max-width: var(--chat-width);
   margin-inline: auto !important;
   z-index: 3;
@@ -992,8 +912,6 @@
     }
 
     &-mic-btn {
-      // Default (muted / connecting / etc.) — primary blue.
-      // Overridden to green on `.is-unmuted` below.
       background-color: var(--primary-color);
       transition: background-color var(--pc-transition);
 
@@ -1034,11 +952,9 @@
       padding-inline-start: 2px;
       padding-inline-end: .5rem;
 
-      // Default (no state class yet) — blue, same as `.is-muted`.
       --pc-c1: #0976E3;
       --pc-c2: #2BCEFF;
       --pc-c3: #2BCEFF;
-      // * from the line's start, where the title is
       background: linear-gradient(calc(90deg * var(--reflect)), var(--pc-c1), var(--pc-c2), var(--pc-c3));
       transition:
         --pc-c1 var(--pc-transition),
@@ -1077,18 +993,13 @@
     }
   }
 
-  // Avatar stack inside the gradient bar — borderless so the gradient shows through.
   .stacked-avatars {
     --border-color: transparent;
     --avatar-size: 16px;
     flex: 0 0 auto;
   }
 
-  // State-driven gradient colors on the center bar — colors from the old
-  // TopbarWeave. We swap individual color slots (registered via @property
-  // above) so the browser cross-fades between gradients instead of cutting.
-  // Order matters: `.is-rtmp` overrides muted/unmuted; `.is-connecting`
-  // overrides everything.
+  // Order matters: `.is-rtmp` overrides muted/unmuted; `.is-connecting` overrides everything.
   &.is-unmuted .topbar-call-center {
     --pc-c1: #52CE5D;
     --pc-c2: #00B1C0;
@@ -1119,7 +1030,6 @@
     --pc-c3: #8599aa;
   }
 
-  // Mic button color: green when actively unmuted, primary otherwise.
   &.is-unmuted .topbar-call-mic-btn {
     background-color: #54B655;
 
@@ -1146,8 +1056,6 @@
   }
 }
 
-// Explanatory line inside a plate: the fee notice above its button, the emoji-status
-// note below the contact-status buttons.
 .pinned-remove-fee-text,
 .pinned-actions-text {
   font-size: var(--font-size-14);

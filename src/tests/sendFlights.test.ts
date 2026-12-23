@@ -102,8 +102,7 @@ describe('overlapping send flights', () => {
       const first = add(100, direction === 'rtl' ? 240 : 40);
       first.animation.currentTime = 300;
       first.rect.top -= 40;
-      // The target and its fixed-height, bottom-aligned parent keep their sizes: no ResizeObserver fires.
-      // A resize can arrive before launch; the fixed-height RTL case has no notification at all.
+      // The LTR case simulates a resize before launch. The fixed-height RTL case moves without a ResizeObserver notification.
       if(direction === 'ltr') first.flight.measureFollow()?.();
       add();
       const movement = animations.get(first.flight.root)[0];
@@ -111,7 +110,6 @@ describe('overlapping send flights', () => {
       expect(first.animation.frames[1].transform).toBe('translateY(100px)');
       expect(first.animation.currentTime).toBe(300);
 
-      // A third send before that movement finishes starts where the copy is now, not at either end.
       movement.progress = .5;
       first.rect.top -= 40;
       add();
@@ -147,8 +145,6 @@ describe('overlapping send flights', () => {
     expect(operations).toEqual(['measure 40 100', 'measure 40 140', 'animate', 'animate']);
   });
 
-  // * the composer shrinking under a copy on its way moves its message's place: the way bends to it and still
-  // * comes on time, rather than going to the old place first and on to the new one after it
   test('bends its own way to a place that moves while it flies', () => {
     const first = add();
     first.animation.currentTime = 100;

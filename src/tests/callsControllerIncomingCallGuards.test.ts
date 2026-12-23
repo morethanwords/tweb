@@ -1,13 +1,3 @@
-/*
- * The 1-on-1 update handler takes each phone-call state only from the party
- * and at the point of the exchange it belongs to — tdesktop
- * `checkCallCommonFields` / "Unexpected phoneCallAccepted for an incoming
- * call", tdlib's per-state `do_update_call`. Before these gates a misrouted or
- * forged update crashed on `dh.a` / `dh.g_a_hash` and the crash handler hung
- * the call up as if the user had. An incoming request is also checked for
- * being addressed to this account, recent and speakable before it rings, and
- * a `#?call=` link only re-rings a request that is still pending.
- */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -38,7 +28,6 @@ const mocks = vi.hoisted(() => {
     public clearHangUpTimeout = vi.fn();
     private listeners = new Map<string, Set<Listener>>();
 
-    // the account the controller bound the call to: its managers and identity are the call's own
     public managers: any;
     public accountNumber: number;
     public myId: PeerId;
@@ -127,6 +116,7 @@ vi.mock('@lib/rootScope', () => ({default: mocks.rootScope}));
 
 import CALL_STATE from '@lib/calls/callState';
 import {CallsController} from '@lib/calls/callsController';
+import deferred from '@/tests/helpers/deferred';
 
 const MY_ID = 77;
 const CALLER_ID = 5;
@@ -158,15 +148,22 @@ function accepted(over: Record<string, unknown> = {}) {
   };
 }
 
+function callerDh() {
+  return {a: new Uint8Array([2]), g_a: new Uint8Array([3]), g_a_hash: new Uint8Array(32), p: new Uint8Array([11])};
+}
+
 function makeController() {
   const controller = new CallsController();
   const managers = {
     appCallsManager: {
       computeKey: vi.fn(),
       discardCall: vi.fn(async() => {}),
+      generateDh: vi.fn(async() => callerDh()),
       getCall: vi.fn(),
-      receivedCall: vi.fn(async() => true)
-    }
+      receivedCall: vi.fn(async() => true),
+      requestCall: vi.fn()
+    },
+    appProfileManager: {getProfile: vi.fn(async() => ({pFlags: {}}))}
   };
   controller.construct(managers as any);
   const incompatible = vi.fn();
@@ -220,10 +217,30 @@ describe('CallsController update gating', () => {
     expect(instance.hangUp).not.toHaveBeenCalled();
   });
 
+  it('takes the callee\'s acceptance only once phone.requestCall is answered', async() => {
+    const {controller, managers} = makeController();
+    const request = deferred<any>();
+    managers.appCallsManager.requestCall.mockReturnValue(request.promise);
+
+    const start = controller.startCallInternal(CALLER_ID as UserId, false);
+    await vi.waitFor(() => expect(managers.appCallsManager.requestCall).toHaveBeenCalledTimes(1));
+    const instance = mocks.createdInstances[0];
+
+    await dispatch(accepted({id: instance.id}));
+    expect(instance.confirmCall).not.toHaveBeenCalled();
+
+    request.resolve({_: 'phoneCallWaiting', id: CALL_ID, access_hash: 'hash'});
+    await start;
+    expect(instance.connectionState).toBe(CALL_STATE.PENDING);
+
+    await dispatch(accepted());
+    expect(instance.confirmCall).toHaveBeenCalledTimes(1);
+  });
+
   it('confirms an accepted outgoing call', async() => {
     const {controller, incompatible} = makeController();
     const instance = makeInstance(controller, true);
-    instance.dh = {a: new Uint8Array([2]), g_a: new Uint8Array([3]), g_a_hash: new Uint8Array(32), p: new Uint8Array([11])};
+    instance.dh = callerDh();
 
     const call = accepted();
     await dispatch(call);
@@ -236,7 +253,7 @@ describe('CallsController update gating', () => {
   it('ends the call when the callee speaks no protocol version this client does', async() => {
     const {controller, incompatible} = makeController();
     const instance = makeInstance(controller, true);
-    instance.dh = {a: new Uint8Array([2]), g_a: new Uint8Array([3]), g_a_hash: new Uint8Array(32), p: new Uint8Array([11])};
+    instance.dh = callerDh();
 
     await dispatch(accepted({protocol: {_: 'phoneCallProtocol', library_versions: ['2.4.4', '12.0.0']}}));
 
@@ -261,7 +278,7 @@ describe('CallsController update gating', () => {
   it('only records phoneCall for the caller, who already holds the key', async() => {
     const {controller, managers} = makeController();
     const instance = makeInstance(controller, true);
-    instance.dh = {a: new Uint8Array([2]), g_a: new Uint8Array([3]), g_a_hash: new Uint8Array(32), p: new Uint8Array([11])};
+    instance.dh = callerDh();
     instance.encryptionKey = new Uint8Array(256);
 
     const call = {_: 'phoneCall', id: CALL_ID, g_a_or_b: new Uint8Array(256), key_fingerprint: 1};
@@ -309,6 +326,22 @@ describe('CallsController incoming request', () => {
 
     connected.overrideConnectionState(CALL_STATE.CLOSED);
     expect((instance.hangUpTimeoutReason as () => string)()).toBe('phoneCallDiscardReasonMissed');
+  });
+
+  it('is busy, never ringing, while something that rang first holds the device', async() => {
+    const {controller, managers} = makeController();
+    let invitationRings = true;
+    controller.addEventListener('isRingingElsewhere', () => invitationRings);
+
+    await dispatch(requested({pFlags: {video: true}}));
+
+    expect(mocks.createdInstances).toHaveLength(0);
+    expect(managers.appCallsManager.receivedCall).not.toHaveBeenCalled();
+    expect(managers.appCallsManager.discardCall).toHaveBeenCalledWith(CALL_ID, 0, {_: 'phoneCallDiscardReasonBusy'}, true);
+
+    invitationRings = false;
+    await dispatch(requested({id: 'call-2'}));
+    expect(mocks.createdInstances).toHaveLength(1);
   });
 
   it('ignores a request addressed to another account or coming from this one', async() => {

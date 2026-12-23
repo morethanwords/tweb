@@ -19,10 +19,6 @@ export const ContextMenuDeleteOptionText = defineSolidElement({
   component: (props: PassedProps<Props>) => {
     attachHotClassName(props.element, styles.Container);
 
-    // Uncomment these lines to manually test different scenarios
-    // props.dateTimestamp = Date.now() / 1000
-    // props.ttlPeriod = 60 * 60 + 4
-
     return (
       <Show when={props.ttlPeriod} fallback={<I18nTsx key='Delete' />}>
         <div>

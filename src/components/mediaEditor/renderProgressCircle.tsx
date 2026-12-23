@@ -4,8 +4,6 @@ import classNames from '@helpers/string/classNames';
 import I18n from '@lib/langPack';
 import styles from '@components/mediaEditor/renderProgressCircle.module.scss';
 
-// A video or a GIF being made: the ring of dots a download has, with the share done in its middle.
-// `fill`: over the whole of a small preview that is dimmed already, rather than a disc in its middle.
 export default function RenderProgressCircle(props: {creationProgress: Signal<number>, fill?: boolean}) {
   const [progress] = props.creationProgress;
 
@@ -25,7 +23,6 @@ export default function RenderProgressCircle(props: {creationProgress: Signal<nu
 
   const ring = new PreloaderRing(ringElement, {percent: true});
   createEffect(() => ring.setTarget(progress()));
-  // watched from the start: out of the document it waits to be put in
   onMount(() => ring.onAttach());
   onCleanup(() => ring.halt());
 

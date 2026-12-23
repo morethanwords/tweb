@@ -28,7 +28,6 @@ keepMe(ripple);
 
 export function TranslatePopupBodyContent(props: {
   options: TranslatePopupOptions;
-  /** Drained by the popup shell after the close animation */
   deferredCloseCallbacks: (() => void)[];
 }) {
   const options = props.options;
@@ -56,8 +55,6 @@ export function TranslatePopupBodyContent(props: {
       };
   }
 
-  // Closes the popup when a media-caption part (e.g. a spoiler-wrapped media link)
-  // is clicked, deferring the actual navigation until after the close animation.
   const wireCaptionClick = (div: HTMLElement) => {
     const onClick = (e: MouseEvent) => {
       const callback = onMediaCaptionClick(div, e);
@@ -74,15 +71,13 @@ export function TranslatePopupBodyContent(props: {
     onCleanup(() => div.removeEventListener('click', onClick, {capture: true}));
   };
 
-  // A chat or a message that forbids copying: the texts are shown, never copied - neither a selection
-  // that takes them in (the guard of the chat's bubbles does not reach a popup), Select All's whole page
-  // included, whose copy the document gets, nor a code by its copy button or a press, as in the chat
   const keepFromCopying = (div: HTMLDivElement) => {
     if(!options.noForwards) return;
     const refuse = (e: Event) => {
       cancelEvent(e);
       toastCopyRestricted(options.peerId);
     };
+    // The chat's copy guard does not reach this popup. Catch document-level copies, including Select All, that overlap the protected text.
     // * the document the app is in (a Document PiP window's included), as the bubbles' guard does - not
     // * the element's own yet, which is a template's until it is put in
     const onCopy = (e: ClipboardEvent) => {

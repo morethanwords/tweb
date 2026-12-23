@@ -26,6 +26,10 @@ const SCTP_RECEIVE_WINDOW = 0x500000;
 const SCTP_MAX_PENDING_PEER_DATA_CHUNKS = 256;
 const SCTP_MAX_PENDING_PEER_DATA_BYTES = 0x100000;
 const SCTP_MAX_PENDING_PEER_TSN_GAP = 1024;
+// * what we send while the handshake is incomplete: whether it completes is up to the peer, and so is how much
+// * there is to send meanwhile (data channel messages and unframed packets are answered without it)
+const SCTP_MAX_PENDING_PAYLOADS = 256;
+const SCTP_MAX_PENDING_PAYLOADS_BYTES = 0x100000;
 const SCTP_INIT_RETRY_DELAY = 1000;
 const SCTP_MAX_INIT_RETRY_DELAY = 8000;
 const SCTP_STREAM_ID = 0;
@@ -66,6 +70,8 @@ export class SctpSignaling {
 
   private pendingPayloads: ByteBuf[] = [];
 
+  private pendingPayloadsSize = 0;
+
   private pendingPackets: number[][] = [];
 
   private pendingPeerData = new Map<number, SctpDataChunk>();
@@ -80,7 +86,7 @@ export class SctpSignaling {
       return Array.from(this.createDataPacket(payload));
     }
 
-    this.pendingPayloads.push(payload);
+    this.bufferPendingPayload(payload);
     if(!this.initSent) {
       return this.createInitRetryPacket();
     }
@@ -94,6 +100,24 @@ export class SctpSignaling {
     }
 
     return undefined;
+  }
+
+  // * the first payloads (the setup, the first negotiation) are the ones kept: the rest is dropped
+  private bufferPendingPayload(payload: ByteBuf) {
+    if(
+      this.pendingPayloads.length >= SCTP_MAX_PENDING_PAYLOADS ||
+      this.pendingPayloadsSize + payload.length > SCTP_MAX_PENDING_PAYLOADS_BYTES
+    ) {
+      logSctp('payload dropped: pending payloads buffer full', {
+        length: payload.length,
+        pendingCount: this.pendingPayloads.length,
+        pendingBytes: this.pendingPayloadsSize
+      });
+      return;
+    }
+
+    this.pendingPayloads.push(payload);
+    this.pendingPayloadsSize += payload.length;
   }
 
   private shouldRetryInit() {
@@ -178,7 +202,7 @@ export class SctpSignaling {
       } else if(chunk.type === SCTP_HEARTBEAT) {
         this.pendingPackets.push(Array.from(this.createPacket(SCTP_HEARTBEAT_ACK, 0, chunk.body)));
       } else if(chunk.type === SCTP_HEARTBEAT_ACK) {
-        // Nothing to do; accepting the chunk prevents Firefox/native peers from being logged as unsupported.
+      // Firefox and native peers send heartbeat acknowledgements. Accept them here to avoid logging them as unsupported.
       } else if(chunk.type === SCTP_ABORT) {
         logSctp('ABORT received; resetting association', {
           bodyLength: chunk.body.length
@@ -342,11 +366,8 @@ export class SctpSignaling {
     this.reassembly.push(userData);
     this.reassemblySize += userData.length;
 
-    // Bound the run. Inbound signaling is SCTP-framed BEFORE it can be
-    // authenticated (processDecryptQueue reassembles, then decrypts), so a peer
-    // — or the relay, which delivers updateNewCallSignalingData — can stream
-    // middle fragments that never set the E flag and grow this buffer until the
-    // tab dies. Same budget the pending-chunk map above already uses.
+    // Bound the run: inbound signaling is SCTP-framed before it is authenticated, so a peer can stream middle fragments that never set
+    // the E flag and grow this buffer until the tab dies.
     if(this.reassembly.length > SCTP_MAX_PENDING_PEER_DATA_CHUNKS ||
       this.reassemblySize > SCTP_MAX_PENDING_PEER_DATA_BYTES) {
       logSctp('DATA reassembly overflow, dropping run', {
@@ -449,6 +470,7 @@ export class SctpSignaling {
 
     const payloads = this.pendingPayloads;
     this.pendingPayloads = [];
+    this.pendingPayloadsSize = 0;
     payloads.forEach((payload) => {
       this.pendingPackets.push(Array.from(this.createDataPacket(payload)));
     });
@@ -476,6 +498,7 @@ export class SctpSignaling {
     this.isEstablished = false;
     this.cookie = ByteBuf.alloc(0);
     this.pendingPayloads = [];
+    this.pendingPayloadsSize = 0;
     this.pendingPackets = [];
     this.clearPendingPeerData();
     this.reassembly = undefined;

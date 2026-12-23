@@ -153,7 +153,6 @@ for(const block of serverBlocks) test(`persists checkbox edits through real conv
     expect(input.blocks[0].items[0].pFlags.checked).toBe(true);
     expect(JSON.stringify(input)).not.toMatch(/textAutoUrl|"_":"pageBlockMap"|"num"/);
     expect((message.rich_message.blocks[0] as PageBlock.pageBlockList).items[0].pFlags.checked).toBe(true);
-    // The received server object is not rewritten into the outgoing representation.
     expect(message.rich_message.blocks[1]).toBe(block);
   } finally {vi.useRealTimers();}
 });

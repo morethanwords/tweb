@@ -5,21 +5,17 @@ $border-radius-big: 24px;
 
 $hover-alpha: .08;
 
-//$small-screen: 720px;
 $small-screen: 600px;
-//$small-screen: 900px;
 $large-screen: 1680px;
-//$large-screen: 16800px;
 
-// The floating↔docked boundary — also the medium↔large line (ScreenSize): at/
-// below it the left sidebar floats as a drawer (medium); above it docks and the
-// chat sits beside it, clamped to the leftover width (updateColumnWidths.ts).
+// the floating↔docked boundary, also medium↔large (ScreenSize)
 $floating-left-sidebar: 925px;
-// Standard sidebar width — kept in sync with DEFAULT_COLUMN_WIDTH in
-// helpers/updateColumnWidths.ts (single source of truth for runtime widths).
+// The centre column extends under the chat list. When docked, centre it in the remaining space; when floating,
+// shift it past the list and the gap.
+$column-center-docked-shift: calc((var(--folders-sidebar-offset) + var(--left-column-width) + var(--page-chats-padding)) / 2);
+$column-center-floating-shift: calc(var(--left-column-visual-width) + var(--page-chats-padding));
+// Keep in sync with DEFAULT_COLUMN_WIDTH in helpers/updateColumnWidths.ts.
 $default-column-width: 360px;
-// Max sidebar width — user can resize columns up to this; SCSS uses it for
-// thresholds (e.g. when the right column starts overlapping).
 $max-sidebar-width: 480px;
 
 $chat-input-inner-padding: .5rem;
@@ -39,9 +35,7 @@ $section-rounded-border-radius: $border-radius-big;
 $section-rounded-padding: 1rem;
 
 $fonts-path: "assets/fonts" !default;
-// Roboto Serif (italic text and the serif style, ~290 KB) and Merriweather (rich headings, ~450 KB)
-// weigh more than what they set is worth for now: off, those styles take the app's own font
-// (`--font-serif` and `--font-heading` in base.scss)
+// off: the italic and serif styles take the app's own font (`--font-serif`, `--font-heading` in base.scss)
 $serif-fonts: false !default;
 $tgico-font-family: "tgico" !default;
 $tgico-font-path: $fonts-path;
@@ -49,7 +43,7 @@ $tgico-font-path: $fonts-path;
 $header-height: 3.5rem;
 $menu-height: 3rem;
 
-// A message's shade: its secondary color (what a bubble's --secondary-text-color is) mixed into its
-// background — a table's header cell, a plain rich button. A bubble sets both to its own; the
-// composer reads the chat's, so it matches an incoming bubble.
 $message-shade-color: color-mix(in srgb, var(--message-status-color) 10%, var(--message-background-color));
+
+// Match the desktop height in `mediaSizes`.
+$attachment-max-height: 400px;

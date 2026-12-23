@@ -16,15 +16,7 @@ import type {AppManagers} from '@lib/managers';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import {GramTransferDraftContent, isDefiniteTransferRefusal} from '@lib/wallet/transferMessages';
 
-/**
- * The engine talks to the chain provider as if it were plain HTTPS, but the web client reaches it only
- * through MTProto: `toncenter.performApiRequest` carries a path, a query and a body and answers with the
- * provider's body or a failure string. That is the engine's "status-less" host shape.
- *
- * One request is never forwarded: the engine's `sendBoc` while a transfer is being submitted. That one goes
- * to the server as `wallet.sendTransfer`, which broadcasts it (or its fee-free alternative) and answers with
- * the receipt the history is matched by.
- */
+/** The web client reaches the chain provider only through MTProto (`toncenter.performApiRequest`), the engine's "status-less" host shape. One request is never forwarded: the engine's `sendBoc` of a transfer being submitted goes to the server as `wallet.sendTransfer`, which broadcasts it and answers with the receipt the history is matched by. */
 
 export const TONCENTER_BASE_URL = 'https://toncenter.com';
 
@@ -42,15 +34,11 @@ export type WalletSubmissionAnswer =
   | {outcome: 'rejected', error: string}
   | {outcome: 'uncertain', error: string};
 
-/**
- * What the next `sendBoc` of the engine is part of. Only one transfer can be in flight.
- */
+/** What the next `sendBoc` of an engine client is part of: one transfer of an account's wallet is in flight at a time, kept by its session; another account of the tab has a slot of its own. */
 export type WalletSubmission = {
-  /** the fee-free alternative signed beside the normal message, if the transfer is gasless */
   gasless?: Uint8Array,
   userId?: UserId,
   randomId: string,
-  /** what the recipient's chat shows while a Gram transfer is out; a collectible's transfer has none */
   draft?: GramTransferDraftContent,
   /** `wallet.sendTransfer` was invoked: from then on the server may have the transfer */
   rpcStarted?: boolean,
@@ -58,12 +46,6 @@ export type WalletSubmission = {
   signedBoc?: string,
   onAnswer?: (answer: WalletSubmissionAnswer) => void
 };
-
-let currentSubmission: WalletSubmission;
-
-export function setWalletSubmission(submission: WalletSubmission) {
-  currentSubmission = submission;
-}
 
 function hostFailure(kind: StatuslessHostErrorKind, diagnostic: string): HostFailure {
   return {kind, diagnostic};
@@ -73,10 +55,6 @@ function bodyOf(object: object) {
   return textEncoder.encode(JSON.stringify(object));
 }
 
-/**
- * Splits an engine URL into what the MTProto proxy takes. Anything outside the provider's `/api/` tree,
- * or a path that could escape it, is refused before it leaves.
- */
 export function parseToncenterUrl(url: string) {
   if(!url.startsWith(TONCENTER_BASE_URL + '/api/')) {
     return;
@@ -116,9 +94,7 @@ function getSendBoc(payload: string): string {
   } catch(err) {}
 }
 
-/**
- * Toncenter sends JSON arrays where the engine expects maps for empty NFT metadata.
- */
+/** Toncenter sends JSON arrays where the engine expects maps for empty NFT metadata. */
 function normalizeNftEmptyMaps(body: string) {
   const KEYS = ['metadata', 'content', 'collection_content', 'extra'];
   try {
@@ -150,8 +126,8 @@ export class WalletStatuslessHostImpl implements WalletStatuslessHost {
   private pending: Map<number, (failure: HostFailure) => void> = new Map();
   private closed: boolean;
 
-  /** `managers`: the wallet's account's, for good — a transfer goes out on the account it was signed for */
-  constructor(private managers: AppManagers) {}
+  /** `managers`: the wallet's account's, for good: a transfer goes out on the account it was signed for. */
+  constructor(private managers: AppManagers, private submission: () => WalletSubmission | undefined) {}
 
   public executeStatusless = async(request: HttpRequest): Promise<Uint8Array> => {
     const id = request.id.value;
@@ -169,7 +145,7 @@ export class WalletStatuslessHostImpl implements WalletStatuslessHost {
     }
 
     const payload = request.body.length ? textDecoder.decode(new Uint8Array(request.body)) : '';
-    const submission = currentSubmission;
+    const submission = this.submission();
     if(submission && isSendBoc(request, parsed.endpoint, payload)) {
       return this.wrap(id, SEND_TIMEOUT, this.submit(id, submission, payload));
     }
@@ -239,11 +215,7 @@ export class WalletStatuslessHostImpl implements WalletStatuslessHost {
     });
   }
 
-  /**
-   * A definite refusal is answered as a JSON-RPC error object: the engine's status-less transport would read a
-   * scalar error or `ok: false` as an ambiguous provider failure, turning a refusal into "submission unknown".
-   * A transport failure or a server error is exactly that ambiguity and is reported as a host failure.
-   */
+  /** A definite refusal is answered as a JSON-RPC error object: a scalar error or `ok: false` would read as an ambiguous provider failure ("submission unknown"); a transport or server failure is that ambiguity and is a host failure. */
   private async submit(id: number, submission: WalletSubmission, payload: string): Promise<Uint8Array> {
     const boc = getSendBoc(payload);
     const normal = boc && base64ToBytes(boc);

@@ -1,18 +1,28 @@
-/**
- * A request kept in a map while it is on its way, and forgotten once it settles - answered or failed - if the map
- * still keeps this very one (a newer request for the key stays): the next ask makes a new request.
- */
+/** Forgets a request kept in a map once it settles, if the map still holds this very one; `until` keeps it longer. */
 export default function forgetSettledRequest<K, T>(
   map: Pick<Map<K, Promise<T>>, 'get' | 'delete'>,
   key: K,
-  promise: Promise<T>
-): Promise<T> {
+  promise: Promise<T>,
+  until?: Promise<unknown>
+): Promise<T>;
+export default function forgetSettledRequest<K, V>(
+  map: Pick<Map<K, V>, 'get' | 'delete'>,
+  key: K,
+  entry: V,
+  until: Promise<unknown>
+): V;
+export default function forgetSettledRequest<K, V>(
+  map: Pick<Map<K, V>, 'get' | 'delete'>,
+  key: K,
+  entry: V,
+  until: Promise<unknown> = entry as Promise<unknown>
+): V {
   const forget = () => {
-    if(map.get(key) === promise) {
+    if(map.get(key) === entry) {
       map.delete(key);
     }
   };
-  promise.then(forget, forget);
+  until.then(forget, forget);
 
-  return promise;
+  return entry;
 }

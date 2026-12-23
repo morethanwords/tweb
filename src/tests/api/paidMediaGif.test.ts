@@ -2,10 +2,6 @@ import {describe, it, expect} from 'vitest';
 import {readFileSync} from 'fs';
 import {createTestClient, AccountSeed} from './harness';
 
-// Paid media may only contain photos and plain videos: the server rejects animated
-// documents with EXTENDED_MEDIA_TYPE_INVALID and also rejects silent videos without
-// the nosound_video flag (it classifies them as GIFs). These tests verify that
-// sendFile/sendGrouped build the correct inputMedia when stars are set.
 // Run: TG_API_TEST=1 TG_API_PROD_DC=1 TG_API_SEED=./tmp/seed.json \
 //   pnpm test src/tests/api/paidMediaGif.test.ts -- --reporter=verbose --silent=false
 
@@ -75,7 +71,6 @@ describe.runIf(enabled)('paid media gif sending', () => {
 
     const fileDetails = {isMedia: true, isAnimated: true, noSound: true, width: 64, height: 64, duration: 1};
 
-    // paid: no animated attribute + nosound_video
     managers.appMessagesManager.sendFile({peerId, file: makeFile('paid.mp4'), stars: 10, ...fileDetails});
     const paid = await waitFor('messages.sendMedia');
     expect(paid.media._).toBe('inputMediaPaidMedia');
@@ -84,7 +79,6 @@ describe.runIf(enabled)('paid media gif sending', () => {
     expect(inner.pFlags.nosound_video).toBe(true);
     expect(inner.attributes.some((a: any) => a._ === 'documentAttributeAnimated')).toBe(false);
 
-    // control without stars: animated attribute kept, no nosound_video
     captured.length = 0;
     managers.appMessagesManager.sendFile({peerId, file: makeFile('plain.mp4'), ...fileDetails});
     const normal = await waitFor('messages.sendMedia');

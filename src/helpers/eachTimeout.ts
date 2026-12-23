@@ -7,7 +7,6 @@ export default function eachTimeout(callback: () => any, getNextTimeout: () => n
     clearTimeout(timeout);
   };
 
-  // replace callback to run noop and restore after
   const _callback = callback;
   if(!runFirst) {
     callback = noop;

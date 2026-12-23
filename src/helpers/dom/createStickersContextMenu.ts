@@ -8,13 +8,13 @@ import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import ChatInput from '@components/chat/input';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import {getEmojiFromElement} from '@components/emoticonsDropdown/tabs/emoji';
-import tsNow from '@helpers/tsNow';
+import {getServerTime} from '@stores/serverTime';
 import {toastNew} from '@components/toast';
 import {DocumentAttribute, EmojiStatus, InputStickerSet} from '@layer';
 
 export default function createStickersContextMenu({
   listenTo,
-  chatInput,
+  getChatInput,
   isPack,
   verifyRecent,
   appendTo,
@@ -28,7 +28,9 @@ export default function createStickersContextMenu({
   onSend
 }: {
   listenTo: HTMLElement,
-  chatInput?: ChatInput,
+  // * the composer the menu's sends go through, as it is when the menu opens: a menu outlives the chat it was made in
+  // * (the emoji panel's is one for every chat and the stories viewer)
+  getChatInput?: () => ChatInput,
   isPack?: boolean,
   verifyRecent?: (target: HTMLElement) => boolean,
   appendTo?: HTMLElement,
@@ -44,7 +46,7 @@ export default function createStickersContextMenu({
   onClose?: () => any,
   onSend?: () => any
 }) {
-  let target: HTMLElement, doc: MyDocument;
+  let target: HTMLElement, doc: MyDocument, chatInput: ChatInput;
   let contextMenuAddon: {
     cleanup: () => void,
     onMenuOpen?: (menu: HTMLElement) => void
@@ -69,7 +71,8 @@ export default function createStickersContextMenu({
     updateEmojiStatus({
       _: 'emojiStatus',
       document_id: doc.id,
-      until: tsNow(true) + duration
+      // * the end is by the server's clock, as it takes it off by that (and so does the worker)
+      until: getServerTime() + duration
     });
   };
 
@@ -151,7 +154,17 @@ export default function createStickersContextMenu({
   }, {
     icon: 'schedule',
     text: 'Chat.Send.ScheduledMessage',
-    onClick: () => chatInput.scheduleSending(() => chatInput.sendMessageWithDocument({document: doc, target})),
+    onClick: () => {
+      if(!chatInput.handOffForQuickSend()) return;
+      // Capture the turn after hand-off advances it so the scheduled send leaves any newer dictation alone.
+      const dictationTurn = chatInput.getDictationTurn();
+      chatInput.scheduleSending(
+        () => chatInput.sendMessageWithDocument({document: doc, target, dictationTurn}),
+        undefined,
+        undefined,
+        dictationTurn
+      );
+    },
     verify: () => chatInput && !!chatInput.chat.peerId && !chatInput.chat.starsAmount
   }];
 
@@ -196,6 +209,7 @@ export default function createStickersContextMenu({
       return target;
     },
     onOpen: async() => {
+      chatInput = getChatInput?.();
       doc = await rootScope.managers.appDocsManager.getDoc(target.dataset.docId);
       return onOpen?.();
     },

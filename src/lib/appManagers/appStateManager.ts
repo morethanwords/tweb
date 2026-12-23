@@ -1,18 +1,20 @@
 import type {State, StateSettings} from '@config/state';
 import rootScope from '@lib/rootScope';
 import StateStorage from '@lib/stateStorage';
-import setDeepProperty, {splitDeepPath} from '@helpers/object/setDeepProperty';
+import setDeepProperty, {joinDeepPath, splitDeepPath} from '@helpers/object/setDeepProperty';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import {StoragesResults} from '@appManagers/utils/storages/loadStorages';
-import commonStateStorage from '@lib/commonStateStorage';
+import commonStateStorage, {ALL_SETTINGS, setSettingsChange, type SettingsChange} from '@lib/commonStateStorage';
+import type {SettingsWritten} from '@config/broadcastChannel';
 import callbackify from '@helpers/callbackify';
 import isObject from '@helpers/object/isObject';
+import deepEqual from '@helpers/object/deepEqual';
+import getDeepProperty from '@helpers/object/getDeepProperty';
 
 export type ResetStoragesPromise = CancellablePromise<{
   storages: Map<keyof StoragesResults, (PeerId | UserId | ChatId)[]>,
-  refetch?: boolean,
   callback: () => Promise<void>
 }>;
 
@@ -29,6 +31,8 @@ export default class AppStateManager {
 
   public readonly resetStoragesPromise: ResetStoragesPromise;
 
+  private settingsWrittenElsewhere = new Map<string, any>();
+
   constructor(private accountNumber: ActiveAccountNumber) {
     this.storage = new StateStorage(accountNumber);
     this.resetStoragesPromise = deferredPromise();
@@ -38,23 +42,42 @@ export default class AppStateManager {
     return Promise.resolve(this.state);
   }
 
-  public setByKey(key: string, value: any) {
+  public setByKey(key: string, value: any, isWrittenElsewhere?: boolean) {
     setDeepProperty(this.state, key, value);
 
-    const first = splitDeepPath(key)[0] as keyof State;
+    const [first, ...path] = splitDeepPath(key) as [keyof State, ...string[]];
     if(first === 'settings') {
-      rootScope.dispatchEvent('settings_updated', {key, value, settings: this.state.settings});
+      rootScope.dispatchEvent('settings_updated', {key, value, settings: this.state.settings, writtenElsewhere: isWrittenElsewhere});
     }
 
-    return this.pushToState(first, this.state[first]);
+    return this.setKeyValueToStorage(first, this.state[first], isWrittenElsewhere, {keys: [joinDeepPath(...path)]});
   }
 
-  public pushToState<T extends keyof State>(key: T, value: State[T], direct = true, onlyLocal?: boolean) {
+  public pushToState<T extends keyof State>(key: T, value: State[T], direct = true, onlyLocal?: boolean, settingsChange?: SettingsChange) {
     if(direct) {
       this.state[key] = value;
     }
 
-    return this.setKeyValueToStorage(key, value, onlyLocal);
+    return this.setKeyValueToStorage(key, value, onlyLocal, settingsChange);
+  }
+
+  public takeSettingsWrittenElsewhere(written: SettingsWritten = []) {
+    const pending = this.settingsWrittenElsewhere;
+    for(const [key, value] of written) {
+      setSettingsChange(pending, key, value);
+    }
+
+    if(!this.state.settings || !pending.size) {
+      return;
+    }
+
+    this.settingsWrittenElsewhere = new Map();
+    pending.forEach((value, key) => {
+      const stateKey = key === ALL_SETTINGS ? 'settings' : joinDeepPath('settings', key);
+      if(!deepEqual(getDeepProperty(this.state, stateKey), value)) {
+        this.setByKey(stateKey, value, true);
+      }
+    });
   }
 
   public updateLocalState<T extends keyof State>(key: T, value: State[T]) {
@@ -64,7 +87,7 @@ export default class AppStateManager {
     }, true);
   }
 
-  public setKeyValueToStorage<T extends keyof State>(key: T, value: State[T] = this.state[key], onlyLocal?: boolean) {
+  public setKeyValueToStorage<T extends keyof State>(key: T, value: State[T] = this.state[key], onlyLocal?: boolean, settingsChange?: SettingsChange) {
     MTProtoMessagePort.getInstance<false>().invokeVoid('mirror', {
       name: 'state',
       key,
@@ -74,9 +97,9 @@ export default class AppStateManager {
 
     if(key === 'settings') {
       this.onSettingsUpdate?.(value as StateSettings);
-      return commonStateStorage.set({
-        [key]: value
-      }, onlyLocal);
+      const promise = commonStateStorage.setSettings(value as StateSettings, settingsChange, onlyLocal);
+      this.takeSettingsWrittenElsewhere();
+      return promise;
     }
 
     return this.storage.set({
@@ -116,14 +139,4 @@ export default class AppStateManager {
       return cached.value;
     });
   }
-
-  /* public resetState() {
-    for(let i in this.state) {
-      // @ts-ignore
-      this.state[i] = false;
-    }
-    sessionStorage.set(this.state).then(() => {
-      location.reload();
-    });
-  } */
 }

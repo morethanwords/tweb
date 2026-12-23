@@ -59,8 +59,6 @@ export default function AdjustmentsTab() {
     return false;
   });
 
-  // Profile video avatars are encoded at a fixed quality (800px / 30fps /
-  // 1.5Mbps), so the Quality picker would be a no-op — hide it there.
   const canShowQualityInput = createMemo(() => !isVideoAvatarMode && willResultInVideo() && steps().length > 1);
 
   return (

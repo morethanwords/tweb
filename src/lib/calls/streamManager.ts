@@ -8,8 +8,12 @@
 import {logger} from '@lib/logger';
 import stopTrack from '@lib/calls/helpers/stopTrack';
 import LocalConferenceDescription from '@lib/calls/localConferenceDescription';
-import {fixMediaLineType, WebRTCLineType} from '@lib/calls/sdpBuilder';
+import {fixMediaLineType, WebRTCLineType, WebRTCLineTypeTrue} from '@lib/calls/sdpBuilder';
+import ANSWER_SERVER_OFFERS from '@lib/calls/answerServerOffers';
+import {black} from '@lib/calls/p2P/fallbackMedia';
+import {replaceTrackUntilClosed} from '@lib/calls/helpers/settleOnClose';
 import {toTelegramSource} from '@lib/calls/utils';
+import StreamRmsAnalyser from '@helpers/audio/streamRmsAnalyser';
 
 export async function waitForMediaTrackReplacements(replacements: Promise<void>[]): Promise<void> {
   const results = await Promise.allSettled(replacements);
@@ -28,51 +32,8 @@ export type StreamItem = StreamAudioItem | StreamVideoItem;
 
 // Only our own microphone is analysed (speaking indicator for "you"); remote
 // levels come from the RTP audio-level extension instead, which costs nothing.
-export type StreamAudioItem = StreamItemBase & {kind: 'audio', streamAnalyser?: AudioStreamAnalyser};
+export type StreamAudioItem = StreamItemBase & {kind: 'audio', streamAnalyser?: StreamRmsAnalyser};
 export type StreamVideoItem = StreamItemBase & {kind: 'video'};
-
-class AudioStreamAnalyser {
-  public analyser: AnalyserNode;
-  public streamSource: MediaStreamAudioSourceNode;
-  private samples: Float32Array<ArrayBuffer>;
-
-  constructor(context: AudioContext, stream: MediaStream) {
-    const streamSource = this.streamSource = context.createMediaStreamSource(stream);
-    const analyser = this.analyser = context.createAnalyser();
-
-    // ~43 ms of audio at 48 kHz per read.
-    analyser.fftSize = 2048;
-
-    // connect Web Audio API
-    streamSource.connect(analyser);
-  }
-
-  /**
-   * RMS of the latest window as a linear 0..1 value — the same scale as the
-   * RFC 6464 level RTCRtpSynchronizationSource.audioLevel reports for remote
-   * participants, so one threshold serves both.
-   */
-  public getLevel() {
-    const {analyser} = this;
-    if(typeof analyser.getFloatTimeDomainData !== 'function') {
-      return 0;
-    }
-
-    const samples = this.samples ??= new Float32Array(analyser.fftSize);
-    analyser.getFloatTimeDomainData(samples);
-    let total = 0;
-    for(let i = 0, length = samples.length; i < length; ++i) {
-      total += samples[i] * samples[i];
-    }
-
-    return Math.sqrt(total / samples.length);
-  }
-
-  public disconnect() {
-    this.streamSource.disconnect();
-    this.analyser.disconnect();
-  }
-}
 
 export default class StreamManager {
   // Created on the first microphone track: a camera/screen-only manager (the
@@ -90,14 +51,12 @@ export default class StreamManager {
   public locked: boolean;
   public types: WebRTCLineType[];
 
-  // Audio levels are read on demand (getInputAudioLevel), not polled.
   constructor() {
     this.items = [];
     this.inputStream = new MediaStream();
     this.log = logger('SM');
     this.direction = 'sendonly';
     this.canCreateConferenceEntry = true;
-    // this.lol = true;
     this.types = ['audio', 'video'];
   }
 
@@ -114,7 +73,6 @@ export default class StreamManager {
     const kind: StreamItem['kind'] = track.kind as any;
     const source = StreamManager.getSource(stream, type);
 
-    // this.removeTrack(track);
     switch(type) {
       case 'input': {
         if(!inputStream) {
@@ -126,8 +84,6 @@ export default class StreamManager {
         break;
       }
 
-      // Remote tracks are only registered (stopped with the manager); each
-      // plays through its own element (CallInstanceBase.tryAddTrack).
       case 'output': {
         for(let i = 0; i < items.length; ++i) {
           const {type, source: itemSource} = items[i];
@@ -152,8 +108,7 @@ export default class StreamManager {
   }
 
   private getContext(): AudioContext | undefined {
-    // A stopped manager has closed its context; a source node cannot be created
-    // on a closed one, and a new context would leak an audio thread.
+    // A source node cannot be created on a closed context, and a new context would leak an audio thread.
     if(this.stopped) return;
     if(!this.context) {
       const AudioContextConstructor = window.AudioContext || (window as any).webkitAudioContext;
@@ -164,22 +119,36 @@ export default class StreamManager {
     return this.context.state === 'closed' ? undefined : this.context;
   }
 
-  private createAnalyser(stream: MediaStream): AudioStreamAnalyser | undefined {
+  private createStandInTrack(kind: WebRTCLineTypeTrue) {
+    if(kind === 'video') {
+      const track = black({width: 2, height: 2}).getVideoTracks()[0];
+      return {track, release: () => track.stop()};
+    }
+
+    const context = new AudioContext();
+    const track = context.createMediaStreamDestination().stream.getAudioTracks()[0];
+    return {
+      track,
+      release: () => {
+        track.stop();
+        void context.close().catch(() => {});
+      }
+    };
+  }
+
+  private createAnalyser(stream: MediaStream): StreamRmsAnalyser | undefined {
     const context = this.getContext();
     if(!context) return;
 
     try {
-      return new AudioStreamAnalyser(context, stream);
+      // * ~43 ms of audio at 48 kHz per read; its RMS is on the scale of RFC 6464's level that
+      // * RTCRtpSynchronizationSource.audioLevel reports for remote participants, so one threshold serves both
+      return new StreamRmsAnalyser(context, stream, 2048);
     } catch(err) {
       this.log.warn('creating the microphone analyser failed', err);
     }
   }
 
-  /**
-   * Level of the microphone currently being sent (linear RMS, 0..1), or
-   * undefined when there is none to measure. Read on demand by the speaking
-   * indicator; a disabled (muted) or ended track reads as silence.
-   */
   public getInputAudioLevel(): number | undefined {
     for(let i = this.items.length - 1; i >= 0; --i) {
       const item = this.items[i];
@@ -191,13 +160,12 @@ export default class StreamManager {
         return 0;
       }
 
-      // Created outside a user gesture the context can start suspended; it
-      // resumes once the page is allowed to.
+      // A context created outside a user gesture can start suspended. Retry once the page is allowed to play audio.
       if(this.context?.state === 'suspended') {
         this.context.resume().catch(() => {});
       }
 
-      return item.streamAnalyser.getLevel();
+      return item.streamAnalyser.getRms();
     }
   }
 
@@ -210,8 +178,7 @@ export default class StreamManager {
     this.items.push(item);
   }
 
-  // Drops an item and releases its Web Audio nodes. A source node keeps the
-  // context graph (and the track it reads) referenced until it is disconnected.
+  // A source node keeps the context graph (and its track) referenced until it is disconnected.
   private discardItem(index: number) {
     const [item] = this.items.splice(index, 1);
     if(item.kind === 'audio') {
@@ -263,24 +230,10 @@ export default class StreamManager {
     this.addStream(stream, 'input');
   }
 
-  /* public appendToConnection(connection: RTCPeerConnection) {
-    if(this.inputStream) {
-      this.inputStream.getTracks().forEach((track) => {
-        connection.log('addTrack', track);
-        connection.addTrack(track, this.inputStream);
-
-        if(track.kind === 'video') {
-          track.enabled = true;
-        }
-      });
-    }
-  } */
-
   // `onSenderCreated` fires the moment a new transceiver is born, BEFORE
   // `replaceTrack` wires its first frame into the encoder. The conference
   // path uses this to attach `RTCRtpScriptTransform` early enough that
-  // Chrome doesn't reject it as "Too late to create encoded streams" — see
-  // memory tde2e-port.md K-2 for the timing details.
+  // Chrome doesn't reject it as "Too late to create encoded streams".
   public async appendToConference(
     conference: LocalConferenceDescription,
     onSenderCreated?: (sender: RTCRtpSender) => void,
@@ -295,8 +248,6 @@ export default class StreamManager {
     const types = this.types.map((type) => {
       return [
         type,
-        /* type === 'video' || type === 'screencast' ?
-          {sendEncodings: [{maxBitrate: 2500000}], ...transceiverInit} :  */
         transceiverInit
       ] as const;
     });
@@ -307,7 +258,6 @@ export default class StreamManager {
       previousTrack: MediaStreamTrack | null,
       promise: Promise<void>
     }[] = [];
-    // const transceivers = conference.connection.getTransceivers();
     for(const [type, transceiverInit] of types) {
       let entry = conference.findEntry((entry) => entry.direction === direction && entry.type === type);
       if(!entry) {
@@ -317,63 +267,57 @@ export default class StreamManager {
 
         entry = conference.createEntry(type);
       }
-      /* const entry = conference.findFreeSendRecvEntry(type, true);
-      if(!entry.transceiver) {
-        entry.transceiver = transceivers.find((transceiver) => transceiver.mid === entry.mid);
-      } */
-
-      let {transceiver} = entry;
-      let newlyCreated = false;
-      if(!transceiver) {
-        transceiver = entry.createTransceiver(conference.connection, transceiverInit);
-        newlyCreated = true;
-
-        /* if(this.isScreenSharingManager) {
-          transceiver.sender.setParameters({
-            ...transceiver.sender.getParameters(),
-            degradationPreference: 'maintain-resolution'
-          });
-        } */
-      }
-
-      if(entry.direction !== transceiver.direction) {
-        transceiver.direction = entry.direction;
-      }
 
       const mediaTrackType = fixMediaLineType(type);
       const trackIdx = tracks.findIndex((track) => track.kind === mediaTrackType);
       const track = trackIdx !== -1 ? tracks.splice(trackIdx, 1)[0] : undefined;
-      const sender = transceiver.sender;
 
-      // Critical: attach the e2e script transform IN BETWEEN createTransceiver
-      // and replaceTrack — the only window Chrome's script-transform machinery
-      // accepts. Once `replaceTrack` wires a real track into the sender, the
-      // encoder produces its first frame and Chrome silently rejects any
-      // transform assigned after that (the parallel createEncodedStreams API
-      // surfaces this as an explicit "Too late to create encoded streams").
-      //
-      // Fire the hook BEFORE the `sender.track === track` skip below — when
-      // both sides are undefined (e.g. preview without mic / mic denied) the
-      // skip would otherwise hide the hook entirely, and no transform would
-      // ever attach.
-      if(newlyCreated && onSenderCreated) {
-        onSenderCreated(sender);
+      let {transceiver} = entry;
+      let newlyCreated = false;
+      let standIn: ReturnType<StreamManager['createStandInTrack']>;
+      let sender: RTCRtpSender;
+      try {
+        if(!transceiver) {
+          if(ANSWER_SERVER_OFFERS && !track) {
+            standIn = this.createStandInTrack(mediaTrackType);
+          }
+
+          transceiver = entry.createTransceiver(conference.connection, transceiverInit, ANSWER_SERVER_OFFERS ? track || standIn.track : undefined);
+          newlyCreated = true;
+        }
+
+        if(entry.direction !== transceiver.direction) {
+          transceiver.direction = entry.direction;
+        }
+
+        sender = transceiver.sender;
+
+        // Attach the e2e script transform between createTransceiver and replaceTrack: once replaceTrack wires a real track the encoder
+        // produces its first frame and Chrome rejects later transforms ("Too late to create encoded streams"); Firefox's sender encodes
+        // nothing before the next negotiation. Fire the hook BEFORE the `sender.track === track` skip, which would hide it when both are
+        // undefined.
+        if(newlyCreated && onSenderCreated) {
+          onSenderCreated(sender);
+        }
+      } catch(err) {
+        standIn?.release();
+        throw err;
       }
 
       if(sender.track === track) {
         continue;
       }
 
-      // Start replacement synchronously so a following createOffer sees the
-      // sender immediately. Runtime media transactions may still await the
-      // returned promise and roll back if the browser rejects replacement;
-      // legacy fire-and-forget callers retain the old logged-error behaviour.
+      // Start the replacement synchronously so a following createOffer sees the sender.
       const previousTrack = sender.track;
       let replacement: Promise<void>;
       try {
-        replacement = sender.replaceTrack(track);
+        replacement = replaceTrackUntilClosed(conference.connection, sender, track);
       } catch(err) {
         replacement = Promise.reject(err);
+      }
+      if(standIn) {
+        void replacement.finally(standIn.release).catch(() => {});
       }
       replacements.push({
         sender,
@@ -387,12 +331,9 @@ export default class StreamManager {
     try {
       await waitForMediaTrackReplacements(replacements.map(({promise}) => promise));
     } catch(err) {
-      // A conference can own several senders. Promise.allSettled tells us only
-      // after every replace completed, so a rejection may coexist with other
-      // senders already carrying the new stream. Restore the complete previous
-      // sender set before the caller removes/stops the rejected local tracks.
+      // A rejection may coexist with other senders already carrying the new stream: restore the complete previous sender set.
       const rollbackResults = await Promise.allSettled(replacements.map(({sender, previousTrack}) => {
-        return sender.replaceTrack(previousTrack);
+        return replaceTrackUntilClosed(conference.connection, sender, previousTrack);
       }));
       rollbackResults.forEach((result) => {
         if(result.status === 'rejected') this.log.error('replaceTrack rollback failed', result.reason);
@@ -413,19 +354,15 @@ export default class StreamManager {
       this.log.error(e);
     }
 
-    // stopTrack's synthetic `ended` removed the listed tracks above; sweep the
-    // rest (remote video is left to its connection) so no analyser stays
-    // wired.
     while(this.items.length) {
       this.discardItem(this.items.length - 1);
     }
 
-    // Only the tracks used to be stopped, so each call leaked a running
-    // context — an audio thread per leftover manager. Close it; `state` and
-    // `close` are guarded for environments without Web Audio.
+    // Close the context (an audio thread per leftover manager otherwise), once only: Firefox refuses a second close before `state` says `closed`.
+    const wasStopped = this.stopped;
     this.stopped = true;
     const {context} = this;
-    if(context && context.state !== 'closed' && typeof context.close === 'function') {
+    if(!wasStopped && context && context.state !== 'closed' && typeof context.close === 'function') {
       context.close().catch((err) => {
         this.log.error('closing the audio context failed', err);
       });

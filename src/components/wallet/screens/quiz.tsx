@@ -15,11 +15,6 @@ import {backupQuizIndexes} from '@lib/wallet/rotation';
 import WalletWordFields, {normalizeWalletWord, WalletWordFieldsHandle} from '@components/wallet/screens/wordFields';
 import styles from '@components/wallet/wallet.module.scss';
 
-/**
- * "Test Time" (iOS: the import screen's verify mode): before the backup goes away, three words of the phrase just
- * written down are asked back — of an update's new phrase one of each half's keys. Wrong ones turn red, the first of
- * them shakes and takes the focus; right ones lead to the last question, "Disable Backup?".
- */
 export default function WalletQuizScreen(props: {params: {
   words: string[],
   mode?: 'disableBackup' | 'rotation',
@@ -39,14 +34,12 @@ export default function WalletQuizScreen(props: {params: {
 
   wallet.store.session.getEngine().then((engine) => engine.mnemonicWordlist()).then((list) => setWordlist(new Set(list)));
 
-  // * leaving drops the disable — but not once the update went out: that one goes on
   guardWalletBackupDisable(wallet, flow, () => !flow.rotationSent);
 
   const autofocus = window.setTimeout(() => fields?.focus(0), 450);
   onCleanup(() => {
     clearTimeout(autofocus);
     words.fill('');
-    // * left before the update went out: it goes (one already sent is not touched)
     if(rotation) wallet.store.session.abandonRotation();
     flow.end();
   });
@@ -62,7 +55,6 @@ export default function WalletQuizScreen(props: {params: {
     }
   };
 
-  // * several words at once go into this field and the ones after it
   const onWords = (index: number, list: string[]) => {
     list.slice(0, indexes.length - index).forEach((word, offset) => setWord(index + offset, word));
   };

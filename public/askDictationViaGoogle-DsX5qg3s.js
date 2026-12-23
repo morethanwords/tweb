@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{fc as e,pc as t}from"./index-C8ynvVR5.js";import{t as n}from"./confirmationPopup-BM4p8gFK.js";function r(r,i){return i&&t(e(i))?Promise.resolve(!1):n({titleLangKey:`Dictation.Google.Title`,descriptionLangKey:`Dictation.Google.Text`,descriptionLangArgs:[r],button:{langKey:`Continue`}}).then(()=>!0,()=>!1)}export{r as default};
+//# sourceMappingURL=askDictationViaGoogle-DsX5qg3s.js.map

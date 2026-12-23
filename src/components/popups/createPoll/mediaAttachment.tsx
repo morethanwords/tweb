@@ -40,10 +40,6 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 type PersistingState = {
   editingState: EditingMediaState;
   initialFile: File;
-  /**
-   * Whether the source the editor was opened from is a video.
-   * Needed when re-opening the editor for an edit.
-   */
   isVideo: boolean;
 };
 
@@ -144,11 +140,9 @@ export const MediaAttachment = (props: {
   const onChoose = wrapAsyncClickHandler(async() => {
     blurActiveElement();
 
-    // there is a dynamic import there
     await getFileAndOpenEditor({
       canImageResultInGIF: supportsMedia('gif'),
       acceptMediaTypes: acceptMediaTypes(),
-      // Videos above the editable size limit are attached directly without going through the editor.
       shouldOpenEditor: (file) => !(file.type.startsWith('video/') && file.size > MAX_EDITABLE_VIDEO_SIZE),
       onSkipEditor: (file) => void attachVideoDirectly(file, startOperation()),
       onFinish: (args) => handleFinish(args.editorResult, args.originalFile, startOperation())
@@ -324,7 +318,6 @@ export const MediaAttachment = (props: {
     const sourceHeight = willAnimateFromVideo ? (sourceEl as HTMLVideoElement).videoHeight : (sourceEl as HTMLImageElement).naturalHeight;
 
     const {openMediaEditorFromMedia} = await import('@components/mediaEditor');
-    // * the attachment can be gone by the time the editor loads (its popup closed, the account switched)
     if(persistingState !== editingState) return;
     const mediaSrc = objectURLs.create(editingState.initialFile);
 
@@ -419,8 +412,6 @@ export const MediaAttachment = (props: {
       isVideo
     };
 
-    // No-changes path: behave like the photo flow — no creation overlay or progress,
-    // animate the preview into the attached <video> slot.
     if(!editorResult.creationProgress) {
       await handleUnchangedVideoFinish(editorResult, token, nextPersistingState);
       return;
@@ -438,7 +429,6 @@ export const MediaAttachment = (props: {
       editorResult
     });
 
-    // Block submit while video render is in progress.
     props.onAttach?.({type: 'pending'});
 
     const animateDeferred = deferredPromise<void>();
@@ -471,7 +461,6 @@ export const MediaAttachment = (props: {
       resultPayload = await editorResult.getResult();
       await animateDeferred;
     } catch(err) {
-      // Cancelled or failed: revert to nothing attached.
       objectURLs.release(previewObjectUrl);
       if(creatingVideoState()?.editorResult === editorResult) {
         setCreatingVideoState(undefined);
@@ -492,7 +481,6 @@ export const MediaAttachment = (props: {
       return;
     }
 
-    // Probe the produced video to get dimensions/duration and a thumb if missing.
     const probeVideo = createVideo({});
     const videoObjectUrl = objectURLs.create(resultPayload.blob);
     if(!isOperationCurrent(token)) {
@@ -515,7 +503,6 @@ export const MediaAttachment = (props: {
     try {
       await onMediaLoad(probeVideo as HTMLMediaElement);
     } catch(err) {
-      // Failed to probe; treat as cancel.
       objectURLs.release(previewObjectUrl);
       objectURLs.release(videoObjectUrl);
       if(creatingVideoState()?.editorResult === editorResult) {
@@ -537,7 +524,6 @@ export const MediaAttachment = (props: {
       return;
     }
 
-    // A video is treated as a GIF only when gif uploads are allowed for this slot.
     const isAnimated = supportsMedia('gif') && canVideoBeAnimated({
       noSound: !resultPayload.hasSound,
       size: resultPayload.blob.size,
@@ -623,7 +609,6 @@ export const MediaAttachment = (props: {
       return;
     }
 
-    // Probe to get duration; dimensions come from the editor result.
     const probeVideo = createVideo({});
     probeVideo.src = videoObjectUrl;
     probeVideo.muted = true;

@@ -26,7 +26,6 @@ describe('Keys', () => {
     const b = PrivateKey.fromSeed(seed);
     expect(bytesToHex(a.publicKeyBytes)).toBe(bytesToHex(b.publicKeyBytes));
     const msg = new Uint8Array([1, 2, 3]);
-    // Ed25519 signatures over a fixed seed + message are deterministic.
     expect(bytesToHex(a.sign(msg))).toBe(bytesToHex(b.sign(msg)));
   });
 
@@ -55,11 +54,8 @@ describe('Keys', () => {
     expect(() => sk.sign(new Uint8Array([1]))).toThrow();
   });
 
-  // Cross-check against the C++ test vector — confirms libsodium ECDH matches
-  // tdlib's expected shared secret for a known keypair.
   it('matches C++ handshake vector (Ed25519 → X25519 ECDH)', () => {
     const v = HANDSHAKE_VECTORS[0];
-    // base64url decode helper (vector stores keys in URL-safe base64).
     const b64uToBytes = (s: string) => {
       const std = s.replace(/-/g, '+').replace(/_/g, '/');
       const pad = '='.repeat((4 - (std.length % 4)) % 4);

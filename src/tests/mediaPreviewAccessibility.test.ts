@@ -7,7 +7,6 @@ describe('a bubble\'s media previews as buttons', () => {
     const bubble = document.createElement('div');
     const photo = document.createElement('div');
     photo.className = 'attachment';
-    // * as the bubble makes a widget's attachment (bubbles.ts, messageMediaWidget)
     const widget = document.createElement('div');
     widget.className = 'attachment no-background';
     widget.setAttribute('role', 'none');

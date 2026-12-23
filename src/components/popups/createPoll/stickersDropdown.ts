@@ -57,7 +57,6 @@ const createStickersDropdown = ({
 
   onEmoticonsDropdown?.(emoticonsDropdown);
 
-  // Open immediately when the dropdown is created.
   emoticonsDropdown.toggle(true);
 
   onCleanup(() => {

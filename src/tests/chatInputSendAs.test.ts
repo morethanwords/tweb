@@ -1,0 +1,123 @@
+import '@/tests/mocks/chatInputIntegrationUi';
+import '@helpers/peerIdPolyfill';
+import type ChatInput from '@components/chat/input';
+import {makeAnsweringManagers} from '@/tests/helpers/answeringManagers';
+import {layoutChat, makeLayoutComposer} from '@/tests/helpers/composerLayout';
+import type {ChatSendAsOptions} from '@components/chat/sendAs';
+
+vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
+vi.mock('@components/wrappers/peerTitle', () => ({default: async() => document.createElement('span')}));
+
+const MY_ID = (1).toPeerId();
+const MY_CHANNEL_ID = (-500).toPeerId();
+const GROUP_A = (-1001).toPeerId();
+const GROUP_B = (-1002).toPeerId();
+const GROUP_C = (-1003).toPeerId();
+
+const {controls, defaultSendAs} = vi.hoisted(() => ({
+  controls: [] as {
+    peerId: PeerId,
+    container: HTMLElement,
+    destroyed: boolean,
+    peerFullUpdate: (sendAsPeerId: PeerId) => void
+  }[],
+  defaultSendAs: new Map<PeerId, PeerId>()
+}));
+
+vi.mock('@components/chat/sendAs', () => ({default: class {
+  public peerId: PeerId;
+  public destroyed = false;
+  public container = document.createElement('div');
+
+  constructor(private options: ChatSendAsOptions) {
+    controls.push(this);
+  }
+
+  public setPeerId(peerId: PeerId) {
+    this.peerId = peerId;
+  }
+
+  public async updateManual() {
+    this.options.onChange(defaultSendAs.get(this.peerId));
+    return () => this.options.onReady(this.container, true);
+  }
+
+  public peerFullUpdate(sendAsPeerId: PeerId) {
+    if(this.destroyed) return;
+    this.options.onChange(sendAsPeerId);
+    this.options.onReady(this.container);
+  }
+
+  public destroy() {
+    this.destroyed = true;
+    this.container.remove();
+  }
+}}));
+
+function createInput() {
+  controls.length = 0;
+  const managers = makeAnsweringManagers();
+  const chat = layoutChat({peerId: undefined as PeerId, isChannel: true, isMonoforum: false});
+  const newMessageWrapper = document.createElement('div');
+  const input = makeLayoutComposer({
+    chat,
+    managers,
+    newMessageWrapper,
+    updateOffset: () => {},
+    getPlaceholderParams: async() => ({}),
+    updateMessageInputPlaceholder: () => {}
+  }) as ChatInput;
+
+  const open = async(peerId: PeerId) => {
+    chat.peerId = peerId;
+    const layout = await input.finishPeerChange({peerId, middleware: () => chat.peerId === peerId});
+    return {
+      putUp: () => {
+        try {
+          layout();
+        } catch{
+          // * the harness has nothing more of the composer: a layout stops on it past the Send As control
+        }
+      }
+    };
+  };
+
+  const controlsShown = () => [...newMessageWrapper.children];
+  const controlOf = (peerId: PeerId) => controls.find((control) => control.peerId === peerId);
+
+  return {input, open, controlsShown, controlOf};
+}
+
+beforeAll(() => {
+  defaultSendAs.set(GROUP_A, MY_ID);
+  defaultSendAs.set(GROUP_B, MY_ID);
+  defaultSendAs.set(GROUP_C, MY_CHANNEL_ID);
+});
+
+test('the outgoing chat\'s control, hearing of its chat while the next one is laid out, does not set who the next one\'s messages go out as', async() => {
+  const {input, open, controlOf} = createInput();
+  (await open(GROUP_A)).putUp();
+  expect(input.sendAsPeerId).toBe(MY_ID);
+
+  const groupC = await open(GROUP_C);
+  controlOf(GROUP_A).peerFullUpdate(MY_ID);
+  groupC.putUp();
+  expect(input.sendAsPeerId).toBe(MY_CHANNEL_ID);
+
+  controlOf(GROUP_A).peerFullUpdate(MY_ID);
+  expect(input.sendAsPeerId).toBe(MY_CHANNEL_ID);
+});
+
+test('a chat left before it was put up leaves no control of an earlier chat behind', async() => {
+  const {input, open, controlsShown, controlOf} = createInput();
+  (await open(GROUP_A)).putUp();
+  await open(GROUP_B);
+  (await open(GROUP_C)).putUp();
+
+  expect(controlsShown()).toEqual([controlOf(GROUP_C).container]);
+  expect(input.sendAsPeerId).toBe(MY_CHANNEL_ID);
+
+  controlOf(GROUP_A).peerFullUpdate(MY_ID);
+  expect(controlsShown()).toEqual([controlOf(GROUP_C).container]);
+  expect(input.sendAsPeerId).toBe(MY_CHANNEL_ID);
+});

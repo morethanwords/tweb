@@ -1,10 +1,3 @@
-/*
- * The confirmation screen's comment: one written there is private where the recipient can read it (tdesktop), and
- * while that is still being found out a send waits for the answer, as the amount screen's does — it never goes out
- * public on a guess. A check that hangs counts as one that could not be made: private, the engine looks the key up
- * itself. Nothing here talks to a server.
- */
-
 import {render} from 'solid-js/web';
 import {afterEach, beforeEach, describe, expect, it, Mock, vi} from 'vitest';
 
@@ -19,7 +12,7 @@ vi.mock('@components/popups/indexTsx', () => {
   PopupElement.FooterButton = (props: any) => (
     <button data-testid="send" disabled={props.disabled} onClick={() => props.callback()} />
   );
-  return {default: PopupElement};
+  return {default: PopupElement, usePopupContext: () => ({})};
 });
 vi.mock('@components/section', () => ({default: (props: any) => <div>{props.children}</div>}));
 vi.mock('@components/rowTsx', () => {
@@ -77,7 +70,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** the confirmation of a transfer to a bare address, opened with no comment while the check is still out */
 function mount() {
   const container = document.createElement('div');
   document.body.append(container);
@@ -129,7 +121,6 @@ describe('a comment written on the confirmation screen', () => {
     await settle();
     expect(fake.submit).not.toHaveBeenCalled();
 
-    // * the screen says it is public now: the next press sends it so
     screen.send();
     await settle();
     expect(fake.submit).toHaveBeenCalledTimes(1);

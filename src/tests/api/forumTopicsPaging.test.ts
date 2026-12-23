@@ -1,18 +1,5 @@
 import {loadWholeTopicList, makeForumTestClient, makeForumTopicsFixture} from './forumTopicsFixture';
 
-// Regression test: "in a big forum the topic list stops loading after the first ~100 topics".
-//
-// Root cause: forum topics were paginated with the folder's global offset DATE
-// (`dialogsStorage.getOffsetDate(peerId)`) and `offset_id`/`offset_topic` left at 0. That offset
-// date is derived from the peer's own history — which a forum's topic list has nothing to do with —
-// so for forums it stayed 0 (or held an unrelated date). Every next page therefore repeated the
-// very first request, the response brought no new topics, and the list froze at one page.
-//
-// The fix paginates like the official clients do: the offsets of the LAST topic of the previous
-// page (its top message's date and id + the topic id), advanced strictly in the server's response
-// order (`DialogsStorage.updateForumTopicsPaginationOffsets`). No real network here — the fake
-// server below only answers a page when the offsets point at the previous page's last topic.
-
 const ENABLED = process.env.TG_API_TEST === '1';
 const seedPath = process.env.TG_API_SEED || './tmp/seed.json';
 const describeOrSkip = ENABLED ? describe : describe.skip;
@@ -61,7 +48,6 @@ describeOrSkip('forum topic list pages past the first server page', () => {
     expect(storage.getForumTopicsCache(PEER_ID).topics.size).toBe(TOTAL_TOPICS);
 
     expect(requests[0]).toEqual({offset_date: 0, offset_id: 0, offset_topic: 0});
-    // the second page must carry the last topic of the first one, otherwise the list would freeze
     const lastOfFirstPage = SERVER_PAGE - 1;
     expect(requests[1]).toEqual({
       offset_date: fixture.dateAt(lastOfFirstPage),

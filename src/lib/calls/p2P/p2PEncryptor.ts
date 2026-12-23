@@ -17,10 +17,7 @@ const kMaxIncomingPacketSize = 128 * 1024;
 export default class P2PEncryptor {
   private type: 'Signaling';
   private counter: number;
-  // The replay window, tgcalls `_largestIncomingCounters`: ascending, at most
-  // P2P_SIGNALING_INCOMING_COUNTERS_KEPT entries. A Map of every counter ever
-  // seen grew with the call and let the peer fill the tab's memory one packet
-  // at a time.
+  // tgcalls `_largestIncomingCounters`, bounded by P2P_SIGNALING_INCOMING_COUNTERS_KEPT: a Map of every counter let the peer fill the tab's memory.
   private largestIncomingCounters: number[];
 
   constructor(private isOutgoing: boolean, private p2pKey: Uint8Array) {
@@ -29,9 +26,6 @@ export default class P2PEncryptor {
     this.largestIncomingCounters = [];
   }
 
-  // tgcalls EncryptedConnection::registerIncomingCounter: refuse a counter the
-  // window already holds, or one that fell out of it (older than the largest
-  // seen minus the window), then keep the window trimmed to the largest ones.
   private registerIncomingCounter(counter: number) {
     const list = this.largestIncomingCounters;
     let position = 0;
@@ -62,7 +56,7 @@ export default class P2PEncryptor {
 
   private async encryptPrepared(buffer: Uint8Array) {
     const result = {
-      counter: 0, // this.counterFromSeq(this.readSeq(buffer)),
+      counter: 0,
       bytes: new Uint8Array(16 + buffer.length)
     };
 
@@ -88,7 +82,7 @@ export default class P2PEncryptor {
     const seq = ++this.counter;
     const arr = new ArrayBuffer(4);
     const view = new DataView(arr);
-    view.setUint32(0, seq >>> 0, false); // byteOffset = 0; litteEndian = false
+    view.setUint32(0, seq >>> 0, false);
 
     const result = new Uint8Array([...new Uint8Array(arr), ...buffer]);
 

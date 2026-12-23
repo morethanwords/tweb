@@ -25,12 +25,15 @@ import EventListenerBase from '@helpers/eventListenerBase';
 import animationIntersector from '@components/animationIntersector';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
+import safePlay from '@helpers/dom/safePlay';
 import {pinObjectURL} from '@helpers/objectUrl';
 import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
 import createMediaMetadataObjectURLPins from '@helpers/mediaMetadataObjectURLPins';
 import type {Middleware} from '@helpers/middleware';
 import ListLoader, {ListLoaderOptions} from '../helpers/listLoader';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import isPlayableDocument from '@appManagers/utils/docs/isPlayableDocument';
+import {ChatType, getMessageChatType} from '@components/chat/chatType';
 
 // TODO: Safari: проверить стрим, включить его и сразу попробовать включить видео или другую песню
 // TODO: Safari: попробовать замаскировать подгрузку последнего чанка
@@ -57,10 +60,7 @@ export type MediaSearchContext = SearchSuperContext & Partial<{
 type MediaDetails = {
   peerId: PeerId,
   mid: number,
-  /**
-   * Effective key under which the media is stored in `this.media` / `this.scheduled`.
-   * Equals `mid + (slot ?? 0)` — see `AddMediaArgs.slot`.
-   */
+  /** The key under which the media is stored in `this.media` / `this.scheduled`: `mid + (slot ?? 0)` */
   storageKey: number,
   docId: DocId,
   doc: MyDocument,
@@ -68,6 +68,8 @@ type MediaDetails = {
   consumers?: Set<Middleware>,
   unpin?: () => void,
   clean?: boolean,
+  replaced?: boolean,
+  load?: CancellablePromise<void>,
   isScheduled?: boolean,
   isSingle?: boolean
 };
@@ -79,6 +81,7 @@ export type MediaListLoader = ListLoader<MediaItem, Message.message> & {
   cleanup: () => void
   setCurrent: (item: MediaItem) => void
   repositionTo?: (mid: number, peerId: PeerId) => boolean
+  getMessage?: (item: MediaItem) => Message.message
 };
 export type MediaListLoaderOptions = Omit<ListLoaderOptions<MediaItem, Message.message>, 'loadMore'> & {
   onEmptied?: () => void,
@@ -92,24 +95,9 @@ export type AddMediaArgs = {
   autoload: boolean;
   clean?: boolean;
   middleware?: Middleware;
-  /**
-   * Optional pre-extracted document. When provided, it overrides the default
-   * extraction from `message.media`. Useful when the document lives in a
-   * sibling field of the message (e.g. poll `solution_media`).
-   */
+  /** Overrides the extraction of the document from `message.media` (e.g. poll `solution_media`) */
   doc?: MyDocument;
-  /**
-   * Optional disambiguator added to `mid` when forming the storage key, so
-   * multiple media elements can coexist under the same `(peerId, mid)` pair.
-   * Used for sibling-media-on-the-same-message scenarios (e.g. poll
-   * description vs. explanation documents).
-   *
-   * Use small fractional values (e.g. `0.1`, `0.2`); `0` / undefined means
-   * the standard storage key equal to `mid`.
-   *
-   * Note: slotted entries are intentionally not reachable via `getMedia` /
-   * `playItem` (the playlist flow), since they're not part of a playlist.
-   */
+  /** Disambiguator added to `mid` in the storage key, so sibling media of one message coexist (small fractions: `0.1`, `0.2`). Slotted entries are not reachable via `getMedia` / `playItem`, being no part of a playlist */
   slot?: number;
 };
 
@@ -139,13 +127,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   private listLoaderFactory: MediaListLoaderFactory;
 
   public volume: number;
-  /**
-   * Voice/round-only boost added on top of the shared `volume` (WebAudio gain, see
-   * {@link applyVolumeToMedia}). The 0–100% slider range maps to the shared `volume`
-   * (common with video/music); the 100–200% range maps to this boost, so amplifying a
-   * voice never bleeds into video/music. Both `volume` and `boost` are clamped to [0, 1];
-   * effective voice volume = `volume + boost` ∈ [0, 2].
-   */
+  /** Voice/round-only boost on top of the shared `volume` (WebAudio gain, {@link applyVolumeToMedia}): the 0–100% slider range is `volume`, 100–200% is this boost. Both are clamped to [0, 1] */
   public boost: number;
   public muted: boolean;
   public playbackRate: number;
@@ -171,19 +153,15 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   private gainAudioContext: AudioContext;
   private mediaGainMap: WeakMap<HTMLMediaElement, {source: MediaElementAudioSourceNode, gain: GainNode, limiter: DynamicsCompressorNode}> = new WeakMap();
 
-  // Music-listen reporting (messages.reportMusicListen) — owned by MusicListenTracker; the
-  // controller just forwards the play/stop events below.
   private musicListenTracker: MusicListenTracker;
   private setMediaMetadata = createMediaMetadataObjectURLPins();
 
   construct(managers: TabManagers) {
     this.managers = managers;
     this.musicListenTracker = new MusicListenTracker((inputDoc, listenedDuration) => {
-      // Fire-and-forget analytics — swallow errors (e.g. a stale file_reference) so they don't surface.
       this.managers.appMessagesManager.reportMusicListen(inputDoc, listenedDuration).catch(() => {});
     });
     this.container = document.createElement('div');
-    // this.container.style.cssText = 'position: absolute; top: -10000px; left: -10000px;';
     this.container.style.cssText = 'display: none;';
     document.body.append(this.container);
 
@@ -242,8 +220,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       properties[key] = {
         get: () => this[_key],
         set: (value: number | boolean) => {
-          // Shared master volume and the voice-only boost both stay in [0, 1]; their sum
-          // (effective voice volume) tops out at 200%, the boost never touches video/music.
+          // `volume` and the voice-only boost both stay in [0, 1]; the boost never touches video/music
           if(key === 'volume' || key === 'boost') {
             value = clamp(value as number, 0, 1);
           }
@@ -328,10 +305,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     }
   }
 
-  /**
-   * Volume to feed playback for a given media type: voice/round add their boost on top of
-   * the shared master, everything else uses the shared master alone.
-   */
   private getVolumeForType(mediaType: PlaybackMediaType) {
     return mediaType === 'voice' ? clamp(this._volume + this._boost, 0, 2) : this._volume;
   }
@@ -389,9 +362,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   public setPlaybackParams(params: ReturnType<AppMediaPlaybackController['getPlaybackParams']>) {
     this.playbackRates = params.playbackRates;
     this._volume = clamp(params.volume ?? 1, 0, 1);
-    // Older states (and the buggy >100% writes this fixes) stored the voice boost inside
-    // `volume`, so when `boost` is absent recover it from the part of `volume` above 100%.
-    // `volume` itself stays clamped to the [0, 1] media range.
+    // older states stored the voice boost inside `volume`: when `boost` is absent, recover it from the part of `volume` above 100%
     this._boost = clamp(params.boost ?? Math.max((params.volume ?? 1) - 1, 0), 0, 1);
     this._muted = params.muted;
     this._playbackRate = params.playbackRate;
@@ -424,25 +395,37 @@ export class AppMediaPlaybackController extends EventListenerBase<{
 
     const isScheduled = !!message.pFlags.is_scheduled;
     const s = isScheduled ? this.scheduled : this.media;
+    const doc = docOverride ?? (getMediaFromMessage(message, true) as Document.document);
+    let media = this.getMedia(peerId, storageKey, isScheduled);
+    if(media) {
+      const details = this.mediaDetails.get(media);
+      const editDate = message.edit_date || 0;
+      const knownEditDate = details.message.edit_date || 0;
+      // another file is the message's after an edit; a copy from before it (a search under way) must not bring the old file back. An edit that
+      // left the date as it was is told by the tab's copy of the message, which takes an edit before the chat hears of it
+      const isOlderCopy = editDate < knownEditDate ||
+        (editDate === knownEditDate && !this.isMessageFile(message, doc, isScheduled));
+      if(!doc || details.docId === doc.id || isOlderCopy) {
+        if(editDate > knownEditDate) {
+          details.message = message;
+        }
+
+        this.bindMediaMiddleware(media, middleware);
+        return media;
+      }
+
+      this.replaceMedia(media);
+    }
+
     let storage = s.get(message.peerId);
     if(!storage) {
       s.set(message.peerId, storage = new Map());
     }
 
-    let media = storage.get(storageKey);
-    if(media) {
-      this.bindMediaMiddleware(media, middleware);
-      return media;
-    }
-
-    const doc = docOverride ?? (getMediaFromMessage(message, true) as Document.document);
     storage.set(storageKey, media = document.createElement(doc.type === 'round' || doc.type === 'video' ? 'video' : 'audio'));
-    // const source = document.createElement('source');
-    // source.type = doc.type === 'voice' && !opusDecodeController.isPlaySupported() ? 'audio/wav' : doc.mime_type;
 
     if(doc.type === 'round') {
       media.setAttribute('playsinline', 'true');
-      // media.muted = true;
     }
 
     const details: MediaDetails = {
@@ -459,9 +442,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     this.mediaDetails.set(media, details);
     this.bindMediaMiddleware(media, middleware);
 
-    // media.autoplay = true;
     media.volume = 1;
-    // media.append(source);
 
     this.container.append(media);
 
@@ -469,25 +450,13 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     media.addEventListener('pause', this.onPause);
     media.addEventListener('ended', this.onEnded);
 
+    // * listened once it plays: a seek of a paused one (a link to a moment of it, the progress bar) fires a
+    // * `timeupdate` too, with nothing played
     if(doc.type !== 'audio' && message?.pFlags.media_unread && message.fromId !== rootScope.myId) {
-      media.addEventListener('timeupdate', () => {
+      media.addEventListener('playing', () => {
         this.managers.appMessagesManager.readMessages(peerId, [mid]);
       }, {once: true});
     }
-
-    /* const onError = (e: Event) => {
-      //console.log('appMediaPlaybackController: video onError', e);
-
-      if(this.nextMid === mid) {
-        this.loadSiblingsMedia(peerId, doc.type as MediaType, mid).then(() => {
-          if(this.nextMid && storage[this.nextMid]) {
-            storage[this.nextMid].play();
-          }
-        });
-      }
-    };
-
-    media.addEventListener('error', onError); */
 
     const deferred = deferredPromise<void>();
     if(autoload) {
@@ -500,12 +469,10 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       }
 
       waitingStorage.set(storageKey, deferred);
+      details.load = deferred;
     }
 
     deferred.then(() => {
-      // media.autoplay = true;
-      // console.log('will set media url:', media, doc, doc.type, doc.url);
-
       if(doc.supportsStreaming || (apiManagerProxy.getCacheContext(doc)).url) {
         this.onMediaDocumentLoad(media);
       } else {
@@ -517,7 +484,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         set.add(media);
         appDownloadManager.downloadMediaURL({media: doc});
       }
-    }/* , onError */);
+    });
 
     return media;
   }
@@ -541,10 +508,8 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       this.handleSafariStreamable(media);
     }
 
-    // setTimeout(() => {
     const cacheContext = apiManagerProxy.getCacheContext(doc);
-    // * playback needs the blob URL alive for seeks/loops — pin it until the
-    // * media element is removed
+    // playback needs the blob URL alive for seeks/loops: pin it until the media element is removed
     details.unpin?.();
     details.unpin = pinObjectURL(cacheContext.url);
     media.src = cacheContext.url;
@@ -556,7 +521,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         media.loop = this.loop;
       }
     }
-    // }, doc.supportsStreaming ? 500e3 : 0);
 
     const set = this.waitingDocumentsForLoad[doc.id];
     if(set) {
@@ -591,12 +555,41 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         return;
       }
 
-      if(media === this.playingMedia) {
-        details.clean = true;
-      } else {
-        this.removeMedia(media);
-      }
+      this.releaseMedia(media);
     });
+  }
+
+  private isMessageFile(message: Message.message, doc: Document.document, isScheduled: boolean) {
+    const current = this.getMirroredMessage(message.peerId, message.mid, message, isScheduled);
+    return (getMediaFromMessage(current, true) as Document.document)?.id === doc.id;
+  }
+
+  /**
+   * The tab's copy of a message by its id, in the store of `like`: a welcome message's ids are its store's own, as a
+   * scheduled one's, and the history's message of the same id is another one
+   */
+  private getMirroredMessage(peerId: PeerId, mid: number, like: Message.message, isScheduled?: boolean) {
+    if(like && getMessageChatType(like, isScheduled) === ChatType.Welcome) {
+      return apiManagerProxy.getMessageFromStorage(`${peerId}_welcome`, mid) as Message.message;
+    }
+
+    return apiManagerProxy.getMessageByPeerOrScheduled(peerId, mid, isScheduled) as Message.message;
+  }
+
+  // * nothing holds it any more: it goes, or once it stops if it plays - or is about to: asked to play (a list went on to
+  // * it), it is the playing one only once the browser says so
+  private releaseMedia(media: HTMLMediaElement) {
+    if(media === this.playingMedia || !media.paused) {
+      this.mediaDetails.get(media).clean = true;
+    } else {
+      this.removeMedia(media);
+    }
+  }
+
+  public holdMedia(media: HTMLMediaElement, middleware: Middleware) {
+    if(this.mediaDetails.has(media)) {
+      this.bindMediaMiddleware(media, middleware);
+    }
   }
 
   private removeMedia(media: HTMLMediaElement) {
@@ -608,12 +601,31 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     clearMediaElementSource(media);
     details.unpin?.();
     details.unpin = undefined;
+    if(!details.replaced) {
+      this.forgetStorageKey(details);
+    }
+
+    this.waitingDocumentsForLoad[details.docId]?.delete(media);
+    media.remove();
+    this.mediaDetails.delete(media);
+  }
+
+  /** An edit put another file in the message: the old file's track gives its place up to the new one's; rows still showing it keep it until they go */
+  private replaceMedia(media: HTMLMediaElement) {
+    const details = this.mediaDetails.get(media);
+    this.forgetStorageKey(details);
+    details.replaced = true;
+    if(!details.consumers?.size) {
+      this.releaseMedia(media);
+    }
+  }
+
+  private forgetStorageKey(details: MediaDetails) {
     const storage = (details.isScheduled ? this.scheduled : this.media).get(details.peerId);
     storage?.delete(details.storageKey);
     if(!storage?.size) {
       (details.isScheduled ? this.scheduled : this.media).delete(details.peerId);
     }
-    this.waitingDocumentsForLoad[details.docId]?.delete(media);
     const waiting = (details.isScheduled ?
       this.waitingScheduledMediaForLoad :
       this.waitingMediaForLoad).get(details.peerId);
@@ -623,39 +635,36 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         this.waitingScheduledMediaForLoad :
         this.waitingMediaForLoad).delete(details.peerId);
     }
-    media.remove();
-    this.mediaDetails.delete(media);
   }
 
   // safari подгрузит последний чанк и песня включится,
   // при этом этот чанк нельзя руками отдать из SW, потому что браузер тогда теряется
   private handleSafariStreamable(media: HTMLMediaElement) {
     media.addEventListener('play', () => {
-      /* if(media.readyState === 4) { // https://developer.mozilla.org/ru/docs/Web/API/XMLHttpRequest/readyState
-        return;
-      } */
-
-      // media.volume = 0;
       const currentTime = media.currentTime;
-      // this.setSafariBuffering(media, true);
 
       media.addEventListener('progress', () => {
         setCurrentTime(media, media.duration - 1);
 
         media.addEventListener('progress', () => {
           setCurrentTime(media, currentTime);
-          // media.volume = 1;
-          // this.setSafariBuffering(media, false);
 
           if(!media.paused) {
-            media.play()/* .catch(() => {}) */;
+            safePlay(media);
           }
         }, {once: true});
       }, {once: true});
-    }/* , {once: true} */);
+    });
   }
 
-  public resolveWaitingForLoadMedia(peerId: PeerId, mid: number, isScheduled?: boolean, slot?: number) {
+  // Pass the row's media element so it can load its original file after an edit gives the message key to a replacement.
+  public resolveWaitingForLoadMedia(peerId: PeerId, mid: number, isScheduled?: boolean, slot?: number, media?: HTMLMediaElement) {
+    const details = media && this.mediaDetails.get(media);
+    if(details?.replaced) {
+      details.load?.resolve();
+      return;
+    }
+
     const w = isScheduled ? this.waitingScheduledMediaForLoad : this.waitingMediaForLoad;
     const storage = w.get(peerId);
     if(!storage) {
@@ -674,9 +683,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     }
   }
 
-  /**
-   * Only for audio
-   */
   public isSafariBuffering(media: HTMLMediaElement) {
     // @ts-ignore
     return !!media.safariBuffering;
@@ -696,7 +702,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     await onMediaLoad(playingMedia, undefined, false); // have to wait for load, otherwise on macOS won't set
 
     const doc = getMediaFromMessage(message, true) as MyDocument;
-    if(!doc) return; // live
+    if(!doc) return;
 
     const artwork: MediaImage[] = [];
 
@@ -729,23 +735,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       const peerId = message.fromId || message.peerId;
       const peerPhoto = await managers.appPeersManager.getPeerPhoto(peerId);
       if(peerPhoto) {
-        // const result = this.managers.appAvatarsManager.loadAvatar(peerId, peerPhoto, 'photo_small');
-        // if(result.cached) {
-        //   const url = await result.loadPromise;
-        //   artwork.push({
-        //     src: url,
-        //     sizes: '160x160',
-        //     type: 'image/jpeg'
-        //   });
-        // } else {
-        //   result.loadPromise.then((url) => {
-        //     if(this.playingMedia !== playingMedia || !url) {
-        //       return;
-        //     }
-
-        //     this.setNewMediadata(message);
-        //   });
-        // }
       }
 
       title = await getPeerTitle({peerId, plainText: true, onlyFirstName: false});
@@ -810,11 +799,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   private getMessageByMedia(media: HTMLMediaElement): Message.message {
     const details = this.mediaDetails.get(media);
     return details?.message;
-    // const {peerId, mid} = details;
-    // const message = details.isScheduled ?
-    //   this.managers.appMessagesManager.getScheduledMessageByPeer(peerId, mid) :
-    //   this.managers.appMessagesManager.getMessageByPeer(peerId, mid);
-    // return message;
   }
 
   public getPlayingDetails() {
@@ -835,17 +819,9 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       message,
       media: playingMedia,
       isSavedMusic: Boolean(message.pFlags.fakeForSavedMusic),
-      /**
-       * The message was built only to render a row (the music picker's preview list) and lives
-       * nowhere else — there is no chat message behind it to open.
-       */
+      /** The message was built only to render a row (the music picker's preview list): there is no chat message behind it to open */
       isLocal: Boolean(message.pFlags.local),
-      /**
-       * True when the media was added with a non-zero `slot` (e.g. poll
-       * description / explanation audio). Such media is played in isolation:
-       * its list loader is empty, so next/previous navigation and looping
-       * are not meaningful.
-       */
+      /** Added with a non-zero `slot`: played in isolation, its list loader is empty, so next/previous and looping are not meaningful */
       isSlotted: !!details && details.storageKey !== details.mid,
       playbackParams: this.getPlaybackParams()
     };
@@ -855,8 +831,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     const media = e.target as HTMLMediaElement;
     const details = this.mediaDetails.get(media);
     const {peerId, mid} = details;
-
-    // console.log('appMediaPlaybackController: video playing', this.currentPeerId, this.playingMedia, media);
 
     const pip = this.pip;
     if(pip) {
@@ -903,7 +877,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       }
     }
 
-    // audio_pause не успеет сработать без таймаута
     setTimeout(() => {
       if(this.playingMedia !== media) {
         return;
@@ -915,17 +888,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   };
 
   private onPause = (e?: Event) => {
-    /* const target = e.target as HTMLMediaElement;
-    if(!isInDOM(target)) {
-      this.container.append(target);
-      target.play();
-      return;
-    } */
-
-    // if(this.pip) {
-    //   this.pip.play();
-    // }
-
     this.dispatchEvent('pause');
   };
 
@@ -935,8 +897,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     }
 
     this.onPause(e);
-
-    // console.log('on media end');
 
     const listLoader = this.listLoader;
     if(
@@ -955,10 +915,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     rootScope.dispatchEvent('media_play');
   }
 
-  // public get pip() {
-  //   return document.pictureInPictureElement as HTMLVideoElement;
-  // }
-
   public toggle(play?: boolean, media = this.playingMedia) {
     if(!media) {
       return false;
@@ -973,7 +929,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     }
 
     if(play) {
-      media.play();
+      safePlay(media);
     } else {
       media.pause();
     }
@@ -985,20 +941,11 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     return this.playingMedia;
   }
 
-  /**
-   * Slider value for the global-only selector (pinned audio plate) bound to whatever is
-   * playing: voice shows `volume + boost` (its 0–200% range), everything else the shared
-   * master `volume`.
-   */
   public getGlobalSliderVolume() {
     return this.getVolumeForType(this.playingMediaType);
   }
 
-  /**
-   * Apply a global-only selector value. For voice the 0–100% part sets the shared master
-   * (common with video/music) and the 100–200% part sets the voice-only boost, so the
-   * boost stays out of `volume`. For everything else it just sets the shared master.
-   */
+  /** For voice the 0–100% part sets the shared master and the 100–200% part the voice-only boost, so the boost stays out of `volume` */
   public setGlobalSliderVolume(value: number) {
     if(this.playingMediaType === 'voice') {
       this.boost = Math.max(value - 1, 0);
@@ -1055,7 +1002,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       this.removeMedia(media);
     }
 
-    // * it listens to the history it plays from - the previous account's
     this.listLoader?.cleanup();
     this.listLoader =
       this.searchContext =
@@ -1071,18 +1017,34 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   public playItem = (item: MediaItem) => {
     const {peerId, mid} = item;
     const isScheduled = this.searchContext.isScheduled;
-    const media = this.getMedia(peerId, mid, isScheduled);
+    const media = this.getMedia(peerId, mid, isScheduled) || this.addMediaOfItem(item, isScheduled);
+    if(!media) {
+      this.stop(undefined, true);
+      return;
+    }
 
-    /* if(isSafari) {
-      media.autoplay = true;
-    } */
-
-    media.play();
+    safePlay(media);
 
     setTimeout(() => {
-      this.resolveWaitingForLoadMedia(peerId, mid, isScheduled);
+      this.resolveWaitingForLoadMedia(peerId, mid, isScheduled, undefined, media);
     }, 0);
   };
+
+  /**
+   * A row lets go of its track as it goes (its chat closed, its bubble scrolled out of the chat), while the
+   * list opened from it still goes on to that track: it is made again from its message, and let go of again
+   * once it stops, unless a row has taken it meanwhile.
+   */
+  private addMediaOfItem({peerId, mid}: MediaItem, isScheduled?: boolean) {
+    const message = this.listLoader?.getMessage?.({peerId, mid}) ??
+      this.getMirroredMessage(peerId, mid, this.getMessageByMedia(this.playingMedia), isScheduled);
+    const doc = getMediaFromMessage(message, true) as MyDocument;
+    if(doc?._ !== 'document' || !isPlayableDocument(doc)) {
+      return;
+    }
+
+    return this.addMedia({message, doc, autoload: false, clean: true});
+  }
 
   public go = (length: number, dispatchJump?: boolean) => {
     const listLoader = this.listLoader;
@@ -1149,7 +1111,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       return false;
     }
 
-    this.searchContext = copy(context); // {_: type === 'audio' ? 'inputMessagesFilterMusic' : 'inputMessagesFilterRoundVoice'}
+    this.searchContext = copy(context);
     return true;
   }
 
@@ -1269,7 +1231,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       }
 
       media.addEventListener('play', onPlay);
-    } else { // maybe it's voice recording
+    } else {
       this.pauseMediaInOtherTabs();
     }
 
@@ -1286,12 +1248,13 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       if(playingMedia) {
         if(this.mediaDetails.get(playingMedia)) {
           this.setMedia(playingMedia, this.getMessageByMedia(playingMedia));
-        } else {
+        } else if(wasPlaying) {
           this.next() || this.previous();
+        } else if(this.playingMedia === media) {
+          this.dispatchEvent('stop');
         }
       }
 
-      // If it's still not cleaned
       if(this.playingMedia === media) {
         this.playingMedia = undefined;
         this.playingMediaType = undefined;
@@ -1300,11 +1263,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       if(media) {
         media.removeEventListener('play', onPlay);
       }
-
-      // I don't remember what it was for
-      // if(media && this.playingMedia === media) {
-      //   this.stop();
-      // }
 
       if(playPaused) {
         this.play();
@@ -1319,8 +1277,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   public setPictureInPicture(video: HTMLVideoElement) {
     this.pip = video;
 
-    // let wasPlaying = this.pause();
-
     const listenerSetter = new ListenerSetter();
     listenerSetter.add(video)('leavepictureinpicture', () => {
       if(this.pip !== video) {
@@ -1328,9 +1284,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       }
 
       this.pip = undefined;
-      // if(wasPlaying) {
-      //   this.play();
-      // }
 
       listenerSetter.removeAll();
     }, {once: true});
@@ -1341,16 +1294,10 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       }
 
       this.pauseMediaInOtherTabs();
-      // if(this.pause()) {
-      //   listenerSetter.add(video)('pause', () => {
-      //     this.play();
-      //   }, {once: true});
-      // }
     });
   }
 }
 
-// made once: a hot update keeps it and moves it onto the edited class (see @helpers/hotRegistry)
 const appMediaPlaybackController = new AppMediaPlaybackController();
 MOUNT_CLASS_TO.appMediaPlaybackController = appMediaPlaybackController;
 export default appMediaPlaybackController;

@@ -24,24 +24,15 @@ export type GroupCallVideoTileGeometry = {rect: GroupCallTileRect, video: GroupC
 
 const className = 'group-call-video-tile';
 const AVATAR_SIZE = 80;
-// how a tile moves, and whatever makes room for it moves with it
 export const GROUP_CALL_MOVE_DURATION = STANDARD_TRANSITION_IN_TIME;
 export const GROUP_CALL_MOVE_EASING = STANDARD_TRANSITION_EASING;
-// A new layer of the same picture (the server switching qualities) moves nothing on screen.
 const MIN_ASPECT_CHANGE = 0.01;
 
-/**
- * One camera or screencast. Until its video has a frame to show — a tile is built from a fresh
- * clone of the call's element every time the panel opens — and while the sender pauses it, the
- * tile shows the participant's avatar instead of a black box; the video fades in over it.
- */
 export default class GroupCallVideoTile {
   public readonly element: HTMLElement;
   public readonly peerId: PeerId;
-  /** Where the grid last put it, in its host's coordinates. */
   public rect: GroupCallTileRect;
   public host: HTMLElement;
-  /** How much of the frame filling the tile may cut away (getVideoBox). */
   public maxCrop: number;
 
   private readonly video: HTMLVideoElement;
@@ -56,17 +47,10 @@ export default class GroupCallVideoTile {
   private isSpeaking = false;
   private hasFrame = false;
   private isPaused = false;
-  // the video's shape the current geometry was worked out for
   private placedAspect: number;
-  // the picture covers the whole tile, the blur round it with it
   private videoFillsTile = false;
 
-  /**
-   * @param initialSize the picture's size where the call's own element already knows it: the clone
-   * has no frame yet, and a 16:9 guess would reshape the tile once its first one arrived.
-   * @param onSizeChange `animate` is off for the first frame, which only settles the tile.
-   * @param accountNumber the call's, which the tab may not show meanwhile
-   */
+  /** @param initialSize the call's own element may know it already: a 16:9 guess would reshape the tile once the first frame arrived */
   constructor(
     public readonly source: GroupCallOutputSource,
     public readonly type: GroupCallVideoTileType,
@@ -78,10 +62,8 @@ export default class GroupCallVideoTile {
   ) {
     this.peerId = getPeerId(participant.peer);
 
-    // a native button only with the keyboard layer: it takes the focus on click
     const element = this.element = Button(className, {noRipple: true, asDiv: !Modes.a11y});
     element.classList.add('is-' + type);
-    // what the participant menu opens for
     element.dataset.peerId = '' + this.peerId;
 
     const placeholder = document.createElement('div');
@@ -115,7 +97,6 @@ export default class GroupCallVideoTile {
       this.peerName = I18n.format('VoiceChat.Status.You', true);
     } else {
       peerTitleElement = new PeerTitle({peerId: this.peerId, accountNumber}).element;
-      // the title fills in later, so the name is asked for on its own
       const middleware = this.middlewareHelper.get();
       getPeerTitle({peerId: this.peerId, plainText: true, accountNumber}).then((name) => {
         if(!middleware()) return;
@@ -137,7 +118,6 @@ export default class GroupCallVideoTile {
     right.append(this.mutedIcon.container);
     info.append(left, right);
 
-    // the speaker's outline, over the picture
     const outline = document.createElement('div');
     outline.classList.add(className + '-outline');
 
@@ -148,7 +128,6 @@ export default class GroupCallVideoTile {
     this.updateAriaLabel();
   }
 
-  /** The video's own size once it has one; until then the grid lays the tile out as 16:9. */
   public get size(): GroupCallTileSize {
     const {videoWidth, videoHeight} = this.video;
     if(this.hasFrame && videoWidth && videoHeight) {
@@ -163,7 +142,6 @@ export default class GroupCallVideoTile {
     return width / height;
   }
 
-  /** The video changed its shape since the tile was placed: its box inside has to follow. */
   public get isReshaped() {
     const {placedAspect} = this;
     return placedAspect !== undefined && Math.abs(this.aspect - placedAspect) / placedAspect > MIN_ASPECT_CHANGE;
@@ -186,12 +164,10 @@ export default class GroupCallVideoTile {
     if(video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth) {
       onFrame();
     } else {
-      // the first frame actually painted, where the browser tells it; `loadeddata` otherwise
       video.requestVideoFrameCallback?.(onFrame);
       video.addEventListener('loadeddata', onFrame, {once: true});
     }
 
-    // a phone turned on its side, a screencast of another window
     video.addEventListener('resize', () => {
       if(this.hasFrame && this.isReshaped) {
         this.onSizeChange(true);
@@ -220,7 +196,6 @@ export default class GroupCallVideoTile {
     this.element.classList.toggle('has-video', showsVideo);
   }
 
-  // The tile's accessible name: whose video it is, and what a click on it does.
   private updateAriaLabel() {
     const action = I18n.format(this.type === 'presentation' ?
       (this.isPinned ? 'VoiceChat.UnpinScreencast' : 'VoiceChat.PinScreencast') :
@@ -241,7 +216,6 @@ export default class GroupCallVideoTile {
     }
   }
 
-  /** Actually speaking, by the audio level — outlined, the way the macOS app marks the speaker. */
   public setSpeaking(speaking: boolean) {
     if(this.isSpeaking === speaking) {
       return;
@@ -271,7 +245,6 @@ export default class GroupCallVideoTile {
     }
   }
 
-  /** Where it is on screen now — mid-move included — for the next move to start from. */
   public measure(): {rect: DOMRect, video: GroupCallTileSize} | undefined {
     if(!this.host) {
       return;
@@ -282,11 +255,7 @@ export default class GroupCallVideoTile {
     return rect.width ? {rect, video: {width: video.width, height: video.height}} : undefined;
   }
 
-  /**
-   * Puts the tile at `rect` of `host`. The video is sized here rather than by `object-fit`, so a
-   * move — from `from`, in the host's coordinates — animates the picture's own box with the tile's
-   * and it never stretches on the way, whatever the two shapes and crops.
-   */
+  /** Sized here rather than by `object-fit`, so a move animates the picture's own box with the tile's and it never stretches on the way. */
   public place(host: HTMLElement, rect: GroupCallTileRect, maxCrop: number, from?: GroupCallVideoTileGeometry): Animation | undefined {
     const {element, video} = this;
     // moved within one task, so the video keeps playing
@@ -328,7 +297,6 @@ export default class GroupCallVideoTile {
     }], options);
   }
 
-  /** Grows into its place, for a tile that was nowhere before (only fades in, with reduced animations). */
   public appear() {
     const translate = `translate3d(${this.rect.x}px, ${this.rect.y}px, 0)`;
     this.element.animate([
@@ -346,7 +314,6 @@ export default class GroupCallVideoTile {
     this.video.getAnimations().forEach((animation) => animation.cancel());
   }
 
-  /** Fades out before it goes, unless `animate` is off. */
   public remove(animate: boolean) {
     if(!animate || !this.element.isConnected || !this.rect) {
       this.destroy();

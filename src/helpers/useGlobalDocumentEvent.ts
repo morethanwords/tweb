@@ -21,8 +21,6 @@ export function registerGlobalDocumentEvent<Key extends keyof DocumentEventMap>(
 
   if(!eventsMap.has(eventName)) {
     eventsMap.set(eventName, value);
-    // Re-bind to the active window's document on every PiP enter/exit so the swipe directive
-    // keeps receiving pointer/touch events when the client is popped into a Document PiP window.
     value.dispose = bindActiveWindowListener((w) => w.document, eventName, value.listener);
   }
 

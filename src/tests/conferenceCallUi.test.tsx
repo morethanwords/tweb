@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createSignal} from 'solid-js';
+import {createSignal, Show} from 'solid-js';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 
@@ -12,7 +12,6 @@ vi.hoisted(() => {
   }
 
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
-  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/webp;base64,';
   vi.stubGlobal('CSS', {supports: () => true});
   vi.stubGlobal('Worker', class Worker {});
 });
@@ -65,6 +64,7 @@ import I18n from '@lib/langPack';
 import liteMode from '@helpers/liteMode';
 import CallButton from '@components/call/button';
 import FingerprintBadge from '@components/conferenceCall/fingerprintBadge';
+import EncryptionBadge from '@components/call/encryptionBadge';
 import {emojiFingerprint} from '@lib/calls/e2e/emojiFingerprint';
 import {
   GROUP_CALL_MICROPHONE_BUTTON_STATE,
@@ -78,11 +78,8 @@ import GroupCallTitleElement from '@components/groupCall/title';
 import wrapCallBubble, {getConferenceCallParticipants} from '@components/wrappers/callBubble';
 import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
 
-/** A fixed moment for the call bubbles' status line. Rendered as `CALL_TIME`. */
 const CALL_DATE = 1757270400;
 
-// The status line composes time + duration through a lang string, like every
-// official client ("{time}, {duration}"). Nothing loads the pack in a unit test.
 I18n.strings.set('Chat.CallMessage.TimeAndDuration', {
   _: 'langPackString',
   key: 'Chat.CallMessage.TimeAndDuration',
@@ -111,7 +108,6 @@ describe('conference call controls accessibility', () => {
     expect(text.id).not.toBe('');
     expect(button.getAttribute('aria-labelledby')).toBe(text.id);
     expect(text.textContent).toBe('Call.Mute');
-    // a label that names the next action is not a toggle
     expect(button.hasAttribute('aria-pressed')).toBe(false);
 
     button.click();
@@ -174,7 +170,6 @@ describe('conference call controls accessibility', () => {
   });
 
   it('derives microphone action labels from the current participant', () => {
-    // before the server lists us: what we joined with, never "Connecting..."
     expect(getMicrophoneControlAccessibility()).toEqual({
       disabled: false,
       label: 'VoipUnmute'
@@ -221,11 +216,8 @@ describe('conference call controls accessibility', () => {
     const listed = {pFlags: {can_self_unmute: true, muted: true}} as any;
     const unmute = {muted: false, at: 1000};
     expect(shouldCarryOutMicrophonePress(unmute, listed, true, 2000)).toBe(true);
-    // the microphone is already what was asked for: pressing again would undo it
     expect(shouldCarryOutMicrophonePress(unmute, listed, false, 2000)).toBe(false);
-    // an old press must not open the microphone by surprise
     expect(shouldCarryOutMicrophonePress(unmute, listed, true, 1000 + UNMUTE_INTENT_TTL_MS)).toBe(false);
-    // the label never offered to raise a hand
     expect(shouldCarryOutMicrophonePress(unmute, {pFlags: {}} as any, true, 2000)).toBe(false);
     expect(shouldCarryOutMicrophonePress({muted: true, at: 1000}, {pFlags: {can_self_unmute: true}} as any, false, 2000)).toBe(true);
   });
@@ -266,13 +258,13 @@ describe('conference verification and entry UI', () => {
     const [hash, setHash] = createSignal<Uint8Array>();
     const dispose = render(() => <FingerprintBadge emojiHash={hash()} />, host);
 
-    const card = host.querySelector('.conference-encryption-card') as HTMLElement;
-    const status = host.querySelector('.conference-encryption [role="status"]') as HTMLElement;
+    const card = host.querySelector('.encryption-badge-card') as HTMLElement;
+    const status = host.querySelector('.encryption-badge [role="status"]') as HTMLElement;
     expect(card.getAttribute('aria-label')).toBe('ConferenceEncryptedSyncing');
     expect(card.getAttribute('aria-busy')).toBe('true');
     expect(card.getAttribute('aria-expanded')).toBe('false');
     expect(card.classList.contains('is-syncing')).toBe(true);
-    expect(host.querySelectorAll('.conference-encryption-reel')).toHaveLength(4);
+    expect(host.querySelectorAll('.encryption-badge-reel')).toHaveLength(4);
     expect(status.textContent).toBe('ConferenceEncryptedSyncing');
     expect(status.getAttribute('aria-live')).toBe('polite');
     expect(status.getAttribute('aria-atomic')).toBe('true');
@@ -284,8 +276,8 @@ describe('conference verification and entry UI', () => {
     expect(status.textContent).toBe(label);
     expect(card.classList.contains('is-syncing')).toBe(false);
     expect(card.hasAttribute('aria-busy')).toBe(false);
-    expect(host.querySelectorAll('.conference-encryption-reel')).toHaveLength(0);
-    expect(host.querySelectorAll('.conference-encryption-emoji-value')).toHaveLength(4);
+    expect(host.querySelectorAll('.encryption-badge-reel')).toHaveLength(0);
+    expect(host.querySelectorAll('.encryption-badge-emoji-value')).toHaveLength(4);
     dispose();
   });
 
@@ -296,9 +288,34 @@ describe('conference verification and entry UI', () => {
     document.body.append(host);
     const dispose = render(() => <FingerprintBadge />, host);
 
-    expect(host.querySelectorAll('.conference-encryption-reel')).toHaveLength(0);
-    expect(host.querySelectorAll('.conference-encryption-emoji-pending')).toHaveLength(4);
-    expect(host.querySelector('.conference-encryption-card').textContent).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(host.querySelectorAll('.encryption-badge-reel')).toHaveLength(0);
+    expect(host.querySelectorAll('.encryption-badge-emoji-pending')).toHaveLength(4);
+    expect(host.querySelector('.encryption-badge-card').textContent).not.toMatch(/\p{Extended_Pictographic}/u);
+    dispose();
+  });
+
+  it('reports an open key card folded when it goes away, whatever takes it', () => {
+    vi.spyOn(liteMode, 'isAvailable').mockReturnValue(false);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const [shown, setShown] = createSignal(true);
+    const expandedChanges: boolean[] = [];
+    const dispose = render(() => (
+      <Show when={shown()}>
+        <EncryptionBadge caption="Encrypted" text="Text" onExpandedChange={(expanded) => expandedChanges.push(expanded)} />
+      </Show>
+    ), host);
+
+    (host.querySelector('.encryption-badge-card') as HTMLElement).click();
+    expect(expandedChanges).toEqual([true]);
+
+    setShown(false);
+    expect(expandedChanges).toEqual([true, false]);
+    expect(host.querySelector('.encryption-badge')).toBeNull();
+
+    setShown(true);
+    setShown(false);
+    expect(expandedChanges).toEqual([true, false]);
     dispose();
   });
 
@@ -343,8 +360,6 @@ describe('conference verification and entry UI', () => {
       date: CALL_DATE
     }).element.querySelector('.bubble-call-status').textContent;
 
-    // No `MessageRender.setTime` in sight: the time IS the status line, the way
-    // tdesktop's `customInfoLayout` bubble prints it.
     expect(status({_: 'messageActionConferenceCall', pFlags: {missed: true}, call_id: '7'}))
     .toBe(CALL_TIME);
 
@@ -370,8 +385,6 @@ describe('conference verification and entry UI', () => {
     expect(title(call('phoneCallDiscardReasonHangup'))).toBe('CallMessageIncoming');
     expect(title(call('phoneCallDiscardReasonMissed'))).toBe('CallMessageIncomingMissed');
     expect(title(call('phoneCallDiscardReasonBusy'))).toBe('CallMessageIncomingDeclined');
-    // Outgoing: nobody picked up means cancelled, and busy is not the caller's
-    // verdict to report (tdesktop's MediaCall::Text keeps it on the outgoing key).
     expect(title(call('phoneCallDiscardReasonMissed'), true)).toBe('CallMessageOutgoingMissed');
     expect(title(call('phoneCallDiscardReasonBusy'), true)).toBe('CallMessageOutgoing');
     expect(title(call('phoneCallDiscardReasonMissed', true))).toBe('CallMessageVideoIncomingMissed');

@@ -3,11 +3,9 @@ import {subscribeOn} from '@helpers/solid/subscribeOn';
 import CheckboxField, {CheckboxFieldOptions} from '@components/checkboxField';
 import {attachClassName} from '@helpers/solid/classname';
 
-/** The control only — put the label in a `Row.Title` next to `Row.CheckboxField` */
 export default function CheckboxFieldTsx(props: Omit<CheckboxFieldOptions, 'toggleLockIcon'> & {
   class?: string,
   signal?: Signal<boolean>,
-  /** Shows a lock inside the toggle's circle. Requires `toggle` */
   lockIcon?: Icon,
   onChange?: (checked: boolean) => void,
   ref?: (checkboxField: CheckboxField) => void

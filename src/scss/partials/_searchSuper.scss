@@ -27,7 +27,6 @@
     &.is-single {
       order: 1;
       top: auto;
-      // bottom: calc(var(--scrollable-size) * -1);
       bottom: 0;
       transform: translateY(calc(var(--scrollable-size) * -1));
       height: 0;
@@ -36,11 +35,6 @@
       @include animation-level(1) {
         transition: opacity var(--transition-standard-in);
       }
-
-      // &:before {
-      //   top: -1px;
-      //   background-color: var(--border-color);
-      // }
 
       .search-super-nav-scrollable {
         opacity: 0 !important;
@@ -56,13 +50,10 @@
 
       &.is-selecting.forwards {
         opacity: 1;
-        // transform: translateY(calc(var(--scrollable-size) * -1));
       }
     }
   }
 
-  // * a plate of its own that holds no tabs, only the bar it brings: the bar stands out of it,
-  // * the plate itself having no height
   &-selection-plate.menu-horizontal-scrollable {
     overflow: visible;
   }
@@ -105,8 +96,6 @@
     min-height: 150px;
     background: none !important;
 
-    // * loading a new query under what it showed (`holdTab`): out of sight, of the tab order and of
-    // * the accessibility tree until it is shown
     &.is-holding > * {
       visibility: hidden;
     }
@@ -125,13 +114,11 @@
   &-content-container {
     transform: translateY(0);
 
-    // * fix saving scroll on tab switching, when FROM tab has height < 100vh, and another is scrolled less than the FROM tab's height
-    // * adding 1 extra pixel for scroll
+    // fix saving scroll on tab switching when the FROM tab is shorter than 100vh and another is scrolled less than its height; +1px for scroll
     min-height: calc(var(--super-height) - #{$menu-offset});
   }
 
   &-tabs-container {
-    //min-height: 100%;
     min-height: calc(100% - #{$menu-offset});
     grid-template-rows: 100%;
     flex: 1 1 auto;
@@ -163,14 +150,11 @@
     justify-content: space-between;
   }
 
-  // A row that puts its time in Row's own right slot (audio, links) already gets the placement and
-  // the colour from there — only the size is left to say.
   .sent-time {
     font-size: 12px;
     color: var(--secondary-text-color);
   }
 
-  // the document name is a plain flex line, so its time still has to place itself
   .document-name .sent-time {
     flex: 0 0 auto;
     margin-inline-start: 8px;
@@ -183,8 +167,7 @@
     .grid-item {
       overflow: hidden;
 
-      // * the global focus ring is painted under the positioned thumbnail (`.grid-item-media`) and never seen:
-      // * an overlay above it draws the ring instead, the way the wallpapers' grid does (`.background-item`)
+      // the global focus ring is painted under the positioned thumbnail and never seen: an overlay above it draws the ring instead
       :where(.a11y) &:focus-visible {
         outline: none;
 
@@ -198,15 +181,6 @@
         }
       }
     }
-
-    /* span.video-play {
-      background-color: var(--message-time-background);
-      color: #fff;
-      text-align: center;
-      font-size: 34px;
-      line-height: 60px;
-      cursor: pointer;
-    } */
   }
 
   &-content-savedDialogs {
@@ -238,8 +212,6 @@
     }
   }
 
-  // * the selection's checkbox is laid over a thumb, so it is drawn to read on anything: a white
-  // * border, a shadow to lift it off a photo, green once it is checked
   .checkbox {
     &-box {
       box-shadow: 0px 0px 3px 0px rgb(0 0 0 / 40%);
@@ -349,6 +321,10 @@
       word-break: break-word;
     }
 
+    .search-super-link-description {
+      @include text-overflow(3);
+    }
+
     .sent-time {
       margin: 1px 0 0;
     }
@@ -379,7 +355,6 @@
       border-radius: $border-radius-big;
       overflow: hidden;
 
-      // * the tile held may be carried past the edge of the grid
       &.is-reordering {
         overflow: visible;
       }
@@ -389,10 +364,8 @@
 
         @include sortable-item-transition();
 
-        // * while the stories are rearranged, the ones that can move stand back a little, as on iOS
-        // * and Android - their picture cut in rather than the tile scaled, since a scale would shrink
-        // * the drag's own moves and a cut tile would cut its focus ring; the one held follows the
-        // * pointer, above the rest
+        // while the stories are rearranged, the ones that can move stand back a little (as iOS and Android): their picture is cut in
+        // rather than the tile scaled, since a scale would shrink the drag's own moves and a cut tile would cut its focus ring
         &.is-reorderable {
           cursor: grab;
 
@@ -412,8 +385,6 @@
         }
       }
 
-      // * what sets a story apart, in its top corner: pinned to the top, or who can see it. The
-      // * selection's checkbox takes the corner while stories are selected
       &-item-corner-icon {
         position: absolute;
         top: .25rem;
@@ -427,7 +398,6 @@
           transition: opacity var(--transition-standard-in);
         }
 
-        // * the pin's glyph has room of its own around it
         &.is-pin {
           top: 0;
           inset-inline-end: 0;
@@ -439,7 +409,6 @@
         }
       }
 
-      // * how many have seen it, in the pill a video's duration has elsewhere
       &-item-views {
         top: auto;
         bottom: .25rem;
@@ -527,7 +496,6 @@
           }
         }
 
-        // * the bar of another list, waiting in the same row (`SelectionPlate`); over `is-single`'s too
         .search-super-selection-idle .search-super-selection-container {
           opacity: 0 !important;
           pointer-events: none;
@@ -575,12 +543,10 @@
       font-weight: var(--font-weight-bold);
       color: var(--primary-text-color);
       white-space: nowrap;
-      // text-transform: capitalize;
       margin-inline-start: 1.5rem;
     }
   }
 
-  // * the bar of the reorder mode has no button before its title
   &-reorder-title {
     margin-inline-start: .5rem;
   }

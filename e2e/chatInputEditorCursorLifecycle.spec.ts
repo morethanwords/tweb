@@ -53,7 +53,6 @@ async function setCaret(
   expect(await page.evaluate(({edge, index}) => (
     window.chatInputEditorHarness.setCaretInTextblock(index, edge)
   ), {edge, index: blockIndex(descriptors, value)})).toBe(true);
-  // a key pressed while the caret is still being applied moves or extends from where it was
   await settleNativeSelection(page);
 }
 
@@ -215,9 +214,6 @@ test('moves a body caret to the summary when Details is collapsed', async({page}
   .toBe('false');
 });
 
-// a space bar held down: spaces past the line's end wrap with the caret instead of hanging out of the field, where
-// Firefox scrolled the page's hidden overflow, and the whole interface with it, to show the caret (in the app: this
-// page has no such overflow, so here it is the caret out of the field that tells, in Chromium and WebKit)
 test('keeps the caret of a run of spaces inside the field, the page unscrolled', async({page}) => {
   await setDocument(page, {type: 'doc', content: [paragraph('hello')]});
   await setCaret(page, await blocks(page), 'hello', 'end');
@@ -368,7 +364,6 @@ for(const source of BACKSPACE_SOURCES) for(const caption of ['', 'Caption']) tes
   const withEmptyParagraph = await page.evaluate(() => window.chatInputEditorHarness.document());
   await paragraphs.first().click();
   await settleNativeSelection(page);
-  // Test Undo/Redo of this deletion independently of the preceding Enter.
   await page.evaluate(() => window.chatInputEditorHarness.separateHistory());
   await pressEditorBackspace(page, source);
 
@@ -740,7 +735,6 @@ test('keeps a promoted trailing paragraph after Option+Backspace empties it', as
   expect(document.content?.[0].content?.[0].text).toBe('Before');
   expect(document.content?.[1]).toEqual({type: 'paragraph'});
 
-  // an authored empty paragraph is removed with its boundary: no line is left behind (README)
   await page.keyboard.press('Backspace');
   await settleNativeSelection(page);
   expect((await page.evaluate(() => window.chatInputEditorHarness.document())).content)
@@ -1112,7 +1106,6 @@ for(const key of ['Delete', 'Backspace'] as const) for(const source of ['keyboar
   expect(await page.evaluate(() => window.chatInputEditorHarness.document())).toEqual(before);
 });
 
-// Nothing for a line break to separate: in an empty composer it only grew the field by an empty row.
 test('an empty composer takes no line break, whichever key makes one', async({page}) => {
   await openEditor(page);
   const editor = page.locator('#editor');
@@ -1126,7 +1119,6 @@ test('an empty composer takes no line break, whichever key makes one', async({pa
     await expect(breaks, key).toHaveCount(0);
   }
 
-  // with text in it the same key breaks the line as before
   await page.keyboard.type('line');
   await page.keyboard.press('Enter');
   await settleNativeSelection(page);

@@ -6,7 +6,6 @@ import {StarGiftPreview} from '@components/stargifts/starGiftPreview';
 import {StickerTsxExtraOptions} from '@components/wrappers/sticker';
 import styles from '@components/chat/bubbles/chatThemeGift.module.scss';
 
-/** A gift made the chat's theme: the gift with the service text under it, as tdesktop shows it. */
 export function ChatThemeGiftBubble(props: {
   gift: MyStarGift,
   text: JSX.Element,

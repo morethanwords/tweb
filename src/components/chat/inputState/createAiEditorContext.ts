@@ -6,6 +6,7 @@ import type {AiEditorContext} from '@components/richMessageInput/aiContext';
 export default function createAiEditorContext(instance: ChatInput): AiEditorContext {
   return {
     capture: () => {
+      instance.stopDictationForHandOff();
       const middleware = instance.getMiddleware();
       const {peerId, threadId, type: chatType} = instance.chat;
       const editMsgId = instance.editMsgId;

@@ -1,18 +1,10 @@
-// Live waveform extractor for voice messages.
-// Taps the same MediaStream the Opus encoder is reading from and computes peaks
-// from raw Float32 PCM, mirroring the algorithm used by iOS / Android / tdesktop:
-//   * per-chunk amplitude = peak (max abs)
-//   * adaptive log-step downsampling (iOS-style) to keep ≤ 200 buckets in memory
-//   * final pass: peak = max(sum*1.8/N, 2500); value = min(31, min(s, peak)*31/peak)
-//   * 5-bit LSB-first packing across byte boundaries
+// Mirrors the waveform algorithm of iOS / Android / tdesktop.
 
 export const WAVEFORM_SAMPLES_COUNT = 100;
-export const WAVEFORM_BYTES_LENGTH = Math.ceil(WAVEFORM_SAMPLES_COUNT * 5 / 8); // 63
-const DOWNSAMPLE_THRESHOLD = WAVEFORM_SAMPLES_COUNT * 2; // 200
+export const WAVEFORM_BYTES_LENGTH = Math.ceil(WAVEFORM_SAMPLES_COUNT * 5 / 8);
+const DOWNSAMPLE_THRESHOLD = WAVEFORM_SAMPLES_COUNT * 2;
 
-// ScriptProcessorNode is deprecated but present in every browser Telegram Web
-// targets — opus-recorder uses it too, so this adds no compatibility risk.
-// Migrating both to AudioWorkletNode would be a separate, larger change.
+// ScriptProcessorNode is deprecated, but opus-recorder uses it too.
 const SCRIPT_PROCESSOR_BUFFER_LENGTH = 4096;
 
 export default class VoiceWaveformAnalyser {
@@ -38,8 +30,7 @@ export default class VoiceWaveformAnalyser {
     this.scriptProcessor = context.createScriptProcessor(SCRIPT_PROCESSOR_BUFFER_LENGTH, 1, 1);
     this.scriptProcessor.onaudioprocess = this.onAudioProcess;
     sourceNode.connect(this.scriptProcessor);
-    // ScriptProcessor only fires onaudioprocess while plugged into the graph.
-    // Output buffer is left untouched, so destination receives silence.
+    // ScriptProcessor fires only while plugged into the graph; the untouched output buffer is silent.
     this.scriptProcessor.connect(context.destination);
   }
 
@@ -47,9 +38,6 @@ export default class VoiceWaveformAnalyser {
     this.paused = paused;
   }
 
-  // Snapshot of the current per-bucket peaks (raw int amplitudes ~0..32767).
-  // Used by the recording UI to show the full waveform during pause/playback
-  // — the visualizer reads this and normalizes it for canvas rendering.
   public getCurrentPeaks(): number[] {
     return this.peaks.slice();
   }

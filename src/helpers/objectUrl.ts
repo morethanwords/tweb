@@ -25,11 +25,7 @@ function queuePinUpdate(update: ObjectURLPinUpdate) {
   });
 }
 
-// * Keeps a worker-owned shared blob URL alive for a consumer that needs the
-// * URL itself to stay resolvable — a playing media element, MediaSession
-// * artwork, wallpaper CSS — even after the worker-side LRU evicts it.
-// * Plain <img> consumers don't need this: the decoded bitmap survives
-// * revocation, and a later re-render re-requests the URL from the worker.
+// Pin worker blob URLs that consumers resolve later so cache eviction cannot break playback or CSS. Decoded images already hold their pixels.
 export function pinObjectURL(url: string) {
   // * nothing is revoked under the kill switch, so pins are pointless traffic
   if(!isObjectURL(url) || Modes.noObjectUrlRevoke) {

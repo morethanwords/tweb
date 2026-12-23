@@ -1,19 +1,4 @@
-/*
- * Bubble sandbox — put a bubble of the open chat in any state by click, as many times as it takes to see the change
- * between two states (`bubbleTransitions`), or the lack of one.
- *
- * `showBubbleSandbox()` from the console of a running app, signed in, on a dev server (`src/index.ts`). The panel acts
- * on the bubbles of the open chat: the last one in view, or the ones picked. A state is the message as it is with some
- * of it changed (`states.ts`); putting a bubble in one hands the chat the events the worker would hand it for that
- * change — `message_edit`, `messages_reactions` — in this tab only (`dispatchEventSingle`), so nothing reaches Telegram
- * and the message stays as it is everywhere else. Closing the panel puts the bubbles back, and so does switching chats.
- *
- * Beside the states: the animation level, the speed every animation the page starts plays at, the direction and how
- * an edit shows in the time (the `message_primary_edited_date` app config flag) — each put back on close.
- *
- * For a script, `window.bubbleSandbox` drives the same controller while the panel is open.
- */
-
+import cutWithEllipsis from '@helpers/string/cutWithEllipsis';
 import {createMemo, createRoot, createSignal, For, Show} from 'solid-js';
 import {render} from 'solid-js/web';
 import {unwrap} from 'solid-js/store';
@@ -34,6 +19,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {appState, setAppStateSilent, useAppConfig} from '@stores/appState';
 import {getSolidMessageBodyStructure} from '@components/chat/bubbleParts/solidMessageShell';
 import reactionsEqual from '@appManagers/utils/reactions/reactionsEqual';
+import {readStoredJSON} from '@helpers/storedChoice';
 import type {MyMessage} from '@appManagers/appMessagesManager';
 import type {StreamedMessageDraft} from '@appManagers/utils/messages/streamedMessageDrafts';
 import type Chat from '@components/chat/chat';
@@ -55,44 +41,31 @@ type Target = {
   storageKey: Chat['messagesStorageKey'],
   peerId: PeerId,
   mid: number,
-  /** the message above it in the chat, to reply to */
   previousMid?: number,
-  /** media of the chat's other messages */
   media: StateContext['media'],
-  /** a voice message, and the text it was last shown as (`voice`) */
   isVoice: boolean,
   transcribed?: string,
-  /** the message as it was before the panel showed it otherwise, which every state is made of */
   original?: Message.message,
-  /** what it was last shown as; none: as it is */
   shown?: Message.message,
-  /** what it was last edited into, which the next edit is laid against (`ChatBubbles.updateSolidMessageBody`) */
   edited?: Message.message
 };
 
 const STORAGE_KEY = 'bubble-sandbox';
-// what a streamed answer says, and how much of it comes at a time and how often, as a bot's pieces come
 const STREAM_TEXT = 'Sure! The train leaves at a quarter past seven from the second platform, so be there by seven. ' +
   'Take the tickets, the charger and something to eat: there is no buffet car on this one. ' +
   'If it is late, the next one is at nine, and I will wait for you at the entrance either way.';
 const STREAM_PIECE = 14;
-// how long a reply's quote reads "Loading"
 const LATE_REPLY_AFTER = 1500;
 const STREAM_EVERY = 160;
 const SPEEDS = [1, 0.5, 0.25, 0.1];
 const LEVELS: AnimationLevel[] = [0, 1, 2];
-// as long as a change is shown (`bubbleTransitions`), and a moment to look at the end of it
 const AUTO_CHANGE = 250;
 const AUTO_PAUSE = 700;
 
 type Stored = {speed?: number, shuffled?: DimensionId[], collapsed?: boolean, customText?: string};
 
 function readStored(): Stored {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-  } catch{
-    return {};
-  }
+  return readStoredJSON<Stored>(STORAGE_KEY) || {};
 }
 
 function store(patch: Stored) {
@@ -111,23 +84,17 @@ function asMessage(message: MyMessage) {
   return message?._ === 'message' && !message.pending ? message : undefined;
 }
 
-/** a bubble of one message with a text of its own: an album has one per item */
 function getBubbleMessage(chat: Chat, bubble: HTMLElement) {
   if(!bubble.dataset.mid || !bubble.dataset.peerId || bubble.classList.contains('is-album')) return;
   return asMessage(chat.getMessageByPeer(bubble.dataset.peerId.toPeerId(), +bubble.dataset.mid));
 }
 
-/** from where it is kept rather than through the chat, which forgets it as it goes to another one */
 function getTargetMessage(target: Target) {
   return asMessage(apiManagerProxy.getMessageFromStorage(target.storageKey, target.mid));
 }
 
-/**
- * Puts the message in this tab's copy of where it is kept, as the worker does with one it changed
- * (`ApiManagerProxy.onMirrorTask`): what renders it reads it from there too (a file, by its message)
- */
 function mirrorMessage(target: Pick<Target, 'storageKey' | 'mid'>, message: Message.message) {
-  // where it is read from (`getMessageFromStorage`): a chat's history keeps the ids of the global one there
+  // A chat's history can contain only the ID of a message whose object lives in the global history mirror.
   const storageKey = target.storageKey.endsWith('history') && isGlobalHistoryMessageId(target.mid) ?
     apiManagerProxy.getGlobalHistoryMessagesStorage() :
     target.storageKey;
@@ -151,7 +118,6 @@ function getVisibleBubbles(chat: Chat) {
   });
 }
 
-// a photo, a video, a file and a link preview, as the chat's bubbles show them
 function getChatMedia(chat: Chat, bubbles: HTMLElement[]) {
   const media: StateContext['media'] = {};
   for(const bubble of bubbles) {
@@ -202,7 +168,6 @@ function diffReactions(before: MessageReactions, after: MessageReactions) {
   };
 }
 
-/** whether the chat changes the bubble where it stands or renders it anew, and for what */
 function describeEdit(before: Message.message, after: Message.message) {
   const a = getSolidMessageBodyStructure(before) as Record<string, unknown>;
   const b = getSolidMessageBodyStructure(after) as Record<string, unknown>;
@@ -237,7 +202,6 @@ function showBubbleSandbox() {
     throw new Error('showBubbleSandbox: the app is not up yet — sign in first');
   }
 
-  // what the panel computes goes with it
   createRoot((disposeRoot) => {
     const stored = readStored();
     const dimensions = getDimensions();
@@ -259,7 +223,6 @@ function showBubbleSandbox() {
       stored.shuffled || dimensions.filter((dimension) => dimension.shuffle).map((dimension) => dimension.id)
     );
     const [customText, setCustomText] = createSignal(stored.customText ?? '**Own** text');
-    // a custom emoji to react with: the first of the default statuses, which the app keeps
     const [customEmojiId, setCustomEmojiId] = createSignal<DocId>();
     rootScope.managers.appStickersManager.getLocalStickerSet('inputStickerSetEmojiDefaultStatuses').then((set) => {
       setCustomEmojiId(set?.documents?.[0]?.id);
@@ -279,19 +242,16 @@ function showBubbleSandbox() {
     });
 
     const selectedTargets = () => selected().map((key) => known.get(key)).filter(Boolean);
-    // what the options can be for: the first bubble picked stands for the rest
     const context = createMemo(() => {
       const target = selectedTargets()[0];
       return target && getContext(target);
     });
 
-    /** with nothing picked, the last bubble in view: a chat just opened has none in view yet */
     const ensureTargets = () => {
       if(!selected().length) selectDefault();
       return selectedTargets();
     };
 
-    /** shows the bubble in the state, by the events the worker would send for that change */
     const showIn = (target: Target, next: SandboxState, force?: boolean) => {
       const message = target.original ??= getTargetMessage(target);
       if(!message) {
@@ -303,7 +263,6 @@ function showBubbleSandbox() {
       mirrorMessage(target, deepEqual(next, ORIGINAL_STATE) ? message : built);
       const shown = target.shown ?? message;
       let edit: string;
-      // what has a way of its own into the chat goes that way, as from the worker
       if(shown.views !== built.views) {
         rootScope.dispatchEventSingle('messages_views', [{peerId: target.peerId, mid: target.mid, views: built.views}]);
       }
@@ -337,8 +296,6 @@ function showBubbleSandbox() {
         target.edited = built;
       }
 
-      // what a reply quotes comes a moment after it, as a message the chat asked the server for (the one made up the
-      // last time is gone first)
       if(next.reply === 'late' && built.reply_to_mid === LATE_REPLY_MID && shown.reply_to_mid !== LATE_REPLY_MID) {
         mirrorMessage({storageKey: target.storageKey, mid: LATE_REPLY_MID}, undefined);
         window.setTimeout(() => {
@@ -359,7 +316,6 @@ function showBubbleSandbox() {
         }, LATE_REPLY_AFTER);
       }
 
-      // a voice message's text comes by an event of its own, as from the server
       const transcription = getOption(dimensions.find(({id}) => id === 'voice'), next.voice).transcription;
       if(target.isVoice && transcription && target.transcribed !== next.voice) {
         rootScope.dispatchEventSingle('message_transcribed', {peerId: target.peerId, mid: target.mid, ...transcription});
@@ -405,16 +361,11 @@ function showBubbleSandbox() {
 
     const back = () => previous() && apply(previous());
 
-    /**
-     * every bubble the panel has shown something in, as it is, and what it made up for them gone
-     * @param force made anew all the same: what the app shows in it changed (how an edit shows in the time)
-     */
     const putBack = (force?: boolean) => {
       for(const target of known.values()) {
         const original = target.original;
         showIn(target, ORIGINAL_STATE, force);
-        // a voice message's text it was shown with is its row's own, which only a bubble rendered anew forgets: its
-        // message as it is, but for a mark on its media, is no message its bubble was made of
+        // Transcription lives on the voice row. Mark the media as changed to force a rebuild and clear that state.
         if(target.transcribed && original?.media) {
           rootScope.dispatchEventSingle('message_edit', {
             storageKey: target.storageKey,
@@ -466,10 +417,9 @@ function showBubbleSandbox() {
       const [target] = targets;
       const message = target.original ?? getTargetMessage(target);
       const text = message?.message.replace(/\s+/g, ' ') || 'no text';
-      return `#${target.mid}: ${text.length > 32 ? text.slice(0, 32) + '…' : text}`;
+      return `#${target.mid}: ${cutWithEllipsis(text, 32)}`;
     });
 
-    // picking: the next click on a bubble picks it (with Shift: adds it, or drops it), and does nothing else
     const onPick = (e: MouseEvent) => {
       const chat = getChat();
       const bubble = (e.target as HTMLElement).closest?.<HTMLElement>('.bubble[data-mid]');
@@ -502,8 +452,6 @@ function showBubbleSandbox() {
       setPicking(value);
     };
 
-    // a bot's answer streamed into the chat, as the worker hands one out piece by piece (`streamed_message_update`): in
-    // this tab only, and gone at its end (`streamed_message_remove`), as a stream that was cancelled
     const [streaming, setStreaming] = createSignal<{stop: () => void}>();
     const stopStream = () => streaming()?.stop();
     const stream = () => {
@@ -513,7 +461,6 @@ function showBubbleSandbox() {
       const author = target && (target.original ?? getTargetMessage(target));
       if(!chat || !author) return;
 
-      // a temporary id after every message there, as the worker makes one
       const mids = getBubbles(chat).map((bubble) => +bubble.dataset.mid).filter(Number.isFinite);
       const tempId = +(Math.max(0, ...mids) + 0.0099).toFixed(4);
       const date = Math.floor(Date.now() / 1000);
@@ -591,11 +538,10 @@ function showBubbleSandbox() {
 
     const setEditedAsTime = (value: boolean) => {
       setAppStateSilent('appConfig', {...unwrap(appState.appConfig), message_primary_edited_date: value || undefined});
-      // the time is made anew with every edit (`ChatBubbles.updateSolidMessageBodyTime`)
       apply(state(), {force: true, keepHistory: true});
     };
 
-    // while the chat it leaves is still the open one: what it shows goes back with it
+    // Restore the fixtures before the old chat stops handling its message events.
     const onPeerChanging = () => {
       toggleAuto(false);
       stopStream();
@@ -803,7 +749,6 @@ function showBubbleSandbox() {
       stopStream();
       setPickingAndListen(false);
       appImManager.removeEventListener('peer_changing', onPeerChanging);
-      // how an edit shows in the time as it was, and the times made anew with it
       const editedAsChanged = !!useAppConfig()?.message_primary_edited_date !== initialEditedAsTime;
       if(editedAsChanged) {
         setAppStateSilent('appConfig', {
@@ -825,13 +770,11 @@ function showBubbleSandbox() {
     (window as any).bubbleSandbox = {
       state,
       report,
-      /** the bubbles it acts on */
       bubbles: () => selectedTargets().map((target) => getChat()?.bubbles.getBubble(target.peerId, target.mid)),
       apply: (patch: Partial<SandboxState>) => apply({...state(), ...patch}),
       shuffle,
       back,
       restore,
-      /** a streamed answer at the end of the chat; again, or `stop`: it goes */
       stream: (stop?: boolean) => stop ? stopStream() : stream(),
       select: (bubbles: HTMLElement[], add?: boolean) => select(bubbles, add),
       close: () => close?.()

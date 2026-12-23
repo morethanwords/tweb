@@ -6,14 +6,8 @@ import {GroupCall} from '@layer';
 import type GroupCallInstance from '@lib/calls/groupCallInstance';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 
-// tdesktop kMaxGroupCallLength (calls_group_recording_box.cpp)
 const GROUP_CALL_TITLE_MAX_LENGTH = 40;
 
-/**
- * "Edit Video Chat Title" — tdesktop's EditGroupCallTitleBox: one field, the chat's name for its
- * label (an empty title gives the call that name back), and a toast once the server took it.
- * `isAlive` says whether the call it was asked for is still the one on screen.
- */
 export default async function editGroupCallTitle(options: {
   instance: GroupCallInstance,
   isBroadcast: boolean,

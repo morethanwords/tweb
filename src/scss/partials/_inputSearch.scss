@@ -114,7 +114,6 @@
     height: var(--height);
     min-height: var(--height) !important;
     max-height: var(--height) !important;
-    //line-height: calc(var(--height) + 2px - var(--border-width) * 2);
     border-color: var(--input-search-border-color);
     line-height: var(--line-height-16);
     
@@ -125,7 +124,6 @@
     @include hover() {
       &:not(:focus) {
         border-color: var(--secondary-color) !important;
-        //border-color: #000;
       }
     }
 
@@ -149,10 +147,6 @@
       }
     }
 
-    /* &:empty:before {
-      color: #909192 !important;
-    } */
-
     &.is-empty ~ .input-search-clear:not(.always-visible),
     &:not(.is-empty) ~ .input-search-placeholder {
       display: none;
@@ -166,8 +160,6 @@
   .input-search-part {
     --max-opacity: .6;
     position: absolute;
-    // top: 50%;
-    // transform: translate(0, -50%);
     text-align: center;
     font-size: var(--icon-size);
     color: var(--secondary-text-color);
@@ -189,7 +181,6 @@
   }
 
   .preloader-container {
-    // * gives up the end side `.preloader-container` centres itself with; the start one is above
     inset-inline-end: auto;
     z-index: 1;
 
@@ -205,6 +196,10 @@
   &-clear {
     inset-inline-end: calc((var(--height) - 2.25rem) / 2);
     z-index: 1;
+  }
+
+  &-back {
+    pointer-events: all;
   }
 
   &-button {

@@ -33,15 +33,6 @@
 
     .document:not(.document-with-thumb) & {
       padding: 1.5625rem .25rem 0 .25rem;
-
-      // @include respond-to(handhelds) {
-      //   padding: 1.5rem 0px 0px 0px;
-      //   font-size: 14px;
-
-      //   &:after {
-      //     --size: .875rem;
-      //   }
-      // }
     }
 
     &:after {
@@ -51,8 +42,6 @@
       position: absolute;
       top: 0;
       right: 0;
-      // width: var(--size);
-      // height: var(--size);
       border-bottom-left-radius: .25rem;
       border-style: solid;
       border-width: calc(var(--size) / 2);
@@ -164,7 +153,6 @@
     color: var(--secondary-text-color);
     font-size: var(--font-size-14);
     line-height: var(--line-height-14);
-    //padding-right: 32px;
     pointer-events: none;
     position: relative;
   }
@@ -172,11 +160,6 @@
   .preloader-container {
     width: 2.5rem;
     height: 2.5rem;
-
-    // @include respond-to(handhelds) {
-    //   width: 1.625rem;
-    //   height: 1.625rem;
-    // }
   }
 
   .preloader-circular {
@@ -199,12 +182,10 @@
   flex-direction: column;
   justify-content: center;
   cursor: pointer;
-  // position: relative;
 
   &-ico,
   &-download {
     position: absolute;
-    // left: 0;
     margin-inline-start: calc((var(--padding-left) - var(--padding)) * -1);
     width: var(--icon-size);
     height: var(--icon-size);
@@ -218,13 +199,11 @@
     cursor: pointer;
     display: flex;
     justify-content: center;
-    transition: opacity .2s ease-in-out/* , transform .2s ease-in-out */;
+    transition: opacity .2s ease-in-out;
     opacity: 1;
-    //transform: scale(1);
 
     &.downloaded {
       opacity: 0;
-      //transform: scale(0);
     }
   }
   
@@ -239,8 +218,7 @@
   .checkbox-field-round {
     --margin-top: .25rem;
     --margin-left: .125rem;
-    // selection prepends the checkbox into the row, so the icon and the download preloader
-    // (z-index 1) after it paint on top of it
+    // Selection prepends the checkbox, so it needs a higher layer than the icon and the download preloader rendered after it.
     z-index: 3;
     margin-inline-start: calc(var(--padding-left) * -1 + var(--icon-size) - var(--size) + var(--margin-left));
     margin-top: calc(var(--icon-size) - var(--size) + var(--margin-top));

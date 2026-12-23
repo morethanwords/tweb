@@ -26,7 +26,6 @@ export default function GenericTable(props: {
   striped?: boolean;
   class?: string;
 }) {
-  // what a rich-message table shares its width by (instantView `Table`)
   const columns = createMemo(() => measureTableGrid(props.rows).columns);
   return (
     <div class={classNames(styles.wrapper, 'no-scrollbar')}>

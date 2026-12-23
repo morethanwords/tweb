@@ -17,7 +17,6 @@ export function leaveChat(peerId: PeerId, flush?: boolean) {
 
 export default async function showDeleteDialogPopup(
   peerId: PeerId,
-  // actionType: 'leave' | 'delete',
   peerType?: PeerType,
   onSelect?: (promise: Promise<any>) => void,
   threadId?: number,
@@ -25,9 +24,6 @@ export default async function showDeleteDialogPopup(
 ) {
   const managers = bindManagersToSession(rootScope.managers);
   const isSavedDialog = await managers.appPeersManager.isSavedDialog(peerId, threadId);
-  // if(isSavedDialog) {
-  //   peerId = threadId;
-  // }
 
   const peerTitleElement = await wrapPeerTitle({
     peerId: isSavedDialog ? threadId : peerId,
@@ -38,11 +34,6 @@ export default async function showDeleteDialogPopup(
   if(peerType === undefined) {
     peerType = await managers.appPeersManager.getDialogType(monoforumParentPeerId || peerId, monoforumParentPeerId ? peerId : threadId);
   }
-
-  /* const callbackFlush = (checked: PopupPeerButtonCallbackCheckboxes) => {
-    const promise = appMessagesManager.flushHistory(peerId, checkboxes ? !checked[checkboxes[0].text] : undefined);
-    onSelect && onSelect(promise);
-  }; */
 
   const callbackLeave = (e: MouseEvent, checked: PopupPeerButtonCallbackCheckboxes, flush = checkboxes && !!checked.size) => {
     // * leaves whether or not anyone wants the request: `onSelect?.(leaveChat())` skipped it without one
@@ -80,7 +71,7 @@ export default async function showDeleteDialogPopup(
     checkboxes: PopupPeerOptions['checkboxes'];
   switch(peerType) {
     case 'channel': {
-      if(/* actionType === 'delete' &&  */await managers.appChatsManager.hasRights(peerId.toChatId(), 'delete_chat')) {
+      if(await managers.appChatsManager.hasRights(peerId.toChatId(), 'delete_chat')) {
         title = 'ChannelDeleteMenu';
         description = 'AreYouSureDeleteAndExitChannel';
         buttons = [{
@@ -117,18 +108,6 @@ export default async function showDeleteDialogPopup(
       }];
       break;
     }
-
-    /* case 'megagroup': {
-      title = 'Leave Group?';
-      description = `Are you sure you want to leave this group?`;
-      buttons = [{
-        text: 'LEAVE ' + peerTitleElement,
-        isDanger: true,
-        callback: callbackLeave
-      }];
-
-      break;
-    } */
 
     case 'monoforum_thread': {
       title = 'DeleteChatUser';
@@ -201,7 +180,7 @@ export default async function showDeleteDialogPopup(
           isDanger: true,
           callback: callbackDelete
         }];
-      } else if(/* actionType === 'delete' &&  */await managers.appChatsManager.hasRights(peerId.toChatId(), 'delete_chat')) {
+      } else if(await managers.appChatsManager.hasRights(peerId.toChatId(), 'delete_chat')) {
         title = 'DeleteMegaMenu';
         description = 'AreYouSureDeleteAndExit';
         buttons = [{

@@ -1,10 +1,7 @@
-// The value behind <SolidJSHotReloadGuardProvider>: the app's imperative singletons and the components that would
-// otherwise import them, collected here once — only the app's root imports this module (pages/bootstrapIm, the popup
-// sandbox) — and handed to the provider, which stays light enough for any component to mount.
 import AppMediaViewer, {onMediaCaptionClick} from '@components/mediaViewer';
 import AppMediaViewerStatic from '@components/mediaViewer/static';
 import {AutonomousMonoforumThreadList} from '@components/autonomousDialogList/monoforumThreads';
-import {openInstantViewInAppBrowser} from '@components/browser';
+import {openInstantViewInAppBrowser, openPdfInAppBrowser, showOpenPdf} from '@components/browser';
 import {avatarNew, AvatarNewTsx, StoriesSegments} from '@components/avatarNew';
 import BusinessHours from '@components/businessHours';
 import ButtonMenu, {ButtonMenuSync} from '@components/buttonMenu';
@@ -37,6 +34,7 @@ import showStarsRatingPopup from '@components/popups/starsRating';
 import showStarsPopup from '@components/popups/stars';
 import showToggleReadDatePopup from '@components/popups/toggleReadDate';
 import {setQuizHint} from '@components/quizHint';
+import {showOngoingCall} from '@components/topbarCall';
 import Row from '@components/rowTsx';
 import appSidebarLeft from '@components/sidebarLeft';
 import {openEmojiStatusPicker} from '@components/sidebarLeft/emojiStatusPicker';
@@ -178,13 +176,12 @@ registerHotReloadGuard({
   createStoriesViewerWithPeer,
   createStoriesViewerWithProvider,
   openInstantViewInAppBrowser,
+  openPdfInAppBrowser,
+  showOpenPdfInAppBrowser: showOpenPdf,
+  showOngoingCall,
   switchAccount,
   closeAddAccount,
   tabs
 });
 
-// An edit below a popup or a tab registered here runs this module again and registers the new one, which the code
-// that reads the registry at call time picks up. The singletons and the tab classes (solidJsTabs/tabs's top-level
-// values, which `SidebarSlider.getTab()` matches the open tabs with by `instanceof`) are the same across that: the dev
-// server keeps them (see @helpers/hotRegistry).
 if(import.meta.hot) import.meta.hot.accept();

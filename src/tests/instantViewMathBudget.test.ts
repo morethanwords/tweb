@@ -1,59 +1,49 @@
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {afterAll, afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
-import {MAX_FORMULA_EXPANDED_TOKENS, MAX_FORMULA_NODES, renderLatexInto} from '@components/instantViewMath';
-import type {Temml} from '@helpers/math/loadTemml';
+import {runInNewContext} from 'node:vm';
+import {afterEach, describe, expect, test, vi} from 'vitest';
+import {MAX_FORMULA_EXPANDED_TOKENS, MAX_FORMULA_NODES, hydrateInlineMath, renderLatexInto} from '@components/instantViewMath';
+import {encodeInlineMath} from '@helpers/math/mathMarker';
+import {setAppWindow} from '@helpers/appWindow';
 import {getMiddleware} from '@helpers/middleware';
+import {freshFrame, temml, thousandNodes, useMathMLStyle} from '@/tests/helpers/temml';
 
-// The Node build carries the same patch as the script the app loads (patches/temml.patch), so
-// the library-level budget is exercised on real Temml; the app loads its copy via a <script>
-// tag jsdom cannot fetch, so `loadTemml` is the seam.
+vi.mock('@helpers/math/loadTemml', async() => ({default: (await import('@/tests/helpers/temml')).loadRealTemml}));
 const require = createRequire(import.meta.url);
-const temml: Temml & {renderToString(source: string, options?: object): string} = require('temml/dist/temml.cjs');
-vi.mock('@helpers/math/loadTemml', () => ({default: () => Promise.resolve(temml)}));
 
-// the report's payload: a 200-character macro body used 999 times — one short of `maxExpand`
 const bodyBomb = '\\def\\x{' + 'a'.repeat(200) + '}' + '\\x'.repeat(999);
-// 90k tokens from ONE expansion of a `#1#1…` macro (under the budget by itself), repeated 30 times
 const argumentBomb = '\\def\\x#1{' + '#1'.repeat(300) + '}' + ('\\x{' + 'a'.repeat(300) + '}').repeat(30);
-// stays under the token budget (99 902) and is stopped by the node budget instead
 const nodeBomb = '\\def\\x{' + 'a'.repeat(100) + '}' + '\\x'.repeat(999);
-// no macro at all: `\cancelto` builds its body twice, so nesting is exponential in the builder
-const cancelBomb = Array.from({length: 12}).reduce<string>((source) => `\\cancelto{x}{${source}}`, 'x');
-// 1500 cells and 1500 rows from 6 expansions
+const cancelled = (times: number, body: string) =>
+  Array.from({length: times}).reduce<string>((source) => `\\cancelto{x}{${source}}`, body);
+const cancelBomb = cancelled(12, 'x');
 const matrixBomb = '\\def\\a{' + 'x&'.repeat(500) + '}\\def\\b{' + '\\\\'.repeat(500) + '}' +
   '\\begin{matrix}\\a\\a\\a x\\b\\b\\b\\end{matrix}';
-// `Number("999…")` is Infinity, which the column loop ran towards until the heap was gone
 const columnBomb = '\\begin{alignedat}{' + '9'.repeat(310) + '}x\\end{alignedat}';
-// 60k `\middle`s: the `\left` handler used to copy its body once per delimiter
 const middleBomb = '\\def\\a{' + 'x\\middle|'.repeat(100) + '}\\left(' + '\\a'.repeat(600) + '+\\right)';
+const copied3375Times = (token: string) => '\\def\\a#1{' + '#1'.repeat(15) + '}\\a{\\a{\\a{' + token + '}}}';
+const verbBomb = copied3375Times('\\verb|' + 'لا'.repeat(10_000) + '|');
+const nameBomb = copied3375Times('\\ref{\\' + 'a'.repeat(10_000) + '}');
+const marksBomb = '\\def\\a#1{' + '#1'.repeat(15) + '}\\a{a' + '́'.repeat(9_000) + '}';
+const cancelledVerbBomb = cancelled(5, '\\verb|' + 'x'.repeat(1_000) + '|');
+const referenceBomb = cancelled(2, '\\ref x'.repeat(999));
+const longVerb = '\\verb|' + 'x'.repeat(30_000) + '|';
 
-// the app's budgets (see renderLatexInto); the library defaults are ten times looser
+const budgets = {
+  displayMode: true,
+  throwOnError: true,
+  maxExpandTokens: MAX_FORMULA_EXPANDED_TOKENS,
+  maxNodes: MAX_FORMULA_NODES
+};
 function renderToString(source: string) {
-  return temml.renderToString(source, {
-    displayMode: true,
-    throwOnError: true,
-    maxExpandTokens: MAX_FORMULA_EXPANDED_TOKENS,
-    maxNodes: MAX_FORMULA_NODES
-  });
+  return temml.renderToString(source, budgets);
 }
 
 describe('formula budgets', () => {
-  // jsdom gives MathML elements no `style`, which Temml writes to while building the DOM; HTML
-  // elements keep their own, so a bag on `Element` reaches only the MathML ones
-  beforeAll(() => {
-    Object.defineProperty(Element.prototype, 'style', {
-      configurable: true,
-      get() {
-        return this.__style ??= {};
-      }
-    });
-  });
-  afterAll(() => {
-    delete (Element.prototype as any).style;
-  });
+  useMathMLStyle();
   afterEach(() => {
     document.body.textContent = '';
+    vi.restoreAllMocks();
   });
 
   test('the shipped Temml charges expanded tokens against a budget', () => {
@@ -62,6 +52,31 @@ describe('formula budgets', () => {
     expect(shipped).toContain('countExpandedTokens');
     expect(shipped).toContain('maxNodes');
     expect(shipped).toContain('Too many columns in alignat');
+
+    const shippedTemml: typeof temml = runInNewContext(shipped + '\ntemml');
+    expect(shippedTemml.renderToString('a \\ref{eq} \\verb|f(x) = y|', budgets)).toContain('<math');
+    expect(() => shippedTemml.renderToString(verbBomb, budgets)).toThrow(/Too many expanded tokens/);
+    expect(() => shippedTemml.renderToString(referenceBomb, budgets)).toThrow(/Too many MathML nodes/);
+    expect(() => shippedTemml.renderToString(cancelledVerbBomb, budgets)).toThrow(/Too many MathML nodes/);
+  });
+
+  test('a token is charged by the length of its text', () => {
+    expect(renderToString(copied3375Times('\\verb|x|'))).toContain('<math');
+    for(const source of [verbBomb, nameBomb, marksBomb]) {
+      const started = performance.now();
+      expect(() => renderToString(source)).toThrow(/Too many expanded tokens/);
+      expect(performance.now() - started).toBeLessThan(1_000);
+    }
+  });
+
+  test('links and text are charged against the node budget as they are built', () => {
+    expect(renderToString(longVerb)).toContain('<math');
+    expect(renderToString('a \\ref{eq} b')).toContain('<a href');
+    for(const source of [cancelledVerbBomb, referenceBomb]) {
+      const started = performance.now();
+      expect(() => renderToString(source)).toThrow(/Too many MathML nodes/);
+      expect(performance.now() - started).toBeLessThan(1_000);
+    }
   });
 
   test('a formula that builds too many MathML nodes is cut off while building', () => {
@@ -117,30 +132,180 @@ describe('formula budgets', () => {
     expect(element.childElementCount).toBe(0);
   });
 
-  // ~1k nodes, in groups of 100 so that the build itself stays cheap
-  const thousandNodes = '\\def\\x{{' + 'a'.repeat(100) + '}}' + '\\x'.repeat(10);
   const mount = () => {
     const element = document.createElement('span');
     document.body.append(element);
     return element;
   };
-  // every typeset arms a frame that resets the allowance, so one frame leaves it full whatever
-  // the tests before did
-  const freshFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  // Freeze the clock for node-budget tests because jsdom builds nodes more slowly than a browser.
+  const stubClock = (step: number) => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now += step);
+  };
 
   test('formulas beyond a frame\'s allowance wait for the next frame', async() => {
+    stubClock(0);
     await freshFrame();
     const elements = Array.from({length: 6}, mount);
     const typeset = () => elements.filter((element) => element.querySelector('math')).length;
 
     const done = Promise.all(elements.map((element) => renderLatexInto(element, thousandNodes, true)));
     await Promise.resolve();
-    // the first ones fill the frame's allowance of 2k nodes, the rest still show their source
     expect(typeset()).toBe(2);
     expect(elements[5].textContent).toBe(thousandNodes);
 
     await done;
     expect(typeset()).toBe(6);
+  });
+
+  test('a formula that fails spends the frame\'s allowance by the time it took', async() => {
+    const endless = '\\def\\a#1{#1#1#1#1\\a{#1x}}\\a x';
+    expect(() => renderToString(endless)).toThrow(/Too many expanded tokens/);
+
+    stubClock(30);
+    await freshFrame();
+    const failing = mount();
+    const element = mount();
+    const done = Promise.all([renderLatexInto(failing, endless, true), renderLatexInto(element, 'x', true)]);
+    await Promise.resolve();
+    expect(failing.textContent).toBe(endless);
+    expect(failing.childElementCount).toBe(0);
+    expect(element.querySelector('math')).toBeNull();
+
+    await done;
+    expect(element.querySelector('math')).toBeTruthy();
+  });
+
+  test('text is charged to a frame\'s allowance like nodes', async() => {
+    stubClock(0);
+    await freshFrame();
+    const elements = Array.from({length: 4}, mount);
+    const typeset = () => elements.filter((element) => element.querySelector('math')).length;
+
+    const done = Promise.all(elements.map((element) => renderLatexInto(element, longVerb, true)));
+    await Promise.resolve();
+    expect(typeset()).toBe(2);
+    expect(elements[3].textContent).toBe(longVerb);
+
+    await done;
+    expect(typeset()).toBe(4);
+  });
+
+  const pageFiller = longVerb;
+  const mountMessage = (formulas: number, source = pageFiller) => {
+    const generation = getMiddleware();
+    const middleware = generation.get();
+    const elements = Array.from({length: formulas}, mount);
+    const late: boolean[] = [];
+    const ready = Promise.all(elements.map((element) => renderLatexInto(element, source, true, middleware, false, (isLate) => late.push(isLate))));
+    return {generation, elements, ready, late};
+  };
+  const isTypeset = (element: HTMLElement) => !!element.querySelector('math');
+  const waitForTypeset = (elements: HTMLElement[], count: number) =>
+    vi.waitFor(() => expect(elements.filter(isTypeset).length).toBe(count), {timeout: 10_000});
+
+  test('formulas past the page\'s budget keep their source until nodes are given back', async() => {
+    stubClock(0);
+    const sample = mount();
+    await renderLatexInto(sample, pageFiller, true);
+    const perFormula = sample.getElementsByTagName('*').length + (sample.textContent.length >> 4);
+    sample.remove();
+    const fitting = Math.ceil(50_000 / perFormula);
+    const attack = mountMessage(fitting + 2);
+    const other = mountMessage(1, 'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}');
+    try {
+      await waitForTypeset(attack.elements, fitting);
+      await freshFrame();
+      await freshFrame();
+      expect(attack.elements.filter(isTypeset).length).toBe(fitting);
+      expect(await Promise.race([other.ready.then(() => 'settled'), freshFrame().then(() => 'waiting')])).toBe('settled');
+      expect(isTypeset(other.elements[0])).toBe(false);
+      expect(attack.elements[attack.elements.length - 1].textContent).toBe(pageFiller);
+
+      const composer = mount();
+      await renderLatexInto(composer, 'x^2', false, undefined, true);
+      expect(isTypeset(composer)).toBe(true);
+
+      attack.generation.destroy();
+      await waitForTypeset(other.elements, 1);
+      expect(other.late).toEqual([true]);
+    } finally {
+      attack.generation.destroy();
+      other.generation.destroy();
+    }
+
+    const filler = mountMessage(fitting);
+    const text = getMiddleware();
+    try {
+      await waitForTypeset(filler.elements, fitting);
+      const fragment = document.createElement('p');
+      fragment.textContent = 'roots ' + encodeInlineMath('x^2') + ' and ' + encodeInlineMath('y^2');
+      document.body.append(fragment);
+      let lateOnes = 0;
+      const ready = hydrateInlineMath(fragment, text.get(), true, () => ++lateOnes);
+      expect(await Promise.race([ready.then(() => 'settled'), freshFrame().then(() => 'waiting')])).toBe('settled');
+      filler.generation.destroy();
+      await waitForTypeset([...fragment.querySelectorAll<HTMLElement>('[data-inline-math]')], 2);
+      expect(lateOnes).toBe(2);
+    } finally {
+      filler.generation.destroy();
+      text.destroy();
+    }
+
+    const next = mountMessage(fitting - 1);
+    try {
+      await next.ready;
+      expect(next.elements.every(isTypeset)).toBe(true);
+    } finally {
+      next.generation.destroy();
+    }
+  });
+
+  test('however many formulas wait for the page, they are given its nodes back', async() => {
+    stubClock(0);
+    const sample = mount();
+    await renderLatexInto(sample, pageFiller, true);
+    const fitting = Math.ceil(50_000 / (sample.getElementsByTagName('*').length + (sample.textContent.length >> 4)));
+    sample.remove();
+    const filler = mountMessage(fitting);
+    await waitForTypeset(filler.elements, fitting);
+    const many = getMiddleware();
+    const element = mount();
+    // The queue must exceed V8's function argument limit to catch passing it to a call with spread.
+    await Promise.all(Array.from({length: 150_000}, () => renderLatexInto(element, 'x', false, many.get())));
+    try {
+      expect(() => filler.generation.destroy()).not.toThrow();
+      many.destroy();
+      const startedAt = Date.now();
+      await freshFrame();
+      await freshFrame();
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+    } finally {
+      many.destroy();
+      filler.generation.destroy();
+    }
+  }, 60_000);
+
+  test('the frames formulas wait for are the window\'s the app is in', async() => {
+    stubClock(0);
+    await freshFrame();
+    const hidden = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0);
+    const pip = {
+      requestAnimationFrame: (callback: FrameRequestCallback) => window.setTimeout(() => callback(performance.now()), 16),
+      cancelAnimationFrame: (id: number) => window.clearTimeout(id)
+    } as unknown as Window;
+    const elements = Array.from({length: 6}, mount);
+    try {
+      const done = Promise.all(elements.map((element) => renderLatexInto(element, thousandNodes, true, undefined, true)));
+      await Promise.resolve();
+      expect(elements.filter((element) => element.querySelector('math')).length).toBe(2);
+      setAppWindow(pip);
+      await vi.waitFor(() => expect(elements.every((element) => element.querySelector('math'))).toBe(true), {timeout: 5_000});
+      await done;
+    } finally {
+      hidden.mockRestore();
+      setAppWindow(window);
+    }
   });
 
   test('a formula deferred to a later frame leaves a destroyed generation alone', async() => {

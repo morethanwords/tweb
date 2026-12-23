@@ -16,9 +16,6 @@ type GetItemsArgs<T> = FetchItemsArgs & {
   backLimit?: number;
 };
 
-/**
- * Fetches in only one direction if given an offset (and if no cache is found). If no offset is given, it will always fetch first
- */
 export class SlicedCachedFetcher<T> {
   private isEnd = false;
   private cachedSlices: string[][] = [];
@@ -49,7 +46,7 @@ export class SlicedCachedFetcher<T> {
 
     if(remainingLimit && !dontFetch) {
       const lastCachedItem = lastItem(result);
-      // adding + 1 to include the last cached item for the slices to merge
+      // Include the last cached item in the next fetch so the overlapping slices merge.
       const cachedOffsetId = lastCachedItem ? (BigInt(lastItem(result)) + BigInt(1)).toString() : undefined;
 
       const additionalLimit = lastCachedItem ? 1 : 0;
@@ -83,7 +80,6 @@ export class SlicedCachedFetcher<T> {
     }
 
     const items = result
-    // remove the item with offsetId, was used only for making sure slices overlap
     .filter(id => String(id) !== String(offsetId))
     .map(id => this.cachedItemsMap.get(String(id)));
 

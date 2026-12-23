@@ -4,16 +4,6 @@ import {SliceEnd} from '@helpers/slicedArray';
 import pause from '@helpers/schedulers/pause';
 import {randomLong} from '@helpers/random';
 
-// "A basic group shows no new messages" (2026-09-28): the other member posted a message with a link,
-// and the same account read the chat and replied from another device. The web client's dialog,
-// history top and read cursor stayed on the message before, although the messages were known.
-// Both ways they can reach the client are replayed here: live, and missed then fetched by the
-// getDifference a reconnect ends with (a dead socket is simulated by dropping every pushed update).
-//
-// A  — the web client under test: managers, live updates
-// A2 — another session of the same account ("the phone"): raw requests only
-// B  — the other member of the group: raw requests only
-//
 // TG_API_SEED_A2 has to be an independent session of account A (a tmp/preview-sessions/*.json
 // minted for it), never the one TG_API_SEED points at.
 
@@ -92,8 +82,7 @@ describeOrSkip('basic group: messages from the other member and from another ses
         random_id: randomLong()
       });
 
-      // * a basic group lives in each account's own message id space, so every client
-      // * has to look the id up on its own side
+      // Basic-group message IDs are account-local, so each account must look up its own ID.
       const getLastId = async(client: typeof A) => {
         const history: any = await client.apiManager.invokeApi('messages.getHistory', {
           peer: inputPeer,
@@ -108,7 +97,7 @@ describeOrSkip('basic group: messages from the other member and from another ses
         return history.messages[0].id as number;
       };
 
-      // * the other side may not have the message yet right after sendMessage returns
+      // sendMessage can return before the receiving account sees the message.
       const waitForNewId = async(client: typeof A, after: number) => {
         for(let i = 0; i < 40; ++i) {
           const id = await getLastId(client);
@@ -141,7 +130,6 @@ describeOrSkip('basic group: messages from the other member and from another ses
         return {top_message, read_inbox_max_id, unread_count};
       };
 
-      // * the chat is open on the web client, its history loaded to the bottom
       const createdId = await getLastId(A2);
       await send(B, 'Как у вас дела?');
       const firstId = await waitForNewId(A2, createdId);
@@ -173,7 +161,6 @@ describeOrSkip('basic group: messages from the other member and from another ses
           await waitFor(() => !managersA.apiUpdatesManager.updatesState.syncLoading, 15000);
         }
 
-        // * the other member reads the replies once the web client is back
         await B.apiManager.invokeApi('messages.readHistory', {peer: inputPeer, max_id: 0});
         await pause(3000);
 

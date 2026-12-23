@@ -5,6 +5,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import markGridCornerItem, {GRID_CORNER_CLASSES} from '@helpers/dom/markGridCornerItem';
 import highlightingColor from '@helpers/highlightingColor';
+import makeColorWallPaper from '@helpers/makeColorWallPaper';
 import throttle from '@helpers/schedulers/throttle';
 import ColorPicker, {ColorPickerColor} from '@components/colorPicker';
 import Section from '@components/section';
@@ -42,8 +43,6 @@ const BackgroundColor = () => {
     const background = themeController.getThemeSettings(theme);
     const wallPaper = background?.wallpaper;
     const color = wallPaper?.settings?.background_color;
-    // `background_color` is a number; swatches store data-color as "#rrggbb", so format + pad it
-    // (leading-zero colors like #008dd0 must still match).
     const target = color ? grid.querySelector(`.grid-item[data-color="#${color.toString(16).padStart(6, '0')}"]`) : null;
     if(active === target) {
       return;
@@ -64,25 +63,13 @@ const BackgroundColor = () => {
       const settings = themeController.getThemeSettings(theme);
       const hsla = highlightingColor(rgba);
 
-      let wallPaper: WallPaper = {
-        _: 'wallPaperNoFile',
-        id: 0,
-        pFlags: {},
-        settings: {
-          _: 'wallPaperSettings',
-          background_color: parseInt(hex.slice(1), 16),
-          pFlags: {}
-        }
-      };
+      let wallPaper: WallPaper = makeColorWallPaper(parseInt(hex.slice(1), 16));
 
-      // On tinted base, blend the picked solid color toward the iOS Dark Blue palette so
-      // single-color picks from "Set Color" land in the navy family same as Chat Wallpaper grid.
       if(theme.name === 'tinted') {
         wallPaper = blendWallpaperForTinted(wallPaper, settings.accent_color);
       }
 
-      // `settings` is a readonly Solid store node — assigning to it is silently dropped (the same
-      // bug that broke the Chat Wallpaper tab). Persist through the store setter instead.
+      // `settings` is a readonly Solid store node: assigning to it is silently dropped, so persist through the store setter
       themeController.setWallpaperForCurrentTheme(wallPaper, hsla);
 
       appImManager.applyCurrentTheme({
@@ -118,14 +105,12 @@ const BackgroundColor = () => {
       applyColor(color);
     }, {listenerSetter: tab.listenerSetter});
 
-    // mirror legacy onOpen()
     setTimeout(() => {
       const settings = themeController.getThemeSettings(theme);
       const color = settings?.wallpaper?.settings?.background_color;
 
       const isColored = !!color && settings.wallpaper._ === 'wallPaperNoFile';
 
-      // * set active if type is color
       if(isColored) {
         colorPicker.onChange = onColorChange;
       }
@@ -147,9 +132,6 @@ const BackgroundColor = () => {
       <Section>
         {colorPicker.container}
       </Section>
-      {/* Same grid as Chat Wallpaper — Shared-Media look, full-bleed, no Section card. The colors
-          are static so there's nothing to wait on; the grid shows immediately. `background-item`
-          opts each swatch into the shared selection styling (ring + corner rounding). */}
       <div>
         <div class="search-super-content-media-grid" ref={grid}>
           <For each={COLORS}>

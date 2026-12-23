@@ -32,7 +32,11 @@ export function mountSendMenu(element: HTMLElement, trigger: HTMLElement, direct
 export default class SendMenu {
   private type: 'schedule' | 'reminder';
   private isPaid: boolean;
+  private sendOptions: boolean;
+  private isTargetCurrent: () => boolean;
+  private openings = 0;
   private middlewareHelper: MiddlewareHelper;
+  private element: HTMLElement;
 
   constructor(private options: {
     onSilentClick: () => void,
@@ -49,13 +53,23 @@ export default class SendMenu {
     effectsWithinMenu?: () => boolean,
     effect?: () => DocId,
     onEffect?: (effect: DocId) => void,
-    /** what the AI editor does to what is sent, when a request of it is saved for that */
     aiSendStyleLabel?: () => string,
     onSendWithoutAiStyleClick?: () => void,
-    onRemoveAiStyleClick?: () => void
+    onRemoveAiStyleClick?: () => void,
+    canDictate?: () => boolean,
+    onDictationClick?: () => void,
+    /**
+     * What the menu opens for (a composer's chat and topic), taken as it is asked for: a menu built for one is neither
+     * shown nor acted on once its owner went to another meanwhile (`Chat` is reused across peers)
+     */
+    captureTarget?: () => () => boolean
   }) {
     this.middlewareHelper = options.middleware.create();
     this.createMenu();
+  }
+
+  public close() {
+    if(this.element?.classList.contains('active')) contextMenuController.close();
   }
 
   public setPeerParams(params: {peerId: PeerId, isPaid: boolean}) {
@@ -64,7 +78,6 @@ export default class SendMenu {
   }
 
   private createButtons(): ButtonMenuItemOptionsVerifiable[] {
-    // * named by what it turns off, as the menu opens
     const turnOffAiSendStyle: ButtonMenuItemOptionsVerifiable = {
       icon: 'edit_stars',
       text: 'AiEditor.ApplyOnSend.TurnOff',
@@ -78,7 +91,7 @@ export default class SendMenu {
       }
     };
 
-    return [{
+    const buttons: ButtonMenuItemOptionsVerifiable[] = [{
       icon: 'mute',
       text: 'Chat.Send.WithoutSound',
       onClick: this.options.onSilentClick,
@@ -110,6 +123,35 @@ export default class SendMenu {
       onClick: () => this.options.onEffect(undefined),
       verify: () => !!this.options.effect?.()
     }];
+
+    buttons.forEach((button) => {
+      const verify = button.verify;
+      button.verify = () => this.sendOptions && verify();
+    });
+
+    if(this.options.onDictationClick) {
+      buttons.splice(buttons.length - 1, 0, {
+        icon: 'transcribe',
+        text: 'SpeechToText.FeatureDictationTitle',
+        onClick: this.options.onDictationClick,
+        verify: () => !!this.options.canDictate?.()
+      });
+    }
+
+    buttons.forEach((button) => {
+      const onClick = button.onClick;
+      if(!onClick) return;
+      button.onClick = (e) => {
+        if(this.isTargetCurrent?.() === false) {
+          contextMenuController.close();
+          return;
+        }
+
+        return onClick(e);
+      };
+    });
+
+    return buttons;
   }
 
   private createMenu() {
@@ -121,35 +163,39 @@ export default class SendMenu {
       listenerSetter.removeAll();
     });
 
-    this.createButtons();
     const buttons = this.createButtons();
-    const element = ButtonMenuSync({buttons, listenerSetter});
+    const element = this.element = ButtonMenuSync({buttons, listenerSetter});
     element.classList.add('menu-send', this.options.openSide);
 
     attachContextMenuListener({
       element: this.options.onContextElement,
       callback: async(e) => {
         const managers = bindManagersToSession(rootScope.managers);
-        if(this.options.onOpen && !this.options.onOpen()) {
+        const isTargetCurrent = this.options.captureTarget?.() ?? (() => true);
+        const sendOptions = !this.options.onOpen || this.options.onOpen();
+        if(!sendOptions && !this.options.canDictate?.()) {
           return;
         }
 
+        const opening = ++this.openings;
+        this.sendOptions = sendOptions;
+
         cancelEvent(e);
-        await Promise.all(buttons.map(async(button) => {
-          const result = await verifyMenuItem(button);
-          button.element.classList.toggle('hide', !result);
-        }));
+        // * kept to this opening until it is shown: the rows are shared by every opening, and one let go of below changes
+        // * none of them under the menu another opening shows
+        const shown = await Promise.all(buttons.map((button) => verifyMenuItem(button)));
 
         const middlewareHelper = getMiddleware();
         const middleware = middlewareHelper.get();
 
         const reactionsMenuPosition = 'horizontal';
         let reactionsMenu: ChatReactionsMenu;
-        if(this.options.withEffects?.()) {
+        const reactionsMiddlewareHelper = middleware.create();
+        if(sendOptions && this.options.withEffects?.()) {
           reactionsMenu = new ChatReactionsMenu({
             managers,
             type: reactionsMenuPosition,
-            middleware,
+            middleware: reactionsMiddlewareHelper.get(),
             onFinish: async(reaction) => {
               contextMenuController.close();
               reaction = await reaction;
@@ -171,14 +217,32 @@ export default class SendMenu {
           });
 
           await reactionsMenu.init();
-
-          // const menuPadding = ChatContextMenu.getReactionsMenuPadding(reactionsMenuPosition);
         }
 
-        // * the owner went away while the menu was being built
-        if(!menuMiddleware()) {
+        // * the button may have changed while the menu was being built: the owner went away, a later opening began, or the
+        // * menu is no longer opened by it (for the send, nor for Dictation); the send's options came (what they are was
+        // * not asked); or they went (a bot started streaming and the button is Stop): Dictation alone then, never a send
+        // * from that button
+        const sendOptionsNow = !this.options.onOpen || this.options.onOpen();
+        if(
+          opening !== this.openings ||
+          !menuMiddleware() ||
+          !isTargetCurrent() ||
+          (!sendOptionsNow && !this.options.canDictate?.()) ||
+          (sendOptionsNow && !sendOptions)
+        ) {
           middlewareHelper.destroy();
           return;
+        }
+
+        this.isTargetCurrent = isTargetCurrent;
+        this.sendOptions = sendOptions;
+        buttons.forEach((button, i) => button.element.classList.toggle('hide', !shown[i]));
+        if(!sendOptionsNow && sendOptions) {
+          this.sendOptions = false;
+          buttons.forEach((button) => button.element.classList.toggle('hide', button.verify?.() !== true));
+          reactionsMiddlewareHelper.destroy();
+          reactionsMenu = undefined;
         }
 
         const trigger = this.options.onContextElement;

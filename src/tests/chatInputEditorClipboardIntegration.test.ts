@@ -7,7 +7,7 @@ import {
 import {dispatchPaste} from '@/tests/helpers/chatInputEditor';
 import type {JSONContent} from '@tiptap/core';
 import {Slice} from '@tiptap/pm/model';
-import {AllSelection, TextSelection} from '@tiptap/pm/state';
+import {AllSelection, Plugin, TextSelection} from '@tiptap/pm/state';
 import {CellSelection} from '@tiptap/pm/tables';
 import {createChatInputEditorTestData} from '@components/chat/inputEditor/testData';
 import {copiedRange} from '@components/chat/inputEditor/selectionSlice';
@@ -35,6 +35,45 @@ describe('Tiptap chat input editor: Clipboard', () => {
     tiptap.commands.setContent(tableDocument([['A', 'B'], ['C', 'D']]));
     tiptap.commands.setTextSelection(4);
     expect(handlePaste?.(tiptap.view, pasteEvent('<p>cell text</p>'), Slice.empty)).toBe(false);
+  });
+
+  test.each([
+    ['HTML', 'transformPastedHTML'],
+    ['plain text', 'transformPastedText']
+  ] as const)('keeps from the browser a paste whose %s could not be read', (_name, hook) => {
+    const {editor, input} = mountEditor();
+    // ProseMirror reads the clipboard before preventing default, so a reader that throws can leave native paste active.
+    (editor as TiptapEditorInternals).editor.registerPlugin(new Plugin({props: {
+      [hook]: () => {
+        throw new Error('unreadable');
+      }
+    }}));
+    const errors: string[] = [];
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.error?.message);
+      event.preventDefault();
+    };
+    window.addEventListener('error', onError);
+    const event = dispatchPaste(input, hook === 'transformPastedHTML' ? '<p>text</p>' : '', 'text');
+    window.removeEventListener('error', onError);
+
+    expect(errors).toEqual(['unreadable']);
+    expect(event.defaultPrevented).toBe(true);
+    expect(editor.getRichValue().value).toBe('');
+  });
+
+  test.each([
+    ['side by side', (tag: string) => `<${tag}>one</${tag}><${tag}>two</${tag}>`, 'one\ntwo'],
+    ['formatted', (tag: string) => `<p>A</p><${tag} style="font-weight: bold">B</${tag}>`, 'A\nB']
+  ])('pastes forms %s as the blocks they are', (_name, html, text) => {
+    const pasted = (tag: string) => {
+      const {editor, input} = mountEditor();
+      dispatchPaste(input, html(tag), text);
+      const value = editor.getRichValue();
+      editor.destroy();
+      return value;
+    };
+    expect(pasted('form')).toEqual(pasted('div'));
   });
 
   test.each([false, true])('pastes only the HTML clipboard fragment, plainOnly=%s', (plainOnly) => {
@@ -65,8 +104,7 @@ describe('Tiptap chat input editor: Clipboard', () => {
   test.each([false, true])('uses the plain selection when a full HTML document includes unselected content, plainOnly=%s', (plainOnly) => {
     const {editor, input} = mountEditor(undefined, {plainOnly});
     const text = 'Diversify your offerings by combining up to five business activities, across multiple different industries.';
-    // Reduced from a native Chromium copy inside a details element: no fragment comments,
-    // a serialized shadow slot, and unrelated following content in the HTML representation.
+    // Chromium can copy a selection inside details as a serialized shadow slot with no fragment markers and extra page content.
     const html = '<meta charset="utf-8"><html><body><div><details open>' +
       `<slot id="details-content" pseudo="details-content"><div><p>${text}</p></div></slot></details>` +
       '<details><summary>Another activity</summary></details></div>' +
@@ -245,8 +283,6 @@ describe('Tiptap chat input editor: Clipboard', () => {
       {type: 'paragraph', content: [{type: 'text', text: 'C'}]}
     ]});
     const document = tiptap.state.doc;
-    // "A" is 1-2, the empty line 4, "B" 8-9, "C" 13-14; what the copy holds, and what it pastes into an
-    // empty field
     const copied = (from: number, to: number) => {
       tiptap.commands.setContent(document.toJSON());
       tiptap.commands.setTextSelection({from, to});
@@ -255,25 +291,19 @@ describe('Tiptap chat input editor: Clipboard', () => {
       tiptap.view.pasteHTML(dom.innerHTML, new Event('paste') as ClipboardEvent);
       return {text, pasted: (logicalContent(tiptap) as JSONContent[]).map((node) => node.type)};
     };
-    // up to the start of the item: the empty line it crossed stays, the item does not come along
     expect(copied(1, 8)).toEqual({text: 'A\n', pasted: ['paragraph']});
-    // from the end of the item: the line after it alone
     expect(copied(9, 14)).toEqual({text: 'C', pasted: ['paragraph']});
 
-    // a plain line's break, nothing but line breaks, a whole document: as selected
     expect(copiedRange(TextSelection.create(document, 1, 4))).toBeUndefined();
     expect(copiedRange(TextSelection.create(document, 2, 4))).toBeUndefined();
     expect(copiedRange(new AllSelection(document))).toBeUndefined();
 
-    // begun in an empty item, ended in one: the item with it, its checkbox too
     const item = (text: string, attrs?: JSONContent['attrs']): JSONContent => (
       {type: 'listItem', attrs, content: [{type: 'paragraph', content: text ? [{type: 'text', text}] : undefined}]}
     );
     tiptap.commands.setContent({type: 'doc', content: [{type: 'bulletList', content: [item('', {checkbox: true, checked: true}), item('Next')]}]});
-    // the empty line is 3, "Next" 7-11
     expect(copiedRange(TextSelection.create(tiptap.state.doc, 3, 11))).toBeUndefined();
     tiptap.commands.setContent({type: 'doc', content: [{type: 'bulletList', content: [item('Next'), item('')]}]});
-    // "Next" is 3-7, the empty line 11
     expect(copiedRange(TextSelection.create(tiptap.state.doc, 3, 11))).toBeUndefined();
   });
 
@@ -288,7 +318,6 @@ describe('Tiptap chat input editor: Clipboard', () => {
       {type: 'chatTableTitle'},
       {type: 'table', content: [{type: 'tableRow', content: [{type: 'tableCell', content: [paragraph('x')]}]}]}
     ]};
-    // where a text starts, or ends
     const at = (text: string, end?: boolean) => {
       let position: number;
       tiptap.state.doc.descendants((node, offset) => {
@@ -306,17 +335,12 @@ describe('Tiptap chat input editor: Clipboard', () => {
       return {blocks, openStart: slice.openStart, openEnd: slice.openEnd, text: tiptap.view.serializeForClipboard(selected).text};
     };
 
-    // up to the start of a list after a formula, a table: with them, closed, and without the list
     expect(copied([paragraph('A'), formula, list('B')], ['A'], ['B'])).toEqual({blocks: ['paragraph', 'blockMath'], openStart: 1, openEnd: 0, text: 'A\nx^2'});
     expect(copied([paragraph('A'), table, list('B')], ['A'], ['B'])).toMatchObject({blocks: ['paragraph', 'chatTableWrapper'], openEnd: 0, text: 'A\nx'});
-    // from the end of an item before a formula, a photo: with them, closed
     expect(copied([list('A'), formula, paragraph('C')], ['A', true], ['C', true])).toEqual({blocks: ['blockMath', 'paragraph'], openStart: 0, openEnd: 1, text: 'x^2\nC'});
     expect(copied([list('A'), photo, paragraph('C')], ['A', true], ['C', true])).toMatchObject({blocks: ['richMedia', 'paragraph'], openStart: 0});
-    // up to the start of a photo's caption in a quote: the photo, above it, with it
     const quotedPhoto: JSONContent = {type: 'blockquote', content: [{...photo, content: [{type: 'text', text: 'caption'}]}]};
     expect(copied([paragraph('A'), quotedPhoto], ['A'], ['caption']).blocks).toEqual(['paragraph', 'blockquote']);
-    // from the end of a table's title into its cells, or up to them from before it: the table keeps its
-    // title, the title its table
     const titled: JSONContent = {...table, content: [{type: 'chatTableTitle', content: [{type: 'text', text: 'T'}]}, table.content[1]]};
     expect(copied([titled, paragraph('C')], ['T', true], ['x', true]).blocks).toEqual(['chatTableWrapper']);
     expect(() => copied([paragraph('A'), titled], ['A'], ['x'])).not.toThrow();
@@ -327,7 +351,6 @@ describe('Tiptap chat input editor: Clipboard', () => {
     const tiptap = (editor as TiptapEditorInternals).editor;
     const paragraph = (text: string): JSONContent => ({type: 'paragraph', content: [{type: 'text', text}]});
     const item = (text: string, ...rest: JSONContent[]): JSONContent => ({type: 'listItem', content: [paragraph(text), ...rest]});
-    // where a text starts, or ends
     const at = (text: string, end?: boolean) => {
       let position: number;
       tiptap.state.doc.descendants((node, offset) => {
@@ -352,9 +375,7 @@ describe('Tiptap chat input editor: Clipboard', () => {
       expect(tiptap.state.doc.toJSON()).toEqual(before);
     };
 
-    // from the end of a line to the start of a list's second item
     cutAndPasteBack([paragraph('p'), {type: 'bulletList', content: [item('one'), item('two')]}], ['p', true], ['two']);
-    // an item with a nested list, up to the start of the next item
     cutAndPasteBack([{type: 'bulletList', content: [
       item('one'),
       item('two', {type: 'bulletList', content: [item('nested'), item('below')]}),
@@ -372,15 +393,11 @@ describe('Tiptap chat input editor: Clipboard', () => {
     };
     const types = (html: string) => pasted(html).map((node) => node.type);
 
-    // as a browser copies a selection that ends where a list begins, in a wrapper of the page's too
     expect(types('<p>Some text</p><div class="wrap"><ol></ol></div>')).toEqual(['paragraph']);
-    // or where an item begins: a reversed list keeps the numbers it counted down from two items
     const [list] = pasted('<ol reversed><li><p>C</p></li><li></li></ol>');
     expect(list).toMatchObject({type: 'orderedList', attrs: {start: 2, reversed: true}});
     expect(list.content).toHaveLength(1);
-    // a line break is something to paste
     expect(types('<p>Some text</p><ul><li><br></li></ul>')).toEqual(['paragraph', 'bulletList']);
-    // an empty cell is a cell of the grid
     const [table] = pasted('<table><tr><td>x</td><td></td></tr></table>');
     const row = table.content.find((node) => node.type === 'table').content[0];
     expect(row.content).toHaveLength(2);
@@ -441,7 +458,6 @@ describe('Tiptap chat input editor: Clipboard', () => {
     .toMatchObject({source: 'x+y'});
     expect(content[1].content?.find((node) => node.type === 'inlineRichAnchor')?.attrs)
     .toMatchObject({name: 'inline-anchor'});
-    // an expandable quote of paragraphs stays collapsed in a rich message (layer 229)
     expect(content[2].attrs).toMatchObject({collapsed: true, rich: true});
     expect(content[2].content?.[content[2].content.length - 1]).toMatchObject({
       type: 'blockquoteCaption',

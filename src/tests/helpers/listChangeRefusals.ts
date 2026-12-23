@@ -5,34 +5,22 @@ import lastItem from '@helpers/array/lastItem';
 
 export const ids = (docs: MyDocument[]) => docs.map((doc) => doc.id);
 
-/** A document by its id, the same one each time it is asked for: what a list and a manager's getDoc both hand out */
 export function makeDocs() {
   const docs: {[id: string]: MyDocument} = {};
   return (id: string) => docs[id] ??= {_: 'document', id} as any as MyDocument;
 }
 
-/** A manager whose list of the user's (the faved stickers, the saved GIFs) changes here before the server answers */
 export type ListChanging = {
-  // * the requests that send the changes, in order, each waiting for the test to answer it
   calls: DeferredCall[],
   change: (id: string, remove?: boolean) => Promise<unknown>,
-  // * the request's flag that a removal sets
   removeFlag: string,
   getList: () => MyDocument[],
-  // * the server's list put in place of the one here, as an update reads it anew
   replaceList: (ids: string[]) => void,
-  // * each change as it was told, which the toast follows: added or taken out
   told: () => boolean[],
-  // * the lists the panel was told were put back
   reverted: () => MyDocument[][],
-  // * how many times the list was read from the server
   listReads: () => number
 };
 
-/**
- * A change of such a list that the server did not take stayed made here until a reload. Now it is taken out as if it had
- * not been made (OptimisticListChanges), the same for every such list
- */
 export default function testListChangeRefusals(create: (list: string[], limit?: number) => ListChanging) {
   const refusal = {type: 'MEDIA_INVALID'};
   const requested = (changing: ListChanging, count: number) => vi.waitFor(() => expect(changing.calls).toHaveLength(count));
@@ -54,7 +42,6 @@ export default function testListChangeRefusals(create: (list: string[], limit?: 
     await expect(making).rejects.toBe(refusal);
 
     expect(ids(changing.getList())).toEqual(list);
-    // * the toast follows the change told: it was told once, and its undoing is not
     expect(changing.told()).toEqual([!remove]);
     expect(changing.reverted()).toHaveLength(1);
     expect(changing.reverted()[0]).toBe(changing.getList());

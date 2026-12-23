@@ -1,9 +1,3 @@
-/*
- * Setting a private chat's theme (messages.setChatTheme) the way tdesktop and Android do: applied
- * to the cached full user at once, the chat's own wallpaper dropped, and a gift — a theme of one
- * chat at a time — moved off the chat it was the theme of. The gifts that can be a theme come
- * paged from account.getUniqueGiftChatThemes, the hash describing the list from its start.
- */
 import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import {ChatTheme, StarGift, UserFull, WallPaper} from '@layer';
@@ -150,12 +144,10 @@ describe('AppThemesManager.setChatTheme', () => {
     expect(fullUsers[ALICE].wallpaper).toBeUndefined();
     expect(calls).toContainEqual({method: 'messages.setChatWallPaper', params: {peer: {_: 'inputPeerUser', user_id: ALICE}}});
 
-    // * a chat known to have no wallpaper is left alone
     calls.length = 0;
     await manager.setChatTheme(BOB.toPeerId(false), {_: 'chatTheme', emoticon: '🎄'});
     expect(calls.map((call) => call.method)).toEqual(['messages.setChatTheme']);
 
-    // * one not known at all is asked anyway, as tdesktop always does
     calls.length = 0;
     await manager.setChatTheme(CAROL.toPeerId(false), {_: 'chatTheme', emoticon: '🎄'});
     expect(calls.map((call) => call.method)).toEqual(['messages.setChatTheme', 'messages.setChatWallPaper']);
@@ -169,7 +161,6 @@ describe('AppThemesManager.setChatTheme', () => {
     });
 
     const promise = manager.setChatTheme(ALICE.toPeerId(false), {_: 'chatTheme', emoticon: '🎄'});
-    // * asked for after the theme, so sent after it
     const wallPaperSet = manager.setChatWallPaper(ALICE.toPeerId(false), {wallPaper: {_: 'wallPaperNoFile', id: 2, pFlags: {}} as any});
     answer({_: 'updates'});
     await Promise.all([promise, wallPaperSet]);
@@ -191,7 +182,6 @@ describe('AppThemesManager.setChatTheme', () => {
 
     const wallPaperSet = manager.setChatWallPaper(ALICE.toPeerId(false), {wallPaper: {_: 'wallPaperNoFile', id: 2, pFlags: {}} as any});
     const themeSet = manager.setChatTheme(ALICE.toPeerId(false), {_: 'chatTheme', emoticon: '🎄'});
-    // * the theme waits for the wallpaper's answer, whose service message puts the wallpaper in the chat again
     expect(calls.map((call) => call.method)).toEqual(['messages.setChatWallPaper']);
     (manager as any).appProfileManager.setCachedChatWallPaper(ALICE.toPeerId(false), {_: 'wallPaperNoFile', id: 2, pFlags: {}});
     answerWallPaper({_: 'updates'});
@@ -209,7 +199,6 @@ describe('AppThemesManager.setChatTheme', () => {
     });
 
     const promise = manager.setChatTheme(ALICE.toPeerId(false), {_: 'chatTheme', emoticon: '🎄'});
-    // * the other side sets one for both meanwhile
     (manager as any).appProfileManager.setCachedChatWallPaper(ALICE.toPeerId(false), {_: 'wallPaperNoFile', id: 3, pFlags: {}}, true);
     answer({_: 'updates'});
     await promise;
@@ -270,7 +259,6 @@ describe('AppThemesManager.setChatTheme', () => {
     await expect(manager.setChatTheme(ALICE.toPeerId(false), {_: 'chatTheme', emoticon: '🎄'})).rejects.toEqual({type: 'THEME_INVALID'});
     expect(refreshed).toEqual([ALICE.toPeerId(false)]);
 
-    // * the chat's wallpaper is not asked to go for a theme the server did not take
     const {manager: withWallPaper, calls} = makeManager({
       fullUsers: {[ALICE]: {_: 'userFull', wallpaper: {_: 'wallPaperNoFile', id: 1}} as any},
       setChatTheme: () => Promise.reject({type: 'THEME_INVALID'})
@@ -309,7 +297,6 @@ describe('AppThemesManager.setChatWallPaper', () => {
       for_both: undefined
     });
     expect(fullUsers[ALICE].wallpaper).toMatchObject({id: 7});
-    // * this side's own now, not the other side's
     expect(fullUsers[ALICE].pFlags.wallpaper_overridden).toBeUndefined();
 
     calls.length = 0;
@@ -334,7 +321,6 @@ describe('AppThemesManager.setChatWallPaper', () => {
     expect(wallPaperCall(calls)).toEqual({peer: {_: 'inputPeerUser', user_id: ALICE}});
     expect(fullUsers[ALICE].wallpaper).toBeUndefined();
 
-    // * which one this side had before is the server's to say
     calls.length = 0;
     await manager.setChatWallPaper(ALICE.toPeerId(false), {revert: true});
     expect(wallPaperCall(calls)).toEqual({peer: {_: 'inputPeerUser', user_id: ALICE}, revert: true});
@@ -347,7 +333,6 @@ describe('AppThemesManager.setChatWallPaper', () => {
       fullUsers: {[ALICE]: {_: 'userFull'} as any},
       setChatWallPaper: () => refused ? Promise.reject({type: 'PEER_ID_INVALID'}) : Promise.resolve({_: 'updates'})
     });
-    // * its answer would undo the next change, coming after it
     let refetched: () => void;
     (manager as any).appProfileManager.refreshFullPeer = () => new Promise<void>((resolve) => refetched = resolve);
 
@@ -382,7 +367,6 @@ describe('AppThemesManager.getUniqueGiftChatThemes', () => {
     expect(slugs(more)).toEqual(['Cake-1', 'Cake-2']);
     expect(more.hasMore).toBe(false);
 
-    // * nothing more to ask for
     await manager.getUniqueGiftChatThemes(true);
 
     pages[''] = {_: 'account.chatThemesNotModified'};
@@ -414,7 +398,6 @@ describe('AppThemesManager.getUniqueGiftChatThemes', () => {
 
     await manager.getUniqueGiftChatThemes();
     const checked = manager.getUniqueGiftChatThemes();
-    // * a theme the server refuses lets the list go
     await manager.setChatTheme(ALICE.toPeerId(false), giftTheme('Cake-1')).catch(() => {});
     release();
 
@@ -440,7 +423,6 @@ describe('AppThemesManager.getUniqueGiftChatThemes', () => {
 
     await manager.getUniqueGiftChatThemes();
     const more = manager.getUniqueGiftChatThemes(true);
-    // * another tab's picker asks for the start of the list meanwhile, which has changed
     expect(slugs(await manager.getUniqueGiftChatThemes())).toEqual(['Cake-3']);
     release();
 

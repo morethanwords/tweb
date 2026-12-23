@@ -7,10 +7,6 @@ declare global {
   interface Window {chatInputEditorHarness: ChatInputEditorBrowserHarness}
 }
 
-// Tiptap v3.28.0 demos: UndoRedo, TaskList, ListItem, CodeBlock, Paragraph.
-// Use the production editor and native input; the public path is the API used
-// by our toolbar, and is checked separately from native shortcuts.
-
 test.beforeEach(async({page}) => {
   await openEditor(page, 'domcontentloaded');
   await page.locator('#editor').click();
@@ -249,9 +245,7 @@ for(const {marker, type, mark} of [
   .toEqual({type: 'paragraph', content: [{type: 'text', text: marker}]});
 });
 
-// Telegram's markdown rather than upstream's CommonMark: `__` is italic, as in every official client
-// and in the parser a sent message goes through, and a single `*` or `_` marks nothing — it would
-// also eat the `_-_` of an underline.
+// Telegram's markdown, not CommonMark: `__` is italic, and a single `*` or `_` marks nothing (it would eat the `_-_` of an underline).
 for(const how of ['typed', 'pasted'] as const) for(const {marker, mark} of [
   {marker: '**abc**', mark: 'bold'}, {marker: '__abc__', mark: 'italic'},
   {marker: '*abc*'}, {marker: '_abc_'}, {marker: '_-_abc_-_'}

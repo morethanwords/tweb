@@ -12,7 +12,8 @@ import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
 import {StarGift, TextWithEntities} from '@layer';
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import {FloatingStarsBalance} from '@components/popups/floatingStarsBalance';
-import {createPaymentPopup, type PopupPaymentResult} from '@components/popups/payment';
+import {createPaymentPopup} from '@components/popups/payment';
+import {paymentFinished} from '@components/popups/paymentHandle';
 import {toastNew} from '@components/toast';
 import {StarGiftTransferPreview} from '@components/stargifts/transferPreview';
 import {ChipTab, ChipTabs} from '@components/chipTabs';
@@ -41,13 +42,10 @@ export default function showBuyResaleGiftPopup(options: {
 
   createPopup(() => {
     const [ton, setTon] = createSignal(myGift.resellOnlyTon ?? false);
-    // layer 229 lets a resale purchase carry a message and choose whether the buyer's name is
-    // shown on the gift. Buying for yourself is anonymous by default, as in the other clients.
     const isSelf = recipientId === rootScope.myId;
     const [anonymous, setAnonymous] = createSignal(isSelf);
     const [textWithEntities, setTextWithEntities] = createSignal<TextWithEntities>();
 
-    // the button waits for the purchase's outcome, so a second press cannot start another one
     const onBuy = async(): Promise<false> => {
       try {
         await buy();
@@ -78,7 +76,7 @@ export default function showBuyResaleGiftPopup(options: {
           {amount: myGift.resellPriceStars, currency: STARS_CURRENCY}
       });
 
-      const result = await new Promise<PopupPaymentResult>((resolve) => popup.addEventListener('finish', resolve));
+      const result = await paymentFinished(popup);
       if(result === 'paid' || result === 'pending') {
         finish(true);
       }

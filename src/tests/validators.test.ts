@@ -1,7 +1,6 @@
 import {isUsernameValid, isWebAppNameValid} from '../lib/richTextProcessor/validators';
 
 // Mirrors TDLib's is_valid_username (with tweb's 3-char minimum):
-// https://github.com/tdlib/td/blob/master/td/telegram/misc.cpp is_valid_username
 describe('isUsernameValid', () => {
   test('accepts a plain valid username', () => {
     expect(isUsernameValid('durov')).toBe(true);
@@ -10,8 +9,8 @@ describe('isUsernameValid', () => {
   });
 
   test('rejects too short / too long', () => {
-    expect(isUsernameValid('ab')).toBe(false); // < 3
-    expect(isUsernameValid('a'.repeat(33))).toBe(false); // > 32
+    expect(isUsernameValid('ab')).toBe(false);
+    expect(isUsernameValid('a'.repeat(33))).toBe(false);
   });
 
   test('rejects a non-letter first character', () => {
@@ -25,7 +24,6 @@ describe('isUsernameValid', () => {
     expect(isUsernameValid('abc def')).toBe(false);
   });
 
-  // The two regression cases — TDLib rejects both; the dead `=== ''` checks let them through.
   test('rejects a trailing underscore', () => {
     expect(isUsernameValid('abc_')).toBe(false);
     expect(isUsernameValid('username_')).toBe(false);

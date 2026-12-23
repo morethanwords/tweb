@@ -2,17 +2,7 @@ import {expect, Page, test} from '@playwright/test';
 import {openChatList} from './chatList.helpers';
 
 /*
- * Unread chats only, chosen in a folder's menu: the list holds the folder's unread chats and
- * nothing else, says so in a bar over it, keeps a chat that is read meanwhile where it is until
- * the list is built again - opening another folder and coming back drops it - and the bar's close
- * button brings every chat back, the archive among them. Either way the rows are swapped behind a
- * fade, never in a frame of the list that can be seen.
- *
- * It needs unread chats, so it marks two read plain chats of All chats as unread, the way "Mark as
- * unread" does (never a forum: marking one reads its topics), and takes the marks back at the end,
- * a failure half-way included - only where the mark alone makes a chat unread. It needs the
- * folder tabs too, so an account without folders is skipped. Like the other signed-in specs it
- * runs against an authorized preview, and skips rather than reporting a pass it never made:
+ * Marks two read plain chats of All chats as unread (never a forum: that reads its topics) and takes the marks back at the end, a failure half-way included; needs folder tabs. Skips without an authorized preview rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm exec playwright test e2e/dialogUnreadOnly.spec.ts
@@ -20,7 +10,6 @@ import {openChatList} from './chatList.helpers';
 
 test.skip(!process.env.PLAYWRIGHT_BASE_URL, 'needs an authorized preview: PLAYWRIGHT_BASE_URL');
 
-/** What the open folder's list holds, top to bottom, and the rows of it that are on screen */
 function getList(page: Page) {
   return page.evaluate(() => {
     const w = window as any;
@@ -33,13 +22,11 @@ function getList(page: Page) {
       .map((item: any) => item.id)
       .filter((id: any) => typeof(id) === 'number') as number[],
       rows,
-      // * the Archived Chats row, pinned on top of All chats
       hasArchive: !!xd.customPinnedDialog && xd.sortedList.has(xd.customPinnedDialog)
     };
   });
 }
 
-// * the list holds the first of `expected`, in their order: a page or more, not all of them
 function isStartOf(peerIds: number[], expected: number[]) {
   return !!peerIds.length && peerIds.every((peerId, idx) => peerId === expected[idx]);
 }
@@ -103,7 +90,6 @@ async function recordSwitch(page: Page, action: () => Promise<void>) {
   });
 
   await action();
-  // * faded out, built again, faded in
   await expect.poll(() => page.evaluate(() => {
     const frames: Frame[] = (window as any).__unreadOnlyFrames;
     return frames.some((frame) => frame.opacity === 0) && frames[frames.length - 1].opacity === 1;
@@ -134,9 +120,6 @@ test('shows the unread chats only, keeps one read meanwhile until the list is bu
     'the account has no folders, so no folder tabs to choose the mode in'
   );
 
-  // * from the top of All chats, so that among its unread chats they are on the first page. Plain
-  // * chats only, read by the client's own measure: a forum is unread by its topics, and marking
-  // * one unread reads them instead
   const marked = await page.evaluate(async() => {
     const w = window as any;
     const managers = w.rootScope.managers;
@@ -173,7 +156,6 @@ test('shows the unread chats only, keeps one read meanwhile until the list is bu
     const bar = page.locator('.chatlist-overlay').getByText('Unread chats only');
     await expect(bar).toBeVisible();
 
-    // * the list holds the first page or more of them, an account may have many
     const unreadPeerIds = await getUnreadPeerIds(page, 0);
     await expect.poll(async() => {
       const {peerIds} = await getList(page);
@@ -184,8 +166,6 @@ test('shows the unread chats only, keeps one read meanwhile until the list is bu
     expect(rows.every((peerId) => unreadPeerIds.includes(peerId))).toBe(true);
     expect(hasArchive).toBe(false);
 
-    // * the chat read now stays where it is: it is the one just opened. And it stays through the
-    // * updates that come after the counter has let go of it - the next message in the open chat
     const [read] = marked;
     await setUnreadMark(page, [read], false);
     await expect.poll(async() => (await getUnreadPeerIds(page, 0)).includes(read)).toBe(false);
@@ -196,12 +176,10 @@ test('shows the unread chats only, keeps one read meanwhile until the list is bu
     }, read);
     expect((await getList(page)).peerIds).toEqual(shown);
 
-    // * the active folder offers every chat back instead
     await page.locator('#folders-tabs .menu-horizontal-div-item').first().click({button: 'right'});
     await expect(page.locator('.btn-menu.active .btn-menu-item').filter({hasText: 'Show All Chats'})).toBeVisible();
     await page.keyboard.press('Escape');
 
-    // * built again on coming back from another folder, the list has no place for it any more
     const hasOtherFolder = await page.locator('#folders-tabs .menu-horizontal-div-item').count() > 1;
     if(hasOtherFolder) {
       await page.locator('#folders-tabs .menu-horizontal-div-item').nth(1).click();

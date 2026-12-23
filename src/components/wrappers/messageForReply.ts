@@ -43,6 +43,7 @@ export type WrapMessageForReplyOptions = Modify<WrapMessageActionTextOptions, {
 export default async function wrapMessageForReply<T extends WrapMessageForReplyOptions>(
   options: T
 ): Promise<T['plain'] extends true ? string : DocumentFragment> {
+  let textMessage = options.text === undefined ? options.message as Message.message : undefined;
   const content = getMessageForReplyContent(options.message, options.text);
   options.text = content.text;
   if(!options.plain && options.highlightWord) {
@@ -128,6 +129,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
         const groupedText = await appMessagesManager.getGroupedText(message.grouped_id);
         options.text = groupedText?.message || '';
         entities = groupedText?.totalEntities || [];
+        textMessage = groupedText;
 
         if(!withoutMediaType) {
           addPart('AttachAlbum');
@@ -168,6 +170,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
           break;
         case 'messageMediaVenue': {
           options.text = media.title;
+          textMessage = undefined;
           addPart('AttachLocation');
           break;
         }
@@ -191,7 +194,6 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
           addPart('AttachContact');
           break;
         case 'messageMediaWidget':
-          // the caption is the preview of a widget; the stub only stands in for a missing one
           if(!options.text) addPart('AttachWidget');
           break;
         case 'messageMediaGame': {
@@ -231,7 +233,6 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
 
             addPart('AttachSticker');
 
-            // will combine two parts into one
             const p = parts.splice(i, 2);
             if(plain) parts.push((p[0] as string) + (p[1] ? p[1] as string : ''));
             else {
@@ -244,7 +245,6 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
           } else if(document.type === 'audio') {
             const attribute = getAudioAttribute(document);
             const names = [attribute?.title, attribute?.performer].filter(Boolean);
-            // The icon is drawn by `getMessagePreviewIcon` unless this is plain text.
             const f = (plain ? '🎵 ' : '') + (names.length ? names.join(' - ') : document.file_name);
             addPart(undefined, plain ? f : wrapEmojiText(f));
           } else {
@@ -350,8 +350,6 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
 
           addPart(UNSUPPORTED_LANG_PACK_KEY);
           options.text = '';
-          // messageText += media._;
-          // /////appMessagesManager.log.warn('Got unknown media type!', message);
           break;
       }
     }
@@ -381,6 +379,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
   if(isRestricted) {
     options.text = getMessageRestrictionReason(message as Message.message).text;
     entities = [];
+    textMessage = undefined;
     isRichPreview = false;
   }
 
@@ -390,7 +389,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
 
     entities ??= parseEntities(options.text);
 
-    // the code stays hidden in a notification too, as in tdesktop
+    // Keep login codes hidden in notification previews too, as Desktop does.
     const {peerId: messagePeerId, fromId} = message as Message.message;
     const loginCodeEntity = fromId === messagePeerId && getLoginCodeEntity(messagePeerId, options.text);
     if(loginCodeEntity) {
@@ -401,21 +400,18 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
     if(plain) {
       parts.push(wrapPlainText(options.text, entities));
     } else {
-      // let entities = parseEntities(text.replace(/\n/g, ' '));
-
       let what: DocumentFragment | HTMLElement;
       if(options.canTranslate) {
-        const richMessage = (message as Message.message).rich_message;
         what = TranslatableMessage({
           peerId: (message as Message.message).peerId,
-          ...(richMessage ? {
+          ...(!textMessage || textMessage.rich_message ? {
             textWithEntities: {
               _: 'textWithEntities',
               text: options.text,
               entities
             }
           } : {
-            message: message as Message.message
+            message: textMessage
           }),
           richTextOptions: someRichTextOptions,
           middleware: options.middleware,

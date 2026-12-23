@@ -1,47 +1,28 @@
 import '@helpers/peerIdPolyfill';
-import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {importWebApp, MINI_APP_BOT_ID as BOT_ID, openWebApp, webAppBridge} from '@/tests/mocks/webAppBridge';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
+import type {RequestWebViewOptions} from '@appManagers/appAttachMenuBotsManager';
+import type {BotApp} from '@layer';
 
 const mocks = vi.hoisted(() => ({
-  confirmationPopup: vi.fn(),
-  listeners: undefined as Record<string, (...args: any[]) => any>,
-  dispatched: [] as Array<{type: string, data: any}>
+  confirmationPopup: vi.fn()
 }));
 
 vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
-// * the frame's bridge: what the mini app asks for, and what it is answered
-vi.mock('@components/telegramWebView', () => ({
-  default: class {
-    public iframe = document.createElement('iframe');
-    public lastDispatchedWebViewEvent: any;
-    public addMultipleEventsListeners(listeners: typeof mocks.listeners) {
-      mocks.listeners = listeners;
-    }
-    public dispatchWebViewEvent(type: string, data: any) {
-      mocks.dispatched.push({type, data});
-    }
-  }
-}));
 
-const BOT_ID = 777 as BotId;
 const MY_ID = (42 as UserId).toPeerId(false);
 
 let WebApp: typeof import('@components/webApp')['default'];
 
 beforeAll(async() => {
-  stubBrowserGlobals();
-  // * what the mini app's imports load on their own (language data, emoji) is not this test's business
-  vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
-  ({default: WebApp} = await import('@components/webApp'));
-});
+  WebApp = await importWebApp();
+}, 120_000);
 
 let previousMyId: PeerId;
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.listeners = undefined;
-  mocks.dispatched.length = 0;
   previousMyId = rootScope.myId;
   rootScope.myId = MY_ID;
 });
@@ -50,7 +31,10 @@ afterEach(() => {
   rootScope.myId = previousMyId;
 });
 
-function openMiniApp({isBotBlocked = true}: {isBotBlocked?: boolean} = {}) {
+function openMiniApp({isBotBlocked = true, webViewOptions = {}}: {
+  isBotBlocked?: boolean,
+  webViewOptions?: Partial<RequestWebViewOptions>
+} = {}) {
   const calls: string[] = [];
   const managers = {
     appProfileManager: {
@@ -63,22 +47,22 @@ function openMiniApp({isBotBlocked = true}: {isBotBlocked?: boolean} = {}) {
       sendContact: vi.fn(async(_options: any) => {
         calls.push('send');
       })
+    },
+    appAttachMenuBotsManager: {
+      sendWebViewData: vi.fn(async(_botId: BotId, _buttonText: string, _data: string) => {})
     }
   };
 
-  const webApp = Object.assign(Object.create(WebApp.prototype), {
-    webViewResultUrl: {_: 'webViewResultUrl', url: 'https://bot.example/', pFlags: {}},
-    webViewOptions: {botId: BOT_ID},
-    managers
-  });
-  webApp.createWebView();
+  const webApp = openWebApp(WebApp, BOT_ID, managers, {webViewOptions, forceHide: vi.fn()});
 
   const requestPhone = async() => {
-    await mocks.listeners.web_app_request_phone(undefined);
-    return mocks.dispatched.filter(({type}) => type === 'phone_requested').map(({data}) => data);
+    await webAppBridge.listeners.web_app_request_phone(undefined);
+    return webAppBridge.dispatched.filter(({type}) => type === 'phone_requested').map(({data}) => data);
   };
 
-  return {managers, calls, requestPhone};
+  const sendData = (data: string) => webAppBridge.listeners.web_app_data_send({data});
+
+  return {managers, calls, requestPhone, sendData, webApp};
 }
 
 describe('a mini app asking for the phone number', () => {
@@ -126,7 +110,6 @@ describe('a mini app asking for the phone number', () => {
     expect(managers.appProfileManager.isUserBlocked).toHaveBeenCalledWith(BOT_ID);
     const [{description, descriptionLangKey}] = mocks.confirmationPopup.mock.calls[0];
     expect(descriptionLangKey).toBeUndefined();
-    // * no language pack is loaded here: a string renders as its key
     expect(description.textContent).toBe('AreYouSureShareMyContactInfoBot\n\nAreYouSureShareMyContactInfoBotUnblock');
   });
 
@@ -149,5 +132,48 @@ describe('a mini app asking for the phone number', () => {
 
     expect(await requestPhone()).toEqual([{status: 'cancelled'}]);
     expect(managers.appMessagesManager.sendContact).not.toHaveBeenCalled();
+  });
+});
+
+describe('a mini app sending data to its bot', () => {
+  const BOT_PEER_ID = BOT_ID.toPeerId(false);
+
+  test('opened by a keyboard button in the bot\'s chat, sends it once, as that button, and closes', async() => {
+    const {managers, sendData, webApp} = openMiniApp({
+      webViewOptions: {isSimpleWebView: true, buttonText: 'Order', peerId: BOT_PEER_ID}
+    });
+
+    sendData('first');
+    sendData('second');
+
+    expect(managers.appAttachMenuBotsManager.sendWebViewData).toHaveBeenCalledTimes(1);
+    expect(managers.appAttachMenuBotsManager.sendWebViewData).toHaveBeenCalledWith(BOT_ID, 'Order', 'first');
+    expect(webApp.forceHide).toHaveBeenCalledTimes(1);
+  });
+
+  const button = {botId: BOT_ID, url: 'https://bot.example/', isSimpleWebView: true, buttonText: 'Order', peerId: BOT_PEER_ID};
+  const namedApp = (id: string) => ({botId: BOT_ID, startParam: 'go', app: {_: 'botApp', id} as BotApp.botApp});
+  test.each([
+    ['opened by a keyboard button, is another app than the one an inline result\'s switch opens: only it sends', button, {...button, buttonText: 'Open', fromSwitchWebView: true}],
+    ['a named app is another app than another named app of its bot', namedApp('1'), namedApp('2')]
+  ])('%s', async(_, launch, another) => {
+    const {getWebAppCacheKey} = await import('@components/webApp');
+
+    expect(getWebAppCacheKey({...launch}), 'the same again').toBe(getWebAppCacheKey(launch));
+    expect(getWebAppCacheKey(another), 'another').not.toBe(getWebAppCacheKey(launch));
+  });
+
+  test.each([
+    ['from the side menu', {isSimpleWebView: true, fromSideMenu: true, peerId: MY_ID}],
+    ['by a keyboard button outside the bot\'s chat', {isSimpleWebView: true, buttonText: 'Order', peerId: (100 as ChatId).toPeerId(true)}],
+    ['by an inline result\'s switch', {isSimpleWebView: true, buttonText: 'Open', fromSwitchWebView: true, peerId: BOT_PEER_ID}],
+    ['as a full mini app', {buttonText: 'Open', peerId: BOT_PEER_ID}]
+  ] as [string, Partial<RequestWebViewOptions>][])('opened %s, sends nothing and stays open', async(_, webViewOptions) => {
+    const {managers, sendData, webApp} = openMiniApp({webViewOptions});
+
+    sendData('data');
+
+    expect(managers.appAttachMenuBotsManager.sendWebViewData).not.toHaveBeenCalled();
+    expect(webApp.forceHide).not.toHaveBeenCalled();
   });
 });

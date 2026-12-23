@@ -108,7 +108,6 @@
 }
 
 @keyframes accounts-limit-pin-animation {
-  // * it comes in from the start of the bar, leaning back
   0% {
     transform: translateX(calc(-160px * var(--reflect))) rotate(calc(-16deg * var(--reflect)));
     opacity: 0.5;

@@ -7,7 +7,7 @@ import {RTMP_UNIFIED_CHANNEL_ID, RTMP_UNIFIED_QUALITY} from '@lib/calls/constant
 import {Fmp4InitChunkInfo, generateFmp4Init, generateFmp4Segment} from '@lib/rtmp/fmp4';
 import {scaleToChunkTime} from '@lib/rtmp/utils';
 import ISOBoxer from '@lib/rtmp/isoboxer';
-import {serviceMessagePort, log, invokeVoidAll} from '@lib/serviceWorker/index.service';
+import {serviceMessagePort, log, invokeVoidAll, getMtprotoMessagePort} from '@lib/serviceWorker/index.service';
 import bigInt from 'big-integer';
 import {IS_SAFARI} from '@environment/userAgent';
 import {OpusDecoder} from '@vendor/opus';
@@ -23,8 +23,7 @@ const ctx = self as any as ServiceWorkerGlobalScope;
 
 const pendingStreams: Map<string, RtmpStream> = new Map();
 (ctx as any).pendingStreams = pendingStreams;
-// сафари прекрасный браузер - перезагружает плейлист даже после ENDLIST
-// костыль чтобы не было проблем с перезагрузкой мертвого стрима
+// Safari reloads the playlist even after ENDLIST: remember the last known time so a dead stream is not reloaded
 const lastKnownTime = new Map<Long, bigInt.BigInteger>();
 const floodRelease = new Map<Long, number>();
 
@@ -32,15 +31,10 @@ const BUFFER_MS_MIN = 8000;
 const BUFFER_MS_MAX = 10000;
 const BUFFER_MS_START = 5000;
 const OFFSET_MS = 1000;
-// Never fetch more than this per replenish, whatever the buffer arithmetic
-// says — with a valid scale it is at most 40 (5 s of 125 ms chunks).
+// Never fetch more than this per replenish, whatever the buffer arithmetic says (at most 40 with a valid scale).
 const MAX_REPLENISH_CHUNKS = 64;
 
-// seconds to consider stream to be still alive when using hls
-// (since the last time manifest was requested)
 const HLS_TIMEOUT = 30000;
-// seconds to consider stream to be still alive when using fmp4 streaming
-// (since the last controller has died)
 const STREAM_TIMEOUT = 5000;
 
 const MP4_MIME = 'video/mp4';
@@ -140,12 +134,10 @@ class RtmpStream {
   private async fetchChunk(time: bigInt.BigInteger, ignoreRequestedTime?: boolean) {
     const log = this._log.bindPrefix('fetchChunk-' + time.toString());
     if(time.isNegative()) {
-      // chunk does not exist (e.g. stream has just started)
       log.warn('negative time');
       return;
     }
     if(!ignoreRequestedTime && this._lastRequestedTime !== undefined && time.lesserOrEquals(this._lastRequestedTime)) {
-      // this chunk was already fetched, likely due to resync
       log.warn('last requested time is greater or equals', this._lastRequestedTime.toString());
       return;
     }
@@ -164,12 +156,11 @@ class RtmpStream {
         video_channel: RTMP_UNIFIED_CHANNEL_ID,
         video_quality: RTMP_UNIFIED_QUALITY
       }
-    });
+    }, undefined, getMtprotoMessagePort());
     const rtt = Date.now() - now;
     this.updateRtt(rtt);
     log(`ended fetch time=${time}, rtt=${rtt}`);
 
-    // empty chunk (e.g. stream has just started)
     if(!info) {
       log.warn('no bytes');
       return;
@@ -253,7 +244,6 @@ class RtmpStream {
 
     const thisGeneration = this._generation;
 
-    // fetch upcoming chunks
     const chunksToFetch = clamp(this._bufferSize - this._buffer.length, 0, Math.min(maxChunks, MAX_REPLENISH_CHUNKS));
     if(!chunksToFetch) {
       log('skipping replenish - buffer full');
@@ -284,28 +274,21 @@ class RtmpStream {
             return fetchChunk(true);
           };
 
-          if(e.type === 'TIME_TOO_BIG') { // * can happen when we're ahead or the stream is ended
-            if(ignoreRequestedTime) { // * we already tried to refetch it
+          if(e.type === 'TIME_TOO_BIG') {
+            if(ignoreRequestedTime) {
               throw new Error('stream ended');
             }
 
             const state = await this.fetchState();
             if(shouldSkip()) return;
-            const channel = this.findChannel(state); // * will throw an error if channel not found
+            const channel = this.findChannel(state);
             const delay = nextTime.minus(bigInt(channel.last_timestamp_ms as number)).add(this._chunkTime).toJSNumber();
             if(delay < 0) {
               throw new Error('stream ended');
             }
 
             return retry(delay);
-          }/*  else if(e.type.startsWith('FLOOD_WAIT_')) {
-            const wait = +e.type.split('_').pop();
-            if(wait > 10) {
-              throw e;
-            }
-
-            return retry(wait * 1000);
-          } */ else {
+          } else {
             throw e;
           }
         }
@@ -317,15 +300,14 @@ class RtmpStream {
 
     let newChunks = await Promise.all(tasks);
 
-    if(shouldSkip()) return; // resync happened while we were fetching
+    if(shouldSkip()) return;
 
     this.maybeAdjustBufferSize();
 
-    // * wait for previous requests to flush if got new chunk faster
+    // A newer fetch can finish first. Wait for the previous batch to flush before committing these chunks.
     await lastReplenishingPromise;
     if(shouldSkip()) return;
 
-    // remove any chunks that are now too old
     newChunks = newChunks.filter((chunk) => chunk.time.gt(this._lastFlushedTime));
     if(!newChunks.length) {
       log.warn('skipping flush - no new chunks');
@@ -349,13 +331,11 @@ class RtmpStream {
     });
 
     if(IS_SAFARI) {
-      // notify pending manifests
       for(const waiter of this._hlsWaitingForBuffer) {
         waiter();
       }
       this._hlsWaitingForBuffer.length = 0;
 
-      // notify pending chunks
       for(const chunk of newChunks) {
         await this.prepareChunkForFlushing(chunk);
 
@@ -368,8 +348,6 @@ class RtmpStream {
         }
       }
     } else {
-      // notify active controllers
-
       for(const chunk of newChunks) {
         await this.prepareChunkForFlushing(chunk);
 
@@ -380,7 +358,6 @@ class RtmpStream {
         }
       }
 
-      // notify new controllers and move them from waiting to active
       for(const controller of this._waitingForBuffer) {
         this.sendBufferToController(controller);
         this._controllers.add(controller);
@@ -481,7 +458,6 @@ class RtmpStream {
 
         log.error('error replenishing buffer', e);
 
-        // if there's still some buffer, we can ignore this error and keep going
         if(!this._buffer.some((it) => it.segment)) {
           this.handleError(e);
         }
@@ -507,7 +483,6 @@ class RtmpStream {
     this._lastChunkSeq = 0;
     this._buffer = [];
     this._lastFlushedTime = bigInt.zero;
-    // this._lastRequestedTime = undefined;
     this._replenishTempId = 0;
     this._lastReplenishingPromise = Promise.resolve();
     this._rtts = [];
@@ -522,13 +497,6 @@ class RtmpStream {
 
     floodRelease.delete(this.call.id);
 
-    // state.channels = [{
-    //   '_': 'groupCallStreamChannel',
-    //   'channel': 0,
-    //   'scale': 0,
-    //   'last_timestamp_ms': 0
-    // }];
-
     const channel = this.findChannel(state);
 
     log(`started, last_ts=${channel.last_timestamp_ms}, scale=${channel.scale}`);
@@ -542,7 +510,6 @@ class RtmpStream {
     }
 
     this._cutoff = this._time.minus(BUFFER_MS_MIN);
-    // this._lastRequestedTime = this._cutoff;
     this._scale = channel.scale;
     this._chunkTime = scaleToChunkTime(this._scale);
     this._bufferSize = Math.ceil(BUFFER_MS_MIN / this._chunkTime);
@@ -570,9 +537,6 @@ class RtmpStream {
     });
   }
 
-  /**
-   * @returns whether the request should be retried
-   */
   private handleError(error: any): boolean {
     if(this._destroyed) return false;
     const log = this._log.bindPrefix('handleError');
@@ -654,7 +618,7 @@ class RtmpStream {
           this._waitingForBuffer.add(controller);
         }
       },
-      cancel: () => { // * when tab with stream is closed
+      cancel: () => {
         if(this._destroyed) return;
         log('rtmp stream controller died', this.call.id);
         this._controllers.delete(controller_);
@@ -759,7 +723,6 @@ class RtmpStream {
 
     if(chunk && chunk.segment) return chunk.segment;
 
-    // either we're not ready yet or the chunk is too old
     if(this._buffer.length && seq < this._buffer[0].seq) {
       log('hls chunk to old', seq);
       log(this._buffer);
@@ -769,7 +732,6 @@ class RtmpStream {
     return new Promise<Uint8Array>((resolve, reject) => {
       const interval = ctx.setInterval(() => {
         if(this._buffer.length && seq < this._buffer[0].seq) {
-          // chunk is now too old
           log('hls chunk fetch timeout', seq);
           resolve(undefined);
         }
@@ -803,11 +765,6 @@ async function getRtmpFetchResponse(event: FetchEvent, params: string, search: s
   let pending = pendingStreams.get(call.id);
 
   const isHls = search?.startsWith('hls=');
-
-  // if(pending && !isHls) {
-  //   pending.destroy();
-  //   pending = undefined;
-  // }
 
   const accountNumber: ActiveAccountNumber = streamAccountNumber ?? await getClientAccount(await ctx.clients.get(event.clientId));
 

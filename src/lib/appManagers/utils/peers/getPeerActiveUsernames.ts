@@ -9,7 +9,6 @@ export default function getPeerActiveUsernames(peer: User | Chat) {
   if(usernames) {
     return usernames
     .filter((username) => username.pFlags.active)
-    // .sort((a, b) => +!!b.pFlags.editable - +!!a.pFlags.editable)
     .map((username) => username.username);
   }
 

@@ -30,12 +30,8 @@ for(const theme of ['day', 'night', 'light', 'tinted']) test(`contrast mode rest
   const before = await savedThemes();
 
   expect(await openStory(page, 'confirmation/generic')).toBeNull();
-  // The ordinary mode deliberately preserves the original palette. Semantic
-  // and keyboard requirements apply in both modes; color contrast is audited
-  // with the opt-in correction below and across all stories in accessibility.spec.
-  // Same settling the helper does, because this scan is built by hand: without
-  // it the popup can still be arriving and axe fails with "No elements found
-  // for include" instead of measuring anything.
+  // The ordinary mode keeps the original palette on purpose: contrast is audited under the opt-in correction.
+  // Settle first, or a hand-built scan fails with "No elements found for include".
   await settleForMeasurement(page, '.popup.active');
   const ordinary = await (await createAxeBuilder(page, '.popup.active')).disableRules(['color-contrast']).analyze();
   expect(ordinary.violations).toEqual([]);
@@ -44,7 +40,6 @@ for(const theme of ['day', 'night', 'light', 'tinted']) test(`contrast mode rest
   await expectNoA11yViolations(page, '.popup.active');
   await page.getByRole('dialog').getByRole('button', {name: 'Cancel', exact: true}).press('Enter');
 
-  // Reapplying a theme while the mode is enabled must keep it enabled.
   await themePicker.selectOption(theme === 'day' ? 'night' : 'day');
   await themePicker.selectOption(theme);
   await expect(page.locator('html')).toHaveClass(/high-contrast/);

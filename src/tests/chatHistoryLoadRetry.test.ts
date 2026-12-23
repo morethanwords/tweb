@@ -1,17 +1,9 @@
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeChatLogMock} from '@/tests/helpers/chatBubbles';
 import {getMiddleware} from '@helpers/middleware';
 import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 import {ChatType} from '@components/chat/chatType';
 import '@helpers/peerIdPolyfill';
-
-/**
- * A page of history the list asks for as it is scrolled to an end (`loadMoreHistory`) is one load at a time per end:
- * the next one waits for the one on its way (`getHistoryTopPromise` / `getHistoryBottomPromise`). A load that fails -
- * the server refuses it (a flood wait longer than the client waits out, an error of the request) - is over all the
- * same: the next scroll to that end asks again, as it would after a load that came. Kept as "on its way", it stopped
- * every later load of that end until the chat was opened anew.
- */
 
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
@@ -35,7 +27,7 @@ function makeHarness() {
       loads.push({top: reverse, fail: reject, succeed: resolve});
       return Promise.resolve({cached: false, promise, waitPromise: promise});
     }),
-    log: Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn(), bindPrefix: () => vi.fn()})
+    log: makeChatLogMock()
   });
 
   return {harness, loads};
@@ -47,7 +39,6 @@ test.each([true, false])('a failed load of an end (top: %s) lets the next scroll
   harness.loadMoreHistory(top);
   expect(loads).toHaveLength(1);
 
-  // * one on its way: a scroll meanwhile does not ask for another
   harness.loadMoreHistory(top);
   expect(loads).toHaveLength(1);
 
@@ -64,7 +55,6 @@ test('a load taken over by the next one leaves that one in place when it fails',
 
   harness.loadMoreHistory(true);
   const taken = loads[0];
-  // * a jump or a viewport slice forgets the load on its way, and the next scroll makes another
   harness.getHistoryTopPromise = undefined;
   harness.loadMoreHistory(true);
   expect(loads).toHaveLength(2);
@@ -72,7 +62,6 @@ test('a load taken over by the next one leaves that one in place when it fails',
   taken.fail(new Error('PEER_CHANGED'));
   await pause(0);
 
-  // * the second one is still on its way
   harness.loadMoreHistory(true);
   expect(loads).toHaveLength(2);
 });

@@ -3,12 +3,6 @@ import deferredPromise from '@helpers/cancellablePromise';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import '@helpers/peerIdPolyfill';
 
-/**
- * `getExtendedMedia` sends one `messages.getExtendedMedia` for the mids not already asked for, and the mids on their
- * way wait for it. A request the server refused was never over: its mids stayed "on their way", so every later poll
- * of them waited for it for good and nothing asked for them again until the worker restarted.
- */
-
 const PEER_ID = -100;
 
 function makeManager(invokeApi: (...args: any[]) => Promise<any>) {

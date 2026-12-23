@@ -2,6 +2,7 @@
 @use "sass:math";
 @use "../shared" as *;
 @use "chatVariables" as *;
+@use "../mixins/sendButton" as *;
 
 .chat-input {
 	display: flex;
@@ -33,13 +34,10 @@
     padding-top: 12px;
 	}
 
-	// * the theme picker stands in for the composer while it is up
 	&.is-choosing-theme > &-container {
 		display: none;
 	}
 
-	// * and turns out of it or back into it: the composer stays where it stood meanwhile, over the picker, fading out
-	// * or in (`swapWithComposer`)
 	&.is-choosing-theme.is-swapping-theme-chooser > &-container {
 		display: flex;
 		position: absolute;
@@ -48,7 +46,6 @@
 		z-index: 4;
 		pointer-events: none;
 
-		// * the picker's plate under it, which it is part of, has the shadow
 		.chat-input-wrapper {
 			box-shadow: none;
 		}
@@ -110,8 +107,6 @@
 		}
 	}
 
-	// * by the emoji button on the field's last line, as the other buttons of the row: also while the field still
-	// * shrinks from a long message just sent, when the field is empty and these come back
 	.float {
 		align-self: flex-end;
 		display: none !important;
@@ -143,7 +138,7 @@
 	}
 
 	.btn-icon {
-		transition: /* .2s color, background-color .2s, */ .2s opacity;
+		transition: .2s opacity;
 
 		@include animation-level(0) {
 			transition: none;
@@ -151,20 +146,14 @@
 	}
 
 	.btn-send {
-    --size: 2.5rem;
-    color: #fff !important;
-    background-color: var(--primary-color) !important;
+    --size: #{$send-button-size};
 		z-index: 3;
     opacity: 1 !important;
     min-width: var(--size);
-    border-radius: 50% !important;
     height: var(--size) !important;
     margin: 0 !important;
     width: var(--size);
-
-    @include hover() {
-      background-color: var(--dark-primary-color) !important;
-    }
+    @include send-button-circle($important: true);
 
     &.disabled {
       pointer-events: none;
@@ -172,14 +161,11 @@
     }
 
 		.btn-send-icon-edit {
-			font-size: 2rem;
-      font-weight: var(--font-weight-bold);
+			@include send-button-edit;
 		}
 
     .btn-send-icon-send {
-      margin-inline-start: -3px;
-      margin-bottom: -1px;
-      font-size: 1.375rem;
+      @include send-button-plane;
     }
 
 		&.send .btn-send-icon-send,
@@ -220,7 +206,6 @@
 		pointer-events: none;
 
 		.btn-icon {
-			// color: #c6cbce;
       opacity: var(--disabled-opacity);
 		}
 	}
@@ -248,7 +233,6 @@
 
 	&.is-recording {
     &.forwards {
-      // unlock
       .btn-send,
       .btn-record-cancel {
         pointer-events: all;
@@ -293,8 +277,6 @@
     top: var(--padding-vertical);
     inset-inline-end: var(--padding-horizontal);
 
-    // * it stays while the field is too short for it, where it would cover another button (a caption's popup's Send),
-    // * and comes as the field has grown round it, as the field's expand button does
     @include animation-level-icon-toggle(is-shown);
 
     &__icon {
@@ -302,9 +284,8 @@
       font-size: 1.5rem;
     }
 
-    // * its stars twinkle in each time it comes
-    &__star-1,
-    &__star-2 {
+    & &__star-1,
+    & &__star-2 {
       opacity: 0;
     }
 
@@ -335,7 +316,6 @@
   }
 }
 
-// * "Rate transcription" over 👍 and 👎, on top of a voice message's menu
 .btn-menu-rate-transcription {
   display: flex;
   flex-direction: column;
@@ -405,7 +385,6 @@
   }
 }
 
-// a submenu trigger's label sits deeper: .btn-menu-item-text > .submenu-label > .submenu-label-text > label
 .btn-menu-item-text {
   .message-input-editor-premium-star {
     margin-inline-start: .25rem;
@@ -446,7 +425,6 @@
   margin-inline: auto;
   transition: transform var(--transition-standard-out);
   transform: translate3d(0, var(--translateY), 0);
-
 }
 
 .chat-input-main {
@@ -515,8 +493,6 @@
           transition: opacity $input-half-transition-time .075s;
         }
 
-        // Plates cross-fade in place — every plate is the same width, so
-        // switching between them is a pure opacity transition.
         .new-message-wrapper {
           transition: opacity $input-half-transition-time;
         }
@@ -579,27 +555,13 @@
 	position: absolute;
 	inset: var(--page-chats-padding);
 
-	// `--page-chats-padding` is a JS signal (helpers/updateColumnWidths.ts);
-	// the handheld value (8px) already gives the chat its breathing room
-	// without a SCSS @media override here.
+	// `--page-chats-padding` is a JS signal (helpers/updateColumnWidths.ts): no SCSS @media override here.
 
-	// #column-center spans the whole middle area; the chat-content plates inside
-	// it (topbar / pinned / chat-input) are capped to --chat-width and centred
-	// via max-width + margin:auto. (The bubbles scroll container instead fills
-	// the full middle zone so it scrolls edge-to-edge — see .bubbles — but its
-	// messages are likewise centred at --chat-width.) Centre that content in the
-	// space to the right of the docked left bar — at every width above the
-	// floating-drawer range.
-	// #column-center is inset by --page-chats-padding on its right edge, which
-	// alone would centre the chat in [bar, viewport − inset] and leave the right
-	// gap a padding wider than the left; the extra + --page-chats-padding in the
-	// shift compensates so the chat sits symmetrically between the bar and the
-	// viewport edge. JS clamps --chat-width to the same space so it never spills
-	// past the edge. --folders-sidebar-offset (0 normally, 80px when folders
-	// panel is shown) is folded into the left side so chat content stays centered
-	// past the panel too.
+	// #column-center spans the whole middle area and is inset by --page-chats-padding on its right, so the centring shift
+	// adds one more to sit the chat symmetrically between the left bar and the viewport edge (JS clamps --chat-width to the
+	// same space). --folders-sidebar-offset is folded into the left side.
 	@include respond-to(no-floating-left-sidebar) {
-		transform: translateX(calc((var(--folders-sidebar-offset) + var(--left-column-width) + var(--page-chats-padding)) / 2 * var(--reflect)));
+		transform: translateX(calc(#{$column-center-docked-shift} * var(--reflect)));
 		transition: transform var(--transition-standard-out);
 	}
 
@@ -610,16 +572,12 @@
 		}
 	}
 
-	// While the user is dragging a sidebar resize handle, the chat should
-	// track the sidebar edge instantly — animating the transform makes the
-	// chat lag behind the pointer.
+	// while a sidebar resize handle is dragged the chat tracks its edge instantly: animating the transform would lag
 	body.resizing-left-sidebar &,
 	body.resizing-right-sidebar & {
 		transition: none !important;
 	}
 
-	// the centring is movement: with reduced animations the chat is where it goes at once
-	// (a phone's column still fades in and out, pages/_chats.scss)
 	@include respond-to(no-floating-left-sidebar) {
 		@include animation-level-below(2) {
 			transition: none !important;
@@ -640,8 +598,7 @@
 
 	@include respond-to(floating-left-sidebar) {
 		body.is-left-column-shown & {
-			//transform: translate3d(26.5rem, 0, 0);
-			transform: translate3d(calc(26.5625rem * var(--reflect)), 0, 0); // + 1px to show left border
+			transform: translate3d(calc(#{$column-center-floating-shift} * var(--reflect)), 0, 0);
 
 			.sidebar-close-button {
         &:before {
@@ -656,23 +613,20 @@
 	height: 100%;
 }
 
-// * how much taller the input is than its one line: given only to the boxes that read it, by a rule of
-// * the chat's own (Chat.setChatInputSurplusRule) - set on the chat, a custom property is worked out
-// * anew for every element in it, and it changes on each line the input grows and each reply shown
+// given only to the boxes that read it, by a rule of the chat's own (Chat.setChatInputSurplusRule): set on the chat, a
+// custom property is worked out anew for every element in it, and it changes on each line the input grows
 @property --chat-input-height-surplus {
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
 }
 
-// * how much higher the input stands for the bot keyboard under it (ReplyKeyboard), given the same way
 @property --chat-input-keyboard-height {
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
 }
 
-// * the room above and under the history together (`.bubbles-padding`, Chat.recomputePaddings), given the same way
 @property --bubbles-padding-height {
   syntax: '<length>';
   inherits: false;
@@ -683,7 +637,6 @@
   --chat-topbar-height: 3rem;
   --pinned-floating-height: 0px;
   --chat-padding-top: calc(var(--chat-topbar-height) + var(--page-chats-padding) + var(--pinned-floating-height));
-  // * without the input's surplus, which whatever reads this adds of its own
   --chat-padding-bottom: calc(var(--chat-input-height) + var(--page-chats-padding));
   --chat-input-background: var(--surface-color);
 	display: flex !important;
@@ -704,14 +657,13 @@
       transform: translate3d(calc(200px * var(--reflect)), 0, 0);
     }
 
-    // reduced: the chats crossfade in place
     @include animation-level-below(2) {
       transform: none;
     }
   }
 
-  // * left under the chat opened over it, once it has faded out (appImManager.coverChatWhenFaded): its layout
-  // * is kept, for its scroll to be where it was when it is gone back to, but it is neither styled nor drawn
+  // left under the chat opened over it once faded out (appImManager.coverChatWhenFaded): layout kept for its scroll to be
+  // where it was when gone back to, neither styled nor drawn
   &.is-covered {
     content-visibility: hidden;
   }
@@ -796,12 +748,8 @@
   }
 }
 
-// Unified footer plate — `Button.Icon + Button + Button.Icon`, same spacing
-// and sizes as the topbar translation plate. See `controlPlate.tsx`.
 .chat-input-plate {
   flex: 0 0 auto;
-  // Visible, primary-tinted ripple on the plate buttons, matching the
-  // topbar plates — the inherited global ripple is barely visible.
   --ripple-color: var(--light-primary-color);
 
   &-side {
@@ -820,7 +768,6 @@
     justify-content: center;
   }
 
-  // * nothing on either side (CHAT_INPUT_PLATE_SINGLE_CLASS): the centre spans the plate
   &.is-single &-side {
     display: none;
   }
@@ -849,7 +796,6 @@
   }
 }
 
-// the welcome messages limit in the composer's place: a line of text, not a button
 .chat-input-welcome-limit {
   display: flex;
   align-items: center;
@@ -883,16 +829,12 @@
     content: none;
   }
 
-  // The selection plate now uses the unified `chat-input-plate` layout
-  // (delete icon · "N selected" transparent button · forward icon).
   .selection-container-count {
     color: var(--primary-text-color);
     font-weight: var(--font-weight-bold);
     white-space: nowrap;
   }
 
-  // The centre button is neutral here (plain-text count/report label with a
-  // gray hover), so the plate's primary-tinted ripple doesn't match it.
   .chat-input-plate-button {
     --ripple-color: var(--original-ripple-color);
   }
@@ -960,8 +902,6 @@
   }
 }
 
-// * a send menu (sendContextMenu.ts) with no room past its end keeps the effects bar over itself,
-// * with no bubble pointing at the button
 .menu-send.effects-within-menu .btn-menu-reactions {
   &-container {
     --bubble-side-offset: 0;
@@ -1093,7 +1033,6 @@
     --offset-translateX: 0px;
 		align-items: flex-end;
 		min-height: var(--chat-input-height);
-		// * only across: the send price stands above the composer's top edge
 		overflow-x: clip;
 
     .new-message-bot-commands,
@@ -1115,7 +1054,6 @@
       display: flex;
       align-items: center;
       padding: 0 .75rem;
-      // justify-content: center;
       margin-inline-start: var(--commands-margin-left);
       cursor: pointer;
       color: #fff;
@@ -1159,7 +1097,6 @@
       &-container {
         width: var(--send-as-size);
         height: var(--send-as-size);
-        // margin: 0 0.375rem .4375rem var(--send-as-margin-left);
         margin-inline-start: var(--send-as-margin-left);
         background: none !important;
       }
@@ -1170,7 +1107,6 @@
         opacity: 0;
         pointer-events: none;
 
-        // reduced: it fades in and out where it stands
         @include animation-level-below(2) {
           transform: none;
         }
@@ -1221,12 +1157,14 @@
       }
 
       .attach-file,
+      .agent-model-chip,
       .input-message-container {
         transform: translateX(0);
       }
 
       &.forwards {
-        .attach-file {
+        .attach-file,
+        .agent-model-chip {
           transform: translateX(calc(var(--offset-translateX) * var(--reflect)));
         }
 
@@ -1244,9 +1182,8 @@
       }
 
       &.animating {
-        // reduced: the field steps aside at once and the buttons fade in - going, they are gone
-        // at once, as it is their scale(0) that hides them
         .attach-file,
+        .agent-model-chip,
         .input-message-container {
           @include animation-level-transition(transform var(--transition-standard-in));
         }
@@ -1266,15 +1203,10 @@
 	.btn-icon {
 		flex: 0 0 auto;
 		font-size: 1.5rem;
-		// margin-block: 0 0;
-    // margin-inline: var(--button-horizontal-margin);
 		padding: 0;
 		width: var(--button-size);
 		height: var(--button-size);
 
-		// * an open panel marks the icon the way an open menu marks .btn-menu-toggle — a gray
-		// * plate, not a primary repaint; overrides the global .btn-icon.active and the primary
-		// * hover tint btn-hoverable gives it
 		&.active {
 			@include btn-icon-active-plate();
 		}
@@ -1300,35 +1232,27 @@
   }
 
   .input-message-input {
-    // Override the global `.scrollable { height: 100% }`. `max-content` keeps
-    // the observed editor independent from the wrapper's transitional height.
+    // Override the global `.scrollable { height: 100% }`; `max-content` keeps the editor independent of the wrapper's height.
     height: max-content;
   }
 }
 
 .input-message-input {
-  // max-height is JS-owned — see RichMessageInputController.syncHeight()
-  // in components/richMessageInput/index.tsx. The same number drives both the inline
-  // style.maxHeight and the scrollHeight clamp in InputFieldAnimated, so
-  // `--chat-input-height-surplus` matches what the user actually sees.
+  // max-height is JS-owned (RichMessageInputController.syncHeight): the same number drives the inline style.maxHeight and
+  // the scrollHeight clamp, so `--chat-input-height-surplus` matches what the user sees.
   --custom-emoji-size: var(--messages-custom-emoji-size);
   background: none;
   border: none;
   width: 100%;
   padding: 0;
-  /* height: 100%; */
-  //min-height: inherit;
   overflow-y: none;
   resize: none;
   border: none;
   outline: none;
   @include rounded-font-size(var(--messages-text-size));
 
-  // The viewport no longer pins `maximum-scale` (WCAG 1.4.4 needs pinch-zoom),
-  // so iOS Safari is free to zoom the page whenever a field below 16px takes
-  // focus — and Settings lets the message text size go down to 12. Floor the
-  // composer only; bubbles keep the size the user picked. Without the a11y layer
-  // the viewport still pins it.
+  // The viewport does not pin `maximum-scale` (WCAG 1.4.4), so iOS Safari zooms the page when a field below 16px takes
+  // focus, and message text size goes down to 12: floor the composer only. Without the a11y layer the viewport pins it.
   html.is-ios:where(.a11y) & {
     font-size: max(var(--messages-text-size), 16px);
   }
@@ -1348,30 +1272,18 @@
   margin-block: calc(var(--page-chats-padding) * -1);
 }
 
-// * where the bot keyboard under the input stands (`--chat-input-keyboard-height`, Chat), from the
-// * bottom of the history's scroller: nothing of the history shows under it, its buttons let the wallpaper
-// * through and a message passing under them would muddle them. With the page's padding below it, once
-// * there is a keyboard (`min()` is that padding then and nothing without one), which the fade above it gives up:
-// * the fade stands where it would without a keyboard, only higher by it - so the history, which goes up and down
-// * with the input by a transform under the mask of one or the other (Chat.setChatInputKeyboardHeight), is
-// * masked alike on the way and once it is there. Written out where it is used rather than kept in a custom
-// * property: one changing on the scroller is worked out anew for every message in it
+// Written out where used, not kept in a custom property: one changing on the scroller is worked out anew for every
+// message in it. The fade stands where it would without a keyboard, only higher by it, so the history is masked alike on
+// the way and once it is there.
 $bubbles-keyboard-padding: "min(var(--chat-input-keyboard-height, 0px) * 1000, var(--page-chats-padding))";
 $bubbles-keyboard-zone: string.unquote("(var(--chat-input-keyboard-height, 0px) + #{$bubbles-keyboard-padding})");
 $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) - #{$bubbles-keyboard-padding})");
 
 .bubbles {
 	--translateY: 0;
-	// The scroll container spans the FULL visible middle zone — from the left
-	// card's edge to the page edge (or the docked right column) — so the chat
-	// scrolls edge-to-edge and the scrollbar sits right at the edge. No gutter,
-	// no padding. #column-center is full-middle-width but translateX-centred (to
-	// drop the chat content into the gap), so these insets are *symmetric* values
-	// that counter that shift to reach the real edges: symmetric keeps .bubbles
-	// centred within #column-center, so the centred messages don't move — only
-	// the scroll region widens. They mirror the #column-center translateX
-	// formulas above. Base = handheld / floating-drawer range (the left bar
-	// overlays, so the chat fills the whole content box).
+	// The scroll container spans the full middle zone so the chat scrolls edge-to-edge. #column-center is translateX-centred,
+	// so these insets are symmetric values countering that shift (they mirror its formulas above): the centred messages
+	// do not move, only the scroll region widens.
 	inset-inline: calc(var(--page-chats-padding) * -1);
 	flex: 1 1 auto;
 	position: absolute;
@@ -1382,9 +1294,6 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
 	transition: transform var(--transition-standard-out);
 
   #column-center & {
-    // Docked-left range: counter #column-center's centring shift so the scroll
-    // area reaches the real edges — the page edge when the right column is
-    // closed/floating, or the docked right column's inner edge when it's shown.
     @include respond-to(no-floating-left-sidebar) {
       inset-inline: calc((var(--folders-sidebar-offset) + var(--left-column-width) - var(--page-chats-padding)) / 2);
 
@@ -1401,21 +1310,13 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
   &-scrollable {
     height: auto;
     display: block;
-    // End the fade at the bottom of the lowest topbar plate (pinned message, etc.) + 0.5rem.
-    // --chat-padding-top is already topbar-height + page padding + every plate's floating height,
-    // i.e. exactly where content starts, so the fade reaches each plate and grows with extra ones.
-    // No plate → chat-padding-top == 3rem + page padding, so this stays 3.5rem + padding.
     --bubbles-scrollable-fade-top: calc(var(--chat-padding-top) + 0.5rem);
     --bubbles-scrollable-fade-top-add: var(--pinned-floating-height);
     --bubbles-scrollable-fade-bottom: calc(3.5rem + var(--page-chats-padding));
     --bubbles-scrollable-fade-color: rgba(255, 255, 255, 0.24);
     --bubbles-scrollable-fade-top-ramp: calc(var(--bubbles-scrollable-fade-top) - var(--bubbles-scrollable-fade-top-add));
-    // Ease the fade along a cubic-bezier(.42, 0, .58, 1) curve (iOS-style ease-in-out)
-    // sampled at 0/.2/.4/.6/.8/1 instead of a hard 2-stop linear ramp — kills the visible
-    // "edge" where the mask snaps to full opacity. --bubbles-scrollable-fade-color stays the
-    // single tunable knob (fade floor); color-mix interpolates each stop's alpha off it.
-    // The flat floor holds at --fade-color from the top down past every plate (--fade-top-add),
-    // so content stays hidden in the topbar↔plate gap; the eased ramp runs only below that.
+    // Eased along an iOS-style curve instead of a 2-stop ramp, which shows an edge where the mask snaps to full opacity; the
+    // flat floor holds past every plate so content stays hidden in the topbar-plate gap.
     mask-image: linear-gradient(
       to bottom,
       var(--bubbles-scrollable-fade-color) 0,
@@ -1438,8 +1339,6 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
 
 	// ! WARNING, НЕЛЬЗЯ СТАВИТЬ ТРАНСФОРМ КРОМЕ TRANSLATEZ(0) НА БЛОК С OVERFLOW, ОН БУДЕТ ПРЫГАТЬ ВВЕРХ ПРИ ВКЛЮЧЕННОМ ПРАВИЛЕ И ЭТО НЕ ИСПРАВИТЬ JS'ОМ!
 
-	// * reduced animations keep this shift: it is short, the user's own doing, and
-	// * bubbles jumping aside at once read worse than them stepping over
 	&.is-selecting {
     @include animation-level(1) {
       .is-in .bubble-content-wrapper,
@@ -1457,11 +1356,11 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
       }
 
       .is-in .bubble-content-wrapper {
-        transform: translateX(calc(2.5rem * var(--reflect))) scale(1);
+        transform: translateX(calc(#{$bubble-selection-shift} * var(--reflect))) scale(1);
       }
 
       .bubbles-group-avatar {
-        transform: translate3d(calc(2.5rem * var(--reflect)), 0, 0) scale3d(.76, .76, 1);
+        transform: translate3d(calc(#{$bubble-selection-shift} * var(--reflect)), 0, 0) scale3d(.76, .76, 1);
       }
 
       .bubble.selection-group-incompatible .bubble-content-wrapper {
@@ -1472,16 +1371,7 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
         transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
       }
     }
-
-		// ! this animation will slow down chat input's animation due to count of elements
-		/* &.animating:not(.backwards) {
-			.checkbox-field-round {
-				opacity: 0;
-				animation: fade-in-opacity .1s .1s forwards;
-			}
-		} */
 	}
-
 }
 
 .chat.is-go-down-visible {
@@ -1490,7 +1380,6 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
     opacity: 1;
     visibility: visible;
 
-    // its transform is pinned, so this is a fade
     @include animation-level(1) {
       transition: opacity var(--layer-transition), transform var(--layer-transition), visibility 0s 0s !important;
     }
@@ -1504,12 +1393,10 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
     }
   }
 
-  // 3rd corner button (poll votes): mention visible, reaction hidden -> shift by 1 (+ base -1 = -2)
   .bubbles-go-mention.is-visible + .bubbles-go-mention:not(.is-visible) + .bubbles-go-mention {
     --translateY: calc(var(--chat-input-height) * -2 + -.625rem * 2);
   }
 
-  // 3rd corner button (poll votes): both mention and reaction visible -> shift by 2 (+ base -1 = -3)
   .bubbles-go-mention.is-visible + .bubbles-go-mention.is-visible + .bubbles-go-mention {
     --translateY: calc(var(--chat-input-height) * -3 + -.625rem * 3);
   }
@@ -1517,9 +1404,6 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
 
 .bubbles-remover {
   position: absolute;
-  // * as tall as the frame, which its transform stands in for to the gradient of an outgoing bubble being deleted
-  // * (`message-out-gradient`); and a freeform one's piece is placed across where the frame is, which its container
-  // * fills (`cqw`), as it is narrower, in the middle
   top: 0;
   bottom: 0;
   left: 50%;
@@ -1547,9 +1431,8 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
   transition: height var(--transition-standard-out);
 
   &-top {
-    // top padding must follow --chat-padding-top instantly — its CSS var changes
-    // are not transitionable, so any transition here desyncs chatInner from the
-    // bubblesViewport and looks like a wrong-direction scroll.
+    // top padding must follow --chat-padding-top instantly: its CSS var changes are not transitionable, so a transition
+    // desyncs chatInner from the bubblesViewport and looks like a wrong-direction scroll.
     transition: none;
   }
 
@@ -1563,25 +1446,18 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
 	display: flex;
 	flex-direction: column;
 	margin: 0 auto;
-	// * a short history fills what the room above and under it leaves, to the pixel: with that worked out of other
-	// * numbers it stood off the input (a call's or a player's bar over the topbar) or under it
+	// Use the same padding the history actually lays out with, including floating bars, so a short history ends at the composer.
 	min-height: calc(100% - var(--bubbles-padding-height));
 	justify-content: flex-end;
 	max-width: calc(var(--chat-width) - var(--chat-bubbles-padding) * 2);
   box-sizing: content-box;
 
-  // * what is laid out against it (no messages' placeholder), without a transform: one would take the outgoing
-  // * bubbles' gradient in, which is fixed to the frame (`message-out-gradient`)
+  // no transform: it would take in the outgoing bubbles' gradient, which is fixed to the frame (`message-out-gradient`)
   &:not(.bubbles-remover) {
     position: relative;
   }
 
-	// (No right-column subtraction here: .bubbles spans the full middle zone and
-	// the inner is centred within it via max-width + margin:auto, which keeps the
-	// messages in the gap, clear of the docked right column.)
-
-	&.is-chat .is-in/* ,
-  .bubbles-group-sponsored */ {
+	&.is-chat .is-in {
     .bubble {
       @include respond-to(handhelds) {
         --max-width: calc(100% - var(--message-handhelds-margin));
@@ -1662,12 +1538,10 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
   }
 }
 
-// 3rd corner button (poll votes): mention visible, reaction hidden -> shift by 1
 .bubbles-go-mention.is-visible + .bubbles-go-mention:not(.is-visible) + .bubbles-go-mention {
   --translateY: calc(var(--chat-input-height) * -1 + -.625rem * 1);
 }
 
-// 3rd corner button (poll votes): both mention and reaction visible -> shift by 2
 .bubbles-go-mention.is-visible + .bubbles-go-mention.is-visible + .bubbles-go-mention {
   --translateY: calc(var(--chat-input-height) * -2 + -.625rem * 2);
 }
@@ -1818,7 +1692,6 @@ $bubbles-keyboard-fade: string.unquote("(var(--bubbles-scrollable-fade-bottom) -
 
         &-text {
           @include text-overflow();
-          // font-size: .875rem !important;
           line-height: 1 !important;
           display: flex;
           flex-direction: column;

@@ -1,14 +1,26 @@
 import {Message} from '@layer';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import rootScope from '@lib/rootScope';
+import cacheCallback from '@helpers/cacheCallback';
+
+let lastFakeMid = 0;
 
 /**
- * A local, never-sent message wrapping an audio document, so it can be rendered with the regular
- * `wrapDocument` / `AudioElement` machinery — which needs a message to hang playback state off.
- *
- * Used where tracks exist outside of any chat history: the profile playlist and the music picker.
- * `mid` must be unique within the list that renders it (playback identifies a track by peerId+mid).
+ * An id for a local message of `createFakeAudioMessage`. The player keeps one track per peerId+mid for the whole tab,
+ * and the lists of local tracks share a peer (the profile playlist and the music picker are both of the current
+ * user's): their ids come from here, so that no two of them are ever the same.
  */
+export function allocateFakeAudioMid() {
+  return --lastFakeMid;
+}
+
+// Playback identifies tracks by peerId and mid, so a reopened profile playlist must reuse the same synthetic mid.
+const getSavedMusicMid = cacheCallback((_key: string) => allocateFakeAudioMid());
+
+export function getSavedMusicFakeMid(peerId: PeerId, docId: DocId) {
+  return getSavedMusicMid(`${peerId}_${docId}`);
+}
+
 export default async function createFakeAudioMessage({doc, peerId, mid, savedMusic}: {
   doc: MyDocument,
   peerId: PeerId,

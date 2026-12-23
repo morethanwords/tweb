@@ -6,7 +6,6 @@ import {RICH_QUOTE_SOURCE_ATTRIBUTE} from '@components/chat/richQuoteSources';
 import {richMessageToPlainMessage} from '@lib/richMessage';
 import {sliceRichQuoteBlocks} from '@lib/richQuote';
 
-/** The rich message a range is in: all of it, or all of it but the time beside it (a triple click's) */
 function getSelectedPage(range: Range) {
   const page = getRichQuotePageElement(range.commonAncestorContainer);
   if(page) {
@@ -17,16 +16,11 @@ function getSelectedPage(range: Range) {
   return edge && isBeyondOnlyTime(range, edge) ? edge : undefined;
 }
 
-/**
- * Whether the first or the last text of `page` that a range takes something of (more than spaces) stands for none of
- * the message's texts a selection counts — a file's name or caption, a row of buttons, a list's number: the copy would
- * leave out what it takes there. A range's edge between elements is no text: what it takes is read off the texts.
- */
+// Let the browser copy a range whose edge includes text missing from the rich-message source, or that text is lost.
 function isEdgeOutsideTexts(range: Range, page: Element) {
   const walker = page.ownerDocument.createTreeWalker(page, NodeFilter.SHOW_TEXT);
   let first: Text, last: Text;
   for(let node = walker.nextNode() as Text; node; node = walker.nextNode() as Text) {
-    // * the time at the end of the last paragraph is no text at all (`NOT_TEXT`), as at the end of a message's own
     if(node.parentElement.closest(NOT_TEXT)) continue;
     if(!range.intersectsNode(node)) {
       if(first) break;
@@ -54,7 +48,6 @@ function isEdgeOutsideTexts(range: Range, page: Element) {
 function onCopy(e: ClipboardEvent) {
   const range = getCopiedRange(e);
   const page = range && getSelectedPage(range);
-  // * one that starts or ends in text no text of the message stands for is the browser's to copy, that text with it
   const selection = page && !isEdgeOutsideTexts(range, page) && getRichQuoteSelection(range);
   if(!selection) {
     return;
@@ -70,12 +63,10 @@ function onCopy(e: ClipboardEvent) {
 }
 
 let listen = () => {
-  // a popped-out (Document PiP) chat is copied from in its own window
   bindActiveWindowListener((w) => w.document, 'copy', onCopy);
   listen = undefined;
 };
 
-/** Copies from rich messages from now on: called by a chat, which draws them */
 export function listenRichMessageCopy() {
   listen?.();
 }

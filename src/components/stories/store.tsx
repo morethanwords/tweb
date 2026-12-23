@@ -1,4 +1,5 @@
 import type {StoriesListPosition, StoriesListType} from '@appManagers/appStoriesManager';
+import {getServerTime} from '@stores/serverTime';
 import {createEffect, on, createMemo, batch, onCleanup, createContext, ParentComponent, useContext} from 'solid-js';
 import {createStore, reconcile} from 'solid-js/store';
 import mediaSizes from '@helpers/mediaSizes';
@@ -19,7 +20,6 @@ import AppStoriesManager from '@appManagers/appStoriesManager';
 import untrackActions from '@helpers/solid/untrackActions';
 import {hotListen} from '@helpers/hotModule';
 
-/** how long a story without a video stays on screen */
 export const STORY_DURATION = 5e3;
 const SEARCH_PAGE_LIMIT = 30;
 
@@ -40,7 +40,6 @@ export type StoriesContextPeerState = {
 
 export type StoriesSortingFreezeType = 'list' | 'viewer';
 
-/** public stories with a hashtag (of one peer's with `peerId`), or from the place of a location area */
 export type StoriesSearch = {
   hashtag?: string,
   area?: MediaArea,
@@ -67,6 +66,7 @@ export type StoriesContextState = {
   pinned: boolean,
   archive: boolean,
   stealthMode: StoriesStealthMode,
+  serverNow: number,
   peers: StoriesContextPeerState[],
   peer: StoriesContextPeerState,
   getNearestStory: (next: boolean, loop?: boolean, offsetIndex?: number, offsetPeer?: StoriesContextPeerState, offsetStoryIndex?: number) => ChangeStoryParams,
@@ -74,11 +74,8 @@ export type StoriesContextState = {
   albumId: number | undefined,
   loaded: boolean,
   canEdit: boolean,
-  /** how many stories a search found: the server's count while there are more pages */
   foundCount: number,
-  // * how fast the videos play: one speed for the whole viewer, as on iOS
   playbackRate: number,
-  // * held and dragged along to move through the video (touch only)
   seeking: boolean
 };
 
@@ -109,10 +106,6 @@ export type StoriesContextActions = {
   setStoryDuration: (storyDuration: number) => void,
   getProgress: () => number | undefined,
   handleSwipe: (xDiff: number, setAlbumOverride?: (albumId: number | undefined) => void) => boolean,
-  /**
-   * Shows a list's stories or albums in the order they were dragged into, in the same task as the
-   * drop - the managers answer with the very same order a moment later
-   */
   reorder: (order: {stories?: number[], albums?: number[]}) => void
 };
 
@@ -128,14 +121,11 @@ type AlbumCacheItem = {
 };
 
 const createPositions = (positions: Map<PeerId, StoriesListPosition> = new Map()) => {
-  // const [positions, setPositions] = createStore({} as {[peerId: PeerId]: StoriesListPosition});
   const onPosition = ({peerId, position}: BroadcastEvents['stories_position']) => {
     if(!position) {
       positions.delete(peerId);
-      // setPositions(peerId, reconcile(position));
     } else {
       positions.set(peerId, position);
-      // setPositions(peerId,  position);
     }
   };
 
@@ -165,7 +155,6 @@ const loadGlobalPositions = () => globalPositionsPromise ??= rootScope.managers.
   globalPositionsPromise = undefined; // a failed read must not leave the list sorted by the fallback forever
 });
 
-// * another account has another list of stories: its positions are read anew
 hotListen(import.meta.hot, rootScope, 'account_switched', () => {
   globalPositions.clear();
   globalPositionsPromise = undefined;
@@ -182,7 +171,6 @@ export const createStoriesStore = (props: {
   onLoad?: (fullLoad: boolean) => void,
   initialAlbumId?: number,
   singleStory?: boolean,
-  /** the found stories, in the order found: a peer once for each story */
   search?: StoriesSearch
 }): StoriesContextValue => {
   const getNearestStory = (
@@ -198,7 +186,7 @@ export const createStoriesStore = (props: {
     const offsetPeer = _offsetPeer ?? state.peers[offsetIndex];
     const offsetStoryIndex = _offsetStoryIndex ?? offsetPeer?.index;
 
-    if(!offsetPeer) { // * the index doesn't address a peer (an empty or a rebuilt list)
+    if(!offsetPeer) {
       return;
     }
 
@@ -235,8 +223,6 @@ export const createStoriesStore = (props: {
         loop,
         nearestStory?.peer ? state.peers.indexOf(nearestStory.peer) : undefined,
         undefined,
-        // * walk on from the story just reached — the stored index doesn't move, so without this
-        // * every iteration would return the very same story
         nearestStory?.index
       );
 
@@ -263,7 +249,7 @@ export const createStoriesStore = (props: {
     hasViewer: false,
     startTime: 0,
     get elapsedTime() {
-      return state.elapsedTimeOnPause || Date.now() - state.startTime;
+      return getElapsedTime();
     },
     elapsedTimeOnPause: 0,
     storyDuration: 0,
@@ -272,6 +258,9 @@ export const createStoriesStore = (props: {
     pinned: props.pinned,
     archive: props.archive,
     stealthMode: {_: 'storiesStealthMode'},
+    get serverNow() {
+      return getServerTime();
+    },
     peers: props.peers || [],
     get peer() {
       return state.peers[state.index];
@@ -306,8 +295,7 @@ export const createStoriesStore = (props: {
   const {positions, onPosition} = createPositions(new Map(globalPositions));
   const postponedPositions: Array<BroadcastEvents['stories_position']> = [];
 
-  // This store copied `globalPositions` when it was created, which for the sidebar's list is before
-  // the snapshot above has landed — take whatever it added, still without touching a live event.
+  // The sidebar store can copy global positions before the worker snapshot arrives. Fill the missing entries without overwriting live positions.
   const syncPositions = () => loadGlobalPositions().then(() => {
     globalPositions.forEach((position, peerId) => {
       if(!positions.has(peerId)) {
@@ -334,7 +322,6 @@ export const createStoriesStore = (props: {
     });
   };
 
-  // * where the next page of found stories starts: what the last page gave, none after the last one
   let searchOffset = '';
   const loadFound = (reload: boolean): Promise<boolean> => {
     if(reload) {
@@ -359,7 +346,7 @@ export const createStoriesStore = (props: {
       const keys = new Set(peers.map((peer) => `${peer.peerId}_${peer.stories[0].id}`));
       for(const {peerId, story} of stories) {
         const key = `${peerId}_${story.id}`;
-        if(!keys.has(key)) { // * a page can repeat a story of the one before
+        if(!keys.has(key)) {
           keys.add(key);
           peers.push({peerId, stories: [story], index: 0, count: 1});
         }
@@ -387,13 +374,13 @@ export const createStoriesStore = (props: {
 
       if(peerId) {
         if(pinned || archive) {
-          const {peer} = state;
+          const {peer, albumId} = state;
           const offsetId = peer?.stories.length && !reload ? peer.stories[peer.stories.length - 1].id : 0;
           const loadCount = 30;
           let promise: ReturnType<AppStoriesManager['getPinnedStories']> | ReturnType<AppStoriesManager['getStoriesArchive']> | ReturnType<AppStoriesManager['getAlbumStories']>;
           let albumsPromise: ReturnType<AppStoriesManager['getAlbums']>;
-          if(state.albumId !== undefined) {
-            promise = rootScope.managers.appStoriesManager.getAlbumStories(peerId, state.albumId, loadCount, offsetId);
+          if(albumId !== undefined) {
+            promise = rootScope.managers.appStoriesManager.getAlbumStories(peerId, albumId, loadCount, offsetId);
             albumsPromise = !offsetId ? rootScope.managers.appStoriesManager.getAlbums(peerId) : undefined;
           } else if(pinned) {
             promise = rootScope.managers.appStoriesManager.getPinnedStories(peerId, loadCount, offsetId);
@@ -413,6 +400,8 @@ export const createStoriesStore = (props: {
 
               addPeers([peer]);
               setState({ready: true, loaded: storyItems.length < loadCount});
+            } else if(!Object.is(albumId, state.albumId)) {
+              return state.loaded;
             } else {
               batch(() => {
                 setState('peers', 0, 'stories', offsetId ? (stories) => [...stories, ...storyItems] : storyItems);
@@ -435,14 +424,13 @@ export const createStoriesStore = (props: {
         });
       }
 
-      // the positions come along for the ride: `addPeerStories` sorts by them, so they have to be
-      // in hand before the first peer is placed, not whenever the worker next happens to move one
       return Promise.all([
         rootScope.managers.appStoriesManager.getAllStories(
           loadState ? true : undefined,
           loadState,
           archive
         ),
+        // Wait for positions before inserting the page. addPeerStories sorts immediately and peers without positions sink to the bottom.
         syncPositions()
       ]).then(([storiesAllStories]) => {
         const previousLoadState = loadState;
@@ -454,7 +442,6 @@ export const createStoriesStore = (props: {
         addPeerStories(storiesAllStories.peer_stories);
 
         if(!loaded && !disposed) {
-          // pause(5000).then(load);
           // * `load()` would hit the in-flight guard below and hand back this very promise — the next
           // * page has to be forced, otherwise the list silently stops at the first one
           load(true);
@@ -487,7 +474,6 @@ export const createStoriesStore = (props: {
         return;
       }
 
-      // * the caller can hold a peer that's no longer in the list, so fall back to looking it up by id
       let peerIndex = state.peers.indexOf(params.peer);
       if(peerIndex === -1) {
         peerIndex = getPeerIndex(params.peer?.peerId);
@@ -496,7 +482,6 @@ export const createStoriesStore = (props: {
       if(peerIndex === -1) { // * never write a missing peer into `index`: `state.peer` would become undefined
         return;
       }
-      // actions.stop(); // ! was working
 
       if(params.index !== undefined) {
         setState('peers', peerIndex, 'index', params.index);
@@ -508,11 +493,7 @@ export const createStoriesStore = (props: {
         setState({index: peerIndex});
       }
 
-      // actions.stop(); // ! doesn't work when animations are disabled
-
-      // setTimeout(() => {
       checkForNearestSkipped();
-      // }, 1e3);
     },
 
     pause: (hideInterface) => {
@@ -521,7 +502,6 @@ export const createStoriesStore = (props: {
       actions.toggleInterface(hideInterface);
     },
 
-    // * while buffering it is kept to be done: the clock waits for the data either way (on pause or buffering)
     play: (storyDuration = state.storyDuration) => {
       if(!state.hasViewer) {
         return;
@@ -538,7 +518,6 @@ export const createStoriesStore = (props: {
     },
 
     stop: () => {
-      // clearTimeout(changeTimeout);
       actions.pause();
       setState({startTime: 0, elapsedTimeOnPause: 0});
     },
@@ -636,8 +615,6 @@ export const createStoriesStore = (props: {
 
     load,
 
-    // * the clock waits while anyone needs data - a video, the other quality's file loading - and each
-    // * takes back only its own: one done never lets the clock run over another still waiting
     setBuffering: (owner, buffering) => {
       if(buffering) bufferingOwners.add(owner);
       else bufferingOwners.delete(owner);
@@ -652,12 +629,10 @@ export const createStoriesStore = (props: {
 
     setAlbumId: (albumId) => {
       if(state.albumId === albumId) return;
-      // save current album's data to cache
       const peer = state.peers[0];
       if(peer?.stories?.length) {
         albumCache.set(state.albumId, {stories: peer.stories.slice(), loaded: state.loaded, count: peer.count});
       }
-      // restore from cache if available
       const cached = albumCache.get(albumId);
       if(cached) {
         batch(() => {
@@ -666,6 +641,7 @@ export const createStoriesStore = (props: {
           setState('peers', 0, 'count', cached.count);
           setState('loaded', cached.loaded);
         });
+        props.onLoad?.(cached.loaded);
       } else {
         batch(() => {
           setState('albumId', albumId);
@@ -688,7 +664,6 @@ export const createStoriesStore = (props: {
       setPosition(clamp(progress, 0, 1) * state.storyDuration);
     },
 
-    // * a video played at another speed takes another time: what has gone of it stays gone
     setStoryDuration: (storyDuration) => {
       const previous = state.storyDuration;
       if(!previous || !state.startTime) {
@@ -699,7 +674,6 @@ export const createStoriesStore = (props: {
       setPosition(getElapsedTime() / previous * storyDuration, storyDuration);
     },
 
-    // * how far the story has gone, 0 to 1: none before it started
     getProgress: () => {
       return state.startTime && state.storyDuration ? Math.min(1, getElapsedTime() / state.storyDuration) : undefined;
     },
@@ -743,10 +717,8 @@ export const createStoriesStore = (props: {
   const isRunning = () => !state.paused && !state.buffering;
   const getElapsedTime = () => isRunning() ? Date.now() - state.startTime : state.elapsedTimeOnPause;
 
-  // * puts the story's clock at `elapsed`: a running one goes on from there, a paused one starts from
-  // * there when played
   const setPosition = (elapsed: number, storyDuration = state.storyDuration) => {
-    if(!state.startTime) { // * not started: there is nothing to move
+    if(!state.startTime) {
       return;
     }
 
@@ -771,7 +743,7 @@ export const createStoriesStore = (props: {
     setState({startTime: Date.now() - state.elapsedTimeOnPause});
   };
 
-  createEffect( // * on pause or buffering
+  createEffect(
     on(
       createMemo(() => state.paused || state.buffering),
       (paused) => {
@@ -788,7 +760,6 @@ export const createStoriesStore = (props: {
 
   const listenerSetter = createListenerSetter();
 
-  // * size section
   const calculateStoryHeight = () => {
     return windowSize.height - 48 - 8 - 8 * 2 - 8;
   };
@@ -808,7 +779,6 @@ export const createStoriesStore = (props: {
   };
 
   createEffect(onResize);
-  // * size section end
 
   const getPeerIndex = (peerId: PeerId, peers = state.peers) => {
     return peers.findIndex((peer) => peer.peerId === peerId);
@@ -816,7 +786,6 @@ export const createStoriesStore = (props: {
 
   const userStoriesToPeer = (peerStories: PeerStories): StoriesContextPeerState => {
     const peer: StoriesContextPeerState = {
-      // index: 0,
       peerId: getPeerId(peerStories.peer),
       stories: peerStories.stories,
       maxReadId: peerStories.max_read_id,
@@ -835,11 +804,6 @@ export const createStoriesStore = (props: {
     const currentPeerId = state.peer?.peerId;
     const currentIndex = getPeerIndex(currentPeerId, peers);
     for(const peer of addPeers) {
-      // const sortIndex = positions.get(peer.peerId).index;
-      // if(!sortIndex) {
-      //   continue;
-      // }
-
       // * looked up on every iteration: inserting a peer splices `peers`, so positions taken
       // * before the loop go stale and would overwrite an unrelated peer
       const previousPeerIdx = getPeerIndex(peer.peerId, peers);
@@ -848,7 +812,6 @@ export const createStoriesStore = (props: {
 
       if(peer.index !== newIndex) {
         modifyIndexes.push({peerId: peer.peerId, index: newIndex});
-        // peer.index = newIndex;
       }
 
       if(previousPeerIdx !== -1) {
@@ -874,7 +837,6 @@ export const createStoriesStore = (props: {
     batch(() => {
       setState('peers', reconcile(peers, {key: 'peerId', merge: true}));
       setState({
-        // peers,
         // * the current peer can drop out of the list entirely — same invariant as `deletePeer`,
         // * `index` must never point outside it or `state.peer` reads undefined
         index: clamp(modifyCurrentIndex, 0, Math.max(peers.length - 1, 0))
@@ -888,7 +850,7 @@ export const createStoriesStore = (props: {
   };
 
   const canAddPeer = (peerId: PeerId) => {
-    if(props.search) { // * the server alone says what was found
+    if(props.search) {
       return false;
     }
 
@@ -910,10 +872,8 @@ export const createStoriesStore = (props: {
     setState({ready: true});
   };
 
-  // The default is resolved in the body, not in the parameter list: the production
-  // minifier has been caught misbinding a parameter referenced from another
-  // parameter's default (see scripts/check-bundle-mangling.mjs, which fails on it).
   const deletePeer = (peerId: PeerId, peerIndexArg?: number) => {
+    // Resolve this default in the body because the production minifier can misbind a parameter referenced in another parameter's default.
     const peerIndex = peerIndexArg ?? getPeerIndex(peerId);
     if(peerIndex === -1) {
       return;
@@ -926,7 +886,6 @@ export const createStoriesStore = (props: {
       const newIndex = state.index > peerIndex ? state.index - 1 : state.index;
       setState({
         peers: newPeers,
-        // * always clamped into the list: an index past the end leaves `state.peer` undefined
         index: clamp(newIndex, 0, Math.max(newPeers.length - 1, 0)),
         ...(newPeers.length && newIndex < newPeers.length ? {} : {ended: true})
       });
@@ -959,7 +918,6 @@ export const createStoriesStore = (props: {
       return;
     }
 
-    // * only writes into the store need ordering — cache-only syncs land in their own album entry
     const generation = active ? ++snapshotGeneration : undefined;
 
     const promise = albumId === undefined ?
@@ -972,7 +930,6 @@ export const createStoriesStore = (props: {
       }
 
       if(active) {
-        // * a newer sync (or an album switch) started meanwhile — its result is the current one
         if(generation !== snapshotGeneration || state.albumId !== albumId) {
           return;
         }
@@ -1039,14 +996,12 @@ export const createStoriesStore = (props: {
     return isActivePeer;
   };
 
-  // * found stories hold a peer once for each of its stories: the story picks which
   const getStoryPeerIndex = (peerId: PeerId, id: number) => {
     return props.search ?
       state.peers.findIndex((peer) => peer.peerId === peerId && peer.stories[0]?.id === id) :
       getPeerIndex(peerId);
   };
 
-  // * updates section
   const onStoryUpdate = ({peerId, story, modifiedPinned, modifiedArchive, modifiedPinnedToTop}: BroadcastEvents['story_update']) => {
     const peerIndex = getStoryPeerIndex(peerId, story.id);
     if(peerIndex === -1) {
@@ -1069,10 +1024,9 @@ export const createStoriesStore = (props: {
       return;
     }
 
-    // * change position of story
     if(props.pinned && modifiedPinnedToTop) {
       const pinnedIndex = (story as StoryItem.storyItem).pinnedIndex;
-      if( // * if story is unpinned and it should be far far away
+      if(
         pinnedIndex === undefined &&
         !!peer.stories.length &&
         story.id < peer.stories[peer.stories.length - 1].id &&
@@ -1210,18 +1164,6 @@ export const createStoriesStore = (props: {
     setState('peers', peerIndex, 'maxReadId', maxReadId);
   };
 
-  // const onUserStoriesHidden = ({userId, hidden}: BroadcastEvents['user_stories_hidden']) => {
-  //   const peerId = userId.toPeerId(false);
-  //   const peerIndex = getPeerIndex(peerId);
-  //   if(peerIndex === -1) {
-  //     return;
-  //   }
-
-  //   if((props.archive && !hidden) || (!props.archive && hidden)) {
-  //     deletePeer(peerId);
-  //   }
-  // };
-
   const onStoriesPosition = (data: BroadcastEvents['stories_position'], ignoreFreezed?: boolean) => {
     const {peerId, position} = data;
     if(freezedSorting.size && !ignoreFreezed) {
@@ -1254,7 +1196,7 @@ export const createStoriesStore = (props: {
 
   listenerSetter.add(rootScope)('story_update', onStoryUpdate);
   listenerSetter.add(rootScope)('story_deleted', onStoryDeleted);
-  // * a story found stays found past its 24 hours, and the feed's order and additions are not the search's
+  // Public search results can outlive their 24-hour feed window, so a feed expiry must leave search results in place.
   if(!props.archive && !props.pinned && !props.search) {
     listenerSetter.add(rootScope)('story_expired', onStoryDeleted);
   }
@@ -1264,7 +1206,6 @@ export const createStoriesStore = (props: {
   if((!singlePeerId || props.needUpdates) && !props.search) {
     listenerSetter.add(rootScope)('stories_stories', onStoriesStories);
     listenerSetter.add(rootScope)('stories_read', onStoriesRead);
-    // listenerSetter.add(rootScope)('user_stories_hidden', onUserStoriesHidden);
     listenerSetter.add(rootScope)('stories_position', onStoriesPosition);
   }
   listenerSetter.add(rootScope)('stories_stealth_mode', onStealthMode);
@@ -1290,7 +1231,6 @@ export const createStoriesStore = (props: {
 
     listenerSetter.add(rootScope)('story_albums_updated', ({peerId, albums}) => {
       if(peerId !== singlePeerId) return;
-      // * by key, so that the chips of an order already shown stay where they are
       setState('peers', 0, 'albums', reconcile(albums, {key: 'album_id'}));
     });
 
@@ -1310,12 +1250,10 @@ export const createStoriesStore = (props: {
     });
   }
 
-  // * updates section end
-
   if(!props.manualLoad) {
     if(!state.ready) {
       actions.load();
-    } else if(state.peer?.index === undefined) { // * `props.index` can point past `props.peers`
+    } else if(state.peer?.index === undefined) {
       actions.resetIndexes();
     }
   }
@@ -1341,7 +1279,6 @@ export const createStoriesStore = (props: {
   return [state, actions];
 };
 
-// const storiesStore = createStoriesStore();
 export const StoriesContext = createContext<StoriesContextValue>(/* storiesStore */);
 export const StoriesProvider: ParentComponent<Parameters<typeof createStoriesStore>[0]> = (props) => {
   return (

@@ -24,14 +24,12 @@
     --folder-tag-background-alpha: .2;
   }
 
-  // * the peer colours are what every client tags with, and some of them read poorly as text this
-  // * small; with the stronger contrast asked for, the text leans towards the theme's own
+  // some peer colours read poorly as text this small: with stronger contrast the text leans towards the theme's own
   :global(.high-contrast) & {
     color: color-mix(in srgb, rgb(var(--folder-tag-color-rgb)) 65%, var(--primary-text-color));
   }
 
-  // * an emoji is a square the size of a custom one, however it is drawn - which is what lets a tag
-  // * be measured without being laid out
+  // an emoji is a square the size of a custom one however it is drawn, which lets a tag be measured without layout
   :global(.emoji) {
     display: inline-block !important;
     width: var(--custom-emoji-size);
@@ -52,7 +50,6 @@
   background-color: rgb(var(--folder-tag-color-rgb));
 }
 
-// * the peer colours, as the server has them for the theme (`setPeerColors`) - FOLDER_TAG_COLORS_COUNT
 @for $i from 0 through 6 {
   .color#{$i} {
     --folder-tag-color-rgb: var(--peer-#{$i}-color-rgb);

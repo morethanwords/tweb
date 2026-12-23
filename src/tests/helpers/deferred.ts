@@ -6,11 +6,6 @@
 
 import deferredPromise from '@helpers/cancellablePromise';
 
-/**
- * Test-side resolver-capture wrapper over the app's `deferredPromise`. One
- * shared copy — the same 8 lines used to be pasted into every call-stack test
- * file, each a fresh chance to diverge.
- */
 export default function deferred<T = void>() {
   const promise = deferredPromise<T>();
   return {

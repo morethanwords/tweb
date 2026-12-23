@@ -5,6 +5,17 @@ import matchUrl from '@lib/richTextProcessor/matchUrl';
 import reactionsEqual from '@appManagers/utils/reactions/reactionsEqual';
 import {getMessageMediaOrRich} from '@appManagers/utils/richMessage/getRichMessageMedia';
 
+const CHAT_PHOTO_ACTIONS = new Set<MessageAction['_']>([
+  'messageActionChannelEditPhoto',
+  'messageActionChatEditPhoto',
+  'messageActionChannelEditVideo',
+  'messageActionChatEditVideo'
+]);
+
+export function isChatPhotoMessage(message: MyMessage) {
+  return CHAT_PHOTO_ACTIONS.has((message as Message.messageService)?.action?._);
+}
+
 export default function filterMessagesByInputFilter({
   inputFilter,
   messages,
@@ -33,7 +44,6 @@ export default function filterMessagesByInputFilter({
     url: boolean
   }> = {},
     neededDocTypes: MyDocument['type'][] = [],
-    // excludeDocTypes: MyDocument['type'][] = [],
     neededFlags: (keyof Message.message['pFlags'])[] = [];
 
   switch(inputFilter) {
@@ -54,7 +64,6 @@ export default function filterMessagesByInputFilter({
 
     case 'inputMessagesFilterDocument':
       neededContents['messageMediaDocument'] = true;
-      // excludeDocTypes.push('video');
       neededDocTypes.push(undefined, 'photo', 'pdf');
       break;
 
@@ -95,18 +104,9 @@ export default function filterMessagesByInputFilter({
       neededFlags.push('pinned');
       break;
 
-      /* case 'inputMessagesFilterMyMentions':
-      neededContents['mentioned'] = true;
-      break; */
-
     default:
       filtering = false;
       break;
-      /* return Promise.resolve({
-        count: 0,
-        next_rate: 0,
-        history: [] as number[]
-      }); */
   }
 
   if(!filtering && !savedReaction?.length) {
@@ -117,20 +117,17 @@ export default function filterMessagesByInputFilter({
     const message: Message.message | Message.messageService = messages[i];
     if(!message) continue;
 
-    // || (neededContents['mentioned'] && message.totalEntities.find((e: any) => e._ === 'messageEntityMention'));
-
     let found = !filtering;
     if(neededFlags?.some((flag) => (message as any as Message.message).pFlags[flag])) {
       found = true;
     } else if(message._ === 'message') {
       // * a rich message is found by the photo or video it stands for, as the server finds it
       const media = getMessageMediaOrRich(message);
-      if(media && neededContents[media._] && !(media as MessageMedia.messageMediaPhoto).ttl_seconds/*  && !message.fwd_from */) {
+      if(media && neededContents[media._] && !(media as MessageMedia.messageMediaPhoto).ttl_seconds) {
         const doc = (media as MessageMedia.messageMediaDocument).document as MyDocument;
         if(doc &&
           (
-            (neededDocTypes.length && !neededDocTypes.includes(doc.type))/*  ||
-            excludeDocTypes.includes(doc.type) */
+            (neededDocTypes.length && !neededDocTypes.includes(doc.type))
           )
         ) {
           continue;
@@ -150,16 +147,7 @@ export default function filterMessagesByInputFilter({
           return results.some((reactionCount) => reactionsEqual(reactionCount.reaction, reaction));
         }) : false;
       }
-    } else if(
-      neededContents['avatar'] &&
-      message.action &&
-      ([
-        'messageActionChannelEditPhoto' as const,
-        'messageActionChatEditPhoto' as const,
-        'messageActionChannelEditVideo' as const,
-        'messageActionChatEditVideo' as const
-      ] as MessageAction['_'][]).includes(message.action._)
-    ) {
+    } else if(neededContents['avatar'] && isChatPhotoMessage(message)) {
       found = true;
     }
 

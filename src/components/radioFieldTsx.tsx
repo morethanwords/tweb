@@ -3,7 +3,6 @@ import RadioField from '@components/radioField';
 import {attachClassName} from '@helpers/solid/classname';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 
-/** The control only — mount it through `Row.RadioField` and put its label in `Row.Title`. */
 export default function RadioFieldTsx(props: ConstructorParameters<typeof RadioField>[0] & {
   ariaLabel?: string,
   checked?: boolean,

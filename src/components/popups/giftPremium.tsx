@@ -44,7 +44,6 @@ export default async function showGiftPremiumPopup(peerId: PeerId, giftOptions: 
           }
         });
       } catch(err) {
-        // * the button comes back on its own; what went wrong is said
         toastError(err as ApiError, 'premium gift form error');
         return false;
       }

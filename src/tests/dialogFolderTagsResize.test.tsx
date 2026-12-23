@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   fitFolderTags: vi.fn()
 }));
 
-// * a row is fitted to its width only through `fitFolderTags`: counting its calls is counting the work
 vi.mock('@components/folderTags/layout', async(importOriginal) => {
   const actual = await importOriginal<typeof import('@components/folderTags/layout')>();
   return {
@@ -30,16 +29,11 @@ vi.mock('@stores/folderTags', async(importOriginal) => ({
   useChatListNarrow: () => () => false
 }));
 
-// * nothing about how a tag looks matters here
 vi.mock('@components/folderTags/folderTag', () => ({
   FOLDER_TAG_MORE_COLOR: 5,
   default: () => document.createElement('span')
 }));
 
-/**
- * A resize of the chat list hands every row its new width, on every frame of it - and most rows have
- * no tags to fit, so they must not be the ones to pay for it
- */
 describe('folder tags of a chat list row, as the list is resized', () => {
   const middlewareHelper = getMiddleware();
   afterEach(() => middlewareHelper.clean());

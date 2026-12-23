@@ -65,7 +65,6 @@ export function useAiEditorButton({
     const field = inputField();
     if(!target || !field) return;
 
-    // * it stays while the field is too short for it, and comes and goes where it stands
     const button = createAiEditorButton({
       context,
       appendTo: target,
@@ -136,12 +135,8 @@ const createAiEditorButton = ({
       );
       const applyAsSeparateHistoryEvent = (apply: () => boolean | void) => {
         if(!canApplyResult()) return false;
-        editor?.separateHistory();
-        try {
-          return apply() !== false;
-        } finally {
-          editor?.separateHistory();
-        }
+        const run = () => apply() !== false;
+        return editor ? editor.asSeparateHistoryStep(run) : run();
       };
 
       if(shouldCreateRichMessage) {
@@ -174,8 +169,6 @@ const createAiEditorButton = ({
         return;
       }
 
-      // Rich content is rewritten by the structured compose endpoint, preserving blocks and marks.
-      // Create with AI is handled separately above because it has no source.
       const {text: popupText, richMessage: editorRichMessage} = getAiEditorRequest(
         inputField.input,
         editor,
@@ -189,7 +182,6 @@ const createAiEditorButton = ({
       if(!isCurrent()) return;
 
       const canSendResult = canSend && !!session.send;
-      // * a paid chat keeps one too: the popup cannot send there, but the composer's own send pays as it goes
       const canKeepSendStyle = canSend && !!session.saveSendStyle;
       const sendResult = async(
         text: LocalTextWithEntities,
@@ -235,9 +227,7 @@ const createAiEditorButton = ({
         },
         canSendWhenOnline: session.canSendWhenOnline,
         isScheduled: session.isScheduled,
-        // * only the composer's own button: a caption is sent by its popup, never through the chat's field
         savedSendStyle: canKeepSendStyle ? session.sendStyle : undefined,
-        // * of the chat, not of the text: the text it is made on is the one each message has as it goes
         onSaveSendStyle: canKeepSendStyle ? session.saveSendStyle : undefined,
         onSend: canSendResult ? sendResult : undefined,
         onSendRichMessage: canSendResult ? (richMessage, options) => {

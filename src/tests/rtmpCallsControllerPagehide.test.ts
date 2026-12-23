@@ -1,9 +1,3 @@
-/*
- * Watching a live stream is a server-side membership (phone.joinGroupCall).
- * A tab closed mid-stream now leaves it — best effort through the manager,
- * which the SharedWorker keeps alive while any other tab exists — so the
- * viewer count does not carry a ghost until the server times it out.
- */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 vi.mock('@config/debug', () => ({default: false, MOUNT_CLASS_TO: undefined}));

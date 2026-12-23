@@ -23,7 +23,6 @@ function makeApiManager(invokeApi: (method: string, params: any) => Promise<any>
     hashes: {},
     apiPromisesSingleProcess: {},
     invokeApi: vi.fn(invokeApi),
-    // * the real ones: the hash and the single flight are what is tested
     invokeApiHashable: ApiManagerMethods.prototype.invokeApiHashable,
     invokeApiSingleProcess: ApiManagerMethods.prototype.invokeApiSingleProcess
   };
@@ -84,7 +83,6 @@ describe('getCachedShareTheme', () => {
 
 describe('setShareTheme', () => {
   const theme: ShareTheme = {_: 'shareThemeEmojiBackdrop', flags: 1, backdrop_id: 5};
-  // * a save is sent once the ones before it for the peer are answered: a turn of the event loop lets it go
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   it('writes the full peer before the answer, tells the app, and sends the own profile as inputPeerSelf', async() => {
@@ -184,7 +182,6 @@ describe('setShareTheme', () => {
     expect(getFull().share_theme).toBe(theme);
   });
 
-  // * an earlier save still unanswered (retried by the network, say) must not land on the server after a later one
   it('sends a later choice only once the earlier one is answered, so the latest is the server\'s', async() => {
     const second: ShareTheme = {_: 'shareThemeEmojiBackdrop', flags: 1, backdrop_id: 6};
     const answers: ((value: boolean) => void)[] = [];
@@ -259,7 +256,6 @@ describe('no paid messages token', () => {
     await manager.exportNoPaidMessagesToken();
     expect(state.noPaidMessagesToken).toEqual({token: 'perm', url: 'u', permanent: false});
     await manager.setKeptNoPaidMessagesTokenPermanent(true);
-    // a code on the timer leaves the kept one as it is
     await manager.exportNoPaidMessagesToken({temporary: true});
     expect(state.noPaidMessagesToken).toEqual({token: 'perm', url: 'u', permanent: true});
     await manager.exportNoPaidMessagesToken({temporary: true, revoke: true});
@@ -309,7 +305,6 @@ describe('no paid messages token', () => {
   });
 
   it('gives a code\'s end by this device\'s clock, whatever the server\'s says', async() => {
-    // * the device is 2 minutes ahead of the server: the server's 1000 is the device's 1120
     const {manager} = makeUsersManager(async() => ({_: 'exportedNoPaidMessagesToken', token: 't', url: 'u', expires: 1000}), {}, -120);
     expect((await manager.exportNoPaidMessagesToken({temporary: true})).expires).toBe(1120);
   });

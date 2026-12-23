@@ -9,17 +9,6 @@ export type LiteModeKey = 'all' | 'gif' | 'video' |
   'stickers' | 'stickers_panel' | 'stickers_chat' |
   'chat' | 'chat_background' | 'chat_spoilers' | 'animations' | 'motion' | 'blur';
 
-/**
- * How much of the interface animates:
- * - 0 — nothing;
- * - 1 — reduced: control feedback, fades and growth in place, but nothing
- *   travels — slides and zooms become crossfades, positions and scroll change
- *   at once;
- * - 2 — full.
- *
- * `isAvailable('animations')` is level 1 and up, `isAvailable('motion')` level 2.
- * The body carries the matching classes for SCSS (`@include animation-level()`).
- */
 export type AnimationLevel = 0 | 1 | 2;
 
 export class LiteMode {
@@ -28,7 +17,6 @@ export class LiteMode {
     return !!appSettings.liteMode?.all;
   }
 
-  // OS-level "reduce motion" preference (WCAG 2.3.3)
   public isReducedMotion() {
     return useReducedMotion()();
   }
@@ -43,7 +31,6 @@ export class LiteMode {
   }
 
   public isAvailable(key: LiteModeKey): boolean {
-    // movement is a part of the interface animations, so it goes with them
     if(key === 'motion' && (!this.isAvailable('animations') || this.isMotionHeldBySystem())) {
       return false;
     }

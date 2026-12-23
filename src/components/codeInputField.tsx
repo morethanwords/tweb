@@ -68,7 +68,6 @@ export function CodeInputField(props: {
   onFill?: (code: string) => void
   error?: boolean
   disabled?: boolean
-  /** Accessible name — the boxes are the only visible affordance, there is no visible label. */
   label?: LangPackKey
 }) {
   const [value, setValue] = props.valueSignal ?? createSignal('');

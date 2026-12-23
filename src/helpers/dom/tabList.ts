@@ -46,7 +46,6 @@ export function handleTabKeyDown(event: KeyboardEvent) {
 let nextTabId = 0;
 const tabLists = new WeakMap<HTMLElement, {references: number, content?: HTMLElement, sync: () => void, destroy: () => void}>();
 
-/** Shared by Solid tab strips and legacy horizontalMenu. One listener and observer per strip. */
 export default function attachTabList(menu: HTMLElement, content?: HTMLElement) {
   let state = tabLists.get(menu);
   if(!state) {

@@ -20,8 +20,8 @@ import { newQuickJSWASMModuleFromVariant, newVariant, type QuickJSContext, type 
 // QuickJS built from the TelegramMessenger/quickjs fork (packages/quickjs-wasm, decisions.md).
 import baseVariant from '@telegram/widget-sandbox-quickjs';
 import wasmUrl from '@telegram/widget-sandbox-quickjs/wasm?url';
-import { CpuBudget, opsCostMs, queryLimitHit as queryLimitOf, queryLimitReason } from './cpu-budget';
-import { LIMIT_DEFAULTS, MAX_ANIM_BATCH_BYTES, MAX_TIMER_DELAY_MS, SAB_BIN_LEN, SAB_HEADER, SAB_JSON_LEN, SAB_STATE, WASM_INITIAL_PAGES, WASM_PAGE_BYTES, type HostToWorker, type SandboxConfig, type Stats, type SyncTransport, type WorkerToHost } from '../shared/protocol';
+import { CpuBudget, MAX_DEFERRED_LIFECYCLE, opsCostMs, queryLimitHit as queryLimitOf, queryLimitReason } from './cpu-budget';
+import { LIMIT_DEFAULTS, MOVE_EVENTS, dropMovesOf, eventToDrop, isInput, type WidgetEvent, MAX_ANIM_BATCH_BYTES, MAX_TIMER_DELAY_MS, SAB_BIN_LEN, SAB_HEADER, SAB_JSON_LEN, SAB_STATE, WASM_INITIAL_PAGES, WASM_PAGE_BYTES, type HostToWorker, type SandboxConfig, type Stats, type SyncTransport, type WorkerToHost } from '../shared/protocol';
 
 import { STORAGE_QUOTA_BYTES } from '../shared/sdk-policy';
 import { formatIntl } from '../shared/intl';
@@ -80,7 +80,8 @@ export interface Glue {
   kill(reason: string): void;
 }
 
-interface Deferred { kind: string; arg: unknown }
+/** tweb: `budget`, the kind the quota charges when it is not the shim's (`lifecycle` events); `gesture`, an event's press. */
+interface Deferred { kind: string; arg: unknown; budget?: string; gesture?: number }
 
 /** A task's work: yields the promise of a host call that waits (`worker` only) and goes on with what it settles to. */
 type Steps<T = void> = Generator<Promise<unknown>, T, unknown>;
@@ -196,11 +197,16 @@ const BUNDLE_BOOT_BUDGET_MS = 15_000;
 const MAX_LOG = 4000;
 /**
  * `inline`, `worker`: a widget's first tasks (its parse, its scripts, `load`) may run this many times the slice: one
- * slice covers a whole task there (`resetDeadline`), where a worker of its own gives each script a fresh one. The
- * limit is the native engines'; QuickJS as wasm on a page's thread runs 2–3 times slower than in a worker in WebKit,
- * and a dozen widgets starting at once once took a showcase widget's first task past 500 ms there. Later tasks keep it.
+ * slice covers a whole task (`resetDeadline`; tweb: on every transport since Web A 1.9, where a worker of its own gave
+ * each script a fresh one). The limit is the native engines'; QuickJS as wasm on a page's thread runs 2–3 times
+ * slower than in a worker in WebKit, and a dozen widgets starting at once once took a showcase widget's first task past 500 ms there. Later tasks keep it.
  */
 const SHARED_BOOT_SLICE_FACTOR = 2;
+/**
+ * tweb (Web A 1.9): the scripts one task runs (the shim's queue, `pumpScripts`). A first task with more is stopped: the
+ * widget would be announced `loaded` with initial scripts that never ran; a later task leaves the rest to the next.
+ */
+const MAX_SCRIPTS_PER_TASK = 1000;
 /** The main-thread window (`mainThreadQuotaMs`): layout queries and the cost of the ops, apart from the JS quota. */
 const newMainBudget = (c: SandboxConfig) => new CpuBudget({ cpuLimitMs: c.cpuLimitMs, cpuQuotaMs: c.mainThreadQuotaMs ?? LIMIT_DEFAULTS.mainThreadQuotaMs, cpuQuotaWindowMs: c.cpuQuotaWindowMs, cpuKillAfterMs: 0 });
 /**
@@ -334,15 +340,48 @@ export function createGlue(env: GlueEnv): Glue {
   let wakeAt = Infinity;
   /** Next 1 Hz boundary at which hidden timers fire (0 = none scheduled). */
   let hiddenTickAt = 0;
+  /** tweb: lifecycle events dropped from the full queue since the last report, and when that was. */
+  let lifecycleDropped = 0;
+  let lastLifecycleDiag = -Infinity;
 
-  function defer(kind: string, arg: unknown) {
+  function defer(kind: string, arg: unknown, budgetKind = kind, gesture = 0) {
     if (kind === 'frame') {
       const f = deferred.find((d) => d.kind === 'frame');
       if (f) { f.arg = arg; return; }
     } else if (kind === 'timer' && deferred.some((d) => d.kind === 'timer' && d.arg === arg)) {
       return; // intervals do not accumulate missed ticks
+    } else if (budgetKind === 'lifecycle') {
+      // tweb (item 19): a pointer's move that waits right after another of that pointer's takes its place, carrying the
+      // movement of both, as the renderer merges a frame's
+      const ev = arg as WidgetEvent | null, last = deferred[deferred.length - 1];
+      if (ev && MOVE_EVENTS.has(ev.type) && last?.budget === 'lifecycle') {
+        const was = last.arg as WidgetEvent;
+        if (was.type === ev.type && was.pointerId === ev.pointerId) {
+          last.arg = { ...ev, movementX: (was.movementX ?? 0) + (ev.movementX ?? 0), movementY: (was.movementY ?? 0) + (ev.movementY ?? 0) };
+          return;
+        }
+      }
+      // tweb (Web A 1.8): what the page fires on its own piles up while the widget is throttled (a thousand animations
+      // ending each frame): at most MAX_DEFERRED_LIFECYCLE wait, the oldest goes first (item 19: the oldest the page
+      // fires again, protocol.ts `eventToDrop`); the others keep their order
+      let waiting = 0;
+      for (const d of deferred) if (d.budget === 'lifecycle') waiting++;
+      const drop = waiting < MAX_DEFERRED_LIFECYCLE ? null :
+        eventToDrop(deferred, (d) => d.budget === 'lifecycle' ? String((d.arg as WidgetEvent | null)?.type) : undefined, String(ev?.type));
+      if (drop !== null) {
+        if (drop >= 0) deferred.splice(drop, 1);
+        lifecycleDropped++;
+        const now = performance.now();
+        if (now - lastLifecycleDiag >= 1000) {
+          lastLifecycleDiag = now;
+          post({ type: 'diag', kind: 'lifecycle-dropped', detail: `${lifecycleDropped} page events (load, toggle, animation, transition, a pointer's hover or move) dropped: at most ${MAX_DEFERRED_LIFECYCLE} wait for the CPU quota` });
+          lifecycleDropped = 0;
+        }
+        // the one that comes is of those the page fires again, and only what comes once waits
+        if (drop < 0) return;
+      }
     }
-    deferred.push({ kind, arg });
+    deferred.push(budgetKind === kind && !gesture ? { kind, arg } : { kind, arg, budget: budgetKind, gesture });
   }
 
   function scheduleWake(at: number) {
@@ -356,17 +395,23 @@ export function createGlue(env: GlueEnv): Glue {
     wakeTimer = null;
     wakeAt = Infinity;
     hiddenTickAt = 0;
-    runDeferred(deferred.splice(0));
+    runDeferred();
   }
 
-  /** Runs deferred tasks in order; stops (and re-queues the rest) if one is deferred again. */
-  function runDeferred(items: Deferred[]) {
-    for (let i = 0; i < items.length; i++) {
+  /**
+   * Runs deferred tasks in order; stops (and leaves the rest waiting) if one is deferred again. tweb (item 19): they
+   * stay in `deferred` until each runs, so what comes meanwhile sees them waiting.
+   */
+  function runDeferred() {
+    while (deferred.length) {
       if (dead) return;
       // `worker`: the one before is waiting for an answer
-      if (busy) { afterTask.push(() => runDeferred(items.slice(i))); return; }
-      if (!dispatch(items[i].kind, items[i].arg)) {
-        deferred.unshift(...items.slice(i));
+      if (busy) { afterTask.push(runDeferred); return; }
+      const item = deferred.shift()!;
+      const { kind, arg, budget: budgetKind = kind, gesture = 0 } = item;
+      // tweb (Web A 1.10): the requeue is this loop's alone: `dispatch` deferring it as well ran it twice
+      if (!dispatch(kind, arg, gesture, budgetKind, false)) {
+        deferred.unshift(item);
         return;
       }
     }
@@ -504,7 +549,10 @@ export function createGlue(env: GlueEnv): Glue {
           stats.ops += ops.length;
           let commands = 0;
           for (const op of ops) if (op && op.op === 'canvas' && Array.isArray(op.cmds)) commands += op.cmds.length;
-          taskOpsCostMs += opsCostMs(ops.length, commands);
+          const cost = opsCostMs(ops.length, commands);
+          taskOpsCostMs += cost;
+          // tweb (Web A 1.11): what the page's measured cost of applying them (`hostCost`) is set against
+          if (ready && (transport === 'sab' || transport === 'worker')) opsCreditMs = Math.min(opsCreditMs + cost, mainQuotaMs());
         }
         post({ type: 'ops', ops });
         return;
@@ -703,9 +751,12 @@ export function createGlue(env: GlueEnv): Glue {
 
   /** Run scripts queued by the shim (initial inline scripts, later dynamically inserted ones). */
   function* pumpScripts(): Steps {
-    for (let i = 0; i < 1000 && !dead; i++) {
+    // tweb: a first task asks for one more to tell a queue that ran out from one that did not (taken, it is not run)
+    const limit = currentKind === 'boot' ? MAX_SCRIPTS_PER_TASK + 1 : MAX_SCRIPTS_PER_TASK;
+    for (let i = 0; i < limit && !dead; i++) {
       const next = yield* callTw('nextScript', '');
       if (!next || dead) break;
+      if (i === MAX_SCRIPTS_PER_TASK) return kill(`Script limit exceeded: more than ${MAX_SCRIPTS_PER_TASK} scripts in the widget's first task`);
       const s = JSON.parse(next) as { id: number; type: 'global' | 'module'; code?: string; src?: string };
       let ok = true;
       resetDeadline();
@@ -727,13 +778,9 @@ export function createGlue(env: GlueEnv): Glue {
   function resetDeadline() {
     interrupted = false;
     const now = performance.now();
-    if (transport !== 'inline' && transport !== 'worker') {
-      deadline = now + currentSliceMs;
-      return;
-    }
-    // `inline`, `worker`: one slice for the whole task, however many scripts it runs (each used to get a fresh one):
-    // it is a thread shared with the page or with every other widget they hold. What the host took and the waits for
-    // layout queries are not the widget's.
+    // One slice for the whole task, however many scripts it runs (each used to get a fresh one): `inline`, `worker`
+    // share a thread with the page or with every other widget they hold; tweb (Web A 1.9): `sab` and `frame` too, so N
+    // scripts cannot take N slices. What the host took and the waits for layout queries are not the widget's.
     const spent = now - taskStartedAt - taskWaitMs - taskHostMs - taskOthersMs - excludeMs;
     deadline = now + Math.max(0, currentSliceMs - spent);
   }
@@ -791,8 +838,11 @@ export function createGlue(env: GlueEnv): Glue {
       // the engine's thread: the widget's JS and the host's handling of what it posted (validating; `frame`, `inline`:
       // applying too, on the same thread)
       budget.record(kind, cpuMs / slowdown + taskHostMs, now);
-      // the page's main thread: its answers to the layout queries and the modelled cost of applying the ops
-      mainBudget.record(kind, taskQueryMs + taskOpsCostMs, now);
+      // the page's main thread: its answers to the layout queries and the modelled cost of applying the ops; tweb (Web A
+      // 1.11): `inline`, `frame` applied them in `post`, timed: what that took past the model (the floor) counts as well
+      // (`worker`, `sab`: the page's own measure comes as `hostCost`). Queries are not in `post`: never counted twice.
+      const applyExcessMs = transport === 'inline' || transport === 'frame' ? Math.max(0, taskHostMs - taskOpsCostMs) : 0;
+      mainBudget.record(kind, taskQueryMs + taskOpsCostMs + applyExcessMs, now);
     }
     stats.cpuWindowMs = budget.used(now);
     if (now - lastMemCheck > 1000 && !dead) {
@@ -814,20 +864,28 @@ export function createGlue(env: GlueEnv): Glue {
    * otherwise defers it (returns false). Events and visibility always run.
    * Called only between tasks (`exclusive`).
    */
-  function dispatch(kind: string, arg: unknown, gesture = 0): boolean {
+  function dispatch(kind: string, arg: unknown, gesture = 0, budgetKind = kind, requeue = true): boolean {
     if (dead) return true;
     const now = performance.now();
     // A deferrable task waits for both windows (the JS quota and the main thread's); the slice is the JS quota's.
-    const js = budget.decide(kind, now);
-    const main = mainBudget.decide(kind, now);
+    // tweb: `budgetKind`, what the quota charges (`lifecycle` for an event the page fired on its own); `requeue`: false
+    // when `runDeferred` retries it, which puts it back itself
+    const js = budget.decide(budgetKind, now);
+    const main = mainBudget.decide(budgetKind, now);
+    // tweb (item 19): a page event that comes while others wait goes behind them, in order, and they run now
+    if (requeue && js.run && main.run && budgetKind === 'lifecycle' && deferred.some((d) => d.budget === 'lifecycle')) {
+      defer(kind, arg, budgetKind, gesture);
+      scheduleWake(now);
+      return false;
+    }
     if (!js.run || !main.run) {
       if (budget.shouldKill(now)) {
         kill(`CPU quota: throttled for ${(budget.throttledFor(now) / 1000).toFixed(1)} s (${config.cpuQuotaMs} ms per ${config.cpuQuotaWindowMs} ms, cpuKillAfterMs=${config.cpuKillAfterMs})`);
         return true;
       }
-      defer(kind, arg);
+      if (requeue) defer(kind, arg, budgetKind, gesture);
       stats.throttledTasks++;
-      throttledSinceDiag[kind] = (throttledSinceDiag[kind] ?? 0) + 1;
+      throttledSinceDiag[budgetKind] = (throttledSinceDiag[budgetKind] ?? 0) + 1;
       if (now - lastThrottleDiag >= 1000) {
         lastThrottleDiag = now;
         const parts = Object.entries(throttledSinceDiag).map(([k, n]) => `${n} ${k}${n === 1 ? '' : 's'}`);
@@ -840,8 +898,27 @@ export function createGlue(env: GlueEnv): Glue {
       scheduleWake(Math.max(js.run ? 0 : js.retryAt, main.run ? 0 : main.retryAt));
       return false;
     }
-    task(kind, js.sliceMs, () => callTw(kind, JSON.stringify(arg)), undefined, gesture);
+    task(budgetKind, js.sliceMs, () => callTw(kind, JSON.stringify(arg)), undefined, gesture);
     return true;
+  }
+
+  /** The main-thread window's quota (`mainThreadQuotaMs`). */
+  const mainQuotaMs = () => config.mainThreadQuotaMs ?? LIMIT_DEFAULTS.mainThreadQuotaMs;
+  /** tweb (Web A 1.11): `sab`, `worker`: the modelled cost of ops sent that no `hostCost` has been set against yet (one window at most). */
+  let opsCreditMs = 0;
+
+  /**
+   * tweb (Web A 1.11): `sab`, `worker`: what applying the widget's messages took the page's thread. The model already
+   * charged its ops; what the page took past it goes to the main-thread window, so the next tasks wait as they do for
+   * the model. Trusted accounting, no widget code; anything but a finite non-negative number, and one that comes
+   * before the widget has loaded (its first tasks stay out of the quota) or after it stopped, is dropped.
+   */
+  function chargeHostCost(ms: unknown) {
+    if (dead || !ready || (transport !== 'sab' && transport !== 'worker')) return;
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return;
+    const excess = ms - opsCreditMs;
+    opsCreditMs = Math.max(0, -excess);
+    if (excess > 0) mainBudget.record('host', excess, performance.now());
   }
 
   // ───────────────────────── boot ─────────────────────────
@@ -929,6 +1006,9 @@ export function createGlue(env: GlueEnv): Glue {
       // Generous one-off budget for evaluating our own bundle; its time is ours, not the widget's.
       currentSliceMs = Math.max(config.cpuLimitMs, BUNDLE_BOOT_BUDGET_MS);
       deadline = performance.now() + currentSliceMs;
+      // tweb: the bundle is the worker's own now (worker.ts, takeSnapshot); a caller that sends none has a bug, and the
+      // widget stops with that reason instead of booting an empty shim
+      if (!msg.sandboxBundle) return kill('sandbox bundle missing');
       const loaded = yield* evalScript(msg.sandboxBundle, 'sandbox-bundle.js', 'global');
       excludeMs = performance.now() - t0;
       if (dead) return;
@@ -1001,11 +1081,18 @@ export function createGlue(env: GlueEnv): Glue {
   function handle(msg: HostToWorker) {
     if (dead) return;
     switch (msg.type) {
-      case 'event':
+      case 'event': {
         // The host's gesture number (trusted input only) rides along with bridge
         // calls made in this event's task; the host decides whether to honour them.
-        dispatch('event', msg.ev, typeof msg.gesture === 'number' ? msg.gesture : 0);
+        // tweb (Web A 1.8, item 19): only the user's input runs whatever the quota says; every other event waits for it,
+        // and the shim gets it as an event all the same
+        const ev = msg.ev as WidgetEvent | null;
+        const input = typeof ev?.type === 'string' && isInput(ev);
+        // tweb (item 19): the moves of its pointer that wait would put the pointer back
+        if (input) dropMovesOf(deferred, (d) => d.budget === 'lifecycle' ? d.arg as WidgetEvent : null, ev!);
+        dispatch('event', msg.ev, typeof msg.gesture === 'number' ? msg.gesture : 0, input ? 'event' : 'lifecycle');
         return;
+      }
       case 'frame':
         // A frame that arrives after the widget was hidden is dropped; the shim's callbacks wait for the next visible frame.
         if (!visible) { frameWanted = true; return; }
@@ -1031,6 +1118,9 @@ export function createGlue(env: GlueEnv): Glue {
     }
     // tweb: nothing starts in a glue stopped already (`frame`: an `init` that came after its `stop`)
     if (dead && (msg.type === 'init' || msg.type === 'warm' || msg.type === 'start')) return;
+    // tweb: accounting, and the validator's own (its owner applies it): neither waits for a task nor runs widget code
+    if (msg.type === 'hostCost') return chargeHostCost(msg.ms);
+    if (msg.type === 'reducedMotion') return;
     if (msg.type === 'init') {
       warming = warm(msg);
       warming.then(() => start(msg)).catch(fail);

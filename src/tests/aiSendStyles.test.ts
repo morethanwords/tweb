@@ -1,6 +1,5 @@
+import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import {beforeAll, describe, expect, test} from 'vitest';
-import I18n from '@lib/langPack';
-import lang from '@/lang';
 import {
   formatAiSendStyleLabel,
   getAiSendStyleKey,
@@ -14,7 +13,7 @@ import {
 const text = {_: 'textWithEntities' as const, text: 'Hello there', entities: [] as any[]};
 
 beforeAll(() => {
-  I18n.applyLangPack({_: 'langPackDifference', from_version: 0, version: 0, lang_code: undefined, strings: I18n.formatLocalStrings(lang)} as any);
+  applyLocalLangPack();
 });
 
 describe('the request the AI editor saves for sending', () => {

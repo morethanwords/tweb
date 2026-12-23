@@ -1,15 +1,9 @@
 import {Timezone} from '@layer';
 
-/**
- * Helpers around `help.getTimezonesList`, mirroring Android's `TimezonesController`
- * (TMessagesProj/src/main/java/org/telegram/ui/Business/TimezonesController.java).
- */
-
 export function findTimezone(timezones: Timezone[], id: string) {
   return id ? timezones?.find((timezone) => timezone.id === id) : undefined;
 }
 
-/** `GMT`, `GMT+03:00`, `GMT-05:30` — the offset label shown next to a zone's name. */
 export function getTimezoneOffsetName(timezone: Timezone) {
   const utcOffset = timezone?.utc_offset || 0;
   if(!utcOffset) {
@@ -33,8 +27,6 @@ export function getTimezoneName(timezones: Timezone[], id: string, withOffset?: 
     return '';
   }
 
-  // the server doesn't know this zone (stale list, or a zone the browser invented) —
-  // fall back to a readable version of the IANA id
   const name = id.replace(/\//g, ', ').replace(/_/g, ' ');
   if(!withOffset) {
     return name;
@@ -44,7 +36,6 @@ export function getTimezoneName(timezones: Timezone[], id: string, withOffset?: 
   return offset === undefined ? name : `${name}, ${getTimezoneOffsetName({_: 'timezone', id, name, utc_offset: offset})}`;
 }
 
-/** Seconds east of UTC for an IANA zone id, right now. `undefined` when the id is unknown. */
 export function getBrowserTimezoneUtcOffset(id: string) {
   try {
     // `longOffset` renders as `GMT+03:00` / `GMT` — Intl is the only way to read
@@ -73,10 +64,6 @@ export function getBrowserTimezoneId() {
   }
 }
 
-/**
- * The zone the business hours default to: the browser's own zone when the server
- * knows it, otherwise the first server zone with the same UTC offset.
- */
 export function getSystemTimezoneId(timezones: Timezone[]) {
   const browserId = getBrowserTimezoneId();
   if(!timezones?.length) {

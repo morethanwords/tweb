@@ -41,18 +41,9 @@ import bigInt from 'big-integer';
 import {splitGrams} from '@components/wallet/format';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
 
-/** 0.01 GRAM: below it the Money row shows no balance, as on iOS */
 const WALLET_BALANCE_SHOWN_FROM = 10_000_000;
 /** the Money row's "New" goes four weeks after the wallet came out, 2026-09-29 (Android TextCell.applyNewSpanTimed) */
 const WALLET_NEW_UNTIL = 1790679020 + 4 * 7 * 86400;
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Helper — wraps a sub-tab declaration. If the tab has a static `getInitArgs`,
-// fires the prefetch immediately so the per-domain promises (themes / filters /
-// privacy bundle / etc.) start downloading the moment Settings opens.
-// On click we await whatever was prefetched, hand it to `tab.open(...)`, and
-// re-arm the prefetch after the sub-tab is destroyed.
-// ─────────────────────────────────────────────────────────────────────────────
 
 type SubTabConfig = {
   icon: Icon;
@@ -82,16 +73,10 @@ const makeSubTabConfig = (
   };
 };
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Tab UI
-// ─────────────────────────────────────────────────────────────────────────────
-
 const Settings = () => {
   const promiseCollector = usePromiseCollector();
   const [tab] = useSuperTab();
 
-  // ── Header: search and the overflow menu, the way tdesktop keeps it — editing
-  //    the profile and the QR code are rare enough to live in the menu.
   const searchBtn = ButtonIcon('search', {ariaLabel: 'Search'});
   const btnMenu = ButtonMenuToggle({
     listenerSetter: tab.listenerSetter,
@@ -100,7 +85,6 @@ const Settings = () => {
     buttons: [{
       icon: 'edit',
       text: 'EditAccount.Title',
-      // fresh args on every open, so a failed connected-bot request isn't retained
       onClick: () => tab.slider.createTab(hotReloadGuard.tabs.AppEditProfileTab).open(hotReloadGuard.tabs.getEditProfileInitArgs(true))
     }, {
       icon: 'qr',
@@ -114,10 +98,6 @@ const Settings = () => {
     }]
   });
 
-  // ── Search over every setting (see @lib/settingsSearch). It is a second layer
-  //    of the tab, cross-faded in over the settings the same way the left
-  //    sidebar swaps the chat list for its search — except this one brings its
-  //    own header, since it covers the tab's header too.
   const [searchQuery, setSearchQuery] = createSignal<string>(undefined);
   const isSearching = () => searchQuery() !== undefined;
 
@@ -131,10 +111,8 @@ const Settings = () => {
 
   const inputSearch = new InputSearch({
     placeholder: 'Search',
-    // the same field the left sidebar's own search uses
     oldStyle: true,
     onChange: setSearchQuery,
-    // The clear button empties the query; pressing it on an empty field leaves search.
     onClear: (e, wasEmpty) => wasEmpty && closeSearch(),
     alwaysShowClear: true
   });
@@ -148,8 +126,6 @@ const Settings = () => {
 
   let selectLayer: ReturnType<typeof TransitionSlider>;
 
-  // Search is a state to come back from, not a tab: Escape and the back gesture
-  // leave it and keep the settings open, the way they do in the left sidebar.
   const NAVIGATION_TYPE: NavigationItem['type'] = 'settings-search';
 
   const openSearch = () => {
@@ -180,8 +156,6 @@ const Settings = () => {
     setSearchQuery(undefined);
     selectLayer(0);
     inputSearch.value = '';
-    // the field goes off screen, and typing into what cannot be seen is worse
-    // than typing nowhere
     inputSearch.input.blur();
   };
 
@@ -196,10 +170,6 @@ const Settings = () => {
 
     bumpRecentSettingsSearch(item.id);
 
-    // A result that lives on this very screen opens no section of its own: the
-    // search layer is the only thing between the user and it, so it steps aside.
-    // Anything else keeps it — the layer stays behind the section that opens, so
-    // going back returns to the results with the query still typed.
     if(item.sectionId === ROOT_SECTION_ID) {
       closeSearch();
     }
@@ -215,8 +185,6 @@ const Settings = () => {
     tab.container.classList.add('settings-container', 'transition', 'zoom-fade');
     tab.header.append(searchBtn, btnMenu);
 
-    // The tab's own header and content become the first layer, so the search can
-    // fade in over both of them.
     mainLayer.append(tab.header, tab.content);
     tab.container.append(mainLayer, searchLayer);
 
@@ -245,7 +213,6 @@ const Settings = () => {
 
   attachClickEvent(searchBtn, openSearch, {listenerSetter: tab.listenerSetter});
 
-  // ── Sub-tab rows (notifications/data/privacy/general/folders/stickers).
   const subTabConfigs: SubTabConfig[] = [
     makeSubTabConfig('bell_filled', 'AccountSettings.Notifications', hotReloadGuard.tabs.AppNotificationsTab, tab),
     makeSubTabConfig('data_filled', 'DataSettings', hotReloadGuard.tabs.AppDataAndStorageTab, tab),
@@ -268,8 +235,6 @@ const Settings = () => {
     }
   };
 
-  // ── Devices row + active sessions fetch (we wait on this so the tab opens
-  //    with the device count already filled in).
   let authorizations: Authorization.authorization[] | undefined;
   let authorizationTTLDays: number | undefined;
   let connectedBot: ConnectedBot.connectedBot | undefined;
@@ -312,9 +277,6 @@ const Settings = () => {
     updateAuthCount();
   });
 
-  // Fire-and-forget: `account.getAuthorizations` is a real MTProto roundtrip
-  // every time (no caching). Letting the device count fill in via the
-  // `authCount` signal after the tab is shown matches the legacy behaviour.
   updateActiveSessions();
 
   const onDevicesClick = async() => {
@@ -327,8 +289,6 @@ const Settings = () => {
       connectedBot = await managers.appBusinessManager.getConnectedBot(true);
       updateAuthCount();
     } catch{
-      // Keep the latest event-backed snapshot. Active Sessions still exposes
-      // device authorizations, and the next open retries the bot request.
     }
 
     const subTab = tab.slider.createTab(hotReloadGuard.tabs.AppActiveSessionsTab);
@@ -341,52 +301,34 @@ const Settings = () => {
     subTab.open({authorizations, connectedBot, ttlDays: authorizationTTLDays});
   };
 
-  // ── Premium section. Signal-backed so `<Show>` re-evaluates when the
-  //    "purchase blocked" check resolves before `selectTab` fires — the section
-  //    either appears with the rest of the tab, or doesn't appear at all.
   const [premiumBlocked, setPremiumBlocked] = createSignal(false);
   promiseCollector.collect(
     Promise.resolve(apiManagerProxy.isPremiumPurchaseBlocked()).then(setPremiumBlocked)
   );
 
-  // ── Reactive star balances drive the titleRight text and stars row
-  //    visibility. Keep the starsTon row available when it has a balance or
-  //    transaction history, including after the balance returns to zero.
   const stars = useStars();
   const starsTon = useStars(true);
 
-  // ── Money, the way the iOS app lists it under the profile: the wallet's
-  //    balance on the right once it holds more than a cent's worth. The row
-  //    waits for the app config like the premium section does; the balance is
-  //    the manager's cached answer, refreshed after the tab opens.
   const [walletAvailable, setWalletAvailable] = createSignal(false);
   promiseCollector.collect(
     Promise.resolve(apiManagerProxy.getAppConfig()).then((appConfig) => {
       setWalletAvailable(isWalletAvailable(appConfig));
     })
   );
-  // * "New" until four weeks after the wallet came out, by the server's clock (Android SettingsActivity)
   const [walletNew, setWalletNew] = createSignal(false);
   promiseCollector.collect(
     Promise.resolve(rootScope.managers.timeManager.getServerTime()).then((now) => {
       setWalletNew(now < WALLET_NEW_UNTIL);
     }, () => {})
   );
-  // * two decimals, cut rather than rounded up, the second part smaller — the way iOS writes the row's balance
   const [walletBalance, setWalletBalance] = createSignal<ReturnType<typeof splitGrams>>();
   const onWalletStatus = (status: WalletStatus) => {
     const balance = status.state?.balance;
     setWalletBalance(balance !== undefined && bigInt(String(balance)).greater(WALLET_BALANCE_SHOWN_FROM) ? splitGrams(balance) : undefined);
   };
   subscribeOn(rootScope)('wallet_status', onWalletStatus);
-  // * no wallet asked of the server before its release: there is no row to show its balance in
   if(isWalletReleased()) rootScope.managers.appWalletManager.getStatus().then(onWalletStatus, () => {});
 
-  // ── Self profile (avatar + name + collapse-on-scroll). The avatar inside
-  //    `PeerProfileAvatars` is filled async via `setPeer()` (peer photo IPC →
-  //    appearance render → thumb load) — without waiting, the gradient header
-  //    is rendered empty and the avatar pops in mid-transition. We collect the
-  //    `onAvatarReady` promise so the tab opens with the avatar already in DOM.
   const peerProfileElement = renderPeerProfile({
     peerId: rootScope.myId,
     isDialog: false,
@@ -395,11 +337,8 @@ const Settings = () => {
     onAvatarReady: (promise) => promiseCollector.collect(promise)
   }, SolidJSHotReloadGuardProvider);
 
-  // Lottie workers preload — fire and forget.
   lottieLoader.loadLottieWorkers();
 
-  // ── The version at the bottom opens Settings → Experimental, and says so while
-  //    something there stays on for the whole site.
   const [experimentalOn, setExperimentalOn] = createSignal(getKeptFlags().size > 0);
   const openExperimental = () => {
     const experimentalTab = tab.slider.createTab(hotReloadGuard.tabs.AppExperimentalTab);
@@ -502,7 +441,6 @@ const Settings = () => {
           </Row>
         </Section>
       </Show>
-      {/* help, the way tdesktop ends its main settings */}
       <Section>
         <Row clickable={openTelegramFaq}>
           <Row.Icon icon="faq_filled" />
@@ -513,7 +451,6 @@ const Settings = () => {
           <Row.Title>{i18n('AskAQuestion')}</Row.Title>
         </Row>
       </Section>
-      {/* a button without the a11y layer too: it is the way to the switch that turns the layer on */}
       <button type="button" class={styles.version} onClick={openExperimental}>
         <span class="sr-only">{i18n('Experimental.OpenHint')}</span>
         <span dir="ltr">{getAppVersionText()}</span>

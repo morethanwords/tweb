@@ -1,7 +1,10 @@
 import type {AppManagers} from '@lib/managers';
+import type {SendContactArgs} from '@appManagers/appMessagesManager';
 import confirmationPopup from '@components/confirmationPopup';
 import rootScope from '@lib/rootScope';
 import {i18n} from '@lib/langPack';
+
+export type RequestPhoneOptions = Pick<SendContactArgs, 'peerId' | 'threadId' | 'replyToMsgId'>;
 
 /**
  * Asks the user whether to share their phone number with a chat (a bot's keyboard, a mini app) and, if they agree,
@@ -11,13 +14,10 @@ import {i18n} from '@lib/langPack';
  * user agreed: a cancel or a closed popup leaves the block as it was (as tdesktop, Android and Web A do). The
  * question then says the bot will be unblocked, as Android's does (BotWebViewContainer, `web_app_request_phone`).
  */
-export default async function requestPhone({managers, unblockBot, ...options}: {
+export default async function requestPhone({managers, unblockBot, ...options}: RequestPhoneOptions & {
   managers: AppManagers,
-  peerId: PeerId,
-  threadId?: number,
   unblockBot?: boolean
 }) {
-  // * the user of the account that asked, even if the tab shows another one by the time they answer
   const contactPeerId = rootScope.myId;
   const isBlocked = unblockBot && await managers.appProfileManager.isUserBlocked(options.peerId.toUserId());
 
@@ -36,7 +36,6 @@ export default async function requestPhone({managers, unblockBot, ...options}: {
     description
   });
 
-  // * only the bot the question said would be unblocked is
   if(isBlocked) {
     await managers.appMessagesManager.unblockBot(options.peerId.toUserId());
   }

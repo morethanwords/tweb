@@ -7,6 +7,8 @@ import {validateAnyIncomplete, validateCardExpiry, validateCardNumber} from '@he
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 import noop from '@helpers/noop';
+import isObject from '@helpers/object/isObject';
+import limitSymbols from '@helpers/string/limitSymbols';
 import {PaymentFormMethod, PaymentsPaymentForm, User} from '@layer';
 import {LangPackKey, _i18n} from '@lib/langPack';
 import confirmationPopup from '@components/confirmationPopup';
@@ -56,19 +58,6 @@ export class InputFieldCorrected extends InputField {
   }) {
     super(options);
 
-    // const handleIncomplete = (t?: any) => {
-    //   if(
-    //     (!lastTransformed.value && t) ||
-    //     lastTransformed.meta.autocorrectComplete ||
-    //     lastTransformed.meta.error ||
-    //     optional
-    //   ) {
-    //     return;
-    //   }
-
-
-    // };
-
     this.input.addEventListener('keydown', this.onKeyDown);
     this.input.addEventListener('input', this.onInput);
     this.input.addEventListener('blur', this.onBlur);
@@ -99,7 +88,7 @@ export class InputFieldCorrected extends InputField {
       }
     }
 
-    this.validateNew(transformedValue, {ignoreIncomplete: true/* !result.meta.autocorrectComplete */});
+    this.validateNew(transformedValue, {ignoreIncomplete: true});
 
     this.options.onChange?.(result);
   };
@@ -213,8 +202,8 @@ export type PaymentsNativeParams = {
   need_country?: boolean,
   need_zip?: boolean,
   need_cardholder_name?: boolean,
-  publishable_key?: string, // stripe
-  public_token?: string, // smartglocal
+  publishable_key?: string,
+  public_token?: string,
   gpay_params: string,
   tokenize_url?: string
 };
@@ -224,6 +213,8 @@ import {Component, createSignal, onCleanup, onMount, Show} from 'solid-js';
 import {Dynamic} from 'solid-js/web';
 import rootScope from '@lib/rootScope';
 
+const PAGE_TITLE_MAX_LENGTH = 64;
+
 const NATIVE_SUPPORTED = (paymentForm: PaymentsPaymentForm.paymentsPaymentForm, method?: PaymentFormMethod) =>
   SUPPORTED_NATIVE_PROVIDERS.has(paymentForm.native_provider as PaymentsNativeProvider) && !method;
 
@@ -232,18 +223,20 @@ export default function showPaymentCardPopup(options: {
   user: User.user,
   savedCard?: PaymentCardDetails,
   method?: PaymentFormMethod,
-  onFinish?: (obj: {token: any, card: PaymentCardDetailsResult}) => void
+  /** `fromPage`: the provider's page answered, at a moment of its own choosing rather than on a press of a button here */
+  onFinish?: (obj: {token: any, card: PaymentCardDetailsResult, fromPage?: boolean}) => void
 }) {
   const {paymentForm, user, savedCard, method} = options;
   const [show, setShow] = createSignal(false);
   const [payDisabled, setPayDisabled] = createSignal(true);
   const isNative = NATIVE_SUPPORTED(paymentForm, method);
-  // only the native form has a pay button of its own; the webview submits on its own side
   let onPay: () => Promise<void>;
-  // Whichever branch below applies defines the body; the popup instantiates it under its own owner.
   let Content: Component;
-  // * the card number, unless the saved card fills it in
   let focusField: HTMLElement;
+
+  // * an answer that comes to a closed popup — a card tokenized, a provider's page submitting — is not the user's
+  // * choice any more: closing it is how they take it back
+  let closed = false;
 
   let telegramWebView: TelegramWebView;
   if(!isNative) {
@@ -252,10 +245,16 @@ export default function showPaymentCardPopup(options: {
     });
 
     telegramWebView.addEventListener('payment_form_submit', (data) => {
-      const cardOut = {title: data.title, save: false} as any as PaymentCardDetails;
+      const title = typeof(data?.title) === 'string' ? limitSymbols(data.title, PAGE_TITLE_MAX_LENGTH) : '';
+      if(closed || !title || !isObject(data.credentials)) {
+        return;
+      }
+
+      const cardOut = {title, save: false} as any as PaymentCardDetails;
       options.onFinish?.({
         token: data.credentials,
-        card: cardOut
+        card: cardOut,
+        fromPage: true
       });
 
       setShow(false);
@@ -328,7 +327,7 @@ export default function showPaymentCardPopup(options: {
       },
       onChange: (transformed) => {
         setBrandIcon(detectUnifiedCardBrand(transformed.value));
-        cvcInputField.update(); // format cvc
+        cvcInputField.update();
       }
     });
 
@@ -355,7 +354,6 @@ export default function showPaymentCardPopup(options: {
       } : validateCardExpiry
     });
 
-    // handle autocomplete: 01/2345 -> 01/45
     expireInputField.input.addEventListener('input', () => {
       let value = expireInputField.value;
       if(value.length < 5) {
@@ -378,7 +376,6 @@ export default function showPaymentCardPopup(options: {
       autocomplete: 'cc-csc',
       name: 'cvc',
       formatMethod: () => cardFormattingPatterns.cardCvc(cardInputField.value)
-      // validateMethod: (...args) => _5AH3.a.cardCvc(cardInputField.value)(...args)
     });
 
     const passwordHelpers = new PasswordInputHelpers(cvcInputField.container, cvcInputField.input as HTMLInputElement);
@@ -396,7 +393,6 @@ export default function showPaymentCardPopup(options: {
         if(!inputField.value && e.key === 'Backspace') {
           const previousInputField = switchFocusOrder[switchFocusOrder.indexOf(inputField) - 1];
           if(previousInputField) {
-            // previousInputField.value = previousInputField.value.slice(0, -1);
             placeCaretAtEnd(previousInputField.input, true);
           }
         }
@@ -428,7 +424,6 @@ export default function showPaymentCardPopup(options: {
       }
     });
 
-    // let saveCheckboxField: CheckboxField;
     const {countryInputField, postcodeInputField} = createCountryZipFields(nativeParams.need_country, nativeParams.need_zip);
     const hasBilling = !!(nativeParams.need_country || nativeParams.need_zip);
 
@@ -484,7 +479,6 @@ export default function showPaymentCardPopup(options: {
         save: savePaymentInformation
       };
 
-      // The provider's answer, or nothing when it could not be reached: the popup stays open either way.
       const tokenize = async(url: string, init: RequestInit): Promise<any> => {
         try {
           const response = await fetch(url, init);
@@ -507,7 +501,6 @@ export default function showPaymentCardPopup(options: {
           ['exp_year', data.expiryYear],
           ['cvc', data.cvc],
           ['address_zip', data.zip],
-          // Stripe takes the country's code, the field shows its name
           ['address_country', countryInputField?.getSelected().country?.iso2 || data.country],
           ['name', data.cardholderName]
         ] as const) {
@@ -528,7 +521,6 @@ export default function showPaymentCardPopup(options: {
         });
 
         if(!json.id) {
-          // a card Stripe refused points at its field; the reason is Stripe's own words, meant for the payer
           const {type, code, message} = json.error || {} as typeof json.error;
           const field = ({
             invalid_number: cardInputField,
@@ -585,6 +577,10 @@ export default function showPaymentCardPopup(options: {
         out = {type: 'card', token};
       }
 
+      if(closed) {
+        return;
+      }
+
       options.onFinish?.({token: out, card: data});
     };
 
@@ -626,6 +622,7 @@ export default function showPaymentCardPopup(options: {
         closable
         show={show()}
         initialFocus={() => focusField}
+        onClose={() => closed = true}
       >
         <PopupElement.Header>
           <PopupElement.CloseButton />

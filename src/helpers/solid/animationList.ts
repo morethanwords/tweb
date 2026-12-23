@@ -14,10 +14,9 @@ export function AnimationList(props: {
   children: JSX.Element
   animationOptions: KeyframeAnimationOptions,
   keyframes: Keyframe[] | ((element: Element, removed: boolean) => Keyframe[]),
-  mode: 'replacement' | 'add-remove'/*  | 'add' */ | 'remove',
+  mode: 'replacement' | 'add-remove' | 'remove',
   itemClass?: string,
   appear?: boolean,
-  /** an element is done leaving: its exit has played and it is taken out */
   onAfterExit?: (element: Element) => void
 }) {
   const children = resolveElements(() => props.children).toArray;
@@ -45,9 +44,6 @@ export function AnimationList(props: {
       addClassName?.(added);
 
       const keyframesOf = wrapKeyframes(props.keyframes);
-      // * reduced animations keep what the keyframes fade or grow and leave out what they move -
-      // * one content sliding in for another crossfades, as screens do - and with animations off
-      // * there is nothing to play
       const getKeyframes = (element: Element, removed: boolean) => {
         return keyframesAtLevel(keyframesOf(element, removed), animationLevel) ||
           (animationLevel === 1 && props.mode === 'replacement' ? CROSS_FADE_KEYFRAMES : undefined);
@@ -63,7 +59,6 @@ export function AnimationList(props: {
         shouldAnimateRemoved = !!removed.length;
       }
 
-      // * no need to animate disconnected elements
       queueMicrotask(() => {
         if(shouldAnimateAdded) {
           const elements = added.filter((element) => element.isConnected);

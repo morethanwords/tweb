@@ -17,6 +17,8 @@ import {logger} from '@lib/logger';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 
+// the side that keeps the encrypted store: the MTProto worker, or the tab when that worker's code runs in it (`Modes.noWorker`)
+const KEEPS_ENCRYPTED_STORAGE = IS_WORKER || Modes.noWorker;
 
 export class LocalStorage<Storage extends Record<string, any>> {
   private prefix = '';
@@ -45,7 +47,6 @@ export class LocalStorage<Storage extends Record<string, any>> {
         try {
           value = JSON.parse(value);
         } catch(err) {
-          // console.error(err);
         }
       } else {
         value = undefined;
@@ -86,30 +87,40 @@ export class LocalStorage<Storage extends Record<string, any>> {
   }
 
   public delete(key: keyof Storage, saveLocal = false) {
-    // ! it is needed here
     key = '' + (key as string);
 
     if(!saveLocal) {
       delete this.cache[key];
     }
 
-    // if(this.useStorage) {
     try {
       localStorage.removeItem(this.prefix + (key as string));
     } catch(err) {
 
     }
-    // }
   }
 
-  /**
-   * Removes the value only while it is still `value`, read and removed at once: another client (Web A) may have
-   * written the key since it was last read
-   */
   public deleteIfEqual(key: keyof Storage, value: Storage[keyof Storage]) {
-    if(deepEqual(this.get(key, false), value)) {
-      this.delete(key);
+    return this.setIfEqual(key, undefined, value);
+  }
+
+  /** Writes `value` (none: removes the key) only while the key still holds `expected`: another client (Web A), or another worker of the site through its tab, may have written it since. Whether it did; every tab of a worker is asked, and the worker hears the first to answer */
+  // An already-equal value counts as success because another tab may have applied the write before this one compares.
+  public setIfEqual<T extends keyof Storage>(key: T, value: Storage[T] | undefined, expected: Storage[T] | undefined) {
+    const current = this.get(key, false);
+    if(!deepEqual(current, value)) {
+      if(!deepEqual(current, expected)) {
+        return false;
+      }
+
+      if(value === undefined) this.delete(key);
+      else this.set({[key]: value} as unknown as Partial<Storage>);
+      return true;
     }
+
+    if(value === undefined) delete this.cache[key];
+    else this.cache[key] = value;
+    return true;
   }
 
   public clear(preserveKeys: (keyof Storage)[] = []) {
@@ -150,12 +161,12 @@ export class LocalStorage<Storage extends Record<string, any>> {
 export interface LocalStorageProxyTask extends WorkerTaskTemplate {
   type: 'localStorageProxy',
   payload: {
-    type: 'set' | 'get' | 'delete' | 'deleteIfEqual' | 'clear' | 'toggleStorage',
+    type: 'set' | 'get' | 'delete' | 'deleteIfEqual' | 'setIfEqual' | 'clear' | 'toggleStorage',
     args: any[]
   }
 };
 
-type EncryptedLocalStorageProxyTaskType = 'save' | 'get' | 'delete';
+type EncryptedLocalStorageProxyTaskType = 'get' | 'writeAsStored' | 'getClears';
 
 export interface LocalStorageEncryptedProxyTaskPayload {
   type: EncryptedLocalStorageProxyTaskType;
@@ -176,8 +187,9 @@ export default class LocalStorageController<Storage extends Record<string, any>>
 
   private encryptableKeys: Set<keyof Storage>;
   private encryptionDeferred: CancellablePromise<void>;
+  private encryptions = 0;
 
-  constructor(encryptableKeys: (keyof Storage)[] = []) {
+  constructor(encryptableKeys: (keyof Storage)[] = [], private getSecrets?: (value: Storage[keyof Storage]) => string[]) {
     LocalStorageController.STORAGES.push(this);
     this.encryptableKeys = new Set(encryptableKeys);
 
@@ -191,7 +203,6 @@ export default class LocalStorageController<Storage extends Record<string, any>>
   }
 
   private async openEncryptedStorage() {
-    // * made by turning the passcode on in this worker, with everything that was in the clear
     if(this.encryptedStorage) return this.encryptedStorage;
 
     const encryptedStorage = this.encryptedStorage = EncryptedStorageLayer.getInstance(
@@ -204,39 +215,50 @@ export default class LocalStorageController<Storage extends Record<string, any>>
     return encryptedStorage;
   }
 
-  /**
-   * Turning the passcode on moves the encryptable values out of localStorage into the encrypted store
-   * (`encryptEncryptable`). Stopped half way - the tab closed, the worker failed - it left them in the clear, where
-   * nothing reads them with the passcode on: all of them, when it stopped before the encrypted store was written, or
-   * those it had yet to delete. The first open with the passcode on finishes it: values nothing was encrypted from yet
-   * are folded in and written first, then whatever the encrypted store keeps as it is goes from localStorage. A value
-   * that differs from the encrypted one - by then, not only when it was read - is not this client's (Web A keeps its
-   * accounts in the same keys) and stays
-   */
+  /** Finishes a passcode-on move that stopped half way and left values in the clear: those not yet encrypted are folded in and written first, then what the encrypted store keeps goes from localStorage, a value with a secret it keeps under any key (`getSecrets`) included. Any other value that differs from the encrypted one is not this client's (Web A keeps its accounts in the same keys) and stays */
   private async encryptLeftovers(encryptedStorage: EncryptedStorageLayer<CommonDatabase>) {
-    // * best effort, like AppStorage's: the store has to open whatever happens here, the leftovers get another try
     try {
-      const keys = Array.from(this.encryptableKeys) as StringKey<keyof Storage>[];
-      const values = await Promise.all(keys.map((key) => this.localStorageProxy<unknown>('get', key, false)));
-      const leftovers = keys
-      .map((key, idx) => [key, values[idx]] as const)
-      .filter(([, value]) => value !== undefined);
+      const leftovers = await this.readEncryptableInTheClear();
       if(!leftovers.length) return;
 
       this.log.warn('found unencrypted values, encrypting them', leftovers.map(([key]) => key));
 
-      // * nothing was ever written there, which an empty store that could not be read is not: it is never overwritten
+
+      // Initialize only when the encrypted store is confirmed absent. A read failure leaves the existing data alone.
       if(!(await encryptedStorage.hasStored())) {
         await encryptedStorage.mergeDecrypted(Object.fromEntries(leftovers));
       }
 
-      const encrypted = await encryptedStorage.get<Storage[keyof Storage]>(leftovers.map(([key]) => key));
-      await Promise.all(leftovers.map(([key], idx) => {
-        return encrypted[idx] !== undefined && this.deleteIfEqual(key, encrypted[idx]);
-      }));
+      await this.removeEncryptedFromTheClear(encryptedStorage, leftovers);
     } catch(err) {
       this.log.error('encrypt leftovers error', err);
     }
+  }
+
+  private async readEncryptableInTheClear() {
+    const keys = Array.from(this.encryptableKeys) as StringKey<keyof Storage>[];
+    const values = await Promise.all(keys.map((key) => this.localStorageProxy<Storage[keyof Storage]>('get', key, false)));
+    return keys
+    .map((key, idx) => [key, values[idx]] as const)
+    .filter(([, value]) => value !== undefined);
+  }
+
+  /** What the encrypted store keeps goes from the clear, each value only while it is still the one read: an equal one, or one with a secret the store keeps under any key (`getSecrets`). Any other value is not this client's (Web A keeps its accounts in the same keys) and stays */
+  private async removeEncryptedFromTheClear(
+    encryptedStorage: EncryptedStorageLayer<CommonDatabase>,
+    inTheClear: Awaited<ReturnType<LocalStorageController<Storage>['readEncryptableInTheClear']>>
+  ) {
+    const keys = Array.from(this.encryptableKeys) as StringKey<keyof Storage>[];
+    const encrypted = await encryptedStorage.get<Storage[keyof Storage]>(keys);
+    const secrets = new Set(encrypted.flatMap((value) => value !== undefined && this.getSecrets?.(value) || []));
+    await Promise.all(inTheClear.map(([key, value]) => {
+      if(this.getSecrets?.(value).some((secret) => secrets.has(secret))) {
+        return this.deleteIfEqual(key, value);
+      }
+
+      const encryptedValue = encrypted[keys.indexOf(key)];
+      return encryptedValue !== undefined && this.deleteIfEqual(key, encryptedValue);
+    }));
   }
 
   private async shouldUseEncryptableStorage(key: keyof Storage) {
@@ -262,7 +284,7 @@ export default class LocalStorageController<Storage extends Record<string, any>>
     type: T,
     ...args: Parameters<EncryptedStorageLayer<any>[T]>
   ): Promise<Awaited<ReturnType<EncryptedStorageLayer<any>[T]>>> {
-    if(!IS_WORKER) {
+    if(!KEEPS_ENCRYPTED_STORAGE) {
       const port = MTProtoMessagePort.getMasterInstance();
       return port.invoke('localStorageEncryptedProxy', {type, args});
     }
@@ -276,12 +298,27 @@ export default class LocalStorageController<Storage extends Record<string, any>>
     if(this.encryptionDeferred) await this.encryptionDeferred;
   }
 
+  /** Re-writes the encrypted part while every read and write waits, and lets them go however it ends (a failure half way would leave them waiting for good). They wait for every change under way, not only the first */
+  private async whileEncrypting(callback: () => Promise<void>) {
+    const deferred = this.encryptionDeferred ??= deferredPromise();
+    ++this.encryptions;
+    try {
+      await callback();
+    } finally {
+      if(!--this.encryptions) {
+        this.encryptionDeferred = undefined;
+        deferred.resolve();
+      }
+    }
+  }
 
+
+  /** `useCache: false` - as stored, past the tab that answers last and the worker's copy of the encrypted part: Web A and other workers write the same keys */
   public async get<Key extends keyof Storage>(key: StringKey<Key>, useCache?: boolean) {
     await this.waitEncryptionToFinish();
 
     if(await this.shouldUseEncryptableStorage(key)) {
-      const result = await this.encryptedStorageProxy('get', [key]); // uses cache by default
+      const result = await this.encryptedStorageProxy('get', [key], useCache === false);
       return result[0] as Storage[Key];
     }
 
@@ -296,8 +333,7 @@ export default class LocalStorageController<Storage extends Record<string, any>>
     const encryptableKeys = Object.keys(obj).filter(key => this.encryptableKeys.has(key));
 
     if(encryptableKeys.length && await this.shouldUseEncryptableStorage(encryptableKeys[0])) {
-      const values = encryptableKeys.map((key) => obj[key]);
-      await this.encryptedStorageProxy('save', encryptableKeys, values);
+      await this.encryptedStorageProxy('writeAsStored', Object.fromEntries(encryptableKeys.map((key) => [key, obj[key]])));
       encryptableKeys.forEach((key) => {
         delete obj[key];
       });
@@ -312,18 +348,39 @@ export default class LocalStorageController<Storage extends Record<string, any>>
     await this.waitEncryptionToFinish();
 
     if(await this.shouldUseEncryptableStorage(key)) {
-      return this.encryptedStorageProxy('delete', key);
+      await this.encryptedStorageProxy('writeAsStored', {[key]: undefined});
+      return;
     }
 
     return this.localStorageProxy<void>('delete', key);
   }
 
-  /**
-   * Removes the value from localStorage only while it is still `value` (`LocalStorage.deleteIfEqual`): for the keys
-   * another client (Web A) writes as well
-   */
+  /** Writes `value` (none: removes it) only while the key, as stored, still holds `expected`, wherever it is kept. Whether it did; nothing when the store was cleared since it was asked for or since `clears` were counted (`clearsOf`) */
+  public async setIfEqual<Key extends keyof Storage>(
+    key: StringKey<Key>,
+    value: Storage[Key] | undefined,
+    expected: Storage[Key] | undefined,
+    clears?: number
+  ) {
+    await this.waitEncryptionToFinish();
+
+    if(await this.shouldUseEncryptableStorage(key)) {
+      return this.encryptedStorageProxy('writeAsStored', {[key]: value}, {[key]: expected}, clears);
+    }
+
+    return this.localStorageProxy<boolean>('setIfEqual', key, value, expected);
+  }
+
+  public async clearsOf<Key extends keyof Storage>(key: StringKey<Key>): Promise<number | undefined> {
+    await this.waitEncryptionToFinish();
+
+    if(await this.shouldUseEncryptableStorage(key)) {
+      return this.encryptedStorageProxy('getClears');
+    }
+  }
+
   public deleteIfEqual<Key extends keyof Storage>(key: StringKey<Key>, value: Storage[Key]) {
-    return this.localStorageProxy<void>('deleteIfEqual', key, value);
+    return this.localStorageProxy<boolean>('deleteIfEqual', key, value);
   }
 
   public toggleStorage(enabled: boolean, clearWrite: boolean) {
@@ -331,78 +388,82 @@ export default class LocalStorageController<Storage extends Record<string, any>>
   }
 
   private warnAboutEncrypting(methodName: string) {
-    if(IS_WORKER) return false;
+    if(KEEPS_ENCRYPTED_STORAGE) return false;
 
     this.log.warn(`${methodName} should not be called in a window client, call it only in the MTProto worker`);
     return true;
   }
 
+  public async whenSaved() {
+    if(KEEPS_ENCRYPTED_STORAGE) {
+      await this.encryptedStorage?.whenSaved();
+    }
+  }
+
+  public isEncryptedWith(key: CryptoKey) {
+    return EncryptedStorageLayer.opensWith(
+      LocalStorageController.ENCRYPTION_DB, LocalStorageController.ENCRYPTION_DB_STORE_NAME, key
+    );
+  }
+
   public async encryptEncryptable() {
     if(this.warnAboutEncrypting('encryptEncryptable')) return;
 
-    this.encryptionDeferred = deferredPromise();
+    await this.whileEncrypting(async() => {
+      const filteredEntries = (await this.readEncryptableInTheClear()).filter(([, value]) => value);
 
-    const encryptableKeys = Array.from(this.encryptableKeys.values());
-    const values = await Promise.all(encryptableKeys.map((key) => this.localStorageProxy('get', key)));
+      const data = Object.fromEntries(filteredEntries);
 
-    const filteredEntries = encryptableKeys
-    /*                    */.map((key, idx) => [key, values[idx]])
-    /*                    */.filter((entry) => entry[1]);
+      this.encryptedStorage = EncryptedStorageLayer.getInstance(
+        LocalStorageController.ENCRYPTION_DB, LocalStorageController.ENCRYPTION_DB_STORE_NAME
+      );
+      await this.encryptedStorage.loadDecrypted(data);
 
-    const data = Object.fromEntries(filteredEntries);
+      // Let window clients have the values in cache while we delete them, they might not have the values yet tho
+      await Promise.all(filteredEntries.map(([key]) => this.localStorageProxy('set', key, /* onlyLocal = */true)));
 
-    this.encryptedStorage = EncryptedStorageLayer.getInstance(
-      LocalStorageController.ENCRYPTION_DB, LocalStorageController.ENCRYPTION_DB_STORE_NAME
-    );
-    await this.encryptedStorage.loadDecrypted(data);
-
-    // Let window clients have the values in cache while we delete them, they might not have the values yet tho
-    await Promise.all(filteredEntries.map(([key]) => this.localStorageProxy('set', key, /* onlyLocal = */true)));
-
-    await Promise.all(filteredEntries.map(([key]) => this.localStorageProxy('delete', key)));
-
-    this.encryptionDeferred?.resolve();
-    this.encryptionDeferred = undefined;
+      await this.removeEncryptedFromTheClear(this.encryptedStorage, await this.readEncryptableInTheClear());
+    });
   }
 
-  /**
-   * Reads the encrypted store into memory with the current key, to be awaited before that key is replaced
-   */
+  /** Reads the encrypted store into memory with the current key, to be awaited before that key is replaced: from the disk, not as this worker read it at its start - another worker may have written it since */
   public async loadEncryptable() {
     if(this.warnAboutEncrypting('loadEncryptable')) return;
 
     const encryptedStorage = await this.getEncryptedStorage();
-    await encryptedStorage.ensureLoaded();
+    await encryptedStorage.reload();
+  }
+
+  /** `change` - the passcode's key replaced: the encrypted part read with the old key and written whole with the new one, none of it written over or read from the disk meanwhile (a write between would go with the old key) */
+  public async whileKeyChanges(change: () => Promise<void>) {
+    if(this.warnAboutEncrypting('whileKeyChanges')) return change();
+
+    const encryptedStorage = await this.getEncryptedStorage();
+    await encryptedStorage.whileKeyChanges(change);
   }
 
   public async reEncryptEncryptable() {
     if(this.warnAboutEncrypting('reEncryptEncryptable')) return;
 
-    this.encryptionDeferred = deferredPromise();
-
-    const encryptedStorage = await this.getEncryptedStorage();
-    await encryptedStorage.reEncrypt();
-
-    this.encryptionDeferred?.resolve();
-    this.encryptionDeferred = undefined;
+    await this.whileEncrypting(async() => {
+      const encryptedStorage = await this.getEncryptedStorage();
+      await encryptedStorage.reEncrypt();
+    });
   }
 
   public async decryptEncryptable() {
     if(this.warnAboutEncrypting('decryptEncryptable')) return;
 
-    this.encryptionDeferred = deferredPromise();
+    await this.whileEncrypting(async() => {
+      const encryptedStorage = await this.getEncryptedStorage();
 
-    const encryptedStorage = await this.getEncryptedStorage();
+      const entries = await encryptedStorage.getAllEntries(true);
+      const filteredEntries = entries.filter((entry) => this.encryptableKeys.has(entry[0] as any));
 
-    const entries = await encryptedStorage.getAllEntries();
-    const filteredEntries = entries.filter((entry) => this.encryptableKeys.has(entry[0] as any)); // just in case
+      const data = Object.fromEntries(filteredEntries);
 
-    const data = Object.fromEntries(filteredEntries);
-
-    await this.localStorageProxy('set', data);
-    await encryptedStorage.clear();
-
-    this.encryptionDeferred?.resolve();
-    this.encryptionDeferred = undefined;
+      await this.localStorageProxy('set', data);
+      await encryptedStorage.clear();
+    });
   }
 }

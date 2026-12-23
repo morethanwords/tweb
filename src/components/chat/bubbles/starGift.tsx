@@ -12,6 +12,7 @@ import {Sparkles} from '@components/sparkles';
 import classNames from '@helpers/string/classNames';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {MyStarGift} from '@appManagers/appGiftsManager';
+import {HIDDEN_PEER_ID} from '@appManagers/constants';
 import {StarGiftBadge} from '@components/stargifts/stargiftBadge';
 import {StarGiftBackdrop} from '@components/stargifts/stargiftBackdrop';
 import {MyDocument} from '@appManagers/appDocsManager';
@@ -149,8 +150,8 @@ export function StarGiftBubble(props: {
         class={/* @once */ styles.from}
         args={
           <div class={/* @once */ styles.fromUser}>
-            <AvatarNewTsx peerId={props.fromId} size={16} />
-            <PeerTitleTsx peerId={props.fromId} />
+            <AvatarNewTsx peerId={props.fromId || HIDDEN_PEER_ID} size={16} />
+            <PeerTitleTsx peerId={props.fromId || HIDDEN_PEER_ID} />
           </div>
         }
       />

@@ -84,8 +84,6 @@ export const PollSettingsSectionContent = (props: {
     }
   });
 
-  // The description travels as text plus entities; the composer's engine on
-  // the plain schema gives it the same formatting as the chat input.
   const explanationInputEditor = attachPlainMessageEditor(explanationInput.input);
   onCleanup(() => explanationInputEditor.destroy());
 
@@ -297,7 +295,7 @@ export const PollSettingsSectionContent = (props: {
                     supportedMediaTypes={[
                       ...(supportsMedia('photo') ? ['photo'] as const : []),
                       ...(supportsMedia('video') ? ['video'] as const : []),
-                      ...(supportsMedia('gif') ? ['gif'] as const : []) // GIF is additional to photo
+                      ...(supportsMedia('gif') ? ['gif'] as const : [])
                     ]}
                     imgClass={styles.mediaAttachmentImage}
                     attachedMedia={context.store.explanationAttachment}

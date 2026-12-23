@@ -1,6 +1,7 @@
 // Sandbox worker (`sab` transport): one glue (glue.ts) per worker, messages over postMessage, layout queries blocking
 // on the SharedArrayBuffer the host answers into.
 
+import sandboxBundle from 'virtual:sandbox-bundle';
 import { createGlue } from './glue';
 import type { HostToWorker, WorkerToHost } from '../shared/protocol';
 
@@ -12,5 +13,6 @@ const BOOTED = Symbol.for('widget-sandbox.worker');
 if (!(globalThis as any)[BOOTED]) {
   (globalThis as any)[BOOTED] = true;
   const glue = createGlue({ post: (msg: WorkerToHost) => (self as unknown as Worker).postMessage(msg) });
-  self.onmessage = (e: MessageEvent<HostToWorker>) => glue.receive(e.data);
+  // tweb: the bundle is imported here, not posted by the page (~700 KB of linkedom and parse5 stay out of its chunks)
+  self.onmessage = (e: MessageEvent<HostToWorker>) => glue.receive(e.data.type === 'init' || e.data.type === 'warm' ? { ...e.data, sandboxBundle } : e.data);
 }

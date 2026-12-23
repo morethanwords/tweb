@@ -105,7 +105,6 @@ const richMessage = {
   ...(media.length && {media: media.map(({id}) => ({id, media: {type: 'video', media: `attach://${id}`, supports_streaming: true}}))})
 };
 
-// * what the server keeps of every clip, to see it was not made smaller on the way
 const describeFiles = (value) => {
   if(!value || typeof(value) !== 'object') {
     return;
@@ -119,8 +118,6 @@ const describeFiles = (value) => {
   Object.values(value).forEach(describeFiles);
 };
 
-// * a bot may put custom emoji only where Telegram lets it (Bot API: a Premium owner's bot in a private chat or a
-// * group, or one with a username bought on Fragment): elsewhere the plain emoji is what is kept
 const countCustomEmoji = (value) => {
   if(!value || typeof(value) !== 'object') {
     return 0;
@@ -167,8 +164,6 @@ async function sendDraft(chatId) {
   return messageId;
 }
 
-// * --find-owner <@username|id>: the private chat of that person, once they have pressed Start in the bot's chat, is
-// * kept as ownerChatId in config.json; only theirs, as anyone can write to the bot
 if(args.includes('--find-owner')) {
   const owner = getArg('--find-owner', '').replace(/^@/, '').toLowerCase();
   if(!owner || owner.startsWith('--')) {
@@ -194,8 +189,7 @@ if(args.includes('--find-owner')) {
 const messageId = await sendDraft(draftsChatId);
 console.log(`https://t.me/c/${String(draftsChatId).replace(/^-100/, '')}/${messageId}`);
 
-// * the owner's own chat with the bot gets the draft too: there, unlike the channel, its animated emoji stay, and
-// * the owner forwards it to the public channel from there
+// Telegram can preserve the bot's custom emoji in the owner's private chat even when it strips them from the channel draft.
 if(config.ownerChatId) {
   const ownerMessageId = await sendDraft(config.ownerChatId);
   console.log(`and in the owner's chat with the bot, message ${ownerMessageId}`);

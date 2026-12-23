@@ -151,6 +151,72 @@ export interface WidgetEvent {
  */
 export const EVENT_TYPES: readonly string[] = PROFILE_EVENTS;
 
+/**
+ * tweb: what the user does to the widget (UPSTREAM.md, item 19): a press, its release, a click and the renderer's
+ * gestures made of them, and a pointer's move while a button of it is down (a drag). Only these run whatever the CPU
+ * quota says (`isInput`). Every other event is the page's: its own (load, toggle, an animation's, a transition's) and a
+ * pointer's hover and its moves with no button down, which the page fires for a pointer at rest as well, as the widget's
+ * content moves under it. The widget sets those off itself, again from their listener, so they wait for the quota
+ * (glue.ts, as `lifecycle`).
+ */
+export const INPUT_EVENTS: ReadonlySet<string> = new Set(['pointerdown', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu']);
+/** tweb: a pointer's moves: the renderer sends one a frame for each pointer. */
+export const MOVE_EVENTS: ReadonlySet<string> = new Set(['pointermove', 'mousemove']);
+/** tweb: whether `ev` is the user's input (`INPUT_EVENTS`, or a move with a button down). */
+export const isInput = (ev: { type: string; buttons?: number }): boolean => INPUT_EVENTS.has(ev.type) || (MOVE_EVENTS.has(ev.type) && !!ev.buttons);
+/** tweb: what the next one of them says again — an animation's iteration, a pointer's move —: a full queue drops these first. */
+export const SUPERSEDED_EVENTS: ReadonlySet<string> = new Set(['animationiteration', 'pointermove', 'mousemove']);
+/**
+ * tweb: a pointer's hover, both kinds: a full queue drops these after `SUPERSEDED_EVENTS`, as the page fires them again
+ * with the next crossing, but before what comes once for what the widget did — an animation's start or end, a
+ * transition's end.
+ */
+export const HOVER_EVENTS: ReadonlySet<string> = new Set(['pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave']);
+/**
+ * tweb: the events the shim keeps an element's state by — an image's load or error (`img.complete`, its natural size), a
+ * `<details>`' toggle (`open`): glue.ts's queue drops them last.
+ */
+export const STATE_EVENTS: ReadonlySet<string> = new Set(['load', 'error', 'toggle']);
+/**
+ * tweb: the order a full queue drops events in, from the first: `SUPERSEDED_EVENTS`, `HOVER_EVENTS`, what comes once
+ * for what the widget did, `STATE_EVENTS`.
+ */
+export const eventDropRank = (type: string): 0 | 1 | 2 | 3 => SUPERSEDED_EVENTS.has(type) ? 0 : HOVER_EVENTS.has(type) ? 1 : STATE_EVENTS.has(type) ? 3 : 2;
+/**
+ * tweb: the item glue.ts's full `lifecycle` queue drops for one of type `incoming`: the oldest of the first kind that
+ * waits (`eventDropRank`), or the incoming one (-1) when it is of a kind before all that wait; `typeOf` gives an item's
+ * event type, undefined for one that is not counted.
+ */
+export function eventToDrop<T>(queue: readonly T[], typeOf: (item: T) => string | undefined, incoming: string): number {
+  let drop = -1, rank = 4;
+  for (let i = 0; i < queue.length && rank > 0; i++) {
+    const type = typeOf(queue[i]);
+    if (type === undefined) continue;
+    const r = eventDropRank(type);
+    if (r < rank) { drop = i; rank = r; }
+  }
+  return eventDropRank(incoming) < rank ? -1 : drop;
+}
+/**
+ * tweb: the pointer an event is of: the mouse's for a compatibility mouse event, which carries no `pointerId`, and for a
+ * pointer event of a mouse (a click in Chromium); else its `pointerId`.
+ */
+export const pointerOf = (ev: { pointerId?: number; pointerType?: string }): number | 'mouse' =>
+  ev.pointerId === undefined || ev.pointerType === 'mouse' ? 'mouse' : ev.pointerId;
+/**
+ * tweb: takes the moves of `input`'s pointer (`pointerOf`) out of `queue` (glue.ts's): the input says where the pointer
+ * is, and they where it was; `eventOf` gives an item's event, null for one that is not counted.
+ */
+export function dropMovesOf<T>(queue: T[], eventOf: (item: T) => WidgetEvent | null, input: WidgetEvent): void {
+  const pointer = pointerOf(input);
+  for (let i = queue.length; i--;) {
+    const ev = eventOf(queue[i]);
+    if (ev && MOVE_EVENTS.has(ev.type) && pointerOf(ev) === pointer) queue.splice(i, 1);
+  }
+}
+/** tweb: the longest name an event carries (`animationName`, `propertyName`, `pseudoElement`); a longer one is cut. */
+export const EVENT_NAME_LENGTH = 256;
+
 // ───────────── host ⇄ renderer envelope ─────────────
 
 export type HostToRenderer =
@@ -188,7 +254,12 @@ export type HostToRenderer =
    * but exactly `compat`) the renderer counts heavy boxes (paint-policy.ts) and reports `limit` past them; under `compat`
    * it counts nothing. `paintReports` (tooling: the Node harness): also report the counts on every change (`paint`).
    */
-  | { type: 'policy'; policy: SandboxPolicy; paintReports?: boolean };
+  | { type: 'policy'; policy: SandboxPolicy; paintReports?: boolean }
+  /**
+   * tweb (Web A 4.2): the message's content is protected (`WidgetHostOptions.isProtected`): copying and cutting the
+   * widget's text is cancelled and a press starts no selection. Sent at load and on every change; off until then.
+   */
+  | { type: 'interactionPolicy'; isProtected: boolean };
 
 export type RendererToHost =
   | { type: 'ready' }
@@ -249,6 +320,8 @@ export interface SandboxConfig {
   maxTimers: number;
   /** Initial visibility (see `setVisible`): hidden widgets get no frames and timers at 1 Hz. */
   visible: boolean;
+  /** tweb (Web A 4.3): the client's interface reduces motion: `prefers-reduced-motion: reduce` in the widget's CSS and `matchMedia`. */
+  reducedMotion?: boolean;
   viewport: { innerWidth: number; innerHeight: number; dpr: number };
   theme: 'light' | 'dark';
   /** The chat's palette (docs/sdk-v1.md §2.3), checked by the glue (`checkThemeParams`); missing keys take the scheme's defaults. */
@@ -341,7 +414,7 @@ export type PageToEngine =
    * frame times it sends; `suspend`: how a widget's code waits for a query's answer (`asyncify` even where the engine
    * has JSPI: a debug and bench switch).
    */
-  | { type: 'boot'; sandboxBundle: string; timeOrigin: number; shared?: Extract<EngineToPage, { type: 'shared' }>; suspend?: 'jspi' | 'asyncify' | 'auto' }
+  | { type: 'boot'; timeOrigin: number; shared?: Extract<EngineToPage, { type: 'shared' }>; suspend?: 'jspi' | 'asyncify' | 'auto' }
   /** Send the compiled QuickJS and the snapshot, for another engine to start from. */
   | { type: 'share' }
   | { type: 'start'; id: number; html: string; config: SandboxConfig }
@@ -363,9 +436,9 @@ export type EngineToPage =
 
 export type HostToWorker =
   /** `frame`: no `sab`; the wasm comes as bytes (`wasmBinary`), since the frame can fetch nothing. */
-  | { type: 'init'; html: string; sab?: SharedArrayBuffer; config: SandboxConfig; sandboxBundle: string; transport?: SyncTransport; wasmBinary?: ArrayBuffer }
+  | { type: 'init'; html: string; sab?: SharedArrayBuffer; config: SandboxConfig; /** tweb: `frame` only; every other worker imports the bundle itself (worker.ts) */ sandboxBundle?: string; transport?: SyncTransport; wasmBinary?: ArrayBuffer }
   /** Pool: boot QuickJS and evaluate the sandbox bundle now (`config` is provisional: limits only), the widget comes later with `start`. */
-  | { type: 'warm'; sab?: SharedArrayBuffer; config: SandboxConfig; sandboxBundle: string }
+  | { type: 'warm'; sab?: SharedArrayBuffer; config: SandboxConfig; /** tweb: not sent by the page; worker.ts and takeSnapshot add it for the glue */ sandboxBundle?: string }
   /** Pool: load the widget into a warmed worker (`config` is the real one). */
   | { type: 'start'; html: string; config: SandboxConfig }
   | { type: 'event'; ev: WidgetEvent; gesture?: number }
@@ -379,7 +452,14 @@ export type HostToWorker =
   /** tweb: drop the VM and its timers, keep what the renderer shows (`WidgetHost.suspend`, the `frame` transport). */
   | { type: 'stop' }
   /** Into the widget (the shim's `bridge` dispatch): the bot's data changed, or the answer to a request. */
-  | { type: 'bridge'; event: BridgeEvent };
+  | { type: 'bridge'; event: BridgeEvent }
+  /**
+   * tweb (Web A 1.11): what applying the widget's messages cost the page's thread since the last one (`worker`, `sab`),
+   * ms; the glue charges what is past the modelled cost of its ops to the main-thread window. Runs no widget code.
+   */
+  | { type: 'hostCost'; ms: number }
+  /** tweb (Web A 4.3): the client's reduced motion changed: for the validator beside the glue (`worker`, `frame`), never the glue's. */
+  | { type: 'reducedMotion'; reduced: boolean };
 
 /** The bot's two strings as the widget sees them (checked: null for none, at most 1024 bytes each). */
 export interface WidgetDataState { chatData: string | null; publicData: string | null }

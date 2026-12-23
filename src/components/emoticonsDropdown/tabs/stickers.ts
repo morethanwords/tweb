@@ -31,29 +31,26 @@ import {
 } from '@components/emoticonsDropdown/groupSetSection';
 import Icon from '@components/icon';
 import {getStickerSetInputById} from '@lib/appManagers/utils/stickers/getStickerSetInput';
+import getStickerSetType from '@lib/appManagers/utils/stickers/getStickerSetType';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import createStickersSearch, {StickersSearch} from '@components/emoticonsDropdown/stickersSearch';
 import appendClearRecentButton from '@components/emoticonsDropdown/clearRecentButton';
+import placeCategoryItems, {takeCategoryItem} from '@components/emoticonsDropdown/placeCategoryItems';
 
 type StickersTabItem = {element: HTMLElement, document: Document.document};
-// * `query` is a typed search's: the server is searched for it as well, unlike for a group
 type StickersSearchResult = {stickers: MyDocument[], query?: string};
 export default class StickersTab extends EmoticonsTabC<StickersTabCategory<StickersTabItem>, StickersSearchResult> {
   private stickerRenderer: SuperStickerRenderer;
   private groupSetController: GroupSetController;
   private groupSetHidden: boolean;
-  // * the server's search for the query on the screen: one typed on leaves it at once
   private stickersSearch: StickersSearch;
 
   constructor(managers: ReadingManagers) {
     super({
       managers,
       searchFetcher: (value) => {
-        // * a cleared query is answered at once, which ends the search before it (and the first call
-        // comes from within super(), before `this` may be read)
+        // a cleared query is answered at once, which ends the search before it; the first call comes from within super(), before `this` may be read
         if(!value) return {stickers: []};
-        // * neither the wait before its first page nor its later pages go on for a query left behind,
-        // whatever the new one's own lookup takes
         this.stickersSearch?.destroy();
         this.stickersSearch = undefined;
         return this.managers.appStickersManager.searchStickers(value).then((stickers) => ({stickers, query: value}));
@@ -71,7 +68,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
           return;
         }
 
-        // * the user's own stickers come first, the server's after them, page by page
         const search = data.query && createStickersSearch(bindManagersToSession(this.managers), data.query, data.stickers);
         this.stickersSearch = search || undefined;
         const category = this.createCategory({styles: EmoticonsTabStyles.Stickers});
@@ -92,8 +88,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
           return;
         }
 
-        // * a query typed on meanwhile ended this search before the server answered: what is on the
-        // screen stays until that query's results replace it
         if(search && this.stickersSearch !== search) {
           return new Promise<HTMLElement>((resolve) => onCleaned = () => resolve(undefined));
         }
@@ -104,7 +98,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
           return span;
         };
 
-        // * a server page that did not come is no answer: it is asked for again below
         if(!stickers.length && !search?.failed()) {
           return notFound();
         }
@@ -136,7 +129,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
               true
             );
           }, () => {
-            // * the first page came only on a retry, and with nothing in it
             if(!cleaned && !category.items.length) {
               container.replaceChildren(notFound());
             }
@@ -151,7 +143,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
 
         return container;
       },
-      // searchNoLoader: true,
       searchPlaceholder: 'SearchStickers',
       searchType: 'stickers'
     });
@@ -178,15 +169,11 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
 
     if(this.emoticonsDropdown) {
       this.listenerSetter.add(this.emoticonsDropdown)('opened', () => this.groupSetController.update());
-      // the tab is built on the first open, after that open's event already fired
+      // The sticker tab can be created during the first open, after its `opened` event already fired.
       this.groupSetController.update();
     }
   }
 
-  /**
-   * Reuses the menu tab's own click: it already handles making the category active and
-   * scrolling the panel to it, including the bookkeeping that keeps the scroll spy quiet.
-   */
   private scrollToGroupSet() {
     const menuTab = this.categories[GROUP_SET_CATEGORY_ID]?.elements.menuTab;
     if(menuTab) {
@@ -194,10 +181,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     }
   }
 
-  /**
-   * A collapsed section belongs below every other set, but sets keep arriving — the initial
-   * load and later installs both append — so its place has to be reclaimed afterwards.
-   */
+  /** A collapsed section belongs below every other set, but sets keep arriving: its place is reclaimed afterwards. */
   private repositionGroupSet() {
     const category = this.categories[GROUP_SET_CATEGORY_ID];
     if(category && this.groupSetHidden) {
@@ -227,13 +211,11 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
 
         setGroupSetHidden(chatId, set, false, !hidden);
         this.groupSetController.update().then(() => {
-          // bringing it back should show it, not just move it up the list
           if(hidden) this.scrollToGroupSet();
         });
       }
     }));
 
-    // hidden sections sink below the user's own sets, exactly like tdesktop's Hidden place
     this.positionCategory(category, !hidden);
 
     if(set) {
@@ -252,7 +234,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
         middleware: category.middlewareHelper.get()
       });
     } else {
-      // nothing configured yet: an empty section whose only job is to lead an admin to setup
       category.elements.container.classList.remove('hide');
       category.elements.menuTab.append(Icon('stickers_face'));
     }
@@ -264,7 +245,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     }
 
     this.groupSetController.clear();
-    // an open dropdown has to swap the set right away; a closed one resolves on its next open
     if(this.emoticonsDropdown?.isActive()) {
       this.groupSetController.update();
     }
@@ -297,23 +277,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       this.setTyping();
     };
 
-    /* stickersDiv.addEventListener('mouseover', (e) => {
-      let target = e.target as HTMLElement;
-
-      if(target.tagName === 'CANVAS') { // turn on sticker
-        let animation = lottieLoader.getAnimation(target.parentElement, EMOTICONSSTICKERGROUP);
-
-        if(animation) {
-          // @ts-ignore
-          if(animation.currentFrame === animation.totalFrames - 1) {
-            animation.goToAndPlay(0, true);
-          } else {
-            animation.play();
-          }
-        }
-      }
-    }); */
-
     const intersectionOptions = this.emoticonsDropdown.intersectionOptions;
     this.categoriesIntersector = new VisibilityIntersector(this.onCategoryVisibility, intersectionOptions);
 
@@ -338,10 +301,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     const preloader = putPreloader(this.content, true);
 
     const onCategoryStickers = (category: StickersTabCategory<StickersTabItem>, stickers: MyDocument[]) => {
-      // if(category.id === 'faved' && category.limit && category.limit < stickers.length) {
-      //   category.limit = stickers.length;
-      // }
-
       if(category.limit) {
         stickers = stickers.slice(0, category.limit);
       }
@@ -354,8 +313,13 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       });
 
       this.toggleLocalCategory(category, !!stickers.length);
-      forEachReverse(stickers, (doc, idx) => {
-        this.unshiftSticker(category, doc, true, idx);
+      placeCategoryItems({
+        items: category.items,
+        container: category.elements.items,
+        documents: stickers,
+        make: (doc) => StickersTab.makeStickerItem(this.stickerRenderer, category, doc),
+        // the DOM move blanks a transferred placeholder canvas - re-present
+        onPlaced: (item) => lottieLoader.nudgePresentWithin(item.element)
       });
       this.spliceExceed(category);
       category.elements.container.classList.remove('hide');
@@ -367,7 +331,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       icon: 'savedmessages',
       styles: EmoticonsTabStyles.Stickers
     });
-    // favedCategory.elements.menuTab.classList.add('active');
 
     const recentCategory = this.createLocalCategory({
       id: 'recent',
@@ -420,7 +383,8 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       this.repositionGroupSet();
 
       this.listenerSetter.add(rootScope)('stickers_installed', (set) => {
-        if(!this.categories[set.id]) {
+        // * a pack of custom emoji (the emoji tab's) or of masks is not among the stickers
+        if(!this.categories[set.id] && getStickerSetType(set) === 'stickers') {
           StickersTab.renderStickerSet(this, this.stickerRenderer, set, true);
           this.repositionGroupSet();
           // installing the group's own set gives it a category of its own — the group one
@@ -456,7 +420,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     this.listenerSetter.add(rootScope)('stickers_deleted', ({id}) => {
       const category = this.categories[id];
       this.deleteCategory(category);
-      // uninstalling may turn a deduped group set into one worth showing on its own
+      // Removing an installed set can reveal the same set again in the group's own section.
       this.groupSetController?.update();
     });
 
@@ -483,24 +447,23 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       });
     }));
 
-    const onStickersUpdated = ({type, stickers}: BroadcastEvents['stickers_updated']) => {
+    // * each list on its own: one held back shows the last of its kind (a sticker un-faved while the panel was open
+    // would come back as it hides)
+    const onListUpdated = (type: BroadcastEvents['stickers_updated']['type']) => this.postponedLatestEvent((stickers: MyDocument[]) => {
       const category = this.categories[type === 'faved' ? 'faved' : 'recent'];
       if(category) {
         onCategoryStickers(category, stickers);
       }
-    };
+    });
+    const onStickersUpdated = {faved: onListUpdated('faved'), recent: onListUpdated('recent')};
 
-    const onStickersUpdatedPostponed = this.postponedEvent(onStickersUpdated);
     this.listenerSetter.add(rootScope)('stickers_updated', (data) => {
       const category = this.categories[data.type === 'faved' ? 'faved' : 'recent'];
       const {limit} = category || {};
       const length = limit ? Math.min(limit, data.stickers.length) : data.stickers.length;
-      // a list that got shorter means something was taken out of it — clearing the recent
-      // stickers, un-faving one — and the user has to see that happen, as a change of theirs
-      // that the server did not take going back; a list of the same length is the reorder that
-      // follows using a sticker, which waits for the panel to hide
+      // a shorter list is the user's own removal and shows at once; the same length is the reorder after using one, which waits for the panel to hide
       const shrunk = category && length < category.items.length;
-      (shrunk || data.reverted ? onStickersUpdated : onStickersUpdatedPostponed)(data);
+      onStickersUpdated[data.type](data.stickers, !(shrunk || data.reverted));
     });
 
     this.listenerSetter.add(rootScope)('app_config', () => {
@@ -544,30 +507,28 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     }
   }
 
-  public unshiftSticker(category: StickersTabCategory<StickersTabItem>, doc: MyDocument, batch?: boolean, idx?: number) {
-    if(idx !== undefined) {
-      const i = category.items[idx];
-      if(i && i.document.id === doc.id) {
-        return;
-      }
-    }
+  private static makeStickerItem(
+    stickerRenderer: SuperStickerRenderer,
+    category: StickersTabCategory<StickersTabItem>,
+    document: MyDocument
+  ): StickersTabItem {
+    return {
+      element: stickerRenderer.renderSticker(document, undefined, undefined, category.middlewareHelper.get()),
+      document
+    };
+  }
 
-    let item = findAndSplice(category.items, (item) => item.document.id === doc.id);
-    if(!item) {
-      item = {
-        element: this.stickerRenderer.renderSticker(doc, undefined, undefined, category.middlewareHelper.get()),
-        document: doc
-      };
-    }
-
+  public unshiftSticker(category: StickersTabCategory<StickersTabItem>, doc: MyDocument) {
+    const item = takeCategoryItem(
+      category.items,
+      doc,
+      (doc) => StickersTab.makeStickerItem(this.stickerRenderer, category, doc)
+    );
     category.items.unshift(item);
     category.elements.items.prepend(item.element);
     // the DOM move blanks a transferred placeholder canvas - re-present
     lottieLoader.nudgePresentWithin(item.element);
-
-    if(!batch) {
-      this.spliceExceed(category);
-    }
+    this.spliceExceed(category);
   }
 
   public unshiftRecentSticker(doc: MyDocument) {
@@ -596,15 +557,11 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
   }
 
   public destroy() {
-    // * made by init(): a tab never opened has none
     this.stickerRenderer?.destroy();
     super.destroy();
   }
 
-  /**
-   * `mount` puts the stickers in whether or not the category is observed as visible: a search's results,
-   * which are not observed, take their later pages that way
-   */
+  /** `mount` puts the stickers in whether or not the category is observed as visible: a search's results are not observed. */
   public static categoryAppendStickers(
     tab: EmoticonsTabC<any>,
     stickerRenderer: SuperStickerRenderer,
@@ -629,9 +586,9 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
           return;
         }
 
-        const element = stickerRenderer.renderSticker(document, undefined, undefined, category.middlewareHelper.get());
-        category.items.push({document, element});
-        return element;
+        const item = StickersTab.makeStickerItem(stickerRenderer, category, document);
+        category.items.push(item);
+        return item.element;
       }).filter(Boolean);
 
       if(isVisible) {

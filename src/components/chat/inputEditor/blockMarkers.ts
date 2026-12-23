@@ -6,8 +6,6 @@ export const HEADING_INPUT_REGEXP = /^(#{1,6})\s$/;
 export const QUOTE_INPUT_REGEXP = /^\s*>\s$/;
 export const TASK_ITEM_INPUT_REGEXP = new RegExp(taskItemInputRegex.source, 'i');
 
-// The markdown markers that make a block of a paragraph when typed at its start, by the node each
-// makes. They are the expressions those nodes' input rules match.
 const BLOCK_MARKERS: [node: string, find: RegExp][] = [
   ['heading', HEADING_INPUT_REGEXP],
   ['blockquote', QUOTE_INPUT_REGEXP],
@@ -16,7 +14,6 @@ const BLOCK_MARKERS: [node: string, find: RegExp][] = [
   ['taskItem', TASK_ITEM_INPUT_REGEXP]
 ];
 
-// where a line cannot become a paragraph of its own
 const LINE_ONLY_CONTAINERS = new Set(['listItem', 'taskItem', 'tableCell', 'tableHeader']);
 
 /**

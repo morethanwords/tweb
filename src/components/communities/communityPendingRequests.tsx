@@ -202,6 +202,7 @@ export default function CommunityPendingRequests() {
         <button
           type="button"
           class={styles.captionAction}
+          data-text-link
           onClick={openSettings}
         >
           {i18n('Community.ChangeSettings')}

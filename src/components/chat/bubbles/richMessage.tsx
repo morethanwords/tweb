@@ -5,6 +5,7 @@ import {
   InstantViewBubbleEdges,
   InstantViewRichTextOptions,
   ReactiveInstantViewValue,
+  TimeHostParagraph,
   hasInstantViewDisabledNavigation,
   readReactiveInstantViewValue
 } from '@components/instantView';
@@ -13,10 +14,15 @@ import applyRichMessageChecklist from '@appManagers/utils/richMessage/toggleChec
 import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {getRichMessageBubbleEdges, isRichMessageFullWidth, isRichMessagePart, richMessageToPage} from '@lib/richMessage';
-import {setRichQuotePage} from '@components/chat/richQuoteSources';
+import {RichQuoteRest, setRichQuotePage} from '@components/chat/richQuoteSources';
+import {reachesRichQuote} from '@lib/richQuote';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import findUpClassName from '@helpers/dom/findUpClassName';
 import type Chat from '@components/chat/chat';
+import changeBubble from '@components/chat/changeBubble';
+import Modes from '@config/modes';
+import {isFocusWithinOrLost, refocusIfLost} from '@helpers/dom/focusTrap';
+import {I18nTsx} from '@helpers/solid/i18n';
+import I18n, {LangPackKey} from '@lib/langPack';
 import {
   MessageTextLayoutEvent,
   MessageTextPhase,
@@ -24,30 +30,11 @@ import {
   MessageTextStreamingTail
 } from '@components/chat/bubbleParts/solidMessageText';
 
-/** Hydrate a little before the bubble is on screen, so the swap is not visible. */
-const HYDRATION_ROOT_MARGIN = '200px';
+export {isRichMessageTarget, isRichMessageButtonTarget, isRichMessageTableTarget} from '@components/chat/bubbles/richMessageTargets';
 
-/**
- * Whether a click landed inside a rich message's page. The page handles its own media, map and
- * buttons, so the bubble's handlers must leave such a click alone.
- */
-export function isRichMessageTarget(target: EventTarget) {
-  return !!findUpClassName(target, styles.RichMessage);
-}
-
-/** A press inside a button of the page — on its label's custom emoji too — is the button's alone. */
-export function isRichMessageButtonTarget(target: EventTarget) {
-  return !!findUpClassName(target, styles.PageButton);
-}
-
-/**
- * How a rich message meets its bubble, for the bubble to lay out what is around it: whether it starts with
- * media (which stands under a header as a message's photo does), and where the message's time floats — at
- * the end of its last paragraph (`timeSlot`, and the text it is placed by), over the media it ends with
- * (`timeOverMedia`: as over a photo with no caption), or nowhere of the page's
- */
 export type RichMessageBubbleLayout = {
   mediaFirst: boolean,
+  fullWidth?: boolean,
   timeSlot?: HTMLElement,
   timeText?: string,
   timeOverMedia?: boolean
@@ -55,7 +42,6 @@ export type RichMessageBubbleLayout = {
 
 export function RichMessageBubble(props: {
   message: ReactiveInstantViewValue<Message.message>,
-  // the chat the bubble is in: the page's buttons act through it
   chat?: Chat,
   richMessage: ReactiveInstantViewValue<RichMessage>,
   page: ReactiveInstantViewValue<Page.page>,
@@ -69,7 +55,7 @@ export function RichMessageBubble(props: {
   onBubbleLayout?: (layout: RichMessageBubbleLayout) => void,
   scrollToElement?: (element: HTMLElement) => void
 }) {
-  const {i18n, rootScope} = useHotReloadGuard();
+  const {rootScope} = useHotReloadGuard();
   const [loading, setLoading] = createSignal(false);
   const [optimisticRichMessage, setOptimisticRichMessage] = createSignal<RichMessage>();
   const [canEditChecklists, setCanEditChecklists] = createSignal(false);
@@ -93,28 +79,6 @@ export function RichMessageBubble(props: {
     hasInstantViewDisabledNavigation(readReactiveInstantViewValue(props.richTextOptions))
   );
   let element: HTMLDivElement;
-
-  // Hydrating a part costs one `messages.getRichMessage`, so doing it on render
-  // makes a channel of long posts pay a request for every post scrolled past.
-  // Wait until the bubble is near the screen; `undefined` IntersectionObserver
-  // (jsdom, ancient engines) falls back to hydrating right away.
-  const [nearViewport, setNearViewport] = createSignal(false);
-
-  createEffect(() => {
-    if(nearViewport()) return;
-    if(!element || typeof(IntersectionObserver) === 'undefined') {
-      setNearViewport(true);
-      return;
-    }
-
-    const observer = new IntersectionObserver((entries) => {
-      if(!entries.some((entry) => entry.isIntersecting)) return;
-      observer.disconnect();
-      setNearViewport(true);
-    }, {rootMargin: HYDRATION_ROOT_MARGIN});
-    observer.observe(element);
-    onCleanup(() => observer.disconnect());
-  });
 
   createEffect(() => {
     props.revealCoordinator?.showTail();
@@ -142,27 +106,38 @@ export function RichMessageBubble(props: {
     fullPageRequest = undefined;
   });
 
-  const openPage = (page: Page.page) => {
-    hotReloadGuard.openInstantViewInAppBrowser({
-      webPageId: message().mid,
-      cachedPage: page,
-      HotReloadGuardProvider: SolidJSHotReloadGuardProvider
-    });
+  let pendingAnchorJump: () => void;
+
+  const focusOpened = (from: number) => {
+    const doc = element.ownerDocument;
+    if(!element.isConnected || (doc.activeElement && doc.activeElement !== doc.body)) return;
+    const blocks = element.querySelector(`.${styles.InstantViewContent}`);
+    let block = from !== -1 ? blocks?.children[from] : undefined;
+    while(block?.classList.contains(styles.Anchor)) block = block.nextElementSibling;
+    const target = (block as HTMLElement) || element;
+    if(target.tabIndex < 0 && !target.hasAttribute('tabindex')) {
+      target.tabIndex = -1;
+      target.addEventListener('blur', () => target.removeAttribute('tabindex'), {once: true});
+    }
+
+    refocusIfLost(target);
   };
 
-  const loadFullPage = async() => {
-    if(streaming() || navigationDisabled()) return;
+  const loadFullPage = async(after?: Promise<unknown>): Promise<boolean> => {
+    const canShow = () => !streaming() && !navigationDisabled();
+    if(!canShow()) return false;
 
     const mid = message().mid;
     const key = fullPageKey();
     const generation = requestGeneration;
-    const cached = fullPage();
-    if(cached?.key === key) {
-      return cached.page;
-    }
+    const isShown = () => fullPage()?.key === key;
+    if(isShown()) return true;
 
+    const isSameRequest = () => !disposed && generation === requestGeneration && fullPageKey() === key;
+
+    if(after) pendingAnchorJump = undefined;
     setLoading(true);
-    let request = fullPageRequest;
+    let request = fullPageRequest, swapping = false, shown: Promise<boolean>;
     try {
       if(request?.key !== key) {
         request = fullPageRequest = {
@@ -171,38 +146,53 @@ export function RichMessageBubble(props: {
           .then((richMessage) => richMessage && richMessageToPage(richMessage))
         };
       }
-      const loadedPage = await request.promise;
-      if(
-        loadedPage &&
-        !disposed &&
-        generation === requestGeneration &&
-        fullPageKey() === key &&
-        !streaming() &&
-        !navigationDisabled()
-      ) {
-        setFullPage({key, page: loadedPage});
-        return loadedPage;
+      const [loadedPage] = await Promise.all([request.promise, after]);
+      if(loadedPage && isSameRequest() && canShow()) {
+        let opened: () => void;
+        shown = changeBubble(element, () => {
+          if(!isSameRequest()) return;
+          if(canShow() && !isShown()) {
+            const keepFocus = Modes.a11y && (after ? element.contains(element.ownerDocument.activeElement) : isFocusWithinOrLost(element));
+            // Count rendered elements to find the focus boundary because one block can render several elements, such as media and its caption.
+            const line = moreTimeSlot()?.parentElement;
+            const from = line ? Array.prototype.indexOf.call(line.parentElement.children, line) : -1;
+            setFullPage({key, page: loadedPage});
+            opened = () => {
+              const jump = pendingAnchorJump;
+              pendingAnchorJump = undefined;
+              if(jump) jump();
+              else if(keepFocus) focusOpened(from);
+            };
+          }
+          setLoading(false);
+        }, {downward: true}).then(() => {
+          if(!isSameRequest()) return false;
+          opened?.();
+          return isShown();
+        });
+        swapping = true;
       }
     } catch(err) {
-      // Drop the rejected promise so the next click retries the fetch (the manager also clears its
-      // own cache on error) instead of the button staying permanently stuck; swallowing it here also
-      // avoids an unhandled promise rejection.
+      // drop the rejected request so the next click retries
       if(!disposed && generation === requestGeneration && fullPageRequest === request) {
         fullPageRequest = undefined;
       }
     } finally {
-      if(!disposed && generation === requestGeneration && fullPageKey() === key) {
+      if(!swapping && isSameRequest()) {
         setLoading(false);
+        pendingAnchorJump = undefined;
       }
     }
+
+    return shown ?? false;
   };
 
   const displayedPage = () => fullPage()?.page || (optimisticRichMessage() ?
     richMessageToPage(optimisticRichMessage()) : page());
   const moreShown = () => !streaming() && isRichMessagePart(richMessage()) && !fullPage();
+  const moreKey = (): LangPackKey => loading() ? 'Loading' : 'Chat.Message.Ad.ReadMore';
+  const [moreTimeSlot, setMoreTimeSlot] = createSignal<HTMLElement>();
 
-  // * the time takes the last paragraph's line, or the last media's corner, only when nothing of the page is drawn
-  // * after it: not the button that reads the rest of a part, nor an answer still being streamed or revealed
   const edges = createMemo(() => {
     const edges = getRichMessageBubbleEdges(displayedPage().blocks);
     if((edges.lastParagraph !== -1 || edges.lastMedia !== -1) && (streaming() || moreShown() || props.revealCoordinator?.showTail())) {
@@ -216,6 +206,7 @@ export function RichMessageBubble(props: {
     a.lastMedia === b.lastMedia &&
     a.lastParagraph === b.lastParagraph &&
     a.lastParagraphText === b.lastParagraphText});
+  const isFullWidth = createMemo(() => isRichMessageFullWidth(displayedPage().blocks));
   const [timeSlot, setTimeSlot] = createSignal<{index: number, slot: HTMLElement}>();
   const bubbleEdges: InstantViewBubbleEdges = {
     edges,
@@ -230,6 +221,7 @@ export function RichMessageBubble(props: {
     const report = (layout: RichMessageBubbleLayout) => {
       if(
         reported?.mediaFirst === layout.mediaFirst &&
+        reported.fullWidth === layout.fullWidth &&
         reported.timeSlot === layout.timeSlot &&
         reported.timeText === layout.timeText &&
         reported.timeOverMedia === layout.timeOverMedia
@@ -240,14 +232,18 @@ export function RichMessageBubble(props: {
       const {firstMedia, lastMedia, lastParagraph, lastParagraphText} = edges();
       const slot = timeSlot();
       const hasSlot = lastParagraph !== -1 && slot?.index === lastParagraph;
+      const moreSlot = moreShown() && moreTimeSlot();
+      // I18n.isRTL() subscribes to a direction switch, which changes the line's words
+      I18n.isRTL();
+      const moreText = moreSlot ? I18n.format(moreKey(), true) : undefined;
       report({
         mediaFirst: firstMedia !== -1,
-        timeSlot: hasSlot ? slot.slot : undefined,
-        timeText: hasSlot ? lastParagraphText : undefined,
+        fullWidth: isFullWidth(),
+        timeSlot: moreSlot || (hasSlot ? slot.slot : undefined),
+        timeText: moreSlot ? moreText : hasSlot ? lastParagraphText : undefined,
         timeOverMedia: lastMedia !== -1
       });
     });
-    // * gone (a translation shown as text instead): the time goes back to where the bubble keeps it
     onCleanup(() => report({mediaFirst: false}));
   }
 
@@ -289,37 +285,39 @@ export function RichMessageBubble(props: {
     }, rollback);
   };
 
-  createEffect(on([fullPageKey, richMessage, streaming, navigationDisabled, nearViewport], ([key, source, isStreaming, blocked, visible], previous) => {
-    if(previous && (key !== previous[0] || source !== previous[1] || blocked !== previous[3])) {
+  createEffect(on([fullPageKey, richMessage, navigationDisabled], ([key, source, blocked], previous) => {
+    if(previous && (key !== previous[0] || source !== previous[1] || blocked !== previous[2])) {
       ++requestGeneration;
       fullPageRequest = undefined;
+      pendingAnchorJump = undefined;
       setFullPage(undefined);
       setOptimisticRichMessage(undefined);
       setLoading(false);
     }
-    // Invalidate and hydrate in the same effect so a policy update cannot
-    // start a request that another effect immediately invalidates.
-    if(visible && isRichMessagePart(source) && !isStreaming && !blocked) void loadFullPage();
   }));
 
-  const openFull = async(e: MouseEvent) => {
+  const openFull = (e: MouseEvent) => {
     cancelEvent(e);
-    if(streaming() || navigationDisabled()) return;
-    const generation = requestGeneration;
-    const result = isRichMessagePart(richMessage()) ? await loadFullPage() : displayedPage();
-    if(result && !disposed && generation === requestGeneration && !streaming() && !navigationDisabled()) openPage(result);
+    if(!loading()) void loadFullPage();
   };
 
   return (
     <div
       ref={(div) => {
         element = div;
-        // * a quote is of what is shown: the whole message once it is loaded for a part
-        setRichQuotePage(div, () => displayedPage().blocks);
+        // a quote the part does not show opens the rest, as iOS does
+        const rest: RichQuoteRest = {
+          holds: (text, offset) => !reachesRichQuote(displayedPage().blocks, text, offset),
+          open: loadFullPage
+        };
+        setRichQuotePage(div, () => displayedPage().blocks, () => moreShown() && !navigationDisabled() ? rest : undefined);
+        div.addEventListener('click', (e) => {
+          if((e.target as Element).closest?.('a')) pendingAnchorJump = undefined;
+        }, {capture: true});
       }}
       class={styles.RichMessageWrapper}
       classList={{
-        [styles.RichMessageWrapperFull]: isRichMessageFullWidth(displayedPage().blocks),
+        [styles.RichMessageWrapperFull]: isFullWidth(),
         [styles.RichMessageWrapperTextFirst]: edges().firstText !== -1,
         [styles.RichMessageWrapperMediaFirst]: edges().firstMedia !== -1,
         [styles.RichMessageWrapperMediaLast]: edges().lastMedia !== -1
@@ -337,11 +335,28 @@ export function RichMessageBubble(props: {
         richTextOptions={props.richTextOptions}
         revealCoordinator={props.revealCoordinator}
         onTextLayout={props.onTextLayout}
-        afterBlocks={
+        afterBlocks={<>
           <Show when={props.revealCoordinator?.showTail()}>
             <MessageTextStreamingTail />
           </Show>
-        }
+          <Show when={moreShown()}>
+            {/* the app's words, not the page's: they run in the app's direction */}
+            <TimeHostParagraph timeHost timeSlot={setMoreTimeSlot} dir={I18n.isRTL() ? 'rtl' : 'ltr'}>
+              <button
+                type="button"
+                class={styles.RichMessageMore}
+                data-text-link
+                // * loading, it keeps the focus: one disabled would drop it
+                disabled={navigationDisabled()}
+                aria-disabled={loading() || navigationDisabled()}
+                aria-busy={loading()}
+                onClick={openFull}
+              >
+                <I18nTsx key={moreKey()} />
+              </button>
+            </TimeHostParagraph>
+          </Show>
+        </>}
         openNewPage={(url) => {
           hotReloadGuard.openInstantViewInAppBrowser({
             cachedPage: url,
@@ -350,20 +365,13 @@ export function RichMessageBubble(props: {
         }}
         collapse={() => {}}
         scrollToElement={props.scrollToElement}
+        onMissingAnchor={(retry) => {
+          pendingAnchorJump = moreShown() ? retry : undefined;
+          if(pendingAnchorJump && !loading()) void loadFullPage();
+        }}
         class={styles.RichMessage}
         paddings={0}
       />
-      <Show when={moreShown()}>
-        <button
-          type="button"
-          class={styles.RichMessageMore}
-          disabled={loading() || navigationDisabled()}
-          aria-disabled={navigationDisabled()}
-          onClick={openFull}
-        >
-          {loading() ? i18n('Loading') : i18n('Chat.Message.Ad.ReadMore')}
-        </button>
-      </Show>
     </div>
   );
 }

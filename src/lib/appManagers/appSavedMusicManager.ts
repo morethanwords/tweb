@@ -15,21 +15,12 @@ export type SavedMusicPage = {
 // profile?", and every mutation made from this client keeps it up to date locally anyway.
 const RELOAD_IDS_EVERY = 30e3;
 
-/**
- * Owns the "saved music" (profile playlist) domain: paging over someone's playlist, the set of ids
- * that are in MY playlist, and the add / remove / reorder mutations behind `account.saveMusic`.
- *
- * Mutations update the local state optimistically and dispatch `saved_music_update` so open lists
- * re-read; a failure rolls the local state back.
- */
 export default class AppSavedMusicManager extends AppManager {
   private myIds: DocId[];
   private myIdsSet: Set<DocId>;
   private myIdsPromise: Promise<DocId[]>;
   private myIdsReceivedAt: number;
   private firstPages: Map<UserId, SavedMusicPage>;
-  // Last `saved_music` seen on each user's userFull — the server only sends the top track, so a
-  // change to it is the signal that the playlist was modified elsewhere.
   private lastTopDocId: Map<UserId, DocId>;
 
   protected after() {
@@ -45,8 +36,7 @@ export default class AppSavedMusicManager extends AppManager {
     this.lastTopDocId = new Map();
   };
 
-  // Per-document, so a stale file_reference can be refreshed by asking for that exact track
-  // instead of re-reading a page it may not even be on.
+  // Keep a reference per track so a refresh works even when the track is beyond the first page.
   private saveDocs(userId: UserId, documents: Document[]) {
     return documents
     .map((doc) => this.appDocsManager.saveDoc(doc, {type: 'savedMusic', userId, docId: doc.id} as ReferenceContext))
@@ -74,10 +64,6 @@ export default class AppSavedMusicManager extends AppManager {
     return page;
   }
 
-  /**
-   * Looks tracks up by id, carrying whatever file_reference we currently hold — this is the call
-   * that hands back a fresh reference for a track that page 0 would never reach.
-   */
   public async getSavedMusicByIds(userId: UserId, docIds: DocId[]) {
     const documents = docIds
     .map((docId) => this.appDocsManager.getDoc(docId))
@@ -115,8 +101,6 @@ export default class AppSavedMusicManager extends AppManager {
       this.myIdsReceivedAt = Date.now();
       return this.myIds ?? [];
     }).catch(() => {
-      // Treat a failed poll as "nothing known yet" rather than retrying in a loop — the next
-      // lookup after the throttle window will try again.
       this.myIdsReceivedAt = Date.now();
       return this.myIds ?? [];
     }).finally(() => {
@@ -167,7 +151,6 @@ export default class AppSavedMusicManager extends AppManager {
 
     try {
       await this.invokeSaveMusic(doc, {});
-      // a save always lands at the front, so this is the track the profile shows from now on
       this.applyMyTopSavedMusic(doc);
       return true;
     } catch(err) {
@@ -188,7 +171,7 @@ export default class AppSavedMusicManager extends AppManager {
 
     try {
       await this.invokeSaveMusic(doc, {unsave: true});
-      if(this.getKnownTopDocId() === docId) { // the profile was naming this one
+      if(this.getKnownTopDocId() === docId) {
         this.forgetMyTopSavedMusic();
       }
 
@@ -201,11 +184,7 @@ export default class AppSavedMusicManager extends AppManager {
     }
   }
 
-  /**
-   * Moves a track so it sits right after `afterDocId` (or first, when that is undefined) — matching
-   * `account.saveMusic`'s `after_id` anchor. The caller already reordered its own view, so this
-   * only syncs the ids cache and the server.
-   */
+  /** Moves a track right after `afterDocId` (first when undefined), matching `account.saveMusic`'s `after_id`; the caller already reordered its own view, so this only syncs the ids cache and the server */
   public async reorderMusic(docId: DocId, afterDocId?: DocId) {
     const doc = this.appDocsManager.getDoc(docId);
     const afterDoc = afterDocId !== undefined ? this.appDocsManager.getDoc(afterDocId) : undefined;
@@ -222,9 +201,9 @@ export default class AppSavedMusicManager extends AppManager {
 
     try {
       await this.invokeSaveMusic(doc, {after_id: afterDoc ? getDocumentInput(afterDoc) : undefined});
-      if(!afterDoc) { // dragged to the front — the profile's top track moved with it
+      if(!afterDoc) {
         this.applyMyTopSavedMusic(doc);
-      } else if(this.getKnownTopDocId() === docId) { // dragged the top away, its successor is the server's business
+      } else if(this.getKnownTopDocId() === docId) {
         this.forgetMyTopSavedMusic();
       }
 
@@ -248,19 +227,13 @@ export default class AppSavedMusicManager extends AppManager {
     dispatch && this.dispatchUpdate(userId);
   }
 
-  /** What the profile is currently showing as the top track — kept by every write below. */
   private getKnownTopDocId() {
     return this.lastTopDocId.get(this.rootScope.myId.toUserId());
   }
 
   /**
-   * userFull carries the top track alone, and that is what the profile row renders. No userFull
-   * arrives for a change we made ourselves, so a mutation has to write it: otherwise the row keeps
-   * naming the track that used to be first — or stays absent after the very first save — until the
-   * cached full peer expires.
-   *
-   * Which track that is comes from what the mutation did, never from `myIds`: the server returns
-   * those ids in an order of its own, so the first of them is not the top of the playlist.
+   * userFull carries the top track alone and none arrives for a change of our own, so a mutation writes it.
+   * The top comes from what the mutation did, never from `myIds`: the server returns those in an order of its own.
    */
   private applyMyTopSavedMusic(doc: MyDocument) {
     const userId = this.rootScope.myId.toUserId();
@@ -277,11 +250,6 @@ export default class AppSavedMusicManager extends AppManager {
     });
   }
 
-  /**
-   * For the mutations that leave a top we cannot name — the one that was first is gone, and its
-   * successor is only known to the server. Rather than guess, drop the cached profile so the next
-   * read fetches it.
-   */
   private forgetMyTopSavedMusic() {
     const userId = this.rootScope.myId.toUserId();
     this.lastTopDocId.delete(userId);
@@ -306,10 +274,7 @@ export default class AppSavedMusicManager extends AppManager {
     this.rootScope.dispatchEvent('saved_music_update', {peerId: userId.toPeerId(false)});
   }
 
-  /**
-   * userFull only carries the TOP track of the playlist, so a change to it is what tells us the
-   * playlist was modified — from another client, or by a save that bumped a track to the front.
-   */
+  // The server sends only the top track in userFull, so a change to it invalidates the cached playlist.
   public applyTopSavedMusic(userId: UserId, doc: Document.document | undefined) {
     // `has` rather than a truthy check: "we have never seen this user" and "this user has no saved
     // music" are different states, and conflating them swallows the first track someone adds.
@@ -321,7 +286,7 @@ export default class AppSavedMusicManager extends AppManager {
     }
 
     this.lastTopDocId.set(userId, docId);
-    if(!known) { // first time we see this user — nothing was rendered off an older value
+    if(!known) {
       return;
     }
 

@@ -8,7 +8,6 @@ const COUNTER_LENGTH = 16;
 
 export default class CTR {
   private cryptoKey: CryptoKey;
-  // private encLeft: Uint8Array;
   private leftLength: number;
   private mode: 'encrypt' | 'decrypt';
   private counter: BigInteger;
@@ -55,21 +54,14 @@ export default class CTR {
     return arrayBuffer;
   }
 
-  // * concatenate with the helper, NOT with `Uint8Array.prototype.concat` from
-  // * `@lib/polyfill`: the queue is drained by a fire-and-forget `release()`, so an
-  // * `_update` can outlive every caller awaiting it, and the polyfill only patches
-  // * whichever `Uint8Array` was the global one when it was imported. Under vitest's
-  // * jsdom environment that is fatal — the patch lands on jsdom's `Uint8Array`,
-  // * teardown puts Node's unpatched one back, and a leftover chunk then dies on an
-  // * unhandled `.concat is not a function`.
+  // Concatenate with the helper, NOT `Uint8Array.prototype.concat` from `@lib/polyfill`: `_update` can outlive its callers, and under
+  // vitest's jsdom the polyfill patches jsdom's Uint8Array, which teardown replaces.
   private async _update(data: Uint8Array) {
     let toEncrypt = data;
-    let head: Uint8Array/* , tail: Uint8Array */;
+    let head: Uint8Array;
     if(this.leftLength) {
-      // const leftLength = this.encLeft.byteLength;
       const leftLength = this.leftLength;
       const leftLength2 = COUNTER_LENGTH - leftLength;
-      // const left = this.encLeft.concat(toEncrypt.slice(0, leftLength2));
       const left = bufferConcats(new Uint8Array(leftLength), toEncrypt.slice(0, leftLength2));
 
       const performed = await this.perform(left);
@@ -93,7 +85,6 @@ export default class CTR {
     this.counter = this.counter.add(a);
 
     this.leftLength = leftAfter || undefined;
-    // this.encLeft = leftAfter ? toEncrypt.slice(-leftAfter) : undefined;
 
     return result;
   }

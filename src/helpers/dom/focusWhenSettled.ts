@@ -2,28 +2,11 @@ import {doubleRaf} from '@helpers/schedulers';
 import pause from '@helpers/schedulers/pause';
 
 /**
- * Calls `el.focus()` once the element is in the DOM *and* the animation that
- * brought it there has finished.
- *
- * Two things have to be waited out, and both of them bite:
- *
- * - **Attachment.** Solid's `onMount` (and `fastRaf` / `setTimeout(..., 0)` from
- *   inside it) can fire BEFORE the element is attached when the component lives
- *   inside a transition with `mode="outin"` — the new component instance is
- *   created as soon as the source signal updates, but its node is only inserted
- *   after the outgoing one finishes its exit. `HTMLElement.focus()` on a
- *   detached node is silently ignored.
- * - **The entrance.** Focusing scrolls the nearest scrollable ancestor to reveal
- *   the element, so doing it while an ancestor is still sliding in (the auth
- *   cards translate 24px, a sidebar tab slides, a popup's slider pages) scrolls
- *   to a position the element is about to leave — the entrance visibly breaks.
- *   A transition is only attached a frame or two after insertion, hence the
- *   `doubleRaf` before sampling, and the loop for animations that chain.
- *
- * Pass `signal: () => boolean` to cancel — useful when the host may be unmounted
- * before it ever attaches (e.g. the user clicks back during enter).
- *
- * Returns a cancel function.
+ * `el.focus()` once the element is attached and the animation that brought it there has finished: `onMount` can fire before
+ * attachment inside an `outin` transition (focus on a detached node is ignored), and focusing scrolls the nearest scrollable
+ * ancestor, which breaks an entrance still sliding in. A transition attaches a frame or two after insertion, hence `doubleRaf`
+ * before sampling. `signal` cancels; `focus` replaces `focus()` (which puts the caret at the start of a contenteditable with
+ * text). Returns a cancel function.
  */
 
 /**
@@ -53,7 +36,8 @@ function runningAnimations(el: HTMLElement): Animation[] {
 
 export default function focusWhenSettled(
   el: HTMLElement,
-  signal?: () => boolean
+  signal?: () => boolean,
+  focus = () => el.focus()
 ): () => void {
   let cancelled = false;
   let rafId = 0;
@@ -76,7 +60,7 @@ export default function focusWhenSettled(
       ]);
     }
 
-    if(alive()) el.focus();
+    if(alive()) focus();
   };
 
   const tick = () => {

@@ -1,7 +1,5 @@
 @use "../../../scss/mixins" as *;
 
-// * the version under the last section, which opens Settings → Experimental: as wide as its text, so the empty
-// * space beside it is not one more thing to click
 .version {
   display: flex;
   flex-direction: column;

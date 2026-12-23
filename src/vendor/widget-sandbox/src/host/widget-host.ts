@@ -11,7 +11,6 @@
 // the Validator.
 
 import { finiteNumber, isTypedMessage } from './message-guards';
-import sandboxBundle from 'virtual:sandbox-bundle';
 import wasmUrl from '@telegram/widget-sandbox-quickjs/wasm?url';
 import { FrameEngineRenderer } from './frame-renderer';
 import { IframeRenderer } from './iframe-renderer';
@@ -120,6 +119,16 @@ export interface WidgetHostOptions {
   policy?: SandboxPolicy;
   /** Initial visibility; change it later with `setVisible`. */
   visible?: boolean;
+  /**
+   * tweb (Web A 4.2): the message's content is protected: the widget's text cannot be copied or cut and a press starts
+   * no selection. `TelegramWidget.copyText` is not affected (the bot's own text, as tdesktop has it). Later: `setProtected`.
+   */
+  isProtected?: boolean;
+  /**
+   * tweb (Web A 4.3): the client reduces motion: the widget sees `prefers-reduced-motion: reduce` in its CSS and
+   * `matchMedia`. A preference the widget may honour, not enforced. Later: `setReducedMotion`.
+   */
+  reducedMotion?: boolean;
   onLog?: (level: string, text: string) => void;
   onDiag?: (kind: string, detail: string) => void;
   onStats?: (stats: Stats & { nodes: number }) => void;
@@ -212,6 +221,20 @@ export interface WidgetHostOptions {
 const MIN_HEIGHT = 50;
 const MAX_HEIGHT = 600;
 const encoder = new TextEncoder();
+/** What a layout query's answer may hold, JSON as UTF-8 plus its binary: the shared buffer's payload (`answerQuery`). */
+const MAX_ANSWER_BYTES = SAB_SIZE - SAB_HEADER;
+const ANSWER_TOO_LARGE = '{"error":"result too large"}';
+/**
+ * tweb (Web A 3.1): an answer sent as a message (`inline`, `worker`) keeps the bound the shared buffer gives `sab`:
+ * past it the widget gets the same error. A UTF-16 unit is at most three bytes of UTF-8, so short answers are not encoded.
+ */
+function boundAnswer(json: string, binary?: ArrayBuffer): { json: string; binary?: ArrayBuffer } {
+  const bin = binary?.byteLength ?? 0;
+  if (json.length * 3 + bin <= MAX_ANSWER_BYTES || encoder.encode(json).length + bin <= MAX_ANSWER_BYTES) return binary ? { json, binary } : { json };
+  return { json: ANSWER_TOO_LARGE };
+}
+/** tweb (Web A 1.11): the engine's messages whose handling on this thread is the widget's cost (`sab`: `onWorker`). */
+const HOST_WORK = new Set<unknown>(['ops', 'anim', 'listen', 'pd']);
 const BUBBLE_ACTIONS = new Set<unknown>(['menu', 'swipe', 'scroll', 'back']);
 const REQUEST_REFUSED: Record<string, string> = {
   disabled: 'the server allows no requests for this message (no can_query: a widget sent without allow_queries, or a forwarded copy of one sent without fwd_allow_queries)',
@@ -281,6 +304,12 @@ export class WidgetHost {
   /** A background request the widget made off screen: it goes to the client when the widget appears (`setVisible`). */
   private heldRequest: { id: number; data: string } | null = null;
   private blockedRequestsReported = 0;
+  /** tweb: what the renderer is told (`setProtected`), again after a rebind. */
+  private isProtected: boolean;
+  private reducedMotion: boolean;
+  /** tweb (Web A 1.11): `worker`, `sab`: this thread's time applying the engine's messages, not sent yet (`hostCost`). */
+  private hostCostMs = 0;
+  private hostCostQueued = false;
 
   constructor(container: HTMLElement, html: string, private opts: WidgetHostOptions) {
     const diag = (kind: string, detail: string) => opts.onDiag?.(kind, detail);
@@ -288,6 +317,8 @@ export class WidgetHost {
     this.theme = this.widgetTheme.colorScheme;
     this.safeArea = checkContentSafeArea(opts.contentSafeArea);
     this.visible = opts.visible ?? true;
+    this.isProtected = opts.isProtected === true;
+    this.reducedMotion = opts.reducedMotion === true;
     this.syncTransport = opts.syncTransport ?? defaultSyncTransport();
     // A preview (an inline result not sent yet) asks nothing whatever the flags say (docs/sdk-v1.md §2.16).
     const preview = opts.context?.preview === true;
@@ -307,7 +338,8 @@ export class WidgetHost {
     const rendererFactory = this.syncTransport === 'inline' || this.syncTransport === 'worker' ? ShadowDomRenderer.factory : opts.rendererFactory ?? IframeRenderer.factory;
     this.renderer = this.frameEngine ?? rendererFactory(container, this.theme);
     this.element = this.renderer.element;
-    this.validator = new Validator(diag, { colorScheme: this.theme, scope: this.renderer.cssScope ?? 'document' });
+    // tweb: with the client's reduced motion (Web A 4.3)
+    this.validator = new Validator(diag, { colorScheme: this.theme, scope: this.renderer.cssScope ?? 'document', reducedMotion: this.reducedMotion });
     this.policy = resolvePolicy(opts.policy);
     this.validator.setPolicy(this.policy);
     this.renderer.onMessage = (msg) => { if (isTypedMessage(msg)) this.onRenderer(msg as RendererToHost); };
@@ -319,6 +351,8 @@ export class WidgetHost {
     this.toRenderer({ type: 'policy', policy: this.policy });
     // tweb: a widget made hidden holds the renderer's animations from the start (setVisible sends changes only)
     if (!this.visible) this.toRenderer({ type: 'visibility', visible: false });
+    // tweb (Web A 4.2): the renderer guards a protected message's text from the start
+    this.toRenderer({ type: 'interactionPolicy', isProtected: this.isProtected });
     if (opts.bubbleGestures && !preview) this.setBubbleGestures(opts.bubbleGestures);
 
     // ── sandbox ──
@@ -334,6 +368,8 @@ export class WidgetHost {
       mainThreadQuotaMs: opts.mainThreadQuotaMs ?? LIMIT_DEFAULTS.mainThreadQuotaMs,
       maxTimers: opts.maxTimers ?? LIMIT_DEFAULTS.maxTimers,
       visible: opts.visible ?? true,
+      // tweb: for the validator beside the engine (`worker`, `frame`)
+      reducedMotion: this.reducedMotion,
       policy: this.policy,
       features: opts.features ?? [],
       viewport: this.viewport,
@@ -377,7 +413,8 @@ export class WidgetHost {
       return;
     }
     if (this.frameEngine) {
-      frameWasm().then((wasmBinary) => {
+      // tweb: the frame has no module system to import the bundle with: the page loads it, for this transport only
+      Promise.all([frameWasm(), import('virtual:sandbox-bundle')]).then(([wasmBinary, { default: sandboxBundle }]) => {
         // tweb: suspended (or dead) meanwhile, the frame's engine was stopped: it warms nothing up now
         if (this.destroyed || this.dead) return;
         this.frameEngine?.sendEngine({ type: 'init', html, transport: 'frame', wasmBinary, config, sandboxBundle }, [wasmBinary]);
@@ -401,7 +438,7 @@ export class WidgetHost {
     // What the pooled worker said while idle (the shim's document skeleton) comes first, in order.
     if (pooled) for (const m of pooled.pending.splice(0)) this.onWorker(m);
     if (opts.workerPool) this.toWorker({ type: 'start', html, config });
-    else this.toWorker({ type: 'init', html, sab: this.sab, config, sandboxBundle });
+    else this.toWorker({ type: 'init', html, sab: this.sab, config });
   }
 
   setTheme(theme: 'light' | 'dark' | WidgetTheme) {
@@ -416,6 +453,37 @@ export class WidgetHost {
     // `worker`: the widget's validator is in the engine worker, which sanitizes its stylesheets again with the theme
     if (!this.channel) {
       const ops = this.validator.setTheme(this.theme);
+      // tweb: a sheet's other branch may pass a counted cap (its images)
+      if (this.validator.stopped) return this.die(this.validator.stopped);
+      if (ops.length) this.toRenderer({ type: 'ops', ops });
+    }
+    this.toWorker({ type: 'theme', theme: this.theme, themeParams: this.widgetTheme.params });
+  }
+
+  /**
+   * tweb (Web A 4.2): the message's content became protected or not (`WidgetHostOptions.isProtected`): the renderer
+   * stops or allows copying and selecting the widget's text. No restart; `copyText` is not affected.
+   */
+  setProtected(isProtected: boolean) {
+    this.isProtected = isProtected === true;
+    this.toRenderer({ type: 'interactionPolicy', isProtected: this.isProtected });
+  }
+
+  /**
+   * tweb (Web A 4.3): the client's reduced motion changed (`WidgetHostOptions.reducedMotion`): the validator that owns
+   * the widget sanitizes its stylesheets again, as for a theme, and the widget's media lists hear the change through
+   * the theme's route (the same theme: no `themeChanged`). No restart.
+   */
+  setReducedMotion(reduced: boolean) {
+    reduced = reduced === true;
+    if (reduced === this.reducedMotion) return;
+    this.reducedMotion = reduced;
+    // `worker`, `frame`: the widget's validator is beside the engine
+    if (this.channel || this.frameEngine) this.toWorker({ type: 'reducedMotion', reduced });
+    else {
+      const ops = this.validator.setReducedMotion(reduced);
+      // tweb: so may the sheets sanitized again for reduced motion
+      if (this.validator.stopped) return this.die(this.validator.stopped);
       if (ops.length) this.toRenderer({ type: 'ops', ops });
     }
     this.toWorker({ type: 'theme', theme: this.theme, themeParams: this.widgetTheme.params });
@@ -593,7 +661,10 @@ export class WidgetHost {
 
   /** tweb: the widget's element moved into another window (Document Picture-in-Picture). */
   rebind() {
-    if (!this.destroyed) this.renderer.rebind?.();
+    if (this.destroyed) return;
+    this.renderer.rebind?.();
+    // tweb: the guard follows the element into the other window
+    this.toRenderer({ type: 'interactionPolicy', isProtected: this.isProtected });
   }
 
   destroy() {
@@ -637,8 +708,39 @@ export class WidgetHost {
 
   // ───────────── worker → host ─────────────
 
+  /**
+   * tweb (Web A 1.11): runs `apply`, a handling of the engine's messages, and counts its time on this thread toward the
+   * widget's `hostCost`, sent once per macrotask (`worker`, `sab`; `inline` and `frame` are timed by the glue around
+   * the call). From `loaded` on: the first tasks stay out of the quota. Nothing is laid out to measure it.
+   */
+  private timeHostWork(apply: () => void) {
+    if (!this.loaded || this.dead) return apply();
+    const t0 = performance.now();
+    try {
+      apply();
+    } finally {
+      this.hostCostMs += performance.now() - t0;
+      if (!this.hostCostQueued) {
+        this.hostCostQueued = true;
+        queueMicrotask(() => {
+          this.hostCostQueued = false;
+          const ms = this.hostCostMs;
+          this.hostCostMs = 0;
+          // a widget stopped or suspended meanwhile is charged nothing
+          if (!this.dead && ms > 0) this.toWorker({ type: 'hostCost', ms });
+        });
+      }
+    }
+  }
+
   /** `nodes`: the `frame` engine's own validator count (the host's validator sees no ops then). */
   private onWorker(msg: WorkerToHost, nodes?: number) {
+    // tweb (Web A 1.11): `sab`: the page validates and applies the widget's DOM itself
+    if (this.syncTransport === 'sab' && HOST_WORK.has(msg.type)) this.timeHostWork(() => this.handleWorker(msg, nodes));
+    else this.handleWorker(msg, nodes);
+  }
+
+  private handleWorker(msg: WorkerToHost, nodes?: number) {
     switch (msg.type) {
       case 'ops': {
         const ops = this.validator.processOps(msg.ops);
@@ -666,6 +768,8 @@ export class WidgetHost {
         break;
       case 'anim': {
         const anims = this.validator.validateAnim(msg.anims);
+        // tweb: the images of a script's keyframes count as the document's (validator.ts holdImages)
+        if (this.validator.stopped) return this.die(this.validator.stopped);
         const now = finiteNumber(msg.now);
         if (anims.length && now !== undefined) this.toRenderer({ type: 'anim', now, anims });
         break;
@@ -783,7 +887,8 @@ export class WidgetHost {
     if (this.destroyed) return;
     switch (msg.type) {
       case 'render':
-        this.toRenderer(msg.msg);
+        // tweb (Web A 1.11): applying it is the widget's cost on this thread (`hostCost`)
+        this.timeHostWork(() => this.toRenderer(msg.msg));
         // Until the first task is done its ops come in a few batches: the size is taken after each, as `inline` takes
         // it after the task, so the first report of the renderer's observers finds it settled. (Set from there, the
         // host's height would change under its own observer in the middle of a delivery, a loop the browser reports.)
@@ -834,7 +939,8 @@ export class WidgetHost {
     }
     const answer = this.captured as Extract<RendererToHost, { type: 'result' }> | null;
     this.captured = null;
-    return answer ? { json: JSON.stringify(answer.result ?? null), binary: answer.binary } : { json: '{"error":"no answer"}' };
+    // tweb (Web A 3.1): the shared buffer's bound on these routes too
+    return answer ? boundAnswer(JSON.stringify(answer.result ?? null), answer.binary) : { json: '{"error":"no answer"}' };
   }
 
   /** Write a query answer into the shared buffer and wake the blocked worker. */
@@ -845,7 +951,7 @@ export class WidgetHost {
     let json = encoder.encode(JSON.stringify(result ?? null));
     let bin = binary ? new Uint8Array(binary) : null;
     if (json.length + (bin?.length ?? 0) > payload.length) {
-      json = encoder.encode('{"error":"result too large"}');
+      json = encoder.encode(ANSWER_TOO_LARGE);
       bin = null;
     }
     payload.set(json, 0);

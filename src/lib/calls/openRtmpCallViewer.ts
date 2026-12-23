@@ -26,9 +26,7 @@ export default async function openRtmpCallViewer(peerId: PeerId): Promise<void> 
       isAdmin: joinedCall.admin
     });
   } catch(err) {
-    // Opening happens after phone.joinGroupCall has accepted the source. Keep
-    // this compensation inside the global call-transition reservation and
-    // target only the instance whose viewer failed; a newer call must survive.
+    // Compensate inside the global call-transition reservation, for this instance only: a newer call must survive.
     try {
       await rtmpCallsController.leaveCall(false, joinedCall);
     } catch(leaveError) {
@@ -36,9 +34,7 @@ export default async function openRtmpCallViewer(peerId: PeerId): Promise<void> 
     }
     if(viewer) {
       try {
-        // Release only this partially-created viewer. Its ordinary close()
-        // leaves whichever RTMP call is current, which could be a newer call
-        // if recovery replaced the failed instance while openMedia awaited.
+        // close() would leave whichever RTMP call is current, possibly a newer one.
         await viewer.closeWithoutLeaving();
       } catch(closeError) {
         log.error('RTMP viewer cleanup after open failure failed', closeError);

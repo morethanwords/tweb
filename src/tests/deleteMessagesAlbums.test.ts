@@ -2,9 +2,6 @@ import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {Message} from '@layer';
 
-// Messages deleted together from two albums: an album that loses some of its files is told what is left
-// (grouped_edit), whatever happens to the other one — an album deleted whole is told nothing.
-
 const peerId = (-77 as ChatId).toPeerId(true);
 
 function setup(albums: {[groupedId: string]: number[]}) {

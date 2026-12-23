@@ -22,7 +22,6 @@ export type ListNavigationOptions = {
   activeClassName?: string,
   cancelMouseDown?: boolean,
   target?: Element
-  /** A real focusable picker grid, rather than autocomplete driven from an editor. */
   focusable?: boolean,
   itemSelector?: string
 };
@@ -108,12 +107,12 @@ export default function attachListNavigation({
 
   // * a row runs from the inline start: in RTL ArrowLeft moves on to the next item
   let handleArrowKey: (currentTarget: Element, key: ArrowKey) => Element;
-  if(type === 'xy') { // flex-direction: row; flex-wrap: wrap;
+  if(type === 'xy') {
     handleArrowKey = (currentTarget, key) => {
       if(key === 'ArrowUp' || key === 'ArrowDown') return getNextTargetY(currentTarget, key === 'ArrowDown');
       else return getNextTargetX(currentTarget, key === getInlineArrowKeys().next);
     };
-  } else { // flex-direction: row | column;
+  } else {
     handleArrowKey = (currentTarget, key) => getNextTargetX(currentTarget, key === getInlineArrowKeys().next || key === 'ArrowDown');
   }
 
@@ -166,7 +165,7 @@ export default function attachListNavigation({
   };
 
   const onClick = (e: Event) => {
-    cancelEvent(e); // cancel keyboard closening
+    cancelEvent(e);
 
     const target = findUpAsChild(e.target as HTMLElement, list) as HTMLElement;
     if(!target) {
@@ -189,8 +188,6 @@ export default function attachListNavigation({
     if(attached) return;
     attached = true;
     attachedDocument = list.ownerDocument;
-    // const input = document.activeElement as HTMLElement;
-    // input.addEventListener(HANDLE_EVENT, onKeyDown, {capture: true, passive: false});
     (focusable ? list : attachedDocument).addEventListener(HANDLE_EVENT, onKeyDown as EventListener, {capture: true, passive: false});
     if(!focusable) list.addEventListener('mousemove', onMouseMove, {passive: true});
     if(cancelMouseDown) list.addEventListener('mousedown', cancelEvent);
@@ -200,7 +197,6 @@ export default function attachListNavigation({
   const detach = () => {
     if(!attached) return;
     attached = false;
-    // input.removeEventListener(HANDLE_EVENT, onKeyDown, {capture: true});
     (focusable ? list : attachedDocument).removeEventListener(HANDLE_EVENT, onKeyDown as EventListener, {capture: true});
     list.removeEventListener('mousemove', onMouseMove);
     if(cancelMouseDown) list.removeEventListener('mousedown', cancelEvent);
@@ -270,7 +266,7 @@ export function attachPickerGrid(list: HTMLElement, itemSelector: string, getLab
   };
   const observer = new MutationObserver(sync);
   observer.observe(list, {childList: true});
-  if(!Modes.a11y) { // the names only: no roving tab stop, no arrow keys
+  if(!Modes.a11y) {
     sync();
     return () => observer.disconnect();
   }

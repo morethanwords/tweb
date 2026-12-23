@@ -1,16 +1,11 @@
-/*
- * 1-on-1 phone call. CallInstance owns the call lifecycle (DH key exchange,
- * accept/confirm, signaling transport) and the tgcalls v2 (13.0.0) P2P engine:
- * RTCPeerConnection setup, ICE, SDP negotiation and media streams. The engine
- * is a port of Telegram Web A (telegram-tt) src/lib/vibecalls/phone/phoneCall.ts —
- * its state lives in `this.p2p` (created in joinPhoneCall, cleared in
- * stopPhoneCall; `!this.p2p` means the engine has not been started / is stopped).
- */
+/* 1-on-1 call: lifecycle (DH key exchange, accept/confirm, signaling) and the tgcalls v2 (13.0.0) P2P engine, a port of Telegram Web A's vibecalls/phone/phoneCall.ts. Engine state lives in `this.p2p`; `!this.p2p` means not started / stopped. */
 
 import gzipCompress from '@helpers/gzipCompress';
 import updateSenderParameters, {preferScreencastResolution} from '@lib/calls/helpers/updateSenderParameters';
 import gzipUncompress from '@helpers/gzipUncompress';
 import ctx from '@environment/ctx';
+import {IS_FIREFOX} from '@environment/userAgent';
+import settleOnClose, {replaceTrackUntilClosed} from '@lib/calls/helpers/settleOnClose';
 import assumeType from '@helpers/assumeType';
 import safeAssign from '@helpers/object/safeAssign';
 import {InputPhoneCall, PhoneCall, PhoneCallDiscardReason, PhoneCallProtocol, PhoneConnection} from '@layer';
@@ -26,6 +21,8 @@ import callsController from '@lib/calls/callsController';
 import CALL_STATE from '@lib/calls/callState';
 import {
   P2P_MAX_PENDING_CANDIDATES,
+  P2P_MAX_REMOTE_CANDIDATES,
+  P2P_REMOTE_CANDIDATES_PERIOD,
   P2P_SIGNALING_MAX_INFLATED_BYTES,
   P2P_SIGNALING_MAX_QUEUED_PACKETS
 } from '@lib/calls/constants';
@@ -44,7 +41,9 @@ import {
   buildSsrc,
   Conference,
   Connection,
+  filterRemoteAudioPayloadTypes,
   filterRemoteVideoPayloadTypes,
+  toSectionPayloadTypes,
   getCandidateUfrag,
   getDefaultAudioPayloadTypes,
   getDefaultVideoPayloadTypes,
@@ -83,8 +82,11 @@ import {
 } from '@lib/calls/p2P/sdpCommon';
 import {SDPBuilder} from '@lib/calls/sdpBuilder';
 import StreamManager from '@lib/calls/streamManager';
-import {CallMediaState, DiffieHellmanInfo, P2PMediaContent, P2PMessage} from '@lib/calls/types';
-import {isSdpSafeContents, isSdpSafeSetup, isSdpSafeString} from '@lib/calls/helpers/sdpSafety';
+import {CallMediaState, DiffieHellmanInfo, P2PMediaContent, P2PMessage, PayloadType} from '@lib/calls/types';
+import {isSdpSafeCandidates, isSdpSafeContents, isSdpSafeExchangeId, isSdpSafeSetup} from '@lib/calls/helpers/sdpSafety';
+import OpusDredCall, {DRED_SOURCE_BITRATE} from '@lib/calls/opusDred/opusDredCall';
+import getP2PDredSendUpdate from '@lib/calls/opusDred/p2pDredSendUpdate';
+import isGzip from '@helpers/bytes/isGzip';
 
 const ICE_CANDIDATE_POOL_SIZE = 10;
 // Native tgcalls' Opus ceiling for 1:1 calls (v2/InstanceV2Impl.cpp).
@@ -110,17 +112,11 @@ type LocalMediaParameters = {
   videoExtensions: Conference['videoExtensions'];
 };
 
-// A remote ICE candidate waiting for the negotiation it belongs to, stamped
-// with how many remote exchanges had been applied when it was queued — the
-// way to tell a candidate that arrived early from one whose exchange was
-// superseded and would otherwise wait forever.
+// A remote ICE candidate waiting for its negotiation, stamped with how many remote exchanges had been applied when it was queued: tells an early candidate from one whose exchange was superseded and would wait forever.
 type PendingCandidate = QueuedCandidate & {appliedExchanges: number};
 
 type HangUpReason = Parameters<CallInstance['hangUp']>[0];
 
-// Live state of the P2P engine: the RTCPeerConnection, its transceivers/senders,
-// the media streams and all the negotiation bookkeeping. Created in joinPhoneCall,
-// cleared in stopPhoneCall.
 type State = {
   connection: RTCPeerConnection;
   dataChannel?: RTCDataChannel;
@@ -136,12 +132,12 @@ type State = {
   pendingRemoteContentMids?: Record<string, string>;
   appliedRemoteExchangeId?: string;
   appliedRemoteExchangeIds: Set<string>;
-  // Our offers replaced before their answer came (supersedePendingLocalExchange).
   supersededLocalExchangeIds: Set<string>;
   appliedRemoteUfrag?: string;
   isApplyingRemoteNegotiation?: boolean;
   handledRemoteExchangeIds: Set<string>;
   pendingCandidates: PendingCandidate[];
+  addedRemoteCandidates?: {ufrag?: string, count: number, since: number};
   transceivers: {
     audio: RTCRtpTransceiver;
     remoteAudio?: RTCRtpTransceiver;
@@ -172,14 +168,12 @@ type State = {
   facingMode?: VideoFacingModeEnum;
   exchangeId: number;
   lastLocalSetupKey?: string;
-  // Transport recovery (ICE restarts), telemetry, and the low-battery watch;
-  // all three are stopped by stopPhoneCall.
   recovery: P2PConnectionRecovery;
   stats: P2PCallStats;
   stopWatchingBattery?: () => void;
+  opusDred?: OpusDredCall;
 };
 
-// An update emitted by the P2P engine and routed back into the UI.
 type Update =
   {'@type': 'updatePhoneCallConnectionState', connectionState: RTCPeerConnectionState} |
   ({'@type': 'updatePhoneCallMediaState'} & RemoteMediaState);
@@ -190,7 +184,6 @@ export default class CallInstance extends CallInstanceBase<{
   muted: (muted: boolean) => void,
   mediaState: (mediaState: CallMediaState) => void,
   acceptCallOverride: (accept: () => Promise<void>) => Promise<void>,
-  // Connection quality, 0..4 — native tgcalls' signal bars (see p2P/callStats).
   signalBars: (bars: number) => void,
 }> {
   public dh: Partial<DiffieHellmanInfo.a & DiffieHellmanInfo.b>;
@@ -200,12 +193,9 @@ export default class CallInstance extends CallInstanceBase<{
   public protocol: PhoneCallProtocol;
   public isOutgoing: boolean;
   public encryptionKey: Uint8Array;
-  // Guards the peer-g_a verification in CallsController: it spans two awaits, and
-  // without a flag a second (forged) `phoneCall` update could race through them.
+  // Guards the peer-g_a verification in CallsController, which spans two awaits: a second (forged) `phoneCall` update could race through.
   public isVerifyingPeerG_a: boolean;
-  // One P2PEncryptor per call handles BOTH directions — encrypt and decrypt use
-  // complementary `x` key-derivation offsets internally, so a single instance
-  // (constructed with this peer's real isOutgoing) is correct for send + receive.
+  // One P2PEncryptor serves BOTH directions: encrypt and decrypt use complementary `x` offsets, so a single instance (built with this peer's real isOutgoing) is correct for send + receive.
   public encryptor: P2PEncryptor;
 
   // SCTP framing for the 13.0.0 signaling protocol; undefined when the call
@@ -226,9 +216,6 @@ export default class CallInstance extends CallInstanceBase<{
 
   public wasTryingToJoin: boolean;
 
-  // Connection quality of the running call, 0..4 (native tgcalls' signal
-  // bars); undefined until the first stats sample. Changes are dispatched as
-  // `signalBars`.
   public signalBars: number | undefined;
 
   private hangUpTimeout: number;
@@ -238,12 +225,8 @@ export default class CallInstance extends CallInstanceBase<{
   // the final phoneCallDiscarded no longer carries — keep the last one seen.
   private inputPhoneCall: InputPhoneCall.inputPhoneCall | undefined;
   private isLowBattery = false;
-  // The state the engine last announced. ICE events re-derive the same
-  // CONNECTING over and over, and the controller re-arms its reconnect
-  // timeout on every CONNECTING it hears — so engine updates announce changes
-  // only.
+  // The state the engine last announced: ICE events re-derive CONNECTING over and over and the controller re-arms its reconnect timeout on each one, so only changes are announced.
   private lastDispatchedState: CALL_STATE | undefined;
-  // The stopped engine's stats log, uploaded after the hang-up.
   private callStatsReport: P2PCallStatsReport | undefined;
 
   private joined: boolean;
@@ -257,18 +240,10 @@ export default class CallInstance extends CallInstanceBase<{
   private getEmojisFingerprintPromise: Promise<CallInstance['emojisFingerprint']>;
   private emojisFingerprint: [string, string, string, string];
 
-  // Live tgcalls v2 P2P engine state; undefined until joinPhoneCall, cleared by
-  // stopPhoneCall. `!this.p2p` means the engine is not running.
   private p2p: State;
 
-  // P2P keeps its real local streams outside StreamManager, so device swaps
-  // share the base class generation/queue but commit into the live p2p state.
-  // Acquisitions may overlap; sender replacement is serialized per kind.
-  //
-  // A muted microphone stays in the sender (mute only disables it), so a
-  // microphone picked while muted is swapped in too — disabled, like the one
-  // it replaces. Only while there is no microphone at all (the placeholder
-  // before the first capture) is the choice left to that capture.
+  // P2P keeps its local streams outside StreamManager: device swaps share the base class generation/queue but commit into the live p2p state; acquisitions may overlap, sender replacement is serialized per kind.
+  // A muted microphone stays in the sender, so one picked while muted is swapped in too (disabled); only while there is no microphone at all (the placeholder) is the choice left to the first capture.
   private async replaceP2pInputDevice(
     kind: 'audio' | 'video',
     constraints: MediaStreamConstraints
@@ -310,18 +285,14 @@ export default class CallInstance extends CallInstanceBase<{
         if(!sender || !oldTrack) return undefined;
         return {
           oldTrack,
-          swap: () => sender.replaceTrack(newTrack),
+          swap: () => replaceTrackUntilClosed(state.connection, sender, newTrack),
           rollback: async() => {
-            // Only restore a sender that still belongs to this p2p state and
-            // still carries the replacement track.
             if(this.p2p === state && !this.isClosing && sender.track === newTrack) {
-              await sender.replaceTrack(oldTrack);
+              await replaceTrackUntilClosed(state.connection, sender, oldTrack);
             }
           }
         };
       },
-      // A rejected single-sender replaceTrack leaves the old track in place
-      // per spec — compensating would only double the churn.
       rollbackOnSwapFailure: false,
       getPendingAudioEnabled: () => !this.isMuted,
       commit: (newStream, newTrack) => {
@@ -329,9 +300,9 @@ export default class CallInstance extends CallInstanceBase<{
         const oldStream = kind === 'audio' ? state.streams.ownAudio : state.streams.ownVideo;
         const fallback = kind === 'audio' ? state.silence : state.blackVideo;
         stopStream(oldStream, fallback);
+        this.releaseOnTrackEnded(kind, newTrack);
         if(kind === 'audio') {
           state.streams.ownAudio = newStream;
-          this.releaseOnTrackEnded('audio', newTrack);
         } else {
           state.streams.ownVideo = newStream;
           const inputElement = this.videoElements.get('input');
@@ -362,8 +333,10 @@ export default class CallInstance extends CallInstanceBase<{
     return elements;
   }
 
-  // Serializes data-channel signaling messages so they are processed in order.
-  private dataChannelSignalingMessagePromise: Promise<void>;
+  // Data-channel signaling, still unparsed, that waits for the message before it to be processed: in order, and
+  // bounded like the packets through the server - the peer writes it with no server in between.
+  private dataChannelQueue: string[];
+  private isProcessingDataChannelQueue: boolean;
 
   constructor(options: {
     isOutgoing: boolean,
@@ -389,7 +362,8 @@ export default class CallInstance extends CallInstanceBase<{
     this.joined = false;
     this.decryptQueue = [];
     this.decryptQueuePromise = Promise.resolve();
-    this.dataChannelSignalingMessagePromise = Promise.resolve();
+    this.dataChannelQueue = [];
+    this.isProcessingDataChannelQueue = false;
     this.videoElements = new Map();
     this.streamManager = new StreamManager();
 
@@ -428,7 +402,6 @@ export default class CallInstance extends CallInstanceBase<{
     return index;
   }
 
-  // The P2P engine owns the RTCPeerConnection — there is no LocalConferenceDescription.
   public get description(): any {
     return undefined;
   }
@@ -464,16 +437,7 @@ export default class CallInstance extends CallInstanceBase<{
       element.srcObject = stream;
     }
 
-    // Mirror ONLY our own self-view (`type === 'input'`), never the remote
-    // peer's video — same rule as callInstanceBase.tryAddTrack and every
-    // other client (iOS/tgcalls, FaceTime, …). The flip is a local "looking
-    // in a mirror" convenience; the wire carries un-mirrored frames, so the
-    // peer sees us as in real life. Mirroring their feed would invert any
-    // text they hold up. Rear-facing own camera (`facingMode === 'environment'`)
-    // stays un-mirrored — handled by shouldMirrorVideoTrack — and so does our
-    // screen, whatever its track says of itself. The element stays while its
-    // stream changes (the camera, then the screen, then the camera again), so
-    // it is mirrored for the stream it shows now.
+    // Mirrors only our own self-view, never the remote's (see callInstanceBase.tryAddTrack); our screen is not mirrored whatever its track says. The element stays while its stream changes, so it is mirrored for the stream it shows now.
     element.classList.toggle(
       'call-video-mirror',
       type === 'input' && stream !== streams.ownPresentation && shouldMirrorVideoTrack(stream.getVideoTracks()[0])
@@ -534,6 +498,10 @@ export default class CallInstance extends CallInstanceBase<{
     return this.getOwnTrackEnabled('presentation');
   }
 
+  public get screenCaptureStream(): MediaStream | undefined {
+    return this.isSharingScreen ? this.getStreams().ownPresentation : undefined;
+  }
+
   public get isMuted() {
     return !this.getOwnTrackEnabled('audio');
   }
@@ -566,8 +534,6 @@ export default class CallInstance extends CallInstanceBase<{
   public setPhoneCall(phoneCall: PhoneCall) {
     this.call = phoneCall;
 
-    // The placeholder of an outgoing call before phone.requestCall answers has
-    // a temporary id and no hash.
     const accessHash = (phoneCall as PhoneCall.phoneCall).access_hash;
     if(accessHash && accessHash !== '0') {
       this.inputPhoneCall = {_: 'inputPhoneCall', id: phoneCall.id, access_hash: accessHash};
@@ -594,9 +560,7 @@ export default class CallInstance extends CallInstanceBase<{
     const accept = () => acceptPromise ||= this.acceptCallInternal();
     const overrides = this.dispatchResultableEvent('acceptCallOverride', accept);
     if(overrides.length) {
-      // The override owns the transaction. AppImManager uses this to run both
-      // leave-current-call and the full accept RPC under one global call-switch
-      // reservation; falling through here would accept outside that lock.
+      // The override owns the transaction: AppImManager runs leave-current-call and the full accept RPC under one global call-switch reservation; falling through would accept outside that lock.
       await Promise.all(overrides);
       return;
     }
@@ -630,9 +594,7 @@ export default class CallInstance extends CallInstanceBase<{
         call.pFlags.video
       );
       if(this.isClosing && acceptedCall._ !== 'phoneCallEmpty' && acceptedCall._ !== 'phoneCallDiscarded') {
-        // The server accepted while a local hangup was already closing this
-        // instance. Compensate the exact echoed call instead of publishing a
-        // late accepted state that can overlap the next global transition.
+        // The server accepted while a local hangup was already closing this instance: compensate the echoed call instead of publishing a late accepted state that can overlap the next global transition.
         await this.managers.appCallsManager.discardCall(
           acceptedCall.id,
           0,
@@ -655,11 +617,7 @@ export default class CallInstance extends CallInstanceBase<{
   public async confirmCall() {
     if(this.isClosing) return;
 
-    // A redelivered phoneCallAccepted (getDifference, a second tab's copy of
-    // the update) must not run the exchange twice: the second
-    // phone.confirmCall fails on the server and that would drop a call that is
-    // already connecting. tdesktop bails the same way (`confirmAcceptedCall`:
-    // ExchangingKeys || _instance).
+    // A redelivered phoneCallAccepted (getDifference, a second tab's copy) must not run the exchange twice: the second phone.confirmCall fails and would drop a connecting call (tdesktop bails the same way).
     if(this.encryptionKey || this.joined || this.connectionState === CALL_STATE.EXCHANGING_KEYS) {
       this.log.warn('ignoring a repeated phoneCallAccepted', this.id);
       return;
@@ -759,7 +717,6 @@ export default class CallInstance extends CallInstanceBase<{
       }
     });
 
-    // clear the EXCHANGING_KEYS override → connectionState now follows the p2p engine
     this.overrideConnectionState();
 
     this.scheduleDecryptQueueProcessing();
@@ -767,14 +724,12 @@ export default class CallInstance extends CallInstanceBase<{
 
   public async sendCallSignalingData(data: P2PMessage) {
     const json = JSON.stringify(data);
-    // 13.0.0 (v3): gzip the JSON payload inside the encrypted packet.
     const gzipped = gzipCompress(new TextEncoder().encode(json));
     const {bytes} = await this.encryptor.encryptRawPacket(gzipped);
 
     this.log('sendCallSignalingData', this.id, json);
 
     if(this.sctp) {
-      // wrap the encrypted blob in an SCTP DATA packet (or an INIT during handshake)
       const packet = this.sctp.wrapPayload(ByteBuf.wrap(bytes));
       if(packet) {
         await this.sendSignalingRaw(packet);
@@ -799,7 +754,6 @@ export default class CallInstance extends CallInstanceBase<{
     });
   }
 
-  // Flush SCTP control packets (INIT/COOKIE/SACK/heartbeat) produced as a side effect.
   private async drainSctp() {
     if(!this.sctp) {
       return;
@@ -838,7 +792,6 @@ export default class CallInstance extends CallInstanceBase<{
           this.connectedAt = performance.now();
         }
 
-        // a live engine state supersedes the EXCHANGING_KEYS override
         this._connectionState = undefined;
 
         if(update.connectionState === 'failed' && previousConnectionState !== 'failed') {
@@ -988,10 +941,7 @@ export default class CallInstance extends CallInstanceBase<{
     }
   }
 
-  // phone.saveCallDebug with the native stats log, and the gzipped full log
-  // when the server asks for it (`false`) — what Telegram iOS does after every
-  // call that got connected (OngoingCallContext.swift stop). Detached: the
-  // upload must never hold up or fail a hang-up.
+  // phone.saveCallDebug with the native stats log, and the gzipped full log when the server asks for it (`false`), as Telegram iOS does after every connected call. Detached: the upload must never hold up or fail a hang-up.
   private uploadCallStats() {
     const report = this.callStatsReport;
     this.callStatsReport = undefined;
@@ -1034,7 +984,6 @@ export default class CallInstance extends CallInstanceBase<{
     this.decryptQueue.length = 0;
 
     for(const data of queue) {
-      // a v3 packet may be SCTP-wrapped and carry several encrypted payloads
       const incoming = ByteBuf.wrap(data);
       const bodies = this.sctp && isSctpPacket(incoming) ? this.sctp.receive(incoming) : [incoming];
 
@@ -1044,11 +993,7 @@ export default class CallInstance extends CallInstanceBase<{
           continue;
         }
 
-        // 13.0.0 (v3): the payload is gzipped (magic 1f 8b); older protocols send it raw.
-        // Inflate through the size-bounded streaming path: gunzipSync sizes its
-        // output by the trailer's ISIZE, so the peer could make a 1 MiB packet
-        // reserve gigabytes. tgcalls caps the inflated size the same way.
-        const payload = decryptedData[0] === 0x1F && decryptedData[1] === 0x8B ?
+        const payload = isGzip(decryptedData) ?
           gzipUncompress(decryptedData, false, P2P_SIGNALING_MAX_INFLATED_BYTES) as Uint8Array :
           decryptedData;
         const str = new TextDecoder().decode(payload);
@@ -1071,7 +1016,7 @@ export default class CallInstance extends CallInstanceBase<{
       }
     }
 
-    // SCTP receive() may have produced SACK/ACK packets that must go back to the peer
+    // Receiving SCTP data can generate control replies even when there is no signaling message to send.
     await this.drainSctp();
   }
 
@@ -1080,11 +1025,7 @@ export default class CallInstance extends CallInstanceBase<{
 
     // Packets wait here only until the key is derived (and while the previous
     // batch decrypts); the peer must not be able to grow that wait forever.
-    const overflow = this.decryptQueue.length - P2P_SIGNALING_MAX_QUEUED_PACKETS;
-    if(overflow > 0) {
-      this.decryptQueue.splice(0, overflow);
-      this.log.warn('dropping the oldest queued signaling packets', {overflow});
-    }
+    this.dropOldest(this.decryptQueue, P2P_SIGNALING_MAX_QUEUED_PACKETS, 'queued signaling packets');
 
     this.scheduleDecryptQueueProcessing();
   }
@@ -1101,11 +1042,6 @@ export default class CallInstance extends CallInstanceBase<{
       });
     });
   }
-
-  // ===== tgcalls v2 P2P engine =====
-  // Connection setup + signaling negotiation, folded in from the former
-  // p2P/p2pCall.ts module. The engine reads/writes `this.p2p`; signaling goes out
-  // through this.sendCallSignalingData and engine updates come back via this.onUpdate.
 
   private getStreams() {
     return this.p2p?.streams;
@@ -1184,6 +1120,7 @@ export default class CallInstance extends CallInstanceBase<{
       return;
     }
 
+    const {connection} = this.p2p;
     const sender = this.getSender('video');
     if(!sender) {
       this.log('switch camera skipped: missing sender');
@@ -1202,9 +1139,10 @@ export default class CallInstance extends CallInstanceBase<{
       }
 
       const oldStream = this.p2p.streams.ownVideo;
-      await sender.replaceTrack(newTrack);
+      await replaceTrackUntilClosed(connection, sender, newTrack);
       this.p2p.facingMode = nextFacingMode;
       this.p2p.streams.ownVideo = newStream;
+      this.releaseOnTrackEnded('video', newTrack);
       stopStream(oldStream, this.p2p.blackVideo);
       this.updateStreams();
       this.sendLocalMediaState();
@@ -1234,12 +1172,7 @@ export default class CallInstance extends CallInstanceBase<{
 
     const shouldEnable = value === undefined ? !track.enabled : value;
     if(streamType === 'audio' && this.hasLocalMicrophone(track)) {
-      // Mute keeps the microphone capturing and in the sender and only stops
-      // sending it — native tgcalls disables the outgoing channel and keeps
-      // the device running (v2/InstanceV2Impl.cpp setIsMuted). Re-opening the
-      // device on every unmute clipped the first syllables and restarted echo
-      // cancellation and gain control cold. A picker swap still in flight
-      // follows the same flag.
+      // Mute keeps the microphone capturing and in the sender and only stops sending it, as native tgcalls does: re-opening the device on every unmute clipped the first syllables and restarted echo cancellation and gain control cold. A picker swap in flight follows the same flag.
       if(shouldEnable === track.enabled) {
         return;
       }
@@ -1255,10 +1188,7 @@ export default class CallInstance extends CallInstanceBase<{
     }
 
     if(streamType === 'audio' && shouldEnable !== track.enabled) {
-      // Opening the microphone (the first time, or after the last one ended)
-      // and falling back to the placeholder change the capture itself: they
-      // supersede any picker transaction that acquired or installed a track
-      // from the previous capture state.
+      // Opening the microphone and falling back to the placeholder change the capture itself: they supersede any picker transaction that acquired or installed a track from the previous capture state.
       this.beginMediaDeviceChange('audio');
     }
 
@@ -1301,12 +1231,15 @@ export default class CallInstance extends CallInstanceBase<{
             this.setLocalVideoTransceiver(streamType, transceiver);
             shouldRenegotiate = true;
           } else {
-            await sender!.replaceTrack(newTrack);
+            // The audio's sender as it is now, and again once the track is on it: the caller's offer may move the placeholder onto the shared section meanwhile (bindLocalAudioToSharedRemoteOffer).
+            let target = streamType === 'audio' ? this.getSender('audio') : sender;
+            await replaceTrackUntilClosed(initialState.connection, target!, newTrack);
+            while(streamType === 'audio' && this.p2p === initialState && this.getSender('audio') !== target) {
+              target = this.getSender('audio');
+              await replaceTrackUntilClosed(initialState.connection, target, newTrack);
+            }
           }
-          // stopPhoneCall clears `this.p2p` and only stops streams already
-          // registered in its state. If hangup wins while replaceTrack is
-          // pending, this newly-acquired stream is otherwise orphaned and can
-          // keep the microphone/camera/screen capture indicator alive.
+          // stopPhoneCall stops only streams already registered: if hangup wins while replaceTrack is pending, this stream would be orphaned and keep the capture indicator alive.
           if(this.p2p !== initialState || this.isClosing) {
             throw new Error(`Could not enable ${streamType}: call closed during sender replacement`);
           }
@@ -1329,19 +1262,14 @@ export default class CallInstance extends CallInstanceBase<{
                 throw new Error(`Could not enable ${streamType}: call closed during exclusive media update`);
               }
             } catch(err) {
-              // End the new capture before attempting an async sender rollback.
-              // Even a stuck/rejected rollback can no longer leave camera and
-              // screen capture live at the same time.
+              // End the new capture before the async sender rollback, so even a stuck rollback cannot leave camera and screen capture live together.
               stopNewStream();
 
-              // The newly-enabled sender is already live at this point, while
-              // the opposite sender rejected its fallback. Restore our exact
-              // previous stream/direction as well as stopping capture, so the
-              // engine state cannot retain a half-committed exclusive stream.
+              // The newly-enabled sender is live while the opposite one rejected its fallback: restore the previous stream/direction too, so the engine state keeps no half-committed exclusive stream.
               if(this.p2p === initialState) {
                 if(enabledSender) {
                   try {
-                    await enabledSender.replaceTrack(track);
+                    await replaceTrackUntilClosed(initialState.connection, enabledSender, track);
                   } catch(rollbackError) {
                     this.log('exclusive stream rollback failed', {
                       streamType,
@@ -1371,8 +1299,7 @@ export default class CallInstance extends CallInstanceBase<{
         }
       } else if(!shouldEnable && track.enabled) {
         if(streamType === 'audio') {
-          // Fail closed before waiting for sender.replaceTrack. Include a
-          // device replacement already handed to the sender but not committed.
+          // Fail closed before waiting for replaceTrack; include a replacement already handed to the sender but not committed.
           track.enabled = false;
           this.pendingInputAudioTracks.forEach((pendingTrack) => {
             pendingTrack.enabled = false;
@@ -1389,13 +1316,17 @@ export default class CallInstance extends CallInstanceBase<{
         }
 
         try {
-          await sender.replaceTrack(fallbackTrack);
+          await replaceTrackUntilClosed(initialState.connection, sender, fallbackTrack);
         } catch(err) {
-          this.log('toggle failed replacing stream with fallback', {
-            error: err instanceof Error ? err.message : String(err),
-            streamType
-          });
-          throw err;
+          // * a sender whose section the other side's answer rejected is stopped: it sends nothing and takes no
+          // * track any more, so the capture ends all the same (turning it on again makes a new transceiver)
+          if(this.getTransceiver(streamType)?.currentDirection !== 'stopped') {
+            this.log('toggle failed replacing stream with fallback', {
+              error: err instanceof Error ? err.message : String(err),
+              streamType
+            });
+            throw err;
+          }
         }
 
         stopStream(stream, fallback);
@@ -1439,27 +1370,23 @@ export default class CallInstance extends CallInstanceBase<{
     return !!track && track !== getStreamTrack(this.p2p?.silence) && track.readyState !== 'ended';
   }
 
-  // A capture the browser ends on its own (device unplugged, permission
-  // revoked, sharing stopped from the browser's own UI) is turned off the
-  // regular way.
+  // A capture the browser ends on its own (device unplugged, permission revoked, sharing stopped from the browser's UI) is turned off the regular way; a camera's end waits for a camera swap in flight (shared queue) and turns nothing off once the swap has put another camera in its place.
   private releaseOnTrackEnded(streamType: StreamType, track: MediaStreamTrack) {
     track.onended = () => {
-      void this.toggleStream(streamType, false).catch((err) => {
+      const release = streamType === 'video' ?
+        this.serializeMediaDeviceChange('video', async() => {
+          if(getStreamTrack(this.getOwnStream('video')) === track) {
+            await this.toggleStream('video', false);
+          }
+        }) :
+        this.toggleStream(streamType, false);
+      void release.catch((err) => {
         this.log('track-ended toggle failed', {streamType, error: err});
       });
     };
   }
 
-  // Sender settings that SDP cannot carry, re-applied after each local
-  // description in case a sender was only just negotiated:
-  // * shared screens keep their resolution and give up frame rate under
-  //   congestion, so text stays legible — native sets MAINTAIN_RESOLUTION on
-  //   its screencast channel (v2/InstanceV2Impl.cpp OutgoingVideoChannel), and
-  //   the group-call presentation connection does the same;
-  // * the microphone is capped at native's 32 kbit/s Opus maximum
-  //   (v2/InstanceV2Impl.cpp `32 * 1024`): with transport-cc on the audio
-  //   m-line and no maxaveragebitrate, Chrome lets the bandwidth allocation
-  //   push Opus towards 510 kbit/s, taking the room video needs.
+  // Sender settings SDP cannot carry, re-applied after each local description: shared screens keep resolution and give up frame rate under congestion (native MAINTAIN_RESOLUTION), and the microphone is capped at native's 32 kbit/s Opus maximum (with transport-cc and no maxaveragebitrate Chrome pushes Opus towards 510 kbit/s, taking the room video needs).
   private async applySenderParameters() {
     const senders = this.p2p?.senders;
     const presentation = senders?.presentation;
@@ -1467,8 +1394,11 @@ export default class CallInstance extends CallInstanceBase<{
       presentation?.track?.enabled && updateSenderParameters(presentation, preferScreencastResolution),
       updateSenderParameters(senders?.audio?.track ? senders.audio : undefined, (parameters) => {
         const encoding = parameters.encodings?.[0];
-        if(!encoding || encoding.maxBitrate === P2P_AUDIO_MAX_BITRATE) return false;
-        encoding.maxBitrate = P2P_AUDIO_MAX_BITRATE;
+        // With Opus DRED, what the browser encodes is encoded again and only
+        // that is sent: its own encoder gets the room to lose next to nothing.
+        const maxBitrate = this.p2p?.opusDred?.send ? DRED_SOURCE_BITRATE : P2P_AUDIO_MAX_BITRATE;
+        if(!encoding || encoding.maxBitrate === maxBitrate) return false;
+        encoding.maxBitrate = maxBitrate;
         return true;
       })
     ].map((promise) => Promise.resolve(promise).catch((err) => {
@@ -1482,13 +1412,13 @@ export default class CallInstance extends CallInstanceBase<{
     isP2p: boolean
   ) {
     const {isOutgoing} = this;
-    const conn = new RTCPeerConnection({
+    const conn = settleOnClose(new RTCPeerConnection({
       iceServers: buildIceServers(connections, isP2p),
       iceTransportPolicy: isP2p ? 'all' : 'relay',
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
       iceCandidatePoolSize: ICE_CANDIDATE_POOL_SIZE
-    });
+    }));
 
     const audioContext = new AudioContext();
     const silentStream = silence(audioContext);
@@ -1504,6 +1434,13 @@ export default class CallInstance extends CallInstanceBase<{
       direction: 'sendrecv',
       streams: [silentStream]
     });
+
+    // Opus DRED, unless the call's parameters say `audio_dred` false: its
+    // transforms go on before the first frame, which a transform set later
+    // lets by.
+    const opusDred = OpusDredCall.forP2PCall({audioDred: this.getCustomParam('audio_dred'), fec: true, log: this.log});
+    opusDred?.attachSend(audioTransceiver.sender);
+    opusDred?.attachReceive(audioTransceiver.receiver);
 
     const dataChannel = isOutgoing ? conn.createDataChannel('data', {
       id: DATA_CHANNEL_ID
@@ -1557,7 +1494,8 @@ export default class CallInstance extends CallInstanceBase<{
       },
       exchangeId: Math.floor(Math.random() * 0xFFFFFFFF),
       recovery: this.createP2pRecovery(conn),
-      stats: this.createP2pStats(conn)
+      stats: this.createP2pStats(conn),
+      opusDred
     };
 
     this.p2p.recovery.start();
@@ -1569,10 +1507,7 @@ export default class CallInstance extends CallInstanceBase<{
       this.sendLocalMediaState();
     });
 
-    // This element can be created while the constructor is still applying a
-    // saved sink. Queue behind that transaction and read the committed id only
-    // then, so a failed/stale saved id cannot leak into the P2P endpoint and a
-    // successful one is not missed by the creation race.
+    // Can be created while the constructor still applies a saved sink: queue behind that transaction and read the committed id only then, so a stale saved id cannot leak into the P2P endpoint.
     this.applyCurrentOutputDeviceToElement(this.p2p.audio);
 
     conn.onicecandidate = (event) => {
@@ -1630,10 +1565,9 @@ export default class CallInstance extends CallInstanceBase<{
         if(event.transceiver !== this.p2p.transceivers.audio) {
           this.p2p.transceivers.remoteAudio = event.transceiver;
         }
+        this.p2p.opusDred?.attachReceive(event.receiver);
         this.p2p.audio.muted = false;
         this.p2p.audio.setAttribute('playsinline', 'true');
-        // Same playback as a group call's remote audio: play now, again when
-        // the track resumes, and on the next gesture if autoplay refused.
         this.playRemoteAudio(this.p2p.audio, stream, event.track);
         this.p2p.streams.audio = stream;
       } else if(
@@ -1673,10 +1607,10 @@ export default class CallInstance extends CallInstanceBase<{
       this.attachDataChannel(dataChannel);
     }
 
-    await this.toggleStream('audio', true);
+    await this.startOwnStreamOnJoin('audio');
 
     if(shouldStartVideo) {
-      await this.toggleStream('video', true);
+      await this.startOwnStreamOnJoin('video');
     }
 
     if(this.p2p) {
@@ -1685,6 +1619,20 @@ export default class CallInstance extends CallInstanceBase<{
 
     if(isOutgoing) {
       await this.sendOffer();
+    }
+  }
+
+  // A device that cannot be opened leaves its stream off, never the call: the call's buttons turn it on again and say what failed.
+  private async startOwnStreamOnJoin(streamType: 'audio' | 'video') {
+    const p2p = this.p2p;
+    try {
+      await this.toggleStream(streamType, true);
+    } catch(err) {
+      if(this.p2p !== p2p || this.isClosing) {
+        throw err;
+      }
+
+      this.log.warn(`the call goes on without its ${streamType}`, err);
     }
   }
 
@@ -1732,6 +1680,7 @@ export default class CallInstance extends CallInstanceBase<{
     return new P2PCallStats({
       getStats: () => connection.getStats(),
       hasVideo: () => this.isSharingVideo,
+      onReport: (report) => this.p2p?.opusDred?.update(getP2PDredSendUpdate(report, this.isSharingVideo)),
       onSignalBars: (bars) => {
         // A reading taken while reconnecting is the broken path's: it would be
         // shown the moment the call reads connected again.
@@ -1746,11 +1695,7 @@ export default class CallInstance extends CallInstanceBase<{
     });
   }
 
-  // One ICE restart for the recovery: the new local credentials go out in a
-  // new InitialSetup (sendLocalSetup sends one whenever the ufrag changes)
-  // followed by an offer. A tweb peer answers the offer; a native V2 peer takes
-  // the credentials straight from the InitialSetup (SetRemoteIceParameters) and
-  // answers the offer with unchanged ones of its own.
+  // One ICE restart: the new local credentials go out in a new InitialSetup followed by an offer. A tweb peer answers the offer; a native V2 peer takes the credentials from the InitialSetup (SetRemoteIceParameters) and answers with unchanged ones of its own.
   private restartP2pIce(connection: RTCPeerConnection, trigger: P2PRecoveryTrigger): boolean {
     const p2p = this.p2p;
     if(!p2p || p2p.connection !== connection || this.isClosing || connection.signalingState === 'closed') {
@@ -1790,13 +1735,14 @@ export default class CallInstance extends CallInstanceBase<{
   private stopPhoneCall() {
     if(!this.p2p) return;
 
-    // The engine fakes of older tests carry none of these.
     this.p2p.recovery?.stop();
     this.p2p.stopWatchingBattery?.();
     if(this.p2p.stats) {
       this.p2p.stats.stop();
       this.callStatsReport = this.p2p.stats.getReport();
     }
+
+    void this.p2p.opusDred?.destroy();
 
     stopStream(this.p2p.streams.ownVideo);
     stopStream(this.p2p.streams.ownPresentation);
@@ -1843,33 +1789,62 @@ export default class CallInstance extends CallInstanceBase<{
         return;
       }
 
-      let message: P2PMessage;
-      try {
-        message = JSON.parse(event.data);
-      } catch(err) {
-        this.log('data channel message parse failed', {
-          dataLength: event.data.length,
-          dataType: typeof event.data,
-          error: err instanceof Error ? err.message : String(err)
-        });
-        return;
-      }
-
-      this.enqueueDataChannelSignalingMessage(message).catch((err) => {
-        this.log('data channel signaling message failed', {
-          error: err instanceof Error ? err.message : String(err),
-          messageType: message['@type']
-        });
-      });
+      this.enqueueDataChannelSignalingMessage(event.data);
     };
   }
 
-  private enqueueDataChannelSignalingMessage(message: P2PMessage) {
-    this.dataChannelSignalingMessagePromise = this.dataChannelSignalingMessagePromise
-    .catch(() => {})
-    .then(() => this.processSignalingMessage(message));
+  private enqueueDataChannelSignalingMessage(data: string) {
+    // * no signaling message that comes through the server may be longer
+    if(data.length > P2P_SIGNALING_MAX_INFLATED_BYTES) {
+      this.log.warn('dropping a data channel message that is too long', {dataLength: data.length});
+      return;
+    }
 
-    return this.dataChannelSignalingMessagePromise;
+    // Messages wait while an earlier one is processed (a negotiation takes a while to apply): the peer must not be able to grow that wait nor have it all processed in one go. Only MediaState travels here between honest clients, and a newer one stands for the older.
+    this.dataChannelQueue.push(data);
+    this.dropOldest(this.dataChannelQueue, P2P_SIGNALING_MAX_QUEUED_PACKETS, 'queued data channel messages');
+    if(!this.isProcessingDataChannelQueue) {
+      void this.processDataChannelQueue();
+    }
+  }
+
+  private async processDataChannelQueue() {
+    this.isProcessingDataChannelQueue = true;
+    try {
+      while(this.dataChannelQueue.length) {
+        const data = this.dataChannelQueue.shift();
+        let message: P2PMessage;
+        try {
+          message = JSON.parse(data);
+        } catch(err) {
+          this.log('data channel message parse failed', {
+            dataLength: data.length,
+            error: err instanceof Error ? err.message : String(err)
+          });
+          continue;
+        }
+
+        try {
+          await this.processSignalingMessage(message);
+        } catch(err) {
+          this.log('data channel signaling message failed', {
+            error: err instanceof Error ? err.message : String(err),
+            messageType: message?.['@type']
+          });
+        }
+      }
+    } finally {
+      this.isProcessingDataChannelQueue = false;
+    }
+  }
+
+  // * a queue the peer fills: past `max` the oldest entries go, so neither the wait nor what is kept grows with it
+  private dropOldest<T>(queue: T[], max: number, what: string) {
+    const overflow = queue.length - max;
+    if(overflow > 0) {
+      queue.splice(0, overflow);
+      this.log.warn(`dropping the oldest ${what}`, {overflow});
+    }
   }
 
   private sendLocalMediaState() {
@@ -1945,11 +1920,7 @@ export default class CallInstance extends CallInstanceBase<{
     }, 'sending local P2P negotiation failed');
   }
 
-  // A new local offer replaces one still waiting for its answer (an ICE
-  // restart over an unanswered offer, say), or glare rolls ours back. Should
-  // that answer still come, it answers a description that is gone — and with
-  // another exchange pending it would be taken for an offer. It is ignored;
-  // the candidates the peer tags with it are judged by their ufrag alone.
+  // A new local offer replaces one still waiting for its answer, or glare rolls ours back; should that answer still come it answers a description that is gone and is ignored (its candidates are judged by ufrag alone).
   private supersedePendingLocalExchange(exchangeId?: string) {
     const previous = this.p2p?.pendingLocalExchangeId;
     if(previous && previous !== exchangeId) {
@@ -2019,6 +1990,9 @@ export default class CallInstance extends CallInstanceBase<{
     } finally {
       if(this.p2p) {
         this.p2p.isMakingOffer = false;
+        if(IS_FIREFOX && connection.signalingState !== 'have-local-offer') {
+          void this.commitPendingIceCandidates();
+        }
       }
     }
   }
@@ -2149,11 +2123,7 @@ export default class CallInstance extends CallInstanceBase<{
         void this.applySenderParameters();
 
         if(this.shouldSendLocalOfferAfterRemoteAnswer()) {
-          // The callee of a video call starts its camera before the caller's
-          // offer arrives (joinPhoneCall), on a transceiver that offer has no
-          // section for: the answer cannot carry it, and re-announcing the
-          // answer's contents would leave the caller without our video. Only
-          // a fresh offer adds its m-line.
+          // The callee of a video call starts its camera before the caller's offer arrives, on a transceiver that offer has no section for: re-announcing the answer's contents would leave the caller without our video, so only a fresh offer adds its m-line.
           const shouldOffer = this.hasUnnegotiatedLocalMedia();
           this.log('send local media offer after remote answer', {
             exchangeId: pendingRemoteNegotiation.exchangeId,
@@ -2182,10 +2152,7 @@ export default class CallInstance extends CallInstanceBase<{
         }
         if(this.p2p.pendingRemoteNegotiation) {
           void this.applyRemoteNegotiation().catch((err) => {
-            // The caller awaits the negotiation that was current on entry, but
-            // a queued offer is promoted from this finally block and otherwise
-            // has no observer. A failed remote description leaves this peer
-            // connection unusable, so close the exact P2P call after logging.
+            // A queued offer promoted from this finally block has no observer: a failed remote description leaves the peer connection unusable, so close the P2P call after logging.
             this.log.error('queued remote negotiation failed', err);
             void this.hangUp('phoneCallDiscardReasonDisconnect').catch((hangUpError) => {
               this.log.error('hang up after queued remote negotiation failed', hangUpError);
@@ -2235,6 +2202,7 @@ export default class CallInstance extends CallInstanceBase<{
       this.p2p.transceivers.audio.direction = 'sendrecv';
     } else if(hasRemoteAudio && !this.setRemoteTransceiverDirection('remoteAudio', 'audio', 'recvonly')) {
       this.p2p.transceivers.remoteAudio = this.p2p.connection.addTransceiver('audio', {direction: 'recvonly'});
+      this.p2p.opusDred?.attachReceive(this.p2p.transceivers.remoteAudio.receiver);
     }
     if(hasRemoteVideo >= 1 && !this.setRemoteTransceiverDirection('remoteVideo', 'video', 'recvonly')) {
       this.p2p.transceivers.remoteVideo = this.p2p.connection.addTransceiver('video', {direction: 'recvonly'});
@@ -2307,8 +2275,6 @@ export default class CallInstance extends CallInstanceBase<{
     this.updateStreams();
   }
 
-  // A camera or screen being sent on a transceiver no description has given a
-  // mid yet.
   private hasUnnegotiatedLocalMedia() {
     if(!this.p2p) {
       return false;
@@ -2324,7 +2290,10 @@ export default class CallInstance extends CallInstanceBase<{
       return false;
     }
 
+    // The silent placeholder of a call that began without a microphone is announced as well: the microphone opened
+    // later takes its place on the same sender (startOwnStreamOnJoin), so the peer has to know that sender already.
     return Boolean(this.hasLocalMicrophone() ||
+      this.p2p.senders.audio?.track?.readyState === 'live' ||
       getStreamTrack(this.p2p.streams.ownVideo)?.enabled ||
       getStreamTrack(this.p2p.streams.ownPresentation)?.enabled);
   }
@@ -2334,9 +2303,9 @@ export default class CallInstance extends CallInstanceBase<{
       return;
     }
 
-    // Muted or not: mute only disables the track, it stays the call's audio.
+    // Muted or not the track stays the call's audio, and so does the silent placeholder (the microphone opened later replaces it on this sender: startOwnStreamOnJoin).
     const audioTrack = this.p2p.senders.audio.track;
-    if(!this.hasLocalMicrophone(audioTrack)) {
+    if(!audioTrack || audioTrack.readyState === 'ended') {
       return;
     }
 
@@ -2348,11 +2317,13 @@ export default class CallInstance extends CallInstanceBase<{
       return;
     }
 
-    await transceiver.sender.replaceTrack(audioTrack);
+    // The audio is the shared section's before its track is handed over: a microphone that finishes opening meanwhile goes onto this sender after this track (a sender's replacements run in order).
     transceiver.direction = 'sendrecv';
     this.p2p.transceivers.audio = transceiver;
     this.p2p.senders.audio = transceiver.sender;
     this.p2p.transceivers.remoteAudio = undefined;
+    this.p2p.opusDred?.attachSend(transceiver.sender);
+    await replaceTrackUntilClosed(this.p2p.connection, transceiver.sender, audioTrack);
     this.log('bound local audio to shared remote offer transceiver', {
       mid: transceiver.mid,
       track: summarizeTrack(audioTrack),
@@ -2382,15 +2353,29 @@ export default class CallInstance extends CallInstanceBase<{
       this.p2p.connection.localDescription.sdp : undefined;
     const sharedAudioDirection: RTCRtpTransceiverDirection | undefined = shouldUseSharedAudioSection ?
       'sendrecv' : undefined;
+    const localOfferSections = isAnswer ? this.getLocalOfferSections() : undefined;
+    // A video stream's own codecs, not the first stream's: a sender numbers its sections its own way (Firefox those
+    // it adds). An answer keeps those our offer had in the stream's section, and rejects a section left with none.
+    const withOwnCodecs = (entry: SsrcEntry, content: P2PMediaContent | undefined): SsrcEntry => {
+      if(content?.type !== 'video') {
+        return entry;
+      }
+
+      const offered = localOfferSections?.find((section) => section.mid === entry.mid);
+      const payloadTypes = filterRemoteVideoPayloadTypes(content, {
+        allowed: offered && parsePayloadTypes(offered)
+      })?.map(payloadTypeToConference);
+      return (payloadTypes || isAnswer) ? {...entry, payloadTypes: payloadTypes || []} : entry;
+    };
     const entries: SsrcEntry[] = isAnswer ?
-      this.buildAnswerSsrcs(contents, mids) :
+      this.buildAnswerSsrcs(contents, mids).map((entry, index) => withOwnCodecs(entry, contents[index])) :
       [
         {
           ...buildSsrc(audioContent, remoteAudioMid, false),
           direction: sharedAudioDirection
         },
-        buildSsrc(mainVideoContent, remoteVideoMid, true),
-        buildSsrc(presentationContent, remotePresentationMid, true, true)
+        withOwnCodecs(buildSsrc(mainVideoContent, remoteVideoMid, true), mainVideoContent),
+        withOwnCodecs(buildSsrc(presentationContent, remotePresentationMid, true, true), presentationContent)
       ];
     if(!isAnswer && this.shouldAddLocalAudioOfferSection(entries, mids)) {
       entries.push({
@@ -2405,11 +2390,10 @@ export default class CallInstance extends CallInstanceBase<{
       mids,
       isAnswer,
       entries,
-      audioPayloadTypes: audioContent?.payloadTypes?.map(payloadTypeToConference) ||
+      audioPayloadTypes: filterRemoteAudioPayloadTypes(audioContent)?.map(payloadTypeToConference) ||
         localMediaParameters.audioPayloadTypes,
       audioExtensions: audioContent?.rtpExtensions || localMediaParameters.audioExtensions,
-      // Every video codec both ends can use, H.264 ahead of VP8; an answer can
-      // only hold what our offer had.
+      // Every video codec both ends can use, H.264 ahead of VP8; an answer can only hold what our offer had.
       videoPayloadTypes: filterRemoteVideoPayloadTypes(videoPayloadSource, {
         allowed: isAnswer && localOfferSdp ? localMediaParameters.videoPayloadTypes : undefined
       })?.map(payloadTypeToConference) || localMediaParameters.videoPayloadTypes,
@@ -2417,20 +2401,16 @@ export default class CallInstance extends CallInstanceBase<{
       sectionOrder: isAnswer ? this.getLocalOfferSections() : this.getEstablishedSections(),
       bundleMids: isAnswer && localOfferSdp ? parseBundleMids(localOfferSdp) : undefined,
       shouldKeepRemoteReceiveSection: (section) => this.shouldKeepRemoteReceiveSection(section),
-      getEstablishedRemoteSources: isAnswer ? this.getEstablishedRemoteSources() : undefined
+      ...(isAnswer ? this.getEstablishedRemoteSections() : {}),
+      getSectionPayloadTypes: toSectionPayloadTypes
     });
   }
 
-  // The peer's outgoing sources per mid, from the remote description in force:
-  // what our next remote answer has to keep describing (see SDPBuilder.addP2p).
-  private getEstablishedRemoteSources() {
+  private getEstablishedRemoteSections() {
     const sdp = this.p2p?.connection.remoteDescription?.sdp;
     const sources = new Map<string, string[]>();
-    if(!sdp) {
-      return (): string[] | undefined => undefined;
-    }
-
-    parseSdpSections(sdp).forEach((section) => {
+    const payloadTypes = new Map<string, PayloadType[]>();
+    (sdp ? parseSdpSections(sdp) : []).forEach((section) => {
       const direction = getSdpDirection(section);
       if(!section.mid || getSdpPort(section) === 0 || (direction !== 'sendrecv' && direction !== 'sendonly')) {
         return;
@@ -2440,9 +2420,17 @@ export default class CallInstance extends CallInstanceBase<{
       if(lines.length) {
         sources.set(section.mid, lines);
       }
+
+      const codecs = parsePayloadTypes(section).map(payloadTypeToConference);
+      if(codecs.length) {
+        payloadTypes.set(section.mid, codecs);
+      }
     });
 
-    return (mid: string) => sources.get(mid);
+    return {
+      getEstablishedRemoteSources: (mid: string) => sources.get(mid),
+      getEstablishedRemotePayloadTypes: (mid: string) => payloadTypes.get(mid)
+    };
   }
 
   private getLocalOfferSections() {
@@ -2596,6 +2584,12 @@ export default class CallInstance extends CallInstanceBase<{
         break;
       }
       case 'Candidates': {
+        // Peer-controlled JSON: only the fields the engine reads are kept, each of a checked type and length - a queued candidate whose negotiation never comes stays for the rest of the call.
+        if(!isSdpSafeCandidates(message)) {
+          this.log.error('Candidates has invalid fields — dropping');
+          break;
+        }
+
         this.log('received ICE candidates', {
           exchangeId: message.exchangeId,
           ufrag: message.ufrag,
@@ -2606,36 +2600,28 @@ export default class CallInstance extends CallInstanceBase<{
         const appliedExchanges = this.p2p.appliedRemoteExchangeIds.size;
         this.p2p.pendingCandidates.push(...message.candidates.map((candidate): PendingCandidate => {
           return {
-            ...candidate,
-            exchangeId: message.exchangeId,
-            ufrag: message.ufrag || candidate.usernameFragment,
+            sdpString: candidate.sdpString,
+            sdpMid: candidate.sdpMid ?? undefined,
+            sdpMLineIndex: candidate.sdpMLineIndex ?? undefined,
+            usernameFragment: candidate.usernameFragment ?? undefined,
+            exchangeId: message.exchangeId ?? undefined,
+            ufrag: message.ufrag || candidate.usernameFragment || undefined,
             appliedExchanges
           };
         }));
-
-        const overflow = this.p2p.pendingCandidates.length - P2P_MAX_PENDING_CANDIDATES;
-        if(overflow > 0) {
-          this.p2p.pendingCandidates.splice(0, overflow);
-          this.log.warn('dropping the oldest pending ICE candidates', {overflow});
-        }
+        this.dropOldest(this.p2p.pendingCandidates, P2P_MAX_PENDING_CANDIDATES, 'pending ICE candidates');
 
         await this.commitPendingIceCandidates();
         break;
       }
       case 'InitialSetup': {
-        // This is peer-controlled JSON, so the TypeScript shape proves nothing
-        // at runtime. Validate both the types and the values before keeping the
-        // setup: arrays/objects are especially dangerous because interpolation
-        // invokes toString(), which can turn an array element containing CR/LF
-        // into a second SDP line.
+        // Peer-controlled JSON: validate types and values before keeping it - interpolation calls toString(), so an array element with CR/LF would become a second SDP line.
         if(!isSdpSafeSetup(message)) {
           this.log.error('InitialSetup has invalid transport fields — dropping');
           break;
         }
 
-        // New credentials are the peer's ICE restart (its offer follows);
-        // the same ones again — native V2 re-sends its setup when ours
-        // changes — only replace an identical value.
+        // New credentials are the peer's ICE restart (its offer follows); the same ones again (native V2 re-sends its setup when ours changes) only replace an identical value.
         const previousSetup = this.p2p.remoteSetup;
         if(previousSetup && previousSetup.ufrag !== message.ufrag) {
           this.log('peer restarted ICE', {ufrag: message.ufrag, previousUfrag: previousSetup.ufrag});
@@ -2648,11 +2634,8 @@ export default class CallInstance extends CallInstanceBase<{
         break;
       }
       case 'NegotiateChannels': {
-        // Peer-controlled JSON again, and every field of it — codec names,
-        // fmtp, rtcp-fb, extmap URIs, ssrc groups and the ssrcs that double as
-        // mids — is interpolated into the SDP by SDPBuilder.addP2p. Rejected
-        // the way an unsafe InitialSetup is: dropped, never negotiated.
-        if(!isSdpSafeString(message.exchangeId) || !isSdpSafeContents(message.contents)) {
+        // Peer-controlled JSON whose every field is interpolated into the SDP by SDPBuilder.addP2p: rejected like an unsafe InitialSetup, never negotiated.
+        if(!isSdpSafeExchangeId(message.exchangeId) || !isSdpSafeContents(message.contents)) {
           this.log.error('NegotiateChannels has invalid media fields — dropping');
           break;
         }
@@ -2685,8 +2668,7 @@ export default class CallInstance extends CallInstanceBase<{
             return;
           }
 
-          // Glare: the caller wins, our offer is rolled back — and the answer
-          // the caller may still send to it, once it gets to it, is stale.
+          // Glare: the caller wins and our offer is rolled back; the answer the caller may still send to it is stale.
           this.supersedePendingLocalExchange(message.exchangeId);
           this.p2p.pendingLocalExchangeId = undefined;
         }
@@ -2726,6 +2708,25 @@ export default class CallInstance extends CallInstanceBase<{
     });
 
     this.p2p.pendingCandidates = queuedCandidates;
+    if(!candidatesToAdd.length) {
+      return;
+    }
+
+    // The queue's bound says nothing about these: they have left it and the next message brings as many again. The browser cannot give a candidate back, so past the limit the newest are refused; the count starts with the first one given, under the credentials in force then.
+    const {appliedRemoteUfrag} = this.p2p;
+    const now = performance.now();
+    let added = this.p2p.addedRemoteCandidates;
+    if(!added || (added.ufrag !== appliedRemoteUfrag && now - added.since >= P2P_REMOTE_CANDIDATES_PERIOD)) {
+      added = this.p2p.addedRemoteCandidates = {ufrag: appliedRemoteUfrag, count: 0, since: now};
+    }
+
+    const overflow = added.count + candidatesToAdd.length - P2P_MAX_REMOTE_CANDIDATES;
+    if(overflow > 0) {
+      candidatesToAdd.splice(candidatesToAdd.length - overflow);
+      this.log.warn('dropping ICE candidates over the limit', {overflow});
+    }
+
+    added.count += candidatesToAdd.length;
 
     await Promise.all(candidatesToAdd.map((candidate) => {
       return tryAddCandidate(this.log, connection, candidate);
@@ -2734,6 +2735,11 @@ export default class CallInstance extends CallInstanceBase<{
 
   private getCandidateCommitDecision(candidate: PendingCandidate): 'add' | 'queue' | 'drop' {
     if(!this.p2p?.connection.remoteDescription) {
+      return 'queue';
+    }
+
+    // Firefox loses a candidate given while its own offer waits for the answer (it never becomes a remote candidate and ICE fails until a restart): from the moment the offer is being made it waits for the answer.
+    if(IS_FIREFOX && (this.p2p.isMakingOffer || this.p2p.connection.signalingState === 'have-local-offer')) {
       return 'queue';
     }
 
@@ -2749,9 +2755,7 @@ export default class CallInstance extends CallInstanceBase<{
         return isCurrentUfrag ? 'add' : 'drop';
       }
 
-      // The peer's candidates for its answer to an offer we replaced: still
-      // its ICE session unless its credentials have moved on since. Ones that
-      // match the setup it sent last wait for the description carrying it.
+      // The peer's candidates for its answer to an offer we replaced are still its ICE session unless its credentials moved on; ones matching the setup it sent last wait for the description carrying it.
       if(this.p2p.supersededLocalExchangeIds?.has(candidateExchangeId)) {
         if(isCurrentUfrag) return 'add';
         return candidateUfrag && candidateUfrag === this.p2p.remoteSetup?.ufrag ? 'queue' : 'drop';
@@ -2769,9 +2773,7 @@ export default class CallInstance extends CallInstanceBase<{
         return 'drop';
       }
 
-      // Nothing has claimed this exchange, and a newer one has been applied
-      // since the candidate was queued: its negotiation was superseded (or
-      // never existed) and the candidate would otherwise wait forever.
+      // A newer exchange has been applied since the candidate was queued: its negotiation was superseded (or never existed) and the candidate would wait forever.
       if(this.p2p.appliedRemoteExchangeIds.size > candidate.appliedExchanges) {
         return 'drop';
       }

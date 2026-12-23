@@ -133,7 +133,6 @@ export default class TAnimator {
       }
     }
 
-    // Remove animations that are done
     let j = 0;
     while(j < done.length) {
       this.queue[done[j]].cbEnd && this.queue[done[j]].cbEnd(this.queue[done[j]].state);

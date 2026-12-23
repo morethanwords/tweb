@@ -15,17 +15,8 @@ import {MessageAction} from '@layer';
 
 export type CallBubbleAction = CallLogAction;
 
-/** iOS' `peopleAvatarSize` (ChatMessageCallBubbleContentNode.swift:102). */
 const PARTICIPANT_AVATAR_SIZE = 16;
 
-/**
- * Who to put on a conference bubble's participants row: the message's author
- * followed by the peers the action names, without repeats. iOS builds the same
- * list out of `message.author` + `otherParticipants`
- * (ChatMessageCallBubbleContentNode.swift:153-161); Android dedupes its own
- * into a set (ChatMessageCell.java:8907-8916), which is why this does too — the
- * count under the faces is the length of this list.
- */
 export function getConferenceCallParticipants(
   action: MessageAction.messageActionConferenceCall,
   fromId?: PeerId
@@ -38,14 +29,6 @@ export function getConferenceCallParticipants(
   return Array.from(new Set(peerIds.filter(Boolean)));
 }
 
-/**
- * Title of a 1-on-1 call bubble. Every official client says how the call ended
- * here rather than in the status line — tdesktop's `MediaCall::Text`
- * (data_media_types.cpp:1908) and Android's `getCallMessageText`
- * (ChatMessageCell.java:29525) agree down to the branches: an outgoing call
- * nobody picked up was cancelled, an incoming one was missed, and an incoming
- * one the other side hung up on was declined.
- */
 function getPhoneCallLangKey(
   action: MessageAction.messageActionPhoneCall,
   isOut: boolean
@@ -69,29 +52,11 @@ function getPhoneCallLangKey(
   return video ? 'CallMessageVideoIncoming' : 'CallMessageIncoming';
 }
 
-/**
- * The call-log bubble: what kind of call it was, a status line, and the call
- * icon down the right-hand side. tdesktop draws 1-on-1 and conference calls
- * with the very same media (HistoryView::Call, history_view_call.cpp) and so
- * does this — the conference variant differs only in its icon, in taking its
- * title from the call's state, in the people it was shared with, and in
- * carrying the invite message id the join click needs.
- *
- * The status line is the message's own time, plus the duration after a comma
- * when the call actually happened (`lng_call_duration_info` = "{time},
- * {duration}", iOS' `Notification_CallFormat`). It is printed here rather than
- * pulled from `MessageRender.setTime` because this bubble carries no message
- * info of its own — tdesktop says the same with `customInfoLayout() = true`
- * (history_view_call.h:39), which is also why there is no delivery status.
- */
 export default function wrapCallBubble(options: {
   action: CallBubbleAction,
   isOut: boolean,
-  /** Local mid of the message the bubble belongs to. */
   mid: number,
-  /** When the call happened — the status line leads with it. */
   date: number,
-  /** The message's author — the first face on a conference's participants row. */
   fromId?: PeerId,
   /** Without it the participants row is skipped: its avatars outlive the paint. */
   middleware?: Middleware,
@@ -128,9 +93,6 @@ export default function wrapCallBubble(options: {
 
   let isMissed: boolean;
   if(action._ === 'messageActionConferenceCall') {
-    // The title carries the whole state (invitation / ongoing / missed /
-    // declined), the status line adds who was on the call after the time, and
-    // the bubble as a whole is the join affordance.
     const state = getConferenceCallState(action);
     isMissed = state === 'missed';
     element.dataset.conferenceMsgId = '' + getServerMessageId(mid);
@@ -152,8 +114,6 @@ export default function wrapCallBubble(options: {
       count.append(i18n('Chat.CallMessage.GroupCallParticipantCount', [participants.length]));
 
       row.append(avatars.container, count);
-      // The faces continue the status line, so they are read off the same
-      // comma the duration would have used (ChatMessageCallBubbleContentNode.swift:247).
       status.append(',');
       subtitle.append(row);
     }

@@ -31,7 +31,6 @@ import type {Middleware} from '@helpers/middleware';
 import {getWidgetSource, whenWidgetRenderingEnabled} from '@lib/widgetSandbox/payload';
 
 const ANIMATION_GROUP: AnimationItemGroup = 'INLINE-HELPER';
-// const GRID_ITEMS = 5;
 
 export default class InlineHelper extends AutocompleteHelper {
   private scrollable: Scrollable;
@@ -56,16 +55,25 @@ export default class InlineHelper extends AutocompleteHelper {
         if(!target) return false; // can happen when there is only button
         if(this.chat.input.isEphemeralComposerMode()) return false;
         const {peerId, botId, queryId} = this.list.dataset;
-        return this.chat.input.getReadyToSend(() => {
+        const {input} = this.chat;
+        if(!input.handOffForQuickSend()) return false;
+        // * read after the hand-off, which moves the turn on: a dictation started while the send waits (its
+        // * confirmation, the schedule) owns the draft, and the send leaves it be
+        const dictationTurn = input.getDictationTurn();
+        return input.getReadyToSend(() => {
           const queryAndResultIds = generateQId(queryId, (target as HTMLElement).dataset.resultId);
           const sendingParams = this.chat.getMessageSendingParams();
-          this.chat.input.whenSendingConfirmed(() => {
+          input.whenSendingConfirmed(() => {
+            const clearDraft = !input.isDictationNewerThan(dictationTurn);
+            const clearsDraft = clearDraft && !sendingParams.ephemeral;
+            // * its clear comes back late, maybe after a dictation started in the field it emptied
+            if(clearsDraft) input.expectOwnDraftClears(1);
             this.managers.appInlineBotsManager.sendInlineResult(peerId.toPeerId(), botId, queryAndResultIds, {
               ...sendingParams,
-              clearDraft: true
+              clearDraft
             });
 
-            this.chat.input.onMessageSent(true, true);
+            input.onMessageSent(true, true, false, dictationTurn, !clearsDraft);
           });
         });
       }
@@ -151,14 +159,11 @@ export default class InlineHelper extends AutocompleteHelper {
       // * the widget previews of this set go with it: as the helper hides (another helper's suggestions in its place)
       // * or shows the next set — the helper's own middleware, which both clean
       const previews = this.getMiddleware();
-      // botResults.results.length = 3;
       for(const item of botResults.results) {
         const container = document.createElement('div');
         container.classList.add('inline-helper-result');
         container.dataset.resultId = item.id;
 
-        // a widget result is no tile: its title and description over the widget, run as a preview, as in the list — in
-        // a gallery too, a row of its own
         const widget = item.send_message._ === 'botInlineMessageWidget' ? item.send_message : undefined;
         const preview = isGallery || widget ? undefined : document.createElement('div');
         if(preview) {
@@ -204,11 +209,9 @@ export default class InlineHelper extends AutocompleteHelper {
           container.classList.add('grid-item');
         }
 
-        // the widget shows itself: no thumbnail stands for it
         if(widget) continue;
 
         if(item._ === 'botInlineResult') {
-          // (preview || container).style.backgroundColor = '#ff00ff';
           if(item.thumb && item.thumb.mime_type.indexOf('image/') === 0) {
             let mediaContainer: HTMLElement;
             if(preview) {
@@ -286,14 +289,7 @@ export default class InlineHelper extends AutocompleteHelper {
 
         list.classList.toggle('is-gallery', isGallery);
         list.classList.toggle('super-stickers', isGallery);
-        // as wide as its tiles; one with a widget's row is as wide as a list
         this.container.classList.toggle('is-gallery', isGallery && !hasWidgets);
-
-        /* if(isGallery) {
-          list.style.gridTemplateColumns = `repeat(${Math.min(botResults.results.length, 4)}, 1fr)`;
-        }
-
-        this.container.style.setProperty('width', isGallery ? `${Math.min(botResults.results.length, 4) * 25}%` : '', 'important'); */
 
         const parent = this.list.parentElement;
         parent.textContent = '';
@@ -372,7 +368,6 @@ export default class InlineHelper extends AutocompleteHelper {
       widgetKey: 'inline_' + key,
       data: getWidgetData(widget),
       context: {preview: true},
-      // * the results below the helper's few rows start as they come near what it shows, in a gallery too
       lazy: true,
       scrollable: this.scrollable
     }), div));

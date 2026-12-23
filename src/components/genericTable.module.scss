@@ -1,7 +1,6 @@
 @use "../scss/variables.scss" as *;
 @use "../scss/mixins.scss" as *;
 
-// The same shades wherever a table is shown — the composer, a page, a bubble ($message-shade-color)
 $table-shade-color: $message-shade-color;
 $table-border-color: color-mix(in srgb, var(--message-status-color) 32%, var(--message-background-color));
 
@@ -27,7 +26,6 @@ $table-border-color: color-mix(in srgb, var(--message-status-color) 32%, var(--m
   margin-inline: var(--padding-horizontal);
   border-radius: var(--table-border-radius, #{$border-radius});
   position: relative;
-  // keeps the border's z-index to the table
   isolation: isolate;
   overflow: hidden;
 
@@ -54,8 +52,6 @@ $table-border-color: color-mix(in srgb, var(--message-status-color) 32%, var(--m
 .genericHeaderCell {
   --padding-horizontal: 0;
   box-sizing: border-box;
-  // A table-cell `height` participates in row sizing as a minimum; keep an explicit
-  // min-height as well for non-table display modes and clearer component semantics.
   height: var(--table-cell-min-height, auto);
   min-height: var(--table-cell-min-height, 0);
   min-width: var(--table-cell-min-width, 0);

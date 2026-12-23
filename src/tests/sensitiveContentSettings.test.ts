@@ -24,7 +24,6 @@ describe('ignored restriction reasons, the Android way', () => {
   });
 
   test('the page follows the account switch from the start, with nothing lazy loaded', () => {
-    // * the store was imported before any state existed, as at startup
     setAppStateSilent({appConfig: {ignore_restriction_reasons: []}, accountContentSettings: {value: contentSettings(true), timestamp: 0}});
     expect(isSensitive(SENSITIVE)).toBe(false);
 
@@ -57,7 +56,6 @@ function makeManager(options: {
     appStateManager: {
       getState: () => Promise.resolve(state),
       pushToState: (key: string, value: any) => state[key] = value,
-      // * as the real one: answers from the cache and, when told to, asks again and caches what it is handed
       getSomethingCached: ({getValue, overwrite}: {getValue: () => Promise<AccountContentSettings>, overwrite?: boolean}) => {
         if(overwrite) getValue().then((value) => value !== undefined && (state.accountContentSettings = {value, timestamp: 0}));
         return state.accountContentSettings.value;
@@ -141,7 +139,6 @@ describe('AppPrivacyManager ignored restriction reasons', () => {
 
     manager.getContentSettings(true);
     manager.getContentSettings(true);
-    // * turned on on another device between the two: the later answer knows it, the earlier one comes last
     answers[1](contentSettings(true));
     await new Promise((resolve) => setTimeout(resolve, 0));
     answers[0](contentSettings(false));
@@ -158,7 +155,6 @@ describe('AppPrivacyManager ignored restriction reasons', () => {
     const {manager, state} = makeManager({
       sensitiveEnabled: false,
       appConfigReasons: [],
-      // * the refresh after the switch never answers: nothing repairs the cache behind the test's back
       getContentSettings: () => ++calls === 1 ? new Promise((resolve) => answerOld = resolve) : new Promise(() => {}),
       setContentSettings: () => new Promise((resolve) => accept = resolve)
     });
@@ -185,7 +181,6 @@ describe('AppPrivacyManager ignored restriction reasons', () => {
     await Promise.resolve();
     expect(isSensitive(SENSITIVE, manager.getIgnoredRestrictionReasons())).toBe(false);
 
-    // * the filter was turned back on from another device
     (manager as any).rootScope.dispatchEvent('app_config', {ignore_restriction_reasons: []});
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(isSensitive(SENSITIVE, manager.getIgnoredRestrictionReasons())).toBe(true);

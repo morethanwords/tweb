@@ -45,7 +45,6 @@ const IconsReverse = new Set<Icon>([
   'rightpanel'
 ]);
 
-/** The class that mirrors `icon` in a right-to-left layout, if it points along the line. */
 export function getIconMirrorClass(icon: Icon) {
   return IconsReverse.has(icon) ? 'icon-mirror' : undefined;
 }

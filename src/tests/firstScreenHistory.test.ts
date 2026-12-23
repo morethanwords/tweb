@@ -55,7 +55,6 @@ const video = (w: number, h: number, sticker?: boolean): MessageMedia.messageMed
   }
 });
 
-// * as the chat knows a widget before it runs: the bot's height, else (here) one it remembered for the message
 const getWidgetHeight = (message: Message.message, media: MessageMedia.messageMediaWidget) => media.height || (message.mid % 2 ? 300 : 50);
 
 describe('getBubbleHeightAtLeast', () => {
@@ -74,7 +73,24 @@ describe('getBubbleHeightAtLeast', () => {
     expect(getBubbleHeightAtLeast(message({
       text: quoted,
       entities: [{_: 'messageEntityBlockquote', pFlags: {collapsed: true}, offset, length: quoted.length - offset}]
-    }))).toBe(16 + 14); // * the intro, and a line for the quote
+    }))).toBe(16 + 14);
+  });
+
+  it('counts the line breaks of inline code, and nothing for what may not wrap between them', () => {
+    const text = 'intro\n' + 'a\n'.repeat(99) + 'a';
+    const offset = 'intro\n'.length;
+    const afterIntro = {offset, length: text.length - offset};
+    const code: MessageEntity = {_: 'messageEntityCode', ...afterIntro};
+    const collapsedQuote: MessageEntity = {_: 'messageEntityBlockquote', pFlags: {collapsed: true}, ...afterIntro};
+    expect(getBubbleHeightAtLeast(message({text}))).toBe(101 * 16);
+    expect(getBubbleHeightAtLeast(message({text, entities: [code]}))).toBe(101 * 16);
+    expect(getBubbleHeightAtLeast(message({
+      text: 'intro ' + 'a'.repeat(1000),
+      entities: [{_: 'messageEntityCode', offset: 'intro '.length, length: 1000}]
+    }))).toBe(16);
+    for(const entities of [[code, collapsedQuote], [collapsedQuote, code]]) {
+      expect(getBubbleHeightAtLeast(message({text, entities}))).toBe(16 + 14);
+    }
   });
 
   it('does not take the line breaks around a quote for empty lines', () => {
@@ -84,6 +100,20 @@ describe('getBubbleHeightAtLeast', () => {
       text,
       entities: [{_: 'messageEntityBlockquote', pFlags: {}, offset, length: 'quoted'.length}]
     }))).toBe(2 * 16 + 14);
+  });
+
+  it('goes over a run of line breaks the text goes on after once, not once for each break', () => {
+    const breaks = '\n'.repeat(50_000);
+    const text = 'a' + breaks + 'b';
+    const pre = (length: number): MessageEntity => ({_: 'messageEntityPre', offset: 0, length, language: ''});
+    const startedAt = performance.now();
+    const afterCode = getBubbleHeightAtLeast(message({text, entities: [pre(1)]}));
+    const inCode = getBubbleHeightAtLeast(message({text, entities: [pre(text.length)]}));
+    const plain = getBubbleHeightAtLeast(message({text}));
+    expect(performance.now() - startedAt).toBeLessThan(250);
+    expect(afterCode).toBe(14 + 16);
+    expect(inCode).toBe((breaks.length + 1) * 14);
+    expect(plain).toBe((breaks.length + 1) * 16);
   });
 
   it('counts a photo or a video no taller than a phone shows it', () => {
@@ -114,7 +144,6 @@ describe('getBubbleHeightAtLeast', () => {
     });
     expect(getBubbleHeightAtLeast(rich(paragraph('one'), {_: 'pageBlockDivider'}, details(false)))).toBe(2 * 16);
     expect(getBubbleHeightAtLeast(rich(details(true)))).toBe(11 * 16);
-    // * one in a list's item, and a collapsed quote
     expect(getBubbleHeightAtLeast(rich({
       _: 'pageBlockList',
       items: [{_: 'pageListItemBlocks', pFlags: {}, blocks: [paragraph('item'), details(false)]}]
@@ -125,13 +154,11 @@ describe('getBubbleHeightAtLeast', () => {
       text: text(Array.from({length: 10}, (_, index) => 'line ' + index).join('\n')),
       caption: {_: 'textEmpty'}
     }))).toBe(16);
-    // * a formula is laid out as one, not as its source is written
     const source = Array.from({length: 30}, (_, index) => 'x_' + index).join('\n');
     expect(getBubbleHeightAtLeast(rich({
       _: 'pageBlockParagraph',
       text: {_: 'textConcat', texts: [text('one '), {_: 'textBold', text: {_: 'textMath', source}}]}
     }, {_: 'pageBlockPreformatted', text: text(source), language: 'math'}))).toBe(16);
-    // * what is not counted: a table (its cells side by side), a cover, media and their captions
     const cell = (lines: number): PageTableCell => ({_: 'pageTableCell', pFlags: {}, text: text(Array.from({length: lines}, () => 'cell').join('\n')), rowspan: 2});
     expect(getBubbleHeightAtLeast(rich(paragraph('one'), {
       _: 'pageBlockTable',
@@ -172,7 +199,7 @@ describe('estimateBubbleHeight', () => {
   afterAll(() => getContext.mockRestore());
 
   it('wraps each paragraph at the width a line gets', () => {
-    expect(estimateBubbleHeight(message({text: 'a'.repeat(100)}), metrics)).toBe(2 * 21); // * 800 px in 400
+    expect(estimateBubbleHeight(message({text: 'a'.repeat(100)}), metrics)).toBe(2 * 21);
     expect(estimateBubbleHeight(message({text: 'a'.repeat(40) + '\n\n' + 'b'.repeat(51)}), metrics)).toBe(4 * 21);
   });
 
@@ -181,7 +208,7 @@ describe('estimateBubbleHeight', () => {
     expect(estimateBubbleHeight(message({
       text,
       entities: [{_: 'messageEntityBlockquote', pFlags: {}, offset: 11, length: 100}]
-    }), metrics)).toBe(21 + 2 * 21 * .8); // * 800 px of the quote at four fifths: 640 in 400
+    }), metrics)).toBe(21 + 2 * 21 * .8);
     expect(estimateBubbleHeight({
       ...message({text: 'a'}),
       reactions: {_: 'messageReactions', pFlags: {}, results: [{_: 'reactionCount', count: 1, reaction: {_: 'reactionEmoji', emoticon: '🔥'}}]}
@@ -197,7 +224,7 @@ describe('estimateBubbleHeight', () => {
 describe('countFirstScreen', () => {
   describe('at the end of the chat', () => {
     it('takes the newest messages until they surely fill the screen', () => {
-      const messages = Array.from({length: 10}, () => message({media: photo(720, 1280)})); // * 240 each
+      const messages = Array.from({length: 10}, () => message({media: photo(720, 1280)}));
       expect(countFirstScreen(messages, 0, 'end', 1000, 0, {})).toEqual({newest: 0, oldest: 4});
     });
 
@@ -213,7 +240,6 @@ describe('countFirstScreen', () => {
 
     it('counts the margin from the screen\'s top: a message taller than the screen covers part of it', () => {
       const messages = Array.from({length: 10}, () => message({text: 'short'}));
-      // * 300 px in a screen of 200: 100 px above the screen already
       expect(countFirstScreen(messages, 0, 'end', 200, 50, {}, () => 300)).toEqual({newest: 0, oldest: 0});
       expect(countFirstScreen(messages, 0, 'end', 200, 150, {}, () => 300)).toEqual({newest: 0, oldest: 1});
     });
@@ -221,13 +247,12 @@ describe('countFirstScreen', () => {
     it('counts an album once and never splits it', () => {
       const album = Array.from({length: 4}, () => message({media: photo(720, 1280), groupedId: '7'}));
       const messages = [message({media: photo(720, 1280)}), ...album, ...Array.from({length: 5}, () => message({media: photo(720, 1280)}))];
-      // * 240 + one album tile of 120: the album is in, whole, and one more post is needed after it
       expect(countFirstScreen(messages, 0, 'end', 500, 0, {})).toEqual({newest: 0, oldest: 5});
       expect(countFirstScreen(messages, 0, 'end', 300, 0, {})).toEqual({newest: 0, oldest: 4});
     });
 
     it('counts an album by the caption its bubble shows: none when more than one item has one', () => {
-      const caption = 'a\n'.repeat(20); // * 20 lines
+      const caption = 'a\n'.repeat(20);
       const album = (texts: string[]) => {
         const groupedId = 'album' + nextId;
         return texts.map((text) => message({text, media: photo(720, 1280), groupedId}));
@@ -239,14 +264,12 @@ describe('countFirstScreen', () => {
         return height;
       };
 
-      // * newest first, as the history comes
       countFirstScreen(album([caption, '', caption]).reverse(), 0, 'end', 1, 0, {}, getHeight);
       countFirstScreen(album(['', '', caption]).reverse(), 0, 'end', 1, 0, {}, getHeight);
       expect(heights).toEqual([120, 120 + 20 * 16]);
     });
   });
 
-  // * newest first, as the history comes; 100 px each by the heights given below
   const history = (length: number) => Array.from({length}, () => message({text: 'post'})).reverse();
   const getHeight = () => 100;
 
@@ -260,11 +283,8 @@ describe('countFirstScreen', () => {
     });
 
     it('fills the rest of the screen from the other side where one side ends with the chat', () => {
-      // * one newer message and the end of the chat: the scroll stops at the end, the message is below the middle, and
-      // * the older side fills what the message and the newer one leave of the screen
       expect(countFirstScreen(history(21), 1, {center: 400}, 800, 0, {bottom: true}, getHeight)).toEqual({newest: 0, oldest: 7});
       expect(countFirstScreen(history(21), 1, {center: 400}, 800, 0, {}, getHeight)).toEqual({newest: 0, oldest: 5});
-      // * the same at the start of the chat, the other way
       expect(countFirstScreen(history(21), 19, {center: 400}, 800, 0, {top: true}, getHeight)).toEqual({newest: 13, oldest: 20});
     });
 
@@ -274,16 +294,13 @@ describe('countFirstScreen', () => {
         return Array.from({length: 3}, () => message({media: photo(720, 1280), groupedId}));
       };
 
-      // * oldest first: two posts, an album, a post, the album of the message, two posts - each a bubble of 100 px
       const messages = [...history(2), ...album(), ...history(1), ...album(), ...history(2)].reverse();
-      // * the message is the middle item of the newer album: 150 px each way end inside the other album
       expect(countFirstScreen(messages, 3, {center: 150}, 300, 0, {}, getHeight)).toEqual({newest: 0, oldest: 8});
     });
   });
 
   describe('at a message with its top in place', () => {
     it('keeps the screen below it and what stands above it', () => {
-      // * the first unread message under bars of 50 px: one older message for them, the rest of the screen below
       expect(countFirstScreen(history(21), 10, {top: 50}, 800, 0, {}, getHeight)).toEqual({newest: 3, oldest: 11});
     });
 
@@ -292,7 +309,6 @@ describe('countFirstScreen', () => {
     });
 
     it('keeps nothing above a message that starts above the screen', () => {
-      // * the one a chat was left at, scrolled 50 px past its top: of a margin of 100 px, it covers half itself
       expect(countFirstScreen(history(21), 10, {top: -50}, 800, 0, {}, getHeight)).toEqual({newest: 2, oldest: 10});
       expect(countFirstScreen(history(21), 10, {top: -50}, 800, 100, {}, getHeight)).toEqual({newest: 1, oldest: 11});
     });
@@ -334,7 +350,6 @@ describe('keepRange', () => {
     const history = {history: [5, 4, 3, 2, 1], isEnd: {top: true, bottom: true, both: true}};
     expect(keepRange(history, 0, 2).isEnd).toEqual({top: false, bottom: true, both: false});
     expect(keepRange(history, 3, 4).isEnd).toEqual({top: true, bottom: false, both: false});
-    // * nothing newer than the first part: the newest kept is still the end
     expect(keepRange(history, 0, -1)).toEqual({history: [], isEnd: {top: false, bottom: true, both: false}});
   });
 });
@@ -350,7 +365,6 @@ describe('joinHistories', () => {
   });
 
   it('ends where the other part does on the side of an empty one', () => {
-    // * nothing newer is left to render: what was newer than the older part is not in the join, so it is no end
     const result = joinHistories(
       {history: [], isEnd: {top: false, bottom: true, both: false}},
       {history: [3, 2], isEnd: {top: true, bottom: false, both: false}}

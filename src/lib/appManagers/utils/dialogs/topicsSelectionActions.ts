@@ -12,26 +12,17 @@ export type TopicsSelectionActions = Partial<{
   delete: boolean
 }>;
 
-/** One selected topic, in the terms the decision below is made in */
 export type TopicSelectionState = {
   unread: boolean,
   muted: boolean,
   pinned: boolean,
   closed: boolean,
   hidden: boolean,
-  /** the General topic: the one that cannot be deleted, and is hidden instead */
   general: boolean,
-  /** whether we may pin, close or hide it (`dialogsStorage.canManageTopic`) */
   canManage: boolean,
   canDelete: boolean
 };
 
-/**
- * Which of the multi-topic actions a selection of topics can be offered, decided the way Android
- * decides it (`TopicsFragment.updateSelectedTopics`). A topic list is not a chat list: there is no
- * archive and no unread mark to put back, pinning is offered for one topic at a time, and closing
- * or hiding depends on what we may manage.
- */
 export default function getTopicsSelectionActions(topics: TopicSelectionState[]): TopicsSelectionActions {
   const actions: TopicsSelectionActions = {};
   const count = topics.length;
@@ -66,17 +57,13 @@ export default function getTopicsSelectionActions(topics: TopicSelectionState[])
     }
   }
 
-  // * a topic has no unread mark of its own, so this only ever reads what is unread
   if(unread) actions.read = true;
 
-  // * one muted topic is enough for the whole selection to be unmuted, the way Android puts it
   actions.mute = !muted;
 
-  // * pinning is a move to the top of the list, so it is offered for one topic at a time
   if(canPin === 1 && !canUnpin) actions.pin = true;
   else if(canUnpin === 1 && !canPin) actions.pin = false;
 
-  // * closing and reopening, on the other hand, are only offered when they are about all of them
   if(!closed && open) actions.close = true;
   else if(!open && closed) actions.close = false;
 

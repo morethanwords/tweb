@@ -11,6 +11,7 @@ import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import MemoryWriter from '@lib/files/memoryWriter';
 import FileStorage from '@lib/files/fileStorage';
 import pause from '@helpers/schedulers/pause';
+import noop from '@helpers/noop';
 import {HTTPHeaderNames} from '@lib/constants';
 
 
@@ -29,8 +30,13 @@ const cacheStorageDbConfig = {
   cachedAssets: {
     encryptable: false
   },
+  // * the wallpapers of the app's themes only: the lock screen draws one before there is a key
   cachedBackgrounds: {
     encryptable: false
+  },
+  // * the wallpapers of chats, which are the chat's as much as its media is
+  cachedChatBackgrounds: {
+    encryptable: true
   },
   cachedFiles: {
     encryptable: true
@@ -59,27 +65,20 @@ type MinimalBlockingIterateResponsesCallbackArgs = {
 
 export type CacheStorageDbName = keyof typeof cacheStorageDbConfig;
 
-// * An entry's name becomes the path of a request, and a URL reads meaning into a path: a dot segment
-// * (`..`, `%2e%2e`) climbs out of it, `\` splits it like `/`, a leading `//` makes it another site,
-// * `#` cuts it off, tabs and newlines are dropped, a lone surrogate turns into U+FFFD. A name holding
-// * text from outside (a web file's URL, set by a bot) would then read or overwrite another file's
-// * entry - of any account, the cache is the browser's. So every character a URL reads something into
-// * is escaped, `%` with them, and each name gets a path of its own: a segment never starts with a dot
-// * (`%u002E` there, as a URL reads `%2E` as a dot too) and the name never with `/`.
-// * The names the app makes (ids, digits, underscores, `backgrounds/<slug>?blur`) stay as they were,
-// * and so do their entries.
+// An entry's name becomes a URL path: every character a URL reads something into (dot segments, `\`, a leading `//`, `#`, `%`…) is escaped, or a name with outside text (a bot-set web file URL) could read or overwrite another file's entry, of any account. Names the app makes stay unescaped
 const ENTRY_NAME_ESCAPED = /^\/|(^|\/)\.|[^A-Za-z0-9\-_.~!$&'()*+,;=:@/?\u0080-\uD7FF\uE000-\u{10FFFF}]/gu;
 
 function getEntryRequestPath(entryName: string) {
   return '/' + entryName.replace(ENTRY_NAME_ESCAPED, (char, segmentStart?: string) => {
     if(segmentStart !== undefined) {
+      // Use `%u002E` at the start of a segment because URL parsing treats `%2E` as a dot and still resolves dot segments.
       return segmentStart + '%u002E';
     }
 
     const code = char.charCodeAt(0);
     return code < 0x80 ?
       '%' + code.toString(16).toUpperCase().padStart(2, '0') :
-      '%u' + code.toString(16).toUpperCase(); // * a lone surrogate
+      '%u' + code.toString(16).toUpperCase();
   });
 }
 
@@ -94,9 +93,7 @@ export default class CacheStorageController implements FileStorage {
 
   private static disabledPromisesByKey: Map<string, CancellablePromise<void>> = new Map();
 
-  // * A cache.put hands the body to the browser process; while it is in flight the bytes are held on
-  // * both sides. An operation that never settles (the timeout below rejects the CALLER, not the
-  // * underlying put) pins them for good - so count them. See memoryStats.
+  // Counted because a timed-out put keeps running and holding the body on both sides (see memoryStats)
   private static inFlightOperations = 0;
   private static inFlightSaveBytes = 0;
 
@@ -107,8 +104,6 @@ export default class CacheStorageController implements FileStorage {
       inFlightSaveBytes: this.inFlightSaveBytes
     };
   }
-
-  // private log: ReturnType<typeof logger> = logger('CS');
 
   constructor(private dbName: CacheStorageDbName) {
     if(Modes.test) {
@@ -174,8 +169,6 @@ export default class CacheStorageController implements FileStorage {
   }
 
   private async waitToEnable() {
-    // Note: even if initially there was one disabled promise, another one could be added while we are waiting
-
     let disabledPromises: CancellablePromise<void>[];
     while((disabledPromises = this.getDisabledPromises()).length) {
       await Promise.all(disabledPromises);
@@ -190,9 +183,6 @@ export default class CacheStorageController implements FileStorage {
     return this.timeoutOperation((cache) => cache.delete(getEntryRequestPath(entryName)));
   }
 
-  /**
-   * Requires reconnection in order to save to disc again
-   */
   public deleteAll() {
     this.openDbPromise = undefined;
     return caches.delete(this.dbName);
@@ -224,7 +214,7 @@ export default class CacheStorageController implements FileStorage {
 
         const now = performance.now();
         if(now - prevTime > minimalBlockingAllowedTimePerBulk) {
-          await pause(0); // give back control to the event loop
+          await pause(0);
           prevTime = now;
         }
       }
@@ -286,28 +276,17 @@ export default class CacheStorageController implements FileStorage {
   }
 
   public getFile(fileName: string, method: 'blob' | 'json' | 'text' = 'blob'): Promise<any> {
-    // if(method === 'blob') {
-    //   return Promise.reject(makeError('NO_ENTRY_FOUND'));
-    // }
-
-    // const str = `get fileName: ${fileName}`;
-    // console.time(str);
     return this.get(fileName).then((response) => {
       if(!response) {
-        // console.warn('getFile:', response, fileName);
         throw makeError('NO_ENTRY_FOUND');
       }
 
       const promise = response[method]();
-      // promise.then(() => {
-      //   console.timeEnd(str);
-      // });
       return promise;
     });
   }
 
   public saveFile(fileName: string, blob: Blob | Uint8Array) {
-    // return Promise.resolve(blobConstruct([blob]));
     if(!(blob instanceof Blob)) {
       blob = blobConstruct(blob);
     }
@@ -317,9 +296,7 @@ export default class CacheStorageController implements FileStorage {
     return this.save({entryName: fileName, response, size: blob.size}).then(() => blob as Blob);
   }
 
-  // * `bytes` is only for accounting (see memoryStats): the counters follow the UNDERLYING
-  // * operation, not the caller's promise - the timeout below rejects the caller while cache.put
-  // * keeps running and keeps holding the body.
+  // `bytes` is only for accounting: the counters follow the underlying operation, not the caller's promise (the timeout rejects the caller while cache.put keeps holding the body)
   public timeoutOperation<T>(
     callback: (cache: Cache) => Promise<T>,
     operationTimeout = defaultOperationTimeout,
@@ -335,7 +312,6 @@ export default class CacheStorageController implements FileStorage {
       let rejected = false;
       const timeout = setTimeout(() => {
         reject();
-        // console.warn('CACHESTORAGE TIMEOUT');
         rejected = true;
       }, operationTimeout);
 
@@ -425,23 +401,31 @@ export default class CacheStorageController implements FileStorage {
 
   public static async clearStoragesByNames(names: CacheStorageDbName[]) {
     await Promise.all(names.map(async(storageName) => {
-      // Make sure we have all storages in current thread, can't get from .STORAGES
+      // The controller registry is local to this thread and can miss caches that another thread opened.
       const storage = new CacheStorageController(storageName);
 
       try {
+        // * opened as it was made, before the name goes: not waited for, a cache that cannot be opened is still deleted
+        const cachePromise = storage.openDatabase();
         await storage.deleteAll();
+        // the name goes at once, but the browser keeps the cache's files while anything uses them (a Blob read from it, another tab's handle); entries are deleted from the handle, not waited for: a large cache takes long to list
+        // Delete the entries too because a live cache handle can keep plaintext files on disk after the passcode is enabled.
+        cachePromise.then((cache) => CacheStorageController.deleteEntries(cache), noop);
       } catch(e) {
         console.error(e);
       } finally {
         storage.forget();
       }
-
-      // Don't redo to this, as if the cache is too large, it will throw on `cache.keys()`
-      // await storage.timeoutOperation(async(cache) => {
-      //   const keys = await cache.keys();
-      //   await Promise.all(keys.map(request => cache.delete(request)));
-      // });
     }));
+  }
+
+  private static async deleteEntries(cache: Cache) {
+    try {
+      const requests = await cache.keys();
+      for(let i = 0; i < requests.length; i += 100) {
+        await Promise.all(requests.slice(i, i + 100).map((request) => cache.delete(request)));
+      }
+    } catch(err) {}
   }
 
   public static getOpenEncryptableStorages() {

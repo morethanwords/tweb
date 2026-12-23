@@ -11,17 +11,12 @@ import styles from '@components/popups/timePicker.module.scss';
 
 export type TimePickerPopupOptions = {
   titleLangKey: LangPackKey,
-  /** Minutes since midnight; may run past 24 h for a day that closes after midnight. */
   value: number,
   min: number,
   max: number,
   onPick: (value: number) => void
 };
 
-/**
- * A single `HH : MM` field with hard bounds — the web counterpart of Android's
- * `AlertsCreator.createTimePickerDialog` (a two-wheel picker there).
- */
 export default function showTimePickerPopup(options: TimePickerPopupOptions): void {
   function Inner() {
     const context = useContext(PopupContext);
@@ -75,7 +70,6 @@ export default function showTimePickerPopup(options: TimePickerPopupOptions): vo
   ));
 }
 
-/** `8:00 AM` / `1:30 AM (Next day)` — the value a picker row shows. */
 export function formatPeriodTime(value: number) {
   return OpeningHours.Period.timeToString(value, value >= ONE_DAY_MINUTES);
 }

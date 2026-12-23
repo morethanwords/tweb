@@ -27,7 +27,6 @@ function loadPromoData() {
       setPromoDataLoaded(true);
     });
 
-    // * the suggestions are the account's own
     rootScope.addEventListener('account_switched', () => {
       setPromoData(reconcile(createEmptyPromoData()));
       setPromoDataLoaded(false);

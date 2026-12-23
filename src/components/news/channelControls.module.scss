@@ -1,0 +1,27 @@
+@use "../../scss/mixins" as *;
+
+.content {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.label {
+  @include text-overflow();
+
+  min-width: 0;
+}
+
+.icon {
+  flex: 0 0 auto;
+  font-size: 1.25rem;
+}
+
+.chevron {
+  flex: 0 0 auto;
+  font-size: 1.125rem;
+  margin-inline-start: -.125rem;
+}

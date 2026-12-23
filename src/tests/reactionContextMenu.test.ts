@@ -62,19 +62,13 @@ vi.mock('@components/popups/reactedList', () => ({
 vi.mock('@components/chat/reactions', () => ({default: class ReactionsElement {}}));
 vi.mock('@components/chat/reaction', () => ({default: class ReactionElement {}}));
 vi.mock('@helpers/date', () => ({formatFullSentTime: (date: number) => String(date)}));
-vi.mock('@lib/langPack', () => ({
-  i18n: (key: string) => {
-    const element = document.createElement('span');
-    element.textContent = key;
-    return element;
-  }
+vi.mock('@lib/langPack', async() => ({
+  i18n: (await import('@/tests/helpers/domMocks')).textSpan
 }));
 vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: (value: string) => value}));
 vi.mock('@components/popups/stickers', () => ({default: vi.fn()}));
-vi.mock('@helpers/dom/clickEvent', () => ({
-  attachClickEvent: (element: HTMLElement, callback: EventListener) => {
-    element.addEventListener('click', callback);
-  }
+vi.mock('@helpers/dom/clickEvent', async() => ({
+  attachClickEvent: (await import('@/tests/helpers/domMocks')).attachPlainClickEvent
 }));
 vi.mock('@helpers/dom/attachContextMenuListener', () => ({
   attachContextMenuListener: vi.fn()

@@ -111,7 +111,6 @@ const EditProfileForm = (props: {
   const [connectedBotLoadFailed, setConnectedBotLoadFailed] = createSignal(false);
   const [chatAutomationTitle, setChatAutomationTitle] = createSignal<JSX.Element>(i18n('Loading'));
 
-  /** `open 24/7`, or how many days of the week have hours — the row's value. */
   const businessHoursSummary = () => {
     const hours = businessWorkHours() as BusinessWorkHours.businessWorkHours;
     if(OpeningHours.is24x7(hours)) {
@@ -197,8 +196,6 @@ const EditProfileForm = (props: {
 
   tab.listenerSetter.add(rootScope)('chat_automation_update', setConnectedBotFromUpdate);
 
-  // The business sub-tabs write straight into the cached userFull, so the two rows
-  // below follow along without re-opening Edit Profile.
   tab.listenerSetter.add(rootScope)('user_full_update', async(userId) => {
     if(userId !== rootScope.myId.toUserId()) return;
 
@@ -280,9 +277,6 @@ const EditProfileForm = (props: {
     ).then(() => {
       tab.close();
     }, (err: ApiError) => {
-      // * a field the server would not take turns red where it stands, as tdesktop shows it - a bio kept from Premium
-      // * is longer than the limit after it, and every field goes in the one request; any other refusal is said (but
-      // * not for a session the tab has left meanwhile - toastError keeps quiet then)
       const field = ({
         FIRSTNAME_INVALID: firstNameInputField,
         LASTNAME_INVALID: lastNameInputField,
@@ -291,7 +285,6 @@ const EditProfileForm = (props: {
       if(field) {
         field.setError();
         if(Modes.a11y) field.input.focus();
-        // * the first edit takes the refusal off, and the field's own checks (its length) run again after that
         tab.listenerSetter.add(field.input)('input', () => {
           field.setState(InputState.Neutral);
           field.simulateInputEvent();
@@ -305,22 +298,24 @@ const EditProfileForm = (props: {
       const {file: fileFn, video: videoFn, videoStartTs} = editPeer.uploadAvatar;
       const filePromise = fileFn();
       const videoPromise = videoFn?.();
-      // Surface the upload to the profile's big avatar (progress ring + cancel +
-      // collapse lock) for the duration of the upload.
       trackAvatarUpload(rootScope.myId, {file: filePromise, video: videoPromise});
+      // A cancelled or failed avatar render must not reject the profile save's Promise.race.
       promises.push(Promise.all([filePromise, videoPromise]).then(([file, video]) => {
         return tab.managers.appProfileManager.uploadProfilePhoto({file, video, videoStartTs});
       }, () => {
-        // swallow cancellation/upload errors so Promise.race below doesn't reject the whole save
       }));
     }
 
     if(usernameInputField.isValidToChange()) {
-      promises.push(tab.managers.appUsersManager.updateUsername(usernameInputField.value));
+      promises.push(tab.managers.appUsersManager.updateUsername(usernameInputField.value).catch((err: ApiError) => {
+        toastError(err, 'updateUsername error:');
+      }));
     }
 
     if(isPersonalChannelChanged()) {
-      promises.push(tab.managers.appProfileManager.updatePersonalChannel(personalChannelId() || undefined));
+      promises.push(tab.managers.appProfileManager.updatePersonalChannel(personalChannelId() || undefined).catch((err: ApiError) => {
+        toastError(err, 'updatePersonalChannel error:');
+      }));
     }
 
     Promise.race(promises).finally(() => {

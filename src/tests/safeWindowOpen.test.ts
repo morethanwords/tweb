@@ -25,8 +25,6 @@ describe('safeWindowOpen', () => {
     expect(open).toHaveBeenCalledWith('https://example.com/path', '_blank', 'noreferrer');
   });
 
-  // the url reaches here off the wire — a keyboard button, a web app event — and window.open()
-  // would run a javascript: payload on this origin
   test('does not open a javascript: url', () => {
     safeWindowOpen('javascript:alert(document.domain)');
 
@@ -34,13 +32,23 @@ describe('safeWindowOpen', () => {
     expect(open.mock.calls[0][0]).not.toMatch(/^javascript:/);
   });
 
-  test('confirms a lookalike host instead of opening it', () => {
+  test.each([
+    {what: 'a lookalike host', url: 'https://аррӏе.com', options: undefined, shown: 'https://xn--80ak6aa92e.com/'},
+    {what: 'any url it is told is masked', url: 'https://example.com/path', options: {masked: true}, shown: 'https://example.com/path'}
+  ])('confirms $what instead of opening it', ({url, options, shown}) => {
     const showMaskedAlert = vi.fn();
     (window as any).showMaskedAlert = showMaskedAlert;
 
-    safeWindowOpen('https://аррӏе.com');
+    safeWindowOpen(url, options);
 
     expect(open).not.toHaveBeenCalled();
     expect(showMaskedAlert).toHaveBeenCalledTimes(1);
+    expect(showMaskedAlert.mock.calls[0][0].href).toBe(shown);
+  });
+
+  test('opens nothing it is told is masked while there is nothing to confirm it with', () => {
+    safeWindowOpen('https://example.com/path', {masked: true});
+
+    expect(open).not.toHaveBeenCalled();
   });
 });

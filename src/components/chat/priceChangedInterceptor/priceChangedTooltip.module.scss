@@ -1,8 +1,6 @@
 @use "../../../scss/variables" as *;
 @use "../../../scss/mixins" as *;
 
-// Layout and docking come from .chat-toast (_chatToast.scss) — only the bits
-// specific to this toast live here.
 .Tooltip {
   gap: 1.5rem;
 

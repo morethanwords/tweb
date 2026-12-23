@@ -3,6 +3,11 @@ import {AppImManager} from '@lib/appImManager';
 import Modes from '@config/modes';
 
 const callbacks = vi.hoisted(() => [] as Array<(event: KeyboardEvent) => Promise<void>>);
+const browser = vi.hoisted(() => ({shown: false}));
+vi.mock('@components/browser', async(importOriginal) => ({
+  ...await importOriginal<typeof import('@components/browser')>(),
+  isInAppBrowserShown: () => browser.shown
+}));
 vi.mock('@helpers/appWindow', async(importOriginal) => ({
   ...await importOriginal<typeof import('@helpers/appWindow')>(),
   bindActiveWindowListener: (_target: unknown, type: string, callback: (event: KeyboardEvent) => Promise<void>) => {
@@ -27,11 +32,11 @@ function attachHandler() {
   (AppImManager.prototype as unknown as {attachKeydownListener(): void}).attachKeydownListener.call(host);
   const handler = callbacks[callbacks.length - 1];
   expect(handler).toBeDefined();
-  return {handler, redirect};
+  return {handler, redirect, input};
 }
 
 test('native controls retain keyboard activation instead of sending the chat draft', async() => {
-  Modes.a11y = true; // the keyboard and screen-reader layer, off unless ?a11y=1
+  Modes.a11y = true;
   const {handler, redirect} = attachHandler();
   for(const html of ['<button>Bold</button>', '<button><span>Icon</span></button>', '<select><option>Language</option></select>', '<input type="checkbox">', '<a href="#">Link</a>', '<div role="button">Action</div>']) {
     const container = document.createElement('div');
@@ -66,4 +71,44 @@ test('copying leaves the selection on the page where it is, pasting goes to the 
   expect(redirect).not.toHaveBeenCalled();
   await press({key: 'Insert', code: 'Insert', shiftKey: true});
   expect(redirect).toHaveBeenCalledTimes(1);
+});
+
+describe('no key on the page reaches a composer that may be covered', () => {
+  const press = (handler: (event: KeyboardEvent) => Promise<void>, key: string) => handler({
+    key,
+    code: key === 'Enter' ? 'Enter' : 'KeyA',
+    target: document.body,
+    isTrusted: true,
+    defaultPrevented: false
+  } as unknown as KeyboardEvent);
+
+  afterEach(() => {
+    browser.shown = false;
+    delete (document as {fullscreenElement?: Element}).fullscreenElement;
+  });
+
+  test('by the in-app browser open over the chat', async() => {
+    const {handler, redirect} = attachHandler();
+    browser.shown = true;
+    await press(handler, 'Enter');
+    await press(handler, 'a');
+    expect(redirect).not.toHaveBeenCalled();
+
+    browser.shown = false;
+    await press(handler, 'Enter');
+    expect(redirect).toHaveBeenCalledTimes(1);
+  });
+
+  test('by what is in full screen', async() => {
+    const {handler, redirect, input} = attachHandler();
+    const fullScreen = document.createElement('div');
+    Object.defineProperty(document, 'fullscreenElement', {value: fullScreen, configurable: true});
+    await press(handler, 'Enter');
+    await press(handler, 'a');
+    expect(redirect).not.toHaveBeenCalled();
+
+    fullScreen.append(input);
+    await press(handler, 'Enter');
+    expect(redirect).toHaveBeenCalledTimes(1);
+  });
 });

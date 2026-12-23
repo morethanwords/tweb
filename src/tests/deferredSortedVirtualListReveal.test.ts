@@ -6,7 +6,6 @@ describe('deferred sorted virtual list reveal threshold', () => {
   });
 
   it('reveals the whole ready batch in a single hop', () => {
-    // A scroll window of rows 290..309 arrives already loaded (warm cache).
     const queued = Array.from({length: 20}, (_, i) => 290 + i);
     expect(getNextRevealIdx(queued)).toBe(310);
   });
@@ -16,8 +15,6 @@ describe('deferred sorted virtual list reveal threshold', () => {
   });
 
   it('drains a window in one hop instead of one hop per row', () => {
-    // The old behaviour advanced to (min + 1), so draining N rows took N serial
-    // timers. Simulate both and compare the hop count.
     const drain = (queued: number[], step: (q: number[]) => number) => {
       let remaining = queued.slice();
       let hops = 0;

@@ -1,30 +1,3 @@
-// The recipient chip comes alive on every opening of the amount screen — a
-// port of RecipientCard from the iOS demo. The chip itself flies in and
-// springs, and everything inside assembles from characters, as in «The Matrix»:
-// - the photo falls as characters of the address's size, and every character
-//   decodes into the photo's pixels under it;
-// - the name and the username fall into place letter by letter;
-// - the address falls in streams through both lines, then every other group
-//   lights up black.
-// Everything is computed from the opening time: there is no state, any frame
-// is drawn from scratch. When it has all played out, the canvas clears and the
-// plain layout remains.
-//
-// Expected DOM (the design's classes; the module only needs the elements):
-//
-//   <div class="chip">                                 chip — gets `.assembling` while playing; the
-//     <span class="chip-avatar"><img></span>           screen's CSS hides the avatar, the label and
-//     <div class="chip-body">                          the address under it
-//       <div class="chip-label"><span class="chip-name"></span><span class="chip-nick"></span></div>
-//       <div class="chip-address"></div>               two lines of six groups («Martian Mono» 300)
-//     </div>
-//     <canvas class="chip-matrix"></canvas>            absolute at the chip's top-left, no pointer events
-//   </div>
-//
-// Usage: `matrix.play(person, avatarImage)` right after the chip is laid out
-// for a new recipient, then `matrix.frame(clock.now())` every frame until it
-// returns false.
-
 import {clock} from '@components/wallet/visual/clock';
 import {offsetIn, pixelRatio} from '@components/wallet/visual/dom';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
@@ -51,10 +24,8 @@ function glyph(a: number, salt: number, t: number): string {
   return ALPHABET[hash % ALPHABET.length];
 }
 
-/** The wave across the chip: when the stream at `x` from its starting edge starts (see `MatrixChip.wave`). */
 const start = (x: number, salt: number, delay = 0) => 0.1 + delay + 0.5 * (x / 300) + 0.14 * noise(Math.floor(x * 10), salt);
 
-/** The fall path 0 → 1 with a slight overshoot; second — the speed. */
 function path(u: number): Vec2 {
   const c1 = 0.9, c3 = c1 + 1, x = u - 1;
   return [1 + c3 * x * x * x + c1 * x * x, 3 * c3 * x * x + 2 * c1 * x];
@@ -75,7 +46,6 @@ const smooth = (k: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** `#rrggbb` or `rgb[a](…)` as [r, g, b, a]. */
 function parseColor(c: string): [number, number, number, number] {
   if(c.startsWith('#')) {
     const v = parseInt(c.slice(1), 16);
@@ -103,12 +73,10 @@ export interface MatrixChipElements {
   name: HTMLElement,
   nick: HTMLElement,
   address: HTMLElement,
-  /** `.chip-avatar`: its first element child is the avatar itself, read on every `play`. */
   avatarSlot: HTMLElement
 }
 
 export interface MatrixPerson {
-  /** Twelve groups separated by spaces: six per line. */
   address: string
 }
 
@@ -131,7 +99,6 @@ export class MatrixChip {
   public canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private elements: MatrixChipElements;
-  /** clock.now() of the opening; null when idle. */
   private opened: number;
   private person: MatrixPerson;
   private image: CanvasImageSource;
@@ -148,7 +115,6 @@ export class MatrixChip {
   private addressOrigin: Vec2;
   private lines: string[];
   private avatar: {x: number, y: number, size: number};
-  /** The layout's colours: the address's gray, the black of its lit groups and of a falling head. */
   private muted: string;
   private strong: string;
   private head: string;
@@ -157,7 +123,6 @@ export class MatrixChip {
   private rows: number;
   private cell: Vec2;
   private decoded: number;
-  /** the chip is laid out right to left: the wave starts at its right edge, by the photo */
   private rtl: boolean;
 
   constructor(elements: MatrixChipElements) {
@@ -168,7 +133,6 @@ export class MatrixChip {
     this.opened = null;
   }
 
-  /** A new opening: take the layout from the DOM and start from zero. */
   public play(person: MatrixPerson, image: CanvasImageSource) {
     this.person = person;
     this.image = image;
@@ -198,8 +162,6 @@ export class MatrixChip {
 
     const {name: nameEl, nick: nickEl, address: addressEl} = this.elements;
     const avatarEl = this.elements.avatarSlot.firstElementChild as HTMLElement;
-    // * fonts, spacing and colours come from the layout (the design's values are the fallbacks), so the
-    // * characters land on the glyphs the chip shows in any theme
     const nameStyle = getComputedStyle(nameEl), nickStyle = getComputedStyle(nickEl);
     const addressStyle = getComputedStyle(addressEl);
     const font = (style: CSSStyleDeclaration, fallback: string) => style.fontFamily ?
@@ -219,7 +181,6 @@ export class MatrixChip {
     this.strong = (bold && getComputedStyle(bold).color) || nameStyle.color || INK;
     this.head = withAlpha(this.strong, 0.95);
 
-    // The name and the username — letter by letter, on the layout's baseline.
     const baseline = (el: HTMLElement, font: string, lineHeight: number) => {
       g.font = font;
       const m = g.measureText('Hg');
@@ -232,8 +193,6 @@ export class MatrixChip {
       const b = baseline(el, font, lineHeight);
       g.font = font;
       const text = el.textContent;
-      // * a name written right to left runs from its box's right edge (its box keeps the layout's direction, its
-      // * text orders itself by its first letter: `dir="auto"`)
       const right = x0 + el.offsetWidth;
       for(let i = 0; i < text.length; i++) {
         if(text[i] === ' ') continue;
@@ -247,7 +206,6 @@ export class MatrixChip {
     add(nickEl, nickFont, spacing(nickStyle.letterSpacing, -0.15), nickStyle.color || GRAY, length(nickStyle.lineHeight, 19));
     this.titleHeight = length(nameStyle.lineHeight, 22);
 
-    // The address — monospaced, in columns.
     g.font = this.addressFont;
     this.advance = g.measureText('0').width;
     const m = g.measureText('Hg');
@@ -256,7 +214,6 @@ export class MatrixChip {
     this.addressOrigin = [ax, ay + (this.addressLine - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2];
     this.lines = [this.person.address.split(' ').slice(0, 6).join(' '), this.person.address.split(' ').slice(6).join(' ')];
 
-    // The photo — on a grid of address characters.
     const [px, py] = at(avatarEl);
     this.avatar = {x: px, y: py, size: avatarEl.offsetWidth};
     const size = this.avatar.size;
@@ -268,7 +225,6 @@ export class MatrixChip {
       this.decoded = Math.max(this.decoded, this.decodeStart(r, c) + 0.24);
   }
 
-  /** A frame. Returns false once everything has played out. */
   public frame(nowSeconds: number): boolean {
     if(this.opened === null) return false;
     const t = nowSeconds - this.opened;
@@ -287,12 +243,9 @@ export class MatrixChip {
     return true;
   }
 
-  /** `x` from the edge the wave starts at: the chip's left one, its right one right to left (the photo's side) */
   private wave(x: number) {
     return this.rtl ? this.w - x : x;
   }
-
-  // MARK: Characters
 
   private fill(c: string, font: string, x: number, slot: number, baseline: number, color: string, alpha = 1) {
     const g = this.ctx;
@@ -303,7 +256,6 @@ export class MatrixChip {
     g.globalAlpha = 1;
   }
 
-  /** A character falling down: a sharp head, a trail stretching up behind it. */
   private smear(c: string, font: string, size: number, x: number, slot: number, baseline: number, velocity: number,
     head: string, tail: string, alpha: number) {
     if(alpha <= 0.01) return;
@@ -318,8 +270,6 @@ export class MatrixChip {
         alpha * (i === 0 ? 0.8 : weights[i] / total * 1.4));
     }
   }
-
-  // MARK: Photo
 
   private avatarBaseline(row: number): number {
     return this.avatar.y + this.cell[1] * row + (this.cell[1] + 8.4) / 2;
@@ -347,7 +297,6 @@ export class MatrixChip {
     return this.settled(row, column) + 0.1 + 0.04 * noise(row * 7 + column, 71);
   }
 
-  /** The photo's colours on the grid — once per grid. */
   private colors(split: number): ColorSamples {
     if(this.samples.has(split)) return this.samples.get(split);
     const img = this.image;
@@ -375,7 +324,6 @@ export class MatrixChip {
       g.restore();
       return;
     }
-    // The characters — without the mask: whole, and outside the circle too.
     for(let column = 0; column < this.columns; column++) {
       for(let row = 0; row < this.rows; row++) {
         const last = row === this.rows - 1;
@@ -388,7 +336,6 @@ export class MatrixChip {
         this.fill(c, font, a.x + cw * column, cw, this.avatarBaseline(row), this.muted,
           (k > 0 ? 1 - k * 3 : 1) * (still ? 1 : 0.55));
       }
-      // The stream's head.
       const [s, fall] = this.timing(column);
       const u = (t - s) / fall;
       if(u > 0 && u < 1) {
@@ -401,7 +348,6 @@ export class MatrixChip {
         this.smear(c, font, this.addressSize, a.x + cw * column, cw, y, speed * (bottom - top) / fall, this.head, this.muted, enter * enter);
       }
     }
-    // Decoding into pixels: coarse 2×2, fine 4×4, then the photo itself.
     g.save();
     g.beginPath();
     g.arc(a.x + a.size / 2, a.y + a.size / 2, a.size / 2, 0, Math.PI * 2);
@@ -434,8 +380,6 @@ export class MatrixChip {
     g.restore();
   }
 
-  // MARK: Name
-
   private drawTitle(t: number) {
     this.pieces.forEach((p, index) => {
       const s = start(this.wave(p.x), 51 + index);
@@ -454,8 +398,6 @@ export class MatrixChip {
       this.smear(c, p.font, 16, p.x, p.slot, y, speed * drop / fall, p.color, this.muted, Math.min(u / 0.4, 1));
     });
   }
-
-  // MARK: Address
 
   private character(line: number, column: number): string {
     const text = this.lines[line];
@@ -527,7 +469,6 @@ export class MatrixChip {
     }
   }
 
-  /** Stops the play, clears the canvas and drops the sampled photo. */
   public destroy() {
     if(this.opened !== null) this.chip.classList.remove('assembling');
     this.opened = null;

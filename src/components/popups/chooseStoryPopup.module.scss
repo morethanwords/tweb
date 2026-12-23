@@ -10,8 +10,6 @@
     min-height: 0;
   }
 
-  // the profile rounds the grid because it sits inside a card; here it runs edge to edge
-  // between the popup's own corners
   :global(.search-super-content-stories .grid) {
     border-radius: 0;
   }

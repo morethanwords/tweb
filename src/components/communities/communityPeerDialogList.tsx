@@ -1,5 +1,4 @@
 /* @refresh skip */
-// Owns imperative DialogElements and nested Solid roots, so updates remount its owner.
 
 import type {Chat} from '@layer';
 import createCommunityAvatarElement
@@ -46,8 +45,6 @@ export type CommunityPeerDialogListProps<T> = {
   getCommunity?: (item: T) => Chat.community | Chat.communityForbidden,
   onClick?: (item: T, event: MouseEvent) => void,
   getContextMenu?: (item: T) => CommunityPeerDialogContextMenu,
-  // hand the rows to the shared dialog context menu (DialogsContextMenu), which reads
-  // what it needs off the row — see `getDataset`
   withDialogContextMenu?: boolean,
   getDataset?: (item: T) => Record<string, string>,
   class?: string,

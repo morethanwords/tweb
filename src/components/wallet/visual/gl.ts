@@ -1,4 +1,3 @@
-// Shared WebGL2 helpers.
 
 export type UniformMap = Record<string, WebGLUniformLocation>;
 
@@ -23,7 +22,6 @@ export function createProgram(gl: WebGL2RenderingContext, vertexSource: string, 
   return program;
 }
 
-/** Every active uniform of the program by name (arrays also as `name`, besides `name[0]`). */
 export function uniformLocations(gl: WebGL2RenderingContext, program: WebGLProgram): UniformMap {
   const out: UniformMap = {};
   const count: number = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
@@ -35,14 +33,10 @@ export function uniformLocations(gl: WebGL2RenderingContext, program: WebGLProgr
   return out;
 }
 
-/** A WebGL2 context, or a clear error the caller can catch to fall back to a flat look. */
 export function getWebGL2Context(canvas: HTMLCanvasElement, attributes: WebGLContextAttributes): WebGL2RenderingContext {
   const gl = canvas.getContext('webgl2', attributes);
   if(!gl) throw new Error('WebGL2 is unavailable');
   return gl;
 }
 
-/** Releases the GPU side of a context at once instead of waiting for GC. */
-export function loseContext(gl: WebGL2RenderingContext) {
-  gl.getExtension('WEBGL_lose_context')?.loseContext();
-}
+export {default as loseContext} from '@helpers/canvas/loseWebGLContext';

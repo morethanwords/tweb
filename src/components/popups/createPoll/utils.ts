@@ -149,7 +149,6 @@ export const useSupportsMedia = () => {
   const {supportedMediaTypes, canEncodeVideo} = useCreatePollContext();
   return (mediaType: SupportedMediaType) => {
     if(!supportedMediaTypes().includes(mediaType)) return false;
-    // GIFs and videos also requires the editor's encoder to be supported by the browser.
     if(mediaType === 'video' || mediaType === 'gif') return canEncodeVideo();
     return true;
   };

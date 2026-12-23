@@ -1,10 +1,3 @@
-/*
- * Incoming 1-on-1 call: the server's `key_fingerprint` is an int64 that
- * fetchLong hands over as a JS number whenever it fits 53 bits, while the
- * locally computed fingerprint is always a decimal string. A strict compare
- * dropped one correct incoming call in a thousand as "Incorrect key
- * fingerprint".
- */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => {
@@ -27,7 +20,6 @@ const mocks = vi.hoisted(() => {
     public clearHangUpTimeout = vi.fn();
     private listeners = new Map<string, Set<Listener>>();
 
-    // the account the controller bound the call to: its managers and identity are the call's own
     public managers: any;
     public accountNumber: number;
     public myId: PeerId;
@@ -106,7 +98,6 @@ import {CallsController} from '@lib/calls/callsController';
 const G_A_HASH = new Uint8Array(32).fill(7);
 const G_A = new Uint8Array(256).fill(9);
 const KEY = new Uint8Array(256).fill(4);
-// Fits 53 bits: fetchLong delivers such a value as a number, not a string.
 const FINGERPRINT = 4503599627370495;
 
 function makeIncomingCall(id: string, computedFingerprint: string) {
@@ -161,9 +152,6 @@ describe('CallsController incoming key fingerprint check', () => {
   });
 
   it('never hands the private exponent to the error log', async() => {
-    // Error-level logs are kept in production. The fingerprint mismatch and
-    // the computeKey failure used to log `dh` (with the callee's `b`) and the
-    // raw public value; only what the peer sent in the clear may appear.
     mocks.log.error.mockClear();
     const {computeKey, instance} = makeIncomingCall('incoming-secrets', String(FINGERPRINT + 1));
     await dispatchPhoneCall('incoming-secrets');

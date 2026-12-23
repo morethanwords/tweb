@@ -44,6 +44,7 @@ export function FloatingStarsBalance(props: {
       ) : (
         <a
           class={styles.getMore}
+          data-text-link
           onClick={() => hotReloadGuard.showStarsPopup()}
         >
           {i18n('GetMoreStars')}

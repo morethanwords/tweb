@@ -19,7 +19,6 @@ vi.hoisted(() => {
 
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
 });
-vi.mock('@environment/webpSupport', () => ({default: false}));
 // and the worker proxy, which starts the crypto worker as it is imported
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
 
@@ -39,7 +38,6 @@ const createSlider = () => {
       const tab: OpenedTab & {[key: string]: unknown} = {
         ctor,
         managers: {passwordManager: {resendPasswordEmail}},
-        // leaves the stack at once, and is destroyed after its slide
         close: () => {
           history.splice(history.indexOf(tab), 1);
           onDestroy.forEach((callback) => callback());
@@ -57,11 +55,6 @@ const createSlider = () => {
   return {slider, opened, resendPasswordEmail};
 };
 
-/**
- * The passcode's screen turns the passcode off and sets a new one without asking for it, so the
- * settings search and `tg://settings/privacy/passcode/*` have to reach it the way Privacy and
- * Security does: through the current passcode.
- */
 describe('passcode lock screen', () => {
   const PASSCODE = '1234';
   const passcodeActions = {isMyPasscode: async(passcode: string) => passcode === PASSCODE};
@@ -83,7 +76,6 @@ describe('passcode lock screen', () => {
 
     await submit(PASSCODE);
     expect(opened.map(({ctor}) => ctor)).toEqual([tabs.AppPasscodeEnterPasswordTab, tabs.AppPasscodeLockTab]);
-    // the screen itself, which the result's control is then pointed at
     expect(await opening).toBe(opened[1]);
   });
 
@@ -131,11 +123,6 @@ describe('passcode lock screen', () => {
   });
 });
 
-/**
- * Two-Step Verification's screen works with the cloud password it is handed. The settings search and
- * `tg://settings/privacy/2sv/*` used to open it with nothing, and it came up empty: they reach it the way
- * Privacy and Security does.
- */
 describe('Two-Step Verification screen', () => {
   const openWith = (state: Partial<AccountPassword.accountPassword>) => {
     const passwordState = {_: 'account.password', pFlags: {}, ...state} as AccountPassword;
@@ -200,10 +187,6 @@ describe('Two-Step Verification screen', () => {
   });
 });
 
-/**
- * A screen whose payload Settings or Privacy and Security hands it opened from the search with none, and stayed blank
- * (its component read a field of `undefined`): the search hands it the same payload
- */
 describe('screens that need a payload', () => {
   it('opens Edit Profile with what Settings opens it with', async() => {
     rootScope.myId = (1 as UserId).toPeerId(false);

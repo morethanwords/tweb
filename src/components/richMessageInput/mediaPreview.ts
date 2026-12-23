@@ -26,7 +26,6 @@ async function createRichMediaPreviewFrame(
 }
 
 export async function loadRichMediaPreview(item: RichMediaUploadTaskItem) {
-  // a file or an audio is a row with no picture to prepare
   if(item.type !== 'photo' && item.type !== 'video') return;
 
   let duration: number | undefined;

@@ -242,7 +242,6 @@ describe('active sessions tab', () => {
     const icons = Array.from(container.querySelectorAll('.row-icon')).map((el) => el.getAttribute('data-icon'));
     expect(icons).toEqual(['web_k_filled', 'win_key_filled', 'android_filled']);
 
-    // the current session cannot be terminated, so it gets no context menu
     expect(mocks.rows[0].contextMenu).toBeUndefined();
     expect(mocks.rows[1].contextMenu.buttons[0].text).toBe('Terminate');
   });
@@ -258,7 +257,6 @@ describe('active sessions tab', () => {
     const payload = mocks.openTab.mock.calls[0][0];
     expect(payload.authorization).toBe(other);
 
-    // the tab hands terminating back to the list, which drops the row
     expect(await payload.onTerminate()).toBe(true);
     expect(mocks.confirmationPopup).toHaveBeenCalledOnce();
     expect(mocks.resetAuthorization).toHaveBeenCalledWith(2);
@@ -288,8 +286,6 @@ describe('active sessions tab', () => {
 
     expect(mocks.resetAuthorization).toHaveBeenCalledWith(2);
     expect(container.querySelectorAll('.row').length).toBe(1);
-    // nothing left to terminate — the button, the section and the caption
-    // promising to log other devices out all go away
     expect(container.querySelector('.btn')).toBeNull();
     expect(container.querySelectorAll('.section').length).toBe(1);
     expect(container.querySelector('.section').getAttribute('data-caption')).toBeNull();
@@ -356,8 +352,6 @@ describe('active sessions tab', () => {
     expect(mocks.openTab).toHaveBeenCalledWith({connectedBot});
   });
 
-  // * device and location are optional: the manager builds a connected bot without them when it
-  //   cannot fetch it, and the row must still render, with whichever of them there is
   it('shows a connected bot that names no device or only some of it', () => {
     const container = mount({
       authorizations: [makeAuthorization({hash: 0, pFlags: {current: true}})],
@@ -398,14 +392,12 @@ describe('active sessions tab', () => {
     expect(sections[1].querySelectorAll('.row').length).toBe(1);
     expect(sections[1].querySelector('.row-title').textContent).toContain('Telegram iOS');
     expect(sections[2].querySelector('.row-title').textContent).toContain('Telegram Android');
-    // an incomplete attempt is still worth terminating
     expect(container.querySelector('.btn')).not.toBeNull();
   });
 
   it('offers the auto-terminate period inline and saves a new one', async() => {
     const container = mount({
       authorizations: [makeAuthorization({hash: 0, pFlags: {current: true}})],
-      // a period the option list doesn't offer snaps to the closest one
       ttlDays: 183
     });
 
@@ -418,7 +410,6 @@ describe('active sessions tab', () => {
     const options = Array.from(ttlSection.querySelectorAll<HTMLElement>('.inline-select-option'));
     expect(options.map((option) => option.textContent)).toEqual(['7', '30', '90', '180', '365']);
 
-    // picking what is already shown must not fire a pointless request
     options[3].click();
     expect(mocks.setAuthorizationTTL).not.toHaveBeenCalled();
 
@@ -438,7 +429,6 @@ describe('active sessions tab', () => {
     container.querySelector<HTMLElement>('.inline-select-option').click();
     expect(container.querySelector('.inline-select').getAttribute('data-value')).toBe('7');
 
-    // * the period is asked of the manager once the refused one is answered, not taken from before it
     await vi.waitFor(() => expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'}));
     expect(mocks.getAuthorizationTTL).toHaveBeenCalledOnce();
     expect(container.querySelector('.inline-select').getAttribute('data-value')).toBe('180');
@@ -462,7 +452,6 @@ describe('active sessions tab', () => {
   it('stores a trimmed new device name', async() => {
     mocks.appSettings.customDeviceModel = 'Old name';
     mocks.confirmationPopup.mockImplementation((options: any) => {
-      // the popup opens on the current name, the user types over it
       expect(options.inputField.value).toBe('Old name');
       options.inputField.value = '  Work laptop  ';
       return Promise.resolve(undefined);

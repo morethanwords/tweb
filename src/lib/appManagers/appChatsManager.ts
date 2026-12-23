@@ -12,12 +12,13 @@ import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticip
 import {AppManager} from '@appManagers/manager';
 import hasRights, {isSendRight} from '@appManagers/utils/chats/hasRights';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
-import {isBannedParticipant} from '@appManagers/utils/chats/isBannedParticipant';
+import {isMemberParticipant} from '@appManagers/utils/chats/isBannedParticipant';
 import {AppStoragesManager} from '@appManagers/appStoragesManager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import {randomLong} from '@helpers/random';
 import tsNow from '@helpers/tsNow';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
+import EmojiStatusExpiry from '@appManagers/utils/peers/emojiStatusExpiry';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {getUpdatesList} from '@lib/calls/helpers/groupCallUpdates';
@@ -29,6 +30,8 @@ import getPhotoInput from '@appManagers/utils/photos/getPhotoInput';
 import {getStickerSetInputById} from '@lib/appManagers/utils/stickers/getStickerSetInput';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
+import isChannelInNews from '@appManagers/utils/chats/isChannelInNews';
+import KeyedQueue from '@appManagers/utils/keyedQueue';
 
 export type Channel = Chat.channel;
 export type ChatAvailableReactionsOptions = {
@@ -48,9 +51,13 @@ export type ChatInviteJoinWebView = {
 };
 export type ChatRights = keyof ChatBannedRights['pFlags'] | keyof ChatAdminRights['pFlags'] |
   'change_type' | 'change_permissions' | 'delete_chat' | 'view_participants' |
-  'invite_links' | 'create_giveaway' | 'just_admin' | 'toggle_forum'/*  | 'view_statistics' */;
+  'invite_links' | 'create_giveaway' | 'just_admin' | 'toggle_forum';
 
 const TEST_SPONSORED = false;
+const MOVE_HOLD_TIME = 15e3;
+const JUST_SEEN_TIME = 10e3;
+
+const isInNewsFeed = (chat: Chat) => chat?._ === 'channel' && !!chat.pFlags.broadcast && (!chat.pFlags.left || !!chat.pFlags.in_news);
 
 export type MySponsoredPeer = Omit<SponsoredPeer, 'peer'> & {peer: PeerId};
 
@@ -75,22 +82,33 @@ type GetAdminLogsFetcherKeyArgs = Pick<FetchAdminLogsArgs, 'channelId' | 'flags'
 
 export class AppChatsManager extends AppManager {
   private storage: AppStoragesManager['storages']['chats'];
-  /** The chats kept on disk are in: what is asked of them before then finds none */
   public loaded: Promise<unknown>;
 
   private chats: {[id: ChatId]: Exclude<Chat, Chat.chatEmpty>};
-  // private usernames: any;
-  // private channelAccess: any;
-  // private megagroups: {[id: number]: true};
+  private firstSeen: Map<ChatId, number> = new Map();
+  private movedMembership: Map<ChatId, {left: boolean, inNews: boolean, until: number, at: number, confirming?: boolean}> = new Map();
+  private movingToNews = new Map<ChatId, boolean>();
+  private savingUpdates = false;
+  private savingUpdatesDate: number;
+  // Serialize moves, joins and leaves per channel across all views, including their preflight reads.
+  private moves = new KeyedQueue<ChatId>();
+  private firstSeenClear: number;
 
   private recommendations: {[chatId: ChatId]: MaybePromise<MessagesChats>};
-  // * the paid messages price the full channel last named for this user (0 — exempt)
   private fullPaidMessagesStars: Map<ChatId, number> = new Map();
-  // * the admin behind a message posted as the channel, by `${chatId}_${mid}`: asked once a session,
-  // * an answer that did not come included (desktop's `LookupMessageAuthor`)
+  // * asked once a session, a failed answer included
   private messageAuthors: Map<string, Promise<PeerId>> = new Map();
-  // * the saves of a chat's allowed reactions sent and the newest one applied, see `setChatAvailableReactions`
   private reactionsSaves: {[chatId: ChatId]: {sent: number, applied: {reactions: number, limit: number, paid: number}, values: ChatAvailableReactionsOptions & {reactions?: ChatReactions}}} = {};
+
+  // * a status set for a time is not taken off by the server when it runs out
+  private emojiStatusExpiry = new EmojiStatusExpiry<ChatId>({
+    getServerTimeOffset: () => this.timeManager.getServerTimeOffset(),
+    // * the first difference is asked for once the offset kept on disk is in, and answered by the server's clock
+    isClockChecked: () => !this.apiUpdatesManager.isInitialSync(),
+    whenClockChecked: () => this.apiUpdatesManager.whenInitialSynced(),
+    listen: (event, callback) => this.rootScope.addEventListener(event, callback),
+    onExpire: (chatId) => this.onEmojiStatusExpired(chatId)
+  });
 
   protected after() {
     this.clear(true);
@@ -145,11 +163,13 @@ export class AppChatsManager extends AppManager {
 
           this.storage.delete(chatId);
           delete this.chats[chatId];
+          this.emojiStatusExpiry.untrack(chatId.toChatId());
           this.mirrorChat(chatId.toChatId());
         }
       }
     } else {
       this.chats = {};
+      this.emojiStatusExpiry.clear();
     }
 
     this.recommendations = {};
@@ -162,12 +182,30 @@ export class AppChatsManager extends AppManager {
     apiChats.forEach((chat) => this.saveApiChat(chat, override));
   }
 
+  public saveApiChatsOfUpdates(apiChats: any[], override?: boolean, date?: number) {
+    this.savingUpdates = true;
+    this.savingUpdatesDate = date;
+    try {
+      this.saveApiChats(apiChats, override);
+    } finally {
+      this.savingUpdates = false;
+      this.savingUpdatesDate = undefined;
+    }
+  }
+
   public saveApiChat(chat: Chat, override?: boolean) {
     if(
       !chat ||
       chat._ === 'chatEmpty'
     ) {
       return;
+    }
+
+    // A move to News may briefly report `left` without `in_news`. Publishing that as a leave would delete the
+    // dialog and widget storage.
+    if(chat._ === 'channel' && this.movingToNews.has(chat.id) && chat.pFlags?.left && !chat.pFlags.in_news) {
+      chat.pFlags.in_news = true;
+      this.movingToNews.set(chat.id, true);
     }
 
     if(chat._ === 'community' || chat._ === 'communityForbidden') {
@@ -228,21 +266,11 @@ export class AppChatsManager extends AppManager {
       }
       return;
     }
-    /* if(chat._ !== 'chat' && chat._ !== 'channel') {
-      return;
-    } */
-
-    // * exclude from state
-    // defineNotNumerableProperties(chat, ['rTitle', 'initials']);
 
     const oldChat = this.chats[chat.id];
     const previousCommunityId = oldChat?._ === 'channel' ?
       oldChat.linked_community_id?.toChatId() :
       undefined;
-
-    /* if(oldChat && !override) {
-      return;
-    } */
 
     (chat as Chat.chat).pFlags ??= {};
 
@@ -269,19 +297,17 @@ export class AppChatsManager extends AppManager {
 
     const changedUsername = this.appUsersManager.setUsernameToCache(chat, oldChat);
 
-    /* if(chat.username) {
-      let searchUsername = searchIndexManager.cleanUsername(chat.username);
-      this.usernames[searchUsername] = chat.id;
-    } */
-
-    if((chat as Chat.channel).emoji_status?._ === 'emojiStatusEmpty') {
-      delete (chat as Chat.channel).emoji_status;
-    }
+    this.emojiStatusExpiry.sync(chat.id, chat as Chat.channel);
 
     const peerId = chat.id.toPeerId(true);
     if(oldChat === undefined) {
       this.chats[chat.id] = chat;
       this.mirrorChat(chat);
+      this.firstSeen.set(chat.id, Date.now());
+      this.firstSeenClear ??= self.setTimeout(() => {
+        this.firstSeen.clear();
+        this.firstSeenClear = undefined;
+      }, JUST_SEEN_TIME * 2);
     } else {
       const oldPhotoId = ((oldChat as Chat.chat).photo as ChatPhoto.chatPhoto)?.photo_id;
       const newPhotoId = ((chat as Chat.chat).photo as ChatPhoto.chatPhoto)?.photo_id;
@@ -297,7 +323,28 @@ export class AppChatsManager extends AppManager {
         (oldChat as Chat.channel).pFlags.scam !== (chat as Chat.channel).pFlags.scam ||
         (oldChat as Chat.channel).pFlags.fake !== (chat as Chat.channel).pFlags.fake;
 
+      // The hold uses local receipt time, not the server's move time. Recheck after expiry in case an update
+      // from another device fell inside that interval.
+      const moved = this.movedMembership.get(chat.id);
+      // Difference responses have no timestamp and may predate the move.
+      const olderThanMove = moved && (this.savingUpdatesDate === undefined || this.savingUpdatesDate <= moved.at);
+      const agrees = moved && !!(chat as Chat.channel).pFlags.left === moved.left &&
+        !!(chat as Chat.channel).pFlags.in_news === moved.inNews;
+      if(this.savingUpdates && olderThanMove && !agrees) this.confirmAfterHold(chat.id);
+      // A newer update replaces the held value but not the deadline: stale responses can still arrive.
+      if(moved && Date.now() <= moved.until && this.savingUpdates && !olderThanMove && !agrees) {
+        this.movedMembership.set(chat.id, {
+          ...moved,
+          left: !!(chat as Chat.channel).pFlags.left,
+          inNews: !!(chat as Chat.channel).pFlags.in_news,
+          at: this.savingUpdatesDate
+        });
+      } else {
+        this.keepMovedMembership(chat);
+      }
       const changedParticipation = (oldChat as Chat.channel).pFlags.left !== (chat as Chat.channel).pFlags.left;
+      const cameToNews = !isInNewsFeed(oldChat) && isInNewsFeed(chat);
+      const leftNewsAlone = this.isNewsOnlyChat(oldChat) && !isInNewsFeed(chat);
 
       const changedProfileSignatures = (oldChat as Chat.channel).pFlags.signature_profiles !== (chat as Chat.channel).pFlags.signature_profiles;
 
@@ -314,6 +361,14 @@ export class AppChatsManager extends AppManager {
 
       if(changedParticipation) {
         this.rootScope.dispatchEvent('chat_participation', {chatId: chat.id, left: !!(chat as Chat.channel).pFlags.left});
+      }
+
+      if(cameToNews) {
+        this.rootScope.dispatchEvent('news_channel_added', chat.id);
+      }
+
+      if(leftNewsAlone) {
+        this.confirmNewsLeft(chat.id);
       }
 
       if(changedPhoto) {
@@ -352,6 +407,17 @@ export class AppChatsManager extends AppManager {
     }
   }
 
+  private onEmojiStatusExpired(chatId: ChatId) {
+    const chat = this.chats[chatId] as Chat.channel;
+    if(!chat?.emoji_status) {
+      return;
+    }
+
+    delete chat.emoji_status;
+    this.onChatChanged(chat);
+    this.rootScope.dispatchEvent('peer_title_edit', {peerId: chatId.toPeerId(true)});
+  }
+
   private mirrorChat(chat: Exclude<Chat, Chat.chatEmpty> | ChatId) {
     const isChat = typeof(chat) === 'object';
     const chatId = isChat ? chat.id : chat;
@@ -365,6 +431,24 @@ export class AppChatsManager extends AppManager {
 
   public getChat(id: ChatId) {
     return this.chats[id];
+  }
+
+  public forbidChannel(id: ChatId) {
+    const chat = this.getChat(id) as Chat.channel | Chat.channelForbidden;
+    if(chat?._ === 'channel') {
+      this.saveApiChats([{
+        _: 'channelForbidden',
+        id,
+        access_hash: chat.access_hash,
+        title: chat.title,
+        pFlags: chat.pFlags
+      }]);
+    }
+
+    this.apiUpdatesManager.processLocalUpdate({
+      _: 'updateChannel',
+      channel_id: id
+    });
   }
 
   public getChats() {
@@ -394,10 +478,6 @@ export class AppChatsManager extends AppManager {
     return true;
   }
 
-  /**
-   * A chat changed in place: the tabs' copy of it (what they read synchronously), the listeners and the copy kept
-   * for the next start follow
-   */
   private onChatChanged(chat: Exclude<Chat, Chat.chatEmpty>) {
     this.mirrorChat(chat);
     this.rootScope.dispatchEvent('chat_update', chat.id);
@@ -408,26 +488,13 @@ export class AppChatsManager extends AppManager {
     }
   }
 
-  /**
-   * Check the user's ability to do an action in chat
-   * @param id
-   * @param action creator can still send messages to left channel. so this function shows server rights. see canSendToPeer for local rights in messages manager.
-   * @param rights do not provide this parameter when checking rights for self
-   * @param isThread
-   * @returns
-   */
+  /** `action`: creator can still send to a left channel, so this shows the server rights; see canSendToPeer for local rights */
   public hasRights(id: ChatId, action: ChatRights, rights?: ChatAdminRights | ChatBannedRights, isThread?: boolean) {
-    // * what the member sends is let past the group's own restrictions once their boosts are enough, wherever it
-    // * is asked (tdesktop's unrestrictedByBoosts in amRestricted)
     const defaultBansLifted = rights === undefined && isSendRight(action) && this.isRestrictionLiftedByBoosts(id, action);
     return hasRights(this.getChat(id), action, rights, isThread, defaultBansLifted);
   }
 
-  /**
-   * Whether boosts can let the member past the group's own restriction of `action` (no `action`: slow mode's
-   * wait), as iOS and Android have it: a supergroup that asks for boosts to lift them — not a broadcast group,
-   * where only admins write — and never past a ban of the member's own. Read from the full chat already fetched
-   */
+  /** Whether boosts can lift the group's restriction of `action` (supergroup only, never past a ban); read from the full chat already fetched. */
   public canBoostsLiftRestriction(id: ChatId, action?: ChatRights) {
     const chat = this.getChat(id) as Chat.channel;
     if(
@@ -443,7 +510,6 @@ export class AppChatsManager extends AppManager {
     return !!channelFull?.boosts_unrestrict;
   }
 
-  // * a member who has given the group as many boosts as it asks for is let past what boosts can lift
   public isRestrictionLiftedByBoosts(id: ChatId, action?: ChatRights) {
     if(!this.canBoostsLiftRestriction(id, action)) {
       return false;
@@ -475,21 +541,9 @@ export class AppChatsManager extends AppManager {
     }).then(this.onChatUpdated.bind(this, id));
   }
 
-  /* public resolveUsername(username: string) {
-    return this.usernames[username] || 0;
-  } */
-
-  /* public saveChannelAccess(id: ChatId, accessHash: string) {
-    this.channelAccess[id] = accessHash;
-  } */
-
-  /* public saveIsMegagroup(id: ChatId) {
-    this.megagroups[id] = true;
-  } */
-
   public isChannel(id: ChatId) {
     const chat = this.chats[id];
-    return !!(chat && (chat._ === 'channel' || chat._ === 'channelForbidden')/*  || this.channelAccess[id] */);
+    return !!(chat && (chat._ === 'channel' || chat._ === 'channelForbidden'));
   }
 
   public isCommunity(id: ChatId) {
@@ -498,10 +552,6 @@ export class AppChatsManager extends AppManager {
   }
 
   public isMegagroup(id: ChatId) {
-    /* if(this.megagroups[id]) {
-      return true;
-    } */
-
     const chat: Chat = this.chats[id];
     return !!(chat as Chat.channel)?.pFlags?.megagroup;
   }
@@ -535,7 +585,6 @@ export class AppChatsManager extends AppManager {
       chat._ === 'communityForbidden' ||
       (chat as any as Chat.chatEmpty)._ === 'chatEmpty' ||
       (chat as Chat.chat).pFlags.left ||
-      // || (chat as any).pFlags.kicked
       (chat as Chat.chat).pFlags.deactivated) {
       good = false;
     }
@@ -553,10 +602,7 @@ export class AppChatsManager extends AppManager {
     return !!(chat.admin_rights?.pFlags?.manage_direct_messages);
   }
 
-  /**
-   * Who of the admins wrote a message of the channel's direct messages posted as the channel, for
-   * an admin to see (`channels.getMessageAuthor`); nothing when the server does not say
-   */
+  /** Nothing when the server does not say. */
   public getMessageAuthor(chatId: ChatId, mid: number) {
     const key = `${chatId}_${mid}`;
     let promise = this.messageAuthors.get(key);
@@ -574,9 +620,6 @@ export class AppChatsManager extends AppManager {
     return promise;
   }
 
-  /**
-   * The amount of stars necessary to be paid for every message if the target chat had enabled it
-   */
   public getStarsAmount(chatId: ChatId): number | undefined {
     const chat = this.getChat(chatId);
     if(chat?._ !== 'channel' || chat.admin_rights) return;
@@ -616,7 +659,7 @@ export class AppChatsManager extends AppManager {
       return {
         _: 'inputChannel',
         channel_id: id,
-        access_hash: chat.access_hash/*  || this.channelAccess[id] */ || '0'
+        access_hash: chat.access_hash || '0'
       };
     }
   }
@@ -744,8 +787,6 @@ export class AppChatsManager extends AppManager {
   }
 
   public onChatUpdated = (chatId: ChatId, updates?: Updates, forceInvalidation?: boolean) => {
-    // console.log('onChatUpdated', chatId, updates);
-
     this.apiUpdatesManager.processUpdateMessage(updates);
     // * can have no updates on editAdmin
     if(
@@ -760,7 +801,196 @@ export class AppChatsManager extends AppManager {
     return this.onChatUpdated(chatId, updates, true);
   }
 
+  public editChannelNews(id: ChatId, news: boolean) {
+    return this.moves.run(id, () => this.editChannelNewsNow(id, news));
+  }
+
+  private async editChannelNewsNow(id: ChatId, news: boolean) {
+    this.beginMove(id);
+    if(news) this.movingToNews.set(id, false);
+    try {
+      await this.editChannelNewsMove(id, news);
+    } catch(err) {
+      const rewritten = this.movingToNews.get(id);
+      this.movingToNews.delete(id);
+      if(rewritten) this.rereadChannel(id);
+      throw err;
+    } finally {
+      this.movingToNews.delete(id);
+    }
+  }
+
+  private async editChannelNewsMove(id: ChatId, news: boolean) {
+    const updates = await this.apiManager.invokeApi('channels.editChannelNews', {
+      channel: this.getChannelInput(id),
+      news
+    });
+    this.onChatUpdated(id, updates);
+    const isMoved = () => {
+      const chat = this.chats[id] as Chat.channel;
+      return chat?._ === 'channel' && (news ? isChannelInNews(chat) : !chat.pFlags.left);
+    };
+    const confirmed = isMoved() || (await this.getChannels([id]).then(isMoved, () => false));
+    this.setChannelInNews(id, news, confirmed ? undefined : news);
+  }
+
+  public addChannelToNews(id: ChatId) {
+    return this.moves.run(id, () => this.addChannelToNewsNow(id));
+  }
+
+  private async addChannelToNewsNow(id: ChatId) {
+    const result = await this.joinChannelNow(id, true);
+    if(result) {
+      return result;
+    }
+
+    if(!this.isNewsOnly(id)) {
+      await this.editChannelNewsNow(id, true);
+    }
+  }
+
+  public removeChannelFromNews(id: ChatId) {
+    return this.moves.run(id, () => this.removeChannelFromNewsNow(id));
+  }
+
+  private async removeChannelFromNewsNow(id: ChatId) {
+    if(!this.isNewsOnlyChat(await this.readBeforeLeave(id))) {
+      return;
+    }
+
+    await this.leaveChannelNow(id).catch((err: ApiError) => {
+      if(err?.type !== 'USER_NOT_PARTICIPANT' && err?.type !== 'CHANNEL_PRIVATE') throw err;
+    });
+    this.setChannelInNews(id, false);
+    this.appWidgetsManager.deletePeerWidgetStorage(id.toPeerId(true));
+  }
+
+  private setChannelInNews(id: ChatId, inNews: boolean, left?: boolean) {
+    const chat = this.chats[id];
+    if(chat?._ !== 'channel') {
+      return;
+    }
+
+    const peerId = id.toPeerId(true);
+    const restoreDialog = () => {
+      if(!inNews && this.isInChat(id) && !this.appMessagesManager.getDialogOnly(peerId)) {
+        this.appMessagesManager.reloadConversation(peerId);
+      }
+    };
+
+    if(!!chat.pFlags.in_news === inNews && (left === undefined || !!chat.pFlags.left === left)) {
+      this.rememberMove(id);
+      restoreDialog();
+      return;
+    }
+
+    const wasInNews = isInNewsFeed(chat);
+    const wasLeft = !!chat.pFlags.left;
+    setBooleanFlag(chat.pFlags, 'in_news', inNews);
+    if(left !== undefined) setBooleanFlag(chat.pFlags, 'left', left);
+    this.onChatChanged(chat);
+    this.rememberMove(id);
+    if(wasLeft !== !!chat.pFlags.left) {
+      this.rootScope.dispatchEvent('chat_participation', {chatId: id, left: !!chat.pFlags.left});
+    }
+
+    if(!wasInNews && isInNewsFeed(chat)) {
+      this.rootScope.dispatchEvent('news_channel_added', id);
+    }
+
+    restoreDialog();
+  }
+
+  public isNewsOnly(id: ChatId) {
+    return this.isNewsOnlyChat(this.getChat(id));
+  }
+
+  // Confirm a leave before deleting widget storage. An old response can arrive after a local join.
+  private confirmNewsLeft(id: ChatId) {
+    const confirm = () => {
+      if(!isInNewsFeed(this.chats[id])) {
+        this.appWidgetsManager.deletePeerWidgetStorage(id.toPeerId(true));
+      }
+    };
+    this.getChannels([id]).then(confirm, (err: ApiError) => err?.type === 'CHANNEL_PRIVATE' && confirm());
+  }
+
+  public isJustSeen(id: ChatId) {
+    const seen = this.firstSeen.get(id);
+    this.firstSeen.delete(id);
+    return seen !== undefined && Date.now() - seen < JUST_SEEN_TIME;
+  }
+
+  private beginMove(id: ChatId) {
+    this.movedMembership.delete(id);
+  }
+
+  private rememberMove(id: ChatId) {
+    const chat = this.chats[id];
+    if(chat?._ !== 'channel') return;
+    this.movedMembership.set(id, {
+      left: !!chat.pFlags.left,
+      inNews: !!chat.pFlags.in_news,
+      until: Date.now() + MOVE_HOLD_TIME,
+      at: this.timeManager.getServerTime()
+    });
+  }
+
+  private confirmAfterHold(id: ChatId) {
+    const moved = this.movedMembership.get(id);
+    if(!moved || moved.confirming) return;
+    moved.confirming = true;
+    self.setTimeout(() => {
+      if(this.movedMembership.get(id) === moved) this.movedMembership.delete(id);
+      this.rereadChannel(id);
+    }, Math.max(0, moved.until - Date.now()));
+  }
+
+  private rereadChannel(id: ChatId) {
+    this.getChannels([id]).then(() => {
+      this.apiUpdatesManager.processLocalUpdate({_: 'updateChannel', channel_id: id});
+    }, noop);
+  }
+
+  private keepMovedMembership(chat: Chat) {
+    const moved = chat._ === 'channel' && this.movedMembership.get(chat.id);
+    if(!moved) return;
+    if(Date.now() > moved.until) {
+      this.movedMembership.delete(chat.id);
+      return;
+    }
+
+    const flags = (chat as Chat.channel).pFlags;
+    setBooleanFlag(flags, 'left', moved.left);
+    setBooleanFlag(flags, 'in_news', moved.inNews);
+  }
+
+  private isNewsOnlyChat(chat: Chat) {
+    return chat?._ === 'channel' && !!chat.pFlags.broadcast && isChannelInNews(chat);
+  }
+
   public leaveChannel(id: ChatId) {
+    return this.moves.run(id, () => this.leaveChannelNow(id));
+  }
+
+  public leaveChannelFromChats(id: ChatId) {
+    return this.moves.run(id, async() => {
+      const chat = await this.readBeforeLeave(id);
+      if(chat?._ === 'channel' && !chat.pFlags.left) {
+        await this.leaveChannelNow(id);
+      }
+    });
+  }
+
+  // Check the server response itself before leaving. The cache may lag behind a move to News on another device.
+  private async readBeforeLeave(id: ChatId) {
+    this.beginMove(id);
+    const chats = await this.getChannels([id]);
+    return chats.find((chat) => chat.id === id);
+  }
+
+  private leaveChannelNow(id: ChatId) {
+    this.beginMove(id);
     return this.apiManager.invokeApi('channels.leaveChannel', {
       channel: this.getChannelInput(id)
     }).then(this.onChatUpdated.bind(this, id));
@@ -785,9 +1015,15 @@ export class AppChatsManager extends AppManager {
     return result.updates;
   }
 
-  public joinChannel(id: ChatId) {
+  public joinChannel(id: ChatId, forNews?: boolean) {
+    return this.moves.run(id, () => this.joinChannelNow(id, forNews));
+  }
+
+  private joinChannelNow(id: ChatId, forNews?: boolean) {
+    this.beginMove(id);
     return this.apiManager.invokeApi('channels.joinChannel', {
-      channel: this.getChannelInput(id)
+      channel: this.getChannelInput(id),
+      for_news: forNews || undefined
     }).then((result) => {
       const processed = this.processChatInviteJoinResult(result, id.toPeerId(true));
       // A guard-bot join has no updates until its WebView reaches a decision.
@@ -796,7 +1032,19 @@ export class AppChatsManager extends AppManager {
       }
 
       this.onChatUpdated(id, processed);
+      const chat = this.chats[id] as Chat.channel;
+      if(chat?._ === 'channel' && (forNews ? !!chat.pFlags.in_news : !chat.pFlags.left)) this.rememberMove(id);
     });
+  }
+
+  /**
+   * A private invite can be the first sight of a channel, leaving `saveApiChat` no earlier membership to
+   * compare.
+   */
+  public onChannelFirstJoined(id: ChatId) {
+    if(isInNewsFeed(this.chats[id])) {
+      this.rootScope.dispatchEvent('news_channel_added', id);
+    }
   }
 
   public addToChat(id: ChatId, userId: UserId | UserId[]) {
@@ -862,11 +1110,9 @@ export class AppChatsManager extends AppManager {
   }
 
   public deleteChat(id: ChatId) {
-    // return this.leaveChat(id).then(() => {
     return this.apiManager.invokeApi('messages.deleteChat', {
       chat_id: id
     });
-    // });
   }
 
   public convertToGigagroup(id: ChatId) {
@@ -1023,12 +1269,12 @@ export class AppChatsManager extends AppManager {
     this.appProfileManager.applyParticipantRank(id, peerId.toUserId(), rank);
   }
 
-  public editPhoto(id: ChatId, upload?: InputFile | ChatPhotoUpload) {
+  public editPhoto(id: ChatId, upload?: ChatPhotoUpload) {
     const inputChatPhoto: InputChatPhoto = upload ? {
       _: 'inputChatUploadedPhoto',
-      file: 'file' in upload ? upload.file : upload,
-      video: 'file' in upload ? upload.video : undefined,
-      video_start_ts: 'file' in upload ? upload.videoStartTs : undefined
+      file: upload.file,
+      video: upload.video,
+      video_start_ts: upload.videoStartTs
     } : {
       _: 'inputChatPhotoEmpty'
     };
@@ -1036,7 +1282,6 @@ export class AppChatsManager extends AppManager {
     return this.setChatPhoto(id, inputChatPhoto);
   }
 
-  /** One of the chat's earlier photos made its photo again ("Set as Main") */
   public setExistingPhoto(id: ChatId, photoId: Photo.photo['id']) {
     return this.setChatPhoto(id, {
       _: 'inputChatPhoto',
@@ -1076,18 +1321,31 @@ export class AppChatsManager extends AppManager {
       });
     }
 
-    return promise.then(this.onChatUpdated.bind(this, id));
+    // * the title is already the one asked for (e.g. saved by an earlier try of a screen that failed halfway)
+    return promise.then(this.onChatUpdated.bind(this, id), (err: ApiError) => {
+      if(err.type !== 'CHAT_NOT_MODIFIED' && err.type !== 'CHAT_TITLE_NOT_MODIFIED') {
+        throw err;
+      }
+    });
   }
 
   public editAbout(id: ChatId, about: string) {
     const peerId = id.toPeerId(true);
-    return this.apiManager.invokeApi('messages.editChatAbout', {
-      peer: this.appPeersManager.getInputPeerById(peerId),
-      about
-    }).then(() => {
+    const apply = () => {
       this.appProfileManager.modifyCachedFullChat(id, (chatFull) => {
         chatFull.about = about;
       });
+    };
+
+    return this.apiManager.invokeApi('messages.editChatAbout', {
+      peer: this.appPeersManager.getInputPeerById(peerId),
+      about
+    }).then(apply, (err: ApiError) => {
+      if(err.type !== 'CHAT_ABOUT_NOT_MODIFIED' && err.type !== 'CHAT_NOT_MODIFIED') {
+        throw err;
+      }
+
+      apply();
     });
   }
 
@@ -1137,9 +1395,7 @@ export class AppChatsManager extends AppManager {
     const rank = isObject(participant) ? (participant as ChannelParticipant.channelParticipant).rank : undefined;
     // * a member let off their restrictions stays one (desktop's applyEditBanned); one who was removed, or one
     // * the caller knew nothing of, is no member
-    const wasMember = isObject(participant) &&
-      participant._ !== 'channelParticipantLeft' &&
-      !isBannedParticipant(participant);
+    const wasMember = isObject(participant) && isMemberParticipant(participant as ChannelParticipant);
     let newParticipant: ChannelParticipant;
     if(Object.keys(bannedRights.pFlags).length) {
       newParticipant = {
@@ -1229,10 +1485,7 @@ export class AppChatsManager extends AppManager {
       params.paid_enabled = paidEnabled;
     }
 
-    // * of saves overlapping in flight (an autosave and the flush on leaving), an answer that comes after a newer
-    // * one was applied changes nothing
-    // * the generation is kept per field: an answer applies each field it carries unless a newer save
-    // * that carried the same field was applied already
+    // of overlapping saves, an answer after a newer one was applied changes nothing, per field
     const saves = this.reactionsSaves[id] ??= {sent: 0, applied: {reactions: 0, limit: 0, paid: 0}, values: {}};
     const generation = ++saves.sent;
     const apply = () => {
@@ -1368,6 +1621,7 @@ export class AppChatsManager extends AppManager {
       id: chatIds.map((chatId) => this.getChannelInput(chatId))
     }).then((messagesChats) => {
       this.saveApiChats(messagesChats.chats);
+      return messagesChats.chats;
     });
   }
 
@@ -1464,9 +1718,6 @@ export class AppChatsManager extends AppManager {
     return this.toggleSomething(chatId, 'toggleAutotranslation', enabled);
   }
 
-  /**
-   * Sets (or removes, when `stickerSet` is omitted) the group's sticker set or custom emoji pack.
-   */
   public async setGroupStickerSet(chatId: ChatId, stickerSet?: StickerSet.stickerSet, isEmoji?: boolean) {
     await this.apiManager.invokeApi(isEmoji ? 'channels.setEmojiStickers' : 'channels.setStickers', {
       channel: this.getChannelInput(chatId),
@@ -1536,11 +1787,7 @@ export class AppChatsManager extends AppManager {
     });
   }
 
-  /**
-   * Approves or dismisses every pending join request at once, or only those that came through
-   * `link`. The pending counter is the server's: its `updatePendingJoinRequests` when the answer carries
-   * one, else the queue read anew - never put at zero, which a request that came meanwhile contradicts.
-   */
+  /** The pending counter is the server's (`updatePendingJoinRequests`, else the queue read anew), never put at zero. */
   public hideAllChatJoinRequests(chatId: ChatId, approved: boolean, link?: string) {
     return this.apiManager.invokeApi('messages.hideAllChatJoinRequests', {
       peer: this.appChatsManager.getInputPeer(chatId),
@@ -1686,11 +1933,6 @@ export class AppChatsManager extends AppManager {
       fetchItems: ({offsetId, limit}) => this.fetchAdminLogs({channelId, search, flags, admins, offsetId, limit}),
       getId: (log) => log.id
     });
-
-    // const slices = cachedFetcher.cachedSlices.map(s => [...s])
-
-    // MTProtoMessagePort.getInstance<false>().invoke('log', {m: 'my-debug', result, slices})
-    // console.log('my-debug', {channelId, offsetId, limit, backLimit, result, slices})
 
     return result;
   }

@@ -1,3 +1,4 @@
+import Modes from '@config/modes';
 import {getTransition} from '@config/transitions';
 import getLayoutWidth from '@helpers/dom/getLayoutWidth';
 import isInSight from '@helpers/dom/isInSight';
@@ -5,10 +6,9 @@ import liteMode from '@helpers/liteMode';
 import noop from '@helpers/noop';
 import sequentialDom from '@helpers/sequentialDom';
 
-/** the `cross-fade` of `Animated` (`@helpers/solid/animations`), and of the DOM that has no Solid around it */
 export const CROSS_FADE_KEYFRAMES: Keyframe[] = [{opacity: 0}, {opacity: 1}];
+export const FADE_OUT_KEYFRAMES: Keyframe[] = [{opacity: 1}, {opacity: 0}];
 
-/** the timing of `Animated`, whatever it animates */
 export function getAnimatedOptions(duration = 200): KeyframeAnimationOptions {
   return {duration, easing: getTransition('standard').easing};
 }
@@ -23,22 +23,16 @@ export const STATUS_CROSSFADE_DURATION = 120;
 type Crossfade = {
   leaving: HTMLElement,
   fadingOut: Animation,
-  /** what it fades to, as it was given */
   nodes: (Node | string)[],
-  /** the text put in, wrapped for the crossfade - a text node has no box to fade */
   wrappers: HTMLElement[],
   fadingIn: Animation[],
-  /** how long this one takes, the default or what the caller asked for */
   duration: number,
-  /** from the width of what it held to the width of what it holds (`resize`) */
   resizing?: {animation: Animation, from: number, to: number},
-  /** of the resize last asked for: a frame starts only the last one */
   resizeVersion?: number
 };
 
 const crossfades: WeakMap<HTMLElement, Crossfade> = new WeakMap();
 
-/** Ends the crossfade of `element` at once, leaving it what it was crossfading to */
 function finishCrossfade(element: HTMLElement) {
   const crossfade = crossfades.get(element);
   if(!crossfade) {
@@ -62,16 +56,11 @@ function finishCrossfade(element: HTMLElement) {
   });
 }
 
-/**
- * What `element` is crossfading to, as `crossfadeContent` was given it, while it does - the
- * element's own children then hold the wrapped text of it, and what fades out
- */
 export function getCrossfadingTo(element: HTMLElement) {
   const crossfade = crossfades.get(element);
   return crossfade?.leaving.parentNode === element ? crossfade.nodes : undefined;
 }
 
-/** Puts `nodes` in before what is fading out, fading in in step with it */
 function enter(crossfade: Crossfade, nodes: (Node | string)[]) {
   const wrappers: HTMLElement[] = [];
   const entering = nodes.map((node) => {
@@ -98,14 +87,7 @@ function enter(crossfade: Crossfade, nodes: (Node | string)[]) {
   });
 }
 
-/**
- * Takes an element as wide as its content (`resize`) from the width of what it held to the
- * width of what it holds, in step with what is left of the crossfade. Nothing is read while the
- * caller writes: the widths are read in the next frame's measure phase - the old one off what
- * fades out, which keeps its own width (`width: max-content`), or off the resize under way - and
- * the resize starts in its mutate phase, before that frame paints. Out of sight, the crossfade
- * ends there instead
- */
+/** Takes an element as wide as its content from the old content's width to the new one's: widths are read in the next frame's measure phase and the resize starts in its mutate phase; out of sight, the crossfade ends there instead. */
 function resize(element: HTMLElement, crossfade: Crossfade) {
   let from: number;
   const {resizing} = crossfade;
@@ -159,22 +141,7 @@ function resize(element: HTMLElement, crossfade: Crossfade) {
 }
 
 /**
- * Puts `content` in place of what `element` holds with a crossfade: the old content fades out
- * over the new, which fades in. The new content takes the element's flow from the start - so
- * nothing is measured, and whoever looks for it finds it among the element's children - while
- * the old one is laid over the element's own box (`.crossfade-leaving`) and dropped once faded.
- * The `mode` says what the content is to what the element holds:
- *
- * - `crossfade` - another thing, to crossfade to;
- * - `update` - the content is of the kind it holds, new only in its details: a plain replacement,
- *   unless the element is crossfading to it, when the update fades in where that left off;
- * - `replace` - a plain replacement, cutting a crossfade short.
- *
- * With animations off or out of sight it is always the plain replacement.
- *
- * An element as wide as its content - next to something its width moves - can be given `resize`:
- * its width then goes from the old content's to the new one's in step with the crossfade, read
- * and started a frame later (`resize`) - and `duration`, when the default length is not its own
+ * Puts `content` in place of what `element` holds with a crossfade. `mode`: `crossfade` - another thing; `update` - same kind, new details: a plain replacement unless the element is crossfading to it, then it fades in where that left off; `replace` - a plain replacement, cutting a crossfade short. Always plain with animations off or out of sight. `resize` (for an element as wide as its content) is read and started a frame later.
  */
 export default function crossfadeContent(
   element: HTMLElement,
@@ -206,6 +173,7 @@ export default function crossfadeContent(
   const leaving = document.createElement('span');
   leaving.className = 'crossfade-leaving';
   leaving.setAttribute('aria-hidden', 'true');
+  if(Modes.a11y) leaving.inert = true;
   leaving.append(...element.childNodes);
   element.classList.add('is-crossfading');
   element.append(leaving);
@@ -214,7 +182,7 @@ export default function crossfadeContent(
   const crossfade: Crossfade = {
     leaving,
     // * faded out it stays so: it is dropped only once `finished` comes, which can be a frame later
-    fadingOut: leaving.animate(CROSS_FADE_KEYFRAMES.slice().reverse(), {...options, fill: 'forwards'}),
+    fadingOut: leaving.animate(FADE_OUT_KEYFRAMES, {...options, fill: 'forwards'}),
     nodes,
     wrappers: [],
     fadingIn: [],

@@ -1,13 +1,5 @@
 @use "../scss/shared" as *;
 
-// Shared by the email-setup popup, the "change login email" settings tab and the
-// auth-flow cards — every surface that asks for an email and then for the code
-// sent to it. Only the two steps' own layout lives here; the popup / tab / card
-// shell around them keeps its own module.
-//
-// The default is the popup's own look; `.onCard` (the `card` variant) drops the
-// bits of it that would stand out inside the sign-in shell, where the design
-// system's button radius and the cards' own rhythm already rule.
 .page {
   display: flex;
   flex-direction: column;
@@ -48,16 +40,12 @@
     margin-top: 1.5rem;
   }
 
-  // The popup is a fixed-height sheet, so its footer is pushed to the bottom with
-  // `margin-top: auto`; a card is as tall as its content, where `auto` collapses to
-  // nothing and the button ends up flush against the field. State the gap the other
-  // auth cards keep between the two.
+  // `auto` collapses in a card as tall as its content: state the gap the other auth cards keep
   .footer {
     margin-top: 1.5rem;
   }
 }
 
-// A settings tab: the field and the button share a section, spaced by its input wrapper.
 .onTab {
   align-items: stretch;
 
@@ -67,7 +55,6 @@
   }
 }
 
-// a card and a tab take the design system's button radius instead of the popup's pill
 .onCard,
 .onTab {
   .button {
@@ -75,9 +62,7 @@
   }
 }
 
-// The masked run is a spoiler made of inline-block letters, and every one of them
-// is a place the line may break. An address is one word: it moves to the next line
-// whole, and only one too long for the line at all breaks inside itself.
+// the masked run is a spoiler of inline-block letters, each a possible break: an address moves to the next line whole
 .emailPattern {
   display: inline-block;
   max-width: 100%;

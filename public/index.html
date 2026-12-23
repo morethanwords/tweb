@@ -10,6 +10,8 @@
     <title>Telegram Web</title>
     <meta name="description" content="Telegram is a cloud-based mobile and desktop messaging app with a focus on security and speed.">
     <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,shrink-to-fit=no,viewport-fit=cover">
+    <!-- the page for scripts turned off can be zoomed, unlike the app: the later viewport wins -->
+    <noscript><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=10,user-scalable=yes"></noscript>
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-title" content="Telegram Web">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -20,6 +22,111 @@
     <meta name="msapplication-config" content="browserconfig.xml?v=jw3mK7G9Ry">
     <meta name="theme-color" content="#ffffff">
     <meta name="color-scheme" content="light">
+    <!-- the last theme's background and color scheme, before anything is painted (src/helpers/bootTheme.inline.ts) -->
+    <script>
+"use strict";(()=>{function s(e,t=""){try{return localStorage.getItem(e)??t}catch{return t}}function m(e){try{return JSON.parse(e)}catch{}}function n(e){return m(s(e,null))}function r(e){return typeof e=="object"&&e!==null}var a="tweb-boot-theme",u="(prefers-color-scheme: dark)";function i(){return matchMedia(u).matches?"dark":"light"}function c(){let e=n(a);if(!r(e))return;let t=e.system?i():e.scheme,o=t&&e[t];return{scheme:t,system:!!e.system,colors:r(o)?o:void 0}}try{let e=c(),t=e?.colors?.background;if(t){document.documentElement.style.setProperty("--body-background-color",t),document.querySelector('meta[name="color-scheme"]').setAttribute("content",e.scheme);let o=e.colors.themeColor;o&&document.querySelector('meta[name="theme-color"]').setAttribute("content",o)}}catch{}})();
+</script>
+    <style>#unsupported-browser{box-sizing:border-box;color:#000;text-align:center;background:#fff;width:100%;height:100%;padding:1rem;font:16px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Helvetica,Arial,sans-serif;display:flex;position:fixed;top:0;left:0;overflow:auto}#unsupported-browser>div{max-width:26rem;margin:auto}#unsupported-browser h1{margin:0 0 .75rem;font-size:1.25rem}#unsupported-browser p{color:#707579;margin:0 0 1.25rem}#unsupported-browser a,#unsupported-browser button{font:inherit;cursor:pointer;color:#fff;background:#2775cc;border:0;border-radius:.5rem;margin:.25rem;padding:.625rem 1rem;text-decoration:none;display:inline-block}#unsupported-browser button{color:#2775cc;background:0 0}#unsupported-browser a:focus-visible{outline-offset:2px;outline:2px solid #2775cc}#unsupported-browser button:focus-visible{outline-offset:2px;outline:2px solid #2775cc}#unsupported-browser-status{margin:.75rem 0 0}@media (prefers-color-scheme:dark){#unsupported-browser{color:#fff;background:#212121}#unsupported-browser p{color:#aaa}#unsupported-browser a{background:#7461d6}#unsupported-browser button{color:#9d8eea}#unsupported-browser a:focus-visible{outline-color:#9d8eea}#unsupported-browser button:focus-visible{outline-color:#9d8eea}}</style>
+    <script>
+      // * the browsers everything works in, and a page saying so to the others instead of a white one. Each test is a
+      // * feature the app uses without a fallback, with the versions it came in (Chrome, Firefox, Safari); together they
+      // * make the versions the page names. A browser below them gets the page in place of the rest of this one, so
+      // * nothing of the app loads; one that can start the app at all (module scripts and workers, ES2020) may open it
+      // * anyway, and is not asked again. Written for any browser: ES5 only
+      (function() {
+        var STORAGE_KEY = 'tweb-open-unsupported';
+        var cssSupports = function(property, value) {
+          return !!(window.CSS && CSS.supports && CSS.supports(property, value));
+        };
+
+        // * a browser with module workers reads the options' `type`, and then finds the address invalid: no worker starts
+        var moduleWorkers = false;
+        try {
+          var workerOptions = {};
+          Object.defineProperty(workerOptions, 'type', {get: function() { moduleWorkers = true; return 'module'; }});
+          new Worker('http://[', workerOptions);
+        } catch(err) {}
+
+        var tests = [
+          function() { return cssSupports('grid-template-columns', 'subgrid'); }, // 117, 71, 16: Instant View's lists
+          function() { return cssSupports('text-wrap', 'nowrap'); }, // 114, 124, 17.4: the media editor's text
+          function() { return cssSupports('color', 'color-mix(in srgb, red, blue)'); }, // 111, 113, 16.2
+          function() { return CSS.supports('selector(:has(a))'); }, // 105, 121, 15.4
+          function() { return typeof(CSS.registerProperty) === 'function'; }, // 78, 128, 16.4
+          function() { return new RegExp('(?<=a)b').test('ab'); }, // 62, 78, 16.4: parsing the composer's chunks
+          function() { return !!(window.Intl && Intl.Segmenter); }, // 87, 125, 14.1: the composer
+          function() { return typeof(structuredClone) === 'function'; }, // 98, 94, 15.4
+          function() { return moduleWorkers; } // 80, 114, 15: the app's workers
+        ];
+
+        var supported = true;
+        for(var i = 0; i < tests.length && supported; ++i) {
+          try {
+            supported = !!tests[i]();
+          } catch(err) {
+            supported = false;
+          }
+        }
+
+        if(supported) {
+          return;
+        }
+
+        // * the choice to open it anyway: read, or kept when given; false without localStorage, which the app needs too
+        var openedAnyway = function(value) {
+          try {
+            if(value) {
+              localStorage.setItem(STORAGE_KEY, value);
+              return true;
+            }
+
+            return !!localStorage.getItem(STORAGE_KEY);
+          } catch(err) {
+            return false;
+          }
+        };
+
+        var canRun = false;
+        try {
+          canRun = moduleWorkers && 'noModule' in HTMLScriptElement.prototype && !!new Function('a', 'return a?.b ?? 1') &&
+            new RegExp('(?<=a)b').test('ab') && typeof(structuredClone) === 'function';
+        } catch(err) {}
+
+        if(canRun && openedAnyway()) {
+          return;
+        }
+
+        // * the page can be zoomed, unlike the app
+        var viewport = document.querySelector && document.querySelector('meta[name="viewport"]');
+        if(viewport) {
+          viewport.setAttribute('content', 'width=device-width,initial-scale=1,maximum-scale=10,user-scalable=yes');
+        }
+
+        // * what follows, the app's script and the rest of the page, becomes hidden text
+        document.write('<div id="unsupported-browser" lang="en" dir="ltr"><div>' +
+          '<h1>This browser is not supported</h1>' +
+          '<p>Telegram Web works in Chrome or Edge 117, Firefox 128, Safari 17.4 (iOS 17.4 on iPhone and iPad) and newer. Please update your browser, or use the Telegram app.</p>' +
+          '<a href="https://telegram.org/apps">Get the Telegram app</a>' +
+          (canRun ? '<button type="button" id="unsupported-browser-open">Open anyway</button><p id="unsupported-browser-status" role="status"></p>' : '') +
+          '</div></div>' +
+          '<plaintext style="display:none">');
+
+        var button = document.getElementById('unsupported-browser-open');
+        if(button) {
+          button.onclick = function() {
+            if(openedAnyway('1')) {
+              location.reload();
+            } else {
+              var status = document.getElementById('unsupported-browser-status');
+              status.textContent = 'This browser blocks site data, which Telegram Web needs.';
+              if(status.scrollIntoView) {
+                status.scrollIntoView(false);
+              }
+            }
+          };
+        }
+      })();
+    </script>
     <meta name="google" content="notranslate">
 
     <meta property="og:type" content="website">
@@ -42,153 +149,18 @@
     <link rel="canonical" href="https://web.telegram.org/">
 
     <link rel="manifest" id="manifest">
-    <script type="module" crossorigin src="./index-Dthh6gB6.js"></script>
+    <script type="module" crossorigin src="./index-C8ynvVR5.js"></script>
     <link rel="modulepreload" crossorigin href="./rolldown-runtime-CdcDxHOQ.js">
-    <link rel="modulepreload" crossorigin href="./userAgent-Cja3P3v1.js">
-    <link rel="modulepreload" crossorigin href="./app-B3AbKbVS.js">
-    <link rel="modulepreload" crossorigin href="./constants-DoixZWXX.js">
-    <link rel="modulepreload" crossorigin href="./logger-Zyf8372w.js">
-    <link rel="modulepreload" crossorigin href="./eventListenerBase-Clc7qy74.js">
-    <link rel="modulepreload" crossorigin href="./makeError-CU-4UDfS.js">
-    <link rel="modulepreload" crossorigin href="./superMessagePort-DCbQ27Tw.js">
-    <link rel="modulepreload" crossorigin href="./appWindow-DIkXTT2w.js">
-    <link rel="modulepreload" crossorigin href="./bindManagersToAccount-JVm7nXNI.js">
-    <link rel="modulepreload" crossorigin href="./getCurrentAccount-DC6EjCD1.js">
-    <link rel="modulepreload" crossorigin href="./cancelEvent-Bs2qkQ0q.js">
-    <link rel="modulepreload" crossorigin href="./appNavigationController-CQ3MJjmI.js">
-    <link rel="modulepreload" crossorigin href="./touchSupport-BE13YGjh.js">
-    <link rel="modulepreload" crossorigin href="./findUpClassName-SQIKk7wK.js">
-    <link rel="modulepreload" crossorigin href="./schedulers-BmXlhWxK.js">
-    <link rel="modulepreload" crossorigin href="./noop-BSG7svdz.js">
-    <link rel="modulepreload" crossorigin href="./pause-DLoMQAIJ.js">
-    <link rel="modulepreload" crossorigin href="./mainMessagePort-brvsIwI2.js">
-    <link rel="modulepreload" crossorigin href="./rootScope-0osDGv7g.js">
-    <link rel="modulepreload" crossorigin href="./solid-B0Du5GQu.js">
-    <link rel="modulepreload" crossorigin href="./clamp-CCzIhYEL.js">
-    <link rel="modulepreload" crossorigin href="./state-DwkxUqZj.js">
-    <link rel="modulepreload" crossorigin href="./setDeepProperty-BkdiusWR.js">
-    <link rel="modulepreload" crossorigin href="./store-CT-NUIEH.js">
-    <link rel="modulepreload" crossorigin href="./liteMode-ChUmwLmV.js">
-    <link rel="modulepreload" crossorigin href="./crc32-D-NWL4oj.js">
-    <link rel="modulepreload" crossorigin href="./browser-DiPVYfgT.js">
-    <link rel="modulepreload" crossorigin href="./lerp-DntFbA3F.js">
-    <link rel="modulepreload" crossorigin href="./accumulate-vWhszkxe.js">
-    <link rel="modulepreload" crossorigin href="./mediaSizes-BWHUPzdh.js">
-    <link rel="modulepreload" crossorigin href="./cancellablePromise-DsXCnXYL.js">
-    <link rel="modulepreload" crossorigin href="./useHeavyAnimationCheck-CFCA7UNb.js">
-    <link rel="modulepreload" crossorigin href="./themeController--sGWSHhj.js">
-    <link rel="modulepreload" crossorigin href="./icon-BHUTk2fd.js">
-    <link rel="modulepreload" crossorigin href="./emojiSupport-Dfba4njw.js">
-    <link rel="modulepreload" crossorigin href="./idb-CqAoH9kA.js">
-    <link rel="modulepreload" crossorigin href="./cryptoMessagePort-BNadjoXG.js">
-    <link rel="modulepreload" crossorigin href="./encryptedStorageLayer-symx0EjG.js">
-    <link rel="modulepreload" crossorigin href="./regex-CVarRK5W.js">
-    <link rel="modulepreload" crossorigin href="./commonStateStorage-Bl9V9AQI.js">
-    <link rel="modulepreload" crossorigin href="./tsNow-CUas2rMS.js">
-    <link rel="modulepreload" crossorigin href="./bytesToHex-BNzimfNT.js">
-    <link rel="modulepreload" crossorigin href="./randomize-KaZ59YBm.js">
-    <link rel="modulepreload" crossorigin href="./constants-Ce7To9Xh.js">
-    <link rel="modulepreload" crossorigin href="./objectUrlUtils-DlLhrJbW.js">
-    <link rel="modulepreload" crossorigin href="./preload-helper-CUnWkk41.js">
-    <link rel="modulepreload" crossorigin href="./langPack-DI22e6Z_.js">
-    <link rel="modulepreload" crossorigin href="./idleController-DQ64KrH7.js">
-    <link rel="modulepreload" crossorigin href="./getServerMessageId-Cwk7f3-m.js">
-    <link rel="modulepreload" crossorigin href="./telegramMeWebManager-DxPfPICn.js">
-    <link rel="modulepreload" crossorigin href="./restrictions-Dq_9Cd3p.js">
-    <link rel="modulepreload" crossorigin href="./hotModule-B-IlHV9s.js">
-    <link rel="modulepreload" crossorigin href="./contentSettings-DSmVpi6C.js">
-    <link rel="modulepreload" crossorigin href="./hotReloadGuard-B3rqCrwy.js">
-    <link rel="modulepreload" crossorigin href="./hotReloadGuardProvider-zg2p5tIa.js">
-    <link rel="modulepreload" crossorigin href="./emoji-fKoZ-Fbi.js">
-    <link rel="modulepreload" crossorigin href="./apiManagerProxy-xL1OSBOW.js">
-    <link rel="modulepreload" crossorigin href="./bufferConcats-CgXOM_Qd.js">
-    <link rel="modulepreload" crossorigin href="./memoryStats-D-seQmxH.js">
-    <link rel="modulepreload" crossorigin href="./createDownloadAnchor-kda53v4X.js">
-    <link rel="modulepreload" crossorigin href="./web-FH1QzTRi.js">
-    <link rel="modulepreload" crossorigin href="./overlayCounter-BQsjfuD-.js">
-    <link rel="modulepreload" crossorigin href="./common-2syo52nH.js">
-    <link rel="modulepreload" crossorigin href="./resizeObserver-u8B81WMG.js">
-    <link rel="modulepreload" crossorigin href="./overlayScrollSupport-Qw3zT4z4.js">
-    <link rel="modulepreload" crossorigin href="./sequentialDom-Clxkjne4.js">
-    <link rel="modulepreload" crossorigin href="./findUpAsChild-fvhi4L2J.js">
-    <link rel="modulepreload" crossorigin href="./ripple-Dhl9VS3Y.js">
-    <link rel="modulepreload" crossorigin href="./middleware-xMKGRz46.js">
-    <link rel="modulepreload" crossorigin href="./safePlay-BMg492N1.js">
-    <link rel="modulepreload" crossorigin href="./forEachReverse-By8oLWoz.js">
-    <link rel="modulepreload" crossorigin href="./animationIntersector-D_7HheB8.js">
-    <link rel="modulepreload" crossorigin href="./dispatchEvent-BUBCpItv.js">
-    <link rel="modulepreload" crossorigin href="./buttonKeyDown-B_GkEtbZ.js">
-    <link rel="modulepreload" crossorigin href="./clickEvent-BSZZBdkr.js">
-    <link rel="modulepreload" crossorigin href="./throttle-CiJkvqeV.js">
-    <link rel="modulepreload" crossorigin href="./getEmojiUnified-_bJW4xGb.js">
-    <link rel="modulepreload" crossorigin href="./parseEntities-Bc-2hqa1.js">
-    <link rel="modulepreload" crossorigin href="./weakRefSet-D3PuxdgC.js">
-    <link rel="modulepreload" crossorigin href="./isDocumentRTL-D2Q0700l.js">
-    <link rel="modulepreload" crossorigin href="./iconButtonLabel-Mp6hZvu4.js">
-    <link rel="modulepreload" crossorigin href="./button-CSMr0Q-D.js">
-    <link rel="modulepreload" crossorigin href="./clearMediaElementSource-nyXce2uw.js">
-    <link rel="modulepreload" crossorigin href="./blur-DU-jt45o.js">
-    <link rel="modulepreload" crossorigin href="./bytesFromHex-QLnICFl3.js">
-    <link rel="modulepreload" crossorigin href="./singleTransition-Dnks1xRc.js">
-    <link rel="modulepreload" crossorigin href="./withTimeout-DaOMtwjJ.js">
-    <link rel="modulepreload" crossorigin href="./animation-BPdhRxaC.js">
-    <link rel="modulepreload" crossorigin href="./lottieMessagePort-BFG_sF2t.js">
-    <link rel="modulepreload" crossorigin href="./imageBitmapSupport-CNVQ3Fpp.js">
-    <link rel="modulepreload" crossorigin href="./forgetFailedRequest-Cy4cA2Yn.js">
-    <link rel="modulepreload" crossorigin href="./webAssemblyBaselineSupport-DxudPiQc.js">
-    <link rel="modulepreload" crossorigin href="./lottieLoader-CWczoMP-.js">
-    <link rel="modulepreload" crossorigin href="./getStickerEffectThumb-D_cobYZy.js">
-    <link rel="modulepreload" crossorigin href="./nMap-Cbl_DXEs.js">
-    <link rel="modulepreload" crossorigin href="./easings-BWhDqqVj.js">
-    <link rel="modulepreload" crossorigin href="./requestRAF-tfYz3awG.js">
-    <link rel="modulepreload" crossorigin href="./animateValue-C4sxK1Rv.js">
-    <link rel="modulepreload" crossorigin href="./assumeType-BYaTufSQ.js">
-    <link rel="modulepreload" crossorigin href="./createVideo-b5Bt3nf-.js">
-    <link rel="modulepreload" crossorigin href="./mimeTypeMap-w1K8HNEw.js">
-    <link rel="modulepreload" crossorigin href="./appDownloadManager-CURznxjO.js">
-    <link rel="modulepreload" crossorigin href="./choosePhotoSize-DPKBcmR7.js">
-    <link rel="modulepreload" crossorigin href="./throttleWithRaf-D7wJ7PpZ.js">
-    <link rel="modulepreload" crossorigin href="./stickerType-5EyD7iZd.js">
-    <link rel="modulepreload" crossorigin href="./sticker-CZgRPPZq.js">
-    <link rel="modulepreload" crossorigin href="./replaceContent-CdLa6W1X.js">
-    <link rel="modulepreload" crossorigin href="./emojiImage-CkC8ylzm.js">
-    <link rel="modulepreload" crossorigin href="./renderer-GKuvtfsc.js">
-    <link rel="modulepreload" crossorigin href="./classNames-HGN7N_ne.js">
-    <link rel="modulepreload" crossorigin href="./iconTsx-BRufHQtf.js">
-    <link rel="modulepreload" crossorigin href="./fullScreen-ZY2PEhFS.js">
-    <link rel="modulepreload" crossorigin href="./listenerSetter-CQfoiUkF.js">
-    <link rel="modulepreload" crossorigin href="./tooltipController-CB1CCa63.js">
-    <link rel="modulepreload" crossorigin href="./rippleElement-DrTuM89o.js">
-    <link rel="modulepreload" crossorigin href="./classname-B21K12sM.js">
-    <link rel="modulepreload" crossorigin href="./dist-BnxGmwgm.js">
-    <link rel="modulepreload" crossorigin href="./i18n-DNTA4IoG.js">
-    <link rel="modulepreload" crossorigin href="./buttonTsx-CPhsBMp-.js">
-    <link rel="modulepreload" crossorigin href="./putPreloader-CqBt1NV2.js">
-    <link rel="modulepreload" crossorigin href="./scrollable2-DvWo4TzD.js">
-    <link rel="modulepreload" crossorigin href="./focusTrap-Cp4EgNes.js">
-    <link rel="modulepreload" crossorigin href="./isKeyboardControl-Cna_1Ssl.js">
-    <link rel="modulepreload" crossorigin href="./placeCaretAtEnd-PFyyYwgT.js">
-    <link rel="modulepreload" crossorigin href="./scrollRegion-1Hll1ilW.js">
-    <link rel="modulepreload" crossorigin href="./indexTsx-iqGs3gqv.js">
-    <link rel="modulepreload" crossorigin href="./lowerBound-BZw-4_oO.js">
-    <link rel="modulepreload" crossorigin href="./labelControl-4-91J8FU.js">
-    <link rel="modulepreload" crossorigin href="./documentFragmentToHTML-jbzXo9xb.js">
-    <link rel="modulepreload" crossorigin href="./findUpTag-CCXoAgbQ.js">
-    <link rel="modulepreload" crossorigin href="./combineSameEntities-gGCCjlhw.js">
-    <link rel="modulepreload" crossorigin href="./sortEntities-Co9n5D5P.js">
-    <link rel="modulepreload" crossorigin href="./whichChild-CUcHVYw_.js">
-    <link rel="modulepreload" crossorigin href="./inputField-cwvurket.js">
-    <link rel="modulepreload" crossorigin href="./passwordInputField-DLkickiZ.js">
-    <link rel="modulepreload" crossorigin href="./password-E0s62GE0.js">
-    <link rel="modulepreload" crossorigin href="./inputFieldTsx-9Kh9wpi-.js">
-    <link rel="modulepreload" crossorigin href="./updateColumnWidths-CoIYxKfU.js">
-    <link rel="modulepreload" crossorigin href="./numberThousandSplitter-C3KOS81M.js">
-    <link rel="stylesheet" crossorigin href="./index-CI605M7_.css">
+    <link rel="stylesheet" crossorigin href="./index-CbeGW9t6.css">
   </head>
   <body class="animation-level-1 animation-level-2 has-auth-pages rounded-sections">
-    <!--[if IE]>
-      <p class="browserupgrade">You are using an <strong>outdated</strong> browser. Please <a href="https://browsehappy.com/">upgrade your browser</a> to improve your experience and security.</p>
-    <![endif]-->
+    <noscript>
+      <div id="unsupported-browser" lang="en" dir="ltr"><div>
+        <h1>JavaScript is turned off</h1>
+        <p>Telegram Web needs JavaScript. Please turn it on, or use the Telegram app.</p>
+        <a href="https://telegram.org/apps">Get the Telegram app</a>
+      </div></div>
+    </noscript>
     <svg style="position: absolute; top: -10000px; left: -10000px;">
       <defs id="svg-defs">
         <clipPath id="tooltip-notch-clip">
@@ -254,6 +226,12 @@
         </div>
       </div>
     </div>
+    <!-- the chat list as the previous session left it, painted before any of the app's code runs
+    (src/lib/bootSnapshot/reader.inline.ts) -->
+    <script id="boot-snapshot">
+"use strict";(()=>{var tt="account";var F=[1,2,3,4];function E(t){return`account${t}`}function et(t,e){return!!t.isTest&&!e}var ke=[...F.map(E),"auth_key_fingerprint","user_auth","dc"];function h(t,e=""){try{return localStorage.getItem(t)??e}catch{return e}}function ot(t,e){try{return localStorage.setItem(t,e),!0}catch{return!1}}function nt(t){try{localStorage.removeItem(t)}catch{}}function R(t){try{return JSON.parse(t)}catch{}}function b(t){return R(h(t,null))}var rt="sidebar-left-width";function S(t){return typeof t=="object"&&t!==null}var jt="experimental_flags",Wt=["debug","logs","a11y","rtl","noSharedWorker","noServiceWorker","noWorker","noOffscreenCanvas","noObjectUrlRevoke","noPfs","noOpusDred","snapshot","http","noMultipleTransports","forceHideNonContactLinks"];function N(){let t=b(jt);return new Set(Array.isArray(t)?Wt.filter(e=>t.includes(e)):[])}function st(t){return new URLSearchParams(location.search).getAll(t).includes("1")}function U(){return st("test")||!1}function it(t){let e=new URLSearchParams(t);return{popups:e.has("popups"),widgets:e.has("widgets")}}function v(t,e){return st(t)||e.has(t)}function ct(t){return v("snapshot",t)&&!U()}var Yt=2,Zt=4e5;function Jt(){return typeof window<"u"?window.tgBootSnapshot:void 0}function H(t){return"tweb-boot-snapshot-"+t}function K(t,e){return!S(t)||t.format!==Yt||typeof t.html!="string"||t.html.length>Zt?"format":e.version?t.version!==e.version?"version":!e.userId||t.userId!==e.userId?"account":t.width!==e.width||t.dpr!==e.dpr||(t.sidebar||"")!==(e.sidebar||"")||!(e.height<=t.height)?"layout":!!t.forcedRtl!=!!e.forcedRtl?"direction":t.scheme!==e.scheme||(t.background||"")!==(e.background||"")?"theme":t.mobile&&e.hash?"chat":"":"unknown"}function ut(){return document.querySelector('head link[rel="stylesheet"]')}function lt(){return{width:innerWidth,dpr:devicePixelRatio||1,height:innerHeight,sidebar:h(rt)}}var Xt="tweb-boot-snapshot-epoch";function dt(t){let e=b(E(t));return S(e)&&e.userId&&!et(e,U())?String(e.userId):""}function Qt(){ot(Xt,Date.now().toString(36)+Math.random().toString(36).slice(2))}function at(t){Qt();for(let e of t)nt(H(e))}function pt(t=F){at(t);try{navigator.locks.request(mt,()=>at(t)).catch(()=>{})}catch{}Jt()?.recheck()}var mt="tweb-boot-snapshot",te="tweb-passcode-change",ee="tweb-boot-snapshot-passcode";function P(){return!!h(ee)}async function ft(){try{let{held:t,pending:e}=await navigator.locks.query();return[...t,...e].some(({name:o,mode:n})=>n==="exclusive"&&(o===mt||o===te))}catch{return!0}}var ht="http://www.w3.org/1999/xhtml",C="http://www.w3.org/2000/svg";function gt(t,e=document){let o=e.createElement("template");return o.innerHTML=t,o.content}var St="is-list-held",yt="auth-flow-root";var _="boot-snapshot",O="data-snapshot-peer",oe=".menu-horizontal-div > *",At="#folders-container."+St;function Tt(t){let e=t?.querySelector(oe);return e?.checkVisibility()?e:void 0}var ne=64;function re(t){return t==="img"||t==="input"||t==="br"}var L=t=>new Set(t.split(" ")),se=L("div span i b strong em u s a img ul ol li p br button input style"),ie=L("svg g path use circle rect ellipse line polyline polygon defs linearGradient radialGradient stop clipPath"),ce=L("viewBox d fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset fill-rule clip-rule opacity fill-opacity stroke-opacity transform x y x1 y1 x2 y2 cx cy r rx ry width height points offset stop-color stop-opacity gradientUnits gradientTransform preserveAspectRatio clip-path"),ae=L("column-left chatlist-container folders-container search-container chats-archived-container"),ue=/^[a-z][a-z0-9]*(-[a-z0-9]+)+$/,xt=/data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*/,le=new RegExp(`^${xt.source}$`),de=new RegExp(String.raw`url\(\s*(["']?)(?:${xt.source}|data:image\/svg\+xml(?:;base64)?,[^"'\\<>\s]*)\1\s*\)`,"gi"),pe=/^[A-Za-z0-9_-]{1,100}$/,me=(t,e)=>{if(t.length>3e5||/[\\<>{}@]|expression\s*\(|javascript:/i.test(t))return!1;let o=e?t.replace(de,""):t;return!/url\s*\(|image-set\s*\(|image\s*\(|src\s*\(/i.test(o)},fe=t=>{let e=[],o=0,n="",r=0;for(let s=0;s<t.length;++s){let i=t[s];n?i===n&&(n=""):i==='"'||i==="'"?n=i:i==="("?++o:i===")"?o=Math.max(0,o-1):i===";"&&!o&&(e.push(t.slice(r,s)),r=s+1)}return e.push(t.slice(r)),e};function I(t,e){let o=[];return fe(t).forEach(n=>{let r=n.indexOf(":");if(r<0)return;let s=n.slice(0,r).trim(),i=n.slice(r+1).trim(),a=/!\s*important$/i.test(i);a&&(i=i.replace(/!\s*important$/i,"").trim());let p=/^--[A-Za-z0-9_-]{1,100}$/.test(s);(e?!p:!p&&!/^-?[a-z][a-z-]{0,60}$/.test(s))||/^(behavior|-moz-binding)$/i.test(s)||!i||!me(i,!e)||o.push(s+": "+i+(a?" !important":""))}),o.join("; ")}function he(t){let e=[],o=/([^{}]+)\{([^{}]*)\}/g,n,r=0;for(;n=o.exec(t);){if(t.slice(r,n.index).trim())return"";r=o.lastIndex;let s=n[1].trim(),i=I(n[2]);!/^[A-Za-z0-9_\-.#:>+~*\s,]{1,500}$/.test(s)||!i||e.push(s.split(",").map(a=>(a=a.trim(),a.indexOf("."+_+" ")===0?a:"."+_+" "+a)).join(", ")+" {"+i+"}")}return t.slice(r).trim()?"":e.join(`
+`)}function ge(t,e,o,n){let r=!1;return o==="class"?r=n.length<=2e3:o==="dir"?r=/^(ltr|rtl|auto)$/.test(n):o==="aria-hidden"?r=/^(true|false)$/.test(n):o==="id"?r=!e&&ae.has(n):o==="style"?r=!!(n=I(n)):o===O?r=!e&&/^-?\d{1,20}$/.test(n):o==="data-color"?r=!e&&/^[a-z]{1,20}$/.test(n):o==="data-stories-count"?r=!e&&/^\d{1,3}$/.test(n):e?o==="href"||o==="xlink:href"?(r=t==="use"&&/^#[A-Za-z0-9_-]{1,100}$/.test(n),o="href"):r=ce.has(o)&&n.length<=2e4&&!/javascript:|data:|[<>\\]/i.test(n)&&(n.indexOf("url(")<0||/^url\(["']?#[A-Za-z0-9_-]{1,100}["']?\)$/.test(n)):t==="img"?o==="src"?r=n.length<=2e5&&le.test(n):o==="alt"?r=n.length<=100:(o==="width"||o==="height")&&(r=/^\d{1,4}$/.test(n)):t==="input"&&(r=o==="type"&&n==="text"),r?[o,n]:void 0}function Se(t,e){let o=t.localName;if(t.namespaceURI===C)return ie.has(o)&&(e||o==="svg")?o:void 0;if(!(t.namespaceURI!==ht||e))return ue.test(o)&&(o="span"),se.has(o)?o:void 0}function ye(t,e,o,n=!1,r=0){if(t.nodeType===Node.TEXT_NODE)return e.text(t.data,o);if(t.nodeType!==Node.ELEMENT_NODE||r>=ne)return;let s=t,i=Se(s,n);if(!i)return;if(i==="style"){let d=he(e.rules?e.rules(s):s.textContent||"");return d?e.style(d):void 0}let a=e.enter?e.enter(s,i,n,o):{state:o};if(!a)return;let p=s.namespaceURI===C,l=a.attributes||{},f=[],y=(d,T)=>{let g=ge(i,p,d,T);g&&f.push(g)};for(let d in l)y(d,l[d]);for(let{name:d,value:T}of Array.from(s.attributes))Object.prototype.hasOwnProperty.call(l,d)||y(d,T);if(i==="img"&&!f.some(([d])=>d==="src"))return;let A=re(i)?void 0:bt(s,e,a.state,p,r+1);return e.element(i,p,f,A)}function bt(t,e,o,n=!1,r=0){let s=[];for(let i=t.firstChild;i;i=i.nextSibling){let a=ye(i,e,o,n,r);a!==void 0&&s.push(a)}return s}function Et(t,e){let o=gt(String(t),document.implementation.createHTMLDocument("")),n=e.createDocumentFragment();return n.append(...bt(o,{text:r=>e.createTextNode(r),style:r=>{let s=e.createElement("style");return s.textContent=r,s},element:(r,s,i,a)=>{let p=s?e.createElementNS(C,r):e.createElement(r);return i.forEach(([l,f])=>p.setAttribute(l,f)),a&&p.append(...a),p}},void 0)),n}function z(t){return String(t||"").split(/\s+/).filter(e=>pe.test(e)).join(" ")}function _t(t){return t=parseInt((t||"1")+""),t<=4&&t>=1?t:1}function wt(t){let e=new URL(t).searchParams;return _t(e.get(tt)||"")}var Ae=["web.telegram.org","webk.telegram.org"];function Te(t=location.hostname){return Ae.includes(t)}var xe="tweb-expected-account";function Rt(){try{return Te()&&!!document.referrer&&/^(t|telegram)\.me/i.test(new URL(document.referrer).host)}catch{return!1}}function Nt(){let t;try{t=window.sessionStorage.getItem(xe)}catch{}let[e,o]=(t||"").split(":").map(Number);return o?{accountNumber:e,userId:o}:void 0}function vt(t,e,o){return!!t&&t.accountNumber===e&&String(t.userId)!==String(o)}var be="tweb-boot-theme",Ee="(prefers-color-scheme: dark)";function _e(){return matchMedia(Ee).matches?"dark":"light"}function Pt(){let t=b(be);if(!S(t))return;let e=t.system?_e():t.scheme,o=e&&t[e];return{scheme:e,system:!!t.system,colors:S(o)?o:void 0}}function $(t,e,o){let n,r=new Promise(s=>{n=setTimeout(()=>s(o),e)});return Promise.race([Promise.resolve(t).finally(()=>clearTimeout(n)),r])}function V(t){return+(t*.01).toFixed(2)}function q(t){return Math.round(t*100)/100}function B(t){return/^-?\d+$/.test(t)}function G(t,e){if(t==="#/im")return e||void 0;let o=t.slice(1);return o[0]==="@"||B(o)?o:void 0}function we(t){return new URL(t).searchParams.has("pdf")}var Re=typeof window<"u"&&we(location.href),Ct=Re;var Ne=1e4,ve=800,Pe=1e3,Lt=".avatar-photo:not(.avatar-photo-thumbnail)",Ce=()=>{let t=document.querySelector('head script[type="module"][src]'),e=ut();return t&&e?t.getAttribute("src")+"|"+e.getAttribute("href"):""},It=t=>{let e=Pt();return{version:Vt.version,userId:dt(t),...lt(),forcedRtl:v("rtl",N()),scheme:e?.scheme,background:e?.colors?.background,hash:location.hash.length>1}},Oe=()=>{let[t,e]=location.hash.split("?"),o=new URLSearchParams(e||""),n=G(t,o.get("p"));if(!n||!B(n))return"";for(let r of o.keys())if(r!=="p"&&r!=="message")return"";return n},w,Bt,W,u,kt,Y,Ot,j,Dt,Mt,k,Ft=new Set,Ut=[],Ht=t=>{let e=t.target;(t instanceof ErrorEvent||e&&(e.localName==="script"||e.localName==="link"))&&m("error")},D=()=>{u&&!W()&&m("changed")},Kt=t=>{t.key===null||P()?m("passcode"):t.key===w&&t.newValue===null?m("deleted"):(t.key===w||t.key===Bt)&&D()},zt=t=>{let e=t.target;try{e?.closest?.("#column-left")&&e.matches(":focus-visible")&&m("focus")}catch{}},m=t=>{if(!(!u||Ot)){Ot=t,window.removeEventListener("error",Ht,!0),window.removeEventListener("storage",Kt),window.removeEventListener("resize",D),document.removeEventListener("focusin",zt,!0),u.remove(),u=void 0;try{performance.mark("boot-snapshot:removed",{detail:t})}catch{}Ut.splice(0).forEach(e=>{try{e(t)}catch(o){console.error(o)}})}},Le=()=>{let t=document.getElementById("page-chats");if(!t||t.style.display==="none")return!1;let e=document.getElementById("main-columns");if(e&&(e.style.opacity==="0"||getComputedStyle(e).opacity!=="1")||u.hasAttribute("data-tabs")&&!Mt&&!Tt(t.querySelector("#column-left"))||t.querySelector("#column-left .dialogs-placeholder-canvas")||t.querySelector(At))return!1;if(!Y)return!0;let o=Array.from(t.querySelectorAll("#column-left .chatlist-chat")).filter(n=>n.checkVisibility({opacityProperty:!0,visibilityProperty:!0}));if(!o.some(n=>n.querySelector(".user-title")?.textContent.trim()))return!1;if(j||(j=performance.now()),performance.now()-j>=Pe)return!0;for(let n=0,r=Math.min(o.length,Dt);n<r;++n){let s=o[n];if(s.querySelector(".avatar-photo-thumbnail, .avatar-photo.fade-in")||Ft.has(s.dataset.peerId)&&!s.querySelector(Lt))return!1}return!0},$t=()=>{if(u){if(performance.now()-kt>Ne)return m("timeout");if(document.getElementById(yt)||document.body.classList.contains("deactivated"))return m("abort");if(Y!==void 0&&Le())return m("handoff");requestAnimationFrame($t)}},Ie=(t,e,o)=>{let n=t.rect||{};if(![n.x,n.y,n.width,n.bottom].every(isFinite))return;let r=c=>q(c)+"px",s=document.getElementById("page-chats"),i=document.getElementById("main-columns");if(!s||!i)return;u=document.createElement("div"),u.className=_,Bt=E(e),W=()=>!!u&&!K(t,It(e))&&!P()&&(k?!!h(w):h(w)===o),u.setAttribute("aria-hidden","true"),u.style.cssText="position: fixed; left: "+r(n.x)+"; top: "+r(n.y)+"; width: "+r(n.width)+"; bottom: "+r(n.bottom)+"; overflow: hidden; contain: strict; z-index: 100; opacity: 0; pointer-events: none",t.tabs&&u.setAttribute("data-tabs","");let a=u.attachShadow({mode:"open"}),p=document.createElement("div");p.className=_;let l=document.createElement("html");l.className=z(t.htmlClass),l.setAttribute("dir",t.dir==="rtl"?"rtl":"ltr"),/^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/.test(t.lang)&&l.setAttribute("lang",t.lang),l.setAttribute("style",I(String(t.htmlStyle||""),!0)),l.style.setProperty("--vh",V(innerHeight)+"px"),l.style.position="absolute",l.style.left=r(-n.x),l.style.top=r(-n.y),l.style.width=innerWidth+"px",l.style.height=innerHeight+"px",l.inert=!0;let f=document.createElement("body");f.className=z(t.bodyClass);let y=s.cloneNode(!1);y.style.display="";let A=i.cloneNode(!1);A.appendChild(Et(t.html,document));let d=Oe();A.querySelectorAll(".chatlist-chat.active").forEach(c=>{(!d||c.getAttribute(O)!==d)&&c.classList.remove("active")});let T=A.querySelectorAll(".chatlist-chat");Dt=T.length,T.forEach(c=>{c.querySelector(Lt)&&Ft.add(c.getAttribute(O))}),y.appendChild(A),f.appendChild(y),l.appendChild(f),p.appendChild(l);let g=[],Z=new Set,J=(c,M)=>{if(Z.has(c))return;Z.add(c);let x=document.createElement("link");x.rel="stylesheet",x.href=c,M&&(x.media=M),g.push(new Promise(Gt=>{x.onload=x.onerror=Gt})),a.appendChild(x)};document.querySelectorAll('head link[rel="stylesheet"][href]').forEach(c=>{J(c.href,c.getAttribute("media"))}),(Array.isArray(t.sheets)?t.sheets:[]).forEach(c=>{typeof c!="string"||!/^\/[A-Za-z0-9_./-]{1,300}\.css$/.test(c)||/\.\.|\/\//.test(c)||J(location.origin+c)});let X=document.getElementById("svg-defs");X?.parentNode&&a.appendChild(X.parentNode.cloneNode(!0)),a.appendChild(p),(Array.isArray(t.fonts)?t.fonts:[]).forEach(c=>{document.fonts&&typeof c=="string"&&/^[1-9]00 \d{1,3}px ["']?[A-Za-z0-9 _-]{1,60}["']?$/.test(c)&&g.push(document.fonts.load(c).catch(()=>{}))}),a.querySelectorAll("img").forEach(c=>{c.decode&&g.push(c.decode().catch(()=>{}))});let Q=document.currentScript;Q.parentNode.insertBefore(u,Q),kt=performance.now(),window.addEventListener("error",Ht,!0),window.addEventListener("storage",Kt),window.addEventListener("resize",D),v("a11y",N())&&document.addEventListener("focusin",zt,!0);let qt=c=>{if(c)return m("passcode");if(!(!u||k)){if(!W())return m("changed");k=!0,u.style.opacity=u.style.pointerEvents="";try{performance.mark("boot-snapshot:shown")}catch{}}};$(Promise.all(g),ve).then(ft).then(qt),requestAnimationFrame($t)},Vt={version:Ce(),isShown:()=>!!u&&!!k,committed:t=>{Y=t},foldersSettled:()=>{Mt=!0},remove:m,recheck:D,onRemove:t=>{u&&Ut.push(t)}},Be=(t,e)=>Rt()?!0:vt(Nt(),t,e);try{Object.defineProperty(window,"tgBootSnapshot",{value:Object.freeze(Vt)});let t=it(location.search);if(ct(N())&&!t.popups&&!t.widgets&&!Ct){let e=wt(location.href),o=w=H(e),n=h(o);if(n){let r=R(n),s=It(e),i=K(r,s);i==="format"||i==="version"||i==="account"?pt([e]):!i&&!P()&&!Be(e,s.userId)&&Ie(r,e,n)}}}catch{u?.remove(),u=void 0}})();
+</script>
     <div id="stories-viewer"></div>
   </body>
 </html>

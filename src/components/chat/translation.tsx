@@ -108,11 +108,6 @@ export type ChatTranslationPlate = TopbarPlateController & {
   setPeerId: (peerId: PeerId) => void
 };
 
-/**
- * Top-level component so solid-refresh can swap it on HMR. The plate
- * factory's closure state (the peerId signal) is preserved because the
- * factory isn't re-invoked when this file hot-updates.
- */
 function TranslationPlateBody(props: {
   peerId: Accessor<PeerId>,
   managers: AppManagers,

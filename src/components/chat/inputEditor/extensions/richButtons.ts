@@ -20,6 +20,7 @@ import {
   richButtonInlineType,
   richButtonLabelText
 } from '@components/chat/inputEditor/richButtonModel';
+import {parseStoredJSON} from '@helpers/storedChoice';
 import ListenerSetter from '@helpers/listenerSetter';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import classNames from '@helpers/string/classNames';
@@ -28,18 +29,10 @@ import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import wrapTelegramRichText from '@lib/richTextProcessor/wrapTelegramRichText';
 import {inlineContentToRichText} from '@components/chat/inputEditor/richMessage';
 
-/**
- * Layer 229's buttons, as a user puts them into a rich message: one inside the text (`richButton`,
- * sent as `textButton`) and a row of them on a line of their own (`buttonRow`, sent as
- * `pageBlockButtonRow`). Both are leaves drawn the way the message will draw them; a click opens
- * the button's box, the way desktop and WebA edit them.
- */
-
 export function createRichButtonNode(schema: Schema, button: ChatInputRichButton, label?: JSONContent[]) {
   return schema.nodes[RICH_BUTTON_NODE_NAME].create(richButtonAttributes(button, label));
 }
 
-/** Keeps the label's custom emoji and dates when the box left its text as it was. */
 function editedButtonAttributes(previous: RichButtonAttributes, button: ChatInputRichButton) {
   const label = button.text === richButtonLabelText(previous.label) ? previous.label : undefined;
   return richButtonAttributes(button, label);
@@ -52,15 +45,9 @@ function parseButtonAttributes(value: unknown): RichButtonAttributes | undefined
 }
 
 function parseJSONAttribute(element: HTMLElement, name: string) {
-  try {
-    return JSON.parse(element.getAttribute(name) || '');
-  } catch{}
+  return parseStoredJSON(element.getAttribute(name) || '');
 }
 
-/**
- * A chip is a native button, like the details toggle: Tab reaches it, Enter and Space open its
- * box, and the editor leaves its keys alone (`stopEvent`).
- */
 function createRichButtonElement() {
   const element = document.createElement('button');
   element.type = 'button';
@@ -73,7 +60,6 @@ function createRichButtonElement() {
 
 const CHIP_EVENTS = new Set(['click', 'mousedown', 'keydown', 'keypress', 'keyup']);
 
-// what a chip's label lives by: a relative date keeps itself current until the label is redrawn
 const labelMiddlewares = new WeakMap<HTMLElement, ReturnType<typeof getMiddleware>>();
 
 function destroyRichButtonLabel(element: Element) {
@@ -81,14 +67,9 @@ function destroyRichButtonLabel(element: Element) {
   labelMiddlewares.delete(element as HTMLElement);
 }
 
-/**
- * The label as the message will show it — the same text, and a date in the format it was given
- * (`wrapRichText`, as a message's text is drawn). The rest of its formatting stays off the chip.
- */
 function renderRichButtonLabel(element: HTMLElement, label: RichButtonAttributes['label']) {
   destroyRichButtonLabel(element);
   const {text, entities} = wrapTelegramRichText(inlineContentToRichText(label));
-  // an empty chip still stands a line tall
   if(!text) return document.createTextNode('\u00a0');
 
   const middlewareHelper = getMiddleware();
@@ -99,10 +80,8 @@ function renderRichButtonLabel(element: HTMLElement, label: RichButtonAttributes
   });
 }
 
-/** Draws a button the way the message will, minus what it does: here a click edits it. */
 function renderRichButton(element: HTMLElement, attrs: RichButtonAttributes, inline: boolean) {
   const {action, color, url, copyText} = attrs;
-  // a button of a row wears its type's corner icon, as the message draws it
   const icon = !inline && getPageButtonIcon(richButtonInlineType(richButtonFromAttributes(attrs)));
   element.className = classNames(
     'chat-input-rich-button',
@@ -118,7 +97,6 @@ function renderRichButton(element: HTMLElement, attrs: RichButtonAttributes, inl
   if(inline) {
     element.replaceChildren(label);
   } else {
-    // the label is cut with an ellipsis, as a page's is
     const labelElement = document.createElement('span');
     labelElement.className = instantViewStyles.PageButtonLabel;
     labelElement.append(label);
@@ -126,7 +104,6 @@ function renderRichButton(element: HTMLElement, attrs: RichButtonAttributes, inl
     if(icon) element.append(Icon(icon.icon, ...icon.iconClasses));
   }
   if(rippleElement) element.prepend(rippleElement);
-  // desktop shows where a link button leads on hover; a copy button shows what it copies
   element.title = action === 'url' ? url : action === 'copy' ? copyText : '';
 }
 
@@ -141,7 +118,6 @@ async function editInlineButton(editor: Editor, position: number) {
   const node = editor.state.doc.nodeAt(position);
   if(node?.type.name !== RICH_BUTTON_NODE_NAME) return;
   const result = await requestButton(richButtonFromAttributes(node.attrs));
-  // the document may have moved on while the box was open
   if(!result || editor.isDestroyed || editor.state.doc.nodeAt(position) !== node) return;
   const transaction = 'delete' in result ?
     editor.state.tr.delete(position, position + node.nodeSize) :
@@ -232,7 +208,6 @@ function createButtonRowView({editor, getPos, node: initialNode}: NodeViewRender
   const menu = ButtonMenuToggle({
     listenerSetter,
     direction: 'bottom-left',
-    // kept inside the window, as the media menu is
     floatingDirection: 'bottom-end',
     buttonOptions: {noRipple: true, ariaLabel: 'Chat.Input.Editor.Toolbar.More'},
     buttons: [{

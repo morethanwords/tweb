@@ -100,9 +100,7 @@ async function resolveChatRightsActions(peerIdMids: {[fromPeerId: PeerId]: numbe
 export type ForwardPopupStory = {
   peerId: PeerId,
   id: number,
-  /** whether "Copy Link" copies the story's link (`copyStoryLink`) while nobody is picked; without it there is no such button */
   canCopyLink?: boolean,
-  /** shows where the story went, in place of the toast */
   onSent?: (text: HTMLElement) => void
 };
 
@@ -112,8 +110,8 @@ export default async function showForwardPopup(
   noTopics?: boolean,
   onClose?: () => void,
   story?: ForwardPopupStory,
-  /** a video's forward starts it at this second for whoever gets it ("Share at 0:42"), as its link does */
-  videoTimestamp?: number
+  videoTimestamp?: number,
+  withMyScore?: boolean
 ) {
   const managers = bindManagersToSession(rootScope.managers);
   const chatRightsActions: ChatRights[] = story ? ['send_media'] : peerIdMids ? await resolveChatRightsActions(peerIdMids) : [];
@@ -142,7 +140,6 @@ export default async function showForwardPopup(
     const firstMessage = await managers.appMessagesManager.getMessageByPeer(fromPeerId, mid) as Message.message;
     canCopyLink = !!firstMessage?.pFlags?.post;
     if(canCopyLink && videoTimestamp !== undefined) {
-      // * a link with a time is a public channel's only, as tdesktop has it
       username = await managers.appPeersManager.getPeerUsername(fromPeerId);
       canCopyLink = !!username;
     }
@@ -245,26 +242,23 @@ export default async function showForwardPopup(
     let success: boolean;
     if(openChat) {
       await hotReloadGuard.appImManager.setInnerPeer({peerId, threadId, monoforumThreadId});
-      hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp);
+      hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp, withMyScore);
     } else {
       const result = await ChatInput.sendMessageWithForward({
         inputField,
         sendingParams: {
           peerId,
           threadId,
-          // * the direct messages thread picked: a shared story has always gone there, a forward is
-          // * left as it was
           replyToMonoforumPeerId: storyMedia ? monoforumThreadId : undefined,
           silent: silent || undefined,
           scheduleDate: scheduleDate || undefined,
           scheduleRepeatPeriod: scheduleRepeatPeriod || undefined
         },
         forwarding: peerIdMids,
-        forwardParams: {videoTimestamp},
+        forwardParams: {videoTimestamp, withMyScore: withMyScore || undefined},
         media: storyMedia,
         slowModeParams: {
           peerId,
-          // * a story picked with one click while "Copy Link" stands in for the field: the hint goes over that
           element: btnRef?.isConnected ? btnRef : copyLinkRef,
           managers
         }
@@ -356,7 +350,6 @@ export default async function showForwardPopup(
       const isSavedMessagesNoText = chosen.length === 1 &&
         chosen[0].peerId === rootScope.myId &&
         !starsState.store.messageLength;
-      // * a story has no composer to wait in: it goes at once, as it did from a single pick
       const openChat = !story && chosen.length === 1 && !finalizingThroughButton && !isSavedMessagesNoText;
       for(const item of chosen) {
         const success = await processSingle(
@@ -393,7 +386,6 @@ export default async function showForwardPopup(
         toastNew({langPackKey, langPackArguments});
       }
 
-      // * deselect failed
       if(!openChat && succeeded.length !== chosen.length) {
         handle.selector.removeBatch(succeeded.map(({key}) => key));
         throw new Error();

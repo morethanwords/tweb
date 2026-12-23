@@ -30,13 +30,10 @@ describe('a pasted secret phrase', () => {
   });
 
   it('keeps the order of a list it cannot sort without guessing', () => {
-    // * a number missing
     const gap = WORDS.map((word, i) => `${i === 3 ? 13 : 12 - i}. ${word}`).join(' ');
     expect(parseWalletPastedWords(gap)).toEqual(WORDS);
-    // * two numbers in a row: one of them is no word's
     const twice = '1. 2. ' + WORDS.slice(1).map((word, i) => `${i + 3}. ${word}`).join(' ') + ' abandon';
     expect(parseWalletPastedWords(twice)[0]).toBe('ability');
-    // * not 12 or 24 words
     expect(parseWalletPastedWords('2. ability 1. abandon')).toEqual(['ability', 'abandon']);
   });
 

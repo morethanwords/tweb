@@ -10,25 +10,20 @@ import {parseTonAddress, TonAddressParts} from '@lib/wallet/tonAddress';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import bigInt from 'big-integer';
 
-/**
- * TON Connect on the wire, without any key: what a link carries, what a dApp asks for once it is connected, and
- * every packet the wallet answers with. Telegram's server is the bridge (wallet.tonConnect*): it relays opaque
- * `nonce || box` bytes, so everything here is the JSON inside them. The rules are the wallet engine's
- * (`ton_connect.rs`, `ton-connect-core`) and the official clients' (iOS WalletTonConnect.swift, tdesktop
- * wallet_ton_connect*.cpp).
- */
-
-/** the mainnet's global id: the only network this wallet is on */
 export const TON_CONNECT_NETWORK = '-239';
 export const TON_CONNECT_PROTOCOL_VERSION = 2;
 export const TON_CONNECT_MAX_MESSAGES = 255;
-/** what this wallet signs: a `cell` signData needs a TL-B encoder it does not have */
+// Advertising cell signing would require a TL-B encoder the client does not have.
 export const TON_CONNECT_SIGN_DATA_TYPES = ['text', 'binary'] as const;
-/** a link longer than this is no link a dApp makes */
 const MAX_LINK_LENGTH = 256 * 1024;
 const MAX_TRACE_ID_LENGTH = 100;
 const MAX_REQUEST_ID_LENGTH = 100;
 const MAX_PACKET_LENGTH = 1024 * 1024;
+/**
+ * A `signData` text is signed only whole, so its sheet shows all of it at once: a longer one is refused, never laid
+ * out (one of mixed directions takes the page seconds at the packet's length)
+ */
+const MAX_SIGN_TEXT_LENGTH = 16 * 1024;
 const START_PARAM_PREFIX = 'tonconnect-';
 const LINK_FIELDS = ['id', 'v', 'r', 'ret', 'trace_id'];
 
@@ -77,26 +72,18 @@ function optionalString(object: {[key: string]: unknown}, key: string) {
   return value;
 }
 
-// MARK: Links
-
 export type TonConnectConnectRequest = {
-  /** where the dApp's manifest is: an https URL */
   manifestUrl: string,
-  /** the items asked for, in order: `ton_addr` always, `ton_proof` maybe */
   items: string[],
-  /** the network `ton_addr` names, if any */
   network?: string,
-  /** `ton_proof`'s challenge, when the dApp wants the wallet to prove itself */
   proofPayload?: string
 };
 
 export type TonConnectLink = {
-  /** the dApp's client id `A`, 64 lowercase hex characters */
   clientId: string,
-  /** a connect link carries its request; a link without one wakes the wallet up for a pending request */
+  /** a link without one wakes the wallet up for a pending request */
   request?: TonConnectConnectRequest,
   traceId?: string,
-  /** where to go back to afterwards: a web client stays where it is */
   ret?: string
 };
 
@@ -104,10 +91,7 @@ function urlHost(url: URL) {
   return url.hostname.toLowerCase();
 }
 
-/**
- * `startapp=tonconnect-…`: the connect query squeezed into a Mini App start parameter, the way the TON Connect SDK
- * writes it — "--" for "%", "__" for "=", "-" for "&", undone in that order
- */
+// Decode the SDK's double-hyphen escape before single hyphens, which represent query separators.
 export function decodeTonConnectStartParam(startapp: string) {
   if(!startapp?.startsWith(START_PARAM_PREFIX)) {
     return;
@@ -152,13 +136,11 @@ export function isTonConnectUrl(value: string) {
   return telegramScheme && host === 'resolve' && params.get('domain')?.toLowerCase() === 'sendgrams' && carriesStart;
 }
 
-/** `+` is a space in a query; URLSearchParams agrees */
 function parseQuery(query: string) {
   const params = new URLSearchParams(query);
   const fields: {[name: string]: string} = {};
   for(const [name, value] of params) {
     if(!LINK_FIELDS.includes(name)) continue;
-    // * a field given twice is a link nobody can read the same way twice
     if(fields[name] !== undefined) return;
     fields[name] = value;
   }
@@ -166,11 +148,6 @@ function parseQuery(query: string) {
   return fields;
 }
 
-/**
- * Reads a TON Connect link; nothing when it is malformed. The rules are iOS's (`TonConnectLink`): a 64-hex `id`,
- * `v` 2 when given and required with `r`, a `trace_id` of at most 100 characters, and a `tonconnect-` start
- * parameter that is the only connect field of its link.
- */
 export function parseTonConnectUrl(value: string): TonConnectLink | undefined {
   if(!value || value.length > MAX_LINK_LENGTH || !isTonConnectUrl(value)) {
     return;
@@ -240,7 +217,6 @@ function isPrintableAscii(value: string) {
   return /^[\x20-\x7e]*$/.test(value);
 }
 
-/** an https URL with a host and nothing a manifest URL has no business carrying */
 export function isManifestUrl(value: string) {
   try {
     const url = new URL(value);
@@ -250,16 +226,11 @@ export function isManifestUrl(value: string) {
   }
 }
 
-/** a network id is a canonical decimal int32 */
 function isNetworkId(value: string) {
   const number = Number(value);
   return /^-?\d+$/.test(value) && String(number) === value && number >= -0x80000000 && number <= 0x7fffffff;
 }
 
-/**
- * The `r` of a connect link: `{manifestUrl, items: [{name: 'ton_addr', network?}, {name: 'ton_proof', payload}]}`.
- * `ton_addr` is required, every item once; an item this wallet does not know refuses the link (iOS).
- */
 export function parseConnectRequest(json: string): TonConnectConnectRequest {
   const object = parseJsonObject(json);
   if(Object.keys(object).some((key) => key !== 'manifestUrl' && key !== 'items')) {
@@ -303,7 +274,6 @@ export function parseConnectRequest(json: string): TonConnectConnectRequest {
   return request;
 }
 
-/** JSON that is an object, with no key given twice (a parser would quietly keep one of them) */
 export function parseJsonObject(json: string): {[key: string]: unknown} {
   if(!json || json.length > MAX_PACKET_LENGTH || hasDuplicateKeys(json)) {
     badRequest('JSON');
@@ -323,7 +293,6 @@ export function parseJsonObject(json: string): {[key: string]: unknown} {
   return value;
 }
 
-/** iOS's TonConnectJSONStructure: duplicate keys, escaped spellings included, refuse the packet */
 function hasDuplicateKeys(json: string) {
   const stack: Set<string>[] = [];
   let expectKey = false;
@@ -338,6 +307,7 @@ function hasDuplicateKeys(json: string) {
       if(expectKey && stack.length) {
         let key: string;
         try {
+          // Match iOS by decoding JSON escapes before checking for duplicate keys.
           key = JSON.parse(json.slice(i, end + 1));
         } catch(err) {
           return true;
@@ -367,9 +337,6 @@ function hasDuplicateKeys(json: string) {
   return false;
 }
 
-// MARK: Domains
-
-/** a manifest's host, lowercase, without the trailing dots of an absolute name */
 export function getTonConnectHost(url: string) {
   try {
     return new URL(url).hostname.toLowerCase().replace(/\.+$/, '');
@@ -378,10 +345,6 @@ export function getTonConnectHost(url: string) {
   }
 }
 
-/**
- * The domain a signature binds: the manifest's host, with its port when it is not the scheme's own (iOS
- * TonConnectManifestInfo). URL drops a default port by itself.
- */
 export function getTonConnectDomain(url: string) {
   const host = getTonConnectHost(url);
   if(!host) {
@@ -408,17 +371,12 @@ export function isTonConnectProofDomainAllowed(domain: string, ownershipDomain?:
   return !!normalized && normalized !== 'telegram.org' && (!ownership || normalized !== ownership);
 }
 
-// MARK: dApp requests
-
 export type TonConnectMessage = {
-  /** the destination as the dApp wrote it: a user-friendly address */
   address: string,
   /** nanograms, canonical decimal */
   amount: string,
-  /** a one-cell BoC, base64 */
   payload?: string,
   stateInit?: string,
-  /** the destination's own flag: a bounceable address bounces */
   bounce: boolean
 };
 
@@ -431,7 +389,6 @@ export type TonConnectSignDataJson = {
 };
 
 export type TonConnectAppRequest = {
-  /** the dApp's id of the request, echoed in the answer */
   id: string,
   method: string
 } & (
@@ -444,17 +401,14 @@ export type TonConnectAppRequest = {
   }
   | {
     kind: 'signData',
-    /** what is echoed in the answer, as the dApp sent it */
     json: TonConnectSignDataJson,
     payload: TonConnectSignDataPayload
   }
   | {kind: 'disconnect'}
-  /** a request that is answered with an error, never shown */
   | {kind: 'invalid', code: TonConnectErrorCode, message: string}
 );
 
 export type TonConnectRequestContext = {
-  /** the wallet's address, any form */
   address: string,
   /** unix seconds now */
   now: number
@@ -468,7 +422,6 @@ function sameAccount(a: TonAddressParts, b: TonAddressParts) {
   return !!a && !!b && a.workchain === b.workchain && a.hash.length === b.hash.length && a.hash.every((byte, i) => byte === b.hash[i]);
 }
 
-/** `network` and `from` must name this wallet, when given */
 function checkSigningContext(object: {[key: string]: unknown}, context: TonConnectRequestContext) {
   const network = optionalString(object, 'network');
   if(network !== undefined && network !== TON_CONNECT_NETWORK) {
@@ -513,7 +466,6 @@ function parseMessage(value: unknown): TonConnectMessage {
   }
 
   const address = value.address;
-  // * a user-friendly address: its tag says whether the destination bounces
   const parts = typeof(address) === 'string' && !address.includes(':') ? parseTonAddress(address) : undefined;
   if(!parts || parts.testnet) {
     badRequest('Expected a friendly destination address');
@@ -591,7 +543,7 @@ function parseSignData(object: {[key: string]: unknown}, context: TonConnectRequ
   const type = object.type;
   if(type === 'text') {
     const text = object.text;
-    if(typeof(text) !== 'string') badRequest('text');
+    if(typeof(text) !== 'string' || text.length > MAX_SIGN_TEXT_LENGTH) badRequest('text');
     return {json: {type, text, network, from}, payload: {type, text}};
   }
 
@@ -647,14 +599,10 @@ export function parseAppRequest(plaintext: string, context: TonConnectRequestCon
   }
 }
 
-// MARK: Wallet packets
-
 export type TonConnectAccount = {
-  /** raw, `0:<hex>` */
   address: string,
   network: string,
   walletStateInit: string,
-  /** the key that signs now, hex: dApps check proofs and signed data with it */
   publicKey: string
 };
 
@@ -662,7 +610,6 @@ export type TonConnectProof = {
   timestamp: number,
   domain: string,
   payload: string,
-  /** base64 */
   signature: string
 };
 
@@ -738,15 +685,14 @@ export function buildErrorResponse(id: string, code: TonConnectErrorCode, messag
   return JSON.stringify({error: {code, message}, id});
 }
 
-/** the answer to a signed `signData`: the payload goes back as the dApp sent it, with what the signature binds */
 export function buildSignDataResult(options: {
   signature: string,
-  /** raw */
   address: string,
   timestamp: number,
   domain: string,
   json: TonConnectSignDataJson
 }) {
+  // Echo the dApp's original payload strings, including its base64 spelling.
   const payload: TonConnectSignDataJson = {type: options.json.type};
   if(options.json.type === 'text') payload.text = options.json.text;
   else payload.bytes = options.json.bytes;
@@ -761,7 +707,6 @@ export function buildSignDataResult(options: {
   };
 }
 
-/** the raw form of an address, `workchain:hex` */
 export function toRawTonAddress(address: string) {
   const parts = parseTonAddress(address);
   if(!parts) return;
@@ -770,7 +715,6 @@ export function toRawTonAddress(address: string) {
   return parts.workchain + ':' + hex;
 }
 
-/** the sum of what the messages send, nanograms */
 export function sumTonConnectAmounts(messages: Pick<TonConnectMessage, 'amount'>[]) {
   return messages.reduce((total, message) => total.add(bigInt(message.amount)), bigInt.zero).toString();
 }

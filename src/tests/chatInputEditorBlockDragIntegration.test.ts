@@ -1015,11 +1015,8 @@ describe('Tiptap chat input editor: BlockDrag', () => {
     };
     const dragging = () => input.classList.contains('chat-input-block-dragging');
 
-    // Select the block so the frame can grab it.
     blocks[1].dispatchEvent(pointerEvent('pointerdown', 1, 100, 60));
 
-    // A distance threshold here is felt as the drag standing still and then
-    // catching up, so one pixel has to be enough — as it is for `Sortable`.
     blocks[1].dispatchEvent(pointerEvent('pointerdown', 2, 1, 60));
     expect(dragging()).toBe(false);
     blocks[1].dispatchEvent(pointerEvent('pointermove', 2, 1, 59));
@@ -1030,7 +1027,6 @@ describe('Tiptap chat input editor: BlockDrag', () => {
     try {
       blocks[1].dispatchEvent(pointerEvent('pointerdown', 3, 1, 60, 'touch'));
       expect(dragging()).toBe(false);
-      // The hold is the one the rest of the app asks for, not a number of its own.
       vi.advanceTimersByTime(TOUCH_HOLD_DURATION - 1);
       expect(dragging()).toBe(false);
       vi.advanceTimersByTime(1);

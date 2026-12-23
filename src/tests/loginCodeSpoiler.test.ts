@@ -46,7 +46,7 @@ describe('wrapMessageForReply', {timeout: 60_000}, () => {
     const {default: wrapMessageForReply} = await import('@components/wrappers/messageForReply');
     return wrapMessageForReply({
       message,
-      managers: {} as any, // * a message with no media asks them nothing
+      managers: {} as any,
       plain: true
     });
   }

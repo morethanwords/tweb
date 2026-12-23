@@ -159,7 +159,6 @@ export class AppAvatarsManager extends AppManager {
       return this.downloadAvatarVideo(peerId, photo, quality);
     }
 
-    // console.warn('will invoke downloadSmallFile:', peerId);
     const peerPhotoFileLocation: InputFileLocation.inputPeerPhotoFileLocation = {
       _: 'inputPeerPhotoFileLocation',
       pFlags: {},
@@ -176,9 +175,7 @@ export class AppAvatarsManager extends AppManager {
     return this.apiFileManager.download(downloadOptions);
   }
 
-  // Resolve the full Photo (with video_sizes) for an avatar — userProfilePhoto
-  // only carries photo_id. For self / contacts photos.getUserPhotos eventually
-  // populates it; use cache first, fall back to fetching (users only).
+  // userProfilePhoto carries only photo_id
   private async getFullVideoPhoto(
     peerId: PeerId,
     photo: UserProfilePhoto.userProfilePhoto | ChatPhoto.chatPhoto
@@ -193,10 +190,8 @@ export class AppAvatarsManager extends AppManager {
           fullPhoto = this.appPhotosManager.getPhoto(photoIds[0]) as Photo.photo;
         }
       } else {
-        // Chats/channels carry only photo_id on the chatPhoto; the full Photo (with
-        // video_sizes) lives on chatFull.chat_photo, which getProfileByPeerId fetches
-        // and saveFullPeer stores into the photos cache. Without this the topbar /
-        // chat-list video avatar never resolved for chats (it only re-fetched for users).
+        // chats/channels carry only photo_id: the full Photo (video_sizes) is on chatFull.chat_photo, which
+        // getProfileByPeerId fetches and saveFullPeer stores
         await this.appProfileManager.getProfileByPeerId(peerId);
         fullPhoto = this.appPhotosManager.getPhoto(photo.photo_id) as Photo.photo;
       }
@@ -205,9 +200,6 @@ export class AppAvatarsManager extends AppManager {
     return fullPhoto?.video_sizes?.length ? fullPhoto : undefined;
   }
 
-  // video_start_ts (seconds) of the animated profile photo — the frame avatar
-  // playback should begin at. Cheap once the avatar video has loaded (the full
-  // photo is cached by then).
   public async getAvatarVideoStartTs(
     peerId: PeerId,
     photo: UserProfilePhoto.userProfilePhoto | ChatPhoto.chatPhoto,

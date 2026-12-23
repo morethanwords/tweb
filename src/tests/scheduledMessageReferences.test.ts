@@ -3,20 +3,13 @@ import {AppMessagesManager, MessagesStorage} from '@appManagers/appMessagesManag
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {AppPhotosManager} from '@appManagers/appPhotosManager';
 import {ReferencesStorage} from '@lib/storages/references';
+import photo from '@/tests/helpers/referencePhoto';
+import makeSpyLogger from '@/tests/helpers/spyLogger';
 import type {Message, MessagesMessages, Peer, Photo} from '@layer';
-
-// A scheduled message has ids of its own: `messages.getMessages` takes one of them for another
-// message, or for none. So the expired file reference of a scheduled message's media is renewed
-// with `messages.getScheduledMessages`, as tdesktop (apiwrap.cpp) and iOS (AccountViewTracker) do.
 
 const PEER: Peer = {_: 'peerUser', user_id: 42};
 const PEER_ID = (42 as UserId).toPeerId(false);
 const ID = 7;
-
-const photo = (id: string, reference: number[]): Photo.photo => ({
-  _: 'photo', pFlags: {}, id, access_hash: '1', file_reference: reference, date: 0, dc_id: 2,
-  sizes: [{_: 'photoSize', type: 'x', w: 800, h: 600, size: 1000}]
-});
 
 const message = (media: Photo.photo): Message.message => ({
   _: 'message', pFlags: {}, id: ID, peer_id: PEER, date: 0, message: '',
@@ -27,10 +20,8 @@ function setup() {
   const manager = new AppMessagesManager();
   const references = new ReferencesStorage();
   const photos = new AppPhotosManager();
-  const log: any = Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn(), debug: vi.fn()});
-  log.bindPrefix = () => log;
+  const log = makeSpyLogger();
 
-  // what the server holds now: the scheduled message, its photo with a fresh reference
   const scheduledNow: MessagesMessages = {
     _: 'messages.messages', messages: [message(photo('scheduled', [4, 5, 6]))], chats: [], users: [], topics: []
   };
@@ -60,7 +51,6 @@ function setup() {
     scheduledMessagesStorage: {}
   });
 
-  // * the chat's own message with the same id, and another photo
   const history = (manager as any).createMessageStorage(PEER_ID, 'history') as MessagesStorage;
   manager.saveMessage(message(photo('sent', [9, 9, 9])), {storage: history});
 
@@ -75,7 +65,6 @@ describe('the media of a scheduled message', () => {
     const {references, photos, scheduled, invokeApiSingle} = setup();
     const stored = photos.getPhoto('scheduled');
 
-    // what a download hands over when the server answers FILE_REFERENCE_EXPIRED: the bytes it used
     const renewed = await references.refreshReference([1, 2, 3]);
 
     expect([...renewed]).toEqual([4, 5, 6]);
@@ -84,11 +73,9 @@ describe('the media of a scheduled message', () => {
       peer: {_: 'inputPeerUser', user_id: 42, access_hash: '0'},
       id: [ID]
     });
-    // the very object a download reads its parts by
     expect(photos.getPhoto('scheduled')).toBe(stored);
     expect([...stored.file_reference]).toEqual([4, 5, 6]);
     expect((scheduled.get(ID) as Message.message).pFlags.is_scheduled).toBe(true);
-    // the chat's message of the same id is not touched
     expect([...photos.getPhoto('sent').file_reference]).toEqual([9, 9, 9]);
   });
 
@@ -103,7 +90,6 @@ describe('the media of a scheduled message', () => {
       const promise = manager.reloadScheduledMessage(PEER_ID, ID);
       await Promise.resolve();
       expect(invokeApiSingle).toHaveBeenCalledOnce();
-      // * what the deletion leaves behind, or a cleared cache
       if(goAway === 'delete') scheduled.delete(ID);
       else (manager as any).scheduledMessagesStorage = {};
       answer();
@@ -122,7 +108,6 @@ describe('the media of a scheduled message', () => {
 
     const promise = manager.reloadScheduledMessage(PEER_ID, ID);
     await Promise.resolve();
-    // * what updateNewScheduledMessage saves for an edit: a new caption, and the photo's fresh reference
     manager.saveMessage({...message(photo('scheduled', [7, 7, 7])), message: 'edited'}, {storage: scheduled, isScheduled: true});
     const edited = scheduled.get(ID);
     answer();

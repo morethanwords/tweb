@@ -1,11 +1,5 @@
 import TabIntervals from '@lib/mainWorker/tabIntervals';
 
-// Tabs keep intervals in the shared worker, whose timers are not throttled the
-// way a background page's are (singleInstance checks every 5 s, the idle title
-// blinks every second). The worker outlives a tab that is closed or reloaded:
-// what that tab set has to stop with it, and every tick goes to the tab that
-// set it - not to every tab there is.
-
 const tabA = {name: 'A'} as any as MessageEventSource;
 const tabB = {name: 'B'} as any as MessageEventSource;
 
@@ -49,7 +43,6 @@ describe('intervals the tabs keep in the worker', () => {
     set(5000, tabB);
     intervals.set(1000, tabA);
 
-    // * the tab is closed or reloaded: the worker is told by its lock (detachPort)
     intervals.releaseSource(tabA);
     vi.advanceTimersByTime(10000);
     expect(ticks).toEqual(['B:own', 'B:own']);
@@ -66,7 +59,6 @@ describe('intervals the tabs keep in the worker', () => {
     expect(ticks).toEqual(['A:own']);
     expect(vi.getTimerCount()).toBe(0);
 
-    // * nothing is left behind for the tab to release
     intervals.releaseSource(tabA);
     expect(vi.getTimerCount()).toBe(0);
   });

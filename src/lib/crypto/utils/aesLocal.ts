@@ -2,13 +2,9 @@ import SuperMessagePort from '@lib/superMessagePort';
 import bytesCmpConstTime from '@helpers/bytes/bytesCmpConstTime';
 import {EncryptionKeyBytes, exportEncryptionKey, importEncryptionKey} from '@lib/passcode/keyStore';
 
-
 const IV_LENGTH = 12;
 
-/**
- * The key of the local data: a crypto worker is a SharedWorker, and WebKit cannot clone a CryptoKey into one (the
- * call is dropped and never answers), so a key that crosses into one goes as its raw bytes - see `toLocalDataKeyBytes`
- */
+/** WebKit cannot clone a CryptoKey into a SharedWorker (the call is dropped and never answers), so a key crossing into one goes as its raw bytes: `toLocalDataKeyBytes`. */
 export type LocalDataKey = CryptoKey | EncryptionKeyBytes;
 
 const exportedKeys: WeakMap<CryptoKey, Promise<EncryptionKeyBytes>> = new WeakMap();

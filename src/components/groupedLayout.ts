@@ -30,6 +30,30 @@ export const RectPart = {
   Left: 8
 };
 
+/** The least of `minWidth` a cell is drawn at: a layout gives the middle cell of a line what is left, which can be nothing or less, and a cell of no width is drawn at its content's size over its neighbours. Android's `dp(58)` of `dp(120)`. */
+const MIN_CELL_WIDTH_PART = 1 / 2;
+const MIN_CELL_HEIGHT_PART = 1 / 4;
+
+function fitLine(lengths: number[], total: number, min: number) {
+  const fit = Math.min(min, Math.floor(total / lengths.length));
+  if(accumulate(lengths, 0) === total && lengths.every((length) => length >= fit)) return lengths;
+
+  const held = lengths.map((length) => length <= fit);
+  let rest: number, sum: number;
+  for(;;) {
+    rest = total - held.reduce((count, isHeld) => count + +isHeld, 0) * fit;
+    sum = lengths.reduce((sum, length, index) => held[index] ? sum : sum + length, 0);
+    const index = lengths.findIndex((length, index) => !held[index] && length * rest < fit * sum);
+    if(index === -1) break;
+    held[index] = true;
+  }
+
+  const fitted = lengths.map((length, index) => held[index] ? fit : Math.floor(length * rest / sum));
+  const longest = fitted.reduce((longest, length, index) => length > fitted[longest] ? index : longest, 0);
+  fitted[longest] += total - accumulate(fitted, 0);
+  return fitted;
+}
+
 // https://github.com/telegramdesktop/tdesktop/blob/4669c07dc5335cbf4795bbbe5b0ab7c007b9aee2/Telegram/SourceFiles/ui/grouped_layout.cpp
 export class Layouter {
   private count: number;
@@ -52,8 +76,23 @@ export class Layouter {
     this.count = sizes.length;
     this.ratios = Layouter.countRatios(sizes);
     this.proportions = Layouter.countProportions(this.ratios);
-    this.averageRatio = accumulate(this.ratios, 1) / this.count; // warn
+    this.averageRatio = accumulate(this.ratios, 1) / this.count;
     this.maxSizeRatio = maxWidth / this.maxHeight;
+  }
+
+  private get minCellWidth() {
+    return Math.round(this.minWidth * MIN_CELL_WIDTH_PART);
+  }
+
+  private get minCellHeight() {
+    return Math.round(this.minWidth * MIN_CELL_HEIGHT_PART);
+  }
+
+  private fitColumns(wantedStart: number, end: number) {
+    const room = this.maxWidth - this.spacing;
+    // the start column is raised to the minimum from what it is left with, not from the width its photo asked for: one pixel of the album moves the columns by one pixel
+    const start = Math.min(wantedStart, room - end);
+    return start >= this.minCellWidth ? [start, end] : fitLine([start, end], room, this.minCellWidth);
   }
 
   public layout(): GroupMediaLayout[] {
@@ -156,15 +195,17 @@ export class Layouter {
 
   private layoutTwoLeftRight(): ReturnType<Layouter['layout']> {
     const minimalWidth = Math.round(this.minWidth * 1.5);
-    const secondWidth = Math.min(
+    const wantedSecondWidth = Math.min(
       Math.round(Math.max(
         0.4 * (this.maxWidth - this.spacing),
         (this.maxWidth - this.spacing) / this.ratios[0] /
           (1 / this.ratios[0] + 1 / this.ratios[1]))),
       this.maxWidth - this.spacing - minimalWidth);
-    const firstWidth = this.maxWidth -
-      secondWidth -
-      this.spacing;
+    const [firstWidth, secondWidth] = fitLine(
+      [this.maxWidth - wantedSecondWidth - this.spacing, wantedSecondWidth],
+      this.maxWidth - this.spacing,
+      this.minCellWidth
+    );
     const height = Math.min(
       this.maxHeight,
       Math.round(Math.min(
@@ -185,23 +226,26 @@ export class Layouter {
 
   private layoutThreeLeftAndOther(): ReturnType<Layouter['layout']> {
     const firstHeight = this.maxHeight;
-    const thirdHeight = Math.round(Math.min(
+    const wantedThirdHeight = Math.round(Math.min(
       (this.maxHeight - this.spacing) / 2.,
       (this.ratios[1] * (this.maxWidth - this.spacing) /
         (this.ratios[2] + this.ratios[1]))));
-    const secondHeight = firstHeight -
-      thirdHeight -
-      this.spacing;
-    const rightWidth = Math.max(
+    const [secondHeight, thirdHeight] = fitLine(
+      [firstHeight - wantedThirdHeight - this.spacing, wantedThirdHeight],
+      firstHeight - this.spacing,
+      this.minCellHeight
+    );
+    const wantedRightWidth = Math.max(
       this.minWidth,
       Math.round(Math.min(
         (this.maxWidth - this.spacing) / 2.,
         Math.min(
           thirdHeight * this.ratios[2],
           secondHeight * this.ratios[1]))));
-    const leftWidth = Math.min(
-      Math.round(firstHeight * this.ratios[0]),
-      this.maxWidth - this.spacing - rightWidth);
+    const [leftWidth, rightWidth] = this.fitColumns(
+      Math.max(this.minCellWidth, Math.round(firstHeight * this.ratios[0])),
+      wantedRightWidth
+    );
 
     return [
       {
@@ -266,7 +310,11 @@ export class Layouter {
         this.minWidth * 1.,
         (this.maxWidth - 2 * this.spacing) * 0.33),
       h * this.ratios[3]));
-    const w1 = w - w0 - w2 - 2 * this.spacing;
+    const [width0, width1, width2] = fitLine(
+      [w0, w - w0 - w2 - 2 * this.spacing, w2],
+      w - 2 * this.spacing,
+      this.minCellWidth
+    );
     const h1 = Math.min(
       this.maxHeight - h0 - this.spacing,
       h);
@@ -277,15 +325,15 @@ export class Layouter {
         sides: RectPart.Left | RectPart.Top | RectPart.Right
       },
       {
-        geometry: {x: 0, y: h0 + this.spacing, width: w0, height: h1},
+        geometry: {x: 0, y: h0 + this.spacing, width: width0, height: h1},
         sides: RectPart.Bottom | RectPart.Left
       },
       {
-        geometry: {x: w0 + this.spacing, y: h0 + this.spacing, width: w1, height: h1},
+        geometry: {x: width0 + this.spacing, y: h0 + this.spacing, width: width1, height: h1},
         sides: RectPart.Bottom
       },
       {
-        geometry: {x: w0 + this.spacing + w1 + this.spacing, y: h0 + this.spacing, width: w2, height: h1},
+        geometry: {x: width0 + this.spacing + width1 + this.spacing, y: h0 + this.spacing, width: width2, height: h1},
         sides: RectPart.Right | RectPart.Bottom
       }
     ];
@@ -293,9 +341,9 @@ export class Layouter {
 
   private layoutFourLeftAndOther(): ReturnType<Layouter['layout']> {
     const h = this.maxHeight;
-    const w0 = Math.round(Math.min(
+    const wantedW0 = Math.max(this.minCellWidth, Math.round(Math.min(
       h * this.ratios[0],
-      (this.maxWidth - this.spacing) * 0.6));
+      (this.maxWidth - this.spacing) * 0.6)));
 
     const w = Math.round(
       (this.maxHeight - 2 * this.spacing) /
@@ -303,10 +351,14 @@ export class Layouter {
     );
     const h0 = Math.round(w / this.ratios[1]);
     const h1 = Math.round(w / this.ratios[2]);
-    const h2 = h - h0 - h1 - 2 * this.spacing;
-    const w1 = Math.max(
+    const [height0, height1, height2] = fitLine(
+      [h0, h1, h - h0 - h1 - 2 * this.spacing],
+      h - 2 * this.spacing,
+      this.minCellHeight
+    );
+    const [w0, w1] = this.fitColumns(wantedW0, Math.max(
       this.minWidth,
-      Math.min(this.maxWidth - w0 - this.spacing, w));
+      Math.min(this.maxWidth - wantedW0 - this.spacing, w)));
 
     return [
       {
@@ -314,15 +366,15 @@ export class Layouter {
         sides: RectPart.Top | RectPart.Left | RectPart.Bottom
       },
       {
-        geometry: {x: w0 + this.spacing, y: 0, width: w1, height: h0},
+        geometry: {x: w0 + this.spacing, y: 0, width: w1, height: height0},
         sides: RectPart.Top | RectPart.Right
       },
       {
-        geometry: {x: w0 + this.spacing, y: h0 + this.spacing, width: w1, height: h1},
+        geometry: {x: w0 + this.spacing, y: height0 + this.spacing, width: w1, height: height1},
         sides: RectPart.Right
       },
       {
-        geometry: {x: w0 + this.spacing, y: h0 + h1 + 2 * this.spacing, width: w1, height: h2},
+        geometry: {x: w0 + this.spacing, y: height0 + height1 + 2 * this.spacing, width: w1, height: height2},
         sides: RectPart.Bottom | RectPart.Right
       }
     ];
@@ -372,7 +424,7 @@ class ComplexLayouter {
 
     const attempts: Attempt[] = [];
     const multiHeight = (offset: number, count: number) => {
-      const ratios = this.ratios.slice(offset, offset + count); // warn
+      const ratios = this.ratios.slice(offset, offset + count);
       const sum = accumulate(ratios, 0);
       return (this.maxWidth - (count - 1) * this.spacing) / sum;
     };
@@ -383,7 +435,7 @@ class ComplexLayouter {
         heights.push(multiHeight(offset, count));
         offset += count;
       }
-      attempts.push({lineCounts, heights}); // warn
+      attempts.push({lineCounts, heights});
     };
 
     for(let first = 1; first !== this.count; ++first) {

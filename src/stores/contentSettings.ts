@@ -1,13 +1,12 @@
-import {createEffect, createMemo, createRoot} from 'solid-js';
+import {createEffect, createMemo, createRoot, createSignal} from 'solid-js';
 import {useAppState} from '@stores/appState';
-import {makeIgnoredRestrictionReasons, setIgnoredRestrictionReasons} from '@helpers/restrictions';
+import {IgnoredRestrictionReasons, makeIgnoredRestrictionReasons, setIgnoredRestrictionReasons} from '@helpers/restrictions';
 import {hotEffect} from '@helpers/hotModule';
 
 export default function useContentSettings() {
   const [appState] = useAppState();
 
-  // * everything is read through `appState` on every access: the root below runs at startup (`apiManagerProxy`),
-  // * before the state is loaded
+  // read through `appState` on every access: the root runs at startup, before the state is loaded
   const appConfig = () => appState.appConfig;
   const contentSettings = createMemo(() => appState.accountContentSettings?.value);
   const sensitiveEnabled = createMemo(() => contentSettings()?.pFlags.sensitive_enabled ?? false);
@@ -27,12 +26,15 @@ export default function useContentSettings() {
   };
 }
 
-// * the page's copy of what the shown account ignores: without it every sensitive media would be hidden again
-// * after a reload, however the account's switch is set. A hot update disposes the previous run's root
+const [pageIgnoredRestrictionReasons, setPageIgnoredRestrictionReasons] = createRoot(() => createSignal<IgnoredRestrictionReasons>(new Set()));
+export const usePageIgnoredRestrictionReasons = () => pageIgnoredRestrictionReasons;
+
 hotEffect(import.meta.hot, () => createRoot((dispose) => {
   const contentSettings = useContentSettings();
   createEffect(() => {
-    setIgnoredRestrictionReasons(contentSettings.ignoredRestrictionReasons());
+    const ignored = contentSettings.ignoredRestrictionReasons();
+    setIgnoredRestrictionReasons(ignored);
+    setPageIgnoredRestrictionReasons(ignored);
   });
 
   return dispose;

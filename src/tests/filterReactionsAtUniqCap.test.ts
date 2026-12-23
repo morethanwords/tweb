@@ -8,7 +8,6 @@ import filterReactionsAtUniqCap, {
 import {count, custom, emoji, paid} from '@/tests/helpers/reactions';
 
 
-// Build a message-results array with `n` distinct emoji reactions: 0,1,2,...
 function distinctResults(n: number): ReactionCount[] {
   return Array.from({length: n}, (_, i) => count(emoji(String(i))));
 }
@@ -26,10 +25,9 @@ describe('filterReactionsAtUniqCap', () => {
   });
 
   test('at the cap, narrows the picker to reactions already present on the message', () => {
-    // message already has distinct '0'..'10' (11 distinct), at the cap
     const results = distinctResults(DEFAULT_REACTIONS_UNIQ_MAX);
-    const present = emoji('3'); // already on the message
-    const novel = emoji('new'); // would be a 12th distinct kind
+    const present = emoji('3');
+    const novel = emoji('new');
     const offered = [novel, present];
     const out = filterReactionsAtUniqCap(offered, results);
     expect(out).toEqual([present]);
@@ -54,9 +52,7 @@ describe('filterReactionsAtUniqCap', () => {
     const results = distinctResults(3);
     const present = emoji('1');
     const offered = [emoji('novel'), present];
-    // cap = 3 → at the cap, narrow
     expect(filterReactionsAtUniqCap(offered, results, 3)).toEqual([present]);
-    // cap = 4 → below the cap, unchanged
     expect(filterReactionsAtUniqCap(offered, results, 4)).toBe(offered);
   });
 
@@ -81,10 +77,8 @@ describe('filterReactionsAtUniqCap', () => {
   // the message over the cap — matches Android MessageObject.selectReaction's chosenCount,
   // which skips TL_reactionPaid.
   test('reactionPaid in the results does not count toward the cap', () => {
-    // 10 distinct emoji + a paid counter = 11 results, but only 10 distinct kinds
     const results = [...distinctResults(DEFAULT_REACTIONS_UNIQ_MAX - 1), count(paid)];
     const offered = [emoji('novel'), emoji('1')];
-    // below the cap (10 < 11) → a new distinct kind is still allowed
     expect(filterReactionsAtUniqCap(offered, results)).toBe(offered);
   });
 });

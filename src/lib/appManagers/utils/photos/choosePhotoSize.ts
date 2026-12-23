@@ -16,17 +16,6 @@ export default function choosePhotoSize(
     boxHeight *= 2;
   }
 
-  /*
-  s box 100x100
-  m box 320x320
-  x box 800x800
-  y box 1280x1280
-  w box 2560x2560
-  a crop  160x160
-  b crop  320x320
-  c crop  640x640
-  d crop  1280x1280 */
-
   let sizes: PhotoSize[] = (photo as MyPhoto).sizes || (photo as MyDocument).thumbs as PhotoSize[];
   let bestPhotoSize: typeof sizes[0] = {_: 'photoSizeEmpty', type: THUMB_TYPE_FULL};
   if(pushDocumentSize && sizes && photo._ !== 'photo') {

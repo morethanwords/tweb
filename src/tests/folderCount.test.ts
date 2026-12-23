@@ -1,14 +1,10 @@
 import {FOLDER_ID_ALL} from '@appManagers/constants';
 import {createAllChatsStorage, DIALOG_DATE as DATE} from '@/tests/helpers/dialogsStorage';
 
-// * a folder's count is how many chats it holds, the ones not loaded yet too (the server's total, kept up locally):
-// * a chat that only moves within it (a new message puts it higher) is still one of them, and only a chat coming in
-// * or going out changes it
 describe('a folder\'s count', () => {
   const setup = () => {
     const chats = createAllChatsStorage();
     const {storage, dates, save, order} = chats;
-    // * a new message on top of a chat the list has
     const receive = (userId: number, topMessage: number, date: number) => {
       dates.set(`${userId}_${topMessage}`, date);
       const dialog = storage.getDialogOnly(userId as PeerId);
@@ -17,7 +13,6 @@ describe('a folder\'s count', () => {
     };
     const folder = storage.getFolder(FOLDER_ID_ALL);
 
-    // * the first page of a list of 10 chats, as the server counts them
     save(100, 1, DATE);
     save(200, 1, DATE + 1);
     folder.count = 10;
@@ -45,7 +40,6 @@ describe('a folder\'s count', () => {
     expect(order()).toEqual([300, 200, 100]);
     expect(folder.count).toBe(11);
 
-    // * archived: out of All Chats
     const dialog = storage.getDialogOnly(200 as PeerId);
     dialog.folder_id = 1;
     storage.processDialogForFilters(dialog);

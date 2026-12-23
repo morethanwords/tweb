@@ -1,11 +1,5 @@
-/*
- * The wallet's pure helpers: how amounts and addresses are written, what the recipient field holds, how a
- * server-side encrypted comment becomes the bag of cells the engine opens, and how engine URLs map onto the
- * MTProto provider proxy.
- */
-
 import {describe, expect, it} from 'vitest';
-import {absNanos, compareNanos, formatGrams, groupAddress, isCryptoTopUp, isNegativeNanos, shortAddress, splitGrams, walletProviderName} from '@components/wallet/format';
+import {absNanos, compareNanos, formatGrams, formatGramsBalance, groupAddress, splitGramsBalance, isCryptoTopUp, isNegativeNanos, shortAddress, splitGrams, walletProviderName} from '@components/wallet/format';
 import {classifyRecipientInput} from '@components/wallet/recipient';
 import {encryptedCommentFeeBody, isValidCommentPayloadSize, serverCommentBody} from '@lib/wallet/commentBody';
 import {parseToncenterUrl} from '@lib/wallet/engineHost';
@@ -29,6 +23,20 @@ describe('wallet amounts', () => {
     expect(splitGrams('1720580000000')).toEqual({whole: '1,720', fraction: '.58'});
     expect(splitGrams('1000000000')).toEqual({whole: '1', fraction: '.00'});
     expect(splitGrams('2459999999')).toEqual({whole: '2', fraction: '.45'});
+  });
+
+  it('shows a balance in cents, but one below a cent as it is, never as none', () => {
+    expect(formatGramsBalance('1720589999999')).toBe('1,720.58');
+    expect(formatGramsBalance('1000000000')).toBe('1.00');
+    expect(formatGramsBalance('0')).toBe('0.00');
+    expect(formatGramsBalance('5000000')).toBe('0.005');
+    expect(formatGramsBalance('1')).toBe('0.000000001');
+  });
+
+  it('writes a balance in two parts the same way, for a card\'s face', () => {
+    expect(splitGramsBalance('1720589999999')).toEqual({whole: '1,720', fraction: '.58'});
+    expect(splitGramsBalance('0')).toEqual({whole: '0', fraction: '.00'});
+    expect(splitGramsBalance('5000000')).toEqual({whole: '0', fraction: '.005'});
   });
 
   it('compares and takes the magnitude of big amounts exactly', () => {
@@ -101,18 +109,15 @@ describe('server comment body', () => {
   it('wraps the payload into one cell chain behind the encrypted-comment opcode', () => {
     const payload = new Uint8Array(64).map((_, i) => i + 1);
     const boc = base64ToBytes(serverCommentBody(payload));
-    // magic, then: offset width 1, two cells, one root, no absent cells
     expect(Array.from(boc.slice(0, 9))).toEqual([0xb5, 0xee, 0x9c, 0x72, 0x01, 1, 2, 1, 0]);
     const total = boc[9];
-    expect(boc[10]).toBe(0); // root index
+    expect(boc[10]).toBe(0);
     expect(boc.length).toBe(11 + total);
-    // first cell: one reference, 39 full bytes (opcode + 35 bytes of payload)
     expect(boc[11]).toBe(1);
     expect(boc[12]).toBe(2 * 39);
     expect(Array.from(boc.slice(13, 17))).toEqual([0x21, 0x67, 0xda, 0x4b]);
     expect(Array.from(boc.slice(17, 17 + 35))).toEqual(Array.from(payload.slice(0, 35)));
-    expect(boc[17 + 35]).toBe(1); // the reference to the next cell
-    // last cell: no references, the remaining 29 bytes
+    expect(boc[17 + 35]).toBe(1);
     const second = 17 + 35 + 1;
     expect(boc[second]).toBe(0);
     expect(boc[second + 1]).toBe(2 * 29);
@@ -196,13 +201,11 @@ describe('a "Sending" row that left without its receipt', () => {
   it('is the one transfer of its exact amount to its address since it was sent', () => {
     const match = sent('10000000000');
     expect(findSettledTransfer([match], row())).toBe(match);
-    // * a smaller transfer to the same address a moment before is another one
     expect(findSettledTransfer([sent('1000000000', {date: SENT_AT - 10})], row())).toBeUndefined();
     expect(findSettledTransfer([sent('9999999999')], row())).toBeUndefined();
     expect(findSettledTransfer([sent('10000000000', {peer: {_: 'walletTransactionPeerAddress', address: OTHER}})], row())).toBeUndefined();
     expect(findSettledTransfer([sent('10000000000', {pFlags: {incoming: true}})], row())).toBeUndefined();
     expect(findSettledTransfer([sent('10000000000', {date: SENT_AT - 16})], row())).toBeUndefined();
-    // * two such transfers: neither is shown as this one
     expect(findSettledTransfer([sent('10000000000'), sent('10000000000')], row())).toBeUndefined();
   });
 
@@ -217,7 +220,6 @@ describe('a "Sending" row that left without its receipt', () => {
     const paidMore = sent('9994000000', {fee: '6000000'});
     expect(findSettledTransfer([paidMore], all)).toBe(paidMore);
     expect(findSettledTransfer([sent('9990000000', {fee: '3000000'})], all)).toBeUndefined();
-    // * an exact amount is never matched loosely
     expect(findSettledTransfer([sent('9997500000', {fee: '2500000'})], row({nanograms: '9996000000'}))).toBeUndefined();
   });
 

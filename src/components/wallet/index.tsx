@@ -4,8 +4,8 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import {createSignal, lazy, Match, onCleanup, Suspense, Switch} from 'solid-js';
-import type {WalletSessionUi} from '@lib/wallet/walletSession';
+import {createEffect, createSignal, lazy, Match, on, onCleanup, Suspense, Switch} from 'solid-js';
+import {warmWalletEngine, type WalletSessionUi} from '@lib/wallet/walletSession';
 import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 import classNames from '@helpers/string/classNames';
 import {createWalletStore} from '@components/wallet/store';
@@ -22,6 +22,9 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import {toastNew} from '@components/toast';
 import styles from '@components/wallet/wallet.module.scss';
 import {isWalletAvailable} from '@lib/wallet/release';
+import withTimeout from '@helpers/schedulers/withTimeout';
+import {loadQRCodeStyling} from '@helpers/qrCode/paintQrCode';
+import noop from '@helpers/noop';
 
 const WalletReceiveScreen = lazy(() => import('@components/wallet/screens/receive'));
 const WalletAmountScreen = lazy(() => import('@components/wallet/screens/amount'));
@@ -56,33 +59,22 @@ const LAZY_SCREENS: {[name in Exclude<WalletScreenName, 'main'>]: {preload: () =
 };
 
 export type ShowWalletPopupOptions = {
-  /** open straight on a screen above the main one */
   screen?: WalletScreenName,
   params?: any,
-  /** a send link: resolve the recipient and open straight on the amount screen */
   send?: WalletSendRequest,
-  /** the send was started in the recipient's chat: once it is out the window closes and the gem flies into the
-   * chat's new transfer card (iOS ChatWalletTransferAnimation) */
   fromChat?: boolean,
-  /** a send to a Telegram user ends in their chat: the window closes and the chat opens at its end (iOS: a link's
-   * or a profile's send, Android setAllowOpenChat). A request naming its recipient by a link or an address (a send
-   * link, an address in a message) does so unless this says no; one from the recipient's chat (`fromChat`) never */
   openChat?: boolean,
-  /** a transfer a chat named, in its popup over the window: the window restores the key its comment needs */
   transactionId?: string
 };
 
-/** after the window opened: its own animation goes first */
 const PRELOAD_DELAY = 600;
+const STATUS_WAIT = 1000;
 
-/** Tall screens keep the window at its full height, like the design's send screens. */
 const TALL_SCREENS: Set<WalletScreenName> = new Set(['amount', 'currency', 'recipient', 'restore']);
 const WHITE_SCREENS: Set<WalletScreenName> = new Set(['amount']);
 
 type WalletWindowHandle = {
-  /** closes the window for another one: a screen's guard may ask first, `false` once it said no */
   close: () => Promise<boolean>,
-  /** what closing the window waits for: a screen's guard may ask first */
   confirmClose?: () => Promise<void> | void
 };
 
@@ -95,11 +87,10 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
   const router = createWalletRouter<WalletScreenName>(
     'main',
     !options.send && options.screen && options.screen !== 'main' ? {name: options.screen, params: options.params} : undefined,
-    (name) => name !== 'main' && LAZY_SCREENS[name].preload(),
+    (name) => name !== 'main' && Promise.all([LAZY_SCREENS[name].preload(), store.confirmFor()]).then(([, confirmed]) => confirmed),
     popup.shown
   );
   const close = () => popup.hide();
-  // * asked once: the window then goes without asking again
   let leaving = false;
   props.handle.close = async() => {
     const answer = router.askClose();
@@ -111,42 +102,46 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
   props.handle.confirmClose = () => {
     if(leaving) return;
     const answer = router.askClose();
-    // * a no keeps the window: the popup closes only on a promise that resolves
     return answer && new Promise<void>((resolve) => answer.then((leave) => leave && resolve()));
   };
 
   const ui: WalletSessionUi = store.session.ui = {
     ...createWalletSessionUi(),
-    // * an action that needs the key meets an old wallet's key first: the screen settles it, or the action ends
     resolveConflict: () => new Promise<void>((resolve, reject) => {
       router.push('conflict', {onSwitched: resolve, onLeft: () => reject('canceled')});
     })
   };
-  // * the prompts outlive the window (a chat's card opens a comment with them), its screens do not
   onCleanup(() => delete ui.resolveConflict);
 
   const context: WalletContextValue = {store, router, shown: popup.shown, close};
+  // Restart the press guard on each screen. Continue and Send can occupy the same spot on successive screens.
+  createEffect(on(() => router.current().id, () => popup.pressHold?.start(), {defer: true}));
 
-  // * a send request opens the window on its amount screen, not on the main one sliding over to it
+  // the key is asked once the window shows: asked before, the question would take the not-yet-shown window for a closed one and ask nothing
+  const [keyWanted, setKeyWanted] = createSignal(false);
+  createEffect(() => {
+    if(!keyWanted() || !popup.shown()) return;
+    setKeyWanted(false);
+    prepareWalletSendKey(context);
+  });
+
   if(options.send) {
     openSend(options.send).catch(() => false).then((opened) => {
       props.onReady();
-      // * "Send Money" to someone (a chat, a profile): the key comes onto the device before the amount is typed, over
-      // * the window once it shows, as the main screen's Send does. A link asks at its Send, as iOS and Android do
-      if(opened && options.send.userId) prepareWalletSendKey(context);
+      if(opened && options.send.userId) setKeyWanted(true);
     });
   } else {
-    queueMicrotask(props.onReady);
+    withTimeout(store.known, STATUS_WAIT).then(props.onReady);
   }
 
-  // * what the main screen's buttons open is loaded while the window settles, so it is there on the first click
   const preloadTimeout = window.setTimeout(() => {
     LAZY_SCREENS.receive.preload();
     LAZY_SCREENS.recipient.preload();
     LAZY_SCREENS.amount.preload();
-    import('qr-code-styling' as any).catch(() => {});
+    loadQRCodeStyling().catch(() => {});
   }, PRELOAD_DELAY);
   onCleanup(() => clearTimeout(preloadTimeout));
+  createEffect(() => popup.shown() && onCleanup(warmWalletEngine()));
 
   if(options.transactionId) {
     openTransaction(options.transactionId);
@@ -156,29 +151,27 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
     try {
       const result = await rootScope.managers.appWalletManager.getTransactionsByIds([id]);
       const transaction = result.transactions[0];
-      // * the window was opened for the transfer's comment: it opens as the transfer does (iOS: decryptCommentOnOpen)
       if(transaction) openWalletTransaction(context, {transaction}, {decryptCommentOnOpen: true});
     } catch(err) {}
   }
 
-  /** true once the amount screen is open */
   async function openSend(request: WalletSendRequest) {
-    // * a send link that names nobody opens the wallet itself (iOS, Android)
     if(!request.userId && !request.tonLink && !request.to?.trim()) {
       return false;
     }
 
+    LAZY_SCREENS.amount.preload().catch(noop);
+    const userLink = request.userId ? resolveSendRequest(store, request) : undefined;
+    userLink?.catch(noop);
     try {
       const status = await store.refreshStatus();
       if(status.presence !== 'ready') return false;
-      const link = await resolveSendRequest(store, request);
-      // * a link names its recipient: a send to a Telegram user from it ends in their chat (iOS OpenResolvedUrl)
+      const link = await (userLink || resolveSendRequest(store, request));
       const openChat = !options.fromChat && (options.openChat ?? !!(request.to || request.tonLink));
       await router.push('amount', {...link, fromChat: options.fromChat, openChat}, {instant: true});
       return true;
     } catch(err) {
       toastWalletError(err);
-      // * someone else can be picked instead of a recipient that did not resolve; a broken link leaves the wallet as is
       if((err as any)?.type !== 'WALLET_LINK_INVALID') {
         await router.push('recipient', undefined, {instant: true});
       }
@@ -224,30 +217,21 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
   );
 }
 
-/**
- * Opens the wallet window; settles once it shows — for a send request, once its amount screen is ready
- */
 export default async function showWalletPopup(options: ShowWalletPopupOptions = {}): Promise<void> {
   // * the account it is asked for on: the window does not open over another one the tab switched to meanwhile
   const managers = bindManagersToSession(rootScope.managers);
-  // * the server can switch the wallet off for an account: every way in says so instead (iOS, Android); and until the
-  // * release no way in is shown, so a missed one says the same
   if(!isWalletAvailable(await apiManagerProxy.getAppConfig())) {
     toastNew({langPackKey: 'Wallet.Unavailable'});
     return;
   }
 
-  // * opening straight on a screen: its code is in before the window shows, so the window never opens empty
   if(options.screen && options.screen !== 'main') {
     await LAZY_SCREENS[options.screen].preload();
   }
 
-  // * one window at a time: the open one goes first — a screen's guard may ask, and a no keeps it instead of this one
   const previous = opened;
   if(previous && !await previous.close()) return;
-  // * another open came while it was asked: that one is the window now
   if(opened && opened !== previous) return;
-  // * this handle is the open one until its own window closes
   const handle: WalletWindowHandle = opened = {close: async() => true};
 
   const [show, setShow] = createSignal(false);
@@ -259,6 +243,9 @@ export default async function showWalletPopup(options: ShowWalletPopupOptions = 
       class={styles.popup}
       containerClass={styles.container}
       show={show()}
+      // * a send a link or an address named opens the window by itself: whatever opened the link — a page, a Mini
+      // * App — may have done it under the person's next key or tap, which the window's Send must not take
+      holdPresses={!!(options.send?.to || options.send?.tonLink)}
       closable
       isConfirmationNeededOnClose={() => handle.confirmClose?.()}
       onClose={() => {

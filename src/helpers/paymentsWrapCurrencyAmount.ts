@@ -6,9 +6,7 @@ import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSpli
 import {formatNanoton, GRAM_CURRENCY_SYMBOL} from '@helpers/nanoton';
 import {MOUNT_CLASS_TO} from '@config/debug';
 
-// https://stackoverflow.com/a/34141813
 function number_format(number: any, decimals: any, dec_point: any, thousands_sep: any): string {
-  // Strip all characters but numerical ones.
   number = (number + '').replace(/[^0-9+\-Ee.]/g, '');
   var n = !isFinite(+number) ? 0 : +number,
     prec = !isFinite(+decimals) ? 0 : Math.abs(decimals),
@@ -19,7 +17,6 @@ function number_format(number: any, decimals: any, dec_point: any, thousands_sep
       var k = Math.pow(10, prec);
       return '' + Math.round(n * k) / k;
     };
-  // Fix for IE parseFloat(0.55).toFixed(0) = 0;
   s = (prec ? toFixedFix(n, prec) : '' + Math.round(n)).split('.');
   if(s[0].length > 3) {
     s[0] = s[0].replace(/\B(?=(?:\d{3})+(?!\d))/g, sep);
@@ -39,11 +36,10 @@ export default function paymentsWrapCurrencyAmount<T extends boolean = false>(
   skipSymbol?: boolean,
   useNative?: boolean,
   plain?: T,
-  /** decimals other than the currency's own: a fee worth a fraction of a cent */
   fractionDigits?: number
 ): T extends true ? string : HTMLElement | string {
   if(currency === TON_CURRENCY) {
-    const str = formatNanoton(amount);
+    const str = formatNanoton(amount, fractionDigits);
     if(plain) return `${str} ${GRAM_CURRENCY_SYMBOL}`;
     const out = document.createElement('span');
     out.classList.add('ton-amount');
@@ -75,7 +71,7 @@ export default function paymentsWrapCurrencyAmount<T extends boolean = false>(
 
   let decimals = fractionDigits ?? currencyData.exp;
   if(fractionDigits === undefined && currency == 'IRR' && Math.floor(amountExp) == amountExp) {
-    decimals = 0; // у иранцев копейки почти всегда = 0 и не показываются в UI
+    decimals = 0;
   }
 
   let formatted = number_format(amountExp, decimals, currencyData.decimal_sep, currencyData.thousands_sep);
@@ -100,19 +96,3 @@ export default function paymentsWrapCurrencyAmount<T extends boolean = false>(
 }
 
 MOUNT_CLASS_TO.p = paymentsWrapCurrencyAmount;
-
-// function paymentsGetCurrencyExp($currency: string) {
-//   if($currency == 'CLF') {
-//     return 4;
-//   }
-//   if(['BHD','IQD','JOD','KWD','LYD','OMR','TND'].includes($currency)) {
-//     return 3;
-//   }
-//   if(['BIF','BYR','CLP','CVE','DJF','GNF','ISK','JPY','KMF','KRW','MGA', 'PYG','RWF','UGX','UYI','VND','VUV','XAF','XOF','XPF'].includes($currency)) {
-//     return 0;
-//   }
-//   if($currency == 'MRO') {
-//     return 1;
-//   }
-//   return 2;
-// }

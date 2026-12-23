@@ -1,5 +1,3 @@
-/* Importing a group registers its stories. Add new files here. */
-
 import './confirmations';
 import './featureDetails';
 import './pickers';
@@ -17,6 +15,9 @@ import './calls';
 import './callRating';
 import './richEditor';
 import './memberTags';
+import './pdfViewer';
 import './wallet';
 import './walletTonConnect';
+import './agent';
 import './wallpapers';
+import './speechToText';

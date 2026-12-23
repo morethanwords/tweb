@@ -7,15 +7,8 @@ import {i18n} from '@lib/langPack';
 import type {AppManagers} from '@lib/managers';
 import rootScope from '@lib/rootScope';
 
-/**
- * "Do Not Hide Ads": a Premium account sees no ads unless it asks to (its own, launched on the ad
- * platform). Android keeps the switch at the end of the Business screen it opens for a subscriber,
- * tdesktop on its Business settings — the web's Business screen is the promo, so it goes there.
- * The switch is held, disabled, while the server takes the choice, and goes back if it refuses.
- */
 export default function SponsoredToggle(props: {managers: AppManagers}) {
   const managers = props.managers;
-  // * no full user, no switch: there is nothing it could start from
   const [saved, {mutate}] = createResource(() => managers.appProfileManager.getProfile(rootScope.myId.toUserId())
   .then((userFull) => userFull ? !!userFull.pFlags?.sponsored_enabled : undefined, (): boolean => undefined));
   const [pending, setPending] = createSignal<boolean>();

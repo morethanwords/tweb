@@ -30,6 +30,8 @@ type MTProtoBroadcastEvent = {
 export type ToggleUsingPasscodePayload = {
   isUsingPasscode: boolean;
   encryptionKey?: EncryptionKeyBytes;
+  toStore?: PasscodeStorageValue;
+  accountNumber: ActiveAccountNumber;
 };
 
 export type ThreadedWorkerEvents = {
@@ -46,7 +48,7 @@ export default class MTProtoMessagePort<Master extends boolean = true> extends S
   mirrorAll: (payload: {accountNumber: ActiveAccountNumber}, source: MessageEventSource) => MaybePromise<void>,
   serviceWorkerOnline: (online: boolean) => void,
   serviceWorkerPort: (payload: void, source: MessageEventSource, event: MessageEvent) => void,
-  threadedPort: (payload: ThreadedWorkerType, source: MessageEventSource, event: MessageEvent) => void,
+  threadedPort: (payload: {type: ThreadedWorkerType, member: number}, source: MessageEventSource, event: MessageEvent) => void,
   updateObjectURLPins: (
     updates: ObjectURLPinUpdate[],
     source: MessageEventSource
@@ -66,27 +68,21 @@ export default class MTProtoMessagePort<Master extends boolean = true> extends S
   toggleLockOthers: (isLocked: boolean, source: MessageEventSource) => void
   localStorageEncryptedProxy: (payload: LocalStorageEncryptedProxyTaskPayload) => Promise<any>,
   toggleCacheStorage: (value: boolean, source: MessageEventSource) => void,
-  resetEncryptableCacheStorages: () => void,
+  resetEncryptableCacheStorages: (payload: void, source: MessageEventSource) => void,
   forceLogout: () => void,
   toggleUninteruptableActivity: (payload: {activity: string, active: boolean}, source: MessageEventSource) => void,
   disableCacheStoragesByNames: (names: CacheStorageDbName[]) => void,
   enableCacheStoragesByNames: (names: CacheStorageDbName[]) => void,
   resetOpenCacheStoragesByNames: (names: CacheStorageDbName[]) => void,
-  // Debug log buffer (see @lib/debug/logsBuffer): the master pulls the worker's
-  // ring buffer on export, and propagates the enabled flag (prod ?debug=1 isn't
-  // visible to the worker's own location.search).
+  // debug log buffer: the master pulls the worker's ring buffer on export and propagates the enabled flag (prod ?debug=1 isn't visible to the worker's own location.search)
   getLogs: (payload: void) => LogEntry[],
   setLogBufferEnabled: (enabled: boolean) => void,
   clearLogs: (payload: void) => void,
-  // The worker shares the tab's renderer process (Chrome hosts a same-origin SharedWorker in an
-  // existing renderer for that site), so its heap is charged to the tab - see @lib/debug/memoryStats.
   getMemoryStats: (payload: void) => Promise<ThreadMemoryStats>
 } & MTProtoBroadcastEvent, {
   convertWebp: (payload: {fileName: string, bytes: Uint8Array}) => Promise<Uint8Array>,
   convertOpus: (payload: {fileName: string, bytes: Uint8Array}) => Promise<Uint8Array>,
   localStorageProxy: (payload: LocalStorageProxyTask['payload']) => Promise<any>,
-  // Tab-scoped hand-off of the passcode key across an account-switch reload; see
-  // @lib/passcode/keyHandoff for why it must not go through localStorage.
   passcodeKeyHandoff: (payload: string) => void,
   mirror: (payload: MirrorTaskPayload) => void,
   notificationBuild: (payload: NotificationBuildTaskPayload) => void,
@@ -96,16 +92,18 @@ export default class MTProtoMessagePort<Master extends boolean = true> extends S
   tabsUpdated: (payload: TabState[]) => void,
   callNotification: (payload: CallNotificationPayload) => void,
   intervalCallback: (intervalId: number) => void,
+  growThreadedWorkers: (payload: {type: ThreadedWorkerType, workers: number}) => void,
   toggleLock: (isLocked: boolean) => void,
+  workerClosing: () => void,
   saveEncryptionKey: (payload: EncryptionKeyBytes, source: MessageEventSource) => void,
   toggleCacheStorage: (value: boolean, source: MessageEventSource) => void,
+  resetEncryptableCacheStorages: (payload: void, source: MessageEventSource) => void,
   toggleUsingPasscode: (payload: ToggleUsingPasscodePayload, source: MessageEventSource) => void,
+  passcodeChangedElsewhere: (payload: void) => void,
+  slotsMovedElsewhere: (payload: void) => void
 } & MTProtoBroadcastEvent, Master> {
   private static INSTANCE: MTProtoMessagePort;
-  // In Modes.noWorker, both the proxy (master) and the worker-side port live
-  // in the same realm; the legacy INSTANCE field would only hold the last one
-  // constructed. These two track both so getMasterInstance/getNonMasterInstance
-  // resolve to the right end of the in-process channel.
+  // In Modes.noWorker the proxy (master) and the worker-side port live in the same realm: the legacy INSTANCE field would hold only the last one constructed
   private static MASTER_INSTANCE: MTProtoMessagePort<true>;
   private static NON_MASTER_INSTANCE: MTProtoMessagePort<false>;
 

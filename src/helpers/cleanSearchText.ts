@@ -72,6 +72,8 @@ export default function cleanSearchText(text: string, latinize = true) {
   });
 }
 
+export const OTHER_LAYOUT_SEPARATOR = '\x01';
+
 export type ProcessSearchTextOptions = Partial<{
   clearBadChars: boolean,
   latinize: boolean,
@@ -86,6 +88,6 @@ export function processSearchText(text = '', options: ProcessSearchTextOptions =
   if(options.latinize) text = latinizeString(text);
   if(options.ignoreCase) text = text.toLowerCase();
   if(hasTag) text = '%' + text;
-  if(options.latinize) text += '\x01' + fixCyrillic(originalText);
+  if(options.latinize) text += OTHER_LAYOUT_SEPARATOR + fixCyrillic(originalText);
   return text;
 }

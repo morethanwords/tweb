@@ -15,10 +15,11 @@ import * as mockedAppImManager from '@lib/appImManager';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type {AppManagers} from '@lib/managers';
 import {handleWidgetAction, interceptWidgetActions} from '@lib/widgetSandbox/actions';
-import {createMessageWidgetStorage} from '@lib/widgetSandbox/storage';
+import {createMessageWidgetStorage, getWidgetStorageSizes} from '@lib/widgetSandbox/storage';
 import {getRememberedWidgetHeight, getWidgetKey, rememberWidgetHeight} from '@lib/widgetSandbox/sizing';
 import {getCurrentAccount, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
+import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
 
 // the code under test reads the top level from the registry, not from the module mocked above
 registerHotReloadGuard({
@@ -38,11 +39,10 @@ describe('widget actions (docs/sdk-v1.md §5.2)', () => {
 
     expect(showPeerPopup).toHaveBeenCalledTimes(1);
     const options = showPeerPopup.mock.calls[0][1];
-    const [anchor] = options.descriptionLangArgs as [HTMLAnchorElement];
-    expect(anchor.textContent).toBe(url);
+    const [address] = options.descriptionLangArgs as [HTMLElement];
+    expect(address.textContent).toBe(url);
     expect(open).not.toHaveBeenCalled();
 
-    // * within the press of Open, while the browser still takes it as the user's doing
     options.buttons[0].callback();
     expect(open).toHaveBeenCalledTimes(1);
     open.mockRestore();
@@ -80,7 +80,6 @@ describe('widget actions (docs/sdk-v1.md §5.2)', () => {
 
 describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
   const account = getCurrentAccount();
-  // each test's widgets are made after the clears of the tests before (a binding made before one keeps nothing more)
   let now = Date.now();
   beforeEach(() => {
     vi.clearAllMocks();
@@ -99,7 +98,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     storage.commit('local', {count: '3'});
     storage.commit('session', {tab: 'b'});
     expect(widgetsManager.setWidgetStorage).not.toHaveBeenCalled();
-    // a widget started again before the write sees what it committed
     expect(await storage.load()).toEqual({local: {count: '3'}, session: {tab: 'b'}});
 
     vi.advanceTimersByTime(1000);
@@ -114,7 +112,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     storage.flush();
     expect(widgetsManager.setWidgetStorage).toHaveBeenCalledWith(6, 11, {a: '1'}, expect.any(Number));
 
-    // * the account's worker tells of it
     listeners.get('widget_storage_delete')({accountNumber: account, peerId: 6, mids: [11]});
     widgetsManager.getWidgetStorage.mockResolvedValue(undefined);
     expect(await storage.load()).toEqual({local: {}, session: {}});
@@ -132,7 +129,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
 
     setCurrentAccount(other);
     try {
-      // * a private chat's by its id, which is the account's; a channel's history hidden up to a message
       listeners.get('widget_storage_delete')({accountNumber: account, mids: [70]});
       listeners.get('widget_storage_delete')({accountNumber: account, peerId: channel, maxId: 5});
       expect(getRememberedWidgetHeight(getWidgetKey(account, 20 as PeerId, 70))).toBeUndefined();
@@ -143,8 +139,25 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     expect((await privateChat.load()).session).toEqual({});
     expect((await cutOff.load()).session).toEqual({});
     expect((await kept.load()).session).toEqual({b: '1'});
-    // * the tab's own history_delete, of the account it shows, has nothing of it to do: a deletion is handled once
     expect(listeners.has('history_delete')).toBe(false);
+  });
+
+  test('a widget whose area cannot be read starts from nothing and writes nothing of it: what is kept stays for the next start, which reads it', async() => {
+    widgetsManager.getWidgetStorage.mockRejectedValueOnce({type: 'STORAGE_OFFLINE'});
+    const unread = createMessageWidgetStorage(managers, 30 as PeerId, 90);
+    await expect(unread.load()).resolves.toEqual({local: {}, session: {}});
+    unread.commit('local', {count: '1'});
+    unread.commit('session', {tab: 'a'});
+    unread.flush();
+    vi.advanceTimersByTime(1000);
+    expect(widgetsManager.setWidgetStorage).not.toHaveBeenCalled();
+
+    widgetsManager.getWidgetStorage.mockResolvedValueOnce({count: '7'});
+    const again = createMessageWidgetStorage(managers, 30 as PeerId, 90);
+    expect(await again.load()).toEqual({local: {count: '7'}, session: {tab: 'a'}});
+    again.commit('local', {count: '8'});
+    again.flush();
+    expect(widgetsManager.setWidgetStorage).toHaveBeenCalledWith(30, 90, {count: '8'}, expect.any(Number));
   });
 
   test('a bubble built again before the write starts its widget from what the last one committed', async() => {
@@ -154,7 +167,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     const again = createMessageWidgetStorage(managers, 7 as PeerId, 12);
     expect((await again.load()).local).toEqual({count: '2'});
 
-    // * what the one before commits while the worker answers is newer than the answer (a restart, a replacement)
     let answer: (values: Record<string, string>) => void;
     widgetsManager.getWidgetStorage.mockReturnValueOnce(new Promise((resolve) => answer = resolve));
     const restarted = createMessageWidgetStorage(managers, 7 as PeerId, 13);
@@ -163,7 +175,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     answer({count: '3'});
     expect((await loading).local).toEqual({count: '4'});
 
-    // * two of one message: the older one's write, as its timer or its stop comes later, does not undo the newer one's
     const older = createMessageWidgetStorage(managers, 7 as PeerId, 14);
     const newer = createMessageWidgetStorage(managers, 7 as PeerId, 14);
     older.commit('local', {count: '5'});
@@ -190,12 +201,10 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     listeners.get('widget_storage_delete')({accountNumber: account});
     expect(await kept.load()).toEqual({local: {}, session: {}});
 
-    // a channel's history up to a message: the newer ones keep theirs (widgets started after "Clear cache")
     vi.advanceTimersByTime(1);
     const channel = -2000 as PeerId, offset = 2 ** 32;
     const older = createMessageWidgetStorage(managers, channel, offset + 3);
     const newer = createMessageWidgetStorage(managers, channel, offset + 8);
-    // * a message being sent: its temporary id, rounded, falls within, but the server's id comes after
     const sending = createMessageWidgetStorage(managers, channel, offset + 5.0001);
     older.commit('session', {c: '1'});
     newer.commit('session', {c: '2'});
@@ -213,21 +222,16 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     const sending = createMessageWidgetStorage(managers, 8 as PeerId, tempMid);
     sending.commit('local', {a: '1'});
     sending.commit('session', {b: '2'});
-    // not sent yet: it goes to the account's worker under the temporary id, which moves it with the message also when
-    // this tab shows another account by then; it stays here too, for the bubble built again under the server's id
     sending.flush();
     expect(widgetsManager.setWidgetStorage).toHaveBeenCalledWith(8, tempMid, {a: '1'}, expect.any(Number));
     await widgetsManager.setWidgetStorage.mock.results[0].value;
 
     listeners.get('widget_storage_remap')({accountNumber: account, peerId: 8, tempId: tempMid, mid: 12});
-    // as the widget's own writes go: one made before "Clear cache" writes nothing more
     expect(widgetsManager.setWidgetStorage).toHaveBeenCalledWith(8, 12, {a: '1'}, expect.any(Number));
     const boundAt = (widgetsManager.setWidgetStorage.mock.calls[0] as unknown[])[3];
-    // the bubble built again under the server's id starts from it
     const sent = createMessageWidgetStorage(managers, 8 as PeerId, 12);
     expect(await sent.load()).toEqual({local: {a: '1'}, session: {b: '2'}});
 
-    // the widget of the message being sent writes under the server's id from now on
     sending.commit('local', {a: '3'});
     sending.flush();
     expect(widgetsManager.setWidgetStorage).toHaveBeenLastCalledWith(8, 12, {a: '3'}, boundAt);
@@ -235,7 +239,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
 
   test('a widget that ran before "Clear cache" or its chat\'s history going keeps nothing more: a bubble built again starts empty', async() => {
     widgetsManager.getWidgetStorage.mockResolvedValue(undefined);
-    // * all of it, a chat's, a part of a chat's with the message (a topic found deleted)
     for(const event of [{accountNumber: account}, {accountNumber: account, peerId: 10}, {accountNumber: account, peerId: 10, mids: [20]}]) {
       const before = createMessageWidgetStorage(managers, 10 as PeerId, 20);
       vi.advanceTimersByTime(1);
@@ -248,7 +251,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
       before.flush();
       expect(widgetsManager.setWidgetStorage).not.toHaveBeenCalled();
 
-      // one made after it keeps what it writes
       again.commit('local', {a: '3'});
       again.flush();
       expect(widgetsManager.setWidgetStorage).toHaveBeenLastCalledWith(10, 20, {a: '3'}, expect.any(Number));
@@ -267,7 +269,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     expect(await session(60)).toEqual({});
     expect(await session(61)).toEqual({b: '1'});
 
-    // * the widgets that ran before it: the taken message's keeps nothing more, the other one's does
     taken.commit('session', {b: '2'});
     kept.commit('session', {b: '3'});
     expect(await session(60)).toEqual({});
@@ -278,7 +279,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     widgetsManager.getWidgetStorage.mockResolvedValue(undefined);
     const other = (account === 1 ? 2 : 1) as ActiveAccountNumber;
     const key = (accountNumber: number) => getWidgetKey(accountNumber, 10 as PeerId, 30);
-    // its widget ran while the tab showed it
     const theirs = createMessageWidgetStorage(managers, 10 as PeerId, 30);
     theirs.commit('local', {a: '1'});
     theirs.commit('session', {b: '2'});
@@ -291,7 +291,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
       ours.commit('session', {b: '4'});
       rememberWidgetHeight(key(other), 200);
 
-      // "Clear cache" of the account not shown, from another tab
       vi.advanceTimersByTime(1);
       listeners.get('widget_storage_delete')({accountNumber: account});
       expect(getRememberedWidgetHeight(key(account))).toBeUndefined();
@@ -301,7 +300,6 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
       setCurrentAccount(account);
     }
 
-    // back on it, the bubble built again starts empty
     vi.advanceTimersByTime(1);
     expect(await createMessageWidgetStorage(managers, 10 as PeerId, 30).load()).toEqual({local: {}, session: {}});
   });
@@ -317,14 +315,58 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     try {
       const ours = createMessageWidgetStorage(managers, 11 as PeerId, tempMid);
       ours.commit('session', {b: '2'});
-      // its worker tells every tab, whichever account it shows
       listeners.get('widget_storage_remap')({accountNumber: account, peerId: 11, tempId: tempMid, mid: 41});
       expect(await ours.load()).toEqual({local: {}, session: {b: '2'}});
     } finally {
       setCurrentAccount(account);
     }
 
-    // back on it, the bubble built under the server's id starts from it
     expect((await createMessageWidgetStorage(managers, 11 as PeerId, 41).load()).session).toEqual({b: '1'});
+  });
+
+  test('a channel\'s deletions of messages no widget ran for leave nothing kept', () => {
+    const channel = -4000 as PeerId, offset = MESSAGE_ID_OFFSET;
+    const before = getWidgetStorageSizes();
+    for(let i = 0; i < 100; ++i) {
+      listeners.get('widget_storage_delete')({accountNumber: account, peerId: channel, mids: [offset + i * 2, offset + i * 2 + 1]});
+    }
+
+    expect(getWidgetStorageSizes()).toEqual(before);
+  });
+
+  test('every kind of deletion lets go of the messages it takes', () => {
+    widgetsManager.getWidgetStorage.mockResolvedValue(undefined);
+    const channel = -5000 as PeerId, offset = MESSAGE_ID_OFFSET;
+    const before = getWidgetStorageSizes();
+    const bind = (peerId: PeerId, mid: number) => createMessageWidgetStorage(managers, peerId, mid);
+    bind(channel, offset + 1);
+    bind(30 as PeerId, 80);
+    bind(31 as PeerId, 1);
+    vi.advanceTimersByTime(1);
+    listeners.get('widget_storage_delete')({accountNumber: account, peerId: channel, maxId: 1});
+    listeners.get('widget_storage_delete')({accountNumber: account, mids: [80]});
+    listeners.get('widget_storage_delete')({accountNumber: account, peerId: 31});
+    expect(getWidgetStorageSizes().bound).toBe(before.bound);
+
+    bind(32 as PeerId, 1);
+    vi.advanceTimersByTime(1);
+    listeners.get('widget_storage_delete')({accountNumber: account});
+    listeners.get('widget_storage_delete')({accountNumber: account === 1 ? 2 : 1});
+    expect(getWidgetStorageSizes().bound).toBe(0);
+  });
+
+  test('a widget message being sent that is called off leaves nothing kept', async() => {
+    widgetsManager.getWidgetStorage.mockResolvedValue(undefined);
+    const before = getWidgetStorageSizes();
+    const tempMid = 50.0001;
+    const sending = createMessageWidgetStorage(managers, 12 as PeerId, tempMid);
+    sending.commit('session', {b: '1'});
+    expect(getWidgetStorageSizes().sending).toBe(before.sending + 1);
+
+    vi.advanceTimersByTime(1);
+    listeners.get('widget_storage_delete')({accountNumber: account, peerId: 12, mids: [tempMid]});
+    expect(getWidgetStorageSizes().sending).toBe(before.sending);
+    sending.commit('session', {b: '2'});
+    expect((await createMessageWidgetStorage(managers, 12 as PeerId, tempMid).load()).session).toEqual({});
   });
 });

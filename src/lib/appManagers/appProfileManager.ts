@@ -8,7 +8,7 @@
 import type {MyTopPeer} from '@appManagers/appUsersManager';
 import tsNow from '@helpers/tsNow';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
-import {ChannelParticipantsFilter, ChannelsChannelParticipants, ChannelParticipant, Chat, ChatFull, ChatParticipants, ChatPhoto, ExportedChatInvite, InputChannel, InputFile, InputPhoto, SendMessageAction, Update, UserFull, Photo, PhotoSize, Updates, ChatParticipant, PeerSettings, SendAsPeer, InputGroupCall, Birthday, TextWithEntities, UsersUserFull, MessagesChatFull, ProfileTab, Document, InputCollectible, ReportReason, WallPaper, ShareTheme, ShareThemeBackdropOption, ShareThemeBackdrops} from '@layer';
+import {ChannelParticipantsFilter, ChannelsChannelParticipants, ChannelParticipant, Chat, ChatFull, ChatParticipants, ChatPhoto, ExportedChatInvite, InputChannel, InputFile, InputPhoto, SendMessageAction, Update, UserFull, Photo, PhotoSize, Updates, ChatParticipant, PeerSettings, SendAsPeer, InputGroupCall, Birthday, TextWithEntities, UsersUserFull, MessagesChatFull, ProfileTab, Document, InputCollectible, ReportReason, WallPaper, ShareTheme, ShareThemeBackdropOption, ShareThemeBackdrops, UserProfilePhoto} from '@layer';
 import SearchIndex from '@lib/searchIndex';
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
@@ -51,25 +51,20 @@ const defaultGetChannelParticipantsOptions: Partial<GetChannelParticipantsOption
   offset: 0
 };
 
-// * `rolledBack`: the latest choice failed and the full peer went back to `confirmed`
 type ShareThemeSaves = {confirmed: ShareTheme | undefined, confirmedId: number, latest: number, pending: number, rolledBack: boolean};
 
 export class AppProfileManager extends AppManager {
-  // private botInfos: any = {};
   private usersFull: {[id: UserId]: UserFull.userFull} = {};
-  // * the block updates (and pages of the blocked list) of users whose full profile is not here
   private usersBlocked: Map<UserId, boolean> = new Map();
   private chatsFull: {[id: ChatId]: ChatFull} = {};
   private fullExpiration: {[peerId: PeerId]: number} = {};
+  private userChangeClock = 0;
+  private userChangedAt: Map<UserId, number> = new Map();
   private botCommandsByPeer: State['botCommands'] = {};
   private typingsInPeer: {[key: string]: UserTyping[]};
   private peerSettings: {[peerId: PeerId]: PeerSettings};
-  // * the users whose settings are on the way, and whether a send to them was answered meanwhile (`endSuspiciousPeer`)
   private peerSettingsLoading: Map<PeerId, boolean> = new Map();
-  // * how many times a chat's wallpaper has changed here, by chat: a change after a moment is newer than it
   private chatWallPaperRevisions: {[peerId: PeerId]: number} = {};
-  // * the share theme saves of a peer still on their way: the theme the server last took, which a failed latest
-  // * choice goes back to (an older choice still on its way is not one the server has)
   private shareThemeSaves: Map<PeerId, ShareThemeSaves> = new Map();
   // * and the saves themselves, one after another by peer: an older one the network retried must not land after a newer
   private shareThemeWrites: Map<PeerId, SerializedQueue> = new Map();
@@ -98,8 +93,15 @@ export class AppProfileManager extends AppManager {
 
       updatePeerWallpaper: this.onUpdatePeerWallpaper,
 
-      updateBotCommands: this.onUpdateBotCommands
+      updateBotCommands: this.onUpdateBotCommands,
+
+      updateUser: this.onUpdateUser,
+
+      updateBotMenuButton: this.onUpdateBotMenuButton
     });
+
+    this.rootScope.addEventListener('user_update', (userId) => this.markUserChanged(userId));
+    this.rootScope.addEventListener('user_full_update', (userId) => this.markUserChanged(userId));
 
     this.rootScope.addEventListener('chat_update', (chatId) => {
       const fullChat = this.chatsFull[chatId];
@@ -122,7 +124,7 @@ export class AppProfileManager extends AppManager {
       const {photo} = chat as Chat.chat;
       if(photo) {
         const hasChatPhoto = photo._ !== 'chatPhotoEmpty';
-        const hasFullChatPhoto = !!(fullChat.chat_photo && fullChat.chat_photo._ !== 'photoEmpty'); // chat_photo can be missing
+        const hasFullChatPhoto = !!(fullChat.chat_photo && fullChat.chat_photo._ !== 'photoEmpty');
         if(
           hasChatPhoto !== hasFullChatPhoto || (
             hasChatPhoto &&
@@ -142,12 +144,10 @@ export class AppProfileManager extends AppManager {
       this.refreshFullPeer(chatId.toPeerId(true));
     });
 
-    // * genius
     this.rootScope.addEventListener('chat_full_update', (chatId) => {
       this.rootScope.dispatchEvent('peer_full_update', chatId.toPeerId(true));
     });
 
-    // * genius
     this.rootScope.addEventListener('user_full_update', (userId) => {
       this.rootScope.dispatchEvent('peer_full_update', userId.toPeerId(false));
     });
@@ -182,12 +182,7 @@ export class AppProfileManager extends AppManager {
       if(userFull.profile_photo) {
         userFull.profile_photo = this.appPhotosManager.savePhoto(userFull.profile_photo, {type: 'profilePhoto', peerId});
       }
-      // Cache the public (fallback) and personal photos too, so they can be
-      // resolved by id via getPhoto (the displayed avatar may be one of these,
-      // and the avatar viewer / carousel look photos up by id). They're
-      // standalone Photos (not in the peer's listed photos), so they must be
-      // downloaded via inputPhotoFileLocation — saving here keeps their
-      // file_reference + context available for that.
+      // The public (fallback) and personal photos are cached too: the avatar viewer looks photos up by id
       if(userFull.fallback_photo) {
         userFull.fallback_photo = this.appPhotosManager.savePhoto(userFull.fallback_photo, {type: 'profilePhoto', peerId});
       }
@@ -240,7 +235,6 @@ export class AppProfileManager extends AppManager {
       }
     }
 
-    // * the documents of the gift a share theme shows (its model, its pattern) are saved to be wrapped by the tab
     const shareTheme = (fullPeer as UserFull.userFull | ChatFull.channelFull).share_theme;
     if(shareTheme?._ === 'shareThemeGift' && shareTheme.stargift._ === 'starGiftUnique') {
       this.appGiftsManager.wrapGift(shareTheme.stargift);
@@ -309,12 +303,20 @@ export class AppProfileManager extends AppManager {
     }
 
     const settingsAskedAt = this.appNotificationsManager.getSettingsClock();
+    const changeAskedAt = this.userChangeClock;
     return this.apiManager.invokeApiSingleProcess({
       method: 'users.getFullUser',
       params: {
         id: this.appUsersManager.getUserInput(id)
       },
-      processResult: (usersUserFull) => {
+      options: {overwrite: override},
+      processResult: (usersUserFull): MaybePromise<UserFull> => {
+        // * asked before a change of the user made here was done, it would put back what the change replaced (a deleted
+        // * photo, the old name): asked for again instead, its callers get that answer
+        if(this.userChangedAt.get(id) > changeAskedAt) {
+          return this.getProfile(id, true);
+        }
+
         return this.saveFullPeerResult(peerId, usersUserFull, settingsAskedAt) as UserFull;
       }
     });
@@ -356,10 +358,6 @@ export class AppProfileManager extends AppManager {
     });
   }
 
-  /**
-   * The colours a share theme can pick (`backdrop_id` names one). The server list is hashed: a repeated call passes the
-   * hash and a `shareThemeBackdropsNotModified` answer keeps the list from the first one.
-   */
   public getShareThemeBackdrops(overwrite?: boolean): Promise<ShareThemeBackdropOption[]> {
     return this.apiManager.invokeApiHashable({
       method: 'messages.getShareThemeBackdrops',
@@ -507,12 +505,7 @@ export class AppProfileManager extends AppManager {
     return this.usersFull[userId];
   }
 
-  /**
-   * Whether the user is blocked: as their full profile says, or else as the last block update (or a page of the
-   * blocked list) said, the way tdesktop keeps it on the peer. Waits for nothing, unlike `isUserBlocked`: one not
-   * known yet reads as not blocked, as in tdesktop, and their profile is loaded in the background, so that the next
-   * asking knows
-   */
+  /** Waits for nothing, unlike `isUserBlocked`: an unknown one reads as not blocked, as in tdesktop, and the profile loads in the background */
   public isUserKnownBlocked(userId: UserId) {
     const blocked = this.getKnownBlocked(userId);
     if(blocked === undefined) {
@@ -522,16 +515,12 @@ export class AppProfileManager extends AppManager {
     return !!blocked;
   }
 
-  // * what the full profile says, even one that ran out, or else the last block update; nothing when neither is here
   private getKnownBlocked(userId: UserId) {
     const userFull = this.usersFull[userId];
     return userFull ? !!userFull.pFlags.blocked : this.usersBlocked.get(userId);
   }
 
-  /**
-   * A page of the blocked list (`contacts.getBlocked`): the users it names are blocked, unless a block update or the
-   * full profile has its own word, which may be newer than the page
-   */
+  /** A page of the blocked list (`contacts.getBlocked`): a block update or the full profile may have its own, newer word */
   public saveBlockedPeers(peerIds: PeerId[]) {
     for(const peerId of peerIds) {
       const userId = peerId.isUser() && peerId.toUserId();
@@ -564,7 +553,9 @@ export class AppProfileManager extends AppManager {
 
   public modifyCachedFullPeer(peerId: PeerId, modify: (fullPeer: UserFull | ChatFull) => boolean | void) {
     const fullPeer = this.getCachedProfileByPeerId(peerId);
-    if(fullPeer) {
+    if(!fullPeer) {
+      if(peerId.isUser()) this.markUserChanged(peerId.toUserId());
+    } else {
       if(modify(fullPeer) === false) {
         return;
       }
@@ -628,11 +619,7 @@ export class AppProfileManager extends AppManager {
     });
   }
 
-  /**
-   * Whether the user is blocked, without waiting: while a profile that ran out is asked anew, what is known meanwhile
-   * (that profile, or the last block update) - not nothing, which shows a blocked user's chat with the usual composer
-   * until the answer comes. Nothing only when nothing is known
-   */
+  /** Without waiting: while an expired profile is asked anew, what is known meanwhile is read - nothing only when nothing is known */
   public isCachedUserBlocked(userId: UserId) {
     const result = this.isUserBlocked(userId);
     return result instanceof Promise ? this.getKnownBlocked(userId) : result;
@@ -642,11 +629,7 @@ export class AppProfileManager extends AppManager {
     const profile = await this.getProfileByPeerId(peerId);
     switch(profile._) {
       case 'userFull': {
-        // The shown avatar may be the public (fallback) or personal photo when
-        // the main profile_photo isn't visible (e.g. a contact whose only visible
-        // photo is their public one — profile_photo is then empty). Return the
-        // photo that matches the currently-displayed avatar so the viewer opens
-        // it, instead of always returning the (possibly empty) profile_photo.
+        // The visible avatar can be the public or personal photo even when `profile_photo` is empty.
         const candidates = [
           profile.profile_photo,
           profile.fallback_photo,
@@ -718,6 +701,7 @@ export class AppProfileManager extends AppManager {
       params: {
         chat_id: id
       },
+      options: {overwrite: override},
       processResult: (result) => {
         return this.saveFullPeerResult(peerId, result, settingsAskedAt) as ChatFull.chatFull;
       }
@@ -735,15 +719,31 @@ export class AppProfileManager extends AppManager {
       return chatFull.exported_invite.link;
     }
 
-    return this.apiManager.invokeApi('messages.exportChatInvite', {
-      peer: this.appPeersManager.getInputPeerById(id.toPeerId(true))
+    // * the permanent link made anew: without the flag the server only adds one more link and the old one keeps working.
+    // * Overlapping asks share one request, or the second would revoke the link the first hands out
+    return this.apiManager.invokeApiSingle('messages.exportChatInvite', {
+      peer: this.appPeersManager.getInputPeerById(id.toPeerId(true)),
+      legacy_revoke_permanent: true
     }).then((exportedInvite) => {
-      const cachedFullChat = this.chatsFull[id];
-      if(cachedFullChat && cachedFullChat._ !== 'communityFull') {
-        cachedFullChat.exported_invite = exportedInvite;
+      this.setCachedChatInvite(id, exportedInvite);
+      return (exportedInvite as ExportedChatInvite.chatInviteExported).link;
+    });
+  }
+
+  /**
+   * The chat's own invite link, as its cached full chat hands it out from now on; with `replacing`, only in place of
+   * that link (another admin's link revoked leaves the chat's own alone)
+   */
+  public setCachedChatInvite(id: ChatId, exportedInvite: ExportedChatInvite, replacing?: string) {
+    this.modifyCachedFullChat(id, (cachedFullChat) => {
+      if(
+        cachedFullChat._ === 'communityFull' ||
+        (replacing && (cachedFullChat.exported_invite as ExportedChatInvite.chatInviteExported)?.link !== replacing)
+      ) {
+        return false;
       }
 
-      return (exportedInvite as ExportedChatInvite.chatInviteExported).link;
+      cachedFullChat.exported_invite = exportedInvite;
     });
   }
 
@@ -807,10 +807,6 @@ export class AppProfileManager extends AppManager {
     });
   }
 
-  /**
-   * What the admin editor starts from: the member as they are, or a plain member made up for someone
-   * not in the chat, whom promoting adds
-   */
   public async getParticipantOrMissing(id: ChatId, peerId: PeerId): Promise<{
     participant: ChannelParticipant | ChatParticipant,
     missing: boolean
@@ -878,7 +874,7 @@ export class AppProfileManager extends AppManager {
       this.appPeersManager.saveApiPeers(result as ChannelsChannelParticipants.channelsChannelParticipants);
 
       const q = (filter as ChannelParticipantsFilter.channelParticipantsAdmins).q;
-      if(sendAsPeers) { // * insert group and self if have send as peers
+      if(sendAsPeers) {
         const sendAsParticipants: ChannelParticipant.channelParticipant[] = sendAsPeers.map((sendAsPeer) => {
           return {
             _: 'channelParticipant',
@@ -962,10 +958,8 @@ export class AppProfileManager extends AppManager {
     const peerId = id.toPeerId(true);
     if(this.chatsFull[id] !== undefined && !override && Date.now() < this.fullExpiration[peerId]) {
       const fullChat = this.chatsFull[id] as ChatFull.channelFull;
-      // The cutoff lives in appMessagesManager's memory, which a difference-too-long wipes —
-      // but this cache is not wiped with it (there is no clear() here), so nothing would
-      // re-derive the cutoff until this entry expires. Re-apply it non-authoritatively: it
-      // restores a forgotten cutoff without lowering one an update has raised since.
+      // appMessagesManager's cutoff is wiped by a too-long difference, this cache is not: re-apply it non-authoritatively
+      // (restores a forgotten cutoff, never lowers one an update has raised)
       this.appMessagesManager.applyChannelAvailableMinId(id, fullChat.available_min_id ?? 0);
       return fullChat;
     }
@@ -998,9 +992,7 @@ export class AppProfileManager extends AppManager {
           true
         );
         const saved = this.saveFullPeerResult(peerId, result, settingsAskedAt) as ChatFull.channelFull;
-        // * the group this supergroup was made from, which its history and shared media go on into, as
-        // * tdesktop learns it from here (ApplyChannelUpdate -> ApplyMigration): the service message that
-        // * says so comes with the top of the history only, and the old group's dialog may be gone
+        // * the group this supergroup was made from, which its history goes on into: the service message says so with the top of the history only (tdesktop ApplyMigration)
         if(fullChat.migrated_from_chat_id) {
           this.appMessagesManager.migrateChecks(fullChat.migrated_from_chat_id.toPeerId(true), peerId);
         }
@@ -1010,21 +1002,7 @@ export class AppProfileManager extends AppManager {
       processError: (error) => {
         switch(error.type) {
           case 'CHANNEL_PRIVATE':
-            const chat = this.appChatsManager.getChat(id) as Chat.channel | Chat.channelForbidden;
-            if(chat._ !== 'channelForbidden') {
-              this.appChatsManager.saveApiChats([{
-                _: 'channelForbidden',
-                id,
-                access_hash: chat.access_hash,
-                title: chat.title,
-                pFlags: chat.pFlags
-              }]);
-            }
-
-            this.apiUpdatesManager.processLocalUpdate({
-              _: 'updateChannel',
-              channel_id: id
-            });
+            this.appChatsManager.forbidChannel(id);
             break;
         }
 
@@ -1085,12 +1063,9 @@ export class AppProfileManager extends AppManager {
     }
 
     return Promise.all([
-      // [],
       global ? [] as MyTopPeer[] : this.appUsersManager.getTopPeers('bots_inline').catch(() => [] as MyTopPeer[]),
       promise,
       global && this.appUsersManager.getContactsPeerIds(query, false, 'rating', 30),
-      // * guest bots (bot_guestchat) are offered like inline bots when the @username is at the very
-      // * start of the message, so the user can send a guest-chat message to them
       includeGuestBots ? this.appUsersManager.getTopPeers('bots_guestchat').catch(() => [] as MyTopPeer[]) : [] as MyTopPeer[]
     ]).then(([botsInlineTopPeers, chatMembers, searchResults, guestChatBots]) => {
       if(searchResults) {
@@ -1222,7 +1197,6 @@ export class AppProfileManager extends AppManager {
     });
   }
 
-  /** When and for how much a username or an anonymous number was bought on Fragment. */
   public getCollectibleInfo(collectible: InputCollectible) {
     return this.apiManager.invokeApiSingle('fragment.getCollectibleInfo', {collectible});
   }
@@ -1244,7 +1218,6 @@ export class AppProfileManager extends AppManager {
     },
     legacyBotId?: BotId
   ) {
-    // Backwards-compatible signature: old callers pass (inputFile, botId).
     const isLegacy = !opts || (opts as any)._ === 'inputFile' || (opts as any)._ === 'inputFileBig';
     const {file, video, videoStartTs, fallback, botId} = isLegacy ?
       {file: opts as InputFile, video: undefined, videoStartTs: undefined, fallback: false, botId: legacyBotId} :
@@ -1259,7 +1232,8 @@ export class AppProfileManager extends AppManager {
     }).then((updateResult) => {
       const photo = updateResult.photo as Photo.photo;
       const hasVideo = !!video || !!photo.video_sizes?.length;
-      if(!updateResult.users.length) {
+      // * the public photo is not the one the user wears: the server sends no user for it, nor is one made up here
+      if(!updateResult.users.length && !fallback) {
         const strippedThumb = photo.sizes.find((size) => size._ === 'photoStrippedSize') as PhotoSize.photoStrippedSize;
         updateResult.users.push({
           ...(botId ? this.appUsersManager.getUser(botId) : this.appUsersManager.getSelf()),
@@ -1281,10 +1255,17 @@ export class AppProfileManager extends AppManager {
       });
 
       const userId = peerId.toUserId();
+      // * before its own updateUser: the profile that asks for is the changed one
+      this.markUserChanged(userId);
       this.apiUpdatesManager.processLocalUpdate({
         _: 'updateUser',
         user_id: userId
       });
+
+      if(fallback) {
+        delete this.usersFull[userId];
+        this.rootScope.dispatchEvent('peer_photos_update', {peerId});
+      }
     });
   }
 
@@ -1312,8 +1293,8 @@ export class AppProfileManager extends AppManager {
         });
       }
       this.appUsersManager.saveApiUsers(updateResult.users);
-      // Refresh user_full so personal_photo / fallback_photo come through.
       delete this.usersFull[opts.userId];
+      this.markUserChanged(opts.userId);
       this.apiUpdatesManager.processLocalUpdate({
         _: 'updateUser',
         user_id: opts.userId
@@ -1327,7 +1308,6 @@ export class AppProfileManager extends AppManager {
     return this.setProfilePhoto({id: getPhotoInput(photo), fallback});
   }
 
-  /** The old report of a photo, by a reason: profile photos have no option-based flow (`messages.report`) */
   public reportProfilePhoto(peerId: PeerId, photoId: Photo.photo['id'], reason: ReportReason, message = '') {
     return this.apiManager.invokeApi('account.reportProfilePhoto', {
       peer: this.appPeersManager.getInputPeerById(peerId),
@@ -1348,27 +1328,50 @@ export class AppProfileManager extends AppManager {
   }
 
   private setProfilePhoto({id, fallback, botId}: {id: InputPhoto, fallback?: boolean, botId?: BotId}) {
+    const userId = botId || this.rootScope.myId.toUserId();
+    const mainPhotoId = this.getMainPhotoId(userId);
     return this.apiManager.invokeApi('photos.updateProfilePhoto', {
       id,
       fallback: fallback || undefined,
       bot: botId ? this.appUsersManager.getUserInput(botId) : undefined
     }).then(() => {
-      this.apiManager.clearCache('photos.getUserPhotos', () => true);
-      const userId = botId || this.rootScope.myId.toUserId();
       delete this.usersFull[userId];
-      return this.appUsersManager.getApiUsers([userId]);
+      return this.refreshUserPhotos(userId, mainPhotoId);
     });
   }
 
   public deletePhotos(photoIds: string[]) {
+    const userId = this.rootScope.myId.toUserId();
+    const mainPhotoId = this.getMainPhotoId(userId);
     return this.apiManager.invokeApiSingle('photos.deletePhotos', {
       id: photoIds.map((photoId) => {
         const photo = this.appPhotosManager.getPhoto(photoId);
         return getPhotoInput(photo);
       })
     }).then((deletedList) => {
-      this.apiManager.clearCache('photos.getUserPhotos', () => true);
-      return this.appUsersManager.getApiUsers([this.rootScope.myId.toUserId()]).then(() => deletedList);
+      return this.refreshUserPhotos(userId, mainPhotoId).then(() => deletedList);
+    });
+  }
+
+  private getMainPhotoId(userId: UserId) {
+    return (this.appUsersManager.getUser(userId)?.photo as UserProfilePhoto.userProfilePhoto)?.photo_id;
+  }
+
+  /**
+   * Asks for the user anew once their photos changed. A new main photo is told by `avatar_update`; any other
+   * change — one of the others deleted, the public one set or removed — by `peer_photos_update` here, for what
+   * lists them all (the profile's photos).
+   * @param mainPhotoId the main photo before the change
+   */
+  private refreshUserPhotos(userId: UserId, mainPhotoId: Photo.photo['id']) {
+    this.markUserChanged(userId);
+    this.apiManager.clearCache('photos.getUserPhotos', () => true);
+    return this.appUsersManager.getApiUsers([userId]).then((users) => {
+      if(this.getMainPhotoId(userId) === mainPhotoId) {
+        this.rootScope.dispatchEvent('peer_photos_update', {peerId: userId.toPeerId()});
+      }
+
+      return users;
     });
   }
 
@@ -1458,7 +1461,6 @@ export class AppProfileManager extends AppManager {
     return !!(
       (chatFull as ChatFull.channelFull).stats_dc &&
       (chatFull as ChatFull.channelFull).pFlags.can_view_stats
-      /*  && this.appChatsManager.hasRights(chatId, 'view_statistics') */
     );
   }
 
@@ -1498,7 +1500,7 @@ export class AppProfileManager extends AppManager {
    * their links show as links again.
    */
   public endSuspiciousPeer(peerId: PeerId) {
-    // * the settings still on the way were read before the send: they are ended as they come
+    // An in-flight settings response predates the acknowledged send and can still mark this peer suspicious.
     if(this.peerSettingsLoading.has(peerId)) {
       this.peerSettingsLoading.set(peerId, true);
     }
@@ -1541,16 +1543,9 @@ export class AppProfileManager extends AppManager {
     return promise;
   }
 
-  /**
-   * The settings bar's unarchive action. Auto-archiving an unknown sender mutes them
-   * too, so accepting the chat has to hand notifications back — otherwise it returns
-   * to the list looking ordinary while staying silently muted. Mirrors tdesktop's
-   * `ContactStatus::setupUnarchiveHandler`.
-   */
+  /** Auto-archiving an unknown sender mutes them too: accepting the chat has to hand notifications back (tdesktop `ContactStatus::setupUnarchiveHandler`) */
   public unarchiveFromSettingsBar(peerId: PeerId) {
-    // Drop the flags the bar was drawn from so it goes with the click instead of a
-    // round-trip later; `editPeerFolders` refreshes the settings itself once the
-    // server answers, which is what makes the optimistic edit safe.
+    // Clear the bar optimistically. `editPeerFolders` fetches the peer settings again after the server answers.
     this.modifyCachedPeerSettings(peerId, (settings) => {
       delete settings.pFlags.autoarchived;
       delete settings.pFlags.block_contact;
@@ -1563,7 +1558,7 @@ export class AppProfileManager extends AppManager {
       _: 'inputNotifyPeer',
       peer: this.appPeersManager.getInputPeerById(peerId)
     }, {
-      // no fields — drop the per-peer override and inherit the global settings
+      // An empty `inputPeerNotifySettings` clears the peer override and restores inherited notifications.
       _: 'inputPeerNotifySettings'
     });
   }
@@ -1656,10 +1651,6 @@ export class AppProfileManager extends AppManager {
     this.applyParticipantRank(update.chat_id, update.user_id, update.rank, update.version);
   };
 
-  /**
-   * Puts a member tag into the caches once the server has it, and tells the UI.
-   * A basic group's tags live in its full chat; a supergroup's in the participants it serves
-   */
   public applyParticipantRank(chatId: ChatId, userId: UserId, rank: string, version?: number) {
     if(this.appChatsManager.isChannel(chatId)) {
       this.apiManager.clearCache('channels.getParticipants', (params) => (params.channel as InputChannel.inputChannel).channel_id === chatId);
@@ -1680,7 +1671,6 @@ export class AppProfileManager extends AppManager {
         return;
       }
 
-      // * the tag itself is current either way, the rest of the list is refetched
       if(result === 'gap') {
         this.refreshFullPeer(chatId.toPeerId(true));
       }
@@ -1706,8 +1696,7 @@ export class AppProfileManager extends AppManager {
     if(
       action._ === 'sendMessageTextDraftAction' ||
       action._ === 'sendMessageRichMessageDraftAction' ||
-      // layer 229: the bot's acknowledgement that a stream is over. It carries the stream's
-      // random id, so it belongs to the draft bookkeeping and never to the typing list.
+      // layer 229: a bot's acknowledgement that a stream is over carries the stream's random id: draft bookkeeping, not the typing list
       action._ === 'sendMessageStopDraftAction'
     ) {
       this.appMessagesManager.handleStreamedMessageTypingUpdate(update);
@@ -1729,7 +1718,6 @@ export class AppProfileManager extends AppManager {
 
     const cancelAction = () => {
       delete typing.timeout;
-      // typings.findAndSplice((t) => t === typing);
       const idx = typings.indexOf(typing);
       if(idx !== -1) {
         typings.splice(idx, 1);
@@ -1759,13 +1747,10 @@ export class AppProfileManager extends AppManager {
       typings.push(typing);
     }
 
-    // console.log('updateChatUserTyping', update, typings);
-
     typing.action = action;
 
     const hasUser = this.appUsersManager.hasUser(fromId);
     if(!hasUser) {
-      // let's load user here
       if(update._ === 'updateChatUserTyping') {
         if(update.chat_id && this.appChatsManager.hasChat(update.chat_id) && !this.appChatsManager.isChannel(update.chat_id)) {
           Promise.resolve(this.getChatFull(update.chat_id)).then(() => {
@@ -1775,8 +1760,6 @@ export class AppProfileManager extends AppManager {
           });
         }
       }
-
-      // return;
     } else {
       this.appUsersManager.forceUserOnline(fromId);
     }
@@ -1785,6 +1768,31 @@ export class AppProfileManager extends AppManager {
     if(hasUser) {
       this.rootScope.dispatchEvent('peer_typings', {peerId, threadId, typings});
     }
+  };
+
+  /**
+   * A user's full profile loaded here, asked anew: the one here stays as it is until the new one comes (desktop's
+   * updateFullForced, for a user it loaded fully). One not loaded is left to whoever asks for it
+   */
+  public reloadCachedFullUser(userId: UserId) {
+    if(!this.usersFull[userId]) {
+      return;
+    }
+
+    Promise.resolve(this.getProfile(userId, true)).catch(noop);
+  }
+
+  /**
+   * The user changed here: a full user asked for before it and answered after it is not saved over it (`getProfile`).
+   * A change of the user (`user_update`, which a save that changes nothing does not send) or of their full profile
+   * here (`user_full_update`) tells it by itself; what changes on the server alone (photos) tells it itself
+   */
+  public markUserChanged(userId: UserId) {
+    this.userChangedAt.set(userId, ++this.userChangeClock);
+  }
+
+  private onUpdateUser = (update: Update.updateUser) => {
+    this.reloadCachedFullUser(update.user_id);
   };
 
   private onUpdatePeerBlocked = (update: Update.updatePeerBlocked) => {
@@ -1826,7 +1834,6 @@ export class AppProfileManager extends AppManager {
   private onUpdatePeerHistoryTTL = (update: Update.updatePeerHistoryTTL) => {
     const peerId = this.appPeersManager.getPeerId(update.peer);
 
-    // const peerFull = peerId.isUser() ? this.usersFull[peerId.toUserId()] : this.chatsFull[peerId.toChatId()];
     this.modifyCachedFullPeer(peerId, (peerFull) => {
       if('ttl_period' in peerFull) {
         peerFull.ttl_period = update.ttl_period;
@@ -1879,6 +1886,16 @@ export class AppProfileManager extends AppManager {
 
     this.modifyCachedFullPeer(peerId, (fullPeer) => {
       return this.applyBotCommands(peerId, fullPeer, update.bot_id, update.commands);
+    });
+  };
+
+  private onUpdateBotMenuButton = (update: Update.updateBotMenuButton) => {
+    this.modifyCachedFullUser(update.bot_id, (userFull) => {
+      if(!userFull.bot_info) {
+        return false;
+      }
+
+      userFull.bot_info.menu_button = update.button;
     });
   };
 

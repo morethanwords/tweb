@@ -4,6 +4,7 @@ import {lerp, lerpArray} from '@helpers/lerp';
 import {useMediaEditorContext} from '@components/mediaEditor/context';
 import {NumberPair} from '@components/mediaEditor/types';
 import {snapToViewport} from '@components/mediaEditor/utils';
+import {getCoverScale} from '@helpers/canvas/getCoverCrop';
 import {useCropOffset} from '@components/mediaEditor/canvas/useCropOffset';
 
 
@@ -36,7 +37,8 @@ export function animateToNewRotationOrRatio(newRotation: number) {
   const initialScale = mediaState.scale;
   const initialTranslation = mediaState.translation;
   const initialRotation = mediaState.rotation;
-  const targetScale = isReversedRatio ? Math.max(w2 / h1, h2 / w1) : Math.max(w2 / w1, h2 / h1);
+  const [sourceWidth, sourceHeight] = isReversedRatio ? [h1, w1] : [w1, h1];
+  const targetScale = getCoverScale(sourceWidth, sourceHeight, w2, h2);
   const targetTranslation = [0, 0];
   const targetRotation = snappedRotation;
 

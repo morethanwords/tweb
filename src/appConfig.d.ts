@@ -32,6 +32,11 @@ export interface MTAppConfig {
   ringtone_saved_count_max?:                 number;
   premium_purchase_blocked?:                 boolean;
   web_widgets_disabled?:                     boolean;
+  news_feed?:                                'enabled' | 'premium' | 'disabled';
+  // speech-to-text: absent or 'enabled' on, 'premium' for Premium only, anything else off (lib/dictation/speechAvailability.ts)
+  speech_to_text?:                           string;
+  group_call_dred_loss?:                     boolean | number;
+  web_killswitch_disable_group_call_dred_receive?: boolean | number;
   channels_limit_default?:                   number;
   channels_limit_premium?:                   number;
   saved_gifs_limit_default?:                 number;
@@ -126,6 +131,7 @@ export interface MTAppConfig {
   can_edit_factcheck?:                       boolean;
   message_primary_edited_date?:              boolean;
   message_typing_draft_ttl?:                 number;
+  agent_bot_ids?:                            (number | string)[];
   stories_pinned_to_top_count_max?:          number;
   stars_paid_post_amount_max?:               number;
   stars_gifts_enabled?:                      boolean;

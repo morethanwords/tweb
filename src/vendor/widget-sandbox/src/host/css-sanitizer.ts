@@ -27,13 +27,14 @@
 //     as the `profile` diagnostic, one a security rule causes as `css-dropped`
 //     or `url-blocked`.
 
-import * as csstree from 'css-tree';
-import { checkUrl, type UrlKind } from './url-policy';
+// tweb (Web A 3.3): css-tree without its lexer (css-tree.ts)
+import * as csstree from './css-tree';
+import { checkUrl, imagesOf, noteImages, noteImagesFor, type ImageNotes, type UrlKind } from './url-policy';
 import { PROFILE_TABLES } from '../shared/profile-tables';
 import { SAFE_AREA_ENV_VARIABLES } from '../shared/sdk-policy';
 import {
   cssFunctionInProfile, cssPropertyInProfile, cssPseudoClassInProfile, cssPseudoElementInProfile, cssUnitInProfile,
-  fontShorthandFamilyStart, isGenericFont, supportsCondition,
+  fontShorthandFamilyStart, isGenericFont, supportsCondition, cursorValueIsKeywords, CSS_MAX_NESTING, cssTooDeep,
 } from '../shared/css-supports';
 
 export type Diag = (kind: string, detail: string) => void;
@@ -282,6 +283,8 @@ function truncate(s: string): string {
 
 function declarationIsSafe(decl: csstree.Declaration, diag: Diag, env: CssEnv): boolean {
   const prop = decl.property.toLowerCase();
+  // tweb: the images its value shows are its own (an inline style's property, which a script may set again alone)
+  noteImagesFor(prop.startsWith('--') ? decl.property : prop);
   if (FORBIDDEN_PROPERTIES.has(prop)) return false;
   if (!cssPropertyInProfile(prop)) {
     diag('profile', `property ${truncate(prop)}`);
@@ -292,12 +295,25 @@ function declarationIsSafe(decl: csstree.Declaration, diag: Diag, env: CssEnv): 
     const t = csstree.generate(decl.value).toLowerCase();
     if (/\blight\b/.test(t) && /\bdark\b/.test(t)) decl.value = csstree.parse(env.colorScheme, { context: 'value' }) as csstree.Value;
   }
+  // tweb (Web A 1.5): a cursor image is drawn unclipped, outside the widget too, with the hotspot the widget picks
+  if (prop === 'cursor' && !cursorIsKeywords(decl.value, diag, prop)) return false;
   // Filter lists lose their out-of-profile functions before the function check would drop the whole list.
   if (FILTER_PROPERTIES.has(prop) && !pruneFilterList(prop, decl, diag)) return false;
   return valueIsSafe(decl.value, 'image', diag, prop, env) && valueInProfile(prop, decl, diag, env);
 }
 
 const FILTER_PROPERTIES = new Set(['filter', 'backdrop-filter', '-webkit-backdrop-filter']);
+
+/**
+ * tweb (Web A 1.5): `cursor` takes keywords only. An image cursor is drawn unclipped outside the widget with the
+ * hotspot the widget picks — an arrow drawn away from the real pointer aims presses meant for the app around it.
+ * Any function goes, a substitution too (`var()` could bring a `url()` back).
+ */
+function cursorIsKeywords(value: csstree.CssNode, diag: Diag, where: string): boolean {
+  if (cursorValueIsKeywords(csstree.generate(value))) return true; // tweb: shared with CSS.supports / @supports
+  diag('css-dropped', `${where}: cursor image`);
+  return false;
+}
 
 /** `filter: blur(2px) grayscale(1)` → `filter: blur(2px)`; false when nothing is left. */
 function pruneFilterList(prop: string, decl: csstree.Declaration, diag: Diag): boolean {
@@ -430,6 +446,7 @@ function genericFamilies(items: csstree.CssNode[], diag: Diag): csstree.CssNode[
 
 /** A font-family list or `font` shorthand outside a stylesheet (SVG `font-family`, canvas `font`, measureText): the same reduction. */
 export function sanitizeFontValue(prop: 'font' | 'font-family', value: string, diag: Diag): string | null {
+  if (tooDeep(value, diag, prop)) return null; // tweb: the syntax-depth cap
   try {
     const ast = parse(`${prop}:${value}`, 'declaration');
     if (ast.type !== 'Declaration' || !declarationIsSafe(ast, diag, DEFAULT_ENV)) return null;
@@ -446,28 +463,198 @@ const CONTAINER_UNITS: Record<string, string> = {
   vi: 'cqi', svi: 'cqi', lvi: 'cqi', dvi: 'cqi', vb: 'cqb', svb: 'cqb', lvb: 'cqb', dvb: 'cqb',
 };
 
-const SIZE_FEATURE = /^\(\s*(?:(?:min-|max-)?(?:width|height|aspect-ratio)\s*:\s*[^()]+|orientation\s*:\s*(?:portrait|landscape)\s*|[^()]*\b(?:width|height)\b[^()]*[<>][^()]*)\)$/i;
+// tweb (Web A 1.4): what a size query asks, parsed once and evaluated in one place: the CSS conversion below writes it
+// as a container query, and the shadow renderer's matchMedia answers it on the widget's box (`containerMatches`), so
+// the two agree. Lengths are px, em, rem (kept as authored in the container query; the evaluator takes the measured sizes) or absolute (in, cm, mm, Q, pt, pc); anything else is no size
+// query, and an `@media` that is none is dropped in the shadow scope rather than left for the page's viewport.
+type SizeOp = '<' | '<=' | '>' | '>=' | '=';
+type SizeDim = 'width' | 'height' | 'aspect-ratio' | 'orientation';
+type SizeQuery =
+  /** One comparison `dim op v` (orientation: v 1 portrait, 0 landscape); `text` its canonical feature, in parentheses. */
+  | { k: 'test'; dim: SizeDim; op: SizeOp; v: number; text: string; rel?: 'em' | 'rem' }
+  | { k: 'not'; q: SizeQuery }
+  | { k: 'and' | 'or'; qs: SizeQuery[] };
+
+// tweb: a CSS <number>: sign, integer or decimal (a leading dot too), exponent (`3e2`, `.5E-1`)
+const NUM = '[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:e[+-]?\\d+)?';
+// tweb: px per absolute unit (exact); em is relative to the host's `font-size: medium` (`all: initial`), the browser's default size, and rem to the
+// document root's font size; neither is a constant: they stay as authored in the container query and `containerMatches`
+// takes the measured sizes
+const PX_PER_UNIT: Record<string, number> = {
+  px: 1, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, pt: 96 / 72, pc: 16
+};
+/** `font-size: medium` in a browser whose default size was not changed. */
+const MEDIUM_PX = 16;
+const SIZE_DIMS = new Set(['width', 'height', 'aspect-ratio']);
+const FLIP: Record<SizeOp, SizeOp> = { '<': '>', '<=': '>=', '>': '<', '>=': '<=', '=': '=' };
+
+/** A feature's value as a number (px, or a ratio) and its canonical text; null when it is not one this answers. */
+function sizeValue(dim: SizeDim, raw: string): { v: number; text: string; rel?: 'em' | 'rem' } | null {
+  const t = raw.trim().toLowerCase();
+  if (dim === 'aspect-ratio') {
+    const m = new RegExp(`^(${NUM})(?:\\s*/\\s*(${NUM}))?$`).exec(t);
+    if (!m || +m[1] < 0 || (m[2] !== undefined && !(+m[2] > 0))) return null;
+    return { v: +m[1] / (m[2] === undefined ? 1 : +m[2]), text: m[2] === undefined ? m[1] : `${m[1]}/${m[2]}` };
+  }
+  const m = new RegExp(`^(${NUM})([a-z]*)$`).exec(t);
+  // tweb: em and rem stay as authored (v in em), as in upstream: the browser resolves them against the container's font size
+  if (m && (m[2] === 'em' || m[2] === 'rem')) return +m[1] < 0 ? null : { v: +m[1], text: t, rel: m[2] };
+  const scale = m && (m[2] ? PX_PER_UNIT[m[2]] : +m[1] === 0 ? 1 : undefined);
+  if (!m || scale == null) return null;
+  const v = +m[1] * scale;
+  return v < 0 ? null : { v, text: `${v}px` }; // tweb: a negative length is no valid value: the browser ignores such a query
+}
+
+// tweb: upstream's compact form (`(max-width:480px)`); the two constants the preferences are answered with keep their own
+const compactText = (text: string) => text === '(min-width:0px)' ? ALWAYS : text === '(min-width:99999px)' ? NEVER : text;
+const sizeTest = (dim: SizeDim, op: SizeOp, v: { v: number; text: string; rel?: 'em' | 'rem' }): SizeQuery => ({
+  k: 'test', dim, op, v: v.v, rel: v.rel,
+  text: compactText(op === '>=' ? `(min-${dim}:${v.text})` : op === '<=' ? `(max-${dim}:${v.text})` : op === '=' ? `(${dim}:${v.text})` : `(${dim} ${op} ${v.text})`),
+});
+
+/** The inside of one `( … )` that is a feature: `min-width: 20em`, `orientation: portrait`, `400px <= width < 700px`. */
+function sizeFeature(t: string): SizeQuery | null {
+  const colon = /^([a-z-]+)\s*:\s*([\s\S]+)$/i.exec(t); // tweb: a value may span lines
+  if (colon) {
+    const name = colon[1].toLowerCase();
+    if (name === 'orientation') {
+      const o = colon[2].trim().toLowerCase();
+      return o === 'portrait' || o === 'landscape' ? { k: 'test', dim: 'orientation', op: '=', v: o === 'portrait' ? 1 : 0, text: `(orientation:${o})` } : null;
+    }
+    const prefix = /^(min-|max-)?(.*)$/.exec(name)!;
+    if (!SIZE_DIMS.has(prefix[2])) return null;
+    const dim = prefix[2] as SizeDim, v = sizeValue(dim, colon[2]);
+    return v && sizeTest(dim, prefix[1] === 'min-' ? '>=' : prefix[1] === 'max-' ? '<=' : '=', v);
+  }
+  // tweb: a Boolean feature is true when its value is not zero; the bubble's orientation is always one of the two
+  const bool = t.trim().toLowerCase();
+  if (bool === 'width' || bool === 'height') return sizeTest(bool, '>', { v: 0, text: '0px' });
+  if (bool === 'aspect-ratio') return sizeTest(bool, '>', { v: 0, text: '0' });
+  if (bool === 'orientation') return sizeTest('width', '>=', { v: 0, text: '0px' });
+  // Range syntax: `width < 400px`, `400px >= width`, `200px < width <= 700px`.
+  const parts = t.split(/(<=|>=|<|>|=)/).map((p) => p.trim());
+  const isDim = (p: string) => SIZE_DIMS.has(p.toLowerCase());
+  if (parts.length === 3) {
+    const [a, op, b] = parts as [string, SizeOp, string];
+    if (isDim(a) === isDim(b)) return null;
+    const dim = (isDim(a) ? a : b).toLowerCase() as SizeDim, v = sizeValue(dim, isDim(a) ? b : a);
+    return v && sizeTest(dim, isDim(a) ? op : FLIP[op], v);
+  }
+  if (parts.length === 5 && isDim(parts[2]) && !isDim(parts[0]) && !isDim(parts[4])) {
+    const [a, op1, name, op2, b] = parts as [string, SizeOp, string, SizeOp, string];
+    const less = op1[0] === '<';
+    if (op1 === '=' || op2 === '=' || less !== (op2[0] === '<')) return null;
+    const dim = name.toLowerCase() as SizeDim, lo = sizeValue(dim, a), hi = sizeValue(dim, b);
+    return lo && hi && { k: 'and', qs: [sizeTest(dim, FLIP[op1], lo), sizeTest(dim, op2, hi)] };
+  }
+  return null;
+}
+
+/** A condition of size features with `and`, `or` (never both at one level), `not` and parentheses; null otherwise. */
+function parseSizeCondition(s: string, allowOr = true): SizeQuery | null {
+  let i = 0;
+  const word = () => {
+    while (i < s.length && /\s/.test(s[i])) i++;
+    return (/^[a-z]+/i.exec(s.slice(i))?.[0] ?? '').toLowerCase();
+  };
+  const inParens = (): SizeQuery | null => {
+    word();
+    if (s[i] !== '(') return null;
+    let depth = 0, j = i;
+    for (; j < s.length; j++) if (s[j] === '(') depth++; else if (s[j] === ')' && --depth === 0) break;
+    if (j >= s.length) return null;
+    const inner = s.slice(i + 1, j).trim();
+    i = j + 1;
+    return /^(?:\(|not\b)/i.test(inner) ? parseSizeCondition(inner) : sizeFeature(inner);
+  };
+  const condition = (): SizeQuery | null => {
+    if (word() === 'not') {
+      i += 3;
+      const q = inParens();
+      return q && { k: 'not', q };
+    }
+    const first = inParens();
+    if (!first) return null;
+    const qs = [first];
+    let op = '';
+    for (let w = word(); w === 'and' || w === 'or'; w = word()) {
+      if ((op && op !== w) || (w === 'or' && !allowOr)) return null;
+      op = w;
+      i += w.length;
+      const q = inParens();
+      if (!q) return null;
+      qs.push(q);
+    }
+    return qs.length === 1 ? first : { k: op as 'and' | 'or', qs };
+  };
+  const q = condition();
+  return q && word() === '' && i === s.length ? q : null;
+}
+
+/** The canonical text of a size condition; `nested`: in parentheses unless it is one feature. */
+function sizeText(q: SizeQuery, nested = false): string {
+  if (q.k === 'test') return q.text;
+  const s = q.k === 'not' ? 'not ' + sizeText(q.q, true) : q.qs.map((c) => sizeText(c, true)).join(` ${q.k} `);
+  return nested ? `(${s})` : s;
+}
+
+function sizeMatches(q: SizeQuery, width: number, height: number, emPx: number, remPx: number): boolean {
+  switch (q.k) {
+    case 'not': return !sizeMatches(q.q, width, height, emPx, remPx);
+    case 'and': return q.qs.every((c) => sizeMatches(c, width, height, emPx, remPx));
+    case 'or': return q.qs.some((c) => sizeMatches(c, width, height, emPx, remPx));
+  }
+  if (q.dim === 'orientation') return (height >= width ? 1 : 0) === q.v;
+  const a = q.dim === 'width' ? width : q.dim === 'height' ? height : height > 0 ? width / height : Infinity;
+  const v = q.rel ? q.v * (q.rel === 'em' ? emPx : remPx) : q.v; // tweb: em against `font-size: medium`, rem against the root's
+  switch (q.op) {
+    case '<': return a < v;
+    case '<=': return a <= v;
+    case '>': return a > v;
+    case '>=': return a >= v;
+    default: return Math.abs(a - v) <= 1e-9 * Math.max(1, Math.abs(v));
+  }
+}
 
 /**
  * Shadow scope: a media query list that only asks about the viewport's size
  * (what the iframe's viewport was: the bubble) as a container query on the
  * bubble, e.g. `screen and (max-width: 480px), (orientation: portrait)` →
- * `tw (max-width: 480px) or (orientation: portrait)`. Null when it asks
- * anything else (hover, pointer, print, resolution…): left as a media query.
+ * `tw (max-width:480px) or (orientation:portrait)`. Null when it asks
+ * anything else (hover, pointer, print, resolution, another unit…).
+ * tweb (Web A 1.4): `not`, `only`, `or` and nested conditions too, absolute lengths normalized to px, em and rem as authored.
  */
 export function mediaToContainer(text: string): string | null {
-  const out: string[] = [];
+  // tweb: parseSizeCondition, sizeText and sizeMatches recurse once a parenthesis (CSS_MAX_NESTING)
+  if (cssTooDeep(text)) return null;
+  const out: SizeQuery[] = [];
   for (let q of text.split(',')) {
-    q = q.trim().replace(/^only\s+/i, '');
-    if (!q) return null;
-    const type = /^(screen|all)\b\s*(?:and\b)?\s*/i.exec(q);
-    if (type) q = q.slice(type[0].length).trim();
-    if (!q) { out.push('(min-width: 0px)'); continue; }
-    const features = q.split(/\s+and\s+/i);
-    for (const f of features) if (!SIZE_FEATURE.test(f.trim())) return null;
-    out.push(features.map((f) => f.trim()).join(' and '));
+    q = q.trim();
+    const type = /^(?:(only|not)\s+)?(?:screen|all)\b\s*/i.exec(q);
+    let cond: SizeQuery | null;
+    if (type) {
+      const rest = q.slice(type[0].length);
+      if (rest === '') cond = sizeTest('width', '>=', { v: 0, text: '0px' });
+      else if (!/^and\b/i.test(rest)) return null;
+      else cond = parseSizeCondition(rest.slice(3), false); // tweb: `screen and (a) or (b)` is no query, `screen and ((a) or (b))` is
+      if (cond && type[1]?.toLowerCase() === 'not') cond = { k: 'not', q: cond };
+    } else cond = parseSizeCondition(q);
+    if (!cond) return null;
+    out.push(cond);
   }
-  return 'tw ' + out.join(' or ');
+  return 'tw ' + sizeText(out.length === 1 ? out[0] : { k: 'or', qs: out });
+}
+
+/**
+ * tweb (Web A 1.4): does a container query `mediaToContainer` wrote hold for a box of `width` × `height` px? The
+ * shadow renderer's matchMedia, on the widget's box: the same answer the `@container tw` rule gets.
+ * `emPx`: the size of `font-size: medium`, what the browser resolves an `em` of the query to (the host is `all: initial`);
+ * `remPx`: the document root's font size, what it resolves a `rem` to (the renderer measures both).
+ */
+export function containerMatches(container: string, width: number, height: number, emPx = MEDIUM_PX, remPx = MEDIUM_PX): boolean {
+  if (cssTooDeep(container)) return false; // tweb: the syntax-depth cap, as in mediaToContainer
+  const q = parseSizeCondition(container.replace(/^\s*tw\s+/i, ''));
+  return q !== null && sizeMatches(q, width, height, emPx, remPx);
 }
 
 /**
@@ -567,7 +754,8 @@ export function mediaInProfile(text: string): boolean {
 export function rewriteMediaQuery(text: string, env: CssEnv): string {
   if (!mediaInProfile(text)) return NEVER;
   return text
-    .replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi, (_, v: string) => (v.toLowerCase() === env.colorScheme ? ALWAYS : NEVER))
+    // tweb: the Boolean `(prefers-color-scheme)` is true for light and dark alike (Media Queries 5), as `(prefers-reduced-motion)` is true when reduce is on
+    .replace(/\(\s*prefers-color-scheme\s*(?::\s*(dark|light)\s*)?\)/gi, (_, v: string | undefined) => (!v || v.toLowerCase() === env.colorScheme ? ALWAYS : NEVER))
     .replace(/\(\s*prefers-reduced-motion\s*(?::\s*(reduce|no-preference)\s*)?\)/gi, (_, v: string | undefined) =>
       ((v ?? 'reduce').toLowerCase() === 'reduce') === !!env.reducedMotion ? ALWAYS : NEVER);
 }
@@ -633,10 +821,14 @@ function sanitizeTree(ast: csstree.CssNode, diag: Diag, env: CssEnv): void {
           }
           if (env.scope === 'shadow') {
             const container = mediaToContainer(text);
-            if (container) {
-              node.name = 'container';
-              node.prelude = { type: 'Raw', value: container } as csstree.Raw;
+            // tweb (Web A 1.4): one that is no size query is dropped, never left to the page's viewport
+            if (!container) {
+              diag('profile', `@media ${truncate(text)}`);
+              list.remove(item);
+              return csstree.walk.skip;
             }
+            node.name = 'container';
+            node.prelude = { type: 'Raw', value: container } as csstree.Raw;
           }
         }
         if (node.prelude && hasRaw(node.prelude) && !rawIsSafe(node.prelude)) {
@@ -681,6 +873,16 @@ function sanitizeTree(ast: csstree.CssNode, diag: Diag, env: CssEnv): void {
   });
 }
 
+/**
+ * tweb: CSS nested past the syntax-depth cap (css-supports.ts, CSS_MAX_NESTING), dropped as out of the profile before
+ * css-tree's parser, walker and generator (and the recursion of this file) see it: true when `css` is.
+ */
+function tooDeep(css: string, diag: Diag, where: string): boolean {
+  if (!cssTooDeep(css)) return false;
+  diag('profile', `${where}: nested deeper than ${CSS_MAX_NESTING}`);
+  return true;
+}
+
 function parse(css: string, context: string): csstree.CssNode {
   return csstree.parse(stripUnicodeControls(css), { ...PARSE_OPTS, context } as csstree.ParseOptions);
 }
@@ -692,7 +894,7 @@ function parse(css: string, context: string): csstree.CssNode {
 // native hosts also warm it while the sandbox boots (`warmStylesheets`).
 const SHEET_CACHE_SIZE = 32;
 const SHEET_CACHE_MAX_TEXT = 262_144;
-const sheetCache = new Map<string, { out: string; diags: [string, string][] }>();
+const sheetCache = new Map<string, { out: string; diags: [string, string][]; images: ImageNotes }>();
 
 export function clearStylesheetCache(): void {
   sheetCache.clear();
@@ -703,17 +905,21 @@ export function sanitizeStylesheet(css: string, diag: Diag, env: CssEnv = DEFAUL
   let hit = sheetCache.get(key);
   if (!hit) {
     const diags: [string, string][] = [];
-    hit = { out: sanitizeStylesheetUncached(css, (k, d) => diags.push([k, d]), env), diags };
+    // tweb: and the data: images it shows, replayed like the diagnostics: the validator counts them (`collectImages`)
+    const [out, images] = imagesOf(() => sanitizeStylesheetUncached(css, (k, d) => diags.push([k, d]), env));
+    hit = { out, diags, images };
     if (css.length < SHEET_CACHE_MAX_TEXT) {
       if (sheetCache.size >= SHEET_CACHE_SIZE) sheetCache.delete(sheetCache.keys().next().value!);
       sheetCache.set(key, hit);
     }
   }
   for (const [k, d] of hit.diags) diag(k, d);
+  noteImages(hit.images);
   return hit.out;
 }
 
 function sanitizeStylesheetUncached(css: string, diag: Diag, env: CssEnv): string {
+  if (tooDeep(css, diag, 'stylesheet')) return ''; // tweb: the syntax-depth cap
   try {
     const ast = parse(css, 'stylesheet');
     sanitizeTree(ast, diag, env);
@@ -726,6 +932,7 @@ function sanitizeStylesheetUncached(css: string, diag: Diag, env: CssEnv): strin
 
 /** Sanitize the value of a style="" attribute. */
 export function sanitizeStyleAttribute(css: string, diag: Diag, env: CssEnv = DEFAULT_ENV): string {
+  if (tooDeep(css, diag, 'style attribute')) return ''; // tweb: the syntax-depth cap
   try {
     const ast = parse(css, 'declarationList');
     sanitizeTree(ast, diag, env);
@@ -785,7 +992,7 @@ const FAST_UNITS = new Set<string>(PROFILE_CSS.units.filter((u) => !Object.proto
 interface FastRule {
   keywords?: readonly string[];
   rewrite?: Record<string, string>;
-  kind?: 'rotate' | 'translate' | 'clip';
+  kind?: 'rotate' | 'translate' | 'clip' | 'cursor';
 }
 const FAST_CUSTOM: FastRule = {};
 /** The profile's properties the fast path takes (lowercase, as written), with their rules; the others always go the full path. */
@@ -796,7 +1003,8 @@ for (const prop of PROFILE_CSS.properties) {
   FAST_PROPS.set(prop, {
     keywords: VALUE_SETS[prop],
     rewrite: REWRITES[overflow ? 'overflow' : prop],
-    kind: prop === 'rotate' ? 'rotate' : prop === 'translate' || prop === 'scale' ? 'translate' : prop === 'background-clip' ? 'clip' : undefined,
+    // tweb (Web A 1.5): `cursor` keeps keywords only, its functions are the full path's
+    kind: prop === 'rotate' ? 'rotate' : prop === 'translate' || prop === 'scale' ? 'translate' : prop === 'background-clip' ? 'clip' : prop === 'cursor' ? 'cursor' : undefined,
   });
 }
 
@@ -907,7 +1115,7 @@ export function fastStyleValue(name: string, value: string): string | undefined 
     if (type === T_IDENT && i < n && value.charCodeAt(i) === 0x28) {
       // A function token: `name(`.
       const fn = value.slice(start, i);
-      if (!FAST_FUNCTIONS.has(fn) && !FAST_FUNCTIONS.has(fn.toLowerCase())) return undefined;
+      if (rule.kind === 'cursor' || (!FAST_FUNCTIONS.has(fn) && !FAST_FUNCTIONS.has(fn.toLowerCase()))) return undefined;
       i++;
       type = T_FUNC;
     }
@@ -925,7 +1133,8 @@ export function fastStyleValue(name: string, value: string): string | undefined 
         }
       }
     }
-    if (type === T_FUNC) depth++;
+    // tweb: past the syntax-depth cap the full path decides (it drops the value), as it would without the fast path
+    if (type === T_FUNC && ++depth > CSS_MAX_NESTING) return undefined;
 
     const space = (minus ? MINUS_SPACE >> prev : SPACE_BEFORE[prev] >> type) & 1;
     if (out === undefined) {
@@ -961,6 +1170,7 @@ export function sanitizeStyleProperty(name: string, value: string, diag: Diag, e
 export function sanitizeStylePropertyFull(name: string, value: string, diag: Diag, env: CssEnv = DEFAULT_ENV): { name: string; value: string } | null {
   if (!PROPERTY_NAME.test(name)) return null;
   if (value === '') return { name, value: '' };
+  if (tooDeep(value, diag, name)) return null; // tweb: the syntax-depth cap
   try {
     const ast = parse(`${name}:${value}`, 'declaration');
     if (ast.type !== 'Declaration' || !declarationIsSafe(ast, diag, env)) return null;
@@ -972,12 +1182,15 @@ export function sanitizeStylePropertyFull(name: string, value: string, diag: Dia
 
 /**
  * Sanitize a free-standing CSS value, e.g. an SVG presentation attribute
- * (fill="url(#g)") or a canvas `filter`. Returns null if it must be dropped.
+ * (fill="url(#g)") or a canvas `filter`; `prop`: the attribute or property it is the value of. Returns null if it must be dropped.
  */
-export function sanitizeCssValue(value: string, diag: Diag, where = 'value', env: CssEnv = DEFAULT_ENV): string | null {
+export function sanitizeCssValue(value: string, diag: Diag, where = 'value', env: CssEnv = DEFAULT_ENV, prop?: string): string | null {
+  if (tooDeep(value, diag, where)) return null; // tweb: the syntax-depth cap
   try {
     const ast = parse(value, 'value');
     if (!valueIsSafe(ast, 'image', diag, where, env)) return null;
+    // tweb (Web A 1.5): SVG's `cursor` presentation attribute comes this way, not through declarationIsSafe
+    if (prop?.toLowerCase() === 'cursor' && !cursorIsKeywords(ast, diag, where)) return null;
     return csstree.generate(ast);
   } catch {
     return null;

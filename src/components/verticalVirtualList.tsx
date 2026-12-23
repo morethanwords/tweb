@@ -7,7 +7,6 @@ import ListenerSetter from '@helpers/listenerSetter';
 import useElementSize from '@hooks/useElementSize';
 import styles from '@components/verticalVirtualList.module.scss';
 
-/** What every item the list places wears - it lies over the list at the place the list gives it */
 export const VIRTUAL_LIST_ITEM_CLASS_NAME = styles.item;
 
 
@@ -15,7 +14,6 @@ export type VerticalVirtualListItemProps<T = any> = {
   item: T;
   top: number;
   idx: number;
-  /** whether a move to another `top` may glide there (`createItemGlide`) */
   glide: boolean;
 };
 
@@ -28,11 +26,6 @@ const VerticalVirtualList: Component<{
   scrollableHost: HTMLElement;
 
   itemHeight: number;
-  /**
-   * Where the items start, for a list whose items are not all `itemHeight` tall - a section header
-   * between the rows, say (`createItemsLayout` lays one out). Without it every item is `itemHeight`,
-   * and the items are laid out by their index alone.
-   */
   layout?: ItemsLayout;
   thresholdPadding: number;
 
@@ -63,9 +56,6 @@ const VerticalVirtualList: Component<{
     });
   });
 
-
-  // * where every item starts, and where the last one ends: for a list of equal items it is their
-  // * index times the height, as it always was
   const uniformLayout = createMemo(() => createUniformLayout(props.itemHeight));
   const getLayout = (): ItemsLayout => props.layout || uniformLayout();
 
@@ -101,7 +91,6 @@ const VerticalVirtualList: Component<{
     onScrollShift
   });
 
-  // rows glide to a new place only with full animations - with reduced ones they step there
   const canAnimate = createMemo(() => shouldAnimate() && props.animate && liteMode.isAvailable('motion'));
 
   const isVisible = createSelector(
@@ -131,18 +120,7 @@ const VerticalVirtualList: Component<{
 
   const height = createMemo(() => props.forceHostHeight ? hostHeight() : computedItemsHeight());
 
-  // `role="presentation"` is the same call `createChatList` already makes, for
-  // the same reason: items go into this <ul> directly, so it has no <li> to own
-  // and claiming to be a list would announce a structure that is not there. The
-  // items are links and keep their own semantics — presentation only drops what
-  // this element says about itself.
-  //
-  // Real list semantics would be worse than none here rather than better: the
-  // list is windowed, so it would announce the size of the window instead of the
-  // number of chats — "12 items" to someone who has two hundred is a confident
-  // wrong answer. Giving that orientation back means `aria-setsize` /
-  // `aria-posinset` carrying the real totals, and those need the items to be
-  // listitems: a deliberate change, not an attribute.
+  // `role="presentation"`: items go straight into this <ul>, and list semantics on a windowed list would announce the window's size, not the number of chats.
   return (
     <ul
       ref={(el) => {
@@ -179,13 +157,12 @@ export function createItemGlide(element: Accessor<HTMLElement>, top: Accessor<nu
   const [gliding, setGliding] = createSignal(false);
   let glide: {animation: Animation, from: number, to: number}, lastElement: HTMLElement, lastTop: number;
 
-  // * where the item is drawn now: a glide that is cut short starts the next one from there (the
-  // * animation's own time - it starts with the next frame, not when it is asked for)
   const getDrawnTop = () => {
     if(!glide) {
       return lastTop;
     }
 
+    // Use the animation's clock because playback can start a frame after it is requested.
     const time = Number(glide.animation.currentTime) || 0;
     const progress = simpleEasing(Math.min(1, time / GLIDE_TIME));
     return glide.from + (glide.to - glide.from) * progress;
@@ -198,8 +175,6 @@ export function createItemGlide(element: Accessor<HTMLElement>, top: Accessor<nu
 
   createRenderEffect(() => {
     const _element = element(), _top = top();
-    // * an update that moves nothing (the dialog updated again in the place it has just taken)
-    // * leaves the glide running
     if(_element && _element === lastElement && _top === lastTop) {
       return;
     }
@@ -222,7 +197,7 @@ export function createItemGlide(element: Accessor<HTMLElement>, top: Accessor<nu
     const animation = _element.animate([
       {transform: `translateY(${from - _top}px)`},
       {transform: 'translateY(0)'}
-    ], {duration: GLIDE_TIME, easing: 'ease'}); // * `simpleEasing`
+    ], {duration: GLIDE_TIME, easing: 'ease'});
     glide = {animation, from, to: _top};
     setGliding(true);
     animation.finished.then(() => {
@@ -238,7 +213,6 @@ export function createItemGlide(element: Accessor<HTMLElement>, top: Accessor<nu
   return gliding;
 }
 
-/** Where the items of a list start: `top(idx)` for any index up to the length, which is where the list ends */
 export type ItemsLayout = {
   top: (idx: number) => number
 };
@@ -249,7 +223,6 @@ function createUniformLayout(itemHeight: number): ItemsLayout {
   };
 }
 
-/** The first of the `length` items that reaches below `offset` - `length` when none does */
 export function findItemAtOffset(layout: ItemsLayout, length: number, offset: number) {
   let low = 0, high = length;
   while(low < high) {
@@ -261,7 +234,6 @@ export function findItemAtOffset(layout: ItemsLayout, length: number, offset: nu
   return low;
 }
 
-/** Lays out a list whose items differ in height, for `VerticalVirtualList`'s `layout` */
 export function createItemsLayout(list: any[], getItemHeight: (item: any) => number): ItemsLayout {
   const tops = new Array<number>(list.length + 1);
   tops[0] = 0;
@@ -279,18 +251,11 @@ type UseShouldAnimateArgs = {
   scrollAmount: Accessor<number>;
   getLayout: Accessor<ItemsLayout>;
   hostHeight: Accessor<number>;
-  /** where the screen starts in the list, measured: unlike `scrollAmount`, nothing lags behind */
   getVisibleTop: () => number;
 
   onScrollShift: (amount: number) => void;
 };
 
-/**
- * If all the items from the viewport of the host element shift by the same amount, don't animate them
- *
- * For example when a new chat appears on top, and we have some scroll, prevent all the chats from viewport
- * moving at the same time
- */
 function useShouldAnimate({list, scrollAmount, hostHeight, getLayout, getVisibleTop, onScrollShift}: UseShouldAnimateArgs) {
   const [shouldAnimate, setShouldAnimate] = createSignal(true);
 
@@ -306,13 +271,10 @@ function useShouldAnimate({list, scrollAmount, hostHeight, getLayout, getVisible
   const onHeightsChange = (length: number, layout: ItemsLayout) => {
     const anchorIdx = findItemAtOffset(prevLayout, length, getVisibleTop());
     const shift = anchorIdx < length ? prevLayout.top(anchorIdx) - layout.top(anchorIdx) : 0;
-    // * an item moved by the scroll must not slide to its place on top of it
     setShouldAnimate(!shift);
     onScrollShift(shift);
   };
 
-  // * the layout the list was last laid out with, heights included - an item that has not moved in
-  // * the list can still have moved on screen, when an item of another height went in above it
   let prevLayout: ItemsLayout;
   createComputed(on([list, getLayout], ([current, layout], prevInput) => {
     const prev = prevInput?.[0] || [];

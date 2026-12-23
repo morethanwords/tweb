@@ -1,5 +1,5 @@
 import '@components/chat/inputEditor/style.scss';
-import {Editor, getMarkRange, JSONContent, selectionToInsertionEnd, type ChainedCommands} from '@tiptap/core';
+import {Editor, getMarkRange, JSONContent, selectionToInsertionEnd, type ChainedCommands, type CommandProps} from '@tiptap/core';
 import {detectCodeLanguage} from '@/codeLanguages';
 import {closeHistory, redoNoScroll, undoNoScroll} from '@tiptap/pm/history';
 import {Fragment, Slice} from '@tiptap/pm/model';
@@ -49,7 +49,7 @@ import {
   ChatInputMathModeRequestEvent,
   ChatInputRichMediaUploadUpdateEvent
 } from '@components/chat/inputEditor/events';
-import runHistoryCommandPreservingSelection from '@components/chat/inputEditor/history';
+import runHistoryCommandPreservingSelection, {joinHistoryStep, createHistoryStep} from '@components/chat/inputEditor/history';
 import setInlineBotPlaceholder from '@components/chat/inputEditor/inlineBotPlaceholder';
 import {
   handleEmptyParagraphBackspaceAfterRichMedia,
@@ -85,7 +85,8 @@ import {
   richMessageToTiptap,
   splitOversizedRichMediaCollage,
   tiptapDocumentToCaptionRichText,
-  tiptapToRichMessage
+  tiptapToRichMessage,
+  withoutLinkMarks
 } from '@components/chat/inputEditor/richMessage';
 import {
   replaceChatTableClipboardEmojiNodes,
@@ -120,6 +121,7 @@ import type {
   ChatInputRichMediaUploadItem,
   ChatInputRichMediaUploadOptions,
   ChatInputRichButtonOptions,
+  ChatInputReplaceOptions,
   ChatInputTableOptions,
   CreateChatInputEditor
 } from '@components/chat/inputEditor/types';
@@ -292,12 +294,7 @@ function withTrailingPlaceholder(
   return {...document, content};
 }
 
-/**
- * Everything the clipboard brought, as one line. The schema of a one-line field
- * has no block structure, so what arrives is already paragraphs of inline
- * content; they are concatenated rather than separated, which is what pasting
- * two lines into such a field used to do.
- */
+/** The paragraphs of a one-line field's schema are concatenated, not separated. */
 function flattenSliceToInline(slice: Slice) {
   const inline: ProseMirrorNode[] = [];
   const collect = (fragment: Fragment) => {
@@ -449,15 +446,6 @@ function textContent(text = ''): JSONContent[] | undefined {
   return text ? [{type: 'text', text}] : undefined;
 }
 
-function withoutLinkMarks(node: JSONContent): JSONContent {
-  const marks = node.marks?.filter((mark) => mark.type !== 'link');
-  return {
-    ...node,
-    marks: marks?.length ? marks : undefined,
-    content: node.content?.map(withoutLinkMarks)
-  };
-}
-
 function editableQuoteBodyHasContent(
   content: JSONContent[] | undefined,
   captionType: string
@@ -490,7 +478,7 @@ function normalizeEditableRichBlocks(node: JSONContent): JSONContent {
       content: inlineContent.length ? inlineContent : undefined
     }];
   } else if(node.type === 'detailsSummary') {
-    content = content?.map(withoutLinkMarks);
+    content = content && withoutLinkMarks(content);
   } else if(node.type === 'blockquote' &&
     content?.[content.length - 1]?.type !== 'blockquoteCaption') {
     const richCaption = node.attrs?.captionRichText as RichText | undefined;
@@ -1042,6 +1030,17 @@ function documentRequiresRichMode(
   return found;
 }
 
+/**
+ * A block that what is added after the draft goes after, never into: a table (its last cell), a photo or a map (its
+ * caption), and a block with no text of its own (a divider, a formula, buttons), which a selection would replace
+ */
+function isBlockTextGoesAfter(node: ProseMirrorNode) {
+  return node.isAtom ||
+    node.type.name === CHAT_TABLE_WRAPPER_NODE_NAME ||
+    node.type.name === 'richMedia' ||
+    node.type.name === 'richMap';
+}
+
 function isEmptyFirstLineSpace(
   state: EditorState,
   from: number,
@@ -1273,7 +1272,6 @@ const BLOCK_DRAWN_MARKS: {[name: string]: readonly string[]} = {
   pullquoteText: ['italic']
 };
 
-/** Whether `test` holds for every text block the selection touches (`$inside` points into it). */
 function everySelectedTextblock(state: EditorState, test: ($inside: ResolvedPos) => boolean) {
   const {from, to, empty, $from} = state.selection;
   if(empty) return $from.parent.isTextblock && test($from);
@@ -1335,7 +1333,6 @@ function selectedTopLevelTextblocks(state: EditorState) {
   return blocks;
 }
 
-/** A quote's author: its caption block, or the caption kept in its attributes while it has none. */
 function blockquoteCaptionText(quote: ProseMirrorNode) {
   const caption = quote.lastChild?.type.name === 'blockquoteCaption' ?
     quote.lastChild :
@@ -1366,7 +1363,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
   private pendingScrollTargetPosition: number;
   private customEmojiPointer: CustomEmojiPointerState;
   private structuralDoubleClickSelection: StructuralDoubleClickSelection;
-  // a cut or a drag under way: it moves what it takes out (`startMove`)
   private moving = false;
   private unregister: () => void;
   private destroyed = false;
@@ -1891,8 +1887,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
           return event.defaultPrevented;
         },
         handlePaste: (view, event, slice) => {
-          // The editor document is the source of truth. Keep ProseMirror's parsed
-          // structure except for Chromium's closed single-paragraph mismatch.
           markProseMirrorPaste(event);
           if(this.options.singleLine) {
             view.dispatch(view.state.tr.replaceSelection(flattenSliceToInline(slice)).scrollIntoView());
@@ -2247,7 +2241,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     const {state} = this.editor;
     const {selection} = state;
     const all = selection instanceof AllSelection;
-    // a part of one line keeps its line's kind: a code block's lines are still code
     const document = all ? state.doc :
       inlineSelectionDocument(state) || state.schema.topNodeType.create(null, selection.content().content);
     const {text, entities} = tiptapToTelegram(document, all && this.trailingPlaceholder);
@@ -2465,7 +2458,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     return withTrailingPlaceholder(document, hasExistingPlaceholder);
   }
 
-  /** The document as written: without the trailing paragraph, where the field has one. */
   private withoutTrailingPlaceholder(document: ProseMirrorNode) {
     return this.trailingPlaceholder ? withoutTrailingPlaceholder(document) : document;
   }
@@ -2538,7 +2530,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
   }
 
   public toggleHeading(level: InstantViewHeadingLevel) {
-    // a plain field has no headings: its shortcut does nothing there
     if(!this.editor.schema.nodes.heading) return false;
     const chain = this.editor.chain().focus();
     return this.editor.isActive('heading', {level}) ?
@@ -2797,7 +2788,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     const {state} = this.editor;
     const can = this.editor.can();
     switch(type) {
-      // a plain field's schema holds no list, so it has no command to ask either
       case 'bulletList': return !!can.toggleBulletList?.();
       case 'orderedList': return !!can.toggleOrderedList?.();
       case 'taskList': return !!can.toggleTaskList?.();
@@ -2805,7 +2795,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
       // that lets the real command convert a list item.
       case 'heading': return canInsertBlockAtSelection(state, 'heading');
       case 'codeBlock': return !this.editor.isActive('codeBlock') && canInsertBlockAtSelection(state, 'codeBlock');
-      // Called without content, these convert the selected top-level lines.
       case 'details':
       case 'footer':
       case 'pullquote': return selectedTopLevelTextblocks(state).length > 0;
@@ -2821,7 +2810,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
   public canApplyMarkup(type: MarkdownType) {
     if(!this.editor.isEditable || !this.supportsMarkup(type)) return false;
     const {state} = this.editor;
-    // a code block holds plain text: nothing of the tooltip applies to it, a quote included
     if(everySelectedTextblock(state, ($inside) => !!$inside.parent.type.spec.code)) return false;
     if(type === 'quote') return canInsertBlockAtSelection(state, 'blockquote');
     const name = markupName(type);
@@ -2837,10 +2825,40 @@ class TiptapChatInputEditor implements ChatInputEditor {
     return runHistoryCommandPreservingSelection(this.editor.view, redoNoScroll);
   }
 
+  /**
+   * Runs `run`, whose changes reach the chat's input handling as the person's own typing would (the draft saved after
+   * its debounce, the typing action, the unsupported-draft guard cleared) instead of as a structural change of the
+   * program's.
+   */
+  public asUserInput<T>(run: () => T): T {
+    this.inputEventFromUser = true;
+    try {
+      return run();
+    } finally {
+      queueMicrotask(() => {
+        if(!this.inputEventScheduled) this.inputEventFromUser = false;
+      });
+    }
+  }
+
   public separateHistory() {
     this.editor.view.dispatch(
       closeHistory(this.editor.state.tr).setMeta('addToHistory', false)
     );
+  }
+
+  public asSeparateHistoryStep<T>(run: () => T) {
+    this.separateHistory();
+    try {
+      return run();
+    } finally {
+      this.separateHistory();
+    }
+  }
+
+  public beginHistoryStep() {
+    this.separateHistory();
+    return createHistoryStep();
   }
 
   public moveBlockUp() {
@@ -3196,7 +3214,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
         !Number.isInteger(activeIndex) ||
         activeIndex < 0 ||
         activeIndex >= visualItems.length ||
-        // a file and an audio go in no collage or slideshow
         items.some(({type}) => type !== 'photo' && type !== 'video') ||
         (action === 'replace' && items.length !== 1) ||
         (action === 'add' &&
@@ -3874,11 +3891,109 @@ class TiptapChatInputEditor implements ChatInputEditor {
     from: number,
     to: number,
     text: string,
-    entities: MessageEntity[] = []
+    entities: MessageEntity[] = [],
+    options?: ChatInputReplaceOptions
   ) {
     if(isEmptyFirstLineSpace(this.editor.state, from, to, text)) return false;
+    if(options?.joinLines && !entities.length && this.isInCode(from, to)) return this.replaceCode(from, to, text, options);
 
-    return this.replaceContent(from, to, this.textToDocument(text, entities));
+    return this.replaceContent(from, to, this.textToDocument(text, entities), options);
+  }
+
+  private isInlineOnlyField(node: ProseMirrorNode) {
+    return node.isTextblock && node.type.name !== 'paragraph' && node.type.name !== 'codeBlock';
+  }
+
+  private isInCode(from: number, to: number) {
+    const {doc} = this.editor.state;
+    if(from < 0 || to > doc.content.size) return false;
+    const $from = doc.resolve(from);
+    return !!$from.parent.type.spec.code && $from.sameParent(doc.resolve(to));
+  }
+
+  private replaceCode(from: number, to: number, text: string, options: ChatInputReplaceOptions) {
+    return this.replaceRange(from, to, options, ({tr}) => {
+      const start = tr.steps.length;
+      tr.insertText(text, from, to);
+      selectionToInsertionEnd(tr, start, -1);
+      return true;
+    });
+  }
+
+  private replaceRange(from: number, to: number, options: ChatInputReplaceOptions, command: (props: CommandProps) => boolean) {
+    const chain = this.editor.chain();
+    return (options.focus === false ? chain : chain.focus()).setTextSelection({from, to}).command((props) => {
+      if(options.historyStep) joinHistoryStep(props.tr, options.historyStep);
+      return command(props);
+    }).run();
+  }
+
+  private readDocumentText(from: number, to: number) {
+    const {doc} = this.editor.state;
+    from = Math.max(0, Math.min(from, doc.content.size));
+    to = Math.max(from, Math.min(to, doc.content.size));
+    const segments: {pos: number, start: number, end: number}[] = [];
+    let text = '', first = true;
+    doc.nodesBetween(from, to, (node, pos) => {
+      const value = node.isText ? node.text.slice(Math.max(from, pos) - pos, to - pos) :
+        node.isLeaf ? (node.type.spec.leafText?.(node) ?? '') : '';
+      if(node.isBlock && ((node.isLeaf && value) || node.isTextblock)) {
+        if(first) first = false;
+        else text += '\n';
+      }
+
+      if(node.isText && value) segments.push({pos: Math.max(from, pos), start: text.length, end: text.length + value.length});
+      text += value;
+    });
+    return {text, segments};
+  }
+
+  public getDocumentText(from: number, to: number) {
+    return this.readDocumentText(from, to).text;
+  }
+
+  public getDocumentTextRanges(from: number, to: number, start: number, end: number) {
+    return this.getDocumentTextRangeReader(from, to)(start, end);
+  }
+
+  public getDocumentTextRangeReader(from: number, to: number) {
+    const {view} = this.editor;
+    const {segments} = this.readDocumentText(from, to);
+    const point = (pos: number, side: number) => {
+      let {node, offset} = view.domAtPos(pos, side);
+      if(node.nodeType !== Node.TEXT_NODE) {
+        const child = node.childNodes[side < 0 ? offset - 1 : offset];
+        if(child?.nodeType === Node.TEXT_NODE) {
+          node = child;
+          offset = side < 0 ? (child as Text).length : 0;
+        }
+      }
+
+      return {node, offset};
+    };
+
+    return (start: number, end: number) => {
+      const ranges: Range[] = [];
+      for(const segment of segments) {
+        const a = Math.max(start, segment.start), b = Math.min(end, segment.end);
+        if(a >= b) continue;
+        const head = point(segment.pos + a - segment.start, 1);
+        const tail = point(segment.pos + b - segment.start, -1);
+        const range = new Range();
+        range.setStart(head.node, head.offset);
+        range.setEnd(tail.node, tail.offset);
+        ranges.push(range);
+      }
+
+      return ranges;
+    };
+  }
+
+  public getCaretCoords() {
+    try {
+      const {top, bottom} = this.editor.view.coordsAtPos(this.editor.state.selection.head);
+      return {top, bottom};
+    } catch{}
   }
 
   public replaceDocumentRangeWithRichMessage(from: number, to: number, message: RichMessage) {
@@ -3893,7 +4008,12 @@ class TiptapChatInputEditor implements ChatInputEditor {
     return this.replaceAllContent(richMessageToTiptap(message));
   }
 
-  /** Edit the content while retaining the document's policy and undo history. */
+  public replaceAllAsHistoryStep(text: {text: string, entities?: MessageEntity[]}, richMessage?: RichMessage) {
+    return this.asSeparateHistoryStep(() => richMessage ?
+      this.replaceAllRichMessage(richMessage) :
+      this.replaceAllText(text.text, text.entities));
+  }
+
   private replaceAllContent(document: JSONContent) {
     let doc: ProseMirrorNode;
     try {
@@ -3909,8 +4029,8 @@ class TiptapChatInputEditor implements ChatInputEditor {
     return true;
   }
 
-  private replaceContent(from: number, to: number, document: JSONContent) {
-    return this.editor.chain().focus().setTextSelection({from, to}).command(({tr, commands}) => {
+  private replaceContent(from: number, to: number, document: JSONContent, options: ChatInputReplaceOptions = {}) {
+    return this.replaceRange(from, to, options, ({tr, commands}) => {
       const {$from, $to} = tr.selection;
       const parentType = $from.sameParent($to) ? $from.parent.type.name : undefined;
       const content = insertedContent(document, parentType);
@@ -3919,11 +4039,25 @@ class TiptapChatInputEditor implements ChatInputEditor {
       if(nodes.every((node) => node.isInline)) return commands.insertContent(content);
       const start = tr.steps.length;
       const {from, to} = tr.selection;
-      const slice = richReplacementSlice(Fragment.from(nodes), tr.selection);
+      if(options.joinLines && $from.sameParent($to) && this.isInlineOnlyField($from.parent) && nodes.every((node) => node.type.name === 'paragraph')) {
+        const separator = this.editor.schema.nodes.hardBreak;
+        const joint = $from.parent.type.contentMatch.matchType(separator) ? separator.create() : this.editor.schema.text(' ');
+        const inline = nodes.flatMap((node, index) => [...(index ? [joint] : []), ...node.children]);
+        tr.replaceWith(from, to, inline);
+        tr.setSelection(TextSelection.create(tr.doc, from + inline.reduce((size, node) => size + node.nodeSize, 0)));
+        return true;
+      }
+      const joinLines = options.joinLines &&
+        $from.parent.isTextblock &&
+        $to.parent.isTextblock &&
+        nodes.every((node) => node.type.name === 'paragraph');
+      const slice = joinLines ?
+        new Slice(Fragment.from(nodes), 1, 1) :
+        richReplacementSlice(Fragment.from(nodes), tr.selection);
       if(tr.maybeStep(new ReplaceStep(from, to, slice)).failed) tr.replaceRange(from, to, slice);
       selectionToInsertionEnd(tr, start, -1);
       return true;
-    }).run();
+    });
   }
 
   /**
@@ -3932,10 +4066,14 @@ class TiptapChatInputEditor implements ChatInputEditor {
    * emoji picked from the panel over a folder name, a contact note) goes after the
    * text the field was opened with, as it did before the composer.
    */
-  public replaceSelection(text: string, entities: MessageEntity[] = []) {
-    if(!this.caretPlaced) this.focusAtEnd(false);
+  public placeInsertionCaret(afterBlock?: boolean) {
+    if(!this.caretPlaced) this.focusAtEnd(false, afterBlock);
+  }
+
+  public replaceSelection(text: string, entities: MessageEntity[] = [], options?: ChatInputReplaceOptions) {
+    this.placeInsertionCaret();
     const {from, to} = this.editor.state.selection;
-    return this.replaceDocumentRange(from, to, text, entities);
+    return this.replaceDocumentRange(from, to, text, entities, options);
   }
 
   public replaceTextRange(from: number, to: number, text: string, entities: MessageEntity[] = []) {
@@ -4078,11 +4216,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     return true;
   }
 
-  /**
-   * Whether the mounted schema can carry this markup at all. A plain field has no
-   * `highlight` mark to toggle, so the control for it must not be offered rather
-   * than fail on click.
-   */
   public supportsMarkup(type: MarkdownType) {
     if(type === 'quote') return !!this.editor.schema.nodes.blockquote;
     return !!this.editor.schema.marks[markupName(type)];
@@ -4097,7 +4230,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     href?: string,
     dateSuffix?: string
   }) {
-    // a shortcut does nothing the tooltip does not offer
     if(!this.canApplyMarkup(type)) return false;
     if(type === 'quote') {
       const {$from, $to, empty} = this.editor.state.selection;
@@ -4246,7 +4378,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
   }
 
   public restoreSelection(selection: ChatInputEditorSelection, focus = true) {
-    // A caret carried over a reload is the person's own, whether or not it is focused.
     this.caretPlaced = true;
     const max = this.editor.state.doc.content.size;
     const from = Math.max(0, Math.min(max, selection.from));
@@ -4259,8 +4390,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
       try {
         restoredSelection = CellSelection.create(this.editor.state.doc, from, to);
       } catch{
-        // The table may have changed while a toolbar popup was open. Fall back
-        // to the nearest valid text selection below.
       }
     }
     if(!restoredSelection) {
@@ -4281,7 +4410,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
     this.editor.view.focus();
   }
 
-  public focusAtEnd(focus = true) {
+  public focusAtEnd(focus = true, afterBlock = false) {
     const {doc} = this.editor.state;
     const trailing = doc.lastChild;
     const hasTrailing = this.trailingPlaceholder && isTrailingPlaceholderNode(trailing);
@@ -4291,6 +4420,12 @@ class TiptapChatInputEditor implements ChatInputEditor {
     const logicalLast = hasTrailing && doc.childCount > 1 ?
       doc.child(doc.childCount - 2) :
       doc.lastChild;
+    if(afterBlock && hasTrailing && doc.childCount > 1 && isBlockTextGoesAfter(logicalLast)) {
+      this.editor.view.dispatch(this.editor.state.tr.setSelection(TextSelection.create(doc, boundary + 1)));
+      if(focus) this.editor.view.focus();
+      return;
+    }
+
     const caption = logicalLast?.lastChild;
     if(
       (logicalLast?.type.name === 'blockquote' && caption?.type.name === 'blockquoteCaption' ||

@@ -4,10 +4,6 @@ import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {SERVICE_PEER_ID} from '@appManagers/constants';
 import {Message} from '@layer';
 
-// Deleting a message the server has nothing of asks it for nothing. A message whose send failed calls the send off: a
-// send left pending is waited for for good (in a slow mode group no other message may go while one is). The changelog
-// the app puts into the service chat on an update is the client's alone: it is deleted here.
-
 const peerId = (-77 as ChatId).toPeerId(true);
 
 function setupManager(messages: {[mid: number]: Message.message}, idsManager: AppMessagesIdsManager, isChannel: boolean) {

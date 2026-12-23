@@ -1,8 +1,3 @@
-/*
- * An amount typed in fiat on the send screen: turned into Grams with exact decimals, in whole hundredths of a Gram
- * (Android), so that what the Send button says is what is sent; and Grams shown in fiat the same exact way.
- */
-
 import {describe, expect, it} from 'vitest';
 import {fiatToNanos, nanosToFiat} from '@components/wallet/fiatAmount';
 import {formatFiat} from '@components/wallet/format';
@@ -10,17 +5,13 @@ import {formatNanoton} from '@helpers/paymentsWrapCurrencyAmount';
 
 describe('fiat typed into the send screen', () => {
   it('goes in whole hundredths of a Gram, rounded half up', () => {
-    // * 3.09 / 2.12 = 1.4575…
     expect(fiatToNanos('3.09', 2.12)).toBe('1460000000');
-    // * 100 / 2.1234567891234 = 47.0930…
     expect(fiatToNanos('100.00', 2.1234567891234)).toBe('47090000000');
     expect(fiatToNanos('10', 2)).toBe('5000000000');
   });
 
   it('divides exactly where a float would land just under the half', () => {
-    // * 2.01 / 2 is 1.005 exactly; as floats it is 1.00499…, which rounds down
     expect(fiatToNanos('2.01', 2)).toBe('1010000000');
-    // * 0.3 / 0.1 is 3 exactly; as floats it is 2.99999…
     expect(fiatToNanos('0.3', 0.1)).toBe('3000000000');
   });
 
@@ -44,7 +35,6 @@ describe('fiat typed into the send screen', () => {
       for(const rate of [2.12, 1.87, 172.4, 0.0003, 3.3333333]) {
         const nanos = fiatToNanos(fiat, rate);
         expect(nanos.endsWith('0000000') || nanos === '0').toBe(true);
-        // * what the button shows of it, all nine decimals allowed, is what the two decimals say
         expect(formatNanoton(nanos, 9, false)).toBe(formatNanoton(nanos, 2, false));
       }
     }
@@ -58,7 +48,6 @@ describe('Grams shown in fiat', () => {
     expect(nanosToFiat('1000000000', 172.4, 0)).toBe('172');
     expect(nanosToFiat('1000000000', 0.3, 3)).toBe('0.300');
     expect(nanosToFiat('1', 2.12, 2)).toBe('0.00');
-    // * 1.005 exactly: a float's toFixed(2) says 1.00
     expect(nanosToFiat('1005000000', 1, 2)).toBe('1.01');
   });
 
@@ -80,7 +69,6 @@ describe('Grams shown in fiat', () => {
 
 describe('fiat written next to an amount', () => {
   it('says what the amount screen says: the same exact decimals', () => {
-    // * 1.005 exactly: as floats 100.49999… cents, which rounded to $1.00
     expect(formatFiat('1005000000', 1, 'USD')).toBe('$1.01');
     expect(formatFiat('1460000000', 2.12, 'USD')).toBe('$3.10');
     expect(formatFiat('1000000000', 172.4, 'JPY')).toBe('¥172');
@@ -94,7 +82,6 @@ describe('fiat written next to an amount', () => {
 
   it('writes a fee with more decimals than the currency has, exactly too', () => {
     expect(formatFiat('2900000', 2, 'USD', 4)).toBe('$0.0058');
-    // * 0.00015 exactly is half up: as a float it is 0.000149999…
     expect(formatFiat('150000', 1, 'USD', 4)).toBe('$0.0002');
     expect(formatFiat('350000', 1, 'USD', 4)).toBe('$0.0004');
   });

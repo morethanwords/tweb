@@ -1,8 +1,3 @@
-/*
- * The messages manager's side of a Gram transfer's local "sending" message: what the draft looks like, how the
- * served message replaces it (updateMessageID, or by content when that answer was lost), and how it fails or
- * leaves. The manager runs for real; what it reaches outside the pending-message path is stubbed.
- */
 
 import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
@@ -10,6 +5,7 @@ import {TimeManager} from '@lib/mtproto/timeManager';
 import {AppMessagesManager, MessagesStorage} from '@appManagers/appMessagesManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import createHistoryStorage from '@appManagers/utils/messages/createHistoryStorage';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import type {Message, MessageAction} from '@layer';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 
@@ -17,7 +13,6 @@ const SELF_ID = 999 as UserId;
 const USER_ID = 42 as UserId;
 const PEER_ID = USER_ID.toPeerId(false);
 const TOP_MESSAGE = 100;
-// * one account, two spellings (tdlib's test vector)
 const NON_BOUNCEABLE = 'UQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqEBI';
 const BOUNCEABLE = 'EQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqB2N';
 
@@ -61,7 +56,6 @@ function makeManager() {
     getHistoryMessagesStorage: () => storage,
     getGlobalHistoryMessagesStorage: () => storage,
     getHistoryStorage: () => history,
-    // * what the real one does for the fields this path reads
     saveMessage: (message: any, options: {storage: MessagesStorage, isOutgoing?: true}) => {
       message.peerId = getPeerId(message.peer_id);
       message.fromId = message.from_id ? getPeerId(message.from_id) : message.peerId;
@@ -105,7 +99,6 @@ function served(id: number, action: Partial<MessageAction.messageActionGramTrans
   };
 }
 
-/** what onUpdateNewMessage does with a served message before it reaches the pending check */
 function receive(context: ReturnType<typeof makeManager>, message: Message.messageService) {
   context.storage.set(message.mid, message);
   return context.manager.checkPendingMessage(message);
@@ -203,6 +196,6 @@ describe('Gram transfer drafts in the messages manager', () => {
     context.manager.onUpdateMessageId({_: 'updateMessageID', id: 101, random_id: '111'});
 
     expect(context.storage.has(tempId)).toBe(false);
-    expect(context.manager.pendingByMessageId[101]).toBeUndefined();
+    expect(context.manager.pendingByMessageId[makeFullMid(PEER_ID, 101)]).toBeUndefined();
   });
 });

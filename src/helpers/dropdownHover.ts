@@ -39,6 +39,10 @@ export default class DropdownHover extends EventListenerBase<{
   protected detachClickEvent: () => void;
   private keyboardTrigger: HTMLElement;
 
+  protected getCloseDelay(delay: number): number {
+    return delay;
+  }
+
   constructor(options: {
     element: DropdownHover['element'],
     ignoreOutClickClassName?: string
@@ -195,15 +199,15 @@ export default class DropdownHover extends EventListenerBase<{
           return;
         }
 
-        // console.log('onmouseover element');
         this.clearTimeout('toggle');
       };
     }
   }
 
   public toggle = async(enable?: boolean) => {
-    // if(!this.element) return;
-    const willBeActive = (!!this.element.style.display && enable === undefined) || enable;
+    // * by whether it is open, not shown: closing, it is still laid out a while (`getCloseDelay`), and a press then opens
+    // * it again
+    const willBeActive = enable ?? !this.isActive();
     if(this.init) {
       if(willBeActive) {
         this.init();
@@ -218,12 +222,12 @@ export default class DropdownHover extends EventListenerBase<{
     }
 
     const delay = IS_TOUCH_SUPPORTED || !liteMode.isAvailable('animations') ? 0 : ANIMATION_DURATION;
-    if((this.element.style.display && enable === undefined) || enable) {
+    if(willBeActive) {
       const res = this.dispatchResultableEvent('open');
       await Promise.all(res);
 
       this.element.style.display = '';
-      void this.element.offsetLeft; // reflow
+      void this.element.offsetLeft;
       this.element.classList.add('active');
       if(this.keyboardTrigger) {
         this.element.ownerDocument.defaultView.requestAnimationFrame(() => {
@@ -246,17 +250,6 @@ export default class DropdownHover extends EventListenerBase<{
         this.forceClose = false;
         this.dispatchEvent('opened');
       }, delay);
-
-      // ! can't use together with resizeObserver
-      /* if(isTouchSupported) {
-        const height = this.element.scrollHeight + appImManager.chat.input.inputContainer.scrollHeight - 10;
-        console.log('[ESG]: toggle: enable height', height);
-        appImManager.chat.bubbles.scrollable.scrollTop += height;
-      } */
-
-      /* if(touchSupport) {
-        this.restoreScroll();
-      } */
     } else {
       this.dispatchEvent('close');
       this.ignoreMouseOut.clear();
@@ -275,22 +268,8 @@ export default class DropdownHover extends EventListenerBase<{
         this.element.style.display = 'none';
         this.forceClose = false;
         this.dispatchEvent('closed');
-      }, delay);
-
-      /* if(isTouchSupported) {
-        const scrollHeight = this.container.scrollHeight;
-        if(scrollHeight) {
-          const height = this.container.scrollHeight + appImManager.chat.input.inputContainer.scrollHeight - 10;
-          appImManager.chat.bubbles.scrollable.scrollTop -= height;
-        }
-      } */
-
-      /* if(touchSupport) {
-        this.restoreScroll();
-      } */
+      }, this.getCloseDelay(delay));
     }
-
-    // animationIntersector.checkAnimations(false, EMOTICONSSTICKERGROUP);
   };
 
   public isActive() {

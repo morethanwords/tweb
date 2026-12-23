@@ -3,6 +3,9 @@ import '@helpers/peerIdPolyfill';
 import {BOT_START_PARAM} from '@appManagers/constants';
 import createHistoryStorage from '@appManagers/utils/messages/createHistoryStorage';
 
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock('@components/toastError', () => ({default: toastError}));
+
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 let Chat: typeof import('@components/chat/chat').default;
 
@@ -38,16 +41,10 @@ function isStartButtonNeeded(options: {count: number | null, mids?: number[], ha
   return (Chat.prototype.isStartButtonNeeded as () => Promise<boolean>).call(harness);
 }
 
-/**
- * Runs `settleBotStart` the way `setPeer` does once the history has
- * loaded: the input holds `startParam`, and the START button re-check answers
- * `isStartButtonNeeded`. `startAtOnce` is a link to the bot chat that is
- * already open.
- */
 async function forceStartParam(
   startParam: string,
   isStartButtonNeeded: boolean,
-  options: {startAtOnce?: boolean, isUserBlocked?: boolean, isBot?: boolean} = {}
+  options: {startAtOnce?: boolean, isUserBlocked?: boolean, isBot?: boolean, blocked?: Promise<boolean>} = {}
 ) {
   const input = {
     startParam,
@@ -57,6 +54,7 @@ async function forceStartParam(
       input.startParam = value;
     })
   };
+  const isUserBlocked = vi.fn(() => options.blocked ?? Promise.resolve(!!options.isUserBlocked));
   const harness = Object.assign(Object.create(ChatBubbles.prototype), {
     chat: {
       peerId: botId,
@@ -64,12 +62,13 @@ async function forceStartParam(
       input,
       isUserBlocked: !!options.isUserBlocked,
       isStartButtonNeeded: () => Promise.resolve(isStartButtonNeeded)
-    }
+    },
+    managers: {appProfileManager: {isUserBlocked}}
   });
 
   (ChatBubbles.prototype as any).settleBotStart.call(harness, () => true, options.startAtOnce);
   await new Promise((resolve) => setTimeout(resolve));
-  return input;
+  return Object.assign(input, {isUserBlocked});
 }
 
 describe('whether a bot chat needs the START button', () => {
@@ -153,6 +152,38 @@ describe('settling the START button once the history has loaded', () => {
 
     expect(input.startBot).not.toHaveBeenCalled();
     expect(input.setStartParam).not.toHaveBeenCalled();
+  });
+
+  test('leaves a bot its profile shows blocked to the START tap, though the chat did not know it as it opened', async() => {
+    const input = await forceStartParam('xyz', false, {blocked: Promise.resolve(true)});
+
+    expect(input.startBot).not.toHaveBeenCalled();
+    expect(input.startParam).toBe('xyz');
+    expect(input.center).toHaveBeenCalled();
+    expect(input.isUserBlocked).toHaveBeenCalledWith(botId.toUserId());
+  });
+
+  test('sends nothing when the bot\'s profile does not come, and says the start failed', async() => {
+    const error = {type: 'NETWORK_ERROR'};
+    const input = await forceStartParam('xyz', false, {blocked: Promise.reject(error)});
+
+    expect(input.startBot).not.toHaveBeenCalled();
+    expect(input.startParam).toBeUndefined();
+    expect(toastError).toHaveBeenCalledWith(error, expect.any(String));
+  });
+
+  test('leaves the parameter to the START an empty chat shows when the bot\'s profile does not come', async() => {
+    const input = await forceStartParam('xyz', true, {startAtOnce: true, blocked: Promise.reject({type: 'NETWORK_ERROR'})});
+
+    expect(input.startBot).not.toHaveBeenCalled();
+    expect(input.startParam).toBe('xyz');
+    expect(input.center).toHaveBeenCalled();
+  });
+
+  test('asks nothing of the profile without a parameter from a link', async() => {
+    const input = await forceStartParam(BOT_START_PARAM, true);
+
+    expect(input.isUserBlocked).not.toHaveBeenCalled();
   });
 
   test('never sends /start for the START marker, even in the open chat', async() => {

@@ -36,14 +36,11 @@ export type SlideshowProps<T> = {
 };
 
 const TRANSLATE_TEMPLATE = 'translate({x}, 0)';
-// a press that moves less than this is a click (the item opens, a side pages) rather than a drag
 const DRAG_DEAD_ZONE = 6;
-// a drag pages once it went this part of the width, or was flicked faster than this (px/ms)
 const PAGE_DISTANCE = .2;
 const PAGE_VELOCITY = .4;
 const VELOCITY_WINDOW = 100;
 
-/** Whether a press is on a slideshow that pages: it takes horizontal swipes and clicks itself */
 export function isPagingSlideshowTarget(target: EventTarget) {
   const slideshow = findUpClassName(target, styles.Slideshow);
   return !!slideshow && !slideshow.classList.contains(styles.IsSingle);
@@ -65,9 +62,7 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
 
   const selectIndex = (value: number) => {
     const nextIndex = clampIndex(value);
-    // * the key first: setting the index runs the effect that keeps the selected item across edits of
-    // * the items at once, and with the key of the item left it put the index back - every page went to
-    // * the one picked the time before
+    // Set the key before the index. The selection effect would otherwise restore the previous item as soon as the index changes.
     if(props.items.length) {
       selectedKey = getItemKey(props.items[nextIndex]);
       hasSelectedKey = true;
@@ -85,10 +80,6 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
     itemsContainer.style.transform = TRANSLATE_TEMPLATE.replace('{x}', value);
   };
 
-  // * A drag moves the items with the pointer - or the fingers on a trackpad - by one item at most, and
-  // * pages when it went far enough or was flicked; otherwise the item it started on comes back.
-  // * The items page in the direction of the text around them (a page's or a message's own): `offset`
-  // * runs along the line, positive toward the previous item, and `reflect` makes it physical
   let width = 0, startIndex = 0, offset = 0, dragging = false, reflect = 1;
   let samples: {time: number, offset: number}[] = [];
 
@@ -139,8 +130,6 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
         if(samples.length > 20) samples.shift();
 
         if(!dragging) {
-          // * the first to take the press keeps it: a peek shown on an item holds the items still until
-          // * the release, and a drag cancels the peek its press would have shown
           if(Math.abs(xDiff) < DRAG_DEAD_ZONE || isMediaPeekShownIn(container)) return;
           cancelMediaPeekIn(container);
           dragging = true;
@@ -162,9 +151,9 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
         setNoTransition(false);
         fastRaf(() => {
           const newIndex = clampIndex(startIndex + direction);
-          if(newIndex === index()) applyIndex(newIndex); // * back to where it started
+          if(newIndex === index()) applyIndex(newIndex);
           else setActiveIndex(newIndex);
-          setIsSwiping(false); // * after the click that ends a drag: that one is the drag's (handleClick)
+          setIsSwiping(false);
         });
       }
     });
@@ -210,12 +199,10 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
   const handleClick = (e: MouseEvent) => {
     if(isSwiping()) return;
 
-    // Check if clicked buttons
     const target = e.target as HTMLElement;
     if(findUpClassName(target, styles.Arrow)) return;
 
     const rect = container.getBoundingClientRect();
-    // * from the inline start: the previous item is on the right in RTL
     const x = isElementRTL(container) ? rect.right - e.clientX : e.clientX - rect.left;
     const isStart = x < (rect.width / 3);
     const isEnd = x > (rect.width * 2 / 3);
@@ -266,8 +253,6 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
         class={styles.Items}
       >
         <For each={props.items}>{(item, i) => {
-          // The items off to the sides are kept mounted for the paging, out of view: no part of
-          // what is read out, and no stops for Tab with the keyboard layer.
           const away = () => i() !== index();
           let element: HTMLDivElement;
           if(Modes.a11y) createEffect(() => {

@@ -7,7 +7,7 @@
   width: 100%;
   position: relative;
   cursor: pointer;
-  user-select: none; // a drag pages, it does not select
+  user-select: none;
   background-color: var(--surface-color);
   z-index: 1;
   overflow: hidden;
@@ -16,12 +16,6 @@
     transition: aspect-ratio var(--transition-standard-in);
   }
 
-  /* &:before, &:after {
-    position: absolute;
-    content: " ";
-    height: 100%;
-    width:
-  } */
   @include hover-global() {
     .Arrow {
       opacity: 0.2;
@@ -58,7 +52,6 @@
   transition: transform .2s ease-in-out;
   position: absolute;
   inset: 0;
-  // will-change: transform;
 
   .NoTransition & {
     transition: none !important;
@@ -138,12 +131,6 @@
     color: #fff;
     inset-inline-start: .625rem;
   }
-
-  /* .Slideshow:not(.IsSwiping) & {
-    @include hover() {
-      opacity: 1;
-    }
-  } */
 
   &Next {
     inset-inline: auto 0;

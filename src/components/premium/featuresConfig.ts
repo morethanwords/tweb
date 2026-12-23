@@ -189,10 +189,6 @@ const folderTags: PremiumPromoFeature = {
   videoPosition: 'top'
 };
 
-/**
- * Telegram Business — the promo shown from Settings, ordered by the app config's
- * `business_promo_order` (see {@link BUSINESS_FEATURES_FALLBACK_ORDER}).
- */
 export const BUSINESS_FEATURES: {[type in PremiumPromoFeatureType]?: PremiumPromoFeature} = {
   greeting_message: {
     feature: 'greeting_message',
@@ -253,7 +249,6 @@ export const BUSINESS_FEATURES: {[type in PremiumPromoFeatureType]?: PremiumProm
   folder_tags: folderTags
 };
 
-/** What the other clients fall back to when the app config carries no order. */
 export const BUSINESS_FEATURES_FALLBACK_ORDER: PremiumPromoFeatureType[] = [
   'greeting_message',
   'away_message',
@@ -350,8 +345,6 @@ export const PREMIUM_FEATURES: {[type in PremiumPromoFeatureType]?: PremiumPromo
     icon: 'premium_noads_filled',
     titleLangKey: 'Premium.Boarding.NoAds.Title',
     subtitleLangKey: 'Premium.Boarding.NoAds.Info'
-    // actionTitleLangKey: 'Premium.Boarding.NoAds.Action',
-    // actionIcon: 'premium_badge'
   },
   infinite_reactions: {
     feature: 'infinite_reactions',
@@ -359,7 +352,6 @@ export const PREMIUM_FEATURES: {[type in PremiumPromoFeatureType]?: PremiumPromo
     titleLangKey: 'Premium.Boarding.ReactionsNew.Title',
     subtitleLangKey: 'Premium.Boarding.ReactionsNew.Info',
     videoPosition: 'top'
-    // actionIcon: 'premium_unlock'
   },
   animated_userpics: {
     feature: 'animated_userpics',
@@ -373,7 +365,6 @@ export const PREMIUM_FEATURES: {[type in PremiumPromoFeatureType]?: PremiumPromo
     icon: 'premium_stickers_filled',
     titleLangKey: 'Premium.Boarding.Stickers.Title',
     subtitleLangKey: 'Premium.Boarding.Stickers.Info',
-    // actionIcon: 'premium_unlock',
     type: 'premium-stickers'
   },
   last_seen: {

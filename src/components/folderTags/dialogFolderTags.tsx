@@ -14,38 +14,24 @@ import {
   useFolderTagsShown
 } from '@stores/folderTags';
 
-/** The row's height in a chat list when its folder tags make it a line taller - see `.has-folder-tags` */
+// Match `.has-folder-tags` in `_chatlist.scss` so the virtual list reserves the height CSS gives a tagged row.
 export const DIALOG_WITH_FOLDER_TAGS_HEIGHT = 82;
 
-/**
- * Where the tags line starts and ends in a row of the chat list: the avatar's lane on the start,
- * the row's padding on the end (`.chatlist-chat.row-with-padding`, `.row-big`)
- */
+// Match the avatar lane and end padding in `_chatlist.scss` so tag fitting uses the rendered row width.
 const DIALOG_FOLDER_TAGS_INSET = 72 + 12;
 
 const NOTHING_FITTED: ReturnType<typeof fitFolderTags> = {visible: 0, more: 0};
 
-/** What a folder's chat list hands its rows for their tags */
 export type DialogFolderTagsContext = {
-  /** the folder the list shows - its own tag is left out, the tab says it already */
   filterId: number,
-  /** how wide a row of the list is */
   width: Accessor<number>
 };
 
 export type DialogFolderTags = {
-  /** what the row knows of its chat: the folders it is in are read off the dialog's indexes */
   setDialog: (dialog: AnyDialog | MonoforumDialog) => void,
-  /** whether the row shows tags, and is a line taller for it */
   hasTags: Accessor<boolean>
 };
 
-/**
- * Gives a row of a folder's chat list its line of folder tags, under the message, the way the
- * other clients put it: one tag for every other folder with a colour the chat is in, as many as the
- * row has room for and a "+N" for the rest. A row with tags is a line taller (`hasTags`) - the list
- * lays it out at `DIALOG_WITH_FOLDER_TAGS_HEIGHT` instead of its usual height.
- */
 export default function attachDialogFolderTags({
   listEl,
   after,
@@ -76,9 +62,7 @@ export default function attachDialogFolderTags({
 
     const hasTags = createMemo(() => !!tags().length);
 
-    // * every row of the list hears of its width changing, the whole list of them on every frame of a
-    // * resize: a row with no tags - most are - does not follow the width at all, and one whose tags
-    // * fit as they did tells nothing under it to run again
+    // every row hears of a width change on every frame of a resize: a row with no tags, or whose tags still fit, runs nothing
     const fitted = createMemo<ReturnType<typeof fitFolderTags>>(() => {
       const _tags = tags();
       if(!_tags.length) {
@@ -93,7 +77,6 @@ export default function attachDialogFolderTags({
 
     const visibleTags = createMemo(() => tags().slice(0, fitted().visible));
 
-    // * the line is put in the row the first time it has a tag, and stays: most rows never get one
     let container: HTMLElement;
     const mountContainer = () => {
       container = document.createElement('div');

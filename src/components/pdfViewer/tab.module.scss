@@ -1,0 +1,49 @@
+@use "../../scss/mixins" as *;
+
+.PdfTab {
+  position: fixed;
+  inset: 0;
+  // all of the display's safe area, or a page fitted to the width would go under a cutout (the app's own gutters keep 16px of it at most)
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  display: flex;
+  flex-direction: column;
+  background-color: var(--background-color);
+  color: var(--primary-text-color);
+}
+
+.Header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  min-height: 3.5rem;
+  padding-inline: .5rem;
+  background-color: var(--surface-color);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.Title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  margin-inline-start: .5rem;
+  font-size: var(--font-size-16);
+  font-weight: var(--font-weight-bold);
+  @include text-overflow();
+}
+
+.Body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.Center {
+  margin: auto;
+  padding: 1rem;
+  max-width: 26rem;
+  text-align: center;
+  color: var(--secondary-text-color);
+}

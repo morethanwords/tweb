@@ -6,7 +6,6 @@ import commonStateStorage from '@lib/commonStateStorage';
 import rootScope from '@lib/rootScope';
 import type {LangPackDifference} from '@layer';
 
-// * a stored pack as the client keeps it: the server's strings, and the English ones it lacks marked local
 function storedPack(langCode: string, rtl?: boolean): LangPackDifference {
   return {
     _: 'langPackDifference',
@@ -23,7 +22,6 @@ function storedPack(langCode: string, rtl?: boolean): LangPackDifference {
 }
 
 async function applyStoredPack(langCode: string, rtl?: boolean) {
-  // * the language change goes to the workers, which a test has none of
   vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
   vi.spyOn(commonStateStorage, 'get').mockResolvedValueOnce(storedPack(langCode, rtl) as any);
   await I18n.getCacheLangPackAndApply();
@@ -90,7 +88,6 @@ describe('language direction', () => {
   });
 
   test('a pack goes by the server\'s word on its language, by its code where there is none', async() => {
-    // * a custom pack of a right-to-left language under a code of its own
     await applyStoredPack('persian-beta', true);
     expect(root.dir).toBe('rtl');
     expect(I18n.getIsRTL()).toBe(true);
@@ -98,11 +95,9 @@ describe('language direction', () => {
     await applyStoredPack('ar', false);
     expect(root.dir).toBe('ltr');
 
-    // * stored before the server's word was kept
     await applyStoredPack('fa');
     expect(root.dir).toBe('rtl');
 
-    // * a forced direction lifted goes back to the language's own
     await applyStoredPack('persian-beta', true);
     I18n.forceRTL(false);
     expect(root.dir).toBe('ltr');
@@ -122,18 +117,15 @@ describe('language direction', () => {
     expect(isolateOf(untranslated).textContent).toBe('OK.');
     expect(untranslated.hasAttribute('dir')).toBe(false);
     expect(isolateOf(translated)).toBeNull();
-    // * the space that joins it to what comes before stays out of the isolate, on that side
     expect(joined.firstChild.textContent).toBe(' ');
     expect(isolateOf(joined).textContent).toBe('(loading)');
     expect(joined.textContent).toBe(' (loading)');
 
-    // * an element handed in keeps the direction of its line, its text isolated inside it
     const own = document.createElement('div');
     I18n._i18n(own, 'OK');
     expect(own.hasAttribute('dir')).toBe(false);
     expect(isolateOf(own).textContent).toBe('OK.');
 
-    // * the same English in a left-to-right language is its own text: nothing to set apart
     await applyStoredPack('de');
     expect(isolateOf(untranslated)).toBeNull();
     expect(untranslated.textContent).toBe('OK.');
@@ -148,7 +140,6 @@ describe('language direction', () => {
     expect(getIconMirrorClass('arrow_prev')).toBe('icon-mirror');
     expect(getIconMirrorClass('check')).toBeUndefined();
 
-    // * decided by the stylesheet, not when the icon is made: the same in either direction
     I18n.applyDirection('ar');
     expect(Icon('send2').classList.contains('icon-mirror')).toBe(true);
     I18n.applyDirection('en');

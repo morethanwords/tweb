@@ -23,7 +23,6 @@ const ChatRequests: Component = () => {
   const {appImManager} = useHotReloadGuard();
   const chatId = tab.payload;
   const managers = tab.managers;
-  // * the whole queue, as the server counts it: the buttons that answer all of it are for more than one
   const [pendingCount, setPendingCount] = createSignal(0);
   const [hidingAll, setHidingAll] = createSignal(false);
 
@@ -62,7 +61,6 @@ const ChatRequests: Component = () => {
     });
 
     let changedLength = 0;
-    // * the tab lists every request, of every link, so it answers all of them: no `link` to narrow it to one
     const hideAll = async(approved: boolean) => {
       if(hidingAll()) {
         return;
@@ -90,18 +88,15 @@ const ChatRequests: Component = () => {
 
       changedLength += pendingCount();
       setPendingCount(0);
-      // * a row still being drawn is in the map before it is in the list, and a page on its way is dropped
       const peerIds = new Set([...importersMap.keys(), ...dialogElements.keys()]);
       reset();
       for(const peerId of peerIds) {
         selector.deletePeerId(peerId);
       }
       dialogElements.clear();
-      // * the queue as the server has it now, from its start: requests that came while it was answered stay
       selector.reload();
     };
 
-    // * a holder of its own: the section comes and goes with the count, the place it takes in the list stays
     const bulkSection = wrapSolidComponent(() => (
       <div>
         <Show when={pendingCount() > 1}>

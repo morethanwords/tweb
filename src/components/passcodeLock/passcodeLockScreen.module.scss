@@ -53,7 +53,6 @@
     color: hsl(from currentColor h s calc(l - 15));
   }
 
-  /* Increase the clickable area on mobile devices */
   :global(.is-mobile) &::before {
     content: '';
     position: absolute;

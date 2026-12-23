@@ -1,11 +1,6 @@
 @use "../../scss/mixins" as *;
 @use "./myQrCode/glass" as *;
 
-// The QR screen: the whole panel is the backdrop, with the white card on it. On a desktop it is a compact panel in the
-// middle of the window; on a phone it is the whole screen. It stands where a popup does, so that what it opens (the
-// fee's menu, the share picker, the Premium offer, a payment's confirmation) stands over it.
-
-// A change fades over 300 ms, and over 180 ms at the reduced level; off, it is at once
 @mixin fade($properties) {
   @include animation-level-global(1) {
     transition-property: $properties;
@@ -18,7 +13,6 @@
 }
 
 .popup {
-  // the popup fades in and out in 200 ms (`QrShareActivity`'s close)
   --popup-transition-time: .2s;
   --popup-width: 23.5rem;
   --popup-height: min(47rem, calc(100vh - 2rem));
@@ -37,10 +31,8 @@
 }
 
 .popupContainer {
-  // the same shadow as a menu has
   box-shadow: var(--menu-box-shadow);
 
-  // it opens where it stands, not rising as a popup does: the code builds itself in its place
   .popup & {
     transform: none;
   }
@@ -49,7 +41,6 @@
 .surface {
   --qr-foreground: #fff;
   --qr-control: rgba(255, 255, 255, .16);
-  // the button of the island whose panel is on show
   --qr-control-active: rgba(255, 255, 255, .3);
 
   position: relative;
@@ -58,11 +49,9 @@
   color: var(--qr-foreground);
   background-color: #000;
   isolation: isolate;
-  // a drag on the backdrop moves the pattern, not the page
   touch-action: none;
 }
 
-// The layers of the backdrop, the field and the code: a new one fades in over the old one (`layerStack`)
 .layer {
   position: absolute;
   inset: 0;
@@ -75,7 +64,6 @@
   opacity: 1;
 }
 
-// The backdrop's gradient layers, one over the other
 .backdrop {
   position: absolute;
   inset: 0;
@@ -83,7 +71,6 @@
   pointer-events: none;
 }
 
-// the light at the front of a new colour's wave: a soft band inside the circle, brightest at its edge
 .waveRing {
   position: absolute;
   z-index: 1;
@@ -100,14 +87,12 @@
   will-change: transform, opacity;
 }
 
-// What floats on the backdrop: a canvas for the emoji, or for a gift's models and symbols
 .field {
   --field-fade: 48px;
 
   position: absolute;
   inset: 0;
   pointer-events: none;
-  // the pattern fades out toward the surface's edges (`EDGE_BAND`; the exported picture does the same)
   mask-image:
     linear-gradient(to right, transparent, #000 var(--field-fade), #000 calc(100% - var(--field-fade)), transparent),
     linear-gradient(to bottom, transparent, #000 var(--field-fade), #000 calc(100% - var(--field-fade)), transparent);
@@ -129,7 +114,6 @@
   position: absolute;
   top: 0;
   direction: ltr;
-  // a panel opening moves the card up and shrinks it, about its top middle
   transform-origin: 50% 0;
 }
 
@@ -150,7 +134,6 @@
   position: absolute;
 }
 
-// a canvas takes its own size, not the one its insets give
 .qrCanvas {
   width: 100%;
   height: 100%;
@@ -162,7 +145,6 @@
   text-align: center;
   font-weight: var(--font-weight-bold);
   white-space: nowrap;
-  // the capitals of a username read as a line, whatever follows
   unicode-bidi: isolate;
 }
 
@@ -170,7 +152,6 @@
   overflow: hidden;
 }
 
-// The close button and the controls: round glass over the backdrop
 .close,
 .control {
   background-color: var(--qr-control);
@@ -193,7 +174,6 @@
   border-radius: 50%;
 }
 
-// Android's places: 40 px circles, the top ones 9 px in, the bottom ones centred 42 px in and 40 px up
 .copy {
   position: absolute;
   inset-block-start: .5625rem;
@@ -225,7 +205,6 @@
   }
 }
 
-// the control a link points at (`tg://settings/qr-code/share`) flashes in the glass's own colours
 .control:global(.is-settings-highlighted) {
   animation: control-flash 1.6s ease-in-out;
 }
@@ -242,7 +221,6 @@
   }
 }
 
-// a panel stands open: the side buttons step back, as the island grows on Android
 .controlAway {
   opacity: 0;
   scale: .6;
@@ -250,7 +228,6 @@
   pointer-events: none;
 }
 
-// The three buttons that open the panels, in the middle under everything: glass, as the other controls
 .island {
   position: absolute;
   inset-block-end: 1.25rem;
@@ -278,7 +255,6 @@
 
 }
 
-// it has grown into the sheet: at the full level it fades as the sheet starts growing over it, the script's fade
 .islandAway {
   visibility: hidden;
 
@@ -287,9 +263,6 @@
   }
 }
 
-// The chosen emoji (`EmojiPickOverlay`): a glass island at the bottom of their panel, over the keyboard, as wide as they
-// are. Nothing of the keyboard shows through it: Android cuts the keyboard out under it, here it is the sheet's own
-// colour, lit as the island's glass is.
 .chosenStrip {
   position: absolute;
   inset-block-end: 1.1667rem;
@@ -325,7 +298,6 @@
 }
 
 .chosenEmojiArt {
-  // `EmojiPickOverlay`: 26 px in a cell of 34
   --custom-emoji-size: 1.625rem;
 
   // the custom emoji's canvas covers this, not the strip: one that took the strip's size was made anew, blank, at each
@@ -339,7 +311,6 @@
   height: 1.625rem;
 }
 
-// Android's own pictures of the buttons
 @mixin qr-icon($name, $size) {
   > :global(.tgico) {
     width: $size;
@@ -361,17 +332,14 @@
 .iconEmoji { @include qr-icon('input_smile', 24.5px); }
 .iconGifts { @include qr-icon('menu_gift', 22px); }
 
-// The sheet the panels stand in, above the island. Closed it is not there for the eye, the mouse or the keyboard.
 .sheet {
-  // the app's scrollbar of every panel, in the card's colour: the theme's would vanish on the glass
   --scrollbar-color: color-mix(in srgb, var(--qr-foreground) 20%, transparent);
 
   position: absolute;
   display: flex;
   flex-direction: column;
-  border-radius: 1.76rem; // SHEET_RADIUS 28.17
+  border-radius: 1.76rem;
   overflow: hidden;
-  // what stands in it on layers of its own (the keyboard's) stays under the island of chosen emoji
   isolation: isolate;
   // one flat colour per backdrop, as Android's: the blur would be paid on every frame of the field beneath
   background: linear-gradient(var(--qr-control), var(--qr-control)), var(--qr-mid);
@@ -379,12 +347,10 @@
   opacity: 0;
   pointer-events: none;
 
-  // its height follows the gifts it holds (one row for a few), easing as on Android
   @include animation-level-global(1) {
     transition: opacity .2s ease, visibility 0s .2s, height .2s ease;
   }
 
-  // the island grows into it (a clip from the script), and it stays while it shrinks back (`.sheetClosing`)
   @include animation-level-global(2) {
     opacity: 1;
     transition: height .2s ease;
@@ -422,7 +388,6 @@
   }
 }
 
-// Colours: six to a row, three rows and a peek of the next
 .swatches {
   --swatch-gap: .75rem;
 
@@ -440,10 +405,8 @@
   border-radius: 50%;
   padding: 0;
   cursor: pointer;
-  // a hairline keeps a light swatch visible over the glass
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12);
 
-  // the ring of the chosen one, inset
   &::after {
     content: "";
     position: absolute;
@@ -468,11 +431,7 @@
   }
 }
 
-// Emoji: the emoji tab fills the sheet
-// `QrEmojiPanel`: its titles (15 px, 44 px high) and its grid; the tabs over it are the dropdown's own
 .emojiHost {
-  // the tab's glyphs and labels read on the glass in the card's colour, not in the app's grey; so do a hovered cell, a
-  // loading one and the line under the tabs once the emoji scroll under them
   --primary-text-color: var(--qr-foreground);
   --secondary-text-color: var(--qr-foreground);
   --light-secondary-text-color: color-mix(in srgb, var(--qr-foreground) 10%, transparent);
@@ -485,7 +444,6 @@
   display: flex;
   flex-direction: column;
 
-  // the tab's scroller stands absolutely in its content: the content takes what the menu leaves
   > :global(.emoticons-container) {
     flex: 1 1 auto;
     min-height: 0;
@@ -506,27 +464,21 @@
       height: 100%;
     }
 
-    // the last row scrolls out from under the island of chosen emoji
     :global(.emoticons-categories-container) {
       padding-block-end: 4.25rem;
     }
   }
 
-  // `QrEmojiPanel`: the emoji as far apart down as across, the row in the middle (`EMOJI_GAP`, which the tab reckons
-  // its rows' height with)
   :global(.super-emojis) {
     justify-content: center;
     gap: .375rem;
   }
 
-  // `EmojiPickOverlay`: a picked cell is lit 18% (white, or dark on a light backdrop) and its glyph shrinks to 0.9; a
-  // badge at its top end counts it
   :global(.super-emoji.active) {
     position: relative;
     border-radius: .625rem;
     background-color: color-mix(in srgb, var(--qr-foreground) 18%, transparent);
 
-    // hovered, it stays lit, a little more
     @include hover-global(color-mix(in srgb, var(--qr-foreground) 26%, transparent), background-color);
 
     > * {
@@ -541,7 +493,6 @@
   :global(.super-emoji[data-pick])::after {
     content: attr(data-pick);
     position: absolute;
-    // over the emoji, which the tab draws over its cells
     z-index: 2;
     top: .09375rem;
     inset-inline-end: .09375rem;
@@ -567,13 +518,10 @@
     }
   }
 
-  // the dropdown's own menu, as it is everywhere: only its glyphs are white on the glass, as the adaptive emoji beside
-  // them, and the tab on show and a hovered one too (`--primary-text-color-rgb`)
   :global(.emoticons-menu .menu-horizontal-div-item) {
     color: #fff;
   }
 
-  // the spinner of the packs on their way, white as the tabs, not in the app's blue
   :global(.preloader .preloader-path) {
     stroke: #fff;
   }
@@ -590,7 +538,6 @@
   }
 }
 
-// Gifts: three to a row, a row a third of the sheet high (the script sets both: one or two at the end share the row)
 .giftsScroll {
   padding: .5rem;
 }
@@ -600,7 +547,6 @@
   gap: .5rem;
 }
 
-// `QrShareView`'s tile: the gift's backdrop washed 7% lighter, a hairline rim, and a white ring for the chosen one
 .giftTile {
   position: relative;
   display: flex;
@@ -660,7 +606,6 @@
   --stargift-backdrop-offset-y: -30px;
 }
 
-// the model, 82% of the tile's height, a little smaller when chosen
 .giftSticker {
   position: relative;
   height: 82%;
@@ -684,7 +629,6 @@
   opacity: .7;
 }
 
-// "No gifts yet": the dog, the title, a line and, on the own code, the way to the gift store
 .giftsEmpty {
   display: flex;
   flex-direction: column;
@@ -692,7 +636,6 @@
   justify-content: center;
   padding-inline: 1rem;
   text-align: center;
-  // white on a dark backdrop as on Android, and dark on a light one, as the rest of the screen
   color: var(--qr-foreground);
 }
 
@@ -730,8 +673,6 @@
   opacity: .75;
 }
 
-// a solid pill in the foreground's colour (white on a dark backdrop); its label in the code's ink on white, and white on
-// the dark pill of a light backdrop, so it reads (Android cuts it out of the pill)
 .giftsBrowse {
   margin-block-start: 1.25rem;
   height: 2.25rem;

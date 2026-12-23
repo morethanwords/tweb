@@ -1,6 +1,5 @@
 import type {MessageMedia, Peer, StarGift, StarsAmount, StarsTransaction, StarsTransactionPeer} from '@layer';
 
-/** Shared synthetic ledger cases for the popup sandbox, classifier and browser regression tests. */
 export function createTransactionFixtures(options: {
   peer?: Peer,
   affiliate?: Peer,

@@ -23,10 +23,6 @@ type AppGroupStickersTabType = typeof AppGroupStickersTab;
 const SEARCH_DEBOUNCE = 300;
 const STICKERS_BOT_USERNAME = 'stickers';
 
-/**
- * Accepts what a user is likely to paste: a full `t.me/addstickers/name` link,
- * a bare short name or a `@name`.
- */
 export function extractStickerSetShortName(value: string) {
   const trimmed = value.trim();
   const match = /(?:^|\/)(?:addstickers|addemoji)\/([a-zA-Z0-9_]+)/.exec(trimmed);
@@ -124,7 +120,6 @@ function GroupStickersForm(props: {data: GroupStickersData}) {
     }, SEARCH_DEBOUNCE);
   }, {defer: true}));
 
-  // another admin (or another session) may replace the pack while the tab is open
   subscribeOn(rootScope)('chat_full_update', async(updatedChatId) => {
     if(updatedChatId !== chatId) return;
 
@@ -135,8 +130,6 @@ function GroupStickersForm(props: {data: GroupStickersData}) {
     }
   });
 
-  // the level is what gates applying a pack, and boosting the group raises it from under
-  // the open tab — the gate has to follow it rather than the level the tab opened on
   subscribeOn(rootScope)('chat_update', async(updatedChatId) => {
     if(updatedChatId !== chatId) return;
 
@@ -144,7 +137,6 @@ function GroupStickersForm(props: {data: GroupStickersData}) {
   });
 
   const isSearching = () => searching() || searchFinished();
-  // the row under the search field doubles as the currently set pack when nothing is being searched
   const displayedSet = () => isSearching() ? foundSet() : currentSet();
   const isCurrent = (set: StickerSet.stickerSet) => currentSet()?.id === set.id;
 
@@ -206,7 +198,6 @@ function GroupStickersForm(props: {data: GroupStickersData}) {
       return;
     }
 
-    // keep whatever the user typed when it already points at this set, so applying doesn't re-search
     if(extractStickerSetShortName(query()) !== set?.short_name) {
       setQuery(set?.short_name || '');
     }
@@ -266,7 +257,6 @@ function GroupStickersForm(props: {data: GroupStickersData}) {
         <Show when={searching()}>
           <SearchLoading aria-label={I18n.format('Loading', true)} />
         </Show>
-        {/* keyed: the row renders its thumb once, so a different set needs a new row */}
         <Show when={displayedSet()} keyed>
           {(set) => (
             <StickerSetRow

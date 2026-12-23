@@ -2,16 +2,7 @@ import constraintSupported, {MyMediaTrackSupportedConstraints} from '@environmen
 import {shouldUseBrowserNoiseSuppression} from '@lib/calls/noiseSuppression/noiseSuppression';
 import {appSettings} from '@stores/appSettings';
 
-// `deviceId` opt-in: callers pass the persisted choice from
-// `appSettings.callDevices.microphoneId`; the helper falls back to the store
-// directly so older call sites that built the constraints without explicit
-// args keep using the saved device. Empty string ⇒ no constraint ⇒ OS default.
-//
-// `noiseSuppression` follows the "Noise suppression" switch of the call
-// settings, and is off when RNNoise does the job instead (getCallStream); the
-// other audio-DSP constraints (echo cancellation, auto gain) stay always-on
-// because they have no user-facing switch yet and disabling either makes a
-// call dramatically worse for the remote side.
+// Echo cancellation and auto gain stay always-on: no switch exists, and disabling either wrecks the call for the remote side.
 export default function getAudioConstraints(deviceId?: string): MediaTrackConstraints {
   const constraints: MediaTrackConstraints = {
     channelCount: 2

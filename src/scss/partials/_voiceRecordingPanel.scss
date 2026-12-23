@@ -56,9 +56,6 @@
     justify-content: center;
   }
 
-  // Tinted pill that visually groups the recording indicator / play button with
-  // the waveform and the timer — gives the input a clear "recording chip"
-  // affordance.
   &-pill {
     flex: 1 1 auto;
     min-width: 0;
@@ -72,8 +69,6 @@
     padding-inline-end: .75rem;
   }
 
-  // Slot that holds either the recording dot or the play button. No styling
-  // of its own — the children dictate their own look.
   &-lead {
     flex: 0 0 auto;
     position: relative;
@@ -82,14 +77,12 @@
     justify-content: center;
   }
 
-  // Original recording indicator — small red blink dot, not touched by the
-  // pill restyle.
   &-dot {
     width: 10px;
     height: 10px;
     background-color: var(--danger-color);
     border-radius: 50%;
-    margin-inline: .4375rem; // * to match the button size
+    margin-inline: .4375rem;
   }
 
   &-play {
@@ -104,9 +97,6 @@
     font-size: 1rem !important;
     padding: 0;
 
-    // Match .btn-primary's hover: smooth swap to the darker shade of primary
-    // (the default .btn-icon hover overlays a light-gray bg which clashes
-    // with our primary fill).
     @include hover() {
       background-color: var(--dark-primary-color);
     }
@@ -169,18 +159,16 @@
       transition: opacity .15s ease, visibility 0s linear 0s;
     }
 
-    // * only while recording: the panel stays in every chat's input, hidden, and an endless
-    // * animation in it - not painted, so not on the compositor - kept the page making a frame
-    // * every 16 ms for as long as a chat was open
+    // only while recording: the panel stays hidden in every chat's input, and an endless animation in it (not painted, so not on
+    // the compositor) kept the page making a frame every 16 ms
     &-dot {
       @include animation-level(2) {
         animation: recordBlink 1.25s infinite;
       }
     }
 
-    // The chat input adds .is-locked while recording (originally to block
-    // the message field), which dims every .btn-icon and disables pointer
-    // events on the whole row. Force the panel's buttons back to interactive.
+    // The chat input adds .is-locked while recording, which dims every .btn-icon and disables pointer events on the row: force the
+    // panel's buttons back to interactive.
     &-cancel,
     &-play,
     &-pause-toggle {

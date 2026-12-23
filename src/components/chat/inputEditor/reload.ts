@@ -38,6 +38,17 @@ export function createChatInputEditorReloadScheduler(input: HTMLElement, isCompo
   };
 }
 
+const carriedRevisions = new WeakMap<ChatInputEditor, number>();
+
+/**
+ * A count of the changes of a field's document across the editors that hold it in turn: an editor put in another's
+ * place (`reloadChatInputEditor`, one of another schema) takes the document as it is, which writes nothing, and the
+ * count goes on in it. An editor's own count (`captureSelection().revision`) starts anew
+ */
+export function getFieldDocumentRevision(editor: ChatInputEditor) {
+  return (carriedRevisions.get(editor) ?? 0) + editor.captureSelection().revision;
+}
+
 export default function reloadChatInputEditor(
   editor: ChatInputEditor,
   create: CreateChatInputEditor,
@@ -45,9 +56,12 @@ export default function reloadChatInputEditor(
   snapshot = editor.snapshot()
 ) {
   const release = retainRichMediaPreviewDocument(snapshot.doc);
+  const revision = getFieldDocumentRevision(editor);
   try {
     editor.destroy();
-    return create(editor.input, options, snapshot);
+    const next = create(editor.input, options, snapshot);
+    carriedRevisions.set(next, revision - next.captureSelection().revision);
+    return next;
   } finally {
     release();
   }

@@ -5,10 +5,6 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import {logger, LogTypes} from '@lib/logger';
 
-// A read sent to the server while another is on its way is sent once that one is answered — for the same
-// chat it was made in, a channel's direct messages thread included. A read the server did not take is
-// asked for again by the next read of it, instead of being taken for sent.
-
 type Call = {method: string, params: any, deferred: CancellablePromise<any>};
 
 function setup(channel: boolean) {
@@ -53,7 +49,6 @@ describe('reading a chat\'s history', () => {
     void manager.readHistory({peerId, maxId: mid(100), monoforumThreadId});
     expect(calls.map(({method}) => method)).toEqual(['messages.readSavedHistory']);
 
-    // * read further while the first is on its way: applied here, sent once it is answered
     histories[`${peerId}_${monoforumThreadId}`].readMaxId = mid(120);
     calls[0].deferred.resolve(undefined);
     await pause(0);
@@ -70,7 +65,6 @@ describe('reading a chat\'s history', () => {
     void manager.readHistory({peerId, maxId: 150, force: true});
     expect(calls.map(({method}) => method)).toEqual(['messages.readHistory']);
 
-    // * where the second one's local apply leaves the chat
     histories[`${peerId}_undefined`].readMaxId = 150;
     calls[0].deferred.resolve({pts: 0, pts_count: 0});
     await pause(0);

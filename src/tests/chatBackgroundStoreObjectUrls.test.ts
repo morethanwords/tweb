@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   addSharedObjectURLUpdateListener: vi.fn(),
   createSharedObjectURL: vi.fn(),
   getFile: vi.fn(),
+  minimalBlockingIterateResponses: vi.fn(),
   pinObjectURL: vi.fn(() => vi.fn()),
   releaseSharedObjectURL: vi.fn(),
   save: vi.fn(),
@@ -25,12 +26,15 @@ vi.mock('@lib/accounts/getCurrentAccount', () => ({
 
 vi.mock('@lib/files/cacheStorage', () => ({
   default: class {
+    constructor(public dbName: string) {}
     public getFile = mocks.getFile;
+    public minimalBlockingIterateResponses = mocks.minimalBlockingIterateResponses;
     public save = mocks.save;
   }
 }));
 
 import ChatBackgroundStore from '@lib/chatBackgroundStore';
+import {setAppSettingsSilent} from '@stores/appSettings';
 
 function makeOwner(slug: string) {
   return `background:${JSON.stringify([2, `backgrounds/${slug}`])}`;
@@ -70,7 +74,6 @@ describe('ChatBackgroundStore object URL ownership', () => {
 
     await expect(promise).resolves.toBe(url);
     expect(mocks.releaseSharedObjectURL).not.toHaveBeenCalled();
-    // * the resolved URL was re-cached despite the concurrent delete
     expect(ChatBackgroundStore.getBackground({slug})).toBe(url);
 
     ChatBackgroundStore.deleteBackgroundUrlFromCache({slug});
@@ -121,6 +124,66 @@ describe('ChatBackgroundStore object URL ownership', () => {
     });
   });
 
+  describe('the cache the passcode does not cover', () => {
+    const usedCaches = (mock: typeof mocks.getFile) => (mock.mock.contexts as {dbName: string}[]).map((storage) => storage.dbName);
+
+    beforeEach(() => {
+      setAppSettingsSilent({
+        themes: [
+          {name: 'day', settings: [{wallpaper: {_: 'wallPaper', slug: 'of-day-theme'}}]},
+          {name: 'night', settings: {wallpaper: {_: 'wallPaper', slug: 'of-legacy-theme'}}}
+        ]
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      setAppSettingsSilent({themes: undefined});
+    });
+
+    it('keeps only the wallpapers of the app\'s themes', async() => {
+      const managers = {appThemesManager: {getWallPaperBySlug: vi.fn().mockResolvedValue({document: {}})}} as any;
+      const appDownloadManager = {downloadMediaURL: vi.fn().mockResolvedValue('blob:background/downloaded')} as any;
+      mocks.getFile.mockRejectedValue({type: 'NO_ENTRY_FOUND'});
+      mocks.save.mockResolvedValue('saved');
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+        blob: () => Promise.resolve(new Blob(['bytes'])),
+        clone: () => ({})
+      }));
+
+      const slugs = ['of-a-chat', 'of-day-theme', 'of-legacy-theme'];
+      for(const slug of slugs) {
+        await ChatBackgroundStore.getBackground({slug, canDownload: true, managers, appDownloadManager});
+      }
+
+      await vi.waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(slugs.length));
+      expect(usedCaches(mocks.getFile)).toEqual(['cachedChatBackgrounds', 'cachedBackgrounds', 'cachedBackgrounds']);
+      expect(usedCaches(mocks.save)).toEqual(['cachedChatBackgrounds', 'cachedBackgrounds', 'cachedBackgrounds']);
+
+      await ChatBackgroundStore.saveWallPaperToCache('just-picked', 'blob:background/picked');
+      expect(usedCaches(mocks.save).pop()).toBe('cachedBackgrounds');
+
+      slugs.forEach((slug) => ChatBackgroundStore.deleteBackgroundUrlFromCache({slug}));
+    });
+
+    it('loses what an earlier version kept in it of chats', async() => {
+      const cache = {delete: vi.fn().mockResolvedValue(true)};
+      const requests = ['of-a-chat', 'of-a-chat?blur', 'of-day-theme', 'of-day-theme?blur', 'of-legacy-theme'].map((name) => {
+        return {url: `https://web.telegram.org/backgrounds/${name}`};
+      });
+      mocks.minimalBlockingIterateResponses.mockImplementation(async(callback) => {
+        for(const request of requests) {
+          await callback({request, cache});
+        }
+      });
+
+      await ChatBackgroundStore.deleteWallPapersNotOfAppThemes();
+
+      expect(usedCaches(mocks.minimalBlockingIterateResponses)).toEqual(['cachedBackgrounds']);
+      expect(cache.delete.mock.calls.map(([request]) => request)).toEqual(requests.slice(0, 2));
+    });
+  });
+
   it('preloads wallpapers in parallel without materializing URLs', async() => {
     const downloadMediaVoid = vi.fn(() => new Promise<void>(() => {}));
     const wallPapers = [
@@ -148,5 +211,31 @@ describe('ChatBackgroundStore object URL ownership', () => {
 
     mocks.currentAccount = 2;
     expect(ChatBackgroundStore.getCachedWallPapers()).toBe(wallPapers);
+  });
+});
+
+describe('ChatBackgroundStore wallpaper downloads', () => {
+  // The download cache keys by document, so every wallpaper caller must request unpacking before a raw pattern can be cached.
+  const document = {_: 'document', id: '7', mime_type: 'application/x-tgwallpattern'};
+  const wallPaper = {_: 'wallPaper', id: '1', slug: 'pattern-slug', document, pFlags: {pattern: true}};
+
+  it('asks for the picture of a wallpaper it draws', async() => {
+    mocks.getFile.mockRejectedValue({type: 'NO_ENTRY_FOUND'});
+    mocks.save.mockResolvedValue(undefined);
+    const downloadMediaURL = vi.fn(async() => 'blob:pattern');
+    const managers = {appThemesManager: {getWallPaperBySlug: async() => wallPaper}};
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<svg/>'));
+
+    await ChatBackgroundStore.getBackground({slug: 'pattern-slug', canDownload: true, managers, appDownloadManager: {downloadMediaURL}} as any);
+    expect(downloadMediaURL).toHaveBeenCalledWith(expect.objectContaining({media: document, wallPaper: true}));
+    ChatBackgroundStore.deleteBackgroundUrlFromCache({slug: 'pattern-slug'});
+  });
+
+  it('asks for the pictures of the wallpapers it fetches ahead', async() => {
+    const downloadMediaVoid = vi.fn(async() => {});
+    const managers = {appThemesManager: {getWallPapers: async() => [wallPaper]}};
+
+    await ChatBackgroundStore.preloadWallPapers(managers as any, {downloadMediaVoid} as any);
+    expect(downloadMediaVoid).toHaveBeenCalledWith(expect.objectContaining({media: document, wallPaper: true}));
   });
 });

@@ -4,21 +4,9 @@ import type {WalletCall, WidgetContext, WidgetData, WidgetRequest, WidgetRequest
 import {viewerFromList, WIDGET_MESSAGE_KINDS, WidgetMessageKind} from 'widget-sandbox/shared/sdk-policy';
 import {getWidgetData} from '@lib/widgetSandbox/messageWidget';
 import {WIDGET_POLL_MIN_PERIOD} from '@appManagers/constants';
-
-/**
- * The widget sandbox's mock bot and server (after widget-sandbox's dev app, `apps/web/src/mock-bot.ts`): the state
- * each widget's message has, the bot that answers its requests and edits that state, the shared state a poll brings,
- * the server's flags for a kind of message, and the user's Gram Wallet (docs/sdk-v1.md §2.18): a request with
- * `{wallet: true}` gives the bot the wallet's card, and a wallet call ends as the panel says — confirmed (the bot gets a
- * made-up outcome and answers), declined or refused by the wallet. Nothing leaves the page.
- */
+import roundToHundredths from '@helpers/number/roundToHundredths';
 
 type State = {chatData: string | null, publicData: string | null};
-/**
- * A bot's work on a request: `result` for the widget; a state field that is there is its edit (null clears it);
- * `sharedData`, an edit of the shared state by widget_id, which only a poll brings; `repeat`, the same edit again
- * every `every` seconds until it has been made `times` times.
- */
 type Reply = {
   result?: string | null,
   chatData?: string | null,
@@ -26,30 +14,18 @@ type Reply = {
   sharedData?: string | null,
   repeat?: {every: number, times: number, edit: () => Reply}
 };
-/** What a conformance case's bot does on a request (its header's `bot`, as widget-sandbox's scripts/conformance/test-bot.ts does it). */
 type ConformanceAction = {
   result?: string,
   edit?: {chat_data?: string, public_data?: string},
   editShared?: {public_data: string},
   repeat?: {every: number, times: number}
 };
-/** The viewer's wallet card as the server attaches it to the bot's update (`wallet.card`): the address, the balance in nanotons. */
 type WalletCard = {address: string, balance: number};
-/**
- * `name`: the viewer's first name, as the bot gets it in `from`; `votes`: what the bot keeps of this message beyond its
- * state (the bot-demos poll's vote of each viewer: the state has only the counts); `wallet`: the viewer's wallet card,
- * with a request for the wallet and with every wallet call's outcome.
- */
 type BotContext = {viewer: number, name: string, state: State, votes: Map<number, number>, wallet?: WalletCard};
 type Bot = {
   title: string,
-  /** The state the bot sent the widget with. */
   initial: State,
   answer: (data: string, ctx: BotContext) => Reply,
-  /**
-   * The outcome of a wallet call the user confirmed: the transaction's message hash, or the domain the data was signed
-   * for. Without it the bot answers null.
-   */
   wallet?: (call: WalletCall, ctx: BotContext & {msgHash?: string, domain?: string}) => Reply
 };
 
@@ -62,13 +38,11 @@ const parse = (text: string | null, fallback: any) => {
 };
 
 const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
-/** Three in a row of one mark. */
 const winningLine = (board: string) => LINES.find(([a, b, c]) => board[a] !== '-' && board[a] === board[b] && board[a] === board[c]);
 const winner = (board: string) => {
   const line = winningLine(board);
   return line ? board[line[0]] : board.includes('-') ? null : 'draw';
 };
-/** The bot's move: win, block, the centre, a corner, anything. */
 function botMove(board: string) {
   for(const mark of ['o', 'x']) {
     for(const line of LINES) {
@@ -80,18 +54,13 @@ function botMove(board: string) {
   return [4, 0, 2, 6, 8, 1, 3, 5, 7].find((i) => board[i] === '-') ?? -1;
 }
 
-/** The viewer's mock Gram Wallet, 12.5 TON; its address in the user-friendly form (non-bounceable, mainnet). */
 const MOCK_WALLET: WalletCard = {address: '0:' + 'f00d'.repeat(16), balance: 12_500_000_000};
 const MOCK_WALLET_FRIENDLY = 'UQDwDfAN8A3wDfAN8A3wDfAN8A3wDfAN8A3wDfAN8A3wDZTR';
-/** The id of the bot that sent the widgets: the client signs for `bot<id>`. */
 const MOCK_BOT_ID = 1234567;
-/** Where the mock shop's transactions pay, and what it sells (nanotons). */
 const SHOP_ADDRESS = 'EQ' + 'shop'.repeat(11) + 'Sh';
 const SHOP_ITEMS = [['Coffee', '1500000000'], ['Croissant', '2000000000'], ['Day pass', '5000000000']];
-/** The bot-demos wallet test's answer: `part` as the result, merged into the chat state the bot keeps. */
 const gramReply = (state: State, part: object): Reply => ({result: JSON.stringify(part), chatData: JSON.stringify({...parse(state.chatData, {}), ...part})});
 
-/** The bots the interactive widgets name with `<meta name="tw-bot" content="…">` (widget-sandbox's corpus/interactive). */
 const BOTS: Record<string, Bot> = {
   echo: {
     title: 'echo: result = the request data',
@@ -144,7 +113,7 @@ const BOTS: Record<string, Bot> = {
     answer(data, {state}) {
       if(data === 'like') return {result: 'liked', chatData: JSON.stringify({likes: (parse(state.chatData, {}).likes ?? 0) + 1})};
       const price = 100 + 10 * Math.sin(Date.now() / 20000) + Math.random();
-      return {result: JSON.stringify({t: new Date().toISOString().slice(11, 19), p: Math.round(price * 100) / 100})};
+      return {result: JSON.stringify({t: new Date().toISOString().slice(11, 19), p: roundToHundredths(price)})};
     }
   },
   promo: {
@@ -165,7 +134,6 @@ const BOTS: Record<string, Bot> = {
       if(!item) return {result: JSON.stringify({err: 'unknown'})};
       if(!wallet) return {result: JSON.stringify({err: 'no wallet: ask with { wallet: true }'})};
       if(wallet.balance < +item[1]) return {result: JSON.stringify({err: 'not enough TON', balance: wallet.balance / 1e9})};
-      // a fresh order, priced now, valid 5 minutes: TON Connect's transaction as the widget passes it on
       const tx = {valid_until: Math.floor(Date.now() / 1000) + 300, messages: [{address: SHOP_ADDRESS, amount: item[1]}]};
       return {result: JSON.stringify({tx, from: wallet.address})};
     },
@@ -177,7 +145,6 @@ const BOTS: Record<string, Bot> = {
       return {result: JSON.stringify({paid: item, hash: msgHash.slice(0, 8), from: wallet.address.slice(0, 8)}), chatData: JSON.stringify({paid})};
     }
   },
-  // widget-sandbox's corpus/bot-demos (the protocol of each is in its README.md there)
   gram: {
     title: 'bot-demos wallet test: w:me / w:pay with {wallet: true}, w:text, signData → s, sendTransaction → t wait, w:st → ok; chatData {m, s, t}',
     initial: {chatData: null, publicData: null},
@@ -213,7 +180,6 @@ const BOTS: Record<string, Bot> = {
         if(order.st > 1 || order.st < 0) return {result: JSON.stringify({err: order.st < 0 ? 'Already cancelled' : 'Too late to cancel'})};
         order.st = -1;
       } else if(data === 'order:refresh') {
-        // each refresh moves the order one step on, and the courier gets closer
         if(order.st >= 0 && order.st < 3) {
           order.st++;
           order.eta = new Date(Date.now() + (3 - order.st) * 8 * 60e3).toTimeString().slice(0, 5);
@@ -341,24 +307,16 @@ const BOTS: Record<string, Bot> = {
   }
 };
 
-/** The bot-demos duel's second player in a sandbox of one. */
 const DUEL_BOB = 2002;
 
-/** How the bot answers: as itself, or with a client's failure. */
 export const MOCK_BOT_MODES = ['bot', 'TIMEOUT', 'RATE_LIMITED', 'FAILED'] as const;
 export type MockBotMode = (typeof MOCK_BOT_MODES)[number];
-/**
- * The user's Gram Wallet: none (`TelegramWidget.wallet` is null), or one whose window the user confirms, declines
- * (`REJECTED`), or that refuses what it is asked (`BAD_REQUEST`).
- */
 export const MOCK_WALLET_MODES = ['none', 'confirm', 'REJECTED', 'BAD_REQUEST'] as const;
 export type MockWalletMode = (typeof MOCK_WALLET_MODES)[number];
 export const MOCK_MESSAGE_KINDS = Object.keys(WIDGET_MESSAGE_KINDS) as WidgetMessageKind[];
-/** How long the bot takes to answer. */
 const ANSWER_DELAY = 300;
 const VIEWER = '1001,Ann,Lee,ann_lee';
 
-/** `kind`: a request that asked for the wallet, or a wallet call. */
 export type MockBotRequest = {at: string, widget: string, data: string, kind?: 'wallet' | WalletCall['method'], outcome?: string};
 
 const bot = createRoot(() => {
@@ -378,10 +336,6 @@ export const {
   requests: mockBotRequests
 } = bot;
 
-/**
- * The bot named by the widget's `<meta name="tw-bot">`, `echo` otherwise. A conformance case says in its header how
- * it is sent (`message`: the state it starts with) and what the bot answers to each request (`bot`): that bot.
- */
 function botOf(html: string): Bot {
   const header = /<!-- conformance (\{.*?\}) -->/.exec(html);
   const conformance = header && parse(header[1], undefined);
@@ -420,20 +374,13 @@ function botOf(html: string): Bot {
   return BOTS[match && BOTS[match[1]] ? match[1] : 'echo'];
 }
 
-/** The server's flags for a kind of message (the selected one), the chat's kind, the viewer, and whether they have the wallet. */
 export function mockWidgetContext(kind = mockMessageKind(), wallet = mockWalletMode() !== 'none'): WidgetContext {
   const context = WIDGET_MESSAGE_KINDS[kind];
   return {...context, viewer: viewerFromList(VIEWER), ...(wallet && {wallet: true})};
 }
 
-/**
- * The shared state of a widget_id as the server keeps it, one for every message showing the widget (the page's sandbox
- * and one over it show the same fixtures), while any of them is there; and those messages' widgets, which a poll through
- * any one of them brings a new value to (as appWidgetsManager.pollWidgetPublicData does every message of the widget).
- */
 const sharedStates = new Map<string, {publicData: string | null, widgets: Set<() => void>}>();
 
-/** What the sandbox hands one widget: its state, its requests, a shared widget's polls (through publicData.ts). */
 export function createMockWidget(widget: string, html: string) {
   const {title, initial, answer, wallet} = botOf(html);
   const widgetId = 'sandbox:' + widget;
@@ -445,13 +392,11 @@ export function createMockWidget(widget: string, html: string) {
     shared = {publicData: initial.publicData, widgets: new Set()};
     if(isShared) sharedStates.set(widgetId, shared);
   }
-  /** The message's own state as the server has it (its shared state is the widget_id's), and what the running widget has. */
   let chatData = initial.chatData;
   const server = (): State => ({chatData, publicData: shared.publicData});
   const votes = new Map<number, number>();
   const [data, setData] = createSignal<WidgetData>(server());
 
-  // a poll's new value
   const deliver = () => {
     if(shared.publicData !== data().publicData) setData({chatData: data().chatData, publicData: shared.publicData});
   };
@@ -464,12 +409,10 @@ export function createMockWidget(widget: string, html: string) {
 
   const log = (record: MockBotRequest) => bot.setRequests((list) => [record, ...list].slice(0, 50));
 
-  /** The bot's `editWidgetData` of a shared widget: only a poll brings it to the widgets. */
   const editShared = (publicData: string | null) => {
     shared.publicData = publicData;
   };
 
-  /** The bot's edits of the message's state, which reach its widget at once, and of the shared state. */
   const applyEdit = (reply: Reply) => {
     if('sharedData' in reply) editShared(reply.sharedData || null);
     if(!('chatData' in reply || 'publicData' in reply)) return;
@@ -480,10 +423,6 @@ export function createMockWidget(widget: string, html: string) {
 
   const context = (withWallet?: boolean): BotContext => ({viewer: 1001, name: VIEWER.split(',')[1], state: server(), votes, ...(withWallet && {wallet: MOCK_WALLET})});
 
-  /**
-   * A query to the bot: after the delay it fails with `failure`, or the bot does `work` — it edits the state first (the
-   * server's update reaches the widget), then answers with the result only.
-   */
   const ask = (record: MockBotRequest, failure: string | undefined, work: () => Reply) => new Promise<WidgetRequestAnswer>((resolve, reject) => {
     log(record);
     const settle = (outcome: string) => bot.setRequests((list) => list.map((r) => r === record ? {...r, outcome} : r));
@@ -513,10 +452,6 @@ export function createMockWidget(widget: string, html: string) {
     return ask(record(request, withWallet ? 'wallet' : undefined), botFailure(), () => answer(request, context(withWallet)));
   };
 
-  /**
-   * The wallet's window ends as the panel says; confirmed, the outcome goes to the bot as a query (with the wallet's
-   * card), which fails as a request's would.
-   */
   const onWallet = (call: WalletCall) => {
     const walletMode = mockWalletMode();
     const hash = () => Array.from({length: 64}, () => Math.floor(Math.random() * 16).toString(16)).join('');

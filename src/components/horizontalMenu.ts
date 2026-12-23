@@ -68,13 +68,7 @@ export async function selectTarget({
 
   if(scrollableX) {
     const containerEl = scrollableX.container;
-    // Skip the scroll round-trip when there's no actual scrolling to do:
-    //   - row has no horizontal overflow (every tab is already visible)
-    //   - selecting the first tab while already at scrollLeft 0 (you can't
-    //     scroll past the start to "center" it, so fastSmoothScroll
-    //     clamps path to 0 and no-ops anyway)
-    // Common at the moment the search panel opens — `selectTab(0)` runs
-    // against a row whose scroll position is the default 0.
+    // skip the scroll round-trip when nothing scrolls: no overflow, or the first tab at scrollLeft 0 (fastSmoothScroll clamps to 0)
     const noOverflow = containerEl.scrollWidth <= containerEl.clientWidth;
     const isFirstAndAtStart = id === 0 && containerEl.scrollLeft === 0;
     if(!noOverflow && !isFirstAndAtStart) {
@@ -93,7 +87,6 @@ export async function selectTarget({
     animate = false;
   }
 
-  // with reduced animations the stripe steps to the tab, while the content still crossfades
   const moveStripe = animate && liteMode.isAvailable('motion');
 
   if(target.classList.contains('active') || id === prevId) {
@@ -110,7 +103,6 @@ export async function selectTarget({
     });
   }
 
-  // a great stripe from Jolly Cobra
   if(prevId !== -1 && moveStripe) {
     const selector = '.menu-horizontal-div-item-background';
     mutateCallback(() => {
@@ -118,8 +110,7 @@ export async function selectTarget({
       const previous = target.parentElement.children[prevId];
       const currentIndicator = previous?.querySelector(selector) as HTMLElement;
 
-      // the callback runs a frame later, by which point the row may have been rebuilt or the
-      // previous item removed — the stripe is decoration, so skip it rather than throw
+      // the callback runs a frame later: the row may be rebuilt or the item removed; the stripe is decoration, skip it
       if(!indicator || !currentIndicator) {
         return;
       }

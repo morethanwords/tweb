@@ -10,17 +10,9 @@ export type DialogsPaginationOffsets = {
 };
 
 /**
- * The offsets of the next `messages.getDialogs` page: the date, id and peer of the top message of
- * the LAST dialog of this page, in the server's response order — mirrors tdesktop's
- * `ApiWrap::updateDialogsOffset`.
- *
- * Never the oldest date of the page: the server can return a dialog out of its date order (e.g. a
- * channel's direct messages chat, ordered by the parent channel's activity rather than by its own
- * old top message), and anchoring the next page on that old date makes the server skip every
- * dialog between the two dates.
- *
+ * The offsets of the next `messages.getDialogs` page: the top message of the LAST dialog of this page in the server's response order (tdesktop `updateDialogsOffset`),
+ * never the oldest date: the server can return a dialog out of date order, and anchoring on that old date skips every dialog between the two.
  * Takes the raw response, before `saveApiResult` / `saveDialog` rewrite ids and dates.
- * Returns `undefined` when no dialog of the page can anchor the next one.
  */
 export default function getDialogsPaginationOffsets(
   dialogs: Dialog[],

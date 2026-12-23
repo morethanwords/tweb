@@ -106,13 +106,9 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
   let isFit = true;
   let loadThumbPromise: Promise<any> = Promise.resolve();
   let thumbImage: HTMLImageElement | HTMLCanvasElement;
-  // let image: HTMLImageElement;
   let cacheContext: ThumbCache;
-  // if(withTail) {
-  //   image = wrapMediaWithTail(photo, message, container, boxWidth, boxHeight, isOut);
-  // } else {
 
-  if(boxWidth && boxHeight && !size && !isWebFile && container) { // !album
+  if(boxWidth && boxHeight && !size && !isWebFile && container) {
     const set = setAttachmentSize({
       photo,
       element: container,
@@ -152,7 +148,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
       });
       if(gotThumb) {
         loadThumbPromise = gotThumb.loadPromise;
-        const thumbImage = gotThumb.image; // local scope
+        const thumbImage = gotThumb.image;
         thumbImage.classList.add('media-photo');
         thumbImage.setAttribute('alt', '');
         container.append(thumbImage);
@@ -175,12 +171,10 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
           noThumb: true,
           blurAfter: true,
           managers
-          // noFadeIn: true
         });
         const thumbImage = res.images.full;
         thumbImage.classList.add('media-photo', 'thumbnail');
         thumbImage.setAttribute('alt', '');
-        // container.append(thumbImage);
       }
 
       container.classList.add('media-container-fitted');
@@ -210,7 +204,6 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
       aspecter.append(thumbImage);
     }
   }
-  // }
 
   ret.aspecter = aspecter;
 
@@ -231,8 +224,6 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     media.setAttribute('alt', '');
   }
 
-  // console.log('wrapPhoto downloaded:', photo, photo.downloaded, container);
-
   const needFadeIn = (thumbImage || !cacheContext.downloaded) && liteMode.isAvailable('animations') && !noFadeIn;
 
   let preloader: ProgressivePreloader;
@@ -245,18 +236,14 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
       });
     }
 
-    if(uploadingFileName) { // means upload
+    if(uploadingFileName) {
       preloader.attachPromise(appDownloadManager.getUpload(uploadingFileName));
       preloader.attach(container);
       noAutoDownload = undefined;
     }
   }
 
-
   const getDownloadPromise = () => {
-    // const promise = isGif && !size ?
-    //   managers.appDocsManager.downloadDoc(photo, /* undefined,  */lazyLoadQueue?.queueId) :
-    //   managers.appPhotosManager.preloadPhoto(photo, size, lazyLoadQueue?.queueId, noAutoDownload);
     const haveToDownload = isImageFromDocument && !size;
     const promise = appDownloadManager.downloadMediaURL({
       media: photo,
@@ -291,11 +278,9 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     }
 
     if(blurAfter) {
-      // downscale to a tiny thumbnail before blurring so the upscaled side-fill looks like
-      // frosted glass (matches the official clients), instead of a weak blur on the full image
+      // Downscale before blurring so the upscaled side fill has the strong blur used by the official clients.
       const result = blur(url, 10, 2, 48);
       return result.promise.then(() => {
-        // image = result.canvas;
         return renderOnLoad(result.canvas.toDataURL());
       });
     }
@@ -341,28 +326,16 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     loadThumbPromise = loadPromise = (await load()).render;
   } else {
     if(!lazyLoadQueue) loadPromise = (await load()).render;
-    /* else if(noAutoDownload) {
-      preloader.construct();
-      preloader.setManual();
-      preloader.attach(container);
-    } */ else lazyLoadQueue.push({div: container, load: () => load().then(({download}) => download)});
+    else lazyLoadQueue.push({div: container, load: () => load().then(({download}) => download)});
   }
 
   if(loadPromises && loadThumbPromise) {
     loadPromises.push(loadThumbPromise);
   }
 
-  // const perf = performance.now();
-  // ! do not uncomment this, won't be able to modify element before the thumb is loaded
-  // await loadThumbPromise;
   ret.loadPromises.thumb = loadThumbPromise;
   ret.loadPromises.full = loadPromise || Promise.resolve();
   ret.preloader = preloader;
-
-  // const elapsedTime = performance.now() - perf;
-  // if(elapsedTime > 4) {
-  //   console.log('wrapping photo thumb time', elapsedTime, photo, size);
-  // }
 
   return ret;
 }

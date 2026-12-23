@@ -7,6 +7,7 @@
 
 import type {ReferenceBytes} from '@lib/storages/references';
 import Modes from '@config/modes';
+import LIMIT_DEFAULTS from '@config/limitDefaults';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {randomLong} from '@helpers/random';
@@ -15,6 +16,7 @@ import {DcId} from '@types';
 import CacheStorageController from '@lib/files/cacheStorage';
 import {LogTypes} from '@lib/logger';
 import noop from '@helpers/noop';
+import {OperationHolds} from '@helpers/sharedOperation';
 import readBlobAsArrayBuffer from '@helpers/blob/readBlobAsArrayBuffer';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import findAndSplice from '@helpers/array/findAndSplice';
@@ -25,7 +27,6 @@ import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import getFileNameForUpload from '@helpers/getFileNameForUpload';
 import type {Progress} from '@lib/appDownloadManager';
 import getDownloadMediaDetails from '@appManagers/utils/download/getDownloadMediaDetails';
-// import networkStats from '@appManagers/networkStats';
 import getDownloadFileNameFromOptions from '@appManagers/utils/download/getDownloadFileNameFromOptions';
 import StreamWriter from '@lib/files/streamWriter';
 import FileStorage from '@lib/files/fileStorage';
@@ -43,6 +44,7 @@ import insertInDescendSortedArray from '@helpers/array/insertInDescendSortedArra
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import assumeType from '@helpers/assumeType';
 import pause from '@helpers/schedulers/pause';
+import toArray from '@helpers/array/toArray';
 
 export type DownloadOptions = {
   dcId: DcId,
@@ -54,8 +56,10 @@ export type DownloadOptions = {
   queueId?: number,
   onlyCache?: boolean,
   downloadId?: string,
-  accountNumber?: ActiveAccountNumber
-  // getFileMethod: Parameters<CacheStorageController['getFile']>[1]
+  accountNumber?: ActiveAccountNumber,
+  wallPaper?: boolean,
+  noCache?: boolean,
+  original?: boolean
 };
 
 export type DownloadMediaOptions = {
@@ -65,27 +69,16 @@ export type DownloadMediaOptions = {
   queueId?: number,
   onlyCache?: boolean,
   downloadId?: string,
-  /**
-   * Join the transfer of this file already on its way, never start one: with nothing downloading it the promise
-   * rejects with `NO_ENTRY_FOUND`. For a place that only shows a download started elsewhere
-   */
-  onlyAttach?: boolean
+  /** Rejects with `NO_ENTRY_FOUND` when nothing is downloading the file: for a place that only shows a download started elsewhere */
+  onlyAttach?: boolean,
+  wallPaper?: boolean,
+  noCache?: boolean,
+  original?: boolean
 };
 
 type DownloadPromise = CancellablePromise<Blob>;
 
 export type MyUploadFile = UploadFile.uploadFile | UploadWebFile.uploadWebFile;
-
-// export interface RefreshReferenceTask extends WorkerTaskVoidTemplate {
-//   type: 'refreshReference',
-//   payload: ReferenceBytes,
-// };
-
-// export interface RefreshReferenceTaskResponse extends WorkerTaskVoidTemplate {
-//   type: 'refreshReference',
-//   payload: ReferenceBytes,
-//   originalPayload: ReferenceBytes
-// };
 
 const DO_NOT_UPLOAD_FILES = false;
 const PREPARE_CACHE = false;
@@ -95,13 +88,11 @@ const MAX_UPLOAD_FILE_PART_SIZE = 512 * 1024;
 const MIN_PART_SIZE = 64 * 1024;
 const AVG_PART_SIZE = 512 * 1024;
 const TGS_MAX_DECOMPRESSED_SIZE = 8 * 1024 * 1024;
-// .tgv is a gzipped SVG wallpaper pattern — a few hundred KB in practice. Without a
-// cap a sender-supplied gzip bomb (deflate reaches ~1032:1) expands unbounded inside
-// the crypto worker, which also carries all transport obfuscation.
+// .tgv is a gzipped SVG wallpaper pattern, a few hundred KB in practice. Without a cap a sender-supplied gzip bomb
+// (deflate reaches ~1032:1) expands unbounded inside the crypto worker, which also carries all transport obfuscation.
 const TGV_MAX_DECOMPRESSED_SIZE = 8 * 1024 * 1024;
 
 const REGULAR_DOWNLOAD_DELTA = (9 * 512 * 1024) / MIN_PART_SIZE;
-// const PREMIUM_DOWNLOAD_DELTA = REGULAR_DOWNLOAD_DELTA * 2;
 const PREMIUM_DOWNLOAD_DELTA = (56 * 512 * 1024) / MIN_PART_SIZE;
 
 const IGNORE_ERRORS: Set<ErrorType> = new Set([
@@ -112,9 +103,6 @@ const IGNORE_ERRORS: Set<ErrorType> = new Set([
 ]);
 
 type InvokeApiWithReferenceContext = {file_reference: ReferenceBytes};
-
-// * use together with appDocsManager `TEST_FILE_REFERENCE`
-// let TEST_FILE_REFERENCE_DOC_ID: DocId = '5436366378309293244';
 
 const mimeTypesCompressed = new Set<string>([
   'application/zip',
@@ -150,14 +138,14 @@ export class ApiFileManager extends AppManager {
   private downloadPromises: {
     [fileName: string]: DownloadPromise
   } = {};
+  private downloadWaiters: Map<DownloadPromise, OperationHolds<string>> = new Map();
+  private waiterDownloads: Map<string, DownloadPromise> = new Map();
+  private waiterTabs: Map<string, number> = new Map();
+  private keptDownloads: WeakSet<DownloadPromise> = new WeakSet();
+  private askingAsWaiter = false;
 
   private requestFilePartReferences: Map<ReferenceBytes, Set<CancellablePromise<any>>> = new Map();
-  // * the latest of the requests given a key by invokeApiWithReference, until it settles
   private referenceRequestKeys: Map<string, Promise<unknown>> = new Map();
-
-  // private downloadToDiscPromises: {
-  //   [fileName: string]: DownloadPromise
-  // } = {};
 
   private uploadPromises: {
     [fileName: string]: CancellablePromise<InputFile>
@@ -178,15 +166,14 @@ export class ApiFileManager extends AppManager {
   } = {};
   private downloadActives: {[dcId: string]: number} = {};
 
-  // * a reference's refresh while it is on its way, by the bytes it refreshes: the requests that used them share it
   public refreshReferencePromises: Map<string, CancellablePromise<ReferenceBytes>> = new Map();
 
   private tempId = 0;
   private queueId = 0;
   private debug = Modes.debug;
 
-  private maxUploadParts = 4000;
-  private maxDownloadParts = 8000;
+  private maxUploadParts = LIMIT_DEFAULTS.upload_max_fileparts_default;
+  private maxDownloadParts = LIMIT_DEFAULTS.upload_max_fileparts_premium;
   private webFileDcId: DcId;
 
   constructor() {
@@ -201,12 +188,14 @@ export class ApiFileManager extends AppManager {
     });
 
     const setPartLimits = (appConfig: MTAppConfig) => {
-      this.maxUploadParts = this.rootScope.premium ? appConfig.upload_max_fileparts_premium : appConfig.upload_max_fileparts_default;
-      this.maxDownloadParts = appConfig.upload_max_fileparts_premium;
+      // a config without the keys leaves the limits at what they were, not undefined (which refuses nothing and counts NaN parts)
+      const premiumParts = appConfig.upload_max_fileparts_premium ?? LIMIT_DEFAULTS.upload_max_fileparts_premium;
+      const defaultParts = appConfig.upload_max_fileparts_default ?? LIMIT_DEFAULTS.upload_max_fileparts_default;
+      this.maxUploadParts = this.rootScope.premium ? premiumParts : defaultParts;
+      this.maxDownloadParts = premiumParts;
     };
 
     this.rootScope.addEventListener('app_config', setPartLimits);
-    // * Premium bought or gone in the session: its upload limit comes or goes with it, not with the next app config
     this.rootScope.addEventListener('premium_toggle', async() => {
       setPartLimits(await this.apiManager.getAppConfig());
     });
@@ -265,38 +254,28 @@ export class ApiFileManager extends AppManager {
       insertInDescendSortedArray(downloadPull, element, 'priority', -1);
     });
 
-    // setTimeout(() => {
     this.downloadCheck(dcId);
-    // }, 0);
 
     return promise as R;
   }
 
   private downloadCheck(dcId: string | number) {
     const downloadPull = this.downloadPulls[dcId];
-    const downloadLimit = /* dcId === 'upload' ? 24 :  */(this.rootScope.premium ? PREMIUM_DOWNLOAD_DELTA : REGULAR_DOWNLOAD_DELTA);
-    // const downloadLimit = Infinity;
+    const downloadLimit = (this.rootScope.premium ? PREMIUM_DOWNLOAD_DELTA : REGULAR_DOWNLOAD_DELTA);
 
     if(this.downloadActives[dcId] >= downloadLimit || !downloadPull?.length) {
       return false;
     }
 
-    // const data = downloadPull.shift();
     const data = downloadPull[0].priority ? downloadPull.shift() : findAndSplice(downloadPull, (d) => d.queueId === 0) || findAndSplice(downloadPull, (d) => d.queueId === this.queueId) || downloadPull.shift();
     const activeDelta = data.activeDelta || 1;
 
     this.downloadActives[dcId] += activeDelta;
 
     const promise = data.cb();
-    // const networkPromise = networkStats.waitForChunk(dcId as DcId, activeDelta * MIN_PART_SIZE);
-    /* Promise.race([
-      promise
-      // networkPromise
-    ]) */promise.then(() => {
+    promise.then(() => {
       this.downloadActives[dcId] -= activeDelta;
       this.downloadCheck(dcId);
-
-      // networkPromise.resolve();
     }, (error: ApiError) => {
       if(!IGNORE_ERRORS.has(error?.type)) {
         this.log.error('downloadCheck error:', error);
@@ -304,20 +283,17 @@ export class ApiFileManager extends AppManager {
 
       this.downloadActives[dcId] -= activeDelta;
       this.downloadCheck(dcId);
-
-      // networkPromise.reject(error);
     }).finally(() => {
       promise.then(data.deferred.resolve, data.deferred.reject);
     });
   }
 
   public setQueueId(queueId: number) {
-    // this.log.error('setQueueId', queueId);
     this.queueId = queueId;
   }
 
-  // * The download side of the worker's footprint, per account. The whole-file buffers those
-  // * downloads hold are process-wide, so memoryStats adds them once, not once per account.
+  // The download side of the worker's footprint, per account. The whole-file buffers those downloads hold are
+  // process-wide, so memoryStats adds them once, not once per account.
   public getMemoryStats() {
     let queuedPulls = 0, activeDownloads = 0;
     for(const dcId in this.downloadPulls) {
@@ -358,6 +334,57 @@ export class ApiFileManager extends AppManager {
     return canceled ||
       !!this.appMessagesManager?.cancelPreparedRichMessageMedia(fileName) ||
       !!this.appMessagesManager?.cancelQueuedFileSend(fileName);
+  }
+
+  public waitForDownload(fileName: string, waiterId: string, tabId?: number) {
+    const promise = this.downloadPromises[fileName];
+    if(!promise || promise.isFulfilled || promise.isRejected) return;
+    let waiters = this.downloadWaiters.get(promise);
+    if(!waiters) {
+      this.downloadWaiters.set(promise, waiters = new OperationHolds(() => {
+        this.downloadWaiters.delete(promise);
+        if(this.downloadPromises[fileName] === promise) this.cancelDownload(fileName);
+      }, () => this.keptDownloads.has(promise)));
+      promise.catch(noop).finally(() => {
+        this.downloadWaiters.delete(promise);
+        for(const id of waiters.keys()) {
+          this.waiterDownloads.delete(id);
+          this.waiterTabs.delete(id);
+        }
+      });
+    }
+
+    waiters.hold(waiterId);
+    this.waiterDownloads.set(waiterId, promise);
+    if(tabId !== undefined) this.waiterTabs.set(waiterId, tabId);
+  }
+
+  public stopWaitingForDownload(waiterId: string) {
+    const joined = this.waiterDownloads.get(waiterId);
+    if(!joined) return;
+    this.waiterDownloads.delete(waiterId);
+    this.waiterTabs.delete(waiterId);
+    this.downloadWaiters.get(joined)?.release(waiterId);
+  }
+
+  public stopWaitingForTab(tabId: number) {
+    for(const [waiterId, waiterTabId] of [...this.waiterTabs]) {
+      if(waiterTabId === tabId) this.stopWaitingForDownload(waiterId);
+    }
+  }
+
+  public downloadMediaWaiting(options: DownloadMediaOptions, waiterId: string, tabId?: number) {
+    // Register this as a cancellable download from the first request so it does not mark its own transfer as permanently held.
+    this.askingAsWaiter = true;
+    let promise: DownloadPromise;
+    try {
+      promise = this.downloadMedia(options);
+    } finally {
+      this.askingAsWaiter = false;
+    }
+
+    this.waitForDownload(getDownloadMediaDetails(options).fileName, waiterId, tabId);
+    return promise;
   }
 
   public cancelDownloadByReference(reference: ReferenceBytes) {
@@ -424,14 +451,12 @@ export class ApiFileManager extends AppManager {
             let totalSize = parseInt(rangesHeader?.split('/')[1] ?? '0');
             if(offset == 0) {
               if(totalSize === 0) {
-              // try issuing a HEAD request
                 const resHead = await fetch(url_, {method: 'HEAD'}).catch((): null => null);
                 if(resHead && resHead.status === 200) {
                   totalSize = parseInt(resHead.headers.get('content-length') ?? '0');
                 }
 
                 if(totalSize === 0) {
-                // try issuing a GET request and skip reading the body
                   const resGet = await fetch(url_, {method: 'GET'}).catch((): null => null);
                   if(resGet && resGet.status === 200) {
                     totalSize = parseInt(resGet.headers.get('content-length') ?? '0');
@@ -512,10 +537,6 @@ export class ApiFileManager extends AppManager {
     });
   }
 
-  /* private convertBlobToBytes(blob: Blob) {
-    return blob.arrayBuffer().then((buffer) => new Uint8Array(buffer));
-  } */
-
   private getDelta(bytes: number) {
     return bytes / MIN_PART_SIZE;
   }
@@ -525,32 +546,22 @@ export class ApiFileManager extends AppManager {
       return AVG_PART_SIZE;
     }
 
-    // return 1 * 1024 * 1024;
-
     let bytes = MIN_PART_SIZE;
 
     const maxParts = isUpload ? this.maxUploadParts : this.maxDownloadParts;
     const maxPartSize = isUpload ? MAX_UPLOAD_FILE_PART_SIZE : MAX_DOWNLOAD_FILE_PART_SIZE;
-    // usually it will stick to 512Kb size if the file is too big
     while((size / bytes) > maxParts && bytes < maxPartSize) {
       bytes *= 2;
     }
-    /* if(size < 1e6 || !size) bytes = 512;
-    else if(size < 3e6) bytes = 256;
-    else bytes = 128; */
 
     return bytes;
   }
 
   private uncompressTGS = (bytes: Uint8Array, fileName: string) => {
-    // this.log('uncompressTGS', bytes, bytes.slice().buffer);
-    // slice нужен потому что в uint8array - 5053 length, в arraybuffer - 5084
     return this.cryptoWorker.invokeCrypto('gzipUncompress', bytes.slice().buffer, false, TGS_MAX_DECOMPRESSED_SIZE) as Promise<Uint8Array>;
   };
 
   private uncompressTGV = (bytes: Uint8Array, fileName: string) => {
-    // this.log('uncompressTGS', bytes, bytes.slice().buffer);
-    // slice нужен потому что в uint8array - 5053 length, в arraybuffer - 5084
     const buffer = bytes.slice().buffer;
     if(getEnvironment().IS_FIREFOX) {
       return this.cryptoWorker.invokeCrypto('gzipUncompress', buffer, true, TGV_MAX_DECOMPRESSED_SIZE).then((text) => {
@@ -574,7 +585,6 @@ export class ApiFileManager extends AppManager {
     return instance.invoke('convertOpus', {fileName, bytes});
   };
 
-  // * will handle file deletion from the other side
   private useReference<T>(reference: ReferenceBytes, promise: Promise<T>) {
     const deferred = deferredPromise<T>();
     promise.then(deferred.resolve.bind(deferred), deferred.reject.bind(deferred));
@@ -586,7 +596,6 @@ export class ApiFileManager extends AppManager {
 
     set.add(deferred);
 
-    // * a request that fails is for whoever made it: no copy of the failure is left unhandled here
     const forget = () => {
       set.delete(deferred);
       if(!set.size) {
@@ -609,21 +618,21 @@ export class ApiFileManager extends AppManager {
     context: InvokeApiWithReferenceContext,
     callback: () => Promise<T>,
     checkCancel?: () => void,
-    // * a change sent with the reference (a fave, a saved track), not a download: it is the server's to answer even once
+    // a change sent with the reference (a fave, a saved track), not a download: it is the server's to answer even once
     // nothing here knows the document any more (a download is cancelled then: cancelDownloadByReference), and it is sent
-    // once more at most - a reference the server keeps refusing, fresh as it is, does not keep it going back and forth
+    // once more at most: a reference the server keeps refusing, fresh as it is, does not keep it going back and forth
     change?: boolean,
-    // * what the change is of (a sticker among the faved ones): a later request of the same key, sent while this one goes
-    // back for a fresh reference, has the last word - sent once more after it, this one would undo it, so it fails
+    // what the change is of (a sticker among the faved ones): a later request of the same key, sent while this one goes
+    // back for a fresh reference, has the last word: sent once more after it, this one would undo it, so it fails
     key?: string
   }) {
     checkCancel?.();
 
     const isSuperseded = () => key && this.referenceRequestKeys.get(key) !== request;
-    const reference = (context as InvokeApiWithReferenceContext).file_reference;
     const invoke = async(retried?: boolean): Promise<T> => {
       checkCancel?.(); // do not remove async, because checkCancel will throw an error
 
+      const reference = (context as InvokeApiWithReferenceContext).file_reference;
       const referenceUsedHex = reference ? bytesToHex(reference) : undefined;
       let promise = callback();
       if(reference && !change) {
@@ -634,26 +643,10 @@ export class ApiFileManager extends AppManager {
         checkCancel?.();
 
         if((err.type === 'FILE_REFERENCE_EXPIRED' || err.type === 'FILE_REFERENCE_INVALID') && !(change && retried)) {
-          /**
-           * this is to test the case when reference is already refreshed by another request
-           * but this one with old reference is not finished yet,
-           * so it will try to refresh the reference again,
-           * and it can cause an error 'NO_NEW_CONTEXT',
-           * since it will try to refresh already refreshed reference
-           */
-          // if(
-          //   TEST_FILE_REFERENCE_DOC_ID &&
-          //   (context as InputFileLocation.inputDocumentFileLocation).id === TEST_FILE_REFERENCE_DOC_ID
-          // ) {
-          //   assumeType<InputFileLocation.inputDocumentFileLocation>(context);
-          //   TEST_FILE_REFERENCE_DOC_ID = undefined;
-          //   await pause(1000);
-          // }
-
-          return this.refreshReference(
+          return this.putFreshReference(
             context as InvokeApiWithReferenceContext,
-            reference,
-            referenceUsedHex
+            referenceUsedHex,
+            isSuperseded
           ).then(() => {
             if(isSuperseded()) {
               throw err;
@@ -667,7 +660,6 @@ export class ApiFileManager extends AppManager {
       });
     };
 
-    // * sent already: invoke sends at once
     const request = invoke();
     if(key) {
       this.referenceRequestKeys.set(key, request);
@@ -677,7 +669,23 @@ export class ApiFileManager extends AppManager {
     return request;
   }
 
-  /** A change of all that the keys starting with `prefix` stand for (a list cleared) supersedes their requests */
+  /** Whether a fresh one came: already renewed by another request counts */
+  public renewReference(context: InvokeApiWithReferenceContext, usedHex: string) {
+    return this.putFreshReference(context, usedHex).then(() => true, () => false);
+  }
+
+  /**
+   * Puts a fresh file reference into `context` unless the request is over (`isOver`): a copy of the bytes (not the array
+   * the media keeps) is renewed elsewhere, and sent again as it is, it would be refused again
+   */
+  private putFreshReference(context: InvokeApiWithReferenceContext, usedHex: string, isOver?: () => boolean) {
+    return this.refreshReference(context, context.file_reference, usedHex).then((refreshed) => {
+      if(!isOver?.()) {
+        context.file_reference = refreshed;
+      }
+    });
+  }
+
   public supersedeReferenceRequests(prefix: string) {
     for(const key of this.referenceRequestKeys.keys()) {
       if(key.startsWith(prefix)) {
@@ -692,16 +700,16 @@ export class ApiFileManager extends AppManager {
     usedHex: string
   ) {
     const hex = bytesToHex(reference);
-    if(hex !== usedHex) { // * probably another request was already finished
+    if(hex !== usedHex) {
       return Promise.resolve(reference);
     }
 
     let deferred = this.refreshReferencePromises.get(hex);
     if(!deferred) {
       deferred = deferredPromise();
-      // * one settled is not kept: after a failure the next request with these bytes tries again (a context of theirs
-      // may have come back since), and bytes put back after a refresh (an older copy of the document saved again) are
-      // refreshed anew instead of sent once more as they are, again and again
+      // one settled is not kept: after a failure the next request with these bytes tries again (a context of theirs may have
+      // come back since), and bytes put back after a refresh (an older copy of the document saved again) are refreshed anew
+      // instead of sent once more as they are, again and again
       this.refreshReferencePromises.set(hex, deferred);
       forgetSettledRequest(this.refreshReferencePromises, hex, deferred);
 
@@ -717,8 +725,8 @@ export class ApiFileManager extends AppManager {
     return deferred;
   }
 
-  public isDownloading(fileName: string) {
-    return !!this.downloadPromises[fileName];
+  public isDownloading(fileName: string | string[]) {
+    return toArray(fileName).some((fileName) => !!this.downloadPromises[fileName]);
   }
 
   public getDownload(fileName: string) {
@@ -729,12 +737,16 @@ export class ApiFileManager extends AppManager {
     return this.uploadPromises[fileName];
   }
 
-  private getConvertMethod(mimeType: MTMimeType) {
+  private getConvertMethod(mimeType: MTMimeType, wallPaper?: boolean) {
     let process: ApiFileManager['uncompressTGS'] | ApiFileManager['convertWebp'];
-    if(mimeType === 'application/x-tgwallpattern') {
+    if(mimeType === 'application/x-tgwallpattern' && wallPaper) {
       process = this.uncompressTGV;
       mimeType = 'image/svg+xml';
-    } else if(mimeType === 'image/webp' && !getEnvironment().IS_WEBP_SUPPORTED) {
+    } else if(mimeType === 'image/svg+xml' || mimeType === 'application/x-tgwallpattern') {
+      // an SVG is a page of this origin to a tab that opens it, script and all: what someone sent is never handed out as
+      // one, and only a wallpaper's pattern is unpacked into a picture (tdesktop's WallPaperDocument)
+      mimeType = 'application/octet-stream';
+    } else if(mimeType === 'image/webp' && !getEnvironment().IMAGE_MIME_TYPES_SUPPORTED.has(mimeType)) {
       process = this.convertWebp;
       mimeType = 'image/png';
     } else if(mimeType === 'application/x-tgsticker') {
@@ -767,9 +779,9 @@ export class ApiFileManager extends AppManager {
     }
 
     const originalMimeType = options.mimeType;
-    const convertMethod = this.getConvertMethod(originalMimeType);
-    const {process} = convertMethod;
-    options.mimeType = convertMethod.mimeType || 'image/jpeg';
+    const convertMethod = options.original ? undefined : this.getConvertMethod(originalMimeType, options.wallPaper);
+    const process = convertMethod?.process;
+    options.mimeType = (convertMethod ? convertMethod.mimeType : originalMimeType) || 'image/jpeg';
 
     const fileName = getDownloadFileNameFromOptions(options);
     const cacheFileName = downloadId ? getDownloadFileNameFromOptions({...copy(options), downloadId: undefined}) : fileName;
@@ -782,26 +794,6 @@ export class ApiFileManager extends AppManager {
     if(deferred) {
       return deferred;
     }
-
-    // if(deferred) {
-    //   if(size) {
-    //     return deferred.then(async(blob) => {
-    //       if(blob instanceof Blob && blob.size < size) {
-    //         log('downloadFile need to deleteFile, wrong size:', blob.size, size);
-
-    //         try {
-    //           await this.delete(fileName);
-    //         } finally {
-    //           return this.download(options);
-    //         }
-    //       } else {
-    //         return blob;
-    //       }
-    //     });
-    //   } else {
-    //     return deferred;
-    //   }
-    // }
 
     const errorHandler = (item: typeof cachePrepared, error: ApiError) => {
       if(item?.error) {
@@ -826,7 +818,10 @@ export class ApiFileManager extends AppManager {
       size :
       options.limitPart || this.getLimitPart(size, false);
 
-    let getFile: FileStorage['getFile'] = cacheStorage.getFile.bind(cacheStorage);
+    // * kept elsewhere: never taken from the media cache
+    let getFile: FileStorage['getFile'] = options.noCache ?
+      () => Promise.reject(makeError('NO_ENTRY_FOUND')) :
+      cacheStorage.getFile.bind(cacheStorage);
 
     let cachePrepared: ReturnType<FileStorage['prepareWriting']> & {writer?: StreamWriter, error?: ApiError},
       downloadPrepared: typeof cachePrepared;
@@ -849,7 +844,6 @@ export class ApiFileManager extends AppManager {
         }
 
         delete item.writer;
-        // indexOfAndSplice(prepared, item);
       });
 
       this.downloadPromises[fileName] = deferred;
@@ -863,7 +857,7 @@ export class ApiFileManager extends AppManager {
     }
 
     if(downloadStorage) {
-      let downloadFileName = options.fileName; // it's doc file_name
+      let downloadFileName = options.fileName;
       if(!downloadFileName) {
         downloadFileName = cacheFileName;
         const ext = MIME_TYPE_EXTENSION_MAP[options.mimeType];
@@ -880,35 +874,30 @@ export class ApiFileManager extends AppManager {
       });
       attach(downloadPrepared, fileName);
 
-      if(cachePrepared) { // cancel cache too
+      if(cachePrepared) {
         downloadPrepared.deferred.catch((err) => cachePrepared.deferred.reject(err));
       }
-
-      // this.downloadToDiscPromises[cacheFileName] = deferred;
-      // deferred.catch(noop).finally(() => {
-      //   if(this.downloadToDiscPromises[cacheFileName] === deferred) {
-      //     delete this.downloadToDiscPromises[cacheFileName];
-      //   }
-      // });
     }
 
     deferred = downloadPrepared?.deferred ?? cachePrepared.deferred;
 
-    if(downloadStorage && process) { // then have to load file again
+    if(downloadStorage && process) {
       getFile = downloadStorage.getFile.bind(downloadStorage);
     }
 
     getFile(cacheFileName).then(async(blob: Blob) => {
       checkCancel();
 
-      // if(blob.size < size) {
-      //   if(!options.onlyCache) {
-      //     await this.delete(cacheFileName);
-      //     checkCancel();
-      //   }
+      // Older cache entries can still hold sender-supplied SVGs under their original executable MIME type.
+      if(blob.type === 'image/svg+xml' && options.mimeType !== blob.type) {
+        blob = blob.slice(0, blob.size, options.mimeType);
+      }
 
-      //   throw makeError('NO_ENTRY_FOUND');
-      // }
+      // a WebP kept as the PNG it was converted to, before the browser was found to show WebP, is shown as it is; saved,
+      // it is the original, downloaded again
+      if(downloadPrepared && blob.type === 'image/png' && originalMimeType === 'image/webp') {
+        throw makeError('NO_ENTRY_FOUND');
+      }
 
       if(downloadPrepared) {
         const writer = downloadPrepared.writer = downloadPrepared.getWriter();
@@ -1005,7 +994,7 @@ export class ApiFileManager extends AppManager {
             }
           }
 
-          // * an empty part past the end finishes the file too, so it waits for every part before it as well
+          // an empty part past the end finishes the file too, so it waits for every part before it as well
           const writeQueuePerf = performance.now();
           await writePromise;
           checkCancel();
@@ -1040,14 +1029,15 @@ export class ApiFileManager extends AppManager {
           writeDeferred.resolve();
 
           if(isFinal) {
-            const saveToStorage = done <= MAX_FILE_SAVE_SIZE;
             prepared.forEach((item) => {
               const {deferred, writer} = item;
               if(deferred.isFulfilled || deferred.isRejected || !writer) {
                 return;
               }
 
-              const result = writer.finalize(saveToStorage);
+              // what is kept is what the file was turned into, which can be many times the bytes downloaded
+              const size = (process && writer.getParts?.().byteLength) || done;
+              const result = writer.finalize(!options.noCache && size <= MAX_FILE_SAVE_SIZE);
               deferred.resolve(result);
             });
           }
@@ -1066,6 +1056,12 @@ export class ApiFileManager extends AppManager {
       if(getErrorsCount() === prepared.length) {
         throw prepared[0].error;
       }
+
+      // the file is whole: a part still waiting to be asked for is past its end (the size it was said to have was
+      // more than it has), and is not asked for
+      if(prepared.every((item) => item.deferred.isFulfilled)) {
+        throw makeError('DOWNLOAD_CANCELED');
+      }
     };
 
     return deferred;
@@ -1080,7 +1076,6 @@ export class ApiFileManager extends AppManager {
 
     // get original instance with correct file_reference instead of using copies
     const isDocument = media._ === 'document';
-    // const isWebDocument = media._ === 'webDocument';
     if(isDocument) media = this.appDocsManager.getDoc((media as Document.document).id);
     else if(isPhoto) media = this.appPhotosManager.getPhoto((media as Photo.photo).id);
     options.media = media || options.media;
@@ -1095,13 +1090,17 @@ export class ApiFileManager extends AppManager {
 
       promise = this.download(downloadOptions);
 
-      if(isDocument && !thumb) {
+      // events tell of the file as the app plays it: the bytes as sent (`original`) must not wake a player waiting for the converted one
+      if(isDocument && !thumb && !options.original) {
         this.rootScope.dispatchEvent('document_downloading', (media as Document.document).id);
         promise.then(() => {
           this.rootScope.dispatchEvent('document_downloaded', (media as Document.document).id);
         }).catch(noop);
       }
     }
+
+    const pending = this.downloadPromises[fileName];
+    if(!this.askingAsWaiter && pending) this.keptDownloads.add(pending);
 
     return promise;
   }
@@ -1161,7 +1160,7 @@ export class ApiFileManager extends AppManager {
       return deferred;
     }
 
-    // * no bytes, no part to send (the server takes no empty one), and nothing would ever settle the upload
+    // no bytes, no part to send (the server takes no empty one), and nothing would ever settle the upload
     if(!fileSize && !DO_NOT_UPLOAD_FILES) {
       deferred.reject(makeError('FILE_EMPTY'));
       return deferred;
@@ -1185,7 +1184,7 @@ export class ApiFileManager extends AppManager {
     function* generator() {
       let _part = 0, doneParts = 0;
       for(let offset = 0; offset < fileSize; offset += partSize) {
-        const part = _part++; // 0, 1
+        const part = _part++;
         yield self.downloadRequest({
           dcId: 'upload',
           id,
@@ -1247,7 +1246,7 @@ export class ApiFileManager extends AppManager {
     };
 
     deferred.notify = (progress: Progress) => {
-      deferred.notifyAll(progress); // * the message it is sent with tells the chat that a file is being sent
+      deferred.notifyAll(progress);
       this.rootScope.dispatchEvent('download_progress', progress);
     };
 
@@ -1255,7 +1254,7 @@ export class ApiFileManager extends AppManager {
       if(this.uploadPromises[fileName] === deferred) {
         delete this.uploadPromises[fileName];
       }
-    });
+    }).catch(noop);
 
     this.uploadPromises[fileName] = deferred;
 

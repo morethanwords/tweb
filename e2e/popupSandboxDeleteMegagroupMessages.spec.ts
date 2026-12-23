@@ -14,7 +14,6 @@ for(const direction of ['ltr', 'rtl'] as const) {
 
       const popup = page.locator(POPUP);
       const permissions = popup.locator(`${POPUP}-permissions`);
-      // A collapsed Section's padding used to leave a clipped white card below the options.
       expect((await permissions.boundingBox()).height).toBe(0);
       const ban = popup.locator('.row').filter({hasText: /^Ban Alice$/});
       await ban.click();

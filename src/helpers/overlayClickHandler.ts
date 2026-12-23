@@ -15,11 +15,9 @@ export default class OverlayClickHandler extends EventListenerBase<{
   protected overlay: HTMLElement;
   protected listenerOptions: AddEventListenerOptions;
   protected onEscape?: NavigationItem['onEscape'];
-  // The realm (document/window) the currently-open menu lives in. Defaults to the main realm and is
-  // re-derived from the opened element's `ownerDocument` in `open()` — so a menu opened while the
-  // client is popped out attaches its close listeners to the Document PiP window, not the tab.
   protected realmDocument: Document = document;
   protected realmWindow: Window & typeof globalThis = window;
+  public letThrough: HTMLElement;
 
   constructor(
     protected navigationType?: NavigationItem['type'],
@@ -45,7 +43,8 @@ export default class OverlayClickHandler extends EventListenerBase<{
     }
 
     const keyboardActivation = Modes.a11y && e.type === 'click' && (e as MouseEvent).detail === 0;
-    if(this.listenerOptions?.capture && !(this.passKeyboardActivation && keyboardActivation)) {
+    const letThrough = this.letThrough?.contains(e.target as Node);
+    if(this.listenerOptions?.capture && !(this.passKeyboardActivation && keyboardActivation) && !letThrough) {
       cancelEvent(e);
     }
 
@@ -53,6 +52,7 @@ export default class OverlayClickHandler extends EventListenerBase<{
   };
 
   public close(e?: MouseEvent | TouchEvent) {
+    this.letThrough = undefined;
     if(this.element) {
       this.overlay?.remove();
       this.element = undefined;
@@ -60,7 +60,6 @@ export default class OverlayClickHandler extends EventListenerBase<{
     }
 
     if(!IS_TOUCH_SUPPORTED) {
-      // window.removeEventListener('keydown', onKeyDown, {capture: true});
       this.realmWindow.removeEventListener('contextmenu', this.onClick, this.listenerOptions);
     }
 
@@ -90,8 +89,6 @@ export default class OverlayClickHandler extends EventListenerBase<{
 
     this.element = element;
 
-    // Recreate the overlay when the realm changes — a node created in one document can't be reused
-    // across windows.
     if((!this.overlay || this.overlay.ownerDocument !== doc) && this.withOverlay) {
       this.overlay = doc.createElement('div');
       this.overlay.classList.add('btn-menu-overlay');
@@ -112,18 +109,9 @@ export default class OverlayClickHandler extends EventListenerBase<{
       }
     }
 
-    // document.body.classList.add('disable-hover');
-
     if(!IS_TOUCH_SUPPORTED) {
-      // window.addEventListener('keydown', onKeyDown, {capture: true});
       win.addEventListener('contextmenu', this.onClick, {...this.listenerOptions, once: true});
     }
-
-    /* // ! because this event must be canceled, and can't cancel on menu click (below)
-    overlay.addEventListener(CLICK_EVENT_NAME, (e) => {
-      cancelEvent(e);
-      onClick(e);
-    }); */
 
     // ! safari iOS doesn't handle window click event on overlay, idk why
     doc.addEventListener(CLICK_EVENT_NAME, this.onClick, this.listenerOptions);

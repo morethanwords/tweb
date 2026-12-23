@@ -4,16 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-/**
- * A FIFO promise queue: each enqueued operation starts only after every
- * previously enqueued one has settled. The internal tail swallows rejections —
- * one failed operation must never wedge the queue — while the promise
- * `enqueue` returns still resolves/rejects with that operation's own outcome.
- *
- * This is THE serializer for "one at a time, in order" async work (chain block
- * application, media transitions, worker RPC). Hand-rolling the tail is how a
- * copy loses its rejection handler and bricks its queue forever.
- */
+/** A FIFO promise queue; its tail swallows rejections so one failed operation never wedges it, while `enqueue`'s promise still settles with that operation's outcome. */
 export interface SerializedQueue {
   enqueue<T>(operation: () => T | Promise<T>): Promise<T>;
 }

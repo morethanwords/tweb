@@ -4,11 +4,6 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-
-  // background-color: #e6ebee;
-  // :global(html.night) & {
-  //   background-color: var(--border-color);
-  // }
 }
 
 .Slot {
@@ -21,16 +16,10 @@
   }
 
   &.IsTinted {
-    // Was hard-coded #000. For dark themes that produced a pure-black backdrop, with the
-    // gradient canvas only contributing 30-50% opacity on top — visually collapsing tinted
-    // and night to «just black». Android's actual rendering uses the gradient as the full
-    // background (positive intensity) without a black backdrop. Falling back to the theme
-    // body-bg gives the correct «dark navy with gradient overlay» look for tinted while
-    // leaving night nearly identical (#181818 instead of #000).
+    // a black backdrop under the gradient's 30-50% opacity collapses tinted to just black
     background-color: var(--body-background-color, #000);
   }
 
-  // * a picture is dimmed toward black, in tinted too: the other clients lay a black layer over it
   &.IsImage {
     background-color: #000;
   }
@@ -70,8 +59,7 @@
   mix-blend-mode: soft-light;
 }
 
-// For dark patterns: invert the (black-on-transparent) pattern image so it draws as white doodles,
-// then soft-light over the dark gradient lifts them — matches Android's "lighter pattern over dark gradient" look.
+// The source pattern is black on transparent. Invert it so soft-light draws light marks on the dark gradient as on Android.
 .DarkPatternInvert {
   filter: invert(1);
 }

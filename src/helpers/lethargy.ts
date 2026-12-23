@@ -1,23 +1,3 @@
-/**
- * Lethargy help distinguish between scroll events initiated by the user, and those by inertial scrolling.
- * Lethargy does not have external dependencies.
- *
- * @param stability - Specifies the length of the rolling average.
- * In effect, the larger the value, the smoother the curve will be.
- * This attempts to prevent anomalies from firing 'real' events. Valid values are all positive integers,
- * but in most cases, you would need to stay between 5 and around 30.
- *
- * @param sensitivity - Specifies the minimum value for wheelDelta for it to register as a valid scroll event.
- * Because the tail of the curve have low wheelDelta values,
- * this will stop them from registering as valid scroll events.
- * The unofficial standard wheelDelta is 120, so valid values are positive integers below 120.
- *
- * @param tolerance - Prevent small fluctuations from affecting results.
- * Valid values are decimals from 0, but should ideally be between 0.05 and 0.3.
- *
- * Based on https://github.com/d4nyll/lethargy
- */
-
 export type LethargyConfig = {
   stability?: number;
   sensitivity?: number;

@@ -52,7 +52,7 @@ describe('getFileMimeType', () => {
     expect(normalizeFileMimeType(file)).toBe(file);
   });
 
-  // * a screenshot or photo pasted in Safari arrives as HEIC, under either brand
+  // Safari can paste HEIC screenshots and photos with either a .heic or a .heif extension.
   test.each([
     ['Screenshot.heic', 'image/heic'],
     ['Screenshot.heic', 'image/heif'],

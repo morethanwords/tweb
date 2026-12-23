@@ -61,13 +61,12 @@ export default async function wrapGroupedDocuments({
 }) {
   let nameContainer: HTMLElement;
   const {peerId} = message;
-  const mids = albumMustBeRenderedFull ? await chat.getMidsByMid(message.peerId, message.mid) : [message.mid];
-  /* if(isPending) {
-    mids.reverse();
-  } */
+  const mids = albumMustBeRenderedFull && message.grouped_id ? await chat.getMidsByMid(message.peerId, message.mid) : [message.mid];
 
+  const given = message;
   const promises = mids.map(async(mid, idx, arr) => {
-    const message = chat.getMessageByPeer(peerId, mid) as Message.message;
+    // News may supply a truncated or translated copy that isn't in the rendering chat's history.
+    const message = (mid === given.mid ? given : chat.getMessageByPeer(peerId, mid)) as Message.message;
     const div = await wrapDocument({
       message,
       middleware,
@@ -96,7 +95,6 @@ export default async function wrapGroupedDocuments({
 
     if(isFirst) container.classList.add('is-first');
     if(isLast) container.classList.add('is-last');
-    // if(!(isFirst && isLast)) container.classList.add('has-sibling');
 
     let messageDiv: HTMLElement;
     if(message.message || (isLast && factCheckBox)) {

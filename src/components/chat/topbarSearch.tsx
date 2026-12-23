@@ -64,7 +64,6 @@ const DEFAULT_SEARCH_TYPE: SearchType = undefined;
 const STORIES_AVATAR_SIZE = 30;
 const STORIES_ROW_CLASS = 'topbar-search-left-stories';
 
-// * a result's place among the messages found: the row of public stories goes before them
 const whichMessage = (target: Element) => {
   const idx = whichChild(target);
   return idx > 0 && target.parentElement.firstElementChild.classList.contains(STORIES_ROW_CLASS) ? idx - 1 : idx;
@@ -72,7 +71,6 @@ const whichMessage = (target: Element) => {
 
 type LoadOptions = {
   middleware: Middleware,
-  /** what the rendered rows live by: the list they go in, which outlives its search on screen */
   rowsMiddleware: Middleware,
   peerId: PeerId,
   threadId: number,
@@ -83,7 +81,7 @@ type LoadOptions = {
   searchType?: SearchType
 };
 
-const renderHistoryResult = ({rowsMiddleware, peerId, fromSavedDialog, messages, query, searchType/* , fromPeerId */}: LoadOptions & {fromSavedDialog: boolean, messages: (Message.message | Message.messageService)[]}) => {
+const renderHistoryResult = ({rowsMiddleware, peerId, fromSavedDialog, messages, query, searchType}: LoadOptions & {fromSavedDialog: boolean, messages: (Message.message | Message.messageService)[]}) => {
   const promises = messages.map(async(message) => {
     const fromPeerId = message.fromId;
     const loadPromises: Promise<any>[] = [];
@@ -94,7 +92,6 @@ const renderHistoryResult = ({rowsMiddleware, peerId, fromSavedDialog, messages,
       meAsSaved: searchType === 'my',
       message,
       query,
-      // noIcons: this.noIcons,
       wrapOptions: {
         middleware: rowsMiddleware
       },
@@ -135,13 +132,10 @@ export const createSearchLoader = (options: LoadOptions) => {
     rootScope.managers.appMessagesManager.toggleHistoryKeySubscription(key, false);
   });
 
-  let lastMessage: Message.message | Message.messageService, loading = false, nextRate: number;
+  // * one page at a time, and again after one that failed, is the list's own (createLoadableList): a flag of the loader's
+  // * own stayed set after a refused page, and no page came any more until the query changed
+  let lastMessage: Message.message | Message.messageService, nextRate: number;
   const loadMore = async() => {
-    if(loading) {
-      return;
-    }
-    loading = true;
-
     const requestHistoryOptions: RequestHistoryOptions = {
       ...searchOptions,
       offsetId: lastMessage?.mid || 0,
@@ -162,7 +156,10 @@ export const createSearchLoader = (options: LoadOptions) => {
       messages = result.history.map((mid) => apiManagerProxy.getMessageByPeer(peerId, mid)) as Message.message[];
     }
 
-    // * a mid can have no message behind it (deleted, or a synthetic bound), skip such holes
+    // * a page with nothing in it is the end: a search of all chats (a hashtag in my messages or in public posts) has
+    // * no offset for the worker to mark its last page by, and the page after it asked from the start again
+    const isPageEmpty = !messages.length;
+
     messages = messages.filter(Boolean);
 
     const rendered = await renderHistoryResult({...options, fromSavedDialog, messages});
@@ -174,29 +171,23 @@ export const createSearchLoader = (options: LoadOptions) => {
       value.count = result.count;
       value.values.push(...messages);
       lastMessage = messages[messages.length - 1];
-      if(result.isEnd.top) {
+      if(result.isEnd.top || isPageEmpty) {
         value.loadMore = undefined;
       }
 
       value.rendered.push(...rendered);
       return value;
     });
-    loading = false;
   };
 
   const [f, setF] = createLoadableList<Message.message | Message.messageService>({loadMore});
   return f;
 };
 
-const createParticipantsLoader = (options: LoadOptions) => {
+export const createParticipantsLoader = (options: LoadOptions) => {
   const {middleware, rowsMiddleware, peerId, query} = options;
-  let loading = false, offset = 0;
+  let offset = 0;
   const loadMore = async() => {
-    if(loading) {
-      return;
-    }
-    loading = true;
-
     const result = await rootScope.managers.appProfileManager.getParticipants({
       id: peerId.toChatId(),
       filter: {_: 'channelParticipantsSearch', q: query},
@@ -246,7 +237,6 @@ const createParticipantsLoader = (options: LoadOptions) => {
       value.rendered.push(...rendered);
       return value;
     });
-    loading = false;
   };
 
   const [f, setF] = createLoadableList<PeerId>({loadMore});
@@ -423,7 +413,7 @@ export default function TopbarSearch(props: {
   });
   const shouldShowSearchTypes = createMemo(() => isHashtag());
   const shouldShowFromPlaceholder = createMemo(() => (!isSmallScreen() || !filterPeerId()) && filteringSender());
-  const isActive = createMemo(() => isSmallScreen() || shouldShowReactions()/*  || shouldShowSearchTypes() */ || shouldShowResults());
+  const isActive = createMemo(() => isSmallScreen() || shouldShowReactions() || shouldShowResults());
   const isPremium = usePremium();
 
   if(props.onActive) {
@@ -440,7 +430,6 @@ export default function TopbarSearch(props: {
     props.onValueChange?.(value());
   });
 
-  // * full search replacement
   createEffect(() => {
     inputSearch.onChange(inputSearch.value = props.query());
     setFilteringSender(!!props.filterPeerId());
@@ -452,7 +441,6 @@ export default function TopbarSearch(props: {
     });
   });
 
-  // * list navigation
   createEffect(() => {
     const {element} = shouldHaveListNavigation() || {};
     if(!element) {
@@ -537,7 +525,7 @@ export default function TopbarSearch(props: {
     verifyDebounce: (value) => {
       return value !== '#' &&
         !inputSearch.container.classList.contains('show-placeholder') &&
-        !!value.trim(); // skip debounce for hashtag
+        !!value.trim();
     },
     arrowBack: isSmallScreen()
   });
@@ -597,9 +585,8 @@ export default function TopbarSearch(props: {
     return element;
   });
 
-  // * keep placeholder while input is empty
   createEffect(() => {
-    inputSearch.container.classList.toggle('show-placeholder', /* !value() ||  */lookingHashtag() === '');
+    inputSearch.container.classList.toggle('show-placeholder', lookingHashtag() === '');
   });
 
   const PeerEntity = (props: {
@@ -607,7 +594,6 @@ export default function TopbarSearch(props: {
     fallbackIcon?: Icon,
     title?: HTMLElement,
     active?: Accessor<boolean>,
-    /** ARIA role for the entity element (e.g. 'tab' for the search-type strip). */
     role?: string,
     onPromises?: (promises: Promise<any>[]) => void,
     onClick?: () => void,
@@ -630,7 +616,6 @@ export default function TopbarSearch(props: {
       createEffect(() => {
         const active = props.active();
         entity.element.classList.toggle('active', active);
-        // Single-select strip: expose selection state to AT.
         entity.element.setAttribute('aria-selected', '' + active);
       });
     }
@@ -674,7 +659,6 @@ export default function TopbarSearch(props: {
     );
   };
 
-  // * handle sender or search type entity
   createEffect(async() => {
     const peerId = filterPeerId();
     const _searchType = searchType();
@@ -713,7 +697,6 @@ export default function TopbarSearch(props: {
   const MAX_HEIGHT = 271;
 
   const onArrowButtonClick = (direction: 'up' | 'down') => {
-    // let _target = scrollableDiv.querySelector<HTMLElement>('.active');
     let _target = target();
     if(!_target) {
       _target = scrollableDiv.querySelector<HTMLElement>('.chatlist-chat');
@@ -731,7 +714,6 @@ export default function TopbarSearch(props: {
       return;
     }
 
-    // set scroll position to center
     const top = _target.offsetTop;
     const clientHeight = MAX_HEIGHT;
     scrollableDiv.scrollTop = top - clientHeight / 2 + _target.clientHeight / 2;
@@ -750,9 +732,6 @@ export default function TopbarSearch(props: {
           (!count() || (filteringSender() && !filterPeerId())) && 'hide'
         )}
         noRipple
-        // Safe to opt into the tab order: the only hidden state is the `hide`
-        // class above, which is `display: none !important`, so it leaves the DOM
-        // focus order entirely while hidden.
         tabIndex={Modes.a11y ? 0 : undefined}
         onClick={() => {
           onArrowButtonClick(direction);
@@ -785,7 +764,6 @@ export default function TopbarSearch(props: {
     });
   };
 
-  // * search
   createEffect<Partial<{searchType: SearchType, query: string}>>((prev) => {
     if(props.noList) return;
 
@@ -800,7 +778,6 @@ export default function TopbarSearch(props: {
     const _reaction = !isSender && reaction();
     const _searchType = searchType();
 
-    // * reset search if it's not a hashtag anymore
     if(_searchType && !query) {
       setSearchType();
       updateChatSearchContext(undefined, undefined);
@@ -813,7 +790,6 @@ export default function TopbarSearch(props: {
     setTarget();
     setPublicStories();
 
-    // * a hashtag looked for in public posts finds the public stories with it too, as a row over the posts
     if(_isHashtag && _searchType === 'public' && !isEmptyQuery) {
       rootScope.managers.appStoriesManager.searchStories({hashtag: query, offset: '', limit: 3}).then((found) => {
         const count = found.nextOffset ? Math.max(found.count, found.stories.length) : found.stories.length;
@@ -823,7 +799,6 @@ export default function TopbarSearch(props: {
       }, noop);
     }
 
-    // * a list that never made it to the screen goes with its search, a shown one by `releaseListRows`
     const rowsMiddlewareHelper = getMiddleware();
     let shown = false;
     onCleanup(() => {
@@ -894,7 +869,6 @@ export default function TopbarSearch(props: {
         scrollableDiv.scrollTop = 0;
         first = false;
 
-        // * jump to first target
         if(untrack(isSmallScreen) && !isSender) {
           setTarget(untrack(messages) && firstElement);
         }
@@ -935,7 +909,6 @@ export default function TopbarSearch(props: {
     return current;
   });
 
-  // * handle target change to jump to message
   createEffect(
     on(
       target,
@@ -1007,7 +980,6 @@ export default function TopbarSearch(props: {
   };
   subscribeOn(rootScope)('saved_tags', onSavedTags);
 
-  // * render saved reaction tags
   createEffect<HTMLElement>((previousLock) => {
     const tags = savedReactionTags();
     const element = reactionsElement();
@@ -1020,7 +992,6 @@ export default function TopbarSearch(props: {
       reactions: tagsToMessageReactions(tags)
     };
 
-    // * set active
     const _reaction = reaction();
     let chosenReactionCount: ReactionCount;
     if(_reaction) {
@@ -1069,7 +1040,6 @@ export default function TopbarSearch(props: {
     }
   });
 
-  // * load saved reaction tags
   createEffect(() => {
     if(props.peerId !== rootScope.myId) {
       setReactionsElement();
@@ -1094,7 +1064,6 @@ export default function TopbarSearch(props: {
     reactionsElement.classList.remove('has-no-reactions');
     reactionsElement.classList.add('topbar-search-left-reactions');
 
-    // * reactions listener
     const detach = attachClickEvent(reactionsElement, (e) => {
       const reactionElement = findUpClassName(e.target, 'reaction-tag') as ReactionElement;
       if(!reactionElement) {
@@ -1122,7 +1091,6 @@ export default function TopbarSearch(props: {
 
     const get = () => {
       rootScope.managers.appReactionsManager.getSavedReactionTags(props.threadId).then((tags) => {
-        // await pause(1000);
         if(!realMiddleware()) {
           return;
         }
@@ -1139,7 +1107,6 @@ export default function TopbarSearch(props: {
     });
   });
 
-  // * handle reaction changing
   let first = true;
   createEffect(on(
     reaction,
@@ -1160,7 +1127,6 @@ export default function TopbarSearch(props: {
     }
   ));
 
-  // * reset reaction on close
   onCleanup(() => {
     if(!reaction()) {
       return;
@@ -1176,7 +1142,6 @@ export default function TopbarSearch(props: {
     });
   });
 
-  // * reset search on close
   onCleanup(() => {
     if(hotReloadGuard.appImManager.chat.type !== ChatType.Search) {
       return;
@@ -1185,7 +1150,6 @@ export default function TopbarSearch(props: {
     updateChatSearchContext(undefined, undefined);
   });
 
-  // * mobile search
   createEffect(() => {
     inputSearch.setArrowBack(isSmallScreen());
     if(!isSmallScreen()) {
@@ -1381,13 +1345,11 @@ export default function TopbarSearch(props: {
     <div ref={container} class="topbar-search-container">
       <div
         class={classNames('topbar-search-left-container', isActive() && 'is-focused')}
-        // style={calculateHeight() ? {height: calculateHeight() + 'px'} : undefined}
       >
         <div class="topbar-search-left-background">
-          {/* <div class="topbar-search-left-background-shadow"></div> */}
         </div>
         {inputSearch.container}
-        {/* shouldShowReactions() &&  */!isSmallScreen() && (
+        {!isSmallScreen() && (
           <div
             class="topbar-search-left-reactions-container topbar-search-left-collapsable"
             style={calculateReactionsHeight() ? {height: calculateReactionsHeight() + 'px'} : undefined}
@@ -1396,7 +1358,7 @@ export default function TopbarSearch(props: {
             {reactionsScrollable}
           </div>
         )}
-        {/* shouldShowReactions() &&  */!isSmallScreen() && (
+        {!isSmallScreen() && (
           <div
             class="topbar-search-left-reactions-container topbar-search-left-collapsable"
             style={calculateSearchTypesHeight() ? {height: calculateSearchTypesHeight() + 'px'} : undefined}

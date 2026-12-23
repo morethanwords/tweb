@@ -1,8 +1,3 @@
-/*
- * phone.receivedCall acknowledges an incoming request: until a device sends it
- * the caller sees "waiting", not "ringing". tdesktop sends it before ringing
- * (calls_call.cpp startIncoming); tweb never did.
- */
 import {describe, expect, it, vi} from 'vitest';
 
 vi.mock('@appManagers/appTabsManager', () => ({default: {getTabs: vi.fn(() => [])}}));

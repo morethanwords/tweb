@@ -26,12 +26,7 @@ import type {NotifyException} from '@appManagers/appNotificationsManager';
 import confirmationPopup from '@components/confirmationPopup';
 import createTypeNotifySettings, {InputNotifyKey} from '@components/sidebarLeft/tabs/notificationsTypeSettings';
 
-/**
- * Reset All as the sections see it. Once it is confirmed, and again once it is through, what they write only as the
- * tab closes is put back to what is saved (`discards`), and while it is on its way (`pending`) they write nothing
- * composed from the settings they hold: sent after the reset, either would bring back what it clears. The settings
- * the reset leaves come to them after it
- */
+// Discard deferred edits before and after Reset All, and block their saves while it runs, so tab cleanup cannot write the old settings back.
 type ResetState = {discards: Set<() => void>, pending: boolean};
 
 const NotifySection = (props: {
@@ -44,7 +39,6 @@ const NotifySection = (props: {
   const [showPreviews, setShowPreviews] = createSignal(true);
   const notifySettings = createTypeNotifySettings(props.inputKey);
   const inputNotifyPeer = {_: props.inputKey};
-  // * the toggles as the settings have them
   let saved: {enabled: boolean, showPreviews: boolean};
 
   createEffect(async() => {
@@ -69,8 +63,6 @@ const NotifySection = (props: {
   });
 
   onCleanup(() => {
-    // * only what the user switched since the toggles took the settings: not toggles that have yet to take new ones,
-    // * nor any while there are none to compose with
     if(
       props.reset.pending ||
       !saved ||
@@ -80,7 +72,6 @@ const NotifySection = (props: {
       return;
     }
 
-    // * the account the tab was open on
     const managers = createProxiedManagersForAccount(getCurrentAccount());
     const inputSettings: InputPeerNotifySettings = copy(notifySettings()) as any;
     inputSettings._ = 'inputPeerNotifySettings';
@@ -120,10 +111,6 @@ const NotifySection = (props: {
   );
 };
 
-/**
- * A chat type's exceptions (tdesktop's), asked for as the screen opens and following every change of them; the list
- * the tab of the exceptions shows
- */
 const createNotifyExceptions = (inputKey: InputNotifyKey) => {
   const [tab] = useSuperTab<typeof AppNotificationsTab>();
   const [list, setList] = createSignal<NotifyException[]>();
@@ -143,18 +130,11 @@ const createNotifyExceptions = (inputKey: InputNotifyKey) => {
   };
 };
 
-// * Global story notifications live on the "users" notify type (inputNotifyUsers),
-// * mirroring iOS/Android. `stories_muted` is a 3-state nullable flag:
-// *   false  → New Stories on: notify for everyone;
-// *   absent → "Important Stories": server notifies only for top contacts (its default);
-// *   true   → off: notify for no one.
-// * `stories_hide_sender` gates whether the poster's name is shown. Writes go out
-// * immediately (not batched on close like NotifySection) so a same-visit change
-// * to the sibling Private Chats section — which shares inputNotifyUsers — copies
-// * the already-committed story flags instead of reverting them.
+// `stories_muted`: false = all, absent = important only (server default), true = off.
+// Writes go out immediately, not batched on close like NotifySection, so a same-visit change to the sibling Private Chats section (shared inputNotifyUsers) copies the committed story flags.
 const StoriesNotifySection = (props: {reset: ResetState}) => {
-  const [enabled, setEnabled] = createSignal(true); // "New Stories" — notify for all
-  const [important, setImportant] = createSignal(true); // when !enabled: important-only vs off
+  const [enabled, setEnabled] = createSignal(true);
+  const [important, setImportant] = createSignal(true);
   const [showSender, setShowSender] = createSignal(true);
   const inputNotifyPeer = {_: 'inputNotifyUsers'} as const;
   const notifySettings = createTypeNotifySettings(inputNotifyPeer._);
@@ -165,9 +145,9 @@ const StoriesNotifySection = (props: {reset: ResetState}) => {
       return;
     }
 
-    const muted = _notifySettings.stories_muted; // true | false | undefined
+    const muted = _notifySettings.stories_muted;
     setEnabled(muted === false);
-    setImportant(muted !== true); // default (absent) and "all" both keep important on
+    setImportant(muted !== true);
     setShowSender(!_notifySettings.stories_hide_sender);
   });
 
@@ -177,7 +157,6 @@ const StoriesNotifySection = (props: {reset: ResetState}) => {
       return;
     }
 
-    // false → all, undefined → important-only (server default), true → none
     const storiesMuted = enabled() ? false : (important() ? undefined : true);
     const hideSender = !showSender();
     if(
@@ -256,12 +235,7 @@ const StoriesNotifySection = (props: {reset: ResetState}) => {
   );
 };
 
-// * Reactions notifications (account.getReactionsNotifySettings / set…). Each of
-// * messages / stories / poll votes (tdesktop's "Votes in my polls") is a 3-state
-// * `ReactionNotificationsFrom`: absent = off, fromContacts, fromAll — chosen via
-// * a per-row menu (default "contacts" like iOS).
-// * `show_previews` (shown when any category is on) gates the sender's name.
-// * `sound` has no UI here, so it's carried through.
+// `ReactionNotificationsFrom`: absent = off, fromContacts, fromAll. `sound` has no UI here, so it is carried through.
 type ReactionsFrom = 'off' | 'contacts' | 'all';
 
 const ReactionsNotifySection = (props: {reset: ResetState}) => {
@@ -311,9 +285,7 @@ const ReactionsNotifySection = (props: {reset: ResetState}) => {
     }
   });
 
-  // * whatever "Reset All Notifications" left of them, asked for again
   subscribeOn(rootScope)('notify_settings_reset', () => {
-    // * nothing is saved from the toggles until they take what the reset left
     setSettings(undefined);
     rootScope.managers.appNotificationsManager.getReactionsNotifySettings().then(setSettings);
   });
@@ -389,7 +361,6 @@ const ReactionsNotifySection = (props: {reset: ResetState}) => {
 const OtherSection = (props: {reset: ResetState}) => {
   const [contactJoined, setContactJoined] = createSignal(true);
   const owner = getOwner();
-  // * what the server has, to tell a change of the user's from it
   let saved: boolean;
   const load = () => rootScope.managers.appNotificationsManager.getContactSignUpNotification().then((enabled) => {
     saved = enabled;
@@ -404,7 +375,6 @@ const OtherSection = (props: {reset: ResetState}) => {
 
   load().then(() => {
     runWithOwner(owner, () => onCleanup(() => {
-      // * only what the user switched since the switch took what is saved, as NotifySection
       const _enabled = contactJoined();
       if(!props.reset.pending && _enabled !== saved) {
         rootScope.managers.appNotificationsManager.setContactSignUpNotification(!_enabled);
@@ -412,7 +382,6 @@ const OtherSection = (props: {reset: ResetState}) => {
     }));
   });
 
-  // * whatever "Reset All Notifications" left of it, asked for again
   subscribeOn(rootScope)('notify_settings_reset', load);
 
   return (
@@ -446,7 +415,6 @@ const NotificationsSection = () => {
       return;
     }
 
-    // const now = Date.now();
     Notification.requestPermission().then((permission) => {
       setPermission(permission);
       if(permission === 'granted') {
@@ -455,9 +423,7 @@ const NotificationsSection = () => {
         throw 1;
       }
     }, () => {
-      // if((Date.now() - now) < 100) {
       toastNew({langPackKey: 'Notifications.Restricted'});
-      // }
     });
   };
 
@@ -595,8 +561,6 @@ const SoundEffectsSection = () => {
   );
 };
 
-// * iOS's and Android's "Reset All Notifications" (tdesktop has none): every exception and every type's settings
-// * back to the server's defaults
 const ResetSection = (props: {reset: ResetState}) => {
   const [tab] = useSuperTab<typeof AppNotificationsTab>();
 
@@ -625,7 +589,6 @@ const ResetSection = (props: {reset: ResetState}) => {
       return;
     } finally {
       props.reset.pending = false;
-      // * and what was switched while it was out, on toggles that had yet to take what it left
       discardUnsaved();
     }
 

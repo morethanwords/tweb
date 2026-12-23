@@ -10,6 +10,7 @@ import safeAssign from '@helpers/object/safeAssign';
 import {GroupCallParticipantVideoSourceGroup} from '@layer';
 import {fixMediaLineType, SDPBuilder, WebRTCLineType, WEBRTC_MEDIA_PORT} from '@lib/calls/sdpBuilder';
 import {AudioCodec, GroupCallConnectionTransport, Ssrc, UpdateGroupCallConnectionData, VideoCodec} from '@lib/calls/types';
+import {findSenderTransceiver} from '@lib/calls/helpers/senderKind';
 
 type ResolvedSource = {
   source: number,
@@ -64,9 +65,14 @@ export class ConferenceEntry {
     return this.peerId = peerId;
   }
 
-  public createTransceiver(connection: RTCPeerConnection, init?: RTCRtpTransceiverInit) {
+  /** With `track`, the transceiver is addTrack's: the only kind a remote offer binds sections to, so what Firefox sends through (ANSWER_SERVER_OFFERS). */
+  public createTransceiver(connection: RTCPeerConnection, init?: RTCRtpTransceiverInit, track?: MediaStreamTrack) {
     if(init?.direction) {
       this.setDirection(init.direction);
+    }
+
+    if(track) {
+      return this.transceiver = findSenderTransceiver(connection, connection.addTrack(track, ...(init?.streams || [])));
     }
 
     return this.transceiver = connection.addTransceiver(fixMediaLineType(this.type), init);
@@ -99,11 +105,12 @@ export function generateSsrc(type: WebRTCLineType, source: number | GroupCallPar
 
 export default class LocalConferenceDescription implements UpdateGroupCallConnectionData {
   public readonly sessionId: string;
-  // public ssrcs: Ssrc[];
   public readonly transport: GroupCallConnectionTransport;
   public readonly audio?: AudioCodec;
   public readonly video: VideoCodec;
   public readonly screencast?: VideoCodec;
+  /** Opus DRED re-encodes the packets of a sender that gets 60 ms packets at 64 kbit/s (opusDredCall.ts). */
+  public outgoingAudio?: {packetMs: number, maxAverageBitrate: number};
 
   private maxSeenId: number;
   public readonly entries: ConferenceEntry[];
@@ -113,7 +120,6 @@ export default class LocalConferenceDescription implements UpdateGroupCallConnec
 
   constructor(public connection: RTCPeerConnection) {
     this.sessionId = '' + Date.now();
-    // this.ssrcs = [];
     this.maxSeenId = -1;
     this.entries = [];
     this.entriesByMid = new Map();
@@ -164,12 +170,7 @@ export default class LocalConferenceDescription implements UpdateGroupCallConnec
   }
 
   public setEntryPeerId(entry: ConferenceEntry, peerId: ConferenceEntry['peerId']) {
-    // Drop the old binding first. This used to be called only on freshly
-    // created entries (peerId undefined), so "an entry appears under exactly
-    // one peerId" held by construction; re-binding a live entry (an SSRC the
-    // server moved between participants) would otherwise leave it indexed under
-    // both, and getEntriesByPeerId would report the previous owner as still
-    // owning a stream that is no longer theirs.
+    // Drop the old binding first: re-binding a live entry (an SSRC moved between participants) must not leave it indexed under both peerIds.
     if(entry.peerId !== undefined && entry.peerId !== peerId) {
       const previous = this.entriesByPeerId.get(entry.peerId);
       if(previous) {

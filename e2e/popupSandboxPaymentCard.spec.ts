@@ -8,14 +8,6 @@ declare global {
   }
 }
 
-/*
- * The card form hands the card to Stripe for a token. The card goes in the request's BODY: a URL is
- * what servers and proxies on the way log, and a card number or a CVC must never end up in one.
- * A field the provider did not ask for (here the billing country and zip) is left out, not sent as
- * the string 'undefined'. A card Stripe refuses keeps the form open and says why. Stripe itself is
- * never reached: the request is answered here.
- */
-
 async function fillCardForm(page: Page, answer: {status?: number, json: object}) {
   const requests: Request[] = [];
   await page.route('https://api.stripe.com/**', async(route) => {
@@ -43,9 +35,7 @@ async function fillCardForm(page: Page, answer: {status?: number, json: object})
   await expect(popup).toBeVisible();
   await popup.locator('input[autocomplete="cc-number"]').pressSequentially('4242424242424242');
   await popup.locator('input[autocomplete="cc-exp"]').pressSequentially('1230');
-  // the CVC is a password field, which takes its own name and autocomplete
   await popup.locator('input.input-field-input[type="password"]').pressSequentially('123');
-  // the cardholder's name is the form's only rich field
   await popup.locator('[contenteditable="true"]').pressSequentially('Test User');
   await popup.locator('.popup-footer-button').click();
 
@@ -58,7 +48,6 @@ test('the card form sends the card to Stripe in the body, not the URL', async({p
 
   const {requests} = await fillCardForm(page, {json: {id: 'tok_sandbox', object: 'token', type: 'card'}});
 
-  // only what the server needs: the token's id, not the rest of Stripe's answer
   await expect.poll(() => page.evaluate(() => window.paymentCardToken)).toEqual({type: 'card', id: 'tok_sandbox'});
   expect(requests).toHaveLength(1);
   const [request] = requests;

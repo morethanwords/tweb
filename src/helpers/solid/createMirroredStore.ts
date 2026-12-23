@@ -1,6 +1,6 @@
 import {createStore, unwrap} from 'solid-js/store';
 
-type SetArgs = [...(string | number)[], any]; // path..., value
+type SetArgs = [...(string | number)[], any];
 type WireMsg =
   | {type: 'hello', originId: string, state: any}
   | {type: 'state', originId: string, state: any}
@@ -33,7 +33,6 @@ export function createMirroredStore<T extends object>(
   const [store, _setStore] = createStore<T>(initial);
   let ready = false;
 
-  // Отправляем привет и снапшот состояния при подключении
   ch.postMessage({type: 'hello', originId, state: unwrap(store)} as WireMsg);
 
   ch.onmessage = (ev: MessageEvent<WireMsg>) => {
@@ -41,7 +40,6 @@ export function createMirroredStore<T extends object>(
     if(!msg || msg.originId === originId) return;
 
     if(msg.type === 'hello') {
-      // Ответим своим снапшотом
       ch.postMessage({
         type: 'state',
         originId,
@@ -51,22 +49,18 @@ export function createMirroredStore<T extends object>(
     }
 
     if(msg.type === 'state' && !ready) {
-      // Первичная синхронизация
       _setStore(msg.state);
       ready = true;
       return;
     }
 
     if(msg.type === 'set') {
-      // Применяем чужое изменение
       // @ts-ignore
       _setStore(...msg.path as any, msg.value);
     }
   };
 
-  // Обёртка над setStore: применяем локально и рассылаем «интент»
   function setStore(...args: any[]) {
-    // вычисляем финальное value (если был апдейтер-функция)
     const {path, value} = setArgsToValue(unwrap(store), args);
     // @ts-ignore
     _setStore(...path as any, value);

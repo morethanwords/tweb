@@ -4,7 +4,6 @@ import type ListenerSetter from '@helpers/listenerSetter';
 import {i18n} from '@lib/langPack';
 
 export default function attachAdminRightsCaption(options: {
-  /** The section's caption element, rewritten whenever the add-admins right flips. */
   caption: HTMLElement,
   permissions: ChatAdministratorRights,
   canEdit: boolean,

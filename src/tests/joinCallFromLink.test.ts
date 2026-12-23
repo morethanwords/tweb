@@ -1,20 +1,12 @@
-/*
- * A video chat or a live stream a link points at (tdesktop SessionNavigation::joinVoiceChatFromLink →
- * Calls::Instance::startOrJoinGroupCall with JoinConfirm::Always): only the call running in the chat - the one
- * the link names, when it names one - is joined, only once the user said so, and a link never starts a call.
- * The call the user is in already is only shown (activateCurrentCall); from another call, the one question is
- * whether to leave it (confirmLeaveCurrent).
- */
-
+import {toastNew} from '@/tests/mocks/toastSpy';
 import '@/tests/mocks/chatInputIntegrationUi';
 
 const mocks = vi.hoisted(() => ({
   chooseGroupCallJoinAs: vi.fn(),
   confirmGroupCallJoin: vi.fn(),
   confirmationPopup: vi.fn(),
-  showCallAccount: vi.fn(async(_accountNumber: number) => {}),
-  showOngoingCall: vi.fn(),
-  toastNew: vi.fn()
+  showCallAccount: vi.fn(async(_accountNumber: number) => true),
+  showOngoingCall: vi.fn()
 }));
 
 vi.mock('@environment/groupCallSupport', () => ({default: true}));
@@ -28,10 +20,6 @@ vi.mock('@components/groupCall/joinAs', () => ({
 }));
 vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn(async() => document.createElement('span'))}));
-vi.mock('@components/toast', async(importOriginal) => ({
-  ...await importOriginal<typeof import('@components/toast')>(),
-  toastNew: mocks.toastNew
-}));
 vi.mock('@lib/calls/callAccount', async(importOriginal) => ({
   ...await importOriginal<typeof import('@lib/calls/callAccount')>(),
   showCallAccount: mocks.showCallAccount
@@ -66,7 +54,6 @@ function makeHost(call: any) {
   const host = {
     managers,
     callTransitions: {run: (callback: () => Promise<void>) => callback()},
-    // * the app's own: whether to leave the call the user is in is asked of them, through the popup mocked here
     confirmLeavingCurrentCall: prototype.confirmLeavingCurrentCall,
     confirmLeavingGroupCall: prototype.confirmLeavingGroupCall,
     confirmLeavingCall: prototype.confirmLeavingCall,
@@ -85,7 +72,6 @@ function joinCallFromLink(host: object, groupCallId?: string, inviteHash?: strin
   return AppImManager.prototype.joinCallFromLink.call(host, PEER_ID, groupCallId, inviteHash) as Promise<void>;
 }
 
-/** The user in a video chat: another chat's, unless told which; leaving it is a step of `steps`. */
 function inVideoChat(options: {chatId?: ChatId, id?: string, accountNumber?: number, steps?: string[]} = {}) {
   const instance = {
     chatId: options.chatId ?? (88 as ChatId),
@@ -160,7 +146,7 @@ describe('a video chat a link points at', () => {
 
     await joinCallFromLink(host, id);
 
-    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'VoiceChat.LinkInvalid'});
+    expect(toastNew).toHaveBeenCalledWith({langPackKey: 'VoiceChat.LinkInvalid'});
     expect(mocks.chooseGroupCallJoinAs).not.toHaveBeenCalled();
     expect(mocks.confirmGroupCallJoin).not.toHaveBeenCalled();
     expect(mocks.confirmationPopup).not.toHaveBeenCalled();
@@ -176,7 +162,6 @@ describe('a video chat a link points at', () => {
     await joinCallFromLink(host, undefined, 'speaker');
 
     expect(mocks.showOngoingCall).toHaveBeenCalledWith(current);
-    // * its speaker invite: used if an admin keeps the user muted there
     expect(rejoinWithInviteHash).toHaveBeenCalledWith(current, 'speaker');
     expect(mocks.chooseGroupCallJoinAs).not.toHaveBeenCalled();
     expect(mocks.confirmationPopup).not.toHaveBeenCalled();
@@ -201,6 +186,7 @@ describe('a video chat a link points at', () => {
     inVideoChat({steps});
     mocks.showCallAccount.mockImplementation(async(accountNumber) => {
       steps.push('account ' + accountNumber);
+      return true;
     });
     mocks.confirmationPopup.mockImplementation(async() => {
       steps.push('asked to leave');
@@ -216,9 +202,7 @@ describe('a video chat a link points at', () => {
     await joinCallFromLink(host, '123');
 
     expect(mocks.confirmationPopup.mock.calls[0][0].descriptionLangKey).toBe('Call.Confirm.Discard.Voice.ToVoice.Text');
-    // * no "join the video chat?" after the yes to leaving
     expect(mocks.chooseGroupCallJoinAs.mock.calls[0][0]).toMatchObject({confirm: false});
-    // * the question is the joining account's: the tab went back to it first
     expect(steps).toEqual(['account ' + getCurrentAccount(), 'asked to leave', 'join as', 'leave', 'join']);
   });
 
@@ -231,7 +215,6 @@ describe('a video chat a link points at', () => {
 
     expect(mocks.chooseGroupCallJoinAs).not.toHaveBeenCalled();
 
-    // * the call the user is in is left only for the one they join
     mocks.confirmationPopup.mockResolvedValueOnce(undefined);
     mocks.chooseGroupCallJoinAs.mockResolvedValue(undefined);
 
@@ -252,7 +235,6 @@ describe('a live stream a link points at', () => {
 
     expect(mocks.confirmGroupCallJoin.mock.calls[0].slice(1)).toEqual([PEER_ID, 'Weekly sync']);
     expect(host.watchLiveStream).toHaveBeenCalledTimes(1);
-    // * that very stream: not another the chat may have started while the question was open
     expect(host.watchLiveStream.mock.calls[0][0]).toBe(PEER_ID);
     expect(host.watchLiveStream.mock.calls[0][2]).toBe('123');
     expect(mocks.chooseGroupCallJoinAs).not.toHaveBeenCalled();

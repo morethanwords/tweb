@@ -21,7 +21,6 @@ const LoadingDialogSkeleton: Component<{
 }> = (props) => {
   const [animating, setAnimating] = createSignal(false);
 
-  // Add the animation after timeout to save some performance while quickly scrolling
   const timeout = self.setTimeout(() => {
     setAnimating(true);
   }, 1500);

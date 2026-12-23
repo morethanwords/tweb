@@ -11,16 +11,6 @@ import rootScope from '@lib/rootScope';
 import WalletChatCard from '@components/wallet/chatCard';
 import styles from '@components/popupSandbox/sandbox.module.scss';
 
-/**
- * Gram transfer cards the way a chat shows them, over a plain wallpaper: one of every kind, and two that this
- * device "sends" — one is delivered and one fails a few seconds after the story opens, so their settle plays. The
- * delivered one sends the whole balance: its served message says a little more than the draft's estimate.
- *
- * `scene: 'arrival'`: one incoming transfer comes in while the "chat" is open — it rises in when read and its
- * glyphs lift under the glare. `scene: 'flight'`: a transfer this device sends from the chat — a gem is thrown
- * from the top left into its card (chatCard/flight), as the wallet's amount screen throws it.
- */
-
 const SETTLE_AFTER = 2500;
 const ARRIVE_AFTER = 700;
 const FLY_AFTER = 600;
@@ -61,11 +51,9 @@ export function mountWalletChatCards(options: {
     pending
   } as Message.messageService);
 
-  // * an encrypted comment comes as its bare payload: 96 bytes cover with 32 letters
   const payload = btoa(String.fromCharCode(...new Uint8Array(96)));
-  // * the whole balance less the quoted fee: the served message says what arrived, the fee the chain took was smaller
   const delivered = make(true, transfer('24996000000', {transaction_id: ''}), {is_outgoing: true}, true);
-  const failing = make(true, transfer('7500000000', {transaction_id: '', comment: 'For the tickets'}), {is_outgoing: true}, true);
+  const failing = make(true, transfer('7500000000', {transaction_id: '', comment: 'For the tickets', pFlags: {comment_encrypted: true}}), {is_outgoing: true}, true);
   const all: Message.messageService[] = [
     make(false, transfer('1500000000', {comment: 'For the coffee ☕️'}), {unread: true}),
     make(true, transfer('-120000000000')),
@@ -91,7 +79,6 @@ export function mountWalletChatCards(options: {
 
   const timeouts: number[] = [];
   if(scene === 'arrival') {
-    // * as the chat gets it: announced first (the card learns it is fresh), rendered after
     timeouts.push(window.setTimeout(() => {
       const arriving = make(false, transfer('2750000000', {comment: 'Lunch'}), {unread: true});
       rootScope.dispatchEvent('history_multiappend', arriving);
@@ -140,11 +127,6 @@ export function mountWalletChatCards(options: {
   };
 }
 
-/**
- * A message with a TON address in it, the way a chat writes it (wrapRichText marks the address): a click opens the
- * address's menu. The app wires the link's handler in internalLinkProcessor; the sandbox, which never loads it,
- * hands the click straight to the menu.
- */
 export async function mountWalletAddressMessage(options: {address: string}) {
   const [{default: wrapRichText}, {default: openTonAddressMenu}] = await Promise.all([
     import('@lib/richTextProcessor/wrapRichText'),
@@ -179,10 +161,6 @@ export async function mountWalletAddressMessage(options: {address: string}) {
   };
 }
 
-/**
- * What a Gram transfer reads like where its card is not, for every kind of transfer: the chat's service line (its
- * fiat in `currency`, the wallet's), the chat list's line with its icon, a notification, and a reaction to one's own
- */
 export async function mountWalletChatTexts(options: {
   peerId: PeerId,
   selfId: PeerId,

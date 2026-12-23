@@ -12,10 +12,8 @@ import type {Editor} from '@tiptap/core';
 import {Fragment, Slice} from '@tiptap/pm/model';
 import {typeTextThroughEditorView, useChatInputEditorHarness, type TiptapEditorInternals} from '@/tests/helpers/chatInputEditorHarness';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 
-/** A paste whose clipboard holds `text` as plain text, and `html` beside it when given */
 function createPasteEvent(text = '', html = '') {
   const event = new Event('paste', {bubbles: true, cancelable: true}) as ClipboardEvent;
   Object.defineProperty(event, 'clipboardData', {
@@ -24,12 +22,6 @@ function createPasteEvent(text = '', html = '') {
   return event;
 }
 
-/**
- * What a caption, a forward comment, a poll description or a fact check hands to
- * the manager on send. Every one of them reads its field with
- * `getRichValueWithCaret`, which answers from the mounted editor — so this is the
- * contract that keeps the plain fields sending what the person typed.
- */
 describe('plain message field', () => {
   const mounted: Array<{destroy(): void}> = [];
   const {mountEditor} = useChatInputEditorHarness();
@@ -40,8 +32,6 @@ describe('plain message field', () => {
     messageField?: boolean
   ) => {
     const inputField = new InputField({withLinebreaks: true, ...options});
-    // what InputFieldMessage does before attaching: a caption or a forward comment
-    // is a message field, and declares all the formatting a plain message carries
     if(messageField) inputField.input.classList.replace('input-field-input', 'input-message-input');
     document.body.append(inputField.container);
     const editor = attachPlainMessageEditor(inputField.input, editorOptions);
@@ -69,13 +59,11 @@ describe('plain message field', () => {
     ];
     editor.setTextWithEntities('bold link', entities);
 
-    // The send paths call exactly this.
     const read = getRichValueWithCaret(inputField.input, true, false);
     expect(read.value).toBe('bold link');
     expect(read.entities).toEqual(expect.arrayContaining(entities));
   });
 
-  // a chat input turns into a plain field where rich posting is off, and its toolbar keeps asking
   test('answers that a list cannot be made, rather than throwing for the command it lacks', () => {
     const {editor} = mountCaption();
     editor.setTextWithEntities('caption');
@@ -100,15 +88,10 @@ describe('plain message field', () => {
     const {editor, inputField} = mountField({maxLength: 10});
     editor.setTextWithEntities('caption');
 
-    // The document also holds the technical trailing paragraph; counting it would
-    // make the field report one character too many.
     expect(inputField.value).toBe('caption');
     expect([...inputField.value].length).toBe(7);
   });
 
-  // What every draft, edited message and fact check used to be filled with: the
-  // value rendered into DOM and parsed straight back out. The field takes the
-  // text and entities themselves now, and must land on the same document.
   const DRAFTS: Array<{name: string, text: string, entities: MessageEntity[]}> = [
     {
       name: 'inline marks',
@@ -246,7 +229,6 @@ describe('plain message field', () => {
     expect(editor.getLegacyValueIfLossless()).toBeTruthy();
   });
 
-  // A list is rich-only: what a caption shows as list markers is its text.
   test('keeps a typed list marker as text', async() => {
     const {editor, inputField} = mountField();
     const {editor: tiptap} = editor as unknown as {editor: Editor};
@@ -274,7 +256,7 @@ describe('plain message field', () => {
     expect(editor.getMode()).toBe('plain');
   });
 
-  // a browser copies the block a selection ends at the start of, empty
+  // The browser can include an empty copy of a block when the selection ends at its start.
   test.each([
     '<ol></ol>',
     '<ul><li></li></ul>',
@@ -289,15 +271,12 @@ describe('plain message field', () => {
   test('keeps the markers of an empty list inside what is pasted, and a checklist item\'s box anywhere', () => {
     const {inputField} = mountCaption();
     inputField.input.dispatchEvent(createPasteEvent('a\n\nb', '<p>a</p><ul><li></li></ul><p>b</p>'));
-    // the marker, its trailing space aside
     expect(getRichValueWithCaret(inputField.input, true, false).value).toMatch(/^a\n- ?\nb$/);
 
     const {inputField: checklist} = mountCaption();
     checklist.input.dispatchEvent(createPasteEvent('a\n\n', '<p>a</p><ul><li><input type="checkbox" checked></li></ul>'));
     expect(getRichValueWithCaret(checklist.input, true, false).value).toMatch(/^a\n- \[x\] ?$/);
 
-    // nor one that is all there is, nor in the field's own copy, which leaves out what it only reached
-    // the start of as it is copied
     for(const [html, value] of [
       ['<ul><li></li></ul>', /^- ?$/],
       ['<p data-pm-slice="0 0 []">a</p><ul><li><p></p></li></ul>', /^a\n- ?$/]
@@ -372,13 +351,10 @@ describe('plain message field', () => {
 
     const value = getRichValueWithCaret(inputField.input, true, false);
     expect(value.value).toBe('- [x] done\n- [ ] todo\n3. three\n2. two\n- [x] boxed\n- first\nsecond');
-    // what the composer sends for the same lists
     expect(value.value).toBe(composer.getRichValue(true, false).value);
     expect(value.entities).toContainEqual(expect.objectContaining({_: 'messageEntityBold', offset: value.value.indexOf('boxed'), length: 5}));
   });
 
-  // The media popup sends its caption on the send shortcut, from its own Enter handler — the field
-  // only has to keep the shortcut out of the text and say so, since stopping it prevents the default.
   describe('a caption whose popup sends on the send shortcut', () => {
     beforeEach(() => setAppSettingsSilent('sendShortcut', 'enter'));
 
@@ -414,11 +390,9 @@ describe('plain message field', () => {
         const event = pressEnter(inputField.input, {shiftKey: true});
         expect(event.defaultPrevented).toBe(true);
         expect(isSendShortcutLeft(event)).toBe(false);
-        // a break would sit inside the one paragraph: the value tells it, not the paragraphs
         expect(editor.getRichValue(false).value).toBe('');
       }
 
-      // a field whose popup does not send on Enter takes Enter for a line — but not an empty one's
       const {editor, inputField} = mountField();
       editor.focusAtEnd();
       expect(pressEnter(inputField.input).defaultPrevented).toBe(true);
@@ -449,8 +423,6 @@ describe('plain message field', () => {
       expect(editor.getRichValue(false).value).toBe('description\n');
     });
 
-    // A one-line field takes no line break at all, so its Enter belongs to whatever the
-    // field sits in: the popup's confirm button, a poll option moving to the next one.
     test('leaves Enter to the popup in a one-line field', () => {
       const {editor, inputField} = mountField({withLinebreaks: false});
       editor.setTextWithEntities('Folder');
@@ -481,11 +453,6 @@ describe('plain message field', () => {
     });
   });
 
-  /**
-   * The composer keeps an empty paragraph after the document so a block at the end of a
-   * message has a line to type after. A plain field can hold no block, and the line it
-   * would leave under the text carries "Type something..." over the field's own placeholder.
-   */
   describe('the composer\'s trailing paragraph', () => {
     const trailingPlaceholders = (input: HTMLElement) =>
       input.querySelectorAll('.chat-input-trailing-placeholder').length;
@@ -501,21 +468,17 @@ describe('plain message field', () => {
       expect(editor.getRichValue(false).value).toBe('caption');
     });
 
-    // a field with no block to type after takes no paragraph for the technical one
     test('keeps the last empty line of a value in a field that holds no block', () => {
       const {editor, inputField} = mountField();
       const {editor: tiptap} = editor as unknown as {editor: Editor};
       editor.setTextWithEntities('one\n');
       expect(editor.getRichValue(false).value).toBe('one\n');
-      // nothing takes it for the technical paragraph: not the label (a plain field hides that)…
       expect(trailingPlaceholders(inputField.input)).toBe(0);
-      // …nor the clipboard, which leaves the technical one out of a select-all
       tiptap.commands.selectAll();
       const {slice} = tiptap.view.serializeForClipboard(tiptap.state.selection.content());
       expect(slice.content.childCount).toBe(2);
     });
 
-    // a caption may end in a quote, and the line after it is where the second break leaves it for
     test('is kept in a field that can hold a quote, and a second break leaves one that ends it', () => {
       const {editor, inputField} = mountCaption();
       const {editor: tiptap} = editor as unknown as {editor: Editor};
@@ -540,11 +503,6 @@ describe('plain message field', () => {
     });
   });
 
-  /**
-   * A field carries the formatting it declares — `can-format`, or all of it for a
-   * message field (a caption, a forward comment) — and nothing else: no shortcut,
-   * no typed markdown, no value arriving with it puts any of the rest into it.
-   */
   describe('formatting', () => {
     const press = (input: HTMLElement, init: KeyboardEventInit) => {
       input.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, ...init}));
@@ -593,7 +551,6 @@ describe('plain message field', () => {
       expect(editor.supportsMarkup('link')).toBe(true);
     });
 
-    // the tooltip's path: applying a mark clears code and a formatted date — of those the field has
     test('applies what a field declares when code and dates are not among it', () => {
       const {editor} = mountField({canHaveFormatting: ['bold', 'italic', 'link']});
       editor.setTextWithEntities('fact');
@@ -613,7 +570,6 @@ describe('plain message field', () => {
       expect(editor.supportsMarkup('monospace')).toBe(true);
     });
 
-    // a plain field has no heading, and a one-line one no code block, for these to make
     test.each([
       ['heading level', {key: '1', code: 'Digit1', ctrlKey: true, altKey: true}]
     ] as const)('takes the %s shortcut without throwing', (_name, init) => {
@@ -631,11 +587,6 @@ describe('plain message field', () => {
     });
   });
 
-  /**
-   * The app draws an emoji as its own image wherever the platform's font would
-   * not (jsdom's agent is not an Apple one), and a field shows it as the message
-   * will — over the text, which stays what is sent.
-   */
   describe('emoji', () => {
     const images = (input: HTMLElement) => [...input.querySelectorAll<HTMLElement>('.chat-input-emoji-image')];
 
@@ -674,7 +625,6 @@ describe('plain message field', () => {
       expect(images(inputField.input)).toHaveLength(1);
     });
 
-    // formatting can split one emoji over text nodes: it stays one image, not one per part
     test('is one image when formatting splits it over text nodes', () => {
       const {editor, inputField} = mountCaption();
       const grapheme = '\u{1F469}\u{1F3FD}\u200D\u{1F4BB}';
@@ -698,8 +648,6 @@ describe('plain message field', () => {
     });
   });
 
-  // The emoji panel takes the focus itself, and a field opened with a value — a folder
-  // name, a contact note — may never have been given a caret at all.
   describe('what the emoji panel inserts', () => {
     test('goes after the text when the field was never focused', () => {
       const {editor} = mountField({withLinebreaks: false});

@@ -17,10 +17,6 @@ const mocks = vi.hoisted(() => {
     configurable: true,
     value: {supports: () => false}
   });
-  Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
-    configurable: true,
-    value: () => 'data:image/webp;base64,'
-  });
 
   return {
     collected: undefined as Promise<void> | undefined,

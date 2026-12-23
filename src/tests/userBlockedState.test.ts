@@ -24,7 +24,6 @@ function makeManager() {
   };
 }
 
-// * the blocked list's pages, as the server answers them
 function makeUsersManager(profileManager: ReturnType<typeof makeManager>, blockedUserIds: UserId[]) {
   const manager = new AppUsersManager();
   Object.assign(manager, {
@@ -77,7 +76,6 @@ describe('whether a user is blocked', () => {
     await Promise.resolve();
     expect(manager.getProfile).toHaveBeenCalledExactlyOnceWith(4);
 
-    // * the profile came: it says blocked, and nothing more is asked
     manager.usersFull[4] = {_: 'userFull', id: 4, pFlags: {blocked: true}};
     expect(manager.isUserKnownBlocked(4)).toBe(true);
     await Promise.resolve();
@@ -107,7 +105,6 @@ describe('whether a user is blocked', () => {
 
     await usersManager.getBlocked(0, 20);
     expect(profileManager.isUserKnownBlocked(7)).toBe(true);
-    // * the update may be newer than the page
     expect(profileManager.isUserKnownBlocked(8)).toBe(false);
   });
 

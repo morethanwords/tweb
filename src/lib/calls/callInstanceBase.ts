@@ -1,3 +1,4 @@
+import {bindActiveWindowListener, getAppWindow} from '@helpers/appWindow';
 import safePlay from '@helpers/dom/safePlay';
 import EventListenerBase, {EventListenerListeners} from '@helpers/eventListenerBase';
 import createSerializedQueue, {SerializedQueue} from '@helpers/createSerializedQueue';
@@ -28,19 +29,16 @@ export type TryAddTrackOptions = {
 
 type MediaDeviceChangeKind = 'audio' | 'video' | 'output';
 
-/** How one remote participant is heard locally (element volume, 0..1). */
 export type OutputAudioState = {volume: number, muted: boolean};
 
 export const DEFAULT_OUTPUT_AUDIO_STATE: Readonly<OutputAudioState> = {volume: 1, muted: false};
 
-// Remote audio is played by one element per remote track, keyed by its source,
-// so a new participant never touches the element anyone else is heard through.
+// Remote audio is played by one element per remote track, keyed by its source: a new participant never touches the element anyone else is heard through.
 export function getOutputAudioElementKey(source: string | number) {
   return 'audio:' + source;
 }
 
 export default abstract class CallInstanceBase<E extends EventListenerListeners> extends EventListenerBase<E> {
-  // * the account the call belongs to: the tab may show another one meanwhile (see callAccount)
   public accountNumber: ActiveAccountNumber;
   public managers: AppManagers;
   public myId: PeerId;
@@ -64,20 +62,13 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   protected player: HTMLElement;
   protected elements: Map<string, HTMLMediaElement>;
 
-  // Played inside the gesture that starts the call (fixSafariAudio). WebKit
-  // lifts its autoplay restriction per element, so a group call hands this
-  // element to its first remote audio track instead of creating a fresh one.
+  // Played inside the gesture that starts the call (fixSafariAudio). WebKit lifts its autoplay restriction per element, so a group call hands this element to its first remote audio track.
   protected audio: HTMLAudioElement;
-  // Remote audio elements whose play() the autoplay policy refused; retried on
-  // the next user gesture (Safari without an active capture, for example).
   private playbackBlockedElements = new Set<HTMLMediaElement>();
+  private unbindPlaybackRetry: (() => void)[];
   private observedOutputAudioTracks = new WeakSet<MediaStreamTrack>();
-  // Where each remote audio track currently plays; read by the track's single
-  // `unmute` listener (see playRemoteAudio).
   private remoteAudioTargets = new WeakMap<MediaStreamTrack, {element: HTMLMediaElement, stream: MediaStream}>();
-  // The on-screen tiles are clones of the per-source video elements (see
-  // cloneVideoElement); tracked so a new stream for the source reaches them
-  // wherever they are rendered, Document PiP included.
+  // The on-screen tiles are clones of the per-source video elements; tracked so a new stream for the source reaches them wherever they are rendered, Document PiP included.
   private videoClones = new Map<string, WeakRefSet<HTMLVideoElement>>();
 
   protected getStream: ReturnType<typeof getStreamCached>;
@@ -85,11 +76,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   constructor() {
     super(false);
 
-    // Keep `outputDeviceId` as the last sink that every owned element actually
-    // accepted. A persisted id is only a requested value until setSinkId
-    // succeeds; seeding the committed field with it made a rejected startup
-    // application roll back to the same unavailable sink and left future
-    // elements believing it was live.
+    // `outputDeviceId` is the last sink every owned element actually accepted: a persisted id is only a requested value until setSinkId succeeds.
     const persistedOutputDeviceId = appSettings.callDevices?.speakerId || '';
     this.outputDeviceId = '';
 
@@ -100,7 +87,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
 
     this.elements = new Map();
 
-    // possible Safari fix
     const audio = this.audio = new Audio();
     audio.autoplay = true;
     audio.volume = 1.0;
@@ -112,9 +98,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     this.getStream = getStreamCached();
 
     if(persistedOutputDeviceId) {
-      // Reuse the same generation/serialization path as a live picker change.
-      // This makes an immediate user selection supersede a still-pending saved
-      // sink instead of the late constructor write winning the race.
+      // Same generation/serialization path as a live picker change, so an immediate user selection supersedes a still-pending saved sink.
       void this.setOutputDeviceId(persistedOutputDeviceId).catch((err) => {
         this.log?.warn?.('applying persisted call speaker failed', err);
       });
@@ -143,10 +127,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   public async requestAudioSource(muted: boolean): Promise<void> {
     const currentTrack = this.streamManager?.inputStream?.getAudioTracks()[0];
     if(currentTrack && !this.isInputTrackAvailable(currentTrack)) {
-      // A live-but-muted source is not producing samples. Leaving it enabled
-      // made every later unmute reuse the same dead capture forever. Keep the
-      // transition fail-closed and reuse the transactional device-swap path so
-      // the sender, StreamManager and cleanup bookkeeping change together.
+      // A live-but-muted source is not producing samples, and reusing it on every later unmute reused the same dead capture. Fail closed through the transactional device-swap path so sender, StreamManager and cleanup change together.
       this.setMuted(true);
       await this.setInputAudioDeviceId(appSettings.callDevices?.microphoneId || '');
     }
@@ -198,7 +179,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
 
   public abstract get streamManager(): StreamManager;
 
-  /** The microphone track the call sends, muted or not. */
   public getInputAudioTrack(): MediaStreamTrack | undefined {
     return this.streamManager?.inputStream?.getAudioTracks()[0];
   }
@@ -206,7 +186,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   public abstract get description(): LocalConferenceDescription;
   public abstract toggleMuted(): Promise<void>;
 
-  // * for a subclass, once its options are assigned: a call made without an account is the tab's
   protected bindAccount() {
     this.accountNumber ??= getCurrentAccount();
     this.myId ??= rootScope.myId;
@@ -215,14 +194,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
 
   public cleanup() {
     this.heldCall?.release();
-
-    // Invalidate getUserMedia / setSinkId work that can still resolve after
-    // the call has already released its registered streams and elements.
-    for(const kind of ['audio', 'video', 'output'] as const) {
-      ++this.mediaDeviceChangeGenerations[kind];
-    }
-    this.pendingInputAudioTracks.forEach((track) => stopTrack(track));
-    this.pendingInputAudioTracks.clear();
+    this.cancelPendingMediaWork();
 
     this.stopRetryingBlockedPlayback();
     this.videoClones?.clear();
@@ -234,6 +206,16 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     this.streamManager?.stop();
 
     super.cleanup();
+  }
+
+  // Invalidate getUserMedia / setSinkId work that can still resolve after
+  // the call has already released its registered streams and elements.
+  protected cancelPendingMediaWork() {
+    for(const kind of ['audio', 'video', 'output'] as const) {
+      ++this.mediaDeviceChangeGenerations[kind];
+    }
+    this.pendingInputAudioTracks.forEach((track) => stopTrack(track));
+    this.pendingInputAudioTracks.clear();
   }
 
   public onTrack(event: RTCTrackEvent) {
@@ -272,7 +254,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     }
 
     if(!isVideo) {
-      // Our own microphone is never played back.
       if(isOutput) {
         this.attachOutputAudioTrack(stream, track, source);
       }
@@ -293,7 +274,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
       }
 
       elements.delete(elementEndpoint);
-      // element.remove();
     }, {once: true});
 
     const useStream = stream;
@@ -307,21 +287,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
 
       element.setAttribute('playsinline', 'true');
       element.muted = true;
-      // Mirror ONLY our own self-view (`type === 'input'`), never the remote
-      // participant's video (`type === 'output'`). This matches every video
-      // client (iOS/tgcalls, FaceTime, Zoom, …): the left/right flip is a
-      // local presentation convenience so you see yourself as in a mirror
-      // (pat your hair on the correct side). It is NOT a property of the
-      // stream — the pixels on the wire are always un-mirrored, so the other
-      // side sees us as in real life (text/gestures un-inverted). Mirroring
-      // their incoming feed too would flip any text they hold up and reverse
-      // their gestures relative to reality. tgcalls enforces this by only
-      // flipping frames from the local camera buffer (TGRTCCVPixelBuffer);
-      // decoded remote frames are never flipped.
-      //
-      // Exception: our own rear-facing camera (`facingMode === 'environment'`)
-      // stays un-mirrored — flipping it would invert any text or sign the
-      // user is pointing the camera at. shouldMirrorVideoTrack handles that.
+      // Mirror ONLY our own self-view (`type === 'input'`), never the remote video: the flip is a local mirror convenience, the wire carries un-mirrored frames, and mirroring their feed would invert any text they hold up (tgcalls flips only local camera frames). Our rear-facing camera (`facingMode === 'environment'`) stays un-mirrored (shouldMirrorVideoTrack).
       if(type === 'input' && shouldMirrorVideoTrack(track)) {
         element.classList.add('call-video-mirror');
       }
@@ -348,15 +314,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     return source;
   }
 
-  /**
-   * Play one remote audio track through its own element. Each element is
-   * created once per source and only ever (re)assigned its own track, so
-   * someone joining never interrupts anyone else — the previous single shared
-   * element had its srcObject reset for every new track, restarting playback
-   * for the whole call. Chromium mixes every element's WebRTC audio in one
-   * renderer, so the per-element cost is small, and per-element volume is what
-   * makes per-participant volume possible.
-   */
+  /** One element per source, only ever assigned its own track: someone joining never interrupts anyone else (resetting the srcObject of one shared element restarted playback for the whole call), and per-element volume gives per-participant volume */
   private attachOutputAudioTrack(stream: MediaStream | undefined, track: MediaStreamTrack, source: string) {
     const key = getOutputAudioElementKey(source);
     let element = this.elements.get(key);
@@ -369,7 +327,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     }
 
     this.applyOutputAudioState(element, source);
-    // Every remote source gets its own single-track stream from the SDP msid.
     this.playRemoteAudio(element, stream ?? new MediaStream([track]), track);
 
     if(!this.observedOutputAudioTracks.has(track)) {
@@ -380,11 +337,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     }
   }
 
-  /**
-   * The element primed by fixSafariAudio, while no remote track has it yet.
-   * Moves it out of the plain `audio` slot so it is owned (and released) like
-   * any per-source element.
-   */
+  /** Moves the element primed by fixSafariAudio out of the plain `audio` slot so it is owned (and released) like any per-source element */
   private takePrimedAudioElement(): HTMLAudioElement | undefined {
     const {audio} = this;
     if(!audio || this.elements.get('audio') !== audio) {
@@ -395,13 +348,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     return audio;
   }
 
-  /**
-   * Stop playing a remote audio source and free its element (and the media
-   * player behind it — browsers cap those per page). Called when the source's
-   * track ends and when its participant leaves (the entry is removed from the
-   * SDP). With `track`, only if the element still plays that track: a late
-   * signal about a replaced track must not silence its successor.
-   */
+  /** Called when the source's track ends and when its participant leaves. With `track`, only if the element still plays it: a late signal about a replaced track must not silence its successor */
   protected releaseOutputAudio(source: string | number, track?: MediaStreamTrack): boolean {
     const key = getOutputAudioElementKey(source);
     const element = this.elements.get(key);
@@ -420,12 +367,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     return true;
   }
 
-  /**
-   * Play a remote audio stream through `element`: now, again whenever the
-   * track resumes producing frames (it can start muted until negotiation or
-   * decryption completes), and on the next user gesture if the autoplay policy
-   * refused. Shared by the group-call elements and the 1-on-1 call's one.
-   */
+  /** Plays now, again whenever the track resumes producing frames (it can start muted until negotiation or decryption completes), and on the next user gesture if autoplay was refused */
   protected playRemoteAudio(element: HTMLMediaElement, stream: MediaStream, track: MediaStreamTrack) {
     if(element.srcObject !== stream) {
       element.srcObject = stream;
@@ -445,7 +387,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     }
   }
 
-  /** Per-source playback state; group calls map it to the participant. */
   protected getOutputAudioState(source: string): OutputAudioState {
     return DEFAULT_OUTPUT_AUDIO_STATE;
   }
@@ -457,7 +398,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     element.muted = muted;
   }
 
-  /** Re-apply the playback state of every remote audio element of `sources`. */
   protected refreshOutputAudioState(sources: Iterable<number | string>) {
     for(const source of sources) {
       const element = this.elements.get(getOutputAudioElementKey(source));
@@ -488,16 +428,21 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   }
 
   private retryPlaybackOnGesture(element: HTMLMediaElement) {
-    const wasEmpty = !this.playbackBlockedElements.size;
     this.playbackBlockedElements.add(element);
-    if(wasEmpty) {
-      document.addEventListener('pointerdown', this.retryBlockedPlayback, true);
-      document.addEventListener('keydown', this.retryBlockedPlayback, true);
-    }
+    // bound once: the gesture lands in the window the app is in (the Document PiP's while popped out) or in the tab that opened it, whose Return to Tab is pressed there
+    this.unbindPlaybackRetry ||= (['pointerdown', 'keydown'] as const).flatMap((type) => {
+      document.addEventListener(type, this.retryBlockedPlaybackFromTab, true);
+      return [
+        () => document.removeEventListener(type, this.retryBlockedPlaybackFromTab, true),
+        bindActiveWindowListener((win) => win.document, type, this.retryBlockedPlayback, true)
+      ];
+    });
   }
 
   // Released elements leave the set (releaseOutputAudio); the 1-on-1 call's
   // element is never attached to the document, so attachment is no criterion.
+  private retryBlockedPlaybackFromTab = () => this.retryBlockedPlayback();
+
   private retryBlockedPlayback = () => {
     const elements = [...this.playbackBlockedElements];
     this.stopRetryingBlockedPlayback();
@@ -506,11 +451,10 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
 
   private stopRetryingBlockedPlayback() {
     this.playbackBlockedElements?.clear();
-    document.removeEventListener('pointerdown', this.retryBlockedPlayback, true);
-    document.removeEventListener('keydown', this.retryBlockedPlayback, true);
+    this.unbindPlaybackRetry?.forEach((unbind) => unbind());
+    this.unbindPlaybackRetry = undefined;
   }
 
-  /** A tile for `source`: a clone of its video element, kept in sync with it. */
   protected cloneVideoElement(source: string, element: HTMLVideoElement): HTMLVideoElement {
     const clone = element.cloneNode() as HTMLVideoElement;
     clone.srcObject = element.srcObject;
@@ -532,14 +476,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     });
   }
 
-  /**
-   * Free the video element of a remote source whose entry is gone (its
-   * participant stopped the video or left, or the connection was replaced):
-   * it holds a media player and would keep receiving the speaker selection
-   * until hang-up. With `track`, only if the element still shows it. Unless
-   * `keepTiles`, the source's tile registry goes too; a replaced connection
-   * keeps it so its next stream reaches the tiles still on screen.
-   */
+  /** A replaced connection keeps the tile registry (`keepTiles`) so its next stream reaches the tiles still on screen; the element holds a media player and would keep receiving the speaker selection until hang-up */
   protected releaseOutputVideo(source: string | number, track?: MediaStreamTrack, keepTiles?: boolean): boolean {
     const key = '' + source;
     const element = this.elements.get(key);
@@ -566,13 +503,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     });
   }
 
-  /**
-   * Every live media element whose output sink belongs to this call.
-   *
-   * Most call types render through `elements`. P2P owns one additional audio
-   * element in its engine state, so subclasses can extend this iterable while
-   * the base class keeps generation, serialization and rollback in one place.
-   */
+  /** P2P owns one additional audio element in its engine state, so subclasses extend this iterable while the base class keeps generation, serialization and rollback in one place */
   protected getOutputDeviceElements(): Iterable<HTMLMediaElement> {
     return this.elements.values();
   }
@@ -596,10 +527,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     });
   }
 
-  // Apply a new audio output device to every <audio> / <video> element we
-  // own. Used by the in-call settings popup when the user picks a different
-  // speaker — the change must propagate to live elements, not just future
-  // ones (those pick up `this.outputDeviceId` in `tryAddTrack`).
   public async setOutputDeviceId(deviceId: string): Promise<boolean> {
     const generation = this.beginMediaDeviceChange('output');
     const nextDeviceId = deviceId || '';
@@ -644,42 +571,19 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     return this.mediaDeviceChangeQueues[kind].enqueue(callback);
   }
 
-  /**
-   * The ONE mid-call input-device swap transaction: acquire the replacement
-   * stream, serialize the sender commit per kind, keep a pending audio track
-   * registered while the swap is in flight, and unwind on every stale/closing
-   * detection. Both the streamManager-backed calls (this class) and P2P (which
-   * keeps its local streams outside StreamManager) run THIS method — they
-   * differ only in the hooks below, never in the transaction shape.
-   */
+  /** The ONE mid-call input-device swap transaction, shared by streamManager-backed calls and P2P (which keeps its local streams outside StreamManager): they differ only in the hooks below */
   protected async runInputDeviceSwap(opts: {
     kind: 'audio' | 'video',
     constraints: MediaStreamConstraints,
-    /**
-     * undefined → proceed; boolean → abandon the swap (the fresh stream is
-     * released) with that result. Sites: 'acquired' (right after getUserMedia),
-     * 'queued' (entering the per-kind serialization queue), 'swapped' (after a
-     * successful sender swap — `false` additionally triggers `rollback`) and
-     * 'failed' (after a rejected swap; undefined rethrows the swap error).
-     * Each caller encodes its own staleness predicates AND their per-site
-     * precedence, which is why this is a function of the site.
-     */
+    /** undefined → proceed; boolean → abandon the swap (the fresh stream is released) with that result. Sites: 'acquired', 'queued', 'swapped' (`false` additionally triggers `rollback`) and 'failed' (undefined rethrows). Each caller encodes its own staleness predicates and their per-site precedence */
     shouldAbandon: (site: 'acquired' | 'queued' | 'swapped' | 'failed', generation: number) => boolean | undefined,
-    /**
-     * Resolve the live swap targets once inside the queue. undefined → no
-     * usable sender/track pair (throws the common could-not-replace error).
-     * `rollback` carries its own applicability guards.
-     */
+    /** Resolve the live swap targets once inside the queue; undefined → no usable sender/track pair. `rollback` carries its own applicability guards */
     resolveSwap: (newTrack: MediaStreamTrack) => {
       oldTrack: MediaStreamTrack,
       swap: () => MaybePromise<void>,
       rollback: () => MaybePromise<void>
     } | undefined,
-    /**
-     * A multi-sender swap can fail half-applied and must be compensated; a
-     * single-sender replaceTrack that rejects leaves the old track in place
-     * per spec, so compensating would only double the churn.
-     */
+    /** A multi-sender swap can fail half-applied and must be compensated; a single-sender replaceTrack that rejects leaves the old track in place per spec */
     rollbackOnSwapFailure: boolean,
     getPendingAudioEnabled: (oldTrack: MediaStreamTrack) => boolean,
     release?: (stream: MediaStream) => void,
@@ -807,16 +711,12 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
           rollback: () => this.replaceSenderTrack?.(kind, newTrack, oldTrack) ?? Promise.resolve()
         };
       },
-      // The group override walks multiple senders and can fail half-swapped.
       rollbackOnSwapFailure: true,
       getPendingAudioEnabled: (oldTrack) => oldTrack.enabled,
       commit: opts.commit
     });
   }
 
-  // Mid-call mic swap: acquire the new device, hand the resulting track
-  // over to the streamManager, and hot-swap every sender still bound to the
-  // old track. Sender commit is serialized by replaceInputDevice.
   public setInputAudioDeviceId(deviceId: string): Promise<boolean> {
     if(!this.isSharingAudio) return Promise.resolve(true);
     return this.replaceInputDevice({
@@ -830,25 +730,11 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     });
   }
 
-  // Find every locally-owned <video> whose `srcObject` is the *source*
-  // stream that originally carried `oldTrack` and: (1) splice the new track
-  // in / remove the old one so the MediaStream still represents reality,
-  // (2) re-assign `srcObject` so Chromium re-evaluates the track list —
-  // Chrome silently keeps showing the old (frozen) frame if you only
-  // `addTrack` to an already-attached MediaStream.
-  //
-  // Walks `document.querySelectorAll('video')` (not just `this.elements`)
-  // because group-call participant tiles are *clones* of the main element
-  // created in `groupCallInstance.getVideoElementFromParticipantByType` —
-  // those clones live outside the elements map but share the same
-  // MediaStream reference, so we need to find them all and refresh each.
-  //
-  // Two-pass: identify matching streams first, THEN mutate. A single pass
-  // would race — the first iteration removes oldTrack from the shared
-  // stream, then the `includes(oldTrack)` check fails for every subsequent
-  // clone that points at the same stream, and only one element refreshes.
+  // Walks the app window's videos (tiles live in the Document PiP's document while popped out) because participant tiles are clones outside `elements` that share the same MediaStream.
+  // Two-pass: identify matching streams first, THEN mutate; the first mutation removes oldTrack from the shared stream and `includes(oldTrack)` would fail for the other clones.
+  // Re-assigning `srcObject` makes Chrome pick up the new track (it keeps the frozen frame after a bare `addTrack`).
   private swapLocalVideoTrack(oldTrack: MediaStreamTrack, newTrack: MediaStreamTrack): void {
-    const allVideos = Array.from(document.querySelectorAll('video'));
+    const allVideos = Array.from(getAppWindow().document.querySelectorAll('video'));
     const targetStreams = new Set<MediaStream>();
     const targetVideos: HTMLVideoElement[] = [];
     for(const video of allVideos) {
@@ -863,18 +749,13 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
       stream.addTrack(newTrack);
     }
     for(const video of targetVideos) {
-      // Re-assigning `srcObject` (even to the same stream) forces Chrome to
-      // pick up the new track. Setting to null first guarantees a clean
-      // repaint cycle even when the browser is mid-frame.
       const stream = video.srcObject;
+      // Detach first to force Chrome to repaint even if it is still presenting a frame from the old track.
       video.srcObject = null;
       video.srcObject = stream;
     }
   }
 
-  // Mid-call camera swap. Mirrors setInputAudioDeviceId, sans the
-  // streamManager.replaceInputAudio (which is audio-only) — for video we
-  // mutate the inputStream directly.
   public setInputVideoDeviceId(deviceId: string): Promise<boolean> {
     if(!this.isSharingVideo) return Promise.resolve(true);
     return this.replaceInputDevice({
@@ -882,7 +763,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
       constraints: {video: getVideoConstraints(deviceId)},
       getOldTrack: () => this.streamManager.inputStream.getVideoTracks()[0],
       commit: (newStream, newTrack, oldTrack) => {
-        // Keep items, inputStream, and every cloned local preview in sync.
         this.streamManager.removeTrack(oldTrack);
         this.streamManager.addTrack(newStream, newTrack, 'input');
         this.swapLocalVideoTrack(oldTrack, newTrack);
@@ -891,9 +771,6 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     });
   }
 
-  // Subclasses (the group-call panel via GroupCallInstance / the call panel via
-  // CallInstance) override to walk their own RTCPeerConnection senders.
-  // Optional — base class is happy with just the streamManager swap.
   protected replaceSenderTrack?(
     kind: 'audio' | 'video',
     oldTrack: MediaStreamTrack,
@@ -928,7 +805,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
       if(this.isClosing) {
         stream.getTracks().forEach((track) => stopTrack(track));
       }
-    } else { // if call is declined earlier than stream appears
+    } else {
       stream.getTracks().forEach((track) => {
         stopTrack(track);
       });

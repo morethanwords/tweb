@@ -1,15 +1,10 @@
 @use "../../shared" as *;
 
-// Auth-flow styles live in `src/pages/authFlow.module.scss` (SCSS module
-// scoped to <AuthCardsHost> and the cards under src/pages/cards/).
-
 #main-columns {
   opacity: 1;
   transition: opacity var(--transition-standard-in);
 }
 
-// * the app zooms away from the sign-in screens of another account and back from them; reduced animations
-// * fade it where it stands
 .main-screen {
   &-enter {
     @include animation-level-transition(opacity .2s, transform .2s);
@@ -52,14 +47,12 @@
     opacity: 0;
     transform: translateY(18px) scale(1.01);
 
-    // * reduced: the chats of the account switched from fade where they stand
     @include animation-level-below(2) {
       transform: none;
     }
   }
 }
 
-// * the fields on a tab's edit screen, in a sidebar or in a popup's slider
 .sidebar-slider {
   .input-wrapper {
     width: 100%;

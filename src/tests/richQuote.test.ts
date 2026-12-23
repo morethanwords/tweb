@@ -1,25 +1,23 @@
 import {describe, expect, it} from 'vitest';
 import type {PageBlock, PageListOrderedItem, RichText} from '@layer';
-import {concat, emoji, plain} from '@/tests/helpers/richText';
+import {bold, concat, details, emoji, paragraph, plain, textUrl} from '@/tests/helpers/richText';
 import {getRichTextFlatText as getRichTextFlatTextOf, richMessageToPlainMessage} from '@lib/richMessage';
 import {
   getReplyQuote,
+  getRichQuoteFlatText,
   getRichQuoteNodes,
   getRichQuoteSelectionBoundaries,
   getRichQuoteTextWithEntities,
   makeRichQuote,
   mapRichQuoteTexts,
   normalizeRichQuoteFragment,
+  reachesRichQuote,
   RichQuoteNode,
   sliceRichQuoteBlocks
 } from '@lib/richQuote';
 
-// * the cases of Telegram for iOS' RichReplyQuoteTests: what the server takes for a quote of a rich message
-
-const bold = (text: RichText): RichText => ({_: 'textBold', text});
 const italic = (text: RichText): RichText => ({_: 'textItalic', text});
 const math = (source: string): RichText => ({_: 'textMath', source});
-const paragraph = (text: RichText): PageBlock => ({_: 'pageBlockParagraph', text});
 const caption = (text: string, credit: string) => ({_: 'pageCaption' as const, text: plain(text), credit: plain(credit)});
 const cell = (text: string): any => ({_: 'pageTableCell', pFlags: {}, text: plain(text)});
 
@@ -47,7 +45,7 @@ describe('rich quotes', () => {
   });
 
   it('keeps the texts between whole', () => {
-    const middle = concat(italic(plain('mid ')), {_: 'textUrl', text: plain('link'), url: 'https://t.me', webpage_id: 0});
+    const middle = concat(italic(plain('mid ')), textUrl(plain('link'), 'https://t.me'));
     const nodes = getRichQuoteNodes([paragraph(plain('first')), paragraph(middle), paragraph(plain('last'))]);
     const result = quote(nodes, [0, 2], [2, 2]);
     expect(result.fragments).toEqual([plain('rst'), middle, plain('la')]);
@@ -62,13 +60,13 @@ describe('rich quotes', () => {
         {_: 'pageListItemText', pFlags: {}, text: text('li')},
         {_: 'pageListItemBlocks', pFlags: {}, blocks: [paragraph(text('lb'))]}
       ]},
-      {_: 'pageBlockBlockquoteBlocks', blocks: [paragraph(text('q'))], caption: text('qc')},
+      {_: 'pageBlockBlockquoteBlocks', pFlags: {}, blocks: [paragraph(text('q'))], caption: text('qc')},
       {_: 'pageBlockPullquote', text: text('p'), caption: text('pc')},
       {_: 'pageBlockTable', pFlags: {}, title: text('tt'), rows: [
         {_: 'pageTableRow', cells: [cell('a'), cell('b')]},
         {_: 'pageTableRow', cells: [cell('c')]}
       ]},
-      {_: 'pageBlockDetails', pFlags: {}, title: text('dt'), blocks: [paragraph(text('d'))]},
+      details(text('dt'), 'd'),
       {_: 'pageBlockPhoto', pFlags: {}, photo_id: 1, caption: caption('ct', 'cc')},
       {_: 'pageBlockCollage', items: [{_: 'pageBlockPhoto', pFlags: {}, photo_id: 1, caption: caption('it', 'ic')}], caption: caption('ct2', 'cc2')},
       {_: 'pageBlockMath', source: 'x'},
@@ -85,7 +83,6 @@ describe('rich quotes', () => {
       'x', 'f', 'th', 'code'
     ]);
     expect(nodes[19].text).toEqual(math('x'));
-    // * where each stands, as what draws it says: iOS' InstantPageTextNodeId (path of the block, part of it)
     expect(nodes.map((node) => node.id)).toEqual([
       '0:text', '1.0:text', '1.1.0:text', '2.0:text', '2:caption', '3:text', '3:caption',
       '4:title', '4:cell:0,0', '4:cell:0,1', '4:cell:1,0', '5:title', '5.0:text', '6:caption', '6:credit',
@@ -105,7 +102,6 @@ describe('rich quotes', () => {
   });
 
   it('never cuts an atom', () => {
-    // * "a x^2 b 👍 c": the formula is 2..<5, the emoji 8..<10
     const nodes = getRichQuoteNodes([paragraph(concat(plain('a '), math('x^2'), plain(' b '), emoji('👍'), plain(' c')))]);
     const intoFormula = quote(nodes, [0, 3], [0, 4]);
     expect(intoFormula.fragments).toEqual([concat(math('x^2'))]);
@@ -125,7 +121,7 @@ describe('rich quotes', () => {
   it('takes the texts a closed details hides whole', () => {
     const nodes = getRichQuoteNodes([
       paragraph(plain('before')),
-      {_: 'pageBlockDetails', pFlags: {}, title: plain('title'), blocks: [paragraph(plain('hidden'))]},
+      details(plain('title'), 'hidden'),
       paragraph(plain('after'))
     ]);
     expect(quote(nodes, [0, 3], [3, 2]).fragments).toEqual([plain('ore'), plain('title'), plain('hidden'), plain('af')]);
@@ -161,7 +157,6 @@ describe('rich quotes', () => {
   });
 
   it('takes the first and the last text in the message, whatever the order they were drawn in', () => {
-    // * a table's cell spanning rows is laid out after the cells of its last row: A, B, C laid out as B, A, C
     const bounds = getRichQuoteSelectionBoundaries([{index: 1, from: 2, to: 4}, {index: 0, from: 0, to: 1}]);
     expect(bounds).toEqual({start: {index: 0, offset: 0}, end: {index: 1, offset: 4}});
     const throughC = getRichQuoteSelectionBoundaries([{index: 1, from: 2, to: 4}, {index: 0, from: 0, to: 4}, {index: 2, from: 0, to: 2}]);
@@ -191,10 +186,9 @@ describe('rich quotes', () => {
   });
 
   it('reads as text with the formatting a quote keeps', () => {
-    const fragments = [concat(plain('a '), bold(plain('b')), {_: 'textUrl', text: plain('c'), url: 'https://t.me', webpage_id: 0}), emoji('👍')];
+    const fragments = [concat(plain('a '), bold(plain('b')), textUrl(plain('c'), 'https://t.me')), emoji('👍')];
     const {text, entities} = getRichQuoteTextWithEntities(fragments);
     expect(text).toBe('a bc\n👍');
-    // * no link: a quote keeps the formatting a quote of a text does
     expect(entities.filter((entity) => entity._ !== 'messageEntityEmoji')).toEqual([
       {_: 'messageEntityBold', offset: 2, length: 1},
       {_: 'messageEntityCustomEmoji', offset: 5, length: 2, document_id: 1}
@@ -210,6 +204,30 @@ describe('rich quotes', () => {
       text: 'y', entities: undefined, offset: 1
     });
     expect(getReplyQuote({_: 'messageReplyHeader', pFlags: {}})).toBeUndefined();
+  });
+
+  it('tells a quote a part of a message shows from one in its rest', () => {
+    const whole = [paragraph(plain('first')), paragraph(plain('second'))];
+    const part = whole.slice(0, 1);
+    expect(reachesRichQuote(whole, 'second', 6)).toBe(true);
+    expect(reachesRichQuote(part, 'second', 6)).toBe(false);
+    expect(reachesRichQuote(part, 'irst', 1)).toBe(true);
+    expect(reachesRichQuote(part, 'first\nsec', 0)).toBe(false);
+    expect(reachesRichQuote(part, 'nd', 1)).toBe(false);
+    const copies = [paragraph(plain('bbb and bbb'))];
+    expect(reachesRichQuote(copies, 'bbb', 8)).toBe(true);
+    expect(reachesRichQuote(copies, 'bbb', 4)).toBe(false);
+    expect(reachesRichQuote(part, 'first')).toBe(true);
+    expect(reachesRichQuote(part, 'second')).toBe(false);
+  });
+
+  it('measures a quote as the message reads it, not as it is drawn', () => {
+    const part = [paragraph(plain('love ❤'))];
+    const fragments = [plain('❤')];
+    expect(getRichQuoteTextWithEntities(fragments).text).toBe('❤️');
+    expect(getRichQuoteFlatText(fragments)).toBe('❤');
+    expect(reachesRichQuote(part, getRichQuoteFlatText(fragments), 5)).toBe(true);
+    expect(getRichQuoteFlatText([plain('a'), bold(plain('b'))])).toBe('a\nb');
   });
 });
 
@@ -251,7 +269,6 @@ describe('what a selection of a rich message copies', () => {
         {_: 'pageTableRow', cells: [cell('c'), cell('d')]}
       ]}
     ];
-    // * from the quote to "a" of the table
     expect(copy(blocks, [0, 0], [3, 1])).toEqual([
       blocks[0],
       paragraph(plain('a photo')),
@@ -282,12 +299,10 @@ describe('what a selection of a rich message copies', () => {
       ...(value !== undefined && {value})
     });
     const list = (...items: ReturnType<typeof item>[]): PageBlock => ({_: 'pageBlockOrderedList', pFlags: {}, items});
-    // * the first item drawn as 10., the second as 11.
     expect(copy([list(item('one', 10), item('two'), item('three'))], [1, 0], [2, 5])).toEqual([
       {...list(item('two'), item('three')), start: 11}
     ]);
 
-    // * an item that reads nothing, left out, leaves the one after it its number
     const picture: RichText = {_: 'textImage', document_id: 1, w: 1, h: 1};
     const withPicture: PageBlock = {_: 'pageBlockOrderedList', pFlags: {}, items: [
       item('one'),
@@ -296,7 +311,6 @@ describe('what a selection of a rich message copies', () => {
     ]};
     const sliced = copy([withPicture], [0, 0], [1, 5]);
     expect(sliced).toEqual([{...list(item('one'), item('three', 3)), start: 1}]);
-    // * and its flat text too
     expect(richMessageToPlainMessage({_: 'richMessage', pFlags: {}, blocks: sliced, photos: [], documents: []}).text)
     .toBe('1. one\n3. three');
   });
@@ -304,7 +318,7 @@ describe('what a selection of a rich message copies', () => {
   it('makes a quote\'s author, or a details block\'s title, taken alone a paragraph: neither is sent without the rest', () => {
     const blocks: PageBlock[] = [
       {_: 'pageBlockBlockquote', pFlags: {}, text: plain('said'), caption: plain('someone')},
-      {_: 'pageBlockDetails', pFlags: {}, title: plain('More'), blocks: [paragraph(plain('hidden'))]}
+      details(plain('More'), 'hidden')
     ];
     expect(copy(blocks, [1, 0], [1, 7])).toEqual([paragraph(plain('someone'))]);
     expect(copy(blocks, [2, 0], [2, 4])).toEqual([paragraph(plain('More'))]);
@@ -313,16 +327,14 @@ describe('what a selection of a rich message copies', () => {
   it('makes an author or a title taken with no more than spaces of the rest a paragraph, as the field sends it', () => {
     const blocks: PageBlock[] = [
       {_: 'pageBlockBlockquote', pFlags: {}, text: plain('said  '), caption: plain('someone')},
-      {_: 'pageBlockDetails', pFlags: {}, title: plain('More'), blocks: [paragraph(plain('  hidden'))]}
+      details(plain('More'), '  hidden')
     ];
-    // * from the spaces after "said" to the end of the author
     expect(copy(blocks, [0, 4], [1, 7])).toEqual([paragraph(plain('someone'))]);
-    // * from the title to the spaces before "hidden"
     expect(copy(blocks, [2, 0], [3, 2])).toEqual([paragraph(plain('More'))]);
   });
 
   it('makes the author of a quote whose blocks read nothing a paragraph, as the field sends no such quote', () => {
-    const blocks: PageBlock[] = [{_: 'pageBlockBlockquoteBlocks', caption: plain('Author'), blocks: [
+    const blocks: PageBlock[] = [{_: 'pageBlockBlockquoteBlocks', pFlags: {}, caption: plain('Author'), blocks: [
       {_: 'pageBlockPhoto', pFlags: {}, photo_id: 1, caption: caption('', '')},
       paragraph({_: 'textEmpty'}),
       {_: 'pageBlockPhoto', pFlags: {}, photo_id: 2, caption: caption('', '')}
@@ -353,16 +365,13 @@ describe('what a selection of a rich message copies', () => {
     expect(copy(markdown, [0, 0], [1, 5])).toEqual([list([counted('seven'), counted('eight')], 7)]);
     expect(copy(markdown, [1, 0], [1, 5])).toEqual([list([counted('eight')], 8)]);
 
-    // * a marker is a label: an item without one is drawn with the number the list counts for it, "7." then "2."
     const labelled = [list([item('seven', '7'), item('two')])];
     expect(copy(labelled, [0, 0], [1, 3])).toEqual([list([counted('seven'), counted('two', 2)], 7)]);
     expect(copy(labelled, [1, 0], [1, 3])).toEqual([list([counted('two')], 2)]);
 
-    // * a marker that is no number stays a marker
     const roman = [list([item('four', 'iv'), item('five', 'v')])];
     expect(copy(roman, [0, 0], [1, 4])).toEqual(roman);
 
-    // * a marker is drawn as it is written whatever the list's type: in figures
     const romanType = {...list([item('eight', '8'), item('nine', '9')]), type: 'i'} as PageBlock;
     expect(copy([romanType], [0, 0], [1, 4])).toEqual([{
       ...list([{...counted('eight'), type: '1'}, {...counted('nine'), type: '1'}], 8),

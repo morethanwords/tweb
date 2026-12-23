@@ -5,34 +5,11 @@ import {applyWidgetEngineOptions, loadWidgetRuntime, resolveWidgetTransport, sta
 import pause from '@helpers/schedulers/pause';
 import withTimeout from '@helpers/schedulers/withTimeout';
 
-/**
- * The widget engines measured against each other in this browser, on the same widgets: every transport the page can
- * run (`worker` with JSPI and with the asyncify build, one engine worker and two; `inline`; `sab` with either renderer
- * on a cross-origin isolated page; `frame`), straight through the widget runtime — no bubble, no visibility gating, no
- * cap on live widgets. The widget sandbox's Bench view runs it (`?widgets=1`), and so does
- * `(await widgetSandbox()).bench()`; a script can drive it in every engine and add what a page cannot see (memory of
- * other processes, the browser's own task times).
- *
- * What a page can measure itself, and so what every browser gets:
- * - when a widget has drawn (its first content height) and loaded, from the moment it is asked for (every widget's
- *   source is loaded before anything is timed);
- * - how long the page's thread is held: by a start (the engine's preparation, as a 5 ms heartbeat finds it, and the
- *   synchronous part of `createHost`), by the longest gap of that heartbeat, and as busy time — the gaps of a
- *   MessageChannel loop, less what the same loop finds with no widget;
- * - long tasks where the browser reports them (Chromium);
- * - what the bench widgets (fixtures `bench/`) time in their own clock: script work, layout queries, a large DOM;
- * - memory, where `performance.measureUserAgentSpecificMemory` exists (Chromium, cross-origin isolated pages).
- *
- * A mode's first widget starts cold: the engine workers kept and `sab`'s booted ones go before it. `inline` keeps its
- * compiled engine for the page, so its first start is warm after the page's first inline widget, and is marked so.
- */
-
 export type BenchMode = {
   id: string,
   label: string,
   transport: WidgetSyncTransport,
   renderer: WidgetRendererKind,
-  /** `worker`: how its code waits for a query's answer, and how many engine workers there may be. */
   suspend?: SuspendKind,
   engines?: number
 };
@@ -43,10 +20,8 @@ export type BenchRow = {
   scenario: BenchScenario,
   metric: string,
   unit: string,
-  /** Which way is better, for marking the best mode. */
   better: 'lower' | 'higher',
   values: Record<string, number | null>,
-  /** Per mode: what is to be known of its value (a mark on it, and the text under the table). */
   notes?: Record<string, string>
 };
 
@@ -54,21 +29,14 @@ export type BenchResult = {
   env: {userAgent: string, cores: number, isolated: boolean, jspi: boolean, date: string, longTasks: boolean, memory: boolean},
   modes: BenchMode[],
   rows: BenchRow[],
-  /** Widgets that died, per mode. */
   deaths: Record<string, string[]>
 };
 
 export type BenchOptions = {
-  /** Mode ids (listBenchModes); all of them by default. */
   modes?: string[],
   scenarios?: BenchScenario[],
-  /**
-   * Where the widgets are drawn while they run: a box of a size of its own, in sight and clear of anything over it (the
-   * lower half of the window), which the bench fills with a grid of them.
-   */
   container: HTMLElement,
   onProgress?: (text: string) => void,
-  /** Stops after the step in progress. */
   signal?: AbortSignal
 };
 
@@ -83,7 +51,6 @@ export const BENCH_SCENARIOS: {id: BenchScenario, label: string}[] = [
   {id: 'memory', label: 'Memory'}
 ];
 
-/** Started one after another; a mix of the corpus's widgets. */
 const SINGLE = [
   'showcase/commerce/01-order-status', 'showcase/work/02-kanban', 'showcase/life/05-recipe', 'showcase/travel/04-weather',
   'compat/tabs', 'compat/canvas-bar-chart', 'compat/svg-line-chart', 'compat/table-sort', 'compat/calculator',
@@ -91,7 +58,6 @@ const SINGLE = [
 ];
 const BATCH = SINGLE.slice(0, 8);
 const FIRST = 'compat/tabs';
-/** The bench widgets, which time themselves (bench/ fixtures). */
 const MICRO = {compute: 'bench/compute', queries: 'bench/queries', dom: 'bench/dom'};
 const ANIMATED = [
   'compat/clock', 'compat/raf-animation', 'compat/css-animation', 'showcase/life/01-fitness-rings',
@@ -100,9 +66,8 @@ const ANIMATED = [
 const BATCH_ROUNDS = 3;
 const MICRO_RUNS = 3;
 const MOUNT_TIMEOUT_MS = 30000;
-/** The least height a host reports (its floor, widget-host.ts MIN_HEIGHT): what it says before the widget's content. */
+// Keep in sync with widget-host.ts MIN_HEIGHT. The host can report this floor before drawing content.
 const FLOOR_HEIGHT = 50;
-/** `inline`'s first start (see above). */
 const INLINE_WARM_NOTE = 'warm after the page\'s first inline widget (its compiled engine stays for the page)';
 /**
  * Where the widgets run: every one in sight however many there are, in a grid over the box the bench is given (in sight
@@ -127,7 +92,6 @@ function percentile(values: number[], p: number) {
   return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : null;
 }
 
-/** The modes this page can run. */
 export function listBenchModes(): BenchMode[] {
   const modes: BenchMode[] = [];
   if(typeof(Worker) !== 'undefined') {
@@ -156,15 +120,9 @@ type Mounted = {
   container: HTMLElement,
   drawnMs?: number,
   loadedMs?: number,
-  /**
-   * How long its start held the page: what of the preparation did (`inline` makes the VM on the page's thread), as the
-   * heartbeat finds it, and `createHost`'s synchronous part. With others starting at once it counts theirs too (a batch
-   * measures itself).
-   */
   syncMs?: number,
   dead?: string,
   stats?: WidgetStats,
-  /** What the widget wrote to localStorage `bench` (the bench widgets' report). */
   report?: Record<string, number>
 };
 
@@ -192,10 +150,6 @@ export function heartbeat(view: Window = window) {
   };
 }
 
-/**
- * The page's thread busy, in ms per second: a loop of MessageChannel tasks, each noting the time since the one
- * before; what is over a millisecond went to other tasks (and rendering). It takes every idle moment while it runs.
- */
 function probeBusy(ms: number) {
   return new Promise<number>((resolve) => {
     const channel = new MessageChannel();
@@ -245,7 +199,6 @@ function longTasks(views: Window[]) {
   };
 }
 
-/** A display's refresh interval where none could be measured (a hidden page): 60 Hz. */
 const REFRESH_MS = 1000 / 60;
 
 /**
@@ -296,15 +249,12 @@ async function loadBenchFixtures() {
 class Bench {
   private runtime: WidgetRuntime;
   private live: Mounted[] = [];
-  /** The grid the live widgets are in (GRID_STYLE), in the box while there are any. */
   private grid: HTMLElement;
 
-  /** `htmls`: the widgets' sources, loaded beforehand (loadBenchFixtures), else as they are started. */
   constructor(private box: HTMLElement, private mode: BenchMode, private htmls = new Map<string, string>()) {}
 
   async init() {
     this.runtime = await loadWidgetRuntime();
-    // a mode's first widget starts cold, whatever the sandbox ran before (an engine worker, `sab`'s booted ones)
     await startWidgetEnginesCold(this.mode.transport === 'worker' ? {suspend: this.mode.suspend, engines: this.mode.engines} : {suspend: 'auto', engines: 'auto'});
   }
 
@@ -314,10 +264,6 @@ class Bench {
     return html;
   }
 
-  /**
-   * Starts `name`; resolves once it has drawn and loaded (and, `report`, written its bench result), died or timed out
-   * — never rejects: what fails before the start counts as the widget's death.
-   */
   async mount(name: string, report = false): Promise<Mounted> {
     // the box's own window: the Document PiP one when the app is shown there
     const doc = this.box.ownerDocument;
@@ -334,12 +280,10 @@ class Bench {
     this.live.push(mounted);
     let html: string, engine: Awaited<ReturnType<WidgetRuntime['prepare']>>, deadline: number, t0: number, preparedHeld = 0;
     try {
-      // the widget's source is no part of the time (loaded beforehand, but by keepBenchWidgets)
       html = await this.html(name);
       t0 = performance.now();
       const stopBeat = heartbeat(doc.defaultView);
       try {
-        // the mount's whole time, its preparation included
         engine = await Promise.race([
           this.runtime.prepare(this.mode.transport),
           new Promise<never>((_, reject) => deadline = window.setTimeout(() => reject(new Error('timed out')), MOUNT_TIMEOUT_MS))
@@ -353,7 +297,6 @@ class Bench {
     } finally {
       clearTimeout(deadline);
     }
-    // stopped while it was being prepared
     if(!this.live.includes(mounted)) return mounted;
     return new Promise<Mounted>((resolve) => {
       let done = false;
@@ -404,7 +347,6 @@ class Bench {
           onStats: (stats) => mounted.stats = stats
         });
       } catch(err) {
-        // a host that cannot be made (no worker for `sab`, …) is a widget that died at once
         mounted.dead = 'failed to start: ' + (err as Error)?.message;
         check();
         return;
@@ -424,10 +366,6 @@ class Bench {
   }
 }
 
-/**
- * Widgets of the bench kept running on `modeId`, for a script that measures the memory they take from outside the
- * page: `add` starts more and resolves once they have loaded (with the ones that died), `stop` stops them all.
- */
 export async function keepBenchWidgets(modeId: string, container: HTMLElement) {
   const mode = listBenchModes().find(({id}) => id === modeId);
   if(!mode) throw new Error(`no bench mode "${modeId}"`);
@@ -446,7 +384,6 @@ export async function keepBenchWidgets(modeId: string, container: HTMLElement) {
   };
 }
 
-/** Runs the bench; the table it returns has a row per metric and a column per mode. */
 export async function runWidgetBench(options: BenchOptions): Promise<BenchResult> {
   const all = listBenchModes();
   const modes = options.modes ? all.filter((mode) => options.modes.includes(mode.id)) : all;
@@ -457,7 +394,6 @@ export async function runWidgetBench(options: BenchOptions): Promise<BenchResult
   const put = (scenario: BenchScenario, metric: string, unit: string, better: BenchRow['better'], mode: BenchMode, value: number | null, note?: string) => {
     const key = scenario + '\n' + metric;
     let row = rows.get(key);
-    // a metric no mode could measure (long tasks outside Chromium, a widget that died everywhere) gets no row
     if(!row && (value === null || value === undefined || !Number.isFinite(value))) return;
     if(!row) rows.set(key, row = {scenario, metric, unit, better, values: {}});
     row.values[mode.id] = value === null || value === undefined || !Number.isFinite(value) ? null : Math.round(value * 10) / 10;
@@ -564,7 +500,6 @@ export async function runWidgetBench(options: BenchOptions): Promise<BenchResult
       const beat = stopBeat();
       const frames = stopFrames();
       const busy = await probeBusy(2000);
-      // a widget may die while it is measured
       died(mode, results);
       bench.destroyAll();
       // fewer than eight running would cost the page less
@@ -575,7 +510,6 @@ export async function runWidgetBench(options: BenchOptions): Promise<BenchResult
       put('anim', 'slow page frames', '%', 'lower', mode, all ? frames.slow * 100 : null);
     }
 
-    // the bench widgets: what they time themselves, the median of a few runs
     const micro = async(name: string) => {
       const reports: Record<string, number>[] = [];
       const loaded: number[] = [];
@@ -651,7 +585,6 @@ export async function runWidgetBench(options: BenchOptions): Promise<BenchResult
   };
 }
 
-/** The result as a Markdown table, a column per mode, the best value of a row in bold. */
 export function benchToMarkdown(result: BenchResult) {
   const {env, modes, rows} = result;
   const head = `| Scenario | Metric | ${modes.map((mode) => mode.label).join(' | ')} |`;
@@ -680,7 +613,6 @@ export function benchToMarkdown(result: BenchResult) {
   ].join('\n');
 }
 
-/** What the marked values (`*`) are, once each: a mode, a scenario and the note. */
 export function benchNotes(result: BenchResult) {
   const lines = result.rows.flatMap((row) => Object.entries(row.notes ?? {}).map(([id, note]) => {
     const mode = result.modes.find((mode) => mode.id === id)?.label ?? id;
@@ -689,7 +621,6 @@ export function benchNotes(result: BenchResult) {
   return [...new Set(lines)];
 }
 
-/** The best value of a row, if more than one mode has one. */
 export function bestOf(row: BenchRow) {
   const values = Object.values(row.values).filter((v) => v !== null && v !== undefined);
   if(values.length < 2) return undefined;

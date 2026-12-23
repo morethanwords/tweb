@@ -6,11 +6,6 @@ export type ChatReactionsSummary =
   | {type: 'count', count: number}
   | {type: 'fraction', selected: number, total: number};
 
-/**
- * What the chat's edit screen shows next to "Reactions" (Android / Desktop rules):
- * All; Off; a bare count for a channel (with Stars counted); selected / available for a group.
- * `activeEmoticons` are the standard reactions that are active in the catalog right now.
- */
 export default function getChatReactionsSummary({reactions, isBroadcast, paidEnabled, activeEmoticons}: {
   reactions?: ChatReactions,
   isBroadcast: boolean,

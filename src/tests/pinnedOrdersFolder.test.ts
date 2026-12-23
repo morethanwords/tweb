@@ -6,9 +6,6 @@ const createStorage = () => createDialogsStorage();
 const makeDialog = (userId: number) => makeUserDialog(userId, {pFlags: {pinned: true}});
 
 describe('pinned orders are folder-scoped', () => {
-  // * the server stamps 'folder_id' on every dialog outside the main folder — in the answer to a
-  // * folder-scoped messages.getDialogs too, whose dialogs are NOT all in the requested folder:
-  // * an answer for folder 1 also carries the pinned dialogs of folder 0, unmarked
   test('saveDialog files a dialog the server left unmarked into the main folder', () => {
     const storage = createStorage();
     const dialog = makeDialog(100);
@@ -37,8 +34,6 @@ describe('pinned orders are folder-scoped', () => {
     expect((dialog as any).folder_id).toEqual(FOLDER_ID_ALL);
   });
 
-  // * moving a pinned dialog between folders is usually learned from 'updateFolderPeers', but not
-  // * when it happened elsewhere while this client was offline — then only the dialogs answer says so
   test('saveDialog drops the pin of the folder the dialog left', () => {
     const storage = createStorage();
     storage.saveDialog({dialog: makeDialog(100) as any});
@@ -140,7 +135,6 @@ describe('pin limit ignores members of a folded Community', () => {
     stubCollapsed(storage, {[FOLDER_ID_ALL]: [-200 as PeerId, -300 as PeerId]});
 
     expect(storage.getVisiblePinnedCount(FOLDER_ID_ALL)).toEqual(1);
-    // * the order itself stays server-truth, so the pins come back when the Community unfolds
     expect(storage.getPinnedOrders(FOLDER_ID_ALL)).toHaveLength(3);
   });
 

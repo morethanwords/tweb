@@ -47,13 +47,11 @@ export default class GifsMasonry {
       clearTimeout(this.timeout);
     } else {
       this.scrollPromise = deferredPromise<void>();
-      // animationIntersector.checkAnimations(true, group);
     }
 
     this.timeout = window.setTimeout(() => {
       this.timeout = 0;
       this.scrollPromise.resolve();
-      // animationIntersector.checkAnimations(false, group);
     }, 150);
   };
 
@@ -91,7 +89,6 @@ export default class GifsMasonry {
           doc,
           container: div as HTMLDivElement,
           lazyLoadQueue: null,
-          // lazyLoadQueue: EmoticonsDropdown.lazyLoadQueue,
           group: this.group,
           noInfo: true,
           noPreview: true,
@@ -119,15 +116,11 @@ export default class GifsMasonry {
       return promise;
     };
 
-    // return load();
-
     this.lazyLoadQueue.push({div, load});
   }
 
   public processInvisibleDiv = (div: HTMLElement) => {
     return this.scrollPromise.then(async() => {
-      // return;
-
       if(this.lazyLoadQueue.intersector.isVisible(div)) {
         return;
       }
@@ -171,8 +164,7 @@ export default class GifsMasonry {
     }
 
     const div = document.createElement('div');
-    div.classList.add('gif', 'grid-item'/* , 'fade-in-transition' */);
-    // div.style.opacity = '0';
+    div.classList.add('gif', 'grid-item');
     div.dataset.docId = '' + doc.id;
     div.middlewareHelper = this.middlewareHelper.get().create();
     this.map.set(doc.id, div);
@@ -180,8 +172,6 @@ export default class GifsMasonry {
     appendTo.append(div);
 
     this.lazyLoadQueue.observe({div, load: noop as any});
-
-    // let preloader = new ProgressivePreloader(div);
 
     wrapVideo({
       doc,

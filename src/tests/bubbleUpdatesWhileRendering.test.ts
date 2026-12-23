@@ -5,12 +5,6 @@ import {getMiddleware} from '@helpers/middleware';
 import {ChatType} from '@components/chat/chatType';
 import apiManagerProxy from '@lib/apiManagerProxy';
 
-/**
- * What changes a message while its bubble is on its way to the screen, the rule written before the code: the
- * bubble ends up showing the message as it is — an edit is never lost, an album shows every item it has
- * however its items arrive, and a render that is asked again while it runs is run again once it is done.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -47,7 +41,6 @@ describe('a render asked for while the same message is being rendered', () => {
     const chatInnerMiddlewareHelper = getMiddleware().get().create();
     const bubbles: Record<string, HTMLElement> = {};
     const renders: Array<{message: Message.message, done: () => void}> = [];
-    /** the messages as the mirror has them */
     const mirror = new Map<number, Message.message>();
     const harness = Object.assign(Object.create(ChatBubbles.prototype), {
       renderingMessages: new Set<string>(),
@@ -77,7 +70,6 @@ describe('a render asked for while the same message is being rendered', () => {
     const first = harness.safeRenderMessage({message: photoMessage(100, 'a')});
     const bubble = bubbles['10_100'];
 
-    // two edits while the first render runs
     harness.safeRenderMessage({message: photoMessage(100, 'b'), bubble});
     harness.safeRenderMessage({message: photoMessage(100, 'c'), bubble});
     expect(renders.map(({message}) => (message.media as any).photo.id)).toEqual(['a']);
@@ -95,7 +87,6 @@ describe('a render asked for while the same message is being rendered', () => {
     const bubble = bubbles['10_100'];
 
     harness.safeRenderMessage({message: photoMessage(100, 'b'), bubble});
-    // then an edit the body took in place, past the queue
     mirror.set(100, {...photoMessage(100, 'a'), message: 'a newer caption'});
 
     renders[0].done();
@@ -132,7 +123,6 @@ describe('an album item that comes after its album has a bubble', () => {
       bubbles[fullMid] = bubble;
       return bubble;
     };
-    /** the album as the mirror has it now (the only `apiManagerProxy` call on this path) */
     const albumIs = (...messages: Message.message[]) => {
       vi.mocked(apiManagerProxy.getMessagesByGroupedId).mockReturnValueOnce(messages);
     };

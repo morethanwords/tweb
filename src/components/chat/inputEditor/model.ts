@@ -4,6 +4,7 @@ import type {Schema} from '@tiptap/pm/model';
 import type {MessageEntity} from '@layer';
 import combineSameEntities from '@lib/richTextProcessor/combineSameEntities';
 import sortEntities from '@lib/richTextProcessor/sortEntities';
+import {SINGLE_EMOJI_REG_EXP} from '@lib/richTextProcessor';
 import {
   CHAT_TABLE_TITLE_NODE_NAME,
   CHAT_TABLE_WRAPPER_NODE_NAME
@@ -11,6 +12,7 @@ import {
 import {listItemMarkers} from '@components/chat/inputEditor/orderedList';
 import {getEffectiveCodeBlockLanguage} from '@components/chat/inputEditor/codeLanguage';
 import {PLAIN_MESSAGE_MARK_NAMES, PLAIN_MESSAGE_NODE_NAMES} from '@components/chat/inputEditor/plainSchema';
+import type {TiptapMark} from '@components/chat/inputEditor/types';
 
 type ProseMirrorNode = Editor['state']['doc'];
 type ProseMirrorMark = ProseMirrorNode['marks'][number];
@@ -37,13 +39,7 @@ export function isTrailingPlaceholderNode(node?: ProseMirrorNode) {
   return !!node && node.type.name === 'paragraph' && node.content.size === 0;
 }
 
-/**
- * Pull a range selection back out of the technical trailing paragraph.
- *
- * Select-all reaches it, and a block operation run over that selection — wrapping
- * in a quote, turning it into a list — would swallow the placeholder and leave a
- * trailing newline in what gets sent.
- */
+// Select All can reach the technical trailing paragraph. Leaving it in a block operation would add a newline to the sent text.
 export function clampSelectionOutsideTrailingPlaceholder(tr: Transaction) {
   const original = tr.selection;
   const trailing = tr.doc.lastChild;
@@ -121,7 +117,7 @@ function normalizeEntities(text: string, entities: MessageEntity[] = []) {
   ));
 }
 
-function entityToMark(entity: MessageEntity): JSONContent['marks'][number] | undefined {
+function entityToMark(entity: MessageEntity): TiptapMark | undefined {
   switch(entity._) {
     case 'messageEntityBold':
       return {type: 'bold'};
@@ -211,9 +207,11 @@ function inlineContent(
   let offset = start;
   while(offset < end) {
     const customEmoji = customEmojiByOffset.get(offset);
-    if(customEmoji && entityEnd(customEmoji) <= end) {
-      const emojiEnd = entityEnd(customEmoji);
-      const emoji = text.slice(offset, emojiEnd);
+    const emojiEnd = customEmoji && entityEnd(customEmoji);
+    const emoji = customEmoji && emojiEnd <= end && text.slice(offset, emojiEnd);
+    // * the field draws a custom emoji as its picture alone: over anything but one emoji it is not one (nor is it to
+    // * the server), and what it covers stays text, in sight
+    if(emoji && SINGLE_EMOJI_REG_EXP.test(emoji)) {
       content.push({
         type: 'customEmoji',
         attrs: {
@@ -314,7 +312,6 @@ function parsePreformattedLine(
     }
 
     const end = entityEnd(pre);
-    // a code block's own last line break ends its line: the line after it, an empty one too, is not its
     while(index + 1 < lines.length && lines[index + 1].start < end) ++index;
     const endLine = lines[index];
     content.push({
@@ -354,7 +351,6 @@ function trimHorizontalWhitespace(
   direction: 'end' | 'start'
 ): JSONContent[] {
   const result = content.map((child) => ({...child}));
-  // a node trimmed away moves the next one into its place: always look at the edge
   while(result.length) {
     const index = direction === 'start' ? 0 : result.length - 1;
     const child = result[index];
@@ -415,12 +411,7 @@ function splitInlineQuotes(node: JSONContent): JSONContent[] {
   }).filter((child) => child.type === 'blockquote' || !!child.content?.length);
 }
 
-/**
- * The entities of a value that a field's narrower schema can hold. The rest go and
- * the text stays exactly as it came: a value with an entity the field does not
- * carry (a quote in a poll option, bold in a folder name) used to make the whole
- * document invalid, and the field showed nothing at all.
- */
+/** The rest go and the text stays: a document with a node the field cannot hold is refused whole. */
 export function entitiesFittingSchema(entities: MessageEntity[], schema: Schema) {
   return entitiesFitting(entities, (name) => !!schema.nodes[name], (name) => !!schema.marks[name]);
 }
@@ -437,7 +428,6 @@ const PLAIN_MESSAGE_UNMARKED_ENTITIES = new Set<MessageEntity['_']>([
   'messageEntityUrl'
 ]);
 
-/** The entities of a value that a plain message can carry — a rich message's text sent as one. */
 export function entitiesFittingPlainMessage(entities: MessageEntity[]) {
   return entitiesFitting(
     entities,
@@ -471,7 +461,6 @@ export function normalizeBlockOnlyQuotes(document: JSONContent): JSONContent {
   };
 }
 
-/** Inline surfaces use hard breaks between lines. */
 export function telegramTextToTiptapInlineContent(text: string, sourceEntities: MessageEntity[] = []) {
   const entities = normalizeEntities(text, sourceEntities)
   .filter((entity) => entity._ !== 'messageEntityBlockquote')
@@ -580,7 +569,6 @@ function markKey(mark: ProseMirrorMark) {
   return `${mark.type.name}:${JSON.stringify(mark.attrs)}`;
 }
 
-/** The block whose text a node's text starts with: blocks with nothing in them give none */
 function firstTextBlock(node: ProseMirrorNode): ProseMirrorNode | undefined {
   if(node.isTextblock) return node.content.size ? node : undefined;
   if(node.isLeaf) return node;
@@ -923,8 +911,6 @@ export function tiptapToTelegram(
     return nearest?.text ?? 0;
   };
 
-  // where the text of what comes before a position between two blocks ends: after the block before
-  // it, not after the line break that follows that block
   const textEndBefore = (position: number) => segments.reduce(
     (end, segment) => segment.pmEnd <= position ? Math.max(end, segment.textEnd) : end,
     0

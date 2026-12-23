@@ -1,33 +1,15 @@
-/*
- * The main screen's lists ask for their next page when their end is near — on a scroll, and also when a page leaves
- * too few rows to scroll at all (a page of mostly hidden dust): after every page the end is looked at again, and the
- * next one comes while it is still in sight. The observer here is a fake the test answers.
- */
-
 import {createRoot, createSignal} from 'solid-js';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 
-type FakeObserver = {
-  callback: (entries: Partial<IntersectionObserverEntry>[]) => void,
-  options: IntersectionObserverInit,
-  observed: Element[],
-  disconnected: boolean
-};
+import fakeAppWindowObservers, {FakeAppWindowObserver} from '@/tests/helpers/fakeAppWindowObservers';
 
-const observers = vi.hoisted(() => [] as FakeObserver[]);
-vi.mock('@components/wallet/chatCard/observe', () => ({
-  observeWalletCards: (callback: FakeObserver['callback'], options: IntersectionObserverInit) => {
-    const fake: FakeObserver = {callback, options, observed: [], disconnected: false};
-    observers.push(fake);
-    return {
-      observe: (element: Element) => fake.observed.push(element),
-      unobserve: () => {},
-      disconnect: () => fake.disconnected = true
-    };
-  }
+vi.mock('@helpers/dom/createAppWindowIntersectionObserver', () => ({
+  default: (...args: Parameters<typeof fakes.create>) => fakes.create(...args)
 }));
+const fakes = fakeAppWindowObservers();
+const {observers, live} = fakes;
 
-import watchWalletListEnd from '@components/wallet/listEnd';
+import watchListEnd from '@helpers/solid/watchListEnd';
 
 let dispose: () => void;
 afterEach(() => {
@@ -36,11 +18,10 @@ afterEach(() => {
   observers.length = 0;
 });
 
-const live = () => observers.filter((observer) => !observer.disconnected);
-/** the observer says where the end is, as a new one does at once */
-const answer = (observer: FakeObserver, near: boolean) => observer.callback([{isIntersecting: near, target: observer.observed[0]}]);
+const answer = (observer: FakeAppWindowObserver, near: boolean) => {
+  observer.callback([{isIntersecting: near, target: [...observer.observed][0]}]);
+};
 
-/** a list whose loadMore starts a page; `finish` lands it */
 function setup(options: {canLoad?: boolean, withElements?: boolean} = {}) {
   const root = document.createElement('div'), end = document.createElement('div');
   const [loading, setLoading] = createSignal(false);
@@ -49,7 +30,7 @@ function setup(options: {canLoad?: boolean, withElements?: boolean} = {}) {
   const loadMore = vi.fn(() => setLoading(true));
   createRoot((d) => {
     dispose = d;
-    watchWalletListEnd({
+    watchListEnd({
       root: () => options.withElements === false ? undefined : root,
       end: () => options.withElements === false ? undefined : end,
       canLoad: () => !blocked() && !loading() && !ended(),
@@ -70,7 +51,7 @@ describe('wallet list end', () => {
     expect(live()).toHaveLength(1);
     const [observer] = live();
     expect(observer.options).toMatchObject({root, rootMargin: '0px 0px 400px'});
-    expect(observer.observed).toEqual([end]);
+    expect([...observer.observed]).toEqual([end]);
 
     answer(observer, false);
     expect(loadMore).not.toHaveBeenCalled();
@@ -82,16 +63,13 @@ describe('wallet list end', () => {
     const {loadMore, finish} = setup();
     answer(live()[0], true);
     expect(loadMore).toHaveBeenCalledTimes(1);
-    // * while the page loads nobody watches
     expect(live()).toHaveLength(0);
 
-    // * the page came: its few rows did not push the end away
     finish();
     expect(live()).toHaveLength(1);
     answer(live()[0], true);
     expect(loadMore).toHaveBeenCalledTimes(2);
 
-    // * this one filled the view
     finish();
     answer(live()[0], false);
     expect(loadMore).toHaveBeenCalledTimes(2);
@@ -108,7 +86,6 @@ describe('wallet list end', () => {
     observers.length = 0;
     const blocked = setup({canLoad: false});
     expect(live()).toHaveLength(0);
-    // * a failed page's Retry let it load again
     blocked.setBlocked(false);
     expect(live()).toHaveLength(1);
     dispose();

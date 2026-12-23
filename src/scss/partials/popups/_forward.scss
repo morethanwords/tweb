@@ -40,7 +40,6 @@
   }
 
   .selector {
-    // * room for the footer's button
     &-height-container {
       padding-bottom: calc(#{$button-height} + var(--section-padding-bottom));
     }
@@ -55,7 +54,6 @@
   }
 
   .tabs-container {
-    // --section-padding-inline: 0;
     height: 100%;
 
     .selector:not(.active) {
@@ -72,7 +70,6 @@
     interpolate-size: allow-keywords;
     max-height: max-content;
 
-    // folding up is growth in place, the box's padding with it: reduced animations keep all of it
     @include animation-level(1) {
       transition: max-height .3s ease, padding-block .3s ease, opacity .3s ease;
     }
@@ -107,4 +104,17 @@
   .simple-message-input-container {
     box-shadow: 0px -1px 4px 1px var(--section-box-shadow-color);
   }
+}
+
+.popup-forward-footer:has(> .popup-forward-footer-option) {
+  --popup-footer-gradient-start: 80%;
+}
+
+.popup-forward-footer-option {
+  margin-bottom: .5rem;
+  border-radius: $border-radius-medium;
+}
+
+.popup-forward:has(.popup-forward-footer-option) .selector-height-container {
+  padding-bottom: calc(#{$button-height} * 2 + var(--section-padding-bottom));
 }

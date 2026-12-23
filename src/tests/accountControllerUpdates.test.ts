@@ -1,6 +1,3 @@
-// * Every update of an account reads its whole data, merges and writes it back: two at once must not
-// * lose one of them - the temporary auth keys of PFS are written right when the permanent keys, the
-// * user and the DC are
 const storage = vi.hoisted(() => {
   const values: Record<string, any> = {};
   // * a storage slow enough for two read-merge-writes to interleave
@@ -18,7 +15,16 @@ const storage = vi.hoisted(() => {
     delete: vi.fn(async(key: string) => {
       await tick();
       delete values[key];
-    })
+    }),
+    setIfEqual: vi.fn(async(key: string, value: any, expected: any) => {
+      await tick();
+      const {default: compareAndWrite} = await import('@/tests/helpers/compareAndWrite');
+      return compareAndWrite(values[key], value, expected, () => {
+        if(value === undefined) delete values[key];
+        else values[key] = structuredClone(value);
+      });
+    }),
+    clearsOf: async(): Promise<number> => undefined
   };
 });
 
@@ -46,6 +52,15 @@ describe('AccountController.update', () => {
     });
   });
 
+  test('what a record read lacks is made once: the record answered is the one kept', async() => {
+    storage.values.account2 = {userId: '2', dcId: 2};
+
+    const data = await AccountController.get(2);
+
+    expect(data.push_key).toBeTruthy();
+    expect(data).toEqual({...storage.values.account2, userId: 2});
+  });
+
   test('a function sees the data as it is by then, and writes nothing when it returns nothing', async() => {
     const first = AccountController.update(2, {dcId: 4});
     const seen = vi.fn((data) => data.dcId);
@@ -64,7 +79,6 @@ describe('AccountController.update', () => {
   test('accounts move to other slots only once what is on its way to them has landed', async() => {
     await AccountController.update(1, {userId: 1, dcId: 1});
     await AccountController.update(2, {userId: 2, dcId: 2});
-    // * still in flight when account 1 logs out and account 2 moves into its slot
     const late = AccountController.update(2, {temp_auth_keys: {'2': {key: 'bb', salt: 'cc', expiresAt: 1, permKeyId: 'dd'}}});
     await AccountController.shiftAccounts(1);
     await late;

@@ -8,42 +8,30 @@ import {createCopyLinkFooter, PopupPickUserOptions, showSharingPickerPopup} from
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import type {AppManagers} from '@lib/managers';
+import type {JSX} from 'solid-js';
 
-// Shared "send something via the standard sharing picker" helper. Subsumes the
-// near-identical onSelect handlers in giftLink.tsx, appMediaViewerRtmp.ts
-// (forward), sharedFolder.ts, and call/settingsPopup.tsx — each used to
-// open the picker, prep stars-payment for the single chosen peer, fire
-// `sendText`, and (sometimes) toast/open-chat. Now one helper does it all
-// and adds multi-select for free.
-//
 // Per-peer steps run sequentially: each `prepareStarsForPayment` may surface
 // its own confirmation flow, and concurrent prompts would stomp on each
 // other. A rejected payment skips that peer instead of aborting the whole
 // batch (matches the legacy single-peer behavior, which threw — effectively
 // the same: no message sent — but cleaner when multiple peers are queued).
 export type ShareUrlOptions = {
-  url: string,
-  // Allow picking multiple recipients. Defaults to single-select.
+  // A function when the link is a choice the picker offers (`option`): read at the copy, and once
+  // at the send, so every recipient of one batch gets the same link.
+  url: string | (() => string),
+  copyLangKey?: () => LangPackKey,
+  option?: () => JSX.Element,
   multiSelect?: boolean,
-  // Single-recipient only: open the chat after sending. Ignored for multi.
   openAfter?: boolean,
-  // Toast lang key when the URL went to one non-self peer. `%s` ← peer name.
-  // Falsy ⇒ no toast.
   toastKey?: LangPackKey,
-  // Toast lang key when the recipient is the current user (Saved Messages).
-  // Falls back to `toastKey` if omitted.
   toastKeyForSelf?: LangPackKey,
-  // Toast lang key when shared to multiple peers. `%d` ← count.
-  // Falls back to `toastKey` if omitted (count goes to the same slot).
   toastKeyForMany?: LangPackKey
 };
 
 export type ShareTarget = {peerId: PeerId, threadId?: number, monoforumThreadId?: PeerId};
 
 export type ShareToPeersOptions = Omit<ShareUrlOptions, 'url'> & Pick<PopupPickUserOptions, 'footer' | 'onChange'> & {
-  // Sends to one chosen chat, its stars paid for when it asks for them.
   send: (managers: AppManagers, target: ShareTarget, confirmedPaymentResult: ConfirmedPaymentResult) => void,
-  // What the chats must let the user send — plain text when omitted.
   chatRightsActions?: PopupPickUserOptions['chatRightsActions']
 };
 
@@ -98,15 +86,23 @@ export function shareToPeers(options: ShareToPeersOptions) {
 }
 
 export default function shareUrlToPeers(options: ShareUrlOptions): void {
-  // Only in multi-select: a single-select picker sends on the row click and has
-  // no footer of its own to take over.
+  const {url} = options;
+  const readUrl = typeof(url) === 'function' ? url : () => url;
+  let sendingUrl: string;
+
   const copyFooter = options.multiSelect && createCopyLinkFooter({
     confirmLangKey: 'Send',
+    copyLangKey: options.copyLangKey,
+    option: options.option,
     copy: () => {
-      copyTextToClipboard(options.url);
+      copyTextToClipboard(readUrl());
       toastNew({langPackKey: 'LinkCopied'});
     },
-    confirm: () => popup.finalize()
+    confirm: () => {
+      if(sendingUrl !== undefined) return;
+      sendingUrl = readUrl();
+      popup.finalize().finally(() => sendingUrl = undefined);
+    }
   });
 
   const popup = shareToPeers({
@@ -116,7 +112,7 @@ export default function shareUrlToPeers(options: ShareUrlOptions): void {
       managers.appMessagesManager.sendText({
         peerId,
         threadId,
-        text: options.url,
+        text: sendingUrl ?? readUrl(),
         replyToMonoforumPeerId: monoforumThreadId,
         confirmedPaymentResult
       });

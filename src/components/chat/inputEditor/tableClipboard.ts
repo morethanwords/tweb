@@ -14,6 +14,7 @@ import {
   tiptapDocumentToCaptionRichText
 } from '@components/chat/inputEditor/richMessage';
 import type {RichText} from '@layer';
+import {parseHtmlFragment} from '@helpers/dom/htmlToDocumentFragment';
 import {
   CHAT_TABLE_TITLE_DATA_ATTRIBUTE,
   CHAT_TABLE_TITLE_NODE_NAME,
@@ -470,14 +471,11 @@ function hydratePastedTableTitle(
   try {
     // pasted HTML is any page's: parsed in an inert template, never in the app's document, where its
     // handlers would run
-    const container = ownerDocument.createElement('template');
-    container.innerHTML = node.attrs.titleRichHTML;
     const document = ProseMirrorDOMParser
     .fromSchema(schema)
-    .parse(container.content, {preserveWhitespace: 'full'});
+    .parse(parseHtmlFragment(node.attrs.titleRichHTML, ownerDocument), {preserveWhitespace: 'full'});
     titleRichText = tiptapDocumentToCaptionRichText(document.toJSON());
   } catch{
-    // The plain title parsed from data-table-title remains a safe fallback.
   }
 
   return node.type.create({

@@ -56,11 +56,9 @@
   bottom: 0;
   border-radius: inherit;
   border: 2px solid var(--checkbox-border-color);
-  //border-color: #000;
 }
 
 .Background {
-  // it is needed for circle scale animation
   inset: -15%;
 
   background-color: var(--checkbox-background-color);

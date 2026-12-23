@@ -2,8 +2,6 @@ import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {makeDeletingMessagesManager} from '@/tests/helpers/deletingMessagesManager';
 
-// A widget's state, changed by the bot (updateMessageWidgetData) or a poll of a shared widget: kept in the loaded
-// message, which then goes through the edit path its bubble hands to the running widget.
 describe('AppMessagesManager.setMessagesWidgetData', () => {
   function setup(media: any) {
     const manager = new AppMessagesManager() as any;
@@ -24,7 +22,7 @@ describe('AppMessagesManager.setMessagesWidgetData', () => {
     manager.setMessagesWidgetData([{peerId: 100 as PeerId, mid: 7}], {public_data: 'p2', public_data_hash: '2', chat_data: ''});
     expect(message.media).toEqual({_: 'messageMediaWidget', pFlags: {}, public_data: 'p2', public_data_hash: '2'});
 
-    // an emptied shared state keeps its hash: it is what the next poll asks with
+    // An empty shared state still carries the hash the next poll must send.
     manager.setMessagesWidgetData([{peerId: 100 as PeerId, mid: 7}], {public_data: '', public_data_hash: '3'});
     expect(message.media).toEqual({_: 'messageMediaWidget', pFlags: {}, public_data_hash: '3'});
     manager.setMessagesWidgetData([{peerId: 100 as PeerId, mid: 7}], {public_data: ''});
@@ -39,7 +37,6 @@ describe('AppMessagesManager.setMessagesWidgetData', () => {
   });
 
   it('under an anchored ephemeral message standing in for it, it goes into the message Revert puts back', () => {
-    // * the stand-in shows a photo; the widget is in what was kept of the message
     const {manager, message, edits} = setup({_: 'messageMediaPhoto', pFlags: {}});
     Object.assign(message, {pFlags: {ephemeral_anchored: true}});
     const widget = {_: 'messageMediaWidget', pFlags: {}, chat_data: 'c1'};
@@ -48,7 +45,6 @@ describe('AppMessagesManager.setMessagesWidgetData', () => {
 
     manager.setMessagesWidgetData([{peerId: 100 as PeerId, mid: 7}], {chat_data: 'c2'});
     expect(message.media).toEqual({_: 'messageMediaPhoto', pFlags: {}});
-    // * nothing to redraw: the stand-in is what shows
     expect(edits).toEqual([]);
 
     let restored: any;
@@ -58,8 +54,6 @@ describe('AppMessagesManager.setMessagesWidgetData', () => {
   });
 });
 
-// Messages deleted together: their widgets' storage goes once for the whole batch, never once per message (each pass
-// reads the account's remembered heights and stored keys).
 describe('AppMessagesManager.onUpdateDeleteMessages and widget storage', () => {
   function setup() {
     const handleDeletedMessages = vi.fn(() => ({count: 0, unread: 0, unreadMentions: 0, unreadReactions: 0, msgs: new Set(), byThreadKey: new Map()}));

@@ -9,15 +9,10 @@ import classNames from '@helpers/string/classNames';
 import {groupAddress} from '@components/wallet/format';
 import styles from '@components/wallet/wallet.module.scss';
 
-/**
- * An address in groups of four, `perLine` to a line (four by default), every other group grey like a checkerboard,
- * in the monospace font (iOS): an address is read and compared group by group
- */
 export default function WalletAddressGroups(props: {
   address: string,
   perLine?: number,
   class?: string,
-  /** the grey groups' class, for a surface the default grey does not suit */
   mutedClass?: string
 }) {
   const lines = () => groupAddress(props.address, props.perLine ?? 4).map((line) => line.split(' '));

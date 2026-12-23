@@ -18,37 +18,38 @@ export type CustomDOMRect = {
 type RGBA = Record<'a' | 'r' | 'g' | 'b', number>;
 
 
-export function getInnerCustomRect(parentRect: DOMRect, rect: CustomDOMRect): CustomDOMRect {
+export function getInnerCustomRect(parentRect: DOMRect, rect: CustomDOMRect, scale = 1): CustomDOMRect {
   return {
-    left: Math.floor(rect.left - parentRect.left),
-    top: Math.floor(rect.top - parentRect.top),
-    width: Math.ceil(rect.width + 0.99),
-    height: Math.ceil(rect.height + 0.99)
+    left: Math.floor((rect.left - parentRect.left) / scale),
+    top: Math.floor((rect.top - parentRect.top) / scale),
+    width: Math.ceil(rect.width / scale + 0.99),
+    height: Math.ceil(rect.height / scale + 0.99)
   };
 }
 
-export function getActualRectForCustomRect(parentRect: DOMRect, rect: CustomDOMRect): CustomDOMRect {
-  return {
-    left: parentRect.left + rect.left,
-    top: parentRect.top + rect.top,
-    width: rect.width,
-    height: rect.height
-  };
+export type PressPoint = Pick<MouseEvent, 'clientX' | 'clientY'>;
+
+export type ParentPoint = {x: number, y: number};
+
+export function computeMaxDistToMargin(point: ParentPoint, rects: CustomDOMRect[]) {
+  return Math.max(...rects.map((rect) => Math.max(
+    Math.hypot(point.x - rect.left, point.y - rect.top),
+    Math.hypot(point.x - rect.left, point.y - (rect.top + rect.height)),
+    Math.hypot(point.x - (rect.left + rect.width), point.y - rect.top),
+    Math.hypot(point.x - (rect.left + rect.width), point.y - (rect.top + rect.height))
+  )));
 }
 
-export function computeMaxDistToMargin(e: MouseEvent, parentRect: DOMRect, rects: CustomDOMRect []) {
-  const actualRects = rects.map((rect) => getActualRectForCustomRect(parentRect, rect));
-
-  return Math.max(...actualRects.map((rect) => Math.max(
-    Math.hypot(e.clientX - rect.left, e.clientY - rect.top),
-    Math.hypot(e.clientX - rect.left, e.clientY - (rect.top + rect.height)),
-    Math.hypot(e.clientX - (rect.left + rect.width), e.clientY - rect.top),
-    Math.hypot(e.clientX - (rect.left + rect.width), e.clientY - (rect.top + rect.height))
-  )));;
+export function farthestCornerDistance(x: number, y: number, width: number, height: number) {
+  return Math.max(
+    Math.hypot(x, y),
+    Math.hypot(width - x, y),
+    Math.hypot(x, height - y),
+    Math.hypot(width - x, height - y)
+  );
 }
 
-// * the worker's dust (`dust`) gathers into the letters on the way, which takes longer than the classic reveal of the
-// * legacy path
+// the worker's dust gathers into the letters on the way, which takes longer than the legacy reveal
 const DUST_SLOWDOWN = 1.7;
 
 export function getTimeForDist(dist: number, dust: boolean) {
@@ -63,22 +64,8 @@ export function toDOMRectArray(list: DOMRectList) {
   return result;
 }
 
-export function isMouseCloseToAnySpoilerElement(e: MouseEvent, parentElement: HTMLElement, spanRects: CustomDOMRect[]) {
-  const overlayRect = parentElement.getBoundingClientRect();
-
-  for(const rect of spanRects) {
-    const actualRect = getActualRectForCustomRect(overlayRect, rect);
-
-    if(
-      actualRect.left <= e.clientX &&
-      e.clientX <= actualRect.left + actualRect.width &&
-      actualRect.top <= e.clientY &&
-      e.clientY <= actualRect.top + actualRect.height
-    )
-      return true;
-  }
-
-  return false;
+export function isPointOnAnySpoiler({x, y}: ParentPoint, spanRects: CustomDOMRect[]) {
+  return spanRects.some((rect) => rect.left <= x && x <= rect.left + rect.width && rect.top <= y && y <= rect.top + rect.height);
 }
 
 export function getParticleColor() {
@@ -117,7 +104,6 @@ function blendColors(base: RGBA, overlay: RGBA): RGBA {
   };
 }
 
-// * what the element and its ancestors paint, one over another, up to `until` (not included)
 function blendBackgrounds(element: HTMLElement, until?: Element, maxDepth = 10) {
   let color: RGBA = {r: 0, g: 0, b: 0, a: 0};
 
@@ -135,17 +121,21 @@ function blendBackgrounds(element: HTMLElement, until?: Element, maxDepth = 10) 
 
 const toRgb = (color: RGBA) => `rgb(${color.r}, ${color.g}, ${color.b})`;
 
-// * `maxDepth`: how many boxes up to look; what is not opaque by then has no colour of its own (undefined)
 export function computeFinalBackgroundColor(element: HTMLElement, maxDepth?: number) {
   const color = blendBackgrounds(element, undefined, maxDepth);
   return color.a === 1 ? toRgb(color) : undefined;
 }
 
-/**
- * The part of the page a spoiler can be seen in: inside every box between it and the message
- * that clips what overflows it - a collapsed quote, the content of a details that is closed or opening.
- * Drawn outside of it, the dots of a hidden spoiler covered the text next to it.
- */
+// In bubble-free layouts no ancestor paints the message background, but the spoiler still needs an opaque cover.
+function getBubblePageColor(element: HTMLElement) {
+  const bubble = element.closest<HTMLElement>('.bubble');
+  const value = bubble && window.getComputedStyle(bubble).getPropertyValue('--message-background-color').trim();
+  if(!value) return;
+  const color = value.startsWith('#') ? (([r, g, b]) => ({r, g, b, a: 1}))(hexToRgb(value)) : parseRgba(value);
+  return color.a === 1 ? toRgb(color) : undefined;
+}
+
+/** The part of the page a spoiler can be seen in: inside every box between it and the message that clips overflow (a collapsed quote, a closed or opening details); drawn outside it, the dots covered the text next to it */
 function getSpoilerClipRect(el: HTMLElement, root: HTMLElement) {
   let clip: {left: number, top: number, right: number, bottom: number};
   for(let element = el.parentElement; element && element !== root; element = element.parentElement) {
@@ -163,13 +153,12 @@ function getSpoilerClipRect(el: HTMLElement, root: HTMLElement) {
   return clip;
 }
 
-export function getCustomDOMRectsForSpoilerSpan(el: HTMLElement, parentRect: DOMRect, root: HTMLElement): CustomDOMRect[] {
-  // * a bubble of a gradient paints no colour of its own (`message-out-gradient`): the mask is of what is over the
-  // * gradient (a quote's tint), over the gradient's colour where the spoiler is
+export function getCustomDOMRectsForSpoilerSpan(el: HTMLElement, parentRect: DOMRect, root: HTMLElement, scale = 1): CustomDOMRect[] {
   const content = el.closest('.bubble-content');
   const gradient = content && readOutgoingMessageGradient(content);
+  // The gradient is painted outside the bubble. Composite any tint inside it over the colour at each rect.
   const over = gradient && blendBackgrounds(el, content);
-  const color = gradient ? undefined : computeFinalBackgroundColor(el);
+  const color = gradient ? undefined : computeFinalBackgroundColor(el) ?? getBubblePageColor(el);
   const getColor = (rect: CustomDOMRect) => {
     if(!gradient) {
       return color;
@@ -189,7 +178,7 @@ export function getCustomDOMRectsForSpoilerSpan(el: HTMLElement, parentRect: DOM
     return {left, top, width: Math.min(rect.right, clip.right) - left, height: Math.min(rect.bottom, clip.bottom) - top};
   })
   .filter((rect) => rect.width > 0 && rect.height > 0)
-  .map((spoilerRect) => ({...getInnerCustomRect(parentRect, spoilerRect), color: getColor(spoilerRect)}));
+  .map((spoilerRect) => ({...getInnerCustomRect(parentRect, spoilerRect, scale), color: getColor(spoilerRect)}));
 }
 
 export function adjustSpaceBetweenCloseRects(rects: CustomDOMRect[]): CustomDOMRect[] {
@@ -206,7 +195,7 @@ export function adjustSpaceBetweenCloseRects(rects: CustomDOMRect[]): CustomDOMR
       if(dist <= MAX_SPACE_BETWEEN_SPOILER_LINES) {
         if(dist < 0) continue;
 
-        const flooredHalfDist = Math.floor(dist / 2); //  try to make whole pixels
+        const flooredHalfDist = Math.floor(dist / 2);
         const restHalfDist = dist - flooredHalfDist;
 
         rects[nextIdx] = {...nextRect, top: nextRect.top - flooredHalfDist, height: nextRect.height + flooredHalfDist};

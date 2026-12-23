@@ -11,7 +11,6 @@ export type DialogsSelectionActions = Partial<{
   delete: boolean
 }>;
 
-/** One selected dialog, in the terms the decision below is made in */
 export type DialogSelectionState = {
   /** in the list the selection was made in, which is not always the one the dialog lives in */
   pinned: boolean,
@@ -23,13 +22,6 @@ export type DialogSelectionState = {
   self: boolean
 };
 
-/**
- * Which of the multi-chat actions a selection of dialogs can be offered, decided the way the other
- * clients decide it (`DialogsActivity.updateSelectedCount`): an action is offered while it has
- * somewhere to take the selection, and the direction is the one that brings every chat to the same
- * state - one unpinned chat makes it "Pin", one unmuted one "Mute". An action that cannot be done
- * to one of them (muting or archiving our own chat) is not offered for any.
- */
 export default function getDialogsSelectionActions(dialogs: DialogSelectionState[]): DialogsSelectionActions {
   const actions: DialogsSelectionActions = {};
   const count = dialogs.length;

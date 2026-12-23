@@ -31,7 +31,6 @@ export function BubbleLayout(props: {
   justMedia?: boolean
   group?: 'first' | 'last' | 'single'
   via?: BotId
-  // * the sender's line, in place of "via @bot"
   name?: JSX.Element
   attachment?: JSX.Element
   replyMarkup?: ReplyMarkup.replyInlineMarkup

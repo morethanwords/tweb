@@ -38,15 +38,6 @@ export type WrapReplyMediaOptions = {
   animationGroup?: WrapRichTextOptions['animationGroup']
 };
 
-/**
- * Render a small thumbnail of the media attached to a message (or story item)
- * into `mediaEl`. Handles photos, videos (via thumbs), stickers, gifs, and
- * round videos. Returns `{setMedia, isRound}` describing whether anything was
- * inserted and whether it should be drawn as a circle.
- *
- * Extracted from `wrapReplyDivAndCaption` so the same render can be reused
- * outside of reply-style previews (e.g. day cells in the date-picker calendar).
- */
 export async function wrapReplyMedia({
   message,
   storyItem,
@@ -173,8 +164,6 @@ export async function wrapReplyDivAndCaption(options: {
 
   const {titleEl, subtitleEl, mediaEl, message, loadPromises, animationGroup, middleware, lazyLoadQueue, replyHeader} = options;
   let {storyItem, quote} = options;
-  // * a name and a message of their own direction, whichever box the caller hands in (the pinned
-  // * plate hands in no title)
   if(titleEl) setDirection(titleEl);
   if(subtitleEl) setDirection(subtitleEl);
   let quoteIcon: HTMLElement | undefined;
@@ -253,7 +242,6 @@ export async function wrapReplyDivAndCaption(options: {
       noLinebreaks: true,
       entities: quote.entities,
       noLinks: true
-      // noTextFormat: true
     });
 
     subtitleEl.replaceChildren(...[quoteIcon, fragment].filter(Boolean));
@@ -264,10 +252,6 @@ export async function wrapReplyDivAndCaption(options: {
     });
     subtitleEl.replaceChildren(fragment);
   }
-
-  // if(options.isStoryExpired) {
-  //   setMedia = true;
-  // }
 
   Promise.all(loadPromises).then(() => {
     if(middleware && !middleware()) return;
@@ -300,7 +284,6 @@ export default class ReplyContainer extends DivAndCaption<(options: WrapReplyOpt
       });
 
       if(options.isStoryExpired) {
-    // this.mediaEl.classList.add('is-expired-story', 'tgico-clock_filled');
         this.container.classList.add('is-expired-story');
       }
 

@@ -1,11 +1,36 @@
 import {PageBlock, PageListItem, PageListOrderedItem, RichMessage} from '@layer';
 
 type ListItem = PageListItem | PageListOrderedItem;
+type List = PageBlock.pageBlockList | PageBlock.pageBlockOrderedList;
 
 type UpdateResult<T> = {
   found: boolean,
   value: T
 };
+
+function isList(block: PageBlock): block is List {
+  return block._ === 'pageBlockList' || block._ === 'pageBlockOrderedList';
+}
+
+function hasItemBlocks(item: ListItem): item is PageListItem.pageListItemBlocks | PageListOrderedItem.pageListOrderedItemBlocks {
+  return item._ === 'pageListItemBlocks' || item._ === 'pageListOrderedItemBlocks';
+}
+
+function getInnerBlocks(block: PageBlock): {
+  blocks: PageBlock[],
+  transparent?: true,
+  rebuild: (blocks: PageBlock[]) => PageBlock
+} | undefined {
+  switch(block._) {
+    case 'pageBlockDetails':
+    case 'pageBlockBlockquoteBlocks':
+      return {blocks: block.blocks, rebuild: (blocks) => ({...block, blocks})};
+    case 'pageBlockCover':
+      return {blocks: [block.cover], transparent: true, rebuild: ([cover]) => ({...block, cover})};
+    default:
+      return;
+  }
+}
 
 function updateBlocks(blocks: PageBlock[], path: number[], checked: boolean): UpdateResult<PageBlock[]> {
   const [index, ...remainder] = path;
@@ -45,7 +70,7 @@ function updateListItem(item: ListItem, path: number[], checked: boolean): Updat
     };
   }
 
-  if(item._ !== 'pageListItemBlocks' && item._ !== 'pageListOrderedItemBlocks') {
+  if(!hasItemBlocks(item)) {
     return {found: false, value: item};
   }
 
@@ -63,11 +88,7 @@ function updateListItem(item: ListItem, path: number[], checked: boolean): Updat
   };
 }
 
-function updateList(
-  block: PageBlock.pageBlockList | PageBlock.pageBlockOrderedList,
-  path: number[],
-  checked: boolean
-): UpdateResult<typeof block> {
+function updateList(block: List, path: number[], checked: boolean): UpdateResult<List> {
   const [index, ...remainder] = path;
   if(index === undefined || index < 0 || index >= block.items.length) {
     return {found: false, value: block};
@@ -90,52 +111,41 @@ function updateList(
 }
 
 function updateBlock(block: PageBlock, path: number[], checked: boolean): UpdateResult<PageBlock> {
-  switch(block._) {
-    case 'pageBlockList':
-    case 'pageBlockOrderedList':
-      return updateList(block, path, checked);
-    case 'pageBlockDetails':
-    case 'pageBlockBlockquoteBlocks': {
-      const result = updateBlocks(block.blocks, path, checked);
-      if(!result.found || result.value === block.blocks) {
-        return {found: result.found, value: block};
-      }
-
-      return {
-        found: true,
-        value: {
-          ...block,
-          blocks: result.value
-        }
-      };
-    }
-    case 'pageBlockCover': {
-      const result = updateBlock(block.cover, path, checked);
-      if(!result.found || result.value === block.cover) {
-        return {found: result.found, value: block};
-      }
-
-      return {
-        found: true,
-        value: {
-          ...block,
-          cover: result.value
-        }
-      };
-    }
-    default:
-      return {found: false, value: block};
+  if(isList(block)) {
+    return updateList(block, path, checked);
   }
+
+  const inner = getInnerBlocks(block);
+  if(!inner) {
+    return {found: false, value: block};
+  }
+
+  const result = updateBlocks(inner.blocks, inner.transparent ? [0, ...path] : path, checked);
+  if(!result.found || result.value === inner.blocks) {
+    return {found: result.found, value: block};
+  }
+
+  return {found: true, value: inner.rebuild(result.value)};
 }
 
-/**
- * Applies the checklist path format used by official clients:
- * root block index, then child block/list-item indices. A cover is transparent
- * and therefore does not consume an extra path component.
- *
- * Returns `undefined` for a stale/invalid path. For an idempotent update the
- * original RichMessage instance is returned.
- */
+function blocksHaveCheckbox(blocks: PageBlock[]): boolean {
+  return blocks.some((block) => {
+    if(isList(block)) {
+      return (block.items as ListItem[]).some((item) => {
+        return !!item.pFlags.checkbox || (hasItemBlocks(item) && blocksHaveCheckbox(item.blocks));
+      });
+    }
+
+    const inner = getInnerBlocks(block);
+    return !!inner && blocksHaveCheckbox(inner.blocks);
+  });
+}
+
+export function hasRichMessageChecklist(richMessage: RichMessage.richMessage) {
+  return blocksHaveCheckbox(richMessage.blocks);
+}
+
+/** Applies the checklist path: root block index, then child block/list-item indices; a cover is transparent. `undefined` for a stale/invalid path; an idempotent update returns the original instance */
 export default function toggleRichMessageChecklist(
   richMessage: RichMessage.richMessage,
   path: number[],

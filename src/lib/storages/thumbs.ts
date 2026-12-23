@@ -93,10 +93,6 @@ export default class ThumbsStorage extends AppManager {
     thumbSize: string = thumbFullSize,
     key = getThumbKey(media)
   ): ThumbCache {
-    /* if(media._ === 'photo' && thumbSize !== 'i') {
-      thumbSize = thumbFullSize;
-    } */
-
     const context = this.thumbsCache[key]?.[thumbSize] || generateEmptyThumb(thumbSize);
     if(isObjectURL(context.url)) {
       this.objectURLCache.touch({key, thumbSize});
@@ -151,9 +147,7 @@ export default class ThumbsStorage extends AppManager {
     return cacheContext;
   }
 
-  // * `previousUrl` in a mirror message means "this blob URL is being revoked,
-  // * drop it from tab-side loaded-URL caches" — only send it when the URL
-  // * really has no remaining owner (it may have been adopted by another key).
+  // `previousUrl` in a mirror message tells tab-side caches to drop this blob URL: send it only when the URL really has no remaining owner (another key may have adopted it)
   private forgettableURL(url?: string) {
     return url && isObjectURL(url) && !this.objectURLCache.isURLOwned(url) ?
       url :

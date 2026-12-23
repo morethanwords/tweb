@@ -7,23 +7,12 @@ import {createTopMessagesHarness} from '@/tests/helpers/topMessages';
 import {Dialog, Message, MessagesDialogs} from '@layer';
 import '@helpers/peerIdPolyfill';
 
-// Regression test: "hundreds of dialogs missing from All Chats" (bugs.telegram.org/c/66799).
-//
-// The server can return a dialog out of its top message's date order: a channel's direct messages
-// chat (monoforum) the account hasn't written to for a year is ordered by the parent channel's
-// activity, so it comes on page 2 among dialogs of today. The chat list was paged by the OLDEST date
-// seen, with no offset id or peer, so the next page started a year back and every dialog in between
-// was never loaded. Now the list is paged like tdesktop does: by the date, id and peer of the top
-// message of the LAST dialog of the previous page, in the server's response order.
-
 const NOW = 1792000000;
 
 type ServerDialog = {
   userId: number,
   topMessage: number,
-  // * the date the server orders the dialog by
   orderDate: number,
-  // * the date of the dialog's top message
   messageDate: number,
   pinned?: boolean
 };
@@ -49,7 +38,6 @@ const makePage = (dialogs: ServerDialog[]) => ({
   messages: dialogs.map(makeMessage)
 });
 
-// * every dialog is a private chat with its own top message id, so (date, id, peer) is unique
 const makeServerDialogs = (total: number, outOfOrderAt: number) => {
   const dialogs: ServerDialog[] = [];
   for(let i = 0; i < total; ++i) {
@@ -57,14 +45,11 @@ const makeServerDialogs = (total: number, outOfOrderAt: number) => {
     dialogs.push({userId: 1000 + i, topMessage: 10 + i, orderDate: date, messageDate: date});
   }
 
-  // * the monoforum: ordered among today's dialogs, but its top message is a year old
   const outOfOrder = dialogs[outOfOrderAt];
   outOfOrder.messageDate = NOW - 365 * DAY;
   return dialogs;
 };
 
-// * the server returns the dialogs ordered after the offset by their ORDER date, like
-// * messages.getDialogs does: the offset message's date is compared with the dialogs' order dates
 const serveDialogs = (
   dialogs: ServerDialog[],
   offset: DialogsPaginationOffsets,
@@ -101,7 +86,6 @@ const loadAll = (
   return loaded;
 };
 
-// * the second dialog is out of order: a year old top message among today's dialogs
 const outOfOrderPage: ServerDialog[] = [
   {userId: 100, topMessage: 1, orderDate: NOW, messageDate: NOW},
   {userId: 200, topMessage: 2, orderDate: NOW - 60, messageDate: NOW - 365 * DAY},
@@ -127,7 +111,6 @@ describe('getDialogsPaginationOffsets', () => {
       {userId: 400, topMessage: 4, orderDate: NOW - 180, messageDate: NOW - 180, pinned: true}
     ];
     const {dialogs: pageDialogs, messages} = makePage(page);
-    // * the top message of 300 is missing from the response
     messages.splice(2, 1);
     const dialogs: Dialog[] = [...pageDialogs, {_: 'dialogFolder'} as Dialog.dialogFolder];
 
@@ -142,7 +125,6 @@ describe('getDialogsPaginationOffsets', () => {
     const {dialogs, messages} = makePage([
       {userId: 100, topMessage: 5, orderDate: NOW, messageDate: NOW}
     ]);
-    // * another chat's message with the same id
     messages.unshift(makeMessage({userId: 999, topMessage: 5, orderDate: 0, messageDate: NOW - DAY}));
 
     expect(getDialogsPaginationOffsets(dialogs, messages).date).toBe(NOW);
@@ -161,7 +143,6 @@ describe('getDialogsPaginationOffsets', () => {
     const TOTAL = 350;
     const dialogs = makeServerDialogs(TOTAL, 150);
 
-    // * the old way: the oldest date of everything seen, without an offset id or peer
     let oldestDate = Infinity;
     const byOldestDate = loadAll(dialogs, (page) => {
       page.forEach((d) => oldestDate = Math.min(oldestDate, d.messageDate));

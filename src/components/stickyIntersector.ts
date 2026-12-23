@@ -5,7 +5,7 @@ export type StickyIntersectorOptions = {
 export default class StickyIntersector {
   private headersObserver: IntersectionObserver;
   private elementsObserver: IntersectionObserver;
-  private observed = new Map<HTMLElement, HTMLElement>(); // sticky-target element → its top sentinel
+  private observed = new Map<HTMLElement, HTMLElement>();
   private rootMargin: string | undefined;
 
   constructor(
@@ -24,17 +24,12 @@ export default class StickyIntersector {
         const stickyTarget = entry.target.parentElement;
         const rootBoundsInfo = entry.rootBounds;
 
-        // Stuck while the sentinel sits above the root's top edge. Otherwise the
-        // section is either in view or scrolled past below — both mean not stuck.
         this.handler(targetInfo.bottom < rootBoundsInfo.top, stickyTarget);
       }
     }, {threshold: 0, root: this.container, rootMargin: this.rootMargin});
 
+    // Observe the section as a fallback. A fast scroll can skip the thin sentinel's intersection and leave stale sticky state.
     this.elementsObserver = new IntersectionObserver((entries) => {
-      // A section is "stuck" while it straddles the root's top edge. Containers
-      // have real height, so unlike thin sentinels the observer can't skip their
-      // intersection transitions on fast scrolls — this serves as a backup that
-      // clears state when headersObserver missed a sentinel crossing.
       for(const entry of entries) {
         const stuck = entry.isIntersecting && entry.boundingClientRect.top < entry.rootBounds.top;
         this.handler(stuck, entry.target as HTMLElement);
@@ -54,10 +49,6 @@ export default class StickyIntersector {
     }
   }
 
-  /**
-   * @param {!Element} container
-   * @param {string} className
-   */
   private addSentinel(container: HTMLElement, className: string) {
     const sentinel = document.createElement('div');
     sentinel.classList.add('sticky_sentinel', className);
@@ -67,7 +58,6 @@ export default class StickyIntersector {
   /**
    * Notifies when elements w/ the `sticky` class begin to stick or stop sticking.
    * Note: the elements should be children of `container`.
-   * @param {!Element} container
    */
   public observeStickyHeaderChanges(element: HTMLElement) {
     const headerSentinel = this.addSentinel(element, 'sticky_sentinel--top');

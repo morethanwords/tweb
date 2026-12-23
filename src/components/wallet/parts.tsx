@@ -19,7 +19,8 @@ import {formatFullSentTime} from '@helpers/date';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import {toastNew} from '@components/toast';
 import type {WalletHistoryItem, WalletPendingTransfer} from '@components/wallet/store';
-import {absNanos, formatGrams, formatGramsCut, isCryptoTopUp, shortAddress, splitGrams, walletProviderName} from '@components/wallet/format';
+import {absNanos, formatGrams, formatGramsBalance, formatGramsCut, isCryptoTopUp, shortAddress, walletProviderName} from '@components/wallet/format';
+import {formatGramsWithUnit} from '@components/wallet/transferText';
 import liteMode from '@helpers/liteMode';
 import bigInt from 'big-integer';
 import {WalletNftImage, WalletNftName, walletNftKindText, walletNftPicture} from '@components/wallet/collectibles';
@@ -29,16 +30,13 @@ import {canonicalTonAddress} from '@lib/wallet/transferMessages';
 import {findSettledTransfer} from '@components/wallet/settledTransfer';
 import {normalizeWalletHash, WALLET_STREAM_ID_PREFIX} from '@lib/wallet/stream';
 import {Skeleton} from '@components/skeleton';
+import {getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import noop from '@helpers/noop';
 import styles from '@components/wallet/wallet.module.scss';
 
-/**
- * A screen's header, drawn as the app's popups draw theirs (PopupElement.Header, CloseButton and Title): every
- * screen keeps its own, since the screens slide past each other inside one popup
- */
 export function WalletHeader(props: {
   title?: LangPackKey,
   titleElement?: JSX.Element,
-  /** back instead of close */
   back?: boolean,
   children?: JSX.Element
 }) {
@@ -61,26 +59,18 @@ export function WalletHeader(props: {
   );
 }
 
-/**
- * The balance at the end of a header
- */
 export function WalletHeaderBalance(props: {nanos: string}) {
-  const parts = () => splitGrams(props.nanos);
-  return <CurrencyBalance icon={<IconTsx icon="gram_filled" />}>{parts().whole}{parts().fraction}</CurrencyBalance>;
+  const text = () => formatGramsBalance(props.nanos);
+  return (
+    <CurrencyBalance icon={<IconTsx icon="gram_filled" />} label={formatGramsWithUnit(props.nanos, text())}>
+      {text()}
+    </CurrencyBalance>
+  );
 }
 
-/**
- * An amount of Grams inside a line of text, as the app's receipts write one
- */
-export function WalletTonAmount(props: {nanos: string | number, /** cut to this many decimals */ decimals?: number}) {
-  return <span class="ton-amount"><IconTsx icon="gram_filled" class="ton-amount-icon" /> {props.decimals ? formatGramsCut(props.nanos, props.decimals) : formatGrams(props.nanos)}</span>;
-}
+export {walletGramsInline, WalletTonAmount} from '@components/wallet/gramsAmount';
 
-/**
- * `+2.46` as the history shows an amount (iOS WalletTransactionItemComponent): up to three decimals cut, never
- * rounded up (five for a key update), the fraction smaller, an en dash for what left. The send animation finds the
- * text by its `span` and the icon by its data attribute.
- */
+// The send animation finds the amount in its first span and the icon by its data attribute.
 function GramsChange(props: {nanos: string | number, incoming?: boolean, decimals?: number, color?: AmountColor}) {
   const parts = () => {
     const text = formatGramsCut(props.nanos, props.decimals ?? 3);
@@ -99,7 +89,6 @@ function GramsChange(props: {nanos: string | number, incoming?: boolean, decimal
 
 type AmountColor = 'green' | 'danger' | 'secondary';
 
-/** iOS: green in, the text's own colour out, red when it failed; grey while a transfer goes unanimated */
 function amountColor(props: {incoming?: boolean, failed?: boolean, muted?: boolean}): AmountColor {
   return props.failed ? 'danger' : props.muted ? 'secondary' : props.incoming ? 'green' : undefined;
 }
@@ -113,7 +102,6 @@ function Badge(props: {icon: Icon, outgoing?: boolean, children?: JSX.Element}) 
   );
 }
 
-/** `incoming`: the way the row shows it went, a transfer to oneself reads as incoming (iOS) */
 export function getTransactionKind(transaction: WalletTransaction, incoming = isIncoming(transaction)): LangPackKey {
   if(transaction.pFlags.key_change) return 'WalletKeyUpdate';
   if(transaction.nft) return incoming ? 'WalletIncomingTransferNft' : 'WalletOutgoingTransferNft';
@@ -127,7 +115,6 @@ export function isIncoming(transaction: WalletTransaction) {
   return !!transaction.pFlags.incoming;
 }
 
-/** A transfer from the wallet to itself: iOS shows it as incoming, with its amount unsigned */
 export function isSelfTransfer(transaction: WalletTransaction, walletAddress: string) {
   const peer = transaction.peer;
   if(!walletAddress || transaction.pFlags.key_change || peer._ === 'walletTransactionPeerOnramp' || !('address' in peer)) {
@@ -162,10 +149,6 @@ export function TransactionMedia(props: {transaction?: WalletTransaction, pendin
   );
 }
 
-/**
- * An address as a history row's title (iOS WalletTransactionAddressTitleComponent): its start, its middle fading
- * out and its end, in three monospace chips
- */
 function WalletAddressChips(props: {address: string}) {
   const groups = () => {
     const address = props.address;
@@ -189,7 +172,6 @@ const addressTitle = (address: string, chips?: boolean): JSX.Element => {
 export function TransactionTitle(props: {
   transaction?: WalletTransaction,
   pending?: WalletPendingTransfer,
-  /** a bare address as three chips, as the history writes it */
   chips?: boolean
 }) {
   const peer = () => props.transaction?.peer;
@@ -201,7 +183,6 @@ export function TransactionTitle(props: {
       })()}
       fallback={(() => {
         const p = peer();
-        // * a top-up is named by how it was paid, its provider under it (iOS, Android)
         if(p?._ === 'walletTransactionPeerOnramp') return i18n(getTransactionKind(props.transaction));
         if(p && 'address' in p) return p.domain || addressTitle(p.address, props.chips);
         if(props.pending) return addressTitle(props.pending.address, props.chips);
@@ -215,7 +196,6 @@ export function TransactionTitle(props: {
   );
 }
 
-/** A collectible's transfer in place of an amount: one item in or out (tdesktop's item amount) */
 function ItemsChange(props: {incoming?: boolean, color?: AmountColor}) {
   return (
     <CurrencyAmount
@@ -225,7 +205,6 @@ function ItemsChange(props: {incoming?: boolean, color?: AmountColor}) {
   );
 }
 
-/** The collectible a history row moved, under the row: its picture, its name and what it is */
 function WalletNftChip(props: {item: WalletNftItem}) {
   return (
     <div class={styles.rowChip}>
@@ -241,7 +220,6 @@ function WalletNftChip(props: {item: WalletNftItem}) {
 export function WalletHistoryRow(props: {
   item: WalletHistoryItem,
   onClick: (item: WalletHistoryItem) => void,
-  /** the row's element, for the list's motion */
   ref?: (element: HTMLElement) => void
 }) {
   const wallet = useWallet();
@@ -251,8 +229,6 @@ export function WalletHistoryRow(props: {
   const self = () => !!transaction() && isSelfTransfer(transaction(), wallet.store.status().state?.address);
   const incoming = () => !pending() && (isIncoming(transaction()) || self());
   const failed = () => pending() ? !!pending().failed : !!transaction().pFlags.failed;
-  // * nothing moves: a transfer that goes has iOS's look of one that is not animated — grey, a spinner on the
-  // * avatar; otherwise the send animation lifts the row (sendAnimation.tsx)
   const animated = liteMode.isAvailable('animations');
   const sending = () => !!pending() && !pending().failed;
   const kind = (): JSX.Element => {
@@ -265,7 +241,6 @@ export function WalletHistoryRow(props: {
 
   const date = () => formatFullSentTime(pending() ? Math.floor(pending().date / 1000) : transaction().date);
   const color = () => amountColor({incoming: incoming(), failed: failed(), muted: sending() && !animated});
-  // * a key update costs what it moved and its fee (iOS); a transfer to oneself shows its amount unsigned
   const nanos = (): string | number => {
     if(pending()) return pending().nanograms;
     const value = transaction();
@@ -323,13 +298,8 @@ export function WalletHistoryRow(props: {
   );
 }
 
-/** the lines of the placeholder rows, % of their cell: a few lengths, as text would have */
 const SKELETON_WIDTHS = [[46, 30, 24], [58, 36, 28], [38, 26, 20]];
 
-/**
- * A row of the history while its first page loads (Android's flicker rows): the history row's own shape, its parts in
- * the app's skeleton, so nothing moves when the rows come
- */
 export function WalletHistorySkeletonRow(props: {index: number}) {
   const widths = SKELETON_WIDTHS[props.index % SKELETON_WIDTHS.length];
   const line = (width: number) => (
@@ -351,10 +321,6 @@ export function WalletHistorySkeletonRow(props: {index: number}) {
   );
 }
 
-/**
- * Restores the key from the phrase, then opens the transfer again on its comment (iOS pushes the import over the
- * transfer and decrypts once it is back): nothing happens when the restore is left unfinished
- */
 function restoreKeyForComment(wallet: WalletContextValue, reopen: () => void) {
   wallet.router.push('restore', {});
   createRoot((dispose) => {
@@ -373,11 +339,6 @@ function restoreKeyForComment(wallet: WalletContextValue, reopen: () => void) {
   });
 }
 
-/**
- * A transfer of the wallet in its own popup over the window (tdesktop: ShowWalletTransactionBox): it follows the
- * history while open, its comment opens with the key this window restores, Send goes on to the amount screen.
- * `decryptCommentOnOpen`: the window was opened for the comment (a chat's transfer this device had no key for).
- */
 export async function openWalletTransaction(
   wallet: WalletContextValue,
   item: {transaction?: WalletTransaction, pending?: WalletPendingTransfer},
@@ -388,7 +349,6 @@ export async function openWalletTransaction(
     import('@components/wallet/transactionPopup'),
     import('@components/wallet/transferComment')
   ]);
-  // * the row as it was seen last: one that failed while open is matched to nothing once it leaves
   let lastPending = item.pending;
   showWalletTransactionPopup({
     transaction: item.transaction,
@@ -404,7 +364,6 @@ export async function openWalletTransaction(
 
       const id = item.transaction.id;
       let transaction = transactions.find((transaction) => transaction.id === id);
-      // * a transfer read off the stream becomes the server's copy, the transaction of the same hash
       if(!transaction && id.startsWith(WALLET_STREAM_ID_PREFIX)) {
         const hash = normalizeWalletHash(item.transaction.tx_hash);
         transaction = transactions.find((transaction) => normalizeWalletHash(transaction.tx_hash) === hash);
@@ -417,7 +376,6 @@ export async function openWalletTransaction(
       try {
         await ensureWalletKey(store);
       } catch(err) {
-        // * no key here and no backup of it: the phrase restores it, the transfer opens again after
         if((err as any)?.type === 'WALLET_KEY_MISSING') {
           restoreKeyForComment(wallet, () => openWalletTransaction(wallet, item, {decryptCommentOnOpen: true}));
           return;
@@ -428,6 +386,11 @@ export async function openWalletTransaction(
 
       const status = store.status();
       return store.session.decryptComment(status, transaction, status.state.address);
+    },
+    prepareComment: () => {
+      const status = store.status(), accountSession = getAccountSession();
+      if(status?.presence !== 'ready') return;
+      store.session.prepareClient(status, () => !isSessionLeaving(accountSession)).catch(noop);
     },
     decryptCommentOnOpen: options.decryptCommentOnOpen,
     suggestFirstGrams: !options.decryptCommentOnOpen,
@@ -449,17 +412,11 @@ export async function openWalletTransaction(
   });
 }
 
-/**
- * An address onto the clipboard, with the toast that says so
- */
 export function copyWalletAddress(address: string, langPackKey: LangPackKey = 'WalletAddressCopiedBulletin') {
   copyTextToClipboard(address);
   toastNew({langPackKey});
 }
 
-/**
- * "Network fees", from the "?" of a fee
- */
 export function showWalletFeesInfo() {
   import('@components/confirmationPopup').then(({default: confirmationPopup}) => confirmationPopup({
     titleLangKey: 'WalletNetworkFee',

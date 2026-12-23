@@ -12,11 +12,7 @@ import I18n from '@lib/langPack';
 import {appendParagraphAfterFinalTopLevelBlock} from '@components/chat/inputEditor/extensions/blockEditing';
 import {QUOTE_INPUT_REGEXP} from '@components/chat/inputEditor/blockMarkers';
 
-/**
- * Whether a rich message can carry this quote collapsed. Layer 229 gave `pageBlockBlockquote` a
- * `collapsed` flag, but not the quote that holds other blocks (`pageBlockBlockquoteBlocks`) — so,
- * as on desktop, only a quote of plain paragraphs folds. A plain message's quote always can.
- */
+/** Layer 229's `collapsed` flag is on `pageBlockBlockquote` only, not `pageBlockBlockquoteBlocks`: as on desktop, only a quote of plain paragraphs folds. */
 export function isCollapsibleQuote(node: ProseMirrorNode, rich = !!node.attrs.rich) {
   if(!rich) return true;
   let collapsible = true;
@@ -26,12 +22,6 @@ export function isCollapsibleQuote(node: ProseMirrorNode, rich = !!node.attrs.ri
   return collapsible;
 }
 
-/**
- * The switch for sending a long quote folded. It is drawn by the quote's corner icon
- * (`.can-send-collapsed`, see `_quote.scss`) and exists for the keyboard and screen readers: a
- * button sitting over that icon, inside the quote, shown only while the input offers the fold.
- * `RichMessageInput` handles its click.
- */
 export const QUOTE_COLLAPSE_TOGGLE_CLASS = 'chat-input-quote-toggle';
 
 function syncQuoteCollapseToggle(quote: HTMLElement, collapsed: boolean) {

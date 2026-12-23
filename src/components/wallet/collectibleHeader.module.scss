@@ -6,7 +6,6 @@
 
 @use "../../scss/mixins" as *;
 
-// * iOS's rhythm: 18 px from the picture to the name, 6 px from the name to the collection
 .header {
   gap: .375rem;
 }
@@ -15,7 +14,6 @@
   margin-bottom: .75rem;
 }
 
-// * a card, not an avatar: rounded corners, the animation clipped to them
 .media {
   position: relative;
   width: var(--wallet-collectible-size);
@@ -33,13 +31,11 @@
   border-radius: inherit;
 }
 
-// * the placeholder reads on the wallet's grey screen and on a white popup alike (iOS: a placeholder colour)
 .media .image {
   background-color: var(--light-secondary-text-color);
 }
 
 .lottie {
-  // * a native button with the keyboard layer: none of its own box
   padding: 0;
   border: 0;
   background: none;

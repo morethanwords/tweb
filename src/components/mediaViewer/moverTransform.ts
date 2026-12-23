@@ -1,15 +1,12 @@
 /**
- * The mover is moved through a registered property (`@property` in mediaViewer.scss) where the
- * browser has them, not through `transform` itself. A `transform` transition runs on the
- * compositor, ahead of the clip-path, corner and size transitions that open and close the mover with
- * it on the main thread - so the picture flew back over the topbar before its clip caught up. A
- * registered property is animated on the main thread, with them.
+ * The mover moves through a registered property (`@property` in mediaViewer.scss) where supported: a `transform`
+ * transition runs on the compositor ahead of the main-thread clip-path, corner and size transitions, so the picture
+ * flew back over the topbar before its clip caught up.
  */
 const PROPERTY = '--media-viewer-mover-transform';
 
 export const MOVER_TRANSFORM_PROPERTY = typeof CSS !== 'undefined' && 'registerProperty' in CSS ? PROPERTY : 'transform';
 
-// * on a mover that is moved through the registered property
 export const MOVER_TRANSFORM_SYNCED_CLASS = 'is-transform-synced';
 
 export function setMoverTransform(mover: HTMLElement, transform: string) {

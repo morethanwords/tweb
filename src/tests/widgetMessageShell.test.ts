@@ -24,7 +24,6 @@ const message = (overrides: Partial<Message.message> = {}): Message.message => (
   date: 1,
   message: '',
   media: widget(),
-  // * a post has views from the start (whether there are any at all is the shell's)
   views: 1,
   ...overrides
 });

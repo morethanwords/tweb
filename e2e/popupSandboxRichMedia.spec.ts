@@ -11,6 +11,7 @@ declare global {
 }
 
 const photoPath = path.resolve('public/assets/img/camomile.jpg');
+const animationPath = path.resolve('src/tests/fixtures/animation.webp');
 
 async function open(page: Page) {
   await page.goto('/?popups=1');
@@ -24,11 +25,17 @@ async function open(page: Page) {
   });
 }
 
-async function pick(page: Page, button: string) {
+async function pick(page: Page, button: string, file = photoPath) {
   if(button !== 'Choose media') await page.locator('.chat-input-rich-media-preview').hover();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', {name: button, exact: true}).click();
-  await (await chooser).setFiles(photoPath);
+  await (await chooser).setFiles(file);
+}
+
+async function finishUpload(page: Page, index: number) {
+  await expect.poll(async() => (await page.evaluate(() => window.richMediaComposerHarness.state())).uploads).toBe(index + 1);
+  await page.evaluate(index => window.richMediaComposerHarness.finish(index), index);
+  await expect(page.locator('[data-upload-id]')).toHaveCount(0);
 }
 
 test('native media controls insert, add and replace through the standalone field', async({page}) => {
@@ -49,6 +56,32 @@ test('native media controls insert, add and replace through the standalone field
     if(index) expect(block.items).toHaveLength(2);
     expect(state.sends).toBe(0);
   }
+  await page.evaluate(() => window.richMediaComposerHarness.destroy());
+  expect(errors).toEqual([]);
+});
+
+test('an animated WebP goes in as a file block, and into a collage as a picture', async({page}) => {
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await open(page);
+  const state = () => page.evaluate(() => window.richMediaComposerHarness.state());
+  const blocks = () => page.evaluate(() => window.richMediaComposerHarness.mediaBlocks());
+
+  await pick(page, 'Choose media', photoPath);
+  await finishUpload(page, 0);
+
+  await pick(page, 'Add media', animationPath);
+  await finishUpload(page, 1);
+  expect((await state()).asFileRequests).toEqual([false, false]);
+  await expect.poll(blocks).toEqual([['pageBlockCollage', 'pageBlockPhoto', 'pageBlockPhoto']]);
+
+  await page.evaluate(() => window.richMediaComposerHarness.setText(''));
+  await pick(page, 'Choose media', animationPath);
+  await expect.poll(blocks).toEqual([['pageBlockDocument']]);
+  await expect(page.locator('.chat-input-rich-media-item-row')).toContainText('animation.webp');
+  await expect.poll(async() => (await state()).asFileRequests).toEqual([false, false, true]);
+  expect((await state()).authorizeRequests).toEqual([[false], [false], [true]]);
+
   await page.evaluate(() => window.richMediaComposerHarness.destroy());
   expect(errors).toEqual([]);
 });
@@ -120,9 +153,7 @@ test('standalone expansion owns placeholder visibility and control geometry with
 test('upload error offers retry and remove without losing another media item', async({page}) => {
   await open(page);
   await pick(page, 'Choose media');
-  await expect.poll(async() => (await page.evaluate(() => window.richMediaComposerHarness.state())).uploads).toBe(1);
-  await page.evaluate(() => window.richMediaComposerHarness.finish(0));
-  await expect(page.locator('[data-upload-id]')).toHaveCount(0);
+  await finishUpload(page, 0);
   const before = (await page.evaluate(() => window.richMediaComposerHarness.state())).document;
   await pick(page, 'Replace media');
   await expect.poll(async() => (await page.evaluate(() => window.richMediaComposerHarness.state())).uploads).toBe(2);
@@ -148,14 +179,11 @@ test('cancel from the upload control ignores a late upload result and Undo start
   expect(state.document).toEqual(before);
   expect(state.cancelRequests).toBe(1);
   expect(state.sends).toBe(0);
-  // kept for Undo
   expect(state.tasks).toBe(1);
 
   await page.keyboard.press('ControlOrMeta+z');
   await expect(page.locator('[data-upload-id]')).toHaveCount(1);
-  await expect.poll(async() => (await page.evaluate(() => window.richMediaComposerHarness.state())).uploads).toBe(2);
-  await page.evaluate(() => window.richMediaComposerHarness.finish(1));
-  await expect(page.locator('[data-upload-id]')).toHaveCount(0);
+  await finishUpload(page, 1);
   state = await page.evaluate(() => window.richMediaComposerHarness.state());
   expect(state.tasks).toBe(0);
   expect(JSON.stringify(state.document)).toContain('9101');
@@ -167,9 +195,7 @@ test('the media item Edit control opens the real image editor and cancelling pre
   page.on('pageerror', error => errors.push(error.message));
   await open(page);
   await pick(page, 'Choose media');
-  await expect.poll(async() => (await page.evaluate(() => window.richMediaComposerHarness.state())).uploads).toBe(1);
-  await page.evaluate(() => window.richMediaComposerHarness.finish(0));
-  await expect(page.locator('[data-upload-id]')).toHaveCount(0);
+  await finishUpload(page, 0);
   const before = (await page.evaluate(() => window.richMediaComposerHarness.state())).document;
   await page.locator('.chat-input-rich-media-preview').hover();
   await page.locator('.chat-input-rich-media-more').click();

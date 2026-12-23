@@ -52,8 +52,6 @@ export default class ConnectionStatusComponent {
     this.inputSearch.setPlaceholder('Search');
 
     rootScope.addEventListener('connection_status_change', (status) => {
-      // console.log(status);
-
       this.setConnectionStatus();
     });
 
@@ -70,7 +68,6 @@ export default class ConnectionStatusComponent {
       this.setState();
     });
 
-    // * another account has connections of its own, and the previous one's catching up is not its
     rootScope.addEventListener('account_switched', () => {
       this.updating = false;
       this.setConnectionStatus();
@@ -164,8 +161,6 @@ export default class ConnectionStatusComponent {
     let setText: () => void;
     if(this.connecting) {
       if(this.timedOut) {
-        // const a = this.getA('ConnectionStatus.ForceReconnect', () => this.managers.networkerFactory.forceReconnect());
-        // setText = this.wrapSetStatusText('ConnectionStatus.TimedOut', [a]);
         setText = this.wrapSetStatusText('Updating');
       } else if(this.hadConnect) {
         if(this.retryAt !== undefined) {

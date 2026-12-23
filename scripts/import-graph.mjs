@@ -12,23 +12,7 @@
 //   node scripts/import-graph.mjs check [--update]     the ratchet: fails when the cycle, the reloads or the dirty
 //                                                      updates grew past scripts/import-graph.budget.json
 //   any of them with --cut a.ts,b.ts: what if those modules were imported only from the app's root
-//
-// HMR. Vite reloads the page when some chain of importers climbs from the edited module to a module nobody
-// imports — the page's entry, or a worker's — without meeting a module that accepts the update (its
-// propagateUpdate). A dynamic import() counts as an importer like a static one. The boundaries are found
-// statically, by the rules the dev server applies: an explicit `import.meta.hot.accept(` (self, or of named
-// deps), and, in a .tsx, solid-refresh's own accept, which it adds when the module declares a component at its top
-// level — a function or arrow named in PascalCase, not async, taking at most one parameter — or a createContext().
-// `hmr --live <port>` compares that with what a running dev server of this checkout actually serves — and makes that
-// server transform every module, so its HMR then acts like the whole-graph model (restart it afterwards).
-//
-// Vite only knows an importer once it has served it, so what an edit does depends on what the session loaded. By
-// default every module counts as loaded, which is where a long-lived dev server ends up. `--boot` (hmr, why, funnels)
-// keeps to what a signed-in boot loads: the static imports reached from the entry and from the dynamic imports the
-// boot itself takes (BOOT_IMPORTS), plus the workers. `--loaded <json>` takes the list of a recorded session instead.
-//
-// Tests. The graph vitest walks for --changed: each test file's static and dynamic imports, type-only ones elided,
-// setup files not included.
+
 import esbuild from 'esbuild';
 import {parseAst} from 'vite';
 import {execFileSync} from 'node:child_process';
@@ -36,24 +20,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {reachable, stronglyConnected} from './graph.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 if(process.cwd() !== ROOT) process.chdir(ROOT);
 const BUDGET_PATH = 'scripts/import-graph.budget.json';
 const PAGE_ENTRY = 'src/index.ts';
-// worker code runs beside the page and a page-side boundary does nothing for it: counted apart, as "worker side"
 const WORKER_SIDE = /^src\/lib\/(appManagers|mtproto|crypto|storages|mainWorker|serviceWorker|calls)\//;
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
-// vitest's default include, minus its excludes in vite.config.ts
 const TEST_SKIP_DIRS = new Set(['node_modules', 'dist', '.claude', '.pnpm-store', 'cypress', '.idea', '.git', '.cache',
   '.output', '.temp', 'solid', 'tmp', 'public']);
 
-// what a signed-in boot imports dynamically on its way to the chat list (recorded 2026-10-12): these, and every
-// dynamic import of bootstrapIm
+// what a signed-in boot imports dynamically on its way to the chat list (recorded 2026-10-12), plus every dynamic import of bootstrapIm
 const BOOT_IMPORTS = ['src/pages/bootstrapIm.ts', 'src/pages/mountAuthFlow.tsx', 'src/components/chatTips/index.tsx',
   'src/lang.ts', 'src/langSign.ts', 'src/countries.ts', 'src/vendor/fastBlur.js'];
 
-// what-if: modules no longer imported by app code, only from the root (--cut a,b — registered at startup instead)
 const CUT_ROOTS = new Set([PAGE_ENTRY, 'src/pages/bootstrapIm.ts', 'src/lib/solidjs/hotReloadGuardValue.ts', 'src/components/popupSandbox/index.ts']);
 let cutTo = new Set();
 
@@ -61,17 +42,13 @@ const isAppModule = (f) => f.startsWith('src/') && !f.startsWith('src/vendor/') 
 const percent = (n, of) => (100 * n / of).toFixed(0) + '%';
 const pad = (s, n) => String(s).padStart(n);
 
-// * graphs
-
 const externalize = {
   name: 'externalize',
   setup(build) {
-    // query imports (?url, ?worker, ?raw), styles and assets are not modules of the graph
     build.onResolve({filter: /\?|\.(s?css|svg|png|jpe?g|webp|gif|wasm|woff2?|ttf|html|hbs|mp3|tgs|lottie)$/}, (a) => ({path: a.path, external: true}));
   }
 };
 
-/** module -> its imports, static and dynamic, as esbuild resolves them (type-only imports elided) */
 async function importGraph(entryPoints) {
   const result = await esbuild.build({
     entryPoints, bundle: true, write: false, metafile: true, splitting: true, format: 'esm',
@@ -90,59 +67,17 @@ async function importGraph(entryPoints) {
   return graph;
 }
 
+const edgesOf = (graph, skip) => (u) => (graph.get(u) || []).filter((e) => !skip?.(u, e.to)).map((e) => e.to);
+
 export function closure(graph, start, skip) {
-  const seen = new Set([start]);
-  const stack = [start];
-  while(stack.length) {
-    const u = stack.pop();
-    for(const {to} of graph.get(u) || []) {
-      if(!seen.has(to) && !skip?.(u, to)) seen.add(to), stack.push(to);
-    }
-  }
-  return seen;
+  return reachable([start], edgesOf(graph, skip));
 }
 
-/** strongly connected components, largest first; skip(u, v) drops an edge */
 export function cycles(graph, skip) {
-  let index = 0;
-  const idx = new Map(), low = new Map(), on = new Set(), stack = [], out = [];
-  for(const v of graph.keys()) {
-    if(idx.has(v)) continue;
-    const work = [[v, 0]];
-    idx.set(v, index); low.set(v, index); index++; stack.push(v); on.add(v);
-    while(work.length) {
-      const top = work[work.length - 1];
-      const u = top[0];
-      const edges = graph.get(u) || [];
-      if(top[1] < edges.length) {
-        const w = edges[top[1]++].to;
-        if(skip?.(u, w)) continue;
-        if(!idx.has(w)) {
-          idx.set(w, index); low.set(w, index); index++; stack.push(w); on.add(w); work.push([w, 0]);
-        } else if(on.has(w)) {
-          low.set(u, Math.min(low.get(u), idx.get(w)));
-        }
-      } else {
-        work.pop();
-        if(work.length) {
-          const p = work[work.length - 1][0];
-          low.set(p, Math.min(low.get(p), low.get(u)));
-        }
-        if(low.get(u) === idx.get(u)) {
-          const c = [];
-          let w;
-          do { w = stack.pop(); on.delete(w); c.push(w); } while(w !== u);
-          out.push(c);
-        }
-      }
-    }
-  }
-  return out.sort((a, b) => b.length - a.length);
+  return stronglyConnected(graph.keys(), edgesOf(graph, skip)).sort((a, b) => b.length - a.length);
 }
 
 const staticOnly = (graph) => new Map([...graph].map(([k, v]) => [k, v.filter((e) => e.kind !== 'dynamic-import')]));
-
-// * tests
 
 function listTests(dir = '.', out = []) {
   for(const entry of fs.readdirSync(dir, {withFileTypes: true})) {
@@ -162,7 +97,6 @@ export async function testGraph() {
   return {tests, graph};
 }
 
-/** module -> how many test files `vitest --changed` reruns when it changes */
 function testReach(graph, tests, skip) {
   const reach = new Map();
   for(const t of tests) for(const m of closure(graph, t, skip)) reach.set(m, (reach.get(m) || 0) + 1);
@@ -178,8 +112,6 @@ function reachSummary(graph, reach) {
   };
 }
 const formatReach = (s) => `an edit reaches on average ${s.mean} test files (median ${s.median}, p75 ${s.p75}); ${s.over100} of ${s.modules} modules reach 100+`;
-
-// * HMR
 
 function workerEntries() {
   const found = ['sw.ts'];
@@ -231,7 +163,6 @@ function walkAst(node, visit, topLevelOnly) {
   }
   if(typeof node.type === 'string') {
     visit(node);
-    // a function called right where it is written runs at the top level all the same
     if(topLevelOnly && node.type === 'CallExpression' && /^(Arrow)?FunctionExpression$/.test(node.callee.type)) {
       walkAst(node.callee.body, visit, topLevelOnly);
       walkAst(node.arguments, visit, topLevelOnly);
@@ -271,7 +202,6 @@ const isComponentish = (name) => name && name[0] >= 'A' && name[0] <= 'Z';
 const isComponentFunction = (fn) => fn && /^(FunctionExpression|ArrowFunctionExpression|FunctionDeclaration)$/.test(fn.type) &&
   !fn.async && !fn.generator && fn.params.length < 2;
 
-/** whether solid-refresh registers anything in the module, which makes it `import.meta.hot.accept()` */
 function solidRefreshAccepts(ast, source) {
   if(/\/\*\s*@refresh (skip|reload)\s*\*\//.test(source)) return false; // reload declines: Vite goes on to the importers
   const contexts = new Set();
@@ -294,7 +224,6 @@ function solidRefreshAccepts(ast, source) {
   return false;
 }
 
-/** the HMR boundaries: modules that accept themselves, and the deps each module accepts for itself */
 function staticBoundaries(files) {
   const self = new Set();
   const depAccepts = new Map();
@@ -312,7 +241,6 @@ function staticBoundaries(files) {
   return {self, depAccepts};
 }
 
-/** the same, read off what a running dev server of this checkout serves */
 async function liveBoundaries(files, port) {
   const self = new Set();
   const depAccepts = new Map();
@@ -337,7 +265,6 @@ export async function hmrGraph({live, loaded, boot} = {}) {
   const workers = workerEntries();
   const graph = await importGraph([PAGE_ENTRY, ...workers]);
   if(loaded || boot) {
-    // Vite only knows the importers it has served: keep to the modules a session loaded
     const bootImports = [...BOOT_IMPORTS, ...graph.get(BOOT_IMPORTS[0]).filter((e) => e.kind === 'dynamic-import').map((e) => e.to)];
     const set = loaded ? new Set(JSON.parse(fs.readFileSync(loaded, 'utf8'))) : new Set([PAGE_ENTRY, ...bootImports, ...workers].flatMap((f) => {
       return [...closure(graph, f, (u, v) => graph.get(u).find((e) => e.to === v).kind === 'dynamic-import')];
@@ -358,11 +285,6 @@ export async function hmrGraph({live, loaded, boot} = {}) {
   return {graph, files, importers, workers, page, workerSide, sharedWithWorkers, ...boundaries};
 }
 
-/**
- * The modules whose edit reloads the page: those from which a chain of importers that accept nothing climbs to a
- * root (a module nobody imports). Equivalently, what the roots reach downward through modules that do not accept
- * themselves, skipping each import its importer accepts.
- */
 export function reloading(h, {roots, accepting = h.self} = {}) {
   roots ??= h.files.filter((f) => !h.importers.get(f).size);
   const out = new Set();
@@ -380,7 +302,6 @@ export function reloading(h, {roots, accepting = h.self} = {}) {
   return out;
 }
 
-/** how often each file was edited: the commits of the last 90 days that touch it */
 const editCounts = (() => {
   let counts;
   return () => counts ??= execFileSync('git', ['log', '--since=90.days', '--no-merges', '--name-only', '--format='], {encoding: 'utf8', maxBuffer: 1 << 28})
@@ -390,10 +311,8 @@ const editCounts = (() => {
 function hmrSummary(h, accepting) {
   const app = h.files.filter(isAppModule);
   const appPage = app.filter((f) => !h.workerSide.has(f));
-  // the page alone, as if no worker shared a module with it
   const pageOnly = reloading(h, {roots: [PAGE_ENTRY], accepting});
   const dirty = accepting ? new Map() : dirtyUpdates(h);
-  // and with the workers' entries, which Vite climbs to just the same: a module a worker imports always reloads
   const all = reloading(h, {accepting});
   const count = (set, of) => of.filter((f) => set.has(f)).length;
   const edits = (of) => of.reduce((n, f) => n + (editCounts().get(f) || 0), 0);
@@ -428,7 +347,6 @@ function funnels(h, steps) {
   const result = [];
   for(let step = 1; step <= steps; ++step) {
     const r = reloading(h, {roots: [PAGE_ENTRY], accepting});
-    // candidates: non-accepting importers met most often right above the reloading modules
     const freq = new Map();
     for(const f of r) for(const i of h.importers.get(f)) if(r.has(i) && i !== PAGE_ENTRY) freq.set(i, (freq.get(i) || 0) + 1);
     let best;
@@ -447,28 +365,17 @@ function funnels(h, steps) {
   return result;
 }
 
-// * the hazard of running a boundary again
-//
-// Vite re-stamps (?t=) every transitive importer of an edited module, through boundaries too, unless the importer
-// accepts that dep. A boundary that runs again imports anew whatever in its closure carries a newer stamp than the
-// copy the page holds. So once a hot update has gone through below a stateful module — a singleton, or a module that
-// defines a custom element — the next boundary to run again with that module in its closure makes a second instance
-// of it: a second appImManager, a define() that throws, a TDZ in a cycle. A page reload resets the stamps.
+// A boundary that runs again imports anew whatever in its closure carries a newer ?t= stamp, so a stateful module below an
+// earlier hot update comes back as a second instance (a second appImManager, a define() that throws). A reload resets the stamps.
 
 const BUILTINS = new Set(['Map', 'Set', 'WeakMap', 'WeakSet', 'WeakRef', 'Array', 'Object', 'RegExp', 'Date', 'Error', 'Promise',
   'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'Uint8Array', 'Uint8ClampedArray', 'Uint16Array', 'Uint32Array', 'Int8Array',
   'Int16Array', 'Int32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'DataView', 'ArrayBuffer',
   'Intl', 'BroadcastChannel', 'Image', 'Blob', 'OffscreenCanvas', 'FinalizationRegistry', 'AbortController', 'Function']);
 const STATE_CALLS = new Set(['createRoot', 'createSignal', 'createStore', 'createMutable', 'createReaction', 'setInterval']);
-// a listener added at the top level is added once more by each run of the module
 const LISTEN_CALLS = new Set(['addEventListener', 'addMultipleEventsListeners', 'setInterval']);
 
-/**
- * Modules that would make a second copy of what they set up when a hot update runs them again: in a top-level
- * statement they construct a (non-builtin) class, set up a Solid root, signal or store, define a custom element or add
- * a listener. A top-level declaration's value is no hazard: the dev server keeps it across evaluations
- * (scripts/hot-module-transform.mjs), and so is a `define` behind `if(!customElements.get(name))`.
- */
+/** Modules that make a second copy of what they set up when run again: a top-level construct of a class, Solid root, signal or store, a custom element, a listener. A declaration's value is no hazard, nor a `define` behind `if(!customElements.get(name))` */
 export function statefulModules(h) {
   const out = new Set();
   for(const f of h.files) {
@@ -479,7 +386,6 @@ export function statefulModules(h) {
     const contextCalls = ['createContext', 'createComponentContext'];
     const stateful = ast.body.some((statement) => {
       if(statement.type === 'IfStatement' && /customElements\.get\(/.test(source.slice(statement.test.start, statement.test.end))) return false;
-      // a declaration's value is kept across evaluations
       const declaration = statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration' ? statement.declaration : statement;
       if(declaration && (declaration.type === 'VariableDeclaration' || statement.type === 'ExportDefaultDeclaration')) return false;
       let found = false;
@@ -501,17 +407,11 @@ export function statefulModules(h) {
   return out;
 }
 
-/**
- * For each module whose edit updates hot: the stateful modules the update runs again. Vite re-imports the boundaries
- * (and the deps an importer accepts); they import anew whatever the edit re-stamped — the edited module and all its
- * transitive importers — so a stateful module in a cycle with a boundary comes back as a second instance.
- */
 export function dirtyUpdates(h, reload = reloading(h), stateful = statefulModules(h)) {
   const out = new Map();
   for(const x of h.files) {
     if(reload.has(x) || !h.importers.has(x)) continue;
     const reimported = new Set();
-    // the boundaries, as Vite's propagateUpdate finds them
     const seen = new Set([x]);
     const queue = [x];
     while(queue.length) {
@@ -525,7 +425,7 @@ export function dirtyUpdates(h, reload = reloading(h), stateful = statefulModule
         else if(!seen.has(i)) seen.add(i), queue.push(i);
       }
     }
-    // the stamps: through boundaries too, but not across an accepted dep
+    // Vite stamps through self-accepting boundaries, stopping only where an importer accepts that dependency.
     const stamped = new Set([x]);
     const stack = [x];
     while(stack.length) {
@@ -547,7 +447,6 @@ export function dirtyUpdates(h, reload = reloading(h), stateful = statefulModule
   return out;
 }
 
-/** for each root an edit of <file> climbs to, the shortest chain of non-accepting importers: [file, importer, ..., root] */
 export function why(h, file) {
   const prev = new Map([[file, null]]);
   const queue = [file];
@@ -570,8 +469,6 @@ export function why(h, file) {
   }
   return chains;
 }
-
-// * commands
 
 const args = process.argv.slice(3);
 const option = (name) => {
@@ -637,7 +534,6 @@ const commands = {
     for(const [x, hit] of dirty) if(page.includes(x)) for(const f of hit) by.set(f, [...(by.get(f) || []), x]);
     console.log('\nstateful modules by the hot edits that make a second instance of them, and the way down to them from a boundary:');
     for(const [f, edits] of [...by].sort((a, b) => b[1].length - a[1].length).slice(0, +(args[0] || 15))) {
-      // the shortest import path from a boundary that runs again down to the stateful module: what to cut
       const prev = new Map();
       const queue = [];
       for(const b of h.self) if(h.page.has(b) && b !== f) prev.set(b, null), queue.push(b);
@@ -664,7 +560,6 @@ const commands = {
     console.log(`modules per test file: median ${q(0.5)}, p25 ${q(0.25)}, p75 ${q(0.75)}, p90 ${q(0.9)}, max ${q(1)}`);
     const reach = testReach(graph, tests);
     console.log(formatReach(reachSummary(graph, reach)));
-    // the hubs: a module whose own closure is big and that many tests reach carries the coupling
     const hubs = [...graph.keys()].filter(isAppModule).map((m) => {
       const size = closure(graph, m).size;
       return {m, tests: reach.get(m) || 0, size, score: (reach.get(m) || 0) * size};
@@ -777,11 +672,6 @@ const commands = {
   }
 };
 
-/**
- * The numbers the ratchet holds down: the largest import cycle (with and without dynamic imports), the page modules
- * whose edit reloads the page, those whose hot update makes a second instance of a stateful module, and the worker
- * modules that mention import.meta.hot (any would pull Vite's client into a worker).
- */
 export async function measure() {
   const [{graph}, h] = await Promise.all([testGraph(), hmrGraph()]);
   const page = h.files.filter((f) => isAppModule(f) && !h.workerSide.has(f));

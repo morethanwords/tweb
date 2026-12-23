@@ -20,9 +20,6 @@ export default function getPrivacyRulesDetails(rules: PrivacyRule[]) {
       case 'privacyValueAllowContacts':
         types.push(PrivacyType.Contacts);
         break;
-      /* case 'privacyValueDisallowContacts':
-        types.push('Except My Contacts');
-        break; */
       case 'privacyValueAllowChatParticipants':
         allowPeers.chats.push(...rule.chats);
         break;

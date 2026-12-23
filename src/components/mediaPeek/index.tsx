@@ -1,9 +1,3 @@
-/**
- * A peek: hold the mouse button on a sticker, custom emoji, GIF, photo or video to see it big,
- * drag over its neighbours to switch to them, release to put it away. Releasing does not click
- * what the press started on.
- */
-
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyPhoto} from '@appManagers/appPhotosManager';
 import {Accessor, createRoot, createSignal, For, JSX, onCleanup, onMount, Setter, Show} from 'solid-js';
@@ -19,6 +13,7 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import ListenerSetter from '@helpers/listenerSetter';
 import {MediaSize, makeMediaSize} from '@helpers/mediaSize';
+import getCoverCrop, {getCoverScale} from '@helpers/canvas/getCoverCrop';
 import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
 import classNames from '@helpers/string/classNames';
 import windowSize from '@helpers/windowSize';
@@ -39,22 +34,19 @@ import snapshotRenderedMedia, {copyRenderedImage} from '@components/mediaViewer/
 import createSourceFloatings from '@components/mediaViewer/sourceFloatings';
 import {STICKER_EFFECT_MULTIPLIER} from '@components/wrappers/sticker';
 import styles from '@components/mediaPeek/mediaPeek.module.scss';
-import {setMediaPeekPress} from '@components/mediaPeek/press';
+import {PEEK_HOLD_DELAY, setMediaPeekPress} from '@components/mediaPeek/press';
 
 export type MediaPeekKind = 'sticker' | 'gif' | 'photo' | 'video';
 
 export type MediaPeekSource = {
   media: MyDocument | MyPhoto,
-  // * the emoji a sticker stands for, shown above it
   emoji?: string
 };
 
 type MediaPeekOptions = {
   listenTo: HTMLElement,
   listenerSetter: ListenerSetter,
-  // * the element under the pointer that can be peeked at; stickers and GIFs by default
   findTarget?: (target: HTMLElement) => HTMLElement,
-  // * what to show for it; by default the document named by its `data-doc-id`
   getSource?: (element: HTMLElement) => MaybePromise<MediaPeekSource>,
   getTextColor?: () => string,
   class?: string
@@ -66,15 +58,11 @@ type Entry = {
   kind: MediaPeekKind,
   source: MediaPeekSource,
   element: HTMLElement,
-  // * the picture itself: a fitted photo's aspecter, not its box with the blurred sides
   originElement: HTMLElement,
-  // * what it shows there now: the peek starts from it rather than from a blurred thumbnail
   snapshot?: HTMLImageElement | HTMLCanvasElement,
   isOut: boolean,
-  // * what the item takes and what the media inside it takes
   box: MediaSize,
   size: MediaSize,
-  // * a premium sticker moves aside for its effect
   shift: number,
   clip: boolean,
   // * none when there is nothing to fly back to: it is put away where it is
@@ -83,35 +71,23 @@ type Entry = {
   state: Accessor<EntryState>,
   setState: Setter<EntryState>,
   middlewareHelper: MiddlewareHelper,
-  // * resolves with what starts the media moving once there is something to show
   rendered: CancellablePromise<MediaPeekPlayback>,
   playback?: MediaPeekPlayback
 };
 
-// * where the item starts from and flies back to, in numbers the stylesheet moves it by, all on one
-// * clock (`--media-peek-progress`)
 type EntryOrigin = {
-  // * from the middle of the window to the middle of what it is opened on, and how much smaller
   x: number,
   y: number,
   scale: number,
-  // * the crop of what it is opened on, and its corners (tl, tr, br, bl), in the media's own px
   crop?: {x: number, y: number, radii: number[]},
-  // * how far in the area it is opened from cuts each side of the window, in viewport px
   edges?: ReturnType<typeof getMediaSourceClip>['insets']
 };
 
 const GROUP: AnimationItemGroup = 'MEDIA-PEEK';
-// * the same for everything: a press held this long turns into a peek. Let go before the peek has
-// * shown, and it is a click after all
-const HOLD_DELAY = 125;
-// * the opening, the closing and a switch: the transitions in the stylesheet
 const TRANSITION_DURATION = 200;
-// * the room a photo or video leaves around itself
 const MEDIA_MARGIN = 48;
 const DEFAULT_SELECTOR = '.media-sticker-wrapper, .media-gif-wrapper';
 
-// * one press at a time, and none until the last peek has finished closing
 let isBusy = false;
 
 function getMediaPeekKind(media: MediaPeekSource['media']): MediaPeekKind {
@@ -148,15 +124,13 @@ export function getMessageMediaPeekSource(message: Message, index?: number, orRi
 
   let media: MediaPeekSource['media'];
   if(orRich && !message.media && message.rich_message) {
-    // * a rich message has no media of its own: the shared media show it by the photo or video it stands for
     media = getMediaFromMessageOrRich(message, index);
   } else {
     if(!canSeeMessageMedia(message)) {
       return;
     }
 
-    // * only bought items have a media of their own: the rest are previews, made up from a stripped
-    // * thumbnail by getMediaFromMessage
+    // only bought items have media of their own; the rest are previews made up by getMediaFromMessage
     const extendedMedia = (message.media as MessageMedia.messageMediaPaidMedia).extended_media;
     if(extendedMedia && toArray(extendedMedia)[index ?? 0]?._ !== 'messageExtendedMedia') {
       return;
@@ -172,8 +146,7 @@ function getEntryLayout(kind: MediaPeekKind, media: MediaPeekSource['media'], re
   const {width: windowWidth, height: windowHeight} = windowSize;
   if(kind === 'photo' || kind === 'video') {
     const dimensions = getMediaDimensions(media) || makeMediaSize(rect.width, rect.height);
-    // * never smaller than what it is opened on, never bigger than the window
-    const scale = Math.max(1, rect.width / dimensions.width, rect.height / dimensions.height);
+    const scale = Math.max(1, getCoverScale(dimensions.width, dimensions.height, rect.width, rect.height));
     const size = makeMediaSize(dimensions.width * scale, dimensions.height * scale)
     .aspectFitted(makeMediaSize(windowWidth - MEDIA_MARGIN * 2, windowHeight - MEDIA_MARGIN * 2));
     return {box: size, size, shift: 0};
@@ -182,8 +155,7 @@ function getEntryLayout(kind: MediaPeekKind, media: MediaPeekSource['media'], re
   if(kind === 'gif') {
     const side = Math.min(480, windowWidth - MEDIA_MARGIN * 2, windowHeight - 200);
     const box = makeMediaSize(side, side);
-    // * in its own shape, grown to fill the box: a GIF is mostly smaller than the box, and at its own
-    // * size it came out no bigger than where it was pressed. A square cell's crop grows into it whole
+    // grown to fill the box: a GIF is mostly smaller than it and would come out no bigger than where it was pressed
     return {box, size: (getMediaDimensions(media) || box).aspect(box, false), shift: 0};
   }
 
@@ -194,8 +166,7 @@ function getEntryLayout(kind: MediaPeekKind, media: MediaPeekSource['media'], re
   return {
     box,
     size: dimensions ? dimensions.aspectFitted(box) : box,
-    // * the effect spreads behind the sticker, towards the middle of the chat (RTL swaps the sides
-    // * the messages are on, as `wrapSticker` does)
+    // the effect spreads towards the middle of the chat (RTL swaps the sides, as `wrapSticker` does)
     shift: hasEffect ? (side * STICKER_EFFECT_MULTIPLIER - side) / 3 * (isOut !== isDocumentRTL() ? 1 : -1) : 0
   };
 }
@@ -207,9 +178,7 @@ function getMediaDimensions(media: MediaPeekSource['media']) {
   return width && height ? makeMediaSize(width, height) : undefined;
 }
 
-// * where the item has to be, and how much of it shows, to sit exactly over what it is opened on, as
-// * the media viewer's mover does: cut where its scrolling area cuts it, with the corners it is drawn
-// * with. Closing onto one scrolled out of view, or cut on both sides, it has nowhere to go
+// scrolled out of view, or cut on both sides, there is nowhere to fly back to
 function getEntryOrigin(
   entry: Pick<Entry, 'originElement' | 'size' | 'clip'>,
   {rect = entry.originElement.getBoundingClientRect(), closing}: {rect?: DOMRect, closing?: boolean} = {}
@@ -226,22 +195,21 @@ function getEntryOrigin(
     return {x, y, scale: Math.min(rect.width / size.width, rect.height / size.height), edges};
   }
 
-  // * a cropped thumbnail grows into the whole picture
-  const scale = Math.max(rect.width / size.width, rect.height / size.height);
+  const cover = getCoverCrop(size.width, size.height, rect.width, rect.height);
+  const {scale} = cover;
   return {
     x,
     y,
     scale,
     crop: {
-      x: Math.max(0, (size.width - rect.width / scale) / 2),
-      y: Math.max(0, (size.height - rect.height / scale) / 2),
+      x: cover.x,
+      y: cover.y,
       radii: getEffectiveCornerRadii(originElement, rect, overflowElement).map((radius) => radius / scale)
     },
     edges
   };
 }
 
-// * the origin, for the stylesheet: what is left out stays where it is when shown
 function getOriginStyle(origin: EntryOrigin): JSX.CSSProperties {
   if(!origin) {
     return {};
@@ -270,7 +238,6 @@ function getOriginStyle(origin: EntryOrigin): JSX.CSSProperties {
   };
 }
 
-// * the picture the element is drawing, as the media viewer takes it - if there is one drawn yet
 function snapshotOrigin(originElement: HTMLElement, rect: DOMRect) {
   const snapshot = snapshotRenderedMedia(originElement, {width: rect.width, height: rect.height});
   // * a copy: one that could not be made hands back the canvas the element itself draws on
@@ -366,7 +333,6 @@ function MediaPeekItem(props: {
             classList={{
               [styles.clip]: entry.clip,
               [styles.gif]: entry.kind === 'gif',
-              // * a sticker fades as it is put away, rather than landing opaque on the small one
               [styles.fading]: entry.kind === 'sticker'
             }}
             style={{
@@ -388,7 +354,6 @@ function MediaPeekItem(props: {
 function MediaPeek(props: {
   class?: string,
   visible: boolean,
-  // * put away after it was shown
   closing: boolean,
   entries: Entry[],
   getTextColor?: () => string
@@ -436,22 +401,13 @@ function createMediaPeek(options: Pick<MediaPeekOptions, 'class' | 'getTextColor
 }
 
 function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Required<Pick<MediaPeekOptions, 'findTarget' | 'getSource'>>) {
-  // The whole hold-drag-release gesture is tracked on document-level mousemove/mouseup + a post-
-  // release click-swallow, and timed by setTimeout/setInterval — all of which must use whichever
-  // window the app currently lives in (the tab, or the Document PiP window). Bound to the MAIN
-  // window, the peek opens on hold but its mouseup/mousemove fire on the PiP document and never
-  // arrive, so it sticks open and can't switch.
+  // Document PiP: the document gets the mouse and timer events, so use the app's current window, not the main one
   const activeWindow = getAppWindow();
   const activeDocument = activeWindow.document;
-  // * what the place it is opened from floats over its media - the message's time, a video's
-  // * duration and play button - goes while the peek has it, and fades back once it has landed, as
-  // * it does for the media viewer
   const floatings = createSourceFloatings(TRANSITION_DURATION);
-  // * alive while the button is held
   const gestureHelper = getMiddleware();
   const gesture = gestureHelper.get();
   const listenerSetter = new ListenerSetter();
-  // * the pre-open guard comes off on its own once the peek has shown
   const preListenerSetter = new ListenerSetter();
   let switchHelper: MiddlewareHelper;
   let target = element;
@@ -459,7 +415,6 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
   let shown: Entry;
   let lockedGroups = false;
   const previousGroup = animationIntersector.getOnlyOnePlayableGroup();
-  // * gives back the music a video with sound has paused
   let releaseSingleMedia: ReturnType<typeof appMediaPlaybackController['setSingleMedia']>;
   isBusy = true;
 
@@ -473,7 +428,6 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
     return middleware() && kind ? {source, kind} : undefined;
   };
 
-  // * whether there is something to show; an entry that failed to draw shows nothing
   const waitRendered = (entry: Entry) => entry.rendered.then((playback) => {
     entry.playback = playback;
     return true;
@@ -487,7 +441,6 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
       return;
     }
 
-    // * a video plays with sound, as loud as the app plays everything, and the music waits for it
     const withSound = !!entry.playback.mute && !appMediaPlaybackController.muted;
     if(withSound) {
       releaseSingleMedia ??= appMediaPlaybackController.setSingleMedia();
@@ -511,16 +464,13 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
 
     if(!await waitRendered(entry) || !gesture()) return;
 
-    // * a move that left the element while the peek was getting ready made the press a drag: that is
-    // * up to here, as the browser hands a move over only with the next frame and the hold timer can
-    // * beat it to the main thread
+    // a move that left the element while the peek was getting ready made the press a drag: the browser hands a move
+    // over with the next frame only, and the hold timer can beat it
     preListenerSetter.removeAll();
     shown = entry;
     lockedGroups = true;
     animationIntersector.setOnlyOnePlayableGroup(GROUP);
     animationIntersector.checkAnimations2(true);
-    // * measured again: what it is opened on may have moved while the media got ready - the chat
-    // * scrolled, a preview above it loaded
     if(entry.originElement.isConnected) {
       entry.setOrigin(getEntryOrigin(entry));
     }
@@ -533,7 +483,6 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
 
   const switchTo = async(element: HTMLElement) => {
     switchHelper?.destroy();
-    // * back on the one that is shown: whatever was on its way in is not needed
     if(element === shown.element) {
       return;
     }
@@ -547,15 +496,13 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
 
     const entry = createEntry(element, resolved.source, resolved.kind, 'entering');
     peek.add(entry);
-    // * dragged on before it got to show: it never will
     middleware.onClean(() => entry.state() === 'entering' && peek.remove(entry));
 
     if(!await waitRendered(entry) || !middleware()) return;
 
     const previous = shown;
     shown = entry;
-    // * the one dragged onto keeps its own overlays hidden too: nothing flies back onto the one
-    // * left behind, so they all come back together when the peek closes
+    // Keep every visited source's overlays hidden until the peek closes because switching does not fly back to the previous source.
     floatings.hide(entry.element);
     previous.setState('leaving');
     previous.playback.mute?.();
@@ -580,14 +527,13 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
     switchTo(element);
   };
 
-  // * leaving the element before the peek shows means the press is something else: a drag, a selection
   const onPreMove = (e: MouseEvent) => {
     if(!target.contains(e.target as Node)) {
       onRelease();
     }
   };
 
-  // * an image the browser lets drag (Firefox) would take the pointer away from the peek for good
+  // Firefox: a draggable image would take the pointer away from the peek
   const onDragStart = (e: DragEvent) => {
     if(peek) {
       cancelEvent(e);
@@ -596,7 +542,6 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
     }
   };
 
-  // * what is left once the peek has flown back, or at once when there is nothing to fly back
   let finished = false, closeTimeout: number;
   const finish = () => {
     if(finished) {
@@ -628,19 +573,15 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
     listenerSetter.removeAll();
     activeDocument.body.classList.remove('no-select');
 
-    // * let go before the peek showed anything: the press was a click after all
     if(!shown) {
       finish();
       return;
     }
 
-    // * the release ends the peek; whatever the press started on is not clicked
     swallowNextClick(activeWindow);
 
-    // * fly back to where it is now, not to where it was when it opened
     shown.setOrigin(shown.originElement.isConnected ? getEntryOrigin(shown, {closing: true}) : undefined);
 
-    // * the sound stops with the release, not after the peek has flown back
     shown.playback.mute?.();
     releaseSingleMedia?.();
 
@@ -648,19 +589,15 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
     closeTimeout = activeWindow.setTimeout(finish, TRANSITION_DURATION);
   };
 
-  // * the app moving between the tab and its Document PiP window: a closed window's timers and
-  // * listeners never fire, so the press ends there and what was left to do is done at once - or
-  // * the overlays would stay hidden and no peek would open again
+  // a closed Document PiP window's timers and listeners never fire: the press ends there and what was left is done at once, or the overlays would stay hidden
   const stopFollowingWindow = onAppWindowChange(() => {
     onRelease();
     finish();
   });
 
-  // * a slideshow paging under the press takes it before the peek shows, and stays still once it has
   gesture.onClean(setMediaPeekPress({element, isShown: () => !!shown, cancel: onRelease}));
 
-  const timeout = activeWindow.setTimeout(open, HOLD_DELAY);
-  // * the message got deleted, the chat got closed
+  const timeout = activeWindow.setTimeout(open, PEEK_HOLD_DELAY);
   const detachedInterval = activeWindow.setInterval(() => {
     if(!target.isConnected) {
       onRelease();

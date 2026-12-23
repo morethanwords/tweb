@@ -1,4 +1,4 @@
-import {JSX, Match, Show, Switch, children, createMemo, lazy, onMount} from 'solid-js';
+import {JSX, Show, children, createMemo, lazy, onMount} from 'solid-js';
 
 import Scrollable from '@components/scrollable2';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
@@ -17,8 +17,9 @@ import {Transition} from '@vendor/solid-transition-group';
 import {
   AuthFlowContext,
   AuthFlowContextValue,
+  CardName,
+  CardSpec,
   currentCard,
-  matchCard,
   navigateAuth
 } from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
@@ -27,47 +28,52 @@ import Button from '@components/buttonTsx';
 
 if(import.meta.hot) import.meta.hot.accept();
 
-/* ------------------------------------------------------------------ */
-/* Lazy card slots — same chunk-splitting as the legacy dynamic imports */
-/* ------------------------------------------------------------------ */
+type CardComponent<K extends CardName> = (props: {spec: Extract<CardSpec, {name: K}>}) => JSX.Element;
+const CARD_IMPORTS: {[K in CardName]: () => Promise<{default: CardComponent<K>}>} = {
+  signIn: () => import('@/pages/cards/SignInCard'),
+  authCode: () => import('@/pages/cards/AuthCodeCard'),
+  emailSetup: () => import('@/pages/cards/EmailSetupCard'),
+  emailSetupCode: () => import('@/pages/cards/EmailSetupCodeCard'),
+  password: () => import('@/pages/cards/PasswordCard'),
+  signUp: () => import('@/pages/cards/SignUpCard'),
+  emailRecover: () => import('@/pages/cards/EmailRecoverCard'),
+  signQR: () => import('@/pages/cards/SignQRCard'),
+  signImport: () => import('@/pages/cards/SignImportCard')
+};
 
-const SignInCard = lazy(() => import('@/pages/cards/SignInCard'));
-const AuthCodeCard = lazy(() => import('@/pages/cards/AuthCodeCard'));
-const EmailSetupCard = lazy(() => import('@/pages/cards/EmailSetupCard'));
-const EmailSetupCodeCard = lazy(() => import('@/pages/cards/EmailSetupCodeCard'));
-const PasswordCard = lazy(() => import('@/pages/cards/PasswordCard'));
-const SignUpCard = lazy(() => import('@/pages/cards/SignUpCard'));
-const EmailRecoverCard = lazy(() => import('@/pages/cards/EmailRecoverCard'));
-const SignQRCard = lazy(() => import('@/pages/cards/SignQRCard'));
-const SignImportCard = lazy(() => import('@/pages/cards/SignImportCard'));
+// * a card's import, shared by its preload and its render - not through Solid's `lazy.preload`, whose own chain on it
+// * has no rejection handler: a preload that failed (a card the flow then never opens) would be an unhandled
+// * rejection. A failed one is not kept: the render imports the card again
+const cardImports: Partial<Record<CardName, Promise<unknown>>> = {};
+function importCard<K extends CardName>(name: K) {
+  return (cardImports[name] ??= CARD_IMPORTS[name]().catch((err) => {
+    delete cardImports[name];
+    throw err;
+  })) as ReturnType<typeof CARD_IMPORTS[K]>;
+}
 
-/* ------------------------------------------------------------------ */
-/* Host                                                               */
-/* ------------------------------------------------------------------ */
+const lazyCard = <K extends CardName>(name: K) => lazy(() => importCard(name)) as CardComponent<K>;
+const CARDS: {[K in CardName]: CardComponent<K>} = {
+  signIn: lazyCard('signIn'),
+  authCode: lazyCard('authCode'),
+  emailSetup: lazyCard('emailSetup'),
+  emailSetupCode: lazyCard('emailSetupCode'),
+  password: lazyCard('password'),
+  signUp: lazyCard('signUp'),
+  emailRecover: lazyCard('emailRecover'),
+  signQR: lazyCard('signQR'),
+  signImport: lazyCard('signImport')
+};
 
-/**
- * Top-level component for the auth flow. Renders the host shell, the back
- * button, the scrollable container (`<Scrollable>` from `scrollable2.tsx`),
- * and the current card.
- *
- * Responsibilities lifted from the legacy `src/index.ts` bootstrap:
- * - host enter animation when opened from the app of another account
- * - scrollable opacity fade-in once fonts are ready
- * - top/bottom flex spacers around the cards
- *
- * What the back button and a sign-in lead to is the mounter's (`AuthFlowOptions`).
- *
- * Cards mount/unmount on every navigation — `<Transition mode="outin">` waits
- * for the leaving card's exit animation before the new card enters. There's
- * no keep-alive: every card runs `onMount` / `onCleanup` on each visit.
- */
+export function preloadCard(name: CardName): Promise<unknown> {
+  return importCard(name);
+}
+
 export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: AuthFlowHost) => void}): JSX.Element {
   let hostEl!: HTMLElement;
   let scrollableEl!: HTMLDivElement;
   // * back or signed in: whichever came first is where the host goes
   let leaving = false;
-
-  /* ---------- context ---------- */
 
   const ctx: AuthFlowContextValue = {
     accountNumber: props.accountNumber,
@@ -83,16 +89,12 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
   const host: AuthFlowHost = {leave, back};
   props.ref(host);
 
-  /* ---------- back button (returns to previous account) ---------- */
-
   async function back(): Promise<void> {
     if(!props.back || leaving) return;
     leaving = true;
     hostEl.classList.add(styles.leaving);
     await props.back(host);
   }
-
-  /* ---------- transition into the IM page ---------- */
 
   async function toIm(): Promise<void> {
     if(leaving) return;
@@ -118,8 +120,6 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
     await pause(200);
   }
 
-  /* ---------- theme toggle (mirrors sidebarLeft "Dark mode" menu item) ---------- */
-
   function toggleTheme(e: MouseEvent) {
     const target = e.currentTarget as HTMLElement;
     const icon = target.querySelector('.tgico') ?? target;
@@ -129,8 +129,6 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
       y: rect.top + rect.height / 2
     });
   }
-
-  /* ---------- enter animation (was in src/index.ts) ---------- */
 
   async function runEnterSequence() {
     const fontsPromise = loadFonts();
@@ -152,8 +150,6 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
     hostEl.classList.remove(styles.hostEnter, styles.hostEntering);
   }
 
-  /* ---------- onMount ---------- */
-
   onMount(() => {
     if(!currentCard()) {
       console.warn(
@@ -169,8 +165,6 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
       hostEl.focus({preventScroll: true});
     }
   });
-
-  /* ---------- render ---------- */
 
   return (
     <AuthFlowContext.Provider value={ctx}>
@@ -220,36 +214,14 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
  *   a transient empty state mid-navigation either.
  */
 function CardsTransition(): JSX.Element {
+  // * keyed: a card is made anew for every spec navigated to, of its own name or another
   const cardChild = children(() => (
-    <Switch>
-      <Match when={matchCard('signIn')} keyed>
-        {(spec) => <SignInCard spec={spec} />}
-      </Match>
-      <Match when={matchCard('authCode')} keyed>
-        {(spec) => <AuthCodeCard spec={spec} />}
-      </Match>
-      <Match when={matchCard('emailSetup')} keyed>
-        {(spec) => <EmailSetupCard spec={spec} />}
-      </Match>
-      <Match when={matchCard('emailSetupCode')} keyed>
-        {(spec) => <EmailSetupCodeCard spec={spec} />}
-      </Match>
-      <Match when={matchCard('password')} keyed>
-        {(spec) => <PasswordCard spec={spec} />}
-      </Match>
-      <Match when={matchCard('signUp')} keyed>
-        {(spec) => <SignUpCard spec={spec} />}
-      </Match>
-      <Match when={matchCard('emailRecover')} keyed>
-        {(spec) => <EmailRecoverCard spec={spec} />}
-      </Match>
-      <Match when={matchCard('signQR')} keyed>
-        {(spec) => <SignQRCard spec={spec} />}
-      </Match>
-      <Match when={matchCard('signImport')} keyed>
-        {(spec) => <SignImportCard spec={spec} />}
-      </Match>
-    </Switch>
+    <Show when={currentCard()} keyed>
+      {(spec) => {
+        const Card = CARDS[spec.name] as CardComponent<CardName> as (props: {spec: CardSpec}) => JSX.Element;
+        return <Card spec={spec} />;
+      }}
+    </Show>
   ));
 
   const stableCard = createMemo<JSX.Element>((prev) => {

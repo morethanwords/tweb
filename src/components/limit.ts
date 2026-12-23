@@ -79,9 +79,6 @@ export default class LimitLine {
     right.classList.add('limit-line-part', 'limit-line-filled');
 
     if(options.progress) {
-      // const rightContainer = document.createElement('div');
-      // rightContainer.classList.add('limit-line-absolute-container');
-      // rightContainer.append(right);
       right.classList.add('limit-line-absolute');
       if(options.progress !== true) {
         this.setProgressElements(options.progress);
@@ -127,7 +124,6 @@ export default class LimitLine {
     this.right.replaceChildren(progress.from2, progress.to2);
   }
 
-  // [0..1]
   public setProgress(
     progress: number,
     hintContent?: HTMLElement | string,

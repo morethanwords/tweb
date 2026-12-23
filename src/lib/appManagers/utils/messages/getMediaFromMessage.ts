@@ -24,7 +24,7 @@ export default function getMediaFromMessage(message: Message | StoryItem.storyIt
       }
     }
 
-    media = /* (messageMedia as MessageMedia.messageMediaDocument).alt_document || */
+    media =
       getPhotoOrDocument(messageMedia) ||
       (onlyInner ? undefined : (messageMedia as MessageMedia.messageMediaGame).game || messageMedia);
   }
@@ -32,10 +32,6 @@ export default function getMediaFromMessage(message: Message | StoryItem.storyIt
   return media as any;
 }
 
-/**
- * The photo or video the shared media shows for a message, and the viewer opened from there: its own,
- * or the one a rich message stands for (`getRichMessageMedia`), which the server finds it by
- */
 export function getMediaFromMessageOrRich(message: Message | StoryItem.storyItem, index?: number): Photo.photo | Document.document {
   const media = getMediaFromMessage(message, true, index);
   const richMessage = !media && (message as Message.message)?.rich_message;

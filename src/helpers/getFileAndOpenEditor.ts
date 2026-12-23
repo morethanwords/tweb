@@ -19,9 +19,6 @@ type GetFileAndOpenEditorArgs = {
   isEditingForAvatar?: boolean;
   isEditingForumAvatar?: boolean;
   canImageResultInGIF?: boolean;
-  /**
-   * Allowed media types in the file picker. Defaults to images only.
-   */
   acceptMediaTypes?: Array<'photo' | 'video'>;
   /**
    * Optional gate to decide whether the editor should be opened for the selected file.
@@ -71,7 +68,7 @@ export async function getFileAndOpenEditor({
   if(isVideo) {
     mediaSrc = createObjectURL(file);
   } else {
-    const imgResult = await createImageAndURLFromBlob(file); // make sure to render the image to know if it's valid
+    const imgResult = await createImageAndURLFromBlob(file);
     if(!imgResult.ok) return;
     mediaSrc = imgResult.url;
   }
@@ -99,8 +96,6 @@ export async function getFileAndOpenEditor({
     managers,
     mediaSrc,
     mediaType: isVideo ? 'video' : 'image',
-    // Editing an avatar with a video → avatar-video mode (≤10s trim, forced mute,
-    // cover-frame picker). Non-avatar callers are unaffected.
     isVideoAvatarMode: isEditingForAvatar && isVideo,
     initialTab: isVideo ? 'adjustments' : 'crop',
     onEditFinish: (editorResult) => onFinish({editorResult, originalFile: file}),
@@ -129,7 +124,6 @@ function getFileFromInput(input: HTMLInputElement): Promise<File | void> {
       resolve(file);
     });
 
-    // Resolve the promise if the user cancels the file selection — active window (the PiP when popped)
     getAppWindow().addEventListener('focus', () => {
       // It seems like the focus event fires before the change event, so we need to wait a bit before resolving
       setTimeout(() => {

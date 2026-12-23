@@ -21,7 +21,6 @@ keepMe(ripple);
 
 export {styles as previewStyles};
 
-/** Make quotes uncollapsible for previewing */
 export const processEntities = (entities: MessageEntity[] = []) => {
   return entities.map((entity) => entity._ === 'messageEntityBlockquote' ? ({
     ...entity,
@@ -33,14 +32,11 @@ const shouldBeCollapsibleFrom = 60;
 
 export const Original = (props: {
   text: TextWithEntities.textWithEntities;
-  /** Defaults to the "Original" label */
   title?: JSX.Element;
-  /** When true the rendered text stays interactive (links/spoilers clickable) */
   interactive?: boolean;
   isAppearing?: boolean;
   onEmojify?: () => void;
   onMeasured?: () => void;
-  /** Receives the rich-text content element (e.g. to wire media-caption clicks) */
   wireContent?: (div: HTMLElement) => void;
 }) => {
   const {wrapRichText} = useHotReloadGuard();

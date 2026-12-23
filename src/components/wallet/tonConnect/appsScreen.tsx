@@ -23,7 +23,6 @@ import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import walletStyles from '@components/wallet/wallet.module.scss';
 import styles from '@components/wallet/tonConnect/tonConnect.module.scss';
 
-/** the sessions the list shows: connected ones, and ones on their way out */
 export function getTonConnectListedSessions(sessions: TonConnectSession[]) {
   return sessions.filter((session) => !session.pFlags.closed && !session.pFlags.pending).sort((a, b) => b.date - a.date);
 }
@@ -32,10 +31,6 @@ function appName(session: TonConnectSession) {
   return getTonConnectManifestInfo(session)?.name || i18n('Wallet.Apps.Unknown');
 }
 
-/**
- * Disconnects apps with the wallet's key: each gets the wallet's disconnect event first (iOS, tdesktop). The toast
- * says what happened; a failure leaves the list as it is.
- */
 async function disconnect(status: WalletStatus, sessions: TonConnectSession[]) {
   const [{disconnectTonConnectSessions}, {default: WalletSession}, {default: createWalletSessionUi}] = await Promise.all([
     import('@lib/wallet/tonConnect'),
@@ -63,9 +58,6 @@ async function disconnect(status: WalletStatus, sessions: TonConnectSession[]) {
   }
 }
 
-/**
- * One app (iOS WalletAppInfoScreen): its icon, name and domain, what it can see, and Disconnect
- */
 export function showTonConnectAppPopup(options: {session: TonConnectSession, status: WalletStatus, onDisconnected?: () => void}) {
   const [show, setShow] = createSignal(false);
   const info = getTonConnectManifestInfo(options.session);
@@ -100,10 +92,6 @@ export function showTonConnectAppPopup(options: {session: TonConnectSession, sta
   setShow(true);
 }
 
-/**
- * Connected Apps (iOS WalletAppsScreen): the apps with a session, each opening its own sheet, and Disconnect All with
- * its question. A session that changes on the server changes its row.
- */
 export default function WalletAppsScreen() {
   const wallet = useWallet();
   const managers = wallet.store.managers.appWalletManager;

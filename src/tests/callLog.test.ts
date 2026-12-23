@@ -153,7 +153,6 @@ describe('groupCallLogMessages', () => {
     const firstPage = [phoneCall({mid: 3, peerId: 1}), phoneCall({mid: 2, peerId: 2})];
     const withSecondPage = [
       ...firstPage,
-      // Extends the second row, and starts a third.
       phoneCall({mid: 1, peerId: 2}),
       phoneCall({mid: 0, peerId: 3})
     ];
@@ -161,8 +160,6 @@ describe('groupCallLogMessages', () => {
     const before = groupCallLogMessages(firstPage).map((group) => group.id);
     const after = groupCallLogMessages(withSecondPage).map((group) => group.id);
 
-    // The id names the NEWEST call of the row, which is what an older page
-    // cannot change — so the rendered rows survive the reconcile untouched.
     expect(after.slice(0, before.length)).toEqual(before);
     expect(after).toHaveLength(3);
   });

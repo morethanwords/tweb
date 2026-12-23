@@ -109,7 +109,6 @@ export function useCollapsable(props: {
     const wasProgress = progress();
     props.container().classList.add(props.skipAnimationClassName);
 
-    // if user starts to scroll down when it's being opened
     if(delta > 0 && animation && animationOpening) {
       debounced.clearTimeout();
       scrollTo(wasProgress, false);
@@ -119,16 +118,10 @@ export function useCollapsable(props: {
     if(
       animation ||
       (wasProgress >= STATE_FOLDED && delta > 0) ||
-      (wasProgress <= STATE_UNFOLDED && delta <= 0)/*  ||
-      (scrollTop && progress() !== STATE_UNFOLDED) */
+      (wasProgress <= STATE_UNFOLDED && delta <= 0)
     ) {
       return;
     }
-
-    // if(animation) {
-    //   cancelEvent(e);
-    //   return;
-    // }
 
     let value = delta / 600;
     value = clamp(wasProgress + value, 0, 1);
@@ -147,11 +140,7 @@ export function useCollapsable(props: {
       return;
     }
 
-    // * `wheelDeltaY` is a non-standard WebKit/Blink property that Firefox has never had, so
-    // * `-wheelDeltaY` came back NaN there and `NaN < 0` made every wheel resolve to
-    // * STATE_FOLDED — the collapsible could never be unfolded, and a folded stories list is
-    // * `pointer-events: none`, so clicking a story did nothing. `deltaY` is the standard
-    // * equivalent and carries the same sign, which is all `onMove` reads off it.
+    // `wheelDeltaY` is WebKit/Blink only: on Firefox `-wheelDeltaY` was NaN and every wheel folded the collapsible. `deltaY` has the same sign.
     onMove(e.deltaY, e);
   };
   subscribeOn(props.listenWheelOn)('wheel', onWheel, {passive: false});
@@ -166,7 +155,7 @@ export function useCollapsable(props: {
       cancelEvent: false,
       cursor: '',
       verifyTouchTarget: (e) => {
-        return e instanceof TouchEvent && !props.shouldIgnore?.() && !findUpClassName(e.target, 'folders-tabs-scrollable');
+        return 'touches' in e && !props.shouldIgnore?.() && !findUpClassName(e.target, 'folders-tabs-scrollable');
       }
     });
 
@@ -178,7 +167,6 @@ export function useCollapsable(props: {
   const unfold = (e?: MouseEvent) => {
     const wasProgress = progress();
     if(wasProgress !== STATE_UNFOLDED) {
-      // scrollTo(wasProgress, true);
       clearAnimation();
       setProgress(STATE_UNFOLDED);
       e && cancelEvent(e);

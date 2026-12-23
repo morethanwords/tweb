@@ -3,13 +3,6 @@ import InputField from '@components/inputField';
 import ListenerSetter from '@helpers/listenerSetter';
 import I18n from '@lib/langPack';
 
-/**
- * The `HH : MM` pair of number fields shared by the schedule date picker and the
- * business-hours time picker: digits only, auto-advance from hours to minutes,
- * and an over-max first pair spills its second digit into the minutes field
- * (typing `9` `3` `0` into hours gives `09:30`).
- */
-
 export const padTime = (value: number) => ('0' + value).slice(-2);
 
 export type TimeInputsOptions = {

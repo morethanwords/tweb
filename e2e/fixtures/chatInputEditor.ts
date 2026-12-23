@@ -61,9 +61,7 @@ export type ChatInputEditorBrowserHarness = {
   beginManagedUpload(action?: 'add' | 'replace'): string | undefined,
   completeManagedUpload(id: string): boolean,
   clipboard(): {html: string, text: string},
-  /** What a message's Copy puts on the clipboard */
   messageClipboard(...args: Parameters<typeof prepareTextWithEntitiesForCopying>): {html: string, text: string},
-  /** Puts it on the system clipboard as the app's Copy does */
   copyToClipboard(clipboard: {html: string, text: string}): Promise<void>,
   /**
    * Draws a message's text as a bubble does (#message-text), the time after it; `reply` is the HTML
@@ -177,11 +175,8 @@ function matchingNode(
   return match;
 }
 
-// On the editor's first focus ProseMirror puts its own selection back into the DOM 20 ms later if the
-// DOM's differs from the last one it read (a browser may have put the caret at the start). A key
-// pressed inside that window has its native move undone before the editor hears of it, as WebKit
-// sends `selectionchange` later than that: the first arrow of a test went nowhere. Nobody presses a key
-// that soon after focusing; a test does. So a call that focuses the editor for the first time
+// ProseMirror puts its own selection back into the DOM 20 ms after the editor's first focus, undoing a native move
+// made inside that window (WebKit sends `selectionchange` later): a call that focuses it for the first time
 // resolves only once that check has run.
 const PROSEMIRROR_FIRST_FOCUS_CHECK = 20;
 function afterFirstFocus<T>(wasFocused: boolean, result: T): T | Promise<T> {
@@ -329,7 +324,6 @@ window.chatInputEditorHarness = {
     const result = tiptap.view.serializeForClipboard(tiptap.state.selection.content());
     return {html: result.dom.innerHTML, text: result.text};
   },
-  // what the chat's Copy hands over: a message's entities and those its text has by itself (totalEntities)
   messageClipboard: (messages, meta) => prepareTextWithEntitiesForCopying(
     (Array.isArray(messages) ? messages : [messages]).map(({text, entities}) => {
       const wrapped = wrapMessageEntities(text, entities);
@@ -347,7 +341,6 @@ window.chatInputEditorHarness = {
     message.className = 'message spoilers-container';
     const body = document.createElement('div');
     body.id = 'message-text';
-    // what the bubble's message body draws (solidMessageBody.tsx)
     setMessageTextSource(body, () => ({text: wrapped.message, entities: wrapped.totalEntities}));
     body.append(wrapRichText(drawn.message, {entities: drawn.totalEntities, middleware: getMiddleware().get()}));
     const time = document.createElement('span');

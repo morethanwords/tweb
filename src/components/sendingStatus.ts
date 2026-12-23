@@ -45,7 +45,6 @@ export function setSendingStatus(
     return;
   }
 
-  // no status was shown: a draft in its place, or a message that came in
   const wasHidden = container.classList.contains('hide');
   container.classList.remove('hide');
   const lastElement = container.lastElementChild as HTMLElement;
@@ -57,7 +56,6 @@ export function setSendingStatus(
     return;
   }
 
-  // the icon that is there grows into the new status
   const current = lastElement && getSendingStatusIconState(lastElement);
   if(current) {
     if(current !== state) {
@@ -74,8 +72,6 @@ export function setSendingStatus(
   }
 
   container.replaceChildren(element);
-  // where none was shown it comes in, as one status gives way to another (a row being built is not
-  // hidden yet: its icon is simply there)
   if(animate && wasHidden) {
     showSendingStatusIcon(element);
   }

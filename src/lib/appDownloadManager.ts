@@ -12,7 +12,8 @@ import getDownloadMediaDetails from '@appManagers/utils/download/getDownloadMedi
 import getDownloadFileNameFromOptions from '@appManagers/utils/download/getDownloadFileNameFromOptions';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import makeError from '@helpers/makeError';
-import createDownloadAnchor from '@helpers/dom/createDownloadAnchor';
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
+import {saveBlobAs} from '@helpers/dom/createDownloadAnchor';
 import {getFileNameByLocation} from '@helpers/fileName';
 import getDocumentDownloadOptions from '@appManagers/utils/docs/getDocumentDownloadOptions';
 import getPhotoDownloadOptions from '@appManagers/utils/photos/getPhotoDownloadOptions';
@@ -22,18 +23,16 @@ import isWebFileLocation from '@appManagers/utils/webFiles/isWebFileLocation';
 import {MIME_TYPE_EXTENSION_MAP} from '@environment/mimeTypeMap';
 import {isObjectURL} from '@helpers/objectUrlUtils';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {listenDownloadProgress} from '@lib/files/downloadWaiting';
 
 export type ResponseMethodBlob = 'blob';
 export type ResponseMethodJson = 'json';
 export type ResponseMethod = ResponseMethodBlob | ResponseMethodJson;
 
-/* export type DownloadBlob = {promise: Promise<Blob>, controller: AbortController};
-export type DownloadJson = {promise: Promise<any>, controller: AbortController}; */
 export type DownloadBlob = CancellablePromise<Blob>;
 export type DownloadUrl = CancellablePromise<string>;
 export type DownloadJson = CancellablePromise<any>;
-// export type Download = DownloadBlob/*  | DownloadJson */;
-export type Download = DownloadBlob | DownloadUrl/*  | DownloadJson */;
+export type Download = DownloadBlob | DownloadUrl;
 type CachedDownloadUrl = DownloadUrl & {resolvedObjectURL?: string};
 
 export type Progress = {done: number, fileName: string, total: number, offset: number};
@@ -41,24 +40,37 @@ export type ProgressCallback = (details: Progress) => void;
 
 type DownloadType = 'url' | 'blob' | 'void' | 'disc';
 
-// * Resolved downloads are kept only to dedup a repeat request for the same media (the media viewer
-// * paging back and forth, a bubble re-rendering). Without a bound they never left `downloads` at
-// * all - only a REJECTED download was cleared - so a day-old tab held every Blob it had ever
-// * downloaded. Sized like the worker-side object-URL caches next door.
+export function getDiscFileName(options: DownloadMediaOptions) {
+  if(options.fileName) return options.fileName;
+  const {media} = options;
+  const downloadOptions = media._ === 'document' ?
+    getDocumentDownloadOptions(media) :
+    getPhotoDownloadOptions(media as any, options.thumb as PhotoSize.photoSize);
+  const docFileName = (media as MyDocument).file_name;
+  if(docFileName) return docFileName;
+  let name = getFileNameByLocation(downloadOptions.location);
+  const ext = MIME_TYPE_EXTENSION_MAP[downloadOptions.mimeType];
+  if(ext) name += '.' + ext;
+  return name;
+}
+
+// Resolved downloads are kept only to dedup a repeat request for the same media (the viewer paging back and forth, a
+// bubble re-rendering), and bounded: unbounded they held every Blob a day-old tab had downloaded. Sized like the
+// worker-side object-URL caches.
 const RESOLVED_DOWNLOAD_LIMIT = 64;
 const RESOLVED_DOWNLOAD_BYTES_LIMIT = 32 * 1024 * 1024;
 
 export class AppDownloadManager {
   private downloads: {[fileName: string]: {main: Download} & {[type in DownloadType]?: Download}} = {};
-  // * Insertion-ordered = LRU order; re-inserting on read moves an entry to the end
+  // insertion order is LRU order; re-inserting on read moves an entry to the end
   private resolved: Map<string, {fileName: string, type: DownloadType, size: number}> = new Map();
   private resolvedBytes = 0;
-  // private downloadsToDisc: {[fileName: string]: Download} = {};
+  // whole downloads their callers keep themselves (forgetDownload): let go of as they come, never counted
+  private unkept: WeakSet<Download> = new WeakSet();
   private progress: {[fileName: string]: Progress} = {};
-  // * A download to disc whose service worker handshake fails goes on as a plain download, under the
-  // * file name without '_download': its progress is for the deferred kept under the streamed name
+  // A download to disc whose service worker handshake fails goes on as a plain download under the file name without
+  // '_download': its progress is for the deferred kept under the streamed name
   private progressAliases: {[fileName: string]: string} = {};
-  // private progressCallbacks: {[fileName: string]: Array<ProgressCallback>} = {};
   private managers: TabManagers;
 
   // To be assigned elsewhere in the app, importing confirmationPopup here will result in an importing error
@@ -66,8 +78,8 @@ export class AppDownloadManager {
 
   public construct(managers: TabManagers) {
     this.managers = managers;
-    // * a download still on its way when the tab switches accounts is the previous account's, and what it
-    // * brings is dropped: the next account asks for the same file anew rather than wait on it
+    // a download still on its way when the tab switches accounts is the previous account's, and what it brings is
+    // dropped: the next account asks for the same file anew rather than wait on it
     rootScope.addEventListener('account_switched', () => {
       for(const fileName in this.downloads) {
         const download = this.downloads[fileName];
@@ -80,11 +92,6 @@ export class AppDownloadManager {
     });
 
     rootScope.addEventListener('download_progress', (details) => {
-      // const callbacks = this.progressCallbacks[details.fileName];
-      // if(callbacks) {
-      //   callbacks.forEach((callback) => callback(details));
-      // }
-
       for(const fileName of [details.fileName, this.progressAliases[details.fileName]]) {
         const download = fileName && this.downloads[fileName];
         if(download?.main?.notifyAll) {
@@ -99,6 +106,8 @@ export class AppDownloadManager {
     const deferred = deferredPromise<T>();
 
     let download = this.downloads[fileName];
+    // unless the entry has been let go meanwhile (an account switch) and the file asked for anew
+    const isOwnEntry = () => this.downloads[fileName] === download;
     if(!download) {
       download = this.downloads[fileName] = {
         main: deferred as any
@@ -120,13 +129,10 @@ export class AppDownloadManager {
         runCancel();
       };
 
-      // * unless the entry has been let go meanwhile (an account switch) and the file asked for anew
-      const isOwnEntry = () => this.downloads[fileName] === download;
       deferred.catch(() => {
         if(isOwnEntry()) this.clearDownload(fileName, type);
       }).finally(() => {
         if(isOwnEntry()) delete this.progress[fileName];
-        // delete this.progressCallbacks[fileName];
       });
     } else {
       const main = download.main;
@@ -138,12 +144,21 @@ export class AppDownloadManager {
         // @ts-ignore
         deferred[key] = main[key].bind(main);
       });
+
+      // a request of another kind for the file that fails is let go too, as the first one is: kept, every later request of
+      // its kind would get that failure without asking. A save to disk is let go below, once settled (cleared here first, a
+      // save retried at once would be the one that clearing takes away)
+      if(type !== 'disc') forgetFailedRequest(
+        deferred,
+        () => isOwnEntry() ? download[type] : undefined,
+        () => this.clearDownload(fileName, type)
+      );
     }
 
     const haveToClear = type === 'disc';
     if(haveToClear) {
       deferred.catch(noop).finally(() => {
-        if(this.downloads[fileName] === download) this.clearDownload(fileName, type);
+        if(isOwnEntry()) this.clearDownload(fileName, type);
       });
     }
 
@@ -164,7 +179,7 @@ export class AppDownloadManager {
     const download = this.downloads[fileName];
     promise.then(deferred.resolve.bind(deferred), deferred.reject.bind(deferred));
 
-    // * a failed upload is the caller's to handle - a bare finally() would report it again as unhandled
+    // a failed upload is the caller's to handle: a bare finally() would report it again as unhandled
     deferred.catch(noop).finally(() => {
       if(this.downloads[fileName] === download) this.clearDownload(fileName);
     });
@@ -176,10 +191,14 @@ export class AppDownloadManager {
     return type + ':' + fileName;
   }
 
-  // * Called once a download settles; evicts the coldest resolved entries past the budget.
   private trackResolved(fileName: string, type: DownloadType, deferred: Download, value: any) {
-    // * already cleared while settling (the 'disc' path does that), or let go with an account switch
+    // already cleared while settling (the 'disc' path does that), or let go with an account switch
     if(this.downloads[fileName]?.[type] !== deferred) {
+      return;
+    } else if(this.unkept.has(deferred)) {
+      this.clearDownload(fileName, type);
+      // its record gone already, the settling download's own cleanup takes it for another's
+      if(!this.downloads[fileName]) delete this.progress[fileName];
       return;
     }
 
@@ -226,8 +245,8 @@ export class AppDownloadManager {
     const length = Object.keys(downloads).length;
     if(!length || (downloads.main && length === 1)) {
       delete this.downloads[fileName];
-      // * The record goes as a whole (an upload finalizing clears it without a type), so every
-      // * type still tracked for this file must go with it - otherwise the budget counts ghosts
+      // The record goes as a whole (an upload finalizing clears it without a type), so every type still tracked for this
+      // file must go with it, or the budget counts ghosts
       for(const key in downloads) {
         this.forgetResolved(this.resolvedKey(fileName, key as DownloadType));
       }
@@ -245,19 +264,6 @@ export class AppDownloadManager {
     .then(deferred.resolve.bind(deferred), deferred.reject.bind(deferred));
     return deferred;
   }
-
-  /* public fakeDownload(fileName: string, value: Blob | string) {
-    const deferred = this.getNewDeferred<Blob>(fileName);
-    if(typeof(value) === 'string') {
-      fetch(value)
-      .then((response) => response.blob())
-      .then((blob) => deferred.resolve(blob));
-    } else {
-      deferred.resolve(value);
-    }
-
-    return deferred;
-  } */
 
   private d(fileName: string, getPromise: () => Promise<any>, type?: DownloadType) {
     let deferred = this.getDownload(fileName, type);
@@ -294,30 +300,38 @@ export class AppDownloadManager {
         isObjectURL(resolvedObjectURL) &&
         apiManagerProxy.getCacheContext(options.media as any, options.thumb?.type).url !== resolvedObjectURL
       ) {
-        // The worker evicted this URL and already invalidated the tab mirror.
-        // Do not hand a newly rendered element the fulfilled promise's revoked
-        // value; let the worker recreate/re-adopt a URL from its Blob cache.
+        // The worker evicted this URL and already invalidated the tab mirror: do not hand a newly rendered element the
+        // fulfilled promise's revoked value; let the worker recreate/re-adopt a URL from its Blob cache.
         this.clearDownload(fileName, type);
       }
     }
 
     return this.d(fileName, () => {
-      // * the account session the file is asked in: a save that waits for the service worker first goes
-      // * nowhere once the tab is on another account
+      // the account session the file is asked in: a save that waits for the service worker first goes nowhere once the tab
+      // is on another account
       const {apiFileManager} = bindManagersToSession(this.managers);
       let cb: any;
       if(type === 'url') {
         cb = apiFileManager.downloadMediaURL;
-      } else if(type === 'void'/*  || type === 'disc' */) {
+      } else if(type === 'void') {
         cb = apiFileManager.downloadMediaVoid;
-      } else /* if(type === 'blob') */ {
+      } else {
         cb = apiFileManager.downloadMedia;
       }
 
       if(promiseBefore) {
+        const download = this.downloads[fileName][type];
+        const checkCancel = () => {
+          if(download.isRejected) {
+            throw makeError('DOWNLOAD_CANCELED');
+          }
+        };
+
         return promiseBefore.then(() => {
+          checkCancel();
           return cb(options);
         }, () => {
+          checkCancel();
           delete options.downloadId;
           const {fileName: plainFileName} = getDownloadMediaDetails(options);
           this.progressAliases[plainFileName] = fileName;
@@ -333,6 +347,21 @@ export class AppDownloadManager {
 
       return cb(options);
     }, type) as any;
+  }
+
+  /**
+   * Lets go of a file downloaded whole (`downloadMedia`) that would be kept for the next ask of it: now if it is in, or
+   * as it comes, never counted among the downloads kept (a large one would push them all out). For one its caller keeps
+   * itself; asked again, it is read anew
+   */
+  public forgetDownload(options: DownloadMediaOptions) {
+    const {fileName} = getDownloadMediaDetails(options);
+    const download = this.downloads[fileName]?.blob;
+    if(download?.isFulfilled) {
+      this.clearDownload(fileName, 'blob');
+    } else if(download) {
+      this.unkept.add(download);
+    }
   }
 
   public downloadMediaURL(options: DownloadMediaOptions): DownloadUrl {
@@ -359,7 +388,7 @@ export class AppDownloadManager {
   public getDownload(fileName: string, type?: DownloadType) {
     const d = this.downloads[fileName];
     const download = d && d[type];
-    if(download) { // a hit is a use: move it back to the warm end of the LRU
+    if(download) {
       const key = this.resolvedKey(fileName, type);
       const entry = this.resolved.get(key);
       if(entry) {
@@ -371,27 +400,16 @@ export class AppDownloadManager {
     return download;
   }
 
-  // public addProgressCallback(fileName: string, callback: ProgressCallback) {
-  //   const progress = this.progress[fileName];
-  //   (this.progressCallbacks[fileName] ?? (this.progressCallbacks[fileName] = [])).push(callback);
-
-  //   if(progress) {
-  //     callback(progress);
-  //   }
-  // }
-
-  // * a save streamed to the disk by the service worker, named '<file>_download' (else a plain download of the file)
   private canSaveViaServiceWorker() {
     return !IS_MOBILE_SAFARI && !!apiManagerProxy.serviceMessagePort;
   }
 
   /**
-   * The download of this document on its way - from this tab or another one - for a place that only shows it, such
-   * as another row of the same file: its save streamed to the disk, else a plain download of it (a save without the
-   * service worker, or one that fell back to that, a file opened rather than saved). It never starts one and rejects
-   * with `NO_ENTRY_FOUND` when there is none: a save over already would be downloaded anew, unasked, and that
-   * download's own `document_downloading` would set off the next one. Kept out of `downloads`, so that no request
-   * that would start the file ever waits on one that may find nothing
+   * The download of this document on its way (from this tab or another) for a place that only shows it: its save
+   * streamed to the disk, else a plain download of it. It never starts one and rejects with `NO_ENTRY_FOUND` when there
+   * is none: a save over already would be downloaded anew, unasked, and that download's own `document_downloading` would
+   * set off the next one. Kept out of `downloads`, so that no request that would start the file ever waits on one that
+   * may find nothing
    */
   public attachToDownloadToDisc(doc: MyDocument): DownloadBlob {
     const downloadIds = this.canSaveViaServiceWorker() ? ['1', undefined] : [undefined];
@@ -403,19 +421,14 @@ export class AppDownloadManager {
 
     const {apiFileManager} = bindManagersToSession(this.managers);
     const deferred = deferredPromise<Blob>();
-    let fileName: string; // * of the transfer asked to join
+    let fileName: string;
     deferred.cancel = () => {
       apiFileManager.cancelDownload(fileName);
       deferred.reject(makeError('DOWNLOAD_CANCELED'));
     };
 
-    const onProgress = (details: Progress) => {
-      if(details.fileName === fileName) {
-        deferred.notifyAll?.(details);
-      }
-    };
-    rootScope.addEventListener('download_progress', onProgress);
-    deferred.catch(noop).finally(() => rootScope.removeEventListener('download_progress', onProgress));
+    const unlisten = listenDownloadProgress(() => fileName, (details) => deferred.notifyAll?.(details));
+    deferred.catch(noop).finally(unlisten);
 
     const join = (index: number): Promise<Blob> => {
       fileName = fileNames[index];
@@ -432,6 +445,10 @@ export class AppDownloadManager {
     return deferred;
   }
 
+  public saveBlobToDisc(options: DownloadMediaOptions, blob: Blob) {
+    saveBlobAs(blob, getDiscFileName(options));
+  }
+
   public downloadToDisc(options: DownloadMediaOptions, justAttach?: boolean) {
     const media = options.media;
     const isDocument = media._ === 'document';
@@ -441,35 +458,10 @@ export class AppDownloadManager {
     }
 
     const USE_SW = this.canSaveViaServiceWorker();
-    // const USE_SW = true;
 
-    const getOutFileName = () => {
-      if(options.fileName) return options.fileName;
-      const downloadOptions = isDocument ?
-        getDocumentDownloadOptions(media) :
-        getPhotoDownloadOptions(media as any, options.thumb as PhotoSize.photoSize);
-      const docFileName = (options.media as MyDocument).file_name;
-      if(docFileName) return docFileName;
-      let name = getFileNameByLocation(downloadOptions.location);
-      const ext = MIME_TYPE_EXTENSION_MAP[downloadOptions.mimeType];
-      if(ext) name += '.' + ext;
-      return name;
-    };
-
-    // const {fileName: cacheFileName} = getDownloadMediaDetails(options);
-    // if(justAttach) {
-    //   const promise = this.downloadsToDisc[cacheFileName];
-    //   if(promise) {
-    //     return promise;
-    //   }
-    // }
-
-    // const {downloadOptions, fileName} = getDownloadMediaDetails(options);
-    // if(downloadOptions.size && downloadOptions.size > MAX_FILE_SAVE_SIZE) {
     let url: string, pingPromise: Promise<any>, iframe: HTMLIFrameElement;
     if(USE_SW) {
       const id = '' + (Math.random() * 0x7FFFFFFF | 0);
-      // const id = 'test';
       url = `d/${id}`;
       options.downloadId = id;
 
@@ -479,10 +471,6 @@ export class AppDownloadManager {
         const {iframe: _iframe, onSuccess, onError} = this.createDownloadIframe(url);
         iframe = _iframe;
 
-        // * 1. make sure that SW is alive with a ping
-        // * 2. send download request and wait for a pong (downloadRequestReceived)
-        // * 3. if pong is missing (something with request and can't handle it with iframe events),
-        // *    fallback to regular download
         pingPromise = pingPromise.then(() => {
           const deferred = deferredPromise<void>();
 
@@ -516,7 +504,6 @@ export class AppDownloadManager {
     }
 
     const promise = this.downloadMedia(options, 'disc', pingPromise);
-    // this.downloadsToDisc[cacheFileName] = promise;
 
     if(justAttach) {
       return promise;
@@ -540,10 +527,7 @@ export class AppDownloadManager {
         return;
       }
 
-      const url = URL.createObjectURL(blob);
-      createDownloadAnchor(url, getOutFileName(), () => {
-        URL.revokeObjectURL(url);
-      });
+      this.saveBlobToDisc(options, blob);
     }).catch(noop).finally(() => {
       if(!hadProgress) {
         onProgress();
@@ -552,10 +536,6 @@ export class AppDownloadManager {
       setTimeout(() => {
         element?.remove();
       }, 1000);
-
-      // if(this.downloadsToDisc[cacheFileName] === promise) {
-      //   delete this.downloadsToDisc[cacheFileName];
-      // }
     });
 
     return promise;
@@ -568,23 +548,6 @@ export class AppDownloadManager {
     return {
       iframe,
       onSuccess: () => {
-        // const removeListeners = () => {
-        //   iframe.removeEventListener('load', onLoad);
-        //   iframe.removeEventListener('error', onError);
-        //   console.error('event', window.event);
-        // };
-
-        // const onLoad = () => {
-        //   removeListeners();
-        // };
-
-        // const onError = () => {
-        //   removeListeners();
-        // };
-
-        // iframe.addEventListener('load', onLoad);
-        // iframe.addEventListener('error', onError);
-
         iframe.src = url;
         document.body.append(iframe);
       },

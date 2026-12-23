@@ -22,8 +22,6 @@ export default class GroupCallTitleElement {
       return;
     }
 
-    // TdE2E conferences don't have a backing chat — use a plain title.
-    // Eventually this can list participant names.
     if(instance.e2e && (!instance.chatId || instance.chatId === NULL_PEER_ID)) {
       replaceContent(appendTo, i18n('ConferenceCall.Title'));
       return;

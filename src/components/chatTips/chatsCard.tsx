@@ -15,7 +15,6 @@ import TipCard, {TipCardButton, useTipReady, useTipVisibility} from '@components
 import styles from '@components/chatTips/chatTips.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/** macOS lays the peers out as a 4×2 grid inside the content slot. */
 const PEERS_LIMIT = 8;
 
 type ChatsFilter = 'popular' | 'recent' | 'closed';
@@ -26,16 +25,8 @@ const FILTERS: [ChatsFilter, Icon, LangPackKey][] = [
   ['closed', 'close', 'ChatTips.Chats.RecentlyClosed']
 ];
 
-// Module-level so the picked filter is shared by the card wherever it is re-created, and isn't
-// reset by a hot reload of this file.
 const [filter, setFilter] = createRoot(() => createSignal<ChatsFilter>('popular'));
 
-/**
- * Chats tip — macOS' `WidgetRecentPeersController`: a filter row over a 4×2 grid of peers to jump
- * back into. macOS filters by Popular / Recent / Both; here the three are the ones talked to most
- * (top peers), the ones last searched for, and the ones whose chat was last closed (recorded by
- * `appUsersManager.pushRecentlyClosedChat`).
- */
 export default function ChatsTipCard() {
   const {appSidebarLeft, rootScope} = useHotReloadGuard();
   const [appState] = useAppState();
@@ -66,7 +57,6 @@ export default function ChatsTipCard() {
   });
   const listOf = (value: ChatsFilter): PeerId[] => lists()[value];
 
-  // macOS only offers a filter that has something behind it, and moves off one that empties out.
   const available = createMemo(() => FILTERS.filter(([value]) => listOf(value).length));
   const current = createMemo<ChatsFilter>(() => {
     const list = available();
@@ -75,11 +65,8 @@ export default function ChatsTipCard() {
 
   const peerIds = createMemo<PeerId[]>(() => listOf(current()).slice(0, PEERS_LIMIT));
 
-  // Don't flash "nothing here" while the top-peer fetch is still in flight — the other two lists
-  // are mirrored state and are already there.
   const isEmpty = () => !peerIds().length && !topPeers.loading;
 
-  // Ready as soon as the one fetch this card makes has settled, empty list or not.
   const markReady = useTipReady();
   createEffect(() => !topPeers.loading && markReady());
 
@@ -90,9 +77,6 @@ export default function ChatsTipCard() {
     onClick: () => setFilter(value)
   }));
 
-  // The tiles are the left sidebar search's own "people" items, built by the shared renderer so
-  // avatar, title and ripple match it exactly. Each pass gets a fresh middleware so the previous
-  // batch is torn down.
   let peersEl!: HTMLDivElement;
 
   // Opening a peer is the list's job, not the tile's: `addDialogNew` builds the row, and it is
@@ -125,7 +109,6 @@ export default function ChatsTipCard() {
       title={i18n('ChatTips.Chats')}
       buttons={buttons()}
       description={i18n(IS_APPLE ? 'ChatTips.Chats.DescriptionMac' : 'ChatTips.Chats.Description', [
-        // Search lives under the slider, so a settings tab left open would cover it.
         anchorCallback(async() => {
           await appSidebarLeft.closeAllTabsNaturally();
           appSidebarLeft.initSearch().open();

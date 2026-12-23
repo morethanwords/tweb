@@ -1,8 +1,3 @@
-/*
- * What the bubble sandbox can put a bubble in, axis by axis: each option makes its part of a message out of the
- * message as it is, and an option left at `as is` leaves that part alone.
- */
-
 import {Message, MessageEntity, MessageMedia, MessageReactions, ReactionCount, RichMessage, RichText} from '@layer';
 import copy from '@helpers/object/copy';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
@@ -11,34 +6,22 @@ import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
 export type MediaKind = 'photo' | 'video' | 'document' | 'webpage';
 
 export type StateContext = {
-  /** when the sandbox was opened: an edit made in it was made then */
   now: number,
-  /** the message above it in the chat, to reply to */
   previousMid?: number,
-  /** Saved Messages: its reactions are tags */
   isSaved: boolean,
-  /** the account's own user: what a message is forwarded from */
   myId: PeerId,
-  /** the panel's own text */
   customText: string,
-  /** a post of a channel: it shows how many have seen it */
   hasViews: boolean,
-  /** media of the chat's other messages, to show in this one: made up, it would not load */
   media: Partial<Record<MediaKind, MessageMedia>>,
-  /** a custom emoji the app knows (a default status), to react with */
   customEmojiId?: DocId,
-  /** a voice message: it can be shown as text */
   isVoice: boolean
 };
 
 export type StateOption = {
   id: string,
   label: string,
-  /** changes the message into this; none: the message as it is */
   apply?: (message: Message.message, context: StateContext) => void,
-  /** not there for this message */
   isDisabled?: (context: StateContext) => boolean,
-  /** what a voice message reads as text: it comes by an event of its own, not with the message */
   transcription?: {text: string, pending: boolean}
 };
 
@@ -50,7 +33,6 @@ export type DimensionId = typeof DIMENSION_IDS[number];
 export type Dimension = {
   id: DimensionId,
   label: string,
-  /** taken by the shuffle unless the panel says otherwise */
   shuffle: boolean,
   options: StateOption[]
 };
@@ -64,21 +46,18 @@ const AS_IS: StateOption = {id: 'as-is', label: 'As is'};
  * a ten-thousandth more), the sandbox makes one up when it comes and takes it away when it is closed
  */
 export const LATE_REPLY_MID = 0.5;
-/** what that message says */
 export const LATE_REPLY_TEXT = 'The message replied to, which came a moment later than the reply';
 
 function setText(message: Message.message, text: string, entities: MessageEntity[] = []) {
-  // as the worker does with a message it gets (`appMessagesManager.wrapMessageEntities`)
   const wrapped = wrapMessageEntities(text, entities);
   message.message = wrapped.message;
-  message.entities = entities;
+  message.entities = wrapped.entities;
   message.totalEntities = wrapped.totalEntities;
   delete message.rich_message;
 }
 
 const plain = (text: string): RichText => ({_: 'textPlain', text});
 
-// a rich message: a heading, a paragraph of formatting, a list (one to quote across, or in, by a selection)
 const RICH_MESSAGE: RichMessage = {
   _: 'richMessage',
   pFlags: {},
@@ -116,7 +95,6 @@ const CODE = 'const answer = 42;\nconsole.log(answer);';
 
 const getTextOptions = (): StateOption[] => [
   AS_IS,
-  // with media: no caption
   text('none', 'None', ''),
   text('short', 'Short', 'Ok'),
   text('line', 'Line', 'See you at the station at seven'),
@@ -184,7 +162,6 @@ const reactions = (
   apply: (message, context) => {
     const value: MessageReactions = {
       _: 'messageReactions',
-      // in Saved Messages they are tags: one each, all the user's own
       pFlags: context.isSaved ? {reactions_as_tags: true} : {},
       results: context.isSaved ?
         results(context).map((result, index) => ({...result, count: 1, chosen_order: index})) :
@@ -210,11 +187,9 @@ const views = (id: string, label: string, count: number): StateOption => ({
   id,
   label,
   apply: (message) => void (message.views = count),
-  // a channel's post shows them: one made up somewhere else would not be laid out as it is
   isDisabled: (context) => !context.hasViews
 });
 
-// buttons that copy their text when clicked: nothing to send anywhere
 const buttons = (id: string, label: string, rows: string[][]): StateOption => ({
   id,
   label,
@@ -317,6 +292,18 @@ export const getDimensions = (): Dimension[] => [{
       };
       message.fwdFromId = context.myId;
     }
+  }, {
+    id: 'imported',
+    label: 'Imported',
+    apply: (message) => {
+      message.fwd_from = {
+        _: 'messageFwdHeader',
+        pFlags: {imported: true},
+        from_name: 'Alice Carter',
+        date: message.date - 86400 * 365
+      };
+      delete message.fwdFromId;
+    }
   }]
 }, {
   id: 'reply',
@@ -333,13 +320,12 @@ export const getDimensions = (): Dimension[] => [{
     id: 'previous',
     label: 'To the one above',
     apply: (message, context) => {
-      // a stored message names what it replies to by the client's id (`appMessagesManager.saveMessage`)
+      // Stored reply headers use the client's message ID, as assigned by `saveMessage`.
       message.reply_to = {_: 'messageReplyHeader', pFlags: {}, reply_to_msg_id: context.previousMid};
       message.reply_to_mid = context.previousMid;
     },
     isDisabled: (context) => !context.previousMid
   }, {
-    // a part of it quoted: its quote has a mark at its end
     id: 'quote',
     label: 'Quoting it',
     apply: (message, context) => {
@@ -353,8 +339,6 @@ export const getDimensions = (): Dimension[] => [{
     },
     isDisabled: (context) => !context.previousMid
   }, {
-    // a part of a rich message quoted (the one of the Rich text, made the one above): the end of its paragraph and
-    // the first point of its list, one under another (`quote_rich`)
     id: 'rich-quote',
     label: 'Quoting it, rich',
     apply: (message, context) => {
@@ -369,7 +353,6 @@ export const getDimensions = (): Dimension[] => [{
     },
     isDisabled: (context) => !context.previousMid
   }, {
-    // a message that is not loaded: the quote reads "Loading" till it comes (`LATE_REPLY`, a moment later)
     id: 'late',
     label: 'To one that comes late',
     apply: (message) => {
@@ -397,15 +380,12 @@ export const getDimensions = (): Dimension[] => [{
     reactions('one', 'One', () => [reaction('👍', 1)]),
     reactions('mine', 'Mine', () => [reaction('👍', 1, 0)]),
     reactions('several', 'Several', () => [reaction('👍', 3), reaction('❤', 2, 0), reaction('🔥', 1)]),
-    // one more of the first: its count changes
     reactions('more', 'One more', () => [reaction('👍', 4), reaction('❤', 2, 0), reaction('🔥', 1)]),
     reactions('many', 'Many', () => [reaction('👍', 1234), reaction('❤', 2, 0), reaction('🔥', 1)]),
-    // drawn by a canvas of the row, over the reaction
     reactions('custom', 'Custom emoji', (context) => [
       {_: 'reactionCount', reaction: {_: 'reactionCustomEmoji', document_id: context.customEmojiId}, count: 2},
       reaction('👍', 3)
     ], (context) => !context.customEmojiId),
-    // stars: a reaction of its own look, where chats have them
     reactions('paid', 'Stars', () => [
       {_: 'reactionCount', reaction: {_: 'reactionPaid'}, count: 5},
       reaction('👍', 3)
@@ -415,7 +395,6 @@ export const getDimensions = (): Dimension[] => [{
   id: 'voice',
   label: 'Voice as text',
   shuffle: false,
-  // what is shown stays till the chat is opened again: nothing takes it back
   options: [
     AS_IS,
     transcription('pending', 'Coming', 'The first words of it', true),
@@ -435,7 +414,6 @@ export function getOption(dimension: Dimension, id: string) {
   return dimension.options.find((option) => option.id === id) ?? AS_IS;
 }
 
-/** the message as it is, in this state */
 export function buildMessage(
   dimensions: Dimension[],
   message: Message.message,

@@ -35,7 +35,6 @@ const stickerSet = (id: string, added?: boolean) => makeStickerSet(id, {count: 0
 
 const flush = () => pause(0);
 
-// * the manager runs in a worker: what the tab gets is a copy, and a change made there reaches the tab only as an event
 const clone = <T, >(value: T): T => structuredClone(value);
 
 describe('the trending sets: Add / Added', () => {
@@ -45,7 +44,6 @@ describe('the trending sets: Add / Added', () => {
 
   beforeEach(async() => {
     kept = {'1': stickerSet('1'), '2': stickerSet('2', true)};
-    // * as the manager's toggle does: the set kept there changes, and the tabs are told
     toggleStickerSet = vi.fn(async(set: any) => {
       const changed = kept[set.id];
       if(changed.installed_date) delete changed.installed_date;

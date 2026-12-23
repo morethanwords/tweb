@@ -20,9 +20,6 @@ export class PasswordManager extends AppManager {
     newPassword?: string,
     currentPassword?: string
   } = {}) {
-    // state = Object.assign({}, state);
-    // state.new_algo = Object.assign({}, state.new_algo);
-
     return this.getState().then((state) => {
       let currentHashPromise: Promise<InputCheckPasswordSRP>;
       let newHashPromise: Promise<Uint8Array>;
@@ -73,7 +70,6 @@ export class PasswordManager extends AppManager {
 
   public check(password: string, state: AccountPassword, options: any = {}) {
     return this.getInputCheckPassword(password, state).then((inputCheckPassword) => {
-      // console.log('SRP', inputCheckPassword);
       return this.apiManager.invokeApi('auth.checkPassword', {
         password: inputCheckPassword as InputCheckPasswordSRP.inputCheckPasswordSRP
       }, options).then(async(auth) => {

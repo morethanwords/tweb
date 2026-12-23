@@ -1,18 +1,5 @@
-/*
- * Per-frame cost of the conference media pipeline (encryptPacket +
- * decryptPacket), at the three frame sizes a call actually carries: an Opus
- * frame, a VP8 delta frame and a VP8 keyframe.
- *
- * Skipped unless TDE2E_BENCH=1 — timings on a shared machine are too noisy to
- * gate on. Run it with:
- *
- *   TDE2E_BENCH=1 pnpm exec vitest run src/lib/calls/e2e/tests/framePipeline.bench.test.ts
- *
- * Besides the mean time per frame it reports the longest the event loop was
- * held while keyframes went through: every stream of a call shares the one
- * worker thread, so a synchronous stretch there delays every other stream's
- * frames (an audio frame waits behind a video keyframe).
- */
+// Skipped unless TDE2E_BENCH=1 (timings on a shared machine are too noisy to gate on):
+//   TDE2E_BENCH=1 pnpm exec vitest run src/lib/calls/e2e/tests/framePipeline.bench.test.ts
 
 import {beforeAll, describe, expect, it} from 'vitest';
 import {ActiveEpoch, decryptPacket, encryptPacket, ReplayState} from '../call';
@@ -36,9 +23,7 @@ function makeEpoch(sender: PrivateKey): ActiveEpoch {
   };
 }
 
-// Longest gap between two consecutive macrotasks while `work` runs: how long a
-// frame of another stream could have waited for this worker thread. Ticks on
-// a MessageChannel, which (unlike setTimeout) is not clamped to 1 ms.
+// Ticks on a MessageChannel, which (unlike setTimeout) is not clamped to 1 ms.
 async function measureStall(work: () => Promise<void>): Promise<number> {
   let maxGap = 0;
   let last = performance.now();

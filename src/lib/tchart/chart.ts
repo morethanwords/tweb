@@ -167,7 +167,6 @@ export default class TChart {
     this.graphStyle = 'line';
     const settings = this.settings;
 
-    // transform data to more convinient format
     opts.data.columns.forEach((item) => {
       const id = item.shift() as any as string;
       const tp = opts.data.types[id];
@@ -176,7 +175,7 @@ export default class TChart {
         this.data.x = item;
 
         this.state.xCount = item.length;
-        this.state.x1 = item[(item.length * 0.75) << 0]; // initial zoom if no defaultZoom set
+        this.state.x1 = item[(item.length * 0.75) << 0];
         this.state.x2 = item[item.length - 1];
         this.state.xg1 = item[0];
         this.state.xg2 = item[item.length - 1];
@@ -199,7 +198,7 @@ export default class TChart {
         this.state.x2 = defaultZoom.x2;
 
         this.data.mainPeriodLen = this.data.x[1] - this.data.x[0];
-        this.data.detailPeriodLen = this.data.mainPeriodLen; // first detail upload would set correct value
+        this.data.detailPeriodLen = this.data.mainPeriodLen;
 
         this.data.dates = [];
         this.data.datesShort = [];
@@ -230,24 +229,13 @@ export default class TChart {
 
         const color = opts.data.colors[id];
         this.data.ys.push({
-          colors_d: [color, color, color], // light mode colors: [line/area/bar/step, switcher/y_labels(for y_scaled type), tooltip entry]
-          colors_n: [color, color, color], // dark ones
+          colors_d: [color, color, color],
+          colors_n: [color, color, color],
           label: opts.data.names[id],
           y: item,
           tp: tp,
           id: id
         });
-
-        // if(tp === 'line' || tp === 'step') {
-        //   DAY_COLORS.axis = {
-        //     x: '#8E8E93',
-        //     y: '#8E8E93'
-        //   };
-        //   NIGHT_COLORS.axis = {
-        //     x: 'rgba(163,177,194,0.6)',
-        //     y: 'rgba(163,177,194,0.6)'
-        //   };
-        // }
 
         const yind = this.data.ys.length - 1;
 
@@ -273,7 +261,6 @@ export default class TChart {
       this.data.hasDetail = true;
     }
 
-    // reduce global range to exclude data gaps
     const reducedRange = this.reduceGlobalRange({});
 
     if(reducedRange.isReduced) {
@@ -303,7 +290,6 @@ export default class TChart {
 
     this.darkMode && this.setDarkMode(this.darkMode);
 
-    // detect dpi changes
     window.matchMedia('(-webkit-min-device-pixel-ratio: 1), (min-resolution: 96dpi)').addListener(this.onResize);
     window.matchMedia('(-webkit-min-device-pixel-ratio: 1.5), (min-resolution: 144dpi)').addListener(this.onResize);
     window.matchMedia('(-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi)').addListener(this.onResize);
@@ -329,7 +315,7 @@ export default class TChart {
     let maxXInd = xg1Ind;
     let shift = this.state.zoomMode ? (this.graphStyle === 'bar' || this.graphStyle === 'step' ? 1 : 2) : 0;
 
-    if(this.graphStyle === 'area') shift = 0; // has no details insertion
+    if(this.graphStyle === 'area') shift = 0;
 
     this.data.ys.forEach((item, ind) => {
       var y = params.useSaved ? this.data.saved.y[ind] : item.y;
@@ -448,7 +434,7 @@ export default class TChart {
     let yFirst: number;
     let yLast: number;
 
-    if(!useSaved && this.state.zoomMode) { // not backing up from zoom mode
+    if(!useSaved && this.state.zoomMode) {
       start = Math.max(start, this.state.detailInd1);
       end = Math.min(end, this.state.detailInd2);
     } else {
@@ -490,9 +476,6 @@ export default class TChart {
         yMax = Math.ceil(yMax);
 
         if(fitTo) {
-          // second pair should fit it scale to first one exactly
-          // but only then first one is enabled
-          // refRange holds data to fit within
           range = roundRange(yMin, yMax, settings.Y_AXIS_RANGE, refRange);
           yMin = range.yMin;
           yMax = range.yMax;
@@ -530,13 +513,13 @@ export default class TChart {
 
           if(this.graphStyle === 'line') {
             if(y[floorStart] !== undefined && y[ceilStart] !== undefined) {
-              yFirst = y[floorStart] + (start - floorStart) * (y[ceilStart] - y[floorStart]); // clipped part of line from the beginning
+              yFirst = y[floorStart] + (start - floorStart) * (y[ceilStart] - y[floorStart]);
               if(yFirst < yMin) yMin = yFirst;
               if(yFirst > yMax) yMax = yFirst;
             }
 
             if(y[floorEnd] !== undefined && y[ceilEnd] !== undefined) {
-              yLast = y[floorEnd] + (end - floorEnd) * (y[ceilEnd] - y[floorEnd]); // clipped part of line from the end
+              yLast = y[floorEnd] + (end - floorEnd) * (y[ceilEnd] - y[floorEnd]);
               if(yLast < yMin) yMin = yLast;
               if(yLast > yMax) yMax = yLast;
             }
@@ -544,15 +527,11 @@ export default class TChart {
         }
 
         if(this.pairY) {
-          // this.prevRange will be available for pair graphs for second one to fit first one
-          // if first graph is disabled this.prevRange wiil be null and range will be rounded as always
           const tunedY = proceedMinMax(yMin, yMax, ind, prevRange);
           resMin[ind] = tunedY.min;
           resMax[ind] = tunedY.max;
           yMin = Number.MAX_VALUE;
           yMax = -Number.MAX_VALUE;
-          // upd. disabled prevRange, caused problems
-          // prevRange = tunedY.range;
         }
       });
     }
@@ -580,7 +559,6 @@ export default class TChart {
     }
 
     if(this.pairY) {
-      // for absent values
       if(isNaN(resMin[0])) resMin[0] = resMin[1];
       if(isNaN(resMin[1])) resMin[1] = resMin[0];
       if(isNaN(resMax[0])) resMax[0] = resMax[1];
@@ -651,7 +629,6 @@ export default class TChart {
 
       const graphWidthData = this.getGraphWidth(true);
 
-      // if no space for legend - skip sideLegend option
       if(graphWidthData.hasSpaceForLegend) {
         this.$graph.style.width = graphWidthData.width + 'px';
       } else {
@@ -881,12 +858,11 @@ export default class TChart {
   }
 
   onHandleMove = (x1: number, x2: number, tp: 'both', firstMove: boolean) => {
-    // snap to days behaviour
     let isMagnet = this.state.zoomMode;
 
     this.updateSpeed();
 
-    isMagnet = false; // due to range reducers on detail data gaps
+    isMagnet = false;
 
     if(isMagnet) {
       const periodLen = this.data.mainPeriodLen;
@@ -1084,7 +1060,6 @@ export default class TChart {
       }
     }
 
-    // reduce global range to exclude data gaps
     var reducedRange = this.reduceGlobalRange({});
 
     if(reducedRange.isReduced) {
@@ -1325,7 +1300,6 @@ export default class TChart {
       this.state['xgMax'] = x2;
 
 
-      // reduce global range to exclude data gaps
       const reducedRange = this.reduceGlobalRange({});
 
       if(reducedRange.isReduced) {
@@ -1433,10 +1407,7 @@ export default class TChart {
   }
 
   toggleZoom = (enabled: boolean, dt?: number, data?: TChartData) => {
-    // this.specialZoomTransition = true;
     if(enabled) {
-      // this.specialZoomTransition = this.state.isSlowNow ? true : undefined;
-      // this.specialZoomTransition = true;
     }
 
     if(data && this.specialZoomTransition === undefined) {
@@ -1545,7 +1516,6 @@ export default class TChart {
 
       this.zoomEnterSpeed = this.updateSpeed();
 
-      // area has no data
       if(data) {
         this.data.details = {
           yTickFormatter: data.yTickFormatter,
@@ -1558,7 +1528,6 @@ export default class TChart {
         };
       }
 
-      // save
       if(!this.hasSavedData) {
         this.data.saved = {};
         this.data.saved.x = this.data.x.slice();
@@ -1692,7 +1661,6 @@ export default class TChart {
     }
 
 
-    // reduce global range to exclude data gaps
     const reducedRange = this.reduceGlobalRange({
       x1: x1,
       x2: x2,
@@ -1864,9 +1832,9 @@ export default class TChart {
 
 
     const xl1 = 0;
-    const xl2 = startMain; // not including it
+    const xl2 = startMain;
 
-    const xr1 = endMain - (this.graphStyle === 'bar' || this.graphStyle === 'step' ? 1 : 0); // not including it (for bars shoudl include)
+    const xr1 = endMain - (this.graphStyle === 'bar' || this.graphStyle === 'step' ? 1 : 0);
     const xr2 = this.data.x.length - 1;
 
 
@@ -1895,7 +1863,6 @@ export default class TChart {
     }
 
 
-    // insert details
     const ndx: number[] = [];
     const fdx: number[] = [];
     const cdx: number[] = [];
@@ -1942,11 +1909,9 @@ export default class TChart {
           yInter = origY[fdx[i]] + (ndx[i] - fdx[i]) * (origY[cdx[i]] - origY[fdx[i]]);
         }
         const yDet = origYDet[i];
-        // for bars it is simple, we may use 0 as value, cause they are cumulative and always starts from 0
         if(this.graphStyle !== 'bar') {
-          // has no initial value, but has detail value
           if(isNaN(yInter) && !isNaN(yDet)) {
-            yInter = 0; // ugly, but seem like this situation is impossible in real cases
+            yInter = 0;
           }
         }
 

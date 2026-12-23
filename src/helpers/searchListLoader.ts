@@ -12,14 +12,11 @@ import ListLoader, {ListLoaderOptions} from '@helpers/listLoader';
 import getSearchType from '@appManagers/utils/messages/getSearchType';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
-// * the filters whose every result the media viewer shows: a document search also has files it skips
 const POSITIONED_FILTERS: Set<MediaSearchContext['inputFilter']['_']> = new Set([
   'inputMessagesFilterPhotoVideo',
   'inputMessagesFilterPhotos',
   'inputMessagesFilterVideo'
 ]);
-// * the most a request of the search returns, and how many of them the range the list was opened with
-// * may take before its places are given up
 const GIVEN_RANGE_PAGE = 100;
 const GIVEN_RANGE_PAGES = 20;
 
@@ -29,15 +26,10 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
 
   private otherSideLoader: SearchListLoader<Item>;
   private managers: ReadingManagers;
-  // * every result a chat's search returned: the items of the list, and those it left out
   private searchMids: Set<number> = new Set();
-  // * the targets the list was opened with come from where it was opened (an album in a chat), not
-  // * from the search: a result between them may be left out (a sensitive one), and one of them need
-  // * not be a result at all - the place counting reads the search over their range instead
   private givenMids: number[] = [];
   private positionAnchor: {mid: number, position: number, count: number};
   private positionAnchorPromise: Promise<void>;
-  // * bumped whenever the search changes: a place asked for before that is stale on arrival
   private positionGeneration = 0;
 
   constructor(options: Omit<ListLoaderOptions<Item, Message.message>, 'loadMore'> & {
@@ -76,16 +68,10 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
           limit: backLimit ? (fromAnchor ? 1 : 0) : loadCount,
           backLimit
         }).then((value) => {
-          /* if(DEBUG) {
-            this.log('loaded more media by maxId:', maxId, value, older, this.reverse);
-          } */
-
-          // * a cached (non-global) search returns only mids, resolve them before filtering
           if(!value.messages) {
             value.messages = value.history.map((mid) => apiManagerProxy.getMessageByPeer(peerId, mid));
           }
 
-          // * for counting places (getPosition), the results the list leaves out too
           if(this.searchContext.peerId) {
             value.messages.forEach((message) => message && this.searchMids.add(message.mid));
           }
@@ -125,10 +111,6 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
         ...options,
         isInner: true
       });
-
-      // this.otherSideLoader.onLoadedMore = () => {
-
-      // };
     }
   }
 
@@ -142,7 +124,6 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
   }
 
   protected onHistoryDelete = ({peerId, msgs}: BroadcastEvents['history_delete']) => {
-    // * a deletion in the chat may take a result the search counts, loaded or not: its places are asked again
     if(peerId === this.searchContext?.peerId) {
       msgs.forEach((mid) => this.searchMids.delete(mid));
       this.resetPositions();
@@ -161,15 +142,10 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
 
     if(this.current && shouldBeDeleted(this.current)) {
       this.current = undefined;
-      /* if(this.go(1)) {
-        this.previous.splice(this.previous.length - 1, 1);
-      } else if(this.go(-1)) {
-        this.next.splice(0, 1);
-      } else  */if(this.onEmptied) {
+      if(this.onEmptied) {
         this.onEmptied();
       }
     } else if(this.previous.length + this.next.length !== length) {
-      // * what is drawn from the list (the arrows, an album's thumbnails) follows it
       this.onLoadedMore?.();
     }
   };
@@ -180,7 +156,6 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
       return;
     }
 
-    // because it's reversed
     if(!this.loadedAllUp || this.loadPromiseUp) {
       return;
     }
@@ -197,7 +172,6 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
       return;
     }
 
-    // * it can be already added because of `message_sent`
     const allTargets = this.previous.concat(this.next, this.current ? [this.current] : []);
     if(allTargets.some((item) => item?.mid === message.mid)) {
       return;
@@ -259,15 +233,12 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
       return {position: anchor.position, count: anchor.count};
     }
 
-    // * the results run in the order of their ids, and they are read without gaps from the item opened -
-    // * the range the list was opened with by loadPositionAnchor, everything beyond it by the loads
     const low = Math.min(item.mid, anchor.mid), high = Math.max(item.mid, anchor.mid);
     let distance = 1;
     this.searchMids.forEach((mid) => {
       if(mid > low && mid < high) ++distance;
     });
 
-    // * `reverse`: the list goes from older to newer
     return {
       position: anchor.position + ((item.mid > anchor.mid) === this.reverse ? distance : -distance),
       count: anchor.count
@@ -297,7 +268,7 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
     const {searchContext, reverse} = this;
     const generation = this.positionGeneration;
     const [result, rangeRead] = await Promise.all([
-      // * starting at the item itself, offset_id_offset is its place counted from the newest, 1-based
+      // The server reports offset_id_offset as a 1-based position from newest when the page starts at the anchor itself.
       this.managers.appMessagesManager.getHistory({
         ...searchContext,
         offsetId: item.mid,
@@ -331,8 +302,7 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
     };
   }
 
-  // * the search's results over the range of the targets the list was opened with (the loads go on from
-  // * its edges), a page at a time from the newest of them down past the oldest
+  // The opening targets come from the chat and may skip search results, so read the whole span before computing positions.
   private async readGivenRange(item: Item) {
     const managers = bindManagersToSession(this.managers);
     const mids = this.givenMids.concat(item.mid);
@@ -359,10 +329,9 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
       offsetId = last;
     }
 
-    return false; // * a range this long goes without places
+    return false;
   }
 
-  // * the search changed: its places are asked again
   private resetPositions() {
     ++this.positionGeneration;
     this.positionAnchor = this.positionAnchorPromise = undefined;
@@ -426,11 +395,10 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
       length = ret.leftLength;
       if(!(length > 0 ? this.otherSideLoader.next : this.otherSideLoader.previous).length) {
         const loaded = length > 0 ? this.otherSideLoader.loadedAllUp : this.otherSideLoader.loadedAllDown;
-        if(!loaded) { // do not reset anything until it's loaded
+        if(!loaded) {
           return;
         }
 
-        // if other side is loaded too will start from its begin
         if((length > 0 && (this.otherSideLoader.searchContext.maxId === 1 || this.otherSideLoader.loadedAllDown)) ||
           (length < 0 && (this.otherSideLoader.searchContext.maxId === 0 || this.otherSideLoader.loadedAllUp))) {
           return this.otherSideLoader.goToOtherEnd(length);
@@ -442,7 +410,7 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
 
     ret = this.goUnsafe(length, dispatchJump);
     if(!ret.item) {
-      if(this.loadedAllUp && this.loadedAllDown) { // just use the same loader if the list is too short
+      if(this.loadedAllUp && this.loadedAllDown) {
         return this.goToOtherEnd(length);
       } else if(this.otherSideLoader) {
         length = ret.leftLength;
@@ -467,8 +435,7 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
     if(changed &&
       this.otherSideLoader &&
       value &&
-      this.searchContext?.useSearch !== false/*  &&
-      (this.reverse ? this.loadedAllUp : this.loadedAllDown) */) {
+      this.searchContext?.useSearch !== false) {
       const reverse = this.loadedAllUp;
       this.otherSideLoader.setSearchContext({
         ...this.searchContext,

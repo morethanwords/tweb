@@ -1,11 +1,12 @@
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {createEffect, createMemo, createSignal, on, Show} from 'solid-js';
+import type AppGiftsManager from '@appManagers/appGiftsManager';
 import {MyStarGift} from '@appManagers/appGiftsManager';
 import {i18n, LangPackKey} from '@lib/langPack';
 import Row from '@components/rowTsx';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import {InputFieldTsx} from '@components/inputFieldTsx';
-import paymentsWrapCurrencyAmount, {formatNanoton, parseNanotonFromDecimal} from '@helpers/paymentsWrapCurrencyAmount';
+import paymentsWrapCurrencyAmount, {parseNanotonFromDecimal} from '@helpers/paymentsWrapCurrencyAmount';
 import Section from '@components/section';
 import rootScope from '@lib/rootScope';
 
@@ -13,7 +14,7 @@ import {useAppConfig} from '@stores/appState';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
 import {ChipTab, ChipTabs} from '@components/chipTabs';
-import {StarGift, StarsAmount} from '@layer';
+import {StarGift} from '@layer';
 import bigInt from 'big-integer';
 import styles from '@components/popups/createStarGiftOffer.module.scss';
 import {StarGiftPriceInputField} from '@components/stargifts/stargiftPriceInputField';
@@ -25,7 +26,12 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {FloatingStarsBalance} from './floatingStarsBalance';
 import formatStarsAmount from '../../lib/appManagers/utils/payments/formatStarsAmount';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import toastError from '@components/toastError';
+import deepEqual from '@helpers/object/deepEqual';
+import {formatGrams} from '@components/wallet/format';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+
+type OfferTerms = Pick<Parameters<AppGiftsManager['createGiftOffer']>[0], 'amount' | 'duration'>;
 
 export async function showCreateStarGiftOfferPopup(options: {
   gift: MyStarGift
@@ -57,39 +63,80 @@ export async function showCreateStarGiftOfferPopup(options: {
     let inputRef!: HTMLElement;
     let durationRowRef!: HTMLElement;
 
-    const handleSubmit = async() => {
-      const starsAmount: StarsAmount = ton() ? {
+    const terms = createMemo((): OfferTerms => ({
+      amount: ton() ? {
         _: 'starsTonAmount',
         amount: parseNanotonFromDecimal(offerAmount()).toString()
       } : {
         _: 'starsAmount',
         amount: +offerAmount(),
         nanos: 0
-      }
+      },
+      duration: offerDuration()
+    }), undefined, {equals: deepEqual});
 
+    const [sending, setSending] = createSignal(false);
+    let closed = false;
+    const isOpenWith = (sent: OfferTerms) => !closed && deepEqual(terms(), sent);
+    const finishIfCancelled = () => {
+      if(closed && !isCreated && !sending()) {
+        options.onFinish?.('cancel');
+      }
+    };
+
+    let topup: ReturnType<typeof hotReloadGuard.showStarsPopup>;
+    const dropTopup = () => {
+      topup?.hide();
+      topup = undefined;
+    };
+    createEffect(on(terms, dropTopup, {defer: true}));
+
+    // * false keeps the popup open (and the button as it was): a failed offer is not a cancel, and is sent again from here
+    const send = async(terms: OfferTerms): Promise<boolean | void> => {
+      if(sending() || isCreated) return false;
+      setSending(true);
+
+      let error: ApiError;
       try {
-        await rootScope.managers.appGiftsManager.createGiftOffer({
-          peerId: getPeerId(gift.owner_id),
-          slug: gift.slug,
-          amount: starsAmount,
-          duration: offerDuration()
-        });
-
-        isCreated = true;
-        options.onFinish?.('created')
+        await managers.appGiftsManager.createGiftOffer({peerId: getPeerId(gift.owner_id), slug: gift.slug, ...terms});
       } catch(err) {
-        if((err as ApiError).type === 'BALANCE_TOO_LOW') {
-          hotReloadGuard.showStarsPopup({
-            itemPrice: starsAmount.amount,
-            ton: ton(),
-            onTopup: async() => {
-              await handleSubmit()
-            },
-            purpose: 'stargift'
-          });
-        }
+        error = err as ApiError;
+      } finally {
+        setSending(false);
       }
-    }
+
+      if(!error) {
+        isCreated = true;
+        options.onFinish?.('created');
+        return;
+      }
+
+      if(error.type !== 'BALANCE_TOO_LOW') {
+        toastError(error, 'create gift offer error', managers);
+      } else if(isOpenWith(terms)) {
+        dropTopup();
+        const attempt = topup = hotReloadGuard.showStarsPopup({
+          itemPrice: terms.amount.amount,
+          ton: terms.amount._ === 'starsTonAmount',
+          onTopup: async() => {
+            if(topup !== attempt || !isOpenWith(terms)) return;
+            if(await send(terms) !== false) setShow(false);
+          },
+          onCancel: () => {
+            if(topup === attempt) topup = undefined;
+          },
+          purpose: 'stargift'
+        });
+      }
+
+      finishIfCancelled();
+      return false;
+    };
+
+    const handleSubmit = () => {
+      dropTopup();
+      return send(terms());
+    };
 
     const limits = createMemo(() => {
       const minStars = gift.offer_min_stars;
@@ -112,11 +159,11 @@ export async function showCreateStarGiftOfferPopup(options: {
       if(ton()) {
         const nanoton = parseNanotonFromDecimal(offerAmount$);
         if(nanoton.lt(minTon)) {
-          return ['StarGiftMinSellAmountTon', [formatNanoton(minTon)]];
+          return ['StarGiftMinSellAmountTon', [formatGrams(minTon.toString())]];
         }
 
         if(nanoton.gt(maxTon)) {
-          return ['StarGiftMaxSellAmountTon', [formatNanoton(maxTon)]];
+          return ['StarGiftMaxSellAmountTon', [formatGrams(maxTon.toString())]];
         }
 
         return undefined;
@@ -143,9 +190,9 @@ export async function showCreateStarGiftOfferPopup(options: {
         initialFocus={() => inputRef}
         closable={true}
         onClose={() => {
-          if(!isCreated) {
-            options.onFinish?.('cancel');
-          }
+          closed = true;
+          dropTopup();
+          finishIfCancelled();
         }}
       >
         <FloatingStarsBalance class={styles.balance} ton={ton()} />
@@ -212,14 +259,15 @@ export async function showCreateStarGiftOfferPopup(options: {
         </PopupElement.Body>
         <PopupElement.Footer>
           <PopupElement.FooterButton
-            disabled={!offerAmount() || inputError() !== undefined}
+            disabled={!offerAmount() || inputError() !== undefined || sending()}
+            pending={sending()}
             callback={handleSubmit}
           >
             <I18nTsx
               key="StarGiftOffer.CreateOfferSubmit"
               args={[
                 ton() ?
-                  paymentsWrapCurrencyAmount(parseNanotonFromDecimal(offerAmount()).toString(), TON_CURRENCY) :
+                  paymentsWrapCurrencyAmount(parseNanotonFromDecimal(offerAmount()).toString(), TON_CURRENCY, false, false, false, 9) :
                   paymentsWrapCurrencyAmount(offerAmount(), STARS_CURRENCY)
               ]}
             />

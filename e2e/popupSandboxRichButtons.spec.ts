@@ -9,8 +9,6 @@ declare global {
   }
 }
 
-// The complete field (RichMessageInput) with the real popups: what the keyboard does with layer
-// 229's buttons and with a quote's fold switch — the keyboard layer, so `?a11y=1`.
 async function open(page: Page, content: JSONContent[]) {
   await page.goto('/?popups=1&a11y=1');
   await page.waitForFunction(() => !!window.popupSandbox);
@@ -38,7 +36,6 @@ test('a button in the composer opens its box from the keyboard and gets the focu
   await page.keyboard.press('Enter');
   const box = page.locator('.popup-rich-button');
   await expect(box).toBeVisible();
-  // the box starts on the button's text
   await expect(box.locator('.input-field-input').first()).toBeFocused();
 
   await page.keyboard.press('Escape');
@@ -65,7 +62,6 @@ test('arrows walk a button\'s actions past Mention without opening the user pick
   await expect(box.getByRole('radio', {name: 'Disabled', exact: true})).toBeChecked();
   await expect(popups).toHaveCount(1);
 
-  // a click on it goes straight to the picker (on its row: the row's ripple lies over the label)
   await box.locator('label', {has: page.getByText('Mention', {exact: true})}).click();
   await expect(popups).toHaveCount(2);
 });
@@ -78,7 +74,6 @@ test('a long quote folds from the keyboard with its switch', async({page}) => {
     content: lines.map((text) => ({type: 'paragraph', content: [{type: 'text', text}]}))
   }]);
 
-  // the field measures a quote as it is typed into; a long one is then offered the fold
   await page.getByText('Five', {exact: true}).click();
   await page.keyboard.press('End');
   await page.keyboard.type('!');

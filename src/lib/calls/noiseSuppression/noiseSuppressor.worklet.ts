@@ -1,20 +1,6 @@
-/**
- * The AudioWorklet half of the call noise suppressor (noiseSuppression.ts):
- * mono 48 kHz in, RNNoise in 10 ms frames, mono out.
- *
- * The render quantum (128 samples) does not divide the frame (480), so the
- * output runs FRAME - gcd(FRAME, quantum) samples behind the input — the
- * least delay at which it never runs dry (448 samples, 9.3 ms, on top of
- * RNNoise's own 20 ms).
- *
- * It watches its own cost: each second it reports the share of real time the
- * frames took. Once that stays above the overload share for the given number
- * of reports, it passes the microphone through at the same delay for a while
- * and then tries again, waiting twice as long after each overload — a load
- * spike costs a few seconds of denoising, a machine too slow for it keeps a
- * clean, if noisy, voice. The worklet scope has no `performance`, so the
- * clock is Date.now(): its milliseconds average out over a second of frames.
- */
+// The render quantum (128) does not divide the frame (480): the output runs FRAME - gcd(FRAME, quantum) samples behind the input,
+// the least delay at which it never runs dry. The worklet scope has no `performance`, so the clock is Date.now(): its
+// milliseconds average out over a second of frames.
 import RnnoiseDenoiser, {RNNOISE_FRAME_SIZE as FRAME} from '@lib/calls/noiseSuppression/rnnoiseDenoiser';
 import {
   NOISE_SUPPRESSOR_PROCESSOR,
@@ -23,18 +9,8 @@ import {
   NoiseSuppressorReport
 } from '@lib/calls/noiseSuppression/protocol';
 
-// AudioWorkletGlobalScope, which TypeScript's DOM library does not describe.
-declare class AudioWorkletProcessor {
-  public readonly port: MessagePort;
-}
-declare function registerProcessor(
-  name: string,
-  processor: new (options: AudioWorkletNodeOptions) => AudioWorkletProcessor
-): void;
-
 const FRAME_MS = 10;
 const FRAMES_PER_SECOND = 1000 / FRAME_MS;
-// Holds the delay, a frame and a quantum.
 const RING_SIZE = 2048;
 const RING_MASK = RING_SIZE - 1;
 
@@ -57,7 +33,6 @@ class NoiseSuppressorProcessor extends AudioWorkletProcessor {
   private voice = 0;
   private frames = 0;
   private overloadedReports = 0;
-  /** Frames left to pass through before denoising again; 0 while denoising. */
   private bypassFrames = 0;
   private retrySeconds: number;
   private stopped = false;
@@ -87,7 +62,6 @@ class NoiseSuppressorProcessor extends AudioWorkletProcessor {
       return false;
     }
 
-    // Silent when nothing feeds the node: a stopped or not yet started source.
     const input = inputs[0][0];
     const output = outputs[0][0];
     const quantum = output.length;
@@ -121,7 +95,6 @@ class NoiseSuppressorProcessor extends AudioWorkletProcessor {
     }
   }
 
-  /** The frame denoised, or the input itself while RNNoise is off. */
   private denoise(input: Float32Array) {
     if(!this.denoiser) {
       return input;
@@ -141,8 +114,7 @@ class NoiseSuppressorProcessor extends AudioWorkletProcessor {
       this.voice += this.denoiser.processFrame(input, this.frameOutput);
       this.busy += now() - startedAt;
     } catch(err) {
-      // A trap leaves RNNoise in no state to go on, and an exception out of
-      // process() would silence the node: the microphone passes through for good.
+      // A trap leaves RNNoise unable to go on, and an exception out of process() would silence the node: pass through for good.
       this.denoiser = undefined;
       this.post({type: 'bypass', reason: 'error', error: String(err)});
       return input;

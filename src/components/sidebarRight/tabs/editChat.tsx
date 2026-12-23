@@ -16,6 +16,7 @@ import getParticipantsCount from '@appManagers/utils/chats/getParticipantsCount'
 import {isParticipantAdmin} from '@lib/appManagers/utils/chats/isParticipantAdmin';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import AvatarEdit, {AvatarEditPayload} from '@components/avatarEdit';
+import {saveChatAvatar} from '@components/communities/communityEditState';
 import Button from '@components/buttonTsx';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import {InputFieldTsx} from '@components/inputFieldTsx';
@@ -199,14 +200,12 @@ function EditChatForm(props: {
     return isAdmin() && (isBroadcast() || !!linkedChatId());
   });
   const isMegagroup = () => !!channel()?.pFlags.megagroup;
-  // the server decides when a group is big enough to own a sticker set
   const showGroupStickers = createMemo(() => {
     return isMegagroup() && !!channelFull()?.pFlags?.can_set_stickers;
   });
   const showGroupEmojiPack = createMemo(() => {
     return isMegagroup() && canChangeInfo() && isAdmin();
   });
-  // the entry stays visible below the required level, badged and gated on apply
   const emojiPackRequiredLevel = () => props.data.appConfig.group_emoji_stickers_level_min ?? 0;
   const emojiPackLevelMissing = createMemo(() => {
     return (channel()?.level ?? 0) < emojiPackRequiredLevel();
@@ -366,9 +365,6 @@ function EditChatForm(props: {
     }
   });
 
-  // layer 229: the messages each new member is greeted with. A group's, or a channel's one is
-  // in (desktop's condition); the row says what a single one says, how many there are, or that
-  // there are none.
   const canManageWelcomeMessages = () => hasRights(chat(), 'manage_welcome_messages') &&
     (!isChannel() || !!channel()?.pFlags.megagroup || (isBroadcast() && !channel()?.pFlags.left));
   const [welcomePreview, setWelcomePreview] = createSignal<string | DocumentFragment | HTMLElement>();
@@ -409,9 +405,7 @@ function EditChatForm(props: {
       promises.push(tab.managers.appChatsManager.editAbout(chatId(), about()));
     }
     if(uploadAvatar) {
-      promises.push(uploadAvatar.file().then((file) => {
-        return tab.managers.appChatsManager.editPhoto(chatId(), file);
-      }));
+      promises.push(saveChatAvatar(tab.managers, chatId(), uploadAvatar));
     }
 
     setSaving(true);

@@ -5,7 +5,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
-import {Document, DocumentAttribute, PhotoSize, WallPaper, WallPaperSettings} from '@layer';
+import {Document, PhotoSize, WallPaper, WallPaperSettings} from '@layer';
 import {ReferenceContext} from '@lib/storages/references';
 import {getFullDate} from '@helpers/date/getFullDate';
 import isObject from '@helpers/object/isObject';
@@ -18,8 +18,8 @@ import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import getDocumentInputFileLocation from '@appManagers/utils/docs/getDocumentInputFileLocation';
 import getDocumentURL from '@appManagers/utils/docs/getDocumentURL';
 import makeError from '@helpers/makeError';
-import {EXTENSION_MIME_TYPE_MAP} from '@environment/mimeTypeMap';
-import {THUMB_TYPE_FULL} from '@appManagers/constants';
+import {EXTENSION_MIME_TYPE_MAP, MIME_TYPE_ALIASES, MIME_TYPE_EXTENSION_MAP} from '@environment/mimeTypeMap';
+import {QUALITY_FILE_MIME_TYPE, THUMB_TYPE_FULL} from '@appManagers/constants';
 import tsNow from '@helpers/tsNow';
 import appManagersManager from '@appManagers/appManagersManager';
 import tryPatchMp4 from '@helpers/fixChromiumMp4';
@@ -29,12 +29,13 @@ import SharedObjectUrlCache from '@lib/mainWorker/sharedObjectUrlCache';
 
 export type MyDocument = Document.document;
 
-// TODO: если залить картинку файлом, а потом перезайти в диалог - превьюшка заново скачается
 
 type WallPaperId = WallPaper.wallPaper['id'];
 
 let uploadWallPaperTempId = 0;
 const FIXED_CHROMIUM_MP4_CACHE_LIMIT = 2;
+// An HLS quality file lists the segments and grows by only a few hundred bytes per minute of video.
+const HLS_QUALITY_FILE_MAX_SIZE = 8 * 1024 * 1024;
 const FIXED_CHROMIUM_MP4_CACHE_BYTES_LIMIT = 32 * 1024 * 1024;
 
 type FixedChromiumMp4CacheEntry = {
@@ -42,7 +43,33 @@ type FixedChromiumMp4CacheEntry = {
   url?: string
 };
 
-// let TEST_FILE_REFERENCE = '5436366378309293244', TEST_FILE_REFERENCE_TIMES = 3;
+const VIDEO_EXTENSIONS = 'mp4 3g2 3gp 3gpp avi flv gif h264 m4s m4v mkv mov mpeg mpg ogv vob webm wmv';
+const AUDIO_EXTENSIONS = 'mp3 aac ac3 aif aiff amr caf flac m4a m4b mid midi oga ogg opus wav wma';
+const KIND_EXTENSIONS: {[type in MyDocument['type']]?: string[]} = Object.fromEntries(Object.entries({
+  video: VIDEO_EXTENSIONS,
+  gif: VIDEO_EXTENSIONS,
+  round: VIDEO_EXTENSIONS,
+  audio: AUDIO_EXTENSIONS,
+  voice: 'ogg ' + AUDIO_EXTENSIONS,
+  photo: 'jpg avif bmp gif heic heif jfif jpeg jxl png svg tif tiff webp',
+  sticker: 'webp tgs webm'
+}).map(([type, extensions]) => [type, extensions.split(' ')]));
+
+function getFileNameExtension(fileName: string) {
+  const dot = fileName.lastIndexOf('.');
+  return dot === -1 ? '' : fileName.slice(dot + 1).toLowerCase();
+}
+
+/** A document shown as a kind (video, GIF, voice, track, picture, sticker) is saved under its sender's name: it must end in an extension of its kind (tdesktop's enforceNameType); what it is shown as stays. */
+function enforceDocumentNameType(doc: MyDocument) {
+  const extensions = doc.file_name && KIND_EXTENSIONS[doc.type];
+  if(!extensions || extensions.includes(getFileNameExtension(doc.file_name))) {
+    return;
+  }
+
+  const extension = MIME_TYPE_EXTENSION_MAP[MIME_TYPE_ALIASES[doc.mime_type] || doc.mime_type];
+  doc.file_name += '.' + (extensions.includes(extension) ? extension : extensions[0]);
+}
 
 export class AppDocsManager extends AppManager {
   private docs: {
@@ -106,16 +133,6 @@ export class AppDocsManager extends AppManager {
     // * force it to be string everywhere, at least for HLS streaming
     doc.id = doc.id.toString();
 
-    // if(doc.id === TEST_FILE_REFERENCE) {
-    //   console.warn('Testing FILE_REFERENCE_EXPIRED', new Error().stack);
-    //   // const bytes = [1, 0, 0, 94, 36, 105, 111, 78, 62, 44, 236, 195, 129, 108, 129, 3, 9, 0, 208, 161, 139, 179, 15, 94, 167];
-    //   const bytes = [1, 0, 0, 94, 36, 105, 111, 78, 62, 44, 236, 195, 129, 108, 129, 3, 9, 0, 208, 161, 139, 179, 15, 94, 166];
-    //   doc.file_reference = bytes;
-    //   if(!--TEST_FILE_REFERENCE_TIMES) {
-    //     TEST_FILE_REFERENCE = '';
-    //   }
-    // }
-
     if(altDocuments) {
       const saved = altDocuments.map((altDoc) => this.saveDoc(altDoc, context)).filter(Boolean);
       this.altDocsByMainMediaDocument[doc.id] = saved;
@@ -129,35 +146,9 @@ export class AppDocsManager extends AppManager {
       this.referencesStorage.saveContext(doc.file_reference, context);
     }
 
-    // console.log('saveDoc', apiDoc, this.docs[apiDoc.id]);
-    // if(oldDoc) {
-    //   //if(doc._ !== 'documentEmpty' && doc._ === d._) {
-    //     if(doc.thumbs) {
-    //       if(!oldDoc.thumbs) oldDoc.thumbs = doc.thumbs;
-    //       /* else if(apiDoc.thumbs[0].bytes && !d.thumbs[0].bytes) {
-    //         d.thumbs.unshift(apiDoc.thumbs[0]);
-    //       } else if(d.thumbs[0].url) { // fix for converted thumb in safari
-    //         apiDoc.thumbs[0] = d.thumbs[0];
-    //       } */
-    //     }
-
-    //   //}
-
-    //   return oldDoc;
-
-    //   //return Object.assign(d, apiDoc, context);
-    //   //return context ? Object.assign(d, context) : d;
-    // }
-
     if(!oldDoc) {
       this.docs[doc.id] = doc;
     }
-
-    // * exclude from state
-    // defineNotNumerableProperties(doc, [/* 'thumbs',  */'type', 'h', 'w', 'file_name',
-    // 'file', 'duration', 'downloaded', 'url', 'audioTitle',
-    // 'audioPerformer', 'sticker', 'stickerEmoji', 'stickerEmojiRaw',
-    // 'stickerSetInput', 'stickerThumbConverted', 'animated', 'supportsStreaming']);
 
     for(let i = 0, length = doc.attributes.length; i < length; ++i) {
       const attribute = doc.attributes[i];
@@ -181,7 +172,6 @@ export class AppDocsManager extends AppManager {
           doc.duration = attribute.duration;
           doc.w = attribute.w;
           doc.h = attribute.h;
-          // apiDoc.supportsStreaming = attribute.pFlags?.supports_streaming/*  && apiDoc.size > 524288 */;
           if(/* apiDoc.thumbs &&  */attribute.pFlags.round_message) {
             doc.type = 'round';
           } else /* if(apiDoc.thumbs) */ {
@@ -205,14 +195,10 @@ export class AppDocsManager extends AppManager {
           }
 
           // * there can be no thumbs, then it is a document
-          if(/* apiDoc.thumbs &&  */doc.mime_type === EXTENSION_MIME_TYPE_MAP.webp && (doc.thumbs || getEnvironment().IS_WEBP_SUPPORTED)) {
+          if(/* apiDoc.thumbs &&  */doc.mime_type === EXTENSION_MIME_TYPE_MAP.webp && (doc.thumbs || getEnvironment().IMAGE_MIME_TYPES_SUPPORTED.has(doc.mime_type))) {
             doc.type = 'sticker';
             doc.sticker = StickerType.Static;
           } else if(doc.mime_type === EXTENSION_MIME_TYPE_MAP.webm) {
-            // if(!getEnvironment().IS_WEBM_SUPPORTED) {
-            //   break;
-            // }
-
             doc.type = 'sticker';
             doc.sticker = StickerType.WebM;
             doc.animated = true;
@@ -274,10 +260,10 @@ export class AppDocsManager extends AppManager {
       doc.sticker = StickerType.Lottie;
     }
 
+    enforceDocumentNameType(doc);
+
     if(doc.type === 'voice' || doc.type === 'round') {
-      // browser will identify extension
-      const attribute = doc.attributes.find((attribute) => attribute._ === 'documentAttributeFilename') as DocumentAttribute.documentAttributeFilename;
-      const ext = attribute && attribute.file_name.split('.').pop();
+      const ext = doc.file_name?.split('.').pop();
       const date = getFullDate(new Date(doc.date * 1000), {monthAsNumber: true, leadingZero: true}).replace(/[:\.]/g, '-').replace(', ', '_');
       doc.file_name = `${doc.type}_${date}${ext ? '.' + ext : ''}`;
     }
@@ -293,12 +279,8 @@ export class AppDocsManager extends AppManager {
       doc.supportsStreaming = true;
 
       const cacheContext = this.thumbsStorage.getCacheContext(doc);
-      // const supportsHlsStreaming = (altDocuments || []).some((doc) => isDocumentHlsQualityFile(doc));
 
-      /**
-       * Need to override when supportsHlsStreaming=true as for some reason the message.media
-       * comes first without alt_documents, and later comes with them
-       */
+      /** Needed with supportsHlsStreaming: message.media first comes without alt_documents, later with them. */
       if(!cacheContext.url/*  || supportsHlsStreaming */) {
         this.thumbsStorage.setCacheContextURL(doc, undefined, getDocumentURL(doc/* , {supportsHlsStreaming} */), 0);
       }
@@ -306,15 +288,7 @@ export class AppDocsManager extends AppManager {
       doc.supportsStreaming = false;
     }
 
-    // for testing purposes
-    // doc.supportsStreaming = false;
-    // doc.url = ''; // * this will break upload urls
-
     doc.file_name ||= '';
-
-    /* if(!doc.url) {
-      doc.url = this.getFileURL(doc);
-    } */
 
     if(oldDoc) {
       return Object.assign(oldDoc, doc);
@@ -325,6 +299,22 @@ export class AppDocsManager extends AppManager {
 
   public getDoc(docId: DocId | MyDocument): MyDocument {
     return isObject<MyDocument>(docId) ? docId : this.docs[docId];
+  }
+
+  /** Only a document the app has, by id - never an object put in its place. */
+  public getDocById(docId: DocId): MyDocument {
+    if((typeof(docId) === 'string' || typeof(docId) === 'number') && Object.prototype.hasOwnProperty.call(this.docs, docId)) {
+      return this.docs[docId];
+    }
+  }
+
+  public downloadHlsQualityFile(docId: DocId) {
+    const doc = this.getDocById(docId);
+    if(doc?.mime_type !== QUALITY_FILE_MIME_TYPE || doc.size > HLS_QUALITY_FILE_MAX_SIZE) {
+      return Promise.reject(makeError('NO_DOC'));
+    }
+
+    return this.downloadDoc(doc);
   }
 
   public downloadDoc(doc: MyDocument, queueId?: number, onlyCache?: boolean) {
@@ -397,10 +387,7 @@ export class AppDocsManager extends AppManager {
     return wallpaper;
   }
 
-  /**
-   * `forChat` — a wallpaper for one chat (messages.setChatWallPaper), which stays out of the
-   * account's own list.
-   */
+  /** `forChat` is a wallpaper for one chat, kept out of the account's own list. */
   public uploadWallPaper(id: WallPaperId, options: {forChat?: boolean, settings?: WallPaperSettings} = {}) {
     const {document, file} = this.uploadingWallPapers[id];
     delete this.uploadingWallPapers[id];
@@ -428,7 +415,6 @@ export class AppDocsManager extends AppManager {
     });
   }
 
-  /** A prepared wallpaper that will not be uploaded after all. */
   public discardWallPaperUpload(id: WallPaperId) {
     const uploading = this.uploadingWallPapers[id];
     if(!uploading) {
@@ -440,7 +426,7 @@ export class AppDocsManager extends AppManager {
   }
 
   public requestDocPart(docId: DocId, dcId: number, offset: number, limit: number) {
-    const doc = this.getDoc(docId);
+    const doc = this.getDocById(docId);
     if(!doc) {
       return Promise.reject(makeError('NO_DOC'));
     }
@@ -526,6 +512,7 @@ export class AppDocsManager extends AppManager {
   }
 
   public getAltDocsByDocument(docId: DocId) {
-    return this.altDocsByMainMediaDocument[docId];
+    const doc = this.getDocById(docId);
+    return doc && this.altDocsByMainMediaDocument[doc.id];
   }
 }

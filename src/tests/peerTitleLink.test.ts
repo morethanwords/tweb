@@ -8,8 +8,6 @@ vi.hoisted(() => {
   }
 
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
-  // `webpSupport` probes a canvas at import time and jsdom returns null for toDataURL
-  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,');
 });
 
 vi.mock('@components/wrappers/getPeerTitle', () => ({default: vi.fn(async() => 'Name')}));
@@ -23,9 +21,6 @@ import PeerTitle from '@components/peerTitle';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {HIDDEN_PEER_ID, NULL_PEER_ID} from '@appManagers/constants';
 
-// A name that opens its peer (a sender's in a message) is a link to it, as a mention is: the
-// press plate, a screen reader and a new tab all take it for one, while the click stays the
-// app's (onBubblesClick opens the peer — on mousedown on a touch device, before the click).
 describe('PeerTitle link', () => {
   it('is an <a> to the peer that a plain click does not follow', async() => {
     const peerTitle = new PeerTitle({peerId: 123 as PeerId, link: true});
@@ -36,7 +31,6 @@ describe('PeerTitle link', () => {
     expect(element.classList.contains('peer-title')).toBe(true);
     expect(element.getAttribute('href')).toBe('#123');
     expect(element.textContent).toBe('Name');
-    // a stop of its own only for the keyboard layer (off here), and never dragged off as a link
     expect(element.tabIndex).toBe(-1);
     expect(element.draggable).toBe(false);
 
@@ -47,10 +41,8 @@ describe('PeerTitle link', () => {
       e.preventDefault();
     });
     element.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
-    // what the href is there for: a new tab
     element.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, ctrlKey: true}));
     element.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, metaKey: true}));
-    // and nothing else: Shift would open a window, Alt download the page
     element.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, shiftKey: true}));
     element.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, altKey: true}));
     expect(seen).toEqual([true, false, false, true, true]);

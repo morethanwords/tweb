@@ -3,14 +3,7 @@ import styles from '@components/call/callQuality.module.scss';
 
 export type CallNotice = ReturnType<typeof createCallNotice>;
 
-/**
- * A pill over the call panel — "Anna's microphone is off", "Anna's battery is low", "Weak network
- * signal": tdesktop's call tooltips, Android's `VoIPNotificationsLayout`.
- *
- * The pill only scales in and out and never leaves the DOM, so it is kept away from assistive
- * technology; what it says goes to a polite status region next to it instead, and only while it is
- * shown. A hidden pill also gives up its room, so the others in its column do not keep a gap for it.
- */
+/** The pill only scales in and out and stays in the DOM, so it is hidden from assistive technology; its text goes to a polite status region, only while shown */
 export default function createCallNotice(options: {
   /** Called again for every announcement: the text may hold a peer name that loads on its own. */
   text: () => HTMLElement,

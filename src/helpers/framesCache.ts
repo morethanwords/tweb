@@ -44,7 +44,6 @@ export class FramesCache {
     if(!cache) {
       this.cache.set(name, cache = FramesCache.createCache());
     } else {
-      // console.warn('[LottieCache] cache will be reused', cache);
     }
 
     ++cache.counter;
@@ -56,7 +55,6 @@ export class FramesCache {
     if(cache && !--cache.counter) {
       cache.clearCache();
       this.cache.delete(name);
-      // console.warn('[LottieCache] released cache', cache);
     }
   }
 
@@ -70,8 +68,6 @@ export class FramesCache {
       name,
       width,
       height,
-      // color ? rgbaToHexa(color) : ''
-      // color ? 'colored' : '',
       toneIndex || ''
     ].filter(Boolean).join('-');
   }

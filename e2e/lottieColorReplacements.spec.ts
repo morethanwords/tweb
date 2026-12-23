@@ -1,9 +1,7 @@
 import {expect, test} from '@playwright/test';
-import {readFileSync} from 'fs';
-import {resolve} from 'path';
+import {lottieAsset, openLottiePage} from './lottie.helpers';
 
-const HAND_STOP_URL = '/assets/tgs/hand_stop.json';
-const animation = JSON.parse(readFileSync(resolve(__dirname, '..', 'public', 'assets', 'tgs', 'hand_stop.json'), 'utf8'));
+const {url: HAND_STOP_URL, animation} = lottieAsset('hand_stop.json');
 const fitz = animation.fitz[2] as Record<'o' | 'f12' | 'f3' | 'f4' | 'f5' | 'f6', number>;
 const FITZ_COLORS = [fitz.o, fitz.f12, fitz.f3, fitz.f4, fitz.f5, fitz.f6].map((color) => [
   (color >> 16) & 255,
@@ -11,14 +9,7 @@ const FITZ_COLORS = [fitz.o, fitz.f12, fitz.f3, fitz.f4, fitz.f5, fitz.f6].map((
   color & 255
 ]);
 
-test.beforeEach(async({page}) => {
-  await page.goto('/');
-  await page.waitForFunction(
-    () => typeof (window as any).lottieLoader?.loadAnimationFromURL === 'function',
-    null,
-    {timeout: 30_000}
-  );
-});
+test.beforeEach(({page}) => openLottiePage(page));
 
 test('applies authored color replacements for every Fitz tone', async({page}) => {
   for(let toneIndex = 0; toneIndex < FITZ_COLORS.length; ++toneIndex) {

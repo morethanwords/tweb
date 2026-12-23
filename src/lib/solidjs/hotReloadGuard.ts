@@ -3,7 +3,7 @@ import {createContext, useContext} from 'solid-js';
 import AppMediaViewer, {onMediaCaptionClick} from '@components/mediaViewer';
 import AppMediaViewerStatic from '@components/mediaViewer/static';
 import {AutonomousMonoforumThreadList} from '@components/autonomousDialogList/monoforumThreads';
-import {openInstantViewInAppBrowser} from '@components/browser';
+import {openInstantViewInAppBrowser, openPdfInAppBrowser, showOpenPdf} from '@components/browser';
 import {avatarNew, AvatarNewTsx, StoriesSegments} from '@components/avatarNew';
 import BusinessHours from '@components/businessHours';
 import ButtonMenu, {ButtonMenuSync} from '@components/buttonMenu';
@@ -36,6 +36,7 @@ import showStarsRatingPopup from '@components/popups/starsRating';
 import showStarsPopup from '@components/popups/stars';
 import showToggleReadDatePopup from '@components/popups/toggleReadDate';
 import {setQuizHint} from '@components/quizHint';
+import type {showOngoingCall} from '@components/topbarCall';
 import Row from '@components/rowTsx';
 import {AppSidebarLeft} from '@components/sidebarLeft';
 import {openEmojiStatusPicker} from '@components/sidebarLeft/emojiStatusPicker';
@@ -179,11 +180,11 @@ export type SolidJSHotReloadGuardContextValue = {
   createStoriesViewerWithPeer: typeof createStoriesViewerWithPeer;
   createStoriesViewerWithProvider: typeof createStoriesViewerWithProvider;
   openInstantViewInAppBrowser: typeof openInstantViewInAppBrowser;
-  /** it closes and reopens the app's screens, so it is the top level too */
+  openPdfInAppBrowser: typeof openPdfInAppBrowser;
+  showOpenPdfInAppBrowser: typeof showOpenPdf;
+  showOngoingCall: typeof showOngoingCall;
   switchAccount: typeof switchAccount;
-  /** the sign-in of an account added over the app gives way to what was asked for from outside it */
   closeAddAccount: typeof closeAddAccount;
-  /** every tab scaffold: their registry imports each tab's component, i.e. the whole app */
   tabs: typeof tabs;
 };
 
@@ -201,10 +202,6 @@ export type LockScreenHotReloadGuardContextValue = Pick<
 export const SolidJSHotReloadGuardContext = createContext<SolidJSHotReloadGuardContextValue>(null);
 export const LockScreenHotReloadGuardContext = createContext<LockScreenHotReloadGuardContextValue>(null);
 
-/**
- * If importing a module causes the page to reload when you make changes in your SolidJS component
- * provide the values through the SolidJSHotReloadGuardProvider
- */
 export function useHotReloadGuard() {
   const contextValue = useContext(SolidJSHotReloadGuardContext);
   if(!contextValue) throw new Error('useHotReloadGuard should not be used outside a <SolidJSHotReloadGuardProvider />');

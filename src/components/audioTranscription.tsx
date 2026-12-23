@@ -1,56 +1,128 @@
 import {children, createEffect, createMemo, createUniqueId, JSX, onCleanup, Show} from 'solid-js';
 import {createStore} from 'solid-js/store';
+import {render} from 'solid-js/web';
 import {Message} from '@layer';
 import I18n, {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import ListenerSetter from '@helpers/listenerSetter';
+import trackSentMessage from '@components/trackSentMessage';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import noop from '@helpers/noop';
 import {IconTsx} from '@components/iconTsx';
-import {hideToast, toastNew} from '@components/toast';
-import anchorCallback from '@helpers/dom/anchorCallback';
 import A11yButton from '@components/a11yButton';
-import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import changeBubble from '@components/chat/changeBubble';
+import {Middleware} from '@helpers/middleware';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {
+  canRetryTranscription,
+  getTranscriptionContent,
+  isTranscriptionUpdateFor,
+  type LocalTranscriptionProgress,
+  type ModelDownloadProgress,
+  type TranscriptionFailure
+} from '@lib/dictation/transcriptionTypes';
+import type {TranscriptionRoute} from '@lib/dictation/messageTranscription';
+import type {AppManagers} from '@lib/managers';
+import {getModelDownloadText} from '@components/chat/dictation/modelDownloadText';
+import {resolveMessageTranscriptionRoute} from '@components/transcriptionRoute';
 
-
-/**
- * Where a voice row stands in the transcription flow. It starts `idle`; asking for a transcription
- * moves it to `loading`, and the first answer from the server — partial or final — moves it to
- * `transcribed` for good.
- */
 export type TranscriptionStatus = 'idle' | 'loading' | 'transcribed';
 
 export type TranscriptionState = {
   status: TranscriptionStatus,
   text: string,
-  /** The server is still working on it: keep the dots and the button's outline running. */
   pending: boolean,
-  /** The server gave up — the error message stands in for the text. */
   error: boolean,
-  /** Only meaningful once `transcribed`: whether the text is showing. */
-  expanded: boolean
+  failure?: TranscriptionFailure,
+  download?: ModelDownloadProgress,
+  expanded: boolean,
+  onDevice?: boolean
 };
 
-/** All the transcription needs of the row it belongs to: a DOM anchor carrying a live message. */
 type TranscribableRow = HTMLElement & {message: Message.message};
 
-/**
- * Folds a `message_transcribed` update into the row's state. A transcription can arrive in pieces,
- * so this runs once per update rather than once per request.
- */
 export function reduceTranscribed(
   prev: TranscriptionState,
-  update: {text: string, pending?: boolean}
+  update: {text: string, pending?: boolean} & LocalTranscriptionProgress
 ): Partial<TranscriptionState> {
+  if(update.cancelled) {
+    return {status: 'idle', text: '', pending: false, error: false, failure: undefined, download: undefined, expanded: false, onDevice: false};
+  }
+
   return {
     status: 'transcribed',
-    text: update.text,
-    pending: !!update.pending,
-    // no text and nothing more coming is how a failure reads on the wire
-    error: !update.text && !update.pending,
-    // the first answer opens the transcription; after that the reader's own choice stands
+    ...getTranscriptionContent(update),
+    onDevice: !!update.source,
     expanded: prev.status === 'transcribed' ? prev.expanded : true
+  };
+}
+
+export function getTranscriptionErrorText(failure?: TranscriptionFailure) {
+  switch(failure?.reason) {
+    case 'too-long':
+      return i18n('Transcription.ErrorTooLong');
+    case 'language':
+      return failure.languageName ?
+        i18n('Transcription.ErrorLanguage', [failure.languageName]) :
+        i18n('Transcription.ErrorLanguageUnknown');
+    case 'failed':
+      return i18n('Transcription.ErrorOnDevice');
+    default:
+      return i18n('Chat.Voice.Transribe.Error');
+  }
+}
+
+const ON_DEVICE_ATTRIBUTE = 'data-transcribed-on-device';
+
+export function markTranscriptOnDevice(element: HTMLElement, onDevice: boolean) {
+  element.toggleAttribute(ON_DEVICE_ATTRIBUTE, onDevice);
+}
+
+export function isTranscriptOnDevice(bubble: HTMLElement) {
+  return !!bubble?.querySelector(`[${ON_DEVICE_ATTRIBUTE}]`);
+}
+
+function createTranscribingDots() {
+  return (
+    <span class="audio-transcribing-dots" aria-hidden="true">
+      {[1, 2, 3].map((i) => (
+        <span class={`audio-transcribing-dots-dot audio-transcribing-dots-dot-${i}`}>.</span>
+      ))}
+    </span>
+  ) as HTMLElement;
+}
+
+export type TranscriptionContentState = Pick<TranscriptionState, 'text' | 'pending' | 'error' | 'failure' | 'download'>;
+
+function TranscriptionContent(props: {state: TranscriptionContentState}) {
+  return (
+    <>
+      <Show
+        when={props.state.error}
+        fallback={!props.state.text && props.state.pending && props.state.download ?
+          <span class="audio-transcribing-download">{getModelDownloadText(props.state.download.loaded, props.state.download.total)}</span> :
+          props.state.text}
+      >
+        {getTranscriptionErrorText(props.state.failure)}
+      </Show>
+      <Show when={props.state.pending}>
+        {createTranscribingDots()}
+      </Show>
+    </>
+  );
+}
+
+export function mountTranscriptionContent(parent: HTMLElement) {
+  const holder = document.createElement('span');
+  parent.prepend(holder);
+  const [state, setState] = createStore<TranscriptionContentState>({text: '', pending: true, error: false});
+  const dispose = render(() => <TranscriptionContent state={state} />, holder);
+  return {
+    set: (update: Partial<TranscriptionContentState>) => setState(update),
+    dispose: () => {
+      dispose();
+      holder.remove();
+    }
   };
 }
 
@@ -59,24 +131,15 @@ function TranscribedText(props: {id: string, state: TranscriptionState}) {
     <div
       class="audio-transcribed-text"
       id={props.id}
+      dir="auto"
       aria-busy={props.state.pending}
+      data-transcribed-on-device={props.state.onDevice ? '' : undefined}
       classList={{
         'is-error': props.state.error,
         'hide': !props.state.expanded
       }}
     >
-      <Show when={props.state.error} fallback={props.state.text}>
-        {i18n('Chat.Voice.Transribe.Error')}
-      </Show>
-      <Show when={props.state.pending}>
-        {/* three real dots rather than an animated `content`, which only pseudo-elements can do —
-          each fades in on its own beat, and they hold the width even while hidden */}
-        <span class="audio-transcribing-dots" aria-hidden="true">
-          {[1, 2, 3].map((i) => (
-            <span class={`audio-transcribing-dots-dot audio-transcribing-dots-dot-${i}`}>.</span>
-          ))}
-        </span>
-      </Show>
+      <TranscriptionContent state={props.state} />
     </div>
   );
 }
@@ -108,27 +171,28 @@ function TranscribeButton(props: {
   row: () => TranscribableRow,
   onClick: () => void
 }) {
-  // The transcribed text cannot live inside the row — that box is a single fixed-height flex line —
-  // so it is built under this owner (which keeps it reactive and disposes it with the row) and
-  // mounted beside the row the first time there is anything to show. `children` is what turns the
-  // component into a node to mount: a component on its own hands back a lazily-evaluated value.
+  // The text cannot live inside the row (a fixed-height flex line): it is mounted beside it.
   const hasText = createMemo(() => props.state.status === 'transcribed');
   const textId = createUniqueId();
-  // This is readable content, not a live status: streamed updates must not
-  // repeatedly announce the entire transcript (including cached results).
+  // Readable content, not a live status: streamed updates must not re-announce the transcript.
+  // Resolve Solid's lazy component with `children` so the effect can move its actual DOM node.
   const text = children(() => hasText() ? <TranscribedText id={textId} state={props.state} /> : undefined);
 
   let mounted: HTMLElement;
   createEffect(() => {
     const element = text() as HTMLElement;
-    if(!element || element === mounted) {
+    if(element === mounted) {
       return;
     }
 
+    mounted?.remove();
     mounted = element;
+    if(!element) {
+      return;
+    }
+
     const row = props.row();
-    // a bubble hangs the row off a `.document-wrapper`; a reply quote nests it inside `.quote-text`
-    if(findUpClassName(row, 'document-wrapper')) row.after(element);
+    if(findUpClassName(row, 'document-wrapper') || findUpClassName(row, 'webpage-preview')) row.after(element);
     else findUpClassName(row, 'quote-text')?.append(element);
   });
 
@@ -141,7 +205,6 @@ function TranscribeButton(props: {
       aria-expanded={hasText() ? props.state.expanded : undefined}
       aria-controls={hasText() ? textId : undefined}
       aria-busy={props.state.status === 'loading' || props.state.pending}
-      disabled={props.state.status === 'loading'}
       onClick={props.onClick}
     >
       <IconTsx icon={hasText() && props.state.expanded ? 'up' : 'transcribe'} />
@@ -150,13 +213,10 @@ function TranscribeButton(props: {
   );
 }
 
-/**
- * Wires a voice row's transcribe button to `messages.transcribeAudio`. The row owns the state and
- * listens for its own `message_transcribed` updates, so a transcription started anywhere — this
- * button, another client, a cached result — lands on every rendering of that message.
- */
 export default function createAudioTranscription(options: {
   listenerSetter: ListenerSetter,
+  middleware: Middleware,
+  message: Message.message,
   getRow: () => TranscribableRow
 }) {
   const [state, setState] = createStore<TranscriptionState>({
@@ -167,49 +227,141 @@ export default function createAudioTranscription(options: {
     expanded: false
   });
 
-  options.listenerSetter.add(rootScope)('message_transcribed', ({peerId, mid, text, pending}) => {
-    const {message} = options.getRow();
-    if(peerId !== message.peerId || mid !== message.mid) {
+  const getRowMessage = () => options.getRow()?.message ?? options.message;
+  const {getMessage, whenSent} = trackSentMessage(options.listenerSetter, getRowMessage);
+
+  const change = (callback: () => void) => changeBubble(options.getRow(), callback);
+
+  let answersShown = 0;
+  let askedRoute: TranscriptionRoute;
+  const isOfAnotherWay = (route: TranscriptionRoute) => state.status === 'transcribed' && !state.error &&
+    route !== (state.onDevice ? 'device' : 'cloud') && route !== askedRoute;
+  options.listenerSetter.add(rootScope)('message_transcribed', (update) => {
+    if(!isTranscriptionUpdateFor(update, getMessage())) {
       return;
     }
 
-    // the text comes, grows or goes as its bubble makes room for it
-    changeBubble(options.getRow(), () => setState((prev) => reduceTranscribed(prev, {text, pending})));
+    change(() => {
+      if(isOfAnotherWay(update.source ? 'device' : 'cloud')) return;
+      ++answersShown;
+      setState((prev) => reduceTranscribed(prev, update));
+    });
   });
 
-  const onClick = () => {
-    if(state.status === 'transcribed') {
-      changeBubble(options.getRow(), () => setState('expanded', (expanded) => !expanded));
-      return;
-    }
-
-    if(state.status === 'loading') { // already asked — the answer is on its way
-      return;
-    }
-
-    const {message} = options.getRow();
-    if(message.pFlags.is_outgoing) {
-      return;
-    }
-
-    if(!rootScope.getPremium()) {
-      toastNew({
-        langPackKey: 'AudioAndVideoTranscription.PremiumAlert',
-        langPackArguments: [anchorCallback(() => {
-          hideToast();
-          hotReloadGuard.showPremiumPopup({feature: 'voice_to_text'});
-        })]
-      });
-      return;
-    }
-
-    setState('status', 'loading');
-    rootScope.managers.appMessagesManager.transcribeAudio(message).catch(noop);
+  // Drop a stored transcript lookup that misses because another tab can write the transcript without notifying this row.
+  let storedLookup: {message: Message.message, text: Promise<string>};
+  const getStoredText = (message: Message.message, managers: AppManagers) => {
+    if(storedLookup?.message === message) return storedLookup.text;
+    const lookup: typeof storedLookup = {
+      message,
+      text: import('@lib/dictation/messageTranscription')
+      .then(({getStoredLocalTranscription}) => getStoredLocalTranscription(message, managers))
+      .then((stored) => stored?.text, (err): string => {
+        console.error('a kept transcription could not be read', err);
+        return undefined;
+      })
+      .then((text) => {
+        if(!text && storedLookup === lookup) storedLookup = undefined;
+        return text;
+      })
+    };
+    storedLookup = lookup;
+    return lookup.text;
   };
+  const showStoredText = (text: string, status: TranscriptionStatus) => {
+    change(() => {
+      if(state.status !== status) return;
+      ++answersShown;
+      setState((prev) => ({...reduceTranscribed(prev, {text}), onDevice: true}));
+    });
+  };
+
+  const isWaiting = () => state.status === 'loading' || (state.status === 'transcribed' && state.pending);
+  const settleUnanswered = () => {
+    if(!options.middleware()) return;
+    // Check whether the row is still waiting in the bubble's queued callback, after any final update already queued there.
+    change(() => {
+      if(!options.middleware() || !isWaiting()) return;
+      setState(state.status === 'transcribed' && state.text ? {pending: false} : {status: 'idle', pending: false});
+    });
+  };
+
+  let isAsking = false;
+  const onClick = async() => {
+    // Keep the button enabled while checking the request so keyboard focus stays on it.
+    if(isAsking) return;
+    if(state.status === 'transcribed') {
+      if(!(state.error && canRetryTranscription(state.failure))) {
+        change(() => setState('expanded', (expanded) => !expanded));
+        return;
+      }
+
+      change(() => setState({error: false, failure: undefined, text: '', pending: true, expanded: true}));
+    }
+
+    if(state.status === 'loading') {
+      return;
+    }
+
+    const managers = bindManagersToSession(rootScope.managers);
+    const isPremium = rootScope.getPremium();
+    const answersBefore = answersShown;
+    if(state.status !== 'transcribed') setState('status', 'loading');
+    isAsking = true;
+    let message: Message.message, route: TranscriptionRoute, storedText: string;
+    let transcription: typeof import('@lib/dictation/messageTranscription');
+    try {
+      [message, transcription] = await Promise.all([whenSent(getMessage()), import('@lib/dictation/messageTranscription')]);
+      if(message) storedText = await getStoredText(message, managers);
+      if(message && !storedText) route = await resolveMessageTranscriptionRoute(isPremium, options.middleware);
+    } catch{} finally {
+      isAsking = false;
+    }
+
+    if(options.middleware() && storedText) {
+      showStoredText(storedText, state.status === 'transcribed' ? 'transcribed' : 'loading');
+      return;
+    }
+
+    if(!options.middleware() || !message || !route) {
+      change(() => answersShown === answersBefore && setState({status: 'idle', pending: false}));
+      return;
+    }
+
+    askedRoute = route;
+    if(route === 'device') {
+      transcription.transcribeMessageOnDevice(message, {managers, middleware: options.middleware}).catch(noop);
+      return;
+    }
+
+    if(!message.pFlags.is_scheduled) {
+      managers.appMessagesManager.transcribeAudio(message).catch(settleUnanswered);
+      return;
+    }
+
+    // a scheduled message's id may equal a history message's: only the final answer of its own request (its transcription id) settles it
+    managers.appMessagesManager.transcribeAudio(message, true).then(
+      (result) => ({text: result.text}),
+      (): {text: string} => undefined
+    ).then((update) => {
+      if(!update) return settleUnanswered();
+      if(!options.middleware()) return;
+      change(() => isWaiting() && setState((prev) => reduceTranscribed(prev, update)));
+    });
+  };
+
+  const showStored = async() => {
+    const message = getMessage();
+    if(message.pFlags.is_outgoing) return;
+    const text = await getStoredText(message, bindManagersToSession(rootScope.managers));
+    if(!text || state.status !== 'idle' || !options.middleware() || getMessage() !== message) return;
+    showStoredText(text, 'idle');
+  };
+
+  void showStored();
 
   return {
     state,
-    /** Evaluated inside the row's `Row`, and owns the transcribed text mounted next to it. */
     button: (): JSX.Element => (
       <TranscribeButton state={state} row={options.getRow} onClick={onClick} />
     )

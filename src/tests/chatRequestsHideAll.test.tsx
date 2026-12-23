@@ -24,7 +24,6 @@ vi.mock('@components/sidebarRight/tabs/participantsSelector', () => ({
 vi.mock('@components/sidebarRight/tabs/chatInviteLinkShared', () => ({
   getImportersLoader: (options: any) => {
     mocks.loaderOptions = options;
-    // * 3 is loaded, its row not drawn yet
     return mocks.loader = {importersMap: new Map([[1, {}], [3, {}]]), deleteImporter: vi.fn(), load: vi.fn(), reset: vi.fn()};
   }
 }));
@@ -42,13 +41,9 @@ vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@components/button', () => ({default: () => document.createElement('button')}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn()}}));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
-vi.mock('@lib/langPack', () => ({
+vi.mock('@lib/langPack', async() => ({
   default: {format: (key: string) => key},
-  i18n: (key: string) => {
-    const span = document.createElement('span');
-    span.textContent = key;
-    return span;
-  }
+  i18n: (await import('@/tests/helpers/domMocks')).textSpan
 }));
 
 let ChatRequests: typeof import('@components/sidebarRight/tabs/chatRequests')['default'];
@@ -108,7 +103,6 @@ test('answers the whole queue only when there is more than one request', () => {
   mocks.loaderOptions.onCount(2);
   expect(findRow('JoinRequestAcceptAll')).toBeDefined();
   expect(findRow('JoinRequestDismissAll')).toBeDefined();
-  // * the tab is not narrowed to one link, so the whole queue goes
   expect(mocks.loaderOptions.link).toBeUndefined();
 });
 
@@ -122,10 +116,8 @@ test('accepts all after a confirmation, then empties the list', async() => {
     descriptionLangKey: 'JoinRequestAcceptAllDescription'
   }));
   await vi.waitFor(() => expect(mocks.loader.reset).toHaveBeenCalledOnce());
-  // * the row still being drawn goes too
   expect(mocks.selector.deletePeerId.mock.calls.map(([peerId]: [PeerId]) => peerId).sort()).toEqual([...REQUESTERS, 3]);
   expect(findRow('JoinRequestAcceptAll')).toBeUndefined();
-  // * then the queue is read anew from its start, after the loader has forgotten the old one
   expect(mocks.selector.reload).toHaveBeenCalledOnce();
   expect(mocks.loader.reset.mock.invocationCallOrder[0]).toBeLessThan(mocks.selector.reload.mock.invocationCallOrder[0]);
 });
@@ -172,7 +164,6 @@ test('the loader drops a page asked for before the whole queue was answered, and
   const importer = (userId: number) => ({_: 'chatInviteImporter', user_id: userId, date: userId});
   const middleware = () => true;
 
-  // * on its way while every request is answered
   const stale = loader.load('', middleware);
   loader.reset();
   pages[0]({count: 2, importers: [importer(1), importer(2)]});
@@ -180,14 +171,12 @@ test('the loader drops a page asked for before the whole queue was answered, and
   expect(onCount).not.toHaveBeenCalled();
   expect(loader.importersMap.size).toBe(0);
 
-  // * asked for anew, from the start
   const fresh = loader.load('', middleware);
   expect(getChatInviteImporters).toHaveBeenLastCalledWith(expect.objectContaining({offsetDate: undefined, offsetUserId: undefined}));
   pages[1]({count: 1, importers: [importer(3)]});
   expect((await fresh).result).toEqual([(3 as UserId).toPeerId(false)]);
   expect(onCount).toHaveBeenCalledExactlyOnceWith(1);
 
-  // * one answered while the next page is on its way: the page's rows hold, its count does not
   const next = loader.load('', middleware);
   loader.deleteImporter((3 as UserId).toPeerId(false));
   pages[2]({count: 2, importers: [importer(4)]});
@@ -205,7 +194,6 @@ test('a cancelled confirmation sends nothing; a refusal keeps the list', async()
   hideAllChatJoinRequests.mockRejectedValueOnce({type: 'CHAT_ADMIN_REQUIRED'});
   findRow('JoinRequestDismissAll').click();
   await vi.waitFor(() => expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'}));
-  // * once: the cancelled one sent nothing
   expect(hideAllChatJoinRequests).toHaveBeenCalledExactlyOnceWith(CHAT_ID, false);
   expect(mocks.selector.deletePeerId).not.toHaveBeenCalled();
   expect(mocks.selector.reload).not.toHaveBeenCalled();

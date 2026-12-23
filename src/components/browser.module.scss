@@ -2,17 +2,21 @@
 @use "../scss/variables" as *;
 
 $transition: .2s var(--transition-standard-easing);
+$tab-icon-size: 1.6875rem;
+
+@property --browser-icon-cutout {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 
 .Browser {
   position: fixed;
   width: 480px;
   height: 688px;
   border-radius: $border-radius-big;
-  // top: 100px;
-  // left: calc(50vw - 240px);
   z-index: 4;
   backdrop-filter: var(--blur-off, blur(20px));
-  // background-color: rgba(var(--surface-color-rgb), .65);
   background-color: rgba(var(--body-background-color-rgb), .65);
   box-shadow: 0px 0px 16px 0px rgba(0, 0, 0, .15);
   overflow: hidden;
@@ -60,32 +64,6 @@ $transition: .2s var(--transition-standard-easing);
           #000 calc(100% - 30px),
           transparent
         );
-
-        // &:not(:global(.scrolled-end)) {
-        //   -webkit-mask-image: linear-gradient(
-        //     to left,
-        //     transparent,
-        //     #000 30px
-        //   );
-        // }
-
-        // &:not(:global(.scrolled-start)) {
-        //   -webkit-mask-image: linear-gradient(
-        //     to right,
-        //     transparent,
-        //     #000 30px
-        //   );
-        // }
-
-        // &:not(:global(.scrolled-start)):not(:global(.scrolled-end)) {
-        //   -webkit-mask-image: linear-gradient(
-        //     to right,
-        //     transparent,
-        //     #000 .5rem,
-        //     #000 calc(100% - 30px),
-        //     transparent
-        //   );
-        // }
       }
     }
 
@@ -95,11 +73,6 @@ $transition: .2s var(--transition-standard-easing);
       position: relative;
       overflow: hidden;
       transform: translateX(0);
-      // -webkit-mask-image: linear-gradient(
-      //   to left,
-      //   transparent,
-      //   #000 1.875rem
-      // );
       -webkit-mask-image: linear-gradient(calc(90deg * var(--reflect)), #000 1.875rem, #000 calc(100% - 30px), transparent);
       &.first {
         -webkit-mask-image: linear-gradient(calc(90deg * var(--reflect)), #000 2.875rem, #000 calc(100% - 30px), transparent);
@@ -122,6 +95,17 @@ $transition: .2s var(--transition-standard-easing);
         @include animation-level-global(2) {
           transition: width $transition;
         }
+
+        &Box {
+          display: inline-block;
+          vertical-align: top;
+          overflow: hidden;
+          text-align: start;
+
+          &.cut {
+            -webkit-mask-image: linear-gradient(calc(90deg * var(--reflect)), #000 calc(100% - 1.875rem), transparent);
+          }
+        }
       }
 
       &Icon {
@@ -133,14 +117,31 @@ $transition: .2s var(--transition-standard-easing);
 
         &Inner {
           border: 1.5px solid transparent;
-          width: 1.6875rem;
-          height: 1.6875rem;
+          width: $tab-icon-size;
+          height: $tab-icon-size;
           border-radius: 50%;
 
-          @include animation-level-global(1) {
-            transition: border-color $transition;
+          @include animation-level-transition(--browser-icon-cutout $transition, $global: true);
+
+          &.hasDisc {
+            flex: none;
+            background-clip: padding-box;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.125rem;
+            color: #fff;
+
+            // The darker end of the gradient keeps white glyphs above 3:1 contrast.
+            :global(.high-contrast) & {
+              background: var(--color-bottom) padding-box;
+            }
           }
         }
+      }
+
+      &:not(.first) &IconInner {
+        @include stacked-cut(calc(50% - var(--collapsed-icon-step) * var(--reflect)), var(--browser-icon-cutout));
       }
 
       &More {
@@ -209,8 +210,12 @@ $transition: .2s var(--transition-standard-easing);
         }
       }
 
-      // Tab reaches the tab's close button as well: show it while it holds the focus
       &:focus-within .BrowserHeaderTabHover {
+        opacity: 1;
+        pointer-events: all;
+      }
+
+      :global(html.is-touch) &.active .BrowserHeaderTabMore {
         opacity: 1;
         pointer-events: all;
       }
@@ -319,17 +324,13 @@ $transition: .2s var(--transition-standard-easing);
     height: 3rem !important;
   }
 
-  // &.collapsed &HeaderTabs {
-  //   transform: translateX(-1.25rem);
-  // }
-
   &.collapsed &HeaderSelector,
   &.collapsed &HeaderNewButton {
     opacity: 0;
   }
 
   &.collapsed &HeaderTabIconInner {
-    border-color: var(--secondary-color);
+    --browser-icon-cutout: calc(#{$tab-icon-size} / 2);
   }
 
   &.collapsed &HeaderCollapsedTitle {
@@ -402,40 +403,5 @@ $transition: .2s var(--transition-standard-easing);
         width: calc(100% - 3rem);
       }
     }
-  }
-}
-
-.ScaleMenu {
-  // --padding-right: var(--padding-left);
-  display: flex;
-  text-align: center;
-  padding: 0;
-  background: none !important;
-  cursor: default;
-
-  &Smaller,
-  &Bigger {
-    flex: 0 0 auto;
-    width: 35%;
-    height: 100%;
-    cursor: pointer;
-    border-radius: inherit;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  &Smaller {
-    font-size: 87.5%;
-  }
-
-  &Bigger {
-    font-size: 112.5%;
-  }
-
-  &Scale {
-    width: 30%;
-    flex: 0 0 auto;
-    color: var(--secondary-text-color);
   }
 }

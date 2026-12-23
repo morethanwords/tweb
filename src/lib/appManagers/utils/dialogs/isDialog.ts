@@ -17,3 +17,8 @@ export function isMonoforumDialog(dialog: AnyDialog | MonoforumDialog): dialog i
 export function isDialog(dialog: AnyDialog | MonoforumDialog): dialog is Dialog {
   return dialog?._ === 'dialog';
 }
+
+// The forum list passes CAN_HIDE_TOPIC as skipMigrated. Hidden topics stay visible where hiding is unavailable.
+export function isTopicSkipped(topic: ForumTopic, skipMigrated: boolean) {
+  return !!(skipMigrated && topic.pFlags.hidden);
+}

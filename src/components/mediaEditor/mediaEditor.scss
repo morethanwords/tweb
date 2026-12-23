@@ -258,7 +258,6 @@
       width: 100%;
     }
 
-    // * towards the tab's side: the tabs run the other way in RTL
     &--go-left {
       transform: translateX(calc(-100% * var(--reflect)));
     }
@@ -315,7 +314,6 @@
       width: 20px;
       height: 20px;
       top: 50%;
-      // * a value slider: its minimum at the start of the line, as the native input under it in RTL
       inset-inline-start: calc((100% - 20px) * var(--normalized) + 10px);
 
       border-radius: 50%;
@@ -669,7 +667,6 @@
         transition: .1s;
       }
 
-      // * the tool points at its name, which is on the other side in RTL
       :root.is-rtl & {
         transform: scaleX(-1);
       }
@@ -1363,7 +1360,6 @@
 
     --color: 230, 230, 230;
 
-    // background-color: rgba(var(--color), .45);
     background-color: white;
 
     box-shadow: 0 0 4px rgba(0, 0, 0, .25);

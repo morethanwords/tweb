@@ -14,7 +14,7 @@ import {getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 export type AnimationItemGroup = '' | 'none' | 'chat' | 'lock' |
   'STICKERS-POPUP' | 'emoticons-dropdown' | 'STICKERS-SEARCH' | 'GIFS-SEARCH' |
   `CHAT-MENU-REACTIONS-${number}` | 'INLINE-HELPER' | 'GENERAL-SETTINGS' | 'MEDIA-PEEK' | 'EMOJI' |
-  'EMOJI-STATUS' | `chat-${number}` | 'PREMIUM-PROMO' | 'NEW-MEDIA' | 'BLUFF-SPOILER' | 'CHAT-TIPS';
+  'EMOJI-STATUS' | `chat-${number}` | 'PREMIUM-PROMO' | 'NEW-MEDIA' | 'BLUFF-SPOILER' | 'CHAT-TIPS' | 'NEWS';
 export interface AnimationItem {
   el: HTMLElement,
   group: AnimationItemGroup,
@@ -23,8 +23,7 @@ export interface AnimationItem {
   controlled?: boolean | Middleware,
   type: AnimationItemType,
   locked?: boolean,
-  // Out-of-DOM reclaim state (see checkAnimation): an item registered before its element is
-  // inserted must not be reclaimed on the observer's first "not intersecting" report.
+  // an item registered before its element is inserted must not be reclaimed on the observer's first "not intersecting" report
   wasInDOM?: boolean,
   neverShownExpired?: boolean,
   staleTimer?: ReturnType<typeof setTimeout>
@@ -42,10 +41,8 @@ export interface AnimationItemWrapper {
   loop: boolean | number;
   _loop?: boolean | number;
   onPlaybackParamsMutated?: () => void;
-  // onVisibilityChange?: (visible: boolean) => boolean;
 };
 
-/** An animation that runs itself, told by the intersector when to play and when to stand */
 export class AnimationItemNested implements AnimationItemWrapper {
   public autoplay = true;
   public loop = true;
@@ -81,8 +78,6 @@ export class AnimationItemNested implements AnimationItemWrapper {
   }
 }
 
-// How long an animation whose element has never been inserted is kept before the out-of-DOM reclaim
-// takes it anyway - bounds the leak for a subtree that is built and then dropped without ever showing.
 const NEVER_SHOWN_RECLAIM_TIMEOUT = 60000;
 
 export class AnimationIntersector {
@@ -92,13 +87,8 @@ export class AnimationIntersector {
 
   private overrideIdleGroups: Set<string>;
   private byGroups: {[group in AnimationItemGroup]?: AnimationItem[]};
-  // * subtrees out of sight while still in the viewport (see holdUnder)
-  /** The roots nothing under plays (holdUnder), with how many holds each has. */
   private heldUnder: Map<Node, number>;
   private byPlayer: Map<AnimationItem['animation'], AnimationItem>;
-  // Element → its AnimationItems, kept in lockstep with byGroups/byPlayer (see add/removeAnimation).
-  // The IntersectionObserver callback (onObserve) and getAnimations() resolve target → item via this
-  // O(1) lookup instead of an O(groups × items) nested scan on every scroll callback.
   private byElement: Map<HTMLElement, AnimationItem[]>;
   private lockedGroups: {[group in AnimationItemGroup]?: true};
   private onlyOnePlayableGroup: AnimationItemGroup;
@@ -108,8 +98,6 @@ export class AnimationIntersector {
 
   constructor() {
     this.onObserve = (entries) => {
-      // if(rootScope.idle.isIDLE) return;
-
       for(const entry of entries) {
         const target = entry.target;
 
@@ -118,11 +106,7 @@ export class AnimationIntersector {
           continue;
         }
 
-        // Every item on this element, not just the first one: several players can share a single
-        // observed container (the login monkey puts its idle and its tracking player into one
-        // `.media-sticker-wrapper`), and acting only on the first left the others never played,
-        // never paused and never reclaimed. Reverse order because checkAnimation can reclaim an
-        // item and splice it out of this very array.
+        // Every item on this element, not just the first: several players can share one observed container (the login monkey). Reverse order: checkAnimation can splice an item out of this array
         forEachReverse(items, (animation) => {
           if(this.intersectionLockedGroups[animation.group]) {
             return;
@@ -131,11 +115,6 @@ export class AnimationIntersector {
           if(entry.isIntersecting) {
             this.visible.add(animation);
             this.checkAnimation(animation, false);
-
-            /* if(animation instanceof HTMLVideoElement && animation.dataset.src) {
-              animation.src = animation.dataset.src;
-              animation.load();
-            } */
           } else {
             this.visible.delete(animation);
             this.checkAnimation(animation, true);
@@ -144,15 +123,9 @@ export class AnimationIntersector {
             if(
               animation.type === 'lottie' &&
               (_animation as LottiePlayer).paused
-              /*  && animation.cachingDelta === 2 */
             ) {
-              // console.warn('will clear cache', player);
               (_animation as LottiePlayer).clearCacheWhenSafe();
-            }/*  else if(animation instanceof HTMLVideoElement && animation.src) {
-              animation.dataset.src = animation.src;
-              animation.src = '';
-              animation.load();
-            } */
+            }
           }
         });
       }
@@ -173,12 +146,8 @@ export class AnimationIntersector {
     this.videosLocked = false;
     this.heldUnder = new Map();
 
-    // An IntersectionObserver's implicit root is the viewport of the realm that constructed it. When
-    // the client pops into a Document PiP window the whole app DOM (incl. every observed sticker / gif
-    // / media-spoiler canvas) moves there, so a main-realm observer reports them all as off-screen and
-    // pauses them — most visibly, media spoilers (worker-rendered) freeze blank because they never get
-    // a `play`. Rebuild the observer against the active window and re-observe everything on every
-    // pop-in/out. When the app window never changes (no PiP) this never fires.
+    // An IntersectionObserver's implicit root is the viewport of the realm that made it: in a Document PiP window a main-realm observer
+    // reports everything off-screen and pauses it, so it is rebuilt against the active window on every pop-in/out
     onAppWindowChange(() => {
       this.observer.disconnect();
       this.createObserver();
@@ -195,7 +164,6 @@ export class AnimationIntersector {
   }
 
   private createObserver() {
-    // Active window's constructor → its viewport is the observer's implicit root (see onAppWindowChange).
     const IO = (getAppWindow() as Window & typeof globalThis).IntersectionObserver;
     this.observer = new IO(this.onObserve);
   }
@@ -212,19 +180,12 @@ export class AnimationIntersector {
     }
   }
 
-  // Pause (or resume) every registered video whose observed element is inside
-  // `element`, and lock/unlock it so the IntersectionObserver can't flip the
-  // state back while it's meant to stay paused. The right sidebar is hidden with
-  // a transform — the column stays mounted and the observer keeps reporting its
-  // contents as "visible" (it only re-reads on the initial observe, not on an
-  // ancestor transform), so off-screen detection alone never stops avatar videos
-  // animating inside the closed panel. Driven by 'right_sidebar_toggle'.
+  // The right sidebar is hidden with a transform, so the observer keeps reporting its contents as visible and avatar videos would keep
+  // animating in the closed panel: pause them and lock them against the observer. Driven by 'right_sidebar_toggle'
   public toggleVideosUnder(element: HTMLElement, paused: boolean) {
     this.toggleAnimationsUnder(element, paused, 'video');
   }
 
-  // The same for every animation (or every one of a type) inside `element`: what is sent flies its message's
-  // own sticker, GIF or emoji held still on the frame it starts at, and lets it go on once it is in its place.
   public toggleAnimationsUnder(element: HTMLElement, paused: boolean, type?: AnimationItemType) {
     if(!element) {
       return;
@@ -251,7 +212,7 @@ export class AnimationIntersector {
 
   public getAnimations(element: HTMLElement) {
     const items = this.byElement.get(element);
-    // Copy to preserve the previous contract (a fresh array each call, safe for callers to keep).
+    // Callers may retain this array after the registry changes its own list.
     return items ? items.slice() : [];
   }
 
@@ -274,9 +235,7 @@ export class AnimationIntersector {
       indexOfAndSplice(elementItems, player);
     }
 
-    // One element can carry several items (the login monkey puts its idle and its tracking player
-    // into one wrapper) - keep observing it until the last of them is gone, or the survivors would
-    // stop getting callbacks entirely.
+    // one element can carry several items (the login monkey): keep observing it until the last is gone
     if(!elementItems?.length) {
       this.byElement.delete(el);
       this.observer.unobserve(el);
@@ -331,10 +290,7 @@ export class AnimationIntersector {
     }
 
     if(item.type === 'lottie') {
-      // The auth cards load their stickers during the bootstrap, before the settings store is filled -
-      // reading `.stickers.loop` off an empty store threw right here, and the throw travelled out of
-      // loadAnimationWorker, rejecting the caller's load promise (the login monkey lost its input
-      // wiring). Leave playback params alone until the settings are actually there.
+      // the auth cards load stickers during bootstrap, before the settings store is filled: reading `.stickers.loop` off an empty store threw
       const [appSettings] = useAppSettings();
       const stickers = appSettings?.stickers;
       if(stickers && !stickers.loop && animation.loop) {
@@ -360,14 +316,11 @@ export class AnimationIntersector {
     exceptGroup?: AnimationItemGroup,
     exceptUnder?: Node
   ) {
-    // if(rootScope.idle.isIDLE) return;
-
     if(group !== undefined && !this.byGroups[group]) {
-      // console.warn('no animation group:', group);
       return;
     }
 
-    const groups = group !== undefined /* && false */ ? [group] : Object.keys(this.byGroups) as AnimationItemGroup[];
+    const groups = group !== undefined ? [group] : Object.keys(this.byGroups) as AnimationItemGroup[];
 
     for(const group of groups) {
       if(group === exceptGroup) {
@@ -390,8 +343,6 @@ export class AnimationIntersector {
     }
   }
 
-  // * `exceptUnder`: what stands in it is left as it is - the content of a popup that pauses what is
-  // * under it
   public checkAnimations2(blurred?: boolean, exceptGroup?: AnimationItemGroup, exceptUnder?: Node) {
     this.checkAnimations(blurred, undefined, undefined, true, exceptGroup, exceptUnder);
   }
@@ -399,20 +350,10 @@ export class AnimationIntersector {
   public checkAnimation(player: AnimationItem, blurred?: boolean, destroy?: boolean) {
     const {el, animation, group, locked} = player;
 
-    // * Reclaim BEFORE honouring `locked`. That flag means "playback is under manual control right
-    // * now" - the hover-to-play logic locks whichever video it stops driving, and sound-capable
-    // * videos are added locked - and it used to bail out above this branch, so a locked item was
-    // * never reclaimed again. Its element left the DOM with its bubble and this registry kept the
-    // * whole subtree: 4 047 detached nodes hung off animationIntersector in a day-old tab. An
-    // * element that is out of the DOM has no playback left to control, and `controlled` still
-    // * protects the items an owner deliberately keeps for re-insertion.
-    // * An animation can be registered BEFORE its element is inserted: <Transition mode="outin"> (auth
-    // * cards) creates the incoming card and runs its onMount while the outgoing one is still leaving,
-    // * so the player loads into a detached subtree. The observer reports that element as "not
-    // * intersecting" right away, and reclaiming there destroyed the sticker before it was ever shown
-    // * (Safari lost that race - the code card came up with no monkey until a reload). Only reclaim an
-    // * element that has been in the DOM at least once; one that never made it there is reclaimed on
-    // * its own NEVER_SHOWN_RECLAIM_TIMEOUT deadline below, so a dropped subtree still can't pile up.
+    // Reclaim BEFORE honouring `locked`: a locked item whose element left the DOM was never reclaimed and the registry kept the whole subtree.
+    // An animation can be registered before its element is inserted (<Transition mode="outin">), where the observer's first report is
+    // "not intersecting": only an element that has been in the DOM once is reclaimed here; one that never was goes on its own
+    // NEVER_SHOWN_RECLAIM_TIMEOUT deadline. `controlled` protects items an owner keeps for re-insertion.
     const inDOM = isInDOM(el);
     if(inDOM) {
       player.wasInDOM = true;
@@ -420,8 +361,7 @@ export class AnimationIntersector {
 
     const canReclaim = player.wasInDOM || player.neverShownExpired;
     if(!inDOM && !canReclaim && player.staleTimer === undefined) {
-      // the observer reports a detached element once and then goes quiet, so the deadline needs its
-      // own timer - otherwise a subtree that is never inserted would sit here until the next sweep
+      // the observer reports a detached element once and then goes quiet, so the deadline needs its own timer
       player.staleTimer = setTimeout(() => {
         player.staleTimer = undefined;
         player.neverShownExpired = true;
@@ -452,7 +392,6 @@ export class AnimationIntersector {
       this.isHeld(el)
     ) {
       if(!animation.paused) {
-        // console.warn('pause animation:', animation);
         animation.pause();
       }
     } else if(
@@ -462,7 +401,6 @@ export class AnimationIntersector {
       (!this.onlyOnePlayableGroup || this.onlyOnePlayableGroup === group) &&
       (!idleController.isIdle || this.overrideIdleGroups.has(player.group))
     ) {
-      // console.warn('play animation:', animation);
       safePlay(animation);
     }
   }
@@ -480,13 +418,7 @@ export class AnimationIntersector {
     return false;
   }
 
-  /**
-   * Nothing under `root` plays until the returned release, whatever asks it to - the window coming back
-   * into focus, a popup closing: `root` stays in the viewport but out of sight (the app under an account's
-   * sign-in). What is elsewhere plays as before. Each hold is its own: a root held twice (a sandbox opened
-   * over the sign-in) plays again only once both are released, and a release counts once however often it
-   * is called.
-   */
+  /** Nothing under `root` plays until the returned release, whatever asks it to. Each hold is its own: a root held twice plays again only once both are released, and a release counts once */
   public holdUnder(root: Node) {
     const holds = this.heldUnder.get(root) ?? 0;
     this.heldUnder.set(root, holds + 1);
@@ -555,11 +487,7 @@ export class AnimationIntersector {
     this.refreshGroup(group);
   }
 
-  /**
-   * Whether what plays from the start in `group` (a widget) is to be paused as it is added: the window is idle, or the
-   * group is held as it is (its chat kept behind another) — the observer says nothing of either then, and pauses only
-   * what plays as they come about
-   */
+  /** Whether what plays from the start in `group` (a widget) is to be paused as it is added: the window is idle, or the group is held (the observer says nothing of either then) */
   public isGroupHeld(group: AnimationItemGroup) {
     return !!this.intersectionLockedGroups[group] || (idleController.isIdle && !this.overrideIdleGroups.has(group));
   }
@@ -595,9 +523,7 @@ export class AnimationIntersector {
         changed = true;
         animation.loop = loop;
 
-        // if(animation._autoplay && animation.autoplay !== animation._autoplay) {
         animation.autoplay = animation._autoplay;
-        // }
         animation.onPlaybackParamsMutated?.();
       }
     });
@@ -606,12 +532,7 @@ export class AnimationIntersector {
   }
 
   public toggleItemLock(animationItem: AnimationItem, lock: boolean) {
-    // const wasLocked = animationItem.locked;
     animationItem.locked = lock;
-
-    // if(!!wasLocked !== lock) {
-    //   this.checkAnimation(animationItem);
-    // }
   }
 }
 

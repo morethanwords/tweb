@@ -1,0 +1,81 @@
+import {popupElement} from '@/tests/mocks/popupElement';
+import '@helpers/peerIdPolyfill';
+import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
+import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {ChatType} from '@components/chat/chatType';
+import {makePreparedInlineMessage} from '@components/popupSandbox/fixtures';
+import rootScope from '@lib/rootScope';
+
+const CHOSEN = -100 as PeerId;
+const OTHER = -200 as PeerId;
+const CHANNEL = -300 as PeerId;
+
+const mocks = vi.hoisted(() => ({
+  sent: [] as Array<[PeerId, any]>
+}));
+
+vi.mock('@components/chat/bubbles/bubbleLayout', () => ({BubbleLayout: (): any => null}));
+vi.mock('@components/chat/bubbles/fakeBubbles', () => ({FakeBubbles: (): any => null}));
+vi.mock('@components/peerTitleTsx', () => ({PeerTitleTsx: (): any => null}));
+vi.mock('@helpers/solid/i18n', () => ({I18nTsx: (): any => null}));
+vi.mock('@components/popups/pickUser', () => ({showPickUser2Popup: async() => CHOSEN}));
+vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: (managers: any) => managers}));
+
+let showWebAppPreparedMessagePopup: typeof import('@components/popups/webAppPreparedMessage')['default'];
+
+beforeAll(async() => {
+  stubComponentGlobals();
+  ({default: showWebAppPreparedMessagePopup} = await import('@components/popups/webAppPreparedMessage'));
+}, 120_000); // * the popup's module graph, the first time it is transformed
+
+beforeEach(() => {
+  mocks.sent.length = 0;
+  rootScope.managers = {
+    appInlineBotsManager: {
+      sendInlineResult: async(peerId: PeerId, _botId: BotId, _ids: string, options: any) => {
+        mocks.sent.push([peerId, options]);
+        return true;
+      }
+    }
+  } as any;
+});
+
+async function share(onScreen: PeerId) {
+  const chats = {
+    [CHOSEN]: {peerId: CHOSEN, type: ChatType.Chat, getMessageSendingParams: () => ({sendAsPeerId: CHANNEL})},
+    [OTHER]: {peerId: OTHER, type: ChatType.Chat, getMessageSendingParams: () => ({sendAsPeerId: 42, threadId: 77})}
+  };
+  let chat: any;
+  registerHotReloadGuard({appImManager: {
+    setInnerPeer: async() => {
+      chat = chats[onScreen];
+    },
+    get chat() {
+      return chat;
+    },
+    isSamePeer: (a: any, b: any) => a.peerId === b.peerId && a.type === b.type && !a.threadId
+  } as any});
+
+  showWebAppPreparedMessagePopup({
+    botId: 777 as BotId,
+    message: makePreparedInlineMessage(
+      {send_message: {_: 'botInlineMessageText', pFlags: {}, message: 'A shared message'}},
+      [{_: 'inlineQueryPeerTypeChat'}]
+    )
+  });
+
+  expect(await popupElement.footerButton.callback()).toBe(true);
+  expect(mocks.sent.map(([peerId]) => peerId)).toEqual([CHOSEN]);
+  return mocks.sent[0][1];
+}
+
+test('the picked chat\'s own sending parameters go with it', async() => {
+  const options = await share(CHOSEN);
+  expect(options.sendAsPeerId).toBe(CHANNEL);
+});
+
+test('another chat on screen once the picked one opened lends it nothing', async() => {
+  const options = await share(OTHER);
+  expect(options.sendAsPeerId).toBeUndefined();
+  expect(options.threadId).toBeUndefined();
+});

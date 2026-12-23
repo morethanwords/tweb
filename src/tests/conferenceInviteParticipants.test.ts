@@ -1,13 +1,3 @@
-/*
- * Batch conference invites and how their verdicts are reported.
- *
- * The server answers one invite at a time and its refusals are not all
- * errors — "already in the call", "privacy settings", "was banned" each mean
- * something different to the person who pressed Call. These tests pin the
- * classification (tdesktop's `GroupCall::inviteToConference`) and the single
- * batch toast built from it (`ComposeInviteResultToast`).
- */
-
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -59,8 +49,6 @@ describe('conference invite outcomes', () => {
     expect(classifyConferenceInviteError({type: 'USER_ALREADY_PARTICIPANT'})).toBe('alreadyIn');
     expect(classifyConferenceInviteError({type: 'USER_WAS_KICKED'})).toBe('kicked');
     expect(classifyConferenceInviteError({type: 'FLOOD_WAIT_20'})).toBe('failed');
-    // A rejoin is owned by the call's own pollers, so a forbidden call is
-    // reported rather than silently retried.
     expect(classifyConferenceInviteError({type: 'GROUPCALL_FORBIDDEN'})).toBe('failed');
     expect(classifyConferenceInviteError(new Error('offline'))).toBe('failed');
     expect(classifyConferenceInviteError(undefined)).toBe('failed');

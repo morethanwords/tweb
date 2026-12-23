@@ -6,6 +6,7 @@ import rootScope from '@lib/rootScope';
 import ListenerSetter from '@helpers/listenerSetter';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
+import {createAppWindowFrameScheduler} from '@helpers/appWindow';
 import liteMode from '@helpers/liteMode';
 import I18n from '@lib/langPack';
 import GroupCallVideoTile, {GROUP_CALL_MOVE_DURATION, GROUP_CALL_MOVE_EASING, GroupCallVideoTileType} from '@components/groupCall/videoTile';
@@ -29,40 +30,20 @@ const MAX_CROP_LIST = 0.45;
 const MAX_CROP_STAGE = 0.2;
 
 export type GroupCallVideoGridMode = {
-  /** The wide panel: tiles on the stage, the participants in a column beside it. */
   wide: boolean,
-  /** Only wide: the column is out and covers this much of the stage's inline-end edge. */
   columnWidth: number
 };
 
-/**
- * The layout works left to right (videoLayout.ts); a right-to-left interface reads the tiles from
- * the right, and its column covers the stage's left edge — the same rects, mirrored in their host.
- */
+/** The layout works left to right; a right-to-left interface mirrors the same rects in their host. */
 const mirrorRects = (rects: GroupCallTileRect[], hostWidth: number) => {
   return rects.map((rect) => ({...rect, x: hostWidth - rect.x - rect.width}));
 };
 
-/**
- * Every camera and screencast of the call, each one tile, wherever the panel's shape puts it:
- * - narrow: above the participants list, the pinned one first and large;
- * - wide: all of them on the stage, or the pinned one alone there and the rest above the
- *   participants in the column.
- *
- * A tile is the same element wherever it goes, so a change of place — a pin, the column sliding
- * in or out, someone turning their camera on — moves it there with a transform instead of
- * rebuilding it, and its video never stops.
- */
 export default class GroupCallVideoGrid {
   public readonly stage: HTMLElement;
   public readonly list: HTMLElement;
-  /**
-   * Over the stage and the column both: a tile changing between them crosses here. The column
-   * clips what it holds and sits over the stage, so a tile that changed hosts at once vanished
-   * from the stage, or slid in under the column.
-   */
+  /** Over the stage and the column: the column clips and sits over the stage, so a tile that changed hosts at once vanished from the stage or slid in under the column. */
   public readonly flight: HTMLElement;
-  // where each tile crossing over `flight` lands once its move ends
   private readonly landings = new Map<GroupCallVideoTile, {
     animation: Animation,
     host: HTMLElement,
@@ -77,8 +58,8 @@ export default class GroupCallVideoGrid {
   private stageSize = {width: 0, height: 0};
   private listWidth = 0;
   private listHeightAnimation: Animation;
-  private layoutFrame: number;
-  private animateNextLayout = false;
+  // * a frame of the window the app is in: the tab's own never fires while it is hidden behind a Document PiP
+  private readonly scheduleLayout = createAppWindowFrameScheduler((animate) => this.layout(animate));
   private destroyed = false;
 
   constructor(private readonly options: {
@@ -109,7 +90,6 @@ export default class GroupCallVideoGrid {
         }
       });
 
-      // follows a drag of the panel's edge frame by frame, so nothing animates
       if(changed) {
         this.layout(false);
       }
@@ -128,7 +108,6 @@ export default class GroupCallVideoGrid {
     listenerSetter.add(instance)('speaking', ({peerId, speaking}) => {
       this.peerTiles.get(peerId)?.forEach((tile) => tile.setSpeaking(speaking));
     });
-    // the outline needs the levels sampled for as long as the tiles are up
     listenerSetter.addCleanup(instance.watchSpeaking());
 
     const onClick = (e: Event) => {
@@ -162,7 +141,6 @@ export default class GroupCallVideoGrid {
     }
 
     participants.forEach((participant) => this.updateParticipant(participant, false));
-    // the first layout is not a change of anything, so it is not animated either
     this.layout(false);
   }
 
@@ -170,7 +148,6 @@ export default class GroupCallVideoGrid {
     return this.tiles.size;
   }
 
-  /** The pinned tile, if the pinned video has one — a pin can outlive its video for a moment. */
   public get pinnedTile() {
     return this.tiles.get(this.options.instance.pinnedSource);
   }
@@ -184,13 +161,11 @@ export default class GroupCallVideoGrid {
       return;
     }
 
-    // switching between narrow and wide reshapes the whole panel at once: no tile flies across it
     const animateChange = animate && this.mode.wide === mode.wide;
     this.mode = mode;
     this.layout(animateChange);
   }
 
-  /** Lays the tiles out again where no host changed its size: the interface switched direction. */
   public relayout() {
     this.scheduleLayout(false);
   }
@@ -219,7 +194,7 @@ export default class GroupCallVideoGrid {
 
       const result = instance.getVideoElementFromParticipantByType(participant, type);
       if(!result) {
-        // its track has not arrived yet; hydrating it dispatches this participant again
+        // The participant update can arrive before its track. Track hydration dispatches the participant again.
         return;
       }
 
@@ -229,13 +204,12 @@ export default class GroupCallVideoGrid {
         type,
         participant,
         result.video,
-        (animate) => this.scheduleLayout(animate),
+        this.scheduleLayout,
         original?.videoWidth ? {width: original.videoWidth, height: original.videoHeight} : undefined,
         instance.accountNumber
       );
       created.setSpeaking(instance.isSpeaking(peerId));
-      // The SFU can hand a source to a newcomer before the row saying its last owner left: that
-      // owner's tile goes now, or it would stay on screen with nothing laying it out.
+      // the SFU can hand a source to a newcomer before the row saying its last owner left: that owner's tile goes now
       const previous = this.tiles.get(created.source);
       if(previous) {
         const previousTiles = this.peerTiles.get(previous.peerId);
@@ -269,24 +243,6 @@ export default class GroupCallVideoGrid {
     this.landings.delete(tile);
   }
 
-  private scheduleLayout(animate: boolean) {
-    this.animateNextLayout ||= animate;
-    if(this.layoutFrame !== undefined || this.destroyed) {
-      return;
-    }
-
-    this.layoutFrame = requestAnimationFrame(() => {
-      this.layoutFrame = undefined;
-      const animate = this.animateNextLayout;
-      this.animateNextLayout = false;
-      this.layout(animate);
-    });
-  }
-
-  /**
-   * In order: screencasts, then cameras, each as they arrived; in the narrow list an odd one out
-   * gets a row of its own on top, which suits a landscape video best.
-   */
   private getOrderedTiles() {
     const tiles = [...this.tiles.values()];
     return [
@@ -312,10 +268,7 @@ export default class GroupCallVideoGrid {
     if(mode.wide) {
       const onStage = pinned ? [pinned] : ordered;
       const stageWidth = Math.max(0, this.stageSize.width - mode.columnWidth);
-      // mirrored over the whole stage: the part the column leaves is on the right in RTL
       const stageRects = inDirection(layoutStage(onStage.map((tile) => tile.size), stageWidth, this.stageSize.height), this.stageSize.width);
-      // alone on the stage — pinned or the only video — it is shown whole, as the large tile of a
-      // narrow panel is, so pinning the only video changes nothing
       const maxCrop = onStage.length === 1 ? 0 : MAX_CROP_STAGE;
       onStage.forEach((tile, index) => {
         placements.push({tile, host: this.stage, rect: stageRects[index], maxCrop});
@@ -351,14 +304,12 @@ export default class GroupCallVideoGrid {
       }
 
       tile.setPinned(tile === pinned);
-      // a tile in flight counts as already where it is landing
       const landing = this.landings.get(tile);
       const placed = landing ?? {host: tile.host, rect: tile.rect, maxCrop: tile.maxCrop};
       const unchanged = placed.host === host && placed.maxCrop === maxCrop && isSameRect(placed.rect, rect) && !tile.isReshaped;
       return !unchanged && {tile, host, rect, maxCrop};
     }).filter(Boolean);
 
-    // * tiles fly to their places, and the list grows with them, with full animations only
     const shouldAnimate = animate && liteMode.isAvailable('motion');
     // read every start before writing anything: measured mid-flight when a move interrupts another
     const starts = shouldAnimate ? moves.map(({tile}) => tile.measure()) : [];
@@ -382,8 +333,6 @@ export default class GroupCallVideoGrid {
         return;
       }
 
-      // Between the stage and the column a tile flies over both, from where it is on screen to
-      // where it is going, and only then lands in its host.
       const crossing = tile.host !== host;
       const via = crossing ? this.flight : host;
       const viaRect = hostRects.get(via);
@@ -418,14 +367,9 @@ export default class GroupCallVideoGrid {
     });
   }
 
-  /**
-   * The participants below the list make room for its tiles, or take it back, as the tiles move —
-   * from `from`, the height it has on screen now, when the change animates.
-   */
   private setListHeight(height: number, from?: number) {
     const {list} = this;
     const value = height + 'px';
-    // already there, or on its way
     if(list.style.height === value) {
       return;
     }
@@ -443,9 +387,7 @@ export default class GroupCallVideoGrid {
 
   public destroy() {
     this.destroyed = true;
-    if(this.layoutFrame !== undefined) {
-      cancelAnimationFrame(this.layoutFrame);
-    }
+    this.scheduleLayout.cancel();
 
     this.resizeObserver.disconnect();
     this.tiles.forEach((tile) => tile.destroy());

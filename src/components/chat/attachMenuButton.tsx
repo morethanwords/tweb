@@ -37,8 +37,6 @@ const AttachMenuButton = defineSolidElement({
       onCleanup(() => props.element.classList.remove(styles.disabled));
     });
 
-    // The keyboard layer cancels from the whole button, where Enter and Space land; without it only
-    // the loader under the pointer does, as before the layer.
     const [loadingContainer, setLoadingContainer] = createSignal<HTMLSpanElement>();
     createEffect(() => {
       if(Modes.a11y || !props.isLoading || !loadingContainer()) return;

@@ -11,11 +11,6 @@ import styles from '@components/chat/bubbles/chatWallPaper.module.scss';
 
 const THUMB_SIZE = 100;
 
-/**
- * A wallpaper set for a chat: its round thumbnail with the service text under it, and in a private
- * chat, for one the other side set, a way to see it — or to take one's own back when it was set for
- * both — as tdesktop's ThemeDocumentBox shows it.
- */
 export function ChatWallPaperBubble(props: {
   peerId: PeerId,
   wallPaper: WallPaper,
@@ -29,7 +24,6 @@ export function ChatWallPaperBubble(props: {
   }
 }) {
   const fullPeer = useFullPeer(props.peerId);
-  // * the other side's wallpaper for both is still the chat's, and stands over this side's own
   const isRemovable = () => {
     const userFull = fullPeer() as UserFull.userFull;
     return props.forBoth &&
@@ -41,7 +35,6 @@ export function ChatWallPaperBubble(props: {
   const {actions} = props;
   const onClick = actions && (() => props.isOut ? actions.onOwnClick() : isRemovable() ? actions.onRemove() : actions.onView());
 
-  // * drawn for the app's theme, and again when it turns to another — as tdesktop does
   const baseTheme = useBaseTheme();
 
   type Thumbnail = ReturnType<typeof themeController.AppBackgroundTab.addWallPaper>;
@@ -57,7 +50,6 @@ export function ChatWallPaperBubble(props: {
     const next = themeController.AppBackgroundTab.addWallPaper(props.wallPaper, undefined, base, {width: THUMB_SIZE, height: THUMB_SIZE});
     if(!next) return;
 
-    // * the one drawn before stays until this one is drawn over it
     let dropped = false;
     next.container.classList.toggle(styles.drawing, !!shown);
     thumb.append(next.container);
@@ -68,7 +60,6 @@ export function ChatWallPaperBubble(props: {
       shown = next;
     });
 
-    // * turned again before it was drawn
     onCleanup(() => {
       if(next === shown) return;
       dropped = true;

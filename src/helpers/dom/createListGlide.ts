@@ -1,23 +1,11 @@
 import liteMode from '@helpers/liteMode';
 
-/*
- * The rows of a list laid out in normal flow glide to where a DOM change put them (FLIP): the
- * ones a row was added or removed above, and a row moved to another place. That is how the chat
- * list's rows go to their new places (VerticalVirtualList tweens their `top`: 120 ms, `ease`), and
- * as there, an added row appears where it belongs and a removed one is gone at once.
- *
- * Positions are read on screen, so a row the scroll kept in place does not move, and a change
- * that comes mid-glide starts the row from where it is. Only what can be seen glides: rows that
- * stay out of the viewport just go to their places, and a list in a hidden tab or a hidden column
- * is not measured at all — a long list pays for the handful of rows on screen.
- */
+// FLIP glide of rows in normal flow. Positions are read on screen; only what can be seen glides, and a list in a hidden tab or column is not measured at all.
 
 export type ListGlideOptions = {
   duration?: number,
   easing?: string,
-  /** On a row while it glides — the chat list makes its moving rows opaque. */
   movingClassName?: string,
-  /** On a row carried further than its own height: it rides over the rows it passes. */
   liftedClassName?: string,
   /** What the list scrolls in: rows that neither start nor end nor pass inside it do not glide. */
   getViewport?: () => HTMLElement
@@ -38,12 +26,10 @@ export default function createListGlide(list: HTMLElement, options: ListGlideOpt
     const tops = before;
     before = undefined;
 
-    // where the rows really are, without what is left of their glides
     const stopped = [...glides.keys()];
     glides.forEach((animation) => animation.cancel());
     glides.clear();
 
-    // every read before any write
     const moves: Array<{element: HTMLElement, offset: number, lifted: boolean}> = [];
     if(list.isConnected) {
       const viewport = getViewport?.()?.getBoundingClientRect();
@@ -83,7 +69,6 @@ export default function createListGlide(list: HTMLElement, options: ListGlideOpt
   };
 
   return {
-    /** Runs `callback`, which changes the list's rows, and glides them from where they were. */
     mutate(callback: () => void) {
       if(!before &&
         !blocked &&
@@ -96,11 +81,20 @@ export default function createListGlide(list: HTMLElement, options: ListGlideOpt
           before.set(element, element.getBoundingClientRect().top);
         }
 
-        // after every change made in this task
         queueMicrotask(play);
       }
 
       callback();
+    },
+
+    /** Every glide under way taken to its end: the rows stand at their places (the list going to another window) */
+    finish() {
+      glides.forEach((animation) => animation.finish());
+    },
+
+    /** Whether a row glides now (or is about to, a change made in this task): its place is not where it is drawn */
+    isGliding() {
+      return !!before || glides.size > 0;
     },
 
     /** Changes made until the returned callback is called just happen, as the first fill of a list. */

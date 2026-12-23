@@ -8,7 +8,7 @@ import rootScope from '@lib/rootScope';
 import confirmationPopup from '@components/confirmationPopup';
 import Section from '@components/section';
 import UsernameRow from '@components/usernameRow';
-import {UsernameInputField} from '@components/usernameInputField';
+import type InputField from '@components/inputField';
 import {createSortableList} from '@helpers/solid/createSortableList';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
@@ -20,7 +20,7 @@ const cloneUsernames = (usernames: Username[] = []) => usernames.map((username) 
 export default function UsernamesSection(props: {
   peerId: PeerId,
   peer: Chat.channel | User.user,
-  usernameInputField: UsernameInputField
+  usernameInputField: Pick<InputField, 'input'>
 }) {
   const managers = bindManagersToSession(rootScope.managers);
   const channelId = props.peerId.isUser() ? undefined : props.peerId.toChatId();

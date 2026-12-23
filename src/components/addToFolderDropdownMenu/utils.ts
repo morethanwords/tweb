@@ -5,6 +5,7 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {CustomEmojiRendererElement} from '@lib/customEmoji/renderer';
 import {logger, LogTypes} from '@lib/logger';
 import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE} from '@appManagers/constants';
+import {sortFoldersByPlace} from '@appManagers/utils/dialogs/getFolderTabsOrder';
 import rootScope from '@lib/rootScope';
 import {MyDialogFilter} from '@lib/storages/filters';
 import wrapFolderTitle from '@components/wrappers/folderTitle';
@@ -18,12 +19,7 @@ export const log = logger('AddToFolderDropdownMenu', LogTypes.Debug);
 export async function fetchDialogFilters() {
   const filters = await rootScope.managers.filtersStorage.getDialogFilters();
 
-  return filters
-  .filter(filter => filter.id !== FOLDER_ID_ARCHIVE && filter.id !== FOLDER_ID_ALL)
-  .sort((a, b) => {
-    if(!a.id || !b.id) return 0;
-    return a?.localId - b?.localId;
-  });
+  return sortFoldersByPlace(filters.filter(filter => filter.id !== FOLDER_ID_ARCHIVE && filter.id !== FOLDER_ID_ALL));
 }
 
 const p = (p: PeerId) => Math.abs(p);
@@ -115,9 +111,8 @@ export function wrapFolderTitleInSpan(title: TextWithEntities.textWithEntities, 
   };
 }
 
-/** `rtl` - the title runs right to left, so a run of characters begins at its right end */
 export function highlightTextNodes(nodeGroups: HTMLElement[][], indicies: number[], rtl?: boolean) {
-  // * `styles.start` frames the left end of a run, `styles.end` the right one
+  // These CSS classes mark physical left and right edges, so glyph order reverses their use in an RTL title.
   const [firstCharClass, lastCharClass] = rtl ? [styles.end, styles.start] : [styles.start, styles.end];
   let acc = 0;
 

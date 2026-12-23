@@ -15,7 +15,8 @@ import Scrollable from '@components/scrollable';
 import SetTransition from '@components/singleTransition';
 import SortedDialogList, {
   CustomPinnedDialog,
-  CustomSortedDialog
+  CustomSortedDialog,
+  getDialogAutoDeletePeriod
 } from '@components/sortedDialogList';
 import {
   createCommunityDialogListElement
@@ -26,7 +27,7 @@ import noop from '@helpers/noop';
 import {Chat, Message} from '@layer';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {AppDialogsManager} from '@lib/appDialogsManager';
-import {DialogDom} from '@components/dialogElement';
+import {DialogDom, DialogElement} from '@components/dialogElement';
 import rootScope from '@lib/rootScope';
 import SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
 import {runWithHotReloadGuard} from '@lib/solidjs/runWithHotReloadGuard';
@@ -34,6 +35,8 @@ import useChatListUnreadOnly from '@stores/chatListUnreadOnly';
 import {useCommunityDialogs} from '@stores/communities';
 import {usePeers} from '@stores/peers';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import type {ReadingManagers} from '@lib/managers';
+import {SNAPSHOT_SKIP_CLASS} from '@lib/bootSnapshot/common';
 
 const [unreadOnly] = useChatListUnreadOnly();
 
@@ -57,8 +60,7 @@ type CommunityProjection = {
 
 // A hidden peer that only moves between folders shifts a real folder's count:
 // it leaves the count of the folder it came from and joins the one it went to.
-// Peers that appear or disappear from the projection are already accounted for
-// by the total-count offset, so they contribute nothing here.
+// The total-count offset already accounts for peers entering or leaving the projection.
 export function getCommunityProjectionFolderCountDelta(
   previousPeerFolderIds: ReadonlyMap<PeerId, number>,
   nextPeerFolderIds: ReadonlyMap<PeerId, number>,
@@ -85,6 +87,23 @@ export function getCommunityProjectionFolderCountDelta(
   return delta;
 }
 
+// * the stream each row's subtitle was last given by (a draft's pieces, or its end): an older one's end never
+// * lets the row into the snapshot while a newer stream shows
+const streamedRows = new WeakMap<DialogElement, object>();
+
+/**
+ * Resolves once the row's subtitle render under way is in - or a render that took its place is: a later render cuts an
+ * earlier one short (`setPromiseMiddleware`), so that one's end tells nothing of what the row shows
+ */
+async function whenSubtitleRendered(dom: DialogDom) {
+  for(;;) {
+    const render = dom.setLastMessagePromise;
+    if(!render || await render.then(() => true, () => false)) {
+      return;
+    }
+  }
+}
+
 export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   protected filterId: number;
   private archiveDialogState?: DisposableArchiveDialogState;
@@ -98,11 +117,8 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   private projectedPeerFolderIds = new Map<PeerId, number>();
   private filterPinnedPeerIds = new Set<PeerId>();
   private communityProjectionDestroyed = false;
-  // * while the list shows only unread chats: the folder's chats that have been unread since it was
-  // * built, from its counter (`folder_unread`). One read meanwhile stays until the list is built
-  // * again - kept here, not by the rows the list holds, which it drops far out of sight
+  // * kept here, not by the rows the list holds, which it drops far out of sight
   private keptPeerIds: Set<PeerId>;
-  // * which build of the list the set is of: every `clear` starts another
   private keptBuild = 0;
 
   constructor({filterId, ...args}: ConstructorArgs) {
@@ -148,35 +164,31 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       }
     });
 
-    this.listenerSetter.add(rootScope)('user_update', async(userId) => {
+    this.listenerSetter.add(rootScope)('user_update', (userId) => {
       if(!this.isActive) {
         return;
       }
 
+      const managers = bindManagersToSession(this.managers);
       const peerId = userId.toPeerId();
-      const dialogElement = this.getDialogElement(peerId);
-      if(!dialogElement) {
-        return;
-      }
+      // * also for a row a page on its way builds: it read the user before
+      this.changeRows('user', async(peerId, dialogElement) => {
+        if(
+          dialogElement.hasBotMainApp !== undefined &&
+          dialogElement.hasBotMainApp !== !!apiManagerProxy.getUser(userId)?.pFlags?.bot_has_main_app
+        ) {
+          this.paintUnreadFrom(managers.appMessagesManager.getDialogOnly(peerId), dialogElement);
+        }
 
-      // * the row offers its bot's main mini app only while the bot has one (setUnreadMessages)
-      if(
-        dialogElement.hasBotMainApp !== undefined &&
-        dialogElement.hasBotMainApp !== !!apiManagerProxy.getUser(userId)?.pFlags?.bot_has_main_app
-      ) {
-        this.managers.appMessagesManager.getDialogOnly(peerId).then((dialog) => {
-          if(dialog) this.appDialogsManager.setUnreadMessagesN({dialog, dialogElement});
-        });
-      }
-
-      const status = await this.managers.appUsersManager.getUserStatus(userId);
-      const online = status?._ === 'userStatusOnline';
-      this.setOnlineStatus(dialogElement.dom.avatarEl.node, online);
+        await this.refreshOnlineStatus(managers, userId, dialogElement.dom.avatarEl.node);
+      }, peerId);
     });
 
-    this.listenerSetter.add(rootScope)('chat_update', async(chatId) => {
+    this.listenerSetter.add(rootScope)('chat_update', (chatId) => {
       const peerId = chatId.toPeerId(true);
-      this.processDialogForCallStatus(peerId);
+      this.changeRows('call', (peerId, dialogElement) => {
+        this.processDialogForCallStatus(peerId, dialogElement.dom);
+      }, peerId);
     });
 
     this.listenerSetter.add(rootScope)('dialog_flush', ({dialog}) => {
@@ -187,11 +199,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       this.updateDialog(dialog);
     });
 
-    // Desktop repaints the chat-list row on every streamed revision
-    // (HistoryStreamedDrafts::update -> HistoryItem::invalidateChatListEntry), so the row
-    // previews the text as it arrives. A streamed draft never becomes the dialog's
-    // top_message here, so pass it explicitly; passing nothing falls back to the real last
-    // message, which is what the row must show again once the draft is gone.
+    // A streamed draft is never top_message: pass it explicitly; passing nothing shows the real last message, which the row needs once the draft is gone.
     const setStreamedMessagePreview = async(peerId: PeerId, message?: Message.message) => {
       if(!this.isActive) {
         return;
@@ -202,26 +210,42 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
         return;
       }
 
-      const dialogElement = this.getDialogElement(this.getDialogKey(dialog));
-      if(!dialogElement) {
-        return;
-      }
+      const key = this.getDialogKey(dialog);
+      // * a page asked for before does not put the real last message back over it: a row it paints or builds gets the
+      // * preview again after it
+      this.changeRows('streamed', (key, dialogElement) => {
+        this.markRowUpdated(key);
+        // * a draft's text is not a message: the next start's list has not got it (lib/bootSnapshot) - the row is left
+        // * out of it from the first piece until a subtitle without it is in, and only by the stream it was left out for
+        const stream = {};
+        streamedRows.set(dialogElement, stream);
+        if(message) {
+          dialogElement.container.classList.add(SNAPSHOT_SKIP_CLASS);
+        }
 
-      this.appDialogsManager.setLastMessageN({
-        dialog,
-        dialogElement,
-        lastMessage: message,
-        setUnread: true
-      });
+        this.appDialogsManager.setLastMessageN({
+          dialog,
+          dialogElement,
+          lastMessage: message,
+          setUnread: true
+        });
+
+        if(!message) whenSubtitleRendered(dialogElement.dom).then(() => {
+          if(streamedRows.get(dialogElement) !== stream) {
+            return;
+          }
+
+          streamedRows.delete(dialogElement);
+          dialogElement.container.classList.remove(SNAPSHOT_SKIP_CLASS);
+        });
+      }, key);
     };
 
     this.listenerSetter.add(rootScope)('streamed_message_update', ({draft, message}) => {
       setStreamedMessagePreview(draft.peerId, message);
     });
 
-    // 'remove' has nothing else behind it — without this the row would keep previewing a
-    // draft that has expired. 'finalize' is followed by the ordinary new-message pipeline,
-    // but refreshing here too costs nothing and closes the gap until it runs.
+    // 'remove' has nothing behind it: refresh here or the row keeps previewing an expired draft
     this.listenerSetter.add(rootScope)('streamed_message_remove', ({draft}) => {
       setStreamedMessagePreview(draft.peerId);
     });
@@ -258,7 +282,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       ) {
         this.sortedList.adjustTotalCount(-1);
       } else {
-        this.deleteDialogByKey(key);
+        this.dropDialog(key);
       }
       this.appDialogsManager.processContact(dialog.peerId);
     });
@@ -273,7 +297,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
 
     // * a chat that turns unread joins a list of unread ones, and one that is read stays in it until
     // * the list is built again - the chat just opened does not slip away from under the pointer.
-    // * The counter is updated after the dialog is, so the chat is added from here
+    // Read membership here because the folder's unread counter updates after the dialog event.
     this.listenerSetter.add(rootScope)('folder_unread', (folder) => {
       const kept = this.keptPeerIds;
       if(folder.id !== this.filterId || !kept) {
@@ -312,12 +336,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
         return;
       }
 
-      if(drop) {
-        this.deleteDialog(dialog);
-      } else {
-        this.updateDialog(dialog);
-      }
-
+      this.onDraftChange(dialog, drop);
       this.appDialogsManager.processContact(peerId);
     });
 
@@ -342,7 +361,10 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     });
 
     this.listenerSetter.add(rootScope)('auto_delete_period_update', ({peerId, period}) => {
-      this.getDialogElement(peerId)?.dom?.avatarEl?.setAutoDeletePeriod(period);
+      // * also for a row a page on its way builds from a copy of the dialog with the period of before
+      this.changeRows('autoDelete', (peerId, dialogElement) => {
+        dialogElement.dom?.avatarEl?.setAutoDeletePeriod(period || undefined);
+      }, peerId);
     });
   }
 
@@ -356,7 +378,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     return this.filterId !== FOLDER_ID_ARCHIVE && untrack(unreadOnly);
   }
 
-  // * the chats the list lets in while it shows only some of the folder's, for stepping between them
   public getShownPeerIds() {
     return this.isUnreadOnly ? [...this.keptPeerIds ?? []] : undefined;
   }
@@ -367,6 +388,19 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
 
   protected getFilterId() {
     return this.filterId;
+  }
+
+  public isUserOnline(managers: ReadingManagers, userId: UserId) {
+    return managers.appUsersManager.getUserStatus(userId).then((status) => status?._ === 'userStatusOnline');
+  }
+
+  public async refreshOnlineStatus(managers: ReadingManagers, userId: UserId, element: HTMLElement, stillShown?: () => boolean) {
+    const online = await this.isUserOnline(managers, userId).catch(() => false);
+    if(stillShown && !stillShown()) {
+      return;
+    }
+
+    this.setOnlineStatus(element, online);
   }
 
   public setOnlineStatus(element: HTMLElement, online: boolean) {
@@ -423,9 +457,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     // unread chats only: the order of the pins that are shown is not the order of all of them
     this.attachPinnedReorder(() => this.appDialogsManager.selection.isSelecting && !this.isUnreadOnly);
 
-    // list.classList.add('hide');
-    // scrollable.container.style.backgroundColor = '#' + (Math.random() * (16 ** 6 - 1) | 0).toString(16);
-
     return {scrollable, list: sortedDialogList.list};
   }
 
@@ -448,16 +479,16 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     return !this.isUnreadOnly || !!this.keptPeerIds?.has(dialog.peerId);
   }
 
-  protected async dialogsFetcher(offsetIndex: number, limit: number) {
+  protected async dialogsFetcher(managers: ReadingManagers, offsetIndex: number, limit: number, forceLocal?: boolean) {
     if(!this.isUnreadOnly) {
-      return super.dialogsFetcher(offsetIndex, limit);
+      return super.dialogsFetcher(managers, offsetIndex, limit, forceLocal);
     }
 
     // * a page that comes back to a list built again since tells nothing about it. And the set comes
     // * with the first page, not before: until then no update adds a row - one added while every
     // * dialog is still loading would cut the first page short
     const build = this.keptBuild;
-    const result = await this.managers.dialogsStorage.getUnreadDialogs({
+    const result = await managers.dialogsStorage.getUnreadDialogs({
       filterId: this.filterId,
       offsetIndex,
       limit,
@@ -488,7 +519,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       });
 
       await this.scheduleCommunityProjection();
-      this.placeholder?.detach(this.sortedList.itemsLength());
+      this.detachPlaceholder();
 
       return {
         ...result,
@@ -618,12 +649,12 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     }
 
     const isUnreadOnly = this.isUnreadOnly;
-    const hasCommunityRows = this.filterId === FOLDER_ID_ALL;
+    // * no row of a community before the list's first page is in: alone at the top of the empty list, it would be pushed
+    // * down by the page's rows a moment later - the projection is applied again once they are in (`loadDialogsInner`)
+    const hasCommunityRows = this.filterId === FOLDER_ID_ALL && this.loadedDialogsAtLeastOnce;
     const isInFolder = ({folderId, filterIndex}: CommunityProjection['dialogs'][0]) => {
       return REAL_FOLDERS.has(this.filterId) ? folderId === this.filterId : filterIndex !== undefined;
     };
-    // * among unread chats only, a community is shown while one of its chats in the folder has been
-    // * unread since the list was built, like a chat
     const rowCommunityIds = new Set(
       projection.filter((item) => {
         return !isUnreadOnly || item.dialogs.some((dialog) => isInFolder(dialog) && this.keptPeerIds?.has(dialog.peerId));
@@ -700,8 +731,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       }
     }
 
-    // * among unread chats only, the count is of the chats kept (`keptPeerIds`): a chat that was
-    // * never unread moving between folders shifts nothing in it
     const folderCountDelta = REAL_FOLDERS.has(this.filterId) && !isUnreadOnly ?
       getCommunityProjectionFolderCountDelta(
         this.projectedPeerFolderIds,
@@ -711,7 +740,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       0;
     this.projectedPeerIds = hiddenPeerIds;
     this.projectedPeerFolderIds = peerFolderIds;
-    // Community rows join the list, their hidden ordinary peers leave it.
     const communityRowsCount = hasCommunityRows ? rowCommunityIds.size : 0;
     let hiddenCount = hiddenPeerIds.size;
     if(isUnreadOnly) {
@@ -796,7 +824,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     });
   }
 
-  public updateDialog(dialog: Dialog) {
+  protected applyDialogUpdate(dialog: Dialog, seq: number) {
     const collapsedCommunityId = this.getCollapsedCommunityId(dialog.peerId);
     if(
       collapsedCommunityId &&
@@ -824,7 +852,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       return;
     }
 
-    return super.updateDialog(dialog);
+    return super.applyDialogUpdate(dialog, seq);
   }
 
   public setCallStatus(dom: DialogDom, visible: boolean) {
@@ -927,9 +955,14 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     return rootScope.managers.appMessagesManager.getDialogOnly(element.dataset.peerId.toPeerId());
   }
 
-  protected canUpdateDialog(dialog: Dialog): boolean {
-    if(dialog.migratedTo !== undefined || !this.testDialogForFilter(dialog)) return false;
-    return super.canUpdateDialog(dialog);
+  protected paintRowState(dialogElement: DialogElement, dialog: Dialog) {
+    if(this.sortedList.isMainList) {
+      dialogElement.dom?.avatarEl?.setAutoDeletePeriod(getDialogAutoDeletePeriod(dialog));
+    }
+  }
+
+  protected isDialogOfList(dialog: Dialog) {
+    return dialog.migratedTo === undefined && this.testDialogForFilter(dialog);
   }
 
   private async onHasArchiveDialogChanged(hasArchiveDialog: boolean) {
@@ -937,9 +970,22 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
 
     // * the archive is no chat of its own, and its unread ones are not this list's
     if(hasArchiveDialog && !this.isUnreadOnly) {
+      // * loaded beside the list's first page, it goes in with that page (`onFirstPageCommitted`): alone over the
+      // * empty list it would stand where the page's chats come a moment later
+      if(!this.pageFetched) {
+        return;
+      }
+
       await this.sortedList.ensurePinned(this.customPinnedDialog);
     } else {
       this.sortedList.removePinned(this.customPinnedDialog);
+    }
+  }
+
+  protected onFirstPageCommitted() {
+    const archiveDialogState = this.archiveDialogState;
+    if(archiveDialogState?.state.isReady() && archiveDialogState.hasArchiveDialog()) {
+      this.onHasArchiveDialogChanged(true);
     }
   }
 

@@ -1,5 +1,3 @@
-// A message's time over its media's bottom corner (a photo's, a widget's with no caption below it): where it stands,
-// and the backing it is drawn on
 @mixin floating-time {
   position: absolute;
   bottom: .1875rem;

@@ -36,20 +36,8 @@ type Selection = ReturnType<ChatInputEditor['captureSelection']>;
 export type RichMessageInputOptions = Pick<EditorToolbarOptions, 'canInsertMap' | 'getPremiumRequired' | 'subscribeCapabilities'> & {
   field?: InputFieldOptions,
   expandable?: boolean,
-  /**
-   * Whether rich text may be written now; checked again on every `subscribeCapabilities` update.
-   * Where not, the field is a plain message's, as a caption is: no expanded editor, and what only a
-   * rich message carries is written out as text (`richMessageToPlainMessage`).
-   */
   canWriteRich?: () => Promise<boolean>,
-  /**
-   * Whether a rich message goes out as it is — not only for Premium; checked again on every
-   * `subscribeCapabilities` update. Where not, the COLLAPSED field is a plain one too: no list from
-   * a typed `1. `, no formatting a plain message cannot carry. The expanded editor stays the place to
-   * write a rich message, and a field already holding one keeps it.
-   */
   canSendRich?: () => Promise<boolean>,
-  /** Optional outer element whose height participates in the application's layout. */
   layoutElement?: HTMLElement,
   tabIndex?: number,
   captureContext?: () => () => boolean,
@@ -60,7 +48,6 @@ export type RichMessageInputOptions = Pick<EditorToolbarOptions, 'canInsertMap' 
   onInput?: (event: Event) => void,
   onHeightChange?: (height: number) => void,
   onExpandedChange?: (expanded: boolean) => void,
-  // * the layout's height animated to the expanded or the collapsed one is there (`is-message-input-resizing` gone)
   onResizeEnd?: () => void,
   onReadOnlyClick?: () => void,
   onChooseMedia?: (selection: Selection, action: RichMediaItemInsertAction) => void,
@@ -89,15 +76,12 @@ export class RichMessageInputController {
   public expanded: boolean;
   private readonly layout: HTMLElement;
   private readonly expandButton: HTMLButtonElement;
-  /** Settles once the first answer on rich text is in and the editor runs on the schema it calls for. */
   public readonly richReady: Promise<void>;
   private richAvailable = true;
   private richSendable = true;
   private richAvailableGeneration = 0;
-  // a rich message being edited is edited as one, wherever rich text may not be written anew
   private richRequired = false;
   private plainEditor = false;
-  // * how tall the field's container is, and what the field is to be as it changes height
   private contentHeight = 0;
   private fieldHeight: Accessor<number>;
   private unobserveContent: VoidFunction;
@@ -248,7 +232,6 @@ export class RichMessageInputController {
     };
   }
 
-  /** Chat-owned accessories occupy slots; the field owns the editor and toolbars. */
   public mountAccessories(before: Node[], after: Node[]) {
     this.accessoryNodes.forEach(node => node.parentNode === this.row && this.row.removeChild(node));
     this.accessoryNodes = [...before, ...after];
@@ -272,7 +255,6 @@ export class RichMessageInputController {
     this.toolbar.update();
   }
 
-  /** `asFile`: attached as files (the attach menu's File) — each one a file block, music an audio. */
   public insertMedia(files: File[], selection: Selection, action?: RichMediaItemInsertAction, asFile?: boolean) {
     return this.media?.insert(files, selection, action, asFile) || Promise.resolve(false);
   }
@@ -355,7 +337,6 @@ export class RichMessageInputController {
     });
     attachClickEvent(this.input, (event) => {
       if(!this.input.isContentEditable) {this.options.onReadOnlyClick?.(); return;}
-      // the quote's fold switch, over its corner icon; Enter and Space press it too
       const toggle = findUpClassName(event.target, QUOTE_COLLAPSE_TOGGLE_CLASS);
       const quote = toggle?.parentElement;
       if(!quote) return;
@@ -460,10 +441,6 @@ export class RichMessageInputController {
   public get expandable() {return !!this.expandButton && !this.plainOnly;}
   public get canWriteRich() {return this.richAvailable;}
 
-  /**
-   * Editing a rich message: the field holds one, expanded editor included, even where rich text may
-   * not be written anew — as Android opens its rich editor for such an edit.
-   */
   public requireRich(required: boolean) {
     this.richRequired = required;
     this.syncRichState();
@@ -476,8 +453,6 @@ export class RichMessageInputController {
     this.expandButton?.classList.toggle('is-shown', visible);
   }
 
-  // where rich text may not be written, the expanded editor's button goes, an open one folds back
-  // and the field turns plain
   private async updateRichAvailable() {
     const generation = ++this.richAvailableGeneration;
     let available: boolean, sendable: boolean;
@@ -506,14 +481,8 @@ export class RichMessageInputController {
     this.options.onInput?.(event);
   }
 
-  /** No rich text may be written at all: the field is a plain message's, expanded editor and all. */
   private get plainOnly() {return !this.richAvailable && !this.richRequired;}
 
-  /**
-   * The field runs on a plain message's schema where rich text may not be written, and also while it is
-   * collapsed where a rich message would not go out as it is (`canSendRich`) — unless it holds one
-   * already (a draft, what was written expanded), which it keeps until it is folded or sent.
-   */
   private get shouldBePlain() {
     return this.plainOnly || (
       !this.richSendable &&
@@ -523,9 +492,6 @@ export class RichMessageInputController {
     );
   }
 
-  // a plain field runs on a plain message's schema, as a caption does; what it held that only a rich
-  // message carries is written out as text first, the way Remove Formatting does it. The host calls it
-  // too when it replaced the field's content (cleared it): a folded field may be plain again
   public syncEditorSchema() {
     if(this.shouldBePlain === this.plainEditor) return;
     this.reloadScheduler.run(() => {
@@ -535,15 +501,11 @@ export class RichMessageInputController {
       if(value) this.editor.setTextWithEntities(value.text, value.entities);
       this.plainEditor = plain;
       this.replaceEditor(createEditor);
-      // the text was set silently: the host learns of it as of any edit (its send button, counters)
       if(value) this.onInput(new Event('input'));
     });
   }
 
-  /**
-   * A rich message is about to be put into the field (a draft, a message to edit): a field that is
-   * plain only while collapsed takes the rich schema first, at once, or the message would not fit.
-   */
+  // Switch schemas before inserting a rich draft or edit into a field that is plain while collapsed, or the document can lose its rich blocks.
   public prepareForRichMessage() {
     if(!this.plainEditor || this.plainOnly || this.destroyed) return;
     this.plainEditor = false;
@@ -552,8 +514,6 @@ export class RichMessageInputController {
 
   public setExpanded(expanded: boolean, animate = false) {
     this.applyExpanded(expanded, animate);
-    // the schema follows: expanded, the field is rich; folded, or sent while folded, it can be plain
-    // again (`shouldBePlain`)
     this.syncEditorSchema();
   }
 

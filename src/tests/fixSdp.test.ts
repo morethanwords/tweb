@@ -10,7 +10,5 @@ test('fix SDP', () => {
     data
   });
 
-  // console.log(fixed.offer.sdp);
-
   expect(fixed.offer).toEqual(fixed.offer);
 });

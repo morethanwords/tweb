@@ -83,7 +83,6 @@ describe('the covered chat-tip peer grid', () => {
       expect(mocks.getAvatar).toHaveBeenCalledTimes(avatars);
       expect(mocks.destroyBatch).toHaveBeenCalledTimes(destroyed);
 
-      // Showing reads the newest snapshot synchronously; there is no stale-card frame or timer.
       setVisible(true);
       expect(peers().map((item) => item.dataset.fixturePeer)).toEqual(['9']);
       expect(mocks.renderPeer).toHaveBeenCalledTimes(rendered + 1);
@@ -112,7 +111,6 @@ describe('the covered chat-tip peer grid', () => {
     const {setState, peers} = mount();
     await vi.waitFor(() => expect(peers().map((item) => item.dataset.fixturePeer)).toEqual(['7']));
 
-    // * the mirrored cache of the people list, turned off
     (setState as any)('topPeersCache', {correspondents: {peers: [], cachedTime: 1, disabled: true}});
     await vi.waitFor(() => expect(peers().map((item) => item.dataset.fixturePeer)).toEqual(['1', '2']));
     expect(mocks.getTopPeers).toHaveBeenCalledTimes(2);

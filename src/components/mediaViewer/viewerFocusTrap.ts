@@ -2,14 +2,12 @@ import createFocusTrap, {FocusTrap, isFocusWithinOrLost} from '@helpers/dom/focu
 import {getFullScreenElement} from '@helpers/dom/fullScreen';
 
 /**
- * The media viewer keeps the focus it took from its opener (with the a11y layer, as `createFocusTrap` does):
- * Tab goes round its own controls, never on to the page under it. It gives the focus back to the opener itself,
- * once it is gone, so letting go restores nothing.
+ * Keeps the focus it took from its opener (with the a11y layer, as `createFocusTrap`): Tab goes round its controls.
+ * It gives the focus back to the opener itself once gone, so letting go restores nothing.
  */
 export default function createViewerFocusTrap(element: HTMLElement) {
   let trap: FocusTrap, opener: HTMLElement;
-  // * its video in full screen keeps the keyboard to itself, as the browser keeps it there: the trap would send Tab
-  // * on to the controls left behind, which take no focus then
+  // its video in full screen keeps the keyboard, as the browser has it: the trap would send Tab on to controls that take no focus then
   const isActive = () => {
     const fullScreen = getFullScreenElement();
     return !fullScreen || fullScreen === element || !element.contains(fullScreen);
@@ -21,10 +19,7 @@ export default function createViewerFocusTrap(element: HTMLElement) {
       (trap ??= createFocusTrap(element, isActive)).activate(restoreTo, element);
     },
 
-    /**
-     * While its video plays in its own window the viewer is hidden and the page is the keyboard's. Back, the
-     * viewer holds the focus again only if nothing else took it meanwhile: a popup opened over the page keeps it.
-     */
+    /** While its video plays in its own window the viewer is hidden; back, it takes the focus again only if nothing else (a popup over the page) took it meanwhile */
     stepAside(aside: boolean) {
       if(!opener) return;
       if(aside) {

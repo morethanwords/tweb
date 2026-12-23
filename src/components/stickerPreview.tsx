@@ -7,11 +7,8 @@ import type wrapSticker from './wrappers/sticker';
 
 
 export type StickerPreviewProps = {
-  /** When provided, the sticker is rendered synchronously without an extra lookup. */
   doc?: MyDocument;
-  /** Fallback when only the docId is available; the doc will be fetched lazily. */
   docId?: DocId;
-  /** Animation group passed to `wrapSticker`. Defaults to `'none'`. */
   animationGroup?: AnimationItemGroup;
   width?: number;
   height?: number;

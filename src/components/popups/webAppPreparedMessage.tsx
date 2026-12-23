@@ -2,9 +2,10 @@ import {createResource, createSignal, onMount} from 'solid-js';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {I18nTsx} from '@helpers/solid/i18n';
 
-import {BotInlineResult, Message, MessageEntity, MessagesPreparedInlineMessage, Photo, ReplyMarkup, TextWithEntities} from '@layer';
+import {BotInlineMessage, BotInlineResult, Message, MessageEntity, MessagesPreparedInlineMessage, Photo, ReplyMarkup, TextWithEntities} from '@layer';
 import {BubbleLayout} from '@components/chat/bubbles/bubbleLayout';
 import {FakeBubbles} from '@components/chat/bubbles/fakeBubbles';
+import {ChatType} from '@components/chat/chatType';
 import {PeerTitleTsx} from '@components/peerTitleTsx';
 
 import css from '@components/popups/webAppPreparedMessage.module.scss';
@@ -19,11 +20,13 @@ import wrapVideo from '@components/wrappers/video';
 import wrapDocument from '@components/wrappers/document';
 import {useAppSettings} from '@stores/appSettings';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
+import WebPageBox from '@components/wrappers/webPage';
 import {showPickUser2Popup} from '@components/popups/pickUser';
 import generateQId from '@appManagers/utils/inlineBots/generateQId';
 import rootScope from '@lib/rootScope';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import canSharePreparedMessageTo from '@appManagers/utils/inlineBots/canSharePreparedMessageTo';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 export default function showWebAppPreparedMessagePopup(options: {
@@ -33,7 +36,6 @@ export default function showWebAppPreparedMessagePopup(options: {
 }) {
   const {message, botId} = options;
   const [show, setShow] = createSignal(true);
-  // closing without sharing reads as a decline, but the buttons answer for themselves
   let finished = false;
   const finish = (error?: string) => {
     if(finished) {
@@ -46,24 +48,11 @@ export default function showWebAppPreparedMessagePopup(options: {
 
   const onShare = async() => {
     const managers = bindManagersToSession(rootScope.managers);
-    const availableTypes = new Set(message.peer_types.map((it) => it._));
+    const peerTypes = new Set(message.peer_types.map((it) => it._));
 
     const chosenPeerId = await showPickUser2Popup({
       peerType: ['dialogs', 'contacts'],
-      filterPeerTypeBy: (peer) => {
-        if(peer._ === 'user') {
-          if(peer.id === botId && availableTypes.has('inlineQueryPeerTypeSameBotPM')) return true;
-          if(peer.pFlags.bot && availableTypes.has('inlineQueryPeerTypeBotPM')) return true;
-          if(availableTypes.has('inlineQueryPeerTypePM')) return true;
-        }
-        if(peer._ === 'chat' && availableTypes.has('inlineQueryPeerTypeChat')) return true;
-        if(peer._ === 'channel') {
-          if(peer.pFlags.broadcast && availableTypes.has('inlineQueryPeerTypeBroadcast')) return true;
-          if(peer.pFlags.megagroup && availableTypes.has('inlineQueryPeerTypeChat')) return true;
-        }
-
-        return false;
-      },
+      filterPeerTypeBy: (peer) => canSharePreparedMessageTo(peer, botId, peerTypes),
       chatRightsActions: ['send_inline']
     }).catch(() => undefined as PeerId);
 
@@ -71,11 +60,16 @@ export default function showWebAppPreparedMessagePopup(options: {
       return false;
     }
 
-    await hotReloadGuard.appImManager.setInnerPeer({peerId: chosenPeerId});
+    const {appImManager} = hotReloadGuard;
+    await appImManager.setInnerPeer({peerId: chosenPeerId});
+    // * the chat on screen can be another one by now (a link opened meanwhile, a click): its sender, topic and reply
+    // * are not the picked chat's, which then gets the message with its own defaults
+    const {chat} = appImManager;
+    const isChosenChat = appImManager.isSamePeer(chat, {peerId: chosenPeerId, type: ChatType.Chat});
     const queryAndResultIds = generateQId(message.query_id, message.result.id);
     const sent = await managers.appInlineBotsManager.sendInlineResult(chosenPeerId, botId, queryAndResultIds, {
       inlineResult: message.result,
-      ...hotReloadGuard.appImManager.chat.getMessageSendingParams(),
+      ...(isChosenChat ? chat.getMessageSendingParams() : undefined),
       clearDraft: true
     });
 
@@ -108,12 +102,32 @@ export default function showWebAppPreparedMessagePopup(options: {
         break;
     }
 
+    // A prepared message can carry a link preview independently of its text. The server builds it from the supplied URL.
+    let linkPreview: HTMLElement;
+    if(sendMessage._ === 'botInlineMessageMediaWebPage' && sendMessage.url) {
+      const {url} = sendMessage;
+      const link = document.createElement('span');
+      link.dir = 'ltr';
+      link.textContent = url;
+      WebPageBox({text: link, ref: (box) => linkPreview = box});
+    }
+
+    const wrapText = () => {
+      const fragment = wrapRichText(text, {entities});
+      if(linkPreview) {
+        if((sendMessage as BotInlineMessage.botInlineMessageMediaWebPage).pFlags.invert_media) fragment.prepend(linkPreview);
+        else fragment.append(linkPreview);
+      }
+
+      return fragment;
+    };
+
     let justMedia = false
 
     if(result._ === 'botInlineMediaResult' || result.thumb) {
       attachmentDiv = document.createElement('div');
       attachmentDiv.classList.add('attachment');
-      if(text) {
+      if(text || linkPreview) {
         attachmentDiv.classList.add('no-brb');
         bubbleClass += ' with-media-tail';
       } else {
@@ -212,11 +226,10 @@ export default function showWebAppPreparedMessagePopup(options: {
           }).then((div) => {
             wrapper.append(div);
 
-            if(text) {
+            if(text || linkPreview) {
               const message = document.createElement('div');
               message.classList.add('document-message');
-              const rich = wrapRichText(text, {entities});
-              message.append(rich);
+              message.append(wrapText());
               wrapper.append(message);
             }
           });
@@ -259,7 +272,7 @@ export default function showWebAppPreparedMessagePopup(options: {
               via={botId}
               group="single"
               attachment={attachmentDiv}
-              content={contentDiv}
+              content={contentDiv ?? (linkPreview && wrapText())}
               replyMarkup={result.send_message?.reply_markup as ReplyMarkup.replyInlineMarkup}
             />
           </FakeBubbles>

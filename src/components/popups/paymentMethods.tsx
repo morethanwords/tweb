@@ -36,7 +36,6 @@ export default function showPaymentMethodsPopup(options: {
   paymentForm: PaymentsPaymentForm.paymentsPaymentForm,
   user: User.user,
   savedCard?: PaymentCardDetails,
-  /** Forwarded to the card popup this one opens — the saved card answers nothing. */
   onFinish?: Parameters<typeof showPaymentCardPopup>[0]['onFinish']
 }) {
   const {paymentForm, user, savedCard} = options;

@@ -1,24 +1,5 @@
-// * Web A (web.telegram.org/a) keeps its accounts in the same slots of localStorage (`account${n}`): switching
-// * between the versions keeps the accounts signed in only while both read what the other one writes there
-const storage = vi.hoisted(() => {
-  const values: Record<string, any> = {};
-  // * as localStorage keeps it: JSON
-  const clone = (value: any) => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-  return {
-    values,
-    get: vi.fn(async(key: string) => clone(values[key])),
-    set: vi.fn(async(obj: Record<string, any>) => {
-      for(const key in obj) {
-        values[key] = clone(obj[key]);
-      }
-    }),
-    delete: vi.fn(async(key: string) => {
-      delete values[key];
-    })
-  };
-});
+import {storage, clearStorage} from '@/tests/helpers/sessionStorageFake';
 
-vi.mock('@lib/sessionStorage', () => ({default: storage}));
 vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => false, resolveDeferred: () => {}}}));
 
 import '@helpers/peerIdPolyfill';
@@ -27,12 +8,7 @@ import AppAccountManager from '@appManagers/appAccountManager';
 import App from '@config/app';
 import Modes from '@config/modes';
 import type {User} from '@layer';
-
-const AUTH_KEY = 'ab'.repeat(256);
-
-function clearStorage() {
-  for(const key in storage.values) delete storage.values[key];
-}
+import {AUTH_KEY} from '@/tests/fixtures/authKey';
 
 describe('account slots shared with Web A', () => {
   beforeEach(clearStorage);
@@ -101,13 +77,15 @@ describe('account slots shared with Web A', () => {
 describe('the DC of a slot', () => {
   beforeEach(clearStorage);
 
-  async function createApiManager(accountNumber: 1 | 2 | 3) {
+  async function createApiManager(accountNumber: 1 | 2 | 3, userId?: UserId) {
     const {ApiManager} = await import('@appManagers/apiManager');
     const apiManager = Object.create(ApiManager.prototype);
     Object.assign(apiManager, {
       baseDcId: 0,
+      rootScope: {myId: userId},
+      permAuthKeysInUse: new Map(),
+      unsavedPermAuthKeys: new Set(),
       getAccountNumber: () => accountNumber,
-      // * a move to another DC lets the previous one's connection drain
       getNetworker: () => new Promise(() => {}),
       log: {error: vi.fn()}
     });
@@ -122,7 +100,6 @@ describe('the DC of a slot', () => {
 
     expect(storage.values.account3).toEqual({sign_in_dc_id: 4});
 
-    // * the sign-in goes on after a reload where it was
     expect(await (await createApiManager(3)).getBaseDcId()).toBe(4);
   });
 
@@ -130,7 +107,7 @@ describe('the DC of a slot', () => {
     await AccountController.update(2, {userId: 20, dcId: 5});
     expect(await (await createApiManager(2)).getBaseDcId()).toBe(5);
 
-    const apiManager = await createApiManager(2);
+    const apiManager = await createApiManager(2, 20);
     await apiManager.getBaseDcId();
     apiManager.setBaseDcId(1);
     await AccountController.whenUpdated(2);
@@ -138,7 +115,6 @@ describe('the DC of a slot', () => {
     expect(storage.values.account2.sign_in_dc_id).toBeUndefined();
   });
 
-  // * a DC kept for the slot is where every later sign-in of it goes, and the address can name one (tgWebAuthDcId)
   test.each([6, 0, -1, 1.5, NaN, undefined])('a DC the client does not connect to (%s) is neither taken nor kept', async(dcId) => {
     const apiManager = await createApiManager(3);
     expect(await apiManager.getBaseDcId()).toBe(App.baseDcId);

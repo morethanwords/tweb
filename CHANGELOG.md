@@ -1,53 +1,84 @@
 ### Unreleased
-<!-- animated emoji: 🎵 5188621441926438751, 📝 5334882760735598374, ⭐ 5435957248314579621, 👍 5469770542288478598, 🧰 5449428597922079323 -->
-A small update with a few things you'll notice: your music looks right, articles copy the way they look, the Premium star comes alive, and channels get the reactions settings of the other apps.
+<!-- animated emoji: 💬 5465300082628763143, 📣 5469903029144657419, 📞 5467539229468793355, 🚀 5445284980978621387, 📖 5226512880362332956, 🔄 5264727218734524899, 👥 5372926953978341366, 🔐 5472308992514464048, 🧰 5449428597922079323 -->
+You can now dictate messages and read posts from your channels in one place. Web K opens faster, and calls work in Firefox too.
 
-#### 🎵 Music with its cover
-A song you send now shows its title, artist and cover, taken from the file itself.
+#### 💬 Dictation
+Speak and watch your words appear in the message field, ready to edit, translate or send.
 
-No more "Unknown artist": you see the cover already in the window before sending.
+Even if you started recording a voice message, you can still send it as text.
 
-#### 📝 Copy from articles
-Copy part of an article and paste it into the message field: headings, lists, quotes and tables stay as they were.
+#### 📣 News
+Read posts from your channels under **Added** and discover new ones under **For you**.
 
-**Copy** in an article's menu takes all of it, and other apps still get its plain text.
+You can follow a channel in **News** without adding it to your chat list.
 
-#### ⭐ A star you can spin
-The star at the top of the Telegram Premium and Telegram Stars screens is now a 3D star that turns and sparkles.
+#### 📞 Calls in Firefox
+Voice and video calls, voice chats and video chats now work in Firefox too.
 
-Give it a spin with your finger or the mouse.
+Turn a call into a group call with **Add People**, and check the call's encryption emoji right at its top. On a weak connection, bits of speech that got lost are filled back in.
 
-#### 👍 Reactions in channels
-Channel admins can now allow any emoji as a reaction, limit how many reactions a post can get and turn on paid reactions.
+#### 🚀 Opens sooner
+After a reload your chat list shows up sooner, and so does the QR code on the sign-in page.
 
-Everything is in the channel's **Reactions** settings, just like in Telegram's other apps.
+A tab also takes less memory, and a very long message with a spoiler no longer slows the whole computer down.
+
+#### 📖 PDFs in the app
+A PDF opens right in Telegram: read it, search it and zoom in without downloading it.
+
+It opens beside the chat, so the conversation stays in sight, and its menu can open it in a browser tab of its own.
+
+#### 🔄 Arrange before sending
+Drag the photos, videos and files you are about to send to put them in the order you want.
+
+Move a photo within its album or into another one. On a touch screen, hold it for a moment first.
 
 #### More new things
-- An article's menu tells you which packs its custom emoji come from.
-- Articles sit in their message like ordinary messages: rounded photo corners and the time on the last line.
-- A link preview with a large photo fills the whole message, even under a reply.
-- A tap on a quote hidden in a collapsed part of an article opens that part.
+
+<details><summary>👥 Messages and chats</summary>
+
+- Download a language in **Settings → Transcription** to turn voice and video messages into text right on your device.
+- You can see a song's title, artist and cover even before you send it.
+- In **Reactions**, channel admins can allow any emoji, limit the number of different reactions on a post and turn on paid reactions.
+- With a chat's translation on, your own messages are translated too, so the whole conversation reads in one language.
+- On a phone, a double tap on a message puts your quick reaction on it.
+- A long article shows the rest only when you press **Read More**, right where you are, so a chat no longer jumps as it opens.
+- Copy part of an article and paste it into the message field: headings, lists, quotes and tables stay as they were.
+- An animated WebP picture is sent as a file and keeps moving, instead of turning into a still photo.
+- Search in a chat on a phone keeps its results bar at the bottom, within reach of your thumb.
+- The top of a chat with a bot shows when the bot is typing.
+- The star at the top of the Telegram Premium and Telegram Stars screens is now a 3D star: give it a spin.
+
+</details>
+
+<details><summary>🔐 Security and settings</summary>
+
+- **Passcode Lock** locks every Telegram Web tab at once, and the auto-lock waits while you use any of them.
+- Before opening a link whose text isn't its address, or whose address uses look-alike letters, Telegram asks and shows the whole address.
+- A setting you change in one tab shows up in your other Telegram Web tabs right away.
+- A browser too old for Telegram Web now gets a page that says which browsers it works in, instead of a blank screen.
+
+</details>
 
 <details><summary>🧰 Fixes</summary>
 
+- pressing ↑ right after sending a message could open the previous one for editing;
+- expanding a post in **News** could hide a spoiler you had just revealed;
+- opening a chat could crash the tab in Samsung Internet and Opera on Android, or turn the screen grey in Ferdium;
+- switching chats quickly could save one chat's text as another chat's draft, or clear a draft;
+- if you switched chats while the browser was asking for microphone access, recording could start in the wrong chat;
+- opening the same settings screen twice could leave you with two copies of it;
+- after a laptop woke from sleep, the chat background could turn black and stickers go blank;
+- a photo in an album could hide under another one or shrink to a thin strip;
+- saving a bot's profile in Edit Bot could rename your own account;
+- a transparent picture or GIF could be sent on a black background;
+- closing a Telegram Web tab could stop videos playing in the others;
+- an emoji status set for a while stayed after its time was up;
 - the message about an update could fail to arrive while another Web K tab was open;
-- that message in the "Telegram" chat could not be deleted;
 - some chats could be missing from the chat list;
-- the chat jumped a line when a sender's name came in a moment late;
-- a reply's quote could flicker when the message it quotes was loaded again;
 - the arrow button at the bottom of a chat scrolled one screen at a time instead of going to the end;
 - a video without a preview picture could not be opened;
-- a bot's widget could freeze Safari;
-- the Stars count on a paid reaction slid aside after the second tap;
-- the close and menu buttons of a mini app disappeared on a dark header;
-- a verification icon next to a name could turn black in dark mode;
-- a forwarded article with videos showed each of them twice;
-- a custom emoji in an article's heading disappeared after the article was edited;
 - after switching to another account, a tab could slow down until it ran out of memory;
-- a bot's widget could keep the colors of the chat opened before it;
-- buttons in windows flickered as the window opened;
-- the monkey on the sign-in code screen appeared a moment late;
-- and smaller fixes in reactions, articles and the moderation window.
+- and many smaller fixes in calls, mini apps, stories, payments, folders and Picture-in-Picture.
 
 </details>
 

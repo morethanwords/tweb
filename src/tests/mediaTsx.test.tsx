@@ -4,10 +4,6 @@ import {MediaTsx} from '@components/wrappers/mediaTsx';
 import pause from '@helpers/schedulers/pause';
 import classNames from '@helpers/string/classNames';
 
-// A wrapper draws into its container. A photo or a document that comes again as another object of the same one (the
-// page of a rich message rebuilt once it is sent) is not drawn a second time, and another one takes the place of the
-// one before instead of being drawn beside it.
-
 describe('MediaTsx', () => {
   test('draws the same document once, and another in place of it', async() => {
     const loader = vi.fn(async({container, item}: {container: HTMLElement, item: {id: string}}) => {
@@ -33,6 +29,26 @@ describe('MediaTsx', () => {
     expect(root.textContent).toBe('2');
     dispose();
   });
+  test('takes the load it queued out of the queue as another item replaces it, and as it goes', async() => {
+    const queued: HTMLElement[] = [];
+    const lazyLoadQueue = {delete: vi.fn(({div}: {div: HTMLElement}) => queued.splice(queued.indexOf(div), 1))};
+    const loader = vi.fn(async({container}: {container: HTMLElement}) => {
+      queued.push(container);
+      return container;
+    });
+    const [doc, setDoc] = createSignal<any>({_: 'document', id: '1'});
+    const root = document.createElement('div');
+    const Media = MediaTsx as any;
+    const dispose = render(() => <Media itemKey="doc" doc={doc()} loader={loader} lazyLoadQueue={lazyLoadQueue} />, root);
+    await pause(0);
+    expect(queued).toHaveLength(1);
+    setDoc({_: 'document', id: '2'});
+    await pause(0);
+    expect(queued).toHaveLength(1);
+    dispose();
+    expect(queued).toHaveLength(0);
+  });
+
   test('keeps the classes the wrapper put on the container when the holder renders again', async() => {
     const loader = vi.fn(async({container}: {container: HTMLElement}) => {
       container.classList.add('media-container', 'media-container-fitted');

@@ -10,9 +10,6 @@ import {Accessor, createRenderEffect, onCleanup} from 'solid-js';
 declare module 'solid-js' {
   namespace JSX {
     interface Directives {
-      /**
-       * To be used in solid-js as `<button use:ripple />`
-       */
       ripple: boolean;
     }
   }
@@ -47,7 +44,6 @@ export function startRippleWave(
     const radius = Math.sqrt((Math.abs(clickY - rect.height / 2) + rect.height / 2) ** 2 + (Math.abs(clickX - rect.width / 2) + rect.width / 2) ** 2);
     const size = radius;
 
-    // center of circle
     const x = clickX - size / 2;
     const y = clickY - size / 2;
 
@@ -58,7 +54,7 @@ export function startRippleWave(
 
     container.append(circle);
 
-    void circle.offsetWidth; // force reflow
+    void circle.offsetWidth;
     circle.style.opacity = '';
   });
 
@@ -91,9 +87,6 @@ function _ripple(
   onEnd: (id: number) => void = null,
   attachListenerTo = elem
 ) {
-  // return;
-  // * a ripple of its own only: a control inside with its own ripple (a web-page box's footer
-  // * button) is no reason for the box to go without one
   if(elem.querySelector(':scope > .c-ripple')) return;
   elem.classList.add('rp');
 
@@ -158,12 +151,10 @@ function _ripple(
         return;
       }
 
-      // console.log('ripple touchstart', e);
       if(e.touches.length > 1 || touchStartFired || isRippleUnneeded(e)) {
         return;
       }
 
-      // console.log('touchstart', e);
       touchStartFired = true;
 
       const {clientX, clientY} = e.touches[0];
@@ -188,14 +179,13 @@ function _ripple(
     };
   } else {
     const onMouseDown = (e: MouseEvent) => {
-      if(![0, 2].includes(e.button)) { // only left and right buttons
+      if(![0, 2].includes(e.button)) {
         return;
       }
 
       if(!liteMode.isAvailable('animations')) {
         return;
       }
-      // console.log('ripple mousedown', e, e.target, findUpClassName(e.target as HTMLElement, 'c-ripple') === r);
 
       if(attachListenerTo.dataset.ripple === '0' || isRippleUnneeded(e)) {
         return;

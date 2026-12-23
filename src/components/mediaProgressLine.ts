@@ -5,13 +5,14 @@ import safePlay from '@helpers/dom/safePlay';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
 import limitSymbols from '@helpers/string/limitSymbols';
 import toHHMMSS from '@helpers/string/toHHMMSS';
+import getKnownDuration from '@helpers/getKnownDuration';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import {VideoTimestamp} from '@components/mediaViewer/base';
 import RangeSelector from '@components/rangeSelector';
 import {observeResize} from '@components/resizeObserver';
 import createMediaProgressTicker from '@helpers/mediaProgressTicker';
 
-const MIN_VIDEO_TIMESTAMP_SEGMENT_WIDTH = 7; // -2px padding will be 5px
+const MIN_VIDEO_TIMESTAMP_SEGMENT_WIDTH = 7;
 
 type VideoTimestampSegment = {
   time: number;
@@ -37,8 +38,6 @@ export default class MediaProgressLine extends RangeSelector {
   protected clipPathSvg: SVGSVGElement;
 
   protected segments: VideoTimestampSegment[] = [];
-  // protected lastOnPlayTime: number;
-  // protected lastOnPlayCurrentTime: number;
 
   protected unobserveResize?: () => void;
   protected activeSegmentIdx: number;
@@ -58,14 +57,12 @@ export default class MediaProgressLine extends RangeSelector {
   } = {}) {
     super({
       ariaLabel: 'AccDescr.PlaybackPosition',
-      // * a decimal one: Firefox checks a value against a step of 1/60 with too little precision, takes every time
-      // * shown as invalid and shows its validation message as the bar's tooltip
+      // Firefox checks a value against a step of 1/60 with too little precision and shows every time as invalid
       step: 0.01,
       min: 0,
       max: 1,
       withTransition: options.withTransition,
       useTransform: options.useTransform,
-      // * a playback bar follows the tape, not the line
       keepLTR: true
     }, 0);
   }
@@ -87,7 +84,6 @@ export default class MediaProgressLine extends RangeSelector {
       this.filledLoad = document.createElement('div');
       this.filledLoad.classList.add('progress-line__filled', 'progress-line__loaded');
       this.container.prepend(this.filledLoad);
-      // this.setLoadProgress();
     } else if(this.filledLoad) {
       this.filledLoad.classList.toggle('hide', !streamable);
     }
@@ -95,10 +91,7 @@ export default class MediaProgressLine extends RangeSelector {
     this.media = media;
     this.streamable = streamable;
 
-    // Before anything draws: both bars divide by `max`, which is still the constructor's 1 until
-    // this runs. A media that is already positioned and paused — reopening a chat on a track you
-    // stopped halfway — never fires an event afterwards to correct a bar drawn against the wrong
-    // max, so it would sit at 100% for good.
+    // before anything draws: a paused, positioned media fires no event afterwards, so a bar drawn against the constructor's max would sit at 100%
     this.setSeekMax(duration);
 
     if(!media.paused || media.currentTime > 0) {
@@ -118,7 +111,6 @@ export default class MediaProgressLine extends RangeSelector {
       },
 
       onMouseUp: (e) => {
-        // cancelEvent(e.event);
         wasPlaying && safePlay(this.media);
         this.options?.onSeekEnd?.();
         this.container.classList.remove('media-progress-line--seeking');
@@ -233,7 +225,7 @@ export default class MediaProgressLine extends RangeSelector {
       return;
     }
 
-    const formattedTime = toHHMMSS(x / width * this.media.duration | 0);
+    const formattedTime = toHHMMSS(x / width * this.max | 0);
     this.currentTimeElement.textContent = formattedTime;
 
     if(this.segments?.length > 0) {
@@ -302,7 +294,7 @@ export default class MediaProgressLine extends RangeSelector {
       return [];
     }
 
-    const duration = this.media.duration;
+    const duration = this.max;
     if(!duration) {
       return [];
     }
@@ -353,6 +345,19 @@ export default class MediaProgressLine extends RangeSelector {
     this.setTimestampsClipPath();
   };
 
+  protected onDurationChange = () => {
+    const max = this.max;
+    this.setSeekMax(max);
+    if(this.max === max) {
+      return;
+    }
+
+    // Redraw after the duration changes because paused media may send no later playback event to correct the old scale.
+    this.setTimestampsClipPath();
+    this.setProgress();
+    this.streamable && this.setLoadProgress();
+  };
+
   protected onEnded = () => {
     this.setProgress();
   };
@@ -398,7 +403,7 @@ export default class MediaProgressLine extends RangeSelector {
     }
 
     const totalWidth = this.segments[this.segments.length - 1].right;
-    const x = value / this.media.duration * totalWidth;
+    const x = value / this.max * totalWidth;
     for(const segment of this.segments) {
       if(segment.left - 2 <= x && x <= segment.left + 3) {
         return segment.time;
@@ -424,21 +429,14 @@ export default class MediaProgressLine extends RangeSelector {
         nearestStart = start;
         end = buf.end(i);
       }
-
-      // console.log('onProgress range:', i, buf.start(i), buf.end(i), this.media);
     }
-
-    // console.log('onProgress correct range:', nearestStart, end, this.media);
 
     const percents = this.max ? end / this.max : 0;
     this.filledLoad.style.width = (percents * 100) + '%';
-    // this.filledLoad.style.transform = 'scaleX(' + percents + ')';
   }
 
   protected setSeekMax(duration?: number) {
-    const realDuration = this.media.duration || 0;
-    if(duration === undefined || realDuration) duration = realDuration;
-    if(this.max = duration) {
+    if(this.max = getKnownDuration(this.media.duration, duration)) {
       this.seek.setAttribute('max', '' + this.max);
     } else {
       this.media.addEventListener('loadeddata', this.onLoadedData);
@@ -450,20 +448,14 @@ export default class MediaProgressLine extends RangeSelector {
       return;
     }
 
-    // fix jumping progress on play
-    // let currentTime: number;
-    // const diff = (Date.now() - this.lastOnPlayTime) / 1000;
-    // if(!this.media.paused && this.lastOnPlayTime && diff <= 1) {
-    //   currentTime = this.lastOnPlayCurrentTime + diff;
-    // } else {
-    //   currentTime = this.media.currentTime;
-    // }
-
     const currentTime = this.media.currentTime;
     this.options.onTimeUpdate?.(currentTime);
-    super.setProgress(currentTime);
+    const filled = super.setProgress(currentTime);
 
-    this.container.style.setProperty('--progress', currentTime / this.media.duration + '');
+    // the thumb goes where the fill ends, over the bar's length, not the media's (a stream's Infinity)
+    const progress = this.max ? filled : 0;
+    this.container.style.setProperty('--progress', progress + '');
+    return progress;
   }
 
   public setListeners() {
@@ -472,6 +464,7 @@ export default class MediaProgressLine extends RangeSelector {
     this.media.addEventListener('play', this.onPlay);
     this.media.addEventListener('pause', this.onTimeUpdate);
     this.media.addEventListener('timeupdate', this.onTimeUpdate);
+    this.media.addEventListener('durationchange', this.onDurationChange);
     this.streamable && this.media.addEventListener('progress', this.onProgress);
 
     if(this.options.onHover || this.options.videoTimestamps || this.options.withTime) {
@@ -489,6 +482,7 @@ export default class MediaProgressLine extends RangeSelector {
       this.media.removeEventListener('play', this.onPlay);
       this.media.removeEventListener('pause', this.onTimeUpdate);
       this.media.removeEventListener('timeupdate', this.onTimeUpdate);
+      this.media.removeEventListener('durationchange', this.onDurationChange);
       this.streamable && this.media.removeEventListener('progress', this.onProgress);
     }
 

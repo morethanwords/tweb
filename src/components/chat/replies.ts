@@ -25,7 +25,7 @@ hotListen(import.meta.hot, rootScope, 'replies_updated', (message) => {
 
 export default class RepliesElement extends HTMLElement {
   public static create() {
-    // the registered class: after a hot update this module's class is a copy, which the element registry does not know
+    // Use the registered constructor because the class from a hot update has never been registered with the browser.
     return new (customElements.get(TAG_NAME) as typeof RepliesElement)();
   }
 
@@ -114,7 +114,6 @@ export default class RepliesElement extends HTMLElement {
       }
 
       if(replies) {
-        // const historyStorage = appMessagesManager.getHistoryStorage(replies.channel_id.toPeerId(true));
         let isUnread = false;
         if(replies.replies) {
           if(replies.read_max_id !== undefined && replies.max_id !== undefined) {
@@ -162,5 +161,4 @@ if(!customElements.get(TAG_NAME)) {
   customElements.define(TAG_NAME, RepliesElement);
 }
 
-// a method edited here takes effect on the replies buttons on screen, without a reload (see @helpers/hotRegistry)
 if(import.meta.hot) import.meta.hot.accept();

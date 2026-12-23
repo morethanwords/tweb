@@ -1,9 +1,9 @@
 import {formatTonAddress, parseTonAddress, toFriendlyTonAddress} from '@lib/wallet/tonAddress';
-
-// * the example pair from the TON documentation: one account, bounceable and non-bounceable
-const BOUNCEABLE = 'EQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPrHF';
-const NON_BOUNCEABLE = 'UQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPuwA';
-const RAW = '0:ca6e321c7cce9ecedf0a8ca2492ec8592494aa5fb5ce0387dff96ef6af982a3e';
+import {
+  TON_EXAMPLE_BOUNCEABLE as BOUNCEABLE,
+  TON_EXAMPLE_NON_BOUNCEABLE as NON_BOUNCEABLE,
+  TON_EXAMPLE_RAW as RAW
+} from '@/tests/helpers/tonAddresses';
 
 describe('TON addresses', () => {
   test('parses a friendly address and checks its checksum', () => {

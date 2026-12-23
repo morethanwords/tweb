@@ -81,16 +81,10 @@ test('a nested group opens from the keyboard and hides its rows while closed', a
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
 
-  // The row is a label around a checkbox that is disabled while the nested
-  // fields drive it, so this chevron is the only way to open the group.
   const toggle = dialog.getByRole('button', {name: 'Delete all from Alice'});
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
-  // Collapsed is `height: 0` with the overflow clipped: the rows are invisible
-  // but still laid out, so without `inert` they stay focusable and Tab would
-  // stop on a control drawn nowhere. Checked by trying to focus one — Playwright
-  // computes roles from the DOM and does not take `inert` out of its own tree
-  // the way a browser does.
+  // Collapsed rows stay laid out, so without `inert` Tab stops on them; Playwright ignores `inert` in its role tree, so check by focusing.
   const accordion = dialog.locator('.accordion').first();
   const nested = accordion.locator('.checkbox-field-input').first();
   const focusNested = () => nested.evaluate((element: HTMLElement) => {
@@ -120,8 +114,6 @@ test('the country list closes on its own before the dialog does', async({page}) 
   await combobox.focus();
   await expect(combobox).toHaveAttribute('aria-expanded', 'true');
 
-  // The list is drawn over the rest of the form, so Tab would otherwise move to
-  // a control behind it and light up a focus ring nobody can see.
   await page.keyboard.press('Tab');
   await expect(combobox).toHaveAttribute('aria-expanded', 'false');
 
@@ -131,7 +123,6 @@ test('the country list closes on its own before the dialog does', async({page}) 
   await expect(combobox).toHaveAttribute('aria-expanded', 'false');
   await expect(dialog).toBeVisible();
 
-  // and the next Escape reaches the dialog, as it would have all along
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });

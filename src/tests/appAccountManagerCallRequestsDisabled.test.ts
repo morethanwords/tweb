@@ -1,8 +1,3 @@
-/*
- * tdesktop `Api::Authorizations::callsDisabledHere()`: the current session's
- * `call_requests_disabled`, read by the conference-invite ring gate. A failed
- * fetch counts as enabled — a network hiccup must not silence a call.
- */
 import {describe, expect, it, vi} from 'vitest';
 
 vi.mock('@lib/accounts/accountController', () => ({default: {}}));

@@ -1,9 +1,3 @@
-/*
- * Where calls denoise the microphone with RNNoise, and where the "Noise
- * suppression" switch drives the browser's own suppression instead: Safari
- * (every iOS browser included) keeps Apple's voice processing alone. And the
- * model loaded ahead of a call, where it will run.
- */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 const browser = vi.hoisted(() => ({IS_SAFARI: false}));
@@ -56,7 +50,6 @@ describe('call noise suppression support', () => {
     vi.stubGlobal('fetch', fetch);
     module.preloadNoiseSuppression();
     module.preloadNoiseSuppression();
-    // The code and the weights, once for the tab.
     expect(fetch).toHaveBeenCalledTimes(2);
 
     fetch.mockClear();
@@ -64,7 +57,6 @@ describe('call noise suppression support', () => {
     vi.stubGlobal('fetch', fetch);
     module.preloadNoiseSuppression();
 
-    // The switch is off.
     module = await load(false, false);
     vi.stubGlobal('fetch', fetch);
     module.preloadNoiseSuppression();

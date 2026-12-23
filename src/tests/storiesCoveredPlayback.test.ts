@@ -1,14 +1,4 @@
-vi.mock('@lib/rootScope', async() => {
-  const {default: EventListenerBase} = await import('@helpers/eventListenerBase');
-  const rootScope: any = new EventListenerBase();
-  rootScope.managers = {
-    appStoriesManager: {
-      getStealthMode: () => Promise.resolve({_: 'storiesStealthMode'}),
-      getListPositions: () => Promise.resolve({})
-    }
-  };
-  return {default: rootScope};
-});
+vi.mock('@lib/rootScope', async() => ({default: (await import('@/tests/helpers/storiesRootScope')).default()}));
 
 import {createRoot} from 'solid-js';
 import '@helpers/peerIdPolyfill';
@@ -35,7 +25,6 @@ describe('a story under what covers the viewer', () => {
 
   it('keeps a play asked for under it till it is gone: one popup closing as the next opens', () => {
     const {store: [state, actions], dispose} = createViewer();
-    // * paused by the action that opened the first popup, which plays it on as that popup closes
     actions.pause();
     actions.setCovered(true);
     actions.play();
@@ -68,6 +57,29 @@ describe('a story under what covers the viewer', () => {
     expect(state.storyDuration).toBe(12e3);
     actions.setCovered(false);
     expect(state).toMatchObject({paused: false, storyDuration: 12e3});
+    dispose();
+  });
+});
+
+describe('the time a story has gone', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('follows the clock again once the story plays on after a pause', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1e6);
+    const {store: [state, actions], dispose} = createViewer();
+    actions.play(5500);
+    actions.restart();
+    vi.advanceTimersByTime(2e3);
+    actions.pause();
+    expect(state.elapsedTime).toBe(2e3);
+
+    vi.advanceTimersByTime(5e3);
+    actions.play();
+    vi.advanceTimersByTime(1e3);
+    expect(state.elapsedTime).toBe(3e3);
     dispose();
   });
 });

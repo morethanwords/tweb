@@ -21,8 +21,7 @@ export const AutoHeight = (inProps: {
 
   onMount(() => {
     const observer = new ResizeObserver(() => {
-      // * a hidden screen (a sidebar tab under another) reports nothing to measure: keep the height
-      // * it had, or it would grow back from zero every time the screen shows again
+      // a hidden screen reports nothing to measure: keep its last height
       if(!contentRef.getClientRects().length) {
         return;
       }

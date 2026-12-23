@@ -11,15 +11,8 @@ import base64ToBytes from '@helpers/string/base64ToBytes';
 import {canonicalTonAddress} from '@lib/wallet/transferMessages';
 import {toFriendlyTonAddress} from '@lib/wallet/tonAddress';
 
-/**
- * The chain provider's live stream for the wallet's address, the way the desktop client keeps one: a WebSocket
- * whose URL comes from MTProto (`toncenter.getStreamingUrl`). Its frames are read as far as they are safe to show
- * before the server lists them (iOS WalletStreaming.swift, Android GramWalletStreaming): a finalized balance, plain
- * transfers in from finalized traces, the trace of an outgoing message; everything else only hints that the window
- * should ask the server. Polling stays as the fallback when the stream is down.
- */
+/** The chain provider's live stream for the wallet's address (a WebSocket whose URL comes from MTProto, `toncenter.getStreamingUrl`). Frames are read only as far as they are safe to show before the server lists them (iOS WalletStreaming.swift, Android GramWalletStreaming): a finalized balance, plain transfers in from finalized traces, the trace of an outgoing message; the rest only hints that the window should ask the server. Polling stays as the fallback. */
 
-/** how sure the provider is: `pending` is an emulation, `confirmed` may still be rolled back, `finalized` cannot */
 export type WalletStreamFinality = 'pending' | 'confirmed' | 'finalized';
 
 export type WalletStreamEvent =
@@ -27,11 +20,8 @@ export type WalletStreamEvent =
   | {
     type: 'transactions',
     finality?: WalletStreamFinality,
-    /** the normalized hash of the external message the trace started with */
     traceId: string,
-    /** plain transfers in, as the history would list them, from a finalized trace only */
     incoming: WalletTransaction[],
-    /** the wallet ran an external message: one it sent */
     outgoing: boolean
   }
   | {type: 'invalidated', traceId: string};
@@ -45,19 +35,11 @@ const RENEW_MARGIN = 60e3;
 const BACKOFF = [500, 1000, 2000, 4000, 8000, 15000, 30000];
 /** a frame bigger than this is no frame of one wallet's (iOS walletStreamingMaximumFrameBytes) */
 const MAX_FRAME_LENGTH = 4 * 1024 * 1024;
-/**
- * The opcodes of a plain transfer: none (an empty body), a comment, a private comment. Anything else — a token's or a
- * collectible's notification, a bounce — is no transfer of Grams the history would list as one.
- */
 const PLAIN_TRANSFER_OPCODES: ReadonlySet<string> = new Set(['', '0x00000000', '0x2167da4b']);
 
 const isString = (value: any): value is string => typeof(value) === 'string';
 const isNanos = (value: any): value is string => isString(value) && /^\d{1,30}$/.test(value);
 
-/**
- * A 32-byte hash however it is written — hex, base64 or its URL form — as lowercase hex: the provider and the server
- * may write one hash differently. Anything else stays as it is.
- */
 export function normalizeWalletHash(hash: string) {
   if(!isString(hash)) {
     return '';
@@ -82,11 +64,7 @@ function parseFinality(value: any): WalletStreamFinality {
   return value === 'pending' || value === 'confirmed' || value === 'finalized' ? value : undefined;
 }
 
-/**
- * A transaction of the wallet's that is a plain transfer in (iOS WalletStreamingEventParser.transaction, Android
- * fromStreamTransaction): from another address, with a value, nothing sent out of it, not aborted, not bounced, and a
- * body that is a comment or none. No comment is read off the body: the server's copy brings it.
- */
+/** A plain transfer in (iOS WalletStreamingEventParser.transaction, Android fromStreamTransaction): from another address, with a value, nothing sent out of it, not aborted or bounced, a comment or no body. No comment is read off the body: the server's copy brings it. */
 function parseIncoming(transaction: any, own: string, addressBook: any): WalletTransaction {
   const message = transaction?.in_msg;
   const description = transaction?.description;
@@ -114,7 +92,6 @@ function parseIncoming(transaction: any, own: string, addressBook: any): WalletT
     return;
   }
 
-  // * the provider's own way to write the address, when it is that address; the form a wallet shows people otherwise
   const friendly = addressBook?.[message.source]?.user_friendly;
   return {
     _: 'walletTransaction',
@@ -131,10 +108,6 @@ function parseIncoming(transaction: any, own: string, addressBook: any): WalletT
   };
 }
 
-/**
- * What a frame says of the wallet at `address`, or nothing: a frame of another account, one that does not parse, one
- * too big to be one wallet's
- */
 export function parseWalletStreamFrame(data: unknown, address: string): WalletStreamEvent {
   if(!isString(data) || data.length > MAX_FRAME_LENGTH) {
     return;
@@ -174,7 +147,7 @@ export function parseWalletStreamFrame(data: unknown, address: string): WalletSt
         incoming: finality === 'finalized' ?
           list.map((transaction) => parseIncoming(transaction, own, object.address_book)).filter(Boolean) :
           [],
-        // * an external message in: no internal source, nobody's value
+        // An external inbound message has no internal source, so this trace came from the wallet's own submission.
         outgoing: list.some((transaction) => transaction.in_msg && transaction.in_msg.source == null)
       };
     }

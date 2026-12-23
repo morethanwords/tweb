@@ -39,18 +39,11 @@
     inset-inline-end: var(--page-chats-padding);
     inset-block: var(--page-chats-padding);
     z-index: 3;
-    // Closed: slide the card fully past the viewport's inline-end edge.
-    // --page-chats-padding closes the resting gap from `inset-inline-end` and
-    // carries the card's own width off; --safe-area-inset-inline-end then covers
-    // the iOS safe-area gap between #main-columns' edge (inside html's safe-area
-    // padding — see base.scss) and the real screen edge, which #main-columns
-    // (overflow: visible) doesn't clip — otherwise the card and its box-shadow
-    // peek through that strip on landscape iPhones. The inset is 0 on desktop,
-    // so the closed offset is unchanged there. Both terms are inside the
-    // magnitude (before `* var(--reflect)`), and the var resolves to the
-    // inline-end inset, so it stays correct in RTL.
+    // Closed: slide the card fully past the viewport's inline-end edge. --page-chats-padding closes the resting gap and carries the
+    // card's width off; --safe-area-inset-inline-end covers the iOS safe-area strip between #main-columns' edge and the screen
+    // edge, which #main-columns (overflow: visible) does not clip, so the card's shadow does not peek through on landscape
+    // iPhones. Both terms stay inside the magnitude (before `* var(--reflect)`), so it is right in RTL.
     transform: translate3d(calc((var(--right-column-width) + var(--page-chats-padding) + var(--safe-area-inset-inline-end)) * var(--reflect)), 0, 0);
-    //transform: translate3d(calc(var(--right-column-width) + 1px), 0, 0);
 
     .sidebar-content {
       min-width: var(--right-column-width);
@@ -191,7 +184,6 @@
       width: 68px;
       height: 68px;
       position: relative;
-      //padding: 0 5px;  
 
       &:hover {
         border-radius: 12px;
@@ -236,7 +228,6 @@
     }
   }
 
-  // * make space for absolute vote time
   .dialog-title-details {
     padding-inline-start: 5rem;
   }
@@ -255,7 +246,6 @@
 .chat-requests-container {
   .chatlist-chat.no-wrap {
     min-height: 5.75rem;
-    // the buttons live in the bottom padding, so the copy keeps the top edge to itself
     padding-block: 0 2.25rem;
 
     .chatlist-chat-buttons {
@@ -338,12 +328,10 @@
       min-height: 2.5rem;
 
       &-value {
-        // font-size: var(--font-size-20);
         font-size: var(--font-size-16);
         font-weight: var(--font-weight-bold);
 
         &-description {
-          // font-size: var(--font-size-14);
           font-size: var(--font-size-12);
           font-weight: var(--font-weight-normal);
           color: var(--secondary-text-color);
@@ -369,47 +357,6 @@
   &-chart {
     margin: 0 -.5rem;
   }
-
-  // &-title {
-  //   display: grid;
-  //   grid-template-columns: 100%;
-  //   grid-template-rows: 100%;
-
-  //   &-zoom,
-  //   &-text {
-  //     opacity: 1;
-  //     grid-row-start: 1;
-  //     grid-column-start: 1;
-
-  //     @include animation-level(2) {
-  //       transition: opacity var(--transition-standard-in);
-  //     }
-  //   }
-
-  //   &-zoom {
-  //     display: flex;
-  //     align-items: center;
-  //     gap: .25rem;
-  //     pointer-events: none;
-  //     opacity: 0;
-  //     cursor: var(--custom-cursor, pointer);
-  //     color: var(--primary-color);
-
-  //     &-icon {
-  //       font-size: 1.5rem;
-  //     }
-  //   }
-
-  //   &.is-zoomed &-text {
-  //     opacity: 0;
-  //     pointer-events: none;
-  //   }
-
-  //   &.is-zoomed &-zoom {
-  //     opacity: 1;
-  //     pointer-events: all;
-  //   }
-  // }
 
   &-post {
     &-title {

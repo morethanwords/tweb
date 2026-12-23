@@ -3,11 +3,6 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {Message} from '@layer';
 import pause from '@helpers/schedulers/pause';
 
-// An album goes whole or not at all: a file that cannot be sent leaves the others unsent too, failed with
-// it, so that each can be deleted; none is left waiting for good. A file whose upload was cancelled is left
-// out, and an album with nothing left sends nothing. Its caption goes with its first file sent, however long
-// each file takes to upload.
-
 const peerId = (-77 as ChatId).toPeerId(true);
 
 type Call = {method: string, params: any};
@@ -48,7 +43,7 @@ function setup(fail: {upload?: number[], cancel?: number[], uploadMedia?: number
       return {_: 'messageMediaPhoto', pFlags: {}, photo: {_: 'photo', id: '' + (100 + idx), access_hash: '0', file_reference: new Uint8Array(), sizes: []}};
     }
 
-    return undefined; // * what the updates do is not looked at here
+    return undefined;
   });
 
   Object.assign(manager as any, {

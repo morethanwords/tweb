@@ -4,18 +4,7 @@ import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
 import {ChatType} from '@components/chat/chatType';
 import {BubbleTimelineKey, compareBubbleTimelineKeys, makeBubbleTimelineKey} from '@components/chat/bubbleTimelineOrder';
-
-/**
- * The order and grouping of a chat's bubbles, driven through the code paths the chat uses: a batch of new
- * bubbles (`groupBubbles` + `mountUnmountGroups`), a message taking its server identity
- * (`updateGroupedMessage`, behind `history_update`, `message_sent` and the Solid body), a deletion
- * (`removeAndUnmountBubble`). Every expectation is the rule, written down before the code ran:
- * - top to bottom, messages go by id; a send still on its way by its temporary id (a step past the message
- *   that was last when it was sent) until an earlier send takes its server id — then right behind that one,
- *   in the order they were sent; an ephemeral message comes right after the message it follows, which keeps
- *   it while it is dated no later;
- * - neighbours share a group exactly when they can be grouped: one sender, one day, at most 121 s apart.
- */
+import {NULL_PEER_ID} from '@appManagers/constants';
 
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 let BubbleGroups: typeof import('@components/chat/bubbleGroups').default;
@@ -24,7 +13,7 @@ let STICKY_OFFSET: number;
 const PEER_ID = 10 as PeerId;
 const MY_ID = 20 as PeerId;
 const DAY = 86400;
-const T = DAY * 20000 + 3600; // some day, an hour in
+const T = DAY * 20000 + 3600;
 
 beforeAll(async() => {
   const loaded = await loadChatBubbles();
@@ -60,12 +49,10 @@ function outgoing(name: string, mid: number, date: number): TestMessage {
   return {...incoming(name, mid, date), pFlags: {out: true}, fromId: MY_ID};
 }
 
-/** a send on its way: a temporary id a step past the top message, as `generateTempMessageId` makes it */
 function sending(name: string, mid: number, date: number): TestMessage {
   return {...outgoing(name, mid, date), pending: true};
 }
 
-/** the same message once the server has given it its id (and date) */
 function confirmed(message: TestMessage, mid: number, date = message.date): TestMessage {
   const {pending, ...rest} = message;
   return {...rest, id: mid, mid, date};
@@ -86,7 +73,6 @@ function makeChat(type = ChatType.Chat) {
   document.body.append(root);
   const middlewareHelper = getMiddleware();
   const dateContainers = new Map<number, {container: HTMLElement, groupsLength: number}>();
-  /** the server ids the sends took, by temporary id (`message_sent`) */
   const changedMids = new Map<number, number>();
   const chat: any = {
     type,
@@ -117,12 +103,10 @@ function makeChat(type = ChatType.Chat) {
     selection: {isSelecting: false},
     getMessageByPeer: (_: PeerId, mid: number) => mirror.get(mid)
   };
-  /** the messages as the mirror has them, once the server has taken them (`sent`) */
   const mirror = new Map<number, TestMessage>();
 
   const bubbleGroups = new BubbleGroups(chat);
   const bubblesToReplace = new Map<HTMLElement, {regroupMessage?: Message.message}>();
-  /** the chat's bubbles by full mid, as `getBubble` reads them */
   const registry: Record<string, HTMLElement> = {};
   const harness = Object.assign(Object.create(ChatBubbles.prototype), {
     chat,
@@ -139,7 +123,6 @@ function makeChat(type = ChatType.Chat) {
     setUnreadDelimiter: (): void => undefined,
     prepareToSaveScroll: () => ({}),
     lazyLoadQueue: {setAllSeen: () => {}},
-    // the bubble's own render is not what these tests look at
     safeRenderMessage: (): void => undefined
   }) as any;
   const batchLog = Object.assign(() => {}, {groupCollapsed: () => {}, groupEnd: () => {}});
@@ -157,13 +140,11 @@ function makeChat(type = ChatType.Chat) {
   return {
     root,
     bubbleGroups,
-    /** a replacement render of a bubble that its batch has not committed yet */
     stageReplacement(name: string) {
       const transaction: {regroupMessage?: Message.message} = {};
       bubblesToReplace.set(bubbles.get(name), transaction);
       return transaction;
     },
-    /** a batch of new bubbles, the way `processBatch` files and mounts them */
     render(...messages: TestMessage[]) {
       const {groups} = harness.groupBubbles(messages.map((message) => ({
         bubble: makeBubble(message),
@@ -172,7 +153,6 @@ function makeChat(type = ChatType.Chat) {
       })));
       bubbleGroups.mountUnmountGroups(groups);
     },
-    /** renders under way: each bubble registered under its message, its result queued (`safeRenderMessage`) */
     startRendering(...messages: TestMessage[]) {
       return messages.map((message) => {
         const bubble = makeBubble(message);
@@ -180,11 +160,9 @@ function makeChat(type = ChatType.Chat) {
         return {bubble, message, reverse: false, promises: [] as Promise<any>[], updatePosition: true};
       });
     },
-    /** the batch that files and mounts finished renders (`processBatch`) */
     batch(queue: Array<{bubble: HTMLElement, message: TestMessage}>) {
       return harness.processBatch(queue, <T>(promise: T) => promise, batchLog);
     },
-    /** a send's server id taken over by its bubble wherever its render stands, as `message_sent` does it */
     sent(message: TestMessage, mid: number) {
       const bubble = bubbles.get(message.name);
       mirror.set(mid, confirmed(message, mid));
@@ -193,26 +171,21 @@ function makeChat(type = ChatType.Chat) {
       registry[harness.makeFullMid(confirmed(message, mid))] = bubble;
       bubble.dataset.mid = '' + mid;
     },
-    /** an album's bubble, rendered by `was`, rendered again with the items it has now (`rerenderGroupedBubble`) */
     rerenderAlbum(was: TestMessage, main: TestMessage) {
       const bubble = bubbles.get(was.name);
       const fullMid = harness.makeFullMid(was);
       registry[fullMid] = bubble;
       harness.rerenderGroupedBubble(bubble, fullMid, main);
     },
-    /** the messages the chat holds as rendered, top to bottom */
     history() {
       return harness.getRenderedHistory('asc');
     },
-    /** the server's identity for a message already on screen */
     update(message: TestMessage, options?: {regroup?: boolean}) {
       harness.updateGroupedMessage(bubbles.get(message.name), message, options);
     },
-    /** a streamed message made final on its own bubble (`commitFinalTypingMessage`) */
     finalize(message: TestMessage) {
       harness.repositionMessageBubblePreservingScroll(bubbles.get(message.name), message);
     },
-    /** a replacement render committed by its batch (`commitBubbleReplacements`), mounted once */
     commitReplacement(message: TestMessage) {
       bubbleGroups.mountUnmountGroups(harness.repositionMessageBubble(bubbles.get(message.name), message, false));
     },
@@ -222,7 +195,6 @@ function makeChat(type = ChatType.Chat) {
     remove(name: string) {
       bubbleGroups.removeAndUnmountBubble(bubbles.get(name));
     },
-    /** what is on screen, top to bottom */
     order() {
       return Array.from(root.querySelectorAll<HTMLElement>('.bubble')).map((bubble) => bubble.dataset.name);
     },
@@ -236,7 +208,6 @@ function makeChat(type = ChatType.Chat) {
         return Array.from(group.querySelectorAll<HTMLElement>('.bubble')).map((bubble) => bubble.dataset.name);
       });
     },
-    /** the module's own bookkeeping says what the screen shows */
     expectConsistent() {
       const name = (item: {bubble: HTMLElement}) => item.bubble.dataset.name;
       expect(bubbleGroups.itemsArr.map(name).reverse()).toEqual(this.order());
@@ -245,6 +216,35 @@ function makeChat(type = ChatType.Chat) {
     }
   };
 }
+
+describe('forwards from accounts that hide themselves', () => {
+  function hidden(name: string, mid: number, date: number, fromName: string): TestMessage {
+    return {
+      ...incoming(name, mid, date),
+      fromId: NULL_PEER_ID,
+      fwd_from: {_: 'messageFwdHeader', pFlags: {}, from_name: fromName, date: date - 3600}
+    };
+  }
+
+  test('share a group only under one name', () => {
+    const chat = makeChat();
+    chat.render(hidden('a', 100, T, 'Alice'), hidden('b', 101, T, 'Bob'), hidden('c', 102, T, 'Bob'));
+
+    expect(chat.groups()).toEqual([['a'], ['b', 'c']]);
+    chat.expectConsistent();
+  });
+
+  test('leave the group of a name they no longer have', () => {
+    const chat = makeChat();
+    chat.render(hidden('a', 100, T, 'Alice'), hidden('b', 101, T, 'Alice'));
+    expect(chat.groups()).toEqual([['a', 'b']]);
+
+    chat.update(hidden('b', 101, T, 'Bob'));
+
+    expect(chat.groups()).toEqual([['a'], ['b']]);
+    chat.expectConsistent();
+  });
+});
 
 describe('a send the server confirms', () => {
   test('keeps an incoming message that arrives late above the sends that came after it', () => {
@@ -258,7 +258,6 @@ describe('a send the server confirms', () => {
     chat.render(b);
     expect(chat.order()).toEqual(['x', 'a', 'b']);
 
-    // the server took `a` after a message it had not delivered yet
     chat.update(confirmed(a, 102));
     expect(chat.order()).toEqual(['x', 'a', 'b']);
     chat.render(incoming('i', 101, T + 9));
@@ -279,7 +278,6 @@ describe('a send the server confirms', () => {
     chat.render(a);
     chat.render(sending('b', 100.0002, T + 11));
 
-    // `message_sent` cancelling a replacement that was being staged
     chat.update(confirmed(a, 101), {regroup: true});
 
     expect(chat.order()).toEqual(['x', 'a', 'b']);
@@ -376,7 +374,6 @@ describe('a send the server confirms', () => {
     const c = sending('c', 100.0003, T + 12);
     await chat.batch(chat.startRendering(a));
 
-    // sent in a burst: the server takes `a` before the bubbles of `b` and `c` are in
     chat.sent(a, 102);
     chat.update(confirmed(a, 102));
     await chat.batch(chat.startRendering(b));
@@ -395,7 +392,6 @@ describe('a send the server confirms', () => {
     chat.sent(b, 104);
     chat.update(confirmed(b, 104));
 
-    // `b` takes an id past `c`'s, and moves behind it then, as it would have with its bubble in all along
     expect(chat.order()).toEqual(['x', 'i', 'a', 'c', 'b']);
     chat.expectConsistent();
   });
@@ -427,7 +423,6 @@ describe('a send the server confirms', () => {
     chat.update(confirmed(a, 102));
     expect(chat.order()).toEqual(['x', 'a', 'b']);
 
-    // * an upload's bubble comes in after the texts sent behind it
     await chat.batch(chat.startRendering(e));
     await chat.batch(chat.startRendering(c));
     await chat.batch(chat.startRendering(d));
@@ -446,7 +441,6 @@ describe('a send the server confirms', () => {
     chat.sent(a, 101);
     chat.update(confirmed(a, 101));
 
-    // * the next temporary id is a step past the server id `a` took
     chat.render(sending('c', 101.0001, T + 12));
 
     expect(chat.order()).toEqual(['x', 'a', 'b', 'c']);
@@ -476,7 +470,6 @@ describe('a send the server confirms', () => {
 
     expect(chat.order()).toEqual(['x', 'a', 'i']);
 
-    // the server took `a` before it made `i`
     chat.update(confirmed(a, 102));
 
     expect(chat.order()).toEqual(['x', 'a', 'i']);
@@ -490,7 +483,6 @@ describe('a send the server confirms', () => {
     const a = sending('a', 100.0001, T + 10);
     chat.render(a);
 
-    // a slow send: the server dates it more than two minutes after it was typed
     chat.update(confirmed(a, 101, T + 300));
     chat.render(outgoing('b', 102, T + 301));
 
@@ -501,7 +493,7 @@ describe('a send the server confirms', () => {
   test('joins the group before it when the server dates it close enough', () => {
     const chat = makeChat();
     chat.render(outgoing('x', 100, T));
-    const a = sending('a', 100.0001, T + 200); // a clock running ahead
+    const a = sending('a', 100.0001, T + 200);
     chat.render(a);
     expect(chat.groups()).toEqual([['x'], ['a']]);
 
@@ -528,14 +520,13 @@ describe('a send the server confirms', () => {
     const chat = makeChat();
     const midnight = T - 3600 + DAY;
     chat.render(incoming('x', 100, midnight - 60));
-    const a = sending('a', 100.0001, midnight - 10); // a long upload
+    const a = sending('a', 100.0001, midnight - 10);
     chat.render(a);
     chat.render(incoming('y', 101, midnight + 10));
 
     expect(chat.days()).toEqual([['x', 'a'], ['y']]);
     chat.expectConsistent();
 
-    // the server dates it when it finishes: after midnight, after `y`
     chat.update(confirmed(a, 102, midnight + 20));
 
     expect(chat.days()).toEqual([['x'], ['y', 'a']]);
@@ -587,7 +578,6 @@ describe('a send the server confirms', () => {
     chat.sent(a, 101);
     chat.update(confirmed(a, 101));
 
-    // sent in a burst: b and c wait for the next batch, and the server takes them meanwhile
     const b = sending('b', 101.0001, T + 11);
     const c = sending('c', 101.0002, T + 12);
     const queue = chat.startRendering(b, c);
@@ -599,7 +589,6 @@ describe('a send the server confirms', () => {
     expect(chat.groups()).toEqual([['x'], ['a', 'b', 'c']]);
     chat.expectConsistent();
 
-    // `history_update`, which waits for that batch
     chat.update(confirmed(b, 102));
     chat.update(confirmed(c, 103));
 
@@ -609,24 +598,22 @@ describe('a send the server confirms', () => {
   });
 
   test('groups a scheduled send the server took before its batch began by the message it became', async() => {
+    // Scheduled chats receive no history_update to rekey the bubble after message_sent.
     const chat = makeChat(ChatType.Scheduled);
     const a = sending('a', 100.0001, T + 600);
     const queue = chat.startRendering(a);
     chat.sent(a, 101);
     await chat.batch(queue);
 
-    // a scheduled chat has no `history_update` to give it that identity later
     expect(chat.history()).toEqual(['10_101']);
     chat.expectConsistent();
   });
 
   test.each([
-    // `message_sent` came first, and found no bubble to give the id to
     ['a send the server took before its render began', () => {
       const a = sending('a', 100.0001, T + 10);
       return {event: a, now: confirmed(a, 101), changedMids: new Map([[a.mid, 101]])};
     }],
-    // the new message and its edit came in one batch, and the edit found no bubble to go to
     ['a message edited in the batch it came in', () => {
       const a = incoming('a', 101, T + 10);
       return {event: a, now: {...a, message: 'a, edited', edit_date: T + 11}, changedMids: new Map<number, number>()};
@@ -657,7 +644,7 @@ describe('an album', () => {
     const chat = makeChat();
     chat.render(incoming('x', 99, T));
     const b: TestMessage = {...incoming('b', 101, T + 1), grouped_id: 'g'};
-    chat.render(b); // the album as far as it has come: its second item
+    chat.render(b);
 
     chat.rerenderAlbum(b, {...incoming('a', 100, T + 1), grouped_id: 'g'});
 
@@ -669,7 +656,6 @@ describe('an album', () => {
 describe('grouping', () => {
   test('joins the nearest group of a sender, not one further away', () => {
     const chat = makeChat();
-    // dates out of step with ids, as in an imported chat: 1 and 2 are too far apart to share a group
     chat.render(outgoing('1', 1, T + 300));
     chat.render(outgoing('2', 2, T + 100));
     chat.render(outgoing('3', 3, T + 200));
@@ -681,7 +667,6 @@ describe('grouping', () => {
 
   test('keeps every message on screen when a deletion joins two groups', () => {
     const chat = makeChat();
-    // 1 is within two minutes of 3 but not of 2, so 1, 2 and 3 only share a group in the order they came
     chat.render(outgoing('3', 3, T + 100));
     chat.render(outgoing('1', 1, T));
     chat.render(outgoing('2', 2, T + 200));
@@ -728,7 +713,6 @@ describe('ephemeral messages', () => {
 
   test('stay put when history with skewed dates comes around them', () => {
     const chat = makeChat();
-    // r1 is newer by id, r2 by date: no order by date alone holds all three
     chat.render(outgoing('r1', 100, T + 2), incoming('r2', 101, T));
     chat.render(ephemeral('e', EPHEMERAL + 1, T + 1, 1));
     chat.render(sending('a', 101.0001, T + 3));
@@ -741,7 +725,6 @@ describe('ephemeral messages', () => {
     const chat = makeChat();
     chat.render(incoming('100', 100, T));
     chat.render(ephemeral('e', EPHEMERAL + 1, T + 5, 1));
-    // delivered late: dated before the ephemeral message, but it came after it
     chat.render(incoming('101', 101, T + 4));
     const a = sending('a', 101.0001, T + 6);
     chat.render(a);
@@ -768,7 +751,7 @@ describe('ephemeral messages', () => {
   test.each(['on its own bubble', 'by its batch'] as const)('stay under a streamed message made final %s', (way) => {
     const chat = makeChat();
     chat.render(incoming('h', 100, T));
-    const draft = incoming('draft', 100.0001, T + 1); // a bot's reply on its way, at a temporary id
+    const draft = incoming('draft', 100.0001, T + 1);
     chat.render(draft);
     chat.render(ephemeral('e', EPHEMERAL + 1, T + 2, 1));
     expect(chat.order()).toEqual(['h', 'draft', 'e']);

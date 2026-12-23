@@ -12,21 +12,19 @@ export const ONE_WEEK = 604800;
 export const ONE_WEEK_MINUTES = 10080;
 export const MILLIS_IN_MINUTE = 60 * 1000;
 
-/**
- * The earliest minute a date/time picker may offer for a "send at/after
- * `minTimeMs`" control, evaluated against the current time `nowMs`.
- *
- * Takes the later of the two and rounds it UP to the next full minute: a
- * partially-elapsed minute's :00 instant is already in the past, so offering it
- * would let the user pick a time behind real time — which the server rejects
- * (e.g. a giveaway end-date that must be strictly in the future). The `max`
- * keeps the caller's lead time as a floor while never falling behind the clock.
- *
- * Both arguments and the result are UNIX timestamps in MILLISECONDS; the result
- * is minute-aligned.
- */
+/** The earliest minute a picker may offer: the later of `minTimeMs` and `nowMs`, rounded UP to a full minute (a partly elapsed minute's :00 is already past, which the server rejects). Millisecond timestamps. */
 export function earliestSelectableMinuteMs(minTimeMs: number, nowMs: number) {
   return Math.ceil(Math.max(minTimeMs, nowMs) / MILLIS_IN_MINUTE) * MILLIS_IN_MINUTE;
+}
+
+/**
+ * The moment of `hours`:`minutes` on the date of `day`, local time - the one a date picker gives back for them: where
+ * the clocks go back an hour and those come twice, the first
+ */
+export function timeOnDay(day: Date, hours: number, minutes: number) {
+  const date = new Date(day);
+  date.setHours(hours, minutes, 0, 0);
+  return date;
 }
 
 export function getWeekDays() {
@@ -58,13 +56,11 @@ export function fillLocalizedDates() {
   daysLocalized.splice(0, daysLocalized.length, ...getWeekDays());
 }
 
-// https://stackoverflow.com/a/6117889
 export const getWeekNumber = (date: Date) => {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
   const dayNum = d.getUTCDay() || 7;
   d.setUTCDate(d.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  // getTime() deltas are in milliseconds, so divide by ms-per-day (ONE_DAY is in seconds)
   return Math.ceil((((d.getTime() - yearStart.getTime()) / (ONE_DAY * 1000)) + 1) / 7);
 };
 
@@ -112,14 +108,14 @@ export function formatDateAccordingToTodayNew(time: Date) {
   const timestamp = time.getTime() / 1000 | 0;
 
   const options: Intl.DateTimeFormatOptions = {};
-  if((now - timestamp) < ONE_DAY && today.getDate() === time.getDate()) { // if the same day
+  if((now - timestamp) < ONE_DAY && today.getDate() === time.getDate()) {
     options.hour = options.minute = '2-digit';
-  } else if(today.getFullYear() !== time.getFullYear()) { // different year
+  } else if(today.getFullYear() !== time.getFullYear()) {
     options.year = options.day = 'numeric';
     options.month = '2-digit';
-  } else if((now - timestamp) < (ONE_DAY * 7) && getWeekNumber(today) === getWeekNumber(time)) { // current week
+  } else if((now - timestamp) < (ONE_DAY * 7) && getWeekNumber(today) === getWeekNumber(time)) {
     options.weekday = 'short';
-  } else { // same year
+  } else {
     options.month = 'short';
     options.day = 'numeric';
   }
@@ -152,15 +148,15 @@ export function formatFullSentTimeRaw(timestamp: number, options: {
   const timeEl = options.combined ? undefined : formatTime(time);
 
   let dateEl: HTMLElement;
-  if(!options.noToday && diff < ONE_DAY && date.getDate() === time.getDate()) { // if the same day
+  if(!options.noToday && diff < ONE_DAY && date.getDate() === time.getDate()) {
     dateEl = i18n(options.capitalize ? 'Date.Today' : 'Peer.Status.Today');
-  } else if(!options.noToday && diff > 0 && diff < (ONE_DAY * 2) && new Date(date.getTime() - ONE_DAY * 1000).getDate() === time.getDate()) { // yesterday
+  } else if(!options.noToday && diff > 0 && diff < (ONE_DAY * 2) && new Date(date.getTime() - ONE_DAY * 1000).getDate() === time.getDate()) {
     dateEl = i18n(options.capitalize ? 'Yesterday' : 'Peer.Status.Yesterday');
 
     if(options.capitalize) {
       dateEl.style.textTransform = 'capitalize';
     }
-  } else if(date.getFullYear() !== time.getFullYear()) { // different year
+  } else if(date.getFullYear() !== time.getFullYear()) {
     dateEl = new I18n.IntlDateElement({
       date: time,
       options: {
@@ -170,7 +166,6 @@ export function formatFullSentTimeRaw(timestamp: number, options: {
         ...(options.combined ? formatTimeOptions : {})
       }
     }).element;
-    // dateStr = months[time.getMonth()].slice(0, 3) + ' ' + time.getDate() + ', ' + time.getFullYear();
   } else {
     dateEl = new I18n.IntlDateElement({
       date: time,
@@ -180,7 +175,6 @@ export function formatFullSentTimeRaw(timestamp: number, options: {
         ...(options.combined ? formatTimeOptions : {})
       }
     }).element;
-    // dateStr = months[time.getMonth()].slice(0, 3) + ' ' + time.getDate();
   }
 
   return {dateEl, timeEl};
@@ -219,7 +213,6 @@ export function formatMonthsDuration(months: number, bold?: boolean) {
   );
 }
 
-// https://github.com/DrKLO/Telegram/blob/d52b2c921abd3c1e8d6368858313ad0cb0468c07/TMessagesProj/src/main/java/org/telegram/ui/Adapters/FiltersView.java
 const minYear = 2013;
 const yearPattern = new RegExp('20[0-9]{1,2}');
 const anyLetterRegExp = `\\p{L}`;
@@ -536,12 +529,12 @@ function createForDayMonth(dates: DateData[], day: number, month: number) {
 
 function formatterMonthYear(timestamp: number) {
   const date = new Date(timestamp);
-  return monthsLocalized[date.getMonth()]/* .slice(0, 3) */ + ' ' + date.getFullYear();
+  return monthsLocalized[date.getMonth()] + ' ' + date.getFullYear();
 }
 
 function formatterDayMonth(timestamp: number) {
   const date = new Date(timestamp);
-  return monthsLocalized[date.getMonth()]/* .slice(0, 3) */ + ' ' + date.getDate();
+  return monthsLocalized[date.getMonth()] + ' ' + date.getDate();
 }
 
 function formatterYearMax(timestamp: number) {

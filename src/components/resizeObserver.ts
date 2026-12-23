@@ -3,7 +3,6 @@ import {hotEffect} from '@helpers/hotModule';
 
 type ResizeCallback = (entry: ResizeObserverEntry) => void;
 
-// * the element's callbacks, and a weak handle to it for carrying it over to another window's observer
 const resizeObserverMap: WeakMap<Element, {callbacks: ResizeCallback[], ref: WeakRef<Element>}> = new WeakMap();
 const observedRefs: Set<WeakRef<Element>> = new Set();
 
@@ -52,10 +51,6 @@ export function observeResize(element: Element, callback: ResizeCallback) {
   };
 }
 
-/**
- * Removes a resize observer callback for the given element.
- * If no callback is provided, all callbacks for the element are removed.
- */
 export function unobserveResize(element: Element, callback?: ResizeCallback) {
   const item = resizeObserverMap.get(element);
   if(!item) return;

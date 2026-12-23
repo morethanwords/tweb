@@ -5,7 +5,7 @@ import {INSTANT_VIEW_MEDIA_MAX_HEIGHT, instantViewStyles} from '@components/inst
 import {ALBUM_ITEM_SPACING} from '@components/prepareAlbum';
 import type {Document, PageBlock, Photo} from '@layer';
 import I18n from '@lib/langPack';
-import {resizeObserverInstances} from '@/tests/mocks/resizeObserver';
+import {emitResize} from '@/tests/mocks/resizeObserver';
 
 describe('Tiptap chat input editor: MediaActions', () => {
   const {mountEditor, openRichMediaMenu, richMediaMenuItem} = useChatInputEditorHarness();
@@ -298,14 +298,7 @@ describe('Tiptap chat input editor: MediaActions', () => {
     expect(getGap()).toBeCloseTo(ALBUM_ITEM_SPACING, 5);
 
     const media = input.querySelector<HTMLElement>('.chat-input-rich-media')!;
-    const resizeObserver = resizeObserverInstances.find((observer) => (
-      observer.observe.mock.calls.some(([target]) => target === media)
-    ));
-    expect(resizeObserver).not.toBeUndefined();
-    resizeObserver!.callback([{
-      contentRect: {width: 640},
-      target: media
-    } as unknown as ResizeObserverEntry], resizeObserver! as unknown as ResizeObserver);
+    emitResize(media, {contentRect: {width: 640}});
     expect(parseFloat(canvas.style.getPropertyValue('--width'))).toBe(640);
     expect(getGap()).toBeCloseTo(ALBUM_ITEM_SPACING, 5);
   });

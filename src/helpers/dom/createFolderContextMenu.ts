@@ -6,6 +6,7 @@ import type {AppDialogsManager} from '@lib/appDialogsManager';
 import {FOLDER_ID_ALL, REAL_FOLDERS} from '@appManagers/constants';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import findUpClassName from '@helpers/dom/findUpClassName';
+import noop from '@helpers/noop';
 import useChatListUnreadOnly from '@stores/chatListUnreadOnly';
 
 export default function createFolderContextMenu({
@@ -35,7 +36,6 @@ export default function createFolderContextMenu({
   }
 
   const [unreadOnly] = useChatListUnreadOnly();
-  // * the folder is on screen with its unread chats only - any other one opens with them
   const showsUnreadOnly = () => unreadOnly() && clickFilterId === appDialogsManager.filterId;
 
   let clickFilterId: number;
@@ -82,7 +82,7 @@ export default function createFolderContextMenu({
       className: 'danger',
       text: 'Delete',
       onClick: () => {
-        _AppEditFolderTab.deleteFolder(clickFilterId);
+        _AppEditFolderTab.deleteFolder(clickFilterId).catch(noop);
       },
       verify: () => clickFilterId !== FOLDER_ID_ALL
     }],

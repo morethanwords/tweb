@@ -47,6 +47,8 @@ export async function onGiveawayClick(message: Message.message) {
   const isRefunded = isResults && giveawayInfo.pFlags.refunded;
   const isWinner = !isRefunded && isResults && giveawayInfo.pFlags.winner;
   const isParticipating = !isResults && giveawayInfo.pFlags.participating;
+  // * a Stars prize has no gift code to look at: only a winner of a code has the prize to view
+  const prizeSlug = isWinner ? giveawayInfo.gift_code_slug : undefined;
   const isStars = !!giveaway.stars;
   const onlyNewSubscribers = giveaway.pFlags.only_new_subscribers;
   const quantity = isMediaResults ? giveaway.winners_count + giveaway.unclaimed_count : giveaway.quantity;
@@ -174,7 +176,7 @@ export async function onGiveawayClick(message: Message.message) {
   await confirmationPopup({
     titleLangKey: isResults ? 'BoostingGiveawayEnd' : 'BoostingGiveAwayAbout',
     description: d,
-    button: isWinner ? {
+    button: prizeSlug ? {
       langKey: 'BoostingGiveawayViewPrize'
     } : {
       langKey: 'OK',
@@ -182,8 +184,8 @@ export async function onGiveawayClick(message: Message.message) {
     }
   });
 
-  if(isWinner) {
-    showGiftLinkPopup(giveawayInfo.gift_code_slug);
+  if(prizeSlug) {
+    showGiftLinkPopup(prizeSlug);
   }
 }
 
@@ -191,8 +193,6 @@ export default function Giveaway(props: {
   giveaway: MessageMedia.messageMediaGiveaway | MessageMedia.messageMediaGiveawayResults,
   loadPromises?: Promise<any>[]
 }) {
-  // props.giveaway.countries_iso2 = ['UA', 'PL', 'AE'];
-
   const middleware = createMiddleware().get();
   const giveaway = props.giveaway;
   const isResults = giveaway._ === 'messageMediaGiveawayResults';
@@ -201,7 +201,12 @@ export default function Giveaway(props: {
     const span = document.createElement('span');
     span.classList.add('bubble-giveaway-country');
     const country = I18n.countriesList.find((country) => country.iso2 === iso2);
-    span.append(wrapEmojiText(getCountryEmoji(iso2) + ' ' + (country.name || country.default_name)));
+    if(country) {
+      span.append(wrapEmojiText(getCountryEmoji(iso2) + ' ' + (country.name || country.default_name)));
+    } else {
+      span.dir = 'ltr';
+      span.append(iso2);
+    }
     return span;
   });
 

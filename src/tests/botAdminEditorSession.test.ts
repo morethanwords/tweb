@@ -1,11 +1,6 @@
 import '@helpers/peerIdPolyfill';
 import type {Chat} from '@layer';
 
-/*
- * The admin rights editor a bot is offered in opens for the account the offer was made in: when the tab has
- * switched to another account by the time the bot's place in the chat is known, it is not opened over that one.
- */
-
 const mocks = vi.hoisted(() => ({
   openUserPermissionsTab: vi.fn(),
   leaving: false
@@ -26,7 +21,6 @@ vi.mock('@components/popups/pickUser', () => ({default: vi.fn()}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn()}));
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: vi.fn(), dispatchEvent: vi.fn()}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: vi.fn()}}));
 
@@ -41,7 +35,6 @@ const channel = {
 
 function open() {
   const managers = {
-    // * the bot is not in the channel yet: the editor starts from a plain member made up for it
     appProfileManager: {getParticipantOrMissing: vi.fn(() => Promise.resolve({
       participant: {_: 'channelParticipant', user_id: 7, date: 0},
       missing: true

@@ -1,6 +1,7 @@
 import type {Message, PageBlock, PageCaption, RichMessage, RichText} from '@layer';
 import I18n from '@lib/langPack';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {details} from '@/tests/helpers/richText';
 import getRichMessagePreview, {getRichMessagePreviewMedia} from '@components/wrappers/richMessagePreview';
 
 // wrapRichText's graph starts the app's workers on import, messageForReply's builds the sidebars
@@ -9,7 +10,6 @@ vi.mock('@components/sidebarLeft', () => import('@/tests/mocks/stubModule'));
 vi.mock('@components/sidebarRight', () => import('@/tests/mocks/stubModule'));
 
 const text = (value: string): RichText => ({_: 'textPlain', text: value});
-// the separator between blocks: two spaces, the first unbreakable
 const _ = '\u00A0 ';
 const caption: PageCaption = {_: 'pageCaption', text: {_: 'textEmpty'}, credit: {_: 'textEmpty'}};
 
@@ -24,7 +24,6 @@ function richMessage(blocks: PageBlock[], media: Partial<RichMessage> = {}): Ric
   };
 }
 
-/** A message of nothing but `rich_message` */
 function richTextMessage(rich_message: RichMessage): Message.message {
   return {
     _: 'message',
@@ -92,7 +91,7 @@ describe('getRichMessagePreview', () => {
       {_: 'pageBlockMath', source: 'x^2'},
       {_: 'pageBlockPhoto', pFlags: {}, photo_id: 1, caption},
       {_: 'pageBlockSlideshow', items: [], caption},
-      {_: 'pageBlockDetails', pFlags: {}, title: text('More'), blocks: [{_: 'pageBlockParagraph', text: text('hidden')}]}
+      details(text('More'), 'hidden')
     ]));
 
     expect(preview.text).toBe(`⊞ Table${_}⊞ Scores${_}fx Formula${_}Photo${_}Slideshow${_}More`);
@@ -144,15 +143,13 @@ describe('getRichMessagePreview', () => {
     const {default: wrapMessageForReply} = await import('@components/wrappers/messageForReply');
     const reply = await wrapMessageForReply({
       message: richTextMessage(richMessage([{_: 'pageBlockParagraph', text: text('word '.repeat(40))}])),
-      managers: {} as any, // * a message with no media asks them nothing
+      managers: {} as any,
       plain: true
     });
 
     expect(reply).toBe('word '.repeat(30).trimEnd() + '…');
   });
 
-  // the server keeps an anchor's name as given: as an id, one named as an id of the app or a tg: link's handler
-  // (`tg_x=…`) would stand for that in the document (`getElementById`, the window's names)
   it('keeps an anchor\'s text in a reply, never its name as an id', {timeout: 60_000}, async() => {
     stubBrowserGlobals();
     const {default: wrapMessageForReply} = await import('@components/wrappers/messageForReply');
@@ -177,7 +174,6 @@ describe('getRichMessagePreview', () => {
 
     container.remove();
 
-    // the text keeps the rest of its formatting
     const preview = getRichMessagePreview(message.rich_message);
     expect(preview.entities.map((entity) => entity._)).toEqual(['messageEntityBold', 'messageEntityBold']);
   });
@@ -237,7 +233,6 @@ describe('messageEntityIcon', () => {
     const {default: wrapRichText} = await import('@lib/richTextProcessor/wrapRichText');
 
     const container = document.createElement('div');
-    // the emoji parsed over the icon's text (a translatable text gets them) is not drawn a second time
     container.append(wrapRichText('✅ done', {
       entities: [
         {_: 'messageEntityIcon', offset: 0, length: 1, icon: 'checkboxon'},

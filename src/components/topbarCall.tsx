@@ -17,8 +17,8 @@ import CallInstance from '@lib/calls/callInstance';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {TabManagers} from '@lib/managers';
 import SetTransition from '@components/singleTransition';
-import PopupElement from '@components/popups/indexTsx';
-import showGroupCallPopup, {GROUP_CALL_POPUP_KIND} from '@components/groupCall';
+import showGroupCallPopup from '@components/groupCall';
+import {isGroupCallPopupShown} from '@components/groupCall/popupKind';
 import showCallPopup from '@components/call';
 import PeerTitle from '@components/peerTitle';
 import GroupCallTitleElement from '@components/groupCall/title';
@@ -79,7 +79,6 @@ export type TopbarCallController = {
   destroy: () => void
 };
 
-/** Bring a call the user is in into view: what a click on its plate does, and a link to that very call. */
 export function showOngoingCall(instance: AnyInstance) {
   if(instance instanceof RtmpCallInstance) {
     AppMediaViewerRtmp.closeActivePip();
@@ -100,8 +99,6 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
   const [statusAnnouncementsEnabled, setStatusAnnouncementsEnabled] = createSignal(true);
   const [migratingInstance, setMigratingInstance] = createSignal<CallInstance | undefined>();
 
-  // Tracked solely for `toggleUninteruptableActivity` calls.
-  let currentActivityName: string | undefined;
   let reopenGroupCallPopupAfterRecovery = false;
 
   const [avatarPeers, setAvatarPeers] = createSignal<PeerId[]>([]);
@@ -110,7 +107,6 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
   let statusEl!: HTMLDivElement;
   let extraEl!: HTMLDivElement;
 
-  // Imperative widgets — one per kind, created on first use.
   let groupCallTitle: GroupCallTitleElement | undefined;
   let groupCallDescription: GroupCallDescriptionElement | undefined;
   let callDescription: CallDescriptionElement | undefined;
@@ -137,10 +133,12 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     }
   };
 
+  // * the auto-lock waits while the plate shows a call, under one name whichever call it is: the plate goes from
+  // * one call to the next without closing (a 1-on-1 moving into a conference), and a name of each kind of call
+  // * left the first one's on for good
   const toggleActivity = (active: boolean) => {
-    if(!currentActivityName) return;
     apiManagerProxy.invoke('toggleUninteruptableActivity', {
-      activity: currentActivityName,
+      activity: 'InCall',
       active
     });
   };
@@ -156,21 +154,14 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     }
   };
 
-  // Detach listeners + drop instance references — no DOM mutation. Used to
-  // close out a finished call without disturbing the panel's visible state.
   const detachInstance = () => {
     if(!instance()) return;
     setInstance(undefined);
     instanceListenerSetter?.removeAll();
     instanceListenerSetter = undefined;
-    // Keep `currentDescription`: its mounted element stays in `statusEl` /
-    // `extraEl`. `clearCurrentInstance` (called for the *next* incoming
-    // call) wipes it; until then the panel keeps its last visible state.
+    // Keep `currentDescription`: its mounted element stays in `statusEl` / `extraEl` until the next call wipes it.
   };
 
-  // Full reset — wipes DOM content and per-instance signals. Run when a new
-  // instance is about to take over (so the user never sees the empty frame
-  // between calls), NOT mid-hide-animation.
   const clearCurrentInstance = () => {
     if(!instance() && !currentDescription) return;
     titleEl?.replaceChildren();
@@ -194,13 +185,9 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     instanceListenerSetter = undefined;
   };
 
-  // Conference calls have no chat peer, so there's no single group avatar to
-  // show. Pull the (cached) participant peers and stack their avatars instead,
-  // filtering out NULL_PEER_ID / invalid entries so we never render a lone blank
-  // circle — better no avatars than one empty one.
   const refreshConferenceAvatars = (inst: GroupCallInstance) => {
     void inst.participants.then((participants) => {
-      if(instance() !== inst) return; // instance changed while the fetch was in flight
+      if(instance() !== inst) return;
       setAvatarPeers(Array.from(participants.keys()).filter(Boolean));
     }).catch(() => {});
   };
@@ -208,7 +195,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
   const onState = () => {
     const inst = instance();
     if(inst instanceof GroupCallInstance && inst.state === GROUP_CALL_STATE.CLOSED) {
-      reopenGroupCallPopupAfterRecovery = !!PopupElement.getPopups(GROUP_CALL_POPUP_KIND).length;
+      reopenGroupCallPopupAfterRecovery = isGroupCallPopupShown();
     }
     updateInstance(inst);
   };
@@ -255,11 +242,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
       GROUP_CALL_STATE.CONNECTING :
       convertCallStateToGroupState(inst.connectionState, muted);
 
-    // CallDescriptionElement replaces the status with a duration that updates
-    // every second once a P2P call connects. Keep state text live, but take the
-    // ticking duration out of the live region so assistive technology does not
-    // announce every second. CLOSED keeps the previous duration mounted during
-    // the hide transition, so it remains non-live until the next instance.
+    // Keep the ticking duration out of the live region, or assistive technology announces it every second.
     setStatusAnnouncementsEnabled(!(
       inst instanceof CallInstance &&
       (inst.connectionState === CALL_STATE.CONNECTED || inst.connectionState === CALL_STATE.CLOSED)
@@ -290,17 +273,14 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
       return;
     }
 
-    currentActivityName = (inst as Object)?.constructor?.name;
     toggleActivity(true);
 
     setStateClass(state);
     setTitle(inst);
     if(inst instanceof GroupCallInstance) {
       if(inst.chatId) {
-        // Legacy voice chat bound to a chat — show the chat's avatar.
         setAvatarPeers([inst.chatId.toPeerId(true)]);
       } else {
-        // Conference (chatId is NULL_PEER_ID) — stack participant avatars.
         refreshConferenceAvatars(inst);
       }
     } else if(inst instanceof CallInstance) {
@@ -316,8 +296,6 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     setIsMuted(muted);
     setIsRtmp(inst instanceof RtmpCallInstance);
   };
-
-  // ───────────────────────── Global listeners ─────────────────────────
 
   listenerSetter.add(callsController)('instance', ({instance: i}) => {
     if(!instance()) {
@@ -364,20 +342,13 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     }
   });
 
-  // Keep the conference avatar stack fresh as participants join/leave.
   listenerSetter.add(rootScope)('group_call_participant', ({groupCallId, participant}) => {
     const i = instance();
     if(i instanceof GroupCallInstance && !i.chatId && String(i.id) === String(groupCallId)) {
       if(participant.pFlags.self) {
-        // Self-participant arrival unlocks the microphone semantics as well as
-        // changing the participant avatar stack.
         updateInstance(i);
       } else {
-        // The 5s roster poll re-dispatches EVERY row; a full updateInstance per
-        // row is N worker round-trips + N DOM/title rewrites every poll on an
-        // idle call. Non-self rows can only change the avatar stack — self
-        // mute/permission changes additionally flow through the instance's own
-        // 'state' listener.
+        // The 5s roster poll re-dispatches EVERY row; non-self rows only change the avatar stack, so skip the full updateInstance.
         refreshConferenceAvatars(i);
       }
     }
@@ -387,12 +358,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     updateInstance(call);
   });
 
-  // ───────────────────────── Click handlers ─────────────────────────
-
-  // Fire-and-forget behind the leading-edge throttle: the button reflects
-  // `isMuted()`, which the instance's own 'state' / 'muted' events drive. Making
-  // the click await the toggle (and disabling the button meanwhile) turned every
-  // press into a round trip the user had to wait out.
+  // Fire-and-forget: awaiting the toggle and disabling the button turned every press into a round trip.
   const throttledMuteClick = throttle(() => {
     const inst = instance();
     if(inst && !(inst instanceof RtmpCallInstance)) {
@@ -400,9 +366,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     }
   }, 600, true);
 
-  // Ending a call is the one action that must never be locked out: a slow
-  // discard used to leave the button disabled with the call still up. The
-  // in-flight flag only swallows a repeat press, it doesn't disable the button.
+  // Ending a call must never be locked out: the in-flight flag only swallows a repeat press, it doesn't disable the button.
   let hangUpPromise: Promise<unknown> | undefined;
   const onHangUp = async() => {
     const inst = instance();
@@ -434,8 +398,6 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     const inst = instance();
     if(inst) showOngoingCall(inst);
   };
-
-  // ───────────────────────── Plate ─────────────────────────
 
   const plate = createTopbarPlate({
     modifier: 'call',

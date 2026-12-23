@@ -10,11 +10,6 @@ export type InputNotifyKey =
   InputNotifyPeer.inputNotifyChats['_'] |
   InputNotifyPeer.inputNotifyBroadcasts['_'];
 
-/**
- * A chat type's settings as the server has them, following every change of them, for the Notifications tab. Once
- * Reset All is through they are none until asked for again (should the reset's own read of them have failed, this
- * asks the server, and should that fail too, they stay none): the switches compose nothing from the ones it cleared
- */
 export default function createTypeNotifySettings(inputKey: InputNotifyKey) {
   const [notifySettings, setNotifySettings] = createSignal<PeerNotifySettings>();
   const load = () => {

@@ -20,7 +20,6 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 
 export class GroupForumTab extends ForumTab {
-  /** Selecting several topics of this forum at once, for as long as the tab is open */
   protected selection: ForumTopicsSelection;
 
   syncInit(): void {
@@ -45,9 +44,6 @@ export class GroupForumTab extends ForumTab {
 
     const list = this.xd.sortedList.list;
 
-    // * the topics of this forum are selected on their own, and by their own rules - a topic is
-    // * neither archived nor marked unread, and it is closed and reopened instead (Android's
-    // * `TopicsFragment`). The bar stands in for this tab's header, so it goes with the tab
     this.selection = new ForumTopicsSelection({
       managers: this.managers,
       getHeader: () => this.header,
@@ -61,7 +57,6 @@ export class GroupForumTab extends ForumTab {
     this.scrollable.append(list);
     this.xd.bindScrollable();
 
-    // a forum keeps its pinned topics in the same kind of block a folder keeps its pinned chats
     this.xd.attachPinnedReorder();
 
     const getMembershipAction = () => {
@@ -162,7 +157,7 @@ export class GroupForumTab extends ForumTab {
 
       const chat = apiManagerProxy.getChat(chatId);
       if(!(chat as Chat.channel).pFlags.forum) {
-        hotReloadGuard.appDialogsManager.toggleForumTab(undefined, this);
+        this._close();
       }
     });
 
@@ -202,7 +197,6 @@ export class GroupForumTab extends ForumTab {
     ]).then(([
       peerTitle,
       setStatus
-      // _
     ]) => {
       if(!middleware()) {
         return;

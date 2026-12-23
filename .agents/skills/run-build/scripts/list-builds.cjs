@@ -1,10 +1,5 @@
 #!/usr/bin/env node
 /*
- * Lists tweb build snapshots — the git "Build" commits that update public/ —
- * newest first, as a paginated table. Each row carries a stable absolute index
- * (1 = newest) that serve-build.cjs accepts via --index, plus the app version
- * recorded in public/version at that commit.
- *
  *   node list-builds.cjs [--page N] [--size M] [--all] [--json]
  *
  *   --all    include every commit that touched public/ (icons, merges, …),
@@ -29,7 +24,6 @@ function parseArgs(argv) {
   return args;
 }
 
-// All commits touching public/, newest first. Default keeps only "Build" snapshots.
 function getBuilds(all) {
   const out = execFileSync('git', [
     'log',

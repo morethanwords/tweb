@@ -606,6 +606,7 @@ export namespace User {
       bot_can_manage_bots?: true,
       bot_guestchat?: true,
       bot_guard?: true,
+      bot_forum_sidebar?: true,
     }>,
     flags2?: number,
     id: string | number,
@@ -774,6 +775,7 @@ export namespace Chat {
       monoforum?: true,
       forum_tabs?: true,
       in_news?: true,
+      forum_sidebar?: true,
     }>,
     flags2?: number,
     id: string | number,
@@ -961,6 +963,7 @@ export namespace ChatFull {
     about: string,
     chat_photo: Photo,
     linked_peers: Array<CommunityPeer>,
+    notify_settings?: PeerNotifySettings,
     admins_count?: number,
     kicked_count?: number,
     peer_link_requests_pending?: number
@@ -1415,7 +1418,7 @@ export namespace MessageMedia {
 /**
  * @link https://core.telegram.org/type/MessageAction
  */
-export type MessageAction = MessageAction.messageActionEmpty | MessageAction.messageActionChatCreate | MessageAction.messageActionChatEditTitle | MessageAction.messageActionChatEditPhoto | MessageAction.messageActionChatDeletePhoto | MessageAction.messageActionChatAddUser | MessageAction.messageActionChatDeleteUser | MessageAction.messageActionChatJoinedByLink | MessageAction.messageActionChannelCreate | MessageAction.messageActionChatMigrateTo | MessageAction.messageActionChannelMigrateFrom | MessageAction.messageActionPinMessage | MessageAction.messageActionHistoryClear | MessageAction.messageActionGameScore | MessageAction.messageActionPaymentSentMe | MessageAction.messageActionPaymentSent | MessageAction.messageActionPhoneCall | MessageAction.messageActionScreenshotTaken | MessageAction.messageActionCustomAction | MessageAction.messageActionBotAllowed | MessageAction.messageActionSecureValuesSentMe | MessageAction.messageActionSecureValuesSent | MessageAction.messageActionContactSignUp | MessageAction.messageActionGeoProximityReached | MessageAction.messageActionGroupCall | MessageAction.messageActionInviteToGroupCall | MessageAction.messageActionSetMessagesTTL | MessageAction.messageActionGroupCallScheduled | MessageAction.messageActionSetChatTheme | MessageAction.messageActionChatJoinedByRequest | MessageAction.messageActionWebViewDataSentMe | MessageAction.messageActionWebViewDataSent | MessageAction.messageActionGiftPremium | MessageAction.messageActionTopicCreate | MessageAction.messageActionTopicEdit | MessageAction.messageActionSuggestProfilePhoto | MessageAction.messageActionRequestedPeer | MessageAction.messageActionSetChatWallPaper | MessageAction.messageActionGiftCode | MessageAction.messageActionGiveawayLaunch | MessageAction.messageActionGiveawayResults | MessageAction.messageActionBoostApply | MessageAction.messageActionRequestedPeerSentMe | MessageAction.messageActionPaymentRefunded | MessageAction.messageActionGiftStars | MessageAction.messageActionPrizeStars | MessageAction.messageActionStarGift | MessageAction.messageActionStarGiftUnique | MessageAction.messageActionPaidMessagesRefunded | MessageAction.messageActionPaidMessagesPrice | MessageAction.messageActionConferenceCall | MessageAction.messageActionTodoCompletions | MessageAction.messageActionTodoAppendTasks | MessageAction.messageActionSuggestedPostApproval | MessageAction.messageActionSuggestedPostSuccess | MessageAction.messageActionSuggestedPostRefund | MessageAction.messageActionGiftTon | MessageAction.messageActionSuggestBirthday | MessageAction.messageActionStarGiftPurchaseOffer | MessageAction.messageActionStarGiftPurchaseOfferDeclined | MessageAction.messageActionNewCreatorPending | MessageAction.messageActionChangeCreator | MessageAction.messageActionNoForwardsToggle | MessageAction.messageActionNoForwardsRequest | MessageAction.messageActionPollAppendAnswer | MessageAction.messageActionPollDeleteAnswer | MessageAction.messageActionManagedBotCreated | MessageAction.messageActionChangeCommunity | MessageAction.messageActionChatJoinedViaCommunity | MessageAction.messageActionGramTransfer | MessageAction.messageActionWalletTonConnectRequest | MessageAction.messageActionNoPaidMessagesTokenUsed | MessageAction.messageActionDiscussionStarted | MessageAction.messageActionChannelJoined | MessageAction.messageActionChatLeave | MessageAction.messageActionChannelDeletePhoto | MessageAction.messageActionChannelEditTitle | MessageAction.messageActionChannelEditPhoto | MessageAction.messageActionChannelEditVideo | MessageAction.messageActionChatEditVideo | MessageAction.messageActionChatAddUsers | MessageAction.messageActionChatJoined | MessageAction.messageActionChatReturn | MessageAction.messageActionChatJoinedYou | MessageAction.messageActionChatReturnYou;
+export type MessageAction = MessageAction.messageActionEmpty | MessageAction.messageActionChatCreate | MessageAction.messageActionChatEditTitle | MessageAction.messageActionChatEditPhoto | MessageAction.messageActionChatDeletePhoto | MessageAction.messageActionChatAddUser | MessageAction.messageActionChatDeleteUser | MessageAction.messageActionChatJoinedByLink | MessageAction.messageActionChannelCreate | MessageAction.messageActionChatMigrateTo | MessageAction.messageActionChannelMigrateFrom | MessageAction.messageActionPinMessage | MessageAction.messageActionHistoryClear | MessageAction.messageActionGameScore | MessageAction.messageActionPaymentSentMe | MessageAction.messageActionPaymentSent | MessageAction.messageActionPhoneCall | MessageAction.messageActionScreenshotTaken | MessageAction.messageActionCustomAction | MessageAction.messageActionBotAllowed | MessageAction.messageActionSecureValuesSentMe | MessageAction.messageActionSecureValuesSent | MessageAction.messageActionContactSignUp | MessageAction.messageActionGeoProximityReached | MessageAction.messageActionGroupCall | MessageAction.messageActionInviteToGroupCall | MessageAction.messageActionSetMessagesTTL | MessageAction.messageActionGroupCallScheduled | MessageAction.messageActionSetChatTheme | MessageAction.messageActionChatJoinedByRequest | MessageAction.messageActionWebViewDataSentMe | MessageAction.messageActionWebViewDataSent | MessageAction.messageActionGiftPremium | MessageAction.messageActionTopicCreate | MessageAction.messageActionTopicEdit | MessageAction.messageActionSuggestProfilePhoto | MessageAction.messageActionRequestedPeer | MessageAction.messageActionSetChatWallPaper | MessageAction.messageActionGiftCode | MessageAction.messageActionGiveawayLaunch | MessageAction.messageActionGiveawayResults | MessageAction.messageActionBoostApply | MessageAction.messageActionRequestedPeerSentMe | MessageAction.messageActionPaymentRefunded | MessageAction.messageActionGiftStars | MessageAction.messageActionPrizeStars | MessageAction.messageActionStarGift | MessageAction.messageActionStarGiftUnique | MessageAction.messageActionPaidMessagesRefunded | MessageAction.messageActionPaidMessagesPrice | MessageAction.messageActionConferenceCall | MessageAction.messageActionTodoCompletions | MessageAction.messageActionTodoAppendTasks | MessageAction.messageActionSuggestedPostApproval | MessageAction.messageActionSuggestedPostSuccess | MessageAction.messageActionSuggestedPostRefund | MessageAction.messageActionGiftTon | MessageAction.messageActionSuggestBirthday | MessageAction.messageActionStarGiftPurchaseOffer | MessageAction.messageActionStarGiftPurchaseOfferDeclined | MessageAction.messageActionNewCreatorPending | MessageAction.messageActionChangeCreator | MessageAction.messageActionNoForwardsToggle | MessageAction.messageActionNoForwardsRequest | MessageAction.messageActionPollAppendAnswer | MessageAction.messageActionPollDeleteAnswer | MessageAction.messageActionManagedBotCreated | MessageAction.messageActionChangeCommunity | MessageAction.messageActionChatJoinedViaCommunity | MessageAction.messageActionGramTransfer | MessageAction.messageActionWalletTonConnectRequest | MessageAction.messageActionNoPaidMessagesTokenUsed | MessageAction.messageActionStarGiftOnchainOffer | MessageAction.messageActionBotInvite | MessageAction.messageActionDiscussionStarted | MessageAction.messageActionChannelJoined | MessageAction.messageActionChatLeave | MessageAction.messageActionChannelDeletePhoto | MessageAction.messageActionChannelEditTitle | MessageAction.messageActionChannelEditPhoto | MessageAction.messageActionChannelEditVideo | MessageAction.messageActionChatEditVideo | MessageAction.messageActionChatAddUsers | MessageAction.messageActionChatJoined | MessageAction.messageActionChatReturn | MessageAction.messageActionChatJoinedYou | MessageAction.messageActionChatReturnYou;
 
 export namespace MessageAction {
   export type messageActionEmpty = {
@@ -1962,7 +1965,8 @@ export namespace MessageAction {
     amount: string | number,
     peer_address: string,
     transaction_id: string,
-    comment?: string
+    comment?: string,
+    onramp_provider_name?: string
   };
 
   export type messageActionWalletTonConnectRequest = {
@@ -1981,6 +1985,33 @@ export namespace MessageAction {
 
   export type messageActionNoPaidMessagesTokenUsed = {
     _: 'messageActionNoPaidMessagesTokenUsed'
+  };
+
+  export type messageActionStarGiftOnchainOffer = {
+    _: 'messageActionStarGiftOnchainOffer',
+    flags?: number,
+    pFlags: Partial<{
+      accepted?: true,
+      declined?: true,
+      cancelled?: true,
+      expired?: true,
+      settled?: true,
+      buyer?: true,
+      cancelling?: true,
+    }>,
+    offer_id: string | number,
+    gift: StarGift,
+    amount: string | number,
+    fee_bps: number,
+    expires_at: number,
+    offer_address: string,
+    buyer_refund?: string | number,
+    fine?: string | number
+  };
+
+  export type messageActionBotInvite = {
+    _: 'messageActionBotInvite',
+    inviter_id: string | number
   };
 
   export type messageActionDiscussionStarted = {
@@ -2059,6 +2090,7 @@ export namespace Dialog {
       pinned?: true,
       unread_mark?: true,
       view_forum_as_messages?: true,
+      spam?: true,
     }>,
     peer: Peer,
     top_message: number,
@@ -2406,6 +2438,7 @@ export namespace PeerSettings {
       request_chat_broadcast?: true,
       business_bot_paused?: true,
       business_bot_can_reply?: true,
+      spam?: true,
     }>,
     geo_distance?: number,
     request_chat_title?: string,
@@ -2416,7 +2449,9 @@ export namespace PeerSettings {
     registration_month?: string,
     phone_country?: string,
     name_change_date?: number,
-    photo_change_date?: number
+    photo_change_date?: number,
+    bot_inviter_id?: string | number,
+    bot_owner_id?: string | number
   };
 }
 
@@ -2572,7 +2607,8 @@ export namespace UserFull {
     note?: TextWithEntities,
     bot_manager_id?: string | number,
     wallet_card?: WalletCard,
-    share_theme?: ShareTheme
+    share_theme?: ShareTheme,
+    bot_profile_widget?: BotProfileWidget
   };
 }
 
@@ -2678,6 +2714,8 @@ export type MessagesDialogs = MessagesDialogs.messagesDialogs | MessagesDialogs.
 export namespace MessagesDialogs {
   export type messagesDialogs = {
     _: 'messages.dialogs',
+    flags?: number,
+    topics?: Array<ForumTopic>,
     dialogs: Array<Dialog>,
     messages: Array<Message>,
     chats: Array<Chat>,
@@ -2686,7 +2724,9 @@ export namespace MessagesDialogs {
 
   export type messagesDialogsSlice = {
     _: 'messages.dialogsSlice',
+    flags?: number,
     count: number,
+    topics?: Array<ForumTopic>,
     dialogs: Array<Dialog>,
     messages: Array<Message>,
     chats: Array<Chat>,
@@ -2882,7 +2922,7 @@ export namespace MessagesFilter {
 /**
  * @link https://core.telegram.org/type/Update
  */
-export type Update = Update.updateNewMessage | Update.updateMessageID | Update.updateDeleteMessages | Update.updateUserTyping | Update.updateChatUserTyping | Update.updateChatParticipants | Update.updateUserStatus | Update.updateUserName | Update.updateNewAuthorization | Update.updateNewEncryptedMessage | Update.updateEncryptedChatTyping | Update.updateEncryption | Update.updateEncryptedMessagesRead | Update.updateChatParticipantAdd | Update.updateChatParticipantDelete | Update.updateDcOptions | Update.updateNotifySettings | Update.updateServiceNotification | Update.updatePrivacy | Update.updateUserPhone | Update.updateReadHistoryInbox | Update.updateReadHistoryOutbox | Update.updateWebPage | Update.updateReadMessagesContents | Update.updateChannelTooLong | Update.updateChannel | Update.updateNewChannelMessage | Update.updateReadChannelInbox | Update.updateDeleteChannelMessages | Update.updateChannelMessageViews | Update.updateChatParticipantAdmin | Update.updateNewStickerSet | Update.updateStickerSetsOrder | Update.updateStickerSets | Update.updateSavedGifs | Update.updateBotInlineQuery | Update.updateBotInlineSend | Update.updateEditChannelMessage | Update.updateBotCallbackQuery | Update.updateEditMessage | Update.updateInlineBotCallbackQuery | Update.updateReadChannelOutbox | Update.updateDraftMessage | Update.updateReadFeaturedStickers | Update.updateRecentStickers | Update.updateConfig | Update.updatePtsChanged | Update.updateChannelWebPage | Update.updateDialogPinned | Update.updatePinnedDialogs | Update.updateBotWebhookJSON | Update.updateBotWebhookJSONQuery | Update.updateBotShippingQuery | Update.updateBotPrecheckoutQuery | Update.updatePhoneCall | Update.updateLangPackTooLong | Update.updateLangPack | Update.updateFavedStickers | Update.updateChannelReadMessagesContents | Update.updateContactsReset | Update.updateChannelAvailableMessages | Update.updateDialogUnreadMark | Update.updateMessagePoll | Update.updateChatDefaultBannedRights | Update.updateFolderPeers | Update.updatePeerSettings | Update.updatePeerLocated | Update.updateNewScheduledMessage | Update.updateDeleteScheduledMessages | Update.updateTheme | Update.updateGeoLiveViewed | Update.updateLoginToken | Update.updateMessagePollVote | Update.updateDialogFilter | Update.updateDialogFilterOrder | Update.updateDialogFilters | Update.updatePhoneCallSignalingData | Update.updateChannelMessageForwards | Update.updateReadChannelDiscussionInbox | Update.updateReadChannelDiscussionOutbox | Update.updatePeerBlocked | Update.updateChannelUserTyping | Update.updatePinnedMessages | Update.updatePinnedChannelMessages | Update.updateChat | Update.updateGroupCallParticipants | Update.updateGroupCall | Update.updatePeerHistoryTTL | Update.updateChatParticipant | Update.updateChannelParticipant | Update.updateBotStopped | Update.updateGroupCallConnection | Update.updateBotCommands | Update.updatePendingJoinRequests | Update.updateBotChatInviteRequester | Update.updateMessageReactions | Update.updateAttachMenuBots | Update.updateWebViewResultSent | Update.updateBotMenuButton | Update.updateSavedRingtones | Update.updateTranscribedAudio | Update.updateReadFeaturedEmojiStickers | Update.updateUserEmojiStatus | Update.updateRecentEmojiStatuses | Update.updateRecentReactions | Update.updateMoveStickerSetToTop | Update.updateMessageExtendedMedia | Update.updateUser | Update.updateAutoSaveSettings | Update.updateStory | Update.updateReadStories | Update.updateStoryID | Update.updateStoriesStealthMode | Update.updateSentStoryReaction | Update.updateBotChatBoost | Update.updateChannelViewForumAsMessages | Update.updatePeerWallpaper | Update.updateBotMessageReaction | Update.updateBotMessageReactions | Update.updateSavedDialogPinned | Update.updatePinnedSavedDialogs | Update.updateSavedReactionTags | Update.updateSmsJob | Update.updateQuickReplies | Update.updateNewQuickReply | Update.updateDeleteQuickReply | Update.updateQuickReplyMessage | Update.updateDeleteQuickReplyMessages | Update.updateBotBusinessConnect | Update.updateBotNewBusinessMessage | Update.updateBotEditBusinessMessage | Update.updateBotDeleteBusinessMessage | Update.updateNewStoryReaction | Update.updateStarsBalance | Update.updateBusinessBotCallbackQuery | Update.updateStarsRevenueStatus | Update.updateBotPurchasedPaidMedia | Update.updatePaidReactionPrivacy | Update.updateSentPhoneCode | Update.updateGroupCallChainBlocks | Update.updateReadMonoForumInbox | Update.updateReadMonoForumOutbox | Update.updateMonoForumNoPaidException | Update.updateGroupCallMessage | Update.updateGroupCallEncryptedMessage | Update.updatePinnedForumTopic | Update.updatePinnedForumTopics | Update.updateDeleteGroupCallMessages | Update.updateStarGiftAuctionState | Update.updateStarGiftAuctionUserState | Update.updateEmojiGameInfo | Update.updateStarGiftCraftFail | Update.updateChatParticipantRank | Update.updateManagedBot | Update.updateBotGuestChatQuery | Update.updateAiComposeTones | Update.updateJoinChatWebViewDecision | Update.updateNewBotConnection | Update.updateWebBrowserSettings | Update.updateWebBrowserException | Update.updateNewEphemeralMessage | Update.updateDeleteEphemeralMessages | Update.updateEditEphemeralMessage | Update.updateEphemeralBotCallbackQuery | Update.updateBotStarsSubscription | Update.updateWalletState | Update.updateSentWalletTransaction | Update.updateWalletGaslessInfo | Update.updateWalletTonConnectSession | Update.updateWalletTonConnectPendingDisconnect | Update.updateEditForumTopic | Update.updateBotWidgetQuery | Update.updateInlineBotWidgetQuery | Update.updateBotWidgetCopyQuery | Update.updateMessageWidgetData | Update.updateTranscribedAudioFile | Update.updateNewDiscussionMessage | Update.updateDeleteDiscussionMessages | Update.updateChannelReload | Update.updatePts;
+export type Update = Update.updateNewMessage | Update.updateMessageID | Update.updateDeleteMessages | Update.updateUserTyping | Update.updateChatUserTyping | Update.updateChatParticipants | Update.updateUserStatus | Update.updateUserName | Update.updateNewAuthorization | Update.updateNewEncryptedMessage | Update.updateEncryptedChatTyping | Update.updateEncryption | Update.updateEncryptedMessagesRead | Update.updateChatParticipantAdd | Update.updateChatParticipantDelete | Update.updateDcOptions | Update.updateNotifySettings | Update.updateServiceNotification | Update.updatePrivacy | Update.updateUserPhone | Update.updateReadHistoryInbox | Update.updateReadHistoryOutbox | Update.updateWebPage | Update.updateReadMessagesContents | Update.updateChannelTooLong | Update.updateChannel | Update.updateNewChannelMessage | Update.updateReadChannelInbox | Update.updateDeleteChannelMessages | Update.updateChannelMessageViews | Update.updateChatParticipantAdmin | Update.updateNewStickerSet | Update.updateStickerSetsOrder | Update.updateStickerSets | Update.updateSavedGifs | Update.updateBotInlineQuery | Update.updateBotInlineSend | Update.updateEditChannelMessage | Update.updateBotCallbackQuery | Update.updateEditMessage | Update.updateInlineBotCallbackQuery | Update.updateReadChannelOutbox | Update.updateDraftMessage | Update.updateReadFeaturedStickers | Update.updateRecentStickers | Update.updateConfig | Update.updatePtsChanged | Update.updateChannelWebPage | Update.updateDialogPinned | Update.updatePinnedDialogs | Update.updateBotWebhookJSON | Update.updateBotWebhookJSONQuery | Update.updateBotShippingQuery | Update.updateBotPrecheckoutQuery | Update.updatePhoneCall | Update.updateLangPackTooLong | Update.updateLangPack | Update.updateFavedStickers | Update.updateChannelReadMessagesContents | Update.updateContactsReset | Update.updateChannelAvailableMessages | Update.updateDialogUnreadMark | Update.updateMessagePoll | Update.updateChatDefaultBannedRights | Update.updateFolderPeers | Update.updatePeerSettings | Update.updatePeerLocated | Update.updateNewScheduledMessage | Update.updateDeleteScheduledMessages | Update.updateTheme | Update.updateGeoLiveViewed | Update.updateLoginToken | Update.updateMessagePollVote | Update.updateDialogFilter | Update.updateDialogFilterOrder | Update.updateDialogFilters | Update.updatePhoneCallSignalingData | Update.updateChannelMessageForwards | Update.updateReadChannelDiscussionInbox | Update.updateReadChannelDiscussionOutbox | Update.updatePeerBlocked | Update.updateChannelUserTyping | Update.updatePinnedMessages | Update.updatePinnedChannelMessages | Update.updateChat | Update.updateGroupCallParticipants | Update.updateGroupCall | Update.updatePeerHistoryTTL | Update.updateChatParticipant | Update.updateChannelParticipant | Update.updateBotStopped | Update.updateGroupCallConnection | Update.updateBotCommands | Update.updatePendingJoinRequests | Update.updateBotChatInviteRequester | Update.updateMessageReactions | Update.updateAttachMenuBots | Update.updateWebViewResultSent | Update.updateBotMenuButton | Update.updateSavedRingtones | Update.updateTranscribedAudio | Update.updateReadFeaturedEmojiStickers | Update.updateUserEmojiStatus | Update.updateRecentEmojiStatuses | Update.updateRecentReactions | Update.updateMoveStickerSetToTop | Update.updateMessageExtendedMedia | Update.updateUser | Update.updateAutoSaveSettings | Update.updateStory | Update.updateReadStories | Update.updateStoryID | Update.updateStoriesStealthMode | Update.updateSentStoryReaction | Update.updateBotChatBoost | Update.updateChannelViewForumAsMessages | Update.updatePeerWallpaper | Update.updateBotMessageReaction | Update.updateBotMessageReactions | Update.updateSavedDialogPinned | Update.updatePinnedSavedDialogs | Update.updateSavedReactionTags | Update.updateSmsJob | Update.updateQuickReplies | Update.updateNewQuickReply | Update.updateDeleteQuickReply | Update.updateQuickReplyMessage | Update.updateDeleteQuickReplyMessages | Update.updateBotBusinessConnect | Update.updateBotNewBusinessMessage | Update.updateBotEditBusinessMessage | Update.updateBotDeleteBusinessMessage | Update.updateNewStoryReaction | Update.updateStarsBalance | Update.updateBusinessBotCallbackQuery | Update.updateStarsRevenueStatus | Update.updateBotPurchasedPaidMedia | Update.updatePaidReactionPrivacy | Update.updateSentPhoneCode | Update.updateGroupCallChainBlocks | Update.updateReadMonoForumInbox | Update.updateReadMonoForumOutbox | Update.updateMonoForumNoPaidException | Update.updateGroupCallMessage | Update.updateGroupCallEncryptedMessage | Update.updatePinnedForumTopic | Update.updatePinnedForumTopics | Update.updateDeleteGroupCallMessages | Update.updateStarGiftAuctionState | Update.updateStarGiftAuctionUserState | Update.updateEmojiGameInfo | Update.updateStarGiftCraftFail | Update.updateChatParticipantRank | Update.updateManagedBot | Update.updateBotGuestChatQuery | Update.updateAiComposeTones | Update.updateJoinChatWebViewDecision | Update.updateNewBotConnection | Update.updateWebBrowserSettings | Update.updateWebBrowserException | Update.updateNewEphemeralMessage | Update.updateDeleteEphemeralMessages | Update.updateEditEphemeralMessage | Update.updateEphemeralBotCallbackQuery | Update.updateBotStarsSubscription | Update.updateWalletState | Update.updateSentWalletTransaction | Update.updateWalletGaslessInfo | Update.updateWalletTonConnectSession | Update.updateWalletTonConnectPendingDisconnect | Update.updateEditForumTopic | Update.updateBotWidgetQuery | Update.updateInlineBotWidgetQuery | Update.updateBotWidgetCopyQuery | Update.updateMessageWidgetData | Update.updateTranscribedAudioFile | Update.updateBotProfileWidgetQuery | Update.updateBotProfileWidgetData | Update.updateBotProfileWidget | Update.updateReadFeed | Update.updateNewDiscussionMessage | Update.updateDeleteDiscussionMessages | Update.updateChannelReload | Update.updatePts;
 
 export namespace Update {
   export type updateNewMessage = {
@@ -3068,7 +3108,9 @@ export namespace Update {
     _: 'updateChannelTooLong',
     flags?: number,
     channel_id: string | number,
-    pts?: number
+    pts?: number,
+    last_msg_id?: number,
+    last_msg_date?: number
   };
 
   export type updateChannel = {
@@ -4201,6 +4243,38 @@ export namespace Update {
     text: string
   };
 
+  export type updateBotProfileWidgetQuery = {
+    _: 'updateBotProfileWidgetQuery',
+    flags?: number,
+    query_id: string | number,
+    query_type: WidgetQueryType,
+    user_id: string | number,
+    data: Uint8Array,
+    wallet_card?: WalletCard
+  };
+
+  export type updateBotProfileWidgetData = {
+    _: 'updateBotProfileWidgetData',
+    bot_id: string | number,
+    chat_data: string
+  };
+
+  export type updateBotProfileWidget = {
+    _: 'updateBotProfileWidget',
+    flags?: number,
+    bot_id: string | number,
+    widget?: BotProfileWidget
+  };
+
+  export type updateReadFeed = {
+    _: 'updateReadFeed',
+    flags?: number,
+    filter_id: number,
+    max_position: FeedPosition,
+    unread_count?: number,
+    unread_muted_count?: number
+  };
+
   export type updateNewDiscussionMessage = {
     _: 'updateNewDiscussionMessage',
     message?: Message
@@ -4254,6 +4328,8 @@ export namespace UpdatesDifference {
 
   export type updatesDifference = {
     _: 'updates.difference',
+    flags?: number,
+    topics?: Array<ForumTopic>,
     new_messages: Array<Message>,
     new_encrypted_messages: Array<EncryptedMessage>,
     other_updates: Array<Update>,
@@ -4264,6 +4340,8 @@ export namespace UpdatesDifference {
 
   export type updatesDifferenceSlice = {
     _: 'updates.differenceSlice',
+    flags?: number,
+    topics?: Array<ForumTopic>,
     new_messages: Array<Message>,
     new_encrypted_messages: Array<EncryptedMessage>,
     other_updates: Array<Update>,
@@ -4469,6 +4547,7 @@ export namespace Config {
       revoke_pm_inbox?: true,
       blocked_mode?: true,
       force_try_ipv6?: true,
+      fpnv_allowed?: true,
     }>,
     date: number,
     expires: number,
@@ -6235,6 +6314,7 @@ export namespace UpdatesChannelDifference {
       final?: true,
     }>,
     timeout?: number,
+    topics?: Array<ForumTopic>,
     dialog: Dialog,
     messages: Array<Message>,
     chats: Array<Chat>,
@@ -6249,6 +6329,7 @@ export namespace UpdatesChannelDifference {
     }>,
     pts: number,
     timeout?: number,
+    topics?: Array<ForumTopic>,
     new_messages: Array<Message>,
     other_updates: Array<Update>,
     chats: Array<Chat>,
@@ -7044,6 +7125,8 @@ export type MessagesPeerDialogs = MessagesPeerDialogs.messagesPeerDialogs;
 export namespace MessagesPeerDialogs {
   export type messagesPeerDialogs = {
     _: 'messages.peerDialogs',
+    flags?: number,
+    topics?: Array<ForumTopic>,
     dialogs: Array<Dialog>,
     messages: Array<Message>,
     chats: Array<Chat>,
@@ -7157,7 +7240,8 @@ export namespace DraftMessage {
   export type draftMessageEmpty = {
     _: 'draftMessageEmpty',
     flags?: number,
-    date?: number
+    date?: number,
+    ai_style?: InputAiComposeStyle
   };
 
   export type draftMessage = {
@@ -7174,7 +7258,8 @@ export namespace DraftMessage {
     date: number,
     effect?: string | number,
     suggested_post?: SuggestedPost,
-    rich_message?: RichMessage
+    rich_message?: RichMessage,
+    ai_style?: InputAiComposeStyle
   };
 }
 
@@ -7832,6 +7917,10 @@ export namespace PageBlock {
 
   export type pageBlockBlockquoteBlocks = {
     _: 'pageBlockBlockquoteBlocks',
+    flags?: number,
+    pFlags: Partial<{
+      collapsed?: true,
+    }>,
     blocks: Array<PageBlock>,
     caption: RichText
   };
@@ -10753,7 +10842,8 @@ export namespace DialogFilter {
     localId?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21,
     pinnedPeerIds?: PeerId[],
     includePeerIds?: PeerId[],
-    excludePeerIds?: PeerId[]
+    excludePeerIds?: PeerId[],
+    serverListKnown?: boolean
   };
 
   export type dialogFilterDefault = {
@@ -11757,6 +11847,7 @@ export namespace MessagesSponsoredMessages {
     posts_between?: number,
     start_delay?: number,
     between_delay?: number,
+    first_after_posts?: number,
     messages: Array<SponsoredMessage>,
     chats: Array<Chat>,
     users: Array<User>
@@ -12868,6 +12959,7 @@ export namespace MessagesForumTopics {
     pFlags: Partial<{
       order_by_create_date?: true,
     }>,
+    top_icons?: Array<string | number>,
     count: number,
     topics: Array<ForumTopic>,
     messages: Array<Message>,
@@ -15454,6 +15546,7 @@ export namespace StarGift {
       limited_per_user?: true,
       peer_color_available?: true,
       auction?: true,
+      new?: true,
     }>,
     id: string | number,
     sticker: Document,
@@ -15487,7 +15580,12 @@ export namespace StarGift {
       theme_available?: true,
       burned?: true,
       crafted?: true,
+      onchain_sale?: true,
+      fixed_sale?: true,
+      my_sale?: true,
     }>,
+    offer_min_amount?: string | number,
+    fee_bps?: number,
     id: string | number,
     gift_id: string | number,
     title: string,
@@ -16954,7 +17052,13 @@ export namespace InputMessageReadMetric {
     time_in_view_ms: number,
     active_time_in_view_ms: number,
     height_to_viewport_ratio_permille: number,
-    seen_range_ratio_permille: number
+    seen_range_ratio_permille: number,
+    flags?: number,
+    recommendation_id?: string | number,
+    recommendation_rank?: number,
+    recommendation_role?: string,
+    surface?: string,
+    event_time?: number
   };
 }
 
@@ -17827,7 +17931,7 @@ export namespace WalletUserAddresses {
 /**
  * @link https://core.telegram.org/type/WalletTransactionPeer
  */
-export type WalletTransactionPeer = WalletTransactionPeer.walletTransactionPeerUser | WalletTransactionPeer.walletTransactionPeerAddress | WalletTransactionPeer.walletTransactionPeerOnramp | WalletTransactionPeer.walletTransactionPeerUnsupported | WalletTransactionPeer.walletTransactionPeerChannel | WalletTransactionPeer.walletTransactionPeerTelegramGift;
+export type WalletTransactionPeer = WalletTransactionPeer.walletTransactionPeerUser | WalletTransactionPeer.walletTransactionPeerAddress | WalletTransactionPeer.walletTransactionPeerOnramp | WalletTransactionPeer.walletTransactionPeerUnsupported | WalletTransactionPeer.walletTransactionPeerChannel | WalletTransactionPeer.walletTransactionPeerTelegramGift | WalletTransactionPeer.walletTransactionPeerOnchainGift | WalletTransactionPeer.walletTransactionPeerStaking;
 
 export namespace WalletTransactionPeer {
   export type walletTransactionPeerUser = {
@@ -17872,6 +17976,16 @@ export namespace WalletTransactionPeer {
       own_profile?: true,
     }>
   };
+
+  export type walletTransactionPeerOnchainGift = {
+    _: 'walletTransactionPeerOnchainGift',
+    action: WalletOnchainGiftAction
+  };
+
+  export type walletTransactionPeerStaking = {
+    _: 'walletTransactionPeerStaking',
+    action: WalletStakingAction
+  };
 }
 
 /**
@@ -17889,6 +18003,7 @@ export namespace WalletTransaction {
       failed?: true,
       key_change?: true,
       comment_encrypted?: true,
+      suspected_spam?: true,
     }>,
     id: string,
     amount: string | number,
@@ -18410,6 +18525,404 @@ export namespace MessagesWidgetPublicData {
     hash: string | number,
     data: string,
     period: number
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/WalletOnchainGiftAction
+ */
+export type WalletOnchainGiftAction = WalletOnchainGiftAction.walletOnchainGiftActionBuy | WalletOnchainGiftAction.walletOnchainGiftActionDelist | WalletOnchainGiftAction.walletOnchainGiftActionChangePrice | WalletOnchainGiftAction.walletOnchainGiftActionOfferCreate | WalletOnchainGiftAction.walletOnchainGiftActionOfferAccept | WalletOnchainGiftAction.walletOnchainGiftActionOfferCancel | WalletOnchainGiftAction.walletOnchainGiftActionOfferDecline | WalletOnchainGiftAction.walletOnchainGiftActionOfferExpire;
+
+export namespace WalletOnchainGiftAction {
+  export type walletOnchainGiftActionBuy = {
+    _: 'walletOnchainGiftActionBuy'
+  };
+
+  export type walletOnchainGiftActionDelist = {
+    _: 'walletOnchainGiftActionDelist'
+  };
+
+  export type walletOnchainGiftActionChangePrice = {
+    _: 'walletOnchainGiftActionChangePrice',
+    flags?: number,
+    old_price?: string | number,
+    new_price: string | number
+  };
+
+  export type walletOnchainGiftActionOfferCreate = {
+    _: 'walletOnchainGiftActionOfferCreate',
+    flags?: number,
+    offer_address: string,
+    counterparty_address?: string,
+    price: string | number,
+    amount: string | number,
+    service_fee: string | number,
+    expires_at?: number
+  };
+
+  export type walletOnchainGiftActionOfferAccept = {
+    _: 'walletOnchainGiftActionOfferAccept',
+    flags?: number,
+    pFlags: Partial<{
+      buyer?: true,
+    }>,
+    offer_address: string,
+    counterparty_address: string,
+    price: string | number,
+    service_fee: string | number
+  };
+
+  export type walletOnchainGiftActionOfferCancel = {
+    _: 'walletOnchainGiftActionOfferCancel',
+    flags?: number,
+    offer_address: string,
+    counterparty_address?: string,
+    price?: string | number,
+    refund_amount: string | number,
+    fine?: string | number
+  };
+
+  export type walletOnchainGiftActionOfferDecline = {
+    _: 'walletOnchainGiftActionOfferDecline',
+    flags?: number,
+    offer_address: string,
+    counterparty_address?: string,
+    price?: string | number,
+    refund_amount: string | number
+  };
+
+  export type walletOnchainGiftActionOfferExpire = {
+    _: 'walletOnchainGiftActionOfferExpire',
+    flags?: number,
+    offer_address: string,
+    counterparty_address?: string,
+    price?: string | number,
+    refund_amount: string | number
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/payments.StarGiftOnchainSalePayload
+ */
+export type PaymentsStarGiftOnchainSalePayload = PaymentsStarGiftOnchainSalePayload.paymentsStarGiftOnchainSalePayload | PaymentsStarGiftOnchainSalePayload.paymentsStarGiftOnchainFixedSalePayload;
+
+export namespace PaymentsStarGiftOnchainSalePayload {
+  export type paymentsStarGiftOnchainSalePayload = {
+    _: 'payments.starGiftOnchainSalePayload',
+    flags?: number,
+    pFlags: Partial<{
+      gasless_available?: true,
+    }>,
+    nft_address: string,
+    amount: string | number,
+    payload: Uint8Array
+  };
+
+  export type paymentsStarGiftOnchainFixedSalePayload = {
+    _: 'payments.starGiftOnchainFixedSalePayload',
+    flags?: number,
+    sale_address: string,
+    messages: Array<PaymentsStarGiftOnchainOfferTxMessage>,
+    gasless_messages?: Array<PaymentsStarGiftOnchainOfferTxMessage>
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/payments.StarGiftOnchainOfferTxInitState
+ */
+export type PaymentsStarGiftOnchainOfferTxInitState = PaymentsStarGiftOnchainOfferTxInitState.paymentsStarGiftOnchainOfferTxInitState;
+
+export namespace PaymentsStarGiftOnchainOfferTxInitState {
+  export type paymentsStarGiftOnchainOfferTxInitState = {
+    _: 'payments.starGiftOnchainOfferTxInitState',
+    code: Uint8Array,
+    data: Uint8Array
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/payments.StarGiftOnchainOfferTxMessage
+ */
+export type PaymentsStarGiftOnchainOfferTxMessage = PaymentsStarGiftOnchainOfferTxMessage.paymentsStarGiftOnchainOfferTxMessage;
+
+export namespace PaymentsStarGiftOnchainOfferTxMessage {
+  export type paymentsStarGiftOnchainOfferTxMessage = {
+    _: 'payments.starGiftOnchainOfferTxMessage',
+    flags?: number,
+    destination: string,
+    value: string | number,
+    mode: number,
+    body: Uint8Array,
+    init_state?: PaymentsStarGiftOnchainOfferTxInitState
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/payments.StarGiftOnchainOfferTx
+ */
+export type PaymentsStarGiftOnchainOfferTx = PaymentsStarGiftOnchainOfferTx.paymentsStarGiftOnchainOfferTx;
+
+export namespace PaymentsStarGiftOnchainOfferTx {
+  export type paymentsStarGiftOnchainOfferTx = {
+    _: 'payments.starGiftOnchainOfferTx',
+    flags?: number,
+    offer_id: string | number,
+    offer_address: string,
+    expires_at: number,
+    message: PaymentsStarGiftOnchainOfferTxMessage,
+    gasless_message?: PaymentsStarGiftOnchainOfferTxMessage,
+    rent_budget?: string | number,
+    execution_allowance?: string | number,
+    forward_amount?: string | number,
+    fine?: string | number
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/InputAiComposeStyle
+ */
+export type InputAiComposeStyle = InputAiComposeStyle.inputAiComposeStyle;
+
+export namespace InputAiComposeStyle {
+  export type inputAiComposeStyle = {
+    _: 'inputAiComposeStyle',
+    flags?: number,
+    pFlags: Partial<{
+      emojify?: true,
+      proofread?: true,
+    }>,
+    tone?: InputAiComposeTone,
+    to_lang?: string
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/TranscriptionModel
+ */
+export type TranscriptionModel = TranscriptionModel.transcriptionModel;
+
+export namespace TranscriptionModel {
+  export type transcriptionModel = {
+    _: 'transcriptionModel',
+    document: Document,
+    languages: Array<string>,
+    version: number
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/BotProfileWidget
+ */
+export type BotProfileWidget = BotProfileWidget.botProfileWidget;
+
+export namespace BotProfileWidget {
+  export type botProfileWidget = {
+    _: 'botProfileWidget',
+    flags?: number,
+    pFlags: Partial<{
+      can_query?: true,
+      background_query?: true,
+    }>,
+    payload: Uint8Array,
+    public_data?: string,
+    public_data_hash?: string | number,
+    chat_data?: string
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/FeedPosition
+ */
+export type FeedPosition = FeedPosition.feedPosition;
+
+export namespace FeedPosition {
+  export type feedPosition = {
+    _: 'feedPosition',
+    date: number,
+    peer: Peer,
+    id: number
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/feed.FeedMessages
+ */
+export type FeedFeedMessages = FeedFeedMessages.feedFeedMessagesNotModified | FeedFeedMessages.feedFeedMessages;
+
+export namespace FeedFeedMessages {
+  export type feedFeedMessagesNotModified = {
+    _: 'feed.feedMessagesNotModified'
+  };
+
+  export type feedFeedMessages = {
+    _: 'feed.feedMessages',
+    flags?: number,
+    max_position?: FeedPosition,
+    min_position?: FeedPosition,
+    read_max_position?: FeedPosition,
+    messages: Array<Message>,
+    chats: Array<Chat>,
+    users: Array<User>
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/FeedItem
+ */
+export type FeedItem = FeedItem.feedItemMessage | FeedItem.feedItemMessageGroup | FeedItem.feedItemInterestCategories;
+
+export namespace FeedItem {
+  export type feedItemMessage = {
+    _: 'feedItemMessage',
+    message: Message
+  };
+
+  export type feedItemMessageGroup = {
+    _: 'feedItemMessageGroup',
+    messages: Array<Message>
+  };
+
+  export type feedItemInterestCategories = {
+    _: 'feedItemInterestCategories'
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/feed.ForYouFeed
+ */
+export type FeedForYouFeed = FeedForYouFeed.feedForYouFeed;
+
+export namespace FeedForYouFeed {
+  export type feedForYouFeed = {
+    _: 'feed.forYouFeed',
+    flags?: number,
+    items: Array<FeedItem>,
+    chats: Array<Chat>,
+    users: Array<User>,
+    recommendation_id?: string | number
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/feed.InterestCategory
+ */
+export type FeedInterestCategory = FeedInterestCategory.feedInterestCategory;
+
+export namespace FeedInterestCategory {
+  export type feedInterestCategory = {
+    _: 'feed.interestCategory',
+    flags?: number,
+    id: number,
+    title: string,
+    emoji?: string,
+    emoji_document_id?: string | number
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/feed.InterestCategories
+ */
+export type FeedInterestCategories = FeedInterestCategories.feedInterestCategoriesNotModified | FeedInterestCategories.feedInterestCategories;
+
+export namespace FeedInterestCategories {
+  export type feedInterestCategoriesNotModified = {
+    _: 'feed.interestCategoriesNotModified'
+  };
+
+  export type feedInterestCategories = {
+    _: 'feed.interestCategories',
+    categories: Array<FeedInterestCategory>,
+    selected: Array<number>
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/InputFeedEvent
+ */
+export type InputFeedEvent = InputFeedEvent.inputFeedEvent;
+
+export namespace InputFeedEvent {
+  export type inputFeedEvent = {
+    _: 'inputFeedEvent',
+    peer: InputPeer,
+    msg_id: number,
+    action: string,
+    surface: string,
+    flags?: number,
+    recommendation_id?: string | number,
+    recommendation_rank?: number,
+    recommendation_role?: string,
+    kind?: string,
+    duration_ms?: number,
+    event_time?: number,
+    random_id?: string | number
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/VoipModel
+ */
+export type VoipModel = VoipModel.voipModel;
+
+export namespace VoipModel {
+  export type voipModel = {
+    _: 'voipModel',
+    document: Document,
+    version: number
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/wallet.StakingInfo
+ */
+export type WalletStakingInfo = WalletStakingInfo.walletStakingInfo;
+
+export namespace WalletStakingInfo {
+  export type walletStakingInfo = {
+    _: 'walletStakingInfo',
+    flags?: number,
+    pFlags: Partial<{
+      halted?: true,
+      deposits_closed?: true,
+    }>,
+    apr: number,
+    staked: string | number,
+    available: string | number,
+    pending_ton: string | number,
+    round_closes_at: number
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/wallet.StakingPrepared
+ */
+export type WalletStakingPrepared = WalletStakingPrepared.walletStakingPrepared;
+
+export namespace WalletStakingPrepared {
+  export type walletStakingPrepared = {
+    _: 'walletStakingPrepared',
+    destination: string,
+    value: string | number,
+    body: Uint8Array
+  };
+}
+
+/**
+ * @link https://core.telegram.org/type/WalletStakingAction
+ */
+export type WalletStakingAction = WalletStakingAction.walletStakingActionDeposit | WalletStakingAction.walletStakingActionWithdraw | WalletStakingAction.walletStakingActionWithdrawPending;
+
+export namespace WalletStakingAction {
+  export type walletStakingActionDeposit = {
+    _: 'walletStakingActionDeposit'
+  };
+
+  export type walletStakingActionWithdraw = {
+    _: 'walletStakingActionWithdraw'
+  };
+
+  export type walletStakingActionWithdrawPending = {
+    _: 'walletStakingActionWithdrawPending'
   };
 }
 
@@ -20148,6 +20661,47 @@ export interface ConstructorDeclMap {
   'messages.widgetPublicDataNotModified': MessagesWidgetPublicData.messagesWidgetPublicDataNotModified,
   'messages.widgetPublicData': MessagesWidgetPublicData.messagesWidgetPublicData,
   'updateTranscribedAudioFile': Update.updateTranscribedAudioFile,
+  'messageActionStarGiftOnchainOffer': MessageAction.messageActionStarGiftOnchainOffer,
+  'messageActionBotInvite': MessageAction.messageActionBotInvite,
+  'updateBotProfileWidgetQuery': Update.updateBotProfileWidgetQuery,
+  'updateBotProfileWidgetData': Update.updateBotProfileWidgetData,
+  'updateBotProfileWidget': Update.updateBotProfileWidget,
+  'updateReadFeed': Update.updateReadFeed,
+  'walletTransactionPeerOnchainGift': WalletTransactionPeer.walletTransactionPeerOnchainGift,
+  'walletTransactionPeerStaking': WalletTransactionPeer.walletTransactionPeerStaking,
+  'walletOnchainGiftActionBuy': WalletOnchainGiftAction.walletOnchainGiftActionBuy,
+  'walletOnchainGiftActionDelist': WalletOnchainGiftAction.walletOnchainGiftActionDelist,
+  'walletOnchainGiftActionChangePrice': WalletOnchainGiftAction.walletOnchainGiftActionChangePrice,
+  'walletOnchainGiftActionOfferCreate': WalletOnchainGiftAction.walletOnchainGiftActionOfferCreate,
+  'walletOnchainGiftActionOfferAccept': WalletOnchainGiftAction.walletOnchainGiftActionOfferAccept,
+  'walletOnchainGiftActionOfferCancel': WalletOnchainGiftAction.walletOnchainGiftActionOfferCancel,
+  'walletOnchainGiftActionOfferDecline': WalletOnchainGiftAction.walletOnchainGiftActionOfferDecline,
+  'walletOnchainGiftActionOfferExpire': WalletOnchainGiftAction.walletOnchainGiftActionOfferExpire,
+  'payments.starGiftOnchainSalePayload': PaymentsStarGiftOnchainSalePayload.paymentsStarGiftOnchainSalePayload,
+  'payments.starGiftOnchainFixedSalePayload': PaymentsStarGiftOnchainSalePayload.paymentsStarGiftOnchainFixedSalePayload,
+  'payments.starGiftOnchainOfferTxInitState': PaymentsStarGiftOnchainOfferTxInitState.paymentsStarGiftOnchainOfferTxInitState,
+  'payments.starGiftOnchainOfferTxMessage': PaymentsStarGiftOnchainOfferTxMessage.paymentsStarGiftOnchainOfferTxMessage,
+  'payments.starGiftOnchainOfferTx': PaymentsStarGiftOnchainOfferTx.paymentsStarGiftOnchainOfferTx,
+  'inputAiComposeStyle': InputAiComposeStyle.inputAiComposeStyle,
+  'transcriptionModel': TranscriptionModel.transcriptionModel,
+  'botProfileWidget': BotProfileWidget.botProfileWidget,
+  'feedPosition': FeedPosition.feedPosition,
+  'feed.feedMessagesNotModified': FeedFeedMessages.feedFeedMessagesNotModified,
+  'feed.feedMessages': FeedFeedMessages.feedFeedMessages,
+  'feedItemMessage': FeedItem.feedItemMessage,
+  'feedItemMessageGroup': FeedItem.feedItemMessageGroup,
+  'feedItemInterestCategories': FeedItem.feedItemInterestCategories,
+  'feed.forYouFeed': FeedForYouFeed.feedForYouFeed,
+  'feed.interestCategory': FeedInterestCategory.feedInterestCategory,
+  'feed.interestCategoriesNotModified': FeedInterestCategories.feedInterestCategoriesNotModified,
+  'feed.interestCategories': FeedInterestCategories.feedInterestCategories,
+  'inputFeedEvent': InputFeedEvent.inputFeedEvent,
+  'voipModel': VoipModel.voipModel,
+  'walletStakingInfo': WalletStakingInfo.walletStakingInfo,
+  'walletStakingPrepared': WalletStakingPrepared.walletStakingPrepared,
+  'walletStakingActionDeposit': WalletStakingAction.walletStakingActionDeposit,
+  'walletStakingActionWithdraw': WalletStakingAction.walletStakingActionWithdraw,
+  'walletStakingActionWithdrawPending': WalletStakingAction.walletStakingActionWithdrawPending,
   'messageEntityEmoji': MessageEntity.messageEntityEmoji,
   'messageEntityHighlight': MessageEntity.messageEntityHighlight,
   'messageEntityLinebreak': MessageEntity.messageEntityLinebreak,
@@ -20969,6 +21523,8 @@ export type ChannelsUpdateUsername = {
 };
 
 export type ChannelsJoinChannel = {
+  flags?: number,
+  for_news?: boolean,
   channel: InputChannel
 };
 
@@ -22931,7 +23487,8 @@ export type ChannelsDeactivateAllUsernames = {
 export type ChannelsToggleForum = {
   channel: InputChannel,
   enabled: boolean,
-  tabs: boolean
+  tabs: boolean,
+  sidebar: boolean
 };
 
 export type ChannelsToggleAntiSpam = {
@@ -24267,6 +24824,8 @@ export type PaymentsGetResaleStarGifts = {
   sort_by_num?: boolean,
   for_craft?: boolean,
   stars_only?: boolean,
+  ton_only?: boolean,
+  fragment_only?: boolean,
   attributes_hash?: string | number,
   gift_id: string | number,
   attributes?: Array<StarGiftAttributeId>,
@@ -24461,6 +25020,8 @@ export type MessagesGetForumTopics = {
   flags?: number,
   peer: InputPeer,
   q?: string,
+  icon_emoji_id?: string | number,
+  closed?: boolean,
   offset_date: number,
   offset_id: number,
   offset_topic: number,
@@ -25363,6 +25924,203 @@ export type MessagesGetTranscriptionLangs = {
   peer?: InputPeer
 };
 
+export type MessagesInviteUsersToBot = {
+  bot: InputUser,
+  users: Array<InputUser>
+};
+
+export type MessagesGetTranscriptionModels = {
+  version: number
+};
+
+export type MessagesReportFeedEvents = {
+  events: Array<InputFeedEvent>
+};
+
+export type MessagesReportNotSpam = {
+  peer: InputPeer
+};
+
+export type MessagesGetVoipModels = {
+  version: number
+};
+
+export type ChannelsEditChannelNews = {
+  channel: InputChannel,
+  news: boolean
+};
+
+export type BotsSetBotSettings = {
+  flags?: number,
+  bot?: InputUser,
+  inline_mode?: boolean,
+  inline_placeholder?: string,
+  inline_geo?: boolean,
+  inline_feedback?: number,
+  nochats?: boolean,
+  chat_history?: boolean,
+  business?: boolean,
+  can_manage_bots?: boolean,
+  guestchat?: boolean,
+  guard?: boolean,
+  forum_view?: boolean,
+  forum_can_manage_topics?: boolean,
+  forum_sidebar?: boolean,
+  bot_to_bot_communication_mode?: boolean,
+  callback_mode?: string
+};
+
+export type BotsGetProfileWidgetQueryAnswer = {
+  bot: InputUser,
+  query_type: WidgetQueryType,
+  data: Uint8Array
+};
+
+export type BotsEditProfileWidgetData = {
+  flags?: number,
+  cache_time?: number,
+  public_data: string
+};
+
+export type BotsEditProfileWidgetChatData = {
+  user_id: InputUser,
+  chat_data: string
+};
+
+export type BotsGetProfileWidgetPublicData = {
+  bot: InputUser,
+  hash: string | number
+};
+
+export type PaymentsWithdrawStarsRevenueToWallet = {
+  flags?: number,
+  ton?: boolean,
+  peer: InputPeer,
+  amount?: string | number,
+  tmp_password: Uint8Array
+};
+
+export type PaymentsBuyStarGiftOnchain = {
+  flags?: number,
+  show_name?: boolean,
+  slug: string,
+  expected_amount: string | number,
+  peer?: InputPeer,
+  message?: TextWithEntities
+};
+
+export type PaymentsUpdateStarGiftOnchainPrice = {
+  slug: string,
+  amount: string | number
+};
+
+export type PaymentsCancelStarGiftOnchainSale = {
+  slug: string
+};
+
+export type PaymentsSendStarGiftOnchainOffer = {
+  slug: string,
+  amount: string | number,
+  duration: number,
+  random_id: string | number
+};
+
+export type PaymentsAcceptStarGiftOnchainOffer = {
+  offer_msg_id: number
+};
+
+export type PaymentsDeclineStarGiftOnchainOffer = {
+  offer_msg_id: number
+};
+
+export type PaymentsCancelStarGiftOnchainOffer = {
+  offer_msg_id: number
+};
+
+export type PaymentsGetResaleStarGiftsMerged = {
+  flags?: number,
+  sort_by_price?: boolean,
+  sort_by_num?: boolean,
+  sort_desc?: boolean,
+  stars_only?: boolean,
+  ton_only?: boolean,
+  attributes_hash?: string | number,
+  gift_ids: Array<string | number>,
+  attributes?: Array<StarGiftAttributeId>,
+  query?: string,
+  offset: string,
+  limit: number
+};
+
+export type AicomposeSetChatStyle = {
+  flags?: number,
+  peer: InputPeer,
+  style?: InputAiComposeStyle
+};
+
+export type WalletGetStakingInfo = {
+
+};
+
+export type WalletStake = {
+  flags?: number,
+  stake_all?: boolean,
+  amount: string | number
+};
+
+export type WalletUnstake = {
+  flags?: number,
+  withdraw_all?: boolean,
+  amount: string | number
+};
+
+export type FeedGetFeed = {
+  flags?: number,
+  offset_to_max_read?: boolean,
+  filter_id: number,
+  offset_position?: FeedPosition,
+  add_offset: number,
+  limit: number,
+  max_position?: FeedPosition,
+  min_position?: FeedPosition,
+  hash: string | number
+};
+
+export type FeedReadFeed = {
+  filter_id: number,
+  max_position: FeedPosition
+};
+
+export type FeedGetForYou = {
+  flags?: number,
+  refresh?: boolean,
+  query?: string,
+  limit: number
+};
+
+export type FeedGetInterestCategories = {
+  hash: string | number
+};
+
+export type FeedSetInterestCategories = {
+  category_ids: Array<number>
+};
+
+export type FeedLikePost = {
+  peer: InputPeer,
+  msg_id: number
+};
+
+export type FeedDislikePost = {
+  peer: InputPeer,
+  msg_id: number
+};
+
+export type FeedGetSponsoredMessages = {
+  flags?: number,
+  for_you?: boolean
+};
+
 export interface MethodDeclMap {
   'invokeAfterMsg': {req: InvokeAfterMsg, res: any},
   'invokeAfterMsgs': {req: InvokeAfterMsgs, res: any},
@@ -26231,4 +26989,36 @@ export interface MethodDeclMap {
   'messages.getWidgetPublicData': {req: MessagesGetWidgetPublicData, res: MessagesWidgetPublicData},
   'messages.transcribeAudioFile': {req: MessagesTranscribeAudioFile, res: MessagesTranscribedAudio},
   'messages.getTranscriptionLangs': {req: MessagesGetTranscriptionLangs, res: Array<string>},
+  'messages.inviteUsersToBot': {req: MessagesInviteUsersToBot, res: boolean},
+  'messages.getTranscriptionModels': {req: MessagesGetTranscriptionModels, res: Array<TranscriptionModel>},
+  'messages.reportFeedEvents': {req: MessagesReportFeedEvents, res: boolean},
+  'messages.reportNotSpam': {req: MessagesReportNotSpam, res: boolean},
+  'messages.getVoipModels': {req: MessagesGetVoipModels, res: Array<VoipModel>},
+  'channels.editChannelNews': {req: ChannelsEditChannelNews, res: Updates},
+  'bots.setBotSettings': {req: BotsSetBotSettings, res: User},
+  'bots.getProfileWidgetQueryAnswer': {req: BotsGetProfileWidgetQueryAnswer, res: MessagesBotWidgetQueryAnswer},
+  'bots.editProfileWidgetData': {req: BotsEditProfileWidgetData, res: boolean},
+  'bots.editProfileWidgetChatData': {req: BotsEditProfileWidgetChatData, res: boolean},
+  'bots.getProfileWidgetPublicData': {req: BotsGetProfileWidgetPublicData, res: MessagesWidgetPublicData},
+  'payments.withdrawStarsRevenueToWallet': {req: PaymentsWithdrawStarsRevenueToWallet, res: boolean},
+  'payments.buyStarGiftOnchain': {req: PaymentsBuyStarGiftOnchain, res: PaymentsStarGiftOnchainSalePayload},
+  'payments.updateStarGiftOnchainPrice': {req: PaymentsUpdateStarGiftOnchainPrice, res: PaymentsStarGiftOnchainSalePayload},
+  'payments.cancelStarGiftOnchainSale': {req: PaymentsCancelStarGiftOnchainSale, res: PaymentsStarGiftOnchainSalePayload},
+  'payments.sendStarGiftOnchainOffer': {req: PaymentsSendStarGiftOnchainOffer, res: PaymentsStarGiftOnchainOfferTx},
+  'payments.acceptStarGiftOnchainOffer': {req: PaymentsAcceptStarGiftOnchainOffer, res: PaymentsStarGiftOnchainOfferTx},
+  'payments.declineStarGiftOnchainOffer': {req: PaymentsDeclineStarGiftOnchainOffer, res: Updates},
+  'payments.cancelStarGiftOnchainOffer': {req: PaymentsCancelStarGiftOnchainOffer, res: PaymentsStarGiftOnchainOfferTx},
+  'payments.getResaleStarGiftsMerged': {req: PaymentsGetResaleStarGiftsMerged, res: PaymentsResaleStarGifts},
+  'aicompose.setChatStyle': {req: AicomposeSetChatStyle, res: boolean},
+  'wallet.getStakingInfo': {req: WalletGetStakingInfo, res: WalletStakingInfo},
+  'wallet.stake': {req: WalletStake, res: WalletStakingPrepared},
+  'wallet.unstake': {req: WalletUnstake, res: WalletStakingPrepared},
+  'feed.getFeed': {req: FeedGetFeed, res: FeedFeedMessages},
+  'feed.readFeed': {req: FeedReadFeed, res: Updates},
+  'feed.getForYou': {req: FeedGetForYou, res: FeedForYouFeed},
+  'feed.getInterestCategories': {req: FeedGetInterestCategories, res: FeedInterestCategories},
+  'feed.setInterestCategories': {req: FeedSetInterestCategories, res: boolean},
+  'feed.likePost': {req: FeedLikePost, res: boolean},
+  'feed.dislikePost': {req: FeedDislikePost, res: boolean},
+  'feed.getSponsoredMessages': {req: FeedGetSponsoredMessages, res: MessagesSponsoredMessages},
 }

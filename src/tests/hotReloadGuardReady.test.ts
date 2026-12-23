@@ -1,18 +1,14 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
-// what mounts the provider before the app is up (the media editor of the sign-up screen) has the root fill it first
 describe('the registry of the app\'s top level, filled before the app is up', () => {
   afterEach(() => {
     vi.doUnmock('@lib/appDialogsManager');
     vi.doUnmock('@lib/solidjs/hotReloadGuardValue');
     vi.doUnmock('@/pages/appTopLevel');
-    vi.doUnmock('@/pages/mountAuthFlow');
     vi.doUnmock('@/pages/deactivatedScreen');
   });
 
-  // * what bootstrapIm imports beside the top level: the sign-in screens it takes down, and the start's failure
-  const mockAuthAndFailure = () => {
-    vi.doMock('@/pages/mountAuthFlow', () => ({disposeActiveAuthFlow: () => {}}));
+  const mockFailure = () => {
     vi.doMock('@/pages/deactivatedScreen', () => ({
       onStartImportFailed: (err: unknown) => {
         throw err;
@@ -20,13 +16,11 @@ describe('the registry of the app\'s top level, filled before the app is up', ()
     }));
   };
 
-  // * two graphs imported one after the other fetch the second only once the first has run: a whole round of
-  // * requests more on the way to the chat list, seconds on a slow link
   it('loads the top level through one import, both graphs fetched at once', async() => {
     vi.resetModules();
     const separate: string[] = [];
     const appDialogsManager = {};
-    mockAuthAndFailure();
+    mockFailure();
     vi.doMock('@/pages/appTopLevel', () => ({default: appDialogsManager}));
     vi.doMock('@lib/appDialogsManager', () => {
       separate.push('appDialogsManager');
@@ -48,7 +42,6 @@ describe('the registry of the app\'s top level, filled before the app is up', ()
     const loader = vi.fn(async() => {});
     setHotReloadGuardLoader(loader);
     await hotReloadGuardReady();
-    // a singleton registers itself while the rest is still loading: no sign that the registry is filled
     registerHotReloadGuard({});
     await hotReloadGuardReady();
     expect(loader).toHaveBeenCalledTimes(2);
@@ -58,7 +51,7 @@ describe('the registry of the app\'s top level, filled before the app is up', ()
     vi.resetModules();
     const order: string[] = [];
     let fail = true;
-    mockAuthAndFailure();
+    mockFailure();
     vi.doMock('@lib/appDialogsManager', () => {
       order.push('appDialogsManager');
       return {default: {}};

@@ -2,10 +2,6 @@ import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {makeChannelIds} from '@/tests/helpers/channelIds';
 
-// A deleted message that is not loaded here may have been one of the chat's unread ones (a bot deletes spam in a busy
-// group): one above the chat's read cursor has the chat's unread count asked for again, once for the deletion, as
-// tdesktop does (History::unknownMessageDeleted); one below it cannot have been unread.
-
 const {peerId, mid} = makeChannelIds();
 
 function setup() {

@@ -1,9 +1,5 @@
 #!/bin/sh
 #
-# Downloads what the noise-suppression bench needs into <work dir>/data,
-# checking each download against its sha256, and builds the test set.
-# See README.md next to this script.
-#
 # usage: sh scripts/noise-suppression-eval/setup.sh [work dir]
 #        (default tmp/noise-suppression-eval; PYTHON=... picks the interpreter)
 set -eu

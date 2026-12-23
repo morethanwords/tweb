@@ -1,11 +1,6 @@
 export type DrawableMedia = HTMLImageElement | HTMLCanvasElement | HTMLVideoElement;
 
-/**
- * What the media shows right now — a video's or an animation's current frame — on a canvas of its own,
- * at its natural size. Nothing when it has no size yet, or no frame to show (a video still loading or
- * seeking). A canvas handed over to an OffscreenCanvas (`data-offscreen`) comes out blank: its pixels
- * live in a worker.
- */
+/** The media's current frame on a canvas of its own at natural size; nothing without a size or a frame. A canvas handed to an OffscreenCanvas (`data-offscreen`) comes out blank. */
 export default function drawMediaToCanvas(media: DrawableMedia) {
   let width: number, height: number;
   if(media instanceof HTMLVideoElement) {

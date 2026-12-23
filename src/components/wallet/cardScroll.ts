@@ -6,50 +6,28 @@
 
 import liteMode from '@helpers/liteMode';
 import {requestWalletFrame} from '@components/wallet/frameLoop';
-import {getAppWindow} from '@helpers/appWindow';
+import {setAppWindowTimeout} from '@helpers/appWindow';
 import {offsetIn} from '@components/wallet/visual/dom';
 import {DESIGN} from '@components/wallet/visual/card/layout';
-import {ca, CAMatrix, clamp01, smoothstep01} from '@components/wallet/visual/math';
+import {ca, CAMatrix, clamp01, project, projectRect, rect, Rect, smoothstep01} from '@components/wallet/visual/math';
 import type {WalletCard} from '@components/wallet/visual/card/card';
 
-/**
- * The main screen's scroll, as iOS plays it (WalletScreen.updateScrolling and WalletCardComponent): the card
- * folds back and shrinks around its middle while it lags behind the history; its name, address and QR chip
- * fade and blur away; its balance — gem, amount and fiat — leaves it and flies into the header's middle,
- * where a copy in the text colour takes over below the card's bottom edge; the title gives way to the card
- * coming up under it, and an edge of the background fades in under the header. Let go half way, the card
- * settles folded or unfolded. With reduced animations nothing travels: the card scrolls away with the history,
- * and the header's title and balance cross-fade as it goes.
- *
- * Positions are read off the screen as they stand, left to right: right to left the same sums mirror the flight.
- * Everything is written in one frame per scroll, transforms, opacities and clips only; what it measures is
- * measured when something changes size.
- */
-
-/** the card and the buttons under it (iOS cardSpacing) */
 const CARD_SPACING = 12;
 const COLLAPSED_SCALE = 0.19;
 const COLLAPSED_PITCH = Math.PI / 3;
-/** the fold's camera, in points of the 361-wide iOS card */
 const CAMERA = 650;
-/** the card lags behind the history by this share of the fold's travel, most half way */
 const LAG = 0.6;
 const DETAILS_BLUR = 8;
 const TITLE_BLUR = 8;
-/** the header's edge is fully there after this much scroll */
+/** How much nearer the flat card's QR chip the ticker comes before it has faded, in design units (~17, measured). */
+export const TICKER_CHIP_APPROACH = 20;
 const EDGE_DISTANCE = 20;
-/** a row revealed by the scroll stands this far below the header, and this far above the bottom (iOS) */
 const REVEAL_TOP = 16;
 const REVEAL_BOTTOM = 24;
-/** the header's gram icon holds the gem with this much air around it (iOS) */
 const ICON_INSET = 0.0545;
-/** where scrollend is missing, a scroll that stood still this long has ended */
 const HAS_SCROLLEND = typeof window !== 'undefined' && 'onscrollend' in (window as object);
 const SCROLL_STILL = 150;
 
-type Rect = {x: number, y: number, w: number, h: number};
-
-const rect = (x: number, y: number, w: number, h: number): Rect => ({x, y, w, h});
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const cx = (r: Rect) => r.x + r.w / 2;
 const cy = (r: Rect) => r.y + r.h / 2;
@@ -63,24 +41,6 @@ const rectOf = (element: HTMLElement, root: Element): Rect => {
   return rect(x, y, element.offsetWidth, element.offsetHeight);
 };
 
-/** A point through a CATransform3D-style matrix about the origin: the perspective divide included */
-function project(m: CAMatrix, x: number, y: number): [number, number] {
-  const X = x * m[0] + y * m[4] + m[12];
-  const Y = x * m[1] + y * m[5] + m[13];
-  let W = x * m[3] + y * m[7] + m[15];
-  if(Math.abs(W) < 0.0001) W = 0.0001;
-  return [X / W, Y / W];
-}
-
-/** The bounds of a rect (relative to the origin) through a matrix */
-function projectRect(m: CAMatrix, r: Rect): Rect {
-  const points = [project(m, r.x, r.y), project(m, r.x + r.w, r.y), project(m, r.x, r.y + r.h), project(m, r.x + r.w, r.y + r.h)];
-  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
-  const x = Math.min(...xs), y = Math.min(...ys);
-  return rect(x, y, Math.max(...xs) - x, Math.max(...ys) - y);
-}
-
-/** iOS flattens the card's own transform before the scroll's goes on it */
 function flatten(m: CAMatrix): CAMatrix {
   const out = m.slice();
   out[2] = out[6] = out[14] = 0;
@@ -93,7 +53,6 @@ const mix = (m: CAMatrix, k: number): CAMatrix => {
   return m.map((value, index) => identity[index] + (value - identity[index]) * k);
 };
 
-/** the choreography of a scroller: what plays in the history (a send) asks it to reveal a row */
 const registry: WeakMap<Element, WalletCardScroll> = new WeakMap();
 
 export function getWalletCardScroll(scroller: Element) {
@@ -102,11 +61,9 @@ export function getWalletCardScroll(scroller: Element) {
 
 export type WalletCardScrollCard = {
   root: HTMLElement,
-  /** takes the scroll's transform */
   fold: HTMLElement,
   shadow: HTMLElement,
   shading: HTMLElement,
-  /** the card's design units */
   design: HTMLElement,
   balance: HTMLElement,
   gemSlot: HTMLElement,
@@ -115,13 +72,10 @@ export type WalletCardScrollCard = {
   fraction: HTMLElement,
   currency: HTMLElement,
   fiat: HTMLElement,
-  /** fade and blur away as the card folds: the name, the address */
   details: HTMLElement[],
-  /** the 3D card; none for the flat one */
   card?: WalletCard
 };
 
-/** The card's balance on its way to the header: a copy in the layer over the history */
 export type WalletCardScrollFlight = {
   root: HTMLElement,
   group: HTMLElement,
@@ -136,11 +90,9 @@ export type WalletCardScrollFlight = {
 };
 
 export type WalletCardScrollHeader = {
-  /** the header's layer: its corner is the screen's */
   top: HTMLElement,
   title: HTMLElement,
   edge: HTMLElement,
-  /** cuts the balance off above the card's bottom edge */
   navClip: HTMLElement,
   navPrimary: HTMLElement,
   navIcon: HTMLElement,
@@ -151,9 +103,7 @@ export type WalletCardScrollHeader = {
 export class WalletCardScroll {
   /** 0 — the card in place, 1 — folded away under the header */
   public fraction = 0;
-  /** called on every scroll frame: what stands on the card (the Gram tooltip) goes */
   public onScroll: () => void;
-  /** the card folded away completely or came back */
   public onFolded: (folded: boolean) => void;
 
   private scroller: HTMLElement;
@@ -162,7 +112,6 @@ export class WalletCardScroll {
   private flight: WalletCardScrollFlight;
   private header: WalletCardScrollHeader;
 
-  // * measured
   private cardRect: Rect;
   private s = 1;
   private k = 1;
@@ -171,7 +120,6 @@ export class WalletCardScroll {
   private secondaryD: Rect;
   private iconD: Rect;
   private textD: Rect;
-  /** the amount's whole line, the ticker included: right to left the ticker stands before the digits */
   private lineD: Rect;
   /** screen px */
   private navP: Rect;
@@ -184,19 +132,16 @@ export class WalletCardScroll {
   private measured = false;
 
   private scrollTop = 0;
-  /** cancels the frame asked for the scroll, while one is */
   private cancelFrame: () => void;
   private flying = false;
   private folded = false;
   private programmatic = false;
-  /** cancels the wait for the scroll to stand still */
   private cancelSettle: () => void;
   private resizeObserver: ResizeObserver;
   private destroyed = false;
 
   constructor(options: {
     scroller: HTMLElement,
-    /** the last piece of the history: it makes room for the fold */
     room: HTMLElement,
     card: WalletCardScrollCard,
     flight: WalletCardScrollFlight,
@@ -231,11 +176,9 @@ export class WalletCardScroll {
   private onScrollEvent = () => {
     this.onScroll?.();
     if(!HAS_SCROLLEND) {
-      // * no scrollend: the scroll ended when it stands still for a moment
-      // * on the window the app is in: a Document PiP one runs its timers while the tab sleeps
+      // on the window the app is in: a Document PiP one runs its timers while the tab sleeps
       this.cancelSettle?.();
-      const win = getAppWindow(), timer = win.setTimeout(this.onScrollEnd, SCROLL_STILL);
-      this.cancelSettle = () => win.clearTimeout(timer);
+      this.cancelSettle = setAppWindowTimeout(this.onScrollEnd, SCROLL_STILL);
     }
 
     this.cancelFrame ||= requestWalletFrame(this.onFrame);
@@ -247,7 +190,6 @@ export class WalletCardScroll {
     this.update();
   };
 
-  /** let go half way: the card settles folded or unfolded (iOS snappedCardScrollOffset) */
   private onScrollEnd = () => {
     if(this.destroyed) return;
     if(this.programmatic) {
@@ -255,7 +197,6 @@ export class WalletCardScroll {
       return;
     }
 
-    // * the scroll moving on by itself is movement: with reduced animations the card stays where it was let go
     if(!liteMode.isAvailable('motion') || !this.measured) return;
     const offset = this.scroller.scrollTop;
     const start = this.start(), distance = this.distance();
@@ -273,12 +214,10 @@ export class WalletCardScroll {
     this.scroller.scrollTo({top, behavior: smooth && liteMode.isAvailable('motion') ? 'smooth' : 'auto'});
   }
 
-  /** the header's balance, tapped: back to the top */
   public scrollToTop() {
     this.scrollTo(0, true);
   }
 
-  /** a row the history just got (a transfer sent): scrolled into view under the header when it is not (iOS) */
   public reveal(row: HTMLElement) {
     if(!row?.isConnected) return;
     const {y} = offsetIn(row, this.scroller);
@@ -293,7 +232,6 @@ export class WalletCardScroll {
   }
 
   private start() {
-    // * nothing stands above the card in this window: the fold starts with the scroll
     return 0;
   }
 
@@ -313,7 +251,6 @@ export class WalletCardScroll {
     const slot = rectOf(card.gemSlot, design);
     const amount = rectOf(card.amount, design), fraction = rectOf(card.fraction, design);
     const amountBox = rectOf(card.amount.parentElement, design);
-    // * the gem and the digits, not the currency: it fades before the balance goes far (iOS primary balance)
     this.textD = rect(amount.x, amountBox.y, fraction.x + fraction.w - amount.x, amountBox.h);
     this.lineD = amountBox;
     this.iconD = slot;
@@ -336,7 +273,6 @@ export class WalletCardScroll {
     this.scrollTop = this.scroller.scrollTop;
   }
 
-  /** the copy laid out as the card's balance, in the card's design units */
   private layoutFlight() {
     const {flight, primaryD, secondaryD, iconD, textD, lineD} = this;
     Object.assign(flight.primary.style, {width: `${primaryD.w}px`, height: `${primaryD.h}px`});
@@ -344,12 +280,10 @@ export class WalletCardScroll {
     Object.assign(flight.icon.style, {
       left: `${iconD.x - primaryD.x}px`, top: `${iconD.y - primaryD.y}px`, width: `${iconD.w}px`, height: `${iconD.h}px`
     });
-    // * the line is laid out as the card's, its digits where the card's are; it scales about the digits' corner
     Object.assign(flight.text.style, {
       left: `${lineD.x - primaryD.x}px`, top: `${textD.y - primaryD.y}px`, transformOrigin: `${textD.x - lineD.x}px 0`
     });
     if(flight.gem && this.card.card) {
-      // * the card's gem canvas, centred where the card centres it
       const size = DESIGN.gemCanvas, [x, y] = this.card.card.gemCenter();
       Object.assign(flight.gem.style, {
         width: `${size}px`, height: `${size}px`,
@@ -360,7 +294,6 @@ export class WalletCardScroll {
     this.syncText();
   }
 
-  /** the copy reads what the card's balance reads, the running count included */
   public syncText() {
     const {flight, card} = this;
     if(flight.amount.textContent !== card.amount.textContent) flight.amount.textContent = card.amount.textContent;
@@ -368,10 +301,6 @@ export class WalletCardScroll {
     if(flight.secondary.textContent !== card.fiat.textContent) flight.secondary.textContent = card.fiat.textContent;
   }
 
-  /**
-   * A history long enough to scroll lets the card fold away completely (iOS minimum content height); a short
-   * one keeps the window short
-   */
   private makeRoom() {
     const scroller = this.scroller, room = this.room;
     const current = room.offsetHeight;
@@ -381,7 +310,6 @@ export class WalletCardScroll {
     if(Math.abs(needed - current) > 0.5) room.style.height = `${needed}px`;
   }
 
-  /** the card's own transform moved (tilt): the balance in flight follows it */
   public onCardFrame() {
     if(this.flying) this.update();
   }
@@ -398,9 +326,6 @@ export class WalletCardScroll {
     header.edge.style.opacity = String(clamp01(y / EDGE_DISTANCE));
 
     if(!motion) {
-      // * nothing travels: the card scrolls away with the history, under the header's edge as the rows do, and the
-      // * header's title gives way to the balance as it goes - cross-fading while its lower half passes under the
-      // * header with reduced animations, at once with none
       this.setFlying(false);
       card.root.style.zIndex = '0';
       card.fold.style.transform = card.fold.style.opacity = '';
@@ -422,7 +347,6 @@ export class WalletCardScroll {
 
     card.root.style.zIndex = '';
     header.navClip.style.opacity = '';
-    // * the card lags behind the history (iOS cardScrollOffset)
     const lag = LAG * distance * fraction * (1 - fraction);
     const offset = y - lag;
     const pitch = motion ? COLLAPSED_PITCH * fraction * (2 - fraction) : 0;
@@ -433,16 +357,13 @@ export class WalletCardScroll {
     scroll = ca.scale(scroll, scale, scale);
     card.fold.style.transform = fraction > 0 ? ca.css(ca.concat(scroll, ca.translation(0, lag))) : '';
 
-    // * where the folded card stands on screen
     const centerX = E.x + E.w / 2, centerY = E.y + E.h / 2 - offset;
     const renderedTop = centerY + project(scroll, 0, -E.h / 2)[1];
     const edgeY = centerY + project(scroll, 0, E.h / 2)[1];
     const renderedMid = (renderedTop + edgeY) / 2;
-    // * it fades out only once its middle went past the window's top (iOS cardVisibilityAlpha)
     const fadeDistance = Math.min(24, Math.max(1, (edgeY - renderedTop) / 2));
     card.fold.style.opacity = String(1 - smoothstep01(-renderedMid / fadeDistance));
 
-    // * the details go between 0.3 and 0.6 of the fold, blurring
     const details = smoothstep01((fraction - 0.3) / 0.3);
     card.details.forEach((element) => {
       element.style.opacity = details ? String(1 - details) : '';
@@ -457,7 +378,6 @@ export class WalletCardScroll {
       card.shadow.style.opacity = String(0.12 * wave * wave);
     }
 
-    // * the title gives way to the card coming up under it (iOS headerTransitionFraction)
     let titleFade = 0;
     if(y > 0) {
       const fadeStart = this.titleBottom + 24, fadeStop = this.titleBottom;
@@ -482,7 +402,6 @@ export class WalletCardScroll {
       return;
     }
 
-    // * where the card draws the balance, by its own tilt: the flight starts there (iOS balance source frames)
     const own = card.card?.cardMatrix || ca.identity();
     const half = (r: Rect) => rect(r.x * s - E.w / 2, r.y * s - E.h / 2, r.w * s, r.h * s);
     const base = (r: Rect) => rect(0, 0, r.w * s, r.h * s);
@@ -492,7 +411,6 @@ export class WalletCardScroll {
     const targetP = this.navP, targetS = this.navS;
     const navFrame = union(targetP, targetS);
 
-    // * iOS updateBalanceTransition: the balance follows the card, catches up with the header and settles there
     const travel = Math.max(1, E.y + E.h / 2 - start - cy(navFrame));
     const t = clamp01((offset - start) / travel);
     const b = t + Math.pow(t, 6) * (1 - t);
@@ -512,7 +430,6 @@ export class WalletCardScroll {
 
     const primary = frame(sourceP, targetP), secondary = frame(sourceS, targetS);
 
-    // * the header's copy, below the card's bottom edge
     const place = (element: HTMLElement, from: Rect, to: Rect) => {
       element.style.transform = `translate(${to.x - from.x}px, ${to.y - from.y}px) scale(${to.w / from.w}, ${to.h / from.h})`;
     };
@@ -520,12 +437,10 @@ export class WalletCardScroll {
     place(header.navPrimary, targetP, primary);
     place(header.navFiat, targetS, secondary);
 
-    // * the card's copy, above it: it keeps the card's tilt and fold until it is nearly there (iOS collapse b³)
     const collapse = b * b * b;
     const residual = mix(ca.concat(flatten(own), scroll), 1 - collapse);
     flight.root.style.clipPath = `polygon(0 0, 100% 0, 100% ${edgeY}px, 0 ${edgeY}px)`;
     const box = (element: HTMLElement, target: Rect, projected: Rect, rest: Rect, design: Rect) => {
-      // * the residual transform scales what it holds: the box is sized so the result is the frame (iOS reference size)
       const reference = rect(0, 0, lerp(projected.w, rest.w, collapse), lerp(projected.h, rest.h, collapse));
       const sx = target.w / reference.w * s, sy = target.h / reference.h * s;
       element.style.transform = `translate(${cx(target)}px, ${cy(target)}px) scale(${sx}, ${sy}) translate(${-design.w / 2}px, ${-design.h / 2}px)`;
@@ -534,14 +449,12 @@ export class WalletCardScroll {
     box(flight.primary, primary, ownP, base(this.primaryD), this.primaryD);
     box(flight.secondary, secondary, ownS, base(this.secondaryD), this.secondaryD);
 
-    // * the residual turns about the card's middle; the balance's middle is put back where it belongs
     const together = union(primary, secondary);
     const [px, py] = project(residual, cx(together) - centerX, cy(together) - centerY);
     const correction = [cx(together) - (centerX + px), cy(together) - (centerY + py)];
     flight.group.style.transformOrigin = `${centerX}px ${centerY}px`;
     flight.group.style.transform = `translate(${correction[0]}px, ${correction[1]}px) ${ca.css(residual)}`;
 
-    // * the gem and the digits take the header's proportions on the way (iOS content fraction)
     const content = smoothstep01(b);
     const {primaryD, iconD, textD, navIconRect, navTextRect} = this;
     const kx = primaryD.w / targetP.w, ky = primaryD.h / targetP.h;
@@ -554,14 +467,11 @@ export class WalletCardScroll {
       lerp(iconFrom.w, iconTo.w, content), lerp(iconFrom.h, iconTo.h, content));
     const textNow = rect(lerp(textFrom.x, textTo.x, content), lerp(textFrom.y, textTo.y, content),
       lerp(textFrom.w, textTo.w, content), lerp(textFrom.h, textTo.h, content));
-    // * the gem keeps its shape: one scale, by the width
     flight.icon.style.transform = `translate(${cx(iconNow) - cx(iconFrom)}px, ${cy(iconNow) - cy(iconFrom)}px) scale(${iconNow.w / iconFrom.w})`;
     flight.text.style.transform = `translate(${textNow.x - textFrom.x}px, ${textNow.y - textFrom.y}px) scale(${textNow.w / textFrom.w}, ${textNow.h / textFrom.h})`;
-    // * the currency goes first, over the first quarter of the fold (iOS)
     flight.currency.style.opacity = String(1 - smoothstep01(Math.min(1, this.fraction / 0.25)));
   }
 
-  /** the card's own balance and the copy swap: one of them shows */
   private setFlying(flying: boolean) {
     if(this.flying === flying) return;
     this.flying = flying;

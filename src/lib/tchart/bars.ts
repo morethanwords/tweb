@@ -71,7 +71,6 @@ export default class TBars {
 
     const ysLength = ys.length;
 
-    // cache both versions (big one is useful for selection)
     const hash = [dims.w, dims.h, mini ? state.xg1 : state.x1, mini ? state.xg2 : state.x2, this.isDarkMode, zoom];
     if(!mini) {
       hash.push(state.y1);
@@ -172,13 +171,13 @@ export default class TBars {
               if(jInd >= d1 && jInd <= d2) {
                 yVal = yFrom[jInd] + zoomMorph * (y[jInd] - yFrom[jInd]);
               } else {
-                yVal = y[jInd] + zoomMorph * (y[d1] - y[jInd]); // approximation
+                yVal = y[jInd] + zoomMorph * (y[d1] - y[jInd]);
               }
             } else {
               yVal = y[jInd];
             }
 
-            yVal = yVal || 0; // absent values
+            yVal = yVal || 0;
 
             const curY = ((yShift - yVal * k));
             const curH = hBottom - curY;
@@ -199,7 +198,6 @@ export default class TBars {
       this.opts.ctx.drawImage(this.$canvas, dims.l * dpi, dims.t * dpi);
     }
 
-    // tooltip selection
     if(state.barInd > -1 && !mini) {
       this.opts.ctx.fillStyle = this.opts.settings.COLORS.barsSelectionBackground;
       this.opts.ctx.globalAlpha = state.barO;
@@ -227,14 +225,14 @@ export default class TBars {
               xw = xwDetail;
             } else {
               xw = xwMain;
-              yVal = y[state.barInd] + zoomMorph * (y[d1] - y[state.barInd]); // approx
+              yVal = y[state.barInd] + zoomMorph * (y[d1] - y[state.barInd]);
             }
           } else {
             yVal = y[state.barInd];
             xw = xwMain;
           }
 
-          yVal = yVal || 0; // absent values
+          yVal = yVal || 0;
 
           const yEnd = hBottom - ((yShift - yVal * k)) + yStart;
 

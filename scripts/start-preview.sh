@@ -2,11 +2,6 @@
 #
 # Launch an authorized tweb preview — or hand back the one already running.
 #
-# Each preview gets:
-#   * its own freshly minted, INDEPENDENT authorization (so multiple previews
-#     / worktrees never share an auth key — parallel use logs both out)
-#   * its own free port (so multiple preview servers can run at once)
-#
 # ONE PREVIEW PER CHECKOUT. Every preview is registered in tmp/previews/ of the
 # main checkout (shared by all worktrees), and before starting anything the
 # script looks there: a live preview of the same checkout — so of the same
@@ -38,18 +33,14 @@
 # Usage (run from anywhere — the script cd's to the repo root itself):
 #   bash scripts/start-preview.sh [--detach] [--label <words>] [--id <id>] [--port <port>]
 #                                 [--remint] [--no-worker] [--static | --watch | --bundled]
+#   bash scripts/start-preview.sh --share [--checkout <dir>] [--detach] [--label <words>] [--port <port>]
 #   bash scripts/start-preview.sh --list
 #   bash scripts/start-preview.sh --stop [--port <port>] [--force]
 #
+# Mobile browsers can drop the HMR socket when backgrounded, and Vite reloads the tab on reconnect.
 # The default is the Vite DEV SERVER (hot reload) — and it answers a request
 # that came from anywhere but this machine with a BUILT bundle instead. One
 # command, one port: localhost keeps HMR, a remote device gets static.
-#
-# Why the split: the dev server ships every module unbundled (2047 requests for
-# an authorized boot, against 99 built), each one a round trip over the network,
-# and its HMR websocket dies whenever a mobile browser backgrounds the tab — on
-# return the Vite client pings until the server answers and then calls
-# location.reload(), throwing away whatever you were testing.
 #
 # The bundle is built LAZILY: nothing is built until the first remote (or
 # ?static=1) request arrives, so a desktop-only session pays nothing. That first
@@ -121,6 +112,17 @@
 #                 that cannot be patched reloads the page. No built bundle, so
 #                 ?static= does nothing here. A mode of its own: it runs beside
 #                 the plain preview of the same checkout (on another --id).
+#   --share       a preview to show a person outside, on a port a proxy publishes
+#                 with no sign-in in front of it (SHARE_PORTS below; the address
+#                 of each, when tmp/share-hosts of the main checkout says it, is
+#                 printed): the plain dev server with hot reload, local and remote
+#                 alike, NO account in the page — whoever opens it signs in to
+#                 Telegram with their own — and nothing of the checkout served but
+#                 what the app loads (vite.share.config.ts). No other preview may
+#                 take those ports. A mode of its own, beside the checkout's preview.
+#   --checkout    with --share: share another checkout of this repository — a
+#                 worktree whose branch has no --share of its own — with this
+#                 script and this checkout's vite.share.config.ts.
 #
 set -euo pipefail
 
@@ -131,7 +133,7 @@ say() { echo "[start-preview] $*"; }
 die() { echo "[start-preview] $*" >&2; exit 1; }
 
 ACTION=start; DETACH=0; SERVE=0; FORCE=0; LABEL_GIVEN=0
-ID=""; PORT=""; REMINT=0; NO_WORKER=0; WATCH=0; ASK_HMR=0; ASK_STATIC=0; BUNDLED=0
+ID=""; PORT=""; REMINT=0; NO_WORKER=0; WATCH=0; ASK_HMR=0; ASK_STATIC=0; BUNDLED=0; SHARE=0; CHECKOUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --id) ID="${2:?}"; shift 2;;
@@ -143,23 +145,25 @@ while [ $# -gt 0 ]; do
     --static) ASK_STATIC=1; shift;;
     --watch) ASK_STATIC=1; WATCH=1; shift;;
     --bundled) BUNDLED=1; shift;;
+    --share) SHARE=1; shift;;
+    --checkout) CHECKOUT="${2:?}"; shift 2;;
     --detach) DETACH=1; shift;;
     --list) ACTION=list; shift;;
     --stop) ACTION=stop; shift;;
     --force) FORCE=1; shift;;
-    # internal: the server half of --detach, which starts it in the background
     --serve) SERVE=1; shift;;
     *) die "unknown arg: $1";;
   esac
 done
 case "$PORT" in *[!0-9]*) die "--port takes a number, got '$PORT'";; esac
+# as Vite reads it: 09101 is 9101, and every check below compares strings
+[ -z "$PORT" ] || PORT=$((10#$PORT))
 
 # Claude Code's Bash sandbox gives every command its own pid and network
 # namespaces: from inside, no preview's process or port is visible (each would
 # look dead), and a server started there is reachable by nothing.
 [ -z "${SANDBOX_RUNTIME:-}" ] || die "run this outside the sandbox — from inside it no other process or port is visible"
 
-# Order-independent: asking for both is a contradiction however they were typed.
 if [ "$ASK_HMR" = 1 ] && [ "$ASK_STATIC" = 1 ]; then
   echo "[start-preview] --hmr cannot be combined with --static/--watch." >&2
   echo "[start-preview] Plain (no flag) already gives you both: HMR on localhost," >&2
@@ -169,21 +173,31 @@ fi
 if [ "$BUNDLED" = 1 ] && { [ "$ASK_HMR" = 1 ] || [ "$ASK_STATIC" = 1 ]; }; then
   die "--bundled is a dev server of its own: it cannot be combined with --hmr/--static/--watch."
 fi
+if [ "$SHARE" = 1 ] && { [ "$ASK_HMR" = 1 ] || [ "$ASK_STATIC" = 1 ] || [ "$BUNDLED" = 1 ] || [ "$NO_WORKER" = 1 ] || [ "$REMINT" = 1 ]; }; then
+  die "--share is the plain dev server with no account in it: it takes none of --hmr/--static/--watch/--bundled/--no-worker/--remint."
+fi
+SCRIPT_REPO="$REPO"
+if [ -n "$CHECKOUT" ]; then
+  [ "$SHARE" = 1 ] || die "--checkout goes with --share only: any other preview runs from its own checkout's script"
+  [ "$LABEL_GIVEN" = 0 ] || die "--label names a checkout's own previews: leave it to the one --checkout points at"
+  REPO="$(cd "$CHECKOUT" 2>/dev/null && pwd -P)" || die "no such directory: $CHECKOUT"
+  [ "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = \
+    "$(git rev-parse --path-format=absolute --git-common-dir)" ] || die "$CHECKOUT is not a checkout of this repository"
+fi
 # NB: not `[ ... ] && HMR=0` — under `set -e` a false test as the last command
 # of the list exits the script.
 if [ "$ASK_STATIC" = 1 ]; then HMR=0; else HMR=1; fi
-if [ "$BUNDLED" = 1 ]; then MODE=bundled; elif [ "$HMR" = 1 ]; then MODE=hmr; elif [ "$WATCH" = 1 ]; then MODE=watch; else MODE=static; fi
+if [ "$SHARE" = 1 ]; then MODE=share; elif [ "$BUNDLED" = 1 ]; then MODE=bundled; elif [ "$HMR" = 1 ]; then MODE=hmr; elif [ "$WATCH" = 1 ]; then MODE=watch; else MODE=static; fi
 
 sanitize() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_'; }
 
-# default id = worktree dir name; sanitise for use as a filename
 if [ -n "$ID" ]; then ID_GIVEN=1; else ID_GIVEN=0; ID="$(basename "$REPO")"; fi
+# a share has an id of its own: a checkout's older copy of this script knows no share entry, and
+# would take one on its default id for an authorization in use
+if [ "$SHARE" = 1 ] && [ "$ID_GIVEN" = 0 ]; then ID="share-$ID"; fi
 ID="$(sanitize "$ID")"
 
-# the master seed lives in the MAIN worktree's tmp/ (tmp/ is gitignored, so a
-# fresh worktree has none of its own) — locate it via the shared git dir.
-# TWEB_MASTER_SEED may be: unset (default seed.json), an absolute path, or a
-# bare filename which we resolve against the main worktree's tmp/.
+# Fresh worktrees have no seed in their gitignored tmp directory, so resolve the default from the main checkout.
 MAIN="$(cd "$(dirname "$(git rev-parse --git-common-dir)")" && pwd -P)"
 # The main checkout's own preview — its default id — always gets this port, and no other preview
 # takes it: one address that always shows master.
@@ -191,18 +205,31 @@ MAIN_PORT=9001
 if [ "$REPO" = "$MAIN" ] && [ "$ID" = "$(sanitize "$(basename "$MAIN")")" ]; then IS_MAIN_PREVIEW=1; else IS_MAIN_PREVIEW=0; fi
 MASTER_SEED="${TWEB_MASTER_SEED:-seed.json}"
 case "$MASTER_SEED" in
-  /*) ;;  # already absolute — leave as-is
+  /*) ;;
   *) MASTER_SEED="$MAIN/tmp/$MASTER_SEED" ;;
 esac
-# TWEB_SECOND_SEED: a master seed of ANOTHER account, signed in as the second
-# account of the same preview (slot 2) — for multi-account work. Same forms.
 SECOND_SEED="${TWEB_SECOND_SEED:-}"
 case "$SECOND_SEED" in
   ''|/*) ;;
   *) SECOND_SEED="$MAIN/tmp/$SECOND_SEED" ;;
 esac
 
-# --- the registry -------------------------------------------------------------
+# --share: the ports a proxy publishes with no sign-in in front of them. Whatever runs there is open
+# to anyone who has the address, so nothing but --share may take them, and no account goes into it.
+SHARE_PORTS="9101 9102 9103"
+is_share_port() { case " $SHARE_PORTS " in *" $1 "*) return 0;; esac; return 1; }
+if [ "$SHARE" = 1 ]; then
+  [ -z "$SECOND_SEED" ] || die "--share puts no account into the page: TWEB_SECOND_SEED has nothing to do there"
+  MASTER_SEED=""
+fi
+# Where a share port is published: tmp/share-hosts of the main checkout, "<port> <url>" lines kept
+# on the machine — the address is all it takes to get in.
+share_url() { awk -v p="$1" '$1 == p { print $2; exit }' "$MAIN/tmp/share-hosts" 2>/dev/null || true; }
+print_url() {
+  say "preview: http://localhost:$1"
+  if is_share_port "$1"; then say "open to anyone at: $(share_url "$1" | grep . || echo "the address that publishes :$1")"; fi
+}
+
 # tmp/previews/<port>/meta    the preview: KEY=value lines, read back without eval
 # tmp/previews/<port>/leases/ one file per holder, same format
 # tmp/previews/<port>.log     the server's output when it was started --detach
@@ -229,8 +256,6 @@ proc_cwd() {
 tree_pids() { local c; echo "$1"; for c in $(pgrep -P "$1" 2>/dev/null || true); do tree_pids "$c"; done; }
 fmt_time() { date -d "@$1" '+%b %e %H:%M' 2>/dev/null || date -r "$1" '+%b %e %H:%M'; }
 
-# Listening on the port, on any address. lsof where it exists (macOS), ss on
-# Linux, where lsof often is not installed.
 port_busy() {
   if command -v lsof >/dev/null 2>&1; then lsof -nP -iTCP:"$1" -sTCP:LISTEN -t >/dev/null 2>&1
   else ss -Hltn "sport = :$1" 2>/dev/null | grep -q .; fi
@@ -239,14 +264,19 @@ port_pid() {
   if command -v lsof >/dev/null 2>&1; then lsof -nP -iTCP:"$1" -sTCP:LISTEN -t 2>/dev/null | head -1 || true
   else ss -Hltnp "sport = :$1" 2>/dev/null | sed -n 's/.*pid=\([0-9]*\).*/\1/p' | head -1 || true; fi
 }
-# the ports of 9001-9099 something listens on
 listening_ports() {
   if command -v lsof >/dev/null 2>&1; then lsof -nP -iTCP -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n.*:\([0-9]*\)$/\1/p'
   else ss -Hltn 2>/dev/null | awk '{print $4}' | sed 's/.*://'; fi |
     awk '$1 >= 9001 && $1 <= 9099' | sort -un || true
 }
-# the preview answers (the server binds 127.0.0.1, see --host below)
 port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+first_free_port() {
+  local p
+  for p in "$@"; do
+    [ -d "$REG/$p" ] || port_busy "$p" || { echo "$p"; return 0; }
+  done
+  return 0
+}
 
 LOCKED=0; MINT_LOCKED=0; MINT_LOCK=""; OWN_ENTRY=""; OWN_LEASE=""; BUILD_PID=""
 # Every read-modify-write of the registry happens under this lock; none takes
@@ -281,7 +311,6 @@ cleanup() {
   [ "$MINT_LOCKED" = 1 ] && rmdir "$MINT_LOCK" 2>/dev/null
   [ -n "$BUILD_PID" ] && kill "$BUILD_PID" 2>/dev/null
   [ -n "$OWN_LEASE" ] && rm -f "$OWN_LEASE"
-  # the entry this run registered — unless the server half of --detach took it over
   if [ -n "$OWN_ENTRY" ] && [ "$(kv "$OWN_ENTRY/meta" PID)" = "$$" ]; then
     [ "$LOCKED" = 1 ] || reg_lock
     [ "$(kv "$OWN_ENTRY/meta" PID)" = "$$" ] && rm -rf "$OWN_ENTRY"
@@ -307,8 +336,6 @@ find_holder() {
       p=$(proc_ppid "$p")
     done
   fi
-  # An agent whose shell lives for one command names itself; with no process
-  # to outlive, its lease lasts the 12 h.
   if [ -n "${TWEB_PREVIEW_HOLDER:-}" ]; then
     HOLDER_KEY="name-$(sanitize "$TWEB_PREVIEW_HOLDER")"; HOLDER_PID=""; HOLDER_WHO="$TWEB_PREVIEW_HOLDER"
     return 0
@@ -316,7 +343,6 @@ find_holder() {
   HOLDER_KEY="pid-$PPID"; HOLDER_PID=$PPID
   HOLDER_WHO="the shell that ran it, pid $PPID: $(proc_args "$PPID" | cut -c1-50)"
 }
-# a foreground run holds what it starts or attaches to for exactly as long as it runs
 self_holder() { HOLDER_KEY="pid-$$"; HOLDER_PID=$$; HOLDER_WHO="a foreground run in $REPO (pid $$)"; }
 
 lease_alive() {
@@ -344,7 +370,6 @@ lease_note() {
   fi
   say "let go of it with: bash scripts/start-preview.sh --stop --port $1"
 }
-# the live leases on an entry, one line each
 holders() {
   local f line exp
   for f in "$1"/leases/*; do
@@ -381,19 +406,14 @@ entry_write() {
   mv "$1/meta.tmp" "$1/meta"
 }
 
-# A preview the registry has never seen is adopted when a run first sees its
-# port: its own foreground run holds it, as if it had registered itself.
-# Anything else listening there is left alone (it still keeps its port).
 adopt() {
   local port=$1 pid p args top="" root="" rootargs="" cwd id mode=hmr nw=0 master="$MAIN/tmp/seed.json" m d pst
   pid=$(port_pid "$port"); [ -n "$pid" ] || return 0
-  # Up from the listener through the server's own processes; the topmost one
-  # that ran this script is the preview's root. A tmux server's args can name
-  # the script too, so tmux ends the walk.
   p=$pid
   while [ -n "$p" ] && [ "$p" -gt 1 ]; do
     args=$(proc_args "$p")
     case "$args" in
+      # A tmux server's arguments may name this script, but the server is outside the preview's process tree.
       tmux*|*/tmux\ *) break;;
       *start-preview.sh*) root=$p; rootargs=$args;;
       *vite*|*pnpm*) top=$p;;
@@ -427,8 +447,6 @@ adopt() {
     "SINCE=$(date +%s)" "EXPIRES=0" >"$d/leases/pid-$root"
 }
 
-# Under the lock: forget previews whose server is gone and leases whose holder
-# is, and adopt the previews the registry has never seen.
 reg_sync() {
   local d f p
   for d in "$REG"/[0-9]*/; do
@@ -444,9 +462,6 @@ reg_sync() {
   return 0
 }
 
-# A live preview this request can use: same checkout, mode and worker setting;
-# the same id when --id was given, else the same master seed (the account).
-# The requested port wins, then the default id.
 find_match() {
   local d score best=-1
   MATCH=""
@@ -479,7 +494,6 @@ stop_tree() {
   kill -KILL $alive 2>/dev/null || true
 }
 
-# --- --list -------------------------------------------------------------------
 if [ "$ACTION" = list ]; then
   find_holder
   reg_lock; reg_sync; reg_unlock
@@ -498,7 +512,6 @@ if [ "$ACTION" = list ]; then
   exit 0
 fi
 
-# --- --stop -------------------------------------------------------------------
 if [ "$ACTION" = stop ]; then
   find_holder
   reg_lock; reg_sync
@@ -536,8 +549,6 @@ if [ "$ACTION" = stop ]; then
   exit "$RC"
 fi
 
-# --- start: reuse, or register a new one --------------------------------------
-# The label belongs to the checkout, not to a server: it outlives a restart.
 if [ "$LABEL_GIVEN" = 1 ]; then
   LABEL=$(printf '%s' "$LABEL" | tr -s '[:space:]' ' ' | sed 's/^ //;s/ $//')
   [ "$(printf '%s' "$LABEL" | wc -w)" -le 2 ] || die "--label is a word or two about the task, not '$LABEL'"
@@ -554,7 +565,6 @@ SEED_2="$REPO/tmp/preview-sessions/account-2/$ID.json"
 if [ "$SERVE" = 1 ]; then
   [ -n "$PORT" ] || die "--serve needs --port"
   LOG_FILE="$REG/$PORT.log"
-  # take the entry over from the --detach run that reserved it
   reg_lock; entry_write "$REG/$PORT"; reg_unlock
   OWN_ENTRY="$REG/$PORT"
 else
@@ -588,7 +598,7 @@ else
       done
       port_open "$port" || die "it did not answer within 15 minutes${log:+ — see $log}"
     fi
-    say "preview: http://localhost:$port"
+    print_url "$port"
     if [ "$DETACH" = 1 ]; then lease_note "$port"; exit 0; fi
     say "attached: this run holds it until Ctrl-C"
     while entry_alive "$MATCH"; do sleep 5; done
@@ -596,9 +606,10 @@ else
     exit 0
   fi
 
-  # Two previews on one id would share its auth and log each other out.
+  # Two previews on one id would share its auth and log each other out. A shared one has no auth.
   for d in "$REG"/[0-9]*/; do
     d=${d%/}; [ -f "$d/meta" ] || continue
+    [ "$SHARE" = 0 ] && [ "$(kv "$d/meta" MODE)" != share ] || continue
     if [ "$(kv "$d/meta" REPO)" = "$REPO" ] && [ "$(kv "$d/meta" ID)" = "$ID" ]; then
       say "id '$ID' is in use by the preview on :$(kv "$d/meta" PORT) ($(kv "$d/meta" MODE)$([ "$(kv "$d/meta" NO_WORKER)" = 1 ] && echo ', no-worker')), which this request cannot reuse:" >&2
       print_holders "$d" '[start-preview]   ' >&2
@@ -606,7 +617,14 @@ else
     fi
   done
 
-  if [ -n "$PORT" ]; then
+  if [ "$SHARE" = 1 ]; then
+    if [ -n "$PORT" ] && ! is_share_port "$PORT"; then die "--share runs on one of the share ports: $SHARE_PORTS"; fi
+    CANDIDATES=${PORT:-$SHARE_PORTS}
+    # shellcheck disable=SC2086
+    PORT=$(first_free_port $CANDIDATES)
+    [ -n "$PORT" ] || die "no free share port of $CANDIDATES (see --list)"
+  elif [ -n "$PORT" ]; then
+    if is_share_port "$PORT"; then die "port $PORT is published with no sign-in in front of it: only --share runs there"; fi
     if [ "$PORT" = "$MAIN_PORT" ] && [ "$IS_MAIN_PREVIEW" = 0 ]; then
       die "port $MAIN_PORT is kept for the main checkout's own preview — pick another port, or none"
     fi
@@ -628,12 +646,8 @@ else
         PORT=$MAIN_PORT
       fi
     fi
-    # any other preview: the first free port above the main checkout's
-    if [ -z "$PORT" ]; then
-      for p in $(seq $((MAIN_PORT + 1)) 9099); do
-        [ -d "$REG/$p" ] || port_busy "$p" || { PORT="$p"; break; }
-      done
-    fi
+    # shellcheck disable=SC2046
+    [ -n "$PORT" ] || PORT=$(first_free_port $(seq $((MAIN_PORT + 1)) 9099))
     [ -n "$PORT" ] || die "no free port in 9001-9099"
   fi
 
@@ -647,10 +661,11 @@ else
     : >"$LOG_FILE"
     CMD=(env PATH="$PATH" TWEB_MASTER_SEED="$MASTER_SEED" TWEB_SECOND_SEED="$SECOND_SEED")
     [ -z "${TWEB_PREVIEW_REMOTE:-}" ] || CMD+=(TWEB_PREVIEW_REMOTE="$TWEB_PREVIEW_REMOTE")
-    CMD+=(bash "$REPO/scripts/start-preview.sh" --serve --id "$ID" --port "$PORT")
+    CMD+=(bash "$SCRIPT_REPO/scripts/start-preview.sh" --serve --id "$ID" --port "$PORT")
+    [ "$SCRIPT_REPO" = "$REPO" ] || CMD+=(--checkout "$REPO")
     [ "$NO_WORKER" = 0 ] || CMD+=(--no-worker)
     [ "$REMINT" = 0 ] || CMD+=(--remint)
-    case "$MODE" in static) CMD+=(--static);; watch) CMD+=(--watch);; bundled) CMD+=(--bundled);; esac
+    case "$MODE" in static) CMD+=(--static);; watch) CMD+=(--watch);; bundled) CMD+=(--bundled);; share) CMD+=(--share);; esac
     TMUX_NAME=""; CHILD_PID=""
     if command -v tmux >/dev/null 2>&1; then
       # tmux's DEFAULT server, explicitly: a caller nested in another tmux server
@@ -691,13 +706,12 @@ else
     if [ "$READY" = 0 ]; then
       echo "[start-preview] the preview did not come up — tail of $LOG_FILE:" >&2
       tail -40 "$LOG_FILE" >&2 || true
-      # a dead server's entry goes now; one still ours goes with the exit trap
       reg_lock
       if [ "$(kv "$OWN_ENTRY/meta" PID)" != "$$" ] && ! entry_alive "$OWN_ENTRY"; then rm -rf "$OWN_ENTRY"; fi
       reg_unlock
       exit 1
     fi
-    say "preview: http://localhost:$PORT"
+    print_url "$PORT"
     [ -z "$TMUX_NAME" ] || say "its window: tmux -L default attach -t $TMUX_NAME"
     lease_note "$PORT"
     exit 0
@@ -705,10 +719,21 @@ else
 fi
 
 # --- serve (a foreground run, or the background half of --detach) -------------
+if [ "$SHARE" = 1 ]; then
+  print_url "$PORT"
+  echo "[start-preview] share: the dev server with no account in the page, serving only what the app loads (vite.share.config.ts)"
+  # TWEB_PREVIEW keeps it on plain http, which is what the proxy in front speaks; `exec` keeps this
+  # pid, the one the registry knows the preview by; --host as below. From the checkout served: the
+  # watchers its vite.config.ts starts (lang pack, SCSS types) work in the current directory.
+  cd "$REPO"
+  exec env TWEB_PREVIEW=1 TWEB_SHARE_PORT="$PORT" TWEB_SHARE_CHECKOUT="$REPO" \
+    pnpm --config.verify-deps-before-run=false exec vite --config "$SCRIPT_REPO/vite.share.config.ts" \
+    --host 127.0.0.1 --port "$PORT" --strictPort
+fi
+
 mkdir -p "$REPO/tmp/preview-sessions/account-2"
 [ "$REMINT" = 1 ] && rm -f "$SEED" "$SEED_2"
 
-# mint a fresh, independent authorization (once per id): mint <master seed> <out>
 mint() {
   [ ! -f "$2" ] || return 0
   if [ ! -f "$1" ]; then
@@ -741,7 +766,7 @@ elif [ "$HMR" = 1 ]; then MODE_TEXT="dev server + static for remotes";
 elif [ "$WATCH" = 1 ]; then MODE_TEXT="static + watch";
 else MODE_TEXT="static"; fi
 echo "[start-preview] id=$ID  port=$PORT  seed=$SEED  no-worker=$NO_WORKER  mode=$MODE_TEXT"
-echo "[start-preview] preview: http://localhost:$PORT"
+print_url "$PORT"
 # `verify-deps-before-run` is off on purpose: in a git worktree node_modules is
 # a symlink into the main checkout, and pnpm's pre-run check would try to
 # purge + reinstall it (aborting without a TTY, or wiping the main checkout's
@@ -760,28 +785,21 @@ if [ "$BUNDLED" = 1 ]; then
 fi
 
 if [ "$HMR" = 1 ]; then
-  # TWEB_PREVIEW_STATIC_DIR switches on the plugin that answers remote (and
-  # ?static=1) requests from a built bundle, building it lazily into this dir.
-  # `exec` keeps this pid — the one the registry knows the preview by.
   echo "[start-preview] hot reload on localhost; remote requests get a built bundle unless TWEB_PREVIEW_REMOTE=dev (?static=1 forces it, ?static=0 skips it)"
   exec env TWEB_PREVIEW_STATIC_DIR="$REPO/tmp/preview-dist/$ID" \
     "${VITE[@]}" --host 127.0.0.1 --port "$PORT" --strictPort
 fi
 
-# --- static mode --------------------------------------------------------------
 echo "[start-preview] no hot reload here: re-run with --watch to rebuild on edit, or --hmr for the dev server"
-# The seed script is injected by transformIndexHtml, which runs at build time
-# too, so the built index.html boots already authorized — same as the dev
-# preview, minus the module waterfall and minus the HMR websocket.
 OUT="$REPO/tmp/preview-dist/$ID"
 mkdir -p "$OUT"
 
 if [ "$WATCH" = 1 ]; then
   LOG="$REPO/tmp/preview-dist/$ID.build.log"
-  # TWEB_PREVIEW_KEEP_OUTDIR: do NOT wipe the dir between rebuilds. A phone that
-  # loaded index.html seconds ago is still pulling its chunks; emptying the dir
-  # would 404 them mid-load.
-  TWEB_PREVIEW_KEEP_OUTDIR=1 "${VITE[@]}" build --outDir "$OUT" --watch >"$LOG" 2>&1 &
+  # A watched build writes into $OUT/.staging and is moved into $OUT once it is
+  # all on disk, beside the builds before it: a phone that loaded index.html
+  # seconds ago is still pulling their chunks (vite.preview.config.ts).
+  "${VITE[@]}" build --outDir "$OUT" --watch >"$LOG" 2>&1 &
   BUILD_PID=$!
   echo "[start-preview] building (watch) -> $OUT   log: $LOG"
   for i in $(seq 1 600); do
@@ -804,10 +822,10 @@ fi
 # `vite preview` would serve neither, and the app would boot without its 38 MB of
 # runtime assets (chat pattern, fonts, tgs, emoji). Symlink, don't copy: per-id
 # copies of the same 38 MB add up, and sirv resolves through the link. Instant View's
-# HTML embeds load public/embed.html (components/telegramWebView.ts), which no build emits.
+# HTML embeds load public/embed.html (components/telegramWebView.ts), and dictation's
+# engine public/tinyasr-engine.html (lib/dictation/tinyasr/engineFrameDocument.ts), which no build emits.
 ln -sfn "$REPO/public/assets" "$OUT/assets"
 ln -sfn "$REPO/public/embed.html" "$OUT/embed.html"
+ln -sfn "$REPO/public/tinyasr-engine.html" "$OUT/tinyasr-engine.html"
 
-# `vite preview` is a plain static server: no /@vite/client, no websocket, so a
-# backgrounded mobile tab has nothing to lose and nothing to reload for.
 "${VITE[@]}" preview --outDir "$OUT" --host 127.0.0.1 --port "$PORT" --strictPort

@@ -5,7 +5,6 @@ import safeAssign from '@helpers/object/safeAssign';
 import type {InputPeer} from '@layer';
 import type {AppManagers} from '@lib/managers';
 import rootScope from '@lib/rootScope';
-import {setReservedStars} from '@stores/stars';
 
 import type Chat from '@components/chat/chat';
 import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
@@ -26,7 +25,7 @@ type ConstructorArgs = {
 };
 
 type OpenedTooltip = {
-  close: () => void; // * assigned right after showPriceChangedTooltip returns
+  close: () => void;
   withStarsAmount: number;
 };
 
@@ -62,9 +61,7 @@ class PriceChangedInterceptor {
   }
 
   init() {
-    this.listenerSetter.add(rootScope)('insufficent_stars_for_message', async({requestId, messageCount, invokeApiArgs, reservedStars}) => {
-      reservedStars && setReservedStars(prev => Math.max(0, prev - reservedStars));
-
+    this.listenerSetter.add(rootScope)('insufficent_stars_for_message', async({requestId, messageCount, invokeApiArgs}) => {
       const apiCallParams = invokeApiArgs[1];
 
       const peer = 'peer' in apiCallParams ? apiCallParams.peer : 'to_peer' in apiCallParams ? apiCallParams.to_peer : undefined;
@@ -145,14 +142,14 @@ class PriceChangedInterceptor {
   }
 
   private async confirmResend({pendingRequests}: ConfirmResendArgs) {
-    const managers = bindManagersToSession(this.managers);
     const messageCount = accumulate(pendingRequests.map(r => r.messageCount), 0);
+    const {paidMessageInterceptor} = this.chat.input;
 
-    const preparedPaymentResult = await this.chat.input.paidMessageInterceptor.prepareStarsForPayment(messageCount);
+    const preparedPaymentResult = await paidMessageInterceptor.prepareStarsForPayment(messageCount);
 
     if(preparedPaymentResult === PAYMENT_REJECTED) return;
 
-    await Promise.all(pendingRequests.map(({id}) => managers.appMessagesManager.confirmRepayRequest(id, preparedPaymentResult)));
+    await paidMessageInterceptor.confirmRepayRequests(pendingRequests, preparedPaymentResult);
   }
 
   cleanup() {

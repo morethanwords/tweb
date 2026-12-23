@@ -5,6 +5,7 @@ import {createImageSource} from '@components/chat/editMessageMedia';
 import type {ChatInputEditor} from '@components/chat/inputEditor/types';
 import ChatInput from '@components/chat/input';
 import deferredPromise from '@helpers/cancellablePromise';
+import idleController from '@helpers/idleController';
 import {getMiddleware} from '@helpers/middleware';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
@@ -84,7 +85,6 @@ test.each(['none', 'peer', 'thread', 'edit', 'destroy'] as const)('rich media pe
     uploads.destroy();
     middleware.destroy();
   }
-  // what was prepared for the upload is let go with the field
   expect(cancelRichMessageMedia).toHaveBeenCalledTimes(interruption === 'none' ? 1 : 0);
 });
 
@@ -138,7 +138,8 @@ test.each(['none', 'normal-close', 'peer', 'thread', 'edit', 'new-editor', 'dest
     });
     expect(mediaEditor.open).toHaveBeenCalledOnce();
     const options = mediaEditor.open.mock.calls[0][0];
-    const task = options.onEditFinish({getResult: () => pending});
+    const animatedPreview = options.dontCreatePreview ? undefined : document.body.appendChild(document.createElement('img'));
+    const task = options.onEditFinish({getResult: () => pending, animatedPreview});
     if(interruption === 'normal-close') options.onClose();
     if(interruption === 'peer') host.chat.peerId = 43;
     if(interruption === 'thread') host.chat.threadId = 2;
@@ -151,7 +152,9 @@ test.each(['none', 'normal-close', 'peer', 'thread', 'edit', 'new-editor', 'dest
       expect(host.insertMedia).toHaveBeenCalledTimes(
         interruption === 'none' || interruption === 'normal-close' ? 1 : 0
       );
+      expect(animatedPreview?.isConnected ?? false).toBe(false);
     } finally {
+      animatedPreview?.remove();
       options.onClose();
       middleware.destroy();
       source.remove();
@@ -213,11 +216,8 @@ for(const stage of ['download', 'source'] as const) test.each([
   }
 });
 
-for(const stage of ['permission', 'picker'] as const) test.each([
-  'none', 'peer', 'thread', 'edit', 'new-editor', 'new-value', 'destroy'
-] as const)(`${stage} file selection respects %s context`, async(interruption) => {
+function mountAttachmentPicker({expanded, permission}: {expanded: boolean, permission: Promise<boolean>}) {
   const middleware = getMiddleware();
-  const permission = deferredPromise<boolean>();
   const input = document.createElement('input');
   input.type = 'file';
   const click = vi.spyOn(input, 'click').mockImplementation(() => {});
@@ -226,7 +226,7 @@ for(const stage of ['permission', 'picker'] as const) test.each([
     editMsgId: undefined,
     inputValueGeneration: 0,
     richMessageInput: {
-      expanded: stage === 'picker',
+      expanded,
       editor: {captureSelection: () => ({revision: 0, from: 1, to: 1, type: 'text'})},
       insertMedia: vi.fn(async() => true)
     },
@@ -236,6 +236,15 @@ for(const stage of ['permission', 'picker'] as const) test.each([
     btnSendContainer: {parentElement: document.body},
     fileInput: input
   });
+  const files = [new File(['photo'], 'photo.jpg', {type: 'image/jpeg'})];
+  return {click, files, host, middleware};
+}
+
+for(const stage of ['permission', 'picker'] as const) test.each([
+  'none', 'peer', 'thread', 'edit', 'new-editor', 'new-value', 'destroy'
+] as const)(`${stage} file selection respects %s context`, async(interruption) => {
+  const permission = deferredPromise<boolean>();
+  const {click, files, host, middleware} = mountAttachmentPicker({expanded: stage === 'picker', permission});
   const task = host.openAttachmentPicker(false, true, false);
   if(stage === 'picker') await task;
   if(interruption === 'peer') host.chat.peerId = 43;
@@ -250,7 +259,6 @@ for(const stage of ['permission', 'picker'] as const) test.each([
     expect(click).toHaveBeenCalledTimes(interruption === 'none' ? 1 : 0);
     host.fileSelectionPromise?.resolve([]);
   } else {
-    const files = [new File(['photo'], 'photo.jpg', {type: 'image/jpeg'})];
     host.handleSelectedFiles(files);
     expect(await host.fileSelectionPromise).toEqual(interruption === 'none' ? files : []);
     expect(host.richMessageInput.insertMedia).toHaveBeenCalledTimes(interruption === 'none' ? 1 : 0);
@@ -259,8 +267,30 @@ for(const stage of ['permission', 'picker'] as const) test.each([
   middleware.destroy();
 });
 
-// * a jump within the chat (a pinned message, a reply's quote, a search result not loaded) and a search in it reload
-// * the bubbles and let go of what holds on to them; the field stays as it is, and so do the uploads in it
+test.each(['change', 'cancel'] as const)('the window refocused while the picker is open, then %s', async(outcome) => {
+  vi.useFakeTimers();
+  const wasIdle = idleController.isIdle;
+  const {files, host, middleware} = mountAttachmentPicker({expanded: true, permission: Promise.resolve(false)});
+  const settled = vi.fn();
+  host.onFileSelection = (promise: Promise<File[]>) => promise.then(settled);
+  try {
+    await host.openAttachmentPicker(false, true, false);
+    idleController.isIdle = true;
+    idleController.isIdle = false;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(settled).toHaveBeenCalledWith([]);
+
+    host.handleSelectedFiles(outcome === 'change' ? files : []);
+    expect(host.richMessageInput.insertMedia.mock.calls.map(([inserted]: [File[]]) => inserted))
+    .toEqual(outcome === 'change' ? [files] : []);
+    expect(host.fileSelectionIsCurrent).toBeUndefined();
+  } finally {
+    idleController.isIdle = wasIdle;
+    middleware.destroy();
+    vi.useRealTimers();
+  }
+});
+
 test('a jump within the chat keeps the uploads of the field going', () => {
   const chat = getMiddleware();
   const bubbles = getMiddleware();
@@ -274,7 +304,6 @@ test('a jump within the chat keeps the uploads of the field going', () => {
   try {
     bubbles.clean();
     expect(session.isCurrent()).toBe(true);
-    // * another chat does let go of them
     chat.clean();
     expect(session.isCurrent()).toBe(false);
   } finally {

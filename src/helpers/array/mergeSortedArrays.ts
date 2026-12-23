@@ -24,7 +24,6 @@ export function mergeSortedArrays<T>(
     }
   }
 
-  // Drain any leftovers
   while(i < arrA.length) result.push(arrA[i++]);
   while(j < arrB.length) result.push(arrB[j++]);
 

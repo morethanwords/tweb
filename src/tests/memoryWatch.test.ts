@@ -1,6 +1,5 @@
 import {createPeakRecorder, MemoryEvent} from '@lib/debug/memoryStats';
 
-// * memoryWatch is off unless asked for; once asked, it keeps a memory history across reloads
 const report = vi.hoisted(() => ({events: [] as MemoryEvent[], calls: 0}));
 vi.mock('@lib/debug/memoryReport', () => ({
   default: async() => {
@@ -13,7 +12,6 @@ const MINUTE = 60 * 1000;
 
 describe('memoryWatch', () => {
   let ctx: any;
-  // * a page load: whatever the previous page had scheduled dies with it
   const load = async() => {
     vi.clearAllTimers();
     vi.resetModules();
@@ -108,7 +106,6 @@ describe('createPeakRecorder', () => {
       recorder.observe(value, details);
     }
 
-    // * 100 -> next 200 -> 400 -> 800 -> 1600; only the last three are kept
     expect(recorder.events.map((event) => event.value)).toEqual([400, 800, 1600]);
     expect(details).toHaveBeenCalledTimes(5);
 

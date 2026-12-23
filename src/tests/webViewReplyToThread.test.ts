@@ -1,12 +1,9 @@
 import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import AppAttachMenuBotsManager from '@appManagers/appAttachMenuBotsManager';
-import {AppPeersManager} from '@appManagers/appPeersManager';
 import type {InputReplyTo} from '@layer';
 import {makeReplyInputManager, replyInputPeer} from '@/tests/helpers/replyInput';
 
-// * a mini app opened in a forum topic (or a comments thread) answers into that thread, as a message sent there goes:
-// * with no message to reply to, reply_to points at the thread's root (tdesktop's ReplyToForMTP, data_histories.cpp)
 const PEER_ID = (777 as ChatId).toPeerId(true);
 const MY_ID = (42 as UserId).toPeerId(false);
 const BOT_ID = 7 as BotId;
@@ -16,12 +13,8 @@ function makeManager() {
   const invokeApiSingleProcess = vi.fn((_options: {method: string, params: {reply_to?: InputReplyTo}}) => Promise.resolve());
   const manager = Object.create(AppAttachMenuBotsManager.prototype) as AppAttachMenuBotsManager;
   Object.assign(manager as any, {
-    appMessagesManager: makeReplyInputManager(),
-    appPeersManager: {
-      peerId: MY_ID,
-      getInputPeerById: () => replyInputPeer,
-      isSavedDialog: AppPeersManager.prototype.isSavedDialog
-    },
+    appMessagesManager: makeReplyInputManager(MY_ID),
+    appPeersManager: {getInputPeerById: () => replyInputPeer},
     appUsersManager: {getUserInput: () => ({_: 'inputUser', user_id: BOT_ID, access_hash: '1'})},
     apiManager: {invokeApiSingleProcess, getThemeParams: (): undefined => undefined}
   });
@@ -61,7 +54,6 @@ describe('a mini app opened in a thread', () => {
     expect(sentReplyTo()).toBeUndefined();
   });
 
-  // * a saved dialog's thread is the peer the messages were saved from, not a message to reply to
   it('in a saved dialog, replies to nothing', async() => {
     const {manager, sentReplyTo} = makeManager();
     await manager.requestWebView({botId: BOT_ID, peerId: MY_ID, threadId: MY_ID});

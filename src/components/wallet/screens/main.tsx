@@ -10,7 +10,7 @@ import {bindActiveWindowListener} from '@helpers/appWindow';
 import {AnimationList} from '@helpers/solid/animationList';
 import {CROSS_FADE_KEYFRAMES} from '@helpers/dom/crossfadeContent';
 import createHistoryMotion from '@components/wallet/historyMotion';
-import watchWalletListEnd from '@components/wallet/listEnd';
+import watchListEnd from '@helpers/solid/watchListEnd';
 import useStars from '@stores/stars';
 import A11yButton from '@components/a11yButton';
 import {ButtonMenuToggleTsx} from '@components/buttonMenuToggleTsx';
@@ -25,7 +25,7 @@ import I18n, {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import {useWallet} from '@components/wallet/context';
-import {openWalletTransaction, WalletHeader, WalletHistoryRow, WalletHistorySkeletonRow, WalletTonAmount} from '@components/wallet/parts';
+import {openWalletTransaction, walletGramsInline, WalletHeader, WalletHistoryRow, WalletHistorySkeletonRow} from '@components/wallet/parts';
 import {prepareWalletSendKey} from '@components/wallet/send';
 import {WalletCollectibles} from '@components/wallet/collectibles';
 import {ChipTab, ChipTabs} from '@components/chipTabs';
@@ -36,6 +36,7 @@ import type {WalletHistoryItem} from '@components/wallet/store';
 import {absNanos, compareNanos, gramsToNumber, splitGrams} from '@components/wallet/format';
 import {formatGramsWithUnit} from '@components/wallet/transferText';
 import classNames from '@helpers/string/classNames';
+import {putPreloader} from '@components/putPreloader';
 import {canShowWalletGramTooltip, showWalletGramTooltip, WalletGramTooltip} from '@components/wallet/gramTooltip';
 import styles from '@components/wallet/wallet.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -43,14 +44,14 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 const DUST_NANOS = '1000000';
 const EARNINGS_MIN_NANOS = '10000000000';
 
-/** the hint over the gem waits for the window to settle */
 const TOOLTIP_DELAY = 600;
-/** iOS: the tabs' contents and what comes and goes on the screen change over 0.25 s, ease in and out */
 const TAB_FADE = 250;
-/** placeholder rows while the first page of the history loads (Android: three) */
 const SKELETON_ROWS = [0, 1, 2];
 
-/** What comes and goes on the screen (a notice, the empty state) fades in and out where it stands (iOS) */
+function WalletSpinner() {
+  return <div class={classNames(styles.state, styles.loading)}>{putPreloader(undefined, true)}</div>;
+}
+
 function WalletFade(props: {children: JSX.Element}) {
   return (
     <AnimationList
@@ -74,24 +75,22 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
 
   getPeerTitle({peerId: rootScope.myId, plainText: true}).then(setName);
 
-  const state = () => store.status().state;
-  // * every poll brings a new status: the card hears of the balance only when it changed. Less than a thousandth of
-  // * a Gram reads as nothing (iOS displayBalance)
+  const shown = () => store.shownStatus();
+  const state = () => shown().state;
   const balance = createMemo(() => {
     const nanos = String(state()?.balance ?? 0);
     return compareNanos(absNanos(nanos), DUST_NANOS) < 0 ? '0' : nanos;
   });
-  // * nothing until the rate is known, not a zero
-  const fiat = () => store.fiatPerGram() ? formatWalletBalanceFiat(balance(), store.fiatPerGram(), store.currency()) : '';
+  const fiat = () => formatWalletBalanceFiat(balance(), store.fiatPerGram(), store.currency());
 
-  const openItem = (item: WalletHistoryItem) => {
-    openWalletTransaction(wallet, item);
+  const openItem = async(item: WalletHistoryItem) => {
+    const row = await store.confirmFor() && store.history.items().find((other) => other.key === item.key);
+    if(row) openWalletTransaction(wallet, row);
   };
 
   const menuButtons = () => [{
     icon: 'cash_circle' as Icon,
     className: 'with-subtitle',
-    // * what the wallet counts in, under the item (iOS)
     get regularText() {
       const text = document.createElement('span');
       text.classList.add(styles.menuTwoLines);
@@ -107,7 +106,6 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     text: 'WalletKeysAndBackup' as const,
     onClick: () => wallet.router.push('keys')
   }, {
-    // * while an app is connected (iOS, Android)
     icon: 'apps' as Icon,
     text: 'WalletConnectedApps' as const,
     onClick: () => wallet.router.push('apps'),
@@ -118,7 +116,6 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     onClick: () => store.session.vault.lock(),
     verify: () => store.session.vault.isUnlocked()
   }, {
-    // * another passcode for the key on this device, or none (iOS: "Passcode & Face ID")
     icon: 'shield' as Icon,
     text: 'Wallet.Menu.Passcode' as const,
     onClick: () => import('@components/wallet/vaultPrompts').then(({showWalletPasscodeSettings}) => showWalletPasscodeSettings(store.session.vault)),
@@ -130,8 +127,6 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     onClick: () => import('@components/wallet/howItWorks').then(({default: showWalletHowItWorksPopup}) => showWalletHowItWorksPopup())
   }];
 
-  // * TON Connect: what this device still owes the connected apps goes when the window opens, and the menu offers the
-  // * apps while there are any
   const [hasApps, setHasApps] = createSignal(false);
   const onTonConnectSession = () => {
     rootScope.managers.appWalletManager.getCachedTonConnectSessions().then((sessions) => {
@@ -141,20 +136,16 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
   rootScope.addEventListener('wallet_tonconnect_session', onTonConnectSession);
   onCleanup(() => rootScope.removeEventListener('wallet_tonconnect_session', onTonConnectSession));
   rootScope.managers.appWalletManager.getTonConnectSessions().then(onTonConnectSession, () => {});
-  // * after the window's own entrance: the flow's code (and its crypto) is not the window's
   const tonConnectTimeout = window.setTimeout(() => {
     import('@components/wallet/tonConnect').then(({refreshTonConnect}) => refreshTonConnect()).then(onTonConnectSession, () => {});
   }, 1000);
   onCleanup(() => clearTimeout(tonConnectTimeout));
 
-  // * without Two-Step Verification anyone with this login could export the phrase: tdesktop nudges here too. A
-  // * password that waits for its email's confirmation counts as one (tdesktop, iOS)
   const [noPassword, setNoPassword] = createSignal(false);
   let passwordToast: number, passwordCheck: Promise<void>;
   onCleanup(() => clearTimeout(passwordToast));
   const checkPassword = () => passwordCheck ??= rootScope.managers.passwordManager.getState().then((state) => {
     setNoPassword(!state.pFlags.has_password && !state.email_unconfirmed_pattern);
-    // * back from setting the password up: say it worked (iOS, 0.4 s after the screen is back)
     if(awaitingTwoStep && state.pFlags.has_password) {
       awaitingTwoStep = false;
       passwordToast = window.setTimeout(showPasswordSetToast, 400);
@@ -163,8 +154,6 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     passwordCheck = undefined;
   });
   checkPassword();
-  // * turned on or off elsewhere (another tab, another device) while the wallet is open: read again when its window
-  // * is back in front (tdesktop follows the password's state, Android hears of a change)
   onCleanup(bindActiveWindowListener((win) => win, 'focus', checkPassword));
   const openTwoStep = async() => {
     const state = await wallet.store.managers.passwordManager.getState();
@@ -173,7 +162,6 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     hotReloadGuard.appSidebarLeft.createTab(hotReloadGuard.tabs.AppTwoStepVerificationTab).open({state});
   };
 
-  // * money left in the old wallet bot: its own app takes it from there
   const [waltUrl, setWaltUrl] = createSignal<string>();
   rootScope.managers.appWalletManager.getExistingWaltBalance().then((result) => {
     if(result.pFlags.has_balance && result.url) setWaltUrl(result.url);
@@ -184,7 +172,6 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     hotReloadGuard.appImManager.openUrl(url);
   };
 
-  // * what the account earned in Grams (a channel's or a bot's revenue), once it is worth taking (iOS: 10 Grams)
   const earnings = useStars(true);
   const hasEarnings = () => {
     const value = earnings();
@@ -193,34 +180,22 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
   const openEarnings = () => {
     import('@components/popups/stars').then(({default: showStarsPopup}) => showStarsPopup({ton: true}));
   };
-  // * an amount in a line of text: the gem and the number (Android), read out with its unit
-  const gemAmount = (nanos: string | number) => (
-    <span class={styles.earningsAmount}>
-      <span aria-hidden="true"><WalletTonAmount nanos={nanos} /></span>
-      <span class="sr-only">{formatGramsWithUnit(nanos)}</span>
-    </span>
-  ) as HTMLElement;
+  const gemAmount = (nanos: string | number) => walletGramsInline(nanos, {class: styles.earningsAmount});
   const earningsText = () => i18n('WalletGramEarningsBalance', [gemAmount(earnings())]);
 
-  // * the key of a wallet used before on this device: what it holds, when the chain said. Its own screen comes
-  // * first, and the read-only notice waits for it, as in tdesktop
   const parkedText = () => {
     const nanos = store.parked().nanos;
     return nanos && nanos !== '0' ? i18n('WalletOldWalletsBalance', [gemAmount(nanos)]) : i18n('Wallet.Conflict.Bar');
   };
 
-  // * the tabs show up only for a wallet that holds collectibles, the way the desktop client does it; once the
-  // * last one left, the transactions are the tab again
   const [tab, setTab] = createSignal<'transactions' | 'collectibles'>('transactions');
   createEffect(() => {
     if(!store.nfts.items().length) setTab('transactions');
   });
-  // * a transfer just sent shows in the history: a collectible's too, from the collectibles tab (tdesktop)
   createEffect(on(() => store.pending.list().length, (length, previous) => {
     if(length > (previous ?? 0)) setTab('transactions');
   }, {defer: true}));
 
-  // * the tab that leaves fades out over the one that comes, then hides (iOS: 0.25 s ease in and out)
   let historyPane: HTMLDivElement, collectiblesPane: HTMLDivElement;
   const [leavingPane, setLeavingPane] = createSignal<'transactions' | 'collectibles'>();
   const paneShown = (pane: 'transactions' | 'collectibles') => tab() === pane || leavingPane() === pane;
@@ -241,17 +216,13 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     onCleanup(done);
   }, {defer: true}));
 
-  // * the rows fade in and out as they come and go, the others move (iOS)
   const historyMotion = createHistoryMotion({items: store.history.items, scroller});
 
-  // * under the list: transfers below the minimum are not listed (iOS: always said)
   const historyCaption = () => i18n('WalletHiddenTransactions', [formatGramsWithUnit(store.config().minNanos)]);
 
-  const ready = () => store.status().presence === 'ready';
-  // * what the wallet is shows while it has nothing — no transfer, and no collectible either (Android)
+  const ready = () => shown().presence === 'ready';
   const historyEmpty = createMemo(() => store.history.loaded() && !store.history.items().length && store.history.ended() && !store.nfts.items().length);
 
-  // * the header lies over the history: the card folds away under it and its balance settles in its middle
   let top: HTMLDivElement, edge: HTMLDivElement, navClip: HTMLDivElement, navPrimary: HTMLSpanElement, navIcon: HTMLElement, navText: HTMLSpanElement, navFiat: HTMLSpanElement;
   const [overlay, setOverlay] = createSignal<HTMLDivElement>();
   const [room, setRoom] = createSignal<HTMLDivElement>();
@@ -266,10 +237,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     navFiat
   });
 
-  // * the next page of the tab's list once its end (the fold's room under it) is near: on a scroll, and while a page
-  // * of mostly hidden dust leaves too few rows to scroll. The first page is the store's; a failed one waits for its
-  // * Retry, a collectible's retries are spaced by the store
-  watchWalletListEnd({
+  watchListEnd({
     root: scroller,
     end: room,
     margin: 400,
@@ -281,7 +249,6 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
 
   const navParts = () => splitGrams(balance());
 
-  // * "Gram — Digital currency for Telegram" over the gem, once the window settled on the unfolded card (iOS)
   let tooltip: WalletGramTooltip;
   const address = createMemo(() => state()?.address);
   createEffect(() => {
@@ -308,7 +275,6 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     setCardHandle(handle);
     if(handle.scroll) {
       handle.scroll.onFolded = setFolded;
-      // * a scroll sends the hint away
       handle.scroll.onScroll = () => tooltip?.dismiss();
     }
   };
@@ -356,16 +322,16 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
       >
         <div class={styles.contentInner}>
           <Switch>
-            <Match when={store.status().presence === 'unknown'}>
-              <div class={styles.state}><span class="preloader" /></div>
+            <Match when={shown().presence === 'unknown'}>
+              <WalletSpinner />
             </Match>
-            <Match when={store.status().presence === 'provisioning'}>
+            <Match when={shown().presence === 'provisioning'}>
               <div class={styles.state}>{i18n('Wallet.Provisioning')}</div>
             </Match>
-            <Match when={store.status().presence === 'unavailable' || store.status().presence === 'missing'}>
+            <Match when={shown().presence === 'unavailable' || shown().presence === 'missing'}>
               <div class={styles.state}>{i18n('Wallet.Unavailable')}</div>
             </Match>
-            <Match when={store.status().presence === 'error'}>
+            <Match when={shown().presence === 'error'}>
               <div class={styles.state}>
                 {i18n('Wallet.LoadError')}
                 <Button primaryTransparent text="Wallet.Retry" onClick={() => store.refreshStatus(true)} />
@@ -374,11 +340,10 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
             <Match when={ready()}>
               <WalletCardView
                 balance={balance}
-                fiat={fiat}
                 fiatPerGram={store.fiatPerGram}
                 currency={store.currency}
                 name={name}
-                address={() => store.friendlyAddress() || state()?.address}
+                address={store.shownFriendlyAddress}
                 visible={() => props.active() && wallet.shown()}
                 scroller={scroller}
                 header={header}
@@ -395,8 +360,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
                   return false;
                 }} />
                 <PopupElement.FooterButton langKey="WalletSend" preloader callback={async() => {
-                  // * a device that cannot sign gets the key first, before the recipient (iOS, Android)
-                  if(await prepareWalletSendKey(wallet) && isCurrent()) wallet.router.push('recipient');
+                  if(await store.confirmFor() && await prepareWalletSendKey(wallet) && isCurrent()) wallet.router.push('recipient');
                   return false;
                 }} />
               </div>
@@ -479,7 +443,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
                   >
                     <WalletCollectibles items={store.nfts.items()} onOpen={(item) => wallet.router.push('collectible', {item})} />
                     <Show when={store.nfts.loading()}>
-                      <div class={styles.state}><span class="preloader" /></div>
+                      <WalletSpinner />
                     </Show>
                     <Show when={store.nfts.error() && !store.nfts.loading()}>
                       <Button class={styles.historyMore} primaryTransparent text="Wallet.Retry" onClick={() => store.nfts.loadMore()} />
@@ -497,26 +461,28 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
                     <Show
                       when={!historyEmpty()}
                       fallback={
-                        // * nothing yet: what the wallet is, and the terms that come with it (iOS)
                         <Section caption="WalletTermsOfService">
                           <FeatureRows rows={walletAboutRows(store.config().gaslessDaily)} />
                         </Section>
                       }
                     >
                       <div class={styles.history} aria-busy={store.history.loading() || undefined}>
-                        <Show when={store.history.items().length}>
-                          <Section caption={historyCaption()}>
-                            <For each={historyMotion.items()}>
-                              {(item) => (
-                                <WalletHistoryRow
-                                  item={item}
-                                  onClick={openItem}
-                                  ref={(element) => historyMotion.register(item.key, element)}
-                                />
-                              )}
-                            </For>
-                          </Section>
-                        </Show>
+                        {/* * the first page fades in where its placeholder rows were, the window easing to its height */}
+                        <WalletFade>
+                          <Show when={store.history.items().length}>
+                            <Section caption={historyCaption()}>
+                              <For each={historyMotion.items()}>
+                                {(item) => (
+                                  <WalletHistoryRow
+                                    item={item}
+                                    onClick={openItem}
+                                    ref={(element) => historyMotion.register(item.key, element)}
+                                  />
+                                )}
+                              </For>
+                            </Section>
+                          </Show>
+                        </WalletFade>
                         {/* * the first page: rows of the history's own shape while it loads (Android); a spinner under
                           * the later ones */}
                         <Show when={store.history.loading()}>
@@ -528,7 +494,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
                               </Section>
                             }
                           >
-                            <div class={styles.state}><span class="preloader" /></div>
+                            <WalletSpinner />
                           </Show>
                         </Show>
                         <Show when={store.history.error()}>
@@ -550,7 +516,6 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
   );
 }
 
-/** Set while the user sets a password up from the wallet: the wallet says it worked when it is back */
 let awaitingTwoStep = false;
 
 function showPasswordSetToast() {

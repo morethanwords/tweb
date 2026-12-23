@@ -18,7 +18,7 @@ import useVideoControlsCanvas from '@components/mediaEditor/canvas/useVideoContr
 import styles from '@components/mediaEditor/canvas/videoControls.module.scss';
 
 
-const HANDLE_WIDTH_PX = 9;
+export const HANDLE_WIDTH_PX = 9;
 const MOVE_ACTIVATION_THRESHOLD_PX = 2;
 const VIDEO_AVATAR_MAX_DURATION_SEC = 10;
 
@@ -117,7 +117,6 @@ const VideoControls: Component<{}> = () => {
   const keyboardStep = () => getNormalizedKeyboardStep(videoDuration());
   const cropEnd = () => mediaState.videoCropStart + mediaState.videoCropLength;
 
-  // In video-avatar mode the trimmed clip cannot exceed 10 seconds.
   const maxLengthCap = createMemo(() => {
     if(!isVideoAvatarMode) return 1;
     const duration = editorState.renderingPayload?.media?.video?.duration;
@@ -125,7 +124,6 @@ const VideoControls: Component<{}> = () => {
     return Math.min(1, VIDEO_AVATAR_MAX_DURATION_SEC / duration);
   });
 
-  // Once the video duration is known, clamp the initial trim length to the cap.
   createEffect(() => {
     if(!isVideoAvatarMode) return;
     const cap = maxLengthCap();
@@ -134,8 +132,6 @@ const VideoControls: Component<{}> = () => {
     }
   });
 
-  // Keep the avatar cover frame (→ video_start_ts) inside the trim if the crop
-  // range is moved under it.
   createEffect(() => {
     if(!isVideoAvatarMode) return;
     const lo = mediaState.videoCropStart;
@@ -238,7 +234,6 @@ const VideoControls: Component<{}> = () => {
         editorState.isPlaying = false;
 
         mediaState.videoCropStart = initialStart + startDiff;
-        // mediaState.videoCropLength = clamp(initialLength - startDiff + xDiff / strippedWidth(), Math.min(1, minLength()), 1 - mediaState.videoCropStart);
 
         actions.setVideoTime(mediaState.videoCropStart);
       });
@@ -258,7 +253,6 @@ const VideoControls: Component<{}> = () => {
     },
     onMove: (xDiff, __, e) => {
       if(swiping !== 'cursor') return;
-      // if(Math.abs(xDiff) > MOVE_ACTIVATION_THRESHOLD_PX)
       editorState.isPlaying = false;
       handleCursorMove(e);
     },
@@ -302,7 +296,6 @@ const VideoControls: Component<{}> = () => {
 
   const showMutedTooltip = (el: HTMLElement) => {
     const textElement = i18n('MediaEditor.VideoMutedTooltip');
-    // * text in the language's own direction, mounted in the canvas's left-to-right island
     textElement.dir = 'auto';
     return showTooltip({
       element: el,
@@ -468,8 +461,7 @@ const ThumbnailTrack: Component<{
 
   const isGhostThumbnailVisible = createMemo(() => !props.isDraggingSomething && !isDragging() && !isNaN(ghostThumbnailPosition()));
 
-  // Video avatars: the cover frame becomes video_start_ts, so it must stay
-  // inside the trimmed clip — clamp the placed position to the crop range.
+  // The avatar cover becomes `video_start_ts` and must point inside the trimmed clip.
   const coverPosition = (e: PointerEvent | MouseEvent | TouchEvent) => {
     const pos = getPositionInCropper(e, props.cropper);
     return isVideoAvatarMode ?
@@ -634,8 +626,9 @@ export const PausePlay: Component<{
   );
 };
 
-function getPositionInCropper(e: PointerEvent | MouseEvent | TouchEvent, cropper: HTMLDivElement) {
-  const clientX = e instanceof TouchEvent ? e.changedTouches[0].clientX : e.clientX;
+export function getPositionInCropper(e: PointerEvent | MouseEvent | TouchEvent, cropper: HTMLDivElement) {
+  // * not `instanceof TouchEvent`: desktop Safari has no TouchEvent, and the check itself would throw there
+  const clientX = 'touches' in e ? e.changedTouches[0].clientX : e.clientX;
 
   const bcr = cropper.getBoundingClientRect();
   const x = clientX - bcr.left - HANDLE_WIDTH_PX;

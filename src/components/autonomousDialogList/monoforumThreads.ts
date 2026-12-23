@@ -1,6 +1,7 @@
 import rootScope from '@lib/rootScope';
 import {MonoforumDialog} from '@lib/storages/monoforumDialogs';
 import {AutonomousDialogListBase, BaseConstructorArgs} from '@components/autonomousDialogList/base';
+import type {ReadingManagers} from '@lib/managers';
 
 
 type ConstructorArgs = BaseConstructorArgs & {
@@ -27,7 +28,7 @@ export class AutonomousMonoforumThreadList extends AutonomousDialogListBase<Mono
 
     this.listenerSetter.add(rootScope)('monoforum_dialogs_drop', ({parentPeerId, ids}) => {
       if(parentPeerId !== this.peerId) return;
-      ids.forEach(id => this.deleteDialogByKey(id));
+      ids.forEach(id => this.dropDialog(id));
 
       if(!this.sortedList.itemsLength()) this.onEmpty?.();
     });
@@ -41,7 +42,7 @@ export class AutonomousMonoforumThreadList extends AutonomousDialogListBase<Mono
     return dialog?.peerId;
   }
 
-  protected dialogsFetcher(offsetIndex: number, limit: number) {
-    return this.managers.monoforumDialogsStorage.getDialogs({parentPeerId: this.peerId, limit, offsetIndex});
+  protected dialogsFetcher(managers: ReadingManagers, offsetIndex: number, limit: number) {
+    return managers.monoforumDialogsStorage.getDialogs({parentPeerId: this.peerId, limit, offsetIndex});
   }
 }

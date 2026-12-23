@@ -50,13 +50,13 @@ export function getPeerAvatarColorByPeer(peer: Chat | User) {
     const hsla = hexaToHsla(fgColor[0]);
     const hue = hsla.h;
 
-    if(hue >= 345 || hue < 29) idx = 0; // red
-    else if(hue < 67) idx = 1; // orange
-    else if(hue < 140) idx = 3; // green
-    else if(hue < 199) idx = 4; // cyan
-    else if(hue < 234) idx = 5; // blue
-    else if(hue < 301) idx = 2; // violet
-    else idx = 6; // pink
+    if(hue >= 345 || hue < 29) idx = 0;
+    else if(hue < 67) idx = 1;
+    else if(hue < 140) idx = 3;
+    else if(hue < 199) idx = 4;
+    else if(hue < 234) idx = 5;
+    else if(hue < 301) idx = 2;
+    else idx = 6;
 
     color = DialogColors[idx];
   }
@@ -70,7 +70,6 @@ export function getPeerColorIndexByPeer(peer: Chat | User) {
   return (peerColor as PeerColor.peerColor)?.color ?? getPeerColorIndexById(peer.id);
 }
 
-// * a collectible colour's accent and strip for the current theme
 export function getCollectibleColors(color: PeerColor.peerColorCollectible) {
   const isNight = themeController.isNight();
   return {
@@ -114,8 +113,6 @@ export function makeColorsGradient(colors: string[], partSize?: number) {
   }
 
   const str = colors.map((color, idx, arr) => {
-    // const startPercents = +(idx * 100 / arr.length).toFixed(2);
-    // const endPercents = +((idx + 1) * 100 / arr.length).toFixed(2);
     const startValue = idx * partSize + 'px';
     const endValue = (idx + 1) * partSize + 'px';
     return [
@@ -154,8 +151,6 @@ export function setPeerColors(peerColorOptions: HelpPeerColorOption[], user: Use
   setMyPeerColor(user);
 }
 
-// * My own colour's stripes on everything I write: outgoing bubbles and the composer's quotes.
-// * Called again whenever my user changes, so a newly set (e.g. collectible) colour applies at once
 export function setMyPeerColor(user: User.user) {
   const myStripesCount = getPeerColorStripesCount(user);
   const properties: [string, string, number][] = [

@@ -1,14 +1,6 @@
-// What the send flow draws over the lifted history row: the running sheen
-// while the transfer goes, and the star burst when it completes.
-
 import {STAR_SPAN} from '@components/wallet/visual/flow/timing';
 import {Vec2} from '@components/wallet/visual/math';
 
-/**
- * The sheen over the lifted row: a slanted blue band from left to right,
- * starting smoothly and braking softly; a pass takes a second and a half,
- * then a pause. `t` — seconds since the lift.
- */
 export function sheen(g: CanvasRenderingContext2D, w: number, h: number, t: number) {
   const cycle = 2.5, span = 1.5;
   const u = ((t + 0.2) % cycle) / span;
@@ -57,7 +49,6 @@ interface BurstStar {
   tone: number
 }
 
-// The burst's stars — the same ones every time: their own seeded generator.
 const STARS: BurstStar[] = (() => {
   let seed = 31;
   const rnd = (a: number, b: number) => {
@@ -72,11 +63,6 @@ const STARS: BurstStar[] = (() => {
 })();
 const TONES = ['48,161,245', '92,204,255', '33,120,247'];
 
-/**
- * The transfer went through: four-pointed stars fly out of the gem across the
- * row — fast, then they brake viscously and fade. More along the row than
- * across it. `t` — seconds since the completion, `origin` — the gem's centre.
- */
 export function starBurst(g: CanvasRenderingContext2D, w: number, h: number, t: number, origin: Vec2) {
   if(t <= 0 || t >= STAR_SPAN) return;
   g.save();

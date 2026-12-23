@@ -1,8 +1,4 @@
-/**
- * The intervals tabs keep in the worker (apiManagerProxy.setInterval): a page's timers are throttled in a
- * background tab, the worker's are not. Each one ticks for the tab that set it, and goes with that tab - the
- * worker outlives a tab that is closed or reloaded, and one left running would tick for good.
- */
+/** Intervals tabs keep in the worker: a page's timers are throttled in a background tab, the worker's are not. Each goes with the tab that set it, as the worker outlives a closed or reloaded tab */
 export default class TabIntervals {
   private bySource = new Map<MessageEventSource, Set<number>>();
 

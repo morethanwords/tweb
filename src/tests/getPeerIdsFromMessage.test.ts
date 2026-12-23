@@ -4,7 +4,6 @@ import getPeerIdsFromMessage from '@appManagers/utils/messages/getPeerIdsFromMes
 
 describe('the peers a message is kept with', () => {
   test('keeps the business bot that wrote it for its owner', () => {
-    // * a chat list restored from the cache names the bot (`renderDialogSubtitleParts`) without loading it again
     const botId = 300 as UserId;
     const peerIds = getPeerIdsFromMessage({
       _: 'message',

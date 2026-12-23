@@ -21,7 +21,6 @@ describe('the last pressed element', () => {
   it('is not kept alive once it leaves the DOM, nor the tree it was removed with', async() => {
     let tree = document.createElement('div');
     document.body.append(tree);
-    // * pressed deep inside: the element keeps its ancestors, so the whole tree goes with it
     press(tree.appendChild(document.createElement('span')));
     const ref = new WeakRef(tree);
     tree.remove();

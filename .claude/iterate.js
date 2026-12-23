@@ -1,9 +1,6 @@
 #!/usr/bin/env node
 'use strict';
 
-// Iterative Task Runner
-// Runs Claude Code in a loop to complete tasks from a planner-created folder
-//
 // Usage: node .claude/iterate.js <featurename> [options]
 //
 // Arguments:
@@ -21,7 +18,6 @@ const {readFileSync, existsSync} = require('fs');
 const {join, resolve} = require('path');
 const readline = require('readline');
 
-// ANSI color codes
 const c = {
   reset: '\x1b[0m',
   white: '\x1b[37m',
@@ -88,7 +84,6 @@ function showClaudeStream(line) {
       break;
     }
     case 'user':
-      // Tool results — skip verbose output
       break;
     case 'result': {
       process.stdout.write(col('\n--- Session Complete ---', c.cyan) + '\n');
@@ -98,7 +93,6 @@ function showClaudeStream(line) {
       break;
     }
     case 'system':
-      // System messages — skip
       break;
   }
 }
@@ -152,8 +146,6 @@ function askToContinue() {
 function sleep(ms) {
   return new Promise((res) => setTimeout(res, ms));
 }
-
-// --- Parse arguments ---
 
 const args = process.argv.slice(2);
 
@@ -211,7 +203,6 @@ const workDir = join(repoRoot, '.ai', featureName);
 const promptMd = join(workDir, 'prompt.md');
 const tasksJson = join(workDir, 'tasks.json');
 
-// Verify feature folder and required files exist
 if(!existsSync(workDir)) {
   console.error(`Error: Feature folder not found: ${workDir}\nRun '/planner ${featureName}' first to create it. (creates .ai/${featureName}/)`);
   process.exit(1);
@@ -223,8 +214,6 @@ for(const file of [promptMd, tasksJson]) {
     process.exit(1);
   }
 }
-
-// --- Build prompts ---
 
 const afterImplementation = (singleCommit || noCommit)
   ? `   - Mark the task completed in tasks.json ("completed": true)
@@ -282,8 +271,6 @@ Your job: Create a single commit with all the changes.
 - NEVER try to commit files in .ai/
 - Use a concise commit message that captures the essence of the work done`;
 
-// --- Header ---
-
 console.log('');
 console.log(col('========================================', c.cyan));
 console.log(col('  Iterative Task Runner', c.cyan));
@@ -305,8 +292,6 @@ if(dryRun) {
   console.log(col(`Tasks file: ${tasksJson}`, c.yellow));
   process.exit(0);
 }
-
-// --- Main loop ---
 
 async function main() {
   const scriptStartTime = Date.now();
@@ -332,7 +317,6 @@ async function main() {
     iterationTimes.push(iterDuration);
     console.log(col(`Iteration time: ${formatDuration(iterDuration)}`, c.darkCyan));
 
-    // Check task completion
     let tasks;
     try {
       tasks = JSON.parse(readFileSync(tasksJson, 'utf8'));

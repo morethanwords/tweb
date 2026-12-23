@@ -17,9 +17,7 @@ export type PopupPeerButtonCallback = (e: MouseEvent, checkboxes?: PopupPeerButt
 export type PopupPeerButton = Omit<PopupButton, 'callback'> & Partial<{
   callback: PopupPeerButtonCallback,
   onlyWithCheckbox: PopupPeerCheckboxOptions,
-  /** In a footer (see `footer`): the transparent one under the filled. */
   isSecondary: boolean,
-  /** a spinner on the button while its callback's promise is out */
   preloader: boolean
 }>;
 // the caption belongs to the row the popup builds around the checkbox, not to the checkbox itself;
@@ -42,30 +40,22 @@ export type PopupPeerOptions = PopupOptions & Partial<{
   titleLangKey: LangPackKey,
   titleLangArgs: any[],
   noTitle: boolean,
-  /** For a popup that draws its own head inside the body (the chat-invite card). */
   noHeader: boolean,
-  /** Wrap the content in `.popup-body` — a flex column the popup's own styles can lay out. */
   body: boolean,
   description: Parameters<typeof setInnerHTML>[1] | true,
   descriptionRaw: string,
   descriptionLangKey: LangPackKey,
   descriptionLangArgs: any[],
   buttons: Array<PopupPeerButton>,
-  /** The buttons as a footer's: full width, one under another, in the order given. */
   footer: boolean,
   checkboxes: Array<PopupPeerCheckboxOptions>,
   inputField: InputField,
-  /** Anything the confirmation itself is about — a radio list, a preview — under the description. */
   content: JSX.Element,
-  /** The same, above the description — a limit bar the copy then explains. */
   contentBefore: JSX.Element,
-  /** Hold the popup back until the caller's own content is ready (see the handle's `show`). */
   deferShow: boolean,
-  /** For copy long enough to need it (an ad's small print, say). */
   scrollable: boolean
 }>;
 
-/** This popup's line of copy. It belongs to the confirmation shell — anything else states its own. */
 function Description(props: {options: PopupPeerOptions}) {
   const {options} = props;
   const p = document.createElement('p');
@@ -77,7 +67,6 @@ function Description(props: {options: PopupPeerOptions}) {
   return p;
 }
 
-/** All a caller outside the popup needs: a way to take it away (a poll that got sent, say). */
 export type PopupPeerHandle = {show: () => void, hide: () => void};
 
 export default function showPeerPopup(className: string, options: PopupPeerOptions = {}): PopupPeerHandle {
@@ -87,7 +76,6 @@ export default function showPeerPopup(className: string, options: PopupPeerOptio
   const [show, setShow] = createSignal(!options.deferShow);
 
   createPopup(() => {
-    // read at click time, exactly like the checkbox rows are read
     const checkedSet = () => {
       const set: PopupPeerButtonCallbackCheckboxes = new Set();
       checkboxes?.forEach((checkbox) => {
@@ -104,9 +92,7 @@ export default function showPeerPopup(className: string, options: PopupPeerOptio
     }
 
     const Buttons = () => {
-      // the popup's own Enter shortcut goes to the only actionable button of a two-button pair
       const confirmButton = buttons.length === 2 ? buttons.find((button) => !button.isCancel) : undefined;
-      // an input field speaks for the button that acts on it, never for Cancel
       const inputButton = inputField && buttons.find((button) => !button.isCancel);
 
       const renderButton = (button: PopupPeerButton) => {

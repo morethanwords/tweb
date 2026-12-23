@@ -21,7 +21,6 @@ describe('formatRelativeTime', () => {
     });
 
     test('minutes ago: next update at the next minute boundary', () => {
-      // 5m10s in the past -> "5 minutes ago", flips to "6 minutes ago" in 50s
       const r = formatRelativeTime(0, 5 * MINUTE + 10);
       expect(r.key).toBe('FormattedDate.MinutesAgo');
       expect(r.args).toEqual([5]);
@@ -29,7 +28,6 @@ describe('formatRelativeTime', () => {
     });
 
     test('minutes ago at an exact boundary: label valid for a full unit', () => {
-      // exactly 5m in the past -> "5 minutes ago" stays valid for a full minute
       const r = formatRelativeTime(0, 5 * MINUTE);
       expect(r.key).toBe('FormattedDate.MinutesAgo');
       expect(r.args).toEqual([5]);
@@ -45,7 +43,6 @@ describe('formatRelativeTime', () => {
     });
 
     test('in minutes: next update when the remaining whole-minutes drops', () => {
-      // 5m10s in the future -> "in 5 minutes", flips to "in 4 minutes" in 10s
       const r = formatRelativeTime(5 * MINUTE + 10, 0);
       expect(r.key).toBe('FormattedDate.InMinutes');
       expect(r.args).toEqual([5]);
@@ -53,19 +50,13 @@ describe('formatRelativeTime', () => {
     });
 
     test('in hours: next update when remaining whole-hours drops', () => {
-      // 2h then 40 minutes in the future -> "in 2 hours", flips to "in 1 hour" in 40m
       const r = formatRelativeTime(2 * HOUR + 40 * MINUTE, 0);
       expect(r.key).toBe('FormattedDate.InHours');
       expect(r.args).toEqual([2]);
       expect(r.updateInterval).toBe(40 * MINUTE * SECOND);
     });
 
-    // REGRESSION: at an exact future boundary the label must refresh almost
-    // immediately (the very next second the displayed whole-unit count drops),
-    // not after a whole extra unit.
     test('in minutes at an exact boundary: must refresh quickly, not after a full minute', () => {
-      // exactly 5m in the future -> "in 5 minutes". One second later absDiff is
-      // 4m59s -> "in 4 minutes", so the next update must come well before a minute.
       const r = formatRelativeTime(5 * MINUTE, 0);
       expect(r.key).toBe('FormattedDate.InMinutes');
       expect(r.args).toEqual([5]);

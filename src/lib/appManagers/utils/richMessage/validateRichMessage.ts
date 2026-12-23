@@ -3,7 +3,7 @@ import {getRichTextFlatText} from '@lib/richMessage';
 import type {InlineButtonType, InputRichMessage, PageBlock, PageCaption, PageTableCell, PageTableRow, RichText} from '@layer';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 import {TLSerialization} from '@lib/mtproto/tl_utils';
-import emojiRegExp from '@vendor/emoji/regex';
+import {SINGLE_EMOJI_REG_EXP} from '@lib/richTextProcessor';
 import {getOrderedListTypePresentation} from '@lib/richTextProcessor/orderedList';
 import measureTableGrid, {tableSpan} from '@lib/richTextProcessor/tableGrid';
 import {DEFAULT_RICH_MESSAGE_LIMITS, type RichMessageLimits} from '@appManagers/utils/richMessage/richMessageLimits';
@@ -169,7 +169,7 @@ function addBlockMetrics(
   metrics: RichMessageMetrics,
   tableColumnsLimit: number
 ) {
-  // Desktop treats a cover as a presentation wrapper around its inner block.
+  // Desktop treats covers as presentation wrappers, so they consume neither a block nor a level of depth.
   if(block._ === 'pageBlockCover') {
     addBlockMetrics(block.cover, depth, metrics, tableColumnsLimit);
     return;
@@ -311,7 +311,6 @@ const INPUT_BLOCKS = new Set<PageBlock['_']>([
   'pageBlockButtonRow'
 ]);
 
-const SINGLE_EMOJI_REG_EXP = new RegExp(`^(?:${emojiRegExp})$`);
 const DATE_FORMAT_FLAGS = new Set([
   'relative',
   'short_time',
@@ -356,10 +355,6 @@ function hasDateFormat(pFlags: RichText.textDate['pFlags']) {
   return [...DATE_FORMAT_FLAGS].some((name) => pFlags[name as keyof typeof pFlags]);
 }
 
-/**
- * What a user may put on a button in a message of their own — a link, text to copy, someone's
- * profile, or nothing (desktop and WebA offer the same four). The rest act on a bot's message.
- */
 function validateAuthoredButtonType(type: InlineButtonType): RichMessageLimitError | undefined {
   switch(type._) {
     case 'inlineButtonTypeUrl':

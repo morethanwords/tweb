@@ -1,10 +1,5 @@
 import ApiManagerMethods, {ApiLimitType} from '@appManagers/apiManagerMethods';
 
-/*
- * A limit is a number whether the app config has it or not: missing from the config, it is what tdesktop takes
- * for it (data_premium_limits.cpp). It used to be `undefined` - "You can't pin more than undefined chats" in the
- * limit popup, and every local check against it (`count > undefined`) let the action through to the server.
- */
 function getLimit(appConfig: Record<string, number>, type: ApiLimitType, isPremium: boolean) {
   const methods = Object.create(ApiManagerMethods.prototype) as ApiManagerMethods;
   Object.assign(methods as any, {

@@ -34,7 +34,7 @@ describe('the message menu: deleting a poll option', () => {
     const answer = makeAnswer({date: 1000, added_by: {_: 'peerUser', user_id: 1}});
     expect(canDeletePollAnswer({poll: makePoll(), answer, myId: MY_ID, now: 1299, deletePeriod: 300})).toBe(true);
     expect(canDeletePollAnswer({poll: makePoll(), answer, myId: MY_ID, now: 1300, deletePeriod: 300})).toBe(false);
-    // * desktop's default period, when the app config does not name one
+    // The five-minute default follows Telegram Desktop when app config omits the delete period.
     expect(canDeletePollAnswer({poll: makePoll(), answer, myId: MY_ID, now: 1299})).toBe(true);
   });
 

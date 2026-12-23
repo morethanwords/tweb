@@ -1,8 +1,3 @@
-/*
- * A 1-on-1 call's transport recovery as CallInstance drives it: which ICE
- * events restart, how the restart goes out (new InitialSetup + offer), how a
- * peer's restart and glare are applied, and that nothing outlives the call.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -13,7 +8,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@helpers/dom/safePlay', () => ({default: vi.fn()}));
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@lib/calls/helpers/getAudioConstraints', () => ({
   default: (deviceId?: string) => ({deviceId})
 }));
@@ -34,7 +28,7 @@ vi.mock('@lib/calls/callsController', () => ({default: {dispatchEvent: vi.fn()}}
 vi.mock('@lib/apiManagerProxy', () => ({default: {invokeCrypto: mocks.invokeCrypto}}));
 vi.mock('@stores/appSettings', () => ({appSettings: mocks.appSettings}));
 
-import CallInstance from '@lib/calls/callInstance';
+import makeCallInstance from '@/tests/helpers/callInstance';
 import CALL_STATE from '@lib/calls/callState';
 import {SDPBuilder} from '@lib/calls/sdpBuilder';
 import {
@@ -130,16 +124,7 @@ const remoteSetup = {
 const recoveries: {stop: () => void}[] = [];
 
 function makeCall(options: {isOutgoing: boolean, p2p?: Record<string, unknown>}) {
-  const discardCall = vi.fn(async() => {});
-  const instance = new CallInstance({
-    isOutgoing: options.isOutgoing,
-    interlocutorUserId: 123 as UserId,
-    managers: {appCallsManager: {discardCall, sendSignalingData: vi.fn(async() => {})}} as any
-  });
-  const log = Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn()});
-  (instance as any).log = log;
-  instance.id = 'call';
-  instance.call = {_: 'phoneCall', id: 'call', access_hash: '42', pFlags: {}} as any;
+  const {instance, discardCall, log} = makeCallInstance({isOutgoing: options.isOutgoing});
   const sent: P2PMessage[] = [];
   (instance as any).sendCallSignalingData = vi.fn(async(message: P2PMessage) => {
     sent.push(message);
@@ -290,7 +275,6 @@ describe('P2P recovery: the peer restarts', () => {
     expect(p2p.appliedRemoteUfrag).toBe('remote2');
     expect(sent.map((message) => message['@type'])).toContain('NegotiateChannels');
 
-    // The callee's own restart was superseded by the caller's.
     await vi.advanceTimersByTimeAsync(P2P_CALLEE_RESTART_DELAY_MS * 2);
     expect(connection.restartIce).not.toHaveBeenCalled();
   });
@@ -331,7 +315,6 @@ describe('P2P recovery: glare and superseded offers', () => {
     expect(connection.setRemoteDescription).toHaveBeenCalledTimes(1);
     expect(p2p.supersededLocalExchangeIds.has(ownExchangeId)).toBe(true);
 
-    // The caller gets to our rolled-back offer later and answers it.
     await (instance as any).processSignalingMessage(negotiation(ownExchangeId));
     expect(connection.setRemoteDescription).toHaveBeenCalledTimes(1);
   });

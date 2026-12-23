@@ -211,7 +211,6 @@ export default function createBirthdaySuggestions() {
     scheduleMidnightRefresh();
   };
 
-  // * the birthdays are of the account's own contacts: the suggestions outlive a switch, the list starts over
   const onAccountSwitched = () => {
     ++contactBirthdaysRequest;
     setContactBirthdays(undefined);

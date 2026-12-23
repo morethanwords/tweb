@@ -2,15 +2,10 @@ import {expect, Page, test} from '@playwright/test';
 import {openSavedMessages, sendSavedText} from './savedMessages.helpers';
 
 /*
- * An edit longer than the message limit is not sent: the server would refuse it, and the user was told only that
- * "an error occurred". As tdesktop does, the field stays as it is and a toast says by how many characters to cut
- * it. An edit right at the limit goes, also with spaces after it, which are trimmed before it is sent.
- *
- * It sends a message to Saved Messages, edits it and deletes it, so like the other signed-in specs it runs against
- * an authorized preview and skips without one:
+ * Sends a message to Saved Messages, edits it and deletes it; skips without an authorized preview rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
- *   PLAYWRIGHT_BASE_URL=http://localhost:9001 npx playwright test e2e/editLimitApp.spec.ts
+ *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm exec playwright test e2e/editLimitApp.spec.ts
  */
 
 test.describe('an edit over the message limit', () => {
@@ -33,12 +28,10 @@ test.describe('an edit over the message limit', () => {
       await page.keyboard.press('Enter');
 
       await expect.poll(() => toasts()).toContainEqual(expect.stringContaining('shorter by 7 characters'));
-      // * still being edited, with all of it, and the message as it was
       expect(await page.evaluate(() => (window as any).appImManager.chat.input.editMsgId)).toBe(sentMid);
       expect(await page.evaluate(() => (window as any).appImManager.chat.input.messageInput.textContent.length)).toBe(limit + 7);
       expect(await messageText(page, sentMid)).toBe(text);
 
-      // * cut to the limit, it goes - the spaces after it too, which the text loses on its way
       await edit(page, sentMid, 'z'.repeat(limit) + '   ');
       await page.keyboard.press('Enter');
       await expect.poll(() => messageText(page, sentMid), {timeout: 30_000}).toBe('z'.repeat(limit));

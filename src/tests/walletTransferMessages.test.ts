@@ -1,14 +1,6 @@
-/*
- * The chat's local "sending" message of a Gram transfer (tdesktop wallet_transfer_messages.cpp): which served
- * message is a draft's when no updateMessageID claimed it, what updateMessageID does with a draft, and why the
- * engine's final phase fails one. And the words of a transfer outside its card: the chat list's line, a
- * notification, a reaction, and the fiat its service line is worth in.
- */
-
+import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import {beforeAll, describe, expect, it} from 'vitest';
 import type {MessageAction} from '@layer';
-import I18n from '@lib/langPack';
-import lang from '@/lang';
 import {formatTransferGrams, getTransferPublicComment, wrapGramTransferCompactText, wrapGramTransferReactionText} from '@components/wallet/transferText';
 import {pickWalletFiatRate} from '@components/wallet/fiat';
 import GramTransferDrafts, {
@@ -20,13 +12,10 @@ import GramTransferDrafts, {
   isSameGramTransfer
 } from '@lib/wallet/transferMessages';
 
-// * one account in its three spellings: the friendly pair is tdlib's test vector, the raw form the TON docs' one
 const BOUNCEABLE = 'EQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqB2N';
 const NON_BOUNCEABLE = 'UQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqEBI';
 const RAW = '0:83dfd552e63729b472fcbcc8c45ebcc6691702558b68ec7527e1ba403a0f31a8';
-// * the same text with a broken checksum (tdlib refuses it too)
 const BAD_CHECKSUM = 'UQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqEBJ';
-// * another account (the TON docs' pair)
 const OTHER = 'UQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPuwA';
 
 const PEER = 10 as PeerId;
@@ -175,11 +164,9 @@ describe('pairing by updateMessageID', () => {
     const drafts = new GramTransferDrafts();
     drafts.add(draft('a'));
     drafts.add(draft('b'));
-    // * b's message came through the difference first and went to the oldest twin, a
     expect(adopt(drafts, 101, served('-1500000000', BOUNCEABLE))?.randomId).toBe('a');
     drafts.settle('a', 101);
     expect(drafts.getPairing('b', 101, true)).toBe('keep');
-    // * then a's own message settles b by content
     expect(adopt(drafts, 102, served('-1500000000', BOUNCEABLE))?.randomId).toBe('b');
   });
 
@@ -220,7 +207,6 @@ describe('send failures', () => {
     expect(isDefiniteTransferRefusal(apiError(500, 'INTERNAL'))).toBe(false);
     expect(isDefiniteTransferRefusal(apiError(undefined, 'TIMEOUT'))).toBe(false);
     expect(isDefiniteTransferRefusal(undefined)).toBe(false);
-    // * a copy refused for what an earlier one did: that one may have gone out
     expect(isDefiniteTransferRefusal(apiError(400, 'RANDOM_ID_DUPLICATE'))).toBe(false);
   });
 
@@ -229,10 +215,8 @@ describe('send failures', () => {
     expect(getUnknownTransferVerdict('op', {operationId: 'op', phase: 'failed'})).toBe('failed');
     expect(getUnknownTransferVerdict('op', {operationId: 'op', phase: 'replaced'})).toBe('failed');
     expect(getUnknownTransferVerdict('op', {operationId: 'op', phase: 'confirmed'})).toBe('done');
-    // * the fee-free twin took the seqno: that is how a gasless pair succeeds
     expect(getUnknownTransferVerdict('op', {operationId: 'op', phase: 'replaced'}, true)).toBe('done');
     expect(getUnknownTransferVerdict('op', {operationId: 'op', phase: 'sequenceNumberConsumed'})).toBe('done');
-    // * still open, or about another transfer, or no answer: nothing yet
     expect(getUnknownTransferVerdict('op', {operationId: 'op', phase: 'submissionUnknown'})).toBeUndefined();
     expect(getUnknownTransferVerdict('op', {operationId: 'other', phase: 'expired'})).toBeUndefined();
     expect(getUnknownTransferVerdict('op', {phase: 'idle'})).toBeUndefined();
@@ -242,18 +226,15 @@ describe('send failures', () => {
 
 describe('transfer words outside the card', () => {
   beforeAll(() => {
-    // * the app's own English strings, as the client applies a language pack
-    I18n.applyLangPack({_: 'langPackDifference', from_version: 0, version: 0, lang_code: undefined, strings: I18n.formatLocalStrings(lang)} as any);
+    applyLocalLangPack();
   });
 
   it('writes an amount with at most three decimals, cut, its unit agreeing with what is written', () => {
     expect(formatTransferGrams('1500000000')).toBe('1.5 Grams');
     expect(formatTransferGrams('-1500000000')).toBe('1.5 Grams');
-    // * cut, never rounded up: 1.9999 is not 2
     expect(formatTransferGrams('1999900000')).toBe('1.999 Grams');
     expect(formatTransferGrams('1000400000')).toBe('1 Gram');
     expect(formatTransferGrams('1234567000000')).toBe('1,234.567 Grams');
-    // * what the cut would leave at zero keeps its digits
     expect(formatTransferGrams('400000')).toBe('0.0004 Grams');
   });
 
@@ -270,7 +251,6 @@ describe('transfer words outside the card', () => {
     };
     expect(text(served('1500000000', OTHER, 'For the\n coffee ☕️'))).toBe('sent you 💎1.5 Grams: For the coffee ☕️');
     expect(text(served('1500000000', OTHER, 'Lunch'), true)).toBe('You received 💎1.5 Grams: Lunch');
-    // * an encrypted comment is its payload: nothing of it is shown
     expect(text(served('1500000000', OTHER, 'te6cckEBAQEA', true))).toBe('sent you 💎1.5 Grams');
     expect(text(served('1500000000', OTHER, '  '))).toBe('sent you 💎1.5 Grams');
   });
@@ -285,9 +265,7 @@ describe('transfer words outside the card', () => {
   it('counts the service line in the wallet\'s currency, the dollar from the app config', () => {
     expect(pickWalletFiatRate('USD', 3.2, {USD: 3.1, EUR: 2.9})).toEqual({currency: 'USD', perGram: 3.2});
     expect(pickWalletFiatRate('EUR', 3.2, {USD: 3.1, EUR: 2.9})).toEqual({currency: 'EUR', perGram: 2.9});
-    // * no config rate yet: the wallet's own dollar rate
     expect(pickWalletFiatRate('USD', undefined, {USD: 3.1})).toEqual({currency: 'USD', perGram: 3.1});
-    // * a currency the rates do not know, or a rate that is no positive number: no fiat at all, not the dollar
     expect(pickWalletFiatRate('EUR', 3.2, undefined)).toBeUndefined();
     expect(pickWalletFiatRate('JPY', 3.2, {JPY: 0})).toBeUndefined();
     expect(pickWalletFiatRate('JPY', 3.2, {JPY: NaN})).toBeUndefined();

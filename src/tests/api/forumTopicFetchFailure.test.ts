@@ -2,19 +2,6 @@ import {createTestClient} from './harness';
 import {loadSeed} from './dualHarness';
 import {MessagesForumTopics} from '@layer';
 
-// Regression test for bug 2: "a new topic created on another account never appears, even after
-// reopening the forum or sending messages into that topic — until a full app reload".
-//
-// Root cause: dialogsStorage.getForumTopicById permanently blacklisted a topic in `deletedTopics`
-// whenever `messages.getForumTopicsByID` failed to return it — both on a request ERROR and on a
-// mere OMISSION. The killer case is the omission: a brand-new topic isn't queryable by id for a
-// moment right after creation (replication lag), so the topic-create message arrives, the by-id
-// fetch comes back empty, and the topic is hidden forever (every later by-id fetch short-circuits
-// on `deletedTopics`). Only a full reload (drops the in-memory cache) recovered it.
-//
-// The fix marks a topic deleted ONLY when the server explicitly returns it as `forumTopicDeleted`.
-// A request error or an absent-from-response topic stays refetchable. No real network.
-
 const ENABLED = process.env.TG_API_TEST === '1';
 const seedPath = process.env.TG_API_SEED || './tmp/seed.json';
 const describeOrSkip = ENABLED ? describe : describe.skip;
@@ -63,7 +50,6 @@ describeOrSkip('forum getForumTopicById only blacklists topics the server says a
 
     expect(await client.managers.dialogsStorage.getForumTopicById(PEER_ID, encodedTopicId)).toBeUndefined();
     expect(byIdCalls).toBe(1);
-    // retry must hit the network again (not short-circuited by deletedTopics)
     expect(await client.managers.dialogsStorage.getForumTopicById(PEER_ID, encodedTopicId)).toBeUndefined();
     expect(byIdCalls).toBe(2);
     client.dispose();
@@ -84,8 +70,6 @@ describeOrSkip('forum getForumTopicById only blacklists topics the server says a
 
     expect(await client.managers.dialogsStorage.getForumTopicById(PEER_ID, encodedTopicId)).toBeUndefined();
     expect(byIdCalls).toBe(1);
-    // the topic wasn't reported deleted, just absent -> the next fetch must retry (this is what makes
-    // the topic appear once replication catches up / a new message arrives)
     expect(await client.managers.dialogsStorage.getForumTopicById(PEER_ID, encodedTopicId)).toBeUndefined();
     expect(byIdCalls).toBe(2);
     client.dispose();
@@ -106,7 +90,6 @@ describeOrSkip('forum getForumTopicById only blacklists topics the server says a
 
     expect(await client.managers.dialogsStorage.getForumTopicById(PEER_ID, encodedTopicId)).toBeUndefined();
     expect(byIdCalls).toBe(1);
-    // genuinely deleted -> short-circuit on deletedTopics, no second network call
     expect(await client.managers.dialogsStorage.getForumTopicById(PEER_ID, encodedTopicId)).toBeUndefined();
     expect(byIdCalls).toBe(1);
     client.dispose();

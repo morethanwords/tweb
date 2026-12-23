@@ -2,20 +2,9 @@ import liteMode from '@helpers/liteMode';
 import {CROSS_FADE_KEYFRAMES} from '@helpers/dom/crossfadeContent';
 import {linearEasing, spring} from '@components/wallet/visual/motion';
 import styles from '@components/chat/aiSendSparkles.module.scss';
+import getComputedColorShares from '@helpers/dom/getComputedColorShares';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
-/**
- * The AI editor's sparkles round the send button's glyph while the chat rewrites what it sends ("Always use in this
- * chat"), after Telegram for iOS's: one over the tip of the plane's wing, one past its tail, and a small one under the
- * wing that winks now and then. At rest they breathe slowly, one after the other, glowing as they swell; while a
- * message is rewritten they flare faster and brighter, in turn. They come in out of nothing with a little turn, and go
- * shrinking.
- *
- * They are drawn in the glyph, measured by it: they go with it as the button changes it, and turn right to left with
- * it. Only transforms and opacity move. At the reduced level they come and go by fading and rest still, but for their
- * flares while a message is rewritten, which say it is busy; with animations off they just stand there.
- */
-
-// * where a sparkle's center is in the glyph's em, from its start and from its top, and how far its points reach
 type Sparkle = {x: number, y: number, radius: number};
 
 // * as they stand round the plane on iOS, its glyph a plane of the same outline: there it is 20 points wide, from the
@@ -28,7 +17,6 @@ const SPARKLES: Sparkle[] = [
 ];
 const WINK = 2;
 
-// * a breath's length at rest, and a flare's while a message is rewritten
 const REST = 3200;
 const ACTIVE = 1300;
 
@@ -43,21 +31,13 @@ const DISAPPEAR_FADE = 200;
 const DISAPPEAR = 240;
 const REDUCED_FADE = 150;
 
-// * a sparkle's loop: where each step is, and its size, opacity and glow there (the glow as a share of its full)
 type Track = {offsets: number[], scale: number[], opacity: number[], glow: number[]};
-// * at rest: a slow dip and a soft swell past the size; the wink only in the second half of every other breath of the
-// * large one
 const REST_MAIN: Track = {offsets: [0, .35, .55, .75, 1], scale: [1, .72, 1.1, 1, 1], opacity: [1, .55, 1, 1, 1], glow: [0, 0, 1, 0, 0]};
 const REST_WINK: Track = {offsets: [0, .5, .6, .72, 1], scale: [0, 0, 1, 0, 0], opacity: [0, 0, .9, 0, 0], glow: [0, 0, 1, 0, 0]};
 const ACTIVE_MAIN: Track = {offsets: [0, .4, .62, 1], scale: [1, .55, 1.22, 1], opacity: [1, .4, 1, 1], glow: [0, 0, 1, 0]};
 const ACTIVE_WINK: Track = {offsets: [0, .25, .42, .62, 1], scale: [0, 0, 1, 0, 0], opacity: [0, 0, 1, 0, 0], glow: [0, 0, 1, 0, 0]};
-// * how far into its loop each sparkle starts, as a share of it: the large ones half a loop apart
 const LOOP_OFFSETS = [0, .5, .23];
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-// * a sparkle of the AI glyph: a four-pointed star with concave sides and softened points, the points a unit from its
-// * center; they are softened by a round stroke of its own color
 function createSparkleShape(className: string) {
   const stroke = .24;
   const tip = 1 - stroke / 2;
@@ -71,7 +51,6 @@ function createSparkleShape(className: string) {
   let d = `M${points[0].join(' ')}`;
   points.forEach(([x, y], index) => {
     const [nextX, nextY] = points[(index + 1) % points.length];
-    // * from a point to the next one, drawn in towards the center
     d += `C${x * control / tip} ${y * control / tip} ${nextX * control / tip} ${nextY * control / tip} ${nextX} ${nextY}`;
   });
   path.setAttribute('d', d + 'Z');
@@ -80,11 +59,9 @@ function createSparkleShape(className: string) {
   return svg;
 }
 
-// * how light a color is, 0 to 1
 function getLightness(color: string) {
-  const [r, g, b] = (color.match(/[\d.]+/g) || ['0', '0', '0']).map(Number);
-  const scale = color.startsWith('color(') ? 1 : 255;
-  return (.299 * r + .587 * g + .114 * b) / scale;
+  const [r, g, b] = getComputedColorShares(color) ?? [0, 0, 0];
+  return .299 * r + .587 * g + .114 * b;
 }
 
 export default class AiSendSparkles {
@@ -98,7 +75,6 @@ export default class AiSendSparkles {
   private transitions: Animation[] = [];
   private transition = 0;
 
-  /** `glyph` is the button's icon they are round, `flipped` when they stand round it the other way */
   constructor(glyph: HTMLElement, flipped?: boolean) {
     this.element = document.createElement('span');
     this.element.className = styles.sparkles;
@@ -107,7 +83,6 @@ export default class AiSendSparkles {
     this.bodies = [];
     this.glows = [];
     SPARKLES.forEach(({x, y, radius}, index) => {
-      // * the holder comes and goes; the sparkle breathes in it, with its glow under it
       const holder = document.createElement('span');
       holder.className = styles.holder;
       holder.style.setProperty('--x', '' + (flipped ? 1 - x : x));
@@ -115,7 +90,6 @@ export default class AiSendSparkles {
       holder.style.setProperty('--radius', '' + radius);
       const body = document.createElement('span');
       body.className = styles.body;
-      // * the wink shows only through its loop
       if(index === WINK) body.style.opacity = '0';
       const glow = createSparkleShape(styles.glow);
       body.append(glow, createSparkleShape(styles.shape));
@@ -128,7 +102,6 @@ export default class AiSendSparkles {
     glyph.append(this.element);
   }
 
-  /** they come, or go */
   public setShown(shown: boolean) {
     if(this.shown === shown) return;
     this.shown = shown;
@@ -176,12 +149,10 @@ export default class AiSendSparkles {
     });
   }
 
-  /** the animation level changed: the loops it allows run, and those it does not stop */
   public updateLevel() {
     if(this.shown) this.startLoop();
   }
 
-  /** faster, brighter flares while a message is rewritten */
   public setActive(active: boolean) {
     if(this.active === active) return;
     this.active = active;
@@ -198,7 +169,6 @@ export default class AiSendSparkles {
     const level = liteMode.getAnimationLevel();
     if(!level || (level < 2 && !this.active)) return;
 
-    // * a light sparkle shines as it flares; a dark one only softens at its edges
     const glow = (.25 + .6 * getLightness(getComputedStyle(this.element).color)) * (this.active ? 1 : .6);
     const duration = this.active ? ACTIVE : REST;
     const main = this.active ? ACTIVE_MAIN : REST_MAIN;

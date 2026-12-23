@@ -1,0 +1,502 @@
+@use "sass:string";
+@use "../shared" as *;
+@use "chatVariables" as *;
+
+$bubbleless-run-gap: 1.25rem;
+
+@mixin bubbleless-button-paint {
+  background: var(--bubbleless-button-background);
+  box-shadow: inset 0 0 0 1px var(--bubbleless-button-border);
+
+  @include hover() {
+    background: var(--bubbleless-button-hover-background);
+  }
+}
+$bubbleless-message-gap: .375rem;
+$bubbleless-out-radius: 1.125rem;
+$bubbleless-out-padding-block: .375rem .4375rem;
+$bubbleless-out-padding-inline: .75rem;
+$bubbleless-plate-shadow: 0 1px 3px rgba(0, 0, 0, .06), 0 0 0 .5px rgba(0, 0, 0, .04);
+$bubbleless-header-time-gap: .375rem;
+// Allow for the avatar and the extra gap used on iOS (34pt + 10pt).
+$bubbleless-avatar-inset: 3.125rem;
+$bubbleless-band-inline: .75rem;
+$bubbleless-band-inline-handhelds: .375rem;
+$bubbleless-band-block: .375rem;
+$bubbleless-band-radius: $bubbleless-out-radius + $bubbleless-band-block;
+$bubbleless-inline-block-radius: .625rem;
+
+:root {
+  --bubbleless-page-color: #f9f9fb;
+  --bubbleless-out-background-color: #ebebf0;
+  --bubbleless-button-background: rgba(255, 255, 255, .9);
+  --bubbleless-button-hover-background: #fff;
+  --bubbleless-button-border: rgba(0, 0, 0, .06);
+  --bubbleless-card-border: rgba(0, 0, 0, .1);
+}
+
+html.night {
+  --bubbleless-page-color: #141415;
+  --bubbleless-out-background-color: #2f2f2f;
+  --bubbleless-button-background: rgba(255, 255, 255, .07);
+  --bubbleless-button-hover-background: rgba(255, 255, 255, .12);
+  --bubbleless-button-border: rgba(255, 255, 255, .06);
+  --bubbleless-card-border: rgba(255, 255, 255, .1);
+}
+
+.chat.is-bubbleless,
+.bubbles-inner.is-bubbleless-standalone {
+  --bubbleless-band-color: rgba(var(--primary-color-rgb), .1);
+  --bubbleless-highlight-band-color: rgba(var(--primary-color-rgb), .12);
+  --bubbleless-secondary-text-color: var(--secondary-text-color);
+
+  // Override here because chat themes set these properties inline on the chat itself.
+  .bubbles {
+    --message-out-background-color: var(--bubbleless-out-background-color);
+    --light-message-out-background-color: rgba(var(--primary-color-rgb), .08);
+    --light-filled-message-out-background-color: var(--bubbleless-out-background-color);
+    --dark-message-out-background-color: var(--bubbleless-out-background-color);
+    --message-out-primary-color: var(--primary-color);
+    --message-out-primary-color-rgb: var(--primary-color-rgb);
+    --light-message-out-primary-color: rgba(var(--primary-color-rgb), .08);
+    --light-filled-message-out-primary-color: rgba(var(--primary-color-rgb), .12);
+    --message-out-icon-text-color: #fff;
+    --message-out-time-color: var(--secondary-text-color);
+    --message-out-status-color: var(--primary-color);
+    --message-out-peer-border-background: var(--primary-color);
+    --message-out-selection-background-color: rgba(var(--primary-color-rgb), .2);
+    --message-out-reaction-tag-dot-color: var(--primary-color);
+    @include message-out-gradient-none;
+    --message-out-gradient-solid-color: initial;
+    --message-out-gradient-light-primary-color: initial;
+    --message-out-gradient-under: var(--bubbleless-out-background-color);
+    --message-out-gradient-content-background: var(--bubbleless-out-background-color);
+  }
+
+  .bubbles-gradient {
+    display: none;
+  }
+
+  .topbar {
+    --topbar-box-shadow: #{$bubbleless-plate-shadow};
+  }
+
+  .chat-input-wrapper {
+    box-shadow: $bubbleless-plate-shadow;
+  }
+
+  .chat-secondary-button {
+    box-shadow: $bubbleless-plate-shadow !important;
+  }
+
+  .bubbles-group-avatar-container {
+    flex-direction: column;
+
+    // The usual spacer lifts the avatar above the last message's buttons. Here it would push it below the
+    // author.
+    &.avatar-for-reply-markup::before {
+      content: none;
+    }
+  }
+
+  .bubbles-group:has(> .bubble.is-group-first.is-first-unread) > .bubbles-group-avatar-container {
+    padding-top: calc(#{$bubble-unread-line-height} + #{$bubble-overflow-big});
+  }
+
+  .bubbles-group-avatar {
+    top: calc(var(--chat-padding-top) + .25rem);
+  }
+
+  .bubbles-inner.is-chat,
+  .bubbles-inner.with-message-avatars,
+  .bubble.is-guest-chat {
+    --bubbleless-avatar-inset: #{$bubbleless-avatar-inset};
+  }
+
+  .bubbles.is-selecting.forwards {
+    --bubbleless-selection-shift: #{$bubble-selection-shift};
+
+    .bubble.selection-group-incompatible {
+      --bubbleless-selection-shift: 0px;
+    }
+  }
+
+  .bubble-tail {
+    display: none !important;
+  }
+
+  .bubble.is-group-last {
+    margin-bottom: $bubbleless-run-gap;
+  }
+
+  .bubble:not(.is-group-last) {
+    margin-bottom: $bubbleless-message-gap;
+  }
+
+  .bubble.is-out {
+    @include bubble-corners-of($bubbleless-out-radius, $important: true);
+
+    .bubble-content {
+      box-shadow: none;
+    }
+
+    &.has-plain-media-tail .attachment {
+      border-end-end-radius: $bubbleless-out-radius;
+    }
+
+    .message {
+      color: var(--primary-text-color);
+    }
+
+    &:not(.just-media) > .bubble-content-wrapper > .bubble-content > .message {
+      margin-block: $bubbleless-out-padding-block;
+      margin-inline: $bubbleless-out-padding-inline;
+    }
+
+    .reply {
+      margin-inline: $bubbleless-out-padding-inline;
+    }
+  }
+
+  .bubble.is-in:not(.service) {
+    --max-width: 100%;
+    --message-background-color: var(--bubbleless-page-color);
+
+    .bubble-content {
+      background-color: transparent;
+      box-shadow: none;
+    }
+
+    // As on iOS, the caption can extend beyond the photo.
+    &.photo,
+    &.video {
+      .bubble-content {
+        width: auto;
+      }
+    }
+
+    .bubble-content-background {
+      display: none;
+    }
+
+    .bubble-content > .attachment {
+      @include bubble-corners-big;
+    }
+
+    .message,
+    .name,
+    .reply,
+    .bubble-name-chip-container,
+    .ephemeral-badge-container {
+      margin-inline: 0;
+    }
+
+    .message {
+      padding-inline: 0;
+    }
+
+    &.is-group-first,
+    &.forwarded,
+    &.must-have-name,
+    &.has-header-marker {
+      .name {
+        display: flex;
+      }
+    }
+
+    &.forwarded .name {
+      display: flow-root;
+
+      .bubble-name-time {
+        margin-inline-start: $bubbleless-header-time-gap;
+      }
+    }
+
+    .name {
+      align-items: baseline;
+      gap: $bubbleless-header-time-gap;
+      margin-top: 0;
+      margin-bottom: .125rem;
+
+      > .peer-title {
+        flex: 0 1 auto;
+        min-width: 0;
+        @include text-overflow();
+      }
+
+      > .title-flex {
+        flex: 0 1 auto;
+        min-width: 0;
+      }
+    }
+
+    &.just-media > .bubble-content-wrapper > .name {
+      color: rgb(var(--peer-color-rgb, var(--primary-color-rgb))) !important;
+      padding: 0;
+      margin-bottom: .25rem;
+      line-height: calc(var(--messages-secondary-text-size) + .25rem);
+
+      .bubble-name-rank {
+        display: inline;
+      }
+    }
+
+    // The header shows the time, but the read observer still needs a box at the end of the post.
+    .time {
+      position: absolute;
+      width: 0;
+      height: 0;
+      padding: 0;
+      margin: 0;
+      overflow: hidden;
+      visibility: hidden;
+
+      .time-inner {
+        visibility: hidden;
+      }
+    }
+
+    &.is-group-first .reply {
+      margin-top: .25rem;
+    }
+  }
+
+  .bubble.is-in .name.is-bot-author {
+    --peer-color-rgb: var(--primary-text-color-rgb);
+    color: var(--primary-text-color);
+
+    .peer-title {
+      color: inherit;
+    }
+  }
+
+  .bubble-name-time {
+    flex: 0 0 auto;
+    color: var(--message-time-color);
+    font-weight: var(--font-weight-normal);
+    font-size: var(--messages-time-text-size);
+    white-space: nowrap;
+  }
+
+  .bubble:not(.is-group-first):not(.has-header-marker) .bubble-name-time {
+    display: none;
+  }
+
+  .bubble-name-time .time-widget-network {
+    margin-inline-start: .25rem;
+    font-size: 1rem;
+    vertical-align: -.1875rem;
+  }
+
+  .bubble-name-time .time-effect {
+    display: inline-block;
+    margin-inline: .25rem 0;
+    vertical-align: -.0625rem;
+    cursor: pointer;
+  }
+
+  // Without isolation, the time and view count can run together in RTL.
+  .bubble-name-views-icon,
+  .bubble-name-time .post-views {
+    unicode-bidi: isolate;
+  }
+
+  .bubble-name-views-icon {
+    margin-inline: .5rem .125rem;
+    font-size: 1rem;
+    vertical-align: -.25rem;
+  }
+
+  .reply-markup-button {
+    border-radius: 1.25rem !important;
+
+    &-text {
+      min-width: 0;
+      padding-inline: .75rem;
+      @include text-overflow();
+    }
+
+    // Keep 2.75rem for the title (44pt on iOS), clipping the icon first. Percentage margins and insets adapt to
+    // the button without affecting its intrinsic width.
+    &:has(> .reply-markup-button-icon) > .reply-markup-button-text {
+      padding-inline: 1.75rem;
+      margin-inline: min(0px, (100% - 2.75rem) * .5 - 1.75rem);
+    }
+
+    &:not(.reply-markup-button-bg) {
+      color: var(--primary-text-color) !important;
+      @include bubbleless-button-paint;
+    }
+
+    &-icon {
+      top: 0;
+      bottom: 0;
+      height: 1em;
+      margin-block: auto;
+      line-height: 1;
+      inset-inline-end: min(.625rem, (100% - 6.25rem) * 1000);
+    }
+  }
+
+  .bubble.is-in:not(.service) .replies-footer {
+    width: fit-content;
+    max-width: 100%;
+    min-width: 0;
+    height: 2.5rem;
+    margin-top: .5rem;
+    padding-inline: .5rem .875rem;
+    gap: .5rem;
+    border-top: none;
+    border-radius: 1.25rem;
+    @include bubbleless-button-paint;
+
+    .replies-footer-icon-comments {
+      margin-inline: .125rem 0;
+    }
+
+    .replies-footer-text {
+      margin-inline-start: 0;
+    }
+
+    .replies-footer-icon-next {
+      display: none;
+    }
+  }
+
+  .quote-like {
+    --border-radius: #{$bubbleless-inline-block-radius};
+  }
+
+  .bubble.is-in.poll-message,
+  .bubble.is-in.checklist-message {
+    > .bubble-content-wrapper > .bubble-content > .name {
+      margin-bottom: .5rem;
+    }
+
+    .poll-message-content,
+    .checklist-content {
+      border-radius: $bubble-border-radius-big;
+      box-shadow: inset 0 0 0 1px var(--bubbleless-card-border);
+    }
+
+    .checklist-content {
+      padding: .375rem $message-padding-horizontal $message-padding-bottom;
+    }
+
+    .poll-message-content ~ .reactions,
+    .checklist-content ~ .reactions {
+      margin-top: .5rem;
+    }
+  }
+
+  .bubble.is-highlighted,
+  .bubble.is-selected,
+  .bubble.is-active {
+    &:after {
+      left: calc(#{$bubbleless-band-inline} * -1);
+      right: calc(#{$bubbleless-band-inline} * -1);
+      width: auto;
+      transform: none;
+      top: calc(#{$bubbleless-band-block} * -1);
+      bottom: calc(#{$bubbleless-band-block} * -1);
+      border-radius: $bubbleless-band-radius;
+
+      @include respond-to(handhelds) {
+        left: calc(#{$bubbleless-band-inline-handhelds} * -1);
+        right: calc(#{$bubbleless-band-inline-handhelds} * -1);
+      }
+    }
+  }
+
+  .bubble.is-selected,
+  .bubble.is-active {
+    &:after {
+      background-color: var(--bubbleless-band-color);
+    }
+  }
+
+  .bubble.is-highlighted:after {
+    background-color: var(--bubbleless-highlight-band-color);
+  }
+
+  .bubble.is-selected.is-band-joined-above:after {
+    top: 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+
+  .bubble.is-selected.is-band-joined-below:after {
+    bottom: calc(#{$bubbleless-message-gap} * -1);
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .bubble.is-selected.is-band-joined-below.is-group-last:after {
+    bottom: calc(#{$bubbleless-run-gap} * -1);
+  }
+
+  .bubble.is-first-unread:after {
+    top: calc(#{$bubble-unread-line-height} + #{$bubble-overflow-big} - #{$bubbleless-band-block});
+  }
+
+  // A tall post's last line can be offscreen when selection starts.
+  .bubble > .bubble-select-checkbox {
+    top: 0;
+    bottom: auto;
+  }
+
+  .bubble.is-in.is-group-first:not(.hide-name) > .bubble-select-checkbox {
+    top: .5625rem;
+  }
+
+  .bubble.is-out > .bubble-select-checkbox {
+    top: .3125rem;
+  }
+
+  .bubble.is-first-unread > .bubble-select-checkbox {
+    margin-top: calc(#{$bubble-unread-line-height} + #{$bubble-overflow-big});
+  }
+
+  .bubble.service:not(.is-sticky) .service-msg {
+    --link-plate-color: rgba(var(--primary-text-color-rgb, 0, 0, 0), .08);
+    color: var(--bubbleless-secondary-text-color);
+    background-color: transparent;
+
+    a {
+      color: inherit;
+    }
+  }
+
+  .bubble.service.is-date.is-sticky .service-msg {
+    color: var(--primary-text-color);
+    background-color: rgba(var(--surface-color-rgb, 255, 255, 255), .72);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .04), inset 0 0 0 .5px rgba(0, 0, 0, .05);
+    backdrop-filter: blur(1rem) saturate(1.6);
+    -webkit-backdrop-filter: blur(1rem) saturate(1.6);
+  }
+
+  html.night & .bubble.service.is-date.is-sticky .service-msg {
+    box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .08);
+  }
+}
+
+.chat.is-bubbleless .bubble.is-in:not(.service) {
+  &:not(.is-sponsored) {
+    @include respond-to(handhelds) {
+      --max-width: 100% !important;
+    }
+
+    &.with-beside-button {
+      --max-width: calc(100% - var(--message-beside-button-margin) * -1) !important;
+    }
+
+    &.with-beside-replies {
+      --max-width: calc(100% - (var(--message-beside-button-margin) - var(--message-beside-button-size) - .25rem) * -1) !important;
+    }
+  }
+
+  > .bubble-content-wrapper {
+    margin-inline-start: var(--bubbleless-avatar-inset, 0px);
+    max-width: string.unquote('min(var(--max-content-width, 100%), var(--max-width) - var(--bubbleless-avatar-inset, 0px) - var(--bubbleless-selection-shift, 0px))');
+  }
+}

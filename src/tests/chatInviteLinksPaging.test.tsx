@@ -24,12 +24,8 @@ vi.mock('@lib/lottie/lottieLoader', () => ({
 }));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, myId: 0, addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: vi.fn()}}));
-vi.mock('@lib/langPack', () => ({
-  i18n: (key: string) => {
-    const span = document.createElement('span');
-    span.textContent = key;
-    return span;
-  },
+vi.mock('@lib/langPack', async() => ({
+  i18n: (await import('@/tests/helpers/domMocks')).textSpan,
   joinElementsWith: (elements: Node[]) => elements
 }));
 vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: (text: string) => text}));
@@ -53,7 +49,6 @@ vi.mock('@components/sidebarLeft/tabs/inviteLink', () => ({
     }
   }
 }));
-// * a row of a link: its title is the link
 vi.mock('@components/usernameRow', () => ({
   default: (props: any) => {
     const row = document.createElement('div');
@@ -72,7 +67,6 @@ vi.mock('@components/usernameRow', () => ({
 const CHAT_ID = 100 as ChatId;
 const PAGE = 50;
 
-// * newer links first, as the server lists them
 const invite = (n: number, revoked?: boolean): ChatInvite => ({
   _: 'chatInviteExported',
   pFlags: revoked ? {revoked: true} : {},
@@ -96,7 +90,6 @@ const page = (invites: ExportedChatInvite[], count = invites.length): MessagesEx
   users: []
 });
 
-/** the manager's pages, each given when the test says so */
 const pagesOnDemand = () => {
   const answers: ((page: MessagesExportedChatInvites) => void)[] = [];
   const getExportedChatInvites = vi.fn((_options: object) => new Promise<MessagesExportedChatInvites>((resolve) => answers.push(resolve)));
@@ -120,7 +113,6 @@ describe('appChatInvitesManager.getExportedChatInvites', () => {
     await manager.getExportedChatInvites({chatId: CHAT_ID, revoked: true});
     const params = invokeApi.mock.calls[0][1] as any;
     expect(params).toMatchObject({admin_id: {_: 'inputUserSelf'}, limit: 50, revoked: true});
-    // * neither of the two fields under the offset's flag
     expect(params.offset_date).toBeUndefined();
     expect(params.offset_link).toBeUndefined();
   });
@@ -175,7 +167,6 @@ describe('getChatInvitesLoader', () => {
     expect(loader.isEnd(false)).toBe(true);
     expect(await loader.loadMore(false)).toBeUndefined();
 
-    // * the revoked links go on from their own last one
     promise = loader.loadMore(true);
     expect(getExportedChatInvites).toHaveBeenLastCalledWith(expect.objectContaining({
       revoked: true,
@@ -194,12 +185,9 @@ describe('getChatInvitesLoader', () => {
     expect(links(loader.takePage(false, page([invite(0), ...range(1, PAGE - 1)])))).toEqual(links(range(1, PAGE - 1)));
     loader.takePage(true, page(range(1001, 1000 + PAGE, true)));
 
-    // * created here: newer than the first page, not in any after it
     loader.remember(invite(-1).link);
-    // * revoked here: the server now lists it among the revoked ones
     loader.remember(invite(3).link);
 
-    // * both lists on their way at once
     const active = loader.loadMore(false), revoked = loader.loadMore(true);
     answer(page([invite(-1), invite(0), invite(PAGE), invite(PAGE + 1)]));
     answer(page([invite(3, true), invite(1000 + PAGE + 1, true)]));
@@ -232,7 +220,6 @@ describe('getChatInvitesLoader', () => {
   });
 });
 
-/** an observer whose target comes into view (or not) when the test says so */
 class IntersectionObserverMock {
   public static instances: IntersectionObserverMock[] = [];
   public targets: Set<Element> = new Set();
@@ -325,14 +312,11 @@ describe('the invite links tab', () => {
   });
 
   test('the active links go on as the end of their section comes near, a page at a time, and no link is drawn twice', async() => {
-    // * the main link is among the first page, and is not drawn as a row
     await open(page([invite(0), ...range(1, PAGE - 1)], 80), page(range(1001, 1002, true)));
     expect(sectionLinks('InviteLinks.Additional')).toEqual(links(range(1, PAGE - 1)));
     expect(sectionLinks('RevokedLinks')).toEqual(links([invite(1001), invite(1002)]));
-    // * the end of the tab is the revoked links', which are all there
     expect(scrollable.onScrolledBottom).toBeUndefined();
 
-    // * what is watched is the end of the active links, not the end of the tab
     const [observer] = IntersectionObserverMock.instances;
     expect(observer.options).toMatchObject({root: container, rootMargin: '0px 0px 300px'});
     const [end] = observer.targets;
@@ -342,7 +326,6 @@ describe('the invite links tab', () => {
     observer.fire(false);
     expect(pages.getExportedChatInvites).not.toHaveBeenCalled();
     observer.fire(true);
-    // * the end coming near again while a page is on its way asks for nothing more
     observer.fire(true);
     expect(pages.getExportedChatInvites).toHaveBeenCalledOnce();
     expect(pages.getExportedChatInvites).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -352,13 +335,10 @@ describe('the invite links tab', () => {
       offsetLink: invite(PAGE - 1).link
     }));
 
-    // * a full page: one link of it is shown already, the main one too
     const observe = vi.spyOn(observer, 'observe');
     pages.answer(page([invite(0), invite(PAGE - 1), ...range(PAGE, PAGE * 2 - 3)], 80));
     await vi.waitFor(() => expect(sectionLinks('InviteLinks.Additional')).toEqual(links(range(1, PAGE * 2 - 3))));
-    // * observed anew, which tells whether the end is still near
     expect(observe).toHaveBeenCalledExactlyOnceWith(end);
-    // * the end stays after the last row
     expect(end.previousElementSibling.lastElementChild.querySelector('.link-title').textContent).toBe('t.me/+' + (PAGE * 2 - 3));
 
     observer.fire(true);
@@ -366,7 +346,6 @@ describe('the invite links tab', () => {
       revoked: false,
       offsetLink: invite(PAGE * 2 - 3).link
     }));
-    // * a short page: the list is all there, and nothing is watched any more
     pages.answer(page(range(PAGE * 2 - 2, 100), 80));
     await vi.waitFor(() => expect(observer.targets.size).toBe(0));
     expect(end.isConnected).toBe(false);
@@ -380,7 +359,6 @@ describe('the invite links tab', () => {
     expect(IntersectionObserverMock.instances).toEqual([]);
 
     scrollable.onScrolledBottom();
-    // * a scroll while a page is on its way asks for nothing more
     scrollable.onScrolledBottom();
     expect(pages.getExportedChatInvites).toHaveBeenCalledOnce();
     expect(pages.getExportedChatInvites).toHaveBeenLastCalledWith(expect.objectContaining({

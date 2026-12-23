@@ -15,8 +15,6 @@
     width: 1.125rem;
     height: .125rem;
     border-radius: .125rem;
-    // * the bars follow the button they sit in — white in a `need-white` header, #fff on the
-    // * bot-commands pill, --primary-text-color everywhere else
     background-color: currentColor;
   }
 
@@ -144,18 +142,6 @@
       transform: translate(-.0rem, -.625rem) rotate(90deg);
     }
   }
-  /* &.state-back {
-    transform: rotate(135deg) translate(.25rem, -.1875rem);
-
-    &:before {
-      transform: rotate(45deg);
-      opacity: 0;
-    }
-
-    &:after {
-      transform: rotate(90deg) translate(-.625rem, 0rem);
-    }
-  } */
 }
 
 .animated-button-icon {

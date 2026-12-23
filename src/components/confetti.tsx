@@ -4,11 +4,11 @@ import classNames from '@helpers/string/classNames';
 import styles from '@components/confetti.module.scss';
 
 const COLORS = [
-  '#FF8724', // orange
-  '#CD89D0', // purple
-  '#1E9AFF', // blue
-  '#56CE6B', // green
-  '#E8BC2C'  // yellow/gold
+  '#FF8724',
+  '#CD89D0',
+  '#1E9AFF',
+  '#56CE6B',
+  '#E8BC2C'
 ];
 
 type ParticleShape = 'circle' | 'pill';
@@ -179,7 +179,6 @@ export function ConfettiContainer(props: {
       const spawnSpread = 50;
 
       for(let i = 0; i < count / 2; i++) {
-        // -75deg to -15deg (centered at -45)
         const leftAngle = -Math.PI / 4 + (Math.random() - 0.5) * Math.PI / 3;
         const leftSpeed = (500 + Math.random() * 400) * speedScale;
 
@@ -191,7 +190,6 @@ export function ConfettiContainer(props: {
           size
         ));
 
-        // -165deg to -105deg (centered at -135)
         const rightAngle = -Math.PI * 3 / 4 + (Math.random() - 0.5) * Math.PI / 3;
         const rightSpeed = (500 + Math.random() * 400) * speedScale;
 

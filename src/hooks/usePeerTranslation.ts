@@ -8,6 +8,7 @@ import {useAppSettings} from '@stores/appSettings';
 import {usePeer} from '@stores/peers';
 import {Chat} from '@layer';
 import {useAppState} from '@stores/appState';
+import _areTranslationsAvailable from '@helpers/areTranslationsAvailable';
 
 function _usePeerTranslation(peerId: PeerId) {
   const [appSettings, setAppSettings] = useAppSettings();
@@ -18,18 +19,7 @@ function _usePeerTranslation(peerId: PeerId) {
   const peerLanguage = usePeerLanguage(() => peerId, true);
   const isPremium = usePremium();
 
-  const areTranslationsAvailable = (manual?: boolean) => {
-    if(appState.appConfig.freeze_since_date) {
-      return false;
-    }
-
-    const appConfig = appState?.appConfig;
-    if((manual ? appConfig?.translations_manual_enabled : appConfig?.translations_auto_enabled) !== 'enabled') {
-      return false;
-    }
-
-    return true;
-  };
+  const areTranslationsAvailable = (manual?: boolean) => _areTranslationsAvailable(appState.appConfig, manual);
 
   const canTranslate = (manual?: boolean) => {
     if(!areTranslationsAvailable(manual)) {

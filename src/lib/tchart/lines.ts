@@ -70,7 +70,6 @@ export default class TLines {
     const xwMain = this.opts.data.mainPeriodLen * xScale;
     const xwDetail = this.opts.data.detailPeriodLen * xScale;
 
-    // Cache rendered version
     if(toCache) {
       const hash = [dims.w, dims.h, mini ? state.xg1 : state.x1, mini ? state.xg2 : state.x2, this.isDarkMode, zoom];
       if(!mini) {
@@ -92,8 +91,6 @@ export default class TLines {
 
       ctx.clearRect(0, 0, dims.w * dpi, dims.w * dpi);
     }
-
-    // console.log(mini, this.opts.data.master ? 'master' : '', this.opts.data.slave ? 'slave' : '', 'render');
 
     const lineWidth = (opts.additional.mini ? 1 : (opts.data.strokeWidth === 'auto' ? (ysLen > 5 ? 1 : 2) : opts.data.strokeWidth)) * dpi;
     const lineWidthShift = lineWidth % 2 === 0 ? 0 : 0.5;
@@ -156,7 +153,7 @@ export default class TLines {
             yVal = yFrom[j] + morph * (y[j] - yFrom[j]);
             xw = xwDetail;
           } else {
-            yVal = y[j] + morph * (y[d1] - y[j]); // approx
+            yVal = y[j] + morph * (y[d1] - y[j]);
             xw = xwMain;
           }
         } else {
@@ -164,7 +161,6 @@ export default class TLines {
           xw = xwMain;
         }
 
-        // Skip absent values
         if(isNaN(yVal)) {
           needMove = true;
           continue;
@@ -174,7 +170,6 @@ export default class TLines {
         const yc = yShift - yVal * yScale << 0;
 
         if(xc > prevXc || (isStepMode && j === d2 + 1)) {
-          // Merge vertical lines into one
           if(hasPrev) {
             if(prevYc === minY) {
               ctx.moveTo(prevXc + lineWidthShift, maxY - lineWidthShift);

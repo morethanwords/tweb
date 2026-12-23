@@ -1,15 +1,8 @@
-/*
- * Who a video chat shows us as, before joining (tdesktop ChooseJoinAsProcess):
- * the question is asked only when there is a choice to make, the chat's saved
- * choice comes first, a pick becomes the chat's default, and a failed list
- * joins as the account.
- */
-
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
 const pickUserMock = vi.hoisted(() => vi.fn());
-const showCallAccountMock = vi.hoisted(() => vi.fn());
+const showCallAccountMock = vi.hoisted(() => vi.fn(async() => true));
 const confirmationPopupMock = vi.hoisted(() => vi.fn());
 const TITLE = vi.hoisted(() => ({}));
 
@@ -45,12 +38,10 @@ function makeManagers(joinAs: {peerIds: PeerId[], savedPeerId?: PeerId, defaultP
   } as any;
 }
 
-// * the account the join was started on
 function makeAccount(managers: ReturnType<typeof makeManagers>) {
   return {accountNumber: ACCOUNT_NUMBER, managers, myId: ME} as any;
 }
 
-// * the picker answered with a click on `peerId`'s row; `onOpen` sees it open
 function pickOnOpen(peerId: PeerId, onOpen?: () => void) {
   pickUserMock.mockImplementation((options) => {
     onOpen?.();
@@ -70,11 +61,8 @@ describe('choosing who to join a video chat as', () => {
     expect(shouldAskGroupCallJoinAs({peerIds: [ME], defaultPeerId: ME}, ME, true)).toBe(false);
     expect(shouldAskGroupCallJoinAs({peerIds: [], defaultPeerId: undefined}, ME, true)).toBe(false);
     expect(shouldAskGroupCallJoinAs({peerIds: [ME, CHANNEL], defaultPeerId: ME}, ME, true)).toBe(true);
-    // the call is joined again as whoever was picked for the chat
     expect(shouldAskGroupCallJoinAs({peerIds: [ME, CHANNEL], savedPeerId: CHANNEL, defaultPeerId: CHANNEL}, ME, true)).toBe(false);
-    // a call about to be started asks anyway
     expect(shouldAskGroupCallJoinAs({peerIds: [ME, CHANNEL], savedPeerId: CHANNEL, defaultPeerId: CHANNEL}, ME, false)).toBe(true);
-    // a lone channel is a choice too
     expect(shouldAskGroupCallJoinAs({peerIds: [CHANNEL], defaultPeerId: CHANNEL}, ME, true)).toBe(true);
   });
 
@@ -90,7 +78,6 @@ describe('choosing who to join a video chat as', () => {
 
     expect(await chooseGroupCallJoinAs({account: makeAccount(managers), peerId: CHAT, hasCall: true})).toBe(ME);
     expect(pickUserMock).not.toHaveBeenCalled();
-    // * nothing to show: the tab stays on whatever account it shows
     expect(showCallAccountMock).not.toHaveBeenCalled();
   });
 
@@ -105,11 +92,9 @@ describe('choosing who to join a video chat as', () => {
   it('asks with the preselected peer on top and keeps the pick as the chat\'s default', async() => {
     const managers = makeManagers({peerIds: [ME, CHANNEL, OTHER_CHANNEL], savedPeerId: OTHER_CHANNEL, defaultPeerId: OTHER_CHANNEL});
     pickOnOpen(CHANNEL, () => {
-      // * the picker opens on the joining account's peers: the tab went back to it first
       expect(showCallAccountMock).toHaveBeenCalledWith(ACCOUNT_NUMBER);
     });
 
-    // starting a call: asked even with a saved choice
     const chosen = await chooseGroupCallJoinAs({account: makeAccount(managers), peerId: CHAT, hasCall: false});
 
     expect(chosen).toBe(CHANNEL);
@@ -133,7 +118,6 @@ describe('choosing who to join a video chat as', () => {
   });
 });
 
-// * a link's call (tdesktop's JoinWithConfirm): one question is always asked - who to be, or else whether to join
 describe('joining a video chat a link points at', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -142,7 +126,6 @@ describe('joining a video chat a link points at', () => {
   it('asks whether to join, naming the chat, when there is no one else to be', async() => {
     const managers = makeManagers({peerIds: [ME], defaultPeerId: ME});
     confirmationPopupMock.mockImplementation(() => {
-      // * the question is the joining account's: the tab went back to it first
       expect(showCallAccountMock).toHaveBeenCalledWith(ACCOUNT_NUMBER);
       return Promise.resolve();
     });
@@ -157,7 +140,6 @@ describe('joining a video chat a link points at', () => {
     expect(pickUserMock).not.toHaveBeenCalled();
   });
 
-  // * tdesktop CreateOrJoinConfirmation: the call's title, when it has one, rather than the chat's name
   it('names the call by its title, when it has one', async() => {
     const managers = makeManagers({peerIds: [ME], defaultPeerId: ME});
     confirmationPopupMock.mockResolvedValue(undefined);
@@ -169,7 +151,6 @@ describe('joining a video chat a link points at', () => {
       confirm: true,
       callTitle: 'Weekly sync'
     })).toBe(ME);
-    // * the title drawn as a chat's name is: its emoji, its own direction
     expect(wrapPeerTitleMock).toHaveBeenCalledWith({peerId: CHAT, accountNumber: ACCOUNT_NUMBER, fromName: 'Weekly sync'});
     expect(confirmationPopupMock.mock.calls[0][0].descriptionLangArgs).toEqual([TITLE]);
   });
@@ -187,7 +168,6 @@ describe('joining a video chat a link points at', () => {
     const managers = makeManagers({peerIds: [ME, CHANNEL], savedPeerId: CHANNEL, defaultPeerId: CHANNEL});
     confirmationPopupMock.mockRejectedValue(undefined);
 
-    // * joined again as the saved choice: no list to pick from, so the question is whether to join
     expect(await chooseGroupCallJoinAs({account: makeAccount(managers), peerId: CHAT, hasCall: true, confirm: true})).toBeUndefined();
     expect(confirmationPopupMock).toHaveBeenCalledTimes(1);
   });

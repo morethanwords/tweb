@@ -6,10 +6,6 @@
 
 import I18n from '@lib/langPack';
 
-/**
- * The currency of a country, for the currencies a wallet rate may come in: the browser can tell a language's
- * country but not its money
- */
 const REGION_CURRENCIES: {[region: string]: string} = Object.fromEntries([
   ...'AD AT BE CY DE EE ES FI FR GR HR IE IT LT LU LV MC ME MT NL PT SI SK SM VA XK'.split(' ').map((region) => [region, 'EUR']),
   ...('AE:AED AF:AFN AL:ALL AM:AMD AO:AOA AR:ARS AU:AUD AZ:AZN BA:BAM BD:BDT BG:BGN BH:BHD BN:BND BO:BOB BR:BRL ' +
@@ -21,12 +17,10 @@ const REGION_CURRENCIES: {[region: string]: string} = Object.fromEntries([
     'UZ:UZS VE:VES VN:VND YE:YER ZA:ZAR ZM:ZMW').split(' ').map((pair) => pair.split(':'))
 ]);
 
-/** a country's money, by its ISO code */
 function currencyOfRegion(region: string) {
   return region && REGION_CURRENCIES[region.trim().toUpperCase()];
 }
 
-/** a language's country — `en-GB` says it, `uk` means Ukraine — and that country's currency */
 function currencyOfLocale(tag: string) {
   try {
     const locale = new Intl.Locale(tag);
@@ -34,11 +28,6 @@ function currencyOfLocale(tag: string) {
   } catch(err) {}
 }
 
-/**
- * The currencies offered before the others: the chosen one, USD, EUR (iOS walletCurrencyListItems), then the money
- * of the phone number's country (Android CurrenciesController: phone_country_iso2) and of the app's and the
- * browser's languages
- */
 export function getWalletCurrencyHints(
   codes: string[],
   selected: string,
@@ -59,7 +48,6 @@ export function getWalletCurrencyHints(
   return first;
 }
 
-/** iOS's order: the hints, then the rest by code */
 export function sortWalletCurrencies(...args: Parameters<typeof getWalletCurrencyHints>) {
   const first = getWalletCurrencyHints(...args);
   return [...first, ...args[0].filter((code) => !first.includes(code)).sort()];

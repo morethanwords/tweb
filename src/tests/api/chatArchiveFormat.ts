@@ -1,9 +1,3 @@
-/**
- * Pure (network-free) half of the chat archiver driven by the `tg-chat-archive`
- * skill: parses the peer a user names, turns raw MTProto messages into the
- * archive's self-contained records and renders those records as the monthly
- * transcripts an agent reads later. The network half is chatArchive.test.ts.
- */
 
 import {mkdirSync, rmSync, writeFileSync} from 'fs';
 import {join} from 'path';
@@ -14,7 +8,6 @@ export type PeerSpec =
   | {kind: 'username', username: string}
   | {kind: 'user', id: string}
   | {kind: 'channel', id: string}
-  // a bare negative id: a basic group (Bot API style) or a channel (tweb URL style)
   | {kind: 'chatOrChannel', id: string};
 
 export type PeerRef = {key: string, name: string, username?: string};
@@ -24,11 +17,8 @@ export type PeerRef = {key: string, name: string, username?: string};
  * does not check again whether what the message asked for was done.
  */
 export type DoneMark = {
-  // when it was marked, ISO
   at: string,
-  // what was done about it, or where — short
   note?: string,
-  // the message's editTs when it was marked: an edit since then leaves the mark stale
   editTs?: number
 };
 
@@ -45,7 +35,6 @@ export type ArchivedMessage = {
   replyToPeer?: string,
   quote?: string,
   topicId?: number,
-  // set on the service messages that create or rename a forum topic
   topicTitle?: string,
   fwdFrom?: string,
   viaBot?: string,
@@ -62,9 +51,7 @@ export type ArchivedMessage = {
 };
 
 export type ArchiveContext = {
-  // peer key → display info, filled from the users/chats of every response
   peers: Map<string, PeerRef>,
-  // the chat being archived: sender of channel posts and of incoming private messages
   chat: PeerRef,
   self: PeerRef,
   // a rich message's blocks → text. The network half passes @lib/richMessage's flattener: this
@@ -76,11 +63,9 @@ export function parsePeerSpec(input: string): PeerSpec {
   let s = input.trim();
   if(/^(me|self|saved)$/i.test(s)) return {kind: 'self'};
 
-  // https://t.me/c/<channelId>/<msgId> — private channel post links
   const privateLink = s.match(/t\.me\/c\/(\d+)/i);
   if(privateLink) return {kind: 'channel', id: privateLink[1]};
 
-  // web.telegram.org/k/#-123 / #@name, t.me/name
   s = s.replace(/^https?:\/\//i, '').replace(/^web\.telegram\.org\/[a-z]\/#?/i, '').replace(/^#/, '');
   const tme = s.match(/^(?:t\.me|telegram\.me)\/([A-Za-z0-9_]+)/i);
   if(tme) return {kind: 'username', username: tme[1]};
@@ -106,7 +91,6 @@ export function userName(user: User.user) {
   return [user.first_name, user.last_name].filter(Boolean).join(' ') || user.username || 'Deleted Account';
 }
 
-/** Remember the display names every response carries. */
 export function savePeers(ctx: ArchiveContext, users: User[] = [], chats: Chat[] = []) {
   for(const user of users) {
     if(user._ !== 'user') continue;
@@ -126,7 +110,7 @@ function lookup(ctx: ArchiveContext, peer: Peer): PeerRef {
   return ctx.peers.get(key) || {key, name: key};
 }
 
-/** Entity offsets are UTF-16 code units, which is what JS strings index by. */
+// MTProto entity offsets count UTF-16 code units, the same units as JavaScript string indexes.
 export function renderText(text: string, entities: MessageEntity[] = []) {
   const links = entities
   .filter((entity): entity is MessageEntity.messageEntityTextUrl => entity._ === 'messageEntityTextUrl')
@@ -228,7 +212,6 @@ export function describeMedia(media: MessageMedia): string {
   }
 }
 
-/** messageActionChatJoinedByLink → "chat joined by link" */
 function humanize(name: string) {
   return name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
 }
@@ -292,7 +275,6 @@ function describeReactions(message: Message.message) {
 
 function sender(message: Message.message | Message.messageService, ctx: ArchiveContext): PeerRef {
   if(message.from_id) return lookup(ctx, message.from_id);
-  // no from_id: a channel post, or an incoming message in a private chat
   return message.pFlags.out ? ctx.self : ctx.chat;
 }
 
@@ -327,7 +309,6 @@ export function archiveMessage(message: Message, ctx: ArchiveContext): ArchivedM
     return out;
   }
 
-  // a rich message carries its text in blocks, not in `message`
   const rich = message.rich_message && ctx.flattenRichMessage?.(message.rich_message);
   if(rich?.text) out.text = renderText(rich.text, rich.entities);
   else if(message.message) out.text = renderText(message.message, message.entities);
@@ -363,12 +344,9 @@ export function archiveMessage(message: Message, ctx: ArchiveContext): ArchivedM
 }
 
 /**
- * A message read again (the sync re-reads the newest ones every run). The stored record stands
- * unless the message was edited since — the edit timestamp decides — so what was archived, and
- * any done mark on it, is not overwritten by a plain re-read; only the counters that move without
- * an edit (views, reactions, pinned) and the raw edit timestamp are taken from the fresh copy. An edited message takes the
- * fresh content and keeps its mark, which then reads as stale. So does a record stored empty that now
- * reads with content — an older archiver could not read that kind of message — but its mark stays fresh.
+ * A message read again: the stored record stands unless the message was edited since (the edit timestamp decides), so archived content and
+ * the done mark survive a re-read; only views, reactions, pinned and the raw edit timestamp come from the fresh copy. An edited message takes the
+ * fresh content and keeps its mark, which reads as stale; so does a record stored empty that now reads with content (its mark stays fresh).
  */
 export function mergeArchivedMessage(stored: ArchivedMessage, fresh: ArchivedMessage): ArchivedMessage {
   if(!stored) return fresh;
@@ -376,11 +354,9 @@ export function mergeArchivedMessage(stored: ArchivedMessage, fresh: ArchivedMes
   const hasContent = (message: ArchivedMessage) => !!(message.text || message.media || message.service);
   const keep = editTsOf(stored) === editTsOf(fresh) && (hasContent(stored) || !hasContent(fresh));
   const merged: ArchivedMessage = keep ?
-    // editTs too: a record archived before it existed learns its exact value
     {...stored, views: fresh.views, reactions: fresh.reactions, pinned: fresh.pinned, editTs: fresh.editTs} :
     {...fresh, done: stored.done};
 
-  // read again, so not gone from the server
   delete merged.deleted;
   for(const key of ['views', 'reactions', 'pinned', 'editTs', 'done'] as const) {
     if(merged[key] === undefined) delete merged[key];
@@ -397,7 +373,6 @@ export function editTsOf(message: ArchivedMessage) {
   return message.editTs ?? (message.editDate ? Date.parse(message.editDate) / 1000 : 0);
 }
 
-/** A done mark made before the message's latest edit: what it asks for may have changed. */
 export function isDoneStale(message: ArchivedMessage) {
   return !!message.done && (message.done.editTs ?? 0) !== editTsOf(message);
 }
@@ -425,7 +400,6 @@ export function collectTopics(messages: ArchivedMessage[], topics: Record<number
 export type TranscriptOptions = {
   title: string,
   timeZone?: string,
-  // forum topic id → title; when set, every line names its topic
   topics?: Record<number, string>
 };
 
@@ -453,8 +427,6 @@ export function renderLine(message: ArchivedMessage, time: string, topics?: Reco
   const head = [`#${message.id}`, time];
   if(topics) head.push(`[${topics[message.topicId ?? 1] ?? 'topic ' + (message.topicId ?? 1)}]`);
   if(message.deleted) head.push('✗deleted');
-  // ✔ dealt with; ✔? marked before its latest edit — check it again. The note goes on the
-  // header line, where a grep for the message lands
   if(message.done) {
     const note = message.done.note ? `(${message.done.note.replace(/\n/g, ' ')})` : '';
     head.push((isDoneStale(message) ? '✔?' : '✔') + note);
@@ -471,7 +443,6 @@ export function renderLine(message: ArchivedMessage, time: string, topics?: Reco
   if(message.fwdFrom) who += ` ↪ ${message.fwdFrom}`;
   if(message.editDate) who += ' ✎';
 
-  // a link preview repeats a URL the text already carries
   const media = message.media?.startsWith('[link preview') && message.text ? undefined : message.media;
   const body = [
     message.quote && `«${message.quote.replace(/\n/g, ' ')}»`,
@@ -486,7 +457,6 @@ export function renderLine(message: ArchivedMessage, time: string, topics?: Reco
   return `${head.join(' ')} ${who}: ${body}${reactions}`;
 }
 
-/** month ('2026-09') → markdown transcript of that month */
 export function renderTranscripts(messages: ArchivedMessage[], options: TranscriptOptions) {
   const timeZone = options.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const months = new Map<string, string[]>();
@@ -517,7 +487,6 @@ export function renderTranscripts(messages: ArchivedMessage[], options: Transcri
   return out;
 }
 
-/** Regenerates <chatDir>/transcript/ from the records — a sync and a mark both end with it. */
 export function writeTranscripts(chatDir: string, messages: ArchivedMessage[], options: TranscriptOptions) {
   const transcriptDir = join(chatDir, 'transcript');
   rmSync(transcriptDir, {recursive: true, force: true});

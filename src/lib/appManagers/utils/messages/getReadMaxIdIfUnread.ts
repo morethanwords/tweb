@@ -1,6 +1,6 @@
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 
-/** The unread-divider cursor, not the inbox cursor used to classify individual messages. */
+// Use this cursor to place the unread divider. Per-message unread checks use the inbox read cursor.
 export default function getReadMaxIdIfUnread({readMaxId, maxId, topMessageOut, mergedThread = false}: {
   readMaxId: number,
   maxId: number,

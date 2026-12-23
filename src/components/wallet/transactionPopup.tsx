@@ -4,14 +4,14 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import {createEffect, createMemo, createSignal, JSX, Match, on, onCleanup, onMount, Show, Switch} from 'solid-js';
+import {ComponentProps, createEffect, createMemo, createSignal, JSX, Match, on, onCleanup, onMount, Show, splitProps, Switch} from 'solid-js';
 import type {Message, MessageAction, WalletTransaction} from '@layer';
-import PopupElement, {createPopup} from '@components/popups/indexTsx';
+import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 import MediaHeader from '@components/mediaHeader';
 import Table, {TableButton, TablePeer, TableRow} from '@components/table';
 import {IconTsx} from '@components/iconTsx';
 import {ButtonMenuToggleTsx} from '@components/buttonMenuToggleTsx';
-import Scrollable from '@components/scrollable2';
+import Scrollable, {ScrollableContextValue} from '@components/scrollable2';
 import {Skeleton} from '@components/skeleton';
 import {walletNftKindText} from '@components/wallet/collectibles';
 import {
@@ -23,17 +23,26 @@ import {
 import {copyWalletAddress, isSelfTransfer, WalletTonAmount} from '@components/wallet/parts';
 import watchSendingTransfer from '@components/wallet/watchSendingTransfer';
 import WalletAddressGroups from '@components/wallet/addressGroups';
-import {encryptedCommentCoverLength, keepCommentFocus, showCommentDecryptError, wrapCommentCover} from '@components/wallet/transferComment';
+import WalletGem from '@components/wallet/gem';
+import {GEM_TURN} from '@components/wallet/chatCard/motion';
+import {encryptedCommentCoverLength, showCommentDecryptError, wrapCommentCover} from '@components/wallet/transferComment';
+import WalletCommentText, {
+  commentPressPoint,
+  CommentRevealFrom,
+  createCommentReveal,
+  WALLET_COMMENT_CELL_CLASS,
+  WalletCommentCover
+} from '@components/wallet/commentReveal';
+import {easeWalletHeight} from '@components/wallet/router';
 import {loadWalletFiatRate, readWalletCurrency} from '@components/wallet/fiat';
 import type {WalletPendingTransfer} from '@components/wallet/store';
-import {requestWalletFrame} from '@components/wallet/frameLoop';
+import {appFrame} from '@helpers/schedulers';
 import {showWalletGramInfoPopup, WALLET_GASLESS_DAILY_DEFAULT} from '@components/wallet/howItWorks';
 import {absNanos, formatFiat, formatGramsCut, walletProviderName} from '@components/wallet/format';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import apiManagerProxy from '@lib/apiManagerProxy';
-import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {formatTonAddress, parseTonAddress} from '@lib/wallet/tonAddress';
 import {SERVICE_PEER_ID} from '@appManagers/constants';
 import {formatFullSentTime} from '@helpers/date';
@@ -41,61 +50,46 @@ import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
+import useAnimationPlaying from '@hooks/useAnimationPlaying';
 import classNames from '@helpers/string/classNames';
 import pause from '@helpers/schedulers/pause';
+import noop from '@helpers/noop';
 import Animated from '@helpers/solid/animations';
-import {AnimationList} from '@helpers/solid/animationList';
-import {CROSS_FADE_KEYFRAMES} from '@helpers/dom/crossfadeContent';
 import updateScrollRegionFocusable from '@helpers/dom/scrollRegion';
-import {getTransition} from '@config/transitions';
 import Modes from '@config/modes';
 import liteMode from '@helpers/liteMode';
 import styles from '@components/wallet/transactionPopup.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {onAppWindowChange} from '@helpers/appWindow';
 
-/** a transfer a message names reaches the server's history a moment after the message: asked again a while */
+// A transfer message can arrive before the transaction is listed in the wallet's history.
 const LOOKUP_ATTEMPTS = 10;
 const LOOKUP_INTERVAL = 1000;
-/** the Gram animation as the wallet's other popups show it */
-const STICKER_SIZE = 100;
-/** iOS: the grey circle of a key update */
+const GEM_SIZE = 100;
+const GEM_WIDTH = GEM_SIZE * 78 / 118;
 const KEY_CIRCLE_SIZE = 90;
-/** iOS: an amount with at most three decimals, a fee with five, the fee's fiat value with four */
 const AMOUNT_DECIMALS = 3;
 const FEE_DECIMALS = 5;
 const FEE_FIAT_DECIMALS = 4;
-/** iOS: the comment fades in over its cover with a .35 s spring */
-const REVEAL_DURATION = 350;
 const MINUS = '−';
 
 type Status = 'pending' | 'failed';
 
-/** where Send of a transfer goes: the user, or the address (with the name it was found by) */
 export type WalletSendTarget = {userId?: UserId, address?: string, domain?: string};
 
-/** the transfer as it is now: a pending one settled or failed, a transaction that got its hash and its fee */
 export type WalletTransactionLive = {transaction?: WalletTransaction, pending?: WalletPendingTransfer};
 
 export type WalletTransactionPopupOptions = {
-  /** the transaction as served */
   transaction?: WalletTransaction,
-  /** a transfer this device sends, not served yet */
   pending?: WalletPendingTransfer,
-  /** what a chat's message says of its transfer: shown at once, and the served record looked up by its id */
   message?: Message.messageService,
-  /** the transfer as the wallet's history has it now: the popup follows it while open; nothing keeps what it showed */
   live?: () => WalletTransactionLive | undefined,
-  /** opens the comment of an encrypted transfer; nothing comes back when that went on elsewhere */
   decryptComment?: (transaction: WalletTransaction) => Promise<string | undefined>,
-  /** the comment opens as the popup does: the wallet was opened for it (iOS: decryptCommentOnOpen) */
+  prepareComment?: () => void,
   decryptCommentOnOpen?: boolean,
-  /** "Your first Grams!" over an incoming transfer once it shows, while the server suggests it (iOS) */
   suggestFirstGrams?: boolean,
-  /** the footer opens the wallet (a chat's transfer) instead of closing */
   openWallet?: () => void,
-  /** the Send button of a user or an address */
   sendTo?: (target: WalletSendTarget) => void,
-  /** the popup leads somewhere else (a chat): what is under it closes too */
   onLeave?: () => void
 };
 
@@ -130,13 +124,12 @@ function recordFromPending(pending: WalletPendingTransfer): TransferRecord {
 function recordFromMessage(message: Message.messageService): TransferRecord {
   const transfer = message.action as MessageAction.messageActionGramTransfer;
   const out = !!message.pFlags.out;
-  // * the service account's transfers name nobody
   const userId = message.peerId === SERVICE_PEER_ID ? undefined : (out ? message.peerId : message.fromId).toUserId();
   const nanos = absNanos(transfer.amount);
   return {
     transaction: {
       _: 'walletTransaction',
-      // * a comment this device typed into a transfer it still sends is the text itself, not its payload
+      // A local outgoing draft still holds plaintext even when its comment is destined to be encrypted.
       pFlags: {incoming: out ? undefined : true, comment_encrypted: transfer.pFlags.comment_encrypted && !message.pFlags.is_outgoing || undefined},
       id: transfer.transaction_id,
       amount: out ? '-' + nanos : nanos,
@@ -151,19 +144,13 @@ function recordFromMessage(message: Message.messageService): TransferRecord {
   };
 }
 
-/** Telegram's own accounts (Android UserObject.isService): nobody to open, nobody to send to */
 const SERVICE_USER_IDS = new Set<number>([+SERVICE_PEER_ID, 333000, 42777]);
 
-/**
- * Whom the popup names: a transfer through a service account reads as its address alone, as Android shows it — no
- * peer to open and no Send toward the account
- */
 function displayedPeer(peer: WalletTransaction['peer']): WalletTransaction['peer'] {
   if(peer._ !== 'walletTransactionPeerUser' || !SERVICE_USER_IDS.has(+peer.user_id)) return peer;
   return {_: 'walletTransactionPeerAddress', address: peer.address, domain: peer.domain};
 }
 
-/** the explorer's id of a transaction: its 32-byte hash in hex */
 function transactionHashHex(txHash: string) {
   if(/^[0-9a-f]{64}$/i.test(txHash)) return txHash.toLowerCase();
   try {
@@ -172,10 +159,6 @@ function transactionHashHex(txHash: string) {
   } catch(err) {}
 }
 
-/**
- * An address the way the chain gave it, user-friendly: a friendly one keeps its bounceable flag (a contract's EQ…
- * stays EQ…), a raw one reads non-bounceable, as wallets show it (iOS: transferAddress with preserveBounce)
- */
 function displayAddress(address: string) {
   const parts = parseTonAddress(address);
   if(!parts) return address;
@@ -183,7 +166,6 @@ function displayAddress(address: string) {
   return formatTonAddress({...parts, bounceable: !raw && parts.bounceable, testnet: false});
 }
 
-/** `12,345` and `.678`: the fraction is written smaller */
 function splitAmount(nanos: string) {
   const [whole, fraction] = formatGramsCut(nanos, AMOUNT_DECIMALS).split('.');
   return {whole, fraction: fraction ? '.' + fraction : ''};
@@ -212,10 +194,6 @@ function watchSendingEarly(message: Message.messageService) {
   };
 }
 
-/**
- * "Network fees", from the "?" of a transfer Telegram paid for: what such a fee is worth and how many transfers
- * a day are free (iOS)
- */
 function showGaslessInfo(feeFiat: string, daily: number) {
   import('@components/confirmationPopup').then(({default: confirmationPopup}) => confirmationPopup({
     titleLangKey: 'WalletNetworkFee',
@@ -225,10 +203,6 @@ function showGaslessInfo(feeFiat: string, daily: number) {
   })).catch(() => {});
 }
 
-/**
- * One transfer: what tdesktop's WalletTransactionBox tells of it — the amount and its comment over a table of who it
- * went to or came from, the fee and the date — drawn the way the app draws a Gram receipt, looking as iOS's does.
- */
 export default async function showWalletTransactionPopup(options: WalletTransactionPopupOptions) {
   const initial: TransferRecord = options.message ? recordFromMessage(options.message) :
     options.pending ? recordFromPending(options.pending) :
@@ -249,20 +223,21 @@ export default async function showWalletTransactionPopup(options: WalletTransact
 
   createPopup(() => {
     const [show, setShow] = createSignal(true);
-    // * a chat's transfer: the served record, or the message that replaced the one it was opened with
     const [served, setServed] = createSignal<TransferRecord>();
     const [fee, setFee] = createSignal<'known' | 'loading' | 'failed'>('known');
     const [fiatPerGram, setFiatPerGram] = createSignal(0);
     const currency = readWalletCurrency();
     const close = () => setShow(false);
-    let left = false;
-    onCleanup(() => left = true);
+    let left = false, letEngineGo: () => void;
+    const leave = () => {
+      left = true;
+      letEngineGo?.();
+    };
+    onCleanup(leave);
 
-    // * the history's copy changes only when the transfer does: the table is not rebuilt on every poll
     const live = createMemo(() => options.live?.(), undefined, {
       equals: (a, b) => a?.pending === b?.pending && a?.transaction === b?.transaction
     });
-    // * what the transfer is now; a transfer that left the history keeps what it showed last
     const record = createMemo<TransferRecord>((previous) => {
       const value = live();
       if(value?.pending) return recordFromPending(value.pending);
@@ -298,10 +273,8 @@ export default async function showWalletTransactionPopup(options: WalletTransact
 
     const message = options.message;
     if(message) {
-      // * a message's transfer has no fee until the served record comes
       if(initial.transaction.id) lookup(initial.transaction.id);
 
-      // * a transfer this device still sends: the served message takes the draft's place, or the draft fails
       if(sending) {
         onCleanup(sending.stop);
         sending.attach({
@@ -324,7 +297,6 @@ export default async function showWalletTransactionPopup(options: WalletTransact
       const peer = shownPeer();
       return 'address' in peer ? peer.address : undefined;
     };
-    // * a transfer to one's own address reads as incoming (iOS)
     const selfTransfer = createMemo(() => isSelfTransfer(transaction(), walletStatus?.state?.address));
     const incoming = () => !!transaction().pFlags.incoming || selfTransfer();
     const nanos = () => absNanos(transaction().amount);
@@ -353,14 +325,11 @@ export default async function showWalletTransactionPopup(options: WalletTransact
         return;
       }
 
-      // * the wallet opens straight on the amount over this popup, which goes once it is there; the send stays in
-      // * the wallet (iOS WalletTransactionScreen openSend)
       const {default: showWalletPopup} = await import('@components/wallet');
       await showWalletPopup({send: target.userId ? {userId: target.userId} : {to: target.address}, openChat: false});
       close();
     };
 
-    // * iOS: Send for whoever the transfer went to or came from, a user or an address, but not for a key update
     const sendTarget = (): WalletSendTarget => {
       const peer = shownPeer();
       if(keyChange()) return;
@@ -368,12 +337,19 @@ export default async function showWalletTransactionPopup(options: WalletTransact
       if(peer._ === 'walletTransactionPeerAddress') return {address: peer.address, domain: peer.domain};
     };
 
-    if(options.suggestFirstGrams && initial.transaction.pFlags.incoming && !nft && !initial.transaction.pFlags.key_change) {
-      // * iOS: over the transfer once it is on screen, unless it closed before the server answered
-      import('@components/wallet/firstGrams').then(({showWalletFirstGramsIfPending}) => {
+    const warmEngine = () => import('@lib/wallet/walletSession').then(({warmWalletEngine}) => {
+      if(!left) letEngineGo = warmWalletEngine();
+    }).catch(noop);
+
+    // * the gem plays as the app's other animations do (animationIntersector): not under a popup over this one
+    const [gemPlays, observeGemPlays] = useAnimationPlaying();
+
+    const suggestFirstGrams = options.suggestFirstGrams && initial.transaction.pFlags.incoming && !nft &&
+      !initial.transaction.pFlags.key_change ?
+      () => import('@components/wallet/firstGrams').then(({showWalletFirstGramsIfPending}) => {
         return !left && showWalletFirstGramsIfPending(() => !left && show());
-      });
-    }
+      }) :
+      undefined;
 
     const AddressValue = (props: {address: string}) => {
       const address = displayAddress(props.address);
@@ -405,7 +381,6 @@ export default async function showWalletTransactionPopup(options: WalletTransact
       return name || <AddressValue address={peer.address} />;
     };
 
-    // * how the transfer goes while it has not settled: after the fiat value, or alone
     const TransferStatus = (props: {alone?: boolean}) => (
       <span class={styles.status} role="status">
         <Animated type="cross-fade" mode="add-remove" noItemClass>
@@ -434,7 +409,6 @@ export default async function showWalletTransactionPopup(options: WalletTransact
       </span>
     );
 
-    // * an incoming transfer was paid for by whoever sent it; a transfer to oneself shows what it cost (iOS)
     const feeContent = (): JSX.Element => {
       if(incoming() && !selfTransfer()) return;
       if(fee() === 'loading') {
@@ -482,12 +456,10 @@ export default async function showWalletTransactionPopup(options: WalletTransact
         </>
       ) : value]);
 
-      // * the name the user's address was sent to by (Android)
       if(peer._ === 'walletTransactionPeerUser' && peer.domain) {
         rows.push(['WalletDomain', <span dir="ltr">{peer.domain}</span>]);
       }
 
-      // * a name says who; the address under it says where
       const address = peerAddress();
       if(address && peer._ !== 'walletTransactionPeerUnsupported' && (peer._ !== 'walletTransactionPeerAddress' || peer.domain)) {
         rows.push(['WalletAddress', <AddressValue address={address} />]);
@@ -512,8 +484,11 @@ export default async function showWalletTransactionPopup(options: WalletTransact
         closable
         old
         show={show()}
-        // * left as it starts to close: what was to go over it (Your first Grams) is not shown after
-        onClose={() => left = true}
+        onShow={() => {
+          warmEngine();
+          suggestFirstGrams?.();
+        }}
+        onClose={leave}
       >
         <PopupElement.Header floating>
           <PopupElement.CloseButton />
@@ -555,19 +530,29 @@ export default async function showWalletTransactionPopup(options: WalletTransact
                   <MediaHeader.Title>{i18n('WalletKeyUpdate')}</MediaHeader.Title>
                 </Match>
                 <Match when={true}>
-                  <MediaHeader.Sticker name="Gram" size={STICKER_SIZE} />
+                  <MediaHeader.Sticker
+                    size={GEM_SIZE}
+                    ref={(element) => observeGemPlays({observeElement: element, type: 'dots'})}
+                    element={() => (
+                      <WalletGem
+                        size={GEM_SIZE}
+                        widthPoints={GEM_WIDTH}
+                        visible={() => show() && gemPlays()}
+                        style={{rotationSpeed: GEM_TURN}}
+                        pointerByHost
+                      />
+                    )}
+                  />
                   <div
                     class={classNames(
                       styles.amount,
                       incoming() ? styles.incoming : styles.outgoing,
                       pending() && styles.pending,
-                      // * a transfer still processing shimmers (iOS); a decoration, so only with the motion
                       pending() && liteMode.isAvailable('motion') && 'shimmer'
                     )}
                     data-popup-title
                     aria-label={`${sign()}${amount().whole}${amount().fraction} GRAM`}
                   >
-                    {/* * the signed digits read left to right in either direction; the ticker reads after them */}
                     <span dir="ltr"><span class={styles.whole}>{sign()}{amount().whole}</span>{amount().fraction}</span>
                     <span class={styles.suffix}>GRAM</span>
                   </div>
@@ -577,7 +562,6 @@ export default async function showWalletTransactionPopup(options: WalletTransact
                   </MediaHeader.Subtitle>
                 </Match>
               </Switch>
-              {/* * a collectible or a key update has no fiat line for the status to follow: it gets a line of its own */}
               <Show when={(nft || keyChange()) && status()}>
                 <MediaHeader.Subtitle color="secondary">
                   <TransferStatus alone />
@@ -589,6 +573,7 @@ export default async function showWalletTransactionPopup(options: WalletTransact
                     comment={transaction().comment}
                     encrypted={!!transaction().pFlags.comment_encrypted}
                     decrypt={options.decryptComment && (() => options.decryptComment(transaction()))}
+                    prepare={options.prepareComment}
                     decryptOnOpen={options.decryptCommentOnOpen}
                     onElsewhere={close}
                   />
@@ -600,6 +585,7 @@ export default async function showWalletTransactionPopup(options: WalletTransact
               <div class={styles.gramInfo}>
                 <span
                   class={styles.gramInfoLink}
+                  data-text-link
                   role="button"
                   tabindex={Modes.a11y ? 0 : undefined}
                   onClick={showWalletGramInfoPopup}
@@ -621,102 +607,138 @@ export default async function showWalletTransactionPopup(options: WalletTransact
   });
 }
 
-/**
- * The comment, as the transfer's description: an encrypted one under a spoiler until a click opens it with the
- * wallet's key (tdesktop's EncryptedCommentLabel). The cover dims while that runs, the text fades in over it, and a
- * failure says why and leaves the cover for another try (iOS).
- */
 function TransferComment(props: {
   comment: string,
   encrypted: boolean,
   decrypt?: () => Promise<string | undefined>,
+  prepare?: () => void,
   decryptOnOpen?: boolean,
   onElsewhere: () => void
 }) {
-  const [plain, setPlain] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
+  const [easing, setEasing] = createSignal(false);
   let container: HTMLDivElement, disposed = false;
+  const reveal = createCommentReveal(() => container);
+  const show = (text: string, point: CommentRevealFrom) => {
+    reveal.cover()?.parentElement.getAnimations().forEach((animation) => animation.pause());
+    const from = container.offsetHeight;
+    reveal.open(text, point);
+    if(!liteMode.isAvailable('animations')) return;
+    const to = container.offsetHeight;
+    if(Math.abs(to - from) < 1) return;
+    setEasing(true);
+    const ease = easeWalletHeight(container, from, to);
+    // * the popup moved to another window (Document PiP) meanwhile: the timeline of the one it left may stop with it
+    const offWindow = onAppWindowChange(() => ease.cancel());
+    const done = () => {
+      offWindow();
+      if(!disposed) setEasing(false);
+    };
+    ease.finished.then(done, done);
+  };
   onCleanup(() => disposed = true);
-  // * another comment (a sent transfer's text became its served payload) is closed again
-  createEffect(on(() => props.comment, () => setPlain(undefined), {defer: true}));
+  // * the comment as it is, whatever else of the transfer changes (its served record came, its fee): read through this,
+  // * nothing is drawn again nor closed for that (`on` runs for every change of what it reads)
+  const comment = createMemo(() => props.comment);
+  createEffect(on(comment, reveal.reset, {defer: true}));
 
-  const open = async() => {
-    if(busy() || plain() !== undefined || !props.decrypt) return;
-    const comment = props.comment;
+  const open = async(event?: MouseEvent) => {
+    if(busy() || reveal.text() !== undefined || !props.decrypt) return;
+    const opened = comment();
+    const point = commentPressPoint(event, container);
     setBusy(true);
     try {
       const text = await props.decrypt();
-      if(disposed || comment !== props.comment) return;
+      if(disposed || opened !== comment()) return;
       if(text === undefined) {
         props.onElsewhere();
       } else {
-        setPlain(text);
-        keepCommentFocus(container);
+        show(text, point);
       }
     } catch(err) {
       if(disposed) return;
       const {isUserCancel} = await import('@components/wallet/send');
-      if(!isUserCancel(err)) showCommentDecryptError(err, open);
+      if(!isUserCancel(err)) showCommentDecryptError(err, () => open());
     } finally {
       if(!disposed) setBusy(false);
     }
   };
 
   if(props.decryptOnOpen && props.encrypted) {
-    onMount(open);
+    const popup = usePopupContext();
+    createEffect(on(popup.shown, (shown) => shown && open()));
   }
 
-  const text = () => props.encrypted ? plain() : props.comment.trim();
+  const text = () => props.encrypted ? reveal.text() : comment().trim();
 
   return (
-    <div ref={container} class={styles.comment} tabindex={Modes.a11y ? -1 : undefined}>
-      <AnimationList
-        animationOptions={{duration: REVEAL_DURATION, easing: getTransition('standard').easing}}
-        keyframes={CROSS_FADE_KEYFRAMES}
-        mode="replacement"
-      >
-        <Show
-          when={text() !== undefined}
-          fallback={(
-            <span
-              class={classNames(styles.cover, busy() && styles.coverBusy)}
-              role="button"
-              tabindex={Modes.a11y ? 0 : undefined}
-              aria-label={I18n.format('Wallet.Card.DecryptComment', true)}
-              aria-busy={busy() || undefined}
-              aria-disabled={busy() || undefined}
-              onClick={open}
-              onKeyDown={buttonKeyDown}
-            >
-              {wrapCommentCover('x'.repeat(encryptedCommentCoverLength(props.comment)))}
-            </span>
-          )}
+    <div
+      ref={container}
+      class={classNames(
+        WALLET_COMMENT_CELL_CLASS,
+        (easing() || reveal.blowing()) && styles.commentCut
+      )}
+      tabindex={Modes.a11y ? -1 : undefined}
+    >
+      <Show when={text() !== undefined}>
+        <CommentText
+          text={text()}
+          from={reveal.from()}
+          cover={reveal.cover}
+          onUncovered={reveal.uncover}
+          settled={() => !easing()}
+        />
+      </Show>
+      <Show when={props.encrypted && reveal.covered()}>
+        <WalletCommentCover
+          reveal={reveal}
+          class={classNames(styles.cover, (busy() || reveal.text() !== undefined) && styles.coverBusy)}
+          busy={busy()}
+          onPrepare={props.prepare}
+          onOpen={open}
         >
-          <CommentText text={text()} />
-        </Show>
-      </AnimationList>
+          {wrapCommentCover('x'.repeat(encryptedCommentCoverLength(comment())))}
+        </WalletCommentCover>
+      </Show>
     </div>
   );
 }
 
-/**
- * A comment's text, selectable: a long one scrolls in its own box, which a keyboard can reach with the a11y layer
- */
-function CommentText(props: {text: string}) {
-  let scrollable: HTMLDivElement;
-  onMount(() => {
-    if(!Modes.a11y) return;
-    // * read once, after the popup laid it out: only a box that scrolls takes a tab stop
-    requestWalletFrame(() => {
-      if(scrollable.scrollHeight > scrollable.clientHeight) {
-        updateScrollRegionFocusable(scrollable, I18n.format('Comment', true));
-      }
-    });
+function CommentText(props: Omit<ComponentProps<typeof WalletCommentText>, 'class'> & {
+  settled: () => boolean
+}) {
+  const [own, rest] = splitProps(props, ['settled']);
+  let scrollable: HTMLDivElement, context: ScrollableContextValue, checked = false;
+  createEffect(on(own.settled, (settled) => settled && context.onSizeChange(), {defer: true}));
+  let cancelCheck: () => void;
+  const check = () => {
+    cancelCheck = undefined;
+    if(checked || !own.settled()) return;
+    checked = true;
+    if(scrollable.scrollHeight > scrollable.clientHeight) {
+      updateScrollRegionFocusable(scrollable, I18n.format('Comment', true));
+    }
+  };
+  // * in a frame of the window the app is in, asked again of the one it goes to: the frame of a window it has left
+  // * (Document PiP closed) may never come
+  const scheduleCheck = () => {
+    cancelCheck?.();
+    cancelCheck = appFrame(check);
+  };
+  createEffect(() => {
+    if(Modes.a11y && own.settled()) scheduleCheck();
   });
+  onCleanup(() => cancelCheck?.());
 
   return (
-    <Scrollable ref={scrollable} class={styles.commentScroll} withBorders="manual" hideThumb>
-      <div class={styles.commentText} dir="auto">{wrapEmojiText(props.text)}</div>
+    <Scrollable
+      ref={scrollable}
+      contextRef={(value) => context = value}
+      class={styles.commentScroll}
+      withBorders="manual"
+      hideThumb
+    >
+      <WalletCommentText {...rest} class={styles.commentText} />
     </Scrollable>
   );
 }

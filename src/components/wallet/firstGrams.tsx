@@ -22,13 +22,8 @@ function controlIcon(icon: Icon, name: LangPackKey) {
   return span;
 }
 
-/**
- * "Your first Grams!" — what Grams are good for, shown once after the first incoming transfer (tdesktop:
- * WalletFirstGramsBox). Closing it in any way dismisses the suggestion that asked for it. Resolves once it closed.
- */
 export async function showWalletFirstGramsPopup(sticker?: Awaited<ReturnType<typeof loadWalletGemSticker>>) {
   sticker ??= await loadWalletGemSticker();
-  // * the value of one Gram in the wallet's currency, when the rates know it
   const rate = createGramRate();
 
   return new Promise<void>((resolve) => {
@@ -61,18 +56,12 @@ export async function showWalletFirstGramsPopup(sticker?: Awaited<ReturnType<typ
   });
 }
 
-/**
- * Shows "Your first Grams!" while the server still suggests it. Resolves with whether it was shown, after it
- * closed — whatever the caller opens next (the transfer a chat card was clicked for) comes after it, as in tdesktop.
- * `stillWanted` is asked once the server answered: what it was to go over may have closed meanwhile (iOS).
- */
 export async function showWalletFirstGramsIfPending(stillWanted?: () => boolean): Promise<boolean> {
   const pending = await rootScope.managers.appPromoManager.hasPendingSuggestion(WALLET_FIRST_GRAMS_SUGGESTION).catch(() => false);
   if(!pending) {
     return false;
   }
 
-  // * asked once everything it needs is in: what it goes over may close while the sticker loads too
   const sticker = await loadWalletGemSticker();
   if(stillWanted && !stillWanted()) {
     return false;

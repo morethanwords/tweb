@@ -23,6 +23,21 @@ type ScaffoledClass<Payload = void> = new (...args: ConstructorParameters<typeof
   init(payload: Payload, overrideTitle?: LangPackKey): Promise<void>;
 };
 
+export function renderSolidJSTab(TabComponent: Component, self: SliderSuperTab, container: HTMLElement) {
+  const promiseCollectorHelper = PromiseCollector.createHelper();
+  const dispose = render(() => (
+    <SolidJSHotReloadGuardProvider>
+      <PromiseCollector onCollect={promiseCollectorHelper.onCollect}>
+        <SuperTabProvider self={self}>
+          <TabComponent />
+        </SuperTabProvider>
+      </PromiseCollector>
+    </SolidJSHotReloadGuardProvider>
+  ), container);
+
+  return {dispose, ready: promiseCollectorHelper.await()};
+}
+
 export function scaffoldSolidJSTab<Payload = void>({
   title,
   getComponentModule,
@@ -43,21 +58,12 @@ export function scaffoldSolidJSTab<Payload = void>({
 
       const {default: Component} = await getComponentModule();
 
-      const promiseCollectorHelper = PromiseCollector.createHelper();
-
-      this.dispose = render(() => (
-        <SolidJSHotReloadGuardProvider>
-          <PromiseCollector onCollect={promiseCollectorHelper.onCollect}>
-            <SuperTabProvider self={this}>
-              <Component />
-            </SuperTabProvider>
-          </PromiseCollector>
-        </SolidJSHotReloadGuardProvider>
-      ), div);
+      const {dispose, ready} = renderSolidJSTab(Component, this, div);
+      this.dispose = dispose;
 
       this.scrollable.append(div);
 
-      await promiseCollectorHelper.await();
+      await ready;
     }
 
     protected onClose() {
@@ -89,12 +95,6 @@ type ScaffoledEventableClass<Payload = void, Events extends EventListenerListene
     init(payload: Payload, overrideTitle?: LangPackKey): Promise<void>;
   };
 
-/**
- * Same as {@link scaffoldSolidJSTab} but the tab instance is a
- * {@link SliderSuperTabEventable}, so the rendered Solid component can dispatch
- * through (and external openers can listen on) `tab.eventListener` — needed by
- * e.g. PrivacySection, which saves on the tab's `destroy` event.
- */
 export function scaffoldSolidJSTabEventable<Payload = void, Events extends EventListenerListeners = {}>({
   title,
   getComponentModule,
@@ -113,21 +113,12 @@ export function scaffoldSolidJSTabEventable<Payload = void, Events extends Event
 
       const {default: Component} = await getComponentModule();
 
-      const promiseCollectorHelper = PromiseCollector.createHelper();
-
-      this.dispose = render(() => (
-        <SolidJSHotReloadGuardProvider>
-          <PromiseCollector onCollect={promiseCollectorHelper.onCollect}>
-            <SuperTabProvider self={this}>
-              <Component />
-            </SuperTabProvider>
-          </PromiseCollector>
-        </SolidJSHotReloadGuardProvider>
-      ), div);
+      const {dispose, ready} = renderSolidJSTab(Component, this, div);
+      this.dispose = dispose;
 
       this.scrollable.append(div);
 
-      await promiseCollectorHelper.await();
+      await ready;
     }
 
     public onCloseAfterTimeout() {

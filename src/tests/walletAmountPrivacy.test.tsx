@@ -1,10 +1,3 @@
-/*
- * The amount screen's comment on its way to a Telegram user, who is paid at once: a check that hangs counts as one
- * that could not be made — private, the engine looks the key up itself. When that check answers «public» after all,
- * while the send is still on its way (the amount rolling back from fiat into Grams, the key being asked for), the
- * comment is not sent public: the screen says so, and the next press sends it. Nothing here talks to a server.
- */
-
 import {render} from 'solid-js/web';
 import {afterEach, beforeEach, describe, expect, it, Mock, vi} from 'vitest';
 
@@ -17,7 +10,6 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => true}}));
-vi.mock('@environment/webpSupport', () => ({default: false}));
 vi.mock('@lib/rootScope', () => ({default: {
   managers: {appPeersManager: {getPeerUsername: async() => 'friend'}},
   addEventListener: () => {},
@@ -35,7 +27,7 @@ vi.mock('@components/popups/indexTsx', () => {
   const PopupElement = (props: any) => <div>{props.children}</div>;
   PopupElement.Footer = (props: any) => <div>{props.children}</div>;
   PopupElement.FooterButton = (props: any) => <button data-testid="send" onClick={() => props.callback()} />;
-  return {default: PopupElement};
+  return {default: PopupElement, usePopupContext: () => ({})};
 });
 vi.mock('@components/wallet/parts', () => ({
   copyWalletAddress: () => {},
@@ -118,7 +110,6 @@ import {WalletContext, WalletContextValue} from '@components/wallet/context';
 import WalletAmountScreen from '@components/wallet/screens/amount';
 import {COMMENT_PRIVACY_TIMEOUT} from '@components/wallet/send';
 
-/** the drum the fiat amount rolls back into Grams on before it is sent */
 const SWAP_SETTLE = 540;
 
 let dispose: () => void;
@@ -130,7 +121,6 @@ beforeEach(() => {
     public observe() {}
     public disconnect() {}
   });
-  // * laid out: the screen opens on its first frame with a width
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(320);
   fake.check = new Promise<boolean>((resolve) => answer = resolve);
   fake.submit = vi.fn(async() => ({id: 'sent'}));
@@ -147,7 +137,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** the amount screen of a transfer to a Telegram user, with 10 Grams at 2 dollars a Gram */
 async function mount() {
   const container = document.createElement('div');
   document.body.append(container);
@@ -198,7 +187,6 @@ describe('a comment sent from the amount screen', () => {
     await vi.advanceTimersByTimeAsync(COMMENT_PRIVACY_TIMEOUT);
     expect(fake.submit).not.toHaveBeenCalled();
 
-    // * the amount rolls back into Grams first
     await vi.advanceTimersByTimeAsync(SWAP_SETTLE);
     expect(fake.submit).toHaveBeenCalledTimes(1);
     expect(fake.submit.mock.calls[0][1]).toMatchObject({comment: 'For the tickets', encryptComment: true, nanograms: '2500000000'});
@@ -216,7 +204,6 @@ describe('a comment sent from the amount screen', () => {
     await vi.advanceTimersByTimeAsync(SWAP_SETTLE);
     expect(fake.submit).not.toHaveBeenCalled();
 
-    // * the screen says it is public now: the next press sends it so
     screen.send();
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.submit).toHaveBeenCalledTimes(1);

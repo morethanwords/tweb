@@ -13,9 +13,6 @@ import {AppManager} from '@appManagers/manager';
 
 export type MyPhoto = Photo.photo;
 
-// TIMES = 2 DUE TO SIDEBAR AND CHAT
-// let TEST_FILE_REFERENCE = "5440692274120994569", TEST_FILE_REFERENCE_TIMES = 2;
-
 export class AppPhotosManager extends AppManager {
   private photos: {
     [id: string]: MyPhoto
@@ -24,18 +21,8 @@ export class AppPhotosManager extends AppManager {
   public savePhoto(photo: Photo, context?: ReferenceContext) {
     if(!photo || photo._ === 'photoEmpty') return;
 
-    /* if(photo.id === TEST_FILE_REFERENCE) {
-      console.warn('Testing FILE_REFERENCE_EXPIRED');
-      const bytes = [2, 67, 175, 43, 190, 0, 0, 20, 62, 95, 111, 33, 45, 99, 220, 116, 218, 11, 167, 127, 213, 18, 127, 32, 243, 202, 117, 80, 30];
-      //photo.file_reference = new Uint8Array(bytes);
-      photo.file_reference = bytes;
-      if(!--TEST_FILE_REFERENCE_TIMES) {
-        TEST_FILE_REFERENCE = '';
-      }
-    } */
-
     const oldPhoto = this.photos[photo.id];
-    if(photo.file_reference) { // * because we can have a new object w/o the file_reference while sending
+    if(photo.file_reference) {
       safeReplaceArrayInObject('file_reference', oldPhoto, photo);
       this.referencesStorage.saveContext(photo.file_reference, context);
     }
@@ -73,7 +60,6 @@ export class AppPhotosManager extends AppManager {
         return photo.id;
       });
 
-      // ! WARNING !
       if(maxId !== '0' && maxId) {
         const idx = photoIds.indexOf(maxId);
         if(idx !== -1) {
@@ -87,26 +73,6 @@ export class AppPhotosManager extends AppManager {
       };
     });
   }
-
-  /* public getPhotoURL(photo: MTPhoto | MTMyDocument, photoSize: MTPhotoSize) {
-    const downloadOptions = this.getPhotoDownloadOptions(photo, photoSize);
-
-    return {url: getFileURL('photo', downloadOptions), location: downloadOptions.location};
-  } */
-
-  /* public isDownloaded(media: any) {
-    const isPhoto = media._ === 'photo';
-    const photo = isPhoto ? this.getPhoto(media.id) : null;
-    let isDownloaded: boolean;
-    if(photo) {
-      isDownloaded = photo.downloaded > 0;
-    } else {
-      const cachedThumb = this.getDocumentCachedThumb(media.id);
-      isDownloaded = cachedThumb?.downloaded > 0;
-    }
-
-    return isDownloaded;
-  } */
 
   public getPhoto(photoId: any/* MyPhoto | string */): MyPhoto {
     return isObject(photoId) ? photoId as MyPhoto : this.photos[photoId as any as string];

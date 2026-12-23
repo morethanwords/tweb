@@ -1,4 +1,3 @@
-// Dev furniture over the app: in the corner of the chat list, out of the way of the bubbles it acts on.
 .panel {
   position: fixed;
   inset-inline-start: 1rem;
@@ -163,7 +162,6 @@
   font-size: .75rem;
 }
 
-// picking: a click on a bubble picks it
 .picking :global(.bubble) {
   cursor: crosshair;
 }

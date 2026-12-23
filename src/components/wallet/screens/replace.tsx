@@ -14,10 +14,6 @@ import {isUserCancel, withWalletPassword} from '@components/wallet/send';
 import {showWalletError, toastWalletAfterBack} from '@components/wallet/alerts';
 import styles from '@components/wallet/wallet.module.scss';
 
-/**
- * "How do you want to replace the old wallet?" — the desktop client's choice after Delete Wallet: a new wallet
- * the server makes, or one brought in by its phrase.
- */
 export default function WalletReplaceScreen() {
   const wallet = useWallet();
   const store = wallet.store;

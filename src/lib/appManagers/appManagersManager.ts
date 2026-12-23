@@ -2,17 +2,24 @@ import ServiceMessagePort from '@lib/serviceWorker/serviceMessagePort';
 import App from '@config/app';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import callbackify from '@helpers/callbackify';
+import callbackifyAll from '@helpers/callbackifyAll';
+import noop from '@helpers/noop';
+import findAndSplice from '@helpers/array/findAndSplice';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
 import lottieMessagePort from '@lib/lottie/lottieMessagePort';
 import {THREADED_WORKER_TYPES, ThreadedWorkerType} from '@lib/threadedWorkerTypes';
-import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
+import MTProtoMessagePort, {type MTProtoSingleManagerTaskPayload} from '@lib/mainWorker/mainMessagePort';
 import {AppStoragesManager} from '@appManagers/appStoragesManager';
-import createManagers from '@appManagers/createManagers';
+import {constructManagers, startManagers, type Managers} from '@appManagers/createManagers';
 import {ActiveAccountNumber} from '@lib/accounts/types';
-import AppStateManager from '@appManagers/appStateManager';
+import AppStateManager, {type ResetStoragesPromise} from '@appManagers/appStateManager';
 import rootScope from '@lib/rootScope';
 import AccountController from '@lib/accounts/accountController';
+import {ACCOUNT_NUMBERS} from '@lib/accounts/constants';
+import type {CommonState, State} from '@config/state';
+import {readSettingsWrittenSince, type SettingsChange} from '@lib/commonStateStorage';
+import {logger} from '@lib/logger';
 import pushSingleManager from '@appManagers/pushSingleManager';
 import Modes from '@config/modes';
 import SuperMessagePort from '@lib/superMessagePort';
@@ -20,24 +27,33 @@ import objectUrlRegistry from '@lib/mainWorker/objectUrlRegistry';
 import {makeObjectUrlOwner, parseObjectUrlOwner} from '@helpers/objectUrlUtils';
 import {releaseSharedObjectURLsWhere} from '@lib/mainWorker/sharedObjectUrlCache';
 
-type Managers = Awaited<ReturnType<typeof createManagers>>;
-
 // for testing cases without video streaming
 const CAN_USE_SERVICE_WORKER = !Modes.noServiceWorker;
 
-type ManagersByAccount = Record<ActiveAccountNumber, Managers>;
+type ManagersByAccount = Partial<Record<ActiveAccountNumber, Managers>>;
+type CallForAll = MTProtoSingleManagerTaskPayload;
 type StateManagersByAccount = Record<ActiveAccountNumber, AppStateManager>;
+type ResetStorages = Awaited<ResetStoragesPromise>;
 
 type ThreadedSharedWorker = {
   urls: string[],
-  attached: number,
+  members: Set<number>,
   promise: CancellablePromise<void>,
   superMessagePort?: SuperMessagePort<any, any, any>,
   threads: number
 };
 
 export class AppManagersManager {
-  private managersByAccount: Promise<ManagersByAccount> | ManagersByAccount;
+  private managersByAccount: ManagersByAccount = {};
+  private managersPromises: Partial<Record<ActiveAccountNumber, Promise<Managers>>> = {};
+  // Start the account shown by a tab first. Other signed-in accounts start afterward for unread counts and notifications.
+  private waitingAccounts: Set<ActiveAccountNumber> = new Set();
+  // calls made of every account's managers are replayed on the ones made later, a repeat replacing the one before
+  private callsForAll: CallForAll[] = [];
+  private sharedSettings: CancellablePromise<void> = deferredPromise();
+  private sharedSettingsTaken = false;
+  private storagesManagers: Partial<Record<ActiveAccountNumber, AppStoragesManager>> = {};
+  private log = logger('MANAGERS');
   public readonly stateManagersByAccount: StateManagersByAccount;
   private threadedSharedWorkers: {[type in ThreadedWorkerType]?: ThreadedSharedWorker};
 
@@ -61,7 +77,7 @@ export class AppManagersManager {
     ) {
       this.threadedSharedWorkers[type] = {
         urls: [],
-        attached: 0,
+        members: new Set(),
         promise: deferredPromise(),
         superMessagePort,
         threads
@@ -79,6 +95,9 @@ export class AppManagersManager {
       4: new AppStateManager(4)
     };
 
+    // stores are registered at worker start: a slot's managers may never be made, yet the passcode must encrypt and re-key its stores (AppStoragesManager)
+    ACCOUNT_NUMBERS.forEach((accountNumber) => this.getStoragesManager(accountNumber));
+
     const managersByAccountAsArray = Object.values(this.stateManagersByAccount)
 
     managersByAccountAsArray.forEach((stateManager) => {
@@ -95,40 +114,38 @@ export class AppManagersManager {
     const port = MTProtoMessagePort.getInstance<false>();
 
     port.addEventListener('manager', ({name, method, args, accountNumber}) => {
-      return callbackify(this.getManagersByAccount(), (managersByAccount) => {
-        if(accountNumber === undefined) {
-          const results: any[] = [];
-          for(const accountNumber in managersByAccount) {
-            const managers = managersByAccount[+accountNumber as any as ActiveAccountNumber];
-            const manager = managers[name as keyof Managers];
-            // @ts-ignore
-            results.push(manager[method](...args));
-          }
+      if(accountNumber === undefined) {
+        return this.callForAll({name, method, args});
+      }
 
-          return results.some((result) => result instanceof Promise) ? Promise.all(results) : results;
-        }
-
-        const managers = managersByAccount[accountNumber];
-        const manager = managers[name as keyof Managers];
-        // @ts-ignore
-        return manager[method](...args);
-      });
+      return this.withAccountManagers(accountNumber, (managers) => callManager(managers, {name, method, args}));
     });
 
-    port.addEventListener('threadedPort', (type, source, event) => {
+    port.addEventListener('threadedPort', ({type, member}, source, event) => {
       const threadedWorker = this.threadedSharedWorkers[type];
       const port = event.ports[0];
-      // A threaded worker can post its MessagePort before createProxyWorkerURLs
-      // has populated urls, so cap by the configured thread count instead.
-      if(threadedWorker.attached >= threadedWorker.threads) {
+      // one port per member; a threaded worker can post its MessagePort before createProxyWorkerURLs has populated urls, so cap by the thread count too
+      if(threadedWorker.members.has(member) || threadedWorker.members.size >= threadedWorker.threads) {
         port.close();
         return;
       }
 
-      ++threadedWorker.attached;
+      threadedWorker.members.add(member);
       threadedWorker.superMessagePort.attachPort(port);
       threadedWorker.promise?.resolve();
     });
+
+    let cryptoWorkersAskedFor = 0;
+    cryptoMessagePort.onBusy = () => {
+      const {members, threads} = this.threadedSharedWorkers.crypto;
+      const attached = members.size;
+      if(attached >= threads || cryptoWorkersAskedFor > attached) {
+        return;
+      }
+
+      cryptoWorkersAskedFor = attached + 1;
+      port.invokeVoid('growThreadedWorkers', {type: 'crypto', workers: cryptoWorkersAskedFor});
+    };
 
     port.addEventListener('createProxyWorkerURLs', ({originalUrl, blob, type}) => {
       const {urls, threads} = this.threadedSharedWorkers[type];
@@ -152,15 +169,12 @@ export class AppManagersManager {
     });
 
     rootScope.addEventListener('account_logged_in', async({accountNumber, userId}) => {
-      // * a new account goes to the first free slot, and Web A leaves gaps: the same one may be after it
-      const existing = (await AccountController.getAccounts()).find(([otherAccountNumber, accountData]) => {
-        return otherAccountNumber !== accountNumber && accountData.userId === userId;
-      });
+      // Web A can leave gaps in the slots, so a newly signed-in account may precede an existing slot for the same user.
+      const existing = await AccountController.findOtherSlotOf(accountNumber, userId);
       if(existing) {
         const [otherAccountNumber] = existing;
-        const managersByAccount = await this.getManagersByAccount();
-        // * the slots after the one signed out move down by one
-        managersByAccount[accountNumber].apiManager.logOut(
+        const managers = await this.getManagersForAccount(accountNumber);
+        managers.apiManager.logOut(
           (otherAccountNumber > accountNumber ? otherAccountNumber - 1 : otherAccountNumber) as ActiveAccountNumber
         );
       }
@@ -176,48 +190,138 @@ export class AppManagersManager {
     });
   }
 
-  private async createManagers() {
-    const promises = ([1, 2, 3, 4] as ActiveAccountNumber[]).map(async(accountNumber) => {
-      const stateManager = this.stateManagersByAccount[accountNumber]
-      const appStoragesManager = new AppStoragesManager(accountNumber, stateManager.resetStoragesPromise);
+  private async createManagers(accountNumber: ActiveAccountNumber) {
+    const stateManager = this.stateManagersByAccount[accountNumber];
+    const appStoragesManager = this.getStoragesManager(accountNumber);
+    const loaded = Promise.all([
+      appStoragesManager.loadStorages(),
+      this.sharedSettings,
+      // In Modes.noWorker the crypto worker is never spawned: nothing to wait for, the threadedPort handshake never resolves
+      Modes.noWorker ? Promise.resolve() : this.threadedSharedWorkers.crypto.promise
+    ]);
 
-      await Promise.all([
-        // new Promise(() => {}),
-        appStoragesManager.loadStorages(),
-        // In Modes.noWorker the crypto worker is never spawned — the registry
-        // is imported into the main realm and cryptoMessagePort short-circuits
-        // same-realm callers via invokeCryptoNew's early-out. There's nothing
-        // to wait for and the threadedPort handshake never resolves, so skip.
-        Modes.noWorker ? Promise.resolve() : this.threadedSharedWorkers.crypto.promise
-      ]);
+    const constructed = constructManagers(appStoragesManager, stateManager, accountNumber);
+    await loaded;
 
-      const managers = await createManagers(
-        appStoragesManager,
-        stateManager,
-        accountNumber,
-        stateManager.userId
-      );
+    const managers = await startManagers(constructed, stateManager.userId);
+    this.callsForAll.forEach((call) => callManager(managers, call));
+    this.managersByAccount[accountNumber] = managers;
+    delete this.managersPromises[accountNumber];
+    this.makeWaiting();
+    return managers;
+  }
 
-      return [
-        accountNumber,
-        managers
-      ] as const;
+  private getStoragesManager(accountNumber: ActiveAccountNumber) {
+    const {resetStoragesPromise} = this.stateManagersByAccount[accountNumber];
+    return this.storagesManagers[accountNumber] ??= new AppStoragesManager(accountNumber, resetStoragesPromise);
+  }
+
+  public getManagersForAccount(accountNumber: ActiveAccountNumber): Managers | Promise<Managers> {
+    this.waitingAccounts.delete(accountNumber);
+    return this.managersByAccount[accountNumber] ?? (this.managersPromises[accountNumber] ??= this.createManagers(accountNumber));
+  }
+
+  private isAccountWanted(accountNumber: ActiveAccountNumber) {
+    return !!(this.managersByAccount[accountNumber] || this.managersPromises[accountNumber]);
+  }
+
+  public wantAccount(accountNumber: ActiveAccountNumber) {
+    if(this.stateManagersByAccount[accountNumber] && !this.isAccountWanted(accountNumber)) {
+      this.getManagersForAccount(accountNumber);
+    }
+  }
+
+  /** One snapshot per slot: managers made later start as the user of the first tab's state; if someone signed in since, `apiManager.servesSlot` fails and tabs restart the worker. */
+  public setAccountState(accountNumber: ActiveAccountNumber, userId: UserId, reset: ResetStorages) {
+    const stateManager = this.stateManagersByAccount[accountNumber];
+    if(stateManager.resetStoragesPromise.isFulfilled) {
+      return;
+    }
+
+    stateManager.userId = userId;
+    stateManager.resetStoragesPromise.resolve(reset);
+    if(this.isAccountWanted(accountNumber)) {
+      return;
+    }
+
+    if(!userId) {
+      this.getStoragesManager(accountNumber).loadStorages().catch((err) => {
+        this.log.error('the storages of the slot could not be loaded', accountNumber, err);
+      });
+      return;
+    }
+
+    this.waitingAccounts.add(accountNumber);
+    if(!Object.keys(this.managersPromises).length) {
+      this.makeWaiting();
+    }
+  }
+
+  public setSharedSettings(common: CommonState, settingsChange: SettingsChange) {
+    if(this.sharedSettingsTaken) {
+      return;
+    }
+
+    this.sharedSettingsTaken = true;
+    const stateManager = this.stateManagersByAccount[1];
+    const promises = (Object.keys(common) as (keyof CommonState)[]).map((key) => {
+      return stateManager.pushToState(key as keyof State, common[key] as any, true, false, settingsChange);
     });
 
-    const accountNumberToManagersPairs = await Promise.all(promises);
-    this.managersByAccount = Object.fromEntries(accountNumberToManagersPairs) as ManagersByAccount;
+    // what other workers wrote of the settings since the tab read them is taken at once
+    if(settingsChange?.from) {
+      readSettingsWrittenSince(settingsChange.from.settings).then((written) => {
+        stateManager.takeSettingsWrittenElsewhere(written);
+      }, (err) => this.log.error('settings written since', err));
+    }
 
-    return this.managersByAccount;
+    Promise.all(promises).then(() => this.sharedSettings.resolve(), (err) => this.sharedSettings.reject(err));
   }
 
-  public getManagersByAccount() {
-    return this.managersByAccount ??= this.createManagers();
+  private makeWaiting() {
+    for(const accountNumber of [...this.waitingAccounts]) {
+      this.getManagersForAccount(accountNumber);
+    }
   }
 
-  // * For diagnostics only (see memoryStats): reading a report must never be what CREATES the
-  // * managers - getManagersByAccount() would do exactly that.
-  public get areManagersCreated() {
-    return !!this.managersByAccount;
+  private callForAll(call: CallForAll) {
+    findAndSplice(this.callsForAll, (c) => c.name === call.name && c.method === call.method);
+    this.callsForAll.push(call);
+
+    const results = this.getMadeAccounts().map((accountNumber) => {
+      const managers = this.managersByAccount[accountNumber];
+      return managers ? callManager(managers, call) : this.managersPromises[accountNumber].then(noop);
+    });
+
+    return callbackifyAll(results, (results) => results);
+  }
+
+  private getMadeAccounts() {
+    return ACCOUNT_NUMBERS.filter((accountNumber) => this.isAccountWanted(accountNumber));
+  }
+
+  public async getManagersByAccount(): Promise<ManagersByAccount> {
+    await Promise.all(Object.values(this.stateManagersByAccount).map((stateManager) => stateManager.resetStoragesPromise));
+    const accountNumbers = ACCOUNT_NUMBERS.filter((accountNumber) => {
+      return this.isAccountWanted(accountNumber) || this.stateManagersByAccount[accountNumber].userId;
+    });
+
+    const managers = await Promise.all(accountNumbers.map((accountNumber) => this.getManagersForAccount(accountNumber)));
+    return Object.fromEntries(accountNumbers.map((accountNumber, idx) => [accountNumber, managers[idx]]));
+  }
+
+  public withAccountManagers<T>(accountNumber: ActiveAccountNumber, callback: (managers: Managers) => T) {
+    return callbackify(this.getManagersForAccount(accountNumber), callback);
+  }
+
+  public getReadyManagersByAccount(): ManagersByAccount {
+    return {...this.managersByAccount};
+  }
+
+  public forEachMadeAccount(callback: (managers: Managers, accountNumber: ActiveAccountNumber) => void) {
+    this.getMadeAccounts().forEach((accountNumber) => {
+      this.withAccountManagers(accountNumber, (managers) => callback(managers, accountNumber));
+    });
   }
 
   public get isServiceWorkerOnline() {
@@ -229,70 +333,72 @@ export class AppManagersManager {
   }
 
   public getServiceMessagePort() {
-    return this._isServiceWorkerOnline ? this.serviceMessagePort : undefined;
+    return this._isServiceWorkerOnline && this._serviceMessagePort ? this.serviceMessagePort : undefined;
+  }
+
+  /** An attached port gets a download alone: a call for no port in particular would wait for good, one an update replaced fails as it goes (detachPort). */
+  public getServiceWorkerPort() {
+    return this._serviceMessagePort;
   }
 
   public onServiceWorkerPort(event: MessageEvent<any>) {
     if(this.serviceMessagePort) {
-      this.serviceMessagePort.detachPort(this._serviceMessagePort);
+      this._serviceMessagePort && this.serviceMessagePort.detachPort(this._serviceMessagePort);
       this._serviceMessagePort = undefined;
     } else {
       this.serviceMessagePort = new ServiceMessagePort();
       this.serviceMessagePort.addMultipleEventsListeners({
         requestFilePart: (payload) => {
-          return callbackify(appManagersManager.getManagersByAccount(), (managersByAccount) => {
-            const {docId, dcId, offset, limit, accountNumber} = payload;
-            return managersByAccount[accountNumber].appDocsManager.requestDocPart(docId, dcId, offset, limit);
-          });
+          const {docId, dcId, offset, limit, accountNumber} = payload;
+          return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appDocsManager.requestDocPart(docId, dcId, offset, limit));
         },
         cancelFilePartRequests: ({docId, accountNumber}) => {
-          return callbackify(appManagersManager.getManagersByAccount(), (managersByAccount) => {
-            return managersByAccount[accountNumber].appDocsManager.cancelDocPartsRequests(docId);
-          });
+          return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appDocsManager.cancelDocPartsRequests(docId));
         },
         requestRtmpState({call, accountNumber}) {
-          return callbackify(appManagersManager.getManagersByAccount(), (managersByAccount) => {
-            return managersByAccount[accountNumber].appGroupCallsManager.fetchRtmpState(call);
-          });
+          return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appGroupCallsManager.fetchRtmpState(call));
         },
         requestRtmpPart(payload) {
-          return callbackify(appManagersManager.getManagersByAccount(), (managersByAccount) => {
-            const {request, dcId, accountNumber} = payload;
-            return managersByAccount[accountNumber].appGroupCallsManager.fetchRtmpPart(request, dcId);
-          });
+          const {request, dcId, accountNumber} = payload;
+          return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appGroupCallsManager.fetchRtmpPart(request, dcId));
         },
         requestDoc(payload) {
-          return callbackify(appManagersManager.getManagersByAccount(), (managersByAccount) => {
-            const {docId, accountNumber} = payload;
-            return managersByAccount[accountNumber].appDocsManager.getDoc(docId);
-          });
+          const {docId, accountNumber} = payload;
+          return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appDocsManager.getDocById(docId));
         },
         downloadDoc(payload) {
-          return callbackify(appManagersManager.getManagersByAccount(), (managersByAccount) => {
-            const {docId, accountNumber} = payload;
-            const appDocsManager = managersByAccount[accountNumber].appDocsManager;
-            const doc = appDocsManager.getDoc(docId);
-            return appDocsManager.downloadDoc(doc);
-          });
+          const {docId, accountNumber} = payload;
+          return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appDocsManager.downloadHlsQualityFile(docId));
         },
         requestAltDocsByDoc(payload) {
-          return callbackify(appManagersManager.getManagersByAccount(), (managersByAccount) => {
-            const {docId, accountNumber} = payload;
-            const {appDocsManager} = managersByAccount[accountNumber];
-            return appDocsManager.getAltDocsByDocument(docId);
-          });
+          const {docId, accountNumber} = payload;
+          return appManagersManager.withAccountManagers(accountNumber, (managers) => managers.appDocsManager.getAltDocsByDocument(docId));
         },
         decryptPush(payload) {
           return pushSingleManager.decryptPush(payload.p, payload.keyIdBase64);
         }
       });
+
+      // the service worker let go of the port: nothing more is sent through it
+      this.serviceMessagePort.setOnPortDisconnect((port) => {
+        if(port === this._serviceMessagePort) {
+          this._serviceMessagePort = undefined;
+        }
+      });
     }
 
-    // * port can be undefined in the future
     if(this._serviceMessagePort = event.ports[0]) {
       this.serviceMessagePort.attachPort(this._serviceMessagePort);
+      // The lock lets the service worker detect this worker's exit and hand the stream port to another worker.
+      this.serviceMessagePort.holdLock(this._serviceMessagePort);
     }
   }
+}
+
+function callManager(managers: Managers, {name, method, args}: CallForAll) {
+  const manager = managers[name as keyof Managers];
+  // @ts-ignore
+  return manager[method](...args);
 }
 
 const appManagersManager = new AppManagersManager();

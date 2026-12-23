@@ -14,11 +14,6 @@ const isKept = (property: string) => KEPT.has(property) || property.startsWith('
 
 const TIMING: ReadonlySet<string> = new Set(['offset', 'easing', 'composite']);
 
-/**
- * What is left of keyframes with reduced animations: what fades, recolours or grows where it
- * stands, without what moves - or nothing when they only move. Every keyframe stays, so the
- * timing does too - one left with no property takes it from its neighbours, or the element
- */
 export default function reducedKeyframes(keyframes: Keyframe[]): Keyframe[] | undefined {
   let kept = false;
   const reduced = keyframes.map((keyframe) => {
@@ -36,7 +31,6 @@ export default function reducedKeyframes(keyframes: Keyframe[]): Keyframe[] | un
   return kept ? reduced : undefined;
 }
 
-/** The keyframes to play at an animation level: all of them, what is left without movement, or none */
 export function keyframesAtLevel(keyframes: Keyframe[], level: AnimationLevel = liteMode.getAnimationLevel()) {
   return level === 2 ? keyframes : (level ? reducedKeyframes(keyframes) : undefined);
 }

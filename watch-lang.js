@@ -9,10 +9,7 @@ const LANG_FILES = LANG_FILE_NAMES.map((name) => path.join(SRC_DIR, name));
 const EDIT_FILE_PATH = path.join(SRC_DIR, 'langPackLocalVersion.ts');
 const npmCmd = /^win/.test(process.platform) ? 'npm.cmd' : 'npm';
 
-// The version tells a client that its cached language pack is older than the local strings, so it
-// goes up only when lang.ts or langSign.ts really changed. Next to it the file keeps a hash of the
-// two: a dev server that starts with the same strings leaves the file alone, since rewriting it
-// reloads every page served from this checkout - previews, a test suite's server - for nothing.
+// The version moves only when the strings' hash changes: rewriting the file reloads every page served from this checkout.
 const HASH_PREFIX = '// lang.ts + langSign.ts: ';
 
 const readVersionFile = () => {
@@ -36,17 +33,14 @@ const getStringsHash = () => {
   return hash.digest('hex');
 };
 
-// the strings format-lang last failed on: skipped while they stay, tried again once other strings are
-// seen - even if the edit later goes back to them - or in a new process
 let failedHash;
 
-// Regenerates langPack.strings and bumps the version when the strings differ from the last bump.
-// The version is written only after format-lang succeeds. Returns true when it bumped, false when
-// the strings had not changed, and nothing when it failed.
+// Returns true when it bumped, false when the strings were unchanged, nothing when format-lang failed.
 const updateVersionIfChanged = () => {
   let hash;
   try {
     hash = getStringsHash();
+    // Clear the failed hash before the saved-version check so returning to the failed edit after a revert retries it.
     if(hash !== failedHash) {
       failedHash = undefined;
     }
@@ -60,9 +54,9 @@ const updateVersionIfChanged = () => {
       return;
     }
 
+    // Publish the version only after format-lang succeeds because clients use it to invalidate their cached language pack.
     execSync(`${npmCmd} run format-lang`);
-    // written whole, then renamed into place: the dev server reloads on this file and must never read
-    // it half-written
+    // written whole, then renamed: the dev server reloads on this file and must never read it half-written
     const tmpPath = EDIT_FILE_PATH + '.tmp';
     fs.writeFileSync(tmpPath, `const langPackLocalVersion = ${version + 1};export default langPackLocalVersion;
 ${HASH_PREFIX}${hash}
@@ -93,12 +87,9 @@ const startCheck = () => {
   }
 };
 
-// Vite evaluates vite.config.ts again, in the same process, on every dev-server restart. Each start
-// checks the strings again; the watcher is made once per process, or every restart would stack
-// another one.
+// Vite re-evaluates the config on every dev-server restart: the watcher is made once per process, or restarts would stack them.
 const WATCHING_KEY = Symbol.for('tweb.watchLangFile');
 
-// Main watching function using fs.watch
 const watchLangFile = () => {
   if(!checkFilesExist()) {
     return;
@@ -112,9 +103,7 @@ const watchLangFile = () => {
   console.log('🔍 Watching for changes in lang files...');
   console.log(`📁 Files: ${LANG_FILES.join(', ')}`);
 
-  // The folder rather than the files: an editor that saves by renaming a new file over the old one
-  // would leave a watcher on the file looking at a file that is gone. A small delay lets the write
-  // complete; extra events are cheap, the hash tells a real change.
+  // The folder, not the files: an editor that saves by renaming over the old file would leave a watcher on a file that is gone.
   const watcher = fs.watch(SRC_DIR, (eventType, filename) => {
     if(!filename || LANG_FILE_NAMES.includes(filename)) {
       setTimeout(updateVersionIfChanged, 100);
@@ -127,7 +116,6 @@ const watchLangFile = () => {
   console.log('✅ Watching started. Press Ctrl+C to stop.');
   globalThis[WATCHING_KEY] = true;
 
-  // Process termination handling
   const cleanup = () => {
     console.log('\n🛑 Stopping watch...');
     watcher.close();
@@ -138,7 +126,6 @@ const watchLangFile = () => {
   process.on('SIGTERM', cleanup);
 };
 
-// Alternative function with interval (for cases when fs.watch doesn't work)
 const watchLangFileWithInterval = () => {
   if(!checkFilesExist()) {
     return;
@@ -152,7 +139,6 @@ const watchLangFileWithInterval = () => {
 
   console.log('✅ Watching started. Press Ctrl+C to stop.');
 
-  // Process termination handling
   const cleanup = () => {
     console.log('\n🛑 Stopping watch...');
     clearInterval(interval);
@@ -163,9 +149,7 @@ const watchLangFileWithInterval = () => {
   process.on('SIGTERM', cleanup);
 };
 
-// Start watching
 if(require.main === module) {
-  // Try to use fs.watch, if it doesn't work - switch to interval mode
   try {
     watchLangFile();
   } catch(error) {

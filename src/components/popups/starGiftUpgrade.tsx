@@ -21,7 +21,6 @@ import rootScope from '@lib/rootScope';
 import {createPopup} from '@components/popups/indexTsx';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
-import tsNow from '@helpers/tsNow';
 import {wrapLeftDuration} from '@components/wrappers/wrapDuration';
 import {AnimatedCounter} from '@components/animatedCounter';
 import {createStarGiftUpgradePricePopup} from '@components/popups/starGiftUpgradePrice';
@@ -30,6 +29,7 @@ import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {createCurrentTime} from '@helpers/solid/createCurrentTime';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import toastError from '@components/toastError';
+import {getServerTime} from '@stores/serverTime';
 
 export default async function createStarGiftUpgradePopup(props: {
   gift: MyStarGift,
@@ -63,8 +63,6 @@ export default async function createStarGiftUpgradePopup(props: {
   };
   randomize();
 
-  // * a payment form the server would not give (a gift its recipient has already turned into Stars keeps its upgrade
-  // * link) is said, and the button is free again - it waited for good
   const onPaymentFormError = (err: ApiError) => {
     toastError(err, 'star gift upgrade form error');
     return false;
@@ -120,7 +118,7 @@ export default async function createStarGiftUpgradePopup(props: {
   }
 
   const now = createCurrentTime({
-    fn: () => tsNow(true),
+    fn: getServerTime,
     updateInterval: 1000
   })
   const [nextPrices, setNextPrices] = createSignal(preview.next_prices)
@@ -281,6 +279,7 @@ export default async function createStarGiftUpgradePopup(props: {
           {hasFuturePrices() && !canPrepay && (
             <div
               class="popup-star-gift-upgrade-price-decrease-link"
+              data-text-link
               onClick={() => createStarGiftUpgradePricePopup({preview})}
             >
               <I18nTsx key="StarGiftPriceDecreaseLink" />

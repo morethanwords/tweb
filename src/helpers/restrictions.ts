@@ -28,8 +28,6 @@ export function makeIgnoredRestrictionReasons(
   return ignored;
 }
 
-// * the page's, for the account it shows (`@stores/contentSettings` keeps it); the worker serves every account
-// * at once and passes each one's own
 let pageIgnored: IgnoredRestrictionReasons = new Set();
 
 export function setIgnoredRestrictionReasons(ignored: IgnoredRestrictionReasons) {
@@ -37,7 +35,6 @@ export function setIgnoredRestrictionReasons(ignored: IgnoredRestrictionReasons)
 }
 
 export function getRestrictionReason(reasons: RestrictionReason[], ignored = pageIgnored) {
-  // return reasons[0];
   return reasons.find((reason) => platforms.has(reason.platform) && !ignored.has(reason.reason));
 }
 

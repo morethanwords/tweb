@@ -2,17 +2,19 @@
 
 $inactive-opacity: .4;
 
-// * what a mover is moved by where the browser has registered properties (moverTransform.ts): its
-// * transitions then run on the main thread together with the clip, corners and size it opens and
-// * closes with, instead of on the compositor ahead of them
+@property --media-viewer-fade-top {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+// A registered property keeps the transform on the main thread in sync with the clip, corners and size.
 @property --media-viewer-mover-transform {
   syntax: '<transform-list>';
   inherits: false;
   initial-value: translateZ(0) scale3d(1, 1, 1);
 }
 
-// * how a mover opens, closes and moves aside, by whichever property moves it
-// * (reduced animations: it only fades, opening and closing where the media stands)
 @mixin mover-transitions($moved) {
   &.active,
   &.active.opening {
@@ -24,8 +26,7 @@ $inactive-opacity: .4;
   }
 }
 
-// * the album strip hidden with the caption: its thumbs stop taking presses, and with the keyboard
-// * layer leave the tab order (albumThumbs.module.scss reads these). Harmless on what hides with it
+// albumThumbs.module.scss reads these: hidden with the caption, the thumbs take no presses and leave the tab order
 @mixin album-thumbs-hidden {
   --media-viewer-album-thumbs-events: none;
   --media-viewer-album-thumbs-visibility: hidden;
@@ -38,7 +39,6 @@ $inactive-opacity: .4;
   right: 0;
   bottom: 0;
   background: rgba(0, 0, 0, .88);
-  /* color: var(--secondary-text-color); */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -127,11 +127,6 @@ $inactive-opacity: .4;
     box-sizing: border-box;
   }
 
-  /* &-stub {
-    flex: 1;
-    min-height: 50px;
-  } */
-
   &-container {
     align-self: center;
     position: relative;
@@ -141,10 +136,6 @@ $inactive-opacity: .4;
     flex: 1 1 auto;
     display: flex;
     align-items: center;
-
-    /* &.with-caption {
-      padding: 4rem 0;
-    } */
   }
 
   &-media {
@@ -156,19 +147,14 @@ $inactive-opacity: .4;
     position: absolute;
     text-align: center;
     color: #fff;
-    //color: var(--secondary-text-color);
     word-break: break-word;
     overflow: hidden;
     text-overflow: ellipsis;
     z-index: 4;
-    // bottom: .75rem;
-    // * above the album strip when there is one
     bottom: var(--media-viewer-album-height, 0px);
     left: 0;
     right: 0;
     padding: .5rem .5rem 0;
-    // background-color: rgba(0, 0, 0, .6);
-    // border-radius: 8px;
     opacity: 0;
     line-height: var(--line-height);
     white-space: pre-wrap;
@@ -179,7 +165,6 @@ $inactive-opacity: .4;
 
     .scrollable {
       padding: .5rem .875rem;
-      // max-height: 10rem;
       max-height: 6rem;
       max-width: 50rem;
       height: 6rem;
@@ -202,7 +187,6 @@ $inactive-opacity: .4;
     }
 
     @include respond-to(handhelds) {
-      // border-radius: 0;
       width: 100%;
       transform: translateZ(0);
       text-align: unset;
@@ -256,8 +240,6 @@ $inactive-opacity: .4;
     }
   }
 
-  // * the album's thumbnails (albumThumbs.tsx), under the caption; on handhelds they float over the media
-  // * with the rest of the chrome, above a video's controls
   &-album-thumbs {
     position: absolute;
     left: 0;
@@ -326,7 +308,6 @@ $inactive-opacity: .4;
     transition: var(--open-duration) opacity;
     z-index: 5;
     margin-top: calc(var(--offset-top) / -2);
-    /* box-shadow: 0 1px 2px 0 rgba(16, 35, 47, 0.07); */
 
     @include respond-to(not-handhelds) {
       font-size: 3rem;
@@ -345,44 +326,25 @@ $inactive-opacity: .4;
 
   &-mover/* , &-canvas */ {
     position: fixed!important;
-    // z-index: 4;
-    //transition: .5s all;
     display: flex;
     justify-content: center;
-    align-items: center; // mb net
+    align-items: center;
     min-height: auto!important;
     left: 0;
     top: 0;
     transform-origin: top left;
-    //transform-origin: bottom right;
     overflow: hidden;
     transform: translateZ(0) scale3d(1, 1, 1);
-    // Pre-promote the mover to its own compositor layer. Without this hint the
-    // first open per page session is visibly janky in browsers that lazily
-    // promote layers (notably Safari and Firefox): the very first transform
-    // animation on a fresh mover instance triggers layer creation mid-flight,
-    // dropping a few frames at the start. translateZ above is the older hack
-    // for the same goal but is no longer reliable everywhere.
+    // pre-promote the mover to its own layer: browsers that promote lazily (Safari, Firefox) drop frames at the start of the first open; translateZ is no longer reliable
     will-change: transform;
     backface-visibility: hidden;
     border-radius: 0;
-
-    // эти значения должны быть такими же, как при установке maxWidth и maxHeight в openMedia!
-    //max-width: 100%;
-    //max-width: calc(1vw - 16px);
-    //max-height: 100%;
-    //max-height: calc((var(--vh, 1vh) * 100) - 100px);
 
     // эти значения должны быть такими же, как при установке maxWidth и maxHeight в openMedia!
     .ckin__player {
       position: absolute;
       inset: 0;
     }
-
-    // > svg {
-    //   width: 100%;
-    //   height: 100%;
-    // }
 
     img,
     video,
@@ -392,17 +354,10 @@ $inactive-opacity: .4;
       max-width: 100%;
       max-height: 100%;
       object-fit: cover;
-      //object-fit: contain;
       opacity: 1;
       transition: opacity var(--transition-standard-in);
 
-      /* border-radius: inherit;
-      transition: var(--open-duration) border-radius; */
-
-      //&.thumbnail {
         position: absolute;
-        //z-index: -1;
-      //}
     }
 
     img,
@@ -421,14 +376,6 @@ $inactive-opacity: .4;
       transition: opacity var(--transition-standard-out);
     }
 
-    // !SAFARI
-    // svg {
-    //   img,
-    //   video {
-    //     position: unset;
-    //   }
-    // }
-
     @include mover-transitions(transform);
 
     &.is-transform-synced {
@@ -436,27 +383,12 @@ $inactive-opacity: .4;
       @include mover-transitions(--media-viewer-mover-transform);
     }
 
-    /* &.center {
-      transition: none !important;
-    } */
-
     &.center {
-      // Position (left/top/transform/max-width/max-height, and width/height on
-      // handhelds) is applied inline by AppMediaViewerBase.applyCenterStyles —
-      // single source of truth in JS. This class only carries visual rules.
-      //
-      // Static fully-open state has no clip-path or border-radius. Letting overflow
-      // be visible here keeps narrow portrait videos from chopping off the right edge
-      // of the player controls (fullscreen button) when the mover is sized to the
-      // video and controls overflow horizontally.
-      // During open/close the .center class is removed and overflow returns to
-      // hidden, so the rounded close target stays clipped as before.
+      // position is applied inline by applyCenterStyles; this class carries visual rules only. Fully open needs overflow visible, or
+      // narrow portrait videos chop off the player controls' right edge; during open/close .center is removed and overflow is hidden again
       overflow: visible;
 
       @include respond-to(handhelds) {
-        // Mobile player (live or regular video) fills the viewport down to the
-        // bottom edge, so anchor the controls to the player's bottom — the very
-        // bottom of the screen — and hide their default gradient scrim.
         .ckin__player:not(.ckin__fullscreen) {
           .default__controls {
             background-color: var(--mv-panel-background-handhelds);
@@ -469,29 +401,15 @@ $inactive-opacity: .4;
         }
       }
 
-      /* @include respond-to(handhelds) {
-        &.moving {
-          .ckin__player {
-            .default__controls, .default__gradient-bottom {
-              display: none;
-            }
-          }
-        }
-      } */
-
       img:not(.thumbnail),
       video,
       .canvas-thumbnail {
-        /* height: auto;
-        width: auto; */
         object-fit: contain;
-        //max-height: calc(100% - 100px);
       }
 
       img.thumbnail {
         width: auto;
         object-fit: contain;
-        //height: auto;
       }
     }
   }
@@ -543,9 +461,6 @@ $inactive-opacity: .4;
 
       @include animation-level-transition(opacity var(--open-duration) ease-in-out, transform var(--open-duration) ease-in-out, $important: true);
 
-      // Touch has no hover to reveal the chrome, so show it at full opacity (it
-      // floats over the media now); the gradient scrim above carries legibility.
-      // (The ⋮ menu's gray→white is handled with the other menu toggles below.)
       .btn-icon,
       .media-viewer-author {
         opacity: 1;
@@ -553,12 +468,10 @@ $inactive-opacity: .4;
     }
   }
 
-  // возможно тут это вообще не нужно
   &-aspecter {
     width: 100%;
     height: 100%;
     transform: scale3d(1, 1, 1);
-    //overflow: hidden; // WARNING
     position: absolute;
     border-radius: 0;
 
@@ -571,7 +484,6 @@ $inactive-opacity: .4;
     @include animation-level(2) {
       transition: width var(--open-duration), height var(--open-duration), transform var(--open-duration), border-radius var(--open-duration);
     }
-    //transition: var(--open-duration) all;
   }
 
   &-avatar-video {
@@ -617,14 +529,10 @@ $inactive-opacity: .4;
 
       .media-viewer-caption {
         visibility: visible;
-        // transition-delay: 0s, 0s, var(--open-duration), 0s;
       }
     }
 
     @include respond-to(handhelds) {
-      // Menu toggles (topbar ⋮, player speed & quality) default to an inactive
-      // gray that only goes white on hover/open. Touch has no hover, so keep them
-      // white to match the other white chrome (close button, play, fullscreen…).
       .btn-menu-toggle:not(.playback-rate) {
         color: #fff;
         opacity: 1;
@@ -643,10 +551,6 @@ $inactive-opacity: .4;
         }
       }
 
-      // The caption & topbar are chrome too: hide them together with the player
-      // controls when they auto-hide (video, has-video + lost has-video-controls),
-      // or on a tap toggle for media that has no player controls (photo/GIF →
-      // chrome-hidden, set in onClick).
       &.has-video:not(.has-video-controls),
       &.chrome-hidden {
         .media-viewer-caption,
@@ -661,7 +565,6 @@ $inactive-opacity: .4;
           transform: translateY(-100%);
           pointer-events: none;
 
-          // reduced: it fades out where it stands
           @include animation-level-below(2) {
             transform: none;
           }
@@ -698,7 +601,6 @@ $inactive-opacity: .4;
     position: absolute;
     inset: 0;
     z-index: 4;
-    // transform: matrix(1, 0, 0, 1, 0, 0);
     transform: translate3d(1, 1, 0) scale(1);
     will-change: transform;
     transform-origin: 0 0;
@@ -714,33 +616,15 @@ $inactive-opacity: .4;
     will-change: clip-path;
 
     @include animation-level(2) {
-      transition: clip-path var(--open-duration);
+      transition: clip-path var(--open-duration), --media-viewer-fade-top var(--open-duration);
     }
 
-    // No overflow:hidden — the mover slides freely outside the wrapper bounds during
-    // prev/next navigation.
+    &.is-faded {
+      mask-image: ground-fade-mask(var(--media-viewer-fade-top), var(--media-viewer-fade-size));
+    }
+
+    // no overflow:hidden: the mover slides freely outside the wrapper during prev/next navigation
   }
-
-  // &-whole {
-  //   &:after {
-  //     content: " ";
-  //     position: absolute;
-  //     top: 0;
-  //     bottom: 0;
-  //     left: 50%;
-  //     background-color: green;
-  //     z-index: 500;
-  //     width: 1px;
-  //   }
-  // }
-
-  /* &-switchers {
-    position: relative;
-    width: $large-screen;
-    max-width: 100%;
-    height: 100%;
-    margin: 0 auto;
-  } */
 }
 
 .zoom-container {
@@ -817,14 +701,11 @@ $inactive-opacity: .4;
   position: fixed!important;
   background-color: rgba(0, 0, 0, .2);
   z-index: 4;
-  //display: none;
   opacity: 0;
   visibility: hidden;
   transition: opacity var(--open-duration) 0s, visibility 0s var(--open-duration);
 }
 
-// "X of Y" (or the avatar viewer's "Public Photo") before the date, separated by
-// a large dot — "2 of 5 • 1 Jan 2024" / "Public Photo • 1 Jan 2024" (setDateExtra).
 .media-viewer-date-dot::before {
   content: '•';
   margin: 0 .375rem;
@@ -870,12 +751,7 @@ $inactive-opacity: .4;
     padding: .5rem;
   }
 
-  // The loading thumb (1:1 streamer avatar on first open, blurred 16:9 stream
-  // snapshot on reopen) must end up PIXEL-IDENTICAL in size to the video that
-  // replaces it, so there's no resize jump when the first frame arrives. The
-  // video aspect-fits the stream's rectangle (MediaSize 1080×608 in openMedia),
-  // so the thumb covers that same rectangle — see the handhelds override below
-  // for the mobile case where the rectangle is smaller than the mover.
+  // the loading thumb must end up pixel-identical in size to the video replacing it (the stream's 1080×608 aspect-fit, MediaSize in openMedia)
   .thumbnail-avatar {
     width: 100%;
     height: 100%;
@@ -895,14 +771,8 @@ $inactive-opacity: .4;
     pointer-events: none;
   }
 
-  // On handhelds the mover fills the whole viewport (so the player controls
-  // reach the screen edge), but the stream is a 1080×608 rectangle that
-  // aspect-fits to a centered horizontal strip — exactly where the <video>
-  // lands via object-fit: contain. Pin the thumb to that SAME strip
-  // (aspect-ratio + width: 100% sizes it identically; max-height guards
-  // landscape) and cover-fill it, so a square avatar or an off-ratio snapshot
-  // occupies the video's rectangle rather than the tall viewport. Keep
-  // 1080/608 in sync with the MediaSize in AppMediaViewerBase.openMedia.
+  // on handhelds the mover fills the viewport but the stream is a centered 1080×608 strip: pin the thumb to that same strip and
+  // cover-fill it. Keep 1080/608 in sync with the MediaSize in AppMediaViewerBase.openMedia
   @include respond-to(handhelds) {
     .media-viewer-mover.center {
       .canvas-thumbnail,
@@ -921,11 +791,7 @@ $inactive-opacity: .4;
         object-fit: cover;
       }
 
-      // The buffering preloader (the "running" shimmer + bezel + blur scrim) is
-      // position: absolute / inset: 0, so by default it spans the whole
-      // viewport-sized player. Confine it to the same 16:9 stream strip as the
-      // thumb/video, so the running animation sits over the stream rectangle
-      // rather than the black bars around it.
+      // confine the preloader to the 16:9 stream strip, not the black bars around it
       .preloader-template {
         inset: auto;
         top: 50%;
@@ -991,7 +857,6 @@ $inactive-opacity: .4;
     position: absolute;
     left: 50%;
     top: 16px;
-    // top: 54px;
     transform: translateX(-50%);
 
     padding: 0px 11px;
@@ -1014,7 +879,6 @@ $inactive-opacity: .4;
     font-weight: 600;
     line-height: 12px;
     padding-left: 1px;
-    // letter-spacing: -0.67px;
   }
   &__speed-arrows {
     display: flex;
@@ -1145,7 +1009,6 @@ $inactive-opacity: .4;
 
     pointer-events: none; // prevent :active being set on thumb
 
-    // For hover
     &::after {
       content: '';
       position: absolute;
@@ -1194,10 +1057,8 @@ $inactive-opacity: .4;
   }
 
   &__current-time {
-    // 
   }
   &__current-segment {
-    // 
   }
 }
 
@@ -1205,8 +1066,6 @@ $inactive-opacity: .4;
   rect {
     height: 3px;
     y: 1px;
-
-    // transition: height 0.075s, y 0.075s;
 
     &[data-active="true"] {
       height: 5px;

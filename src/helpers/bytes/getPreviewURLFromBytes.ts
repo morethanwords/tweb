@@ -1,4 +1,3 @@
-import {IS_SAFARI} from '@environment/userAgent';
 import bytesFromHex from '@helpers/bytes/bytesFromHex';
 import bytesToDataURL from '@helpers/bytes/bytesToDataURL';
 import convertToUint8Array from '@helpers/bytes/convertToUint8Array';
@@ -14,26 +13,10 @@ export function getPreviewBytesFromURL(url: string) {
   const jpegBytes = [...atob(sliced)].map((char) => char.charCodeAt(0));
 
   return new Uint8Array(jpegBytes);
-  // console.log('getPreviewBytesFromURL', bytesToHex(jpegBytes));
-
-  // const n = JPEG_HEADER_HEX.slice(-10);
-  // const one = jpegBytes[164];
-  // const two = jpegBytes[166];
-
-  // const body = jpegBytes.slice(bytesToHex(jpegBytes).indexOf(n) / 2 + n.length / 2/* JPEG_HEADER.length */, jpegBytes.length - JPEG_TAIL.length);
-  // const original = new Uint8Array([
-  //   0xFF,
-  //   one,
-  //   two,
-  //   ...body
-  // ]);
-
-  // console.log(bytesToHex(body));
-
-  // return original;
 }
 
-export default function getPreviewURLFromBytes(bytes: Uint8Array | number[], isSticker = false) {
+// * a sticker's thumbnail is its WebP, or the PNG it was converted to where the browser does not show WebP
+export default function getPreviewURLFromBytes(bytes: Uint8Array | number[], isSticker = false, isConvertedSticker = false) {
   let arr: Uint8Array;
   if(!isSticker && bytes[0] === 0x1) {
     arr = new Uint8Array(JPEG_HEADER.concat(Array.from(bytes.slice(3)), JPEG_TAIL));
@@ -45,7 +28,7 @@ export default function getPreviewURLFromBytes(bytes: Uint8Array | number[], isS
 
   let mimeType: string;
   if(isSticker) {
-    mimeType = IS_SAFARI ? 'image/png' : 'image/webp';
+    mimeType = isConvertedSticker ? 'image/png' : 'image/webp';
   } else {
     mimeType = 'image/jpeg';
   }

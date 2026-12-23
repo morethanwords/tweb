@@ -1,5 +1,5 @@
-import {createMemo, createSelector, For, JSX} from 'solid-js';
-import clamp from '@helpers/number/clamp';
+import {createMemo, For, JSX} from 'solid-js';
+import {createStepMarks, getStepIndex} from '@helpers/solid/stepSlider';
 import I18n, {LangPackKey} from '@lib/langPack';
 import onRangeInlineArrowKey from '@helpers/dom/onRangeInlineArrowKey';
 
@@ -20,8 +20,7 @@ export default function StepInput<T = any>(props: {
   const stepIndex = createMemo(() => props.steps.findIndex(step => step.value === props.value));
   const step = createMemo(() => props.steps[stepIndex()]);
 
-  const isActive = createSelector(stepIndex, (a, b) => a <= b);
-  const isSelected = createSelector(stepIndex, (a, b) => a === b);
+  const {isActive, isSelected} = createStepMarks(stepIndex);
 
   return (
     <div
@@ -42,7 +41,7 @@ export default function StepInput<T = any>(props: {
           step="1"
           value={stepIndex()}
           onInput={(e) => {
-            const newValue = Math.round(clamp(e.currentTarget.valueAsNumber, 0, props.steps.length - 1)); // just in case
+            const newValue = getStepIndex(e.currentTarget.valueAsNumber, props.steps.length);
             props.onChange(props.steps[newValue].value);
           }}
           onKeyDown={onRangeInlineArrowKey}

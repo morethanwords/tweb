@@ -51,6 +51,7 @@ import type AppBoostsManager from '@appManagers/appBoostsManager';
 import type AppStatisticsManager from '@appManagers/appStatisticsManager';
 import type AppBusinessManager from '@appManagers/appBusinessManager';
 import type AppTranslationsManager from '@appManagers/appTranslationsManager';
+import type AppNewsManager from '@appManagers/appNewsManager';
 import type {AppManagers} from '@lib/managers';
 import type AppGifsManager from '@appManagers/appGifsManager';
 import type AppGiftsManager from '@appManagers/appGiftsManager';
@@ -61,6 +62,7 @@ import type {ActiveAccountNumber} from '@lib/accounts/types';
 import type AppPromoManager from '@appManagers/appPromoManager';
 import type AppAccountManager from '@appManagers/appAccountManager';
 import type {AiTonesManager} from '@lib/appManagers/aiTonesManager';
+import type AppTranscriptionModelsManager from '@appManagers/appTranscriptionModelsManager';
 import type AppWalletManager from '@appManagers/appWalletManager';
 import {logger, LogTypes} from '@lib/logger';
 
@@ -94,7 +96,6 @@ export class AppManager {
   protected dialogsStorage: DialogsStorage;
   protected filtersStorage: FiltersStorage;
   protected apiManager: ApiManager;
-  // protected apiManager: ApiManagerProxy;
   protected passwordManager: PasswordManager;
   protected cryptoWorker: CryptoMessagePort;
   protected apiFileManager: ApiFileManager;
@@ -121,6 +122,7 @@ export class AppManager {
   protected appStatisticsManager: AppStatisticsManager;
   protected appBusinessManager: AppBusinessManager;
   protected appTranslationsManager: AppTranslationsManager;
+  protected appNewsManager: AppNewsManager;
   protected appGifsManager: AppGifsManager;
   protected appGiftsManager: AppGiftsManager;
   protected appSavedMusicManager: AppSavedMusicManager;
@@ -129,6 +131,7 @@ export class AppManager {
   protected appPromoManager: AppPromoManager;
   protected appAccountManager: AppAccountManager;
   protected aiTonesManager: AiTonesManager;
+  protected appTranscriptionModelsManager: AppTranscriptionModelsManager;
   protected appWalletManager: AppWalletManager;
 
   protected name: string;
@@ -150,6 +153,5 @@ export class AppManager {
     Object.assign(this, {...managers, accountNumber});
     this.name = this.name ?? '';
     this.log = this.createLogger(this.name, this.logTypes, this.logIgnoreDebugReset);
-    // this.after();
   }
 }

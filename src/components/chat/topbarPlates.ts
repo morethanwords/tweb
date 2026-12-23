@@ -1,12 +1,3 @@
-/**
- * Single place where every topbar floating plate (except the per-peer
- * `pinnedMessage` plate) is constructed, mounted, and torn down. Topbar
- * holds one `plates` field, lists/peers/destroy go through here.
- *
- * The pinned-message plate is excluded because it is recreated per peer
- * (its prepare/reveal lifecycle is driven from `topbar.setupPinnedMessageForPeer`).
- */
-
 import type Chat from '@components/chat/chat';
 import type ChatTopbar from '@components/chat/topbar';
 import {AppManagers} from '@lib/managers';
@@ -31,9 +22,7 @@ export type TopbarPlates = {
   groupCall: ChatGroupCallPlate | undefined,
   translation: ChatTranslationPlate,
   sponsored: ChatSponsoredPlate,
-  /** Ordered list of all constructed plates. Used by `topbar.setFloating`. */
   all: TopbarPlateController[],
-  /** Mount every plate's container into the given host. */
   mount: (host: HTMLElement) => void,
   destroy: () => void
 };
@@ -52,7 +41,6 @@ export function createTopbarPlates(
   const removeFee = createChatRemoveFeePlate(topbar, chat, managers);
   const sponsored = createChatSponsoredPlate(topbar, chat, managers);
 
-  // Order matches the visual stack inside `floatingPlatesWrapper`.
   const all = [requests, actions, automation, live, groupCall, translation, removeFee, sponsored].filter(Boolean);
 
   return {

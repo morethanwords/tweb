@@ -4,9 +4,6 @@ import type {ReplyMarkup} from '@layer';
 import {makeDeletingMessagesManager} from '@/tests/helpers/deletingMessagesManager';
 import {makeBotMessage} from '@/tests/helpers/botMessage';
 
-// * a bot's keyboard goes with the message that brought it: deleted, the chat shows it no more, nor answers it, and an
-// * older one a history load brings does not come back in its place (tdesktop's History::itemVanished ->
-// * clearLastKeyboard, lastKeyboardInited)
 const PEER_ID = (100 as UserId).toPeerId(false);
 const BOT_ID = 7 as UserId;
 const KEYBOARD_MID = 7;

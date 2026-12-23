@@ -43,7 +43,6 @@ type Kind = 'title' | 'subtitle' | 'media' | 'midtitle' | 'icon' |
 
 type RowContextValue = ComponentContextValue<Kind> & {
   noWrap?: boolean,
-  /** A toggle sitting in its own right column instead of riding the title row. See `Row.CheckboxFieldToggle` */
   toggleAside?: boolean
 };
 
@@ -88,15 +87,11 @@ const Row = (props: {children: JSX.Element} & Partial<{
   disabled: boolean,
   fakeDisabled: boolean,
   color: 'primary' | 'danger',
-  // buttonRight?: HTMLElement | boolean,
-  // buttonRightLangKey: LangPackKey,
-  // rightTextContent?: string,
   as: 'a' | 'label' | 'div',
   'aria-checked': boolean,
   'aria-disabled': boolean,
   contextMenu: Omit<Parameters<typeof createContextMenu>[0], 'findElement' | 'listenTo' | 'listenerSetter'>,
   openContextMenuRef: (open?: ReturnType<typeof createContextMenu>['open']) => void,
-  // checkboxKeys: [LangPackKey, LangPackKey],
   classList: {[key: string]: boolean},
   class: string,
   style: JSX.CSSProperties | string
@@ -106,8 +101,6 @@ const Row = (props: {children: JSX.Element} & Partial<{
     get noWrap() {
       return props.noWrap;
     },
-    // with a subtitle underneath, a toggle on the title row would hang above the row's own middle,
-    // out of line with the media/icon next to it — give it the right column instead
     get toggleAside() {
       return !!(this.store.checkboxFieldToggle && this.store.subtitle && !this.store.rightContent);
     }
@@ -142,10 +135,7 @@ const Row = (props: {children: JSX.Element} & Partial<{
         'button, a[href], input, select, textarea, [contenteditable="true"], [role="button"], [tabindex]'
       )).filter((element) => element !== primaryTarget);
       setHasNestedControl(!!nested.length);
-      // A row with a separate trailing action needs a separate primary target,
-      // rather than an interactive ancestor or a mouse-only title. A field takes the
-      // row's click itself — unless it sits in the right column, where it is that
-      // trailing action (a weekday's switch on a row that opens the day).
+      // A trailing control needs its own target beside the row action. A field in the main content already owns the row's click.
       const needsPrimaryTarget = !props.as && !props.role && !isCheckbox() && nested.length &&
         title && !nested.some((element) => title.contains(element) || (
           element.matches('input, select, textarea, [contenteditable="true"]') && !element.closest('.row-right')
@@ -209,7 +199,6 @@ const Row = (props: {children: JSX.Element} & Partial<{
       props.ref(container);
     }
   };
-  // Without the a11y layer only a row its caller made focusable answers to Enter/Space.
   const onLegacyKeyDown = (event: KeyboardEvent) => {
     if(event.key !== 'Enter' && event.key !== ' ') {
       return;
@@ -423,13 +412,13 @@ Row.Icon = (props: {
   icon: Icon,
   text?: string,
   class?: string,
-  noBackground?: boolean
+  noBackground?: boolean,
+  children?: JSX.Element
 }) => {
   return useContext(RowContext).register('icon', (
     <span
       class={classNames(
         'row-icon',
-        // white is for the glyph on a tile; without one it is a row's plain icon
         !props.noBackground && 'row-icon-colored',
         props.class
       )}
@@ -439,7 +428,7 @@ Row.Icon = (props: {
     >
       {props.text ?
         <span aria-hidden="true" class="row-icon-text">{props.text}</span> :
-        <IconTsx icon={props.icon} class="row-icon-icon" />}
+        props.children ?? <IconTsx icon={props.icon} class="row-icon-icon" />}
     </span>
   ));
 };
@@ -463,8 +452,6 @@ Row.RightContent = (inProps: JSX.HTMLAttributes<HTMLDivElement> | ExternalRowEle
 
   const [props, restProps] = splitProps(inProps, ['class', 'children']);
   const resolved = children(() => props.children);
-  // an empty right column still claims its grid track and the gap before it, so when there is
-  // nothing to put there the row is left without one
   return context.register('rightContent', (
     <Show when={!!resolved()}>
       <div class={classNames('row-right', props.class)} {...restProps}>{resolved()}</div>
@@ -472,10 +459,6 @@ Row.RightContent = (inProps: JSX.HTMLAttributes<HTMLDivElement> | ExternalRowEle
   ));
 };
 
-/**
- * Registers a field AND marks it as the row's own, so `_row.scss` lays out this checkbox and not
- * whatever else happens to sit inside the row. See `rowFieldClasses`.
- */
 function registerRowField(kind: Kind, classes: string[], element: JSX.Element) {
   const context = useContext(RowContext);
   const resolved = children(() => element);
@@ -483,6 +466,7 @@ function registerRowField(kind: Kind, classes: string[], element: JSX.Element) {
     node instanceof HTMLElement && node.classList.contains(RADIO_FIELD_RIGHT_CLASS)
   )) ? 'radioFieldRight' : kind;
 
+  // Mark only the registered field so _row.scss can style it without affecting checkboxes nested elsewhere in the row.
   createRenderEffect(() => {
     resolved.toArray().forEach((node) => {
       node instanceof HTMLElement && attachHotClassName(node, ...classes);
@@ -507,7 +491,6 @@ Row.RadioField = (props: {
 Row.CheckboxFieldToggle = (props: {
   children: JSX.Element
 }) => {
-  // a toggle is a checkbox too, so the row's checkbox rules go on reaching it
   return registerRowField(
     'checkboxFieldToggle',
     [ROW_CHECKBOX_FIELD_TOGGLE_CLASS],

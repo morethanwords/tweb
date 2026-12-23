@@ -7,7 +7,6 @@ export function averageColorFromCanvas(canvas: HTMLCanvasElement) {
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
   const pixelsLength = pixels.length / 4;
   for(let i = 0; i < pixels.length; i += 4) {
-    // const alphaPixel = pixels[i + 3];
     pixel[0] += pixels[i]/*  * (alphaPixel / 255) */;
     pixel[1] += pixels[i + 1]/*  * (alphaPixel / 255) */;
     pixel[2] += pixels[i + 2]/*  * (alphaPixel / 255) */;
@@ -19,7 +18,6 @@ export function averageColorFromCanvas(canvas: HTMLCanvasElement) {
   outPixel[1] = pixel[1] / pixelsLength;
   outPixel[2] = pixel[2] / pixelsLength;
   outPixel[3] = pixel[3] / pixelsLength;
-  // outPixel[3] = 255;
   return outPixel;
 }
 
@@ -32,7 +30,8 @@ export function averageColorFromImageSource(imageSource: CanvasImageSource, widt
     canvas.height = canvas.width / ratio;
   } else if(ratio > 1) {
     canvas.height = DIMENSIONS;
-    canvas.width = canvas.height / ratio;
+    // * a pixel at least: a canvas of no width has nothing to read
+    canvas.width = Math.max(1, canvas.height / ratio);
   } else {
     canvas.width = canvas.height = DIMENSIONS;
   }

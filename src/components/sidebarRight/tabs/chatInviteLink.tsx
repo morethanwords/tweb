@@ -4,7 +4,6 @@ import {formatFullSentTime} from '@helpers/date';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import findUpClassName from '@helpers/dom/findUpClassName';
-import tsNow from '@helpers/tsNow';
 import {DialogElement} from '@components/dialogElement';
 import {i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
@@ -19,6 +18,7 @@ import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import type {AppChatInviteLinkTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {getServerTime} from '@stores/serverTime';
 
 const ChatInviteLinkTab: Component = () => {
   const [tab] = useSuperTab<typeof AppChatInviteLinkTab>();
@@ -27,13 +27,12 @@ const ChatInviteLinkTab: Component = () => {
 
   promiseCollector.collect((async() => {
     const isBroadcast = await tab.managers.appChatsManager.isBroadcast(chatId);
-    // default title 'InviteLink' is set by the scaffold; override only for a custom invite title
     if(chatInvite.title) {
       tab.title.replaceChildren(wrapEmojiText(chatInvite.title));
     }
 
     {
-      const isExpiring = chatInvite.expire_date && chatInvite.expire_date > tsNow(true);
+      const isExpiring = chatInvite.expire_date && chatInvite.expire_date > getServerTime();
       const isUsageLimit = chatInvite.usage_limit && chatInvite.usage_limit <= (chatInvite.usage || 0);
       const inviteLink = new ChatInviteLink({
         buttons: menuButtons,
@@ -106,7 +105,7 @@ const ChatInviteLinkTab: Component = () => {
       ), tab.middlewareHelper.get()));
     }
 
-    if(chatInvite.usage_limit && !chatInvite.usage && (!chatInvite.expire_date || chatInvite.expire_date > tsNow(true))) {
+    if(chatInvite.usage_limit && !chatInvite.usage && (!chatInvite.expire_date || chatInvite.expire_date > getServerTime())) {
       tab.scrollable.append(wrapSolidComponent(() => (
         <Section>
           <Row>
@@ -215,7 +214,6 @@ const ChatInviteLinkTab: Component = () => {
         onSelect: (peerId) => {
           hotReloadGuard.appImManager.setInnerPeer({peerId});
         },
-        // onChange: this.onSelectChange,
         peerType: ['custom'],
         getMoreCustom: load,
         getSubtitleForElement: (peerId) => formatFullSentTime(importersMap.get(peerId)?.date),

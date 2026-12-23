@@ -1,11 +1,5 @@
 import {IdleController} from '@helpers/idleController';
-
-const settled = async(promise: Promise<void>) => {
-  let done = false;
-  promise.then(() => done = true);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  return done;
-};
+import settled from '@/tests/helpers/settled';
 
 describe('idle controller: the app held out of sight', () => {
   test('what waits for the user\'s eyes waits for every hold to go, and for the focus', async() => {
@@ -18,12 +12,10 @@ describe('idle controller: the app held out of sight', () => {
     const waiting = idle.getFocusPromise();
     expect(await settled(waiting)).toBe(false);
 
-    // * held twice: one release is not enough, and releasing twice counts once
     releaseFirst();
     releaseFirst();
     expect(await settled(waiting)).toBe(false);
 
-    // * the window blurred meanwhile: back in sight, it still waits for the focus
     idle.isIdle = true;
     releaseSecond();
     expect(await settled(waiting)).toBe(false);

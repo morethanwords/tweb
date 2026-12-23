@@ -4,7 +4,6 @@ import TransitionSlider from '@components/transition';
 import liteMode from '@helpers/liteMode';
 import reducedKeyframes, {keyframesAtLevel} from '@helpers/reducedKeyframes';
 
-// * the settings liteMode reads, and the OS reduce-motion preference
 const settings = vi.hoisted(() => ({liteMode: {} as Record<string, boolean>}));
 const setSettings = vi.hoisted(() => (key: 'liteMode', value: Record<string, boolean>) => {
   Object.assign(settings[key], value);
@@ -29,7 +28,6 @@ describe('animation level', () => {
     expect(liteMode.isAvailable('animations')).toBe(true);
     expect(liteMode.isAvailable('motion')).toBe(false);
 
-    // * motion is a part of the interface animations: off with them, whatever its own switch says
     settings.liteMode = {animations: true};
     expect(liteMode.getAnimationLevel()).toBe(0);
     expect(liteMode.isAvailable('motion')).toBe(false);
@@ -54,7 +52,6 @@ describe('animation level', () => {
     expect(settings.liteMode).toEqual({animations: false, motion: true});
     expect(liteMode.getAnimationLevel()).toBe(1);
 
-    // * turning the animations off keeps the movement switch under them
     liteMode.setAnimationLevel(0);
     expect(settings.liteMode).toEqual({animations: true, motion: true});
     expect(liteMode.getAnimationLevel()).toBe(0);
@@ -92,7 +89,6 @@ describe('reducedKeyframes', () => {
     expect(reducedKeyframes([{transform: 'translateX(100%)', offset: 0}, {translate: '0'}])).toBeUndefined();
   });
 
-  // * as the SCSS mixin has it: a padding or a font size carries the text along
   test('counts a padding and a font size as movement', () => {
     expect(reducedKeyframes([
       {paddingTop: '0px', fontSize: '12px', insetInlineStart: '0px', width: '0px', marginTop: '0px'},
@@ -117,7 +113,6 @@ describe('TransitionSlider', () => {
     const selectTab = TransitionSlider({content, type: 'tabs', transitionTime: 200, onTransitionEnd, isHeavy: false});
     selectTab(0);
     onTransitionEnd.mockClear();
-    // * the switch is done when the incoming screen's own transition or animation ends
     return {content, selectTab, onTransitionEnd, to: content.children[1] as HTMLElement};
   };
 
@@ -146,7 +141,6 @@ describe('TransitionSlider', () => {
     expect(content.classList.contains('animating-fade')).toBe(true);
     expect(to.style.transform).toBe('');
 
-    // * nothing slides, so a transition ending inside is not the switch's own
     end(to, 'transitionend');
     expect(onTransitionEnd).not.toHaveBeenCalled();
 
@@ -159,7 +153,6 @@ describe('TransitionSlider', () => {
   test('a screen that is a slider of its own still ends the crossfade', () => {
     settings.liteMode = {motion: true};
     const {selectTab, onTransitionEnd, to} = create();
-    // * the settings tab: its screens fade by keyframes, so it listens for animationend too
     to.append(document.createElement('div'), document.createElement('div'));
     TransitionSlider({content: to, type: 'zoom-fade', transitionTime: 150, isHeavy: false})(0);
 

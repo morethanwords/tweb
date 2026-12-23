@@ -1,0 +1,25 @@
+
+.halo {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 1px hsl(from var(--primary-color) h s l / .45),
+    0 0 1.25rem .25rem hsl(from var(--primary-color) h s l / .35);
+}
+
+.glass {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+// * the composer's rows (the input's, a reply's or a link's) are of the field's own background: it shows through them
+// * while the light is under them
+.lit > :global(.rows-wrapper-row) {
+  background-color: transparent;
+}

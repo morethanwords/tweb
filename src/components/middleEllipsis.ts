@@ -29,6 +29,9 @@ const map: Map<HTMLElement, {
   elementWidth: number
 }> = new Map();
 
+// the text an element was cut from, what it shows and the width it was cut for: a re-inserted element (a list laid out anew) is cut from its whole text again unless its text changed meanwhile, and only if its width did
+const cutTexts: WeakMap<HTMLElement, {text: string, shown: string, width: number}> = new WeakMap();
+
 const testQueue: Set<HTMLElement> = new Set();
 const fontSize = '16px';
 let pendingTest = false;
@@ -77,8 +80,7 @@ function getElementWidth(element: HTMLElement) {
     return size.width;
   }
 
-  // an inline one is only as wide as its text, so it would always find itself too narrow: what it
-  // may take is the room its line leaves it after whatever precedes it
+  // An inline element measures only the text it already shows. The space available for uncut text is the rest of its line.
   const line = element.parentElement;
   if(line && getComputedStyle(element).display === 'inline') {
     const preceding = document.createRange();
@@ -91,36 +93,32 @@ function getElementWidth(element: HTMLElement) {
 }
 
 function testElement(element: HTMLElement) {
-  // const perf = performance.now();
-  // do not recalculate variables a second time
   let mapped = map.get(element);
   const firstTime = !mapped;
 
   let {text, textLength, from, multiplier, font, textWidth, elementWidth} = mapped || {};
-  // console.log('[MEE] testElement got mapped', mapped);
 
+  let isCut = false;
   if(firstTime) {
-    text = element.textContent;
+    const cut = cutTexts.get(element);
+    isCut = cut?.shown === element.textContent;
+    text = isCut ? cut.text : element.textContent;
     textLength = text.length;
     from = /* parseFloat(element.getAttribute(attributeName)) ||  */50;
     multiplier = from > 0 && from / 100;
 
     let fontSize = element.dataset.fontSize;
     if(fontSize && +fontSize) fontSize += 'px';
-    // const perf = performance.now();
     font = `${element.dataset.fontWeight || FontWeight} ${fontSize || FontSize} ${FontFamily}`;
-    /* const computedStyle = window.getComputedStyle(elm, null);
-    font = `${computedStyle.getPropertyValue('font-weight')} ${computedStyle.getPropertyValue('font-size')} ${computedStyle.getPropertyValue('font-family')}`; */
-    // console.log('testMiddleEllipsis get computed style:', performance.now() - perf, font);
 
     textWidth = getTextWidth(text, font);
-    // const perf = performance.now();
     elementWidth = getElementWidth(element);
-    // console.log('testMiddleEllipsis get offsetWidth:', performance.now() - perf, font);
     mapped = {text, textLength, from, multiplier, font, textWidth, elementWidth};
     map.set(element, mapped);
 
-    // console.log('[MEE] testElement map set', element);
+    if(isCut && cutTexts.get(element).width === elementWidth) {
+      return;
+    }
   }
 
   const newElementWidth = getElementWidth(element);
@@ -143,19 +141,22 @@ function testElement(element: HTMLElement) {
         smallerWidth = getTextWidth(smallerText + ellipsis, font);
         if(smallerWidth < elementWidth) {
           element.textContent = half1 + ellipsis + half2;
+          cutTexts.set(element, {text, shown: element.textContent, width: elementWidth});
           break;
         }
       }
 
-      // * set new width after cutting text
       mapped.elementWidth = getElementWidth(element);
-      // mapped.textWidth = smallerWidth;
     } else {
       element.removeAttribute('title');
+      const cut = cutTexts.get(element);
+      if(cut && cut.shown === element.textContent) {
+        element.textContent = cut.text;
+        cutTexts.delete(element);
+        mapped.elementWidth = getElementWidth(element);
+      }
     }
   }
-
-  // console.log('testMiddleEllipsis for element:', elm, performance.now() - perf);
 }
 
 export class MiddleEllipsisElement extends HTMLElement {
@@ -165,8 +166,6 @@ export class MiddleEllipsisElement extends HTMLElement {
   }
 
   connectedCallback() {
-    // console.log('[MEE]: connectedCallback before', map.has(this), testQueue.has(this), map.size, this.textContent, map);
-
     map.set(this, null);
     if(this.dataset.sizeType || (this as any).getSize) {
       testElement(this);
@@ -174,15 +173,11 @@ export class MiddleEllipsisElement extends HTMLElement {
       testQueue.add(this);
       setTestQueue();
     }
-    // testElement(this);
-
-    // console.log('[MEE]: connectedCallback after', map.has(this), map.size, testQueue.has(this), testQueue.size);
   }
 
   disconnectedCallback() {
     const deleted = map.delete(this);
     testQueue.delete(this);
-    // console.log('[MEE]: disconnectedCallback', deleted, map.has(this), map.size, this.textContent, map);
   }
 }
 

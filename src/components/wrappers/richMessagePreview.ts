@@ -12,12 +12,6 @@ type Preview = TextWithEntities.textWithEntities;
 // Android's two spaces between blocks, the first one unbreakable so HTML does not fold them into one
 const SEPARATOR = '\u00A0 ';
 
-/**
- * A rich message in one line, the way Android writes it for a reply, a chat list row and a draft
- * (`MessageObject.formatRichMessage`): blocks two spaces apart, headings and quotes in bold, a list
- * item behind its bullet, number or checkbox, media by its kind. A formula, a table, an audio, a
- * file and a checkbox get an icon inside the text, over the character Android puts under its image.
- */
 export default function getRichMessagePreview(richMessage: RichMessage, maxLength = 150): Preview {
   const preview: Preview = {_: 'textWithEntities', text: '', entities: []};
   appendJoined(preview, richMessage.blocks || [], (block) => appendBlock(preview, richMessage, block));
@@ -27,7 +21,6 @@ export default function getRichMessagePreview(richMessage: RichMessage, maxLengt
   return preview;
 }
 
-/** The photo or video a reply to a rich message shows (`getRichMessageMedia`); a video without a thumbnail shows nothing */
 export function getRichMessagePreviewMedia(richMessage: RichMessage): MessageMedia.messageMediaPhoto | MessageMedia.messageMediaDocument {
   const media = getRichMessageMedia(richMessage);
   return media?._ === 'messageMediaDocument' && !(media.document as MyDocument).thumbs?.length ? undefined : media;
@@ -144,7 +137,6 @@ function appendListItem(preview: Preview, richMessage: RichMessage, item: PageLi
   else appendJoined(preview, item.blocks, (block) => appendBlock(preview, richMessage, block));
 }
 
-/** Appends what each item gives, a separator apart; an item that gives nothing leaves no gap. */
 function appendJoined<T>(preview: Preview, items: T[], append: (item: T, index: number) => void) {
   let joined = false;
   items.forEach((item, index) => {
@@ -189,7 +181,6 @@ function appendCheckbox(preview: Preview, checked: boolean) {
   appendText(preview, ' ');
 }
 
-/** Drops the blank a first block starts with or a last one ends with, moving the entities along. */
 function trim(preview: Preview) {
   const start = preview.text.length - preview.text.trimStart().length;
   preview.text = preview.text.trim();
@@ -200,10 +191,6 @@ function trim(preview: Preview) {
   }).filter((entity) => entity.length > 0);
 }
 
-/**
- * Cuts the text at `maxLength` and adds an ellipsis, never through an emoji, a link or a custom
- * emoji (`sliceTextWithEntities`), nor through an icon, which goes with the text it stands for.
- */
 function truncate(preview: Preview, maxLength: number) {
   if(preview.text.length <= maxLength) {
     return;
@@ -217,7 +204,6 @@ function truncate(preview: Preview, maxLength: number) {
   }
 
   const sliced = sliceTextWithEntities(preview.text, preview.entities, 0, end);
-  // and not on the blank between two words
   const {text, entities} = sliceTextWithEntitiesAtGraphemeBoundaries(sliced.text, sliced.entities, 0, sliced.text.trimEnd().length);
   preview.text = text + '…';
   preview.entities = entities;

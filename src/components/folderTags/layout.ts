@@ -12,10 +12,6 @@ const FOLDER_TAG_GAP = 4;
 
 const widths = new Map<string, number>();
 
-/**
- * How wide a tag with this text is: the text upper-cased, and every emoji in it - a custom one, or
- * one drawn as text or as a picture - a square of its own (`folderTag.module.scss`)
- */
 export function measureFolderTag(title: TextWithEntities | string) {
   const raw = typeof(title) === 'string' ? {text: title, entities: [] as MessageEntity[]} : title;
   const key = raw.text + '\x01' + (raw.entities || [])
@@ -28,7 +24,6 @@ export function measureFolderTag(title: TextWithEntities | string) {
     return width;
   }
 
-  // * the same parse the tag is rendered from, which finds the emoji in the text
   const {text, entities} = wrapTextWithEntities({_: 'textWithEntities', text: raw.text, entities: raw.entities || []});
   const emojis = entities
   .filter((entity) => entity._ === 'messageEntityCustomEmoji' || entity._ === 'messageEntityEmoji')
@@ -36,7 +31,7 @@ export function measureFolderTag(title: TextWithEntities | string) {
 
   let plain = '', offset = 0, emojiCount = 0;
   for(const entity of emojis) {
-    if(entity.offset < offset) { // * a custom emoji over the emoji it stands for
+    if(entity.offset < offset) {
       continue;
     }
 
@@ -57,13 +52,6 @@ export function getFolderTagMoreText(count: number) {
   return '+' + count;
 }
 
-/**
- * Which of a row's tags fit in its width, as Telegram Desktop lays them out: in the folders' order
- * while they fit, every one after the first that does not is counted into a "+N" at the end - and
- * when the "+N" itself does not fit, it takes the place of the last tag that did.
- *
- * @returns how many tags go first, and the number on the "+N" after them (0 for none)
- */
 export function fitFolderTags(
   tagWidths: number[],
   availableWidth: number,
@@ -82,7 +70,6 @@ export function fitFolderTags(
   }
 
   if(more && availableWidth < getMoreWidth(more)) {
-    // * with no tag to give its place up, not even the "+N" has room
     return visible ? {visible: visible - 1, more: more + 1} : {visible: 0, more: 0};
   }
 

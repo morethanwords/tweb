@@ -13,9 +13,7 @@ const mocks = vi.hoisted(() => ({
   click: undefined as (() => Promise<void>),
   open: vi.fn(),
   create: vi.fn(),
-  // * the AI button made last
   button: undefined as HTMLButtonElement,
-  // * who watches what for its size, to be told one by `resize`
   resizes: [] as [Element, (entry: ResizeObserverEntry) => void][]
 }));
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
@@ -115,7 +113,6 @@ test('AI rewrite targets its own field and retains explicit document policy', as
   expect(second.editor.getRichValue().value).toBe('Rewritten');
 });
 
-// * the field is to be `height` tall, and has become so
 function grow(field: RichMessageInputController, height: number) {
   field.field.onChangeHeight(height);
   resize(field.content, height);
@@ -137,30 +134,23 @@ test('the expand and AI buttons come together once the field has grown round the
   const expand = document.querySelector('.toggle-message-input-size');
   const aiButton = mocks.button;
   const shown = () => [expand.classList.contains('is-shown'), aiButton.classList.contains('is-shown')];
-  // * the height the field is to grow to is not enough: it has to have grown
   field.field.onChangeHeight(100);
   expect(shown()).toEqual([false, false]);
   resize(field.content, 100);
   expect(shown()).toEqual([true, true]);
-  // * the height it is to shrink to is: they would slide down over Send and the attachments
   field.field.onChangeHeight(40);
   expect(shown()).toEqual([false, false]);
   resize(field.content, 40);
   expect(shown()).toEqual([false, false]);
-  // * the very same button, where it was
   expect(mocks.button).toBe(aiButton);
   expect(aiButton.parentElement).toBe(field.row);
 });
 
-// A plain message — and a caption, or the composer where rich posting is off, which send only one —
-// goes to the AI editor as text, not as a rich message: a rich result may hold a block a plain field
-// cannot (a footer), and an account that may not post rich messages is refused the rich endpoints.
 describe('AI on plain content', () => {
   const bold: MessageEntity = {_: 'messageEntityBold', offset: 6, length: 4};
 
   function mountCaption() {
     const inputField = new InputField({withLinebreaks: true});
-    // what InputFieldMessage does: a caption is a message field, with all of a message's formatting
     inputField.input.classList.replace('input-field-input', 'input-message-input');
     document.body.append(inputField.container);
     const editor = attachPlainMessageEditor(inputField.input);

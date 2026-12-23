@@ -6,7 +6,6 @@
   background-color: var(--light-secondary-text-color);
 }
 
-// * the owner's row, laid out as on Android (ItemOptions.addProfile): a bigger avatar, the name over the action
 .owner:global(.btn-menu-item) {
   --icon-size: 2.125rem;
   --icon-margin: .75rem;
@@ -32,7 +31,6 @@
 }
 
 .note:global(.btn-menu-item) {
-  // the menu keeps the width its actions gave it, and the text wraps inside
   width: 0;
   min-width: 100%;
   height: auto;

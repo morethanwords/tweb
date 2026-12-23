@@ -11,17 +11,9 @@ const CONTACT_ROW_HEIGHT = 60;
 
 export type ChatlistContacts = ReturnType<typeof createChatlistContacts>;
 
-/**
- * The "Contacts" section under a short chat list: with only a handful of dialogs the sidebar
- * would be mostly empty, so the contacts you have never written to are offered there instead.
- * It renders lazily — a page at a time as the chat list is scrolled — and hides itself while
- * nothing has passed the filter yet.
- */
 export function createChatlistContacts(options: {
   managers: ReadingManagers,
-  /** The rendered count changed — the sidebar rechecks its empty-placeholder layout. */
   onLengthChange: () => void,
-  /** Hands the rendered list over so the sidebar can attach its own chat-row click handling. */
   attachToList: (list: HTMLUListElement) => void
 }) {
   const {managers} = options;
@@ -30,11 +22,8 @@ export function createChatlistContacts(options: {
 
   const [hasItems, setHasItems] = createSignal(false);
 
-  // the contact ids arrive asynchronously; until they do there is nothing to page through
-  // and nothing to reconcile against
   let contacts: PeerId[];
 
-  // a contact the user already has a dialog with belongs in the chat list, not here
   const isContactWithoutDialog = async(peerId: PeerId) => {
     const [isContact, dialog] = await Promise.all([
       managers.appPeersManager.isContact(peerId),

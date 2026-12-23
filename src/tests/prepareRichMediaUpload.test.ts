@@ -3,7 +3,6 @@ const apiManagerProxyMocks = vi.hoisted(() => ({
   invokeVoid: vi.fn()
 }));
 
-vi.mock('@environment/webpSupport', () => ({default: false}));
 vi.mock('@environment/videoSupport', () => ({IS_MOV_SUPPORTED: false}));
 vi.mock('@lib/apiManagerProxy', () => ({default: apiManagerProxyMocks}));
 

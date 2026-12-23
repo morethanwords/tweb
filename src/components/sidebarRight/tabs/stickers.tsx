@@ -20,24 +20,19 @@ import toastError from '@components/toastError';
 import makeError from '@helpers/makeError';
 import rootScope from '@lib/rootScope';
 
-// * a trending set counts as seen once (all but a sliver of) it is on the screen
 const READ_VISIBLE_RATIO = 0.95;
 
 const Stickers: Component = () => {
   const [tab] = useSuperTab();
   const {appImManager, appSidebarRight} = useHotReloadGuard();
 
-  // * an answer that comes after the tab closed renders nothing
   const middleware = tab.middlewareHelper.get();
   let inputSearch: InputSearch;
   let setsDiv: HTMLDivElement;
   const lazyLoadQueue = new LazyLoadQueue();
-  // * the old trending sets loaded below the current ones: undefined once there are no more
   let oldFeaturedOffset = 0, loadingOldFeatured = false;
   let readObserver: IntersectionObserver;
 
-  // * whether the set is among the user's: drawn anew whenever that changes, by this button or anywhere else (its popup,
-  // * another device) - the set this tab holds is a copy that a change in the manager does not reach
   const setButtonAdded = (button: HTMLElement, added: boolean) => {
     button.replaceChildren(i18n(added ? 'Stickers.SearchAdded' : 'Stickers.SearchAdd'));
     button.classList.toggle('gray', added);
@@ -118,11 +113,6 @@ const Stickers: Component = () => {
     return setsDiv.querySelector<HTMLElement>(`.sticker-set[data-sticker-set="${id}"]`);
   };
 
-  /**
-   * Trending sets are shown — those not in the list yet rendered — as the user is to see them: each,
-   * new or kept from before (a search's), is marked read once it is on the screen whole (as tdesktop's
-   * readVisibleFeatured does); one read already the manager lets alone
-   */
   const renderFeaturedSets = (coveredSets: StickerSetCovered[]) => {
     coveredSets.forEach((covered) => {
       const set = covered.set as StickerSet.stickerSet;
@@ -130,7 +120,6 @@ const Stickers: Component = () => {
     });
   };
 
-  // * the older trending sets, a page at a time as the list is scrolled to its end (tdesktop, Android)
   const loadOldFeatured = () => {
     const offset = oldFeaturedOffset;
     if(inputSearch.value || loadingOldFeatured || offset === undefined) {
@@ -140,15 +129,12 @@ const Stickers: Component = () => {
     loadingOldFeatured = true;
     tab.managers.appStickersManager.getOldFeaturedStickers(offset).then(({sets, nextOffset}) => {
       loadingOldFeatured = false;
-      // * the list may have been searched in, or gone back to the start, or closed meanwhile
       if(!middleware() || inputSearch.value || oldFeaturedOffset !== offset) {
         return;
       }
 
       oldFeaturedOffset = nextOffset;
       renderFeaturedSets(sets);
-      // * the end still in reach — a page that added little or nothing new — asks for the next one;
-      // a page that did not come waits for the next scroll to the end
       tab.scrollable.checkForTriggers();
     }, () => {
       loadingOldFeatured = false;
@@ -166,7 +152,6 @@ const Stickers: Component = () => {
       if(index !== -1) {
         coveredSets.splice(index, 1);
       } else if(!query || !el.dataset.title.toLowerCase().includes(query.toLowerCase())) {
-        // * a trending row not seen yet is watched no longer: it is gone
         readObserver.unobserve(el);
         el.remove();
       }
@@ -183,10 +168,8 @@ const Stickers: Component = () => {
         return;
       }
 
-      // * whatever older sets were below are gone with the filter: they load again from the start
       oldFeaturedOffset = 0;
       filterRendered('', coveredSets);
-      // * the rows kept are watched again too: a search may have rendered them anew, unwatched
       renderFeaturedSets(coveredSets);
       tab.scrollable.checkForTriggers();
     });
@@ -255,8 +238,6 @@ const Stickers: Component = () => {
 
     attachClickEvent(setsDiv, (e) => {
       const sticker = findUpClassName(e.target, 'sticker-set-sticker');
-      // With no chat to send to — the tab opened from the empty column's Stickers tip — a sticker
-      // falls through to its own set below, which opens the pack.
       if(sticker && appImManager.chat.peerId) {
         const docId = sticker.dataset.docId;
         appImManager.chat.input.sendMessageWithDocument({document: docId, target: sticker});
@@ -277,13 +258,11 @@ const Stickers: Component = () => {
 
         button.setAttribute('disabled', 'true');
 
-        // * a set the server would not give (it resolves to nothing) or a toggle it refused leaves the button usable
         tab.managers.appStickersManager.getStickerSet(input).then((full) => {
           if(!full) {
             throw makeError('UNKNOWN');
           }
 
-          // * the change comes back as stickers_installed / stickers_deleted, which redraw the button
           return tab.managers.appStickersManager.toggleStickerSet(full.set);
         }).catch((err: ApiError) => {
           toastError(err, 'toggle sticker set error');

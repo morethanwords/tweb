@@ -30,10 +30,8 @@ export default class VideoStickerFrameByFrameRenderer implements StickerFrameByF
 
     const video = (this.video = createVideo({middleware: this.middleware.get()}));
     video.src = this.objectURLs.create(blob);
-    // video.autoplay = true;
     video.controls = false;
     video.muted = true;
-    // video.loop = true;
     video.preload = 'auto';
 
     const promise = onMediaLoad(video as HTMLMediaElement);

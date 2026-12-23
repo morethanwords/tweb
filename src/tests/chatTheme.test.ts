@@ -1,15 +1,10 @@
-/*
- * A chat's theme: an emoticon theme or a collectible gift (layer `ChatTheme`). The background takes
- * a gift theme as a cloud theme, and the gift's pattern marks where the gift's symbol goes with a
- * hidden `<g id="GiftPatterns">` of rotated `<rect>`s (tdesktop `ParseGiftSymbols`).
- */
 import {describe, expect, it} from 'vitest';
 import {ChatTheme, StarGift, Theme, UserFull, WallPaper, WallPaperSettings} from '@layer';
 import {chooseGiftSymbolIndex, parseGiftPatternSymbols} from '@components/chat/giftPatternSymbols';
 import {getChatBackgroundFromFullPeer, getChatThemeKey, getGiftChatTheme, getThemeFromChatTheme, isSameWallPaper} from '@components/chat/chatTheme';
 import {setAppStateSilent} from '@stores/appState';
+import makeColorWallPaper from '@helpers/makeColorWallPaper';
 
-// * two slots of a real gift theme pattern (1440×2960), and a rect outside the group
 const SVG = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 2960">
   <g id="Back"><rect x="1" y="2" width="3" height="4"/></g>
@@ -103,7 +98,6 @@ describe('chat theme helpers', () => {
   });
 
   it('takes an emoticon with a variation selector for the theme without one', () => {
-    // * set as the account theme names it, the service message names it with U+FE0F
     const fromServer: ChatTheme.chatTheme = {_: 'chatTheme', emoticon: '\u26c4\ufe0f'};
     expect(getChatThemeKey(fromServer)).toBe(getChatThemeKey({_: 'chatTheme', emoticon: '\u26c4'}));
     expect(getThemeFromChatTheme(fromServer)).toEqual(accountTheme('\u26c4'));
@@ -117,7 +111,6 @@ describe('chat theme helpers', () => {
     expect(getGiftChatTheme(theme).gift).toMatchObject({slug: 'Cake-2'});
     expect(getGiftChatTheme(accountTheme('🎄'))).toBeUndefined();
 
-    // * a gift handed over without its settings draws nothing, and is not remembered that way
     expect(getThemeFromChatTheme({...giftTheme('Cake-5'), theme_settings: []})).toBeUndefined();
     expect(getThemeFromChatTheme(giftTheme('Cake-5')).settings).toHaveLength(1);
   });
@@ -125,7 +118,6 @@ describe('chat theme helpers', () => {
   it('keeps a gift theme whole when the full peer takes another theme in place', () => {
     const source: Record<string, any> = giftTheme('Cake-3');
     const theme = getThemeFromChatTheme(source as ChatTheme);
-    // * what the app's full peer store does on reconcile: the same object rewritten into the next theme
     delete source.gift;
     delete source.theme_settings;
     Object.assign(source, {_: 'chatTheme', emoticon: '🎄'});
@@ -146,7 +138,6 @@ describe('chat theme helpers', () => {
     expect(gift.wallPaper).toEqual(paper);
 
     expect(getChatBackgroundFromFullPeer({wallpaper: paper} as UserFull.userFull)).toEqual({wallPaper: paper});
-    // * an emoticon nobody knows leaves the wallpaper alone
     expect(getChatBackgroundFromFullPeer({theme: {_: 'chatTheme', emoticon: '🦄'}, wallpaper: paper} as UserFull.userFull)).toEqual({wallPaper: paper});
     expect(getChatBackgroundFromFullPeer(undefined)).toEqual({});
   });
@@ -159,17 +150,14 @@ describe('chat theme helpers', () => {
     expect(first).toEqual(source);
     expect(background({wallpaper: source})).toBe(first);
 
-    // * what the full peer store does when the same wallpaper comes with other settings: rewrites it in place
     source.settings.intensity = 30;
     const second = background({wallpaper: source});
     expect(second).not.toBe(first);
     expect(second.settings.intensity).toBe(30);
     expect(first.settings.intensity).toBe(50);
 
-    // * a pattern is drawn the same by day and by night
     expect(background({wallpaper: source}, true)).toBe(background({wallpaper: source}, false));
 
-    // * an image is dimmed by night only
     const image: WallPaper.wallPaper = {...source, id: 'snapshot-image', slug: 'snapshot-image', pFlags: {}};
     const night = background({wallpaper: image}, true);
     expect(night).not.toBe(background({wallpaper: image}, false));
@@ -185,8 +173,7 @@ describe('chat theme helpers', () => {
     expect(isSameWallPaper(paper, {...paper, settings: settings({pFlags: {blur: true}})})).toBe(false);
     expect(isSameWallPaper(paper, wallPaper('other'))).toBe(false);
 
-    // * gradients have no id of their own: their colours tell them apart
-    const gradient = (color: number): WallPaper.wallPaperNoFile => ({_: 'wallPaperNoFile', id: 0, pFlags: {}, settings: settings({background_color: color})});
+    const gradient = makeColorWallPaper;
     expect(isSameWallPaper(gradient(1), gradient(1))).toBe(true);
     expect(isSameWallPaper(gradient(1), gradient(2))).toBe(false);
   });

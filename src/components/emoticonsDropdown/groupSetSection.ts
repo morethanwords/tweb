@@ -8,12 +8,10 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 const hiddenKey = (isEmoji?: boolean) => isEmoji ? 'hiddenGroupEmojiSets' as const : 'hiddenGroupSets' as const;
 
-/** Whether the user collapsed the set the group currently offers in this chat. */
 export function isGroupSetHidden(chatId: ChatId, set: StickerSet.stickerSet, isEmoji?: boolean) {
   return appSettings.stickers[hiddenKey(isEmoji)]?.['' + chatId] === '' + set.id;
 }
 
-/** Keyed by set, so a group swapping packs brings the section back on its own. */
 export function setGroupSetHidden(
   chatId: ChatId,
   set: StickerSet.stickerSet,
@@ -27,21 +25,16 @@ export function setGroupSetHidden(
   });
 }
 
-/** The set's own title, or the section name while the group offers nothing yet. */
 export function getGroupSetTitle(set: StickerSet.stickerSet, isEmoji?: boolean) {
   return set ?
     wrapEmojiText(set.title) :
     i18n(isEmoji ? 'GroupEmojiPack' : 'GroupStickers');
 }
 
-/** Takes an admin from the panel straight to the screen that configures the group's set. */
 export function openGroupSetTab(chatId: ChatId, isEmoji: boolean) {
-  // from the registry: the panel lives under the chat input, which the sidebar imports
   const {appSidebarRight, tabs: {AppGroupStickersTab}} = hotReloadGuard;
 
-  // the panel stays usable with the tab open, so repeated taps must not stack copies of it.
-  // The same tab serves both variants, hence the payload comparison rather than an
-  // instance check alone.
+  // the same tab serves both variants: compare the payload, not only the instance
   const current = appSidebarRight.getHistory().slice(-1)[0];
   if(
     current instanceof AppGroupStickersTab &&
@@ -56,10 +49,6 @@ export function openGroupSetTab(chatId: ChatId, isEmoji: boolean) {
   appSidebarRight.toggleSidebar(true);
 }
 
-/**
- * The button tdesktop puts in the section header: an admin is taken to the setup screen,
- * everyone else collapses the section to the bottom of the panel (or brings it back).
- */
 export function createGroupSetHeaderButton(options: {
   canEdit: boolean,
   hidden: boolean,

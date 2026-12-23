@@ -1,9 +1,3 @@
-/*
- * Minimal Node-`Buffer`-compatible view over `Uint8Array` — only the methods the
- * SCTP signaling port needs. tweb runs in the browser, where Node's `Buffer` is
- * absent; this lets `sctpSignaling.ts` stay a near-verbatim port.
- */
-
 export default class ByteBuf extends Uint8Array {
   static alloc(size: number): ByteBuf {
     return new ByteBuf(size);

@@ -1,12 +1,11 @@
+import type {User} from '@layer';
 import makeError from '@helpers/makeError';
+import noop from '@helpers/noop';
+import deferredPromise from '@helpers/cancellablePromise';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import '@helpers/peerIdPolyfill';
-import {makeContactsManager} from '@/tests/helpers/contactsManager';
-
-// The dialogs of a custom folder wait for the contacts (dialogsStorage.prepareFolderForFilter, before getDialogs
-// reads them and calls itself again), and so does the contacts list. When contacts.getContacts failed (a flood wait,
-// a server error), the promise they waited on never settled - the folder stayed empty until a reload - and the next
-// call handed out the same promise again.
+import {makeContactUser, makeContactsAnswer, makeContactsManager, makeUserSavingManager, startWithStoredUsers} from '@/tests/helpers/contactsManager';
+import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 
 const HUNG = 'hung';
 const settled = <T>(promise: Promise<T>) => withTimeout(promise, 50, HUNG);
@@ -31,7 +30,6 @@ describe('the contacts, when their request fails', () => {
     expect(first.cached).toBeFalsy();
     await settled(first.promise);
 
-    // * as getDialogs does once the folder is prepared: a wait for each refusal would ask the server in a loop
     const again = manager.fillContacts();
 
     expect(again.cached).toBe(true);
@@ -43,12 +41,11 @@ describe('the contacts, when their request fails', () => {
     invokeApi.mockRejectedValueOnce(flood());
     await settled(manager.fillContacts().promise);
 
-    invokeApi.mockResolvedValueOnce({_: 'contacts.contacts', contacts: [{_: 'contact', user_id: 10}], users: []});
+    invokeApi.mockResolvedValueOnce(makeContactsAnswer([10]));
     const known = manager.fillContacts().promise;
 
     expect(invokeApi).toHaveBeenCalledTimes(2);
     await vi.waitFor(async() => expect([...await settled(manager.fillContacts().promise) as Set<UserId>]).toEqual([10]));
-    // * the set handed out with the refusal is the one the answer fills
     expect([...await known]).toEqual([10]);
     expect(invokeApi).toHaveBeenCalledTimes(2);
   });
@@ -63,7 +60,6 @@ describe('the close friends', () => {
     });
 
     await expect(manager.updateCloseFriends([(30 as UserId).toPeerId(false)], [])).rejects.toThrow();
-    // * the list sent would have been the new one alone: the close friends there are would have been dropped
     expect(invokeApi).not.toHaveBeenCalledWith('contacts.editCloseFriends', expect.anything());
   });
 
@@ -72,7 +68,7 @@ describe('the close friends', () => {
     (manager as any).users[10] = {_: 'user', id: 10, pFlags: {contact: true, close_friend: true}};
     invokeApi.mockImplementation(async(method: string) => {
       if(method === 'contacts.getContacts') {
-        return {_: 'contacts.contacts', contacts: [{_: 'contact', user_id: 10}], users: []};
+        return makeContactsAnswer([10]);
       }
 
       return true;
@@ -81,5 +77,59 @@ describe('the close friends', () => {
     await manager.updateCloseFriends([(30 as UserId).toPeerId(false)], []);
 
     expect(invokeApi).toHaveBeenCalledWith('contacts.editCloseFriends', {id: [10, 30]});
+  });
+});
+
+describe('the contacts kept from the last time', () => {
+  const user = (id: number) => makeContactUser(id, 'User ' + id);
+
+  const start = async(stored: User.user[]) => {
+    const {manager, invokeApi, dispatchEvent} = makeUserSavingManager();
+    const any = manager as any;
+    Object.assign(any, {
+      appStoriesManager: {saveApiPeerStories: noop},
+      appProfileManager: {getCachedFullUser: noop},
+      apiUpdatesManager: {addMultipleEventsListeners: vi.fn()}
+    });
+    Object.assign(any.rootScope, {addEventListener: vi.fn()});
+    vi.useFakeTimers();
+    try {
+      await startWithStoredUsers(manager, stored, {contactsListCachedTime: 1});
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const contactsUpdates = (userId: number) => dispatchedEvents(dispatchEvent, 'contacts_update').filter((id) => id === userId);
+    return {manager, invokeApi, contactsUpdates, releasePeer: any.peersStorage.releasePeer as ReturnType<typeof vi.fn>};
+  };
+
+  test('drop one who stopped being a contact while the client was away, once the server\'s list says so', async() => {
+    const {manager, invokeApi, contactsUpdates, releasePeer} = await start([user(10), user(20)]);
+    expect(manager.isContact(20)).toBe(true);
+    invokeApi.mockResolvedValue(makeContactsAnswer([10], [user(10)]));
+
+    await manager.fillContacts().promise;
+    await vi.waitFor(() => expect(manager.isContact(20)).toBe(false));
+
+    expect([...await manager.getContacts()]).toEqual([10]);
+    expect(manager.getUser(20).pFlags.contact).toBeFalsy();
+    expect(contactsUpdates(20)).toHaveLength(1);
+    expect(releasePeer).toHaveBeenCalledWith((20).toPeerId(), 'contact');
+  });
+
+  test('keep one made a contact while the server\'s list was on its way, which is older than that', async() => {
+    const {manager, invokeApi, contactsUpdates, releasePeer} = await start([user(10), user(20)]);
+    const pending = deferredPromise<any>();
+    invokeApi.mockReturnValue(pending);
+    manager.fillContacts();
+
+    manager.saveApiUsers([user(30)]);
+    pending.resolve(makeContactsAnswer([10], [user(10)]));
+    await vi.waitFor(() => expect(manager.isContact(20)).toBe(false));
+
+    expect([...await manager.getContacts()].sort()).toEqual([10, 30]);
+    expect(manager.isContact(30)).toBe(true);
+    expect(contactsUpdates(30)).toHaveLength(1);
+    expect(releasePeer).not.toHaveBeenCalledWith((30).toPeerId(), 'contact');
   });
 });

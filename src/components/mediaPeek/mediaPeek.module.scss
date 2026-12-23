@@ -1,13 +1,10 @@
 @use "../../scss/mixins" as *;
 @use "../../scss/variables" as *;
 
-// * the springy one, for switching between neighbours
 $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
 
-// * the one clock of the opening and the closing: 0 over what it is opened on, 1 shown. The flight,
-// * the crop and the cut are all worked out from it, so they move together - transitioned on their
-// * own, the transform runs on the compositor and a clip-path on the main thread, and the clip lags
-// * behind the picture it is meant to cut
+// the one clock of opening and closing: transitioned separately, the transform runs on the compositor and clip-path
+// on the main thread, so the clip lags behind the picture
 @property --media-peek-progress {
   syntax: '<number>';
   inherits: true;
@@ -19,8 +16,7 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
   inset: 0;
   z-index: var(--media-peek-z-index, 4);
   pointer-events: none;
-  // * the registered initial value, spelled out for a browser without `@property`: there it snaps
-  // * from one end to the other instead of leaving every calc() above without a value
+  // spelled out for a browser without `@property`: there it snaps from one end to the other instead of leaving calc() with no value
   --media-peek-progress: 0;
 
   @include animation-level-global(2) {
@@ -47,8 +43,6 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
     opacity: 1;
   }
 
-  // * cut where the area it is opened from cuts what it is opened on, as the media viewer's mover is,
-  // * until it has grown out from under those edges
   &Frame {
     --media-peek-rest: calc(1 - var(--media-peek-progress));
     position: absolute;
@@ -60,13 +54,11 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
       calc(var(--edge-left, 0px) * var(--media-peek-rest))
     );
 
-    // * with nowhere to fly back to, it is put away where it is
     &.inPlace {
       --media-peek-progress: 1;
     }
   }
 
-  // * sits over what it was opened on until the peek is visible, and flies back there when it closes
   &Mover {
     position: absolute;
     inset: 0;
@@ -88,13 +80,11 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
     justify-content: center;
   }
 
-  // * switching to another one: the old one shrinks away as the new one springs up
   &Item.entering,
   &Item.leaving {
     transform: scale(.4);
     opacity: 0;
 
-    // reduced: the two crossfade where they stand
     @include animation-level-below-global(2) {
       transform: none;
     }
@@ -117,7 +107,6 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
       object-fit: cover;
     }
 
-    // * a video still loading shows its progress over the poster, as the media viewer does
     :global(.preloader-container) {
       z-index: 2;
     }
@@ -132,7 +121,6 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
       }
     }
 
-    // * a photo, video or GIF grows from the crop it is shown in, with its corners, into a rounded whole
     &.clip {
       clip-path: inset(
         calc(var(--crop-y, 0px) * var(--media-peek-rest))
@@ -156,7 +144,6 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
     }
   }
 
-  // * the media shows at once, growing out of what it is opened on
   &Media,
   &Emoji,
   :global(.emoji-animation) {
@@ -177,15 +164,11 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
     transition: none;
   }
 
-  // * put away, it flies back whole into what it was opened on and is gone once it lands there, as the
-  // * media viewer's mover is; only with nowhere to fly back to does it fade where it is
   &.closing &Media {
     opacity: 1;
   }
 
-  // * a sticker or a custom emoji is put away the way the sticker viewer put it away: it fades while
-  // * it shrinks. Its big render is not the small one it came from - it has its own padding, and a
-  // * video sticker its own frame - so landing on it opaque shows the swap
+  // the big render has its own padding (a video sticker its own frame), so landing opaque on the small one shows the swap
   &.closing &Media.fading,
   &.closing &Frame.inPlace &Media {
     opacity: 0;

@@ -12,29 +12,20 @@ import {
   ROOT_SECTION_ID,
   settingsSearchVersion
 } from './registry';
+import {isSectionAvailable, loadSectionConditions} from './openers';
 import type {SettingsSearchEntryKind} from './types';
 
-/**
- * Synonyms live in the language pack, not in the build-time index: a row titled
- * `K` picks up `K.SearchKeywords` when the pack has it — a list separated by
- * commas or newlines, as iOS writes its `SettingsSearch_Synonyms_*`. That is what
- * makes keywords translatable: they travel with the rest of the strings and
- * change with the language, without a rebuild.
- */
+/** A row titled `K` picks up `K.SearchKeywords` from the language pack (comma or newline separated), so keywords are translatable without a rebuild. */
 const KEYWORDS_SUFFIX = '.SearchKeywords';
 const KEYWORDS_SEPARATOR = /[,\n]/;
 
 export type SettingsSearchItem = {
   id: string,
-  /** Section to navigate to. */
   sectionId: string,
   titleLangKey: LangPackKey,
-  /** Label to scroll to and flash inside the section; absent when the result IS the section. */
   anchorLangKey?: LangPackKey,
   kind: SettingsSearchEntryKind | 'section',
-  /** Top-level section the result belongs to; absent for the Settings list itself. */
   categoryLangKey?: LangPackKey,
-  /** Pictures that category — drawn on the first result of each run, as on iOS. */
   categoryIcon?: Icon,
   pathKeys: LangPackKey[]
 };
@@ -43,11 +34,7 @@ let items: Map<string, SettingsSearchItem>;
 let index: SearchIndex<string>;
 let titles: Map<string, string>;
 
-/**
- * `I18n.format` echoes the key back when the pack has no string for it, and some
- * strings legitimately read like their key (`Animations`) — so ask the pack
- * whether it knows the key instead of comparing the result to it.
- */
+// `I18n.format` echoes the key back when the pack has no string, and some strings legitimately read like their key (`Animations`): ask the pack instead of comparing.
 const resolve = (key: LangPackKey) => I18n.strings.has(key) ? I18n.format(key, true) : '';
 
 const resolveKeywords = (key: LangPackKey) => {
@@ -55,7 +42,6 @@ const resolveKeywords = (key: LangPackKey) => {
   return value ? value.split(KEYWORDS_SEPARATOR).map((keyword) => keyword.trim()).filter(Boolean) : [];
 };
 
-/** The top-level section a result lives under — its category, the way iOS groups them. */
 const getCategory = (sectionId: string) => {
   const [, category] = getSectionChain(sectionId);
   const section = category && getSections().get(category);
@@ -71,7 +57,7 @@ const build = () => {
     if(!item.titleLangKey) return;
 
     const title = resolve(item.titleLangKey);
-    if(!title) return; // the pack has nothing to show — nothing to search either
+    if(!title) return;
 
     items.set(item.id, item);
     titles.set(item.id, title);
@@ -98,9 +84,6 @@ const build = () => {
     }, section.aliasLangKeys || []);
   }
 
-  // A label that repeats a section's own name says nothing the section result
-  // does not: the row that opens it from the parent, and the header it repeats
-  // inside itself. Keep the section — it navigates there — and drop both.
   const sectionLabels = new Set<string>();
   for(const section of getSections().values()) {
     for(const key of [section.titleLangKey, ...(section.aliasLangKeys || [])].filter(Boolean)) {
@@ -109,9 +92,7 @@ const build = () => {
     }
   }
 
-  // The row that opens a section often carries a key of its own — a screen titled
-  // `TwoStepVerificationTitle` is opened by a row titled `TwoStepVerification` —
-  // so the same repetition has to be caught by what the user reads, not by the key.
+  // Compare localized labels because a section and the row that opens it can use different keys for the same title.
   const childLabels = new Map<string, Set<string>>();
   for(const section of getSections().values()) {
     if(!section.parentId) continue;
@@ -132,11 +113,8 @@ const build = () => {
 
     const title = resolve(entry.titleLangKey);
 
-    // the row leading into a section of its own, whatever key it is written with
     if(title && childLabels.get(entry.sectionId)?.has(title.toLowerCase())) continue;
 
-    // …and a different key that reads the same as the section it lives in
-    // (`Active sessions` under `Active Sessions`) is that same repetition
     if(sameLabel(title, resolve(getSections().get(entry.sectionId).titleLangKey))) continue;
 
     add({
@@ -151,9 +129,12 @@ const build = () => {
   }
 };
 
+const isAvailable = (item: SettingsSearchItem) => getSectionChain(item.sectionId).every(isSectionAvailable);
+
 let builtVersion = -1;
 
 const ensureBuilt = () => {
+  void loadSectionConditions();
   const version = settingsSearchVersion();
   if(items && builtVersion === version) return;
 
@@ -161,17 +142,9 @@ const ensureBuilt = () => {
   builtVersion = version;
 };
 
-// Titles and keywords both come from the language pack, so a new pack means a
-// new index — including keywords a translator added for a language we ship no
-// English fallback for.
 hotListen(import.meta.hot, rootScope, 'language_change', bumpSettingsSearchVersion);
 hotListen(import.meta.hot, rootScope, 'language_apply', bumpSettingsSearchVersion);
 
-/**
- * Ranks a title-first: whole-title prefix beats a match somewhere inside, and
- * shallower sections beat deeper ones — a top-level row should never sit under a
- * row three tabs down that happens to sort earlier.
- */
 const scoreOf = (id: string, query: string) => {
   const title = titles.get(id).toLowerCase();
   if(title.startsWith(query)) return 0;
@@ -193,7 +166,6 @@ export function searchSettings(query: string): SettingsSearchItem[] {
     return {
       id,
       score: scoreOf(id, lowerCased),
-      // a section outranks the rows inside it — "Notifications" before its toggles
       isSection: item.kind === 'section' ? 0 : 1,
       depth: getSectionDepth(item.sectionId)
     };
@@ -204,27 +176,23 @@ export function searchSettings(query: string): SettingsSearchItem[] {
       a.depth - b.depth ||
       titles.get(a.id).localeCompare(titles.get(b.id));
   })
-  .map(({id}) => items.get(id));
+  .map(({id}) => items.get(id))
+  .filter(isAvailable);
 
-  // Same-category results end up in one run, categories ordered by their best
-  // match — that run is what the list draws under a single category icon, led by
-  // the section itself the way iOS lists a category before its items.
   const runs: Map<LangPackKey, SettingsSearchItem[]> = new Map();
   for(const item of ranked) {
     const run = runs.get(item.categoryLangKey) || runs.set(item.categoryLangKey, []).get(item.categoryLangKey);
     run.push(item);
   }
 
-  // sections keep their rank order among themselves, ahead of the rows
   return [...runs.values()]
   .map((run) => run.filter((item) => item.kind === 'section').concat(run.filter((item) => item.kind !== 'section')))
   .flat();
 }
 
-/** What the list shows before anything is typed. */
 export function getSettingsSearchSuggestions(recentIds: string[]): SettingsSearchItem[] {
   ensureBuilt();
-  return recentIds.map((id) => items.get(id)).filter(Boolean);
+  return recentIds.map((id) => items.get(id)).filter((item) => item && isAvailable(item));
 }
 
 export function getSettingsSearchTitle(item: SettingsSearchItem) {
@@ -234,10 +202,6 @@ export function getSettingsSearchTitle(item: SettingsSearchItem) {
 
 const PATH_SEPARATOR = ' › ';
 
-/**
- * The whole way down to the result — `Appearance › Chat Wallpaper` for Set a
- * Color — the way iOS spells its breadcrumbs out on every row.
- */
 export function getSettingsSearchPath(item: SettingsSearchItem) {
   return item.pathKeys.map(resolve).filter(Boolean).join(PATH_SEPARATOR);
 }

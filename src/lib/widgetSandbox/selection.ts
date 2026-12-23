@@ -38,19 +38,16 @@ export function getWidgetSelectedText(container: Element) {
   return '';
 }
 
-/** `range` reaches into the widget of `host`: an end in its root or at the host, or the host within it. */
 function reachesWidget(range: AbstractRange, host: Element, root: ShadowRoot) {
   const {startContainer, startOffset, endContainer, endOffset} = range;
   if(root.contains(startContainer) || root.contains(endContainer)) return true;
   if(isAtNode(startContainer, startOffset, host) || isAtNode(endContainer, endOffset, host)) return true;
-  // * both ends in the page's tree
   const live = host.ownerDocument.createRange();
   live.setStart(startContainer, startOffset);
   live.setEnd(endContainer, endOffset);
   return live.intersectsNode(host);
 }
 
-/** The point (`container`, `offset`) is at `node`: just before it, inside it or just after it. */
 function isAtNode(container: Node, offset: number, node: Node) {
   const around = node.ownerDocument.createRange();
   around.selectNode(node);

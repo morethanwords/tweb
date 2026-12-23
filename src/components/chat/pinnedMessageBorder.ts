@@ -1,4 +1,5 @@
 // https://github.com/evgeny-nadymov/telegram-react/blob/master/src/Components/ColumnMiddle/PinnedMessageBorder.js
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 enum BAR_HEIGHTS {
   ONE = 40,
@@ -32,11 +33,7 @@ export default class PinnedMessageBorder {
     const radius = 1.5;
 
     let d = '';
-    /* if(count === 3) {
-      d = this.drawRect(0, 0, WIDTH, barHeight, radius)
-        + this.drawRect(0, barHeight + GAP, WIDTH, barHeight + 1, radius)
-        + this.drawRect(0, barHeight * 2 + GAP * 2 + 1, WIDTH, barHeight, radius);
-    } */if(count === 2) {
+    if(count === 2) {
       d = this.drawRect(0, 0, WIDTH, barHeight, radius) + this.drawRect(0, barHeight + GAP * 2, WIDTH, barHeight, radius);
     } else {
       for(let i = 0; i < count; ++i) {
@@ -45,8 +42,8 @@ export default class PinnedMessageBorder {
     }
 
     if(!this.clipPath) {
-      this.clipPath = document.createElementNS('http://www.w3.org/2000/svg', 'clipPath');
-      this.path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      this.clipPath = document.createElementNS(SVG_NS, 'clipPath');
+      this.path = document.createElementNS(SVG_NS, 'path');
 
       this.clipPath.append(this.path);
     }
@@ -119,12 +116,10 @@ export default class PinnedMessageBorder {
     if(index <= 1) {
       return 0;
     } else if(index >= (count - 2)) {
-      return trackHeight - BAR_HEIGHTS.ONE/*  - barHeight */;
+      return trackHeight - BAR_HEIGHTS.ONE;
     }
 
-    // return (index + 1) * barHeight + index * GAP;
     return (index - 2) * barHeight + index * GAP;
-    // return (barHeight + GAP * 2) / 2 + (index - 2) * (barHeight + GAP);
   };
 
   private getTrackHeight = (count: number, barHeight: number) => {
@@ -177,11 +172,11 @@ export default class PinnedMessageBorder {
     this.wrapper.style.cssText = `clip-path: url(#${clipPathId}); width: ${WIDTH}px; height: ${trackHeight}px; transform: translateY(-${trackTranslateY}px);`;
 
     if(!this.svg) {
-      this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      this.svg = document.createElementNS(SVG_NS, 'svg');
       this.svg.setAttributeNS(null, 'height', '0');
       this.svg.setAttributeNS(null, 'width', '0');
 
-      this.defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+      this.defs = document.createElementNS(SVG_NS, 'defs');
       this.defs.append(clipPath);
 
       this.svg.append(this.defs);

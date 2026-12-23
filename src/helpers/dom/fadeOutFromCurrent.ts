@@ -1,7 +1,12 @@
-/** Fades an element out from however visible it is now - midway through its own fade in, say - and keeps it unseen */
+import removeWithAnimations from '@helpers/dom/removeWithAnimations';
+
 export default function fadeOutFromCurrent(element: Element, duration: number) {
   return element.animate(
     [{opacity: getComputedStyle(element).opacity}, {opacity: 0}],
     {duration, easing: 'ease-out', fill: 'forwards'}
   );
+}
+
+export function fadeOutAndRemove(element: Element, duration: number) {
+  return fadeOutFromCurrent(element, duration).finished.catch(() => {}).then(() => removeWithAnimations(element));
 }

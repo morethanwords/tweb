@@ -1,11 +1,3 @@
-/*
- * Replay protection of 1-on-1 signaling. tgcalls (EncryptedConnection.cpp
- * registerIncomingCounter) remembers only the largest 64 counters it has seen:
- * a packet with a counter in that list, or older than the list's window once it
- * is full, is refused. A Map of every counter ever seen did the same job at
- * first and then grew with the call — one entry per packet the peer chose to
- * send.
- */
 import {describe, expect, it} from 'vitest';
 import {P2P_SIGNALING_INCOMING_COUNTERS_KEPT} from '@lib/calls/constants';
 import P2PEncryptor from '@lib/calls/p2P/p2PEncryptor';
@@ -13,8 +5,6 @@ import P2PEncryptor from '@lib/calls/p2P/p2PEncryptor';
 const KEY = new Uint8Array(256).map((_, i) => (i * 7 + 3) & 0xff);
 const PAYLOAD = new TextEncoder().encode('{"@type":"MediaState"}');
 
-// The caller's packets as the callee receives them: one encryptor per side,
-// the same key, complementary key-derivation offsets.
 function makePair() {
   return {caller: new P2PEncryptor(true, KEY), callee: new P2PEncryptor(false, KEY)};
 }
@@ -54,7 +44,6 @@ describe('P2PEncryptor replay window', () => {
       expect(await decrypt(callee, await packetWithSeq(caller, seq))).toEqual(PAYLOAD_BYTES);
     }
 
-    // Largest seen is window + 6: counter 7 is the oldest still inside.
     expect(await decrypt(callee, await packetWithSeq(caller, 200))).toEqual(PAYLOAD_BYTES);
     expect(register(callee, 7)).toBe(false);
     expect(register(callee, 200 - window + 1)).toBe(true);
@@ -66,7 +55,6 @@ describe('P2PEncryptor replay window', () => {
     const window = P2P_SIGNALING_INCOMING_COUNTERS_KEPT;
     const list = (callee as any).largestIncomingCounters as number[];
 
-    // Out-of-order arrival, some duplicates, ten thousand packets.
     for(let i = 0; i < 10000; ++i) {
       const counter = 1 + ((i * 37) % 9973);
       const accepted = register(callee, counter);
@@ -79,12 +67,10 @@ describe('P2PEncryptor replay window', () => {
       }
     }
 
-    // Every kept counter lies within the window below the largest one.
     const largest = list[list.length - 1];
     for(const counter of list) {
       expect(counter + window).toBeGreaterThan(largest);
     }
-    // Everything the window holds is a replay from now on.
     for(const counter of [...list]) {
       expect(register(callee, counter)).toBe(false);
     }

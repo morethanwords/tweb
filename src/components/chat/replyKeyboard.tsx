@@ -24,24 +24,17 @@ import {I18n} from '@lib/langPack';
 import Modes from '@config/modes';
 import liteMode from '@helpers/liteMode';
 import noop from '@helpers/noop';
-import {EASING_Y} from '@components/chat/bubbleShape';
+import {KEYBOARD_DURATION} from '@components/chat/keyboardTiming';
+import {canSlideComposer, slideComposer} from '@components/chat/composerSlide';
 import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
 import {APP_TABS, LEFT_COLUMN_ACTIVE_CLASSNAME, RIGHT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';
 import overlayCounter from '@helpers/overlayCounter';
 import contextMenuController from '@helpers/contextMenuController';
 
 let keyboardId = 0;
-// * Android's keyboard time (AdjustPanLayoutHelper.keyboardDuration), in its curve (`EASING_Y`)
-export const KEYBOARD_DURATION = 250;
+export {KEYBOARD_DURATION} from '@components/chat/keyboardTiming';
 export const KEYBOARD_FADE_IN = 200;
 
-/**
- * A bot's keyboard, laid out under the message field like the inline keyboard under a bubble. The
- * field moves up by its height, and the history with it (`Chat.setChatInputKeyboardHeight`). It is a
- * part of the composer rather than a popup, and opens and closes as on iOS and Android: by itself when
- * a keyboard comes and when the chat opens (`autoShow`), by the button, and it stays open until that
- * button, Escape or a single-use keyboard's press closes it.
- */
 export default class ReplyKeyboard extends EventListenerBase<{
   open: () => void,
   close: () => void
@@ -60,19 +53,11 @@ export default class ReplyKeyboard extends EventListenerBase<{
   private active = false;
   private navigationItem: NavigationItem;
   private resizeObserver: ResizeObserver;
-  // * what it takes under the field: the keyboard and the gap above it
   private height = 0;
-  // * the field going up or down with it
   private slide: Animation;
-  // * what it came to take under the field meanwhile (another keyboard), once the field is there
   private slideEndHeight: number;
-  // * the keyboard it last saw come - another one opens by itself - and whether it was used up then: one that is now
-  // * goes (a keyboard reopened by the user once used up stays)
   private seenMid: number;
   private seenHidden: boolean;
-  // * what is to be shown once nothing stands in its place any more (`retry`): one that would have opened by itself
-  // * meanwhile, and the keyboard the field took with it (a selection, the expanded editor, a recording) - its message,
-  // * and whether it was used up then
   private autoShowPending = false;
   private restore: {mid: number, hidden: boolean};
 
@@ -110,15 +95,11 @@ export default class ReplyKeyboard extends EventListenerBase<{
         if(await this.checkAvailability()) {
           const replyMarkup = this.getReplyMarkup() as ReplyMarkup.replyKeyboardMarkup;
           const spent = replyMarkup.pFlags.hidden && !(replyMarkup.mid === this.seenMid && this.seenHidden);
-          // * a single-use one is spent by the user's next message, typed too: it goes, a persistent one as well, its
-          // * button stays for it
           if(this.isActive() && spent) this.toggle(false);
           else if(this.isActive()) {
             await this.render();
-            // * persistent or not now
             this.updateDismissal();
           }
-          // * a keyboard another message brought opens by itself, as it does on iOS and Android
           else if(this.getReplyMarkup().mid !== this.seenMid) this.autoShow();
         }
 
@@ -142,11 +123,11 @@ export default class ReplyKeyboard extends EventListenerBase<{
     this.listenerSetter.add(overlayCounter)('change', (isActive) => {
       if(!isActive) this.onShownChange(this.isChatShown());
     });
-    // * a menu (a message's, the attachments') counts no overlay, and has an Escape of its own as well
+    // Context menus sit outside `overlayCounter` and keep Escape while open, so retry when the menu closes.
     this.listenerSetter.add(contextMenuController)('toggle', (open) => {
       if(!open) this.onShownChange(this.isChatShown());
     });
-    // * a window widened past a phone's shows the chat beside the list, which no change of chat or column tells
+    // Crossing the handheld breakpoint can reveal the chat without a chat or tab change.
     this.listenerSetter.add(mediaSizes)('changeScreen', () => {
       this.onShownChange(this.isChatShown());
     });
@@ -179,18 +160,11 @@ export default class ReplyKeyboard extends EventListenerBase<{
     return !!(replyMarkup as ReplyMarkup.replyKeyboardMarkup).pFlags?.persistent && chat.peerId.isUser() && chat.isBot;
   }
 
-  // * the keyboard the user closed, of this history (a topic's is its own): it does not open by itself again,
-  // * until another message brings one or the user opens it (`closed_botkeyboard_` of Android, iOS's
-  // * `closedButtonKeyboardMessageId`)
   private isClosedByUser(replyMarkup: ReplyMarkup) {
     const {chat} = this.chatInput;
     return chat.appState.closedReplyKeyboards?.[chat.historyStorage.key] === replyMarkup.mid;
   }
 
-  /**
-   * The user's own open or close, remembered: the button, Escape, the device's keyboard taking an ordinary one's place,
-   * a press of a single-use one - which closes a persistent one too (`evenPermanent`)
-   */
   public toggleByUser(enable = !this.active, byKeyboard?: boolean, evenPermanent?: boolean) {
     if(enable === this.active || (!enable && !evenPermanent && this.isPermanent())) {
       return;
@@ -219,9 +193,6 @@ export default class ReplyKeyboard extends EventListenerBase<{
       return;
     }
 
-    // * not while something stands in its place for a while - the chat out of view (one under another, behind the chat
-    // * list on a phone), a popup or a menu, whose focus and Escape it would take, the emoji panel the user has open, a
-    // * field given way to a selection, expanded or recording: once that is over
     if(!this.isFieldFree()) {
       this.autoShowPending = true;
       return;
@@ -239,16 +210,10 @@ export default class ReplyKeyboard extends EventListenerBase<{
       this.chatInput.canShowReplyKeyboard();
   }
 
-  // * a popup or a menu over the chat, whose focus and Escape are theirs
   private isCovered() {
     return overlayCounter.isOverlayActive || contextMenuController.isOpened();
   }
 
-  /**
-   * Something that stood in its place is gone: what was to be shown is, if nothing else stands there still - the
-   * keyboard the field took with it as it was, whatever opened it (the user, over their text too), but not once used up
-   * meanwhile (answered from another device); else one that would have opened by itself
-   */
   private retry(animate = true, shown?: boolean) {
     if(this.active) {
       this.autoShowPending = false;
@@ -279,22 +244,13 @@ export default class ReplyKeyboard extends EventListenerBase<{
     }
   }
 
-  /**
-   * A tap on the field brings the device's keyboard in its place: an ordinary one is closed, as the user would - a
-   * persistent one only gives way, back once that keyboard goes (iOS, Android)
-   */
   public giveWayToDeviceKeyboard() {
     if(this.isPermanent()) this.toggle(false);
     else this.toggleByUser(false);
   }
 
-  /**
-   * The field gives way to something else: the keyboard goes with it, and comes back with it (`resume`) - at once where
-   * what comes takes its very place (the emoji panel under the field)
-   */
   public suspend(animate = true) {
     if(!this.active) {
-      // * on its way down already: out of the way now, if what comes takes its place
       if(!animate) this.toggle(false, false, false);
       return;
     }
@@ -304,15 +260,12 @@ export default class ReplyKeyboard extends EventListenerBase<{
     this.toggle(false, false, animate);
   }
 
-  /** What stood in its place (a selection, the expanded editor, a recording, the emoji panel) is gone */
   public resume() {
     this.retry();
   }
 
-  // * the chat in view: the top of the stack, and on a phone the column shown (as `Chat`'s observers have it)
   private isChatShown(tabId?: APP_TABS) {
     const {chat} = this.chatInput;
-    // * a chat with no peer (the dialog deleted) shows nothing
     if(!chat.peerId || chat.appImManager.chat !== chat || mediaSizes.activeScreen !== ScreenSize.mobile) {
       return !!chat.peerId && chat.appImManager.chat === chat;
     }
@@ -325,16 +278,11 @@ export default class ReplyKeyboard extends EventListenerBase<{
     return !classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME) && !classList.contains(RIGHT_COLUMN_ACTIVE_CLASSNAME);
   }
 
-  // * coming into view (or out of under a popup) it opens at once, as the rest of what is shown
   private onShownChange(shown: boolean) {
     this.updateDismissal(shown);
     if(shown) this.retry(false, shown);
   }
 
-  /**
-   * What closes it while it is open, for the keyboard it shows: the button, and Escape or back - the chat's in view
-   * only, or they would close it from another one - but nothing for a persistent one
-   */
   private updateDismissal(shown = this.isChatShown()) {
     if(this.active && shown && !this.isPermanent()) {
       // * not over a popup's or a menu's Escape: once that is gone (`onShownChange`)
@@ -357,7 +305,6 @@ export default class ReplyKeyboard extends EventListenerBase<{
 
   public async toggle(enable = !this.active, byKeyboard?: boolean, animate = true) {
     if(enable === this.active) {
-      // * at once while it goes down already (another chat, the emoji panel in its place): what is left of the way goes now
       if(!enable && !animate && this.slide) {
         this.settle();
         this.chatInput.chat.setChatInputKeyboardHeight(0);
@@ -371,13 +318,11 @@ export default class ReplyKeyboard extends EventListenerBase<{
     // * closing, it takes no press while it goes down (_replyKeyboard.scss), nor focus with the layer (below)
     this.element.classList.toggle('active', enable);
     if(enable && Modes.a11y) this.element.inert = false;
-    // * a way still going is over at once: the next one goes from where it ends
     this.settle();
 
     if(enable) {
       this.dispatchEvent('open');
       if(IS_TOUCH_SUPPORTED) {
-        // * it takes the place of the device's keyboard
         blurActiveElement();
       }
 
@@ -388,7 +333,6 @@ export default class ReplyKeyboard extends EventListenerBase<{
 
       this.element.classList.add('is-shown');
       this.observeHeight();
-      // * once, as it opens: what it takes under the field, the gap above it included
       this.setHeight(this.element.offsetHeight, animate);
 
       this.updateDismissal();
@@ -416,30 +360,21 @@ export default class ReplyKeyboard extends EventListenerBase<{
     }
   }
 
-  /**
-   * The field stands `height` higher, and the history with it (`Chat.setChatInputKeyboardHeight`). With full
-   * animations the keyboard comes up from the bottom with the field on it, or goes down with it, as the device's
-   * keyboard does on iOS and Android, in Android's time and curve: the field and the keyboard are laid out where
-   * they end at once and only moved there by the compositor, the history at its end with them. With reduced ones the
-   * keyboard fades in where it stands.
-   */
   private setHeight(height: number, animate = true) {
     const was = this.height;
-    if(was === height) {
+    const from = was || this.handedRoom;
+    this.handedRoom = 0;
+    if(was === height && from === height) {
       if(!height) this.element.classList.remove('is-shown');
       return;
     }
 
     this.height = height;
     const composer = this.chatInput.chatInput;
-    const motion = animate &&
-      liteMode.isAvailable('motion') &&
-      composer.isConnected &&
-      composer.ownerDocument.visibilityState !== 'hidden';
+    const motion = animate && canSlideComposer(composer);
     this.chatInput.chat.setChatInputKeyboardHeight(height, motion ? KEYBOARD_DURATION : undefined);
 
-    // * opened or closed at once, or its height changed as it stood (another keyboard came)
-    if(!motion || (was && height)) {
+    if(!motion || (was && height) || from === height) {
       if(!height) this.element.classList.remove('is-shown');
       else if(!was && animate && liteMode.isAvailable('animations')) {
         this.element.animate([{opacity: 0}, {opacity: 1}], {duration: KEYBOARD_FADE_IN});
@@ -448,19 +383,20 @@ export default class ReplyKeyboard extends EventListenerBase<{
       return;
     }
 
-    const distance = height || was;
-    const animation = this.slide = composer.animate(
-      height ?
-        [{translate: `0 ${distance}px`}, {translate: '0 0'}] :
-        [{translate: '0 0'}, {translate: `0 ${distance}px`}],
-      {duration: KEYBOARD_DURATION, easing: EASING_Y, fill: 'forwards'}
-    );
+    const animation = this.slide = height ?
+      slideComposer(composer, height - from, 0) :
+      slideComposer(composer, 0, was);
     animation.finished.then(() => {
       if(this.slide === animation) this.settle();
     }, noop);
   }
 
-  // * the way the field goes, over: down, the keyboard goes away under it as the field takes its place
+  private handedRoom = 0;
+
+  public takeOverRoom() {
+    this.handedRoom = this.chatInput.chat.handOverChatInputRoom('keyboard');
+  }
+
   private settle() {
     const animation = this.slide;
     if(!animation) {
@@ -481,8 +417,6 @@ export default class ReplyKeyboard extends EventListenerBase<{
       return;
     }
 
-    // * another keyboard of another size, or the same one laid out anew (the window's width): the field and the
-    // * history go where it has them at once. Shown, or laid out anew, it has more past one end of it or not
     this.resizeObserver = new ResizeObserver((entries) => {
       const entry = entries[entries.length - 1];
       const height = Math.round(entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height);
@@ -515,11 +449,6 @@ export default class ReplyKeyboard extends EventListenerBase<{
     }
   }
 
-  /**
-   * The user drops the field's answer to `mid` of `peerId` (another chat's message for a reply there): a force reply's is
-   * not set again - and, as desktop has it, a keyboard of the same message goes with it, as the user closes one (a
-   * persistent one stays, and opens with the chat still: the answer is remembered apart from the keyboards closed)
-   */
   public onReplyDropped(mid: number, peerId?: PeerId) {
     const replyMarkup = this.getReplyMarkup();
     const {chat} = this.chatInput;
@@ -531,11 +460,6 @@ export default class ReplyKeyboard extends EventListenerBase<{
     if(this.active) this.toggleByUser(false);
   }
 
-  /**
-   * What the bot asks the empty field to say (`ChatInput.updateKeyboardPlaceholder`): while its keyboard is open, or while
-   * the field answers the message that brought it - a force reply's (Android's, desktop's while it is the last one), not
-   * another chat's message of the same id (a reply there)
-   */
   public getPlaceholder(replyToMsgId: number, replyToPeerId?: PeerId) {
     const replyMarkup = this.getReplyMarkup() as ReplyMarkup.replyKeyboardMarkup | ReplyMarkup.replyKeyboardForceReply;
     const answersIt = replyToMsgId && replyToMsgId === replyMarkup.mid &&
@@ -571,12 +495,9 @@ export default class ReplyKeyboard extends EventListenerBase<{
     this.middlewareHelper.clean();
     this.element.classList.toggle('is-stretched', !replyMarkup.pFlags?.resize);
 
-    // * a single-use keyboard goes once a button of it is pressed (desktop's `singleUse`),
-    // * any other stays for the next one
     // * and is remembered so, as one the user closed, a persistent one too: a contact or a place sent by it is no text to
     // * mark it answered (`AppMessagesManager.mergeReplyKeyboard`), and it would open by itself again with the chat
     const onClick = replyMarkup.pFlags?.single_use ? () => this.toggleByUser(false, false, true) : undefined;
-    // * which ends of it there is more past is in its classes, faded there (_replyKeyboard.scss)
     const dispose = render(() => (
       <Scrollable
         class={ReplyKeyboard.BASE_CLASS + '-scrollable'}
@@ -607,7 +528,6 @@ export default class ReplyKeyboard extends EventListenerBase<{
         </ReplyMarkupLayout>
       </Scrollable>
     ), this.element);
-    // * the next render cleans it away, not only the field's end
     this.middlewareHelper.get().onClean(dispose);
   }
 
@@ -641,11 +561,9 @@ export default class ReplyKeyboard extends EventListenerBase<{
     this.chatInput.updateKeyboardPlaceholder();
   }
 
-  /** The chat it is for, as it opens: its keyboard opens with it, if it would by itself (`autoShow`), once the field is laid out. */
   public setPeer(peerId: PeerId) {
     this.peerId = peerId;
 
-    // * another chat's keyboard is not this one's
     this.autoShowPending = false;
     this.restore = undefined;
     this.toggle(false, false, false);

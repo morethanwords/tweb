@@ -8,6 +8,9 @@
 // never from a computed value: in a shadow root whose host is a size container a computed value is a layout in WebKit
 // (and in Chromium once a rule depends on the container), the very one this has to come before.
 
+// tweb: `widen` recurses once a pseudo-class argument; a selector nested past the syntax-depth cap may match anything
+import { cssTooDeep } from './css-supports';
+
 /** The boxes one layout of a widget may make afresh: as many as a native renderer lays out (twidget's bound). */
 export const LAYOUT_BOXES = 100_000;
 /** And so many more for each of its nodes. */
@@ -132,5 +135,7 @@ function widen(s: string): { out: string; dynamic: boolean } {
  * names one as matching, and a pseudo-element as its element.
  */
 export function widenSelector(selector: string): string {
+  // tweb: the safe direction for the layout budget (css-supports.ts, CSS_MAX_NESTING)
+  if (cssTooDeep(selector)) return '*';
   return widen(selector).out;
 }

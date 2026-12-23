@@ -1,6 +1,7 @@
 import {hexaToHsla} from '@helpers/color';
 import {TOPIC_COLORS} from '@appManagers/constants';
 import wrapAbbreviation from '@lib/richTextProcessor/wrapAbbreviation';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 let svg: SVGSVGElement, span: HTMLElement, defs: HTMLElement;
 const hadColors: Map<number, string> = new Map();
@@ -8,15 +9,13 @@ export default function topicAvatar(color: number, content: string) {
   if(!svg) {
     defs = document.getElementById('svg-defs') as HTMLElement;
 
-    const ns = 'http://www.w3.org/2000/svg';
-
-    svg = document.createElementNS(ns, 'svg');
+    svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttributeNS(null, 'width', '26');
     svg.setAttributeNS(null, 'height', '26');
     svg.setAttributeNS(null, 'viewBox', '0 0 26 26');
     svg.classList.add('topic-icon-svg');
 
-    const use = document.createElementNS(ns, 'use');
+    const use = document.createElementNS(SVG_NS, 'use');
     use.setAttributeNS(null, 'href', '#topic-icon');
     svg.append(use);
 
@@ -56,7 +55,6 @@ export default function topicAvatar(color: number, content: string) {
 
   const clone = span.cloneNode(true) as typeof span;
   (clone.firstElementChild as HTMLElement).style.fill = `url(#${gradientId})`;
-  // (clone.firstElementChild as HTMLElement).style.stroke = `var(--peer-avatar-${color}-filled)`;
   (clone.firstElementChild as HTMLElement).style.stroke = strokeColor;
   clone.lastElementChild.append(wrapAbbreviation(content, true));
   return clone;

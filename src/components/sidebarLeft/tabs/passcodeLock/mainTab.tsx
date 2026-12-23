@@ -3,6 +3,7 @@ import {IS_MOBILE} from '@environment/userAgent';
 import {keepMe} from '@helpers/keepMe';
 import ListenerSetter from '@helpers/listenerSetter';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
+import {PASSCODE_ENABLED_KEY} from '@lib/commonStateStorage';
 import {i18n, LangPackKey} from '@lib/langPack';
 import {usePasscodeActions} from '@lib/passcode/actions';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -19,6 +20,7 @@ import commonStyles from '@components/sidebarLeft/tabs/passcodeLock/common.modul
 import InlineSelect from '@components/sidebarLeft/tabs/passcodeLock/inlineSelect';
 import styles from '@components/sidebarLeft/tabs/passcodeLock/mainTab.module.scss';
 import ShortcutBuilder, {ShortcutKey} from '@components/sidebarLeft/tabs/passcodeLock/shortcutBuilder';
+import {announceAutoLockTime} from '@config/broadcastChannel';
 
 keepMe(ripple);
 
@@ -52,7 +54,7 @@ const MainTab = () => {
   const listenerSetter = new ListenerSetter();
 
   listenerSetter.add(rootScope)('settings_updated', ({key, value}) => {
-    if(key === joinDeepPath('settings', 'passcode', 'enabled')) {
+    if(key === PASSCODE_ENABLED_KEY) {
       mutateEnabled(value);
     }
   });
@@ -189,7 +191,8 @@ const PasscodeSetContent: Component<{
 
   function setLockTimeout(value: number | null) {
     mutateLockTimeout(value);
-    setAppSettings('passcode', 'autoLockTimeoutMins', value);
+    // * once stored: a tab of another MTProto worker left before may hold the site by the time it had
+    setAppSettings('passcode', 'autoLockTimeoutMins', value).then(announceAutoLockTime);
   }
 
   onCleanup(() => {
@@ -204,7 +207,7 @@ const PasscodeSetContent: Component<{
     .open({
       onSubmit: (passcode) => {
         onChangeSecondStep(passcode);
-        passcode = ''; // forget
+        passcode = '';
       },
       buttonText: 'PasscodeLock.Next',
       inputLabel: 'PasscodeLock.EnterAPasscode'
@@ -217,7 +220,7 @@ const PasscodeSetContent: Component<{
       onSubmit: async(passcode, otherTab) => {
         if(passcode !== firstPasscode) throw {};
         await changePasscode(passcode);
-        passcode = ''; // forget
+        passcode = '';
         otherTab.slider.sliceTabsUntilTab(AppPasscodeLockTab, otherTab);
         otherTab.close();
 

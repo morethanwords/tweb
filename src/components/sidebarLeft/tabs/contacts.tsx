@@ -21,14 +21,11 @@ const Contacts: Component = () => {
   const [tab] = useSuperTab<typeof AppContactsTab>();
 
   const [query, setQuery] = createSignal('');
-  // * by last seen until switched, and then the way it was switched to on the next visit too
   const [appSettings, setAppSettings] = useAppSettings();
   const sortMode = () => appSettings.contactsSortMode;
 
   let contactsList: DialogsSelectionList;
 
-  // * the contacts are selected the way the chats are, with a bar standing in for this tab's
-  // * header; it goes with the tab
   const selection = new ContactsSelection({
     managers: tab.managers,
     getHeader: () => tab.header,
@@ -52,7 +49,6 @@ const Contacts: Component = () => {
     });
   };
 
-  // * tdesktop's button: it shows the order it switches to, not the one that is on
   const sortButton = ButtonIcon('sort_name sidebar-header-right', {noRipple: true, ariaLabel: 'AccDescrContactSorting'});
   createEffect(() => {
     replaceButtonIcon(sortButton, sortMode() === 'online' ? 'sort_name' : 'sort_online');
@@ -82,7 +78,6 @@ const Contacts: Component = () => {
     // Focusing while the tab is still sliding in scrolls it, so the field waits
     // for the tab to be on screen — the promise the slider resolves for it.
     tab.shown.then(() => {
-      // a link that names the sort button points at it rather than at the field
       if((tab.payload as AppContactsTabOptions)?.highlight === 'sort') {
         flashControl(sortButton, tab.middlewareHelper.get());
         return;

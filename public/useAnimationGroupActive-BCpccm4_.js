@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Da as e,In as t,Ua as n,Xu as r,qu as i,ud as a}from"./index-C8ynvVR5.js";function o(t,r,a){let o=t.ownerDocument;o.querySelectorAll(`.`+r).forEach(e=>{e.disposeMount?.(),e.remove()});let s=o.createElement(`div`);return s.classList.add(r),t.after(s),s.disposeMount=n(()=>i(e,{get children(){return a()}}),s),s}function s(e,n,i){r(()=>{if(n()){t.refreshGroup(e);return}let r=i();r&&a(t.holdUnder(r)),t.checkAnimations(!0,e)})}export{o as n,s as t};
+//# sourceMappingURL=useAnimationGroupActive-BCpccm4_.js.map

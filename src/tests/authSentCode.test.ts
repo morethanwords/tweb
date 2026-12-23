@@ -3,7 +3,6 @@ import {describe, expect, it} from 'vitest';
 import {AuthSentCode, AuthSentCodeType} from '@layer';
 
 import {
-  SentCode,
   beginsOk,
   getCodeBeginning,
   getCodeInputKind,
@@ -15,23 +14,10 @@ import {
   sentCodeToCardSpec,
   withPhoneNumber
 } from '@/pages/sentCode';
-
-const PHONE = '+99966 123456';
-
-function sentCode(type: AuthSentCodeType, rest?: Partial<SentCode>): SentCode {
-  return {
-    _: 'auth.sentCode',
-    type,
-    phone_code_hash: 'hash',
-    phone_number: PHONE,
-    ...rest
-  };
-}
+import {SENT_CODE_PHONE as PHONE, makeSentCode as sentCode} from '@/tests/helpers/sentCode';
 
 describe('auth sentCode routing', () => {
   it('sends a login-email requirement to the email-setup card', () => {
-    // the login cannot continue until an address is attached, and the setup
-    // purpose needs the pending phone login to tie it to
     const spec = sentCodeToCardSpec(sentCode({
       _: 'auth.sentCodeTypeSetUpEmailRequired',
       pFlags: {google_signin_allowed: true}
@@ -116,7 +102,6 @@ describe('secret word validation', () => {
     expect(beginsOk('', 'Telegram')).toBe(true);
     expect(beginsOk('Tel', 'Telegram')).toBe(true);
     expect(beginsOk('Telegram', 'Telegram')).toBe(true);
-    // the beginning is only the start — the rest of the secret is unknown
     expect(beginsOk('Telegraphy', 'Telegr')).toBe(true);
   });
 
@@ -140,7 +125,6 @@ describe('resend labels', () => {
   });
 
   it('offers nothing when the server named no next type', () => {
-    // without a next_type there is nothing to resend — the row stays hidden
     expect(getResendLangKey(undefined)).toBeUndefined();
   });
 

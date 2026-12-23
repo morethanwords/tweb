@@ -2,9 +2,16 @@ import type fastBlur from '@vendor/fastBlur';
 import addHeavyTask from '@helpers/heavyQueue';
 import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
 import IS_CANVAS_FILTER_SUPPORTED from '@environment/canvasFilterSupport';
+import {KEPT_IN_MEMORY} from '@helpers/canvas/onCanvasRestored';
 
 const RADIUS = 2;
 const ITERATIONS = 2;
+// * a thumbnail's blur, kept on screen, is kept in memory, as its copies and the bitmap a media spoiler's worker gets of
+// * one: a lost GPU would empty them. A large picture (a wallpaper's, exported at once) is blurred on the GPU
+const KEPT_IN_MEMORY_MAX_PIXELS = 512 * 512;
+const getContextSettings = (width: number, height: number) => {
+  return width * height <= KEPT_IN_MEMORY_MAX_PIXELS ? KEPT_IN_MEMORY : undefined;
+};
 
 let requireBlurPromise: Promise<any>;
 let fastBlurFunc: typeof fastBlur;
@@ -37,7 +44,7 @@ function processBlurNext(
   canvas.width = width;
   canvas.height = height;
 
-  const ctx = canvas.getContext('2d', {alpha: false});
+  const ctx = canvas.getContext('2d', {alpha: false, ...getContextSettings(width, height)});
   if(IS_CANVAS_FILTER_SUPPORTED) {
     ctx.filter = `blur(${radius}px)`;
     ctx.drawImage(img, -radius * 2, -radius * 2, canvas.width + radius * 4, canvas.height + radius * 4);
@@ -65,12 +72,14 @@ export default function blur(dataUri: string, radius: number = RADIUS, iteration
     cache.clear();
   }
 
-  let cached = cache.get(dataUri);
+  // * a blur of the picture at another radius, pass count or size is another picture (a story's thumbnail and the
+  // * backdrop of its viewer share their stripped thumbnail)
+  const key = [dataUri, radius, iterations, maxSize].join('|');
+  let cached = cache.get(key);
   if(!cached) {
     const img = new Image();
     const cacheCanvas = document.createElement('canvas');
     const promise: CacheValue['promise'] = requireBlurPromise.then(async() => {
-      // return resolve(dataUri);
       try {
         img.src = dataUri;
         await img.decode();
@@ -88,12 +97,12 @@ export default function blur(dataUri: string, radius: number = RADIUS, iteration
       canvas: cacheCanvas,
       promise
     };
-    cache.set(dataUri, value);
+    cache.set(key, value);
     promise.then(() => {
       value.ready = true;
     }, () => {
-      if(cache.get(dataUri) === value) {
-        cache.delete(dataUri);
+      if(cache.get(key) === value) {
+        cache.delete(key);
       }
     });
   }
@@ -102,9 +111,10 @@ export default function blur(dataUri: string, radius: number = RADIUS, iteration
   canvas.className = 'canvas-thumbnail';
   const source = cached.canvas;
   const copy = () => {
-    canvas.width = source.width;
-    canvas.height = source.height;
-    canvas.getContext('2d').drawImage(source, 0, 0);
+    const {width, height} = source;
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d', getContextSettings(width, height)).drawImage(source, 0, 0);
   };
 
   if(cached.ready) {

@@ -22,7 +22,6 @@ describe('getDialogMentionBadgeState', () => {
   });
 
   it('does not render both badges for a forum with a single unread topic (issue #628)', () => {
-    // a forum badge counts unread TOPICS, while the mentions are counted in messages
     expect(getDialogMentionBadgeState({
       unreadCount: 1,
       unreadMessagesCount: 3,
@@ -50,8 +49,6 @@ describe('getDialogMentionBadgeState', () => {
   });
 
   it('keeps the mentions badge on a row that never renders an unread badge', () => {
-    // the forum tab's "All Chats" row suppresses its unread badge, so the
-    // mentions badge is the only mention indicator it has
     expect(getDialogMentionBadgeState({
       unreadCount: 1,
       unreadMessagesCount: 3,

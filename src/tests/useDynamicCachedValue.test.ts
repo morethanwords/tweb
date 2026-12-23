@@ -1,13 +1,10 @@
 import {batch, createRoot, onCleanup} from 'solid-js';
 import useDynamicCachedValue from '@helpers/solid/useDynamicCachedValue';
 
-// A read from a root of its own, outside any running update — how a store is first used from
-// module scope or a static field (`useStars()` in `PaidMessagesInterceptor` did exactly that).
 function readDetached<T>(key: string, factory: () => T) {
   return createRoot((dispose) => ({value: useDynamicCachedValue(() => key, factory)(), dispose}));
 }
 
-/** A factory that sets something up, then throws until `ready` — a store read before the managers. */
 function createFlakyFactory() {
   const state = {ready: false, cleanup: vi.fn()};
   const factory = vi.fn(() => {
@@ -46,8 +43,6 @@ describe('useDynamicCachedValue', () => {
     expect(reported).toHaveBeenCalled();
     expect(state.cleanup).toHaveBeenCalledTimes(1);
 
-    // with the failure cached, every later caller got `undefined` for the rest of the session —
-    // the stars popups then threw "stars is not a function"
     state.ready = true;
     const late = readDetached('fails-first', factory);
     expect(late.value).toBe('balance');

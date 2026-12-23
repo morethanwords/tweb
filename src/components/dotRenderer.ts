@@ -14,14 +14,16 @@ import animationIntersector, {AnimationItemGroup, AnimationItemNested, Animation
 import BluffSpoilerController from '@components/bluffSpoilerController';
 import DotRendererCore, {buildDotRendererConfig, drawClippingCircle, getDefaultParticlesCount, DotRendererConfig, DotRendererShaderURLs} from '@components/dotRendererCore';
 import {drawImageFromSource} from '@components/messageSpoilerOverlay/drawImageFromSource';
-import {adjustSpaceBetweenCloseRects, getInnerCustomRect, toDOMRectArray} from '@components/messageSpoilerOverlay/utils';
+import {adjustSpaceBetweenCloseRects, farthestCornerDistance, getInnerCustomRect, toDOMRectArray} from '@components/messageSpoilerOverlay/utils';
 import {observeResize} from '@components/resizeObserver';
 import {retainSpoilerRenderer, SpoilerRendererConnection} from '@components/spoilerRendererConnection';
-import type {MediaPlacement, MediaRect, SpoilerOverlayRect, SpoilerOverlayUpdate} from '@components/spoilerRenderer.worker';
+import type {MediaPlacement, MediaRect, SpoilerOverlayRect, SpoilerOverlayUnwrap, SpoilerOverlayUpdate, SpoilerOverlayWrap} from '@components/spoilerRenderer.worker';
 import {animateValue, simpleEasing} from '@helpers/animateValue';
 import {CancellablePromise} from '@helpers/cancellablePromise';
 import withTimeout from '@helpers/schedulers/withTimeout';
-import {doubleRaf} from '@helpers/schedulers';
+import {appFrame, doubleRaf} from '@helpers/schedulers';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
+import {getCoverScale, placeAtMiddle} from '@helpers/canvas/getCoverCrop';
 
 const SHADER_URLS: DotRendererShaderURLs = {
   vertex: 'assets/img/spoiler_vertex.glsl',
@@ -31,18 +33,12 @@ const SHADER_URLS: DotRendererShaderURLs = {
 const TEXT_SPOILER_WIDTH = 240;
 const TEXT_SPOILER_HEIGHT = 120;
 const IMAGE_SPOILER_SIZE = 480;
-// * how long to wait for the worker's `*-inited` answer before giving up on this init round
 const WORKER_INIT_TIMEOUT = 8000;
 const MEDIA_DUST_SLOWDOWN = 1.9;
 const MEDIA_DUST_MIN_DURATION = 1800;
 const MEDIA_IMAGE_WAIT = 80;
-// * how long the page's cover waits for the worker to draw its own: a worker that draws nothing does not hold it up, and
-// * a slow one has its first frames (the first builds the grains) well before
 const MEDIA_COVER_HANDOFF_TIMEOUT = 1000;
 
-// * where the page draws the media under a spoiler, in its canvas's pixels: the element's box, and the picture in it as
-// * its object-fit lays it out (at the middle, object-position's default) - a fitted photo stands in a box of its own,
-// * a slideshow's picture is contained in its
 function getMediaPlacement(source: CanvasImageSource, canvasRect: DOMRect, dpr: number): MediaPlacement {
   if(!(source instanceof HTMLElement)) return;
 
@@ -57,23 +53,23 @@ function getMediaPlacement(source: CanvasImageSource, canvasRect: DOMRect, dpr: 
   const fit = getComputedStyle(source).objectFit;
   const contain = Math.min(box.width / naturalWidth, box.height / naturalHeight);
   const scale =
-    fit === 'cover' ? Math.max(box.width / naturalWidth, box.height / naturalHeight) :
+    fit === 'cover' ? getCoverScale(naturalWidth, naturalHeight, box.width, box.height) :
     fit === 'contain' ? contain :
     fit === 'scale-down' ? Math.min(1, contain) :
     fit === 'none' ? 1 :
-    undefined; // * fill: stretched over the box
-  const width = scale === undefined ? box.width : naturalWidth * scale;
-  const height = scale === undefined ? box.height : naturalHeight * scale;
+    undefined;
+  const placed = scale === undefined ?
+    {x: 0, y: 0, width: box.width, height: box.height} :
+    placeAtMiddle(naturalWidth, naturalHeight, box.width, box.height, scale);
   const toCanvas = (x: number, y: number, width: number, height: number): MediaRect =>
     ({x: (x - canvasRect.left) * dpr, y: (y - canvasRect.top) * dpr, width: width * dpr, height: height * dpr});
 
   return {
-    rect: toCanvas(box.left + (box.width - width) / 2, box.top + (box.height - height) / 2, width, height),
+    rect: toCanvas(box.left + placed.x, box.top + placed.y, placed.width, placed.height),
     clip: toCanvas(box.left, box.top, box.width, box.height)
   };
 }
 
-// * the worker's media dust, tinted by the picture it covers; the legacy path draws the classic dust
 const getImageSpoilerConfig = (dpr: number): Partial<DotRendererConfig> => ({
   particlesCount: 1.3 * getDefaultParticlesCount(IMAGE_SPOILER_SIZE, IMAGE_SPOILER_SIZE),
   radius: 1.5 * dpr,
@@ -81,8 +77,6 @@ const getImageSpoilerConfig = (dpr: number): Partial<DotRendererConfig> => ({
   longevity: 1
 });
 
-// * the worker's text dust (`dust`), which gathers into the letters, is denser and finer than the classic dust the
-// * legacy path draws
 const getTextSpoilerConfig = (dpr: number, dust: boolean): Partial<DotRendererConfig> => ({
   particlesCount: (dust ? 7 : 4) * getDefaultParticlesCount(TEXT_SPOILER_WIDTH, TEXT_SPOILER_HEIGHT),
   noiseSpeed: 5,
@@ -106,8 +100,9 @@ export default class DotRenderer implements AnimationItemWrapper {
 
   private drawCallbacks: Map<HTMLElement, () => void> = new Map();
   private targetCanvasesCount = 0;
+  private targetDraws: Map<HTMLCanvasElement, () => void> = new Map();
+  private targetsToRedraw: Set<HTMLCanvasElement> = new Set();
 
-  public canvas: HTMLCanvasElement;
   private core: DotRendererCore;
 
   public paused: boolean;
@@ -120,7 +115,7 @@ export default class DotRenderer implements AnimationItemWrapper {
   private initPromise: MaybePromise<boolean>;
 
   constructor() {
-    const canvas = this.canvas = document.createElement('canvas');
+    const canvas = document.createElement('canvas');
     this.dpr = window.devicePixelRatio;
     canvas.classList.add('canvas-thumbnail', 'canvas-dots');
 
@@ -128,6 +123,39 @@ export default class DotRenderer implements AnimationItemWrapper {
     this.autoplay = true;
     this.tempId = 0;
     this.core = new DotRendererCore(canvas, SHADER_URLS);
+    this.core.onRestored = () => this.redrawTargets(this.targetDraws.keys());
+  }
+
+  private addTarget(canvas: HTMLCanvasElement, draw: () => void, sources: HTMLCanvasElement[] = []) {
+    this.targetDraws.set(canvas, draw);
+    const stops = [canvas, ...sources].map((restored) => onCanvasRestored([restored], () => this.redrawTargets([canvas])));
+    return () => {
+      this.targetDraws.delete(canvas);
+      stops.forEach((stop) => stop());
+    };
+  }
+
+  private redrawTargets(canvases: Iterable<HTMLCanvasElement>) {
+    const wasEmpty = !this.targetsToRedraw.size;
+    for(const canvas of canvases) {
+      this.targetsToRedraw.add(canvas);
+    }
+
+    if(!wasEmpty) {
+      return;
+    }
+
+    appFrame(() => {
+      const canvases = [...this.targetsToRedraw];
+      this.targetsToRedraw.clear();
+      // in this task: the simulation's canvas keeps nothing after it
+      this.core.draw();
+      canvases.forEach((canvas) => this.targetDraws.get(canvas)?.());
+    });
+  }
+
+  public get canvas() {
+    return this.core.canvas as HTMLCanvasElement;
   }
 
   private resize(width: number, height: number, multiply?: number, config: Partial<DotRendererConfig> = {}) {
@@ -156,14 +184,6 @@ export default class DotRenderer implements AnimationItemWrapper {
     this.paused = true;
     ++this.tempId;
   }
-
-  // public renderFirstFrame() {
-  //   if(!this.dots) {
-  //     this.prepare();
-  //   }
-
-  //   this.draw();
-  // }
 
   public play() {
     if(!this.paused) {
@@ -215,7 +235,6 @@ export default class DotRenderer implements AnimationItemWrapper {
       instance.resize(IMAGE_SPOILER_SIZE, IMAGE_SPOILER_SIZE);
       (window as any).dotRenderer = instance;
     }
-    // dotRenderer.renderFirstFrame();
 
     const dpr = window.devicePixelRatio;
     const {canvas, rotate, flipX, flipY} = this.createTargetCanvas(width, height, dpr, true);
@@ -253,14 +272,12 @@ export default class DotRenderer implements AnimationItemWrapper {
           underlyingCanvasClickCoords
         } = revealAnimation;
 
-        // Zoom (push) the particles
-        const scaledProgress = progress ** 2 /* * Math.sqrt(progress) */ * 0.5;
+        const scaledProgress = progress ** 2  * 0.5;
         drawImageFromSource(context, instance.canvas,
           x + transformedCoords.x * scaledProgress, y + transformedCoords.y * scaledProgress, width * (1 - scaledProgress), height * (1 - scaledProgress),
           0, 0, width, height
         );
 
-        // Draw a clipping circle growing from where the user clicked
         drawClippingCircle(context, progress, transformedCoords, maxDist, instance.dpr);
         drawClippingCircle(underLyingCtx, progress, underlyingCanvasClickCoords, maxDistUnderlyingCanvas, instance.dpr);
       }
@@ -271,8 +288,10 @@ export default class DotRenderer implements AnimationItemWrapper {
     };
 
     ++instance.targetCanvasesCount;
+    let removeTarget: () => void;
     const animation = new AnimationItemNested({
       onPlay: () => {
+        removeTarget ??= instance.addTarget(canvas, draw);
         instance.drawCallbacks.set(canvas, draw);
         instance.play();
       },
@@ -283,6 +302,7 @@ export default class DotRenderer implements AnimationItemWrapper {
         }
       },
       onDestroy: () => {
+        removeTarget?.();
         if(!--instance.targetCanvasesCount) {
           instance.remove();
           this.imageSpoilerInstance = undefined;
@@ -313,12 +333,7 @@ export default class DotRenderer implements AnimationItemWrapper {
         transY = bcr.height - rectY;
       }
 
-      const distToMargin = Math.max(
-        Math.hypot(rectX, rectY),
-        Math.hypot(bcr.width - rectX, rectY),
-        Math.hypot(rectX, bcr.height - rectY),
-        Math.hypot(bcr.width - rectX, bcr.height - rectY)
-      );
+      const distToMargin = farthestCornerDistance(rectX, rectY, bcr.width, bcr.height);
       const maxDist = distToMargin * instance.dpr + 50;
 
       revealAnimation = {
@@ -354,7 +369,7 @@ export default class DotRenderer implements AnimationItemWrapper {
 
     const result = {
       canvas,
-      readyResult: width && (/* dotRenderer.resize(width, height, multiply, config),  */instance.init()),
+      readyResult: width && (instance.init()),
       revealWithAnimation
     };
 
@@ -364,13 +379,11 @@ export default class DotRenderer implements AnimationItemWrapper {
   }
 
   private static connection: SpoilerRendererConnection;
-  private static connectionUsers = 0; // media targets + overlay targets
+  private static connectionUsers = 0;
   private static mediaInited = false;
   private static textInited = false;
   private static mediaWorkerReady: CancellablePromise<void>;
   private static textWorkerReady: CancellablePromise<void>;
-  // * Spoiler 2.0, a media's reveal: what hides the page's cover once the worker has drawn the cover itself, and what
-  // * ends it once nothing of the spoiler is left
   private static mediaReveals = new Map<number, {covered: () => void, revealed: () => void}>();
 
   private static getShaderURLs() {
@@ -407,14 +420,7 @@ export default class DotRenderer implements AnimationItemWrapper {
     this.mediaWorkerReady = this.textWorkerReady = undefined;
   }
 
-  /**
-   * The worker answers `*-inited` only once its sim's `init()` resolves, and that can never happen
-   * (a shader request that stalls, a lost WebGL context). `wrapMediaSpoiler` awaits this deferred,
-   * so a silent worker used to park the render queue of every chat holding a spoiler — permanently,
-   * because the `*Inited` latch below suppresses any further init. Give up after a deadline: resolve
-   * the deferred so the spoiler degrades to its blurred thumbnail, and unlatch so the next spoiler
-   * re-sends the init instead of inheriting a promise that can never settle.
-   */
+  /** The worker may never answer `*-inited` (stalled shader, lost context): give up after a deadline so the spoiler degrades to its blurred thumbnail, and unlatch so the next one re-sends init. */
   private static watchWorkerInit(deferred: CancellablePromise<void>, unlatch: () => void) {
     const timeout = window.setTimeout(() => {
       unlatch();
@@ -468,12 +474,6 @@ export default class DotRenderer implements AnimationItemWrapper {
     });
   }
 
-  /**
-   * Shared between the worker and the legacy paths: the target canvas, on the legacy
-   * one (`disguise`) with the per-instance rotation/flip disguising that all the
-   * spoilers sample the same simulation - the worker's dust is tinted by the picture
-   * under it and stays as drawn
-   */
   private static createTargetCanvas(width: number, height: number, dpr: number, disguise: boolean) {
     const index = ++this.createdIndex;
 
@@ -500,12 +500,6 @@ export default class DotRenderer implements AnimationItemWrapper {
     return {canvas, rotate, flipX, flipY};
   }
 
-  /**
-   * Same as the legacy path below, but the simulation, the per-target drawing and
-   * the reveal effect all run inside a worker on transferred OffscreenCanvases —
-   * the main thread only forwards play/pause/reveal events. Only the clipping hole
-   * on the underlying thumbnail stays here, that canvas is owned by the media code.
-   */
   private static createWithWorker({
     width,
     height,
@@ -535,7 +529,6 @@ export default class DotRenderer implements AnimationItemWrapper {
     }, [offscreen]);
 
     let detached = false;
-    // * a picture for the worker's target, unless the target or the worker is gone by the time it is made
     const postBitmap = (
       message: {type: 'media-thumbnail', bitmap: ImageBitmap} | {type: 'media-image', bitmap: ImageBitmap, placement?: MediaPlacement}
     ) => {
@@ -573,12 +566,7 @@ export default class DotRenderer implements AnimationItemWrapper {
       const rectX = event.clientX as number - bcr.left;
       const rectY = event.clientY as number - bcr.top;
 
-      const distToMargin = Math.max(
-        Math.hypot(rectX, rectY),
-        Math.hypot(bcr.width - rectX, rectY),
-        Math.hypot(rectX, bcr.height - rectY),
-        Math.hypot(bcr.width - rectX, bcr.height - rectY)
-      );
+      const distToMargin = farthestCornerDistance(rectX, rectY, bcr.width, bcr.height);
       const maxDist = distToMargin * dpr + 50;
       const dustDuration = Math.max(MEDIA_DUST_MIN_DURATION, (800 + (400 - distToMargin)) * MEDIA_DUST_SLOWDOWN);
       const deferred = deferredPromise<void>();
@@ -587,9 +575,7 @@ export default class DotRenderer implements AnimationItemWrapper {
         Promise.resolve<ImageBitmap>(undefined);
       const placement = mediaSource && getMediaPlacement(mediaSource, bcr, dpr);
       withTimeout(imagePromise, MEDIA_IMAGE_WAIT).then((bitmap) => {
-        // * a picture made after the wait is not used
         if(!bitmap) imagePromise.then((late) => late?.close());
-        // * the spoiler went while its picture was made: nothing to reveal
         if(detached) {
           bitmap?.close();
           return;
@@ -597,10 +583,7 @@ export default class DotRenderer implements AnimationItemWrapper {
 
         if(bitmap) postBitmap({type: 'media-image', bitmap, placement});
 
-        // * the worker draws the cover from now on, and the page's goes once the worker's is on screen - two frames
-        // * after it says so, as a style changed here can be shown before a frame it has drawn: never a frame without
-        // * one (the wave is a dot yet). The reveal ends when the worker says nothing is left, at the latest when its
-        // * time is up
+        // the page's cover goes two frames after the worker says its own is on screen: a style changed here can be shown before a frame the worker has drawn
         const hideCover = () => underLyingCanvas.style.visibility = 'hidden';
         const revealed = () => {
           this.mediaReveals.delete(id);
@@ -641,10 +624,7 @@ export default class DotRenderer implements AnimationItemWrapper {
 
     const instance = this.textSpoilerInstance = new DotRenderer();
 
-    /**
-     * Bigger DPR will make a visible separation between drawn chunks (when text spoilers are huge)
-     * Do not make this bigger, unless there is a way to mirror the dot on the other side when it is close to some margin
-     */
+    /** Bigger DPR shows a separation between drawn chunks (huge text spoilers); do not raise it without a way to mirror the dot at a margin */
     instance.dpr = Math.min(2, window.devicePixelRatio);
     instance.resize(TEXT_SPOILER_WIDTH, TEXT_SPOILER_HEIGHT, undefined, getTextSpoilerConfig(instance.dpr, false));
 
@@ -658,11 +638,13 @@ export default class DotRenderer implements AnimationItemWrapper {
     animationGroup,
     canvas,
     draw,
+    sources,
     observeElement = canvas,
     onDestroy
   }: {
     canvas: HTMLCanvasElement,
     draw: () => void,
+    sources?: HTMLCanvasElement[],
     middleware?: Middleware,
     animationGroup: AnimationItemGroup,
     observeElement?: HTMLElement,
@@ -671,6 +653,7 @@ export default class DotRenderer implements AnimationItemWrapper {
     const instance = this.getTextSpoilerInstance();
 
     ++instance.targetCanvasesCount;
+    const removeTarget = instance.addTarget(canvas, draw, sources);
 
     const animation = new AnimationItemNested({
       onPlay: () => {
@@ -684,6 +667,7 @@ export default class DotRenderer implements AnimationItemWrapper {
         }
       },
       onDestroy: () => {
+        removeTarget();
         if(!--instance.targetCanvasesCount) {
           instance.remove();
           this.textSpoilerInstance = undefined;
@@ -702,17 +686,14 @@ export default class DotRenderer implements AnimationItemWrapper {
 
     return {
       animation,
-      sourceCanvas: instance.canvas,
+      get sourceCanvas() {
+        return instance.canvas;
+      },
       dpr: instance.dpr,
       readyResult: instance.init()
     };
   }
 
-  /**
-   * The worker counterpart of attachTextSpoilerTarget: the overlay canvas is
-   * transferred to the worker, which draws and animates it from pushed geometry —
-   * the DOM measurements stay on the main thread (see MessageSpoilerOverlay)
-   */
   public static attachTextSpoilerOverlay({
     canvas,
     middleware,
@@ -753,13 +734,12 @@ export default class DotRenderer implements AnimationItemWrapper {
     });
 
     return {
-      animation,
       dpr,
       readyResult: this.textWorkerReady,
       overlay: {
         update: (payload: Omit<SpoilerOverlayUpdate, 'type' | 'id'>) => this.connection?.postMessage({type: 'overlay-update', id, ...payload}),
-        unwrap: (coords: [number, number], maxDist: number, duration: number) => this.connection?.postMessage({type: 'overlay-unwrap', id, coords, maxDist, duration}),
-        wrap: (duration: number) => this.connection?.postMessage({type: 'overlay-wrap', id, duration}),
+        unwrap: (payload: Omit<SpoilerOverlayUnwrap, 'type' | 'id'>) => this.connection?.postMessage({type: 'overlay-unwrap', id, ...payload}),
+        wrap: (payload: Omit<SpoilerOverlayWrap, 'type' | 'id'>) => this.connection?.postMessage({type: 'overlay-wrap', id, ...payload}),
         reset: () => this.connection?.postMessage({type: 'overlay-reset', id}),
         clear: () => this.connection?.postMessage({type: 'overlay-clear', id}),
         glyphs: (bitmap: ImageBitmap) => this.connection?.postMessage({type: 'overlay-glyphs', id, bitmap}, [bitmap])
@@ -793,10 +773,7 @@ export default class DotRenderer implements AnimationItemWrapper {
   private static watchInlineSpoiler(element: HTMLElement, canvas: HTMLCanvasElement, update: (onlyColor?: boolean) => void) {
     const wasEmpty = !this.inlineSpoilerUpdates.size;
     this.inlineSpoilerUpdates.set(element, update);
-    // * the spoiler is an inline box, and a ResizeObserver never reports one once it is laid out.
-    // * The canvas inside it is a block box that gets a size the moment it is rendered, so that
-    // * is what measures text inserted later than the frame it was wrapped in (an auth card
-    // * waits out the previous card's exit first) - otherwise it stays blank for good
+    // the spoiler is an inline box that a ResizeObserver never reports once laid out: observe its block canvas instead
     const unobserve = observeResize(canvas, () => update());
     if(wasEmpty) {
       rootScope.addEventListener('theme_changed', this.onInlineAppearanceUpdate);
@@ -813,11 +790,6 @@ export default class DotRenderer implements AnimationItemWrapper {
     };
   }
 
-  /**
-   * Recolor the already rendered spoilers inside `container` — for text that is
-   * repainted by CSS alone (e.g. a chat list row becoming active), the same way
-   * `CustomEmojiRendererElement.setTextColor` recolors the custom emoji next to them.
-   */
   public static setInlineSpoilersTextColor(container: HTMLElement, textColor: ValueOrGetter<CustomProperty>) {
     this.inlineSpoilerUpdates.forEach((update, element) => {
       if(this.inlineSpoilerTextColors.get(element) === textColor || !container.contains(element)) {
@@ -830,10 +802,8 @@ export default class DotRenderer implements AnimationItemWrapper {
   }
 
   private static getInlineSpoilerParticleColor(element: HTMLElement) {
-    // * without a color passed down, fall back to whatever the text around it ended up being
     const property = readValue(this.inlineSpoilerTextColors.get(element));
-    // Palette colours are written inline by the theme controller. Reading that declaration avoids
-    // resolving computed styles during a chat-list row's active-state change, even with a cold cache.
+    // palette colours are written inline by the theme controller: reading that avoids resolving computed styles during a chat-list row's active-state change
     const paletteColor = property && document.documentElement.style.getPropertyValue('--' + property);
     if(paletteColor?.startsWith('#')) return paletteColor;
     return property ? customProperties.getPropertyAsColor(property) : getComputedStyle(element).color;
@@ -846,8 +816,7 @@ export default class DotRenderer implements AnimationItemWrapper {
     previousState?: Omit<SpoilerOverlayUpdate, 'type' | 'id'>,
     onlyColor?: boolean
   ) {
-    // A row becoming active changes only the tint. Reading its geometry after that class change would lay out
-    // the chat list during navigation; keep the measured rectangles until the existing size/appearance update.
+    // a row becoming active changes only the tint: reading its geometry would lay out the chat list during navigation
     if(onlyColor) {
       return previousState && {...previousState, particleColor: this.getInlineSpoilerParticleColor(element)};
     }

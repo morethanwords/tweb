@@ -4,7 +4,6 @@ import styles from './spinner.module.scss';
 
 
 type SpinnerProps = {
-  /** (0-1] */
   thickness?: number;
   stroke?: string;
 };
@@ -12,9 +11,6 @@ type SpinnerProps = {
 const size = 24;
 const radius = size / 2;
 
-/**
- * Note: the spinner is positioned absolutely, needs a container
- */
 export const Spinner = (inProps: SpinnerProps) => {
   const props = mergeProps({thickness: 1 / radius}, inProps);
   const strokeWidth = createMemo(() => props.thickness * radius);

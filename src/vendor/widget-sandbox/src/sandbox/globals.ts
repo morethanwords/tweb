@@ -326,27 +326,69 @@ function installIntl() {
 
 // ───────────────────────── matchMedia / observers ─────────────────────────
 
+/** The lists with a `change` listener or an `onchange`: those a media change evaluates again. */
 const mediaLists = new Set<any>();
 
-function matchMedia(media: string) {
+/**
+ * tweb: `matches` only reads; the baseline a change is told against (`_last`) moves in `mediaChanged` alone, before the
+ * callbacks, so a read in between no longer swallows the next change. `onchange` registers the list as a `change`
+ * listener does, and a list left with neither is evaluated no more (it spent the task's queries). (Web A 2.3)
+ */
+export function matchMedia(media: string) {
   const mql: any = new EventTarget();
   mql.media = String(media);
   mql._last = undefined;
-  Object.defineProperty(mql, 'matches', { get: () => (mql._last = query({ q: 'matchMedia', query: mql.media }).matches === true) });
-  mql.onchange = null;
+  /** `change` listeners as fn → capture flags (1 bubble, 2 capture): a `once` one stays counted, never one too few. */
+  const listening = new Map<any, number>();
+  let onchange: any = null;
+  const evaluate = () => query({ q: 'matchMedia', query: mql.media }).matches === true;
+  const update = () => {
+    if (listening.size || typeof onchange === 'function') {
+      if (!mediaLists.has(mql)) { mediaLists.add(mql); mql._last = evaluate(); }
+    } else if (mediaLists.delete(mql)) mql._last = undefined;
+  };
+  const flagOf = (o: any) => (typeof o === 'boolean' ? o : !!o?.capture) ? 2 : 1;
+  const forget = (fn: any, o: any) => {
+    const flags = (listening.get(fn) ?? 0) & ~flagOf(o);
+    if (flags) listening.set(fn, flags);
+    else listening.delete(fn);
+    update();
+  };
+  Object.defineProperty(mql, 'matches', { get: evaluate });
+  Object.defineProperty(mql, 'onchange', {
+    get: () => onchange,
+    set: (fn: any) => { onchange = typeof fn === 'function' ? fn : null; update(); },
+  });
   mql.addListener = (fn: any) => mql.addEventListener('change', fn);
   mql.removeListener = (fn: any) => mql.removeEventListener('change', fn);
   const add = mql.addEventListener.bind(mql);
-  mql.addEventListener = (type: string, fn: any, o?: any) => { mediaLists.add(mql); mql._last ??= mql.matches; add(type, fn, o); };
+  const remove = mql.removeEventListener.bind(mql);
+  mql.addEventListener = (type: string, fn: any, o?: any) => {
+    add(type, fn, o);
+    if (String(type) !== 'change' || !fn) return;
+    const had = listening.get(fn) ?? 0;
+    listening.set(fn, had | flagOf(o));
+    // tweb: a duplicate (same callback and capture) is ignored by `add`, so its signal must not forget the first one
+    const signal = o?.signal;
+    if (!(had & flagOf(o)) && signal && typeof signal.addEventListener === 'function') signal.addEventListener('abort', () => forget(fn, o), { once: true });
+    update();
+  };
+  mql.removeEventListener = (type: string, fn: any, o?: any) => {
+    remove(type, fn, o);
+    if (String(type) === 'change') forget(fn, o);
+  };
   return mql;
 }
 
 /** Viewport or color scheme changed: re-evaluate media queries that have listeners. */
 export function mediaChanged() {
   invalidateLayout();
-  for (const mql of mediaLists) {
+  for (const mql of [...mediaLists]) {
+    // tweb: one a callback of another list removed is not evaluated (Web A 2.3)
+    if (!mediaLists.has(mql)) continue;
     const before = mql._last;
     const now = mql.matches;
+    mql._last = now;
     if (before !== undefined && before !== now) {
       const ev: any = new Event('change');
       ev.matches = now;

@@ -1,9 +1,3 @@
-/*
- * A Telegram website signs the user in by opening the app with `#?tgWebAuthToken=…&tgWebAuthUserId=…&tgWebAuthDcId=…`.
- * The app reads it before it has a screen, so an address with a part missing or malformed - anyone can write one -
- * is no sign-in at all, instead of a start that throws and leaves a blank page a reload does not cure.
- */
-
 import {describe, expect, test} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import {parseUriParamsLine} from '@helpers/string/parseUriParams';
@@ -35,8 +29,6 @@ describe('a sign-in handed over in the address', () => {
     ['with a user that is not a number', 'tgWebAuthToken=t&tgWebAuthUserId=abc&tgWebAuthDcId=2'],
     ['with a user that is not a positive integer', 'tgWebAuthToken=t&tgWebAuthUserId=-5&tgWebAuthDcId=2'],
     ['with a user of a malformed escape', 'tgWebAuthToken=t&tgWebAuthUserId=%zz&tgWebAuthDcId=2'],
-    // * its DC becomes the base of the slot, where every later sign-in goes: one the client does not connect to
-    // * would send them all nowhere until the site's data was cleared
     ['without a DC', 'tgWebAuthToken=t&tgWebAuthUserId=5'],
     ['with an empty DC', 'tgWebAuthToken=t&tgWebAuthUserId=5&tgWebAuthDcId='],
     ['with the DC 0', 'tgWebAuthToken=t&tgWebAuthUserId=5&tgWebAuthDcId=0'],

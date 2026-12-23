@@ -3,6 +3,7 @@ import mediaSizes from '@helpers/mediaSizes';
 import I18n from '@lib/langPack';
 import clamp from './number/clamp';
 import {getAppWindow} from '@helpers/appWindow';
+import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 
 export type MenuPositionPadding = {
   top?: number,
@@ -52,6 +53,23 @@ function canFitSide(
 }
 
 /**
+ * Keeps a floating menu within the app's window, a margin off its edges each side: one taller (or wider) than that
+ * scrolls. Before `positionFloatingMenu`, which places it by its size
+ */
+export function fitFloatingMenuToWindow(menu: HTMLElement) {
+  const appWindow = getAppWindow();
+  const margin = DEFAULT_MENU_WINDOW_MARGIN * 2;
+  menu.style.inset = 'auto';
+  limitMenuHeight(menu, appWindow.innerHeight - margin);
+  menu.style.maxWidth = `${Math.max(0, appWindow.innerWidth - margin)}px`;
+}
+
+export function limitMenuHeight(menu: HTMLElement, maxHeight = getAppWindow().innerHeight - DEFAULT_MENU_WINDOW_MARGIN * 2) {
+  menu.style.maxHeight = `${Math.max(0, maxHeight)}px`;
+  menu.style.overflowY = 'auto';
+}
+
+/**
  * Positions a floating menu next to a trigger element.
  * - `side` is the side of the trigger the menu opens on.
  * - `alignment` aligns the menu along the perpendicular axis.
@@ -78,7 +96,6 @@ export function positionFloatingMenu(
   const mainOffset = isHorizontalSide ? offset[0] : offset[1];
   const crossOffset = isHorizontalSide ? offset[1] : offset[0];
 
-  // Flip side if it doesn't fit and the opposite does (mirrors the original right/left logic).
   const opposite = OPPOSITE_SIDE[requestedSide];
   const side: FloatingMenuSide = options.flip === false ||
       canFitSide(triggerBcr, menu, requestedSide, mainOffset) ||
@@ -90,7 +107,6 @@ export function positionFloatingMenu(
   const menuW = menu.clientWidth;
   const menuH = menu.clientHeight;
 
-  // Main-axis position.
   let left: number;
   let top: number;
 
@@ -102,7 +118,6 @@ export function positionFloatingMenu(
     }
     left = clamp(left, margin, getAppWindow().innerWidth - menuW - margin);
 
-    // Cross axis: vertical.
     if(alignment === 'start') {
       top = triggerBcr.top + crossOffset;
     } else if(alignment === 'center') {
@@ -119,7 +134,6 @@ export function positionFloatingMenu(
     }
     top = clamp(top, margin, getAppWindow().innerHeight - menuH - margin);
 
-    // Cross axis: horizontal.
     if(alignment === 'start') {
       left = triggerBcr.left + crossOffset;
     } else if(alignment === 'center') {
@@ -130,7 +144,6 @@ export function positionFloatingMenu(
     left = clamp(left, margin, getAppWindow().innerWidth - menuW - margin);
   }
 
-  // Transform origin: corner/edge closest to the trigger.
   let originX: string;
   let originY: string;
   const alignmentToPercent = alignment === 'start' ? '0' : alignment === 'center' ? '50%' : '100%';
@@ -150,6 +163,34 @@ export function positionFloatingMenu(
   return mirrorFloatingDirection(`${side}-${alignment}` as FloatingMenuDirection, isRTL);
 }
 
+export function positionFloatingMenuInRoom(
+  triggerBcr: DOMRect,
+  menu: HTMLElement,
+  direction: FloatingMenuDirection,
+  offset: [number, number] = [0, 0],
+  options: FloatingMenuPositionOptions = {}
+): FloatingMenuDirection {
+  const [requestedSide, alignment] = direction.split('-') as [FloatingMenuSide, FloatingMenuAlignment];
+  if(requestedSide !== 'top' && requestedSide !== 'bottom') {
+    limitMenuHeight(menu);
+    return positionFloatingMenu(triggerBcr, menu, direction, offset, options);
+  }
+
+  const gap = offset[1];
+  // Measure the full menu before constraining it so a previous height limit cannot decide which side has room.
+  const room = (side: FloatingMenuSide) => side === 'top' ?
+    triggerBcr.top - gap - DEFAULT_MENU_WINDOW_MARGIN :
+    getAppWindow().innerHeight - triggerBcr.bottom - gap - DEFAULT_MENU_WINDOW_MARGIN;
+  const opposite = OPPOSITE_SIDE[requestedSide];
+  menu.style.maxHeight = '';
+  const requestedRoom = room(requestedSide);
+  const side = options.flip === false || menu.scrollHeight <= requestedRoom || requestedRoom >= room(opposite) ?
+    requestedSide :
+    opposite;
+  limitMenuHeight(menu, room(side));
+  return positionFloatingMenu(triggerBcr, menu, `${side}-${alignment}`, offset, {flip: false});
+}
+
 // * between the line's terms and the screen's: in RTL `left`/`right` swap, and so do `start`/`end`
 // * along a horizontal edge (top/bottom); the vertical alignment of a side menu stays top-to-bottom
 function mirrorFloatingDirection(direction: FloatingMenuDirection, isRTL: boolean): FloatingMenuDirection {
@@ -166,21 +207,23 @@ function mirrorFloatingDirection(direction: FloatingMenuDirection, isRTL: boolea
   return `${side}-${mirroredAlignment}`;
 }
 
+// * a menu a key opened has no point of its own: it opens under the element it was opened from, from its inline start
+export function getMenuPointUnder(element: Element) {
+  const rect = element.getBoundingClientRect();
+  return {pageX: isDocumentRTL(element.ownerDocument) ? rect.right : rect.left, pageY: rect.bottom} as Touch;
+}
+
 export default function positionMenu(e: MouseEvent | Touch | TouchEvent, elem: HTMLElement, side?: 'left' | 'right' | 'center', additionalPadding?: MenuPositionPadding) {
   if((e as TouchEvent).touches) {
     e = (e as TouchEvent).touches[0];
   }
 
   const {pageX, pageY} = e as Touch;
-  // let {clientX, clientY} = e;
-
-  // * side mean the OPEN side
 
   const getScrollWidthFromElement = (Array.from(elem.children) as HTMLElement[]).find((element) => element.classList.contains('btn-menu-items') || (element.classList.contains('btn-menu-item') && !element.classList.contains('hide'))) || elem;
 
   let {scrollWidth: menuWidth} = getScrollWidthFromElement;
   const {scrollHeight: menuHeight} = elem;
-  // let {innerWidth: windowWidth, innerHeight: windowHeight} = window;
   const rect = getAppWindow().document.body.getBoundingClientRect();
   const windowWidth = rect.width;
   const windowHeight = rect.height;
@@ -197,7 +240,7 @@ export default function positionMenu(e: MouseEvent | Touch | TouchEvent, elem: H
 
   if(I18n.getIsRTL()) side = mediaSizes.isMobile ? 'left' : 'right';
   else side = mediaSizes.isMobile ? 'right' : 'left';
-  let verticalSide: 'top' /* | 'bottom' */ | 'center' = 'top';
+  let verticalSide: 'top' | 'center' = 'top';
 
   const maxTop = windowHeight - menuHeight - paddingBottom;
   const maxLeft = windowWidth - menuWidth - paddingRight;
@@ -210,13 +253,10 @@ export default function positionMenu(e: MouseEvent | Touch | TouchEvent, elem: H
         right: Math.min(maxLeft, pageX - menuWidth)
       },
       intermediateX: side === 'right' ? minLeft : maxLeft,
-      // intermediateX: clientX < windowWidth / 2 ? PADDING_LEFT : windowWidth - menuWidth - PADDING_LEFT,
       y: {
         top: pageY,
         bottom: pageY - menuHeight
       },
-      // intermediateY: verticalSide === 'top' ? paddingTop : windowHeight - menuHeight - paddingTop,
-      // intermediateY: pageY < (windowHeight / 2) ? paddingTop : windowHeight - menuHeight - paddingBottom,
       intermediateY: maxTop
     };
   };
@@ -234,43 +274,11 @@ export default function positionMenu(e: MouseEvent | Touch | TouchEvent, elem: H
     }
   };
 
-  /* if(side === undefined) {
-    if((clientX + menuWidth + PADDING_LEFT) > windowWidth) {
-      side = 'right';
-    }
-  } */
-
   {
-    /* const x = sides.x;
-
-    const s = Object.keys(x) as (keyof typeof possibleSides.x)[];
-    if(side) {
-      s.findAndSplice((s) => s === side);
-      s.unshift(side);
-    }
-
-    const possibleSide = s.find((s) => possibleSides.x[s]); */
-    // let left: number;
-    /* if(possibleSide) {
-      left = x[possibleSide];
-      side = possibleSide;
-    } else {
-      left = sides.intermediateX;
-      side = undefined;
-    } */
     const left = possibleSides.x[side] ? sides.x[side] : (side = 'center', sides.intermediateX);
 
     elem.style.left = left + 'px';
   }
-
-  /* if((clientY + menuHeight + PADDING_TOP) > windowHeight) {
-    elem.style.top = clamp(clientY - menuHeight, PADDING_TOP, windowHeight - menuHeight - PADDING_TOP) + 'px';
-    // elem.style.top = (innerHeight - scrollHeight - PADDING_TOP) + 'px';
-    verticalSide = 'bottom';
-  } else {
-    elem.style.top = Math.max(PADDING_TOP, clientY) + 'px';
-    verticalSide = 'top';
-  } */
 
   {
     const top = possibleSides.y[verticalSide] ? sides.y[verticalSide] : (verticalSide = 'center', sides.intermediateY);
@@ -280,7 +288,6 @@ export default function positionMenu(e: MouseEvent | Touch | TouchEvent, elem: H
 
   elem.className = elem.className.replace(/(top|center|bottom)-(left|center|right)/g, '');
   elem.classList.add(
-    // (verticalSide === 'center' ? verticalSide : (verticalSide === 'bottom' ? 'top' : 'bottom')) +
     (verticalSide === 'center' ? verticalSide : 'bottom') +
     '-' +
     (side === 'center' ? side : ((I18n.getIsRTL() ? side === 'right' : side === 'left') ? 'right' : 'left')));

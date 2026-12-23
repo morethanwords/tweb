@@ -115,7 +115,6 @@ describe('getUniqueCustomEmojisFromMessage', () => {
       ]
     } as any as Poll.poll);
 
-    // The question's custom emoji (111) must be returned, not only the answers'.
     expect(getUniqueCustomEmojisFromMessage(message)).toContain('111');
   });
 
@@ -148,7 +147,6 @@ describe('getUniqueCustomEmojisFromMessage', () => {
     const result = getUniqueCustomEmojisFromMessage(message);
     expect(result).toContain('111');
     expect(result).toContain('222');
-    // 111 appears in both question and an answer — must be deduplicated.
     expect(result.filter((id) => id === '111')).toHaveLength(1);
   });
 
@@ -193,7 +191,6 @@ describe('getUniqueCustomEmojisFromMessage', () => {
     const result = getUniqueCustomEmojisFromMessage(message);
     expect(result).toContain('600');
     expect(result).toContain('700');
-    // 600 appears in both title and an item — must be deduplicated.
     expect(result.filter((id) => id === '600')).toHaveLength(1);
   });
 });

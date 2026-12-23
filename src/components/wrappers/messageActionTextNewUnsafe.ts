@@ -4,6 +4,7 @@ import htmlToSpan from '@helpers/dom/htmlToSpan';
 import setInnerHTML, {setDirection} from '@helpers/dom/setInnerHTML';
 import {wrapCallDuration} from '@components/wrappers/wrapDuration';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
+import wrapStarsAmount from '@components/wrappers/starsAmount';
 import {absNanos, formatFiat} from '@components/wallet/format';
 import {getWalletFiatRate, loadWalletFiatRate, WalletFiatRate} from '@components/wallet/fiat';
 import {formatTransferGrams, wrapGramTransferCompactText} from '@components/wallet/transferText';
@@ -12,7 +13,6 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import I18n, {FormatterArgument, FormatterArguments, i18n, join, langPack, LangPackKey, UNSUPPORTED_LANG_PACK_KEY, _i18n} from '@lib/langPack';
 import {GENERAL_TOPIC_ID, SERVICE_PEER_ID} from '@appManagers/constants';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
-import tsNow from '@helpers/tsNow';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import rootScope from '@lib/rootScope';
@@ -29,13 +29,14 @@ import shouldDisplayGiftCodeAsGift from '@helpers/shouldDisplayGiftCodeAsGift';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import Icon from '@components/icon';
 import {getPriceChangedActionMessageLangParams, getStarGiftActionLangParams} from '@lib/lang';
-import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import {getCollectibleName} from '@appManagers/utils/gifts/getCollectibleName';
 import {truncateTextWithEntities} from '@lib/richTextProcessor/truncateTextWithEntities';
 import getCommunityServiceMessageKey, {
   getCommunityServiceTitle
 } from '@components/wrappers/getCommunityServiceMessageKey';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import sanitizeDappName from '@lib/wallet/dappName';
+import {getServerTime} from '@stores/serverTime';
 
 async function wrapLinkToMessage(options: WrapMessageForReplyOptions) {
   const wrapped = await wrapMessageForReply(options);
@@ -104,7 +105,6 @@ type WrapTopicIconOptions = {
   plain?: boolean
 } & WrapSomethingOptions;
 
-// * wallet service actions are left out of the `MessageAction` union, so they have no text here
 const UNSUPPORTED_ACTIONS = new Set<string>(['messageActionGramTransfer', 'messageActionWalletTonConnectRequest']);
 
 export async function wrapTopicIcon(options: WrapTopicIconOptions & {plain: true}): Promise<string>;
@@ -122,24 +122,11 @@ export async function wrapTopicIcon(options: WrapTopicIconOptions): Promise<stri
   if(!iconEmojiId) {
     if(options.plain) return '' as any;
 
-    // if(topic?.id === GENERAL_TOPIC_ID) {
-    //   const span = document.createElement('span');
-    //   span.innerHTML = `
-    //   <svg class="topic-icon-general" width="22" height="22" viewBox="0 0 22 22" xmlns="http://www.w3.org/2000/svg">
-    //     <path fill-rule="evenodd" clip-rule="evenodd" d="M11.2788 4.3654C11.4806 3.65912 11.0717 2.92299 10.3654 2.72119C9.65911 2.5194 8.92297 2.92836 8.72118 3.63464L7.85393 6.67H6C5.26546 6.67 4.67 7.26546 4.67 8C4.67 8.73454 5.26546 9.33 6 9.33H7.09393L6.13965 12.67H4C3.26546 12.67 2.67 13.2655 2.67 14C2.67 14.7345 3.26546 15.33 4 15.33H5.37965L4.72118 17.6346C4.51938 18.3409 4.92835 19.0771 5.63463 19.2788C6.3409 19.4806 7.07704 19.0717 7.27883 18.3654L8.14609 15.33H11.3796L10.7212 17.6346C10.5194 18.3409 10.9283 19.0771 11.6346 19.2788C12.3409 19.4806 13.077 19.0717 13.2788 18.3654L14.1461 15.33H16C16.7345 15.33 17.33 14.7345 17.33 14C17.33 13.2655 16.7345 12.67 16 12.67H14.9061L15.8604 9.33H18C18.7345 9.33 19.33 8.73454 19.33 8C19.33 7.26546 18.7345 6.67 18 6.67H16.6204L17.2788 4.3654C17.4806 3.65912 17.0717 2.92299 16.3654 2.72119C15.6591 2.5194 14.923 2.92836 14.7212 3.63464L13.8539 6.67H10.6204L11.2788 4.3654ZM9.86037 9.33L8.90609 12.67H12.1396L13.0939 9.33H9.86037Z"/>
-    //   </svg>
-    //   `;
-
-    //   span.classList.add('topic-icon');
-
-    //   return span as any;
-    // }
-
     return topicAvatar(topic?.icon_color, topic?.title) as any;
   }
 
   return options.plain ?
-    rootScope.managers.appEmojiManager.getCustomEmojiDocument(iconEmojiId).then((doc) => doc.stickerEmojiRaw) :
+    rootScope.managers.appEmojiManager.getCustomEmojiDocument(iconEmojiId).then((doc) => doc?.stickerEmojiRaw || '') :
     wrapCustomEmojiAwaited({
       ...options,
       docIds: [iconEmojiId]
@@ -199,8 +186,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
   const element: HTMLElement = plain ? undefined : document.createElement('span');
   const action = 'action' in message && message.action;
 
-  // this.log('message action:', action);
-
   if(action._ === 'messageActionCustomAction' && action.message) {
     const unsafeMessage = action.message;
     if(plain) {
@@ -211,7 +196,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
     }
   } else {
     let _ = action._;
-    // let suffix = '';
     let langPackKey: LangPackKey;
     let icon: HTMLElement | undefined;
     let args: Array<FormatterArgument | Promise<FormatterArgument>>;
@@ -219,7 +203,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
     const managers = bindManagersToSession(rootScope.managers);
 
     const getNameDivHTML = (peerId: PeerId, plain: boolean, onlyFirstName?: boolean) => {
-      // a name in a service message opens its peer on click (onBubblesClick): a link to it
       return plain ? getPeerTitle({peerId, plainText: plain, onlyFirstName}) : wrapPeerTitle({peerId, link: !noLinks, onlyFirstName});
     };
 
@@ -296,11 +279,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
 
       case 'messageActionConferenceCall': {
-        // Same title tdesktop's `MediaCall::Text` produces for the call bubble
-        // (rendered by `wrapCallBubble`) — here it serves the plain-text uses:
-        // chat list previews, replies, notifications, and the fallback for
-        // browsers that render the action as a service message because they
-        // cannot join a group call at all.
         langPackKey = getConferenceCallLangKey(
           getConferenceCallState(action),
           !!message.pFlags.out
@@ -407,10 +385,10 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
           getNameDivHTML(message.fromId, plain)
         ];
 
-        if(!pinnedMessage/*  || true */) {
+        if(!pinnedMessage) {
           langPackKey = 'ActionPinnedNoText';
 
-          if(message.reply_to_mid) { // refresh original message
+          if(message.reply_to_mid) {
             managers.appMessagesManager.fetchMessageReplyTo(message);
           }
         } else {
@@ -719,10 +697,8 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
 
       case 'messageActionWalletTonConnectRequest': {
-        // * a connected app's request (TON Connect): pending until the server marks it answered or it expires
-        const name = action.dapp_name?.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
-        const state = action.pFlags.accepted ? 'Processed' : action.pFlags.declined ? 'Declined' : action.expires <= tsNow(true) ? 'Expired' : 'Pending';
-        // * what a pending request asks for, by its method (tdesktop): a transfer unless named otherwise
+        const name = sanitizeDappName(action.dapp_name);
+        const state = action.pFlags.accepted ? 'Processed' : action.pFlags.declined ? 'Declined' : action.expires <= getServerTime() ? 'Expired' : 'Pending';
         const asks = state === 'Pending' && name && (action.topic === 'signData' || action.topic === 'disconnect') ? action.topic : '';
         langPackKey = (asks ?
           (asks === 'signData' ? 'Wallet.Action.TonConnectAppSignData' : 'Wallet.Action.TonConnectAppDisconnect') :
@@ -733,9 +709,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
 
       case 'messageActionGramTransfer': {
         const out = !!message.pFlags.out;
-        // * the service account's transfers name nobody, as in the desktop client: "You received 1.5 Grams"
         const anonymous = message.peerId === SERVICE_PEER_ID;
-        // * under the sender's name (a chat list row, a notification): "sent you 1.5 Grams", no name, no fiat
         if(options.compact) {
           const text = wrapGramTransferCompactText({transfer: action, out, anonymous, notification: options.compact === 'notification'});
           if(plain) return text;
@@ -743,8 +717,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
           return element;
         }
 
-        // * "You sent 1.5 Grams ($4.20) to Alice" / "Alice sent you 1.5 Grams ($4.20)": at most three decimals, the
-        // * value in the wallet's currency, the first name (iOS walletTransferServiceMessageString, tdesktop shortName)
         const nanos = absNanos(action.amount);
         const grams = formatTransferGrams(nanos);
         const withFiat = (rate: WalletFiatRate) => {
@@ -757,7 +729,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         if(!plain) {
           const span = document.createElement('span');
           span.textContent = amount;
-          // * a currency other than the dollar has its rate a moment later the first time: the value follows then
           if(!rate) loadWalletFiatRate().then((rate) => rate && (span.textContent = withFiat(rate)));
           amount = span;
         }
@@ -972,7 +943,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
       case 'messageActionSuggestedPostSuccess': {
         langPackKey = 'SuggestedPosts.PostSuccess';
-        args = [wrapEmojiText('✅'), i18n('Stars', [numberThousandSplitterForStars(action.price.amount)])];
+        args = [wrapEmojiText('✅'), wrapStarsAmount(action.price)];
         break;
       }
       case 'messageActionSuggestedPostRefund': {
@@ -989,7 +960,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         langPackKey = message.pFlags.out ? 'StarGiftOffer.Outgoing' : 'StarGiftOffer.Incoming';
         args = [
           getNameDivHTML(message.peerId, plain),
-          i18n('Stars', [numberThousandSplitterForStars(action.price.amount)]),
+          wrapStarsAmount(action.price),
           getCollectibleName(action.gift as StarGift.starGiftUnique)
         ];
         break;
@@ -1002,7 +973,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         }
         args = [
           getNameDivHTML(message.peerId, plain),
-          i18n('Stars', [numberThousandSplitterForStars(action.price.amount)]),
+          wrapStarsAmount(action.price),
           getCollectibleName(action.gift as StarGift.starGiftUnique)
         ];
         break;
@@ -1076,9 +1047,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         args = [getNameDivHTML(action.bot_id.toPeerId(), plain)];
         break;
       }
-      // layer 229: someone joined this group through a community it belongs to. Rendered like
-      // tdesktop's `lng_action_user_joined_via_community` — the joiner plus a link to the
-      // community, falling back to the community-less wording when the chat is not known yet.
       case 'messageActionChatJoinedViaCommunity': {
         const communityId = action.community_id &&
           action.community_id !== '0' &&
@@ -1191,10 +1159,6 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
     if(plain) {
       return I18n.format(langPackKey, true, waited);
     } else {
-      // if(waited && noLinks) {
-      //   waited = waited.map((arg) => arg instanceof HTMLAnchorElement ? arg.textContent : arg);
-      // }
-
       const res = _i18n(element, langPackKey, waited);
       if(icon) {
         icon.classList.add('message-action-icon')
@@ -1202,7 +1166,5 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
       return res;
     }
-
-    // str = !langPackKey || langPackKey[0].toUpperCase() === langPackKey[0] ? langPackKey : getNameDivHTML(message.fromId) + langPackKey + (suffix ? ' ' : '');
   }
 }

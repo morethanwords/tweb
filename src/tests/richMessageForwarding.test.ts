@@ -210,7 +210,6 @@ describe('rich-message forward author privacy', () => {
       }),
       expect.any(Object)
     );
-    // * shown as the copy the server makes of it, before it does: no chat state, nothing asked of the bot yet
     expect(outgoingMessages[0].media).toMatchObject({pFlags: {is_copy: true}, public_data: 'shared'});
     expect((outgoingMessages[0].media as any).pFlags).toEqual({is_copy: true});
     expect(outgoingMessages[0].media).not.toHaveProperty('chat_data');

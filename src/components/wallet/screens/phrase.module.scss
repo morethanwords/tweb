@@ -4,7 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// * iOS's recovery info: three warnings, each on its own icon in the accent colour
 .warnings {
   display: flex;
   flex-direction: column;
@@ -19,11 +18,9 @@
   overflow: visible;
 }
 
-// * two columns, numbered down each column like the paper copy people write; the words cannot be selected (iOS)
 .grid {
   margin: 0;
   padding-block: 1rem;
-  // * the numbers stand at the inline start
   padding-inline: 2.75rem 1.5rem;
   border-radius: 1.5rem;
   background-color: var(--surface-color);

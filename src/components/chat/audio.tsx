@@ -42,12 +42,9 @@ export default function createChatAudio(
   const listenerSetter = new ListenerSetter();
   let duration: number;
 
-  // ───────────────────────── Reactive state ─────────────────────────
-
   const [title, setTitle] = createSignal<JSX.Element>();
   const [subtitle, setSubtitle] = createSignal<JSX.Element>();
   const [timeText, setTimeText] = createSignal('');
-  // the seek glyphs rest on their finished frame and replay on every press
   const rewindIcon = createAudioAnimatedIcon('rewind');
   const forwardIcon = createAudioAnimatedIcon('forward');
   let playIconContainer!: HTMLDivElement;
@@ -79,17 +76,11 @@ export default function createChatAudio(
 
   const [repeatIcon, setRepeatIcon] = createSignal<Icon>('audio_repeat');
 
-  // A track picked in the music search popup plays off a message that only ever existed inside that
-  // popup — there is nothing to open, so the plate's content stops being a button altogether.
   const [inert, setInert] = createSignal(false);
 
-  // Refs to JSX-rendered buttons that need imperative classList toggles or
-  // disability state changes after the initial render.
   let prevEl!: HTMLElement;
   let nextEl!: HTMLElement;
   let repeatEl!: HTMLElement;
-
-  // ───────────────────────── Imperative widgets ─────────────────────────
 
   const playbackRateButton = PlaybackRateButton({direction: 'bottom-left'});
 
@@ -111,8 +102,6 @@ export default function createChatAudio(
     onTimeUpdate: (t) => setTimeText(toHHMMSS(t, true))
   });
   progressLine.container.classList.add('pinned-audio-progress');
-
-  // ───────────────────────── Plate ─────────────────────────
 
   // The audio plate uses its own visibility logic (`is-visible` + `body.is-pinned-audio-shown`)
   // wired below in `toggle()`. The default `hide` class would conflict with the SCSS
@@ -194,8 +183,6 @@ export default function createChatAudio(
     )
   });
 
-  // Click on the central content (title/subtitle) → open the source chat /
-  // saved music tab. Clicks anywhere else on the plate do nothing.
   attachClickEvent(plate.container, (e) => {
     if(inert() || !findUpClassName(e.target, 'pinned-container-content')) {
       return;
@@ -217,8 +204,6 @@ export default function createChatAudio(
       threadId: searchContext.threadId
     });
   }, {listenerSetter});
-
-  // ───────────────────────── State / event handlers ─────────────────────────
 
   function toggle(hide?: boolean): void {
     const current = !plate.container.classList.contains('is-visible');
@@ -268,9 +253,6 @@ export default function createChatAudio(
 
     progressLine.setMedia({media, duration: duration = doc.duration});
     toggleDisability([prevEl, nextEl], !message.peerId);
-    // Visually mute the next button for slotted playback — there's no
-    // next track to advance to. The click handler is a safe no-op on the
-    // empty list loader, so we leave the button enabled.
     nextEl.classList.toggle('pinned-audio-no-next', isSlotted);
 
     plate.container.dataset.peerId = '' + message.peerId;
@@ -281,15 +263,13 @@ export default function createChatAudio(
       delete plate.container.dataset.savedMusicDocId;
     }
 
-    // The saved-music tab is a real destination even for a locally built message; anything else
-    // local (the music picker) has none.
+    // A synthetic saved-music message still has a tab to open. A music-picker preview has no destination.
     setInert(!isSavedMusic && isLocal);
 
     setTitle(titleVal);
 
     // Solid is throwing an error when trying to set the subtitle as a fragment / array of nodes
     const subtitleSpan = document.createElement('span');
-    // * a performer's name, isolated from the time before it
     setDirection(subtitleSpan);
     subtitleSpan.append(subtitleVal);
 

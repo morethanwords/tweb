@@ -6,7 +6,6 @@
 // scrolling), and `prewarm()` fills it at app start. Trusted code; the sandbox
 // and the protocol are unchanged (`warm` + `start` = `init` in two halves).
 
-import sandboxBundle from 'virtual:sandbox-bundle';
 import { LIMIT_DEFAULTS, SAB_SIZE, type SandboxConfig, type WorkerToHost } from '../shared/protocol';
 
 export interface PooledWorker {
@@ -79,7 +78,7 @@ export class WorkerPool {
       };
       worker.onerror = (ev) => reject(new Error(ev.message));
     });
-    worker.postMessage({ type: 'warm', sab, config, sandboxBundle });
+    worker.postMessage({ type: 'warm', sab, config });
     return { worker, sab, warmed, pending };
   }
 }

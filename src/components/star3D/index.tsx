@@ -15,10 +15,6 @@ import {getStar3DFieldWidth, getStar3DLook, getStar3DMotion} from '@components/s
 import {getStar3DPoster, loadStar3DAssets} from '@components/star3D/assets';
 import styles from '@components/star3D/star3D.module.scss';
 
-/**
- * The ancestor that clips the star's surroundings sideways (a scrollable, the popup), whose visible width the particle
- * field takes; the page's root when nothing does
- */
 function findClip(element: HTMLElement): HTMLElement {
   const doc = element.ownerDocument;
   const view = doc.defaultView;
@@ -29,22 +25,13 @@ function findClip(element: HTMLElement): HTMLElement {
   return doc.documentElement;
 }
 
-/**
- * The 3D star of Telegram Premium or Telegram Stars, decorative. Takes a `size` px box in the flow and draws the star
- * that big, turning in a box half as large again around it; a poster stands instead with animations off or no WebGL.
- * The live star has its particle field behind it: as wide as the box that clips it, twice the star's size tall,
- * centred on it and fading out below; it adds nothing to the flow and takes no input.
- */
 export default function Star3D(props: {
   kind: StarKind,
-  /** The star's visible size in px */
   size: number,
-  /** false holds it still (an inactive carousel slide) */
   active?: boolean,
   class?: string
 }): JSX.Element {
   const [root, setRoot] = createSignal<HTMLDivElement>();
-  // * light or dark, and the colour painted behind it: known once it is laid out
   const [look, setLook] = createSignal<Look>(undefined, {
     equals: (a, b) => a?.theme === b?.theme && a?.background === b?.background
   });
@@ -52,26 +39,19 @@ export default function Star3D(props: {
   const [star, setStar] = createSignal<Star>();
   const [canvas, setCanvas] = createSignal<HTMLCanvasElement>();
   const [field, setField] = createSignal<HTMLCanvasElement>();
-  // * the intersector's word: in sight and not under another popup
   const [playing, observePlaying] = useAnimationPlaying();
-  // * the document the star lives in: the client can move to a Document PiP window and back with its popups open
   const [ownerDocument, setOwnerDocument] = createSignal<Document>();
 
   const motion = createMemo(() => getStar3DMotion(liteMode.getAnimationLevel()), undefined, {
     equals: (a, b) => a?.autoplay === b?.autoplay && a?.interactive === b?.interactive
   });
   const live = createMemo(() => !!motion() && !failed() && isSupported());
-  // * a new colour behind it is a new look for the same star, not a new star
   const hasLook = createMemo(() => !!look());
 
   const readLook = () => {
-    // * from the star up to the first box that is opaque, blended: a popup's `.night` comes through its variables
     setLook(getStar3DLook(computeFinalBackgroundColor(root(), Infinity), themeController.isNight()));
   };
 
-  // * it can be built before its popup is in the page, or sit in a hidden slide: the colour is read once it has a size.
-  // * No polling: one read as it is mounted, then whenever something says it may have become visible. Read by a frame
-  // * of the app's window, once the layout of the moment is in
   let cancelRead: () => void;
   const scheduleRead = () => {
     if(cancelRead || untrack(look)) return;
@@ -107,7 +87,6 @@ export default function Star3D(props: {
     if(untrack(look)) readLook();
   });
 
-  // * the assets start loading as it is built, before it is laid out
   createEffect(() => {
     if(live()) loadStar3DAssets().catch(() => {});
   });
@@ -122,7 +101,6 @@ export default function Star3D(props: {
     element.classList.add(styles.canvas);
     if(motion.interactive) element.classList.add(styles.interactive);
     element.setAttribute('aria-hidden', 'true');
-    // * the particle field: a canvas of its own behind the star's, in the same document
     const particles = ownerDocument.createElement('canvas');
     particles.classList.add(styles.field);
     particles.setAttribute('aria-hidden', 'true');
@@ -177,7 +155,6 @@ export default function Star3D(props: {
     else s.pause();
   });
 
-  // * held still as other animations are: out of sight, the window idle, under a popup opened over its own
   createEffect(() => {
     const element = root();
     if(!element) return;
@@ -188,7 +165,6 @@ export default function Star3D(props: {
     });
   });
 
-  // * the field follows the visible width of what clips it, so its canvas is never wider than what can be seen
   const clip = createMemo(() => field() && root() ? findClip(root()) : undefined);
   const fitField = () => {
     const element = untrack(field), box = untrack(root), clipElement = untrack(clip);
@@ -196,12 +172,10 @@ export default function Star3D(props: {
     const clipRect = clipElement.getBoundingClientRect(), starRect = box.getBoundingClientRect();
     const middle = clipRect.left + clipElement.clientLeft + clipElement.clientWidth / 2;
     let offset = starRect.left + starRect.width / 2 - middle;
-    // * a star outside its clip is on its way in (a carousel slide): it will stand in the middle
     if(Math.abs(offset) > clipElement.clientWidth / 2) offset = 0;
     element.style.width = getStar3DFieldWidth(clipElement.clientWidth, offset) + 'px';
   };
-  // * the first width is read here, in the owning window; the observer only reports later changes
-  // * a replacement canvas (another animation level or window) is fitted at once, though its clip is the same
+  // Fit each replacement canvas immediately because observing the same clipping element need not produce a new resize report.
   createEffect(() => {
     if(field() && clip()) fitField();
   });

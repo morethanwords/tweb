@@ -52,16 +52,7 @@ export type DeferredSortedVirtualListItem<T> = {
 const EXTRA_ITEMS_TO_KEEP = 50;
 
 
-/**
- * How far the reveal threshold jumps once a batch of loaded-but-hidden rows is ready.
- *
- * Reveal used to advance to (lowest queued index + 1), which let through exactly ONE row
- * per timer: a window of N rows needed N serial ~8ms hops, and every hop is a `setTimeout`,
- * so a main thread busy with scrolling stretches them and the tail of the window keeps
- * showing skeletons for up to a second even though the dialogs are already in memory.
- * The whole ready batch can go at once — the single tick still keeps rows from popping in
- * on the same frame they arrive.
- */
+// Reveal the whole ready batch in one tick so a window of loaded rows does not need a separate timer per row.
 export function getNextRevealIdx(queued: number[]) {
   let max = -1;
   for(const idx of queued) {
@@ -99,14 +90,10 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
 
   const [visibleItems, setVisibleItems] = createSignal(new Set<number>(), {equals: false});
 
-  // const scrollableSize = useElementSize(() => scrollable);
-
   const sortedItems = createMemo(() => items().slice().sort((a, b) => sortWith(a.index, b.index)));
   const itemsMap = createMemo(() => new Map([...pinnedItems(), ...items()].map(item => [item.id, item.value])));
 
   const fullItems = createMemo(() => {
-    // if(!wasAtLeastOnceFetched()) return new Array((scrollableSize.height + itemSize - 1) / itemSize | 0).fill(null);
-
     const realItems = [...pinnedItems(), ...sortedItems()];
 
     return new Array(Math.max(totalCount() + pinnedItems().length, realItems.length))
@@ -167,9 +154,6 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
     discard(replaced);
   };
 
-  /**
-   * Doesn't replace if already pinned
-   */
   const ensurePinnedItems = (newItems: DeferredSortedVirtualListItem<T>[]) => {
     if(!newItems.length) return;
 
@@ -199,8 +183,6 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
     return true;
   };
 
-  // * Reports what it actually removed. It used to answer from itemsMap(), which merges the pinned
-  // * collection in, so a pinned id got a truthy answer from a call that removed nothing.
   const removeItem = (id: any) => {
     const discarded = items().filter(item => id === item.id);
     if(!discarded.length) return false;
@@ -238,7 +220,6 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
       setBlockedAnimationCount(0);
     });
     discard(discarded);
-    // onListLengthChange?.();
   };
 
 
@@ -256,7 +237,6 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
       return element;
     });
 
-    // * effects run once the rendered nodes are in the document, so the row is inside the list here
     createEffect(() => {
       const _element = element();
       if(_element) untrack(() => onItemMount?.(props.value, _element));
@@ -266,7 +246,7 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
 
     createEffect(() => {
       if(gliding())
-        element()?.style.setProperty('--background', /* 'red' */'var(--surface-color)');
+        element()?.style.setProperty('--background', 'var(--surface-color)');
       else
         element()?.style.removeProperty('--background');
     });
@@ -303,7 +283,6 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
     const toKeep = maxVisible - pinnedItems().length + EXTRA_ITEMS_TO_KEEP;
 
     if(itemsLength > toKeep) {
-      // The trimmed tail is dropped for good - hand it to the owner before it goes out of reach
       const discarded = sortedItems().slice(toKeep);
       batch(() => {
         // Should be sortedItems() here, because the updated cursor is based on the last item from the list, and might skip a few dialogs if wasn't set the right cursor
@@ -332,11 +311,7 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
   let shrinkTimeout: number;
   let shrinkMovedSinceScheduled = false;
 
-  // Wait for a tick in which nothing moved before shrinking, so the list is never cut
-  // out from under a scroll that is still running. `visibleItems` is written on EVERY
-  // row mount and unmount, though, and re-arming the timer on each of those churned a
-  // clearTimeout + setTimeout pair per row; one pending timer that re-checks on each
-  // tick debounces exactly the same way for a fraction of the timer traffic.
+  // Shrink after a tick with no row changes and keep one pending timer to avoid resetting it on every mount or unmount.
   const scheduleShrink = () => {
     shrinkTimeout = self.setTimeout(() => {
       if(shrinkMovedSinceScheduled) {
@@ -425,7 +400,7 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
     }}
     scrollableHost={scrollable}
     thresholdPadding={72 * 4}
-    extraPaddingBottom={extraPaddingBottom} // 0.5rem
+    extraPaddingBottom={extraPaddingBottom}
   />;
 
   return {

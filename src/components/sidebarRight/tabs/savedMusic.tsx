@@ -19,7 +19,7 @@ import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage
 import Sortable from '@helpers/dom/sortable';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {confirmRemoveFromProfileMusic, removeFromProfileMusic} from '@components/savedMusicActions';
-import createFakeAudioMessage from '@components/wrappers/fakeAudioMessage';
+import createFakeAudioMessage, {getSavedMusicFakeMid} from '@components/wrappers/fakeAudioMessage';
 import Icon from '@components/icon';
 import ButtonIcon from '@components/buttonIcon';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
@@ -111,12 +111,6 @@ function SavedMusicContent(props: {
   });
 
 
-  /**
-   * The marking every reorderable list in the app uses (see `Row.makeSortable`): the handle, the
-   * row's lift while dragged and the transition its neighbours slide with all hang off
-   * `row-sortable`. `cant-sort` is the other half — it is what keeps `Sortable` off a row while the
-   * list is not in the mode, so a plain tap still plays the track.
-   */
   const applySortable = (element: HTMLElement, sorting: boolean) => {
     element.classList.toggle('row-sortable', sorting);
     element.classList.toggle('cant-sort', !sorting);
@@ -129,7 +123,6 @@ function SavedMusicContent(props: {
     }
   };
 
-  // rows built later read the mode themselves, so this only has to catch the ones already standing
   createEffect(() => {
     const sorting = props.sorting();
     Array.from(listEl.children).forEach((element) => applySortable(element as HTMLElement, sorting));
@@ -165,7 +158,6 @@ function SavedMusicContent(props: {
         },
         verify: () => !!getTargetDoc(contextMenuTarget)
       }, {
-        // the handle the rows grow once the mode is on, so the entry looks like what it turns on
         icon: 'menu',
         text: 'SavedMusic.Sort',
         onClick: () => props.startSorting(),
@@ -205,7 +197,6 @@ function SavedMusicContent(props: {
         scrollable: props.scrollable,
         onSort: (prevIdx, newIdx) => {
           const ids = Array.from(listEl.children).map((el) => el.getAttribute(DOC_ID_ATTRIBUTE));
-          // `after_id` anchors to the track the moved one now follows — absent means "put it first".
           rootScope.managers.appSavedMusicManager.reorderMusic(ids[newIdx], newIdx > 0 ? ids[newIdx - 1] : undefined);
         }
       });
@@ -227,7 +218,6 @@ function SavedMusicContent(props: {
       <Show when={!loadedFirst()}>
         <PreloaderTsx />
       </Show>
-      {/* the playlist reads as a settings list, so it sits in the section every other row list does */}
       <Section noDelimiter>
         <div class={styles.list} ref={listEl} />
       </Section>
@@ -235,23 +225,14 @@ function SavedMusicContent(props: {
   );
 }
 
-/**
- * Rebuilds the list whenever the playlist changes underneath it — a save from another client, or
- * one of our own mutations that isn't already reflected in the DOM. Remounting is what re-runs the
- * loader from offset 0; the mutations the tab performs itself opt out via `onLocalMutation`.
- */
 function SavedMusicList(props: {
   peerId: PeerId,
   scrollable: Scrollable,
   header: HTMLElement
 }) {
   const [version, setVersion] = createSignal(1);
-  // Sorting is a mode rather than something the rows are always in: dragging and playing are the
-  // same gesture on a row, so the list only becomes reorderable when asked from the menu.
   const [sorting, setSorting] = createSignal(false);
 
-  // The way out belongs with the tab's own buttons, so it is mounted into the header — and taken
-  // back out the moment the mode ends, which is also when the tab is torn down.
   createEffect(() => {
     if(!sorting()) {
       return;
@@ -300,23 +281,21 @@ interface TailEntry {
   doc: MyDocument;
 }
 
-class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implements MediaListLoader {
+export class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implements MediaListLoader {
   public onEmptied?: () => void;
   public extraOnLoadedMore?: () => void;
   public onNewDocs?: (docs: MyDocument[]) => void;
   private offset = 0;
   private peerId: PeerId;
-  private fakeMidCounter = 0;
-  private docIdToFakeMid = new Map<DocId, number>();
+  private messages = new Map<number, Message.message>();
   private loadingFromEnd = false;
   private loadingMainForward = false;
   private loadingTailPrev = false;
-  private gapFillingInProgress = false; // stays true until gap is closed
+  private gapFillingInProgress = false;
 
-  // tail: items fetched from the end when wrapping, with a gap in the middle
   private tailEntries: TailEntry[] = [];
   private tailOffset = 0;
-  private tailCurrentIdx = -1; // -1 = not in tail region
+  private tailCurrentIdx = -1;
   private get inTailRegion() { return this.tailCurrentIdx >= 0; }
 
   constructor(
@@ -335,7 +314,7 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
 
         this.onNewDocs?.(docs);
         const messages: Message.message[] = await Promise.all(
-          docs.map((doc) => createFakeAudioMessage({doc, peerId, mid: this.getFakeMid(doc.id), savedMusic: true}))
+          docs.map((doc) => this.createMessage(doc))
         );
 
         return {count: result.count, items: messages} as ListLoaderResult<Message.message>;
@@ -349,10 +328,10 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
 
   setCurrent(item: MediaItem) {
     if(item) {
-      this.current = undefined; // clear so getMainItems doesn't duplicate
+      this.current = undefined;
 
       if(!this.repositionTo(item.mid, item.peerId)) {
-        this.current = item; // fallback if item not yet loaded
+        this.current = item;
       }
     } else {
       this.current = item;
@@ -360,13 +339,18 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
   }
 
   public getFakeMid(docId: DocId): number {
-    let mid = this.docIdToFakeMid.get(docId);
-    if(mid === undefined) {
-      mid = -(++this.fakeMidCounter);
-      this.docIdToFakeMid.set(docId, mid);
-    }
-    return mid;
+    return getSavedMusicFakeMid(this.peerId, docId);
   };
+
+  private async createMessage(doc: MyDocument) {
+    const message = await createFakeAudioMessage({doc, peerId: this.peerId, mid: this.getFakeMid(doc.id), savedMusic: true});
+    this.messages.set(message.mid, message);
+    return message;
+  }
+
+  public getMessage(item: MediaItem) {
+    return item.peerId === this.peerId ? this.messages.get(item.mid) : undefined;
+  }
 
   private itemMatches(item: MediaItem, mid: number, peerId: PeerId): boolean {
     return item.mid === mid && item.peerId === peerId;
@@ -382,7 +366,7 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
     const entries: TailEntry[] = [];
 
     for(const doc of docs) {
-      const message = await createFakeAudioMessage({doc, peerId: this.peerId, mid: this.getFakeMid(doc.id), savedMusic: true});
+      const message = await this.createMessage(doc);
       const item = this.processItem ? await this.processItem(message) : {peerId: message.peerId, mid: message.mid};
       if(item) {
         entries.push({item: item as MediaItem, doc});
@@ -527,7 +511,6 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
         this.tailCurrentIdx = -1;
       }
 
-      // build combined list: main items + tail items (deduped)
       const mainItems = this.getMainItems();
       const existingMids = new Set(mainItems.map((i) => i.mid));
       if(this.current) existingMids.add(this.current.mid);
@@ -542,12 +525,10 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
         this.onNewDocs?.(newTailEntries.map((e) => e.doc));
       }
 
-      // find the target current position
       const targetMid = currentTailItem?.mid ?? this.current?.mid;
       const targetIdx = targetMid !== undefined ? allItems.findIndex((i) => i.mid === targetMid) : -1;
 
       if(targetIdx === -1 && this.current) {
-        // current not in allItems, keep as-is but update prev/next
         this.previous.length = 0;
         this.next.length = 0;
         this.next.push(...allItems);
@@ -558,7 +539,6 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
         this.next.length = 0;
         this.next.push(...allItems.slice(targetIdx + 1));
       } else {
-        // no current, just put everything in next
         this.previous.length = 0;
         this.next.length = 0;
         this.next.push(...allItems);
@@ -575,11 +555,9 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
 
     const callerOnLoadedMore = options.onLoadedMore;
     this.onLoadedMore = () => {
-      // dedup: remove any items from prev/next that duplicate current or each other
       const seenMids = new Set<number>();
       if(this.current) seenMids.add(this.current.mid);
 
-      // filter previous
       for(let i = this.previous.length - 1; i >= 0; i--) {
         const mid = this.previous[i].mid;
         if(seenMids.has(mid)) {
@@ -589,7 +567,6 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
         }
       }
 
-      // filter next
       for(let i = 0; i < this.next.length; i++) {
         const mid = this.next[i].mid;
         if(seenMids.has(mid)) {
@@ -808,8 +785,6 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
     return next;
   }
 
-  // move current position to a known item without resetting the loader state
-  // used when user clicks on a track that's already loaded in main or tail
   public repositionTo(mid: number, peerId: PeerId): boolean {
     if(this.tailEntries.length) {
       const tailIdx = this.tailEntries.findIndex((e) => this.itemMatches(e.item, mid, peerId));

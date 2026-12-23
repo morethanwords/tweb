@@ -24,50 +24,28 @@ import {usePeers} from '@stores/peers';
 import styles from '@components/sidebarLeft/contactsList.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/** An `abitbigger` chat row, which is what a contact is shown as */
 const ROW_HEIGHT = 56;
-/** A section's letter above its first contact: a section name, as tall as `.section` holds it */
 const SECTION_HEIGHT = 40;
-/** How far outside the screen rows are kept rendered, so a scroll does not show them being built */
 const THRESHOLD_PADDING = ROW_HEIGHT * 4;
-/**
- * How long a change of someone's last seen waits before the list is put in that order again -
- * tdesktop's `kSortByOnlineThrottle`: statuses change all the time, and the rows would never rest
- */
+// Use tdesktop's online-sort throttle so frequent presence updates leave time for the contact rows to settle.
 const SORT_BY_ONLINE_THROTTLE = 3000;
-/** How often the "last seen" lines are brought up to date - "5 minutes ago" does not stay true */
 const STATUS_REFRESH_INTERVAL = 30e3;
-/** The space under the last row, as the chat list leaves it */
 const PADDING_BOTTOM = 8;
-/** How long the rows glide to their new places - Android's `DefaultItemAnimator` moves list items so */
 const REORDER_TIME = 250;
-/** How long a deleted row fades out while the rows under it close the gap - Android's remove */
 const REMOVE_TIME = 120;
 
-/** A contact, or the letter of the section that starts there */
 type ContactsListItem = PeerId | string;
 
 const isSection = (item: ContactsListItem): item is string => typeof(item) === 'string';
 const getItemHeight = (item: ContactsListItem) => isSection(item) ? SECTION_HEIGHT : ROW_HEIGHT;
 
-/**
- * The contacts, as the contacts tab lists them: by how recently each was seen, or alphabetically
- * the way tdesktop has it - sectioned by first letter, with the strip of letters along the side
- * (`SectionIndex`). A search lists what it found in the same order, without the sections.
- *
- * The list is virtual: only the rows on screen, and a few around them, exist at all - an address
- * book runs into thousands, and every row carries an avatar and a live status.
- */
 export default function ContactsList(props: {
   managers: AppManagers,
   query: string,
   sortMode: ContactsSortMode,
-  /** the scrollable the list is laid out in, from its very top */
   scrollable: HTMLElement,
-  /** where the strip of letters goes: over the scrollable, and following the pointer in it */
   indexContainer: HTMLElement,
   selection: ContactsSelection,
-  /** hands the list out for the selection and the clicks on it, once it is in the document */
   ref: (list: DialogsSelectionList) => void
 }) {
   const peers = usePeers();
@@ -76,14 +54,11 @@ export default function ContactsList(props: {
   onCleanup(() => middlewareHelper.destroy());
 
   const [peerIds, setPeerIds] = createSignal<PeerId[]>([]);
-  // * sorting reads the users as they are right now, not reactively: the list is put in order again
-  // * when something it is ordered by has changed, and no more often than that
   const [sortVersion, setSortVersion] = createSignal(0);
   const resort = () => setSortVersion((version) => version + 1);
   const [statusTick, setStatusTick] = createSignal(0);
 
   let loadToken = 0;
-  /** @param glide whether the rows glide to where the fresh list puts them - not for a list of its own */
   const load = (glide?: boolean) => {
     const token = ++loadToken;
     const middleware = middlewareHelper.get();
@@ -101,13 +76,12 @@ export default function ContactsList(props: {
 
   const sorted = createMemo(() => {
     sortVersion();
+    // Keep user reads untracked here so presence updates can reorder only through the online-sort throttle.
     return sortContacts(peerIds(), props.sortMode, (userId) => apiManagerProxy.getUser(userId));
   });
 
   const contactsSet = createMemo(() => new Set(peerIds()));
 
-  // * The rows glide to their new places when the list changes under them - someone came online, a
-  // * contact was added or deleted - but not when the order itself is switched or a search typed:
   // * that is a list of its own, and it just appears. The glide is a transform animation, which the
   // * compositor runs: a move animated from here, a frame at a time, stutters with whatever else the
   // * page is busy with, and a list of contacts is busy with avatars. It is made with `animate()`
@@ -115,16 +89,12 @@ export default function ContactsList(props: {
   // * and a node put back into the document has no style of before to transition from.
   let list: HTMLUListElement;
   let reorderTimeout: number;
-  // * the moves the update being made has made, and the rows it has taken out of the list, while
-  // * it is one that glides
   let moves: {element: HTMLElement, from: number, to: number}[];
   type Removal = {element: HTMLElement, remove: () => void};
   let removals: Removal[];
   let animations: Animation[] = [];
-  // the deleted rows fading out, kept in the list until they are gone
   let fading: Removal[] = [];
 
-  /** @param cancel whether the rows are to jump to their places, the list having become another */
   const endReorder = (cancel?: boolean) => {
     clearTimeout(reorderTimeout);
     reorderTimeout = undefined;
@@ -145,8 +115,6 @@ export default function ContactsList(props: {
     const made = moves, removed = removals;
     moves = removals = undefined;
 
-    // * when everything on screen moved by the same amount, the list keeps it in place by scrolling
-    // * instead (`VerticalVirtualList`) - there is nothing to glide then
     if(
       (!made.length && !removed.length) ||
       scrollable.scrollTop !== scrollTop ||
@@ -159,8 +127,6 @@ export default function ContactsList(props: {
     endReorder(true);
     list.classList.add(styles.reordering);
 
-    // * a deleted row fades where it was, as Android fades a removed item, under the rows that close
-    // * the gap - so it goes back into the list first, where they are painted over it
     for(const removal of removed) {
       list.prepend(removal.element);
       fading.push(removal);
@@ -171,7 +137,6 @@ export default function ContactsList(props: {
     }
 
     for(const {element, from, to} of made) {
-      // a row carried further than to the next place rides over the ones it passes
       element.classList.toggle(styles.lifted, Math.abs(to - from) > ROW_HEIGHT);
       animations.push(element.animate([
         {transform: `translateY(${from}px)`},
@@ -185,9 +150,6 @@ export default function ContactsList(props: {
   createComputed(on([() => props.sortMode, () => props.query], () => endReorder(true), {defer: true}));
   onCleanup(() => endReorder(true));
 
-  // * the rows with the section headers between them, as they go down the list, and the letters
-  // * with where their sections start - a search lists what it found without sections, as tdesktop
-  // * does, and so does the order by last seen
   const content = createMemo(() => {
     const {peerIds, sections} = sorted();
     if(!sections || props.query) {
@@ -229,7 +191,6 @@ export default function ContactsList(props: {
     return letters;
   });
 
-  // * the sections with rows on screen - the strip lights their letters, as tdesktop's does
   const [scrollTop, setScrollTop] = createSignal(0);
   const scrollableSize = useElementSize(() => props.scrollable);
   // * the size comes with the next frame once the tab is shown; until then it is asked of the
@@ -244,7 +205,6 @@ export default function ContactsList(props: {
 
     const itemsLayout = layout();
     const top = scrollTop(), bottom = top + viewportHeight();
-    // from the first item that reaches into the screen
     for(let idx = findItemAtOffset(itemsLayout, items.length, top); idx < items.length && itemsLayout.top(idx) < bottom; ++idx) {
       if(!isSection(items[idx])) {
         visible.add(sectionByIdx[idx]);
@@ -270,8 +230,6 @@ export default function ContactsList(props: {
     });
   };
 
-  // * someone's last seen reorders the list by last seen - not at once, and never more than once
-  // * in `SORT_BY_ONLINE_THROTTLE`; the order by name does not hear of it at all
   let sortTimeout: number;
   const cancelSortTimeout = () => {
     clearTimeout(sortTimeout);
@@ -292,15 +250,12 @@ export default function ContactsList(props: {
     }, SORT_BY_ONLINE_THROTTLE);
   });
 
-  // a renamed contact moves to where its new name goes
   listenerSetter.add(rootScope)('peer_title_edit', ({peerId, threadId}) => {
     if(!threadId && contactsSet().has(peerId)) {
       reorder(resort);
     }
   });
 
-  // * a contact added or deleted - several at once, when they are deleted from the selection - is
-  // * asked for again as one list, in the next task
   let reloadTimeout: number;
   listenerSetter.add(rootScope)('contacts_update', () => {
     clearTimeout(reloadTimeout);
@@ -315,7 +270,6 @@ export default function ContactsList(props: {
     listenerSetter.add(props.scrollable)('scroll', () => setScrollTop(props.scrollable.scrollTop));
   });
 
-  /** Places an item where the list puts it, and says where it came from when that is to glide */
   const placeItem = (element: HTMLElement, top: Accessor<number>) => {
     let lastTop: number;
     createRenderEffect(() => {
@@ -346,19 +300,16 @@ export default function ContactsList(props: {
     listEl.classList.add(VIRTUAL_LIST_ITEM_CLASS_NAME, styles.item);
     placeItem(listEl, () => rowProps.top);
 
-    // * the status follows the user, and the clock for "last seen N minutes ago"
     createEffect(() => {
       statusTick();
       replaceContent(lastMessageSpan, getUserStatusString(peers[rowProps.peerId] as User.user));
     });
 
-    // * the row is built as it scrolls into view, so it comes up in the state the selection has it in
     onMount(() => {
       props.selection.applyToElement(listEl, false);
     });
 
     onCleanup(() => {
-      // a contact deleted from the list while it glides fades out before it goes
       if(removals && !contactsSet().has(rowProps.peerId)) {
         removals.push({element: listEl, remove: () => dialogElement.remove()});
         return;

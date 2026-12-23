@@ -12,7 +12,6 @@ export type ColorRgba = [number, number, number, number];
 export type ColorRgb = [number, number, number];
 
 /**
- * https://stackoverflow.com/a/54070620/6758968
  * r, g, b in [0, 255]
  * @returns h in [0,360) and s, v in [0,1]
  */
@@ -25,7 +24,6 @@ export function rgbToHsv(r: number, g: number, b: number): [number, number, numb
 }
 
 /**
- * https://stackoverflow.com/a/54024653/6758968
  * @param h [0, 360]
  * @param s [0, 1]
  * @param v [0, 1]
@@ -47,7 +45,7 @@ export function rgbaToHsla(r: number, g: number, b: number, a: number = 1): Colo
   const l = (max + min) / 2;
 
   if(max === min) {
-    h = s = 0; // achromatic
+    h = s = 0;
   } else {
     const d = max - min;
     s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
@@ -77,22 +75,12 @@ export function hslaToString(hsla: ColorHsla) {
   return `hsla(${hsla.h}, ${hsla.s}%, ${hsla.l}%, ${hsla.a})`;
 }
 
-// * https://stackoverflow.com/a/9493060/6758968
-/**
- * Converts an HSL color value to RGB. Conversion formula
- * adapted from http://en.wikipedia.org/wiki/HSL_color_space.
- *
- * @param   {number}  h       The hue [0, 360]
- * @param   {number}  s       The saturation [0, 1]
- * @param   {number}  l       The lightness [0, 1]
- * @return  {Array}           The RGB representation [0, 255]
- */
 export function hslaToRgba(h: number, s: number, l: number, a: number): ColorRgba {
   h /= 360, s /= 100, l /= 100;
   let r: number, g: number, b: number;
 
   if(s === 0) {
-    r = g = b = l; // achromatic
+    r = g = b = l;
   } else {
     const hue2rgb = function hue2rgb(p: number, q: number, t: number) {
       if(t < 0) t += 1;
@@ -277,15 +265,7 @@ export function getRgbColorFromTelegramColor(color: number) {
   return hexToRgb(getHexColorFromTelegramColor(color));
 }
 
-// Telegram sends 1–4 gradient stops as flagged optional ints (absent ⇒ the field
-// is omitted ⇒ undefined; present ⇒ the value, which may be 0). The first stop,
-// background_color, is the base fill and is kept whenever present — even a pure
-// black 0 (so a solid-black wallpaper survives). A 0 in any LATER slot is a "no
-// further colour" sentinel, NOT a real black stop: every cloud *day* theme ships
-// its solid-white wallpaper as background_color 0xffffff + second_background_color
-// 0 (verified against the live default themes — their baseThemeDay entries carry
-// no pattern and no intensity). Keeping that trailing 0 paints a white→black
-// gradient instead of the intended flat white, so later zero stops are dropped.
+// Telegram sends 1-4 gradient stops. The first (background_color) is kept even as 0; a 0 in a later slot is a "no further colour" sentinel, not black (cloud day themes ship white + second 0, which would paint white→black instead of flat white).
 export function getWallPaperColors(wallPaper: WallPaper): string[] {
   const settings = wallPaper?.settings;
   if(!settings) return [];
@@ -316,17 +296,11 @@ export function calculateLuminance(rgb: ColorRgb) {
   return luminance;
 }
 
-/**
- * WCAG relative luminance — sRGB-gamma–linearized, unlike the cheaper non-linear
- * `calculateLuminance` / `computePerceivedBrightness`. Use this when you need
- * real contrast math (e.g. clamping a colour to a contrast ratio against white).
- * @param rgb r, g, b in [0, 255]
- */
+/** WCAG relative luminance (sRGB-linearized), unlike the cheaper non-linear `calculateLuminance` / `computePerceivedBrightness`. */
 export function relativeLuminance(rgb: ColorRgb): number {
   return channelsLuminance(rgb[0], rgb[1], rgb[2]);
 }
 
-/** `relativeLuminance` of a colour given by its channels, for a loop over many colours */
 export function channelsLuminance(r: number, g: number, b: number) {
   return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
 }
@@ -336,7 +310,6 @@ function linearize(c: number) {
   return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
 }
 
-/** WCAG contrast ratio of two colours, from 1 to 21 */
 export function getContrastRatio(a: ColorRgb, b: ColorRgb) {
   const [x, y] = [relativeLuminance(a), relativeLuminance(b)];
   return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
@@ -366,7 +339,6 @@ export function darkenToMaxLuminance(hex: string, maxL: number): string {
 /** The luminance above which a colour is light: black reads on it better than white, which reads better under it */
 export const LIGHT_LUMINANCE = .179;
 
-/** Adjust only colours that fail text contrast, retaining the original hue. */
 export function ensureTextContrast(hex: string, background: ColorRgb, ratio = 4.9): string {
   const rgb = hexToRgb(hex);
   const backgroundLuminance = relativeLuminance(background);

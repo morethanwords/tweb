@@ -10,6 +10,7 @@ import {I18nTsx} from '@helpers/solid/i18n';
 type ButtonAccessibilityProps = Pick<JSX.ButtonHTMLAttributes<HTMLButtonElement>,
   | 'aria-hidden'
   | 'aria-label'
+  | 'aria-labelledby'
   | 'aria-pressed'
   | 'aria-expanded'
   | 'aria-controls'
@@ -80,6 +81,7 @@ const Button = (props: Partial<{
       tabIndex={props.tabIndex}
       aria-hidden={props['aria-hidden']}
       aria-label={props['aria-label']}
+      aria-labelledby={props['aria-labelledby']}
       aria-pressed={props['aria-pressed']}
       aria-expanded={props['aria-expanded']}
       aria-controls={props['aria-controls']}
@@ -130,8 +132,6 @@ Button.Icon = (props: {icon: Icon} & Partial<{
   );
 };
 
-// * an icon over a short label, one of a row of equal buttons: the actions in a profile's header or
-// * a gift's, as iOS has them. The row gives them their colours
 Button.Tile = (props: {icon: Icon, text: LangPackKey} & Partial<{
   ref: Ref<HTMLElement>,
   onClick: (e: MouseEvent) => any,

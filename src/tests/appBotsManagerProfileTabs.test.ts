@@ -42,7 +42,7 @@ function createManager(results: {[method: string]: () => unknown}) {
     rootScope: {
       addEventListener: (event: string, callback: () => void) => listeners[event] = callback
     },
-    getAccountNumber: () => 1
+    appStoragesManager: {getBotStore: (): undefined => undefined}
   });
   (manager as any).after();
 
@@ -101,7 +101,6 @@ describe('AppBotsManager.getBotRecommendations', () => {
     const answers: ((result: UsersUsers) => void)[] = [];
     const invokeApi = vi.fn(() => new Promise<UsersUsers>((resolve) => answers.push(resolve)));
     const {manager, listeners} = createManager({});
-    // * the real one: a request asked for again while it is on its way joins it
     (manager as any).apiManager = {
       invokeApi,
       apiPromisesSingleProcess: {},

@@ -17,7 +17,7 @@ import createOptimisticSave from '@helpers/createOptimisticSave';
 import {toastNew} from '@components/toast';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import Icon from '@components/icon';
-import {joinDeepPath} from '@helpers/object/setDeepProperty';
+import {PASSCODE_ENABLED_KEY} from '@lib/commonStateStorage';
 import createAgeVerification from '@components/popups/ageVerification';
 import {clearSensitiveSpoilers} from '@components/wrappers/mediaSpoiler';
 import useContentSettings from '@stores/contentSettings';
@@ -53,19 +53,15 @@ const PrivacyAndSecurity: Component = () => {
   const [privacyCaption, setPrivacyCaption] = createSignal<LangPackKey>();
   const [newChatsHidden, setNewChatsHidden] = createSignal(false);
   const [sensitiveHidden, setSensitiveHidden] = createSignal(true);
-  // * undefined while the server has not said: the switch offers nothing until it does (the next open)
   const topPeersSignal = createSignal<boolean>();
-  // * 0 until `account.getAccountTTL` answers — the screen does not wait for it
   const accountTTLSignal = createSignal(0);
 
-  // * the manager sends the flips in turn; one refused with none behind it puts back what the server holds
   const saveTopPeers = createOptimisticSave((enabled: boolean) => {
     return tab.managers.appUsersManager.toggleTopPeers(enabled);
   }, (enabled) => {
     topPeersSignal[1](enabled);
     toastNew({langPackKey: 'Error.AnError'});
   }, () => tab.managers.appUsersManager.isTopPeersEnabled());
-  // * the switch has already moved: it showed the other value before
   const onTopPeersChange = (enabled: boolean) => saveTopPeers(enabled, !enabled);
 
   const onClearClick = () => {
@@ -128,6 +124,14 @@ const PrivacyAndSecurity: Component = () => {
       {
         let blockedPeerIds: PeerId[];
         let passwordState: AccountPassword;
+        // Refresh the password state when opening the flow. Another device may have changed the password or its recovery email since Privacy opened.
+        const refreshPasswordState = async() => {
+          const state = await tab.managers.passwordManager.getState().catch((err: ApiError): AccountPassword => {
+            return err?.type === 'MIDDLEWARE' ? undefined : passwordState;
+          });
+          if(state) applyPasswordState(state);
+          return state;
+        };
         let websites: WebAuthorization[];
         let passkeys: Passkey[];
         let setPasskeys: SetStoreFunction<Passkey[]>;
@@ -233,7 +237,15 @@ const PrivacyAndSecurity: Component = () => {
                 <Row.Title>{i18n('PasscodeLock.Item.Title')}</Row.Title>
                 <Row.Subtitle>{passcodeSubtitle()}</Row.Subtitle>
               </Row>
-              <Row clickable={() => !twoFactorFrozen() && hotReloadGuard.tabs.AppTwoStepVerificationTab.openChecked(tab.slider, passwordState)}>
+              <Row clickable={() => {
+                if(twoFactorFrozen()) return;
+                setTwoFactorFrozen(true);
+                refreshPasswordState().then((state) => {
+                  const history = tab.slider.getHistory();
+                  if(!state || history[history.length - 1] !== tab) return;
+                  hotReloadGuard.tabs.AppTwoStepVerificationTab.openChecked(tab.slider, state);
+                });
+              }}>
                 <Row.Icon icon="two_factor_auth_filled" />
                 <Row.Title>{i18n('TwoStepVerification')}</Row.Title>
                 <Row.Subtitle>{twoFactorSubtitle()}</Row.Subtitle>
@@ -280,11 +292,6 @@ const PrivacyAndSecurity: Component = () => {
         };
 
         tab.listenerSetter.add(rootScope)('peer_block', () => {
-          /* const {blocked, peerId} = update;
-          if(!blocked) blockedPeerIds.findAndSplice((p) => p === peerId);
-          else blockedPeerIds.unshift(peerId);
-          blockedCount += blocked ? 1 : -1;
-          setBlockedCount(blockedCount); */
           updateBlocked();
         });
 
@@ -298,7 +305,7 @@ const PrivacyAndSecurity: Component = () => {
 
         updateBlocked();
 
-        tab.managers.passwordManager.getState().then((state) => {
+        const applyPasswordState = (state: AccountPassword) => {
           passwordState = state;
           setTwoFactorSubtitle(i18n(state.pFlags.has_password ? 'PrivacyAndSecurity.Item.On' : 'PrivacyAndSecurity.Item.Off'));
           setTwoFactorFrozen(false);
@@ -308,9 +315,9 @@ const PrivacyAndSecurity: Component = () => {
             setEmailFrozen(false);
             setEmailHidden(false);
           }
+        };
 
-          // console.log('password state', state);
-        });
+        tab.managers.passwordManager.getState().then(applyPasswordState);
 
         const setPasscodeEnabledState = (enabled?: boolean) => {
           setPasscodeSubtitle(i18n(enabled ? 'PrivacyAndSecurity.Item.On' : 'PrivacyAndSecurity.Item.Off'));
@@ -320,7 +327,7 @@ const PrivacyAndSecurity: Component = () => {
           setPasscodeFrozen(false);
         });
         tab.listenerSetter.add(rootScope)('settings_updated', ({key, value}) => {
-          if(key === joinDeepPath('settings', 'passcode', 'enabled'))
+          if(key === PASSCODE_ENABLED_KEY)
             setPasscodeEnabledState(value);
         });
 
@@ -494,7 +501,6 @@ const PrivacyAndSecurity: Component = () => {
 
             const subtitle: JSX.Element[] = [i18n(langKey)];
             if(disallowLength || allowLength) {
-              // * signed counts read left to right in any language, "(-2, +3)", not "(2-, 3+)"
               const counts = `(${[-disallowLength, allowLength ? '+' + allowLength : 0].filter(Boolean).join(', ')})`;
               subtitle.push(' ', <span dir="ltr">{counts}</span>);
             }
@@ -530,12 +536,8 @@ const PrivacyAndSecurity: Component = () => {
         tab.eventListener.addEventListener('destroy', async() => {
           destroyed = true;
           if(enabled === undefined || enabled === archiveAndMuteSignal[0]()) return;
-          return tab.managers.appPrivacyManager.setGlobalPrivacySettings({
-            _: 'globalPrivacySettings',
-            pFlags: {
-              ...(await p.globalPrivacy).pFlags,
-              archive_and_mute_new_noncontact_peers: archiveAndMuteSignal[0]() || undefined
-            }
+          return tab.managers.appPrivacyManager.setGlobalPrivacyFlags({
+            archive_and_mute_new_noncontact_peers: archiveAndMuteSignal[0]() || undefined
           });
         }, {once: true});
 
@@ -616,7 +618,6 @@ const PrivacyAndSecurity: Component = () => {
         }
       }
 
-      // * read off the people list the search keeps warm, so the switch opens in its place
       promises.push(tab.managers.appUsersManager.isTopPeersEnabled().then(topPeersSignal[1], noop));
       tab.managers.appAccountManager.getAccountTTL().then(accountTTLSignal[1], noop);
 

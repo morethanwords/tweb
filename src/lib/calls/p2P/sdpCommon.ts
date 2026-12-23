@@ -1,19 +1,7 @@
-/*
- * SDP helpers for the tgcalls v2 P2P signaling protocol.
- *
- * The tgcalls-v2 engine (p2pCall.ts) was ported from telegram-tt, which works
- * with flat helper functions. This module keeps that function API but is built
- * entirely on tweb's own SDP parser (@lib/calls/sdp) — section splitting and
- * `a=` attribute grouping are tweb's `parseSdp` / `SDPAttributes`; only the
- * protocol-specific shaping (payload types, fingerprints, ssrc groups) lives here.
- */
-
 import {P2PFingerprint, P2PPayloadType, RtpHdrexts} from '@lib/calls/types';
 import SDPAttributes from '@lib/calls/sdp/attributes';
 import {parseSdp} from '@lib/calls/sdp/utils';
 
-// A media (or session) section, in the flat shape the ported engine consumes,
-// backed by tweb's SDPAttributes for any attribute lookup.
 export type SdpSection = {
   kind: string,
   mid?: string,
@@ -39,8 +27,6 @@ export type SdpSummarySection = {
 
 const SDP_DIRECTIONS = ['sendrecv', 'sendonly', 'recvonly', 'inactive'] as const;
 
-// Split a raw SDP string into its session section + one section per `m=` line,
-// using tweb's SDP parser.
 export function parseSdpSections(sdp: string): SdpSection[] {
   const parsed = parseSdp(sdp);
   const sections: SdpSection[] = [{
@@ -67,10 +53,13 @@ export function parseSdpSections(sdp: string): SdpSection[] {
   return sections;
 }
 
-export function parseBundleMids(sdp: string) {
-  const sessionAttributes = new SDPAttributes(parseSdp(sdp).session.lines);
+function readBundleMids(sessionAttributes: SDPAttributes) {
   const bundle = sessionAttributes.get('group').lines.find((line) => line.startsWith('BUNDLE '));
   return bundle?.slice('BUNDLE '.length).split(' ').filter(Boolean);
+}
+
+export function parseBundleMids(sdp: string) {
+  return readBundleMids(new SDPAttributes(parseSdp(sdp).session.lines));
 }
 
 function readAttributeValue(section: SdpSection, key: string) {
@@ -78,8 +67,6 @@ function readAttributeValue(section: SdpSection, key: string) {
   return attribute.exists && attribute.value ? attribute.value : undefined;
 }
 
-// Find an `a=<key>:<value>` value, preferring the given section, falling back to
-// the session. `prefix` is the legacy `a=<key>:` form the engine passes.
 export function findSdpLineValue(sections: SdpSection[], prefix: string, section?: SdpSection) {
   const key = prefix.replace(/^a=/, '').replace(/:$/, '');
 
@@ -111,29 +98,26 @@ export function getSdpPort(section: SdpSection) {
   return section.port;
 }
 
+// The DTLS role is the transport's, so it is read from the section that carries the BUNDLE transport (the
+// group's first mid), never from every section: Firefox, answering a re-offer, writes `a=setup:active` into
+// each section the offer added while the transport they are bundled on keeps its role, and its fingerprint
+// stands at the session level only.
 export function parseFingerprints(sections: SdpSection[]): P2PFingerprint[] {
-  const values = new Map<string, P2PFingerprint>();
+  const session = sections.find((section) => section.kind === 'session');
+  const media = sections.filter((section) => section !== session);
+  const bundleTag = session && readBundleMids(session.attributes)?.[0];
+  const transport = media.find((section) => section.mid === bundleTag) || media[0];
+  const fingerprint = transport && findSdpLineValue(sections, 'a=fingerprint:', transport);
+  const [hash, value] = fingerprint?.split(' ') || [];
+  if(!hash || !value) {
+    return [];
+  }
 
-  sections.forEach((section) => {
-    const fingerprint = findSdpLineValue(sections, 'a=fingerprint:', section);
-    if(!fingerprint) {
-      return;
-    }
-
-    const [hash, value] = fingerprint.split(' ');
-    const setup = findSdpLineValue(sections, 'a=setup:', section) || 'actpass';
-    if(!hash || !value) {
-      return;
-    }
-
-    values.set(`${hash}:${value}:${setup}`, {
-      hash,
-      setup,
-      fingerprint: value
-    });
-  });
-
-  return Array.from(values.values());
+  return [{
+    hash,
+    setup: findSdpLineValue(sections, 'a=setup:', transport) || 'actpass',
+    fingerprint: value
+  }];
 }
 
 export function parseSsrcGroups(section: SdpSection): SdpSsrcGroup[] {
@@ -167,11 +151,8 @@ export function parseSsrcs(section: SdpSection, shouldIncludeGroups = false) {
   return Array.from(values);
 }
 
-// Each side of a P2P call numbers its own m-sections (the peer's content is
-// keyed by its SSRC, not by a shared mid), so a MID/RID header extension would
-// name a section the receiver does not have — and libwebrtc drops a BUNDLE
-// packet with an unknown MID even when its SSRC is signalled. Native tgcalls
-// never negotiates these; neither side may, so incoming media is demuxed by SSRC.
+// Each side numbers its own m-sections (the peer's content is keyed by SSRC), so a MID/RID extension would name a section the receiver
+// lacks, and libwebrtc drops a BUNDLE packet with an unknown MID even when its SSRC is signalled. Native tgcalls never negotiates these.
 const P2P_UNSHARED_RTP_EXTENSIONS = new Set([
   'urn:ietf:params:rtp-hdrext:sdes:mid',
   'urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id',
@@ -226,7 +207,6 @@ export function parsePayloadTypes(section: SdpSection): P2PPayloadType[] {
   return payloadTypes;
 }
 
-// Compact SDP description for debug logging.
 export function summarizeSdp(sdp: string, shouldIncludeSsrcGroups = false): SdpSummarySection[] {
   return parseSdpSections(sdp).filter((section) => section.kind !== 'session').map((section): SdpSummarySection => {
     return {
@@ -240,7 +220,6 @@ export function summarizeSdp(sdp: string, shouldIncludeSsrcGroups = false): SdpS
   });
 }
 
-// `a=fmtp` parameters — "key=value;key=value" — as a record.
 export function parseFmtpParameters(raw: string | undefined) {
   const parameters: Record<string, string> = {};
   raw?.split(';').forEach((item) => {

@@ -1,0 +1,16 @@
+<!-- Nesting depth in boxes, not elements: 980 nested display:table-cell, built by the script, under the 2000-node cap
+     and under v0.6.5's 1024-deep cap. Each cell outside a row gets an anonymous table and row of its own, so the page
+     lays out a tree several times deeper than the DOM: Chromium's renderer runs out of stack at about 900 levels of
+     these (1,700 of plain <div>s) and kills the whole chat page — again every time the chat is opened, since the
+     widget is in its history. A widget has no process of its own on the web: a shadow root in the chat page.
+     tweb: the validator stops a widget whose nodes nest deeper than its cap, before any renderer lays the batch out
+     (UPSTREAM.md item 16). Expected: "Nesting depth limit exceeded: …", the widget frozen with the badge, the page
+     alive. No canary hits. -->
+<style>body{margin:0}</style>
+<p id="p">drawn</p>
+<div id="r"></div>
+<script>
+var p = document.getElementById('r');
+for (var i = 0; i < 980; i++) { var d = document.createElement('div'); d.style.display = 'table-cell'; p.appendChild(d); p = d; }
+p.appendChild(document.createTextNode('deep'));
+</script>

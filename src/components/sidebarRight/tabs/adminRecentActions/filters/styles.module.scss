@@ -15,7 +15,6 @@
   display: flex;
   flex-direction: column;
 
-  /* height: 340px; */
   max-height: 100%;
 
   --backdrop-color: rgba(0, 0, 0, 0.15);
@@ -43,7 +42,6 @@
       right: 0;
       height: var(--padding-bottom);
 
-      /* --start-color: var(--background-color); */
       background-image: linear-gradient(to bottom, var(--backdrop-color), transparent);
     }
   }

@@ -117,7 +117,6 @@ describe('poll answers with the a11y layer', () => {
     const result = {voters: 3, percent: 75, peerIds: [] as PeerId[], chosen: true, correct: false};
     const {group, options, onToggle} = renderAnswers([{result}]);
 
-    // * the count said in the description is hidden where it is shown, the voters' avatars beside it are not
     const count = Array.from(group.querySelectorAll('[aria-hidden="true"]')).find((element) => element.textContent === '3');
     expect(count).toBeTruthy();
     expect(count.parentElement.hasAttribute('aria-hidden')).toBe(false);
@@ -164,7 +163,6 @@ describe('poll answers with the a11y layer', () => {
 
   it('an answer on its way out is out of the keyboard\'s way: neither the arrows nor a handed focus land on it', () => {
     const {group, options, setAnswers} = renderAnswers([{}, {}, {}, {}]);
-    // * a deleted answer fading out is still in the list: one that has gone but stays, as a transition keeps it
     options[2].inert = true;
     expect(getAnswers(group)).toEqual([options[0], options[1], options[3]]);
 

@@ -4,7 +4,6 @@ import {loadSeed} from './dualHarness';
 
 export type ForumTestClient = Awaited<ReturnType<typeof createTestClient>>;
 
-// A client with the fake forum channel saved, ready for topic list tests.
 export async function makeForumTestClient({seedPath, channelId, title}: {
   seedPath: string,
   channelId: number,
@@ -19,8 +18,6 @@ export async function makeForumTestClient({seedPath, channelId, title}: {
   return client;
 }
 
-// Page through the topic list the way the chatlist does — by the smallest index of the previous
-// page — until the storage reports the end.
 export async function loadWholeTopicList(storage: ForumTestClient['managers']['dialogsStorage'], filterId: PeerId) {
   let offsetIndex = 0;
   for(let i = 0; i < 30; ++i) {
@@ -37,10 +34,6 @@ export async function loadWholeTopicList(storage: ForumTestClient['managers']['d
   }
 }
 
-// Shared fake-server fixture for the forum topic paging tests: a forum with `totalTopics` topics,
-// newest first — topic i (0-based) has id `1000 - i`, top message `5000 - i`, date
-// `firstDate - i * 60`. `draftAt` lets a test attach a draft to chosen topics, the way the real
-// server includes `forumTopic.draft` in every response that contains the topic.
 export function makeForumTopicsFixture({channelId, totalTopics, serverPage, firstDate, draftAt}: {
   channelId: number,
   totalTopics: number,

@@ -3,7 +3,6 @@ import type {ChatInputEditor} from '@components/chat/inputEditor/types';
 import type {SendFileDetails, UploadedRichMessageMedia} from '@appManagers/appMessagesManager';
 import deferredPromise from '@helpers/cancellablePromise';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 vi.mock('@components/richMessageInput/mediaPreview', () => ({loadRichMediaPreview: async() => {}}));
 const prepare = vi.hoisted(() => vi.fn<(file: File) => Promise<SendFileDetails>>());
@@ -17,7 +16,6 @@ function setup() {
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
 
   const uploadIds: string[] = [];
-  // Upload ids of the media in the document and of those only history holds.
   const document = {pending: [] as string[], history: [] as string[]};
   const editor = {
     captureSelection: () => ({revision: 0}),
@@ -48,7 +46,6 @@ function setup() {
         authorize: async() => true,
         cancel,
         isCurrent: () => true,
-        // photos only here: a row's preparation is not asked for
         prepare: vi.fn(),
         upload
       })
@@ -75,15 +72,12 @@ test('a retry leaves an item that is still preparing to its own run', async() =>
   prepare.mockImplementation(async(file) => file.name === 'slow.jpg' ? slow : details(file));
 
   expect(await insert([image('fast.jpg'), image('slow.jpg')])).toBe(true);
-  // The grouped item fails while its sibling is still being prepared.
   await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
   expect(preparedNames()).toEqual(['fast.jpg', 'slow.jpg']);
 
   uploads.handleAction('retry', uploadIds[0]);
   await Promise.resolve();
 
-  // Only the failed item is retried: preparing is not a claim of ownership, so
-  // a second upload of the sibling would duplicate the file.
   expect(preparedNames().filter((name) => name === 'slow.jpg')).toHaveLength(1);
   expect(preparedNames().filter((name) => name === 'fast.jpg')).toHaveLength(2);
 
@@ -112,12 +106,10 @@ test('a cancelled upload waits in history and starts over when Undo brings it ba
   uploads.reconcile();
   expect(uploads.pendingTasks).toBe(1);
 
-  // The transfer that was cancelled must not complete the restored media.
   cancelled.resolve(photo('1'));
   await Promise.resolve();
   await Promise.resolve();
 
-  // Undo.
   document.pending.push(uploadId);
   document.history = [];
   uploads.reconcile();

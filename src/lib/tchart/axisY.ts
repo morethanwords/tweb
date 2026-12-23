@@ -68,7 +68,6 @@ export default class TAxisY {
       calcDataLeft = this.calcAxisData('y1_0', 'y2_0');
       calcDataRight = this.calcAxisData('y1_1', 'y2_1');
 
-      // left axis is main, if both need animation priority goes to left
       if((calcDataRight.needAnimation && !calcDataLeft.needAnimation) || this.opts.state['o_0'] < 1) {
         this.updateAxisState('y1_1', 'y2_1', 'numRight', calcDataRight, calcDataLeft, calcDataRight);
       } else {
@@ -109,7 +108,6 @@ export default class TAxisY {
       withAnimation = true;
     }
 
-    // this.items[0] check that items have been created
     withAnimation = this.items[0] && withAnimation && !this.noAnimation && !this.animationInProgress;
 
     return {
@@ -157,12 +155,7 @@ export default class TAxisY {
 
       const numDisplayLeftStr = formatter(numRealLeft, leftData.yRealStep);
 
-      // then first graph is hidden we will show rounded range and numbers for second one
-      // else we will fit second graphic exactly to same bound as first one,
-      // thus loosing the ability to use rounded numvers and range for second graph (but showing it exactly as needed)
-      // upd disabled let it always be fractional even then first graph is not seen
-      // to avoid small 2nd graph scale on first graph is off (cause no fit to first graph is needed)
-      const numDisplayRightStr = formatter(Math.max(numRealRight, 0), rightData.yRealStep, true /* , this.opts.state['e_0']*/ );
+      const numDisplayRightStr = formatter(Math.max(numRealRight, 0), rightData.yRealStep, true);
 
       if(baseData.needAnimation) {
         const oldFrom = dims.t + dims.h - pBottom - (numReal - baseData.y1) * baseData.yScaleEnd;
@@ -170,7 +163,6 @@ export default class TAxisY {
         const newFrom = dims.t + dims.h - pBottom - (numReal - state[y1Name]) * baseData.yScaleCur;
         const newTo = dims.t + dims.h - pBottom - (numReal - baseData.y1) * baseData.yScaleEnd;
 
-        // if stays on the same pos - no animation
         if(Math.abs(oldTo - newTo) < 1) {
           this.items[i] = {
             numLeft: numRealLeft,
@@ -182,7 +174,6 @@ export default class TAxisY {
         } else {
           startedAtLeastOne = true;
 
-          // hide previous one static
           this.uuid++;
           item = {
             animated: true,
@@ -219,7 +210,6 @@ export default class TAxisY {
 
           delete this.items[i];
 
-          // show new which one will became static after animation end
           this.uuid++;
           item = {
             animated: true,

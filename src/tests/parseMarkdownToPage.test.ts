@@ -3,6 +3,7 @@ import {resolve} from 'path';
 import {PageBlock, PageListItem, PageTableCell, RichText} from '@layer';
 import inlineMarkdownToRichText from '@lib/richTextProcessor/inlineMarkdownToRichText';
 import parseMarkdownToPage from '@lib/richTextProcessor/parseMarkdownToPage';
+import findRichText from '@lib/richTextProcessor/findRichText';
 import {MATH_MARKER_RE, decodeInlineMath} from '@helpers/math/mathMarker';
 
 describe('inlineMarkdownToRichText: emphasis', () => {
@@ -201,7 +202,7 @@ describe('parseMarkdownToPage: <details> blocks', () => {
     expect(details.pFlags.open).toBeFalsy();
     expect(JSON.stringify(details.title)).toContain('More info');
     expect(details.blocks.some((b) => b._ === 'pageBlockParagraph')).toBe(true);
-    expect(JSON.stringify(details.blocks)).toContain('textBold'); // inner **content** was parsed
+    expect(JSON.stringify(details.blocks)).toContain('textBold');
   });
 
   test('raw <details>/<summary> tags never leak as literal text', () => {
@@ -215,7 +216,6 @@ describe('parseMarkdownToPage: <details> blocks', () => {
   test('single-line <details>…</details> does not swallow following content', () => {
     const page = parseMarkdownToPage('<details><summary>S</summary>Body text</details>\n\nAfter paragraph.');
     expect(page.blocks.some((b) => b._ === 'pageBlockDetails')).toBe(true);
-    // the trailing paragraph must survive at top level (not be absorbed into the details body)
     expect(page.blocks.some((b) => b._ === 'pageBlockParagraph' &&
       JSON.stringify((b as PageBlock.pageBlockParagraph).text).includes('After paragraph'))).toBe(true);
     expect(JSON.stringify(page.blocks)).not.toContain('</details');
@@ -502,17 +502,14 @@ describe('parseMarkdownToPage: blocks', () => {
     const md = 'See note.[^a]\n\nMore text.[^b]\n\n[^a]: First note.\n[^b]: Second note with **bold**.';
     const page = parseMarkdownToPage(md);
     const flat = JSON.stringify(page.blocks);
-    // Named footnotes are rendered as sequential numbers (definition order), not their raw ids.
     const p0 = JSON.stringify((page.blocks[0] as PageBlock.pageBlockParagraph).text);
     const p1 = JSON.stringify((page.blocks[1] as PageBlock.pageBlockParagraph).text);
     expect(p0).toMatch(/textSuperscript[^}]*"text":"1"/);
     expect(p1).toMatch(/textSuperscript[^}]*"text":"2"/);
-    expect(flat).not.toContain('"text":"a"'); // the raw ids must not leak
-    // Footer header
+    expect(flat).not.toContain('"text":"a"');
     const headers = page.blocks.filter((b) => b._ === 'pageBlockHeader' &&
       JSON.stringify((b as PageBlock.pageBlockHeader).text).includes('Footnotes'));
     expect(headers.length).toEqual(1);
-    // Footnote bodies preserve formatting
     expect(flat).toMatch(/First note/);
     expect(flat).toMatch(/Second note/);
     expect(flat).toMatch(/textBold.*"text":"bold"/);
@@ -529,7 +526,6 @@ describe('parseMarkdownToPage: blocks', () => {
   test('inline math $X$ → base64 math marker carrying the raw LaTeX source', () => {
     const page = parseMarkdownToPage('Pythagoras: $a^2 + b^2 = c^2$.');
     const text = (page.blocks[0] as PageBlock.pageBlockParagraph).text;
-    // source must NOT leak as plain/monospace text — it is base64-encoded inside the marker
     expect(richTextToPlain(text)).not.toMatch(/a\^2/);
     expect(decodeFirstInlineMath(text)).toEqual('a^2 + b^2 = c^2');
   });
@@ -620,14 +616,9 @@ describe('parseMarkdownToPage: markdown-example.md fixture', () => {
   });
 
   test('footnote definitions are appended at end, separated by a divider', () => {
-    // section = divider, [header], anchor(fn-1), def-1, anchor(fn-2), def-2 → last 6 blocks.
     const lastFew = page.blocks.slice(-6);
-    // the fixture already has a "## Footnotes" heading, so the auto header is suppressed;
-    // a divider separates the appended definitions from the body instead.
     expect(lastFew.some((b) => b._ === 'pageBlockDivider')).toBe(true);
-    // each definition is preceded by its anchor (#fn-N) so references can jump to it.
     expect(page.blocks.some((b) => b._ === 'pageBlockAnchor' && (b as PageBlock.pageBlockAnchor).name === 'fn-1')).toBe(true);
-    // and no duplicate auto "Footnotes" header sits at the very end
     expect(lastFew.some((b) => b._ === 'pageBlockHeader' &&
       JSON.stringify((b as PageBlock.pageBlockHeader).text).includes('Footnotes'))).toBe(false);
     const flat = JSON.stringify(page.blocks);
@@ -638,7 +629,7 @@ describe('parseMarkdownToPage: markdown-example.md fixture', () => {
   test('inline footnote references rendered as sequential numbers, not raw ids', () => {
     const flat = JSON.stringify(page.blocks);
     expect(flat).toMatch(/textSuperscript[^}]*"text":"1"/);
-    expect(flat).toMatch(/textSuperscript[^}]*"text":"2"/); // [^long-note] → 2
+    expect(flat).toMatch(/textSuperscript[^}]*"text":"2"/);
     expect(flat).not.toContain('"text":"long-note"');
   });
 
@@ -733,7 +724,6 @@ describe('parseMarkdownToPage: markdown-example.md fixture', () => {
   });
 });
 
-// Flatten a RichText tree to its visible text (every wrapping node carries its child under `.text`).
 function richTextToPlain(rt: RichText): string {
   if(!rt) return '';
   switch(rt._) {
@@ -744,7 +734,6 @@ function richTextToPlain(rt: RichText): string {
   }
 }
 
-// Find the first inline-math marker in a RichText tree and decode its LaTeX source.
 function decodeFirstInlineMath(rt: RichText): string {
   const s = richTextToPlain(rt);
   MATH_MARKER_RE.lastIndex = 0;
@@ -752,24 +741,11 @@ function decodeFirstInlineMath(rt: RichText): string {
   return m ? decodeInlineMath(m[1]) : undefined;
 }
 
-// Sentinel control chars (\x04 \x06 \x07) and escape-placeholder PUA must never reach the output.
 function hasLeakedChars(s: string): boolean {
   return /[\x00-\x08\x0B\x0C\x0E-\x1F-]/.test(s);
 }
 
-// Find the first node of a given type anywhere in the tree.
-function findNode(rt: RichText, type: string): RichText | undefined {
-  if(!rt) return undefined;
-  if(rt._ === type) return rt;
-  if(rt._ === 'textConcat') {
-    for(const t of rt.texts) {
-      const found = findNode(t, type);
-      if(found) return found;
-    }
-    return undefined;
-  }
-  return findNode((rt as any).text, type);
-}
+const findNode = (rt: RichText, type: string) => findRichText(rt, (text) => text._ === type);
 
 describe('regression: parseMarkdownToPage never hangs on unconsumed block-start lines', () => {
   test('a pipe-wrapped line that is not a GFM table renders as a paragraph (no infinite loop)', () => {
@@ -839,7 +815,6 @@ describe('regression: inline formatting inside <sub>/<sup>/<mark>', () => {
   test('formatting that severs a sentinel pair never leaks a raw control char', () => {
     const r = inlineMarkdownToRichText('x<sup>a*b*c</sup>');
     expect(hasLeakedChars(richTextToPlain(r))).toBe(false);
-    // the inner italic survives even though the superscript styling is dropped on the severed parts
     expect(findNode(r, 'textItalic')).toBeTruthy();
   });
 });
@@ -847,7 +822,6 @@ describe('regression: inline formatting inside <sub>/<sup>/<mark>', () => {
 describe('regression: parseMarkdownToPage footnotes and references', () => {
   test('an indented footnote definition after another is not swallowed', () => {
     const page = parseMarkdownToPage('Body[^1] and[^2].\n\n[^1]: first\n  [^2]: second');
-    // Footnotes header + 2 footnote paragraphs at the end
     const headerIdx = page.blocks.findIndex((b) => b._ === 'pageBlockHeader');
     expect(headerIdx).toBeGreaterThanOrEqual(0);
     const footnoteParas = page.blocks.slice(headerIdx + 1).filter((b) => b._ === 'pageBlockParagraph');
@@ -859,25 +833,22 @@ describe('regression: parseMarkdownToPage footnotes and references', () => {
 
   test('auto "Footnotes" header is suppressed when the document already has one', () => {
     const withHeading = parseMarkdownToPage('Ref[^x].\n\n## Footnotes\n\n[^x]: def');
-    expect(countFootnoteHeaders(withHeading)).toBe(1); // only the author\'s, no duplicate
+    expect(countFootnoteHeaders(withHeading)).toBe(1);
     expect(withHeading.blocks.some((b) => b._ === 'pageBlockDivider')).toBe(true);
 
     const withoutHeading = parseMarkdownToPage('Ref[^x].\n\n[^x]: def');
-    expect(countFootnoteHeaders(withoutHeading)).toBe(1); // auto header added when none exists
+    expect(countFootnoteHeaders(withoutHeading)).toBe(1);
   });
 
   test('footnote references are clickable (link to definition + anchored for back-links)', () => {
     const page = parseMarkdownToPage('See[^a] here.\n\n[^a]: The note.');
     const flat = JSON.stringify(page.blocks);
-    // reference: a superscript link to #fn-1, wrapped in a #fnref-1 anchor for the back-link target
     expect(flat).toContain('"url":"#fn-1"');
     expect(flat).toContain('"name":"fnref-1"');
     expect(flat).toMatch(/textAnchor[\s\S]*?textSuperscript[\s\S]*?textUrl/);
-    // definition: preceded by a #fn-1 anchor block; its leading number links back to #fnref-1
     expect(page.blocks.some((b) => b._ === 'pageBlockAnchor' &&
       (b as PageBlock.pageBlockAnchor).name === 'fn-1')).toBe(true);
     expect(flat).toContain('"url":"#fnref-1"');
-    // the definition's leading marker is a superscript link (back-link), not plain text
     const defBlock = page.blocks.find((b) => b._ === 'pageBlockParagraph' &&
       JSON.stringify((b as PageBlock.pageBlockParagraph).text).includes('The note')) as PageBlock.pageBlockParagraph;
     expect(JSON.stringify(defBlock.text)).toMatch(/textSuperscript[\s\S]*?textUrl[\s\S]*?#fnref-1/);
@@ -887,18 +858,17 @@ describe('regression: parseMarkdownToPage footnotes and references', () => {
     const page = parseMarkdownToPage('Ref[^a].\n\n[^a]: first\n[^a]: second');
     const fnAnchors = page.blocks.filter((b) => b._ === 'pageBlockAnchor' &&
       (b as PageBlock.pageBlockAnchor).name.startsWith('fn-'));
-    expect(fnAnchors.length).toBe(1); // one anchor, not two
+    expect(fnAnchors.length).toBe(1);
     expect((fnAnchors[0] as PageBlock.pageBlockAnchor).name).toBe('fn-1');
     const flat = JSON.stringify(page.blocks);
     expect(flat).toContain('first');
-    expect(flat).not.toContain('second'); // the duplicate definition is dropped, not leaked
+    expect(flat).not.toContain('second');
   });
 
   test('a 3-space-indented link reference still resolves', () => {
     const page = parseMarkdownToPage('Use [x][s].\n\n   [s]: https://example.com');
     const para = page.blocks.find((b) => b._ === 'pageBlockParagraph') as PageBlock.pageBlockParagraph;
     expect(findNode(para.text, 'textUrl')).toBeTruthy();
-    // the indented definition line itself must not leak into the document
     expect(page.blocks.some((b) => richTextToPlain((b as any).text || {_: 'textEmpty'}).includes('https://example.com') &&
       b._ === 'pageBlockParagraph' && richTextToPlain((b as any).text).startsWith('[s]'))).toBe(false);
   });

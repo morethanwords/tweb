@@ -123,7 +123,6 @@ export default function copyMediaToClipboard(media: CopyableMedia) {
   );
 }
 
-/** The frame `video` shows at the click, as tdesktop's "Copy Frame" */
 export function copyVideoFrameToClipboard(video: HTMLVideoElement) {
   if(!video || video.readyState < video.HAVE_CURRENT_DATA || !video.videoWidth) {
     return Promise.reject(new Error('No video frame to copy'));

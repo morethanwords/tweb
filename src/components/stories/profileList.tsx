@@ -53,16 +53,9 @@ const TEST_TWO = false;
 
 const ALBUM_CHIP_CLASS_NAME = 'stories-album-chip';
 
-/**
- * The mode the owner of a profile's stories rearranges them in, as on iOS and Android: the stories
- * of an album, and the albums themselves. Each move is saved as it is dropped, so leaving the mode
- * has nothing left to save. The stories pinned to the top are not among them, unlike there: the
- * server keeps those newest first whatever order it is sent.
- */
+// Only album stories can be reordered here. The server keeps stories pinned to the profile newest first regardless of the order sent.
 type StoriesReorder = ReorderMode & {
-  /** whether the stories of the list shown now can be moved: those of an album */
   canMoveStories: () => boolean,
-  /** the album's stories, in their new order - of the album they were dragged in, which may be left by now */
   moveStories: (albumId: number, ids: number[]) => void,
   moveAlbums: (ids: number[]) => void
 };
@@ -82,7 +75,6 @@ function createStoriesReorder({peerId, state, actions, selection, managers}: {
     }
   });
 
-  // * a selection started from the header's menu takes the bar and the presses over
   createEffect(() => {
     if(selection?.selecting()) {
       untrack(mode.stop);
@@ -108,10 +100,6 @@ function createStoriesReorder({peerId, state, actions, selection, managers}: {
   };
 }
 
-/**
- * Whether a touch starts on a story tile that is being rearranged: what follows is a drag across the grid,
- * which a swipe between the tabs or albums around it must leave alone
- */
 export function isStoryReorderTarget(target: EventTarget) {
   return !!(target as HTMLElement).closest?.(`.search-super-item.${REORDERABLE_CLASS_NAME}`);
 }
@@ -135,7 +123,6 @@ class StoriesContextMenu {
     attachContextMenuListener({
       element: attachTo,
       callback: (e) => {
-        // * a long press is what picks a tile up while they are being rearranged
         if(reorder?.active()) {
           return;
         }
@@ -353,7 +340,6 @@ function StoriesAlbums(props: {
         }))}
         contextMenuButtons={async(id_) => {
           const id = Number(id_);
-          // * a long press is what picks a chip up while they are being rearranged
           if(id === ALL_ALBUMS_ID || id === ADD_ALBUM_ID || reorder?.active()) return [];
 
           const album = stories.peer.albums?.find((a) => a.album_id === id);
@@ -534,7 +520,6 @@ function StoriesGrid(props: {
       peerId: stories.peer.peerId,
       storyItem: storyItem as StoryItem.storyItem,
       onClick: () => {
-        // * the tiles are being rearranged, not watched
         if(reorder?.active()) {
           return;
         }
@@ -576,7 +561,7 @@ function StoriesGrid(props: {
           const thumb = gotThumb.image as HTMLCanvasElement;
           element.parentElement.prepend(thumb);
 
-          // need img for clone animation to work
+          // Use an image for the blurred thumbnail because cloning a canvas for the transition does not copy its pixels.
           gotThumb.loadPromise.then(() => {
             const img = document.createElement('img');
             img.alt = '';
@@ -592,7 +577,6 @@ function StoriesGrid(props: {
       }
     });
 
-    // * on the tile itself: a video's own element is not on it until it plays
     let archiveIcon: HTMLElement;
     createEffect(() => {
       if(props.archive && !(storyItem as StoryItem.storyItem).pFlags.pinned) {
@@ -620,11 +604,9 @@ function StoriesGrid(props: {
   let scrollDiff = 0;
 
   const slideKeyframes = (_element: Element, removed: boolean): Keyframe[] => {
-    // * the album chips run the other way in RTL, and the albums slide in from the side of theirs
     const dir = direction() * (I18n.getIsRTL() ? -1 : 1);
     const yOffset = scrollDiff ? ` translateY(${scrollDiff}px)` : '';
     if(removed) {
-      // AnimationList reverses these for exit; Y offset compensates scroll change
       return [
         {transform: `translateX(${-dir * 100}%)${yOffset}`},
         {transform: `translateX(0)${yOffset}`}
@@ -639,7 +621,6 @@ function StoriesGrid(props: {
   const getScrollBase = () => {
     const searchSuper = wrapperRef?.closest('.search-super') as HTMLElement;
     if(!searchSuper) return 0;
-    // 0 for "my stories" tab
     return searchSuper.offsetTop === 0 ? 0 : searchSuper.offsetTop - 56;
   };
 
@@ -662,7 +643,6 @@ function StoriesGrid(props: {
     if(dir) setDirection(dir);
     actions.setAlbumId(albumId);
 
-    // restore scroll immediately (before paint) and compensate via keyframes Y offset
     const newScroll = scrollPositions.get(albumId) ?? 0;
     const targetScrollTop = scrollBase + newScroll;
     if(oldScroll >= 0) {
@@ -687,7 +667,7 @@ function StoriesGrid(props: {
 
   props.onSetAlbumAnimated?.(setAlbumIdAnimated);
 
-  // memo keyed on albumId: creates a new element per album so AnimationList can animate the swap
+  // Give every album a new element identity so AnimationList can animate the old and new grids separately.
   const albumContent = createMemo(() => {
     stories.albumId;
     return untrack(() => (
@@ -722,7 +702,7 @@ function StoriesGrid(props: {
                 scrollable: props.scrollable,
                 active: reorder.active,
                 key: 'mid',
-                // * the grid is the album's own: a drop that lands after another is chosen still goes to it
+                // Bind the album id at render time so a delayed drop still reorders the album where the drag began.
                 onMove: reorder.moveStories.bind(null, stories.albumId)
               })}
               class="grid"
@@ -758,7 +738,6 @@ function StoriesSelectionToolbar(props: {
   reorder?: StoriesReorder
 }) {
   const shown = () => props.selection.selecting() || !!props.reorder?.active();
-  // * the bar fades out with what it was showing, not with what it shows when there is nothing
   const reordering = createMemo<boolean>((was) => {
     const selecting = props.selection.selecting(), reordering = !!props.reorder?.active();
     return selecting || reordering ? reordering : was;
@@ -919,7 +898,6 @@ export function StoriesProfileList(props: {
     forPicker: props.forPicker
   }) : undefined;
 
-  // * a profile's own stories, where the bar that leaves the mode has a place
   const reorder = props.pinned && selection && !props.forPicker ? createStoriesReorder({
     peerId: props.peerId,
     state,

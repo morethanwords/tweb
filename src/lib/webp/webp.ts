@@ -1,7 +1,55 @@
 import {WebPDecoder} from '@vendor/libwebp-0.2.0';
 import {encode} from 'fast-png';
+import {getWebpChunkLength, isFourCC, isWebpHeader, readUint} from '@lib/webp/container';
+
+// * the decoder takes the size a file declares in a few bytes of its header and keeps every pixel in plain arrays,
+// * about 100 MB and 0.3 s a megapixel: a sticker is 512x512, and a larger picture is left as it is
+const MAX_PIXELS = 1024 * 1024;
+
+/**
+ * The size of the picture as the decoder will take it, from the header of the picture itself, reached the way the
+ * decoder reaches it: in an extended file past every chunk before the first 'VP8 ' one. Each of them, and the
+ * picture's, has to end within the file: a size that runs past it sends the decoder's own walk round forever. Nothing
+ * for a file where it is not found. WebPGetFeatures cannot tell: in this port it returns before it reads that header
+ */
+function getWebpSize(data: Uint8Array) {
+  if(!isWebpHeader(data)) {
+    return;
+  }
+
+  let offset = 12;
+  const isExtended = isFourCC(data, offset, 'VP8X');
+  if(isExtended) {
+    for(offset += 18; !isFourCC(data, offset, 'VP8 ');) {
+      if(offset + 8 > data.length) {
+        return;
+      }
+
+      offset += getWebpChunkLength(readUint(data, offset + 4, 4));
+    }
+  }
+
+  if(offset + 8 > data.length || offset + 8 + readUint(data, offset + 4, 4) > data.length) {
+    return;
+  }
+
+  if(!isExtended && isFourCC(data, offset, 'VP8L') && offset + 13 <= data.length) {
+    const bits = readUint(data, offset + 9, 4);
+    return {width: (bits & 0x3fff) + 1, height: (bits >>> 14 & 0x3fff) + 1};
+  }
+
+  if(isFourCC(data, offset, 'VP8 ') && offset + 18 <= data.length) {
+    return {width: readUint(data, offset + 14, 2) & 0x3fff, height: readUint(data, offset + 16, 2) & 0x3fff};
+  }
+}
 
 export function webp2png(data: Uint8Array) {
+  const size = getWebpSize(data);
+  if(!size || size.width * size.height > MAX_PIXELS) {
+    // 4 is libwebp's VP8_STATUS_UNSUPPORTED_FEATURE. Callers fall back to the original WebP bytes.
+    return {status: 4, bytes: data};
+  }
+
   const decoder = new (WebPDecoder as any)();
   const config: any = decoder.WebPDecoderConfig;
   const buffer = config.j || config.output;
@@ -10,7 +58,6 @@ export function webp2png(data: Uint8Array) {
   decoder.WebPInitDecoderConfig(config);
   decoder.WebPGetFeatures(data, data.length, bitstream);
 
-  /** MODE_RGBA = 1 MODE_ARGB = 4, */
   buffer.J = 1;
 
   let status;

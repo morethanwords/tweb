@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => {
   const messages = new Map<string, Message.message>();
   const listeners = new Map<string, Set<(payload: any) => void>>();
   return {
+    myId: 700 as PeerId,
     uiLanguage: 'en' as TranslatableLanguageISO,
     detectLanguage: vi.fn<(text: string) => Promise<TranslatableLanguageISO>>(),
     messages,
@@ -25,7 +26,7 @@ vi.mock('@lib/apiManagerProxy', () => ({
     getMessageByPeer: (peerId: PeerId, mid: number) => mocks.messages.get(`${peerId}_${mid}`)
   }
 }));
-vi.mock('@lib/rootScope', () => ({default: {addEventListener: mocks.addEventListener}}));
+vi.mock('@lib/rootScope', () => ({default: {addEventListener: mocks.addEventListener, myId: mocks.myId}}));
 vi.mock('@lib/tinyld/detect', () => ({default: mocks.detectLanguage}));
 vi.mock('@stores/appSettings', async() => {
   const {createStore} = await import('solid-js/store');
@@ -40,6 +41,7 @@ import {useAppSettings} from '@stores/appSettings';
 import getDoNotTranslateLanguages, {addDoNotTranslateLanguage} from '@helpers/getDoNotTranslateLanguages';
 import detectLanguageForTranslation from '@helpers/detectLanguageForTranslation';
 import usePeerLanguage, {
+  getMessageLanguage,
   getMessageTranslationSourceToken,
   processMessageForTranslation,
   setPeerLanguageLoaded
@@ -62,6 +64,18 @@ function message(peerId: PeerId, mid: number, text: string, editDate = 0): Messa
 function saveMessage(value: Message.message) {
   mocks.messages.set(`${value.peerId}_${value.mid}`, value);
   return value;
+}
+
+async function processMessages(
+  peerId: PeerId,
+  firstMid: number,
+  count: number,
+  make: (mid: number, index: number) => Message.message
+) {
+  for(let index = 0; index < count; ++index) {
+    const mid = firstMid + index;
+    await processMessageForTranslation(peerId, mid, saveMessage(make(mid, index)));
+  }
 }
 
 function editMessage(value: Message.message) {
@@ -183,6 +197,72 @@ describe('peer message language accounting', () => {
     expect(mocks.detectLanguage).not.toHaveBeenCalled();
   });
 
+  test('a message given that the tab has no copy of yet is told by itself; a stale copy still wins', async() => {
+    const peerId = 711 as PeerId;
+    await processMessageForTranslation(peerId, 1, message(peerId, 1, 'fr post'));
+    expect(getMessageLanguage(peerId, 1)).toBe('fr');
+
+    saveMessage(message(peerId, 2, 'fr edited', 5));
+    await processMessageForTranslation(peerId, 2, message(peerId, 2, 'fr post'));
+    expect(getMessageLanguage(peerId, 2)).toBeUndefined();
+  });
+
+  test('a post told by itself is forgotten as its deletion is told to News, which alone had it, or found by it', async() => {
+    const peerId = 712 as PeerId;
+    await processMessageForTranslation(peerId, 1, message(peerId, 1, 'fr post'));
+    expect(getMessageLanguage(peerId, 1)).toBe('fr');
+
+    mocks.dispatch('news_posts_deleted', {peerId, mids: [1]});
+    expect(getMessageLanguage(peerId, 1)).toBeUndefined();
+
+    await processMessageForTranslation(peerId, 2, message(peerId, 2, 'fr post'));
+    mocks.dispatch('news_posts_reread', {peerId, posts: [], gone: [2]});
+    expect(getMessageLanguage(peerId, 2)).toBeUndefined();
+  });
+
+  test('one\'s own messages do not tell the chat\'s language; a channel\'s posts, whoever wrote them, do', async() => {
+    mocks.detectLanguage.mockImplementation(async(text) => text.startsWith('fr') ? 'fr' : 'en');
+    const peerId = 711 as PeerId;
+    setPeerLanguageLoaded(peerId);
+    const {accessor, dispose} = languageAccessor(peerId, true);
+
+    await processMessages(peerId, 300, 4, (mid, index) => message(peerId, mid, `fr ${index}`));
+    await processMessages(peerId, 310, 8, (mid, index) => {
+      const own = message(peerId, mid, `en ${index}`);
+      own.pFlags.out = true;
+      return own;
+    });
+    expect(accessor()).toBe('fr');
+    dispose();
+
+    const savedId = mocks.myId;
+    setPeerLanguageLoaded(savedId);
+    const saved = languageAccessor(savedId, true);
+    await processMessages(savedId, 330, 4, (mid, index) => {
+      const forwarded = message(savedId, mid, `fr saved ${index}`);
+      forwarded.fromId = 713 as PeerId;
+      return forwarded;
+    });
+    await processMessages(savedId, 340, 8, (mid, index) => {
+      const note = message(savedId, mid, `en note ${index}`);
+      note.fromId = savedId;
+      return note;
+    });
+    expect(saved.accessor()).toBe('fr');
+    saved.dispose();
+
+    const channelId = 712 as PeerId;
+    setPeerLanguageLoaded(channelId);
+    const channel = languageAccessor(channelId, true);
+    await processMessages(channelId, 320, 8, (mid, index) => {
+      const post = message(channelId, mid, `fr post ${index}`);
+      post.pFlags.out = post.pFlags.post = true;
+      return post;
+    });
+    expect(channel.accessor()).toBe('fr');
+    channel.dispose();
+  });
+
   test('media-only rich messages do not detect language from UI fallback labels', async() => {
     const peerId = 706 as PeerId;
     const mid = 23;
@@ -297,14 +377,7 @@ describe('peer message language accounting', () => {
     expect(accessor()).toBeUndefined();
 
     mocks.detectLanguage.mockResolvedValue('ru');
-    for(let index = 0; index < 8; ++index) {
-      const freshMid = 100 + index;
-      await processMessageForTranslation(
-        peerId,
-        freshMid,
-        saveMessage(message(peerId, freshMid, `ru fresh ${index}`))
-      );
-    }
+    await processMessages(peerId, 100, 8, (mid, index) => message(peerId, mid, `ru fresh ${index}`));
     expect(accessor()).toBe('ru');
 
     mocks.dispatch('state_cleared', undefined);
@@ -318,9 +391,7 @@ describe('peer message language accounting', () => {
     setPeerLanguageLoaded(peerId);
     const {accessor, dispose} = languageAccessor(peerId);
 
-    for(const mid of mids) {
-      await processMessageForTranslation(peerId, mid, saveMessage(message(peerId, mid, `fr ${mid}`)));
-    }
+    await processMessages(peerId, mids[0], mids.length, (mid) => message(peerId, mid, `fr ${mid}`));
     expect(accessor()).toBe('fr');
 
     mids.forEach((mid) => mocks.messages.delete(`${peerId}_${mid}`));
@@ -417,8 +488,6 @@ describe('peer message language accounting', () => {
   });
 });
 
-// * The browser's language is not to be translated only as part of the list the user sees and can change: an English
-// * browser with a Russian interface hid the translation of English channels for good, with no way to get it back
 describe('do not translate: the browser language', () => {
   const navigatorLanguage = vi.spyOn(navigator, 'language', 'get');
   const setDoNotTranslate = (languages: TranslatableLanguageISO[]) => {
@@ -461,11 +530,9 @@ describe('do not translate: the browser language', () => {
     const {accessor, dispose} = languageAccessor(peerId, true);
 
     mocks.detectLanguage.mockResolvedValue('en');
-    for(let mid = 1; mid <= 8; ++mid) {
-      await processMessageForTranslation(peerId, mid, saveMessage(message(peerId, mid, `english ${mid}`)));
-    }
+    await processMessages(peerId, 1, 8, (mid) => message(peerId, mid, `english ${mid}`));
 
-    expect(accessor()).toBeUndefined(); // * English is on the list by default
+    expect(accessor()).toBeUndefined();
 
     setDoNotTranslate(['ru']);
     expect(accessor()).toBe('en');

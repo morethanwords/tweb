@@ -5,11 +5,8 @@ import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 
 /**
- * A rich message keeps its content in `rich_message` and leaves `message` empty, so the
- * translate card has to reach for the rich endpoint instead of sending an empty string to the
- * plain one. Desktop only swaps the rich page inside the bubble and never offers this card for
- * a rich message; offering it here is a deliberate difference, which is why these expectations
- * have no upstream counterpart to check against.
+ * Offering the translate card for a rich message is a deliberate difference from Desktop, which never offers it:
+ * these expectations have no upstream counterpart.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -74,8 +71,6 @@ vi.mock('solid-transition-group', () => ({
 let Result: typeof import('@components/popups/translate/parts')['Result'];
 
 beforeAll(async() => {
-  // `webpSupport` probes a canvas at import time and jsdom returns null for toDataURL.
-  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,');
   vi.stubGlobal('IntersectionObserver', class {
     observe() {}
     unobserve() {}

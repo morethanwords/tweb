@@ -3,18 +3,12 @@ import type {ScrollableContextValue} from '@components/scrollable2';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import {IS_SAFARI} from '@environment/userAgent';
 import getVisibleRect from '@helpers/dom/getVisibleRect';
+import getOffsetTopIn from '@helpers/dom/getOffsetTopIn';
 import {fastRaf} from '@helpers/schedulers';
 
-// let USE_REFLOW = false;
-// if(IS_SAFARI) {
-//   try {
-//     // throw '';
-//     const match = navigator.userAgent.match(/Version\/(.+?) /);
-//     USE_REFLOW = +match[1] < 15.4;
-//   } catch(err) {
-//     USE_REFLOW = true;
-//   }
-// }
+type Edge = 'top' | 'bottom';
+
+type SavedRect = Pick<DOMRect, 'top' | 'bottom' | 'height'>;
 
 export default class ScrollSaver {
   private scrollHeight: number;
@@ -22,19 +16,35 @@ export default class ScrollSaver {
   private scrollTop: number;
   private scrolledToEnd: boolean;
   private clientHeight: number;
-  private elements: {element: HTMLElement, rect: DOMRect}[];
+  private elements: {element: HTMLElement, rect: SavedRect}[];
+  private edge: Edge;
 
-  /**
-   *
-   * @param scrollable to reset scroll position and direction
-   * @param reverse true means top
-   */
+  /** @param inLayout Use layout coordinates during zoom transitions. Requires a positioned scroll container. */
   constructor(
     private scrollable: Scrollable | ScrollableContextValue,
     private query: string,
-    private reverse: boolean
+    private reverse: boolean,
+    private inLayout?: boolean
   ) {
 
+  }
+
+  private measure(element: HTMLElement): SavedRect {
+    if(!this.inLayout) {
+      return element.getBoundingClientRect();
+    }
+
+    const top = getOffsetTopIn(element, this.container) - this.container.scrollTop;
+    return {top, bottom: top + element.offsetHeight, height: element.offsetHeight};
+  }
+
+  private measureContainer(): SavedRect {
+    if(!this.inLayout) {
+      return this.container.getBoundingClientRect();
+    }
+
+    const height = this.container.clientHeight;
+    return {top: 0, bottom: height, height};
   }
 
   private get container() {
@@ -53,16 +63,17 @@ export default class ScrollSaver {
     if(!this.query) return [];
 
     const {container} = this;
-    const containerRect = container.getBoundingClientRect();
+    const containerRect = this.measureContainer();
     const bubbles = Array.from(container.querySelectorAll(this.query)) as HTMLElement[];
     const elements: ScrollSaver['elements'] = [];
     for(const bubble of bubbles) {
-      const elementRect = bubble.getBoundingClientRect();
-      const visibleRect = getVisibleRect(bubble, container, undefined, elementRect, containerRect);
-      if(visibleRect) {
+      const elementRect = this.measure(bubble);
+      const visible = this.inLayout ?
+        elementRect.bottom > containerRect.top && elementRect.top < containerRect.bottom :
+        !!getVisibleRect(bubble, container, undefined, elementRect as DOMRect, containerRect as DOMRect);
+      if(visible) {
         elements.push({element: bubble, rect: elementRect});
-        // break; // find first
-      } else if(elements.length) { // find last
+      } else if(elements.length) {
         break;
       }
     }
@@ -70,7 +81,7 @@ export default class ScrollSaver {
     if(!elements.length) {
       const bubble = bubbles[0];
       if(bubble) {
-        elements.push({element: bubble, rect: bubble.getBoundingClientRect()});
+        elements.push({element: bubble, rect: this.measure(bubble)});
       }
     }
 
@@ -92,44 +103,43 @@ export default class ScrollSaver {
     this.elements = this.findElements();
   }
 
+  public saveElement(element: HTMLElement, edge: Edge) {
+    this.elements = [{element, rect: this.measure(element)}];
+    this.edge = edge;
+    this._save();
+  }
+
   public save() {
+    this.edge = undefined;
     this.findAndSetElements();
-    // console.warn('scroll save', this.elements);
     this._save();
   }
 
   public _save() {
     const {scrollTop, scrollHeight, clientHeight} = this.container;
 
-    // previousScrollHeight = scrollHeight;
-    // previousScrollHeight = scrollHeight + padding;
     this.scrollHeight = scrollHeight;
     this.scrollTop = scrollTop;
     this.clientHeight = clientHeight;
     this.scrollHeightMinusTop = this.reverse ? scrollHeight - scrollTop : scrollTop;
     this.scrolledToEnd = scrollHeight - Math.ceil(scrollTop + clientHeight) <= 1;
-    // this.chatInner.style.paddingTop = padding + 'px';
-    /* if(reverse) {
-      previousScrollHeightMinusTop = this.scrollable.scrollHeight - scrollTop;
-    } else {
-      previousScrollHeightMinusTop = scrollTop;
-    } */
   }
 
   private onRestore(useReflow?: boolean) {
-    // if(USE_REFLOW && useReflow/*  && !isAppleMobile */) { // * fix blinking and jumping
-    //   reflowScrollableElement(this.container);
-    // }
-
     this.scrollable.onSizeChange();
   }
 
   private setScrollTop(newScrollTop: number, useReflow?: boolean) {
-    // touchSupport for safari iOS
-    // isTouchSupported && isApple && (container.container.style.overflow = 'hidden');
+    // * a write that moves nothing (before the start, where a short list standing at its bottom cannot go) is not made:
+    // * it brings no scroll event, and the one a silent write waits to ignore would be the next real one
+    newScrollTop = Math.max(0, newScrollTop);
+    if(newScrollTop === this.scrollable.scrollPosition) {
+      this.scrollTop = newScrollTop;
+      this.onRestore(useReflow);
+      return;
+    }
+
     this.scrollable.setScrollPositionSilently(this.scrollTop = newScrollTop);
-    // container.scrollTop = scrollHeight;
-    // isTouchSupported && isApple && (container.container.style.overflow = '');
 
     if(IS_SAFARI) {
       fastRaf(() => {
@@ -150,114 +160,68 @@ export default class ScrollSaver {
     const {scrollPosition: scrollTop, scrollSize: scrollHeight} = this.scrollable;
     this.scrollHeight = scrollHeight;
 
-    if(!this.elements.length && this.query) { // maybe all messages have been deleted or adding first message
-      // this._restore(useReflow);
-      this.setScrollTop(this.reverse ? scrollHeight : 0, useReflow); // fix scrolling to first new message
+    if(!this.elements.length && this.query) {
+      this.setScrollTop(this.reverse ? scrollHeight : 0, useReflow);
       return;
     }
 
     let anchor: ScrollSaver['elements'][0];
-    // for(let i = this.elements.length - 1; i >= 0; --i) {
-    //   const _anchor = this.elements[i];
-    //   if(_anchor.element.parentElement) {
-    //     anchor = _anchor;
-    //     break;
-    //   }
-    // }
     anchor = this.getAnchor();
 
-    if(!anchor?.element?.parentElement) { // try to find new anchor
+    if(!anchor?.element?.parentElement) {
+      this.edge = undefined;
       this.findAndSetElements();
       anchor = this.getAnchor();
 
-      if(!anchor) { // fallback to old method if smth is really strange
+      if(!anchor) {
         this._restore(useReflow);
         return;
       }
     }
 
     const {element, rect} = anchor;
-    const newRect = element.getBoundingClientRect();
-    const containerRect = this.container.getBoundingClientRect();
+    const newRect = this.measure(element);
+    const containerRect = this.measureContainer();
     const isOverflowingTop = rect.top < containerRect.top;
     const isOverflowingBottom = rect.bottom > containerRect.bottom;
-    let positionKey: 'top' | 'bottom' = this.reverse ? 'top' : 'bottom';
-    if( // * stick to one of the visible edges
-      this.reverse ?
-        isOverflowingTop && !isOverflowingBottom :
-        isOverflowingBottom && !isOverflowingTop
+    let positionKey: Edge = this.edge ?? (this.reverse ? 'top' : 'bottom');
+    if(
+      !this.edge && (
+        this.reverse ?
+          isOverflowingTop && !isOverflowingBottom :
+          isOverflowingBottom && !isOverflowingTop
+      )
     ) {
       positionKey = this.reverse ? 'bottom' : 'top';
     }
     const newPosition = newRect[positionKey];
     let position = rect[positionKey];
     const modifiedHeight = rect.height - newRect.height;
-    if(isOverflowingTop && isOverflowingBottom && modifiedHeight > 0) { // * large quote collapsing
+    if(!this.edge && isOverflowingTop && isOverflowingBottom && modifiedHeight > 0) {
       position = containerRect[positionKey];
-      // position = newRect[positionKey] - containerRect[positionKey];
-      // position = (position + rect.height / 2) - (containerRect.height / 2);
     }
     if(
       newPosition === position &&
-      // newRect.bottom === rect.bottom &&
       !this.scrolledToEnd
-      /*  && modifiedHeight >= 0 */
     ) {
-      // console.log('no need to scroll', rect, newRect);
-      return; // no need to scroll
+      return;
     }
 
     const posDiff = newPosition - position;
-    const diff = posDiff/*  + (modifiedHeight > 0 ? modifiedHeight : -modifiedHeight) *//*  * (this.reverse ? -1 : 1) */;
-    // console.log(rect, posDiff, diff, newRect);
+    const diff = posDiff;
     if(!Math.abs(diff)) {
       return;
     }
     this.setScrollTop(scrollTop + diff, useReflow);
-    // if(diff) debugger;
-    // console.warn('scroll restore', rect, diff, newRect);
   }
 
   public _restore(useReflow?: boolean) {
     const {scrollHeightMinusTop: previousScrollHeightMinusTop, scrollable} = this;
-    // if(previousScrollHeightMinusTop === undefined) {
-    //   throw new Error('scroll was not saved');
-    // }
-
-    // const scrollHeight = container.scrollHeight;
     const scrollHeight = this.scrollHeight;
-    // if(scrollHeight === this.scrollHeight) {
-    //   return;
-    // }
 
-    // this.scrollHeight = scrollHeight;
-
-    /* const scrollHeight = container.scrollHeight;
-    const addedHeight = scrollHeight - previousScrollHeight;
-
-    this.chatInner.style.paddingTop = (10000 - addedHeight) + 'px'; */
-    /* const scrollHeight = scrollHeight;
-    const addedHeight = scrollHeight - previousScrollHeight;
-
-    this.chatInner.style.paddingTop = (padding - addedHeight) + 'px';
-
-    //const newScrollTop = reverse ? scrollHeight - previousScrollHeightMinusTop : previousScrollHeightMinusTop;
-    const newScrollTop = reverse ? scrollHeight - addedHeight - previousScrollHeightMinusTop : previousScrollHeightMinusTop;
-    this.log('performHistoryResult: will set scrollTop',
-    previousScrollHeightMinusTop, scrollHeight,
-    newScrollTop, container.container.clientHeight); */
-    // const newScrollTop = reverse ? scrollHeight - previousScrollHeightMinusTop : previousScrollHeightMinusTop;
     const newScrollTop = this.reverse ? scrollHeight - previousScrollHeightMinusTop : previousScrollHeightMinusTop;
 
-    /* if(DEBUG) {
-      this.log('performHistoryResult: will set up scrollTop:', newScrollTop, this.isHeavyAnimationInProgress);
-    } */
-
     this.setScrollTop(newScrollTop, useReflow);
-
-    /* if(DEBUG) {
-      this.log('performHistoryResult: have set up scrollTop:', newScrollTop, container.scrollTop, container.scrollHeight, this.isHeavyAnimationInProgress);
-    } */
   }
 }
 

@@ -57,7 +57,6 @@ const PollLinkEditorPopup = (props: PollLinkEditorPopupProps) => {
                   inputField = value;
                   inputField.input.setAttribute('autocapitalize', 'off');
                   inputField.input.spellcheck = false;
-                  // * a URL reads left to right in any language
                   inputField.input.dir = 'ltr';
                 }}
               />
@@ -156,7 +155,8 @@ const PollLinkPreviewPopup = (props: PollLinkPreviewPopupProps) => {
     const inviteLink = new InviteLink({
       button: false,
       listenerSetter,
-      url: props.url
+      url: props.url,
+      whole: true
     });
     inviteLink.container.classList.add(styles.inviteLinkContainer);
 

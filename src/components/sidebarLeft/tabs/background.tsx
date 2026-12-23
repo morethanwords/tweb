@@ -48,37 +48,18 @@ export const getWallPaperKey = (wallPaper: WallPaper) => '' + wallPaper.id;
 export const WALLPAPER_FILE_TYPES = 'image/x-png,image/png,image/jpeg';
 const getWallPaperKeyFromTheme = (theme: AppTheme) => '' + (getWallPaperKey(themeController.getThemeSettings(theme)?.wallpaper) || '');
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Static utility surface — kept on `AppBackgroundTab` so callers reaching it
-// through `themeController.AppBackgroundTab` (set in appImManager) and direct
-// imports keep working. Nothing here depends on the tab UI.
-// ─────────────────────────────────────────────────────────────────────────────
+// kept on `AppBackgroundTab`: callers reach it through `themeController.AppBackgroundTab`
 
 export class AppBackgroundTab {
   public static tempId = 0;
 
-  // Picker thumbnail = the real `<ChatBackground>` component. All compositing knobs
-  // (overlay vs mask, intensity, dark-pattern invert) live inside ChatBackground +
-  // chatBackground.module.scss. We pass a synthetic `theme.name` so the renderer
-  // picks the right style for the slot being previewed — `tinted` triggers
-  // overlay-render, `night` uses the mask path, everything else is plain blend.
-  //
-  // `size` controls the pattern-canvas dimensions inside ChatBackground. Defaults
-  // to the actual .background-item tile (72×96 in the theme-picker / wallpaper-grid),
-  // which is ~250× smaller than the default windowSize-sized canvas — same visual
-  // result via object-fit: cover, but no wasted bitmap memory.
-  //
-  // The tile DOM (sized by a padding-bottom square, independent of content) is created
-  // synchronously so the grid lays out in full at once. The `<ChatBackground>` mount — which is
-  // what downloads the wallpaper file and rasterizes the gradient/pattern/image — is the expensive
-  // part. When `lazyLoadQueue` is passed (the wallpaper grid), that mount is deferred into the
-  // queue so only tiles actually scrolled into view ever download + render; opening the tab no
-  // longer pays for ~70 downloads + rasters up front. Omitted by callers that show a handful of
-  // tiles (theme picker), which mount immediately.
+  // `theme.name` is synthetic: it picks ChatBackground's style for the slot (`tinted` overlay, `night` mask).
+  // With `lazyLoadQueue` the expensive `<ChatBackground>` mount (download + raster) waits until the tile is in view; callers with a few tiles omit it.
   public static addWallPaper(
     wallPaper: WallPaper,
     container = document.createElement('div'),
     forBaseTheme?: BaseTheme['_'],
+    // Size the canvas to the preview tile. The viewport-sized default uses roughly 250 times as many pixels for the same thumbnail.
     size: {width: number, height: number} = {width: 72, height: 96},
     lazyLoadQueue?: LazyLoadQueue
   ) {
@@ -94,11 +75,6 @@ export class AppBackgroundTab {
 
     const media = document.createElement('div');
     media.classList.add('background-item-media');
-    // Skeleton: paint the tile with its own wallpaper colours synchronously (cheap CSS — no file
-    // download, no canvas) so the grid is never empty, not even mid-open-animation before the lazy
-    // build runs. The real <ChatBackground> canvas paints opaquely over this when the tile mounts.
-    // Image-only wallpapers carry no colours: their stripped thumbnail stands in, blurred as a photo's does
-    // till it loads, and a neutral dark fill only for one without it.
     const skeletonStops = colors ? colors.split(',') : undefined;
     const file = hasFile ? (wallPaper as WallPaper.wallPaper).document as Document.document : undefined;
     const strippedThumb = !skeletonStops && file?.thumbs?.find((thumb) => thumb._ === 'photoStrippedSize');
@@ -118,8 +94,6 @@ export class AppBackgroundTab {
     const deferred = deferredPromise<void>();
     let disposeRoot: (() => void) | undefined;
     let disposed = false;
-    // Mounting the component is what triggers the wallpaper download + raster, so it's the unit of
-    // work we gate on visibility.
     const mount = () => {
       if(disposed) return deferred;
       disposeRoot = render(() => (
@@ -149,17 +123,12 @@ export class AppBackgroundTab {
     return {
       container,
       media,
-      // * once the tile is drawn whole, its pattern or image included
       loadPromise: deferred as Promise<void>,
       dispose
     };
   }
 
-  /**
-   * A picked image made a wallpaper that is not uploaded yet: shrunk and re-encoded, with its own
-   * blob already behind its slug for `<ChatBackground>` to draw. Upload it with
-   * `appDocsManager.uploadWallPaper(wallPaper.id)`.
-   */
+  /** Not uploaded yet: upload it with `appDocsManager.uploadWallPaper(wallPaper.id)`. */
   public static async prepareWallPaperFromFile(file: File, managers: AppManagers) {
     file = await prepareWallPaperImage(file);
     const wallPaper = await managers.appDocsManager.prepareWallPaperUpload(file);
@@ -175,10 +144,7 @@ export class AppBackgroundTab {
     return {wallPaper, file};
   }
 
-  /**
-   * Asks for an image and makes it a wallpaper not uploaded yet — nothing when none came of it. The
-   * managers are the session's of whoever asked, read before the file dialog opened.
-   */
+  /** The managers are the session's of whoever asked, read before the file dialog opened. */
   public static async pickWallPaperFile(managers: AppManagers) {
     let file: File;
     try {
@@ -208,6 +174,7 @@ export class AppBackgroundTab {
     let download: Promise<void> | ReturnType<AppDownloadManager['downloadMediaURL']>;
     const downloadWallPaper = () => appDownloadManager.downloadMediaURL({
       media: doc,
+      wallPaper: true,
       queueId: hotReloadGuard.appImManager.chat.bubbles ? hotReloadGuard.appImManager.chat.bubbles.lazyLoadQueue.queueId : 0
     });
     if(doc) {
@@ -226,11 +193,7 @@ export class AppBackgroundTab {
 
       const hadSettings = !!themeSettings;
       themeSettings ??= themeController.getThemeSettings(themeController.getTheme());
-      // Chat Wallpaper tab grid clicks (and uploads) land here without a pre-blended wallpaper —
-      // applyNewTheme would have already blended its argument, so it's safe to skip when the
-      // caller passed an explicit themeSettings (which it does only from applyNewTheme). For
-      // direct invocations on tinted base, run the same per-accent dark blend so wallpaper picks
-      // sit in the Dark Blue palette like cloud-theme picks do.
+      // an explicit themeSettings comes only from applyNewTheme, already blended; direct calls on tinted base blend here
       if(!hadSettings && themeController.getTheme().name === 'tinted') {
         wallPaper = blendWallpaperForTinted(wallPaper, themeSettings.accent_color);
       }
@@ -257,16 +220,11 @@ export class AppBackgroundTab {
           const hsla = highlightingColor(Array.from(pixel) as any);
 
           if(hadSettings) {
-            // applyNewTheme handed us a plain, mutable settings object (part of the themes
-            // array it persists itself right after) — mutate it in place.
+            // applyNewTheme passes a mutable settings object and persists it afterwards, so update that object in place.
             themeSettings.wallpaper = wallPaper;
             themeSettings.highlightingColor = hsla;
           } else {
-            // Chat Wallpaper tab (grid click / upload): there's no pre-built settings object, so
-            // `themeSettings` is a readonly Solid store node and assigning to it is silently
-            // dropped. Persist the pick through the store setter instead — it updates the store
-            // synchronously (so the applyCurrentTheme read below resolves the new wallpaper) and
-            // saves it to state.
+            // themeSettings is a readonly Solid store node: assigning to it is silently dropped, so persist through the store setter (it updates synchronously, which applyCurrentTheme below needs)
             themeController.setWallpaperForCurrentTheme(wallPaper, hsla);
           }
 
@@ -319,13 +277,6 @@ export class AppBackgroundTab {
   };
 }
 
-/**
- * The account's wallpapers for a grid, built once: from the cached list at once when there is one
- * (warmed by the General Settings preload, or a prior open), so the grid is there in the first frame
- * instead of popping in when getWallPapers resolves; then from the server, which also keeps the
- * cache warm for the next open. The list is stable within a session, so a grid built from the cache
- * stays as it is.
- */
 export function buildFromWallPapers(build: (wallPapers: WallPaper[]) => void) {
   let built = false;
   const buildOnce = (wallPapers: WallPaper[]) => {
@@ -339,7 +290,11 @@ export function buildFromWallPapers(build: (wallPapers: WallPaper[]) => void) {
     buildOnce(cachedWallPapers);
   }
 
-  const [wallPapersResource] = createResource(() => rootScope.managers.appThemesManager.getWallPapers());
+  // offline the list does not come: the grid keeps what the cache gave it, and a failed resource read in the effect below would throw
+  const [wallPapersResource] = createResource(() => rootScope.managers.appThemesManager.getWallPapers().catch((err) => {
+    console.error('wallpapers: cannot load the list', err);
+    return undefined as WallPaper[];
+  }));
   createEffect(on(wallPapersResource, (wallPapers) => {
     if(!wallPapers) return;
     ChatBackgroundStore.setCachedWallPapers(wallPapers);
@@ -347,11 +302,7 @@ export function buildFromWallPapers(build: (wallPapers: WallPaper[]) => void) {
   }));
 }
 
-/**
- * The grid of wallpaper tiles shared by the app's Chat Wallpaper tab and a chat's own picker:
- * Shared Media's grid look, tiles built as they scroll into view, one marked as the one in use.
- * The container it sits in takes the `background-container` class for the tiles' styles.
- */
+/** The container it sits in takes the `background-container` class for the tiles' styles. */
 export function createWallPaperGrid(options: {
   listenerSetter: ListenerSetter,
   onClick: (wallPaper: WallPaper, tile: HTMLElement) => void
@@ -363,9 +314,7 @@ export function createWallPaperGrid(options: {
   const elementsByKey = new Map<string, HTMLElement>();
   const disposers: (() => void)[] = [];
 
-  // Downloading + rasterizing a thumbnail is the expensive part (a file fetch + a full-scale SVG
-  // raster, ~57ms). Feeding each tile's build to a LazyLoadQueue means only the thumbnails actually
-  // scrolled into view ever download + render.
+  // a thumbnail costs ~57 ms (file fetch + SVG raster): LazyLoadQueue builds only the tiles scrolled into view
   const lazyLoadQueue = new LazyLoadQueue();
 
   const add = (wallPaper: WallPaper, append = true, label = I18n.format('ChatBackground', true)) => {
@@ -376,9 +325,7 @@ export function createWallPaperGrid(options: {
 
     const {container, media, dispose} = result;
     container.classList.add('grid-item');
-    // The tile is a plain <div> selected via a delegated grid click; expose it as a focusable
-    // control with a name so keyboard / screen-reader users can pick a wallpaper. Here and not
-    // in the static builder: the theme picker nests the same element inside its own tiles.
+    // here and not in the static builder: the theme picker nests the same element inside its own tiles
     container.setAttribute('role', 'button');
     if(Modes.a11y) container.setAttribute('tabindex', '0');
     container.setAttribute('aria-label', label);
@@ -393,7 +340,6 @@ export function createWallPaperGrid(options: {
     return result;
   };
 
-  /** Marks the tile of the wallpaper in use, by its key. */
   const setActive = (key: string) => {
     const active = grid.querySelector('.active');
     const target = elementsByKey.get(key);
@@ -408,7 +354,6 @@ export function createWallPaperGrid(options: {
     }
   };
 
-  /** The tile stands for another wallpaper now — an upload got its real one. */
   const rekey = (tile: HTMLElement, wallPaper: WallPaper) => {
     const previous = wallPapersByElement.get(tile);
     if(previous) elementsByKey.delete(getWallPaperKey(previous));
@@ -424,8 +369,6 @@ export function createWallPaperGrid(options: {
     }
   }, {listenerSetter: options.listenerSetter});
 
-  // Enter/Space on a focused wallpaper tile selects it (tiles are role="button" <div>s picked via
-  // the delegated grid click above).
   if(Modes.a11y) options.listenerSetter.add(grid)('keydown', (e: KeyboardEvent) => {
     if(e.key !== 'Enter' && e.key !== ' ') return;
     const tile = findUpClassName(e.target, 'grid-item') as HTMLElement;
@@ -450,11 +393,6 @@ export function createWallPaperGrid(options: {
   };
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Tab UI — Solid component. The buttons open immediately; the wallpaper grid is
-// revealed only after every thumbnail has loaded (built off-DOM meanwhile).
-// ─────────────────────────────────────────────────────────────────────────────
-
 const ChatBackground = () => {
   const [tab] = useSuperTab();
 
@@ -462,12 +400,9 @@ const ChatBackground = () => {
 
   const getTheme = () => themeController.getTheme();
 
-  // True once every wallpaper thumbnail has finished loading — gates the grid section's reveal.
   const [loaded, setLoaded] = createSignal(false);
 
   const listenerSetter = new ListenerSetter();
-  // Built off-DOM and mounted (via <Show> below) only once `loaded()` flips, so the section never
-  // appears empty or half-rendered.
   const wallPaperGrid = createWallPaperGrid({
     listenerSetter,
     onClick: (wallPaper, tile) => onGridClick(wallPaper, tile)
@@ -490,8 +425,9 @@ const ChatBackground = () => {
 
   const changeWallPaperBlur = async(wallPaper: WallPaper, blur: boolean) => {
     (wallPaper.settings ??= {_: 'wallPaperSettings', pFlags: {}}).pFlags.blur = blur || undefined;
-    const [appSettings] = useAppSettings();
-    await rootScope.managers.appStateManager.pushToState('settings', unwrap(appSettings));
+    const [appSettings, setAppSettings] = useAppSettings();
+    // * the themes, which the wallpaper is in: what this tab has of the other settings may be older than what is stored
+    await setAppSettings('themes', unwrap(appSettings).themes);
   };
 
   const setBackgroundDocument = async(
@@ -517,8 +453,6 @@ const ChatBackground = () => {
       result.container.setAttribute('aria-pressed', 'true');
     }
 
-    // Return the tile synchronously — callers (the upload flow) only need its container; the actual
-    // build runs later, lazily, when the tile is visible, so there's nothing to await here.
     return result;
   };
 
@@ -528,11 +462,7 @@ const ChatBackground = () => {
   });
 
   const onUploadClick = () => {
-    // * the account session the wallpaper is for: a switch to another account while a file is picked leaves it there
     const managers = bindManagersToSession(rootScope.managers);
-    // The local blob URL is behind the wallpaper's slug already, so the grid's thumbnail
-    // (`<ChatBackground>` → ChatBackgroundStore.getBackground) resolves the in-progress upload
-    // preview without trying to hit the network.
     AppBackgroundTab.pickWallPaperFile(managers).then(async(picked) => {
       if(!picked) return;
       const {wallPaper, file} = picked;
@@ -579,10 +509,7 @@ const ChatBackground = () => {
   };
 
   const onResetClick = () => {
-    // `theme.settings = copy(...)` was a direct write to a readonly Solid store node (dropped).
-    // resetActiveTheme() rebuilds the active theme from SETTINGS_INIT through the store setter
-    // and re-applies the background itself (applyNewTheme → setBackgroundDocument →
-    // applyCurrentTheme), so we just refresh the blur checkbox once it settles.
+    // `theme.settings` is a readonly store node: resetActiveTheme() rebuilds through the setter and re-applies the background itself
     themeController.resetActiveTheme().then(() => {
       syncBlurControl();
     });
@@ -591,7 +518,6 @@ const ChatBackground = () => {
   const onBlurChange = async(blur: boolean) => {
     await changeWallPaperBlur(getActiveThemeSettings().wallpaper, blur);
 
-    // wait for the animation end before re-applying — matches legacy timing
     setTimeout(() => {
       const active = grid.querySelector('.active') as HTMLElement;
       if(!active) return;
@@ -643,12 +569,8 @@ const ChatBackground = () => {
     load();
   };
 
-  // Lay out every tile's placeholder at once (tiles are sized by CSS, not content) and reveal the
-  // grid. Each tile downloads + renders its content lazily as it scrolls into view (the LazyLoadQueue
-  // above), so this never waits on ~70 downloads + rasters — only on having the wallpaper list.
   const buildGrid = (wallPapers: WallPaper[]) => {
     wallPapers.forEach((wallPaper) => addWallPaper(wallPaper));
-    // Tiles exist now; resolve the initially-active item's corner rounding.
     markGridCornerItem(grid, grid.querySelector('.active'));
     setLoaded(true);
   };

@@ -2,12 +2,6 @@ import noop from '@helpers/noop';
 import createUpdatesManager from '@/tests/helpers/updatesManager';
 import {Updates} from '@layer';
 
-// The answer to a message sent while the app is catching up (a getDifference at start or after a
-// reconnect) names the sent message's id by its random id. That update has no pts of its own and no
-// difference brings it again, while the message itself may come through its channel's state, which is not
-// catching up: the id is kept whatever the account's state is doing, as tdesktop does (feedMessageIds),
-// or the message is shown twice and its temporary copy waits for good.
-
 const channelId = 50 as ChatId;
 
 function setup() {

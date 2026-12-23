@@ -20,7 +20,6 @@ export default class StackedAvatars {
     lazyLoadQueue?: StackedAvatars['lazyLoadQueue'],
     avatarSize: StackedAvatars['avatarSize'],
     middleware: Middleware,
-    // * whose peers they are, when the tab may show another account meanwhile (a call's)
     accountNumber?: ActiveAccountNumber
   }) {
     this.lazyLoadQueue = options.lazyLoadQueue;
@@ -52,8 +51,6 @@ export default class StackedAvatars {
 
     peerIds.forEach((peerId, idx) => {
       let avatarContainer = children[idx] as HTMLElement;
-      // * the same person in the same place keeps the avatar: it follows the photo by itself, and a new one put the
-      // * thumbnail through loading again for every refresh of the list (a channel post's comments refresh on open)
       if(avatarContainer && this.peerIdByContainer.get(avatarContainer) === peerId) {
         avatarContainer.classList.toggle('is-first', idx === 0);
         avatarContainer.classList.toggle('is-last', idx === peerIds.length - 1);
@@ -90,7 +87,6 @@ export default class StackedAvatars {
       avatarContainer.classList.toggle('is-last', idx === peerIds.length - 1);
     });
 
-    // if were 3 and became 2
     (Array.from(children) as HTMLElement[]).slice(peerIds.length).forEach((el) => {
       el.middlewareHelper.destroy();
       el.remove();

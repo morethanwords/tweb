@@ -13,9 +13,10 @@ import AppTranslationsManager from '@appManagers/appTranslationsManager';
 import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
 import DialogsStorage, {FilterType} from '@lib/storages/dialogs';
 import {ReferencesStorage} from '@lib/storages/references';
-import MonoforumDialogsStorage from '@lib/storages/monoforumDialogs';
+import {makeMonoforumDialog, makeMonoforumDialogsStorage, makeSavedDialogsResult} from '@/tests/helpers/monoforumDialogs';
 import SlicedArray from '@helpers/slicedArray';
 import '@helpers/peerIdPolyfill';
+import {makeLocalTranscriptionsStorages} from '@/tests/helpers/localTranscriptionsStorage';
 
 const peerId = 10 as PeerId;
 const mid = 42;
@@ -180,6 +181,7 @@ function makeRichMessagesHarness() {
       deleteWidgetStorage: vi.fn(),
       deleteWidgetStorageByChannelCutoff: vi.fn()
     },
+    appStoragesManager: makeLocalTranscriptionsStorages(),
     getMessageByPeer: vi.fn(),
     saveApiResult
   });
@@ -1788,7 +1790,8 @@ describe('manager cache race guards', () => {
         monoforumDialogsStorage: {
           getDialogsByParentIfExists: (): undefined => undefined,
           updateDialogsByPeerId: vi.fn()
-        }
+        },
+        appStoragesManager: makeLocalTranscriptionsStorages()
       });
       manager.channelAvailableMinIds.set(channelPeerId, cutoff);
       manager.deletedMessages.add(`${channelPeerId}_${trueDeletedMid}`);
@@ -1908,7 +1911,6 @@ describe('manager cache race guards', () => {
     });
 
     test('monoforum list and by-id snapshots retry before saving and accept fresh metadata-only tops', async() => {
-      const storage = new MonoforumDialogsStorage() as any;
       const parentChannelId = 58 as ChatId;
       const parentPeerId = parentChannelId.toPeerId(true);
       const firstChildPeerId = 700 as PeerId;
@@ -1917,14 +1919,13 @@ describe('manager cache race guards', () => {
       const saveApiResult = vi.fn();
       const dispatchEvent = vi.fn();
       let generation = 0;
-      Object.assign(storage, {
+      const storage = makeMonoforumDialogsStorage({
         apiManager: {invokeApiSingleProcess},
         appPeersManager: {
           getInputPeerById: () => ({_: 'inputPeerEmpty'}),
           isChannel: (value: PeerId) => value === parentPeerId
         },
         appMessagesManager: {
-          getMessageByPeer: (): undefined => undefined,
           getChannelAvailableMinIdGeneration: () => generation,
           saveApiResult
         },
@@ -1932,36 +1933,19 @@ describe('manager cache race guards', () => {
           generateMessageId: (id: number) => id >= MESSAGE_ID_OFFSET ? id : MESSAGE_ID_OFFSET + id
         },
         rootScope: {dispatchEvent}
-      });
-      const makeDialog = (childPeerId: PeerId, topMessage: number) => ({
-        _: 'monoForumDialog',
-        pFlags: {},
-        peer: {_: 'peerUser', user_id: childPeerId as UserId},
-        top_message: topMessage,
-        read_inbox_max_id: 0,
-        read_outbox_max_id: 0,
-        unread_count: 0,
-        unread_reactions_count: 0
-      });
-      const makeResult = (dialog: ReturnType<typeof makeDialog>): any => ({
-        _: 'messages.savedDialogs',
-        dialogs: [dialog],
-        messages: [],
-        chats: [],
-        users: []
-      });
+      }) as any;
 
       const firstList = storage.fetchAndSaveDialogs({parentPeerId, limit: 10});
       const secondList = storage.fetchAndSaveDialogs({parentPeerId, limit: 10});
       expect(requests).toHaveLength(1);
       ++generation;
-      requests[0].transport.resolve(makeResult(makeDialog(firstChildPeerId, 1)));
+      requests[0].transport.resolve(makeSavedDialogsResult([makeMonoforumDialog(firstChildPeerId, 1)]));
       await Promise.resolve();
       await Promise.resolve();
       expect(requests).toHaveLength(2);
       expect(saveApiResult).not.toHaveBeenCalled();
 
-      const freshListResult = makeResult(makeDialog(firstChildPeerId, 1));
+      const freshListResult = makeSavedDialogsResult([makeMonoforumDialog(firstChildPeerId, 1)]);
       requests[1].transport.resolve(freshListResult);
       await Promise.all([firstList, secondList]);
       expect(saveApiResult).toHaveBeenCalledWith(freshListResult);
@@ -1972,13 +1956,13 @@ describe('manager cache race guards', () => {
       const secondById = storage.fetchAndSaveDialogsById({parentPeerId, ids: [secondChildPeerId]});
       expect(requests).toHaveLength(3);
       ++generation;
-      requests[2].transport.resolve(makeResult(makeDialog(secondChildPeerId, 2)));
+      requests[2].transport.resolve(makeSavedDialogsResult([makeMonoforumDialog(secondChildPeerId, 2)]));
       await Promise.resolve();
       await Promise.resolve();
       expect(requests).toHaveLength(4);
       expect(saveApiResult).toHaveBeenCalledTimes(1);
 
-      const freshByIdResult = makeResult(makeDialog(secondChildPeerId, 2));
+      const freshByIdResult = makeSavedDialogsResult([makeMonoforumDialog(secondChildPeerId, 2)]);
       requests[3].transport.resolve(freshByIdResult);
       await Promise.all([firstById, secondById]);
       expect(saveApiResult).toHaveBeenCalledTimes(2);
@@ -2157,7 +2141,6 @@ describe('manager cache race guards', () => {
       const second = manager.getChannelFull(channelId);
       expect(requests).toHaveLength(1);
 
-      // A same-value update is still a source barrier: the older full must not lower it.
       ++cutoffGeneration;
       requests[0].transport.resolve({
         _: 'messages.chatFull',
@@ -2415,7 +2398,53 @@ describe('manager cache race guards', () => {
           offset_id_offset: 0, messages: [{...staleMessage, id: 8}], topics: [], chats: [], users: []
         });
         await Promise.resolve();
-        expect(saveApiResult).toHaveBeenCalledTimes(2); // current + the ordinary messageEmpty batch only
+        expect(saveApiResult).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('recheckMessages counts as gone only the messages the server said are not there', async() => {
+      vi.useFakeTimers();
+      try {
+        const manager = new AppMessagesManager() as any;
+        const channelId = 61 as ChatId;
+        const channelPeerId = channelId.toPeerId(true);
+        const transports = [deferred<any>(), deferred<any>()];
+        let transportIndex = 0;
+        Object.assign(manager, {
+          middleware: {get: () => () => true, clean: () => {}},
+          apiManager: {invokeApiSingle: vi.fn(() => transports[transportIndex++].promise)},
+          appPeersManager: {isChannel: () => true},
+          appChatsManager: {getChannelInput: () => ({_: 'inputChannel', channel_id: channelId, access_hash: '1'})},
+          appMessagesIdsManager: {
+            generateMessageId: (id: number) => id >= MESSAGE_ID_OFFSET ? id : MESSAGE_ID_OFFSET + id
+          },
+          rootScope: {dispatchEvent: vi.fn()},
+          saveApiResult: vi.fn(),
+          getMessageByPeer: (): undefined => undefined,
+          waitingTranscriptions: new Map()
+        });
+
+        const there = MESSAGE_ID_OFFSET + 5, missing = MESSAGE_ID_OFFSET + 6;
+        const asked = manager.recheckMessages(channelPeerId, [there, missing]);
+        await vi.runOnlyPendingTimersAsync();
+        transports[0].resolve({
+          _: 'messages.channelMessages', pFlags: {}, pts: 1, count: 1, offset_id_offset: 0,
+          messages: [
+            {...makeMessage(undefined), id: 5, peer_id: {_: 'peerChannel', channel_id: channelId}},
+            {_: 'messageEmpty', id: 6, peer_id: {_: 'peerChannel', channel_id: channelId}}
+          ],
+          topics: [], chats: [], users: []
+        });
+        const {messages, gone} = await asked;
+        expect(gone).toEqual([missing]);
+        expect(messages[0]).toMatchObject({_: 'message', id: 5});
+
+        const failed = manager.recheckMessages(channelPeerId, [MESSAGE_ID_OFFSET + 7]);
+        await vi.runOnlyPendingTimersAsync();
+        transports[1].reject(new Error('NETWORK'));
+        await expect(failed).resolves.toMatchObject({gone: []});
       } finally {
         vi.useRealTimers();
       }

@@ -1,8 +1,4 @@
-// * tweb's own lint rules, loaded by .oxlintrc.json (jsPlugins, ESLint's plugin format)
-
-// * a callback handed to these runs later, once whatever it waits for is done - as code after an await does
 const LATER_CALLBACKS = new Set(['then', 'catch', 'finally', 'setTimeout']);
-// * and these run it at once, as a part of the function that hands it over
 const SAME_TIME_CALLBACKS = new Set(['forEach', 'map', 'filter', 'find', 'findIndex', 'findLast', 'some', 'every', 'reduce', 'flatMap', 'sort']);
 
 const isLoop = (node) => /^(For|ForIn|ForOf|While|DoWhile)Statement$/.test(node.type);
@@ -13,18 +9,15 @@ function getCalleeName(call) {
   if(callee.type === 'MemberExpression' && !callee.computed && callee.property.type === 'Identifier') return callee.property.name;
 }
 
-// * how a function runs relative to the one around it: `later` (a continuation), `now` (a part of it), or
-// * on its own (an event handler, a method)
 function getCallbackKind(node) {
   const parent = node.parent;
-  // * a promise's executor runs as it is made
   if(parent?.type === 'NewExpression' && parent.arguments[0] === node &&
     parent.callee.type === 'Identifier' && parent.callee.name === 'Promise') {
     return 'now';
   }
 
   if(parent?.type === 'CallExpression') {
-    if(parent.callee === node) return 'now'; // * an IIFE
+    if(parent.callee === node) return 'now';
     if(parent.arguments.includes(node)) {
       const name = getCalleeName(parent);
       if(LATER_CALLBACKS.has(name)) return 'later';
@@ -33,22 +26,18 @@ function getCallbackKind(node) {
   }
 }
 
-// * not the assignment that sets them, nor `.all` - every account at once, whichever the tab shows
 function isAccountRead(node) {
   const {parent} = node;
   return !(parent.type === 'AssignmentExpression' && parent.left === node) &&
     !(parent.type === 'MemberExpression' && parent.object === node && !parent.computed && parent.property.name === 'all');
 }
 
-// * kept in a variable as they are, rather than bound (bindManagersToSession) - they, one manager of them
-// * or one of its methods: `const cb = rootScope.managers.apiFileManager.download`
 function isKeptUnbound(node) {
   let kept = node;
   while(kept.parent.type === 'MemberExpression' && kept.parent.object === kept) {
     kept = kept.parent;
   }
 
-  // * one of the values it may be kept as: `props.managers || rootScope.managers`, `a ? b : rootScope.managers`
   while(/^(LogicalExpression|TSAsExpression|TSNonNullExpression|ParenthesizedExpression)$/.test(kept.parent.type) ||
     (kept.parent.type === 'ConditionalExpression' && kept.parent.test !== kept)) {
     kept = kept.parent;
@@ -68,7 +57,6 @@ const POPUP_AFTER_WAIT = 'A popup opened after a wait would open over whichever 
   'the managers read before the wait - `<PopupElement managers={managers}>` - and it does not open once their ' +
   'account session is over.';
 
-// * the `<PopupElement>` a popup is opened with, when it is not handed managers of its own
 function findPopupWithoutManagers(node) {
   if(!node || typeof node.type !== 'string') return;
   if(node.type === 'JSXOpeningElement' && node.name.type === 'JSXIdentifier' && node.name.name === 'PopupElement') {
@@ -87,11 +75,6 @@ function findPopupWithoutManagers(node) {
   }
 }
 
-/**
- * The tab's own managers follow whichever account it shows (see bindManagersToSession), so a function that waits
- * - an await, a callback that runs later - reads its managers once, before the wait, bound to the session it was
- * asked in: what it does after the wait then belongs to that account, and stops if the tab has switched.
- */
 const managersBeforeAwait = {
   meta: {
     type: 'problem',
@@ -109,7 +92,6 @@ const managersBeforeAwait = {
   },
   create(context) {
     const allowThis = !!context.options[0]?.allowThis;
-    // * a frame per function: its awaits, loops and later callbacks, and the managers it reads, decided once it is left
     const frames = [];
 
     const isManagersOwner = (node) => (node.type === 'Identifier' && node.name === 'rootScope') ||
@@ -121,11 +103,9 @@ const managersBeforeAwait = {
       const kind = getCallbackKind(node);
       const outer = frames[frames.length - 1];
       if(kind === 'later' && outer) outer.hasLater = true;
-      // * a function it makes that may run at any time later - a handler, an async step - holds what it keeps
       if(kind !== 'now' && outer) outer.hasClosure = true;
       frames.push({
         node,
-        // * a continuation runs after a wait by itself; a callback run at once is as far on as its caller
         waitedBefore: kind === 'later' || (kind === 'now' && !!outer && (outer.awaits.length > 0 || outer.waitedBefore)),
         hasLater: false,
         hasClosure: false,
@@ -140,7 +120,6 @@ const managersBeforeAwait = {
     const leave = () => {
       const frame = frames.pop();
       const waits = frame.awaits.length > 0 || frame.hasLater;
-      // * kept for a function made here, they are read whenever it runs: after a wait as well
       const keepsForLater = waits || frame.hasClosure;
       const isAfterWait = (node) => frame.waitedBefore ||
         frame.awaits.some((position) => position < node.range[0]) ||
@@ -199,7 +178,6 @@ const managersBeforeAwait = {
         const popup = findPopupWithoutManagers(node.arguments[0]);
         if(popup) frames[frames.length - 1]?.popups.push({call: node, popup});
       },
-      // * `const {managers} = rootScope` keeps them as they are, too
       VariableDeclarator(node) {
         if(node.id.type !== 'ObjectPattern' || !node.init || !isManagersOwner(node.init)) return;
         const keepsManagers = node.id.properties.some((property) => property.type === 'Property' &&

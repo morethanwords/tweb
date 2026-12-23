@@ -127,10 +127,9 @@ export default class DialogsPlaceholder {
     this.detachTime = Date.now();
 
     const animationLevel = liteMode.getAnimationLevel();
-    if(!animationLevel || !this.inView || !this.hasSize()) { // * nobody would see it go
+    if(!animationLevel || !this.inView || !this.hasSize()) {
       this.remove();
     } else if(animationLevel === 1) {
-      // * reduced animations: the skeleton held still, and it fades out as a whole
       // * held faded: a frame can be painted between the end and the removal
       this.canvas.animate(CROSS_FADE_KEYFRAMES.slice().reverse(), {duration: 150, easing: 'ease-in-out', fill: 'forwards'})
       .finished.then(() => this.remove());
@@ -192,11 +191,6 @@ export default class DialogsPlaceholder {
 
     ctx.globalCompositeOperation = 'destination-out';
 
-    // ctx.fillStyle = 'rgba(0, 0, 0, 0)';
-    // ctx.fillRect(0, 0, width, height);
-
-    // const DURATION = 500;
-    // const DELAY = DURATION;
     const DURATION = 150;
     const DELAY = 15;
     const elapsedTime = Date.now() - detachTime;
@@ -220,22 +214,6 @@ export default class DialogsPlaceholder {
         completed = false;
       }
     }
-
-    // const totalRadius = Math.sqrt(width ** 2 + height ** 2);
-    // const gradient = ctx.createRadialGradient(
-    //   0, 0, 0,
-    //   0, 0, totalRadius);
-    // gradient.addColorStop(0, 'rgba(0, 0, 0, 1)');
-    // gradient.addColorStop(progress, 'rgba(0, 0, 0, 0)');
-    // gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
-
-    // const gradient = ctx.createLinearGradient(0, 0, 0, height);
-    // gradient.addColorStop(0, 'rgba(0, 0, 0, 1)');
-    // gradient.addColorStop(progress, 'rgba(0, 0, 0, 0)');
-    // gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
-
-    // ctx.fillStyle = gradient;
-    // ctx.fillRect(0, 0, width, height);
 
     ctx.globalCompositeOperation = 'source-over';
 
@@ -267,7 +245,6 @@ export default class DialogsPlaceholder {
     const {canvas, shimmer} = this;
     const tempId = ++this.tempId;
     if(!this.hasSize()) {
-      // * the resize that gives it a size draws it again
       this.looping = false;
       if(this.detachTime) {
         this.remove();
@@ -288,7 +265,6 @@ export default class DialogsPlaceholder {
     };
 
     this.renderFrame();
-    // * the shimmer runs with full animations only, below them the skeleton holds still
     this.looping = liteMode.isAvailable('motion');
     if(!this.looping) {
       return;
@@ -299,13 +275,11 @@ export default class DialogsPlaceholder {
         return false;
       }
 
-      // * the level dropped: a skeleton on its way out still finishes going
       if(!liteMode.isAvailable('motion') && !this.detachTime) {
         this.looping = false;
         return false;
       }
 
-      // * out of sight: held until it is seen again (attach); one going away just goes
       if(!this.inView) {
         this.looping = false;
         if(this.detachTime) {
@@ -364,7 +338,6 @@ export default class DialogsPlaceholder {
 
     patternContext.fillStyle = '#000';
     patternContext.globalCompositeOperation = 'destination-out';
-    // * the rows are laid out from the inline start: avatar first, the status at the end
     if(isDocumentRTL()) {
       patternContext.setTransform(-1, 0, 0, 1, patternCanvas.width, 0);
     }
@@ -385,8 +358,8 @@ export default class DialogsPlaceholder {
     let generatedValues = this.generatedValues[i];
     if(!generatedValues) {
       generatedValues = this.generatedValues[i] = {
-        firstLineWidth: 40 + Math.random() * 100, // 120
-        secondLineWidth: this.noSecondLine ? 0 : 120 + Math.random() * 130, // 240
+        firstLineWidth: 40 + Math.random() * 100,
+        secondLineWidth: this.noSecondLine ? 0 : 120 + Math.random() * 130,
         statusWidth: this.statusWidth ? this.statusWidth + Math.random() * 16 : undefined
       };
     }
@@ -416,9 +389,7 @@ export default class DialogsPlaceholder {
       marginLeft += avatarSize + this.avatarMarginRight;
     }
 
-    // 9 + 54 - 10 - 8 = 45 ........ 72 - 9 - 10 - 8
     roundRect(ctx, marginLeft, y + marginVertical + lineMarginVertical, firstLineWidth, lineHeight, lineBorderRadius, true);
-    // roundRect(ctx, marginLeft, y + marginVertical + avatarSize - lineHeight - lineMarginVertical, secondLineWidth, lineHeight, lineBorderRadius, true);
     secondLineWidth && roundRect(ctx, marginLeft, y + this.totalHeight - marginVertical - lineHeight - lineMarginVertical, secondLineWidth, lineHeight, lineBorderRadius, true);
 
     statusWidth && roundRect(ctx, canvas.width / dpr - 24 - statusWidth, y + marginVertical + lineMarginVertical, statusWidth, lineHeight, lineBorderRadius, true);

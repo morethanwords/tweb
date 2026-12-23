@@ -25,8 +25,6 @@
 }
 
 .btn-send-stars-badge {
-  // * over the middle of the send button while no wider than it, flush with its end past that:
-  // * the composer ends right after the button (1.25rem is half the button)
   --shift: min(50%, 1.25rem);
   top: 0;
   inset-inline-end: 50%;
@@ -34,7 +32,6 @@
   --scale: 0;
 
   transform: translate(calc(var(--shift) * var(--reflect)), -11px) scale(var(--scale));
-  // * grows out of the button's middle
   transform-origin: calc(50% + (50% - var(--shift)) * var(--reflect)) 50px;
   transition: transform 0.2s, opacity 0.2s;
 
@@ -63,6 +60,4 @@
   inset-inline-start: 58px;
 
   transform: translate(calc(-100% * var(--reflect)));
-
-  // z-index: 4;
 }

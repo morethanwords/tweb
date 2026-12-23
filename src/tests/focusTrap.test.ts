@@ -194,7 +194,6 @@ it('lets focus into an overlay attached to the dialog, pulls it back from anywhe
   const trap = createFocusTrap(dialog);
   trap.activate();
 
-  // the formatting toolbar over a caption is mounted outside the dialog, but serves it
   bold.focus();
   expect(document.activeElement).toBe(bold);
 
@@ -217,7 +216,6 @@ function openMenuFrom(trigger: HTMLElement, isActive?: () => boolean) {
 }
 
 it('gives the focus back without scrolling to the opener', () => {
-  // a message bubble half out of view: a scrolling focus drags the whole chat along with it
   const bubble = document.createElement('div');
   bubble.tabIndex = 0;
   const {trap} = openMenuFrom(bubble);
@@ -228,7 +226,6 @@ it('gives the focus back without scrolling to the opener', () => {
 });
 
 it('gives the focus back without a ring when a pointer opened the menu', () => {
-  // the Escape that closes it would otherwise ring the opener for a mouse user
   modality.pointer = true;
   const trigger = document.createElement('button');
   const {trap} = openMenuFrom(trigger);
@@ -239,7 +236,6 @@ it('gives the focus back without a ring when a pointer opened the menu', () => {
 });
 
 it('does not take the focus back from where it went while the trap stood aside', () => {
-  // a popup that is no longer the topmost one lets the focus go, and must not grab it on closing
   let active = true;
   const trigger = document.createElement('button');
   const upper = document.createElement('button');

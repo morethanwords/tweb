@@ -5,6 +5,9 @@ import callbackify from '@helpers/callbackify';
 import callbackifyAll from '@helpers/callbackifyAll';
 import clamp from '@helpers/number/clamp';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
+import ListenerSetter from '@helpers/listenerSetter';
+import loseWebGLContext from '@helpers/canvas/loseWebGLContext';
+import type {RestorableCanvas} from '@helpers/canvas/onCanvasRestored';
 
 export type DotRendererConfig = {
   particlesCount: number,
@@ -73,21 +76,17 @@ export function drawClippingCircle(
   ctx.restore();
 }
 
-/**
- * The WebGL particles simulation, decoupled from the DOM — works both on the main
- * thread (HTMLCanvasElement) and inside a worker (OffscreenCanvas)
- */
 export default class DotRendererCore {
   private static shaderTexts: {[url: string]: string | Promise<string>} = {};
 
-  public canvas: HTMLCanvasElement | OffscreenCanvas;
+  public canvas: RestorableCanvas;
   public inited: boolean;
   public lastDrawTime: number;
   public dpr: number;
   public config: DotRendererConfig;
 
   private context: WebGL2RenderingContext;
-  private reset = true;
+  private reset: boolean;
   private buffer: WebGLBuffer[];
   private bufferParticlesCount: number;
   private program: WebGLProgram;
@@ -109,13 +108,58 @@ export default class DotRendererCore {
   private time: number;
   private bufferIndex: number;
   private initPromise: MaybePromise<boolean>;
+  public onRestored: () => void;
+  private initOnRestore: boolean;
+  private destroyed: boolean;
+  private canvasListeners: ListenerSetter;
 
-  constructor(canvas: HTMLCanvasElement | OffscreenCanvas, private shaderURLs: DotRendererShaderURLs) {
-    this.canvas = canvas;
+  constructor(canvas: RestorableCanvas, private shaderURLs: DotRendererShaderURLs) {
     this.time = 0;
-    this.bufferIndex = 0;
-    this.context = canvas.getContext('webgl2'/* , {preserveDrawingBuffer: true} */) as WebGL2RenderingContext;
+    this.canvasListeners = new ListenerSetter();
+    this.setCanvas(canvas);
   }
+
+  private setCanvas(canvas: RestorableCanvas) {
+    this.canvas = canvas;
+    this.context = canvas.getContext('webgl2') as WebGL2RenderingContext;
+    this.canvasListeners.add(canvas)('webglcontextlost', this.onContextLost);
+    this.canvasListeners.add(canvas)('webglcontextrestored', this.onContextRestored);
+  }
+
+  private onContextLost = (event: Event) => {
+    event.preventDefault();
+  };
+
+  // a context given back draws, but a 2D canvas drawing from it gets nothing (Chromium): everything is made again on a new canvas
+  private onContextRestored = () => {
+    const {canvas, context, initOnRestore} = this;
+    this.initOnRestore = false;
+    this.canvasListeners.removeAll();
+    loseWebGLContext(context);
+    let fresh: RestorableCanvas;
+    if(typeof(HTMLCanvasElement) !== 'undefined' && canvas instanceof HTMLCanvasElement) {
+      fresh = document.createElement('canvas');
+      fresh.width = canvas.width;
+      fresh.height = canvas.height;
+    } else {
+      fresh = new OffscreenCanvas(canvas.width, canvas.height);
+    }
+
+    this.setCanvas(fresh);
+    if(!this.inited && !initOnRestore) {
+      if(this.initPromise instanceof Promise) {
+        this.initPromise.then((inited) => inited && this.onRestored?.(), () => {});
+      }
+
+      return;
+    }
+
+    this.inited = false;
+    this.initPromise = undefined;
+    this.buffer = undefined;
+    this.program = undefined;
+    callbackify(this.init(), (inited) => inited && this.onRestored?.());
+  };
 
   public resize(width: number, height: number, dpr: number, config: DotRendererConfig) {
     this.dpr = dpr;
@@ -142,15 +186,9 @@ export default class DotRendererCore {
     }
   }
 
-  private compileShader(type: number, url: string) {
-    const shader = this.context.createShader(type);
-    // * the memoization below is keyed by url and never overwritten once set (`??=`), so a fetch
-    // * that hangs or fails would be handed to every later attempt forever. Nothing downstream
-    // * tolerates that: the spoiler worker only answers `*-inited` after `init()` resolves, and
-    // * `wrapMediaSpoiler` awaits that answer — a single stalled request used to make every chat
-    // * containing a spoiler impossible to open for the rest of the session. Bound the request and
-    // * drop the entry on failure so the next spoiler retries instead of inheriting a dead promise.
-    const shaderTextResult = DotRendererCore.shaderTexts[url] ??=
+  private getShaderText(url: string) {
+    // memoized by url and never overwritten: bound the request and drop the entry on failure, or a stalled fetch is handed to every later attempt
+    return DotRendererCore.shaderTexts[url] ??=
       fetch(url, {signal: AbortSignal.timeout(SHADER_FETCH_TIMEOUT)})
       .then((response) => response.text())
       .then((text) => DotRendererCore.shaderTexts[url] = text + '\n//' + Math.random())
@@ -161,21 +199,33 @@ export default class DotRendererCore {
 
         throw err;
       });
-    return callbackify(shaderTextResult, (shaderText) => {
-      this.context.shaderSource(shader, shaderText);
-      this.context.compileShader(shader);
-      if(!this.context.getShaderParameter(shader, this.context.COMPILE_STATUS)) {
-        throw 'compile shader error:\n' + this.context.getShaderInfoLog(shader);
-      }
-      return shader;
-    });
+  }
+
+  private compileShader(type: number, shaderText: string) {
+    const gl = this.context;
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, shaderText);
+    gl.compileShader(shader);
+    if(!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
+      throw 'compile shader error:\n' + gl.getShaderInfoLog(shader);
+    }
+    return shader;
   }
 
   private compileShaders() {
     return callbackifyAll([
-      this.compileShader(this.context.VERTEX_SHADER, this.shaderURLs.vertex),
-      this.compileShader(this.context.FRAGMENT_SHADER, this.shaderURLs.fragment)
-    ], (result) => result);
+      this.getShaderText(this.shaderURLs.vertex),
+      this.getShaderText(this.shaderURLs.fragment)
+    ], ([vertex, fragment]) => {
+      // Read the current context after fetching shader sources because restoration can replace it during the fetch.
+      const gl = this.context;
+      if(!gl || this.destroyed) return;
+      if(gl.isContextLost()) return 'lost' as const;
+      return [
+        this.compileShader(gl.VERTEX_SHADER, vertex),
+        this.compileShader(gl.FRAGMENT_SHADER, fragment)
+      ] as const;
+    });
   }
 
   public draw() {
@@ -260,7 +310,7 @@ export default class DotRendererCore {
     gl.attachShader(program, fragmentShader);
     gl.transformFeedbackVaryings(program, ['outPosition', 'outVelocity', 'outTime', 'outDuration'], gl.INTERLEAVED_ATTRIBS);
     gl.linkProgram(program);
-    if(!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    if(!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
       throw 'program link error:\n' + gl.getProgramInfoLog(program);
     }
     gl.deleteShader(vertexShader);
@@ -287,6 +337,8 @@ export default class DotRendererCore {
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
+    this.bufferIndex = 0;
+    this.reset = true;
     this.inited = true;
     this.lastDrawTime = Date.now();
   }
@@ -296,20 +348,25 @@ export default class DotRendererCore {
       return this.initPromise;
     }
 
-    // No WebGL 2 at all (a GPU on the blocklist, WebGL turned off): there are no particles to
-    // simulate, and nothing to wait for. A spoiler keeps covering its media with the blurred
-    // thumbnail under an empty dots canvas, and still reveals, just without particles.
     if(!this.context) {
       return this.initPromise = false;
     }
 
     const result = callbackify(this.compileShaders(), (shaders) => {
+      if(!shaders) {
+        return false;
+      }
+
+      if(shaders === 'lost') {
+        this.initOnRestore = true;
+        return false;
+      }
+
       this._init(...shaders);
       return true;
     });
 
-    // a failed init must not be memoized either — otherwise the sim can never come up again and
-    // every spoiler awaiting it stays unrendered for the rest of the session
+    // a failed init must not be memoized
     if(result instanceof Promise) {
       forgetFailedRequest(result, () => this.initPromise, () => this.initPromise = undefined);
     }
@@ -318,13 +375,16 @@ export default class DotRendererCore {
   }
 
   public destroy() {
+    this.inited = this.initOnRestore = false;
+    this.destroyed = true;
+    this.canvasListeners.removeAll();
     if(this.buffer) {
-      this.context.deleteBuffer(this.buffer[0]);
-      this.context.deleteBuffer(this.buffer[1]);
+      this.context?.deleteBuffer(this.buffer[0]);
+      this.context?.deleteBuffer(this.buffer[1]);
     }
 
     this.buffer = null;
-    this.context.deleteProgram(this.program);
+    this.context?.deleteProgram(this.program);
     this.program = null;
   }
 }

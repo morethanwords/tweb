@@ -8,7 +8,6 @@
   color: #fff;
   z-index: 5;
   word-break: break-word;
-  // transform: scale(1);
 
   a {
     font-weight: var(--font-weight-bold);
@@ -17,9 +16,7 @@
 
   &.mounted {
     transform: scale(0.9);
-    // transform: translateY(-.375rem) scale(1);
 
-    // reduced: it fades where it stands (a chat toast keeps its own centring, _chatToast.scss)
     &:not(.chat-toast) {
       @include animation-level-below(2) {
         transform: none;
@@ -52,7 +49,6 @@
 
   &-part {
     opacity: 0;
-    // transform: scale(0.4);
 
     @include animation-level(1) {
       transition: opacity var(--btn-menu-transition);
@@ -104,15 +100,8 @@
       transition: transform var(--btn-menu-transition);
     }
 
-    // transform: translateY(0) scale(1);
-
-    // &.backwards {
-    //   transform: translateY(.375rem);
-    // }
-
     &.forwards {
       transform: scale(1);
-      // transform: translateY(0);
 
       .tooltip-part {
         opacity: 1;

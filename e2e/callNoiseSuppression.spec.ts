@@ -1,9 +1,5 @@
 import {test, expect} from '@playwright/test';
 
-// The call noise suppressor (src/lib/calls/noiseSuppression) in a real
-// browser: RNNoise in its AudioWorklet between a microphone and what a call
-// sends, and the denoised track standing in for the microphone. The fixture's
-// microphone loops a second of noise, then syllables over the same noise.
 test.beforeEach(async({page}) => {
   await page.goto('/e2e/fixtures/callNoiseSuppression.html');
   await page.waitForFunction(() => !!window.callNoiseSuppression);
@@ -11,14 +7,10 @@ test.beforeEach(async({page}) => {
 });
 
 test('sends the voice and drops the noise', async({page}) => {
-  // A whole loop and then some.
+  // Sample for a full microphone loop so the extrema include both the noise-only stretch and the voiced syllables.
   const levels = await page.evaluate(() => window.callNoiseSuppression.sample(6000));
 
-  // The quietest stretch of the microphone is the noise alone; it goes out
-  // at least 25 dB lower.
   expect(Math.min(...levels.sent)).toBeLessThan(Math.min(...levels.microphone) - 25);
-  // The loudest syllables go out at their level (give or take what 50 ms
-  // analyser windows catch of them).
   expect(Math.abs(Math.max(...levels.sent) - Math.max(...levels.microphone))).toBeLessThan(6);
 
   const {status} = await page.evaluate(() => window.callNoiseSuppression.state());
@@ -30,8 +22,8 @@ test('sends the voice and drops the noise', async({page}) => {
 });
 
 test('mutes through the track it sends', async({page}) => {
-  // Each switch is sampled after the audio already in flight has played out.
   await page.evaluate(() => window.callNoiseSuppression.setEnabled(false));
+  // Let buffered audio play out before sampling after a mute or unmute.
   await page.waitForTimeout(500);
   const muted = await page.evaluate(() => window.callNoiseSuppression.sample(6000));
   expect(Math.max(...muted.sent)).toBeLessThan(-100);
@@ -44,8 +36,6 @@ test('mutes through the track it sends', async({page}) => {
 });
 
 test('reads as muted while the microphone is', async({page}) => {
-  // What the calls check before reusing a capture, and what the group call's
-  // microphone indicator listens to.
   await page.evaluate(() => window.callNoiseSuppression.muteMicrophone(true));
   expect(await page.evaluate(() => window.callNoiseSuppression.state())).toMatchObject({
     sentMuted: true,

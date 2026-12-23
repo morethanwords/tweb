@@ -17,7 +17,6 @@ const makeTheme = (wallpaper?: Theme['settings'][number]['wallpaper']) => ({
 } as Theme);
 
 describe('the plain white the server gives the Day base of a cloud theme', () => {
-  // as the server sends it: a 0 in a later stop is no colour
   const white = {_: 'wallPaperNoFile', id: 1, pFlags: {}, settings: {_: 'wallPaperSettings', pFlags: {}, background_color: 0xffffff, second_background_color: 0}} as const;
   const classic = {...factoryWallpaper, slug: 'classic'};
   const make = (base: 'baseThemeDay' | 'baseThemeNight', wallpaper: any) => {

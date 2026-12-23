@@ -15,8 +15,15 @@ type Task = {
   withWaveform: boolean,
   waveform?: Uint8Array,
   callback: {resolve: (result: Result) => void, reject: (err: any) => void},
-  timeout: number
+  timeout: number,
+  maxSize?: number,
+  size: number
 };
+
+/** The most a received voice message is decoded to. Opus says in a byte that a packet plays for 120 ms, so a few kilobytes can be minutes of sound: someone's upload makes no more WAV than the app's own recorders make of a muted microphone (~410 and 470 times their size), and 8 MB at least */
+export function getReceivedOpusMaxSize(size: number) {
+  return Math.max(8 * 1024 * 1024, size * 512);
+}
 
 export interface ConvertOpusTask extends Modify<ConvertWebPTask, {type: 'convertOpus'}> {
   type: 'convertOpus'
@@ -58,14 +65,20 @@ export class OpusDecodeController {
 
       this.log('[DECODER] got message', data);
       if(data.type === 'done') {
-        // this.log('[DECODER] send done to wav');
         this.wavWorker.postMessage({command: 'done'});
 
         if(data.waveform) {
           this.tasks[0].waveform = data.waveform;
         }
-      } else { // e.data contains decoded buffers as float32 values
-        // this.log('[DECODER] send encode to wav');
+      } else {
+        const task = this.tasks[0];
+        task.size += (data as Float32Array[]).reduce((size, buffer) => size + buffer.length * 2, 0);
+        if(task.maxSize && task.size > task.maxSize) {
+          this.log.error('decoded past its limit');
+          this.abortTask();
+          return;
+        }
+
         this.wavWorker.postMessage({
           command: 'encode',
           buffers: e.data
@@ -126,36 +139,39 @@ export class OpusDecodeController {
       wavSampleRate: this.sampleRate
     });
 
-    // console.log('sending command to worker:', task);
-    // setTimeout(() => {
     this.log('[DECODER] send decode');
     this.worker.postMessage({
       command: 'decode',
       pages: task.pages,
       waveform: task.withWaveform
     }, IS_SAFARI ? undefined : [task.pages.buffer]);
-    // }, 1e3);
 
     task.timeout = window.setTimeout(() => {
-      this.log.error('decode timeout'/* , task */);
-
-      this.terminateWorkers(true);
-      if(this.tasks.length) {
-        this.loadWorker();
-        this.loadWavWorker();
-      }
-
-      this.onTaskEnd(this.tasks.shift());
+      this.log.error('decode timeout');
+      this.abortTask();
     }, 10e3);
   }
 
-  public pushDecodeTask(pages: Uint8Array, withWaveform: boolean) {
+  private abortTask() {
+    clearTimeout(this.tasks[0].timeout);
+    this.terminateWorkers(true);
+    if(this.tasks.length) {
+      this.loadWorker();
+      this.loadWavWorker();
+    }
+
+    this.onTaskEnd(this.tasks.shift());
+  }
+
+  public pushDecodeTask(pages: Uint8Array, withWaveform: boolean, maxSize?: number) {
     return new Promise<Result>((resolve, reject) => {
-      const task = {
+      const task: Task = {
         pages,
         withWaveform,
         callback: {resolve, reject},
-        timeout: 0
+        timeout: 0,
+        maxSize,
+        size: 0
       };
 
       this.loadWorker();

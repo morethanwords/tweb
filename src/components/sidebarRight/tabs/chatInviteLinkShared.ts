@@ -1,4 +1,3 @@
-import tsNow from '@helpers/tsNow';
 import lastItem from '@helpers/array/lastItem';
 import {ChatInviteImporter, ExportedChatInvite, MessagesExportedChatInvites} from '@layer';
 import {AppManagers} from '@lib/managers';
@@ -9,6 +8,7 @@ import hasRights from '@lib/appManagers/utils/chats/hasRights';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import AppSelectPeers from '@components/appSelectPeers';
 import {InviteLink} from '@components/sidebarLeft/tabs/inviteLink';
+import {getServerTime} from '@stores/serverTime';
 
 export type ChatInvite = ExportedChatInvite.chatInviteExported;
 
@@ -23,7 +23,7 @@ export function isActiveInvite(invite: ChatInvite) {
     return false;
   }
 
-  if(invite.expire_date && invite.expire_date <= tsNow(true)) {
+  if(invite.expire_date && invite.expire_date <= getServerTime()) {
     return false;
   }
 
@@ -96,14 +96,11 @@ export function getImportersLoader({
   managers: AppManagers,
   link?: string,
   requested?: boolean,
-  /** the server's total, from each page loaded without a search query */
   onCount?: (count: number) => void
 }) {
   const importers: ChatInviteImporter[] = [];
   const importersMap: Map<PeerId, ChatInviteImporter> = new Map();
   let lastQuery = '';
-  // * what changes while a page is on its way puts it behind: one request answered, the server's count in
-  // * it; all of them answered at once (`reset`) or another query, the whole page
   let revision = 0, resetRevision = 0;
   const reset = () => {
     resetRevision = ++revision;
@@ -131,7 +128,6 @@ export function getImportersLoader({
     });
 
     if(resetRevision > startRevision) {
-      // * not the end: the next page is asked for anew, from the start
       return {result: [], isEnd: false};
     }
 
@@ -169,14 +165,8 @@ export function getImportersLoader({
   };
 }
 
-/** how many of an admin's links, active or revoked, a page holds */
 const INVITES_PAGE_LIMIT = 50;
 
-/**
- * Pages through an admin's invite links past the first page of each list, active and revoked, as the server orders
- * them: each page from the last link of the one before. A link the tab has shown (`remember`) - the main one, one
- * created, edited, revoked or deleted meanwhile - is never drawn twice.
- */
 export function getChatInvitesLoader({
   chatId,
   adminId,
@@ -186,7 +176,6 @@ export function getChatInvitesLoader({
   adminId?: UserId,
   managers: AppManagers
 }) {
-  // * the active links, then the revoked ones
   type List = {offset?: ChatInvite, isEnd: boolean, revision: number};
   const lists: List[] = [{isEnd: false, revision: 0}, {isEnd: false, revision: 0}];
   const knownLinks: Set<string> = new Set();
@@ -197,12 +186,10 @@ export function getChatInvitesLoader({
     }
   };
 
-  /** moves a list past a page the server gave, the first one included, and returns its links not shown yet */
   const takePage = (revoked: boolean, page: MessagesExportedChatInvites) => {
     const list = lists[+revoked];
     const invites = page.invites.filter((invite): invite is ChatInvite => invite._ === 'chatInviteExported');
     const last = lastItem(invites);
-    // * a short page is the end, and so is one that does not move past the one before
     list.isEnd = page.invites.length < INVITES_PAGE_LIMIT || !last || last.link === list.offset?.link;
     list.offset = last ?? list.offset;
     return invites.filter((invite) => {
@@ -215,7 +202,6 @@ export function getChatInvitesLoader({
     });
   };
 
-  /** the next page of a list, asked for one at a time: its links not shown yet - none once the list has ended */
   const loadMore = async(revoked: boolean): Promise<ChatInvite[]> => {
     const list = lists[+revoked];
     if(list.isEnd) {
@@ -232,7 +218,6 @@ export function getChatInvitesLoader({
       offsetLink: offset?.link
     });
 
-    // * the list was ended while the page was on its way
     if(list.revision !== revision) {
       return;
     }
@@ -240,7 +225,6 @@ export function getChatInvitesLoader({
     return takePage(revoked, page);
   };
 
-  /** every revoked link is deleted: none is left to ask for, and a page on its way is dropped */
   const endRevoked = () => {
     const list = lists[1];
     ++list.revision;

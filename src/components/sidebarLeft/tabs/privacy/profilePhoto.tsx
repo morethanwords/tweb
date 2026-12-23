@@ -5,6 +5,8 @@ import {SliderSuperTabEventable} from '@components/sliderTab';
 import Section from '@components/section';
 import RowTsx from '@components/rowTsx';
 import {pickAvatarAndUpload} from '@components/avatarEdit';
+import toastError from '@components/toastError';
+import {getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import confirmationPopup from '@components/confirmationPopup';
 import rootScope from '@lib/rootScope';
 import {avatarNew, wrapPhotoToAvatar} from '@components/avatarNew';
@@ -16,9 +18,6 @@ import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 
 const caption: LangPackKey = 'PrivacySettingsController.ProfilePhoto.CustomHelp';
 
-// Public (fallback) profile photo: a standalone photo shown to peers restricted
-// from seeing the real one. Set / Update / Remove, with the remove control
-// doubling as an upload-progress + cancel slot. Lives below the privacy section.
 function buildFallbackSection(tab: SliderSuperTabEventable) {
   let avatarMiddleware: MiddlewareHelper;
   let uploadPreloader: ProgressivePreloader;
@@ -40,22 +39,18 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
     });
     removeMedia.appendChild(avatar.node);
 
-    // The fallback (public) photo is a standalone Photo, NOT one of the peer's
-    // listed profile photos, so it must be downloaded via inputPhotoFileLocation
-    // (its own access_hash + file_reference) — which is what wrapPhoto does.
-    // Rendering it through a synthetic userProfilePhoto builds an
-    // inputPeerPhotoFileLocation the server can't resolve for a fallback photo
-    // → FILE_ID_INVALID. Show the static cover (strip video_sizes); a 36px
-    // control doesn't need the ~2MB animated variant.
+    // the fallback photo is a standalone Photo: download it by its own location (wrapPhoto); a synthetic userProfilePhoto builds an inputPeerPhotoFileLocation the server cannot resolve (FILE_ID_INVALID)
+    // the static cover (video_sizes stripped): a 36px control does not need the ~2MB animation
     wrapPhotoToAvatar(avatar, {...fallback, video_sizes: undefined}, 36);
   };
 
   const refreshFallback = async() => {
-    // An in-flight upload owns the row (progress + cancel) — don't disturb it.
     if(uploadProgress) return;
 
     const userFull = await tab.managers.appProfileManager.getProfile(rootScope.myId.toUserId());
     const fallback = (userFull as UserFull.userFull)?.fallback_photo as Photo.photo | undefined;
+    if(uploadProgress) return;
+
     const hasFallback = !!fallback;
 
     removeRow.classList.toggle('hide', !hasFallback);
@@ -76,26 +71,37 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
   const showUploadProgress = (progress: CancellablePromise<any>) => {
     uploadProgress = progress;
 
-    // Switch the row into "uploading" mode: a progress ring over the avatar slot
-    // (overlays the previous photo if any), and a click cancels (onRemoveRowClick).
     removeRow.classList.remove('hide');
     removeRow.classList.add('is-uploading');
 
     uploadPreloader ??= new ProgressivePreloader({isUpload: true, cancelable: false});
     uploadPreloader.attach(removeMedia, true, progress);
 
-    // Cancel / failure reverts the row; success is handled via onUploaded.
     progress.catch(() => {
       if(uploadProgress === progress) endUploadProgress();
     });
   };
 
   const onSetFallbackClick = () => {
+    let progress: CancellablePromise<any>;
+    const session = getAccountSession();
+    const endOwnProgress = () => {
+      if(uploadProgress === progress) endUploadProgress();
+    };
+
     pickAvatarAndUpload({
       managers: tab.managers,
       mode: 'fallback',
-      onUploadStart: (progress) => showUploadProgress(progress),
-      onUploaded: () => endUploadProgress()
+      onUploadStart: (_progress) => {
+        progress = _progress;
+        showUploadProgress(progress);
+      },
+      onUploaded: endOwnProgress,
+      onUploadFailed: (err) => {
+        if(uploadProgress !== progress || err?.type === 'MIDDLEWARE' || isSessionLeaving(session)) return;
+        endOwnProgress();
+        toastError(err, 'public photo upload failed');
+      }
     });
   };
 
@@ -133,9 +139,6 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
           {i18n('PrivacySettingsController.SetPublicPhoto')}
         </RowTsx.Title>
       </RowTsx>
-      {/* The remove control is a transparent-danger Row whose media is the
-          currently-set public photo (instead of a delete icon). While an upload is
-          running it shows a progress ring in that slot, and a click cancels it. */}
       <RowTsx
         ref={(element) => removeRow = element}
         clickable={onRemoveRowClick}

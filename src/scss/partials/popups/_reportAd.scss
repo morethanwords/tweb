@@ -6,7 +6,6 @@
   #{$parent} {
     &-header {
       margin: 0;
-      // margin-inline-start: .5rem;
       padding-bottom: .5rem;
 
       .transition {
@@ -67,26 +66,17 @@
         transition: height var(--transition-standard-in);
       }
     }
-
-    // &.from &-options {
-    //   height: 0px !important;
-    // }
   }
 
   &-comment-caption {
     margin-top: -147px !important;
   }
 
-  // .scrollable-y {
-  //   border: none !important;
-  // }
-
   .row-right {
     display: flex;
     font-size: 1.5rem;
     color: var(--secondary-color);
     margin-inline-end: -.8125rem;
-    // margin-inline-start: .125rem;
   }
 
   .sidebar-left-section-caption {

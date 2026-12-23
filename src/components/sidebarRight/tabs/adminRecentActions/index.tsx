@@ -28,7 +28,7 @@ import {useParticipantClickHandler} from '@components/sidebarRight/tabs/adminRec
 keepMe(ripple);
 
 
-const fetchLimit = 30; // we don't care if it doesn't fill the viewport, it will fetch more immediately anyway if needed
+const fetchLimit = 30;
 const fetchThrottleTimeout = 200;
 const maxBatchSize = 20;
 const itemSizeEstimate = 70;
@@ -60,9 +60,6 @@ const AdminRecentActionsTab = () => {
 
   const [logs, setLogs] = createSignal<AdminLog[]>([]);
 
-  // const fetchLogs = async(offsetId?: AdminLog['id']) => offsetId ? [] : [...Array.from({length: 1}, () => [...savedLogs.slice(0, 12).map(o => ({...o}))])].flat()
-  // const fetchLogs = async(offsetId?: AdminLog['id']) => offsetId ? [] : [...Array.from({length: 400}, () => [...savedLogs.map(o => ({...o}))])].flat()
-
   const fetchLogs = (offsetId?: AdminLog['id']) =>
     rootScope.managers.appChatsManager.getAdminLogs({
       channelId: tab.payload.channelId,
@@ -73,7 +70,6 @@ const AdminRecentActionsTab = () => {
       offsetId
     }).then(({items}) => items);
 
-  // for loading state, then we're fetching more as the user scrolls
   const [initialLogs] = createResource(() => committedFilters() || {}, () =>
     testEmpty ?
       pause(testEmpty).then(() => [] as AdminLog[]) :
@@ -106,7 +102,7 @@ const AdminRecentActionsTab = () => {
     if(initialLogs.loading || reachedTheEnd) return;
 
     const lastLog = lastItem(logs());
-    if(!lastLog) return; // empty list
+    if(!lastLog) return;
 
     const newLogs = await fetchLogs(lastLog.id);
     if(!newLogs.length) {
@@ -117,7 +113,7 @@ const AdminRecentActionsTab = () => {
     const newLogsIds = new Set(newLogs.map(log => String(log.id)));
 
     setLogs([
-      ...logs().filter(log => !newLogsIds.has(String(log.id))), // just in case
+      ...logs().filter(log => !newLogsIds.has(String(log.id))),
       ...newLogs
     ]);
   }, fetchThrottleTimeout);
@@ -232,7 +228,6 @@ const AdminRecentActionsTab = () => {
 
             if(shouldAnimateIn && areAnimationsAvailable) {
               onMount(() => {
-                // reduced animations: the entries fade in where they stand
                 ref?.animate({
                   opacity: [0, 1],
                   ...(liteMode.isAvailable('motion') && {transform: ['translateY(-4px)', 'translateY(0)']})

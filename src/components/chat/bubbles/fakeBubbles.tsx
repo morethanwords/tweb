@@ -13,8 +13,6 @@ export function FakeBubbles(props: {
   class?: string
   contentClass?: string
   peerId?: PeerId
-  // * shown instead of the peer's or the app's own: the colours from the theme, the background
-  // * from the wallpaper (or the theme's own)
   theme?: ChatBackgroundTheme
   wallPaper?: WallPaper
 }) {

@@ -4,18 +4,16 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// * TON Connect: the connect sheet, an app's request and the connected apps (iOS WalletConnectScreen,
-// * WalletTransferScreen, WalletAppsScreen)
+@use "../sizes" as *;
 
 .popup {
-  --popup-width: 26.25rem;
+  --popup-width: #{$wallet-popup-width};
 }
 
 .body {
   padding: 0 1rem 1rem;
 }
 
-// * an app's icon from its manifest, or its first letter
 .icon {
   width: var(--tonconnect-icon-size, 5.5rem);
   height: var(--tonconnect-icon-size, 5.5rem);
@@ -82,7 +80,6 @@
   color: var(--danger-color);
 }
 
-// * Cancel and the action, side by side (iOS)
 .footer {
   display: flex;
   align-items: center;
@@ -96,16 +93,10 @@
   }
 }
 
-// MARK: Request
-
-// * the sheet's width, which the amount is fitted to
 .amountHeader {
   container-type: inline-size;
 }
 
-// * every digit of what is approved, clipped never: a long amount gets smaller to fit the width (by its length in
-// * ems, `--amount-ems`, with 5% to spare) down to a legible size, and past that GRAM, then the number itself, goes on
-// * in another line
 .amount {
   font-size: clamp(1.25rem, 95cqi / var(--amount-ems, 1), 2rem);
   line-height: 1.25em;
@@ -139,7 +130,6 @@
   margin-top: .75rem;
 }
 
-// * on one line while there is room; a long one breaks rather than leave the row, its sign kept with its digits
 .actionAmount {
   word-break: break-all;
   font-weight: var(--font-weight-bold);
@@ -163,8 +153,6 @@
 .warning {
   color: var(--danger-color);
 }
-
-// MARK: Sign data
 
 .dataTitle {
   margin: .25rem 1rem .5rem;
@@ -202,8 +190,6 @@
   color: var(--danger-color);
   margin-bottom: .125rem;
 }
-
-// MARK: Connected apps
 
 .rowIcon {
   --tonconnect-icon-size: 2.5rem;

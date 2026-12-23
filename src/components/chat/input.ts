@@ -1,6 +1,7 @@
 import RichMessageInput, {RichMessageInputController} from '@components/richMessageInput';
 import type {RichMediaUploadServices} from '@components/richMessageInput/media';
 import createAiEditorContext from '@components/chat/inputState/createAiEditorContext';
+import setAriaDisabled from '@helpers/dom/setAriaDisabled';
 import {
   AiSendStyle,
   formatAiSendStyleLabel,
@@ -16,7 +17,7 @@ import AiSendSparkles from '@components/chat/aiSendSparkles';
 import AiRewriteEffect from '@components/chat/aiRewriteEffect';
 import AiSendFlight from '@components/chat/aiSendFlight';
 import liteMode from '@helpers/liteMode';
-import {appSettings, setAppSettings} from '@stores/appSettings';
+import {appState, setAppState} from '@stores/appState';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import getDocumentInput from '@appManagers/utils/docs/getDocumentInput';
@@ -38,7 +39,6 @@ import {
   WebPage,
   Message,
   UserFull,
-  AttachMenuPeerType,
   BotMenuButton,
   MessageMedia,
   InputReplyTo,
@@ -53,6 +53,9 @@ import {
 } from '@layer';
 import StickersHelper from '@components/chat/stickersHelper';
 import ChatInputPlate, {CHAT_INPUT_PLATE_SINGLE_CLASS} from '@components/chat/controlPlate';
+import NewsChannelControls from '@components/news/channelControls';
+import {isNewsChannel} from '@components/news/membership';
+import {isNewsAvailable} from '@components/news/access';
 import showSendGiftPopup from '@components/popups/sendGift';
 import ButtonIcon from '@components/buttonIcon';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
@@ -95,6 +98,8 @@ import AutocompleteHelper from '@components/chat/autocompleteHelper';
 import MentionsHelper from '@components/chat/mentionsHelper';
 import fixSafariStickyInput from '@helpers/dom/fixSafariStickyInput';
 import ReplyKeyboard from '@components/chat/replyKeyboard';
+import {KEYBOARD_DURATION} from '@components/chat/keyboardTiming';
+import {canSlideComposer, slideComposer} from '@components/chat/composerSlide';
 import InlineHelper from '@components/chat/inlineHelper';
 import debounce, {DebounceReturnType} from '@helpers/schedulers/debounce';
 import {putPreloader} from '@components/putPreloader';
@@ -140,6 +145,7 @@ import RichInputHandler from '@helpers/dom/richInputHandler';
 import draftsAreEqual from '@appManagers/utils/drafts/draftsAreEqual';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {ObjectURLScope} from '@helpers/objectUrlScope';
+import attachMenuBotMatchesPeer from '@appManagers/utils/attachMenuBots/attachMenuBotMatchesPeer';
 import getAttachMenuBotIcon from '@appManagers/utils/attachMenuBots/getAttachMenuBotIcon';
 import type {RichMessageValidationResult} from '@appManagers/utils/richMessage/validateRichMessage';
 import forEachReverse from '@helpers/array/forEachReverse';
@@ -162,6 +168,7 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
 import getFileMimeType from '@helpers/files/getFileMimeType';
 import Icon from '@components/icon';
+import {createSendGlyph} from '@components/chat/sendGlyph';
 import {setBadgeCount} from '@helpers/setBadgeContent';
 import createBadge from '@helpers/createBadge';
 import deepEqual from '@helpers/object/deepEqual';
@@ -176,6 +183,8 @@ import showTooltip from '@components/tooltip';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import {Accessor, createComponent, createEffect, createRoot, createSignal, on, Setter} from 'solid-js';
 import {unwrapSolidElement, wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
+import {AGENT_COMPOSER_TOOLBAR_HEIGHT, AgentModelChip, attachAgentModelMenu} from '@components/chat/agent/agentComposer';
+import {AGENT_API_AVAILABLE} from '@components/chat/agent/agentChat';
 import SelectedEffect from '@components/chat/selectedEffect';
 import windowSize from '@helpers/windowSize';
 import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
@@ -200,12 +209,14 @@ import appDownloadManager, {DownloadBlob} from '@lib/appDownloadManager';
 import {canEditMessageMediaWithEditor, getEditMediaLangKey, getOpenMediaPayload, getSourceSize} from './editMessageMedia';
 import pause from '@helpers/schedulers/pause';
 import {Middleware, getMiddleware, MiddlewareHelper} from '@helpers/middleware';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {createAutoDeleteIcon} from '@components/autoDeleteIcon';
 import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
 import {LocalTextWithEntities, LocalTextWithOptionalEntities} from '@types';
 import createChatInputState, {ChatInputState} from './inputState';
 import {ChatInputEditor, ChatInputEditorInputEvent, ChatInputRichMessage} from './inputEditor';
 import {getChatInputEditor} from './inputEditor/registry';
+import showMediaUploadingError from '@components/chat/inputEditor/showMediaUploadingError';
 import canSafelyEditRichMessage from './inputEditor/richMessageEditability';
 import {getAttachRichMediaTarget, RichMediaItemInsertAction} from '@components/chat/inputEditor/mediaPaste';
 import {entitiesFittingPlainMessage} from '@components/chat/inputEditor/model';
@@ -224,21 +235,19 @@ import resolveEphemeralCommand, {
 import generatePremiumIcon from '@components/generatePremiumIcon';
 import deriveEditorDraftContent from '@components/chat/inputEditor/draftContent';
 import captureInputContent from '@components/chat/inputEditor/captureInputContent';
+import {getFieldDocumentRevision} from '@components/chat/inputEditor/reload';
+import {ChatTarget, getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
 import getRichMessagePostingChoice from '@components/chat/inputEditor/richMessagePostingChoice';
 import {APP_TABS} from '@lib/appColumns';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
 import toastError from '@components/toastError';
+import matchInlineBotQuery from '@components/chat/matchInlineBotQuery';
+import {getServerTime} from '@stores/serverTime';
+import ComposerDictation from '@components/chat/dictation';
 
 const HOT_CHAT_INPUTS = import.meta.hot ? [] as ChatInput[] : null;
 let botCommandsListId = 0;
-
-// * a medium in the field still uploading: what would go without it is refused, saying why
-function showMediaUploadingError(editor: ChatInputEditor) {
-  if(!editor?.hasPendingRichMediaUploads()) return false;
-  toastNew({langPackKey: 'RichMessage.Error.MediaUploading'});
-  return true;
-}
 
 function showRichMessageValidationError(validation: RichMessageValidationResult) {
   if(validation.valid) return false;
@@ -274,18 +283,14 @@ if(import.meta.hot) {
 }
 
 const REPLY_IN_TOPIC = false;
-// * the composer's height with one line in it, beyond which the chat makes room
 export const CHAT_INPUT_BASE_HEIGHT = 48;
 
 type ChatInputHelperType = 'edit' | 'webpage' | 'forward' | 'reply' | 'suggested';
 
 type ChatSendBtnIcon = 'send' | 'record' | 'record-video' | 'edit' | 'schedule' | 'forward' | 'stop';
-/** what one send goes with, besides the field: Send Without Sound, Schedule Message */
 type SendingFlags = Pick<ChatInput, 'scheduleDate' | 'scheduleRepeatPeriod' | 'sendSilent' | 'sendWithoutAiStyle'>;
-/** a message that left the field as it went, until the draft clears its send asks for are back (`takeOwnDraftUpdate`) */
 // * `saveRevision`: the field's saves as the send left it - a save after it is of the next message, not of the clear
 type OwnSend = {clears: number, until: number, saveRevision: number};
-/** how long an own send's draft clears are waited for */
 const OWN_DRAFT_CLEAR_TIMEOUT = 30e3;
 type ChatInputAttachMenuButton = ButtonMenuItemOptionsVerifiable & {
   richMessageAction?: RichMessageAttachMenuAction
@@ -311,7 +316,11 @@ export default class ChatInput {
 
   public getAiEditorContext() {return createAiEditorContext(this);}
 
-  private captureMessageInputContext() {
+  public hasAiEditor() {return !!this.richMessageInput;}
+
+  public isAiEditorOffered() {return this.hasAiEditor() && this.inputState.store.messageCount === 1;}
+
+  public captureMessageInputContext() {
     const {peerId, threadId} = this.chat;
     const editMsgId = this.editMsgId;
     const inputGeneration = this.inputValueGeneration;
@@ -323,6 +332,21 @@ export default class ChatInput {
       this.editMsgId === editMsgId && this.inputValueGeneration === inputGeneration;
   }
 
+  private captureSendMenuTarget() {
+    const target = getChatTarget(this.chat);
+    const editMsgId = this.editMsgId;
+    const middleware = this.chat.middlewareHelper.get();
+    const generation = this.targetGeneration;
+    return () => middleware() && isSameChatTarget(this.chat, target) && this.editMsgId === editMsgId &&
+      this.targetGeneration === generation;
+  }
+
+  private captureRichMessageInputContext() {
+    // Stop dictation before capturing the draft revision, since a dictated update would invalidate the picker's result.
+    this.stopDictationForHandOff();
+    return this.captureMessageInputContext();
+  }
+
   private createMediaServices(): RichMediaUploadServices {
     return {
       capture: () => {
@@ -330,8 +354,8 @@ export default class ChatInput {
         const isCurrent = this.captureMessageInputContext();
         return {
           isCurrent,
-          authorize: async(files, asFile) => {
-            const rights = [...new Set(files.map(file => getRichMessageMediaRequiredRight(getFileMimeType(file), file.name, asFile)))];
+          authorize: async(files) => {
+            const rights = [...new Set(files.map(({file, asFile}) => getRichMessageMediaRequiredRight(getFileMimeType(file), file.name, asFile)))];
             const allowed = await Promise.all(rights.map(right => this.chat.canSend(right)));
             if(!isCurrent()) return false;
             const denied = rights.find((_right, index) => !allowed[index]);
@@ -354,10 +378,10 @@ export default class ChatInput {
     runWithHotReloadGuard(() => wrapSolidComponent(() => createComponent(RichMessageInput, {
       layoutElement: this.chatInput,
       expandable: this.className === 'chat-input-main' && !this.chat.isPreview,
-      captureContext: () => this.captureMessageInputContext(),
+      captureContext: () => this.captureRichMessageInputContext(),
       media: this.createMediaServices(),
       ai: this.getAiEditorContext(),
-      isAiHidden: () => this.inputState.store.messageCount !== 1,
+      isAiHidden: () => !this.isAiEditorOffered(),
       canInsertMap: async() => {
         if(!await this.managers.appMessagesManager.isRichMessageMapAvailable()) return false;
         if(rootScope.premium) return true;
@@ -385,7 +409,6 @@ export default class ChatInput {
       onHeightChange: (height) => {this.messageInputNaturalHeight = height; this.notifyChatInputHeight();},
       onExpandedChange: (expanded) => {
         if(!expanded) {
-          // * once the field has shrunk back, if it does (`canShowReplyKeyboard`, `onResizeEnd`)
           this.replyKeyboard?.resume();
           return;
         }
@@ -410,7 +433,6 @@ export default class ChatInput {
   public isRichMessageEditorExpanded() {return !!this.richMessageInput?.expanded;}
 
   readonly Class = ChatInput;
-  // private static AUTO_COMPLETE_REG_EXP = /(\s|^)((?::|.)(?!.*[:@]).*|(?:[@\/]\S*))$/;
   private static AUTO_COMPLETE_REG_EXP = /(\s|^)((?:(?:@|^\/)\S*)|(?::|^[^:@\/])(?!.*[:@\/]).*)$/;
   public messageInput: HTMLElement;
 
@@ -437,14 +459,17 @@ export default class ChatInput {
   public btnToggleEmoticons: HTMLButtonElement;
 
   private btnToggleReplyMarkup: HTMLButtonElement;
+  private dictation: ComposerDictation;
   public btnSendContainer: HTMLDivElement;
-  /** layer 229: a bot is streaming text into this chat/topic and lets us stop it */
   private streamStoppable = false;
   private sendBtnIcon: ChatSendBtnIcon;
 
   private replyKeyboard: ReplyKeyboard;
 
   public attachMenu: InstanceType<typeof AttachMenuButton>;
+  private isAgentComposer: boolean;
+  private agentModelChip: HTMLElement;
+  private agentPeerId = createSignal<PeerId>(NULL_PEER_ID);
   private attachMenuButtons: ChatInputAttachMenuButton[];
 
   public btnSuggestPost: HTMLElement;
@@ -492,8 +517,8 @@ export default class ChatInput {
   public webPageOptions: Parameters<AppMessagesManager['sendText']>[0]['webPageOptions'] = {};
   /** @internal — used by ChatRecording */
   public forwarding: {[fromPeerId: PeerId]: number[]};
-  /** the second the forwarded video starts at ("Share at 0:42") */
   public forwardingVideoTimestamp: number;
+  public forwardingWithMyScore: boolean;
   private forwardingKeepsAuthor = false;
   public replyToMsgId: MessageSendingParams['replyToMsgId'];
   public replyToStoryId: MessageSendingParams['replyToStoryId'];
@@ -505,9 +530,15 @@ export default class ChatInput {
   public editMessage: Message.message;
   private messageEditingGeneration = 0;
   private inputValueGeneration = 0;
-  /** a message whose checks run before it leaves the field: a press meanwhile does nothing */
   private sendingMessage: Promise<void>;
-  /** messages that left the field whose draft clears have not come back yet */
+  private savingEdit: Promise<void>;
+  private dictationHandOffHolds = 0;
+  private darkOverlays: number;
+  /**
+   * the times the composer stopped writing to what it showed (`onTargetLeaving`): another chat covering it keeps its
+   * peer, topic and middleware, so what was captured for it before (`captureSendMenuTarget`) is told by this
+   */
+  private targetGeneration = 0;
   private ownSends: OwnSend[] = [];
   /**
    * The field's draft as the server has it, as far as the field knows: set as a draft from there fills the field and
@@ -515,25 +546,29 @@ export default class ChatInput {
    * still holds it (`canTakeDraftFromElsewhere`)
    */
   private appliedInputDraft?: {value?: DraftMessage.draftMessage};
-  /** counts the field's saves: one gone out while a draft from elsewhere waited is newer than that draft */
   private draftSaveRevision = 0;
+  /**
+   * The chat whose content the field holds: given it as the field is cleared to take that chat's draft back
+   * (`clearInput`, which the chat's opening does), and the only one the field's draft is saved for (`getFieldOwner`).
+   * `Chat.setPeer` changes the chat's ids before the next chat's opening clears the field, so a save in between (the
+   * chat left again at once, a save that waited) would write the field under the next chat's ids. tdesktop's field is
+   * the draft source of its own history alone (`HistoryWidget::registerDraftSource`)
+   */
+  private fieldOwner: ChatTarget;
+  /**
+   * The field as `clearInput` left it to take the chat's draft back, until that restore is through: while it is so, it
+   * holds nothing of the draft yet, and saved then it would erase it. What is written in it meanwhile is saved as ever
+   */
+  private fieldRefill: ReturnType<ChatInput['captureFieldRefill']>;
   private noWebPage: true;
   public scheduleDate: number;
   public scheduleRepeatPeriod: number;
   public sendSilent: true;
-  /** the press sends the field as it is, past the AI editor's request saved for the chat */
   public sendWithoutAiStyle: true;
-  /** the chat whose AI editor request the send button's sparkles show (getAiSendStyleKey) */
   private setAiSendStyleKey: Setter<string>;
   private aiSendSparkles: {icon: ChatSendBtnIcon, sparkles: AiSendSparkles}[];
-  /** stops the AI editor's request being made on the field before it goes, while it is */
   private stopAiSendStyle: () => void;
-  /** whether the field could be typed in before that request locked it */
   private editableBeforeAiSendStyle: boolean;
-  /**
-   * the AI editor's answer the field holds, of which request: while the field is as it left it and that request is
-   * still the chat's, it goes as it is, not rewritten again
-   */
   private aiStyledContent: {style: AiSendStyle, isCurrent: (editor?: ChatInputEditor) => boolean};
   public startParam: string;
   public invertMedia: boolean;
@@ -541,18 +576,9 @@ export default class ChatInput {
 
   public setEffect: Setter<DocId>;
 
-  // All voice + round-video recording state and behaviour lives in this
-  // collaborator (extracted from ChatInput). The `recording` getter below
-  // forwards to it.
   private recordingController: ChatRecording;
-  // * a tap on the field is taking focus away on its way to give it back (`attachMessageInputListeners`)
   private blurringByTap = false;
-  // * the saved draft on its way back into the field, as the chat opens (`updateMessageInput`)
   private draftRestoring: Promise<unknown>;
-
-  // private scrollTop = 0;
-  // private scrollOffsetTop = 0;
-  // private scrollDiff = 0;
 
   public helperType: Exclude<ChatInputHelperType, 'webpage'>;
   private helperFunc: () => void | Promise<void>;
@@ -571,7 +597,6 @@ export default class ChatInput {
   // * lowercased usernames known to be guest bots (bot_guestchat). a leading @guestbot in the
   // * composer is a plain, sendable message, not an inline query — this cache keeps typing flicker-free
   private knownGuestBots: Set<string> = new Set();
-  // * the inline query asked for last: only its end, whichever way it ends, stops the composer's spinner
   private inlineQueryGeneration = 0;
   /** @internal — used by ChatRecording */
   public listenerSetter: ListenerSetter;
@@ -583,7 +608,6 @@ export default class ChatInput {
 
   private goDownBtn: HTMLButtonElement;
   private goDownUnreadBadge: HTMLElement;
-  /** the chat the counts of the go-down buttons were last put in for (`setUnreadCount`) */
   private unreadCountChatKey: string;
   private goMentionBtn: HTMLButtonElement;
   private goMentionUnreadBadge: HTMLSpanElement;
@@ -609,10 +633,12 @@ export default class ChatInput {
   private frozenBtn: HTMLButtonElement;
   private welcomeLimitPlate: HTMLElement;
   private welcomeLimitText: I18n.IntlElement;
-  /** The chat's welcome messages limit while it is reached, which takes the composer away. */
   private welcomeLimitReached: number;
   private joinBtn: HTMLButtonElement;
   private channelMuteBtn: HTMLButtonElement;
+  private newsControls: NewsChannelControls;
+  // Until the new chat finishes layout, the visible controls still belong to the previous peer.
+  private newsControlsPeerId: PeerId;
   private directControlBtn: HTMLButtonElement;
   private giftControlBtn: HTMLButtonElement;
   private controlPlate: HTMLElement;
@@ -634,23 +660,31 @@ export default class ChatInput {
   private botMenuButton: BotMenuButton.botMenuButton;
   private hasBotCommands: boolean;
 
-  // private activeContainer: HTMLElement;
-
   private sendAs: ChatSendAs;
+  private replacedSendAs: ChatSendAs[];
   public sendAsPeerId: PeerId;
 
   private replyInTopicOverlay: HTMLDivElement;
   private restoreInputLock: () => void;
 
   private freezedFocused: boolean;
-  /** True while `finishPeerChange` runs — suppresses animated plate centering. */
   private peerChanging: boolean;
+  private laidOutPeerId: PeerId;
+  // * the composer's layouts under way (finishPeerChange) share one middleware until the open chat's profile changes,
+  // * which cleans it: each layout begun before the change - one still on its way too - draws it anew once it is done
+  private profileLayouts = getMiddleware();
+  private profileChangedPeerId: PeerId;
   public onFocusChange: (isFocused: boolean) => void;
+  public isFocusHeldByDictation: () => boolean;
+  public onDictationChange: (active: boolean) => void;
   public onMenuToggle: (isOpen: boolean) => void;
   public onUpdateSendBtn: (icon: ChatSendBtnIcon) => void;
-  public onMessageSent2: () => void;
+  /**
+   * A message went from the composer (a story reply's viewer lets the field go then). `composerTaken`: a dictation
+   * started since the send began owns the field now - the send is told, the field and its focus stay that dictation's
+   */
+  public onMessageSent2: (composerTaken?: boolean) => void;
   public forwardStoryCallback: (e: MouseEvent) => void;
-  /** asked before anything this field sends goes, after it is recorded or picked; nothing goes on `false` */
   public confirmSending: () => Promise<boolean>;
 
   public emoticonsDropdown: EmoticonsDropdown;
@@ -688,10 +722,11 @@ export default class ChatInput {
   public suggestedPost: SuggestedPostPayload;
   private inputHelperNavigationItem: NavigationItem;
   private placeholderParamsMiddlewareHelper: MiddlewareHelper;
-  // * what the field says while empty (`getPlaceholderParams`), and a bot keyboard's words said instead
   private placeholderParams: Parameters<ChatInput['updateMessageInputPlaceholder']>[0];
   private keyboardPlaceholder: string;
   private keyboardPlaceholderElement: HTMLElement;
+  private dictationPlaceholder: HTMLElement;
+  private dictationPlaceholderShown = false;
 
   private savedReplyToPollOption?: {
     msgId: number;
@@ -700,11 +735,6 @@ export default class ChatInput {
   };
   private replyIsEphemeral = false;
   private ephemeralComposer = false;
-  /**
-   * The composer of a chat's welcome messages (layer 229). What it sends is an ephemeral message
-   * the server keeps: one attachment, no schedule, no voice notes, no polls — desktop and Android
-   * narrow it the same way.
-   */
   private get isWelcomeComposer() {
     return this.chat?.type === ChatType.Welcome;
   }
@@ -725,9 +755,12 @@ export default class ChatInput {
     this.emoticonsDropdown = emoticonsDropdown;
   }
 
-  // Public because selection.ts and appImManager.ts read `chat.input.recording`.
   public get recording() {
     return this.recordingController?.active ?? false;
+  }
+
+  public get recordingOrDictating() {
+    return this.recordingController?.busy || this.dictation?.isActive;
   }
 
   public construct() {
@@ -766,73 +799,6 @@ export default class ChatInput {
     }
 
     this.placeholderParamsMiddlewareHelper = getMiddleware();
-
-    // * constructor end
-
-    /* let setScrollTopTimeout: number;
-    // @ts-ignore
-    let height = window.visualViewport.height; */
-    // @ts-ignore
-    // this.listenerSetter.add(window.visualViewport)('resize', () => {
-    //   const scrollable = this.chat.bubbles.scrollable;
-    //   const wasScrolledDown = scrollable.isScrolledDown;
-
-    //   /* if(wasScrolledDown) {
-    //     this.saveScroll();
-    //   } */
-
-    //   // @ts-ignore
-    //   let newHeight = window.visualViewport.height;
-    //   const diff = height - newHeight;
-    //   const scrollTop = scrollable.scrollTop;
-    //   const needScrollTop = wasScrolledDown ? scrollable.scrollHeight : scrollTop + diff; // * wasScrolledDown это проверка для десктоп хрома, когда пропадает панель загрузок снизу
-
-    //   console.log('resize before', scrollable.scrollTop, scrollable.container.clientHeight, scrollable.scrollHeight, wasScrolledDown, scrollable.lastScrollTop, diff, needScrollTop);
-
-    //   scrollable.scrollTop = needScrollTop;
-
-    //   if(setScrollTopTimeout) clearTimeout(setScrollTopTimeout);
-    //   setScrollTopTimeout = window.setTimeout(() => {
-    //     const diff = height - newHeight;
-    //     const isScrolledDown = scrollable.scrollHeight - Math.round(scrollable.scrollTop + scrollable.container.offsetHeight + diff) <= 1;
-    //     height = newHeight;
-
-    //     scrollable.scrollTop = needScrollTop;
-
-    //     console.log('resize after', scrollable.scrollTop, scrollable.container.clientHeight, scrollable.scrollHeight, scrollable.isScrolledDown, scrollable.lastScrollTop, isScrolledDown);
-
-    //     /* if(isScrolledDown) {
-    //       scrollable.scrollTop = scrollable.scrollHeight;
-    //     } */
-
-    //     //scrollable.scrollTop += diff;
-    //     setScrollTopTimeout = 0;
-    //   }, 0);
-    // });
-
-    // ! Can't use it with resizeObserver
-    /* this.listenerSetter.add(window.visualViewport)('resize', () => {
-      const scrollable = this.chat.bubbles.scrollable;
-      const wasScrolledDown = scrollable.isScrolledDown;
-
-      // @ts-ignore
-      let newHeight = window.visualViewport.height;
-      const diff = height - newHeight;
-      const needScrollTop = wasScrolledDown ? scrollable.scrollHeight : scrollable.scrollTop + diff; // * wasScrolledDown это проверка для десктоп хрома, когда пропадает панель загрузок снизу
-
-      //console.log('resize before', scrollable.scrollTop, scrollable.container.clientHeight, scrollable.scrollHeight, wasScrolledDown, scrollable.lastScrollTop, diff, needScrollTop);
-
-      scrollable.scrollTop = needScrollTop;
-      height = newHeight;
-
-      if(setScrollTopTimeout) clearTimeout(setScrollTopTimeout);
-      setScrollTopTimeout = window.setTimeout(() => { // * try again for scrolled down Android Chrome
-        scrollable.scrollTop = needScrollTop;
-
-        //console.log('resize after', scrollable.scrollTop, scrollable.container.clientHeight, scrollable.scrollHeight, scrollable.isScrolledDown, scrollable.lastScrollTop, isScrolledDown);
-        setScrollTopTimeout = 0;
-      }, 0);
-    }); */
 
     const c = this.controlContainer = document.createElement('div');
     c.classList.add('chat-input-control', 'chat-input-wrapper');
@@ -933,8 +899,7 @@ export default class ChatInput {
       icon: 'delete',
       text: 'DoNotReply',
       onClick: this.onHelperCancelByUser,
-      danger: true/* ,
-      separator: true */
+      danger: true
     }, this.replyElements.doNotQuote = {
       icon: 'delete',
       text: 'DoNotQuote',
@@ -1125,16 +1090,10 @@ export default class ChatInput {
           return;
         }
 
-        // Wait for the message to actually be focused — rendered AND scrolled
-        // into view — then re-arm the intersection observer so it reads the
-        // mention/reaction only if the bubble is genuinely on screen. Without
-        // this, a target that was already visible never triggers a fresh
-        // intersection callback and stays unread (the badge would never clear).
-        // Poll votes have their own read flow inside goToNextMention, so they're
-        // excluded. setMessageId resolves before render/scroll finish — that's
-        // the inner `promise` field, which we await (swallowing middleware
-        // cancellation) so the bubble exists and is positioned before re-arming.
+        // Re-arm the intersection observer only once the message is rendered and scrolled into view:
+        // an already visible target never fires a fresh callback and would stay unread.
         const result = await this.chat.setMessageId({lastMsgId: mid});
+        // setMessageId resolves before scrolling finishes. The promise in its result waits for the target to be positioned.
         await result?.promise?.catch(() => {});
         if(!middleware()) {
           return;
@@ -1199,7 +1158,6 @@ export default class ChatInput {
   private constructReplyMarkup() {
     this.btnToggleReplyMarkup = this.createButtonIcon('botcom toggle-reply-markup float hide', {noRipple: true, ariaLabel: 'General.Keyboard'});
     this.replyKeyboard = new ReplyKeyboard({
-      // * under the field, which it lifts
       appendTo: this.chatInput,
       listenerSetter: this.listenerSetter,
       managers: this.managers,
@@ -1209,11 +1167,22 @@ export default class ChatInput {
     });
     this.listenerSetter.add(this.replyKeyboard)('open', () => {
       this.btnToggleReplyMarkup.classList.add('active');
+      if(this.emoticonsUnderHeight) {
+        this.emoticonsUnderHeight = 0;
+        this.replyKeyboard.takeOverRoom();
+      }
+
       if(this.emoticonsDropdown?.isActive()) this.emoticonsDropdown.toggle(false);
       // * one under the field is out of it at once, closed now or still fading (it is no more active then, but laid
       // * out for its time): the two would stand one on another, the field on both
       const element = this.emoticonsDropdown?.getElement();
-      if(element?.classList.contains('is-under') && this.emoticonsDropdown.chatInput === this) element.style.display = 'none';
+      if(element?.classList.contains('is-under') && this.emoticonsDropdown.chatInput === this) {
+        element.style.display = 'none';
+        this.emoticonsClosing = false;
+        this.emoticonsSlide?.cancel();
+        this.emoticonsSlide = undefined;
+        this.updateEmoticonsUnder();
+      }
       this.updateReplyMarkupToggle();
       this.updateKeyboardPlaceholder();
     });
@@ -1222,7 +1191,6 @@ export default class ChatInput {
       this.updateReplyMarkupToggle();
       this.updateKeyboardPlaceholder();
     });
-    // * a language applied over the bot's words puts the field's own back: the bot's go there again
     this.listenerSetter.add(rootScope)('language_apply', () => {
       if(this.keyboardPlaceholder) this.updateKeyboardPlaceholder();
     });
@@ -1240,12 +1208,6 @@ export default class ChatInput {
     );
   }
 
-  /**
-   * Whether the bot's keyboard may stand under the field: the field is there - a view with one (not Recent Actions or
-   * a static preview), not given way to a control, expanded or on its way back from it (held at a height of its own,
-   * which the keyboard is not in), hidden or locked by a recording - and not among scheduled messages, which have the
-   * chat's keyboard but no button for it: a press of it would send at once
-   */
   public canShowReplyKeyboard() {
     return !this.chat.noInput &&
       this.chat.type !== ChatType.Scheduled &&
@@ -1257,34 +1219,137 @@ export default class ChatInput {
       !this.chatInput.classList.contains('is-hidden');
   }
 
-  /** And whether it may open by itself (`ReplyKeyboard.autoShow`): not over what the user writes, edits, or has saved */
   public canShowReplyKeyboardItself() {
     return this.canShowReplyKeyboard() && !this.draftRestoring && this.isInputEmpty() && !this.editMsgId;
   }
 
-  /** The field takes focus with its caret at the end, a touch device's too (a keyboard user's focus, given back) */
   public focusMessageInput() {
     const editor = getChatInputEditor(this.messageInput);
     if(editor) editor.focusAtEnd(true);
     else this.messageInput.focus();
   }
 
-  /** A recording takes the field's place (`ChatRecording`): the bot's keyboard goes while it lasts, and comes back */
-  public onRecordingChange(recording: boolean) {
-    if(recording) this.replyKeyboard?.suspend();
-    else this.replyKeyboard?.resume();
+  private constructDictation() {
+    this.dictation = new ComposerDictation({
+      getEditor: () => this.messageInputEditor,
+      middleware: this.middlewareHelper.get(),
+      managers: this.managers,
+      visuals: {
+        field: this.rowsWrapper,
+        textBox: this.messageInputField.heightWrapper,
+        input: this.messageInput,
+        holdHeight: (hold) => this.messageInputField?.holdHeight(hold)
+      },
+      screen: {
+        field: this.rowsWrapper,
+        sendButton: this.btnSend,
+        emojiButton: this.btnToggleEmoticons
+      },
+      canOpenSettings: () => this.chat.type !== ChatType.Stories,
+      // * a story's reply is focused as the viewer holds it (`freezeFocused`): a dictation that alone held it, let go as
+      // * it ended, leaves its caret at the end without focusing it - that would pause the story again
+      mayFocusField: () => this.mayDictationFocusField(),
+      enhance: {
+        root: this.inputMessageContainer,
+        isAllowed: () => this.isAiEditorOffered() && !this.ephemeralComposer && !this.editMsgId,
+        peerId: () => this.chat.peerId
+      },
+      canStart: () => this.canStartDictation(),
+      onActiveChange: (active) => {
+        this.onDictationChange?.(active);
+        this.updateSendBtn();
+      },
+      onSendButtonChange: () => this.updateSendBtn(),
+      // * the first answer may come within this constructor, before the send button's parts are all built
+      onAvailabilityChange: () => this.recordingController && this.updateSendBtn(),
+      onSendHeldChange: (held) => setAriaDisabled(this.btnSend, held),
+      setPlaceholder: (placeholder) => {
+        this.dictationPlaceholder = placeholder;
+        this.updateKeyboardPlaceholder();
+      }
+    });
+    this.listenerSetter.add(rootScope)('language_change', () => void this.dictation.refresh());
+  }
+
+  public isDictationAvailable() {
+    return !!this.dictation?.isAvailable();
+  }
+
+  private canDictateFromSendMenu() {
+    return !this.recording &&
+      !this.dictation?.isActive &&
+      !this.isInputEmpty() &&
+      this.isDictationAvailable() &&
+      this.canStartDictation();
+  }
+
+  private isSendHeldByDictation() {
+    return !!this.dictation?.onSendPress();
+  }
+
+  private sendFromMenu(send: () => void) {
+    if(!this.isSendHeldByDictation()) send();
+  }
+
+  public startDictation() {
+    void this.dictation?.start();
+  }
+
+  public cancelDictation() {
+    this.dictation?.cancel();
   }
 
   /**
-   * The theme picker takes the place of the field and of the bot's keyboard under it (`openChatThemeChooser`), as in
-   * tdesktop: the keyboard goes at once while it is up - true if it was open - and comes back once it is closed
+   * The draft goes to another surface — the media popup, a poll or a checklist, a gift, a song, the AI editor, a schedule,
+   * a sticker's or a GIF's send (its payment asked first): every such hand-off stops a running dictation here first,
+   * keeping its words, so nothing is heard into a field the person no longer looks at. `turn`: a hand-off that runs late
+   * (after an await, a scheduled retry) passes the turn its action began in (`getDictationTurn`), and a dictation started
+   * since is not its to stop
    */
+  public stopDictationForHandOff(turn?: number) {
+    if(this.isDictationNewerThan(turn)) return;
+    this.dictation?.stopForHandOff();
+  }
+
+  /**
+   * A hand-off that takes the draft late (the media popup, once its limits and previews are in): the dictation stops as
+   * above, and none starts into the field until the returned release — the surface has the draft, or was given up
+   */
+  public holdDictationForHandOff() {
+    this.stopDictationForHandOff();
+    ++this.dictationHandOffHolds;
+    let held = true;
+    return () => {
+      if(!held) return;
+      held = false;
+      --this.dictationHandOffHolds;
+    };
+  }
+
+  public handOffForQuickSend(turn?: number) {
+    if(!this.isDictationNewerThan(turn) && this.dictation?.isFinishing) return false;
+    this.stopDictationForHandOff(turn);
+    return true;
+  }
+
+  public pressDictationStop() {
+    return !!this.dictation?.isActive && this.dictation.pressStop();
+  }
+
+  public onRecordingChange(recording: boolean) {
+    if(recording) {
+      this.dictation?.cancel();
+      this.replyKeyboard?.suspend();
+    } else this.replyKeyboard?.resume();
+  }
+
   public onThemeChooserChange(open: boolean) {
     if(!open) {
       this.replyKeyboard?.resume();
       return false;
     }
 
+    this.dictation?.cancel();
     const wasOpen = !!this.replyKeyboard?.isActive();
     this.replyKeyboard?.suspend(false);
     return wasOpen;
@@ -1310,7 +1375,6 @@ export default class ChatInput {
 
     this.botCommandsView = document.createElement('div');
     this.botCommandsView.classList.add('new-message-bot-commands-view');
-    // * the bot's own words: cut at their own end, whatever the interface's direction
     setDirection(this.botCommandsView);
     this.botCommandsToggle.append(scaler, this.botCommandsView);
 
@@ -1350,14 +1414,13 @@ export default class ChatInput {
         return;
       }
 
-      const middleware = this.getMiddleware();
+      // * a menu button that comes while the profile loads takes the list's place: the list does not open under it
+      const middleware = this.getMiddleware(() => !this.botMenuButton);
       const isShown = icon.classList.contains('state-back');
       if(isShown) {
         this.botCommands.toggle(true);
-        // icon.classList.remove('state-back');
       } else {
         this.botCommands.setUserId(botId, middleware);
-        // icon.classList.add('state-back');
       }
     }, {listenerSetter: this.listenerSetter});
 
@@ -1379,9 +1442,6 @@ export default class ChatInput {
   }
 
   private constructRecorder() {
-    // All recording state + behaviour lives in ChatRecording now; constructing
-    // it wires the recorders, mounts the voice + video panels, and installs the
-    // record-mode switch menu (the same work this method used to do inline).
     this.recordingController = new ChatRecording(this);
   }
 
@@ -1412,6 +1472,7 @@ export default class ChatInput {
       ariaLabel: 'Chat.Menu.SendGift'
     });
     attachClickEvent(this.btnSendGift, () => {
+      this.stopDictationForHandOff();
       showSendGiftPopup({peerId: this.chat.peerId});
     }, {listenerSetter: this.listenerSetter});
 
@@ -1438,14 +1499,10 @@ export default class ChatInput {
       this.constructBotCommands();
     }
 
-    // const getSendMediaRights = () => Promise.all([this.chat.canSend('send_photos'), this.chat.canSend('send_videos')]).then(([photos, videos]) => ({photos, videos}));
-
     const inputThis = this;
     let attachMenuEditorSelection: ReturnType<ChatInputEditor['captureSelection']>;
     const createAttachPremiumLabel = (key: LangPackKey, richMessage?: boolean) => {
       const label = i18n(key);
-      // what only the expanded editor offers takes the editor's own star, which follows
-      // rich_message_posting like its toolbar; the rest show it without Premium
       if(richMessage) {
         label.append(this.richMessageInput.toolbar.createPremiumIndicator());
         return label;
@@ -1484,7 +1541,6 @@ export default class ChatInput {
         )
       ),
       verify: () => canUploadAsWhenEditing({asWhat: 'media', message: this.editMessage})
-      // verify: () => getSendMediaRights().then(({photos, videos}) => photos && videos)
     }, {
       icon: 'note',
       richMessageAction: 'audio',
@@ -1503,35 +1559,23 @@ export default class ChatInput {
         this.messageInputExpanded &&
         canUploadAsWhenEditing({asWhat: 'media', message: this.editMessage})
       )
-    }, /* {
-      icon: 'image',
-      text: 'AttachPhoto',
-      onClick: () => onAttachMediaClick(true, false),
-      verify: () => getSendMediaRights().then(({photos, videos}) => photos && !videos)
-    }, {
-      icon: 'image',
-      text: 'AttachVideo',
-      onClick: () => onAttachMediaClick(false, true),
-      verify: () => getSendMediaRights().then(({photos, videos}) => !photos && videos)
-    }, */ {
+    },
+    {
       icon: 'document',
       richMessageAction: 'document',
       text: 'Chat.Input.Attach.Document',
       onClick: () => this.onAttachClick(true),
       verify: () => canUploadAsWhenEditing({asWhat: 'document', message: this.editMessage})
-      // verify: () => this.chat.canSend('send_docs')
     }, {
       icon: 'note',
       text: 'SharedMusicTab2',
       onClick: async() => {
+        this.stopDictationForHandOff();
         const {default: showMusicSearchPopup} = await import('@components/popups/musicSearch');
         showMusicSearchPopup({chat: this.chat});
       },
       verify: async() => {
         if(this.editMsgId || this.isWelcomeComposer) return false;
-        // Either half of the picker is reason enough to offer it: the inline-bot search (which the
-        // server gates behind an app-config username) or the user's own profile playlist.
-        // getAppConfig comes off the proxy's warm cache, and the ids list is cached in the worker.
         const [{music_search_username}, myMusicIds] = await Promise.all([
           apiManagerProxy.getAppConfig(),
           this.managers.appSavedMusicManager.getMyIds()
@@ -1544,7 +1588,6 @@ export default class ChatInput {
       richMessageAction: 'location',
       textElement: createAttachPremiumLabel('AttachLocation'),
       onClick: () => void this.richMessageInput.showMap(attachMenuEditorSelection),
-      // a map is a rich message's block: none in a plain field
       verify: () => (
         !this.editMsgId &&
         !!this.messageInputEditor &&
@@ -1552,7 +1595,6 @@ export default class ChatInput {
         this.managers.appMessagesManager.isRichMessageMapAvailable()
       )
     }, {
-      // opens the expanded editor even when it is empty, where the expand button is not shown yet
       icon: 'text_add',
       richMessageAction: 'article',
       textElement: createAttachPremiumLabel('Chat.Input.Attach.Article', true),
@@ -1600,7 +1642,7 @@ export default class ChatInput {
       icon: 'gift',
       richMessageAction: 'giftPremium',
       text: 'GiftPremium',
-      onClick: () => this.chat.appImManager.giftPremium(this.chat.peerId),
+      onClick: () => this.giftPremium(),
       verify: () => {
         if(this.editMsgId || this.isWelcomeComposer) return;
         return this.chat && Promise.all([
@@ -1609,14 +1651,10 @@ export default class ChatInput {
         ]).then(([canGift, {premium_gift_attach_menu_icon}]) => canGift && premium_gift_attach_menu_icon);
       }
     }, {
-      // * Grams to the person this chat is with, like the desktop client's attach menu
       icon: 'wallet',
       richMessageAction: 'sendMoney',
       text: 'WalletAttachMoney',
-      onClick: () => {
-        const userId = this.chat.peerId.toUserId();
-        import('@components/wallet').then(({default: showWalletPopup}) => showWalletPopup({send: {userId}, fromChat: true}));
-      },
+      onClick: () => this.sendMoney(),
       verify: async() => {
         const peerId = this.chat.peerId;
         if(!isWalletReleased() || this.editMsgId || this.ephemeralComposer || this.isWelcomeComposer) return false;
@@ -1662,6 +1700,7 @@ export default class ChatInput {
           return;
         }
 
+        this.stopDictationForHandOff();
         showChecklistPopup({chat: this.chat});
       },
       verify: () => !this.editMsgId && !this.chat.isMonoforum && !this.ephemeralComposer && !this.isWelcomeComposer
@@ -1702,29 +1741,7 @@ export default class ChatInput {
               this.chat.openWebApp({attachMenuBot, fromAttachMenu: true});
             },
             iconDoc: icon?.icon as MyDocument,
-            verify: async() => {
-              let found = false;
-
-              const verifyMap: {
-                [type in AttachMenuPeerType['_']]: () => boolean | Promise<boolean>
-              } = {
-                attachMenuPeerTypeSameBotPM: () => this.chat.peerId.toUserId() === attachMenuBot.bot_id,
-                attachMenuPeerTypeBotPM: () => this.chat.isBot,
-                attachMenuPeerTypePM: () => this.chat.peerId.isUser(),
-                attachMenuPeerTypeChat: () => this.chat.isAnyGroup,
-                attachMenuPeerTypeBroadcast: () => this.chat.isBroadcast
-              };
-
-              for(const peerType of attachMenuBot.peer_types) {
-                const verify = verifyMap[peerType._];
-                found = await verify();
-                if(found) {
-                  break;
-                }
-              }
-
-              return found;
-            }
+            verify: async() => attachMenuBotMatchesPeer(attachMenuBot, this.chat)
           };
 
           return button;
@@ -1749,9 +1766,7 @@ export default class ChatInput {
     }));
 
     this.btnAutoDeletePeriod = ButtonIcon('auto_delete_circle_clock hide', {ariaLabel: 'AutoDeleteMessages'});
-    attachClickEvent(this.btnAutoDeletePeriod, wrapAsyncClickHandler(async() => {
-      await this.chat.openAutoDeleteMessagesCustomTimePopup();
-    }));
+    attachClickEvent(this.btnAutoDeletePeriod, wrapAsyncClickHandler(() => this.openAutoDeletePopup()));
 
     this.fileInput = document.createElement('input');
     this.fileInput.type = 'file';
@@ -1773,8 +1788,6 @@ export default class ChatInput {
     this.autocompleteHelperController = new AutocompleteHelperController();
     this.stickersHelper = new StickersHelper(this.rowsWrapper, this.autocompleteHelperController, this.chat, this.managers);
     this.emojiHelper = new EmojiHelper(this.rowsWrapper, this.autocompleteHelperController, this, this.managers);
-    // * stickers + custom-emoji-by-emoji suggestions can be visible at the same time;
-    // * emoji helper positions itself above the stickers panel and hides on stickers scroll
     this.emojiHelper.addSibling(this.stickersHelper);
     this.emojiHelper.attachStickersHelper(this.stickersHelper);
     if(!this.excludeParts.commandsHelper) this.commandsHelper = new CommandsHelper(this.rowsWrapper, this.autocompleteHelperController, this, this.managers);
@@ -1789,19 +1802,16 @@ export default class ChatInput {
 
     this.btnSend = this.createButtonIcon();
     this.btnSend.classList.add('btn-circle', 'btn-send', 'animated-button-icon');
-    // * the plane is the Telegram logo, which is not mirrored anywhere else: as a send button it
-    // * flies along the line (`.icon-mirror`), not the clock or the check that take its place
-    const icons: [Icon, string, string?][] = [
-      ['logo', 'send', 'icon-mirror'],
-      ['schedule', 'schedule'],
-      ['check', 'edit'],
+    const icons: [Icon, string][] = [
       ['microphone_filled', 'record'],
       ['recordround_filled', 'record-video'],
       ['forward', 'forward'],
       ['stop', 'stop']
     ];
-    this.btnSend.append(...icons.map(([name, type, mirror]) => Icon(name, 'animated-button-icon-icon', 'btn-send-icon-' + type, ...(mirror ? [mirror] : []))));
-    // * the sparkles of a request the AI editor makes on what is sent, round the plane or the clock
+    this.btnSend.append(
+      ...(['send', 'schedule', 'edit'] as const).map((type) => createSendGlyph(type, 'animated-button-icon-icon', 'btn-send-icon-' + type)),
+      ...icons.map(([name, type]) => Icon(name, 'animated-button-icon-icon', 'btn-send-icon-' + type))
+    );
     this.aiSendSparkles = (['send', 'schedule'] as const).map((icon) => ({
       icon,
       sparkles: new AiSendSparkles(this.btnSend.querySelector<HTMLElement>('.btn-send-icon-' + icon), icon === 'schedule')
@@ -1818,46 +1828,45 @@ export default class ChatInput {
       this.setEffect = setEffect;
       this.btnSendContainer.append(unwrapSolidElement(SelectedEffect({effect: this.effect})) as HTMLElement);
 
-      // * the sparkles follow the setting, saved in this tab or in another one
       const [aiSendStyleKey, setAiSendStyleKey] = createSignal<string>();
       this.setAiSendStyleKey = setAiSendStyleKey;
       createEffect(() => {
         const key = aiSendStyleKey();
-        this.btnSend.classList.toggle('has-ai-send-style', !!(key && readKeptAiSendStyle(appSettings.aiSendStyles?.[key])));
+        this.btnSend.classList.toggle('has-ai-send-style', !!(key && readKeptAiSendStyle(appState.aiSendStyles?.[key])));
         if(this.sendBtnIcon) {
           this.updateSendBtnLabel();
           this.updateAiSendSparkles();
         }
       });
-      // * and the animation level, switched while they are there
       createEffect(on(() => liteMode.getAnimationLevel(), () => {
         this.aiSendSparkles?.forEach(({sparkles}) => sparkles.updateLevel());
       }, {defer: true}));
     });
 
+    const menuSend = (send: () => void) => () => this.sendFromMenu(send);
     this.sendMenu = new SendMenu({
-      onSilentClick: () => {
+      onSilentClick: menuSend(() => {
         this.sendSilent = true;
         if(this.recording) this.recordingController.finishRecordingFromMenu();
         else this.sendMessage();
-      },
+      }),
       aiSendStyleLabel: () => {
         const style = !this.recording && this.getAiSendStyle();
         return style ? formatAiSendStyleLabel(style) : undefined;
       },
-      onSendWithoutAiStyleClick: () => this.sendAsWritten(),
+      onSendWithoutAiStyleClick: menuSend(() => this.sendAsWritten()),
       onRemoveAiStyleClick: () => {
         this.setAiSendStyle(undefined);
         toastNew({langPackKey: 'AiEditor.ApplyOnSend.Removed'});
       },
-      onScheduleClick: () => {
+      onScheduleClick: menuSend(() => {
         if(this.recording) this.scheduleSending(() => this.recordingController.finishRecordingFromMenu());
         else this.scheduleSending(undefined);
-      },
-      onSendWhenOnlineClick: () => {
+      }),
+      onSendWhenOnlineClick: menuSend(() => {
         if(this.recording) this.setScheduleTimestamp(SEND_WHEN_ONLINE_TIMESTAMP, () => this.recordingController.finishRecordingFromMenu());
         else this.setScheduleTimestamp(SEND_WHEN_ONLINE_TIMESTAMP, this.sendMessage.bind(this, true));
-      },
+      }),
       middleware: this.chat.destroyMiddlewareHelper.get(),
       openSide: 'top-left',
       onContextElement: this.btnSend,
@@ -1865,45 +1874,39 @@ export default class ChatInput {
         const good = !this.ephemeralComposer &&
           this.chat.type !== ChatType.Scheduled &&
           !this.isWelcomeComposer &&
-          // the button is a Stop right now, and stopping has no send options
           this.sendBtnIcon !== 'stop' &&
-          // nor while the AI editor rewrites what is about to go: a press stops that
           !this.stopAiSendStyle &&
+          !this.isSendHeldByDictation() &&
           (this.recording || !this.isInputEmpty() || !!(this.forwarding && Object.keys(this.forwarding).length)) &&
           !this.editMsgId;
-        if(good) {
+        if(good || this.canDictateFromSendMenu()) {
           this.emoticonsDropdown?.toggle(false);
         }
 
         return good;
       },
-      // While recording, the send button is the only visible original control —
-      // the trash / pause-toggle / play buttons of the recording panel are also
-      // live. Without this guard, a left-click on any of them while the
-      // schedule/silent menu is open would close the menu AND trigger that
-      // button's action (cancel recording, pause, etc.). Capturing clicks at
-      // the document level keeps the behaviour consistent: any click anywhere
-      // outside the menu just dismisses the menu, no action fires.
+      canDictate: () => this.canDictateFromSendMenu(),
+      captureTarget: () => this.captureSendMenuTarget(),
+      onDictationClick: () => {
+        contextMenuController.close();
+        this.startDictation();
+      },
       onToggle: (open) => this.recordingController.setVoiceRecordingMenuGuard(open),
       canSendWhenOnline: this.canSendWhenOnline,
       withEffects: () => this.chat.peerId.isUser() && this.chat.peerId !== rootScope.myId,
       effectsWithinMenu: () => mediaSizes.isLessThanFloatingLeftSidebar,
       effect: this.effect,
-      // * the effect is the draft's as much as its text: chosen, it is saved the same way
       onEffect: (effect) => {
         this.setEffect(effect);
         this.saveDraftDebounced();
       }
     });
 
-    // Move the morphing send/record button into the input row as the last button.
     // btnCancelRecord is built above but intentionally not appended to the DOM.
     this.newMessageWrapper.append(this.btnSendContainer);
 
-    // The voice + round-video recording panels are constructed and mounted by
-    // ChatRecording (built in constructRecorder below): the voice panel is
-    // inserted into newMessageWrapper before btnSendContainer, the round-video
-    // preview overlay onto <body>.
+    this.constructDictation();
+
 
     if(this.btnToggleEmoticons) {
       this.emoticonsDropdown.attachButtonListener(this.btnToggleEmoticons, this.listenerSetter);
@@ -1911,6 +1914,23 @@ export default class ChatInput {
       this.listenerSetter.add(this.emoticonsDropdown)('close', this.onEmoticonsClose);
 
       if(emoticonsDropdown === this.emoticonsDropdown) {
+        const observer = new ResizeObserver(this.updateEmoticonsUnder);
+        this.listenerSetter.add(this.emoticonsDropdown)('openAfterLayout', () => {
+          this.emoticonsClosing = false;
+          this.updateEmoticonsUnder();
+        });
+        this.listenerSetter.add(this.emoticonsDropdown)('closed', () => {
+          this.emoticonsClosing = false;
+          this.emoticonsSlide?.cancel();
+          this.emoticonsSlide = undefined;
+          this.updateEmoticonsUnder();
+          if(this.emoticonsDropdown.chatInput === this) this.replyKeyboard?.resume();
+        });
+        observer.observe(this.chatInput);
+        this.chat.destroyMiddlewareHelper.onDestroy(() => {
+          observer.disconnect();
+          this.emoticonsSlide?.cancel();
+        });
         createRoot((dispose) => {
           this.chat.destroyMiddlewareHelper.onDestroy(dispose);
           createEffect(() => {
@@ -1925,29 +1945,14 @@ export default class ChatInput {
     this.attachMessageInputListeners();
     if(IS_STICKY_INPUT_BUGGED) fixSafariStickyInputFocusing(this.messageInput);
 
-    /* this.attachMenu.addEventListener('mousedown', (e) => {
-      const hidden = this.attachMenu.querySelectorAll('.hide');
-      if(hidden.length === this.attachMenuButtons.length) {
-        toast(POSTING_MEDIA_NOT_ALLOWED);
-        cancelEvent(e);
-        return false;
-      }
-    }, {passive: false, capture: true}); */
-
     this.listenerSetter.add(rootScope)('streamed_message_stoppable', ({peerId, threadId, stoppable}) => {
       this.setStreamStoppable(stoppable, peerId, threadId);
     });
 
     this.listenerSetter.add(rootScope)('settings_updated', () => {
       if(this.stickersHelper || this.emojiHelper) {
-        // this.previousQuery = undefined;
         this.previousQuery = '';
         this.checkAutocomplete();
-        /* if(!rootScope.settings.stickers.suggest) {
-          this.stickersHelper.checkEmoticon('');
-        } else {
-          this.onMessageInput();
-        } */
       }
 
       this.messageInputField?.measureHeight();
@@ -1957,8 +1962,6 @@ export default class ChatInput {
       this.setChatListeners();
     }
 
-    // Builds the ChatRecording controller, which wires the recorders, mounts the
-    // voice + round-video panels, and installs the record-mode switch menu.
     this.constructRecorder();
 
     this.updateSendBtn();
@@ -1984,6 +1987,13 @@ export default class ChatInput {
     this.joinBtn = this.chat.topbar && makeControlButton('ChannelJoin', true);
     this.channelMuteBtn = makeControlButton('ChatList.Context.Mute');
     this.channelMuteBtn.classList.add('hide');
+    this.newsControls = this.chat.topbar && new NewsChannelControls({
+      getPeerId: () => this.newsControlsPeerId,
+      managers: this.managers,
+      listenerSetter: this.listenerSetter,
+      makeButton: makeControlButton,
+      onChange: () => this.updateNewsControls()
+    });
     this.onlyPremiumBtnText = new I18n.IntlElement({key: 'Chat.Input.PremiumRequiredButton', args: [0, document.createElement('a')]});
     this.onlyPremiumBtn = makeControlButton(this.onlyPremiumBtnText.element);
     const frozenText = document.createElement('span');
@@ -1994,8 +2004,6 @@ export default class ChatInput {
     frozenText2.classList.add('secondary', 'chat-input-frozen-text-subtitle');
     frozenText.append(frozenText1, frozenText2);
     this.frozenBtn = makeControlButton(frozenText);
-    // a statement, not an action: there is nothing to do about the limit here but delete or edit
-    // what is already there, so it is no (disabled) button, and it says so when the composer goes
     this.welcomeLimitText = new I18n.IntlElement({key: 'WelcomeMessages.LimitReached', args: [0]});
     this.welcomeLimitPlate = document.createElement('div');
     this.welcomeLimitPlate.classList.add('chat-input-plate-button', 'chat-input-welcome-limit');
@@ -2015,14 +2023,13 @@ export default class ChatInput {
       this.managers.appMessagesManager.togglePeerMute({peerId: this.chat.peerId});
     }, {listenerSetter: this.listenerSetter});
 
-    // * pinned part start
     this.pinnedControlBtn = Button('btn-primary btn-transparent text-bold chat-input-control-button chat-input-plate-button', {icon: 'unpin'});
 
     this.listenerSetter.add(this.pinnedControlBtn)('click', () => {
       const peerId = this.chat.peerId;
 
       showPinMessagePopup(peerId, 0, true, () => {
-        this.chat.appImManager.setPeer({isDeleting: true}); // * close tab
+        this.chat.appImManager.setPeer({isDeleting: true});
 
         // ! костыль, это скроет закреплённые сообщения сразу, вместо того, чтобы ждать пока анимация перехода закончится
         const originalChat = this.chat.appImManager.chat;
@@ -2031,7 +2038,6 @@ export default class ChatInput {
         }
       }, this.chat.threadId);
     });
-    // * pinned part end
 
     this.openChatBtn = makeControlButton('OpenChat');
     attachClickEvent(this.openChatBtn, () => {
@@ -2040,8 +2046,6 @@ export default class ChatInput {
       });
     }, {listenerSetter: this.listenerSetter});
 
-    // Channel "can't write" plate side buttons: write-in-direct (shown only
-    // when the channel has a linked direct-messages chat) and gift.
     this.directControlBtn = this.createButtonIcon('comments hide', {ariaLabel: 'OpenChat'});
     attachClickEvent(this.directControlBtn, () => {
       const channel = this.chat.peer as MTChat.channel;
@@ -2056,10 +2060,6 @@ export default class ChatInput {
       showSendGiftPopup({peerId: this.chat.peerId});
     }, {listenerSetter: this.listenerSetter});
 
-    // The control container is now a single uniform-width plate:
-    // Button.Icon + Button + Button.Icon (see controlPlate.tsx). All the
-    // single-button states share the centre slot — only one is ever visible.
-    // Both side buttons start hidden, so the centre one spans the plate.
     const controlPlate = this.controlPlate = ChatInputPlate({
       class: CHAT_INPUT_PLATE_SINGLE_CLASS,
       left: this.directControlBtn,
@@ -2069,6 +2069,7 @@ export default class ChatInput {
         this.unblockBtn,
         this.joinBtn,
         this.channelMuteBtn,
+        ...(this.newsControls?.buttons ?? []),
         this.onlyPremiumBtn,
         this.frozenBtn,
         this.welcomeLimitPlate,
@@ -2088,13 +2089,23 @@ export default class ChatInput {
       this.updateGiftButtonVisibility();
     });
 
+    this.listenerSetter.add(rootScope)('chat_update', (chatId) => {
+      const {peerId} = this.chat;
+      if(peerId?.isAnyChat() && peerId.toChatId() === chatId) {
+        this.updateNewsControls();
+      }
+    });
+    createRoot((dispose) => {
+      this.chat.destroyMiddlewareHelper.onDestroy(dispose);
+      createEffect(on(isNewsAvailable, () => this.chat.peerId?.isAnyChat() && this.updateNewsControls(), {defer: true}));
+    });
+
     this.listenerSetter.add(rootScope)('welcome_message_new', (message) => {
       if(this.isWelcomeComposer && message.peerId === this.chat.peerId) void this.updateWelcomeMessagesLimit();
     });
 
     this.listenerSetter.add(rootScope)('welcome_messages_delete', ({peerId, mids}) => {
       if(!this.isWelcomeComposer || peerId !== this.chat.peerId) return;
-      // the template being edited is gone (another admin, or Delete All): there is nothing to save
       if(mids.includes(this.editMsgId)) this.onMessageSent();
       void this.updateWelcomeMessagesLimit();
     });
@@ -2103,6 +2114,9 @@ export default class ChatInput {
       if(peerId === this.chat?.peerId) {
         this.updateGiftButtonVisibility();
         this.updateEphemeralComposer();
+        this.profileChangedPeerId = peerId;
+        this.profileLayouts.clean();
+        this.refreshBotCommands(peerId);
         if(this.previousQuery?.startsWith('/')) {
           this.previousQuery = undefined;
           this.checkAutocomplete();
@@ -2131,7 +2145,7 @@ export default class ChatInput {
         return;
       }
 
-      if(this.chat.threadId !== threadId || this.chat.monoforumThreadId !== monoforumThreadId || this.chat.peerId !== peerId || PEER_EXCEPTIONS.has(this.chat.type)) return;
+      if(!isSameChatTarget(this.chat, {peerId, threadId, monoforumThreadId}) || PEER_EXCEPTIONS.has(this.chat.type)) return;
       // a forced clear is our OWN send completing (clearDraft: true): what was still to be saved went with it, and
       // it clears the field whatever it holds - otherwise the input never clears after sending while typing. Any
       // other draft takes the field only while it holds what the server has (`canTakeDraftFromElsewhere`)
@@ -2139,19 +2153,21 @@ export default class ChatInput {
       this.setDraft(draft, true, force);
     });
 
-    this.listenerSetter.add(this.appImManager)('peer_changing', (chat) => {
-      if(this.chat === chat && (this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion)) {
-        this.saveDraft();
-      }
-    });
+    this.listenerSetter.add(this.appImManager)('peer_changing', (chat) => this.onPeerChanging(chat));
 
     this.listenerSetter.add(this.appImManager)('chat_changing', ({from, to}) => {
       if(this.chat === from) {
         this.autocompleteHelperController.toggleListNavigation(false);
+        this.onTargetLeaving();
       } else if(this.chat === to) {
         this.autocompleteHelperController.toggleListNavigation(true);
       }
     });
+
+    this.listenerSetter.add(this.appImManager)('tab_changing', (tabId) => this.onTabChanging(tabId));
+
+    this.darkOverlays = overlayCounter.hasDarkOverlays;
+    this.listenerSetter.add(overlayCounter)('change', () => this.onOverlaysChange());
 
     this.listenerSetter.add(rootScope)('scheduled_delete', ({peerId, mids}) => {
       if(this.chat.type === ChatType.Scheduled && this.chat.peerId === peerId && mids.includes(this.editMsgId)) {
@@ -2168,10 +2184,6 @@ export default class ChatInput {
         if(this.replyToMsgId && msgs.has(this.replyToMsgId)) {
           this.clearHelper();
         }
-
-        /* if(this.chat.isStartButtonNeeded()) {
-          this.setStartParam(BOT_START_PARAM);
-        } */
       }
     });
 
@@ -2185,7 +2197,7 @@ export default class ChatInput {
       if(dialogs.has(this.chat.peerId) && (this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion)) {
         if(this.startParam === BOT_START_PARAM) {
           this.setStartParam();
-        } else { // updateNewMessage comes earlier than dialog appers
+        } else {
           this.center(true);
         }
       }
@@ -2202,7 +2214,6 @@ export default class ChatInput {
       }
     });
 
-    // Keep the channel "can't write" plate's Mute/Unmute label in sync.
     this.listenerSetter.add(rootScope)('dialog_notify_settings', (dialog) => {
       if(this.chat.peerId === dialog.peerId) {
         this.updateChannelMuteButton();
@@ -2239,10 +2250,6 @@ export default class ChatInput {
     }
   }
 
-  /**
-   * The welcome messages limit when the chat has reached it. `load` asks the server for the list
-   * (shared with the bubbles' own request) instead of counting what is already known.
-   */
   private async getReachedWelcomeMessagesLimit(load?: boolean) {
     const {peerId} = this.chat;
     const [count, limit] = await Promise.all([
@@ -2252,7 +2259,6 @@ export default class ChatInput {
     return count >= limit ? limit : undefined;
   }
 
-  /** Desktop's `checkLimit`: a chat keeps a few welcome messages at most, so a new one may not fit. */
   private async checkWelcomeMessagesLimit() {
     if(!this.isWelcomeComposer || this.editMsgId) return true;
     const limit = await this.getReachedWelcomeMessagesLimit();
@@ -2261,7 +2267,6 @@ export default class ChatInput {
     return false;
   }
 
-  /** Desktop's write restriction: at the limit the composer turns into a plate saying so. */
   private async updateWelcomeMessagesLimit(load?: boolean) {
     const {peerId} = this.chat;
     const limit = this.isWelcomeComposer ? await this.getReachedWelcomeMessagesLimit(load) : undefined;
@@ -2289,7 +2294,6 @@ export default class ChatInput {
     const isCurrent = () => middleware() && this.chat.peerId === peerId && this.chat.threadId === threadId &&
       this.editMsgId === editMsgId && this.messageInputEditor === editor && this.inputValueGeneration === inputGeneration;
     const initialEphemeralSnapshot = this.getEphemeralSendingSnapshot();
-    // the expanded editor takes what is picked where the caret is: files as file blocks too
     if(
       !richMediaInsertSelection &&
       this.messageInputExpanded &&
@@ -2320,13 +2324,13 @@ export default class ChatInput {
     this.fileInput.multiple = richMediaItemAction?.action !== 'replace';
     this.fileInput.value = '';
 
-    promise.then(files => {
-      idleController.removeEventListener('change', onIdleChange);
-      if(!files.length && this.fileSelectionPromise === promise && this.fileSelectionIsCurrent) {
-        this.handleSelectedFiles([]);
-      }
-    });
+    promise.then(() => idleController.removeEventListener('change', onIdleChange));
 
+    // * where the dialog has no `cancel` event, the window getting its focus back is the only sign that it closed: that
+    // * settles the promise for those waiting on it (the stories viewer resumes its story), and nothing more. The focus
+    // * can come back while the dialog is still open (an app embedding the page refocuses it), and the files can come
+    // * later than the focus (one that is downloaded first) - the selection stays open for them till `change`, `cancel`
+    // * or the next pick
     const onIdleChange = (idle: boolean) => {
       if(promise !== this.fileSelectionPromise) {
         promise.resolve([]);
@@ -2360,6 +2364,8 @@ export default class ChatInput {
     }
 
     this.fileSelectionEphemeralSnapshot = initialEphemeralSnapshot || this.getEphemeralSendingSnapshot();
+    // * the system's picker covers the page and the app sees nothing of it: nothing is heard into the field meanwhile
+    this.stopDictationForHandOff();
     this.fileInput.click();
     this.onFileSelection?.(this.fileSelectionPromise);
   }
@@ -2373,44 +2379,32 @@ export default class ChatInput {
       return;
     }
 
-    /* if(neededFakeContainer === this.botStartContainer && this.fakeWrapperTo === this.fakeSelectionWrapper) {
-      this.inputContainer.classList.remove('is-centering');
-      void this.rowsWrapper.offsetLeft; // reflow
-      // this.inputContainer.classList.add('is-centering');
-      // void this.rowsWrapper.offsetLeft; // reflow
-    } */
-
     const fakeSelectionWrapper = neededFakeContainer || this.fakeWrapperTo;
     const forwards = !!neededFakeContainer;
     const oldFakeWrapperTo = this.fakeWrapperTo;
     let transform = '', borderRadius = '', needTranslateX: number;
-    // if(forwards) {]
     const fakeSelectionRect = fakeSelectionWrapper.getBoundingClientRect();
     const fakeRowsRect = this.fakeRowsWrapper.getBoundingClientRect();
     const widthFrom = fakeRowsRect.width;
     const widthTo = fakeSelectionRect.width;
 
     if(widthFrom !== widthTo) {
-      const scale = (widthTo/*  - 8 */) / widthFrom;
+      const scale = (widthTo) / widthFrom;
       const initTranslateX = (widthFrom - widthTo) / 2;
       needTranslateX = fakeSelectionRect.left - fakeRowsRect.left - initTranslateX;
 
       if(forwards) {
         transform = `translateX(${needTranslateX}px) scaleX(${scale})`;
-        // transform = `translateX(0px) scaleX(${scale})`;
 
         if(scale < 1) {
           const br = 16;
           borderRadius = '' + (br + br * (1 - scale)) + 'px';
         }
       }
-      // scale = widthTo / widthFrom;
     }
-    // }
 
     this.fakeWrapperTo = neededFakeContainer;
 
-    // * the field gives way to a control (selection, Start, Unblock...): the keyboard goes with it, and comes back with it
     if(forwards) this.replyKeyboard?.suspend();
     else this.replyKeyboard?.resume();
 
@@ -2494,16 +2488,11 @@ export default class ChatInput {
         this.setStartParam();
       }
     }, (err: ApiError) => {
-      // * a start parameter the bot does not take, a block that could not be lifted
       this.releaseControlButton(toggle, middleware);
       toastError(err, 'start bot error');
     });
   };
 
-  /**
-   * A control button (Unblock, Start) comes back once its request answers, a refusal included: it is there to be pressed
-   * again. Not when the chat, or what the button was for, changed meanwhile
-   */
   private releaseControlButton(toggle: () => void, middleware: () => boolean) {
     if(!middleware()) {
       return false;
@@ -2542,16 +2531,12 @@ export default class ChatInput {
       return 'request';
     }
 
-    // Forum topics need a Join action even when ordinary comment threads allow non-members to send.
+    // Forum topics require membership even where ordinary comment threads allow nonmembers to send.
     if((chat as MTChat.channel).pFlags.join_to_send || !threadId || this.chat.isForumTopic) {
       return 'join';
     }
   }
 
-  /**
-   * A broadcast channel the user can't post in — whether a plain subscriber or
-   * not subscribed at all. Drives the "can't write" plate (join / mute + gift).
-   */
   public async isChannelControlNeeded() {
     if(!this.joinBtn || this.chat.type !== ChatType.Chat || this.chat.peerId.isUser() || this.chat.isMonoforum) {
       return false;
@@ -2564,13 +2549,10 @@ export default class ChatInput {
     return !(await this.chat.canSend('send_messages'));
   }
 
-  // Nobody can write to the Replies chat — official clients replace the
-  // composer with the same Mute/Unmute plate as for channels.
   private isRepliesChat(peerId = this.chat.peerId) {
     return peerId === REPLIES_PEER_ID && this.chat.type === ChatType.Chat;
   }
 
-  // Keeps the channel "can't write" plate's centre button labelled Mute/Unmute.
   private updateChannelMuteButton() {
     if(!this.channelMuteBtn) {
       return;
@@ -2583,15 +2565,48 @@ export default class ChatInput {
       }
 
       this.channelMuteBtn.replaceChildren(i18n(muted ? 'ChatList.Context.Unmute' : 'ChatList.Context.Mute'));
+      this.newsControls?.setMuted(muted);
     });
+  }
+
+  private updateNewsControls() {
+    if(!this.newsControls || this.chat.peerId !== this.newsControlsPeerId) {
+      return;
+    }
+
+    const channel = this.chat.peer as MTChat.channel;
+    const isNews = isNewsAvailable() && isNewsChannel(channel);
+    const wasNews = this.newsControls.shown;
+    if(!wasNews) {
+      const plain = !this.joinBtn.classList.contains('hide') || !this.channelMuteBtn.classList.contains('hide');
+      if(!isNews || !plain || !channel.pFlags.broadcast) return;
+    }
+
+    const centre = [this.joinBtn, this.channelMuteBtn, ...this.newsControls.buttons];
+    const hadFocus = Modes.a11y && wasNews !== isNews && centre.includes(this.joinBtn.ownerDocument.activeElement as HTMLElement);
+
+    if(isNews) {
+      this.joinBtn.classList.add('hide');
+      this.channelMuteBtn.classList.add('hide');
+      this.newsControls.update(channel);
+    } else {
+      this.newsControls.update(undefined);
+      const left = !!channel?.pFlags?.left;
+      if(left) this.joinBtn.replaceChildren(i18n('Chat.Subscribe'));
+      this.joinBtn.classList.toggle('hide', !left);
+      this.channelMuteBtn.classList.toggle('hide', left);
+      if(!left) this.updateChannelMuteButton();
+    }
+
+    if(hadFocus) {
+      centre.find((button) => !button.classList.contains('hide'))?.focus();
+    }
   }
 
   public async getNeededFakeContainer(startParam = this.startParam) {
     if(this.chat.selection?.isSelecting) {
       return this.fakeSelectionWrapper;
     } else if(
-      // startParam !== undefined || // * startParam isn't always should force control container, so it's commented
-      // !(await this.chat.canSend()) || // ! WARNING, TEMPORARILY COMMENTED
       this.chat.type === ChatType.Pinned ||
       (this.chat.type === ChatType.Saved && this.chat.threadId !== this.chat.peerId) ||
       await this.chat.isStartButtonNeeded() ||
@@ -2607,22 +2622,6 @@ export default class ChatInput {
     }
   }
 
-  // public getActiveContainer() {
-  //   if(this.chat.selection.isSelecting) {
-  //     return this.chat
-  //   }
-  //   return this.startParam !== undefined ? this.botStartContainer : this.rowsWrapper;
-  // }
-
-  // public setActiveContainer() {
-  //   const container = this.activeContainer;
-  //   const newContainer = this.getActiveContainer();
-  //   if(newContainer === container) {
-  //     return;
-  //   }
-
-  // }
-
   private onEmoticonsToggle = (open: boolean) => {
     if(!this.btnToggleEmoticons) {
       return;
@@ -2637,33 +2636,91 @@ export default class ChatInput {
 
   private onEmoticonsOpen = () => {
     this.onEmoticonsToggle(true);
-    // * the panel is every chat's: this field's only when it opens over it
     if(this.emoticonsDropdown.chatInput === this && this.emoticonsDropdown.getElement().classList.contains('is-under')) {
       this.onEmoticonsUnder();
     }
   };
 
-  /**
-   * The emoji panel open under this field - opened there, or moved there by the window's size: the bot's keyboard, which
-   * stands there too, is out of it at once, or the field would stand on both meanwhile
-   */
   public onEmoticonsUnder() {
+    const room = this.chat.handOverChatInputRoom('emoticons');
+    this.emoticonsHandedRoom = room !== this.emoticonsUnderHeight;
+    this.emoticonsUnderHeight = room;
     this.replyKeyboard?.suspend(false);
   }
 
-  private onEmoticonsClose = () => {
-    this.onEmoticonsToggle(false);
-    // * a bot keyboard that came while the user had it open: once it is closed, which it is after the event
-    if(this.emoticonsDropdown.chatInput === this) queueMicrotask(() => this.replyKeyboard?.resume());
+  private emoticonsUnderHeight = 0;
+  private emoticonsSlide?: Animation;
+  private emoticonsClosing = false;
+  private emoticonsHandedRoom = false;
+
+  private updateEmoticonsUnder = () => {
+    if(this.emoticonsClosing) return;
+    const panel = this.emoticonsDropdown.getElement();
+    const under = panel.parentElement === this.chatInput && panel.classList.contains('is-under') && panel.offsetHeight > 0;
+    const style = under && getComputedStyle(panel);
+    const height = under ? panel.offsetHeight + parseFloat(style.marginTop) -
+      parseFloat(style.getPropertyValue('--emoticons-bottom-offset')) : 0;
+    this.chatInput.classList.toggle('has-emoticons-under', under);
+    const handed = this.emoticonsHandedRoom;
+    if(under) this.emoticonsHandedRoom = false;
+    if(this.emoticonsUnderHeight === height) {
+      return;
+    }
+
+    const previous = this.emoticonsUnderHeight;
+    this.emoticonsSlide?.cancel();
+    this.emoticonsSlide = undefined;
+    const motion = (!previous || !height || handed) && canSlideComposer(this.chatInput);
+    this.emoticonsUnderHeight = height;
+    this.chat.setChatInputKeyboardHeight(height, motion ? KEYBOARD_DURATION : undefined, 'emoticons');
+    if(motion) {
+      const animation = this.emoticonsSlide = slideComposer(this.chatInput, height - previous, 0);
+      animation.finished.then(() => {
+        if(this.emoticonsSlide !== animation) return;
+        this.emoticonsSlide = undefined;
+        animation.cancel();
+      }, noop);
+    }
   };
 
-  // * the emoji panel the user has open over or under this field: the panel is every chat's
+  private onEmoticonsClose = () => {
+    this.onEmoticonsToggle(false);
+    this.emoticonsHandedRoom = false;
+    // * the field goes down with the panel under it, which stays laid out meanwhile (`EmoticonsDropdown.getCloseDelay`)
+    // * and is cancelled once it is gone (`closed`)
+    if(this.emoticonsUnderHeight && canSlideComposer(this.chatInput)) {
+      const height = this.emoticonsUnderHeight;
+      this.emoticonsClosing = true;
+      this.emoticonsSlide?.cancel();
+      this.emoticonsUnderHeight = 0;
+      this.chat.setChatInputKeyboardHeight(0, KEYBOARD_DURATION, 'emoticons');
+      this.emoticonsSlide = slideComposer(this.chatInput, 0, height);
+    }
+    // The dropdown still counts as open during this event, so resume the reply keyboard in a microtask.
+    if(this.emoticonsDropdown.chatInput === this && !this.emoticonsClosing) queueMicrotask(() => this.replyKeyboard?.resume());
+  };
+
   public isEmoticonsOpen() {
     return !!this.emoticonsDropdown?.isActive() && this.emoticonsDropdown.chatInput === this;
   }
 
   public getReadyToSend(callback: () => void) {
     return this.chat.type === ChatType.Scheduled ? (this.scheduleSending(callback), true) : (callback(), false);
+  }
+
+  /**
+   * A bot command picked from a list (the commands helper, the bot's menu): it takes the field's place and goes as the
+   * field's send does - so not while the dictation's guard holds the send (`isSendHeldByDictation`), and the draft is
+   * not touched then: checked before the field is replaced, not by the send after it. `onSend`: once it went.
+   */
+  public sendBotCommand(text: string, ephemeralReceiverId?: UserId, onSend?: () => void) {
+    if(this.isSendHeldByDictation()) return false;
+    return this.getReadyToSend(() => {
+      if(this.isSendHeldByDictation()) return;
+      this.messageInputField.setValueSilently(text);
+      void this.sendMessage(true, ephemeralReceiverId);
+      onSend?.();
+    });
   }
 
   public canSendWhenOnline = async() => {
@@ -2682,7 +2739,6 @@ export default class ChatInput {
 
   public setScheduleTimestamp(timestamp: number, callback: () => void, repeatPeriod?: number) {
     const middleware = this.getMiddleware();
-    // * a time already gone is not "now": nothing is sent, the message waits for a time that is to come
     if(refuseScheduleTimeInPast(timestamp)) {
       return;
     }
@@ -2707,26 +2763,36 @@ export default class ChatInput {
     return this.chat.bubbles.getMiddleware(...args);
   }
 
-  public scheduleSending = async(
-    callback: () => void = this.sendMessage.bind(this, true),
+  public async scheduleSending(
+    callback?: () => void,
     initDate?: Date,
-    initRepeatPeriod?: number
-  ) => {
+    initRepeatPeriod?: number,
+    dictationTurn?: number
+  ) {
+    // * the field's own send waits for the dictation's guard as a press does: a schedule would stop the recognizer
+    // * before its last words came in
+    const sendsField = !callback;
+    if(sendsField && this.isSendHeldByDictation()) return;
+    callback ??= this.sendMessage.bind(this, true);
+
     if(this.ephemeralComposer) {
       toastNew({langPackKey: 'Ephemeral.CantSchedule'});
       return;
     }
 
+    this.stopDictationForHandOff(dictationTurn);
+    const turn = this.getDictationTurn();
+
     const middleware = this.getMiddleware();
     const canSendWhenOnline = await this.canSendWhenOnline();
-    if(!middleware()) {
+    if(!middleware() || this.isDictationNewerThan(turn)) {
       return;
     }
 
     showScheduleSendingPopup({
       initDate,
       onPick: (timestamp, repeatPeriod) => {
-        if(!middleware()) {
+        if(!middleware() || (sendsField && this.isDictationNewerThan(turn))) {
           return;
         }
 
@@ -2735,7 +2801,7 @@ export default class ChatInput {
       canSendWhenOnline,
       initRepeatPeriod
     });
-  };
+  }
 
   public async setUnreadCount() {
     if(!this.goDownUnreadBadge) {
@@ -2861,9 +2927,32 @@ export default class ChatInput {
     this.suppressDraftSyncForUnsupportedRichMessage = false;
   }
 
+  private captureFieldRefill() {
+    const editor = this.messageInputEditor;
+    if(!editor) {
+      const isCurrent = captureInputContent(this.messageInput);
+      return () => isCurrent(this.messageInputEditor);
+    }
+
+    const revision = getFieldDocumentRevision(editor);
+    return () => {
+      const current = this.messageInputEditor;
+      return !!current && getFieldDocumentRevision(current) === revision;
+    };
+  }
+
+  private getFieldOwner(): ChatTarget {
+    const owner = this.fieldOwner;
+    if(!owner || !isSameChatTarget(this.chat, owner)) return;
+    if(this.fieldRefill?.()) return;
+    return owner;
+  }
+
   public saveDraft() {
+    const owner = this.getFieldOwner();
     const isMonoforumParent = this.chat.isMonoforum && !this.chat.monoforumThreadId;
     if(
+      !owner ||
       !this.chat.peerId ||
       this.editMsgId ||
       this.suppressDraftSyncForUnsupportedRichMessage ||
@@ -2877,20 +2966,15 @@ export default class ChatInput {
     // Hydration and leaving a chat must not publish the received draft back to
     // the server. The UI representation may differ from the server's flags.
     if(this.appliedInputDraft && draftsAreEqual(draft, this.appliedInputDraft.value)) return;
-    // * until it is through, the field is ahead of the server
     this.appliedInputDraft = undefined;
     const revision = ++this.draftSaveRevision;
     const generation = this.inputValueGeneration;
     const middleware = this.getMiddleware();
     Promise.resolve(this.managers.appDraftsManager.syncDraft({
-      peerId: this.chat.peerId,
-      threadId: this.chat.threadId,
-      monoforumThreadId: this.chat.monoforumThreadId,
+      ...owner,
       localDraft: draft,
       inputRichMessage: richMessage?.input
     })).then((saved) => {
-      // * the field's last save is the server's draft now, and the field holds what the server has while it holds
-      // * what that save carried
       if(saved && middleware() && revision === this.draftSaveRevision && generation === this.inputValueGeneration) {
         this.appliedInputDraft = {value: draft};
       }
@@ -2903,8 +2987,6 @@ export default class ChatInput {
       const usernames = getPeerActiveUsernames(peer);
       if(usernames[0]) {
         str = '@' + usernames[0];
-        // * remember guest bots picked from the mention list so the composer treats the inserted
-        // * @guestbot as a plain guest-chat message right away, with no inline-preloader flicker
         if((peer as User.user).pFlags?.bot_guestchat) {
           this.knownGuestBots.add(usernames[0].toLowerCase());
         }
@@ -2929,17 +3011,12 @@ export default class ChatInput {
   }
 
   public destroy() {
-    // this.chat.log.error('Input destroying');
-
     this.richMessageInput?.destroy();
     this.autocompleteHelperController.destroy();
     this.placeholderParamsMiddlewareHelper.destroy();
     appNavigationController.removeItem(this.inputHelperNavigationItem);
     this.listenerSetter.removeAll();
     this.middlewareHelper.destroy();
-    // Tears down the round-video waveform/playback, releases the camera, drops
-    // any in-flight recording navigation item, and removes the body-mounted
-    // round-preview element.
     this.recordingController?.destroy();
     this.setCurrentHover();
 
@@ -2954,16 +3031,46 @@ export default class ChatInput {
     });
   }
 
+  /**
+   * The composer stops writing to the target it had (chat, topic, account, story or column changed, or cleanup): the
+   * dictation ends first, keeping its words, so the outgoing draft saves them final. `sameDraft`: the field is only out
+   * of sight - a dictation whose Stop was pressed for its own settings still writes its last words into the draft.
+   */
+  public onTargetLeaving(sameDraft?: boolean) {
+    ++this.targetGeneration;
+    this.sendMenu?.close();
+    if(!sameDraft || !this.dictation?.isFinishingForSettings) this.dictation?.cancel();
+    this.recordingController?.onTargetLeaving();
+  }
+
+  private onOverlaysChange() {
+    const covered = overlayCounter.hasDarkOverlays > (this.darkOverlays ?? 0);
+    this.darkOverlays = overlayCounter.hasDarkOverlays;
+    if(covered) this.onTargetLeaving();
+  }
+
+  private onTabChanging(tabId: APP_TABS) {
+    if(mediaSizes.isMobile && tabId !== APP_TABS.CHAT) this.onTargetLeaving(true);
+  }
+
+  private onPeerChanging(chat: Chat) {
+    if(this.chat !== chat) return;
+    this.onTargetLeaving();
+    if(this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion) {
+      this.saveDraft();
+    }
+  }
+
   public cleanup(helperToo = true) {
+    this.onTargetLeaving();
+    this.recordingController?.onChatTargetChange();
     this.setMessageInputExpanded(false);
-    // what is under way in the chat left goes on there, and holds up nothing in the next one
-    this.sendingMessage = undefined;
+    this.sendingMessage = this.savingEdit = undefined;
     this.ownSends = [];
 
     if(this.chat && !this.chat.peerId) {
       this.chatInput.classList.add('hide');
       this.goDownBtn.classList.add('hide');
-      // * with the field it stood under, and what closed it with it
       this.replyKeyboard?.toggle(false, false, false);
     }
 
@@ -2983,14 +3090,6 @@ export default class ChatInput {
     }
   }
 
-  /**
-   * Whether a draft from elsewhere (the server's, another session's or tab's) may take the field: only while the field
-   * holds what the server has (`appliedInputDraft`) - nothing of its own unsaved or on its way there - and no save of
-   * its own has gone out since the draft came (`saveRevision`, taken then), as tdesktop takes a cloud draft only
-   * over a local one no newer. Kept, the field's older text would be saved over the newer draft on the way out. A
-   * message being edited is no draft at all, and messages picked to forward or a post being suggested (its price and
-   * schedule) are no part of one: the draft's text coming would take them along
-   */
   private canTakeDraftFromElsewhere(saveRevision: number, currentDraft = this.getCurrentInputAsDraft()) {
     const applied = this.appliedInputDraft;
     return saveRevision === this.draftSaveRevision &&
@@ -3000,19 +3099,27 @@ export default class ChatInput {
 
   public async setDraft(draft?: MyDraftMessage, fromUpdate = true, force = false) {
     if(PEER_EXCEPTIONS.has(this.chat.type)) return false;
+    // * the field takes a chat's draft once the chat's opening has given it the field (`clearInput`): till then it holds
+    // * the last chat's, and a draft put into it - one from elsewhere, a layout's restore - would be saved for neither.
+    // * The opening takes the drafts' latest
+    if(this.fieldOwner && !isSameChatTarget(this.fieldOwner, this.chat)) return false;
 
     const middleware = this.getMiddleware();
     const generation = this.inputValueGeneration;
     const saveRevision = this.draftSaveRevision;
+    // * the chat the draft is for: its ids change before its parts are let go (`Chat.setPeer`), and the next chat's
+    // * draft read into the field then would be the last chat's to save
+    const target = getChatTarget(this.chat);
     // * a draft from elsewhere is measured against the field as it comes: a save of the field's own ending while it
     // * waits says nothing of a draft that came before it ended
     const inStepOnArrival = fromUpdate && this.canTakeDraftFromElsewhere(saveRevision);
     // the field settles on the schema rich posting calls for first: an editor replaced while the
     // draft is fetched would drop it as stale, and an untouched rich draft would be converted
     await this.richMessageInput?.richReady;
-    if(!middleware() || generation !== this.inputValueGeneration) return false;
+    if(!middleware() || generation !== this.inputValueGeneration || !isSameChatTarget(this.chat, target)) return false;
     const contentIsCurrent = captureInputContent(this.messageInput, this.messageInputEditor);
-    const isCurrent = () => middleware() && generation === this.inputValueGeneration && contentIsCurrent(this.messageInputEditor);
+    const isCurrent = () => middleware() && generation === this.inputValueGeneration && contentIsCurrent(this.messageInputEditor) &&
+      isSameChatTarget(this.chat, target);
 
     if(!draft) {
       const isMonoforumParent = this.chat.isMonoforum && !this.chat.monoforumThreadId;
@@ -3025,10 +3132,7 @@ export default class ChatInput {
 
       if(!draft) {
         this.suppressDraftSyncForUnsupportedRichMessage = false;
-        if(force) { // this situation can only happen when sending message with clearDraft
-          /* const height = this.chatInput.getBoundingClientRect().height;
-          const willChangeHeight = 78 - height;
-          this.willChangeHeight = willChangeHeight; */
+        if(force) {
           if(this.chat.container.classList.contains('is-helper-active')) {
             this.t();
           }
@@ -3040,15 +3144,12 @@ export default class ChatInput {
             });
           });
         } else if(!fromUpdate) {
-          // * restored with nothing there: the field holds what the server has while it holds nothing
           if(!this.getCurrentInputAsDraft()) this.appliedInputDraft = {value: undefined};
         } else {
           // A composer that holds no draft has nothing to clear, and
           // resetting the field would drop its undo history.
           const currentDraft = this.getCurrentInputAsDraft();
           if(currentDraft && inStepOnArrival && this.canTakeDraftFromElsewhere(saveRevision, currentDraft)) {
-            // This is an authoritative clear, not a local edit or a request to
-            // restore the draft again while another remote update is arriving.
             this.clearInput(false, false);
             this.clearHelper();
             this.onMessageInput(undefined, true);
@@ -3063,8 +3164,6 @@ export default class ChatInput {
     const currentDraft = this.getCurrentInputAsDraft();
     const receivedDraftIsUnchanged = this.appliedInputDraft &&
       draftsAreEqual(currentDraft, this.appliedInputDraft.value);
-    // * a restore leaves what the user wrote meanwhile; a draft from elsewhere takes the field only while it is in step
-    // * with the server, which a save of the field's own coming back never finds: the field is ahead of it till it is through
     if(!force && (fromUpdate ?
       !(inStepOnArrival && this.canTakeDraftFromElsewhere(saveRevision, currentDraft)) :
       !isInputEmpty(this.messageInput) && !receivedDraftIsUnchanged
@@ -3077,14 +3176,11 @@ export default class ChatInput {
       return false;
     }
 
-    // * a draft the field does not show leaves it holding nothing of its own: in step for the next one from
-    // * elsewhere, while the one not shown stays the server's (`suppressDraftSyncForUnsupportedRichMessage`)
+    // An unsupported draft stays on the server until a local edit, but the empty field must still accept the next remote update.
     const keepInStep = () => {
       if(!force) this.appliedInputDraft = {value: this.getCurrentInputAsDraft()};
     };
 
-    // as Android has it: where rich text may not be written, a rich draft is not shown, and it stays
-    // on the server until something of the field's own replaces it
     if(draft.rich_message && this.richMessageInput && !this.richMessageInput.canWriteRich) {
       this.suppressDraftSyncForUnsupportedRichMessage = true;
       keepInStep();
@@ -3127,8 +3223,6 @@ export default class ChatInput {
       return inputSet;
     }
 
-    // the field holds the received draft now: a save the resets before it asked for (`clearHelper`) has nothing
-    // of the user's to keep
     this.saveDraftDebounced.clearTimeout();
 
     // its reply is set once its message is read, after the text: what counts as applied takes the reply in then,
@@ -3159,16 +3253,18 @@ export default class ChatInput {
   private createSendAs() {
     this.sendAsPeerId = undefined;
 
-    // * only a channel or a supergroup can be written to as someone else (ChatSendAs.updateManual)
     if(
       this.chat?.isChannel &&
       !this.chat.isMonoforum &&
       (this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion)
     ) {
       let firstChange = true;
-      this.sendAs = new ChatSendAs({
+      // The old Send As control stays mounted through the peer change and can still receive events for the outgoing chat.
+      const isCurrent = () => this.sendAs === sendAs;
+      const sendAs = this.sendAs = new ChatSendAs({
         managers: this.managers,
         onReady: (container, skipAnimation) => {
+          if(!isCurrent()) return;
           let useRafs = 0;
           if(!container.parentElement) {
             this.newMessageWrapper.prepend(container);
@@ -3178,9 +3274,9 @@ export default class ChatInput {
           this.updateOffset('as', true, skipAnimation, useRafs);
         },
         onChange: (sendAsPeerId) => {
+          if(!isCurrent()) return;
           this.sendAsPeerId = sendAsPeerId;
 
-          // do not change placeholder earlier than finishPeerChange does
           if(firstChange) {
             firstChange = false;
             return;
@@ -3198,10 +3294,14 @@ export default class ChatInput {
     return this.sendAs;
   }
 
+  private destroyReplacedSendAs() {
+    this.replacedSendAs?.splice(0).forEach((sendAs) => sendAs.destroy());
+  }
+
   public async finishPeerChange(options: Parameters<Chat['finishPeerChange']>[0]) {
     const {peerId, startParam, middleware} = options;
 
-    this.peerChanging = true;
+    const profileUnchanged = this.layingOut();
     this.welcomeLimitReached = undefined;
 
     const {
@@ -3215,7 +3315,9 @@ export default class ChatInput {
       attachMenu
     } = this;
 
-    const previousSendAs = this.sendAs;
+    // * kept by the composer, not by this layout: one never put up (the chat was left before its first screen) does not
+    // * run what it returns, and the control it replaced would stay in the composer for good
+    if(this.sendAs) (this.replacedSendAs ??= []).push(this.sendAs);
     const sendAs = this.createSendAs();
     const filteredAttachMenuButtons = this.filterAttachMenuButtons();
 
@@ -3261,7 +3363,6 @@ export default class ChatInput {
       this.managers.appMessagesManager.isAnonymousSending(peerId)
     ]);
 
-    // * the placeholder needs the same flags: not asked for again, one after another
     const placeholderParams = this.messageInput ? await this.getPlaceholderParams(canSendPlain, {
       isBroadcast,
       isBroadcastGroup,
@@ -3269,8 +3370,12 @@ export default class ChatInput {
     }) : undefined;
 
     return () => {
+      if(!middleware()) {
+        this.destroyReplacedSendAs();
+        return;
+      }
+
       const {isMonoforum, canManageDirectMessages, monoforumThreadId} = this.chat;
-      // console.warn('[input] finishpeerchange start');
 
       chatInput.classList.toggle('hide', this.chat.noInput);
 
@@ -3285,8 +3390,7 @@ export default class ChatInput {
 
       if(this.chat?.type === ChatType.Pinned) {
         chatInput.classList.toggle('can-pin', canPinMessage);
-      }/*  else if(this.chat.type === 'chat') {
-      } */
+      }
 
       if(forwardElements) {
         this.forwardWasDroppingAuthor = false;
@@ -3321,13 +3425,14 @@ export default class ChatInput {
         }
       }
 
-      previousSendAs?.destroy();
+      this.destroyReplacedSendAs();
       setSendAsCallback?.();
       replyKeyboard?.setPeer(peerId);
       sendMenu?.setPeerParams({peerId, isPaid: !!this.chat.starsAmount});
       this.stopAiSendStyle?.();
       this.aiStyledContent = undefined;
       this.setAiSendStyleKey(this.getChatAiSendStyleKey());
+      this.updateAgentComposer();
 
       let haveSomethingInControl = false;
       if(this.chat && this.frozenBtn) {
@@ -3340,10 +3445,6 @@ export default class ChatInput {
         const type = this.getJoinButtonType();
         const channel = this.chat.peer as MTChat.channel;
 
-        // A broadcast channel OR gigagroup the user can't post in: not subscribed
-        // -> Subscribe/Join (primary filled), subscribed -> Mute (transparent).
-        // Regular megagroups keep using getJoinButtonType(). The Replies chat
-        // always gets Mute.
         const cantPost = (isBroadcast || isBroadcastGroup) && !canSend &&
           this.chat.type === ChatType.Chat && !peerId.isUser() && !this.chat.isMonoforum;
         const showJoin = !!type || (cantPost && !!channel?.pFlags?.left);
@@ -3351,27 +3452,23 @@ export default class ChatInput {
         const good = !haveSomethingInControl && (showJoin || showMute);
         haveSomethingInControl ||= good;
 
-        this.joinBtn.classList.toggle('hide', !(good && showJoin));
+        const newsChannel = good && cantPost && isNewsAvailable() && isNewsChannel(channel) ? channel : undefined;
+        this.newsControlsPeerId = peerId;
+        this.newsControls?.update(newsChannel, peerMuted);
+
+        this.joinBtn.classList.toggle('hide', !(good && showJoin) || !!newsChannel);
         if(good && showJoin) {
-          // "Subscribe" for a broadcast channel; "Join" for a group you must
-          // join before you can post (regular group OR gigagroup).
           const joinKey: LangPackKey = type === 'request' ?
             'ChannelJoinRequest' :
             isBroadcast ? 'Chat.Subscribe' : 'ChannelJoin';
           this.joinBtn.replaceChildren(i18n(joinKey));
         }
 
-        this.channelMuteBtn.classList.toggle('hide', !(good && showMute));
+        this.channelMuteBtn.classList.toggle('hide', !(good && showMute) || !!newsChannel);
         if(good && showMute) {
-          // Synchronous initial label (no flash); live toggles are handled by
-          // the dialog_notify_settings listener -> updateChannelMuteButton().
           this.channelMuteBtn.replaceChildren(i18n(peerMuted ? 'ChatList.Context.Unmute' : 'ChatList.Context.Mute'));
         }
 
-        // Channel "can't write" plate: write-in-direct (only when the channel
-        // has a linked direct-messages chat) on the left, gift on the right.
-        // Both are channel-only — a gigagroup or megagroup join just shows the
-        // centre button.
         const hasDirect = !!(good && channel?.linked_monoforum_id);
         const hasGift = good && isBroadcast;
         this.directControlBtn.classList.toggle('hide', !hasDirect);
@@ -3380,7 +3477,6 @@ export default class ChatInput {
       }
 
       if(this.chat && this.welcomeLimitPlate) {
-        // the plate's only occupant in this section, shown once the limit turns out to be reached
         const good = !haveSomethingInControl && this.isWelcomeComposer;
         haveSomethingInControl ||= good;
         this.welcomeLimitPlate.classList.toggle('hide', !good);
@@ -3439,11 +3535,6 @@ export default class ChatInput {
       }
 
       if(this.btnSendGift) {
-        // Default to hidden so the previous chat's state never leaks.
-        // Cached acked.result → callbackify fires synchronously inside
-        // this render closure (same tick as the hide above → no visible
-        // flicker, button settles into the correct state immediately).
-        // Cold first-load → async toggle once both fetches resolve.
         this.btnSendGift.classList.add('hide');
         if(this.giftButtonBasePeerEligible(peerId) && !isBot) {
           callbackify(ackedPeerFull.result, (peerFull) => {
@@ -3460,7 +3551,6 @@ export default class ChatInput {
 
       this.botStartBtn.classList.toggle('hide', haveSomethingInControl);
 
-      // * the saved draft, back in the field
       let draftRestored: Promise<unknown>;
       if(this.messageInput) {
         draftRestored = this.updateMessageInput(
@@ -3484,33 +3574,27 @@ export default class ChatInput {
         }
       }
 
-      // * testing
-      // this.startParam = this.appPeersManager.isBot(peerId) ? '123' : undefined;
-
       this.startParam = startParam;
+      this.recordingController?.refreshVoiceForbidden();
 
       const applyLayout = () => {
         this.messageInputField?.measureHeight(undefined, true);
         this._center(neededFakeContainer, false);
-        // * the chat opens with its bot's keyboard, as on iOS and Android: at once, as the rest of it - once a draft
-        // * it has is in the field, over which it does not
         if(replyKeyboard) Promise.resolve(draftRestored).then(() => middleware() && replyKeyboard.autoShow(false), noop);
       };
       if(options.deferInputLayout) options.deferInputLayout(applyLayout);
       else applyLayout();
 
-      this.setStarsAmount(this.chat?.starsAmount); // should reset when undefined
+      this.setStarsAmount(this.chat?.starsAmount);
 
       this.inputState.set({
         isMonoforumAllChats: isMonoforum && canManageDirectMessages && !monoforumThreadId,
         isReplying: !!this.helperType
       });
 
-      this.peerChanging = false;
+      this.laidOut(peerId, profileUnchanged);
       this.refreshStreamStoppable();
-      // after the chat is shown, never on its way: the count comes with the list
       if(this.isWelcomeComposer) void this.updateWelcomeMessagesLimit(true);
-      // console.warn('[input] finishpeerchange ends');
     };
   }
 
@@ -3519,7 +3603,7 @@ export default class ChatInput {
     forwards: boolean,
     skipAnimation?: boolean,
     useRafs?: number,
-    applySameType?: boolean // ! WARNING
+    applySameType?: boolean
   ) {
     const prevOffset = this.hasOffset;
     const newOffset: ChatInput['hasOffset'] = {type, forwards};
@@ -3588,19 +3672,47 @@ export default class ChatInput {
     this.btnSendGift.classList.toggle('hide', isBot || !this.shouldShowGiftButton(userFull, globalPrivacy));
   }
 
+  private layingOut() {
+    this.peerChanging = true;
+    return this.profileLayouts.get();
+  }
+
+  private laidOut(peerId: PeerId, profileUnchanged: Middleware) {
+    this.peerChanging = false;
+    this.laidOutPeerId = peerId;
+    if(!profileUnchanged() && this.profileChangedPeerId === peerId) {
+      void this.refreshBotCommands(peerId);
+    }
+  }
+
+  private async refreshBotCommands(peerId: PeerId) {
+    const isOpening = () => this.peerChanging || this.laidOutPeerId !== peerId;
+    if(!this.chat.isBot || !this.botCommandsToggle || isOpening()) {
+      return;
+    }
+
+    const userFull = await this.managers.appProfileManager.getCachedFullUser(peerId.toUserId());
+    if(userFull && this.chat?.peerId === peerId && !isOpening()) {
+      this.updateBotCommands(userFull);
+    }
+  }
+
   private updateBotCommands(userFull: UserFull.userFull, skipAnimation?: boolean) {
     const botInfo = userFull.bot_info;
     const menuButton = botInfo?.menu_button;
-    this.hasBotCommands = !!botInfo?.commands?.length;
-    this.botMenuButton = menuButton?._ === 'botMenuButton' ? menuButton : undefined;
-    if(this.botMenuButton && this.botCommandsIcon.classList.contains('state-back')) {
+    const hasBotCommands = !!botInfo?.commands?.length;
+    const botMenuButton = menuButton?._ === 'botMenuButton' ? menuButton : undefined;
+    this.botCommandsToggle.setAttribute('aria-label', botMenuButton?.text || I18n.format('Chat.BotCommands', true));
+    if(hasBotCommands === this.hasBotCommands && deepEqual(botMenuButton, this.botMenuButton)) {
+      return;
+    }
+
+    this.hasBotCommands = hasBotCommands;
+    this.botMenuButton = botMenuButton;
+    if((this.botMenuButton || !this.hasBotCommands) && this.botCommandsIcon.classList.contains('state-back')) {
       this.botCommands.toggle(true);
     }
     replaceContent(this.botCommandsView, this.botMenuButton ? wrapEmojiText(this.botMenuButton.text) : '');
-    this.botCommandsToggle.setAttribute(
-      'aria-label',
-      this.botMenuButton?.text || I18n.format('Chat.BotCommands', true)
-    );
     if(this.botMenuButton) {
       this.botCommandsToggle.removeAttribute('aria-haspopup');
       this.botCommandsToggle.removeAttribute('aria-controls');
@@ -3626,6 +3738,7 @@ export default class ChatInput {
 
     const isInputEmpty = this.isInputEmpty();
     const show = isNeeded && (isInputEmpty || !!botMenuButton);
+    if(Modes.a11y && !show && botCommandsToggle.contains(botCommandsToggle.ownerDocument.activeElement)) this.focusMessageInput();
     if(Modes.a11y) botCommandsToggle.tabIndex = show ? 0 : -1;
     botCommandsToggle.setAttribute('aria-hidden', '' + !show);
     if(!isNeeded) {
@@ -3645,7 +3758,6 @@ export default class ChatInput {
       const width = Math.ceil(getTextWidth(botMenuButton.text, FontFull));
       this.newMessageWrapper.style.setProperty('--commands-size', `calc(min(${width}px, 50vw - 60px) + ${24 + 20 + 6}px)`);
     } else {
-      // this.newMessageWrapper.style.setProperty('--commands-size', `38px`);
       this.newMessageWrapper.style.removeProperty('--commands-size');
     }
 
@@ -3665,9 +3777,6 @@ export default class ChatInput {
     canSend ??= await this.chat.canSend('send_plain');
     const {peerId, threadId, isForum, type} = this.chat;
     let key: LangPackKey, args: FormatterArguments, inputStarsCountEl: HTMLElement;
-    // * where the field only asks for a message, a bot's keyboard may ask in its words (`updateKeyboardPlaceholder`) - not
-    // * over what it cannot take, what it is for instead (a template, a thread to choose) or what a message costs, which
-    // * is said before it is sent (Android)
     let yieldsToKeyboard = false;
     if(!canSend) {
       key = 'Channel.Persmission.MessageBlock';
@@ -3697,16 +3806,15 @@ export default class ChatInput {
       key = 'SendAnonymously';
       yieldsToKeyboard = true;
     } else if(type === ChatType.Stories && !this.chat.starsAmount) {
-      // * a reply that costs Stars shows its price below instead, over the stealth mode countdown too:
-      // * as Android has it, what a message costs is said before it is sent
       const stealthModeActiveUntilDate = this.chat.stealthMode?.active_until_date || 0;
-      if(stealthModeActiveUntilDate > tsNow(true)) {
-        const {element, dispose} = slowModeTimer(() => stealthModeActiveUntilDate - tsNow(true));
+      // * the date is the server's: what is left of it is told by the server's clock, as it is at each tick
+      const getStealthModeLeft = () => stealthModeActiveUntilDate - getServerTime();
+      if(getStealthModeLeft() > 0) {
+        const {element, dispose} = slowModeTimer(getStealthModeLeft);
         key = 'Stories.StealthMode.Placeholder';
         args = [element];
         this.placeholderParamsMiddlewareHelper.get().onClean(dispose);
       } else {
-        // * a group's story is answered in the group, for everyone there to read
         key = peerId.isUser() ? 'Story.ReplyPlaceholder' : 'Story.CommentPlaceholder';
       }
     } else if(isForum && type === ChatType.Chat && !threadId) {
@@ -3718,6 +3826,10 @@ export default class ChatInput {
         key = 'Message';
       }
 
+      yieldsToKeyboard = true;
+    } else if(this.chat.isAgent && !this.chat.starsAmount) {
+      key = 'AgentChat.Placeholder';
+      args = [await wrapPeerTitle({peerId, onlyFirstName: true})];
       yieldsToKeyboard = true;
     } else if(this.chat.starsAmount) {
       key = 'PaidMessages.MessageForStars';
@@ -3740,8 +3852,6 @@ export default class ChatInput {
     inputStarsCountEl?: HTMLElement,
     yieldsToKeyboard?: boolean
   }) {
-    // console.warn('[input] update placeholder');
-    // const i = I18n.weakMap.get(this.messageInput) as I18n.IntlElement;
     const i = I18n.weakMap.get(this.messageInputField.placeholder) as I18n.IntlElement;
     if(!i) {
       return;
@@ -3755,11 +3865,6 @@ export default class ChatInput {
     return {oldKey, oldArgs};
   }
 
-  /**
-   * The field's placeholder: its own words, or a bot's keyboard's while they apply (`ReplyKeyboard.getPlaceholder`),
-   * as desktop and Android have them - not while a message is edited, nor where the field says more than that it asks
-   * for a message (`yieldsToKeyboard`). The field's own wait under the bot's as the placeholder's, put back once they go
-   */
   public updateKeyboardPlaceholder() {
     const element = this.messageInputField?.placeholder;
     const i = element && I18n.weakMap.get(element) as I18n.IntlElement;
@@ -3769,24 +3874,29 @@ export default class ChatInput {
     }
 
     const {key, args = [], inputStarsCountEl, yieldsToKeyboard} = params;
-    const text = yieldsToKeyboard && !this.editMsgId ?
+    const dictation = this.dictationPlaceholder;
+    const text = !dictation && yieldsToKeyboard && !this.editMsgId ?
       this.replyKeyboard?.getPlaceholder(this.replyToMsgId, this.replyToPeerId) :
       undefined;
-    if(text) {
+    if(dictation) {
+      i.key = key;
+      i.args = args;
+      if(dictation.parentElement !== element) element.replaceChildren(dictation);
+    } else if(text) {
       i.key = key;
       i.args = args;
       const span = this.keyboardPlaceholderElement ??= document.createElement('span');
-      // * the bot's words, in their own direction
       span.dir = 'auto';
       if(text !== this.keyboardPlaceholder) span.replaceChildren(wrapEmojiText(text));
       if(span.parentElement !== element) element.replaceChildren(span);
-    } else if(this.keyboardPlaceholder) {
+    } else if(this.keyboardPlaceholder || this.dictationPlaceholderShown) {
       i.update({key, args});
     } else if(!i.compareAndUpdateBool({key, args})) {
       return;
     }
 
     this.keyboardPlaceholder = text;
+    this.dictationPlaceholderShown = !!dictation;
     this.inputState.set({inputStarsCountEl});
   }
 
@@ -3807,6 +3917,9 @@ export default class ChatInput {
     } else if(this.messageInput) {
       this.messageInput.contentEditable = `${editable}`;
     }
+
+    // * no dictation into a field that takes no plain text (an AI rewrite's lock aside, which `canSendPlain` sees past)
+    this.dictation?.setAllowed(this.canSendPlain(editable));
   }
 
   public updateMessageInput(
@@ -3823,7 +3936,7 @@ export default class ChatInput {
     if(isHidden !== willBeHidden) {
       chatInput.classList.add('no-transition');
       chatInput.classList.toggle('is-hidden', !canSend);
-      void chatInput.offsetLeft; // reflow
+      void chatInput.offsetLeft;
       chatInput.classList.remove('no-transition');
     }
 
@@ -3866,10 +3979,61 @@ export default class ChatInput {
     return draftRestored;
   }
 
+  private updateAgentComposer() {
+    const isAgent = !!this.chat?.isAgent && !this.excludeParts.attachMenu && !!this.attachMenu;
+    const wasAgent = !!this.isAgentComposer;
+    this.isAgentComposer = isAgent;
+    this.chatInput?.classList.toggle('is-agent-composer', isAgent);
+    const withChip = isAgent && AGENT_API_AVAILABLE;
+    this.chatInput?.classList.toggle('has-agent-chip', withChip);
+    if(!withChip) {
+      this.agentModelChip?.remove();
+      if(isAgent !== wasAgent) {
+        this.notifyChatInputHeight();
+      }
+
+      return;
+    }
+
+    this.agentPeerId[1](this.chat.peerId);
+    if(!this.agentModelChip) {
+      const middleware = this.chat.destroyMiddlewareHelper.get();
+      createRoot((dispose) => {
+        middleware.onDestroy(dispose);
+        this.agentModelChip = unwrapSolidElement(AgentModelChip({peerId: this.agentPeerId[0], account: getManagersSession(this.managers).accountNumber})) as HTMLElement;
+      });
+
+      attachAgentModelMenu({
+        chip: this.agentModelChip,
+        peerId: this.agentPeerId[0],
+        account: getManagersSession(this.managers).accountNumber,
+        middleware,
+        onConnect: () => this.openAgentConnect()
+      });
+    }
+
+    if(this.agentModelChip.previousElementSibling !== this.attachMenu) {
+      this.attachMenu.after(this.agentModelChip);
+    }
+
+    this.notifyChatInputHeight();
+  }
+
+  private openAgentConnect() {
+    const peerId = this.chat.peerId;
+    const session = getManagersSession(this.managers);
+    const middleware = this.getMiddleware();
+    import('@components/popups/agentConnect').then(({default: showAgentConnectPopup}) => {
+      if(!middleware() || isSessionLeaving(session)) return;
+      showAgentConnectPopup({peerId, account: session.accountNumber});
+    });
+  }
+
   private notifyChatInputHeight() {
     const baseHeight = CHAT_INPUT_BASE_HEIGHT;
     const helperPx = this.helperVisible ? 48 : 0;
-    const collapsedHeight = Math.max(baseHeight, this.messageInputNaturalHeight + 8) + helperPx;
+    const agentToolbarPx = this.isAgentComposer ? AGENT_COMPOSER_TOOLBAR_HEIGHT : 0;
+    const collapsedHeight = Math.max(baseHeight, this.messageInputNaturalHeight + 8) + helperPx + agentToolbarPx;
     this.chatInput?.style.setProperty('--message-input-collapsed-height', `${collapsedHeight}px`);
     this.chat.updateChatInputHeight(collapsedHeight - baseHeight);
   }
@@ -3894,7 +4058,6 @@ export default class ChatInput {
           this.emoticonsDropdown.toggle(false);
           blurActiveElement();
           cancelEvent(e);
-          // this.messageInput.focus();
           return;
         }
 
@@ -3902,12 +4065,11 @@ export default class ChatInput {
           // * the blur it makes on the way is not the device's keyboard going (`focusout` below): the tap brings it
           this.blurringByTap = true;
           try {
-            this.appImManager.selectTab(APP_TABS.CHAT); // * set chat tab for album orientation
+            this.appImManager.selectTab(APP_TABS.CHAT);
           } finally {
             this.blurringByTap = false;
           }
         }
-        // this.saveScroll();
       }, {listenerSetter: this.listenerSetter});
 
       // * the device's keyboard put away with the field still focused (Android's back, which blurs nothing - the window
@@ -3915,7 +4077,6 @@ export default class ChatInput {
       // * below). Told from a zoom and a turn of the screen by the same scale and window
       const viewport = window.visualViewport;
       if(viewport) {
-        // * grown from its lowest since, over as many resizes as the keyboard takes to go
         let lowest = viewport.height, {scale} = viewport, windowHeight = window.innerHeight;
         this.listenerSetter.add(viewport)('resize', () => {
           if(viewport.scale !== scale || window.innerHeight !== windowHeight) {
@@ -3932,35 +4093,8 @@ export default class ChatInput {
           }
         });
       }
-
-      /* this.listenerSetter.add(window)('resize', () => {
-        this.restoreScroll();
-      }); */
-
-      /* if(isSafari) {
-        this.listenerSetter.add(this.messageInput)('mousedown', () => {
-          window.requestAnimationFrame(() => {
-            window.requestAnimationFrame(() => {
-              emoticonsDropdown.toggle(false);
-            });
-          });
-        });
-      } */
     }
 
-    /* this.listenerSetter.add(this.messageInput)('beforeinput', (e: Event) => {
-      // * validate due to manual formatting through browser's context menu
-      const inputType = (e as InputEvent).inputType;
-      //console.log('message beforeinput event', e);
-
-      if(inputType.indexOf('format') === 0) {
-        //console.log('message beforeinput format', e, inputType, this.messageInput.innerHTML);
-        const markdownType = inputType.split('format')[1].toLowerCase() as MarkdownType;
-        if(this.applyMarkdown(markdownType)) {
-          cancelEvent(e); // * cancel legacy markdown event
-        }
-      }
-    }); */
     this.listenerSetter.add(this.messageInput)('keyup', (e) => {
       // * a content-changing key already fired an `input` event before this `keyup`, and the
       // * input handler re-parsed + ran checkAutocomplete with the parsed value — re-doing it
@@ -3974,8 +4108,6 @@ export default class ChatInput {
     });
 
     this.listenerSetter.add(this.messageInput)('focusin', () => {
-      // this.updateSendBtn();
-
       if((this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion) &&
         this.chat.bubbles.scrollable.loadedAll.bottom) {
         this.managers.appMessagesManager.readAllHistory(this.chat.peerId, this.chat.threadId);
@@ -3985,18 +4117,19 @@ export default class ChatInput {
     });
 
     this.listenerSetter.add(this.messageInput)('focusout', () => {
-      // this.updateSendBtn();
-
       this.onFocusChange?.(false);
-      // * the device's keyboard gone, the bot's comes back in its place if it would open by itself - a persistent
-      // * one always does (iOS, Android)
       if(IS_TOUCH_SUPPORTED && !this.blurringByTap) this.replyKeyboard?.autoShow();
     });
   }
 
-  public canSendPlain() {
+  private canStartDictation() {
+    return !this.stopAiSendStyle && !this.sendingMessage && !this.savingEdit && !this.dictationHandOffHolds &&
+      this.canSendPlain();
+  }
+
+  public canSendPlain(editable?: boolean) {
     // * the AI editor's request locks the field for a while, which the chat's rights have nothing to do with
-    const editable = this.stopAiSendStyle ? this.editableBeforeAiSendStyle : this.messageInput.isContentEditable;
+    editable = this.stopAiSendStyle ? this.editableBeforeAiSendStyle : editable ?? this.messageInput.isContentEditable;
     return editable && !this.chatInput.classList.contains('is-hidden');
   }
 
@@ -4004,7 +4137,6 @@ export default class ChatInput {
     return !this.confirmSending || await this.confirmSending();
   }
 
-  // * for a send that goes at once: it waits only for what there is to ask
   public whenSendingConfirmed(send: () => void) {
     if(!this.confirmSending) {
       send();
@@ -4070,6 +4202,17 @@ export default class ChatInput {
     return true;
   }
 
+  private giftPremium() {
+    this.stopDictationForHandOff();
+    this.chat.appImManager.giftPremium(this.chat.peerId);
+  }
+
+  private sendMoney() {
+    this.stopDictationForHandOff();
+    const userId = this.chat.peerId.toUserId();
+    import('@components/wallet').then(({default: showWalletPopup}) => showWalletPopup({send: {userId}, fromChat: true}));
+  }
+
   /**
    * The attach menu's Poll, and a bot keyboard asking for one (layer 229's `buttonTypeRequestPoll`),
    * whose `quiz` fixes which kind of poll it will be.
@@ -4078,6 +4221,8 @@ export default class ChatInput {
     if(this.ephemeralComposer) {
       return;
     }
+
+    this.stopDictationForHandOff();
 
     const pollsAction: ChatRights = 'send_polls';
 
@@ -4224,25 +4369,10 @@ export default class ChatInput {
   }
 
   public onMessageInput = (e?: Event, suppressDraftSync = false) => {
-    // * validate due to manual formatting through browser's context menu
-    /* const inputType = (e as InputEvent).inputType;
-    console.log('message input event', e);
-    if(inputType === 'formatBold') {
-      console.log('message input format', this.messageInput.innerHTML);
-      cancelEvent(e);
-    }
-
-    if(!isSelectionSingle()) {
-      alert('not single');
-    } */
-
     if(!e) this.richMessageInput?.sync();
 
-    // console.log('messageInput input', this.messageInput.innerText);
-    // const value = this.messageInput.innerText;
     const {value: richValue, entities: markdownEntities1, caretPos} = getRichValueWithCaret(this.messageInputField.input);
 
-    // const entities = parseEntities(value);
     const [value, markdownEntities] = parseMarkdown(richValue, markdownEntities1, true);
     const entities = mergeEntities(markdownEntities, parseEntities(value));
     this.updateEphemeralComposer(richValue);
@@ -4320,7 +4450,7 @@ export default class ChatInput {
       this.getWebPagePromise = undefined;
       this.willSendWebPage = null;
       this.noWebPage = true;
-      // Do not replace an edit/reply helper while suppressing its nested preview.
+      // Suppressing a nested link preview must leave its edit or reply helper in place.
       if(hadWebPage && !this.helperType) this.clearHelper();
       return;
     }
@@ -4467,10 +4597,6 @@ export default class ChatInput {
     return true;
   };
 
-  // * finds a regular emoji ending exactly at the caret. for a lone whole-input emoji this fires
-  // * alongside the stickers helper (registered as siblings) so both panels can be visible.
-  // * skips when the same range is also covered by a custom-emoji entity — that means the user
-  // * has already picked a custom variant and re-suggesting would be redundant
   private getCustomEmojiSuggestionEmoticon(value: string, entities: MessageEntity[]) {
     const emojiEntity = entities.find((entity) =>
       entity._ === 'messageEntityEmoji' &&
@@ -4491,8 +4617,6 @@ export default class ChatInput {
   }
 
   private async checkAutocomplete(value?: string, caretPos?: number, entities?: MessageEntity[]) {
-    // return;
-
     const hadValue = value !== undefined;
     if(!hadValue) {
       const r = getRichValueWithCaret(this.messageInputField.input, true, true);
@@ -4520,8 +4644,6 @@ export default class ChatInput {
 
     const foundHelpers = new Set<AutocompleteHelper>();
 
-    // * suggest custom emoji for a regular emoji typed right before the caret. this can coexist
-    // * with the stickers helper when the input is a lone whole-input emoji (they're siblings)
     const customEmojiEmoticon = this.chat.appSettings.emoji.suggest && this.getCustomEmojiSuggestionEmoticon(value, entities);
     if(customEmojiEmoticon) {
       foundHelpers.add(this.emojiHelper);
@@ -4545,7 +4667,7 @@ export default class ChatInput {
       ) {
         foundHelpers.add(this.stickersHelper);
         this.stickersHelper.checkEmoticon(value);
-      } else if(!foundHelpers.size && firstChar === '@') { // mentions
+      } else if(!foundHelpers.size && firstChar === '@') {
         const topMsgId = this.chat.threadId ? getServerMessageId(this.chat.threadId) : undefined;
         // * only offer guest bots (bot_guestchat) when @ is at the very start of the message, like
         // * inline bots, and not in channels/monoforums where guest-chat sending isn't available
@@ -4561,14 +4683,12 @@ export default class ChatInput {
         if(result) {
           foundHelpers.add(this.mentionsHelper);
         }
-      } else if(!foundHelpers.size && !matches[1] && firstChar === '/') { // commands
+      } else if(!foundHelpers.size && !matches[1] && firstChar === '/') {
         if(this.commandsHelper && await this.commandsHelper.checkQuery(query, this.chat.peerId)) {
           foundHelpers.add(this.commandsHelper);
         }
-      } else if(!foundHelpers.size && this.chat.appSettings.emoji.suggest) { // emoji
+      } else if(!foundHelpers.size && this.chat.appSettings.emoji.suggest) {
         query = query.replace(/^\s*/, '');
-        // * skip when the input ends with an emoji entity — regular emoji is handled by the
-        // * emoticon-suggestion path above, custom emoji needs no suggestions at all
         const hasEmojiEntityAtEnd = entities.some((e) =>
           (e._ === 'messageEntityEmoji' || e._ === 'messageEntityCustomEmoji') &&
           (e.offset + e.length) === value.length
@@ -4599,8 +4719,6 @@ export default class ChatInput {
     this.autocompleteHelperController.hideOtherHelpers(foundHelpers);
   }
 
-  // * guest-chat messages (a message that begins with a guest bot's @username) can be sent
-  // * everywhere except broadcast channels and monoforums
   private canSendGuestChat() {
     return !this.chat.isBroadcast && !this.chat.isMonoforum;
   }
@@ -4627,7 +4745,7 @@ export default class ChatInput {
 
     const allowGuestChat = this.canSendGuestChat();
     if(!foundHelper) {
-      const inlineMatch = value.match(/^@([a-zA-Z\\d_]{3,32})\s/);
+      const inlineMatch = matchInlineBotQuery(value);
       // * a leading @guestbot is not an inline query — it's a plain, sendable guest-chat message,
       // * so keep the composer in normal send mode instead of opening the inline results panel
       if(inlineMatch && !(allowGuestChat && this.knownGuestBots.has(inlineMatch[1].toLowerCase()))) {
@@ -4658,8 +4776,6 @@ export default class ChatInput {
 
         this.inlineHelper.checkQuery(this.chat.peerId, username, query, canSendInline, allowGuestChat).then(({user, renderPromise, guestChat}) => {
           if(guestChat) {
-            // * a guest bot was resolved for the first time — remember it so the next keystroke
-            // * skips the inline path entirely, and drop back to normal send mode
             this.knownGuestBots.add(username.toLowerCase());
             needPlaceholder = false;
             this.messageInputEditor?.setInlineBotPlaceholder();
@@ -4731,7 +4847,7 @@ export default class ChatInput {
     const chatId = peerId.toChatId();
     const chat = await managers.appChatsManager.getChat(chatId) as MTChat.channel;
 
-    if(!chat.pFlags.slowmode_enabled) {
+    if(!chat.pFlags.slowmode_enabled || chat.pFlags.creator || chat.admin_rights) {
       return false;
     }
 
@@ -4744,12 +4860,11 @@ export default class ChatInput {
       textElement = i18n('SlowmodeSendError');
     } else {
       const chatFull = await managers.appProfileManager.getChatFull(chatId) as ChatFull.channelFull;
-      // * a booster sends without waiting, as tdesktop has it; the other slow mode limits still hold
       if(await managers.appChatsManager.isRestrictionLiftedByBoosts(chatId)) {
         return false;
       }
 
-      const getLeftDuration = () => Math.max(0, (chatFull.slowmode_next_send_date || 0) - tsNow(true));
+      const getLeftDuration = () => Math.max(0, (chatFull.slowmode_next_send_date || 0) - getServerTime());
       if(!getLeftDuration()) {
         return false;
       }
@@ -4794,14 +4909,15 @@ export default class ChatInput {
   private onBtnSendClick = async(e: Event) => {
     cancelEvent(e);
 
-    // * the AI editor is rewriting what is about to go: the press stops it, and the message stays in the field
     if(this.stopAiSendStyle) {
       this.stopAiSendStyle();
       return;
     }
 
-    // This click is the release of a long-press that already opened the
-    // record-mode menu — swallow it so it doesn't also start a recording.
+    if(this.isSendHeldByDictation()) {
+      return;
+    }
+
     if(this.recordingController.consumeLongPressSuppression()) {
       return;
     }
@@ -4823,9 +4939,6 @@ export default class ChatInput {
         this.sendMessage();
       }
     } else {
-      // Empty input + not recording: LMB starts recording in the active media
-      // type. Switching voice ↔ video is done via the button's context menu
-      // (right-click / long-press), not by clicking.
       this.recordingController.startActive();
     }
   };
@@ -4858,10 +4971,9 @@ export default class ChatInput {
 
       if(needReturn) {
         await this.helperFunc();
-        this.willSendWebPage = null; // * in case a new one has been fetched meanwhile
+        this.willSendWebPage = null;
       }
 
-      // * restore values
       this.lastUrl = lastUrl;
       this.noWebPage = true;
 
@@ -4939,16 +5051,7 @@ export default class ChatInput {
       }
 
       if(!draftsAreEqual(draft, originalDraft)) {
-        showPeerPopup('discard-editing', {
-          buttons: [{
-            langKey: 'Alert.Confirm.Discard',
-            callback: () => {
-              this.onHelperCancel(undefined, true);
-            }
-          }],
-          descriptionLangKey: 'Chat.Edit.Cancel.Text'
-        });
-
+        this.confirmDiscardEditing();
         return;
       }
     } else if(this.helperType === 'reply') {
@@ -4982,12 +5085,27 @@ export default class ChatInput {
     }
   };
 
+  private confirmDiscardEditing() {
+    this.stopDictationForHandOff();
+    showPeerPopup('discard-editing', {
+      buttons: [{
+        langKey: 'Alert.Confirm.Discard',
+        callback: () => {
+          this.onHelperCancel(undefined, true);
+        }
+      }],
+      descriptionLangKey: 'Chat.Edit.Cancel.Text'
+    });
+  }
+
   private changeForwardRecipient() {
     if(this.helperWaitingForward || !this.helperFunc) return;
     this.helperWaitingForward = true;
+    this.stopDictationForHandOff();
 
     const forwarding = copy(this.forwarding);
     const videoTimestamp = this.forwardingVideoTimestamp;
+    const withMyScore = this.forwardingWithMyScore;
     const helperFunc = this.helperFunc;
     this.clearHelper();
     this.updateSendBtn();
@@ -5006,13 +5124,15 @@ export default class ChatInput {
         }
       },
       undefined,
-      videoTimestamp
+      videoTimestamp,
+      withMyScore
     );
   }
 
   private async changeReplyRecipient() {
     if(this.helperWaitingReply) return;
     this.helperWaitingReply = true;
+    this.stopDictationForHandOff();
 
     const replyTo = this.getReplyTo();
     replyTo.replyToPeerId ??= this.chat.peerId;
@@ -5067,14 +5187,25 @@ export default class ChatInput {
       this.messageInputField.setValueSilently(clearValue);
     }
 
-    // a folded field that held a rich message is a plain one again without Premium, the next chat's too
     this.richMessageInput?.syncEditorSchema();
 
     this.setEffect();
 
     let set = false;
     if(canSetDraft) {
-      set = await this.setDraft(undefined, false);
+      // * the field is the open chat's now: its draft comes back into it, and what is written there is saved for it. A
+      // * chat with no drafts (`setDraft` and `saveDraft` keep away from it) has it for nobody's: one of them (its
+      // * scheduled messages) is of a chat's ids, and what is written there is no draft of that chat's
+      const owner = this.fieldOwner = PEER_EXCEPTIONS.has(this.chat.type) ? undefined : getChatTarget(this.chat);
+      const refill = this.fieldRefill = owner && this.captureFieldRefill();
+      try {
+        set = await this.setDraft(undefined, false);
+      } finally {
+        // * the restore through, the field holds the chat's draft or what the user wrote. One cut short by the chat
+        // * changing leaves it holding nothing of the chat's yet, held till it is written in or cleared again (the list
+        // * replaced within the chat, a jump, cuts it short too: the field is the chat's, as on its own)
+        if(refill && this.fieldRefill === refill && isSameChatTarget(this.chat, owner)) this.fieldRefill = undefined;
+      }
     }
 
     if(!set && fireEvent) {
@@ -5113,7 +5244,6 @@ export default class ChatInput {
   private refreshStreamStoppable() {
     const {peerId, threadId} = this.chat;
     if(this.streamStoppable) {
-      // the previous chat's stream must not leave a Stop button behind
       this.streamStoppable = false;
       this.updateSendBtn();
     }
@@ -5137,9 +5267,10 @@ export default class ChatInput {
     if(this.chat.type === ChatType.Stories && isInputEmpty && !this.freezedFocused && this.canForwardStory) icon = 'forward';
     else if(this.editMsgId) icon = 'edit';
     // Stopping a bot's text stream takes the button over whatever is typed, exactly like in the
-    // other clients — saving an edit and finishing a recording still win over it.
-    else if(this.streamStoppable && !this.recording) icon = 'stop';
-    else if(!this.recordingController?.hasVoiceRecorder() || this.recording || !isInputEmpty || this.forwarding || this.suggestedPost?.hasMedia || this.isWelcomeComposer) icon = this.chat.type === ChatType.Scheduled ? 'schedule' : 'send';
+    // other clients — saving an edit, finishing a recording and a dictation (its face, name and
+    // press) still win over it; its Stop comes back once they are over.
+    else if(this.streamStoppable && !this.recording && !this.dictation?.holdsSendButton) icon = 'stop';
+    else if(!this.recordingController?.hasVoiceRecorder() || this.recording || !isInputEmpty || this.forwarding || this.suggestedPost?.hasMedia || this.isWelcomeComposer || this.dictation?.isActive) icon = this.chat.type === ChatType.Scheduled ? 'schedule' : 'send';
     else icon = this.recordingController.getActiveRecordingMediaType() === 'video' ? 'record-video' : 'record';
 
     this.sendBtnIcon = icon;
@@ -5165,9 +5296,7 @@ export default class ChatInput {
       this.btnSendGift.classList.toggle('show', isInputEmpty && !this.isWelcomeComposer);
     }
 
-    // External listeners (e.g. star badge animation) want the icon family, not
-    // the audio/video sub-mode — collapse to 'record' so they don't need to
-    // learn the new variant.
+    // External send-button listeners expect the same record state for voice and video.
     this.onUpdateSendBtn?.(icon === 'record-video' ? 'record' : icon);
   }
 
@@ -5175,17 +5304,15 @@ export default class ChatInput {
     const icon = this.sendBtnIcon;
     const sendBtnLabelKey: {[key in ChatSendBtnIcon]: LangPackKey} = {
       'send': 'Send',
-      'record': 'UserRestrictionsSendVoices',
+      'record': this.recordingController?.isDictationInstead() ? 'Dictation.EntryMic' : 'UserRestrictionsSendVoices',
       'record-video': 'UserRestrictionsSendRound',
       'edit': 'Edit',
       'schedule': 'Chat.Send.ScheduledMessage',
       'forward': 'Forward',
-      // the button stops a draft the server is still streaming in
       'stop': 'ChatAutomation.Stop'
     };
 
     let label = I18n.format(sendBtnLabelKey[icon], true);
-    // * what the AI editor does to the message goes with the button's name, as its stars go with the plane
     const aiSendStyle = (icon === 'send' || icon === 'schedule') && this.getAiSendStyle();
     if(this.stopAiSendStyle) {
       label = I18n.format('AiEditor.ApplyOnSend.Stop', true);
@@ -5223,6 +5350,7 @@ export default class ChatInput {
   private throttledSetMessageCountToBadgeState = asyncThrottle(async(value: string) => {
     if(!value?.trim()) {
       this.inputState.set({messageCount: 0});
+      this.dictation?.refreshEnhance();
       return;
     }
 
@@ -5230,6 +5358,7 @@ export default class ChatInput {
     const splitted = splitStringByLength(value, config.message_length_max);
 
     this.inputState.set({messageCount: splitted.length});
+    this.dictation?.refreshEnhance();
   }, 120);
 
   private getValueAndEntities(input: HTMLElement) {
@@ -5253,29 +5382,55 @@ export default class ChatInput {
     this.sendWithoutAiStyle = undefined;
   }
 
-  public onMessageSent(clearInput = true, clearReply?: boolean, skipReadHistory = false) {
+  /**
+   * Whether the dictation giving the caret back may focus the field: a story reply only while the person holds its
+   * focus — one the dictation alone held (`freezeFocused` all the same) would be taken for the person's, and keep the story paused
+   */
+  public mayDictationFocusField() {
+    return this.chat.type !== ChatType.Stories || (!!this.freezedFocused && !this.isFocusHeldByDictation?.());
+  }
+
+  public getDictationTurn() {
+    return this.dictation?.turn;
+  }
+
+  public isDictationNewerThan(turn: number) {
+    return turn !== undefined && !!this.dictation && turn !== this.dictation.turn;
+  }
+
+  /**
+   * `dictationTurn`: the send began then (`getDictationTurn`): a dictation started since is not its own. `refillDraft`:
+   * the cleared field takes the chat's draft back (off: the send cleared it, though the worker may not yet - `clearInput`)
+   */
+  public onMessageSent(clearInput = true, clearReply?: boolean, skipReadHistory = false, dictationTurn?: number, refillDraft = true) {
+    // * a dictation started since the send began owns the composer now: the field, its reply and its expanded editor
+    // * are that draft's, so none of the send's clean-up of them runs (the dictation's own end is `finishForSend`'s)
+    const composerTaken = this.isDictationNewerThan(dictationTurn);
+    this.dictation?.finishForSend(dictationTurn);
     if(!skipReadHistory && !PEER_EXCEPTIONS.has(this.chat.type)) {
       this.managers.appMessagesManager.readAllHistory(this.chat.peerId, this.chat.threadId, true);
     }
 
     this.resetSendingFlags();
-    this.suppressDraftSyncForUnsupportedRichMessage = false;
-    this.pushRecentEmoji(this.getValueAndEntities(this.messageInput).totalEntities);
+    if(!composerTaken) {
+      this.suppressDraftSyncForUnsupportedRichMessage = false;
+      this.pushRecentEmoji(this.getValueAndEntities(this.messageInput).totalEntities);
 
-    if(clearInput) {
-      this.richMessageInput?.cancelMedia();
-      this.forgetWebPage();
-      this.clearInput();
+      if(clearInput) {
+        this.richMessageInput?.cancelMedia();
+        this.forgetWebPage();
+        this.clearInput(refillDraft);
+      }
+
+      if(clearReply || clearInput) {
+        this.clearHelper();
+      }
+
+      this.setMessageInputExpanded(false, true);
     }
-
-    if(clearReply || clearInput) {
-      this.clearHelper();
-    }
-
-    this.setMessageInputExpanded(false, true);
 
     this.updateSendBtn();
-    this.onMessageSent2?.();
+    this.onMessageSent2?.(composerTaken);
   }
 
   private pushRecentEmoji(totalEntities: MessageEntity[]) {
@@ -5294,7 +5449,6 @@ export default class ChatInput {
     });
   }
 
-  /** the link preview chosen for what the field held */
   private forgetWebPage() {
     this.lastUrl = '';
     delete this.noWebPage;
@@ -5318,16 +5472,13 @@ export default class ChatInput {
   }: {
     sendingParams: MessageSendingParams,
     inputField?: InputFieldAnimated,
-    /** Folds the field's expanded editor, where a quote is always a rich one. */
     collapseInputField?: () => void,
-    /** once the checks are through, right before anything goes: its text as `textMessages` messages */
     onSending?: (textMessages: number) => void,
     chatType?: ChatType,
     forwarding?: ChatInput['forwarding'],
-    /** media of its own, one message sent after the text: a story shared with a comment */
     media?: InputMedia,
     sendTextParams?: Parameters<AppMessagesManager['sendText']>[0],
-    forwardParams?: Pick<Parameters<AppMessagesManager['forwardMessages']>[0], 'dropAuthor' | 'dropCaptions' | 'videoTimestamp'>,
+    forwardParams?: Pick<Parameters<AppMessagesManager['forwardMessages']>[0], 'dropAuthor' | 'dropCaptions' | 'videoTimestamp' | 'withMyScore'>,
     slowModeParams: Pick<Parameters<typeof ChatInput['showSlowModeTooltipIfNeeded']>[0], 'peerId' | 'managers' | 'element'>,
     paidMessageInterceptor?: PaidMessagesInterceptor,
     ephemeral?: boolean,
@@ -5369,9 +5520,7 @@ export default class ChatInput {
       const postingChoice = await getRichMessagePostingChoice(managers);
       if(postingChoice === 'cancel') return false;
       if(postingChoice === 'plain') {
-        // as Android has it: the formatting goes in the field, where the result can be read and
-        // undone, and nothing is sent yet
-        // in the folded field, since the expanded editor would make a quote rich again
+        // Collapse before converting so the expanded editor cannot turn a plain quote back into a rich block. The user can review and undo before sending.
         if(!sendTextParams.richMessage) {
           if(contentIsCurrent(getChatInputEditor(inputField.input))) {
             collapseInputField?.();
@@ -5408,7 +5557,6 @@ export default class ChatInput {
     }
     const config = await managers.apiManager.getConfig();
     const MAX_LENGTH = config.message_length_max;
-    // * what of the text goes as a dice rather than a message, for the text that media follows (below)
     const diceEmojis = media && !richMessage ? (await managers.apiManager.getAppConfig()).emojies_send_dice : undefined;
     const textOverflow = !richMessage && value.length > MAX_LENGTH;
     const textMessageCount = richMessage ? 1 : trimmedValue ? splitStringByLength(value, MAX_LENGTH).length : 0;
@@ -5434,7 +5582,6 @@ export default class ChatInput {
     if(preparedPaymentResult === PAYMENT_REJECTED) return false;
     sendingParams.confirmedPaymentResult = preparedPaymentResult;
 
-    // looked up before anything goes, so that all of it goes at once, before what is sent next
     const forwardedAlone = new Map<string, Message.message>();
     const lookups: Promise<void>[] = [];
     for(const fromPeerId in forwarding) {
@@ -5525,11 +5672,27 @@ export default class ChatInput {
   /**
    * As Android has it: the field is read as it is pressed and let go of whole as the message goes, once the checks
    * before the send (slow mode, payment) are through; one the checks stop stays where it was. A press while a
-   * message is checked, before it leaves the field, does nothing.
+   * message is checked, before it leaves the field, does nothing; nor one while Enhance makes the draft anew.
    */
   public async sendMessage(force = false, ephemeralCommandReceiverId?: UserId) {
+    // * the dictation's guard, whatever presses send (the send shortcut as the button): nothing heard yet, its last
+    // * words coming in, or Enhance waiting for the server — the draft stays. The one-shot options of the press it
+    // * declines (Send Without Sound, a schedule) go with it: the next ordinary send never takes them
+    if(this.isSendHeldByDictation()) {
+      this.resetSendingFlags();
+      return;
+    }
+
+    // * what is dictated stops changing before the field is read: it goes as it is shown. Its Enhance stays until the
+    // * message goes (`onMessageSent`): one the checks stop keeps the draft, and Enhance with it
+    this.dictation?.settleForSend();
     if(this.editMsgId) {
-      return this.saveEditedMessage();
+      const saving = this.savingEdit = this.saveEditedMessage();
+      try {
+        return await saving;
+      } finally {
+        if(this.savingEdit === saving) this.savingEdit = undefined;
+      }
     }
 
     const flags = this.takeSendingFlags();
@@ -5555,28 +5718,19 @@ export default class ChatInput {
     return {scheduleDate, scheduleRepeatPeriod, sendSilent, sendWithoutAiStyle};
   }
 
-  /**
-   * where the field's chat keeps the AI editor's request: by its topic, or by the conversation of a channel's direct
-   * messages, as its draft is kept
-   */
   private getChatAiSendStyleKey() {
     const {peerId, threadId, monoforumThreadId} = this.chat;
     return getAiSendStyleKey(rootScope.myId, peerId, threadId || monoforumThreadId);
   }
 
-  /** the AI editor's request saved to be made on every message the field sends in this chat, its topic or conversation */
   public getAiSendStyle(): AiSendStyle {
-    return this.chat.peerId ? readKeptAiSendStyle(appSettings.aiSendStyles?.[this.getChatAiSendStyleKey()]) : undefined;
+    return this.chat.peerId ? readKeptAiSendStyle(appState.aiSendStyles?.[this.getChatAiSendStyleKey()]) : undefined;
   }
 
   public setAiSendStyle(style: AiSendStyle | undefined) {
-    setAppSettings('aiSendStyles', this.getChatAiSendStyleKey(), keepAiSendStyle(style));
+    setAppState('aiSendStyles', this.getChatAiSendStyleKey(), keepAiSendStyle(style));
   }
 
-  /**
-   * sends the field as it is, past the AI editor's request saved for the chat; `flags` are those of a send the request
-   * stopped, which goes as it was meant to then: scheduled (the date already picked), without sound
-   */
   public sendAsWritten(flags?: SendingFlags) {
     if(flags) {
       this.scheduleDate = flags.scheduleDate;
@@ -5588,25 +5742,15 @@ export default class ChatInput {
     return this.sendMessage(!!flags?.scheduleDate);
   }
 
-  /**
-   * The request saved in the AI editor is made on the field before it goes: the field is locked while it is asked,
-   * then holds the answer, which is what is sent. It is not asked of a bot command, of a message that has no words
-   * (emoji, links, usernames), or of the answer to the same request when its send stopped before it went (slow mode, a
-   * payment); nor while a medium in the field still uploads, which the send refuses all the same. A press of the send
-   * button or Escape stops it, leaving the field as it was, and so do an edit of a message, the field going over to
-   * another chat and the chat closing; a chat left open behind another goes on with it, as with any send. A failure
-   * stops it too, saying why and offering to send the message as written. Resolves whether the message may go.
-   */
   private async applyAiSendStyle(style: AiSendStyle, isCurrent: () => boolean, flags: SendingFlags) {
     const editor = this.messageInputEditor;
     const styled = this.aiStyledContent;
     if(!editor || (styled && isSameAiSendStyle(styled.style, style) && styled.isCurrent(editor))) return true;
 
     const {text, richMessage} = getAiEditorRequest(this.messageInput, editor);
-    // * by the words written, not a medium's stand-in ("Photo") the request is given to say what it is
+    // Check what the user wrote for words to rewrite. Media placeholders in the request would count as words.
     if(!hasTextToRewrite(richMessage ? flattenRichMessageContent(richMessage.output).text : text.text)) return true;
 
-    // * the same refusal the send makes, before the field is rewritten without the medium
     if(showMediaUploadingError(editor)) {
       return false;
     }
@@ -5614,12 +5758,9 @@ export default class ChatInput {
     const {chat, messageInput} = this;
     const {peerId, threadId} = chat;
     const middleware = this.getMiddleware();
-    // * the field is still this chat's, and still holds the message (not an edit of another one)
     const isSameField = () => middleware() && chat.peerId === peerId && chat.threadId === threadId;
     const isSameChat = () => isSameField() && !this.editMsgId;
-    // * why the message did not go, with a link that sends it as written: long enough to press it
     const sayWhyNotSent = (langPackKey: LangPackKey, args: (sendAsWritten: HTMLAnchorElement) => FormatterArguments) => {
-      // * of the message that failed: pressed once another one is in the field (it went some other way), it sends nothing
       const isFailedMessage = captureInputContent(messageInput, this.messageInputEditor);
       const sendAsWritten = anchorCallback(() => {
         if(isSameChat() && isFailedMessage(this.messageInputEditor)) this.sendAsWritten(flags);
@@ -5628,17 +5769,15 @@ export default class ChatInput {
     };
     const wasEditable = messageInput.isContentEditable;
     const stopped = deferredPromise<void>();
-    // * the field lights up while it is asked, and the answer comes into it word after word
     const effect = new AiRewriteEffect({
       field: this.rowsWrapper,
       root: this.inputMessageContainer,
       textBox: this.messageInputField.heightWrapper,
       input: messageInput
     });
-    // * and the plane is in flight in the send button meanwhile, gone with the message or landing without it
     const flight = new AiSendFlight(this.btnSend);
     let locked = true, heightHeld = false;
-    // * at once, before what stopped it looks at the field: an edit takes in whether it may be typed in
+    // Restore editability before a cancellation caller takes over the field, since editing captures whether the field can be typed in.
     const unlock = () => {
       if(!locked) return;
       locked = false;
@@ -5648,7 +5787,6 @@ export default class ChatInput {
       effect.stop();
       flight.cancel();
       this.toggleApplyingAiSendStyle(false);
-      // * a chat opened meanwhile has set the field up for itself
       if(isSameField()) this.setMessageInputEditable(wasEditable);
       if(heightHeld) this.messageInputField?.holdHeight(false);
     };
@@ -5678,7 +5816,6 @@ export default class ChatInput {
       ]);
     } catch{}
 
-    // * stopped, by a press or by leaving
     if(stopped.isFulfilled || !isSameChat()) {
       unlock();
       return false;
@@ -5710,17 +5847,10 @@ export default class ChatInput {
     }
 
     const {resultRichMessage, resultText} = result.data;
-    // * still locked while the new text settles in: it goes then, unless stopped meanwhile (it stays in the field)
     const applied = await effect.reveal(() => {
-      // * the field neither shrinks before the message goes nor jumps as the new text comes in
       heightHeld = true;
       this.messageInputField?.holdHeight(true);
-      // * a step of its own in the field's history: an undo after a stopped send brings the message as it was written
-      editor.separateHistory();
-      const applied = resultRichMessage ?
-        editor.replaceAllRichMessage(resultRichMessage) :
-        editor.replaceAllText(resultText.text, resultText.entities);
-      editor.separateHistory();
+      const applied = editor.replaceAllAsHistoryStep(resultText, resultRichMessage);
       if(applied) this.aiStyledContent = {style, isCurrent: captureInputContent(messageInput, editor)};
       return applied;
     });
@@ -5746,7 +5876,6 @@ export default class ChatInput {
     this.updateSendBtnLabel();
   }
 
-  // * with the plane or the clock, while the chat has a request of the AI editor kept
   private updateAiSendSparkles() {
     const kept = this.btnSend.classList.contains('has-ai-send-style');
     this.aiSendSparkles?.forEach(({icon, sparkles}) => sparkles.setShown(kept && this.sendBtnIcon === icon));
@@ -5759,7 +5888,6 @@ export default class ChatInput {
     }
 
     if(chat.type === ChatType.Scheduled && !force) {
-      // the press goes on in the schedule picker: the send it makes goes without sound if this press did
       this.scheduleSending(() => {
         this.sendSilent = flags.sendSilent;
         this.sendWithoutAiStyle = flags.sendWithoutAiStyle;
@@ -5777,7 +5905,6 @@ export default class ChatInput {
       return;
     }
 
-    // * asked only of what is there to send
     if(
       (!this.isInputEmpty() || this.forwarding) &&
       (!(await this.isSendingConfirmed()) || !isCurrent())
@@ -5805,9 +5932,9 @@ export default class ChatInput {
     const ephemeral = !!sendingParams.ephemeral;
     // the welcome composer keeps no draft, and the one it would clear is the group's own
     const clearDraft = !this.isWelcomeComposer;
-    // what goes, as it is read right below
     const {totalEntities} = this.getValueAndEntities(this.messageInput);
     let left = false;
+    let dictationTurn: number;
     const result = await ChatInput.sendMessageWithForward({
       inputField: this.messageInputField,
       collapseInputField: () => this.setMessageInputExpanded(false, true),
@@ -5819,7 +5946,8 @@ export default class ChatInput {
           this.forwardElements &&
           this.forwardElements.hideSender.checkboxField.checked,
         dropCaptions: !this.forwardingKeepsAuthor && this.isDroppingCaptions(),
-        videoTimestamp: this.forwardingVideoTimestamp
+        videoTimestamp: this.forwardingVideoTimestamp,
+        withMyScore: this.forwardingWithMyScore || undefined
       } : undefined,
       sendTextParams: {
         noWebPage: this.noWebPage,
@@ -5832,13 +5960,10 @@ export default class ChatInput {
       paidMessageInterceptor: this.paidMessageInterceptor,
       ephemeral,
       onSending: (textMessages) => {
-        // the field goes whole, with what was typed or chosen while it was checked, as Android has it; one gone with
-        // its chat, or holding an edit by now, is left alone
         if(!middleware() || this.editMsgId) {
           return;
         }
 
-        // its text flies into its message, when it goes alone as one
         if(textMessages === 1 && !forwarding && !flags.scheduleDate && !ephemeral && !sendingParams.suggestedPost) {
           chat.bubbles?.sendFlights?.captureText({
             field: this.rowsWrapper,
@@ -5848,16 +5973,12 @@ export default class ChatInput {
         }
 
         left = true;
-        // the next press has a field of its own now, while the rest of this one goes
+        dictationTurn = this.getDictationTurn();
         this.sendingMessage = undefined;
-        // the draft clears its text asks for come back after the field moved on to the next message
-        if(textMessages && clearDraft && !ephemeral && !PEER_EXCEPTIONS.has(chat.type)) {
-          this.ownSends.push({clears: textMessages, until: Date.now() + OWN_DRAFT_CLEAR_TIMEOUT, saveRevision: this.draftSaveRevision});
-        }
+        if(clearDraft && !ephemeral) this.expectOwnDraftClears(textMessages);
 
         this.forgetWebPage();
         this.clearInput(false);
-        // a suggested post's helper goes once it is sent, as before
         if(!this.suggestedPost) {
           this.clearHelper();
         }
@@ -5881,18 +6002,23 @@ export default class ChatInput {
     }
 
     this.updateSendBtn();
-    this.onMessageSent2?.();
+    this.onMessageSent2?.(this.isDictationNewerThan(dictationTurn));
+  }
+
+  /**
+   * A send from the composer asks the server to clear the draft (`clearDraft`) `clears` times - the field's text, a
+   * sticker, a GIF or an inline result: the clears come back after the field moved on to the next message, a dictation's
+   * started since among them, and are this send's, not that message's to take (`takeOwnDraftUpdate`)
+   */
+  public expectOwnDraftClears(clears: number) {
+    if(!clears || PEER_EXCEPTIONS.has(this.chat.type)) return;
+    this.ownSends.push({clears, until: Date.now() + OWN_DRAFT_CLEAR_TIMEOUT, saveRevision: this.draftSaveRevision});
   }
 
   private forgetOwnSend(ownSend: OwnSend) {
     indexOfAndSplice(this.ownSends, ownSend);
   }
 
-  /**
-   * A draft update of this chat while messages that left the field are on their way (a global monoforum chat
-   * sends into its threads): the clear one of their sends asks for, or a draft that would fill the field —
-   * saved before it went, or from another device meanwhile. Both are what was there before it went.
-   */
   private takeOwnDraftUpdate(
     peerId: PeerId,
     threadId: number,
@@ -5913,7 +6039,6 @@ export default class ChatInput {
     }
 
     if(hasDraft) {
-      // one forced on the field (a link that fills it) still does
       return !force;
     }
 
@@ -5930,8 +6055,6 @@ export default class ChatInput {
       this.forgetOwnSend(ownSend);
     }
 
-    // * the server's draft is cleared as the field was: holding nothing of its own yet, and having saved nothing since
-    // * (the next message, begun and saved and then erased, has its erasing still to save), the field is in step with it
     if(ownSend.saveRevision === this.draftSaveRevision && !this.getCurrentInputAsDraft()) {
       this.appliedInputDraft = {value: undefined};
     }
@@ -6034,15 +6157,21 @@ export default class ChatInput {
     clearDraft = false,
     silent = false,
     target,
-    ignoreNoPremium
+    ignoreNoPremium,
+    dictationTurn
   }: {
     document: MyDocument | DocId,
     force?: boolean,
     clearDraft?: boolean,
     silent?: boolean,
     target?: HTMLElement,
-    ignoreNoPremium?: boolean
+    ignoreNoPremium?: boolean,
+    dictationTurn?: number
   }) {
+    if(!this.handOffForQuickSend(dictationTurn)) return false;
+    // * read after the hand-off, which ends the running dictation and so moves the turn on: the send's own stop is not
+    // * a dictation started since
+    dictationTurn ??= this.getDictationTurn();
     if(!this.verifyEphemeralCommand() || !(await this.checkWelcomeMessagesLimit())) {
       return false;
     }
@@ -6070,7 +6199,13 @@ export default class ChatInput {
         return false;
       }
 
-      this.scheduleSending(() => this.sendMessageWithDocument({document, force: true, clearDraft, silent, target}));
+      // * opened after the checks' awaits: a dictation started meanwhile is not stopped by it, nor by the retry
+      this.scheduleSending(
+        () => this.sendMessageWithDocument({document, force: true, clearDraft, silent, target, dictationTurn}),
+        undefined,
+        undefined,
+        dictationTurn
+      );
       return false;
     }
 
@@ -6099,11 +6234,15 @@ export default class ChatInput {
       sendingParams.confirmedPaymentResult = preparedPaymentResult;
     }
 
-    // the sticker or the GIF flies from where it was chosen into its message
     if(target && !isEphemeral && !sendingParams.scheduleDate) {
       this.chat.bubbles?.sendFlights?.captureDocument({target, document});
     }
 
+    // * a dictation started since the send began owns the draft now: neither the server's draft nor the field is cleared
+    // * under its words (the same turn as `finishForSend` checks)
+    if(clearDraft && this.isDictationNewerThan(dictationTurn)) clearDraft = false;
+    const clearsDraft = clearDraft && !isEphemeral;
+    if(clearsDraft) this.expectOwnDraftClears(1);
     this.managers.appMessagesManager.sendFile({
       ...sendingParams,
       file: document,
@@ -6111,12 +6250,12 @@ export default class ChatInput {
       clearDraft,
       silent
     });
-    this.onMessageSent(clearDraft, true, isEphemeral);
+    // * the field it empties does not take back the draft this send clears (the worker may not have cleared it yet)
+    this.onMessageSent(clearDraft, true, isEphemeral, dictationTurn, !clearsDraft);
 
     if(document.type === 'sticker') {
       this.managers.appStickersManager.saveRecentSticker(document.id);
     } else if(document.type === 'gif') {
-      // every official client moves a gif that was just sent to the front of the saved ones
       this.managers.appGifsManager.addRecentGif(document.id);
     }
 
@@ -6135,24 +6274,10 @@ export default class ChatInput {
     return !this.canToggleHideAuthor();
   }
 
-  /* public sendSomething(callback: () => void, force = false) {
-    if(this.chat.type === 'scheduled' && !force) {
-      this.scheduleSending(() => this.sendSomething(callback, true));
-      return false;
-    }
-
-    callback();
-    this.onMessageSent(false, true);
-
-    return true;
-  } */
-
   public initMessageEditing(mid: number) {
     const message = this.chat.getMessage(mid) as Message.message;
     if(!message) return;
-    // * the edit takes the field: a rewrite of the message in it stops, and gives the field back first
     this.stopAiSendStyle?.();
-    // * editing needs the composer the theme picker stands in for
     this.chat.themeChooser?.close();
     const peerId = this.chat.peerId;
     const threadId = this.chat.threadId;
@@ -6207,12 +6332,12 @@ export default class ChatInput {
             this.updateMessageInputPlaceholder({key: oldKey, args: oldArgs});
           };
         }
+        this.dictation?.cancel();
         this.editMsgId = mid;
         this.editMessage = message;
         this.updateKeyboardPlaceholder();
         input = undefined;
         richMessage = undefined;
-        // the limit plate steps aside for editing what is already there
         if(this.welcomeLimitReached) void this.center(true);
         this.restoreInputLock = restoreInputLock;
       } catch{
@@ -6222,22 +6347,14 @@ export default class ChatInput {
     return f();
   }
 
-  /**
-   * One-click "edit this photo/video" from outside the composer (bubble context
-   * menu, media viewer): enter editing for the message and go straight to the
-   * media editor, whose result lands in the send popup as a replacement.
-   *
-   * Backing out of the editor backs out of editing too, so a menu click that
-   * ends in nothing leaves the composer as it was.
-   */
   public async initMessageMediaEditing(mid: number) {
-    if(!this.chat.getMessage(mid)) { // e.g. a message this chat's storage does not hold
+    if(!this.chat.getMessage(mid)) {
       return;
     }
 
     await this.initMessageEditing(mid);
 
-    if(this.editMsgId !== mid) { // raced with another helper
+    if(this.editMsgId !== mid) {
       return;
     }
 
@@ -6261,11 +6378,11 @@ export default class ChatInput {
 
     const payload: SuggestedPostPayload = {
       stars: message.suggested_post?.price?._ === 'starsAmount' ? +message.suggested_post.price.amount : undefined,
-      timestamp: message.suggested_post?.schedule_date && message.suggested_post.schedule_date * 1000 > Date.now() ?
+      timestamp: message.suggested_post?.schedule_date && message.suggested_post.schedule_date > getServerTime() ?
         message.suggested_post.schedule_date :
         undefined,
       changeMid: message.mid,
-      hasMedia: !!makeMessageMediaInputForSuggestedPost(message.media), // accept only supported media
+      hasMedia: !!makeMessageMediaInputForSuggestedPost(message.media),
       monoforumThreadId
     };
 
@@ -6287,11 +6404,9 @@ export default class ChatInput {
     }
   }
 
-  public initMessagesForward(fromPeerIdsMids: {[fromPeerId: PeerId]: number[]}, videoTimestamp?: number) {
-    // * forwarded into this very chat: the composer the theme picker stands in for is needed
+  public initMessagesForward(fromPeerIdsMids: {[fromPeerId: PeerId]: number[]}, videoTimestamp?: number, withMyScore?: boolean) {
     this.chat.themeChooser?.close();
     const f = async() => {
-      // const peerTitles: string[]
       const fromPeerIds = Object.keys(fromPeerIdsMids).map((fromPeerId) => fromPeerId.toPeerId());
       const smth: Set<string> = new Set();
       let length = 0, messagesWithCaptionsLength = 0;
@@ -6413,6 +6528,7 @@ export default class ChatInput {
       this.setCurrentHover(this.forwardHover, newReply);
       this.forwarding = fromPeerIdsMids;
       this.forwardingVideoTimestamp = videoTimestamp;
+      this.forwardingWithMyScore = withMyScore;
     };
 
     f();
@@ -6436,8 +6552,6 @@ export default class ChatInput {
   }
 
   public async initMessageReply(replyTo: ReturnType<ChatInput['getReplyTo']>, automatic?: boolean) {
-    // * a reply the user starts needs the composer the theme picker stands in for; one the chat sets by itself (a
-    // * draft, a force reply) waits behind it
     if(!automatic) this.chat.themeChooser?.close();
     if(deepEqual(this.getReplyTo(), replyTo)) {
       return;
@@ -6459,7 +6573,7 @@ export default class ChatInput {
 
     const f = () => {
       let title: HTMLElement, subtitle: string | HTMLElement;
-      if(!message) { // load missing replying message
+      if(!message) {
         title = i18n('Loading');
 
         this.managers.appMessagesManager.reloadMessage(replyToPeerId, replyToMsgId).then((_message) => {
@@ -6624,6 +6738,7 @@ export default class ChatInput {
       this.setReplyTo(undefined);
       this.forwarding = undefined;
       this.forwardingVideoTimestamp = undefined;
+      this.forwardingWithMyScore = undefined;
       this.forwardingKeepsAuthor = false;
     }
 
@@ -6677,6 +6792,26 @@ export default class ChatInput {
         this.chat.container.classList.remove(className);
       }
     });
+  }
+
+  /**
+   * `text` after what the field holds — a draft that came from another device while a recording hid the field — with a
+   * space between, as Android puts a voice message's transcript into its field (`ChatActivityEnterView.voiceLiveApply`):
+   * what is there is never replaced. An empty field just takes it; one that holds only a block without text (a photo,
+   * a map, a divider) is not empty, and the text goes on the line after it.
+   */
+  public appendInputValue(text: string, focus = true) {
+    const editor = this.messageInputEditor;
+    if(!editor || editor.isEmpty()) return this.setInputValue(text, true, focus);
+    editor.focusAtEnd(false, true);
+    // * at the very range put there: `replaceSelection` would place the caret of a field never focused anew, into the
+    // * table's last cell
+    const {from, to} = editor.captureSelection();
+    const before = editor.getDocumentText(0, from);
+    const inserted = (before && !/\s$/.test(before) ? ' ' : '') + text;
+    editor.asUserInput(() => editor.replaceDocumentRange(from, to, inserted, [], {focus: false}));
+    if(focus) this.focusMessageInput();
+    return true;
   }
 
   public setInputValue(
@@ -6826,7 +6961,13 @@ export default class ChatInput {
     return canSuggest && !hasSuggestedHeader;
   }
 
+  private openAutoDeletePopup() {
+    this.stopDictationForHandOff();
+    return this.chat.openAutoDeleteMessagesCustomTimePopup();
+  }
+
   public async openSuggestPostPopup(initial?: SuggestedPostPayload) {
+    this.stopDictationForHandOff();
     const {default: showSuggestPostPopup} = await import('./suggestPostPopup');
     showSuggestPostPopup({HotReloadGuard: SolidJSHotReloadGuardProvider, suggestChange: !!initial?.changeMid, initialStars: initial?.stars, initialTimestamp: initial?.timestamp, onFinish: (payload) => {
       const balance = +useStars()() || 0;
@@ -6914,10 +7055,6 @@ export default class ChatInput {
     return mediaElement;
   }
 
-  /**
-   * `onAbort` fires whenever the flow ends without producing an edited file —
-   * the media could not be prepared, or the user closed the editor.
-   */
   public async editMediaWithEditor({onAbort}: {onAbort?: () => void} = {}): Promise<void> {
     if(!this.editMessage) {
       onAbort?.();
@@ -7061,7 +7198,6 @@ export default class ChatInput {
         });
       });
 
-      // Late start in case the media is cached
       timeout = self.setTimeout(() => {
         wasLoading = true;
         this.attachMenu.feedProps({

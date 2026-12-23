@@ -6,7 +6,6 @@ import {join, resolve} from 'path';
 import {build} from 'vite';
 import {describe, expect, it} from 'vitest';
 
-// scripts/widget-sandbox-plugin.mjs: what the dev server, the build and the tests resolve the vendored QuickJS build to
 const require = createRequire(import.meta.url);
 const {default: widgetSandboxPlugin, widgetSandboxQuickjsPlugin} = require('../../scripts/widget-sandbox-plugin.mjs');
 
@@ -34,10 +33,6 @@ describe('the QuickJS build (@telegram/widget-sandbox-quickjs)', () => {
   });
 });
 
-/**
- * A worktree whose node_modules links the package into another checkout, built: the page and its worker. A build makes
- * the workers with plugins of their own (vite.config.ts's `worker.plugins`).
- */
 describe('a worktree sharing another checkout\'s node_modules, built', () => {
   const quickjs = (dir: string, name: string) => {
     const packageDir = join(dir, 'src/vendor/widget-sandbox-quickjs');

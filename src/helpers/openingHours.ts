@@ -4,7 +4,6 @@ import {ONE_DAY_MINUTES, ONE_WEEK_MINUTES, formatTime} from '@helpers/date';
 import copy from '@helpers/object/copy';
 
 class Period {
-  // from 0 to 2 * 24 * 60
   constructor(public start: number, public end: number) {
   }
 
@@ -28,7 +27,6 @@ class Period {
 export default class OpeningHours {
   static Period = Period;
 
-  // https://github.com/DrKLO/Telegram/blob/a906f12aaec2768969c77650a7e4b377baa6cf2a/TMessagesProj/src/main/java/org/telegram/ui/Business/OpeningHoursActivity.java#L201
   static adaptWeeklyOpen(hours: BusinessWeeklyOpen[], utcOffset: number) {
     const array: BusinessWeeklyOpen[] = copy(hours);
 
@@ -68,14 +66,7 @@ export default class OpeningHours {
         if(newWeekly.start_minute > ONE_WEEK_MINUTES) {
           newWeekly.start_minute -= ONE_WEEK_MINUTES;
           newWeekly.end_minute -= ONE_WEEK_MINUTES;
-        }/*  else {
-          newWeekly.end_minute = ONE_WEEK_MINUTES - 1;
-
-          newWeekly = {...weekly};
-          newWeekly.start_minute = 0;
-          newWeekly.end_minute = weekly.end_minute + utcOffset - (ONE_WEEK_MINUTES - 1);
-          array2.push(newWeekly);
-        } */
+        }
       }
     }
 
@@ -142,7 +133,6 @@ export default class OpeningHours {
     return days;
   }
 
-  /** Inverse of {@link OpeningHours.getDaysHours} — flattens per-day periods back into the API shape. */
   static fromDaysHours(days: Period[][]): BusinessWeeklyOpen[] {
     const hours: BusinessWeeklyOpen[] = [];
     days?.forEach((periods, day) => {

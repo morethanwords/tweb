@@ -1,28 +1,8 @@
 import {expect, Page, test} from '@playwright/test';
 import {editMessageLocally, openChat, openChatList} from './chatList.helpers';
 
-/*
- * A press on the photo of a link preview that is not downloaded yet (automatic downloads off) is the
- * photo's, as on any photo: it starts the download, and the preview does nothing else with it. On a touch
- * screen, where the chat takes a press on mousedown, the click coming after it used to follow the
- * preview's link as well - out of the app, in this very tab for a preview with an Instant View, which has
- * no target of its own. A click with a mouse is checked to be still the photo's alone.
- *
- * A message of Saved Messages is faked locally into one with a link preview with a photo and an Instant
- * View (an edit handed to the update pipeline, the way the server's would be - nothing is sent), automatic
- * downloads are off for the run, the press is caught on the photo's download button before it downloads
- * anything, and the preview's own action is counted instead of run; the message and the setting are put
- * back after.
- *
- * It needs a signed-in account, so it runs against an authorized preview, and skips without one:
- *
- *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
- *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm exec playwright test e2e/webPageMediaPressApp.spec.ts
- */
-
 type Faked = {peerId: number, mid: number, original: any, autoDownloadOff: boolean};
 
-/** a message of Saved Messages to stand in for the preview, and automatic downloads turned off */
 async function prepare(page: Page): Promise<Faked> {
   return page.evaluate(async() => {
     const w = window as any;
@@ -41,16 +21,11 @@ async function prepare(page: Page): Promise<Faked> {
     if(!original) return;
     const [appSettings, setAppSettings] = w.useAppSettings();
     const autoDownloadOff = !!appSettings.autoDownloadNew.pFlags.disabled;
-    // * before the chat is open: its bubbles take the setting they are drawn with
     await setAppSettings('autoDownloadNew', 'pFlags', 'disabled', true);
     return {peerId, mid: original.mid, original, autoDownloadOff};
   });
 }
 
-/**
- * The message becomes a link with a preview of a page with a large photo and an Instant View, as an edit
- * from the server would make it, and its photo waits to be pressed to download
- */
 async function fakeLinkPreview(page: Page, {original, mid}: Faked) {
   const url = 'https://telegram.org/';
   const id = '' + Date.now();
@@ -71,7 +46,6 @@ async function fakeLinkPreview(page: Page, {original, mid}: Faked) {
         access_hash: '0',
         file_reference: [],
         date: original.date,
-        // * the blurred stand-in drawn until the photo is in (its bytes need not make a picture)
         sizes: [
           {_: 'photoStrippedSize', type: 'i', bytes: [1, 25, 40]},
           {_: 'photoSize', type: 'x', w: 800, h: 500, size: 50_000}
@@ -89,7 +63,6 @@ async function fakeLinkPreview(page: Page, {original, mid}: Faked) {
     const bubble = (window as any).appImManager.chat.bubbles.chatInner.querySelector(`.bubble[data-mid="${mid}"]`);
     return !!bubble?.querySelector('.webpage .webpage-preview .preloader-container.manual');
   }, mid), {message: 'the preview\'s photo did not wait for a press to download', timeout: 15_000}).toBe(true);
-  // * the bubble settles where it was scrolled to
   await page.waitForTimeout(500);
 }
 
@@ -100,11 +73,6 @@ async function putBack(page: Page, {original, autoDownloadOff}: Faked) {
   await editMessageLocally(page, original).catch(() => {});
 }
 
-/**
- * Where to press: on the preview's photo, off its download button. The button keeps what it is handed
- * (nothing is downloaded), the preview's action (its Instant View) is counted instead of run, and a click
- * that reaches the window unhandled - one the link would follow - is counted and stopped there.
- */
 function armPress(page: Page, {mid}: Faked) {
   return page.evaluate((mid) => {
     const w = window as any;
@@ -142,7 +110,6 @@ function armPress(page: Page, {mid}: Faked) {
   }, mid);
 }
 
-/** presses the preview's photo off its download button, and checks the press went to the button alone */
 async function pressPhoto(page: Page, faked: Faked, press: (x: number, y: number) => Promise<void>) {
   await fakeLinkPreview(page, faked);
   const at = await armPress(page, faked);

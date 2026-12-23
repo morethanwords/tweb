@@ -69,7 +69,6 @@ export default autoDownloadTab((tab) => {
   }, 200, false, true);
 
   const MIN = 512 * 1024;
-  // const MAX = 2 * 1024 * 1024 * 1024;
   const MAX = 20 * 1024 * 1024;
   const MAX_RANGE = MAX - MIN;
 

@@ -9,12 +9,6 @@ declare global {
   }
 }
 
-// Formatting a reader would not see is not offered: a block whose style already draws its text bold
-// offers no Bold, an italic one no Italic, and a code block, plain text, nothing at all. What every
-// block draws is measured here, over the composer's test article, which holds every kind of block —
-// so there is no list of block types to forget one in. The complete field (RichMessageInput), for the
-// real tooltip and the real shortcuts.
-
 type Block = {path: string, code: boolean, bold: boolean, italic: boolean, left: number, right: number, y: number};
 
 async function open(page: Page) {
@@ -40,10 +34,6 @@ async function open(page: Page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
-// The text block at `index` (counting those with text), scrolled into view: how its text is drawn —
-// the style of the element holding its content, so neither a mark inside nor a node view's frame
-// around it — and the first word of its own text, to select. The document is loaded in the task that
-// mounts the field, which once kept WebKit redrawing a details forever.
 const measure = (page: Page, index: number) => page.evaluate(async(index): Promise<Block | 'none' | 'end'> => {
   const registry = '/src/components/chat/inputEditor/registry.ts';
   const {getChatInputEditor} = await window.e2eImport(registry);
@@ -71,7 +61,6 @@ const measure = (page: Page, index: number) => page.evaluate(async(index): Promi
   range.setEnd(text, word.index + word[0].length);
   const rect = range.getBoundingClientRect();
   const y = rect.top + rect.height / 2;
-  // a closed details' body has a size, under what is drawn over it
   if(!rect.width || !content.contains(document.elementFromPoint(rect.left + 1, y))) return 'none';
 
   const style = getComputedStyle(content);
@@ -120,7 +109,6 @@ test('no text block offers a mark its style draws already, from the tooltip or t
     if(block === 'none') continue;
 
     seen.add(block.path);
-    // the first word, double clicked
     await page.mouse.dblclick((block.left + block.right) / 2, block.y);
     // the editor learns of the selection from `selectionchange`, which WebKit sends a moment later
     let selected: string;
@@ -138,7 +126,6 @@ test('no text block offers a mark its style draws already, from the tooltip or t
       wrong.push(`${block.path}${block.bold ? ' (bold)' : ''}${block.italic ? ' (italic)' : ''}: offers ${JSON.stringify(await tooltipOffers(page))}`);
     }
 
-    // a shortcut changes nothing the tooltip does not offer
     for(const [key, drawn] of [['b', block.bold], ['i', block.italic]] as const) {
       if(!drawn && !block.code) continue;
       const before = (await editorState(page)).document;
@@ -148,13 +135,9 @@ test('no text block offers a mark its style draws already, from the tooltip or t
   }
 
   expect(wrong, `\n${wrong.join('\n')}\n`).toEqual([]);
-  // the walk got through the article: its headings, quotes, lists, table, details and code
   expect(seen.size).toBeGreaterThan(12);
 });
 
-// The tooltip's Quote wears the plain quote's icon while the field is collapsed: a quote there is the
-// one a message has. The expanded field quotes as a block, and so do a pullquote and a quote with an
-// author, which the collapsed field keeps as they are.
 test('the tooltip quotes with the plain icon in a collapsed field and with the block one otherwise', async({page}) => {
   await page.setViewportSize({width: 1000, height: 900});
   await page.goto('/?popups=1');

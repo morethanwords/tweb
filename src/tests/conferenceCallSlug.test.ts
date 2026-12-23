@@ -1,8 +1,3 @@
-/*
- * t.me/call/<slug> and tg://call?slug= forwarded whatever followed to
- * phone.getGroupCall. The slug is an opaque server token; the link handlers
- * accept only that alphabet and treat anything else as a dead link.
- */
 import {describe, expect, it} from 'vitest';
 import {CONFERENCE_CALL_SLUG_REGEXP} from '@lib/calls/constants';
 

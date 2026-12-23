@@ -1,12 +1,6 @@
 import {BACKDROP_MID_OFFSET, BACKDROP_VERTICAL_MID_OFFSET, BackdropColors} from '@components/popups/myQrCode/colors';
 import {BACKDROP_TILT, SurfaceGeometry} from '@components/popups/myQrCode/layout';
 
-/**
- * The backdrop gradient, described once: the screen sets it as CSS, the exported picture draws it on a canvas, both
- * from the same stops and the same line (`generateQrBackdrop`: three stops, a radial one centred on the card or, for
- * the tuned backdrop, a linear one leaning 18 degrees off the vertical).
- */
-
 export type BackdropStop = {offset: number, color: string};
 
 export type BackdropGradient = {
@@ -38,7 +32,6 @@ export function backdropGradient(colors: Pick<BackdropColors, 'center' | 'mid' |
     return {kind: 'radial', stops, cx: surface.width / 2, cy: surface.cardCenterY, radius: surface.backdropRadius};
   }
 
-  // from the corner the line starts in to the one it ends in, through the middle of the surface
   const dx = Math.sin(BACKDROP_TILT), dy = Math.cos(BACKDROP_TILT);
   const length = surface.width * dx + surface.height * dy;
   const mx = surface.width / 2, my = surface.height / 2;
@@ -63,7 +56,6 @@ export function backdropToCss(gradient: BackdropGradient) {
   return `linear-gradient(${angle.toFixed(2)}deg, ${stopsToCss(gradient.stops)})`;
 }
 
-/** Fills the rectangle (0, 0, width, height) of the context with the gradient, at scale 1 of the surface. */
 export function paintBackdrop(ctx: CanvasRenderingContext2D, gradient: BackdropGradient, width: number, height: number) {
   const canvasGradient = gradient.kind === 'radial' ?
     ctx.createRadialGradient(gradient.cx, gradient.cy, 0, gradient.cx, gradient.cy, gradient.radius) :

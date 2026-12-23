@@ -1,9 +1,8 @@
 import {Match, onCleanup, Show, Switch} from 'solid-js';
 import {formatFullSentTime} from '@helpers/date';
-import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import {I18nTsx} from '@helpers/solid/i18n';
+import wrapStarsAmount from '@components/wrappers/starsAmount';
 import {Message, MessageAction, StarsAmount} from '@layer';
-import {formatNanoton} from '@helpers/paymentsWrapCurrencyAmount';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import rootScope from '@lib/rootScope';
@@ -11,18 +10,14 @@ import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {PeerTitleTsx} from '@components/peerTitleTsx';
 import styles from '@components/chat/bubbleParts/suggestedPostActionContent.module.scss';
 import {SUGGESTED_POST_WAIT_FOR_REWARD_HOURS} from '@appManagers/constants';
+import {getServerTime} from '@stores/serverTime';
 
 if(import.meta.hot) import.meta.hot.accept();
 
 
 const LIMIT_SYMBOLS = 20;
 
-// * a TON amount comes in nanotons
-const PriceTsx = (props: {price: StarsAmount}) => <>
-  {props.price._ === 'starsTonAmount' ?
-    <I18nTsx key='SuggestedPosts.TONAmount' args={[formatNanoton(props.price.amount, 2)]} /> :
-    <I18nTsx key='Stars' args={[numberThousandSplitterForStars(props.price.amount)]} />}
-</>;
+const PriceTsx = (props: {price: StarsAmount}) => <>{wrapStarsAmount(props.price)}</>;
 
 type PossibleAction = MessageAction.messageActionSuggestedPostApproval | MessageAction.messageActionSuggestedPostSuccess | MessageAction.messageActionSuggestedPostRefund;
 
@@ -46,7 +41,7 @@ const SuggestedPostActionContent = defineSolidElement({
 
     const isChangeSuggestion = () => !!props.message.reply_to;
 
-    const wasPublished = () => props.action?._ === 'messageActionSuggestedPostApproval' && props.action?.schedule_date && props.action.schedule_date * 1000 <= Date.now()
+    const wasPublished = () => props.action?._ === 'messageActionSuggestedPostApproval' && props.action?.schedule_date && props.action.schedule_date <= getServerTime()
 
     const savedPeerId = () => props.message.saved_peer_id && getPeerId(props.message.saved_peer_id);
     const chargedPeerId = () => savedPeerId() !== rootScope.myId ? savedPeerId() : undefined;

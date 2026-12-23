@@ -24,8 +24,6 @@
 .container {
   display: block;
   position: relative;
-  /* width: min-content; */
-  /* min-width: 300px; */
 }
 
 .pollOption {
@@ -423,7 +421,6 @@
 .avatarGroup {
   display: flex;
   flex-direction: row-reverse;
-  /* height: 28px; */
   height: 1em;
   align-items: center;
 }
@@ -564,7 +561,6 @@
   position: absolute;
   bottom: 0;
   inset-inline-start: 0;
-  // * the path is drawn down and to the right, from the check to the bar: mirrored with the row
   transform: translate(calc(-33px * var(--reflect)), 9px) scaleX(var(--reflect));
 }
 

@@ -61,13 +61,12 @@ export function TablePeer(props: {
   peerId: PeerId,
   onClick?: () => void
 }) {
-  // * the picture repeats the name beside it
   const avatar = untrack(() => AvatarNew({peerId: props.peerId, size: 24, props: {'aria-hidden': 'true'}}));
   return (
     <div
       class={/* @once */ styles.peer}
-      // * a peer that opens something is a button, named by its title; a tab stop with the keyboard layer
       role={props.onClick ? 'button' : undefined}
+      data-text-link={props.onClick ? '' : undefined}
       tabindex={props.onClick && Modes.a11y ? 0 : undefined}
       onClick={props.onClick}
       onKeyDown={props.onClick ? buttonKeyDown : undefined}

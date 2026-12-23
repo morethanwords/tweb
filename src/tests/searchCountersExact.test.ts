@@ -59,9 +59,6 @@ describe('getSearchCounters exactness', () => {
     expect(getHistory).not.toHaveBeenCalled();
   });
 
-  // The server reports Saved Messages as `inexact` and undercounts badly there
-  // (5 pinned against 17 real, 171 photos against 276), so an inexact counter
-  // has to be re-read from the search the tab actually lists.
   it('re-reads an inexact counter from the pinned/media search', async() => {
     const {manager, getHistory} = makeManager(
       [makeCounter('inputMessagesFilterPinned', 5, true)],

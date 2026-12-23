@@ -62,6 +62,7 @@ uniform float uHighlights;
 uniform float uVignette;
 uniform float uGrain;
 uniform float uSharpen;
+uniform float uOnWhite;
 
 
 // Constants
@@ -245,7 +246,8 @@ vec4 highlights(vec4 color, float highlights, float shadows) {
 
   mediump float shadow = clamp((pow(hsLuminance, 1.0 / shadows) + (-0.76) * pow(hsLuminance, 2.0 / shadows)) - hsLuminance, 0.0, 1.0);
   mediump float highlight = clamp((1.0 - (pow(1.0 - hsLuminance, 1.0 / (2.0 - highlights)) + (-0.8) * pow(1.0 - hsLuminance, 2.0 / (2.0 - highlights)))) - hsLuminance, -1.0, 0.0);
-  lowp vec3 hsresult = vec3(0.0, 0.0, 0.0) + ((hsLuminance + shadow + highlight) - 0.0) * ((color.rgb - vec3(0.0, 0.0, 0.0)) / (hsLuminance - 0.0));
+  // * black stays black: 0 / 0 is not defined in GLSL (and a faint colour premultiplied by a low alpha rounds to black)
+  lowp vec3 hsresult = hsLuminance > 0.0 ? ((hsLuminance + shadow + highlight) - 0.0) * ((color.rgb - vec3(0.0, 0.0, 0.0)) / (hsLuminance - 0.0)) : vec3(0.0);
 
   mediump float contrastedLuminance = ((hsLuminance - 0.5) * 1.5) + 0.5;
   mediump float whiteInterp = contrastedLuminance * contrastedLuminance * contrastedLuminance;
@@ -290,30 +292,54 @@ vec4 grain(vec4 color, float value) {
   return color;
 }
 
+vec3 unpremultiply(vec4 texel) {
+  return texel.a > 0.0 ? texel.rgb / texel.a : vec3(0.0);
+}
+
+/** A premultiplied colour laid over an opaque one */
+vec3 over(vec4 premultiplied, vec3 background) {
+  return premultiplied.rgb + (1.0 - premultiplied.a) * background;
+}
+
+/**
+ * A neighbour's colour as much as it covers, and the pixel's own for the rest: mix(color, texel.rgb / texel.a, texel.a)
+ * of a premultiplied texel, without the division
+ */
+vec3 neighbourColor(vec3 color, vec2 coord) {
+  return over(texture2D(uSampler, coord), color);
+}
+
 vec4 sharpen(float value) {
   vec2 coord = vTextureCoord.xy;
 
-  vec2 step = 1.0 / uResolution.xy;
+  vec2 step = 1.5 / uResolution.xy;
 
-  vec3 texA = texture2D( uSampler, coord + vec2(-step.x, -step.y) * 1.5 ).rgb;
-  vec3 texB = texture2D( uSampler, coord + vec2( step.x, -step.y) * 1.5 ).rgb;
-  vec3 texC = texture2D( uSampler, coord + vec2(-step.x,  step.y) * 1.5 ).rgb;
-  vec3 texD = texture2D( uSampler, coord + vec2( step.x,  step.y) * 1.5 ).rgb;
-
-  vec3 around = value * (texA + texB + texC + texD);
+  // * the texture is premultiplied: the kernel runs on the colour without its coverage, so that opacity changing at an
+  // * edge is not taken for colour changing, and the pixel keeps its own coverage. An opaque picture comes out as it did
   vec4 center = texture2D(uSampler, coord);
+  vec3 color = unpremultiply(center);
+  // * not sharpened: the neighbours are not read (the same for every pixel - it is a uniform's)
+  vec3 sharpened = color;
+  if(value != 0.0) {
+    vec3 around = value * (
+      neighbourColor(color, coord + vec2(-step.x, -step.y)) +
+      neighbourColor(color, coord + vec2( step.x, -step.y)) +
+      neighbourColor(color, coord + vec2(-step.x,  step.y)) +
+      neighbourColor(color, coord + vec2( step.x,  step.y))
+    );
 
-  float centerMultiplier = 1.0 + 4.0 * value;
+    sharpened = color * (1.0 + 4.0 * value) - around;
+  }
 
-  return vec4(clamp(center.rgb * centerMultiplier - around, 0.0, 1.0), center.a);
+  return vec4(clamp(sharpened, 0.0, 1.0), center.a);
 }
 
 
 
 void main(void) {
-  vec4 color = texture2D(uSampler, vTextureCoord);
+  // * the colour without its coverage: adjusted as colour, and drawn premultiplied again, as the canvas takes it
+  vec4 color = sharpen(uSharpen * 0.45 + uEnhance * .15);
 
-  color = sharpen(uSharpen * 0.45 + uEnhance * .15);
   color = grain(color, uGrain * 0.04);
   color = saturation(color, uSaturation + uEnhance * .2);
   color = warmth(color, uWarmth);
@@ -325,6 +351,10 @@ void main(void) {
   color = brightness(color, uBrightness + uEnhance * .25);
   color = vignette(color, uVignette);
 
-  gl_FragColor = color;
+  // * nothing where nothing is covered: the adjustments of no colour are not defined (highlights divides by the
+  // * luminance), and on white it would show
+  vec4 premultiplied = vec4(color.a > 0.0 ? clamp(color.rgb, 0.0, 1.0) * color.a : vec3(0.0), color.a);
+  // * on white, where it is to be sent as a JPEG, which has no alpha
+  gl_FragColor = uOnWhite > 0.5 ? vec4(over(premultiplied, vec3(1.0)), 1.0) : premultiplied;
 }
 `;

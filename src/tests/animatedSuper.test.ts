@@ -1,21 +1,12 @@
 import {AnimatedSuper} from '@components/animatedSuper';
 import {AnimatedCounter} from '@components/animatedCounter';
 import {setAppWindow} from '@helpers/appWindow';
-import {queueAnimationFrames} from '@/tests/helpers/animationFrames';
+import {drawnByHand} from '@/tests/helpers/animationFrames';
 
-/*
- * A row a change leaves is taken away once its transition is over. The transition starts in the frame
- * that renders the change, which a long task right after the change (a paid reaction's effect starting)
- * holds back - so the time is counted from that frame, or the row went halfway through its fade.
- */
-
-let frames: FrameRequestCallback[];
+let draw: ReturnType<typeof drawnByHand>;
 
 beforeEach(() => {
-  ({frames} = queueAnimationFrames());
-  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((handle) => {
-    frames[handle - 1] = undefined;
-  });
+  draw = drawnByHand();
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
 });
 
@@ -26,11 +17,9 @@ afterEach(() => {
 });
 
 function renderFrame() {
-  const callbacks = frames.splice(0);
-  callbacks.forEach((callback) => callback?.(performance.now()));
+  draw(performance.now());
 }
 
-/** rows 1 and 2, rolling from 1 to 2 */
 function rollFromOneToTwo() {
   const animatedSuper = new AnimatedSuper({duration: 200});
   document.body.append(animatedSuper.container);
@@ -43,7 +32,6 @@ function rollFromOneToTwo() {
 test('a row a change leaves stays for the transition counted from the frame that renders the change', () => {
   const animatedSuper = rollFromOneToTwo();
 
-  // * the long task: no frame for a while
   vi.advanceTimersByTime(1000);
   expect(animatedSuper.container.textContent).toBe('12');
 
@@ -59,7 +47,6 @@ test('a change that comes before the rows of the last one are gone keeps the one
   renderFrame();
   vi.advanceTimersByTime(100);
 
-  // * back to 1 halfway: the frame of the first change does not take it away under the second
   animatedSuper.animate(1, 2);
   vi.advanceTimersByTime(1000);
   expect(animatedSuper.container.textContent).toBe('12');
@@ -85,8 +72,6 @@ test('a counter keeps the decimals a shorter text leaves until their roll is ove
 });
 
 test('what waits for the end of a roll is done at once when the app changes windows', () => {
-  // * the frames and timers of a Picture-in-Picture window close with it: the app leaving it must not leave
-  // * the rows of a roll, or the decimals of a shorter count, behind
   const iframe = document.createElement('iframe');
   document.body.append(iframe);
   const counter = new AnimatedCounter({duration: 200});
@@ -103,7 +88,6 @@ test('what waits for the end of a roll is done at once when the app changes wind
     setAppWindow(window);
   }
 
-  // * and its frame, coming after all, does nothing more
   iframe.remove();
   renderFrame();
   vi.advanceTimersByTime(1000);

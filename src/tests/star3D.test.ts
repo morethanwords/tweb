@@ -48,7 +48,6 @@ describe('Star3D', () => {
     document.body.append(painted);
     try {
       expect(computeFinalBackgroundColor(element, Infinity)).toBe('rgb(24, 37, 51)');
-      // * the spoilers' own walk keeps its limit
       expect(computeFinalBackgroundColor(element)).toBeUndefined();
     } finally {
       painted.remove();

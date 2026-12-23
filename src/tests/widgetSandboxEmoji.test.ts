@@ -1,6 +1,5 @@
 import {splitWidgetEmoji} from '@lib/widgetSandbox/emoji';
 
-// A widget's text with the client's emoji (RendererEnv.emoji): split into its parts, as many as the renderer takes.
 describe('a widget\'s emoji', () => {
   it('splits a text into its plain parts and the emoji the client draws', () => {
     const runs = splitWidgetEmoji('a😀b');

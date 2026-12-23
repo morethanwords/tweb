@@ -3,11 +3,6 @@ import createUpdatesManager from '@/tests/helpers/updatesManager';
 import outputPeer from '@/tests/helpers/outputPeer';
 import {Message, Update, Updates} from '@layer';
 
-// A text message in a private chat or a basic group comes as updateShortMessage / updateShortChatMessage, which
-// the client turns into a whole message. One sent via an inline bot names the bot in via_bot_id, and the message
-// keeps it, as tdesktop's does: without it the bubble lost its "via @bot". As for any message naming a peer, a bot
-// the client does not know yet is waited for with a difference (tdesktop's DataIsLoaded).
-
 const selfId = 1 as UserId;
 const userId = 7 as UserId;
 const botId = 9 as UserId;

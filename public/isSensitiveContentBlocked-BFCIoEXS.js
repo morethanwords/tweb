@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+function e(e,t){return`${e}_g${t}`}function t(e){let{byMessage:t,byAlbum:r}=e.grouping,i=t=>{let n=e.albumOf(t);return n===void 0?void 0:r.get(n)};e.items.forEach((r,a)=>{let o=r.map(n=>t.get(e.keyOf(n))??i(n)).find(Boolean);for(let s of r){let r=e.keyOf(s);if(t.has(r))continue;let c=i(s)??o??(o=e.make(a));e.add(c,s),n(e.grouping,r,e.albumOf(s),c)}})}function n(e,t,n,r){e.byMessage.has(t)||e.byMessage.set(t,r),n!==void 0&&!e.byAlbum.has(n)&&e.byAlbum.set(n,r)}function r(e,t){return!e&&!!t}export{e as i,t as n,n as r,r as t};
+//# sourceMappingURL=isSensitiveContentBlocked-BFCIoEXS.js.map

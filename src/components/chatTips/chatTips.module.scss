@@ -1,15 +1,5 @@
-/*
- * Empty-column tip cards (see `@components/chatTips/index.tsx`), laid out after the macOS client's
- * widgets — `WidgetView` for the card, `WidgetListView` for the carousel and its nav pills.
- *
- * `.mount` is the zero-height hook appended next to `.chats-container`; everything visible hangs
- * off `.host`, which fills `#column-center` (its positioned ancestor) and centres the stage.
- */
-
 @use "../../scss/shared" as *;
 
-// macOS lays every widget out at a fixed 320×320 and centres it; the fixed size is what lets the
-// cards cross-fade over each other without the stage resizing under the nav.
 $card-size: 20rem;
 $card-padding: 1rem;
 
@@ -29,9 +19,23 @@ $card-padding: 1rem;
   z-index: 1;
 }
 
-// While a chat is open. Not unmounted (see the component) and not `display: none` either: the
-// cards keep their layout and their already-rendered stickers, ready for the next time the column
-// empties. `visibility` is what takes them out of painting and hit-testing.
+.host,
+.toggleButton {
+  transition: opacity var(--transition-standard-in), visibility 0s;
+
+  @include animation-level-global(0) {
+    transition: none;
+  }
+}
+
+.hostUnderNews,
+.toggleButtonHidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--transition-standard-out), visibility 0s var(--transition-standard-out-time);
+}
+
 .hostHidden {
   visibility: hidden;
   pointer-events: none;
@@ -45,9 +49,6 @@ $card-padding: 1rem;
   padding: 0 1rem;
 }
 
-// Corner button that collapses the deck to the "select a chat" pill and back — macOS keeps the
-// same toggle in the top-right of its empty chat view. Same floating-pill recipe as the auth
-// flow's corner buttons.
 .toggleButton {
   @include service-plate();
 
@@ -58,10 +59,6 @@ $card-padding: 1rem;
   display: flex;
 }
 
-// Always-on hint at the bottom of the column, drawn like a chat's service message. It stays put
-// while the deck scales in and out above it.
-// Sits under the deck, centred in the column, and cross-fades against it — macOS keeps its label
-// in the same place and just changes its opacity when the widgets come and go.
 .selectChat {
   position: absolute;
   inset: 0;
@@ -94,7 +91,6 @@ $card-padding: 1rem;
   user-select: none;
 }
 
-// Flex spacers that centre the stack vertically while still letting it scroll on a short column.
 .placeholder {
   flex: 1;
   min-height: 1rem;
@@ -108,8 +104,6 @@ $card-padding: 1rem;
   position: relative;
   z-index: 1;
   transform-origin: center;
-  // Appearing overshoots slightly (the same back-out curve the corner button scales in with);
-  // macOS springs it in and takes it out flat, so the hide leg uses the standard easing.
   transition: opacity var(--transition-standard-out), transform var(--btn-corner-transition), visibility 0s;
 
   @include animation-level-global(0) {
@@ -117,8 +111,6 @@ $card-padding: 1rem;
   }
 }
 
-// macOS animates its widget deck between scale .1 and 1 with the alpha; the label underneath
-// stays put and only this block moves.
 .carouselHidden {
   opacity: 0;
   visibility: hidden;
@@ -126,21 +118,16 @@ $card-padding: 1rem;
   transform: scale(.1);
   transition: opacity var(--transition-standard-out), transform var(--transition-standard-out), visibility 0s var(--transition-standard-out-time);
 
-  // reduced: the deck fades where it stands
   @include animation-level-below-global(2) {
     transform: none;
   }
 }
 
-// Fixed box the cards are absolutely stacked in, so the outgoing and incoming card overlap
-// during the cross-fade instead of pushing each other down.
 .stage {
   position: relative;
   width: 100%;
   height: $card-size;
 }
-
-// ----- Card (macOS WidgetView) ---------------------------------------
 
 .card {
   width: 100%;
@@ -160,7 +147,6 @@ $card-padding: 1rem;
   line-height: var(--line-height-16);
 }
 
-// Segmented row of outlined pills — the card's primary control (macOS WidgetButton).
 .buttons {
   flex: 0 0 auto;
   display: flex;
@@ -186,8 +172,7 @@ $card-padding: 1rem;
   line-height: var(--line-height-13);
   font-weight: var(--font-weight-bold);
   color: var(--primary-text-color);
-  // Ring rather than a real border: macOS thickens the border on select, which would shift the
-  // row's layout by a fraction of a pixel every time the selection moves.
+  // Use an inset ring so thickening the selected outline leaves the row's layout in place.
   box-shadow: inset 0 0 0 1px var(--border-color);
   transition: box-shadow var(--transition-standard-in), color var(--transition-standard-in);
 
@@ -237,7 +222,6 @@ $card-padding: 1rem;
   margin-bottom: .625rem;
 }
 
-// Bottom line with the link into the matching settings screen.
 .description {
   flex: 0 0 auto;
   @include text-center();
@@ -251,49 +235,29 @@ $card-padding: 1rem;
 
 }
 
-// ----- Appearance card ------------------------------------------------
-
 .themes {
-  // The strip's own 6.5rem height is tuned for a settings section and leaves a third of the card's
-  // content slot empty above the description. Give the thumbnails a size of their own instead, and
-  // centre the strip so what it still doesn't take splits above and below it rather than piling up
-  // against the description.
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
 
-  // `.themes-container` ships the sidebar's section-edge extension — `width: 100% + 1rem` with
-  // -.5rem side margins — sized for a settings section's gutter. Restate it at the card's own
-  // gutter so the scroller runs right up to the card's edges and tiles slide under them, instead
-  // of stopping half a gutter short and leaving an empty band at each end.
   :global(.themes-container) {
-    // Up on the settings strip's 6.5rem by enough to close most of the gap under it, while the
-    // thumbnails stay thumbnails and four of them still read as a row.
     height: 7.625rem;
     width: calc(100% + #{$card-padding * 2});
     margin-inline: -$card-padding;
 
-    // The strip's own edge spacers are sized for the section gutter it was extended by. Widening
-    // the extension without widening them leaves the first and last tile half a gutter short of
-    // the card's content edge — they have to match the extension, not the sidebar's.
     &:before,
     &:after {
       width: $card-padding;
     }
   }
 
-  // The thumbnail's width is fixed at 4.5rem for a 6.5rem strip; derive it from the height instead
-  // so the strip above is the only size to tune, and keep the strip's own 3:4 thumbnail ratio.
   :global(.theme-container) {
     width: auto;
     aspect-ratio: 3 / 4;
   }
 
-  // Everything drawn on a thumbnail is sized in rem for that 4.5x6rem box and would rattle around
-  // a bigger one. Restate the sizes as the same fractions of the thumbnail (e.g. the emoji's
-  // 1.75rem of 4.5rem) so they scale with it.
   :global(.theme-emoticon) {
     width: 38.89%;
     height: auto;
@@ -306,7 +270,6 @@ $card-padding: 1rem;
     height: 20.83%;
   }
 
-  // the same sides as the strip's own rule (`_themes.scss`), so these replace its insets
   :global(.theme-bubble.is-out) {
     top: 8.33%;
     inset-inline-end: 8.33%;
@@ -318,11 +281,6 @@ $card-padding: 1rem;
   }
 }
 
-// ----- Chats card -----------------------------------------------------
-
-// Holds the left sidebar search's own "people" items (see `renderTopPeerItem`), laid out as the
-// macOS widget's 4x2 grid instead of the search's horizontal scroller. Only the arrangement is
-// ours — each tile is the search's `.chatlist-chat`, so avatar, title and ripple all match.
 .peers {
   flex: 1 1 auto;
   min-height: 0;
@@ -363,14 +321,10 @@ $card-padding: 1rem;
   line-height: var(--line-height-14);
 }
 
-// ----- Stickers card --------------------------------------------------
-
 .stickerSets {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
-  // A cover is already as wide as a third of the card allows, so the height it leaves over is
-  // small — split it above and below the row instead of piling it all up against the description.
   align-items: center;
 }
 
@@ -395,8 +349,6 @@ $card-padding: 1rem;
 
 .stickerSetCover {
   position: relative;
-  // Nearly the whole column (a third of the card's 18rem content width). macOS keeps its cover at
-  // 72px in a wider column and leaves the rest of the slot empty; here the cover takes it.
   width: 5.5rem;
   height: 5.5rem;
   flex: 0 0 auto;
@@ -413,11 +365,6 @@ $card-padding: 1rem;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-
-// ----- Nav pills (macOS WidgetNavigationButton) -----------------------
-//
-// Two service-coloured pills sitting on the wallpaper, pinned to the card's left and right edges
-// 10px below it. Same recipe as the auth flow's floating corner buttons.
 
 .nav {
   display: flex;
@@ -437,8 +384,6 @@ $card-padding: 1rem;
   border-radius: 1rem;
   // The ripple is a child that scales past the button box — the radius alone doesn't clip it.
   overflow: hidden;
-  // `.btn-primary` lays its content out as a block, which leaves the arrow sitting on the text
-  // baseline instead of on the text's optical centre. Centre the pair as one flex row.
   display: flex;
   align-items: center;
   justify-content: center;
@@ -451,29 +396,18 @@ $card-padding: 1rem;
   :global(.button-icon) {
     flex: 0 0 auto;
     font-size: 1.125rem;
-    // The glyph's own box is taller than its ink; nudge it onto the text's optical centre.
     line-height: 1;
   }
 }
-
-// ----- Card slots (macOS WidgetListView.present) ----------------------
-//
-// One slot per tip, all stacked and all kept in the DOM. The showing one is opaque and centred;
-// the rest wait faded out at `--tip-slide` (set per card by the shell from its position relative
-// to the current tip), so a step slides the old card out one way and the new one in from the
-// other. `visibility` flips only after the fade so a waiting card is never a click target and
-// never reachable by keyboard, while still being laid out — the theme strip measures itself.
 
 .slot {
   position: absolute;
   inset: 0;
   opacity: 0;
   pointer-events: none;
-  // `--tip-slide` says next/previous along the line: the next card waits at the inline end
   transform: translateX(calc(var(--tip-slide) * var(--reflect)));
   transition: opacity .3s ease, transform .3s ease;
 
-  // reduced: the cards crossfade in place
   @include animation-level-below-global(2) {
     transform: none;
   }

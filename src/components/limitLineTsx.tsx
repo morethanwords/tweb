@@ -38,13 +38,9 @@ export function LimitLineTsx(props: {
   let tailContainerRef!: HTMLDivElement;
 
   const isSlider = props.onScrub !== undefined
-  // * `reverse` fills against the reading direction; the layout itself follows the line (the parts'
-  // * row and the mask in CSS), while the hint is placed in screen pixels: from the right when the
-  // * fill runs right to left
   const isReverse = () => props.reverse ?? false
   const isFilledFromRight = () => isReverse() !== I18n.getIsRTL()
 
-  // * the hint stands in screen pixels: a direction switched on the fly moves it to the other side
   createEffect(on(I18n.isRTL, () => updateHintPosition(), {defer: true}))
 
   onMount(() => {
@@ -65,14 +61,12 @@ export function LimitLineTsx(props: {
     const progress$ = progress()
     let sliderTipPosition = progress$ * parentWidth
     if(isSlider) {
-      // adjust for slider thumb (30 - thumb width + padding)
       sliderTipPosition += 30 * (1 - progress$) - 15;
     }
     if(isFilledFromRight()) {
       sliderTipPosition = parentWidth - sliderTipPosition;
     }
 
-    // hint position
     const hintLeft = sliderTipPosition - hintWidth / 2;
     const hintPadding = isSlider ? 8 : 0;
     const minHintLeft = hintPadding;
@@ -87,7 +81,6 @@ export function LimitLineTsx(props: {
       hintRef.style.setProperty('--right', parentWidth - hintWidth - hintLeftClamped + 'px');
     }
 
-    // tail position
     const tailWidth = 46;
     const halfTailWidth = tailWidth / 2;
     const extra = 15;
@@ -109,14 +102,12 @@ export function LimitLineTsx(props: {
     tailContainerRef.style.setProperty('--tail-left', (tailLeftClamped - hintLeftClamped) + 'px');
     tailRef.style.setProperty('--tail-left-relative', String(clamp((sliderTipPosition - hintLeftClamped) / hintWidth, 0, 1)));
 
-    // tail clip
     const cutoffStart = isSlider ? 8 : 0;
     const tailCutoffLeft = tailLeft2 > cutoffStart ? 0 : clamp((Math.abs(tailLeft2 - cutoffStart) / tailWidth) * 100, 0, 50);
     const tailRight = parentWidth - tailLeft2 - tailWidth;
     const tailCutoffRight = tailRight > cutoffStart ? 0 : clamp((Math.abs(tailRight - cutoffStart) / tailWidth) * 100, 0, 50);
     tailContainerRef.style.clipPath = `inset(0 ${tailCutoffRight}% 0 ${tailCutoffLeft}%)`;
 
-    // border rounding
     const borderRadius = 24;
     const roundingAt = isSlider ? 20 : 14;
     const roundingStart = borderRadius - roundingAt;

@@ -42,31 +42,21 @@ import type {AppManagers} from '@lib/managers';
 import {trackWidgetCarrier} from '@lib/widgetSandbox/publicData';
 import type {WidgetStorageBinding} from '@lib/widgetSandbox/storage';
 import {getWidgetTheme, watchChatTheme} from '@lib/widgetSandbox/theme';
+import liteMode from '@helpers/liteMode';
 import {measureContentSafeArea, NO_CONTENT_SAFE_AREA} from '@lib/widgetSandbox/safeArea';
 import themeController from '@helpers/themeController';
 import type {ContentSafeArea, WidgetHost} from 'widget-sandbox/host/widget-host';
 import styles from '@components/widgetSandbox/widgetBlock.module.scss';
 
-/** The part of a scrollable a height change corrects (Scrollable's). */
 export type WidgetScroller = {container: HTMLElement, scrollPosition: number, setScrollPositionSilently: (value: number) => void};
 
-/**
- * `waiting`: in the chat, not started, keeping its place (its bubble went in out of sight): it starts as it comes near
- * the screen; `starting`: in the chat with nothing drawn yet (an engine that boots on its own, a start that took longer
- * than the chat waited); `parked`: the engine is gone and its last picture stays (too many widgets alive); `crashed`:
- * it died MAX_CRASHES times in a row before this bubble was built, so there is no picture of it, only the placeholder.
- */
 type WidgetState = 'idle' | 'waiting' | 'starting' | 'running' | 'parked' | 'stopped' | 'crashed' | 'failed';
 
-/** What a start needs from the network and the disk, and the engine it runs on. */
 type Preparation = {runtime: WidgetRuntime, storage: WidgetStorage, transport: WidgetSyncTransport, engine?: WidgetEngine};
 
-/** A widget that died this many times in a row stays stopped until the app restarts or its HTML changes (D22). */
 const MAX_CRASHES = 2;
-/** How long a widget in a chat waits after `theme_changed` for the chat to apply its colours (watchChatTheme). */
 const CHAT_THEME_WAIT_MS = 1000;
 
-/** Deaths in a row per widget, kept across re-renders of its bubble. */
 const crashes = new Map<string, {html: string, count: number}>();
 
 // Taps and double taps belong to a running widget alone (docs/sdk-v1.md §5.5): in the shadow renderer they would
@@ -75,12 +65,7 @@ const crashes = new Map<string, {html: string, count: number}>();
 // them (onGestureClaim). The iframe keeps its events to itself anyway.
 const OWN_EVENTS = ['pointerdown', 'mousedown', 'click', 'dblclick'] as const;
 
-/**
- * Where the widget's frame sits in its block, and what says when the block enters the document: the moment a
- * widget started off screen moves in (its first task done, its height known), or an `inline` one runs. Entering
- * another window's document later (the client moving into Document Picture-in-Picture) moves the renderers' frames
- * and observers there.
- */
+// Move the staged frame in during connection so the chat measures the bubble with the widget's rendered height.
 class WidgetSlotElement extends HTMLElement {
   public onConnect: () => void;
 
@@ -108,24 +93,14 @@ function startWhenAwaited(start: () => Promise<void>): Promise<void> {
   } as Promise<void>;
 }
 
-/**
- * How near the screen a widget that waits (`lazy`) starts: within a screen above or below what its scroller shows (a
- * vertical rootMargin percentage is of the root's height in Chromium, Firefox and WebKit alike).
- */
 const NEAR_MARGIN = '100% 0px';
-/** One observer per scroller, for every widget waiting in it. */
 const nearObservers = new WeakMap<Element, {observer: IntersectionObserver, callbacks: Map<Element, () => void>}>();
 
-/**
- * Calls `callback` once, when `element` comes within NEAR_MARGIN of what `root` shows (the viewport, without one);
- * returns what stops the wait.
- */
 function whenNear(element: HTMLElement, root: HTMLElement | undefined, callback: () => void) {
   const key = root ?? element.ownerDocument.documentElement;
   let entry = nearObservers.get(key);
   if(!entry) {
     const callbacks = new Map<Element, () => void>();
-    // made in the element's own window (the client may be in Document Picture-in-Picture)
     const view = element.ownerDocument.defaultView ?? window;
     const observer = new view.IntersectionObserver((entries) => {
       for(const {target, isIntersecting} of entries) {
@@ -147,118 +122,59 @@ function whenNear(element: HTMLElement, root: HTMLElement | undefined, callback:
   };
 }
 
-/**
- * An HTML widget (`messageMediaWidget`): the widget's script in QuickJS, its DOM validated before it reaches the
- * renderer. The engine runs off the page's thread (the `worker` transport) and the widget runs its first task while
- * its bubble is built, in a hidden copy of the bubble at its width (staging.ts): the chat waits for that
- * (`loadPromises`), and the widget's frame moves into the bubble as the bubble enters, so the chat lays the bubble out,
- * and keeps its scroll, with the widget's content already in it, and nothing moves after. A widget that starts again
- * (shown after it was parked, new HTML) starts hidden over its picture and takes its place once it has drawn. It pauses
- * with the chat's other animations (out of view, another chat, a hidden tab), takes the colours of the bubble it sits
- * in, and keeps only its picture when too many widgets are alive. A bubble that goes in out of sight (`lazy`) waits for
- * nothing: its widget keeps the place it is known to take and starts as it comes near the screen.
- */
 export default function WidgetBlock(props: {
-  /** The widget's source; another one restarts the widget on the same storage. */
   html: string,
-  /** The bot's width in pixels, kept within [WIDGET_MIN_WIDTH, the container's width]; without one it fills its container. */
   width?: number,
-  /** The bot's height in pixels, kept within [WIDGET_MIN_HEIGHT, WIDGET_MAX_HEIGHT]; without one it takes its content's, clipped at WIDGET_MAX_HEIGHT. */
   height?: number,
   class?: string,
   chat?: Chat,
-  /** Identifies the widget across re-renders of its message (the remembered height, the crash count). */
   widgetKey: string,
-  /** The message's Web Storage; without it the widget starts empty every time. */
   storage?: WidgetStorageBinding,
-  /** The bubble's: resolves when the widget has drawn, or can draw without waiting. */
   loadPromises?: Promise<any>[],
-  /**
-   * The bubble goes in out of sight (beyond an opening chat's screen, history loaded by scrolling): the widget holds
-   * none of it back and starts as it comes near the screen, keeping meanwhile the place it is known to take (the bot's
-   * height, else the one it had when it last ran).
-   */
   lazy?: boolean,
-  /**
-   * Watches for its bubble to go out of sight while the bubble waits for it (as the heights of the widgets around it
-   * come to be known); then it waits no more, and the widget waits to come near the screen. Returns what stops it.
-   */
   whenOutOfSight?: (onOutOfSight: () => void) => () => void,
-  /** The layout its content wraps to (its chat's width and text size): a height it reports is remembered with it. */
   layout?: () => string,
-  /** The widget changed its height. */
   onLayout?: (element: HTMLElement) => void,
-  /** The bubble took a press from the widget (a hold, a swipe, the scroll, back, a right click). */
   onBubbleGesture?: (gesture: BubbleGesture) => void,
-  /** The widget's state as its message has it now; a change reaches the running widget. */
   data?: WidgetData,
-  /** The message's flags, the chat's kind and the viewer; `preview`: an inline result, which takes no input. */
   context?: WidgetContext,
-  /** The widget's requests to the bot (without it the framework refuses them). */
+  isProtected?: boolean,
   onRequest?: WidgetHostOptions['onRequest'],
-  /** The widget's wallet calls, with `context.wallet` (without it the framework refuses them). */
   onWallet?: WidgetHostOptions['onWallet'],
-  /** `TelegramWidget.copyText`. */
   onCopyText?: (text: string) => void,
-  /** A shared widget: polled for its shared state while it watches it and is in view (publicData.ts). */
   publicData?: {widgetId: string, peerId: PeerId, mid: number, managers: AppManagers},
-  /** What scrolls the widget, if not its chat's bubbles: a height change keeps the widget's anchored edge in place there. */
   scrollable?: WidgetScroller,
-  /**
-   * What the client draws over the widget's bottom corner — its message's time, when no caption is below the widget —
-   * and the widget keeps clear of (the content safe area); none: nothing is drawn over it.
-   */
   timeOver?: () => HTMLElement | undefined
 }) {
   let element: HTMLDivElement;
-  /** The widget on screen, and its frame in the slot. */
   let host: WidgetHost;
   let frame: HTMLDivElement;
-  /** A widget starting off screen (`worker`), until it takes the place of what is on screen. */
   let next: {host: WidgetHost, frame: HTMLDivElement, stage: WidgetStage, loaded: boolean};
-  /** The widget starting off screen is dropped. */
   const dropNext = () => {
     next?.host.destroy();
     next?.stage.dispose();
     next = undefined;
   };
   let unregisterLive: () => void;
-  /** What ends the message selection's hold a press of the widget started (selection.holdOn): a frame's release. */
   let releaseHold: () => void;
-  /**
-   * The hold ends with the press, or with the widget on screen that took it: one that goes (gone, parked, dead, another
-   * in its place) says nothing of the press any more, and a finger's touchend goes to what is gone.
-   */
+  // Release the selection hold when the widget goes away because touchend may still target the removed frame.
   const endHold = () => {
     releaseHold?.();
     releaseHold = undefined;
   };
   let disposed = false;
-  /** The block has been in the document. */
   let entered = false;
   const whenEntered: (() => void)[] = [];
-  /** Bumped by every (re)start: a preparation that comes back for an older one is dropped. */
   let generation = 0;
   const [state, setState] = createSignal<WidgetState>('idle');
-  // a widget plays from the start (playback below): the intersector says only when it leaves the view, and comes back
   const [inView, setInView] = createSignal(true);
-  /** The widget on screen watches its shared state (`watchPublicData`). */
   const [watching, setWatching] = createSignal(false);
   const preview = untrack(() => props.context?.preview);
-  /**
-   * The renderer arbitrates the widget's presses: a widget that runs. A placeholder, a stopped or a parked picture is
-   * plain bubble (and a preview, whose presses are its result's).
-   */
   const ownsInput = () => !preview && state() === 'running';
-  // read once: the resize callbacks run outside any root, and the key does not change for a block
   const widgetKey = untrack(() => props.widgetKey);
   const [height, setHeight] = createSignal(getRememberedWidgetHeight(widgetKey));
   const supported = isWidgetSandboxSupported();
   const fixedHeight = () => getWidgetFixedHeight(props.height);
-  /**
-   * What each host was given last of a kind (as JSON), so that the same again is not sent; `send` sends a change and
-   * `remember` notes what a host was made with.
-   */
   const sendChanged = <T, >(send: (target: WidgetHost, value: T) => void) => {
     const sent = new WeakMap<WidgetHost, string>();
     return {
@@ -271,21 +187,18 @@ export default function WidgetBlock(props: {
       remember: (target: WidgetHost, value: T) => sent.set(target, JSON.stringify(value))
     };
   };
-  // the colours of the bubble the widget sits in, read where its frame is (a copy of the bubble while it is staged)
   const theme = (from: HTMLElement = element) => getWidgetTheme(from, themeController.isNight() ? 'dark' : 'light');
   const themes = sendChanged<ReturnType<typeof getWidgetTheme>>((target, value) => target.setTheme(value));
   const applyTheme = (target: WidgetHost, from?: HTMLElement) => themes.send(target, theme(from));
+  const isProtected = () => !!props.isProtected;
+  const reducedMotion = () => !liteMode.isAvailable('motion');
+  const protections = sendChanged<boolean>((target, value) => target.setProtected(value));
+  const motions = sendChanged<boolean>((target, value) => target.setReducedMotion(value));
   const showsPlaceholder = () => !supported || state() === 'waiting' || state() === 'starting' || state() === 'crashed' || state() === 'failed';
 
-  /** The band and the corner the time takes over the block, as laid out in the document (none before it is there). */
   const measureSafeArea = () => measureContentSafeArea(element, untrack(() => props.timeOver?.()), I18n.getIsRTL());
   const safeAreas = sendChanged<ContentSafeArea>((target, area) => target.setContentSafeArea(area));
   const applySafeArea = safeAreas.send;
-  /**
-   * Only with the bubble's layout: the time widened ("edited", views), the language turned the corner's side. A widget
-   * still in the copy of its bubble measures the copy's time; nothing is measured while the block is out of the
-   * document (what was given stands).
-   */
   const updateSafeArea = () => {
     if(host && element.isConnected) applySafeArea(host, measureSafeArea());
     if(!next) return;
@@ -296,8 +209,6 @@ export default function WidgetBlock(props: {
 
   const slot = document.createElement(SLOT_TAG) as WidgetSlotElement;
   slot.className = classNames(styles.Slot, preview && styles.IsPreview);
-  // a preview takes no input: a tap on it is its result's, and its controls are no stops of the keyboard's (with or
-  // without the a11y layer: a preview never takes input; its result's title and description name it)
   if(preview) slot.inert = true;
   else OWN_EVENTS.forEach((type) => slot.addEventListener(type, (e) => {
     if(untrack(ownsInput)) e.stopPropagation();
@@ -316,7 +227,6 @@ export default function WidgetBlock(props: {
     }
 
     entered = true;
-    // inserted inside the chat's own insertion: a failure here must not break it
     for(const fn of whenEntered.splice(0)) {
       try {
         fn();
@@ -326,13 +236,10 @@ export default function WidgetBlock(props: {
       }
     }
 
-    // in with nothing drawn, its start still preparing (the chat waited no longer: the engine or the storage slow to
-    // come): the placeholder keeps the place, at the height the widget is known to take
     if(!host && untrack(state) === 'idle' && generation) setState('starting');
   };
   const onEntered = (fn: () => void) => entered ? fn() : whenEntered.push(fn);
 
-  /** Marks the bubble complete (the chat is waiting for its media); without a chat to wait, it is complete now. */
   let markComplete: () => void;
   const bubbleComplete = new Promise<void>((resolve) => markComplete = resolve);
 
@@ -340,7 +247,6 @@ export default function WidgetBlock(props: {
     const entry = crashes.get(widgetKey);
     return entry?.html === props.html ? entry.count : 0;
   };
-  /** A run that ends without dying — parked, or its bubble gone — breaks the row of deaths (D22: "in a row"). */
   const endRun = () => {
     if(untrack(state) === 'running' && untrack(crashCount)) crashes.delete(widgetKey);
   };
@@ -350,7 +256,6 @@ export default function WidgetBlock(props: {
     lastVisibleAt: 0,
     park: () => {
       unregisterLive = undefined;
-      // a widget that died holds no engine and stays stopped (MAX_CRASHES); it is not registered by then anyway
       if(state() === 'stopped') return;
       endRun();
       endHold();
@@ -360,11 +265,8 @@ export default function WidgetBlock(props: {
     }
   };
 
-  // played and paused with the chat's animations (animationIntersector); out of view, the chat or the tab behind
-  // another, a heavy animation running pause it. It starts playing, as the widget does (its first task has run by the
-  // time the bubble enters the chat): the intersector pauses only what plays, and a widget that entered out of view
-  // must stop.
   const playback: AnimationItemWrapper = {
+    // Start unpaused so the intersector can pause a widget that has already drawn before entering out of view.
     paused: false,
     autoplay: true,
     loop: true,
@@ -386,17 +288,10 @@ export default function WidgetBlock(props: {
     remove: noop
   };
 
-  /**
-   * A height change keeps what is on screen in place: on screen the edge the widget chose (`setResizeAnchor`,
-   * docs/integration.md "Bubble sizing"), above the screen the bottom one, next to what is on screen — read before the
-   * new height lays the block out, the scroll corrected after by as much as the edge has moved (the chat's scroller does
-   * not anchor its content by itself; one that does has moved it back already). The top edge on screen, and anything
-   * below the screen, moves nothing on screen.
-   */
   const measureBlock = () => {
     const scrollable: WidgetScroller = props.scrollable ?? props.chat?.bubbles?.scrollable;
     if(!scrollable || !element.isConnected) return;
-    // what of it is seen: a chat's bubbles run on under its topbar and input field
+    // Use the bubbles viewport because the chat scroller extends beneath the topbar and input field.
     const view = (props.scrollable ? scrollable.container : props.chat.bubblesViewport ?? scrollable.container).getBoundingClientRect();
     return {scrollable, view, rect: element.getBoundingClientRect()};
   };
@@ -409,6 +304,7 @@ export default function WidgetBlock(props: {
   const readAnchoredEdge = (anchor: ResizeAnchor) => getAnchoredEdge(measureBlock(), anchor);
   const keepAnchoredEdge = (edge: ReturnType<typeof readAnchoredEdge>) => {
     if(!edge) return;
+    // Measure the remaining shift after layout so native scroll anchoring, where enabled, is taken into account.
     const moved = element.getBoundingClientRect().bottom - edge.bottom;
     if(Math.abs(moved) >= .5) edge.scrollable.setScrollPositionSilently(edge.scrollable.scrollPosition + moved);
   };
@@ -427,7 +323,6 @@ export default function WidgetBlock(props: {
     return div;
   };
 
-  /** Creates a host into `container`, which takes the colours of `themeFrom`; `safeArea`: what is drawn over it. */
   const createHost = (
     {runtime, storage, transport, engine}: Preparation,
     container: HTMLElement,
@@ -436,17 +331,16 @@ export default function WidgetBlock(props: {
     events: {onLoaded: () => void, onDead: () => void}
   ) => {
     const html = untrack(() => props.html);
-    // an `inline` widget can die inside createHost, before it returns
     const ref: {host?: WidgetHost} = {};
     const initialTheme = untrack(() => theme(themeFrom));
     const created = ref.host = runtime.createHost(container, html, {
       theme: initialTheme,
-      // before the first render, so the first height already has the band
       contentSafeArea: safeArea,
+      isProtected: untrack(isProtected),
+      reducedMotion: untrack(reducedMotion),
       locale: getWidgetLocale(),
       storage,
       renderer: untrack(widgetRendererKind),
-      // the one it was prepared for, with its engine (the switch may have moved since)
       transport,
       engine,
       visible: live.visible !== false,
@@ -459,14 +353,11 @@ export default function WidgetBlock(props: {
       onWatchPublicData: (on) => {
         if(ref.host === host) setWatching(on);
       },
-      // the height of the block is the widget's on screen, or (none there yet) the placeholder's, which takes the height
-      // the widget starting under it reports
       onBeforeResize: (_, anchor) => {
         if((ref.host === host || (!host && entered)) && !untrack(fixedHeight)) anchoredEdge = readAnchoredEdge(anchor);
       },
       onResize: (value) => {
         if(!untrack(fixedHeight)) {
-          // the layout is read before the height is written
           rememberWidgetHeight(widgetKey, value, props.layout?.());
           setHeight(value);
         }
@@ -481,7 +372,6 @@ export default function WidgetBlock(props: {
         crashes.set(widgetKey, {html, count: untrack(crashCount) + 1});
         if(ref.host && ref.host === host) {
           endHold();
-          // the engine is gone: nothing to park, and no restart in view past MAX_CRASHES
           unregisterLive?.();
           unregisterLive = undefined;
           setState('stopped');
@@ -492,14 +382,10 @@ export default function WidgetBlock(props: {
       onAction: handleWidgetAction,
       onStorageCommit: (area, values) => {
         props.storage?.commit(area, values);
-        // nobody sees it now: the write does not wait for the next commit (the tab may go first)
+        // Flush background commits immediately because the tab may close before another commit.
         if(!untrack(inView) || document.hidden) props.storage?.flush();
       },
       onGestureClaim: (claim) => setWidgetClaim(element, claim),
-      // the renderer ends a press the bubble takes for the widget (gestures.ts): a finger's hold selects the message
-      // here, at the policy's moment (the chat's own hold timer keeps off widgets); a swipe-to-reply and a right click
-      // are the chat's own recognizers', which see the shadow root's events — but a frame keeps its events, and its
-      // right click opens the message's menu from here
       bubbleGestures: !preview && {rtl: I18n.getIsRTL()},
       onBubbleGesture: (taken) => {
         props.onBubbleGesture?.(taken);
@@ -515,17 +401,13 @@ export default function WidgetBlock(props: {
         const rect = frame.getBoundingClientRect();
         frame.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: rect.left + x, clientY: rect.top + y}));
       },
-      // the press a hold above took ended: let go in a frame, whose document keeps its events. A shadow root's reach the
-      // page, which ends the hold itself — a finger's with its touchend, which comes after this and has to be cancelled
       onRelease: () => {
         if(created.element instanceof HTMLIFrameElement) endHold();
       },
-      // a widget hit-testing its own elements: while it runs off screen (its first task), out of the viewport or under
-      // the chat's topbar or input field
       hitTestable: (x, y) => {
         const staged = next?.host === ref.host ? next : undefined;
         const unreveal = staged?.stage.reveal();
-        // an `inline` widget's first task runs inside createHost, before it returns the host: its element is in the container
+        // The inline renderer can hit-test during createHost, before there is a host reference.
         const rendered = ref.host?.element ?? container.firstElementChild as HTMLElement;
         const unreach = reachPoint(rendered, x, y, staged?.stage.mover ?? element.closest<HTMLElement>('.bubble') ?? element);
         return () => {
@@ -538,8 +420,9 @@ export default function WidgetBlock(props: {
     });
     themes.remember(created, initialTheme);
     safeAreas.remember(created, safeArea);
+    protections.remember(created, untrack(isProtected));
+    motions.remember(created, untrack(reducedMotion));
 
-    // a frame is named by its title, a shadow root by its host (the name stays on with or without ?a11y=1)
     const label = I18n.format('Widget.Title', true);
     const rendered = created.element;
     if(rendered instanceof HTMLIFrameElement) {
@@ -558,20 +441,14 @@ export default function WidgetBlock(props: {
     return created;
   };
 
-  /**
-   * Puts `newHost` on screen in `newFrame`, in the place of what was there, in one task; `before`: the block as it was
-   * before `newFrame` went into it beside what was there (a widget starting in its place).
-   */
   const show = (newHost: WidgetHost, newFrame: HTMLDivElement, alive: boolean, before?: ReturnType<typeof measureBlock>) => {
     const replaced = host;
     if(frame !== newFrame) {
-      // a widget that starts again takes the place of its picture at its own height, by its own anchor
       const edge = replaced && !untrack(fixedHeight) ? getAnchoredEdge(before ?? measureBlock(), newHost.resizeAnchor) : undefined;
       const moved = newFrame.parentElement !== slot;
       slot.append(newFrame);
       frame?.remove();
       frame = newFrame;
-      // its style sheets were parsed again as it moved in from where it started
       if(moved) newHost.rebind();
       keepAnchoredEdge(edge);
     }
@@ -582,18 +459,16 @@ export default function WidgetBlock(props: {
       endHold();
       replaced.destroy();
     }
-    // as the chat last said (a widget that started off screen heard nothing since it was made)
     if(live.visible !== undefined) newHost.setVisible(live.visible);
     unregisterLive?.();
     unregisterLive = alive ? registerLiveWidget(live) : undefined;
   };
 
-  /** `inline` and the debug transports: the widget starts in its place (`inline`: drawing in the call). */
   const startInPlace = (prepared: Preparation) => {
-    // the edge it keeps is read without the new frame beside the one it replaces
     const before = host && !untrack(fixedHeight) ? measureBlock() : undefined;
     const newFrame = createFrame();
     slot.append(newFrame);
+    // The inline engine can call onLoaded or onDead before createHost returns.
     let synchronous = true, loaded = false, died = false;
     const created = createHost(prepared, newFrame, element, measureSafeArea(), {
       onLoaded: () => {
@@ -603,16 +478,10 @@ export default function WidgetBlock(props: {
       onDead: () => died = true
     });
     synchronous = false;
-    // before it is counted among the live ones, which may park it at once (a death inside createHost included)
     setState(died ? 'stopped' : loaded ? 'running' : 'starting');
     show(created, newFrame, !died, before);
   };
 
-  /**
-   * `worker`: the widget starts off screen — before its bubble is in the chat in a copy of the bubble, else hidden
-   * over its picture — and takes the place of what is on screen once it has drawn its first task. Resolves then.
-   * `superseded`: the start is let go (another one, the block gone, its bubble out of sight).
-   */
   const startOffScreen = async(prepared: Preparation, current: number, superseded: Promise<void>): Promise<void> => {
     if(!entered) await bubbleComplete;
     if(disposed || current !== generation) return;
@@ -621,7 +490,6 @@ export default function WidgetBlock(props: {
       (entered ? stageInBlock(element) : undefined);
     if(disposed || current !== generation) return stage?.dispose();
     if(!stage) {
-      // nothing to copy and not in the document yet: it starts in its place when it is
       return new Promise<void>((resolve) => onEntered(() => {
         if(!disposed && current === generation) startOffScreen(prepared, current, superseded).then(resolve, resolve);
         else resolve();
@@ -630,21 +498,17 @@ export default function WidgetBlock(props: {
 
     const newFrame = createFrame();
     stage.container.append(newFrame);
-    // the time as the copy of the bubble lays it out, or (in the chat already) as the bubble does
     const safeArea = stage.overlay ? measureContentSafeArea(stage.container, stage.overlay, I18n.getIsRTL()) :
       entered ? measureSafeArea() : NO_CONTENT_SAFE_AREA;
     return new Promise<void>((resolve) => {
-      // drawn (or dead); a death after it, before it is placed, places it as stopped
       let alive = true, placing = false;
       const take = () => {
         resolve();
         if(placing || disposed || current !== generation || next?.frame !== newFrame) return;
         placing = true;
-        // before the bubble is in the chat it moves in as the bubble enters, with its first task drawn
         onEntered(() => {
           if(disposed || current !== generation || next?.frame !== newFrame) return;
           next = undefined;
-          // before it is counted among the live ones, which may park it at once
           setState(alive ? 'running' : 'stopped');
           show(created, newFrame, alive);
           stage.dispose();
@@ -662,7 +526,6 @@ export default function WidgetBlock(props: {
       });
       dropNext();
       next = {host: created, frame: newFrame, stage, loaded: false};
-      // in the chat with nothing on screen: the placeholder keeps the place until it has drawn
       onEntered(() => {
         if(next?.frame === newFrame && !next.loaded && !host && untrack(state) === 'idle') setState('starting');
       });
@@ -680,11 +543,7 @@ export default function WidgetBlock(props: {
     props.storage?.flush();
   };
 
-  /** Prepares a start and runs it; resolves when the widget has drawn (`worker`) or can draw without waiting. */
-  /**
-   * The latest start (a restart takes the place of the one before), and what lets go of the one before: a start whose
-   * host was dropped may never settle.
-   */
+  // A destroyed host may never report its first draw. Resolve the superseded start so the bubble can finish mounting.
   let starting: Promise<void>, supersede: () => void;
   const start = (): Promise<void> => {
     const current = ++generation;
@@ -703,13 +562,11 @@ export default function WidgetBlock(props: {
     })]);
   };
 
-  /** A new widget from the HTML, over the current one (which stays on screen until the new one has drawn). */
   const restart = () => {
     props.storage?.flush();
     start();
   };
 
-  /** A waiting widget (`lazy`) starts: it has come near the screen. */
   let stopWaiting: () => void;
   const startWaiting = () => {
     stopWaiting?.();
@@ -719,7 +576,6 @@ export default function WidgetBlock(props: {
     start();
   };
 
-  /** Keeps its place until it comes near the screen, then starts. */
   const wait = () => {
     setState('waiting');
     onEntered(() => {
@@ -730,20 +586,17 @@ export default function WidgetBlock(props: {
   let stopWatchingSight: () => void;
 
   if(supported && crashCount() >= MAX_CRASHES) {
-    // the bubble was built again (the chat reopened, a caption edited): the same HTML stays stopped
     setState('crashed');
     markComplete();
   } else if(supported) {
     if(untrack(() => props.lazy)) {
-      // nothing of the bubble waits for it: it goes in with the place the widget is known to take
       markComplete();
       wait();
     } else if(props.loadPromises) {
-      // the bubble waits for this before it enters the chat: the widget has drawn by then — unless the bubble turns out
-      // to go in out of sight meanwhile, when the start is dropped and the widget waits to come near the screen
       start();
       let release: () => void;
       const released = new Promise<void>((resolve) => release = resolve);
+      // Release the chat's wait if nearby widgets resize and push this bubble out of view before it finishes drawing.
       stopWatchingSight = untrack(() => props.whenOutOfSight)?.(() => {
         stopWatchingSight = undefined;
         if(disposed || entered || next?.loaded) return;
@@ -753,7 +606,6 @@ export default function WidgetBlock(props: {
         wait();
         release();
       });
-      // the latest start: new HTML while the first one ran restarted it (the bubble still waits for it)
       const untilStarted = (): Promise<void> => {
         const current = starting;
         return current.then(() => current === starting ? undefined : untilStarted());
@@ -770,26 +622,30 @@ export default function WidgetBlock(props: {
     markComplete();
   }
 
-  // the chat's own recognizers stand back only while the renderer arbitrates the widget's presses (ownsInput)
   createEffect(() => element.toggleAttribute(WIDGET_ATTRIBUTE, ownsInput()));
 
-  // the bot's edit of the state, a new shared state from a poll: the running widget gets the events
   createEffect(on(() => props.data, (data) => {
     host?.setData(data);
     next?.host.setData(data);
   }, {defer: true}));
 
-  // the bubble's edge strip (gestures.ts) is on the leading side, which a language switch flips live
+  createEffect(on(isProtected, (value) => {
+    host && protections.send(host, value);
+    next && protections.send(next.host, value);
+  }, {defer: true}));
+  createEffect(on(reducedMotion, (value) => {
+    host && motions.send(host, value);
+    next && motions.send(next.host, value);
+  }, {defer: true}));
+
   createEffect(on(I18n.isRTL, (rtl) => {
-    // the time moves to the other corner once the document has its new direction, which comes after the signal
+    // The document direction is applied after the language signal. Measure the time's corner after that update.
     queueMicrotask(updateSafeArea);
     if(preview) return;
     host?.setBubbleGestures({rtl});
     next?.host.setBubbleGestures({rtl});
   }, {defer: true}));
 
-  // the time over the corner changes its size only with the bubble's layout ("edited", a channel's views): the band
-  // and the corner follow it then, never per frame (an observer reports a change of size, not a move)
   let timeObserver: ResizeObserver;
   onEntered(() => {
     const time = untrack(() => props.timeOver?.());
@@ -798,7 +654,6 @@ export default function WidgetBlock(props: {
     timeObserver.observe(time);
   });
 
-  // a shared widget is polled while it watches its shared state and is in view
   const publicData = untrack(() => props.publicData);
   if(publicData && supported) {
     const carrier = trackWidgetCarrier(publicData.widgetId, publicData);
@@ -826,32 +681,23 @@ export default function WidgetBlock(props: {
       controlled: true,
       type: 'widget'
     });
-    // the window idle already, or its chat kept behind another (a thread open over it): it starts paused, as what played
-    // was paused as that came about — what starts paused itself (a sticker, a GIF) waits for a play that does not come
     if(animationIntersector.isGroupHeld(group)) playback.pause();
   });
 
-  // a picture comes back to life when it is shown; a widget that died too, unless it keeps dying; one that waits starts
-  // (whatever its scroller's observer said)
   createEffect(on(inView, (visible) => {
     if(!visible) return;
     if(state() === 'waiting') startWaiting();
     else if(state() === 'parked' || (state() === 'stopped' && crashCount() < MAX_CRASHES)) restart();
   }, {defer: true}));
 
-  // new HTML (the bot edited the message): a new widget on the same storage; the same HTML keeps it running, and one
-  // that waits starts with it
   createEffect(on(() => props.html, () => {
-    // one starting where it waits (`idle` with a start going on) starts again too, on the new HTML
     if(state() !== 'waiting' && (state() !== 'idle' || generation)) restart();
   }, {defer: true}));
 
-  // the debug switches (renderer, transport, the engines'): a running widget restarts on the new one
   createEffect(on([widgetRendererKind, widgetTransport, widgetSuspend, widgetEngineCount], () => {
     if(host) restart();
   }, {defer: true}));
 
-  // the bubble's colours change with the theme (day / night, the accent, a chat's own theme)
   const applyThemes = () => {
     clearTimeout(themeFallback);
     if(host) applyTheme(host);
@@ -872,7 +718,6 @@ export default function WidgetBlock(props: {
   const chatContainer = props.chat?.container;
   if(chatContainer) unwatchChatTheme = watchChatTheme(chatContainer, applyThemes);
   else onEntered(() => unwatchChatTheme = watchChatTheme(element, applyThemes));
-  // the text tokens follow the chat's text size (appImManager has set it on the page by now)
   const onSettingsUpdated = ({key}: {key: string}) => {
     if(key === 'settings.messagesTextSize') applyThemes();
   };
@@ -880,7 +725,6 @@ export default function WidgetBlock(props: {
 
   onCleanup(() => {
     disposed = true;
-    // the start the bubble may still wait for lets go: a host dropped before it has drawn never says so
     supersede?.();
     stopWaiting?.();
     stopWatchingSight?.();

@@ -1,9 +1,5 @@
 import {JSONValue} from '@layer';
 
-/**
- * A plain value as the MTProto `JSONValue` it is sent as — the inverse of what the deserializer
- * hands back for one. `undefined` goes as `jsonNull`.
- */
 export default function toJSONValue(value: any): JSONValue {
   if(value === null || value === undefined) {
     return {_: 'jsonNull'};

@@ -1,10 +1,3 @@
-/*
- * updatePhoneCall routing between tabs. A ringing request goes to exactly one
- * tab (one popup, one ringtone); every later state of the call has to reach
- * ALL tabs of the account, because the CallInstance lives in whichever tab the
- * call started in. Routing those by idle time as well lost phoneCallDiscarded
- * and phoneCall the moment the user focused another tab mid-call.
- */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -17,7 +10,7 @@ vi.mock('@lib/mainWorker/mainMessagePort', () => ({
   default: {getInstance: () => ({invokeVoid: mocks.invokeVoid})}
 }));
 
-import {AppCallsManager} from '@appManagers/appCallsManager';
+import {makeCallsManager} from '@/tests/helpers/callsManagerStand';
 
 const ACCOUNT = 1;
 const CALL_ID = '900';
@@ -34,17 +27,7 @@ const requested = () => ({
   pFlags: {}
 }) as any;
 
-function makeManager() {
-  const dispatchEvent = vi.fn();
-  const manager = new AppCallsManager();
-  Object.assign(manager as any, {
-    calls: new Map(),
-    rootScope: {dispatchEvent},
-    getAccountNumber: () => ACCOUNT,
-    log: Object.assign(vi.fn(), {warn: vi.fn(), error: vi.fn()})
-  });
-  return {dispatchEvent, manager};
-}
+const makeManager = () => makeCallsManager({accountNumber: ACCOUNT});
 
 const TABS = [
   {source: 'idle-tab', state: {accountNumber: ACCOUNT, idleStartTime: 1000}},
@@ -102,7 +85,6 @@ describe('AppCallsManager call_update routing', () => {
 
     manager.saveCall(requested());
 
-    // * the least idle tab: posted to no tab in particular, it came up in every one
     expect(mocks.invokeVoid).toHaveBeenCalledTimes(1);
     expect(mocks.invokeVoid).toHaveBeenCalledWith('callNotification', expect.objectContaining({
       callId: CALL_ID,

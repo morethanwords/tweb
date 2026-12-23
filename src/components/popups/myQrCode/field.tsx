@@ -19,13 +19,6 @@ import {EDGE_BAND, GIFT_PERIOD, modelNodes, Node, placeEmojiField, symbolNodes} 
 import attachFieldMotion, {fieldCanvasSize} from '@components/popups/myQrCode/fieldMotion';
 import styles from '@components/popups/myQrCode.module.scss';
 
-/**
- * What floats on the backdrop: the picked emoji, or a collectible gift's models and the symbols of its pattern. The
- * gift's is one canvas painted once for an appearance and a size, a repeating tile big enough to cover the surface at
- * any shift; it drifts and follows a drag by `transform` alone (`fieldMotion.ts`). The emoji are drawn
- * anew every frame, each copy at its place, as Android draws them. A change is a new canvas fading in over the old one.
- */
-
 function drawRotated(ctx: CanvasRenderingContext2D, node: Node, draw: (size: number) => void) {
   ctx.save();
   ctx.globalAlpha = node.alpha;
@@ -47,7 +40,6 @@ function createCanvas(width: number, height: number) {
   return {canvas, ctx};
 }
 
-/** `QrEmojiPanel.isTextColor`: an emoji made to take the text's colour is white on the pattern, on any backdrop */
 const TEXT_COLOR_EMOJI = '#ffffff';
 const isTextColorEmoji = (doc: MyDocument) => doc.attributes.some((attribute) => attribute._ === 'documentAttributeCustomEmoji' && attribute.pFlags.text_color);
 
@@ -57,7 +49,6 @@ async function loadDocument(doc: Parameters<typeof loadEmojiStill>[0]['docId'], 
   } catch{}
 }
 
-/** The symbol in the pattern's colour, once: the tint is not worth redoing for every copy of it */
 function tint(image: HTMLImageElement, color: string) {
   const {canvas, ctx} = createCanvas(64, 64);
   ctx.drawImage(image, 0, 0, 64, 64);
@@ -65,7 +56,6 @@ function tint(image: HTMLImageElement, color: string) {
   return canvas;
 }
 
-/** Paints the gift's field; `undefined` for a theme with none, or when it was left before the art came. */
 async function paintGiftField(appearance: Appearance, width: number, height: number, middleware: Middleware): Promise<HTMLCanvasElement | undefined> {
   if(appearance.kind === 'gift' && appearance.giftArt) {
     const [model, pattern] = await Promise.all([
@@ -97,7 +87,6 @@ function fieldKey(appearance: Appearance, width: number, height: number) {
   return [appearance.kind, art, width, height].join('|');
 }
 
-/** The field as it stands at rest on the surface (not shifted), edges faded as the screen's mask does */
 function settledField(source: HTMLCanvasElement, width: number, height: number) {
   const dpr = source.width / parseFloat(source.style.width);
   const {canvas, ctx} = createCanvas(width, height);
@@ -119,10 +108,8 @@ function settledField(source: HTMLCanvasElement, width: number, height: number) 
 
 // the largest copy is about 48 px, and a player's frames cost by their pixels
 const LIVE_EMOJI_SIZE = 48 * Math.min(window.devicePixelRatio || 1, 2);
-// `QrShareView.popIn`: once the screen has opened, each copy pops in on its own, in an order of its own each time
 const APPEAR_MS = 380, APPEAR_SPREAD_MS = 300;
 
-/** Where the card's middle is on the surface: the emoji shrink and pale from it to the edges */
 export type FieldFocus = () => {x: number, y: number};
 
 /**
@@ -135,7 +122,6 @@ function createLiveEmojiField(options: {
   width: number,
   height: number,
   focus: FieldFocus,
-  /** When the screen's open ended (`performance.now()`), none while it opens: a field there from the open shows its copies only after it, each popping in */
   opened: Accessor<number | undefined>,
   middleware: Middleware,
   onLoad: () => void
@@ -151,7 +137,6 @@ function createLiveEmojiField(options: {
 
   const managers = bindManagersToSession(rootScope.managers);
   const tinted: ReturnType<typeof createCanvas>[] = [];
-  // the animated emoji's players: they play while the field's frames are read (`setPlaying`), and stand still otherwise
   const sources: {play: () => void, pause: () => void}[] = [];
   let playing = liteMode.isAvailable('motion');
   const holders = emojis.map((emoji, index) => {
@@ -201,7 +186,6 @@ function createLiveEmojiField(options: {
     return element.width ? element : undefined;
   };
 
-  // the current frames, once a draw: a text-coloured emoji in white, once for all its copies
   const currentFrames = () => emojis.map((_, index) => {
     const frame = frameOf(index), paint = tinted[index];
     if(!frame || !paint) return frame;
@@ -214,7 +198,6 @@ function createLiveEmojiField(options: {
     return paint.canvas;
   });
 
-  // a field there from the open: its copies wait for it and pop in after, each emoji's from when it has a frame
   const popIn = options.opened() === undefined && liteMode.isAvailable('motion');
   const readyAt: number[] = [];
   const salt = Math.random();
@@ -223,7 +206,6 @@ function createLiveEmojiField(options: {
     return (x - Math.floor(x)) * APPEAR_SPREAD_MS;
   };
 
-  /** Draws the field on `target` as it stands; `now` times the copies' pop-in, none for the field at rest */
   const paint = (target: CanvasRenderingContext2D, x: number, y: number, time: number, now?: number) => {
     target.setTransform(1, 0, 0, 1, 0, 0);
     target.clearRect(0, 0, target.canvas.width, target.canvas.height);
@@ -233,7 +215,6 @@ function createLiveEmojiField(options: {
     if(now !== undefined) frames.forEach((frame, index) => {
       if(frame || !emojis[index].documentId) readyAt[index] ??= now;
     });
-    // the motion switched off on the way: every copy is there at once
     const popping = popIn && now !== undefined && liteMode.isAvailable('motion');
     const openedAt = popping ? options.opened() : 0;
     if(openedAt === undefined) return;
@@ -263,7 +244,6 @@ function createLiveEmojiField(options: {
     target.globalAlpha = 1;
   };
 
-  // the field at rest, kept once every emoji has a frame in it
   let stillCanvas: HTMLCanvasElement;
   return {
     canvas,
@@ -273,10 +253,8 @@ function createLiveEmojiField(options: {
       playing = next;
       sources.forEach((source) => next ? source.play() : source.pause());
     },
-    /** The field at rest (not moved, every copy in), for the exported picture */
     still() {
       if(stillCanvas) return stillCanvas;
-      // a picture of an emoji still on its way would be kept drawn as the font's
       const complete = emojis.every((_, index) => frameOf(index));
       const still = createCanvas(width, height);
       paint(still.ctx, 0, 0, 0);
@@ -291,11 +269,8 @@ export function PatternField(props: {
   width: Accessor<number>,
   height: Accessor<number>,
   focus: FieldFocus,
-  /** When the screen's open ended (`performance.now()`), none while it opens */
   opened: Accessor<number | undefined>,
-  /** Whether a press that landed on the element may start a drag of the field */
   canDrag: (target: HTMLElement) => boolean,
-  /** Hands over a way to the field at rest, for the exported picture to cut a piece of */
   fieldRef?: (get: () => HTMLCanvasElement | undefined) => void
 }) {
   let host: HTMLDivElement;
@@ -303,7 +278,6 @@ export function PatternField(props: {
   let stack: ReturnType<typeof createLayerStack<HTMLCanvasElement>>;
   let motion: ReturnType<typeof attachFieldMotion>;
   let middleware = getMiddleware();
-  // the emoji field drawn at rest for the export, as the live one is drawn
   let stillField: (() => HTMLCanvasElement) | undefined;
   let settled: {source: HTMLCanvasElement, width: number, height: number, canvas: HTMLCanvasElement};
 
@@ -312,8 +286,6 @@ export function PatternField(props: {
     motion = attachFieldMotion(host.parentElement, mover, props.canDrag);
   });
 
-  // the screen open, or the motion come or gone: the field is drawn as it now stands, and moves on if it may (the
-  // loop stops itself without the motion, and only a press or a new field started it again)
   createEffect(on([props.opened, () => liteMode.isAvailable('motion')], () => motion?.refresh(), {defer: true}));
 
   props.fieldRef?.(() => {
@@ -341,8 +313,7 @@ export function PatternField(props: {
     const current = middleware.get();
     const {appearance, width, height} = input;
     if(appearance.kind === 'emoji' && appearance.emojis.length) {
-      host.style.maskImage = 'none'; // the squeeze is its edge, and a mask over a redrawn canvas is paid every frame
-      // a field after another one takes its place once it has something to show: the old one stays till then
+      host.style.maskImage = 'none';
       let shown = false;
       const show = () => {
         if(shown || !current()) return;
@@ -358,7 +329,6 @@ export function PatternField(props: {
         middleware: current,
         onLoad: () => {
           show();
-          // below the full level nothing loops: a picture that came late is drawn by this update alone
           motion.update(layout);
         }
       });

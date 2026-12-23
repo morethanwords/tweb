@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; worker-src 'self'">
+<script>
+// Frame of engineFrameDocument.ts: Document-Isolation-Policy lets the worker started here run the threaded builds.
+// It answers only its parent of the same origin.
+if(parent !== self) {
+  addEventListener('message', function onMessage(e) {
+    var data = e.data;
+    if(e.source !== parent || e.origin !== location.origin || !data || data.type !== 'tweb-tinyasr-connect') return;
+    if(!(data.control instanceof MessagePort) || !(data.port instanceof MessagePort)) return;
+    removeEventListener('message', onMessage);
+    var control = data.control;
+    var url, worker;
+    try {
+      url = new URL(data.url, location.href);
+      if(self.crossOriginIsolated === true && url.origin === location.origin) {
+        worker = new Worker(url.href, {type: 'module'});
+      }
+    } catch(err) {}
+
+    if(!worker) {
+      control.postMessage({type: 'isolated', value: false});
+      return;
+    }
+
+    <!-- Wait for the worker to accept the port before confirming isolation so startup errors still let the page run the engine itself. -->
+    worker.addEventListener('message', function onConnected(event) {
+      if(!event.data || event.data.type !== 'connected') return;
+      worker.removeEventListener('message', onConnected);
+      control.postMessage({type: 'isolated', value: true});
+    });
+    worker.addEventListener('error', function(event) {
+      control.postMessage({type: 'error', message: event.message || 'the engine worker failed'});
+    });
+    worker.postMessage({type: 'connect', port: data.port}, [data.port]);
+  });
+}
+</script>
+</head>
+</html>

@@ -1,11 +1,13 @@
 import {GroupMediaLayout, Layouter, RectPart} from '@components/groupedLayout';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 import chunk from '@helpers/array/chunk';
+import type {Document, Photo} from '@layer';
+import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 
-// the gap between an album's items, in px — a message's album and a rich message's collage alike
 export const ALBUM_ITEM_SPACING = 1;
+export const ALBUM_MIN_WIDTH = 100;
 
-type AlbumOptions = {
+export type AlbumOptions = {
   items: {w: number, h: number}[],
   maxWidth: number,
   minWidth: number,
@@ -13,7 +15,30 @@ type AlbumOptions = {
   maxHeight?: number
 };
 
-function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: AlbumOptions) {
+export function getAlbumMediaSize(media: Photo.photo | Document.document): AlbumOptions['items'][number] {
+  return media._ === 'photo' ? choosePhotoSize(media, 480, 480) as AlbumOptions['items'][number] : {w: media.w, h: media.h};
+}
+
+export function resetAlbumItemCorners(div: HTMLElement) {
+  div.style.borderStartStartRadius = div.style.borderEndStartRadius = div.style.borderStartEndRadius = div.style.borderEndEndRadius = '';
+}
+
+/** `geometry.x` is measured from the album's inline start, on the right in RTL. */
+export function getAlbumItemPlace({geometry, sides}: GroupMediaLayout, width: number, height: number, spacing: number) {
+  const corner = (corner: string, has: number) => has ? `calc(var(--border-${corner}-radius) - ${spacing}px)` : '';
+  return {
+    'width': (geometry.width / width * 100) + '%',
+    'height': (geometry.height / height * 100) + '%',
+    'top': (geometry.y / height * 100) + '%',
+    'inset-inline-start': (geometry.x / width * 100) + '%',
+    'border-start-start-radius': corner('start-start', sides & RectPart.Left && sides & RectPart.Top),
+    'border-end-start-radius': corner('end-start', sides & RectPart.Left && sides & RectPart.Bottom),
+    'border-start-end-radius': corner('start-end', sides & RectPart.Right && sides & RectPart.Top),
+    'border-end-end-radius': corner('end-end', sides & RectPart.Right && sides & RectPart.Bottom)
+  };
+}
+
+export function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: AlbumOptions) {
   const layout = new Layouter(items, maxWidth, minWidth, spacing, maxHeight).layout();
 
   const widthItem = layout.find((item) => item.sides & RectPart.Right);
@@ -25,10 +50,7 @@ function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: AlbumOptio
   return {layout, width, height, stacked: false};
 }
 
-/**
- * An album's layout has no shape for more items than an album holds: more of them (a rich message's collage) are
- * laid out an album at a time, one under another (tdesktop's SplitGroupedMediaBlock), and rounded as one.
- */
+// layoutAlbum has no layout for more than one Telegram album. Split larger collages before calling it.
 function layoutAlbumItems(options: AlbumOptions) {
   if(options.items.length <= MESSAGES_ALBUM_MAX_SIZE) {
     return layoutAlbum(options);
@@ -41,7 +63,6 @@ function layoutAlbumItems(options: AlbumOptions) {
     for(const {geometry, sides} of part.layout) {
       layout.push({
         geometry: {...geometry, y: geometry.y + top},
-        // * only the first part's top and the last one's bottom are the edges of the whole
         sides: sides & ~(index ? RectPart.Top : 0) & ~(index < parts.length - 1 ? RectPart.Bottom : 0)
       });
     }
@@ -53,7 +74,6 @@ function layoutAlbumItems(options: AlbumOptions) {
     layout,
     width: Math.max(...parts.map((part) => part.width)),
     height: top - options.spacing,
-    // * as tall as its parts, each held to the album's height: not to be held to one album's as a whole
     stacked: true
   };
 }
@@ -70,7 +90,7 @@ export default function prepareAlbum(options: AlbumOptions & {
   container.style.height = height + 'px';
   const children = container.children;
 
-  const items = layout.map(({geometry, sides}, idx) => {
+  const items = layout.map((item, idx) => {
     let div: HTMLElement;
     div = children[idx] as HTMLElement;
     if(!div) {
@@ -81,29 +101,9 @@ export default function prepareAlbum(options: AlbumOptions & {
     div.classList.add('album-item');
     if(!options.noGroupedItem) div.classList.add('grouped-item');
 
-    div.style.width = (geometry.width / width * 100) + '%';
-    div.style.height = (geometry.height / height * 100) + '%';
-    div.style.top = (geometry.y / height * 100) + '%';
-    // * the layout's left is the line's start, as the corners below say: an album reads from the right in RTL
-    div.style.insetInlineStart = (geometry.x / width * 100) + '%';
-
-    // * a cell reused by a new layout (reorder, resize) drops the corners it had as an outer one
-    div.style.borderStartStartRadius = div.style.borderEndStartRadius = div.style.borderStartEndRadius = div.style.borderEndEndRadius = '';
-
-    if(sides & RectPart.Left && sides & RectPart.Top) {
-      div.style.borderStartStartRadius = `calc(var(--border-start-start-radius) - ${options.spacing}px)`;
-    }
-
-    if(sides & RectPart.Left && sides & RectPart.Bottom) {
-      div.style.borderEndStartRadius =  `calc(var(--border-end-start-radius) - ${options.spacing}px)`;
-    }
-
-    if(sides & RectPart.Right && sides & RectPart.Top) {
-      div.style.borderStartEndRadius =  `calc(var(--border-start-end-radius) - ${options.spacing}px)`;
-    }
-
-    if(sides & RectPart.Right && sides & RectPart.Bottom) {
-      div.style.borderEndEndRadius =  `calc(var(--border-end-end-radius) - ${options.spacing}px)`;
+    const place = getAlbumItemPlace(item, width, height, options.spacing);
+    for(const property in place) {
+      div.style.setProperty(property, place[property as keyof typeof place]);
     }
 
     if(options.forMedia) {
@@ -114,19 +114,9 @@ export default function prepareAlbum(options: AlbumOptions & {
     }
 
     // @ts-ignore
-    // div.style.backgroundColor = '#' + Math.floor(Math.random() * (2 ** 24 - 1)).toString(16).padStart(6, '0');
 
     return div;
   });
-
-  /* if(options.forMedia) {
-    layout.forEach((_, i) => {
-      const mediaDiv = document.createElement('div');
-      mediaDiv.classList.add('album-item-media');
-
-      options.container.children[i].append(mediaDiv);
-    });
-  } */
 
   return {items, width, height, stacked};
 }

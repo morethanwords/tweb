@@ -147,12 +147,6 @@ export default function useFinalTransform() {
 
       const totalScale = scaleToChange * counterScale;
 
-      // const translationDiff = [
-      //   prevCropTranslation()[0] - cropTrnsl()[0],
-      //   prevCropTranslation()[1] - cropTrnsl()[1]
-      // ];
-      // console.log('translationDiff', translationDiff)
-
       modifyMutable(mediaState, produce((state) => {
         state.scale = state.scale * totalScale,
         state.translation = state.translation.map((v) => v * totalScale) as NumberPair
@@ -167,13 +161,6 @@ export default function useFinalTransform() {
     let {fromCroppedScale, toCropScale, snappedImageScale} = additionalImageScales();
 
     toCropScale *= lerp(fromCroppedScale, 1, editorState.cropTabAnimationProgress);
-
-    // const cropTranslation = lerpArray(
-    //   translation().map((x) => x * fromCroppedScale - x),
-    //   [0, cropOffset().left + cropOffset().height / 2 - h / 2],
-    //   editorState.cropTabAnimationProgress
-    // );
-    // console.log('cropTranslation', cropTranslation)
 
     modifyMutable(editorState.finalTransform, produce(t => {
       t.flip = mediaState.flip,

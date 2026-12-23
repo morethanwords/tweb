@@ -59,7 +59,6 @@
   :global(.popup-title) {
     margin-inline-start: 1.5rem;
     opacity: 0;
-    // * slides in from the inline end
     transform: translateX(calc(1rem * var(--reflect)));
     transition: opacity var(--transition-standard-in), transform var(--transition-standard-in);
   }
@@ -90,7 +89,6 @@
   position: absolute;
   height: 6.75rem;
   top: -0.25rem;
-  // * the picture is wider than the avatar and starts at its inline start (static position)
   transform: translate(calc(-3rem * var(--reflect)));
 }
 

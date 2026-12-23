@@ -6,7 +6,6 @@ import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/** A contact of mine with a phone number can be sent on to another chat. */
 export async function canShareContact(contactPeerId: PeerId) {
   const managers = bindManagersToSession(rootScope.managers);
   return rootScope.myId !== contactPeerId &&
@@ -15,12 +14,10 @@ export async function canShareContact(contactPeerId: PeerId) {
     !!(await managers.appUsersManager.getUser(contactPeerId.toUserId())).phone;
 }
 
-/** Sends the contact to a chat picked for it and opens that chat. */
 export default function shareContact(contactPeerId: PeerId) {
   showSharingPickerPopup({
     onSelect: async(chosen) => {
       const {peerId, threadId, monoforumThreadId} = chosen[0];
-      // * the contact goes from the account it was picked on, or not at all once the tab is on another
       const managers = bindManagersToSession(rootScope.managers);
       const preparedPaymentResult = await PaidMessagesInterceptor.prepareStarsForPayment({messageCount: 1, peerId});
       if(preparedPaymentResult === PAYMENT_REJECTED) throw new Error();

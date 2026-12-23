@@ -1,25 +1,6 @@
 import {readFileSync} from 'fs';
 import {createTestClient, AccountSeed} from './harness';
 
-// Regression test for: "when someone else's chat was JUST converted into a forum and a topic was
-// created in it, the new topic never showed up for me".
-//
-// Two bugs conspired here:
-//
-// 1. `dialogsStorage.applyLocalForumTopics` (the local topic-create apply path added for the earlier
-//    "new topic never appears" fix) called `applyDialogs` WITHOUT a peerId and WITH `pts: 0`. Both are
-//    fatal: `processTopics` reads `peerId.isAnyChat()` (crashes on undefined) and, when a `pts` is
-//    present, calls `addChannelState(pts)` which throws on `pts: 0`. The throw is swallowed by the
-//    update dispatcher, so the topic was silently dropped for EVERY topic-create — even in a chat
-//    already known to be a forum.
-//
-// 2. Even with (1) fixed, `onUpdateNewMessage` derives the topic id via getThreadKey ->
-//    getMessageThreadId, which only yields a threadId for a `messageActionTopicCreate` when the cached
-//    channel is ALREADY a forum. Right after another account flips the group into a forum, the
-//    topic-create update can reach us before `pFlags.forum=true` propagates; with the flag still false
-//    there is no threadId and the whole apply block is skipped. A topic-create only ever exists inside
-//    a forum, so it is now recognized regardless of the (possibly stale) cached flag.
-
 const ENABLED = process.env.TG_API_TEST === '1';
 const seedPath = process.env.TG_API_SEED;
 const describeOrSkip = ENABLED && seedPath ? describe : describe.skip;
@@ -78,8 +59,6 @@ describeOrSkip('forum conversion: a topic-create update applies the new topic lo
     };
   }
 
-  // Drives a topic-create update through the real update pipeline (processLocalUpdate ->
-  // processUpdate -> saveUpdate -> onUpdateNewMessage). Returns the encoded topic id.
   function fireTopicCreate(channelId: number, topicServerId: number, title: string) {
     const idsManager: any = client.managers.appMessagesIdsManager;
     client.managers.apiUpdatesManager.processLocalUpdate({
@@ -116,7 +95,6 @@ describeOrSkip('forum conversion: a topic-create update applies the new topic lo
   test('bug: topic-create arriving while the forum flag is still stale-false is still applied', () => {
     const channelId = 990000102;
     const peerId = -channelId;
-    // NOT a forum yet on our side (forum=true has not propagated), but a root dialog already exists.
     makeMegagroup(channelId, 'Just converted', false);
     injectRootDialog(peerId, channelId);
 

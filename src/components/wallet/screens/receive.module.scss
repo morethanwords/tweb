@@ -6,19 +6,12 @@
 
 @use "../../../scss/mixins" as *;
 
-// Add Funds as on iOS: a blue sheet, the same in every theme — the code and the address stay black on white.
-// Sizes are iOS's points; the card's geometry comes from the screen (receive.tsx).
-
 $accent: #087cff;
 
 .root {
-  // * the accent as text: with the user's increased contrast it darkens to where it reads (4.5:1 on white and on
-  // * the pill's tint)
   --receive-accent-text: #{$accent};
-  // * every other group of the address, greyed (iOS)
   --receive-group-odd: #8e8e93;
   position: relative;
-  // * no taller than the window: in a short one the sheet scrolls, and Buy stays within reach
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
@@ -56,8 +49,7 @@ $accent: #087cff;
   flex: none;
   width: 100%;
 
-  // * the screen fills a phone: the sheet's content stands in its middle, between two auto margins (with Buy's)
-  // * that, unlike centring, never push a taller content's top out of reach
+  // Auto margins center the content when it fits and leave its top reachable when a short window has to scroll.
   @include respond-to(handhelds) {
     margin-top: auto;
   }
@@ -73,7 +65,6 @@ $accent: #087cff;
   position: absolute;
 }
 
-// * the faces turn inside this one: its own size dips while they do
 .flip {
   position: relative;
   width: 100%;
@@ -99,7 +90,6 @@ $accent: #087cff;
   }
 }
 
-// * the face's edge darkens as it turns
 .shade {
   position: absolute;
   inset: 0;
@@ -123,7 +113,6 @@ $accent: #087cff;
   display: block;
 }
 
-// * a point at the cutout's centre: the gem's canvas grows around it
 .gem {
   position: absolute;
   width: 0;
@@ -278,12 +267,10 @@ $accent: #087cff;
   gap: 10px;
   vertical-align: middle;
 
-  // * the press's feedback: a fade, with reduced animations too
   @include animation-level-global(1) {
     transition: opacity .2s;
   }
 
-  // * pressed: the content dims at once and comes back in .2 s
   .buy:active & {
     opacity: .7;
     transition: none;
@@ -308,7 +295,6 @@ $accent: #087cff;
   }
 }
 
-// * with the keyboard layer: rings that read on the blue
 :global(:root:where(.a11y)) {
   .close:focus-visible,
   .buy:focus-visible {

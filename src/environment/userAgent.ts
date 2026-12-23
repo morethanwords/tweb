@@ -11,7 +11,6 @@ export const CHROMIUM_VERSION = (() => {
   }
 })();
 
-// https://stackoverflow.com/a/58065241
 export const IS_APPLE_MOBILE = (/iPad|iPhone|iPod/.test(navigator.platform) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) &&
   !(ctx as any).MSStream;

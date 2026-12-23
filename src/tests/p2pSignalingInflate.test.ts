@@ -1,10 +1,3 @@
-/*
- * Inbound 1-on-1 signaling is gzipped by the peer (tgcalls 13.0.0). The peer
- * is authenticated, but it is still the other party: inflating without a bound
- * let a 1 MiB packet reserve gigabytes (gunzipSync sizes its output by the
- * trailer's ISIZE, which the sender writes) and kill the whole tab. tgcalls
- * caps the inflated size at 2 MiB and the encrypted packet at 128 KiB.
- */
 import {describe, expect, it} from 'vitest';
 import {gzipSync} from 'fflate';
 import gzipUncompress from '@helpers/gzipUncompress';
@@ -26,7 +19,6 @@ describe('P2P signaling inflate bound', () => {
 
   it('does not size its output by the trailer the peer wrote', () => {
     const data = gzipSync(new Uint8Array(64 * 1024));
-    // ISIZE = 0x7fffffff: gunzipSync would reserve 2 GiB for this packet.
     data.set([0xff, 0xff, 0xff, 0x7f], data.length - 4);
     const out = gzipUncompress(data, false, P2P_SIGNALING_MAX_INFLATED_BYTES) as Uint8Array;
     expect(out.length).toBe(64 * 1024);

@@ -7,7 +7,6 @@
     inset: 0;
     transition: transform var(--pm-transition), opacity var(--pm-transition);
 
-    // reduced: the rows crossfade where they stand
     @include animation-level-below(2) {
       transform: none !important;
     }
@@ -30,10 +29,8 @@
   }
 }
 
-// * the counter `setRollingText` rolls a badge's count in: a line box of its own, whose baseline
-// * cannot shift the characters, and clipped to the inside of the pill - its padding on the sides,
-// * round - so that they roll within it, not past its edges nor over a border the badge wears.
-// * Clipped rather than `overflow: hidden`, which would move the baseline of an inline box
+// Clipped by `clip-path` rather than `overflow: hidden`, which would move the baseline of an inline box; its padding
+// on the sides, round, so the characters roll within the pill and not over a border the badge wears.
 .is-rolling > .animated-counter {
   vertical-align: top;
   clip-path: inset(0 calc(var(--padding, 0px) * -1) round 999px);
@@ -41,15 +38,14 @@
 
 .animated-counter {
   display: inline-flex;
-  // * one box per digit: in a right-to-left line a flex row would put them in reverse
+  // one box per digit: in a right-to-left line a flex row would reverse them
   direction: ltr;
 
   &-dynamic-width {
     width: 100vw;
-    // * as wide as its text until it is measured, not as the viewport - and not as an ancestor's
-    // * `--width` (the topics column has one), which a property of a common name would inherit
+    // as wide as its text until measured, not as an ancestor's `--width` (the topics column has one), which a property of a
+    // common name would inherit
     max-width: var(--animated-counter-width, max-content);
-    // overflow: hidden;
 
     @include animation-level(1) {
       transition: max-width var(--pm-transition);

@@ -46,15 +46,6 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import blockUserWithConfirmation, {unblockUser} from '@components/blockUser';
 
-/**
- * What an item does on a chat row inside a Community panel (`data-community-chat-kind`),
- * on top of its own `verify`:
- * - `undefined` — nothing special, the item behaves as it does for any other dialog
- * - `'only'` — the item exists for Community chats only
- * - `'expanded'` — the item acts on the chat's place in OUR chat list, so it is offered
- *   only while the Community isn't folded into a single row (where those chats have no
- *   place of their own)
- */
 type CommunityChatMode = 'only' | 'expanded';
 
 type DialogContextMenuButton = ButtonMenuItemOptionsVerifiable & {
@@ -139,7 +130,6 @@ export default class DialogsContextMenu {
       },
       onOpenBefore: async() => {
         this.buttons?.forEach(button => button?.onOpen?.());
-        // delete button
         const langPackKey: LangPackKey = this.threadId ? 'Delete' : await this.managers.appPeersManager.getDeleteButtonText(this.peerId);
         const lastButton = this.buttons[this.buttons.length - 1];
         if(lastButton?.element) {
@@ -467,8 +457,6 @@ export default class DialogsContextMenu {
       verify: () => this.canDelete
     }].filter(Boolean) as DialogContextMenuButton[];
 
-    // a chat row inside a Community panel is a dialog row like any other, so the items
-    // stay the ones every dialog gets — only those that make no sense there are dropped
     for(const button of this.buttons) {
       const verify = button.verify;
       button.verify = () => {
@@ -514,11 +502,6 @@ export default class DialogsContextMenu {
 
   public hasAddToFolderOpen = () => !!this.addToFolderMenu;
 
-  /**
-   * A Community lists chats we can't open at all: one that would take a join request, or
-   * one hidden behind a private link. Those rows still get the items that act on the LINK
-   * (removing the chat from the Community), never the ones that open or read the chat.
-   */
   private canOpenCommunityChat = () => {
     return !this.communityChatKind ||
       this.communityChatKind === 'joined' ||
@@ -585,7 +568,6 @@ export default class DialogsContextMenu {
         this.communityId,
         !this.communityDialog?.pFlags.pinned
       ).catch((err: ApiError) => {
-        // a Community is pinned among the chats of the main list
         showPinLimitReached(err, {filterId: FOLDER_ID_ALL});
       });
       return;

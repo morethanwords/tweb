@@ -1,11 +1,8 @@
 import type {Page} from '@playwright/test';
 
 /*
- * A hot update runs a module again, often with its code unchanged: every importer of an edited module gets a new stamp
- * and runs again under the boundary that takes the update. The dev server's transform keeps what live code holds of
- * the previous evaluation (src/helpers/hotRegistry.ts) and reloads the page for what it cannot keep - so a module run
- * again with the same code must never ask for a reload, but where reloading is the rule itself. A false reload is a hot
- * update the developer loses.
+ * A module run again with the same code must never ask for a reload, except where reloading is the rule itself: a
+ * false reload is a hot update the developer loses.
  */
 
 // the reloads the rules ask for even with the code unchanged

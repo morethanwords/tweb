@@ -6,6 +6,7 @@
 
 import {Page, PageBlock, PageListItem, PageListOrderedItem, PageTableCell, PageTableRow, RichText} from '@layer';
 import inlineMarkdownToRichText from '@lib/richTextProcessor/inlineMarkdownToRichText';
+import anchorHref from '@lib/richTextProcessor/anchorHref';
 
 const FENCED_OPEN_RE = /^(`{3,}|~{3,})\s*(\S*).*$/;
 const DIVIDER_RE = /^([-*_])\1{2,}\s*$/;
@@ -14,7 +15,6 @@ const BLOCKQUOTE_RE = /^>\s?(.*)$/;
 const UNORDERED_RE = /^(\s*)([*\-+•])\s+(.+)$/;
 const ORDERED_RE = /^(\s*)(\d+)[.)]\s+(.+)$/;
 const INDENTED_CODE_RE = /^( {4}|\t)(.*)$/;
-// up to 3 leading spaces are allowed before a link-reference / footnote definition (CommonMark)
 const REF_LINK_DEF_RE = /^ {0,3}\[([^\]\n^][^\]\n]*)\]:\s+(\S+)(?:\s+["'][^"']*["'])?\s*$/;
 const FOOTNOTE_DEF_RE = /^ {0,3}\[\^([^\]\n]+)\]:\s+(.*)$/;
 const TABLE_LINE_RE = /^\s*\|.*\|\s*$/;
@@ -25,9 +25,6 @@ const DEFLIST_DEF_RE = /^:\s+(.+)$/;
 const DETAILS_OPEN_RE = /^\s*<details\b[^>]*>/i;
 const DETAILS_CLOSE_RE = /<\/details\s*>/i;
 const SUMMARY_RE = /<summary\b[^>]*>([\s\S]*?)<\/summary\s*>/i;
-// A trailing attribution line inside a blockquote — `— Author`, `– Author`, or `-- Author`. When it
-// stands as its own paragraph it becomes the quote's `caption` (the attribution slot Telegram IV
-// renders under the quote), matching the common markdown convention for cited quotes.
 const BLOCKQUOTE_ATTRIBUTION_RE = /^(?:—|–|--)\s+(.+)$/;
 
 type Refs = Map<string, string>;
@@ -36,7 +33,6 @@ function plainOrEmpty(text: string): RichText {
   return text ? {_: 'textPlain', text} : {_: 'textEmpty'};
 }
 
-// GitHub-style heading slug: lowercase, drop non-word/space/dash, spaces → dashes.
 function slugifyHeading(text: string): string {
   return text
   .toLowerCase()
@@ -47,20 +43,13 @@ function slugifyHeading(text: string): string {
   .replace(/\s+/g, '-');
 }
 
-// Dynamic scope for the id→sequential-number map of the document currently being parsed. Set (with
-// save/restore) at the top of parseMarkdownToPage so every inlineToRichText call — including those
-// in module-level helpers (lists, tables) — renders `[^id]` references as their number, without
-// threading the map through a dozen signatures. Safe because parsing is synchronous & single-pass;
-// the recursive <details> parse save/restores it.
+// Dynamic scope of the id→number map of the document being parsed, so module-level helpers render `[^id]` without threading it; parsing is synchronous and the recursive <details> parse save/restores it.
 let activeFootnoteNumbers: Map<string, number> | undefined;
 
 function inlineToRichText(raw: string, refs: Refs): RichText {
   return inlineMarkdownToRichText(raw, refs, activeFootnoteNumbers);
 }
 
-// Build a list-item, detecting markdown task syntax (`[x]` / `[ ]`). The task state is carried in
-// the item's native `checkbox`/`checked` pFlags (layer 227) — not rendered as a ☑/☐ glyph — so the
-// IV renderer can show a real square checkbox.
 function makeListItem(content: string, num: string, isOrdered: boolean, refs: Refs): PageListItem | PageListOrderedItem {
   const task = TASK_RE.exec(content);
   const text = inlineToRichText(task ? task[2] : content, refs);
@@ -178,7 +167,6 @@ function parseListBlock(
       items.push(newItem);
       ++i;
     } else {
-      // ind > itemIndent — possible nested list under previous item
       const nestedOrd = ORDERED_RE.exec(line);
       const nestedUn = nestedOrd ? null : UNORDERED_RE.exec(line);
       if((nestedOrd || nestedUn) && items.length > 0) {
@@ -229,16 +217,9 @@ function attachNestedBlock(
   }
 }
 
-// Build a blockquote block from its inner lines (a single leading `>` already stripped from each).
-// The content is parsed recursively so nested blockquotes (`> >`), lists, code blocks, and multiple
-// paragraphs survive as real child blocks. A lone paragraph collapses back to the flat
-// `pageBlockBlockquote` (keeps simple quotes lightweight and matches native IV); anything richer
-// becomes `pageBlockBlockquoteBlocks` carrying the parsed children.
 function makeBlockquote(quoteLines: string[], refs: Refs): PageBlock {
   let caption: RichText = {_: 'textEmpty'};
 
-  // Pull out a trailing `— Author` attribution as the caption when it stands on its own paragraph
-  // (preceded by a blank line, with real quote content before it), leaving the body to be parsed.
   let last = quoteLines.length - 1;
   while(last >= 0 && quoteLines[last].trim() === '') --last;
   if(last >= 1 && quoteLines[last - 1].trim() === '' && quoteLines.slice(0, last - 1).some((l) => l.trim() !== '')) {
@@ -251,17 +232,15 @@ function makeBlockquote(quoteLines: string[], refs: Refs): PageBlock {
 
   const innerBlocks = parseMarkdownToPage(quoteLines.join('\n')).blocks;
 
-  // Empty quote (e.g. it held only an attribution) still renders as a flat, text-less blockquote.
   if(innerBlocks.length === 0) {
     return {_: 'pageBlockBlockquote', pFlags: {}, text: {_: 'textEmpty'}, caption};
   }
 
-  // A single plain paragraph keeps the lighter inline blockquote (back-compat with flat quotes).
   if(innerBlocks.length === 1 && innerBlocks[0]._ === 'pageBlockParagraph') {
     return {_: 'pageBlockBlockquote', pFlags: {}, text: innerBlocks[0].text, caption};
   }
 
-  return {_: 'pageBlockBlockquoteBlocks', blocks: innerBlocks, caption};
+  return {_: 'pageBlockBlockquoteBlocks', pFlags: {}, blocks: innerBlocks, caption};
 }
 
 function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, content: string}>, skipLines: Set<number>} {
@@ -274,8 +253,6 @@ function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, co
     if(fn) {
       let content = fn[2];
       let j = i + 1;
-      // swallow indented continuation lines — but stop at the next footnote / link-reference
-      // definition so it isn't absorbed and silently lost
       while(
         j < lines.length &&
         /^[ \t]+\S/.test(lines[j]) &&
@@ -287,8 +264,6 @@ function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, co
         skipLines.add(j);
         ++j;
       }
-      // keep the FIRST definition of a given id; a duplicate `[^id]:` is still skipped (not leaked
-      // as text) but doesn't create a second numbered entry / anchor.
       if(!footnotes.some((f) => f.id === fn[1])) {
         footnotes.push({id: fn[1], content});
       }
@@ -311,8 +286,6 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
   let firstHash = true;
 
   const {refs, footnotes, skipLines} = preScan(lines);
-  // number footnotes in definition order; `[^id]` references render the number, and the section
-  // below lists the definitions in the same order (self-consistent, GitHub-like).
   const footnoteNumbers = new Map<string, number>(footnotes.map((fn, idx) => [fn.id, idx + 1]));
   const prevFootnoteNumbers = activeFootnoteNumbers;
   activeFootnoteNumbers = footnoteNumbers;
@@ -395,9 +368,7 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
       } else {
         block = {_: 'pageBlockSubheader', text: inner};
       }
-      // Stash the original markdown level (1-6) so the renderer can pick the right
-      // semantic tag (h1-h6) and a level-specific CSS class — pageBlockHeader/Subheader
-      // alone collapses h2 with h1-rest and h3..h6 into one style each.
+      // Header and Subheader lose the original Markdown level, which the renderer needs for h1–h6 semantics.
       if(block._ !== 'pageBlockTitle') {
         (block as PageBlock & {headingLevel: number}).headingLevel = level;
       }
@@ -410,14 +381,11 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
     }
 
     if(DETAILS_OPEN_RE.test(line)) {
-      // <details><summary>…</summary>…</details> → native collapsible IV block. The inner content
-      // is parsed recursively (reuses all block handling); the <summary> becomes the title.
       const openMatch = line.match(DETAILS_OPEN_RE);
       const firstRemainder = line.slice(openMatch[0].length);
       const innerLines: string[] = [];
-      let next: number; // index of the line to resume at, after </details>
+      let next: number;
       if(DETAILS_CLOSE_RE.test(firstRemainder)) {
-        // whole <details>…</details> sits on this one line
         innerLines.push(firstRemainder.slice(0, firstRemainder.search(DETAILS_CLOSE_RE)));
         next = i + 1;
       } else {
@@ -551,10 +519,7 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
         text: inlineToRichText(paragraphLines.join('\n'), refs)
       });
     } else {
-      // The line matched isBlockStart() (so the paragraph loop consumed nothing) yet no block
-      // branch above claimed it — e.g. a pipe-wrapped line that isn't a real GFM table, or a stray
-      // table separator. Emit it as a literal paragraph and advance: `i` MUST always move forward,
-      // otherwise the outer while spins forever and hangs the thread.
+      // `i` MUST always move forward here, or the outer while spins forever
       blocks.push({
         _: 'pageBlockParagraph',
         text: inlineToRichText(line, refs)
@@ -564,23 +529,19 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
   }
 
   if(footnotes.length > 0) {
-    // A divider separates the definitions from the body (GitHub-style). The auto "Footnotes" header
-    // is skipped when the document already titles a section "Footnotes" (avoids a duplicate).
     blocks.push({_: 'pageBlockDivider'});
     if(!hasFootnotesHeading) {
       blocks.push({_: 'pageBlockHeader', text: {_: 'textPlain', text: 'Footnotes'}});
     }
     for(const fn of footnotes) {
       const n = footnoteNumbers.get(fn.id);
-      // Anchor (#fn-N) that the reference jumps to.
       blocks.push({_: 'pageBlockAnchor', name: 'fn-' + n});
       blocks.push({
         _: 'pageBlockParagraph',
         text: {
           _: 'textConcat',
           texts: [
-            // the leading marker links back to the reference (#fnref-N) — a clean, no-emoji back-link.
-            {_: 'textSuperscript', text: {_: 'textUrl', url: '#fnref-' + n, text: {_: 'textPlain', text: '' + n}, webpage_id: 0}},
+            {_: 'textSuperscript', text: {_: 'textUrl', url: anchorHref('fnref-' + n), text: {_: 'textPlain', text: '' + n}, webpage_id: 0}},
             {_: 'textPlain', text: ' '},
             inlineToRichText(fn.content, refs)
           ]

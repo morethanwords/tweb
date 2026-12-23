@@ -13,12 +13,10 @@ export default class RangeSelector {
 
   public mousedown = false;
   protected rect: DOMRect;
-  // * whether the grab in progress runs right to left: the slider's own direction, an island's included
   protected rtl = false;
   protected _removeListeners: () => void;
 
   private events: Partial<{
-    // onMouseMove: ProgressLine['onMouseMove'],
     onMouseDown: RangeSelector['onMouseDown'],
     onMouseUp: RangeSelector['onMouseUp'],
     onScrub: (value: number) => void
@@ -34,7 +32,6 @@ export default class RangeSelector {
   protected useProperty = false;
   protected vertical = false;
   protected offsetAxisValue = 0;
-  /** A media playback bar: runs left to right in any language, as it follows the tape */
   protected keepLTR = false;
 
   constructor(
@@ -60,7 +57,6 @@ export default class RangeSelector {
       keepLeftToRight(this.container);
     }
 
-    // there is no sense in using transition with transform, because it is updating every frame
     if(this.useTransform) {
       this.container.classList.add('use-transform');
     } else if(this.withTransition) {
@@ -142,12 +138,12 @@ export default class RangeSelector {
 
   public setProgress(value: number) {
     this.seek.value = '' + value;
-    this.setFilled(+this.seek.value); // clamp
+    return this.setFilled(+this.seek.value);
   }
 
   public addProgress(value: number) {
     this.seek.value = '' + (+this.seek.value + value);
-    this.setFilled(+this.seek.value); // clamp
+    this.setFilled(+this.seek.value);
   }
 
   public setFilled(value: number) {
@@ -162,6 +158,8 @@ export default class RangeSelector {
     } else {
       this.filled.style.width = (percents * 100) + '%';
     }
+
+    return percents;
   }
 
   /**
@@ -178,7 +176,7 @@ export default class RangeSelector {
     let offsetAxisValue = clamp(
       this.vertical ?
         -(event.y - this.rect.bottom) :
-        event.x - this.rect.left - this.offsetAxisValue / 2/*  - 30 */,
+        event.x - this.rect.left - this.offsetAxisValue / 2,
       0,
       rectMax
     );
@@ -200,9 +198,6 @@ export default class RangeSelector {
     value = +value.toFixed(this.decimals);
     value = clamp(value, this.min, this.max);
     if(snapValue) value = snapValue(value);
-
-    // this.seek.value = '' + value;
-    // this.onInput();
 
     this.setProgress(value);
     this.events?.onScrub && this.events.onScrub(value);

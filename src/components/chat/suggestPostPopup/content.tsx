@@ -13,6 +13,7 @@ import {I18nTsx} from '@helpers/solid/i18n';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {createSignal, Show} from 'solid-js';
+import {getServerTime} from '@stores/serverTime';
 
 keepMe(ripple);
 
@@ -43,7 +44,7 @@ const SuggestPostPopupContent = defineSolidElement({
 
     const [stars, setStars] = createSignal(props.initialStars ? props.initialStars + '' : '');
     const [publishingTimestamp, setPublishingTimestamp] = createSignal<number>(
-      props.initialTimestamp && props.initialTimestamp * 1000 > Date.now() + SUGGEST_CHANGE_MIN_DELAY_MINUTES * 60 * 1000 ?
+      props.initialTimestamp && props.initialTimestamp > getServerTime() + SUGGEST_CHANGE_MIN_DELAY_MINUTES * 60 ?
         props.initialTimestamp :
         undefined
     );

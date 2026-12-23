@@ -1,22 +1,12 @@
 import type {ContentSafeArea} from 'widget-sandbox/host/widget-host';
 
-/**
- * The content safe area (widget-sandbox docs/sdk-v1.md §2.17, §5.12): a widget with no caption below it has the
- * message's time drawn over its bottom corner, as a photo has, and is told the band and the corner the time takes, so
- * that it keeps what is tapped out from under it.
- */
-
 export const NO_CONTENT_SAFE_AREA: ContentSafeArea = {top: 0, right: 0, bottom: 0, left: 0, cornerLeft: 0, cornerRight: 0};
 
-/** The most the widget takes (the framework's range: a value past it would count as none). */
+// Keep these caps within the framework's accepted range. It discards out-of-range insets.
 const MAX_INSET = 64;
 const MAX_CORNER = 200;
 
-/**
- * Where `element` is laid out in `ancestor` (from its padding edge), by the offsets, which no transform moves: the
- * chat scales while it opens and moves a bubble's attachment while an edit changes it (bubbleTransitions). Undefined
- * when `ancestor` is not on the element's offset chain.
- */
+// Use layout offsets so the chat's opening scale and bubble edit transforms cannot change the measured inset.
 function layoutBox(element: HTMLElement, ancestor: Element) {
   let left = 0, top = 0;
   let node = element;
@@ -53,7 +43,6 @@ export function measureContentSafeArea(block: HTMLElement, time: HTMLElement | u
   const rect = layoutBox(time, ancestor);
   if(!area || !rect) return NO_CONTENT_SAFE_AREA;
   const side = rtl ? rect.left - area.left : area.right - rect.right;
-  // a time elsewhere (in a caption's line below the block) covers nothing of it
   if(rect.bottom > area.bottom + 1 || side < -1 || side > (area.right - area.left) / 2) return NO_CONTENT_SAFE_AREA;
   const margin = Math.max(0, side);
   const bottom = Math.min(MAX_INSET, time.offsetHeight + 2 * margin);

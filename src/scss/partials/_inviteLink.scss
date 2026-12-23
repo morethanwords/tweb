@@ -18,6 +18,16 @@
     flex: 1 1 auto;
   }
 
+  &.is-whole {
+    height: auto;
+    min-height: 3rem;
+    padding-block: .75rem;
+
+    .invite-link-text {
+      white-space: normal;
+    }
+  }
+
   &-container {
     padding: 0 .5rem;
     position: relative;
@@ -43,7 +53,6 @@
     text-transform: uppercase;
   }
 
-  // Two actions under the link share the row evenly.
   &-buttons {
     display: flex;
     gap: .5rem;

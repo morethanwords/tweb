@@ -21,6 +21,7 @@ export default class InputFieldAnimated extends InputField {
   private measuredHeight: number | undefined;
   private heightMeasurementEnabled = true;
   private heldHeight: number | undefined;
+  private holds = 0;
   private destroyed = false;
   private unobserveResize: () => void;
 
@@ -121,20 +122,16 @@ export default class InputFieldAnimated extends InputField {
     this.measureHeight();
   }
 
-  /**
-   * While held, the field keeps at least the height it has, and changes it smoothly though it cannot be typed in: a
-   * text that replaces another one in a message about to go (the AI editor's rewrite on send) does not shrink the field
-   * before it goes, and grows it without a jump. Its text stands at the top meanwhile, where the one it replaced
-   * started, and goes along with the top as the field grows. Let go, it takes the height of what it holds, and the
-   * text is centred again once it has.
-   */
   public holdHeight(hold: boolean) {
-    this.heldHeight = hold ? this.measuredHeight : undefined;
+    this.holds = Math.max(0, this.holds + (hold ? 1 : -1));
     if(hold) {
+      if(this.holds === 1) this.heldHeight = this.measuredHeight;
       this.heightWrapper.classList.add('is-height-held');
       return;
     }
 
+    if(this.holds) return;
+    this.heldHeight = undefined;
     this.measureHeight();
     if(!this.input.classList.contains('is-changing-height')) this.heightWrapper.classList.remove('is-height-held');
   }

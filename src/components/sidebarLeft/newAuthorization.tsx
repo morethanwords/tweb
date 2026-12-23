@@ -20,6 +20,7 @@ import styles from '@components/sidebarLeft/newAuthorization.module.scss';
 import collapsedPanelStyles from '@components/sidebarLeft/collapsedPanelButton.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {UNCONFIRMED_AUTHORIZATION_CLASS} from '@components/sidebarLeft/unconfirmedAuthorizationClass';
 
 export function formatAuthorizationOrigin(authorization: UnconfirmedAuthorization) {
   return [authorization.device, authorization.location].filter(Boolean).join(', ');
@@ -256,17 +257,16 @@ export function renderNewAuthorization(toElement: HTMLElement) {
 
   render(() => {
     const authorizations = useUnconfirmedAuthorizations();
-    // * the next one crossfades in when the first is answered, the count changes in place
     const authorization = createMemo(() => authorizations()[0], undefined, {
       equals: (previous, next) => previous?.hash === next?.hash
     });
 
     createEffect(() => {
-      document.body.classList.toggle('has-unconfirmed-authorization', !!authorization());
+      document.body.classList.toggle(UNCONFIRMED_AUTHORIZATION_CLASS, !!authorization());
     });
 
     onCleanup(() => {
-      document.body.classList.remove('has-unconfirmed-authorization');
+      document.body.classList.remove(UNCONFIRMED_AUTHORIZATION_CLASS);
     });
 
     return (

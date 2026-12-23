@@ -12,7 +12,6 @@
     margin: 0;
     display: inline-flex;
 
-    // Without the keyboard layer the row takes the click and the checkbox only shows the state.
     &Passive {
       pointer-events: none;
     }

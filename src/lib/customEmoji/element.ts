@@ -19,7 +19,6 @@ export default class CustomEmojiElement extends HTMLElement {
   public clean: boolean;
   public lastChildWas: Node;
   public savedChildren: Node[];
-  // public docId: DocId;
   public placeholder: HTMLImageElement;
   public middlewareHelper: MiddlewareHelper;
   public static: boolean;
@@ -51,10 +50,6 @@ export default class CustomEmojiElement extends HTMLElement {
   }
 
   public connectedCallback() {
-    // if(this.isConnected) {
-    //   return;
-    // }
-
     if(this.player) {
       animationIntersector.addAnimation({
         animation: this,
@@ -63,17 +58,25 @@ export default class CustomEmojiElement extends HTMLElement {
         controlled: true,
         type: 'emoji'
       });
-    }
 
-    // this.connectedCallback = undefined;
+      // A same-frame reinsertion may not trigger a new intersection notification.
+      if(this.syncedPlayer?.video) {
+        animationIntersector.getAnimations(this).forEach((item) => animationIntersector.checkAnimation(item));
+      }
+    }
   }
 
   public disconnectedCallback() {
-    if(this.isConnected || !this.renderer?.isSelectable) { // prepend on sibling can invoke disconnectedCallback
+    if(this.isConnected) { // prepend on sibling can invoke disconnectedCallback
       return;
     }
 
-    this.clear();
+    if(this.renderer?.isSelectable) {
+      this.clear();
+    } else if(this.syncedPlayer?.video) {
+      // The observer doesn't pause detached rows kept for reuse. They would keep the shared video decoding.
+      this.pause();
+    }
   }
 
   public destroy() {
@@ -84,10 +87,6 @@ export default class CustomEmojiElement extends HTMLElement {
     if(this.clean) {
       return;
     }
-
-    // if(this.docId === '5399836826758290421') {
-    //   console.log('clear', this, this.isConnected);
-    // }
 
     this.clean = true;
     this.pause();
@@ -122,7 +121,7 @@ export default class CustomEmojiElement extends HTMLElement {
 
     CustomEmojiRendererElement.globalLazyLoadQueue?.delete({div: this});
 
-    /* this.disconnectedCallback =  */this.elements =
+    this.elements =
       this.renderer =
       this.player =
       this.syncedPlayer =
@@ -157,7 +156,8 @@ export default class CustomEmojiElement extends HTMLElement {
 
     this.paused = false;
 
-    if(this.player instanceof HTMLVideoElement) {
+    // Even seeking to the current time restarts decoding for every user of a shared video.
+    if(this.player instanceof HTMLVideoElement && !this.syncedPlayer) {
       this.player.currentTime = this.renderer.lastPausedVideo?.currentTime ?? this.player.currentTime;
       safePlay(this.player);
     }
@@ -166,7 +166,7 @@ export default class CustomEmojiElement extends HTMLElement {
       this.syncedPlayer.pausedElements.delete(this);
 
       if(this.syncedPlayer.pausedElements.size !== this.syncedPlayer.middlewares.size) {
-        this.player.play();
+        safePlay(this.player);
       }
     }
   }
@@ -174,7 +174,6 @@ export default class CustomEmojiElement extends HTMLElement {
   public remove() {
     super.remove();
     this.clear();
-    // this.elements = this.renderer = this.player = undefined;
   }
 
   public get autoplay() {
@@ -190,5 +189,4 @@ if(!customElements.get(TAG_NAME)) {
   customElements.define(TAG_NAME, CustomEmojiElement);
 }
 
-// a method edited here takes effect on the emoji on screen, without a reload (see @helpers/hotRegistry)
 if(import.meta.hot) import.meta.hot.accept();

@@ -3,10 +3,10 @@ import OverlayClickHandler from '@helpers/overlayClickHandler';
 import {getOverlayRoot} from '@helpers/appWindow';
 import {FormatterArguments, i18n, LangPackKey} from '@lib/langPack';
 import {hotListen} from '@helpers/hotModule';
+import anchorCallback from '@helpers/dom/anchorCallback';
 
 const toastsContainer = document.createElement('div');
 toastsContainer.classList.add('toasts-container');
-// Live region so screen readers announce toast text as it appears.
 toastsContainer.setAttribute('role', 'status');
 toastsContainer.setAttribute('aria-live', 'polite');
 
@@ -14,7 +14,6 @@ const toastEl = document.createElement('div');
 toastEl.classList.add('toast');
 let timeout: number;
 
-// a click anywhere hides the toast; a keyboard press still reaches its control
 const x = new OverlayClickHandler('toast', false, true);
 hotListen(import.meta.hot, x, 'toggle', (open: boolean) => {
   if(!open) {
@@ -34,7 +33,15 @@ export function hideToast() {
   }, 200);
 }
 
-export function toast(content: string | Node, onClose?: () => void, duration = 3000) {
+export function makeUndoToastContent(text: string | Node, onUndo: () => void) {
+  const content = document.createElement('span');
+  const undoLink = anchorCallback(() => onUndo());
+  undoLink.append(i18n('Undo'));
+  content.append(text, ' ', undoLink);
+  return content;
+}
+
+export function toast(content: string | Node, onClose?: () => void, duration = 3000, letThrough?: HTMLElement) {
   x.close();
 
   replaceContent(toastEl, content);
@@ -45,13 +52,14 @@ export function toast(content: string | Node, onClose?: () => void, duration = 3
     }
 
     toastsContainer.append(toastEl);
-    void toastEl.offsetLeft; // reflow
+    void toastEl.offsetLeft;
   }
 
   toastEl.classList.add('is-visible');
 
   timeout && clearTimeout(+timeout);
   x.open(toastEl);
+  x.letThrough = letThrough;
 
   timeout = window.setTimeout(hideToast, duration);
 

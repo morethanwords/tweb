@@ -19,7 +19,6 @@ const EmptySearchPlaceholder = defineSolidElement({
   component: (props: PassedProps<Props>) => {
     props.element.classList.add(styles.Container);
 
-    // * the duck comes in with its first frame, not after the words under it
     const [isDrawn, setIsDrawn] = createSignal(false);
 
     return (

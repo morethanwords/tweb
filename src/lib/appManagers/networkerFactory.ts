@@ -10,6 +10,7 @@ import App from '@config/app';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import {AppManager} from '@appManagers/manager';
 import AccountController from '@lib/accounts/accountController';
+import {getPermAuthKeyFields} from '@lib/accounts/constants';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import {getEnvironment} from '@environment/utils';
 
@@ -18,7 +19,6 @@ export class NetworkerFactory extends AppManager {
   public language = navigator.language || App.langPackCode;
   private customDeviceModel = '';
   public updatesProcessor: (obj: any) => void = null;
-  // public onConnectionStatusChange: (status: ConnectionStatusChange) => void = null;
   public akStopped = false;
 
   constructor() {
@@ -46,7 +46,6 @@ export class NetworkerFactory extends AppManager {
     this.updatesProcessor = callback;
   }
 
-  // * what every networker is made with
   private getCommonOptions() {
     return {
       timeManager: this.timeManager,
@@ -77,8 +76,12 @@ export class NetworkerFactory extends AppManager {
         this.rootScope.dispatchEvent('connection_status_change', status);
       },
       onServerSalt: (serverSalt) => {
-        AccountController.update(this.getAccountNumber(), {
-          [`dc${options.dcId}_server_salt`]: bytesToHex(serverSalt)
+        // * the salt of the key it talks over, into a slot that keeps that key still: the slots may have moved since
+        // * (another worker's sign-out), and another account's would be in this one's
+        const {ak, ss} = getPermAuthKeyFields(options.dcId);
+        const permAuthKeyHex = bytesToHex(options.permAuthKey.key);
+        AccountController.update(this.getAccountNumber(), (data) => {
+          return data[ak] === permAuthKeyHex ? {[ss]: bytesToHex(serverSalt)} : undefined;
         });
       }
     });
@@ -86,14 +89,10 @@ export class NetworkerFactory extends AppManager {
     return networker;
   }
 
-  /**
-   * A networker for a single job over a connection of its own — binding a
-   * temporary key. It stays out of the pool: no connection status, no
-   * updates, no salt to keep.
-   */
+  // Keep one-off auth networkers outside the pool so they cannot publish connection status, process updates or persist salts.
   public getHelperNetworker(options: Pick<
     ConstructorParameters<typeof MTPNetworker>[0],
-    'dcId' | 'permAuthKey' | 'authKey' | 'serverSalt'
+    'dcId' | 'permAuthKey' | 'authKey' | 'serverSalt' | 'onAuthKeyNotFound'
   >) {
     return new MTPNetworker({
       ...options,
@@ -130,10 +129,7 @@ export class NetworkerFactory extends AppManager {
     this.resetConnectionInited();
   }
 
-  /**
-   * The name this device shows up under in everyone's Active Sessions. Only
-   * initConnection carries it, so re-init the client networkers to push it.
-   */
+  /** Only initConnection carries the device's name in Active Sessions, so re-init the client networkers to push it */
   public setDeviceModel(deviceModel: string) {
     deviceModel ||= '';
     if(this.customDeviceModel === deviceModel) {

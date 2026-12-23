@@ -51,7 +51,7 @@ async function clearOldCacheInWatchedStorages({onStorageError}: ClearOldCacheInW
       await cacheStorage.minimalBlockingIterateResponses(async({request, cache, response}) => {
         const cachedTimeSeconds = parseInt(response.headers.get(HTTPHeaderNames.cachedTime)) || 0;
 
-        if(cachedTimeSeconds < referenceTimeSeconds) { // drops existing entries with no time header
+        if(cachedTimeSeconds < referenceTimeSeconds) {
           log(`deleteing cache from ${storageName}:`, request.url, {cachedTimeSeconds, referenceTimeSeconds});
           await cache.delete(request);
         } else {
@@ -79,7 +79,7 @@ async function clearOldCacheInWatchedStorages({onStorageError}: ClearOldCacheInW
   }
 
   const cacheMaxSize = settings?.cacheSize;
-  if(!cacheMaxSize) return; // 0 => no limit
+  if(!cacheMaxSize) return;
 
   log(`Total size before deletion: ${formatBytesPure(totalSize)}, Max size: ${formatBytesPure(cacheMaxSize)}`);
 
@@ -104,8 +104,6 @@ async function clearOldCacheInWatchedStorages({onStorageError}: ClearOldCacheInW
   const entries = Array.from(toBeDeleted.entries());
 
   const prettyLog = (collectedResponses: CollectedResponse[]) => collectedResponses.map(({request, size, timeSeconds}) => ({url: request.url, size: formatBytesPure(size), time: new Date(timeSeconds * 1000)}));
-
-  // log(`Collected ${collectedResponses.length}: `, prettyLog(collectedResponses));
 
   // Note: we're worried about catching the error only first time when iterating, as cache.keys() can throw when there are too many entries
 
@@ -136,11 +134,16 @@ const warmUpWaitTime = haveSmallerWarmup ? (3 * seconds) : (20 * seconds);
 const intervalTime = 10 * minutes;
 
 export async function watchCacheStoragesLifetime(args: ClearOldCacheInWatchedStoragesArgs) {
-  await pause(warmUpWaitTime); // wait some time for the app to fully initialize
+  await pause(warmUpWaitTime);
 
   const tick = async() => {
-    await clearOldCacheInWatchedStorages(args);
-    setTimeout(tick, intervalTime);
+    try {
+      await clearOldCacheInWatchedStorages(args);
+    } catch(err) {
+      log.error('clearing old cache failed', err);
+    } finally {
+      setTimeout(tick, intervalTime);
+    }
   };
 
   tick();

@@ -32,8 +32,7 @@ export default function TabContent(props: {
   let prevTab = editorState.currentTab;
   let scrollable: Scrollable;
 
-  // * every tab lives in a root of its own, disposed once it has left: the first one too, which nothing disposed
-  // * before the editor closed, so what it had put outside its panel (the stickers tab's strip of sets) stayed
+  // every tab lives in a root of its own, disposed once it has left, so what it put outside its panel goes too
   const owner = getOwner();
   let disposeTab: () => void;
   onCleanup(() => disposeTab());

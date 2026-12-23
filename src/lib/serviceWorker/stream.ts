@@ -40,15 +40,12 @@ setInterval(() => {
 type StreamRange = [number, number];
 type StreamId = `${ActiveAccountNumber}-${DocId}`;
 
-// The mime type is read out of the request URL, so it is fully attacker-controlled:
-// echoing it back would let file bytes be served as markup from the app origin, where
-// script can read the auth keys. This endpoint only ever serves streamable media
-// (getDocumentURL picks it for doc.supportsStreaming), so anything else is handed to
-// the browser as an opaque download instead.
+// The mime type comes from the request URL, so it is attacker-controlled: echoing it would serve file bytes as markup from the app origin, where script reads the auth keys. Only streamable media is served; anything else is an opaque download.
 const STREAMABLE_MIME_TYPE = /^(?:video|audio|image)\/[\w.+-]+$/;
 
-function safeContentType(mimeType: string) {
-  return STREAMABLE_MIME_TYPE.test(mimeType) ? mimeType : 'application/octet-stream';
+export function setMediaContentType(headers: Record<string, string>, mimeType: string) {
+  headers['Content-Type'] = STREAMABLE_MIME_TYPE.test(mimeType) ? mimeType : 'application/octet-stream';
+  headers['X-Content-Type-Options'] = 'nosniff';
 }
 
 const streams: Map<StreamId, Stream> = new Map();
@@ -66,13 +63,13 @@ class Stream {
     streams.set(this.id, this);
     this.inUse = 0;
 
-    // ! если грузить очень большое видео чанками по 512Кб в мобильном Safari, то стрим не запустится
+    // ! a very large video in 512 KB chunks does not start in mobile Safari
     this.limitPart = info.size > (75 * 1024 * 1024) ? STREAM_CHUNK_UPPER_LIMIT : STREAM_CHUNK_MIDDLE_LIMIT;
     this.destroyDebounced = debounce(this.destroy, 150000, false, true);
   }
 
   private destroy = () => {
-    if(this.inUse > 0) { // still attached to a <video>; re-arm and re-check later instead of killing a live stream
+    if(this.inUse > 0) {
       this.destroyDebounced();
       return;
     }
@@ -148,8 +145,7 @@ class Stream {
     return cacheStorage.getFile(key).then((blob: Blob) => {
       return fromPreload ? new Uint8Array() : readBlobAsUint8Array(blob);
     }, (error: ApiError) => {
-      // cache miss (NO_ENTRY_FOUND) or any other failure — including a bare cache
-      // timeout that rejects with `undefined` — must fall back to the worker, never throw
+      // Fall back to the worker on every cache lookup rejection, including timeouts that reject without an error object.
       if(error?.type === 'NO_ENTRY_FOUND') {
         return;
       }
@@ -180,7 +176,7 @@ class Stream {
       const response = new Response(bytes as BodyInit);
 
       return cacheStorage.save({entryName: key, response, size: bytes.length, contentType: 'application/octet-stream'});
-    }).catch(() => {}); // best-effort cache write; a failed/cancelled chunk must not surface as an unhandled rejection
+    }).catch(() => {});
   }
 
   private preloadChunk(offset: number) {
@@ -189,19 +185,18 @@ class Stream {
     }
 
     this.loadedOffsets.add(offset);
-    this.requestFilePart(offset, this.limitPart, true).catch(() => {}); // fire-and-forget read-ahead
+    this.requestFilePart(offset, this.limitPart, true).catch(() => {});
   }
 
   private preloadChunks(from: number, size: number) {
-    if(!from) { // at the very start prime the file's last chunk (mp4 `moov`/duration usually lives there)
+    if(!from) {
       if(this.info.size) {
         this.preloadChunk(alignOffset(this.info.size - 1, this.limitPart));
       }
       return;
     }
 
-    // read ahead a window of `size` bytes from the current position; align the start to
-    // the chunk grid so every preloaded offset is a valid (chunk-aligned) MTProto offset
+    // Align the preload start to the chunk grid because MTProto requires aligned file offsets.
     let offset = alignOffset(from, this.limitPart);
     let end = offset + size;
     if(end > this.info.size) {
@@ -222,12 +217,6 @@ class Stream {
     }
 
     let [offset, end] = range;
-
-    /* if(info.size > limitPart && isSafari && offset === limitPart) {
-      //end = info.size - 1;
-      //offset = info.size - 1 - limitPart;
-      offset = info.size - (info.size % limitPart);
-    } */
 
     const limit = end && end < this.limitPart ?
       Math.max(SMALLEST_CHUNK_LIMIT, alignLimit(end - offset + 1)) :
@@ -250,9 +239,7 @@ class Stream {
 
     return parts.then((parts) => {
       let ab = bufferConcats(...parts.filter(Boolean));
-      // log.debug('[stream] requestFilePart result:', result);
 
-      // if(isSafari) {
       if(offset !== alignedOffset || end !== (alignedOffset + limit)) {
         const sliceStart = offset - alignedOffset;
         const sliceEnd = end - alignedOffset + 1;
@@ -264,9 +251,6 @@ class Stream {
           this.shouldPatchMp4 = alignedOffset;
         }
       }
-      // if(this.shouldPatchMp4) {
-      //   tryPatchMp4(ab);
-      // }
 
       const headers: Record<string, string> = {
         'Accept-Ranges': 'bytes',
@@ -275,18 +259,14 @@ class Stream {
       };
 
       if(this.info.mimeType) {
-        headers['Content-Type'] = safeContentType(this.info.mimeType);
-        headers['X-Content-Type-Options'] = 'nosniff';
+        setMediaContentType(headers, this.info.mimeType);
       }
 
-      // simulate slow connection
-      // setTimeout(() => {
       return new Response(ab, {
         status: 206,
         statusText: 'Partial Content',
         headers
       });
-      // }, 2.5e3);
     });
   }
 
@@ -319,12 +299,18 @@ function parseInfo(params: string) {
   return JSON.parse(decodeURIComponent(params)) as DownloadOptions;
 }
 
+/** A navigation or an iframe from another origin is never a legitimate way into a media endpoint, and the only way its response could be rendered as a document. */
+export function refuseNavigation(event: FetchEvent) {
+  if(event.request.mode !== 'navigate') {
+    return false;
+  }
+
+  event.respondWith(new Response('', {status: 403, statusText: 'Forbidden'}));
+  return true;
+}
+
 export default function onStreamFetch(event: FetchEvent, params: string, search: string) {
-  // Media elements fetch with mode 'cors'/'no-cors'; a navigation or an iframe from
-  // another origin is never a legitimate way into this endpoint, and it is the only
-  // way its response could be rendered as a document.
-  if(event.request.mode === 'navigate') {
-    event.respondWith(new Response('', {status: 403, statusText: 'Forbidden'}));
+  if(refuseNavigation(event)) {
     return;
   }
 
@@ -333,7 +319,6 @@ export default function onStreamFetch(event: FetchEvent, params: string, search:
     const info = parseInfo(params);
 
     const client = await ctx.clients.get(event.clientId);
-    // Theoretically should never happen otherwise
     if(client?.type === 'window') info.accountNumber = await getClientAccount(client);
 
     const stream = Stream.get(info);
@@ -344,8 +329,6 @@ export default function onStreamFetch(event: FetchEvent, params: string, search:
 
     return stream.requestRange(range);
   }
-
-  // log.debug('[stream]', url, offset, end);
 
   event.respondWith(Promise.race([
     timeout(45 * 1000),
@@ -359,8 +342,7 @@ export function toggleStreamInUse({url, inUse, accountNumber}: {url: string, inU
   const index = url.indexOf(needle);
   const info = parseInfo(url.slice(index + needle.length));
   info.accountNumber = accountNumber;
-  // only create a stream when marking it in use; releasing one that was already
-  // destroyed (e.g. by the idle debounce) must not resurrect a zombie stream
+  // create a stream only when marking it in use: releasing a destroyed one (the idle debounce) must not resurrect a zombie
   const stream = inUse ? Stream.get(info) : Stream.getExisting(info);
   stream?.toggleInUse(inUse);
 }
@@ -382,10 +364,6 @@ function responseForSafariFirstRange(range: StreamRange, mimeType: string, size:
   return null;
 }
 
-/* const STREAM_CHUNK_UPPER_LIMIT = 256 * 1024;
-const SMALLEST_CHUNK_LIMIT = 256 * 4; */
-/* const STREAM_CHUNK_UPPER_LIMIT = 1024 * 1024;
-const SMALLEST_CHUNK_LIMIT = 1024 * 4; */
 const STREAM_CHUNK_MIDDLE_LIMIT = 512 * 1024;
 const STREAM_CHUNK_UPPER_LIMIT = 1024 * 1024;
 // MTProto's upload.getFile requires `limit` to be a multiple of 4 KB and to divide 1 MB
@@ -405,6 +383,6 @@ function alignOffset(offset: number, base = SMALLEST_CHUNK_LIMIT) {
 }
 
 function alignLimit(limit: number) {
-  // smallest power of two >= limit, without the floating-point error of Math.log
+  // Use integer rounding so floating-point logarithms cannot misclassify a power-of-two chunk size.
   return limit <= 1 ? 1 : 2 ** (32 - Math.clz32(limit - 1));
 }

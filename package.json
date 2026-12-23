@@ -15,7 +15,7 @@
     "test:a11y:full": "A11Y_ALL_THEMES=1 playwright test --config playwright.a11y.config.ts",
     "test:ephemeral-bot": "node ./src/tests/fixtures/ephemeralBot/bot.mjs",
     "test:lottie": "playwright test e2e/lottie*.spec.ts",
-    "test:calls": "playwright test e2e/callNoiseSuppression.spec.ts",
+    "test:calls": "playwright test e2e/callNoiseSuppression.spec.ts e2e/callOpusDred.spec.ts",
     "test:popups": "playwright test --config=playwright.popups.config.ts",
     "test:popups:full": "POPUPS_ALL_ENGINES=1 playwright test --config=playwright.popups.config.ts",
     "test:editor:e2e": "playwright test --config=playwright.editor.config.ts",
@@ -57,7 +57,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.11.3",
-    "@babel/cli": "^8.0.4",
+    "@babel/cli": "^8.1.5",
     "@babel/core": "^8.0.1",
     "@babel/preset-env": "^8.0.2",
     "@babel/preset-typescript": "^8.0.1",
@@ -120,6 +120,7 @@
     "oxlint": "^1.75.0",
     "oxlint-tsgolint": "^7.0.2001",
     "parse5": "^8.0.0",
+    "pdfjs-dist": "^6.5.438",
     "pngjs": "^7.0.0",
     "prismjs": "^1.30.0",
     "qr-code-styling": "^1.9.2",
@@ -133,7 +134,7 @@
     "vite-plugin-handlebars": "^2.0.3",
     "vite-plugin-solid": "^2.11.13",
     "vitest": "^4.1.12",
-    "ws": "^8.21.1"
+    "ws": "^8.23.1"
   },
   "packageManager": "pnpm@11.16.0",
   "dependencies": {

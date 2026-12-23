@@ -11,7 +11,6 @@
 .input-field {
   --height: #{$input-height};
   --border-radius: #{$input-border-radius};
-  // --padding: calc((var(--height) - var(--border-width) * 2 - var(--line-height)) / 2);
   --padding: 0.8125rem;
   --padding-horizontal: 1rem;
   --border-width: 1px;
@@ -56,7 +55,7 @@
     background-color: var(--surface-color);
     transform-origin: var(--transform-origin-left-center);
     pointer-events: none;
-    margin-top: calc((var(--height) - 1.5rem) / 2); // * Center of first line
+    margin-top: calc((var(--height) - 1.5rem) / 2);
     white-space: nowrap;
 
     @include animation-level-transition(.2s transform, .2s padding, .1s opacity, font-weight 0s .1s);
@@ -99,7 +98,6 @@
     border: var(--border-width) solid var(--input-search-border-color);
     border-radius: var(--border-radius);
     background-color: var(--surface-color);
-    //padding: 0 1rem;
     padding: calc(var(--padding) - var(--border-width)) calc(var(--padding-horizontal) - var(--border-width));
     box-sizing: border-box;
     width: 100%;
@@ -113,7 +111,6 @@
     &:-webkit-autofill:hover,
     &:-webkit-autofill:focus,
     &:-webkit-autofill:active {
-      //transition: background-color 5000s ease-in-out 0s;
       -webkit-box-shadow: 0 0 0px 1000px var(--surface-color) inset;
     }
 
@@ -171,10 +168,6 @@
       }
     }
 
-    /* &.error, &.valid {
-      transition: .2s border-width;
-    } */
-
     &:focus ~ .arrow-down {
       margin-top: -4px;
       transform: rotate(225deg);
@@ -193,12 +186,6 @@
       opacity: 1;
     }
 
-    /* // * valid for plain text, empty for contenteditable
-    &:valid ~ label, 
-    &:not(:empty):focus ~ label {
-      transition-delay: 0s, 0s, 0s, 0s;
-    } */
-
     &:focus ~ label,
     &:focus ~ .input-field-error-label,
     &:valid ~ label,
@@ -209,7 +196,6 @@
     &:disabled ~ .input-field-error-label,
     &.force-focus ~ label,
     &.force-focus ~ .input-field-error-label {
-      // * floats up toward the inline start
       transform: translate(calc((-.1875rem + (1rem - var(--padding-horizontal))) * var(--reflect)), calc(var(--height) / -2 + .0625rem)) scale(.75);
       padding: 0 .3125rem;
       opacity: 1;
@@ -231,7 +217,7 @@
 
   &-placeholder {
     color: var(--input-placeholder-color);
-    display: block; /* For Firefox By Ariel Flesler */
+    display: block;
     pointer-events: none;
     position: absolute;
     opacity: 0;
@@ -267,8 +253,6 @@
 }
 
 .input-field-height-wrapper {
-  // The real editor keeps its intrinsic height; only this clipping wrapper
-  // receives a numeric height and transitions between ResizeObserver targets.
   align-items: center;
   display: flex;
   flex: 1 1 auto;
@@ -284,7 +268,6 @@
     transition-timing-function: var(--transition-standard-in);
   }
 
-  // * a held height (InputFieldAnimated.holdHeight)
   &.is-height-held {
     align-items: flex-start;
   }
@@ -296,16 +279,16 @@
 
   .input-field {
     flex: 1 1 auto;
-    width: 1%; // fix width because of contenteditable
+    width: 1%;
   }
 }
 
-::placeholder { /* Chrome, Firefox, Opera, Safari 10.1+ */
+::placeholder {
   color: var(--input-placeholder-color);
-  opacity: 1; /* Firefox */
+  opacity: 1;
 }
 
-::-ms-input-placeholder { /* Microsoft Edge */
+::-ms-input-placeholder {
   color: var(--input-placeholder-color);
 }
 
@@ -367,7 +350,7 @@
       }
 
       &::-ms-reveal {
-        display: none; // Remove the reveal password eye in Edge browsers
+        display: none;
       }
     }
   }
@@ -399,7 +382,6 @@
 
     &:after {
       content: attr(data-left-pattern);
-      // opacity: .4;
       color: $placeholder-color;
       letter-spacing: var(--letter-spacing);
     }

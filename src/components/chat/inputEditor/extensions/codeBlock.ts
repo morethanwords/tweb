@@ -27,7 +27,7 @@ type CodeHighlightResult = AutoCodeHighlight | string;
 const codeHighlightCache = new Map<string, MaybePromise<CodeHighlightResult | undefined>>();
 
 export const ChatCodeBlock = CodeBlock.extend({
-  // Run code-specific Enter/ArrowDown/Backspace handling before StarterKit's base keymap.
+  // Take the code-block keys before StarterKit's default keymap handles them.
   priority: 101,
 
   addKeyboardShortcuts() {
@@ -70,7 +70,6 @@ export const ChatCodeBlock = CodeBlock.extend({
       'class': 'chat-input-code-block code quote-like quote-like-border',
       'data-language': language,
       'data-markup': 'markup-monospace',
-      // a code block inside a line of the text: copied and pasted, it stays inside it
       'data-join-after': node.attrs.joinAfter ? '' : undefined,
       'data-join-before': node.attrs.joinBefore ? '' : undefined
     }), ['code', {class: 'code-code'}, 0]];

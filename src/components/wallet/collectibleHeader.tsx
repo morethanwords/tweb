@@ -20,16 +20,13 @@ import blobConstruct from '@helpers/blob/blobConstruct';
 import {getMiddleware, Middleware} from '@helpers/middleware';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 import classNames from '@helpers/string/classNames';
+import isGzip from '@helpers/bytes/isGzip';
 import {getWalletNftCollection, getWalletNftLottie, WALLET_NFT_LOTTIE_MAX_SIZE} from '@lib/wallet/nftKind';
 import {WalletNftImage, WalletNftName, walletNftPicture} from '@components/wallet/collectibles';
 import styles from '@components/wallet/collectibleHeader.module.scss';
 
-/** The picture's side, as in iOS's collectible header */
 export const WALLET_COLLECTIBLE_MEDIA_SIZE = 164;
 
-const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
-
-/** `{` past a byte order mark and whitespace: a JSON object, the only thing a lottie can be */
 function isJsonObject(bytes: Uint8Array) {
   let i = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
   while(bytes[i] === 0x20 || bytes[i] === 0x09 || bytes[i] === 0x0a || bytes[i] === 0x0d) {
@@ -39,10 +36,6 @@ function isJsonObject(bytes: Uint8Array) {
   return bytes[i] === 0x7b;
 }
 
-/**
- * The collectible's animation through the server's proxy, unpacked when it came gzipped, no bigger than the
- * client shows either way (iOS `walletCollectibleLottieData`); played once over the picture.
- */
 async function loadWalletNftLottie(document: WebDocument, container: HTMLElement, size: number, middleware: Middleware) {
   const blob = await appDownloadManager.downloadMedia({media: document});
   if(!middleware() || !blob || blob.size > WALLET_NFT_LOTTIE_MAX_SIZE) {
@@ -74,10 +67,6 @@ async function loadWalletNftLottie(document: WebDocument, container: HTMLElement
   });
 }
 
-/**
- * The collectible's picture, its animation over it when it has one: played once as it shows, a click plays it
- * again (iOS `WalletCollectibleHeaderComponent`).
- */
 export function WalletCollectibleMedia(props: {item: WalletNftItem, size?: number, class?: string}) {
   const size = props.size ?? WALLET_COLLECTIBLE_MEDIA_SIZE;
   const lottie = getWalletNftLottie(props.item);
@@ -88,13 +77,11 @@ export function WalletCollectibleMedia(props: {item: WalletNftItem, size?: numbe
     if(!lottie) return;
     const middleware = getMiddleware();
     onCleanup(() => middleware.destroy());
-    // * nothing to show for a failed animation: the picture under it stays
     loadWalletNftLottie(lottie, lottieContainer, size, middleware.get()).then((value) => {
       setPlayer(value || undefined);
     }, () => {});
   });
 
-  // * once there is an animation to play and the interface animates
   const playable = () => !!player() && liteMode.isAvailable('animations');
   const replay = () => {
     if(playable()) {
@@ -123,7 +110,6 @@ export function WalletCollectibleMedia(props: {item: WalletNftItem, size?: numbe
   );
 }
 
-/** The collectible's name, two lines at most, its `#N` in the secondary colour */
 export function WalletCollectibleTitle(props: {item: WalletNftItem}) {
   return (
     <MediaHeader.Title size={20} class={styles.title}>
@@ -132,10 +118,6 @@ export function WalletCollectibleTitle(props: {item: WalletNftItem}) {
   );
 }
 
-/**
- * The collection the metadata names, under the title: a link with a chevron when it has a page on Fragment.
- * `fallback` takes its place for an item that names none.
- */
 export function WalletCollectibleCollection(props: {item: WalletNftItem, fallback?: JSX.Element}) {
   const collection = getWalletNftCollection(props.item);
   return (
@@ -162,11 +144,6 @@ export function WalletCollectibleCollection(props: {item: WalletNftItem, fallbac
   );
 }
 
-/**
- * A collectible at the top of a screen (iOS `WalletCollectibleHeaderComponent`): its picture or animation,
- * 164 px with rounded corners, its name, and the collection it belongs to. Usernames and numbers leave the
- * collection out (`collection={false}`): theirs is said by what they are.
- */
 export default function WalletCollectibleHeader(props: {
   item: WalletNftItem,
   collection?: boolean,

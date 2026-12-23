@@ -1,8 +1,17 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import AppPromoManager from '@appManagers/appPromoManager';
 import {HelpPromoData} from '@layer';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
+import {oneHourInSeconds} from '@lib/constants';
 
-const HOUR = 60 * 60 * 1000;
+const HOUR = oneHourInSeconds * 1000;
+const NOW = new Date('2026-01-01T00:00:00Z');
+
+type PromoRequest = {processResult: (result: HelpPromoData) => unknown};
+
+function makeManager(deps: Record<string, unknown>, timeOffset = 0) {
+  return Object.assign(new AppPromoManager(), {timeManager: makeTimeManager(timeOffset)}, deps) as AppPromoManager;
+}
 
 describe('AppPromoManager', () => {
   afterEach(() => {
@@ -11,8 +20,7 @@ describe('AppPromoManager', () => {
   });
 
   it('retries a failed promo request and keeps scheduling refetches after recovery', async() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    vi.useFakeTimers({now: NOW});
 
     const promoData: HelpPromoData.helpPromoData = {
       _: 'help.promoData',
@@ -24,9 +32,7 @@ describe('AppPromoManager', () => {
       users: []
     };
     let request = 0;
-    const invokeApiSingleProcess = vi.fn((options: {
-      processResult: (result: HelpPromoData) => unknown
-    }) => {
+    const invokeApiSingleProcess = vi.fn((options: PromoRequest) => {
       ++request;
       if(request === 1 || request === 3) {
         return Promise.reject(new Error('temporary failure'));
@@ -36,8 +42,7 @@ describe('AppPromoManager', () => {
     });
     const dispatchEvent = vi.fn();
     const saveApiPeers = vi.fn();
-    const manager = new AppPromoManager();
-    Object.assign(manager as any, {
+    const manager = makeManager({
       apiManager: {invokeApiSingleProcess},
       appPeersManager: {saveApiPeers},
       rootScope: {dispatchEvent}
@@ -69,8 +74,7 @@ describe('AppPromoManager', () => {
 
     const invokeApiSingleProcess = vi.fn(() => Promise.reject(new Error('temporary failure')));
     const dispatchEvent = vi.fn();
-    const manager = new AppPromoManager();
-    Object.assign(manager as any, {
+    const manager = makeManager({
       apiManager: {invokeApiSingleProcess},
       rootScope: {dispatchEvent}
     });
@@ -97,11 +101,8 @@ describe('AppPromoManager', () => {
       users: []
     });
     let next = answer([]);
-    const invokeApiSingleProcess = vi.fn((options: {
-      processResult: (result: HelpPromoData) => unknown
-    }) => Promise.resolve(options.processResult(next)));
-    const manager = new AppPromoManager();
-    Object.assign(manager as any, {
+    const invokeApiSingleProcess = vi.fn((options: PromoRequest) => Promise.resolve(options.processResult(next)));
+    const manager = makeManager({
       apiManager: {invokeApiSingleProcess},
       appPeersManager: {saveApiPeers: vi.fn()},
       rootScope: {dispatchEvent: vi.fn()}
@@ -124,5 +125,46 @@ describe('AppPromoManager', () => {
     manager.invalidateSuggestion(KEY);
     expect(invokeApiSingleProcess).toHaveBeenCalledTimes(3);
     expect(await manager.hasPendingSuggestion(KEY)).toBe(false);
+  });
+
+  it('asks again when the data expires by the server\'s clock, not at once over and over', async() => {
+    vi.useFakeTimers({now: NOW});
+
+    const timeOffset = -2 * oneHourInSeconds;
+    let expiresIn = oneHourInSeconds;
+    let requests = 0;
+    const invokeApiSingleProcess = vi.fn((options: PromoRequest) => {
+      if(++requests > 20) return Promise.reject(new Error('FLOOD_WAIT_60'));
+      const serverNow = (manager as any).timeManager.getServerTime();
+      return Promise.resolve(options.processResult({_: 'help.promoDataEmpty', expires: serverNow + expiresIn}));
+    });
+    const manager = makeManager({
+      apiManager: {invokeApiSingleProcess},
+      rootScope: {dispatchEvent: vi.fn()}
+    }, timeOffset);
+
+    await manager.getPromoData();
+    await vi.advanceTimersByTimeAsync(HOUR - 1000);
+    expect(invokeApiSingleProcess).toHaveBeenCalledTimes(1);
+    await manager.getPromoData();
+    expect(invokeApiSingleProcess).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(invokeApiSingleProcess).toHaveBeenCalledTimes(2);
+
+    expiresIn = 0;
+    await manager.getPromoData(true);
+    expect(invokeApiSingleProcess).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(invokeApiSingleProcess).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(invokeApiSingleProcess).toHaveBeenCalledTimes(4);
+
+    expiresIn = 60 * 24 * oneHourInSeconds;
+    await manager.getPromoData(true);
+    await vi.advanceTimersByTimeAsync(HOUR - 1000);
+    expect(invokeApiSingleProcess).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(invokeApiSingleProcess).toHaveBeenCalledTimes(6);
   });
 });

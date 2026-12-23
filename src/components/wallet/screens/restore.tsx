@@ -26,10 +26,6 @@ import restoreStyles from '@components/wallet/screens/restore.module.scss';
 
 type WalletRestoreMode = 'import' | 'enableBackup';
 
-/**
- * The phrase this wallet expects: 24 words once its key was updated — a key update in the history, or this
- * device's old key of it with another signing key than the served one — 12 otherwise, as iOS starts (it offers both).
- */
 async function expectedPhraseLength(store: WalletStore): Promise<12 | 24> {
   const state = store.status().state;
   if(!state) {
@@ -48,21 +44,12 @@ async function expectedPhraseLength(store: WalletStore): Promise<12 | 24> {
   return 12;
 }
 
-/**
- * "Wrong Secret Phrase": the words are another wallet's — with the address of the one they should open (iOS)
- */
 export function showWalletWrongPhrase(address: string) {
   return showWalletAlert({title: 'WalletWrongSecretPhrase', text: 'WalletWrongSecretPhraseInfo'}, {
     content: address && <WalletAddressPlate address={address} />
   });
 }
 
-/**
- * Typing a phrase (iOS: WalletImportScreen): this wallet's, to put its key on this device; another wallet's, to make
- * it the account's (`import`); or this wallet's current one, to turn the backup on with it (`enableBackup`). 12 or
- * 24 numbered words with suggestions from the word list; a pasted phrase fills them all. What the words turn out to
- * be is said in an alert: another wallet's, an old phrase of this one, no phrase at all.
- */
 export default function WalletRestoreScreen(props: {params?: {mode?: WalletRestoreMode}}) {
   const mode = props.params?.mode;
   const importing = mode === 'import';
@@ -85,12 +72,9 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
     wallet.router.holdEntrance(length);
   }
 
-  // * the first field takes the keyboard once the screen is in (iOS)
   const autofocus = window.setTimeout(() => fields?.focus(0), 450);
   onCleanup(() => clearTimeout(autofocus));
 
-  // * Paste in the first field only where the clipboard can be read with no prompt: the permission was granted
-  // * before. Its content is read only on the press.
   const checkClipboard = () => {
     navigator.permissions?.query({name: 'clipboard-read' as PermissionName}).then((status) => {
       setCanPaste(status.state === 'granted' && !!navigator.clipboard?.readText);
@@ -111,7 +95,6 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
     });
   };
 
-  // * the other length keeps the words typed so far (iOS: setWordCount)
   const resize = (length: number, keep = words()) => {
     setCount(length);
     setWords(Array.from({length}, (_, index) => keep[index] || ''));
@@ -131,7 +114,6 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
     });
   };
 
-  // * a phrase fills the fields from the first, at its own length; one word goes where it was put
   const onWords = (index: number, list: string[]) => {
     if(list.length > 1 && list.length !== 12 && list.length !== 24) {
       alertPhraseLength(list.length, index);
@@ -195,7 +177,6 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
     }
   };
 
-  // * whose the words are, and why they do not do (iOS: finishImportWithError, presentWrongSecretPhrase)
   const showFailure = async(error: any) => {
     const type = String(error?.type || '');
     if(type === 'WALLET_PHRASE_OTHER_WALLET') {
@@ -253,7 +234,6 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
     fields?.blur();
     try {
       if(importing) {
-        // * the phrase of another wallet becomes the account's: the server is told, with the proof of the key
         await store.session.replaceWithImported(list, (replace) => withWalletPassword('Wallet.Replace.PasswordText', replace));
         await store.refreshStatus(true);
         await store.refreshDeviceMode();
@@ -280,7 +260,6 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
 
   const title: LangPackKey = importing ? 'WalletImport' : mode === 'enableBackup' ? 'WalletEnableBackup' : 'WalletSecretPhrase';
   const action: LangPackKey = importing ? 'WalletImportButton' : mode === 'enableBackup' ? 'WalletEnableBackup' : 'WalletDone';
-  // * why the phrase is asked for (iOS's "Why?")
   const why = anchorCallback(() => showWalletAlert({title: 'WalletSecretPhrase', text: 'WalletEnterSecretPhraseInfo'}));
 
   return (
@@ -293,7 +272,6 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
             {importing ?
               <I18nTsx key="WalletImportPhraseInfo" args={['' + count()]} /> :
               mode === 'enableBackup' ? i18n('Wallet.Import.EnableBackupText') :
-              // * "Why?" only when there is no backup to restore from: then every new session needs the phrase
               store.status().state?.pFlags.can_export_phrase ? i18n('Wallet.Restore.TextBackup') : i18n('WalletEnterSecretPhrase', [why])}
           </MediaHeader.Subtitle>
         </MediaHeader>
@@ -321,7 +299,7 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
           ref={(handle) => fields = handle}
         />
         <Show when={!mode && store.status().state?.pFlags.can_export_phrase && store.deviceMode() !== 'full'}>
-          <button type="button" class={restoreStyles.link} onClick={fromBackup}>{i18n('Wallet.Keys.RestoreBackup')}</button>
+          <button type="button" class={restoreStyles.link} data-text-link onClick={fromBackup}>{i18n('Wallet.Keys.RestoreBackup')}</button>
         </Show>
       </div>
       <PopupElement.Footer>

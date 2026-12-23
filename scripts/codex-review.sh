@@ -1,18 +1,7 @@
 #!/bin/bash
 #
-# A code review by Codex (GPT), for the agents working in this repo.
-#
-# Asked for a review, an agent does not review its own change: it hands the
-# change to `codex exec review`, together with what the change is for, then
-# checks what comes back against the code (.claude/skills/codex-review/SKILL.md).
-# A second Codex, beside it, checks the change for duplicated code and nothing
-# else, which AGENTS.md's final review asks for: the review looks for bugs, and
-# in its first 65 runs here (to 2026-10) it reported no duplicated code at all.
-# Each reads the change and the code around it in a sandbox of its own, which
-# reads everything and writes nowhere but a temp dir of the run's own, with the
-# network off: it cannot touch a tree other sessions work in. It may run tsc and
-# a test file there to check what it finds; the tests the change needs stay with
-# the agent.
+# A code review by Codex (GPT) for the agents working in this repo (.claude/skills/codex-review/SKILL.md). A second Codex checks
+# the change for duplicated code and nothing else. Each runs in a sandbox that writes nowhere but its own temp dir, network off.
 #
 # Usage: bash scripts/codex-review.sh [--fast] [--no-duplicates] [--about <text>] [--since <sha>] <what>
 #
@@ -46,9 +35,10 @@
 # one that review was built on: every commit built here names it in a
 # "Built-by: scripts/codex-review.sh on <sha>" line.
 #
-# The models are tried in order until one answers: CODEX_REVIEW_MODELS (default
-# "gpt-6.1-sol gpt-6-astra"), each at CODEX_REVIEW_EFFORT (default xhigh), each
-# attempt for at most CODEX_REVIEW_TIMEOUT minutes (default 20).
+# The models are tried in order until one answers: CODEX_REVIEW_MODELS (by default
+# the newest sol, then the newest astra, named where the variable is read below),
+# each at CODEX_REVIEW_EFFORT (default xhigh), each attempt for at most
+# CODEX_REVIEW_TIMEOUT minutes (default 20).
 #
 # --fast runs them in Codex's fast mode (the "priority" service tier), which spends
 # more of the plan's limits — only when the user asks for it. It speeds up the
@@ -80,7 +70,6 @@ USAGE='usage: bash scripts/codex-review.sh [--fast] [--no-duplicates] [--about <
 
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || die 2 "not inside a git checkout"
 
-# the options may stand anywhere, before the target or after it
 about= fast=0 duplicates=1 since= rest=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -133,7 +122,6 @@ if [ -n "$since" ]; then
   [ "$built_on" = "$anchor" ] ||
     die 2 "$anchor_name has moved since the review of ${since:0:9}: the fixes cannot be told apart from what lies between, review the whole change"
 fi
-# tells Codex that only the fixes since an earlier round are under review
 since_note() {
   [ -z "$since" ] || printf '\n\nOnly the fixes made since an earlier review of this change (%s) are under review\nhere; the change as a whole was reviewed then.' "${since:0:9}"
 }
@@ -142,6 +130,7 @@ cd "$ROOT" || die 2 "cannot enter $ROOT"
 # the standalone installer puts it here, and a non-login shell may not have it on PATH
 command -v codex >/dev/null || PATH=$HOME/.local/bin:$PATH
 command -v codex >/dev/null || die 3 "Codex is unavailable: codex is not installed"
+codex_bin=$(command -v codex)
 CODEX_DIR=${CODEX_HOME:-$HOME/.codex}
 [ -d "$CODEX_DIR" ] || die 3 "Codex is unavailable: it was never set up ($CODEX_DIR is missing)"
 probe=$(mktemp "$CODEX_DIR/.codex-review.XXXXXX" 2>/dev/null) ||
@@ -175,7 +164,6 @@ tree_of_changes() {
   rm -f "$GIT_INDEX_FILE"
 }
 
-# the change as one commit on no branch, whose message is $message
 review_commit() {
   local tree=$1 parent=$2
   if [ "$tree" = "$(git rev-parse "$parent^{tree}")" ]; then
@@ -213,14 +201,12 @@ case "$mode" in
     tree=$(tree_of_changes "$@") || exit
     sha=$(review_commit "$tree" "${since:-$head}") || exit;;
 esac
-# a commit built here gets named
 [ "$mode" = --commit ] && [ -z "$about" ] || what="$what (as ${sha:0:9})"
 title=$(git log -1 --format=%s "$sha")
 
-# why an attempt failed, from its event log: the turn's error, which may wrap the API's JSON answer
 failure() {
   node -e '
-    let message;
+    let message, subreason;
     for(const line of require("fs").readFileSync(process.argv[1], "utf8").split("\n")) {
       try {
         const event = JSON.parse(line);
@@ -230,13 +216,14 @@ failure() {
     }
     try {
       const inner = JSON.parse(message);
+      subreason = inner.error?.subreason;
       message = inner.error?.message ?? inner.message ?? message;
     } catch{}
-    if(message) console.log(message);
+    if(message) console.log(message.replace(/\n/g, " ") + "\n" + (subreason ?? ""));
   ' "$1" 2>/dev/null
 }
 
-read -r -a models <<< "${CODEX_REVIEW_MODELS:-gpt-6.1-sol gpt-6-astra}"
+read -r -a models <<< "${CODEX_REVIEW_MODELS:-gpt-6.2-sol gpt-6.2-astra}"
 effort=${CODEX_REVIEW_EFFORT:-xhigh}
 minutes=${CODEX_REVIEW_TIMEOUT:-20}
 limit=()
@@ -254,7 +241,6 @@ if [ "$fast" = 1 ]; then tier=(-c 'service_tier="priority"'); how="$effort, fast
 cache=${XDG_CACHE_HOME:-$HOME/.cache}
 mkdir -p "$cache" && scratch=$(mktemp -d "$cache/codex-review.XXXXXX") || die 2 "cannot create a temp dir in $cache"
 trap 'rm -rf "$scratch"' EXIT
-# those of runs that were killed
 find "$cache" -mindepth 1 -maxdepth 1 -type d -name 'codex-review.*' -mmin +1440 -exec rm -rf {} + 2>/dev/null
 # vite.config.ts makes this one from its example on its first load in a checkout, which the sandbox cannot do: in a
 # checkout that never had a test run, a build or a dev server (a worktree made for the review), no test would start
@@ -295,12 +281,11 @@ EOF
 )
 [ $duplicates = 0 ] || printf '%s\n' "${duplicates_prompt//@SHA@/$sha}" > "$OUT/duplicates-prompt.md"
 
-# One pass over the change, the models tried in order until one answers. It leaves its answer in $OUT/<pass>.md, and
-# in $OUT/<pass>.status the lines "ok", the model and how it ran, or "failed" and why each model failed.
 run_pass() {
-  local pass=$1 dir=$scratch/$1 how=$how failures=() model log task input code reason
+  local pass=$1 dir=$scratch/$1 how=$how failures=() model log task input code reason subreason
   mkdir "$dir" || { printf '%s\n' failed "cannot create $dir" > "$OUT/$pass.status"; return; }
-  local sandbox=(-c 'default_permissions="tweb_review"' -c "permissions.tweb_review.filesystem={\":root\"=\"read\", \"$dir\"=\"write\"}")
+  # AGENTS.md is larger than Codex's default 32 KiB budget, past which it drops the rest
+  local sandbox=(-c 'project_doc_max_bytes=262144' -c 'default_permissions="tweb_review"' -c "permissions.tweb_review.filesystem={\":root\"=\"read\", \"$dir\"=\"write\"}")
   for model in "${models[@]}"; do
     log=$OUT/$pass-$model
     case "$pass" in
@@ -327,9 +312,12 @@ run_pass() {
     if [ $code -eq 124 ]; then
       reason="no answer in $minutes min"
     else
-      reason=$(failure "$log.jsonl")
+      { IFS= read -r reason; IFS= read -r subreason; } < <(failure "$log.jsonl")
       [ -n "$reason" ] || reason=$(grep -v '^[[:space:]]*$' "$log.stderr" | tail -1)
       [ -n "$reason" ] || reason="exit $code"
+      # the server's list of models depends on the client's version: a model newer than this Codex is refused so too
+      [ "$subreason" = model_not_in_accessible_catalog ] &&
+        reason+=" (the model may be newer than $("$codex_bin" --version 2>/dev/null | tail -1) at $codex_bin, or the account may have no access to it)"
     fi
     say "$model failed ($pass): $reason"
     failures+=("$model: $reason")
@@ -337,19 +325,16 @@ run_pass() {
   printf '%s\n' failed "${failures[@]}" > "$OUT/$pass.status"
 }
 
-# the two passes at once: the duplicate check takes about as long as the review
 run_pass review &
 if [ $duplicates = 1 ]; then run_pass duplicates & fi
 wait
 
-# what a pass left, into $status; true when it answered
 read_status() {
   local line
   status=()
   [ -s "$OUT/$1.status" ] && while IFS= read -r line; do status+=("$line"); done < "$OUT/$1.status"
   [ "${status[0]:-}" = ok ]
 }
-# why a pass did not answer
 pass_failures() {
   local IFS=';'
   if [ ${#status[@]} -gt 1 ]; then echo "${status[*]:1}" | sed 's/;/; /g'; else echo 'it stopped without an answer'; fi
@@ -357,7 +342,6 @@ pass_failures() {
 show_pass() {
   echo "$2 by ${status[1]} (${status[2]}) of $what:"
   echo
-  # an answer may end with no newline, or with several
   printf '%s\n\n' "$(cat "$OUT/$1.md")"
 }
 

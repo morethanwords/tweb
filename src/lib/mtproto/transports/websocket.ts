@@ -1,13 +1,11 @@
 import {logger, LogTypes} from '@lib/logger';
+import noop from '@helpers/noop';
 import Modes from '@config/modes';
 import EventListenerBase from '@helpers/eventListenerBase';
 import {MTConnection} from '@lib/mtproto/transports/transport';
 import ctx from '@environment/ctx';
 
 const TEST_NO_WEBSOCKET = false;
-
-// let closeSocketBefore = Date.now() + 30e3;
-// let closeSocketAfter = Date.now() + 10e3;
 
 export default class Socket extends EventListenerBase<{
   open: () => void,
@@ -58,11 +56,6 @@ export default class Socket extends EventListenerBase<{
     this.connectionTimeout = ctx.setTimeout(() => {
       this.handleError(new Error('CONNECTION_TIMEOUT'));
     }, 7500);
-
-    // if(Date.now() < closeSocketBefore) {
-    // if(Date.now() >= closeSocketAfter) {
-    //   this.ws.close();
-    // }
   }
 
   public close() {
@@ -72,6 +65,8 @@ export default class Socket extends EventListenerBase<{
 
     this.log('close execution');
 
+    // a socket still connecting reports an error once it is closed, after its listeners are gone: heard here (Node's ws throws on an error nobody listens to)
+    this.ws.addEventListener('error', noop);
     try {
       this.ws.close();
     } catch(err) {
@@ -99,14 +94,14 @@ export default class Socket extends EventListenerBase<{
   };
 
   private handleClose = (e?: CloseEvent) => {
-    this.log('closed', e/* , this.pending, this.ws.bufferedAmount */);
+    this.log('closed', e);
 
     this.removeListeners();
     this.dispatchEvent('close');
   };
 
   private handleMessage = (event: MessageEvent) => {
-    this.debug && this.log.debug('<-', 'handleMessage', /* event,  */event.data.byteLength);
+    this.debug && this.log.debug('<-', 'handleMessage', event.data.byteLength);
 
     this.dispatchEvent('message', event.data as ArrayBuffer);
   };

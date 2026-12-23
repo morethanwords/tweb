@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Bn as e,qu as t}from"./index-C8ynvVR5.js";import{i as n}from"./confirmationPopup-BM4p8gFK.js";var r={heroHeader:`_heroHeader_1cge1_6`,deviceIcon:`_deviceIcon_1cge1_10`,deviceName:`_deviceName_1cge1_21`,value:`_value_1cge1_33`,deviceValue:`_deviceValue_1cge1_38`,profileLink:`_profileLink_1cge1_42`,manageRow:`_manageRow_1cge1_55`},i=`—`;function a(a){return t(n,{get children(){return t(n.Title,{get titleRight(){return a.value||i},get titleRightClass(){return e(`text-overflow-no-wrap`,a.valueClass||r.value)},titleRightSecondary:!0,get children(){return a.label}})}})}export{r as n,a as t};
+//# sourceMappingURL=sessionInfoRow-uU_PICsc.js.map

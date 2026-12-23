@@ -1,6 +1,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import '@helpers/peerIdPolyfill';
+import {makeLocalTranscriptionsStorages} from '@/tests/helpers/localTranscriptionsStorage';
 
 const channelPeerId = (100 as ChatId).toPeerId(true);
 const participantPeerId = (200 as UserId).toPeerId(false);
@@ -21,6 +22,7 @@ function createManager(offsets: number[]) {
   };
   manager.apiUpdatesManager = {processLocalUpdate: vi.fn()};
   manager.appWidgetsManager = {deleteWidgetStorageOf: vi.fn()};
+  manager.appStoragesManager = makeLocalTranscriptionsStorages();
   manager.appPeersManager = {
     isSavedDialog: () => false,
     isBotforum: () => false,
@@ -51,7 +53,6 @@ describe('Deleting a participant\'s history', () => {
       expect(params.participant).toEqual({_: 'inputPeer', peerId: participantPeerId});
     }
 
-    // the loaded messages go once the server is done: the participant's only
     expect(manager.processLocalDeleteMessages).toHaveBeenCalledTimes(1);
     expect(manager.processLocalDeleteMessages).toHaveBeenCalledWith(channelPeerId, [1]);
   });

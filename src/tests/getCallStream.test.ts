@@ -1,9 +1,3 @@
-/*
- * What a call captures as its microphone: denoised by RNNoise when the
- * "Noise suppression" switch is on, and — since the browser's own suppression
- * was left off for RNNoise — captured again with it when RNNoise cannot start;
- * when only its model was late, the call moves onto RNNoise once it is in.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -73,7 +67,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** RNNoise rejected because its model is still loading; resolve() lets it in. */
 function lateModel(recaptured = new FakeTrack('audio')) {
   let resolve: () => void;
   const loaded = new Promise<void>((r) => resolve = r);
@@ -145,7 +138,6 @@ describe('getCallStream', () => {
   it('moves the call onto RNNoise once the late model is in, as soon as the call sends the microphone', async() => {
     vi.useFakeTimers({toFake: ['setTimeout']});
     const {recaptured, loaded} = lateModel();
-    // A group call takes its microphone only once it has joined.
     mocks.recaptureCallMicrophone.mockResolvedValueOnce(false);
 
     expect((await getCallStream({audio: AUDIO})).getTracks()).toEqual([recaptured]);

@@ -1,12 +1,8 @@
-/*
- * The rest: composer popups, invites, mini apps, verification.
- *
- * Popup modules are imported inside `open()` — see the note in `confirmations.ts`.
- */
-
 import noop from '@helpers/noop';
+import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 import browserStyles from '@components/browser.module.scss';
 import type {AiSendStyle} from '@components/chat/aiSendStyles';
+import type {BotInlineResult} from '@layer';
 import {defineStories, PopupStory} from '../registry';
 import type {PopupStoryContext} from '../context';
 
@@ -14,6 +10,7 @@ import {
   EMBEDDED_PAGE_URL,
   channelChat,
   checkedGiftCode,
+  makePreparedInlineMessage,
   myBoosts,
   passwordState,
   premiumGiftOptions,
@@ -24,7 +21,6 @@ import {
   userFullWithRating
 } from '../fixtures';
 
-// * the AI editor on a draft, as the composer's button opens it; with `savedSendStyle`, the request the chat keeps
 async function openAiEditorStory(ctx: PopupStoryContext, savedSendStyle?: AiSendStyle) {
   const [{openAiEditorPopup}, {default: HotReloadGuard}] = await Promise.all([
     import('@components/popups/aiEditorPopup'),
@@ -41,12 +37,90 @@ async function openAiEditorStory(ctx: PopupStoryContext, savedSendStyle?: AiSend
   }, HotReloadGuard);
 }
 
-// * a real photo: a real preview size also exercises the edit/spoiler/delete controls
+async function makeGradientPng(width: number, height: number, [x1, y1]: [number, number], [from, to]: [string, string]) {
+  const [{default: canvasToBlob}, {paintBackdrop}] = await Promise.all([
+    import('@helpers/canvas/canvasToBlob'),
+    import('@components/popups/myQrCode/backdrop')
+  ]);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  paintBackdrop(canvas.getContext('2d'), {
+    kind: 'linear',
+    x0: 0,
+    y0: 0,
+    x1,
+    y1,
+    stops: [{offset: 0, color: from}, {offset: 1, color: to}]
+  }, width, height);
+  return canvasToBlob(canvas, 'image/png');
+}
+
+export async function makeSandboxPicture(width: number, height: number, name: string) {
+  return new File([await makeGradientPng(width, height, [width, height], ['#2ea6ff', '#5b2ee5'])], name, {type: 'image/png'});
+}
+
+export async function makeSandboxPhotos(name: string, count: number) {
+  const shapes: [number, number][] = [[600, 400], [300, 500], [400, 400], [800, 350]];
+  const colors: [string, string][] = [['#ff5f6d', '#ffc371'], ['#11998e', '#38ef7d'], ['#2ea6ff', '#5b2ee5'], ['#f7971e', '#ffd200']];
+  return Promise.all(Array.from({length: count}, async(_, idx) => {
+    const [width, height] = shapes[idx % shapes.length];
+    const extra = Math.floor(idx / shapes.length) * 10;
+    const blob = await makeGradientPng(width + extra, height + extra, [width, height], colors[idx % colors.length]);
+    return new File([blob], `${name}-${idx + 1}.png`, {type: 'image/png'});
+  }));
+}
+
+export async function makePanorama() {
+  return new File([await makeGradientPng(3000, 100, [3000, 0], ['#2ea6ff', '#5b2ee5'])], 'sandbox-panorama.png', {type: 'image/png'});
+}
+
+async function openPreparedMessage(
+  ctx: PopupStoryContext,
+  result: Partial<Pick<BotInlineResult.botInlineResult, 'title' | 'description'>> &
+    Pick<BotInlineResult.botInlineResult, 'send_message'>
+) {
+  const {default: showWebAppPreparedMessagePopup} = await import('@components/popups/webAppPreparedMessage');
+  showWebAppPreparedMessagePopup({
+    botId: ctx.peer('bot').toUserId(),
+    message: makePreparedInlineMessage(result)
+  });
+}
+
+export function makeSendingChat(chat: any, peerId: PeerId = chat.peerId) {
+  return {
+    ...chat,
+    peerId,
+    getMessageSendingParams: () => ({...chat.getMessageSendingParams(), peerId}),
+    input: {
+      ...chat.input,
+      verifyEphemeralCommand: () => true,
+      isSendingConfirmed: () => Promise.resolve(true),
+      showSlowModeTooltipIfNeeded: () => Promise.resolve(false),
+      onHelperCancel: () => {}
+    }
+  };
+}
+
+async function loadSandboxFile(url: string, name: string, type: string) {
+  const response = await fetch(url);
+  if(!response.ok) throw new Error('Sandbox media fixture could not be loaded');
+  return new File([await response.blob()], name, {type});
+}
+
+async function openSendingAttach(ctx: PopupStoryContext, files: File[], type: 'media' | 'document') {
+  const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
+  showNewMediaPopup(makeSendingChat(ctx.chat()), files, type);
+}
+
 async function loadSandboxPhoto(name: string) {
   const {CHAT_INPUT_EDITOR_TEST_MEDIA_URL} = await import('@components/chat/inputEditor/testData');
-  const response = await fetch(CHAT_INPUT_EDITOR_TEST_MEDIA_URL);
-  if(!response.ok) throw new Error('Sandbox media fixture could not be loaded');
-  return new File([await response.blob()], name, {type: 'image/jpeg'});
+  return loadSandboxFile(CHAT_INPUT_EDITOR_TEST_MEDIA_URL, name, 'image/jpeg');
+}
+
+async function loadSandboxAnimation() {
+  const {WEBP_PICTURE_URLS} = await import('@/tests/fixtures/webpPictures');
+  return loadSandboxFile(WEBP_PICTURE_URLS.animation, 'sandbox-animation.webp', 'image/webp');
 }
 
 defineStories('Live streams', [false, true].map((active) => ({
@@ -97,7 +171,6 @@ defineStories('Composer & bots', [
     }
   },
   {
-    // an empty file is left out of what is sent, named in a toast (tdesktop's FileIsEmpty)
     id: 'newMedia/empty',
     fixtureOnly: true,
     title: 'Attach media with an empty file',
@@ -107,25 +180,78 @@ defineStories('Composer & bots', [
     }
   },
   {
-    // a track is named, and shows its cover, by its own tags
+    id: 'newMedia/album',
+    fixtureOnly: true,
+    title: 'Attach several photos',
+    open: async(ctx) => openSendingAttach(ctx, await makeSandboxPhotos('sandbox-photo', 4), 'media')
+  },
+  {
+    id: 'newMedia/albums',
+    fixtureOnly: true,
+    title: 'Attach more photos than an album holds',
+    open: async(ctx) => openSendingAttach(ctx, await makeSandboxPhotos('sandbox-photo', MESSAGES_ALBUM_MAX_SIZE + 1), 'media')
+  },
+  {
+    id: 'newMedia/files',
+    fixtureOnly: true,
+    title: 'Attach several files',
+    open: (ctx) => openSendingAttach(ctx, [
+      'sandbox-first.txt',
+      'sandbox-second.txt',
+      'sandbox-third-with-a-name-far-too-long-to-be-shown-whole-in-its-row.txt'
+    ].map((name) => new File([name], name, {type: 'text/plain'})), 'document')
+  },
+  {
+    id: 'newMedia/panorama',
+    fixtureOnly: true,
+    title: 'Attach a photo and a panorama too wide for a photo',
+    open: async(ctx) => openSendingAttach(ctx, [await loadSandboxPhoto('sandbox-photo.jpg'), await makePanorama()], 'media')
+  },
+  {
+    id: 'newMedia/animatedWebp',
+    fixtureOnly: true,
+    title: 'Attach a still WebP and an animated one',
+    open: async(ctx) => {
+      const [{default: showNewMediaPopup}, {WEBP_PICTURE_URLS}] = await Promise.all([
+        import('@components/popups/newMedia'),
+        import('@/tests/fixtures/webpPictures')
+      ]);
+      showNewMediaPopup(makeSendingChat(ctx.chat()), [
+        await loadSandboxFile(WEBP_PICTURE_URLS.still, 'sandbox-still.webp', 'image/webp'),
+        await loadSandboxAnimation()
+      ], 'media');
+    }
+  },
+  {
+    id: 'newMedia/animatedWebpInAlbum',
+    fixtureOnly: true,
+    title: 'Replace a picture of an album with an animated WebP',
+    open: async(ctx) => {
+      const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
+      const chat = makeSendingChat(ctx.chat());
+      chat.input = {...chat.input, editMessage: {...ctx.message(), grouped_id: 'sandbox-album'}};
+      showNewMediaPopup(chat, [await loadSandboxAnimation()], 'media');
+    }
+  },
+  {
+    id: 'newMedia/paidPhoto',
+    fixtureOnly: true,
+    title: 'Attach a photo to a channel post that can be paid for',
+    managers: {appProfileManager: {getChannelFull: () => ({_: 'channelFull', pFlags: {paid_media_allowed: true}})}},
+    open: async(ctx) => {
+      const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
+      showNewMediaPopup(makeSendingChat(ctx.chat(), ctx.peer('channel')), [await loadSandboxPhoto('sandbox-photo.jpg')], 'media');
+    }
+  },
+  {
     id: 'newMedia/music',
     fixtureOnly: true,
     title: 'Attach a tagged track',
     open: async(ctx) => {
       const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
       const {makeMp3, id3TextFrame, id3PictureFrame} = await import('@/tests/fixtures/taggedMp3');
-      const {default: canvasToBlob} = await import('@helpers/canvas/canvasToBlob');
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 64;
-      const context = canvas.getContext('2d');
-      const gradient = context.createLinearGradient(0, 0, 64, 64);
-      gradient.addColorStop(0, '#ff8a00');
-      gradient.addColorStop(1, '#5b2ee5');
-      context.fillStyle = gradient;
-      context.fillRect(0, 0, 64, 64);
-      const cover = await canvasToBlob(canvas, 'image/png');
+      const cover = await makeGradientPng(64, 64, [64, 64], ['#ff8a00', '#5b2ee5']);
       const mp3 = makeMp3([
-        // long enough to be cut short before the row's delete button
         id3TextFrame('TIT2', 'Sandbox Song With a Name Too Long for One Row', 1),
         id3TextFrame('TPE1', 'Sandbox Artist', 0),
         id3PictureFrame('image/png', new Uint8Array(await cover.arrayBuffer()))
@@ -140,16 +266,18 @@ defineStories('Composer & bots', [
     open: async(ctx) => {
       const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
       const {default: url} = await import('@/tests/fixtures/ephemeralBot/media/video.mp4?url');
-      const blob = await (await fetch(url)).blob();
-      const file = new File([blob], 'sandbox-video.mp4', {type: 'video/mp4'});
-      showNewMediaPopup(ctx.chat(), [file], 'media');
+      showNewMediaPopup(ctx.chat(), [await loadSandboxFile(url, 'sandbox-video.mp4', 'video/mp4')], 'media');
     }
   },
-  // the ⋮ menu offers Archive for an added set; an archived one is offered to be added back
-  ...(['new', 'added', 'archived'] as const).map((state): Omit<PopupStory, 'group'> => ({
+  ...(['new', 'added', 'archived', 'addressInTitle'] as const).map((state): Omit<PopupStory, 'group'> => ({
     id: state === 'new' ? 'stickers' : `stickers/${state}`,
     fixtureOnly: true,
-    title: {new: 'Sticker set preview', added: 'Added sticker set', archived: 'Archived sticker set'}[state],
+    title: {
+      new: 'Sticker set preview',
+      added: 'Added sticker set',
+      archived: 'Archived sticker set',
+      addressInTitle: 'Sticker set with an address in its title'
+    }[state],
     managers: {
       appStickersManager: {
         getStickerSet: () => ({
@@ -158,12 +286,11 @@ defineStories('Composer & bots', [
             pFlags: state === 'archived' ? {archived: true} : {},
             id: '8001',
             access_hash: '8001',
-            title: 'Sandbox Stickers',
+            title: state === 'addressInTitle' ? 'https://accounts.example.com.session.example.org/ @durov \u{1F389}' : 'Sandbox Stickers',
             short_name: 'sandbox_stickers',
             count: 1,
             hash: 0,
-            // an archived set keeps its installed_date
-            installed_date: state === 'new' ? undefined : 1700000000
+            installed_date: state === 'added' || state === 'archived' ? 1700000000 : undefined
           },
           documents: [stickerDocument],
           packs: []
@@ -175,7 +302,6 @@ defineStories('Composer & bots', [
       showStickersPopup({_: 'inputStickerSetShortName', short_name: 'sandbox_stickers'});
     }
   })),
-  // a chat that forbids copying shows the text with nothing to copy it by
   ...[false, true].map((noForwards): Omit<PopupStory, 'group'> => ({
     id: noForwards ? 'translate/noForwards' : 'translate',
     title: noForwards ? 'Translate a message that cannot be copied' : 'Translate a message',
@@ -199,11 +325,8 @@ defineStories('Composer & bots', [
     }
   })),
   {
-    // layer 229 in a page: rows of buttons, buttons inside the text, a folded quote, a compact
-    // table. Read outside a message, only links, copying and profiles act; a callback is inert.
     id: 'instantView/layer229',
     title: 'Instant View — buttons and folded quotes',
-    // a page opens in the in-app browser, not in a popup; the page itself is made up
     surface: `.${browserStyles.Browser}`,
     fixtureOnly: true,
     open: async() => {
@@ -282,7 +405,6 @@ defineStories('Composer & bots', [
     open: (ctx) => openAiEditorStory(ctx)
   },
   {
-    // * opened with a request kept for the chat: on its tab, made on the draft, with "Always use in this chat" on
     id: 'aiEditor/applyOnSend',
     title: 'AI editor — applied on send',
     managers: {
@@ -295,7 +417,6 @@ defineStories('Composer & bots', [
     open: (ctx) => openAiEditorStory(ctx, {proofRead: true})
   },
   {
-    // A local document tests the iframe chrome without booting another Telegram client.
     id: 'webApp/miniApp',
     fixtureOnly: true,
     title: 'Mini app',
@@ -331,31 +452,42 @@ defineStories('Composer & bots', [
     id: 'webApp/preparedMessage',
     fixtureOnly: true,
     title: 'Mini app wants to share a message',
+    open: (ctx) => openPreparedMessage(ctx, {
+      title: 'A prepared message',
+      description: 'sent on the bot’s behalf',
+      send_message: {
+        _: 'botInlineMessageText',
+        pFlags: {},
+        message: 'Sent from a mini app'
+      }
+    })
+  },
+  {
+    id: 'webApp/alert',
+    title: 'Mini app shows a message of its own',
     open: async(ctx) => {
-      const {default: showWebAppPreparedMessagePopup} = await import('@components/popups/webAppPreparedMessage');
-      showWebAppPreparedMessagePopup({
-        botId: ctx.peer('bot').toUserId(),
-        message: {
-          _: 'messages.preparedInlineMessage',
-          query_id: '1',
-          result: {
-            _: 'botInlineResult',
-            id: '1',
-            type: 'article',
-            title: 'A prepared message',
-            description: 'sent on the bot’s behalf',
-            send_message: {
-              _: 'botInlineMessageText',
-              pFlags: {},
-              message: 'Sent from a mini app'
-            }
-          },
-          peer_types: [{_: 'inlineQueryPeerTypePM'}],
-          cache_time: 300,
-          users: []
-        }
+      const {default: showWebAppAlert} = await import('@components/popups/webAppAlert');
+      showWebAppAlert({
+        botPeerId: ctx.peer('bot'),
+        title: 'Telegram',
+        message: 'Words of the mini app, in a popup of the client.',
+        buttons: [{type: 'ok', id: 'ok', text: ''}, {type: 'cancel', id: 'cancel', text: ''}]
       });
     }
+  },
+  {
+    id: 'webApp/preparedMessageLinkPreview',
+    fixtureOnly: true,
+    title: 'Mini app wants to share a message with a link preview',
+    open: (ctx) => openPreparedMessage(ctx, {
+      title: 'A card',
+      send_message: {
+        _: 'botInlineMessageMediaWebPage',
+        pFlags: {invert_media: true},
+        message: 'Happy birthday!',
+        url: 'https://cards.example/your-card'
+      }
+    })
   },
   {
     id: 'webApp/emojiStatusAccess',
@@ -453,8 +585,6 @@ defineStories('Stars & payments (more)', [
     }
   },
   {
-    // `createPaymentPopup` is the real entry: it resolves the form, then picks the card popup or
-    // the Stars one from its type. Both stories go through it so that choice is exercised too.
     id: 'payment/invoice',
     fixtureOnly: true,
     title: 'Invoice checkout',
@@ -471,8 +601,6 @@ defineStories('Stars & payments (more)', [
     }
   },
   {
-    // Saved shipping information on the account: the rows come filled, and validating them — which
-    // is what hands them to the bot — waits for the user to press Pay.
     id: 'payment/invoiceSavedInfo',
     fixtureOnly: true,
     title: 'Invoice checkout with saved information',
@@ -524,8 +652,6 @@ defineStories('Stars & payments (more)', [
   }
 ]);
 
-// fixture-only: the purchase is made up, and there is no telling which username or number of a
-// live session's peers was bought on Fragment
 defineStories('Profile', (['username', 'phone'] as const).map((type) => ({
   id: `collectibleInfo/${type}`,
   fixtureOnly: true,
@@ -550,10 +676,6 @@ defineStories('Profile', (['username', 'phone'] as const).map((type) => ({
   }
 })));
 
-// the profile a click on a sender's avatar shows: its full peer, and the stories it looks up for the
-// photo (none); the rest of it is the default manager answers
-// * the profile is the sidebar's tab, shared media included: nothing in it, no stories, no channels
-// * like this one
 const peerProfileManagers = (getProfileByPeerId: (peerId: PeerId) => object) => ({
   appProfileManager: {
     getProfileByPeerId,
@@ -616,6 +738,4 @@ defineStories('Profile', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
 if(import.meta.hot) import.meta.hot.accept();

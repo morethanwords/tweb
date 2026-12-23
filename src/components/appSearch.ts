@@ -53,11 +53,6 @@ export default class AppSearch {
     }
 
     this.searchInput.onChange = (value) => {
-      /* if(!value.trim()) {
-        //this.peerId = 0;
-        return;
-      } */
-
       this.query = value;
       this.reset(false);
       this.searchMore();
@@ -142,15 +137,12 @@ export default class AppSearch {
         return;
       }
 
-      // console.log('input search result:', this.peerId, query, null, maxId, 20, res);
-
       let {count, messages, history} = res;
 
       if(!messages) {
         messages = history.map((mid) => apiManagerProxy.getMessageByPeer(this.peerId, mid));
       }
 
-      // * a mid can have no message behind it (deleted, or a synthetic bound), skip such holes
       messages = res.messages = messages.filter(Boolean);
 
       if(messages.length && messages[0].mid === this.minMsgId) {
@@ -164,7 +156,7 @@ export default class AppSearch {
           const peerId = this.peerId ? message.fromId : message.peerId;
           hotReloadGuard.appDialogsManager.addDialogAndSetLastMessage({
             peerId: this.fromSavedDialog ? rootScope.myId : peerId,
-            container: this.scrollable/* searchGroup.list */,
+            container: this.scrollable,
             avatarSize: 'bigger',
             meAsSaved: false,
             message,

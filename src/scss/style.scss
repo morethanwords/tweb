@@ -20,6 +20,8 @@
 @use "partials/chat";
 @use "partials/chatTopbar";
 @use "partials/chatBubble";
+@use "partials/chatBubbleless";
+@use "partials/agentChat";
 @use "partials/memberTag";
 @use "partials/chatPinned";
 @use "partials/chatMarkupTooltip";
@@ -92,6 +94,7 @@
 @use "partials/popups/forward";
 @use "partials/popups/instanceDeactivated";
 @use "partials/popups/joinChatInvite";
+@use "partials/popups/encryptionBadge";
 @use "partials/popups/call";
 @use "partials/popups/conferenceCall";
 @use "partials/popups/groupCall";
@@ -99,7 +102,6 @@
 @use "partials/popups/mute";
 @use "partials/popups/reactedList";
 @use "partials/popups/payment";
-@use "partials/popups/paymentCard";
 @use "partials/popups/paymentShippingMethods";
 @use "partials/popups/paymentVerification";
 @use "partials/popups/paymentCardConfirmation";

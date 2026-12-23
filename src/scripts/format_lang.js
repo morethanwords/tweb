@@ -15,12 +15,9 @@ let out = '';
 
   let str = fs.readFileSync(filePath).toString()
   .replace(/\s+\/\/.+/g, '')
-  // .replace(/\\'/g, '')
   .replace(/"/g, `\\"`)
-  // .replace(/'/g, '"')
   .replace(/([^\\])'/g, '$1"')
   .replace(/\\'/g, '\'')
-  // .replace(/"(.+?)(?:")(.*?)"/g, '"$1\"$2"');
   {
     const pattern = '= {';
     str = str.slice(str.indexOf(pattern) + pattern.length - 1);
@@ -31,12 +28,7 @@ let out = '';
     str = str.slice(0, str.indexOf(pattern) + pattern.length - 1);
   }
 
-  // console.log(`'${str}'`);
-  // var idx = 21865;
-  // idx -= 1;
-  // console.log(str.slice(idx, idx + 100));
   const json = JSON.parse(str);
-  // console.log(json);
 
   for(const key in json) {
     const value = json[key];

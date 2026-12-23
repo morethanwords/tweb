@@ -26,6 +26,7 @@ vi.mock('@components/rowTsx', () => {
 });
 vi.mock('@components/solidJsTabs', () => ({AppAddMembersTab: class AppAddMembersTab {}}));
 vi.mock('@components/toast', () => ({hideToast: vi.fn(), toastNew: vi.fn()}));
+vi.mock('@components/toastError', () => ({default: vi.fn()}));
 const phoneScreen = vi.hoisted(() => ({tab: undefined as any}));
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({useSuperTab: () => [phoneScreen.tab]}));
 vi.mock('@components/solidJsTabs/promiseCollector', () => ({usePromiseCollector: () => ({collect: () => {}})}));
@@ -39,12 +40,8 @@ vi.mock('@lib/rootScope', () => ({
     premium: false
   }
 }));
-vi.mock('@lib/langPack', () => {
-  const i18n = (key: string) => {
-    const element = document.createElement('span');
-    element.textContent = key;
-    return element;
-  };
+vi.mock('@lib/langPack', async() => {
+  const {textSpan: i18n} = await import('@/tests/helpers/domMocks');
 
   return {
     _i18n: (element: HTMLElement, key: string) => element.replaceChildren(i18n(key)),
@@ -57,6 +54,8 @@ vi.mock('@lib/langPack', () => {
 import {InputPrivacyRule, PrivacyRule} from '@layer';
 import PrivacyType from '@appManagers/utils/privacy/privacyType';
 import PrivacySection from '@components/privacySection';
+import toastError from '@components/toastError';
+import {startAccountSwitch} from '@/tests/helpers/accountSwitch';
 import EventListenerBase from '@helpers/eventListenerBase';
 import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
@@ -71,7 +70,6 @@ import deferred from '@/tests/helpers/deferred';
 
 registerHotReloadGuard({tabs: {AppAddMembersTab: class {}} as any});
 
-// * what a section asks of its tab, let go after each test
 const tabs: Array<{listenerSetter: ListenerSetter, middlewareHelper: MiddlewareHelper}> = [];
 const fakeTab = () => {
   const tab = {eventListener: new EventListenerBase<any>(), listenerSetter: new ListenerSetter(), middlewareHelper: getMiddleware()};
@@ -87,7 +85,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-// * a type chosen the way a click on its radio chooses it
 const chooseRadio = (container: HTMLElement, type: PrivacyType) => {
   const input = [...container.querySelectorAll('input')].find((input) => +input.value === type);
   input.checked = true;
@@ -127,9 +124,6 @@ describe('PrivacySection Solid rows', () => {
   });
 });
 
-// * A privacy screen saved on its way out what it rebuilt from what it shows, changed or not - and so dropped what it
-// * did not show: "Premium users" (which the other clients offer in the group invites' "Always allow"), mini apps where
-// * the screen has no such exception, the exceptions of a screen without them
 describe('PrivacySection saving', () => {
   const setPrivacy = rootScope.managers.appPrivacyManager.setPrivacy as Mock;
 
@@ -146,6 +140,7 @@ describe('PrivacySection saving', () => {
 
   beforeEach(() => {
     setPrivacy.mockReset();
+    (toastError as Mock).mockClear();
     (rootScope.managers.appUsersManager.getUserInput as Mock).mockImplementation(inputUser);
   });
 
@@ -159,7 +154,6 @@ describe('PrivacySection saving', () => {
     const section = new PrivacySection({
       tab: {
         ...tab,
-        // * the picker, answering at once with what the test picks, if it picks
         slider: {createTab: () => ({open: (payload: Picker) => {
           picker = payload;
           if(picked) payload.takeOut(...picked);
@@ -178,7 +172,6 @@ describe('PrivacySection saving', () => {
 
     const row = (key: 'allow' | 'disallow') => section.exceptionsSection.content.querySelectorAll<HTMLElement>('.row')[key === 'disallow' ? 0 : 1];
     return {
-      // * what the picker offers besides peers, and what of it comes chosen
       offered: async(key: 'allow' | 'disallow') => {
         picked = undefined;
         row(key).click();
@@ -232,6 +225,26 @@ describe('PrivacySection saving', () => {
     ]));
   });
 
+  it('says so when the server refuses the change the screen saves on its way out', async() => {
+    const refusal = {type: 'PRIVACY_TOO_LONG'};
+    setPrivacy.mockRejectedValue(refusal);
+    const screen = await open(rules);
+    screen.choose(PrivacyType.Nobody);
+    await screen.close();
+
+    expect(toastError).toHaveBeenCalledWith(refusal, expect.any(String));
+  });
+
+  it('says nothing of a refusal that comes while the tab is leaving for another account', async() => {
+    setPrivacy.mockRejectedValue({type: 'PRIVACY_TOO_LONG'});
+    const screen = await open(rules);
+    screen.choose(PrivacyType.Nobody);
+    startAccountSwitch();
+    await screen.close();
+
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
   it('lets "Everybody" cover "Premium users"', async() => {
     const screen = await open(rules);
     screen.choose(PrivacyType.Everybody);
@@ -242,14 +255,12 @@ describe('PrivacySection saving', () => {
   });
 
   it('offers "Premium users" in "Always allow" where the screen allows them, elsewhere only while chosen', async() => {
-    // * under titles of their own, apart from the peers
     const titles = ['PrivacyUserTypes', 'PrivacyUsersAndGroups'];
     let screen = await open([{_: 'privacyValueAllowContacts'}], {allowPremium: true});
     expect(await screen.offered('allow')).toEqual({categories: ['premium'], chosen: [], titles});
     expect(await screen.offered('disallow')).toEqual({categories: [], chosen: [], titles: []});
 
     screen = await open(rules);
-    // * the labels as the mocked i18n gives them: "Premium users" ahead of the users' count
     expect(screen.subtitle('allow')).toBe('PrivacyPremium' + 'Users');
     expect(await screen.offered('allow')).toEqual({categories: ['premium'], chosen: ['premium'], titles});
 
@@ -305,8 +316,6 @@ describe('PrivacySection saving', () => {
   });
 });
 
-// * The phone number screen put "added by phone" back to "Everybody" whenever the phone number's section set its type -
-// * as it loaded too: with the two sections' rules in the other order, "added by phone" showed and saved "Everybody"
 describe('PrivacyPhoneNumber', () => {
   const setPrivacy = rootScope.managers.appPrivacyManager.setPrivacy as Mock;
   let dispose: () => void;
@@ -339,7 +348,6 @@ describe('PrivacyPhoneNumber', () => {
     });
     await pause(0);
 
-    // * "added by phone" first, the phone number after it
     rules.inputPrivacyKeyAddedByPhone.resolve(addedByPhone);
     await pause(0);
     rules.inputPrivacyKeyPhoneNumber.resolve(phoneNumber);
@@ -347,13 +355,11 @@ describe('PrivacyPhoneNumber', () => {
 
     const sections = ([...scrollable.children] as HTMLElement[]).slice(0, 2);
     return {
-      // * the phone number's type, then "added by phone" (its exceptions follow)
       checked: () => sections.map((section) => section.querySelector<HTMLInputElement>('input:checked')?.value),
       choose: (type: PrivacyType) => chooseRadio(sections[0], type),
       close: async() => {
         tab.eventListener.dispatchEvent('destroy');
         await pause(0);
-        // * by key: each section saves on its own
         return setPrivacy.mock.calls.map(([key, rules]) => [key, rules.map((rule: InputPrivacyRule) => rule._)]).sort();
       }
     };

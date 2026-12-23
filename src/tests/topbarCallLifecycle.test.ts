@@ -141,16 +141,12 @@ vi.mock('@components/peerTitle', () => ({
   }
 }));
 vi.mock('@components/groupCall', () => ({
-  default: mocks.showGroupCallPopup,
-  GROUP_CALL_POPUP_KIND: mocks.GROUP_CALL_POPUP_KIND
+  default: mocks.showGroupCallPopup
+}));
+vi.mock('@components/groupCall/popupKind', () => ({
+  isGroupCallPopupShown: () => mocks.popups.includes(mocks.GROUP_CALL_POPUP_KIND)
 }));
 vi.mock('@components/call', () => ({default: vi.fn()}));
-vi.mock('@components/popups/indexTsx', () => ({
-  // `popups` holds the kind symbol of every popup the test pretends is open
-  default: {
-    getPopups: (kind: symbol): unknown[] => mocks.popups.filter((popup) => popup === kind)
-  }
-}));
 vi.mock('@components/mediaViewer/rtmp', () => ({
   AppMediaViewerRtmp: {closeActivePip: vi.fn()}
 }));
@@ -167,8 +163,11 @@ vi.mock('@components/groupCall/microphoneControl', () => ({
   performMicrophoneControlAction: vi.fn()
 }));
 vi.mock('@lib/apiManagerProxy', () => ({default: {invoke: vi.fn()}}));
+vi.mock('@helpers/dom/replaceContent', () => ({default: vi.fn()}));
 
 import createTopbarCall from '@components/topbarCall';
+import apiManagerProxy from '@lib/apiManagerProxy';
+import CALL_STATE from '@lib/calls/callState';
 
 describe('topbar call visibility lifecycle', () => {
   beforeEach(() => {
@@ -195,9 +194,6 @@ describe('topbar call visibility lifecycle', () => {
     const plate = mocks.plate!;
     const first = new mocks.GroupCallInstance();
 
-    // The plate is parked off-screen by CSS (`.pinned-call` transforms on
-    // `body.is-calling`). Flipping `hide` in the same frame as that class would
-    // leave the transform transition no start value and the plate would jump in.
     expect(plate.container.classList).not.toContain('hide');
 
     mocks.groupCallsController.groupCall = first;
@@ -207,7 +203,6 @@ describe('topbar call visibility lifecycle', () => {
 
     first.state = GROUP_CALL_STATE.CLOSED;
     first.dispatchEvent('state', GROUP_CALL_STATE.CLOSED);
-    // The exit animation owns the whole 250ms — nothing is torn down early.
     expect(document.body.classList).toContain('is-calling');
     vi.advanceTimersByTime(249);
     expect(document.body.classList).toContain('is-calling');
@@ -259,10 +254,41 @@ describe('topbar call visibility lifecycle', () => {
     mocks.groupCallsController.dispatchEvent('instance', replacement, true);
     vi.advanceTimersByTime(250);
 
-    // The replacement re-entered the plate mid-exit: the exit's timer must not
-    // pull the panel out from under it.
     expect(document.body.classList).toContain('is-calling');
     expect(mocks.plate!.container.classList).not.toContain('hide');
+    controller.destroy();
+  });
+
+  it('holds the auto-lock while a call is on the plate and lets it go once the last one has ended, a 1-on-1 moved into a conference too', () => {
+    const activities = new Set<string>();
+    vi.mocked(apiManagerProxy.invoke).mockImplementation(((name: string, {activity, active}: {activity: string, active: boolean}) => {
+      if(name === 'toggleUninteruptableActivity') {
+        active ? activities.add(activity) : activities.delete(activity);
+      }
+    }) as any);
+    const controller = createTopbarCall({} as any);
+    const call = Object.assign(new mocks.CallInstance(), {
+      connectionState: CALL_STATE.CONNECTED,
+      isMuted: true,
+      interlocutorUserId: {toPeerId: () => 5}
+    });
+
+    mocks.callsController.dispatchEvent('instance', {instance: call});
+    expect(activities.size).toBe(1);
+
+    mocks.callsController.dispatchEvent('conferenceMigration', {instance: call, state: 'started'});
+    call.connectionState = CALL_STATE.CLOSED;
+    call.dispatchEvent('state', CALL_STATE.CLOSED);
+    const conference = new mocks.GroupCallInstance();
+    mocks.groupCallsController.groupCall = conference;
+    mocks.groupCallsController.dispatchEvent('instance', conference);
+    mocks.callsController.dispatchEvent('conferenceMigration', {instance: call, state: 'completed'});
+    expect(activities.size).toBe(1);
+
+    conference.state = GROUP_CALL_STATE.CLOSED;
+    conference.dispatchEvent('state', GROUP_CALL_STATE.CLOSED);
+    expect([...activities]).toEqual([]);
+
     controller.destroy();
   });
 

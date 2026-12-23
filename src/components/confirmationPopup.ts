@@ -4,7 +4,6 @@ import showPeerPopup, {PopupPeerButton, PopupPeerCheckboxOptions, PopupPeerHandl
 
 export type ConfirmationPopupRejectReason = 'canceled' | 'closed';
 
-// type PopupConfirmationOptions = Pick<PopupPeerOptions, 'titleLangKey'>;
 export type PopupConfirmationOptions = PopupPeerOptions & {
   button: PopupPeerOptions['buttons'][0],
   checkbox?: PopupPeerOptions['checkboxes'][0],

@@ -44,7 +44,6 @@ let nextAccordionId = 0;
 export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFieldsField> {
   public fields: Array<K>;
   protected listenerSetter: ListenerSetter;
-  /** The rows' RENDER lifetime, when the owner has one - see the disposal note in `createField` */
   protected middleware: Middleware;
   protected asRestrictions: boolean;
   protected round: boolean;
@@ -162,7 +161,6 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
             'accordion-toggler-expanded': expanded()
           }}
         >
-          {/* Row.Title adopts an already-registered toggle into its right column. */}
           {isToggle ? (
             <RowTsx.CheckboxFieldToggle>{field}</RowTsx.CheckboxFieldToggle>
           ) : (
@@ -191,11 +189,6 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
             <RowTsx.RightContent
               ref={(element) => {
                 rightContent = element;
-                // The row itself is a label around a checkbox that is disabled
-                // whenever the nested fields drive it, so the only way to open
-                // the group is this chevron — and as a bare div it answered to
-                // the pointer alone. The click it raises is the same one the
-                // pointer makes, so the row's own handler still does the work.
                 ensureButtonSemantics(element);
                 element.setAttribute('aria-expanded', 'false');
                 if(title) {
@@ -229,8 +222,7 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
       disposed = true;
       disposeRoot();
     };
-    // same rule as `rowTsxController`: a Solid root follows the render lifetime, so prefer the
-    // middleware and fall back to the listenerSetter only when the owner has none
+    // Dispose the Solid root with the row's render lifetime when available, since its listener setter can outlive it.
     if(this.middleware) {
       this.middleware.onDestroy(dispose);
     } else {
@@ -258,7 +250,6 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
     if(info.nested) {
       const container = accordion = document.createElement('div');
       container.classList.add('accordion');
-      // starts collapsed — see setAccordionExpanded
       if(Modes.a11y) container.toggleAttribute('inert', true);
       if(rightContent) {
         container.id ||= `accordion-panel-${++nextAccordionId}`;

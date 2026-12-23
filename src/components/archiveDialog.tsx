@@ -27,8 +27,7 @@ import Badge from './badge';
 import {IconTsx} from './iconTsx';
 import {createStoriesStore, StoriesContextValue} from './stories/store';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
-
-// if(import.meta.hot) import.meta.hot.accept(); // screw it
+import isArchivedDialog from '@appManagers/utils/dialogs/isArchivedDialog';
 
 
 const limit = 10;
@@ -49,14 +48,8 @@ const ArchiveDialog = defineSolidElement({
   component: (props: PassedProps<ArchiveDialogProps>, _, controls: Controls) => {
     props.element.classList.add('row', 'no-wrap', 'row-with-padding', 'row-clickable', 'hover-effect', 'chatlist-chat', 'chatlist-chat-bigger', 'row-big');
 
-    // Every other row in this list is a link and opens on Enter by itself. This
-    // one is a custom element with no href, so its semantics have to be spelled
-    // out — and what it is is a LINK: it goes to the archive exactly the way its
-    // neighbours go to a chat. Calling it a button would be the easier wiring
-    // and the wrong word, and it would cost the row its Space key, which in a
-    // list belongs to the scroll. The click this raises carries `detail === 0`,
-    // which is what the list's own handler reads as a keyboard activation — the
-    // archive still opens down the one path every row uses.
+    // A link, not a button: a button would cost the row its Space key, which in a list belongs to the scroll. The click this
+    // raises carries `detail === 0`, which the list's own handler reads as a keyboard activation
     props.element.setAttribute('role', 'link');
     if(Modes.a11y) props.element.tabIndex = 0;
     const onKeyDown = (e: KeyboardEvent) => linkKeyDown(e, props.element);
@@ -65,9 +58,8 @@ const ArchiveDialog = defineSolidElement({
 
     const [openStoriesTarget, setOpenStoriesTarget] = createSignal<HTMLElement>();
 
-    const sortedDialogs = createMemo(() => props.state.sortedDialogs().slice(0, limit)); // Note: more dialogs can appear if they've been updated
+    const sortedDialogs = createMemo(() => props.state.sortedDialogs().slice(0, limit));
     const totalUnreadCount = () => props.state.totalUnreadCount();
-    // const totalUnreadCount = () => 403430;
 
     // Note: we cannot use createStore on dialogs, because it requires reacting to the whole object change and then sending it into
     // the shared worker thread to compute whether it is unread or not
@@ -163,7 +155,7 @@ function useArchivedDialogsState() {
 
   const [canFetch, setCanFetch] = createSignal(false);
 
-  const [fetchedDialogs, {refetch}] = createResource(canFetch, () => fetchDialogs()); // used for initial loading state
+  const [fetchedDialogs, {refetch}] = createResource(canFetch, () => fetchDialogs());
   const [dialogs, setDialogs] = createSignal<Dialog.dialog[]>([]);
 
   const isReady = createMemo(() => fetchedDialogs.state === 'ready');
@@ -193,7 +185,7 @@ function useArchivedDialogsState() {
     if(
       isReady() &&
       !isEnd() &&
-      dialogs().length < fetchedDialogsLength() && // when some dialogs have been removed
+      dialogs().length < fetchedDialogsLength() &&
       dialogs().length < limit
     ) {
       refetch();
@@ -220,7 +212,6 @@ function useArchivedDialogsState() {
   };
 }
 
-const isArchivedDialog = (dialog: Dialog.dialog) => dialog?.folder_id === FOLDER_ID_ARCHIVE;
 const getArchivedDialogIndex = (dialog: Dialog.dialog) => getDialogIndex(dialog, getDialogIndexKey(FOLDER_ID_ARCHIVE));
 
 type UseDialogEventsArgs = {
@@ -363,7 +354,6 @@ function useStoriesSegments(storiesContextValue: StoriesContextValue) {
       return;
     }
 
-    // Show only one segment per peer
     const newStoriesSegments = storiesSegmentsByPeerIds().map(({segments}) => {
       const segment =
         segments.find(segment => segment.type === 'close') ||

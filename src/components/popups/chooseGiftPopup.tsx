@@ -17,7 +17,6 @@ export default function showChooseGiftPopup(options: {
   onFinish: (result: {selected: MyStarGift[], deselected: MyStarGift[]} | null) => void
 }) {
   const {peerId, selectedCollectionId} = options;
-  // closing without confirming answers `null`, but the buttons answer for themselves
   let finished = false;
   const finish = (result: {selected: MyStarGift[], deselected: MyStarGift[]} | null) => {
     finished = true;

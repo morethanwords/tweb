@@ -4,14 +4,11 @@ import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import deferredPromise from '@helpers/cancellablePromise';
 import formatDuration from '@helpers/formatDuration';
 import {getMiddleware} from '@helpers/middleware';
-import tsNow from '@helpers/tsNow';
 import {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
-/**
- * expect chat migration
- */
 export async function handleChannelsTooMuch(getPromise: () => Promise<any>) {
   try {
     return await getPromise();
@@ -67,7 +64,7 @@ export async function showChannelsTooMuchPopup() {
       peerType: [],
       getSubtitleForElement: async(peerId) => {
         const date = datesMap.get(peerId);
-        const duration = tsNow(true) - date;
+        const duration = getServerTime() - date;
         return i18n('InactiveChannel', [
           await rootScope.managers.appPeersManager.isBroadcast(peerId) ?
             i18n('InactiveChannel.Broadcast') :

@@ -53,6 +53,7 @@ import AppBoostsManager from '@appManagers/appBoostsManager';
 import AppStatisticsManager from '@appManagers/appStatisticsManager';
 import AppBusinessManager from '@appManagers/appBusinessManager';
 import AppTranslationsManager from '@appManagers/appTranslationsManager';
+import AppNewsManager from '@appManagers/appNewsManager';
 import AppGifsManager from '@appManagers/appGifsManager';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import {AppManager} from '@appManagers/manager';
@@ -63,13 +64,13 @@ import MonoforumDialogsStorage from '@lib/storages/monoforumDialogs';
 import AppPromoManager from '@appManagers/appPromoManager';
 import AppAccountManager from '@appManagers/appAccountManager';
 import {AiTonesManager} from '@lib/appManagers/aiTonesManager';
+import AppTranscriptionModelsManager from '@appManagers/appTranscriptionModelsManager';
 import AppWalletManager from '@appManagers/appWalletManager';
 
-export default function createManagers(
+export function constructManagers(
   appStoragesManager: AppStoragesManager,
   stateManager: AppStateManager,
-  accountNumber: ActiveAccountNumber,
-  userId: UserId
+  accountNumber: ActiveAccountNumber
 ) {
   const managers = {
     appPeersManager: new AppPeersManager,
@@ -125,6 +126,7 @@ export default function createManagers(
     appStatisticsManager: new AppStatisticsManager,
     appBusinessManager: new AppBusinessManager,
     appTranslationsManager: new AppTranslationsManager,
+    appNewsManager: new AppNewsManager,
     appGifsManager: new AppGifsManager,
     appGiftsManager: new AppGiftsManager,
     appSavedMusicManager: new AppSavedMusicManager,
@@ -133,6 +135,7 @@ export default function createManagers(
     appPromoManager: new AppPromoManager,
     appAccountManager: new AppAccountManager,
     aiTonesManager: new AiTonesManager,
+    appTranscriptionModelsManager: new AppTranscriptionModelsManager,
     appWalletManager: new AppWalletManager
   };
 
@@ -160,6 +163,13 @@ export default function createManagers(
 
   Object.assign(managers.rootScope, {managers});
 
+  return managers;
+}
+
+export type Managers = ReturnType<typeof constructManagers>;
+
+export function startManagers(managers: Managers, userId: UserId) {
+  type T = Managers;
   const promises: Array<Promise<(() => void) | void> | void>[] = [];
   let names = Object.keys(managers) as (keyof T)[];
   names.unshift(
@@ -174,15 +184,8 @@ export default function createManagers(
   for(const name of names) {
     const manager = managers[name];
     if((manager as any)?.after) {
-      // console.log('injecting after', name);
       const result = (manager as any).after();
       promises.push(result);
-
-      // if(result instanceof Promise) {
-      //   result.then(() => {
-      //     console.log('injected after', name);
-      //   });
-      // }
     }
   }
 
@@ -194,4 +197,13 @@ export default function createManagers(
     managers.rootScope.dispatchEventSingle('managers_ready');
     return managers;
   });
+}
+
+export default function createManagers(
+  appStoragesManager: AppStoragesManager,
+  stateManager: AppStateManager,
+  accountNumber: ActiveAccountNumber,
+  userId: UserId
+) {
+  return startManagers(constructManagers(appStoragesManager, stateManager, accountNumber), userId);
 }

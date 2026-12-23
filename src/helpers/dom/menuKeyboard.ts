@@ -1,32 +1,50 @@
 import Modes from '@config/modes';
 import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
 
+const isRangeItem = (item: HTMLElement) => item.matches('input[type="range"]');
+
 export function getEnabledMenuItems(menu: HTMLElement) {
   return Array.from(menu.querySelectorAll<HTMLElement>('.btn-menu-item'))
   .filter((item) => item.closest('.btn-menu') === menu)
-  .map((item) => item.querySelector<HTMLElement>('input[role="menuitemcheckbox"], input[role="menuitemradio"]') || item)
+  .flatMap((item) => {
+    const input = item.querySelector<HTMLElement>('input[role="menuitemcheckbox"], input[role="menuitemradio"], input[type="range"]');
+    if(input) return [input];
+    // * a row of several actions (a zoom's smaller and bigger) offers each of them, and is no item itself
+    const actions = item.hasAttribute('role') ? [] : Array.from(item.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    return actions.length ? actions : [item];
+  })
   .filter((item) => {
-    if(!item.getAttribute('role')?.startsWith('menuitem') ||
+    const role = item.getAttribute('role');
+    if(!(isRangeItem(item) || role?.startsWith('menuitem') || role === 'option') ||
       item.matches(':disabled, [aria-disabled="true"]') || item.closest('[hidden], [inert], [aria-hidden="true"], .hide')) return false;
     const style = item.ownerDocument.defaultView.getComputedStyle(item);
     return style.visibility !== 'hidden' && style.display !== 'none';
   });
 }
 
-/** The same activation path for popup menus and inline ButtonMenu consumers. */
+function getMenuSearchField(menu: HTMLElement) {
+  const field = menu.querySelector<HTMLInputElement>('.btn-menu-item input:not([type]), .btn-menu-item input[type="text"], .btn-menu-item input[type="search"]');
+  return field?.closest('.btn-menu') === menu ? field : undefined;
+}
+
 export function handleMenuKeyDown(event: KeyboardEvent, menu = event.currentTarget as HTMLElement) {
   if(!Modes.a11y || event.defaultPrevented || event.isComposing) return;
   const items = getEnabledMenuItems(menu);
   const current = event.target as HTMLElement;
   const index = items.indexOf(current);
   if(index === -1) {
-    if(current === menu && items.length && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+    const keys = current === menu ? ['ArrowDown', 'ArrowUp', 'Home', 'End'] :
+      getMenuSearchField(menu) === current ? ['ArrowDown', 'ArrowUp'] : [];
+    if(items.length && keys.includes(event.key)) {
       event.preventDefault();
       items[event.key === 'ArrowUp' || event.key === 'End' ? items.length - 1 : 0].focus();
     }
     return;
   }
-  const activate = (item: HTMLElement) => item.closest<HTMLElement>('.btn-menu-item').click();
+  // * a row's own action is pressed itself, the row a checkbox or radio is in as a whole
+  const activate = (item: HTMLElement) => (item.matches('.btn-menu-item [role="menuitem"]') ? item : item.closest<HTMLElement>('.btn-menu-item')).click();
+
+  if(isRangeItem(current) && event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
 
   if(event.key === 'Enter' || event.key === ' ') {
     if(current.getAttribute('aria-haspopup') === 'menu') return;
@@ -52,7 +70,7 @@ export function handleMenuKeyDown(event: KeyboardEvent, menu = event.currentTarg
     case 'Home': next = items[0]; break;
     case 'End': next = items[items.length - 1]; break;
     case 'ArrowDown': next = items[(index + 1) % items.length]; break;
-    case 'ArrowUp': next = items[(index + items.length - 1) % items.length]; break;
+    case 'ArrowUp': next = (!index && getMenuSearchField(menu)) || items[(index + items.length - 1) % items.length]; break;
     default:
       if(event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
       next = [...items.slice(index + 1), ...items.slice(0, index + 1)].find((item) =>

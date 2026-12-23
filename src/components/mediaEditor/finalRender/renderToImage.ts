@@ -1,4 +1,6 @@
 import StickerType from '@config/stickerType';
+import fillUnderJpeg from '@helpers/canvas/fillUnderJpeg';
+import {getResultImageType} from '@components/mediaEditor/utils';
 import {MediaEditorContextValue} from '@components/mediaEditor/context';
 import {MediaEditorFinalResultPayload} from '@components/mediaEditor/finalRender/createFinalResult';
 
@@ -23,8 +25,10 @@ export default async function renderToImage({
   brushCanvas,
   resultCanvas
 }: RenderToImageArgs) {
-  const {editorState: {stickersLayersInfo}, canImageResultInGIF, dontCreatePreview, imageType = 'image/jpeg', imageQuality} = context;
+  const {editorState: {stickersLayersInfo}, canImageResultInGIF, dontCreatePreview, imageQuality} = context;
+  const imageType = getResultImageType(context);
 
+  fillUnderJpeg(ctx, imageType, resultCanvas.width, resultCanvas.height);
   ctx.drawImage(imageCanvas, 0, 0);
   ctx.drawImage(brushCanvas, 0, 0);
 
@@ -49,11 +53,7 @@ export default async function renderToImage({
     }
   });
 
-  // Encode with the caller-supplied format/quality (defaults to JPEG at the
-  // browser's default quality). NB canvas.toBlob() defaults to PNG, and a
-  // large/detailed image as PNG is ~10MB → the server rejects it as a photo with
-  // PHOTO_SAVE_FILE_INVALID; JPEG keeps it small. The caller (e.g. newMedia) decides
-  // whether to compress further (heavy photo → lower quality) or stay near-lossless.
+  // canvas.toBlob() defaults to PNG: a large image is ~10MB and the server rejects it as a photo (PHOTO_SAVE_FILE_INVALID)
   const result = await new Promise<MediaEditorFinalResultPayload>((resolve) =>
     resultCanvas.toBlob(blob => resolve({
       blob,

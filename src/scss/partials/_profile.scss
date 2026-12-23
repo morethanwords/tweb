@@ -1,8 +1,5 @@
 @use "../shared" as *;
 
-// * the status keeps the anchor of the line as it crossfades and resizes (`crossfadeContent`): its
-// * centre where the line stays centred - the old status and the new, overflowing the resizing
-// * box or not - and its start where the line stays put at its start
 @mixin status-leaving-anchor($centred) {
   .profile-subtitle-status {
     @if $centred {
@@ -31,14 +28,10 @@
       --secondary-opacity-max: 1;
       width: 100%;
       padding-bottom: 100%;
-      //height: 26.25rem;
-      //overflow: hidden;
       position: relative;
       cursor: pointer;
       z-index: 1;
       min-height: 276px;
-      // * the middle of the circle in the collapsed header, higher over the buttons: the circle's own
-      // * place (`-fake`) and the middle of a collectible status's background
       --profile-avatar-center-y: 48%;
 
       .has-actions & {
@@ -49,12 +42,6 @@
         transition: padding-bottom var(--transition-standard-in);
       }
 
-      /* &:before, &:after {
-        position: absolute;
-        content: " ";
-        height: 100%;
-        width:
-      } */
       @include hover() {
         .profile-avatars-arrow {
           opacity: .2;
@@ -81,9 +68,6 @@
         }
       }
 
-      // A topic has no photo carousel — its icon is a single, fixed-size
-      // avatar-120 centered in the (collapsed) header, instead of a full-size
-      // photo that scales down.
       &.is-topic {
         .profile-avatars-avatar {
           position: absolute;
@@ -100,8 +84,6 @@
         }
       }
 
-      // While a new profile photo is uploading, the header is locked collapsed
-      // and shows a cancellable progress ring centered on the avatar.
       &.is-avatar-uploading {
         cursor: default;
 
@@ -109,7 +91,6 @@
           visibility: visible;
         }
 
-        // Avoid double avatar (the scaled carousel item) — show only the fake.
         .profile-avatars-avatar.active {
           opacity: 0;
         }
@@ -152,13 +133,10 @@
 
     &-avatar {
       width: inherit;
-      // height: inherit;
       height: 0;
       padding-bottom: 100%;
       min-width: 100%;
-      // min-height: 100%;
       display: flex;
-      // background-color: #000;
       position: relative;
 
       .avatar-star {
@@ -193,11 +171,6 @@
         pointer-events: none;
       }
 
-      // &-first {
-      //   transform: scale(calc(1 / (120 / 420)));
-      //   transform-origin: left top;
-      // }
-
       .has-stories &-first {
         opacity: 1;
         transition-delay: 0s, 0s;
@@ -205,7 +178,6 @@
 
         @include animation-level-transition(opacity .05s, transform var(--transition-standard-in));
 
-        // reduced: no shrink to time its fade by - it fades on a clock of its own
         @include animation-level-only(1) {
           transition: opacity var(--transition-standard-out);
         }
@@ -214,8 +186,7 @@
       &-fake {
         position: absolute !important;
         left: 50%;
-        // * with the circle, above the buttons - open as well, where the photo covers it: a place
-        // * of the collapsed header's alone would be let go of at once as it opens, a step down
+        // with the circle, above the buttons - open as well: a place of the collapsed header's alone would be let go of at once as it opens
         top: var(--profile-avatar-center-y);
         transform: translate(-50%, -50%);
         visibility: hidden;
@@ -231,7 +202,6 @@
       background: linear-gradient(360deg, rgba(0, 0, 0, .3) 8.98%, rgba(0, 0, 0, 0) 100%);
       pointer-events: none;
 
-      // * the name stands higher, over the buttons
       .has-actions &:not(.profile-avatars-gradient-top) {
         height: calc(100px + var(--profile-actions-room));
       }
@@ -261,7 +231,7 @@
       transform: translateY(0);
 
       .has-music & {
-        bottom: 1.9375rem;
+        bottom: calc(.4375rem + var(--profile-music-room));
       }
 
       .has-actions & {
@@ -269,7 +239,7 @@
       }
 
       .has-actions.has-music & {
-        bottom: calc(1.9375rem + var(--profile-actions-room));
+        bottom: calc(.4375rem + var(--profile-music-room) + var(--profile-actions-room));
       }
 
       @include animation-level-transition(transform var(--transition-standard-in), color var(--profile-recolor), bottom var(--transition-standard-in));
@@ -284,7 +254,6 @@
         position: relative;
         white-space: nowrap;
 
-        // the width follows the place it moves to, so it goes along with it: at once, with reduced animations
         @include animation-level(1) {
           transition: color var(--profile-recolor);
         }
@@ -355,7 +324,6 @@
       background-color: #fff;
       opacity: .2;
       transition: opacity .2s ease-in-out;
-      //min-width: 1.6875rem;
       height: inherit;
       position: relative;
       overflow: hidden;
@@ -364,8 +332,6 @@
         opacity: .6;
       }
 
-      // While a video avatar plays, the active tab fills like a stories
-      // progress bar (dim base + bright fill driven by --progress).
       &.is-playing {
         opacity: 1;
         background-color: rgba(255, 255, 255, .3);
@@ -411,13 +377,6 @@
         }
       }
 
-      /* &-icon {
-        position: absolute;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-      } */
-
       &-next {
         inset-inline: auto 0;
 
@@ -441,7 +400,6 @@
         transform: translate(-50%, -50%) scale(1.2);
       }
 
-      // * around the circle, above the buttons - open too, where it fades out where it stood
       .has-actions & {
         @include respond-to(not-handhelds) {
           top: calc(49% - var(--profile-actions-room) / 2);
@@ -467,22 +425,22 @@
     position: relative;
     width: 100%;
 
-    // * the buttons under the name, and the room the header makes for them
     &.has-actions {
       --profile-actions-room: #{$btn-tile-height + .75rem};
+    }
+
+    &.has-music {
+      --profile-music-room: 1.5rem;
+    }
+
+    &.has-wallet {
+      --profile-music-room: 1.75rem;
     }
 
     .stars-rating-icon {
       display: flex;
       align-items: center;
       pointer-events: all;
-      // $thickness: 1.5px;
-      // filter: 
-      //   drop-shadow(#{-$thickness} 0 0 rgba(0, 0, 0, 0.1))
-      //   drop-shadow(#{$thickness} 0 0 rgba(0, 0, 0, 0.1))
-      //   drop-shadow(0 #{-$thickness} 0 rgba(0, 0, 0, 0.1))
-      //   drop-shadow(0 #{$thickness} 0 rgba(0, 0, 0, 0.1))
-      //   drop-shadow(0 0 #{$thickness} rgba(0, 0, 0, 0.1));
 
       &-warning {
         margin-inline-end: 0.25rem;
@@ -524,9 +482,7 @@
   }
 
   &-container {
-    // * the colours that turn white over the photo turn as it covers them, in the second half of its
-    // * growth, and back as it leaves them, in the first half of its shrinking: white over the bare
-    // * header, or a dark name over the photo, would be lost on it
+    // the colours that turn white over the photo turn as it covers them (second half of its growth) and back as it leaves
     --profile-recolor: calc(var(--transition-standard-in-time) / 2) var(--transition-standard-easing);
 
     &:not(.is-collapsed) {
@@ -536,8 +492,7 @@
     }
 
     &.is-collapsed {
-      // * the least height is the padding's own: the padding is animated, and a min-height that
-      // * held the header up would let go of it at once, the header jumping before it grows
+      // the least height is the padding's own: the padding is animated, and a min-height holding the header up would make it jump before it grows
       .profile-avatars-container {
         padding-bottom: max(66%, 276px);
       }
@@ -547,7 +502,6 @@
         border-radius: 50%;
       }
 
-      // The topic icon is already avatar-120 — don't shrink it like a full photo.
       .profile-avatars-container.is-topic .profile-avatars-avatar.active {
         transform: none;
       }
@@ -593,7 +547,6 @@
         }
       }
 
-      // * the header grows by the row of buttons, and what stood in its middle stays where it was
       .has-actions {
         .profile-avatars-container {
           padding-bottom: calc(max(66%, 276px) + var(--profile-actions-room));
@@ -603,7 +556,6 @@
           transform: translateY(calc(-3% - var(--profile-actions-room) / 2)) scale(calc(120 / 400));
         }
 
-        // * a topic's icon is not scaled down, only centred
         .profile-avatars-container.is-topic .profile-avatars-avatar.active {
           transform: translateY(calc(var(--profile-actions-room) / -2));
         }
@@ -614,7 +566,6 @@
         transform: scale(.8916666667);
         transition-delay: calc(var(--transition-standard-in-time) - .05s), 0s;
 
-        // reduced: it fades out where it stands, at once
         @include animation-level-below(2) {
           transform: none;
           transition-delay: 0s;
@@ -688,6 +639,14 @@
 
       .profile-music {
         color: #fff;
+
+        .high-contrast & {
+          background-color: rgba(0, 0, 0, .55);
+        }
+
+        .high-contrast &:hover {
+          background-color: rgba(0, 0, 0, .65);
+        }
       }
     }
 
@@ -717,7 +676,6 @@
         }
       }
 
-      // * the photo comes up under them as it grows
       &:not(.is-collapsed) .sidebar-header {
         .sidebar-header__title,
         .btn-icon {
@@ -761,14 +719,9 @@
       }
     }
 
-    // .sidebar-content {
-    //   margin-top: -3.5rem;
-    // }
-
     > .scrollable {
       display: flex;
       flex-direction: column;
-      //transform: none;
     }
   }
 
@@ -792,10 +745,6 @@
     .peer-title:not(.with-icons) {
       @include text-overflow(false);
     }
-
-    // .verified-icon {
-    //   margin-bottom: 3px;
-    // }
 
     .sidebar-left-section-content > & {
       justify-content: center;
@@ -837,9 +786,7 @@
       color: var(--primary-color);
     }
 
-    // * a box of its own, which what it showed fades out over (`crossfadeContent`) - an inline one
-    // * would leave that a line of another height - and which the new status resizes. What fades
-    // * out is not cut to the new status
+    // a box of its own, which what it showed fades out over (`crossfadeContent`; an inline one would leave a line of another height) and which the new status resizes
     &-status {
       display: inline-flex;
 
@@ -858,8 +805,7 @@
       pointer-events: all;
     }
 
-    // the subtitle lives inside the avatars header, which is pointer-events:
-    // none — opt the topic's forum button back in, like .show-when above
+    // the subtitle lives inside the avatars header, which is pointer-events: none: opt the topic's forum button back in
     .topic-name-button {
       pointer-events: all;
     }
@@ -868,7 +814,6 @@
   &-avatar {
     margin: .5rem auto 10px;
     display: block;
-    //flex: 0 0 auto;
 
     @include respond-to(handhelds) {
       margin: 0 auto 10px;
@@ -905,9 +850,7 @@
     .profile-container:not(.is-collapsed) & {
       opacity: 0;
       transform: translateX(-50%) scale(1.2);
-      // The gifts layer paints on top of the avatar; once the header is
-      // expanded it's invisible but would still swallow clicks meant for the
-      // avatar underneath — make it click-through so the avatar handles them.
+      // The gifts layer paints on top of the avatar: once the header is expanded it is invisible but would swallow clicks meant for the avatar, so it is click-through.
       pointer-events: none;
     }
   }
@@ -948,7 +891,7 @@
     z-index: 2;
 
     .has-music & {
-      bottom: 2.1875rem;
+      bottom: calc(.6875rem + var(--profile-music-room));
     }
 
     .has-actions & {
@@ -956,12 +899,10 @@
     }
 
     .has-actions.has-music & {
-      bottom: calc(2.1875rem + var(--profile-actions-room));
+      bottom: calc(.6875rem + var(--profile-music-room) + var(--profile-actions-room));
     }
   }
 
-  // * the row of buttons under the name (`PeerProfileActions`), as iOS has them: it stands over the
-  // * header's colour, and over the photo once that opens, and takes its colours from either
   &-actions {
     position: absolute;
     inset-inline: 1rem;
@@ -969,18 +910,15 @@
     z-index: 2;
     display: flex;
     gap: .5rem;
-    // * a click between the buttons is the header's: it opens the photo
     pointer-events: none;
 
     .has-music & {
-      bottom: 2.25rem;
+      bottom: calc(.75rem + var(--profile-music-room));
     }
   }
 
   &-action {
-    // * what a hover and an open menu lay over the button's own colour. With no colour under it the
-    // * button is a plain one: an icon button's colour and ripple, the ripple's shade laid over it on
-    // * hover - the gray of a hover on the page would turn the button into the page's own colour
+    // what a hover and an open menu lay over the button's own colour; with none under it the button is a plain one, since the page's hover gray would turn it into the page's own colour
     --profile-action-highlight: var(--original-ripple-color);
     pointer-events: all;
     background-color: var(--surface-color);
@@ -999,8 +937,6 @@
       background-image: linear-gradient(var(--profile-action-highlight), var(--profile-action-highlight));
     }
 
-    // * over the header's own colour: the white the icon buttons there take would be lost on the
-    // * button's own
     .need-white & {
       --profile-action-highlight: rgba(255, 255, 255, .15);
       --ripple-color: var(--profile-action-highlight);
@@ -1013,7 +949,6 @@
       }
     }
 
-    // * over the photo
     .profile-container:not(.is-collapsed) & {
       background-color: rgba(255, 255, 255, .15);
     }
@@ -1084,8 +1019,7 @@
       }
     }
 
-    // * mirrored in RTL, where the circle before it overlaps from the right: the bite
-    // * `#story-item-clip` takes out of the left has to come out of the right side
+    // mirrored in RTL, where the circle before it overlaps from the right: the bite `#story-item-clip` takes out of the left has to come out of the right side
     &-media {
       border-radius: 50%;
       overflow: hidden;
@@ -1093,7 +1027,6 @@
       transform: scale(calc(.95 * var(--reflect)), .95);
     }
 
-    // * ...and the photo turned back, media is never mirrored
     &-img {
       width: 100% !important;
       height: 100% !important;
@@ -1101,6 +1034,7 @@
       position: absolute;
       top: 0;
       left: 0;
+      // Undo the clip's reflection on the photo so only the bite is mirrored in RTL.
       transform: scaleX(var(--reflect));
     }
   }
@@ -1147,8 +1081,6 @@
   &-music {
     position: relative;
     pointer-events: all;
-    transform: translateY(100%);
-    transition: transform var(--transition-standard-in);
     height: 1.5rem;
     background: rgba(0, 0, 0, .2);
     font-size: var(--font-size-12);
@@ -1156,13 +1088,46 @@
     letter-spacing: -0.24px;
     padding-inline: .5rem;
 
-    .has-music & {
-      transform: translateY(0);
+    &-row {
+      --profile-pills-hiding: var(--transition-standard-in-time);
+      display: flex;
+      justify-content: center;
+      gap: .375rem;
+      height: 100%;
+      transform: translateY(100%);
+      visibility: hidden;
+
+      @include animation-level(2) {
+        transition: transform var(--transition-standard-in), visibility 0s var(--profile-pills-hiding);
+      }
+
+      @include animation-level-below(2) {
+        transform: none;
+        opacity: 0;
+      }
+
+      @include animation-level-only(1) {
+        transition: opacity var(--transition-standard-in), visibility 0s var(--profile-pills-hiding);
+      }
+
+      .has-music & {
+        --profile-pills-hiding: 0s;
+        transform: none;
+        visibility: visible;
+
+        @include animation-level-below(2) {
+          opacity: 1;
+        }
+      }
     }
 
     &-icon {
       margin-inline-end: 0.125rem;
       font-size: 14px;
+    }
+
+    &-arrow {
+      margin-inline-start: .125rem;
     }
 
     &-performer {
@@ -1202,14 +1167,62 @@
 }
 
 .profile-music {
+  --focus-ring-color: currentColor;
   cursor: pointer;
+  display: block;
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font-family: inherit;
+
+  @include animation-level(1) {
+    transition: background-color .2s;
+  }
+
+  @include hover() {
+    background-color: rgba(0, 0, 0, .3);
+  }
+}
+
+.profile-music-container-with-wallet {
+  bottom: .5rem;
+  padding-inline: .5rem;
+
+  .profile-music {
+    width: auto;
+    min-width: 0;
+    border-radius: .75rem;
+    flex: 0 1 auto;
+    padding-inline-end: .3125rem;
+  }
+
+  .profile-wallet {
+    flex: 0 0 auto;
+    overflow: hidden;
+  }
+}
+
+.profile-wallet-amount {
+  unicode-bidi: isolate;
+
+  .ton-amount {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: top;
+    height: 1.5rem;
+  }
+
+  .ton-amount-icon {
+    margin-block: 0;
+    margin-inline-end: .125rem;
+    font-size: 1rem;
+  }
 }
 
 .search-super-content-gifts {
   height: 100%;
 }
 
-// * a chip its row's owner can put in a new place: a story album, a gift collection
 .search-super-content-stories-albums .stories-album-chip,
 .search-super-content-gifts .gift-collection-chip {
   @include sortable-item-transition();
@@ -1218,7 +1231,6 @@
     cursor: grab;
   }
 
-  // * the chip held is lifted off the row on a plate of its own, the chosen one's staying where it was
   &.is-dragging {
     z-index: 2;
     background-color: var(--surface-color);

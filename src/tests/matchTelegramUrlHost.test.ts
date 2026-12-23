@@ -1,9 +1,3 @@
-/*
- * The single place that answers "is this a Telegram link host?". It exists because the answer
- * used to be a regexp over the raw url text, and `https://t.me.evil.com/durov` satisfied one:
- * nothing ended the host, so an attacker's host collected the internal `im`/`call` handlers.
- */
-
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import matchTelegramUrlHost, {matchUrlHost, TELESCOPE_LINK_HOST} from '@lib/richTextProcessor/matchTelegramUrlHost';
 import addAnchorListener from '@helpers/addAnchorListener';
@@ -18,9 +12,9 @@ describe('matchTelegramUrlHost', () => {
     ['https://t.me', undefined],
     ['https://telegram.me/durov', undefined],
     ['http://t.me/durov', undefined],
-    ['https://T.ME/durov', undefined], // the host is case-insensitive, the regexp it replaced was not
+    ['https://T.ME/durov', undefined],
     ['https://t.me:8443/durov', undefined],
-    ['https://web.t.me/durov', undefined], // a client prefix names no user
+    ['https://web.t.me/durov', undefined],
     ['https://k.t.me/durov', undefined],
     ['https://durov.t.me/', 'durov'],
     ['https://durov.web.t.me/', 'durov'],
@@ -34,7 +28,7 @@ describe('matchTelegramUrlHost', () => {
     'https://t.me.evil.com/durov',
     'https://telegram.me.evil.com/durov',
     'https://durov.t.me.evil.com/',
-    'https://t.me@evil.com/durov', // the part that reads like the host is a login
+    'https://t.me@evil.com/durov',
     'https://user@t.me/durov',
     'https://user:pw@t.me/durov',
     'https://myt.me/durov',
@@ -47,8 +41,6 @@ describe('matchTelegramUrlHost', () => {
   });
 
   test('answers with an object, not with the prefix', () => {
-    // a caller testing `match?.prefix` instead of `match` would read every plain `t.me/durov` as
-    // an external link, so the plain host has to come back truthy with no prefix in it
     expect(matchTelegramUrlHost(new URL('https://t.me/durov'))).toBeTruthy();
   });
 });
@@ -67,7 +59,6 @@ describe('matchUrlHost', () => {
     expect(matchUrlHost(undefined, [TELESCOPE_LINK_HOST])).toBeUndefined();
   });
 
-  // the order of a server-sent list is not a promise that parents come after their subdomains
   test('prefers the host itself to a parent listed ahead of it', () => {
     expect(matchUrlHost(new URL('https://translations.telegram.org/en'), ['telegram.org', 'translations.telegram.org']))
     .toEqual({host: 'translations.telegram.org', subdomain: ''});
@@ -94,8 +85,6 @@ describe('the pathname an internal handler receives', () => {
   });
 
   test('leaves a lookalike host alone', () => {
-    // the handler is never wired to such a link by `wrapUrl`; should one reach it anyway, the
-    // rewrite must not invent a `durov` chat out of the attacker's subdomain
     expect(pathnameParamsFor('https://durov.t.me.evil.com/')).toEqual(['']);
   });
 });

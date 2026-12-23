@@ -18,9 +18,7 @@ export default function matchUrlProtocol(text: string) {
   }
 }
 
-// reads the protocol off the TEXT, the way the url parser does before it validates anything else:
-// tabs and newlines are dropped wherever they sit and leading C0/space is skipped, so `java\nscript:`
-// and ` javascript:` are the same protocol to a browser and have to be the same one here
+// reads the protocol off the TEXT as the url parser does: tabs and newlines dropped, leading C0/space skipped
 const STRIPPED_REG_EXP = /[\t\n\r]/g;
 const PROTOCOL_REG_EXP = /^[\x00-\x20]*([a-z][a-z\d+\-.]*):/i;
 function matchUrlProtocolText(text: string) {
@@ -28,17 +26,24 @@ function matchUrlProtocolText(text: string) {
   return match && match[1].toLowerCase() + ':';
 }
 
-// a url with no protocol of its own is meant as an ordinary https one, and a `javascript:` payload
-// must never survive as a navigable url — both end up as https here.
-// a url that spells any other protocol is handed back untouched even when the parser rejects it
-// (`https://t.me:99999/x`, a port out of range): prefixing that one builds `https://https://…`,
-// which is neither the link that was written nor a link at all
+// no protocol means https, and `javascript:` never stays navigable; any other spelled protocol is kept even if the parser rejects it (prefixing would build `https://https://…`)
 export function normalizeUrlProtocol(url: string) {
   const protocol = matchUrlProtocolText(url);
   return protocol && !SKIP_PROTOCOLS.has(protocol) ? url : 'https://' + url;
 }
 
-/** Whether a URL is a web page's: http or https — not a script, data, or another app's scheme. */
 export function isWebPageUrl(url: URL) {
   return url.protocol === 'https:' || url.protocol === 'http:';
+}
+
+/** `allow-same-origin` is added for another site's page only: an origin of "null" (`javascript:`, `data:`) or the app's own page would lift its own sandbox with scripts allowed. */
+export function addSameOriginForForeignPage(sandbox: string, href: string) {
+  try {
+    const url = new URL(href, location.href);
+    if(isWebPageUrl(url) && url.origin !== location.origin) {
+      return sandbox + ' allow-same-origin';
+    }
+  } catch(err) {}
+
+  return sandbox;
 }

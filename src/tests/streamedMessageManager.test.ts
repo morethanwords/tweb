@@ -152,7 +152,6 @@ function chatTyping(action: SendMessageAction): Update.updateChatUserTyping {
   return {_: 'updateChatUserTyping', chat_id: 60, from_id: {_: 'peerUser', user_id: 26}, action};
 }
 
-/** A message of the bot in its private chat, as the server delivers it. */
 function botMessage(
   id: number,
   text: string,
@@ -214,7 +213,6 @@ describe('AppMessagesManager streamed drafts', () => {
   test('offers Stop only while the bot allows it, and drops the stream once stopped', () => {
     const {manager, dispatchEvent, storage, setTyping} = makeHarness();
 
-    // an ordinary stream is not stoppable
     manager.handleStreamedMessageTypingUpdate(userTyping(textAction('plain')));
     expect(manager.isStreamedMessageDraftStoppable(peerId, 7)).toBe(false);
     expect(dispatchEvent.mock.calls.some(([event]) => event === 'streamed_message_stoppable')).toBe(false);
@@ -232,7 +230,6 @@ describe('AppMessagesManager streamed drafts', () => {
     expect(manager.stopStreamedMessageDraft(peerId, 7)).toBe(true);
     expect(setTyping).toHaveBeenCalledWith(peerId, stopAction('100'), true, 7);
     expect(manager.isStreamedMessageDraftStoppable(peerId, 7)).toBe(false);
-    // no keep_on_stop: what was streamed goes away with the stream
     expect(storage.size).toBe(0);
     const events = dispatchEvent.mock.calls.map(([event]) => event);
     expect(events).toContain('streamed_message_remove');
@@ -240,7 +237,6 @@ describe('AppMessagesManager streamed drafts', () => {
       ['streamed_message_stoppable', {peerId, threadId: 7, stoppable: false}]
     ]);
 
-    // a revision that was already in flight must not bring the stream back
     dispatchEvent.mockClear();
     manager.handleStreamedMessageTypingUpdate(userTyping(textAction('stoppable and then some', '100', {can_stop: true})));
     expect(storage.size).toBe(0);
@@ -275,7 +271,6 @@ describe('AppMessagesManager streamed drafts', () => {
     expect(storage.get(tempId)).toBeDefined();
 
     dispatchEvent.mockClear();
-    // the bot reports the stop itself, exactly as it arrives over updateUserTyping
     manager.handleStreamedMessageTypingUpdate(userTyping(stopAction('300')));
 
     expect(storage.get(tempId)).toBeDefined();
@@ -573,10 +568,6 @@ describe('AppMessagesManager streamed drafts', () => {
   });
 
   test('adopts a plain reply against the thread the typing updates scoped it to', () => {
-    // Desktop resolves an incoming message against the topic root and then the plain reply
-    // target (HistoryStreamedDrafts::ThreadRootIds). Without that second scope a stream whose
-    // typing updates carried top_msg_id, but whose final message only reports reply_to_msg_id,
-    // leaves its draft behind and the bubble is shown twice until the draft expires.
     const {manager, dispatchEvent, storage} = makeHarness({isBotforum: false});
     manager.handleStreamedMessageTypingUpdate(userTyping(textAction('scoped'), 7));
 
@@ -652,7 +643,6 @@ describe('AppMessagesManager streamed drafts', () => {
     expect(storage.has(1.0001)).toBe(false);
   });
 
-  /** A bot forum whose topic 7 is loaded or not, ready for a message delivered through onUpdateNewMessage. */
   function makeDeliveryHarness(isTopicLoaded: boolean) {
     const harness = makeHarness();
     Object.assign(harness.manager, {
@@ -670,7 +660,6 @@ describe('AppMessagesManager streamed drafts', () => {
   }
 
   function deliver(manager: any, message: Message.message) {
-    // a history loaded meanwhile already has the message, so it is not inserted into the mocked slices
     manager.historiesStorage[peerId].mids.push(message.mid);
     manager.threadsStorage[peerId][7].mids.push(message.mid);
     manager.onUpdateNewMessage({_: 'updateNewMessage', message, pts: 10, pts_count: 1});
@@ -711,7 +700,6 @@ describe('AppMessagesManager streamed drafts', () => {
     expect(storage.has(1.0002)).toBe(true);
     dispatchEvent.mockClear();
 
-    // what DialogsStorage.applyDialogs does once the topic is loaded
     manager.onUpdateNewMessage(queued);
     expect(dispatchEvent.mock.calls.some(([event]) => event === 'streamed_message_finalize')).toBe(false);
     expect(storage.has(1.0002)).toBe(true);
@@ -826,7 +814,7 @@ function makeDifferenceUpdateManager(result: any) {
     apiManager: {invokeApi},
     appUsersManager: {saveApiUsers: vi.fn()},
     appChatsManager: {
-      saveApiChats: vi.fn(),
+      saveApiChatsOfUpdates: vi.fn(),
       getChannelInput: () => ({_: 'inputChannel', channel_id: 50, access_hash: '1'})
     },
     appMessagesManager: {
@@ -858,7 +846,6 @@ function makeDifferenceUpdateManager(result: any) {
 }
 
 describe('a difference this client cannot read', () => {
-  // it reads the same way on every try, and the updates after it would wait for it for good
   const unreadable = () => Object.assign(new Error('unreadable'), {type: 'NETWORK_RESULT_UNREADABLE', code: 400});
 
   test('goes on from the server\'s current state, as from a difference too long', async() => {

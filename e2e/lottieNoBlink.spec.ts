@@ -1,26 +1,16 @@
 import {test, expect, type Page} from '@playwright/test';
 import {PNG} from 'pngjs';
+import {lottieAssetUrl, openLottiePage, SCREENSHOT_HOST_Z_INDEX} from './lottie.helpers';
 
-// Verifies the thumb -> sticker handover never flashes a blank cell (the "blink").
-//
-// It drives the REAL appearance controller (window.createStickerAppearance, the same one
-// wrapSticker uses) against a local .tgs: a solid BLUE thumb under the live lottie canvas, over a
-// MAGENTA container. Animations are forced OFF - the case that was blinking. A CDP screencast
-// captures frames, so a transient blank (all-magenta) between the thumb and the sticker is caught
-// objectively. The blink is FLAKY (it depends on whether the thumb-retire and the canvas commit
-// land in the same compositor frame), so each sticker's handover is repeated and we fail if ANY
-// repetition blinks.
-//
-//   B = thumb on screen (blue)     M = blank (magenta only)     S = sticker pixels on screen
+// The blink is flaky (the thumb's retirement and the canvas commit may land in the same compositor frame): each handover is
+// repeated, and a CDP screencast catches a blank (all-magenta) frame between the thumb and the sticker.
+// B = thumb on screen (blue), M = blank (magenta only), S = sticker pixels on screen.
 
 test.use({viewport: {width: 480, height: 480}});
 
-const CUBIGATOR = 'Cubigator2.json';   // the most reliable reproducer - hammered hardest
-const REPS = 14;                        // repetitions per sticker (the blink is intermittent)
-// real thumb-path stickers. NB: large_lastseen/large_readtime are intentionally excluded - they are
-// asset UI animations (loadAnimationAsAsset, in toggleReadDate), never wrapped with a thumb, so
-// driving them through stickerAppearance tests a scenario that can't occur. The render spec still
-// covers that they render.
+const CUBIGATOR = 'Cubigator2.json';
+const REPS = 14;
+// Thumb-path stickers only: large_lastseen/large_readtime are asset animations, never wrapped with a thumb.
 const OTHERS = ['UtyanBirthday.json', 'Cake.json', 'jolly_roger.json', 'key.json'];
 
 type FrameClass = {t: number, magenta: number, blue: number, other: number};
@@ -38,7 +28,6 @@ function classify(buf: Buffer): Omit<FrameClass, 't'> {
   return {magenta: magenta / total, blue: blue / total, other: other / total};
 }
 
-// one thumb->sticker handover; returns whether a blank flash was captured + a compact timeline
 async function runHandover(page: Page, url: string): Promise<{blinked: boolean, timeline: string}> {
   const client = await page.context().newCDPSession(page);
   const frames: FrameClass[] = [];
@@ -48,14 +37,14 @@ async function runHandover(page: Page, url: string): Promise<{blinked: boolean, 
   });
   await client.send('Page.startScreencast', {format: 'png', everyNthFrame: 1});
 
-  await page.evaluate(async(url) => {
+  await page.evaluate(async({url, zIndex}) => {
     const w = window as any;
     const [, setAppSettings] = w.useAppSettings();
-    setAppSettings('liteMode', {all: false, animations: true}); // animations OFF - the blinking path
+    setAppSettings('liteMode', {all: false, animations: true});
 
     const container = document.createElement('div');
     container.id = 'blink-cell';
-    container.style.cssText = 'position:fixed;inset:0;background:rgb(255,0,255);z-index:2147483647;';
+    container.style.cssText = `position:fixed;inset:0;background:rgb(255,0,255);z-index:${zIndex};`;
     document.body.append(container);
 
     const appearance = w.createStickerAppearance({container, thumbKey: 'blink-' + Math.random()});
@@ -79,7 +68,7 @@ async function runHandover(page: Page, url: string): Promise<{blinked: boolean, 
     const fire = () => appearance.onMediaFirstFrame({animation: player, canvas: player.canvas[0], needFadeIn: false});
     if(player.hasRenderedFirstFrame) fire();
     else player.addEventListener('firstFrame', fire);
-  }, url);
+  }, {url, zIndex: SCREENSHOT_HOST_Z_INDEX});
 
   await page.waitForTimeout(1300); // record the whole handover
   await client.send('Page.stopScreencast').catch(() => {});
@@ -89,7 +78,6 @@ async function runHandover(page: Page, url: string): Promise<{blinked: boolean, 
   });
   await client.detach().catch(() => {});
 
-  // blink = an all-magenta frame after the thumb (blue) appears and before the sticker (other) does
   const firstThumb = frames.findIndex((f) => f.blue > 0.5);
   let blinked = false;
   if(firstThumb >= 0) {
@@ -110,11 +98,9 @@ async function runHandover(page: Page, url: string): Promise<{blinked: boolean, 
 }
 
 test.beforeEach(async({page}) => {
-  await page.goto('/');
+  await openLottiePage(page);
   await page.waitForFunction(
-    () => typeof (window as any).createStickerAppearance === 'function' &&
-      typeof (window as any).lottieLoader?.loadAnimationFromURL === 'function' &&
-      typeof (window as any).useAppSettings === 'function',
+    () => typeof (window as any).createStickerAppearance === 'function' && typeof (window as any).useAppSettings === 'function',
     null,
     {timeout: 30_000}
   );
@@ -123,7 +109,7 @@ test.beforeEach(async({page}) => {
 test(`no blank flash, ${REPS}× handovers: ${CUBIGATOR}`, async({page}) => {
   const blinks: string[] = [];
   for(let i = 0; i < REPS; ++i) {
-    const r = await runHandover(page, '/assets/tgs/' + CUBIGATOR);
+    const r = await runHandover(page, lottieAssetUrl(CUBIGATOR));
     if(r.blinked) blinks.push(r.timeline);
   }
   console.log(`[no-blink] ${CUBIGATOR}: ${blinks.length}/${REPS} blinked`);
@@ -135,7 +121,7 @@ for(const file of OTHERS) {
   test(`no blank flash, ${REPS}× handovers: ${file}`, async({page}) => {
     const blinks: string[] = [];
     for(let i = 0; i < REPS; ++i) {
-      const r = await runHandover(page, '/assets/tgs/' + file);
+      const r = await runHandover(page, lottieAssetUrl(file));
       if(r.blinked) blinks.push(r.timeline);
     }
     console.log(`[no-blink] ${file}: ${blinks.length}/${REPS} blinked`);

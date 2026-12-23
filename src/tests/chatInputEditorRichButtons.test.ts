@@ -5,7 +5,6 @@ import {MAX_BUTTONS_PER_ROW} from '@components/chat/inputEditor/richButtonModel'
 import type {PageBlock, PageButton, RichMessage, RichText} from '@layer';
 
 const plain = (text: string): RichText.textPlain => ({_: 'textPlain', text});
-// * a bot's button, which a user cannot put into a message
 const callbackButton: RichText = {
   _: 'textButton',
   text: plain('Buy'),
@@ -164,7 +163,6 @@ describe('Tiptap chat input editor: layer 229 buttons', () => {
     }]))).toBe(false);
   });
 
-  // * wherever it stands: a footer and a media caption are the composer's text too, where it would be its label only
   test.each([
     {name: 'a footer', block: (button: RichText): PageBlock => ({
       _: 'pageBlockFooter',
@@ -183,7 +181,6 @@ describe('Tiptap chat input editor: layer 229 buttons', () => {
     expect(canSafelyEditRichMessage(richMessage([block(url)]))).toBe(true);
   });
 
-  // * a collage's items keep their own captions as they are, with the collage: only its caption is the composer's text
   test('a collage is edited with whatever its items\' own captions hold', () => {
     const photo = (photo_id: number, caption: RichText): PageBlock.pageBlockPhoto => ({
       _: 'pageBlockPhoto',

@@ -8,7 +8,6 @@ import type {BotInlineMessage, BotInlineResult} from '@layer';
 const PEER_ID = (42 as UserId).toPeerId(false);
 const BOT_ID = 7 as BotId;
 
-// * an inline bot result picked, sent by a real sendOther down to the request it makes
 function makeManagers() {
   const message = {_: 'message', id: 1, random_id: '5', pFlags: {}, promise: deferredPromise<void>()} as any;
   const invokeApiAfter = vi.fn((..._args: any[]) => new Promise(noop));
@@ -28,7 +27,6 @@ function makeManagers() {
   });
   const sendText = vi.spyOn(messagesManager, 'sendText').mockImplementation(noop as any);
   vi.spyOn(messagesManager, 'sendOther').mockImplementation((options: any) => {
-    // * it resolves when the server's message is in: only what it does on the way there is looked at
     const sending = AppMessagesManager.prototype.sendOther.call(messagesManager, options);
     sending.catch(noop);
     return sending;
@@ -67,7 +65,6 @@ describe('an inline bot result with no media of its own to draw', () => {
 
     expect(sent).toBe(true);
     expect(sendText).not.toHaveBeenCalled();
-    // * no message of its own: the server's comes with the update, made from the result
     expect(beforeMessageSending).toHaveBeenCalledWith(message, expect.objectContaining({noOutgoingMessage: true}));
     expect(invokeApiAfter).toHaveBeenCalledWith('messages.sendInlineBotResult', expect.objectContaining({
       query_id: 'q1',

@@ -13,16 +13,12 @@ describe('settings search index', () => {
   const sectionIds = new Set(generated.sections.map((section) => section.id));
 
   it('is up to date with the settings tabs', () => {
-    // The index is derived, not authored — a stale checked-in copy would ship a
-    // search that points at rows the tabs no longer have.
     const {build, emit, OUT_FILE} = require('../scripts/generate_settings_search.js');
 
     expect(readFileSync(OUT_FILE, 'utf8')).toBe(emit(build()));
   });
 
   it('holds identifiers only, never user-visible text', () => {
-    // Everything shown to the user has to come from the language pack at runtime,
-    // otherwise switching languages would search stale English strings.
     const strings: Record<string, unknown> = {...lang, ...langSign};
 
     for(const entry of generated.entries) {
@@ -63,9 +59,6 @@ describe('settings search index', () => {
   });
 
   it('addresses every settings link the clients share', () => {
-    // `src/scripts/in/settings-links.csv` is the vocabulary; a path naming no
-    // screen of the tree opens through a case in internalLinkProcessor instead,
-    // and the generator keeps that list — so a dropped link cannot pass unnoticed.
     const {PROCESSOR_PATHS: handledByTheProcessor} = require('../scripts/generate_settings_search.js');
 
     const csv = readFileSync(resolve(__dirname, '../scripts/in/settings-links.csv'), 'utf8');
@@ -84,11 +77,8 @@ describe('settings search index', () => {
       expect(seen.has(link.path), `duplicate ${link.path}`).toBe(false);
       seen.add(link.path);
       expect(sectionIds.has(link.sectionId), `unknown section in ${link.path}`).toBe(true);
-      // a step the search cannot open is dropped at runtime, and a link into it goes with it
       expect(getSections().has(link.sectionId), `${link.path} lands in a step the search cannot open`).toBe(true);
 
-      // the highlight names a label on the screen; most are indexed rows, the
-      // rest are controls the table points at explicitly
       if(link.highlight) {
         expect({...lang, ...langSign}, `unknown string in ${link.path}`).toHaveProperty(link.highlight);
       }
@@ -100,5 +90,11 @@ describe('settings search index', () => {
     for(const key of ['ChatBackground', 'BlockedUsers', 'TwoStepVerification', 'AutoDeleteMessages', 'TextSize', 'GeneralSettings.IncreaseContrast']) {
       expect(byKey.has(key as any), `missing ${key}`).toBe(true);
     }
+  });
+
+  it('leaves out what a tab only shows in a toast it builds, with no control on the screen to point at', () => {
+    const ids = new Set(generated.entries.map((entry) => entry.id));
+    expect(ids.has('AppSpeechToTextTab:SpeechToText.View')).toBe(false);
+    expect(ids.has('AppSpeechToTextTab:SpeechToText.TranscriptionCloud')).toBe(true);
   });
 });

@@ -49,8 +49,6 @@
     }
 
     .new-message-wrapper {
-      // * shown and hidden where it stands as the AI button is, at its other corner; going as the field shrinks, it
-      // * slides under Send, which hides it there
       .toggle-message-input-size {
         inset-inline-end: var(--padding-horizontal);
         position: absolute;
@@ -63,7 +61,6 @@
         }
       }
 
-      // * in its corner while it goes too
       > .chat-input-ai-editor-button {
         inset-inline-end: auto;
         inset-inline-start: var(--padding-horizontal);
@@ -177,6 +174,8 @@
       --message-input-scrollable-fade-color: rgba(255, 255, 255, 0);
       padding-block: calc(var(--chat-input-height) + .5rem);
       scroll-padding-block: calc(var(--chat-input-height) + .5rem);
+      padding-block-start: calc(var(--chat-input-height) + .5rem + var(--message-input-reserved-top, 0px));
+      scroll-padding-block-start: calc(var(--chat-input-height) + .5rem + var(--message-input-reserved-top, 0px));
       mask-image: linear-gradient(
         to bottom,
         var(--message-input-scrollable-fade-color) 0,

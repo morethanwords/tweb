@@ -9,13 +9,7 @@ import bytesFromHex from '@helpers/bytes/bytesFromHex';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import fixBase64String from '@helpers/fixBase64String';
 
-/**
- * TON addresses without the engine: a chat card shows the counterparty as a user-friendly address and must not
- * load three megabytes of WebAssembly for it. A friendly address is 36 bytes in URL-safe base64 — a tag, the
- * workchain, the 32-byte account id and a CRC16 of those 34 bytes; the tag says whether the address bounces and
- * whether it is a testnet one.
- */
-
+// Chat cards use this address codec without loading the wallet engine's three megabytes of WASM.
 const TAG_BOUNCEABLE = 0x11;
 const TAG_NON_BOUNCEABLE = 0x51;
 const TAG_TESTNET = 0x80;
@@ -27,7 +21,6 @@ export type TonAddressParts = {
   testnet: boolean
 };
 
-/** CRC-16/XMODEM, the checksum of a friendly address */
 function crc16(bytes: Uint8Array) {
   let crc = 0;
   for(const byte of bytes) {
@@ -98,9 +91,6 @@ export function formatTonAddress(parts: Omit<TonAddressParts, 'bounceable' | 'te
   return fixBase64String(bytesToBase64(bytes), true);
 }
 
-/**
- * The non-bounceable form a wallet shows to people (UQ… on the mainnet), or nothing when the text is no address
- */
 export function toFriendlyTonAddress(address: string, bounceable = false) {
   const parts = parseTonAddress(address);
   return parts && formatTonAddress({...parts, bounceable});

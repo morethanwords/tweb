@@ -4,11 +4,8 @@ import {ApiUpdatesManager} from '@appManagers/apiUpdatesManager';
 import {IDB} from '@lib/files/idb';
 import pause from '@helpers/schedulers/pause';
 
-// * the message about the version the app was updated to: put in the "Telegram" chat once, and the version written
-// * as seen only when it is there or has none
 describe('the version\'s message', () => {
   const files: Record<string, {status: number, text?: string} | 'offline'> = {};
-  // * a manager with only what the message needs, its protected parts set from here
   let manager: any;
 
   beforeEach(() => {
@@ -108,7 +105,6 @@ describe('the version\'s message', () => {
 
     expect(fetch).not.toHaveBeenCalled();
 
-    // * a tab that knows of the version comes later
     manager.appStateManager.newVersion = '9.9';
     await manager.deliverChangelog();
 
@@ -117,15 +113,13 @@ describe('the version\'s message', () => {
 });
 
 describe('a database upgrade an older version holds back', () => {
-  // * a connection of another context at `version`, its upgrade adding `store`; it does nothing on versionchange,
-  // * as an older version's does
+  // The older connection must stay open on versionchange so the upgrade remains blocked until the test closes it.
   const openAt = (name: string, version: number, store: string) => new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open(name, version);
     request.onupgradeneeded = () => request.result.createObjectStore(store);
     request.onsuccess = () => resolve(request.result);
     request.onerror = reject;
   });
-  // * past the 3 s an open used to give up after
   const PAST_THE_OLD_TIMEOUT = 3500;
   const settle = (promise: Promise<unknown>) => {
     const state = {settled: false};
@@ -152,7 +146,6 @@ describe('a database upgrade an older version holds back', () => {
     expect(blocked).toHaveBeenCalledTimes(1);
     expect(state.settled).toBe(false);
 
-    // * the older tab reloads
     older.close();
     const db = await opening;
     expect(db.version).toBe(2);
@@ -165,7 +158,6 @@ describe('a database upgrade an older version holds back', () => {
     const blocked = vi.fn();
     IDB.onUpgradeBlocked = blocked;
 
-    // * the worker's request for the upgrade, made first
     const workers = openAt(name, 2, 'widgets');
     await pause(100);
 

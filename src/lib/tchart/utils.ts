@@ -38,7 +38,6 @@ export function simplifyData(tp: any, x: number[], ys: TChartData['ys'], xScale:
         cnt++;
       }
 
-      // calc avg y per column that fits inside same x in pixels
       for(let j = 0; j < colsLen; j++) {
         const visColInd = visibleCols[j];
         optYs[visColInd] = optYs[visColInd] || {y: []};
@@ -143,10 +142,10 @@ export function drawRoundedRect(ctx: CanvasRenderingContext2D, dpi: number, w: n
     r = [r, r, r, r];
   }
 
-  r[0] *= dpi; // tl
-  r[1] *= dpi; // tr
-  r[2] *= dpi; // br
-  r[3] *= dpi; // bl
+  r[0] *= dpi;
+  r[1] *= dpi;
+  r[2] *= dpi;
+  r[3] *= dpi;
 
   ctx.beginPath();
   ctx.moveTo(x + r[0], y);
@@ -238,14 +237,6 @@ export function yTooltipFormatter(val: number | string) {
   if(typeof(val) !== 'number') {
     return typeof(val) === 'string' ? val : '?';
   }
-  // var endingZeroesReg = new RegExp('\\.0+$', 'g');
-  // var numValue = item.y[xInd];
-  // if (typeof numValue === 'number') {
-  //     numValue = numValue.toFixed(2).toString(10);
-  // } else {
-  //     numValue = numValue + '';
-  // }
-  // this.labels[ind].$valueText.nodeValue = numValue.replace(endingZeroesReg, '').replace(thSepReg, ' ');
   return statsFormatKMBT(val);
 }
 
@@ -310,7 +301,6 @@ type RoundedRange = {
   yMaxOrig: number
 };
 export function roundRange(y1: number, y2: number, cnt?: number, refRange?: RoundedRange): RoundedRange {
-  // for paired graphs, second one should fit range of the first one (wich is rounded)
   if(Math.abs(y2 - y1) < 1) {
     y1 -= y1 / 10;
     y2 += y2 / 10;

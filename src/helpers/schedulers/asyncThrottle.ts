@@ -1,7 +1,6 @@
 export default function asyncThrottle<Callback extends(...args: any[]) => Promise<void>>(
   callback: Callback,
   timeoutMs: number
-  // shouldRunFirst = false // TO BE IMPLEMENTED:) but default to false
 ) {
   type Args = Parameters<Callback>;
 
@@ -11,9 +10,10 @@ export default function asyncThrottle<Callback extends(...args: any[]) => Promis
 
   function runAfterTimeout() {
     timeoutId = self.setTimeout(() => {
-      wasCalledWhileRunning = false; // reset before executing callback
+      wasCalledWhileRunning = false;
 
-      callback(...lastArgs)?.then(() => {
+      // * a run that failed lets the next ones go as well, or nothing would run again; its failure is not caught here
+      callback(...lastArgs)?.finally(() => {
         timeoutId = undefined;
         if(wasCalledWhileRunning) runAfterTimeout();
       });

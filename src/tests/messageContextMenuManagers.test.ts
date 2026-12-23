@@ -11,9 +11,8 @@ describe('AppMessagesManager: rating a transcription', () => {
   const makeManager = () => {
     const manager = new AppMessagesManager();
     const invokeApi = vi.fn(() => Promise.resolve(true));
+    (manager as any).resetTranscriptions();
     Object.assign(manager as any, {
-      transcriptionIds: new Map(),
-      waitingTranscriptions: new Map(),
       apiManager: {invokeApi},
       appPeersManager: {
         getPeerId: () => PEER_ID,
@@ -67,7 +66,6 @@ describe('AppMessagesManager: rating a transcription', () => {
     });
     expect(manager.canRateTranscription(PEER_ID, 10)).toBe(false);
 
-    // * the same transcription, got again, stays rated
     transcribed({text: 'Hello', transcription_id: 7});
     expect(manager.canRateTranscription(PEER_ID, 10)).toBe(false);
     expect(await manager.rateTranscribedAudio(PEER_ID, 10, true)).toBe(false);

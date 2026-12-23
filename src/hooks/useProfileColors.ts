@@ -11,7 +11,6 @@ export default function useProfileColors() {
 export function usePeerProfileAppearance(peerId: PeerId): Accessor<{
   bgColors?: number[]
   backgroundEmojiId?: Long
-  // * the colours spread from the avatar out, the first in its middle, rather than top to bottom
   radial?: boolean
 }> {
   const [colorOptions] = useProfileColors();

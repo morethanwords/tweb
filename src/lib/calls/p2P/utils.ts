@@ -1,10 +1,3 @@
-/*
- * Pure helpers for the tgcalls v2 P2P signaling engine: media-stream and ICE
- * candidate utilities, SDP parsing and content/SSRC building. All functions
- * here are `this`-free; everything that touches CallInstance state lives in
- * callInstance.ts.
- */
-
 import {Logger} from '@lib/logger';
 import {appSettings} from '@stores/appSettings';
 import getCallStream from '@lib/calls/helpers/getCallStream';
@@ -29,11 +22,10 @@ import {
   SdpSection
 } from '@lib/calls/p2P/sdpCommon';
 import {P2PMediaContent, P2PMessage, P2PPayloadType, PayloadType, RtpHdrexts} from '@lib/calls/types';
+import {VIDEO_RTP_CLOCKRATE} from '@lib/calls/constants';
 
 export const IS_ECHO_CANCELLATION_SUPPORTED = navigator?.mediaDevices?.getSupportedConstraints().echoCancellation;
 export const IS_NOISE_SUPPRESSION_SUPPORTED = navigator?.mediaDevices?.getSupportedConstraints().noiseSuppression;
-
-// ===== Types =====
 
 export type StreamType = 'audio' | 'video' | 'presentation';
 
@@ -86,15 +78,13 @@ export type ActiveLocalMedia = {
 export type SsrcEntry = ConferenceSsrc & {
   direction?: RTCRtpTransceiverDirection;
   isLocalOnly?: boolean;
+  payloadTypes?: PayloadType[];
 };
 
 type CandidatesMessage = Extract<P2PMessage, {'@type': 'Candidates'}>;
 
 export type QueuedCandidate = CandidatesMessage['candidates'][number] & Pick<CandidatesMessage, 'exchangeId' | 'ufrag'>;
 
-// ===== Payload-type conversion =====
-
-// Convert a signaling payload type (feedbackTypes) into the SDP-builder shape (rtcp-fbs).
 export function payloadTypeToConference(payloadType: P2PPayloadType): PayloadType {
   return {
     'id': payloadType.id,
@@ -106,14 +96,8 @@ export function payloadTypeToConference(payloadType: P2PPayloadType): PayloadTyp
   };
 }
 
-// ===== Media-stream helpers =====
-
-// The camera at 720p30 (the group-call constraints; native tgcalls captures
-// 1280×720 at 30 fps too), on the device picked in "Speakers and Camera".
-// `facingMode` only matters on mobile (front vs rear camera) — paired with an
-// explicit `deviceId: {exact: ...}` it can produce OverconstrainedError on
-// desktop where the chosen camera doesn't advertise a facingMode. Pick ONE:
-// prefer the explicit deviceId, fall back to facingMode.
+// `facingMode` with an explicit `deviceId: {exact}` can give OverconstrainedError on desktop cameras that advertise none:
+// prefer the deviceId, fall back to facingMode.
 export function getP2pVideoConstraints(facing: VideoFacingModeEnum = 'user', deviceId?: string): MediaTrackConstraints {
   const constraints = getVideoConstraints(deviceId);
   if(!constraints.deviceId) {
@@ -125,17 +109,9 @@ export function getP2pVideoConstraints(facing: VideoFacingModeEnum = 'user', dev
 
 export function getUserStream(streamType: StreamType, facing: VideoFacingModeEnum = 'user'): Promise<MediaStream> {
   if(streamType === 'presentation') {
-    // Capped at 1080p30 with a 'text' content hint, exactly as a group call
-    // shares its screen.
     return getScreenStream(getScreenConstraints(true));
   }
 
-  // Honour the device picked in the in-call settings popup / "Speakers and
-  // Camera" tab. Without this, toggling video off/on (or accepting an
-  // incoming call) re-grabs the OS-default camera regardless of what the
-  // user picked. Group calls already route their constraints through the
-  // shared get*Constraints helpers — do the same for P2P so the two paths
-  // stay in sync.
   const audioId = appSettings.callDevices?.microphoneId;
   const audio = streamType === 'audio' ? {
     echoCancellation: IS_ECHO_CANCELLATION_SUPPORTED ? true : undefined,
@@ -145,8 +121,6 @@ export function getUserStream(streamType: StreamType, facing: VideoFacingModeEnu
 
   const video = streamType === 'video' ? getP2pVideoConstraints(facing) : false;
 
-  // Stale-deviceId recovery and incremental retry live inside `getStream`,
-  // the microphone's noise suppression in `getCallStream` around it.
   return (streamType === 'audio' ? getCallStream : getStream)({audio, video});
 }
 
@@ -167,8 +141,6 @@ export function stopStream(stream?: MediaStream, except?: MediaStream) {
     track.stop();
   });
 }
-
-// ===== ICE servers / candidates =====
 
 export function buildIceServers(connections: Connection[], isP2p: boolean) {
   const servers: RTCIceServer[] = [];
@@ -242,15 +214,23 @@ export async function tryAddCandidate(
     (rtcCandidate.sdpMLineIndex === undefined || rtcCandidate.sdpMLineIndex === null)
   ) {
     const fallbackMLineIndex = getLegacyCandidateMLineIndex(connection);
-    if(fallbackMLineIndex === undefined) {
-      log('drop ICE candidate without media id', {
-        candidate: rtcCandidate,
-        remoteSdpSummary: getRemoteSdpSummary(connection)
-      });
-      return;
-    }
+    if(fallbackMLineIndex !== undefined) {
+      rtcCandidate.sdpMLineIndex = fallbackMLineIndex;
+    } else {
+      // A native peer sends the candidate line alone, also when audio and video are both up; the connection is max-bundle, so every
+      // section shares the first bundled one's transport.
+      const remoteSdp = connection.remoteDescription?.sdp;
+      const bundleMid = remoteSdp ? parseBundleMids(remoteSdp)?.[0] : undefined;
+      if(bundleMid === undefined) {
+        log('drop ICE candidate without media id', {
+          candidate: rtcCandidate,
+          remoteSdpSummary: getRemoteSdpSummary(connection)
+        });
+        return;
+      }
 
-    rtcCandidate.sdpMLineIndex = fallbackMLineIndex;
+      rtcCandidate.sdpMid = bundleMid;
+    }
   }
 
   await addIceCandidate(log, connection, rtcCandidate);
@@ -345,8 +325,6 @@ export function getLegacyCandidateMLineIndex(connection: RTCPeerConnection) {
   return undefined;
 }
 
-// ===== SDP / content parsing =====
-
 export function getDefaultAudioPayloadTypes(): Conference['audioPayloadTypes'] {
   return [{
     id: 111,
@@ -364,7 +342,7 @@ export function getDefaultVideoPayloadTypes(): Conference['videoPayloadTypes'] {
   return [{
     id: 96,
     name: 'VP8',
-    clockrate: 90000,
+    clockrate: VIDEO_RTP_CLOCKRATE,
     channels: 0
   }];
 }
@@ -492,20 +470,16 @@ export function parseMediaContentMids(sdp: string, contents: P2PMediaContent[]) 
   return midsBySsrc;
 }
 
-// ===== Video codec selection =====
-
-// What the browser can encode and decode, from RTCRtpSender/RTCRtpReceiver
-// .getCapabilities('video'). Kept as a plain shape so the selection is testable.
 export type VideoCodecCapability = {mimeType: string, sdpFmtpLine?: string};
 export type VideoCodecCapabilities = {
   send: VideoCodecCapability[],
   receive: VideoCodecCapability[]
 };
 
-export function getVideoCodecCapabilities(): VideoCodecCapabilities {
+function getCodecCapabilities(kind: 'audio' | 'video') {
   const get = (source: {getCapabilities?: (kind: string) => RTCRtpCapabilities | null} | undefined) => {
     try {
-      return source?.getCapabilities?.('video')?.codecs || [];
+      return source?.getCapabilities?.(kind)?.codecs || [];
     } catch{
       return [];
     }
@@ -517,18 +491,16 @@ export function getVideoCodecCapabilities(): VideoCodecCapabilities {
   };
 }
 
+export function getVideoCodecCapabilities(): VideoCodecCapabilities {
+  return getCodecCapabilities('video');
+}
+
 const RTX_CODEC = 'RTX';
-// Redundancy/FEC "codecs": never chosen as the media codec, kept alongside it
-// when both ends support them (webrtc's media engine advertises red + ulpfec,
-// and flexfec-03 behind a field trial — native tgcalls offers whatever its
-// engine lists, v2/ContentNegotiation.cpp copyCodecsFromChannelManager).
+// Redundancy/FEC "codecs": never the media codec, kept alongside it when both ends support them (native tgcalls offers whatever its engine lists).
 const FEC_CODECS = new Set(['RED', 'ULPFEC', 'FLEXFEC-03']);
 
-// webrtc api/video_codecs/h264_profile_level_id.cc kProfilePatterns: the
-// profile is profile_idc plus a mask over the profile-iop constraint bits
-// (MSB first, 'x' = don't care). Two H.264 formats interoperate when their
-// profiles and packetization modes match; levels may differ (the peer and
-// the browser both set level-asymmetry-allowed).
+// webrtc h264_profile_level_id.cc kProfilePatterns: profile_idc plus a mask over the profile-iop bits ('x' = don't care). Two H.264
+// formats interoperate when profiles and packetization modes match; levels may differ.
 const H264_PROFILE_PATTERNS: [profileIdc: number, iopPattern: string, profile: string][] = [
   [0x42, 'x1xx0000', 'constrained-baseline'],
   [0x4D, '1xxx0000', 'constrained-baseline'],
@@ -542,7 +514,7 @@ const H264_PROFILE_PATTERNS: [profileIdc: number, iopPattern: string, profile: s
 ];
 
 export function getH264Profile(profileLevelId: string | undefined): string | undefined {
-  // No profile-level-id means Constrained Baseline (RFC 6184 / webrtc default).
+  // RFC 6184 defaults an absent `profile-level-id` to Constrained Baseline.
   const id = profileLevelId ?? '42e01f';
   if(!/^[0-9a-f]{6}$/i.test(id)) {
     return undefined;
@@ -559,8 +531,6 @@ export function getH264Profile(profileLevelId: string | undefined): string | und
   return pattern?.[2];
 }
 
-// Codec parameters keyed in lower case, so the browser's capabilities and the
-// peer's JSON compare whatever case either uses.
 function toLowerCaseParameters(parameters: Record<string, string | number> | undefined) {
   const result: Record<string, string> = {};
   Object.entries(parameters || {}).forEach(([key, value]) => {
@@ -573,15 +543,20 @@ function parseFmtpLine(line: string | undefined) {
   return toLowerCaseParameters(parseFmtpParameters(line));
 }
 
-function getPayloadParameters(payloadType: P2PPayloadType) {
+function getPayloadParameters(payloadType: Pick<P2PPayloadType | PayloadType, 'parameters'>) {
   return toLowerCaseParameters(payloadType.parameters as Record<string, string | number>);
+}
+
+function findRtx<T extends P2PPayloadType | PayloadType>(payloadTypes: T[], id: number) {
+  return payloadTypes.find((payloadType) => {
+    return payloadType.name.toUpperCase() === RTX_CODEC && Number(getPayloadParameters(payloadType).apt) === id;
+  });
 }
 
 function getCapabilityName(capability: VideoCodecCapability) {
   return capability.mimeType.split('/')[1]?.toUpperCase();
 }
 
-// The format-defining fmtp parameters per codec (webrtc IsSameCodecSpecific).
 function isSameVideoFormat(name: string, a: Record<string, string>, b: Record<string, string>) {
   const same = (key: string, fallback: string) => (a[key] ?? fallback) === (b[key] ?? fallback);
   switch(name) {
@@ -600,6 +575,62 @@ function isSameVideoFormat(name: string, a: Record<string, string>, b: Record<st
   }
 }
 
+// A browser keeps a section's numbers when it renegotiates and Firefox numbers added sections its own way (VP8 is 96 in one, 120 in
+// another), so one list for every section would make the peer send under numbers the section does not decode. A codec the section
+// lacks is left out, its RTX with it.
+export function toSectionPayloadTypes(payloadTypes: PayloadType[], section: SdpSection): PayloadType[] {
+  const offered = parsePayloadTypes(section);
+  const isSame = (payloadType: PayloadType, offer: P2PPayloadType) => {
+    const name = payloadType.name.toUpperCase();
+    return name === offer.name.toUpperCase() &&
+      payloadType.clockrate === offer.clockrate &&
+      (payloadType.channels || 1) === (offer.channels || 1) &&
+      isSameVideoFormat(name, getPayloadParameters(payloadType), getPayloadParameters(offer));
+  };
+
+  // A codec keeps its number where the section gives it that number; only then do the others take a number of
+  // their format the section has left, so two of one format (H.264 of one profile) never end up on one.
+  const codecs = payloadTypes.filter((payloadType) => payloadType.name.toUpperCase() !== RTX_CODEC);
+  const ids = new Map<number, number>();
+  codecs.forEach((payloadType) => {
+    if(offered.some((item) => item.id === payloadType.id && isSame(payloadType, item))) {
+      ids.set(payloadType.id, payloadType.id);
+    }
+  });
+  codecs.forEach((payloadType) => {
+    if(ids.has(payloadType.id)) {
+      return;
+    }
+
+    const taken = new Set(ids.values());
+    const offer = offered.find((item) => !taken.has(item.id) && isSame(payloadType, item));
+    if(offer) {
+      ids.set(payloadType.id, offer.id);
+    }
+  });
+
+  const mapped = payloadTypes.flatMap((payloadType): PayloadType[] => {
+    if(payloadType.name.toUpperCase() !== RTX_CODEC) {
+      const id = ids.get(payloadType.id);
+      return id === undefined ? [] : [{...payloadType, id}];
+    }
+
+    const apt = ids.get(Number(getPayloadParameters(payloadType).apt));
+    const rtx = apt !== undefined && findRtx(offered, apt);
+    if(!rtx) {
+      return [];
+    }
+
+    const parameters = Object.entries(payloadType.parameters || {}).filter(([key]) => key.toLowerCase() !== 'apt');
+    return [{...payloadType, id: rtx.id, parameters: {...Object.fromEntries(parameters), apt}}];
+  });
+
+  return mapped.some((payloadType) => {
+    const name = payloadType.name.toUpperCase();
+    return name !== RTX_CODEC && !FEC_CODECS.has(name) && !AUXILIARY_AUDIO_CODECS.has(name);
+  }) ? mapped : [];
+}
+
 function isVideoFormatSupported(
   name: string,
   parameters: Record<string, string>,
@@ -611,9 +642,7 @@ function isVideoFormatSupported(
   });
 }
 
-// The pre-2026-10 selection: VP8 (or else the first codec the browser can
-// decode) plus its RTX, nothing else. Still what a peer that offers no other
-// usable codec gets, byte for byte.
+// The pre-2026-10 selection, still what a peer that offers no other usable codec gets, byte for byte.
 function selectLegacyVideoPayloadTypes(payloadTypes: P2PPayloadType[], capabilities: VideoCodecCapabilities) {
   const supportedNames = new Set(capabilities.receive.map(getCapabilityName).filter(Boolean));
   const preferredCodec = payloadTypes.find((payloadType) => {
@@ -627,9 +656,7 @@ function selectLegacyVideoPayloadTypes(payloadTypes: P2PPayloadType[], capabilit
   }
 
   const result = [preferredCodec];
-  const rtxPayload = payloadTypes.find((payloadType) => {
-    return payloadType.name.toUpperCase() === RTX_CODEC && Number(payloadType.parameters?.apt) === preferredCodec.id;
-  });
+  const rtxPayload = findRtx(payloadTypes, preferredCodec.id);
   if(rtxPayload) {
     result.push(rtxPayload);
   }
@@ -638,19 +665,8 @@ function selectLegacyVideoPayloadTypes(payloadTypes: P2PPayloadType[], capabilit
 }
 
 /**
- * The peer's video payload types this browser can both send and receive, for
- * the remote description we build out of its NegotiateChannels.
- *
- * - Every codec the browser can encode AND decode is kept (H.264 matched by
- *   profile and packetization-mode), in the peer's order — except that H.264
- *   goes ahead of VP8 when both are usable: the order is the preference, the
- *   browser sends the first codec of it, and native peers encode and decode
- *   H.264 in hardware (v2/InstanceV2Impl.cpp: H.265, then H.264 first).
- * - Each kept codec keeps its RTX; red/ulpfec/flexfec only when the peer lists
- *   them and the browser supports them both ways.
- * - `allowed`: on an answer, the payload types of our own offer — the peer can
- *   only accept what we offered, anything else would fail setRemoteDescription.
- * - When VP8 is the only usable codec, the result is what it always was.
+ * H.264 goes ahead of VP8 when both are usable (the order is the preference; native peers use hardware H.264). `allowed`: on an
+ * answer, the payload types of our own offer: anything else would fail setRemoteDescription.
  */
 export function filterRemoteVideoPayloadTypes(
   content: P2PMediaContent | undefined,
@@ -677,10 +693,6 @@ export function filterRemoteVideoPayloadTypes(
     return isVideoFormatSupported(name, parameters, capabilities.send) &&
       isVideoFormatSupported(name, parameters, capabilities.receive);
   };
-  const getRtx = (payloadType: P2PPayloadType) => payloadTypes.find((item) => {
-    return item.name.toUpperCase() === RTX_CODEC && Number(item.parameters?.apt) === payloadType.id;
-  });
-
   const codecs = payloadTypes.filter((payloadType) => {
     const name = payloadType.name.toUpperCase();
     return name !== RTX_CODEC && !FEC_CODECS.has(name) && isSupported(payloadType);
@@ -697,11 +709,11 @@ export function filterRemoteVideoPayloadTypes(
     codecs.splice(firstVp8Index, 0, ...h264);
   }
 
-  const canSendRtx = isSupported({id: 0, name: RTX_CODEC, clockrate: 90000});
+  const canSendRtx = isSupported({id: 0, name: RTX_CODEC, clockrate: VIDEO_RTP_CLOCKRATE});
   const result: P2PPayloadType[] = [];
   const pushWithRtx = (payloadType: P2PPayloadType) => {
     result.push(payloadType);
-    const rtx = canSendRtx && getRtx(payloadType);
+    const rtx = canSendRtx && findRtx(payloadTypes, payloadType.id);
     if(rtx) {
       result.push(rtx);
     }
@@ -712,6 +724,40 @@ export function filterRemoteVideoPayloadTypes(
   .forEach(pushWithRtx);
 
   return result;
+}
+
+export type AudioCodecCapability = {mimeType: string, clockRate: number, channels?: number};
+export type AudioCodecCapabilities = {
+  send: AudioCodecCapability[],
+  receive: AudioCodecCapability[]
+};
+
+const AUXILIARY_AUDIO_CODECS = new Set(['TELEPHONE-EVENT', 'CN', 'RED']);
+
+/**
+ * A voice codec is matched by name, clock rate and channel count (opus is opus/48000/2 to the browser): a section without one leaves
+ * the microphone's sender without an encoder, which Chromium does not survive once `applySenderParameters` caps it. Nothing when
+ * no voice codec is among them.
+ */
+export function filterRemoteAudioPayloadTypes(
+  content: P2PMediaContent | undefined,
+  capabilities: AudioCodecCapabilities = getCodecCapabilities('audio')
+): P2PPayloadType[] | undefined {
+  const isSupported = (payloadType: P2PPayloadType, codecs: AudioCodecCapability[]) => {
+    return !codecs.length || codecs.some((codec) => {
+      return codec.mimeType.toUpperCase() === `AUDIO/${payloadType.name.toUpperCase()}` &&
+        codec.clockRate === payloadType.clockrate &&
+        (codec.channels || 1) === (payloadType.channels || 1);
+    });
+  };
+
+  const payloadTypes = content?.payloadTypes?.filter((payloadType) => {
+    return isSupported(payloadType, capabilities.send) && isSupported(payloadType, capabilities.receive);
+  });
+
+  return payloadTypes?.some((payloadType) => !AUXILIARY_AUDIO_CODECS.has(payloadType.name.toUpperCase())) ?
+    payloadTypes :
+    undefined;
 }
 
 function summarizeValidationMLine(section: SdpSection, bundleMids: Set<string>) {
@@ -785,8 +831,6 @@ export function validateRemoteAnswerSdp(log: Logger, offerSdp: string | undefine
     log('remote answer SDP validation passed', data);
   }
 }
-
-// ===== Summaries / debug =====
 
 export function summarizeTrack(track: MediaStreamTrack | undefined) {
   if(!track) {

@@ -6,6 +6,8 @@ import {requestRAF} from '@helpers/solid/requestRAF';
 type AnimateValueOptions = {
   easing?: (progress: number) => number;
   onEnd?: () => void;
+  /** whose frames drive it: the tab's by default; what the app shows in another window (Document PiP) passes that one's */
+  requestFrame?: (callback: () => void) => void;
 };
 
 export {simpleEasing} from '@helpers/easings';
@@ -15,7 +17,7 @@ export function animateValue<T extends number | number[]>(
   end: T,
   duration: number,
   callback: (value: T) => void,
-  {easing = defaultEasing, onEnd = () => {}}: AnimateValueOptions = {}
+  {easing = defaultEasing, onEnd = () => {}, requestFrame = requestRAF}: AnimateValueOptions = {}
 ) {
   let startTime: number;
   let canceled = false;
@@ -37,13 +39,13 @@ export function animateValue<T extends number | number[]>(
     }
 
     if(progress < 1) {
-      requestRAF(animateFrame);
+      requestFrame(animateFrame);
     } else {
       onEnd();
     }
   }
 
-  requestRAF(animateFrame);
+  requestFrame(animateFrame);
 
   return () => {
     canceled = true;

@@ -91,7 +91,7 @@ export async function saveLottiePreviewFromPlayer(doc: MyDocument, player: Lotti
   }
 
   if(isSavingLottiePreview(doc, toneIndex, player.width, player.height)) {
-    return; // guard runs BEFORE the export - no bitmap ships when nothing needs saving
+    return;
   }
 
   try {
@@ -99,7 +99,6 @@ export async function saveLottiePreviewFromPlayer(doc: MyDocument, player: Lotti
     await saveLottiePreview(doc, frame, toneIndex);
     frame.close?.();
   } catch(err) {
-    // degrade to no persisted thumb - same as today's pre-firstFrame state
     console.error('saveLottiePreviewFromPlayer: exportFrame failed', err, player);
   }
 }

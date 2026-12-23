@@ -43,6 +43,7 @@ import setCurrentTime from '@helpers/dom/setCurrentTime';
 import makeError from '@helpers/makeError';
 import {Middleware} from '@helpers/middleware';
 import {hotListen} from '@helpers/hotModule';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 
 const UNMOUNT_PRELOADER = true;
@@ -107,7 +108,7 @@ function createWaveformBars(waveform: Uint8Array, duration: number) {
   let html = '';
   for(let i = 0, barX = 0, sumI = 0; i < wfSize; ++i) {
     const value = waveform[i] || 0;
-    if((sumI + barCount) >= wfSize) { // draw bar
+    if((sumI + barCount) >= wfSize) {
       sumI = sumI + barCount - wfSize;
       if(sumI < (barCount + 1) / 2) {
         if(maxValue < value) maxValue = value;
@@ -140,7 +141,7 @@ function createWaveformBars(waveform: Uint8Array, duration: number) {
     container = document.createElement('div');
     container.classList.add('audio-waveform');
 
-    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg = document.createElementNS(SVG_NS, 'svg');
     svg.classList.add('audio-waveform-bars');
     svg.setAttributeNS(null, 'width', '' + availW);
     svg.setAttributeNS(null, 'height', '' + barHeightMax);
@@ -153,30 +154,22 @@ function createWaveformBars(waveform: Uint8Array, duration: number) {
   return {svg, container, availW};
 }
 
-/**
- * Every class the row puts on itself. Solid owns `class` on the root once the row is rendered, so a
- * `classList.add` there would be undone by the next reactive update — these flags are the way in.
- */
+/** Every class the row puts on itself: Solid owns `class` on the root once rendered, so a `classList.add` there would be undone by the next reactive update */
 type AudioRowState = {
   isVoice: boolean,
   isOut: boolean,
   canTranscribe: boolean,
   isUnread: boolean,
-  /** Its own media is running: an unread voice gives up its filled waveform while it plays. */
   isPlaying: boolean,
   isOutgoing: boolean,
   withThumb: boolean,
   cornerDownload: boolean,
   downloading: boolean,
-  /** Music only: the row swaps its description for the progress line while it plays. */
   showProgress: boolean,
   progressLine: HTMLElement
 };
 
-/**
- * What the two type-specific wrappers get to work with. `element` is filled in the moment the row is
- * rendered — the wrappers only ever reach for it from callbacks, which all run later.
- */
+/** What the type-specific wrappers get to work with; `element` is filled in once the row renders, and the wrappers reach for it only from callbacks */
 type AudioRowContext = {
   options: AudioElementOptions,
   doc: MyDocument,
@@ -186,13 +179,12 @@ type AudioRowContext = {
   element: AudioElement,
   listenerSetter: ListenerSetter,
   readyPromise: CancellablePromise<void>,
-  /** Runs `callback` once the track can play; never, for a row destroyed before that. */
+  // The callback is skipped if the row is destroyed before its track becomes playable.
   whenReady: (callback: () => void) => void,
   addAudioListener: HTMLMediaElement['addEventListener'],
   togglePlay: (e?: Event, paused?: boolean) => void
 };
 
-/** What a wrapper hands back: markup Row evaluates itself, plus the playback wiring. */
 type WrappedAudio = {
   content: () => JSX.Element,
   onLoad: () => () => void
@@ -207,7 +199,6 @@ function AudioRow(props: {
 }) {
   // Built once, up here: JSX written straight into the `element` prop compiles to a getter, and
   // every read of it builds another button — Row would dress one and mount a bare other.
-  // A native button only with the a11y layer: it takes focus on a click and brings the UA button look.
   const toggle = (Modes.a11y ? (
     <button type="button" class="audio-toggle" ref={props.ref} aria-label={I18n.format('Play', true)}>
       <div class="audio-play-icon" ref={props.playIconRef} aria-hidden="true" />
@@ -237,10 +228,8 @@ function AudioRow(props: {
         'audio-show-progress': props.state.showProgress
       }}
     >
-      {/* The play button IS the row's media: same 48x48 slot every other Row puts an avatar in. */}
       <Row.Media size="big" element={toggle} />
-      {/* Row.Title / Row.Subtitle read RowContext, so their JSX has to be evaluated inside Row —
-        hence a factory rather than ready-made nodes. */}
+      {/* Row.Title / Row.Subtitle read RowContext: their JSX has to be evaluated inside Row, hence a factory */}
       {props.content()}
     </Row>
   );
@@ -267,7 +256,6 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
     svgContainer.classList.add('audio-waveform-background');
   }
 
-  // * the waveform follows the tape, not the line: left to right in any language
   const waveformContainer = (
     <div class="audio-waveform-container" dir="ltr">
       {svgContainer && [svgContainer, fakeSvgContainer]}
@@ -276,7 +264,6 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
 
   let transcribeButton: () => JSX.Element;
   if(options.customAudioToTextButton) {
-    // a round video expanded into voice form brings its own button — it transcribes itself
     setState('canTranscribe', true);
     const customButton = options.customAudioToTextButton;
     transcribeButton = () => customButton;
@@ -284,12 +271,12 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
     setState('canTranscribe', true);
     transcribeButton = createAudioTranscription({
       listenerSetter: ctx.listenerSetter,
+      middleware: options.middleware,
+      message,
       getRow: () => ctx.element
     }).button;
   }
 
-  // Same two lines as the music variant: the waveform reads as the row's title and the clock as its
-  // subtitle. The transcribe button hangs off the row itself — it sits outside both.
   const content = () => (
     <>
       <Row.Title class="audio-title">{waveformContainer}</Row.Title>
@@ -308,8 +295,7 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
   const onLoad = () => {
     let audio = ctx.element.audio;
 
-    // * the played part follows the waveform's width - a long message moves it a pixel far less often
-    // * than every frame
+    // the played part follows the waveform's width: a long message moves it far less often than every frame
     let ticker: ReturnType<typeof createMediaProgressTicker>;
     const setAnimation = () => {
       ticker?.stop();
@@ -370,14 +356,14 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
 
       function scrub(e: MouseEvent | TouchEvent) {
         let offsetX: number;
-        if(!('touches' in e)) { // cross-realm-safe mouse check (works in the Document PiP window)
+        if(!('touches' in e)) {
           offsetX = e.offsetX;
-        } else { // touch
+        } else {
           const rect = (e.target as HTMLElement).getBoundingClientRect();
           offsetX = e.targetTouches[0].pageX - rect.left;
         }
 
-        let scrubTime = offsetX / availW /* width */ * audio.duration;
+        let scrubTime = offsetX / availW * audio.duration;
         if(audio.duration && scrubTime >= audio.duration) {
           scrubTime = audio.duration - 0.01;
         }
@@ -412,10 +398,8 @@ async function wrapAudio(ctx: AudioRowContext): Promise<WrappedAudio> {
 
   const titles = getAudioTitles(doc);
 
-  // the performer rides in the title next to the track name, so the description is what is left
   const performer = !isVoice && titles?.performer;
 
-  // the duration sits in front of the description, so the description opens with a separator
   if(!isVoice) {
     const parts: (Node | string)[] = [
       options.withTime ? formatFullSentTime(message.date) : formatBytes(doc.size)
@@ -444,7 +428,6 @@ async function wrapAudio(ctx: AudioRowContext): Promise<WrappedAudio> {
   const content = () => (
     <>
       <Row.Title class="audio-title" titleRight={sentTime} titleRightSecondary>
-        {/* one box for the name and the performer, so the title ellipsises as a whole */}
         <span class="audio-title-text">
           {performer && [<span class="audio-performer text-bold">{wrapEmojiText(performer)}</span>, ' — ']}
           {middleEllipsisEl}
@@ -488,7 +471,6 @@ function constructDownloadPreloader(tryAgainOnFail = true) {
   const preloader = new ProgressivePreloader({cancelable: true, tryAgainOnFail});
   preloader.construct();
 
-  // * the old spinner's circle a little smaller; the ring of dots keeps its own
   if(!tryAgainOnFail && preloader.circle) {
     preloader.circle.setAttributeNS(null, 'r', '23');
     preloader.totalLength = 143.58203125;
@@ -497,9 +479,8 @@ function constructDownloadPreloader(tryAgainOnFail = true) {
   return preloader;
 }
 
-export const findMediaTargets = (anchor: HTMLElement, anchorMid: number/* , useSearch: boolean */) => {
+export const findMediaTargets = (anchor: HTMLElement, anchorMid: number) => {
   let prev: MediaItem[], next: MediaItem[];
-  // if(anchor.classList.contains('search-super-item') || !useSearch) {
   const isBubbles = !anchor.classList.contains('search-super-item');
   const container = findUpClassName(anchor, !isBubbles ? 'tabs-tab' : 'bubbles-inner');
   if(container) {
@@ -528,13 +509,10 @@ export const findMediaTargets = (anchor: HTMLElement, anchorMid: number/* , useS
     prev = mediaItems.slice(0, idx);
     next = mediaItems.slice(idx + 1);
   }
-  // }
 
   if((next.length && next[0].mid < anchorMid) || (prev.length && prev[prev.length - 1].mid > anchorMid)) {
     [prev, next] = [next.reverse(), prev.reverse()];
   }
-
-  // prev = next = undefined;
 
   return [prev, next];
 };
@@ -542,71 +520,45 @@ export const findMediaTargets = (anchor: HTMLElement, anchorMid: number/* , useS
 export type AudioElementOptions = {
   message: Message.message,
   middleware: Middleware,
-  /**
-   * Optional pre-extracted document. When set, it overrides extraction from `message.media`.
-   * Useful when the audio document lives in a sibling field of the message (e.g. poll
-   * `solution_media`).
-   */
+  /** Overrides the extraction from `message.media` (the audio document may live in a sibling field, e.g. poll `solution_media`) */
   doc?: MyDocument,
-  /**
-   * Optional storage-key disambiguator. See `AddMediaArgs.slot`. Required when two rows share the
-   * same `(peerId, mid)` but render different documents (e.g. poll description + explanation).
-   */
+  /** Storage-key disambiguator (`AddMediaArgs.slot`): required when two rows share one `(peerId, mid)` but render different documents */
   mediaSlot?: number,
   withTime?: boolean,
   voiceAsMusic?: boolean,
   searchContext?: MediaSearchContext,
   showSender?: boolean,
   noAutoDownload?: boolean,
-  /**
-   * Keeps the duration out of the subtitle until the row plays. The profile playlist reads as
-   * `Artist — Title` over the file size alone, with the clock only while it runs.
-   */
-  /**
-   * Gives the row the hover a Row normally gets from being clickable. Off inside a bubble, where the
-   * row is a piece of the message rather than something to point at.
-   */
+  /** Keeps the duration out of the subtitle until the row plays */
   clickable?: boolean,
   lazyLoadQueue?: LazyLoadQueue,
   loadPromises?: Promise<any>[],
-  /** Whether the row offers to transcribe itself. Voice messages only. */
   canTranscribe?: boolean,
   uploadingFileName?: string,
   shouldWrapAsVoice?: boolean,
   customAudioToTextButton?: HTMLElement,
   listLoaderFactory?: MediaListLoaderFactory,
-  /** An already-playing media element to bind to instead of adding a new one. */
   globalMedia?: HTMLMediaElement,
   isOut?: boolean,
   fontWeight?: number,
   fontSize?: number,
   sizeType?: string,
   getSize?: () => number,
-  /** The cover of a track not sent yet (an object URL): its document has no thumbnails to load. */
   cover?: string
 };
 
-/**
- * An audio/voice row. It is a plain `div.audio` carrying its own API rather than a custom element:
- * the DOM node IS the handle, which is what every caller (bubbles, selection, round videos) already
- * relies on.
- */
 export interface AudioElement extends HTMLDivElement {
   message: Message.message;
   audio: HTMLMediaElement;
   listLoaderFactory: MediaListLoaderFactory;
 
-  /** Swaps the temporary outgoing message for the sent one and starts the playback wiring. */
   replaceMessage(message: Message.message): void;
   setUnread(unread: boolean): void;
   togglePlay(e?: Event, paused?: boolean): void;
   playWithTimestamp(timestamp: number): void;
 }
 
-/**
- * A row that holds back its playback wiring until its outgoing message is actually sent — the audio
- * row and the round-video bubble (`wrappers/video.ts`) both play by this contract.
- */
+/** A row that holds back its playback wiring until its outgoing message is sent: the audio row and the round-video bubble (`wrappers/video.ts`) play by this contract */
 export interface DeferredMediaElement extends HTMLElement {
   onLoad: (autoload?: boolean) => void;
 }
@@ -696,16 +648,9 @@ export default async function createAudioElement(options: AudioElementOptions): 
   ctx.element = el;
   const setPlayIcon = createPlayPauseIcon(() => playIconContainer);
 
-  /**
-   * The glyph is a function of the media, not of the click: it morphs on every transition of
-   * `paused`, whoever caused it — this button, the topbar plate, another row playing the same
-   * track, the playlist advancing, the OS media keys. Reading the media rather than trusting which
-   * event fired also survives a `play`/`pause` pair that arrives late or out of order when the
-   * button is hit twice quickly. `animate: false` is for the two moments that are a mount rather
-   * than a transition — building the row, and resolving its media — where there is no one to
-   * perform the morph for.
-   */
+  /** The glyph follows the media's `paused`, whoever caused it, not the click. `animate: false` is for mounting the row and resolving its media */
   const syncPlayState = (animate?: boolean) => {
+    // Read the element's current state because queued play and pause events can be stale by the time they arrive.
     const playing = !!el.audio && !el.audio.paused;
     // * the row wears it, not the button: the waveform it dims while playing is no sibling of the
     // * button since the row became a `Row`, and nothing else read the button's own class
@@ -731,8 +676,6 @@ export default async function createAudioElement(options: AudioElementOptions): 
     }
 
     if(ctx.readyPromise) {
-      // whatever waits for the row to be ready never runs now; a row gone before its track loaded is
-      // no error for anyone to hear about
       ctx.readyPromise.catch(noop);
       ctx.readyPromise.reject();
     }
@@ -752,7 +695,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
 
   const onDownloadInit = (shouldPlay: boolean) => {
     if(shouldPlay) {
-      appMediaPlaybackController.willBePlayed(el.audio); // prepare for loading audio
+      appMediaPlaybackController.willBePlayed(el.audio);
 
       if(IS_SAFARI && !el.audio.autoplay) {
         el.audio.autoplay = true;
@@ -762,6 +705,10 @@ export default async function createAudioElement(options: AudioElementOptions): 
 
   onLoad = (autoload: boolean) => {
     onLoad = undefined;
+
+    if(el.audio) {
+      appMediaPlaybackController.holdMedia(el.audio, middleware);
+    }
 
     const audio = el.audio ??= appMediaPlaybackController.addMedia({
       message: el.message,
@@ -781,8 +728,6 @@ export default async function createAudioElement(options: AudioElementOptions): 
 
     const getTimeStr = () => toHHMMSS(audio.currentTime | 0) + (isVoice ? (' / ' + getDurationStr()) : '');
 
-    // the row can be built while its track is already playing — scrolled back into view, or a list
-    // opened mid-playback — so take that state instead of morphing into it
     syncPlayState(false);
 
     if(!audio.paused || (audio.currentTime > 0 && audio.currentTime !== audio.duration)) {
@@ -851,7 +796,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
     const loaderFactoryChanged = el.listLoaderFactory && appMediaPlaybackController.getListLoaderFactory() !== el.listLoaderFactory;
     if(searchContextChanged || loaderFactoryChanged) {
       const thisTarget = el.dataset.toBeSkipped ? el.audio.parentElement : el;
-      const [prev, next] = !hadSearchContext ? [] : findMediaTargets(thisTarget, el.message.mid/* , options.searchContext.useSearch */);
+      const [prev, next] = !hadSearchContext ? [] : findMediaTargets(thisTarget, el.message.mid);
       appMediaPlaybackController.setTargets({peerId: el.message.peerId, mid: el.message.mid}, prev, next, el.listLoaderFactory);
     }
   };
@@ -891,7 +836,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
   if(!isOutgoing) {
     let preloader: ProgressivePreloader;
 
-    const autoDownload = doc.type !== 'audio'/*  || !options.noAutoDownload */;
+    const autoDownload = doc.type !== 'audio';
     onLoad(autoDownload);
 
     const r = load = (shouldPlay: boolean, controlledAutoplay?: boolean) => {
@@ -901,7 +846,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
         return;
       }
 
-      appMediaPlaybackController.resolveWaitingForLoadMedia(el.message.peerId, el.message.mid, el.message.pFlags.is_scheduled, options.mediaSlot);
+      appMediaPlaybackController.resolveWaitingForLoadMedia(el.message.peerId, el.message.mid, el.message.pFlags.is_scheduled, options.mediaSlot, el.audio);
 
       onDownloadInit(shouldPlay);
 
@@ -963,7 +908,6 @@ export default async function createAudioElement(options: AudioElementOptions): 
         }
       }
 
-      // the streaming preloader rides on the toggle, the plain one sits at the end of the row
       if(state.cornerDownload) {
         toggle.append(downloadDiv);
       } else {
@@ -973,7 +917,6 @@ export default async function createAudioElement(options: AudioElementOptions): 
       setState('downloading', true);
 
       ctx.whenReady(() => {
-        // * the progress comes round to the end before it goes; the playing does not wait for it
         if(UNMOUNT_PRELOADER) {
           Promise.resolve(preloader?.whenCaughtUp()).then(() => {
             setState('downloading', false);
@@ -984,7 +927,6 @@ export default async function createAudioElement(options: AudioElementOptions): 
           });
         }
 
-        // release loaded audio
         if(!controlledAutoplay && appMediaPlaybackController.willBePlayedMedia === el.audio) {
           safePlay(el.audio);
           appMediaPlaybackController.willBePlayed(undefined);
@@ -1015,7 +957,6 @@ export default async function createAudioElement(options: AudioElementOptions): 
         downloadDiv.remove();
       }, 200);
     }, () => {
-      // failed or cancelled: the row as it was, as a file's is left
       setState('downloading', false);
       downloadDiv.remove();
     });

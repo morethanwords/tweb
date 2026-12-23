@@ -104,11 +104,9 @@
       bottom: 0;
       border-radius: inherit;
       border: 2px solid #8d969c;
-      //border-color: #000;
     }
 
     &-background {
-      // it is needed for circle scale animation
       inset: -15%;
 
       background-color: var(--primary-color);
@@ -136,7 +134,7 @@
         stroke-dasharray: 0, 24.19;
         stroke-dashoffset: 0;
         transition: stroke-dasharray .1s ease-in-out, visibility 0s .1s;
-        visibility: hidden; // fix blinking on parent's transform
+        visibility: hidden;
 
         @include animation-level(0) {
           transition: none !important;
@@ -152,7 +150,7 @@
 	position: relative;
 	text-align: start;
 	margin: 1.25rem 0;
-	line-height: var(--line-height); // omg it centers the text
+	line-height: var(--line-height);
   cursor: pointer;
 
   &.hidden-widget {
@@ -192,7 +190,6 @@
   .radio-field-main {
     padding-inline-start: 3.5rem;
     position: relative;
-    // color: var(--primary-text-color);
     color: inherit;
 
     &::before, 
@@ -237,11 +234,6 @@
         display: none;
       }
     }
-
-    /* &-subtitle {
-      color: var(--secondary-text-color) !important;
-      font-size: 14px !important;
-    } */
   }
 
   &-lock {
@@ -268,16 +260,6 @@
       inset-inline: auto var(--offset-left);
     }
   }
-
-  /* &-with-subtitle {
-    .radio-field-main {
-      margin-bottom: 1.5rem;
-
-      &-subtitle {
-        margin-bottom: -1.5rem;
-      }
-    }
-  } */
 }
 
 [type="checkbox"],
@@ -312,29 +294,22 @@
     }
   }
 
-  /* &:checked + .checkbox-box {
-    
-  } */
-
   &:disabled + .checkbox-box {
     cursor: default;
     opacity: var(--disabled-opacity);
   }
 }
 
-// The native input lies at opacity: 0 on top of the control that is actually
-// drawn, so the global focus ring is painted on something invisible. Move it
-// onto the visible part — the same thing .radio-field-main does above.
+// The native input lies at opacity: 0 over the control that is drawn, so the global focus ring is painted on something
+// invisible: move it onto the visible part, as .radio-field-main does above.
 :where(.a11y) .checkbox-field-input:focus-visible ~ .checkbox-box,
 :where(.a11y) .checkbox-field-input:focus-visible ~ .checkbox-toggle {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: 3px;
 }
 
-// Inside a row the target is the row, not the control: a clickable row focuses
-// its own container and is ringed as a whole, and a row carrying a toggle has
-// to look the same. The input is a descendant, so the ring is projected up onto
-// the row and taken back off the control.
+// Inside a row the target is the row: it is ringed as a whole, so a row carrying a toggle has to look the same: the ring
+// is projected up onto the row and taken back off the control.
 :where(.a11y) .row:has(.checkbox-field-input:focus-visible) {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
@@ -371,10 +346,6 @@
       use {
         transform: rotate(45deg) translateY(-10px);
         stroke-dashoffset: 35.5;
-        //stroke-dashoffset: -13;
-
-        /* stroke-dashoffset: 24;
-        stroke-dasharray: 12.095, 24.19 !important; */
       }
     }
 

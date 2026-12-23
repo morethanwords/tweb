@@ -47,7 +47,7 @@ function _StoriesList(props: {
   const [stories, actions] = useStories();
   const [viewerPeer, setViewerPeer] = createSignal<PeerStories>();
   const [containerRect, setContainerRect] = createSignal<DOMRect>();
-  const [hasTransition, setHasTransition] = createSignal(true); // to make it smooth when resizing the left sidebar
+  const [hasTransition, setHasTransition] = createSignal(true);
 
   const maxStackedItems = createMemo(() =>
     containerRect()?.width > SMALL_SIDEBAR_WIDTH ? STACKED_LENGTH : 1
@@ -146,10 +146,6 @@ function _StoriesList(props: {
         cssProperties['z-index'] = 100 + foldedLength() + 1 - index;
       }
 
-      // if(myIndex() === 0 && index !== 0) {
-      //   index -= 1;
-      // }
-
       const desiredX = toRect.right + (props.offsetX || 0);
       const indexOffsetX = isOut ? 0 : (_indexes.max - index) * 16;
       let distanceX = desiredX - left + 5 - indexOffsetX;
@@ -164,7 +160,6 @@ function _StoriesList(props: {
       }
 
       const translateX = distanceX * value;
-      // * the distance is measured towards the inline end, the extra offset with it: both turn in RTL
       const translate = `translateX(calc((var(--stories-additional-offset, 0px) * ${value} + ${translateX}px) * var(--reflect)))`;
       const scaleValue = 1 - (value * (1 - _scale));
       const scale = `scale(${scaleValue})`;
@@ -234,6 +229,9 @@ function _StoriesList(props: {
   };
 
   const MOVE_Y = -69, CONTAINER_PADDING = 6, CONTAINER_HEIGHT = 92;
+  // The search field can shift inside a fixed-height header, so the fold target moves even when the header size
+  // doesn't.
+  let foldShift = 0;
   let scrolling = false;
   // * given to the boxes that move with it alone (_leftSidebar.scss): set on the list's container, it
   // * restyled the whole chat list in every frame of the fold
@@ -254,7 +252,7 @@ function _StoriesList(props: {
       });
     }
 
-    const translateY = value * MOVE_Y;
+    const translateY = value * (MOVE_Y + foldShift);
     const translate = `translateY(${translateY}px)`;
     if(!scrolledRule) {
       const className = scrolledClassName = 'stories-scrolled-' + Math.random().toString(36).slice(2);
@@ -265,14 +263,11 @@ function _StoriesList(props: {
     scrolledRule.set('--stories-scrolled', (value * CONTAINER_HEIGHT) + 'px');
 
     return {
-      // 'height': `${containerHeight - (containerHeight * value)}px`,
       'transform': translate,
       '--progress': value
-      // '--scale': 1 - (value * (1 - 0.625))
     };
   };
 
-  // * fold when stories disappear
   createEffect(
     on(
       () => peers().length,
@@ -287,7 +282,6 @@ function _StoriesList(props: {
 
   const getMenuScrollable = () => container.firstElementChild as HTMLElement;
 
-  // * lock horizontal scroll when folded
   createEffect(() => {
     if(folded() || isTransition()) {
       const onWheel = cancelEvent;
@@ -308,6 +302,10 @@ function _StoriesList(props: {
     toRect = props.foldInto.getBoundingClientRect();
     fromRect = props.foldInto.parentElement.getBoundingClientRect();
     setContainerRect(props.foldInto.parentElement.parentElement.getBoundingClientRect());
+
+    const header = props.foldInto.closest<HTMLElement>('.sidebar-header');
+    const style = header && getComputedStyle(header);
+    foldShift = style ? ((parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0)) / 2 : 0;
   };
   subscribeOn(mediaSizes)('resize', onResize);
   onResize();
@@ -419,7 +417,6 @@ function _StoriesList(props: {
       }, ...createStoriesNotifyMuteButtons(() => peer.peerId, () => !isSelf), {
         icon: 'eyecross',
         text: 'Stories.StealthMode.View',
-        // * another user's stories only, as iOS and Android have it
         verify: () => !isSelf && peer.peerId.isUser(),
         onClick: () => {
           const {peerId} = peer;
@@ -478,7 +475,6 @@ function _StoriesList(props: {
 
 export default function StoriesList(props: Parameters<typeof StoriesProvider>[0] & Parameters<typeof _StoriesList>[0]) {
   const [, rest] = splitProps(props, ['foldInto', 'getScrollable', 'listenWheelOn', 'setScrolledOn', 'offsetX', 'resizeCallback']);
-  // return <_StoriesList />;
   return (
     <StoriesProvider {...rest}>
       <_StoriesList {...props} />

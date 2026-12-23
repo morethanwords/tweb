@@ -33,13 +33,10 @@ describe('attachClickEventRef', () => {
       attachClickEventRef(onControlClick)(control);
     });
 
-    // the ancestor binds with attachClickEvent too, so both sit on the same
-    // event name — the control's cancelEvent is what keeps the ancestor out
     simulateClickEvent(control);
     expect(onControlClick).toHaveBeenCalledTimes(1);
     expect(onAncestorClick).not.toHaveBeenCalled();
 
-    // an unbound sibling still reaches the ancestor
     simulateClickEvent(plain);
     expect(onAncestorClick).toHaveBeenCalledTimes(1);
   });
@@ -67,7 +64,6 @@ describe('attachClickEventRef', () => {
   it('handles pointer mousedown once and preserves keyboard clicks where touch is supported', async() => {
     vi.resetModules();
     vi.doMock('@environment/touchSupport', () => ({default: true}));
-    // the keyboard click (detail 0) belongs to the a11y layer, off unless ?a11y=1
     const {default: Modes} = await import('@config/modes');
     Modes.a11y = true;
 

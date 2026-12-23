@@ -1,7 +1,5 @@
 import I18n, {LangPackKey} from '@lib/langPack';
 
-// Only icons with an unambiguous action get a default. Context-specific actions
-// (a gift, a participant, a filter, etc.) are named by their caller.
 const labels: Partial<Record<Icon, LangPackKey>> = {
   close: 'Close',
   cross: 'Close',

@@ -5,7 +5,6 @@ export interface AnimatedSuperOptions {
   duration?: number;
 }
 
-/** what a row is known by - a number, or the very character it shows (`AnimatedCounter.setText`) */
 export type AnimatedSuperIndex = number | string;
 
 /**
@@ -14,7 +13,6 @@ export type AnimatedSuperIndex = number | string;
  * reaction's effect starting) would have it cut them short. Returns what cancels it
  */
 export function afterTransition(element: HTMLElement, duration: number, callback: () => void) {
-  // * the window the element is in, which is a Document Picture-in-Picture one while the app is there
   const view = element.ownerDocument.defaultView ?? window;
   let timeout: number, isOver = false;
   const over = () => {
@@ -31,7 +29,6 @@ export function afterTransition(element: HTMLElement, duration: number, callback
   const stopFollowing = onAppWindowChange(done);
   const frame = view.requestAnimationFrame(() => timeout = view.setTimeout(done, duration));
   return () => {
-    // * nothing of a window that may be gone once it is over
     if(isOver) return;
     over();
     view.cancelAnimationFrame(frame);
@@ -44,7 +41,6 @@ export class AnimatedSuper {
   static DEFAULT_DURATION = 200;
   container: HTMLDivElement;
   rows: {[index: string]: {element: HTMLElement, middleware: MiddlewareHelper, timeout?: number, new?: true}} = {};
-  /** cancels the clearing of the rows the last change left behind */
   cancelClear: () => void;
 
   duration: AnimatedSuperOptions['duration'];
@@ -64,7 +60,6 @@ export class AnimatedSuper {
     return row;
   }
 
-  /** Shows the row of `index` at once, with no transition, and drops every other */
   public setRow(index: AnimatedSuperIndex) {
     this.cancelClear?.();
     this.destroy();
@@ -101,7 +96,7 @@ export class AnimatedSuper {
   }
 
   public animate(index: AnimatedSuperIndex, previousIndex: AnimatedSuperIndex, fromTop = +index > +previousIndex, ignorePrevious = false) {
-    if(index === previousIndex) { // * handle if set index 0 and previousIndex 0
+    if(index === previousIndex) {
       return this.setNewRow(index);
     }
 
@@ -110,18 +105,13 @@ export class AnimatedSuper {
     }
 
     if(this.prepare(index, previousIndex, fromTop)) {
-      void this.rows[index].element.offsetLeft; // reflow
+      void this.rows[index].element.offsetLeft;
     }
 
     this.flip(index, previousIndex);
   }
 
-  /**
-   * Readies the change from `previousIndex` to `index` that `flip` makes: each row on its side,
-   * the coming one in place but still hidden. Returns whether that one is new - and so has to be
-   * styled where it comes from before the flip, which `animate` reflows for, and which a caller
-   * readying many changes at once can wait a frame for
-   */
+  /** Readies the change from `previousIndex` to `index` that `flip` makes; returns whether the coming row is new, and so has to be styled where it comes from before the flip */
   public prepare(index: AnimatedSuperIndex, previousIndex: AnimatedSuperIndex, fromTop: boolean) {
     // * the rows a flip leaves behind must not be cleared while this one waits for its own
     this.cancelClear?.();

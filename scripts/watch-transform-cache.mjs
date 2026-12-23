@@ -1,15 +1,8 @@
 import {version} from 'vite';
 
 /**
- * `vite build --watch` runs every transform again on every rebuild: rolldown's watcher keeps no
- * module graph between builds (`experimental.incrementalBuild` changes nothing there), so a one-line
- * edit pays for Babel over all ~2700 modules and for Sass over every stylesheet — most of a 15-20 s
- * rebuild.
- *
- * This keeps the results of the transforms that depend on nothing but a module's source and the
- * files it pulls in: the same source gives back the last result, and a module goes through the
- * plugin again when its source changes or when one of those files does (a Sass partial). A one-off
- * build is left alone.
+ * `vite build --watch` runs every transform again on every rebuild (rolldown's watcher keeps no module graph). This keeps
+ * the results of the transforms that depend on nothing but a module's source and the files it pulls in.
  */
 
 // The CSS caching leans on how Vite's own CSS plugins keep state between builds, and was checked
@@ -48,7 +41,6 @@ export default function watchTransformCache() {
         return entries;
       };
 
-      // Babel with babel-preset-solid
       cache('solid');
 
       if(!CSS_CACHE_CHECKED.test(version)) {
@@ -65,7 +57,6 @@ export default function watchTransformCache() {
       cache('vite:css', (id, entry) => cssPost?.get(id)?.code === outputOf(entry.result));
     },
     watchChange(file) {
-      // a changed source is caught by comparing it; a changed file it pulled in is not
       for(const cache of caches) {
         for(const [id, entry] of cache) {
           if(entry.deps.has(file)) {
@@ -83,7 +74,7 @@ function cacheTransform(hook, cache, canReuse = () => true) {
   async function transform(code, id, ...args) {
     const entry = cache.get(id);
     if(entry?.code === code && canReuse(id, entry)) {
-      // what a build watches is collected anew each time
+      // Vite rebuilds its watch list each build, so cached transforms must re-register their dependencies.
       entry.deps.forEach((dep) => this.addWatchFile(dep));
       return entry.result;
     }
@@ -106,7 +97,6 @@ function cacheTransform(hook, cache, canReuse = () => true) {
 
     const result = await handler.call(context, code, id, ...args);
     const output = outputOf(result);
-    // an inline <style> of index.html is handed over through state of its own
     if(!HTML_PROXY.test(id) && !(output && BUILD_SCOPED_REFERENCE.test(output))) {
       cache.set(id, {code, result, deps});
     } else {

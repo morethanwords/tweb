@@ -1,4 +1,3 @@
-// * whether saves stream to the disk through the service worker: off unless a test turns it on
 const proxy = vi.hoisted(() => ({serviceMessagePort: undefined as object}));
 vi.mock('@lib/apiManagerProxy', () => ({
   default: {
@@ -16,10 +15,6 @@ import {AppDownloadManager} from '@lib/appDownloadManager';
 import rootScope from '@lib/rootScope';
 import getDownloadMediaDetails from '@appManagers/utils/download/getDownloadMediaDetails';
 
-// * A file shown in several places (another message, shared media, another tab) shows a save of it started in one of
-// * them everywhere: the other rows only join it. One that asks when the save is over already must not download the
-// * file again, unasked (a stray event did, and the new download's own event set the next one off)
-
 const doc = {
   _: 'document',
   id: '7',
@@ -34,7 +29,7 @@ const doc = {
 
 describe('ApiFileManager.downloadMedia onlyAttach', () => {
   function makeManager() {
-    const manager = Object.create(ApiFileManager.prototype) as ApiFileManager;
+    const manager = new ApiFileManager();
     const dispatchEvent = vi.fn();
     (manager as any).downloadPromises = {};
     (manager as any).appDocsManager = {getDoc: () => doc};
@@ -75,9 +70,7 @@ describe('ApiFileManager.downloadMedia onlyAttach', () => {
   });
 });
 
-// * In the tab the join must never take a request that does start the file down with it when it finds nothing
 describe('AppDownloadManager.attachToDownloadToDisc', () => {
-  // * no service worker here: a save is a plain download of the file
   const {fileName} = getDownloadMediaDetails({media: doc});
 
   function makeManager(downloadMedia: (options: any) => Promise<Blob>) {
@@ -163,7 +156,6 @@ describe('AppDownloadManager.attachToDownloadToDisc', () => {
       expect(managers.apiFileManager.downloadMedia.mock.calls[0][0]).toMatchObject({downloadId: '1', onlyAttach: true});
     });
 
-    // * another tab's save that fell back to a plain download, a file opened rather than saved
     it('joins a plain download of the file when no save streams it, and follows that one', async() => {
       const plain = deferredPromise<Blob>();
       const blob = new Blob(['x']);
@@ -209,7 +201,7 @@ describe('AppDownloadManager.attachToDownloadToDisc', () => {
 
     const joining = manager.attachToDownloadToDisc(doc);
     joining.cancel();
-    expect(() => progress(1)).not.toThrow(); // * over, while its listener goes a moment later
+    expect(() => progress(1)).not.toThrow();
     await expect(joining).rejects.toMatchObject({type: 'DOWNLOAD_CANCELED'});
     expect(managers.apiFileManager.cancelDownload).toHaveBeenCalledWith(fileName);
   });

@@ -22,19 +22,15 @@ export type AlbumThumbItem = {
 };
 
 type Sizes = {
-  // * the height of every thumb, the width of one that is not current, and the most the current one can take
   height: number,
   width: number,
   maxWidth: number,
-  // * between two thumbs, and on either side of the current one
   gap: number,
   gapCurrent: number,
   // * the strip's own height, padding included: the viewer keeps that much free under the media
   box: number
 };
 
-// * tdesktop's GroupThumbs (80px thumbs, 56 wide, up to 160 for the current one, 6px apart and 15px around
-// * the current one), brought to the web viewer's scale; handhelds get iOS's denser strip
 const DESKTOP: Sizes = {height: 48, width: 34, maxWidth: 96, gap: 4, gapCurrent: 10, box: 72};
 const MOBILE: Sizes = {height: 36, width: 24, maxWidth: 72, gap: 2, gapCurrent: 8, box: 52};
 
@@ -47,10 +43,6 @@ function getMediaAspect(media: MyPhoto | MyDocument, size: PhotoSize) {
   return w && h ? w / h : 1;
 }
 
-/**
- * The album's thumbnails under the media: the current one wide, centered, the others narrow slices of
- * theirs; a click on one opens it. Switching slides the row and widens the new current thumb at once.
- */
 export default function AlbumThumbs(props: {
   items: Accessor<AlbumThumbItem[]>,
   current: Accessor<number>,
@@ -69,7 +61,6 @@ export default function AlbumThumbs(props: {
       const size = choosePhotoSize(item.media, maxWidth, height);
       return {
         size,
-        // * how wide the thumb is when it is current: its own shape, kept within the bounds
         fullWidth: Math.round(height * getMediaAspect(item.media, size))
       };
     });
@@ -96,7 +87,6 @@ export default function AlbumThumbs(props: {
     return {widths, lefts};
   });
 
-  // * like tdesktop, only the thumbs that fit on the screen: an Instant View page can carry dozens
   const visible = createMemo(() => {
     const {width, maxWidth, gap, gapCurrent} = sizes();
     const perSide = Math.max(1, Math.ceil((windowSize.width / 2 - maxWidth / 2 - gapCurrent) / (width + gap)));
@@ -105,7 +95,7 @@ export default function AlbumThumbs(props: {
   });
   const indexes = createMemo(() => new Map(props.items().map((item, index) => [item, index])));
 
-  // * one native listener: a click on an image that reaches the viewer closes it
+  // Use a native listener so this can stop the click before the viewer's native handler closes on an image.
   const onClick = (e: MouseEvent) => {
     e.stopPropagation();
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-index]');
@@ -146,7 +136,6 @@ export default function AlbumThumbs(props: {
                   class={classNames(styles.thumb, isCurrent() && styles.isCurrent)}
                   style={{
                     'width': `${layout().widths[index()]}px`,
-                    // * the offset runs from the inline start: later thumbs lie to the left in a right-to-left layout
                     'transform': `translateX(calc(${layout().lefts[index()]}px * var(--reflect)))`
                   }}
                   data-index={index()}

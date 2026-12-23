@@ -77,7 +77,6 @@ const CreateBotPopup = (props: CreateBotPopupProps) => {
     return undefined;
   }
 
-  // Constantly check username availability when it changes
   createComputed(on(usernameValue, (value) => {
     const managers = bindManagersToSession(rootScope.managers);
     const localResult = validateUsernameLocally(value);
@@ -120,7 +119,6 @@ const CreateBotPopup = (props: CreateBotPopupProps) => {
   });
 
   function handleUsernameChange(value: string) {
-    // Sanitize: lowercase, strip non-allowed chars, prevent typing the suffix manually
     let cleaned = value.replace(/[^a-zA-Z0-9_]/g, '');
     if(cleaned.length > MAX_USERNAME_LENGTH) {
       cleaned = cleaned.slice(0, MAX_USERNAME_LENGTH);

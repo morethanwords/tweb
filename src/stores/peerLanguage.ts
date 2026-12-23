@@ -1,4 +1,4 @@
-import {createMemo, batch, untrack, createRoot, createEffect, on, Accessor} from 'solid-js';
+import {createMemo, batch, untrack, createRoot, createEffect, createSignal, on, Accessor} from 'solid-js';
 import {createStore, SetStoreFunction} from 'solid-js/store';
 import {Message} from '@layer';
 import I18n from '@lib/langPack';
@@ -8,8 +8,8 @@ import rootScope from '@lib/rootScope';
 import detectLanguage from '@lib/tinyld/detect';
 import {useAppSettings} from '@stores/appSettings';
 import getDoNotTranslateLanguages from '@helpers/getDoNotTranslateLanguages';
+import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 
-// https://core.telegram.org/api/translation
 export const MIN_TOTAL_PROCESSED_MESSAGES = 8;
 export const MIN_FOREIGN_PERCENTAGE = 0.65;
 
@@ -41,6 +41,7 @@ export type MessageTranslationTextSource = {
 
 let state: T, setState: SetStoreFunction<T>, myLanguages: Accessor<Set<TranslatableLanguageISO>>;
 const processingMessages = new Map<string, ProcessingMessage>();
+const [resets, setResets] = createSignal(0);
 let _createStore = () => {
   _createStore = undefined;
   [state, setState] = createStore({});
@@ -48,7 +49,6 @@ let _createStore = () => {
   createRoot(() => {
     const [appSettings] = useAppSettings();
     myLanguages = createMemo(() => {
-      // * the interface's language is what a translation goes into: never foreign
       const myLanguages = new Set(
         getDoNotTranslateLanguages(appSettings.translations.doNotTranslate).concat(I18n.langCodeNormalized())
       );
@@ -95,7 +95,7 @@ let _createStore = () => {
     onMessageEdit(peerId, mid, message);
   });
 
-  const onMessagesDelete = (peerId: PeerId, msgs: Set<number>) => {
+  const onMessagesDelete = (peerId: PeerId, msgs: Iterable<number>) => {
     for(const mid of msgs) {
       const key = getMessageKey(peerId, mid);
       if(isMessageTracked(peerId, mid, key)) {
@@ -109,11 +109,16 @@ let _createStore = () => {
   rootScope.addEventListener('ephemeral_history_delete', ({peerId, msgs}) => {
     onMessagesDelete(peerId, msgs);
   });
+  rootScope.addEventListener('news_posts_deleted', ({peerId, mids}) => {
+    onMessagesDelete(peerId, mids);
+  });
+  rootScope.addEventListener('news_posts_reread', ({peerId, gone}) => {
+    onMessagesDelete(peerId, gone);
+  });
   rootScope.addEventListener('peer_history_flush', ({peerId}) => {
     resetPeerLanguage(peerId);
   });
   rootScope.addEventListener('state_cleared', resetPeerLanguages);
-  // * a peer's messages are another set of messages for another account
   rootScope.addEventListener('account_switched', resetPeerLanguages);
 };
 
@@ -143,14 +148,25 @@ export function resetPeerLanguage(peerId: PeerId) {
       processingMessages.delete(key);
     }
   }
-  setState(peerId, undefined);
+  batch(() => {
+    setState(peerId, undefined);
+    setResets((count) => count + 1);
+  });
 }
 
 function resetPeerLanguages() {
   processingMessages.clear();
-  for(const peerId of untrack(() => Object.keys(state))) {
-    setState(+peerId as PeerId, undefined);
-  }
+  batch(() => {
+    for(const peerId of untrack(() => Object.keys(state))) {
+      setState(+peerId as PeerId, undefined);
+    }
+    setResets((count) => count + 1);
+  });
+}
+
+/** Consumers that keep messages across a store reset must resubmit them for detection. */
+export function getPeerLanguageResets() {
+  return resets();
 }
 
 function getMessageKey(peerId: PeerId, mid: number) {
@@ -190,7 +206,7 @@ function getCurrentMessage(peerId: PeerId, mid: number) {
   return message?._ === 'message' ? message as Message.message : undefined;
 }
 
-function isMessageTracked(peerId: PeerId, mid: number, key = getMessageKey(peerId, mid)) {
+export function isMessageTracked(peerId: PeerId, mid: number, key = getMessageKey(peerId, mid)) {
   return !!untrack(() => state[peerId]?.messages[mid]) || processingMessages.has(key);
 }
 
@@ -276,6 +292,8 @@ export function processMessageForTranslation(
   const textSource = source && !('_' in source) ? source : undefined;
   const message = messageSource || getCurrentMessage(peerId, mid);
   if(!message || message.pFlags.currentlyTyping) return Promise.resolve();
+  // Use other participants' messages to infer chat language. Channel posts count for the channel regardless of who wrote them.
+  if(isOwnMessage(message, rootScope.myId) && !message.pFlags.post) return Promise.resolve();
 
   const text = textSource?.sourceText ?? getMessageSourceText(message);
   const token = textSource?.sourceToken || getMessageTranslationSourceToken(message, text);
@@ -295,7 +313,7 @@ export function processMessageForTranslation(
   .then((language) => {
     if(processingMessages.get(key) !== processing) return;
 
-    const currentMessage = getCurrentMessage(peerId, mid);
+    const currentMessage = getCurrentMessage(peerId, mid) ?? messageSource;
     if(!currentMessage || getMessageTranslationSourceToken(currentMessage) !== token) return;
     addMessageLanguage(peerId, mid, token, language);
   })
@@ -306,6 +324,11 @@ export function processMessageForTranslation(
   });
   processingMessages.set(key, processing);
   return processing.promise;
+}
+
+export function getMessageLanguage(peerId: PeerId, mid: number): TranslatableLanguageISO | undefined {
+  _createStore?.();
+  return state[peerId]?.messages[mid]?.language;
 }
 
 export default function usePeerLanguage(peerId: () => PeerId, onlyIfForeign?: boolean) {

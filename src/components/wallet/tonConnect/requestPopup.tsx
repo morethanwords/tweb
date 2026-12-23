@@ -31,13 +31,9 @@ type SignDataRequest = Extract<TonConnectAppRequest, {kind: 'signData'}>;
 export type TonConnectRequestPopupOptions = {
   info?: TonConnectManifestInfo,
   request: TransferRequest | SignDataRequest,
-  /** the wallet's own address: it tells what leaves it from what comes back */
   walletAddress: string,
-  /** sendTransaction: the engine's emulation of exactly what would be signed */
   preview?: Promise<SendPreview>,
-  /** unix ms: the request is gone then, and the sheet with it */
   closesAt?: number,
-  /** settle once the answer went; a rejection keeps the sheet */
   onConfirm: () => Promise<void>,
   onDecline: () => Promise<void>,
   onExpired?: () => void,
@@ -48,10 +44,8 @@ export type TonConnectPreviewKind = 'transfer' | 'callContract' | 'deployContrac
 
 export type TonConnectPreviewItem = {
   kind: TonConnectPreviewKind,
-  /** of the wallet: what leaves it, what comes back; nothing when it is neither */
   direction?: 'incoming' | 'outgoing',
   address?: string,
-  /** nanograms */
   amount?: string,
   comment?: string,
   succeeded: boolean
@@ -65,10 +59,6 @@ const KIND_TITLES: {[kind in TonConnectPreviewKind]: LangPackKey} = {
   unknown: 'Wallet.Request.UnknownOperation'
 };
 
-/**
- * What the transfer would do, as iOS lists it (WalletTransferPresentation.previewItems): the emulated trace's
- * actions, each with its direction for this wallet — or, before the emulation answered, the messages themselves.
- */
 export function getTonConnectPreviewItems(request: TransferRequest, walletAddress: string, preview?: SendPreview): TonConnectPreviewItem[] {
   const actions = preview?.emulation.actions;
   if(!actions?.length) {
@@ -110,17 +100,11 @@ export function getTonConnectPreviewItems(request: TransferRequest, walletAddres
   });
 }
 
-/** an address short, as the dApp wrote it; a raw one of the emulation in the form a contract is written (bounceable) */
 function friendlyShort(address: string) {
   if(!address) return '';
   return shortAddress((address.includes(':') ? toFriendlyTonAddress(address, true) : undefined) || address);
 }
 
-/**
- * A connected app's request (iOS WalletTransferScreen): a transfer with what it sends, to whom, the emulated
- * preview and the fee — Confirm only once the emulation succeeded in full; or data to sign, text in full (Sign once it
- * was read to the end) or blind bytes with the warning. Closing leaves the request for another device.
- */
 export default function showTonConnectRequestPopup(options: TonConnectRequestPopupOptions) {
   const [show, setShow] = createSignal(false);
   let close: () => void;
@@ -165,7 +149,6 @@ export default function showTonConnectRequestPopup(options: TonConnectRequestPop
     const traceOk = () => !!preview() && preview().emulation.traceSucceeded && !preview().emulation.isIncomplete;
     const canConfirm = () => request.kind === 'signData' ? readToEnd() : traceOk();
 
-    // * the app's name in a sentence reads in its own direction, apart from the words around it
     const nameText = () => <span dir="auto">{name}</span> as HTMLElement;
     const title = () => request.kind === 'signData' ?
       (name ? i18n('WalletAppRequestsSignature', [nameText()]) : i18n('WalletSignData')) :
@@ -176,6 +159,8 @@ export default function showTonConnectRequestPopup(options: TonConnectRequestPop
         class={styles.popup}
         show={show()}
         closable
+        // * it comes when the app asks, over whatever the person is pressing then: Sign or Confirm takes no press of it
+        holdPresses
         onClose={() => options.onClose?.()}
       >
         <PopupElement.Header>
@@ -209,6 +194,7 @@ export default function showTonConnectRequestPopup(options: TonConnectRequestPop
           <PopupElement.FooterButton
             color="secondary"
             langKey="WalletDecline"
+            cancel
             disabled={answering()}
             callback={() => answer(options.onDecline)}
           />
@@ -237,7 +223,6 @@ function TransferContent(props: {
   currency: string
 }) {
   const total = sumTonConnectAmounts(props.request.messages);
-  // * every digit of what goes: a request is confirmed as it is, never rounded
   const [whole, fraction] = formatGrams(total).split('.');
   // * its width in ems of the whole part, by the app's Roboto (a digit .57, a separator .25; the fraction is set at .75
   // * of the size, the gap and GRAM take 1.9): the stylesheet fits the amount to the sheet's width by it
@@ -245,7 +230,6 @@ function TransferContent(props: {
   const amountEms = ems(whole) + (fraction ? ems('.' + fraction) * .75 : 0) + 1.9;
   const recipients = [...new Set(props.request.messages.map((message) => toRawTonAddress(message.address)))];
   const first = friendlyShort(props.request.messages[0].address);
-  // * an address in a sentence reads left to right
   const firstText = () => <span dir="ltr">{first}</span> as HTMLElement;
   const items = () => getTonConnectPreviewItems(props.request, props.walletAddress, props.preview);
   const fee = () => props.preview?.emulation.walletFeesNanograms;
@@ -312,7 +296,6 @@ function TransferContent(props: {
 
 function SignDataContent(props: {request: SignDataRequest, onReadToEnd: () => void}) {
   let data: HTMLDivElement;
-  // * Sign once the whole text was on screen (iOS): a block that fits is read at once
   const checkEnd = () => {
     if(data.scrollTop + data.clientHeight >= data.scrollHeight - 2) {
       props.onReadToEnd();

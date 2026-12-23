@@ -7,9 +7,8 @@
 
   font-size: 0.5rem;
 
-  // * out of sight (sparkles.ts) they are not there at all: a paused animation is not restyled in
-  // * every frame, but it keeps its compositor layer, and the 200 layers of a channel's paid
-  // * reactions made every frame's layerization the longer. Back in sight, they start where they did
+  // out of sight (sparkles.ts) they are not there at all: a paused animation is not restyled but keeps its compositor layer,
+  // and the 200 layers of a channel's paid reactions lengthened every frame's layerization
   &.is-paused .sparkles-sparkle {
     display: none;
   }
@@ -22,7 +21,6 @@
   width: 1em;
   height: 1em;
 
-  // * decoration: it goes with the full animation level, as shimmers do
   @include animation-level(2) {
     animation: sparkle var(--sparkles-duration) infinite;
   }
@@ -42,6 +40,6 @@
   }
   100% {
     opacity: var(--sparkle-min-opacity);
-    transform: translate(var(--sparkle-tx), var(--sparkle-ty)) scale(var(--sparkle-scale)) /* rotate(var(--sparkle-rotate)) translate(calc(0.05 * var(--sparkle-tx)), calc(0.05 * var(--sparkle-ty))) */;
+    transform: translate(var(--sparkle-tx), var(--sparkle-ty)) scale(var(--sparkle-scale));
   }
 }

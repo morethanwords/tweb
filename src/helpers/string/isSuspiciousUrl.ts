@@ -2,15 +2,12 @@ import convertPunycode from '@vendor/convertPunycode';
 import {normalizeUrlProtocol} from '@lib/richTextProcessor/matchUrlProtocol';
 import LETTER_REG_EXP from '@helpers/string/letterRegExp';
 
-// * inspired by https://github.com/Ajaxy/telegram-tt/blob/6b52024107b7b534fc25dfaddd91868f653d0092/src/util/browser/url.ts#L43
 // * the plain latin/non-latin split it (and Telegram for iOS) uses misses a mix of two non-latin
 // * scripts — `пօчта.рф` is cyrillic with an armenian `օ` — and cries wolf on `例え.jp`,
 // * so the scripts are resolved per label instead, following UTS #39.
 // * this is a script-level heuristic, not a confusables table: same-script look-alikes
 // * (`rnicrosoft.com`, `paypa1.com`) need a skeleton match the browser already does for us.
 
-// scripts a domain label may legitimately be written in (UTS #39 "recommended scripts").
-// a letter from anything else — Cherokee, Osage, Vai … — is a spoofing tool, not a real domain
 const RECOMMENDED_SCRIPTS = [
   'Latin', 'Cyrillic', 'Greek', 'Armenian', 'Hebrew', 'Arabic', 'Thaana',
   'Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala',
@@ -21,17 +18,15 @@ const RECOMMENDED_SCRIPTS = [
 type Script = typeof RECOMMENDED_SCRIPTS[number];
 
 const SCRIPT_REG_EXPS = RECOMMENDED_SCRIPTS.map((script) => [script, new RegExp(`\\p{Script=${script}}`, 'u')] as const);
-// digits, hyphens, and script-neutral letters such as the japanese `ー` belong to no script in particular
 const SCRIPTLESS_REG_EXP = /[\p{Script=Common}\p{Script=Inherited}]/u;
 
-// scripts that legitimately co-occur inside a single label (UTS #39 "highly restrictive")
+// These script combinations come from the UTS #39 Highly Restrictive profile for a single label.
 const ALLOWED_SCRIPT_SETS: Script[][] = [
   ['Han', 'Hiragana', 'Katakana'],
   ['Han', 'Hangul'],
   ['Han', 'Bopomofo']
 ];
 
-// scripts full of latin look-alikes: `аррӏе.com` is single-script cyrillic and still a spoof
 const LATIN_CONFUSABLE_SCRIPTS: Script[] = ['Cyrillic', 'Greek', 'Armenian'];
 
 const scriptsCache: Map<string, Script> = new Map();
@@ -49,7 +44,6 @@ function getScript(char: string) {
   return script;
 }
 
-// returns the scripts the label is written in, or undefined if it uses a script no registry allows
 function getLabelScripts(label: string) {
   const scripts: Set<Script> = new Set();
   for(const char of label) {
@@ -75,7 +69,7 @@ export default function isSuspiciousUrl(url: string): boolean {
   try {
     parsed = new URL(url);
   } catch(e) {
-    return true; // invalid url — treat it as suspicious
+    return true;
   }
 
   // `https://почта.рф@evil.com` opens evil.com; the part that reads like a host is just a login
@@ -87,7 +81,7 @@ export default function isSuspiciousUrl(url: string): boolean {
   try {
     hostname = convertPunycode(parsed.hostname);
   } catch(e) {
-    return true; // malformed punycode
+    return true;
   }
 
   const labels = hostname.toLowerCase().split('.');

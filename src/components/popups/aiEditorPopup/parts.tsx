@@ -69,7 +69,6 @@ export const Tabs = <T, >(props: TabsProps<T>) => {
   );
 };
 
-// * the footer's first button: the result shown goes to the clipboard as it would go into the field, formatting and all
 export const CopyResultButton = () => {
   const {toastNew, I18n} = useHotReloadGuard();
   const {resultTextSignal: [resultText]} = useAiEditorPopupContext();
@@ -118,7 +117,6 @@ const getCachedComposedMessage = (args: ComposeMessageWithAiArgs): ComposeMessag
 
 const setCachedComposedMessage = (key: string, data: ComposeMessageWithAiOkResultData) => {
   cachedComposedMessages.set(key, data);
-  // Keep the cache bounded — evict the oldest entry (Map preserves insertion order)
   if(cachedComposedMessages.size > MAX_CACHED_COMPOSED_MESSAGES) {
     cachedComposedMessages.delete(cachedComposedMessages.keys().next().value);
   }
@@ -334,7 +332,6 @@ type ToneProps = {
   onClick: JSX.EventHandlerUnion<HTMLButtonElement, MouseEvent>;
 } & ({docId: DocId, icon?: never} | {docId?: never, icon: Icon});
 
-// * `--tone-icon-size` in pixels: the emoji is drawn as big as it shows
 const TONE_ICON_SIZE = 30;
 
 export const Tone = (props: ToneProps) => {

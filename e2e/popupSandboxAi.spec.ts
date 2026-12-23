@@ -137,7 +137,6 @@ for(const closeBeforeOnline of [false, true]) test(`scheduled AI send respects p
   expect(errors).toEqual([]);
 });
 
-// * what the chat was given to keep, in order
 const kept = async(page: Page) => (await page.evaluate(() => window.aiPopupHarness.state())).calls
 .filter(({action}) => action === 'save-style')
 .map(({value}) => value);
@@ -147,7 +146,6 @@ test('Always use in this chat keeps what the editor asks for, follows it while o
   page.on('pageerror', error => errors.push(error.message));
   const popup = await open(page, {rich: false, sendStyle: {}});
   const alwaysUse = popup.getByRole('checkbox', {name: /Always use in this chat/});
-  // * what it would keep is said under it, on or off
   await expect(alwaysUse).not.toBeChecked();
   await expect(popup.getByText('→ «Make this clear»', {exact: true})).toBeVisible();
 
@@ -155,19 +153,15 @@ test('Always use in this chat keeps what the editor asks for, follows it while o
   await expect(alwaysUse).toBeChecked();
   expect(await kept(page)).toEqual([{customPrompt: 'Make this clear'}]);
 
-  // * a prompt being typed is no change: the one applied is kept
   await popup.getByRole('textbox').fill('Make this shorter');
   await expect(popup.getByText('→ «Make this clear»', {exact: true})).toBeVisible();
-  // * another tab is kept at once, with its result yet to come
   await popup.getByRole('button', {name: 'Fix', exact: true}).click();
   await expect(popup.getByText('→ Fix grammar', {exact: true})).toBeVisible();
   expect(await kept(page)).toEqual([{customPrompt: 'Make this clear'}, {proofRead: true}]);
 
   await alwaysUse.press('Space');
   await expect(alwaysUse).not.toBeChecked();
-  // * off, the editor is no longer followed
   await popup.getByRole('button', {name: 'Translate', exact: true}).click();
-  // * once the one it replaces has faded
   await expect(popup.getByText(/^→ /)).toHaveCount(1);
   await expect(popup.getByText(/^→ /)).toBeVisible();
   expect(await kept(page)).toEqual([{customPrompt: 'Make this clear'}, {proofRead: true}, undefined]);
@@ -185,13 +179,11 @@ test('opened with a kept request, it is on and the popup shows it made; what it 
   await expect(popup.getByRole('checkbox', {name: /Always use in this chat/})).toBeChecked();
   expect(await kept(page)).toEqual([]);
 
-  // * a style gone from the list since: the tab opens on nothing, and the chat keeps the style
   popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {saved: {toneNameOrId: 'gone', toneTitle: 'Gone'}}});
   await expect(popup.getByRole('button', {name: 'Style 1', exact: true})).toBeVisible();
   await expect(popup.getByRole('checkbox', {name: /Always use in this chat/})).toBeChecked();
   await expect(popup.getByText(/^→ /)).toHaveCount(0);
   expect(await kept(page)).toEqual([]);
-  // * a choice made then is kept
   await popup.getByRole('button', {name: 'Style 1', exact: true}).click();
   await expect(popup.getByText('→ Style 1', {exact: true})).toBeVisible();
   expect(await kept(page)).toEqual([{toneNameOrId: 'tone1', toneTitle: 'Style 1'}]);
@@ -206,8 +198,6 @@ test('a chat that cannot keep the request leaves the switch off', async({page}) 
   await expect(alwaysUse).not.toBeChecked();
 });
 
-// * frame by frame after a click on the button named so (in the page, so that no frame goes unseen): where the
-// * "Always use" row's title stands in it, how tall its card is, and its subtitles (a leaving copy is aria-hidden)
 const traceAlwaysUse = (page: Page, buttonName: string) => page.evaluate(async(buttonName) => {
   const popup = document.querySelector('.popup.active');
   const row = [...popup.querySelectorAll<HTMLElement>('.row')].find((row) => row.textContent.includes('Always use in this chat'));
@@ -224,7 +214,6 @@ const traceAlwaysUse = (page: Page, buttonName: string) => page.evaluate(async(b
     };
   };
 
-  // * the popup's own transitions over first
   await Promise.all(document.getAnimations()
   .filter((animation) => animation.effect.getTiming().iterations !== Infinity)
   .map((animation) => animation.finished.catch(() => {})));
@@ -243,7 +232,6 @@ test('the lines of "Always use in this chat" part as a summary comes under the t
   const popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {}});
   await expect(popup.getByRole('button', {name: 'Style 1', exact: true})).toBeVisible();
   await expect(popup.getByText(/^→ /)).toHaveCount(0);
-  // * between where it was and where it goes, not at either
   const between = (value: number, from: number, to: number) => Math.min(from, to) + .25 < value && value < Math.max(from, to) - .25;
   const passing = (frames: {title: number, card: number}[], key: 'title' | 'card') => {
     const [first, last] = [frames[0][key], frames[frames.length - 1][key]];
@@ -253,7 +241,6 @@ test('the lines of "Always use in this chat" part as a summary comes under the t
   for(const level of [2, 1] as const) {
     await page.evaluate((level) => (window as any).liteMode.setAnimationLevel(level), level);
 
-    // * the summary comes: the title rises from the middle, the card grows by what the row grew
     const coming = await traceAlwaysUse(page, 'Style 1');
     const [first, last] = [coming[0], coming[coming.length - 1]];
     expect(last.title).toBeLessThan(first.title - 5);
@@ -261,7 +248,6 @@ test('the lines of "Always use in this chat" part as a summary comes under the t
     expect(last.subtitles).toEqual([{opacity: 1, leaving: false}]);
     expect(passing(coming, 'card')).toBeGreaterThan(2);
     expect(coming.some(({subtitles}) => subtitles.some(({opacity}) => opacity > 0 && opacity < 1))).toBe(true);
-    // * it goes there at the full level, and is there at once at the reduced one
     if(level === 2) {
       expect(passing(coming, 'title')).toBeGreaterThan(2);
       for(let i = 1; i < coming.length; ++i) expect(coming[i].title).toBeLessThanOrEqual(coming[i - 1].title + .01);
@@ -269,13 +255,11 @@ test('the lines of "Always use in this chat" part as a summary comes under the t
       expect(passing(coming, 'title')).toBe(0);
     }
 
-    // * and goes: the title comes back down, the card shrinks back, nothing of the summary is left
     const going = await traceAlwaysUse(page, 'Style 1');
     expect(going[going.length - 1].title).toBeCloseTo(first.title, 1);
     expect(going[going.length - 1].card).toBeCloseTo(first.card, 1);
     expect(going[going.length - 1].subtitles).toEqual([]);
     expect(passing(going, 'card')).toBeGreaterThan(2);
-    // * reduced, the title is in the middle at once, where a fading summary would be under it: that one goes at once
     expect(going.some(({subtitles}) => subtitles.some(({leaving}) => leaving))).toBe(level === 2);
     expect(passing(going, 'title') > 2).toBe(level === 2);
   }
@@ -285,7 +269,6 @@ test('the lines of "Always use in this chat" part as a summary comes under the t
 
 test('what the popup opens with stands: the "Always use" row does not move as it opens', async({page}) => {
   await openHarness(page, {rich: false});
-  // * opened anew, frame by frame from the start: the tab it opens on says what it asks for as it is made
   const moved = await page.evaluate(async() => {
     window.popupSandbox.closePopups();
     const path = '/e2e/fixtures/aiEditorPopup.ts';
@@ -295,7 +278,6 @@ test('what the popup opens with stands: the "Always use" row does not move as it
     for(const start = performance.now(); performance.now() - start < 500;) {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const row = [...document.querySelectorAll('.popup.active .row')].find((row) => row.textContent.includes('Always use in this chat'));
-      // * what the row's lines are moved by, not the styles' own transitions (a disabled row fading)
       const animations = row?.closest('.sidebar-left-section').getAnimations({subtree: true})
       .filter((animation) => !(animation instanceof CSSTransition) && !(animation instanceof CSSAnimation));
       moved.push(...(animations || []).map((animation) => ((animation.effect as KeyframeEffect).target as Element).className.toString()));
@@ -306,7 +288,6 @@ test('what the popup opens with stands: the "Always use" row does not move as it
 });
 
 for(const direction of ['ltr', 'rtl'] as const) test(`styles that do not all fit cut the last one in sight in half, those that fit stretch over the row (${direction})`, async({page}) => {
-  // * where each style stands along the row, from its inline start, and how far the row shows them
   const measure = () => page.evaluate(() => {
     const list = document.querySelector<HTMLElement>('.popup.active [class*="tonesList"]');
     const style = getComputedStyle(list);
@@ -328,7 +309,6 @@ for(const direction of ['ltr', 'rtl'] as const) test(`styles that do not all fit
     await openHarness(page, {rich: false, tones});
     if(direction === 'rtl') await page.evaluate(() => window.popupSandbox.setDirection('rtl'));
 
-    // * Prompt, the styles, Create
     await expect.poll(async() => (await measure()).items.length).toBe(tones + 2);
     const {items, shown, paddingEnd, minWidth} = await measure();
     for(const [start, end] of items) expect(end - start).toBeGreaterThanOrEqual(minWidth - .5);

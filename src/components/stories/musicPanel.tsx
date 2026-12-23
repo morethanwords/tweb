@@ -17,14 +17,8 @@ import styles from '@components/stories/musicPanel.module.scss';
  */
 export const STORY_MUSIC_PANEL_CLASS = styles.Wrapper;
 
-/**
- * `storyItem.music` — the track the story was posted with, as a pill at the bottom of the caption
- * stack (iOS puts it under the text, Android calls it the caption's "bottom panel"). Clicking it
- * offers the same two saves both of them do: the profile playlist, or Saved Messages.
- */
 export default function StoryMusicPanel(props: {
   doc: MyDocument,
-  /** Pause / resume around the menu, shared with the story's other context menus. */
   menuOptions: Partial<Parameters<typeof createContextMenu>[0]>
 }) {
   const {title, performer} = getAudioTitles(props.doc) || {} as ReturnType<typeof getAudioTitles>;
@@ -33,7 +27,6 @@ export default function StoryMusicPanel(props: {
     <div class={classNames(pillStyles.Pill, styles.Panel)}>
       <IconTsx icon="note_filled" class={styles.Icon} />
       <span class={styles.Text}>
-        {/* * each name in its own direction, so an RTL one does not reorder the other around the dot */}
         {performer && <span dir="auto">{wrapEmojiText(performer)}</span>}
         {performer && title && <span class={styles.Separator}> • </span>}
         {title && <span class={styles.Title} dir="auto">{wrapEmojiText(title)}</span>}

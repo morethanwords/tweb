@@ -19,9 +19,6 @@ type UsePollMutationsArgs = {
   onSuccess: () => void;
 };
 
-/**
- * Encapsulates the vote / add-option requests fired by the poll footer.
- */
 export function usePollMutations({
   getOverridenMessage,
   isShowingResult,
@@ -66,7 +63,6 @@ export function usePollMutations({
 
   const wrappedSendVote = wrapAsyncClickHandler(sendVoteMutation.mutateAsync);
 
-  // In case the vote is sent immediately, we delay the pending state to avoid showing the spinner too soon
   const delayedSendVotePending = createDelayed(sendVoteMutation.isPending, false, value => value ? 100 : -1);
 
   const addOptionMutation = createMutation(async() => {

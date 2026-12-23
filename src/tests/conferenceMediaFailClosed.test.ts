@@ -1,22 +1,3 @@
-/*
- * The e2e media transform must fail CLOSED in both directions.
- *
- * Inbound: a frame we cannot turn into authenticated plaintext must never reach
- * the decoder. Forwarding it is not merely "the user hears noise" — a plaintext
- * Opus/VP8 frame the relay makes up decodes perfectly well, so passing
- * undecryptable frames through hands a malicious or compromised SFU a
- * media-injection channel into a call the UI labels end-to-end encrypted. That
- * defeats the per-frame Ed25519 sender signature, whose whole purpose is that
- * unsigned frames are not rendered. Reference: libtgcalls
- * GroupInstanceCustomImpl.cpp:1494 forwards to the sink only on a non-empty
- * transform result, with no else branch.
- *
- * Outbound: a frame we cannot encrypt must never reach the wire.
- *
- * These drive the worker's real `onrtctransform` handler through a
- * ReadableStream → WritableStream pair, the same shape the browser wires up.
- */
-
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 
 // The worker posts responses/events with `self.postMessage(msg)` (one arg).
@@ -36,8 +17,8 @@ import {PERM_ADD_USERS, PERM_REMOVE_USERS} from '@lib/calls/e2e/tlTypes';
 // Imported for its side effects: installs the `message` handler + onrtctransform.
 import '@lib/calls/e2e/encrypt.worker';
 
-const ALICE_ID = BigInt(94001); // us
-const BOB_ID = BigInt(94002); // a mapped remote sender
+const ALICE_ID = BigInt(94001);
+const BOB_ID = BigInt(94002);
 const ALICE_SEED = new Uint8Array(32).fill(0xa1);
 const MAPPED_SSRC = 0x11223344;
 const UNMAPPED_SSRC = 0x55667788;
@@ -60,9 +41,6 @@ interface PumpResult {
   bytes?: Uint8Array;
 }
 
-// Push exactly one frame through the worker's transform and report whether it
-// came out the other side. `getMetadata` is omitted entirely when `ssrc` is
-// null, matching a frame whose metadata the browser didn't supply.
 async function pump(
   direction: 'send' | 'recv',
   bytes: Uint8Array,
@@ -108,8 +86,6 @@ describe('e2e media transform — fails closed', () => {
   beforeAll(async() => {
     await ensureCryptoReady();
 
-    // Hydrate the worker on a real one-participant chain so `call` is live and
-    // the failure paths below are the ONLY reason a frame gets dropped.
     const aliceKey = PrivateKey.fromSeed(ALICE_SEED);
     const zeroBlock = localToServer(await E2eCall.createZeroBlock(aliceKey, {
       participants: [{
@@ -127,15 +103,11 @@ describe('e2e media transform — fails closed', () => {
   });
 
   it('drops an inbound frame on an SSRC the participant map does not know', async() => {
-    // The relay's easiest injection route: pick any SSRC we were never told
-    // about and put a well-formed plaintext Opus frame on it.
     const {forwarded} = await pump('recv', new Uint8Array([0x78, 0x9c, 0x01, 0x02]), UNMAPPED_SSRC);
     expect(forwarded).toBe(false);
   });
 
   it('drops an inbound frame that fails to decrypt on a known SSRC', async() => {
-    // Same injection with a mapped SSRC — no epoch matches, no signature
-    // verifies, so nothing may be rendered.
     const {forwarded} = await pump('recv', new Uint8Array(64).fill(0x41), MAPPED_SSRC);
     expect(forwarded).toBe(false);
   });
@@ -154,7 +126,6 @@ describe('e2e media transform — fails closed', () => {
     const plaintext = new Uint8Array([9, 8, 7, 6, 5]);
     const {forwarded, bytes} = await pump('send', plaintext, null);
     expect(forwarded).toBe(true);
-    // Whatever leaves must not be the plaintext we handed in.
     expect(Array.from(bytes!)).not.toEqual(Array.from(plaintext));
     expect(bytes!.length).toBeGreaterThan(plaintext.length);
   });
@@ -163,7 +134,6 @@ describe('e2e media transform — fails closed', () => {
     await request('destroy');
 
     expect((await pump('recv', new Uint8Array([1, 2, 3, 4]), MAPPED_SSRC)).forwarded).toBe(false);
-    // Outbound especially: no call, no key, so this could only leave as plaintext.
     expect((await pump('send', new Uint8Array([1, 2, 3, 4]), null)).forwarded).toBe(false);
   });
 });

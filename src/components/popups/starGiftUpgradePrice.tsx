@@ -1,5 +1,4 @@
 import {createMemo, createSignal, onCleanup, onMount} from 'solid-js';
-import tsNow from '@helpers/tsNow';
 import {LimitLineTsx} from '@components/limitLineTsx';
 import MediaHeader from '@components/mediaHeader';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
@@ -14,8 +13,9 @@ import {StarsStar} from '@components/stars/starsAmount';
 import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import I18n from '@lib/langPack';
 import toHHMMSS from '@helpers/string/toHHMMSS';
-import {fastRaf} from '@helpers/schedulers';
+import {createAppWindowFrameScheduler} from '@helpers/appWindow';
 import {createCurrentTime} from '@helpers/solid/createCurrentTime';
+import {getServerTime} from '@stores/serverTime';
 
 export function createStarGiftUpgradePricePopup(props: {
   preview: StarGiftUpgradePreview,
@@ -35,7 +35,7 @@ export function createStarGiftUpgradePricePopup(props: {
   }
 
   const now = createCurrentTime({
-    fn: () => tsNow(true),
+    fn: getServerTime,
     updateInterval: 1000
   })
   const currentPriceNext = createMemo(() => {
@@ -78,7 +78,13 @@ export function createStarGiftUpgradePricePopup(props: {
   }
 
   return createPopup(() => {
-    onMount(() => fastRaf(() => setShow(true)))
+    onMount(() => {
+      const showInFrame = createAppWindowFrameScheduler(() => {
+        showInFrame.cancel();
+        setShow(true);
+      });
+      showInFrame();
+    });
     return (
       <PopupElement class={styles.popup} containerClass={styles.popupContainer} show={show()} old>
         <PopupElement.Header floating>

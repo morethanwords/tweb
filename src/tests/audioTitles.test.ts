@@ -1,9 +1,3 @@
-/**
- * Naming a track. Six places used to dig `documentAttributeAudio` out of a document by hand — the
- * audio row, the topbar plate, the profile playlist row, the reply preview, the music picker, the
- * MediaSession metadata — and each one spelled the fallbacks slightly differently. They all read
- * these two helpers now, so what they agree on is pinned here.
- */
 
 import getAudioAttribute from '@appManagers/utils/docs/getAudioAttribute';
 import getAudioTitles from '@appManagers/utils/docs/getAudioTitles';
@@ -49,7 +43,6 @@ describe('getAudioTitles', () => {
   test('falls back to the file name before giving up', () => {
     expect(getAudioTitles(makeDoc({}, 'queen.mp3')))
     .toEqual({title: 'queen.mp3', performer: undefined});
-    // an empty title is no title: the call sites that used `??` would have shown a blank row
     expect(getAudioTitles(makeDoc({title: ''}, 'queen.mp3')))
     .toEqual({title: 'queen.mp3', performer: undefined});
   });

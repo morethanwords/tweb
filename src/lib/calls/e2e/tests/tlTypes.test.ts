@@ -1,10 +1,3 @@
-/*
- * TL roundtrip tests for the e2e.chain.* types. No C++ byte vectors for
- * these (the extraction agent only got structural descriptions) — so we
- * cover: encode/decode roundtrip for every constructor, and verify the
- * magic-prefix consistency.
- */
-
 import {describe, it, expect} from 'vitest';
 import {
   Block,
@@ -47,7 +40,6 @@ function roundTrip<T>(
   return decoded;
 }
 
-// Quick helpers to build test bytes.
 const b32 = (seed: number) => {
   const out = new Uint8Array(32);
   for(let i = 0; i < 32; i++) out[i] = (seed + i * 7) & 0xff;
@@ -117,6 +109,36 @@ describe('TL roundtrip — e2e.chain.* types', () => {
     };
     const back = roundTrip(original, encodeSharedKey, decodeSharedKey);
     expect(back).toEqual(original);
+  });
+
+  it('TLReader.bytes reads the three length forms tdlib reads', () => {
+    const value = [1, 2, 3, 4, 5, 6];
+    const tail = [0x78, 0x56, 0x34, 0x12];
+    for(const form of [
+      [6, ...value, 0],
+      [254, 6, 0, 0, ...value, 0, 0],
+      [255, 6, 0, 0, 0, 0, 0, 0, ...value, 0, 0]
+    ]) {
+      const read = (r: TLReader) => {
+        try {
+          return {value: [...r.bytes()], next: r.uint32(), eof: r.eof()};
+        } catch(err) {
+          return String(err);
+        }
+      };
+      expect(read(new TLReader(new Uint8Array([...form, ...tail])))).toEqual({value, next: 0x12345678, eof: true});
+    }
+
+    for(const form of [
+      [255, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, ...tail],
+      [255, 4, 0, 0, 0, 1, 0, 0, ...tail],
+      [255, 6, 0, 0],
+      [255, 6, 0, 0, 0, 0, 0, 0, ...value],
+      [6, ...value],
+      [254, 6, 0, 0, ...value, 0]
+    ]) {
+      expect(() => new TLReader(new Uint8Array(form)).bytes()).toThrow(/out of data/);
+    }
   });
 
   it('Change: all variants', () => {

@@ -1,18 +1,11 @@
 import {Logger, logger} from '@lib/logger';
 
-/**
- * The SFU's data channel carries colibri JSON messages (SenderVideoConstraints,
- * dominant speaker, endpoint stats …). Each one is parsed once here and handed
- * to `onMessage`; anything that is not a JSON object is logged and dropped.
- */
 export default function createDataChannel(
   connection: RTCPeerConnection,
   dict?: RTCDataChannelInit,
   log?: Logger,
   onMessage?: (message: Record<string, unknown>) => void
 ) {
-  // return;
-
   if(!log) {
     log = logger('RTCDataChannel');
   }

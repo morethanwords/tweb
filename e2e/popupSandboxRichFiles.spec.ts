@@ -8,10 +8,6 @@ declare global {
   }
 }
 
-// Files in a rich message, as the other clients put them there: a file block where the caret is,
-// uploaded as a file and sent as one, with a caption; music stays an audio. And a file of a message
-// drawn as a document row.
-
 const PDF = {name: 'Quarterly report.pdf', size: 2345678, mimeType: 'application/pdf'};
 
 async function open(page: Page, {a11y = false, inChat = false} = {}) {
@@ -28,23 +24,20 @@ async function open(page: Page, {a11y = false, inChat = false} = {}) {
 
 const state = (page: Page) => page.evaluate(() => window.richMediaComposerHarness.state());
 
-// files made in the page: what a picker or a drop hands over, of the size the server then reports
 const insertFiles = (page: Page, files: {name: string, type: string, size?: number}[], asFile?: boolean) => page.evaluate(({files, asFile}) => (
   window.richMediaComposerHarness.insertFiles(files.map(({name, type, size}) => (
     new File([size ? new Uint8Array(size) : 'data'], name, {type})
   )), asFile)
 ), {files, asFile});
 
-const mediaBlocks = async(page: Page) => (await state(page)).document.content
-.filter((node) => node.type === 'richMedia')
-.map((node) => node.attrs.block._);
+const mediaBlocks = async(page: Page) => (await page.evaluate(() => window.richMediaComposerHarness.mediaBlocks()))
+.map(([block]) => block);
 
 test('a file goes in where the caret is as a file block, uploads as a file and is sent as one, with its caption', async({page}) => {
   await open(page);
   await page.evaluate(() => window.richMediaComposerHarness.setText('Before'));
   expect(await insertFiles(page, [{name: PDF.name, type: PDF.mimeType, size: PDF.size}])).toBe(true);
 
-  // a document row from the first moment, uploading
   const row = page.locator('.chat-input-rich-media-item-row');
   await expect(row).toContainText(PDF.name);
   await expect(page.locator('[data-upload-id]')).toHaveCount(1);
@@ -53,7 +46,6 @@ test('a file goes in where the caret is as a file block, uploads as a file and i
   await page.evaluate((file) => window.richMediaComposerHarness.finishDocument(0, file), PDF);
   await expect(page.locator('[data-upload-id]')).toHaveCount(0);
   await expect(row).toContainText('2.2 MB');
-  // nothing follows the size: no separator in front of an empty place
   expect((await row.locator('.document-size').innerText()).trim()).not.toMatch(/·$/);
 
   await page.locator('[data-rich-caption]').click();
@@ -80,18 +72,13 @@ test('a photo attached as a file is a file block, and music an audio all the sam
   await expect.poll(() => mediaBlocks(page)).toEqual(['pageBlockDocument']);
   expect(await insertFiles(page, [{name: 'track.mp3', type: 'audio/mpeg'}], true)).toBe(true);
   await expect.poll(() => mediaBlocks(page)).toEqual(['pageBlockDocument', 'pageBlockAudio']);
-  // a file block uploads as a file; an audio as an audio (once its length is read)
   await expect.poll(async() => (await state(page)).asFileRequests).toEqual([true, false]);
 
-  // each upload is drawn by its row, as a bubble draws an outgoing one's: a file's ring on its icon,
-  // an audio's over its play button; nothing of the editor's over them
   const rows = page.locator('.chat-input-rich-media-item-row');
   await expect(rows.nth(0).locator('.document-ico .preloader-container')).toBeVisible();
   await expect(rows.nth(1).locator('.audio-download .preloader-container')).toBeVisible();
   await expect(page.locator('.chat-input-rich-media-upload')).toHaveCount(0);
-  // under its ring a file's icon gives up its extension, as in the chat
   await expect(rows.nth(0).locator('.document-ico-text')).toHaveCSS('opacity', '0');
-  // and nothing of the play button shows through an audio's: the ring takes the button's colour
   const audioRing = await rows.nth(1).evaluate((row) => {
     const toggle = row.querySelector<HTMLElement>('.audio-toggle');
     const ring = row.querySelector<HTMLElement>('.audio-download');
@@ -105,14 +92,12 @@ test('a photo attached as a file is a file block, and music an audio all the sam
   expect(audioRing.onTop).toBe(true);
   expect(audioRing.background).toBe(audioRing.button);
 
-  // the audio row goes away before its track was ever ready, and nothing complains
   await page.evaluate(() => window.richMediaComposerHarness.destroy());
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
   expect(errors).toEqual([]);
 });
 
 test('a file and an audio line up with the text, their menu mid-row a gutter in from the end, with only what applies', async({page}) => {
-  // where the chat keeps the field: its rows give every button its size
   await open(page, {inChat: true});
   await page.evaluate(() => window.richMediaComposerHarness.setText('Before'));
   const name = 'A rather long name of a quarterly financial report for the whole of the year, final version.pdf';
@@ -148,9 +133,7 @@ test('a file and an audio line up with the text, their menu mid-row a gutter in 
     };
   });
   for(const [index, {row, icon, name, more}] of measured.rows.entries()) {
-    // a file's icon and an audio's play button both start where the text does
     expect(icon.left, `${index}: icon`).toBeCloseTo(measured.textStart, 0);
-    // round, the size of the composer's every other button
     expect(more.width, `${index}: menu width`).toBeCloseTo(measured.button.width, 0);
     expect(more.height, `${index}: menu height`).toBeCloseTo(measured.button.height, 0);
     expect(more.top + more.height / 2, `${index}: menu mid-row`).toBeCloseTo(row.top + row.height / 2, 0);
@@ -158,7 +141,6 @@ test('a file and an audio line up with the text, their menu mid-row a gutter in 
     expect(name.right, `${index}: the name keeps clear of the menu`).toBeLessThanOrEqual(more.left);
   }
 
-  // a file has nothing to edit, replace or group: removing it is all, and nothing is set apart
   await more.first().click();
   const menu = page.locator('.btn-menu.active');
   await expect(menu.getByRole('menuitem', {name: 'Remove media'})).toBeVisible();
@@ -167,7 +149,6 @@ test('a file and an audio line up with the text, their menu mid-row a gutter in 
 });
 
 test('a file in the editor is only shown: a click puts the caret in its caption, as on a photo, and downloads nothing', async({page}) => {
-  // the keyboard layer is where the file's icon would turn into an "open" button
   await open(page, {a11y: true});
   await page.evaluate(async() => {
     const path = '/src/lib/appDownloadManager.ts';
@@ -188,10 +169,8 @@ test('a file in the editor is only shown: a click puts the caret in its caption,
   const row = page.locator('.chat-input-rich-media-item-row');
   await expect(row).toContainText('2.2 MB');
 
-  // nothing on the row offers to open it: its only control is the menu
   await expect(row.getByRole('button')).toHaveCount(1);
   await expect(row.getByRole('button')).toHaveAccessibleName('More');
-  // nor looks like it would
   expect(await row.evaluate((element) => [
     getComputedStyle(element.querySelector('.document')).cursor,
     getComputedStyle(element.closest('.input-message-input')).cursor
@@ -219,8 +198,6 @@ test('a file\'s and an audio\'s upload fade out over the very row they drew, and
     !!row.querySelector('.document-ico .preloader-container.is-visible, .audio-download .preloader-container.is-visible')
   )))).toEqual([true, true]);
 
-  // as in the chat: the row stays as it was drawn, and its ring fades out over it once its line has come
-  // round to the end (a second at most)
   for(const [index, file] of [
     [0, PDF],
     [1, {name: 'track.mp3', size: 3456, mimeType: 'audio/mpeg', type: 'audio' as const}]
@@ -231,8 +208,6 @@ test('a file\'s and an audio\'s upload fade out over the very row they drew, and
       let fading = false;
       window.richMediaComposerHarness.finishDocument(index, file);
       const sample = () => {
-        // the row's own ring, as a bubble's: on a file's icon, over an audio's play button; its fade
-        // is an opacity transition, seen whatever the frame rate
         const ring = row.querySelector('.audio-download') || row.querySelector('.document-ico .preloader-container');
         fading ||= !!ring?.getAnimations().some((animation) => (
           (animation as CSSTransition).transitionProperty === 'opacity' && animation.playState === 'running'
@@ -271,11 +246,9 @@ test('a file\'s or an audio\'s row shows its upload as a bubble does, and its ri
   await expect.poll(async() => (await state(page)).uploads).toBe(2);
   const rows = page.locator('.chat-input-rich-media-item-row');
 
-  // how far it has got, where a bubble shows it
   await page.evaluate(() => window.richMediaComposerHarness.progress(0, 1000000, 2345678));
   await expect(rows.nth(0).locator('.document-size')).toContainText('977 KB / 2.2 MB');
 
-  // the ring cancels, and the block goes as with the editor's own cancel: Undo can bring it back
   for(const [ring, block] of [['.audio-download .preloader-container', 'pageBlockAudio'], ['.document-ico .preloader-container', 'pageBlockDocument']] as const) {
     await page.locator(`.chat-input-rich-media-item-row ${ring}`).click();
     await expect.poll(() => mediaBlocks(page), ring).not.toContain(block);
@@ -305,11 +278,8 @@ test('a file that failed to upload offers to try again or remove it, and keeps o
   const actions = row.getByRole('button', {name: /Try Again|Remove/});
   await expect(actions).toHaveCount(2);
   await expect(actions.first()).toBeVisible();
-  // the progress gives way to them
   await expect(row.locator('.chat-input-rich-media-upload-progress')).toBeHidden();
 
-  // someone else touching the node's own DOM (an extension, a test's screenshot hiding the caret) is
-  // nothing for the editor to read back: the node is not redrawn and the failure is not forgotten
   await page.evaluate(() => {
     document.querySelectorAll<HTMLElement>('[data-rich-media] [contenteditable="false"]').forEach((element) => {
       element.style.setProperty('caret-color', 'transparent');
@@ -339,8 +309,6 @@ test('a file of a rich message draws as a document row with its caption', async(
   const page_ = page.locator('[data-rich-page]');
   await expect(page_.locator('.document-name')).toHaveText(PDF.name);
   await expect(page_.locator('.document-ico')).toContainText('pdf');
-  // its size and nothing dangling after it; small enough to download by itself, the row may already
-  // be counting that ("0 B / 2.2 MB")
   expect((await page_.locator('.document-size').innerText()).trim()).toMatch(/(^|\/ )2\.2 MB$/);
   await expect(page_).toContainText('The numbers');
 });
@@ -366,7 +334,6 @@ test('an audio of a rich message shows its whole name when the line has room for
   }, title);
   const line = page.locator('[data-rich-page] .audio-title-text');
   await expect(line).toContainText('Debussy');
-  // the name shares its line with the performer and is drawn whole, with no ellipsis of its own
   const name = line.locator('middle-ellipsis-element');
   await expect.poll(() => name.textContent()).toBe(title);
   expect(await name.getAttribute('title')).toBeNull();

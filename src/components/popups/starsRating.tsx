@@ -18,6 +18,7 @@ import {Transition} from 'solid-transition-group';
 import {IconTsx} from '@components/iconTsx';
 import formatNumber from '@helpers/number/formatNumber';
 import A11yButton from '@components/a11yButton';
+import {getServerTime} from '@stores/serverTime';
 
 function Badge(props: {
   active: boolean
@@ -109,7 +110,7 @@ export default function showStarsRatingPopup(props: {
                     <I18nTsx
                       key="StarsRating.PendingDescription"
                       args={[
-                        wrapFormattedDuration(formatDuration(futureRatingDate - Date.now() / 1000, 1)),
+                        wrapFormattedDuration(formatDuration(futureRatingDate - getServerTime(), 1)),
                         pendingStars.toString()
                       ]}
                     />
@@ -124,7 +125,7 @@ export default function showStarsRatingPopup(props: {
                     <I18nTsx
                       key="StarsRating.FutureDescription"
                       args={[
-                        wrapFormattedDuration(formatDuration(futureRatingDate - Date.now() / 1000, 1)),
+                        wrapFormattedDuration(formatDuration(futureRatingDate - getServerTime(), 1)),
                         pendingStars.toString()
                       ]}
                     />

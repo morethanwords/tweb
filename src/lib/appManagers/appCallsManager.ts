@@ -39,9 +39,6 @@ export class AppCallsManager extends AppManager {
         this.rootScope.dispatchEvent('call_signaling', {callId: update.phone_call_id, data: update.data});
       },
 
-      // Conference call chain delivery — both new blocks and emoji broadcasts
-      // flow through `updateGroupCallChainBlocks`. The `sub_chain_id`
-      // distinguishes the main chain (blocks) from the broadcast channel.
       updateGroupCallChainBlocks: (update) => {
         if(update.call._ !== 'inputGroupCall') return;
         this.log('chain blocks', update.call.id, {subChainId: update.sub_chain_id, blocks: update.blocks?.length, nextOffset: update.next_offset});
@@ -61,13 +58,16 @@ export class AppCallsManager extends AppManager {
   }
 
   public saveCall(call: PhoneCall) {
+    if(call._ === 'phoneCallRequested') {
+      // the tab compares the request's age by the device's clock: a clock ahead of the server's would drop every incoming call
+      call.date -= this.timeManager.getServerTimeOffset();
+    }
+
     const isDiscarded = call._ === 'phoneCallDiscarded';
     this.log('saveCall', call.id, call._, isDiscarded ? (call as PhoneCall.phoneCallDiscarded).reason?._ : undefined);
     const oldCall = this.calls.get(call.id);
     if(oldCall) {
-      // if(shouldUpdate) {
       safeReplaceObject(oldCall, call);
-      // }
 
       if(isDiscarded) {
         this.calls.delete(call.id);
@@ -78,13 +78,7 @@ export class AppCallsManager extends AppManager {
       this.calls.set(call.id, call as any);
     }
 
-    // A ringing request must reach exactly one tab (one popup, one ringtone):
-    // the least idle tab of this account. Every later state of the call goes
-    // to ALL tabs of the account, like call_signaling — only the tab that owns
-    // the CallInstance acts on it, the rest ignore an unknown call id. Routing
-    // those by idle time as well lost phoneCallDiscarded / phoneCall whenever
-    // the user focused another tab mid-call: the ringing tab rang out the full
-    // timeout, the key exchange never completed.
+    // A ringing request goes to the least idle tab only; every later state goes to ALL tabs (routing it by idle time lost phoneCallDiscarded / phoneCall when another tab was focused mid-call).
     if(call._ !== 'phoneCallRequested') {
       this.rootScope.dispatchEvent('call_update', call);
       return call;
@@ -131,12 +125,6 @@ export class AppCallsManager extends AppManager {
     return this.saveCall(phonePhoneCall.phone_call);
   }
 
-  /**
-   * A request/accept RPC has already changed server state before its returned
-   * peers and call are saved locally. If that local processing throws, close
-   * the exact call echoed by the RPC so it cannot survive as an unreachable
-   * server-side P2P call.
-   */
   private async saveAcceptedPhonePhoneCall(
     phonePhoneCall: PhonePhoneCall,
     video?: boolean
@@ -144,6 +132,7 @@ export class AppCallsManager extends AppManager {
     try {
       return this.savePhonePhoneCall(phonePhoneCall);
     } catch(error) {
+      // The RPC already changed server state. Discard its exact call if local processing fails or it can stay live without a local instance.
       const call = phonePhoneCall.phone_call;
       if(call._ !== 'phoneCallEmpty' && call._ !== 'phoneCallDiscarded') {
         try {
@@ -179,9 +168,6 @@ export class AppCallsManager extends AppManager {
     });
   }
 
-  // Acknowledges an incoming request: until a device sends this the caller
-  // sees "waiting", not "ringing". tdesktop sends it before it rings
-  // (calls_call.cpp startIncoming), tdlib right on phoneCallRequested.
   public receivedCall(callId: CallId) {
     this.log('receivedCall', callId);
     return this.apiManager.invokeApi('phone.receivedCall', {
@@ -263,14 +249,7 @@ export class AppCallsManager extends AppManager {
     this.apiUpdatesManager.processUpdateMessage(updates);
   }
 
-  // ===== Call quality feedback =====
-  //
-  // These run after the call has ended, when `calls` no longer holds it (a
-  // discarded call is dropped from the map), so they take the input peer the
-  // CallInstance kept rather than resolving the id here.
 
-  // Short JSON stats log (the tgcalls v2 shape: `network` + `bitrate`). The
-  // server answers `false` when it wants the full log via `saveCallLog`.
   public saveCallDebug(peer: InputPhoneCall, debug: string) {
     this.log('saveCallDebug', peer.id, {bytes: debug.length});
     return this.apiManager.invokeApi('phone.saveCallDebug', {
@@ -303,16 +282,7 @@ export class AppCallsManager extends AppManager {
     this.apiUpdatesManager.processUpdateMessage(updates);
   }
 
-  // ===== TdE2E conference call MTProto methods =====
-  //
-  // Thin wrappers over the phone.* conference methods. They live here (vs. a
-  // dedicated ConferenceCallsManager) because the wire is shared with the
-  // 1-on-1 layer — the SAME `phone.discardCall` with `phoneCallDiscardReasonMigrateConferenceCall`
-  // is the migration trigger, and conference state piggy-backs on existing
-  // `updatePhoneCall` flows.
 
-  // Invite a user to a conference. Returns Updates which include the user-side
-  // `updatePhoneCallRequested` for the invitee.
   public async inviteConferenceCallParticipant(
     call: InputGroupCall,
     userId: UserId,
@@ -324,6 +294,12 @@ export class AppCallsManager extends AppManager {
       call,
       user_id: this.appUsersManager.getUserInput(userId)
     });
+    // * calling them from here, before the answer's updates: a join or an edit among them settles the row
+    try {
+      this.appGroupCallsManager.registerConferenceInvite(call, userId, updates);
+    } catch(error) {
+      this.log.error('invite conference participant registration failed after RPC acceptance', error);
+    }
     try {
       this.apiUpdatesManager.processUpdateMessage(updates);
     } catch(error) {
@@ -332,8 +308,6 @@ export class AppCallsManager extends AppManager {
     return updates;
   }
 
-  // Decline an invitation we received. msgId is the service message id that
-  // carried the invite.
   public async declineConferenceCallInvite(msgId: number): Promise<Updates> {
     this.log('declineConferenceCallInvite', msgId);
     const updates = await this.apiManager.invokeApi('phone.declineConferenceCallInvite', {
@@ -347,17 +321,7 @@ export class AppCallsManager extends AppManager {
     return updates;
   }
 
-  // Remove participants from a conference. `block` is a LOCAL-format change-
-  // state block (built by the worker via `buildRemoveParticipantsBlock`) — like
-  // every other client→server `block` field, e.g. `phone.joinGroupCall`; only
-  // chain deliveries coming BACK from the server use the +1 server magic.
-  //
-  // The block must both drop the participants named in `ids` AND carry the
-  // rotated shared key for the survivors (buildChangesForNewState emits the
-  // setGroupState + setSharedKey pair together) — removing without rekeying
-  // would leave the removed identity's copy of the current key valid.
-  // `onlyLeft` is the stale-pruning form used by the roster reconciliation;
-  // `kick` is an admin removing someone still connected.
+  // `block` is local-format (like every client→server `block`); it must drop `ids` AND carry the rotated shared key for the survivors, or the removed identity keeps a valid key.
   public async deleteConferenceCallParticipants(opts: {
     call: InputGroupCall;
     ids: Array<string | number>;
@@ -381,8 +345,6 @@ export class AppCallsManager extends AppManager {
     return updates;
   }
 
-  // Broadcast a serialized GroupBroadcast (emoji commit/reveal) to every
-  // participant. The server echoes back via `updateGroupCallChainBlocks`.
   public async sendConferenceCallBroadcast(
     call: InputGroupCall,
     block: Uint8Array
@@ -400,8 +362,6 @@ export class AppCallsManager extends AppManager {
     return updates;
   }
 
-  // Fetch a window of historical blocks from the conference chain — used on
-  // late join (after a reconnect) or when a block update is missed.
   public getGroupCallChainBlocks(
     call: InputGroupCall,
     subChainId: number,

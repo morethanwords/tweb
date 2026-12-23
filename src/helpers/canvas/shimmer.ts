@@ -37,9 +37,9 @@ export default class Shimmer {
   private animate() {
     const currentAnimation = this.animations[this.currentAnimationIndex];
     if(currentAnimation === 'glow') {
-      return this.animateGlow(); // return glow style
+      return this.animateGlow();
     } else if(currentAnimation === 'slide') {
-      return this.animateSlide(); // return slide gradient
+      return this.animateSlide();
     } else {
       console.log('unknown animation type: ' + String(currentAnimation));
     }
@@ -74,7 +74,6 @@ export default class Shimmer {
   }
 
   private animateSlide(): CanvasGradient {
-    // * the light sweeps along the line, from the inline start
     var gradient = isDocumentRTL() ?
         this.ctx.createLinearGradient(this.canvas.width, 0, 0, 0) :
         this.ctx.createLinearGradient(0, 0, this.canvas.width, 0),
@@ -96,7 +95,6 @@ export default class Shimmer {
         this.pausedTime = Date.now();
       }
     }
-    // lighting positions:
     lightCenter = clamp(this.lightSource, 0, 1);
     lightLeft = clamp(this.lightSource - this.lightSpread, 0, 1);
     lightRight = clamp(this.lightSource + this.lightSpread, 0, 1);
@@ -133,9 +131,7 @@ export default class Shimmer {
 
   public on() {
     const {width, height} = this.canvas;
-    // record the time we ran:
     this.keepTime();
-    // clear and fill the canvas:
     this.ctx.clearRect(0, 0, width, height);
 
     if(this.font) {

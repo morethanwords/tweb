@@ -1,10 +1,3 @@
-/*
- * TON Connect through the server, end to end against a made-up dApp and server: the connect event the dApp opens,
- * the proof guard for the wallet-ownership domain, a request opened, claimed and answered (signed data checked
- * against its digest), a decline, a transfer's answer, and an answer kept and sent again after a failure. The keys are
- * the real derivation of a known phrase; nothing reaches a chain or a server.
- */
-
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import bytesFromHex from '@helpers/bytes/bytesFromHex';
 import base64ToBytes from '@helpers/string/base64ToBytes';
@@ -30,7 +23,6 @@ const fake = vi.hoisted(() => {
     }
   };
 
-  // * the wallet of the account the flow started on: its managers and its replies' owner
   const session = {
     managers,
     vault: {ownerId: 1},
@@ -46,18 +38,19 @@ vi.mock('@lib/rootScope', () => ({default: {myId: 1, managers: fake.managers}}))
 vi.mock('@lib/wallet/walletSession', () => ({
   default: {get: () => fake.session},
   isSendOutcomeUnknown: () => false,
-  walletError: (type: string) => Object.assign(new Error(type), {type}),
-  withTabsLock: (_name: string, _ifAvailable: boolean, task: () => Promise<any>) => task()
+  walletError: (type: string) => Object.assign(new Error(type), {type})
 }));
 
 import {
   answerTonConnectConnect,
   answerTonConnectRequest,
   getStoredTonConnectReply,
+  getTonConnectManifestInfo,
   openTonConnectRequest,
   retryTonConnectReplies
 } from '@lib/wallet/tonConnect';
 import sodium from 'libsodium-wrappers';
+import {DAPP_NAME_SPEECH, DAPP_NAME_SPEECH_CUT} from '@/tests/helpers/dappNames';
 
 const PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about ' +
   'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
@@ -82,7 +75,6 @@ function makeSession(patch: Partial<TonConnectSession> = {}): TonConnectSession 
   };
 }
 
-/** the server's challenge: a fresh answer sealed to the registered key under an ephemeral one */
 function serveChallenge() {
   const answers: string[] = [];
   fake.managers.appWalletManager.tonConnectRegisterKey.mockImplementation(async(_id: string, clientId: string) => {
@@ -173,7 +165,7 @@ describe('TON Connect connect', () => {
   it('registers the key again once when the server no longer takes its challenge', async() => {
     const answers = serveChallenge();
     const submit = fake.managers.appWalletManager.tonConnectSubmitConnectResult;
-    // * the answer is wiped once sent: it is read as it goes
+    // Snapshot the bytes in the mock because the client wipes the answer after submission.
     const sent: string[] = [];
     submit.mockImplementationOnce(async(options: any) => {
       sent.push(bytesToHex(options.challengeAnswer));
@@ -192,7 +184,6 @@ describe('TON Connect connect', () => {
     expect(fake.managers.appWalletManager.tonConnectRegisterKey).toHaveBeenCalledTimes(2);
     expect(sent).toEqual(answers);
 
-    // * once only: a second refusal is the answer
     submit.mockClear().mockRejectedValue({type: 'TONCONNECT_CHALLENGE_INVALID'});
     await expect(answerTonConnectConnect({
       status: status(),
@@ -226,6 +217,13 @@ describe('TON Connect connect', () => {
       link: link('https://app.example/tonconnect-manifest.json'),
       approve: true
     })).rejects.toMatchObject({failure: 'invalidManifest'});
+  });
+
+  it('names the app on its sheets on one line, no longer than a name, and by its host when nothing is left', () => {
+    const manifest = (name: string) => makeSession({manifest: {_: 'tonConnectManifest', url: 'https://app.example', name}});
+    expect(getTonConnectManifestInfo(manifest(DAPP_NAME_SPEECH + '\u2800'.repeat(1900))).name).toBe(DAPP_NAME_SPEECH_CUT);
+    expect(getTonConnectManifestInfo(manifest('Fragment\n\u202eMarket')).name).toBe('Fragment Market');
+    expect(getTonConnectManifestInfo(manifest('\u200f\n ')).name).toBe('app.example');
   });
 
   it('declines with connect_error under the registered key', async() => {
@@ -344,7 +342,6 @@ describe('TON Connect requests', () => {
     await expect(answerTonConnectRequest(status(), loaded, true)).rejects.toBeTruthy();
     expect(getStoredTonConnectReply('77', 3)?.phase).toBe('closing');
 
-    // * the answer is not sent twice: only the close is tried again, and a close the server refused stays to do
     close.mockResolvedValueOnce(false);
     await retryTonConnectReplies();
     expect(getStoredTonConnectReply('77', 3)?.phase).toBe('closing');

@@ -3,10 +3,6 @@ import {AppMessagesManager, MessagesStorage} from '@appManagers/appMessagesManag
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import type {Message, Peer} from '@layer';
 
-// A message can ask the client to confirm it reached the device (`report_delivery_until_date`).
-// Every message saved from the server is checked, as tdesktop does; the ones of a chat go in one
-// `messages.reportMessagesDelivery`, each id once.
-
 const NOW = 1_800_000_000;
 const USER_PEER: Peer = {_: 'peerUser', user_id: 42};
 const CHANNEL_PEER: Peer = {_: 'peerChannel', channel_id: 1234};
@@ -91,7 +87,6 @@ describe('messages.reportMessagesDelivery', () => {
     save(USER_PEER, 10, NOW + 60);
     save(USER_PEER, 10, NOW + 60);
     await vi.advanceTimersByTimeAsync(DELAY);
-    // * the same message again, from a history page this time
     save(USER_PEER, 10, NOW + 60);
     await vi.advanceTimersByTimeAsync(DELAY);
 
@@ -129,7 +124,6 @@ describe('messages.reportMessagesDelivery', () => {
     invokeApi.mockImplementationOnce(() => new Promise<boolean>((resolve) => answerFirst = () => resolve(true)));
     save(USER_PEER, 10, NOW + 60);
     await vi.advanceTimersByTimeAsync(DELAY);
-    // * the chat's first report has no answer yet
     save(USER_PEER, 11, NOW + 60);
     save(CHANNEL_PEER, 5, NOW + 60);
     await vi.advanceTimersByTimeAsync(DELAY * 3);

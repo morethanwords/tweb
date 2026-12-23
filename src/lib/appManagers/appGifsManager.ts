@@ -7,14 +7,11 @@ import {AppManager} from '@appManagers/manager';
 import getDocumentInput from '@appManagers/utils/docs/getDocumentInput';
 import OptimisticListChanges from '@appManagers/utils/optimisticListChanges';
 
-// * used only until help.getConfig arrives with the real one
 const GIF_SEARCH_USERNAME = 'gif';
 
 export default class AppGifsManager extends AppManager {
   private gifs: MaybePromise<Document.document[]>;
-  // * the changes of the list made here that the server has yet to answer
   private gifsChanges = new OptimisticListChanges<Document.document>();
-  // private TEST_REFERENCE = false;
 
   protected after() {
     this.rootScope.addEventListener('user_auth', () => {
@@ -41,11 +38,7 @@ export default class AppGifsManager extends AppManager {
     }), () => this.gifs, () => this.gifs = undefined);
   }
 
-  /**
-   * The saved GIFs read from the server for the fresh file references of their documents alone (the references
-   * storage's refresh): the list kept here stays as it is. It may hold a change the server has yet to take - one gone
-   * back for a fresh reference among them - which the server's list put in its place would drop.
-   */
+  /** Refreshing file references only: the kept list stays, it may hold a change the server has yet to take. */
   public refreshGifsReferences() {
     return this.apiManager.invokeApiSingle('messages.getSavedGifs', {hash: 0}).then((res) => {
       this.saveGifs(res);
@@ -56,12 +49,8 @@ export default class AppGifsManager extends AppManager {
     assumeType<MessagesSavedGifs.messagesSavedGifs>(res);
     const referenceContext: ReferenceContext = {type: 'savedGifs'};
     const gifs = res.gifs.map((doc) => {
-      // if(this.TEST_REFERENCE) {
-      //   (doc as Document.document).file_reference[0] = 5;
-      // }
       return this.appDocsManager.saveDoc(doc, referenceContext);
     }).filter(Boolean);
-    // this.TEST_REFERENCE = false;
     return gifs;
   }
 
@@ -83,10 +72,6 @@ export default class AppGifsManager extends AppManager {
     return {documents, nextOffset: next_offset};
   }
 
-  /**
-   * Moves the gif to the front of the saved ones — adding it when it is not among them — and
-   * caps the list at the limit, reporting whether that pushed one out.
-   */
   private async unshiftGif(docId: DocId, unsave?: boolean) {
     const [limit, gifs] = await Promise.all([
       this.apiManager.getLimit('gifs'),
@@ -101,20 +86,14 @@ export default class AppGifsManager extends AppManager {
     return {doc, change, limitReached};
   }
 
-  /**
-   * Using a gif puts it back at the front of the saved ones, exactly like tdesktop's
-   * Stickers::addSavedGif, Android's MediaDataController.addRecentGif and iOS' ApplyUpdateMessage
-   * do for a gif that was just sent. Like them it stays local and asks for nothing: the server
-   * reorders the list on its own and `updateSavedGifs` brings the result over.
-   */
+  /** Stays local, as in the official clients: the server reorders the list and `updateSavedGifs` brings the result. */
   public async addRecentGif(docId: DocId) {
     await this.getGifs();
     if(!this.appDocsManager.getDoc(docId)) {
       return;
     }
 
-    // * nothing to answer, it is made again when a save made before it is taken out: so even when the gif is first
-    // already, as a save on its way may have put it
+    // a save on its way may have put the gif first already
     const {change} = await this.unshiftGif(docId);
     this.gifsChanges.answer(change);
   }
@@ -137,7 +116,6 @@ export default class AppGifsManager extends AppManager {
         this.onGifsUpdated();
       }
     }, (err) => {
-      // * one the server did not take is taken out, and the panel is told so with no toast
       const gifs = this.gifsChanges.revert(change, this.gifs);
       if(gifs) {
         this.rootScope.dispatchEvent('gifs_updated', {gifs, reverted: true});

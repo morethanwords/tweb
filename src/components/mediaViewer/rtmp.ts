@@ -24,8 +24,11 @@ import {ExportedChatInvite} from '@layer';
 import type {AppManagers} from '@lib/managers';
 import shareUrlToPeers from '@components/popups/shareUrl';
 import {showCallAccount} from '@lib/calls/callAccount';
+import rootScope from '@lib/rootScope';
 
 const REJOIN_INTERVAL = 15000;
+
+export type RtmpShareUrl = string | (() => Promise<string>);
 
 export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', never> {
   static activeInstance: AppMediaViewerRtmp;
@@ -44,7 +47,9 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
   private preloaderRtmp: ProgressivePreloader;
   private preloaderTemplate: HTMLElement;
 
-  constructor(private shareUrl: string) {
+  private hasShareMenu = false;
+
+  constructor(private shareUrl: RtmpShareUrl) {
     super(new ListLoader({
       loadMore: async() => {
         return {
@@ -52,7 +57,7 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
           items: []
         };
       }
-    }), shareUrl ? ['forward'] : []);
+    }), ['forward']);
 
     this.preloaderRtmp = new ProgressivePreloader({
       cancelable: false,
@@ -64,11 +69,7 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
 
     this.retryTempId = 0;
 
-    if(this.shareUrl) this.setBtnMenuToggle([{
-      icon: 'forward',
-      text: 'Forward',
-      onClick: this.onForward
-    }]);
+    this.updateShareButton();
 
     this.buttons.download.classList.add('hide');
     this.buttons.zoomin.classList.add('hide');
@@ -91,11 +92,34 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
     });
   }
 
+  private updateShareButton() {
+    this.buttons.forward.classList.toggle('hide', !this.shareUrl);
+    if(this.shareUrl && !this.hasShareMenu) {
+      this.hasShareMenu = true;
+      this.setBtnMenuToggle([{
+        icon: 'forward',
+        text: 'Forward',
+        onClick: this.onForward,
+        verify: () => !!this.shareUrl
+      }]);
+    }
+  }
+
   private onForward = async() => {
-    // * to the chats of the stream's account
-    await showCallAccount(this.joinedCall.accountNumber);
+    const joinedCall = this.joinedCall;
+    let url: string;
+    try {
+      url = typeof(this.shareUrl) === 'function' ? await this.shareUrl() : this.shareUrl;
+    } catch(err) {
+      this.log.error('make RTMP share link failed', err);
+      toastNew({langPackKey: 'Error.AnError'});
+      return;
+    }
+
+    if(!url || rtmpCallsController.currentCall !== joinedCall) return;
+    if(!await showCallAccount(joinedCall.accountNumber)) return;
     shareUrlToPeers({
-      url: this.shareUrl,
+      url,
       multiSelect: true,
       toastKey: 'InviteLinkSentSingle',
       toastKeyForMany: 'InviteLinkSentMany'
@@ -127,6 +151,19 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
     this.peerId = params.peerId;
 
     this.shareUrl = await AppMediaViewerRtmp.getShareUrl(chatId, managers);
+    this.updateShareButton();
+    let shareUrlGeneration = 0;
+    this.listenerSetter.add(rootScope)('chat_update', (updatedChatId) => {
+      if(updatedChatId !== chatId || rtmpCallsController.currentCall !== joinedCall) return;
+      const generation = ++shareUrlGeneration;
+      AppMediaViewerRtmp.getShareUrl(chatId, managers).then((shareUrl) => {
+        if(generation !== shareUrlGeneration || rtmpCallsController.currentCall !== joinedCall) return;
+        this.shareUrl = shareUrl;
+        this.updateShareButton();
+      }, (err) => {
+        this.log.error('refresh RTMP share link failed', err);
+      });
+    });
 
     this.assertOpeningCall(joinedCall);
 
@@ -194,15 +231,6 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
           }]);
         }
 
-        // const onEnded = () => {
-        //   this.retryLoadStream(video, 'video ended');
-        // };
-
-        // const onError = () => {
-        //   if(!video.error) return;
-        //   this.retryLoadStream(video, 'video error=' + video.error.message);
-        // };
-
         const onPause = () => {
           if(!video.error && !video.ended) {
             safePlay(video);
@@ -210,8 +238,6 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
         };
 
         this.listenerSetter.add(video)('pause', onPause);
-        // this.listenerSetter.add(video)('error', onError);
-        // this.listenerSetter.add(video)('ended', onEnded);
 
         const selector = 'canvas.canvas-thumbnail, .thumbnail-avatar';
         const thumbnail = this.content.mover.querySelector(selector) as HTMLElement;
@@ -238,9 +264,6 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
         this.disposeSolid = render(() => AdminStreamPopup({peerId: params.peerId, managers: this.managers}), this.adminPanel);
       },
       onCanPlay: () => {
-        // this.showLoader();
-        // return;
-
         const thumbnail = this.content.mover.querySelector('canvas.canvas-thumbnail, .thumbnail-avatar') as HTMLElement;
 
         if(!this.streamEnded) {
@@ -272,10 +295,8 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
       onBuffering: this.showLoader
     });
 
-    // getChatFull and _openMedia both cross asynchronous boundaries before the
-    // currentCallChanged listener exists. A replacement during either await
-    // must fail this transaction so its owner closes the partially-open viewer
-    // without touching the newer call.
+    // getChatFull and _openMedia cross async boundaries before the currentCallChanged listener exists: a replacement
+    // meanwhile must fail this transaction so its owner closes the partially-open viewer without touching the newer call
     this.assertOpeningCall(joinedCall);
 
     this.listenerSetter.add(rtmpCallsController)('currentCallChanged', (call) => {
@@ -371,7 +392,6 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
 
       rtmpCallsController.isCurrentCallDead(checkJoined).then((empty) => {
         if(rtmpCallsController.currentCall !== joinedCall || !check()) {
-          // destroyed
           return;
         }
 
@@ -406,7 +426,6 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
         }
       }).catch((err) => {
         if(rtmpCallsController.currentCall !== joinedCall || !check()) {
-          // destroyed
           return;
         }
 
@@ -415,7 +434,7 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
           toastNew({
             langPackKey: 'Error.AnError'
           });
-          // * leave, never end: the stream goes on for everyone else, admin or not
+          // A playback failure only makes this viewer leave. An admin hitting the same failure must leave the stream running for everyone else.
           this.close();
         } else {
           this.retryTimeout = window.setTimeout(retry, 1000);
@@ -484,9 +503,7 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
     let capturePromise: Promise<Blob> | undefined;
     if(this.videoPlayer) {
       try {
-        // videoToImage snapshots the current frame synchronously and only then
-        // awaits canvas encoding. Start that work before closing the DOM, but do
-        // not keep an old viewer layered over its replacement while encoding.
+        // videoToImage snapshots the frame synchronously and then awaits encoding: start before closing the DOM, so an old viewer is not layered over its replacement meanwhile
         capturePromise = videoToImage(this.videoPlayer.video);
       } catch(e) {}
     }
@@ -543,15 +560,26 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
   }
 
   // * `managers`: the stream's - the tab may show another account by now, whose mirrors know nothing of it
-  public static async getShareUrl(chatId: ChatId, managers: AppManagers) {
+  // a public stream shares its own link; a private one its chat's invite link, which an admin who may invite makes on the click when there is none yet
+  public static async getShareUrl(chatId: ChatId, managers: AppManagers): Promise<RtmpShareUrl | undefined> {
     const chat = await managers.appChatsManager.getChat(chatId);
-    if(!getPeerActiveUsernames(chat)[0]) {
-      const chatFull = await managers.appProfileManager.getChatFull(chatId);
-      return chatFull._ === 'communityFull' ?
-        undefined :
-        (chatFull.exported_invite as ExportedChatInvite.chatInviteExported)?.link;
-    } else {
+    if(getPeerActiveUsernames(chat)[0]) {
       return getRtmpShareUrl(chat);
     }
+
+    const [chatFull, canInvite] = await Promise.all([
+      managers.appProfileManager.getChatFull(chatId),
+      managers.appChatsManager.hasRights(chatId, 'invite_links')
+    ]);
+    if(chatFull._ === 'communityFull') {
+      return;
+    }
+
+    const link = (chatFull.exported_invite as ExportedChatInvite.chatInviteExported)?.link;
+    if(link || !canInvite) {
+      return link;
+    }
+
+    return () => managers.appProfileManager.getChatInviteLink(chatId);
   }
 }

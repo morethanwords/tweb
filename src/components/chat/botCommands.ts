@@ -16,11 +16,7 @@ export default class ChatBotCommands extends AutocompletePeerHelper {
   ) {
     super(appendTo, undefined, CLASS_NAME, (target) => {
       const text = target.querySelector(`.${AutocompletePeerHelper.BASE_CLASS_LIST_ELEMENT}-name`).textContent;
-      return chatInput.getReadyToSend(() => {
-        chatInput.messageInputField.setValueSilently(text);
-        chatInput.sendMessage(true);
-        this.toggle(true);
-      });
+      return chatInput.sendBotCommand(text, undefined, () => this.toggle(true));
     }, 'Chat.BotCommands');
   }
 
@@ -36,14 +32,11 @@ export default class ChatBotCommands extends AutocompletePeerHelper {
       const filtered = processPeerFullForCommands(userId.toPeerId(false), full);
 
       const PADDING_TOP = 8;
-      // const PADDING_BOTTOM = 8;
       const PADDING_BOTTOM = 24;
       const height = filtered.length * 50 + PADDING_TOP + PADDING_BOTTOM;
       this.container.style.setProperty('--height', height + 'px');
 
       this.render(filtered, middleware);
-
-      // this.container.style.top =
     });
   }
 }

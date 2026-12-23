@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => {
     public takeRecords(): IntersectionObserverEntry[] { return []; }
   }
 
-  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/webp;base64,';
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
   vi.stubGlobal('CSS', {supports: () => true});
   vi.stubGlobal('Worker', class Worker {
@@ -89,6 +88,31 @@ afterEach(() => {
 });
 
 describe('conference UI lifecycle', () => {
+  it('shows the camera picked after one that failed in the preview made anew for it', async() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stream = {getVideoTracks: (): MediaStreamTrack[] => []} as unknown as MediaStream;
+    mocks.acquireStream
+    .mockReturnValueOnce({promise: Promise.reject(new Error('no camera')), dispose: vi.fn()})
+    .mockReturnValueOnce({promise: Promise.resolve(stream), dispose: vi.fn()});
+    stubMediaDevices();
+
+    const [camera, setCamera] = createSignal('camera-a');
+    const settings: any = {
+      deviceId: (kind: string) => kind === 'camera' ? camera() : '',
+      label: () => 'Camera',
+      pick: vi.fn()
+    };
+    const host = document.createElement('div');
+    const dispose = render(() => <CallCameraSection settings={settings} />, host);
+    await flushPromises();
+    expect(host.querySelector('video')).toBeNull();
+
+    setCamera('camera-b');
+    await flushPromises();
+    expect(host.querySelector<HTMLVideoElement>('video')?.srcObject).toBe(stream);
+    dispose();
+  });
+
   it('closes every microphone AudioContext on device change and unmount', async() => {
     const contexts: Array<{close: ReturnType<typeof vi.fn>}> = [];
     class AudioContextMock {

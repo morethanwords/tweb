@@ -5,16 +5,8 @@ import {BackdropGradient, paintBackdrop} from '@components/popups/myQrCode/backd
 import {Caption, captionFont, captionPlacement} from '@components/popups/myQrCode/caption';
 import {SurfaceGeometry} from '@components/popups/myQrCode/layout';
 
-/**
- * The picture the screen is copied, shared and saved as: the card on its backdrop, with a margin round it. It is the
- * screen itself cut down, drawn from the same stops, the same field and the same code, so what is exported is what is
- * seen. Nothing here repaints a screen-sized canvas of its own for every change: it runs on demand, at copy.
- */
-
-/** The margin round the card, against the card's width */
 const MARGIN_RATIO = 0.16;
 const MIN_MARGIN = 24;
-/** The picture's pixels per pixel of the screen */
 const SCALE = 3;
 
 export type ExportInput = {
@@ -23,7 +15,6 @@ export type ExportInput = {
   ink: string,
   shadow: string,
   caption?: Caption,
-  /** The painted code and field, as the screen holds them; the field is not there for a theme with none */
   qr: HTMLCanvasElement,
   field?: HTMLCanvasElement
 };

@@ -1,6 +1,3 @@
-// * the send button while what it sends is rewritten first (aiSendFlight.ts)
-
-// * the light's tint: the button's color, lit
 .flight,
 .aura {
   --ai-flight-tint: color-mix(in srgb, var(--primary-color), white 55%);
@@ -35,7 +32,6 @@
   margin: 0;
 }
 
-// * just inside the button's edge, turning round
 .orbit {
   position: absolute;
   inset: 1.25px;
@@ -47,7 +43,6 @@
   }
 }
 
-// * brightest at the head (at the top), into the tint along the tail, a third of the way round
 .tail {
   position: absolute;
   inset: 0;
@@ -73,7 +68,6 @@
   box-shadow: 0 0 3.5px color-mix(in srgb, currentColor, var(--ai-flight-tint) 30%);
 }
 
-// * round the button, outside what it clips
 .aura {
   position: absolute;
   border-radius: 50%;

@@ -14,7 +14,7 @@ import {IconTsx} from '@components/iconTsx';
 
 import styles from '@components/popups/birthday.module.scss';
 import rootScope from '@lib/rootScope';
-import {doubleRaf} from '@helpers/schedulers';
+import {doubleAppWindowFrame} from '@helpers/appWindow';
 import {toastNew} from '@components/toast';
 import {PeerTitleTsx} from '@components/peerTitleTsx';
 import MediaHeader from '@components/mediaHeader';
@@ -55,6 +55,7 @@ export default async function showBirthdayPopup(props: {
   suggestForPeer?: PeerId
   fromProfile?: boolean
   fromSuggestion?: boolean
+  // Returning false keeps the picker open with the entered date, including when a removal fails.
   onSave: (date: Birthday | null) => MaybePromise<boolean>
 }) {
   const managers = bindManagersToSession(rootScope.managers);
@@ -223,7 +224,6 @@ export default async function showBirthdayPopup(props: {
         return availableMonths();
       },
       single: true,
-      // * the field opens it as it gets the focus and takes the keys itself: typing, arrows
       activateFocus: false,
       optionKey: (v) => v.value.toString(),
       renderOption: (props) => (
@@ -286,7 +286,7 @@ export default async function showBirthdayPopup(props: {
       }
     });
 
-    const doubleRafPromise = doubleRaf();
+    const framesPromise = doubleAppWindowFrame();
 
     return (
       <PopupElement managers={managers} class={styles.popup} show={show()} old>
@@ -299,7 +299,7 @@ export default async function showBirthdayPopup(props: {
               name="UtyanBirthday"
               size={120}
               onReady={(animation) => {
-                doubleRafPromise.then(() => {
+                framesPromise.then(() => {
                   setShow(true);
                   animation.playOrRestart();
                 });
@@ -353,8 +353,7 @@ export default async function showBirthdayPopup(props: {
               langKey="BirthdayPopup.Remove"
               color="secondary"
               callback={async() => {
-                await props.onSave(null);
-                return true;
+                return props.onSave(null);
               }}
             />
           </Show>
@@ -365,8 +364,7 @@ export default async function showBirthdayPopup(props: {
               props.suggestForPeer ? 'BirthdayPopup.Suggest' : 'Save'}
             callback={async() => {
               if(!day() || !month()) return;
-              await props.onSave({_: 'birthday', day: day(), month: month().value, year: year()});
-              return true;
+              return props.onSave({_: 'birthday', day: day(), month: month().value, year: year()});
             }}
           />
         </PopupElement.Footer>

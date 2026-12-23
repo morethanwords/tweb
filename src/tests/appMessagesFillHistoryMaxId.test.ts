@@ -5,8 +5,6 @@ import {AppMessagesManager, HistoryStorage} from '@appManagers/appMessagesManage
 import createHistoryStorage from '@appManagers/utils/messages/createHistoryStorage';
 import SlicedArray, {SliceEnd} from '@helpers/slicedArray';
 
-// A basic group whose history slice reaches the newest messages while `maxId` stays below them:
-// the chat opens at `maxId`, so those messages are never shown.
 const CHAT_ID = 4675771418 as ChatId;
 const PEER_ID = CHAT_ID.toPeerId(true);
 
@@ -41,12 +39,11 @@ describe('history fill that extends the bottom-end slice', () => {
       reloadConversation: (peerId: PeerId) => reloaded.push(peerId)
     });
 
-    // * offset_id_offset 5 with only 4 newer messages, as the server answered live for a basic group:
-    // * a request that did load everything newer is not judged to be the bottom end
     const result = {
       _: 'messages.messagesSlice',
       pFlags: {},
       count: 2147483647,
+      // A live basic group returned offset_id_offset 5 with only four newer messages, so the offset alone misses the history end.
       offset_id_offset: 5,
       messages: [160, 159, 158, 157, 153, 152].map(makeMessage),
       chats: [],

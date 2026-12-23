@@ -30,7 +30,6 @@ test('leaves a newer request kept in its place, and an answered one', async() =>
   expect(slot.request).toBe(answered);
 });
 
-// * one of the requests it is used for: the default emoji statuses of the status picker
 test('asks for the default emoji statuses again after a request that failed', async() => {
   const manager = new AppUsersManager();
   const statuses = {_: 'account.emojiStatuses', hash: '1', statuses: [] as any[]};
@@ -50,7 +49,6 @@ test('asks for the default emoji statuses again after a request that failed', as
   expect(calls).toBe(2);
 });
 
-// * and the channels recommended under a channel (or the similar channels of the search)
 test('asks for channel recommendations again after a request that failed', async() => {
   const manager = new AppChatsManager();
   const recommended = {_: 'messages.chats', chats: [] as any[]};
@@ -72,7 +70,6 @@ test('asks for channel recommendations again after a request that failed', async
   expect(calls).toBe(2);
 });
 
-// * and the global privacy settings, which opening a chat reads for its gift button
 test('asks for the global privacy settings again after a request that failed', async() => {
   const manager = new AppPrivacyManager();
   const settings = {_: 'globalPrivacySettings', pFlags: {}};
@@ -88,7 +85,6 @@ test('asks for the global privacy settings again after a request that failed', a
   expect(invokeApi).toHaveBeenCalledTimes(2);
 });
 
-// * and the cloud drafts of other devices, asked for with the first page of the chat list
 test('asks for the cloud drafts again after a request that failed', async() => {
   const manager = new AppDraftsManager();
   const invokeApi = vi.fn()

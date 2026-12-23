@@ -1,8 +1,3 @@
-/*
- * An MP3 put together byte by byte: an ID3v2.3 tag of the frames given, then silent MPEG frames a
- * browser plays. What a tagged track is made of, for the tests and the sandbox's music story.
- */
-
 const encodeAscii = (text: string) => [...text].map((char) => char.charCodeAt(0));
 
 function id3Frame(id: string, body: number[]) {
@@ -16,7 +11,6 @@ function id3Frame(id: string, body: number[]) {
   ];
 }
 
-/** A text frame (`TIT2` the title, `TPE1` the artist, `TPE2` the album's artist) in ISO-8859-1 (0) or UTF-16 with a BOM (1) */
 export function id3TextFrame(id: string, text: string, encoding: 0 | 1) {
   return id3Frame(id, [
     encoding,
@@ -26,12 +20,10 @@ export function id3TextFrame(id: string, text: string, encoding: 0 | 1) {
   ]);
 }
 
-/** The front cover */
 export function id3PictureFrame(mimeType: string, data: Uint8Array) {
   return id3Frame('APIC', [0, ...encodeAscii(mimeType), 0, 3, 0, ...data]);
 }
 
-/** The tag of `frames` (none: no tag at all) and silent MPEG-1 Layer III frames, 128 kbps at 44.1 kHz */
 export function makeMp3(frames: number[][], seconds = 5) {
   const body = frames.flat();
   const size = body.length;

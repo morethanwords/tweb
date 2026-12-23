@@ -11,7 +11,6 @@
   background-color: var(--surface-color);
 }
 
-// * one's stories side by side, the one the list is of marked: another one is chosen there (Android)
 .strip {
   display: flex;
   justify-content: safe center;
@@ -107,7 +106,6 @@
   min-width: 0;
 }
 
-// * the order the list goes in: its icon, and the arrow of the menu it opens
 .sort {
   flex: 0 0 auto;
   display: flex;
@@ -146,7 +144,6 @@
   padding: .5rem 0;
 }
 
-// * a row with something on its end: the reaction, or the story a repost or a forward is
 .row {
   padding-inline-end: 3.25rem !important;
 
@@ -155,7 +152,6 @@
   }
 }
 
-// * one who no longer sees the stories, hidden from them or blocked (Android)
 .hidden {
   :global(.dialog-avatar),
   :global(.row-title-row),
@@ -183,7 +179,6 @@
   }
 }
 
-// * why the list is empty, in its middle
 .stub {
   display: flex;
   flex-direction: column;
@@ -212,7 +207,6 @@
   }
 }
 
-// * why the list ends there, past its last row
 .hint {
   padding: 1rem 1.25rem;
   text-align: center;

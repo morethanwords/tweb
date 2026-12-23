@@ -189,6 +189,7 @@ function setAttrs(el: any, attrs: { name: string; value: string; prefix?: string
 }
 
 /**
+/**
  * tweb: the host's own HTML parser (host/html-tree.ts, the format is there), when the glue has one: parse5 in this
  * interpreter took most of a widget's first task. Null: parse here.
  */
@@ -213,12 +214,22 @@ function setFlatAttrs(el: any, attrs: string[]) {
   }
 }
 
-/** build() for the host's tree. */
+/**
+ * build() for the host's tree. tweb: a loop over the open levels like build() below (v0.6.5), not a recursion: each
+ * level was a QuickJS call on the glue's native stack.
+ */
 function buildTree(nodes: any[], parent: any, inertScripts = false): void {
-  for (const c of nodes) {
-    if (typeof c === 'string') parent.appendChild(document.createTextNode(c));
+  const stack: { kids: any[]; i: number; parent: any }[] = [{ kids: nodes, i: 0, parent }];
+  while (stack.length) {
+    const top = stack[stack.length - 1];
+    if (top.i >= top.kids.length) {
+      stack.pop();
+      continue;
+    }
+    const c = top.kids[top.i++];
+    if (typeof c === 'string') top.parent.appendChild(document.createTextNode(c));
     else if (!Array.isArray(c)) continue;
-    else if (c[0] === 0) parent.appendChild(document.createComment(String(c[1])));
+    else if (c[0] === 0) top.parent.appendChild(document.createComment(String(c[1])));
     else if (typeof c[0] === 'string') {
       let el: any;
       try {
@@ -228,19 +239,30 @@ function buildTree(nodes: any[], parent: any, inertScripts = false): void {
       }
       if (Array.isArray(c[2])) setFlatAttrs(el, c[2]);
       if (inertScripts && c[0] === 'script') el[SCRIPT_INERT] = true;
-      parent.appendChild(el);
+      top.parent.appendChild(el);
       const kids = Array.isArray(c[3]) ? c[3] : [];
-      if (c[0] === 'template' && el.content) buildTree(kids, el.content, inertScripts);
-      else buildTree(kids, el, inertScripts);
+      stack.push({ kids, i: 0, parent: c[0] === 'template' && el.content ? el.content : el });
     }
   }
 }
 
-/** Append linkedom nodes for the children of a parse5 node. */
+/**
+ * Append linkedom nodes for the children of a parse5 node, in document order. A loop over the open levels, not a
+ * recursion: markup nested past the depth cap has to reach the validator's limit (tweb: upstream's comment said 2000
+ * deep is legal, which the depth cap — 1024, 64 in tweb (UPSTREAM.md item 16) — no longer allows), and each level of a
+ * recursion was a QuickJS call on the glue's native stack.
+ */
 export function build(p5: any, parent: any, inertScripts = false): void {
-  for (const c of p5.childNodes ?? []) {
-    if (c.nodeName === '#text') parent.appendChild(document.createTextNode(c.value));
-    else if (c.nodeName === '#comment') parent.appendChild(document.createComment(c.data));
+  const stack: { kids: any[]; i: number; parent: any }[] = [{ kids: p5.childNodes ?? [], i: 0, parent }];
+  while (stack.length) {
+    const top = stack[stack.length - 1];
+    if (top.i >= top.kids.length) {
+      stack.pop();
+      continue;
+    }
+    const c = top.kids[top.i++];
+    if (c.nodeName === '#text') top.parent.appendChild(document.createTextNode(c.value));
+    else if (c.nodeName === '#comment') top.parent.appendChild(document.createComment(c.data));
     else if (c.tagName) {
       let el: any;
       try {
@@ -250,9 +272,9 @@ export function build(p5: any, parent: any, inertScripts = false): void {
       }
       setAttrs(el, c.attrs);
       if (inertScripts && c.tagName === 'script') el[SCRIPT_INERT] = true;
-      parent.appendChild(el);
-      if (c.tagName === 'template' && c.content && el.content) build(c.content, el.content, inertScripts);
-      else build(c, el, inertScripts);
+      top.parent.appendChild(el);
+      if (c.tagName === 'template' && c.content && el.content) stack.push({ kids: c.content.childNodes ?? [], i: 0, parent: el.content });
+      else stack.push({ kids: c.childNodes ?? [], i: 0, parent: el });
     }
   }
 }

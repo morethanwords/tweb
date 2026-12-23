@@ -27,7 +27,6 @@ export function showRtmpRecordPopup() {
 
   const onSubmit = (params: CallRecordParams) => {
     setShow(false);
-    // * on the stream's account: the tab may show another one by now
     const {currentCall} = rtmpCallsController;
     currentCall.managers.appGroupCallsManager.startRecording(
       currentCall.inputCall,
@@ -58,7 +57,6 @@ interface RtmpRecordPopupContentProps {
 
 const TITLE_MAX_LENGTH = 40
 
-// With `?a11y=1` each picture sits in a toggle button; without it the picture takes the click itself.
 function OrientationChoice(props: {pressed: boolean, onChoose: () => void, children: JSX.Element}) {
   if(Modes.a11y) {
     return <button type="button" aria-pressed={props.pressed} onClick={props.onChoose}>{props.children}</button>;

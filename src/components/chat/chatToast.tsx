@@ -19,16 +19,7 @@ type CurrentToast = {
 let current: CurrentToast;
 let isListenerSet = false;
 
-/**
- * A toast docked just below the chat topbar (and floating pinned plates).
- *
- * Mounted on the .chat element (sibling to .topbar / .bubbles), NOT inside
- * .bubbles: .bubbles is a transformed z-index:1 stacking context that would
- * trap the toast below the topbar (z-index:2) and chat input. Docking is done
- * by the chat-toast class (see _chatToast.scss).
- *
- * Only one toast is shown at a time — showing a new one hides the previous.
- */
+/** Mounted on `.chat`, not inside `.bubbles`: that transformed stacking context would trap the toast below the topbar. */
 export default function showChatToast(options: {
   textElement: HTMLElement | DocumentFragment,
   title?: HTMLElement,
@@ -36,7 +27,6 @@ export default function showChatToast(options: {
   icon?: Icon,
   class?: string,
   duration?: number,
-  // 'slide' emerges from behind the topbar, 'fade' rises into place fading in
   animation?: 'slide' | 'fade',
   closeOnPeerChange?: boolean,
   onHide?: () => void

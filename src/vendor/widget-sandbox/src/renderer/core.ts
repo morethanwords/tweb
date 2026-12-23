@@ -14,7 +14,7 @@
 // and invoked explicitly ("primordials"); nothing is looked up on `document` or
 // on a widget element after start-up.
 
-import { EVENT_TYPES, type CanvasCmd, type HostToRenderer, type Query, type RenderOp, type RendererToHost, type WidgetEvent } from '../shared/protocol';
+import { EVENT_NAME_LENGTH, EVENT_TYPES, type CanvasCmd, type HostToRenderer, type Query, type RenderOp, type RendererToHost, type WidgetEvent } from '../shared/protocol';
 import { PROFILE_UA_STYLESHEET } from '../shared/profile-tables';
 import { THEME_VARIABLES, contentSafeAreaVariables, themeVariables } from '../shared/sdk-policy';
 import { GestureArbiter, claimOf, type GestureClaim, type GestureVerdict, type PointerKind } from '../shared/gesture-policy';
@@ -22,6 +22,8 @@ import { PaintCounter, animationPaint, boxPaint, boxShadowBlurred, boxShadowWith
 import { LAYOUT_LEVELS, layoutBudget, mayAllGrid, mayAnimate, mayDisplayGrid, widenSelector } from '../shared/layout-policy';
 import { AnimationState, applyAnims, cssAnimationList, isCSSAnimation, isCSSTransition } from './web-animations';
 import { TOUCH_ACTION_CLAIM, engineTouchAction } from './touch-action';
+// tweb: the renderer's backstops behind the validator's canvas limits (Web A 1.12)
+import { CANVAS_MAX_COLOR_STOPS, CANVAS_MAX_PAINTS, CANVAS_MAX_PATHS, CANVAS_MAX_PATH_SEGMENTS, svgSegments } from '../shared/canvas-policy';
 
 /** Where the core renders: a whole document (iframe, native WebViews) or a shadow root inside the host page. */
 export interface RendererEnv {
@@ -87,6 +89,11 @@ export interface RendererCore {
    * parsed again, get their widened touch-action back.
    */
   rebind(): void;
+  /**
+   * tweb: the message's protection (Web A 1.13 / 4.2): protected, a copy or a cut inside the widget is cancelled and a
+   * press never starts a selection, not even on `user-select: text` (one already made in it goes). Off by default.
+   */
+  setInteractionPolicy(policy: { isProtected: boolean }): void;
   destroy(): void;
 }
 
@@ -126,8 +133,22 @@ const svgStyleOf = getter(SVGElement.prototype, 'style');
 const styleOf = (el: Element): CSSStyleDeclaration => (el instanceof SVGElement ? svgStyleOf(el) : htmlStyleOf(el));
 const sheetOf = getter(HTMLStyleElement.prototype, 'sheet');
 const isConnectedOf = getter(Node.prototype, 'isConnected');
+const nodeContains = uncurry(Node.prototype.contains);
 const matches = uncurry(Element.prototype.matches);
 const getAnimationsOf = uncurry(Element.prototype.getAnimations);
+const ownerDocumentOf = getter(Node.prototype, 'ownerDocument');
+// tweb: the time of a document's timeline, the same for every event of a frame (`animationLookup`); null where it has
+// none (a page without Web Animations: jsdom)
+const timelineOf = Object.getOwnPropertyDescriptor(Document.prototype, 'timeline')?.get;
+const timelineTimeOf = typeof AnimationTimeline === 'undefined' ? undefined : Object.getOwnPropertyDescriptor(AnimationTimeline.prototype, 'currentTime')?.get;
+const frameTimeOf = (node: Node): number | null => {
+  try {
+    const time: unknown = timelineTimeOf?.call(timelineOf?.call(ownerDocumentOf(node)));
+    return typeof time === 'number' ? time : null;
+  } catch {
+    return null;
+  }
+};
 
 /** Defense in depth: the validator never emits these, but the renderer refuses them regardless. */
 const FORBIDDEN_TAGS = new Set(['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'link', 'meta', 'base', 'portal', 'noscript', 'set', 'template', 'audio', 'video', 'source', 'track',
@@ -168,9 +189,9 @@ const noop = () => {};
  * context menu is cancelled (the bubble's own menu wins), a mouse press neither
  * moves the focus into the widget nor starts a text selection unless it lands on
  * text the widget made selectable (`user-select: text`, D18), and the focus
- * never stays in it.
+ * never stays in it. tweb: `copy` and `cut` are cancelled while the content is protected (setInteractionPolicy).
  */
-const SWALLOWED = ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'contextmenu', 'mousedown', 'focusin', 'submit', 'selectstart'];
+const SWALLOWED = ['keydown', 'keyup', 'keypress', 'beforeinput', 'input', 'contextmenu', 'mousedown', 'focusin', 'submit', 'selectstart', 'copy', 'cut'];
 
 function decodeBase64(b64: string): Uint8ClampedArray<ArrayBuffer> {
   const bin = atob(b64);
@@ -198,6 +219,83 @@ function emojiImage(src: string) {
     emojiImages.set(src, image);
   }
   return image.complete && image.naturalWidth ? image : undefined;
+}
+
+/** tweb: a widget's frames come at most this often (Web A 2.1): a 120–165 Hz display's rate spent its quota in bursts. */
+export const WIDGET_FRAME_INTERVAL = 1000 / 60;
+/** tweb: how early a frame still counts as due, for the jitter of the display's timestamps. */
+const FRAME_SLACK = 2;
+/**
+ * tweb: whether the browser's frame at `time` goes to the widget (`requestFrame`), and the deadline after it. The deadline
+ * advances by the interval from where it was, not from the frame taken (that leaves 37.5, 45 or 48 Hz of a 75, 90 or
+ * 144 Hz display), and starts again at a frame far from it: the first one (NaN), one after a pause, another clock.
+ */
+export function paceFrame(time: number, next: number): { deliver: boolean; next: number } {
+  if (!(time - next <= WIDGET_FRAME_INTERVAL && next - time <= 2 * WIDGET_FRAME_INTERVAL)) next = time;
+  if (time < next - FRAME_SLACK) return { deliver: false, next };
+  return { deliver: true, next: next + WIDGET_FRAME_INTERVAL };
+}
+
+/**
+ * tweb: how many starts of a frame ask their elements before the rest of the frame reads all of the widget's
+ * (`animationLookup`): two in Chromium, whose element's call is a pass over the document's animations; every one
+ * elsewhere, where it is a pass over the element's own and reading all of them is what costs.
+ */
+export const asksBeforeReading = (): number =>
+  /Chrome/.test(navigator.userAgent) && /Google Inc/.test(navigator.vendor) ? 2 : Infinity;
+/**
+ * tweb: how the paint count finds the animation a start event is of (UPSTREAM.md, item 20). An element's
+ * getAnimations() is, in Chromium, a pass over every animation of the document, sorted in their order, whichever element
+ * asks: a thousand animations started together made a thousand such passes and held the page 17 s. Elsewhere (Firefox,
+ * WebKit) it is a pass over the element's own, and reading all of a widget's animations is the dearer. So the first
+ * `asks` starts of a frame (`asksBeforeReading`) `ask` their elements, and the frame's other starts look themselves up in
+ * one reading of all of the widget's (`readAll`): a frame costs at most that many askings and a reading, and one of
+ * fewer starts what it did. The frame is told by `frameOf` — the time of the document's timeline, the same for every event of
+ * a frame —, null for none: every start asks. Nothing is kept from one frame to the next: what was read goes when the
+ * task that read it ends (a timeout), and with `forget`, after which the frame counts its asks again — the renderer
+ * calls it for what the widget changes, which the engine in the page (`inline`) applies between two starts of a task.
+ */
+export function animationLookup(
+  frameOf: (el: Element) => number | null,
+  ask: (el: Element, pseudo: boolean) => readonly Animation[],
+  readAll: () => readonly Animation[],
+  asks: number
+): { find(el: Element, pseudo: boolean): readonly Animation[]; forget(): void } {
+  let frame: number | null = null;
+  // the starts that asked since the frame began, or since `forget`
+  let asked = 0;
+  let byTarget: Map<Element, Animation[]> | null = null;
+  let forgetting: ReturnType<typeof setTimeout> | 0 = 0;
+  const forget = () => {
+    if (forgetting) clearTimeout(forgetting);
+    forgetting = 0;
+    byTarget = null;
+    asked = 0;
+  };
+  const find = (el: Element, pseudo: boolean): readonly Animation[] => {
+    const time = frameOf(el);
+    if (time === null || time !== frame) {
+      frame = time;
+      forget();
+    }
+    if (!byTarget && (time === null || asked < asks)) {
+      asked++;
+      return ask(el, pseudo);
+    }
+    if (!byTarget) {
+      byTarget = new Map();
+      for (const a of readAll()) {
+        const target = (a.effect as KeyframeEffect | null)?.target;
+        if (!target) continue;
+        const list = byTarget.get(target);
+        if (list) list.push(a);
+        else byTarget.set(target, [a]);
+      }
+      forgetting = setTimeout(forget);
+    }
+    return byTarget.get(el) ?? [];
+  };
+  return { find, forget };
 }
 
 export function createRenderer(env: RendererEnv): RendererCore {
@@ -355,9 +453,27 @@ function showText(t: Text, data: string) {
   placeText(t);
 }
 
-function forget(node: Node) {
-  const id = ids.get(node);
-  if (id !== undefined) {
+/**
+ * `visit` on `root` and every node under it, in document order; `visit` returning false skips that node's subtree. A walk
+ * by the sibling and parent links, not a recursion: a widget may nest its 2000 nodes, deeper than a WebView's stack
+ * should be trusted with. The subtree must not change during the walk.
+ */
+function walkSubtree(root: Node, visit: (n: Node) => boolean | void) {
+  let n: Node | null = root;
+  while (n) {
+    if (visit(n) !== false) {
+      const c = firstChildOf(n);
+      if (c) { n = c; continue; }
+    }
+    while (n && n !== root && !nextSiblingOf(n)) n = parentNodeOf(n);
+    n = n && n !== root ? nextSiblingOf(n) : null;
+  }
+}
+
+function forget(root: Node) {
+  walkSubtree(root, (node) => {
+    const id = ids.get(node);
+    if (id === undefined) return;
     nodes.delete(id);
     ids.delete(node);
     canvases.delete(id);
@@ -376,8 +492,7 @@ function forget(node: Node) {
     if (entry) { emojiParts -= entry.extra; wrapped.delete(node as Text); }
     // tweb: what the sheet overrode counts again (refreshSheets no longer sees it to notice it went)
     if (node instanceof HTMLStyleElement && widgetStyles.delete(node)) { paintSheetsDirty = layoutSheetsDirty = true; paintEverything(); }
-  }
-  for (let c = firstChildOf(node); c; c = nextSiblingOf(c)) forget(c);
+  });
 }
 
 // ───────────────────────── canvas sizes ─────────────────────────
@@ -566,8 +681,11 @@ function applyOp(op: RenderOp) {
       const held = hostHidden && PLAY_STATE_STYLE.test(op.name);
       if (held) releasePlayState(node as Element);
       if (op.name === 'touch-action') style.removeProperty(TOUCH_ACTION_CLAIM);
-      if (op.value === '') style.removeProperty(op.name);
-      else style.setProperty(op.name, op.value, op.important ? 'important' : '');
+      // tweb: a value the page does not take (setProperty ignores it) leaves the property unset, as one the validator
+      // refuses does (it sends an empty value), never the value before: the validator lets go of what that one showed
+      // (its images, validator.ts holdImages)
+      style.removeProperty(op.name);
+      if (op.value !== '') style.setProperty(op.name, op.value, op.important ? 'important' : '');
       if (op.name === 'touch-action') widenTouchAction(style);
       if (held) holdPlayState(node as Element);
       return;
@@ -623,6 +741,10 @@ interface CanvasState {
   ctx: CanvasRenderingContext2D;
   objects: Map<number, CanvasGradient | CanvasPattern | null>;
   paths: Map<number, Path2D>;
+  /** tweb: the color stops each gradient took (CANVAS_MAX_COLOR_STOPS). */
+  stops: Map<number, number>;
+  /** tweb: the commands each path holds, SVG data by its estimate (CANVAS_MAX_PATH_SEGMENTS). */
+  segments: Map<number, number>;
 }
 const canvases = new Map<number, CanvasState>();
 
@@ -631,7 +753,7 @@ function canvasState(id: number, el: HTMLCanvasElement): CanvasState | null {
   if (!st) {
     const ctx = HTMLCanvasElement.prototype.getContext.call(el, '2d') as CanvasRenderingContext2D | null;
     if (!ctx) return null;
-    st = { ctx, objects: new Map(), paths: new Map() };
+    st = { ctx, objects: new Map(), paths: new Map(), stops: new Map(), segments: new Map() };
     canvases.set(id, st);
   }
   return st;
@@ -739,6 +861,8 @@ function replay(id: number, el: HTMLCanvasElement, cmds: CanvasCmd[]) {
           el.height = rest[0];
           break;
         case 'g': {
+          // tweb: a new id past the cap is not made (the validator stops the widget first); a live one is never evicted
+          if (!st.objects.has(name) && st.objects.size >= CANVAS_MAX_PAINTS) break;
           const [type, ...args] = rest;
           let obj: CanvasGradient | CanvasPattern | null = null;
           if (type === 'linear') obj = ctx.createLinearGradient(...args);
@@ -749,18 +873,40 @@ function replay(id: number, el: HTMLCanvasElement, cmds: CanvasCmd[]) {
             if (src) obj = ctx.createPattern(src, args[1] ?? 'repeat');
           }
           st.objects.set(name, obj);
+          st.stops.delete(name);
           break;
         }
-        case 'gs':
-          (st.objects.get(name) as CanvasGradient | undefined)?.addColorStop(rest[0], rest[1]);
+        case 'gs': {
+          const gradient = st.objects.get(name) as CanvasGradient | null | undefined;
+          // tweb: the stops past the cap are ignored
+          const stops = st.stops.get(name) ?? 0;
+          if (!gradient || stops >= CANVAS_MAX_COLOR_STOPS) break;
+          st.stops.set(name, stops + 1);
+          gradient.addColorStop(rest[0], rest[1]);
           break;
-        case 'pn':
-          st.paths.set(name, typeof rest[0] === 'string' ? new Path2D(rest[0]) : new Path2D());
+        }
+        case 'pn': {
+          // tweb: as gradients: no new id past the cap, no live one evicted; SVG data past the segment cap draws nothing
+          if (!st.paths.has(name) && st.paths.size >= CANVAS_MAX_PATHS) break;
+          const segments = typeof rest[0] === 'string' ? svgSegments(rest[0]) : 0;
+          const svg = typeof rest[0] === 'string' && segments <= CANVAS_MAX_PATH_SEGMENTS;
+          st.paths.set(name, svg ? new Path2D(rest[0]) : new Path2D());
+          st.segments.set(name, svg ? segments : 0);
           break;
+        }
         case 'pc': {
           const path = st.paths.get(name) as any;
           const [method, ...args] = rest;
-          if (path) path[method](...args.map((a: any) => resolveArg(st, a)));
+          // tweb: never a native addPath of another path (the validator refuses it: a self-add doubles a path each
+          // time); an SVG-data path's own data comes as addSvgPath (Web A 1.3). Commands past the segment cap are ignored.
+          if (!path || method === 'addPath') break;
+          const svg = method === 'addSvgPath';
+          if (svg && typeof args[0] !== 'string') break;
+          const segments = (st.segments.get(name) ?? 0) + (svg ? svgSegments(args[0]) : 1);
+          if (segments > CANVAS_MAX_PATH_SEGMENTS) break;
+          st.segments.set(name, segments);
+          if (svg) path.addPath(new Path2D(args[0]));
+          else path[method](...args.map((a: any) => resolveArg(st, a)));
           break;
         }
       }
@@ -925,6 +1071,8 @@ const pendingMoves = new Map<string, WidgetEvent>();
 let moveFrame = 0;
 /** Pending `requestFrame` from the host (one at a time: the shim coalesces its callbacks into one request). */
 let frameReq = 0;
+/** tweb: when the widget's next frame is due (paceFrame), on this realm's clock. */
+let nextFrameAt = NaN;
 /** Set by the `frozen` op: the runtime is gone, the last render stays as a static snapshot. */
 let frozen = false;
 
@@ -984,9 +1132,11 @@ function serialize(e: Event, targetId: number): WidgetEvent {
     ev.modifiers = (m.altKey ? 1 : 0) | (m.ctrlKey ? 2 : 0) | (m.metaKey ? 4 : 0) | (m.shiftKey ? 8 : 0);
   }
   if (t instanceof HTMLImageElement && e.type === 'load') { ev.naturalWidth = t.naturalWidth; ev.naturalHeight = t.naturalHeight; }
-  // tweb: what an animation or a transition event says (anim.events); the names are the widget's own
-  if ('animationName' in e) { const a = e as AnimationEvent; ev.animationName = a.animationName; ev.elapsedTime = a.elapsedTime; ev.pseudoElement = a.pseudoElement; }
-  if ('propertyName' in e) { const tr = e as TransitionEvent; ev.propertyName = tr.propertyName; ev.elapsedTime = tr.elapsedTime; ev.pseudoElement = tr.pseudoElement; }
+  // tweb: what an animation or a transition event says (anim.events); the names are the widget's own, as long as a name
+  // may be (UPSTREAM.md, item 19: one of 20,000 characters went with every iteration)
+  const name = (value: string) => value.length > EVENT_NAME_LENGTH ? value.slice(0, EVENT_NAME_LENGTH) : value;
+  if ('animationName' in e) { const a = e as AnimationEvent; ev.animationName = name(a.animationName); ev.elapsedTime = a.elapsedTime; ev.pseudoElement = name(a.pseudoElement); }
+  if ('propertyName' in e) { const tr = e as TransitionEvent; ev.propertyName = name(tr.propertyName); ev.elapsedTime = tr.elapsedTime; ev.pseudoElement = name(tr.pseudoElement); }
   if (t instanceof HTMLDetailsElement && e.type === 'toggle') ev.open = t.open;
   return ev;
 }
@@ -1375,7 +1525,12 @@ let win: Window = window;
 function onFrame(time: number) {
   frameReq = 0;
   // on this realm's clock, which the engine's `now` reads
-  post({ type: 'frame', time: time + win.performance.timeOrigin - performance.timeOrigin });
+  const at = time + win.performance.timeOrigin - performance.timeOrigin;
+  // tweb: at most 60 a second (paceFrame); one not due asks for the next, still one request at a time
+  const pace = paceFrame(at, nextFrameAt);
+  nextFrameAt = pace.next;
+  if (!pace.deliver) { frameReq = win.requestAnimationFrame(onFrame); return; }
+  post({ type: 'frame', time: at });
 }
 
 function onResizeEntries(entries: ResizeObserverEntry[]) {
@@ -1590,9 +1745,11 @@ function refreshSheets() {
 
 /** The boxes of `el` and of everything under it are gone (display: none, removed, moved away). */
 function clearBoxes(el: Element) {
-  const id = ids.get(el);
-  if (id !== undefined) { paint.removeBox(id * 4); paint.removeBox(id * 4 + BEFORE); paint.removeBox(id * 4 + AFTER); }
-  for (let c = firstChildOf(el); c; c = nextSiblingOf(c)) if (c instanceof Element) clearBoxes(c);
+  walkSubtree(el, (n) => {
+    if (!(n instanceof Element)) return false;
+    const id = ids.get(n);
+    if (id !== undefined) { paint.removeBox(id * 4); paint.removeBox(id * 4 + BEFORE); paint.removeBox(id * 4 + AFTER); }
+  });
 }
 
 /** A `<button>` that is disabled or held down: its opacity is the button's own dimming, not a heavy effect (paint-policy.ts). */
@@ -1615,33 +1772,45 @@ function pseudoPaint(el: Element, key: number, which: '::before' | '::after') {
 }
 
 /** Recomputes the boxes of `el` and of its subtree (`hidden`: an ancestor is display: none). */
-function scanBoxes(el: Element, hidden: boolean) {
-  const id = ids.get(el);
+function scanBoxes(root: Element, hidden: boolean) {
   // the renderer's own elements (the stopped badge) are no boxes of the widget's
-  if (id === undefined) return;
-  if (hidden) return clearBoxes(el);
-  const cs = getComputedStyle(el);
-  const display = cs.display;
-  if (hidesSubtree(display)) return clearBoxes(el);
-  const key = id * 4;
-  paint.setBox(key, stylePaint(cs, display, false, el));
-  if (pseudoSelector && matches(el, pseudoSelector)) {
-    pseudoPaint(el, key + BEFORE, '::before');
-    pseudoPaint(el, key + AFTER, '::after');
-  } else {
-    paint.setBox(key + BEFORE, null);
-    paint.setBox(key + AFTER, null);
-  }
-  for (let c = firstChildOf(el); c; c = nextSiblingOf(c)) if (c instanceof Element) scanBoxes(c, false);
+  if (ids.get(root) === undefined) return;
+  if (hidden) return clearBoxes(root);
+  walkSubtree(root, (el) => {
+    if (!(el instanceof Element)) return false;
+    const id = ids.get(el);
+    if (id === undefined) return false;
+    const cs = getComputedStyle(el);
+    const display = cs.display;
+    if (hidesSubtree(display)) {
+      clearBoxes(el);
+      return false;
+    }
+    const key = id * 4;
+    paint.setBox(key, stylePaint(cs, display, false, el));
+    if (pseudoSelector && matches(el, pseudoSelector)) {
+      pseudoPaint(el, key + BEFORE, '::before');
+      pseudoPaint(el, key + AFTER, '::after');
+    } else {
+      paint.setBox(key + BEFORE, null);
+      paint.setBox(key + AFTER, null);
+    }
+  });
 }
 
 /** Whether `n` or an element above it (up to the widget's root) is display: none; remembered for one count. */
 function hiddenAt(n: Node | null, memo: Map<Node, boolean>): boolean {
-  if (!(n instanceof Element)) return false;
-  let v = memo.get(n);
-  if (v !== undefined) return v;
-  v = hidesSubtree(getComputedStyle(n).display) || (n !== HTML && hiddenAt(parentNodeOf(n), memo));
-  memo.set(n, v);
+  // Up the ancestors until an answer (a loop, not a recursion: see walkSubtree); every element passed on the way gets it.
+  const passed: Element[] = [];
+  let v = false;
+  for (let p = n; p instanceof Element; p = parentNodeOf(p)) {
+    const known = memo.get(p);
+    if (known !== undefined) { v = known; break; }
+    passed.push(p);
+    if (hidesSubtree(getComputedStyle(p).display)) { v = true; break; }
+    if (p === HTML) break;
+  }
+  for (const p of passed) memo.set(p, v);
   return v;
 }
 
@@ -1758,6 +1927,16 @@ function onPaintAnimation(e: Event) {
   schedulePaint();
 }
 
+/** tweb: the animations of the element a start event is of, for the paint count (`animationLookup`). */
+const startingAnimations = animationLookup(
+  frameTimeOf,
+  (el, pseudo) => getAnimationsOf(el, pseudo ? { subtree: true } : undefined) as Animation[],
+  () => getAnimationsOf(HTML, { subtree: true }) as Animation[],
+  asksBeforeReading()
+);
+/** tweb: what the host hands the renderer that changes the widget's elements or their styles, and with them its animations. */
+const CHANGES_ANIMATIONS: ReadonlySet<string> = new Set(['ops', 'anim', 'theme', 'safeArea', 'visibility']);
+
 /**
  * What the CSS animation `name` (or the transition of property `name`) running on `el` or its pseudo-element adds,
  * from its keyframes (a transition's: its two ends). A transition the engine no longer lists counts by its property
@@ -1765,7 +1944,7 @@ function onPaintAnimation(e: Event) {
  */
 function cssAnimationPaint(el: Element, transition: boolean, name: string, pseudo: string): BoxPaint | null {
   // tweb: of any realm (isCSSTransition)
-  for (const a of getAnimationsOf(el, pseudo ? { subtree: true } : undefined) as Animation[]) {
+  for (const a of startingAnimations.find(el, pseudo !== '')) {
     if (transition ? !isCSSTransition(a) || a.transitionProperty !== name : !isCSSAnimation(a) || a.animationName !== name) continue;
     const effect = a.effect as KeyframeEffect | null;
     if (!effect || effect.target !== el || (effect.pseudoElement ?? '') !== pseudo) continue;
@@ -1840,10 +2019,10 @@ function drawWithoutEffects() {
   } catch {}
   // Read before the layer goes in: a box that was fully transparent stays invisible (hidden) rather than turning opaque.
   const fixes: [CSSStyleDeclaration, string, string][] = [];
-  const visit = (el: Element) => {
-    if (!ids.has(el)) return;
+  walkSubtree(HTML, (el) => {
+    if (!(el instanceof Element) || !ids.has(el)) return false;
     const cs = getComputedStyle(el);
-    if (hidesSubtree(cs.display)) return;
+    if (hidesSubtree(cs.display)) return false;
     const style = styleOf(el);
     if (parseFloat(cs.opacity) === 0) fixes.push([style, 'visibility', 'hidden']);
     if (boxShadowBlurred(cs.boxShadow)) fixes.push([style, 'box-shadow', boxShadowWithoutBlur(cs.boxShadow)]);
@@ -1851,9 +2030,7 @@ function drawWithoutEffects() {
     for (const prop of ['filter', 'backdrop-filter', '-webkit-backdrop-filter', 'opacity']) {
       if (style.getPropertyValue(prop) && !(prop === 'opacity' && buttonState(el) === 'disabled')) fixes.push([style, prop, '']);
     }
-    for (let c = firstChildOf(el); c; c = nextSiblingOf(c)) if (c instanceof Element) visit(c);
-  };
-  visit(HTML);
+  });
   const sheet = createElement(doc, 'style');
   setTextContent(sheet, NO_EFFECTS_CSS);
   insertBefore(HEAD, sheet, firstChildOf(HEAD));
@@ -2040,14 +2217,17 @@ function checkLayout(always = false) {
   // counted, what is in them is)
   const levels: number[] = [];
   let count = 0;
-  const visit = (node: Node, level: number) => {
+  // tweb: an explicit stack of (node, level), not a recursion, as the walks of v0.6.5 (walkSubtree): a widget's nodes nest
+  // up to the validator's depth cap, the renderer's wrappers on top
+  const visit: [Node, number][] = [[HTML, 0]];
+  while (visit.length) {
+    const [node, level] = visit.pop()!;
     const own = ids.has(node);
     if (own) { count++; levels[level] = (levels[level] ?? 0) + 1; }
-    if (!(node instanceof Element)) return;
+    if (!(node instanceof Element)) continue;
     const below = own && level < LAYOUT_LEVELS - 1 && mayGrid(node) ? level + 1 : level;
-    for (let c = firstChildOf(node); c; c = nextSiblingOf(c)) visit(c, below);
-  };
-  visit(HTML, 0);
+    for (let c = firstChildOf(node); c; c = nextSiblingOf(c)) visit.push([c, below]);
+  }
   const budget = layoutBudget(count);
   let boxes = 0, keep = 0;
   for (let level = 0; level < levels.length; level++) {
@@ -2058,12 +2238,17 @@ function checkLayout(always = false) {
   if (boxes <= budget) return;
   // every element that may be a grid with `keep` such ones above it goes, and what is under it: what stays is laid out
   // within the budget (trusted renderer content only)
-  const cut = (el: Element, level: number) => {
+  // tweb: a stack as the count's above
+  const cut: [Element, number][] = [[HTML, 0]];
+  while (cut.length) {
+    const [el, level] = cut.pop()!;
     const grid = ids.has(el) && mayGrid(el);
-    if (grid && level >= keep) return styleOf(el).setProperty('display', 'none', 'important');
-    for (let c = firstChildOf(el); c; c = nextSiblingOf(c)) if (c instanceof Element) cut(c, grid ? level + 1 : level);
-  };
-  cut(HTML, 0);
+    if (grid && level >= keep) {
+      styleOf(el).setProperty('display', 'none', 'important');
+      continue;
+    }
+    for (let c = firstChildOf(el); c; c = nextSiblingOf(c)) if (c instanceof Element) cut.push([c, grid ? level + 1 : level]);
+  }
   // the host hears it once and stops the widget
   if (layoutStopped) return;
   layoutStopped = true;
@@ -2073,6 +2258,8 @@ function checkLayout(always = false) {
 // ───────────────────────── wiring ─────────────────────────
 
 function onMessage(msg: HostToRenderer) {
+  // tweb: what the paint count read of the widget's animations is not kept past a change of them
+  if (CHANGES_ANIMATIONS.has(msg.type)) startingAnimations.forget();
   switch (msg.type) {
     case 'ops':
       if (paintStopped || layoutStopped) break;
@@ -2145,6 +2332,10 @@ function onMessage(msg: HostToRenderer) {
       schedulePaint();
       break;
     }
+    // tweb: the frame renderer's way to setInteractionPolicy
+    case 'interactionPolicy':
+      setInteractionPolicy({ isProtected: msg.isProtected });
+      break;
     case 'requestFrame':
       if (frozen || paintStopped || frameReq) break;
       frameReq = win.requestAnimationFrame(onFrame);
@@ -2305,6 +2496,37 @@ function freeze(reason: string, fatal: boolean) {
   checkLayout(true);
 }
 
+/** tweb: the message's protection (setInteractionPolicy). */
+let isProtected = false;
+function setInteractionPolicy(policy: { isProtected: boolean }) {
+  const was = isProtected;
+  isProtected = policy.isProtected === true;
+  if (!isProtected || was || !HTML) return;
+  // a selection already made in the widget goes, one that only reaches into it too (a page's selection of a shadow
+  // tree's text is around its host in Chromium, inside it in Firefox)
+  try {
+    const sel = win.getSelection();
+    const box = root instanceof ShadowRoot ? root.host : HTML;
+    for (let i = 0; sel && i < sel.rangeCount; i++) {
+      const range = sel.getRangeAt(i);
+      // Chromium: the page's selection of a shadow tree's text is a range collapsed at the host (before or after it), which
+      // intersects no node
+      const atBox = range.collapsed && range.startContainer === parentNodeOf(box) && [0, 1].some((d) => range.startOffset === indexIn(box) + d);
+      if (nodeContains(root, range.startContainer) || nodeContains(root, range.endContainer) || range.intersectsNode(box) || atBox) {
+        sel.removeAllRanges();
+        break;
+      }
+    }
+  } catch {}
+}
+
+/** `node`'s index among its parent's children. */
+function indexIn(node: Node): number {
+  let i = 0;
+  for (let n = node.previousSibling; n; n = n.previousSibling) i++;
+  return i;
+}
+
 let sizeObservers: ResizeObserver[] = [];
 let offViewport: (() => void) | null = null;
 
@@ -2312,10 +2534,12 @@ let offViewport: (() => void) | null = null;
 function swallow(e: Event) {
   if (e.type === 'mousedown' || e.type === 'selectstart') {
     // No focus move and no selection from a press, unless it lands on text the widget made selectable (user-select: text,
-    // D18); the press itself still reaches the widget (pointerdown, mousedown, :active).
-    if (e.cancelable && !selectable(e.target)) e.preventDefault();
+    // D18); the press itself still reaches the widget (pointerdown, mousedown, :active). tweb: protected, not even there.
+    if (e.cancelable && (isProtected || !selectable(e.target))) e.preventDefault();
     return;
   }
+  // tweb: the selection's own default, unless the content is protected
+  if ((e.type === 'copy' || e.type === 'cut') && !isProtected) return;
   if (e.type === 'focusin') {
     const t = e.target;
     if (t instanceof HTMLElement || t instanceof SVGElement) (t instanceof SVGElement ? SVGElement.prototype.blur : HTMLElement.prototype.blur).call(t);
@@ -2434,7 +2658,9 @@ function rebind() {
   prev.removeEventListener('pointercancel', letGo, true);
   win.addEventListener('pointerup', letGo, true);
   win.addEventListener('pointercancel', letGo, true);
-  // a frame asked of a hidden window never comes, and the engine asks for one only once
+  // a frame asked of a hidden window never comes, and the engine asks for one only once; tweb: the frames' pace starts
+  // again on the new window's
+  nextFrameAt = NaN;
   if (frameReq) { prev.cancelAnimationFrame(frameReq); frameReq = win.requestAnimationFrame(onFrame); }
   if (moveFrame) { prev.cancelAnimationFrame(moveFrame); moveFrame = win.requestAnimationFrame(flushMoves); }
   if (canvasFrame) { prev.cancelAnimationFrame(canvasFrame); canvasFrame = 0; scheduleCanvas(); }
@@ -2478,6 +2704,7 @@ function destroy() {
   for (const type of PAINT_ANIMATION_EVENTS) root.removeEventListener(type, onPaintAnimation, true);
   for (const type of PAINT_INPUT_EVENTS) root.removeEventListener(type, onPaintInput, true);
   if (paintFrame) { win.cancelAnimationFrame(paintFrame); paintFrame = 0; }
+  startingAnimations.forget();
   for (const o of sizeObservers) o.disconnect();
   sizeObservers = [];
   offViewport?.();
@@ -2487,9 +2714,21 @@ function destroy() {
   if (frameReq) { win.cancelAnimationFrame(frameReq); frameReq = 0; }
   if (moveFrame) { win.cancelAnimationFrame(moveFrame); moveFrame = 0; }
   if (canvasFrame) { win.cancelAnimationFrame(canvasFrame); canvasFrame = 0; }
+  // tweb: the script's animations go with the widget, those of a detached target too (Web A 2.4): its subtree's
+  // getAnimations would not find them, and the page's timeline would keep them
+  for (const a of animations.scripted.values()) { try { a.cancel(); } catch {} }
+  animations.scripted.clear();
+  animations.startTimes.clear();
+  animations.cssById.clear();
+  hostPaused.clear();
+  pausedTransitions.clear();
+  heldCss.clear();
+  scriptedCounted.clear();
+  gridAnimations.clear();
+  animatedGrid.clear();
   clearHold();
   send = () => {};
 }
 
-return { init, onMessage, flushSize, rebind, destroy };
+return { init, onMessage, flushSize, rebind, setInteractionPolicy, destroy };
 }

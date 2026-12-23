@@ -1,8 +1,3 @@
-/*
- * Deterministic test audio for noise suppression: voiced syllables a speech
- * denoiser keeps, and white noise it removes. Used by the worklet unit test
- * and by the browser fixture of e2e/callNoiseSuppression.spec.ts.
- */
 export const SYNTHETIC_VOICE_RATE = 48000;
 const RATE = SYNTHETIC_VOICE_RATE;
 
@@ -19,8 +14,6 @@ export function whiteNoise(length: number, levelDb: number, seed = 1) {
   return Float32Array.from({length}, () => (next() * 2 - 1) * amplitude);
 }
 
-// A voiced syllable: a jittered glottal pulse train through three formant
-// resonators, the way a vowel is made, under a smooth envelope.
 function vowel(seconds: number, pitch: number, formants: [number, number][], seed: number) {
   const next = random(seed);
   const length = Math.round(seconds * RATE);
@@ -52,11 +45,6 @@ function vowel(seconds: number, pitch: number, formants: [number, number][], see
   return signal.map((sample, i) => sample * Math.sqrt(Math.sin(Math.PI * i / length)));
 }
 
-/**
- * A second of silence, twelve syllables (about 3.8 s) and half a second of
- * silence, at the given RMS level over the voiced part; the length is a
- * multiple of `multipleOf`.
- */
 export function syntheticSpeech(levelDb: number, multipleOf = 128) {
   const syllables = [
     vowel(0.25, 120, [[700, 80], [1220, 90], [2600, 120]], 1),

@@ -16,17 +16,10 @@ if(import.meta.hot) import.meta.hot.accept();
 
 type Spec = Extract<CardSpec, {name: 'emailRecover'}>;
 
-/**
- * Card variant of `pageEmailRecover`. Shows a 6-digit input under a Mailbox
- * lottie; confirming the code via `passwordManager.confirmPasswordResetEmail`
- * switches to IM. The cancel button returns to the password card.
- */
 export default function EmailRecoverCard(props: {spec: Spec}) {
   const {managers, navigate, toIm} = useAuthFlow();
 
   const stickerSize = mediaSizes.isMobile ? 100 : 130;
-
-  /* ---------- inputs ---------- */
 
   const [errorContent, setErrorContent] = createSignal<JSX.Element>();
 
@@ -53,8 +46,6 @@ export default function EmailRecoverCard(props: {spec: Spec}) {
       });
     }
   });
-
-  /* ---------- lifecycle ---------- */
 
   let cancelFocus: (() => void) | undefined;
   onMount(() => {

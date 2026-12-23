@@ -2,17 +2,18 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const RELOADED_AT_KEY = 'tweb_start_reloaded_at';
 
-// * what the page is left with when a part of the app does not load at start: a reload, or the screen that asks for one
 describe('a start whose import fails', () => {
   const reload = vi.fn();
-  // * the props of every popup opened, which the screen is
   let popups: any[];
-  // * the keys of the language pack applied
   let strings: Map<string, unknown>;
 
   const load = async() => {
     vi.resetModules();
-    vi.doMock('@components/appNavigationController', () => ({default: {reload}}));
+    // * the reload is the test's; when the page may take one is the controller's own
+    vi.doMock('@components/appNavigationController', async(importOriginal) => {
+      const {default: controller} = await importOriginal<typeof import('@components/appNavigationController')>();
+      return {default: {reload, takeReloadTurn: controller.takeReloadTurn.bind(controller)}};
+    });
     vi.doMock('@lib/langPack', () => ({default: {strings}, i18n: (key: string) => key}));
     vi.doMock('@components/popups/indexTsx', () => ({
       default: (props: any) => popups.push(props),
@@ -44,7 +45,6 @@ describe('a start whose import fails', () => {
 
     expect(() => onStartImportFailed(err)).toThrow(err);
 
-    // * as the address is: a link the page was opened by is followed after the reload
     expect(reload).toHaveBeenCalledTimes(1);
     expect(reload).toHaveBeenCalledWith(false);
     expect(popups).toEqual([]);
@@ -118,7 +118,7 @@ describe('a start whose import fails', () => {
 
 describe('bootstrapIm', () => {
   afterEach(() => {
-    for(const path of ['@/pages/deactivatedScreen', '@/pages/appTopLevel', '@/pages/mountAuthFlow', '@lib/rootScope', '@helpers/voiceRecorder/isNativeSupported']) {
+    for(const path of ['@/pages/deactivatedScreen', '@/pages/appTopLevel', '@lib/rootScope', '@helpers/voiceRecorder/isNativeSupported']) {
       vi.doUnmock(path);
     }
   });
@@ -130,7 +130,6 @@ describe('bootstrapIm', () => {
     });
     const disposeActiveAuthFlow = vi.fn();
     vi.doMock('@/pages/deactivatedScreen', () => ({onStartImportFailed}));
-    vi.doMock('@/pages/mountAuthFlow', () => ({disposeActiveAuthFlow}));
     vi.doMock('@lib/rootScope', () => ({default: {managers: {appStateManager: {pushToState: async() => {}}}}}));
     vi.doMock('@helpers/voiceRecorder/isNativeSupported', () => ({default: () => true}));
     vi.doMock('@/pages/appTopLevel', () => {
@@ -138,7 +137,7 @@ describe('bootstrapIm', () => {
     });
 
     const {bootstrapIm} = await import('@/pages/bootstrapIm');
-    await expect(bootstrapIm()).rejects.toThrow();
+    await expect(bootstrapIm(disposeActiveAuthFlow)).rejects.toThrow();
 
     expect(onStartImportFailed).toHaveBeenCalledTimes(1);
     expect(disposeActiveAuthFlow).not.toHaveBeenCalled();

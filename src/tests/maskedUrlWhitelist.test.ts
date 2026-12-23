@@ -1,8 +1,3 @@
-/*
- * A link whose text hides its address asks before it opens — unless the server vouches for the
- * host in the app config's `whitelisted_domains`. Such a link is rendered as a plain one.
- */
-
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {MessageEntity} from '@layer';
 import {setAppStateSilent} from '@stores/appState';
@@ -40,10 +35,10 @@ describe('isWhitelistedUrl', () => {
   });
 
   test.each([
-    'https://core.telegram.org/api', // a subdomain is a host of its own, the server lists the ones it means
+    'https://core.telegram.org/api',
     'https://telegram.org.evil.com/blog',
     'https://telegram.org@evil.com/blog',
-    'https://evil.com@telegram.org/blog', // a login in front of the host is refused, not ignored
+    'https://evil.com@telegram.org/blog',
     'ftp://telegram.org/blog',
     'https://evil.com/telegram.org',
     'not a url'
@@ -78,14 +73,26 @@ describe('a hidden link', () => {
     expect(wrapHiddenLink('https://telegram.org/blog').getAttribute('onclick')).toBe('showMaskedAlert(this)');
   });
 
-  // `autologin_domains` names where the click signs the user in, not hosts that may hide behind text
   test('to an autologin host that is not whitelisted still asks', () => {
     setAppStateSilent('appConfig', {whitelisted_domains: WHITELISTED_DOMAINS, autologin_domains: ['instantview.telegram.org']});
     expect(wrapHiddenLink('https://instantview.telegram.org/').getAttribute('onclick')).toBe('showMaskedAlert(this)');
   });
 });
 
-// the same list keeps a non-Premium profile's description to links on the hosts it names
+describe('a link written as its own address', () => {
+  test.each([
+    'https://aррle.com/login',
+    'https://пօчта.рф'
+  ])('on the look-alike host %s asks, as a plain address does', (url) => {
+    expect(wrapHiddenLink(url, url).getAttribute('onclick')).toBe('showMaskedAlert(this)');
+  });
+
+  test('on an honest host opens without asking', () => {
+    const url = 'https://example.com/login';
+    expect(wrapHiddenLink(url, url).getAttribute('onclick')).toBeNull();
+  });
+});
+
 describe('the whitelistedDomains option', () => {
   function wrapUrlLink(url: string) {
     const entities: MessageEntity[] = [{_: 'messageEntityUrl', offset: 0, length: url.length}];

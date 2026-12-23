@@ -79,7 +79,6 @@ const ChatUserPermissions: Component = () => {
   });
 
   tab.header.append(solidState.saveIcon());
-  // title is set by the scaffold (function of editingAdmin)
 
   promiseCollector.collect((async() => {
     tab.container.classList.add('edit-peer-container', 'user-permissions-container');
@@ -105,8 +104,6 @@ const ChatUserPermissions: Component = () => {
       ];
     }
 
-    // a guard bot greets new members in its own mini app instead of admins approving them by hand;
-    // it is stored on the chat (channelFull.guard_bot_id), not in the participant's admin rights
     let confirmGuardBotChange: () => Promise<void>;
     let applyGuardBotChange: () => Promise<void>;
     let guardBotSection: HTMLElement;
@@ -117,7 +114,6 @@ const ChatUserPermissions: Component = () => {
       const section = wrapSolidComponent(() => (
         <Section
           name={editingAdmin ? 'EditAdminWhatCanDo' : 'UserRestrictionsCanDo'}
-          // when editing an admin the caption is filled in by attachAdminRightsCaption
           caption={editingAdmin ? true : undefined}
           contentProps={{ref: (element) => sectionContent = element}}
           nameRef={(element) => sectionTitle = element}
@@ -224,7 +220,6 @@ const ChatUserPermissions: Component = () => {
         options.onSomethingChanged();
 
         saveCallback = async() => {
-          // * a tag alone changes no restriction
           const rights = p.takeOut();
           let targetChatId = chatId;
           if(!deepEqual(rights, initialRights)) {
@@ -234,12 +229,10 @@ const ChatUserPermissions: Component = () => {
               rights
             );
 
-            // * a basic group became a supergroup to restrict one member, and the tag goes there:
-            // * for a group that has moved this only reads where to
+            // The rank must be written to the supergroup id after a restriction migrates the basic group.
             targetChatId = await tab.managers.appChatsManager.migrateChat(chatId);
           }
 
-          // * the tag goes after the restrictions, and only when it changed (desktop)
           const rank = rankInputField && cleanMemberTag(rankInputField.value);
           if(rankInputField && rank !== initialRank) {
             await tab.managers.appChatsManager.editParticipantRank(targetChatId, userId.toPeerId(false), rank);
@@ -266,7 +259,6 @@ const ChatUserPermissions: Component = () => {
         const onAddAsAdminChange = () => {
           addAsAdmin = addAsAdminField.checked;
           section.classList.toggle('hide', !addAsAdmin);
-          // a bot that is not being made an admin cannot be the chat's guard bot either
           guardBotSection?.classList.toggle('hide', !addAsAdmin);
           solidState.set({addAsAdmin});
         };
@@ -371,7 +363,6 @@ const ChatUserPermissions: Component = () => {
           if(checkboxField.checked) {
             await tab.managers.appChatsManager.toggleJoinRequest(chatId, true, {guardBotId: userId});
           } else {
-            // dropping the bot must not silently turn approvals off for the chat
             await tab.managers.appChatsManager.toggleJoinRequest(
               chatId,
               !!(chat as Chat.channel).pFlags.join_request,
@@ -387,8 +378,6 @@ const ChatUserPermissions: Component = () => {
       };
     }
 
-    // * the member tag (desktop): how the author's messages will show it, then the field — in an
-    // * admin's rights, and in a member's restrictions for whoever may set others' tags
     let rankInputField: InputField, initialRank: string;
     const peerId = userId.toPeerId(false);
     if(

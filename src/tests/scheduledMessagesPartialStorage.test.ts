@@ -1,6 +1,7 @@
 import {expect, test, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 
 const PEER_ID = (100 as ChatId).toPeerId(true);
 
@@ -21,14 +22,12 @@ function setup() {
   });
   vi.spyOn(manager as any, 'canSendToPeer').mockResolvedValue(true);
   vi.spyOn(manager, 'saveMessages').mockImplementation((messages: any[], {storage}: any) => {
-    messages.forEach((message) => storage.set(message.mid = message.id, message));
+    messages.forEach((message) => storage.set(message.mid = message.id, Object.assign(message, {peerId: PEER_ID})));
     return messages;
   });
   return {manager, invokeApiSingle};
 }
 
-// * a topic's composer does not ask for the chat's scheduled messages, and one scheduled there lands in the chat's
-// * storage at once: the chat's list asked for after it is still the server's whole list, not that one message
 test('asks for the scheduled messages a storage holds only some of', async() => {
   const {manager, invokeApiSingle} = setup();
   manager.getScheduledMessagesStorage(PEER_ID).set(5, {_: 'message', id: 5} as any);
@@ -47,7 +46,6 @@ test('does not ask again once the list is loaded', async() => {
   expect(invokeApiSingle).toHaveBeenCalledTimes(1);
 });
 
-// * the list asked for while a scheduled send is on its way can bring the send's own message before its update
 test('finishes a scheduled send whose message the list brought first', async() => {
   const {manager} = setup();
   const dispatchEvent = vi.fn();
@@ -55,7 +53,7 @@ test('finishes a scheduled send whose message the list brought first', async() =
     rootScope: {dispatchEvent},
     appPeersManager: {...(manager as any).appPeersManager, isChannel: () => true},
     appMessagesIdsManager: {generateMessageId: (id: number) => id},
-    pendingByMessageId: {1: 'random'},
+    pendingByMessageId: {[makeFullMid(PEER_ID, 1)]: 'random'},
     pendingByRandomId: {random: {peerId: PEER_ID, tempId: 0.001, storage: manager.getScheduledMessagesStorage(PEER_ID)}}
   });
   vi.spyOn(manager as any, 'getMessagePeer').mockReturnValue(PEER_ID);

@@ -6,7 +6,7 @@ import IDBStorage from '@lib/files/idb';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
 import AppStorage from '@lib/storage';
-import {decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
+import {changePasscodeKey, decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB, turnPasscodeOn} from '@/tests/helpers/fakeLocalEncryption';
 
 const KEY_A = fakeEncryptionKey(0x2b);
 const KEY_B = fakeEncryptionKey(0x5d);
@@ -29,15 +29,11 @@ test('encrypts a store that was never opened before the passcode was enabled', a
 
   const db = getDatabaseState(1);
 
-  // * a mini app wrote its device storage in a previous session
   await new IDBStorage(db, 'webapp').save('bot:device:token', 'secret');
 
-  // * the storage exists, but nothing has opened it in this session
   const storage = new AppStorage(db, 'webapp');
 
-  DeferredIsUsingPasscode.resolveDeferred(true);
-  EncryptionKeyStore.save(KEY_A);
-  await AppStorage.toggleEncryptedForAll(true);
+  await turnPasscodeOn(KEY_A);
 
   expect(await plainEntries(1)).toEqual([]);
   expect(await encryptedEntries(1)).toHaveLength(1);
@@ -51,7 +47,6 @@ test('encrypts leftovers of an already enabled passcode when the store is opened
   await storage.set({'bot:device:fresh': 'new-value'});
   await flush();
 
-  // * left unencrypted by a version that had the migration bug
   await new IDBStorage(db, 'webapp').save('bot:device:leftover', 'leaked');
 
   const anotherStorage = new AppStorage(db, 'webapp');
@@ -69,14 +64,11 @@ test('encrypts leftovers of an already enabled passcode when the store is opened
 test('re-encrypts a store that was never opened when the passcode changes', async() => {
   const db = getDatabaseState(3);
 
-  // * written in a previous session, encrypted with the current key
   await new IDBStorage(db, 'webapp__encrypted').save('data', encryptForTest({'bot:device:token': 'secret'}, KEY_A));
 
   const storage = new AppStorage(db, 'webapp');
 
-  await AppStorage.loadEncryptedForAll();
-  EncryptionKeyStore.save(KEY_B);
-  await AppStorage.reEncryptEncrypted();
+  await changePasscodeKey(KEY_B);
   await flush();
 
   expect(await storage.get('bot:device:token')).toBe('secret');
@@ -84,12 +76,11 @@ test('re-encrypts a store that was never opened when the passcode changes', asyn
 });
 
 test('moves the data back when the passcode is disabled, opened store or not', async() => {
-  // * never opened in this session, encrypted with the current key by a previous one
   const db = getDatabaseState(4);
   await new IDBStorage(db, 'webapp__encrypted').save('data', encryptForTest({'bot:device:lazy': 'kept'}, KEY_B));
   const lazyStorage = new AppStorage(db, 'webapp');
 
-  // * same order as the worker: the flag flips first, the key goes away only after the migration
+  // The worker clears the passcode flag before migrating the stores and keeps the decryption key until migration finishes.
   DeferredIsUsingPasscode.resolveDeferred(false);
   await AppStorage.toggleEncryptedForAll(false);
   EncryptionKeyStore.save(undefined);
@@ -107,7 +98,6 @@ test('clears both stores without waiting for the passcode key', async() => {
   await new IDBStorage(db, 'webapp').save('bot:device:plain', 'left');
   await new IDBStorage(db, 'webapp__encrypted').save('data', encryptForTest({'bot:device:token': 'secret'}, KEY_B));
 
-  // * locked: the passcode is on and nobody has entered it yet
   DeferredIsUsingPasscode.resolveDeferred(true);
   EncryptionKeyStore.resetDeferred();
 

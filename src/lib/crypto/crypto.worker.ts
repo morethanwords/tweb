@@ -1,4 +1,4 @@
-import '@lib/polyfill'; // just to include
+import '@lib/polyfill';
 
 import listenMessagePort from '@helpers/listenMessagePort';
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
@@ -27,10 +27,8 @@ cryptoMessagePort.addMultipleEventsListeners({
   }
 });
 
-// Skip in Modes.noWorker (when the proxy imports this module into the main
-// thread): there's nothing to listen to — the invoke listener registered above
-// is enough, and cryptoMessagePort.invokeCryptoNew short-circuits same-realm
-// callers directly into it.
+// Skipped in Modes.noWorker: the proxy imports this module into the main thread, and cryptoMessagePort.invokeCryptoNew
+// short-circuits same-realm callers.
 if(IS_WORKER && typeof(MessageChannel) !== 'undefined') listenMessagePort(cryptoMessagePort, (source) => {
   const channel = new MessageChannel();
   cryptoMessagePort.attachPort(channel.port1);

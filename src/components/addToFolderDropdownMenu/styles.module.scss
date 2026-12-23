@@ -14,10 +14,6 @@
   padding-bottom: .3125rem;
 }
 
-// :global(.is-mobile) .Container .Scrollable {
-//   padding-bottom: 0;
-// }
-
 :global(.is-mobile) .Container .Scrollable {
   padding-top: .5rem;
   padding-bottom: .5rem;
@@ -103,8 +99,6 @@
     border-bottom-width: var(--border-width);
   }
 
-  // * the left and the right end of a matched run - which of its characters stands there depends on
-  // * the title's own direction, see `highlightTextNodes`
   &.start {
     border-top-left-radius: var(--border-radius);
     border-bottom-left-radius: var(--border-radius);

@@ -1,5 +1,7 @@
 import callbackify from '@helpers/callbackify';
 import applyColorOnContext from '@helpers/canvas/applyColorOnContext';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
+import {placeCoverAtMiddle} from '@helpers/canvas/getCoverCrop';
 import {defaultEasing, simpleEasing, unwrapEasing} from '@helpers/easings';
 import DotRendererCore, {drawClippingCircle, DotRendererConfig} from '@components/dotRendererCore';
 import {drawImageFromSource} from '@components/messageSpoilerOverlay/drawImageFromSource';
@@ -27,8 +29,6 @@ export type SpoilerOverlayRect = {
 };
 
 export type MediaRect = {x: number, y: number, width: number, height: number}; // device pixels
-// * where the page draws a media's picture (`rect`, as its object-fit lays it out) and what of it shows (`clip`, the
-// * element's box): a fitted photo stands in a box of its own over a blurred fill, a slideshow's picture is contained
 export type MediaPlacement = {rect: MediaRect, clip: MediaRect};
 
 export type SpoilerOverlayUpdate = {
@@ -41,19 +41,22 @@ export type SpoilerOverlayUpdate = {
   particleColor: string
 };
 
+// Use one timestamp from the page for every canvas in the message so later canvases do not start a frame behind.
+export type SpoilerOverlayUnwrap = {type: 'overlay-unwrap', id: number, coords: [number, number], maxDist: number, duration: number, startTime: number};
+export type SpoilerOverlayWrap = {type: 'overlay-wrap', id: number, duration: number, startTime: number};
+
 export type SpoilerRendererInMessage =
   ({type: 'text-init'} & SpoilerRendererSimInit) |
   ({type: 'media-init'} & SpoilerRendererSimInit) |
   {type: 'media-attach', id: number, canvas: OffscreenCanvas, x: number, y: number, color?: string} |
   {type: 'media-thumbnail', id: number, bitmap: ImageBitmap} |
-  // * the media itself, and where the page shows it in the canvas's pixels
   {type: 'media-image', id: number, bitmap: ImageBitmap, placement?: MediaPlacement} |
   {type: 'media-play' | 'media-pause' | 'media-detach', id: number} |
   {type: 'media-reveal', id: number, coords: {x: number, y: number}, maxDist: number, duration: number} |
   {type: 'overlay-attach', id: number, canvas: OffscreenCanvas, dpr: number} |
   SpoilerOverlayUpdate |
-  {type: 'overlay-unwrap', id: number, coords: [number, number], maxDist: number, duration: number} |
-  {type: 'overlay-wrap', id: number, duration: number} |
+  SpoilerOverlayUnwrap |
+  SpoilerOverlayWrap |
   {type: 'overlay-glyphs', id: number, bitmap: ImageBitmap} |
   {type: 'overlay-reset' | 'overlay-clear' | 'overlay-play' | 'overlay-pause' | 'overlay-detach', id: number} |
   {type: 'bye'};
@@ -61,8 +64,8 @@ export type SpoilerRendererInMessage =
 export type SpoilerRendererOutMessage =
   {type: 'text-inited'} |
   {type: 'media-inited'} |
-  {type: 'media-revealing', id: number} | // * the reveal's frames with the cover in them are on screen
-  {type: 'media-revealed', id: number} | // * and its last one: nothing of the spoiler is left
+  {type: 'media-revealing', id: number} |
+  {type: 'media-revealed', id: number} |
   {type: 'connection-error'} |
   {type: 'dust-error', message: string}; // synthesized by spoilerRendererConnection, never sent from here
 
@@ -70,17 +73,9 @@ const ctx = self as any;
 
 const FRAME_INTERVAL = 1000 / 60;
 
-// * Spoiler 2.0. As the wave from the tap goes over a point, the point's phase runs from 0 to the end of its
-// * transition: the dust there gives way to the particles flying onto the letters or the picture (*_DUST_OUT), the
-// * content comes in under them (*_IN_START to *_IN_END) and they fade into it. A phase is
-// * `progress * *_SHIFT - distance / width`, distances as fractions of the farthest one: the farthest point ends its
-// * transition as the wave does.
-const DUST_JITTER = 0.35; // * how ragged the edge of the wave is
-const PARTICLE_IN = 0.1; // * the part of its phase a particle takes to show where the dust was
+const DUST_JITTER = 0.35;
+const PARTICLE_IN = 0.1;
 
-// * The text is read in dust first: the particles settle onto its letters slowly enough to be read before they stand
-// * (they never stop until they go), and the text comes in out of them close behind - one wave with the letters of
-// * dust in it, not a second wave after the first.
 const TEXT_FRONT_WIDTH = 0.5;
 const TEXT_DUST_OUT = 0.3;
 const TEXT_PARTICLE_ARRIVE = 0.7;
@@ -89,29 +84,24 @@ const TEXT_IN_END = 0.8;
 const TEXT_PARTICLE_OUT = 0.6;
 const TEXT_SHIFT = 1 / TEXT_FRONT_WIDTH + TEXT_IN_END + DUST_JITTER / 2;
 
-// * A picture comes into focus behind a narrow wave with a soft, wandering edge: the wave sweeps the dust on and lays
-// * it down as grains of the picture's own light, the blurred cover gives way under them to the picture blurred a
-// * little (the photo itself, when the page has it), that one to the picture, and the grains melt into it.
 const MEDIA_FRONT_WIDTH = 0.32;
-const MEDIA_EDGE_WOBBLE = 0.45; // * how far the edge of the wave wanders, by a smooth noise
-const MEDIA_EDGE_CELL = 14; // * the size of that noise, in grains
-const MEDIA_EDGE_JITTER = 0.1; // * and how ragged it is at the scale of a grain
+const MEDIA_EDGE_WOBBLE = 0.45;
+const MEDIA_EDGE_CELL = 14;
+const MEDIA_EDGE_JITTER = 0.1;
 const MEDIA_DUST_OUT = 0.2;
 const MEDIA_PARTICLE_ARRIVE = 0.35;
 const MEDIA_COVER_START = 0.1;
-const MEDIA_COVER_END = 0.36; // * with no photo to focus, the cover gives way to the picture by MEDIA_FOCUS_END itself
+const MEDIA_COVER_END = 0.36;
 const MEDIA_FOCUS_START = 0.26;
 const MEDIA_FOCUS_END = 0.56;
 const MEDIA_FOCUS_BLUR = 5; // * in CSS pixels
 const MEDIA_PARTICLE_OUT = 0.4;
 const MEDIA_PARTICLE_END = 0.7;
 const MEDIA_EDGE_SPREAD = (MEDIA_EDGE_WOBBLE + MEDIA_EDGE_JITTER) / 2;
-// * the edge wanders only as far as the wave has gone, up to this distance (a fraction of the farthest one): the wave
-// * starts at the tap at once, and nothing ahead of it has started before it (MEDIA_EDGE_SPREAD / MEDIA_EDGE_FROM is
-// * less than 1 / MEDIA_FRONT_WIDTH)
+// Keep MEDIA_EDGE_SPREAD / MEDIA_EDGE_FROM below 1 / MEDIA_FRONT_WIDTH so no pixel ahead of the tap starts revealing before it.
 const MEDIA_EDGE_FROM = 0.1;
 const MEDIA_SHIFT = 1 / MEDIA_FRONT_WIDTH + MEDIA_PARTICLE_END + MEDIA_EDGE_SPREAD;
-const MEDIA_DUST_PUSH = 0.3; // * the dust ahead of the wave is pushed away from the tap, as the classic spoiler's is
+const MEDIA_DUST_PUSH = 0.3;
 const MEDIA_FLIGHT = 30; // * how far behind its place a grain is thrown from, in CSS pixels
 const MEDIA_SCATTER = 8;
 
@@ -120,8 +110,6 @@ const MEDIA_SAMPLE_STEP = 3;
 const MEDIA_ASSEMBLY_MIN = 2500;
 const MEDIA_ASSEMBLY_MAX = 32000;
 const MEDIA_ASSEMBLY_DENSITY = 14;
-// * the dust is light, in a pastel of the picture's colours, on a light picture and on a dark one; a grain is the
-// * picture's own colour made a little lighter, to sparkle where the picture is light and stay faint where it is dark
 const MEDIA_DUST_WHITE = 0.6;
 const MEDIA_DUST_FILTER = 'saturate(1.4) brightness(2.2)';
 const MEDIA_DOT_LIGHT = 1.2;
@@ -137,12 +125,9 @@ const GLYPH_INSIDE = 170;
 const ASSEMBLY_ALPHA = 0.9;
 const ASSEMBLY_STRIDE = 6;
 
-// * a particle in its phase: it shows where the dust was, flies to its place by `arrive`, and from `out` to `end`
-// * fades into the content coming in under it
 const getParticleAlpha = (local: number, out: number, end: number) =>
   local < PARTICLE_IN ? 0.3 + 0.7 * local / PARTICLE_IN : local > out ? clamp((end - local) / (end - out), 0, 1) : 1;
 
-// * sets the alpha particles are drawn with, as a canvas keeps it, only when it changes: false for one that does not show
 const createParticleAlpha = (context: OffscreenCanvasRenderingContext2D) => {
   let current = -1;
   return (alpha: number) => {
@@ -153,7 +138,6 @@ const createParticleAlpha = (context: OffscreenCanvasRenderingContext2D) => {
   };
 };
 
-// * a gathering particle `local` into its phase: flown toward its place by `arrive`, a square of its size
 const drawGatheringParticle = (
   context: OffscreenCanvasRenderingContext2D,
   data: Float32Array,
@@ -171,8 +155,6 @@ const drawGatheringParticle = (
   );
 };
 
-// * what the wave has left of a layer, as a mask (of a media's, at the resolution of its grains: a blurred layer is cut
-// * by it there, on the mask itself, which loses nothing of a blur)
 type DustMask = {
   image: ImageData,
   mask: OffscreenCanvas,
@@ -185,7 +167,6 @@ const createDustMask = (width: number, height: number): DustMask => {
   return {image: context.createImageData(width, height), mask, context};
 };
 
-// * a random value in [0, 1) for each point: where the edge of the wave is ragged
 const createNoise = (length: number) => {
   const noise = new Float32Array(length);
   for(let index = 0; index < length; ++index) {
@@ -204,7 +185,6 @@ type OverlayDust = {
   base?: Float32Array
 };
 
-// * a media spoiler's reveal: what the wave has left of the dust, of the cover and of the picture blurred a little
 type MediaDust = {
   width: number,
   height: number,
@@ -217,13 +197,13 @@ type MediaDust = {
   focus: DustMask,
   baseKey?: string,
   base?: Float32Array,
-  lastKey?: number // * the phase the wave reaches its last grain of the masks at
+  lastKey?: number
 };
 
 type MediaAssembly = {
   data: Float32Array,
   buckets: {color: string, start: number, end: number}[],
-  lastKey: number // * the phase the last grain starts its flight at
+  lastKey: number
 };
 
 type MediaTarget = {
@@ -232,7 +212,7 @@ type MediaTarget = {
   x: number,
   y: number,
   color?: string,
-  dust: boolean, // * the dust's effect; the classic one once it has failed
+  dust: boolean,
   mediaDust?: MediaDust,
   image?: ImageBitmap,
   imagePlacement?: MediaPlacement,
@@ -241,30 +221,27 @@ type MediaTarget = {
   tintedThumbnail?: OffscreenCanvas,
   softImage?: OffscreenCanvas,
   playing?: boolean,
+  painted?: boolean,
+  needsRedraw?: boolean,
   revealed?: boolean,
   reveal?: {
     coords: {x: number, y: number},
     maxDist: number,
     duration: number,
     startTime: number,
-    frames?: number, // * drawn so far: the page is told the cover is here after the second, the first surely shown
-    over?: boolean // * the wave has gone over everything
+    frames?: number,
+    over?: boolean
   }
 };
 
-/**
- * A bubble text-spoiler overlay: the geometry and the colors are measured on the
- * main thread (they are DOM-driven) and pushed here, the drawing and the unwrap
- * animation run in this worker
- */
 type OverlayTarget = {
   canvas: OffscreenCanvas,
   context: OffscreenCanvasRenderingContext2D,
   scratch: OffscreenCanvas, // the particles are tinted per rect before blitting
   scratchContext: OffscreenCanvasRenderingContext2D,
   dpr: number,
-  dust: boolean, // * the dust's effect; the classic one once it has failed
-  overlayDust?: OverlayDust[], // * one for each run of spoiler lines (getRectGroups)
+  dust: boolean,
+  overlayDust?: OverlayDust[],
   glyphs?: {width: number, height: number, alpha: Uint8Array},
   assembly?: {data: Float32Array, count: number},
   rects: SpoilerOverlayRect[],
@@ -285,10 +262,6 @@ type OverlayTarget = {
 
 type Port = {postMessage: (message: any, transfer?: Transferable[]) => void};
 
-/**
- * One state per connected tab (SharedWorker), or the single implicit one
- * (dedicated worker fallback)
- */
 type PortState = {
   port: Port,
   textDpr?: number,
@@ -304,28 +277,62 @@ const reportDustError = (err: any) => {
   ports.forEach((state) => state.port.postMessage({type: 'dust-error', message}));
 };
 
-// Tabs may live on displays with different pixel ratios — each ratio gets its own
-// simulation, in practice there is one
-type Sim = {core: DotRendererCore, canvas: OffscreenCanvas};
+type Sim = {core: DotRendererCore};
 const textSims = new Map<number, Sim>();
 const mediaSims = new Map<number, Sim>();
 
 let timerId: number;
 
-const createSim = (init: SpoilerRendererSimInit): Sim => {
+// Redraw on both target and simulation context restoration. After GPU loss either one can come back last.
+const redrawOverlayTarget = (target: OverlayTarget) => {
+  target.needsRedraw = true;
+};
+
+const redrawMediaTarget = (target: MediaTarget) => {
+  target.needsRedraw = target.painted;
+};
+
+const onTextSimRestored = (dpr: number) => {
+  ports.forEach((state) => {
+    state.overlayTargets.forEach((target) => target.dpr === dpr && redrawOverlayTarget(target));
+  });
+
+  redrawRestored();
+};
+
+const onMediaSimRestored = (dpr: number) => {
+  ports.forEach((state) => {
+    if(state.mediaDpr === dpr) state.mediaTargets.forEach(redrawMediaTarget);
+  });
+
+  redrawRestored();
+};
+
+let restoredTimeout: number;
+const redrawRestored = () => {
+  restoredTimeout ??= ctx.setTimeout(() => {
+    restoredTimeout = undefined;
+    ensureLoop();
+  }, FRAME_INTERVAL);
+};
+
+const dropMediaLayers = (target: MediaTarget) => {
+  target.tintedThumbnail = target.softImage = undefined;
+};
+
+const createSim = (init: SpoilerRendererSimInit, onRestored: (dpr: number) => void): Sim => {
   const canvas = new OffscreenCanvas(init.width * init.dpr, init.height * init.dpr);
   const core = new DotRendererCore(canvas, {vertex: init.vertexURL, fragment: init.fragmentURL});
+  core.onRestored = () => onRestored(init.dpr);
   core.resize(init.width, init.height, init.dpr, init.config);
   core.init();
-  return {core, canvas};
+  return {core};
 };
 
 type RectGroup = {left: number, top: number, width: number, height: number, rects: SpoilerOverlayRect[]};
 
 const RECT_GROUP_GAP = 4; // * CSS pixels between two lines that still make one run
 
-// * a message's spoiler boxes in runs of lines that meet, each with its bounds in device pixels: a reveal's masks cover
-// * a run, never the gap between two spoilers far apart in a tall message
 const getRectGroups = (rects: SpoilerOverlayRect[], dpr: number, width: number, height: number) => {
   const groups: (Omit<RectGroup, 'width' | 'height'> & {right: number, bottom: number})[] = [];
   for(const rect of rects.slice().sort((a, b) => a.top - b.top)) {
@@ -426,7 +433,6 @@ const applyDustReveal = (
   const base = getOverlayRevealBase(dust, bounds.rects, bounds, dpr, centerX, centerY, maxDist);
   const shift = progress * TEXT_SHIFT;
 
-  // * the alphas are clamped by the arrays: the fill over the text goes from TEXT_IN_START to TEXT_IN_END, the dust by TEXT_DUST_OUT
   for(let index = 0, length = base.length; index < length; ++index) {
     const local = shift + base[index];
     fillPixels[index * 4 + 3] = (local - TEXT_IN_START) * TEXT_IN_ALPHA;
@@ -459,8 +465,6 @@ const drawPlaced = (context: OffscreenCanvasRenderingContext2D, image: CanvasIma
   context.restore();
 };
 
-// * where the page draws the media's picture, in a canvas `scale` times the target's; with nothing said, over all of
-// * it as `object-fit: cover` would
 const getImagePlacement = (target: MediaTarget, scale: number): MediaPlacement => {
   if(target.imagePlacement) {
     return {rect: scaleRect(target.imagePlacement.rect, scale), clip: scaleRect(target.imagePlacement.clip, scale)};
@@ -468,13 +472,9 @@ const getImagePlacement = (target: MediaTarget, scale: number): MediaPlacement =
 
   const {image, canvas} = target;
   const clip = {x: 0, y: 0, width: canvas.width * scale, height: canvas.height * scale};
-  const cover = Math.max(clip.width / image.width, clip.height / image.height);
-  const width = image.width * cover;
-  const height = image.height * cover;
-  return {rect: {x: (clip.width - width) / 2, y: (clip.height - height) / 2, width, height}, clip};
+  return {rect: placeCoverAtMiddle(image.width, image.height, clip.width, clip.height), clip};
 };
 
-// * where the edge of the wave wanders: a smooth noise over the grains in [-0.5, 0.5], two octaves of value noise
 const buildEdgeNoise = (grainsX: number, grainsY: number) => {
   const edge = new Float32Array(grainsX * grainsY);
   for(const [cell, weight] of [[MEDIA_EDGE_CELL, 0.75], [MEDIA_EDGE_CELL / 3, 0.25]]) {
@@ -522,8 +522,6 @@ const ensureMediaDust = (target: MediaTarget): MediaDust => {
   };
 };
 
-// * the photo the page shows under the spoiler, blurred a little: the picture between the cover and itself. At half
-// * the size, which the blur does not miss, and over the photo itself, which the blur leaves at the edges
 const ensureSoftImage = (target: MediaTarget, dpr: number) => {
   const {image} = target;
   if(!image) return;
@@ -546,8 +544,6 @@ const ensureTintedThumbnail = (target: MediaTarget, width: number, height: numbe
   const tinted = target.tintedThumbnail;
   if(tinted && tinted.width === width && tinted.height === height) return tinted;
 
-  // * stretched as the cover is, so that a grain of dust takes the colour of the cover under it, and made lighter with
-  // * white here once rather than in every frame
   const canvas = new OffscreenCanvas(width, height);
   const context = canvas.getContext('2d');
   context.filter = MEDIA_DUST_FILTER;
@@ -588,7 +584,6 @@ const buildMediaAssembly = (target: MediaTarget, dust: MediaDust, dpr: number) =
   const sampleHeight = Math.max(1, Math.ceil(height / MEDIA_SAMPLE_STEP));
   const sampler = new OffscreenCanvas(sampleWidth, sampleHeight);
   const samplerContext = sampler.getContext('2d', {willReadFrequently: true});
-  // * the picture where the page shows it, or the cover stretched over all of it, as the page has it
   const full = {x: 0, y: 0, width: sampleWidth, height: sampleHeight};
   const placement = source === target.image ? getImagePlacement(target, sampleWidth / width) : {rect: full, clip: full};
   drawPlaced(samplerContext, source, placement);
@@ -602,7 +597,6 @@ const buildMediaAssembly = (target: MediaTarget, dust: MediaDust, dpr: number) =
   const scatter = MEDIA_SCATTER * dpr;
   const {grainsX, edge} = dust;
 
-  // * the light of the picture takes most of them: the sparkle settles on what shines in it, and none outside it
   const weights = new Float32Array(sampleWidth * sampleHeight);
   let total = 0;
   for(let index = 0; index < weights.length; ++index) {
@@ -631,7 +625,6 @@ const buildMediaAssembly = (target: MediaTarget, dust: MediaDust, dpr: number) =
     const red = Math.min(255, pixels[sampleIndex] * MEDIA_DOT_LIGHT + MEDIA_DOT_LIFT);
     const green = Math.min(255, pixels[sampleIndex + 1] * MEDIA_DOT_LIGHT + MEDIA_DOT_LIFT);
     const blue = Math.min(255, pixels[sampleIndex + 2] * MEDIA_DOT_LIGHT + MEDIA_DOT_LIFT);
-    // * on the edge of the wave where it lands, and thrown on by it: from behind its place, toward the tap
     const dx = targetX - reveal.coords.x;
     const dy = targetY - reveal.coords.y;
     const distance = Math.hypot(dx, dy) || 1;
@@ -696,7 +689,6 @@ const drawMediaAssembly = (target: MediaTarget, dust: MediaDust, progress: numbe
   const setAlpha = createParticleAlpha(context);
   context.save();
 
-  // * a colour is set only for a bucket that has a grain in flight: most of the thousands have none in a frame
   for(const bucket of buckets) {
     let styled = false;
     for(let particle = bucket.start; particle < bucket.end; ++particle) {
@@ -747,8 +739,6 @@ const getMediaRevealBase = (dust: MediaDust, reveal: MediaTarget['reveal']) => {
 const MEDIA_DUST_ALPHA = 255 / MEDIA_DUST_OUT;
 const MEDIA_FOCUS_ALPHA = 255 / (MEDIA_FOCUS_END - MEDIA_FOCUS_START);
 
-// * cuts the dust drawn on the target by the wave, and leaves in the masks what the wave has left of the cover and of
-// * the picture blurred a little (`focused`: there is one)
 const applyMediaReveal = (target: MediaTarget, dust: MediaDust, progress: number, focused: boolean) => {
   const {reveal, context} = target;
   const {grainsX, grainsY, cover, focus} = dust;
@@ -760,8 +750,6 @@ const applyMediaReveal = (target: MediaTarget, dust: MediaDust, progress: number
   const coverEnd = focused ? MEDIA_COVER_END : MEDIA_FOCUS_END;
   const coverAlpha = 255 / (coverEnd - MEDIA_COVER_START);
 
-  // * the alphas are clamped by the arrays: the dust goes by MEDIA_DUST_OUT, the cover from MEDIA_COVER_START, the
-  // * picture blurred a little from MEDIA_FOCUS_START to MEDIA_FOCUS_END
   for(let index = 0, length = base.length; index < length; ++index) {
     const local = shift + base[index];
     dustPixels[index * 4 + 3] = local * MEDIA_DUST_ALPHA;
@@ -779,7 +767,6 @@ const applyMediaReveal = (target: MediaTarget, dust: MediaDust, progress: number
   context.restore();
 };
 
-// * a blurred layer put under what is drawn: as much of it as the wave has left (`layer`, its mask just put)
 const drawMediaLayer = (target: MediaTarget, dust: MediaDust, layer: DustMask, source: CanvasImageSource) => {
   const {context} = target;
   const {width, height} = target.canvas;
@@ -792,7 +779,6 @@ const drawMediaLayer = (target: MediaTarget, dust: MediaDust, layer: DustMask, s
   context.restore();
 };
 
-// * all on the target itself: the dust tinted by the picture, then the cover put under it, then the gathering grains
 const drawMediaDust = (sim: Sim, target: MediaTarget, dpr: number) => {
   const {canvas, context, x, y, reveal, thumbnail} = target;
   const {width, height} = canvas;
@@ -806,16 +792,14 @@ const drawMediaDust = (sim: Sim, target: MediaTarget, dpr: number) => {
     target.revealed = true;
     target.mediaDust = undefined;
     target.mediaAssembly = undefined;
-    target.tintedThumbnail = undefined;
-    target.softImage = undefined;
+    dropMediaLayers(target);
     return;
   }
 
-  // * the wave pushes the dust ahead of it away from the tap: the simulation is read from a window closing in on it
   const push = progress * progress * MEDIA_DUST_PUSH;
   drawImageFromSource(
     context,
-    sim.canvas,
+    sim.core.canvas,
     x + (reveal ? reveal.coords.x * push : 0),
     y + (reveal ? reveal.coords.y * push : 0),
     width * (1 - push),
@@ -832,23 +816,17 @@ const drawMediaDust = (sim: Sim, target: MediaTarget, dpr: number) => {
     applyColorOnContext(context, target.color, 0, 0, width, height);
   }
 
-  // * at rest the cover is the page's own, under this canvas
   if(!reveal) return;
 
   const dust = ensureMediaDust(target);
   const softImage = ensureSoftImage(target, dpr);
   applyMediaReveal(target, dust, progress, !!softImage);
 
-  // * from the reveal on, the cover is drawn here, under the dust: the blurred picture the page shows under this canvas
-  // * (`.media-spoiler-thumbnail`, stretched over the media as here), which it hides once this has drawn it
-  // * ('media-revealing'). With no picture there is nothing to draw, and the page's is hidden all the same
   if(thumbnail) drawMediaLayer(target, dust, dust.cover, thumbnail);
   if(softImage) drawMediaLayer(target, dust, dust.focus, softImage);
 
   drawMediaAssembly(target, dust, progress, dpr);
 
-  // * the wave has gone over its farthest point (nearer than the reveal's own end: the distance it is given has a margin
-  // * and the edge wanders), and the rest of the easing would draw nothing: the next frame ends it
   const lastKey = Math.max(dust.lastKey, target.mediaAssembly?.lastKey ?? -Infinity);
   if(progress * MEDIA_SHIFT - lastKey >= MEDIA_PARTICLE_END) {
     reveal.over = true;
@@ -867,18 +845,16 @@ const drawMediaTarget = (sim: Sim, target: MediaTarget, dpr: number) => {
   context.clearRect(0, 0, width, height);
 
   if(!reveal) {
-    drawImageFromSource(context, sim.canvas, x, y, width, height, 0, 0, width, height);
+    drawImageFromSource(context, sim.core.canvas, x, y, width, height, 0, 0, width, height);
   } else {
     const progress = simpleEasing(Math.min((Date.now() - reveal.startTime) / reveal.duration, 1));
 
-    // Zoom (push) the particles
     const scaledProgress = progress ** 2 * 0.5;
-    drawImageFromSource(context, sim.canvas,
+    drawImageFromSource(context, sim.core.canvas,
       x + reveal.coords.x * scaledProgress, y + reveal.coords.y * scaledProgress, width * (1 - scaledProgress), height * (1 - scaledProgress),
       0, 0, width, height
     );
 
-    // Draw a clipping circle growing from where the user clicked
     drawClippingCircle(context, progress, reveal.coords, reveal.maxDist, dpr);
 
     if(progress >= 1) {
@@ -891,8 +867,8 @@ const drawMediaTarget = (sim: Sim, target: MediaTarget, dpr: number) => {
   }
 };
 
-const getUnwrapProgress = (unwrap: OverlayTarget['unwrap']) => {
-  const linear = Math.min((Date.now() - unwrap.startTime) / unwrap.duration, 1);
+const getUnwrapProgress = (unwrap: OverlayTarget['unwrap'], now = Date.now()) => {
+  const linear = Math.min((now - unwrap.startTime) / unwrap.duration, 1);
   return unwrap.from + (unwrap.to - unwrap.from) * unwrap.easing(linear);
 };
 
@@ -973,9 +949,6 @@ const drawAssembly = (target: OverlayTarget, progress: number) => {
   context.restore();
 };
 
-// * a spoiler rect: its background on the target, and its particles, tinted, on the scratch, read from the simulation
-// * where the rect is, or (`zoom`) from a window closing in on `coords` as the classic reveal pushes them away. Gives
-// * the rect in the canvas's pixels, or nothing with no simulation to read
 const paintOverlayRect = (
   target: OverlayTarget,
   rect: SpoilerOverlayRect,
@@ -1014,10 +987,8 @@ const paintOverlayRect = (
   return {x, y, width, height};
 };
 
-// * a reveal of a text spoiler, or its way back; at rest (false) the dust is drawn the classic way, the same pixels
-const drawDustOverlay = (sim: Sim | undefined, target: OverlayTarget) => {
+const drawDustOverlay = (sourceCanvas: OffscreenCanvas | undefined, target: OverlayTarget) => {
   const {canvas, context, scratchContext, dpr, rects} = target;
-  const sourceCanvas = sim?.core.inited ? sim.canvas : undefined;
 
   let {unwrap} = target;
   if(unwrap && !unwrap.to && isUnwrapSettled(unwrap)) {
@@ -1083,24 +1054,26 @@ const drawDustOverlay = (sim: Sim | undefined, target: OverlayTarget) => {
   return true;
 };
 
+const dropRevealBuffers = (target: OverlayTarget) => {
+  target.glyphs = target.assembly = target.overlayDust = undefined;
+};
+
 const drawOverlayTarget = (sim: Sim | undefined, target: OverlayTarget) => {
+  const sourceCanvas = sim?.core.inited ? sim.core.canvas as OffscreenCanvas : undefined;
   if(target.dust) {
     try {
-      if(drawDustOverlay(sim, target)) return;
+      if(drawDustOverlay(sourceCanvas, target)) return;
     } catch(err) {
       reportDustError(err);
       target.dust = false;
-      target.overlayDust = undefined;
-      target.assembly = undefined;
-      target.glyphs = undefined;
+      dropRevealBuffers(target);
     }
   }
 
   const {canvas, context, scratch, dpr, rects} = target;
-  const sourceCanvas = sim?.core.inited ? sim.canvas : undefined;
 
   let {unwrap} = target;
-  if(unwrap && !unwrap.to && isUnwrapSettled(unwrap)) { // the wrap-back has finished
+  if(unwrap && !unwrap.to && isUnwrapSettled(unwrap)) {
     unwrap = target.unwrap = undefined;
   }
 
@@ -1109,7 +1082,6 @@ const drawOverlayTarget = (sim: Sim | undefined, target: OverlayTarget) => {
 
   context.clearRect(0, 0, canvas.width, canvas.height);
 
-  // * the particles pushed away from the tap: the simulation is read from a window closing in on it
   const zoom = coords ? progress ** 2 * 0.4 : 0;
   for(const rect of rects) {
     const painted = paintOverlayRect(target, rect, sourceCanvas, true, zoom, coords);
@@ -1134,7 +1106,7 @@ const drawOverlayTarget = (sim: Sim | undefined, target: OverlayTarget) => {
   target.needsRedraw = false;
 };
 
-const isMediaTargetActive = (target: MediaTarget) => !target.revealed && (target.playing || !!target.reveal);
+const isMediaTargetActive = (target: MediaTarget) => !target.revealed && (target.playing || !!target.reveal || target.needsRedraw);
 const isOverlayTargetActive = (target: OverlayTarget) =>
   target.playing || target.needsRedraw || (target.unwrap && (!target.unwrap.to || !isUnwrapSettled(target.unwrap)));
 
@@ -1176,8 +1148,10 @@ const frame = () => {
       state.mediaTargets.forEach((target, id) => {
         if(!isMediaTargetActive(target)) return;
         const wasRevealed = target.revealed;
+        target.needsRedraw = false;
         try {
           drawMediaTarget(mediaSim, target, state.mediaDpr);
+          target.painted = true;
         } catch(err) {
           reportDustError(err);
           target.dust = false;
@@ -1218,10 +1192,6 @@ const ensureLoop = () => {
   frame();
 };
 
-/**
- * Frees the GL resources of the simulations no connected tab uses anymore
- * (the last tab left, or a tab re-inited with another device pixel ratio)
- */
 const pruneSims = () => {
   const textDprs = new Set<number>();
   const mediaDprs = new Set<number>();
@@ -1255,7 +1225,7 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
     case 'text-init': {
       state.textDpr = message.dpr;
       let sim = textSims.get(message.dpr);
-      if(!sim) textSims.set(message.dpr, sim = createSim(message));
+      if(!sim) textSims.set(message.dpr, sim = createSim(message, onTextSimRestored));
       pruneSims();
       callbackify(sim.core.init(), () => state.port.postMessage({type: 'text-inited'}));
       break;
@@ -1264,20 +1234,27 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
     case 'media-init': {
       state.mediaDpr = message.dpr;
       let sim = mediaSims.get(message.dpr);
-      if(!sim) mediaSims.set(message.dpr, sim = createSim(message));
+      if(!sim) mediaSims.set(message.dpr, sim = createSim(message, onMediaSimRestored));
       pruneSims();
       callbackify(sim.core.init(), () => state.port.postMessage({type: 'media-inited'}));
       break;
     }
 
     case 'media-attach': {
-      state.mediaTargets.set(message.id, {
+      const target: MediaTarget = {
         canvas: message.canvas,
         context: message.canvas.getContext('2d'),
         x: message.x,
         y: message.y,
         color: message.color,
         dust: true
+      };
+      state.mediaTargets.set(message.id, target);
+      onCanvasRestored([message.canvas], () => {
+        if(state.mediaTargets.get(message.id) !== target) return;
+        dropMediaLayers(target);
+        redrawMediaTarget(target);
+        redrawRestored();
       });
       break;
     }
@@ -1344,7 +1321,7 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
 
     case 'overlay-attach': {
       const scratch = new OffscreenCanvas(message.canvas.width, message.canvas.height);
-      state.overlayTargets.set(message.id, {
+      const target: OverlayTarget = {
         canvas: message.canvas,
         context: message.canvas.getContext('2d'),
         scratch,
@@ -1354,7 +1331,15 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
         rects: [],
         backgroundColor: 'transparent',
         particleColor: 'white'
-      });
+      };
+      state.overlayTargets.set(message.id, target);
+      const redraw = () => {
+        if(state.overlayTargets.get(message.id) !== target) return;
+        redrawOverlayTarget(target);
+        redrawRestored();
+      };
+      onCanvasRestored([message.canvas], redraw);
+      onCanvasRestored([scratch], redraw);
       break;
     }
 
@@ -1364,6 +1349,10 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
       if(target.canvas.width !== message.width || target.canvas.height !== message.height) {
         target.canvas.width = target.scratch.width = message.width;
         target.canvas.height = target.scratch.height = message.height;
+        // A one-pixel canvas marks an offscreen band parked by the page. Drop its reveal buffers and use the fresh glyphs sent on the next tap.
+        if(message.width * message.height <= 1) {
+          dropRevealBuffers(target);
+        }
       }
       target.rects = message.rects;
       target.backgroundColor = message.backgroundColor;
@@ -1384,7 +1373,7 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
         from: 0,
         to: 1,
         duration: message.duration,
-        startTime: Date.now(),
+        startTime: message.startTime,
         easing: unwrapEasing
       };
       target.assembly = undefined;
@@ -1397,10 +1386,10 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
       if(!target?.unwrap) break;
       target.unwrap = {
         ...target.unwrap,
-        from: getUnwrapProgress(target.unwrap),
+        from: getUnwrapProgress(target.unwrap, message.startTime),
         to: 0,
         duration: message.duration,
-        startTime: Date.now(),
+        startTime: message.startTime,
         easing: defaultEasing
       };
       ensureLoop();
@@ -1474,7 +1463,6 @@ const setupPort = (port: Port & {onmessage?: any, addEventListener?: any}) => {
   const state: PortState = {port, mediaTargets: new Map(), overlayTargets: new Map()};
   ports.add(state);
   port.onmessage = (event: MessageEvent) => handleMessage(state, event.data);
-  // fires when the other side's document is destroyed (where supported)
   port.addEventListener?.('close', () => removePort(state));
 };
 

@@ -5,7 +5,7 @@ import Chat from '@components/chat/chat';
 import SelectorSearch from '@components/selectorSearch';
 import Section from '@components/section';
 import wrapDocument from '@components/wrappers/document';
-import createFakeAudioMessage from '@components/wrappers/fakeAudioMessage';
+import createFakeAudioMessage, {allocateFakeAudioMid} from '@components/wrappers/fakeAudioMessage';
 import LazyLoadQueue from '@components/lazyLoadQueue';
 import type {AudioElement} from '@components/audio';
 import {emptyMediaListLoaderFactory} from '@components/emptyMediaListLoader';
@@ -27,14 +27,12 @@ export type MusicSearchPopupOptions = {
   chat: Chat
 };
 
-// The bot search is only worth a round-trip once the query is meaningful — same threshold Android
-// uses before it starts hitting the inline bot.
+// Android waits for three characters before querying the inline music bot.
 const GLOBAL_SEARCH_MIN_LENGTH = 3;
 
 type Track = {
   key: string,
   doc: MyDocument,
-  // Only used to filter the playlist locally; the row itself is rendered by AudioElement.
   searchText: string,
   send: () => MaybePromise<void>
 };
@@ -67,8 +65,6 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
       listenerSetter.removeAll();
     });
 
-    // Every send goes through the same paid-message gate; the popup only closes once the user has
-    // actually cleared it.
     const withPayment = async(send: (sendingParams: ReturnType<Chat['getMessageSendingParams']>) => void) => {
       const confirmedPaymentResult = await chat.input.paidMessageInterceptor.prepareStarsForPayment(1);
       if(confirmedPaymentResult === PAYMENT_REJECTED) return;
@@ -78,7 +74,6 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
       chat.input.onMessageSent(false, true);
     };
 
-    // ---- Profile playlist -------------------------------------------------
     const [savedMusic] = createResource(async() => {
       const page = await managers.appSavedMusicManager.getSavedMusic(rootScope.myId.toUserId(), 0, 50);
       return page.documents;
@@ -102,11 +97,9 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
         doc,
         searchText: trackSearchText(doc),
         send: () => sendDocument(doc)
-      // The playlist is already in memory, so it filters locally rather than round-tripping.
       })).filter((track) => !q || track.searchText.includes(q));
     });
 
-    // ---- Global (inline bot) search ---------------------------------------
     let runId = 0;
     const runSearch = async(q: string) => {
       const myRun = ++runId;
@@ -143,8 +136,6 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
       };
     }));
 
-    // The same search field every peer picker uses (forward, etc.) — it sticks to the top of the
-    // scrollable, so it is rendered as part of the list rather than above it.
     const selectorSearch = new SelectorSearch({
       middlewareHelper: untrack(() => context.middlewareHelper),
       multiSelect: false,
@@ -175,15 +166,12 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
     const loading = () => savedMusic.loading || globalLoading();
     const isEmpty = () => !loading() && !savedTracks().length && !globalTracks().length;
 
-    // Tracks render as the app's regular audio rows (cover, play button, duration) rather than a
-    // bespoke list — same component the profile playlist and shared media use.
-    let fakeMid = 0;
     const TrackRow = (props: {track: Track}) => {
       const [element] = createResource(async() => {
         const message = await createFakeAudioMessage({
           doc: props.track.doc,
           peerId: rootScope.myId,
-          mid: --fakeMid
+          mid: allocateFakeAudioMid()
         });
 
         const audio = await wrapDocument({
@@ -197,11 +185,8 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
           getSize: () => 320
         }) as AudioElement;
         audio.classList.add('audio-48', 'search-super-item');
-        // Preview playback is a one-off here — there is no playlist to advance through.
         audio.listLoaderFactory = emptyMediaListLoaderFactory;
 
-        // AudioElement only binds a click on its toggle, so the rest of the row is free to mean
-        // "send this one" — matching how the audio picker behaves on Android.
         attachClickEvent(audio, (e) => {
           if(findUpClassName(e.target as HTMLElement, 'audio-toggle')) {
             return;

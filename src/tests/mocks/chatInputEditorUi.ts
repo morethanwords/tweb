@@ -17,6 +17,7 @@ vi.mock('@environment/touchSupport', () => ({default: false}));
 vi.mock('@helpers/contextMenuController', () => {
   let closeCurrent: (() => void) | undefined;
   let currentMenu: HTMLElement | undefined;
+  let currentTrigger: HTMLElement | undefined;
   let overlay: HTMLElement | undefined;
   return {
     default: {
@@ -38,10 +39,17 @@ vi.mock('@helpers/contextMenuController', () => {
         });
       },
       isOpened: () => !!currentMenu,
+      isInMenuOpenedFrom: (target: Node, opener: HTMLElement | ((openTarget: HTMLElement) => boolean)) => {
+        if(!currentMenu || !currentTrigger) return false;
+        return (typeof(opener) === 'function' ? opener(currentTrigger) : opener.contains(currentTrigger)) &&
+          (currentMenu.contains(target) || (!!overlay && overlay === target));
+      },
       openBtnMenu: (
         menu: HTMLElement,
-        onClose: () => void
+        onClose: () => void,
+        trigger?: HTMLElement
       ) => {
+        currentTrigger = trigger ?? menu.parentElement;
         overlay?.remove();
         overlay = document.createElement('div');
         overlay.className = 'btn-menu-overlay';

@@ -16,7 +16,6 @@ declare global {
   interface AddEventListenerOptions extends EventListenerOptions {
     once?: boolean;
     passive?: boolean;
-    // ls?: ListenerSetter;
   }
 
   interface HTMLCanvasElement {
@@ -29,7 +28,6 @@ declare global {
     timeSpan?: HTMLElement;
     onMiniVideoMouseMove?: (e: MouseEvent) => void;
     message?: Message;
-    // middleware?: Middleware;
   }
 
   interface HTMLMediaElement {
@@ -51,7 +49,6 @@ declare global {
     documentPictureInPicture?: DocumentPictureInPicture;
   }
 
-  // https://developer.chrome.com/docs/web-platform/document-picture-in-picture
   interface DocumentPictureInPictureOptions {
     width?: number;
     height?: number;
@@ -101,32 +98,33 @@ declare global {
     scroll(): void;
   }
 
+  interface NavigationResult {
+    committed: Promise<NavigationEntry>;
+    finished: Promise<NavigationEntry>;
+  }
+
   interface Navigation {
     entries(): NavigationEntry[];
     currentEntry: NavigationEntry;
-    navigate(url: string | URL, options: NavigationOptions): void;
+    canGoBack: boolean;
+    navigate(url: string | URL, options: NavigationOptions): NavigationResult;
     traverseTo(key: string): void;
     updateCurrentEntry(options: NavigationEntryOptions): void;
     addEventListener(type: 'navigate', listener: (event: NavigationEvent) => void): void;
     removeEventListener(type: 'navigate', listener: (event: NavigationEvent) => void): void;
-    back(): void;
+    back(): NavigationResult;
   }
 
   const navigation: Navigation;
 
-  // * until here
 
-  // typescript is lack of types
   interface Selection {
     modify(alter: 'move' | 'extend', direction: 'forward' | 'backward' | 'left' | 'right', granularity: 'character' | 'word' | 'sentence' | 'line' | 'paragraph' | 'lineboundary' | 'sentenceboundary' | 'paragraphboundary' | 'documentboundary'): void;
   }
 
   type UserId = User.user['id'];
   type ChatId = Chat.chat['id'];
-  // type PeerId = `u${UserId}` | `c${ChatId}`;
-  // type PeerId = `${UserId}` | `-${ChatId}`;
   type PeerId = number;
-  // type PeerId = number;
   type BotId = UserId;
   type DocId = Document.document['id'];
   type Long = string | number;
@@ -140,7 +138,6 @@ declare global {
     'advanced_chat_management' | 'no_ads' | 'app_icons' | 'infinite_reactions' |
     'animated_userpics' | 'premium_stickers' | 'peer_colors' | 'wallpapers' |
     'saved_tags' | 'last_seen' | 'message_privacy' | 'pm_noforwards' |
-    // Telegram Business — the `business_promo_order` set
     'business_location' | 'business_hours' | 'quick_replies' | 'greeting_message' |
     'away_message' | 'business_bots' | 'business_links' | 'business_intro' | 'folder_tags';
 
@@ -187,6 +184,7 @@ declare global {
     | 'TMP_PASSWORD_INVALID'
     | 'PASSWORD_HASH_INVALID'
     | 'SRP_ID_INVALID'
+    | 'SRP_PASSWORD_CHANGED'
     | 'CHANNEL_PRIVATE'
     | 'VOICE_MESSAGES_FORBIDDEN'
     | 'PHOTO_INVALID_DIMENSIONS'
@@ -229,6 +227,8 @@ declare global {
     | 'USER_PRIVACY_RESTRICTED'
     | 'REACTION_INVALID'
     | 'CHAT_NOT_MODIFIED'
+    | 'CHAT_ABOUT_NOT_MODIFIED'
+    | 'CHAT_TITLE_NOT_MODIFIED'
     | 'REACTIONS_TOO_MANY'
     | 'LIMIT_PER_POST_INVALID'
     | 'INVITE_HASH_EXPIRED'
@@ -252,6 +252,7 @@ declare global {
     | `CALL_MIGRATE_${number}`
     | 'MSG_WAIT_FAILED'
     | 'MSG_WAIT_TIMEOUT'
+    | 'ENCRYPTED_MESSAGE_INVALID'
     | 'SAVED_DIALOGS_UNSUPPORTED'
     | 'YOUR_PRIVACY_RESTRICTED'
     | 'INVITE_REQUEST_SENT'

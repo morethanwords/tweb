@@ -5,7 +5,6 @@ import {StarGiftBackdrop} from '@components/stargifts/stargiftBackdrop';
 import {StickerTsx, StickerTsxExtraOptions} from '@components/wrappers/sticker';
 import styles from '@components/stargifts/starGiftPreview.module.scss';
 
-/** A collectible gift's model on its backdrop and pattern. The size comes with `class`. */
 export function StarGiftPreview(props: {
   gift: MyStarGift,
   stickerSize: number,

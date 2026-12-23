@@ -61,9 +61,18 @@ function setup(mode: 'legacy' | 'selection' | 'create' = 'legacy') {
   document.body.append(container);
   let revision = 0;
   let current = true;
+  const separateHistory = vi.fn();
   const editor = mode === 'legacy' ? undefined : {
     captureSelection: () => ({revision, type: 'text', from: 1, to: mode === 'create' ? 1 : 4}),
-    separateHistory: vi.fn(),
+    separateHistory,
+    asSeparateHistoryStep: <T>(run: () => T) => {
+      separateHistory();
+      try {
+        return run();
+      } finally {
+        separateHistory();
+      }
+    },
     replaceDocumentRange: vi.fn(),
     replaceDocumentRangeWithRichMessage: vi.fn(),
     getSelectedRichMessage: (): undefined => undefined,
@@ -83,6 +92,7 @@ function setup(mode: 'legacy' | 'selection' | 'create' = 'legacy') {
     },
     editMsgId: undefined as number,
     getMiddleware: () => () => current,
+    stopDictationForHandOff: vi.fn(),
     isEphemeralComposerMode: () => false,
     canSendWhenOnline: vi.fn(),
     getDefaultParamsForSlowModeTooltip: () => ({}),

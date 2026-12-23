@@ -7,10 +7,6 @@
 import type {Message} from '@layer';
 import rootScope from '@lib/rootScope';
 
-/**
- * A transfer's message this device still sends: `onSent` gets the served message that takes its place, `onError`
- * the error that failed it. Returns the stop.
- */
 export default function watchSendingTransfer(
   message: Pick<Message.messageService, 'mid' | 'peerId'>,
   handlers: {

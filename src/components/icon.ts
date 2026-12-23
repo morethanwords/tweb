@@ -34,8 +34,6 @@ export default function Icon(icon: Icon, ...classes: string[]) {
 
   span.classList.add(TGICO_CLASS/* ...tgico(icon) */, ...classes);
   span.textContent = getIconContent(icon);
-  // The glyph is a private-use-area character — meaningless to assistive tech.
-  // The accessible name must come from the parent control's label instead.
   span.setAttribute('aria-hidden', 'true');
   return span;
 }

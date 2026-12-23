@@ -6,11 +6,7 @@
 
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
 
-/**
- * The server hands an encrypted comment out as its bare payload (32 bytes of key mix, a 16-byte message key and
- * the padded text). The engine opens comments in their on-chain form: a bag of cells whose first cell starts with
- * the encrypted-comment opcode 0x2167da4b, chained by one reference per cell, 127 bytes each.
- */
+/** The server hands an encrypted comment out as its bare payload (32 bytes of key mix, a 16-byte message key, the padded text); the engine opens it in its on-chain form: a bag of cells whose first cell starts with the opcode 0x2167da4b, chained by one reference per cell, 127 bytes each. */
 
 const ENCRYPTED_COMMENT_OPCODE = [0x21, 0x67, 0xda, 0x4b];
 const BOC_MAGIC = [0xb5, 0xee, 0x9c, 0x72, 0x01];
@@ -21,9 +17,6 @@ export function isValidCommentPayloadSize(size: number) {
   return size >= 64 && size <= 1024 && ((size - 48) % 16) === 0;
 }
 
-/**
- * Standard padded base64 of the BoC, or nothing when the payload cannot be an encrypted comment.
- */
 export function serverCommentBody(payload: Uint8Array) {
   if(!isValidCommentPayloadSize(payload.length)) {
     return;
@@ -60,10 +53,7 @@ export function serverCommentBody(payload: Uint8Array) {
   return bytesToBase64(out);
 }
 
-/**
- * A fee counts a body's bits and cells, never what they hold: an encrypted comment of this text is priced by a
- * zero payload of the same size, so no key is needed to quote it.
- */
+/** A fee counts a body's bits and cells, never what they hold: a zero payload of the same size prices an encrypted comment, so no key is needed to quote it. */
 export function encryptedCommentFeeBody(text: string) {
   const bytes = new TextEncoder().encode(text).length;
   return serverCommentBody(new Uint8Array(48 + ((bytes + 31) & ~15)));

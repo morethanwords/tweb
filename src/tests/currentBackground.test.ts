@@ -6,9 +6,8 @@ import {SETTINGS_INIT} from '@config/state';
 import copy from '@helpers/object/copy';
 import type {WallPaper} from '@layer';
 import type {MockInstance} from 'vitest';
+import {setAppSettingsSilent} from '@stores/appSettings';
 
-// * the cache answers nothing - as for the default pattern in an account the tab switched to in place, which
-// * never had it put in. A few misses, then an answer, so that code which asks without end still finishes
 function mockCacheMisses() {
   let calls = 0;
   return vi.spyOn(ChatBackgroundStore, 'getBackground').mockImplementation(() => {
@@ -24,17 +23,16 @@ function setUp(wallPaperSlug?: string) {
     });
   }
 
-  vi.spyOn(themeController, 'getTheme').mockReturnValue(theme);
+  setAppSettingsSilent({theme: 'day', themes: [theme]});
   const host = {
     managers: {},
     setBackground: vi.fn(() => Promise.resolve()),
     setCurrentBackground: AppImManager.prototype.setCurrentBackground
   };
 
-  return {theme, host};
+  return {theme: themeController.getTheme(), host};
 }
 
-// * the cache asked this many times, then the background put on once, with these arguments
 function expectPutOn(
   getBackground: MockInstance,
   host: ReturnType<typeof setUp>['host'],
@@ -65,14 +63,14 @@ test('the default pattern is not looked up in the cache: it comes with the app',
   expect(theme.settings).toBe(settings);
 });
 
-test('a wallpaper gone from the cache gives way to the default theme once, with no lookup again', async() => {
+test('a wallpaper that cannot be had is looked up once, and the one chosen stays', async() => {
   const getBackground = mockCacheMisses();
   const {theme, host} = setUp('custom-wallpaper');
 
   await host.setCurrentBackground(false, true);
 
   expectPutOn(getBackground, host, 1, true, undefined);
-  expect(getWallPaperSlug(theme)).toBe('pattern');
+  expect(getWallPaperSlug(theme)).toBe('custom-wallpaper');
 });
 
 test('a wallpaper in the cache is put on as it is', async() => {

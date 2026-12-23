@@ -46,7 +46,6 @@ export type GroupType =
   | 'other';
 
 type MapCallbackResult = {
-  // Making them as components to avoid rendering when not expanded, and being able to duplicate when needed
   Message: Component;
   ExpandableContent?: Component;
 

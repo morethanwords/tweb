@@ -19,13 +19,10 @@ export type ChatGroupCallPlate = TopbarPlateController & {
   setPeerId: (peerId: PeerId) => void
 };
 
-/** How many faces the avatar stack previews — the same three as every other client. */
+type GroupCallPreview = Awaited<ReturnType<AppManagers['appGroupCallsManager']['getGroupCallPreview']>>;
+
 const PREVIEW_AVATARS_COUNT = 3;
 
-/**
- * Top-level component so solid-refresh can swap it on HMR — same split as the
- * live plate: everything the factory owns comes in through props.
- */
 function GroupCallPlateBody(props: {
   peerId: Accessor<PeerId>,
   setHidden: (hidden: boolean) => void
@@ -33,16 +30,11 @@ function GroupCallPlateBody(props: {
   const peerChat = useChat(() => props.peerId().toChatId());
   const currentGroupCall = useCurrentGroupCall();
 
-  // `call_active` + `call_not_empty` is what every client gates this bar on:
-  // an empty (or already finished) call gets no plate. Both flags live on the
-  // cheap peers store, so this settles before anything is fetched.
   const isCallActive = createMemo(() => {
     const chat = peerChat() as MTChat.chat | MTChat.channel;
     return !!(chat?.pFlags?.call_active && chat.pFlags.call_not_empty);
   });
 
-  // Only chats that actually have a call subscribe to the full peer — that's
-  // where the `inputGroupCall` lives, and nothing else here needs it.
   const fullPeer = createMemo(() => isCallActive() ? useFullPeer(props.peerId())() as ChatFull : undefined);
 
   const callId = createMemo(() => {
@@ -51,14 +43,18 @@ function GroupCallPlateBody(props: {
     return (full.call as InputGroupCall.inputGroupCall)?.id;
   });
 
-  const [preview, {refetch}] = createResource(
+  // A failed request leaves the plate as it was (or without one): a resource in the error state throws at every
+  // read of it, through the memos below, and those never come back to life when the next update refetches it.
+  // What stays is the same call's: another call's faces do not stand in for this one's.
+  const [preview, {refetch}] = createResource<GroupCallPreview, ReturnType<typeof callId>>(
     callId,
-    (id) => rootScope.managers.appGroupCallsManager.getGroupCallPreview(id, PREVIEW_AVATARS_COUNT)
+    (id, {value}) => rootScope.managers.appGroupCallsManager.getGroupCallPreview(id, PREVIEW_AVATARS_COUNT).catch(
+      () => String(value?.call.id) === String(id) ? value : undefined
+    )
   );
 
   const groupCall = createMemo(() => {
     const call = preview()?.call;
-    // RTMP streams belong to the live plate; everything else is a video chat.
     return call?._ === 'groupCall' && !call.pFlags.rtmp_stream ? call : undefined;
   });
 
@@ -68,9 +64,6 @@ function GroupCallPlateBody(props: {
     currentGroupCall()?.chatId !== props.peerId().toChatId()
   ));
 
-  // Joins and leaves bump `participants_count`, which is exactly when both the
-  // counter and the avatar stack go stale. The refetch is worker-cache-cheap:
-  // the call is already saved, so only the roster read crosses the boundary.
   subscribeOn(rootScope)('group_call_update', (call) => {
     // Ids come back as numbers when they fit a safe integer, but are kept as
     // strings elsewhere — compare stringified or every update slips through.
@@ -117,8 +110,6 @@ export default function createChatGroupCallPlate(
 
   return {
     ...plate,
-    // Same gate as the topbar's video-chat button: real chats only, no
-    // threads, no private peers. Anything else parks the plate on NULL_PEER_ID.
     setPeerId: (next) => setPeerIdSignal(
       chat.type === ChatType.Chat && !chat.threadId && !next.isUser() ? next : NULL_PEER_ID
     )

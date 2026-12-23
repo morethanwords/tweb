@@ -12,7 +12,6 @@ function updateStreamInUse(url: string, inUse: boolean, accountNumber: ActiveAcc
   }
 }
 
-// const createdVideos: Set<HTMLVideoElement> = new Set();
 export default function createVideo({
   pip,
   middleware
@@ -23,10 +22,8 @@ export default function createVideo({
   const video = document.createElement('video');
   if(!pip) video.disablePictureInPicture = true;
   video.setAttribute('playsinline', 'true');
-  // createdVideos.add(video);
 
   middleware?.onDestroy(async() => {
-    // createdVideos.delete(video);
     await getHeavyAnimationPromise();
     clearMediaElementSource(video);
   });
@@ -39,9 +36,12 @@ export default function createVideo({
       return originalSrc;
     },
     set: (newValue) => {
-      updateStreamInUse(originalSrc, false, srcAccountNumber);
+      // * the new source is taken before the old one is let go of: a source of the same file (Chromium's mp4 fix)
+      // * keeps its stream, which let go of first would be dropped with its parts on their way
+      const previousAccountNumber = srcAccountNumber;
       srcAccountNumber = getCurrentAccount();
       updateStreamInUse(newValue, true, srcAccountNumber);
+      updateStreamInUse(originalSrc, false, previousAccountNumber);
 
       originalSrc = newValue;
 
@@ -56,4 +56,3 @@ export default function createVideo({
   return video;
 }
 
-// (window as any).createdVideos = createdVideos;

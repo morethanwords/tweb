@@ -14,7 +14,7 @@ import deepEqual from '@helpers/object/deepEqual';
 import IDBStorage from '@lib/files/idb';
 import {log, serviceMessagePort} from '@lib/serviceWorker/index.service';
 import {ServicePushPingTaskPayload} from '@lib/serviceWorker/serviceMessagePort';
-import {CURRENT_ACCOUNT_QUERY_PARAM} from '@lib/accounts/constants';
+import {setURLAccount} from '@lib/accounts/constants';
 import getClientAccount from '@lib/serviceWorker/clientAccounts';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
@@ -34,25 +34,24 @@ export type EncryptedPushNotificationObject = {
 export type PushNotificationObject = {
   loc_key: string,
   loc_args: string[],
-  // user_id: number, // should be number
   custom: {
-    channel_id?: string, // should be number
-    chat_id?: string, // should be number
-    from_id?: string, // should be number
+    channel_id?: string,
+    chat_id?: string,
+    from_id?: string,
     msg_id: string,
-    story_id?: string, // should be number; set for story notifications
-    peerId?: string, // should be number
-    silent?: string // can be '1'
+    story_id?: string,
+    peerId?: string,
+    silent?: string
   },
   sound?: string,
   random_id: number,
-  badge?: string, // should be number
+  badge?: string,
   description: string,
-  mute: string, // should be number
+  mute: string,
   title: string,
   message?: string,
-  user_id?: number // receiver user id
-} & { // will be set before postMessage to main thread
+  user_id?: number
+} & {
   action?: 'mute1d' | 'push_settings',
   accountNumber: ActiveAccountNumber,
   p?: string,
@@ -62,6 +61,9 @@ export type PushNotificationObject = {
 class SomethingGetter<T extends Database<any>, Storage extends Record<string, any>> {
   private cache: Partial<Storage> = {};
   private storage: IDBStorage<T>;
+  private latestWrite = new Map<keyof Storage, number>();
+  private unstored = new Set<keyof Storage>();
+  private writes = 0;
 
   constructor(
     db: T,
@@ -84,10 +86,17 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
     }
 
     const promise = this.storage.get(key as string) as Promise<Storage[T]>;
-    return promise.then((value) => value, () => undefined as Storage[T]).then((value) => {
+    let failed = false;
+    return promise.then((value) => value, () => {
+      failed = true;
+      return undefined as Storage[T];
+    }).then((value) => {
       if(this.cache.hasOwnProperty(key)) {
         return this.cache[key];
       }
+
+      // A failed read can leave a default in memory. The next set must persist it even if the cached value matches.
+      failed && this.unstored.add(key);
 
       value ??= this.getDefault(key);
 
@@ -95,27 +104,21 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
     });
   }
 
-  public getCached<T extends keyof Storage>(key: T) {
-    const value = this.get(key);
-    if(value instanceof Promise) {
-      throw 'no property';
-    }
-
-    return value;
-  }
-
   public async set<T extends keyof Storage>(key: T, value: Storage[T]) {
-    const cached = this.cache[key] ?? this.defaults[key];
-    if(deepEqual(cached, value)) {
+    // what is stored is unknown until the first read answers, so the default says nothing about it
+    if(this.cache.hasOwnProperty(key) && !this.unstored.has(key) && deepEqual(this.cache[key], value)) {
       return;
     }
 
     this.cache[key] = value;
+    this.unstored.delete(key);
+    const write = ++this.writes;
+    this.latestWrite.set(key, write);
 
     try {
-      this.storage.save(key as string, value);
+      await this.storage.save(key as string, value);
     } catch(err) {
-
+      this.latestWrite.get(key) === write && this.unstored.add(key);
     }
   }
 }
@@ -143,7 +146,6 @@ const defaults: PushStorage = {
 
 const getter = new SomethingGetter<CommonDatabase, PushStorage>(getCommonDatabaseState(), 'session', defaults);
 
-// fill cache
 for(const i in defaults) {
   getter.get(i as keyof PushStorage);
 }
@@ -155,7 +157,6 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
   let fix = false,
     _lang: PushStorage['push_lang'];
   try {
-    // * this should never happen, but just in case
     if(obj.mute === '1') {
       throw `supress push notification because obj.mute is 1`;
     }
@@ -179,7 +180,6 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
 
     const hasActiveWindow = windowClients.length && localNotificationsAvailable;
     if(hasActiveWindow) {
-      // fix = !windowClients.some((windowClient) => windowClient.focused);
       fix = false;
       throw 'supress push notification because some instance is alive';
     }
@@ -247,26 +247,25 @@ function onPushEvent(event: PushEvent) {
     return;
   }
 
-  const keysIdsBase64 = getter.getCached('push_keys_ids_base64');
-  const keyIndex = keysIdsBase64?.findIndex((key) => p.startsWith(key)) ?? -1;
-  if(keyIndex === -1) {
-    log('no key');
-    event.waitUntil(handlePushNotificationObject(emptyNotification));
-    return;
-  }
+  // * with no tab open it is the push that starts the worker, and the keys are still being read from the disk then
+  event.waitUntil(Promise.resolve(getter.get('push_keys_ids_base64')).then((keysIdsBase64) => {
+    const keyIndex = keysIdsBase64?.findIndex((key) => !!key && p.startsWith(key)) ?? -1;
+    if(keyIndex === -1) {
+      log('no key');
+      return handlePushNotificationObject(emptyNotification);
+    }
 
-  const keyIdBase64 = keysIdsBase64[keyIndex];
-  emptyNotification.accountNumber = keyIndex + 1 as ActiveAccountNumber;
-  emptyNotification.p = p;
-  emptyNotification.keyIdBase64 = keyIdBase64;
-  event.waitUntil(
-    serviceMessagePort.invoke('decryptPush', {p, keyIdBase64}, undefined, undefined, undefined, 1000)
+    const keyIdBase64 = keysIdsBase64[keyIndex];
+    emptyNotification.accountNumber = keyIndex + 1 as ActiveAccountNumber;
+    emptyNotification.p = p;
+    emptyNotification.keyIdBase64 = keyIdBase64;
+    return serviceMessagePort.invoke('decryptPush', {p, keyIdBase64}, undefined, undefined, undefined, 1000)
     .catch((err) => {
       log.error('decryptPush error', err);
       return emptyNotification;
     })
-    .then(handlePushNotificationObject)
-  );
+    .then(handlePushNotificationObject);
+  }));
 }
 
 async function isPasscodeLocked() {
@@ -289,7 +288,8 @@ function onNotificationClick(event: NotificationEvent) {
   const action = event.action as PushNotificationObject['action'];
   if(action === 'mute1d' && userInvisibleIsSupported()) {
     log('[SW] mute for 1d');
-    getter.set('push_mute_until', Date.now() + 86400e3);
+    // * the worker is stopped when the event is done: it waits for the write
+    event.waitUntil(getter.set('push_mute_until', Date.now() + 86400e3));
     return;
   }
 
@@ -302,13 +302,13 @@ function onNotificationClick(event: NotificationEvent) {
   const clickId = ++lastClickId;
 
   const promise = Promise.all([
-    ctx.clients.matchAll({type: 'window'}),
+    getWindowClients(),
     getter.get('push_settings'),
     getter.get('push_accounts'),
     isPasscodeLocked()
   ]).then(async([clientList, settings, accounts, isLocked]) => {
     data.action = action;
-    for(const _accountNumber in accounts) { // * find correct account number for this notification
+    for(const _accountNumber in accounts) {
       const accountNumber = +_accountNumber as ActiveAccountNumber;
       if(accounts[accountNumber] === data.user_id) {
         data.accountNumber = accountNumber;
@@ -316,8 +316,7 @@ function onNotificationClick(event: NotificationEvent) {
       }
     }
 
-    // * all at once: a tab that has not said its account yet is waited for, and the focus must come soon.
-    // * The click stays here meanwhile: a tab pinging in that time would take it as pending
+    // all at once: the click stays here meanwhile, as a tab pinging in that time would take it as pending
     const clientAccounts = await Promise.all(clientList.map((client) => getClientAccount(client)));
     for(let i = 0; i < clientList.length; ++i) {
       const client = clientList[i];
@@ -325,31 +324,29 @@ function onNotificationClick(event: NotificationEvent) {
         continue;
       }
 
-      // * verify account number
       if(clientAccounts[i] !== data.accountNumber) {
         continue;
       }
 
       client.focus();
-      if(isLocked) { // * wait until app is unlocked: the tab pings for it then
+      if(isLocked) {
         setPendingNotification(data, clickId);
         return;
       }
 
       serviceMessagePort.invokeVoid('pushClick', data, client);
-      // * and an earlier click still pending is superseded by this one - not a newer one
       if(pendingNotificationClickId < clickId) {
         pendingNotification = undefined;
       }
       return;
     }
 
-    // * for the tab opened now, or the next one to ping
     setPendingNotification(data, clickId);
     if(ctx.clients.openWindow) {
       const url = new URL(settings.baseUrl || defaultBaseUrl);
-      if(data.accountNumber && data.accountNumber > 1) { // * set account number
-        url.searchParams.set(CURRENT_ACCOUNT_QUERY_PARAM, data.accountNumber + '');
+      // The cached base URL may be from a tab showing another account. Use the notification's account when known.
+      if(data.accountNumber) {
+        setURLAccount(url, data.accountNumber);
       }
 
       return ctx.clients.openWindow(url);
@@ -363,7 +360,6 @@ function onNotificationClick(event: NotificationEvent) {
 
 const notifications: Set<Notification> = new Set();
 let pendingNotification: PushNotificationObject, pendingNotificationClickId = 0, lastClickId = 0;
-// * a click left for a tab to ping for: an older one does not take the place of a newer
 function setPendingNotification(data: PushNotificationObject, clickId: number) {
   if(pendingNotification && pendingNotificationClickId > clickId) {
     return;
@@ -473,10 +469,7 @@ function fireNotification(
     userInvisibleIsSupported() && {
       action: 'mute1d',
       title: lang.push_action_mute1d
-    }/* , {
-    action: 'push_settings',
-    title: lang.push_action_settings || 'Settings'
-  } */];
+    }];
 
   const notificationOptions: NotificationOptions = {
     body,
@@ -498,12 +491,10 @@ function fireNotification(
 }
 
 export async function canSaveAccounts() {
-  const [isUsingPasscode/* , encryptionKey */] = await Promise.all([
-    DeferredIsUsingPasscode.isUsingPasscode()/* ,
-    EncryptionKeyStore.get() */
+  const [isUsingPasscode] = await Promise.all([
+    DeferredIsUsingPasscode.isUsingPasscode()
   ]);
-  // * if no passcode or app is unlocked
-  return !isUsingPasscode/*  || !!encryptionKey */;
+  return !isUsingPasscode;
 }
 
 export async function onPing(payload: ServicePushPingTaskPayload, source?: MessageEventSource) {

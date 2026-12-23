@@ -172,6 +172,8 @@ const ChatType: Component = () => {
     const {setUsername, element: p} = purchaseUsernameCaption();
 
     const originalValue = placeholder + (getPeerEditableUsername(chat as Chat.channel) || '');
+    const originalPrivacy = originalValue !== placeholder || getPeerActiveUsernames(chat as Chat.channel).length ? 'public' : 'private';
+    privacySignal[1](originalPrivacy);
 
     inputWrapper.append(linkInputField.container);
 
@@ -271,8 +273,6 @@ const ChatType: Component = () => {
     tab.scrollable.append(section, privateSection, publicContainer);
 
     let originalJoinToSend: boolean, originalJoinRequest: boolean;
-    // a channel gets the same approval switch: it gates its invite links, and it is the only place
-    // where the guard bot behind those approvals can be seen and taken off again
     {
       const canToggleJoinRequest = () => {
         if(isBroadcast) return true;
@@ -298,7 +298,6 @@ const ChatType: Component = () => {
       const section = joinRequestSection = wrapSolidComponent(() => (
         <Section
           name={isBroadcast ? undefined : 'ChannelSettingsJoinTitle'}
-          // filled in by updateCaption below (it names the guard bot)
           caption={true}
           captionRef={(element) => sectionCaption = element}
         >
@@ -337,16 +336,12 @@ const ChatType: Component = () => {
       addChatUpdateListener(onChatUpdate);
       onChatUpdate();
 
-      // a guard bot (channelFull.guard_bot_id) greets new members through its own mini app instead of
-      // the admins approving them by hand — surface which bot it is, and let the admin open its rights
       const updateCaption = async() => {
         const guardBotId = (await tab.managers.appProfileManager.getCachedFullChat(chatId) as ChatFull.channelFull)?.guard_bot_id;
         const nodes: (Node | string)[] = [
           i18n(linkedChatId && !isBroadcast ? 'ChannelSettingsJoinToSendInfo' : 'ChannelSettingsJoinRequestInfo')
         ];
 
-        // the bot is named by its @username, like on iOS — a display title says much less about
-        // which bot this actually is, and a bot without one gets no mention at all
         const guardBotUsername = guardBotId &&
           getPeerActiveUsernames(await tab.managers.appUsersManager.getUser(guardBotId.toUserId()))[0];
         if(guardBotUsername) {
@@ -357,7 +352,6 @@ const ChatType: Component = () => {
               hotReloadGuard.tabs.openUserPermissionsTab(tab.slider, chatId, participant, true);
             }
           });
-          // * keeps its @ in front inside a right-to-left sentence
           anchor.dir = 'ltr';
           anchor.append('@' + guardBotUsername);
           nodes.push(' ', i18n('GuardBotManagedBy', [anchor]));
@@ -411,7 +405,7 @@ const ChatType: Component = () => {
       tab.scrollable.append(section);
     }
 
-    onPrivacyChange(originalValue !== placeholder || getPeerActiveUsernames(chat as Chat.channel).length ? 'public' : 'private');
+    onPrivacyChange(originalPrivacy);
     linkInputField.setOriginalValue(originalValue, true);
   })());
 

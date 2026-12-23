@@ -10,6 +10,8 @@ import {MiddleEllipsisElement} from '@components/middleEllipsis';
 import shareUrlToPeers from '@components/popups/shareUrl';
 import ripple from '@components/ripple';
 import {toastNew} from '@components/toast';
+import wrapLinkAddress from '@components/linkAddress';
+import {normalizeUrlProtocol} from '@lib/richTextProcessor/matchUrlProtocol';
 
 export class InviteLink {
   public container: HTMLDivElement;
@@ -19,6 +21,7 @@ export class InviteLink {
   public onButtonClick: () => void;
 
   public url: string;
+  private whole: boolean;
 
   constructor({
     buttons,
@@ -28,23 +31,22 @@ export class InviteLink {
     url,
     noRightButton,
     onClick,
+    whole,
     class: className
   }: {
     buttons?: Parameters<typeof ButtonMenuToggle>[0]['buttons'],
-    /**
-     * The action under the link. An array puts them side by side in one row —
-     * the Call Link box needs Share and Copy together.
-     */
     button?: HTMLButtonElement | HTMLButtonElement[] | false,
     onButtonClick?: () => void,
     listenerSetter: ListenerSetter,
     url?: string,
     noRightButton?: boolean,
     onClick?: () => void,
-    /** Extra class on the container, for a caller that places it itself. */
+    /** A link someone else chose: written out whole on as many lines as it takes; the short form cuts the middle, where the host of a long one ends. */
+    whole?: boolean,
     class?: string
   }) {
     this.onButtonClick = onButtonClick;
+    this.whole = whole;
 
     const linkContainer = this.container = document.createElement('div');
     linkContainer.classList.add('invite-link-container');
@@ -52,6 +54,7 @@ export class InviteLink {
 
     const link = document.createElement('div');
     link.classList.add('invite-link', 'rp-overflow');
+    if(whole) link.classList.add('is-whole');
 
     const text = this.textElement = document.createElement('div');
     text.classList.add('invite-link-text');
@@ -108,21 +111,22 @@ export class InviteLink {
   }
 
   public setUrl(url: string) {
+    this.url = url;
+    if(this.whole) {
+      this.textElement.replaceChildren(wrapLinkAddress(normalizeUrlProtocol(url)));
+      return;
+    }
+
     let s = url;
     if(s.includes('//')) {
       s = url.split('//').slice(1).join('//');
     }
 
-    // Middle truncation, so both ends of the link survive a narrow box: the
-    // same element documents and audio trim their file names with.
     const element = MiddleEllipsisElement.create();
-    // * a link reads left to right by its own letters (a trailing `_` of the hash stays at its end),
-    // * yet sits at the start of the box in RTL
     setDirection(element);
     element.textContent = wrapPlainText(s);
 
     this.textElement.replaceChildren(element);
-    this.url = url;
   }
 
   public copyLink = (url: string = this.url) => {

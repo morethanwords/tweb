@@ -1,6 +1,6 @@
 import contextMenuController from '@helpers/contextMenuController';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import {AttachClickOptions, attachClickEvent, hasMouseMovedSinceDown} from '@helpers/dom/clickEvent';
+import {AttachClickOptions, attachClickEvent, hasMouseMovedSinceDown, isKeyboardClick} from '@helpers/dom/clickEvent';
 import ListenerSetter from '@helpers/listenerSetter';
 import ButtonIcon from '@components/buttonIcon';
 import ButtonMenu, {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
@@ -8,13 +8,13 @@ import filterAsync from '@helpers/array/filterAsync';
 import {doubleRaf} from '@helpers/schedulers';
 import callbackify from '@helpers/callbackify';
 import {
-  DEFAULT_MENU_WINDOW_MARGIN,
+  fitFloatingMenuToWindow,
   FloatingMenuDirection,
   MenuPositionPadding,
   positionFloatingMenu,
   positionMenuTrigger
 } from '@helpers/positionMenu';
-import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
+import {getOverlayRoot} from '@helpers/appWindow';
 import {getFullScreenElement} from '@helpers/dom/fullScreen';
 import I18n from '@lib/langPack';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
@@ -34,7 +34,6 @@ export function ButtonMenuToggleHandler({
   options?: AttachClickOptions,
   onClose?: () => void
 }) {
-  // a11y: announce this trigger opens a menu and reflect its open/closed state.
   ensureButtonSemantics(el);
 
   el.setAttribute('aria-haspopup', 'menu');
@@ -60,7 +59,7 @@ export function ButtonMenuToggleHandler({
         }
 
         el.setAttribute('aria-expanded', 'true');
-        const activatedWithKeyboard = e.type === 'click' && (e as MouseEvent).detail === 0;
+        const activatedWithKeyboard = isKeyboardClick(e);
         contextMenuController.openBtnMenu(openedMenu, () => {
           el.setAttribute('aria-expanded', 'false');
           onClose?.();
@@ -76,10 +75,6 @@ export function filterButtonMenuItems(buttons: ButtonMenuItemOptionsVerifiable[]
   return filterAsync(buttons, verifyMenuItem);
 }
 
-/**
- * A menu whose every item fails its verify has nothing to open, so hide its trigger.
- * Returns a function to call whenever something the verifies depend on has changed.
- */
 export function createButtonMenuVisibility(
   button: HTMLElement,
   buttons: ButtonMenuItemOptionsVerifiable[],
@@ -130,7 +125,6 @@ export default function ButtonMenuToggle({
   noIcon?: boolean,
   icon?: (string & {}) | Icon,
   positionPadding?: MenuPositionPadding,
-  // * asked once more right before the menu shows: false drops an open its trigger outlived
   canOpen?: () => boolean
 }) {
   const resolvedButtonOptions = buttonOptions ? {...buttonOptions} : {};
@@ -164,29 +158,50 @@ export default function ButtonMenuToggle({
     closeTimeout = undefined;
   };
 
-  // * fix translation by deleting text elements on close
   const canDeleteTextElementsOnClose = buttons.filter((button) => !button.textElement);
   const previousButtons = buttons.slice();
+  const ownElements = new Map(buttons.filter((button) => button.element).map((button) => [button, button.element]));
 
-  let element: HTMLElement, closeTimeout: number, tempId = 0;
+  let element: HTMLElement, closeTimeout: number, tempId = 0, shownButtons: ButtonMenuItemOptionsVerifiable[];
+
+  const finishClose = () => {
+    clearCloseTimeout();
+    onCloseAfter?.();
+    listenerSetter.removeAll();
+    new Set([...(shownButtons ?? []), ...buttons]).forEach((button) => {
+      try {button.dispose?.();} catch{}
+      button.element = ownElements.get(button);
+    });
+    // Rebuild generated labels on the next open so they pick up the current language.
+    canDeleteTextElementsOnClose.forEach((button) => delete button.textElement);
+    element.remove();
+  };
+
   ButtonMenuToggleHandler({
     el: button,
     onOpen: async(e) => {
       const _tempId = ++tempId;
       await onOpenBefore?.(e);
       if(_tempId !== tempId) return;
-      if(closeTimeout) {
-        clearCloseTimeout();
-        if(element?.isConnected) {
-          return element;
-        }
-      }
-
+      if(canOpen && !canOpen()) return;
       const filteredButtons = await filterButtonMenuItems(buttons);
       if(_tempId !== tempId) return;
+      if(closeTimeout) {
+        const sameButtons = filteredButtons.length === shownButtons.length &&
+          filteredButtons.every((button, idx) => button === shownButtons[idx]);
+        if(sameButtons && element?.isConnected) {
+          clearCloseTimeout();
+          return element;
+        }
+
+        finishClose();
+      }
+
       if(!filteredButtons.length) {
         return;
       }
+
+      shownButtons = filteredButtons;
 
       const newButtons = filteredButtons.slice().filter((button) => !previousButtons.includes(button));
       previousButtons.push(...newButtons);
@@ -206,23 +221,14 @@ export default function ButtonMenuToggle({
       await onOpen?.(e, _element);
       if(_tempId !== tempId) return;
 
-      // Resolve the mount lazily so a menu opened while the client is popped out lands in the active
-      // window's body (the Document PiP window), not the background tab. While an element is fullscreen
-      // the browser paints ONLY the fullscreen subtree (its top layer), so a menu mounted on document.body
-      // would be invisible — mount it inside the fullscreen element when the trigger lives there (e.g. the
-      // video player's playback-rate / quality / live menus).
+      // Mount lazily: in the active window's body (Document PiP), or inside the fullscreen element when the trigger lives there - the browser paints only the fullscreen subtree
       const fullScreenElement = getFullScreenElement();
       const mountTarget = appendTo ??
         (fullScreenElement?.contains(button) ? fullScreenElement : getOverlayRoot());
       mountTarget.append(_element);
       if(autoPosition) {
         if(floatingDirection) {
-          const appWindow = getAppWindow();
-          const margin = DEFAULT_MENU_WINDOW_MARGIN * 2;
-          _element.style.inset = 'auto';
-          _element.style.maxHeight = `${Math.max(0, appWindow.innerHeight - margin)}px`;
-          _element.style.maxWidth = `${Math.max(0, appWindow.innerWidth - margin)}px`;
-          _element.style.overflowY = 'auto';
+          fitFloatingMenuToWindow(_element);
           positionFloatingMenu(
             button.getBoundingClientRect(),
             _element,
@@ -241,6 +247,7 @@ export default function ButtonMenuToggle({
       await doubleRaf();
       if(_tempId !== tempId) {
         _element.remove();
+        return;
       }
 
       if(canOpen && !canOpen()) {
@@ -258,17 +265,7 @@ export default function ButtonMenuToggle({
       clearCloseTimeout();
       onClose?.();
 
-      closeTimeout = window.setTimeout(() => {
-        onCloseAfter?.();
-        closeTimeout = undefined;
-        listenerSetter.removeAll();
-        buttons.forEach((button) => {
-          try {button.dispose?.();} catch{}
-          button.element = undefined;
-        });
-        canDeleteTextElementsOnClose.forEach((button) => delete button.textElement);
-        element.remove();
-      }, 300);
+      closeTimeout = window.setTimeout(finishClose, 300);
     }
   });
 

@@ -1,9 +1,8 @@
 import filterUnique from '@helpers/array/filterUnique';
 import lastItem from '@helpers/array/lastItem';
-import tsNow from '@helpers/tsNow';
 import {DraftMessage, MessagesGetSavedDialogs, MessagesSavedDialogs, SavedDialog, Update} from '@layer';
 import {Pair} from '@types';
-import {MyMessage, SUGGESTED_POST_MIN_THRESHOLD_SECONDS} from '@appManagers/appMessagesManager';
+import {MyMessage, getSuggestedPostScheduleDate} from '@appManagers/appMessagesManager';
 import {CHANNEL_CUTOFF_RETRY_LIMIT} from '@appManagers/constants';
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
@@ -44,25 +43,13 @@ namespace MonoforumDialogsStorage {
   };
 
   export type DialogCollection = {
-    /**
-     * The items ordered based on the draft's date (if it's not empty) or on the top_message's date
-     */
     items: MonoforumDialog[];
 
-    /**
-     * The items that we know for sure that are in the right order of the top_message with NO gaps
-     *
-     * This avoids the case when the top_message gets deleted and replaced with another very old message,
-     * the dialog then being thrown at the end of the list. Then if we use that last dialog as offset we
-     * might end up with a lot of missing dialogs. That last dialog must be kicked outta here
-     *
-     * These dialogs are sorted by the date of the top_message, NOT by the date of the draft,
-     * making sure the ordering based on the draft's date doesn't make us use the wrong offset
-     */
+    /** Known to be in the right order of top_message with NO gaps, sorted by its date, not the draft's: a top_message replaced by a very old one would throw the dialog to the end and make it a wrong offset. */
     stable: MonoforumDialog[];
 
     map: Map<PeerId, MonoforumDialog>;
-    count: number; // Total count
+    count: number;
   };
 
   export type UpdateDialogUnreadMarkArgs = {
@@ -111,8 +98,9 @@ class BatchQueue {
 
     while((entries = Array.from(this.map.entries())).length) {
       this.map.clear();
-      await Promise.all(
-        entries.map(([parentPeerId, ids]) => this.actionOnBatch({parentPeerId, ids: filterUnique(ids)}))
+      // a failing batch loses only its own refresh: one rejection here would leave `isProcessing` set for good and every later batch waiting forever
+      await Promise.allSettled(
+        entries.map(async([parentPeerId, ids]) => this.actionOnBatch({parentPeerId, ids: filterUnique(ids)}))
       );
     }
 
@@ -121,6 +109,7 @@ class BatchQueue {
 }
 
 const DEBUG = false;
+const INDEX_TIE_RANGE = 2 ** 21;
 
 class MonoforumDialogsStorage extends AppManager {
   private collectionsByPeerId: Record<PeerId, MonoforumDialogsStorage.DialogCollection> = {};
@@ -144,15 +133,13 @@ class MonoforumDialogsStorage extends AppManager {
 
     let cachedOffsetPosition = this.getPositionForOffsetIndex(collection.items, offsetIndex);
 
-    // This is just a guard in case something wrong happens while fetching the dialogs
-    // If we notice no dialogs were added, the loop will break
     let previousStableLength = -1;
 
-    // Fetch while we have enough dialogs, note that we might get the same dialogs the second time if there were drafts for them
+    // A server page can repeat dialogs already present through drafts, so use progress in the stable list to detect a stalled fetch.
     while(
-      cachedOffsetPosition + limit > collection.stable.length && // check if we have enough stable dialogs already
-      checkIsCollectionIncomplete() && // stop when the collection is full
-      previousStableLength !== collection.stable.length // guard in case the request doesn't add new dialogs
+      cachedOffsetPosition + limit > collection.stable.length &&
+      checkIsCollectionIncomplete() &&
+      previousStableLength !== collection.stable.length
     ) {
       previousStableLength = collection.stable.length;
       const toFetchOffsetDialog = lastItem(collection.stable);
@@ -168,7 +155,6 @@ class MonoforumDialogsStorage extends AppManager {
     promise = this.fetchQueuedDraftDialogs(parentPeerId);
     if(promise) await promise;
 
-    // Just in case there are duplicates or some reordering stuff
     cachedOffsetPosition = this.getPositionForOffsetIndex(collection.items, offsetIndex);
 
     const resultingDialogs = collection.items.slice(cachedOffsetPosition, cachedOffsetPosition + limit);
@@ -259,7 +245,7 @@ class MonoforumDialogsStorage extends AppManager {
         const collection = this.getDialogCollection(parentPeerId);
         collection.stable = collection.stable.filter(dialog => !newStableIds.has(dialog.peerId));
         collection.stable.push(...dialogs);
-        collection.stable.sort(this.sortStableDialogsComparator); // Theoretically this is useless, but let it be
+        collection.stable.sort(this.sortStableDialogsComparator);
         return processedResult;
       }
     });
@@ -365,22 +351,24 @@ class MonoforumDialogsStorage extends AppManager {
       sortDate = message?.date;
     }
 
-    dialog.index_0 = sortDate;
+    // a second does not tell threads apart: two of one second on one index made a page ending on one skip the other (`getPositionForOffsetIndex`). The top message's id breaks the tie, as the server orders them; its low 21 bits fit a double beside the date, so the order turns only when top messages stand across a multiple of 2^21 (as `generateDialogIndex`'s 16-bit counter)
+    dialog.index_0 = sortDate && sortDate * INDEX_TIE_RANGE + getServerMessageId(dialog.top_message) % INDEX_TIE_RANGE;
     dialog.stableIndex = message?.date;
 
-    if(!resort || this.isResortingQueued) return;
+    if(!resort) return;
 
-    this.isResortingQueued = true;
+    // * a resort queued for each channel: one flag for them all left a second channel changed in the same tick unsorted
+    const {parentPeerId} = dialog;
+    if(this.resortQueued.has(parentPeerId)) return;
+
+    this.resortQueued.add(parentPeerId);
     queueMicrotask(() => {
-      this.isResortingQueued = false;
-      this.resortDialogs(dialog.parentPeerId);
+      this.resortQueued.delete(parentPeerId);
+      this.resortDialogs(parentPeerId);
     });
   }
 
-  private isResortingQueued = false;
-  /**
-   * Resorting the dialogs when only a few items changed their index will be almost instant even for tens of thousands of dialogs.
-   */
+  private resortQueued = new Set<PeerId>();
   private resortDialogs(parentPeerId: PeerId) {
     const collection = this.getDialogCollection(parentPeerId);
     collection.items.sort(this.sortDialogsComparator);
@@ -471,7 +459,8 @@ class MonoforumDialogsStorage extends AppManager {
   }
 
   public async updateDialogUnreadMark({parentPeerId, peerId, unread}: MonoforumDialogsStorage.UpdateDialogUnreadMarkArgs) {
-    const dialog = this.getDialogByParent(parentPeerId, peerId);
+    // a list never opened stays without a collection: one made here would make every new message ask for its thread (checkLastMessageForExistingDialog)
+    const dialog = this.getDialogsByParentIfExists(parentPeerId)?.get(peerId);
     if(!dialog) return;
 
     if(!unread) {
@@ -489,9 +478,7 @@ class MonoforumDialogsStorage extends AppManager {
       msg_id: getServerMessageId(messageId),
       reject,
       reject_comment: rejectComment,
-      schedule_date: scheduleTimestamp && scheduleTimestamp >= tsNow(true) + SUGGESTED_POST_MIN_THRESHOLD_SECONDS ?
-        scheduleTimestamp :
-        undefined
+      schedule_date: getSuggestedPostScheduleDate(scheduleTimestamp, this.timeManager.getServerTime())
     });
 
     this.apiUpdatesManager.processUpdateMessage(updates);

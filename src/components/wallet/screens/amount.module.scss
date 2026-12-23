@@ -4,12 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// The amount screen, after the design's «Send Grams Filled» and iOS's send screen: the recipient chip on top, the
-// amount in the middle, the comment below it, the balance and the fee over the send button. Colours follow the
-// app's theme; the gem is the same. What animates follows the animation levels: fades and sizes from the reduced one,
-// what travels or pops only with the full one. Right to left the screen is mirrored, the amount itself, the codes
-// and the address staying left-to-right islands where they stand.
-
 @use "../../../scss/mixins" as *;
 
 .root {
@@ -32,7 +26,6 @@
   align-items: center;
 }
 
-// * a clickable part of a line: no box of its own, also when it is a native button (the a11y layer)
 .clickable {
   margin: 0;
   padding: 0;
@@ -43,8 +36,6 @@
   text-align: inherit;
   cursor: pointer;
 }
-
-// MARK: Recipient chip
 
 .chip {
   position: relative;
@@ -147,13 +138,8 @@
 
 .chipHelp {
   flex: none;
-  padding-block: .9375rem;
-  padding-inline: .75rem 1rem;
+  margin-inline: .25rem .5rem;
   color: var(--primary-color);
-  display: grid;
-  place-items: center;
-  font-size: 1.5rem;
-  border-radius: 50%;
 }
 
 .chipMatrix {
@@ -163,8 +149,6 @@
   top: 0;
   pointer-events: none;
 }
-
-// MARK: Amount
 
 .amountBlock {
   flex: 1 0 auto;
@@ -183,7 +167,6 @@
   padding-inline-end: 6px;
   height: 56px;
   cursor: text;
-  // * as wide as the amount, centred, overflowing both sides alike: the screen scales it down to the width there is
   transform-origin: 50% 50%;
   white-space: nowrap;
 }
@@ -202,7 +185,6 @@
   place-items: center;
 }
 
-// * without WebGL2 or in lite mode the gem is the app's icon
 .amountGemIcon {
   font-size: 2.25rem;
   color: #37a1de;
@@ -246,7 +228,6 @@
   position: relative;
   flex: none;
   height: 52px;
-  // * as on iOS: 4 from the digits, 4.5 to the code
   margin-block-start: 2px;
   margin-inline-start: 4px;
   width: 2px;
@@ -300,7 +281,6 @@
   color: var(--wallet-code);
   display: inline-block;
 
-  // * right to left the code reads after the digits: on their left, as on the card (the line reads left to right)
   :global(.is-rtl) & {
     order: -1;
     padding-inline: 0 4px;
@@ -308,7 +288,6 @@
   }
 }
 
-// * the field takes what is typed and is emptied at once: the line above draws the amount
 .amountInput {
   position: absolute;
   inset: 0;
@@ -323,7 +302,6 @@
   cursor: text;
 }
 
-// * colour probes: the drum's colours are read from the theme
 .probeGram {
   color: var(--wallet-code);
 }
@@ -344,8 +322,6 @@
   visibility: hidden;
 }
 
-// MARK: Pill
-
 .pill {
   display: flex;
   align-items: center;
@@ -361,7 +337,6 @@
   overflow: hidden;
   @include animation-level-transition(background-color .15s, opacity .2s ease-in-out, transform .2s ease-in-out, $global: true);
 
-  // * no amount, no rate: it keeps its place (iOS), out of sight — shrunk away only where it may move
   &.pillHidden {
     opacity: 0;
     pointer-events: none;
@@ -378,7 +353,6 @@
   }
 }
 
-// * in fiat the gem stands for the Grams the pill shows (iOS)
 .pillGem {
   flex: none;
   width: 0;
@@ -405,7 +379,6 @@
   white-space: nowrap;
 }
 
-// * the arrows are two halves of one icon: each rolls its own way
 .swapArrows {
   position: relative;
   width: 18px;
@@ -429,9 +402,6 @@
   }
 }
 
-// MARK: Status, balance, fee
-
-// * a line that comes and goes: it grows into its place and fades in, and what is centred around it follows
 .collapse {
   width: 100%;
   display: grid;
@@ -443,7 +413,6 @@
     opacity: 1;
   }
 
-  // * reduced: quicker (iOS 0.15 s)
   @include animation-level-global(1) {
     transition: grid-template-rows .15s ease-in-out, opacity .15s ease-in-out;
   }
@@ -458,7 +427,6 @@
   overflow: hidden;
 }
 
-// * "Insufficient funds." and the deposit link after it
 .status {
   display: flex;
   flex-wrap: wrap;
@@ -475,29 +443,17 @@
 }
 
 .deposit {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  @include plain-accent-button;
   margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--primary-color);
-  cursor: pointer;
 
-  @media (hover: hover) {
-    &:hover {
-      text-decoration: underline;
-    }
+  // * the arrow the string ends with: an inline block takes no underline from the text before it
+  :global(.inline-icon) {
+    display: inline-block;
+    margin-inline-start: .1875rem;
+    font-size: 1rem;
   }
 }
 
-.depositArrow {
-  font-size: 1rem;
-}
-
-// * over the send button: the balance — or with nothing to send, the deposit link — and the fee
 .summary {
   flex: none;
   width: 100%;
@@ -507,34 +463,11 @@
   padding-top: .75rem;
 }
 
-// * the balance and the deposit link share a place and cross-fade
-.balanceSlot {
-  display: grid;
-  width: 100%;
-
-  > * {
-    grid-area: 1 / 1;
-  }
-}
-
 .summaryLine {
   font-size: .875rem;
   line-height: 1.5rem;
   color: var(--secondary-text-color);
   text-align: center;
-
-  @include animation-level-global(1) {
-    transition: opacity .15s ease-in-out;
-  }
-
-  @include animation-level-global(2) {
-    transition-duration: .22s;
-  }
-}
-
-.faded {
-  opacity: 0;
-  pointer-events: none;
 }
 
 .depositSlot {
@@ -542,7 +475,6 @@
   justify-content: center;
 }
 
-// * the fee while it is quoted (iOS: a 99 × 15 shimmer)
 .feePlaceholder {
   --opacity: .3;
   position: relative;
@@ -554,13 +486,10 @@
   overflow: hidden;
   background-color: var(--background-color);
 
-  // * no wave in a line that is away
   .collapse:not(.open) &::before {
     animation: none;
   }
 }
-
-// MARK: Comment
 
 .comment {
   flex: none;
@@ -570,7 +499,6 @@
   gap: .25rem;
 }
 
-// * the recipient's alert (ⓘ): the linked user, and the address card (iOS)
 .recipientLink {
   color: var(--primary-color);
   cursor: pointer;
@@ -608,25 +536,15 @@
   color: var(--secondary-text-color);
 }
 
-// MARK: Footer
-
-// * the footer's own button: the label gives way to a spinner while the transfer is prepared; nothing to send, it
-// * looks disabled (iOS: 0.7)
-.continue {
-  --disabled-opacity: .7;
-  position: relative;
-  overflow: hidden;
-}
-
-// * the button's line is its height: the label is a box of its own in the middle of it
-.continueLabel {
+.sendLabel {
   display: inline-flex;
   flex-direction: column;
+  justify-content: center;
   align-items: center;
   max-width: 100%;
-  vertical-align: middle;
+  height: 100%;
+  vertical-align: top;
   line-height: 1.25rem;
-  @include animation-level-transition(opacity .3s, transform .3s, filter .3s, $global: true);
 }
 
 .sendTitle {
@@ -636,7 +554,6 @@
   white-space: nowrap;
 }
 
-// * in fiat the amount it was typed in, under the Grams (iOS: 11 pt medium, 0.7)
 .sendSubtitle {
   display: grid;
   grid-template-rows: 0fr;
@@ -661,52 +578,6 @@
   }
 }
 
-.spinner {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 20px;
-  height: 20px;
-  margin: -10px 0 0 -10px;
-  border-radius: 50%;
-  border: 2.5px solid transparent;
-  border-top-color: currentColor;
-  border-right-color: currentColor;
-  opacity: 0;
-  @include animation-level-transition(opacity .35s .12s, transform .35s .12s, $global: true);
-
-  // * it grows into its place only where things may move; otherwise it fades in where it stands
-  .continue:not(.busy) & {
-    @include animation-level-global(2) {
-      transform: scale(.7);
-    }
-  }
-}
-
-.busy {
-  .continueLabel {
-    opacity: 0;
-    filter: blur(3px);
-
-    @include animation-level-global(2) {
-      transform: scale(.92);
-    }
-  }
-
-  .spinner {
-    opacity: 1;
-    animation: spin .9s linear infinite;
-  }
-}
-
-@keyframes spin {
-  to {
-    rotate: 360deg;
-  }
-}
-
-// * the pill and the comment step back while the gem is sent (out of reach meanwhile: inert); they shrink only where
-// * things may move, and fade where they stand otherwise
 .leaving {
   opacity: 0;
   @include animation-level-transition(opacity .3s, transform .3s, $global: true);
@@ -715,8 +586,6 @@
     transform: scale(.92);
   }
 }
-
-// MARK: The gem's layer
 
 .gemLayer {
   position: absolute;

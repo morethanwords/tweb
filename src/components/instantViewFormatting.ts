@@ -18,10 +18,6 @@ const HEADING_PRESENTATION = {
 
 export const instantViewStyles = styles;
 
-/**
- * How a layer 229 button looks wherever it is drawn: page, bubble, composer, the button's box. A
- * button styled as a link looks like any other.
- */
 export function getPageButtonClasses(background?: ButtonBackground, label?: RichText) {
   return [
     styles.PageButton,
@@ -30,11 +26,6 @@ export function getPageButtonClasses(background?: ButtonBackground, label?: Rich
   ];
 }
 
-/**
- * A button with no text to show keeps its place and what it does, but draws no pill. Custom emoji
- * are pictures, not text: a label of nothing but them (a board's pieces and its blank squares — a
- * transparent emoji) is such a button too.
- */
 function isPageButtonLabelEmpty(label: RichText) {
   const {text, entities = []} = wrapTelegramRichText(label);
   let rest = '', from = 0;
@@ -49,10 +40,6 @@ function isPageButtonLabelEmpty(label: RichText) {
   return !rest.trim();
 }
 
-/**
- * The corner icon a button of a row wears for its type — wherever the row is drawn — with the
- * classes that place it and the one that makes room for it beside the label.
- */
 export function getPageButtonIcon(type: AnyButtonType | undefined) {
   const icon = type && getButtonTypeIcon(type);
   if(!icon) return;
@@ -74,7 +61,6 @@ export function getPageButtonRowClasses(align?: ButtonRowAlign) {
 }
 export const INSTANT_VIEW_MEDIA_MAX_HEIGHT = 360;
 
-/** A photo's or a video's own size, which its box is worked out from. */
 export function getPageMediaSize(media: Photo.photo | Document.document | undefined): {w: number, h: number} {
   if(media?._ === 'photo') {
     const size = choosePhotoSize(media, 480, 480);
@@ -94,11 +80,6 @@ export function getPageMediaSize(media: Photo.photo | Document.document | undefi
   return {w: 3, h: 2};
 }
 
-/**
- * The box a photo or a video on its own is fitted into — on a page, in a bubble, in the composer:
- * a wide one's width, no taller than media goes. Media that does not fill it shows whole, its
- * blurred self filling the sides (`media-container-fitted`).
- */
 export function getPageMediaBox(size: {w: number, h: number}) {
   const width = 480;
   return {

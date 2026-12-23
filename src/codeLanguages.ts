@@ -952,7 +952,8 @@ export const CodeLanguageMap: {[key: string]: string[]} = {
   ]
 };
 
-export const CodeLanguageAliases: {[key: string]: string} = {};
+// * no prototype: a sender's language such as `constructor` or `__proto__` is no alias of anything
+export const CodeLanguageAliases: {[key: string]: string} = Object.create(null);
 
 for(const language in CodeLanguageMap) {
   const aliases = CodeLanguageMap[language];
@@ -1035,5 +1036,3 @@ export function highlightCodeAuto(code: string): Promise<AutoCodeHighlight | und
     });
   });
 }
-
-// console.log(Object.keys(LanguageMap).map((key) => LanguageMap[key][0]));

@@ -1,12 +1,3 @@
-/*
- * A legacy group call (voice chat) used to end on ICE `failed` / connection
- * `failed` ("TODO: replace with ICE restart") and on a stalled DTLS handshake.
- * The SFU is ICE-lite and its credentials come from phone.joinGroupCall, so
- * recovery is a rejoin: the main connection is rebuilt in place — same
- * instance, same capture — on failure, on `disconnected` lasting past the
- * grace period, and when phone.checkGroupCall says the server forgot our
- * source while we reconnect (iOS / tdesktop). Bounded, then the call is left.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -63,7 +54,6 @@ function makeConnectionInstance(source: number, connection = new FakeConnection(
   return connectionInstance;
 }
 
-// * the managers of the controller made last: the call is joined on that account and recovers through it
 let lastManagers: any;
 
 function makeLegacyInstance() {
@@ -94,6 +84,7 @@ function makeLegacyInstance() {
     reportMediaTransportStall: vi.fn(),
     beginMainRejoin: vi.fn(),
     finishMainRejoin: vi.fn(async() => {}),
+    setupOpusDred: vi.fn(async() => {}),
     dispatchEvent: vi.fn(),
     addEventListener: vi.fn((event: string, listener: (payload: any) => void) => {
       listeners.set(event, [...(listeners.get(event) || []), listener]);
@@ -169,8 +160,6 @@ describe('legacy group call transport recovery', () => {
     expect(instance.prepareMainConnectionRejoin).toHaveBeenCalledTimes(1);
     expect(created).toHaveLength(1);
     const replacement = created[0];
-    // Same capture, the camera stays announced, the old transport is closed
-    // only after the new one is current, and its stream is kept.
     expect(instance.createConnectionInstance).toHaveBeenCalledWith(expect.objectContaining({
       streamManager: main.streamManager,
       options: expect.objectContaining({type: 'main', isMuted: false, joinVideo: true, rejoin: true})
@@ -180,19 +169,15 @@ describe('legacy group call transport recovery', () => {
     expect(replacement.requestNegotiation).toHaveBeenCalledTimes(1);
 
     await flush();
-    // The new connection gets the roster replayed and the screen share rejoined.
     expect(instance.onParticipantUpdate).toHaveBeenCalledTimes(1);
     expect(instance.onParticipantUpdate).toHaveBeenCalledWith({pFlags: {}, source: 2});
     expect(appGroupCallsManager.getGroupCallParticipants).toHaveBeenCalledWith(INPUT.id);
-    // The presentation self-recovery was held for the whole rejoin and the
-    // screen share is rebuilt only after the new main join.
     expect(instance.beginMainRejoin).toHaveBeenCalledTimes(1);
     expect(instance.finishMainRejoin).toHaveBeenCalledWith(true);
     expect(instance.beginMainRejoin.mock.invocationCallOrder[0])
     .toBeLessThan(replacement.requestNegotiation.mock.invocationCallOrder[0]);
     expect(instance.finishMainRejoin.mock.invocationCallOrder[0])
     .toBeGreaterThan(replacement.requestNegotiation.mock.invocationCallOrder[0]);
-    // Shown as connecting from the swap on, even if the old ICE was connected.
     expect(instance.dispatchEvent).toHaveBeenCalledWith('state', GROUP_CALL_STATE.CONNECTING);
   });
 
@@ -225,7 +210,6 @@ describe('legacy group call transport recovery', () => {
     expect(appGroupCallsManager.checkGroupCall).toHaveBeenCalledWith(INPUT, [777]);
     expect(created).toHaveLength(0);
 
-    // Still known: keep waiting, ask again 4 s later.
     appGroupCallsManager.checkGroupCall.mockResolvedValueOnce([]);
     await vi.advanceTimersByTimeAsync(4000);
     expect(appGroupCallsManager.checkGroupCall).toHaveBeenCalledTimes(2);
@@ -280,7 +264,6 @@ describe('legacy group call transport recovery', () => {
     created[0].connection.set('connected');
     expect((controller as any).groupCallRejoinAttempts.get(instance)).toBeUndefined();
 
-    // The watcher of the old connection is gone; the new one recovers.
     main.connection.set('failed');
     await flush();
     expect(created).toHaveLength(1);
@@ -359,7 +342,6 @@ describe('legacy group call transport recovery', () => {
       return connectionInstance;
     });
 
-    // A rejoin while the old ICE still reads `connected`.
     void controller.joinGroupCall(99 as ChatId, INPUT.id as any, true, true);
     await flush();
 
@@ -422,8 +404,6 @@ describe('legacy group call transport recovery', () => {
     await flush();
     expect(created).toHaveLength(1);
 
-    // The old watcher is gone from the long-lived instance and from its
-    // connection; only the replacement's watcher listens.
     expect(removed.mock.calls.map(([event]) => event).sort()).toEqual(['connectionstatechange', 'iceconnectionstatechange']);
     expect(listeners.get('state')).toHaveLength(1);
   });
@@ -445,25 +425,21 @@ describe('legacy group call transport recovery', () => {
       options: expect.objectContaining({type: 'main', joinAs: channel, joinVideo: true, rejoin: true})
     }));
 
-    // already shown as the channel: nothing to do
     await controller.changeGroupCallJoinAs(instance, channel);
     expect(created).toHaveLength(1);
 
-    // back to the account: the join goes out without a join_as of its own
     await controller.changeGroupCallJoinAs(instance, 1 as PeerId);
     expect(instance.joinAsPeerId).toBeUndefined();
     expect(created).toHaveLength(2);
     expect(created[1].options.joinAs).toBeUndefined();
   });
 
-  // * tdesktop GroupCall::rejoinWithHash: only while an admin keeps us muted (or our hand is raised)
   it('joins again with a link\'s speaker invite while an admin keeps us muted, and never otherwise', async() => {
     const {controller} = makeController();
     const {instance, main, created} = makeLegacyInstance();
     main.options = {type: 'main'};
     controller.setCurrentGroupCall(instance);
 
-    // * free to speak: the invite has nothing to give
     instance.participant = {pFlags: {muted: true, can_self_unmute: true}};
     await controller.rejoinWithInviteHash(instance, 'speaker');
     expect(created).toHaveLength(0);
@@ -481,12 +457,10 @@ describe('legacy group call transport recovery', () => {
       options: expect.objectContaining({type: 'main', inviteHash: 'speaker', rejoin: true})
     }));
 
-    // * every rejoin after keeps it
     await controller.joinGroupCall(99 as ChatId, INPUT.id, false, true);
     expect(created).toHaveLength(2);
     expect(created[1].options.inviteHash).toBe('speaker');
 
-    // * muted by an admin since: the same invite is used again
     await controller.rejoinWithInviteHash(instance, 'speaker');
     expect(created).toHaveLength(3);
     expect(created[2].options.inviteHash).toBe('speaker');
@@ -524,7 +498,6 @@ describe('"Display me as..." picked while the first join is out', () => {
     vi.restoreAllMocks();
   });
 
-  // * the controller's own steps a first join goes through, typed for the spies
   type FirstJoinInternals = {
     connectMainConnection: (
       instance: GroupCallInstance,
@@ -546,10 +519,6 @@ describe('"Display me as..." picked while the first join is out', () => {
     ) => Promise<void>
   };
 
-  /**
-   * A first join whose phone.joinGroupCall answers when `negotiated` settles, the call current meanwhile;
-   * `onNegotiated` runs as the answer comes, where the transport's watcher starts.
-   */
   async function startFirstJoin(
     onNegotiated?: (joining: GroupCallInstance, internals: FirstJoinInternals) => void,
     inviteHash?: string
@@ -557,7 +526,6 @@ describe('"Display me as..." picked while the first join is out', () => {
     const {controller} = makeController();
     Object.assign(lastManagers.appGroupCallsManager, {
       getGroupCallFull: vi.fn(async() => ({_: 'groupCall', id: INPUT.id})),
-      // * what a rejoin replays to its new connection
       getCachedParticipants: vi.fn(async() => new Map())
     });
     const internals = controller as unknown as FirstJoinInternals;
@@ -571,7 +539,6 @@ describe('"Display me as..." picked while the first join is out', () => {
       await negotiated;
       onNegotiated?.(joining, internals);
     });
-    // * the transport a rejoin builds anew
     const reconnect = vi.spyOn(internals, 'reconnectMainConnection').mockResolvedValue(undefined);
     const rejoin = vi.spyOn(internals, 'rejoinGroupCall');
     const account = {accountNumber: 1, managers: lastManagers, myId: (1).toPeerId()};
@@ -588,7 +555,6 @@ describe('"Display me as..." picked while the first join is out', () => {
 
     negotiated.resolve();
     await joining;
-    // * its player off the page, for the cases after it
     instance.cleanup();
   });
 
@@ -598,7 +564,6 @@ describe('"Display me as..." picked while the first join is out', () => {
 
     const switching = controller.changeGroupCallJoinAs(instance, channel);
     await flush();
-    // * a rejoin now would replace the connection being negotiated
     expect(rejoin).not.toHaveBeenCalled();
 
     negotiated.resolve();
@@ -614,14 +579,12 @@ describe('"Display me as..." picked while the first join is out', () => {
 
   it('rejoins after it a transport that had failed by the time the join was answered', async() => {
     const {negotiated, reconnect, rejoin, joining, instance} = await startFirstJoin((joining, internals) => {
-      // * what the transport's watcher does when it starts on a connection whose ICE failed already
       void internals.recoverGroupCall(joining, 'ice-failed');
     });
 
     negotiated.resolve();
     await joining;
 
-    // * asked during the join, held, and run once it settled - not folded into the join and lost
     expect(rejoin.mock.calls.map(([, reason]) => reason)).toEqual(['ice-failed', 'ice-failed']);
     expect(reconnect).toHaveBeenCalledTimes(1);
     await rejoin.mock.results[1].value;
@@ -631,7 +594,6 @@ describe('"Display me as..." picked while the first join is out', () => {
 
   it('asks for nothing once a join that failed has ended the call', async() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    // * the call ending tells the chat (chat_update), which has no worker port here
     vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
     const {controller, negotiated, rejoin, joining, instance} = await startFirstJoin();
 

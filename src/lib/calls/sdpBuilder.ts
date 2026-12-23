@@ -10,7 +10,7 @@ import LocalConferenceDescription, {ConferenceEntry} from '@lib/calls/localConfe
 import StringFromLineBuilder from '@lib/calls/stringFromLineBuilder';
 import {CallSignalingData, GroupCallConnectionTransport, PayloadType, RtpHdrexts, UpdateGroupCallConnectionData} from '@lib/calls/types';
 import {fromTelegramSource} from '@lib/calls/utils';
-import {getSdpDirection, getSdpPort, isP2pRtpExtensionShared, SdpSection} from '@lib/calls/p2P/sdpCommon';
+import {getSdpDirection, getSdpPort, isP2pRtpExtensionShared, parseSsrcs, SdpSection} from '@lib/calls/p2P/sdpCommon';
 import {isSdpSafeSetup} from '@lib/calls/helpers/sdpSafety';
 import {logger} from '@lib/logger';
 
@@ -38,7 +38,6 @@ export function performCandidate(c: GroupCallConnectionTransport['candidates'][0
 }
 
 export function getConnectionTypeForMediaType(mediaType: WebRTCLineType) {
-  // return mediaType === 'application' ? 'DTLS/SCTP' : 'RTP/SAVPF';
   return mediaType === 'application' ? 'DTLS/SCTP' : 'UDP/TLS/RTP/SAVPF';
 }
 
@@ -49,44 +48,21 @@ export function generateMediaFirstLine(mediaType: WebRTCLineType, port = WEBRTC_
 
 type ConferenceData = UpdateGroupCallConnectionData | LocalConferenceDescription;
 
-// https://tools.ietf.org/id/draft-ietf-rtcweb-sdp-08.html
-// https://datatracker.ietf.org/doc/html/draft-roach-mmusic-unified-plan-00
 export class SDPBuilder extends StringFromLineBuilder {
   public addCandidate(c: GroupCallConnectionTransport['candidates'][0]) {
     return this.add(performCandidate(c));
   }
 
-  /* public addDataChannel(mid: string, transport: GroupCallConnectionTransport, isAnswer?: boolean) {
-    this.add(
-      'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
-      'c=IN IP4 0.0.0.0',
-      'a=ice-options:trickle',
-      `a=mid:${mid}`
-    );
-
-    // if(!isAnswer) {
-      this.add('a=sendrecv');
-    // }
-
-    this.addTransport(transport, isAnswer);
-
-    return this.add(
-      'a=sctp-port:5000',
-      'a=max-message-size:262144'
-    );
-  } */
-
   public addHeader(sId: string, bundleMids: string[]) {
     const bundle = bundleMids.join(' ');
     return this.add(
-      'v=0',                          // version
-      `o=- ${sId} 2 IN IP4 0.0.0.0`,  // sessionId, 2=sessionVersion
-      's=-',                          // name of the session
-      't=0 0',                        // time when session is valid
+      'v=0',
+      `o=- ${sId} 2 IN IP4 0.0.0.0`,
+      's=-',
+      't=0 0',
       'a=extmap-allow-mixed',
       `a=group:BUNDLE ${bundle}`,
       'a=ice-options:trickle',
-      // 'a=ice-lite',                   // ice-lite: is a minimal version of the ICE specification, intended for servers running on a public IP address.
       'a=msid-semantic:WMS *'
     );
   }
@@ -95,7 +71,7 @@ export class SDPBuilder extends StringFromLineBuilder {
     this.add(
       `a=ice-ufrag:${transport.ufrag}`,
       `a=ice-pwd:${transport.pwd}`,
-      'a=ice-options:trickle'           // ! test
+      'a=ice-options:trickle'
     );
 
     for(const fingerprint of transport.fingerprints) {
@@ -118,17 +94,10 @@ export class SDPBuilder extends StringFromLineBuilder {
     let streamName = 'stream';
     let {type, sourceGroups} = entry;
 
-    // let source = ssrc.source ?? ssrc.sourceGroups[0].sources[0];
-    // source = fromTelegramSource(source);
     const source = fromTelegramSource(entry.source);
 
     streamName += source;
     type += source as any;
-
-    // streamName += mid;
-    // type += mid as any;
-
-    // streamName = type = entry.transceiver.receiver.track.id as any;
 
     const addMsid = () => {
       this.add(`a=msid:${streamName} ${type}`);
@@ -165,10 +134,6 @@ export class SDPBuilder extends StringFromLineBuilder {
     const {type, mid, direction, port} = entry;
     const transport = data.transport;
 
-    /* if(type === 'application') {
-      return this.addDataChannel(mid, transport, isAnswer);
-    } */
-
     const isApplication = type === 'application';
     const codec = isApplication ? undefined : data[type];
 
@@ -195,19 +160,14 @@ export class SDPBuilder extends StringFromLineBuilder {
     }
 
     add(`a=mid:${mid}`);
-    /* if(type === 'video') {
-      add('b=AS:2500');
-    } */
 
     let setDirection = direction;
     if(direction !== 'sendrecv' && isAnswer && !(isInactive || isApplication)) {
       setDirection = direction === 'sendonly' ? 'recvonly' : 'sendonly';
     }
 
-    // a=bundle-only
     add(`a=${setDirection}`);
 
-    // this.addTransport(transport, isAnswer);
     this.addTransport(transport);
 
     if(!isApplication) {
@@ -218,10 +178,19 @@ export class SDPBuilder extends StringFromLineBuilder {
         });
       }
 
+      // What our own microphone is encoded as is set here, in the answer:
+      // WebRTC takes the send codec's settings from the remote description.
+      const outgoingAudio = type === 'audio' && (direction === 'sendonly' || direction === 'sendrecv') && 'outgoingAudio' in data ?
+        data.outgoingAudio :
+        undefined;
       payloadTypes.forEach((type) => {
         add(`a=rtpmap:${type.id} ${type.name}/${type.clockrate}${type.channels && type.channels > 1 ? `/${type.channels}` : ''}`);
 
-        const parameters = type.parameters;
+        let parameters = type.parameters;
+        if(outgoingAudio && type.name.toLowerCase() === 'opus' && !Array.isArray(parameters)) {
+          parameters = {...parameters, maxaveragebitrate: outgoingAudio.maxAverageBitrate};
+        }
+
         if(Array.isArray(parameters)) {
           if(parameters.length) {
             log.error('parameters is array???', parameters);
@@ -241,6 +210,9 @@ export class SDPBuilder extends StringFromLineBuilder {
           });
         }
       });
+      if(outgoingAudio) {
+        add(`a=ptime:${outgoingAudio.packetMs}`);
+      }
     } else {
       add(`a=sctpmap:${payloadTypes[0].id} webrtc-datachannel 256`);
     }
@@ -266,7 +238,6 @@ export class SDPBuilder extends StringFromLineBuilder {
     }
 
     for(const entry of entries) {
-      // this.addSsrcEntry(entry, conference, isAnswer);
       this.addSsrcEntry((isAnswer ? entry.recvEntry || entry.sendEntry : entry.sendEntry || entry.recvEntry) || entry, conference, isAnswer);
     }
 
@@ -277,21 +248,15 @@ export class SDPBuilder extends StringFromLineBuilder {
     return new SDPBuilder().addConference(options).finalize();
   }
 
-  // ---- tgcalls v2 (1-on-1 / P2P) ----
-  // The flat NegotiateChannels signaling is a different SDP dialect from the
-  // group conference above, so it gets its own builder method — sharing this
-  // class's StringFromLineBuilder line accumulator.
   public addP2p(options: P2PSdpOptions) {
     const {
       setup, mids, isAnswer, entries,
       audioPayloadTypes, audioExtensions, videoPayloadTypes, videoExtensions,
-      sectionOrder, bundleMids, shouldKeepRemoteReceiveSection, getEstablishedRemoteSources
+      sectionOrder, bundleMids, shouldKeepRemoteReceiveSection, getEstablishedRemoteSources,
+      getEstablishedRemotePayloadTypes, getSectionPayloadTypes
     } = options;
 
-    // Defence in depth for every SDPBuilder caller. InitialSetup originates in
-    // peer-controlled JSON; static types do not stop arrays/objects from reaching
-    // the template interpolations below and turning their stringification into
-    // injected SDP lines.
+    // InitialSetup is peer-controlled JSON: static types do not stop arrays/objects reaching the interpolations below as injected SDP lines.
     if(!isSdpSafeSetup(setup)) {
       throw new Error('Invalid P2P transport setup');
     }
@@ -300,7 +265,7 @@ export class SDPBuilder extends StringFromLineBuilder {
       this.add(line);
     };
 
-    // On an answer, sectionOrder is our own local offer — mirror its DTLS role.
+    // When building an answer, `sectionOrder` comes from our local offer. Complement its explicit DTLS role.
     const getAnswerSetupRole = (mid: string | undefined, fallback: string) => {
       const offerSetup = sectionOrder?.find((section) => section.mid === mid)
       ?.lines.find((line) => line.startsWith('a=setup:'))
@@ -322,11 +287,13 @@ export class SDPBuilder extends StringFromLineBuilder {
     const addTransport = (mid?: string) => {
       add(`a=ice-ufrag:${setup.ufrag}`);
       add(`a=ice-pwd:${setup.pwd}`);
-      setup.fingerprints.forEach((fingerprint) => {
-        add(`a=fingerprint:${fingerprint.hash} ${fingerprint.fingerprint}`);
-        const setupRole = isAnswer ? getAnswerSetupRole(mid, fingerprint.setup) : fingerprint.setup;
-        add(`a=setup:${setupRole}`);
+      new Set(setup.fingerprints.map((fingerprint) => `${fingerprint.hash} ${fingerprint.fingerprint}`)).forEach((fingerprint) => {
+        add(`a=fingerprint:${fingerprint}`);
       });
+      // One role a section: a peer that took one from each section of its SDP (an older web client in
+      // Firefox) lists several, the transport's first.
+      const role = setup.fingerprints[0].setup;
+      add(`a=setup:${isAnswer ? getAnswerSetupRole(mid, role) : role}`);
     };
 
     const addPayloadType = (payloadType: PayloadType) => {
@@ -420,6 +387,13 @@ export class SDPBuilder extends StringFromLineBuilder {
       add('a=max-message-size:262144');
     };
 
+    const addEntry = (entry: P2PSsrcEntry) => {
+      const kindPayloadTypes = entry.isVideo ? videoPayloadTypes : audioPayloadTypes;
+      const payloadTypes = entry.payloadTypes?.length ? entry.payloadTypes : kindPayloadTypes;
+      const extensions = entry.isVideo ? videoExtensions : audioExtensions;
+      addMedia(entry, payloadTypes, extensions, undefined, true, entry.isLocalOnly ? 'recvonly' : undefined);
+    };
+
     const getOrderedMedia = (section: SdpSection) => {
       const fallbackEntry: P2PSsrcEntry = {
         isVideo: section.kind === 'video',
@@ -435,10 +409,29 @@ export class SDPBuilder extends StringFromLineBuilder {
       const shouldKeepLocalSection = !isAnswer && entry.isRemoved && shouldKeepEstablishedLocalSection(section);
       const shouldKeepRemoteSection = isAnswer && entry.isRemoved && shouldKeepRemoteReceiveSection(section);
       const keptMediaEntry = shouldKeepLocalSection || shouldKeepRemoteSection ? {...entry, isRemoved: false} : entry;
-      const shouldRejectOfferSection = isAnswer && !canAcceptOfferedBundledSection(section, bundleMids);
+      const kindPayloadTypes = section.kind === 'audio' ? audioPayloadTypes : videoPayloadTypes;
+      // The peer's answer lists codecs for our outgoing streams. Its established outgoing stream keeps the codecs from its earlier offer.
+      const streamPayloadTypes = (shouldKeepRemoteSection ?
+        getEstablishedRemotePayloadTypes?.(section.mid) :
+        entry.payloadTypes) ?? kindPayloadTypes;
+      // A stream that comes into a section in an offer, taking over another's (a screen shared instead of the camera)
+      // or one no stream is in any more (the camera was turned off), comes in the numbers of its own section on the
+      // peer's side, not in this one's.
+      const sources = entry.sourceGroups.flatMap((group) => group.sources.map(Number));
+      const sectionSources = parseSsrcs(section);
+      const isReplacingStream = !isAnswer && sources.length > 0 &&
+        !sources.some((source) => sectionSources.includes(source));
+      const sectionPayloadTypes = getSectionPayloadTypes && !isReplacingStream ?
+        getSectionPayloadTypes(streamPayloadTypes, section) :
+        streamPayloadTypes;
+      // No codec in common: an answer rejects the section (written with the kind's, an m-line lists some), while an
+      // offer may change a section's codecs.
+      const hasCodecs = sectionPayloadTypes.length > 0;
+      const payloadTypes = hasCodecs ? sectionPayloadTypes :
+        (streamPayloadTypes.length ? streamPayloadTypes : kindPayloadTypes);
+      const shouldRejectOfferSection = isAnswer && (!hasCodecs || !canAcceptOfferedBundledSection(section, bundleMids));
       const mediaEntry = shouldRejectOfferSection ? {...keptMediaEntry, isRemoved: true} : keptMediaEntry;
       const shouldRejectRemoved = isAnswer && (mediaEntry.isRemoved || shouldRejectOfferSection);
-      const payloadTypes = section.kind === 'audio' ? audioPayloadTypes : videoPayloadTypes;
       const extensions = section.kind === 'audio' ? audioExtensions : videoExtensions;
       const direction: RTCRtpTransceiverDirection | undefined = shouldKeepRemoteSection ? 'sendonly' :
         (mediaEntry.isLocalOnly || shouldKeepLocalSection ? 'recvonly' : undefined);
@@ -504,17 +497,9 @@ export class SDPBuilder extends StringFromLineBuilder {
       sectionOrder.forEach(addOrderedSection);
       entries.filter((entry) => {
         return !sectionOrder.some((section) => section.mid === entry.mid);
-      }).forEach((entry) => {
-        const payloadTypes = entry.isVideo ? videoPayloadTypes : audioPayloadTypes;
-        const extensions = entry.isVideo ? videoExtensions : audioExtensions;
-        addMedia(entry, payloadTypes, extensions, undefined, true, entry.isLocalOnly ? 'recvonly' : undefined);
-      });
+      }).forEach(addEntry);
     } else {
-      entries.forEach((entry) => {
-        const payloadTypes = entry.isVideo ? videoPayloadTypes : audioPayloadTypes;
-        const extensions = entry.isVideo ? videoExtensions : audioExtensions;
-        addMedia(entry, payloadTypes, extensions, undefined, true, entry.isLocalOnly ? 'recvonly' : undefined);
-      });
+      entries.forEach(addEntry);
       addApplication(mids.data);
     }
 
@@ -531,7 +516,6 @@ export type P2PSdpSsrcGroup = {
   sources: (string | number)[]
 };
 
-// One media section's SSRC/identity data for P2P SDP generation.
 export type P2PSsrcEntry = {
   isVideo: boolean,
   isPresentation: boolean,
@@ -542,7 +526,8 @@ export type P2PSsrcEntry = {
   mid: string,
   sourceGroups: P2PSdpSsrcGroup[],
   direction?: RTCRtpTransceiverDirection,
-  isLocalOnly?: boolean
+  isLocalOnly?: boolean,
+  payloadTypes?: PayloadType[]
 };
 
 export type P2PMediaMids = {
@@ -563,14 +548,12 @@ export type P2PSdpOptions = {
   videoExtensions: RtpHdrexts[],
   sectionOrder?: SdpSection[],
   bundleMids?: string[],
-  // a state-dependent decision the p2pCall engine supplies (it reads live tracks)
   shouldKeepRemoteReceiveSection: (section: SdpSection) => boolean,
-  // Answers only: the peer's sources already flowing on a mid (the `a=ssrc*`
-  // lines of the remote description in force). An answer lists just the
-  // contents the peer accepted from our offer, never its own outgoing ones —
-  // those were announced by its earlier offers and must survive our
-  // renegotiation, or the receiver loses their SSRCs and drops their media.
-  getEstablishedRemoteSources?: (mid: string) => string[] | undefined
+  // Answers only: the peer's sources already flowing on a mid. An answer lists just what the peer accepted from our offer, but its own
+  // outgoing ones were announced by earlier offers and must survive our renegotiation, or the receiver drops their media.
+  getEstablishedRemoteSources?: (mid: string) => string[] | undefined,
+  getEstablishedRemotePayloadTypes?: (mid: string) => PayloadType[] | undefined,
+  getSectionPayloadTypes?: (payloadTypes: PayloadType[], section: SdpSection) => PayloadType[]
 };
 
 function hasBundleOnly(section: SdpSection) {

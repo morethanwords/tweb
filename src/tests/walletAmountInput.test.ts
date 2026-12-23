@@ -1,8 +1,3 @@
-/*
- * The amount screen's pasted numbers: a paste, a drop or an autofill is read as a whole number — grouping and the
- * point told apart — and then typed under the same limits as keys, all of it or nothing.
- */
-
 import {describe, expect, it} from 'vitest';
 import {AmountEntry, parseTypedAmount} from '@components/wallet/visual/amount/entry';
 
@@ -68,14 +63,10 @@ describe('a pasted amount, typed', () => {
   });
 
   it('is refused whole when a part does not fit: an amount is never cut to another one', () => {
-    // * ten decimals in Grams, three in a fiat with two
     expect(typed(new AmountEntry('0', null, 9), '1.1234567891')).toBeNull();
     expect(typed(new AmountEntry('0', null, 2), '12.345')).toBeNull();
-    // * ten digits before the point
     expect(typed(new AmountEntry('0', null, 9), '1,234,567,890')).toBeNull();
-    // * a second point
     expect(typed(new AmountEntry('1', '5', 9), '2.3')).toBeNull();
-    // * an entry is left as it was
     const entry = new AmountEntry('7', null, 2);
     expect(entry.typed('1.234')).toBeNull();
     expect(entry.decimal).toBe('7.0');

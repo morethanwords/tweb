@@ -2,15 +2,9 @@ import '@/tests/mocks/chatInputEditorUi';
 import '@helpers/peerIdPolyfill';
 import InputField from '@components/inputField';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@lib/customEmoji/element', () => ({default: {create: vi.fn()}}));
 vi.mock('@lib/customEmoji/renderer', () => ({CustomEmojiRendererElement: {create: vi.fn()}}));
 
-/**
- * A contenteditable the composer's engine is not mounted on — a contact name, a
- * group name, a session label. Such a field sends a string, so the clipboard's
- * HTML has nowhere to land and only what the source calls plain text does.
- */
 describe('paste into a field without the editor', () => {
   const mounted: InputField[] = [];
   let insertedHTML: string;
@@ -62,8 +56,6 @@ describe('paste into a field without the editor', () => {
     paste(inputField.input, {'text/plain': 'hi 🙂'});
 
     expect(insertedHTML).toContain('🙂');
-    // Wrapped rather than left as the raw character, which is what the field
-    // renders emoji with.
     expect(insertedHTML).toMatch(/class="emoji/);
   });
 

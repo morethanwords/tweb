@@ -16,16 +16,7 @@ const FOCUSABLE_SELECTOR = [
   '[contenteditable]:not([contenteditable="false"])'
 ].join(',');
 
-/**
- * A scrolling region belongs in the tab order only when its content cannot be
- * reached any other way — a chat history, an article, a panel of plain text.
- * A panel full of controls already scrolls as Tab walks through them, so an
- * extra stop on the wrapper is a tab stop on a layout element: it shows an
- * outline around the whole panel and announces nothing.
- *
- * Call this once the region's content exists. When the region does take focus
- * it is named, so assistive technology can say what is being scrolled.
- */
+/** A scrolling region is in the tab order only when its content cannot be reached another way (chat history, an article, plain text); a panel of controls already scrolls as Tab walks them, and a stop on the wrapper is an outlined layout element announcing nothing. Call once its content exists; a focusable region is named. */
 export default function updateScrollRegionFocusable(container: HTMLElement, label?: string) {
   if(!container || !Modes.a11y) {
     return;

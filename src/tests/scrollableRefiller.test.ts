@@ -2,19 +2,6 @@ import {beforeEach, afterEach, describe, expect, test, vi} from 'vitest';
 import Scrollable from '@components/scrollable';
 import ScrollableRefiller from '@helpers/scrollableRefiller';
 
-/**
- * The profile sidebar used to spin at ~9000 loads a second the moment it opened:
- * `Scrollable.checkForTriggers` fires `onScrolledBottom` for a list that does not
- * overflow, and `AppSearchSuper` re-armed that check from the `finally` of every
- * load — including the loads that rendered nothing, because its `savedDialogs`
- * tab never sets `loaded[type]`.
- *
- * The trigger side of that is deliberate and stays (a first page shorter than the
- * viewport has to be able to ask for a second one), so these pin both halves: the
- * `Scrollable` contract that makes the trap possible, and the guard that keeps a
- * consumer from falling into it.
- */
-
 // A scrollable's metrics come from the container, and jsdom lays nothing out, so
 // the sizes are the test's to drive. `scrollSize === clientSize` is the sidebar's
 // measured state: a list shorter than the column it lives in.
@@ -52,12 +39,9 @@ describe('Scrollable.checkForTriggers', () => {
     const onScrolledBottom = vi.fn();
     scrollable.onScrolledBottom = onScrolledBottom;
 
-    // maxScrollPosition - scrollPosition === 0, which is within onScrollOffset
     scrollable.checkForTriggers();
     scrollable.checkForTriggers();
 
-    // * every call fires: this is what fills a short list, and it is also why a
-    // * consumer must never re-arm the check unconditionally
     expect(onScrolledBottom).toHaveBeenCalledTimes(2);
   });
 
@@ -83,11 +67,6 @@ describe('Scrollable.checkForTriggers', () => {
 });
 
 describe('ScrollableRefiller', () => {
-  /**
-   * The shape of the bug, in miniature: a list that never overflows, a loader
-   * that re-checks the triggers once it is done, and a `canLoad` that is always
-   * true because nothing tells it otherwise.
-   */
   function setup(options: {rendersPerLoad: number, pages?: number}) {
     const scrollable = mockScrollable({scrollSize: 768, clientSize: 768});
     let rendered = 0;
@@ -116,8 +95,6 @@ describe('ScrollableRefiller', () => {
     scrollable.checkForTriggers();
     vi.runAllTimers();
 
-    // the first load is the one that was asked for; the second is the one that
-    // proves there is nothing more to render. There is no third.
     expect(getLoads()).toBe(2);
   });
 
@@ -127,7 +104,6 @@ describe('ScrollableRefiller', () => {
     scrollable.checkForTriggers();
     vi.runAllTimers();
 
-    // four pages of items, then one load that adds nothing and ends the chain
     expect(getRendered()).toBe(40);
     expect(getLoads()).toBe(5);
   });
@@ -139,16 +115,13 @@ describe('ScrollableRefiller', () => {
     const refiller = new ScrollableRefiller({scrollable, getProgress: () => progress});
     scrollable.onScrolledBottom = () => {
       ++loads;
-      progress -= 1; // a list that is losing items is not a list to load more into
+      progress -= 1;
       refiller.schedule('media');
     };
 
     scrollable.checkForTriggers();
     vi.runAllTimers();
 
-    // the first check is the one that was asked for, the second sees less than
-    // before and ends it. Strictly-greater is what makes this terminate at all:
-    // anything that merely DIFFERS from the last reading would chain forever.
     expect(loads).toBe(2);
   });
 
@@ -159,8 +132,6 @@ describe('ScrollableRefiller', () => {
     vi.runAllTimers();
     expect(getLoads()).toBe(2);
 
-    // the guard only withholds the self-re-arm — the user reaching the bottom is
-    // a fresh reason to ask, and goes straight through
     scrollable.checkForTriggers();
     vi.runAllTimers();
     expect(getLoads()).toBe(3);
@@ -191,7 +162,6 @@ describe('ScrollableRefiller', () => {
     vi.runAllTimers();
     expect(checkForTriggers).toHaveBeenCalledTimes(2);
 
-    // and neither of them has anything new to say the second time round
     refiller.schedule('media');
     refiller.schedule('files');
     vi.runAllTimers();
@@ -220,8 +190,6 @@ describe('ScrollableRefiller', () => {
     vi.runAllTimers();
     expect(checkForTriggers).toHaveBeenCalledTimes(1);
 
-    // cleanup() runs on every peer change, and the new peer's empty tab looks
-    // exactly like the old one's — it still gets its load
     refiller.reset();
     refiller.schedule('media');
     vi.runAllTimers();

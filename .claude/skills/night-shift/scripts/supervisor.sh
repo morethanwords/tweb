@@ -1,14 +1,5 @@
 #!/bin/bash
-# Night-shift supervisor: plain bash, no model, in window <run>:sup (spawn.sh starts it). Every 5 minutes:
-#  - a usage probe every 10 min -> log/usage.tsv; any sign of overage stops everything at once
-#  - a nudge to a worker idle 20+ min, unless state/<id>.waiting is under an hour old
-#  - a resume (twice at most) of a worker whose claude exited
-#  - every 20 min the usage projected at wrap-up: under 95% one more worker (two under 85%) — a backlog worker while
-#    the load allows, a code-reading auditor (CPU-light) when the machine is saturated
-#  - wrap-up at NIGHT_WRAPUP_UTIL or 50 min before the reset (the file WRAPUP, and «Сворачивайся» to each worker once
-#    it is at its prompt), the summary session 15 min later, one small task to every worker at its prompt once
-#    SUMMARY.md has settled (to use the rest), and 4 min before the reset every worker window killed and this run's
-#    previews nobody holds any more stopped — the next window must not pay for this one.
+# Night-shift supervisor: plain bash, no model, in window <run>:sup (spawn.sh starts it).
 # Keys only ever go to a worker whose live status is idle, re-read before typing and before Enter, and never a digit:
 # a permission dialog is the user's to answer (a digit or Enter would pick an option), so those are listed in
 # ATTENTION.md instead. Nudges and autoscaling wait for state/launched, touched once the first wave is started.
@@ -21,6 +12,7 @@ N=$(cd "$(dirname "$0")" && pwd)
 . "$N/common.sh"; drop_claude_env
 . "$N/night.env"
 T=$NIGHT_TMUX; RESET=$NIGHT_RESET
+# Leave time for shutdown before the reset so this run cannot spend the next usage window's quota.
 WRAPUP=$((RESET - 50 * 60)); HARDSTOP=$((RESET - 4 * 60))
 mkdir -p "$N/log" "$N/state"
 log() { echo "$(date -u +%FT%TZ) $*" >> "$N/log/supervisor.log"; }
@@ -74,7 +66,6 @@ check_worker() {
   local id=$1 f rec st upd now idle stream title tries
   now=$(date +%s)
   if ! f=$(session_json "$id"); then
-    # no live claude in the window: give a start three minutes, then resume it
     [ "$(age "$N/state/$id.spawned")" -lt 180 ] && return
     tries=$(cat "$N/state/$id.restarts" 2>/dev/null); [[ $tries =~ ^[0-9]+$ ]] || tries=0
     if [ -s "$N/state/$id.sid" ] && [ "$tries" -lt 2 ]; then
@@ -165,7 +156,6 @@ stop_previews() { # this run's previews nobody holds any more (their workers are
 
 hard_stop() {
   local id
-  # spawn.sh refuses from now on; the first reason (an overage above all) is kept
   [ -e "$N/state/stopped" ] || echo "$1, $(date -u +%FT%TZ)" > "$N/state/stopped"
   for id in $(workers) summary; do
     [ "$(live_status "$id")" = waiting ] || tmux -L default send-keys -t "=$T:$id" Escape 2>/dev/null
@@ -213,7 +203,6 @@ while true; do
     done
   fi
   [ -e "$N/state/launched" ] && autoscale
-  # wake no later than the hard stop
   rest=$((HARDSTOP - $(date +%s))); [ "$rest" -gt 300 ] && rest=300; [ "$rest" -lt 1 ] && rest=1
   sleep "$rest"
 done

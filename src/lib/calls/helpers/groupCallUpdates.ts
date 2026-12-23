@@ -41,7 +41,6 @@ function getActiveGroupCallUpdates(updates: Updates): ActiveGroupCallUpdate[] {
   );
 }
 
-/** Return the only active call identity carried by an Updates container. */
 export function getInputGroupCallFromUpdates(updates: Updates): InputGroupCall.inputGroupCall | undefined {
   const calls = getActiveGroupCallUpdates(updates);
   if(!calls.length) return;
@@ -51,11 +50,7 @@ export function getInputGroupCallFromUpdates(updates: Updates): InputGroupCall.i
   return groupCallToInput(calls[calls.length - 1].call);
 }
 
-/**
- * The invite link the server minted for a link-only conference. A call created
- * without the join flags carries no chain update, so its `updateGroupCall` is
- * matched by id rather than through `findResolvedGroupCallUpdate`.
- */
+/** A call created without the join flags carries no chain update, so its `updateGroupCall` is matched by id. */
 export function getGroupCallInviteLinkFromUpdates(
   updates: Updates,
   call: InputGroupCall.inputGroupCall
@@ -65,11 +60,7 @@ export function getGroupCallInviteLinkFromUpdates(
   ?.call.invite_link;
 }
 
-/**
- * Resolve a non-canonical call reference only when the same container links an
- * active updateGroupCall to a chain update naming that canonical call. A lone
- * updateGroupCall is not proof that it belongs to a requested slug/message.
- */
+/** A lone updateGroupCall is no proof it belongs to a requested slug/message: resolve only when the same container links it to a chain update naming the canonical call. */
 export function findResolvedGroupCallUpdate(
   updates: Updates,
   requestedCall: InputGroupCall,
@@ -78,11 +69,7 @@ export function findResolvedGroupCallUpdate(
   const calls = getActiveGroupCallUpdates(updates);
   const expected = requestedCall._ === 'inputGroupCall' ? requestedCall : expectedCall;
 
-  // Slug/message references carry authorization but no canonical identity.
-  // Their preview resolution must provide the expected id+access_hash; without
-  // it a mixed Updates container can contain one internally-consistent but
-  // unrelated updateGroupCall + chain pair and trick us into promoting the
-  // wrong conference.
+  // Slug/message references carry no canonical identity: without the expected id+access_hash a mixed container could promote an unrelated call.
   if(!expected) return;
   for(let index = calls.length - 1; index >= 0; --index) {
     if(sameInputGroupCall(groupCallToInput(calls[index].call), expected)) {

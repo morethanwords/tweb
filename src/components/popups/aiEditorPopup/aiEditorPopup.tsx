@@ -7,6 +7,8 @@ import styles from './aiEditorPopup.module.scss';
 import {AiEditorPopupBodyContent} from './bodyContent';
 import AiEditorPopupProvider from '@components/popups/aiEditorPopup/provider';
 import type {AiSendStyle} from '@components/chat/aiSendStyles';
+import type {ComposeMessageWithAiArgs} from '@appManagers/aiTonesManager';
+import type {AppManagers} from '@lib/managers';
 
 
 export type AiEditorSendOptions = {
@@ -20,23 +22,19 @@ export type AiEditorActionResult = MaybePromise<boolean | void>;
 
 export type AiEditorPopupProps = {
   peerId: PeerId;
+  managers?: AppManagers;
   text: TextWithEntities.textWithEntities;
   richMessage?: InputRichMessage.inputRichMessage;
   initialTones?: AiComposeTone[];
-  onApply: (text: LocalTextWithEntities) => AiEditorActionResult;
-  onApplyRichMessage?: (richMessage: RichMessage) => AiEditorActionResult;
+  onApply: (text: LocalTextWithEntities, request?: ComposeMessageWithAiArgs) => AiEditorActionResult;
+  onApplyRichMessage?: (richMessage: RichMessage, request?: ComposeMessageWithAiArgs) => AiEditorActionResult;
   onSend?: (text: LocalTextWithEntities, options?: AiEditorSendOptions) => AiEditorActionResult;
   onSendRichMessage?: (richMessage: RichMessage, options?: AiEditorSendOptions) => AiEditorActionResult;
   canSendWhenOnline?: () => boolean | Promise<boolean>;
-  /** When true, sending always opens the schedule popup and the send context menu is hidden */
   isScheduled?: boolean;
-  /** The request saved to be made on every message the chat sends, if one is */
   savedSendStyle?: AiSendStyle;
-  /**
-   * Keeps a request of the editor for the chat, to be made on every message it sends (or none, given none): "Always use
-   * in this chat". Whether it is kept
-   */
   onSaveSendStyle?: (style: AiSendStyle | undefined) => boolean;
+  onClose?: () => void;
 };
 
 const AiEditorPopup = (props: AiEditorPopupProps) => {
@@ -44,6 +42,8 @@ const AiEditorPopup = (props: AiEditorPopupProps) => {
     <PopupElement
       class={styles.popup}
       containerClass={styles.container}
+      managers={props.managers}
+      onClose={props.onClose}
     >
       <PopupElement.Header>
         <PopupElement.CloseButton />

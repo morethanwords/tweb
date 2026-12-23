@@ -72,8 +72,6 @@ describe('Create Link popup bridge for formatted inputs', () => {
   test('does nothing for an input without the composer', async() => {
     const input = mountInput();
 
-    // Every field that can be formatted mounts an editor; there is no
-    // `document.execCommand` path behind this any more.
     await expect(openCreateLinkPopupForInput(input)).resolves.toBe(false);
     expect(mocks.showCreateLinkPopup).not.toHaveBeenCalled();
   });

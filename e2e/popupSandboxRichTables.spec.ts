@@ -9,10 +9,7 @@ declare global {
   }
 }
 
-// Layout is a browser's to do: jsdom lays nothing out, so a table's columns are measured here.
-
 const SURFACES: RichTableSurface[] = ['editor', 'instant-view', 'message'];
-// each wider than the whole table, with nowhere to wrap
 const UNBREAKABLE = [
   'Supercalifragilisticexpialidocious_and_some_more_unbreakable_text_here',
   '12312333333333333333333333333333333333333333333333',
@@ -21,7 +18,6 @@ const UNBREAKABLE = [
 
 const paragraph = (text?: string): JSONContent => ({type: 'paragraph', content: text ? [{type: 'text', text}] : undefined});
 const cell = (text?: string, attrs?: Record<string, unknown>): JSONContent => ({type: 'tableCell', attrs, content: [paragraph(text)]});
-// monospace, which a message draws as <code> (`textFixed`) and the composer as a span
 const codeCell = (text: string): JSONContent => ({type: 'tableCell', content: [
   {type: 'paragraph', content: [{type: 'text', text, marks: [{type: 'code'}]}]}
 ]});
@@ -86,6 +82,35 @@ test('columns share the width equally whatever their text, in the composer and a
   }
 });
 
+test('mobile message tables keep wider columns and scroll within the message', async({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const message = page.locator('[data-rich-table-surface="message"]');
+  await message.evaluate((element) => {
+    element.style.width = '320px';
+    element.style.flexBasis = '320px';
+  });
+
+  for(const compact of [false, true]) {
+    await setTable(page, table([
+      ['Product', 'Description', 'Quantity', 'Price'].map((label) => header(label))
+    ], {compact}));
+
+    const columns = await widths(page, 'message');
+    expectEqual(columns, 'mobile message');
+    expect(Math.min(...columns)).toBeGreaterThan(80);
+
+    const scroller = message.locator('table').locator('..');
+    const {viewportWidth, scrollLeft, maxScroll} = await scroller.evaluate((element) => {
+      const maxScroll = element.scrollWidth - element.clientWidth;
+      element.scrollLeft = element.scrollWidth;
+      return {viewportWidth: element.clientWidth, scrollLeft: element.scrollLeft, maxScroll};
+    });
+    expect(viewportWidth).toBeLessThanOrEqual(320);
+    expect(maxScroll).toBeGreaterThan(0);
+    expect(scrollLeft).toBeCloseTo(maxScroll, 0);
+  }
+});
+
 for(const monospace of [false, true]) test(`a long word, number or link${monospace ? ' in monospace' : ''} breaks inside its cell and moves no column`, async({page}) => {
   for(const text of UNBREAKABLE) {
     await setTable(page, table([
@@ -120,7 +145,6 @@ test('a formula, which cannot break, widens its column, and a table that cannot 
   }
 });
 
-// six columns are narrower than their placeholder, which then must not size them either
 for(const count of [3, 6]) test(`typing into an empty table of ${count} columns moves no column and no row`, async({page}) => {
   const row = (make: typeof cell) => Array.from({length: count}, () => make());
   await setTable(page, table([row(header), row(cell), row(cell)]));
@@ -128,7 +152,6 @@ for(const count of [3, 6]) test(`typing into an empty table of ${count} columns 
   const rows = await page.evaluate(() => window.richTables.rowHeights('editor'));
   expectEqual(columns, 'empty');
 
-  // the first header cell, behind its placeholder, then a body cell
   for(const [index, text] of [[0, 'a'], [0, '1321'], [count, '12312']] as const) {
     expect(await page.evaluate((index) => window.richTables.focusCell(index), index)).toBe(true);
     await page.keyboard.type(text);
@@ -192,21 +215,17 @@ test('a table draws its header cells, stripes, border and alignment the way it i
     const styles = await page.evaluate((surface) => [0, 1, 2].map((row) => (
       [0, 1, 2].map((column) => window.richTables.cellStyle(surface, row, column))
     )), surface);
-    // a header cell is a header, drawn bold
     for(const style of styles[0]) {
       expect(style.tag, surface).toBe('TH');
       expect(Number(style.fontWeight), surface).toBeGreaterThanOrEqual(500);
     }
     expect(styles[1][0].tag, surface).toBe('TD');
     expect(Number(styles[1][0].fontWeight), surface).toBeLessThan(500);
-    // a cell with no alignment follows the line (left here), an aligned one keeps its side
     expect(styles[1].map((style) => style.textAlign), surface).toEqual(['start', 'center', 'right']);
-    // every other row is shaded
     expect(styles[2][0].background, surface).not.toBe(styles[1][0].background);
     expect(await page.evaluate((surface) => window.richTables.hasBorder(surface), surface), surface).toBe(true);
   }
 
-  // a new table is bordered unless it says otherwise
   await setTable(page, table([[header('Name')], [cell('a')], [cell('b')]], {bordered: false}));
   for(const surface of SURFACES) {
     const [first, second] = await page.evaluate((surface) => [1, 2].map((row) => (

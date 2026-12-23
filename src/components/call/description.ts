@@ -34,7 +34,6 @@ export default class CallDescriptionElement {
     }
 
     this.state = connectionState;
-    // The elapsed timer remains readable without speaking every second.
     this.container.setAttribute('aria-live', connectionState === CALL_STATE.CONNECTED ? 'off' : 'polite');
 
     let element: HTMLElement;
@@ -52,9 +51,6 @@ export default class CallDescriptionElement {
       let langPackKey: LangPackKey;
       switch(connectionState) {
         case CALL_STATE.PENDING:
-          // A ringing conference invitation names the call rather than the
-          // caller — tdesktop's `lng_call_status_group_invite`
-          // (calls_panel.cpp:1746).
           langPackKey = instance instanceof ConferenceInviteInstance ?
             'Call.StatusGroupInvite' :
             (instance.isOutgoing ? 'Call.StatusRinging' : 'Call.StatusCalling');

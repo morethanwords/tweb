@@ -17,8 +17,6 @@ describe('Tiptap chat input editor: Quotes', () => {
     });
   });
 
-  // The same split, from a value: the whitespace at it is trimmed node by node, and a node trimmed
-  // away hands its place to the next — which reading on by the old index ran past the end.
   test('opens a value whose quote covers the start of a line before formatted text', () => {
     const {editor} = mountEditor();
     editor.setTextWithEntities('quoted bold', [
@@ -148,7 +146,6 @@ describe('Tiptap chat input editor: Quotes', () => {
   test('pastes a pullquote copied out of a rich message bubble as a pullquote', () => {
     const {editor} = mountEditor();
     const tiptap = (editor as TiptapEditorInternals).editor;
-    // what a selection of the bubble's page copies: its hashed classes plus the composer's markup
     const html = `<div class="${instantViewStyles.Pullquote} quote-like" data-pullquote="">` +
       `<div class="${instantViewStyles.PullquoteText} text-italic" data-pullquote-text=""><span>Pulled</span></div>` +
       `<div class="${instantViewStyles.BlockquoteCaption} ${instantViewStyles.PullquoteAuthor} text-bold" data-pullquote-caption=""><span>Author</span></div>` +
@@ -323,7 +320,6 @@ describe('Tiptap chat input editor: Quotes', () => {
 
     expect(editor.applyMarkup({type: 'quote'})).toBe(true);
 
-    // Swallowing the placeholder sends a trailing newline inside the quote.
     const quoted = editor.getRichValue(true);
     expect(quoted.value).toBe('Caption');
     expect(findEntity(quoted.entities, 'messageEntityBlockquote')).toMatchObject({

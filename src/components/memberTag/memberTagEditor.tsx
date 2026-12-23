@@ -12,9 +12,6 @@ type MemberTagFieldProps = {
   inputField: InputField
 };
 
-/**
- * How the author's message will look with the tag the field holds, following it as it is typed
- */
 export function MemberTagFieldPreview(props: MemberTagFieldProps & {class?: string}) {
   const {inputField} = props;
   const [value, setValue] = createSignal(inputField.value);
@@ -31,10 +28,6 @@ export function MemberTagFieldPreview(props: MemberTagFieldProps & {class?: stri
   );
 }
 
-/**
- * A tag's editor (desktop's EditTagControl): how the author's message will look, then the field.
- * The same piece stands in the admin and permissions tabs
- */
 export default function MemberTagEditor(props: MemberTagFieldProps) {
   return (
     <div class={styles.editor}>

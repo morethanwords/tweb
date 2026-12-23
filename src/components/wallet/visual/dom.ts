@@ -1,14 +1,11 @@
-// DOM helpers shared by the wallet visuals: the screen pixel ratio, layout
-// offsets, and the hidden <svg> that holds the SVG filters of the amount line.
-
 import {getAppWindow, getOverlayRoot, onAppWindowChange} from '@helpers/appWindow';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 /** Pixels per CSS pixel of the window the app is in (a Document PiP one may stand on another screen), capped at 3. */
 export function pixelRatio(): number {
   return Math.min(getAppWindow().devicePixelRatio || 1, 3);
 }
 
-/** Offset of `el` inside `root` along the offsetParent chain. */
 export function offsetIn(el: HTMLElement, root: Element): {x: number, y: number} {
   let x = 0, y = 0;
   for(let n = el; n && n !== root; n = n.offsetParent as HTMLElement) {
@@ -26,9 +23,6 @@ export function layoutWidth(el: Element): number {
   return parseFloat((el.ownerDocument.defaultView || getAppWindow()).getComputedStyle(el).width) || 0;
 }
 
-// MARK: SVG filters
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
 let filterHost: SVGSVGElement = null;
 let filterSeed = 0;
 let unfollowWindow: () => void;
@@ -37,10 +31,6 @@ function svgElement<K extends keyof SVGElementTagNameMap>(name: K): SVGElementTa
   return getOverlayRoot().ownerDocument.createElementNS(SVG_NS, name);
 }
 
-/**
- * Adds a filter to the shared hidden <svg>, created on demand and removed
- * with its last filter. The filter gets a unique id.
- */
 function addFilter(filter: SVGFilterElement, prefix: string) {
   if(!filterHost) {
     filterHost = svgElement('svg');
@@ -73,7 +63,6 @@ export interface BlurFilter {
   blur: SVGFEGaussianBlurElement
 }
 
-/** Vertical smear of a drum line: one step for the whole line, its cells move in time. */
 export function smearFilter(): BlurFilter {
   const filter = svgElement('filter');
   filter.setAttribute('x', '-20%');
@@ -87,7 +76,6 @@ export function smearFilter(): BlurFilter {
   return {id: filter.id, filter, blur};
 }
 
-/** The drop filter of one digit cell: blur, alpha threshold and a slight edge softening. */
 export function gooFilter(): BlurFilter {
   const filter = svgElement('filter');
   filter.setAttribute('x', '-40%');

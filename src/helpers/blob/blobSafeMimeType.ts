@@ -5,7 +5,6 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
-// https://www.iana.org/assignments/media-types/media-types.xhtml
 export default function blobSafeMimeType(mimeType: string) {
   if([
     'image/jpeg',
@@ -23,7 +22,7 @@ export default function blobSafeMimeType(mimeType: string) {
     'audio/ogg',
     'audio/mpeg',
     'audio/mp4',
-    'audio/wav', // though it is not in list
+    'audio/wav',
     'application/json',
     'application/pdf'
   ].indexOf(mimeType) === -1) {

@@ -1,13 +1,13 @@
 import {createRoot, createSignal} from 'solid-js';
 
-import {setReservedStars} from '@stores/stars';
+import {releaseReservedStars} from '@stores/stars';
 
 
 const createPendingUndoableMessage = () => createRoot(dispose => {
   const [messageCount, setMessageCount] = createSignal(0);
   const [sendTime, setSendTime] = createSignal(0);
 
-  const [reserved, setReserved] = createSignal(0);
+  let reservations: string[] = [];
 
   let abortController = new AbortController;
 
@@ -18,8 +18,9 @@ const createPendingUndoableMessage = () => createRoot(dispose => {
     setMessageCount,
     sendTime,
     setSendTime,
-    reserved,
-    setReserved,
+    addReservation(reservationId: string) {
+      reservations.push(reservationId);
+    },
 
     abort() {
       abortController.abort();
@@ -38,7 +39,27 @@ const createPendingUndoableMessage = () => createRoot(dispose => {
 
 
     resetGlobalReserved() {
-      setReservedStars(prev => prev - reserved());
+      reservations.forEach((reservationId) => releaseReservedStars(reservationId));
+    },
+
+    /**
+     * Messages of the batch that another tab of the account sent first (the worker sends a repaid request once): the
+     * `stars` held back for them under `reservationId` are let go, and the batch no longer counts them. One left with
+     * nothing ends as it stands, its timer and tooltip with it - what it would send or undo is the other tab's
+     */
+    takeBack(reservationId: string, count: number, stars: number) {
+      releaseReservedStars(reservationId, stars);
+      // * the batch they were of is over (undone or sent) by the time the worker says so: the one now has none of them
+      if(!reservations.includes(reservationId)) {
+        return;
+      }
+
+      const left = messageCount() - count;
+      if(left > 0) {
+        setMessageCount(left);
+      } else {
+        this.reset();
+      }
     },
 
     reset() {
@@ -47,7 +68,7 @@ const createPendingUndoableMessage = () => createRoot(dispose => {
       setSendTime(0);
       setMessageCount(0);
 
-      setReserved(0);
+      reservations = [];
     },
 
     dispose

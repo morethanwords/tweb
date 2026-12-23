@@ -3,11 +3,9 @@ import {AppDraftsManager} from '@appManagers/appDraftsManager';
 import {AppDocsManager} from '@appManagers/appDocsManager';
 import {AppPhotosManager} from '@appManagers/appPhotosManager';
 import {ReferencesStorage} from '@lib/storages/references';
-import type {Document, DraftMessage, Photo, RichMessage, Update, Updates} from '@layer';
-
-// A draft lives long, and comes back from storage after a reload: the file references of its media
-// expire, and a file that cannot be downloaded can be neither played, nor shown, nor saved. They are
-// renewed from the drafts, the way a message's are from the message.
+import referencePhoto from '@/tests/helpers/referencePhoto';
+import makeSpyLogger from '@/tests/helpers/spyLogger';
+import type {Document, DraftMessage, RichMessage, Update, Updates} from '@layer';
 
 const PEER_ID = (42 as UserId).toPeerId(false);
 const MEDIA_ID = '7001';
@@ -18,7 +16,6 @@ const document = (reference: number[], mimeType: string, attributes: Document.do
   size: 1000, mime_type: mimeType as MTMimeType, attributes
 });
 
-// what a rich message holds of each kind: its media and the block that shows it
 const MEDIA = {
   audio: (reference: number[]): Pick<RichMessage, 'documents' | 'photos' | 'blocks'> => ({
     documents: [document(reference, 'audio/mpeg', [{_: 'documentAttributeAudio', pFlags: {}, duration: 3}])],
@@ -32,10 +29,7 @@ const MEDIA = {
   }),
   photo: (reference: number[]): Pick<RichMessage, 'documents' | 'photos' | 'blocks'> => ({
     documents: [],
-    photos: [{
-      _: 'photo', pFlags: {}, id: MEDIA_ID, access_hash: '1', file_reference: reference, date: 0, dc_id: 2,
-      sizes: [{_: 'photoSize', type: 'x', w: 800, h: 600, size: 1000}]
-    } as Photo.photo],
+    photos: [referencePhoto(MEDIA_ID, reference)],
     blocks: [{_: 'pageBlockPhoto', pFlags: {}, photo_id: MEDIA_ID, caption: CAPTION}]
   })
 };
@@ -57,10 +51,8 @@ async function setup(kind: Kind, source: 'received' | 'restored') {
   const docs = new AppDocsManager();
   const photos = new AppPhotosManager();
   const drafts = new AppDraftsManager();
-  const log: any = Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn(), debug: vi.fn()});
-  log.bindPrefix = () => log;
+  const log = makeSpyLogger();
   const dispatchEvent = vi.fn();
-  // what the server holds now: the same draft, its media with a fresh reference
   const allDrafts: Updates.updates = {
     _: 'updates', updates: [draftUpdate(richDraft(kind, [4, 5, 6]))], users: [], chats: [], date: 0, seq: 0
   };
@@ -70,7 +62,6 @@ async function setup(kind: Kind, source: 'received' | 'restored') {
   let onUpdateDraftMessage: (update: Update.updateDraftMessage) => void;
 
   Object.assign(references, {log, appDraftsManager: drafts, apiFileManager: {cancelDownloadByReference: vi.fn()}});
-  // the stores saveDoc and savePhoto keep, without the rest of what the managers set up in a worker
   Object.assign(docs, {
     docs: {},
     altDocsByMainMediaDocument: {},
@@ -110,15 +101,12 @@ describe.each(['audio', 'file', 'photo'] as const)('the %s of a draft', (kind) =
     const draft = await drafts.getDraft(PEER_ID);
     const events = dispatchEvent.mock.calls.length;
 
-    // what a download hands over when the server answers FILE_REFERENCE_EXPIRED: the bytes it used
     const renewed = await references.refreshReference([1, 2, 3]);
     expect([...renewed]).toEqual([4, 5, 6]);
     expect(invokeApiSingleProcess).toHaveBeenCalledWith(expect.objectContaining({method: 'messages.getAllDrafts'}));
-    // the very object a download reads its parts by
     expect(getMedia()).toBe(stored);
     expect([...stored.file_reference]).toEqual([4, 5, 6]);
 
-    // and nothing else: the draft is not applied again, so the composer showing it is left alone
     expect(dispatchEvent.mock.calls.length).toBe(events);
     expect(await drafts.getDraft(PEER_ID)).toBe(draft);
   });

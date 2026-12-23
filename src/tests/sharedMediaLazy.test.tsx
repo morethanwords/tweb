@@ -62,7 +62,6 @@ function createTab() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.fillProfileElements.mockResolvedValue(mocks.applyProfile);
-  // A slow media request must not hold back the profile.
   mocks.loadSidebarMedia.mockReturnValue(new Promise(() => {}));
 });
 

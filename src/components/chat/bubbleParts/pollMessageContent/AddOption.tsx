@@ -67,7 +67,6 @@ export const AddOption = (props: {
     }
   });
 
-  // The option travels as text plus entities and holds one line.
   const inputFieldEditor = attachPlainMessageEditor(inputField.input);
   onCleanup(() => inputFieldEditor.destroy());
 

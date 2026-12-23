@@ -89,7 +89,6 @@ describe('chat input editor draft content', () => {
     }
   });
 
-  // * an Add or a Replace uploads onto media already there, which stays in the draft as it stands meanwhile
   test.each(['add', 'replace'] as const)('keeps the media a pending %s stands on in a rich draft', (action) => {
     const {editor, input, tiptap} = mountChatInputEditor();
 

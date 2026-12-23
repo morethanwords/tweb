@@ -1,0 +1,65 @@
+
+.layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.piece,
+.word {
+  position: absolute;
+  margin: 0;
+  white-space: pre;
+}
+
+.group {
+  // * at the origin its copies are measured from (physical: their coordinates are)
+  position: absolute;
+  top: 0;
+  left: 0;
+  transition: opacity .11s linear;
+}
+
+.volatile {
+  opacity: .55;
+}
+
+.dictationWord {
+  color: var(--dictation-glow, var(--primary-color));
+}
+
+.picture {
+  position: absolute;
+  inset: 0;
+}
+
+.window {
+  overflow: hidden;
+}
+
+.letter {
+  position: absolute;
+  top: 0;
+}
+
+.stray {
+  color: var(--dictation-stray, var(--primary-color));
+}
+
+.probe {
+  display: none;
+  color: var(--primary-color);
+}
+
+.sweepBand {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.sweepWindow {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  overflow: hidden;
+}

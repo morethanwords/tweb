@@ -9,7 +9,6 @@ describe('rich-message Attach menu policy', () => {
   test.each<RichMessageAttachMenuAction>([
     'visualMedia',
     'audio',
-    // a file block, as the other clients' rich editors attach one
     'document',
     'location',
     'groupCollage',
@@ -25,7 +24,6 @@ describe('rich-message Attach menu policy', () => {
     'sendMoney',
     'poll',
     'standaloneChecklist',
-    // it is what expands the editor
     'article',
     'attachBot'
   ])('hides the standalone action %s while the editor is expanded', (action) => {

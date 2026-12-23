@@ -1,0 +1,16 @@
+.icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--size);
+  height: var(--size);
+  // The iOS design rounds 8 of 30 points.
+  border-radius: calc(var(--size) * 8 / 30);
+  background: var(--background);
+}
+
+.mark {
+  display: block;
+  fill: #fff;
+}

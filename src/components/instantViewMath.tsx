@@ -10,9 +10,10 @@ import {getMiddleware, Middleware} from '@helpers/middleware';
 import {MATH_MARKER_RE, decodeInlineMath} from '@helpers/math/mathMarker';
 import styles from '@components/instantViewStyles';
 import loadTemml from '@helpers/math/loadTemml';
-import {fastRaf} from '@helpers/schedulers';
+import {appFrame} from '@helpers/schedulers';
 import {TextWithEntities} from '@layer';
 import {updateGraphemeOffsets} from '@lib/richTextProcessor/graphemes';
+import anchorHref from '@lib/richTextProcessor/anchorHref';
 import createMessageTextRevealLeafBinding from '@components/chat/bubbleParts/solidMessageText/revealLeafBinding';
 import {
   MessageTextLayoutEvent,
@@ -20,12 +21,8 @@ import {
   MessageTextRevealCoordinator
 } from '@components/chat/bubbleParts/solidMessageText';
 
-// Temml writes `\label{foo}` straight into `id="foo"`, and formula sources arrive in message
-// content — so a message would otherwise pick ids for the document. That is two problems: an id is
-// exposed on `window` under its own name (a DOM-clobbering primitive), and it can collide with an
-// id the app or another formula already owns. Rewrite every id, and the `\ref` links pointing at
-// them, into a per-render namespace: the dashes keep it off the global scope and the counter keeps
-// each rendered formula to itself.
+// Temml writes labels into `id` and formula sources come from message content: ids are exposed on `window` (DOM clobbering) and can collide with the app's.
+// Every id, and the `ref` links to it, is rewritten into a per-render namespace
 let labelIdSeed = 0;
 function namespaceLabelIds(element: HTMLElement) {
   const labelled = element.querySelectorAll('[id]');
@@ -36,120 +33,161 @@ function namespaceLabelIds(element: HTMLElement) {
 
   const prefix = 'tml-label-' + ++labelIdSeed + '-';
   labelled.forEach((node) => node.setAttribute('id', prefix + node.getAttribute('id')));
-  referencing.forEach((node) => node.setAttribute('href', '#' + prefix + node.getAttribute('href').slice(1)));
+  referencing.forEach((node) => node.setAttribute('href', anchorHref(prefix + node.getAttribute('href').slice(1))));
 }
 
-// A formula's source is bounded by the message limit (32 KB); what it turns into is not. Temml's
-// `maxExpand` counts macro expansions, not their size, so `\def\x{…200 chars…}` used 999 times
-// grew 2 KB of message into 200k tokens, and one `\def\x#1{#1#1…}` fed a long argument does the
-// same in a single expansion; a dozen nested `\cancelto`s build their body 2^12 times without any
-// macro at all. The MathML is worse still: Chrome appends `<mi>` siblings in quadratic time, so
-// 100k of them held the main thread for 14 s and left the tab at "Page Unresponsive" every time
-// the chat opened. patches/temml.patch adds two budgets, both enforced while the work happens
-// rather than after it: every token an expansion emits is charged against `maxExpandTokens`,
-// and every MathML node the builder creates against `maxNodes`. A formula over either falls back
-// to its source, like one that does not parse. 4k nodes is three times the largest formula
-// anyone writes (a 12×12 matrix of fractions is 1.2k) and costs ~50 ms to build and lay out.
+// Temml's `maxExpand` counts macro expansions, not their size, and Chrome appends MathML siblings in quadratic time: 2 KB of message grew into 100k nodes that froze the tab for 14 s.
+// patches/temml.patch adds two budgets enforced while the work happens: `maxExpandTokens` (by text length) and `maxNodes` (an element, and text at a node per 16 characters).
+// A formula over either falls back to its source; 4k nodes is three times the largest formula anyone writes and costs ~50 ms
 export const MAX_FORMULA_EXPANDED_TOKENS = 100_000;
 export const MAX_FORMULA_NODES = 4_000;
 
-// Typesetting is synchronous and its cost is the size of the result: in Chrome, layout is ~10 µs
-// per MathML node whatever the tree's shape, on top of the build. A message can hold dozens of
-// formulas at the node budget, and a chat opens with dozens of messages, so that work must not
-// all land in the frame the chat opens in. Formulas are typeset through a queue with a per-frame
-// allowance: while a frame has allowance left they typeset right away — an ordinary screen of
-// messages fits in one frame and looks as before — and once it is spent the rest keep showing
-// their source until the next frame. The chat is interactive from the first frame however much
-// math it carries, and no frame does more than the allowance plus one formula.
+const getFormulaCost = (element: HTMLElement) =>
+  element.getElementsByTagName('*').length + (element.textContent.length >> 4);
+
+// Typesetting is synchronous and costs ~10 µs of layout per MathML node, so a chat opening with dozens of messages must not typeset it all in one frame: formulas go through a queue with a per-frame allowance.
+// While a frame has allowance they typeset right away; once spent the rest keep showing their source until the next frame.
+// A formula is also charged for its time (one node budget per ~50 ms), whichever is more: parsing leaves no nodes, so by nodes alone many failing formulas would run in one task.
+// The composer's formulas (`immediate`) have an allowance and a queue of their own, served first, so what the user types appears at once; what they spend counts against the chat's allowance too
 const FRAME_NODE_ALLOWANCE = 2_000;
+const NODES_PER_MS = 80;
 let frameNodes = 0;
-let frameArmed = false;
+let frameComposerNodes = 0;
+// the frame is asked of the window the app is in (a Document PiP one too: the tab's own gives none while hidden behind it)
+let cancelFrame: () => void;
 const waiting: Array<() => number> = [];
+const waitingInComposer: Array<() => number> = [];
+
+function chargeFrame(typeset: () => number, immediate?: boolean) {
+  const started = performance.now();
+  const nodes = Math.max(typeset(), (performance.now() - started) * NODES_PER_MS);
+  frameNodes += nodes;
+  if(immediate) frameComposerNodes += nodes;
+}
+
+// a queue's turn in a frame: those that had it go in one cut, not one by one off the front, which moves all the rest each time
+function drain(queue: Array<() => number>, immediate?: boolean) {
+  let taken = 0;
+  try {
+    while(taken < queue.length && (immediate ? frameComposerNodes : frameNodes) < FRAME_NODE_ALLOWANCE) {
+      chargeFrame(queue[taken++], immediate);
+    }
+  } finally {
+    queue.splice(0, taken);
+  }
+}
 
 function armFrame() {
-  if(frameArmed) return;
-  frameArmed = true;
-  fastRaf(() => {
-    frameArmed = false;
-    frameNodes = 0;
+  if(cancelFrame) return;
+  cancelFrame = appFrame(() => {
+    cancelFrame = undefined;
+    frameNodes = frameComposerNodes = 0;
     try {
-      while(waiting.length && frameNodes < FRAME_NODE_ALLOWANCE) {
-        frameNodes += waiting.shift()();
-      }
+      drain(waitingInComposer, true);
+      drain(waiting);
     } finally {
       // a spent allowance needs one more frame to reset it, or the next formula to arrive —
       // seconds later, with nothing queued — would wait a frame and flash its source
-      if(waiting.length || frameNodes >= FRAME_NODE_ALLOWANCE) armFrame();
+      if(waiting.length || waitingInComposer.length || frameNodes >= FRAME_NODE_ALLOWANCE) armFrame();
     }
   });
 }
 
-// Runs `typeset` (which returns the number of nodes it added) right away if the current frame
-// has allowance left — synchronously, so the common case costs no extra tick — and otherwise
-// in a later frame, returning a promise for when it has run. `immediate` typesets now whatever
-// the frame has left: the composer's own formula is one user-driven formula at a time, bounded
-// by the node budget, and must not wait behind the backlog of the chat under it.
-function typesetWithinFrameAllowance(typeset: () => number, immediate?: boolean): void | Promise<void> {
-  if(immediate || frameNodes < FRAME_NODE_ALLOWANCE) {
-    frameNodes += typeset();
-    armFrame();
-    return;
-  }
-
-  return new Promise<void>((resolve) => {
-    waiting.push(() => {
-      try {
-        return typeset();
-      } finally {
-        resolve();
-      }
-    });
-    armFrame();
-  });
+function typesetWithinFrameAllowance(typeset: () => number, immediate?: boolean) {
+  if((immediate ? frameComposerNodes : frameNodes) < FRAME_NODE_ALLOWANCE) chargeFrame(typeset, immediate);
+  else (immediate ? waitingInComposer : waiting).push(typeset);
+  armFrame();
 }
 
-// Render LaTeX `source` into `element` as MathML. Shows the raw source until Temml loads and its
-// turn comes, and as a fallback if the library fails to load, the source doesn't parse (matches
-// WebA's behaviour) or the formula is over budget. `immediate` is for the composer: see
-// `typesetWithinFrameAllowance`. `onReplaced` runs right after the source gives way to the formula
-// (or to the fallback), in the same task: before anything observing the DOM hears of it.
+// Each budget bounds one formula or one frame, not their sum: hundreds of formulas just under the node budget made a million nodes and froze the tab on every garbage collection.
+// So the formulas on the page share a budget (50k nodes): a typeset formula holds its nodes until its middleware is cleaned, and the next ones show their source and wait.
+// Such a formula's promise settles as it starts waiting; what waits for the text's formulas hears of them again through `onReplaced`
+const MAX_PAGE_FORMULA_NODES = 50_000;
+let pageNodes = 0;
+const waitingForPage = new Set<() => number>();
+
+// the waiting formulas take their turn in the frames to come, not inside the cleanup that gave
+// the nodes back
+function givePageNodesBack(nodes: number) {
+  pageNodes -= nodes;
+  if(pageNodes >= MAX_PAGE_FORMULA_NODES || !waitingForPage.size) return;
+  // one by one: as many as wait would be too many arguments for a call
+  for(const typeset of waitingForPage) waiting.push(typeset);
+  waitingForPage.clear();
+  armFrame();
+}
+
+// Shows the raw source until Temml loads and its turn comes, and as a fallback if the library fails, the source does not parse or the formula is over budget.
+// `immediate` is the composer's: its formulas are not charged to the page. `onReplaced` runs right after the source gives way, in the same task; `late`: after the promise settled (it waited for the page)
 export function renderLatexInto(
   element: HTMLElement,
   source: string,
   isBlock: boolean,
   middleware?: Middleware,
   immediate?: boolean,
-  onReplaced?: () => void
+  onReplaced?: (late: boolean) => void
 ) {
   element.textContent = source;
-  return loadTemml().then((temml) => typesetWithinFrameAllowance(() => {
-    if(middleware && !middleware()) return 0;
-    try {
-      element.textContent = '';
-      temml.render(source, element, {
-        displayMode: isBlock,
-        throwOnError: true,
-        maxExpandTokens: MAX_FORMULA_EXPANDED_TOKENS,
-        maxNodes: MAX_FORMULA_NODES
-      });
-      namespaceLabelIds(element);
-      return element.getElementsByTagName('*').length;
-    } catch{
-      element.textContent = source;
-      return 0;
-    } finally {
-      onReplaced?.();
-    }
-  }, immediate), () => {
+  const chargesPage = !immediate && !!middleware;
+  return loadTemml().then((temml) => {
+    let done = false;
+    let settle: () => void;
+    let waitedForPage = false;
+    const finish = () => {
+      done = true;
+      settle?.();
+    };
+    const typeset = () => {
+      if(middleware && !middleware()) {
+        finish();
+        return 0;
+      }
+
+      if(chargesPage && pageNodes >= MAX_PAGE_FORMULA_NODES) {
+        if(!waitedForPage) {
+          waitedForPage = true;
+          middleware.onClean(() => waitingForPage.delete(typeset));
+        }
+
+        waitingForPage.add(typeset);
+        finish();
+        return 0;
+      }
+
+      try {
+        element.textContent = '';
+        temml.render(source, element, {
+          displayMode: isBlock,
+          throwOnError: true,
+          maxExpandTokens: MAX_FORMULA_EXPANDED_TOKENS,
+          maxNodes: MAX_FORMULA_NODES
+        });
+        namespaceLabelIds(element);
+        const nodes = getFormulaCost(element);
+        if(chargesPage) {
+          pageNodes += nodes;
+          middleware.onClean(() => givePageNodesBack(nodes));
+        }
+
+        return nodes;
+      } catch{
+        element.textContent = source;
+        return 0;
+      } finally {
+        onReplaced?.(done);
+        finish();
+      }
+    };
+
+    typesetWithinFrameAllowance(typeset, immediate);
+    if(!done) return new Promise<void>((resolve) => settle = resolve);
+  }, () => {
     if(middleware && !middleware()) return;
     element.textContent = source;
-    onReplaced?.();
+    onReplaced?.(false);
   });
 }
 
-// Block math (`$$…$$`) — a Solid component used directly in the IV block renderer. Rich-message
-// formulas register as regular reveal leaves, so one body-level cursor accounts for their source
-// graphemes instead of letting the complete formula flash ahead of the surrounding text.
 export function Latex(props: {
   source: string,
   isBlock?: boolean,
@@ -222,10 +260,7 @@ export function Latex(props: {
       return;
     }
 
-    // Parsing each growing source revision would make a long formula
-    // quadratic, even if the reveal cursor has caught up between slow tokens.
-    // Keep the grapheme-safe raw source throughout streaming/finalizing; the
-    // coordinator changes finalizing to final only after the last reveal.
+    // parsing each growing source revision would make a long formula quadratic: keep the grapheme-safe raw source while streaming; the coordinator changes finalizing to final after the last reveal
     if(!shouldTypeset) {
       ref.textContent = source;
       props.onTextLayout?.({
@@ -238,15 +273,7 @@ export function Latex(props: {
       return;
     }
 
-    const ready = renderLatexInto(ref, source, props.isBlock, middleware);
-    props.onTextLayout?.({
-      element: ref,
-      sourceRevision: revision,
-      phase: currentPhase,
-      reason: 'render',
-      renderMode: 'replace'
-    });
-    ready.then(() => {
+    const resourcesReady = () => {
       if(!middleware()) return;
       props.onTextLayout?.({
         element: ref,
@@ -255,13 +282,20 @@ export function Latex(props: {
         reason: 'resources-ready',
         renderMode: 'replace'
       });
+    };
+    const ready = renderLatexInto(ref, source, props.isBlock, middleware, false, (late) => late && resourcesReady());
+    props.onTextLayout?.({
+      element: ref,
+      sourceRevision: revision,
+      phase: currentPhase,
+      reason: 'render',
+      renderMode: 'replace'
     });
+    ready.then(resourcesReady);
   });
   onCleanup(() => {
     generation.destroy();
   });
-  // the source rides along in the composer's own attributes, so a copied formula pastes back as
-  // a formula rather than as the rendered MathML
   return (
     <span
       ref={ref!}
@@ -274,13 +308,12 @@ export function Latex(props: {
   );
 }
 
-// Inline math — wrapRichText emits the base64 marker as plain text. Replace each marker in the
-// fragment with a span and render it with Temml (display mode off). Run on the fragment BEFORE it
-// is inserted into the document, so the `\x02…` sentinels never become visible.
+// run on the fragment before it is inserted, so the sentinels never become visible
 export function hydrateInlineMath(
   fragment: DocumentFragment | HTMLElement,
   middleware?: Middleware,
-  typeset = true
+  typeset = true,
+  onLate?: () => void
 ) {
   const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
   const textNodes: Text[] = [];
@@ -310,10 +343,9 @@ export function hydrateInlineMath(
       const span = document.createElement('span');
       span.className = styles.LatexInline;
       const source = decodeInlineMath(m[1]);
-      // the composer's markup for an inline formula: see `Latex`
       span.dataset.inlineMath = '';
       span.dataset.source = source;
-      if(typeset) work.push(renderLatexInto(span, source, false, middleware));
+      if(typeset) work.push(renderLatexInto(span, source, false, middleware, false, (late) => late && onLate?.()));
       else span.textContent = source;
       pieces.append(span);
       last = m.index + m[0].length;

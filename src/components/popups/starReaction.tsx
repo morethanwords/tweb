@@ -1,3 +1,4 @@
+import getPaidReactionSendAsPeerId from '@appManagers/utils/reactions/getPaidReactionSendAsPeerId';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {i18n} from '@lib/langPack';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
@@ -35,7 +36,6 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 export default async function showStarReactionPopup(peerId: PeerId, mid: number, chat: Chat) {
   const managers = bindManagersToSession(rootScope.managers);
-  // * cancel all pending paid reactions
   PENDING_PAID_REACTIONS.forEach((it) => it.abortController.abort());
 
   const [peerTitle, message, defaultSendAs] = await Promise.all([
@@ -44,24 +44,22 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
     managers.appReactionsManager.getPaidReactionPrivacy()
   ]);
 
-  // the senders list opens a profile, and that has to close the popup from outside a button
   const [show, setShow] = createSignal(true);
 
   createPopup(() => {
     const [appState] = useAppState();
     const maximumStars = appState.appConfig.stars_paid_reaction_amount_max;
-    const [starsSliderValue, setStarsSliderValue] = createSignal<number>(0.1); // 50 stars
-    const [sendAsPeerId, setSendAsPeerId] = createSignal<PeerId>(
-      (!defaultSendAs || defaultSendAs._ === 'paidReactionPrivacyDefault') ? rootScope.myId :
-        defaultSendAs._ === 'paidReactionPrivacyAnonymous' ? SEND_PAID_REACTION_ANONYMOUS_PEER_ID :
-          getPeerId(defaultSendAs.peer)
-    );
+    const [starsSliderValue, setStarsSliderValue] = createSignal<number>(0.1);
     const topSenders = () => {
       return message.reactions?.top_reactors?.slice() ?? [];
     };
 
     const myReactor = topSenders().find((sender) => sender.pFlags.my);
-    const defaultSendAsPeerId: PeerId = myReactor ? getPeerId(myReactor.peer_id) : rootScope.myId;
+    const initialSendAsPeerId = getPaidReactionSendAsPeerId(myReactor, defaultSendAs, rootScope.myId);
+    const [sendAsPeerId, setSendAsPeerId] = createSignal<PeerId>(initialSendAsPeerId);
+    const defaultSendAsPeerId: PeerId = initialSendAsPeerId !== SEND_PAID_REACTION_ANONYMOUS_PEER_ID ?
+      initialSendAsPeerId :
+      (myReactor?.peer_id ? getPeerId(myReactor.peer_id) : rootScope.myId);
 
     const starsCount = () => {
       const value$ = starsSliderValue();
@@ -110,7 +108,6 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
       sendAs.destroy();
     });
 
-    // * modify privacy
     if(myReactor) createEffect(on(sendAsPeerId, (sendAsPeerId$) => {
       managers.appReactionsManager.togglePaidReactionPrivacy(
         message.peerId,
@@ -256,7 +253,7 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
               <Row class="popup-star-reaction-checkbox-row">
                 <Row.CheckboxField>
                   <CheckboxFieldTsx
-                    checked={myReactor ? !myReactor.pFlags.anonymous : defaultSendAs?._ !== 'paidReactionPrivacyAnonymous'}
+                    checked={initialSendAsPeerId !== SEND_PAID_REACTION_ANONYMOUS_PEER_ID}
                     onChange={(checked) => {
                       setSendAsPeerId(checked ? sendAs.getSendAsPeerId() : SEND_PAID_REACTION_ANONYMOUS_PEER_ID);
                     }}
@@ -271,7 +268,6 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
           <PopupElement.FooterButton
             iconRight="star"
             callback={() => {
-              // fire and forget: the popup closes right away, as it did before
               chat.sendReaction({
                 sendAsPeerId: sendAsPeerId(),
                 message,

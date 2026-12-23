@@ -7,7 +7,6 @@ import {MyStarGift} from '@appManagers/appGiftsManager';
 import I18n, {i18n} from '@lib/langPack';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import Modes from '@config/modes';
-import tsNow from '@helpers/tsNow';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import formatDuration, {DurationType} from '@helpers/formatDuration';
 import {createCurrentTime} from '@helpers/solid/createCurrentTime';
@@ -23,6 +22,7 @@ import rootScope from '@lib/rootScope';
 import {transferStarGiftConfirmationPopup} from '@components/popups/transferStarGift';
 import showStarGiftInfoPopup from '../../popups/starGiftInfo';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
 function wrapExpiresIn(duration: number) {
   const formatted = formatDuration(duration, 2);
@@ -40,7 +40,7 @@ export function StarGiftOfferBubble(props: {
   modifyBubble?: (callback: VoidFunction) => void
 }) {
   const now = createCurrentTime({
-    fn: () => tsNow(true),
+    fn: getServerTime,
     updateWrapper: props.modifyBubble
   });
   const expired = () => props.action.expires_at < now();
@@ -90,7 +90,7 @@ export function StarGiftOfferBubble(props: {
 }
 
 export function showStarGiftOfferButtons(act: MessageAction.messageActionStarGiftPurchaseOffer) {
-  return !act.pFlags.accepted && !act.pFlags.declined && act.expires_at > tsNow(true);
+  return !act.pFlags.accepted && !act.pFlags.declined && act.expires_at > getServerTime();
 }
 
 export function StarGiftOfferReplyMarkup(props: {

@@ -1,4 +1,3 @@
-// https://stackoverflow.com/a/6150060
 export default function selectElementContents(el: HTMLElement) {
   const range = el.ownerDocument.createRange();
   range.selectNodeContents(el);

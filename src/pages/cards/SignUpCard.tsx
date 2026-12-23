@@ -11,35 +11,25 @@ import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import AuthCard from '@/pages/AuthCard';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
+import {restartLoginIfExpired} from '@/pages/sentCode';
+import {useIsCleaned} from '@hooks/useIsCleaned';
 
 if(import.meta.hot) import.meta.hot.accept();
 
 type Spec = Extract<CardSpec, {name: 'signUp'}>;
 
-/**
- * Card variant of `pageSignUp`. Avatar uploader (canvas + camera-add icon)
- * and two name inputs. The card title doubles as a live preview of the
- * entered full name.
- */
 export default function SignUpCard(props: {spec: Spec}) {
-  const {managers, toIm, isLeaving} = useAuthFlow();
-
-  /* ---------- state ---------- */
+  const {managers, navigate, toIm, isLeaving} = useAuthFlow();
+  const isCleaned = useIsCleaned();
 
   const [submitting, setSubmitting] = createSignal(false);
   const [signUpKey, setSignUpKey] = createSignal<LangPackKey>('StartMessaging');
 
-  /* ---------- avatar (sticker slot) ---------- */
-
   let uploadAvatar: AvatarEditPayload | undefined;
 
-  // the same picker + media editor every other avatar in the app goes through; the payload is
-  // a pair of thunks, so nothing is uploaded until the account exists - and then by it
   const avatarEdit = new AvatarEdit((payload) => {
     uploadAvatar = payload;
   }, {managers, isAlive: () => !isLeaving()});
-
-  /* ---------- inputs ---------- */
 
   const nameInputField = new InputField({
     label: 'FirstName',
@@ -50,8 +40,6 @@ export default function SignUpCard(props: {spec: Spec}) {
     label: 'LastName',
     maxLength: 64
   });
-
-  /* ---------- live full-name preview (drives MediaHeader.Title) ---------- */
 
   const [titleContent, setTitleContent] = createSignal<JSX.Element>(i18n('YourName'));
 
@@ -66,8 +54,6 @@ export default function SignUpCard(props: {spec: Spec}) {
 
   nameInputField.input.addEventListener('input', handleNameInput);
   lastNameInputField.input.addEventListener('input', handleNameInput);
-
-  /* ---------- submit ---------- */
 
   async function sendAvatar() {
     if(!uploadAvatar) return;
@@ -117,18 +103,27 @@ export default function SignUpCard(props: {spec: Spec}) {
           setSubmitting(false);
           break;
       }
-    }).catch((err) => {
+    }).catch((err: ApiError) => {
+      // * an answer after the card has gone (the sign-in over the app closed) is no step of the login: nothing is said
+      if(isCleaned() || isLeaving()) {
+        return;
+      }
+
       setSubmitting(false);
+
+      // * the code the sign-up hangs on is dead, and this card has no way back - a reload brings it back too:
+      // * the number is asked again, as on the email cards (and in tdesktop)
+      if(restartLoginIfExpired(err, navigate)) {
+        return;
+      }
 
       switch(err.type) {
         default:
-          setSignUpKey(err.type);
+          setSignUpKey(err.type as LangPackKey);
           break;
       }
     });
   }
-
-  /* ---------- lifecycle ---------- */
 
   onMount(() => {
     managers.appStateManager.pushToState('authState', {

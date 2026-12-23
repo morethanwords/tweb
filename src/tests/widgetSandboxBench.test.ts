@@ -1,9 +1,5 @@
-// the widget bench (lib/widgetSandbox/bench.ts) on a runtime that draws at once and fixtures slow to load: what a mode
-// is timed for is its engines' work, never the fixtures' loading, which would cost the first mode alone; and the
-// frames the page gets, judged against the display's
 const FIXTURE_MS = 200;
 const events = vi.hoisted(() => [] as string[]);
-/** How long an engine's preparation holds the page's thread (as `inline` makes its VM there). */
 const prepare = vi.hoisted(() => ({blocksMs: 0}));
 
 vi.mock('@lib/widgetSandbox/fixtures', () => ({
@@ -69,13 +65,11 @@ describe('the widget bench', () => {
 
     const held = result.rows.find((row) => row.scenario === 'first' && row.metric === 'page held by the start').values[mode];
     expect(held).toBeGreaterThanOrEqual(30);
-    // and the drawn time as it was: from the start, the preparation in it
     const drawn = result.rows.find((row) => row.scenario === 'first' && row.metric === 'drawn').values[mode];
     expect(drawn).toBeGreaterThanOrEqual(40);
   });
 
   it('counts a frame slow against the display\'s refresh, not the mode\'s own: missing every other one is all slow', async() => {
-    // a display at 60 Hz, which the page gets every frame of while idle and every other one of with the widgets running
     let clock = 0, interval = 1000 / 60;
     window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(clock += interval), 4);
     events.length = 0;

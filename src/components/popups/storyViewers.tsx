@@ -23,8 +23,9 @@ import formatNumber from '@helpers/number/formatNumber';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import createMiddleware from '@helpers/solid/createMiddleware';
+import {ignoreCancelled} from '@helpers/middleware';
 import classNames from '@helpers/string/classNames';
-import tsNow from '@helpers/tsNow';
+import {getServerTime} from '@stores/serverTime';
 import {StoryItem} from '@layer';
 import type {StoryInteraction, StoryInteractionsList} from '@appManagers/appStoriesManager';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -42,11 +43,8 @@ type ListMode = 'all' | 'contacts';
 type SortMode = 'reactions' | 'reposts' | 'recent';
 
 const LOAD_COUNT = 50;
-// * the tabs and the search come with this many views, and the order with as many again and half as many
-// * reactions, or reposts of a channel's story (iOS)
 const MIN_VIEWS_TO_FILTER = 20;
 const MIN_TO_SORT = 10;
-// * how long after a story expires its viewers are kept for an account without Premium (Android, Web A)
 const VIEWERS_EXPIRE_PERIOD = 86400;
 
 const SORT_ICONS: {[key in SortMode]: Icon} = {
@@ -64,8 +62,6 @@ const SORT_TEXTS: {[key in SortMode]: LangPackKey} = {
 export type StoryViewersPopupOptions = {
   peerId: PeerId,
   storyId: number,
-  // * the stories beside it, which the list goes through with the viewer behind it (Android's strip of them,
-  // * iOS's swipe across the story above the list)
   stories?: Accessor<StoryItem[]>,
   onStoryChange?: (storyId: number) => void,
   onOpenPeer: (peerId: PeerId) => void,
@@ -74,14 +70,8 @@ export type StoryViewersPopupOptions = {
   onClose?: () => void
 };
 
-/**
- * Who saw one's own story, with what they reacted, and who reposted or forwarded it — or, for a channel's
- * or a group's story, who reacted to it and shared it, which the admins who edit its stories see (iOS
- * StoryItemSetViewListComponent, Android SelfStoryViewsPage)
- */
 export default async function showStoryViewersPopup(options: StoryViewersPopupOptions) {
   const {peerId, storyId} = options;
-  // * of the account the story is watched on: one switched to meanwhile is asked nothing
   const managers = bindManagersToSession(rootScope.managers);
   const isUser = peerId.isUser();
   const [story, appConfig] = await Promise.all([
@@ -89,7 +79,6 @@ export default async function showStoryViewersPopup(options: StoryViewersPopupOp
     apiManagerProxy.getAppConfig()
   ]).catch((): [undefined, undefined] => [undefined, undefined]);
   if(!story) {
-    // * no popup: what waited for it to close goes on
     options.onClose?.();
     return;
   }
@@ -118,17 +107,14 @@ function StoryViewers(props: StoryViewersPopupOptions & {
   const [show, setShow] = createSignal(false);
   const [story, setStory] = createSignal(props.story, {equals: false});
   const [chosenListMode, setListMode] = createSignal<ListMode>('all');
-  // * a person's story is ordered by reactions, a channel's by reposts, first (iOS)
   const defaultSortMode: SortMode = isUser ? 'reactions' : 'reposts';
   const [chosenSortMode, setSortMode] = createSignal<SortMode>(defaultSortMode);
   const [typedQuery, setQuery] = createSignal('');
   const [list, setList] = createSignal<StoryInteractionsList>();
   const [items, setItems] = createSignal<StoryInteraction[]>([]);
   const [isEnd, setIsEnd] = createSignal(false);
-  // * the views and the hiding a viewer's menu changed: the list keeps what the server said then
   const [overrides, setOverrides] = createSignal<Map<PeerId, {blocked?: boolean, blockedMyStoriesFrom?: boolean}>>(new Map());
 
-  // * the story the list is of: the list is made anew for another one, not for its counts updated
   const storyId = createMemo(() => story().id);
   const listener = (event: {peerId: PeerId, story: StoryItem}) => {
     if(event.peerId === peerId && event.story.id === untrack(storyId) && event.story._ === 'storyItem') {
@@ -139,12 +125,9 @@ function StoryViewers(props: StoryViewersPopupOptions & {
   onCleanup(() => rootScope.removeEventListener('story_update', listener));
 
   const views = () => story().views;
-  // * an account without Premium has the viewers of its stories for a day past their end, and then the
-  // * reactions alone (Android)
-  const viewsExpired = createMemo(() => isUser && !premium() && tsNow(true) > story().expire_date + props.expirePeriod);
+  const viewsExpired = createMemo(() => isUser && !premium() && getServerTime() > story().expire_date + props.expirePeriod);
   const reactionsOnly = () => viewsExpired() && !!views()?.reactions_count;
   const canFilter = () => isUser && !viewsExpired() && (views()?.views_count ?? 0) >= MIN_VIEWS_TO_FILTER;
-  // * contacts are told apart in a story everyone sees: another one is seen by contacts at most
   const showTabs = () => canFilter() && !!story().pFlags.public;
   const showSearch = canFilter;
   const showSort = () => {
@@ -159,13 +142,10 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     return (list()?.count ?? 0) >= MIN_VIEWS_TO_FILTER && (views()?.forwards_count ?? 0) >= MIN_TO_SORT;
   };
 
-  // * what is chosen counts while its control is there: a story another one is gone to without them, or one
-  // * whose views have not reached them, is listed as it comes
   const listMode = createMemo(() => showTabs() ? chosenListMode() : 'all');
   const sortMode = createMemo(() => showSort() ? chosenSortMode() : defaultSortMode);
   const query = createMemo(() => showSearch() ? typedQuery() : '');
 
-  // * shown once, with its first page: a page that comes later never brings back a list dismissed meanwhile
   let opened = false;
   const open = () => {
     if(!opened) {
@@ -174,7 +154,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     }
   };
 
-  // * a new list for every tab, order and search, which takes the place of the one shown once it comes
   let generation = 0, loading = false, nextOffset: string;
   const load = async(reset?: boolean) => {
     if(reset) {
@@ -234,14 +213,12 @@ function StoryViewers(props: StoryViewersPopupOptions & {
   const chatlist = hotReloadGuard.appDialogsManager.createChatList({dialogSize: 72});
   chatlist.classList.add(styles.list);
 
-  // * Premium bought while it is open lists the viewers it had no list of
   createEffect(on([storyId, listMode, sortMode, query, viewsExpired], () => {
     scrollable.scrollPosition = 0;
     load(true);
   }));
 
   const viewItems = () => items().filter((item) => item._ === 'view');
-  // * a list that ends short of the views counted: the others were not kept (Android)
   const notAllRecorded = () => isUser &&
     isEnd() &&
     !query() &&
@@ -252,7 +229,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
 
   const openPremium = () => hotReloadGuard.showPremiumPopup({feature: 'stories'});
 
-  // * another story of the strip: the viewer behind goes to it too, and the list follows once it is known
   let selecting = 0, requestedStoryId: number;
   const selectStory = async(id: number) => {
     if(id === (requestedStoryId ?? storyId())) {
@@ -262,7 +238,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     requestedStoryId = id;
     const _selecting = ++selecting;
     props.onStoryChange?.(id);
-    // * back to the one shown before another one came: that one is dropped
     if(id === storyId()) {
       return;
     }
@@ -294,7 +269,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
           });
 
           let element: HTMLDivElement;
-          // * the chosen one stays in sight
           createEffect(() => {
             if(selected()) {
               element.scrollIntoView({block: 'nearest', inline: 'nearest'});
@@ -357,8 +331,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
       {title: 'NoReactions', text: i18n('NoReactionsStub')};
   });
 
-  // * the menu of a person who saw one's own story: hide one's stories from them or show them again, block
-  // * them, or delete them from the contacts (iOS, Android)
   const itemsByElement = new WeakMap<HTMLElement, StoryInteraction>();
   const getState = (item: Extract<StoryInteraction, {_: 'view'}>) => {
     const override = overrides().get(item.peerId);
@@ -379,7 +351,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     const isContact = !!apiManagerProxy.getUser(peerId.toUserId())?.pFlags.contact;
     const {blocked, blockedMyStoriesFrom} = getState(item);
     const name = await wrapPeerTitle({peerId, onlyFirstName: true});
-    // * an action called off at its confirmation changes nothing; one the server refused says so
     const act = (callback: () => Promise<any>) => () => callback().catch((err: ApiError) => {
       if(err?.type) toastNew({langPackKey: 'Error.AnError'});
     });
@@ -444,7 +415,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
       findElement: (e) => findUpClassName(e.target, 'chatlist-chat'),
       onOpen: (e, target) => {
         menuItem = itemsByElement.get(target);
-        // * one's own row has nothing to do with, and a repost or a forward is no person's view
         return menuItem?._ === 'view' && menuItem.peerId !== rootScope.myId;
       },
       cancelOnOpenFalse: true,
@@ -458,12 +428,10 @@ function StoryViewers(props: StoryViewersPopupOptions & {
   }
 
   const onItemClick = (item: StoryInteraction) => {
-    // * one's own reaction leads nowhere (iOS)
     if(item.peerId === rootScope.myId) {
       return;
     }
 
-    // * the list goes before what it leads to, as the viewer behind it does, and loads nothing more
     ++generation;
     setShow(false);
     if(item._ === 'repost') {
@@ -473,11 +441,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     } else {
       props.onOpenPeer(item.peerId);
     }
-  };
-
-  // * a row gone with its list (another tab, order or story) stops what it was loading
-  const ignoreGone = (err: ApiError) => {
-    if(err?.type !== 'MIDDLEWARE') throw err;
   };
 
   const Row = (rowProps: {item: StoryInteraction}) => {
@@ -494,7 +457,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     const {container, dom} = dialogElement;
     container.classList.add(styles.row);
     itemsByElement.set(container, item);
-    // * a row with no link to follow: a button, which the keyboard reaches with the a11y layer
     ensureButtonSemantics(container);
     attachClickEvent(container, () => onItemClick(item));
 
@@ -506,16 +468,13 @@ function StoryViewers(props: StoryViewersPopupOptions & {
         reaction: item.reaction,
         isMine: true,
         middleware
-      }).catch(ignoreGone);
+      }).catch(ignoreCancelled);
 
       createEffect(() => {
         const {blocked, blockedMyStoriesFrom} = getState(item);
-        // * one who no longer sees the stories is dimmed (Android)
         container.classList.toggle(styles.hidden, !!(blocked || blockedMyStoriesFrom));
       });
     } else {
-      // * a repost shows the story it is, a forward the story it carries; both are said with their date
-      // * and, a repost with words of its own, that it was commented (Android)
       const isRepost = item._ === 'repost';
       processDialogElementForReaction({
         dialogElement,
@@ -525,7 +484,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
         middleware,
         icon: isRepost ? 'storyrepost' : 'forward',
         after: isRepost && item.story.caption ? [' • ', i18n('StoryRepostCommented')] : undefined
-      }).catch(ignoreGone);
+      }).catch(ignoreCancelled);
 
       const shownStory = isRepost ? item.story : story();
       const {container: preview} = wrapStoryMedia({
@@ -554,7 +513,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     </div>
   );
 
-  // * what the list says past its end: why there is no more of it
   const footer = () => {
     if(emptyStub()) {
       return <Stub stub={emptyStub()} />;
@@ -573,8 +531,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     }
   };
 
-  // * rows of the list stay where they are as more come and as what follows them changes: only the new ones
-  // * are made
   insert(chatlist, <For each={items()}>{(item) => <Row item={item} />}</For>);
   const listFooter = document.createElement('div');
   insert(listFooter, footer);

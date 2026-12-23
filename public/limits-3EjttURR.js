@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{$u as e,Ba as t,Ja as n,Kn as r,Ma as i,Ra as a,Ya as o,qu as s,za as c}from"./index-C8ynvVR5.js";var l={inlineRippleLink:`_inlineRippleLink_1n3m3_5`},u=n(`<span>`),d=n=>{let{appImManager:c,PeerTitleTsx:d}=i();return(()=>{var i=u();return i.$$click=()=>{c.setInnerPeer({peerId:n.peerId}),n.onClick?.()},o(r,i,()=>!0),t(i,s(d,{get peerId(){return n.peerId},limitSymbols:32})),e(()=>a(i,l.inlineRippleLink)),i})()};c([`click`]);var f=()=>{let{usePremium:e,useAppConfig:t}=i(),n=e(),r=t();return()=>n()?r.aicompose_tone_saved_limit_premium||20:r.aicompose_tone_saved_limit_default||5};export{d as n,f as t};
+//# sourceMappingURL=limits-3EjttURR.js.map

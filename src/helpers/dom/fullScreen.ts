@@ -1,4 +1,5 @@
 import type ListenerSetter from '@helpers/listenerSetter';
+import noop from '@helpers/noop';
 
 export function requestFullScreen(element: HTMLElement) {
   if(element.requestFullscreen) {
@@ -6,11 +7,11 @@ export function requestFullScreen(element: HTMLElement) {
     // @ts-ignore
   } else if(element.mozRequestFullScreen) {
     // @ts-ignore
-    element.mozRequestFullScreen(); // Firefox
+    element.mozRequestFullScreen();
     // @ts-ignore
   } else if(element.webkitRequestFullscreen) {
     // @ts-ignore
-    element.webkitRequestFullscreen(); // Chrome and Safari
+    element.webkitRequestFullscreen();
     // @ts-ignore
   } else if(element.msRequestFullscreen) {
     // @ts-ignore
@@ -19,8 +20,10 @@ export function requestFullScreen(element: HTMLElement) {
 }
 
 export function cancelFullScreen() {
-  // @ts-ignore
-  if(document.cancelFullScreen) {
+  if(document.exitFullscreen) {
+    document.exitFullscreen().catch(noop);
+    // @ts-ignore
+  } else if(document.cancelFullScreen) {
     // @ts-ignore
     document.cancelFullScreen();
     // @ts-ignore

@@ -10,20 +10,11 @@ import docIdToReaction from '@appManagers/utils/reactions/docIdToReaction';
 import {DEFAULT_REACTIONS_UNIQ_MAX} from '@appManagers/utils/reactions/filterReactionsAtUniqCap';
 import {PAID_REACTION_EMOJI_DOCID} from '@lib/customEmoji/constants';
 
-/**
- * The state of the chat's Reactions screen, apart from the screen: what it opens with, how a change
- * moves it, and what a save sends. A group keeps the All / Some / None choice; a channel has the
- * modern editor — a master switch, an ordered list of standard and custom emoji, a maximum of
- * distinct reactions per post and Stars reactions (as on Android).
- */
-
-/** Seeded when Some is chosen with nothing picked (Android): the thumbs, else the first two active. */
 const SEED_EMOTICONS = ['👍', '👎'];
 export const DEFAULT_REACTIONS_IN_CHAT_MAX = 100;
 
 export type ChatReactionsCatalogItem = {
   emoticon: string,
-  // the standard reaction's select animation: what the emoji picker shows for it
   docId?: DocId
 };
 
@@ -48,8 +39,6 @@ function getSeedReactions(activeEmoticons: string[]): Reaction[] {
 
   return emoticons.map(createEmojiReaction);
 }
-
-// * Groups
 
 export type GroupReactionsMode = 'all' | 'some' | 'none';
 export type GroupReactionsDraft = {
@@ -96,7 +85,6 @@ export function toggleGroupReaction(draft: GroupReactionsDraft, reaction: Reacti
   }
 
   const reactions = checked ? [...draft.reactions, reaction] : withoutReaction(draft.reactions, reaction);
-  // * taking off the last one turns reactions off (Android)
   return {...draft, mode: reactions.length ? 'some' : 'none', reactions};
 }
 
@@ -113,11 +101,8 @@ export function buildGroupPayload(draft: GroupReactionsDraft): ReactionsSavePayl
   return {reactions, options: {}};
 }
 
-// * Channels
-
 export type ChannelReactionsDraft = {
   enabled: boolean,
-  // the free reactions in their order, Stars never among them
   reactions: Reaction[],
   paid: boolean,
   limit: number
@@ -137,7 +122,6 @@ export function initChannelDraft({available, paid, limit, activeEmoticons}: {
   }
 
   return {
-    // * Stars alone are reactions too
     enabled: !!reactions.length || paid,
     reactions,
     paid,
@@ -150,7 +134,6 @@ export function setChannelEnabled(draft: ChannelReactionsDraft, enabled: boolean
     return draft;
   }
 
-  // * off keeps the list for coming back; on with nothing in it takes the standard ones
   if(enabled && !draft.reactions.length) {
     return {...draft, enabled, reactions: activeEmoticons.map(createEmojiReaction)};
   }
@@ -162,7 +145,6 @@ export type ChannelInsertResult =
   | {draft: ChannelReactionsDraft, refused?: undefined}
   | {draft: ChannelReactionsDraft, refused: 'duplicate' | 'limit'};
 
-/** Puts a reaction at `index` of the free list; never twice, never past `max` */
 export function insertChannelReaction(
   draft: ChannelReactionsDraft,
   reaction: Reaction,
@@ -216,7 +198,6 @@ export function countCustomReactions(reactions: Reaction[]) {
   return reactions.reduce((count, reaction) => count + +(reaction._ === 'reactionCustomEmoji'), 0);
 }
 
-/** The level a channel needs for the draft: one per custom emoji, while reactions are on */
 export function getRequiredBoostLevel(draft: ChannelReactionsDraft) {
   return draft.enabled ? countCustomReactions(draft.reactions) : 0;
 }
@@ -232,7 +213,6 @@ function isExactlyCatalog(reactions: Reaction[], activeEmoticons: string[]) {
 
 export function buildChannelPayload(draft: ChannelReactionsDraft, {activeEmoticons, paidShown}: {
   activeEmoticons: string[],
-  // the paid switch is on the screen: its state is sent as it is, false included
   paidShown: boolean
 }): ReactionsSavePayload {
   const options: ChatAvailableReactionsOptions = {};
@@ -282,15 +262,8 @@ export function savePayloadsEqual(a: ReactionsSavePayload, b: ReactionsSavePaylo
     a.options.paidEnabled === b.options.paidEnabled;
 }
 
-// * The emoji picker
-
-/** A cell of the emoji picker as it reports a click */
 export type PickedEmoji = {docId?: DocId, emoji?: string};
 
-/**
- * What a cell of the emoji picker stands for: Stars, a standard reaction (its select animation, or
- * its emoji), or a custom emoji
- */
 export function pickedEmojiToReaction(emoji: PickedEmoji, catalog: ChatReactionsCatalogItem[]): Reaction {
   if(emoji.docId) {
     return docIdToReaction(emoji.docId, (docId) => catalog.find((item) => item.docId === docId)?.emoticon);
@@ -303,21 +276,12 @@ export function pickedEmojiToReaction(emoji: PickedEmoji, catalog: ChatReactions
   }
 }
 
-/** The custom emoji a reaction is drawn as, if any: Stars' own, a standard one's select animation, a custom one */
 export function reactionToDocId(reaction: Reaction, catalog: ChatReactionsCatalogItem[]): DocId | undefined {
   return getReactionDocId(reaction, (emoticon) => catalog.find((item) => item.emoticon === emoticon)?.docId);
 }
 
-// * The field: the reactions as a line of emoji, edited as text
-
-/** The character Stars are drawn as in the field and copied as (the field's own token for them is a sentinel) */
 export const PAID_PLAIN_EMOJI = '⭐';
 
-/**
- * What a token of the field's text, a new one (pasted, dropped, typed), stands for: an ACTIVE standard
- * reaction (its emoji, or its select animation), a custom emoji, or Stars while their switch is shown.
- * Anything else — text, an emoji that is no active reaction — stands for nothing and is dropped.
- */
 export function fieldTokenToReaction(token: PickedEmoji, {catalog, activeEmoticons, paidShown}: {
   catalog: ChatReactionsCatalogItem[],
   activeEmoticons: string[],
@@ -328,7 +292,6 @@ export function fieldTokenToReaction(token: PickedEmoji, {catalog, activeEmotico
   }
 
   let reaction = pickedEmojiToReaction(token, catalog);
-  // * Stars copied out of the field are their plain character; a standard reaction with it wins
   if(!reaction && paidShown && !token.docId && cleanEmoji(token.emoji) === cleanEmoji(PAID_PLAIN_EMOJI)) {
     reaction = {_: 'reactionPaid'};
   }
@@ -337,7 +300,6 @@ export function fieldTokenToReaction(token: PickedEmoji, {catalog, activeEmotico
     return paidShown ? reaction : undefined;
   }
 
-  // * an inactive one cannot be newly allowed
   if(reaction?._ === 'reactionEmoji' && !activeEmoticons.includes(reaction.emoticon)) {
     return;
   }
@@ -345,7 +307,6 @@ export function fieldTokenToReaction(token: PickedEmoji, {catalog, activeEmotico
   return reaction;
 }
 
-/** Whether a token of the field's text is how the field draws `reaction` */
 function isFieldTokenOf(token: PickedEmoji, reaction: Reaction) {
   switch(reaction._) {
     case 'reactionPaid': return token.docId === PAID_REACTION_EMOJI_DOCID;
@@ -355,18 +316,10 @@ function isFieldTokenOf(token: PickedEmoji, reaction: Reaction) {
   }
 }
 
-/** The reactions in the order the field shows them: Stars first, when on */
 export function getChannelFieldReactions(draft: ChannelReactionsDraft): Reaction[] {
   return draft.paid ? [{_: 'reactionPaid'}, ...draft.reactions] : draft.reactions;
 }
 
-/**
- * The draft after an edit of the field's text (as tdesktop's field takes it): what stands where it stood
- * stays, whatever it is (an inactive emoji another client set too); of what came in between them — a paste,
- * a drop, an emoji typed — only reactions, each once and none already there (the first one wins), and
- * no more than `max` free ones. Stars are the paid switch wherever they come in, and stand first.
- * `caret` is the token the caret stands before in `tokens`; the result's is in the field's new order.
- */
 export function editChannelField(
   draft: ChannelReactionsDraft,
   tokens: PickedEmoji[],
@@ -392,7 +345,6 @@ export function editChannelField(
   let free = countFreeReactions(kept);
   let refused: 'limit';
   const inserted: Reaction[] = [];
-  // * how many of the new ones stand before the caret
   let insertedBeforeCaret = 0;
   const insertedTokens = tokens.slice(prefix, tokens.length - suffix);
   insertedTokens.forEach((token, index) => {
@@ -421,7 +373,6 @@ export function editChannelField(
     caret :
     (caret >= tokens.length - suffix ? caret - (tokens.length - suffix) + prefix + inserted.length : prefix + insertedBeforeCaret);
 
-  // * Stars move to the front: what stood before them moves one place on
   const paidIndex = list.findIndex((reaction) => reaction._ === 'reactionPaid');
   if(paidIndex > 0 && index <= paidIndex) {
     ++index;
@@ -442,11 +393,6 @@ function countFreeReactions(reactions: Reaction[]) {
   return reactions.reduce((count, reaction) => count + +(reaction._ !== 'reactionPaid'), 0);
 }
 
-/**
- * Whether typed text would become a reaction, under the rule of a paste (`fieldTokenToReaction`): it holds an emoji
- * and every emoji in it is an active standard reaction. Checked before the text replaces the selection, so one
- * that would be dropped afterwards never takes the selected reactions with it.
- */
 export function isReactionTyping(data: string | null | undefined, options: Parameters<typeof fieldTokenToReaction>[1]) {
   if(!data) {
     return false;

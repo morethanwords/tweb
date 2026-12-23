@@ -17,7 +17,6 @@ export type MovableState = {
 
 const className = 'movable-element';
 const resizeHandlerClassName = className + '-resize-handler';
-// How close to a window edge still counts as touching it (sub-pixel positions, zoom).
 const EDGE_TOLERANCE = 1;
 
 export type MovableElementOptions = {
@@ -30,7 +29,9 @@ export type MovableElementOptions = {
 };
 
 export default class MovableElement extends EventListenerBase<{
-  resize: (state: MovableState) => void
+  resize: (state: MovableState) => void,
+  // change fires when the user finishes moving or resizing. resize also fires when the window clamps the element to fit.
+  change: (state: MovableState) => void
 }> {
   private minWidth: number;
   private minHeight: number;
@@ -122,8 +123,6 @@ export default class MovableElement extends EventListenerBase<{
     const swipeHandler = this.swipeHandler = new SwipeHandler({
       element: this.element,
       onSwipe: (xDiff, yDiff, e) => {
-        // console.log(xDiff, yDiff, e);
-
         if(resizingSide) {
           const changingWidth = resizingSide.includes('e') || resizingSide.includes('w');
           const changingHeight = resizingSide.includes('n') || resizingSide.includes('s');
@@ -153,8 +152,6 @@ export default class MovableElement extends EventListenerBase<{
               this.height = this.width / this.aspectRatio + startExtraHeight;
             }
           }
-
-          // this.fixDimensions();
 
           if(resizingSide.includes('w')) {
             this.left = Math.min(startLeft + startWidth - this.minWidth, startLeft + xDiff);
@@ -217,7 +214,7 @@ export default class MovableElement extends EventListenerBase<{
 
         if(this.resetTransition) {
           this.element.classList.add('no-transition');
-          void this.element.offsetLeft; // reflow
+          void this.element.offsetLeft;
         }
       },
       onReset: () => {
@@ -226,6 +223,7 @@ export default class MovableElement extends EventListenerBase<{
         }
 
         this.overlay.remove();
+        this.dispatchEvent('change', this.state);
       },
       setCursorTo: getOverlayRoot()
     });
@@ -273,9 +271,6 @@ export default class MovableElement extends EventListenerBase<{
     style.width = this.width + 'px';
     style.height = this.height + 'px';
 
-    // A corner pushed into the window's own corner has nothing left to round
-    // against, so it is squared off: `--movable-round-<corner>` is 0 there and 1
-    // elsewhere, for the element's styles to multiply their radius by.
     const atTop = this.top <= EDGE_TOLERANCE;
     const atLeft = this.left <= EDGE_TOLERANCE;
     const atBottom = this.top + this.height >= windowSize.height - EDGE_TOLERANCE;

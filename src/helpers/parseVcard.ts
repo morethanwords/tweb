@@ -1,14 +1,7 @@
 /*
- * The fields of a shared contact's vCard, for the lines under its name and the "Contact details"
- * popup — a port of tdesktop's Data::SharedContact::ParseVcard (data/data_media_types.cpp).
- *
- * Where tdesktop's parser loses data, this one does not: every value is kept, in the card's order
- * (tdesktop keeps one per kind, so a second phone of a kind is lost — iOS and Android show them
- * all), a value is cut at the first colon only
- * (tdesktop drops every line with a second colon — each URL, a time in a note), the property name
- * is matched case-insensitively and without the `item1.` group prefix Apple writes, `NICKNAME`
- * is not taken for `N`, and the structured values (name, organization, address) are joined
- * without their empty components.
+ * Port of tdesktop's Data::SharedContact::ParseVcard, except where it loses data: every value is kept (a second
+ * phone of a kind too), a value is cut at the first colon only (a URL has one), and the property name is matched
+ * case-insensitively without the `item1.` group prefix.
  */
 
 export const VCARD_ITEM_TYPES = [
@@ -35,7 +28,6 @@ export type VcardItem = {type: VcardItemType, value: string};
 // * account, not something the person wrote down — and it leads nowhere here
 const IOS_APP_PROFILE_URL = /^(?:https?:\/\/)?t\.me\/@id\d+\/?$/i;
 
-// * what a structured value's components are joined with
 const STRUCTURED_SEPARATORS: Partial<Record<VcardItemType, string>> = {
   organization: ' ',
   address: ', ',
@@ -88,7 +80,6 @@ export function sortVcardItems(items: VcardItem[]) {
 
 export default function parseVcard(data: string): VcardItem[] {
   const items: VcardItem[] = [];
-  // a line that goes on is folded onto the next one, which starts with a space or a tab
   const lines = (data || '').replace(/\r?\n[ \t]/g, '').split(/\r?\n/);
   for(let i = 0; i < lines.length; ++i) {
     let line = lines[i];

@@ -4,10 +4,6 @@
   display: flex;
   position: relative;
 
-  // Padding moved to each column individually so they can independently control
-  // their outer spacing — useful for the mobile slider where the active column
-  // should occupy the full viewport (no parent gutter peeking through during slide).
-
   #main-columns {
     width: 100%;
     position: relative;
@@ -37,11 +33,8 @@
     }
   }
 
-  // Gated on :not(.has-auth-pages) so the boot-time flip of
-  // body.is-left-column-shown (applied by appDialogsManager.start() before
-  // bootstrapIm removes has-auth-pages) doesn't animate the column in
-  // from its handheld off-screen state. After auth/boot the transition
-  // engages for genuine tab transitions.
+  // Gated on :not(.has-auth-pages): the boot-time flip of body.is-left-column-shown (appDialogsManager.start() before bootstrapIm
+  // removes has-auth-pages) must not animate the column in from its handheld off-screen state.
   body.animation-level-1:not(.has-auth-pages) & .main-column {
     transition: opacity var(--tabs-transition);
   }

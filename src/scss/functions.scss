@@ -1,4 +1,35 @@
+@use "sass:list";
 @use "variables" as *;
+
+// A linear two-stop fade leaves a visible seam at each end.
+$-ground-fade-curve: (
+  0: 1, 8.1: .987, 15.5: .951, 22.5: .896, 29: .825, 35.3: .741, 41.2: .648, 47.1: .55,
+  52.9: .45, 58.8: .352, 64.7: .259, 71: .175, 77.5: .104, 84.5: .049, 91.9: .013, 100: 0
+);
+
+@function ground-fade($rgb: '--surface-color-rgb') {
+  $stops: ();
+  @each $at, $alpha in $-ground-fade-curve {
+    $stops: list.append($stops, rgba(var(#{$rgb}), $alpha) $at * 1%, $separator: comma);
+  }
+
+  @return linear-gradient(180deg, $stops);
+}
+
+// Use the inverse of the header fade for media drawn above the header.
+@function ground-fade-mask($top, $size) {
+  $stops: ();
+  @each $at, $alpha in $-ground-fade-curve {
+    $stops: list.append($stops, rgba(0, 0, 0, 1 - $alpha) calc(#{$top} + #{$size} * #{$at * .01}), $separator: comma);
+  }
+
+  @return linear-gradient(180deg, $stops);
+}
+
+@function header-ground($solid, $fade, $color: '--surface-color') {
+  @return linear-gradient(var(#{$color}), var(#{$color})) top / 100% $solid no-repeat,
+    ground-fade('#{$color}-rgb') bottom / 100% $fade no-repeat;
+}
 
 @function hover-color($color, $alpha: $hover-alpha) {
   @return rgba($color, $alpha);

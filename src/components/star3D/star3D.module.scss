@@ -1,4 +1,3 @@
-// * a `size` box in the flow; the star turns in a box half as large again, centred on it and overflowing it
 .star {
   position: relative;
   flex: none;
@@ -19,8 +18,6 @@
   height: 150%;
 }
 
-// * the particle field behind the star: as wide as what clips it (its width is set from there), twice the star's
-// * size tall, centred on the star and faded out below it, so the text under the star stays clear
 .field {
   top: calc(50% - var(--star-size));
   left: 50%;
@@ -31,7 +28,6 @@
   mask-image: linear-gradient(#000 60%, transparent 82%);
 }
 
-// * drag to spin, tap to push: only at the full animation level
 .interactive {
   pointer-events: auto;
 }

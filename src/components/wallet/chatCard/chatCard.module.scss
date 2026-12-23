@@ -6,17 +6,12 @@
 
 @use "../../../scss/mixins" as *;
 
-// * the desktop client's gram transfer card: 272 px wide with a 4 px border of the service plate, a 16 px card in it
 $ticker: #0fddff;
-// * iOS's ink for the address, with a faint light edge under it: about 2.4:1 on the sweep, where the increased
-// * contrast setting whitens it
 $address: #0036b2;
 $address-edge: rgba(255, 255, 255, .06);
 $address-contrast: rgba(255, 255, 255, .92);
 $center: rgb(14, 127, 255);
 
-// * the address's colour is the glare passing over it; `$offset`: where the painted box starts in the card, from
-// * the inline start - the glare runs from there, right to left too
 @mixin address-sheen($color, $offset: 0px) {
   background: linear-gradient(
     calc(90deg * var(--reflect)),
@@ -28,17 +23,18 @@ $center: rgb(14, 127, 255);
   -webkit-background-clip: text;
 }
 
+$wrap-padding: .25rem;
+
 .wrap {
   width: 17rem;
   max-width: 100%;
-  padding: .25rem !important;
+  padding: $wrap-padding !important;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   transform-origin: 50% 50%;
 }
 
-// * nothing clips the card itself: its ribbon reaches out over its corner (the backdrop clips the sweep)
 .card {
   position: relative;
   isolation: isolate;
@@ -51,7 +47,6 @@ $center: rgb(14, 127, 255);
   cursor: pointer;
   user-select: none;
 
-  // * nothing to open until the wallet is released (lib/wallet/release)
   &.isPlain {
     cursor: default;
   }
@@ -59,10 +54,9 @@ $center: rgb(14, 127, 255);
   --card-shade: transparent;
   background-color: #0b7aff;
 
-  // * the desktop card's colours read about 2:1: the increased contrast setting shades the sweep a quarter darker
-  // * (white then reads at least 4.5:1 on its brightest blue), whitens the cyan words and darkens the ribbons
   :global(.high-contrast) & {
     --ticker-color: #fff;
+    // A 25% black shade gives white text at least 4.5:1 contrast on the brightest part of the sweep.
     --card-shade: rgba(0, 0, 0, .25);
   }
 
@@ -81,8 +75,6 @@ $center: rgb(14, 127, 255);
   pointer-events: none;
 }
 
-// * the sweep: a conic gradient on a layer that the cursor turns (--wallet-card-angle, a composited transition)
-// * and the card's own spin turns again (animated in the script); big enough to cover the card at any angle
 .sweepTurn,
 .sweep {
   position: absolute;
@@ -97,7 +89,6 @@ $center: rgb(14, 127, 255);
   aspect-ratio: 1;
   transform: translate(-50%, -50%) rotate(var(--wallet-card-angle, 0deg));
 
-  // * it turns after the cursor: movement
   @include animation-level-global(2) {
     transition: transform .34s ease-in-out;
   }
@@ -115,7 +106,6 @@ $center: rgb(14, 127, 255);
   );
 }
 
-// * the soft centre stays put; the increased contrast setting shades the whole card through it
 .soft {
   position: absolute;
   inset: 0;
@@ -140,7 +130,6 @@ $center: rgb(14, 127, 255);
     );
 }
 
-// * the glare that runs over the border from the inline start: a band of the ticker colour, masked to a 2 px ring
 .glare {
   position: absolute;
   inset: 0;
@@ -167,7 +156,6 @@ $center: rgb(14, 127, 255);
   flex: none;
 }
 
-// * the gem's canvas, wider than its place: room for it to sway and swell
 .gem {
   position: absolute;
   width: 78px;
@@ -175,13 +163,11 @@ $center: rgb(14, 127, 255);
   left: calc(50% - 39px);
   top: calc(50% - 39px - 8px);
 
-  // * it can be held and pulled (chatCard/gemHold): a finger on it moves the gem, not the chat
   &.isHoldable {
     cursor: grab;
     touch-action: none;
   }
 
-  // * held, the canvas grows past its place: it stays centred on it
   canvas {
     position: absolute;
     left: 50%;
@@ -190,8 +176,6 @@ $center: rgb(14, 127, 255);
   }
 }
 
-// * the flat gem, without WebGL2 or with the animations off: over the wallet's own colour for it, whose stylesheet
-// * comes later with the lazily loaded gem
 .gem .gemFlat {
   color: #fff;
 }
@@ -222,20 +206,16 @@ $center: rgb(14, 127, 255);
 }
 
 .ticker {
-  // * a space of the digits' size, as iOS sets the amount and its currency apart
   margin-inline-start: .3125rem;
   font-size: 1rem;
   color: var(--ticker-color);
 }
 
-// * right to left the ticker reads after the digits: on their left (the line itself reads left to right)
 :global(.is-rtl) .ticker {
   order: -1;
   margin-inline: 0 .3125rem;
 }
 
-// * a digit's drum while an incoming card is read: as tall as the line and aligned to its top, its glyphs sit on
-// * the same baseline as the text around it
 .drum {
   display: inline-block;
   height: 1.6875rem;
@@ -290,7 +270,6 @@ $center: rgb(14, 127, 255);
     @include address-sheen($address-contrast);
   }
 
-  // * while its glyphs lift each one paints the glare itself: a lifted glyph keeps its colour
   &.isLifting,
   :global(.high-contrast) &.isLifting {
     background: none;
@@ -305,7 +284,6 @@ $center: rgb(14, 127, 255);
   }
 }
 
-// * a glyph of the card while it lifts under the glare (chatCard/arrival)
 .glyph {
   display: inline-block;
   white-space: pre;
@@ -321,7 +299,6 @@ $center: rgb(14, 127, 255);
   z-index: 2;
 }
 
-// * the ribbon's colour by the transfer's outcome (iOS's sent and received)
 .isSent {
   --ribbon-color: #00cf00;
 }
@@ -348,8 +325,6 @@ $center: rgb(14, 127, 255);
   }
 }
 
-// * the corner ribbon, iOS's (TransferCardRibbonGeometry): a sash over the inline-end corner, reaching 2 px past
-// * the card's edges, turned over in RTL. Its colour fills it only at rest, the reveal paints it from the clock
 .ribbon {
   position: absolute;
   top: -2px;
@@ -370,11 +345,9 @@ $center: rgb(14, 127, 255);
   }
 }
 
-// * the word's centre in the ribbon, from its inline-start edge (iOS: the shape's centre, a point lower)
 $word-x: 33.057px;
 $word-y: 22.744px;
 
-// * iOS's 11 pt semibold, set smaller by the script when it is wider than 52 px
 .ribbonText {
   position: absolute;
   inset-inline-start: $word-x;
@@ -388,7 +361,6 @@ $word-y: 22.744px;
   transform: translate(calc(-50% * var(--reflect)), -50%) rotate(calc(45deg * var(--reflect)));
 }
 
-// * the word itself: the reveal moves it up into its place
 .ribbonWord {
   display: block;
 }
@@ -400,7 +372,6 @@ $word-y: 22.744px;
   width: 90px;
   height: 90px;
   border-radius: 50%;
-  // * where the reveal's colour ends (the script animates it from the ticker's)
   background-color: var(--ribbon-color, #{$ticker});
   transform: scale(.15);
 }
@@ -436,7 +407,6 @@ $word-y: 22.744px;
   transform: rotate(90deg);
 }
 
-// * a turn of the hour hand takes 2 s, the minute hand turns three times as fast
 .isTicking {
   .clockMinute {
     animation: wallet-card-clock-minute .6667s linear infinite;
@@ -462,6 +432,15 @@ $word-y: 22.744px;
   margin-top: .125rem;
   word-break: break-word;
   white-space: pre-wrap;
+
+  @include animation-level-below-global(2) {
+    overflow: hidden;
+  }
+
+  &.isCut {
+    overflow: clip;
+    overflow-clip-margin: $wrap-padding;
+  }
 }
 
 .cover {

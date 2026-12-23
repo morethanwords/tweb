@@ -2,13 +2,6 @@ import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBu
 import makeSponsoredHarness from '@/tests/helpers/sponsoredChatBubbles';
 import '@helpers/peerIdPolyfill';
 
-/**
- * An ad of a channel is reported as seen (`messages.viewSponsoredMessage`, by its `random_id`) once it comes into
- * view, as every official client does. What is watched is the ad's button under it, which has no id of its own: its
- * bubble does. And every ad that is put in its place is taken off the queue of the ones waiting for it - the list the
- * report looked the ad up in. No ad of a channel was ever reported.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -30,7 +23,6 @@ function makeHarness(sponsoredMessages: any) {
       viewSponsoredMessage
     }},
     batchProcessor: {},
-    // * as the real one makes it, without the worker
     generateLocalFirstMessage: async(service: boolean, fill: (message: any) => void, addOffset: number) => {
       const message = {_: 'message', id: -addOffset, mid: -addOffset, peerId: PEER_ID, date: 0, pFlags: {local: true}};
       fill(message);
@@ -44,7 +36,6 @@ function makeHarness(sponsoredMessages: any) {
     await harness.getSponsoredMessagePromise;
   };
 
-  // * the ad's bubble as it is rendered, with its button under it: that one is watched
   const show = (message: {mid: number}) => {
     const bubble = document.createElement('div');
     bubble.classList.add('bubble', 'is-sponsored');
@@ -53,7 +44,6 @@ function makeHarness(sponsoredMessages: any) {
     const button = document.createElement('div');
     button.classList.add('webpage-footer');
     bubble.append(button);
-    // * what `viewsObserverCallback` calls once it is in view
     harness.onViewed(button);
   };
 
@@ -76,12 +66,10 @@ test('the ads of a channel that shows them between its posts are reported, each 
   const {harness, load, show, renderNewMessage, viewSponsoredMessage} = makeHarness({_: 'messages.sponsoredMessages', posts_between: 3, messages: ads});
   await load();
 
-  // * the first one goes to the bottom at once, the others wait for their places
   expect(renderNewMessage).toHaveBeenCalledTimes(1);
   show(renderNewMessage.mock.calls[0][0]);
   expect(viewSponsoredMessage).toHaveBeenLastCalledWith(ads[0].random_id);
 
-  // * as `performHistoryResult` puts the next one between posts
   const next = harness.sponsoredMessagesAvailable.shift();
   show(next);
   expect(viewSponsoredMessage).toHaveBeenLastCalledWith(ads[1].random_id);
@@ -94,7 +82,6 @@ test('an ad seen again is not reported again', async() => {
 
   const message = renderNewMessage.mock.calls[0][0];
   show(message);
-  // * its bubble rendered anew, as after the list was sliced and scrolled back to
   show(message);
   expect(viewSponsoredMessage).toHaveBeenCalledTimes(1);
 });

@@ -1,19 +1,14 @@
-/*
- * Network-free fixtures for the popup sandbox.
- *
- * Everything here is a plain MTProto-shaped object — no manager, no worker, no request. The peers
- * land in `apiManagerProxy`'s mirrors (see `environment.ts`), so the synchronous lookups the UI
- * does (`apiManagerProxy.getUser` / `getChat` / `getMessageByPeer`) resolve without a round trip.
- */
-
 import type {
   WalletTransaction,
   AiComposeToneExample,
+  BotInlineResult,
   Chat,
   Dialog,
   Document,
   HelpPremiumPromo,
+  InlineQueryPeerType,
   Message,
+  MessagesPreparedInlineMessage,
   PaymentRequestedInfo,
   PaymentsPaymentForm,
   PaymentsValidatedRequestedInfo,
@@ -60,8 +55,7 @@ export const GROUP_PEER_ID = GROUP_CHAT_ID.toPeerId(true);
 export const CHANNEL_PEER_ID = CHANNEL_ID.toPeerId(true);
 export const MEGAGROUP_PEER_ID = MEGAGROUP_ID.toPeerId(true);
 
-/** Fixed so the sandbox renders the same dates on every run (screenshot diffing, snapshots). */
-export const NOW = 1717200000; // 2024-06-01 00:00:00 UTC
+export const NOW = 1717200000;
 
 const makeUser = (user: Omit<User.user, '_' | 'pFlags'> & Partial<Pick<User.user, 'pFlags'>>): User.user => ({
   _: 'user',
@@ -117,7 +111,6 @@ export const deletedUser = makeUser({
   pFlags: {deleted: true}
 });
 
-/** More people for the video chat stories, whose grids only show their layouts with a crowd. */
 export const videoChatUsers = [
   ['Carol', 'Clark'],
   ['Dave', 'Davis'],
@@ -184,7 +177,6 @@ export const peers = {
   ...Object.fromEntries(videoChatUsers.map((user) => [user.id.toPeerId(false), user]))
 } as {[peerId: PeerId]: User.user | Chat};
 
-/** A legacy (private-chat) mid; the mirror keeps these in the global history storage. */
 export const PRIVATE_MID = 1001;
 /** A channel mid has to live above the offset — that is what routes it to the peer's own storage. */
 export const CHANNEL_MID = MESSAGE_ID_OFFSET + 1;
@@ -274,10 +266,20 @@ export const webPage: WebPage.webPage = {
   description: 'Fast. Secure. Powerful.'
 };
 
-/**
- * A static-sticker document. Nothing can download it here, so it renders as its placeholder — which
- * is all a popup layout needs, and keeps the fixture free of any binary payload.
- */
+export function makePreparedInlineMessage(
+  result: Partial<BotInlineResult.botInlineResult> & Pick<BotInlineResult.botInlineResult, 'send_message'>,
+  peerTypes: InlineQueryPeerType[] = [{_: 'inlineQueryPeerTypePM'}]
+): MessagesPreparedInlineMessage.messagesPreparedInlineMessage {
+  return {
+    _: 'messages.preparedInlineMessage',
+    query_id: '1',
+    result: {_: 'botInlineResult', id: '1', type: 'article', ...result},
+    peer_types: peerTypes,
+    cache_time: 300,
+    users: []
+  };
+}
+
 export const stickerDocument: Document.document = {
   _: 'document',
   pFlags: {},
@@ -300,10 +302,7 @@ export const stickerDocument: Document.document = {
   ]
 };
 
-/**
- * An animated (TGS) sticker. Gift models are always animated, and the upgrade popup casts the
- * wrapped result to a `LottiePlayer` — a static document there resolves to an `<img>` and crashes it.
- */
+/** Gift models are always animated, and the upgrade popup casts the wrapped result to a `LottiePlayer`: a static document resolves to an `<img>` and crashes it */
 export const animatedStickerDocument: Document.document = {
   ...stickerDocument,
   id: '9302',
@@ -373,7 +372,6 @@ export const uniqueStarGift: StarGift.starGiftUnique = {
   ]
 };
 
-/** The manager's `wrapGift` shape, spelled out — there is no manager here to run it. */
 export const myStarGift = {
   type: 'stargift' as const,
   raw: starGift,
@@ -410,7 +408,6 @@ export const myUniqueStarGift = {
   saved: {...myStarGift.saved, gift: uniqueStarGift, msg_id: PRIVATE_MID + 2, transfer_stars: 25}
 } satisfies MyStarGift;
 
-/** Peers with a dialog, newest first — what a peer picker or a forward popup lists. */
 export const dialogPeerIds: PeerId[] = [
   SELF_PEER_ID,
   CONTACT_PEER_ID,
@@ -518,10 +515,6 @@ export const starsPaymentForm: PaymentsPaymentForm.paymentsPaymentFormStars = {
   users: [botUser]
 };
 
-/**
-  * What the account saved from an earlier order. The checkout fills its rows from this, and the
-  * invoice asks for exactly what it carries — a set the server would accept.
-  */
 export const savedPaymentInfo: PaymentRequestedInfo = {
   _: 'paymentRequestedInfo',
   name: 'Sandbox Buyer',
@@ -571,11 +564,6 @@ export const starGiftValueInfo: PaymentsUniqueStarGiftValueInfo.paymentsUniqueSt
   listed_count: 12
 };
 
-/**
- * Minimal stand-in for `Chat` (the chat controller, not the MTProto peer). The popups that take one
- * only read `peerId` at render time and reach into `input` from their send handlers, so a stub is
- * enough to see the popup — pressing Send inside it is a no-op.
- */
 export const chatStub = {
   peerId: CONTACT_PEER_ID,
   threadId: undefined as number,
@@ -589,7 +577,7 @@ export const chatStub = {
     editMessage: undefined as any,
     messageInputField: undefined as any,
     sendSilent: false,
-    scheduleSending: undefined as any,
+    scheduleSending: () => Promise.resolve(),
     isEphemeralComposerMode: () => false,
     getEphemeralCommandResolution: () => ({state: 'none'}) as any,
     getCurrentInputAsDraft: () => undefined as any,
@@ -606,7 +594,10 @@ export const chatStub = {
     setDraft: () => {},
     clearHelper: () => {},
     onMessageSent: () => {},
-    paidMessageInterceptor: {prepareStarsForPayment: () => Promise.resolve({})}
+    stopDictationForHandOff: () => {},
+    holdDictationForHandOff: () => () => {},
+    initMessagesForward: () => {},
+    paidMessageInterceptor: {prepareStarsForPayment: () => Promise.resolve({}), takeBackPayment: () => {}}
   }
 } as any;
 
@@ -685,7 +676,6 @@ export const starsGiveawayOptions: StarsGiveawayOption[] = [500, 1000].map((star
 
 export const EMBEDDED_PAGE_URL = 'data:text/html,' + encodeURIComponent('<!doctype html><html lang="en"><head><title>Sandbox embedded page</title></head><body><main><h1>Sandbox embedded page</h1><p>Local fixture. No Telegram traffic.</p></main></body></html>');
 
-// MARK: Wallet
 
 const WALLET_ADDRESS = 'UQA8RRt6mUoTcShtSDlxDvF1SX6Femu9dMCB-ZTK3uQ-aU_k';
 // * well-formed (the checksum holds): the engine reads the addresses it is handed, a malformed one fails the flow
@@ -723,7 +713,6 @@ export function walletSandboxTransactions(userId: UserId): WalletTransaction[] {
     make(3, '-235230000000', {_: 'walletTransactionPeerAddress', pFlags: {}, address: walletSandboxOtherAddress} as any),
     make(4, '120000000000', {_: 'walletTransactionPeerUser', user_id: userId, address: walletSandboxOtherAddress}, {pFlags: {comment_encrypted: true}, comment: 'AAAA'}),
     make(5, '-500000000000', {_: 'walletTransactionPeerAddress', pFlags: {}, address: walletSandboxOtherAddress, domain: 'foundation.ton'} as any, {pFlags: {failed: true}}),
-    // * a collectible that went to a user: the row says one item and shows it under itself
     make(6, '-50000000', {_: 'walletTransactionPeerUser', user_id: userId, address: walletSandboxOtherAddress}, {nft: walletSandboxNfts[0]})
   ];
 }
@@ -734,9 +723,7 @@ export function walletSandboxManagers(options: {
   empty?: boolean,
   nfts?: boolean,
   flags?: {backup_enabled?: true, can_export_phrase?: true, can_enable_backup?: true},
-  /** what the old wallet on this device holds (`walletSandboxParkedRecord`); without it the chain does not answer */
   parkedNanos?: string,
-  /** false: Telegram pays no fee today, every transfer shows its own */
   gasless?: boolean
 } = {}) {
   return (ctx: PopupStoryContext) => {
@@ -752,6 +739,7 @@ export function walletSandboxManagers(options: {
       appWalletManager: {
         getStatus: () => status,
         getCachedStatus: () => status,
+        getRememberedStatus: () => status,
         getTransactions: () => ({_: 'wallet.transactions', pFlags: {}, balance: status.state?.balance, transactions: list, chats: [] as any[], users: [] as any[]}),
         getTransactionsByIds: (ids: string[]) => ({_: 'wallet.transactions', pFlags: {}, transactions: list.filter((item) => ids.includes(item.id)), chats: [] as any[], users: [] as any[]}),
         getTransactionsByMsgHash: () => ({_: 'wallet.transactions', pFlags: {}, transactions: [] as WalletTransaction[], chats: [] as any[], users: [] as any[]}),
@@ -764,14 +752,10 @@ export function walletSandboxManagers(options: {
         getAddressFunds: () => options.parkedNanos !== undefined ?
           {nanos: options.parkedNanos, neverUsed: false} :
           Promise.reject({type: 'WALLET_TONCENTER_ERROR', message: 'sandbox'}),
-        // * Telegram's provider is there, but no session opens in the sandbox: a moment of the button's spinner, then
-        // * the failure alert
         isOnrampAvailable: () => true,
         createOnrampSession: () => new Promise((resolve, reject) => setTimeout(() => reject({type: 'SANDBOX'}), 1500)),
         getNfts: () => ({_: 'wallet.nftItems', items: options.nfts ? walletSandboxNfts : []}),
         getExistingWaltBalance: () => ({_: 'wallet.existingBalance', pFlags: {}, url: ''}),
-        // * nothing kept of an earlier window (stories/wallet.ts `wallet/history/*` keep something), and what this one
-        // * changes of its "Sending" rows goes nowhere
         getHistoryCache: (): void => undefined,
         getPendingTransfers: (): any[] => [],
         addPendingTransfer: (): void => undefined,
@@ -779,7 +763,6 @@ export function walletSandboxManagers(options: {
         removePendingTransfer: (): void => undefined,
         applyStreamBalance: (): void => undefined
       },
-      // * the collectible screen checks a gift's address before it offers to sell it
       appGiftsManager: {
         getGiftBySlug: walletSandboxGiftBySlug
       },
@@ -787,7 +770,6 @@ export function walletSandboxManagers(options: {
         getTopPeers: () => [{id: ctx.peer('private'), rating: 1}],
         isRegularUser: () => true
       },
-      // * the recipient picker lists people only: users that are not bots
       appPeersManager: {
         isRegularUser: (peerId: PeerId) => peerId.isUser() && peerId !== ctx.peer('bot')
       }
@@ -795,13 +777,11 @@ export function walletSandboxManagers(options: {
   };
 }
 
-/** whose vault the key popups open: nobody's on this device */
 export const walletSandboxUserId = 0 as UserId;
 
-/** the key of a wallet used before on this device: the stories lay it over the session's vault, never into it */
+/** the stories lay the key of a wallet used before on this device over the session's vault, never into it */
 export const walletSandboxParkedRecord: WalletCustodyRecord = {
   recordId: 'sandbox-parked',
-  // * a well-formed address: the engine reads it to tell it from the served one and to ask what it holds
   address: 'UQAHPHGm2xBFeq_kGU6DuO0iV4zB9itglcr_NGme0wg9ciqH',
   anchorKey: '11'.repeat(32),
   signingKey: '11'.repeat(32),
@@ -810,16 +790,13 @@ export const walletSandboxParkedRecord: WalletCustodyRecord = {
   date: WALLET_NOW * 1000 - 30 * 86400e3
 };
 
-/** a made-up phrase: the quiz asks three of these back */
 export const walletSandboxWords = 'abandon ability able about above absent absorb abstract absurd abuse access accident'.split(' ');
 
-/** the made-up phrase after a key update: the anchor half stays, the signing half is new */
 export const walletSandboxRotatedWords = [
   ...walletSandboxWords,
   ...'actor actress actual adapt add addict address adjust admit adult advance advice'.split(' ')
 ];
 
-/** what a key update costs on the sandbox's chain, nanograms */
 export const walletSandboxRotationFee = '4200000';
 
 const WALLET_NFT_ADDRESSES = [
@@ -833,23 +810,16 @@ const WALLET_NFT_ADDRESSES = [
 const FRAGMENT_USERNAMES = 'EQCA14o1-VWhS2efqoh_9M1b_A9DtKTuoqfmkn83AbJzwnPi';
 const FRAGMENT_NUMBERS = 'EQAOQdwdw8kGftJCSFgOErM1mBjYPe4DBPq8-AhF6vr9si5N';
 
-/** a link the client only reads: the kind of a collectible comes from its Fragment URLs */
 const walletNftUrl = (url: string): WebDocument => ({_: 'webDocument', url, access_hash: 0, size: 0, attributes: []});
 const walletNftTrait = (trait_type: string, value: string) => ({_: 'wallet.nftAttribute' as const, trait_type, value});
-/** the metadata the server passes on as JSON */
 const walletNftExtra = (value: object) => ({_: 'dataJSON' as const, data: JSON.stringify(value)});
 
-/**
- * Made-up collectibles, one of each kind: a gift, a username, an anonymous number and an NFT that is not
- * Telegram's. No pictures: the sandbox fetches no web files.
- */
 export const walletSandboxNfts: WalletNftItem[] = [
   {
     collection_address: walletSandboxOtherAddress,
     name: 'Plush Pepe #12',
     content_url: walletNftUrl('https://nft.fragment.com/gift/plushpepe-12.json'),
     attributes: [walletNftTrait('Model', 'Frog'), walletNftTrait('Backdrop', 'Emerald'), walletNftTrait('Symbol', 'Star')],
-    // * the collection line under the name: a link, its page is on Fragment
     extra: walletNftExtra({collection_name: 'Plush Pepes', collection_url: 'https://fragment.com/gifts/plushpepe'})
   },
   {
@@ -867,7 +837,6 @@ export const walletSandboxNfts: WalletNftItem[] = [
     name: 'Sandbox Punk #93',
     description: 'A collectible from the sandbox.',
     attributes: [walletNftTrait('Hat', 'Beanie'), walletNftTrait('Eyes', 'Laser')],
-    // * a collection whose page is not on Fragment: named, not linked
     extra: walletNftExtra({collection: {name: 'Sandbox Punks', external_link: 'https://punks.example.com'}})
   }
 ].map((fields: Partial<WalletNftItem>, index) => ({
@@ -878,10 +847,7 @@ export const walletSandboxNfts: WalletNftItem[] = [
   ...fields
 }));
 
-/**
- * The gift `payments.getUniqueStarGift` names for a collectible's slug: by default the collectible itself, at its
- * own address; `address` puts it elsewhere, as a forged collectible's metadata would.
- */
+/** The gift `payments.getUniqueStarGift` names for a collectible's slug: the collectible itself at its own address by default; `address` puts it elsewhere, as a forged collectible's metadata would */
 export function walletSandboxGiftBySlug(slug: string, address?: string): MyStarGift {
   const item = walletSandboxNfts.find((item) => item.content_url?.url.endsWith('/gift/' + slug + '.json'));
   return {
@@ -894,10 +860,6 @@ export function walletSandboxGiftBySlug(slug: string, address?: string): MyStarG
 /** the wallet's own address in the sandbox: a dApp's preview tells what leaves it from what comes back */
 export const walletSandboxAddress = WALLET_ADDRESS;
 
-/**
- * Apps connected over TON Connect: made-up manifests without icons (the sandbox fetches no web files), one of them
- * being disconnected by the server
- */
 export const walletSandboxTonConnectSessions = [
   {name: 'Fragment', url: 'https://fragment.com', closing: false},
   {name: 'TON Stakers', url: 'https://app.tonstakers.com', closing: false},
@@ -913,7 +875,6 @@ export const walletSandboxTonConnectSessions = [
   date: WALLET_NOW - index * 86400
 }));
 
-// * colour-only wallpapers: nothing to download, so the sandbox draws them as they are
 const gradientWallPaper = (id: number, colors: number[]): WallPaper.wallPaperNoFile => ({
   _: 'wallPaperNoFile',
   id,

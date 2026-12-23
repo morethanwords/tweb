@@ -2,6 +2,7 @@ import Button from '@components/buttonTsx';
 import RangeSettingSelector from '@components/rangeSettingSelector';
 import Section from '@components/section';
 import Space from '@components/space';
+import {toastNew} from '@components/toast';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import DEBUG from '@config/debug';
 import lastItem from '@helpers/array/lastItem';
@@ -11,6 +12,7 @@ import namedPromises from '@helpers/namedPromises';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {clearTinyAsrModels} from '@lib/dictation/tinyasr/modelStore';
 import {cachedFilesStorageName, cachedVideoChunksStorageNames, HTTPHeaderNames, oneDayInSeconds, oneMonthInSeconds, oneWeekInSeconds, oneYearInSeconds, watchedCachedStorageNames} from '@lib/constants';
 import CacheStorageController from '@lib/files/cacheStorage';
 import type {FormatterArgument, FormatterArguments, LangPackKey} from '@lib/langPack';
@@ -322,11 +324,14 @@ export const StorageQuota = (props: Props) => {
     cachedFilesSizesActions.mutate(getZeroedCollectedCachedFilesSizes());
     cachedVideoStreamChunksSizeActions.mutate(0);
 
-    await Promise.all([
+    const [, widgetsCleared, transcriptionsCleared] = await Promise.all([
       apiManagerProxy.clearCacheStoragesByNames(watchedCachedStorageNames),
-      // what widgets keep for their messages goes with the cache (docs/sdk-v1.md §5.4)
-      managers.appWidgetsManager.clearWidgetStorage()
+      managers.appWidgetsManager.clearWidgetStorage(),
+      managers.appMessagesManager.clearLocalTranscriptions(),
+      clearTinyAsrModels().catch(() => {})
     ]);
+
+    if(widgetsCleared === false || transcriptionsCleared === false) toastNew({langPackKey: 'Error.AnError'});
 
     const {newCachedFilesSizes, newCachedVideoStreamChunksSize} = await namedPromises({
       newCachedFilesSizes: collectCachedFilesSizes(),

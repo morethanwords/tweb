@@ -8,15 +8,9 @@ export type SpoilerRendererConnection = {
 };
 
 /**
- * The spoiler-rendering worker. It presents into OffscreenCanvases transferred from
- * the tab, which is incompatible with a SharedWorker (see
- * IS_SHARED_WORKER_OFFSCREEN_CANVAS_SUPPORTED — a cross-process present kills the
- * renderer), so it runs as a per-tab dedicated Worker. The SharedWorker branch is
- * kept behind that flag in case the platform ever supports the combination.
- *
- * Consumers (bluff spoilers, media spoilers) hold a refcounted handle that owns
- * their message listener; the underlying connection and the per-tab 'bye' are
- * managed here only.
+ * A per-tab dedicated Worker: it presents into transferred OffscreenCanvases, which a SharedWorker cannot (see
+ * IS_SHARED_WORKER_OFFSCREEN_CANVAS_SUPPORTED — a cross-process present kills the renderer). Consumers hold a
+ * refcounted handle; the connection and the per-tab 'bye' are managed here only.
  */
 
 const log = logger('spoiler-renderer');
@@ -50,7 +44,6 @@ function connect(): Underlying {
       (port as MessagePort).close();
     };
 
-    // tell the worker to drop this tab's state when the tab goes away
     if(!pagehideListenerAdded) {
       pagehideListenerAdded = true;
       window.addEventListener('pagehide', () => {

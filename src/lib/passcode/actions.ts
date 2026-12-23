@@ -1,34 +1,36 @@
 import bytesCmpConstTime from '@helpers/bytes/bytesCmpConstTime';
-import {joinDeepPath} from '@helpers/object/setDeepProperty';
-import {useAppSettings} from '@stores/appSettings';
+import noop from '@helpers/noop';
 
 import AccountController from '@lib/accounts/accountController';
-import commonStateStorage from '@lib/commonStateStorage';
+import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import commonStateStorage, {type PasscodeStorageValue} from '@lib/commonStateStorage';
 import CacheStorageController from '@lib/files/cacheStorage';
 import {useLockScreenHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
-import EncryptionKeyStore, {exportEncryptionKey} from '@lib/passcode/keyStore';
+import EncryptionKeyStore, {exportEncryptionKey, type EncryptionKeyBytes} from '@lib/passcode/keyStore';
 import {createEncryptionArtifactsForPasscode, deriveEncryptionKey, hashPasscode} from '@lib/passcode/utils';
+import {isWalletReleased} from '@lib/wallet/release';
+import {whileTurningPasscodeOn} from '@lib/bootSnapshot/lock';
+import {rewrapWalletStorageKey, sealWalletStorage, unsealWalletStorageKey} from '@lib/wallet/vault';
 
 export type PasscodeActions = ReturnType<typeof usePasscodeActions>;
 
 export function usePasscodeActions() {
   const {rootScope, apiManagerProxy} = useLockScreenHotReloadGuard();
-  // * the service worker is told what the tab and the worker are, when there is one (`serviceMessagePort?.`): the app
-  // * runs without it (none in the browser, ?noServiceWorker=1), and every step below has to go through all the same
+  // the app runs without the service worker (none in the browser, ?noServiceWorker=1, registration failed): every step below has to go through all the same
 
 
   async function disableCacheStorages() {
     CacheStorageController.temporarilyToggle(false);
     await apiManagerProxy.invoke('toggleCacheStorage', false);
-    await apiManagerProxy.serviceMessagePort?.invoke('toggleCacheStorage', false);
+    await apiManagerProxy.tellServiceWorker('toggleCacheStorage', false);
   }
 
   async function enableCacheStorages() {
     CacheStorageController.temporarilyToggle(true);
     await apiManagerProxy.invoke('toggleCacheStorage', true);
-    await apiManagerProxy.serviceMessagePort?.invoke('toggleCacheStorage', true);
+    await apiManagerProxy.tellServiceWorker('toggleCacheStorage', true);
   }
 
   async function clearCacheStorages() {
@@ -37,50 +39,63 @@ export function usePasscodeActions() {
     CacheStorageController.resetOpenEncryptableCacheStorages();
     await Promise.all([
       apiManagerProxy.invoke('resetEncryptableCacheStorages', void 0),
-      apiManagerProxy.serviceMessagePort?.invoke('resetEncryptableCacheStorages', void 0)
+      apiManagerProxy.tellServiceWorker('resetEncryptableCacheStorages', void 0)
     ]);
   }
 
-  async function enablePasscode(passcode: string) {
+  function toggleInWorker(isUsingPasscode: boolean, encryptionKey?: EncryptionKeyBytes, toStore?: PasscodeStorageValue) {
+    return apiManagerProxy.changePasscodeInWorker(() => apiManagerProxy.invoke('toggleUsingPasscode', {
+      isUsingPasscode,
+      encryptionKey,
+      toStore,
+      accountNumber: getCurrentAccount()
+    })).catch(async(error: ApiError) => {
+      if(error?.type === 'CANCELED') await enableCacheStorages();
+      throw error;
+    });
+  }
+
+  async function createArtifacts(passcode: string) {
     const {verificationHash, verificationSalt, encryptionSalt, encryptionKey} =
       await createEncryptionArtifactsForPasscode(passcode);
+    const toStore: PasscodeStorageValue = {verificationHash, verificationSalt, encryptionSalt};
+    return {toStore, encryptionKey};
+  }
 
-    passcode = ''; // forget
+  function enablePasscode(passcode: string) {
+    // the chat lists kept in the clear for a quick start go before anything is asked of the worker, and none is written, in any tab, while the passcode goes on
+    return whileTurningPasscodeOn(() => turnPasscodeOn(passcode));
+  }
 
-    await commonStateStorage.set({
-      passcode: {
-        verificationHash,
-        verificationSalt,
-        encryptionSalt
-      }
-    });
-
-    const [, setAppSettings] = useAppSettings();
-    await setAppSettings('passcode', 'enabled', true);
+  async function turnPasscodeOn(passcode: string) {
+    const {toStore, encryptionKey} = await createArtifacts(passcode);
+    passcode = '';
 
     await disableCacheStorages();
     await clearCacheStorages();
 
-    await apiManagerProxy.invoke('toggleUsingPasscode', {
-      isUsingPasscode: true,
-      encryptionKey: await exportEncryptionKey(encryptionKey)
-    });
+    // what checks it is written by the worker with the change: written here before, it stayed when the change was refused (another worker's went first), in place of that one's
+    await toggleInWorker(true, await exportEncryptionKey(encryptionKey), toStore);
+    await commonStateStorage.set({passcode: toStore}, true);
 
     // The session storage should first get encrypted in the mtproto worker, then we can use start using the encrypted proxy here
     DeferredIsUsingPasscode.resolveDeferred(true);
     EncryptionKeyStore.save(encryptionKey);
 
-    // * the worker answers once the accounts are encrypted and written: the plain copy of their keys goes now, never
-    // * before - and not after a step below either, which may not finish (the tab closed, the service worker failed),
-    // * leaving it in localStorage, where nothing removes it with the passcode on until the next start
-    // * (`AccountController.removeLegacyCopyBehindPasscode`)
+    // the plain copy of the accounts' keys goes once the worker answers, never before, and not after a step below either, which may not finish and would leave it in localStorage (`AccountController.removeLegacyCopyBehindPasscode`)
     await AccountController.updateStorageForLegacy(null);
 
-    await apiManagerProxy.serviceMessagePort?.invoke('toggleUsingPasscode', {type: 'full', isUsingPasscode: true, encryptionKey});
+    if(isWalletReleased()) await sealWalletStorage(encryptionKey, isPasscodeOn).catch(noop);
+
+    await apiManagerProxy.tellServiceWorker('toggleUsingPasscode', {type: 'full', isUsingPasscode: true, encryptionKey});
 
     rootScope.dispatchEvent('toggle_using_passcode', true);
 
     await enableCacheStorages();
+  }
+
+  async function isPasscodeOn() {
+    return !!(await commonStateStorage.get('passcode', false));
   }
 
   async function isMyPasscode(passcode: string) {
@@ -88,63 +103,64 @@ export function usePasscodeActions() {
     if(!passcodeData?.verificationHash || !passcodeData?.verificationSalt) return false;
 
     const hashed = await hashPasscode(passcode, passcodeData.verificationSalt);
-    passcode = ''; // forget
+    passcode = '';
 
     return bytesCmpConstTime(hashed, passcodeData.verificationHash);
   }
 
   async function disablePasscode() {
-    const [, setAppSettings] = useAppSettings();
-    await setAppSettings('passcode', 'enabled', false);
-    rootScope.dispatchEvent('toggle_using_passcode', false);
+    // the key the wallet's records are sealed under goes into the clear first, and nothing goes on if it fails: the passcode's key, the only one that opens it, is about to go
+    if(isWalletReleased()) {
+      return unsealWalletStorageKey(await EncryptionKeyStore.get(), turnPasscodeOff);
+    }
 
+    return turnPasscodeOff();
+  }
+
+  async function turnPasscodeOff() {
     await disableCacheStorages();
     await clearCacheStorages();
 
-    await apiManagerProxy.invoke('toggleUsingPasscode', {isUsingPasscode: false});
-    await apiManagerProxy.serviceMessagePort?.invoke('toggleUsingPasscode', {type: 'full', isUsingPasscode: false});
+    await toggleInWorker(false);
+    await apiManagerProxy.tellServiceWorker('toggleUsingPasscode', {type: 'full', isUsingPasscode: false});
 
     EncryptionKeyStore.save(null);
     DeferredIsUsingPasscode.resolveDeferred(false);
+    rootScope.dispatchEvent('toggle_using_passcode', false);
 
     await enableCacheStorages();
 
-    commonStateStorage.delete('passcode');
+    await commonStateStorage.delete('passcode');
 
-    // * the reverse of the strip `enablePasscode` does
     await AccountController.updateStorageForLegacy(await AccountController.get(1));
   }
 
-  /**
-   * Note: Re-encrypts everything with a different hash even if the passcode is the same
-   */
+  /** Re-encrypts everything with a different hash even if the passcode is the same */
   async function changePasscode(passcode: string) {
-    const {verificationHash, verificationSalt, encryptionSalt, encryptionKey} =
-      await createEncryptionArtifactsForPasscode(passcode);
-    passcode = ''; // forget
+    const {toStore, encryptionKey} = await createArtifacts(passcode);
+    passcode = '';
 
-    const toStore = {
-      verificationHash,
-      verificationSalt,
-      encryptionSalt
-    }
+    const change = async() => {
+      await disableCacheStorages();
+      await clearCacheStorages();
 
-    await disableCacheStorages();
-    await clearCacheStorages();
+      const exportedKey = await exportEncryptionKey(encryptionKey);
+      await apiManagerProxy.changePasscodeInWorker(() => apiManagerProxy.invoke('changePasscode', {
+        toStore,
+        encryptionKey: exportedKey
+      }));
+      await apiManagerProxy.tellServiceWorker('saveEncryptionKey', encryptionKey);
 
-    await apiManagerProxy.invoke('changePasscode', {
-      toStore,
-      encryptionKey: await exportEncryptionKey(encryptionKey)
-    });
-    await apiManagerProxy.serviceMessagePort?.invoke('saveEncryptionKey', encryptionKey);
+      EncryptionKeyStore.save(encryptionKey);
 
-    EncryptionKeyStore.save(encryptionKey);
+      await enableCacheStorages();
+      await commonStateStorage.set({
+        passcode: toStore
+      }, true);
+    };
 
-    await enableCacheStorages();
-    // Just to set local cache, not really needed)
-    await commonStateStorage.set({
-      passcode: toStore
-    }, true);
+    // the key the wallet's records are sealed under, under both passcodes until the change is through: whichever way it ends, one of them opens it
+    return isWalletReleased() ? rewrapWalletStorageKey(() => EncryptionKeyStore.get(), encryptionKey, change) : change();
   }
 
   /**
@@ -155,14 +171,17 @@ export function usePasscodeActions() {
     if(!passcodeData?.encryptionSalt) throw new Error('No encryption salt found in storage');
 
     const encryptionKey = await deriveEncryptionKey(passcode, passcodeData.encryptionSalt);
-    passcode = ''; // forget;
+    passcode = '';
 
     EncryptionKeyStore.save(encryptionKey);
     await apiManagerProxy.invoke('saveEncryptionKey', await exportEncryptionKey(encryptionKey));
     // Make sure we resolve the DeferredIsUsingPasscode as there is no storage available in SW to get the value
-    await apiManagerProxy.serviceMessagePort?.invoke('toggleUsingPasscode', {type: 'full', isUsingPasscode: true, encryptionKey});
+    await apiManagerProxy.tellServiceWorker('toggleUsingPasscode', {type: 'full', isUsingPasscode: true, encryptionKey});
 
     apiManagerProxy.invokeVoid('toggleLockOthers', false);
+
+    // Retry on unlock if a passcode change stopped before sealing the wallet data left in the clear.
+    if(isWalletReleased()) sealWalletStorage(encryptionKey, isPasscodeOn).catch(noop);
   }
 
   return {

@@ -3,7 +3,6 @@
 .autocomplete-helper {
   --border-radius: #{$border-radius-medium};
   position: absolute !important;
-	// bottom: calc(100% + .625rem);
 	bottom: calc(100% + .5rem);
 	overflow: hidden;
 	padding: 0 !important;

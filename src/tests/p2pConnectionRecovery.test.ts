@@ -1,6 +1,3 @@
-/*
- * When a 1-on-1 call restarts ICE, and when it gives up (p2P/connectionRecovery).
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import P2PConnectionRecovery, {
   P2P_CALLEE_RESTART_DELAY_MS,
@@ -119,7 +116,6 @@ describe('P2P transport recovery: restart triggers', () => {
     networkInformation.dispatchEvent(new Event('change'));
     recovery.setIceConnectionState('disconnected');
 
-    // rtt/downlink moved, still Wi-Fi: the 2 s disconnect timer decides.
     networkInformation.dispatchEvent(new Event('change'));
     expect(restart).not.toHaveBeenCalled();
 
@@ -145,7 +141,6 @@ describe('P2P transport recovery: throttling', () => {
     recovery.setIceConnectionState('failed');
     expect(restart).toHaveBeenCalledTimes(1);
 
-    // The restart did not help: checking → failed again, and the network flaps.
     recovery.setIceConnectionState('checking');
     vi.advanceTimersByTime(1000);
     recovery.setIceConnectionState('failed');
@@ -164,7 +159,6 @@ describe('P2P transport recovery: throttling', () => {
     recovery.setIceConnectionState('failed');
     expect(restart).toHaveBeenCalledTimes(1);
 
-    // No network: the restart changes nothing, ICE still reads failed.
     vi.advanceTimersByTime(P2P_ICE_RESTART_MIN_INTERVAL_MS);
     expect(restart).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(P2P_ICE_RESTART_MIN_INTERVAL_MS);

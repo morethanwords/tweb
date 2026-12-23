@@ -1,5 +1,6 @@
 import {expect} from '@playwright/test';
 import {test} from './workerContext';
+import {openStarsReceipt} from './popupSandbox.helpers';
 
 test('subscription receipts show product, actual billing period and cancellation state', async({page}) => {
   const errors: string[] = [];
@@ -12,9 +13,7 @@ test('subscription receipts show product, actual billing period and cancellation
     ['expired', 'Expired'], ['bot-cancelled', 'Canceled by the bot'],
     ['business-cancelled', 'Canceled by the business'], ['missing-balance', 'Insufficient Stars']
   ]) {
-    await page.evaluate((id) => window.popupSandbox.open(`transaction/subscription-${id}`), id);
-    const popup = page.locator('.popup-stars-pay.active');
-    await expect(popup).toBeVisible();
+    const popup = await openStarsReceipt(page, `transaction/subscription-${id}`);
     await expect(popup.locator('[data-popup-title]')).toHaveText(`Subscription product ${id}`);
     await expect(popup.locator('.popup-stars-pay-avatar .popup-stars-pay-item')).toHaveCount(1);
     await expect(popup.locator('table')).toContainText(state);
@@ -64,9 +63,7 @@ test('already-paid bot and channel subscriptions restore through the existing ma
     (window as any).appImManager.setInnerPeer = (params: unknown) => (window as any).restoredSubscriptionPeer = params;
   });
   for(const kind of ['bot', 'channel']) {
-    await page.evaluate((kind) => window.popupSandbox.open(`transaction/subscription-restore-${kind}`), kind);
-    const popup = page.locator('.popup-stars-pay.active');
-    await expect(popup).toBeVisible();
+    const popup = await openStarsReceipt(page, `transaction/subscription-restore-${kind}`);
     await expect(popup.locator('.popup-stars-pay-tos2')).toContainText('already paid');
     await popup.getByRole('button', {name: kind === 'bot' ? 'RESUME SUBSCRIPTION' : 'SUBSCRIBE TO CHANNEL', exact: true}).click();
     await expect.poll(() => page.evaluate(() => {

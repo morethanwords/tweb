@@ -13,8 +13,8 @@ import {
 } from '@lib/widgetSandbox/bench';
 import panelStyles from '@components/popupSandbox/sandbox.module.scss';
 import styles from '@components/widgetSandbox/sandbox.module.scss';
+import toggleInSet from '@helpers/toggleInSet';
 
-/** A fieldset of checkboxes, one per option, ticked as `picked` has them; a change toggles one there. */
 function CheckboxGroup<T>(props: {
   legend: string,
   options: {id: T, label: string}[],
@@ -22,11 +22,7 @@ function CheckboxGroup<T>(props: {
   setPicked: (value: Set<T>) => void,
   disabled: boolean
 }) {
-  const toggle = (id: T) => {
-    const next = new Set(props.picked());
-    if(!next.delete(id)) next.add(id);
-    props.setPicked(next);
-  };
+  const toggle = (id: T) => props.setPicked(toggleInSet(props.picked(), id));
 
   return (
     <fieldset class={styles.BenchGroup} disabled={props.disabled}>
@@ -43,11 +39,6 @@ function CheckboxGroup<T>(props: {
   );
 }
 
-/**
- * The widget sandbox's Bench view: the engines this browser can run, measured against each other on the same widgets
- * (lib/widgetSandbox/bench.ts), as a table with the best of each row marked. The widgets run over the lower half of
- * the window while the bench goes on, every one in sight.
- */
 export default function BenchView() {
   const modes = listBenchModes();
   const [pickedModes, setPickedModes] = createSignal(new Set(modes.map(({id}) => id)));
@@ -76,8 +67,6 @@ export default function BenchView() {
     }
   };
 
-  // the app's way (its window, which may be the Document PiP one, and a fallback where the page has no clipboard:
-  // a plain-HTTP preview), "Copied" only once it has
   const copy = async() => {
     try {
       await copyTextToClipboard(benchToMarkdown(result()), undefined, {rethrow: true});

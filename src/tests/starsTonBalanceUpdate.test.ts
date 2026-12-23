@@ -1,31 +1,16 @@
 import {describe, expect, it, vi} from 'vitest';
 import AppPaymentsManager from '@appManagers/appPaymentsManager';
-import {PaymentsStarsStatus, StarsAmount, Update} from '@layer';
+import {PaymentsStarsStatus, Update} from '@layer';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 import '@helpers/peerIdPolyfill';
-
-/**
- * The TON balance comes from the server in nanotons, and the tab keeps it so: the wallet and Settings
- * compare and format nanotons, and the store's balance is a big integer of them. A balance the
- * server changes (`updateStarsBalance`) has to reach the tab in the same unit — 25.3 TON handed over
- * as 25.3 is not a whole number of nanotons, and 25 TON as 25 is 25 nanotons.
- */
 
 const fake = vi.hoisted(() => ({
   rootScope: undefined as any
 }));
 
 vi.mock('@lib/rootScope', async() => {
-  const {default: EventListenerBase} = await import('@helpers/eventListenerBase');
-  const status = (balance: StarsAmount) => Promise.resolve({balance});
-  fake.rootScope = Object.assign(new EventListenerBase(), {
-    managers: {
-      appPaymentsManager: {
-        getStarsStatus: () => status({_: 'starsAmount', amount: '100', nanos: 0}),
-        getStarsStatusTon: () => status({_: 'starsTonAmount', amount: '1000000000'})
-      }
-    }
-  });
+  const {default: makeStarsRootScope} = await import('@/tests/helpers/starsRootScope');
+  fake.rootScope = makeStarsRootScope({stars: '100', ton: '1000000000'});
   return {default: fake.rootScope};
 });
 
@@ -52,7 +37,6 @@ function harness() {
   return {manager, events: () => dispatchedEvents(dispatchEvent, 'stars_balance')};
 }
 
-/** The TON balance known, then changed by the server to 25.3 TON */
 async function changedTonBalance() {
   const h = harness();
   await h.manager.getStarsStatusTon();

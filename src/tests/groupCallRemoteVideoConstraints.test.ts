@@ -1,11 +1,3 @@
-/*
- * ReceiverVideoConstraints for legacy (SFU) group calls. The server decides how
- * many video participants it announces, so the request is bounded, and tiered
- * the way Telegram iOS asks (VideoChatParticipantsComponent): the pinned video
- * at 720 with every other tile a 180 thumbnail, and 360 for everyone when
- * nothing is pinned. Only the full-quality endpoint is "on stage", like tgcalls.
- * A pin used to wait for the next 5 s resend before the SFU upgraded it.
- */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import GroupCallConnectionInstance from '@lib/calls/groupCallConnectionInstance';
@@ -55,7 +47,6 @@ describe('GroupCallConnectionInstance remote video constraints', () => {
     expect(obj.onStageEndpoints).toEqual(['video7']);
     expect(obj.constraints.video7).toEqual({minHeight: 180, maxHeight: 720});
     expect(obj.constraints.video1).toEqual({minHeight: 180, maxHeight: 180});
-    // Bounded: 16 endpoints, the pinned one first.
     expect(Object.keys(obj.constraints)).toHaveLength(16);
     expect(obj.constraints.video20).toBeUndefined();
     expect(obj.constraints.audio).toBeUndefined();
@@ -96,7 +87,6 @@ describe('GroupCallConnectionInstance remote video constraints', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(lastSent().constraints.video4).toEqual({minHeight: 180, maxHeight: 720});
 
-    // The periodic resend stays as a safety net.
     vi.advanceTimersByTime(5000);
     expect(send).toHaveBeenCalledTimes(2);
     instance.closeConnection();

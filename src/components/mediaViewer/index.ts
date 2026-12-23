@@ -1,4 +1,5 @@
 import type {MyDocument} from '@appManagers/appDocsManager';
+import {SPOILER_VISIBLE} from '@helpers/dom/linkPress';
 import MEDIA_MIME_TYPES_SUPPORTED from '@environment/mediaMimeTypesSupport';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
@@ -22,7 +23,7 @@ import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import showDeleteMessagesPopup from '@components/popups/deleteMessages';
 import Scrollable from '@components/scrollable';
 import AppSharedMediaTab from '@components/sidebarRight/tabs/sharedMediaTab';
-import {ChatType} from '@components/chat/chatType';
+import {ChatType, getMessageChatType} from '@components/chat/chatType';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import TranslatableMessage from '@components/translatableMessage';
 import {MAX_FILE_SAVE_SIZE} from '@appManagers/constants';
@@ -33,7 +34,8 @@ import Button from '@components/button';
 import onQuoteClick from '@helpers/dom/onQuoteClick';
 import {canCopyMediaToClipboard, canCopyVideoFrameToClipboard} from '@helpers/copyMediaToClipboard';
 import toHHMMSS from '@helpers/string/toHHMMSS';
-import {getPeerProfilePhotoActions, reportProfilePhoto, setMainProfilePhoto} from '@components/mediaViewer/profilePhotoActions';
+import {getPeerProfilePhotoActions, isPeerCurrentPhoto, reportProfilePhoto, setMainProfilePhoto} from '@components/mediaViewer/profilePhotoActions';
+import {isChatPhotoMessage} from '@appManagers/utils/messages/filterMessagesByInputFilter';
 import {setButtonLoader} from '@components/putPreloader';
 import copyMessageMediaWithFeedback from '@components/copyMessageMediaWithFeedback';
 import {canEditMessageMediaWithEditor, getEditMediaLangKey} from '@components/chat/editMessageMedia';
@@ -44,6 +46,7 @@ import {batch, createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import Modes from '@config/modes';
+import runJump from '@components/mediaViewer/jumpMessage';
 
 const isItemIndex = (index: number) => typeof(index) === 'number' && index >= 0;
 
@@ -59,7 +62,7 @@ export const onMediaCaptionClick = (caption: HTMLElement, e: MouseEvent) => {
   const a = findUpTag(e.target, 'A');
   const spoiler = findUpClassName(e.target, 'spoiler');
   const quoteDiv = findUpClassName(e.target, 'quote-like-collapsable');
-  const isSpoilerVisible = caption.classList.contains('is-spoiler-visible');
+  const isSpoilerVisible = caption.classList.contains(SPOILER_VISIBLE);
   if(quoteDiv && (!spoiler || isSpoilerVisible)) {
     if(onQuoteClick(e, quoteDiv)) {
       return;
@@ -70,7 +73,7 @@ export const onMediaCaptionClick = (caption: HTMLElement, e: MouseEvent) => {
     return;
   }
 
-  if(a instanceof HTMLAnchorElement && (!spoiler || isSpoilerVisible)) { // close viewer if it's t.me/ redirect
+  if(a instanceof HTMLAnchorElement && (!spoiler || isSpoilerVisible)) {
     const onclick = a.getAttribute('onclick');
     if(!onclick || onclick.includes('showMaskedAlert')) {
       return;
@@ -93,17 +96,17 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   protected btnMenuShareAtTime: ButtonMenuItemOptionsVerifiable;
   protected btnMenuSetMainPhoto: ButtonMenuItemOptionsVerifiable;
   protected btnMenuReportPhoto: ButtonMenuItemOptionsVerifiable;
+  public fromNews: boolean;
   private deleteAsChatPhoto = false;
   private btnMenuEditText = new I18n.IntlElement({key: 'EditThisPhoto'});
   private btnMenuCopyText = new I18n.IntlElement({key: 'MediaViewer.Context.Copy'});
   private btnMenuShareAtTimeText = new I18n.IntlElement();
   private canShareAtTime = false;
-  // * the second the menu offered, so that what is shared is what it said
   private shareAtTime = 0;
   private videoAvatarCleanup?: () => void;
   private albumThumbItems = createSignal<AlbumThumbItem[]>([]);
   private albumThumbIndex = createSignal(0);
-  // * the same object for a thumb while its album stays on screen, so the strip moves it instead of redrawing
+  // the same object per thumb while its album stays, so the strip moves it instead of redrawing
   private albumThumbCache: Map<string, AlbumThumbItem> = new Map();
 
   get searchContext() {
@@ -113,6 +116,8 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   constructor(protected local?: boolean, sponsored?: boolean) {
     super(new SearchListLoader({
       processItem: (item) => {
+        if(this.local) return;
+
         const isForDocument = this.searchContext.inputFilter._ === 'inputMessagesFilterDocument';
         const {mid, peerId} = item;
         const media = getMediaFromMessageOrRich(item);
@@ -133,10 +138,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     this.listLoader.onEmptied = () => {
       this.close();
     };
-
-    /* const stub = document.createElement('div');
-    stub.classList.add(MEDIA_VIEWER_CLASSNAME + '-stub');
-    this.content.main.prepend(stub); */
 
     this.content.caption = document.createElement('div');
     this.content.caption.classList.add(MEDIA_VIEWER_CLASSNAME + '-caption', 'spoilers-container'/* , 'media-viewer-stub' */);
@@ -177,13 +178,11 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     }), albumThumbs);
     this.middlewareHelper.get().onDestroy(disposeAlbumThumbs);
 
-    // this.content.main.append(this.content.caption);
     this.wholeDiv.append(albumThumbs, this.content.caption);
 
     const onLoadedMore = this.listLoader.onLoadedMore;
     this.listLoader.onLoadedMore = () => {
       onLoadedMore();
-      // * an album at the edge of what was loaded gets the rest of its items
       const {message, index} = this.target || {};
       if(message) {
         this.setAlbumThumbs(message, index, this.listLoader.previous, this.listLoader.next, true);
@@ -237,8 +236,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
 
     this.setBtnMenuToggle(buttons, [this.btnMenuShareAtTime, this.btnMenuSetMainPhoto, this.btnMenuReportPhoto]);
 
-    // * constructing html end
-
     this.setListeners();
   }
 
@@ -261,39 +258,30 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     this.content.caption.addEventListener('click', onClick, {capture: true});
   }
 
-  /* public close(e?: MouseEvent) {
-    const good = !this.setMoverAnimationPromise;
-    const promise = super.close(e);
-
-    if(good) { // clear
-      this.currentMessageId = 0;
-      this.peerId = 0;
-    }
-
-    return promise;
-  } */
-
   protected getMessageByPeer(peerId: PeerId, mid: number) {
     return this.searchContext.isScheduled ? this.managers.appMessagesManager.getScheduledMessageByPeer(peerId, mid) : this.managers.appMessagesManager.getMessageByPeer(peerId, mid);
   }
 
-  onPrevClick = async(target: AppMediaViewerTargetType) => {
-    this.openMedia({
-      message: this.local ? target.message : await this.getMessageByPeer(target.peerId, target.mid),
-      index: target.index,
-      target: target.element,
-      fromRight: -1
-    });
-  };
+  protected lastJumpId = 0;
 
-  onNextClick = async(target: AppMediaViewerTargetType) => {
-    this.openMedia({
-      message: this.local ? target.message : await this.getMessageByPeer(target.peerId, target.mid),
-      index: target.index,
-      target: target.element,
-      fromRight: 1
+  protected jump(target: AppMediaViewerTargetType, fromRight: number) {
+    const jumpId = ++this.lastJumpId;
+    return runJump({
+      isLatest: () => jumpId === this.lastJumpId,
+      isClosing: () => this.closing,
+      getMessage: () => this.local ? target.message : this.getMessageByPeer(target.peerId, target.mid),
+      open: (message) => this.openMedia({
+        message,
+        index: target.index,
+        target: target.element,
+        fromRight
+      })
     });
-  };
+  }
+
+  onPrevClick = (target: AppMediaViewerTargetType) => this.jump(target, -1);
+
+  onNextClick = (target: AppMediaViewerTargetType) => this.jump(target, 1);
 
   onDeleteClick = async() => {
     const managers = bindManagersToSession(this.managers);
@@ -321,7 +309,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     showDeleteMessagesPopup(
       target.peerId,
       [target.mid],
-      ChatType.Chat,
+      this.getTargetChatType(target.message),
       () => {
         this.target = {element: this.content.media} as any;
         this.close();
@@ -336,12 +324,11 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       return;
     }
 
-    // the editor is a fullscreen overlay of its own — get out of the way first,
-    // which also puts the bubble back on screen for its open animation
+    // the editor is a fullscreen overlay: get out of its way first, which also puts the bubble back on screen for the open animation
     try {
       await this.close();
     } catch{
-      return; // another close is already animating
+      return;
     }
 
     chat.input.initMessageMediaEditing(mid);
@@ -350,7 +337,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   onForwardClick = () => {
     const target = this.target;
     if(target.mid) {
-      // appSidebarRight.forwardTab.open([target.mid]);
       hotReloadGuard.showForwardPopup({
         [target.peerId]: [target.mid]
       }, () => {
@@ -365,7 +351,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       const threadId = this.searchContext.threadId;
       message ||= await this.getMessageByPeer(peerId, mid);
       this.close(e)
-      // .then(() => mediaSizes.isMobile ? appSidebarRight.sharedMediaTab.closeBtn.click() : Promise.resolve())
       .then(async() => {
         if(mediaSizes.isMobile) {
           const tab = hotReloadGuard.appSidebarRight.getTab(AppSharedMediaTab);
@@ -374,10 +359,13 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
           }
         }
 
+        const type = this.getTargetChatType(message);
         hotReloadGuard.appImManager.setInnerPeer({
           peerId: message.peerId,
           lastMsgId: mid,
-          threadId
+          threadId,
+          type: type === ChatType.Chat ? undefined : type,
+          fromNews: this.fromNews || undefined
         });
       });
     }
@@ -386,13 +374,13 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   onDownloadClick = async(_: any, docId?: DocId) => {
     if(docId) {
       const doc = await this.managers.appDocsManager.getDoc(docId);
-      appDownloadManager.downloadToDisc({media: doc, queueId: hotReloadGuard.appImManager.chat.bubbles.lazyLoadQueue.queueId});
+      appDownloadManager.downloadToDisc({media: doc, queueId: this.getDownloadQueueId()});
       return;
     }
     const {message, index} = this.target;
     const media = getMediaFromMessageOrRich(message, index);
     if(!media) return;
-    appDownloadManager.downloadToDisc({media, queueId: hotReloadGuard.appImManager.chat.bubbles.lazyLoadQueue.queueId});
+    appDownloadManager.downloadToDisc({media, queueId: this.getDownloadQueueId()});
   };
 
   onCopyMediaClick = () => {
@@ -407,8 +395,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     });
   };
 
-  // * tdesktop's "Share at 0:42": the forward starts the video there for whoever it goes to. Only once this slide's
-  // * video is there, as tdesktop's needs its player (the base refreshes the menu when it comes)
   private verifyShareAtTime = () => {
     const video = this.canShareAtTime && this.getShownVideo();
     if(!video) {
@@ -423,7 +409,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     return true;
   };
 
-  // * the actions only the menus have act on the slide their menu was opened on (`getMenuTarget`)
   onShareAtTimeClick = () => {
     const target = this.getMenuTarget();
     if(!target) return;
@@ -503,7 +488,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
 
     setInnerHTML(this.content.caption.firstElementChild, html);
     this.content.caption.classList.toggle('hide', !hasCaption);
-    // this.content.container.classList.toggle('with-caption', !!caption);
   }
 
   private removeTimestamps() {
@@ -548,19 +532,21 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     return this.albumThumbItems[0]().length > 1 ? getAlbumThumbsHeight() : 0;
   }
 
+  // * the scheduled chat's and the welcome messages' ids are their own, not the history's
+  private getTargetChatType(message: MyMessage) {
+    return getMessageChatType(message as Message.message, this.searchContext?.isScheduled);
+  }
+
   private getTargetMessage(target: Pick<AppMediaViewerTargetType, 'peerId' | 'mid' | 'message'>) {
     if(target.message) {
       return target.message;
     }
 
     // * synchronous: whether the strip is there decides the media's room before the viewer opens
-    return this.searchContext?.isScheduled ?
-      apiManagerProxy.getMessageFromStorage(`${target.peerId}_scheduled`, target.mid) :
-      apiManagerProxy.getMessageByPeer(target.peerId, target.mid);
+    return apiManagerProxy.getMessageByPeerOrScheduled(target.peerId, target.mid, this.searchContext?.isScheduled);
   }
 
-  // * an album is the messages of one grouped_id, or the items of one message that carries several (paid
-  // * media; an Instant View page's media come as such items too). A single item's index is null or -1
+  // an album is the messages of one grouped_id or the items of one message (paid media, Instant View); a single item's index is null or -1
   private getAlbumKey(target: Pick<AppMediaViewerTargetType, 'peerId' | 'mid' | 'message' | 'index'>) {
     const groupedId = (this.getTargetMessage(target) as Message.message)?.grouped_id;
     if(groupedId) {
@@ -576,10 +562,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     return `${target.peerId}_${target.mid}_${isItemIndex(target.index) ? target.index : ''}`;
   }
 
-  /**
-   * The thumbs of the album `message` belongs to, from the items around it in the list: only what the
-   * viewer can go to gets a thumb, in the order the arrows go.
-   */
   private setAlbumThumbs(
     message: MyMessage,
     index: number,
@@ -634,15 +616,10 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
 
   protected applyLayoutPadding() {
     super.applyLayoutPadding();
-    // * the caption stands on the strip
     this.wholeDiv.style.setProperty('--media-viewer-album-height', this.getBottomChromeHeight() + 'px');
   }
 
-  /**
-   * "3 of 15" before the date, as tdesktop and the avatar viewer have it: the place in the list the arrows
-   * go through. A list given whole counts on itself; a search asks the server for the place of the item
-   * opened, and the loader counts every other from it over the results it loads (`getPosition`).
-   */
+  /** "3 of 15" before the date: a list given whole counts on itself; a search asks the server for the place of the item opened, and the loader counts every other from it (`getPosition`) */
   private setPositionCounter() {
     const target = this.target;
     const render = ({position, count}: {position: number, count: number}) => {
@@ -725,8 +702,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     actions.forEach(([buttons, hide]) => {
       buttons.forEach((button) => {
         if(button instanceof HTMLElement) {
-          // * hidden on every page until its rights come: with the keyboard layer, the focus it holds stays in the
-          // * viewer rather than dropping to the page's body
+          // with the keyboard layer the focus held by a hidden button stays in the viewer rather than dropping to the page's body
           if(hide && Modes.a11y && button.contains(button.ownerDocument.activeElement)) {
             this.wholeDiv.focus({preventScroll: true});
           }
@@ -759,7 +735,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     prevTargets?: AppMediaViewerTargetType[],
     nextTargets?: AppMediaViewerTargetType[],
     mediaTimestamp?: number
-    /* , needLoadMore = true */
   }) {
     if(this.setMoverPromise) return this.setMoverPromise;
     if(this.isAskedTooLate()) return Promise.resolve();
@@ -771,39 +746,36 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     const isSponsored = !!(message as Message.message).pFlags.sponsored || !message.fromId;
     const noAuthor = isSponsored;
     const isServiceMessage = message._ === 'messageService';
-    const action = isServiceMessage ? (message as Message.messageService).action : undefined;
-    const isChatPhotoEdit = !!action &&
-      (action._ === 'messageActionChannelEditPhoto' || action._ === 'messageActionChatEditPhoto') &&
-      message.peerId.isAnyChat();
+    const isChatPhotoEdit = isChatPhotoMessage(message) && message.peerId.isAnyChat();
+    const isCurrentChatPhoto = isChatPhotoEdit && isPeerCurrentPhoto(message.peerId, (media as MyPhoto)?.id);
 
-    // "edit" reopens the media in the editor and replaces the message with the result,
-    // so it needs the composer of the very chat this message lives in (see onEditClick)
+    // "edit" replaces the message with the result, so it needs the composer of the very chat it lives in (onEditClick)
     const canOpenEditor = !this.local &&
       !isSponsored &&
       canEditMessageMediaWithEditor(message as Message.message) &&
       hotReloadGuard.appImManager.chat?.peerId === message.peerId &&
       !!hotReloadGuard.appImManager.chat.input?.messageInput;
 
-    // Start with a conservative state, but do not put worker-proxy permission checks
-    // in front of the first animation frame. The controls reconcile as soon as all
-    // the independent checks settle.
+    // conservative state first: no worker-proxy permission checks before the first animation frame; the controls reconcile when the checks settle
     this.deleteAsChatPhoto = false;
     this.setMessageActionVisibility({cantForward: true, cantCopy: true, cantDownload: true, cantDelete: true, cantEdit: true});
+    const canChangeInfo = isChatPhotoEdit ?
+      this.managers.appChatsManager.hasRights(message.peerId.toChatId(), 'change_info') :
+      Promise.resolve(false);
     const permissionsPromise = Promise.all([
       this.managers.appPeersManager.noForwards(message.peerId),
       isServiceMessage || noAuthor ? Promise.resolve(false) : this.managers.appMessagesManager.canForward(message),
-      isChatPhotoEdit ?
-        this.managers.appChatsManager.hasRights(message.peerId.toChatId(), 'change_info') :
-        // * a local message (an Instant View's, a bot's preview) is in no history to be deleted from
+      isCurrentChatPhoto ?
+        canChangeInfo :
         this.local ? Promise.resolve(false) : this.managers.appMessagesManager.canDeleteMessage(message),
-      canOpenEditor ? this.managers.appMessagesManager.canEditMessage(message, 'text') : Promise.resolve(false)
+      canOpenEditor ? this.managers.appMessagesManager.canEditMessage(message, 'text') : Promise.resolve(false),
+      canChangeInfo
     ]);
 
     this.removeTimestamps();
     this.setCaption(message);
 
-    // * before the base class sizes the media: the strip takes room under it. The list is set on the
-    // * first open only, from the targets given here
+    // before the base class sizes the media: the strip takes room under it
     this.setAlbumThumbs(
       message,
       index,
@@ -811,8 +783,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       this.isFirstOpen ? nextTargets : this.listLoader.next
     );
 
-    // * a video shared at a moment ("Share at 0:42") starts there, as in tdesktop; a seek asked for (a timestamp
-    // * link) goes first
     const messageMedia = (message as Message.message).media;
     const sharedAt = messageMedia?._ === 'messageMediaDocument' ? messageMedia.video_timestamp || undefined : undefined;
     const promise = super._openMedia({
@@ -827,7 +797,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       message,
       mediaTimestamp: mediaTimestamp ?? sharedAt,
       noAuthor
-      /* , needLoadMore */
     });
     this.target.mid = mid;
     this.target.peerId = message.peerId;
@@ -838,21 +807,19 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       this.setPositionCounter();
     }
 
-    void permissionsPromise.then(([noForwards, canForward, canDelete, canEdit]) => {
+    void permissionsPromise.then(([noForwards, canForward, canDelete, canEdit, canChangeChatInfo]) => {
       if(this.target?.message !== message) return;
       const cantForward = !canForward;
       const cantDownload = (isServiceMessage ? noForwards : cantForward && !isSponsored) || !canSaveMessageMedia(message, noForwards);
       const copyFrame = canCopyVideoFrameToClipboard(media as MyDocument);
       const cantCopy = cantDownload || !(copyFrame || canCopyMediaToClipboard(media));
       const cantDelete = !canDelete;
-      this.deleteAsChatPhoto = isChatPhotoEdit && !cantDelete;
-      // * a chat's photo: the right asked for it is to change the chat's info
+      this.deleteAsChatPhoto = isCurrentChatPhoto && !cantDelete;
       const photoActions = isChatPhotoEdit && (media as MyPhoto)?._ === 'photo' ? getPeerProfilePhotoActions({
         peerId: message.peerId,
         photoId: (media as MyPhoto).id,
-        canChangeInfo: canDelete
+        canChangeInfo: canChangeChatInfo
       }) : undefined;
-      // * the message's own video, not a link preview's, as tdesktop has it
       const isOwnVideo = (message as Message.message).media?._ === 'messageMediaDocument' && (media as MyDocument)?.type === 'video';
       this.setMessageActionVisibility({
         cantForward,
@@ -870,9 +837,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       this.log.warn('failed to resolve media viewer actions', error);
     });
 
-    // Animated avatar (a profile/chat photo with video_sizes — e.g. a group /
-    // channel avatar-change service message): overlay the looping video on the
-    // still image once the open/move animation settles, like the avatar viewer.
     this.videoAvatarCleanup?.();
     this.videoAvatarCleanup = undefined;
     if((media as MyPhoto)?._ === 'photo' && (media as MyPhoto).video_sizes?.length) {

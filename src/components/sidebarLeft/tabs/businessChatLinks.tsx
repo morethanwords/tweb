@@ -37,11 +37,8 @@ export type BusinessChatLinksTabPayload = {
   links: MaybePromise<ChatLink[]>
 };
 
-/** What the clients take when the app config names no limit (tdesktop's fallback). */
 const DEFAULT_LINKS_LIMIT = 100;
-/** The name only the owner sees: Android's and iOS's cap on it. */
 const BUSINESS_CHAT_LINK_NAME_MAX_LENGTH = 32;
-/** The formatting a message typed into a chat carries — no rich-message blocks. */
 const MESSAGE_FORMATTING: MarkupTooltipTypes[] = ['bold', 'italic', 'underline', 'strikethrough', 'monospace', 'spoiler', 'quote', 'link'];
 
 const stripHttps = (link: string) => link.replace(/^https:\/\//, '');
@@ -55,7 +52,6 @@ const BusinessChatLinksTab = () => {
   const [tab] = useSuperTab<AppBusinessChatLinksTabType>();
   const promiseCollector = usePromiseCollector();
 
-  // * a failed request opens the tab empty rather than not at all
   const loadPromise = Promise.resolve(tab.payload.links).catch((err): ChatLink[] => {
     console.error('getBusinessChatLinks error:', err);
     toastNew({langPackKey: 'Error.AnError'});
@@ -81,10 +77,6 @@ const BusinessChatLinksTab = () => {
 
 export default BusinessChatLinksTab;
 
-/**
- * The message a link fills the composer with: a field with the chat input's formatting, in the same
- * box as the fact check's. Resolves with nothing when it is cancelled.
- */
 async function editLinkMessage(
   managers: AppManagers,
   link?: ChatLink
@@ -117,7 +109,6 @@ async function editLinkMessage(
   }
 }
 
-/** The name only the owner sees, in Android's rename box. Resolves with nothing when it is cancelled. */
 async function editLinkName(link: ChatLink): Promise<string> {
   const inputField = new InputField({
     label: 'BusinessLinksNamePlaceholder',
@@ -143,7 +134,6 @@ function BusinessChatLinksList(props: {links: ChatLink[]}) {
   const [tab] = useSuperTab<AppBusinessChatLinksTabType>();
   const managers = tab.managers;
   const appConfig = useAppConfig();
-  // * the newest first, as tdesktop lists them: the server sends them oldest first
   const [links, setLinks] = createSignal(props.links.slice().reverse());
   const [creating, setCreating] = createSignal(false);
 
@@ -152,7 +142,6 @@ function BusinessChatLinksList(props: {links: ChatLink[]}) {
   const replaceLink = (link: ChatLink) => {
     setLinks((links) => links.map((item) => item.link === link.link ? link : item));
   };
-  // * a menu keeps the row it was opened on: an edit saved meanwhile has changed it since
   const latest = (link: ChatLink) => links().find((item) => item.link === link.link) || link;
 
   const create = async() => {
@@ -173,11 +162,7 @@ function BusinessChatLinksList(props: {links: ChatLink[]}) {
     }
   };
 
-  /**
-   * Sends only the part the user changed: the manager puts one link's edits out one at a time and takes
-   * the rest from what the edits before left, so a rename does not bring back the message an edit on its
-   * way replaces.
-   */
+  /** Sends only the changed part: the manager sends one link's edits in turn, from what the previous ones left. */
   const edit = async(link: ChatLink, changes: Partial<BusinessChatLinkDraft>, savedLangKey?: 'BusinessLinkSaved') => {
     try {
       replaceLink(await managers.appBusinessManager.editBusinessChatLink(link.link, changes));
@@ -219,7 +204,6 @@ function BusinessChatLinksList(props: {links: ChatLink[]}) {
     }
   };
 
-  // * a click on a link opens its menu, as tdesktop's list does
   const menuButtons = (link: ChatLink): ButtonMenuItemOptionsVerifiable[] => [{
     icon: 'copy',
     text: 'Copy',
@@ -260,7 +244,6 @@ function BusinessChatLinkRow(props: {link: ChatLink, menuButtons: ButtonMenuItem
   const [tab] = useSuperTab<AppBusinessChatLinksTabType>();
   const title = () => {
     if(props.link.title) return props.link.title;
-    // * a link reads left to right by its own letters, yet sits at the start of the row in RTL
     const span = document.createElement('span');
     setDirection(span);
     span.textContent = stripHttps(props.link.link);
@@ -285,16 +268,10 @@ function BusinessChatLinkRow(props: {link: ChatLink, menuButtons: ButtonMenuItem
   );
 }
 
-/**
- * "You can also use a simple link…": the username's link, and the phone's while the number can lead
- * anyone to the chat — Android's rule: it is shown to someone, or anyone may find the account by it.
- * A click copies either.
- */
 function createSimpleLinksCaption(managers: AppManagers) {
   const user = apiManagerProxy.getUser(rootScope.myId.toUserId()) as User.user;
   const username = user && getPeerActiveUsernames(user)[0];
 
-  // * a failure to read the rules leaves the phone's link out
   const [phoneLinkAllowed] = createResource(() => user?.phone ? Promise.all([
     managers.appPrivacyManager.getPrivacy('inputPrivacyKeyPhoneNumber'),
     managers.appPrivacyManager.getPrivacy('inputPrivacyKeyAddedByPhone')

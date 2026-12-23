@@ -6,13 +6,9 @@ export type RenderedMedia = HTMLImageElement | HTMLVideoElement | HTMLCanvasElem
 const RENDERED_MEDIA_SELECTOR = 'video, img, .canvas-thumbnail';
 
 /**
- * What `target` shows on screen - a video's current frame once it has one, else the last image, video
- * or canvas in it - in a form another view can
- * start from at once. An image whose URL is still alive comes back as it is: a copy of its src reuses
- * the resource the browser has already decoded. A video frame, a canvas, or an image whose
- * worker-owned blob URL the LRU has dropped is copied onto a canvas, its backing store bounded to the
- * displayed size. When the copy fails (a video with no frame yet) the source comes back; when nothing
- * is drawn, nothing does.
+ * What `target` shows on screen, in a form another view can start from at once. An image whose URL is alive comes back
+ * as it is; a video frame, a canvas, or an image whose blob URL the LRU dropped is copied onto a canvas bounded to the
+ * displayed size. A failed copy returns the source; nothing drawn, nothing.
  */
 export default function snapshotRenderedMedia(target: HTMLElement, {
   width,
@@ -21,11 +17,9 @@ export default function snapshotRenderedMedia(target: HTMLElement, {
   alwaysCopy,
   processCanvas
 }: {
-  // * the displayed size
   width: number,
   height: number,
   devicePixelRatio?: number,
-  // * copy even an image that could be reused as it is
   alwaysCopy?: boolean,
   processCanvas?: (context: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => void
 }): RenderedMedia {
@@ -62,12 +56,10 @@ export default function snapshotRenderedMedia(target: HTMLElement, {
     processCanvas?.(context, canvas);
     return canvas;
   } catch{
-    // * a video frame that is not ready yet, a protected canvas: the source is still a fallback
     return source;
   }
 }
 
-// * a new image on the same URL: a rendered one, put somewhere else
 export function copyRenderedImage(image: HTMLImageElement) {
   const copy = new Image();
   copy.src = image.currentSrc || image.src;

@@ -41,8 +41,6 @@ enum TabKey {
   Fix
 };
 
-// * what a message sent in the chat goes through with the editor as it is, in a line: "→ Formal + emoji", "→ Fix
-// * grammar". A style's title and a prompt are the user's own text, of a direction of their own
 const SendStyleSummary = (props: {style: AiSendStyle}) => {
   const asked = (): JSX.Element => {
     const {style} = props;
@@ -133,7 +131,6 @@ export const AiEditorPopupBodyContent = () => {
 
   const handleSendClick = () => {
     if(!canSendResult()) return;
-    // In a scheduled-messages chat, sending must always go through the schedule popup
     if(isScheduled) {
       openScheduleAndSend();
       return;
@@ -141,8 +138,6 @@ export const AiEditorPopupBodyContent = () => {
     sendResult();
   };
 
-  // * what the editor asks for now, as a chat keeps it: a tone named as the style tab lists it (`initialTones` holds
-  // * the list it shows)
   const sendStyle = createMemo(() => {
     const args = request();
     const tone = args?.toneNameOrId &&
@@ -150,9 +145,6 @@ export const AiEditorPopupBodyContent = () => {
     return getAiSendStyleOfRequest(args, tone?.title);
   }, undefined, {equals: (a, b) => isSameAiSendStyle(a, b) && a?.toneTitle === b?.toneTitle});
 
-  // * "Always use in this chat", after Telegram for iOS: on while the chat keeps a request of the editor, which then
-  // * follows the editor, another tab, language, style or emoji kept at once, its result come or not. Nothing asked
-  // * for keeps nothing: the chat's messages go as written
   const [alwaysUse, setAlwaysUse] = createSignal(!!savedSendStyle);
   let keptSendStyle = savedSendStyle;
   const keepSendStyle = (style: AiSendStyle) => {
@@ -161,10 +153,9 @@ export const AiEditorPopupBodyContent = () => {
     return true;
   };
   const onAlwaysUseChange = (on: boolean) => {
-    // * a chat the field has left keeps what it had: the switch goes back
     if(!keepSendStyle(on ? sendStyle() : undefined)) setAlwaysUse(!on);
   };
-  // * what the popup opens on is no change: a request kept that it cannot show (a style gone since) stays kept
+  // Skip the initial value so opening the editor preserves a saved style that the current tone list can no longer display.
   createEffect(on(sendStyle, (style) => {
     if(alwaysUse() && !isSameAiSendStyle(style, keptSendStyle)) keepSendStyle(style);
   }, {defer: true}));
@@ -179,11 +170,9 @@ export const AiEditorPopupBodyContent = () => {
     if(drawn) alwaysUseLines.prepare();
   }, {defer: true}));
 
-  // * opened with a request saved for the chat, it shows that request made on the message
   const [activeTab, setActiveTab] = createSignal<TabKey>(
     savedSendStyle?.translateTo ? TabKey.Translate : savedSendStyle?.proofRead ? TabKey.Fix : TabKey.Style
   );
-  // * the tab the popup opens on is there from the start, with nothing to wait for: only one switched to appears
   let switchedTab = false;
   const onTabChange = (key: TabKey) => {
     switchedTab = true;
@@ -293,9 +282,9 @@ export const AiEditorPopupBodyContent = () => {
             }
             const richMessage = resultRichMessage();
             if(richMessage && onApplyRichMessage) {
-              onApplyRichMessage(richMessage);
+              onApplyRichMessage(richMessage, request());
             } else if(resultText()) {
-              onApply(resultText());
+              onApply(resultText(), request());
             }
           }}
         >
@@ -307,7 +296,6 @@ export const AiEditorPopupBodyContent = () => {
 
             const withEffects = () => peerId.isUser() && peerId !== rootScope.myId;
 
-            // The send context menu is not available in a scheduled-messages chat
             if(!isScheduled) {
               onMount(() => {
                 const sendMenu = new SendContextMenu({

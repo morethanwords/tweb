@@ -11,7 +11,6 @@ export const useCreatePollLimits = () => {
     maxOptions: () => appConfig.poll_answers_max ?? 12,
     countriesMax: () => appConfig.poll_countries_max ?? 12,
     closePeriodMax: () => appConfig.poll_close_period_max ?? 2628000, // ~ 1 month
-    // Missing from appConfig wtf)
     maxQuestionLength: () => 255,
     maxOptionLength: () => 100,
     maxDescriptionLength: () => isPremium() ? appConfig.caption_length_limit_premium ?? 4096 : appConfig.caption_length_limit_default ?? LIMIT_DEFAULTS.caption_length_limit_default,

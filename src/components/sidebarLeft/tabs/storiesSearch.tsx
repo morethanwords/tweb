@@ -28,7 +28,6 @@ const AUTHOR_AVATAR_SIZE = 18;
 
 const getKey = (peer: StoriesContextPeerState) => `${peer.peerId}_${peer.stories[0].id}`;
 
-/** where the stories were posted from: its map, its name and its address */
 function Place(props: {area: MediaArea}) {
   const geo = (props.area as MediaArea.mediaAreaGeoPoint).geo as GeoPoint.geoPoint;
   const venue = props.area._ === 'mediaAreaVenue' ? props.area : undefined;
@@ -67,7 +66,6 @@ function FoundStories(props: {search: StoriesSearch}) {
   const [viewerPeer, setViewerPeer] = createSignal<StoriesContextPeerState>();
   const items = new Map<string, HTMLElement>();
 
-  // * the viewer goes through the stories found, in their order, and comes back to the grid
   createEffect(() => {
     const peer = viewerPeer();
     if(!peer) {
@@ -83,7 +81,6 @@ function FoundStories(props: {search: StoriesSearch}) {
     });
   });
 
-  // * and gets the next page while a few stories are left to it, as the grid does when scrolled to its end
   createEffect(() => {
     if(stories.hasViewer && !stories.loaded && stories.index >= stories.peers.length - 4) {
       actions.load();
@@ -113,7 +110,6 @@ function FoundStories(props: {search: StoriesSearch}) {
       onCleanup(() => items.delete(key));
     });
 
-    // * stories of everyone say whose each one is
     if(!props.search.peerId) {
       (container as HTMLElement).append((
         <div class={styles.author} aria-hidden="true">
@@ -175,7 +171,6 @@ const StoriesSearchTab: Component = () => {
       return;
     }
 
-    // * a hashtag is the title, and how many stories have it is under it
     const managers = bindManagersToSession(rootScope.managers);
     const title = document.createElement('span');
     title.textContent = search.hashtag;

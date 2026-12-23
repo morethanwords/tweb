@@ -27,7 +27,6 @@ describe('widget heights known before the widget runs', () => {
 
   it('keys a message out of the chat\'s history by its store, whose ids are its own, and keeps its height off the disk', () => {
     const history = getWidgetKey(11, -100, 5), scheduled = getWidgetKey(11, -100, 5, 'scheduled');
-    // * a history message's key as it was: the heights on disk go by it
     expect(history).toBe('11_-100_5');
     expect(scheduled).not.toBe(history);
     expect(scheduled).not.toBe(getWidgetKey(11, -100, 5, 'logs'));
@@ -43,12 +42,9 @@ describe('widget heights known before the widget runs', () => {
     expect(getWidgetHeightAtLeast(makeWidgetMedia(), key, '904_16')).toBe(WIDGET_MIN_HEIGHT);
     rememberWidgetHeight(key, 280, '904_16');
     expect(getWidgetHeightAtLeast(makeWidgetMedia(), key, '904_16')).toBe(280);
-    // * at another width or text size the content wraps otherwise: no more than the lowest is known
     expect(getWidgetHeightAtLeast(makeWidgetMedia(), key, '600_16')).toBe(WIDGET_MIN_HEIGHT);
     expect(getWidgetHeightAtLeast(makeWidgetMedia(), key, '904_20')).toBe(WIDGET_MIN_HEIGHT);
-    // * a placeholder takes it at any layout
     expect(getRememberedWidgetHeight(key)).toBe(280);
-    // * the bot's height wins over the content's
     expect(getWidgetHeightAtLeast(makeWidgetMedia({height: 120}), key, '904_16')).toBe(120);
   });
 
@@ -65,10 +61,8 @@ describe('widget heights known before the widget runs', () => {
   it('keeps an account\'s heights on disk as it remembers them, the page\'s own winning over the disk\'s', () => {
     rememberWidgetHeight(getWidgetKey(7, -200, 5), 310, '904_16');
     restoreWidgetHeights(7, [['-200_5', 150, '904_16'], ['-200_6', 90, '904_16']]);
-    // * the page remembered -200_5 meanwhile: it is newer than the disk
     expect(getRememberedWidgetHeight(getWidgetKey(7, -200, 5))).toBe(310);
     expect(getRememberedWidgetHeight(getWidgetKey(7, -200, 6), '904_16')).toBe(90);
-    // * what goes back to the disk is the account's own, without its number, the newest last
     expect(getStoredWidgetHeights(7)).toEqual([['-200_6', 90, '904_16'], ['-200_5', 310, '904_16']]);
     expect(getStoredWidgetHeights(8)).toEqual([]);
   });
@@ -79,7 +73,6 @@ describe('widget heights known before the widget runs', () => {
     const listener = vi.fn();
     const stop = onWidgetHeightRemembered(listener);
     forgetWidgetHeights((key) => key === getWidgetKey(9, -300, 1));
-    // * its listeners hear of it (the disk's copy is written again), and of nothing when nothing went
     expect(listener).toHaveBeenCalledWith(getWidgetKey(9, -300, 1));
     forgetWidgetHeights((key) => key === getWidgetKey(9, -300, 1));
     expect(listener).toHaveBeenCalledTimes(1);

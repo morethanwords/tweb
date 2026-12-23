@@ -16,15 +16,10 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 
 const COMMON_CHATS_LIMIT = 100;
 
-// * every right `wanted` names is among the `held` ones
 function holdsAdminRights(held: ChatAdminRights, wanted: ChatAdminRights) {
   return !!held && (Object.keys(wanted.pFlags) as BotAdminRight[]).every((right) => !wanted.pFlags[right] || held.pFlags[right]);
 }
 
-/**
- * Whether the user can make the bot an admin of `chat` with `rights`, which the server does once the chat is sent
- * to the bot: the owner can grant anything, an admin only with the right to add admins and every right asked for
- */
 function canGrantBotAdminRights(chat: MTChat.chat | MTChat.channel, rights: ChatAdminRights) {
   return hasRights(chat, 'add_admins') && (!!chat.pFlags.creator || holdsAdminRights(chat.admin_rights, rights));
 }
@@ -40,7 +35,6 @@ async function wrapPeerTitles(peerIds: PeerId[]) {
   return element;
 }
 
-// * the names the admin rights editor shows, "Other" last as what is left over
 function wrapAdminRights(rights: ChatAdminRights, isBroadcast: boolean) {
   const keys = new Set<LangPackKey>();
   for(const right in rights.pFlags) {
@@ -62,22 +56,16 @@ function wrapAdminRights(rights: ChatAdminRights, isBroadcast: boolean) {
   return element;
 }
 
-/**
- * Asks before chats are sent to the bot. Sending one has the server add the bot to it — as an admin with the
- * rights the bot asked for, or, for a group that has to have the bot in it, as a member — so the question says
- * which chats the bot joins and with which rights. Rejects if the user declines.
- */
+// Sending a chat can make the bot a member or grant it the requested admin rights. Confirm those changes before sending.
 export async function showRequestPeerConfirmation({peerType, requestingPeerId, requestedPeerIds, botChatIds}: {
   peerType: RequestPeerType.requestPeerTypeChat | RequestPeerType.requestPeerTypeBroadcast,
   requestingPeerId: PeerId,
   requestedPeerIds: PeerId[],
-  /** The chats the bot is known to be in already */
   botChatIds?: ChatId[]
 }) {
   type P = Parameters<typeof confirmationPopup>[0];
   const botAdminRights = peerType.bot_admin_rights;
   const isBotParticipant = peerType._ === 'requestPeerTypeChat' && !!peerType.pFlags.bot_participant;
-  // * the bot is made an admin of every chat; only to be in a group, it joins the ones it is not in
   const addedPeerIds = botAdminRights ? requestedPeerIds : isBotParticipant ?
     requestedPeerIds.filter((peerId) => !botChatIds?.includes(peerId.toChatId())) :
     [];
@@ -109,11 +97,6 @@ export async function showRequestPeerConfirmation({peerType, requestingPeerId, r
   });
 }
 
-// Shows the peer picker described by a `buttonTypeRequestPeer`, applies the
-// button's peer-type constraints and (for chats/channels) a confirmation step.
-// Resolves with the chosen peer ids; rejects if the user cancels the picker or
-// declines the confirmation. The `requestPeerTypeCreateBot` variant is handled
-// by the caller — this only covers the user/group/channel selection flow.
 export default async function selectRequestPeers({
   button,
   requestingPeerId
@@ -214,7 +197,6 @@ export default async function selectRequestPeers({
         }
       }
 
-      // * sending the chat makes the bot its admin, which only one who can grant those rights may do
       if(peerType.bot_admin_rights && !canGrantBotAdminRights(peer as MTChat.channel, peerType.bot_admin_rights)) {
         return mayBotHoldAdminRights(peer as MTChat.channel, peerType.bot_admin_rights);
       }

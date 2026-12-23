@@ -21,10 +21,6 @@ const RARITY_TIERS: Record<Exclude<StarGiftAttributeRarity['_'], 'starGiftAttrib
   starGiftAttributeRarityLegendary: {langKey: 'StarGiftRarityLegendary', color: styles.gold}
 };
 
-/**
- * How rare a collectible's attribute is, in a pill beside its value: the share of the collectibles that have
- * it, which a click explains, or its tier in the tier's colour.
- */
 export function GiftAttributeRarity(props: {rarity: StarGiftAttributeRarity}) {
   const rarity = props.rarity;
   if(rarity._ !== 'starGiftAttributeRarity') {
@@ -48,16 +44,13 @@ export function GiftAttributeRarity(props: {rarity: StarGiftAttributeRarity}) {
   );
 }
 
-/**
- * A collectible's attribute (model, backdrop, symbol) as a table value: its name, how rare it is when that is
- * known, and the name as a link when the caller has somewhere to take it.
- */
 export function GiftAttributeValue(props: {name: string, rarity?: StarGiftAttributeRarity, onClick?: () => void}) {
   return (
     <div class={styles.value}>
       {props.onClick ? (
         <span
           class={styles.clickable}
+          data-text-link
           role="button"
           tabindex={Modes.a11y ? 0 : undefined}
           onClick={props.onClick}

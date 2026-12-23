@@ -1,3 +1,6 @@
+import {isRecord} from '@helpers/object/isObject';
+import {joinDeepPath} from '@helpers/object/setDeepProperty';
+
 /**
  * ignores `undefined` properties
  * `ignoreKeys` applies only at the top level — it is NOT propagated into nested objects
@@ -12,4 +15,13 @@ export default function deepEqual<T>(x: T, y: T, ignoreKeys?: (keyof T)[]): bool
     ok(x).length === ok(y).length &&
       ok(x).every((key) => deepEqual((x as any)[key], (y as any)[key]))
   ) : (x === y);
+}
+
+export function changedDeepPaths(before: unknown, after: unknown, path: string[] = []): string[] {
+  if(!isRecord(before) || !isRecord(after)) {
+    return deepEqual(before, after) ? [] : [joinDeepPath(...path)];
+  }
+
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  return [...keys].flatMap((key) => changedDeepPaths(before[key], after[key], [...path, key]));
 }

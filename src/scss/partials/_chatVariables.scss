@@ -3,7 +3,6 @@
 
 $chat-helper-size: 3rem;
 $chat-input-box-shadow: 0px 1px 8px 1px rgb(0 0 0 / 12%);
-// * a button of the composer's: its send, its attach, the one standing in its place
 $chat-input-button-size: 2.5rem;
 
 $input-transition-time: .2s;
@@ -21,6 +20,45 @@ $reply-markup-row-height: $reply-markup-row-min-height + $bubble-margin;
 $bubble-beside-button-width: 38px;
 $bubble-border-radius-medium: 5px;
 $bubble-border-radius-big: 15px;
+
+$bubble-unread-line-height: 30px;
+
+$bubble-selection-shift: 2.5rem;
+
+// Keep in sync with `GRADIENT_PHASES`.
+$message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
+
+@mixin bubble-corners-of($radius, $important: false) {
+  $priority: '';
+  @if $important {
+    $priority: ' !important';
+  }
+
+  --border-start-start-radius: #{$radius}#{$priority};
+  --border-start-end-radius: #{$radius}#{$priority};
+  --border-end-end-radius: #{$radius}#{$priority};
+  --border-end-start-radius: #{$radius}#{$priority};
+}
+
+@mixin bubble-corners-big {
+  @include bubble-corners-of($bubble-border-radius-big);
+}
+
+// An empty gradient layer still costs a compositor layer.
+@mixin message-out-gradient-hidden {
+  --message-out-gradient-display: none;
+  --message-out-gradient-next-display: none;
+}
+
+// `readOutgoingMessageGradient` also needs to see that there is no gradient.
+@mixin message-out-gradient-none {
+  @include message-out-gradient-hidden;
+
+  @each $phase in $message-out-gradient-phases {
+    --message-out-gradient-image-#{$phase}: none;
+  }
+}
+
 $message-padding-top: 4px;
 $message-padding-bottom: 5px;
 $message-padding-horizontal: 8px;

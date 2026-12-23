@@ -47,7 +47,6 @@ export async function processDialogElementForReaction({
   isMine: boolean,
   date: number,
   mediaSize?: MediaSize,
-  // * what the date is marked with, a reaction's or a view's own otherwise, and what follows it
   icon?: Icon,
   after?: (string | Node)[]
 }) {
@@ -179,7 +178,6 @@ export default async function showReactedListPopup(message$: Message.message, in
     managers.appReactionsManager.canDeleteParticipantReactions(message.peerId)
   ]);
   if(!middleware()) return;
-  // this.body.append(generateDelimiter());
 
   const reactionsElement = ReactionsElement.create();
   const newMessage: Message.message = {
@@ -360,7 +358,6 @@ export default async function showReactedListPopup(message$: Message.message, in
     loader.load();
   }, undefined, undefined, undefined, listenerSetter);
 
-  // selectTab(hasAllReactions && hasReadParticipants ? 1 : 0, false);
   selectTab(initialTabIndex === -1 ? 0 : initialTabIndex, false);
 
   setShow(true);
@@ -369,7 +366,6 @@ export default async function showReactedListPopup(message$: Message.message, in
     let headerEl!: HTMLDivElement, bodyEl!: HTMLDivElement;
 
     onMount(() => {
-      // the close button rides inside the reactions strip, as it did before
       if(!Modes.a11y) reactionsElement.append(headerEl.querySelector('.popup-close'));
       headerEl.append(reactionsElement);
       bodyEl.append(tabsContainer);

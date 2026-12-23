@@ -26,8 +26,6 @@ type TLottieTestExports = WebAssembly.Exports & {
 
 const VENDOR_PATH = resolve(process.cwd(), 'src/vendor/tlottie');
 const ASSETS_PATH = resolve(process.cwd(), 'public/assets/tgs');
-// The SIMD build is the fast path; the no-SIMD one is what browsers without
-// WebAssembly SIMD get - both come from the same pinned upstream commit.
 const VARIANTS = [{
   name: 'tlottie.wasm',
   simd: true,
@@ -113,7 +111,6 @@ const createWasmResponse = (name: TLottieVariantName = 'tlottie.wasm') => ({
   }
 }) as Response;
 
-// Metadata plus a hash of every sampled frame - the two builds have to agree on all of it.
 const renderAsset = (api: TLottieTestExports, bytes: Uint8Array) => {
   const pointer = api.tlottie_alloc(bytes.length);
   expect(pointer).not.toBe(0);
@@ -274,10 +271,6 @@ describe('tlottie WebAssembly', () => {
   }
 });
 
-// * A WebAssembly heap never shrinks, and tlottie keeps several frame-sized buffers per animation, so
-// * TLottieWasm holds only what is in use: idle animations sleep (their instance dropped, re-created
-// * from the source on the next render) and an oversized heap is replaced by a fresh instance. The
-// * numbers these tests lean on are the constants at the top of tlottieWasm.ts.
 describe('tlottie memory', () => {
   const MB = 1024 * 1024;
   const readAsset = (name: string) => readFileSync(resolve(ASSETS_PATH, name), 'utf8');
@@ -302,7 +295,6 @@ describe('tlottie memory', () => {
     vi.restoreAllMocks();
   });
 
-  // * the heap a sticker-heavy moment leaves behind: big frames, many at once, then gone
   const growHeap = (count: number) => {
     const json = readAsset('UtyanSearch.json');
     const handles = Array.from({length: count}, () => {
@@ -331,7 +323,6 @@ describe('tlottie memory', () => {
     expect(tlottie.stats).toMatchObject({awake: 0, recycles: 1});
     expect(tlottie.heapBytes).toBeLessThan(grownHeap / 4);
 
-    // * the same handles wake on their next render and draw the same pixels - a static composition included
     expect(animations.map(({handle, frameCount}) => hashFrames(tlottie, handle, frameCount))).toEqual(before);
     expect(createHash('sha256').update(tlottie.render(golden.handle, golden.frameCount - 1, 32, 32)).digest('hex'))
     .toBe('cefc5c9d0f0bbefec60b856458dd3fdab66c5e03ebceb2057c9d77c2a57e0dec');
@@ -357,14 +348,13 @@ describe('tlottie memory', () => {
 
   test('past the budget the longest idle sleep first, and a playing one never does', () => {
     const json = readAsset('hand_stop.json');
-    // * 768 px: about 7.7 MB each of the estimate, so the 24 MB budget holds three
     const handles = Array.from({length: 5}, () => tlottie.createAnimation(json).handle);
     handles.forEach((handle, index) => {
+      // At 768 px each animation costs about 7.7 MB by the estimate, so the 24 MiB awake budget holds three.
       tlottie.render(handle, 0, 768, 768);
       vi.advanceTimersByTime(100 * (index + 1));
     });
 
-    // * handles[4] keeps playing; the rest go idle in the order they were last drawn
     for(let i = 0; i < 30; ++i) {
       tlottie.render(handles[4], i, 768, 768);
       vi.advanceTimersByTime(100);
@@ -376,7 +366,6 @@ describe('tlottie memory', () => {
       tlottie.render(handle, 0, 768, 768);
       return tlottie.stats.wakes - before;
     };
-    // * the two drawn last are still awake, the playing one never slept, the oldest did
     expect(wakes(handles[3])).toBe(0);
     expect(wakes(handles[2])).toBe(0);
     expect(wakes(handles[4])).toBe(0);
@@ -395,7 +384,6 @@ describe('tlottie memory', () => {
   });
 
   test('a fresh instance replaces an oversized heap by itself, at most once a minute', () => {
-    // * awake and small enough to re-parse at once
     const kept = tlottie.createAnimation(readAsset('hand_stop.json'));
     const before = hashFrames(tlottie, kept.handle, kept.frameCount);
 
@@ -407,8 +395,6 @@ describe('tlottie memory', () => {
     expect(tlottie.heapBytes).toBeLessThan(grownHeap / 4);
     expect(hashFrames(tlottie, kept.handle, kept.frameCount)).toEqual(before);
 
-    // * another burst within the minute, and nothing awake after it: nothing but the wait itself is
-    // * left to bring the fresh instance once it is allowed
     tlottie.destroyAnimation(kept.handle);
     growHeap(8);
     vi.advanceTimersByTime(30 * 1000);
@@ -426,7 +412,6 @@ describe('tlottie memory', () => {
     expect(heap).toBeGreaterThan(8 * MB);
     expect(heap).toBeLessThan(32 * MB);
 
-    // * one still awake: below the size where re-creating it would pay
     handles.slice(1).forEach((handle) => tlottie.destroyAnimation(handle));
     vi.advanceTimersByTime(5000);
     expect(tlottie.stats.recycles).toBe(0);
@@ -438,7 +423,6 @@ describe('tlottie memory', () => {
   });
 
   test('no fresh instance while what is awake would be costly to re-create', () => {
-    // * five animations of ~300 KB of JSON each, playing: well past the re-parse cap
     const playing = Array.from({length: 5}, () => tlottie.createAnimation(readAsset('Gift12.json')).handle);
     growHeap(8);
     for(let i = 0; i < 100; ++i) {
@@ -498,5 +482,34 @@ describe('tlottie memory', () => {
     expect(() => tlottie.render(broken.handle, 0, 96, 96)).toThrow('NotReadableError');
     expect(tlottie.stats).toMatchObject({awake: 0, wakes: 0});
     expect(hashFrames(tlottie, fine.handle, fine.frameCount)).toEqual(before);
+  });
+
+  const TRAPPING_ANIMATION = JSON.stringify({fr: 60, ip: 0, op: 180, w: 512, h: 512, layers: [{ty: 4, shapes: [{ty: 'gr', it: [
+    {ty: 'rc', s: {k: [100]}, p: {k: [0]}},
+    {ty: 'tm', s: {k: 10}, m: 2},
+    {ty: 'tr', a: {k: [1e300]}}
+  ]}]}]});
+
+  test('an animation that breaks tlottie, however many times, leaves every other one drawing', () => {
+    const fine = tlottie.createAnimation(readAsset('Cake.json'));
+    const before = hashFrames(tlottie, fine.handle, fine.frameCount);
+
+    let failed = 0;
+    for(let i = 0; i < 600; ++i) {
+      try {
+        const {handle} = tlottie.createAnimation(TRAPPING_ANIMATION);
+        tlottie.render(handle, 0, 96, 96);
+      } catch(err) {
+        ++failed;
+      }
+    }
+
+    expect(failed).toBe(600);
+    let after: string[];
+    expect(() => after = hashFrames(tlottie, fine.handle, fine.frameCount)).not.toThrow();
+    expect(after).toEqual(before);
+    let other: ReturnType<TLottieWasm['createAnimation']>;
+    expect(() => other = tlottie.createAnimation(readAsset('Diamond.json'))).not.toThrow();
+    expect(() => tlottie.render(other.handle, 0, 96, 96)).not.toThrow();
   });
 });

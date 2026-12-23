@@ -16,5 +16,9 @@ export function useCurrentRtmpCall() {
     setPeerId(peerId);
   });
 
+  subscribeOn(rtmpCallsController)('joinFailed', (failedPeerId) => {
+    if(peerId() === failedPeerId) setPeerId(call()?.peerId ?? NULL_PEER_ID);
+  });
+
   return {call, peerId};
 }

@@ -76,6 +76,7 @@ export default function ConnectedBotSessionTab() {
           <button
             type="button"
             class={styles.profileLink}
+            data-text-link
             onClick={() => hotReloadGuard.appImManager.setInnerPeer({peerId: botId().toPeerId(false)})}
           >
             <PeerTitleTsx peerId={botId().toPeerId(false)} username />

@@ -34,7 +34,6 @@ function makeManager() {
         {_: 'peerChannel', channel_id: peerId.toChatId()}
     },
     appProfileManager: {
-      // * the full user is cached as soon as the signer's profile has been opened
       getCachedFullUser: (userId: UserId) => userId === SIGNER_ID ?
         {private_forward_name: PRIVATE_FORWARD_NAME} :
         undefined
@@ -68,12 +67,10 @@ describe('generateForwardHeader dates', () => {
   it('compensates the offset saveMessage will subtract from a forward header', () => {
     const fwdHeader = generateForwardHeader(OTHER_PEER_ID, makeSignedChannelPost());
 
-    // * saveMessage subtracts the offset again, landing back on the source message's own date
     expect(fwdHeader.date).toBe(POST_DATE + SERVER_TIME_OFFSET);
   });
 
   it('copies the date as it is into a reply header', () => {
-    // * a reply header is never normalized in saveMessage, so it must not be compensated
     const fwdHeader = generateForwardHeader(OTHER_PEER_ID, makeSignedChannelPost(), true);
 
     expect(fwdHeader.date).toBe(POST_DATE);
@@ -97,7 +94,6 @@ describe('generateForwardHeader', () => {
     expect(fwdHeader.from_id).toEqual({_: 'peerChannel', channel_id: CHANNEL_ID});
     expect(fwdHeader.channel_post).toBe(POST_ID);
     expect(fwdHeader.post_author).toBe(PRIVATE_FORWARD_NAME);
-    // * the signer's forward privacy must not hide a channel post
     expect(fwdHeader.from_name).toBeUndefined();
   });
 
@@ -143,7 +139,6 @@ describe('generateForwardHeader', () => {
 
     const fwdHeader = generateForwardHeader(OTHER_PEER_ID, message);
 
-    // * not a broadcast, so the signer's forward privacy applies as before
     expect(fwdHeader.from_id).toBeUndefined();
     expect(fwdHeader.from_name).toBe(PRIVATE_FORWARD_NAME);
     expect(fwdHeader.channel_post).toBeUndefined();
@@ -198,7 +193,6 @@ describe('normalizeForwardHeaderMessageIds', () => {
   });
 
   it('does not throw on a header that carries channel_post without from_id', () => {
-    // * the shape that used to abort a whole forward before it was ever sent
     const {fwdHeader, log} = normalize({
       from_name: PRIVATE_FORWARD_NAME,
       channel_post: POST_ID,

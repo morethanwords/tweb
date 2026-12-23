@@ -1,13 +1,5 @@
 import type {Authorization} from '@layer';
 
-/**
- * Platform icon for an active session. The api_id lists identify the official
- * client families (tdesktop's `TypeFromEntry` in `settings_active_sessions.cpp`),
- * and the app / device / platform strings cover everything the lists miss —
- * the same heuristics Web A uses in `getSessionIcon`. tweb has no per-browser
- * glyphs, so every browser collapses onto the web icons.
- */
-
 const ANDROID_API_IDS = new Set([5, 6, 24, 1026, 1083, 2458, 2521, 21724]);
 const DESKTOP_API_IDS = new Set([2040, 17349, 611335]);
 const MAC_API_IDS = new Set([2834]);
@@ -16,11 +8,6 @@ const WEB_API_IDS = new Set([2496, 739222, 1025907]);
 
 const BROWSER_MARKERS = ['edg/', 'edgios/', 'edga/', 'chrome', 'safari', 'firefox'];
 
-/**
- * "Telegram Web K" / "Telegram Web A" — the flavour is the trailing letter. The
- * server splits it off into the version for some sessions ("Telegram Web",
- * "2.2 K"), so this runs over the name and the version joined.
- */
 const WEB_CODE_NAME_REGEX = /\b([ak])\b\s*$/;
 
 const detectDesktop = (platform: string): Icon => {
@@ -43,9 +30,8 @@ const detectWeb = (app: string): Icon => {
 
 export default function getSessionPlatformIcon(authorization: Authorization.authorization): Icon {
   const device = (authorization.device_model || '').toLowerCase();
-  // tdesktop tests `platform` and `system_version` separately, but always for
-  // the same markers — one haystack gives the same answer.
   const platform = `${authorization.platform || ''} ${authorization.system_version || ''}`.toLowerCase();
+  // The server may put the Web A or K suffix in app_version, so detect the client on the name and version together.
   const app = `${authorization.app_name || ''} ${authorization.app_version || ''}`.toLowerCase();
   const apiId = authorization.api_id;
 

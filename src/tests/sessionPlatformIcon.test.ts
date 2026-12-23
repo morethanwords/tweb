@@ -34,7 +34,6 @@ describe('session platform icon', () => {
     expect(desktop('macOS')).toBe('apple_filled');
     expect(desktop('Ubuntu')).toBe('ubuntu_filled');
     expect(desktop('Linux')).toBe('linux_filled');
-    // tdesktop falls back to Linux for its own api_id when nothing matches
     expect(desktop('')).toBe('linux_filled');
   });
 
@@ -49,7 +48,6 @@ describe('session platform icon', () => {
     expect(web('Telegram WebK', '2.2')).toBe('web_k_filled');
     expect(web('Telegram Web K')).toBe('web_k_filled');
     expect(web('Telegram Web A')).toBe('web_a_filled');
-    // the server puts the flavour letter in the version for some sessions
     expect(web('Telegram Web', '2.2 K')).toBe('web_k_filled');
     expect(web('Telegram Web', '1.0')).toBe('web_filled');
     expect(web('Telegram Web')).toBe('web_filled');

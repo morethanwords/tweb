@@ -7,6 +7,7 @@ import {makeMediaSize} from '@helpers/mediaSize';
 import {getMiddleware} from '@helpers/middleware';
 import liteMode from '@helpers/liteMode';
 import noop from '@helpers/noop';
+import {EASE_OUT_BACK} from '@config/transitions';
 import I18n from '@lib/langPack';
 import {AppManagers} from '@lib/managers';
 import pause from '@helpers/schedulers/pause';
@@ -18,7 +19,6 @@ const CHOSEN_EMOJI_SIZE = 26;
 // `EmojiPickOverlay`: a cell of the island is 34 px; it widens, a new emoji pops in and one taken off shrinks out; the
 // island comes and goes as a circle in 40% of its 260 ms
 const STRIP_CELL = 34, STRIP_ITEM_MS = 180, STRIP_IN_MS = 104;
-const STRIP_POP_EASING = 'cubic-bezier(.34, 1.56, .64, 1)';
 const PRESETS_WAIT = 300;
 // `QrEmojiPanel`: the emoji as far apart down as across, about 48 px; the CSS keeps the same gap
 const EMOJI_GAP = 6;
@@ -200,7 +200,7 @@ function StripIsland(props: {
             keep();
             if(!item.fresh || !animated()) return;
             cell.animate({width: ['0px', STRIP_CELL + 'px']}, {duration: STRIP_ITEM_MS, easing: 'ease-in-out'});
-            (cell.firstElementChild as HTMLElement)?.animate({scale: [0, 1]}, {duration: STRIP_ITEM_MS, easing: STRIP_POP_EASING});
+            (cell.firstElementChild as HTMLElement)?.animate({scale: [0, 1]}, {duration: STRIP_ITEM_MS, easing: EASE_OUT_BACK});
           });
 
           createEffect(on(item.leaving, (leaving) => {

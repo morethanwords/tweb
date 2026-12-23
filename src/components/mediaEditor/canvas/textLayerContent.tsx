@@ -76,7 +76,7 @@ export default function TextLayerContent(props: ResizableLayerProps) {
         const innerDiv = contentEditable.children[0];
         const innerDivRange = contentEditable.ownerDocument.createRange();
         innerDivRange.selectNodeContents(innerDiv);
-        innerDivRange.collapse(false); // Collapse to the end of the inner div
+        innerDivRange.collapse(false);
 
         selection.removeAllRanges();
         selection.addRange(innerDivRange);

@@ -5,6 +5,7 @@
 
 import { ensureCreated, flush, markDirty, mirroredId } from './capture';
 import { diag, hostBinary, hostCanvas, query, stageCanvas, stagedCanvasCount, unsupported } from './host';
+import { CANVAS_MAX_COLOR_STOPS, CANVAS_MAX_PAINTS, CANVAS_MAX_PATHS } from '../shared/canvas-policy';
 
 const CALLS = [
   'save', 'restore', 'scale', 'rotate', 'translate', 'transform', 'setTransform', 'resetTransform', 'clearRect', 'fillRect',
@@ -255,7 +256,6 @@ function seal(canvas: any) {
 const bufferedOf = (canvas: any, cmds: Buffer) => cmds.length + (sealedCounts.get(canvas) ?? 0);
 const contexts = new WeakMap<object, Context2D>();
 const measureCache = new Map<string, any>();
-let objectSeq = 1;
 
 function buffer(canvas: any): Buffer {
   let cmds = pending.get(canvas);
@@ -287,36 +287,47 @@ export function flushCanvases(push: (op: any) => void) {
   readers.clear();
 }
 
-const gradientSlots = new WeakMap<object, { next: number; slots: { id: number; value: WeakRef<CanvasGradient> }[] }>();
-
-function gradientId(canvas: object, value: CanvasGradient): number {
-  let pool = gradientSlots.get(canvas);
-  if (!pool) gradientSlots.set(canvas, pool = { next: 0, slots: [] });
-  if (pool.slots.length < 4096) {
-    const id = objectSeq++;
-    pool.slots.push({ id, value: new WeakRef(value) });
-    return id;
-  }
-  for (let n = 0; n < pool.slots.length; n++) {
-    const index = pool.next;
-    pool.next = (index + 1) % pool.slots.length;
-    const slot = pool.slots[index];
-    if (!slot.value.deref()) {
-      slot.value = new WeakRef(value);
-      return slot.id;
+/**
+ * Handles numbered 1…size, one reused once the object that held it is collected, never while it lives: the renderer
+ * keeps an object per handle, so live objects stay bounded without dropping one the widget still draws with.
+ * tweb: one pool per kind for the whole widget, Path2D included (Web A 1.12; upstream had gradients alone, per canvas).
+ */
+export class HandlePool<T extends object> {
+  slots: WeakRef<T>[] = [];
+  next = 0;
+  constructor(readonly size: number, readonly what: string) {}
+  take(value: T): number {
+    if (this.slots.length < this.size) return this.slots.push(new WeakRef(value));
+    for (let n = 0; n < this.slots.length; n++) {
+      const index = this.next;
+      this.next = (index + 1) % this.slots.length;
+      if (!this.slots[index].deref()) {
+        this.slots[index] = new WeakRef(value);
+        return index + 1;
+      }
     }
+    throw new RangeError(`Canvas limit exceeded: more than ${this.size} live ${this.what} (max ${this.size})`);
   }
-  throw new RangeError('Too many live canvas gradients');
 }
+/** tweb: gradients and patterns share the renderer's object map, so one pool (Web A 1.12) */
+const paintHandles = new HandlePool<object>(CANVAS_MAX_PAINTS, 'canvas gradients and patterns');
+const pathHandles = new HandlePool<object>(CANVAS_MAX_PATHS, 'Path2D objects');
 
 class CanvasGradient {
   _id: number;
   _canvas: any;
-  constructor(canvas: any) { this._canvas = canvas; this._id = gradientId(canvas, this); }
-  addColorStop(offset: number, color: string) { buffer(this._canvas).push(['gs', this._id, Number(offset), String(color)]); }
+  _stops = 0;
+  constructor(canvas: any) { this._canvas = canvas; this._id = paintHandles.take(this); }
+  addColorStop(offset: number, color: string) {
+    // tweb: the stops past CANVAS_MAX_COLOR_STOPS are ignored, not sent (Web A 1.12)
+    if (this._stops >= CANVAS_MAX_COLOR_STOPS) return;
+    this._stops++;
+    buffer(this._canvas).push(['gs', this._id, Number(offset), String(color)]);
+  }
 }
 class CanvasPattern {
-  _id = objectSeq++;
+  _id: number;
+  constructor() { this._id = paintHandles.take(this); } // tweb: a pooled handle, as gradients (Web A 1.12)
   setTransform() {}
 }
 
@@ -374,18 +385,29 @@ function radiiArg(r: any): any {
 }
 
 export class Path2D {
-  _id = objectSeq++;
+  _id: number;
   _d: string | null;
   _cmds: any[][] = [];
   _sent = new WeakMap<object, number>();
   constructor(init?: any) {
+    this._id = pathHandles.take(this); // tweb: a pooled handle; all live: RangeError (Web A 1.12)
     this._d = typeof init === 'string' ? init : null;
     if (init instanceof Path2D) {
       this._d = init._d;
       this._cmds = init._cmds.map((c) => [...c]);
     }
   }
-  addPath(p: Path2D) { this._cmds.push(...p._cmds.map((c) => [...c])); }
+  /**
+   * tweb: the source's SVG data goes as `addSvgPath` before its commands (it drew nothing: Web A 1.3), both taken
+   * before anything is appended, so `p.addPath(p)` adds `p` as it was.
+   */
+  addPath(p: Path2D) {
+    if (!(p instanceof Path2D)) throw new TypeError("Failed to execute 'addPath' on 'Path2D': parameter 1 is not of type 'Path2D'.");
+    const d = p._d;
+    const cmds = p._cmds.map((c) => [...c]);
+    if (d) this._cmds.push(['addSvgPath', d]);
+    for (const c of cmds) this._cmds.push(c);
+  }
   /** Make sure the renderer-side Path2D for `canvas` is up to date. */
   _materialize(canvas: any) {
     const cmds = buffer(canvas);

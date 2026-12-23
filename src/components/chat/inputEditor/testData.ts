@@ -299,8 +299,6 @@ export function createChatInputEditorTestData({
         },
         content: [text('Map caption')]
       },
-      // every look a button can have: inside the text, a row's (with its type's corner icon), each
-      // colour, the link style, each alignment, a label too long for its button
       {
         type: 'paragraph',
         content: [

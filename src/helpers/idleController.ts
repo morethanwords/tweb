@@ -14,7 +14,6 @@ export class IdleController extends EventListenerBase<{
   private focusPromise: Promise<void>;
   private focusResolve: () => void;
 
-  // * the app is out of sight though the window has the focus (see holdFocus)
   private holds = 0;
   private heldPromise: Promise<void>;
   private heldResolve: () => void;
@@ -22,6 +21,9 @@ export class IdleController extends EventListenerBase<{
   private boundWindow: Window;
   private onBlur = () => {
     this.isIdle = true;
+    if(this._isIdle) {
+      this.waitForFocus();
+    }
   };
   private onActive = () => {
     this.isIdle = false;
@@ -32,7 +34,10 @@ export class IdleController extends EventListenerBase<{
 
     this._isIdle = !DO_NOT_IDLE;
     this.focusPromise = Promise.resolve();
-    this.focusResolve = () => {};
+    // A window already focused at startup will receive no focus event to release the wait.
+    if(this._isIdle && !getAppWindow().document.hasFocus()) {
+      this.waitForFocus();
+    }
 
     // Track blur/focus/activity on whichever window the app currently lives in — the tab, or the
     // Document PiP window while popped out. Bound to the MAIN window only, the app would look idle the
@@ -43,12 +48,22 @@ export class IdleController extends EventListenerBase<{
 
     this.addEventListener('change', (idle) => {
       if(idle) {
-        this.focusPromise = new Promise((resolve) => {
-          this.focusResolve = resolve;
-        });
+        this.waitForFocus();
       } else {
-        this.focusResolve();
+        const resolve = this.focusResolve;
+        this.focusResolve = undefined;
+        resolve?.();
       }
+    });
+  }
+
+  private waitForFocus() {
+    if(this.focusResolve) {
+      return;
+    }
+
+    this.focusPromise = new Promise((resolve) => {
+      this.focusResolve = resolve;
     });
   }
 
@@ -58,13 +73,16 @@ export class IdleController extends EventListenerBase<{
       prev.removeEventListener('blur', this.onBlur);
       prev.removeEventListener('focus', this.onActive);
       prev.removeEventListener(FOCUS_EVENT_NAME, this.onActive);
+      prev.removeEventListener('keydown', this.onActive, {capture: true});
     }
 
     this.boundWindow = win;
     win.addEventListener('blur', this.onBlur);
     win.addEventListener('focus', this.onActive);
-    // * Prevent setting online after reloading page — wake on the first activity in this window
     win.addEventListener(FOCUS_EVENT_NAME, this.onActive, {once: true, passive: true});
+    // * a key pressed is activity too: a page that started in the window in use hears of no focus, and used with
+    // * the keyboard alone (a passcode typed) it would count as idle all along
+    win.addEventListener('keydown', this.onActive, {once: true, passive: true, capture: true});
 
     // Moving the app INTO a window (PiP pop-in/out) is itself active use of that window — wake up so
     // animations keep playing even though the window we left has just blurred.

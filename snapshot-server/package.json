@@ -4,7 +4,7 @@
   "description": "A little app (webpage + server) to take snapshot of the local storage and IndexedDB of the browser",
   "main": "index.js",
   "scripts": {
-    "dev": "nodemon index.js",
+    "dev": "node --watch index.js",
     "start": "node ."
   },
   "keywords": [],
@@ -13,8 +13,5 @@
   "dependencies": {
     "express": "^5.3.0",
     "stream-json": "^3.7.0"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.14"
   }
 }

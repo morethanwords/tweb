@@ -4,7 +4,7 @@ import {InputFileLocation} from '@layer';
 import getClientAccount from '@lib/serviceWorker/clientAccounts';
 import type {DownloadOptions} from '@appManagers/apiFileManager';
 import {get500ErrorResponse} from '@lib/serviceWorker/errors';
-import {serviceMessagePort} from '@lib/serviceWorker/index.service';
+import {getMtprotoMessagePort, serviceMessagePort} from '@lib/serviceWorker/index.service';
 
 import {ctx, swLog} from '@lib/hls/common';
 import {createHlsVideoSource} from '@lib/hls/createHlsVideoSource';
@@ -21,7 +21,7 @@ export async function onHlsPlaylistFetch(event: FetchEvent, params: string, sear
 
     const docId = (options.location as InputFileLocation.inputDocumentFileLocation)?.id;
 
-    const altDocs = await serviceMessagePort.invoke('requestAltDocsByDoc', {docId, accountNumber});
+    const altDocs = await serviceMessagePort.invoke('requestAltDocsByDoc', {docId, accountNumber}, undefined, getMtprotoMessagePort());
 
     if(!altDocs) throw new Error('No alt docs found for document');
 

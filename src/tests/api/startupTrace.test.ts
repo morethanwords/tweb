@@ -47,14 +47,10 @@ describeOrSkip('startup trace', () => {
       return promise;
     };
 
-    // Mimic typical startup actions a freshly-opened tweb tab issues:
-    // 1) sync updates state
     client.managers.apiUpdatesManager.attach();
-    // 2) load the first dialog page (the chat list)
     const dialogsP = (client.managers.dialogsStorage as any).getDialogs({limit: 20});
     if(dialogsP?.then) await dialogsP.catch(() => {});
 
-    // Let any cascading calls (getDifference, getFullUser, getAppConfig, ...) settle
     await new Promise((r) => setTimeout(r, 7000));
 
     if(TRACE) {
@@ -105,7 +101,6 @@ function printTrace(calls: Call[]) {
     );
   }
 
-  // Aggregate by method
   const byMethod = new Map<string, {count: number; totalDur: number}>();
   for(const c of calls) {
     const e = byMethod.get(c.method) || {count: 0, totalDur: 0};

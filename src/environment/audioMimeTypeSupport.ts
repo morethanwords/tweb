@@ -24,7 +24,6 @@ export const RICH_MESSAGE_AUDIO_MIME_TYPES_SUPPORTED: Set<AUDIO_MIME_TYPE> = new
   'audio/ogg'
 ]);
 
-/** The set is keyed by the literal union, so the narrowing cast lives here once. */
 export function isRichMessageAudioMimeType(mimeType: string): mimeType is AUDIO_MIME_TYPE {
   return RICH_MESSAGE_AUDIO_MIME_TYPES_SUPPORTED.has(mimeType as AUDIO_MIME_TYPE);
 }

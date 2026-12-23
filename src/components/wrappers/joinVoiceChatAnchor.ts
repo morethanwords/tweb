@@ -16,12 +16,6 @@ export default function wrapJoinVoiceChatAnchor(message: Message.messageService)
     | MessageAction.messageActionInviteToGroupCall
     | MessageAction.messageActionGroupCall;
 
-  // Legacy voice/video chat in a group/channel — the tg:// URL flow routes
-  // through appImManager.joinGroupCall. Only the messageActionGroupCall /
-  // messageActionInviteToGroupCall variants carry an InputGroupCall on their
-  // `call` field, and both only ever appear for a chat peer. Conference calls
-  // (messageActionConferenceCall, always a private chat) are joined from their
-  // own bubble instead — see `wrapCallBubble`.
   const call = (action as MessageAction.messageActionInviteToGroupCall).call as InputGroupCall.inputGroupCall;
   if(!call || call._ !== 'inputGroupCall') {
     return document.createElement('span');

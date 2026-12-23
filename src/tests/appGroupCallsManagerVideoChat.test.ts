@@ -1,10 +1,3 @@
-/*
- * A video chat's own management, through AppGroupCallsManager: its title
- * (phone.editGroupCallTitle), inviting the chat's members
- * (phone.inviteToGroupCall, in tdesktop's slices of ten) and who we are shown
- * as (phone.getGroupCallJoinAs / phone.saveDefaultGroupCallJoinAs, and the
- * `join_as` every join and every edit of our own row carries).
- */
 
 import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
@@ -205,7 +198,6 @@ describe('AppGroupCallsManager — join as', () => {
     expect(invokeApi.mock.calls[0][1].join_as).toEqual({_: 'inputPeerSelf'});
   });
 
-  // * the phone.joinGroupCall requests joins with these options send
   async function getJoinRequests(...joins: Array<Parameters<ReturnType<typeof makeManager>['manager']['joinGroupCall']>[2]>) {
     const params: DataJSON = {_: 'dataJSON', data: '{"ssrc":1}'};
     const {manager, invokeApi} = makeManager({
@@ -237,7 +229,6 @@ describe('AppGroupCallsManager — join as', () => {
     ]);
   });
 
-  // * tdesktop GroupCall::sendJoinRequest: `invite_hash` only with a link's speaker invite
   it('hands a link\'s speaker invite over with the join, and none without one', async() => {
     const requests = await getJoinRequests({type: 'main', inviteHash: 'speaker'}, {type: 'main'});
 
@@ -267,7 +258,6 @@ describe('AppGroupCallsManager — join as', () => {
   });
 });
 
-// * what a link may put us into: the chat's call as the server has it now, and only the one the link names
 describe('AppGroupCallsManager — the call a link points at', () => {
   const chatFullWithCall = (call?: object) => ({_: 'channelFull', call} as ChatFull);
 

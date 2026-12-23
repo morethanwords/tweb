@@ -18,21 +18,11 @@ import {compareNanos, shortAddress, walletNftName} from '@components/wallet/form
 import pause from '@helpers/schedulers/pause';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/**
- * The send path that screens share: who receives, how much, and the steps around the engine — getting a key onto
- * the device first when it has none, choosing the fee-free delivery when Telegram pays, and showing the
- * transfer as "Sending" until the server finds it.
- */
-
 export type WalletRecipient = {
-  /** as it is shown and sent: user-friendly */
   address: string,
-  /** a wallet contract is sent to non-bounceable, an unknown contract bounceable */
   bounce: boolean,
   userId?: UserId,
-  /** the recipient's wallet key, for an encrypted comment */
   publicKey?: Uint8Array,
-  /** the .ton name it was resolved from */
   domain?: string
 };
 
@@ -40,35 +30,24 @@ export type WalletSendDraft = {
   recipient: WalletRecipient,
   nanograms: string,
   comment?: string,
-  /** private (encrypted) comment */
   encryptComment?: boolean,
-  /** a link's own message body (BOC, base64), sent when no comment is written */
-  payload?: string,
-  /** a link's deadline, unix seconds */
   expiresAt?: number,
-  /** Telegram pays the fee, as the screen that showed it decided; left out, the send decides */
   gasless?: boolean,
-  /** `nanograms` is the whole balance: everything goes, the network fee taken out of it (iOS) */
   sendAll?: boolean,
-  /** the fee quoted for the draft: what a whole-balance transfer delivers is the balance less this */
   fee?: string
 };
 
-/** a comment's limit in UTF-8 bytes, private or public (tdesktop kSendCommentMaxBytes, Android) */
 export const COMMENT_MAX_BYTES = 960;
-/** the field counts down this close to the limit: almost no comment ever shows it (tdesktop kSendCommentWarnBytes) */
 export const COMMENT_WARN_BYTES = 50;
 
 export function commentBytes(comment: string) {
   return new TextEncoder().encode(comment).length;
 }
 
-/** what is left of the limit for `comment`, below zero past it */
 export function commentBytesLeft(comment: string) {
   return COMMENT_MAX_BYTES - commentBytes(comment.trim());
 }
 
-/** What a draft hands the recipient: everything but the fee when it sends the whole balance. */
 export function getDeliveredNanos(draft: Pick<WalletSendDraft, 'nanograms' | 'sendAll' | 'fee'>) {
   if(!draft.sendAll || !draft.fee) {
     return draft.nanograms;
@@ -87,7 +66,6 @@ export function canEncryptCommentTo(store: WalletStore, recipient: WalletRecipie
   return store.session.canEncryptCommentFor(store.status(), recipient.address, recipient.publicKey).catch(() => true);
 }
 
-/** a send waits this long at most for whether the recipient can read a private comment */
 export const COMMENT_PRIVACY_TIMEOUT = 10e3;
 
 /**
@@ -98,7 +76,6 @@ export function waitForCommentPrivacy(check: Promise<boolean>): Promise<boolean>
   return Promise.race([check, pause(COMMENT_PRIVACY_TIMEOUT).then(() => true)]);
 }
 
-/** The longest start of `text` that fits `bytes` of UTF-8. */
 export function truncateToBytes(text: string, bytes: number) {
   let out = '';
   for(const char of text) {
@@ -109,20 +86,8 @@ export function truncateToBytes(text: string, bytes: number) {
   return out;
 }
 
-/**
- * The wallet's 2FA prompt (iOS: performWalletAuthorizedOperation): a wrong password shakes the field, any other
- * failure closes the prompt for the caller to tell, and a password removed meanwhile is not asked for again
- */
 const WALLET_PASSWORD_PROMPT = {shakeOnWrongPassword: true, rejectOtherErrors: true, retryWithoutPassword: true};
 
-/**
- * Makes sure this device can sign. A device that only views the wallet restores the phrase from Telegram's
- * backup (asking for the 2FA password); one that has no backup to restore from cannot, the caller sends the user
- * to type the phrase.
- */
-/**
- * `stillWanted`: asked right before the password prompt — a window closing meanwhile (its hide has begun) gets none
- */
 export async function ensureWalletKey(
   store: WalletStore,
   passwordDescription: LangPackKey = 'Wallet.Restore.BackupText',
@@ -130,8 +95,6 @@ export async function ensureWalletKey(
 ): Promise<void> {
   const status = store.status();
   const session = store.session;
-  // * the key of an old wallet on this device comes first, as in tdesktop's ladder: its phrase is saved and the
-  // * key dropped, then the same action climbs again into whatever the served wallet needs
   const parked = await store.refreshParked();
   if(parked.wallets.length) {
     if(!session.ui?.resolveConflict) {
@@ -164,7 +127,6 @@ export async function ensureWalletKey(
     ...WALLET_PASSWORD_PROMPT
   }));
 
-  // * the words leave memory whether the restore took them or not
   try {
     await session.restoreFromWords(words, status);
   } finally {
@@ -189,7 +151,6 @@ export async function prepareWalletSendKey(wallet: WalletContextValue): Promise<
     return true;
   }
 
-  // * asked as the window opens: one closed meanwhile asks nothing
   const stillWanted = () => wallet.shown() && store.isOpen();
   if(!stillWanted()) {
     return false;
@@ -204,7 +165,6 @@ export async function prepareWalletSendKey(wallet: WalletContextValue): Promise<
     if(type === 'WALLET_KEY_MISSING') {
       wallet.router.push('restore');
     } else if(!isUserCancel(err)) {
-      // * what the restore says when it fails, iOS's alert (finishResolvingSigningAccess)
       import('@components/wallet/alerts').then(({showWalletError}) => showWalletError(err, 'Wallet.Restore.ErrorTitle'));
     }
 
@@ -212,10 +172,6 @@ export async function prepareWalletSendKey(wallet: WalletContextValue): Promise<
   }
 }
 
-/**
- * A send a link or a profile started ends in the recipient's chat: the window closes and the chat opens at its end,
- * where the transfer just went (iOS OpenResolvedUrl sendGrams `completed`: scrollToEndOfHistory; Android returnToChat)
- */
 export async function openWalletRecipientChat(wallet: WalletContextValue, peerId: PeerId) {
   wallet.close();
   const appImManager = hotReloadGuard.appImManager;
@@ -223,13 +179,9 @@ export async function openWalletRecipientChat(wallet: WalletContextValue, peerId
   const chat = appImManager.chat;
   if(chat?.peerId !== peerId) return;
   await chat.setPeerPromise?.catch(() => {});
-  // * past the unread ones too, as the button down there goes
   if(appImManager.chat === chat) chat.bubbles.onGoDownClick();
 }
 
-/**
- * Runs an action that the server guards with the 2FA password when the account has one
- */
 export async function withWalletPassword<T>(description: LangPackKey, action: (password?: InputCheckPasswordSRP) => Promise<T>): Promise<T> {
   const state = await rootScope.managers.passwordManager.getState();
   if(!state.pFlags.has_password) {
@@ -246,17 +198,10 @@ export async function withWalletPassword<T>(description: LangPackKey, action: (p
   });
 }
 
-/**
- * Telegram pays the fee of a transfer that is big enough, while today's free transfers last
- */
 export async function isGaslessEligible(store: WalletStore, draft: WalletSendDraft) {
   return (await loadGaslessRule(store, draft.recipient))(draft.nanograms);
 }
 
-/**
- * The same, as a rule for any amount to `recipient`: a screen asks once and then knows it as the amount is typed (iOS
- * keeps the gasless info at hand the same way)
- */
 export async function loadGaslessRule(store: WalletStore, recipient: WalletRecipient): Promise<(nanograms: string) => boolean> {
   const never = () => false;
   try {
@@ -271,7 +216,6 @@ export async function loadGaslessRule(store: WalletStore, recipient: WalletRecip
       if(compareNanos(value, min) > 0) min = value;
     }
 
-    // * one's own address pays its fee
     const own = store.status().state?.address;
     if(own && await store.session.isSameAddress(own, recipient.address)) {
       return never;
@@ -285,17 +229,15 @@ export async function loadGaslessRule(store: WalletStore, recipient: WalletRecip
 
 export async function quoteFee(store: WalletStore, draft: WalletSendDraft) {
   const status = store.status();
-  // * the engine runs one preview at a time: a stale one (an earlier keystroke, another screen) goes first
+  // The engine allows one preview at a time, so discard the previous one before requesting another.
   await store.session.cancelPreview(status);
   const preview = await store.session.previewSend(status, {
     destination: draft.recipient.address,
     bounce: draft.recipient.bounce,
     nanograms: draft.nanograms,
-    // * the whole balance plus a fee is more than there is: it is emulated the way it goes, the fee out of it
     sendAll: draft.sendAll,
     comment: draft.comment,
     encryptComment: draft.encryptComment,
-    payload: draft.payload,
     expiresAt: draft.expiresAt
   });
 
@@ -313,7 +255,6 @@ function settleSendOutcome(outcome: WalletSendOutcome) {
     throw walletError(answer.error);
   }
 
-  // * once the server took it the transfer is out, whatever phase the engine ended in
   const phase = outcome.result.phase;
   if(answer?.outcome !== 'accepted' && (phase === 'failed' || phase === 'cancelled' || phase === 'expired')) {
     throw walletError('WALLET_TRANSFER_SEND_FAILED');
@@ -322,10 +263,6 @@ function settleSendOutcome(outcome: WalletSendOutcome) {
   return answer;
 }
 
-/**
- * Signs and submits. Resolves with the pending entry shown in the history once the server took the transfer;
- * rejects with the reason when it was refused.
- */
 /**
  * The "Sending" row a transfer gets in the history. The server's answer may come after the engine stopped waiting:
  * `onAnswer` settles the row then, or, before the row exists, keeps the answer for `add`.
@@ -352,8 +289,6 @@ function createPendingRow(store: WalletStore) {
         ...fields,
         id: outcome.result.operationId,
         date: Date.now(),
-        // * an uncertain submission has no receipt yet: it stays "Sending" until the late answer, the engine's
-        // * journal or the timeout settles it
         msgHash: settled?.outcome === 'accepted' ? settled.sent.msgHash : undefined,
         failed: settled?.outcome === 'rejected' || undefined,
         draftRandomId: outcome.draftRandomId
@@ -364,21 +299,17 @@ function createPendingRow(store: WalletStore) {
 }
 
 export async function submitWalletTransfer(store: WalletStore, draft: WalletSendDraft): Promise<WalletPendingTransfer> {
-  // * a comment has its limit, private or public (tdesktop SendCommentFits): it is said before anything is asked
-  // * for, no key or password for a send that cannot go
   if(draft.comment && commentBytesLeft(draft.comment) < 0) {
     throw walletError(draft.encryptComment ? 'WALLET_COMMENT_TOO_LONG' : 'WALLET_PUBLIC_COMMENT_TOO_LONG');
   }
 
   await ensureWalletKey(store);
   const status = store.status();
-  // * "all" takes whatever is there by now: a balance that changed meanwhile is not what the screen offered to send
+  // A send-all operation takes the live balance. Refuse it if that differs from the amount the user approved.
   if(draft.sendAll && compareNanos(status.state?.balance ?? '0', draft.nanograms) !== 0) {
     throw walletError('WALLET_TRANSFER_SEND_FAILED');
   }
 
-  // * "all" pays its fee out of the balance, so it is never fee-free; a whole balance Telegram pays the fee of is
-  // * no "all" but an exact amount, the amount screen decides which (iOS WalletOperations prepareTransfer, tdesktop)
   const gasless = !draft.sendAll && (draft.gasless ?? await isGaslessEligible(store, draft));
   const nanograms = getDeliveredNanos(draft);
   const row = createPendingRow(store);
@@ -389,7 +320,6 @@ export async function submitWalletTransfer(store: WalletStore, draft: WalletSend
     sendAll: draft.sendAll,
     comment: draft.comment,
     encryptComment: draft.encryptComment,
-    payload: draft.payload,
     expiresAt: draft.expiresAt,
     recipientPublicKey: draft.recipient.publicKey,
     userId: draft.recipient.userId,
@@ -404,26 +334,21 @@ export async function submitWalletTransfer(store: WalletStore, draft: WalletSend
     address: draft.recipient.address,
     comment: draft.comment,
     gasless: gasless || undefined,
-    // * what it delivers is the balance less the fee the chain takes: a row with no receipt settles within that fee
     sendAll: draft.sendAll || undefined
   });
 
   if(answer?.outcome === 'accepted') {
     toastNew({langPackKey: 'Wallet.Sent', langPackArguments: [shortAddress(draft.recipient.address)]});
   } else if(!answer && outcome.result.phase === 'submissionUnknown') {
-    // * it may be out already: the row stays "Sending" until the chain says, and nothing invites a second try (iOS)
     showTransferAlert('Wallet.Transfer.PendingTitle', 'Wallet.Transfer.PendingText');
   }
 
   return pending;
 }
 
-// MARK: Collectibles
-
 export type WalletNftDraft = {
   recipient: WalletRecipient,
   nft: WalletNftItem,
-  /** public: a collectible's comment is never encrypted */
   comment?: string
 };
 
@@ -438,10 +363,6 @@ function nftSendParams(draft: WalletNftDraft, operationId: string): WalletNftSen
   };
 }
 
-/**
- * The network fee of a collectible's transfer, from a fresh emulation that also checks the wallet still owns it.
- * The send goes with the same `operationId`.
- */
 export async function quoteNftFee(store: WalletStore, draft: WalletNftDraft, operationId: string) {
   const status = store.status();
   await store.session.cancelPreview(status);
@@ -449,11 +370,6 @@ export async function quoteNftFee(store: WalletStore, draft: WalletNftDraft, ope
   return preview.emulation.traceFeesNanograms;
 }
 
-/**
- * Signs and submits a collectible's transfer. As in tdesktop it gets a "Sending" row in the history but no local
- * chat message; once the server took it the collectible leaves the grid. Resolves with the row; rejects with the
- * reason when the transfer was refused.
- */
 export async function submitNftTransfer(store: WalletStore, draft: WalletNftDraft, operationId: string): Promise<WalletPendingTransfer> {
   await ensureWalletKey(store);
   const row = createPendingRow(store);
@@ -471,7 +387,6 @@ export async function submitNftTransfer(store: WalletStore, draft: WalletNftDraf
 
   const outcome = await store.session.sendNft(store.status(), {
     ...nftSendParams(draft, operationId),
-    // * an answer after the engine stopped waiting still settles it
     onAnswer: (answer) => {
       row.onAnswer(answer);
       if(returned && answer.outcome === 'accepted') onAccepted();
@@ -479,7 +394,6 @@ export async function submitNftTransfer(store: WalletStore, draft: WalletNftDraf
   });
 
   returned = true;
-  // * the history shows it "Sending" like a Gram transfer, the collectible in place of the amount (tdesktop)
   const {pending, accepted: settled} = row.add(outcome, settleSendOutcome(outcome), {
     nanograms: NFT_TRANSFER_ATTACHED_NANOS,
     userId: draft.recipient.userId,
@@ -495,16 +409,11 @@ export async function submitNftTransfer(store: WalletStore, draft: WalletNftDraf
   return pending;
 }
 
-/**
- * The text of a send failure, for a toast or a field error
- */
 export function getWalletErrorLangKey(error: any) {
   let type = getCommentErrorType(error) || error?.type || error?.message || '';
-  // * the engine's own refusals come as its error text
   if(/insufficient wallet balance/i.test(type)) type = 'WALLET_INSUFFICIENT';
-  // * a transfer whose outcome is not known yet may still go out: never a "try again"
   else if(/previous submission outcome is unresolved|submission outcome is unknown|already in progress/i.test(type)) type = 'WALLET_SEND_IN_PROGRESS';
-  // * the engine says "unavailable" also when the provider did not answer: only that one is worth another try
+  // The engine reports 'NFT transfer is unavailable' for both ownership failures and state lookup failures. The lookup failure can be retried.
   else if(/NFT transfer is unavailable/i.test(type) && !/failed to load fresh NFT state/i.test(type)) type = 'WALLET_NFT_UNAVAILABLE';
   else if(/NFT transfer emulation was rejected/i.test(type)) type = 'WALLET_TRANSFER_SEND_FAILED';
   switch(type) {
@@ -514,7 +423,6 @@ export function getWalletErrorLangKey(error: any) {
     case 'WALLET_SEND_IN_PROGRESS': return 'Wallet.Error.InProgress';
     case 'WALLET_INSUFFICIENT': return 'Wallet.Error.Insufficient';
     case 'WALLET_KEY_MISMATCH': return 'Wallet.Error.KeyChanged';
-    // * a key update is on its way, or the server has not seen the confirmed one yet
     case 'ROTATION_PENDING':
     case 'WALLET_ROTATION_NOT_FOUND': return 'Wallet.Backup.KeyChanging';
     case 'WALLET_PHRASE_OUTDATED': return 'Wallet.Restore.Outdated';
@@ -537,11 +445,6 @@ export function getWalletErrorLangKey(error: any) {
   }
 }
 
-/**
- * A comment that could not go the way it was asked to: too long (960 bytes, private or public, checked before the
- * send; the engine's own limit on the encrypted body), a recipient whose wallet cannot take an encrypted one, or an
- * encryption that failed
- */
 function getCommentErrorType(error: any) {
   const type: string = error?.type || error?.message || '';
   if(type === 'WALLET_COMMENT_TOO_LONG' || /encrypted comment exceeds/i.test(type)) return 'WALLET_COMMENT_TOO_LONG';
@@ -550,14 +453,10 @@ function getCommentErrorType(error: any) {
   if(/encrypted comment|recipient public key|peer Ed25519 public key/i.test(type)) return 'WALLET_COMMENT_ENCRYPTION_FAILED';
 }
 
-/** An alert with an OK, as iOS says what went wrong with a transfer */
 function showTransferAlert(title: LangPackKey, text: LangPackKey) {
   import('@components/wallet/alerts').then(({showWalletAlert}) => showWalletAlert({title, text}));
 }
 
-/**
- * Shows why a transfer did not go: what is wrong with its comment in an alert of its own (iOS), the rest as a toast
- */
 export function showWalletSendError(error: any) {
   switch(getCommentErrorType(error)) {
     case 'WALLET_COMMENT_TOO_LONG':
@@ -579,10 +478,6 @@ export function showWalletSendError(error: any) {
 
 const TOO_FRESH_REGEXP = /^(?:PASSWORD|SESSION)_TOO_FRESH_(\d+)$/;
 
-/**
- * A password or a session too new to export the phrase: the server says how long until it may. Resolves, once the
- * duration's formatters are in, with what turns such an error into its text (and any other into nothing).
- */
 async function loadTooFreshText() {
   const [{default: formatDuration}, {wrapFormattedDuration}] = await Promise.all([
     import('@helpers/formatDuration'),
@@ -595,9 +490,6 @@ async function loadTooFreshText() {
   };
 }
 
-/**
- * Shows a wallet failure. A password or a session too new to export the phrase says for how long.
- */
 export async function toastWalletError(error: any) {
   if(TOO_FRESH_REGEXP.test(String(error?.type || ''))) {
     const [langPackKey, langPackArguments] = (await loadTooFreshText())(error);

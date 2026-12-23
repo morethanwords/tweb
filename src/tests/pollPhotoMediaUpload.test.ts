@@ -7,7 +7,6 @@ import type {AttachedPhoto} from '@components/popups/createPoll/storeContext';
 
 const PEER_ID = 777 as PeerId;
 
-// a poll's photo, with the server answering messages.uploadMedia by `uploadMedia`
 function uploadPhoto(uploadMedia: () => Promise<unknown>) {
   const manager = Object.create(AppPollsManager.prototype) as AppPollsManager;
   Object.assign(manager as any, {
@@ -30,7 +29,6 @@ function uploadPhoto(uploadMedia: () => Promise<unknown>) {
   return (manager as any).uploadPollMedia(PEER_ID, media).deferred as Promise<unknown>;
 }
 
-// what the poll waits for: its media, settled one way or the other
 function settle(promise: Promise<unknown>) {
   return withTimeout(promise.then(() => 'uploaded', (error) => error?.type ?? 'failed'), 50, 'pending');
 }

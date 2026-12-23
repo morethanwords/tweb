@@ -14,8 +14,6 @@ export type CreateSubmenuArgs = {
   middleware: Middleware;
 };
 
-// `T` carries the menu-specific fields its owner puts on every one of its buttons
-// (DialogsContextMenu's community mode, and the like) straight through to the result
 type CreateSubmenuTriggerArgs<T> = {
   options: Pick<ButtonMenuItemOptionsVerifiable, 'text' | 'regularText' | 'icon' | 'verify' | 'separator' | 'separatorDown' | 'onClose'> & T;
   createSubmenu: (args: CreateSubmenuArgs) => MaybePromise<HTMLElement>;
@@ -72,7 +70,6 @@ export default function createSubmenuTrigger<T = {}>({
 
   const onClose = async() => {
     currentMiddleware?.destroy();
-    // Prevents hover from triggering when the menu is closing
     isDisabled = true;
     await pause(200);
     isDisabled = false;
@@ -82,7 +79,6 @@ export default function createSubmenuTrigger<T = {}>({
     ...options,
     keepOpen: true,
 
-    // * fix langpack
     get regularText() {
       const content = document.createElement('span');
       content.classList.add('submenu-label');

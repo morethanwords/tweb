@@ -1,22 +1,11 @@
 import {NodeSelection} from '@tiptap/pm/state';
 import type {EditorView} from '@tiptap/pm/view';
+import getVerticalVisibilityAdjustment from '@helpers/dom/getVerticalVisibilityAdjustment';
 
 type VerticalRect = {
   bottom: number,
   top: number
 };
-
-export function getVerticalVisibilityAdjustment(
-  target: VerticalRect,
-  viewport: VerticalRect
-) {
-  if(target.bottom - target.top > viewport.bottom - viewport.top) {
-    return target.top - viewport.top;
-  }
-  if(target.top < viewport.top) return target.top - viewport.top;
-  if(target.bottom > viewport.bottom) return target.bottom - viewport.bottom;
-  return 0;
-}
 
 function getSelectionRect(view: EditorView): VerticalRect | undefined {
   const {selection} = view.state;
@@ -44,6 +33,36 @@ function getSelectionRect(view: EditorView): VerticalRect | undefined {
 }
 
 /**
+ */
+export function getChatInputTextViewport(scroller: HTMLElement): VerticalRect | undefined {
+  return measureTextViewport(scroller, scroller.closest<HTMLElement>('.new-message-wrapper.is-expanded'));
+}
+
+function measureTextViewport(scroller: HTMLElement, wrapper: HTMLElement | null): VerticalRect | undefined {
+  const scrollerRect = scroller.getBoundingClientRect();
+  const style = scroller.ownerDocument.defaultView.getComputedStyle(scroller);
+  const topToolbar = wrapper?.querySelector<HTMLElement>(
+    '.message-input-editor-toolbar-top'
+  );
+  const bottomToolbar = wrapper?.querySelector<HTMLElement>(
+    '.message-input-editor-toolbar-bottom'
+  );
+  const topToolbarRect = topToolbar?.getBoundingClientRect();
+  const bottomToolbarRect = bottomToolbar?.getBoundingClientRect();
+  const viewport = {
+    top: Math.max(
+      scrollerRect.top + (parseFloat(style.paddingTop) || 0),
+      topToolbarRect?.bottom || scrollerRect.top
+    ),
+    bottom: Math.min(
+      scrollerRect.bottom - (parseFloat(style.paddingBottom) || 0),
+      bottomToolbarRect?.top || scrollerRect.bottom
+    )
+  };
+  return viewport.bottom > viewport.top ? viewport : undefined;
+}
+
+/**
  * Keeps the editor selection between the expanded composer's overlay toolbars.
  * Returning false lets ProseMirror retain its regular horizontal and ancestor
  * scrolling after this editor-local vertical correction.
@@ -59,27 +78,8 @@ export default function keepChatInputSelectionVisible(
   const target = explicitTarget?.getBoundingClientRect() || getSelectionRect(view);
   if(!target || target.top === 0 && target.bottom === 0) return false;
 
-  const scrollerRect = scroller.getBoundingClientRect();
-  const style = scroller.ownerDocument.defaultView.getComputedStyle(scroller);
-  const topToolbar = wrapper.querySelector<HTMLElement>(
-    '.message-input-editor-toolbar-top'
-  );
-  const bottomToolbar = wrapper.querySelector<HTMLElement>(
-    '.message-input-editor-toolbar-bottom'
-  );
-  const topToolbarRect = topToolbar?.getBoundingClientRect();
-  const bottomToolbarRect = bottomToolbar?.getBoundingClientRect();
-  const viewport = {
-    top: Math.max(
-      scrollerRect.top + (parseFloat(style.paddingTop) || 0),
-      topToolbarRect?.bottom || scrollerRect.top
-    ),
-    bottom: Math.min(
-      scrollerRect.bottom - (parseFloat(style.paddingBottom) || 0),
-      bottomToolbarRect?.top || scrollerRect.bottom
-    )
-  };
-  if(viewport.bottom <= viewport.top) return false;
+  const viewport = measureTextViewport(scroller, wrapper);
+  if(!viewport) return false;
 
   const adjustment = getVerticalVisibilityAdjustment(target, viewport);
   if(adjustment) scroller.scrollTop += adjustment;

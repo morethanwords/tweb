@@ -31,10 +31,8 @@ $btn-menu-z-index: 4;
   border: none;
   padding: .5rem;
   position: relative;
-  // overflow: hidden;
-  transition: color .15s ease-in-out, opacity .15s ease-in-out/* , background-color .15s ease-in-out */;
+  transition: color .15s ease-in-out, opacity .15s ease-in-out;
 
-  /* kostil */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -54,7 +52,6 @@ $btn-menu-z-index: 4;
   position: absolute !important;
   bottom: var(--offset);
   inset-inline-end: var(--offset);
-  //transition: .2s ease;
   transition: transform var(--btn-corner-transition) !important;
   transform: translate3d(0, var(--translateY), 0);
   z-index: 1;
@@ -72,7 +69,6 @@ $btn-menu-z-index: 4;
   justify-content: center;
   padding: 0 !important;
 
-  // a11y: a corner button slid out of view is no tab stop
   :where(.a11y) & {
     visibility: hidden;
   }
@@ -116,11 +112,9 @@ $btn-menu-z-index: 4;
   &-submenu {
     z-index: $btn-menu-z-index + 1;
   }
-  // transform: scale(.8) !important;
   font-size: 1rem;
   min-width: 11.25rem;
-  // max-width: 16.25rem;
-  -webkit-touch-callout: none; /* disable the IOS popup when long-press on a link */
+  -webkit-touch-callout: none;
   width: max-content;
   transform-origin: var(--transform-origin-x) var(--transform-origin-y);
 
@@ -138,7 +132,6 @@ $btn-menu-z-index: 4;
     transform: var(--transform-extra) scale(.8);
     transition: opacity var(--btn-menu-transition), transform var(--btn-menu-transition), visibility var(--btn-menu-transition);
 
-    // reduced: a menu fades where it opens, in and out
     @include animation-level-below(2) {
       transform: var(--transform-extra);
     }
@@ -154,8 +147,7 @@ $btn-menu-z-index: 4;
 
   &,
   &-items,
-  &-reactions-container/* ,
-  &-reactions-bubble-big */ {
+  &-reactions-container {
     background-color: var(--menu-background-color);
     backdrop-filter: var(--menu-backdrop-filter);
   }
@@ -233,12 +225,6 @@ $btn-menu-z-index: 4;
     }
   }
 
-  /* &:not(.active) {
-    &, .btn-menu-item {
-      pointer-events: none !important;
-    }
-  } */
-
   &.bottom-left {
     --transform-origin-x: var(--transform-origin-inline-end);
     --transform-origin-y: top;
@@ -305,9 +291,6 @@ $btn-menu-z-index: 4;
     pointer-events: all !important;
     color: var(--primary-text-color);
     text-transform: none;
-    // white-space: nowrap;
-    // overflow: hidden;
-    // text-overflow: ellipsis;
     align-items: center;
     text-align: start;
     font-size: var(--font-size-14);
@@ -320,7 +303,6 @@ $btn-menu-z-index: 4;
     &.a {
       .btn-menu-item-icon {
         font-family: "Roboto" !important;
-        // font-weight: var(--font-weight-bold);
         width: var(--icon-size);
         text-align: center;
       }
@@ -363,11 +345,6 @@ $btn-menu-z-index: 4;
         visibility: hidden;
       }
     }
-
-    // background-blend-mode: overlay, normal;
-    // @include hover() {
-    //   background: linear-gradient(0deg, rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.2)), rgba(0, 0, 0, 0.05);
-    // }
 
     @include hover-background-effect();
 
@@ -456,7 +433,6 @@ $btn-menu-z-index: 4;
 
       &,
       &-fake {
-        // margin-top: 1px;
         pointer-events: none;
       }
 
@@ -495,14 +471,8 @@ $btn-menu-z-index: 4;
       --margin-right: -.6875rem;
       flex: 0 0 auto;
       inset-inline-end: .5rem;
-      // margin-right: -1.5rem;
-      // margin-left: 1rem;
       position: absolute;
       pointer-events: none;
-
-      /* @include respond-to(handhelds) {
-        margin-right: -.875rem;
-      } */
     }
 
     &.is-multiline,
@@ -525,7 +495,6 @@ $btn-menu-z-index: 4;
     }
 
     &.is-secondary {
-      // --icon-margin: .5rem;
       font-size: .75rem;
     }
     .submenu-label {
@@ -540,18 +509,12 @@ $btn-menu-z-index: 4;
         flex: 1 1 auto;
       }
 
-      // the arrow only: a label's text may hold icons of its own (a premium star)
       &-arrow {
         font-size: 20px;
         transform: rotate(calc(-90deg * var(--reflect)));
         color: var(--secondary-color);
       }
     }
-
-    // &.is-smaller {
-    //   --icon-margin: .5rem;
-    //   font-size: .75rem;
-    // }
 
     .checkbox-field-toggle {
       padding: 0;
@@ -610,15 +573,6 @@ $btn-menu-z-index: 4;
     pointer-events: all;
   }
 
-  /* &-overlay {
-    position: fixed !important;
-    left: -100vw;
-    right: -100vw;
-    top: -100vh;
-    bottom: -100vh;
-    z-index: 1;
-    background-color: rgba(0, 0, 0, .2);
-  } */
   &-overlay {
     position: fixed !important;
     left: 0;
@@ -627,10 +581,9 @@ $btn-menu-z-index: 4;
     bottom: 0;
     z-index: $btn-menu-z-index;
     cursor: default;
-    //background-color: rgba(0, 0, 0, .2);
   }
 
-  /* &-toggle  */&-overlay {
+  &-overlay {
     left: -100vw;
     right: -100vw;
     top: calc(var(--100vh) * -1);
@@ -655,11 +608,6 @@ $btn-menu-z-index: 4;
     color: var(--input-placeholder-color);
     font-weight: 500;
     font-size: 12px;
-    // cursor: default;
-
-    /* &-text {
-      margin-top: -.125rem;
-    } */
   }
 
   hr {
@@ -686,12 +634,8 @@ $btn-menu-z-index: 4;
     max-height: 100%;
     height: inherit;
     border-radius: inherit;
-    // background-color: var(--menu-background-color);
-    // backdrop-filter: var(--menu-backdrop-filter);
-    // filter: drop-shadow(0 .125rem .5rem rgba(0, 0, 0, .24));
 
-    &-container/* ,
-    &-bubble-big */ {
+    &-container {
       filter: drop-shadow(0 .125rem .5rem rgba(0, 0, 0, .24));
     }
 
@@ -709,17 +653,13 @@ $btn-menu-z-index: 4;
     }
 
     &-container {
-      --height: 2.5rem; // 3
+      --height: 2.5rem;
       --bubble-side-offset: -2.5rem;
       --other-side-offset: -1rem;
       --menu-offset: calc((var(--height) + .5rem) * -1);
-      // position: absolute;
       margin-top: var(--menu-offset);
-      // margin-inline-start: var(--other-side-offset);
-      // left: var(--bubble-side-offset);
       inset-inline-end: var(--bubble-side-offset);
       display: flex;
-      // justify-content: flex-end;
       height: var(--height);
       z-index: 4;
       border-radius: var(--height);
@@ -750,7 +690,6 @@ $btn-menu-z-index: 4;
         justify-content: center;
         position: absolute;
         min-width: 3.5rem;
-        // max-width: calc(100% + (var(--bubble-side-offset) + var(--other-side-offset)) * -1);
 
         &:not(.is-visible) {
           opacity: 0 !important;
@@ -773,40 +712,6 @@ $btn-menu-z-index: 4;
           --height: 2.5rem;
         }
       }
-
-      // &-vertical {
-      //   // top: var(--other-side-offset);
-      //   // left: calc((var(--height) + .5rem) * -1);
-      //   width: var(--height);
-      //   height: var(--width);
-      //   max-width: var(--height);
-      //   max-height: var(--width);
-      //   flex-direction: column;
-      //   margin-top: 0;
-      //   margin-inline-start: var(--menu-offset);
-
-      //   .btn-menu-reactions {
-      //     width: inherit;
-      //     height: auto;
-      //     display: flex;
-      //     flex-direction: column;
-      //     transform-origin: top right;
-
-      //     .inner-shadow {
-      //       --inner-shadow-degree: 180deg;
-      //     }
-      //   }
-
-      //   .btn-menu-reactions-reaction {
-      //     --padding-vertical: var(--padding-base);
-      //     --padding-horizontal: 0rem;
-      //   }
-
-      //   .btn-menu-reactions-bubble-big {
-      //     right: calc(var(--size) / -2);
-      //     bottom: var(--offset);
-      //   }
-      // }
     }
 
     &-description {
@@ -823,20 +728,12 @@ $btn-menu-z-index: 4;
       z-index: -1;
       background-color: inherit;
 
-      /* &-small {
-        width: .5rem;
-        height: .5rem;
-        right: .5rem;
-        bottom: -1.25rem;
-      } */
-
       &-big {
         --size: 1rem;
         --offset: calc(var(--height) / 2);
         width: var(--size);
         height: calc(var(--size) / 2);
         inset-inline-end: var(--offset);
-        // left: var(--offset);
         bottom: calc(var(--size) / -2);
         border-top: 0;
         border-left: 0;
@@ -871,7 +768,7 @@ $btn-menu-z-index: 4;
     }
 
     &-reaction {
-      --size: 1.75rem; // 2.25
+      --size: 1.75rem;
       --padding-base: .25rem;
       --padding-vertical: 0rem;
       --padding-horizontal: var(--padding-base);
@@ -931,7 +828,6 @@ $btn-menu-z-index: 4;
       margin-inline-end: .25rem;
     }
 
-    // * for mobiles
     .currency-star-icon {
       width: 100%;
       height: 100%;
@@ -991,7 +887,6 @@ $btn-menu-z-index: 4;
   opacity: 0.5;
 }
 
-// * a menu item for a person (ButtonMenuPeerText): the name over a smaller grey line
 .btn-menu-item-peer {
   display: flex;
   min-width: 0;
@@ -1061,7 +956,6 @@ $btn-menu-z-index: 4;
     transform: scale(0.5);
     opacity: 0;
 
-    // reduced: it fades where it stands
     @include animation-level-below(2) {
       transform: none;
     }
@@ -1082,13 +976,12 @@ $btn-menu-z-index: 4;
   cursor: pointer;
   overflow: hidden;
   position: relative;
-  padding: 0; // new
+  padding: 0;
   transition: opacity var(--transition-standard-out), background-color var(--transition-standard-out), color var(--transition-standard-out);
   line-height: var(--line-height);
   text-transform: uppercase;
 
   @include hover() {
-    // transition: /* .2s background-color,  */.2s opacity;
     background: var(--dark-primary-color);
   }
 
@@ -1126,7 +1019,6 @@ $btn-menu-z-index: 4;
   }
 }
 
-// ! example: multiselect input, button in pinned messages chat, settings, chat background tab
 .btn-transparent {
   color: var(--primary-text-color);
   background-color: transparent;
@@ -1136,7 +1028,7 @@ $btn-menu-z-index: 4;
   height: $button-height;
   text-transform: unset;
   font-weight: normal;
-  line-height: var(--line-height); // * it centers the text
+  line-height: var(--line-height);
 
   @include hover-background-effect();
 
@@ -1148,7 +1040,6 @@ $btn-menu-z-index: 4;
     @include hover-background-effect(primary);
   }
 
-  // * tgico
   .button-icon {
     color: var(--secondary-text-color);
     font-size: 1.5rem;
@@ -1220,7 +1111,6 @@ $btn-menu-z-index: 4;
   cursor: pointer !important;
   pointer-events: all !important;
 
-  // * a tile takes its colours from the row it stands in, the open state's too
   &:not(.btn-primary):not(.btn-corner, .btn-tile).menu-open {
     background-color: var(--light-secondary-text-color);
 
@@ -1242,8 +1132,6 @@ $btn-menu-z-index: 4;
   }
 }
 
-// * `Button.Tile`: an icon over a short label, one of a row of equal buttons (a profile's header, a
-// * gift's), 58px high as iOS has them; the row gives the colours
 .btn-tile {
   position: relative;
   flex: 1 1 0;
@@ -1288,14 +1176,9 @@ $btn-menu-z-index: 4;
   background: var(--primary-color);
   color: #fff;
 
-  // the contrast-checked fill, with the a11y layer (Increase Contrast is part of it)
   :where(.a11y) & {
     background: var(--primary-button-color, var(--primary-color));
   }
-
-  /* .c-ripple__circle {
-    background-color: var(--light-primary-color);
-  } */
 }
 
 .call-button {
@@ -1308,10 +1191,8 @@ $btn-menu-z-index: 4;
   font-size: 1.5rem;
   position: relative;
   border-radius: 50%;
-  // No backdrop blur: over a playing video it is re-rendered every frame, and the call panels
-  // stuttered with it.
-  // These are native <button>s, so the UA stylesheet paints a 2px outset
-  // ButtonBorder around every circle unless it is cleared here.
+  // No backdrop blur: over a playing video it is re-rendered every frame and the call panels stuttered. Native
+  // <button>s: the UA paints a 2px outset ButtonBorder around every circle unless cleared here.
   border: none;
 
   &-container {
@@ -1341,40 +1222,12 @@ $btn-menu-z-index: 4;
   }
 }
 
-// .btn-update {
-//   position: absolute;
-//   right: 0;
-//   bottom: 0;
-//   left: 0;
-//   height: 2.5rem;
-//   line-height: 2.5rem;
-//   text-align: center;
-//   color: #fff;
-
-//   &-weave {
-//     position: absolute;
-//     top: 0;
-//     right: 0;
-//     bottom: -2.5rem;
-//     left: 0;
-//     z-index: -1;
-//     transform: scale(1, -1);
-
-//     &-canvas {
-//       width: 100%;
-//       height: 100%;
-//     }
-//   }
-// }
-
 .btn-update {
   width: auto;
   padding: 0 2rem !important;
   border-radius: var(--size);
   font-size: 1rem;
   font-weight: var(--font-weight-bold);
-  /* margin-right: calc(var(--size) + 0.5rem); */
-  /* left: var(--offset); */
   inset-inline-end: auto !important;
 }
 

@@ -121,8 +121,6 @@ test('local clearing retains the ordering of an already dispatched write', async
   expect(invokeApi.mock.calls.map(([, params]) => (params as {message: string}).message)).toEqual(['Old', 'New']);
 });
 
-// * lines typed fast are saved one by one (Shift+Enter saves at once): a save queued behind another when the message
-// * is sent would reach the server after the send's `clear_draft` and bring the draft back
 for(const threadId of [undefined, 7]) {
   test(`a send drops a save still queued behind one on its way (${threadId ? 'a topic' : 'a chat'})`, async() => {
     const {manager, save, invokeApi} = setup();

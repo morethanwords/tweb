@@ -40,7 +40,8 @@ import {sliceTextWithEntities} from '@lib/richTextProcessor/sliceTextWithEntitie
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {useAppConfig} from '@stores/appState';
 import {usePeer} from '@stores/peers';
-import {batch, createEffect, createMemo, createSelector, createSignal, createUniqueId, For, Match, on, onCleanup, Show, Switch, untrack} from 'solid-js';
+import {batch, createComputed, createEffect, createMemo, createSelector, createSignal, createUniqueId, For, Match, on, onCleanup, Show, Switch, untrack} from 'solid-js';
+import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
 import {createStore, reconcile, unwrap} from 'solid-js/store';
 import {Transition, TransitionGroup} from 'solid-transition-group';
 import {AddOption} from './AddOption';
@@ -108,15 +109,14 @@ export const PollMessageContent =
       }
     });
 
-    // ----- Setup / external dependencies -----
     const {rootScope, AppMediaViewerStatic, appSidebarRight, AppPollResultsTab, TranslatableMessageTsx, DocumentTsx} = useHotReloadGuard();
     const {maxOptionLength} = useCreatePollLimits();
     const middleware = createMiddleware().get();
     const questionId = createUniqueId();
 
-    // ----- Local state -----
     const [explanationToggled, setExplanationToggled] = createSignal(false);
-    const [chosenIndexes, setChosenIndexes] = createSignal<number[]>([]);
+    // Keep pending choices by option bytes because live deletions can shift their row indices.
+    const [chosenOptions, setChosenOptions] = createSignal<Uint8Array[]>([]);
     const [canFooterBeClickable, setCanFooterBeClickable] = createSignal(false);
     const [isAddingNewOptionActive, setIsAddingNewOptionActive] = createSignal(false);
     const [newOption, setNewOption] = createStore<NewOptionValues>({
@@ -208,11 +208,20 @@ export const PollMessageContent =
       if(pollId === props.poll.id) applyServerVoteRestriction(state);
     });
 
-    // ----- Poll options store & derived props -----
-    const [pollOptions] = usePollOptionsStore({
+    const [pollOptions, , findOptionIndex] = usePollOptionsStore({
       props,
       userId: rootScope.myId
     });
+
+    // * an answer that leaves the poll takes its tick with it for good: another one given its bytes later is not ticked
+    createComputed(() => {
+      pollOptions.forEach((answer) => answer.option);
+      setChosenOptions((prev) => {
+        const next = prev.filter((option) => untrack(() => findOptionIndex(option)) !== -1);
+        return next.length === prev.length ? prev : next;
+      });
+    });
+    const chosenIndexes = createMemo(() => chosenOptions().map(findOptionIndex).filter((index) => index !== -1));
 
     const {
       question,
@@ -268,9 +277,8 @@ export const PollMessageContent =
 
     setCanFooterBeClickable(willFooterBeClickable());
 
-    // ----- Mutations -----
     const resetInteractiveState = () => batch(() => {
-      setChosenIndexes([]);
+      setChosenOptions([]);
       setIsAddingNewOptionActive(false);
       setNewOption(reconcile({text: '', entities: []}));
       inputField?.setValueSilently('');
@@ -297,7 +305,6 @@ export const PollMessageContent =
       if(activeVoteRestriction()) untrack(resetInteractiveState);
     });
 
-    // Make the footer unclickable immediately when there are pending requests
     const isFooterPending = createMemo(() => sendVoteMutation.isPending() || addOptionMutation.isPending() || newOption.attachment?.type === 'pending');
     const isFooterClickable = createMemo(() => canFooterBeClickable() && !isFooterPending());
     const optionTabStop = createMemo(() => {
@@ -325,7 +332,6 @@ export const PollMessageContent =
       onCleanup(() => selection.removeEventListener('toggle', onSelecting));
     }
 
-    // ----- Media viewer payload -----
     const mediaViewerPayload = createMemo(() => {
       let idxSeed = 0;
 
@@ -356,8 +362,13 @@ export const PollMessageContent =
       return {media, indexes};
     });
 
-    // ----- Event handlers -----
-    const handleToggle = (index: number) => {
+    // * by the answer, not its place: the row of a deleted answer stays while it fades out, over the place another took
+    const handleToggle = (option: Uint8Array) => {
+      const index = findOptionIndex(option);
+      if(index === -1) {
+        return;
+      }
+
       const restriction = activeVoteRestriction();
       if(restriction) {
         showVoteRestriction(restriction);
@@ -369,11 +380,11 @@ export const PollMessageContent =
         return;
       }
 
-      setChosenIndexes(prev => {
-        if(prev.includes(index)) {
-          return prev.filter(i => i !== index);
+      setChosenOptions((prev) => {
+        if(prev.some((chosen) => compareUint8Arrays(chosen, option))) {
+          return prev.filter((chosen) => !compareUint8Arrays(chosen, option));
         } else {
-          return [...prev, index];
+          return [...prev, option];
         }
       });
     };
@@ -408,19 +419,16 @@ export const PollMessageContent =
         appSidebarRight.createTab(AppPollResultsTab).open(getOverridenMessage());
       }
 
-      // * the column shows at once, whatever the tab's own load does
       appSidebarRight.reveal();
     };
 
     const onFooterClick = wrapAsyncClickHandler(async() => {
-      // * by what the footer is now: its look follows only after the fade
       if(!willFooterBeClickable() || isFooterPending()) return;
       if(canShowViewResults()) openViewResults();
       else if(hasSelectedSomething()) await sendVoteMutation.mutateAsync(chosenIndexes());
       else if(hasTypedNewOption()) await wrappedAddOption();
     });
 
-    // ----- Effects & subscriptions -----
     subscribeOn(rootScope)('poll_update', ({poll, results}) => {
       if(poll.id !== props.poll.id) return;
 
@@ -437,7 +445,6 @@ export const PollMessageContent =
       attachSpoilerOverlay(descriptionElement(), props);
     });
 
-    // ----- Imperative controls -----
     props.controls.openMediaViewer = (idx: number) => {
       const getTarget = (idx: number): AppMediaViewerStaticTargetType => ({
         media: mediaViewerPayload().media[idx],
@@ -606,7 +613,7 @@ export const PollMessageContent =
                     hasCorrectAnswer={hasCorrectAnswer()}
                     checked={isChecked(index())}
                     tabStop={allowMultipleAnswers() || option === optionTabStop()}
-                    onToggle={() => handleToggle(index())}
+                    onToggle={() => handleToggle(option.option)}
                     onFocus={() => setFocusedOption(option)}
                     pollViewerPayload={[mediaViewerPayload().indexes.options.get(initialIdx()), elementByIndexMap]}
                     initialIdx={initialIdx()}

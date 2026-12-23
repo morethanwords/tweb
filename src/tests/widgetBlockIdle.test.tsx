@@ -1,38 +1,11 @@
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {mountWidgetBlock} from '@/tests/helpers/widgetBlockMount';
 
 const runtime = vi.hoisted(() => ({inits: [] as {visible?: boolean}[], frame: false}));
 vi.mock('@lib/apiManagerProxy', () => ({default: new Proxy({}, {get: () => (): undefined => undefined})}));
 vi.mock('@lib/widgetSandbox/theme', () => ({getWidgetTheme: () => ({}), watchChatTheme: (): undefined => undefined}));
 vi.mock('@helpers/themeController', () => ({default: {isNight: () => false}}));
-// * a widget that starts in its place (`inline`), on a host that only notes what it was made with: drawn on a shadow
-// * root, or (`frame`) in a frame
-vi.mock('@lib/widgetSandbox/runtime', async(importOriginal) => ({
-  ...(await importOriginal<typeof import('@lib/widgetSandbox/runtime')>()),
-  isWidgetSandboxSupported: () => true,
-  resolveWidgetTransport: () => 'inline',
-  loadWidgetRuntime: () => Promise.resolve({
-    prepare: () => Promise.resolve(undefined),
-    createHost: (container: HTMLElement, _html: string, init: {visible?: boolean}) => {
-      runtime.inits.push(init);
-      const element = document.createElement(runtime.frame ? 'iframe' : 'div');
-      container.append(element);
-      const noop = (): undefined => undefined;
-      return {
-        element,
-        watchesPublicData: false,
-        resizeAnchor: 'top',
-        setVisible: noop,
-        destroy: noop,
-        rebind: noop,
-        setTheme: noop,
-        setData: noop,
-        setContentSafeArea: noop,
-        setBubbleGestures: noop,
-        suspend: noop
-      };
-    }
-  })
-}));
+vi.mock('@lib/widgetSandbox/runtime', async(importOriginal) => (await import('@/tests/helpers/widgetRuntimeMock')).mockWidgetRuntime(await importOriginal(), runtime));
 
 describe('a widget mounted', () => {
   let WidgetBlock: typeof import('@components/widgetSandbox/widgetBlock').default;
@@ -52,13 +25,8 @@ describe('a widget mounted', () => {
     document.body.replaceChildren();
   });
 
-  const mount = async(props: Partial<Parameters<typeof WidgetBlock>[0]> = {}) => {
-    const attachment = document.createElement('div');
-    const dispose = render(() => WidgetBlock({html: '<div></div>', widgetKey: 'e2e:mounted', ...props}), attachment);
-    document.body.append(attachment);
-    for(let i = 0; i < 20 && !runtime.inits.length; i++) await new Promise((resolve) => setTimeout(resolve, 0));
-    return {attachment, dispose};
-  };
+  const mount = (props: Partial<Parameters<typeof WidgetBlock>[0]> = {}) =>
+    mountWidgetBlock(render, () => WidgetBlock({html: '<div></div>', widgetKey: 'e2e:mounted', ...props}), runtime.inits);
 
   it('while the window is idle starts as the others are then: paused, nothing it does seen', async() => {
     idleController.isIdle = true;
@@ -95,10 +63,8 @@ describe('a widget mounted', () => {
     const init = runtime.inits[0] as any;
     init.onBubbleGesture({action: 'select', gesture: 'hold', x: 0, y: 0, edge: false});
     expect(selection.holdOn).toHaveBeenCalledWith(attachment);
-    // * the bubble goes with the finger still down: no release will come from the widget
     dispose();
     expect(release).toHaveBeenCalledTimes(1);
-    // * and once only
     init.onRelease();
     expect(release).toHaveBeenCalledTimes(1);
   });
@@ -115,10 +81,8 @@ describe('a widget mounted', () => {
 
   it('drawn on a shadow root leaves a finger\'s hold to the page, whose touchend comes after the press\'s release', async() => {
     const {release, init, dispose} = await holdIt();
-    // * the renderer's release, on the finger's pointerup: the hold still has the touchend to cancel
     init.onRelease();
     expect(release).not.toHaveBeenCalled();
-    // * gone with the finger still down, it ends the hold
     dispose();
     expect(release).toHaveBeenCalledTimes(1);
   });
@@ -144,7 +108,6 @@ describe('a widget mounted', () => {
     };
     press();
     expect(reached).toEqual([]);
-    // * it dies: what is left is its picture
     init.onDead('crashed');
     press();
     expect(reached).toEqual(['mousedown', 'click', 'dblclick']);

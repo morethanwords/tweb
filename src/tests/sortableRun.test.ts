@@ -3,7 +3,6 @@ import getSortableRun, {isSortableElement} from '@helpers/dom/sortableRun';
 
 let list: HTMLElement;
 
-/** Builds a list out of the classes each of its rows carries */
 const makeList = (rows: string[]) => {
   list = document.createElement('ul');
   rows.forEach((className) => {
@@ -34,10 +33,8 @@ describe('getSortableRun', () => {
   });
 
   it('takes only the rows of the block when one is asked for', () => {
-    // a chat list: the pinned block is what can be reordered, the chats below it are not
     const rows = makeList(['is-pinned', 'is-pinned', '', '']);
     expect(titles(getSortableRun(rows[0], 'is-pinned'))).toEqual([0, 1]);
-    // a row outside the block is a run of its own, which is what keeps it from being dragged
     expect(titles(getSortableRun(rows[3], 'is-pinned'))).toEqual([3]);
   });
 

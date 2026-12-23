@@ -8,6 +8,7 @@ import canOpenAdminEditor from '@appManagers/utils/chats/canOpenAdminEditor';
 import {isParticipantAdmin} from '@appManagers/utils/chats/isParticipantAdmin';
 import type {Chat, ChatFull} from '@layer';
 import {toastNew} from '@components/toast';
+import wrapPeerTitle from '@components/wrappers/peerTitle';
 import type {Middleware} from '@helpers/middleware';
 import {createSelectorForParticipants} from './participantsSelector';
 import type {
@@ -77,7 +78,6 @@ export default async function createChatAdministratorsSource(options: {
             isEnd: true
           };
         } : undefined,
-        // * a member list shows its members, the user among them, by name, as the picker of members alone does
         meAsSaved: false,
         peerId,
         onSelect: async(chosen) => {
@@ -92,7 +92,6 @@ export default async function createChatAdministratorsSource(options: {
               error = err as ApiError;
             }
 
-            // * dismissed while the lookup ran, or left for another account (MIDDLEWARE)
             if(closed || !middleware() || error?.type === 'MIDDLEWARE') {
               return;
             }
@@ -105,6 +104,34 @@ export default async function createChatAdministratorsSource(options: {
             if(!canOpenAdminEditor(chat, missing)) {
               toastNew({langPackKey: 'AddAdminErrorNotAMember'});
               return;
+            }
+
+            if(missing) {
+              // * the popup's graph is loaded as it is shown, not with this source of data
+              const [{default: confirmationPopup}, name] = await Promise.all([
+                import('@components/confirmationPopup'),
+                wrapPeerTitle({peerId: userId})
+              ]);
+              if(closed || !middleware()) {
+                return;
+              }
+
+              try {
+                await confirmationPopup({
+                  managers,
+                  peerId: userId,
+                  titleLangKey: 'SetAsAdmin',
+                  descriptionLangKey: isBroadcast ? 'AddAdminNotSubscriberConfirm' : 'AddAdminNotMemberConfirm',
+                  descriptionLangArgs: [name],
+                  button: {langKey: 'Add'}
+                });
+              } catch{
+                return;
+              }
+
+              if(closed || !middleware()) {
+                return;
+              }
             }
           }
 

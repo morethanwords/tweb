@@ -5,7 +5,7 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware, Middleware} from '@helpers/middleware';
 import positionMenu from '@helpers/positionMenu';
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
-import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, isKeyboardClick} from '@helpers/dom/clickEvent';
 import {logger} from '@lib/logger';
 import {getOverlayRoot} from '@helpers/appWindow';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
@@ -38,7 +38,8 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
   listenForClick,
   position,
   reopenOnTrigger,
-  cancelOnOpenFalse
+  cancelOnOpenFalse,
+  getTrigger
 }: {
   buttons: T[],
   findElement?: (e: MouseEvent | TouchEvent) => HTMLElement,
@@ -57,7 +58,9 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
   listenForClick?: boolean,
   position?: (e: ContextMenuEvent, element: HTMLElement, target: HTMLElement) => void,
   reopenOnTrigger?: boolean,
-  cancelOnOpenFalse?: boolean
+  cancelOnOpenFalse?: boolean,
+  /** Focus may need to return to a different element than the menu target. */
+  getTrigger?: (e: ContextMenuEvent, target: HTMLElement) => HTMLElement
 }) {
   attachListenerSetter ??= new ListenerSetter();
   if(listenForClick && !findElement) {
@@ -69,6 +72,7 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
   let element: HTMLElement;
   let destroyed = false;
   let openGeneration = 0;
+  const isOpen = () => !!element?.classList.contains('active');
 
   const open = (e: ContextMenuEvent) => {
     if(destroyed) return;
@@ -77,16 +81,18 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
       return;
     }
 
-    let _element = element;
+    let _element: HTMLElement;
     const generation = ++openGeneration;
+    // * a click with no pointer to it (a key, or assistive technology activating the button without focusing it) opens
+    // * a menu that takes the focus on touch too, as ButtonMenuToggle's does
+    const activatedWithKeyboard = isKeyboardClick(e);
     // Duck-type instead of `instanceof MouseEvent`: the event from a Document PiP window is a
     // pip-realm MouseEvent, which is NOT `instanceof` the main realm's MouseEvent (cross-realm
     // instanceof is always false) — so the native context menu wasn't being suppressed in the pip.
     if('preventDefault' in e) (e as any).preventDefault();
-    if(_element && _element.classList.contains('active')) {
+    if(isOpen()) {
       if(!reopenOnTrigger) return false;
       contextMenuController.close();
-      _element = undefined;
     }
     if('cancelBubble' in e) (e as any).cancelBubble = true;
 
@@ -145,7 +151,7 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
           onCloseAfter?.();
           destroy();
         }, 300);
-      }, target);
+      }, getTrigger?.(e, target) ?? target, activatedWithKeyboard || undefined);
       onOpenAfter?.(_element, target);
     };
 
@@ -162,7 +168,7 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
     if(destroyed) return;
     destroyed = true;
     ++openGeneration;
-    if(element?.classList.contains('active')) {
+    if(isOpen()) {
       contextMenuController.close();
     }
     attachListenerSetter.removeAll();
@@ -173,7 +179,7 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
   const close = () => {
     if(destroyed) return;
     ++openGeneration;
-    if(element?.classList.contains('active')) {
+    if(isOpen()) {
       contextMenuController.close();
     }
   };
@@ -260,6 +266,9 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
   return {
     get element() {
       return element;
+    },
+    get isOpen() {
+      return isOpen();
     },
     close,
     destroy,

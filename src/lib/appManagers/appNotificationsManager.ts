@@ -5,6 +5,8 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
+import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 import tsNow from '@helpers/tsNow';
 import {Chat, InputChannel, InputNotifyPeer, InputPeerNotifySettings, NotificationSound, NotifyPeer, Peer, PeerNotifySettings, ReactionsNotifySettings, Update, Updates} from '@layer';
 import {MUTE_UNTIL} from '@appManagers/constants';
@@ -26,7 +28,6 @@ import type {
 import type {MyTopPeer} from '@appManagers/appUsersManager';
 import type {GlobalNotifySettingsKey} from '@config/state';
 
-/** what a notification's builder provides — the routing fields are filled in by the router */
 type NotificationBuildPayload =
   Omit<NotificationBuildMessageTaskPayload, 'accountNumber' | 'isOtherTabActive'> |
   Omit<NotificationBuildStoryTaskPayload, 'accountNumber' | 'isOtherTabActive'> |
@@ -38,17 +39,19 @@ type MyInputNotifyPeer =
   InputNotifyPeer.inputNotifyUsers['_'] |
   InputNotifyPeer.inputNotifyChats['_'] |
   InputNotifyPeer.inputNotifyBroadcasts['_'];
-/** the settings a chat, a topic or a Community keeps of its own, under the key they are kept by */
 type OwnSettingsKey = 'notifyPeer' | 'notifyForumTopic' | 'notifyCommunity';
 
 const NOTIFY_PEER_TYPES: MyInputNotifyPeer[] = ['inputNotifyBroadcasts', 'inputNotifyUsers', 'inputNotifyChats'];
 
-/** The settings clock's key of what is kept under `key` of `kind` (a type's settings are of the kind `type`) */
 const getSettingsClockKey = (kind: OwnSettingsKey | 'type' | 'reactions', key: string | number) => kind + ':' + key;
 const REACTIONS_CLOCK_KEY = getSettingsClockKey('reactions', '');
 
-/** A chat of a type whose own settings make it an exception to the type's (tdesktop's: its own `mute_until`) */
 export type NotifyException = {peerId: PeerId, muted: boolean};
+const floodWaitMs = (error: unknown) => {
+  const flood = getFloodWaitTime(error as ApiError);
+  return flood.hasWaitTime ? flood.waitTime * 1000 : 0;
+};
+
 export class AppNotificationsManager extends AppManager {
   private peerSettings = {
     notifyPeer: {} as {[peerId: string]: ImSadAboutIt},
@@ -58,14 +61,9 @@ export class AppNotificationsManager extends AppManager {
     notifyBroadcasts: null as ImSadAboutIt,
     notifyForumTopic: {} as {[peerId_threadId: string]: ImSadAboutIt}
   };
-  // * the exceptions of each chat type, newest first, peerId -> muted; kept up to date once the type's are asked for
   private exceptions: Partial<Record<GlobalNotifySettingsKey, Map<PeerId, boolean>>>;
-  // * Reset All on its way: every request of these settings goes out after it, so that none crosses it
   private resetting: Promise<void>;
-  // * The settings clock: a tick with every change of settings here (a local edit, or one the server pushes), kept
-  // * by the key they changed under (`settingsChangedAt`), and with every Reset All that went through
-  // * (`settingsResetAt`). An answer asked for at a tick (`askedAt`) holds nothing newer than what changed after it,
-  // * so it is not kept for that (savePeerSettings), and after such a reset it is out of date as a whole (`stale`)
+  // The settings clock: ticks with every change here (`settingsChangedAt` per key, `settingsResetAt` per Reset All); an answer asked for at a tick (`askedAt`) is not kept over what changed after it, and is `stale` after a reset
   private settingsClock = 0;
   private settingsResetAt = 0;
   private settingsChangedAt = new Map<string, number>();
@@ -131,13 +129,11 @@ export class AppNotificationsManager extends AppManager {
     const promise: Promise<PeerNotifySettings> = container[key] = this.invokeAfterReset(() => {
       return this.apiManager.invokeApi('account.getNotifySettings', {peer});
     }).then(({result: settings, askedAt, stale}) => {
-      // * a Reset All went through while it was asked: asked again, after it
       if(stale) {
         if(container[key] === promise) delete container[key];
         return this.getNotifySettings(peer);
       }
 
-      // * or what changed here since, which is kept in their place
       return this.savePeerSettings({
         key,
         peerId,
@@ -148,7 +144,7 @@ export class AppNotificationsManager extends AppManager {
       });
     });
 
-    return promise;
+    return forgetFailedRequest(promise, () => container[key], () => delete container[key], floodWaitMs);
   }
 
   public getNotifyPeerTypeSettings() {
@@ -158,7 +154,11 @@ export class AppNotificationsManager extends AppManager {
       return this.getNotifySettings({_: inputKey});
     });
 
-    return this.getNotifyPeerTypePromise = Promise.all(promises);
+    return this.getNotifyPeerTypePromise = forgetFailedRequest(
+      Promise.all(promises),
+      () => this.getNotifyPeerTypePromise,
+      () => this.getNotifyPeerTypePromise = undefined
+    );
   }
 
   public generateLocalNotifySettingsUpdate(peer: InputNotifyPeer, settings: InputPeerNotifySettings) {
@@ -170,7 +170,6 @@ export class AppNotificationsManager extends AppManager {
       _: convertInputKeyToKey(peer._)
     };
 
-    // * the sounds go out as this client's own and come back per platform: this client's one is `other`
     const {sound, stories_sound, ...rest} = settings;
     const notifySettings: PeerNotifySettings = {...rest, _: 'peerNotifySettings'};
     if('sound' in settings) notifySettings.other_sound = sound;
@@ -184,33 +183,22 @@ export class AppNotificationsManager extends AppManager {
   }
 
   public updateNotifySettings(peer: InputNotifyPeer, settings: InputPeerNotifySettings) {
-    // this.savePeerSettings(peerId, settings);
-
-    /* const inputSettings: InputPeerNotifySettings = copy(settings) as any;
-    inputSettings._ = 'inputPeerNotifySettings'; */
-
     return this.invokeAfterReset(() => {
       return this.apiManager.invokeApi('account.updateNotifySettings', {peer, settings});
     }).then(({stale}) => {
-      // * else the reset undid it
       if(!stale) {
         this.generateLocalNotifySettingsUpdate(peer, settings);
       }
     });
   }
 
-  /**
-   * Changes some of a peer's, a topic's or a Community's own settings. `account.updateNotifySettings`
-   * replaces every field, so the rest travel along — its own, never the global ones it inherits.
-   * An `undefined` value drops the field
-   */
+  /** `account.updateNotifySettings` replaces every field, so the rest travel along (its own, never inherited ones); `undefined` drops the field. */
   public async editNotifySettings(
     peer: InputNotifyPeer.inputNotifyPeer | InputNotifyPeer.inputNotifyForumTopic | InputNotifyPeer.inputNotifyCommunity,
     edit: Partial<Omit<InputPeerNotifySettings, '_'>>,
     local?: boolean
   ): Promise<void> {
-    // * read, merged and written with no Reset All on its way or gone through in between: across one, the fields it
-    // * clears would travel along
+    // no Reset All in between, or the fields it clears would travel along
     const {result: current, stale} = await this.invokeAfterReset(async() => this.getNotifySettings(peer));
     if(stale || this.resetting) {
       return this.editNotifySettings(peer, edit, local);
@@ -219,7 +207,6 @@ export class AppNotificationsManager extends AppManager {
     const settings: InputPeerNotifySettings = {
       ...current,
       _: 'inputPeerNotifySettings',
-      // * sounds come back per platform, and this client's one is the `other` one (as in tdesktop)
       sound: current.other_sound,
       stories_sound: current.stories_other_sound
     };
@@ -234,21 +221,13 @@ export class AppNotificationsManager extends AppManager {
     else return this.updateNotifySettings(peer, settings);
   }
 
-  /**
-   * Back to the defaults everywhere: the server drops every chat's, topic's and Community's own settings and
-   * resets the types', and whatever shows them is told so, as an update from the server would
-   */
   public resetNotifySettings() {
     return this.resetting ??= this.performResetNotifySettings().finally(() => {
       this.resetting = undefined;
     });
   }
 
-  /**
-   * Every request of these settings: sent at once, or after a Reset All on its way, at the settings clock's tick it
-   * is handed (`askedAt`). Its answer is `stale` when a Reset All went through while it was out: what it holds is gone
-   * then
-   */
+  /** `stale` when a Reset All went through while the request was out. */
   private async invokeAfterReset<T>(invoke: (askedAt: number) => Promise<T>) {
     while(this.resetting) {
       await this.resetting.catch(noop);
@@ -259,18 +238,11 @@ export class AppNotificationsManager extends AppManager {
     return {result, askedAt, stale: this.settingsResetAt > askedAt};
   }
 
-  /**
-   * The settings clock's tick: read before asking the server for what holds a chat's settings (a full profile), and
-   * handed to savePeerSettings with them, so that they do not overwrite what changed here since
-   */
+  /** Read before asking for what holds a chat's settings, handed to savePeerSettings so they do not overwrite later local changes. */
   public getSettingsClock() {
     return this.settingsClock;
   }
 
-  /**
-   * Whether what is kept under `clockKey` changed here, or a Reset All went through, after the tick `askedAt`: an
-   * answer asked for then holds older settings than that
-   */
   private isChangedSince(clockKey: string, askedAt: number) {
     return this.settingsResetAt > askedAt || this.settingsChangedAt.get(clockKey) > askedAt;
   }
@@ -279,7 +251,6 @@ export class AppNotificationsManager extends AppManager {
     await this.apiManager.invokeApi('account.resetNotifySettings');
     this.settingsResetAt = ++this.settingsClock;
 
-    // * no list of exceptions follows the chats one by one: they are all empty at once below
     const exceptions = this.exceptions;
     this.exceptions = undefined;
 
@@ -304,19 +275,15 @@ export class AppNotificationsManager extends AppManager {
       }
     }
 
-    // * the contact sign-up and reactions settings are asked for again rather than guessed
     this.notifyContactsSignUp = undefined;
     this.reactionsNotifySettings = undefined;
 
-    // * the types' settings are asked for anew, and nothing of the old ones is kept meanwhile: should asking fail, the
-    // * next read asks the server
     this.getNotifyPeerTypePromise = undefined;
     await Promise.all(NOTIFY_PEER_TYPES.map(async(inputKey) => {
       const key = convertInputKeyToKey<MyNotifyPeer>(inputKey);
       this.forgetTypeSettings(key);
       const askedAt = this.settingsClock;
       const settings = await this.apiManager.invokeApi('account.getNotifySettings', {peer: {_: inputKey}}).catch(noop);
-      // * else a change pushed meanwhile is newer than the answer
       if(settings && !this.isChangedSince(getSettingsClockKey('type', key), askedAt)) {
         this.apiUpdatesManager.saveUpdate({_: 'updateNotifySettings', peer: {_: key}, notify_settings: settings});
       }
@@ -325,39 +292,32 @@ export class AppNotificationsManager extends AppManager {
     this.rootScope.dispatchEvent('notify_settings_reset');
   }
 
-  /**
-   * The chats of a type with settings of their own (account.getNotifyExceptions), as tdesktop counts them: an own
-   * `mute_until`. The list then follows every change of a chat's settings (`notify_exceptions`)
-   */
+  /** Chats with an own `mute_until` (tdesktop counts them so); the list follows every `notify_exceptions`. */
   public getNotifyExceptions(inputKey: MyInputNotifyPeer): Promise<NotifyException[]> {
     return this.invokeAfterReset((askedAt) => this.apiManager.invokeApiSingleProcess({
       method: 'account.getNotifyExceptions',
       params: {peer: {_: inputKey}},
-      // * a list asked for after Reset All never joins one asked for before it
+      // A request after Reset All needs a different key so it cannot join a request made before the reset.
       options: {cacheKey: inputKey + '_' + this.settingsResetAt},
-      // * kept or not as it comes, as the chats' settings are saved with it
       processResult: (updates) => {
-        // * a Reset All went through while it was asked: nothing of it is kept, and it is asked again below
         if(this.settingsResetAt > askedAt) {
           return;
         }
 
         const key = convertInputKeyToKey<GlobalNotifySettingsKey>(inputKey);
         this.exceptions ??= {};
-        // * filled after the chats' settings are saved: saving them must not touch a list that is being replaced
+        // Applying the response updates would otherwise mutate the exception list while it is being replaced.
         delete this.exceptions[key];
 
         const exceptions = new Map<PeerId, boolean>();
         const add = (peerId: PeerId, settings: PeerNotifySettings) => {
-          // * the server may answer with chats of every type: each goes to its own type's list, as tdesktop's
-          // * updateException sorts them
+          // The server can include peers of other types even when the request names one type.
           const {_: peerInputKey} = this.appPeersManager.getInputNotifyPeerById({peerId, ignorePeerId: true});
           if(peerInputKey === inputKey && this.isNotifyException(peerId, settings)) {
             exceptions.set(peerId, this.isMuted(settings));
           }
         };
 
-        // * a chat whose settings changed here since it was asked goes by what it has now, newest on top
         const peerClockKey = getSettingsClockKey('notifyPeer', '');
         const changed = [...this.settingsChangedAt]
         .filter(([clockKey, changedAt]) => changedAt > askedAt && clockKey.startsWith(peerClockKey))
@@ -374,8 +334,6 @@ export class AppNotificationsManager extends AppManager {
               continue;
             }
 
-            // * kept as an update from the server would be, so the chat's dialog has them too, unless they changed
-            // * here since
             const peerId = this.appPeersManager.getPeerId(update.peer.peer);
             if(!this.isChangedSince(getSettingsClockKey('notifyPeer', this.getPeerKey(peerId)), askedAt)) {
               this.apiUpdatesManager.saveUpdate(update);
@@ -388,14 +346,10 @@ export class AppNotificationsManager extends AppManager {
         return this.getExceptionsList(key);
       }
     })).then(({result, stale}) => {
-      // * also when it was kept just before the reset went through, which emptied the list since
       return stale ? this.getNotifyExceptions(inputKey) : result;
     });
   }
 
-  /**
-   * Drops the chats' own settings, so that they follow their type's again
-   */
   public resetPeersNotifySettings(peerIds: PeerId[]) {
     return Promise.all(peerIds.map((peerId) => {
       return this.updateNotifySettings(
@@ -413,7 +367,6 @@ export class AppNotificationsManager extends AppManager {
     this.rootScope.dispatchEvent('notify_exceptions', {key, exceptions: this.getExceptionsList(key)});
   }
 
-  // * tdesktop's SkipAddException: nobody can change the settings of a chat that is gone, nor of one's own
   private isNotifyException(peerId: PeerId, settings: PeerNotifySettings) {
     if(settings.mute_until === undefined || peerId === this.appPeersManager.peerId) {
       return false;
@@ -452,16 +405,12 @@ export class AppNotificationsManager extends AppManager {
 
     if(!isException) exceptions.delete(peerId);
     else if(exceptions.has(peerId)) exceptions.set(peerId, muted);
-    // * a new one goes on top, as in tdesktop
     else this.exceptions[key] = new Map([[peerId, muted], ...exceptions]);
 
     this.dispatchExceptions(key);
   }
 
-  /**
-   * Whether this client stays silent for a chat or a topic: their own choice, else what they inherit (the chat's,
-   * then its Community's and its type's). This client's sound is the `other` one, as in tdesktop
-   */
+  /** This client's sound is the `other` one, as in tdesktop. */
   public isPeerLocalSoundOff(options: {peerId: PeerId, threadId?: number}) {
     if(!(options = this.validatePeerSettings(options))) return false;
 
@@ -474,11 +423,7 @@ export class AppNotificationsManager extends AppManager {
     return sound?._ === 'notificationSoundNone';
   }
 
-  /**
-   * {@link isPeerLocalSoundOff}, with everything it reads asked for first
-   */
   public async isPeerSoundOff(options: {peerId: PeerId, threadId?: number}) {
-    // * a thread that is no forum's topic (comments) has the chat's settings, as mutePeer and playback have them
     if(!(options = this.validatePeerSettings({...options}))) return false;
 
     const {peerId, threadId} = options;
@@ -491,9 +436,6 @@ export class AppNotificationsManager extends AppManager {
     return this.isPeerLocalSoundOff({peerId, threadId});
   }
 
-  /**
-   * tdesktop's "Disable sound" / "Enable sound": the chat's or the topic's own sound becomes none, or the default
-   */
   public setPeerSoundOff(options: {peerId: PeerId, threadId?: number}, off: boolean) {
     if(!(options = this.validatePeerSettings({...options}))) return;
 
@@ -515,14 +457,13 @@ export class AppNotificationsManager extends AppManager {
       return this.getContactSignUpNotification();
     });
 
-    return promise;
+    return forgetFailedRequest(promise, () => this.notifyContactsSignUp, () => this.notifyContactsSignUp = undefined, floodWaitMs);
   }
 
   public setContactSignUpNotification(silent: boolean) {
     this.invokeAfterReset(() => {
       return this.apiManager.invokeApi('account.setContactSignUpNotification', {silent});
     }).then(({stale}) => {
-      // * else whatever the reset left is asked for
       if(!stale) {
         this.notifyContactsSignUp = Promise.resolve(!silent);
       }
@@ -538,16 +479,13 @@ export class AppNotificationsManager extends AppManager {
         return this.reactionsNotifySettings = settings;
       }
 
-      // * a Reset All went through, or they were changed here, while they were asked: what there is now
       if(this.reactionsNotifySettings === promise) this.reactionsNotifySettings = undefined;
       return this.getReactionsNotifySettings();
     });
 
-    return promise;
+    return forgetFailedRequest(promise, () => this.reactionsNotifySettings, () => this.reactionsNotifySettings = undefined, floodWaitMs);
   }
 
-  // * whether a reaction to our own story from this peer should be notified about,
-  // * and whether it may reveal who reacted with what
   public async getStoryReactionNotifySettings(fromPeerId: PeerId) {
     const settings = await this.getReactionsNotifySettings();
     const from = settings?.stories_notify_from;
@@ -575,7 +513,6 @@ export class AppNotificationsManager extends AppManager {
         return this.reactionsNotifySettings = result;
       }
 
-      // * a Reset All undid it, or a newer change went out since: what there is now
       if(this.reactionsNotifySettings === settings) this.reactionsNotifySettings = undefined;
       return this.getReactionsNotifySettings();
     });
@@ -625,10 +562,6 @@ export class AppNotificationsManager extends AppManager {
     this.checkMuteUntilTimeout = ctx.setTimeout(this.checkMuteUntil, timeout);
   };
 
-  /**
-   * Hands a chat's, a topic's or a Community's own settings out as an update from the server would, by the key they
-   * are kept under (`peerId`, `peerId_threadId` or the Community's id)
-   */
   private saveOwnSettingsUpdate(ownKey: OwnSettingsKey, key: string, settings: PeerNotifySettings) {
     let peer: NotifyPeer;
     if(ownKey === 'notifyCommunity') {
@@ -644,9 +577,6 @@ export class AppNotificationsManager extends AppManager {
     this.apiUpdatesManager.saveUpdate({_: 'updateNotifySettings', peer, notify_settings: settings});
   }
 
-  /**
-   * The local thread id a topic's settings are kept under
-   */
   public getTopicThreadId(peer: InputNotifyPeer.inputNotifyForumTopic | NotifyPeer.notifyForumTopic) {
     return this.appMessagesIdsManager.generateMessageId(peer.top_msg_id, (peer.peer as Peer.peerChannel).channel_id);
   }
@@ -655,9 +585,6 @@ export class AppNotificationsManager extends AppManager {
     return peerId + (threadId ? '_' + threadId : '');
   }
 
-  /**
-   * Drops what is kept of a type's settings, here and for the next start: the next read asks the server
-   */
   private forgetTypeSettings(key: MyNotifyPeer) {
     this.peerSettings[key] = undefined;
     this.appStateManager.getState().then((state) => {
@@ -666,12 +593,7 @@ export class AppNotificationsManager extends AppManager {
     });
   }
 
-  /**
-   * Keeps settings, and gives what is kept now: settings that come with an answer asked for at the settings clock's
-   * `askedAt` are older than a change of them made here since, or than a Reset All gone through since, and are not
-   * kept then (what was is given, or none of their own). Without `askedAt` they are always kept; with `changed` they
-   * are such a change themselves
-   */
+  /** Settings from an answer asked at `askedAt` older than a local change or a Reset All are not kept (the current ones are given); with `changed` they are such a change. */
   public savePeerSettings({key, peerId, communityId, threadId, settings, askedAt, changed}: {
     key?: MyNotifyPeer,
     peerId?: PeerId,
@@ -719,7 +641,6 @@ export class AppNotificationsManager extends AppManager {
       }
     }
 
-    // rootScope.broadcast('notify_settings', {peerId: peerId});
     return settings;
   }
 
@@ -758,7 +679,6 @@ export class AppNotificationsManager extends AppManager {
 
     const peerKey = this.getPeerKey(peerId, threadId);
     const notifySettings = this.peerSettings[threadId ? 'notifyForumTopic' : 'notifyPeer'][peerKey];
-    // if(!notifySettings || (notifySettings instanceof Promise)) return false;
     if(notifySettings && !(notifySettings instanceof Promise)) {
       Object.assign(n, notifySettings);
     }
@@ -814,11 +734,7 @@ export class AppNotificationsManager extends AppManager {
     return isMuted;
   }
 
-  /**
-   * Resolved the way iOS and Android do it: the peer's own choice (then its Community's, as for
-   * messages), then the private chats one (the only global stories setting, whatever the peer is).
-   * With none set, the server default ("Important Stories"), only the top 5 correspondents notify
-   */
+  /** The peer's own choice, then its Community's, then the private chats one; none set means the server default ("Important Stories"). */
   public async isPeerStoriesMuted(peerId: PeerId) {
     const [usersSettings, peerSettings] = await Promise.all([
       this.getNotifySettings({_: 'inputNotifyUsers'}),
@@ -838,10 +754,6 @@ export class AppNotificationsManager extends AppManager {
     return !topPeers.slice(0, 5).some((topPeer) => topPeer.id === peerId);
   }
 
-  /**
-   * `muted: undefined` hands the choice back to the default, as the server does when the peer's
-   * stories are shown again
-   */
   public toggleStoriesMute(peerId: PeerId, muted: boolean | undefined, local?: boolean) {
     return this.editNotifySettings({
       _: 'inputNotifyPeer',
@@ -849,8 +761,6 @@ export class AppNotificationsManager extends AppManager {
     }, {stories_muted: muted}, local);
   }
 
-  // * picks the single tab that should render a local notification for this peer,
-  // * mirroring how message notifications are routed (see notifyAboutMessage)
   public async getNotificationTab(peerId: PeerId) {
     const settings = await commonStateStorage.get('settings', false);
 
@@ -876,12 +786,7 @@ export class AppNotificationsManager extends AppManager {
     return tab;
   }
 
-  /**
-   * Hand a built notification to the tab that should show it. Drops it when it belongs to the
-   * first difference after the app start and somebody is sitting in that very tab: that
-   * difference replays the whole backlog at once, and the unread badges tell the same story
-   * without a popup per chat.
-   */
+  /** Drops it when it belongs to the first difference after app start and the user sits in that tab: it replays the whole backlog, the badges tell the same. */
   public async routeNotification(
     peerId: PeerId,
     payload: NotificationBuildPayload,
@@ -892,13 +797,11 @@ export class AppNotificationsManager extends AppManager {
     }
 
     const tab = await this.getNotificationTab(peerId);
-    // * no tab may show it: notifications of all accounts are off, and none shows this one. Posted to no tab in
-    // * particular, it would go to every tab there is - each playing the sound and showing it
+    // not posted to no tab in particular: it would go to every tab, each playing the sound
     if(!tab) {
       return;
     }
 
-    // * the tab that would show it is idle -> the user is elsewhere (another tab, another window)
     const isOtherTabActive = !!tab.state.idleStartTime;
     if(!isOtherTabActive && isInitialSync) {
       return;
@@ -927,7 +830,6 @@ export class AppNotificationsManager extends AppManager {
       communityId,
       threadId,
       settings: update.notify_settings,
-      // * a local edit (processLocalUpdate) or one the server pushes: newer than any answer still out
       changed: true
     });
     if(communityId) {

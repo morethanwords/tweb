@@ -5,6 +5,7 @@ import {instantViewStyles} from '@components/instantViewFormatting';
 import {renderLatexInto} from '@components/instantViewMath';
 import attachChatInputMathTooltip from '@components/chat/inputEditor/mathTooltip';
 import classNames from '@helpers/string/classNames';
+import {getMiddleware} from '@helpers/middleware';
 import {createFullySelectedNodeDecorationPlugin} from '@components/chat/inputEditor/extensions/nodeViewHelpers';
 
 // WebKit cannot hold a selection beside an uneditable block: ProseMirror makes the block after each end
@@ -16,7 +17,6 @@ import {createFullySelectedNodeDecorationPlugin} from '@components/chat/inputEdi
 function keepNodeSelectionInDOM(view: EditorView) {
   const {selection} = view.state;
   if(!(selection instanceof NodeSelection) || selection.$from.parent.inlineContent || !view.hasFocus()) return;
-  // where ProseMirror puts the ends of a node selection
   const anchor = view.domAtPos(selection.from, selection.from ? -1 : 1);
   const head = view.domAtPos(selection.to, -1);
   const domSelection = view.dom.ownerDocument.getSelection();
@@ -66,11 +66,15 @@ function createMathNodeView(
     dom.append(latex);
   }
 
+  // a pasted set of formulas is typeset frame by frame: one still waiting for its turn when its
+  // source changes or the node goes must not be typeset after all
+  const renders = getMiddleware();
   const render = () => {
     const source = `${node.attrs.source || ''}`;
     dom.dataset.source = source;
     dom.setAttribute('aria-label', source ? `Formula: ${source}` : 'Empty formula');
-    renderLatexInto(latex, source, !inline, undefined, true, inline ? undefined : () => {
+    renders.clean();
+    renderLatexInto(latex, source, !inline, renders.get(), true, inline ? undefined : () => {
       if(!destroyed) keepNodeSelectionInDOM(editor.view);
     });
   };
@@ -132,6 +136,7 @@ function createMathNodeView(
     },
     destroy: () => {
       destroyed = true;
+      renders.destroy();
       destroyMathTooltip();
     },
     ignoreMutation: () => true

@@ -24,6 +24,9 @@ import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import overlayCounter from '@helpers/overlayCounter';
 import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import noop from '@helpers/noop';
+import liteMode from '@helpers/liteMode';
+import Modes from '@config/modes';
+import {KEYBOARD_DURATION} from '@components/chat/keyboardTiming';
 import {FocusDirection, ScrollOptions} from '@helpers/fastSmoothScroll';
 import BezierEasing from '@vendor/bezierEasing';
 import RichInputHandler from '@helpers/dom/richInputHandler';
@@ -74,7 +77,6 @@ const renderEmojiDropdownElement = (): HTMLDivElement => {
         <div class="tabs-container"></div>
       </div>
     </div>`;
-  // the first word of `className` names the tab, the rest are extra classes on it
   const a: [string, Icon, number, LangPackKey][] = [
     ['search justify-self-start', 'search', -1, 'Search'],
     ['emoji', 'smile', 0, 'Emoji'],
@@ -128,9 +130,12 @@ export class EmoticonsDropdown extends DropdownHover {
 
   private destroyed: boolean;
 
+  protected getCloseDelay(delay: number) {
+    return this.element.classList.contains('is-under') && liteMode.isAvailable('motion') ? KEYBOARD_DURATION : delay;
+  }
+
   constructor(options: {
     customParentElement?: HTMLElement | (() => HTMLElement),
-    // customAnchorElement?: HTMLElement,
     getOpenPosition?: () => DOMRectEditable,
     tabsToRender?: EmoticonsTab[],
     customOnSelect?: (emoji: {element: HTMLElement} & ReturnType<typeof getEmojiFromElement>) => void,
@@ -156,11 +161,9 @@ export class EmoticonsDropdown extends DropdownHover {
     };
 
     this.addEventListener('open', async() => {
+      this.element.inert = false;
       if(IS_TOUCH_SUPPORTED) {
-        // this.chatInput.saveScroll();
         if(blurActiveElement()) {
-          // * commented to fix dynamic height of the dropdown (like limited reactions menu)
-          // await pause(100);
         }
       }
 
@@ -168,12 +171,7 @@ export class EmoticonsDropdown extends DropdownHover {
         const rect = options.getOpenPosition();
         this.element.style.setProperty('--top', rect.top + 'px');
         this.element.style.setProperty('--left', rect.left + 'px');
-      }/*  else if(options.customAnchorElement) {
-        const anchorRect = options.customAnchorElement.getBoundingClientRect();
-        const offset = 64;
-        this.element.style.left = anchorRect.left + 'px' as string;
-        this.element.style.bottom = anchorRect.top + offset + 'px' as string;
-      } */
+      }
 
       if(options.customParentElement) {
         const c = options.customParentElement;
@@ -186,7 +184,6 @@ export class EmoticonsDropdown extends DropdownHover {
       this.savedRange = this.getGoodRange();
 
       this.lazyLoadQueue.lock();
-      // this.lazyLoadQueue.unlock();
       animationIntersector.lockIntersectionGroup(this.animationGroup);
 
       const tab = this.tab;
@@ -196,8 +193,6 @@ export class EmoticonsDropdown extends DropdownHover {
     this.addEventListener('opened', () => {
       animationIntersector.unlockIntersectionGroup(this.animationGroup);
       this.lazyLoadQueue.unlockAndRefresh();
-
-      // this.container.classList.remove('disable-hover');
 
       const tab = this.tab;
       tab.onOpened?.();
@@ -210,9 +205,9 @@ export class EmoticonsDropdown extends DropdownHover {
     });
 
     this.addEventListener('close', () => {
+      if(Modes.a11y) this.element.inert = true;
       this.lazyLoadQueue.lock();
 
-      // нужно залочить группу и выключить стикеры
       animationIntersector.lockIntersectionGroup(this.animationGroup);
       animationIntersector.checkAnimations(true, this.animationGroup);
 
@@ -221,12 +216,9 @@ export class EmoticonsDropdown extends DropdownHover {
     });
 
     this.addEventListener('closed', () => {
-      // теперь можно убрать visible, чтобы они не включились после фокуса
       animationIntersector.unlockIntersectionGroup(this.animationGroup);
       this.lazyLoadQueue.unlock();
       this.lazyLoadQueue.refresh();
-
-      // this.container.classList.remove('disable-hover');
 
       this.savedRange = undefined;
 
@@ -262,7 +254,6 @@ export class EmoticonsDropdown extends DropdownHover {
 
   public setTextColor(textColor: string = EMOJI_TEXT_COLOR) {
     this._setTextColor(textColor);
-    // this.getTab(EmojiTab)?.setTextColor(textColor);
   }
 
   public getTab<T extends EmoticonsTab>(instance: EmoticonsTabConstructable<T>) {
@@ -320,7 +311,6 @@ export class EmoticonsDropdown extends DropdownHover {
         return;
       }
 
-      // RichInputHandler.getInstance().makeFocused(this.chatInput.messageInput);
       let range = RichInputHandler.getInstance().getSavedRange(input);
       if(!range) {
         range = input.ownerDocument.createRange();
@@ -328,7 +318,6 @@ export class EmoticonsDropdown extends DropdownHover {
       }
 
       const newRange = range.cloneRange();
-      // if(range.endOffset === range.startOffset && range.endContainer === range.startContainer) {
       if(range.collapsed) {
         const {node, offset} = getCaretPosF(input, range.endContainer, range.endOffset);
         let newStartNode: Node;
@@ -383,7 +372,7 @@ export class EmoticonsDropdown extends DropdownHover {
     if(this.tabsToRender.length <= 1) {
       this.tabsEl.classList.add('hide');
     }
-    this.tabs[INIT_TAB_ID].init?.(); // onTransitionEnd не вызовется, т.к. это первая открытая вкладка
+    this.tabs[INIT_TAB_ID].init?.();
 
     if(!IS_TOUCH_SUPPORTED) {
       let lastMouseMoveEvent: MouseEvent, mouseMoveTarget: HTMLElement;
@@ -393,8 +382,7 @@ export class EmoticonsDropdown extends DropdownHover {
       this.listenerSetter.add(overlayCounter)('change', (isActive) => {
         if(isActive) {
           if(!mouseMoveTarget) {
-            // Bind to the active app window's body (PiP-aware) and keep the exact reference so the
-            // matching remove below targets the same element even if the active window changed.
+            // bind to the active window's body (PiP-aware) and keep the reference, so the matching remove hits the same element
             mouseMoveTarget = getOverlayRoot();
             this.listenerSetter.add(mouseMoveTarget)('mousemove', onMouseMove);
           }
@@ -538,7 +526,6 @@ export class EmoticonsDropdown extends DropdownHover {
         prevTab.elements.menuTab.classList.remove('active');
         if(prevTab.menuScroll && prevTab.menuScroll !== tab.menuScroll) {
           f = true;
-          // scroll to first
           prevTab.menuScroll.container.parentElement.classList.remove('active');
           prevTab.menuScroll.scrollIntoViewNew({
             element: prevTab.menuScroll.firstElementChild as HTMLElement,
@@ -589,8 +576,6 @@ export class EmoticonsDropdown extends DropdownHover {
         return;
       }
 
-      // console.log('sticky scrollTop', stuck, target, scrollable.container.scrollTop, jumpedTo);
-
       if(Math.abs(jumpedTo - scrollable.scrollPosition) <= 1) {
         return;
       } else {
@@ -598,7 +583,6 @@ export class EmoticonsDropdown extends DropdownHover {
       }
 
       const tab = emoticons.getCategoryByContainer(target);
-      // the entry may describe a category deleted since the observer queued it
       if(!tab?.elements.menuTab) {
         return;
       }
@@ -627,20 +611,14 @@ export class EmoticonsDropdown extends DropdownHover {
 
       const tab = emoticons.getCategoryByMenuTab(target);
 
-      /* if(menuScroll) {
-        menuScroll.scrollIntoView(target, false, 0);
-      } */
-
       if(setActive(tab)) {
-        // scrollToTab(tab);
-        // return;
       }
 
       let offsetTop = 0, additionalOffset = 0;
       if(which > 0 || tab.menuScroll) {
         const element = tab.elements.container;
         additionalOffset = 1;
-        offsetTop = element.offsetTop + additionalOffset; // * due to stickyIntersector
+        offsetTop = element.offsetTop + additionalOffset;
       }
 
       jumpedTo = offsetTop;
@@ -689,11 +667,8 @@ export class EmoticonsDropdown extends DropdownHover {
 
   public async sendDocId(options: Parameters<ChatInput['sendMessageWithDocument']>[0]) {
     if(await this.chatInput.sendMessageWithDocument(options)) {
-      /* dropdown.classList.remove('active');
-      toggleEl.classList.remove('active'); */
       if(emoticonsDropdown.container) {
         emoticonsDropdown.forceClose = true;
-        // emoticonsDropdown.container.classList.add('disable-hover');
         emoticonsDropdown.toggle(false);
       }
 
@@ -760,7 +735,6 @@ export class EmoticonsDropdown extends DropdownHover {
     }
 
     return new Promise<void>((resolve) => {
-      // * nothing in it is chosen, focused or read out any more as it hides
       this.element.inert = true;
       this.addEventListener('closed', () => {
         this.destroy();
@@ -771,14 +745,11 @@ export class EmoticonsDropdown extends DropdownHover {
   }
 }
 
-// one panel per account the tab shows. The holder is what a hot update keeps (see @helpers/hotRegistry): the export
-// is a live binding, so that an account switch puts another instance in its place for every importer
+// one panel per account the tab shows; the export is a live binding, so an account switch swaps the instance for every importer
 const shown = {dropdown: new EmoticonsDropdown()};
 let emoticonsDropdown = shown.dropdown;
 MOUNT_CLASS_TO.emoticonsDropdown = emoticonsDropdown;
 
-// * its tabs hold the account's stickers, saved GIFs and emoji sets - another account gets a dropdown
-// * of its own, unless this one was never opened and so holds nothing yet
 hotListen(import.meta.hot, rootScope, 'account_switched', () => {
   if(emoticonsDropdown.init) {
     return;

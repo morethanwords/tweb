@@ -4,11 +4,6 @@ const observers = vi.hoisted(() => [] as {callback: (entries: any[]) => void, di
 
 import {stageInChat} from '@components/widgetSandbox/staging';
 
-/**
- * Where a widget runs its first task while its bubble is not in the chat yet: a layer of the chat's, laid out at the
- * width its scrollable reports. A chat taken out of the page before that report never makes it: a start let go then lets
- * go of the layer and its observer, which would otherwise keep the chat and the bubble.
- */
 describe('the staging layer of a chat', () => {
   let chat: any, block: HTMLElement;
 
@@ -47,7 +42,6 @@ describe('the staging layer of a chat', () => {
     const cancelled = new Promise<void>((resolve) => cancel = resolve);
     const staged = stageInChat(chat, block, undefined, cancelled);
     expect(chat.bubbles.container.childElementCount).toBe(2);
-    // * the chat goes: no width will come
     chat.bubbles.container.remove();
     cancel();
     expect(await staged).toBeUndefined();

@@ -5,10 +5,8 @@ import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';
 import {logger, LogTypes} from '@lib/logger';
 import {makeMessagesManager, peerId as sendPeerId} from '@/tests/helpers/messageSending';
-
-// The first message to a bot's forum makes a topic for it, and what is sent meanwhile waits for the topic.
-// If the topic cannot be made, it goes, and what waited fails with it rather than waiting for good; the next
-// send makes a topic anew.
+import {makeLocalTranscriptionsStorages} from '@/tests/helpers/localTranscriptionsStorage';
+import {makeHistoryStorage} from '@/tests/helpers/messagesHistory';
 
 const peerId = (99 as UserId).toPeerId(false);
 
@@ -54,7 +52,6 @@ function setup(createForumTopic: () => Promise<any>) {
       message: topicMessage,
       iconColor: 1
     });
-    // * a message sent to the topic while it is being made
     (manager as any).pendingNewBotforumTopics[peerId].queuedMessages.push(queued);
     return promise;
   };
@@ -63,6 +60,38 @@ function setup(createForumTopic: () => Promise<any>) {
 }
 
 describe('a topic of a bot\'s forum', () => {
+  test('a text still preparing when the topic is made takes its permanent thread id', async() => {
+    const {manager, create} = setup(async() => ({_: 'updates', updates: [{_: 'updateMessageID', id: 5}]}));
+    const created = create();
+    Object.assign((manager as any).appPeersManager, {isBotforum: () => true, canManageBotforumTopics: () => true});
+    const config = deferredPromise<void>();
+    (manager as any).getCommonThingsForSending = () => config;
+    const options = {peerId, threadId: 1.0001, text: 'hi', replyTo: {_: 'inputReplyToMessage' as const, reply_to_msg_id: 1.0001}};
+    const preparing = manager.checkSendOptions(options);
+    await created;
+    config.resolve();
+    await preparing;
+    expect(options.threadId).toBe(5);
+    expect(options.replyTo.reply_to_msg_id).toBe(5);
+  });
+
+  test('Up in a newly created topic waits for its first text', async() => {
+    const {manager, create, queued} = setup(async() => ({_: 'updates', updates: [{_: 'updateMessageID', id: 2}]}));
+    Object.assign(queued, {random_id: '12', pending: true, pFlags: {out: true, is_outgoing: true}});
+    const storage = manager.getHistoryMessagesStorage(peerId);
+    (manager as any).pendingByRandomId['12'] = {peerId, tempId: queued.mid, storage};
+    await create();
+    const topic = {_: 'messageService', mid: 2, pFlags: {}};
+    const history = makeHistoryStorage([topic]);
+    vi.spyOn(manager, 'getHistoryStorage').mockReturnValue(history as any);
+    vi.spyOn(manager, 'getMessageByPeer').mockImplementation((_, mid) => mid === queued.mid ? queued : topic as any);
+    vi.spyOn(manager, 'canEditMessage').mockImplementation(async(message) => !message.pending);
+    vi.spyOn(manager as any, 'deleteMessageFromStorage').mockImplementation(() => {});
+    const edit = manager.getFirstMessageToEdit({peerId, threadId: 2, up: true});
+    manager.finalizePendingMessageCallbacks(storage, queued.mid, {...queued, mid: 3, pending: false, pFlags: {out: true}});
+    expect((await edit)?.mid).toBe(3);
+  });
+
   test('that cannot be made fails what waited for it, and goes', async() => {
     const error = {type: 'USER_IS_BLOCKED'};
     const {manager, create, queued, dumpTemporaryTopic, cancelPendingMessage, onMessagesSendError} = setup(() => Promise.reject(error));
@@ -75,7 +104,6 @@ describe('a topic of a bot\'s forum', () => {
     expect(cancelPendingMessage).toHaveBeenCalledWith('11');
     expect(dumpTemporaryTopic).toHaveBeenCalled();
     expect((manager as any).pendingNewBotforumTopics[peerId]).toBeUndefined();
-    // * a chat opened on the temporary topic leaves it
     expect((manager as any).rootScope.dispatchEvent).toHaveBeenCalledWith('botforum_pending_topic_failed', {peerId, tempId: 1.0001});
   });
 
@@ -99,7 +127,6 @@ describe('a topic of a bot\'s forum', () => {
     const {manager, create} = setup(() => Promise.reject({type: 'USER_IS_BLOCKED'}));
 
     const failing = create();
-    // * the manager is reset meanwhile (a difference too long), and a send makes another topic
     const replacement = {tempId: 2.0001, beforeMessageSendCallbacks: [] as any[], queuedMessages: [] as any[]};
     (manager as any).pendingNewBotforumTopics = {[peerId]: replacement};
     await failing;
@@ -113,16 +140,13 @@ describe('a topic of a bot\'s forum', () => {
     (manager as any).getMonoforumThreadId = (): undefined => undefined;
     await create();
 
-    // * it took the temporary topic as its reply and was still waiting for the config when the topic failed
     const preparing = {_: 'message', id: 1.0003, mid: 1.0003, peerId, peer_id: {_: 'peerUser', user_id: 99}, pFlags: {is_outgoing: true}, random_id: '12', send: vi.fn(), promise: deferredPromise<void>()} as any as Message.message;
     manager.beforeMessageSending(preparing, {replyToMsgId: 1.0001, noOutgoingMessage: true, processAfter: (callback) => callback()});
 
     expect(preparing.send).not.toHaveBeenCalled();
     expect(onMessagesSendError).toHaveBeenCalledWith([preparing], error, undefined);
-    // * the send's caller (sendText, startBot) hears of it too, instead of waiting for good
     await expect(preparing.promise).rejects.toBe(error);
 
-    // * another bot's chat counts its temporary ids from the same start: its topic of that id is its own
     const otherPeerId = (100 as UserId).toPeerId(false);
     const other = {_: 'message', id: 1.0003, mid: 1.0003, peerId: otherPeerId, peer_id: {_: 'peerUser', user_id: 100}, pFlags: {is_outgoing: true}, random_id: '13', send: vi.fn()} as any as Message.message;
     manager.beforeMessageSending(other, {replyToMsgId: 1.0001, noOutgoingMessage: true, processAfter: (callback) => callback()});
@@ -132,7 +156,6 @@ describe('a topic of a bot\'s forum', () => {
   test('a text sent hands the temporary topic it took as its reply on to the check above', async() => {
     const {manager} = makeMessagesManager();
     const checkSendOptions = vi.mocked(manager.checkSendOptions).getMockImplementation();
-    // * what checkSendOptions does for the first send to a bot's forum: the topic being made is the reply
     vi.mocked(manager.checkSendOptions).mockImplementation(async(options) => {
       options.replyToMsgId = 1.0001;
       return checkSendOptions(options);
@@ -149,10 +172,11 @@ describe('a pending message called off in a private chat', () => {
     const manager = new AppMessagesManager();
     Object.assign(manager as any, {
       appMessagesIdsManager: {generateMessageId: (id: number) => id},
-      appWidgetsManager: {deleteWidgetStorageByLegacyMids: () => {}}
+      appWidgetsManager: {deleteWidgetStorageByLegacyMids: () => {}},
+      appStoragesManager: makeLocalTranscriptionsStorages(),
+      appGroupCallsManager: {onMessagesDeleted: () => {}}
     });
     const findPeerIdByMids = vi.spyOn(manager as any, 'findPeerIdByMids');
-    // * found there, it is taken out the short way (as an ephemeral one): the lookup is what is checked
     const getMessageByPeer = vi.spyOn(manager, 'getMessageByPeer').mockReturnValue({ephemeral_id: 1} as any);
     vi.spyOn(manager as any, 'isDeliveredEphemeralMessage').mockReturnValue(true);
     vi.spyOn(manager as any, 'removeEphemeralMessages').mockImplementation(() => {});

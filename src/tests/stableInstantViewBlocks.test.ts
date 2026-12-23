@@ -3,15 +3,10 @@ import {
   StablePageBlockEntry,
   reconcileStablePageBlockEntries
 } from '@components/instantView/stablePageBlocks';
+import {details} from '@/tests/helpers/richText';
 
 const text = (value: string): RichText => ({_: 'textPlain', text: value});
 const paragraph = (value: string): PageBlock => ({_: 'pageBlockParagraph', text: text(value)});
-const details = (title: string, body: string): PageBlock => ({
-  _: 'pageBlockDetails',
-  pFlags: {},
-  title: text(title),
-  blocks: [paragraph(body)]
-});
 const caption = (value: string) => ({
   _: 'pageCaption',
   text: text(value),
@@ -66,14 +61,14 @@ describe('reconcileStablePageBlockEntries', () => {
 
   test('preserves unchanged and stateful details blocks across insertion and text updates', () => {
     const reconcile = createReconciler();
-    const first = reconcile([], [paragraph('first'), details('Reasoning', 'step one')]);
+    const first = reconcile([], [paragraph('first'), details(text('Reasoning'), 'step one')]);
     const detailsKey = first[1].key;
     const paragraphKey = first[0].key;
 
     const next = reconcile(first, [
       paragraph('new prefix'),
       paragraph('first'),
-      details('Reasoning so far', 'step one and two')
+      details(text('Reasoning so far'), 'step one and two')
     ]);
 
     expect(next[1].key).toBe(paragraphKey);

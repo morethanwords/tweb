@@ -49,7 +49,6 @@ export type HistoryItem = {
   newValue: any;
   oldValue: any;
 
-  // Resizable layers can change order!
   findBy?: {
     id: any;
   };
@@ -195,13 +194,12 @@ const MediaEditorContext = createContext<MediaEditorContextValue>();
 
 export function createContextValue(props: MediaEditorProps): MediaEditorContextValue {
   const mediaStateInit = props.editingMediaState ?
-    structuredClone(props.editingMediaState) : // Prevent mutable store being synchronized with the passed object reference
+    structuredClone(props.editingMediaState) :
     getDefaultEditingMediaState();
 
   const mediaStateInitClone = structuredClone(mediaStateInit);
 
 
-  // Video-avatar mode forces audio off, since profile videos have no sound.
   if(props.isVideoAvatarMode) {
     mediaStateInit.videoMuted = true;
   }
@@ -249,9 +247,6 @@ export function createContextValue(props: MediaEditorProps): MediaEditorContextV
     throttledUpdateHasModifications();
   }));
 
-  // (window as any).mediaState = mediaState;
-  // (window as any).unwrap = unwrap;
-
   return {
     managers: props.managers,
 
@@ -273,7 +268,7 @@ export function createContextValue(props: MediaEditorProps): MediaEditorContextV
     canFinish: createMemo(() => props.canFinishWithoutChanges || hasModifications()),
     hasModifications,
 
-    // [0-1] make sure it's different even after reopening the editor, note that there might be some items in history!
+    // Seed layer IDs afresh because undo history from an earlier editor instance can still hold layer IDs.
     resizableLayersSeed: Math.random()
   };
 }

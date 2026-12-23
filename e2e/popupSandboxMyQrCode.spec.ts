@@ -1,12 +1,6 @@
 import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
-import {openStory, preparePopupSandbox} from './popupSandbox.helpers';
-
-/*
- * The QR screen: a compact panel on a desktop, the whole screen on a phone. It stands where a popup does, so that what
- * it opens — the fee's menu, the share picker, a toast — stands over it.
- * SHOTS_DIR (optional) takes a screenshot of each state, for looking at.
- */
+import {countPaintedPixels, openStory, preparePopupSandbox} from './popupSandbox.helpers';
 
 const SHOTS = process.env.QR_SHOTS_DIR;
 
@@ -14,7 +8,6 @@ async function shot(page: Page, name: string) {
   if(SHOTS) await page.screenshot({path: `${SHOTS}/${name}.png`});
 }
 
-/** Whether what stands at the middle of the element `selector` finds last is that element's own */
 function isOnTop(page: Page, selector: string) {
   return page.evaluate((selector) => {
     const element = [...document.querySelectorAll<HTMLElement>(selector)].pop();
@@ -40,9 +33,7 @@ for(const direction of ['ltr', 'rtl'] as const) {
         await buttons.nth(index).click();
         await page.waitForTimeout(900);
         await shot(page, `${name}-${direction}-${panel}`);
-        // the pill steps aside for the panel, which has the room
         await expect(page.locator('.popup button:has-text("fee")')).toBeHidden();
-        // the island has grown into the sheet: it comes back once the panel is put away
         await page.keyboard.press('Escape');
         await expect(buttons.nth(index)).toBeVisible();
       }
@@ -73,9 +64,7 @@ for(const direction of ['ltr', 'rtl'] as const) test(`The fee pill says its pric
       text: button.textContent.includes('★'),
       size: parseFloat(getComputedStyle(button).fontSize),
       star: parseFloat(getComputedStyle(star).fontSize),
-      // the star before the number in either direction, as an amount is written
       gap: digitsBox.left - starBox.right,
-      // the number on the words' line, and the star on the number's middle
       raised: Math.abs(digitsBox.bottom - wordsBox.bottom),
       off: Math.abs(middle(starBox) - middle(digitsBox))
     };
@@ -95,18 +84,11 @@ test('The fee menu stands over the QR screen', async({page}) => {
   await page.waitForSelector('.popup.active');
   await page.waitForTimeout(600);
 
-  // the fee taken off, the pill opens the menu that resets the code or brings the fee back
   await page.locator('.popup button:has-text("fee")').click();
   // the toast that says so takes the next click anywhere for itself: it is waited out
   await expect(page.locator('.toast.is-visible')).toHaveCount(0);
-  // on the minute, the fill burns with sparks flying off it
   const sparks = page.locator('.popup [class*="_sparks_"]');
-  await expect.poll(() => sparks.evaluate((canvas: HTMLCanvasElement) => {
-    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-    let lit = 0;
-    for(let i = 3; i < data.length; i += 4) if(data[i]) ++lit;
-    return lit;
-  })).toBeGreaterThan(0);
+  await expect.poll(() => countPaintedPixels(sparks)).toBeGreaterThan(0);
 
   const free = page.locator('.popup button:has-text("Free")');
   await free.click();
@@ -114,7 +96,6 @@ test('The fee menu stands over the QR screen', async({page}) => {
   await page.waitForTimeout(300);
   await shot(page, 'desktop-fee-menu');
   expect(await isOnTop(page, '.btn-menu.active')).toBe(true);
-  // over the pill, in its middle
   const [menuBox, pillBox] = await Promise.all([page.locator('.btn-menu.active').boundingBox(), free.boundingBox()]);
   expect(Math.abs(menuBox.x + menuBox.width / 2 - (pillBox.x + pillBox.width / 2))).toBeLessThan(1);
   expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(pillBox.y);
@@ -128,7 +109,6 @@ test('The free pill\'s sparks rest while a panel hides it, and go when the motio
   await page.waitForTimeout(600);
   await page.locator('.popup button:has-text("fee")').click();
   const sparks = page.locator('.popup [class*="_sparks_"]');
-  // what the canvas holds: a sum over its pixels
   const picture = () => sparks.evaluate((canvas: HTMLCanvasElement) => {
     const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
     let sum = 0;
@@ -137,8 +117,7 @@ test('The free pill\'s sparks rest while a panel hides it, and go when the motio
   });
   await expect.poll(picture).toBeGreaterThan(0);
 
-  // a panel open: the pill is out of sight, and nothing more is drawn (the toast of the fee's going is waited out: it
-  // takes the next click anywhere for itself)
+  // The visible toast consumes the next click anywhere on the page.
   await expect(page.locator('.toast.is-visible')).toHaveCount(0);
   await page.locator('.popup button[aria-controls="qr-sheet"]').first().click();
   await expect(page.locator('#qr-sheet [data-panel="colors"]')).toBeVisible();
@@ -149,7 +128,6 @@ test('The free pill\'s sparks rest while a panel hides it, and go when the motio
   await page.keyboard.press('Escape');
   await expect.poll(async() => (await picture()) !== hidden).toBe(true);
 
-  // the reduced level on the way: no sparks, and the fill is the straight one of the stylesheet again
   await page.evaluate(async() => {
     const {default: liteMode} = await window.e2eImport('/src/helpers/liteMode.ts');
     liteMode.setAnimationLevel(1);
@@ -158,7 +136,6 @@ test('The free pill\'s sparks rest while a panel hides it, and go when the motio
   const fill = page.locator('.popup [class*="_fill_"]');
   expect(await fill.evaluate((element: HTMLElement) => element.style.clipPath)).toBe('');
 
-  // and back on in the minute's middle, the fill stands where the time has got to, not full again
   await page.waitForTimeout(2000);
   await page.evaluate(async() => {
     const {default: liteMode} = await window.e2eImport('/src/helpers/liteMode.ts');
@@ -178,7 +155,6 @@ test('The free pill\'s sparks rest while a panel hides it, and go when the motio
 test('The screen opens where it stands, the controls growing in', async({page}) => {
   await page.setViewportSize({width: 1280, height: 800});
   await preparePopupSandbox(page, false);
-  // what the popup's container, the card and the close button stand at, frame by frame from the first one it shows
   type Sample = {still: boolean, card: number, close: number, top: number, width: number, height: number};
   const frames = page.evaluate(() => new Promise<Sample[]>((resolve) => {
     const frames: Sample[] = [];
@@ -200,8 +176,6 @@ test('The screen opens where it stands, the controls growing in', async({page}) 
   }));
   expect(await openStory(page, 'myQrCodeEmoji')).toBeNull();
   const sampled = await frames;
-  // the code does not fly in: nothing it stands on moves, and the card stands where it ends, at its size, from the
-  // first frame
   const last = sampled[sampled.length - 1];
   expect(sampled.every((frame) => frame.still && frame.card === 1)).toBe(true);
   expect(sampled.every((frame) => Math.abs(frame.top - last.top) < 0.5)).toBe(true);
@@ -213,7 +187,6 @@ test('The screen opens where it stands, the controls growing in', async({page}) 
 test('The code builds itself once the screen has faded in, not under the fade', async({page}) => {
   await page.setViewportSize({width: 1280, height: 800});
   await preparePopupSandbox(page, false);
-  // the popup's opacity and how much of the code's canvas is inked, frame by frame from the open
   const frames = page.evaluate(() => new Promise<{opacity: number, inked: number}[]>((resolve) => {
     const frames: {opacity: number, inked: number}[] = [];
     const probe = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
@@ -244,10 +217,8 @@ test('The code builds itself once the screen has faded in, not under the fade', 
   const sampled = await frames;
   const whole = Math.max(...sampled.map((frame) => frame.inked));
   expect(whole).toBeGreaterThan(300);
-  // the first frame the screen is in, the code has not begun yet: half of its build is in its first tenth
   const shown = sampled.find((frame) => frame.opacity > 0.99);
   expect(shown.inked).toBeLessThan(whole * 0.1);
-  // and it builds after, frame by frame rather than at once
   const after = sampled.slice(sampled.indexOf(shown));
   expect(after.some((frame) => frame.inked > whole * 0.2 && frame.inked < whole * 0.9)).toBe(true);
 });
@@ -258,7 +229,6 @@ test('A panel moves the card up over a transition, and a resize with it open put
   expect(await openStory(page, 'myQrCode')).toBeNull();
   await page.waitForSelector('.popup.active');
   await page.waitForTimeout(1000);
-  // the card's top against the screen, frame by frame for a while
   const tops = (duration: number) => page.evaluate((duration) => new Promise<number[]>((resolve) => {
     const tops: number[] = [];
     const start = performance.now();
@@ -275,7 +245,6 @@ test('A panel moves the card up over a transition, and a resize with it open put
   const opening = tops(600);
   await page.locator('.popup button[aria-controls="qr-sheet"]').first().click();
   const moved = await opening;
-  // on its way up it passes through places between
   const from = moved[0], to = moved[moved.length - 1];
   expect(to).toBeLessThan(from);
   expect(moved.some((top) => top < from - 1 && top > to + 1)).toBe(true);
@@ -284,13 +253,11 @@ test('A panel moves the card up over a transition, and a resize with it open put
   await page.setViewportSize({width: 1280, height: 640});
   const after = await resized;
   const end = after[after.length - 1];
-  // no frame stands away from where it ends: the geometry's change is not a move
   expect(after.slice(after.findIndex((top) => Math.abs(top - after[0]) > 0.5) + 1).every((top) => Math.abs(top - end) < 0.5)).toBe(true);
 });
 
 test('The code builds itself into the very picture of the code', async({page}) => {
   await preparePopupSandbox(page, false);
-  // the build's last frame before the code itself takes its place, against the code
   const off = await page.evaluate(async() => {
     const {default: createQrIntro} = await window.e2eImport('/src/components/popups/myQrCode/qrIntro.ts');
     const {default: renderQr} = await window.e2eImport('/src/components/popups/myQrCode/qr.ts');
@@ -306,7 +273,6 @@ test('The code builds itself into the very picture of the code', async({page}) =
         done = true;
         resolve();
       });
-      // after the build's own frame, which was asked for first
       const keep = () => {
         if(done) return;
         lastContext.clearRect(0, 0, side, side);
@@ -327,7 +293,6 @@ test('The code builds itself into the very picture of the code', async({page}) =
 
     return count;
   });
-  // the finders' rings are rounder inside than their cells: none of them is cut square until the end
   expect(off).toBe(0);
 });
 
@@ -339,20 +304,16 @@ test('The chosen emoji stand at the bottom of their panel, and a panel keeps its
   await page.locator('.popup button[aria-controls="qr-sheet"]').nth(1).click();
   const strip = page.locator('#qr-sheet [class*="_chosenStrip_"]');
   await expect(strip.locator('button')).toHaveCount(3);
-  // each button says which emoji it takes off
   expect(await strip.locator('button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))).toEqual(['Remove 🚀', 'Remove ⭐', 'Remove 🔥']);
   await page.waitForTimeout(600);
   await shot(page, 'desktop-emoji-strip');
-  // inside the sheet, over the keyboard, near its bottom
   const [stripBox, sheetBox] = await Promise.all([strip.boundingBox(), page.locator('#qr-sheet').boundingBox()]);
   expect(stripBox.y + stripBox.height).toBeLessThan(sheetBox.y + sheetBox.height);
   expect(sheetBox.y + sheetBox.height - (stripBox.y + stripBox.height)).toBeLessThan(30);
   expect(await isOnTop(page, '#qr-sheet [class*="_chosenStrip_"]')).toBe(true);
-  // each 26 px, as on Android
   const art = await strip.locator('[class*="_chosenEmojiArt_"]').first().boundingBox();
   expect([art.width, art.height]).toEqual([26, 26]);
 
-  // put away, the sheet still shows its content while it shrinks into the island, and lets it go after
   const shownWhileClosing = await page.evaluate(() => new Promise<boolean>((resolve) => {
     document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true}));
     requestAnimationFrame(() => {
@@ -375,7 +336,6 @@ test('An owner without gifts gets the empty sheet, with the way to the gift stor
   await expect(browse).toBeVisible();
   await page.waitForTimeout(600);
   await shot(page, 'desktop-gifts-empty');
-  // the sheet holds just the empty state (`QrShareView.EMPTY_H`), not the whole height
   const height = await page.locator('#qr-sheet').evaluate((sheet) => sheet.getBoundingClientRect().height);
   expect(Math.round(height)).toBe(286);
 });
@@ -393,7 +353,6 @@ test('The share picker stands over the QR screen', async({page}) => {
   await shot(page, 'desktop-share-picker');
   expect(await isOnTop(page, '.popup.active .popup-container')).toBe(true);
 
-  // a chat picked, the code goes to it as a photo with its link, as the other clients send it, not as a file
   await page.locator('.popup.active').last().locator('a.row').first().click();
   await expect.poll(() => page.evaluate(() => window.popupSandbox.calls()
   .filter(({manager, method}) => manager === 'appMessagesManager' && method === 'sendFile')
@@ -402,7 +361,6 @@ test('The share picker stands over the QR screen', async({page}) => {
 
 test('A toast shows over the QR screen', async({page}) => {
   await preparePopupSandbox(page, false);
-  // a toast made before the panel is opened: its container is older than the panel
   await page.evaluate(async() => {
     const {toastNew} = await window.e2eImport('/src/components/toast.ts');
     toastNew({langPackKey: 'QRCode.Saved'});
@@ -423,13 +381,11 @@ for(const width of [1280, 414]) test(`The emoji sheet: the dropdown's tabs in wh
   await page.waitForSelector('.popup.active');
   await page.locator('.popup button[aria-controls="qr-sheet"]').nth(1).click();
   const host = page.locator('#qr-sheet [class*="_emojiHost_"]');
-  // the tab on show: the dropdown's own round one, white on the glass rather than in the app's text colour
   const tab = host.locator('.menu-horizontal-div-item.active');
   await expect(tab).toHaveCSS('color', /^rgba?\(255, 255, 255/);
   await expect(tab).toHaveCSS('background-color', /^rgba\(255, 255, 255,/);
   const tabBox = await tab.boundingBox();
   expect(Math.abs(tabBox.width - tabBox.height)).toBeLessThan(0.5);
-  // the spinner of packs on their way is white as the tabs, not in the app's blue
   expect(await host.evaluate((element) => {
     const preloader = document.createElement('div');
     preloader.className = 'preloader';
@@ -440,7 +396,6 @@ for(const width of [1280, 414]) test(`The emoji sheet: the dropdown's tabs in wh
     return stroke;
   })).toBe('rgb(255, 255, 255)');
 
-  // the emoji as far apart down as across, and each pack keeps the height of its rows when its emoji go out of sight
   const grid = await host.evaluate((element) => {
     const cells = [...element.querySelectorAll('.super-emoji')].map((cell) => cell.getBoundingClientRect());
     const below = cells.find((cell) => cell.top > cells[0].top + 1);
@@ -454,10 +409,7 @@ for(const width of [1280, 414]) test(`The emoji sheet: the dropdown's tabs in wh
   expect(grid.packs.length).toBeGreaterThan(0);
   grid.packs.forEach((difference) => expect(Math.abs(difference)).toBeLessThan(1));
 
-  // picked, a cell is numbered, the number over the emoji, which the tab draws over its cells; the emoji comes to the
-  // strip with a canvas of its own size the whole time, so that it is never made anew, blank, as the strip widens
   const cell = host.locator('.super-emoji').first();
-  // from the first frame its canvas is there, for the pop and a while after
   const rendererWidths = page.evaluate(() => new Promise<number[]>((resolve) => {
     const widths: number[] = [];
     let start: number;
@@ -477,7 +429,6 @@ for(const width of [1280, 414]) test(`The emoji sheet: the dropdown's tabs in wh
   expect(Math.max(...widths)).toBeLessThanOrEqual(26);
 
   const look = () => cell.evaluate((element) => {
-    // the opacity of a translucent colour: its last number
     const alpha = (color: string) => +color.match(/([\d.]+)\)$/)[1];
     const renderer = element.closest('.emoticons-container').querySelector('.custom-emoji-renderer');
     return {
@@ -489,7 +440,6 @@ for(const width of [1280, 414]) test(`The emoji sheet: the dropdown's tabs in wh
   const rest = await look();
   expect(rest.over).toBe(true);
   expect(rest.lit).toBeCloseTo(0.18, 2);
-  // hovered, it stays lit, a little more, rather than taking the app's grey
   await cell.hover();
   expect((await look()).lit).toBeGreaterThan(rest.lit);
 });
@@ -499,14 +449,12 @@ test('The colours and the gifts scroll in the app\'s own scroller, as the emoji 
   await preparePopupSandbox(page, false);
   expect(await openStory(page, 'myQrCode')).toBeNull();
   await page.waitForSelector('.popup.active');
-  // the room its scrollbar takes beside the content: none for the app's, which draws a thumb of its own or overlays it
   const gutters: Record<string, number> = {};
   for(const [index, panel] of ['colors', 'emoji', 'gifts'].entries()) {
     await page.locator('.popup button[aria-controls="qr-sheet"]').nth(index).click();
     const scroller = page.locator(`#qr-sheet [data-panel="${panel}"] .scrollable-y`).first();
     await expect(scroller).toBeVisible();
     gutters[panel] = await scroller.evaluate((element: HTMLElement) => element.offsetWidth - element.clientWidth);
-    // put away: the island is back for the next
     await page.keyboard.press('Escape');
     await expect(page.locator('#qr-sheet')).toBeHidden();
   }
@@ -515,7 +463,6 @@ test('The colours and the gifts scroll in the app\'s own scroller, as the emoji 
   expect(gutters.gifts).toBe(gutters.emoji);
 });
 
-/** The emoji pattern's screen, its emoji popped in; and how many of a sample of the field's pixels differ from the last call's */
 async function openPattern(page: Page) {
   await page.setViewportSize({width: 1280, height: 800});
   await preparePopupSandbox(page, false);
@@ -538,17 +485,14 @@ async function openPattern(page: Page) {
 test('The pattern follows a drag flung off the screen at once, and a release out there leaves the screen open', async({page}) => {
   const {surface, changed} = await openPattern(page);
 
-  // pressed on the backdrop under the card, the pointer leaves the screen with its first move
   const y = surface.y + surface.height * 0.8;
   await page.mouse.move(surface.x + 40, y);
   await page.mouse.down();
   await page.mouse.move(surface.x - 60, y);
-  // the drift stands still under a press
   await page.waitForTimeout(400);
   await changed();
   await page.waitForTimeout(100);
   expect(await changed()).toBe(0);
-  // moved on out there, the pattern goes with it
   await page.mouse.move(surface.x - 120, y - 100);
   await page.waitForTimeout(150);
   expect(await changed()).toBeGreaterThan(1000);
@@ -556,7 +500,6 @@ test('The pattern follows a drag flung off the screen at once, and a release out
   await page.waitForTimeout(300);
   await expect(page.locator('.popup.active')).toHaveCount(1);
 
-  // a press whose release the window never hears (it lost the focus) is over: the pointer moving on drags nothing
   await page.waitForTimeout(2500);
   await page.mouse.move(surface.x + 40, y);
   await page.mouse.down();
@@ -576,17 +519,14 @@ test('A fling glides on after the release, however late its events are handled',
   await page.waitForTimeout(2500);
   await changed();
   await page.waitForTimeout(300);
-  // what the drift alone changes at rest
   const resting = await changed();
 
-  // a press, moves 16 ms apart and a release on the way, in the events' own times, whenever the page handles them
   const cdp = await page.context().newCDPSession(page);
   const epoch = await page.evaluate(() => (performance.timeOrigin + performance.now()) / 1000);
   const y = surface.y + surface.height * 0.8;
   const send = (type: string, dx: number, buttons: number, at: number) => cdp.send('Input.dispatchMouseEvent', {
     type: type as 'mouseMoved', x: surface.x + 40 + dx, y: y - dx / 10, button: 'left', buttons, clickCount: 1, timestamp: epoch + at
   });
-  // a busy page: every handler late
   await cdp.send('Emulation.setCPUThrottlingRate', {rate: 6});
   await send('mouseMoved', 0, 0, 0);
   await send('mousePressed', 0, 1, 0.016);
@@ -597,7 +537,6 @@ test('A fling glides on after the release, however late its events are handled',
   await page.waitForTimeout(50);
   await changed();
   await page.waitForTimeout(300);
-  // it glides on: far more of it changes than the drift changes
   expect(await changed()).toBeGreaterThan(Math.max(1000, resting * 4));
 });
 
@@ -607,7 +546,6 @@ test('A video emoji plays in the pattern, though its player stands out of sight'
   expect(await openStory(page, 'myQrCodeEmoji')).toBeNull();
   await page.waitForSelector('.popup.active');
   const playing = await page.evaluate(async() => {
-    // the emoji's clip, recorded here: a colour going round
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 64;
     const paint = canvas.getContext('2d');
@@ -634,7 +572,6 @@ test('A video emoji plays in the pattern, though its player stands out of sight'
       ]
     };
 
-    // downloaded already, and the theme's only emoji
     const {default: apiManagerProxy} = await window.e2eImport('/src/lib/apiManagerProxy.ts');
     const {default: getThumbKey} = await window.e2eImport('/src/lib/storages/utils/thumbs/getThumbKey.ts');
     const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
@@ -670,7 +607,6 @@ test('The theme\'s own gift comes with the first page of the others, not alone b
   const counts = await page.evaluate(async() => {
     const {default: rootScope} = await window.e2eImport('/src/lib/rootScope.ts');
     const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
-    // five gifts of the owner's on a page that takes its time, and a theme of a sixth the page does not hold
     const {gifts: [base]} = await rootScope.managers.appGiftsManager.getProfileGifts({peerId: rootScope.myId});
     const copy = (n: number) => ({...base, raw: {...base.raw, id: String(9000 + n), slug: 'gift-' + n, num: n}, input: {...base.input, msg_id: 9000 + n}});
     const gifts = [1, 2, 3, 4, 5].map(copy);
@@ -701,7 +637,6 @@ test('The theme\'s own gift comes with the first page of the others, not alone b
 
 test('A picture saved before the emoji\'s pictures came is not kept for the saves after', async({page}) => {
   await page.setViewportSize({width: 1280, height: 800});
-  // the pattern's emoji pictures come late
   let release: () => void;
   const arrived = new Promise<void>((resolve) => release = resolve);
   await page.route('**/assets/img/emoji/**', async(route) => {
@@ -724,7 +659,6 @@ test('A picture saved before the emoji\'s pictures came is not kept for the save
   const early = await save();
   release();
   await expect.poll(() => page.evaluate(() => [...document.querySelectorAll<HTMLImageElement>('body > div[aria-hidden="true"] img')].every((image) => image.naturalWidth))).toBe(true);
-  // the toast of the first save is waited out: it takes the next click for itself
   await expect(page.locator('.toast.is-visible')).toHaveCount(0);
   const late = await save();
   expect(late.equals(early)).toBe(false);
@@ -734,7 +668,6 @@ test('The motion switched off while the screen opens leaves the pattern drawn', 
   await page.setViewportSize({width: 1280, height: 800});
   await preparePopupSandbox(page, false);
   expect(await openStory(page, 'myQrCodeEmoji')).toBeNull();
-  // the reduced level comes while the controls still grow in, the emoji waiting to pop in
   await page.evaluate(async() => {
     const {default: liteMode} = await window.e2eImport('/src/helpers/liteMode.ts');
     liteMode.setAnimationLevel(1);
@@ -751,7 +684,6 @@ test('The motion switched off while the screen opens leaves the pattern drawn', 
 
 test('The code builds on the frames of the window it stands in, while the tab\'s own do not come', async({page}) => {
   await preparePopupSandbox(page, false);
-  // a screen moved into another window (Document PiP), the tab behind it in the background: its frames stop
   const built = await page.evaluate(async() => {
     const {default: createQrIntro} = await window.e2eImport('/src/components/popups/myQrCode/qrIntro.ts');
     const {default: renderQr} = await window.e2eImport('/src/components/popups/myQrCode/qr.ts');

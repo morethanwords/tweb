@@ -1,9 +1,3 @@
-/*
- * A table's peer that opens something (a transfer's counterparty, a gift's owner) is a button to assistive
- * technology, and with the keyboard layer a tab stop that Enter and Space press; a peer that opens nothing stays
- * plain text. The avatar beside the name does not say the name again.
- */
-
 import '@/tests/helpers/a11yLayer';
 import {render} from 'solid-js/web';
 import {afterEach, describe, expect, test, vi} from 'vitest';

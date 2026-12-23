@@ -1,10 +1,9 @@
 import {createEffect, createMemo, createSignal, on, onCleanup, onMount} from 'solid-js';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import SwipeHandler from '@components/swipeHandler';
-import {adjustmentsConfig, AdjustmentsConfig} from '@components/mediaEditor/adjustments';
 import {HistoryItem, useMediaEditorContext} from '@components/mediaEditor/context';
 import {NumberPair} from '@components/mediaEditor/types';
-import {cleanupWebGl, distance, snapToAngle} from '@components/mediaEditor/utils';
+import {cleanupWebGl, distance, getDrawOptions, snapToAngle} from '@components/mediaEditor/utils';
 import {draw} from '@components/mediaEditor/webgl/draw';
 import {initWebGL, RenderingPayload} from '@components/mediaEditor/webgl/initWebGL';
 import BrushPainter, {BrushDrawnLine} from '@components/mediaEditor/canvas/brushPainter';
@@ -13,7 +12,8 @@ import useProcessPoint from '@components/mediaEditor/canvas/useProcessPoint';
 
 
 function drawAdjustedImage(gl: WebGLRenderingContext, payload: RenderingPayload) {
-  const {mediaState} = useMediaEditorContext();
+  const context = useMediaEditorContext();
+  const {mediaState} = context;
 
   if(!payload) return;
 
@@ -22,13 +22,7 @@ function drawAdjustedImage(gl: WebGLRenderingContext, payload: RenderingPayload)
     rotation: 0,
     scale: 1,
     translation: [0, 0],
-    imageSize: [payload.media.width, payload.media.height],
-    ...(Object.fromEntries(
-      adjustmentsConfig.map(({key, to100}) => {
-        const value = mediaState.adjustments[key];
-        return [key, value / (to100 ? 100 : 50)];
-      })
-    ) as Record<AdjustmentsConfig[number]['key'], number>)
+    ...getDrawOptions(context, payload, mediaState.adjustments)
   });
 }
 
@@ -223,9 +217,6 @@ export default function BrushCanvas() {
 
     let builtUpDistance = 0;
 
-    // Holding Shift keeps the stroke straight, like in other graphic editors: the points from
-    // `straightAnchorIndex` (where Shift went down) onwards collapse into a single segment that snaps
-    // to a multiple of 45° — measured on screen, so the snapped angle is the one the user sees
     let isShiftPressed = false;
     let straightAnchorIndex: number;
 
@@ -269,23 +260,19 @@ export default function BrushCanvas() {
       }
     }
 
-    canvas.addEventListener('mousedown', (e) => {
-      startSwipe(e.clientX, e.clientY);
-    });
-    canvas.addEventListener('touchstart', (e) => {
-      startSwipe(e.touches[0].clientX, e.touches[0].clientY);
+    // pointer events, one for a mouse, a finger or a pen: a tap is followed by the mouse events it stands for, so touch plus mouse listeners put two dots
+    canvas.addEventListener('pointerdown', (e) => {
+      if(e.isPrimary) startSwipe(e.clientX, e.clientY);
     });
 
-    canvas.addEventListener('mouseup', () => {
-      endSwipe();
-    });
-    canvas.addEventListener('touchend', () => {
-      endSwipe();
+    canvas.addEventListener('pointerup', (e) => {
+      if(e.isPrimary) endSwipe();
     });
 
     const swipeHandler = new SwipeHandler({
       element: canvas,
       cursor: '',
+      verifyTouchTarget: () => !!initialPosition,
       onSwipe: (xDiff, yDiff, _e) => {
         const position: NumberPair = [initialPosition[0] + xDiff, initialPosition[1] + yDiff];
 
@@ -298,6 +285,7 @@ export default function BrushCanvas() {
         if(isShiftPressed) {
           straightAnchorIndex ??= Math.max(points.length - 1, 0);
           const anchor = points[straightAnchorIndex];
+          // Snap in screen coordinates so the displayed stroke keeps its 45-degree steps after the canvas transform.
           const point = normalizePoint(snapToAngle(processScreenPoint(anchor), position));
 
           points.length = straightAnchorIndex + 1;

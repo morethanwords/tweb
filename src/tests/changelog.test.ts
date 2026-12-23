@@ -16,7 +16,6 @@ const {
 
 type Section = {title: string, version: string, body: string};
 
-// * the sections up to this one were written before the changelog was for people only, and stay as they are
 const WRITTEN_FOR_PEOPLE_AFTER = '2.1.0';
 
 const SECTION = [
@@ -94,7 +93,6 @@ describe('changelogs', () => {
       '[More in the channel](https://t.me/WebK_en/18)'
     ].join('\n'));
 
-    // * a section from before the posts goes as it was written
     expect(getAppMessage('* One.\n* Two.')).toBe('• One.\n• Two.');
   });
 
@@ -158,7 +156,6 @@ describe('changelogs', () => {
     expect(findProblems('#### ⭐ Thing\n\n- A list first.')).toEqual(['"Thing" starts with something other than its lead sentence']);
     expect(findProblems('#### ⭐ Thing\n1. A numbered list first.')).toEqual(['"Thing" starts with something other than its lead sentence']);
     expect(findProblems('#### ⭐ Thing\n> A quote first.')).toEqual(['"Thing" starts with something other than its lead sentence']);
-    // * a lead may start bold, or with a link
     expect(findProblems('#### ⭐ Thing\n**Work and personal** can now live in one tab.')).toEqual([]);
     expect(findProblems('#### ⭐ Thing\n[Topics](https://telegram.org/blog/topics) come to groups.')).toEqual([]);
     expect(findProblems(`#### ⭐ Thing\n${'a'.repeat(161)}`)).toEqual(['the lead of "Thing" is 161 characters, more than 160']);

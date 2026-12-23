@@ -1,10 +1,5 @@
 #!/usr/bin/env node
 /*
- * Extracts the public/ snapshot from a tweb "Build" commit and serves it locally,
- * mirroring server.js (etag off, Cache-Control: no-store, gzip, static, / -> index.html).
- * Runs in the foreground; launch it with a background Bash so the URL can be reported
- * while it keeps serving. Ctrl-C / SIGTERM stops it and removes the temp dir.
- *
  *   node serve-build.cjs [<sha>] [--index N] [--port P] [--all] [--keep]
  *
  *   <sha>      a commit-ish to serve (short or full). Defaults to the newest build.
@@ -15,7 +10,7 @@
  */
 
 const {execFileSync, spawnSync} = require('child_process');
-const express = require('express');        // resolved from the repo's node_modules
+const express = require('express');
 const compression = require('compression');
 const fs = require('fs');
 const os = require('os');
@@ -47,8 +42,6 @@ function resolveSha(args) {
   return b.hash;
 }
 
-// git archive <sha>:public streams the public/ subtree with its files at the root;
-// extract straight into a temp dir that becomes the web root.
 function extract(sha) {
   const short = sha.slice(0, 9);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `tweb-build-${short}-`));

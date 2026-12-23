@@ -1,10 +1,3 @@
-/**
- * Reflected CRC-32 (init 0xFFFFFFFF, reflected input/output, final XOR 0xFFFFFFFF) in its two polynomials:
- * - `crc32`: the standard IEEE 802.3 one (0xEDB88320), bit-identical to tdesktop's `base::crc32` (see
- *   `Telegram/SourceFiles/base/crc32hash.cpp`);
- * - `crc32c`: Castagnoli (0x82F63B78), the checksum of SCTP packets and of TON's bags of cells.
- */
-
 function makeTable(polynomial: number) {
   const table = new Uint32Array(256);
   for(let i = 0; i < 256; i++) {

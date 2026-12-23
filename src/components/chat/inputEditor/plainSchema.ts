@@ -2,19 +2,8 @@ import type {MarkupTooltipTypes} from '@components/chat/markupTooltip';
 import type {InputFormattingTypes} from '@helpers/dom/getInputFormattingTypes';
 
 /**
- * What a message can carry as plain text plus entities.
- *
- * The chat composer uses these sets to decide whether a document still fits the
- * plain representation (`getMode`). A field that may only ever produce a caption
- * — a media caption, a forward comment, a poll description — builds its schema
- * from the same sets, so a rich block cannot exist there at all instead of being
- * detected after the fact. One source, two uses: a node added to the composer
- * has to be classified here once, and both the mode check and the plain field
- * follow.
- *
- * A list is not here: entities have no list, and what a field shows as one must
- * not leave as `1. ` text. The official clients send a list as a rich message
- * too, and keep list-looking text literal where a message carries entities only.
+ * Both `getMode` and the plain field's schema read these sets: a node added to the composer is classified here once.
+ * A list is not here: entities have no list, and what a field shows as one must not leave as `1. ` text.
  */
 export const PLAIN_MESSAGE_NODE_NAMES = new Set([
   'blockquote',
@@ -60,28 +49,17 @@ const PLAIN_MESSAGE_PLUGIN_NAMES = new Set([
   'undoRedo'
 ]);
 
-/** The blocks a plain message has besides its paragraphs. */
 const PLAIN_MESSAGE_BLOCK_NAMES = new Set([
   'blockquote',
   'codeBlock'
 ]);
 
-/**
- * What a field holding a single line cannot have. A poll option, a checklist
- * item or a folder name is one line by definition — there is no second line to
- * put a quote, a list or a code block on, and a break would make one. The inline
- * content is the same as a plain message's: text, custom emoji and their marks.
- */
 const BLOCK_STRUCTURE_NODE_NAMES = new Set([
   ...PLAIN_MESSAGE_BLOCK_NAMES,
   'blockquoteCaption',
   'hardBreak'
 ]);
 
-/**
- * Whether a plain field's schema can hold a block — a quote or code — and so may
- * end with one, which then needs a line after it to type on.
- */
 export function holdsPlainMessageBlocks(extensions: readonly ClassifiableExtension[]) {
   return extensions.some(({type, name}) => type === 'node' && PLAIN_MESSAGE_BLOCK_NAMES.has(name));
 }
@@ -105,13 +83,6 @@ export function isSingleLineMessageExtension(extension: ClassifiableExtension) {
   return extension.type !== 'node' || !BLOCK_STRUCTURE_NODE_NAMES.has(extension.name);
 }
 
-/**
- * What each formatting type a field can declare (`can-format`, see
- * `getInputFormattingTypes`) puts into the schema. A field builds its schema
- * without the parts of the types it does not declare, so neither a shortcut, nor
- * markdown typed or pasted, nor formatted HTML pasted in can produce what the
- * field cannot carry — and its tooltip, asking the schema, offers none of it.
- */
 const FORMATTING_SCHEMA_NAMES: Record<MarkupTooltipTypes, readonly string[]> = {
   bold: ['bold'],
   italic: ['italic'],

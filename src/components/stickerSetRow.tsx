@@ -9,10 +9,6 @@ import styles from '@components/stickerSetRow.module.scss';
 
 const THUMB_SIZE = 36;
 
-/**
- * A sticker set as a row of a tab's list — its thumb, title and count — with a radio to choose it or an
- * action (a button) of its own at the end
- */
 export default function StickerSetRow(props: {
   set: StickerSet.stickerSet,
   isEmoji: boolean,

@@ -12,6 +12,7 @@ import {
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import type {ReferenceContext} from '@lib/storages/references';
+import type {InvokeApiOptions} from '@types';
 
 const MAX_MESSAGES_PER_REQUEST = 20;
 
@@ -284,13 +285,32 @@ export default class AppTranslationsManager extends AppManager {
     getParams: (keys: T[]) => Partial<MessagesTranslateText>,
     noCaching?: boolean
   ) {
-    return this.batchValues(map, async(keys) => {
-      const result: MessagesTranslatedText = await this.apiManager.invokeApi('messages.translateText', {
-        ...getParams(keys),
-        to_lang: lang
-      });
-      return result.result;
-    }, this.processTextWithEntities, noCaching);
+    return this.batchValues(map, (keys) => this.invokeTranslateText(getParams(keys), lang), this.processTextWithEntities, noCaching);
+  }
+
+  private invokeTranslateText(params: Partial<MessagesTranslateText>, lang: string, options?: InvokeApiOptions) {
+    const request = {...params, to_lang: lang};
+    const promise = options ?
+      this.apiManager.invokeApi('messages.translateText', request, options) :
+      this.apiManager.invokeApi('messages.translateText', request);
+    return promise.then((result: MessagesTranslatedText) => result.result);
+  }
+
+  private getInputTextWithEntities(text: TextWithEntities): TextWithEntities {
+    return {_: 'textWithEntities', text: text.text, entities: this.getInputEntities(text.entities)};
+  }
+
+  private getTextBatch(lang: string) {
+    return this.translateTextBatch[lang] ??= {text: new Map(), messages: new Map(), messagesPromises: new Map()};
+  }
+
+  private getPeerTranslations(batch: AppTranslationsManager['translateTextBatch'][string], peerId: PeerId) {
+    let map = batch.messages.get(peerId);
+    if(!map) {
+      batch.messages.set(peerId, map = new Map());
+    }
+
+    return map;
   }
 
   private releaseMessageBatch<T>(batch: {
@@ -403,8 +423,7 @@ export default class AppTranslationsManager extends AppManager {
       if(cutoff.unavailable) return cutoff.result;
     }
 
-    this.translateTextBatch[options.lang] ??= {text: new Map(), messages: new Map(), messagesPromises: new Map()};
-    const batch = this.translateTextBatch[options.lang];
+    const batch = this.getTextBatch(options.lang);
 
     if(isMessage) {
       const message = this.appMessagesManager.getMessageByPeer(options.peerId, options.mid);
@@ -424,11 +443,7 @@ export default class AppTranslationsManager extends AppManager {
         });
       }
 
-      let map = batch.messages.get(options.peerId);
-      if(!map) {
-        batch.messages.set(options.peerId, map = new Map());
-      }
-
+      const map = this.getPeerTranslations(batch, options.peerId);
       let promise = map.get(options.mid);
       if(promise || options.onlyCache) {
         return promise;
@@ -443,11 +458,7 @@ export default class AppTranslationsManager extends AppManager {
 
       return promise;
     } else {
-      const key = JSON.stringify({
-        _: 'textWithEntities',
-        text: options.text.text,
-        entities: this.getInputEntities(options.text.entities)
-      });
+      const key = JSON.stringify(this.getInputTextWithEntities(options.text));
       let promise = batch.text.get(key);
       if(promise || options.onlyCache) {
         return promise;
@@ -519,6 +530,66 @@ export default class AppTranslationsManager extends AppManager {
     return promise;
   }
 
+  /**
+   * The caller controls batching and handles FLOOD_WAIT. Missing results are `undefined`. Only exact matches of
+   * text and entities share the chat's translation cache.
+   */
+  public async translateTexts(items: {text: TextWithEntities, peerId?: PeerId, mid?: number}[], lang: string) {
+    const batch = this.getTextBatch(lang);
+    const known = items.map(({text, peerId, mid}) => {
+      return peerId && this.saysAsSent(peerId, mid, text) ? batch.messages.get(peerId)?.get(mid) : undefined;
+    });
+    const asked = items.filter((_, idx) => !known[idx]);
+    const got = asked.length ? await this.invokeTranslateText(
+      {text: asked.map(({text}) => this.getInputTextWithEntities(text))},
+      lang,
+      {floodMaxTimeout: 0}
+    ) : [];
+
+    let index = 0;
+    return Promise.all(items.map((item, idx): MaybePromise<TextWithEntities> => {
+      if(known[idx]) {
+        return Promise.resolve(known[idx]).catch((): TextWithEntities => undefined);
+      }
+
+      const text = got[index++];
+      if(!text) {
+        return;
+      }
+
+      const value = this.processTextWithEntities(text);
+      if(item.peerId) {
+        this.keepMessageTranslation(item.peerId, item.mid, lang, item.text, value);
+      }
+
+      return value;
+    }));
+  }
+
+  private keepMessageTranslation(peerId: PeerId, mid: number, lang: string, source: TextWithEntities, value: TextWithEntities) {
+    if(
+      !this.saysAsSent(peerId, mid, source) ||
+      this.appMessagesManager.isEphemeralMessageId(mid) ||
+      this.getChannelCutoffResult(peerId, mid, true).unavailable
+    ) {
+      return;
+    }
+
+    const map = this.getPeerTranslations(this.getTextBatch(lang), peerId);
+    if(map.has(mid)) {
+      return;
+    }
+
+    map.set(mid, value);
+    this.trackMessageTranslation(peerId, mid, lang);
+  }
+
+  private saysAsSent(peerId: PeerId, mid: number, source: TextWithEntities) {
+    const message = this.appMessagesManager.getMessageByPeer(peerId, mid);
+    const asSent = (text: TextWithEntities) => JSON.stringify(this.getInputTextWithEntities(text));
+    return message?._ === 'message' && asSent({_: 'textWithEntities', text: message.message, entities: message.entities}) === asSent(source);
+  }
+
   public togglePeerTranslations(peerId: PeerId, disabled: boolean) {
     this.appProfileManager.modifyCachedFullPeer(peerId, (fullPeer) => {
       if(!('pFlags' in fullPeer)) {
@@ -558,9 +629,7 @@ export default class AppTranslationsManager extends AppManager {
       peer: this.appPeersManager.getInputPeerById(peerId),
       id: getServerMessageId(mid),
       to_lang: lang
-    })/* .then(() => {
-      throw makeError('SUMMARY_FLOOD_PREMIUM');
-    }) */;
+    });
 
     promise.then(
       (textWithEntities) => {

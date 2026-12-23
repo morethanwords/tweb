@@ -4,7 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import PopupElement from '@components/popups/indexTsx';
+import PopupElement, {usePopupContext} from '@components/popups/indexTsx';
 import Section from '@components/section';
 import {createEffect, createMemo, createSignal, For, on, onCleanup, Show} from 'solid-js';
 import Row from '@components/rowTsx';
@@ -35,7 +35,6 @@ import detailsStyles from '@components/wallet/screens/details.module.scss';
 
 const FEE_DEBOUNCE = 400;
 
-/** Where it goes: the .ton name it was found by, and the address. */
 export function WalletRecipientRow(props: {recipient: WalletRecipient}) {
   const lines = () => [...(props.recipient.domain ? [props.recipient.domain] : []), ...groupAddress(props.recipient.address, 6)];
   return (
@@ -70,22 +69,13 @@ export function WalletFeeRow(props: {fee: string | undefined}) {
 }
 
 export type WalletConfirmParams = WalletSendDraft & {
-  /** whether the recipient can read a private comment, as the amount screen found out; asked here when not known */
   canEncrypt?: boolean,
-  /** the link's own body, for when the comment is taken away here again */
-  linkPayload?: string,
-  /** a link's or a profile's send: to a Telegram user it ends in their chat */
   openChat?: boolean
 };
 
-/**
- * The last look before Grams leave for a bare address, or for whoever a .ton name stands for: what, where, for how
- * much. The comment can still be changed here, and made private or public with its lock (Android's confirmation
- * sheet, iOS's transfer preview). Transfers to Telegram users picked as such skip it, their address is the one
- * Telegram knows.
- */
 export default function WalletConfirmScreen(props: {params: WalletConfirmParams}) {
   const wallet = useWallet();
+  const popup = usePopupContext();
   const store = wallet.store;
   const draft = props.params;
   const recipient = draft.recipient;
@@ -98,7 +88,6 @@ export default function WalletConfirmScreen(props: {params: WalletConfirmParams}
   });
 
   const [comment, setComment] = createSignal(draft.comment || '');
-  // * as the amount screen left it; a comment first written here is private where it can be (tdesktop)
   const [encrypt, setEncrypt] = createSignal(draft.comment ? !!draft.encryptComment : true);
   // * unknown until checked: meanwhile nothing goes private and nothing claims it does (Android)
   const [canEncrypt, setCanEncrypt] = createSignal<boolean>(draft.canEncrypt ?? (draft.encryptComment || undefined));
@@ -115,16 +104,13 @@ export default function WalletConfirmScreen(props: {params: WalletConfirmParams}
     return {
       ...draft,
       comment: text || undefined,
-      encryptComment: text ? encrypting() : undefined,
-      // * the link's own body goes when no comment is written (iOS)
-      payload: text ? undefined : draft.payload ?? draft.linkPayload
+      encryptComment: text ? encrypting() : undefined
     };
   };
 
   // * a signal, not a resource: the quote takes seconds and a resource would suspend the whole screen
   const [fee, setFee] = createSignal<string>();
-  // * decided once: the send goes the way the fee row says, "Free" is never followed by a paid transfer; the whole
-  // * balance is never free, its fee comes out of it
+  // Use one gasless decision for the quote and submission so a transfer shown as free cannot become paid on confirmation.
   const gasless = draft.sendAll ? Promise.resolve(false) : isGaslessEligible(store, draft);
   const requote = () => {
     const quote = ++revision;
@@ -135,7 +121,6 @@ export default function WalletConfirmScreen(props: {params: WalletConfirmParams}
 
   requote();
 
-  // * a comment changes the fee much: it is quoted again once the typing stops; a free transfer stays free
   createEffect(on(() => `${comment().trim()}|${encrypting()}`, () => {
     clearTimeout(timer);
     if(fee() === 'free') return;
@@ -144,7 +129,6 @@ export default function WalletConfirmScreen(props: {params: WalletConfirmParams}
     timer = window.setTimeout(requote, FEE_DEBOUNCE);
   }, {defer: true}));
 
-  /** what arrives: all of it, or for the whole balance what the fee leaves of it */
   const quotedFee = () => fee() && fee() !== 'free' ? fee() : draft.fee;
   const delivered = () => getDeliveredNanos({...draft, fee: quotedFee()});
   const amountText = () => I18n.format('Wallet.GramsAmount', true, [
@@ -152,7 +136,6 @@ export default function WalletConfirmScreen(props: {params: WalletConfirmParams}
     I18n.format('Wallet.Card.Ticker', true, [gramsToNumber(delivered())])
   ]);
 
-  // * the whole balance goes less its fee: the button says what arrives once the fee for this comment is in
   const waitsForFee = () => !!draft.sendAll && fee() === undefined;
 
   const send = async() => {
@@ -164,8 +147,6 @@ export default function WalletConfirmScreen(props: {params: WalletConfirmParams}
 
     setBusy(true);
     try {
-      // * a comment meant to be private whose privacy is not known yet waits for it, as on the amount screen: one that
-      // * turns out public is not sent before the screen said so, nor the whole balance before its fee is quoted again
       if(comment().trim() && encrypt() && canEncrypt() === undefined) {
         const value = await waitForCommentPrivacy(encryptionCheck);
         if(disposed) return;
@@ -179,7 +160,6 @@ export default function WalletConfirmScreen(props: {params: WalletConfirmParams}
         fee: quotedFee()
       });
 
-      // * a link's send to a Telegram user found by its name ends in their chat (iOS OpenResolvedUrl)
       if(draft.openChat && recipient.userId) {
         openWalletRecipientChat(wallet, recipient.userId.toPeerId(false));
         return;
@@ -222,7 +202,7 @@ export default function WalletConfirmScreen(props: {params: WalletConfirmParams}
         <WalletCommentField
           value={comment()}
           onInput={setComment}
-          onEnter={send}
+          onEnter={() => popup.pressHold?.take() !== false && send()}
           disabled={busy()}
           lock={canEncrypt() === true ? {encrypted: encrypt(), onToggle: () => setEncrypt((value) => !value)} : undefined}
           handleRef={(handle) => commentField = handle}

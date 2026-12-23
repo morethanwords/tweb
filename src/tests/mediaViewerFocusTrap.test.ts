@@ -20,7 +20,6 @@ function button(name: string) {
   return makeVisible(element);
 }
 
-// * a page with the tile that opened the viewer, and the viewer over it holding the focus, as the viewer does
 function open() {
   const opener = button('tile');
   const viewer = document.createElement('div');
@@ -44,7 +43,6 @@ function tab(shiftKey = false) {
   return event.defaultPrevented;
 }
 
-// * what a popup does over the page: its own trap, on top of the viewer's
 function openPopup() {
   const popup = document.createElement('div');
   const field = button('ok');
@@ -99,7 +97,6 @@ describe('the media viewer keeps the keyboard focus', () => {
     expect(document.activeElement).toBe(page);
     expect(tab()).toBe(false);
 
-    // * hidden, the viewer's control lost the focus to the page's body
     page.blur();
     focus.stepAside(false);
     expect(viewer.contains(document.activeElement)).toBe(true);
@@ -131,8 +128,6 @@ describe('the media viewer keeps the keyboard focus', () => {
     expect(viewer.contains(document.activeElement)).toBe(true);
   });
 
-  // * the browser keeps the focus in a full screen element itself, and the controls left behind take none: sent there,
-  // * Tab would go nowhere
   it('leaves Tab to the browser while its video is in full screen', () => {
     const {viewer, first} = open();
     const player = document.createElement('div');
@@ -146,7 +141,6 @@ describe('the media viewer keeps the keyboard focus', () => {
       expect(tab()).toBe(false);
       expect(document.activeElement).toBe(exit);
 
-      // * out of full screen, the last control goes round to the first again
       fullScreen = null;
       expect(tab()).toBe(true);
       expect(document.activeElement).toBe(first);

@@ -11,6 +11,7 @@ import Section from '@components/section';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import type {AppTwoStepVerificationEmailTab} from '@components/solidJsTabs/tabs';
+import toastError from '@components/toastError';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 const TwoStepVerificationEmail: Component = () => {
@@ -78,7 +79,7 @@ const TwoStepVerificationEmail: Component = () => {
           justSetPasssword
         });
       } else {
-        console.log('password set error', err);
+        toastError(err, 'password set error', tab.managers);
       }
 
       toggleButtons(false);
@@ -95,7 +96,7 @@ const TwoStepVerificationEmail: Component = () => {
         langKey: 'YourEmailSkip',
         callback: () => {
           toggleButtons(true);
-          putPreloader(btnSkip);
+          const d = putPreloader(btnSkip);
           tab.managers.passwordManager.updateSettings({
             hint: hint,
             currentPassword: plainPassword,
@@ -105,6 +106,8 @@ const TwoStepVerificationEmail: Component = () => {
             goNext();
           }, (err) => {
             toggleButtons(false);
+            d.remove();
+            toastError(err, 'skip email error', tab.managers);
           });
         },
         isDanger: true

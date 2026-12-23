@@ -1,12 +1,3 @@
-/*
- * TON Connect's flow in a tab (components/wallet/tonConnect): one interaction at a time, an answer on its way is
- * never taken from under the user — a request's time running out while it goes, or its sheet closed, waits for its
- * outcome, and a connection being approved is never declined behind it — a session the server closes while a sheet is
- * up is closed once the sheet goes, never by asking for the key, and a request's times are read by the server's clock,
- * never by a device's that runs ahead or behind. The protocol is made up; the request sheet is the
- * real one over a stand-in popup.
- */
-
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const fake = vi.hoisted(() => {
@@ -39,7 +30,6 @@ const fake = vi.hoisted(() => {
       }
     },
     walletSession: {
-      // * the account's managers: the stand-in tab's
       get managers() {
         return fake.rootScope.managers;
       },
@@ -58,11 +48,8 @@ const fake = vi.hoisted(() => {
     },
     toasts: [] as string[],
     connected: vi.fn(),
-    /** the wallet's goodbye to sessions: `disconnectTonConnectSessions` */
     disconnect: vi.fn(async(_status: unknown, _sessions: unknown[]) => {}),
-    /** the connect sheet's options: the flow's side of it */
     connect: undefined as any,
-    /** the request sheet on screen: its stand-in popup's props, and its hide */
     popup: undefined as {props?: any, closed: boolean, hide: () => void}
   };
 });
@@ -102,13 +89,9 @@ vi.mock('@components/wallet/tonConnect/parts', () => ({
     return null;
   }
 }));
-vi.mock('@lib/langPack', () => ({
+vi.mock('@lib/langPack', async() => ({
   default: {format: (key: string) => key},
-  i18n: (key: string) => {
-    const element = document.createElement('span');
-    element.textContent = key;
-    return element;
-  }
+  i18n: (await import('@/tests/helpers/domMocks')).textSpan
 }));
 vi.mock('@components/mediaHeader', () => {
   const MediaHeader = (props: any) => <div>{props.children}</div>;
@@ -140,7 +123,6 @@ vi.mock('@components/popups/indexTsx', async() => {
   const Plain = (props: any) => <div>{props.children}</div>;
   PopupElement.Header = PopupElement.Scrollable = PopupElement.Body = PopupElement.Footer = Plain;
   PopupElement.CloseButton = (): null => null;
-  // * like the real one: busy while its promise is, a resolved one closes the popup, a rejected one stays
   PopupElement.FooterButton = (props: any) => {
     const popup = fake.popup;
     return (
@@ -164,7 +146,6 @@ vi.mock('@components/popups/indexTsx', async() => {
     createPopup: (factory: () => any) => {
       const container = document.createElement('div');
       document.body.append(container);
-      // * a hide is only ever called once the popup is rendered
       const popup: typeof fake.popup = {
         closed: false,
         hide: () => {
@@ -184,10 +165,9 @@ vi.mock('@components/popups/indexTsx', async() => {
 // * imported once: a module loaded again would bring its own Solid, which the stand-ins here do not follow
 import * as controller from '@components/wallet/tonConnect';
 
-/** promises a test left unsettled: settled after it, so its flow does not hold the tab for the next one */
+// Settle these promises after each test to release the interaction slot in the shared controller.
 const unsettled: (() => void)[] = [];
 
-/** a promise the test settles */
 function deferred<T = void>() {
   let resolve: (value: T) => void, reject: (err: any) => void;
   const promise = new Promise<T>((_resolve, _reject) => {
@@ -198,7 +178,6 @@ function deferred<T = void>() {
   return {promise, resolve, reject};
 }
 
-/** lets the flow's promises run, and the clock on by `ms` */
 async function tick(ms = 0) {
   await vi.advanceTimersByTimeAsync(ms);
   for(let i = 0; i < 10; ++i) await Promise.resolve();
@@ -206,7 +185,6 @@ async function tick(ms = 0) {
 
 const envelope = (msgId: number, expires: number) => ({_: 'tonConnectRequest', session_id: '77', msg_id: msgId, body: new Uint8Array(), expires});
 
-/** the server's pending request `msgId`; others are gone */
 function serveRequest(msgId: number, expires: number) {
   fake.lib.findTonConnectRequest.mockImplementation(async(lookup: {msgId: number}) => {
     return lookup.msgId === msgId ? {session: fake.session, envelope: envelope(msgId, expires)} : undefined;
@@ -261,10 +239,8 @@ describe('TON Connect request sheet', () => {
     signButton().click();
     await tick();
     expect(fake.lib.answerTonConnectRequest).toHaveBeenCalledTimes(1);
-    // * the decline waits too: one answer at a time
     expect(document.querySelector<HTMLButtonElement>('button[data-lang-key="WalletDecline"]').disabled).toBe(true);
 
-    // * another request arrives and the time runs out while the answer goes
     await arrive(4, fake.NOW + 300);
     await tick(15e3);
     expect(fake.toasts).not.toContain('Wallet.Request.Expired');
@@ -275,7 +251,6 @@ describe('TON Connect request sheet', () => {
     await tick();
     expect(fake.toasts).toEqual(['Wallet.Sign.Done']);
     expect(fake.popup.closed).toBe(true);
-    // * the tab is free once the outcome is known
     expect(lookedUp()).toEqual([3, 4]);
   });
 
@@ -362,7 +337,6 @@ describe('TON Connect connect sheet', () => {
     fake.lib.answerTonConnectConnect.mockReturnValue(approval.promise);
     const connecting = fake.connect.onConnect();
     await tick();
-    // * Cancel, or the sheet closed any other way, while the approval goes
     fake.connect.onClose();
     serveRequest(4, fake.NOW + 300);
     await arrive(4, fake.NOW + 300);
@@ -425,7 +399,6 @@ describe('TON Connect sessions the server is closing', () => {
 });
 
 describe('TON Connect request times', () => {
-  /** the device's clock `skew` seconds off the server's, which goes on with it */
   function skewClock(skew: number) {
     vi.setSystemTime((fake.NOW + skew) * 1000);
     fake.rootScope.managers.timeManager.getServerTime.mockImplementation(async() => (Date.now() / 1000 | 0) - skew);
@@ -439,7 +412,6 @@ describe('TON Connect request times', () => {
     expect(lookedUp()).toEqual([3]);
     expect(signButton()).toBeTruthy();
 
-    // * the sheet stays the minute the request has by the server's clock
     await tick(59e3);
     expect(fake.popup.closed).toBe(false);
     await tick(2e3);

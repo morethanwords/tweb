@@ -20,25 +20,22 @@ import {E2E_MAIN_CHANNEL_ID, E2E_SCREENCAST_CHANNEL_ID} from '@lib/calls/constan
 import {ConferenceEntry} from '@lib/calls/localConferenceDescription';
 import SDP from '@lib/calls/sdp';
 import SDPMediaSection from '@lib/calls/sdp/mediaSection';
+import {parseSdp} from '@lib/calls/sdp/utils';
+import ANSWER_SERVER_OFFERS from '@lib/calls/answerServerOffers';
 import {WebRTCLineType} from '@lib/calls/sdpBuilder';
 import {UpdateGroupCallConnectionData} from '@lib/calls/types';
 import {InputGroupCall} from '@layer';
+import {DRED_SOURCE_BITRATE, GROUP_DRED_PACKET_MS} from '@lib/calls/opusDred/opusDredCall';
 
-// The server decides how many video participants it announces, so what we ask
-// it to forward must not scale with that: no more than this many endpoints get
-// a non-zero constraint, the pinned one first.
+// What we ask the server to forward must not scale with the participants it announces: at most this many endpoints get a
+// non-zero constraint, the pinned one first.
 const MAX_REQUESTED_VIDEO_ENDPOINTS = 16;
-// Receive tiers, as Telegram iOS requests them (VideoChatParticipantsComponent):
-// the expanded/pinned video at full quality while every other tile shrinks to a
-// thumbnail, and medium for everyone when nothing is pinned. The pinned one is
-// the only endpoint "on stage", like tgcalls (maybeUpdateRemoteVideoConstraints
-// puts only full-quality channels there).
+// Receive tiers as Telegram iOS requests them (VideoChatParticipantsComponent): pinned at full quality, other tiles as
+// thumbnails, medium for all when nothing is pinned. Only the pinned one is "on stage", like tgcalls.
 const PINNED_VIDEO_MAX_HEIGHT = 720;
 const THUMBNAIL_VIDEO_MAX_HEIGHT = 180;
 const GRID_VIDEO_MAX_HEIGHT = 360;
 const MIN_VIDEO_HEIGHT = 180;
-// Coalesces a burst of pin/tile changes into one ReceiverVideoConstraints
-// message; the periodic resend stays as a safety net.
 const REMOTE_VIDEO_CONSTRAINTS_DEBOUNCE_MS = 100;
 const REMOTE_VIDEO_CONSTRAINTS_REFRESH_MS = 5000;
 
@@ -53,39 +50,21 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     rejoin?: boolean,
     // Who a legacy video chat shows us as: a channel we speak as, or (unset) the account.
     joinAs?: PeerId,
-    // The speaker invite of the link the call was joined by (phone.joinGroupCall `invite_hash`).
     inviteHash?: string,
-    // Conference (TdE2E) join: when set, passed to phone.joinGroupCall as
-    // the `public_key` + `block` fields. Server treats the join as a
-    // conference iff BOTH are present.
+    // Conference join: passed as `public_key` + `block`; the server treats the join as a conference iff BOTH are present.
     e2ePublicKey?: Uint8Array,
     e2eBlock?: Uint8Array,
-    // Fresh conference starts submit the same key/block/SDP atomically through
-    // phone.createConferenceCall instead of creating an empty call first.
     e2eCreateConference?: boolean,
-    // Override the default `inputGroupCall(id, access_hash)` derived from the
-    // GroupCallInstance id. Needed for invite-link / invite-message joins
-    // where the joinee doesn't yet have a personal access_hash — they pass
-    // `inputGroupCallSlug` or `inputGroupCallInviteMessage` and the server
-    // echoes back the real id+access_hash in the join response.
+    // Overrides `inputGroupCall(id, access_hash)`: an invite-link / invite-message join has no personal access_hash yet, and the
+    // server echoes the real id+access_hash in the join response.
     e2eCallInput?: InputGroupCall,
-    // Canonical identity obtained while previewing a slug/invite-message. The
-    // original e2eCallInput remains the authorization used by fetch/join; this
-    // value is only the identity the response is allowed to promote to.
+    // Canonical identity from previewing a slug/invite-message: the only identity the response may promote to.
     e2eExpectedCallInput?: InputGroupCall.inputGroupCall,
-    // Called when `phone.joinGroupCall` fails with CONF_WRITE_CHAIN_INVALID
-    // (the chain advanced between our fetch + submit). Should re-fetch the
-    // chain head and return a freshly-built self-add block. WebRTC state
-    // (peer connection, SDP, mic) is preserved across the retry — only the
-    // e2e block and the resulting `phone.joinGroupCall` request change.
-    // Matches tdlib GroupCallManager.cpp:4565-4568 try_join_group_call.
+    // Called on CONF_WRITE_CHAIN_INVALID (the chain advanced between fetch and submit): re-fetch the chain head and return a fresh
+    // self-add block. WebRTC state is kept; only the block changes (tdlib try_join_group_call).
     e2eRebuildBlock?: () => Promise<Uint8Array>,
-    // Completes the worker-local half of a rebuilt join only after the server
-    // accepted the exact block returned by e2eRebuildBlock. Kept separate from
-    // rebuilding so a rejected proposal can never become the worker's anchor.
+    // Completes the worker-local half of a rebuilt join only after the server accepted the exact block, so a rejected proposal never becomes the worker's anchor.
     e2eCommitRebuiltBlock?: () => Promise<void>,
-    // Opens polling, roster reconciliation and verification broadcasts only
-    // after join success, optional reanchor and invite-id promotion.
     e2eActivate?: () => Promise<void>,
   } | {
     type: Extract<GroupCallConnectionType, 'presentation'>,
@@ -95,19 +74,16 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
   private updateConstraintsTimeout: number;
   private negotiationRequested = false;
   private negotiationQueue: Promise<void>;
-  // The SFU's request for our outgoing camera height (SenderVideoConstraints).
   private senderVideoConstraint = new SenderVideoConstraint(() => {
     void this.updateVideoSendParameters();
   });
-  // setParameters needs the result of the latest getParameters, so applying
-  // two configurations at once would make the second one fail.
+  // setParameters needs the latest getParameters result, so two applied at once would fail the second.
   private videoSendParametersQueue = createSerializedQueue();
 
   private managers: AppManagers;
-  /** True once phone.joinGroupCall has accepted this media source server-side. */
   public joinAccepted = false;
-  /** Exact call reference accepted by phone.joinGroupCall, retained for rollback. */
   public acceptedCallInput?: InputGroupCall;
+  private offeredEntries?: Map<string, ConferenceEntry>;
 
   constructor(options: CallConnectionInstanceOptions & {
     groupCall: GroupCallConnectionInstance['groupCall'],
@@ -118,12 +94,7 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     super(options);
   }
 
-  /**
-   * Coalesce negotiationneeded bursts without dropping the Promise or a dirty
-   * event that arrives while an offer is in flight. A rejected attempt leaves
-   * the dirty flag set so the next roster/event can retry or recovery can take
-   * over explicitly.
-   */
+  /** Coalesces negotiationneeded bursts without losing a dirty event that arrives mid-offer; a rejected attempt leaves the flag set so the next event or recovery retries. */
   public requestNegotiation(): Promise<void> {
     this.negotiationRequested = true;
     if(this.negotiationQueue) return this.negotiationQueue;
@@ -140,14 +111,11 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
             throw err;
           }
 
-          // A direct negotiation that was already in flight cannot contain the
-          // mutation represented by this request. Run one owned pass after it.
+          // A negotiation already in flight cannot include the change this request was made for.
           if(joinedExistingNegotiation) this.negotiationRequested = true;
         }
       } finally {
-        // Clear before the queue Promise settles. Clearing in an outer finally
-        // leaves a microtask-sized gap where a request can mark the queue dirty,
-        // receive the already-settled Promise and then be lost.
+        // Clear before the queue Promise settles: in an outer finally a request could mark it dirty in the microtask gap and be lost.
         this.negotiationQueue = undefined;
       }
     });
@@ -156,15 +124,35 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
   }
 
   public createPeerConnection() {
-    return this.connection || super.createPeerConnection({
+    if(this.connection) {
+      return this.connection;
+    }
+
+    const connection = super.createPeerConnection({
       iceServers: [],
       iceTransportPolicy: 'all',
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
       iceCandidatePoolSize: 0
-      // sdpSemantics: "unified-plan",
-      // extmapAllowMixed: true,
     });
+
+    // Registered before anyone else's `track` listener: a receiver the server's offer makes takes its entry and transform while
+    // the offer is applied, before the answer lets a frame reach it.
+    if(ANSWER_SERVER_OFFERS) {
+      connection.addEventListener('track', (event) => this.bindOfferedReceiver(event.transceiver));
+    }
+
+    return connection;
+  }
+
+  private bindOfferedReceiver(transceiver: RTCRtpTransceiver) {
+    const entry = this.offeredEntries?.get(transceiver.mid);
+    if(!entry || entry.transceiver) {
+      return;
+    }
+
+    entry.transceiver = transceiver;
+    this.groupCall.attachReceiveTransforms(entry);
   }
 
   public createDataChannel() {
@@ -198,9 +186,7 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
   }
 
   public closeConnection() {
-    // The data channel's `close` event was the only thing stopping the
-    // constraints timer, and pc.close() does not reliably fire it — the timer
-    // kept ticking against a dead channel for the rest of the session.
+    // pc.close() does not reliably fire the data channel's `close`, so the constraints timer is stopped here.
     this.clearUpdateConstraintsInterval();
     this.senderVideoConstraint.dispose();
     super.closeConnection();
@@ -222,9 +208,9 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     return this.type === 'presentation' ? 'screencast' : 'camera';
   }
 
-  /** How many simulcast layers this connection's video is offered with. */
+  /** One layer in Firefox: layers are written into the offer the join is read from, which Firefox never applies (ANSWER_SERVER_OFFERS), so it would send none of the others. */
   public get simulcastLayers() {
-    return getVideoSimulcastLayerCount(this.videoSendContent, !!this.groupCall?.isConference);
+    return ANSWER_SERVER_OFFERS ? 1 : getVideoSimulcastLayerCount(this.videoSendContent, !!this.groupCall?.isConference);
   }
 
   private getVideoSender(): RTCRtpSender | undefined {
@@ -236,12 +222,7 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     return entry?.transceiver.sender;
   }
 
-  /**
-   * Bring the video sender's encodings in line with the layer table and the
-   * SFU's current request. Encodings only exist once the (munged) offer has
-   * been applied, so this runs after every negotiation and on each
-   * SenderVideoConstraints change; an unchanged sender is left alone.
-   */
+  /** Encodings only exist once the (munged) offer is applied, so this runs after every negotiation and on each SenderVideoConstraints change. */
   public updateVideoSendParameters(): Promise<void> {
     return this.videoSendParametersQueue.enqueue(async() => {
       try {
@@ -257,11 +238,8 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     });
   }
 
-  // The SFU's answer is interpolated into the SDP handed to setRemoteDescription
-  // (transport ufrag / pwd / fingerprints, the codec tables), so it gets the same
-  // shape-and-line-safety check as the 1-on-1 signalling. Throwing is the
-  // fail-closed path: an initial join rolls back through rollbackFailedJoin, a
-  // runtime renegotiation ends in hangUpAfterTransportFailure.
+// The SFU's answer is interpolated into the SDP (ufrag/pwd/fingerprints, codec tables), so it gets the 1-on-1 signalling's
+// shape-and-line-safety check; throwing is the fail-closed path.
   private parseConnectionData(raw: string): UpdateGroupCallConnectionData {
     let data: unknown;
     try {
@@ -284,16 +262,11 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     }
 
     const description = super.createDescription();
-
-    /* const perType = 0;
-    const types = ['audio' as const, 'video' as const];
-    const count = types.length * perType;
-    const init: RTCRtpTransceiverInit = {direction: 'recvonly'};
-    types.forEach((type) => {
-      for(let i = 0; i < perType; ++i) {
-        description.createEntry(type).createTransceiver(connection, init);
-      }
-    }); */
+    // Our microphone re-encoded with Opus DRED: iOS's 60 ms packets, made
+    // from a 64 kbit/s source (OpusDredCall).
+    if(this.type === 'main' && this.groupCall.opusDred?.send) {
+      description.outgoingAudio = {packetMs: GROUP_DRED_PACKET_MS, maxAverageBitrate: DRED_SOURCE_BITRATE};
+    }
 
     return description;
   }
@@ -302,22 +275,14 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     onSenderCreated?: (sender: RTCRtpSender) => void,
     throwOnReplaceError = false
   ) {
-    return super.appendStreamToConference(onSenderCreated, throwOnReplaceError);/* .then(() => {
-      currentGroupCall.connections.main.negotiating = false;
-      this.startNegotiation({
-        type: type,
-        isMuted: muted,
-        rejoin
-      });
-    }); */
+    return super.appendStreamToConference(onSenderCreated, throwOnReplaceError);
   }
 
   private async invokeGroupCallConnection(localSdp: SDP, mainChannels: SDPMediaSection[], options: GroupCallConnectionInstance['options']) {
     const {groupCall, description} = this;
     const groupCallId = groupCall.id;
 
-    // DTLS role (client = passive, SFU = active) is the same for legacy and
-    // conference calls — see processMediaSection comment.
+    // DTLS role (client = passive, SFU = active) is the same for legacy and conference calls.
     const processedChannels = mainChannels.map((section) => {
       const processed = processMediaSection(localSdp, section);
 
@@ -346,10 +311,9 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       }
     });
 
-    // overwrite ssrc with audio in video params
     if(params !== useChannel.params) {
       const data: JoinGroupCallJsonPayload = JSON.parse(useChannel.params.data);
-      // data.ssrc = source || data.ssrc - 1; // audio channel can be missed in screensharing
+      // A screen-only offer can have no audio source, so its join payload can omit `ssrc`.
       if(source) data.ssrc = source;
       else delete data.ssrc;
       params = {
@@ -358,18 +322,9 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       };
     }
 
-    // Existing calls use phone.joinGroupCall. A fresh conference uses the same
-    // SDP/key/block payload in one atomic phone.createConferenceCall request.
-    //
-    // On CONF_WRITE_CHAIN_INVALID — the e2e chain advanced between our fetch
-    // and our submit (a concurrent join, key change, etc.). Refetch chain
-    // head + rebuild the self-add block + resubmit. WebRTC state stays —
-    // only the `block` field changes per attempt. Caps at 5 retries to bound
-    // pathological loops; tdlib doesn't cap but we're conservative.
-    // Strip the rebuild callback before forwarding — `this.managers` is a
-    // worker proxy and `postMessage`'s structured clone refuses functions
-    // (silently hanging the call on some browsers). Keep the callback in
-    // the closure so the retry loop can still invoke it locally.
+    // CONF_WRITE_CHAIN_INVALID (the chain advanced between fetch and submit) refetches the head, rebuilds the self-add block and
+    // resubmits, up to 5 times. The rebuild callback is stripped before forwarding: `this.managers` is a worker proxy and
+    // postMessage's structured clone refuses functions (silently hanging the call on some browsers).
     const rebuildBlock = options.type === 'main' && !options.e2eCreateConference ?
       options.e2eRebuildBlock :
       undefined;
@@ -409,19 +364,13 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
         if(!rebuildBlock) throw err;
         const newBlock = await rebuildBlock();
         rebuiltBlock = true;
-        // Build a fresh options bag with the new block — keep WebRTC state.
         activeOptions = {...activeOptions, e2eBlock: newBlock} as typeof activeOptions;
       }
     }
 
-    // Invitee paths (slug / inviteMessage) join under a placeholder instance
-    // id. The server hands back the real id+access_hash in updateGroupCall —
-    // joinGroupCall stitches them onto `update`. Promote them onto the
-    // instance so downstream code (polling, hangUp, leave) works.
+    // Invitee paths join under a placeholder instance id; the server hands back the real id+access_hash in updateGroupCall.
     const extras = update;
-    // Store the accepted identity before canonical promotion, worker commit,
-    // chain replay, activation or SDP parsing. Any of those can throw after
-    // the server has already installed our participant and source.
+    // Store the accepted identity before anything that can throw: the server has already installed our participant and source.
     this.acceptedCallInput = extras.acceptedCallInput ??
       (activeOptions.type === 'main' ? activeOptions.e2eCallInput : undefined);
     this.joinAccepted = true;
@@ -430,16 +379,8 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       this.groupCall.id = extras.resolvedCallId;
     }
 
-    // Take the access_hash the join actually returned. `joinGroupCall` stitches
-    // it on beside the id, but only the id was ever read — so a cached call
-    // object left over from an earlier session (state survives a reload, and a
-    // rejoin mints a NEW hash) kept its stale hash forever. Every request built
-    // from it then failed GROUPCALL_INVALID: the chain poll, the roster refresh,
-    // getGroupCallFull. Media already negotiated keeps flowing, so the call
-    // looks fine while it has silently stopped learning about participants —
-    // and because the recv transform is fail-closed, any source a peer starts
-    // AFTER that point is never mapped and is dropped. Observed live as "I see
-    // their video but hear nothing".
+    // Take the access_hash the join returned: a cached call left over from an earlier session carries a stale one (a rejoin mints
+    // a new hash), and every request built from it fails GROUPCALL_INVALID.
     if(extras.resolvedGroupCall) {
       this.groupCall.groupCall = extras.resolvedGroupCall;
     }
@@ -464,9 +405,7 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       acceptedChainUpdates.push(chainUpdate);
     }
 
-    // A rebuilt proposal becomes the worker anchor only after the exact RPC
-    // carrying it was accepted and the placeholder has been promoted. This
-    // keeps every later poll/broadcast bound to the canonical call identity.
+    // A rebuilt proposal becomes the worker anchor only after the RPC carrying it was accepted and the placeholder promoted.
     if(rebuiltBlock) {
       if(!commitRebuiltBlock) {
         throw new Error('Conference join block was rebuilt without a worker commit callback');
@@ -474,11 +413,8 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       await commitRebuiltBlock();
     }
 
-    // Apply the accepted join response through its authoritative initial path
-    // before activation. Canonical joins may already have buffered the same
-    // slices through apiUpdatesManager; invite placeholders missed that push.
-    // The instance handles both cases without allowing arbitrary later pushes
-    // to rebase the compacted verification cursor.
+    // Apply the join response through its authoritative initial path before activation: invite placeholders missed the push that
+    // canonical joins may have buffered, and later pushes must not rebase the compacted verification cursor.
     for(const chainUpdate of acceptedChainUpdates) {
       const accepted = await this.groupCall.deliverAcceptedE2eJoinChainBlocks(
         chainUpdate.sub_chain_id,
@@ -501,9 +437,78 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     return data;
   }
 
+  // The entry of each section of a negotiated SDP, in its order; one whose entry is gone stays, rejected.
+  private getSectionEntries(sections: SDPMediaSection[]) {
+    return sections.map((section) => {
+      let entry = this.description.getEntryByMid(section.mid);
+      if(!entry) {
+        entry = new ConferenceEntry(section.mid, section.mediaType);
+        entry.setDirection('inactive');
+      }
+
+      return entry;
+    });
+  }
+
+  /** The server's side as its answers describe it. Sections whose participants left are rejected, and their entries and playback elements go with them — even if applying the SDP fails. */
+  private generateServerSdp(bundle: string[], entries: ConferenceEntry[]) {
+    const {description} = this;
+    const sdp = description.generateSdp({bundle, entries, isAnswer: true});
+    const rejected = entries.filter((entry) => entry.shouldBeSkipped(true) && description.getEntryByMid(entry.mid) === entry);
+    rejected.forEach((entry) => description.deleteEntry(entry));
+    if(rejected.length) {
+      this.groupCall?.releaseRemovedEntries?.(rejected);
+    }
+
+    return sdp;
+  }
+
+  private async negotiateRemoteOffer() {
+    const {connection, description} = this;
+    const log = this.log.bindPrefix('remoteOffer');
+    const negotiatedSections = connection.remoteDescription ? parseSdp(connection.remoteDescription.sdp).media : [];
+    const negotiatedMids = new Set(negotiatedSections.map((section) => section.mid));
+    const entries = this.getSectionEntries(negotiatedSections);
+    description.entries.filter((entry) => !negotiatedMids.has(entry.mid)).forEach((entry) => {
+      if(entry.direction === 'inactive') {
+        description.deleteEntry(entry);
+        return;
+      }
+
+      // A rejected section takes a new stream of its kind, as a browser's own offer reuses one, so the call doesn't grow a section per participant that came and went.
+      const rejected = entries.findIndex((section) => section.type === entry.type && !description.getEntryByMid(section.mid));
+      if(rejected !== -1) entries[rejected] = entry;
+      else entries.push(entry);
+    });
+
+    const sdp = this.generateServerSdp(
+      entries.filter((entry) => !entry.shouldBeSkipped(true)).map((entry) => entry.mid),
+      entries
+    );
+
+    this.offeredEntries = new Map(entries.filter((entry) => !entry.transceiver).map((entry) => [entry.mid, entry]));
+    try {
+      log('[sdp] setRemoteDescription', sdp);
+      await connection.setRemoteDescription({type: 'offer', sdp});
+      // A receiver that fired no `track` still takes its entry before the answer lets a frame through.
+      connection.getTransceivers().forEach((transceiver) => this.bindOfferedReceiver(transceiver));
+    } finally {
+      this.offeredEntries = undefined;
+    }
+
+    const answer = await connection.createAnswer();
+    log('[sdp] setLocalDescription', answer.sdp);
+    await connection.setLocalDescription(answer);
+    log('end');
+  }
+
   protected async negotiateInternal() {
     const {connection, description} = this;
     const isNewConnection = connection.iceConnectionState === 'new' && !description.getEntryByMid('0').source;
+    if(ANSWER_SERVER_OFFERS && !isNewConnection) {
+      return this.negotiateRemoteOffer();
+    }
+
     const log = this.log.bindPrefix('startNegotiation');
     log('start');
 
@@ -520,8 +525,11 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       simulcastLayers: this.simulcastLayers
     });
 
-    log('[sdp] setLocalDescription', offer.sdp);
-    await connection.setLocalDescription(offer);
+    // Firefox only reads its offer for the join: the server's side is offered to it after.
+    if(!ANSWER_SERVER_OFFERS) {
+      log('[sdp] setLocalDescription', offer.sdp);
+      await connection.setLocalDescription(offer);
+    }
 
     const mainChannels = localSdp.media.filter((media) => {
       return media.mediaType !== 'application' && media.isSending;
@@ -532,80 +540,25 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       this.clearE2eJoinSecrets();
     }
 
-    /* if(!data) {
-      log('abort 0');
-      this.closeConnectionAndStream(connection, streamManager);
-      return;
-    } */
-
-    /* if(connection.iceConnectionState !== 'new') {
-      log(`abort 1 connectionState=${connection.iceConnectionState}`);
-      this.closeConnectionAndStream(connection, streamManager);
-      return;
-    } */
-    /* if(this.currentGroupCall !== currentGroupCall || connectionHandler.connection !== connection) {
-      log('abort', this.currentGroupCall, currentGroupCall);
-      this.closeConnectionAndStream(connection, streamManager);
-      return;
-    } */
+    if(ANSWER_SERVER_OFFERS) {
+      return this.negotiateRemoteOffer();
+    }
 
     const isAnswer = true;
-    // const _bundleMids = bundleMids.slice();
-    const entriesToDelete: ConferenceEntry[] = [];
     const bundle = localSdp.bundle;
     forEachReverse(bundle, (mid, idx, arr) => {
       const entry = description.getEntryByMid(mid);
-      // Entry may be undefined for mids we addTransceiver'd outside of
-      // the LocalConferenceDescription (e.g. the conference-path's
-      // pre-added recvonly transceivers for receive-side e2e transform
-      // attachment). Leave such mids in the bundle as-is; Chrome's
-      // generated SDP for them is already valid.
+      // Mids added by addTransceiver outside the LocalConferenceDescription (pre-added recvonly transceivers for receive-side e2e
+      // transforms) have no entry: leave them as-is, Chrome's SDP for them is valid.
       if(entry && entry.shouldBeSkipped(isAnswer)) {
         arr.splice(idx, 1);
-        entriesToDelete.push(entry);
       }
-    });
-
-    /* forEachReverse(description.entries, (entry, idx, arr) => {
-      const mediaSection = _parsedSdp.media.find((section) => section.oa.get('mid').oa === entry.mid);
-      const deleted = !mediaSection;
-      // const deleted = !_bundleMids.includes(entry.mid); // ! can't use it because certain mid can be missed in bundle
-      if(deleted) {
-        arr.splice(idx, 1);
-      }
-    }); */
-
-    const entries = localSdp.media.map((section) => {
-      const mid = section.mid;
-      let entry = description.getEntryByMid(mid);
-      if(!entry) {
-        entry = new ConferenceEntry(mid, section.mediaType);
-        entry.setDirection('inactive');
-      }
-
-      return entry;
     });
 
     const answerDescription: RTCSessionDescriptionInit = {
       type: 'answer',
-      sdp: description.generateSdp({
-        bundle,
-        entries,
-        isAnswer
-      })
+      sdp: this.generateServerSdp(bundle, this.getSectionEntries(localSdp.media))
     };
-
-    entriesToDelete.forEach((entry) => {
-      description.deleteEntry(entry);
-    });
-
-    // The answer rejects these m-lines: their participants left or stopped the
-    // stream. Their playback elements go with them rather than lingering (one
-    // media player each) until hang-up — even if the answer below fails, as the
-    // entries are already gone from the description.
-    if(entriesToDelete.length) {
-      this.groupCall?.releaseRemovedEntries?.(entriesToDelete);
-    }
 
     log(`[sdp] setRemoteDescription signaling=${connection.signalingState} ice=${connection.iceConnectionState} gathering=${connection.iceGatheringState} connection=${connection.connectionState}`, answerDescription.sdp);
     await connection.setRemoteDescription(answerDescription);
@@ -621,12 +574,8 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
 
     promise = super.negotiate();
 
-    // NB: don't try to attach e2e transforms here. Chrome rejects
-    // `RTCRtpScriptTransform` assignments after the codec has produced its
-    // first frame ("Too late to create encoded streams" in the parallel
-    // createEncodedStreams API). Senders get their transforms pre-negotiate in
-    // groupCallsController.joinConferenceCommon; receivers get them when their
-    // recvonly transceivers are created in GroupCallInstance.onParticipantUpdate.
+    // Don't attach e2e transforms here: Chrome rejects RTCRtpScriptTransform after the first encoded frame. Senders get theirs
+    // pre-negotiate in groupCallsController.joinConferenceCommon, receivers in GroupCallInstance.onParticipantUpdate.
 
     if(this.updateConstraints) {
       void promise.then(() => {
@@ -635,16 +584,11 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       }, (): undefined => undefined);
     }
 
-    // The offer that was just applied may have created the simulcast encodings
-    // (first negotiation) or a camera/screen track may have been attached since
-    // the last one; either way the sender now has the encodings to configure.
-    // Screen sharing also gets its maintain-resolution preference here.
     void promise.then(() => this.updateVideoSendParameters(), (): undefined => undefined);
 
     return promise;
   }
 
-  /** Drop join-scoped rebuild/activation callbacks once SDP is established. */
   public clearE2eJoinSecrets(): void {
     if(this.options.type !== 'main') return;
     this.options.e2eRebuildBlock = undefined;
@@ -652,12 +596,7 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     this.options.e2eActivate = undefined;
   }
 
-  /**
-   * Send ReceiverVideoConstraints shortly — the pinned tile or the set of video
-   * tiles changed. Debounced so a burst of changes is one message; without
-   * this, a pin waited for the next periodic resend (up to 5 s) before the SFU
-   * started forwarding the 720p layer.
-   */
+  /** Sends ReceiverVideoConstraints shortly; debounced so a burst is one message (the periodic resend is up to 5 s away). */
   public scheduleRemoteVideoConstraintsUpdate() {
     if(this.updateConstraintsTimeout) {
       return;
@@ -726,43 +665,25 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
   }
 
   public addInputVideoStream(stream: MediaStream): Promise<void> {
-    // const {sources} = this;
-    // if(sources?.video) {
-    // const source = this.sources.video.source;
-    // stream.source = '' + source;
     this.groupCall.saveInputVideoStream(stream, this.type);
-    // }
 
     this.streamManager.addStream(stream, 'input');
     return this.appendInputStreamWithE2e();
   }
 
-  /**
-   * Re-attach the StreamManager's existing input tracks to a freshly-created
-   * presentation connection. Keeping the transform hook here makes initial
-   * screen sharing and presentation-only recovery follow the same critical
-   * createTransceiver -> transform -> replaceTrack ordering.
-   */
+  /** Re-attaches the StreamManager's input tracks to a new presentation connection; the transform hook stays here to keep the createTransceiver → transform → replaceTrack order. */
   public appendInputStreamWithE2e(): Promise<void> {
-    // Attach the e2e send transform to any sender created here, in the
-    // createTransceiver→replaceTrack gap (the only window Chrome accepts it).
-    // The MAIN connection's senders are already wired at join
-    // (joinConferenceCommon's onSenderCreated hook), so for that connection the
-    // video transceiver already exists and this hook does not re-fire. It DOES
-    // fire for the PRESENTATION (screen-share) connection, which is created
-    // later with no such wiring — without it, screen-share video would go out
-    // UNENCRYPTED and the SFU/peer couldn't decrypt it. attachE2eSendTransform
-    // no-ops for legacy (non-e2e) calls and for already-transformed senders.
+    // Attach the e2e send transform in the createTransceiver→replaceTrack gap (the only window Chrome accepts it). The main
+    // connection's senders are wired at join; this fires for the presentation connection, whose screen share would otherwise go
+    // out UNENCRYPTED.
     return this.appendStreamToConference((sender) => {
       const kind = senderKind(this.connection, sender);
-      // Screencast video uses its own e2e channel so its per-(sender, channel)
-      // replay window doesn't contend with the main camera/audio. tde2e keys
-      // replay by channel_id; the id value itself isn't validated by the peer
-      // (the mismatch check is disabled), only its distinctness matters.
+      // Screencast video gets its own e2e channel so its replay window doesn't contend with camera/audio; only distinctness
+      // matters (the peer doesn't validate the id).
       const channelId = this.type === 'presentation' && kind === 'video' ?
         E2E_SCREENCAST_CHANNEL_ID :
         E2E_MAIN_CHANNEL_ID;
-      this.groupCall.attachE2eSendTransform(sender, kind, channelId);
-    }, true); // replace sender track and expose browser failures to the transaction
+      this.groupCall.attachE2eSendTransform(sender, kind, channelId, this.type === 'main');
+    }, true);
   }
 }

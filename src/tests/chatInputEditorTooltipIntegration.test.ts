@@ -107,7 +107,6 @@ describe('Tiptap chat input editor: Tooltip', () => {
     internals.input = input;
     internals.init();
 
-    // a code block is plain text: no mark, and no quote either
     editor.restoreSelection({from: 1, to: 5}, false);
     tooltip.setActiveMarkupButton();
     expect(internals.buttons.bold.disabled).toBe(true);
@@ -138,8 +137,6 @@ describe('Tiptap chat input editor: Tooltip', () => {
     ).hasFormattableSelection()).toBe(expected);
   });
 
-  // Formatting now requires the composer: every field that offers it mounts one,
-  // and the DOM-selection fallback is gone. The cases above cover the live rule.
   test('treats a field without the composer as not formattable', async() => {
     const {default: MarkupTooltip} = await vi.importActual<typeof import('@components/chat/markupTooltip')>(
       '@components/chat/markupTooltip'

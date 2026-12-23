@@ -1,8 +1,3 @@
-/*
- * MOUNT_CLASS_TO is `window` in every build (config/debug.ts), so the call
- * controllers and the getUserMedia chokepoints used to be reachable from any
- * script on the page in production. They are mounted under DEBUG only now.
- */
 import {describe, expect, it, vi} from 'vitest';
 
 const mounted = vi.hoisted(() => ({} as Record<string, unknown>));

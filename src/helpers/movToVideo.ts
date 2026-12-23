@@ -7,7 +7,8 @@ import LIMIT_DEFAULTS from '@config/limitDefaults';
 export type MovVideoInfo = {
   width: number,
   height: number,
-  duration: number
+  duration: number,
+  hasAudio: boolean
 };
 
 // remuxing is I/O-bound, so even a huge H.264 file converts in moments — the
@@ -20,7 +21,6 @@ const UPLOAD_PART_SIZE = 512 * 1024;
 
 function getMaxUploadSize() {
   const appConfig = apiManagerProxy.getAppConfig();
-  // * until the app config arrives, the parts every account may upload
   const fallback = LIMIT_DEFAULTS.upload_max_fileparts_default;
   const parts = appConfig instanceof Promise ?
     fallback :
@@ -39,13 +39,6 @@ export function isConvertibleMov(file: File | Blob) {
   return getFileMimeType(file) === 'video/quicktime' && file.size <= getMaxUploadSize();
 }
 
-// * Remuxes (or, when the codec demands it, transcodes) a QuickTime .mov file
-// * into a streamable mp4. H.264+AAC sources — the typical macOS screen
-// * recording or camera clip — are repackaged without re-encoding, so the
-// * conversion is lossless and fast; an HEVC source is transcoded to H.264,
-// * which requires WebCodecs support for both directions. When a track can't
-// * be carried over losslessly the conversion throws instead of silently
-// * dropping it, so the caller can fall back to sending the original file.
 export default async function movToVideo(
   file: Blob,
   onProgress?: (progress: number) => void,
@@ -64,21 +57,21 @@ export default async function movToVideo(
     throw new Error('mov has no video track');
   }
 
-  const [width, height, duration, videoCodec] = await Promise.all([
+  const [width, height, duration, videoCodec, audioTrack] = await Promise.all([
     videoTrack.getDisplayWidth(),
     videoTrack.getDisplayHeight(),
     input.computeDuration(),
-    videoTrack.getCodec()
+    videoTrack.getCodec(),
+    input.getPrimaryAudioTrack()
   ]);
+  const hasAudio = !!audioTrack;
 
   if(videoCodec !== 'avc' && file.size > MAX_TRANSCODABLE_SIZE) {
     throw new Error('the video needs an actual transcode and is too big for one');
   }
 
-  onInfo?.({width, height, duration});
+  onInfo?.({width, height, duration, hasAudio});
 
-  // the metadata read above is cheap; the conversion below isn't — the caller
-  // can postpone it (e.g. until the popup open animation has finished)
   await waitBeforeConvert;
 
   const output = new Output({
@@ -110,6 +103,7 @@ export default async function movToVideo(
     blob: new Blob([output.target.buffer], {type: 'video/mp4'}),
     width,
     height,
-    duration
+    duration,
+    hasAudio
   };
 }

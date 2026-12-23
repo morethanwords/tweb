@@ -21,11 +21,7 @@ type ChatTrailingPlaceholderPluginState = {
 const chatTrailingPlaceholderPluginKey =
   new PluginKey<ChatTrailingPlaceholderPluginState>('chatTrailingPlaceholder');
 
-/**
- * Whether the editor keeps a technical trailing paragraph at all. A field that cannot hold a block
- * has none (index.ts), and there a last empty paragraph is a line of the value, not the technical
- * one: nothing may decorate, hide or strip it as one.
- */
+/** A field that cannot hold a block has none (index.ts): there a last empty paragraph is a line of the value. */
 export function hasTrailingPlaceholder(state: EditorState) {
   return !!chatTrailingPlaceholderPluginKey.get(state);
 }
@@ -69,9 +65,8 @@ function normalizePromotedTrailingPlaceholder(
     oldState.doc.resolve(previousPosition).depth !== 0
   ) return;
 
-  // The preceding paragraph used to be the technical placeholder and became
-  // user content. If Undo empties it again, retain that node as the placeholder
-  // and remove the newer one. This keeps Redo mapped to the original paragraph.
+  // If Undo empties the paragraph that was the placeholder before it became user content, keep that
+  // node and remove the newer one, so Redo stays mapped to the original.
   return state.tr
   .delete(trailingPosition, trailingPosition + state.doc.lastChild.nodeSize)
   .setMeta('addToHistory', false);

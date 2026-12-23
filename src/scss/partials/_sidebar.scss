@@ -30,11 +30,9 @@
       .sidebar-header__title {
         font-size: var(--font-size-16);
         line-height: var(--line-height-16);
-        // margin-bottom: .125rem;
       }
     }
 
-    // sits in front of the rows, which keep their own inline padding
     &__avatar {
       flex: 0 0 auto;
       margin-inline-start: .5rem;
@@ -113,7 +111,7 @@
     max-height: 100%;
     height: 100%;
     overflow: hidden;
-    display: flex; /* idk why but need */
+    display: flex;
     position: relative;
     flex: 1 1 auto;
   }

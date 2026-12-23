@@ -33,7 +33,6 @@ import ListenerSetter from '@helpers/listenerSetter';
 import '@helpers/peerIdPolyfill';
 import {AppSelection} from '@components/chat/selection';
 
-/** A press of `pointerType` let go (`pointerup`) or taken away (`pointercancel`) where the pointer is. */
 const pointerEnd = (type: 'pointerup' | 'pointercancel', pointerType: string) =>
   Object.assign(new Event(type, {bubbles: true, cancelable: true}), {pointerType});
 
@@ -82,7 +81,6 @@ describe('a hold that starts a selection', () => {
     expect(touchEnd.defaultPrevented).toBe(true);
     expect(document.body.classList.contains('no-select')).toBe(false);
 
-    // * once: the next touch is the page's
     const next = new Event('touchend', {bubbles: true, cancelable: true});
     target.dispatchEvent(next);
     expect(next.defaultPrevented).toBe(false);
@@ -91,7 +89,6 @@ describe('a hold that starts a selection', () => {
   it('ends where the press is let go out of the document\'s sight (a widget\'s frame), and only once', () => {
     release();
     expect(document.body.classList.contains('no-select')).toBe(false);
-    // * what it listened for is gone with it: the next touch is the page's
     const touchEnd = new Event('touchend', {bubbles: true, cancelable: true});
     target.dispatchEvent(touchEnd);
     expect(touchEnd.defaultPrevented).toBe(false);

@@ -9,10 +9,7 @@ const mtproto = schema.API;
 const TABULATION = '  ';
 const NEW_LINE = '\n';
 const FLAGS_KEYS = new Set(['flags', 'flags2']);
-// Keep runtime schema support for newly introduced constructors while the
-// application model catches up. The excluded types are still emitted in their
-// namespaces and ConstructorDeclMap, but do not widen existing app-facing
-// unions yet.
+// Keep excluded constructors in their namespaces and ConstructorDeclMap for runtime support while the app-facing unions catch up.
 const CONSTRUCTORS_EXCLUDED_FROM_UNIONS = new Set(typeExcludes.constructorsFromUnions);
 
 for(const constructor of additional) {
@@ -44,12 +41,6 @@ for(const constructor of additional) {
     }
   }
 
-  /* constructor.params.forEach(param => {
-    const index = realConstructor.params.findIndex(_param => _param.predicate == param.predicate);
-    if(index !== -1) {
-      realConstructor.params.splice(index, 1);
-    }
-  }); */
   realConstructor.params.splice(realConstructor.params.length, 0, ...additionalParams);
 }
 
@@ -63,8 +54,6 @@ for(const constructor of additional) {
       break;
     }
   } while(true);
-
-  // delete types[key];
 });
 
 /** @type {(string: string) => string} */
@@ -136,8 +125,6 @@ const processParamType = (type, parseBooleanFlags, overrideTypes) => {
       return 'any';
 
     default:
-      // console.log('no such type', type);
-      // throw new Error('no such type: ' + type);
       return isAdditional || type[0] === type[0].toUpperCase() ? type : camelizeName(type, true);
   }
 };
@@ -177,7 +164,7 @@ function serializeObject(object, outArray, space) {
   for(const key in object) {
     const value = object[key];
 
-    if(isObject(value)) { // only pFlags
+    if(isObject(value)) {
       outArray.push(`${space}${key}: Partial<{`);
       serializeObject(value, outArray, space + TABULATION);
       outArray.push(`${space}}>`);
@@ -190,10 +177,6 @@ function serializeObject(object, outArray, space) {
 }
 
 let out = '';
-/** @type {Array<{key: 'predicate' | 'method', instanceKey: 'constructors' | 'methods', name: string}>} */
-/* const lol = [{key: 'predicate', instanceKey: 'constructors', name: 'Constructor'}, {key: 'method', instanceKey: 'methods', name: 'Method'}];
-lol.forEach(info => {
-  const {key: keyName, instanceKey, name: mapName} = info; */
 
 /** @type {{[type: string]: string[]}} */
 const types = {};
@@ -215,8 +198,6 @@ mtproto.constructors.forEach((constructor) => {
 
   constructorsTypes[predicate] = camelizeName(type, true) + '.' + camelizeName(predicate, false);
 
-  // type end
-
   /** @type {any} */
   const c = {
     _: `'${predicate}'`
@@ -224,10 +205,6 @@ mtproto.constructors.forEach((constructor) => {
   constructors[predicate] = c;
 
   processParams(typeParams, c, true);
-
-  /* if(predicate == 'inputFileLocation') {
-    console.log(c);
-  } */
 });
 
 for(const type in types) {
@@ -257,8 +234,6 @@ export namespace ${camelizedType} {
 `;
 }
 
-// console.log(types['InputUser']);
-
 out += `export interface ConstructorDeclMap {${NEW_LINE}`;
 for(const predicate in constructorsTypes) {
   out += `${TABULATION}'${predicate}': ${constructorsTypes[predicate]},${NEW_LINE}`;
@@ -267,9 +242,6 @@ out += `}${NEW_LINE}${NEW_LINE}`;
 
 /** @type {{[method: string]: {req: string, res: string}}} */
 const methodsMap = {};
-// const overrideMethodTypes = {
-//   long: 'string | number'
-// };
 mtproto.methods.forEach((_method) => {
   const {method, type, params} = _method;
 
@@ -277,12 +249,12 @@ mtproto.methods.forEach((_method) => {
 
   methodsMap[method] = {
     req: camelizedMethod,
-    res: processParamType(type, false, {'JSONValue': 'any'}/* , overrideMethodTypes */)
+    res: processParamType(type, false, {'JSONValue': 'any'})
   };
 
   let str = `export type ${camelizedMethod} = {${NEW_LINE}`;
 
-  const object = processParams(params, {}, false/* , overrideMethodTypes */);
+  const object = processParams(params, {}, false);
 
   const serialized = serializeObject(object, [], TABULATION);
 

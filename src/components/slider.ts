@@ -10,11 +10,8 @@ import {MaybePromise} from '@types';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const TRANSITION_TIME = 250;
-// * a closed tab is destroyed this long after its close - its destroy handlers (saving what it edited) run then
 const TAB_DESTROY_DELAY = TRANSITION_TIME + 30;
 
-// * the tabs of every slider on their way out, each settling once it is destroyed and what its destroy
-// * handlers do has settled - and what is about to close more of them (a settings popup closing its slider)
 const tabsBeingDestroyed: Set<Promise<void>> = new Set();
 
 export function trackTabsDestruction(promise: Promise<void>) {
@@ -23,10 +20,6 @@ export function trackTabsDestruction(promise: Promise<void>) {
   promise.then(settled, settled);
 }
 
-/**
- * Settles once no tab of any slider is on its way out any more - including tabs whose destruction starts
- * while it waits.
- */
 export async function whenTabsDestroyed() {
   while(tabsBeingDestroyed.size) {
     await Promise.all(tabsBeingDestroyed);
@@ -44,10 +37,14 @@ export type SidebarSliderOptions = {
 
 export default class SidebarSlider {
   protected _selectTab: ReturnType<typeof horizontalMenu>;
-  protected historyTabIds: (number | SliderSuperTab)[] = []; // * key is any, since right sidebar is ugly nowz
+  protected historyTabIds: (number | SliderSuperTab)[] = [];
   protected tabsContainer: HTMLElement;
+  // A reused tab can own several Back entries. Keep them outside the logged context so removing the tab drops its own entries.
+  private navigationItemsByTab = new WeakMap<SliderSuperTab, NavigationItem[]>();
+  // Use a slider-specific context because a popup above the column can push navigation items of the same type.
+  private readonly navigationContext = Symbol('slider');
   public sidebarEl: HTMLElement;
-  protected tabs: Map<any, SliderSuperTab>; // * key is any, since right sidebar is ugly now
+  protected tabs: Map<any, SliderSuperTab>;
   private canHideFirst = false;
   private navigationType: NavigationItem['type'];
   protected managers: ReadingManagers;
@@ -71,10 +68,6 @@ export default class SidebarSlider {
     }
 
     this.middlewareHelper = getMiddleware();
-
-    // Array.from(this.sidebarEl.querySelectorAll('.sidebar-close-button') as any as HTMLElement[]).forEach((el) => {
-    //   attachClickEvent(el, this.onCloseBtnClick);
-    // });
   }
 
   public getMiddleware() {
@@ -89,7 +82,6 @@ export default class SidebarSlider {
     } else if(this.historyTabIds.length) {
       this.closeTab(this.historyTabIds[this.historyTabIds.length - 1]);
     }
-    // this.closeTab();
   };
 
   public closeTab = (id?: number | SliderSuperTab, animate?: boolean, isNavigation?: boolean) => {
@@ -98,8 +90,7 @@ export default class SidebarSlider {
       return false;
     }
 
-    // console.log('sidebar-close-button click:', this.historyTabIDs);
-    const closingId = this.historyTabIds.pop(); // pop current
+    const closingId = this.historyTabIds.pop();
     this.onCloseTab(closingId, animate, isNavigation);
 
     const tab = this.historyTabIds[this.historyTabIds.length - 1];
@@ -110,6 +101,7 @@ export default class SidebarSlider {
   protected pushNavigationItem(tab: SliderSuperTab) {
     const navigationItem: NavigationItem = {
       type: this.navigationType,
+      context: this.navigationContext,
       onPop: (canAnimate) => {
         if(tab.isConfirmationNeededOnClose) {
           const result = tab.isConfirmationNeededOnClose();
@@ -131,22 +123,21 @@ export default class SidebarSlider {
       }
     };
 
-    // if(!this.canHideFirst || this.historyTabIds.length) {
+    if(tab) {
+      const items = (this.navigationItemsByTab.get(tab) ?? []).filter((item) => !item.removed);
+      items.push(navigationItem);
+      this.navigationItemsByTab.set(tab, items);
+    }
     appNavigationController.pushItem(navigationItem);
     this.onTabsCountChange?.();
-    // }
   }
 
   public async selectTab(id: number | SliderSuperTab) {
-    /* if(id instanceof SliderSuperTab) {
-      id = id.id;
-    } */
-
     if(this.historyTabIds[this.historyTabIds.length - 1] === id) {
       return false;
     }
 
-    const tab: SliderSuperTab = id instanceof SliderSuperTab ? id : this.tabs.get(id);
+    const tab = this.getTabById(id);
     this.onOpenTab && await this.onOpenTab();
 
     if(tab) {
@@ -155,7 +146,7 @@ export default class SidebarSlider {
 
       setTimeout(() => {
         // @ts-ignore
-        tab.onOpenAfterTimeout?.();
+        this.historyTabIds.includes(id) && tab.onOpenAfterTimeout?.();
         tab.shown.resolve();
       }, TRANSITION_TIME);
     }
@@ -167,6 +158,38 @@ export default class SidebarSlider {
     return true;
   }
 
+  public closeTabIfOpen(tab: SliderSuperTab) {
+    if(this.historyTabIds.includes(tab)) {
+      tab.close();
+    }
+  }
+
+  private getTabById(id: number | SliderSuperTab): SliderSuperTab {
+    return id instanceof SliderSuperTab ? id : this.tabs.get(id);
+  }
+
+  /**
+   * Takes the tab's own entry out of the navigation (its latest one still there), not the last one of the column's
+   * type: a popup over the column may have put one of its own above it (the next page of Send Gift, of the email
+   * setup). Whether there was one left; undefined for a tab that pushed none
+   */
+  private removeOwnNavigationItem(tab: SliderSuperTab) {
+    const items = tab && this.navigationItemsByTab.get(tab);
+    if(!items) {
+      return;
+    }
+
+    let item: NavigationItem;
+    while((item = items.pop())) {
+      if(!item.removed) {
+        appNavigationController.removeItem(item);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   public removeTabFromHistory(id: number | SliderSuperTab) {
     indexOfAndSplice(this.historyTabIds, id);
     this.onCloseTab(id, undefined);
@@ -176,8 +199,7 @@ export default class SidebarSlider {
     const hasTabs = this.hasTabsInNavigation();
     for(let i = this.historyTabIds.length - 1; i >= 0; --i) {
       const tabId = this.historyTabIds[i];
-      const tab = tabId instanceof SliderSuperTab ? tabId : this.tabs.get(tabId);
-      tab.close();
+      this.getTabById(tabId).close();
     }
     return hasTabs;
   }
@@ -190,7 +212,7 @@ export default class SidebarSlider {
       this.historyTabIds[this.historyTabIds.length - 1] !== target
     ) {
       const tabId = this.historyTabIds[this.historyTabIds.length - 1];
-      const tab = tabId instanceof SliderSuperTab ? tabId : this.tabs.get(tabId);
+      const tab = this.getTabById(tabId);
 
       const confirmation = tab?.isConfirmationNeededOnClose?.();
       if(confirmation) {
@@ -199,7 +221,6 @@ export default class SidebarSlider {
           return false;
         }
 
-        // The stack may have shifted while the popup was open; re-evaluate.
         if(this.historyTabIds[this.historyTabIds.length - 1] !== tabId) {
           continue;
         }
@@ -211,11 +232,6 @@ export default class SidebarSlider {
     return !target || this.historyTabIds.includes(target);
   }
 
-  // Close the open tabs from the top of the stack down, the same way the back
-  // arrow does — each tab that needs confirmation (isConfirmationNeededOnClose)
-  // gets to show its popup. If the user declines (the confirmation rejects),
-  // stop and return false; the declined tab and everything beneath it stay open.
-  // Unlike closeAllTabs, which force-closes every tab and ignores confirmation.
   public closeAllTabsNaturally(): Promise<boolean> {
     return this.closeTabsNaturallyUntil();
   }
@@ -237,7 +253,6 @@ export default class SidebarSlider {
       }
 
       this.removeTabFromHistory(tab);
-      // appNavigationController.removeByType(this.navigationType, true);
     }
   }
 
@@ -254,12 +269,15 @@ export default class SidebarSlider {
   }
 
   protected onCloseTab(id: number | SliderSuperTab, animate: boolean, isNavigation?: boolean) {
+    const tab = this.getTabById(id);
     if(!isNavigation) {
-      appNavigationController.removeByType(this.navigationType, true);
+      if(this.removeOwnNavigationItem(tab) === undefined) {
+        appNavigationController.removeByType(this.navigationType, true);
+      }
+
       this.onTabsCountChange?.();
     }
 
-    const tab: SliderSuperTab = id instanceof SliderSuperTab ? id : this.tabs.get(id);
     if(tab) {
       tab.resetShown();
 
@@ -274,7 +292,6 @@ export default class SidebarSlider {
       if(tab.onCloseAfterTimeout) {
         trackTabsDestruction(new Promise<void>((resolve) => {
           setTimeout(() => {
-            // * an eventable tab hands over what its destroy handlers still do
             let saved: Promise<void>;
             if(tab instanceof SliderSuperTabEventable) {
               tab.eventListener.addEventListener('destroyAfter', (promise: Promise<void>) => saved = promise, {once: true});
@@ -319,15 +336,13 @@ export default class SidebarSlider {
     }
 
     const tab = new ctor(doNotAppend ? undefined : this, destroyable);
-    // * a tab is a screen of the account it opens on, and goes with it
     tab.managers = bindManagersToSession(this.managers);
     return tab;
   }
 
-  // * brings the slider into sight where it can be out of it — the right sidebar does
   public reveal() {}
 
   public hasTabsInNavigation() {
-    return !!appNavigationController.findItemByType(this.navigationType);
+    return !!appNavigationController.findItemByContext(this.navigationContext);
   }
 }

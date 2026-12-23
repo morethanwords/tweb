@@ -1,6 +1,7 @@
 import findUpClassName from '@helpers/dom/findUpClassName';
 import getVisibleRect from '@helpers/dom/getVisibleRect';
 import windowSize from '@helpers/windowSize';
+import {insetClipPathOf} from '@helpers/dom/boxGeometry';
 
 type MediaViewerVisibleRect = {
   rect: {
@@ -17,7 +18,6 @@ type MediaViewerVisibleRect = {
   }
 };
 
-// * how far in from each side of the viewport its clipping ancestor cuts
 export function getMediaViewerClipInsets(options: {
   visibleRect: MediaViewerVisibleRect,
   viewportWidth: number,
@@ -26,8 +26,7 @@ export function getMediaViewerClipInsets(options: {
   const {visibleRect, viewportWidth, viewportHeight} = options;
   const {rect, overflow} = visibleRect;
 
-  // Mask only the sides actually hidden by a clipping ancestor. Using the
-  // thumbnail's other edges would trap the growing mover inside its source rect.
+  // mask only the sides a clipping ancestor hides: the thumbnail's other edges would trap the growing mover inside its source rect
   return {
     top: overflow.top ? Math.max(0, rect.top) : 0,
     right: overflow.right ? Math.max(0, viewportWidth - rect.right) : 0,
@@ -36,16 +35,10 @@ export function getMediaViewerClipInsets(options: {
   };
 }
 
-function toClipPath({top, right, bottom, left}: ReturnType<typeof getMediaViewerClipInsets>) {
-  return `inset(${top}px ${right}px ${bottom}px ${left}px)`;
-}
-
 export default function getMediaViewerClipPath(options: Parameters<typeof getMediaViewerClipInsets>[0]) {
-  return toClipPath(getMediaViewerClipInsets(options));
+  return insetClipPathOf(getMediaViewerClipInsets(options));
 }
 
-// * whether a box that clips inside the scrolling area hides `rect` whole, as a slideshow does all its
-// * slides but one. Its style is read only for a box that shows less than a pixel of the rect
 function isClippedAway(element: HTMLElement, rect: DOMRectMinified, boundary: HTMLElement) {
   for(let ancestor = element; ancestor && ancestor !== boundary; ancestor = ancestor.parentElement) {
     // * a box clips at its padding edge, inside the borders: a slideshow's next slide starts on its border
@@ -66,12 +59,18 @@ function isClippedAway(element: HTMLElement, rect: DOMRectMinified, boundary: HT
   return false;
 }
 
+/** `fade` is the distance in viewport pixels from the top edge to full visibility. */
+export type MediaSourceViewport = DOMRectMinified & {fade?: number};
+
+/** A scrollable can extend underneath a chat's top bar and composer or the News header. */
+const sourceViewports: WeakMap<HTMLElement, () => MediaSourceViewport> = new WeakMap();
+export function setMediaSourceViewport(scrollable: HTMLElement, getRect: () => MediaSourceViewport) {
+  sourceViewports.set(scrollable, getRect);
+}
+
 /**
- * How much of `element` its scrolling area shows, and - when the area cuts it - the clip that
- * reproduces the area's edges in viewport pixels, for what is opened from it to grow out from under
- * them. In a chat the area is the bubbles' viewport between the topbar and the input, not the
- * scrollable, which runs on under both. An element that a box inside the area hides whole is off
- * screen, as one scrolled away is
+ * An ancestor inside the viewport can hide the entire source. In the header fade, `insets` cuts at the start of
+ * the fade but `clipPath` leaves the top edge to the mask.
  */
 export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified = element.getBoundingClientRect()) {
   const overflowElement = findUpClassName(element, 'scrollable');
@@ -79,14 +78,11 @@ export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified =
     return {};
   }
 
-  let overflowRect: DOMRectMinified;
-  // * only the bubbles run on under the topbar and the input: a chat's panels (stickers, emoji, GIFs)
-  // * scroll in areas of their own
-  const bubblesViewport = findUpClassName(overflowElement, 'bubbles') &&
-    findUpClassName(element, 'chat')?.querySelector<HTMLElement>(':scope > .bubbles-viewport');
-  if(bubblesViewport) {
+  let overflowRect: DOMRectMinified, fadeFrom: number;
+  const viewportRect = sourceViewports.get(overflowElement)?.();
+  if(viewportRect) {
     const baseRect = overflowElement.getBoundingClientRect();
-    const viewportRect = bubblesViewport.getBoundingClientRect();
+    if(viewportRect.fade && viewportRect.top >= baseRect.top) fadeFrom = viewportRect.top;
     overflowRect = {
       top: Math.max(baseRect.top, viewportRect.top),
       right: Math.min(baseRect.right, viewportRect.right),
@@ -100,11 +96,26 @@ export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified =
     visibleRect = null;
   }
 
-  const insets = visibleRect && (visibleRect.overflow.vertical || visibleRect.overflow.horizontal) ?
+  const fade = visibleRect && fadeFrom !== undefined && rect.top < fadeFrom + viewportRect.fade ?
+    {top: fadeFrom, size: viewportRect.fade} :
+    undefined;
+  const insets = visibleRect && (fade || visibleRect.overflow.vertical || visibleRect.overflow.horizontal) ?
     getMediaViewerClipInsets({visibleRect, viewportWidth: windowSize.width, viewportHeight: windowSize.height}) :
     undefined;
-  const clipPath = insets && toClipPath(insets);
-  // * on screen, and not cut on both sides: a view can close back into it rather than fade out where it is
+  const clipPath = insets && insetClipPathOf(fade ? {...insets, top: 0} : insets);
   const canCloseInto = !!visibleRect && visibleRect.overflow.vertical !== 2 && visibleRect.overflow.horizontal !== 2;
-  return {overflowElement, visibleRect, insets, clipPath, canCloseInto};
+  return {overflowElement, visibleRect, insets, clipPath, fade, canCloseInto};
+}
+
+export function setMediaSourceClip(element: HTMLElement, clipPath = '', fade?: {top: number, size: number}, open?: boolean) {
+  element.style.clipPath = clipPath;
+  element.classList.toggle('is-faded', !!fade);
+  if(!fade) {
+    element.style.removeProperty('--media-viewer-fade-top');
+    element.style.removeProperty('--media-viewer-fade-size');
+    return;
+  }
+
+  element.style.setProperty('--media-viewer-fade-size', fade.size + 'px');
+  element.style.setProperty('--media-viewer-fade-top', (open ? -fade.size : fade.top) + 'px');
 }

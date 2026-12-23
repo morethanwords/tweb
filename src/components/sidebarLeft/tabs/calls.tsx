@@ -1,13 +1,3 @@
-/*
- * The Calls tab of the left sidebar — tdesktop's Calls section
- * (`calls/calls_box_controller.cpp`), rendered with tweb's own rows.
- *
- * Same three parts, top to bottom: the "Start New Call" action, the
- * client-side "Active video chats" block, and the call log itself — a peerless
- * `messages.search` for `inputMessagesFilterPhoneCalls`, paged by `offset_id`
- * and collapsed into rows by `groupCallLogMessages`.
- */
-
 import {createEffect, createMemo, createSignal, For, onCleanup, onMount, Show} from 'solid-js';
 import {createStore, reconcile} from 'solid-js/store';
 import {AvatarNewTsx} from '@components/avatarNew';
@@ -63,11 +53,6 @@ function isToday(dateSec: number) {
     a.getDate() === b.getDate();
 }
 
-/**
- * "12:30" today, "Yesterday at 12:30" the day before, "Feb 3 at 12:30" earlier —
- * tdesktop's `lng_call_box_status_*`, built out of tweb's own date helpers.
- * More than one call in the row prefixes the count, as every client does.
- */
 function CallStatusText(props: {group: CallLogGroup}) {
   const time = () => {
     const {date} = props.group;
@@ -173,11 +158,6 @@ function CallRow(props: {
   );
 }
 
-/**
- * Chats whose group call is running right now. tdesktop shows the same block
- * above the log (calls_box_controller.cpp:848) and, like it, this reads the
- * cached chat list instead of asking the server.
- */
 function ActiveGroupCalls() {
   const [tab] = useSuperTab();
   const [calls, setCalls] = createSignal<ActiveGroupCallEntry[]>([]);
@@ -193,10 +173,6 @@ function ActiveGroupCalls() {
   });
 
   return (
-    // `appear={false}`: a list that is already loaded when the tab opens is
-    // simply there — animating it would mean opening onto an empty block that
-    // then grows. A call starting or ending later still slides the block open,
-    // the way tdesktop toggles it (calls_box_controller.cpp:854).
     <GrowHeightReveal when={calls().length} appear={false}>
       <Section name="Calls.ActiveVideoChats" contentProps={{class: styles.list}}>
         <For each={calls()}>{(call) => (
@@ -221,8 +197,6 @@ function ActiveGroupCalls() {
                 tabIndex={0}
                 on:click={(e: MouseEvent) => {
                   e.stopPropagation();
-                  // A stream is watched through the RTMP viewer; only a real
-                  // video chat is joined as a participant.
                   const join = call.rtmp ?
                     hotReloadGuard.appImManager.joinLiveStream(call.peerId) :
                     hotReloadGuard.appImManager.joinGroupCall(call.peerId);
@@ -252,8 +226,6 @@ const Calls = () => {
   const isEmpty = createMemo(() => loaded() && !groups.list.length);
 
   createEffect(() => {
-    // Keyed reconcile so paging in older calls — or one arriving live — leaves
-    // the rows that did not change (and their avatars) alone.
     setGroups('list', reconcile(groupCallLogMessages(messages()), {key: 'id', merge: false}));
   });
 
@@ -298,8 +270,6 @@ const Calls = () => {
         offsetId = last.mid;
       }
 
-      // A short page is the end of the log — waiting for an empty one costs a
-      // round trip during which the list still looks like it has more.
       if(found.length < PER_PAGE_COUNT) {
         setLoaded(true);
         tab.scrollable.onScrolledBottom = null;
@@ -307,7 +277,6 @@ const Calls = () => {
 
       addMessages(found.filter(isCallLogMessage));
     }, (error) => {
-      // A failed page must not latch the list — the next scroll retries.
       log.error('loading the call log failed', error);
     }).finally(() => {
       loading = false;
@@ -370,9 +339,6 @@ const Calls = () => {
     });
     tab.header.append(buttonMenu);
 
-    // A call that happens while the tab is open lands at the top, merging into
-    // the row above it when it belongs there (tdesktop subscribes to
-    // `MessageUpdate::NewAdded` for the same reason).
     tab.listenerSetter.add(rootScope)('history_multiappend', (message) => {
       if(isCallLogMessage(message)) {
         addMessages([message]);
@@ -403,8 +369,6 @@ const Calls = () => {
 
   return (
     <>
-      {/* Active calls sit above the create button, as in tdesktop
-        * (calls_box_controller.cpp:856). */}
       <ActiveGroupCalls />
       <Show when={IS_CONFERENCE_CALL_SUPPORTED && IS_GROUP_CALL_SUPPORTED}>
         <Section

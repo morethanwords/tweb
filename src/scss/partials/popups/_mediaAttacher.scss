@@ -32,7 +32,6 @@
     &-photo {
       max-width: 100%;
       overflow: hidden;
-      // width: fit-content;
       width: 100%;
       border-radius: $section-rounded-border-radius;
       position: relative;
@@ -45,9 +44,7 @@
 }
 
 .popup-new-media.popup-send-photo {
-  // The files' card ends flush with the media box, the scroll and the body, which all clip, so its
-  // shadow was cut off. The box keeps room for it inside all three, and the body hands those pixels
-  // straight back to the caption below, which stays put (as the shell's scroll does, `_popup.scss`).
+  // the box keeps room inside the clipping scroll and body for the files' card shadow; the body's negative margin hands those pixels back to the caption
   .popup-photo {
     padding-bottom: $popup-scroll-bleed;
   }
@@ -61,6 +58,36 @@
     border: none !important;
   }
 
+  .popup-new-media-fade-top,
+  .popup-new-media-fade-bottom {
+    &-container {
+      position: sticky;
+      height: 0;
+      z-index: 3;
+      pointer-events: none;
+      opacity: 0;
+      @include animation-level-transition(opacity var(--transition-standard-in));
+    }
+  }
+
+  .popup-new-media-fade-top-container {
+    top: 0;
+  }
+
+  .popup-new-media-fade-bottom-container {
+    bottom: 0;
+  }
+
+  .popup-new-media-fade-bottom {
+    bottom: 0;
+    transform: scaleY(-1);
+  }
+
+  .popup-scrollable:not(.scrolled-start-manual) > .popup-new-media-fade-top-container,
+  .popup-scrollable:not(.scrolled-end-manual) > .popup-new-media-fade-bottom-container {
+    opacity: 1;
+  }
+
   .checkbox-field {
     margin-bottom: 0;
     margin-inline-start: 0;
@@ -69,9 +96,24 @@
   .popup-item-album {
     position: relative;
     margin: 0 auto;
+    // the cells round their outer corners themselves (prepareAlbum, --album-spacing) so the album can let one out
+    --border-start-start-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
+    --border-start-end-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
+    --border-end-start-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
+    --border-end-end-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
 
     .album-item {
       position: absolute;
+      overflow: hidden;
+
+      .media-spoiler-container {
+        overflow: hidden;
+      }
+    }
+
+    // Let the actions button extend beyond narrow album cells so it remains reachable with the a11y layer.
+    :where(.a11y) & .album-item {
+      overflow: visible;
     }
 
     img,
@@ -80,6 +122,45 @@
       width: 100%;
       height: 100%;
     }
+  }
+
+  .popup-photo:is(.is-reordering, .is-moving-items) > .popup-item-album {
+    overflow: visible;
+  }
+
+  .popup-item-album > .extended-media-buy {
+    pointer-events: none;
+  }
+
+  .no-touch & .popup-photo.is-sortable:not(.is-reordering) .popup-item-media {
+    cursor: grab;
+  }
+
+  .popup-item-media {
+    &.is-dragging,
+    &.is-dropping {
+      z-index: 4;
+    }
+
+    &.is-dragging {
+      opacity: .8;
+    }
+
+    &.is-sortable-target:after {
+      content: " ";
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 2px var(--primary-color);
+      background-color: rgba(0, 0, 0, .2);
+      pointer-events: none;
+    }
+  }
+
+  .popup-item-document.is-dragging {
+    z-index: 2;
+    background-color: var(--surface-color);
   }
 
   .popup-item-media:not(.album-item) {
@@ -134,7 +215,6 @@
     border-radius: 0;
   }
 
-  // room at a file's end for its delete button, which shows over it on a hover and always on touch
   .document,
   .popup-item-document .audio {
     padding-inline-end: 3.5rem;
@@ -155,13 +235,20 @@
 
   .popup-item-document {
     @include hover() {
-      .popup-item-document-delete {
+      .popup-item-document-delete,
+      .popup-item-document-more {
         opacity: 1;
       }
     }
+
+    &.has-more-button .document,
+    &.has-more-button .audio {
+      padding-inline-end: 6rem;
+    }
   }
 
-  .popup-item-document-delete {
+  .popup-item-document-delete,
+  .popup-item-document-more {
     position: absolute;
     top: 50%;
     inset-inline-end: .5rem;
@@ -174,6 +261,10 @@
     }
 
     @include reveal-on-focus;
+  }
+
+  .popup-item-document-more {
+    inset-inline-end: 3rem;
   }
 
   .document {
@@ -218,6 +309,12 @@
   &-documents {
     --section-padding-bottom: 0;
   }
+}
+
+// outside the popup's block: the mixin puts the reordering list before the selector it is given
+.popup-item-media,
+.popup-item-document {
+  @include sortable-item-transition();
 }
 
 .popup-item-media-action-menu {
@@ -284,7 +381,6 @@
 
   transition: .2s;
 
-  // a11y: the actions are native buttons with the layer on
   :where(.a11y) & {
     display: inline-flex;
     align-items: center;
@@ -304,6 +400,12 @@
   z-index: 3;
   color: #fff;
   background-color: rgba(0, 0, 0, .5);
+}
+
+// * an actions button hidden: its own display would show it
+.popup-item-document-more[hidden],
+.popup-item-media-more[hidden] {
+  display: none;
 }
 
 .spoiler-toggle {

@@ -11,13 +11,6 @@ if(import.meta.hot) import.meta.hot.accept();
 
 type Spec = Extract<CardSpec, {name: 'signImport'}>;
 
-/**
- * Card variant of the legacy `pageSignImport`. Shows a preloader while we try
- * `auth.importWebTokenAuthorization`; on success goes to IM, on
- * `SESSION_PASSWORD_NEEDED` jumps to the password card, on any other failure
- * falls back to the configured default auth state (signIn or signQR) and drops
- * the token server-side.
- */
 export default function SignImportCard(props: {spec: Spec}) {
   const {managers, navigate, toIm} = useAuthFlow();
 

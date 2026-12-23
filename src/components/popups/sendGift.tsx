@@ -58,7 +58,6 @@ import {inputStarGiftEquals} from '@appManagers/utils/gifts/inputStarGiftEquals'
 import getStarGiftSendPolicy, {DisallowedGifts} from '@appManagers/utils/gifts/getStarGiftSendPolicy';
 import {updateStarGift} from '@appManagers/utils/gifts/updateStarGift';
 import {ChipTab, ChipTabs} from '@components/chipTabs';
-import tsNow from '@helpers/tsNow';
 import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
 import createStarGiftUpgradePopup from '@components/popups/starGiftUpgrade';
@@ -73,6 +72,7 @@ import Animated from '@helpers/solid/animations';
 import smoothScrollBehavior from '@helpers/dom/smoothScrollBehavior';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
 type GiftOption = MyStarGift | MyPremiumGiftOption;
 
@@ -233,7 +233,7 @@ function GiftOptionsPage(props: {
       return
     }
 
-    if(gift.locked_until_date > tsNow(true)) {
+    if(gift.locked_until_date > getServerTime()) {
       const result = await rootScope.managers.appGiftsManager.checkCanSendGift(gift.id)
 
       if(result._ === 'payments.checkCanSendGiftResultFail') {
@@ -421,7 +421,7 @@ function ResaleOptionsPage(props: {
   async function loadMore() {
     const _tempId = tempId;
     if(lastRequestedOffset === offset) return;
-    if(offset === undefined) return; // no more items
+    if(offset === undefined) return;
     lastRequestedOffset = offset;
 
     const filters: StarGiftAttributeId[] = [];
@@ -795,7 +795,6 @@ function StarGiftLimitedProgress(props: {
       <div class={styles.limitedProgressBar}>
         <div class={styles.limitedProgressProgress} style={{width: `${100 * props.gift.availability_remains / props.gift.availability_total}%`}} />
         <div class={styles.limitedProgressText} style={{
-          // * the fill grows from the inline start, and the text over it turns white with it
           'background-image': `linear-gradient(calc(90deg * var(--reflect)), #fff ${progress}%, var(--secondary-text-color) ${progress}%)`
         }}>
           {left}
@@ -963,7 +962,6 @@ function ChosenGiftPage(props: {
               placeholder='StarGiftMessagePlaceholder'
               instanceRef={(input) => {
                 input.input.setAttribute('aria-label', I18n.format('StarGiftMessagePlaceholder', true))
-                // The message travels as text plus entities and holds one line.
                 const editor = attachPlainMessageEditor(input.input);
                 onCleanup(() => editor.destroy());
                 input.input.addEventListener('input', () => {
@@ -1103,7 +1101,6 @@ function ChosenGiftPage(props: {
 export default async function showSendGiftPopup(options: {
   peerId: PeerId;
   birthday?: boolean;
-  /** The tab it opens on: the QR screen's "Browse Gifts" opens the store for oneself on the collectibles */
   category?: GiftCategory;
   resaleParams?: {
     giftId: Long;

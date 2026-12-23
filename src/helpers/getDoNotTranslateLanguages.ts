@@ -1,4 +1,4 @@
-import I18n from '@lib/langPack';
+import I18n, {i18n, join} from '@lib/langPack';
 import Languages from '@lib/tinyld/languages';
 
 /**
@@ -22,6 +22,12 @@ export default function getDoNotTranslateLanguages(picked: TranslatableLanguageI
   }
 
   return languages;
+}
+
+export function wrapDoNotTranslateLanguages(languages: TranslatableLanguageISO[]): (string | Node)[] | HTMLElement {
+  return languages.length < 3 ?
+    join(languages.map((lang) => i18n(`Language.${lang}`)), false) :
+    i18n('Languages', [languages.length]);
 }
 
 /**

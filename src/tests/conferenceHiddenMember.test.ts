@@ -1,26 +1,3 @@
-/*
- * Regression cover for the "hidden e2e listener" class of conference bug.
- *
- * A TdE2E conference's blockchain is the access list — a participant in
- * `group_state` holds the current shared key whether or not the server lists
- * them on the SFU roster. `external_permissions` grants Add|Remove to
- * non-members, and `applyBlock` authorises a block's `setSharedKey` against the
- * POST-change state, so a self-add signed by ANY key both joins the chain and
- * mints the next shared key addressed to itself. A backend that appends such a
- * block and then omits the identity from `phone.getGroupParticipants` used to
- * get a silent listener: WebK accepted the block, adopted the key, and rendered
- * only the server-reported roster. Emoji verification didn't expose it either —
- * a cooperative hidden member completes commit/reveal like anyone else.
- *
- * The protocol's answer (core.telegram.org/api/end-to-end/group-calls#stale-
- * pruning-only-left, and tdlib Encryption.md's "the blockchain state must be
- * explicitly displayed in the UI, even when the server withholds information
- * about certain participants") has two halves, and these tests pin both:
- *   1. chain-only identities are SHOWN, immediately and until removal lands;
- *   2. they are REMOVED with `only_left`, in a block that rotates the key to
- *      the survivors only.
- */
-
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -34,7 +11,7 @@ vi.mock('@lib/calls/e2e/encryptWorkerHost', () => {
 });
 
 import GroupCallInstance from '@lib/calls/groupCallInstance';
-import {AppGroupCallsManager} from '@lib/appManagers/appGroupCallsManager';
+import {AppGroupCallsManager, type ConferenceRosterSnapshot} from '@lib/appManagers/appGroupCallsManager';
 import {
   conferenceUserIdToPeerId,
   findChainOnlyMembers,
@@ -42,9 +19,9 @@ import {
 } from '@lib/calls/e2e/conferenceMembership';
 import type {GroupParticipant, GroupState} from '@lib/calls/e2e/tlTypes';
 
-const ALICE = BigInt(93001); // us
-const CAROL = BigInt(93002); // honest, on the roster
-const EVE = BigInt(93003); // backend-injected, withheld from the roster
+const ALICE = BigInt(93001);
+const CAROL = BigInt(93002);
+const EVE = BigInt(93003);
 
 const CALL_ID = '777' as any;
 const FAKE_CALL = {_: 'groupCall', id: '777', access_hash: '888'} as any;
@@ -63,7 +40,6 @@ function groupStateOf(...userIds: bigint[]): GroupState {
   return {participants: userIds.map(participantFor), externalPermissions: 3};
 }
 
-// What the manager hands the tab: exact decimal user ids, not PeerIds.
 function rosterOf(...userIds: bigint[]) {
   return userIds.map(String);
 }
@@ -94,12 +70,8 @@ describe('findChainOnlyMembers', () => {
   });
 
   it('compares exact ids, so a hidden member cannot hide behind a rounding collision', () => {
-    // PeerId is a JS number. Above 2^53 distinct int64 user ids share a double,
-    // and the server picks BOTH the chain ids and the roster ids — so diffing in
-    // PeerId space would let it park a junk roster row on the value the hidden
-    // chain member rounds to and make it disappear again.
-    const hidden = BigInt('9007199254740993'); // 2^53 + 1
-    const decoy = BigInt('9007199254740992'); // 2^53 — same double
+    const hidden = BigInt('9007199254740993');
+    const decoy = BigInt('9007199254740992');
     expect(conferenceUserIdToPeerId(hidden)).toBe(conferenceUserIdToPeerId(decoy));
 
     expect(findChainOnlyMembers({
@@ -122,8 +94,6 @@ describe('pruneGroupState', () => {
   it('drops only the stale identities and preserves external_permissions', () => {
     const pruned = pruneGroupState(groupStateOf(ALICE, CAROL, EVE), [EVE]);
     expect(pruned.participants.map(({userId}) => userId)).toEqual([ALICE, CAROL]);
-    // Lowering these would silently change the call's join policy; raising them
-    // is rejected by authorizeSetGroupState anyway.
     expect(pruned.externalPermissions).toBe(3);
   });
 });
@@ -153,7 +123,6 @@ function makeConference() {
   };
 
   const instance = new GroupCallInstance({id: CALL_ID, chatId: 0 as any, managers});
-  // connectionState + streamManager getters read through connections.main.
   (instance as any).connections = {
     main: {connection: {iceConnectionState: 'connected'}, streamManager: {stop: vi.fn()}}
   };
@@ -165,7 +134,16 @@ function makeConference() {
   const reconcile = (rosterUserIds: string[]) =>
     (instance as any).reconcileConferenceMembership(rosterUserIds) as Promise<void>;
 
-  // Jump every pending identity past the grace window without waiting it out.
+  const answerRoster = (snapshot: ConferenceRosterSnapshot) => {
+    // The real roster walk publishes each participant row through manager events before returning its snapshot.
+    refreshConferenceParticipants.mockImplementation(async() => {
+      for(const userId of snapshot.userIds) {
+        (instance as any).onRosterPeerChange(conferenceUserIdToPeerId(BigInt(userId)), true);
+      }
+      return snapshot;
+    });
+  };
+
   const expireGrace = () => {
     const staleSince: Map<string, number> = (instance as any).staleSince;
     staleSince.forEach((_, key) => staleSince.set(key, performance.now() - 10001));
@@ -174,6 +152,7 @@ function makeConference() {
   return {
     instance,
     reconcile,
+    answerRoster,
     expireGrace,
     cachedParticipants,
     buildRemoveParticipantsBlock,
@@ -183,7 +162,6 @@ function makeConference() {
 }
 
 describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot', () => {
-  // Each call to the mock returns the next queued page.
   function makeManager(pages?: any[]) {
     const queue = pages ?? [{
       participants: [
@@ -293,10 +271,6 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
   );
 
   it('a full page with an inflated count cannot switch reconciliation off', async() => {
-    // The old gate compared page length against the server's own `count`, so
-    // one full page alongside a bigger count kept the roster permanently
-    // "incomplete" — and an incomplete roster drives neither disclosure nor
-    // pruning. Paging removes that lever.
     const {manager} = makeManager([
       fullPage(90000, 'page2'),
       {
@@ -314,9 +288,6 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
   });
 
   it('refuses to claim completeness when the server never yields a short page', async() => {
-    // A server answering every request with a full page and a fresh cursor must
-    // not spin us forever, and must not get a complete roster either — an
-    // incomplete one is safe, since it drives no removals.
     const pages = Array.from({length: 40}, (_, i) => fullPage(10000 + i * 100, 'p' + i));
     const {manager, invokeApi} = makeManager(pages);
 
@@ -326,16 +297,12 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
   });
 
   it('refuses to claim completeness when the roster changed mid-walk', async() => {
-    // Cursor paging over a list that is mutating can skip a participant
-    // entirely — and an "absent" participant is marked left AND, if they are on
-    // the chain, scheduled for only_left eviction. The server's own `version`
-    // counter says the pages never coexisted, so the union is not a snapshot.
     const pageOne = fullPage(90000, 'page2');
     const pageTwo = {
       participants: [{_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: CAROL.toString()}, pFlags: {}, source: 5, date: 1}],
       count: 10000,
       next_offset: '',
-      version: 2, // list moved under us
+      version: 2,
       chats: [] as any[],
       users: [] as any[]
     };
@@ -347,18 +314,12 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
   });
 
   it('still applies each fetched page when the walk tears — SSRC delivery must not starve', async() => {
-    // The walk is the ONLY delivery path for conference participant rows. On a
-    // large churning roster every walk can tear mid-flight; withholding row
-    // application until an untorn walk meant a late joiner's SSRCs never
-    // reached the instance — no recv transceiver, no e2e mapping, their
-    // audio/video never appeared. Pages are applied as they arrive; only
-    // leave-reconciliation stays gated on completeness.
     const pageOne = fullPage(90000, 'page2');
     const pageTwo = {
       participants: [{_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: CAROL.toString()}, pFlags: {}, source: 5, date: 1}],
       count: 10000,
       next_offset: '',
-      version: 2, // list moved under us
+      version: 2,
       chats: [] as any[],
       users: [] as any[]
     };
@@ -369,17 +330,11 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
 
     expect(snapshot.complete).toBe(false);
     const dispatchedRows = dispatchEvent.mock.calls.filter(([event]) => event === 'group_call_participant');
-    // Both pages' rows were applied and dispatched despite the tear…
     expect(dispatchedRows.length).toBe(101);
-    // …but no synthetic `left` rows were produced off the torn union.
     expect(dispatchedRows.some(([, payload]) => payload.participant.pFlags.left)).toBe(false);
   });
 
   it('drops a hydration self row whose source lags the live connection', async() => {
-    // A dispatched self row runs the instance's source kill switch, which ends
-    // the whole call. The includeSelf hydration must skip a server snapshot
-    // that still shows a previous connection's self row and let the 5s loop
-    // retry, not feed the stale row through.
     const selfPeerId = 4242 as PeerId;
     const makeSelfRow = (source: number) => ({
       _: 'groupCallParticipant',
@@ -418,11 +373,6 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
   });
 
   it('heals a version-gated push drop with a bounded participants resync', async() => {
-    // A dropped stale push may have carried a joiner's only announcement, and a
-    // legacy voice chat has no periodic roster poll to re-deliver it — the
-    // joiner would stay invisible AND silent (no recv m-line) until a manual
-    // rejoin. tdlib schedules a participants reload on any version mismatch;
-    // the resync is that reload.
     const {manager, invokeApi} = makeManager([{
       participants: [{_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: CAROL.toString()}, pFlags: {}, source: 7, date: 1}],
       count: 1,
@@ -466,11 +416,6 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
   });
 
   it('never evicts the user from their own call, even without pFlags.self', async() => {
-    // The leave-reconciliation used to identify us solely by `pFlags.self` on
-    // the CACHED row — a server-supplied flag, on a row saveApiParticipant
-    // overwrites wholesale. Once `left` rows stopped counting as presence, a
-    // self row arriving without that flag made us synthesise a `left` for
-    // ourselves: the user vanished from their own participant list.
     const {manager} = makeManager([{
       participants: [
         {_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: CAROL.toString()}, pFlags: {}, source: 2, date: 1}
@@ -482,7 +427,6 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
       users: [] as any[]
     }]);
 
-    // Our own cached row, WITHOUT pFlags.self — exactly the shape that broke it.
     const cached: Map<PeerId, any> = (manager as any).participants.get(CALL_ID);
     const selfPeerId = (manager as any).rootScope.myId;
     cached.set(selfPeerId, {
@@ -496,17 +440,30 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
     const saveApiParticipant = vi.spyOn(manager as any, 'saveApiParticipant');
     await manager.refreshConferenceParticipants(CALL_ID);
 
-    // Nothing may synthesise a `left` for us.
     const selfLeft = saveApiParticipant.mock.calls.some(([, p]: any[]) =>
       String((p.peer as any).user_id) === String(selfPeerId) && p.pFlags?.left
     );
     expect(selfLeft).toBe(false);
   });
 
+  it('counts a peer by its last row: a listing a later `left` row takes back is not presence', async() => {
+    const row = (userId: bigint, pFlags: Record<string, true> = {}) =>
+      ({_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: userId.toString()}, pFlags, source: Number(userId % BigInt(1000)), date: 1});
+    const {manager} = makeManager([{
+      participants: [row(ALICE, {self: true}), row(CAROL), row(EVE), row(EVE), row(EVE, {left: true})],
+      count: 2,
+      next_offset: '',
+      chats: [] as any[],
+      users: [] as any[]
+    }]);
+
+    const snapshot = await manager.refreshConferenceParticipants(CALL_ID) as any;
+    expect(snapshot.complete).toBe(true);
+    expect(snapshot.userIds).toEqual(rosterOf(ALICE, CAROL));
+    expect(manager.getCachedParticipants(CALL_ID).has(conferenceUserIdToPeerId(EVE))).toBe(false);
+  });
+
   it('does not count a `left` row as roster presence', async() => {
-    // A `left` row is the SFU saying "gone", not the chain saying "no key". If
-    // it counted as presence, an identity the server self-added to the chain and
-    // then reported as `left` would never be disclosed and never pruned.
     const {manager} = makeManager([{
       participants: [
         {_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: ALICE.toString()}, pFlags: {self: true}, source: 1, date: 1},
@@ -541,14 +498,12 @@ describe('GroupCallInstance — chain-only conference members', () => {
     const evePeerId = conferenceUserIdToPeerId(EVE);
     expect(instance.memberWithAccessPeerIds).toEqual([evePeerId]);
     expect(instance.isMemberWithAccess(evePeerId)).toBe(true);
-    expect(seen).toEqual([{current: [evePeerId], previous: []}]);
-    // The row must be renderable through the ordinary participant path.
+    expect(seen).toEqual([{current: [evePeerId], previous: [], reassert: false}]);
     await expect(instance.getParticipantByPeerId(evePeerId)).resolves.toMatchObject({
       _: 'groupCallParticipant',
       peer: {_: 'peerUser', user_id: EVE.toString()},
       source: 0
     });
-    // Disclosure happens first; removal waits out the grace window.
     expect(deleteConferenceCallParticipants).not.toHaveBeenCalled();
   });
 
@@ -561,8 +516,6 @@ describe('GroupCallInstance — chain-only conference members', () => {
     // The removal runs detached from the roster poller, so let it settle.
     await vi.waitFor(() => expect(deleteConferenceCallParticipants).toHaveBeenCalled());
 
-    // The worker derives the trimmed state from its serialized current tip and
-    // returns the exact ids represented by the resulting key rotation.
     expect(buildRemoveParticipantsBlock).toHaveBeenCalledWith({userIds: [EVE]});
     expect(deleteConferenceCallParticipants).toHaveBeenCalledWith({
       call: {_: 'inputGroupCall', id: '777', access_hash: '888'},
@@ -593,9 +546,6 @@ describe('GroupCallInstance — chain-only conference members', () => {
   it('does not remove a chain member the SFU has simply not listed yet', async() => {
     const {reconcile, deleteConferenceCallParticipants} = makeConference();
 
-    // A real joiner is on the chain the moment their block is accepted; the SFU
-    // can list them a beat later. Repeated passes inside the window must not
-    // kick them out of the call they just joined.
     await reconcile(rosterOf(ALICE, CAROL));
     await reconcile(rosterOf(ALICE, CAROL));
     await reconcile(rosterOf(ALICE, CAROL));
@@ -606,8 +556,6 @@ describe('GroupCallInstance — chain-only conference members', () => {
 
   it('does not burn a block when the identity is already off the chain', async() => {
     const {instance, buildRemoveParticipantsBlock, deleteConferenceCallParticipants} = makeConference();
-    // Another queued block (or an earlier attempt) pruned Eve first. The worker
-    // observes that current state and reports a no-op.
     buildRemoveParticipantsBlock.mockResolvedValueOnce(undefined as any);
 
     await (instance as any).pruneConferenceMembers([EVE]);
@@ -621,7 +569,6 @@ describe('GroupCallInstance — chain-only conference members', () => {
 
     await reconcile(rosterOf(ALICE, CAROL));
     expireGrace();
-    // Eve turned out to be a real joiner: the next complete roster lists her.
     await reconcile(rosterOf(ALICE, CAROL, EVE));
     await flushPending();
 
@@ -630,23 +577,20 @@ describe('GroupCallInstance — chain-only conference members', () => {
     expect(deleteConferenceCallParticipants).not.toHaveBeenCalled();
   });
 
-  it('ignores a truncated roster page entirely', async() => {
-    const {instance, refreshConferenceParticipants, deleteConferenceCallParticipants} = makeConference();
-    refreshConferenceParticipants.mockResolvedValue({complete: false, userIds: rosterOf(ALICE)});
+  it('removes nobody off a truncated roster, and shows only whom no row accounts for', async() => {
+    const {instance, answerRoster, deleteConferenceCallParticipants} = makeConference();
+    answerRoster({complete: false, userIds: rosterOf(ALICE, CAROL)});
 
     await (instance as any).refreshConferenceParticipants();
 
-    // "Absent from page 1" is not "absent from the call" — it must drive
-    // neither the access list nor a removal.
-    expect(instance.memberWithAccessPeerIds).toEqual([]);
+    expect(instance.memberWithAccessPeerIds).toEqual([conferenceUserIdToPeerId(EVE)]);
     expect(deleteConferenceCallParticipants).not.toHaveBeenCalled();
-    // The fetch still counts for the stall watchdog.
     expect((instance as any).lastParticipantsRefreshAt).toBeGreaterThan(0);
   });
 
   it('reconciles off a complete roster returned by the poller', async() => {
-    const {instance, refreshConferenceParticipants} = makeConference();
-    refreshConferenceParticipants.mockResolvedValue({complete: true, userIds: rosterOf(ALICE, CAROL)});
+    const {instance, answerRoster} = makeConference();
+    answerRoster({complete: true, userIds: rosterOf(ALICE, CAROL)});
 
     await (instance as any).refreshConferenceParticipants();
 
@@ -663,8 +607,6 @@ describe('GroupCallInstance — chain-only conference members', () => {
       await (instance as any).pruneConferenceMembers([EVE]);
     }
 
-    // A relay that injects a member and then refuses to let it be pruned is the
-    // hostile case — the user must be able to see both halves of it.
     expect(instance.memberWithAccessPeerIds).toEqual([conferenceUserIdToPeerId(EVE)]);
     expect(logError).toHaveBeenCalledWith(
       'CONFERENCE BUG —',
@@ -685,13 +627,9 @@ describe('GroupCallInstance — chain-only conference members', () => {
   });
 
   it('reconciles at join time, before the media connection exists', async() => {
-    const {instance, reconcile, refreshConferenceParticipants} = makeConference();
-    // attachE2e starts the pollers, and `worker.init`'s first `status` event
-    // drives a roster refresh — both BEFORE createConnectionInstance sets
-    // connections.main. Reading connectionState used to throw a TypeError here,
-    // which killed the very first membership reconciliation of the call.
+    const {instance, reconcile, answerRoster} = makeConference();
     (instance as any).connections = {};
-    refreshConferenceParticipants.mockResolvedValue({complete: true, userIds: rosterOf(ALICE, CAROL)});
+    answerRoster({complete: true, userIds: rosterOf(ALICE, CAROL)});
 
     await expect((instance as any).refreshConferenceParticipants()).resolves.toBeUndefined();
     expect(instance.memberWithAccessPeerIds).toEqual([conferenceUserIdToPeerId(EVE)]);
@@ -709,8 +647,6 @@ describe('GroupCallInstance — chain-only conference members', () => {
 
     await reconcile(rosterOf(ALICE));
 
-    // Both are flagged for removal (that works off exact ids), but the roster
-    // list is keyed by PeerId and can only carry one row for the pair.
     expect(instance.memberWithAccessPeerIds).toHaveLength(1);
     expect(logError).toHaveBeenCalledWith(
       'CONFERENCE BUG —',
@@ -720,12 +656,6 @@ describe('GroupCallInstance — chain-only conference members', () => {
   });
 
   it('leaves rather than spinning when the server disowns the call', async() => {
-    // Observed live: every conference request answered GROUPCALL_INVALID while
-    // the already-negotiated media kept flowing. The client logged and retried
-    // forever, so the roster froze — and with a fail-closed recv transform,
-    // anything a peer started afterwards was dropped ("I see their video but
-    // hear nothing"), all under an encrypted-call UI whose access list could no
-    // longer be verified.
     const {instance} = makeConference();
     const hangUp = vi.spyOn(instance, 'hangUp').mockImplementation(async() => {});
     const err = {type: 'GROUPCALL_INVALID'};
@@ -754,10 +684,92 @@ describe('GroupCallInstance — chain-only conference members', () => {
     const err = {type: 'GROUPCALL_INVALID'};
 
     for(let i = 0; i < 7; ++i) (instance as any).noteConferenceApiResult(err);
-    (instance as any).noteConferenceApiResult(); // one success
+    (instance as any).noteConferenceApiResult();
     for(let i = 0; i < 7; ++i) (instance as any).noteConferenceApiResult(err);
 
     expect(hangUp).not.toHaveBeenCalled();
+  });
+
+  it('shows and removes a key holder whose row the server takes back after every listing', async() => {
+    const {instance, answerRoster, expireGrace, deleteConferenceCallParticipants} = makeConference();
+    const evePeerId = conferenceUserIdToPeerId(EVE);
+    const eveLeft = {_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: EVE.toString()}, pFlags: {left: true}, source: 0, date: 1} as any;
+    answerRoster({complete: true, userIds: rosterOf(ALICE, CAROL, EVE)});
+
+    await (instance as any).refreshConferenceParticipants();
+    expect(instance.memberWithAccessPeerIds).toEqual([]);
+
+    instance.onParticipantUpdate(eveLeft);
+    expect(instance.memberWithAccessPeerIds).toEqual([evePeerId]);
+
+    for(let poll = 0; poll < 2; ++poll) {
+      await (instance as any).refreshConferenceParticipants();
+      expect(instance.memberWithAccessPeerIds).toEqual([]);
+      instance.onParticipantUpdate(eveLeft);
+      expect(instance.memberWithAccessPeerIds).toEqual([evePeerId]);
+      expireGrace();
+    }
+
+    await vi.waitFor(() => expect(deleteConferenceCallParticipants).toHaveBeenCalledWith(
+      expect.objectContaining({ids: [EVE.toString()], onlyLeft: true})
+    ));
+  });
+
+  it('lets a live row stand for a member the removal still counts', async() => {
+    const {instance, reconcile} = makeConference();
+    await reconcile(rosterOf(ALICE, CAROL));
+    expect(instance.memberWithAccessPeerIds).toEqual([conferenceUserIdToPeerId(EVE)]);
+
+    (instance as any).onRosterPeerChange(conferenceUserIdToPeerId(EVE), true, EVE.toString());
+
+    expect(instance.memberWithAccessPeerIds).toEqual([]);
+    expect((instance as any).staleSince.has(EVE.toString())).toBe(true);
+  });
+
+  it('counts the member whose row went by its exact id', async() => {
+    const {instance} = makeConference();
+    const [low, high] = [BigInt('9007199254740992'), BigInt('9007199254740993')];
+    (instance as any).e2eStatus = {groupState: groupStateOf(ALICE, low, high)};
+    const peerId = conferenceUserIdToPeerId(high);
+    (instance as any).onRosterPeerChange(peerId, true, high.toString());
+
+    instance.onParticipantUpdate({_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: high.toString()}, pFlags: {left: true}, source: 0, date: 1} as any);
+
+    expect([...(instance as any).leftSinceRoster]).toEqual([high.toString()]);
+  });
+
+  it('shows a key holder no row accounts for once the roster stops coming back', async() => {
+    const {instance, refreshConferenceParticipants, deleteConferenceCallParticipants} = makeConference();
+    refreshConferenceParticipants.mockReturnValue(new Promise(() => {}));
+    (instance as any).onRosterPeerChange(conferenceUserIdToPeerId(CAROL), true);
+    const now = vi.spyOn(performance, 'now').mockReturnValue(100_000);
+    try {
+      (instance as any).lastParticipantsRefreshAt = (instance as any).lastChainPollAt = 100_000;
+      void (instance as any).refreshConferenceParticipants();
+      (instance as any).e2eWatchdogTick();
+      expect(instance.memberWithAccessPeerIds).toEqual([]);
+
+      now.mockReturnValue(100_000 + 15_000);
+      (instance as any).e2eWatchdogTick();
+      expect(instance.memberWithAccessPeerIds).toEqual([conferenceUserIdToPeerId(EVE)]);
+      expect(deleteConferenceCallParticipants).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+      (instance as any).stopE2eChainPolling();
+    }
+  });
+
+  it('stops the media the moment it asks for a rejoin', async() => {
+    const {instance, refreshConferenceParticipants} = makeConference();
+    const terminate = (instance as any).e2e.terminate as ReturnType<typeof vi.fn>;
+    const recovery = vi.fn();
+    instance.addEventListener('conferenceRecoveryRequired', recovery);
+    refreshConferenceParticipants.mockRejectedValue({type: 'GROUPCALL_FORBIDDEN'});
+
+    await (instance as any).refreshConferenceParticipants();
+
+    expect(recovery).toHaveBeenCalledWith('roster-forbidden');
+    expect(terminate).toHaveBeenCalledTimes(1);
   });
 
   it('drops the chain-only set when the call is torn down', async() => {
@@ -773,9 +785,6 @@ describe('GroupCallInstance — chain-only conference members', () => {
 });
 
 describe('GroupCallInstance — chain ids the roster cannot represent as a user', () => {
-  // validateGroupState rejects these before a chain state exists, so the
-  // instance only ever sees them through a bypass — but the render boundary
-  // must still refuse, because the alternative is a row naming the wrong party.
   beforeEach(() => {
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
   });
@@ -796,7 +805,6 @@ describe('GroupCallInstance — chain ids the roster cannot represent as a user'
     expect(instance.isMemberWithAccess(0 as PeerId)).toBe(false);
     expect(seen).toEqual([]);
     expect(report).toHaveBeenCalledWith(expect.stringContaining('cannot be shown as a user'), expect.objectContaining({peerId: 0}));
-    // The self branch is untouched: NULL_PEER_ID still means us, and only us.
     await expect(instance.getParticipantByPeerId(0 as PeerId)).resolves.toMatchObject({pFlags: {self: true}});
   });
 

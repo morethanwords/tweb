@@ -1,0 +1,40 @@
+@use "../../scss/shared" as *;
+
+.toggle {
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.outline,
+.filled {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  pointer-events: none;
+
+  @include animation-level-global(1) {
+    transition: opacity .2s;
+  }
+}
+
+.filled {
+  color: var(--primary-color);
+  transform-origin: 50% 88.5%;
+}
+
+.filled,
+.open .outline {
+  opacity: 0;
+}
+
+.open .outline {
+  color: var(--primary-color);
+}
+
+.open .filled {
+  opacity: 1;
+}

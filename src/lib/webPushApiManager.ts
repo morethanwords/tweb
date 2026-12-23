@@ -116,16 +116,25 @@ export class WebPushApiManager extends EventListenerBase<{
     });
   }
 
-  public unsubscribe() {
+  /**
+   * `shouldRemove` is asked once the subscription is in hand, right before it goes: waiting for the service worker
+   * takes a while, and a sign-in that finished meanwhile has registered this very subscription
+   */
+  public unsubscribe(shouldRemove?: () => MaybePromise<boolean>) {
     if(!this.isAvailable) {
       return;
     }
 
     this.log('unsubscribing');
     return navigator.serviceWorker.ready.then((reg) => {
-      return reg.pushManager.getSubscription().then((subscription) => {
+      return reg.pushManager.getSubscription().then(async(subscription) => {
         if(!subscription) {
           this.log('no subscription to unsubscribe from');
+          return;
+        }
+
+        if(shouldRemove && !(await shouldRemove())) {
+          this.log('unsubscription skipped: signed in again');
           return;
         }
 
@@ -169,8 +178,8 @@ export class WebPushApiManager extends EventListenerBase<{
       );
     }
 
-    const accounts: ServicePushPingTaskPayload['accounts'] = {};
-    const [signedInAccounts, keysIdsBase64] = await Promise.all([
+    // * both reads are waited for: a slow one is not asked again while it is out, and a failed one costs this ping only
+    const [signedInAccounts, keysIdsBase64] = await Promise.allSettled([
       AccountController.getAccounts(),
       apiManagerProxy.pushSingleManager.getKeysIdsBase64()
     ]);
@@ -178,21 +187,26 @@ export class WebPushApiManager extends EventListenerBase<{
       return;
     }
 
-    signedInAccounts.forEach(([accountNumber, accountData]) => {
-      accounts[accountNumber] = accountData.userId;
-    });
+    if(signedInAccounts.status === 'fulfilled' && keysIdsBase64.status === 'fulfilled') {
+      const accounts: ServicePushPingTaskPayload['accounts'] = {};
+      signedInAccounts.value.forEach(([accountNumber, accountData]) => {
+        accounts[accountNumber] = accountData.userId;
+      });
 
-    const payload: ServicePushPingTaskPayload = {
-      localNotifications: this.localNotificationsAvailable,
-      lang: lang,
-      settings: this.settings,
-      accounts,
-      keysIdsBase64
-    };
+      const payload: ServicePushPingTaskPayload = {
+        localNotifications: this.localNotificationsAvailable,
+        lang: lang,
+        settings: this.settings,
+        accounts,
+        keysIdsBase64: keysIdsBase64.value
+      };
 
-    this.serviceMessagePort.invokeVoid('pushPing', payload);
+      this.serviceMessagePort.invokeVoid('pushPing', payload);
+    }
 
-    this.isAliveTO = setTimeout(this.isAliveNotify, PING_PUSH_INTERVAL);
+    if(middleware()) {
+      this.isAliveTO = setTimeout(this.isAliveNotify, PING_PUSH_INTERVAL);
+    }
   }
 
   public setSettings(newSettings: WebPushApiManager['settings']) {

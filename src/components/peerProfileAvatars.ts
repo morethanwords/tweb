@@ -39,6 +39,7 @@ import Modes from '@config/modes';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import setStyleProperty from '@helpers/dom/setStyleProperty';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
 const LOAD_NEAREST = 3;
 export const SHOW_NO_AVATAR = true;
@@ -77,8 +78,6 @@ export default class PeerProfileAvatars {
   private uploadInProgress: boolean;
   private uploadPreloader: ProgressivePreloader;
   private photosByElement = new WeakMap<HTMLElement, Photo.photo>();
-  // The public (fallback) photo, appended at the END of the carousel on the
-  // self profile. Resolved id + a once-guard so it's added on exactly one page.
   private fallbackPhotoId: Photo.photo['id'];
   private fallbackAppended: boolean;
   public onNeedWhiteChanged: (needWhite: boolean) => void;
@@ -106,7 +105,6 @@ export default class PeerProfileAvatars {
     this.tabs = document.createElement('div');
     this.tabs.classList.add(PeerProfileAvatars.BASE_CLASS + '-tabs');
 
-    // native buttons only with the keyboard layer: they take the focus on click
     this.arrowPrevious = Button('', {noRipple: true, ariaLabel: 'KeyboardShortcuts.Action.PreviousMedia', asDiv: !Modes.a11y});
     this.arrowPrevious.classList.add(PeerProfileAvatars.BASE_CLASS + '-arrow');
     this.arrowPrevious.append(Icon('avatarprevious', PeerProfileAvatars.BASE_CLASS + '-arrow-icon'));
@@ -122,13 +120,8 @@ export default class PeerProfileAvatars {
     this.loadCallbacks = new Map();
     this.listenerSetter = new ListenerSetter();
 
-    // An avatar video fires 'play' when it (re)starts — e.g. when the right
-    // sidebar is reopened (animationIntersector.toggleVideosUnder resumes it) or
-    // it's scrolled back into view. 'play' doesn't bubble, so capture it on the
-    // container to wake the progress loop, which self-suspends (see the tick)
-    // whenever the active video is paused so it isn't churning rAF for nothing.
-    // Scope to avatar videos — other <video>s appended into the container (pinned
-    // gifts, story previews) shouldn't wake the loop.
+    // an avatar video fires 'play' when it (re)starts (the right sidebar reopened, scrolled back into view), which doesn't bubble: captured on the container to wake the progress
+    // loop, which self-suspends while the active video is paused. Only avatar videos: other <video>s in the container (pinned gifts, story previews) must not wake it
     this.listenerSetter.add(this.container)('play', (e) => {
       if((e.target as HTMLElement)?.classList?.contains('avatar-video') && !this.videoProgressRAF) {
         this.startVideoProgressLoop();
@@ -150,16 +143,8 @@ export default class PeerProfileAvatars {
     const SWITCH_ZONE = 1 / 3;
     let cancel = false;
     let freeze = false;
-    // The info overlay (name + subtitle) is pointer-events: none, so an event
-    // can only reach one of its descendants when that descendant opted back in
-    // — i.e. it is an interactive control (emoji status, stars rating, the
-    // topic's forum button, "show when") and owns the click. The header must
-    // not also fold/unfold, nor run checkScrollTop below, which would yank a
-    // scrolled profile back to the top. Deriving that from the overlay beats
-    // listing the classes: the list and the CSS opt-ins drifted apart twice.
-    // The overlay ITSELF is never a target while it stays pointer-events: none
-    // — excluding it only keeps that from silently turning the whole strip
-    // click-through for the header should the rule ever be relaxed.
+    // the info overlay is pointer-events: none, so an event reaches one of its descendants only when that descendant opted back in (an interactive control that owns the click):
+    // the header must not also fold/unfold or run checkScrollTop. Deriving that beats listing classes: the list and the CSS opt-ins drifted apart twice
     attachClickEvent(this.container, async(_e) => {
       const {target} = _e;
       if(target !== this.info && this.info.contains(target as Node)) {
@@ -176,8 +161,6 @@ export default class PeerProfileAvatars {
         return;
       }
 
-      // While an avatar upload is running the header stays collapsed and locked;
-      // let clicks fall through to the cancel preloader instead of expanding.
       if(this.uploadInProgress) {
         return;
       }
@@ -203,11 +186,7 @@ export default class PeerProfileAvatars {
 
       const rect = this.container.getBoundingClientRect();
 
-      // const e = (_e as TouchEvent).touches ? (_e as TouchEvent).touches[0] : _e as MouseEvent;
       const e = _e;
-      // A native keyboard click has no pointer coordinates. The arrows still
-      // enter the same paging path as pointer clicks, including wraparound.
-      // * the photos page in reading order: the next one is at the inline end, on the left in RTL
       const rtl = isDocumentRTL();
       const arrow = (e.target as HTMLElement).closest('.' + PeerProfileAvatars.BASE_CLASS + '-arrow');
       const x = arrow ?
@@ -221,15 +200,13 @@ export default class PeerProfileAvatars {
         const targets: {element: HTMLElement, item: Photo.photo['id'] | Message.messageService}[] = [];
         this.listLoader.previous.concat(this.listLoader.current, this.listLoader.next).forEach((item, idx) => {
           targets.push({
-            element: /* null */this.avatars.children[idx] as HTMLElement,
+            element: this.avatars.children[idx] as HTMLElement,
             item
           });
         });
 
         const prevTargets = targets.slice(0, this.listLoader.previous.length);
-        // The viewer's own loader owns the public (fallback) photo — it keeps it
-        // last and never paginates from it. Don't pass it through here, or it
-        // would be re-anchored (duplicates) / no longer last in the viewer.
+        // the viewer's own loader owns the public (fallback) photo and keeps it last: passing it through here would re-anchor it (duplicates) or leave it not last
         const nextTargets = targets.slice(this.listLoader.previous.length + 1)
         .filter((target) => target.item !== this.fallbackPhotoId);
 
@@ -270,9 +247,8 @@ export default class PeerProfileAvatars {
       }, {once: true});
     };
 
-    // * `x` and `lastDiffX` run along the line: a positive `lastDiffX` goes on to the next photo, and
-    // * `reflect` turns them into the physical offset, which in RTL brings the strip in from the left
-    let width = 0, x = 0, lastDiffX = 0, /* lastIndex = 0, */ minX = 0, reflect = 1;
+    // `x` and `lastDiffX` run along the line: a positive `lastDiffX` goes on to the next photo, and `reflect` turns them into the physical offset
+    let width = 0, x = 0, lastDiffX = 0, minX = 0, reflect = 1;
     const swipeHandler = this.swipeHandler = new SwipeHandler({
       element: this.avatars,
       onSwipe: (xDiff, yDiff) => {
@@ -285,7 +261,6 @@ export default class PeerProfileAvatars {
         else if(lastX < minX) lastX = minX;
 
         this.avatars.style.transform = PeerProfileAvatars.TRANSLATE_TEMPLATE.replace('{x}', lastX * reflect + 'px');
-        // console.log(xDiff, yDiff);
         return false;
       },
       verifyTouchTarget: (e) => {
@@ -307,21 +282,17 @@ export default class PeerProfileAvatars {
         minX = -width * (this.tabs.childElementCount - 1);
         reflect = isDocumentRTL() ? -1 : 1;
 
-        /* lastIndex = whichChild(this.tabs.querySelector('.active'));
-        x = -width * lastIndex; */
         x = (rect.left - this.container.getBoundingClientRect().left) * reflect;
 
         this.avatars.style.transform = PeerProfileAvatars.TRANSLATE_TEMPLATE.replace('{x}', x * reflect + 'px');
 
         this.container.classList.add('is-swiping');
         this.avatars.classList.add('no-transition');
-        void this.avatars.offsetLeft; // reflow
+        void this.avatars.offsetLeft;
       },
       onReset: () => {
         const addIndex = Math.ceil(Math.abs(lastDiffX) / (width / PeerProfileAvatars.SCALE)) * (lastDiffX >= 0 ? 1 : -1);
         cancelNextClick();
-
-        // console.log(addIndex);
 
         this.avatars.classList.remove('no-transition');
         fastRaf(() => {
@@ -364,7 +335,6 @@ export default class PeerProfileAvatars {
         listenWheelOn: this.setCollapsedOn,
         scrollable: () => scrollable.container,
         disableHoverWhenFolded: false,
-        // Don't let wheel/swipe expand the header while an avatar upload runs.
         shouldIgnore: () => this.uploadInProgress
       });
 
@@ -380,25 +350,11 @@ export default class PeerProfileAvatars {
         this.setCollapsed(folded());
       });
     });
-
-    /* this.listenerSetter.add(rootScope)('avatar_update', (peerId) => {
-      if(this.peerId === peerId) {
-        const photo = appPeersManager.getPeerPhoto(peerId);
-        if(photo) {
-          const id = photo.photo_id;
-          const previous = this.listLoader.previous;
-          for(let i = 0; i < previous.length; ++i) {
-            if(previous[i] === id)
-          }
-          this.listLoader.previous.forEach((_id, idx, arr) => {});
-        }
-      }
-    }); */
   }
 
   public goWithoutTransition(distance: number) {
     this.avatars.classList.add('no-transition');
-    void this.avatars.offsetLeft; // reflow
+    void this.avatars.offsetLeft;
 
     this.listLoader.go(distance);
 
@@ -413,8 +369,6 @@ export default class PeerProfileAvatars {
     this.threadId = threadId;
     this.middlewareHelper.clean();
 
-    // A topic isn't backed by its own photo history — render the topic icon as a
-    // single, collapse-locked avatar, exactly like a chat with no avatar photo.
     const photo = threadId ? undefined : await managers.appPeersManager.getPeerPhoto(peerId);
     if(!photo && !SHOW_NO_AVATAR) {
       return;
@@ -424,10 +378,6 @@ export default class PeerProfileAvatars {
 
     await this.applyAppearance();
 
-    // Topics have no photo carousel and no stories: render the topic icon as a
-    // single avatar-120 item (exactly like before) and skip the fake avatar +
-    // list loader entirely. hasNoPhoto keeps the header collapsed and locked, so
-    // the swipe/click paths that need listLoader are never reached.
     if(threadId) {
       this.container.classList.add('is-topic');
       await this.processItem(undefined);
@@ -454,9 +404,6 @@ export default class PeerProfileAvatars {
     await this.fakeAvatar.readyThumbPromise;
     this.avatars.before(this.fakeAvatar.node);
 
-    // Resolve the public (fallback) photo to append at the END of the carousel.
-    // Only on the user's own profile (fallback_photo is a self concept), and
-    // only when they have avatars. getProfile is normally already cached here.
     this.fallbackPhotoId = undefined;
     this.fallbackAppended = false;
     if(peerId === rootScope.myId && peerId.isUser() && !this.hasNoPhoto) {
@@ -465,6 +412,8 @@ export default class PeerProfileAvatars {
       if(fallback?._ === 'photo') this.fallbackPhotoId = fallback.id;
     }
 
+    // where the next page starts: the oldest message the server gave, not the oldest shown (the current photo is taken out of the first page and would be given again)
+    let chatPhotosOffsetId: number;
     const listLoader: PeerProfileAvatars['listLoader'] = this.listLoader = new ListLoader({
       loadCount: 50,
       loadMore: (anchor, older, loadCount) => {
@@ -476,9 +425,7 @@ export default class PeerProfileAvatars {
             const items = value.photos.slice();
             let count = value.count;
             if(this.fallbackPhotoId) {
-              // The public photo is one extra item beyond the real ones.
               if(count !== undefined) count += 1;
-              // Append it once, on the last page (a short page = the end).
               if(!this.fallbackAppended && value.photos.length < loadCount) {
                 items.push(this.fallbackPhotoId);
                 this.fallbackAppended = true;
@@ -495,11 +442,12 @@ export default class PeerProfileAvatars {
 
           promises.push(managers.appMessagesManager.getHistory({
             peerId,
-            offsetId: Number.MAX_SAFE_INTEGER,
+            offsetId: chatPhotosOffsetId ?? (anchor as Message.messageService)?.mid ?? Number.MAX_SAFE_INTEGER,
             inputFilter: {
               _: 'inputMessagesFilterChatPhotos'
             },
-            limit: loadCount,
+            // the current photo is taken out of the first page below: one more, or that page falls short of loadCount and the loader takes it for the last
+            limit: listLoader.current ? loadCount : loadCount + 1,
             backLimit: 0
           }));
 
@@ -510,6 +458,9 @@ export default class PeerProfileAvatars {
             if(!messages) {
               messages = value.messages = history.map((mid) => apiManagerProxy.getMessageByPeer(peerId, mid));
             }
+
+            const oldestMid = history?.length ? history[history.length - 1] : messages[messages.length - 1]?.mid;
+            if(oldestMid !== undefined) chatPhotosOffsetId = oldestMid;
 
             filterChatPhotosMessages(value);
 
@@ -525,7 +476,6 @@ export default class PeerProfileAvatars {
               count = getChatPhotosCount(value.count, messages.length, !message && !!current);
             }
 
-            // console.log('avatars loaded:', value);
             return {
               count,
               items: messages
@@ -536,7 +486,6 @@ export default class PeerProfileAvatars {
       processItem: this.processItem,
       onJump: (item, older) => {
         const id = this.listLoader.index;
-        // const nextId = Math.max(0, id);
         const x = 100 * PeerProfileAvatars.SCALE * id;
         this.avatars.style.transform = PeerProfileAvatars.TRANSLATE_TEMPLATE.replace('{x}', `calc(-${x}% * var(--reflect))`);
 
@@ -550,9 +499,7 @@ export default class PeerProfileAvatars {
 
         this.loadNearestToTarget(this.avatars.children[id]);
 
-        // The active item changed — wake the (possibly self-suspended) progress
-        // loop so the newly-active video's tab fill updates even if it was
-        // already playing and so didn't fire a fresh 'play' event.
+        // A video already playing when its photo becomes active emits no new play event to wake the progress loop.
         if(!this.videoProgressRAF) this.startVideoProgressLoop();
       }
     });
@@ -563,22 +510,14 @@ export default class PeerProfileAvatars {
 
     await this.processItem(listLoader.current);
 
-    // listLoader.loaded
     listLoader.load(true);
 
-    // Only run the per-frame tab-progress loop when the current photo is an
-    // animated (video) avatar. For static photos it has nothing to do, and a
-    // forever-running rAF needlessly churns the rendering pipeline every frame
-    // (which can visibly interfere with the avatar's load fade-in).
     if((photo as ChatPhoto.chatPhoto)?.pFlags?.has_video) {
       this.startVideoProgressLoop();
     }
     this.watchAvatarUpload();
   }
 
-  // Watches the per-peer avatar-upload store; while an upload for THIS peer is in
-  // flight, collapse the header, lock expansion and show a cancellable progress
-  // ring centered on the avatar.
   private watchAvatarUpload() {
     const middleware = this.middlewareHelper.get();
     createRoot((dispose) => {
@@ -600,7 +539,6 @@ export default class PeerProfileAvatars {
     this.uploadInProgress = true;
     this.container.classList.add('is-avatar-uploading');
 
-    // Force the header collapsed (shouldIgnore + the click guard keep it there).
     this.fold?.();
 
     if(!this.uploadPreloader) {
@@ -622,15 +560,9 @@ export default class PeerProfileAvatars {
     this.uploadPreloader?.detach();
   }
 
-  // Drives the active .profile-avatars-tab fill from the playing video avatar's
-  // currentTime, reusing the stories progress-bar mechanism (--progress + a
-  // bright :before fill) while keeping the profile tab styling.
   private startVideoProgressLoop() {
     cancelAnimationFrame(this.videoProgressRAF);
-    // Tie the loop to this setPeer's middleware: it becomes invalid on the next
-    // setPeer (middlewareHelper.clean) or on cleanup(), so a previous profile's
-    // loop can't leak and churn the DOM while the next profile loads. Robust to
-    // transient DOM detachment (unlike an isConnected check).
+    // tied to this setPeer's middleware: invalid on the next setPeer or on cleanup(), so a previous profile's loop cannot leak (an isConnected check is not robust to transient DOM detachment)
     const middleware = this.middlewareHelper.get();
     const tick = () => {
       if(!middleware()) {
@@ -650,8 +582,6 @@ export default class PeerProfileAvatars {
     this.videoProgressRAF = requestAnimationFrame(tick);
   }
 
-  // Returns whether the active avatar video is currently playing (so the rAF
-  // progress loop knows whether it's still worth running).
   private updateActiveTabProgress() {
     const activeIndex = this.listLoader?.index ?? 0;
     const tabs = this.tabs.children;
@@ -661,17 +591,12 @@ export default class PeerProfileAvatars {
       const tab = tabs[i] as HTMLElement;
       const avatar = avatars[i] as HTMLElement;
       let video = avatar?.querySelector('video.avatar-video') as HTMLVideoElement;
-      // The first carousel item mirrors the current profile photo, which the
-      // (reliably loaded) fake/main avatar already plays — fall back to it.
       if(!video && i === 0) {
         video = this.fakeAvatar?.node.querySelector('video.avatar-video') as HTMLVideoElement;
       }
       const isPlaying = tab.classList.contains('is-playing');
       if(i === activeIndex && video && video.duration && !video.paused) {
         activePlaying = true;
-        // Only touch the DOM when something actually changed — re-asserting the
-        // class / style every animation frame churns the header (style recalc +
-        // paint) for nothing and can flicker the loading avatar underneath.
         if(!isPlaying) tab.classList.add('is-playing');
         const value = Math.min(100, (video.currentTime / video.duration) * 100).toFixed(1) + '%';
         setStyleProperty(tab.style, '--progress', value);
@@ -724,11 +649,19 @@ export default class PeerProfileAvatars {
         ctx.fill();
       };
 
-      if(hasBgColor) {
-        drawHalo();
-      } else {
+      if(!hasBgColor) {
         canvas.style.mixBlendMode = 'unset';
       }
+
+      let pattern: HTMLCanvasElement;
+      const draw = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if(hasBgColor) drawHalo();
+        if(pattern) ctx.drawImage(pattern, 0, 0);
+      };
+
+      draw();
+      let stopRestoring = onCanvasRestored([canvas], draw);
 
       const deferred = deferredPromise<void>();
       const MIN_SIZE = 18;
@@ -772,9 +705,12 @@ export default class PeerProfileAvatars {
           }
         }
       }).then((_canvas) => {
-        if(!middleware()) return;
+        if(!middleware() || !_canvas) return;
 
-        ctx.drawImage(_canvas, 0, 0);
+        pattern = _canvas;
+        stopRestoring();
+        stopRestoring = onCanvasRestored([canvas, pattern], draw);
+        draw();
       });
 
       this.container.prepend(this.emojiPatternCanvas);
@@ -789,7 +725,6 @@ export default class PeerProfileAvatars {
         if(colors.length === 1) {
           backgroundStr = colors[0];
         } else if(radial) {
-          // * from the middle of the circle out to the farthest edges, as the other apps draw it
           backgroundStr = `radial-gradient(farthest-side at 50% var(--profile-avatar-center-y), ${colors.join(', ')})`;
         } else {
           backgroundStr = `linear-gradient(180deg, ${colors.join(', ')})`;
@@ -803,7 +738,6 @@ export default class PeerProfileAvatars {
     const deferred = deferredPromise<void>();
     createEffect(() => {
       const {bgColors, backgroundEmojiId, radial} = peerProfileAppearance()
-      // const docId = '5301072507598550489';
 
       setBackgroundColors(bgColors, radial);
       this.setCollapsed(this.isCollapsed());
@@ -864,15 +798,10 @@ export default class PeerProfileAvatars {
     const loadCallback = async() => {
       const avatarElem = avatarNew({
         middleware,
-        // A topic has no photo to scale up — render its icon at a fixed avatar-120
-        // (centered via the .is-topic styles), exactly like the old simple avatar.
         size: isTopic ? 120 : 'full',
         isDialog: false,
         isBig: true,
-        // Show the cached small thumb first, then the big — but DON'T fade the
-        // big in. On first open photo_big isn't cached anywhere, so its fade-in
-        // animation makes the avatar's colour gradient show through (the
-        // "blink"). No fade => the big just swaps over the small instantly.
+        // the cached small thumb first, then the big without a fade-in: photo_big is cached nowhere on first open, so a fade-in shows the avatar's colour gradient through (the "blink")
         noFadeIn: true,
         ...(isTopic && {
           wrapOptions: {
@@ -880,20 +809,14 @@ export default class PeerProfileAvatars {
             middleware
           }
         })
-        // size: isFirst ? 120 : 'full',
-        // withStories: isFirst
       });
 
       if(isFirst) {
         avatarElem.node.classList.add('profile-avatars-avatar-first');
       }
 
-      // The first carousel item IS the peer's current avatar, which the chat
-      // list already cached (inputPeerPhotoFileLocation). Render it via the
-      // cached-avatar path so it shows INSTANTLY on open/navigation instead of
-      // flashing the solid colour placeholder while the full photo
-      // (inputPhotoFileLocation, uncached) downloads. Older photos still go
-      // through wrapPhoto.
+      // the first carousel item IS the peer's current avatar, already cached by the chat list (inputPeerPhotoFileLocation): rendered via the cached-avatar path so it shows at once
+      // instead of flashing the colour placeholder while the full photo downloads
       if(photo && !isFirst) {
         const boxSize = 420;
         const photoSize = choosePhotoSize(photo, boxSize, boxSize, false);
@@ -968,7 +891,6 @@ export default class PeerProfileAvatars {
   }
 
   private setCollapsed(collapsed: boolean) {
-    // * go to the first avatar
     if(!this.isCollapsed() && collapsed && this.listLoader?.index) {
       this.goWithoutTransition(-this.listLoader.index);
     }

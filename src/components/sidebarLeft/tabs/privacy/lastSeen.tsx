@@ -47,13 +47,7 @@ const PrivacyLastSeen: Component = () => {
         return;
       }
 
-      const promise = tab.managers.appPrivacyManager.setGlobalPrivacySettings({
-        _: 'globalPrivacySettings',
-        pFlags: {
-          ...globalPrivacy.pFlags,
-          hide_read_marks: hide || undefined
-        }
-      });
+      const promise = tab.managers.appPrivacyManager.setGlobalPrivacyFlags({hide_read_marks: hide || undefined});
       tab.eventListener.dispatchEvent('privacy', promise);
       return promise;
     });

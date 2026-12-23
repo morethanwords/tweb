@@ -1,5 +1,6 @@
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
+import withAppInFrame from '@/tests/helpers/appWindowFrame';
 import {MessageEntity} from '@layer';
 
 // wrapRichText reaches the worker proxy through langPack; none of that is needed to build a link
@@ -17,9 +18,6 @@ vi.hoisted(() => {
     configurable: true,
     value: IntersectionObserverMock
   });
-
-  // jsdom has no canvas backend; the environment probes wrapRichText pulls in need a string back
-  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,';
 
   Object.defineProperty(globalThis, 'Worker', {configurable: true, writable: true, value: class Worker {}});
   Object.defineProperty(globalThis, 'CSS', {configurable: true, value: {supports: () => true}});
@@ -40,6 +38,18 @@ function wrapTextUrlEntity(text: string, url: string) {
   return fragment.querySelector('a.anchor-url');
 }
 
+function stubElectronBridge() {
+  const openExternal = vi.fn();
+  vi.stubGlobal('electronHelpers', {openExternal});
+  return openExternal;
+}
+
+function click(element: Element) {
+  const event = new MouseEvent('click', {bubbles: true, cancelable: true});
+  element.dispatchEvent(event);
+  return event;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   document.body.textContent = '';
@@ -47,7 +57,7 @@ afterEach(() => {
 
 describe('wrapRichText external links', () => {
   test('a message cannot forge the Electron bridge by clobbering the global', () => {
-    // Stage 1 of the report: LaTeX `\label{electronHelpers}` renders as an element carrying that
+    // LaTeX `\label{electronHelpers}` renders as an element carrying that
     // id, and a browser exposes every id on `window` — so a bare `typeof electronHelpers` sees an
     // element. jsdom does not implement those named properties, so bind the element by hand.
     vi.stubGlobal('electronHelpers', document.createElement('mtr'));
@@ -59,20 +69,36 @@ describe('wrapRichText external links', () => {
   });
 
   test('the real Electron bridge gets the URL as data, never as markup', () => {
-    const openExternal = vi.fn();
-    vi.stubGlobal('electronHelpers', {openExternal});
+    const openExternal = stubElectronBridge();
 
     const anchor = wrapUrlEntity(BREAKOUT_URL);
     expect(anchor.getAttribute('href')).toEqual(BREAKOUT_URL);
     expect(anchor.getAttribute('href').startsWith('javascript:')).toBe(false);
-    // opening happens through the bridge, so the link must not navigate the app window itself
     expect(anchor.getAttribute('target')).toBeNull();
 
     document.body.append(anchor);
-    const event = new MouseEvent('click', {bubbles: true, cancelable: true});
-    anchor.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
+    expect(click(anchor).defaultPrevented).toBe(true);
     expect(openExternal).toHaveBeenCalledWith(BREAKOUT_URL);
+  });
+
+  test('the real Electron bridge opens a link clicked in the window the client moved into, in the tab meanwhile, and back in the tab', () => {
+    const openExternal = stubElectronBridge();
+    const url = 'https://example.invalid/pip';
+    const anchor = wrapUrlEntity(url);
+
+    withAppInFrame((win) => {
+      win.document.body.append(anchor);
+      expect(click(anchor).defaultPrevented).toBe(true);
+      expect(openExternal).toHaveBeenCalledTimes(1);
+      expect(openExternal).toHaveBeenLastCalledWith(url);
+
+      document.body.append(anchor);
+      expect(click(anchor).defaultPrevented).toBe(true);
+      expect(openExternal).toHaveBeenCalledTimes(2);
+    });
+
+    expect(click(anchor).defaultPrevented).toBe(true);
+    expect(openExternal).toHaveBeenCalledTimes(3);
   });
 
   test('links open in a new tab when there is no bridge', () => {
@@ -113,8 +139,6 @@ describe('wrapRichText external links', () => {
   test('a link the URL parser rejects still renders as an external link', () => {
     vi.stubGlobal('im', vi.fn());
 
-    // a port out of range parses nowhere. `wrapRichText` does not catch around `wrapUrl`, so this
-    // used to throw straight out of the render and blank every message quoting such a link
     const url = 'https://t.me:99999/durov';
     let anchor: Element;
     expect(() => anchor = wrapUrlEntity(url)).not.toThrow();

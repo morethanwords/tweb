@@ -4,11 +4,6 @@ import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {Message, Peer} from '@layer';
 
-// An own poll's "unread votes" mark comes with updateMessagePoll, which may name its message (peer + msg_id). The
-// message is found by its client id: a channel's message id is made of the channel's, any other's is the server's
-// own. A basic group's poll was looked up as a channel's — never found — so its chat's unread-votes badge neither
-// came nor went.
-
 const basicChatId = 20 as ChatId;
 const channelId = 60 as ChatId;
 

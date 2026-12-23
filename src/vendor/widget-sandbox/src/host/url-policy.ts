@@ -225,7 +225,64 @@ export function dataImageSize(url: string): [number, number] | null {
 }
 
 /** The last data: image checked, and the answer: elements in a row often show one image (a list's icon). */
-let lastImage: { url: string; checked: string | null } | null = null;
+let lastImage: { url: string; checked: string | null; pixels: number } | null = null;
+
+/** tweb: data: images `checkUrl` let through: each URL with the pixels a decoder holds for it and the inline property that shows it ('' for none). */
+export type ImageNotes = readonly (readonly [url: string, pixels: number, property: string])[];
+
+/** tweb: from `collectImages` to `takeImages`, the images `checkUrl` let through (the list made at the first). */
+let collecting = false;
+let collected: [url: string, pixels: number, property: string][] | null = null;
+/** tweb: the declaration being checked (`noteImagesFor`), what the images it shows belong to. */
+let property = '';
+const NO_IMAGES: ImageNotes = [];
+
+/**
+ * tweb: from now on `checkUrl` notes every data: image it lets through, till `takeImages` gives them: around an
+ * attribute's, a style's or a sheet's sanitizing, what the validator counts against the widget's images together
+ * (validator.ts `holdImages`). Two calls and no closure: a check runs for every attribute (a closure around it cost the
+ * validator ~1.5 µs an attribute). A check that throws leaves the notes on till the next call, which starts afresh.
+ */
+export function collectImages(): void {
+  collecting = true;
+  collected = null;
+  property = '';
+}
+
+/** tweb: the images noted since `collectImages` (none: a shared empty list), and no more notes. */
+export function takeImages(): ImageNotes {
+  const images = collected ?? NO_IMAGES;
+  collecting = false;
+  collected = null;
+  return images;
+}
+
+/** tweb: the images noted from now on are shown by the declaration of `name` (css-sanitizer.ts, a declaration's check). */
+export function noteImagesFor(name: string): void {
+  property = name;
+}
+
+/**
+ * tweb: `check` with notes of its own, given with what it returned, whatever collection its caller runs (that one gets
+ * the notes through `noteImages`): what a cache of sanitized text keeps to replay on a hit, which calls `checkUrl` for
+ * nothing. A closure, for a cache's misses only.
+ */
+export function imagesOf<T>(check: () => T): [T, ImageNotes] {
+  const outer = [collecting, collected, property] as const;
+  collecting = true;
+  collected = null;
+  try {
+    const result = check();
+    return [result, collected ?? NO_IMAGES];
+  } finally {
+    [collecting, collected, property] = outer;
+  }
+}
+
+/** tweb: notes `images` as `checkUrl` would have, inside a collection (`imagesOf` gave them). */
+export function noteImages(images: ImageNotes): void {
+  if (collecting && images.length) (collected ??= []).push(...images);
+}
 
 /**
  * Returns the URL to use (normalized) if it is allowed for `kind`, else null.
@@ -244,11 +301,14 @@ export function checkUrl(raw: string, kind: UrlKind): string | null {
     if (kind !== 'image' || !IMAGE_MIME.has(mime)) return null;
     // An image of the profile's formats of a size its bitmap can be held in; bytes of none of them are broken, as
     // the browser would find them — unless a decoder outside the profile takes them, which they never reach
-    if (lastImage?.url === url) return lastImage.checked;
-    const size = dataImageSize(url);
-    const checked = !size ? BROKEN_IMAGE : size[0] * size[1] <= MAX_IMAGE_PIXELS ? url : null;
-    lastImage = { url, checked };
-    return checked;
+    let image = lastImage;
+    if (image?.url !== url) {
+      const size = dataImageSize(url);
+      const pixels = size ? size[0] * size[1] : 0;
+      image = lastImage = { url, checked: !size ? BROKEN_IMAGE : pixels <= MAX_IMAGE_PIXELS ? url : null, pixels };
+    }
+    if (collecting && image.checked === url && image.pixels) (collected ??= []).push([url, image.pixels, property]);
+    return image.checked;
   }
   if (/^blob:/i.test(url)) return hostBlobUrls.has(url) ? url : null;
   return null;

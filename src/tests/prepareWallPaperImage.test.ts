@@ -16,7 +16,6 @@ describe('getWallPaperImageGeometry', () => {
   });
 
   test('a large photo is fitted into 2960 on its longest side', () => {
-    // * the picture the server refused with WALLPAPER_DIMENSIONS_INVALID
     const {crop, size} = getWallPaperImageGeometry(6199, 3871);
     expect(crop).toBeUndefined();
     expect([size.width, size.height]).toEqual([2960, 1848]);

@@ -7,19 +7,10 @@ import {getStoredWidgetHeights, MAX_REMEMBERED_HEIGHTS, onWidgetHeightRemembered
 // its listeners forget what goes with the messages, the heights read here included, before any widget has run
 import '@lib/widgetSandbox/storage';
 
-/**
- * The remembered widget heights (sizing.ts) on disk, per account (appWidgetsManager): read as the account's first chat
- * is made — before a chat opens and counts its first screen by them — and written a moment after they change. A
- * message's height goes with it, as its widget's storage does (storage.ts; the account's worker drops it from the disk
- * too, for a tab that shows another account).
- */
-
 const SAVE_DELAY = 2000;
 
-/** Each account's write of its heights, a moment after the first change. */
 const saves = new Map<number, () => void>();
 
-/** Reads the heights of the account `chatManagers` are of, once, and keeps them on its disk from then on. */
 export function keepWidgetHeights(chatManagers: AppManagers) {
   const {accountNumber} = getManagersSession(chatManagers);
   if(saves.has(accountNumber)) return;
@@ -34,7 +25,6 @@ export function keepWidgetHeights(chatManagers: AppManagers) {
   });
 }
 
-// a height remembered or forgotten
 hotEffect(import.meta.hot, () => onWidgetHeightRemembered((key) => {
   if(key) saves.get(parseInt(key))?.();
 }));

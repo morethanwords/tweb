@@ -6,11 +6,7 @@
 
 import '@helpers/peerIdPolyfill';
 
-// appImManager's onHashChangeUnsafe treats a bare `#xxx` fragment as a route:
-// its `default` branch sets `params.p` and falls through to `#/im`, where a
-// non-'@' value is parsed with toPeerId(). Importing the manager here would drag
-// in the whole app, so this pins the predicate the guard is built on: only a
-// username or a numeric peer id may reach that branch.
+// This mirrors the hash router's guard without importing appImManager and pulling in the whole app.
 function isRoutableFragment(hash: string) {
   const p = hash.split('?')[0].slice(1);
   return p[0] === '@' || p.isPeerId();
@@ -31,7 +27,6 @@ describe('hash route guard', () => {
   });
 
   it('would otherwise resolve those anchors to NaN', () => {
-    // the exact reason the guard exists
     expect('column-center'.toPeerId()).toBeNaN();
   });
 });

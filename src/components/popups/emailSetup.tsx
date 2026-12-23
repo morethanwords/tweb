@@ -7,7 +7,7 @@ import styles from '@components/popups/emailSetup.module.scss';
 import {EnterCodeStep, EnterEmailStep} from '@components/emailVerification';
 import {AccountSentEmailCode, EmailVerifyPurpose} from '@layer';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
-import {doubleRaf} from '@helpers/schedulers';
+import {doubleAppWindowFrame} from '@helpers/appWindow';
 
 let isCurrentlyShowing = false;
 export function showEmailSetupPopup(options: {
@@ -25,8 +25,7 @@ export function showEmailSetupPopup(options: {
   const [page, setPage] = createSignal(0);
   const [code, setCode] = createSignal<AccountSentEmailCode.accountSentEmailCode | undefined>(undefined);
   const [codePageTransitionEnded, setCodePageTransitionEnded] = createSignal(false);
-  // * the server may withdraw the requirement while the popup is open — then it goes away without
-  // * counting as a dismissal, even when it cannot be skipped
+  // The server can withdraw the requirement while the popup is open. That closes even a mandatory setup without reporting a user dismissal.
   let closedFromOutside = false;
 
   createPopup(() => {
@@ -41,7 +40,7 @@ export function showEmailSetupPopup(options: {
     });
 
     const controller = usePopupController();
-    doubleRaf().then(() => {
+    doubleAppWindowFrame().then(() => {
       if(closedFromOutside) {
         controller.dispose();
         return;

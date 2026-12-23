@@ -85,7 +85,7 @@ write a prompt file and let Codex answer it, read-only:
 ```bash
 export PATH="$HOME/.local/bin:$PATH"   # codex is often installed there, outside a non-login shell's PATH
 cd .claude/worktrees/<name>             # the task's tree: what Codex finds there is what the agents will find
-codex exec -m <model> -c 'model_reasoning_effort="xhigh"' \
+codex exec -m <model> -c 'model_reasoning_effort="xhigh"' -c project_doc_max_bytes=262144 \
   -c 'default_permissions="ro"' -c "permissions.ro.filesystem={\":root\"=\"read\", \"$SCRATCH\"=\"write\"}" \
   --ephemeral --json -o "$SCRATCH/report.md" - < "$SCRATCH/prompt.md" > "$SCRATCH/run.jsonl" 2> "$SCRATCH/run.stderr"
 ```

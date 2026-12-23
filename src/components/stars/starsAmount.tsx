@@ -2,10 +2,11 @@ import {JSX} from 'solid-js';
 import classNames from '@helpers/string/classNames';
 import currencyStarIcon from '@components/currencyStarIcon';
 import useStars from '@stores/stars';
-import {i18n} from '@lib/langPack';
+import I18n, {i18n} from '@lib/langPack';
 import {formatNanoton} from '@helpers/nanoton';
 import {IconTsx} from '@components/iconTsx';
 import CurrencyAmount, {CurrencyBalance} from '@components/currencyAmount';
+import {formatGramsWithUnit} from '@components/wallet/transferText';
 
 export function StarsStrokeStar(props: {stroke?: boolean, style?: JSX.HTMLAttributes<HTMLDivElement>['style']}) {
   return (
@@ -81,9 +82,13 @@ export function StarsStar() {
 
 export function StarsBalance(props: {ton?: boolean} = {}) {
   const stars = useStars(props.ton);
+  const text = () => props.ton ? formatNanoton(stars() ?? 0, 9) : '' + (stars() ?? 0);
   return (
-    <CurrencyBalance icon={props.ton ? <IconTsx icon="gram_filled" /> : <StarsStar />}>
-      {props.ton ? formatNanoton(stars() ?? 0, 9) : '' + (stars() ?? 0)}
+    <CurrencyBalance
+      icon={props.ton ? <IconTsx icon="gram_filled" /> : <StarsStar />}
+      label={props.ton ? formatGramsWithUnit(stars() ?? 0, text()) : I18n.format('StarsCount', true, [+(stars() ?? 0)])}
+    >
+      {text()}
     </CurrencyBalance>
   );
 }

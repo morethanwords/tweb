@@ -1,14 +1,7 @@
-/*
- * The remote peer supplies ufrag / pwd / fingerprint in its InitialSetup, and
- * those strings are interpolated verbatim into the SDP handed to the browser
- * (sdpBuilder addTransport). SDP is line-oriented, so a CR or LF ends the
- * attribute early and the remainder is parsed as further SDP — the peer would
- * be writing our session description rather than just their half of it.
- */
-
 import {describe, expect, it} from 'vitest';
 import {isSdpSafeSetup, isSdpSafeString} from '@lib/calls/helpers/sdpSafety';
-import {P2PSdpOptions, SDPBuilder} from '@lib/calls/sdpBuilder';
+import {SDPBuilder} from '@lib/calls/sdpBuilder';
+import {setupOnlyP2pSdpOptions} from '@/tests/helpers/p2pSdp';
 
 const setup = (over: any = {}) => ({
   '@type': 'InitialSetup' as const,
@@ -47,7 +40,6 @@ describe('isSdpSafeSetup', () => {
   });
 
   it('rejects an injected ufrag', () => {
-    // The classic payload: close the line, then add attributes of your choosing.
     expect(isSdpSafeSetup(setup({ufrag: 'x\r\na=candidate:evil'}) as any)).toBe(false);
   });
 
@@ -102,20 +94,8 @@ describe('isSdpSafeSetup', () => {
 });
 
 describe('SDPBuilder InitialSetup boundary', () => {
-  const options = (initialSetup: unknown): P2PSdpOptions => ({
-    setup: initialSetup as P2PSdpOptions['setup'],
-    mids: {audio: '0', video: '1', presentation: '2', data: '3'},
-    isAnswer: false,
-    entries: [],
-    audioPayloadTypes: [],
-    audioExtensions: [],
-    videoPayloadTypes: [],
-    videoExtensions: [],
-    shouldKeepRemoteReceiveSection: () => false
-  });
-
   it('refuses an unsafe setup even when a caller bypasses CallInstance', () => {
     const malicious = setup({ufrag: ['x\r\na=candidate:evil']});
-    expect(() => SDPBuilder.fromP2p(options(malicious))).toThrow(/Invalid P2P transport setup/);
+    expect(() => SDPBuilder.fromP2p(setupOnlyP2pSdpOptions(malicious))).toThrow(/Invalid P2P transport setup/);
   });
 });

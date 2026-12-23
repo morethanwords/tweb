@@ -191,8 +191,7 @@ export default function StickersTab() {
     let thumbsListScrollable: HTMLDivElement;
 
     onMount(() => {
-      // * the tabs of this editor, from the tab content it is in: the strip is in no document yet (a template's clone
-      // * belongs to the template's own), so its ownerDocument found nothing and the strip never showed
+      // the strip is in no document yet (a template's clone belongs to the template's own), so its ownerDocument finds nothing
       container().closest('.media-editor__toolbar')?.querySelector('.media-editor__tabs')?.append(thumbsListScrollable);
       new ScrollableX(thumbsListScrollable);
     });
@@ -200,7 +199,6 @@ export default function StickersTab() {
       thumbsListScrollable.remove();
     });
 
-    // * the strip is outside the panel, which its tab's leaving does not hide: it goes with the tab at once
     const visible = () => editorState.currentTab === 'stickers' && stickerSets() && !filteredStickers();
     <div
       class="media-editor__stickers-thumb-list-scrollable"
@@ -277,7 +275,6 @@ export default function StickersTab() {
       return;
     }
 
-    // * an answer for a query or a group already left behind must not land
     let active = true;
     onCleanup(() => active = false);
 
@@ -292,7 +289,6 @@ export default function StickersTab() {
       return;
     }
 
-    // * the user's own stickers first, then the server's, page by page as the grid is scrolled on
     const stickersSearch = createStickersSearch(managers, query);
     onCleanup(stickersSearch.destroy);
     stickersSearch.local().then(stickersSearch.first).then((stickers) => {

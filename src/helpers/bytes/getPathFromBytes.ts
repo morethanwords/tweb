@@ -1,6 +1,5 @@
-/**
-  * https://core.telegram.org/api/files#vector-thumbnails
-  */
+import {SVG_NS} from '@helpers/dom/namespaces';
+
 export default function getPathFromBytes(bytes: Uint8Array) {
   const lookup = 'AACAAAAHAAALMAAAQASTAVAAAZaacaaaahaaalmaaaqastava.az0123456789-,';
 
@@ -26,11 +25,10 @@ export default function getPathFromBytes(bytes: Uint8Array) {
 
 export function createSvgFromBytes(bytes: Uint8Array, width = 512, height = 512) {
   const d = getPathFromBytes(bytes);
-  const ns = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(ns, 'svg');
+  const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttributeNS(null, 'viewBox', `0 0 ${width} ${height}`);
 
-  const path = document.createElementNS(ns, 'path');
+  const path = document.createElementNS(SVG_NS, 'path');
   path.setAttributeNS(null, 'd', d);
   svg.append(path);
 

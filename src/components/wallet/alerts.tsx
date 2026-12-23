@@ -13,18 +13,12 @@ import classNames from '@helpers/string/classNames';
 import WalletAddressGroups from '@components/wallet/addressGroups';
 import styles from '@components/wallet/alerts.module.scss';
 
-/**
- * What the keys and backup screens tell: iOS's alerts (a title, a text, OK or a choice) on the app's confirmation
- * popup, its titled toasts on the app's toast, and the wallet address the way iOS spells one out.
- */
-
 export type WalletMessage = {
   title: LangPackKey,
   text: LangPackKey,
   textArgs?: FormatterArguments
 };
 
-/** a bold title over its text: iOS's "actionSucceeded" toast */
 export function toastWallet(title: LangPackKey, text: LangPackKey, textArgs?: FormatterArguments) {
   const content = document.createDocumentFragment();
   const strong = document.createElement('strong');
@@ -33,18 +27,12 @@ export function toastWallet(title: LangPackKey, text: LangPackKey, textArgs?: Fo
   toast(content);
 }
 
-/** the same, once the window went back to another screen: the screens slide first (iOS waits 0.4 s) */
 export function toastWalletAfterBack(title: LangPackKey, text: LangPackKey) {
   setTimeout(() => toastWallet(title, text), 400);
 }
 
-/**
- * A title and a text with OK, or with `actions` and Cancel. Each action runs its own callback; the alert closes
- * after it. Settles when the alert is closed, whichever way.
- */
 export function showWalletAlert(message: WalletMessage, options: {
   actions?: PopupPeerButton[],
-  /** under the text: the address a wrong phrase belongs to, say */
   content?: JSX.Element
 } = {}): Promise<void> {
   const actions = options.actions || [];
@@ -60,7 +48,6 @@ export function showWalletAlert(message: WalletMessage, options: {
 
 const TOO_FRESH_REGEXP = /^(PASSWORD|SESSION)_TOO_FRESH_(\d+)$/;
 
-/** what an unanswered request, or the provider, failed on: worth another try as it is */
 export function isWalletNetworkError(error: any) {
   const type = String(error?.type || '');
   const code: number = error?.code;
@@ -71,10 +58,6 @@ export function isWalletNetworkError(error: any) {
     (typeof(code) === 'number' && (code >= 500 || code < 0));
 }
 
-/**
- * The alert iOS shows for what the server and the 2FA check refuse (walletAuthorizationErrorMessage); nothing for
- * any other failure, which the caller words itself
- */
 export async function walletAuthorizationMessage(error: any): Promise<WalletMessage | undefined> {
   const type = String(error?.type || '');
   const fresh = type.match(TOO_FRESH_REGEXP);
@@ -103,12 +86,10 @@ export async function walletAuthorizationMessage(error: any): Promise<WalletMess
   }
 }
 
-/** the alert for a failure with no words of its own: `title`, and the network as the likely cause */
 export async function showWalletError(error: any, title: LangPackKey, text: LangPackKey = 'Wallet.NetworkError') {
   return showWalletAlert(await walletAuthorizationMessage(error) ?? {title, text});
 }
 
-/** an address on a plate under an alert's text */
 export function WalletAddressPlate(props: {address: string}) {
   return (
     <div class={classNames(styles.plate, styles.plateCenter)}>

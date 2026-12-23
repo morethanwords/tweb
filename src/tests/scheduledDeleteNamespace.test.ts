@@ -4,11 +4,6 @@ import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
 import {Message} from '@layer';
 
-// Scheduled messages are numbered apart from the chat's history, and in a channel their ids fall on the
-// mids of its own messages. A scheduled message deleted, or sent when its time comes, takes nothing of the
-// history message with the same id along: that one is not marked deleted (replies to it would read
-// "Deleted message", and it would never be asked for again), and no thread loses a reply for it.
-
 const channelId = 77 as ChatId;
 const peerId = channelId.toPeerId(true);
 const mid = MESSAGE_ID_OFFSET + 5;

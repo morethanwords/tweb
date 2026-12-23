@@ -11,7 +11,6 @@ export default function getMessageForReplyContent(
   let entities = (message as Message.message).totalEntities ??
     (message as DraftMessage.draftMessage).entities;
 
-  // a rich message's preview is already one line of its own length (getRichMessagePreview)
   const richMessage = (message as Message.message | DraftMessage.draftMessage).rich_message;
   const isRichPreview = explicitText === undefined && !!richMessage;
   if(isRichPreview) {

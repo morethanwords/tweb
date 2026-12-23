@@ -30,9 +30,8 @@ export default class AutocompleteHelper extends EventListenerBase<{
 
   protected navigationItem: NavigationItem;
 
-  // * helpers in this set are allowed to remain visible alongside this one
   public siblings: Set<AutocompleteHelper> = new Set();
-  // * per-helper middleware so concurrent sibling helpers don't cancel each other
+  // Each helper owns its request middleware so sibling helpers can load at the same time.
   private middlewareHelper: MiddlewareHelper = getMiddleware();
 
   constructor(options: {
@@ -127,10 +126,7 @@ export default class AutocompleteHelper extends EventListenerBase<{
       hide = this.container.classList.contains('is-visible') && !this.container.classList.contains('backwards');
     }
 
-    // * Cancel any in-flight suggestion load whenever we're hiding — including the
-    // * early-return paths below (not yet initialized, or already hidden). Otherwise a
-    // * slow request resolves later and shows the panel for input that was already
-    // * cleared, since both of those paths used to skip middlewareHelper.clean().
+    // * Cancel any in-flight suggestion load whenever hiding, early-return paths included: else a slow request shows the panel for input that was already cleared
     if(hide) {
       this.middlewareHelper.clean();
     }
@@ -141,7 +137,7 @@ export default class AutocompleteHelper extends EventListenerBase<{
 
     if(this.hidden === hide) {
       if(!hide) {
-        this.dispatchEvent('visible'); // reset target and listener
+        this.dispatchEvent('visible');
       }
 
       return;
@@ -167,7 +163,7 @@ export default class AutocompleteHelper extends EventListenerBase<{
         this.controller.hideOtherHelpers();
       }
 
-      this.detach?.(); // force detach here
+      this.detach?.();
     }
 
     const useRafs = this.controller || hide ? 0 : 2;

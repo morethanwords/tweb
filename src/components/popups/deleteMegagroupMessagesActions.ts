@@ -22,7 +22,6 @@ import {
   getNoModerateOptions
 } from '@components/popups/deleteMegagroupMessagesShared';
 
-/** What the confirm step and the moderation-options lookup read — a popup, or a test's stand-in. */
 export type DeleteMegagroupContext = {
   fields: DeleteCheckboxFieldsField[],
   messages: ModerateMessage[],
@@ -81,7 +80,8 @@ export async function confirmDeleteMegagroupMessages(ctx: DeleteMegagroupContext
           participantPeerId: fromId
         }));
       } else {
-        promises.push(managers.appMessagesManager.reportSpamMessages(peerId, fromId, mids));
+        const fromMids = ctx.messages.length ? ctx.messages.filter((message) => message.fromId === fromId).map(({mid}) => mid) : mids;
+        promises.push(managers.appMessagesManager.reportSpamMessages(peerId, fromId, fromMids));
       }
     }
 
@@ -174,7 +174,6 @@ export async function getModerateOptionsFor(ctx: Pick<DeleteMegagroupContext, 'r
   };
 }
 
-/** Ban a participant from the community behind a chat, confirming first if they own chats in it. */
 export async function banParticipantFromCommunity(
   managers: AppManagers,
   communityId: ChatId,

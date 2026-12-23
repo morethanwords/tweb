@@ -11,17 +11,13 @@ import withTimeout from '@helpers/schedulers/withTimeout';
 
 // * the lifetime asked for a temporary key (tdesktop asks the same)
 export const TEMP_AUTH_KEY_EXPIRES_IN = 86400;
-// * making, binding and introducing a key, all over one connection
 const MAKE_TIMEOUT = 30000;
+// how long a key that is asked for waits for the one made beside a new permanent key (Authorizer.prepareTemp), on top of the connection's own budget
+export const PREPARED_TEMP_GRACE = 1500;
 const MAX_RETRY_DELAY = 16000;
-// * a kept key with less than this left is not worth picking up: a fresh one is made instead
 const RESTORE_MIN_LIFETIME = 10 * 60;
 
-// * What is kept of a temporary key between runs, next to the permanent key it is bound to: the
-// * handshake, the binding and the introduction cost a cold start ~1.4 s otherwise. It weakens
-// * forward secrecy for the key's own lifetime only, and only for someone who both recorded the
-// * traffic inside TLS and later took the stored permanent key as well - the server side, whose
-// * long-lived keys PFS is mostly about, is untouched.
+// What is kept of a temporary key between runs, next to its permanent key: the handshake, binding and introduction cost a cold start ~1.4 s otherwise. Weakens forward secrecy for the key's own lifetime only, and only against someone who both recorded the traffic inside TLS and later took the stored permanent key
 export type StoredTempAuthKey = {
   key: string, // hex
   salt: string, // hex
@@ -33,28 +29,16 @@ export type TempAuthKeysOptions = {
   permAuthKey: MTAuthKey,
   timeManager: TimeManager,
   log: ReturnType<typeof logger>,
-  // * a connection of its own for every key: the plain handshake and the binding go over it
   createTransport: () => MTTransport,
   authTemp: (transport: MTTransport, expiresIn: number) => Promise<{authKey?: MTAuthKey, serverSalt?: Uint8Array}>,
-  // * a networker for one job, out of the pool: no status, no updates
   createNetworker: (options: {authKey: MTAuthKey, permAuthKey: MTAuthKey}) => MTPNetworker,
-  // * the key kept from an earlier run, and keeping the current one (`undefined` drops it)
   load?: () => Promise<StoredTempAuthKey>,
-  store?: (stored: StoredTempAuthKey) => void
+  store?: (stored: StoredTempAuthKey) => void,
+  // a binding refused as unreadable: whether the server still knows the permanent key - a forgotten one is made anew, and handed over by `setPermAuthKey`
+  checkPermAuthKey?: (permAuthKey: MTAuthKey) => Promise<void>
 };
 
-/**
- * Perfect Forward Secrecy for one DC (or its media cluster) of one account:
- * the temporary key every networker there talks over, bound to the
- * permanent one.
- *
- * A key is made, bound (auth.bindTempAuthKey) and introduced with
- * initConnection over a connection and a session of its own, so networkers
- * only ever see ready keys. A new one is made once the current one expires or
- * the server forgets it (-404) or its binding (AUTH_KEY_PERM_EMPTY), and the
- * networkers move to it. The current key is kept (see StoredTempAuthKey) and
- * picked up again by the next run while it lasts.
- */
+// Each key is negotiated, bound and introduced in its own session before any networker can use it.
 export default class TempAuthKeys {
   private authKey: MTAuthKey;
   private making: Promise<void>;
@@ -75,14 +59,14 @@ export default class TempAuthKeys {
     this.networkers.delete(networker);
   }
 
+  public setPermAuthKey(permAuthKey: MTAuthKey) {
+    this.options.permAuthKey = permAuthKey;
+  }
+
   public isUsable(authKey: MTAuthKey) {
     return !!authKey && !authKey.invalid && this.options.timeManager.getServerTime() < authKey.expiresAt;
   }
 
-  /**
-   * The ready key to talk over, if there is one; otherwise the next one is
-   * being made.
-   */
   public getAuthKey() {
     if(this.isUsable(this.authKey)) {
       return this.authKey;
@@ -94,9 +78,6 @@ export default class TempAuthKeys {
     });
   }
 
-  /**
-   * The server knows nothing of `authKey` or of its binding anymore.
-   */
   public invalidate(authKey: MTAuthKey) {
     if(!authKey || authKey.invalid) {
       return;
@@ -114,11 +95,9 @@ export default class TempAuthKeys {
   private adopt(authKey: MTAuthKey) {
     this.authKey = authKey;
     this.log('temporary auth key is ready', bytesToHex(authKey.id), authKey.expiresAt);
-    // * the waiting networkers go on over it
     this.networkers.forEach((networker) => networker.scheduleRequest());
   }
 
-  // * The key an earlier run kept, if it is still bound to this permanent key and lasts a while
   private async restore() {
     try {
       const stored = await this.options.load?.();
@@ -152,18 +131,33 @@ export default class TempAuthKeys {
     }
 
     for(;;) {
+      const {permAuthKey} = this.options;
       try {
-        const authKey = await this.makeOne();
+        const authKey = await this.makeOne(permAuthKey);
         this.failures = 0;
         this.adopt(authKey);
         this.options.store?.({
           key: bytesToHex(authKey.key),
           salt: bytesToHex(authKey.serverSalt),
           expiresAt: authKey.expiresAt,
-          permKeyId: bytesToHex(this.options.permAuthKey.id)
+          permKeyId: bytesToHex(permAuthKey.id)
         });
         return;
       } catch(err) {
+        // refused as unreadable: what every binding to a permanent key the server has forgotten gets (tdlib checks the key then, tdesktop drops it). One made anew is bound to at once
+        if((err as ApiError)?.type === 'ENCRYPTED_MESSAGE_INVALID' && this.options.checkPermAuthKey) {
+          if(this.options.permAuthKey === permAuthKey) {
+            await this.options.checkPermAuthKey(permAuthKey).catch((err) => {
+              this.log.error('can\'t check the permanent auth key', err);
+            });
+          }
+
+          if(this.options.permAuthKey !== permAuthKey) {
+            this.failures = 0;
+            continue;
+          }
+        }
+
         const delay = Math.min(MAX_RETRY_DELAY, 1000 * 2 ** this.failures++);
         this.log.error('can\'t make temporary auth key, retrying in', delay, err);
         await pause(delay);
@@ -171,7 +165,7 @@ export default class TempAuthKeys {
     }
   }
 
-  private async makeOne() {
+  private async makeOne(permAuthKey: MTAuthKey) {
     const {options} = this;
     const transport = options.createTransport();
     let networker: MTPNetworker;
@@ -179,7 +173,7 @@ export default class TempAuthKeys {
     const make = async() => {
       const {authKey, serverSalt} = await options.authTemp(transport, TEMP_AUTH_KEY_EXPIRES_IN);
       authKey.serverSalt = serverSalt;
-      networker = options.createNetworker({authKey, permAuthKey: options.permAuthKey});
+      networker = options.createNetworker({authKey, permAuthKey});
       networker.changeTransport(transport);
 
       if(!(await networker.bindTempAuthKey())) {
@@ -192,14 +186,13 @@ export default class TempAuthKeys {
     };
 
     try {
-      const authKey = await withTimeout(make(), MAKE_TIMEOUT);
+      const authKey = await withTimeout(make(), MAKE_TIMEOUT + PREPARED_TEMP_GRACE);
       if(!authKey) {
         throw makeError('TIMEOUT');
       }
 
       return authKey;
     } finally {
-      // * the networker takes its connection down with it
       (networker ?? transport).destroy();
     }
   }

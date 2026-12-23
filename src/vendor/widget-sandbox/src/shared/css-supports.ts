@@ -37,6 +37,45 @@ export const cssPseudoClassInProfile = (name: string) => PSEUDO_CLASSES.has(name
 export const cssPseudoElementInProfile = (name: string) => PSEUDO_ELEMENTS.has(name.toLowerCase());
 export const isGenericFont = (name: string) => GENERIC_FONTS.has(name.toLowerCase());
 
+// tweb: the syntax-depth cap (UPSTREAM.md item 18). A stylesheet of a few KB can nest `(`, `[` or `{` ten thousand deep;
+// css-tree's walker and generator, the size-condition parser, `@supports` and `widenSelector` recurse once a level and
+// throw a RangeError there (in the shared engine worker, for every widget). Text nested deeper than this is dropped
+// before any of them sees it; the deepest real CSS nests under 6 (`@supports { @media { :is(:not([x])) { calc(var()) } } }`).
+export const CSS_MAX_NESTING = 32;
+
+/**
+ * How deep `(`, `[` and `{` nest in CSS text, outside strings, comments and escapes, in one linear scan; counting stops
+ * once past `stopAbove`. A string ends at an unescaped newline as in the CSS tokenizer, so a bad string hides nothing.
+ */
+export function cssNestingDepth(s: string, stopAbove = Infinity): number {
+  let depth = 0, max = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 0x5c) { i++; continue; } // \
+    if (c === 0x22 || c === 0x27) { // " '
+      for (i++; i < s.length; i++) {
+        const d = s.charCodeAt(i);
+        if (d === c || d === 0x0a || d === 0x0c || d === 0x0d) break;
+        if (d === 0x5c) i++;
+      }
+      continue;
+    }
+    if (c === 0x2f && s.charCodeAt(i + 1) === 0x2a) { // /*
+      const end = s.indexOf('*/', i + 2);
+      if (end < 0) break;
+      i = end + 1;
+      continue;
+    }
+    if (c === 0x28 || c === 0x5b || c === 0x7b) { // ( [ {
+      if (++depth > max && (max = depth) > stopAbove) return max;
+    } else if ((c === 0x29 || c === 0x5d || c === 0x7d) && depth > 0) depth--; // ) ] }
+  }
+  return max;
+}
+
+/** Whether CSS text nests deeper than `CSS_MAX_NESTING`. */
+export const cssTooDeep = (s: string) => cssNestingDepth(s, CSS_MAX_NESTING) > CSS_MAX_NESTING;
+
 // ───────────── a small CSS tokenizer (enough to judge a value) ─────────────
 
 type Tok =
@@ -173,16 +212,28 @@ function valueTokensSupported(toks: Tok[]): boolean {
   return true;
 }
 
+/**
+ * tweb (Web A 1.5): `cursor` takes keywords only (an image cursor is drawn unclipped outside the widget); any function
+ * goes, a substitution too (`var()` could bring a `url()` back). The one predicate the sanitizer's `cursor` rule and
+ * `supportsDeclaration` share, so feature detection answers false for exactly what the sanitizer drops.
+ */
+export function cursorValueIsKeywords(value: string): boolean {
+  const toks = tokenize(String(value).trim());
+  return !!toks && !toks.some((t) => t.t === 'func' || t.t === 'url');
+}
+
 /** `CSS.supports(property, value)`: would the validator keep `property: value` as written? */
 export function supportsDeclaration(property: string, value: string): boolean {
   const prop = String(property).trim().toLowerCase();
   const text = String(value).trim();
-  if (!prop || !text) return false;
+  // tweb: `tokenize` and `deep` recurse once a function level (CSS_MAX_NESTING)
+  if (!prop || !text || cssTooDeep(text)) return false;
   if (!cssPropertyInProfile(prop)) return false;
   const toks = tokenize(text);
   if (!toks || !toks.length) return false;
   if (!valueTokensSupported(toks)) return false;
   if (prop.startsWith('--')) return true;
+  if (prop === 'cursor' && !cursorValueIsKeywords(text)) return false; // tweb: keywords only, as the sanitizer
   const idents = toks.filter((t): t is { t: 'ident'; v: string } => t.t === 'ident').map((t) => t.v.toLowerCase());
   if (toks.length === 1 && idents.length === 1 && GLOBAL_KEYWORDS.has(idents[0])) return true;
   const varUsed = hasVar(toks);
@@ -223,6 +274,8 @@ export function supportsSelector(selector: string): boolean {
  */
 export function supportsCondition(text: string): boolean {
   const s = String(text);
+  // tweb: `condition` and `inParens` recurse once a parenthesis (CSS_MAX_NESTING)
+  if (cssTooDeep(s)) return false;
   let i = 0;
   const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
   const word = (w: string) => {

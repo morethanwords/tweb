@@ -2,7 +2,7 @@ import {createEffect, createRoot, createSignal, createUniqueId, on} from 'solid-
 import appImManager from '@lib/appImManager';
 import rootScope from '@lib/rootScope';
 import {createSearchGroup, getSearchTransitionDuration, SearchGroup} from '@components/searchGroup';
-import crossfadeContent, {CROSS_FADE_KEYFRAMES, getAnimatedOptions} from '@helpers/dom/crossfadeContent';
+import crossfadeContent, {CROSS_FADE_KEYFRAMES, FADE_OUT_KEYFRAMES, getAnimatedOptions} from '@helpers/dom/crossfadeContent';
 import DialogsContextMenu from '@components/dialogsContextMenu';
 import Scrollable, {ScrollableX} from '@components/scrollable';
 import InputSearch from '@components/inputSearch';
@@ -76,11 +76,12 @@ import ReactionElement from '@components/chat/reaction';
 import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import AccountController from '@lib/accounts/accountController';
 import {MAX_ACCOUNTS, MAX_ACCOUNTS_FREE} from '@lib/accounts/constants';
-import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import {getAccountSession, getCurrentAccount, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {createProxiedManagersForAccount} from '@lib/getProxiedManagers';
 import limitSymbols from '@helpers/string/limitSymbols';
 import filterAsync from '@helpers/array/filterAsync';
 import pause from '@helpers/schedulers/pause';
+import closeInsideBefore from '@components/sidebarLeft/closeInsideBefore';
 import showAccountsLimitPopup from '@components/sidebarLeft/accountsLimitPopup';
 import {changeAccount} from '@lib/accounts/changeAccount';
 import switchAccount from '@lib/accounts/switchAccount';
@@ -92,7 +93,7 @@ import {AppChatFoldersTab} from '@components/solidJsTabs/tabs';
 import {SliderSuperTabConstructable} from '@components/sliderTab';
 import showSliderPopup from '@components/sliderPopup';
 import {AppEditFolderTab} from '@components/solidJsTabs/tabs';
-import {addShortcutListener} from '@helpers/shortcutListener';
+import addLeftSidebarShortcuts from '@components/sidebarLeft/shortcuts';
 import tsNow from '@helpers/tsNow';
 import {toastNew} from '@components/toast';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
@@ -112,6 +113,11 @@ import {useAppSettings} from '@stores/appSettings';
 import {useCollapsedCommunityDialogsKey} from '@stores/communities';
 import isCommunity from '@appManagers/utils/communities/isCommunity';
 import {openEmojiStatusPicker} from '@components/sidebarLeft/emojiStatusPicker';
+import {isNewsOpen, setNewsOpen} from '@components/news/openState';
+import {APP_TABS} from '@lib/appColumns';
+import {newspaperMenuIcon} from '@components/news/newspaperIcon';
+import createNewsHeaderToggle from '@components/news/headerToggle';
+import {isNewsAvailable} from '@components/news/access';
 import IS_CONFERENCE_CALL_SUPPORTED from '@environment/conferenceCallSupport';
 import IS_CALL_SUPPORTED from '@environment/callSupport';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -126,11 +132,13 @@ type SearchInitResult = {
   close: () => void;
 }
 
-// * the key of the search chip that keeps the search inside the archive
 const ARCHIVE_SEARCH_KEY = 'archive';
 
+function isKeyboardFocus(e: FocusEvent) {
+  return !!e.relatedTarget && !isLastInputPointer();
+}
+
 export class AppSidebarLeft extends SidebarSlider {
-  // * the column lives as long as the tab, whichever account it shows
   protected declare managers: TabManagers;
   private chatListContainer: HTMLElement;
   private buttonsContainer: HTMLElement;
@@ -153,8 +161,8 @@ export class AppSidebarLeft extends SidebarSlider {
   private set isSearchActive(value: boolean) {
     useIsLeftSearchActive()[1](value);
   }
-  // Tabbed into from another control, rather than clicked or summoned by Escape — see the back button.
   private searchEnteredWithKeyboard: boolean;
+  private disarmSearchOpening: () => void;
   private searchTriggerWhenCollapsed: HTMLElement;
 
   private updateBtn: HTMLElement;
@@ -173,7 +181,6 @@ export class AppSidebarLeft extends SidebarSlider {
     this.managers = managers;
 
     this.chatListContainer = document.getElementById('chatlist-container');
-    // the placeholder up front names the field; without the keyboard layer the connection status sets it, as it always did
     this.inputSearch = new InputSearch({oldStyle: true, placeholder: Modes.a11y ? 'Search' : undefined});
     if(!Modes.a11y) (this.inputSearch.input as HTMLInputElement).placeholder = ' ';
     const sidebarHeader = this.sidebarEl.querySelector('.item-main .sidebar-header');
@@ -183,8 +190,6 @@ export class AppSidebarLeft extends SidebarSlider {
     this.backBtn.setAttribute('aria-label', I18n.format('StarsRating.Back', true));
 
     this.toolsBtn = this.createToolsMenu();
-    // .is-visible is owned by the Solid effect below (see "burger element
-    // has two visual states") — don't seed it here.
     this.toolsBtn.classList.add('sidebar-tools-button');
     this.toolsBtn.setAttribute('role', 'button');
     if(Modes.a11y) this.toolsBtn.tabIndex = 0;
@@ -194,8 +199,6 @@ export class AppSidebarLeft extends SidebarSlider {
 
     const [allNotificationsCount, setAllNotificationsCount] = createSignal(0);
     const mainMiddleware = this.middlewareHelper.get();
-    // renderFoldersSidebarContent creates the #folders-sidebar element
-    // itself and inserts it as the first child of #main-columns.
     renderFoldersSidebarContent(
       document.getElementById('main-columns'),
       allNotificationsCount,
@@ -246,9 +249,9 @@ export class AppSidebarLeft extends SidebarSlider {
 
     // Ahead of the listener below: the first focus of an open search says how it was entered.
     this.inputSearch.input.addEventListener('focus', (e) => {
-      this.searchEnteredWithKeyboard ??= !!e.relatedTarget && !isLastInputPointer();
+      this.searchEnteredWithKeyboard ??= isKeyboardFocus(e);
     });
-    this.inputSearch.input.addEventListener('focus', () => this.initSearch(), {once: true});
+    this.armSearchOpening();
 
     this.archivedCount = createBadge('span', 24, 'gray');
     this.archivedCount.classList.add('archived-count');
@@ -281,6 +284,7 @@ export class AppSidebarLeft extends SidebarSlider {
     const statusBtnIcon = ButtonIcon(' sidebar-emoji-status', {noRipple: true, ariaLabel: 'SetAsEmojiStatus'});
 
     const lockButton = createLockButton();
+    const newsToggle = createNewsHeaderToggle({onOpen: () => this.openNews()});
 
     attachClickEvent(statusBtnIcon, () => {
       openEmojiStatusPicker({
@@ -361,14 +365,14 @@ export class AppSidebarLeft extends SidebarSlider {
       appDialogsManager.resizeStoriesList?.();
     };
 
+    this.inputSearch.container.after(newsToggle);
+
     const toggleRightButtons = (isPremium: boolean, isUsingPasscode: boolean) => {
       if(isPremium) sidebarHeader.append(statusBtnIcon);
       else statusBtnIcon.remove();
 
       if(isUsingPasscode) sidebarHeader.append(lockButton.element);
       else lockButton.element.remove();
-
-      sidebarHeader.classList.toggle('is-input-the-last-child', !isPremium && !isUsingPasscode);
     };
 
     appImManager.addEventListener('premium_toggle', onPremium);
@@ -376,10 +380,8 @@ export class AppSidebarLeft extends SidebarSlider {
       toggleRightButtons(rootScope.premium, isUsingPasscode);
     });
 
-    // * the search shows them the moment it opens; nothing is lost if the server refuses for now
     const warmTopPeers = () => this.managers.appUsersManager.getTopPeers('correspondents').catch(noop);
 
-    // * another account: its own emoji status and archive, even when both are premium
     rootScope.addEventListener('account_switched', () => {
       onPremium(rootScope.premium);
       void updateArchivedCount().catch(noop);
@@ -418,7 +420,6 @@ export class AppSidebarLeft extends SidebarSlider {
     };
 
     fastRaf(this.onResize);
-    // mediaSizes.resize subscription happens inside installColumnWidthsUpdater().
 
     this.searchTriggerWhenCollapsed = document.createElement('div');
     this.searchTriggerWhenCollapsed.className = 'sidebar-header-search-trigger';
@@ -429,10 +430,6 @@ export class AppSidebarLeft extends SidebarSlider {
 
     this.buttonsContainer.parentElement.prepend(this.searchTriggerWhenCollapsed);
 
-    // Visibility lives in JS — drives the `.is-visible` class from the
-    // signals that decide whether the icon-only search affordance should
-    // be shown. The CSS only reads that class, no body/parent-selector
-    // cascades.
     createRoot(() => {
       const [hasFoldersSidebar] = useHasFoldersSidebar();
       const [isCollapsed] = useIsSidebarCollapsed();
@@ -446,15 +443,6 @@ export class AppSidebarLeft extends SidebarSlider {
       });
     });
 
-    // The burger element has two visual states: the three-line menu icon (a
-    // click on it opens the burger menu) and the back arrow (a click on it
-    // closes the open search). Three classes encode that state — toolsBtn /
-    // backBtn `.is-visible` (which click target is active) and the animated
-    // icon's `.state-back` (which shape it renders as). They all flow from
-    // the same condition, so a single Solid effect owns the truth:
-    //
-    //   showBack = useFoldersSidebarShown OR useIsLeftSearchActive
-    //
     // When the folders panel is actually shown it has its own menu trigger, so
     // the in-sidebar burger never serves as a menu — it stays in back state
     // regardless of search activity. NOTE: gate on the viewport-aware *shown*
@@ -475,7 +463,7 @@ export class AppSidebarLeft extends SidebarSlider {
 
     const sidebarOverlay = document.querySelector('.sidebar-left-overlay');
     sidebarOverlay.addEventListener('click', () => {
-      this.closeEverythingInside();
+      void this.closeTabsBefore(noop);
     });
 
     this.initSidebarResize();
@@ -483,29 +471,25 @@ export class AppSidebarLeft extends SidebarSlider {
       this.onSomethingOpenInsideChange();
     };
 
-    addShortcutListener(['mod+f', 'alt+f', 'meta+f'], () => {
-      if(appNavigationController.findItemByType('popup')) return;
-      // * from inside the archive the search stays in it
-      if(lastItem(this.getHistory()) instanceof AppArchivedTab) {
-        this.openArchiveSearch();
-        return;
+    addLeftSidebarShortcuts({
+      isPopupOpen: () => !!appNavigationController.findItemByType('popup'),
+      openSearch: () => {
+        if(lastItem(this.getHistory()) instanceof AppArchivedTab) {
+          this.openArchiveSearch();
+          return;
+        }
+
+        this.initSearch().open();
+      },
+      isSavedMessagesOpen: () => appImManager.chat.peerId === appImManager.myId,
+      openSavedMessages: () => {
+        appImManager.setPeer({
+          peerId: appImManager.myId
+        });
       }
-
-      this.initSearch().open();
-    });
-
-    addShortcutListener(['mod+0', 'meta+0'], () => {
-      if(appNavigationController.findItemByType('popup') ||
-        appImManager.chat.peerId === appImManager.myId) return;
-      appImManager.setPeer({
-        peerId: appImManager.myId
-      });
     });
   }
 
-  /**
-   * Focus search input by pressing Escape
-   */
   public initNavigation() {
     const navigationItem: NavigationItem = {
       type: 'global-search-focus',
@@ -520,7 +504,6 @@ export class AppSidebarLeft extends SidebarSlider {
       noHistory: true
     };
     appNavigationController.removeByType('global-search-focus');
-    // * the fallback goes under whatever is up already: a call's panel kept through an account switch
     appNavigationController.unshiftItem(navigationItem);
   }
 
@@ -558,8 +541,7 @@ export class AppSidebarLeft extends SidebarSlider {
   public closeEverythingInside() {
     this.closeSearch();
     appDialogsManager.toggleForumTab();
-
-    return this.closeAllTabs();
+    this.closeAllTabs();
   }
 
   // Like closeEverythingInside, but closes stacked tabs the "natural" way (via
@@ -580,7 +562,6 @@ export class AppSidebarLeft extends SidebarSlider {
   }
 
   private isAnimatingCollapse = false;
-  // * settles as the bar's resize under way is over (`isAnimatingCollapse` back to false)
   private collapseAnimation: Promise<void>;
   private onSomethingOpenInsideChange = (force = false) => {
     const wasFloating = this.sidebarEl.classList.contains('has-open-tabs');
@@ -608,7 +589,6 @@ export class AppSidebarLeft extends SidebarSlider {
 
     if(!isCollapsed && !this.hasSomethingOpenInside()) {
       pause(300).then(() => {
-        // Mainly for stories when changing tabs view left <-> top
         rootScope.dispatchEvent('resizing_left_sidebar');
       });
       return;
@@ -681,7 +661,6 @@ export class AppSidebarLeft extends SidebarSlider {
     toastNew({
       langPackKey: IS_APPLE ? 'CtrlFSearchTipMac' : 'CtrlFSearchTip'
     });
-    // Show once between 1 week to 2 months
     const waitSeconds = (Math.round(Math.random() * 7 * 7) + 7) * 24 * 60 * 60;
     localStorage.setItem(DATE_KEY, now + waitSeconds + '');
   }
@@ -696,10 +675,6 @@ export class AppSidebarLeft extends SidebarSlider {
       side: 'left',
       isCollapsed: () => this.isCollapsed(),
       setCollapsed: (collapsed) => {
-        // Drag only fires off-handheld (the resize handle is display:none
-        // at handheld), so the raw drag value is already the effective
-        // one — push it into the signal and the mirror effect in
-        // setSidebarLeftWidth (index.ts) toggles #column-left.is-collapsed.
         useIsSidebarCollapsed()[1](collapsed);
       },
       onCollapsedChange: () => this.onCollapsedChange(true),
@@ -708,12 +683,22 @@ export class AppSidebarLeft extends SidebarSlider {
     });
   }
 
-  public createToolsMenu(mountTo?: HTMLElement, positionPadding?: Parameters<typeof ButtonMenuToggle>[0]['positionPadding']) {
-    const closeTabsBefore = async(clb: () => void) => {
-      this.closeEverythingInside() && await pause(200);
-
-      clb();
+  private async openNews(session = getAccountSession()) {
+    if(isSessionLeaving(session) || !isNewsAvailable()) return;
+    const wasOpen = isNewsOpen();
+    for(let left = appImManager.chats.length; left && appImManager.chat?.peerId; --left) {
+      await appImManager.setPeer({forNews: true});
+      if(isSessionLeaving(session)) return;
     }
+
+    if(isNewsAvailable() && !isSessionLeaving(session)) {
+      setNewsOpen(true);
+      if(wasOpen && mediaSizes.isMobile) appImManager.selectTab(APP_TABS.CHAT);
+    }
+  }
+
+  public createToolsMenu(mountTo?: HTMLElement, positionPadding?: Parameters<typeof ButtonMenuToggle>[0]['positionPadding']) {
+    const closeTabsBefore = (clb: () => void) => this.closeTabsBefore(clb);
 
     const btnArchive: typeof menuButtons[0] = {
       icon: 'archive',
@@ -773,6 +758,14 @@ export class AppSidebarLeft extends SidebarSlider {
       },
       separator: true
     }, btnArchive, {
+      iconElement: newspaperMenuIcon(),
+      text: 'News',
+      onClick: () => {
+        const session = getAccountSession();
+        setTimeout(() => this.openNews(session), 0);
+      },
+      verify: () => isNewsAvailable() && !mediaSizes.isLessThanFloatingLeftSidebar
+    }, {
       icon: 'stories',
       text: 'MyStories.Title',
       onClick: () => {
@@ -970,12 +963,10 @@ export class AppSidebarLeft extends SidebarSlider {
       icon: 'animations',
       regularText: animationsText,
       onClick: () => {
-        // * full → reduced → off → full again; the system's reduce motion leaves only reduced and off
         const level = liteMode.getAnimationLevel();
         liteMode.setAnimationLevel(level ? level - 1 as AnimationLevel : (liteMode.isMotionHeldBySystem() ? 1 : 2));
         updateAnimationsToggleButton();
       },
-      // * the next level is a click away
       keepOpen: true,
       verify: () => !liteMode.isEnabled()
     }, {
@@ -991,8 +982,6 @@ export class AppSidebarLeft extends SidebarSlider {
       icon: 'aversion',
       text: 'ChatList.Menu.SwitchTo.A',
       onClick: () => {
-        // * with a passcode the accounts are kept encrypted, where Web A can't read them; and it asks
-        // * the same before switching here
         const [appSettings] = useAppSettings();
         if(appSettings.passcode?.enabled) {
           confirmationPopup({
@@ -1047,9 +1036,6 @@ export class AppSidebarLeft extends SidebarSlider {
       verify: () => !!getInstallPrompt()
     }, {
       icon: 'pip',
-      // The More submenu is rebuilt on every open (createMoreSubmenu runs per open), so reading the live
-      // pip state here keeps the label in sync: while popped out the entry flips to "Exit". The whole app
-      // — including this menu — lives in the pip window when active, so that's where the user sees it.
       text: isClientPipOpen() ? 'ClientPip.Exit' : 'PictureInPicture',
       onClick: () => {
         // The click is the user gesture `requestWindow` needs; closing the menu doesn't consume it.
@@ -1059,12 +1045,10 @@ export class AppSidebarLeft extends SidebarSlider {
           openClientPip();
         }
       },
-      // Document Picture-in-Picture is Chromium-only — gate the entry on actual support.
       verify: () => DOCUMENT_PICTURE_IN_PICTURE_SUPPORTED
     }];
 
 
-    // * the toggle names what its click does
     const animationsToggleTexts: {[level in AnimationLevel]: LangPackKey} = {
       2: 'ReduceAnimations',
       1: 'DisableAnimations',
@@ -1106,12 +1090,10 @@ export class AppSidebarLeft extends SidebarSlider {
   }
 
   private createNewChatsMenuOptions(closeBefore?: boolean, singular?: boolean): ButtonMenuItemOptionsVerifiable[]  {
-    const closeTabsBefore = async(clb: () => void) => {
-      if(closeBefore) {
-        this.closeEverythingInside() && await pause(200);
-      }
-      clb();
-    }
+    const closeTabsBefore = (clb: () => void) => {
+      if(closeBefore) this.closeTabsBefore(clb);
+      else clb();
+    };
 
     const onNewGroupClick = () => {
       closeTabsBefore(() => {
@@ -1165,7 +1147,6 @@ export class AppSidebarLeft extends SidebarSlider {
     btnMenu.className = 'btn-new-menu btn-circle rp btn-corner z-depth-1 btn-menu-toggle animated-button-icon';
     btnMenu.tabIndex = 0;
     btnMenu.setAttribute('role', 'button');
-    // The keyboard layer activates it through attachClickEvent; without the layer it does so itself, as before.
     if(!Modes.a11y) {
       btnMenu.addEventListener('keydown', (e: KeyboardEvent) => {
         if(e.key !== 'Enter' && e.key !== ' ') return;
@@ -1189,8 +1170,61 @@ export class AppSidebarLeft extends SidebarSlider {
     });
   }
 
+  /**
+   * The search opens as its field takes the focus - but under the keyboard layer, not for a Tab walking onto it: the
+   * folders and the chat list come after the field, and the search, open, stands between them and the keyboard (Tab
+   * goes on through its results, Escape brings the focus back before the field). Walked onto, the field opens the
+   * search on what is done in it: a character typed, ArrowDown or Enter; walked past, it has opened nothing.
+   */
+  private armSearchOpening() {
+    const input = this.inputSearch.input;
+    this.disarmSearchOpening?.();
+
+    const focusListener = new ListenerSetter();
+    const actionListener = new ListenerSetter();
+    const open = () => {
+      this.disarmSearchOpening();
+      this.initSearch();
+    };
+
+    focusListener.add(input)('focus', (e: FocusEvent) => {
+      if(!Modes.a11y || !isKeyboardFocus(e)) {
+        open();
+        return;
+      }
+
+      actionListener.removeAll();
+      const onAction = (event: Event) => {
+        if(event.type === 'keydown' && !['ArrowDown', 'Enter'].includes((event as KeyboardEvent).key)) {
+          return;
+        }
+
+        this.searchEnteredWithKeyboard = event.type !== 'pointerdown';
+        open();
+        if(event.type === 'input') {
+          this.inputSearch.onInput();
+        }
+      };
+      const add = actionListener.add(input);
+      add('input', onAction);
+      add('keydown', onAction);
+      add('pointerdown', onAction);
+      add('blur', () => {
+        actionListener.removeAll();
+        this.searchEnteredWithKeyboard = undefined;
+      }, {once: true});
+    });
+
+    this.disarmSearchOpening = () => {
+      focusListener.removeAll();
+      actionListener.removeAll();
+      this.disarmSearchOpening = undefined;
+    };
+  }
+
   public initSearch() {
     if(this.searchInitResult) return this.searchInitResult;
+    this.disarmSearchOpening?.();
 
     const searchContainer = this.sidebarEl.querySelector('#search-container') as HTMLDivElement;
 
@@ -1233,7 +1267,6 @@ export class AppSidebarLeft extends SidebarSlider {
           }
         });
 
-      // * the same notice for the next query stays on screen as it is (`commitSearchGroups`)
       placeholder.dataset.key = canSearchAllChats ? 'chat-type' : 'all';
       return placeholder;
     };
@@ -1319,6 +1352,10 @@ export class AppSidebarLeft extends SidebarSlider {
 
     this.watchChannelsTabVisibility(searchListenerSetter);
 
+    searchListenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
+      searchSuper.removeDeletedMessagesRows(peerId, [...msgs]);
+    });
+
     scrollable.append(searchSuper.container);
 
     const resetSearch = () => {
@@ -1337,7 +1374,6 @@ export class AppSidebarLeft extends SidebarSlider {
     let selectedMinDate = 0;
     let selectedMaxDate = 0;
     let selectedArchive = false;
-    // * a screen reader hears what the search is narrowed to along with the field
     let describingIds: string[] = [];
     const describePicked = () => {
       const input = this.inputSearch.input;
@@ -1360,7 +1396,6 @@ export class AppSidebarLeft extends SidebarSlider {
 
     const updatePicked = () => {
       describePicked();
-      // (this.inputSearch.input as HTMLInputElement).placeholder = pickedElements.length ? 'Search' : 'Telegram Search';
       this.inputSearch.container.classList.toggle('is-picked-twice', pickedElements.length === 2);
       this.inputSearch.container.classList.toggle('is-picked', !!pickedElements.length);
       pickedElements.forEach((element, idx) => {
@@ -1368,7 +1403,6 @@ export class AppSidebarLeft extends SidebarSlider {
         element.classList.add(idx === 0 ? 'is-first' : 'is-last');
       });
 
-      // * a search inside the archive can still be narrowed by chat type
       if(pickedElements.some((element) => element.dataset.key !== ARCHIVE_SEARCH_KEY)) {
         pause(0).then(() => chatTypeMenu.props.hidden = true);
       } else {
@@ -1376,7 +1410,6 @@ export class AppSidebarLeft extends SidebarSlider {
       }
 
       if(pickedElements.length) {
-        // * how far the last chip reaches into the field from its inline start (`padding-inline-start`)
         const pickedRect = pickedElements[pickedElements.length - 1].getBoundingClientRect();
         const inputRect = this.inputSearch.input.getBoundingClientRect();
         this.inputSearch.input.style.setProperty(
@@ -1388,7 +1421,6 @@ export class AppSidebarLeft extends SidebarSlider {
       }
     };
 
-    // * a chip is a button that takes its filter off, by keyboard too under the a11y layer
     const pickEntity = (element: HTMLElement) => {
       ensureButtonSemantics(element);
       const removeLabel = document.createElement('span');
@@ -1399,7 +1431,6 @@ export class AppSidebarLeft extends SidebarSlider {
         unselectEntity(element);
       });
 
-      // * before the field, where it is drawn, for the focus order
       this.inputSearch.input.before(element);
       pickedElements.push(element);
     };
@@ -1431,7 +1462,6 @@ export class AppSidebarLeft extends SidebarSlider {
 
     searchSuper.nav.parentElement.append(helper);
 
-    // * only a community: a forum or a monoforum is searched as the chat it is
     const getCommunityByPeerId = (peerId: PeerId) => {
       const chat = peerId.isAnyChat() ? apiManagerProxy.getChat(peerId.toChatId()) : undefined;
       return isCommunity(chat) ? chat : undefined;
@@ -1454,7 +1484,6 @@ export class AppSidebarLeft extends SidebarSlider {
           peer: community as any
         });
       } else if(isArchive) {
-        // * the archive row's own picture
         rendered.avatar.set({icon: 'archive_filled', color: 'blue'});
       }
 
@@ -1472,7 +1501,6 @@ export class AppSidebarLeft extends SidebarSlider {
         selectedCommunityId = undefined;
       }
 
-      // * a chip taken off by keyboard leaves the focus where the typing goes on
       const hadFocus = target.contains(document.activeElement);
       target.middlewareHelper.destroy();
       target.remove();
@@ -1493,14 +1521,12 @@ export class AppSidebarLeft extends SidebarSlider {
       setHelperChips([]);
     };
 
-    // * the chips found for a query take the tabs' place, and give it back, with a crossfade
     let finishHelperSwap: () => void;
     const onHelperLength = (hide = !helper.firstElementChild) => {
       finishHelperSwap?.();
       const [shown, hidden] = hide ? [searchSuper.nav, helper] : [helper, searchSuper.nav];
       const leaving = hidden.classList.contains('hide') ? undefined : hidden;
       shown.classList.remove('hide');
-      // * a row of chips that has gone takes them with it
       const onLeft = () => {
         hidden.classList.add('hide');
         if(hidden === helper) {
@@ -1514,12 +1540,11 @@ export class AppSidebarLeft extends SidebarSlider {
       }
 
       leaving.classList.add('search-helper-leaving');
-      // * out of the tab order while it fades away
       leaving.inert = true;
       const options = getAnimatedOptions(getSearchTransitionDuration());
       const animations = [
         shown.animate(CROSS_FADE_KEYFRAMES, options),
-        leaving.animate(CROSS_FADE_KEYFRAMES.slice().reverse(), {...options, fill: 'forwards'})
+        leaving.animate(FADE_OUT_KEYFRAMES, {...options, fill: 'forwards'})
       ];
       const finish = finishHelperSwap = () => {
         finishHelperSwap = undefined;
@@ -1538,7 +1563,6 @@ export class AppSidebarLeft extends SidebarSlider {
         return;
       }
 
-      // * on screen and staying: the chips crossfade
       if(!helper.classList.contains('hide') && !helper.classList.contains('search-helper-leaving')) {
         crossfadeContent(helper, elements);
         return;
@@ -1599,7 +1623,6 @@ export class AppSidebarLeft extends SidebarSlider {
         return
       }
 
-      // spot input
       searchSuper.changeQuery({
         peerId: selectedPeerId,
         communityId: selectedCommunityId,
@@ -1625,7 +1648,6 @@ export class AppSidebarLeft extends SidebarSlider {
         promises.push(elements);
       }
 
-      // * no chat chips next to the archive one: a chat would leave it nothing to narrow
       if(!selectedPeerId && !selectedCommunityId && !selectedArchive && value.trim()) {
         const middleware = searchSuper.middleware.get();
         const promise = Promise.all([
@@ -1642,12 +1664,10 @@ export class AppSidebarLeft extends SidebarSlider {
       }
 
       Promise.all(promises).then((arrays) => {
-        // * an earlier query answering late must not take the chips of the current one away
         if(!helperMiddleware()) {
           return;
         }
 
-        // * the chips shown stay until the new ones are known
         setHelperChips(flatten(arrays));
       });
     };
@@ -1671,7 +1691,6 @@ export class AppSidebarLeft extends SidebarSlider {
 
     let first = true;
     let hideNewBtnMenuTimeout: number;
-    // const transition = Transition.bind(null, searchContainer.parentElement, 150);
     const cleanup = () => {
       pickedElements.forEach((el) => {
         el.middlewareHelper.destroy();
@@ -1697,7 +1716,7 @@ export class AppSidebarLeft extends SidebarSlider {
       this.searchInitResult = undefined;
       this.searchSuper = undefined;
 
-      this.inputSearch.input.addEventListener('focus', () => this.initSearch(), {once: true});
+      this.armSearchOpening();
     };
 
     const transition = TransitionSlider({
@@ -1727,9 +1746,6 @@ export class AppSidebarLeft extends SidebarSlider {
     transition(0);
 
     const onFocus = () => {
-      // toolsBtn/backBtn `.is-visible` and the animated icon's `.state-back`
-      // are owned by the Solid effect in init() — flipping `isSearchActive`
-      // below propagates to all three classes.
       this.newBtnMenu.classList.add('is-hidden');
       this.updateBtn.classList.add('is-hidden');
 
@@ -1745,7 +1761,6 @@ export class AppSidebarLeft extends SidebarSlider {
             return;
           }
 
-          // * what took the focus meanwhile (the composer, a popup) keeps it: only the search's own is let go of
           const focused = document.activeElement;
           navigationItem.noBlurOnPop = !!focused && focused !== document.body &&
             !this.inputSearch.container.contains(focused) && !searchContainer.contains(focused);
@@ -1772,8 +1787,6 @@ export class AppSidebarLeft extends SidebarSlider {
       // input while search is already open would otherwise see the burger's
       // own `.is-visible` and flip the flag off, breaking the close
       // animation. Driven structurally off the search trigger's class
-      // because the user prefers checking button presence over proxying
-      // through `.is-collapsed`.
       if(!this.buttonsContainer.classList.contains('is-visible')) {
         const triggerIsVisible = this.searchTriggerWhenCollapsed.classList.contains('is-visible');
         this.buttonsContainer.classList.toggle('appear-animated', !triggerIsVisible);
@@ -1788,8 +1801,6 @@ export class AppSidebarLeft extends SidebarSlider {
     onFocus();
 
     attachClickEvent(this.backBtn, (e) => {
-      // Burger state classes flip back when `isSearchActive` becomes false
-      // — see the init() effect that owns toolsBtn/backBtn/state-back.
       appNavigationController.removeByType('global-search');
 
       transition(0);
@@ -1810,7 +1821,6 @@ export class AppSidebarLeft extends SidebarSlider {
       this.searchEnteredWithKeyboard = undefined;
       const claimed = (): boolean => {
         const focused = document.activeElement;
-        // * the field holds its chips and clear button too
         return !!focused && focused !== document.body && focused !== this.backBtn &&
           !this.inputSearch.container.contains(focused) && !searchContainer.contains(focused);
       };
@@ -1845,13 +1855,11 @@ export class AppSidebarLeft extends SidebarSlider {
     });
 
     const focusInput = () => {
-      // summoned (Escape, Ctrl+F, the collapsed trigger), not walked into
       this.searchEnteredWithKeyboard ??= false;
       this.inputSearch.input.focus({preventScroll: true});
     };
 
     const openWithEntity = (key: PeerId | string) => {
-      // * opened from a control that goes away with the tab it was in: a keyboard user is given a place on close
       this.searchEnteredWithKeyboard ??= !isLastInputPointer();
       onFocus();
       focusInput();
@@ -1943,11 +1951,6 @@ export class AppSidebarLeft extends SidebarSlider {
     return super.createTab(ctor, destroyable, doNotAppend);
   }
 
-  // Every non-main tab in the left sidebar gets `.item-secondary`. The
-  // chatlist (HTML-declared `.item-main`) keeps its identity; archive /
-  // settings / contacts / etc. (all SliderSuperTab-created) flow through
-  // `addTab` and pick up the marker here, so SCSS rules that target
-  // "secondary" tabs don't have to enumerate every subclass.
   public addTab(tab: SliderSuperTab) {
     super.addTab(tab);
     if(!tab.container.classList.contains('item-main')) {
@@ -1955,9 +1958,8 @@ export class AppSidebarLeft extends SidebarSlider {
     }
   }
 
-  public async closeTabsBefore(clb: () => void) {
-    this.closeEverythingInside() && await pause(200);
-    clb();
+  public closeTabsBefore(clb: () => void) {
+    return closeInsideBefore(this, clb);
   }
 
   public openArchiveTab() {
@@ -1989,16 +1991,12 @@ export class AppSidebarLeft extends SidebarSlider {
       return;
     }
 
-    // * the first slot is free only when Web A has signed its account out, and a tab opened on it goes to
-    // * the accounts after it (see index.ts): it is signed in to here
     if((e?.ctrlKey || e?.metaKey) && accountNumber !== 1) {
-      // * the sign-in screen's back button returns here
       await sessionStorage.set({previous_account: getCurrentAccount()});
       changeAccount(accountNumber, true);
       return;
     }
 
-    // * the sign-in is a screen of the whole tab: the client comes back from Picture-in-Picture for it
     if(isClientPipOpen()) {
       closeClientPip();
     }

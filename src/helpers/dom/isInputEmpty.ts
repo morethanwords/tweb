@@ -20,10 +20,6 @@ function isNativeInputEmpty(element: HTMLElement, allowStartingSpace?: boolean) 
     if(element.querySelector('.emoji, .custom-emoji, .custom-emoji-placeholder')) {
       return false;
     }
-    /* const value = element.innerText;
-
-    return !value.trim() && !serializeNodes(Array.from(element.childNodes)).trim(); */
-    // return !getRichValueWithCaret(element, false, false).value.trim();
     value = element.textContent;
   } else {
     value = (element as HTMLInputElement).value;

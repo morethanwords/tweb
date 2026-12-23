@@ -35,8 +35,6 @@ class SequentialDom {
 
   /**
    * Will fire instantly if element is not connected
-   * @param element
-   * @param callback
    */
   public mutateElement(element: HTMLElement, callback?: VoidFunction) {
     const isConnected = isInDOM(element);

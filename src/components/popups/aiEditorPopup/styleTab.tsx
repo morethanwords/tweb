@@ -80,13 +80,10 @@ export const StyleTab = () => {
   const maxSavedTones = useMaxSavedTones();
 
   const scrollableSize = hasArrows ? useElementSize(tonesListEl) : {width: 0, height: 0};
-  // * the distance from the row's inline start: the right edge in RTL
   const scrollFromStart = hasArrows ? useScrollPosition(tonesListEl, 'x') : () => 0;
   const isScrolledToStart = () => scrollFromStart() <= 1;
   const isScrolledToEnd = () => !tonesListEl() || tonesListEl().scrollWidth - scrollFromStart() - scrollableSize.width <= 1;
 
-  // * styles that do not all fit widen, from the narrowest they get (`--tone-min-width`), so that the last one in sight
-  // * is cut in half at the row's end: that shows the row goes on. Those that fit stretch over it by themselves
   const fitTones = () => {
     const list = tonesListEl();
     if(!list) return;
@@ -130,7 +127,6 @@ export const StyleTab = () => {
     if(tonesResource.state !== 'ready') return;
     setTones(tonesResource());
 
-    // keeps the original reference to the mutable tones, will basically keep the same data when switching between tabs
     context.initialTones = unwrap(tones);
 
     if(toneToSelect) {
@@ -206,12 +202,11 @@ export const StyleTab = () => {
     const localSelectedTone = selectedTone();
     if(!localSelectedTone) return undefined;
 
-    // Make sure the request refires when tone data changes
+    // An edit can change the tone without changing its request key. Track its fields so the request runs again.
     if(localSelectedTone._ === 'aiComposeTone') track(() => ({...localSelectedTone}));
     return getAiComposeToneKey(localSelectedTone);
   };
 
-  // * what is asked with a prompt is the prompt applied last, not one being typed, nor nothing while it is asked again
   const [lastPrompt, setLastPrompt] = createSignal<string>();
   createComputed(() => {
     const prompt = appliedPrompt();

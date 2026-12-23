@@ -7,7 +7,6 @@ import useStarsState from './useStarsState';
 
 
 export interface ChatInputStateStore {
-  // * stars
   starsBadgeInited: boolean;
   inputStarsCountEl: null | HTMLElement;
   hasSendButton: boolean;
@@ -16,12 +15,10 @@ export interface ChatInputStateStore {
   forwarding: number;
   starsAmount: number;
 
-  // * file input
   isEditing: boolean;
   isReplacingMedia: boolean;
   isSuggesting: boolean;
 
-  // * direct messages
   isMonoforumAllChats: boolean;
   isReplying: boolean;
   isSuggestingUneditablePostChange: boolean;

@@ -1,7 +1,6 @@
 import {AccountPassword} from '@layer';
 import {i18n} from '@lib/langPack';
 import confirmationPopup from '@components/confirmationPopup';
-import tsNow from '@helpers/tsNow';
 import {toastNew} from '@components/toast';
 import formatDuration from '@helpers/formatDuration';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
@@ -14,6 +13,7 @@ import SliderSuperTab from '@components/sliderTab';
 import {wrapEmailPattern} from '@components/emailVerification';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
 export class ForgotPasswordLink {
   private state: AccountPassword;
@@ -59,7 +59,7 @@ export class ForgotPasswordLink {
 
   private handleReset = () => {
     const managers = bindManagersToSession(this.managers);
-    const canReset = this.state.pending_reset_date && this.state.pending_reset_date < tsNow(true)
+    const canReset = this.state.pending_reset_date && this.state.pending_reset_date < getServerTime()
 
     if(this.state.pFlags.has_recovery && !this.forEmail && !canReset) {
       managers.passwordManager.requestRecovery().then((res) => {
@@ -94,7 +94,7 @@ export class ForgotPasswordLink {
             case 'account.resetPasswordFailedWait':
               toastNew({
                 langPackKey: 'ResetPassword.Wait',
-                langPackArguments: [wrapFormattedDuration(formatDuration(result.retry_date - tsNow(true), 2))]
+                langPackArguments: [wrapFormattedDuration(formatDuration(result.retry_date - getServerTime(), 2))]
               });
               break;
             case 'account.resetPasswordRequestedWait':
@@ -127,7 +127,7 @@ export class ForgotPasswordLink {
       this.updateTimeout = undefined
     }
 
-    const now = tsNow(true)
+    const now = getServerTime()
 
     if(this.state.pending_reset_date && this.state.pending_reset_date > now) {
       const diff = this.state.pending_reset_date - now

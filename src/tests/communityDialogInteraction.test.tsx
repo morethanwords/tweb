@@ -154,8 +154,6 @@ describe('Community dialog projection', () => {
       pollVotes: true,
       transitionDuration: 0
     });
-    // every unread chat inside is muted, but the Community itself is not:
-    // gray the badge out without claiming the row is muted
     expect(dialogElement.dom.listEl.classList.contains('no-unmuted-topic'))
     .toBe(true);
   });
@@ -184,7 +182,6 @@ describe('Community dialog projection', () => {
     expect(dialogElement.setBadgeState).toHaveBeenCalledWith(
       expect.objectContaining({muted: true, unread: true, unreadText: '3'})
     );
-    // `is-muted` already grays the badge out — no need for the topic-level class
     expect(dialogElement.dom.listEl.classList.contains('no-unmuted-topic'))
     .toBe(false);
   });

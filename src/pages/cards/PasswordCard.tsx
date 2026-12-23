@@ -15,13 +15,19 @@ import replaceContent from '@helpers/dom/replaceContent';
 import {setDirection} from '@helpers/dom/setInnerHTML';
 import formatDuration from '@helpers/formatDuration';
 import mediaSizes from '@helpers/mediaSizes';
-import {AccountPassword} from '@layer';
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
+import makeError from '@helpers/makeError';
+import noop from '@helpers/noop';
+import {AccountPassword, AuthAuthorization} from '@layer';
+import retryWithFreshSrp, {isPasswordRejected} from '@appManagers/utils/account/retryWithFreshSrp';
 import {LangPackKey, i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 
 import AuthCard from '@/pages/AuthCard';
+import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
+import tooManyAttempts from '@/pages/tooManyAttempts';
 import whenDetached from '@helpers/dom/whenDetached';
 
 if(import.meta.hot) import.meta.hot.accept();
@@ -30,11 +36,6 @@ type Spec = Extract<CardSpec, {name: 'password'}>;
 
 const TEST = false;
 
-/**
- * Card variant of `pagePassword`. Single password input over a `PasswordMonkey`
- * animation, with a "forgot password" link that leads to `emailRecover` (or to
- * full account reset if recovery isn't available).
- */
 export default function PasswordCard(_props: {spec: Spec}) {
   const {managers, navigate, toIm, isLeaving} = useAuthFlow();
 
@@ -44,18 +45,16 @@ export default function PasswordCard(_props: {spec: Spec}) {
 
   let getStateInterval: number | undefined;
   let state: AccountPassword;
+  let statePromise: Promise<AccountPassword> | undefined;
   let resetLoading = false;
   // * an answer that comes after the card has gone - dropped, once the sign-in over the app was closed -
   // * is not taken for a failure: no toast over what is there now, no polling started again
   let gone = false;
   const isGone = () => gone || isLeaving();
 
-  /* ---------- state ---------- */
-
   const [submitting, setSubmitting] = createSignal(false);
   const [nextKey, setNextKey] = createSignal<LangPackKey>('Login.Next');
-
-  /* ---------- input ---------- */
+  const [errorContent, setErrorContent] = createSignal<JSX.Element>();
 
   const passwordInputField = new PasswordInputField({
     label: 'LoginPassword',
@@ -63,14 +62,16 @@ export default function PasswordCard(_props: {spec: Spec}) {
   });
   const passwordInput = passwordInputField.input as HTMLInputElement;
 
-  /* ---------- forgot link ---------- */
-
   const resetLink = i18n('ForgotPassword', [
     anchorCallback(() => {
       if(resetLoading) return;
       resetLoading = true;
 
       managers.passwordManager.requestRecovery().then((res) => {
+        if(isGone()) {
+          return;
+        }
+
         navigate({name: 'emailRecover', payload: {email_pattern: res.email_pattern}});
       }).catch(async(err: ApiError) => {
         if(isGone()) {
@@ -129,8 +130,6 @@ export default function PasswordCard(_props: {spec: Spec}) {
   ]);
   resetLink.classList.add(styles.forgotLink);
 
-  /* ---------- state polling (session relevance) ---------- */
-
   function getState() {
     if(isGone()) {
       return;
@@ -140,21 +139,55 @@ export default function PasswordCard(_props: {spec: Spec}) {
       getStateInterval = window.setInterval(getState, 10e3);
     }
 
-    return !TEST && managers.passwordManager.getState().then((_state) => {
+    if(TEST) {
+      return;
+    }
+
+    const promise = statePromise = forgetFailedRequest(
+      managers.passwordManager.getState(),
+      () => statePromise,
+      () => statePromise = undefined
+    );
+    promise.then((_state) => {
       state = _state;
 
       if(state.hint) {
-        // the user's own words: they order by their own direction
         const hint = htmlToSpan(wrapEmojiText(state.hint));
         setDirection(hint);
         replaceContent(passwordInputField.label, hint);
       } else {
         passwordInputField.setLabel();
       }
-    });
+    }, noop);
+
+    return promise;
   }
 
-  /* ---------- submit ---------- */
+  // * the card has gone while a state the check needs was on its way: the check is not sent
+  function whenStillHere(passwordState: AccountPassword) {
+    if(isGone()) {
+      throw makeError('MIDDLEWARE');
+    }
+
+    return passwordState;
+  }
+
+  /**
+   * The password is checked with the SRP parameters of the state: the first one is waited for when the check comes
+   * before it, and new ones are asked for once more when the server has spent them. Checked without them, any
+   * password came back "incorrect"
+   */
+  async function checkPassword(value: string): Promise<AuthAuthorization> {
+    const passwordState = whenStillHere(state ?? await (statePromise ?? getState()));
+    return retryWithFreshSrp(
+      passwordState,
+      (passwordState) => managers.passwordManager.check(value, passwordState),
+      async() => {
+        state = statePromise = undefined;
+        return whenStillHere(await getState());
+      }
+    );
+  }
 
   function onSubmit(e?: Event) {
     if(e) cancelEvent(e);
@@ -167,19 +200,19 @@ export default function PasswordCard(_props: {spec: Spec}) {
     setSubmitting(true);
     passwordInput.disabled = true;
     setNextKey('PleaseWait');
+    setErrorContent(undefined);
 
     const value = passwordInput.value;
-    passwordInputField.setValueSilently('' + Math.random()); // prevent saving suggestion
+    passwordInputField.setValueSilently('' + Math.random());
     passwordInputField.setValueSilently(value);
 
-    managers.passwordManager.check(value, state).then((response) => {
+    checkPassword(value).then((response) => {
       switch(response._) {
         case 'auth.authorization':
           if(getStateInterval) {
             clearInterval(getStateInterval);
             getStateInterval = undefined;
           }
-          // * the monkey stays until the card is gone (`onCleanup`): the client fades in over it
           toIm();
           break;
         default:
@@ -196,12 +229,17 @@ export default function PasswordCard(_props: {spec: Spec}) {
       setSubmitting(false);
       passwordInput.disabled = false;
       passwordInputField.input.classList.add('error');
+      setNextKey('Login.Next');
 
-      switch(err.type) {
-        default:
-          setNextKey('PASSWORD_HASH_INVALID');
-          passwordInput.select();
-          break;
+      const floodError = tooManyAttempts(err);
+      if(floodError) {
+        setErrorContent(floodError);
+      } else if(isPasswordRejected(err)) {
+        setNextKey('PASSWORD_HASH_INVALID');
+        passwordInput.select();
+      } else {
+        console.error('auth.checkPassword error:', err);
+        setErrorContent(i18n('Error.AnError'));
       }
 
       getState();
@@ -211,13 +249,12 @@ export default function PasswordCard(_props: {spec: Spec}) {
   passwordInput.addEventListener('keypress', function(this, e) {
     this.classList.remove('error');
     setNextKey('Login.Next');
+    setErrorContent(undefined);
 
     if(e.key === 'Enter') {
       return onSubmit();
     }
   });
-
-  /* ---------- lifecycle ---------- */
 
   let cancelFocus: (() => void) | undefined;
   onMount(() => {
@@ -258,7 +295,11 @@ export default function PasswordCard(_props: {spec: Spec}) {
         </MediaHeader>
       }
     >
-      {passwordInputField.container}
+      {/* one grid cell with its error line, so that the line takes no gap of the wrapper while empty */}
+      <div class={styles.fieldWithError}>
+        {passwordInputField.container}
+        <AuthCardError content={errorContent()} describes={passwordInput} />
+      </div>
       {resetLink}
       <Button
         class="btn-primary btn-color-primary"
@@ -272,6 +313,14 @@ export default function PasswordCard(_props: {spec: Spec}) {
           </svg>
         )}
       </Button>
+      {/* * a way back to the number, as tdesktop's Back of its password step: the account asking for a password
+        * may not be the user's (a sign-in a web page handed over), and the card comes back on every start */}
+      <Button
+        class="btn-primary btn-secondary btn-primary-transparent primary"
+        disabled={submitting()}
+        onClick={() => navigate({name: 'signIn'})}
+        text="Login.ResetPassword.Cancel"
+      />
     </AuthCard>
   );
 }

@@ -5,7 +5,6 @@ export default async function namedPromises<T extends Record<string, any>>(
   promises: T,
   log?: ReturnType<typeof logger>
 ): Promise<{[Key in keyof T]: Awaited<T[Key]>}> {
-  //
   const result: Record<string, any> = {};
 
   await Promise.all(

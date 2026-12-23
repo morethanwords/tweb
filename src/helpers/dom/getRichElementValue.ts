@@ -12,7 +12,7 @@ import {ENTITY_ELEMENT_MAP} from '@lib/richTextProcessor/wrapRichText';
 
 export type MarkdownType = 'bold' | 'italic' | 'underline' | 'strikethrough' |
   'monospace' | 'link' | 'mentionName' | 'spoiler' | 'quote' | 'date' |
-  'highlight' | 'subscript' | 'superscript'/*  | 'customEmoji' */;
+  'highlight' | 'subscript' | 'superscript';
 export type MarkdownTag = {
   match: string,
   entityName: Extract<
@@ -21,7 +21,7 @@ export type MarkdownTag = {
     'messageEntityTextUrl' | 'messageEntityMentionName' | 'messageEntitySpoiler' |
     'messageEntityBlockquote' | 'messageEntityFormattedDate' |
     'messageEntityHighlight' | 'messageEntitySubscript' |
-    'messageEntitySuperscript'/*  | 'messageEntityCustomEmoji' */
+    'messageEntitySuperscript'
   >;
 };
 
@@ -29,7 +29,6 @@ function join(...arr: string[]) {
   return arr.join(', ');
 }
 
-// https://core.telegram.org/bots/api#html-style
 export const markdownTags: {[type in MarkdownType]: MarkdownTag} = {
   bold: {
     match: join(
@@ -103,27 +102,9 @@ export const markdownTags: {[type in MarkdownType]: MarkdownTag} = {
     match: join('[style*="superscript"]', 'sup'),
     entityName: 'messageEntitySuperscript'
   }
-  // customEmoji: {
-  //   match: '.custom-emoji',
-  //   entityName: 'messageEntityCustomEmoji'
-  // }
 };
 
 const tabulationMatch = join('[style*="table-cell"]', 'th', 'td');
-
-/* export function getDepth(child: Node, container?: Node) {
-  let depth = 0;
-
-  do {
-    if(child === container) {
-      return depth;
-    }
-
-    ++depth;
-  } while((child = child.parentNode) !== null);
-
-  return depth;
-} */
 
 const BLOCK_TAGS = new Set([
   'DIV',
@@ -163,11 +144,6 @@ function getListItemPrefix(element: HTMLElement) {
   const value = element.hasAttribute('value') && Number.isFinite(valueAttribute) ? valueAttribute : start + index;
   return `${'  '.repeat(depth)}${value}. `;
 }
-
-// const INSERT_NEW_LINE_TAGS = new Set([
-//   'OL',
-//   'UL'
-// ]);
 
 export const SELECTION_SEPARATOR = '\x01';
 
@@ -215,17 +191,10 @@ function checkElementForEntity(
   line: string[],
   currentEntities: {[_ in MessageEntity['_']]?: MessageEntity}
 ) {
-  // let closestTag: MarkdownTag, closestElementByTag: Element, closestDepth = Infinity;
   for(const type in markdownTags) {
     const tag = markdownTags[type as MarkdownType];
     const closest: HTMLElement = element.closest(tag.match + ', [contenteditable="true"]');
     if(closest?.getAttribute('contenteditable') !== null) {
-      /* const depth = getDepth(closest, parentElement.closest('[contenteditable]'));
-      if(closestDepth > depth) {
-        closestDepth = depth;
-        closestTag = tag;
-        closestElementByTag = closest;
-      } */
       continue;
     }
 
@@ -277,9 +246,7 @@ function checkElementForEntity(
         entity.length += value.length;
       }
     } else if(tag.entityName === 'messageEntityMentionName') {
-      // `data-follow` also arrives with pasted HTML, so it is untrusted: only a
-      // numeric user id becomes an entity — a missing one used to throw here and
-      // any other value reached `getUserInput` as NaN, i.e. as `inputUserSelf`.
+      // `data-follow` also arrives with pasted HTML, so it is untrusted: only a numeric user id becomes an entity (any other value would reach `getUserInput` as NaN, i.e. `inputUserSelf`).
       const follow = (closest as HTMLElement).dataset.follow;
       if(!/^\d+$/.test(follow) || !+follow) {
         continue;
@@ -295,7 +262,7 @@ function checkElementForEntity(
       (currentEntities[tag.entityName] ||= pushEntity(entities, {
         _: tag.entityName,
         pFlags: {
-          collapsed: /* closest.classList.contains('can-send-collapsed') &&  */!!closest.dataset.collapsed || undefined
+          collapsed: !!closest.dataset.collapsed || undefined
         },
         offset: offset.offset,
         length: 0
@@ -307,21 +274,13 @@ function checkElementForEntity(
 
       const entity = getFormattedDateEntityByElement(closest, offset.offset, value.length);
       const {originalText, fakeText} = closest.dataset;
-      if(originalText) { // * fix the text
+      if(originalText) {
         entity.length = originalText.length + value.length - fakeText.length; // * can have \x02 (quoting), calculating the difference
         offset.offset += originalText.length - fakeText.length;
-        line[line.length - 1] = line[line.length - 1].replace(fakeText, originalText);
+        line[line.length - 1] = line[line.length - 1].replace(fakeText, () => originalText); // * a function: the text is the message's own, `$&` and all
       }
       entities.push(entity);
-    } /*  else if(tag.entityName === 'messageEntityCustomEmoji') {
-      entities.push({
-        _: tag.entityName,
-        document_id: (closest as HTMLElement).dataset.docId,
-        offset: offset.offset,
-        length: emoji.length
-      });
-    } */ else {
-      // * ignore local visible entities
+    } else {
       if(!(
         tag.entityName === 'messageEntityUnderline' &&
         closest.classList.contains('anchor-url') &&
@@ -360,18 +319,9 @@ export default function getRichElementValue(
   offset: {offset: number, contentEnd?: number} = {offset: 0},
   currentEntities: {[_ in MessageEntity['_']]?: MessageEntity} = {}
 ) {
-  if(node.nodeType === node.TEXT_NODE) { // TEXT
+  if(node.nodeType === node.TEXT_NODE) {
     let nodeValue = node.nodeValue;
-    // if(nodeValue[0] === BOM) {
     nodeValue = nodeValue.replace(BOM_REG_EXP, '');
-    // }
-
-    /* const tabulation = node.parentElement?.closest(tabulationMatch + ', [contenteditable]');
-    if(tabulation?.getAttribute('contenteditable') === null) {
-      nodeValue += ' ';
-      // line.push('\t');
-      // ++offset.offset;
-    } */
 
     if(nodeValue) {
       if(selNode === node) {
@@ -394,7 +344,7 @@ export default function getRichElementValue(
     return;
   }
 
-  if(node.nodeType !== node.ELEMENT_NODE) { // NON-ELEMENT
+  if(node.nodeType !== node.ELEMENT_NODE) {
     return;
   }
 
@@ -405,9 +355,9 @@ export default function getRichElementValue(
   };
 
   const isSelected = selNode === node;
-  const isQuote = /* node.matches(markdownTags.quote.match) &&  */node.matches('.quote'); // * can have inner formatted quotes, check by class
+  const isQuote = node.matches('.quote'); // * can have inner formatted quotes, check by class
   const isBlock = BLOCK_TAGS.has(node.tagName) || isQuote;
-  if(isBlock && ((line.length && line[line.length - 1].slice(-1) !== '\n') || node.tagName === 'BR'/*  || (BLOCK_TAGS.has(node.tagName) && lines.length) */)) {
+  if(isBlock && ((line.length && line[line.length - 1].slice(-1) !== '\n') || node.tagName === 'BR')) {
     pushLine();
   } else {
     const alt = node.dataset.stickerEmoji || (node as HTMLImageElement).alt;
@@ -447,10 +397,8 @@ export default function getRichElementValue(
 
   const isTableCell = node.matches(tabulationMatch);
   const wasEntitiesLength = entities?.length;
-  // const wasLinesLength = lines.length;
   let wasNodeEmpty = true;
 
-  // * prefill currentEntities for current element
   if(node.getAttribute('contenteditable') === null && entities) {
     checkElementForEntity(node, '', entities, offset, line, currentEntities);
   }
@@ -476,7 +424,7 @@ export default function getRichElementValue(
 
   if(isQuote) {
     const lastValue = line[line.length - 1];
-    if(lastValue?.endsWith('\n')) { // slice last linebreak from quote
+    if(lastValue?.endsWith('\n')) {
       line[line.length - 1] = lastValue.slice(0, -1);
       offset.offset -= 1;
     }
@@ -492,7 +440,6 @@ export default function getRichElementValue(
     }
   }
 
-  // can test on text with list (https://www.who.int/initiatives/sports-and-health)
   if(wasNodeEmpty && node.textContent?.replace(/[\r\n]/g, '')) {
     wasNodeEmpty = false;
   }
@@ -505,7 +452,6 @@ export default function getRichElementValue(
     line.push(' ');
     ++offset.offset;
 
-    // * combine entities such as url after adding space
     if(wasEntitiesLength !== undefined) {
       for(let i = wasEntitiesLength, length = entities.length; i < length; ++i) {
         ++entities[i].length;

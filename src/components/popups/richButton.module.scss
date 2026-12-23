@@ -1,6 +1,5 @@
 .popup {
   --popup-width: 22.5rem;
-  // no taller than the window: the body scrolls instead
   --popup-max-height: 100%;
 }
 
@@ -11,7 +10,6 @@
   --iv-scale: 1;
   --page-button-row-spacing: .5rem;
   --page-button-backdrop: var(--surface-color);
-  // collapses with the outer rows' margins to nothing: the section's own padding is the edge
   margin-block: calc(-1 * var(--page-button-row-spacing));
 }
 
@@ -25,7 +23,6 @@
   outline-offset: 2px;
 }
 
-// what the chosen action needs: the link, the text to copy
 .result {
   margin-top: .5rem;
 }

@@ -1,15 +1,9 @@
 import '@helpers/peerIdPolyfill';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
-import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {makeChannelIds} from '@/tests/helpers/channelIds';
 import {SliceEnd} from '@helpers/slicedArray';
-import {logger, LogTypes} from '@lib/logger';
-import {getMiddleware} from '@helpers/middleware';
+import makeChannelHistoryManager from '@/tests/helpers/channelHistoryManager';
 import {Message} from '@layer';
-
-// A chat that cannot be shown (a restriction: sensitive content, an age check) shows nothing, and remembers nothing of
-// it: once it can be shown - sensitive content allowed, the age confirmed, with no reload - its history loads page by
-// page as any other's, instead of stopping at the first page as if that were all of it.
 
 const {peerId, idsManager, mid} = makeChannelIds();
 
@@ -17,28 +11,10 @@ function setup() {
   vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid: vi.fn()} as any);
 
   let restricted = true;
-  const manager = new AppMessagesManager();
-  Object.assign(manager as any, {
-    log: logger('MESSAGES', LogTypes.None),
-    middleware: getMiddleware(),
-    messagesStorageByPeerId: {},
-    historiesStorage: {},
-    appMessagesIdsManager: idsManager,
-    appPeersManager: {
-      isPeerRestricted: () => restricted,
-      isBroadcast: () => false,
-      isChannel: () => true,
-      isMonoforum: () => false,
-      isBotforum: () => false,
-      getPeerMigratedTo: (): PeerId => undefined
-    },
-    appChatsManager: {isForum: () => false},
-    rootScope: {dispatchEvent: vi.fn()}
-  });
+  const manager = makeChannelHistoryManager(idsManager, {isPeerRestricted: () => restricted});
   vi.spyOn(manager, 'getMigration').mockReturnValue(undefined);
   vi.spyOn(manager as any, 'mergeReplyKeyboard').mockReturnValue(false);
 
-  // * the newest page of a channel of 100 posts
   vi.spyOn(manager, 'requestHistory').mockImplementation(async({limit}) => {
     const messages = Array.from({length: limit}, (_, idx) => {
       const message = {_: 'message', id: mid(100 - idx), mid: mid(100 - idx), peerId, date: 100 - idx, message: '', pFlags: {}} as any as Message.message;

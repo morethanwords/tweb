@@ -2,24 +2,24 @@ import type {ServiceDownloadTaskPayload} from '@lib/serviceWorker/serviceMessage
 import type ServiceMessagePort from '@lib/serviceWorker/serviceMessagePort';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import makeError from '@helpers/makeError';
-import pause from '@helpers/schedulers/pause';
+import withTimeout from '@helpers/schedulers/withTimeout';
+import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {logger} from '@lib/logger';
 import {invokeVoidAll, log} from '@lib/serviceWorker/index.service';
 
 type DownloadType = Uint8Array;
 type DownloadItem = ServiceDownloadTaskPayload & {
   log: ReturnType<typeof logger>,
-  // transformStream: TransformStream<DownloadType, DownloadType>,
   readableStream: ReadableStream<DownloadType>,
-  // writableStream: WritableStream<DownloadType>,
-  // writer: WritableStreamDefaultWriter<DownloadType>,
-  // controller: TransformStreamDefaultController<DownloadType>,
   controller: ReadableStreamController<Uint8Array>,
   promise: CancellablePromise<void>,
-  // downloadPromise: Promise<void>,
-  used?: boolean
+  used?: boolean,
+  port: MessageEventSource
 };
 const downloadMap: Map<string, DownloadItem> = new Map();
+// a download is made in the MTProto worker after the tab has heard of its request, two threads away and back: busy ones take longer than any fixed pause, so the request waits, up to this
+const DOWNLOAD_WAIT_TIMEOUT = 10e3;
+const downloadWaits: Map<string, CancellablePromise<void>> = new Map();
 const DOWNLOAD_ERROR = makeError('UNKNOWN');
 const DOWNLOAD_TEST = false;
 
@@ -28,7 +28,7 @@ const DOWNLOAD_TEST = false;
 type A = Parameters<ServiceMessagePort<false>['addMultipleEventsListeners']>[0];
 
 const events: A = {
-  download: (payload) => {
+  download: (payload, source) => {
     const {id} = payload;
     if(downloadMap.has(id)) {
       return Promise.reject(DOWNLOAD_ERROR);
@@ -37,16 +37,7 @@ const events: A = {
     const log = logger('DOWNLOAD-' + id);
     log('prepare');
 
-    // const y = (20 * 1024 * 1024) / payload.limitPart;
-    // const strategy = new ByteLengthQueuingStrategy({highWaterMark: y});
-    // let controller: TransformStreamDefaultController<DownloadType>;
     const strategy = new CountQueuingStrategy({highWaterMark: 1});
-    // const transformStream = new TransformStream<DownloadType, DownloadType>(/* {
-    //   start: (_controller) => controller = _controller,
-    // },  */undefined, strategy, strategy);
-
-    // const {readable, writable} = transformStream;
-    // const writer = writable.getWriter();
 
     const promise = deferredPromise<void>();
     promise.then(() => {
@@ -56,8 +47,6 @@ const events: A = {
     }, () => {
       downloadMap.delete(id);
     });
-
-    // writer.closed.then(promise.resolve, promise.reject);
 
     let controller: ReadableStreamController<any>;
     const readable = new ReadableStream({
@@ -71,27 +60,18 @@ const events: A = {
       }
     }, strategy);
 
-    // writer.closed.catch(noop).finally(() => {
-    //   log.error('closed writer');
-    //   onEnd();
-    // });
-
-    // const downloadPromise = writer.closed.catch(() => {throw DOWNLOAD_ERROR;});
     const item: DownloadItem = {
       ...payload,
-      // transformStream,
       readableStream: readable,
-      // writableStream: writable,
-      // writer,
-      // downloadPromise,
       promise,
       controller,
-      log
+      log,
+      port: source
     };
 
     downloadMap.set(id, item);
+    downloadWaits.get(id)?.resolve();
 
-    // return downloadPromise;
     return promise.catch(() => {throw DOWNLOAD_ERROR});
   },
 
@@ -101,10 +81,6 @@ const events: A = {
       return Promise.reject();
     }
 
-    // log('got chunk', id, chunk.length);
-
-    // return item.controller.enqueue(chunk);
-    // return item.writer.write(chunk);
     // @ts-ignore
     return item.controller.enqueue(chunk);
   },
@@ -118,8 +94,6 @@ const events: A = {
     item.log('finalize');
 
     item.promise.resolve();
-    // return item.controller.terminate();
-    // return item.writer.close();
     return item.controller.close();
   },
 
@@ -132,8 +106,6 @@ const events: A = {
     item.log('cancel');
 
     item.promise.reject();
-    // return item.controller.error();
-    // return item.writer.abort();
     return item.controller.error();
   }
 };
@@ -143,14 +115,26 @@ export default function handleDownload(serviceMessagePort: ServiceMessagePort<fa
 
   return {
     onDownloadFetch,
-    onClosedWindows: cancelAllDownloads
+    onClosedWindows: cancelAllDownloads,
+    onPortGone: cancelDownloadsThrough
   };
+}
+
+// the port these come through is gone and no more parts come: they fail rather than wait for good; one with all its parts (finalized) is read to its end
+function cancelDownloadsThrough(port: MessageEventSource) {
+  for(const item of downloadMap.values()) {
+    if(item.port === port && !item.promise.isFulfilled) {
+      item.log('its port has gone');
+      item.promise.reject(DOWNLOAD_ERROR);
+      item.controller.error(DOWNLOAD_ERROR);
+    }
+  }
 }
 
 function onDownloadFetch(event: FetchEvent, params: string) {
   invokeVoidAll('downloadRequestReceived', params);
 
-  const promise = pause(100).then(() => {
+  const promise = waitForDownload(params).then(() => {
     const item = downloadMap.get(params);
     if(!item || (item.used && !DOWNLOAD_TEST)) {
       log.warn('no such download', params);
@@ -167,11 +151,25 @@ function onDownloadFetch(event: FetchEvent, params: string) {
   event.respondWith(promise);
 }
 
+function waitForDownload(id: string) {
+  if(downloadMap.has(id)) {
+    return Promise.resolve();
+  }
+
+  let wait = downloadWaits.get(id);
+  if(!wait) {
+    downloadWaits.set(id, wait = deferredPromise());
+    forgetSettledRequest(downloadWaits, id, wait);
+    withTimeout(wait, DOWNLOAD_WAIT_TIMEOUT).then(() => wait.resolve());
+  }
+
+  return wait;
+}
+
 function cancelAllDownloads() {
   log('cancelling all downloads');
   if(downloadMap.size) {
     for(const [id, item] of downloadMap) {
-      // item.writer.abort().catch(noop);
       item.controller.error();
     }
   }

@@ -8,6 +8,7 @@ import {keepMe} from '@helpers/keepMe';
 import Modes from '@config/modes';
 import pause from '@helpers/schedulers/pause';
 import throttle from '@helpers/schedulers/throttle';
+import {joinDeepPath} from '@helpers/object/setDeepProperty';
 import AccountController from '@lib/accounts/accountController';
 import commonStateStorage from '@lib/commonStateStorage';
 import I18n, {i18n} from '@lib/langPack';
@@ -16,6 +17,7 @@ import {MAX_PASSCODE_LENGTH} from '@lib/passcode/constants';
 import {useLockScreenHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import ChatBackgroundGradientRenderer from '@components/chat/gradientRenderer';
 import type PasswordInputField from '@components/passwordInputField';
+import type {StateSettings} from '@config/state';
 import ripple from '@components/ripple';
 import Space from '@components/space';
 import Background from '@components/passcodeLock/background';
@@ -38,6 +40,11 @@ type StateStore = {
 
 const MAX_ATTEMPTS = 5;
 const MAX_ATTEMPTS_TIMEOUT_SEC = 60;
+const CAN_ATTEMPT_AGAIN_KEY = joinDeepPath('passcode', 'canAttemptAgainOn');
+const saveCanAttemptAgainOn = (settings: StateSettings, time: number | null) => {
+  settings.passcode.canAttemptAgainOn = time;
+  return commonStateStorage.setSettings(settings, {keys: [CAN_ATTEMPT_AGAIN_KEY]});
+};
 
 
 const PasscodeLockScreen: Component<{
@@ -94,7 +101,7 @@ const PasscodeLockScreen: Component<{
     const listenerDoc = Modes.a11y ? doc : getAppWindow().document;
     const listener = (e: KeyboardEvent) => {
       if(!Modes.a11y) {
-        const activeDoc = getAppWindow().document; // active window (the PiP doc when popped out)
+        const activeDoc = getAppWindow().document;
         if(activeDoc.activeElement && activeDoc.activeElement.tagName === 'INPUT') return;
       } else if(e.defaultPrevented || store.isLogoutPopupOpen ||
         e.target !== doc.body && e.target !== container) return;
@@ -143,8 +150,7 @@ const PasscodeLockScreen: Component<{
 
     store.tooManyAttempts = false;
     attempts = 0;
-    settings.passcode.canAttemptAgainOn = null;
-    commonStateStorage.set({settings});
+    saveCanAttemptAgainOn(settings, null);
     return true;
   };
 
@@ -167,8 +173,7 @@ const PasscodeLockScreen: Component<{
         if(attempts > MAX_ATTEMPTS) {
           store.tooManyAttempts = true;
           const settings = structuredClone(await commonStateStorage.get('settings', false));
-          settings.passcode.canAttemptAgainOn = Date.now() + MAX_ATTEMPTS_TIMEOUT_SEC * 1000;
-          await commonStateStorage.set({settings});
+          await saveCanAttemptAgainOn(settings, Date.now() + MAX_ATTEMPTS_TIMEOUT_SEC * 1000);
         }
       }
     } catch{
@@ -227,12 +232,13 @@ const PasscodeLockScreen: Component<{
         <div class={styles.Description}>
           {
             i18n(
-              totalAccounts() > 1 ? // Gonna be `false` when undefined
+              totalAccounts() > 1 ?
                 'PasscodeLock.ForgotPasscode.MultipleAccounts' :
                 'PasscodeLock.ForgotPasscode.OneAccount',
               [
                 <button
                   class={styles.LogoutButton}
+                  data-text-link
                   aria-label={I18n.format('LogOut', true)}
                   onClick={() => {
                     store.isLogoutPopupOpen = true;
@@ -251,7 +257,6 @@ const PasscodeLockScreen: Component<{
         confirmButtonContent={i18n('LogOut')}
         onConfirm={() => {
           apiManagerProxy.invokeVoid('forceLogout', undefined);
-          // store.isLogoutPopupOpen = false
         }}
         onClose={() => void(store.isLogoutPopupOpen = false)}
       />

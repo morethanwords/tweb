@@ -1,19 +1,9 @@
 import {test, expect} from '@playwright/test';
+import {lottieAssetUrl, openLottiePage, recordUnhandledRejections, unhandledRejections} from './lottie.helpers';
 
 test('cleans up a player when tlottie rejects an animation', async({page}) => {
-  await page.addInitScript(() => {
-    (window as any).__lottieUnhandledRejections = [];
-    window.addEventListener('unhandledrejection', (event) => {
-      (window as any).__lottieUnhandledRejections.push(String(event.reason));
-    });
-  });
-
-  await page.goto('/');
-  await page.waitForFunction(
-    () => typeof (window as any).lottieLoader?.loadAnimationFromURL === 'function',
-    null,
-    {timeout: 30_000}
-  );
+  await recordUnhandledRejections(page);
+  await openLottiePage(page);
 
   const loadResult = await page.evaluate(async() => {
     const container = document.createElement('div');
@@ -47,18 +37,13 @@ test('cleans up a player when tlottie rejects an animation', async({page}) => {
   );
   await page.waitForTimeout(100);
 
-  expect(await page.evaluate(() => (window as any).__lottieUnhandledRejections)).toEqual([]);
+  expect(await unhandledRejections(page)).toEqual([]);
 });
 
 test('frame-driven players render only explicitly requested frames', async({page}) => {
-  await page.goto('/');
-  await page.waitForFunction(
-    () => typeof (window as any).lottieLoader?.loadAnimationFromURL === 'function',
-    null,
-    {timeout: 30_000}
-  );
+  await openLottiePage(page);
 
-  const result = await page.evaluate(async() => {
+  const result = await page.evaluate(async(url) => {
     const container = document.createElement('div');
     container.style.cssText = 'width:64px;height:64px;';
     document.body.append(container);
@@ -71,7 +56,7 @@ test('frame-driven players render only explicitly requested frames', async({page
       autoplay: false,
       noOffscreen: true,
       skipFirstFrameRendering: true
-    }, '/assets/tgs/key.json');
+    }, url);
     const frames: number[] = [];
     player.addEventListener('enterFrame', (frameNo: number) => frames.push(frameNo));
 
@@ -91,7 +76,7 @@ test('frame-driven players render only explicitly requested frames', async({page
     player.remove();
     container.remove();
     return {framesBeforeRequest, renderedFrame};
-  });
+  }, lottieAssetUrl('key.json'));
 
   expect(result.framesBeforeRequest).toEqual([]);
   expect(result.renderedFrame).toBe(1);
@@ -103,20 +88,11 @@ test('keeps worker preloading silent when WebAssembly SIMD is unavailable', asyn
       configurable: true,
       value: () => false
     });
-    (window as any).__lottieUnhandledRejections = [];
-    window.addEventListener('unhandledrejection', (event) => {
-      (window as any).__lottieUnhandledRejections.push(String(event.reason));
-    });
   });
+  await recordUnhandledRejections(page);
+  await openLottiePage(page);
 
-  await page.goto('/');
-  await page.waitForFunction(
-    () => typeof (window as any).lottieLoader?.loadLottieWorkers === 'function',
-    null,
-    {timeout: 30_000}
-  );
-
-  const result = await page.evaluate(async() => {
+  const loadError = await page.evaluate(async() => {
     const loader = (window as any).lottieLoader;
     await loader.loadLottieWorkers();
 
@@ -139,12 +115,9 @@ test('keeps worker preloading silent when WebAssembly SIMD is unavailable', asyn
     }
 
     await new Promise((resolve) => setTimeout(resolve, 100));
-    return {
-      loadError,
-      unhandledRejections: (window as any).__lottieUnhandledRejections
-    };
+    return loadError;
   });
 
-  expect(result.loadError).toBe('NO_WASM');
-  expect(result.unhandledRejections).toEqual([]);
+  expect(loadError).toBe('NO_WASM');
+  expect(await unhandledRejections(page)).toEqual([]);
 });

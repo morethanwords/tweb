@@ -32,7 +32,6 @@ const PowerSaving = () => {
       'video',
       'gif',
       ['stickers', ['stickers_panel', 'stickers_chat', 'emoji_appear']],
-      // ['emoji', ['emoji_panel', 'emoji_messages']],
       ['effects', ['effects_reactions', 'effects_premiumstickers', 'effects_emoji']],
       ['chat', ['chat_background', 'chat_spoilers']],
       'animations',
@@ -84,8 +83,6 @@ const PowerSaving = () => {
 
     const animationsField = fields.find((field) => field.key === 'animations');
     const motionField = fields.find((field) => field.key === 'motion');
-    // * motion is a part of the interface animations, and the system's reduce motion holds it off
-    // * by itself: held, the row is off and takes no input, while the setting under it is kept
     const isMotionHeld = () => !animationsField.checkboxField.checked || liteMode.isMotionHeldBySystem();
 
     const updateDisability = (values: StateSettings['liteMode']) => {
@@ -108,7 +105,10 @@ const PowerSaving = () => {
       motionField.checkboxField.setValueSilently(!motionHeld && !values.motion);
     };
 
+    // * a change made while an earlier one waits is the later word: the earlier write must not land after it
+    let lastChange = 0;
     tab.listenerSetter.add(formEl)('change', async() => {
+      const change = ++lastChange;
       const values: StateSettings['liteMode'] = {} as any;
       fields.forEach((field) => {
         const checked = field.checkboxField.checked;
@@ -120,6 +120,9 @@ const PowerSaving = () => {
       updateDisability(values);
       if(values.all && !appSettings.liteMode.all) {
         await pause(200);
+        if(change !== lastChange) {
+          return;
+        }
       }
 
       setAppSettings('liteMode', values);
@@ -127,7 +130,6 @@ const PowerSaving = () => {
 
     updateDisability(appSettings.liteMode);
 
-    // * the system's reduce motion can change while the tab is open
     createEffect(on(useReducedMotion(), () => {
       motionField.row.container.querySelector('.row-subtitle')?.replaceChildren(i18n(motionInfoKey()));
       updateDisability(appSettings.liteMode);

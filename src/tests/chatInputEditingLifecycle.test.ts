@@ -304,7 +304,6 @@ for(const interruption of ['none', 'peer', 'typed', 'rewritten', 'new-edit'] as 
     if(interruption === 'new-edit') host.editMsgId = 2;
     pending.resolve();
     await task;
-    // the field goes whole, with what was typed while it was checked; one gone or holding an edit stays
     const left = interruption !== 'peer' && interruption !== 'new-edit';
     expect(host.clearInput).toHaveBeenCalledTimes(left ? 1 : 0);
     expect(host.managers.appMessagesManager.readAllHistory).toHaveBeenCalledTimes(left ? 1 : 0);
@@ -404,9 +403,6 @@ test('looks the forwarded messages up before the field goes, so that everything 
   } finally {sending.restore();}
 });
 
-// Enter typed outside the field sends from it and puts the focus back on keyup. A send that opened a
-// popup meanwhile (the rich-message Premium confirmation) keeps it: focus pulled back under the popup
-// took the popup's next Enter and sent again.
 test('a send from outside the field returns the focus to it unless it opened a popup', async() => {
   const {default: overlayCounter} = await import('@helpers/overlayCounter');
   const {setAppSettingsSilent} = await import('@stores/appSettings');

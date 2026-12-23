@@ -37,14 +37,9 @@ export default function setAttachmentSize({
   noMinSize?: boolean
 }) {
   const _isWebDocument = isWebDocument(photo);
-  // if(_isWebDocument && pushDocumentSize === undefined) {
-  //   pushDocumentSize = true;
-  // }
-
   if(!photoSize && !size) {
     photoSize = choosePhotoSize(photo, boxWidth, boxHeight, undefined, pushDocumentSize);
   }
-  // console.log('setAttachmentSize', photo, photo.sizes[0].bytes, div);
 
   const isDocument = photo?._ === 'document';
   if(size) {
@@ -87,21 +82,14 @@ export default function setAttachmentSize({
     }
 
     const minWidth = (photo as MyDocument)?.type === 'video' && canHaveVideoPlayer ? MIN_VIDEO_SIDE_SIZE : MIN_IMAGE_WIDTH;
-    if(/* isFit &&  */boxSize.width < minWidth && message) { // if image is too narrow
+    if(boxSize.width < minWidth && message) { // if image is too narrow
       boxSize = makeMediaSize(minWidth, boxSize.height);
       isFit = false;
     }
   }
 
-  // if(element instanceof SVGForeignObjectElement) {
-  //   element.setAttributeNS(null, 'width', '' + w);
-  //   element.setAttributeNS(null, 'height', '' + h);
-
-  //   //console.log('set dimensions to svg element:', element, w, h);
-  // } else {
   element.style.width = boxSize.width + 'px';
   element.style.height = boxSize.height + 'px';
-  // }
 
   return {photoSize, size, isFit};
 }

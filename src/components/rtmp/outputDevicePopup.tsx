@@ -8,22 +8,11 @@ import Row from '@components/rowTsx';
 import '@components/rtmp/outputDevicePopup.scss';
 import Section from '@components/section';
 
-// Generic device picker. Originally the RTMP livestream popup for choosing an
-// audio output; now also the picker used by the in-call settings sheet and
-// the Speakers-and-Camera settings tab.
-//
-// `kind` decides which `enumerateDevices()` slice we offer, `currentId` is the
-// currently-selected device id (empty string = OS default), and `onPick` fires
-// with the new id once the user confirms.
 export type OutputDevicePopupOptions = {
   kind: MediaDeviceKind,
   currentId?: string,
   titleLangKey?: LangPackKey,
   onPick: (deviceId: string) => void,
-  // Fires when `currentId` is set but missing from the live enumerateDevices
-  // list (e.g. the user unplugged the device since picking it). Callers wire
-  // this to clear the matching `appSettings.callDevices.*` field so the
-  // picker UI and the persisted state agree on "Default is now selected".
   onStaleCurrentId?: () => void
 };
 
@@ -43,10 +32,6 @@ export default function showOutputDevicePopup(options: OutputDevicePopupOptions)
         const filtered = list.filter((d) => d.kind === options.kind);
         setDevices(filtered);
 
-        // If the persisted id is set but the device is gone, fall back to
-        // Default in the UI and notify the caller so it can clear the
-        // stored id — otherwise the radio list shows nothing selected and
-        // the next call attempt would still try the dead id.
         if(
           !prunedStaleId &&
           chosenDeviceId() &&
@@ -61,8 +46,6 @@ export default function showOutputDevicePopup(options: OutputDevicePopupOptions)
 
     onMount(() => {
       refresh();
-      // Re-enumerate if the user plugs/unplugs a device while the picker is
-      // open — keeps the radio list in sync without forcing a reopen.
       navigator.mediaDevices.addEventListener?.('devicechange', refresh);
       onCleanup(() => navigator.mediaDevices.removeEventListener?.('devicechange', refresh));
     });

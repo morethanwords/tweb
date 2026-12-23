@@ -45,6 +45,7 @@ vi.mock('@components/checkboxField', () => ({
 import {ButtonMenuSync} from '@components/buttonMenu';
 import CheckboxField from '@components/checkboxField';
 import ListenerSetter from '@helpers/listenerSetter';
+import {createSignal} from 'solid-js';
 import '@/tests/helpers/a11yLayer';
 
 function pressKey(element: HTMLElement, key: string) {
@@ -57,7 +58,6 @@ describe('ButtonMenu separators', () => {
   const tags = (menu: HTMLElement) => [...menu.children].map((child) => child.tagName);
 
   it('draws none ahead of the first item or past the last, only between items', () => {
-    // what is left of a menu once the items before a separated one failed their verify
     expect(tags(ButtonMenuSync({buttons: [
       {regularText: 'Remove', separator: true, onClick: vi.fn()}
     ]}))).toEqual(['DIV']);
@@ -91,6 +91,40 @@ describe('ButtonMenu keyboard accessibility', () => {
     menu.focus();
     pressKey(menu, 'ArrowUp');
     expect(document.activeElement).toBe(menu.lastElementChild);
+  });
+
+  it('reaches a slider entry by the arrows without activating it', () => {
+    const onClick = vi.fn();
+    const textElement = document.createElement('div');
+    const range = document.createElement('input');
+    range.type = 'range';
+    textElement.append(range);
+    const menu = ButtonMenuSync({buttons: [
+      {regularText: 'Model', onClick},
+      {textElement, onClick: undefined, separator: true}
+    ]});
+    menu.classList.add('active');
+    document.body.append(menu);
+    const [item] = menu.querySelectorAll<HTMLElement>('.btn-menu-item');
+
+    item.focus();
+    expect(pressKey(item, 'ArrowDown').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(range);
+
+    expect(pressKey(range, 'ArrowRight').defaultPrevented).toBe(false);
+    expect(pressKey(range, 'Enter').defaultPrevented).toBe(false);
+    expect(pressKey(range, ' ').defaultPrevented).toBe(false);
+    expect(pressKey(range, 'Home').defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(range);
+    expect(pressKey(range, 'End').defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(range);
+    expect(onClick).not.toHaveBeenCalled();
+    expect(mocks.close).not.toHaveBeenCalled();
+
+    pressKey(range, 'ArrowDown');
+    expect(document.activeElement).toBe(item);
+    pressKey(item, 'ArrowUp');
+    expect(document.activeElement).toBe(range);
   });
 
   it('uses menu semantics and activates action rows with Enter and Space', () => {
@@ -187,5 +221,35 @@ describe('ButtonMenu keyboard accessibility', () => {
     expect(inputs[0].checked).toBe(true);
     expect(inputs[1].checked).toBe(false);
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ButtonMenu choice of one shown by the items', () => {
+  afterEach(() => document.body.replaceChildren());
+
+  it('tells which item is chosen, and keeps it up as the choice changes while the menu is', () => {
+    const [chosen, setChosen] = createSignal('a');
+    const listenerSetter = new ListenerSetter();
+    const menu = ButtonMenuSync({
+      listenerSetter,
+      buttons: ['a', 'b'].map((id) => ({regularText: id, chosen: () => chosen() === id, onClick: vi.fn()}))
+    });
+    const items = [...menu.querySelectorAll<HTMLElement>('.btn-menu-item')];
+    expect(items.map((item) => item.getAttribute('role'))).toEqual(['menuitemradio', 'menuitemradio']);
+    expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+
+    setChosen('b');
+    expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(['false', 'true']);
+
+    listenerSetter.removeAll();
+    setChosen('a');
+    expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual(['false', 'true']);
+  });
+
+  it('an item that is no choice stays a menuitem with no checked state', () => {
+    const menu = ButtonMenuSync({buttons: [{regularText: 'Edit', onClick: vi.fn()}]});
+    const item = menu.querySelector<HTMLElement>('.btn-menu-item');
+    expect(item.getAttribute('role')).toBe('menuitem');
+    expect(item.hasAttribute('aria-checked')).toBe(false);
   });
 });

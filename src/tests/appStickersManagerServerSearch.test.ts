@@ -42,11 +42,6 @@ function createManager(language = 'ru') {
   return {manager, invokeApi, invokeApiHashable, saveDoc, dispatchEvent};
 }
 
-/**
- * A search by emoji (`messages.getStickers` and the user's own stickers: the suggestions over the composer, the
- * media editor's emoji groups, the premium stickers) is kept for the session. One that failed was kept as well, and
- * every later ask for the same emoji got that failure until the page was reloaded.
- */
 describe('AppStickersManager.getStickersByEmoticon', () => {
   const search = (manager: AppStickersManager) => manager.getStickersByEmoticon({emoticon: '🐱', includeServerStickers: true});
 
@@ -82,7 +77,6 @@ describe('AppStickersManager.getStickersByEmoticon', () => {
   it('refreshes a found sticker\'s reference by asking the server anew, past the search kept and its hash', async() => {
     const {manager, saveDoc} = createManager();
     const found = (fileReference: number) => ({_: 'document', id: '1', file_reference: [fileReference]});
-    // * the server says nothing new to the hash of what it said last: those stickers, out-of-date references and all
     const invokeApi = vi.fn(async(_method: string, params: {hash?: number}) => {
       return params.hash === 7 ?
         {_: 'messages.stickersNotModified'} :
@@ -113,7 +107,6 @@ describe('AppStickersManager.getStickerSet', () => {
     keywords: [] as any[]
   });
 
-  // * the set kept on the device cannot be read: the storage fails, as a database closed under it does
   function createLoading() {
     const created = createManager();
     Object.assign(created.manager as any, {
@@ -160,10 +153,6 @@ describe('AppStickersManager.getAnimatedEmojiSounds', () => {
   });
 });
 
-/**
- * Faving or unfaving a sticker changes the list at once and tells the panel and the toast (`sticker_updated`). When the
- * server did not take it, the sticker stayed (un)faved here until a reload.
- */
 describe('AppStickersManager.faveSticker', () => {
   testListChangeRefusals((faved, limit = 5) => {
     const {manager, invokeApiHashable, dispatchEvent} = createManager();
@@ -186,12 +175,6 @@ describe('AppStickersManager.faveSticker', () => {
   });
 });
 
-/**
- * The sticker an empty private chat greets with (`getGreetingSticker`, the placeholder of `renderEmptyPlaceholder`)
- * comes from a search by emoji (`messages.getStickers`), made once and kept. A search that failed - offline 5 seconds
- * after the start, when it is preloaded - or found nothing was kept as well, here and by the emoji: every empty chat's
- * placeholder failed with it, and was not shown, until the page was reloaded.
- */
 describe('AppStickersManager.getGreetingSticker', () => {
   it.each([
     ['the search failed', false, () => Promise.reject({type: 'NETWORK_BAD_REQUEST'})],
@@ -264,13 +247,11 @@ describe('AppStickersManager.searchStickersOnServer', () => {
     await manager.searchStickersOnServer('cat', 50);
     expect(invokeApi).toHaveBeenCalledTimes(2);
 
-    // * the interface language changed: the server is asked again
     (manager as any).networkerFactory.language = 'de';
     await manager.searchStickersOnServer('cat');
     expect(invokeApi).toHaveBeenCalledTimes(3);
     expect(invokeApi.mock.calls[2][1].lang_code).toEqual(['de', 'en']);
 
-    // * a refreshed reference asks for the page anew
     await manager.searchStickersOnServer('cat', 0, true);
     expect(invokeApi).toHaveBeenCalledTimes(4);
   });
@@ -283,7 +264,6 @@ describe('AppStickersManager.searchStickersOnServer', () => {
     const context = saveDoc.mock.calls[0][1];
     expect(context).toEqual({type: 'stickerSearchQuery', q: 'cat', offset: 0, langCodes: ['ru', 'en']});
 
-    // * the interface language changed since: the page is asked for as it was
     (manager as any).networkerFactory.language = 'de';
     const references = new ReferencesStorage();
     Object.assign(references as any, {appStickersManager: manager});
@@ -369,18 +349,15 @@ describe('createStickersSearch', () => {
     expect((await search.local()).map((doc) => doc.id)).toEqual(['1', '2']);
 
     const first = search.more();
-    // * the first page waits for typing to pause
     await vi.advanceTimersByTimeAsync(399);
     expect(searchStickersOnServer).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect((await first).map((doc) => doc.id)).toEqual(['3', '4']);
     expect(searchStickersOnServer).toHaveBeenLastCalledWith('cat', 0);
 
-    // * the later ones do not wait
     expect((await search.more()).map((doc) => doc.id)).toEqual(['5']);
     expect(searchStickersOnServer).toHaveBeenLastCalledWith('cat', 3);
 
-    // * nothing more
     expect(search.more()).toBeUndefined();
   });
 
@@ -438,7 +415,6 @@ describe('createStickersSearch', () => {
     expect((await first).map((doc) => doc.id)).toEqual(['2']);
     expect(searchStickersOnServer.mock.calls.map((call) => call[1])).toEqual([0, 1, 2]);
 
-    // * with every page seen, nothing was found
     const all = createManagers([], {0: {ids: ['1'], nextOffset: 1}, 1: {ids: ['1']}});
     const none = createStickersSearch(all.managers, 'cat', [doc('1')]);
     const empty = none.first([]);
@@ -450,7 +426,6 @@ describe('createStickersSearch', () => {
 
   it('asks for a page that did not come again on a scroll, never in a loop', async() => {
     vi.useFakeTimers();
-    // * the sentinel stays near the end: every observation says so, a task later
     class NearEndObserver {
       private targets: Set<Element> = new Set();
       constructor(private callback: IntersectionObserverCallback) {}
@@ -473,7 +448,6 @@ describe('createStickersSearch', () => {
     searchStickersOnServer.mockImplementation((query, offset) => offset && down ? Promise.reject(new Error('NETWORK')) : answer(query, offset));
 
     const search = createStickersSearch(managers, 'cat');
-    // * what scrolls may be inside the root (the media editor's tab), and its scroll does not bubble
     const root = document.createElement('div');
     const scroller = document.createElement('div');
     root.append(scroller);
@@ -492,7 +466,6 @@ describe('createStickersSearch', () => {
     expect(received).toEqual(['1', '2']);
     expect(searchStickersOnServer).toHaveBeenCalledTimes(3);
 
-    // * a search left behind does not ask on a scroll
     const left = createStickersSearch(managers, 'dog');
     down = true;
     left.paginate(document.createElement('div'), root, () => {});

@@ -136,7 +136,6 @@ const EditTopic: Component = () => {
     const isNew = !threadId;
     const isGeneral = threadId === GENERAL_TOPIC_ID;
     tab.container.classList.add('edit-topic-container');
-    // title is set by the scaffold (function of threadId)
 
     if(threadId) {
       topic = originalTopic = copy(await tab.managers.dialogsStorage.getForumTopic(peerId, threadId));
@@ -287,7 +286,6 @@ const EditTopic: Component = () => {
 
       promises.push(promise);
 
-      // the emoji picker takes the content element's place, exactly as it did before
       sectionContent.replaceWith(emojiTab.container);
       tab.scrollable.append(section);
     } else {

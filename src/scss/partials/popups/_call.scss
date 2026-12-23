@@ -1,15 +1,5 @@
 @use "../../shared" as *;
 
-/*
- * P2P call popup — iOS-style layout backed by the shared
- * ChatBackgroundGradientRenderer (canvas) instead of CSS blobs, so the
- * "Telegram swirl" gradient stays consistent with chat backgrounds.
- *
- * Layout switches on `.no-video`:
- *   - no-video: avatar / name / duration centred as a column over the gradient
- *   - with video: column shrinks and pins to the top; video tiles cover
- */
-
 .popup-call {
   $parent: ".popup";
 
@@ -17,11 +7,6 @@
     &-header {
       width: 100%;
       align-items: center;
-      // Three slots — close (start, auto-added by PopupElement), emojis
-      // (center), action cluster (end). The emoji slot is absolute-centred
-      // (see `.call-emojis` below) so it stays in the geometric middle of
-      // the header even when the close and action clusters have different
-      // widths.
       justify-content: space-between;
       padding: .25rem .5rem;
     }
@@ -53,7 +38,7 @@
     .popup-header,
     .call-button,
     .call-button-text,
-    .call-emojis,
+    .encryption-badge-track,
     .call-party-state {
       opacity: 1;
     }
@@ -69,17 +54,8 @@
     }
   }
 
-  // ===== Gradient canvases (ChatBackgroundGradientRenderer × 3) =====
-  //
-  // One canvas per state is mounted at popup creation; the JS keeps all
-  // three drifting via `toNextPosition`. State change bumps the next
-  // canvas's z-index above the prev one and flips `is-hidden` on each — the
-  // opacity transition here handles the crossfade.
-  //
-  // z-index sits at -3 by default so it stays BELOW the video container
-  // (-1) and the avatar / buttons / header above. During a state swap the
-  // JS bumps the next canvas to -2 (still below the video) so it stacks
-  // above the prev gradient but never covers the call video.
+  // z-index -3 keeps it below the video container (-1); during a state swap JS bumps the next canvas to -2: above the previous
+  // gradient, never over the call video.
 
   &-gradient {
     position: absolute;
@@ -101,12 +77,10 @@
     }
   }
 
-  // ===== Header layout =====
-
   .popup-header {
     z-index: 2;
     flex: 0 0 auto;
-    position: relative; // anchor for absolute-positioned emoji slot
+    position: relative;
 
     .btn-icon {
       color: #fff;
@@ -120,33 +94,13 @@
     margin-inline-start: auto;
   }
 
-  // Absolute-centre the emoji slot so unequal close/action cluster widths
-  // don't push the emojis off-axis. The translate keeps the slot anchored to
-  // its midpoint while leaving it out of the flex flow.
-  &-emojis {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%) scale(1.3125);
-    transform-origin: center;
-    pointer-events: none;
-    white-space: nowrap;
-
-    .emoji {
-      margin: 0 .125rem;
-    }
+  // The call's key (_encryptionBadge.scss): a pill in the middle of the header, never nearer the header's buttons than .5rem (a
+  // side's padding, the close button or the two at the end, and that air); a narrow panel shortens its words.
+  .encryption-badge {
+    --encryption-badge-top: .75rem;
+    --encryption-badge-max-width: calc(100% - 2 * (.5rem + 2 * 2.5rem + .25rem + .5rem));
   }
 
-  // ===== Avatar / name / duration column =====
-
-  // Absolute-positioned with top + translateY anchoring so the entire column
-  // can slide smoothly between centred (no-video) and pinned-to-top (video)
-  // via two transitionable properties. Inner elements (avatar / title /
-  // subtitle) also transition their sizes with the same timing so the
-  // slide and shrink land in lockstep.
-  //
-  // - no-video: top: 50%, transform: translateY(-50%)  →  centred
-  // - video:    top: 3.5rem, transform: translateY(0)  →  pinned below header
   &-info {
     position: absolute;
     left: 0;
@@ -164,12 +118,8 @@
     }
   }
 
-  // With video on, the info column slides below the header (~3rem tall)
-  // and shrinks. Real size changes (width / height / font-size / margin)
-  // animate alongside the position shift with the same timing so the whole
-  // group glides as one — the earlier transform-scale approach left full-
-  // size layout boxes behind and the negative-margin compensation
-  // overlapped the avatar with the emojis above.
+  // With video on, the info column slides below the header and shrinks. Real size changes (width / height / font-size / margin)
+  // animate with the position shift at the same timing: a transform-scale left full-size layout boxes behind.
   &:not(.no-video) {
     .call-info {
       top: 3.5rem;
@@ -234,12 +184,6 @@
     text-align: center;
   }
 
-  // Opacity defaults to 0 here so the controls-hover fade-out can pull them
-  // out of view; the `&.show-controls, &.no-video` rule near the top brings
-  // them back to opacity 1. Subtitle's "muted" 0.8-opacity look from the
-  // pre-redesign code is folded into the show-controls rule below.
-  // Transitions cover both the size change (video↔no-video) and the
-  // opacity change (controls visibility).
   &-title {
     @include animation-level-transition(opacity var(--transition-standard-in), font-size var(--transition-standard-in));
   }
@@ -248,7 +192,7 @@
     @include animation-level-transition(opacity var(--transition-standard-in), font-size var(--transition-standard-in));
   }
 
-  &-emojis,
+  .encryption-badge-track,
   .popup-header {
     opacity: 0;
 
@@ -257,14 +201,6 @@
     }
   }
 
-  // ===== Bottom button row =====
-  //
-  // Positional rules preserved verbatim from the pre-redesign layout — they
-  // assume four .call-button-container children in `.is-first` (the now-gone
-  // settings button was the fourth) and translate the row to keep the visible
-  // three centred. Stripping the translates broke that alignment, so keep
-  // them; only colour rules changed below.
-
   &-buttons {
     display: flex;
     align-items: center;
@@ -272,10 +208,10 @@
     bottom: 1.75rem;
     align-self: center;
     z-index: 1;
-    pointer-events: none; // ! fix backdrop-filter transition
+    pointer-events: none;
 
     .call-button {
-      pointer-events: all; // ! fix backdrop-filter transition
+      pointer-events: all;
 
       &-container {
         --scale: 1;
@@ -289,37 +225,36 @@
           }
 
           .call-button,
-          .call-button-text { // ! fix backdrop-filter transition
+          .call-button-text {
             opacity: 0;
           }
         }
       }
     }
 
-    .call-button { // ! fix backdrop-filter transition
+    .call-button {
       &,
       &-text {
         @include animation-level-transition(opacity var(--transition-standard-in), transform var(--transition-standard-in));
       }
     }
 
-    // the rows run along the line: in RTL the end-call button lands on the start side
     &.is-first {
-      .call-button { // ! fix backdrop-filter transition
+      .call-button {
         &,
         &-text {
-          transform: /* scale(var(--scale))  */translateX(calc((var(--call-button-size) * -.5 + var(--call-button-margin) * -.5) * var(--reflect)));
+          transform: translateX(calc((var(--call-button-size) * -.5 + var(--call-button-margin) * -.5) * var(--reflect)));
         }
       }
     }
 
     &.is-second {
-      --margin-length: 2;
+      --second-row-steps: 2;
 
-      .call-button { // ! fix backdrop-filter transition
+      .call-button {
         &,
         &-text {
-          transform: /* scale(var(--scale))  */translateX(calc((var(--call-button-size) * 2 + var(--call-button-margin) * var(--margin-length)) * var(--reflect)));
+          transform: translateX(calc((var(--call-button-size) + var(--call-button-margin)) * var(--second-row-steps) * var(--reflect)));
         }
       }
     }
@@ -327,18 +262,33 @@
 
   &.no-screen {
     .call-buttons.is-second {
-      --margin-length: .656875;
+      --second-row-steps: 1.5;
+    }
+  }
+
+  &.has-add-people {
+    .call-buttons.is-second {
+      --second-row-steps: 2.5;
+    }
+
+    .call-button-text {
+      max-width: calc(var(--call-button-size) + var(--call-button-margin));
+      @include text-overflow();
+    }
+
+    &:not(.no-screen) {
+      --call-button-margin: 1.25rem;
+    }
+
+    &.no-screen .call-buttons.is-second {
+      --second-row-steps: 2;
     }
   }
 
   &-button {
-    // A native <button> does NOT inherit `color` from `.call` — the UA
-    // stylesheet pins it to the `buttontext` system colour, which follows
-    // `color-scheme` and turns black in the day theme. The button sits on the
-    // call's dark gradient in every theme, so spell the colour out (the same
-    // way `.group-call-button` does with `--gc-primary-text-color`).
+    // A native <button> does not inherit `color` (the UA pins `buttontext`, black in the day theme): spell it out, as
+    // `.group-call-button` does with `--gc-primary-text-color`.
     color: #fff;
-    // fuller than it was under a backdrop blur, which no longer thickens it
     background-color: rgba(255, 255, 255, .25);
 
     &-red {
@@ -351,13 +301,8 @@
 
     &.active {
       background-color: #fff !important;
-      // Recolour the icon to near-black when the button is active so it
-      // doesn't disappear against the white background. The original rule
-      // targeted `:before`, which works for icon-font glyphs rendered as the
-      // button's own pseudo-element — but the buttons in this popup use
-      // the shared `Icon()` helper, which builds a child <span> with the
-      // glyph as textContent. Targeting both the button's own colour AND
-      // the descendant icon span covers both styles.
+      // Recolour the icon to near-black when the button is active: the buttons here use the shared `Icon()` helper, which builds a
+      // child <span>, so both the button's own colour and the descendant icon span are targeted.
       color: #000;
 
       &:before,
@@ -365,11 +310,8 @@
         color: #000;
       }
 
-      // Lottie icons (e.g. mute) are rendered into a <canvas> with colours
-      // baked in by `getColor`. CSS `color` doesn't reach them, but
-      // `filter: brightness(0)` clamps every non-transparent pixel to black
-      // — matches the icon-font glyphs above without needing to touch the
-      // Lottie palette logic in microphoneIconMini.
+      // Lottie icons (e.g. mute) are drawn into a <canvas> with colours baked in by `getColor`: `color` does not reach them, but
+      // `filter: brightness(0)` clamps every non-transparent pixel to black.
       .lottie,
       .lottie-icon {
         filter: brightness(0);
@@ -377,14 +319,10 @@
     }
   }
 
-  // Hidden over the video until the pointer comes (`.show-controls`; `.no-video` keeps them shown).
-  // Inside the panel only: the button itself is shared with the video chat's.
   .call-button,
   .call-button-text {
     opacity: 0;
   }
-
-  // ===== Video tiles =====
 
   &-video {
     width: 100%;
@@ -430,8 +368,6 @@
       }
     }
   }
-
-  // ===== Status pill (e.g. "Peer's microphone is off") =====
 
   &-party-states {
     display: flex;
@@ -483,15 +419,9 @@
     @include text-overflow();
   }
 
-  // ===== Ringing conference invitation =====
-  //
-  // No media row to place next to the decline / accept row, so centre that row
-  // instead of leaving it in the right-hand slot it takes next to the (absent)
-  // first row. The pill under the status mirrors tdesktop's
-  // `Panel::initConferenceInvite`.
   &.is-conference-invite {
     .call-buttons.is-second {
-      .call-button { // ! fix backdrop-filter transition
+      .call-button {
         &,
         &-text {
           transform: translateX(0);
@@ -512,8 +442,6 @@
     opacity: 1;
 
     .stacked-avatars {
-      // The stack sits on the gradient, not on `--surface-color`, so the ring
-      // that separates overlapping faces has to be tinted for a dark backdrop.
       --border-color: rgba(0, 0, 0, .16);
       --border-size: 1.5px;
       --margin-right: -.375rem;
@@ -527,35 +455,28 @@
   }
 
   &.two-button-rows {
-    // Incoming call adds a second button row and lifts the first row up into
-    // the vertically-centred avatar / name / status column, so the subtitle
-    // ends up sitting under the buttons. Raise the column to re-centre it in
-    // the space between the header and the (now two) button rows. 5rem lands
-    // it dead-centre at the popup's minimum height (the only height where it's
-    // tight — it just gains clearance if resized larger). Safe to push high:
-    // the header centre is empty while ringing (encryption emojis only appear
-    // after the key exchange). Only the centred no-video layout is affected —
-    // once the call connects `.two-button-rows` is gone and `:not(.no-video)`
-    // pins the column to the top instead.
+    // Incoming call adds a second button row and lifts the first into the centred avatar / name / status column, so the subtitle
+    // ends up under the buttons: raise the column. 5rem is dead-centre at the popup's minimum height, and safe since the header
+    // centre is empty while ringing. Only the centred no-video layout is affected: once connected `:not(.no-video)` pins it to the top.
     .call-info {
       transform: translateY(calc(-50% - 5rem));
     }
 
     .call-buttons {
       &.is-first {
-        .call-button { // ! fix backdrop-filter transition
+        .call-button {
           &,
           &-text {
-            transform: /* scale(var(--scale))  */translateY(calc((var(--call-button-size) + var(--call-button-margin) + 1.125rem) * -1));
+            transform: translateY(calc((var(--call-button-size) + var(--call-button-margin) + 1.125rem) * -1));
           }
         }
       }
 
       &.is-second {
-        .call-button { // ! fix backdrop-filter transition
+        .call-button {
           &,
           &-text {
-            transform: /* scale(var(--scale))  */translateX(0);
+            transform: translateX(0);
           }
         }
       }
@@ -563,15 +484,9 @@
   }
 }
 
-/* Mirror every <video> in call / group-call / livestream contexts —
- * both own camera and remote feeds. Set as a separate top-level rule (not
- * scoped under `.popup-call`) so it applies to:
- *   - the P2P call popup video containers,
- *   - cloned group-call participant tiles (cloneNode preserves classList),
- *   - the Speakers-and-Camera self preview in app settings.
- * Class is applied by callInstance.getVideoElement (for the stream the element
- * shows now: the camera, not the screen), at element-creation time by
- * callInstanceBase.tryAddTrack, and by the settings tab JSX. */
+/* Mirror every <video> in call / group-call / livestream contexts (own camera and remote feeds). A top-level rule, not scoped
+ * under `.popup-call`, so it also reaches cloned participant tiles and the Speakers-and-Camera preview. The class is applied by
+ * callInstance.getVideoElement, callInstanceBase.tryAddTrack and the settings tab JSX. */
 .call-video-mirror {
   transform: scaleX(-1);
 }

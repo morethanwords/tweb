@@ -13,5 +13,3 @@ vi.mock('@lib/appDialogsManager', () => ({AppDialogsManager: class {}, default: 
 vi.mock('@components/popups/peer', () => ({default: class {}}));
 vi.mock('@components/sidebarLeft', () => ({default: {}}));
 vi.mock('@components/sidebarRight', () => ({default: {}}));
-
-vi.mock('@environment/webpSupport', () => ({default: true}));

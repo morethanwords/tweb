@@ -27,6 +27,17 @@ import {randomBytes} from '@helpers/random';
 import {MTAuthKey} from '@lib/mtproto/authKey';
 import safeAssign from '@helpers/object/safeAssign';
 import getTransportError from '@lib/mtproto/transports/getTransportError';
+import withTimeout from '@helpers/schedulers/withTimeout';
+import noop from '@helpers/noop';
+import {PREPARED_TEMP_GRACE, TEMP_AUTH_KEY_EXPIRES_IN} from '@lib/mtproto/tempAuthKeys';
+import {KNOWN_DH_PRIME_HEX as DH_PRIME_HEX} from '@lib/crypto/dhPrime';
+
+const OWN_CONNECTION_TIMEOUT = 30e3;
+
+// * the only DH group the server may use, with g = 3
+const DH_G = 3;
+
+type ClientDh = {b: Uint8Array, gB: Promise<Uint8Array>};
 
 type AuthOptions = {
   dcId: number,
@@ -43,7 +54,6 @@ type AuthOptions = {
     fingerprint: string
   },
 
-  // good
   p?: Uint8Array,
   q?: Uint8Array,
 
@@ -52,7 +62,7 @@ type AuthOptions = {
   retry?: number,
 
   b?: Uint8Array,
-  g?: number,
+  clientDh?: ClientDh,
   gA?: Uint8Array,
   dhPrime?: Uint8Array,
 
@@ -108,6 +118,10 @@ export class Authorizer {
     [dcId: DcId]: Promise<AuthOptions>
   };
 
+  private preparedTemp: {
+    [dcId: string]: Promise<AuthOptions>
+  };
+
   private transportType: TransportType;
 
   private getTransportTypePromise: Promise<void>;
@@ -123,6 +137,7 @@ export class Authorizer {
     safeAssign(this, options);
     this.log = logger('AUTHORIZER');
     this.cached = {};
+    this.preparedTemp = {};
   }
 
   private sendPlainRequest(transport: MTTransport, requestArray: Uint8Array) {
@@ -164,7 +179,7 @@ export class Authorizer {
           throw errorCode;
         }
 
-        const deserializer = new TLDeserialization<MTLong>(result, {mtproto: true});
+        const deserializer = new TLDeserialization<MTLong>(result, {mtproto: true, plain: true});
 
         const auth_key_id = deserializer.fetchLong('auth_key_id');
         if(auth_key_id !== '0') this.log.error('auth_key_id !== 0', auth_key_id);
@@ -223,15 +238,11 @@ export class Authorizer {
       throw new Error('[MT] resPQ nonce mismatch');
     }
 
-    auth.serverNonce = response.server_nonce; // need
+    auth.serverNonce = response.server_nonce;
     auth.pq = response.pq;
     auth.fingerprints = response.server_public_key_fingerprints;
 
-    // pq is an unauthenticated TL `bytes` field of the plaintext resPQ, and fetchBytes
-    // caps nothing. It goes straight into unbounded Brent-Pollard factorization, so an
-    // oversized or degenerate value wedges the crypto worker — which also carries all
-    // transport obfuscation — for the lifetime of the shared worker. tdlib's
-    // handle_res_pq applies the same 8-byte limit.
+    // pq is an unauthenticated TL bytes field and fetchBytes caps nothing: unbounded Brent-Pollard factorization on an oversized or degenerate value wedges the crypto worker (which also carries transport obfuscation) for the lifetime of the shared worker. tdlib's handle_res_pq applies the same 8-byte limit
     if(!auth.pq?.length || auth.pq.length > 8) {
       throw new Error('[MT] resPQ pq has invalid length: ' + auth.pq?.length);
     }
@@ -256,7 +267,6 @@ export class Authorizer {
       this.log('PQ factorization start', auth.pq);
     }
 
-    // let pAndQ: Awaited<ReturnType<typeof CryptoWorker['factorize']>>;
     try {
       var pAndQ = await CryptoWorker.invokeCrypto('factorize', auth.pq);
     } catch(error) {
@@ -344,12 +354,14 @@ export class Authorizer {
     const requestBytes = request.getBytes(true);
 
     if(DEBUG) {
-      this.log('Send req_DH_params', req_DH_params/* , requestBytes.hex */);
+      this.log('Send req_DH_params', req_DH_params);
     }
 
     let deserializer: Awaited<ReturnType<Authorizer['sendPlainRequest']>>;
     try {
-      deserializer = await this.sendPlainRequest(auth.transport, requestBytes);
+      const promise = this.sendPlainRequest(auth.transport, requestBytes);
+      auth.clientDh = this.makeClientDh();
+      deserializer = await promise;
     } catch(error) {
       this.log.error('Send req_DH_params FAIL!', error);
       throw error;
@@ -382,15 +394,12 @@ export class Authorizer {
       throw new Error('[MT] server_DH_params_fail');
     }
 
-    // fill auth object
     try {
       await this.decryptServerDhDataAnswer(auth, response.encrypted_answer);
     } catch(e) {
       this.log.error('mtpDecryptServerDhDataAnswer FAILED!', e);
       throw e;
     }
-
-    // console.log(dT(), 'mtpSendReqDhParams: executing mtpSendSetClientDhParams...');
 
     return this.sendSetClientDhParams(auth);
   }
@@ -428,13 +437,12 @@ export class Authorizer {
     if(DEBUG) {
       this.log('Done decrypting answer');
     }
-    auth.g = response.g;
     auth.dhPrime = response.dh_prime;
     auth.gA = response.g_a;
     auth.serverTime = response.server_time;
     auth.retry = 0;
 
-    this.verifyDhParams(auth.g, auth.dhPrime, auth.gA);
+    this.verifyDhParams(response.g, auth.dhPrime, auth.gA);
 
     const offset = deserializer.getOffset();
 
@@ -456,7 +464,7 @@ export class Authorizer {
     }
 
     const dhPrimeHex = bytesToHex(dhPrime);
-    if(g !== 3 || dhPrimeHex !== 'c71caeb9c6b1c9048e6c522f70f13f73980d40238e3e21c14934d037563d930f48198a0aa7c14058229493d22530f4dbfa336f6e0ac925139543aed44cce7c3720fd51f69458705ac68cd4fe6b6b13abdc9746512969328454f18faf8c595f642477fe96bb2a941d5bcd1d4ac8cc49880708fa9b378e3c4f3a9060bee67cf9a4a4a695811051907e162753b56b0f6b410dba74d8a84b2a14b3144e0ef1284754fd17ed950d5965b4b9dd46582db1178d169c6bc465b0d6ff9ca3928fef5b9ae4e418fc15e83ebea0f87fa9ff5eed70050ded2849f47bf959d956850ce929851f0d8115f635b105ee2e4e15d04b2454bf6f4fadf034b10403119cd8e3b92fcc5b') {
+    if(g !== DH_G || dhPrimeHex !== DH_PRIME_HEX) {
       // The verified value is from https://core.telegram.org/mtproto/security_guidelines
       throw new Error('[MT] DH params are not verified: unknown dhPrime');
     }
@@ -496,17 +504,19 @@ export class Authorizer {
     return true;
   }
 
+  private makeClientDh(): ClientDh {
+    const b = randomBytes(256);
+    const gB = CryptoWorker.invokeCrypto('mod-pow', [DH_G], b, bytesFromHex(DH_PRIME_HEX));
+    gB.catch(noop);
+    return {b, gB};
+  }
+
   private async sendSetClientDhParams(auth: AuthOptions): Promise<AuthOptions> {
-    const gBytes = bytesFromHex(auth.g.toString(16));
-
-    auth.b = randomBytes(256);
-
-    // let gB: Awaited<ReturnType<typeof CryptoWorker['modPow']>>;
-    try {
-      var gB = await CryptoWorker.invokeCrypto('mod-pow', gBytes, auth.b, auth.dhPrime);
-    } catch(error) {
-      throw error;
-    }
+    // verifyDhParams guarantees the group used to precompute this pair. Use the precomputed pair for one attempt only.
+    const clientDh = auth.clientDh ?? this.makeClientDh();
+    auth.clientDh = undefined;
+    auth.b = clientDh.b;
+    const gB = await clientDh.gB;
 
     const data = new TLSerialization({mtproto: true});
     data.storeObject({
@@ -552,7 +562,6 @@ export class Authorizer {
       throw new Error('[MT] Set_client_DH_params_answer server_nonce mismatch');
     }
 
-    // let authKey: Uint8Array;
     try {
       var authKey = await CryptoWorker.invokeCrypto('mod-pow', auth.gA, auth.b, auth.dhPrime);
     } catch(err) {
@@ -612,24 +621,44 @@ export class Authorizer {
     }
 
     if(this.getTransportTypePromise) return this.getTransportTypePromise;
-    return this.getTransportTypePromise = transportController.pingTransports().then(({websocket}) => {
+    return this.getTransportTypePromise = transportController.pingTransportsRecent().then(({websocket}) => {
       this.transportType = websocket ? 'websocket' : 'https';
       this.log('will use transport:', this.transportType);
     });
   };
 
-  private async _auth(dcId: DcId) {
+  private async authOnOwnConnection(auth: Omit<AuthOptions, 'transport'>) {
+    const transport = this.dcConfigurator.chooseServer(auth.dcId, 'client', this.transportType, false);
+    try {
+      const promise = this.sendReqPQ({...auth, transport});
+      promise.catch(noop);
+      const made = await withTimeout(promise, OWN_CONNECTION_TIMEOUT);
+      if(!made) {
+        throw {type: 'TIMEOUT'} as ApiError;
+      }
+
+      return made;
+    } finally {
+      transport.destroy();
+    }
+  }
+
+  private async _auth(dcId: DcId, anew?: boolean) {
     await this.getTransportType();
 
+    const auth = {dcId, temp: false, media: false} as const;
     let error: ApiError;
     let retries = 0;
     while(++retries <= 3) {
       try {
+        // a key made anew goes over a connection of its own, as the DC's networkers are on the shared one by then; tried again when it hears nothing, since the DC waits for this key
+        if(anew) {
+          return await this.authOnOwnConnection(auth);
+        }
+
         return await this.sendReqPQ({
-          dcId,
-          temp: false,
-          transport: this.dcConfigurator.chooseServer(dcId, 'client', this.transportType),
-          media: false
+          ...auth,
+          transport: this.dcConfigurator.chooseServer(dcId, 'client', this.transportType, true)
         });
       } catch(err) {
         error = err as ApiError;
@@ -639,24 +668,65 @@ export class Authorizer {
     throw error;
   }
 
-  /**
-   * The permanent key of a DC, made once and kept.
-   */
-  public auth(dcId: DcId) {
-    return this.cached[dcId] ??= this._auth(dcId).catch((err) => {
+  /** The permanent key of a DC, made once and kept. `anew`: the kept one is no more, the server has forgotten it */
+  public auth(dcId: DcId, anew?: boolean) {
+    if(anew) {
+      delete this.cached[dcId];
+    } else if(this.cached[dcId]) {
+      return this.cached[dcId];
+    }
+
+    const promise = this.cached[dcId] = this._auth(dcId, anew).catch((err) => {
       delete this.cached[dcId];
       throw err;
     });
+
+    if(!anew && Modes.pfs) {
+      this.prepareTemp(dcId);
+    }
+
+    return promise;
   }
 
-  /**
-   * One attempt at a temporary key over `transport`. The caller owns the
-   * connection: binding the key goes over the same one.
-   *
-   * @param media for the media cluster of the DC, which has keys of its own
-   */
-  public authTemp(dcId: DcId, media: boolean, transport: MTTransport, expiresIn: number) {
-    return this.sendReqPQ({
+  /** With PFS a new permanent key is followed by a temporary one. The handshakes share nothing (only the binding needs both keys), so the main cluster's temporary key is made beside the permanent one, over a connection of its own, and handed to the first `authTemp` that asks */
+  private prepareTemp(dcId: DcId) {
+    const key = '' + dcId;
+    if(this.preparedTemp[key]) {
+      return;
+    }
+
+    const promise = this.preparedTemp[key] = (async() => {
+      await this.getTransportType();
+      return this.authOnOwnConnection({dcId, temp: true, media: false, expiresIn: TEMP_AUTH_KEY_EXPIRES_IN});
+    })();
+
+    promise.catch(() => {
+      if(this.preparedTemp[key] === promise) {
+        delete this.preparedTemp[key];
+      }
+    });
+  }
+
+  // use the prepared temporary key if there is one for this DC (ready in a moment, most of its life left); otherwise leave it: the caller's connection makes another and the sign-in never waits on it
+  private async takePreparedTemp(dcId: DcId, media: boolean, expiresIn: number) {
+    const key = '' + dcId;
+    const promise = this.preparedTemp[key];
+    if(!promise || media || expiresIn !== TEMP_AUTH_KEY_EXPIRES_IN) {
+      return;
+    }
+
+    delete this.preparedTemp[key];
+    const prepared = await withTimeout(promise.catch(noop as () => undefined), PREPARED_TEMP_GRACE);
+    if(!prepared?.authKey || (prepared.expiresAt - this.timeManager.getServerTime()) < expiresIn / 2) {
+      return;
+    }
+
+    return prepared;
+  }
+
+  /** One attempt at a temporary key over `transport`, or the one prepared beside the permanent key. The caller owns the connection: binding the key goes over it. `media`: the media cluster of the DC, which has keys of its own */
+  public async authTemp(dcId: DcId, media: boolean, transport: MTTransport, expiresIn: number) {
+    return await this.takePreparedTemp(dcId, media, expiresIn) ?? this.sendReqPQ({
       dcId,
       temp: true,
       transport,

@@ -260,8 +260,7 @@ const SharedFolder: Component = () => {
       tab.managers.filtersStorage.editExportedInvite(
         filter.id,
         chatlistInvite.url,
-        [...selector.selected] as PeerId[],
-        filter.title.text
+        [...selector.selected] as PeerId[]
       ).then((chatlistInvite) => {
         tab.eventListener.dispatchEvent('edit', chatlistInvite);
         tab.close();

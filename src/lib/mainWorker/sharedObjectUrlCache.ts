@@ -8,8 +8,7 @@ type SharedObjectUrlCacheOptions<Key> = {
   getOwner: (key: Key) => ObjectUrlOwner,
   maxBytes: number,
   maxURLs: number,
-  // * Fired after the registry owner is already released, so the callback can
-  // * check `isURLOwned` to decide whether the URL is actually going away.
+  // fired after the registry owner is released, so the callback can check `isURLOwned` to see whether the URL is actually going away
   onEvict?: (key: Key, url: string) => void
 };
 
@@ -31,8 +30,6 @@ export function releaseSharedObjectURLsWhere(predicate: (owner: ObjectUrlOwner) 
   }
 }
 
-// * Every capped media/thumb/avatar cache in one line, for memoryStats: entries and the bytes
-// * their budgets think they are holding.
 export function getSharedObjectURLCacheStats() {
   let entries = 0, bytes = 0;
   for(const cache of caches) {
@@ -138,8 +135,7 @@ export default class SharedObjectUrlCache<Key> {
     pinned = false
   ) {
     this.entries.set(owner, {key, url});
-    // * pinned entries are exempt from the budget; the kill switch exempts
-    // * everything, so the LRU never evicts and mirrors are never invalidated
+    // pinned entries are exempt from the budget; the kill switch exempts everything, so the LRU never evicts and mirrors are never invalidated
     if(pinned || Modes.noObjectUrlRevoke) {
       this.budget.delete(owner);
       return;

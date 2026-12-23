@@ -2,12 +2,8 @@
  * Copyright (C) 2019-2021 Artem Kolnogorov and unknown creator of the script taken from http://useless.altervista.org/gradient.html
  */
 
-// * the freeform gradient of the chat wallpapers (`ChatBackgroundGradientRenderer`) and of the outgoing bubbles of a theme
-// * whose colours move (`outgoingMessageGradient`): up to four colours at points that turn by a phase at a time
-
 export type GradientPoint = {x: number, y: number};
 
-// * a picture of it this big is stretched over what it fills
 export const GRADIENT_SIZE = 50;
 
 export const GRADIENT_POSITIONS: GradientPoint[] = [

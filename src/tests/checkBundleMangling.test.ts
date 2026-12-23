@@ -5,11 +5,6 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {build} from 'vite';
 
-// scripts/check-bundle-mangling.mjs fails `pnpm build` when the minifier binds a read in a default
-// value to the wrong symbol, or a string literal comes out with a U+FFFD its source does not have. It runs here against a small module built the way the app is: the
-// bundle as built has to pass, and each misbinding written into it has to fail. A rewrite keeps every
-// name's length, so the source map still lines up.
-
 const checker = resolve(__dirname, '../../scripts/check-bundle-mangling.mjs');
 
 const SOURCE = `
@@ -52,14 +47,10 @@ function escapeNul(text) {
 globalThis.fixture = {pickServer, captionOf, others, shadowed, renamed, sameParameter, escapeNul};
 `;
 
-// `function t(e,t,n,r=t===\`client\`)`
 const PICK_SERVER = /function \w+\((\w+),(\w+),(\w+),(\w+)=(\w+)===`client`\)/;
-// `function n(t,{caption:n=\`\`,entities:r=[]}={},i=e(n,r))`
 const CAPTION_OF = /function \w+\((\w+),\{caption:(\w+)=``,entities:(\w+)=\[\]\}=\{\},(\w+)=(\w+)\((\w+),(\w+)\)\)/;
 
-// a replacement character named once and used far from there, as parse5's tokenizer does for NUL: the minifier
-// inlines it where it is used, lines away from the escape (a module of its own: next to another U+FFFD the minifier
-// shares one variable instead)
+// Build this fixture separately so the minifier inlines U+FFFD here instead of sharing a variable with another occurrence.
 const INLINED_SOURCE = `
 const REPLACEMENT_CHARACTER = '\\uFFFD';
 
@@ -73,8 +64,6 @@ function emitNul(chars) {
 globalThis.fixture = {emitNul, TAGS};
 `;
 
-// a replacement character the source writes itself, on the same line as other literals: a word, and one character (last:
-// a test puts one code unit in the place of its two); and one in a regular expression, which the minifier prints as it is
 const NEIGHBOUR_SOURCE = `
 globalThis.fixture = {replace: '\\uFFFD', label: 'client', pattern: /a\uFFFDb/, emoji: '😀'};
 `;
@@ -86,7 +75,6 @@ let bundle: string;
 let inlinedBundle: string;
 let neighbourBundle: string;
 
-/** Builds `source` the way the app is built into `out/bundle.js` (with its map) in a directory of its own. */
 async function buildFixture(source: string) {
   const root = mkdtempSync(join(tmpdir(), 'check-bundle-mangling-'));
   writeFileSync(join(root, 'entry.js'), source);
@@ -122,7 +110,7 @@ function check(code: string, root = dir) {
   return {status, output: stdout + stderr};
 }
 
-// captionOf with its default reading `read` (one of its minified names) in place of `caption`
+// Keep each substituted name the same length so generated columns still line up with the original source map.
 function captionOfReading(read: (names: {files: string, caption: string, entities: string, wrapped: string}) => string) {
   const match = bundle.match(CAPTION_OF);
   expect(match, 'the minified fixture changed shape').toBeTruthy();
@@ -130,9 +118,7 @@ function captionOfReading(read: (names: {files: string, caption: string, entitie
   return bundle.replace(whole, whole.replace(`${wrap}(${caption},`, `${wrap}(${read({files, caption, entities, wrapped})},`));
 }
 
-// every check reads the source variable behind a minified name out of the map's `names`: a minifier
-// that stops writing them leaves the check passing everything (rolldown 1.2.3, Vite 8.2, wrote none
-// for a module no plugin had transformed first)
+// The checker relies on source-map names to identify original bindings. Without them it can report success without checking a binding.
 test('the minifier names its identifiers in the source map', () => {
   const map = JSON.parse(readFileSync(join(dir, 'out/bundle.js.map'), 'utf8'));
   expect(map.names).toEqual(expect.arrayContaining(['connectionType', 'caption']));
@@ -173,7 +159,6 @@ test('fails a default that reads its own parameter', () => {
 });
 
 test('passes a replacement character the source writes itself', () => {
-  // the minifier prints the escape as the character, which is what the check has to tell apart
   expect(bundle).toContain('\uFFFD');
   expect(check(bundle).status).toBe(0);
 });

@@ -205,19 +205,22 @@ describe('native rich-message manager plumbing', () => {
       },
       referencesStorage
     });
-    invokeApiAfter.mockImplementation((_method, params) => {
-      sentReferences.push([
+    // A file-reference retry stays inside the same API call, so later sends in the chat wait for it.
+    invokeApiAfter.mockImplementation(async(_method, params, options) => {
+      const sent = () => sentReferences.push([
         params.rich_message.documents[0].file_reference[0],
         params.rich_message.photos[0].file_reference[0]
       ]);
-      return sentReferences.length === 1 ?
-        Promise.reject({type: 'FILE_REFERENCE_0_EXPIRED'}) :
-        Promise.resolve(makeUpdates());
+      sent();
+      expect(options.renewFileReference).toBeTypeOf('function');
+      expect(await options.renewFileReference()).toBe(true);
+      sent();
+      return makeUpdates();
     });
 
     await manager.sendText({peerId, richMessage});
 
-    expect(invokeApiAfter).toHaveBeenCalledTimes(2);
+    expect(invokeApiAfter).toHaveBeenCalledOnce();
     expect(referencesStorage.refreshReference).toHaveBeenCalledTimes(2);
     expect(sentReferences).toEqual([[1, 2], [11, 12]]);
   });
@@ -888,7 +891,6 @@ describe('native rich-message manager plumbing', () => {
       });
       expect(manager.getDraft(peerId)).toBe(localDraft);
 
-      // * older than the save however late it comes; one dated after the save is newer
       vi.advanceTimersByTime(60e3);
       updateDraftMessage!({
         peer: inputPeer,

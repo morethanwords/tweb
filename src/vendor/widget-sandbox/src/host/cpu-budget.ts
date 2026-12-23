@@ -20,7 +20,8 @@
 // CpuBudget.swift, CpuBudget.kt, cpu_budget.cpp) feeds it `now` and task durations and acts on
 // the decisions. All four copies are checked against tests/fixtures/cpu-budget.json.
 
-export type TaskKind = 'boot' | 'event' | 'visibility' | 'timer' | 'frame' | 'viewport' | 'resize' | 'theme' | 'bridge';
+// tweb: `lifecycle`, an event that is no input (protocol.ts `isInput`), waits for the quota like a timer.
+export type TaskKind = 'boot' | 'event' | 'lifecycle' | 'visibility' | 'timer' | 'frame' | 'viewport' | 'resize' | 'theme' | 'bridge';
 
 export interface CpuBudgetConfig {
   cpuLimitMs: number;
@@ -35,7 +36,13 @@ export type Decision =
 
 export const BUCKETS = 10;
 /** Kinds that may be postponed. `boot`, `event` and `visibility` always run. */
-export const DEFERRABLE: ReadonlySet<string> = new Set(['timer', 'frame', 'viewport', 'resize', 'theme', 'bridge']);
+export const DEFERRABLE: ReadonlySet<string> = new Set(['timer', 'frame', 'viewport', 'resize', 'theme', 'bridge', 'lifecycle']);
+/**
+ * tweb: lifecycle events — every event that is no input (protocol.ts `isInput`; Web A 1.8 listed the page's own, item 19
+ * turned the list around) — a widget may have waiting for the quota; past it one is dropped (`lifecycle-dropped`), the
+ * oldest of those the page fires again first (protocol.ts `eventToDrop`).
+ */
+export const MAX_DEFERRED_LIFECYCLE = 256;
 /** Layout queries the host may answer in one task (cached answers are free), whatever its slice (boot included). */
 export const QUERY_LIMIT = 128;
 /** What a task's layout queries may block the host in all: the hang guard behind the count. */

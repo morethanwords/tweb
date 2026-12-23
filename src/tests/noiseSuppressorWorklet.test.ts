@@ -1,9 +1,3 @@
-/*
- * The call noise suppressor's AudioWorklet, driven quantum by quantum with
- * the vendored RNNoise builds: what it does to noise and to voice, the delay
- * it adds, its load reports, and the CPU watchdog that turns it into a plain
- * delay line on a machine too slow for it.
- */
 import {createHash} from 'crypto';
 import {readFileSync} from 'fs';
 import {resolve} from 'path';
@@ -26,7 +20,6 @@ const VENDORED = [{
 
 const RATE = 48000;
 const QUANTUM = 128;
-// The worklet's own buffering (480 - gcd(480, 128)) and RNNoise's.
 const WORKLET_DELAY = 448;
 const RNNOISE_DELAY = 960;
 
@@ -35,7 +28,6 @@ type Processor = {
   process: (inputs: Float32Array[][], outputs: Float32Array[][]) => boolean
 };
 let Processor: new (options: AudioWorkletNodeOptions) => Processor;
-// What a processor posts while it is being constructed.
 let constructionReports: NoiseSuppressorReport[];
 
 beforeAll(async() => {
@@ -108,9 +100,7 @@ describe('noise suppressor worklet', () => {
     const output = run(createProcessor().processor, mixSignals(voice, noise));
     const delay = WORKLET_DELAY + RNNOISE_DELAY;
 
-    // The lead-in second is noise alone: after RNNoise settles it is gone.
     expect(levelDb(output, RATE / 4 + delay, RATE - RATE / 10 + delay)).toBeLessThan(-40 - 25);
-    // The syllables come through at their level.
     const from = RATE + RATE / 2;
     const to = voice.length - RATE;
     expect(Math.abs(levelDb(output, from + delay, to + delay) - levelDb(voice, from, to))).toBeLessThan(1.5);
@@ -137,7 +127,6 @@ describe('noise suppressor worklet', () => {
 
   it('backs off to a plain delay line while frames keep eating 40% of real time', () => {
     const {processor, reports} = createProcessor();
-    // Every frame takes 5 ms of its 10.
     let clock = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => (clock += 5));
 
@@ -145,7 +134,6 @@ describe('noise suppressor worklet', () => {
     expect(reports.filter((report) => report.type === 'stats')).toHaveLength(3);
     expect(reports[reports.length - 1]).toEqual({type: 'bypass', reason: 'overload', load: 0.5, retrySeconds: 30});
 
-    // For the next half a minute the microphone comes out as it went in, only later.
     const input = whiteNoise(RATE, -20, 7);
     const output = run(processor, input);
     const start = 2 * RATE / 3;
@@ -153,7 +141,6 @@ describe('noise suppressor worklet', () => {
       expect(output[i]).toBe(input[i - WORKLET_DELAY]);
     }
 
-    // Then it tries again, and overloaded again backs off for twice as long.
     reports.length = 0;
     run(processor, whiteNoise(29 * RATE, -40));
     expect(reports).toEqual([{type: 'resume'}]);
@@ -185,7 +172,6 @@ describe('noise suppressor worklet', () => {
     const output = run(processor, input);
     const end = input.length - QUANTUM;
     expect(output.subarray(WORKLET_DELAY, end)).toEqual(input.subarray(0, end - WORKLET_DELAY));
-    // No load reports: there is nothing to measure.
     expect(reports).toHaveLength(1);
   });
 
@@ -196,7 +182,6 @@ describe('noise suppressor worklet', () => {
       throw new WebAssembly.RuntimeError('memory access out of bounds');
     });
 
-    // The quantum that hits the trap still comes back, and so does every next one.
     const input = whiteNoise(RATE / 2, -20, 5);
     const output = run(processor, input);
     expect(reports[reports.length - 1]).toEqual({type: 'bypass', reason: 'error', error: expect.stringContaining('out of bounds')});

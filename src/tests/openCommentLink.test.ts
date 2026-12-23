@@ -1,20 +1,5 @@
-/*
- * A link to a comment (`t.me/<channel>/<post>?comment=<id>`) opens the post's comments in its discussion group at that
- * comment, as tdesktop's SessionNavigation::showRepliesForMessage does: the root is the first message the server
- * returns for the post, whether or not it carries its replies, and a post whose comments cannot be opened says why.
- * A comment wins over a thread named in the same link.
- */
-
+import {toastNew} from '@/tests/mocks/toastSpy';
 import '@/tests/mocks/chatInputIntegrationUi';
-
-const mocks = vi.hoisted(() => ({
-  toastNew: vi.fn()
-}));
-
-vi.mock('@components/toast', async(importOriginal) => ({
-  ...await importOriginal<typeof import('@components/toast')>(),
-  toastNew: mocks.toastNew
-}));
 
 import {AppImManager} from '@lib/appImManager';
 import '@helpers/peerIdPolyfill';
@@ -52,7 +37,7 @@ describe('a comment link', () => {
 
     expect(host.managers.appMessagesManager.getDiscussionMessage).toHaveBeenCalledWith(CHANNEL_PEER_ID, 153);
     expect(host.openThread).toHaveBeenCalledWith(expect.objectContaining({peerId: GROUP_PEER_ID, threadId: 472, lastMsgId: 475}));
-    expect(mocks.toastNew).not.toHaveBeenCalled();
+    expect(toastNew).not.toHaveBeenCalled();
   });
 
   test('takes the comment over a thread named with it', async() => {
@@ -74,7 +59,7 @@ describe('a comment link', () => {
     await prototype.op.call(host, {peer: channel, lastMsgId: 153, commentId: 799032});
 
     expect(host.openThread).not.toHaveBeenCalled();
-    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey});
+    expect(toastNew).toHaveBeenCalledWith({langPackKey});
   });
 
   test('says the message is not there when the post has no discussion', async() => {
@@ -82,6 +67,6 @@ describe('a comment link', () => {
     await prototype.op.call(host, {peer: channel, lastMsgId: 153, commentId: 799032});
 
     expect(host.openThread).not.toHaveBeenCalled();
-    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'MessageNotFound'});
+    expect(toastNew).toHaveBeenCalledWith({langPackKey: 'MessageNotFound'});
   });
 });

@@ -1,20 +1,10 @@
 import {Browser, CDPSession, Page} from '@playwright/test';
+import pause from '@helpers/schedulers/pause';
 
 /*
- * What a tab costs, measured from outside it.
- *
- * Inside the page only the main isolate's heap is readable (`performance.memory` is window-only),
- * while Chrome charges the tab for every SharedWorker it hosts in the same renderer - the MTProto
- * worker, the crypto and lottie pools - and for what no JavaScript heap shows at all: Blink's DOM
- * (Oilpan), ArrayBuffers and wasm memories (PartitionAlloc), shared memory. The browser's DevTools
- * protocol sees all of it:
- * - every isolate's JS heap: attach to each page / worker target and ask `Runtime.getHeapUsage`;
- * - the renderer's memory by allocator: a memory-infra dump, the same one chrome://tracing records;
- * - the DOM's own counters: `Memory.getDOMCounters`.
- * Plus the app's own counts (`memoryReport()`), which say which of its structures hold the memory.
- *
- * Below the probe, the session that memorySoakApp.spec.ts plays: conversations scrolled through, the
- * emoji and sticker panels, the profile sidebar - each round ending where it started.
+ * What a tab costs, measured from outside it: `performance.memory` sees the main isolate only, while Chrome charges the
+ * tab for every SharedWorker in its renderer and for memory no JS heap shows. The DevTools protocol sees all of it:
+ * each isolate's heap (`Runtime.getHeapUsage`), the renderer by allocator (a memory-infra dump) and the DOM's counters.
  */
 
 export type IsolateHeap = {kind: string, url: string, used: number, total: number, backing: number};
@@ -22,15 +12,14 @@ export type IsolateHeap = {kind: string, url: string, used: number, total: numbe
 export type ProcessMemory = {
   pid: number,
   footprint: number,
-  // * top-level allocators of the memory-infra dump: v8, blink_gc, partition_alloc, malloc, ...
-  allocators: Record<string, number>
+  allocators: Record<string, number>,
+  inspectorRecords: number
 };
 
 export type MemoryCheckpoint = {
   label: string,
   at: number,
   isolates: IsolateHeap[],
-  // * JS heap per kind of isolate, summed over a pool's members
   heaps: Record<string, number>,
   dom: {documents: number, nodes: number, jsEventListeners: number},
   process?: ProcessMemory,
@@ -38,13 +27,12 @@ export type MemoryCheckpoint = {
 };
 
 const MB = 1024 * 1024;
+const INSPECTOR_RECORD = /\/types\/blink::NetworkResourcesData::ResourceData \(0x[0-9a-f]+\)$/;
 const ALLOCATORS = ['v8', 'blink_gc', 'partition_alloc', 'malloc', 'shared_memory', 'cc', 'gpu', 'canvas', 'skia', 'web_cache', 'font_caches', 'discardable'];
 
-// * which of the app's threads a target is, by the script it runs
 const kindOf = (type: string, url: string) => {
   if(type === 'page') return 'page';
   if(type === 'service_worker') return 'sw';
-  // * `index.worker.ts?worker_file` in dev, `index.worker-<hash>.js` built - the part before the dot
   const name = (url.split('?')[0].split('/').pop() || '').split('.')[0];
   if(name === 'index') return 'mtproto';
   if(name === 'tlottie') return 'lottie';
@@ -53,49 +41,130 @@ const kindOf = (type: string, url: string) => {
 
 export const formatMB = (bytes: number) => (bytes / MB).toFixed(1);
 
-export class MemoryProbe {
-  private browserCdp: CDPSession;
-  private pageCdp: CDPSession;
-  private sessions = new Map<string, string>(); // targetId -> sessionId
-  private blobKinds = new Map<string, string>(); // targetId -> kind
-  private replies = new Map<number, (message: any) => void>();
+class TargetGoneError extends Error {}
+
+// Targets reached through a CDP session of the browser's: Playwright's own API has no handle on a SharedWorker, nor on
+// a page of a browser context it did not make. Not flattened, so the messages go through `sendMessageToTarget`.
+class TargetLink {
+  private sessions = new Map<string, string>();
+  private replies = new Map<number, {sessionId: string, settle: (message: any) => void}>();
   private lastId = 0;
 
-  private constructor(private browser: Browser, private page: Page) {}
-
-  public static async attach(browser: Browser, page: Page) {
-    const probe = new MemoryProbe(browser, page);
-    probe.browserCdp = await browser.newBrowserCDPSession();
-    probe.pageCdp = await page.context().newCDPSession(page);
-    probe.browserCdp.on('Target.receivedMessageFromTarget', ({message}) => {
+  private constructor(public cdp: CDPSession) {
+    cdp.on('Target.receivedMessageFromTarget', ({message}) => {
       const parsed = JSON.parse(message);
-      const reply = parsed.id && probe.replies.get(parsed.id);
+      const reply = this.replies.get(parsed.id);
       if(reply) {
-        probe.replies.delete(parsed.id);
-        reply(parsed);
+        this.replies.delete(parsed.id);
+        reply.settle(parsed);
       }
     });
-    probe.browserCdp.on('Target.detachedFromTarget', ({sessionId}) => {
-      for(const [targetId, id] of probe.sessions) {
-        if(id === sessionId) probe.sessions.delete(targetId);
+    cdp.on('Target.detachedFromTarget', ({sessionId}) => {
+      for(const [targetId, id] of this.sessions) {
+        if(id === sessionId) this.sessions.delete(targetId);
+      }
+
+      for(const [id, reply] of this.replies) {
+        if(reply.sessionId === sessionId) {
+          this.replies.delete(id);
+          reply.settle({gone: true, error: {message: 'the target went away'}});
+        }
       }
     });
+  }
+
+  public static async open(browser: Browser) {
+    return new TargetLink(await browser.newBrowserCDPSession());
+  }
+
+  public async send<T = any>(targetId: string, method: string, params: object = {}, timeout = 15000): Promise<T> {
+    const id = ++this.lastId;
+    let timer: ReturnType<typeof setTimeout>;
+    const expired = new Promise<never>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`${method} on ${targetId}: no answer in ${timeout} ms`)), timeout);
+    });
+    const exchange = this.exchange<T>(id, targetId, method, params, Date.now() + timeout);
+    exchange.catch(() => {});
+    try {
+      return await Promise.race([exchange, expired]);
+    } finally {
+      clearTimeout(timer);
+      this.replies.delete(id);
+    }
+  }
+
+  private async exchange<T>(id: number, targetId: string, method: string, params: object, deadline: number) {
+    let sessionId = this.sessions.get(targetId);
+    if(!sessionId) {
+      try {
+        ({sessionId} = await this.cdp.send('Target.attachToTarget', {targetId, flatten: false}));
+      } catch(err) {
+        throw new TargetGoneError(`${method} on ${targetId}: ${(err as Error).message}`);
+      }
+
+      this.sessions.set(targetId, sessionId);
+    }
+
+    if(Date.now() >= deadline) {
+      throw new Error(`${method} on ${targetId}: expired`);
+    }
+
+    const reply = new Promise<T>((resolve, reject) => this.replies.set(id, {
+      sessionId,
+      settle: (message) => message.error ?
+        reject(new (message.gone ? TargetGoneError : Error)(`${method} on ${targetId}: ${message.error.message}`)) :
+        resolve(message.result)
+    }));
+    // A detached target can reject the reply before the CDP send returns and anyone awaits the reply.
+    reply.catch(() => {});
+    try {
+      await this.cdp.send('Target.sendMessageToTarget', {sessionId, message: JSON.stringify({id, method, params})});
+    } catch(err) {
+      this.replies.delete(id);
+      throw new TargetGoneError(`${method} on ${targetId}: ${(err as Error).message}`);
+    }
+
+    return reply;
+  }
+}
+
+type ProbedPage = {
+  title(): Promise<string>,
+  evaluate<R>(pageFunction: () => R | Promise<R>): Promise<R>
+};
+
+export class MemoryProbe {
+  private link: TargetLink;
+  private pageTargetId: string;
+  private blobKinds = new Map<string, string>();
+
+  private constructor(private page: ProbedPage) {}
+
+  public static async attach(browser: Browser, page: Page | BarePage) {
+    const probe = new MemoryProbe(page);
+    probe.link = await TargetLink.open(browser);
+    if(page instanceof BarePage) {
+      probe.pageTargetId = page.targetId;
+    } else {
+      const session = await page.context().newCDPSession(page);
+      probe.pageTargetId = (await session.send('Target.getTargetInfo')).targetInfo.targetId;
+      await session.detach();
+    }
+
     return probe;
   }
 
-  // * The app's own targets only: the page and the workers of its origin - by URL, or by a blob of it:
-  // * every member of the crypto and lottie pools but the first runs from a blob the MTProto worker
-  // * minted (registerThreadedWorker)
+  // The app's own targets only: the page and the workers of its origin, by URL or by a blob (every member of the
+  // crypto and lottie pools but the first runs from a blob the MTProto worker minted).
   private async targets() {
-    const origin = new URL(this.page.url()).origin;
-    const {targetInfos} = await this.browserCdp.send('Target.getTargets');
+    const {targetInfos} = await this.link.cdp.send('Target.getTargets');
+    const origin = new URL(targetInfos.find(({targetId}) => targetId === this.pageTargetId).url).origin;
     return targetInfos.filter((target) => {
       return ['page', 'shared_worker', 'worker', 'service_worker'].includes(target.type) &&
         (target.url.startsWith(origin + '/') || target.url.startsWith('blob:' + origin + '/'));
     });
   }
 
-  // * A blob says nothing of what it runs, so the worker is asked: each pool mounts its message port
   private async kindOfTarget(target: {targetId: string, type: string, url: string}) {
     if(!target.url.startsWith('blob:')) {
       return kindOf(target.type, target.url);
@@ -103,7 +172,7 @@ export class MemoryProbe {
 
     let kind = this.blobKinds.get(target.targetId);
     if(!kind) {
-      const {result} = await this.sendTo(target.targetId, 'Runtime.evaluate', {
+      const {result} = await this.link.send(target.targetId, 'Runtime.evaluate', {
         expression: `self.lottieMessagePort ? 'lottie' : self.cryptoMessagePort ? 'crypto' : 'blob'`,
         returnByValue: true
       });
@@ -113,51 +182,15 @@ export class MemoryProbe {
     return kind;
   }
 
-  // * A worker target is reached through the browser's session: Playwright's own API has no handle
-  // * on a SharedWorker at all. Not flattened, so the messages go through `sendMessageToTarget`.
-  private async sendTo<T = any>(targetId: string, method: string, params: object = {}, timeout = 15000): Promise<T> {
-    let sessionId = this.sessions.get(targetId);
-    if(!sessionId) {
-      ({sessionId} = await this.browserCdp.send('Target.attachToTarget', {targetId, flatten: false}));
-      this.sessions.set(targetId, sessionId);
-    }
-
-    const id = ++this.lastId;
-    let timer: ReturnType<typeof setTimeout>;
-    const reply = new Promise<any>((resolve, reject) => {
-      timer = setTimeout(() => {
-        this.replies.delete(id);
-        reject(new Error(`${method} on ${targetId}: no answer in ${timeout} ms`));
-      }, timeout);
-      this.replies.set(id, (message) => {
-        clearTimeout(timer);
-        message.error ? reject(new Error(`${method}: ${message.error.message}`)) : resolve(message.result);
-      });
-    });
-
-    try {
-      await this.browserCdp.send('Target.sendMessageToTarget', {sessionId, message: JSON.stringify({id, method, params})});
-    } catch(err) {
-      // * the target went away: nothing will answer, and the wait must not outlive the call
-      clearTimeout(timer);
-      this.replies.delete(id);
-      reply.catch(() => {});
-      throw err;
-    }
-
-    return reply;
-  }
-
-  // * Workers come and go (a spoiler worker leaves with its last spoiler): one that vanished between
-  // * listing and asking is skipped. One still there that did not answer fails the measurement - a
-  // * missing reading would pass for memory that did not grow
+  // Workers come and go: one that vanished between listing and asking is skipped, but one still there that did not
+  // answer fails the measurement: a missing reading would pass for memory that did not grow.
   private async forEachTarget<T>(callback: (target: {targetId: string, type: string, url: string}) => Promise<T>) {
     const results: T[] = [];
     for(const target of await this.targets()) {
       try {
         results.push(await callback(target));
       } catch(err) {
-        const {targetInfos} = await this.browserCdp.send('Target.getTargets');
+        const {targetInfos} = await this.link.cdp.send('Target.getTargets');
         if(targetInfos.some(({targetId}) => targetId === target.targetId)) {
           throw err;
         }
@@ -169,16 +202,16 @@ export class MemoryProbe {
     return results;
   }
 
-  // * Twice: the first pass can leave finalizers whose work frees more on the second
   public async collectGarbage() {
+    // The first GC pass can leave finalizers that make more memory collectible on the second pass.
     for(let i = 0; i < 2; ++i) {
-      await this.forEachTarget((target) => this.sendTo(target.targetId, 'HeapProfiler.collectGarbage'));
+      await this.forEachTarget((target) => this.link.send(target.targetId, 'HeapProfiler.collectGarbage'));
     }
   }
 
   public async isolates(): Promise<IsolateHeap[]> {
     return this.forEachTarget(async(target) => {
-      const usage = await this.sendTo(target.targetId, 'Runtime.getHeapUsage');
+      const usage = await this.link.send(target.targetId, 'Runtime.getHeapUsage');
       return {
         kind: await this.kindOfTarget(target),
         url: target.url,
@@ -189,14 +222,13 @@ export class MemoryProbe {
     });
   }
 
-  // * One memory-infra dump of every process; the page's renderer is the one labelled with its title
   public async processMemory(): Promise<ProcessMemory> {
     const events: any[] = [];
     const onData = ({value}: {value: any[]}) => events.push(...value);
-    const complete = new Promise<void>((resolve) => this.browserCdp.once('Tracing.tracingComplete', () => resolve()));
-    this.browserCdp.on('Tracing.dataCollected', onData);
+    const complete = new Promise<void>((resolve) => this.link.cdp.once('Tracing.tracingComplete', () => resolve()));
+    this.link.cdp.on('Tracing.dataCollected', onData);
     try {
-      await this.browserCdp.send('Tracing.start', {
+      await this.link.cdp.send('Tracing.start', {
         traceConfig: {
           includedCategories: ['disabled-by-default-memory-infra'],
           excludedCategories: ['*'],
@@ -204,11 +236,11 @@ export class MemoryProbe {
         },
         transferMode: 'ReportEvents'
       } as any);
-      await this.browserCdp.send('Tracing.requestMemoryDump', {deterministic: true, levelOfDetail: 'detailed'} as any);
-      await this.browserCdp.send('Tracing.end');
+      await this.link.cdp.send('Tracing.requestMemoryDump', {deterministic: true, levelOfDetail: 'detailed'} as any);
+      await this.link.cdp.send('Tracing.end');
       await complete;
     } finally {
-      this.browserCdp.off('Tracing.dataCollected', onData);
+      this.link.cdp.off('Tracing.dataCollected', onData);
     }
 
     const title = await this.page.title();
@@ -216,7 +248,7 @@ export class MemoryProbe {
     const dumps = new Map<number, {totals?: any, allocators?: any}>();
     for(const event of events) {
       if(event.ph === 'M' && event.name === 'process_labels') labels.set(event.pid, String(event.args?.labels || ''));
-      // * totals and allocators can arrive in separate events for one process - keep the last of each
+      // CDP can send totals and allocator records in separate events for the same process, so retain the latest of each.
       const dump = event.ph === 'v' && event.args?.dumps;
       if(dump) {
         const entry = dumps.get(event.pid) || {};
@@ -242,7 +274,12 @@ export class MemoryProbe {
       if(size) allocators[name] = size;
     }
 
-    return {pid, footprint: footprintOf(pid), allocators};
+    let inspectorRecords = 0;
+    for(const [name, node] of Object.entries<any>(dumps.get(pid).allocators || {})) {
+      if(INSPECTOR_RECORD.test(name)) inspectorRecords += hex(node.attrs?.object_count?.value);
+    }
+
+    return {pid, footprint: footprintOf(pid), allocators, inspectorRecords};
   }
 
   public async checkpoint(label: string): Promise<MemoryCheckpoint> {
@@ -253,7 +290,7 @@ export class MemoryProbe {
       heaps[isolate.kind] = (heaps[isolate.kind] || 0) + isolate.used;
     }
 
-    const dom = await this.pageCdp.send('Memory.getDOMCounters');
+    const dom = await this.link.send<MemoryCheckpoint['dom']>(this.pageTargetId, 'Memory.getDOMCounters');
     const metrics = await this.page.evaluate(async() => {
       const report = await (window as any).memoryReport?.({quiet: true});
       return (report?.metrics || {}) as Record<string, number>;
@@ -263,7 +300,6 @@ export class MemoryProbe {
   }
 }
 
-// * One line per checkpoint: what a person reads to see where it went
 export function describeCheckpoint(checkpoint: MemoryCheckpoint) {
   const heaps = Object.entries(checkpoint.heaps)
   .sort(([, a], [, b]) => b - a)
@@ -281,8 +317,156 @@ export function describeCheckpoint(checkpoint: MemoryCheckpoint) {
     `${checkpoint.dom.jsEventListeners} listeners | lottie wasm ${formatMB(lottieHeap)} MB`;
 }
 
-// * The conversations a session goes through: the first rows of the chat list
-export async function pickPeers(page: Page, count: number) {
+/*
+ * A page Playwright does not drive: Playwright turns the DevTools Network domain on for every page it drives, and the
+ * inspector then keeps a copy of the bytes of every image the page loaded (in the renderer's `partition_alloc`),
+ * growing an image-heavy app by tens of MB a round. So the page measured is opened in a browser context of its own
+ * over the browser's CDP session and driven by hand (`Runtime.evaluate`, `Input`); it offers the part of Playwright's
+ * page the session uses, with the same meaning.
+ */
+export class BarePage {
+  private link: TargetLink;
+  private contextId: string;
+  public targetId: string;
+
+  private constructor(private baseURL: string) {}
+
+  public static async open(browser: Browser, {baseURL, viewport, userAgent}: {
+    baseURL: string,
+    viewport: {width: number, height: number},
+    userAgent?: string
+  }) {
+    const page = new BarePage(baseURL);
+    page.link = await TargetLink.open(browser);
+    ({browserContextId: page.contextId} = await page.link.cdp.send('Target.createBrowserContext', {}));
+    ({targetId: page.targetId} = await page.link.cdp.send('Target.createTarget', {url: 'about:blank', browserContextId: page.contextId}));
+    await page.send('Emulation.setDeviceMetricsOverride', {...viewport, deviceScaleFactor: 1, mobile: false});
+    await page.send('Emulation.setFocusEmulationEnabled', {enabled: true});
+    if(userAgent) await page.send('Emulation.setUserAgentOverride', {userAgent});
+    return page;
+  }
+
+  private send<T = any>(method: string, params: object = {}, timeout = 60_000): Promise<T> {
+    return this.link.send<T>(this.targetId, method, params, timeout);
+  }
+
+  public async close() {
+    await this.link.cdp.send('Target.disposeBrowserContext', {browserContextId: this.contextId}).catch(() => {});
+    await this.link.cdp.detach().catch(() => {});
+  }
+
+  public async goto(url: string) {
+    const href = new URL(url, this.baseURL).href;
+    const {errorText} = await this.send('Page.navigate', {url: href});
+    if(errorText) {
+      throw new Error(`goto ${href}: ${errorText}`);
+    }
+  }
+
+  public title() {
+    return this.evaluate(() => document.title);
+  }
+
+  // Pass captured values through `arg` because the function runs from serialized source in the page.
+  public evaluate<R, A = undefined>(pageFunction: (arg: A) => R | Promise<R>, arg?: A): Promise<R> {
+    return this.evaluateWithin(pageFunction, arg);
+  }
+
+  private async evaluateWithin<R, A>(pageFunction: (arg: A) => R | Promise<R>, arg: A, timeout?: number): Promise<R> {
+    const {result, exceptionDetails} = await this.send('Runtime.evaluate', {
+      expression: `(${pageFunction.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`,
+      awaitPromise: true,
+      returnByValue: true,
+      userGesture: true
+    }, timeout);
+    if(exceptionDetails) {
+      throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
+    }
+
+    return result.value;
+  }
+
+  // What `read` gives once it gives anything, asked every 100 ms; a read that fails counts as not yet unless the page itself is gone.
+  private async poll<T>(read: (timeout: number) => Promise<T>, timeout: number, what: string) {
+    const end = Date.now() + timeout;
+    for(;;) {
+      const value = await read(Math.max(end - Date.now(), 1)).catch((err: unknown): T => {
+        if(err instanceof TargetGoneError) throw err;
+        return undefined;
+      });
+      if(value) {
+        return value;
+      }
+
+      if(Date.now() >= end) {
+        throw new Error(`${what}: ${timeout} ms exceeded`);
+      }
+
+      await pause(100);
+    }
+  }
+
+  public async waitForFunction<A>(pageFunction: (arg: A) => unknown, arg?: A, {timeout = 30_000}: {timeout?: number} = {}) {
+    await this.poll((within) => this.evaluateWithin(pageFunction, arg, within), timeout, 'waitForFunction');
+  }
+
+  public waitForTimeout(ms: number) {
+    return pause(ms);
+  }
+
+  private aim(selector: string, timeout?: number) {
+    return this.evaluateWithin((selector) => {
+      const element = document.querySelector(selector);
+      const rect = element?.getBoundingClientRect();
+      if(!rect?.width || !rect.height || !element.checkVisibility({visibilityProperty: true})) {
+        return undefined;
+      }
+
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      return {x, y, receives: !!hit && element.contains(hit)};
+    }, selector, timeout);
+  }
+
+  public locator(selector: string) {
+    const locator = {
+      first: () => locator,
+      isVisible: async() => !!(await this.aim(selector)),
+      click: async({trial = false, timeout = 30_000}: {trial?: boolean, timeout?: number} = {}) => {
+        const aim = await this.poll(async(within) => {
+          const aim = await this.aim(selector, within);
+          return aim?.receives && aim;
+        }, timeout, `click ${selector}`);
+        if(trial) {
+          return;
+        }
+
+        for(const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+          await this.send('Input.dispatchMouseEvent', {
+            type,
+            x: aim.x,
+            y: aim.y,
+            button: 'left',
+            buttons: type === 'mousePressed' ? 1 : 0,
+            clickCount: 1
+          });
+        }
+      }
+    };
+    return locator;
+  }
+
+  public keyboard = {
+    press: async(key: 'Escape') => {
+      const codes = {Escape: 27};
+      for(const type of ['keyDown', 'keyUp']) {
+        await this.send('Input.dispatchKeyEvent', {type, key, code: key, windowsVirtualKeyCode: codes[key]});
+      }
+    }
+  };
+}
+
+export async function pickPeers(page: BarePage, count: number) {
   return page.evaluate((count) => {
     const ids = [...document.querySelectorAll<HTMLElement>('#column-left .chatlist-chat[data-peer-id]')]
     .map((row) => row.dataset.peerId)
@@ -291,18 +475,15 @@ export async function pickPeers(page: Page, count: number) {
   }, count);
 }
 
-// * One round of an ordinary session, ending where it started: the chat list, no conversation open
-export async function playRound(page: Page, peers: string[]) {
+export async function playRound(page: BarePage, peers: string[]) {
   for(const peerId of peers) {
     await page.evaluate((peerId) => (window as any).appImManager.setPeer({peerId: +peerId}), peerId);
     await page.waitForFunction((peerId) => String((window as any).appImManager.chat?.peerId) === peerId,
       peerId, {timeout: 30_000});
-    // * an empty conversation has no bubbles to wait for - a moment is enough then
     await page.waitForFunction(() => document.querySelectorAll('#column-center .bubble').length > 0,
       null, {timeout: 10_000}).catch(() => {});
     await page.waitForTimeout(1500);
 
-    // * up through the history and back, which loads it, renders it and lets it go off screen
     for(let i = 0; i < 4; ++i) {
       await page.evaluate(() => {
         const container = (window as any).appImManager.chat?.bubbles?.scrollable?.container as HTMLElement;
@@ -325,11 +506,10 @@ export async function playRound(page: Page, peers: string[]) {
   await page.waitForTimeout(2000);
 }
 
-// * The emoji and sticker panels of the conversation that is open, scrolled through; skipped where
-// * there is no composer to open them from (a channel one cannot post to)
-async function browsePanels(page: Page) {
+async function browsePanels(page: BarePage) {
   const toggle = page.locator('#column-center .toggle-emoticons').first();
-  if(!await toggle.isVisible().catch(() => false)) {
+  // A read-only channel can leave the toggle visible under its Join or Mute plate, which takes the click.
+  if(!await toggle.click({trial: true, timeout: 2000}).then(() => true, () => false)) {
     return;
   }
 
@@ -341,11 +521,10 @@ async function browsePanels(page: Page) {
       continue;
     }
 
-    // * a real click: the tabs listen through attachClickEvent, which ignores el.click()
     await button.click();
     await page.waitForTimeout(1000);
-    // * From the top every round, to the same depths: the panel keeps where it was scrolled, and a
-    // * round that went on from there would load new content and grow for no fault of the code
+    // From the top every round, to the same depths: the panel keeps where it was scrolled, and a round that went on
+    // from there would load new content and grow for no fault of the code.
     for(let i = 0; i <= 6; ++i) {
       await page.evaluate((top) => {
         const scrollables = [...document.querySelectorAll<HTMLElement>('.emoji-dropdown .scrollable')]
@@ -361,7 +540,7 @@ async function browsePanels(page: Page) {
   await page.waitForTimeout(1000);
 }
 
-async function openProfile(page: Page) {
+async function openProfile(page: BarePage) {
   const info = page.locator('#column-center .chat-info').first();
   if(!await info.isVisible().catch(() => false)) {
     return;

@@ -69,7 +69,6 @@ describe('the views list of one\'s own story', () => {
         {_: 'storyView', pFlags: {blocked_my_stories_from: true}, user_id: alice.toUserId(), date: 300, reaction: heart},
         {_: 'storyViewPublicRepost', pFlags: {}, peer_id: peerOf(repostPeer), story: repostStory},
         {_: 'storyViewPublicForward', pFlags: {}, message: forwardMessage},
-        // * a repost of a story since deleted is no line of the list
         {_: 'storyViewPublicRepost', pFlags: {}, peer_id: peerOf(repostPeer), story: {_: 'storyItemDeleted', id: 6}}
       ],
       chats: [],

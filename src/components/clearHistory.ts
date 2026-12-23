@@ -1,5 +1,5 @@
 import type {AppManagers} from '@lib/managers';
-import type {LangPackKey} from '@lib/langPack';
+import {i18n, type LangPackKey} from '@lib/langPack';
 import type {PopupPeerCheckboxOptions} from '@components/popups/peer';
 import confirmationPopup from '@components/confirmationPopup';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
@@ -9,13 +9,14 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import {toastNew} from '@components/toast';
 import rootScope from '@lib/rootScope';
 
-/**
- * The clear-history confirmation, shaped like tdesktop's `DeleteMessagesBox` in its
- * `justClear` mode. The checkbox is the `PeerData::canRevokeFullHistory` half: a plain
- * private chat (never a bot, never ourselves) and a group we created. A broadcast has no
- * checkbox at all — clearing it is always for everyone, which is why only someone who may
- * delete its messages is offered the item in the first place.
- */
+function canRevokeUserHistory(peerId: PeerId) {
+  const peer = apiManagerProxy.getPeer(peerId);
+  return peer?._ === 'user' &&
+    peerId !== rootScope.myId &&
+    (!peer.pFlags.bot || !!peer.pFlags.support) &&
+    !peer.pFlags.deleted;
+}
+
 export default async function clearHistoryWithConfirmation(options: {
   peerId: PeerId,
   managers: AppManagers
@@ -26,7 +27,6 @@ export default async function clearHistoryWithConfirmation(options: {
     return false;
   }
 
-  // `canClearHistory` has already ruled out everything else this peer could be
   const chat = peer._ === 'chat' || peer._ === 'channel' ? peer : undefined;
   const isBroadcast = chat?._ === 'channel' && !chat.pFlags.megagroup;
 
@@ -40,7 +40,7 @@ export default async function clearHistoryWithConfirmation(options: {
       descriptionLangKey = 'AreYouSureClearHistoryWithUser';
       descriptionLangArgs = [await wrapPeerTitle({peerId})];
 
-      if((!peer.pFlags.bot || peer.pFlags.support) && !peer.pFlags.deleted) {
+      if(canRevokeUserHistory(peerId)) {
         checkbox = {
           text: 'ClearHistoryOptionAlso',
           textArgs: [await getPeerTitle({peerId, plainText: true, onlyFirstName: true})]
@@ -87,4 +87,29 @@ export default async function clearHistoryWithConfirmation(options: {
     toastNew({langPackKey: 'Error.AnError'});
     return false;
   }
+}
+
+export async function clearHistoryDaysWithConfirmation({peerId, managers, minDate, maxDate}: {
+  peerId: PeerId,
+  managers: AppManagers,
+  minDate: number,
+  maxDate: number
+}) {
+  const revoke = await confirmationPopup({
+    descriptionLangKey: 'Calendar.ClearHistory.Confirm',
+    descriptionLangArgs: [i18n('Calendar.ClearHistory.SelectedDays', [Math.round((maxDate - minDate) / 86400)])],
+    checkbox: canRevokeUserHistory(peerId) ? {
+      text: 'DeleteMessagesOptionAlso',
+      textArgs: [await getPeerTitle({peerId, plainText: true, onlyFirstName: true})]
+    } : undefined,
+    button: {langKey: 'Delete', isDanger: true}
+  });
+
+  managers.appMessagesManager.flushHistory({
+    peerId,
+    justClear: true,
+    revoke: !!revoke,
+    minDate,
+    maxDate
+  });
 }

@@ -18,14 +18,15 @@ import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import SHOULD_RENDER_OFFSCREEN from '@lib/lottie/shouldRenderOffscreen';
 import tlottieWasmAssetUrl from '@vendor/tlottie/tlottie.wasm?url';
 import tlottieNoSimdWasmAssetUrl from '@vendor/tlottie/tlottie.nosimd.wasm?url';
+import type {Middleware} from '@helpers/middleware';
 
-// tlottie builds the same renderer twice - the SIMD build is the fast path, the scalar
-// one keeps stickers animated on browsers without WebAssembly SIMD (Chrome 75-90,
-// Firefox 79-88, Safari 15-16.3). Both render frame-identical output.
+// tlottie builds the same renderer twice: the SIMD build is the fast path, the scalar one keeps stickers animated without WebAssembly SIMD (Chrome 75-90, Firefox 79-88, Safari 15-16.3)
 const TLOTTIE_WASM_URL = new URL(
   IS_WEB_ASSEMBLY_SIMD_SUPPORTED ? tlottieWasmAssetUrl : tlottieNoSimdWasmAssetUrl,
   location.href
 ).href;
+
+const PLAYERS_PER_WORKER = 24;
 
 export type LottieAssetName =
   | 'BusinessHours'
@@ -77,16 +78,10 @@ export type LottieAssetName =
   | 'collectible_username'
   | 'collectible_phone'
   | 'Experimental'
-  | 'Gram'
   | 'WalletWordList'
   | 'WalletWordCheck'
 ;
 
-/**
- * An asset whose data is already being fetched — what a tab's `getInitArgs` starts
- * with {@link LottieLoader.loadAnimationFromURLManually}, so the sticker is there by
- * the time the tab's component renders.
- */
 export type PreloadedLottieAsset = ReturnType<LottieLoader['loadAnimationFromURLManually']>;
 
 export class LottieLoader {
@@ -95,7 +90,12 @@ export class LottieLoader {
   private loaded = false;
 
   private players: {[reqId: number]: LottiePlayer} = {};
-  private playersByCacheName: {[cacheName: string]: Set<LottiePlayer>} = {};
+  // the players made to be shared (`sync`), by cache name and delivery: no other is handed to a second asker, and one made for the compositor that fell back to drawing in the page is still not the page's - its renderer would let it go under the one that took it
+  private sharedPlayers: {[key: string]: Set<LottiePlayer>} = {};
+
+  private getSharedPlayersKey(cacheName: string, compositorDelivery: boolean) {
+    return compositorDelivery ? cacheName + '-compositor' : cacheName;
+  }
   private assetData = new Map<string, Promise<Blob>>();
 
   private log = logger('LOTTIE', LogTypes.Error);
@@ -132,8 +132,7 @@ export class LottieLoader {
     }
   }
 
-  // a transferred placeholder canvas loses its displayed frame on a DOM move
-  // (detach+reattach) - re-present every offscreen player inside the moved root
+  // a transferred placeholder canvas loses its displayed frame on a DOM move (detach+reattach): re-present every offscreen player inside the moved root
   public nudgePresentWithin(root: HTMLElement) {
     for(const reqId in this.players) {
       const player = this.players[reqId];
@@ -145,9 +144,7 @@ export class LottieLoader {
 
   public loadLottieWorkers() {
     if(!IS_WEB_ASSEMBLY_BASELINE_SUPPORTED) {
-      // This method is also used as a fire-and-forget preload. Unsupported
-      // browsers should stay on their static fallback without an unhandled
-      // rejection; actual animation loads still reject with NO_WASM below.
+      // also used as a fire-and-forget preload: unsupported browsers must stay on their static fallback without an unhandled rejection; real loads still reject with NO_WASM below
       return Promise.resolve();
     }
 
@@ -158,12 +155,6 @@ export class LottieLoader {
     return this.loadPromise = this.registerLottieWorkers();
   }
 
-  /**
-   * Everything a first sticker waits for but its own data: the workers with their engine (half a megabyte a worker
-   * fetches and compiles for its first animation otherwise) and, where stickers are drawn off the page's thread, the
-   * compositor with its channels to them, which the first such sticker starts otherwise. Started ahead of a screen
-   * whose sticker should be there when it opens; resolves once the engines are in, the compositor booting on.
-   */
   public loadLottieEngine() {
     return this.enginePromise ??= forgetFailedRequest(this.loadLottieWorkers().then(() => {
       if(!IS_WEB_ASSEMBLY_BASELINE_SUPPORTED) return;
@@ -190,9 +181,7 @@ export class LottieLoader {
     });
 
     if(SHOULD_RENDER_OFFSCREEN) {
-      // hidden-tab belt: SharedWorker timers are NOT tab-throttled - fully pause free-run clocks while
-      // hidden. Follow the active window: while popped out into a Document PiP window the PiP stays
-      // visible, so the players must keep running even though the tab we left is hidden.
+      // SharedWorker timers are NOT tab-throttled: pause free-run clocks while hidden, following the active window (a Document PiP window stays visible while the tab we left is hidden)
       bindActiveWindowListener((w) => w.document, 'visibilitychange', () => {
         lottieMessagePort.suspendAllTabPlayers(getAppWindow().document.hidden);
       });
@@ -204,18 +193,13 @@ export class LottieLoader {
   }
 
   public loadAnimationAsAsset(params: Omit<LottieOptions, 'animationData' | 'name'>, name: LottieAssetName) {
-    // (params as LottieOptions).name = name;
     const url = this.makeAssetUrl(name);
     return this.loadAssetData(url).then((blob) => {
       return this.loadAnimationFromURLNext(blob, params, url);
     });
   }
 
-  /**
-   * An app asset is fetched once. A list of the same animated icon — a video chat's microphones —
-   * used to send a request per icon, which the browser's per-host connection limit served in
-   * waves: on a slow link the icons appeared one batch after another.
-   */
+  // Share the pending asset fetch so a repeated icon cannot fill the browser's per-host connection slots.
   private loadAssetData(url: string) {
     let promise = this.assetData.get(url);
     if(!promise) {
@@ -245,9 +229,6 @@ export class LottieLoader {
         return res[method]();
       }
     });
-    /* .then((str) => {
-      return new Promise<string>((resolve) => setTimeout(() => resolve(str), 2e3));
-    }) */
   }
 
   public loadAnimationFromURLManually(name: LottieAssetName) {
@@ -309,17 +290,14 @@ export class LottieLoader {
         params.color,
         params.toneIndex
       );
-      const players = this.playersByCacheName[cacheName];
+      const players = this.sharedPlayers[this.getSharedPlayersKey(cacheName, params.compositorDelivery)];
       if(players?.size) {
         for(const player of players) {
-          // a compositorDelivery request must match an 'emoji' player exactly, and a legacy sync
-          // consumer must never adopt an offscreen 'canvas' player (its renderFrame2 never feeds
-          // overrideRender - the consumer would stay permanently blank)
-          if(params.compositorDelivery ? player.offscreen === 'emoji' : !player.offscreen) {
+          // a compositorDelivery request must match an 'emoji' player exactly: one that fell back to drawing in the page feeds no compositor
+          if(!params.compositorDelivery || player.offscreen === 'emoji') {
             return Promise.resolve(player);
           }
         }
-        // delivery-mismatched players only - fall through and create a matching one
       }
     }
 
@@ -356,19 +334,6 @@ export class LottieLoader {
     return player;
   }
 
-  // private onPlayerError = (reqId: number, error: Error) => {
-  //   const player = this.players[reqId];
-  //   if(!player) {
-  //     return;
-  //   }
-
-  //   // ! will need refactoring later, this is not the best way to remove the animation
-  //   const animations = animationIntersector.getAnimations(player.el[0]);
-  //   animations.forEach((animation) => {
-  //     animationIntersector.removeAnimation(animation);
-  //   });
-  // };
-
   public onDestroy(reqId: number) {
     delete this.players[reqId];
   }
@@ -386,6 +351,8 @@ export class LottieLoader {
   }
 
   private initPlayer(el: LottiePlayer['el'], options: LottieOptions) {
+    // Grow the pool before constructing the player so a burst can use the new workers during assignment.
+    apiManagerProxy.ensureThreadedWorkers('lottie', Math.ceil((Object.keys(this.players).length + 1) / PLAYERS_PER_WORKER));
     const player = new LottiePlayer({
       el,
       options
@@ -395,13 +362,11 @@ export class LottieLoader {
     const {cacheName} = player;
     this.players[reqId] = player;
 
-    const playersByCacheName = cacheName ? this.playersByCacheName[cacheName] ??= new Set() : undefined;
-    if(cacheName) {
-      playersByCacheName.add(player);
-    }
+    const sharedKey = cacheName && options.sync ? this.getSharedPlayersKey(cacheName, options.compositorDelivery) : undefined;
+    const sharedPlayers = sharedKey ? this.sharedPlayers[sharedKey] ??= new Set() : undefined;
+    sharedPlayers?.add(player);
 
-    // an offscreen-load failure downgrades to legacy and mints a fresh reqId (lottiePlayer.loadFromData
-    // fallback); re-key so freeRunStopped/freeRunEnded for the new id still reach this player
+    // an offscreen-load failure downgrades to legacy and mints a fresh reqId (lottiePlayer.loadFromData fallback); re-key so freeRunStopped/freeRunEnded for the new id still reach this player
     player.addEventListener('reqIdChanged', ({previousReqId, reqId: newReqId}) => {
       delete this.players[previousReqId];
       this.players[newReqId] = player;
@@ -410,8 +375,8 @@ export class LottieLoader {
 
     player.addEventListener('destroy', () => {
       this.onDestroy(reqId);
-      if(playersByCacheName.delete(player) && !playersByCacheName.size) {
-        delete this.playersByCacheName[cacheName];
+      if(sharedPlayers?.delete(player) && !sharedPlayers.size) {
+        delete this.sharedPlayers[sharedKey];
       }
     });
 
@@ -429,7 +394,17 @@ export class LottieLoader {
   }
 }
 
-// made once: a hot update keeps it and moves it onto the edited class (see @helpers/hotRegistry)
+/** An asker with `syncedMiddleware` (a renderer's synced player) gets a player shared by every such request of its name and size, living as long as that middleware, with a container of its own (the asker's would be kept by it for as long as the emoji is shown anywhere). Any other draws on its own canvases in `container` and goes with `middleware`: handed to another place, it would leave that one empty */
+export function getPlayerOwnership(
+  container: LottieOptions['container'],
+  middleware: Middleware,
+  syncedMiddleware?: Middleware
+): Pick<LottieOptions, 'container' | 'sync' | 'middleware'> {
+  return syncedMiddleware ?
+    {container: document.createElement('div'), sync: true, middleware: syncedMiddleware} :
+    {container, sync: false, middleware};
+}
+
 const lottieLoader = new LottieLoader();
 MOUNT_CLASS_TO.lottieLoader = lottieLoader;
 export default lottieLoader;

@@ -1,11 +1,3 @@
-/*
- * Confirmation-style popups: a title, a line of copy and one destructive button.
- *
- * Popup modules are imported inside `open()`, never at the top: the popup graph has import cycles
- * (mute → peer → … → mute), and pulling a mid-cycle module in first leaves a base class in its
- * temporal dead zone. Starting the graph at the leaf the story actually opens always resolves.
- */
-
 import noop from '@helpers/noop';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -49,6 +41,14 @@ defineStories('Confirmations', [
         descriptionLangKey: 'UnsavedChangesDescription',
         button: {langKey: 'Discard', isDanger: true}
       }).catch(noop);
+    }
+  },
+  {
+    id: 'dictation/via-google',
+    title: 'Dictation — before speech goes to Google',
+    open: async() => {
+      const {default: askDictationViaGoogle} = await import('@components/chat/dictation/askDictationViaGoogle');
+      void askDictationViaGoogle('Ukrainian');
     }
   },
   {
@@ -251,7 +251,6 @@ defineStories('Confirmations', [
     }
   },
   {
-    // A mini app's bot the user blocked: the question says it will be unblocked too (Android's)
     id: 'requestPhone/blockedBot',
     title: 'Share the phone number with a blocked bot (mini app)',
     managers: {
@@ -261,7 +260,24 @@ defineStories('Confirmations', [
       const {default: requestPhone} = await import('@components/requestPhone');
       requestPhone({managers: bindManagersToSession(rootScope.managers), peerId: ctx.peer('bot'), unblockBot: true}).catch(noop);
     }
-  }
+  },
+  ...([
+    ['openUrl', 'Open a link whose address was not shown', 'https://telegram.org/blog'],
+    ['openUrl/longAddress', 'Open a link — an address that hides its host',
+      'https://telegram.org:' + 'AUTHENTICATION-'.repeat(50) + '@attacker.example/?' + 'AUTHENTICATION-'.repeat(50)]
+  ] as const).map(([id, title, url]) => ({
+    id,
+    title,
+    open: async() => {
+      const [{default: confirmOpenUrl}, {default: setBlankToAnchor}] = await Promise.all([
+        import('@components/popups/confirmOpenUrl'),
+        import('@lib/richTextProcessor/setBlankToAnchor')
+      ]);
+      const anchor = setBlankToAnchor(document.createElement('a'));
+      anchor.href = url;
+      confirmOpenUrl(anchor);
+    }
+  }))
 ]);
 
 // The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports

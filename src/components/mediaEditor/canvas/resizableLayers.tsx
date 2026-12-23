@@ -65,7 +65,6 @@ export default function ResizableLayers() {
   const normalizePoint = useNormalizePoint();
 
   function activateLayerSurface(e: MouseEvent) {
-    // without the a11y layer the container itself takes the click, as before
     if(!Modes.a11y && e.target !== container) return;
     if(editorState.selectedResizableLayer) {
       editorState.selectedResizableLayer = undefined;
@@ -254,7 +253,6 @@ export function ResizableContainer(props: ParentProps<ResizableLayerProps>) {
       {canShowHandles() && <Portal mount={editorState.resizeHandlesContainer}>
         <div
           class="media-editor__resizable-container-handles"
-          // The layer menu exposes move/resize/rotate without dragging.
           aria-hidden={true}
           style={{
             'left': processedLayer().position[0] + store.diff[0] + 'px',
@@ -451,14 +449,12 @@ function useContextMenu({container, layer, actionsButton}: UseContextMenuArgs) {
     });
   }
 
-  // * the layer moves across the picture, which is never mirrored: these arrows stay as drawn in RTL
   const physicalArrow = (icon: Icon) => {
     const element = Icon(icon);
     element.classList.remove(getIconMirrorClass(icon));
     return element;
   };
 
-  // the move/resize/rotate items and the actions button stand in for dragging — a11y layer only
   const a11y = Modes.a11y;
   const contextMenu = createContextMenu({
     buttons: [

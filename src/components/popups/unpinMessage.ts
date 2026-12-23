@@ -10,7 +10,6 @@ export default async function showPinMessagePopup(
   mid: number,
   unpin?: true,
   onConfirm?: () => void,
-  /** Forum topic the action is scoped to — the pinned list there is per-topic. */
   threadId?: number
 ) {
   let title: LangPackKey, description: LangPackKey, descriptionArgs: FormatterArguments;

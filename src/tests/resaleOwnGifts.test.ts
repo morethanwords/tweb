@@ -3,11 +3,6 @@ import {describe, expect, it, vi} from 'vitest';
 import AppGiftsManager from '@appManagers/appGiftsManager';
 import {PaymentsSavedStarGifts, SavedStarGift, StarGift} from '@layer';
 
-/**
- * Among the gifts listed for resale, the user's own come with their saved record — when they got it,
- * from whom, when it can be transferred or resold and for how much: each with its own, found by its slug.
- */
-
 const MY_ID = (1 as UserId).toPeerId(false);
 
 const unique = (slug: string) => ({

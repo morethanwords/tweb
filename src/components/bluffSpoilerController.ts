@@ -3,6 +3,10 @@ import {logger} from '@lib/logger';
 
 import animationIntersector from '@components/animationIntersector';
 import {hasSpoilerRendererFailed} from '@components/spoilerRendererConnection';
+import whenIdle from '@helpers/schedulers/whenIdle';
+import {readStoredText, storeChoice} from '@helpers/storedChoice';
+
+const WORKER_SIM_KEY = 'tweb-offscreen-webgl2';
 
 export default class BluffSpoilerController {
   private static log = logger('bluff-spoiler');
@@ -16,12 +20,34 @@ export default class BluffSpoilerController {
 
   public static isWorkerSimSupported() {
     if(hasSpoilerRendererFailed()) return false;
-    return this.workerSimSupported ??= typeof(OffscreenCanvas) !== 'undefined' && !!new OffscreenCanvas(1, 1).getContext('webgl2');
+    if(this.workerSimSupported === undefined) {
+      // * a WebGL context takes the GPU process a while (~8 ms) to make, asked for while the chat list builds its first
+      // * rows: the answer of the last page is used, and asked again once the page is idle
+      const kept = this.readWorkerSimSupported();
+      if(kept === undefined) {
+        this.workerSimSupported = this.probeWorkerSim();
+      } else {
+        // * the mode never changes under canvases already made (one that has a 2D context cannot go to the worker):
+        // * the new answer is only kept for the next load
+        this.workerSimSupported = kept;
+        whenIdle(() => this.probeWorkerSim());
+      }
+    }
+
+    return this.workerSimSupported;
   }
 
-  /**
-   * Observe if the element is reconnected to the DOM, in case there is still a reference to it
-   */
+  private static probeWorkerSim() {
+    const supported = typeof(OffscreenCanvas) !== 'undefined' && !!new OffscreenCanvas(1, 1).getContext('webgl2');
+    storeChoice(WORKER_SIM_KEY, supported ? '1' : '0');
+    return supported;
+  }
+
+  private static readWorkerSimSupported() {
+    const value = readStoredText(WORKER_SIM_KEY, null);
+    return value === null ? undefined : value === '1';
+  }
+
   public static observeReconnection(element: HTMLElement, onReconnect: (el: HTMLElement) => void) {
     const weakRef = new WeakRef(element);
     if(!this.allWeakRefs.find((ref) => ref.deref() === element)) this.allWeakRefs.push(weakRef);

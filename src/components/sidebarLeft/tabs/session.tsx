@@ -35,12 +35,8 @@ export default function SessionTab() {
 
   const canTerminate = () => !!tab.payload.onTerminate;
 
-  // `call_requests_disabled` / `encrypted_requests_disabled` are stored inverted
-  // — the switches read as "accept". The current session has hash 0, which the
-  // server accepts here just like any other; Settings > Speakers and Camera
-  // edits the same call flag and re-reads it on open, so the two agree.
-  // The secret-chat switch governs whether the session being viewed accepts
-  // them, so it is hidden for this one: tweb has no secret chats to accept.
+  // `call_requests_disabled` / `encrypted_requests_disabled` are stored inverted: the switches read as "accept". The current session has hash 0, which the server accepts here like any other.
+  // The secret-chat switch is hidden: tweb has no secret chats to accept.
   const [acceptsCalls, setAcceptsCalls] = createSignal(!authorization().pFlags.call_requests_disabled);
   const [acceptsSecretChats, setAcceptsSecretChats] = createSignal(
     !authorization().pFlags.encrypted_requests_disabled
@@ -88,7 +84,6 @@ export default function SessionTab() {
           }
         />
         <MediaHeader.Title class={styles.deviceName}>
-          {/* a name the device gave itself, in whatever script: ordered by its own letters */}
           <span dir="auto">{authorization().device_model || application()}</span>
         </MediaHeader.Title>
         <MediaHeader.Subtitle color="secondary">

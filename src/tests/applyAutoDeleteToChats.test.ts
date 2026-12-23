@@ -10,16 +10,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@components/popups/pickUser', () => ({default: mocks.showPickUserPopup}));
 vi.mock('@components/toast', () => ({toast: mocks.toast}));
-// * a string as its key, with what it is given inside
-vi.mock('@lib/langPack', async(importOriginal) => ({
-  ...await importOriginal<typeof import('@lib/langPack')>(),
-  i18n: (key: string, args: any[] = []) => {
-    const span = document.createElement('span');
-    span.dataset.key = key;
+vi.mock('@lib/langPack', async(importOriginal) => {
+  const {default: i18nKey, langPackWithKeys} = await import('@/tests/helpers/i18nKey');
+  return langPackWithKeys(importOriginal, (key, args = []) => {
+    const span = i18nKey(key);
     span.append(...args.map((arg) => arg instanceof Node ? arg : '' + arg));
     return span;
-  }
-}));
+  });
+});
 
 const ONE_WEEK = 7 * 86400;
 
@@ -29,7 +27,6 @@ function open(period: number, setAutoDeletePeriodFor = vi.fn().mockResolvedValue
   return {options, setAutoDeletePeriodFor};
 }
 
-/** The toast once the answers are in: its strings, and the count of chats in the one saying they were set */
 async function toasted() {
   await vi.waitFor(() => expect(mocks.toast).toHaveBeenCalledOnce());
   const content: DocumentFragment = mocks.toast.mock.calls[0][0];
@@ -65,10 +62,8 @@ describe('apply the default auto-delete period to existing chats', () => {
     const {options, setAutoDeletePeriodFor} = open(ONE_WEEK, vi.fn()
     .mockReturnValueOnce(new Promise<void>((resolve) => answer = resolve))
     .mockResolvedValueOnce(undefined));
-    // * the picker is not held open by the answers
     expect(options.onSelect(peers.map((peerId) => ({peerId, key: '' + peerId})))).toBeUndefined();
 
-    // * all at once, each on its own
     expect(setAutoDeletePeriodFor.mock.calls).toEqual(peers.map((peerId) => [peerId, ONE_WEEK]));
     await Promise.resolve();
     expect(mocks.toast).not.toHaveBeenCalled();

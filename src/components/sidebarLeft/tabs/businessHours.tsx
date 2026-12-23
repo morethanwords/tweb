@@ -37,7 +37,6 @@ export type BusinessHoursTabPayload = {
 /** Server-side cap on how many open intervals the whole week may hold. */
 const PERIODS_COUNT_LIMIT = 28;
 
-/** Mon–Fri open all day — what Android seeds an account with no hours yet. */
 const defaultDays = (): BusinessDays => Array.from({length: 7}, (_, day) => (
   day < 5 ? [{start: 0, end: ONE_DAY_MINUTES - 1}] : []
 ));
@@ -81,8 +80,6 @@ const BusinessHoursForm = (props: {
 }) => {
   const [tab] = useSuperTab<AppBusinessHoursTabType>();
 
-  // The saved schedule, kept for the "has changes" comparison. `undefined` means
-  // the account shows no business hours at all.
   const savedDays = props.workHours ?
     copyBusinessDays(OpeningHours.getDaysHours(props.workHours.weekly_open)) :
     undefined;
@@ -104,18 +101,11 @@ const BusinessHoursForm = (props: {
     return !!savedDays && enabled() && !businessDaysEqual(savedDays, days);
   });
 
-  /**
-   * How many more intervals this day may take. Every other day keeps at least one
-   * slot free so it can still be switched to "open 24 hours" — same as Android.
-   */
+  // Reserve at least one interval for each other day so it can still be set to open 24 hours.
   const maxPeriodsFor = () => PERIODS_COUNT_LIMIT - days.reduce((sum, periods) => (
     sum + Math.max(1, periods.length)
   ), 0);
 
-  /**
-   * A day that runs past midnight cannot overlap the next day's own opening, so
-   * once `day` has hours the previous day's overflow is cut back to midnight.
-   */
   const adaptPrevDay = (day: number) => {
     if(!days[day].length) return;
 
@@ -162,11 +152,7 @@ const BusinessHoursForm = (props: {
     });
   };
 
-  /**
-   * Resolves to whether the hours were saved. The header button closes the tab once
-   * they are; the "unsaved changes" popup does not, since the slider is already
-   * closing the tab — closing it here as well would close the tab beneath it too.
-   */
+  /** Resolves to whether the hours were saved. The "unsaved changes" popup must not close the tab: the slider is already closing it. */
   const save = async(close: boolean) => {
     if(saving()) return false;
     setSaving(true);
@@ -195,7 +181,6 @@ const BusinessHoursForm = (props: {
 
   tab.isConfirmationNeededOnClose = useIsConfirmationNeededOnClose({
     hasChanges,
-    // a failed save keeps the tab open, changes and all
     saveAllSettings: async() => {
       if(!await save(false)) throw new Error('BUSINESS_HOURS_NOT_SAVED');
     },

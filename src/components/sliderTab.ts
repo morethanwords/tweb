@@ -2,7 +2,7 @@ import EventListenerBase, {EventListenerListeners} from '@helpers/eventListenerB
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import ListenerSetter from '@helpers/listenerSetter';
-import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
+import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import {AppManagers} from '@lib/managers';
 import {i18n, LangPackKey} from '@lib/langPack';
@@ -38,16 +38,12 @@ export default class SliderSuperTab {
 
   public managers: AppManagers;
   public middlewareHelper: MiddlewareHelper;
+  public openMiddleware?: Middleware;
 
-  public isConfirmationNeededOnClose: () => void | boolean | Promise<any>; // should return boolean instantly or `Promise` from `confirmationPopup`
+  public isConfirmationNeededOnClose: () => void | boolean | Promise<any>;
 
-  /**
-   * Resolves once the tab has finished sliding in. `open()` awaits the render,
-   * the transition runs after it — the slider resolves this when it is over.
-   */
   public shown: CancellablePromise<void> = deferredPromise<void>();
 
-  /** A reopened tab slides in again, so what waits on `shown` has to wait anew. */
   public resetShown() {
     if(this.shown.isFulfilled) {
       this.shown = deferredPromise<void>();
@@ -66,7 +62,6 @@ export default class SliderSuperTab {
     this.container = document.createElement('div');
     this.container.classList.add('tabs-tab', 'sidebar-slider-item');
 
-    // * Header
     this.header = document.createElement('div');
     this.header.classList.add('sidebar-header');
 
@@ -75,13 +70,10 @@ export default class SliderSuperTab {
     this.title.classList.add('sidebar-header__title');
     this.header.append(this.closeBtn, this.title);
 
-    // * Content
     this.content = document.createElement('div');
     this.content.classList.add('sidebar-content');
 
     this.scrollable = new Scrollable(this.content, undefined, undefined, true);
-    // Whether this panel's scroller is a tab stop depends on what it ends up
-    // holding, so it is decided in open() once the content exists.
     this.scrollable.attachBorderListeners(this.container);
 
     this.container.append(this.header, this.content);
@@ -96,8 +88,6 @@ export default class SliderSuperTab {
   }
 
   public async open(...args: Parameters<typeof this['init']>) {
-    // * the account session the tab opens in: one it still sets itself up for when the tab switches to another
-    // * is not among the screens the switch closes - it is not shown at all, and goes
     const session = getManagersSession(this.managers);
     if(this.init) {
       try {
@@ -112,7 +102,7 @@ export default class SliderSuperTab {
       }
     }
 
-    if(isSessionLeaving(session)) {
+    if(isSessionLeaving(session) || (this.openMiddleware && !this.openMiddleware())) {
       this.onCloseAfterTimeout();
       return;
     }
@@ -171,18 +161,3 @@ export class SliderSuperTabEventable<T extends EventListenerListeners = {}> exte
     return super.onCloseAfterTimeout();
   }
 }
-
-/* // @ts-ignore
-interface SliderSuperEventsTab extends SliderSuperTab, EventListenerBase<{}> {
-  superConstructor: (...args: any[]) => any;
-}
-class SliderSuperEventsTab implements SliderSuperEventsTab {
-  constructor(slider: SidebarSlider) {
-    this.superConstructor([slider, true]);
-  }
-}
-applyMixins(SliderSuperEventsTab, [SliderSuperTab, EventListenerBase]);
-
-(window as any).lol = SliderSuperEventsTab
-
-export {SliderSuperEventsTab}; */

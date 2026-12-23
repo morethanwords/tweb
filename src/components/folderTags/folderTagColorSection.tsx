@@ -23,21 +23,14 @@ const COLOR_NAMES: {[color in typeof DialogColors[number]]: LangPackKey} = {
   pink: 'ColorPink'
 };
 
-/** A colour for a new folder while the tags are on - one picked at random, as Android does */
 export function getNewFolderTagColor() {
   return getUnsafeRandomInt(0, FOLDER_TAG_COLORS_COUNT - 1);
 }
 
-/**
- * "Folder color in chat list", on the screen that edits a folder: the colours its tag can wear and
- * none, with the tag as it will look above them. It is there while the tags are on - and, locked,
- * for an account without Premium, which is how such an account learns of them (Desktop, Android).
- */
 export default function FolderTagColorSection(props: {
   title: Accessor<TextWithEntities>,
   color: Accessor<number>,
   onChange: (color: number | undefined) => void,
-  /** a colour picked without Premium: what offers it */
   onLocked: () => void
 }) {
   const isPremium = usePremium();
@@ -61,7 +54,6 @@ export default function FolderTagColorSection(props: {
     const color = selected();
     const title = props.title();
     if(color !== undefined) {
-      // * a folder with no name yet has no tag to show, only its colour picked below
       return title?.text ? <FolderTag class={styles.preview} color={color} title={title} /> : undefined;
     }
 

@@ -2,15 +2,6 @@ import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble} from '@/t
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import '@helpers/peerIdPolyfill';
 
-/**
- * In an open chat the go-down button goes to the first unread message while it is below the screen, and to the end
- * once it is not (tdesktop's `insideJumpToEndInsteadOfToUnread`). That message is the unread delimiter, frozen for as
- * long as the chat is open - so the second press goes to the end. The delimiter used to be kept only as its bubble:
- * once the viewport slice took that bubble away (a long unread stretch read down), or when no delimiter had been
- * drawn at all, the first unread was asked of the live read cursor, which sits at the bottom of the screen because
- * everything on it has just been read - and every press went down one screen instead of to the end.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -21,13 +12,9 @@ const PEER_ID = 10;
 const VIEWPORT_BOTTOM = 800;
 const BUBBLE_HEIGHT = 100;
 
-/**
- * A list of incoming bubbles, oldest first, stacked from `firstOnScreen` at the top of the viewport
- */
 function makeHarness({rendered, firstOnScreen, anchor}: {
   rendered: number[],
   firstOnScreen: number,
-  // * the message the delimiter was frozen on, its bubble sliced away
   anchor?: number
 }) {
   let scrolledTo = rendered.indexOf(firstOnScreen);
@@ -57,20 +44,17 @@ function makeHarness({rendered, firstOnScreen, anchor}: {
     getRenderedHistory: () => rendered.map((mid) => makeFullMid(PEER_ID, mid)),
     getViewportSlice: () => ({visible: onScreen().map((mid) => ({element: getBubbleByMid(mid)}))}),
     bubbleGroups: {getItemByBubble: (element: HTMLElement) => elements.get(element)},
-    // * a press scrolls the bubble to the top; what lands on the screen is read at once
     scrollToBubble: vi.fn((bubble: HTMLElement) => {
       scrolledTo = rendered.indexOf(+bubble.dataset.mid);
       return Promise.resolve();
     })
   });
 
-  // * the read cursor follows the bottom of the screen
   const readMaxId = () => onScreen().pop();
   return {harness, readMaxId, getBubbleByMid};
 }
 
 test('the delimiter sliced away above the screen: down is the end, not the next screen', () => {
-  // * opened on the delimiter at 20, read down to 59 - its bubble is long gone, and 60.. waits right below the screen
   const {harness, readMaxId} = makeHarness({rendered: [52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62], firstOnScreen: 52, anchor: 20});
   expect(readMaxId()).toBe(59);
   expect(harness.shouldJumpToEndInsteadOfUnread(readMaxId())).toBe(true);
@@ -88,7 +72,6 @@ test('the delimiter rendered again below the screen: it is the one gone to', () 
 });
 
 test('no delimiter drawn: the first press goes to the first unread, the second to the end', () => {
-  // * the chat was opened with nothing unread (or at a saved position), the new messages came in below
   const rendered = Array.from({length: 40}, (_, idx) => 50 + idx);
   const {harness, readMaxId, getBubbleByMid} = makeHarness({rendered, firstOnScreen: 50});
   expect(readMaxId()).toBe(57);

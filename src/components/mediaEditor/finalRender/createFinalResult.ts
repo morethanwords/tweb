@@ -5,12 +5,11 @@ import {MediaSize} from '@helpers/mediaSize';
 import noop from '@helpers/noop';
 import detectVideoHasSound from '@helpers/video/detectVideoHasSound';
 import {logger} from '@lib/logger';
-import {adjustmentsConfig, AdjustmentsConfig} from '@components/mediaEditor/adjustments';
 import BrushPainter from '@components/mediaEditor/canvas/brushPainter';
 import {useCropOffset} from '@components/mediaEditor/canvas/useCropOffset';
 import {EditingMediaState, useMediaEditorContext} from '@components/mediaEditor/context';
 import {NumberPair} from '@components/mediaEditor/types';
-import {checkIfHasAnimatedStickers, cleanupWebGl, snapToAvailableQuality} from '@components/mediaEditor/utils';
+import {checkIfHasAnimatedStickers, cleanupWebGl, getDrawOptions, snapToAvailableQuality} from '@components/mediaEditor/utils';
 import {draw} from '@components/mediaEditor/webgl/draw';
 import {initWebGL} from '@components/mediaEditor/webgl/initWebGL';
 import getResultSize from '@components/mediaEditor/finalRender/getResultSize';
@@ -83,9 +82,7 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
     quality: willResultInVideo ? Math.min(maxQuality, mediaState.videoQuality) : undefined
   });
 
-  // Profile video avatars must stay small (server profile-video size limits +
-  // the avatar is only ever shown tiny). Cap the square output to 800px; the
-  // bitrate is separately capped in renderToActualVideo. h.264 needs even dims.
+  // avatar videos stay small (server size limits, only ever shown tiny): square output capped at 800px, bitrate capped in renderToActualVideo; h.264 needs even dims
   if(context.isVideoAvatarMode && mediaType === 'video') {
     const AVATAR_VIDEO_MAX = 800;
     const max = Math.max(scaledWidth, scaledHeight);
@@ -96,12 +93,7 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
     }
   }
 
-  // Static profile photos: the server only ever stores/serves profile photos up
-  // to 640px (sizes a/b/c = 160/320/640), so uploading the editor's default
-  // up-to-2560px square is pure wasted bandwidth. Cap to 800px (small margin
-  // over 640); every avatar source (regular / forum / fallback / contact) is
-  // square-cropped here. tdesktop sends source-res, but the server downscales
-  // either way — capping just avoids the needless upload, no quality loss.
+  // the server stores profile photos only up to 640px: capping the editor's up-to-2560px square at 800px avoids a needless upload with no quality loss
   if(context.isEditingForAvatar && mediaType === 'image') {
     const AVATAR_PHOTO_MAX = 800;
     const max = Math.max(scaledWidth, scaledHeight);
@@ -122,8 +114,6 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
 
   const payload = await initWebGL({gl, mediaSrc, mediaType, videoTime: mediaState.videoCropStart, waitToSeek: false});
 
-  // No modifications to a video: return the original blob and skip the render pipeline.
-  // The animated preview is still produced so the caller can animate it into the target slot.
   if(mediaType === 'video' && !context.hasModifications()) {
     const originalBlob = await context.getMediaBlob();
     if(!originalBlob) throw new Error('Failed to get original media blob');
@@ -169,13 +159,7 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
   const drawToImageCanvas = () => {
     draw(gl, payload, {
       ...finalTransform,
-      imageSize: [payload.media.width, payload.media.height],
-      ...(Object.fromEntries(
-        adjustmentsConfig.map(({key, to100}) => {
-          const value = adjustments[key];
-          return [key, value / (to100 ? 100 : 50)];
-        })
-      ) as Record<AdjustmentsConfig[number]['key'], number>)
+      ...getDrawOptions(context, payload, adjustments)
     });
   };
 

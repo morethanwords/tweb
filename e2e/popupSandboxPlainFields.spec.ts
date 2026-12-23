@@ -2,9 +2,6 @@ import {expect, type Locator, type Page} from '@playwright/test';
 import {PNG} from 'pngjs';
 import {test} from './workerContext';
 
-// The fields that hold a plain message — a caption, a checklist, a poll — run on the composer's
-// engine. What they show and what they let a person put in has to stay theirs, not the composer's.
-
 async function openStory(page: Page, story: string) {
   // the query differs per story: a change of the hash alone keeps the document and the popup before
   await page.goto(`/?popups=1&story=${story}#${story}`);
@@ -52,14 +49,11 @@ test('an empty caption shows its own placeholder, and its text takes no extra li
   await openStory(page, 'newMedia');
   const input = page.locator('.popup-new-media.active .input-message-input');
   await expect(input).toBeVisible();
-  // a caption keeps the trailing paragraph for the line after a quote, and never shows it
   await expect(input.locator('.chat-input-trailing-placeholder')).toBeHidden();
   // the layout height: the popup's opening scale would change a measured box
   const height = () => input.evaluate((element) => (element as HTMLElement).offsetHeight);
   const empty = await height();
 
-  // the caption keeps a technical paragraph it never shows: an arrow at the end of the text stays
-  // there, and what is inserted next (an emoji from the panel) continues the line
   for(const key of ['ArrowRight', 'ArrowDown']) {
     await typeInto(page, input, 'caption');
     await page.keyboard.press(key);
@@ -74,7 +68,6 @@ test('an empty caption shows its own placeholder, and its text takes no extra li
   await typeInto(page, input, '');
   await page.keyboard.press('Backspace');
 
-  // an empty caption takes no line break: there is nothing for it to separate (Enter sends)
   await input.click();
   await page.keyboard.press('Shift+Enter');
   await expect(input.locator('br:not(.ProseMirror-trailingBreak)')).toHaveCount(0);
@@ -90,7 +83,6 @@ test('a field carries the formatting it declares and nothing else', async({page}
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
-  // a checklist title declares none: no shortcut, no typed markdown puts any in
   await openStory(page, 'checklist');
   const title = page.locator(CHECKLIST_TITLE);
   await typeInto(page, title, 'word');
@@ -102,7 +94,6 @@ test('a field carries the formatting it declares and nothing else', async({page}
   await page.keyboard.type(' **md** ');
   await expect.poll(() => readField(page, CHECKLIST_TITLE)).toEqual({value: 'word **md** ', entities: []});
 
-  // a poll's description declares bold among a few: bold it gets, a quote it does not
   await openStory(page, 'createPoll');
   const description = page.locator('.popup [data-chat-input-editor] >> nth=1');
   await typeInto(page, description, 'word');
@@ -156,9 +147,6 @@ test('an emoji is drawn the way a message draws it, and selected with the text a
   });
   expect(await readField(page, CHECKLIST_TITLE)).toEqual({value: 'List \u{1F603} done', entities: []});
 
-  // the glyph under the image is transparent: the selection is painted behind the image instead,
-  // and the browser must not paint the selected glyph over it — the emoji's corner, outside the
-  // round face, takes the colour of the selected space before it
   await page.keyboard.press('ControlOrMeta+A');
   await expect(image).toHaveClass(/chat-input-emoji-image-selected/);
   const box = await image.boundingBox();
@@ -175,9 +163,6 @@ test('an emoji is drawn the way a message draws it, and selected with the text a
   expect(Math.max(...space.map((channel, index) => Math.abs(channel - corner[index])))).toBeLessThan(40);
 });
 
-// The composer's paragraphs are a rich message's blocks, with a page gutter and spacing around
-// them; in a plain field, which has padding of its own, they doubled it: the text stood a gutter
-// past the placeholder and the label, and an InputField grew taller than every other one.
 test('a plain field\'s text starts where its placeholder does, in a field of the usual height', async({page}) => {
   const textStart = (field: Locator, which: 'placeholder' | 'text') => field.evaluate((input, which) => {
     const container = input.closest('.input-field, .simple-message-input-container, [class*="formField"]') || input.parentElement;
@@ -205,7 +190,6 @@ test('a plain field\'s text starts where its placeholder does, in a field of the
     expect(await textStart(field, 'text'), story).toBe(placeholder);
   }
 
-  // the checklist's title is an InputField, as the new contact's name is one without the composer
   await openStory(page, 'checklist');
   const title = await page.locator(CHECKLIST_TITLE).evaluate((element) => (element as HTMLElement).offsetHeight);
   await openStory(page, 'createContact');

@@ -32,7 +32,7 @@ const normalContainerSize = 384;
 export default function ColorPicker(props: {
   value: string;
   onChange: (value: string) => void;
-  colorKey?: string; // Just for reaction, not used to access anything
+  colorKey?: string;
   previousColor?: string;
 }) {
   const {actions} = useMediaEditorContext();
@@ -66,8 +66,6 @@ export default function ColorPicker(props: {
       </div>
     );
 
-    // Roving tabindex: the checked swatch is tabbable; when none is checked,
-    // the first swatch is the group's tab stop.
     const isTabbable = () => isActive() || (!anySwatchActive() && i === 0);
     return (
       <label

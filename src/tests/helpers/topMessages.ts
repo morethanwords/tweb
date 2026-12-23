@@ -6,19 +6,12 @@ import '@helpers/peerIdPolyfill';
 
 type Options = {
   response: MessagesDialogs,
-  /** Fields of the dialogs storage replacing the empty defaults (`dialogsOffsetDate`, `dialogsPaginationOffsets`, …) */
   storageFields?: Record<string, any>,
-  /** The communities manager both the storage and the messages manager see */
   communitiesManager?: Record<string, any>,
   getPeerId?: (peer: Dialog.dialog['peer']) => PeerId,
   getInputPeerById?: (peerId: PeerId) => any
 };
 
-/**
- * `AppMessagesManager.getTopMessages` over a real dialogs storage with the managers it reads stubbed out.
- * The storage runs its dialog filter for real but keeps the response's dialogs out of itself, so only
- * the request and what the call stores around the dialogs (pinned order, offsets) can be observed.
- */
 export function createTopMessagesHarness(options: Options) {
   const communitiesManager = options.communitiesManager ?? {
     getCommunityDialogsCount: () => 0,

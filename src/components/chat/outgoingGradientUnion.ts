@@ -1,46 +1,29 @@
 /*
- * The outgoing bubbles' gradient (`@helpers/outgoingMessageGradient`) drawn for a whole chat at once: one piece of it,
- * fixed to the chat's frame as a bubble's is, under the list (`.bubbles-gradient`), cut out by the shapes of the
- * outgoing bubbles in it and of their tails (a `clip-path` of them all). A bubble's own piece is a layer of the
- * compositor's, what of the bubble is drawn over it is one more and a tail's cut a pass of the GPU's: a chat of a
- * gradient layerized, committed and drew two or three of them for every bubble in sight on every frame of a scroll.
- * This is one for them all, and draws a bubble scrolled into sight as it comes, which the main thread did for a piece
- * of its own.
- *
- * A bubble is cut out where it is laid out and as it is painted there, so one that is not is left out and shows a
- * piece of its own (`is-gradient-joined` marks those cut out): one moved by a transform (whose piece is laid out where
- * it moves to, `holdOutgoingMessageGradient`), faded, hidden (a flight's), whose gradient gives way to a morph, under an
- * animation, or with what lies under its piece painted (its row's highlight or selection, a document's). The shapes
- * are read once a layout that may have changed them is done, before it is painted (a `ResizeObserver`'s turn): after a
- * resize of the list, of a day of it or of a bubble cut out, a bubble coming or going, a class or a style of one changed
- * (a move starting or ending), the theme. Nothing is read while the chat scrolls. After a change of the list they are
- * read at the start of the next frame too: the observer's turn may come frames after the layout (two to four, after a
- * history loaded above the bubbles cut out moved them all), and the bubbles stood where the cut had none of them.
+ * One piece of the outgoing gradient for the whole chat, fixed under the list (`.bubbles-gradient`) and cut out by the
+ * outgoing bubbles' shapes: per-bubble pieces layerized and committed two or three layers a bubble on every scroll frame.
+ * A bubble moved by a transform, faded, hidden, under an animation, or with something painted under its piece
+ * is left out and keeps its own (`is-gradient-joined` marks those cut out). Shapes are read once a layout that may
+ * have changed them is done, never while the chat scrolls, and again at the start of the next frame: the observer's turn
+ * may come two to four frames after the layout.
  */
 
 import {getAppWindow, onAppWindowChange, requestAppWindowFrame} from '@helpers/appWindow';
 import {hasOutgoingMessageGradient, subscribeOutgoingMessageGradient} from '@helpers/outgoingMessageGradient';
 import {getRadii, Radii} from '@components/chat/bubbleShape';
+import round from '@helpers/number/roundToHundredths';
 
 const JOINED_CLASS = 'is-gradient-joined';
-// * the elements a bubble comes or goes in, and those whose class or style may move a bubble, fade it or paint under
-// * its piece: a change of anything else in the list that matters changes a size too
 const CONTAINER_CLASSES = ['bubbles-inner', 'bubbles-date-group', 'bubbles-group'];
 const PART_CLASSES = ['bubble', 'bubble-content-wrapper', 'bubble-content', 'bubble-gradient', 'bubble-tail', 'document-container'];
-// * of a bubble or what it is in: its piece laid out where it moves to (a swipe, a move aside, a ladder's zoom), or its
-// * row painted under it (a highlight, the selection, the context menu's target, each as it fades out too)
 const OWN_CLASSES = ['is-gesturing-reply', 'is-gradient-held', 'zoom-fade', 'can-zoom-fade', 'is-highlighted', 'is-selected', 'is-active', 'is-active-backwards'];
 const OWN_SELECTOR = OWN_CLASSES.map((name) => '.' + name).join(', ');
-// * a part of a bubble that paints under its piece, a document's selection in an album of them
 const OWN_PART_SELECTOR = '.document-container:is(.is-highlighted, .is-selected, .is-active, .is-active-backwards)';
 
-const round = (value: number) => Math.round(value * 100) / 100;
 
 // * an SVG path (a tail's shape, as the stylesheet cuts it) moved by `x`, `y`: what of its commands is absolute. And
 // * the way it goes round, by the area of the points its commands end at: 1 the way of the clock on the page, -1 the
 // * other (a right-to-left tail is the mirror of a left-to-right one)
 const PATH_TOKENS = /([MmLlHhVvCcSsQqTtAaZz])|([+-]?(?:\d*\.\d+|\d+\.?)(?:[eE][+-]?\d+)?)/g;
-// * how many numbers each command takes at a time
 const PATH_ARGUMENTS: {[command: string]: number} = {m: 2, l: 2, h: 1, v: 1, c: 6, s: 4, q: 4, t: 2, a: 7, z: 0};
 export function movePath(path: string, x: number, y: number) {
   const out: string[] = [];
@@ -50,7 +33,6 @@ export function movePath(path: string, x: number, y: number) {
   const args: number[] = [];
   for(const [, letter, number] of path.matchAll(PATH_TOKENS)) {
     if(letter) {
-      // * a path's first move is where it starts, relative or not
       if(command) first = false;
       command = letter;
       index = 0;
@@ -77,7 +59,6 @@ export function movePath(path: string, x: number, y: number) {
     out.push((/[\d.]$/.test(out[out.length - 1] || '') ? ' ' : '') + round(value));
     ++index;
 
-    // * where it is once the command's numbers are there (unmoved: the way round is the same anywhere)
     if(at === count - 1) {
       const relative = !absolute;
       if(lower === 'h') atX = relative ? atX + args[0] : args[0];
@@ -106,7 +87,6 @@ export type OutgoingGradientShape = {
   top: number,
   width: number,
   height: number,
-  // * as the bubble's corners are drawn: made smaller together where they do not fit
   radii: Radii,
   tail?: {left: number, top: number, path: string}
 };
@@ -128,7 +108,6 @@ export function makeOutgoingGradientPath(shapes: OutgoingGradientShape[]) {
 }
 
 const hasClass = (element: Element, classes: string[]) => classes.some((name) => element.classList?.contains(name));
-// * the classes one of the two lists has and the other has not
 const changedClasses = (was: string, is: string) => {
   const [before, after] = [was, is].map((className) => new Set((className || '').split(/\s+/).filter(Boolean)));
   return [...before, ...after].filter((name) => before.has(name) !== after.has(name));
@@ -148,7 +127,6 @@ export default class OutgoingGradientUnion {
   private path = '';
   private requested = false;
   private flip = false;
-  // * cancels the next frame's reading
   private cancelNextFrame: VoidFunction;
   private unsubscribes: VoidFunction[];
 
@@ -166,7 +144,6 @@ export default class OutgoingGradientUnion {
     ];
   }
 
-  /** the list it draws for: put under it, and nothing cut out of one before it */
   public setInner(inner: HTMLElement) {
     this.unjoin();
     this.inner = inner;
@@ -197,7 +174,6 @@ export default class OutgoingGradientUnion {
     this.resizeObserver.observe(this.sentinel);
     this.observeSize(this.inner);
     this.mutationObserver.observe(this.inner, {childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'], attributeOldValue: true});
-    // * the direction a bubble stands on, which moves it with nothing resized
     this.mutationObserver.observe(win.document.documentElement, {attributes: true, attributeFilter: ['dir']});
     this.request();
   };
@@ -229,20 +205,16 @@ export default class OutgoingGradientUnion {
         return !changed || changed.some((name) => name !== JOINED_CLASS);
       }
 
-      // * of what bubbles are in, only the classes of the moves and the rows (a list scrolled marks it)
       return hasClass(element, CONTAINER_CLASSES) && (!changed || changed.some((name) => OWN_CLASSES.includes(name)));
     }
 
-    // * its own coming back under the list is no change of the list's
     return hasClass(target as Element, CONTAINER_CLASSES) &&
       [...addedNodes, ...removedNodes].some((node) => node !== this.element);
   };
 
-  /** the shapes are read after the next layout, or at the start of the next frame, whichever comes first */
   private request = () => {
     const {inner, element} = this;
     if(!inner) return;
-    // * a list cleared takes it out
     if(element.parentElement !== inner) {
       inner.prepend(element);
     }
@@ -258,7 +230,6 @@ export default class OutgoingGradientUnion {
     this.sentinel.style.width = (this.flip = !this.flip) ? '1px' : '0px';
   }
 
-  // * read after a layout: the next frame has nothing left to read
   private onResize = () => {
     this.requested = false;
     this.cancelFrame();
@@ -298,7 +269,6 @@ export default class OutgoingGradientUnion {
       // * the shapes are in its own pixels, which a transform of the chat's (a zoom of a column) scales on the page
       const scale = box.width / parseFloat(getComputedStyle(element).width) || 1;
       const unscale = Math.abs(scale - 1) < 1e-3 ? 1 : 1 / scale;
-      // * what bubbles share (a group, a day) is looked at once
       const shared = new Map<HTMLElement, boolean>();
       for(const bubble of inner.querySelectorAll<HTMLElement>('.bubble.is-out:not(.just-media)')) {
         const shape = this.getShape(bubble, box, unscale, shared);
@@ -354,7 +324,6 @@ export default class OutgoingGradientUnion {
     return bubble.querySelector<HTMLElement>(':scope > .bubble-content-wrapper > .bubble-content.has-gradient');
   }
 
-  // * the bubble's shape where it is laid out, if it is drawn there as it is
   private getShape(bubble: HTMLElement, box: DOMRect, unscale: number, shared: Map<HTMLElement, boolean>): OutgoingGradientShape {
     const {inner} = this;
     const content = this.getContent(bubble);
@@ -365,7 +334,6 @@ export default class OutgoingGradientUnion {
       return;
     }
 
-    // * a morph's: the gradient gives way to the shape that changes
     if(getComputedStyle(piece).visibility === 'hidden') {
       return;
     }
@@ -406,7 +374,6 @@ export default class OutgoingGradientUnion {
     const tailStyle = tail && getComputedStyle(tail);
     if(tailStyle && tailStyle.display !== 'none') {
       const path = tailStyle.clipPath.match(/^path\("([^"]+)"\)$/)?.[1];
-      // * a tail is cut by the stylesheet's shape and not moved by a transform (`.bubble.is-out .bubble-tail`)
       if(!path || tailStyle.transform !== 'none') {
         return;
       }
@@ -422,7 +389,6 @@ export default class OutgoingGradientUnion {
   // * of the next one come up with the chat's, from where it is by now, and not at once at its end, as a transition does
   // * not run for what comes into being
   private keepMove(bubbles: HTMLElement[]) {
-    // * a pseudo-element's are its subtree's
     const move = bubbles.length && this.element.getAnimations({subtree: true}).find((animation) => {
       return animation.playState === 'running' && (animation.effect as KeyframeEffect)?.pseudoElement === '::after';
     });

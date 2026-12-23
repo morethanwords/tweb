@@ -19,24 +19,17 @@ import {
 } from '@lib/calls/e2e/crypto';
 
 /**
- * The keys of a TON Connect session relayed by Telegram's server. The engine derives them too, but its WebAssembly
- * build exposes no binding for it, so this is the engine's scheme in TypeScript (wallet-engine `crypto.rs`,
- * `ton_connect/derived.rs`):
+ * The keys of a TON Connect session relayed by Telegram's server; the engine's WebAssembly build exposes no binding for them, so this is its scheme in TypeScript (wallet-engine `crypto.rs`, `ton_connect/derived.rs`):
  *
- * - the signing seed: SLIP-0010 ed25519 on m/44'/607'/0' of the BIP-39 seed of the phrase's signing half (words
- *   13-24, or the 12 words of a phrase before its first rotation);
- * - the session's X25519 secret: clamp(HMAC-SHA512(HMAC-SHA512(seed, "tonconnect/session/v1"), A || nonce)[0..32]),
- *   `A` the dApp's client id and `nonce` the server's per-session salt; its public half `W` is the wallet's client id;
+ * - the signing seed: SLIP-0010 ed25519 on m/44'/607'/0' of the BIP-39 seed of the phrase's signing half (words 13-24, or the 12 words of a phrase before its first rotation);
+ * - the session's X25519 secret: clamp(HMAC-SHA512(HMAC-SHA512(seed, "tonconnect/session/v1"), A || nonce)[0..32]), `A` the dApp's client id and `nonce` the server's per-session salt; its public half `W` is the wallet's client id;
  * - every packet is a NaCl box (X25519, XSalsa20-Poly1305): `nonce(24) || box`.
- *
- * Nothing here is persisted: each operation derives what it needs and wipes it.
  */
 
 const textEncoder = new TextEncoder();
 
 const SESSION_LABEL = textEncoder.encode('tonconnect/session/v1');
 const SLIP10_MASTER_KEY = textEncoder.encode('ed25519 seed');
-/** m/44'/607'/0', every step hardened */
 const TON_ACCOUNT_PATH = [44, 607, 0];
 const HARDENED_OFFSET = 0x80000000;
 const BIP39_ROUNDS = 2048;
@@ -56,14 +49,12 @@ function fail(message: string): never {
   throw new TonConnectCryptoError(message);
 }
 
-/** words 13-24 of a rotated phrase, or the 12 words of one that never rotated */
 export function getSigningHalf(words: string[]) {
   if(words.length === HALF_WORDS) return words;
   if(words.length === HALF_WORDS * 2) return words.slice(HALF_WORDS);
   fail('TON Connect: a phrase has 12 or 24 words');
 }
 
-/** the passphraseless BIP-39 seed of 12 words */
 async function bip39Seed(words: string[]) {
   const password = textEncoder.encode(words.join(' ').normalize('NFKD'));
   try {
@@ -80,7 +71,6 @@ async function bip39Seed(words: string[]) {
   }
 }
 
-/** SLIP-0010 ed25519: the private key of `path` (all hardened) from a BIP-39 seed */
 async function slip10Key(seed: Uint8Array, path: number[]) {
   let node = await hmacSha512(SLIP10_MASTER_KEY, seed);
   for(const index of path) {
@@ -98,10 +88,7 @@ async function slip10Key(seed: Uint8Array, path: number[]) {
   return key;
 }
 
-/**
- * The 32-byte ed25519 seed of the key that signs for the wallet now, from the phrase as the vault keeps it (the
- * words joined with spaces). The caller wipes it.
- */
+// The caller must wipe the returned signing seed after use.
 export async function deriveSigningSeed(phrase: Uint8Array | string[]) {
   const words = Array.isArray(phrase) ?
     phrase :
@@ -121,7 +108,6 @@ export async function signingPublicKey(seed: Uint8Array) {
   return pair.publicKey;
 }
 
-/** `sk = clamp(HMAC-SHA512(HMAC-SHA512(seed, label), A || nonce)[0..32])` */
 export async function deriveSessionSecret(seed: Uint8Array, dappClientId: Uint8Array, nonce: Uint8Array) {
   if(seed.length !== KEY_LENGTH || dappClientId.length !== KEY_LENGTH || !nonce.length) {
     fail('TON Connect: bad session inputs');
@@ -139,14 +125,12 @@ export async function deriveSessionSecret(seed: Uint8Array, dappClientId: Uint8A
   return secret;
 }
 
-/** the session key pair: the X25519 secret and `W`, its public half (the wallet's client id) */
 export async function deriveSessionKeyPair(seed: Uint8Array, dappClientId: Uint8Array, nonce: Uint8Array) {
   const secretKey = await deriveSessionSecret(seed, dappClientId, nonce);
   await ensureCryptoReady();
   return {secretKey, publicKey: x25519DerivePublic(secretKey)};
 }
 
-/** `nonce(24) || box`, sealed by `secretKey` to `peer` */
 export async function sealToPeer(secretKey: Uint8Array, peer: Uint8Array, plaintext: Uint8Array) {
   await ensureCryptoReady();
   const nonce = randomBytes(NONCE_LENGTH);
@@ -154,7 +138,6 @@ export async function sealToPeer(secretKey: Uint8Array, peer: Uint8Array, plaint
   return concatBytes(nonce, sodium.crypto_box_easy(new Uint8Array(plaintext), nonce, peer, secretKey));
 }
 
-/** opens `nonce(24) || box` that `peer` sealed to `secretKey`; throws when it was not */
 export async function openFromPeer(secretKey: Uint8Array, peer: Uint8Array, body: Uint8Array) {
   if(body.length <= NONCE_LENGTH + sodium.crypto_box_MACBYTES) {
     fail('TON Connect: the packet is truncated');
@@ -168,7 +151,6 @@ export async function openFromPeer(secretKey: Uint8Array, peer: Uint8Array, body
   }
 }
 
-/** the server's challenge to the session key: the 32 bytes it sealed to `W` under an ephemeral key */
 export async function openChallenge(secretKey: Uint8Array, challenge: Uint8Array) {
   if(challenge.length !== TON_CONNECT_CHALLENGE_LENGTH) {
     fail('TON Connect: a challenge is 104 bytes');
@@ -182,8 +164,6 @@ export async function openChallenge(secretKey: Uint8Array, challenge: Uint8Array
 
   return answer;
 }
-
-// MARK: Signatures
 
 export type TonConnectRawAddress = {workchain: number, hash: Uint8Array};
 
@@ -232,7 +212,6 @@ export function signDataDigest(address: TonConnectRawAddress, domain: string, ti
   ));
 }
 
-/** an ed25519 signature of `digest` by the signing seed */
 export async function signDigest(seed: Uint8Array, digest: Uint8Array) {
   await ensureCryptoReady();
   const pair = ed25519KeyPairFromSeed(seed);

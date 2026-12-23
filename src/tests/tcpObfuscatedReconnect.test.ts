@@ -1,20 +1,12 @@
 import '@lib/polyfill';
 import {createCipheriv, createDecipheriv} from 'node:crypto';
-import EventListenerBase from '@helpers/eventListenerBase';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
 import abridgedPacketCodec from '@lib/mtproto/transports/abridged';
 import TcpObfuscated from '@lib/mtproto/transports/tcpObfuscated';
-import {MTConnection, MTConnectionEvents} from '@lib/mtproto/transports/transport';
+import FakeConnection from '@/tests/helpers/fakeConnection';
 import {registerInlineCrypto} from './api/inlineCrypto';
-
-// A socket is obfuscated with a stream cipher whose keys are made anew for
-// every connection, out of the 64 bytes that open it. Before a networker is
-// attached (the handshake of a permanent or a temporary key) the transport
-// keeps the requests it sent and sends them again once it has reconnected -
-// so what it sends there has to be encrypted for the new connection, or the
-// server reads noise and the handshake waits for an answer forever.
 
 registerInlineCrypto();
 
@@ -23,25 +15,6 @@ vi.mock('@lib/mtproto/transports/controller', () => ({
   default: {setTransportOpened: () => {}, setTransportClosed: () => {}}
 }));
 
-class FakeConnection extends EventListenerBase<MTConnectionEvents> implements MTConnection {
-  public static instances: FakeConnection[] = [];
-  public sent: Uint8Array[] = [];
-
-  constructor() {
-    super();
-    FakeConnection.instances.push(this);
-  }
-
-  public send = (body: Uint8Array) => {
-    this.sent.push(body.slice());
-  };
-
-  public close = () => {
-    this.dispatchEvent('close');
-  };
-}
-
-// * the server's side of one connection: it takes its keys out of the opening 64 bytes
 function serverOf(connection: FakeConnection) {
   const [init, ...packets] = connection.sent;
   const reversed = init.slice().reverse();
@@ -68,7 +41,6 @@ async function open(connection: FakeConnection) {
   await waitFor(() => connection.sent.length >= 1);
 }
 
-// * the connection drops before the answer comes, and the transport opens another one
 async function dropAndReopen(connection: FakeConnection) {
   connection.dispatchEvent('close');
   await waitFor(() => FakeConnection.instances.length === 2);
@@ -80,7 +52,6 @@ async function dropAndReopen(connection: FakeConnection) {
 const request = new Uint8Array([...Array(40)].map((_, i) => i + 1));
 const response = new Uint8Array([...Array(24)].map((_, i) => 200 + i));
 
-// * the server reads the request on `connection`, and its answer is the one the request gets
 async function expectAnsweredOn(connection: FakeConnection, answered: Promise<Uint8Array>) {
   const server = serverOf(connection);
   expect(server.received).toEqual([request]);
@@ -91,7 +62,6 @@ async function expectAnsweredOn(connection: FakeConnection, answered: Promise<Ui
 
 function makeTransport() {
   FakeConnection.instances.length = 0;
-  // * no networker: a plain request waits for the answer the way the authorizer's do
   const transport = new TcpObfuscated(FakeConnection, 2, 'wss://test', '-test', 0);
   return {transport, first: FakeConnection.instances[0]};
 }
@@ -120,7 +90,6 @@ describe('a plain request over an obfuscated socket that reconnects', () => {
     const {transport, first} = makeTransport();
     await open(first);
 
-    // * the encryption of the request is answered only once the next connection is open
     const held = deferredPromise<void>();
     const invokeCryptoNew = cryptoMessagePort.invokeCryptoNew.bind(cryptoMessagePort);
     let holding = true;
@@ -142,12 +111,88 @@ describe('a plain request over an obfuscated socket that reconnects', () => {
 
     held.resolve();
     await waitFor(() => second.sent.length >= 2);
-    // * a little longer, for anything else that would follow it
     await pause(50);
 
     expect(first.sent.length).toBe(1);
     await expectAnsweredOn(second, answered);
 
+    transport.destroy();
+  });
+});
+
+describe('a packet longer than any the server sends', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('in the key exchange: not taken for the answer, which comes on the next connection', async() => {
+    const {transport, first} = makeTransport();
+    await open(first);
+
+    let settled = false;
+    const answered = transport.send(request) as any as Promise<Uint8Array>;
+    answered.then(() => settled = true, () => settled = true);
+    await waitFor(() => first.sent.length === 2);
+
+    first.dispatchEvent('message', new ArrayBuffer(64 * 1024));
+    await pause(20);
+    expect(settled).toBe(false);
+    expect(FakeConnection.instances.length).toBe(2);
+
+    const second = FakeConnection.instances[1];
+    await open(second);
+    await waitFor(() => second.sent.length === 2);
+    await expectAnsweredOn(second, answered);
+
+    transport.destroy();
+  });
+
+  test('to a networker: one far longer than the key exchange has goes through, tens of MB do not', async() => {
+    const {transport, first} = makeTransport();
+    const onTransportData = vi.fn();
+    transport.networker = {onTransportData, onTransportOpen: () => {}, setConnectionStatus: () => {}} as any;
+    await open(first);
+
+    const part = new Uint8Array(128 * 1024).fill(7);
+    serverOf(first).answer(part);
+    await waitFor(() => onTransportData.mock.calls.length === 1);
+    expect(onTransportData.mock.calls[0][0]).toEqual(part);
+    expect(FakeConnection.instances.length).toBe(1);
+
+    const decoded: number[] = [];
+    const invokeCryptoNew = cryptoMessagePort.invokeCryptoNew.bind(cryptoMessagePort);
+    vi.spyOn(cryptoMessagePort, 'invokeCryptoNew').mockImplementation(((payload: any) => {
+      const [{data}] = payload.args;
+      if(payload.method === 'aes-ctr-process' && data.length > part.length) {
+        decoded.push(data.length);
+        return Promise.resolve(new Uint8Array(data.length));
+      }
+
+      return invokeCryptoNew(payload);
+    }) as any);
+
+    first.dispatchEvent('message', new ArrayBuffer(32 * 1024 * 1024));
+    await pause(20);
+    expect(decoded).toEqual([]);
+    expect(onTransportData).toHaveBeenCalledTimes(1);
+    expect(FakeConnection.instances.length).toBe(2);
+
+    transport.destroy();
+  });
+});
+
+describe('a socket that is still connecting when the transport lets go of it', () => {
+  test.each([
+    ['is destroyed', (transport: TcpObfuscated) => transport.destroy()],
+    ['reconnects', (transport: TcpObfuscated) => transport.forceReconnect()],
+    ['changes its address', (transport: TcpObfuscated) => transport.changeUrl('wss://other')]
+  ])('is closed when the transport %s', (_, letGo) => {
+    const {transport, first} = makeTransport();
+    const close = vi.spyOn(first, 'close');
+
+    letGo(transport);
+
+    expect(close).toHaveBeenCalledTimes(1);
     transport.destroy();
   });
 });

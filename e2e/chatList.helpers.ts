@@ -1,21 +1,33 @@
-import {Page} from '@playwright/test';
+import {expect, Page} from '@playwright/test';
+
+type ChatListPage = {
+  goto(url: string): Promise<unknown>,
+  waitForFunction<A>(pageFunction: (arg: A) => unknown, arg: A, options?: {timeout?: number}): Promise<unknown>,
+  waitForTimeout(timeout: number): Promise<void>
+};
 
 /**
  * Opens the signed-in client of an authorized preview and waits for its chat list to show at least
  * `minRows` rows, and a moment more for the rest of the batch
  */
-export async function openChatList(page: Page, {query = '', minRows = 1}: {query?: string, minRows?: number} = {}) {
+export async function openChatList(page: ChatListPage, {query = '', minRows = 1}: {query?: string, minRows?: number} = {}) {
   await page.goto('/' + query);
   await page.waitForFunction((minRows) => {
     const w = window as any;
     return w.appDialogsManager?.xd && w.apiManagerProxy && w.rootScope?.managers && w.appImManager &&
       document.querySelectorAll('#column-left .chatlist-chat').length >= minRows;
   }, minRows, {timeout: 180_000});
-  // * the list renders its rows in batches
   await page.waitForTimeout(3000);
 }
 
-/** opens the chat and waits for it to be on screen */
+export const CHAT_LIST_SEARCH_FIELD = '#column-left .sidebar-header .input-search-input';
+
+export async function tabOntoChatListSearch(page: Page) {
+  await page.locator('#column-left .sidebar-tools-button').first().focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator(CHAT_LIST_SEARCH_FIELD).first(), 'Tab from the menu button goes to the search field').toBeFocused();
+}
+
 export async function openChat(page: Page, peerId: number) {
   await page.evaluate((peerId) => (window as any).appImManager.setInnerPeer({peerId}), peerId);
   await page.waitForFunction((peerId) => {

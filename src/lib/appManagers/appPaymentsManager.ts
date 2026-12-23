@@ -12,6 +12,7 @@ import {
   Update
 } from '@layer';
 import {AppManager} from '@appManagers/manager';
+import type {FulfilledReservedStars} from '@lib/rootScope';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
 import formatStarsAmount from '@appManagers/utils/payments/formatStarsAmount';
@@ -21,15 +22,15 @@ import forEachReverse from '@helpers/array/forEachReverse';
 import makeError from '@helpers/makeError';
 import noop from '@helpers/noop';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
-import tsNow from '@helpers/tsNow';
+import {serverNowMs} from '@helpers/tsNow';
 
 export default class AppPaymentsManager extends AppManager {
   private premiumPromo: MaybePromise<HelpPremiumPromo>;
   private starsStatus: MaybePromise<PaymentsStarsStatus>;
   private starsStatusTon: MaybePromise<PaymentsStarsStatus>;
+  private starsStatusAsks = {starsStatus: 0, starsStatusTon: 0};
 
   protected after() {
-    // * reset premium promo
     this.rootScope.addEventListener('premium_toggle', () => {
       this.getPremiumPromo(true);
     });
@@ -58,7 +59,6 @@ export default class AppPaymentsManager extends AppManager {
     };
   }
 
-  /** What the server knows of a bank card number in a message: its issuer and where to look it up. */
   public getBankCardData(number: string) {
     return this.apiManager.invokeApiSingle('payments.getBankCardData', {number});
   }
@@ -151,10 +151,7 @@ export default class AppPaymentsManager extends AppManager {
     }), () => this.premiumPromo, () => this.premiumPromo = undefined);
   }
 
-  /**
-   * The Premium offer came up. `source` says where from — a link's `ref`, the feature it opened
-   * on, or `settings` — and travels with the order of features the server asked for.
-   */
+  /** `source` travels with the order of features the server asked for. */
   public async reportPremiumPromoShown(source: string) {
     const appConfig = await this.apiManager.getAppConfig();
     return this.saveAppLog('premium.promo_screen_show', {
@@ -163,17 +160,15 @@ export default class AppPaymentsManager extends AppManager {
     });
   }
 
-  /** The subscribe button of the Premium offer was pressed. */
   public reportPremiumPromoAccepted() {
     return this.saveAppLog('premium.promo_screen_accept', null);
   }
 
-  // * statistics: nobody waits for it, and a failure is not the user's business
   private saveAppLog(type: string, data: any) {
     return this.apiManager.invokeApi('help.saveAppLog', {
       events: [{
         _: 'inputAppEvent',
-        time: tsNow() / 1000 + this.timeManager.getServerTimeOffset(),
+        time: serverNowMs(this.timeManager.getServerTimeOffset()) / 1000,
         type,
         peer: 0,
         data: toJSONValue(data)
@@ -203,8 +198,6 @@ export default class AppPaymentsManager extends AppManager {
   }
 
   public applyGiftCode(slug: string) {
-    // return Promise.reject({type: 'PREMIUM_SUB_ACTIVE_UNTIL_1703345751'});
-
     return this.apiManager.invokeApiSingleProcess({
       method: 'payments.applyGiftCode',
       params: {slug},
@@ -278,7 +271,15 @@ export default class AppPaymentsManager extends AppManager {
           this.appMessagesManager.saveMessageMedia(
             m,
             'media',
-            {type: 'starsTransaction', peerId, mid: transaction.msg_id}
+            {
+              type: 'starsTransaction',
+              peerId,
+              mid: transaction.msg_id,
+              ownerPeerId,
+              transactionId: transaction.id,
+              refund: transaction.pFlags.refund,
+              ton: transaction.amount._ === 'starsTonAmount' || undefined
+            }
           );
 
           if(m.media) {
@@ -293,12 +294,7 @@ export default class AppPaymentsManager extends AppManager {
     return starsStatus;
   };
 
-  /**
-   * The stars ledger is always read as its owner, and our own `User` is not in the cache until
-   * the server has sent it — on a cold session it is not there at all. Name ourselves with
-   * `inputPeerSelf`, which needs no `access_hash`, instead of going through the user cache
-   * (tdesktop does the same: `_peer->isSelf() ? MTP_inputPeerSelf() : _peer->input()`).
-   */
+  /** Named with `inputPeerSelf`: our own `User` may not be cached yet and has no `access_hash` needed. */
   private getStarsOwnerInputPeer(peerId?: PeerId): InputPeer {
     // * resolved in the body, not as a parameter default - the bundler has been caught binding
     // * a default to an unrelated symbol (see scripts/check-bundle-mangling.mjs)
@@ -331,7 +327,7 @@ export default class AppPaymentsManager extends AppManager {
       return this[key];
     }
 
-    // a request that failed is not the balance: the next one asks again
+    const ask = ++this.starsStatusAsks[key];
     return this[key] = forgetFailedRequest(this.apiManager.invokeApiSingleProcess({
       method: 'payments.getStarsStatus',
       params: {
@@ -339,8 +335,15 @@ export default class AppPaymentsManager extends AppManager {
         ton: key === 'starsStatusTon' || undefined
       },
       processResult: (starsStatus) => {
+        // * an answer to an ask made before a later one is older than it: the later one stands, answered or
+        // * still on its way (the helper does not always see that one)
+        if(ask !== this.starsStatusAsks[key] && this[key]) {
+          return this[key];
+        }
+
         return this[key] = this.saveStarsStatus(starsStatus);
-      }
+      },
+      options: overwrite ? {overwrite} : undefined
     }), () => this[key], () => this[key] = undefined);
   }
 
@@ -442,7 +445,7 @@ export default class AppPaymentsManager extends AppManager {
     return result;
   };
 
-  public updateLocalStarsBalance(balance: StarsAmount, fulfilledReservedStars?: number) {
+  public updateLocalStarsBalance(balance: StarsAmount, fulfilledReservedStars?: FulfilledReservedStars) {
     const ton = balance._ === 'starsTonAmount';
     const starsStatus = balance._ === 'starsTonAmount' ? this.starsStatusTon : this.starsStatus;
 
@@ -450,6 +453,7 @@ export default class AppPaymentsManager extends AppManager {
     this.rootScope.dispatchEvent('stars_balance', {
       // * the tab keeps a TON balance in nanotons, as the server gives it (stores/stars.ts)
       balance: ton ? balance.amount : formatStarsAmount(balance),
+      fulfilledReservedStars,
       ton
     });
   }

@@ -5,7 +5,6 @@ import confirmationPopup, {
 import {toastNew} from '@components/toast';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/** `plain`: the sender chose to remove the rich formatting (`richMessageToPlainMessage`). */
 export type RichMessagePostingChoice = 'rich' | 'plain' | 'cancel';
 
 type RichMessagePostingChoiceDependencies = {

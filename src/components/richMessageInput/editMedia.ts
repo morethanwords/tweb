@@ -142,6 +142,8 @@ export default async function editRichMediaItem(
   const editorOptions = {
     animatedCanvasSize: size,
     canImageResultInGIF: !action.grouped,
+    // * the edited media takes its place in the field at once: nothing flies there, and a preview made to fly would stay over the page
+    dontCreatePreview: true,
     getMediaBlob: () => Promise.resolve(mediaBlob),
     managers,
     mediaSrc: mediaUrl,
