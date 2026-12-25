@@ -1,0 +1,6 @@
+@mixin stop-square($color: currentColor) {
+  width: .8125rem;
+  height: .8125rem;
+  border-radius: .125rem;
+  background-color: $color;
+}

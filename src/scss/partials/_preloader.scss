@@ -204,13 +204,10 @@ $transition: .2s ease-in-out;
     &:after {
       content: "";
       position: absolute;
-      width: .8125rem;
-      height: .8125rem;
-      border-radius: .125rem;
-      background-color: var(--color);
       left: 50%;
       top: 50%;
       transform: translate(-50%, -50%);
+      @include stop-square(var(--color));
     }
   }
 

@@ -168,6 +168,15 @@
       @include send-button-plane;
     }
 
+    .btn-send-icon-stop {
+      @include stop-square;
+
+      // * high contrast paints every background the button's own colour, and the square is nothing but a background
+      @media (forced-colors: active) {
+        background-color: ButtonText;
+      }
+    }
+
 		&.send .btn-send-icon-send,
 		&.record .btn-send-icon-record,
 		&.record-video .btn-send-icon-record-video,

@@ -1821,12 +1821,15 @@ export default class ChatInput {
     const icons: [Icon, string][] = [
       ['microphone_filled', 'record'],
       ['recordround_filled', 'record-video'],
-      ['forward', 'forward'],
-      ['stop', 'stop']
+      ['forward', 'forward']
     ];
+    const getIconClasses = (type: string) => ['animated-button-icon-icon', 'btn-send-icon-' + type];
+    const stopSquare = document.createElement('span');
+    stopSquare.classList.add(...getIconClasses('stop'));
     this.btnSend.append(
-      ...(['send', 'schedule', 'edit'] as const).map((type) => createSendGlyph(type, 'animated-button-icon-icon', 'btn-send-icon-' + type)),
-      ...icons.map(([name, type]) => Icon(name, 'animated-button-icon-icon', 'btn-send-icon-' + type))
+      ...(['send', 'schedule', 'edit'] as const).map((type) => createSendGlyph(type, ...getIconClasses(type))),
+      ...icons.map(([name, type]) => Icon(name, ...getIconClasses(type))),
+      stopSquare
     );
     this.aiSendSparkles = (['send', 'schedule'] as const).map((icon) => ({
       icon,
