@@ -208,7 +208,7 @@ export default class SendMenu {
 
               const stickerDocId = (reaction as Reaction.reactionCustomEmoji).document_id;
               if(!rootScope.premium && !menu.freeCustomEmoji.has(stickerDocId)) {
-                hotReloadGuard.showPremiumPopup({feature: 'premium_stickers'});
+                hotReloadGuard.showPremiumPopup({feature: 'effects'});
                 return;
               }
 

@@ -1341,7 +1341,8 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     }
 
     const emoji = getEmojiFromElement(target as HTMLElement);
-    if(!emoji || !this.canUseEmoji(emoji, category, true)) {
+    // Where locks are shown the opener answers a locked pick itself, as it does a sticker's above.
+    if(!emoji || (!this.showLocks && !this.canUseEmoji(emoji, category, true))) {
       return;
     }
 

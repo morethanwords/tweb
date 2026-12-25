@@ -1,6 +1,6 @@
 import {createEffect, createSignal, For, JSX, onCleanup, Show} from 'solid-js';
 import {i18n} from '@lib/langPack';
-import {PREMIUM_FEATURES_COLORS, PremiumPromoFeature} from '@components/premium/featuresConfig';
+import {featureSubtitle, featureTitle, PREMIUM_FEATURES_COLORS, PremiumPromoFeature} from '@components/premium/featuresConfig';
 import {IconTsx} from '@components/iconTsx';
 import {PremiumPromoData} from '@components/premium/types';
 import {PremiumSubscriptionOption} from '@layer';
@@ -13,7 +13,6 @@ import {PeerTitleOptions} from '@components/peerTitle';
 import {InviteLink} from '@components/sidebarLeft/tabs/inviteLink';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import {shareGiftLink} from '@components/popups/giftLink';
-import lastItem from '@helpers/array/lastItem';
 import maybe2x from '@helpers/maybe2x';
 import wrapSticker from '@components/wrappers/sticker';
 import showStickersPopup from '@components/popups/stickers';
@@ -126,15 +125,15 @@ function PremiumFeatures(props: {
     <For each={props.order}>{(type, index) => {
       const feature = props.features.find((item) => item.feature === type);
       if(!feature) return;
-      const color = PREMIUM_FEATURES_COLORS[index()] ?? lastItem(PREMIUM_FEATURES_COLORS);
+      const color = PREMIUM_FEATURES_COLORS[Math.floor(index() * Math.min(1, PREMIUM_FEATURES_COLORS.length / props.order.length))];
       return (
         <RowTsx clickable={() => props.onSelect(feature.feature)}>
           <RowTsx.Title>
-            {i18n(feature.titleLangKey, feature.titleLangArgs)}
+            {featureTitle(feature)}
             {feature.new && createNewBadge()}
           </RowTsx.Title>
           {feature.subtitleLangKey && (
-            <RowTsx.Subtitle>{i18n(feature.subtitleLangKey, feature.subtitleLangArgs)}</RowTsx.Subtitle>
+            <RowTsx.Subtitle>{featureSubtitle(feature)}</RowTsx.Subtitle>
           )}
           <RowTsx.Media
             class="premium-promo-tab-icon"

@@ -3507,6 +3507,14 @@
 "PremiumPreviewMessagePrivacyDescription" = "Limit messages from strangers or charge for incoming messages.";
 "PremiumPreviewTags" = "Tags for Messages";
 "PremiumPreviewTagsDescription2" = "Organize your Saved Messages with tags for quicker access.";
+"PremiumPreviewEffects" = "Message Effects";
+"PremiumPreviewEffectsDescription" = "Add over 500 animated effects to private messages.";
+"PremiumPreviewAIEditor" = "AI Tools";
+"PremiumPreviewAIEditorDescription" = "Transform your messages and entire chats in your preferred style and language.";
+"PremiumPreviewRichEditor" = "Rich Formatting";
+"PremiumPreviewRichEditorDescription" = "Add headers, tables, lists, AI and inline media to messages.";
+"PremiumPreviewTodo" = "Checklists";
+"PremiumPreviewTodoDescription" = "Plan, assign, and complete tasks – seamlessly and efficiently.";
 "PremiumPreviewFolderTags" = "Tag Your Chats";
 "PremiumPreviewFolderTagsDescription" = "Display folder names for each chat in the chat list.";
 "MessageContainsReactionPack" = "This reaction is an emoji from %s set.";

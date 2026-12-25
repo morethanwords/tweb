@@ -133,6 +133,7 @@ declare global {
     'advanced_chat_management' | 'no_ads' | 'app_icons' | 'infinite_reactions' |
     'animated_userpics' | 'premium_stickers' | 'peer_colors' | 'wallpapers' |
     'saved_tags' | 'last_seen' | 'message_privacy' | 'pm_noforwards' |
+    'effects' | 'ai_compose' | 'rich_formatting' | 'todo' |
     'business_location' | 'business_hours' | 'quick_replies' | 'greeting_message' |
     'away_message' | 'business_bots' | 'business_links' | 'business_intro' | 'folder_tags';
 

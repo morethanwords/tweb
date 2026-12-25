@@ -83,7 +83,7 @@ export function ChecklistBubble(props: {
     }
 
     if(!rootScope.premium) {
-      hotReloadGuard.showPremiumPopup();
+      hotReloadGuard.showPremiumPopup({feature: 'todo'});
       return;
     }
 

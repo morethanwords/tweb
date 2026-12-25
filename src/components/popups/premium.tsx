@@ -3,7 +3,7 @@ import PopupElement, {createPopup, PopupContext, usePopupController} from '@comp
 import PromoSlide, {getGiftDetails} from '@components/premium/promoSlide';
 import FeatureSlide from '@components/premium/featureSlide';
 import TransitionSlider from '@components/transition';
-import {FormatterArguments, i18n} from '@lib/langPack';
+import {i18n} from '@lib/langPack';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
 import {HelpPremiumPromo, MessageAction, PaymentsCheckedGiftCode, PremiumSubscriptionOption} from '@layer';
 import {
@@ -33,9 +33,9 @@ export type ShowPremiumPopupOptions = {
   business?: boolean
 };
 
-const prepareArguments = async(managers: AppManagers, obj: {
-  _titleLangArgs?: (managers: AppManagers) => MaybePromise<FormatterArguments>,
-  _subtitleLangArgs?: (managers: AppManagers) => MaybePromise<FormatterArguments>
+const prepareArguments = async<T, >(managers: AppManagers, obj: {
+  _titleLangArgs?: (managers: AppManagers) => MaybePromise<T>,
+  _subtitleLangArgs?: (managers: AppManagers) => MaybePromise<T>
 }) => {
   const [titleLangArgs, subtitleLangArgs] = await Promise.all([
     obj._titleLangArgs,

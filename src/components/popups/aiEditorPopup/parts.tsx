@@ -298,7 +298,7 @@ export const Result = (props: {
                     args={[
                       anchorCallback(() => {
                         popupContext?.hide();
-                        showPremiumPopup();
+                        showPremiumPopup({feature: 'ai_compose'});
                       })
                     ]}
                   />

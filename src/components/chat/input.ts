@@ -390,7 +390,7 @@ export default class ChatInput {
       canInsertMap: async() => {
         if(!await this.managers.appMessagesManager.isRichMessageMapAvailable()) return false;
         if(rootScope.premium) return true;
-        hotReloadGuard.showPremiumPopup();
+        hotReloadGuard.showPremiumPopup({feature: 'rich_formatting'});
         return false;
       },
       getPremiumRequired: async() => {
@@ -1708,7 +1708,7 @@ export default class ChatInput {
         }
 
         if(!rootScope.premium) {
-          hotReloadGuard.showPremiumPopup();
+          hotReloadGuard.showPremiumPopup({feature: 'todo'});
           return;
         }
 
@@ -5905,7 +5905,7 @@ export default class ChatInput {
       } else if(result?.isPremiumFlood) {
         sayWhyNotSent('AiEditor.ApplyOnSend.PremiumFlood', (link) => [
           link,
-          anchorCallback(() => hotReloadGuard.showPremiumPopup())
+          anchorCallback(() => hotReloadGuard.showPremiumPopup({feature: 'ai_compose'}))
         ]);
       } else {
         sayWhyNotSent('AiEditor.ApplyOnSend.Error', (link) => [link]);

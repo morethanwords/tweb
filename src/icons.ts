@@ -651,7 +651,9 @@ const Icons = {
   replace_circles_filled: 'eb89',
   reply_crossed: 'eb8a',
   pin_status_filled: 'eb8b',
-  copy_filled: 'eb8c'
+  copy_filled: 'eb8c',
+  premium_effects_filled: 'eb8d',
+  premium_formatting_filled: 'eb8e'
 };
 
 export default Icons;

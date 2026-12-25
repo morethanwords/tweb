@@ -73,7 +73,7 @@ export default function onRichMessageInputTextPaste(
       icon = 'premium_badge';
       const link = anchorCallback(() => {
         hide();
-        hotReloadGuard.showPremiumPopup();
+        hotReloadGuard.showPremiumPopup({feature: 'rich_formatting'});
       });
       link.append(i18n('RichMessage.SubscribeToPremium'));
       if(!Modes.a11y) link.tabIndex = -1;

@@ -2718,7 +2718,7 @@ export default class ChatContextMenu {
 
   private onAddTaskClick = async() => {
     if(!rootScope.premium) {
-      hotReloadGuard.showPremiumPopup();
+      hotReloadGuard.showPremiumPopup({feature: 'todo'});
       return;
     }
 
