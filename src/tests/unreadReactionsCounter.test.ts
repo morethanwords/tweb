@@ -366,7 +366,7 @@ describe('reaction notifications', () => {
     syncDeferred?: ReturnType<typeof deferred<void>>,
     peerSettingsDeferred?: ReturnType<typeof deferred<PeerNotifySettings>>,
     reactionsSettingsDeferred?: ReturnType<typeof deferred<ReactionsNotifySettings>>,
-    failPeerLookup?: boolean,
+    failPeerLookup?: boolean | string,
     failCommunityLookup?: boolean,
     isInitialSync?: boolean | (() => boolean),
     peerNotifySettings?: Record<string, PeerNotifySettings>,
@@ -432,7 +432,7 @@ describe('reaction notifications', () => {
 
         if(peer._ === 'inputNotifyPeer') {
           if(options.failPeerLookup) {
-            return Promise.reject(new Error('PEER_LOOKUP_FAILED'));
+            return Promise.reject({type: options.failPeerLookup === true ? 'PEER_LOOKUP_FAILED' : options.failPeerLookup});
           }
 
           return options.peerSettingsDeferred ?
@@ -739,7 +739,7 @@ describe('reaction notifications', () => {
     expect(h.routeNotification.mock.calls[0][2]).toBe(true);
   });
 
-  test('keeps mention notifications when peer notify settings lookup fails', async() => {
+  test('notifies by the chat type\'s settings when the chat\'s own cannot be loaded', async() => {
     const mention = makeNotifyHarness({
       peerId: forumPeerId,
       failPeerLookup: true,
@@ -757,20 +757,40 @@ describe('reaction notifications', () => {
     await flushTimers();
     expect(mention.routeNotification).toHaveBeenCalledTimes(1);
 
-    const ordinary = makeNotifyHarness({
-      peerId: forumPeerId,
-      failPeerLookup: true
-    });
-    const ordinaryMessage = {
-      ...ordinary.message,
-      pFlags: {unread: true}
-    };
-    ordinary.manager.notificationsToHandle = {
-      [`${forumPeerId}`]: {topMessage: ordinaryMessage, isInitialSync: false}
-    };
-    ordinary.manager.handleNotifications();
-    await flushTimers();
-    expect(ordinary.routeNotification).not.toHaveBeenCalled();
+    for(const typeMuted of [false, true]) {
+      const options = {
+        peerId: forumPeerId,
+        failPeerLookup: true,
+        peerNotifySettings: {
+          inputNotifyChats: {_: 'peerNotifySettings', show_previews: true, mute_until: typeMuted ? MUTE_UNTIL : 0} as PeerNotifySettings
+        }
+      };
+      const ordinary = makeNotifyHarness(options);
+      ordinary.manager.notificationsToHandle = {
+        [`${forumPeerId}`]: {topMessage: {...ordinary.message, pFlags: {unread: true}}, isInitialSync: false}
+      };
+      ordinary.manager.handleNotifications();
+      await flushTimers();
+      expect(ordinary.routeNotification).toHaveBeenCalledTimes(typeMuted ? 0 : 1);
+
+      const reaction = makeNotifyHarness(options);
+      reaction.sendReactionUpdate();
+      await flushTimers();
+      expect(reaction.routeNotification).toHaveBeenCalledTimes(typeMuted ? 0 : 1);
+    }
+  });
+
+  test('stays silent while the server asks to wait with the chat\'s settings: it may be muted', async() => {
+    const h = makeNotifyHarness({peerId: forumPeerId, failPeerLookup: 'FLOOD_WAIT_90'});
+    for(let i = 0; i < 2; ++i) {
+      h.manager.notificationsToHandle = {
+        [`${forumPeerId}`]: {topMessage: {...h.message, pFlags: {unread: true}}, isInitialSync: false}
+      };
+      h.manager.handleNotifications();
+      await flushTimers();
+    }
+
+    expect(h.routeNotification).not.toHaveBeenCalled();
   });
 });
 

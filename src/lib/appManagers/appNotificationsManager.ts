@@ -429,6 +429,10 @@ export class AppNotificationsManager extends AppManager {
     return sound?._ === 'notificationSoundNone';
   }
 
+  /**
+   * A chat or topic whose settings fail to load counts as one with none of its own, as in tdesktop. Not while the server
+   * asks to wait: that refusal is kept for the whole wait, and a muted chat would notify about everything in it.
+   */
   public async ensurePeerNotifySettings(options: PeerNotifyTarget) {
     const validated = this.validatePeerSettings({...options});
     if(!validated) {
@@ -437,6 +441,9 @@ export class AppNotificationsManager extends AppManager {
     }
 
     const {peerId, threadId} = validated;
+    const orNone = (settings: ReturnType<AppNotificationsManager['getNotifySettings']>) => Promise.resolve(settings).catch((error) => {
+      if(floodWaitMs(error)) throw error;
+    });
     const communityId = this.getLinkedCommunityId(peerId);
     let communityPromise = communityId ? this.peerSettings.notifyCommunity[communityId] : undefined;
     if(communityId && !communityPromise) {
@@ -448,8 +455,8 @@ export class AppNotificationsManager extends AppManager {
 
     await Promise.all([
       this.getNotifyPeerTypeSettings(),
-      this.getNotifySettings(this.appPeersManager.getInputNotifyPeerById({peerId})),
-      threadId && this.getNotifySettings(this.appPeersManager.getInputNotifyPeerById({peerId, threadId})),
+      orNone(this.getNotifySettings(this.appPeersManager.getInputNotifyPeerById({peerId}))),
+      threadId && orNone(this.getNotifySettings(this.appPeersManager.getInputNotifyPeerById({peerId, threadId}))),
       communityPromise && Promise.resolve(communityPromise).catch(noop)
     ]);
   }
