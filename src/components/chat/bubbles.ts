@@ -4250,15 +4250,12 @@ export default class ChatBubbles {
           }
         } else if(peerIdStr !== undefined) {
           const peerId = peerIdStr.toPeerId();
-          const {mid} = splitFullMid(getBubbleFullMid(bubble) || EMPTY_FULL_MID);
+          const message = bubbleFullMid ? this.chat.getMessage(bubbleFullMid) as Message.message | undefined : undefined;
 
           if(peerId !== NULL_PEER_ID) {
-            const chat = this.chat.peer;
-            const linkedChat = chat?._ === 'channel' && chat?.pFlags?.monoforum && chat?.linked_monoforum_id ?
-              apiManagerProxy.getChat(chat.linked_monoforum_id) :
-              undefined;
-
-            const shouldOpenAsMonoforum = this.chat.isMonoforum && this.chat.canManageDirectMessages && peerId !== linkedChat?.id?.toPeerId();
+            // only who the thread is with: a forward's author or a mentioned one may have no thread here
+            const shouldOpenAsMonoforum = this.chat.isMonoforum && this.chat.canManageDirectMessages &&
+              !!message && getMessageThreadId(message) === peerId;
 
             this.chat.appImManager.setInnerPeer({
               ...additionalSetPeerProps,
@@ -4267,8 +4264,6 @@ export default class ChatBubbles {
             });
             this.chat.appImManager.clickIfSponsoredMessage((bubble as any).message);
           } else {
-            const fullMid = getBubbleFullMid(bubble);
-            const message = fullMid ? this.chat.getMessage(fullMid) as Message.message : undefined;
             toastNew({langPackKey: message?.fwd_from?.pFlags?.imported ? 'ImportedInfo' : 'HidAccount'});
           }
         }

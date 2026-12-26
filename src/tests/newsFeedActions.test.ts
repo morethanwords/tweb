@@ -10,7 +10,7 @@ import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import {MASKED_LINK_OPENED_EVENT, isMaskedLink} from '@helpers/addAnchorListener';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
-import {makeMessageBubble} from '@/tests/helpers/messageBubble';
+import {appendPeerName, makeMessageBubble} from '@/tests/helpers/messageBubble';
 import {makeAnchor} from '@/tests/helpers/anchor';
 
 const CHANNEL = (7 as ChatId).toPeerId(true);
@@ -96,17 +96,11 @@ function setup(chatOptions: {type?: ChatType, peerId?: PeerId, threadId?: number
     return bubble;
   };
   const linkIn = (bubble: HTMLElement, href = 'https://example.com/') => bubble.appendChild(makeAnchor(href));
-  const nameIn = (bubble: HTMLElement, peerId: PeerId) => {
-    const title = document.createElement('span');
-    title.className = 'peer-title';
-    title.dataset.peerId = '' + peerId;
-    return bubble.appendChild(title);
-  };
   onTestFinished(() => {
     listenerSetter.removeAll();
     element.remove();
   });
-  return {chat, actions, reportEvent, releaseEvent, bubbleOf, linkIn, nameIn, keep};
+  return {chat, actions, reportEvent, releaseEvent, bubbleOf, linkIn, keep};
 }
 
 describe('a media of a post', () => {
@@ -273,14 +267,14 @@ describe('a channel\'s posts', () => {
   });
 
   test('report a link (a masked one once its alert opens it), a mention, and the header of a post forwarded from another channel', () => {
-    const {reportEvent, bubbleOf, linkIn, nameIn} = setup();
+    const {reportEvent, bubbleOf, linkIn} = setup();
     press(linkIn(bubbleOf(post(10))));
     expect(reportEvent).toHaveBeenLastCalledWith(expect.objectContaining({mid: 10, action: 'open_link', kind: 'external'}), true);
 
-    press(nameIn(bubbleOf(post(11)), SOURCE));
+    press(appendPeerName(bubbleOf(post(11)), SOURCE));
     expect(reportEvent).toHaveBeenLastCalledWith(expect.objectContaining({mid: 11, action: 'open_link', kind: 'in_app'}), true);
 
-    press(nameIn(bubbleOf(post(12, {fwdFromId: SOURCE, fwd_from: {channel_post: 40}})), SOURCE));
+    press(appendPeerName(bubbleOf(post(12, {fwdFromId: SOURCE, fwd_from: {channel_post: 40}})), SOURCE));
     expect(reportEvent).toHaveBeenLastCalledWith({peerId: SOURCE, mid: 40, action: 'open_channel', surface: 'channel', kind: undefined});
 
     const masked = linkIn(bubbleOf(post(15)));
@@ -292,7 +286,7 @@ describe('a channel\'s posts', () => {
     expect(reportEvent).toHaveBeenLastCalledWith(expect.objectContaining({mid: 15, action: 'open_link', kind: 'external'}), true);
 
     reportEvent.mockClear();
-    press(nameIn(bubbleOf(post(13, {fwdFromId: CHANNEL, fwd_from: {channel_post: 2}})), CHANNEL));
+    press(appendPeerName(bubbleOf(post(13, {fwdFromId: CHANNEL, fwd_from: {channel_post: 2}})), CHANNEL));
     const reply = bubbleOf(post(14));
     reply.dataset.replyToPeerId = '' + CHANNEL;
     const quote = document.createElement('div');
@@ -303,7 +297,7 @@ describe('a channel\'s posts', () => {
   });
 
   test('take the name in an expired story\'s row, drawn as a reply, for a name', () => {
-    const {reportEvent, bubbleOf, nameIn} = setup();
+    const {reportEvent, bubbleOf} = setup();
     const bubble = bubbleOf(post(16));
     // the post itself answers another one
     bubble.dataset.replyToPeerId = '' + CHANNEL;
@@ -313,7 +307,7 @@ describe('a channel\'s posts', () => {
     reply.className = 'reply is-expired-story';
     row.append(reply);
     bubble.append(row);
-    const name = nameIn(reply, FRIEND);
+    const name = appendPeerName(reply, FRIEND);
     expect(getBubbleOpenTarget(name)).toBe(FRIEND);
     press(name);
     expect(reportEvent).toHaveBeenCalledTimes(1);
@@ -390,13 +384,13 @@ describe('a channel post forwarded elsewhere', () => {
   });
 
   test('reports its header, a link and a mention in it, but no copied link of the place\'s own', () => {
-    const {actions, reportEvent, bubbleOf, linkIn, nameIn} = setup({peerId: GROUP});
+    const {actions, reportEvent, bubbleOf, linkIn} = setup({peerId: GROUP});
     const bubble = bubbleOf(forwarded(GROUP, 5));
-    press(nameIn(bubble, SOURCE));
+    press(appendPeerName(bubble, SOURCE));
     expect(reportEvent).toHaveBeenLastCalledWith({peerId: SOURCE, mid: 40, action: 'open_channel', surface: 'group', kind: undefined});
     press(linkIn(bubble));
     expect(reportEvent).toHaveBeenLastCalledWith({peerId: SOURCE, mid: 40, action: 'open_link', surface: 'group', kind: 'external'}, true);
-    press(nameIn(bubble, FRIEND));
+    press(appendPeerName(bubble, FRIEND));
     expect(reportEvent).toHaveBeenLastCalledWith(expect.objectContaining({action: 'open_link', kind: 'in_app'}), true);
 
     reportEvent.mockClear();
@@ -417,9 +411,9 @@ describe('a channel post forwarded elsewhere', () => {
   });
 
   test('reports no header of a channel that would not open, in a channel too', () => {
-    const {reportEvent, bubbleOf, nameIn} = setup();
-    press(nameIn(bubbleOf(post(5, {fwdFromId: CLOSED, fwd_from: {channel_post: 4}})), CLOSED));
-    press(nameIn(bubbleOf(post(6, {fwdFromId: FORBIDDEN, fwd_from: {channel_post: 4}})), FORBIDDEN));
+    const {reportEvent, bubbleOf} = setup();
+    press(appendPeerName(bubbleOf(post(5, {fwdFromId: CLOSED, fwd_from: {channel_post: 4}})), CLOSED));
+    press(appendPeerName(bubbleOf(post(6, {fwdFromId: FORBIDDEN, fwd_from: {channel_post: 4}})), FORBIDDEN));
     expect(reportEvent).not.toHaveBeenCalled();
   });
 
