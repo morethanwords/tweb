@@ -8,10 +8,13 @@ import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import createHistoryStorage from '@appManagers/utils/messages/createHistoryStorage';
 import isUnreadByReadCursor from '@appManagers/utils/messages/isUnreadByReadCursor';
+import getPeerId from '@appManagers/utils/peers/getPeerId';
 import type {Message, MessagesMessages, Update} from '@layer';
 import {logger, LogTypes} from '@lib/logger';
 import {makeChannelIds} from '@/tests/helpers/channelIds';
 import createDeferredCalls from '@/tests/helpers/deferredCalls';
+import makeChannelHistoryManager from '@/tests/helpers/channelHistoryManager';
+import outputPeer from '@/tests/helpers/outputPeer';
 import {stubModifyMessage} from '@/tests/helpers/modifyMessageStub';
 
 describe('history fill that extends the bottom-end slice', () => {
@@ -279,60 +282,67 @@ describe('inbox read cursor', () => {
   });
 });
 
+/** A manager with one channel's dialog, read up to 40 of 70, that takes read updates */
+function makeReadManager({peerId, idsManager, mid}: ReturnType<typeof makeChannelIds>, unreadCount: number, peers: object) {
+  const manager = makeChannelHistoryManager(idsManager, peers);
+  const histories: {[key: string]: any} = {};
+  const storage = new Map<number, any>();
+  const dialog = {
+    _: 'dialog',
+    peerId,
+    top_message: mid(70),
+    read_inbox_max_id: mid(40),
+    read_outbox_max_id: mid(40),
+    unread_count: unreadCount,
+    unread_mentions_count: 0,
+    pFlags: {}
+  } as any;
+
+  Object.assign(manager as any, {
+    threadsToReplies: {},
+    dialogsStorage: {
+      getForumTopic: (): undefined => undefined,
+      prepareDialogUnreadCountModifying: () => () => {},
+      processDialogForFilters: () => {},
+      setDialogToState: () => {}
+    }
+  });
+  vi.spyOn(manager, 'getDialogOnly').mockImplementation((_peerId) => _peerId === peerId ? dialog : undefined);
+  vi.spyOn(manager, 'getHistoryMessagesStorage').mockReturnValue(storage as any);
+  const {threadsStorage} = manager as any;
+  vi.spyOn(manager, 'getHistoryStorage').mockImplementation((peerId, threadId) => threadId ?
+    (threadsStorage[peerId] ??= {})[threadId] ??= {} :
+    histories[`${peerId}_${threadId}`] ??= {});
+  vi.spyOn(manager, 'getMessageByPeer').mockReturnValue(undefined);
+  const reload = vi.spyOn(manager, 'reloadConversation').mockResolvedValue(undefined);
+  stubModifyMessage(manager);
+
+  return {manager, dialog, histories, storage, reload};
+}
+
 describe('a read update that reads less than the chat is read', () => {
-  const {channelId, peerId, idsManager, mid} = makeChannelIds();
+  const ids = makeChannelIds();
+  const {channelId, peerId, mid} = ids;
 
   function setup({isBroadcast = true}: {isBroadcast?: boolean} = {}) {
-    const manager = new AppMessagesManager();
     const {calls, invokeApi} = createDeferredCalls();
-    const histories: {[key: string]: any} = {};
-    const dialog = {
-      _: 'dialog',
-      peerId,
-      top_message: mid(70),
-      read_inbox_max_id: mid(40),
-      read_outbox_max_id: mid(40),
-      unread_count: 30,
-      unread_mentions_count: 0,
-      pFlags: {}
-    } as any;
+    const {manager, dialog, histories, storage} = makeReadManager(ids, 30, {
+      isBroadcast: () => isBroadcast,
+      getInputPeerById: (peerId: PeerId) => ({_: 'inputPeer', peerId}),
+      getOutputPeer: (peerId: PeerId) => ({_: 'peerChannel', channel_id: peerId.toChatId()}),
+      getPeerString: (peerId: PeerId) => '' + peerId
+    });
 
     Object.assign(manager as any, {
-      log: logger('MESSAGES', LogTypes.None),
-      threadsToReplies: {},
       apiManager: {invokeApi},
       apiUpdatesManager: {processLocalUpdate: (update: Update) => (manager as any).onUpdateReadHistory(update)},
-      appMessagesIdsManager: idsManager,
-      appPeersManager: {
-        isChannel: () => true,
-        isMonoforum: () => false,
-        isBotforum: () => false,
-        isBroadcast: () => isBroadcast,
-        getInputPeerById: (peerId: PeerId) => ({_: 'inputPeer', peerId}),
-        getOutputPeer: (peerId: PeerId) => ({_: 'peerChannel', channel_id: peerId.toChatId()}),
-        getPeerString: (peerId: PeerId) => '' + peerId
-      },
       appChatsManager: {
         isForum: () => false,
         isMonoforum: () => false,
         getChannelInput: (chatId: ChatId) => ({_: 'inputChannel', channel_id: chatId})
-      },
-      dialogsStorage: {
-        getForumTopic: (): undefined => undefined,
-        prepareDialogUnreadCountModifying: () => () => {},
-        processDialogForFilters: () => {},
-        setDialogToState: () => {}
-      },
-      rootScope: {dispatchEvent: vi.fn()}
+      }
     });
-    vi.spyOn(manager, 'getDialogOnly').mockImplementation((_peerId) => _peerId === peerId ? dialog : undefined);
-    const storage = new Map<number, any>();
-    vi.spyOn(manager, 'getHistoryMessagesStorage').mockReturnValue(storage as any);
-    stubModifyMessage(manager);
-    vi.spyOn(manager, 'getHistoryStorage').mockImplementation((peerId, threadId) => histories[`${peerId}_${threadId}`] ??= {});
     vi.spyOn(manager, 'getReadMaxIdIfUnread').mockImplementation(() => dialog.read_inbox_max_id < dialog.top_message ? dialog.read_inbox_max_id : 0);
-    vi.spyOn(manager, 'getMessageByPeer').mockReturnValue(undefined);
-    vi.spyOn(manager, 'reloadConversation').mockResolvedValue(undefined);
 
     const historyStorage = () => histories[`${peerId}_undefined`];
     return {manager, calls, dialog, historyStorage, storage};
@@ -414,6 +424,77 @@ describe('a read update that reads less than the chat is read', () => {
   });
 });
 
+describe('a read of one thread of a channel\'s direct messages', () => {
+  const ids = makeChannelIds();
+  const {channelId, peerId, mid} = ids;
+  const ANNA = 1 as PeerId, BORIS = 2 as PeerId;
+
+  function setup() {
+    const {calls, invokeApi} = createDeferredCalls();
+    const {manager, dialog, storage, reload} = makeReadManager(ids, 2, {
+      isMonoforum: () => true,
+      getPeerId,
+      getInputPeerById: (peerId: PeerId) => ({_: 'inputPeer', peerId}),
+      getOutputPeer: outputPeer,
+      getPeerString: (peerId: PeerId) => '' + peerId
+    });
+    const add = (id: number, savedPeerId: PeerId) => {
+      const message = {_: 'message', mid: mid(id), peerId, pFlags: {}, saved_peer_id: outputPeer(savedPeerId)} as Message.message;
+      manager.setMessageUnreadByDialog(message);
+      storage.set(mid(id), message);
+      return message;
+    };
+
+    Object.assign(manager as any, {
+      apiManager: {invokeApi},
+      appChatsManager: {isForum: () => false, isMonoforum: () => true},
+      monoforumDialogsStorage: {getDialogsByParentIfExists: (): undefined => undefined}
+    });
+
+    const read = (monoforumThreadId: PeerId, id: number) => void manager.readHistory({peerId, monoforumThreadId, maxId: mid(id), force: true});
+    return {manager, calls, dialog, reload, add, read};
+  }
+
+  test('of the newest message leaves the messages of the others, also of one loaded later', () => {
+    const {dialog, add, read} = setup();
+    add(70, ANNA);
+    read(ANNA, 70);
+    expect(dialog.unread_count).toBe(1);
+    add(60, BORIS);
+    read(BORIS, 60);
+    expect(dialog.unread_count).toBe(0);
+  });
+
+  test('takes nothing off again for messages loaded anew', () => {
+    const {dialog, add, read} = setup();
+    add(70, ANNA);
+    read(ANNA, 70);
+    expect(add(70, ANNA).pFlags.unread).toBeUndefined();
+    read(ANNA, 70);
+    expect(dialog.unread_count).toBe(1);
+  });
+
+  test('has the server asked what is left once it took the read', async() => {
+    const {calls, reload, add, read} = setup();
+    add(70, ANNA);
+    read(ANNA, 70);
+    expect(calls.map(({params}) => params.max_id)).toEqual([70]);
+    expect(reload).not.toHaveBeenCalled();
+    calls[0].deferred.resolve(true);
+    await pause(0);
+    expect(reload).toHaveBeenCalledExactlyOnceWith(peerId);
+  });
+
+  test('on another device has the server asked too', () => {
+    const {manager, dialog, reload} = setup();
+    (manager as any).onUpdateReadMonoForumInbox({
+      _: 'updateReadMonoForumInbox', channel_id: channelId, saved_peer_id: outputPeer(ANNA), read_max_id: 70
+    } as Update.updateReadMonoForumInbox);
+    expect(dialog.unread_count).toBe(2);
+    expect(reload).toHaveBeenCalledExactlyOnceWith(peerId);
+  });
+});
+
 describe('reading a chat\'s history', () => {
   type Call = {method: string, params: any, deferred: CancellablePromise<any>};
 
@@ -431,6 +512,7 @@ describe('reading a chat\'s history', () => {
       log: logger('MESSAGES', LogTypes.None),
       apiManager: {invokeApi},
       apiUpdatesManager: {processLocalUpdate: vi.fn()},
+      onUpdateReadHistory: vi.fn(),
       appPeersManager: {
         isChannel: () => channel,
         isMonoforum: () => channel,
@@ -444,6 +526,7 @@ describe('reading a chat\'s history', () => {
     vi.spyOn(manager, 'getHistoryStorage').mockImplementation((peerId, threadId) => histories[`${peerId}_${threadId}`] ??= {});
     vi.spyOn(manager, 'getReadMaxIdIfUnread').mockReturnValue(1);
     vi.spyOn(manager, 'getMessageByPeer').mockReturnValue(undefined);
+    vi.spyOn(manager, 'getDialogOnly').mockReturnValue(undefined);
 
     return {manager, calls, histories};
   }

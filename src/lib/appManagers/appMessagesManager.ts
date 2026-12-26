@@ -927,7 +927,7 @@ export class AppMessagesManager extends AppManager {
       updateReadHistoryOutbox: this.onUpdateReadHistory,
       updateReadChannelInbox: this.onUpdateReadHistory,
       updateReadChannelOutbox: this.onUpdateReadHistory,
-      updateReadMonoForumInbox: this.onUpdateReadHistory,
+      updateReadMonoForumInbox: this.onUpdateReadMonoForumInbox,
       updateReadMonoForumOutbox: this.onUpdateReadHistory,
 
       updateChannelReadMessagesContents: this.onUpdateReadMessagesContents,
@@ -7897,6 +7897,13 @@ export class AppMessagesManager extends AppManager {
     }
 
     if(dialog && message.mid) {
+      // a thread of a channel's direct messages is read apart from its dialog
+      const monoforumThreadId = message.pFlags.out ? undefined : this.getMonoforumThreadId(message.peerId!, message.saved_peer_id);
+      const threadReadMaxId = monoforumThreadId && this.threadsStorage[message.peerId!]?.[monoforumThreadId]?.readMaxId;
+      if(threadReadMaxId && message.mid <= threadReadMaxId) {
+        return;
+      }
+
       if(message.mid > dialog[message.pFlags.out ?
         'read_outbox_max_id' :
         'read_inbox_max_id']) {
@@ -10075,10 +10082,10 @@ export class AppMessagesManager extends AppManager {
           parent_peer: this.appPeersManager.getInputPeerById(peerId),
           peer: this.appPeersManager.getInputPeerById(monoforumThreadId),
           max_id: getServerMessageId(maxId)
-        });
+        }).then(() => this.refreshMonoforumUnreadCount(peerId));
       }
 
-      this.apiUpdatesManager.processLocalUpdate({
+      this.onUpdateReadHistory({
         _: 'updateReadMonoForumInbox',
         read_max_id: maxId,
         channel_id: peerId.toChatId(),
@@ -11775,6 +11782,16 @@ export class AppMessagesManager extends AppManager {
     }
   };
 
+  private onUpdateReadMonoForumInbox = (update: Update.updateReadMonoForumInbox) => {
+    this.onUpdateReadHistory(update);
+    this.refreshMonoforumUnreadCount(update.channel_id.toPeerId(true));
+  };
+
+  /** A thread's read takes only the messages in memory off the dialog's count: the server knows what is left. */
+  private refreshMonoforumUnreadCount(peerId: PeerId) {
+    if(this.getDialogOnly(peerId)) this.reloadConversation(peerId);
+  }
+
   private onUpdateReadHistory = (update: Update.updateReadChannelDiscussionInbox | Update.updateReadChannelDiscussionOutbox
     | Update.updateReadHistoryInbox | Update.updateReadHistoryOutbox
     | Update.updateReadChannelInbox | Update.updateReadChannelOutbox
@@ -11875,7 +11892,7 @@ export class AppMessagesManager extends AppManager {
       }
 
       if(isMonoforum && !isStale) {
-        const monoforumDialog = messageThreadId ? this.monoforumDialogsStorage.getDialogByParent(peerId, messageThreadId) : undefined;
+        const monoforumDialog = messageThreadId ? this.monoforumDialogsStorage.getDialogsByParentIfExists(peerId)?.get(messageThreadId) : undefined;
         if(!message.pFlags.out && monoforumDialog && monoforumDialog.peerId !== undefined) {
           monoforumDialogsTouched[monoforumDialog.peerId] = monoforumDialog;
           increment(monoforumDialog, 'unread_count', -1);
@@ -11905,13 +11922,16 @@ export class AppMessagesManager extends AppManager {
     if(foundDialog) {
       if(!isStale) {
         if(isOut) foundDialog.read_outbox_max_id = maxId;
-        else foundDialog.read_inbox_max_id = maxId;
+        else if(!monoforumThreadId) foundDialog.read_inbox_max_id = maxId;
       }
 
       if(!isOut && !isStale) {
         let setCount: number | undefined;
         if(stillUnreadCount !== undefined) {
           setCount = stillUnreadCount;
+        } else if(monoforumThreadId) {
+          // the dialog counts all of its threads
+          setCount = Math.max(foundDialog.unread_count, 0);
         } else if(
           newUnreadCount < 0 ||
           maxId >= foundDialog.top_message ||
@@ -11938,7 +11958,7 @@ export class AppMessagesManager extends AppManager {
       this.rootScope.dispatchEvent('dialog_unread', {peerId, dialog: foundDialog});
       this.dialogsStorage.setDialogToState(foundDialog);
 
-      if(!foundAffected && !isStale && stillUnreadCount === undefined && !isOut && foundDialog.unread_count) {
+      if(!foundAffected && !isStale && stillUnreadCount === undefined && !isOut && !monoforumThreadId && foundDialog.unread_count) {
         if(isForumTopic(foundDialog)) {
           this.dialogsStorage.getForumTopicById(peerId, threadId);
         } else  {
