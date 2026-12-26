@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
+import I18n from '@lib/langPack';
 import ChatInput from '@components/chat/input';
 import {ChatType} from '@components/chat/chatType';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
@@ -881,6 +882,33 @@ describe('the send button while a bot streams its answer and the composer is dic
     const host = sendButton({holdsSendButton: true, isActive: false}, false);
     expect(host.sendBtnIcon).toBe('send');
   });
+});
+
+test('a chat\'s AI style leaves the send button and its name for as long as a voice message is recorded', () => {
+  const setShown = vi.fn();
+  const btnSend = document.createElement('button');
+  btnSend.classList.add('has-ai-send-style');
+  const host = Object.assign(Object.create(ChatInput.prototype), {
+    btnSend,
+    sendBtnIcon: 'send',
+    recordingController: {active: true},
+    aiSendSparkles: [{icon: 'send', sparkles: {setShown}}]
+  }) as any;
+
+  const update = () => {
+    host.updateAiSendSparkles();
+    host.updateSendBtnLabel({proofRead: true});
+    return btnSend.getAttribute('aria-label');
+  };
+  host.recordingController.isDictationInstead = () => false;
+
+  const recording = update();
+  expect(setShown).toHaveBeenLastCalledWith(false);
+  expect(recording).toBe(I18n.format('Send', true));
+
+  host.recordingController.active = false;
+  expect(update()).not.toBe(recording);
+  expect(setShown).toHaveBeenLastCalledWith(true);
 });
 
 test('a scheduled sticker whose checks outlast the dictation it was chosen in leaves the dictation started since listening: at the scheduler and at its retry', async() => {

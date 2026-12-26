@@ -5365,7 +5365,7 @@ export default class ChatInput {
     };
 
     let label = I18n.format(sendBtnLabelKey[icon], true);
-    const aiSendStyle = (icon === 'send' || icon === 'schedule') && chatAiSendStyle;
+    const aiSendStyle = !this.recording && (icon === 'send' || icon === 'schedule') && chatAiSendStyle;
     if(this.stopAiSendStyle) {
       label = I18n.format('AiEditor.ApplyOnSend.Stop', true);
     } else if(aiSendStyle) {
@@ -5945,7 +5945,7 @@ export default class ChatInput {
   }
 
   private updateAiSendSparkles() {
-    const kept = this.btnSend.classList.contains('has-ai-send-style');
+    const kept = !this.recording && this.btnSend.classList.contains('has-ai-send-style');
     this.aiSendSparkles?.forEach(({icon, sparkles}) => sparkles.setShown(kept && this.sendBtnIcon === icon));
   }
 

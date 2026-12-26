@@ -2114,7 +2114,8 @@ PeerProfile.StoryPreviews = (props: {
 
   return (
     <div class="profile-story-previews-container">
-      <Show when={context.peerId !== rootScope.myId}>
+      {/* a basic group has no stories, and the server refuses to be asked for them */}
+      <Show when={context.peerId !== rootScope.myId && (context.peer as Chat)?._ !== 'chat'}>
         <StoriesProvider needUpdates peerId={context.peerId}>
           <StoryPreviewsInner />
         </StoriesProvider>

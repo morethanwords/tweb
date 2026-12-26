@@ -35,6 +35,8 @@ export type SetAiChatStyleResult = {ok: boolean, isToneMissing?: boolean};
 const TONE_INVALID: ErrorType = 'AICOMPOSE_TONE_INVALID';
 // The errors tdesktop takes for a tone that is gone (api_compose_with_ai.cpp)
 const TONE_MISSING_ERRORS = new Set<ErrorType>(['AICOMPOSE_TONE_SLUG_INVALID', TONE_INVALID, 'TONE_NOT_FOUND']);
+// The server leaves a deleted tone out of the request: with nothing else asked for, it finds no task
+const TASK_MISSING: ErrorType = 'AI_COMPOSE_TASK_MISSING';
 const isToneInvalid = (error: ApiError) => TONE_MISSING_ERRORS.has(error?.type);
 
 export type ComposeMessageWithAiOkResultData = {
@@ -443,8 +445,8 @@ export class AiTonesManager extends AppManager {
     translateTo,
     emojify
   }: ComposeMessageWithAiArgs): Promise<ComposeMessageWithAiResult> {
+    const hasCustomPrompt = !!customPrompt?.trim();
     try {
-      const hasCustomPrompt = !!customPrompt?.trim();
       let tone: Tone | undefined;
       if(toneNameOrId && !hasCustomPrompt && !chatStyleTone) {
         // tones are not loaded after a reload, and one may have been deleted since, here or on another device (the list is stale then)
@@ -516,10 +518,11 @@ export class AiTonesManager extends AppManager {
       };
     } catch(e) {
       const error = e as ApiError;
+      const isToneAsked = !!(toneNameOrId || chatStyleTone) && !hasCustomPrompt;
       return {
         ok: false,
         isPremiumFlood: error?.type === 'AICOMPOSE_FLOOD_PREMIUM',
-        isToneMissing: isToneInvalid(error) || undefined
+        isToneMissing: isToneInvalid(error) || (isToneAsked && error?.type === TASK_MISSING) || undefined
       };
     }
   }
