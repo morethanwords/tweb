@@ -53,7 +53,7 @@ import {selectTarget} from '@components/horizontalMenu';
 import {fastRaf} from '@helpers/schedulers';
 import ReadMetricsTracker, {createReadMetricsActivity, ReadMetricEntry} from '@helpers/readMetricsTracker';
 import NewsBubbleHost, {getNewsBubbleParts, getNewsGallery, NewsBubbles, NewsBubbleText} from '@components/news/bubbleHost';
-import {ChatFeedSink, FeedAwayTimer, FeedOpenTiming, FeedPlayedTrack, getFeedNamedAction, listenFeedPresses, reportFeedEvent} from '@components/chat/feedActions';
+import {ChatFeedSink, FeedAwayTimer, FeedOpenTiming, FeedPlayedTrack, getFeedNamedAction, isReplyPress, listenFeedPresses, reportFeedEvent} from '@components/chat/feedActions';
 import getFeedMediaKind from '@components/chat/feedMediaKind';
 import {isSameMessage, MessageIdentity} from '@appManagers/utils/messages/fullMid';
 import {getNewsShownText} from '@components/news/postText';
@@ -2199,7 +2199,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   // A forward's header from a channel is `open_channel` of it and its post, with no recommendation, as on iOS.
   const reportNamed = (target: HTMLElement, peerId: PeerId) => {
     const post = postOf(target), bubble = target.closest<HTMLElement>('.bubble');
-    if(!post || !bubble || target.closest('.reply')) return;
+    if(!post || !bubble || isReplyPress(target)) return;
     const bubblePeerId = bubble.dataset.peerId, bubbleMid = bubble.dataset.mid;
     const part = (bubblePeerId && bubbleMid ? findPostPart({peerId: bubblePeerId.toPeerId(), mid: +bubbleMid})?.part : undefined) ?? post.message;
     const named = getFeedNamedAction(part, peerId);

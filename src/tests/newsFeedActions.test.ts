@@ -3,7 +3,7 @@ import '@helpers/peerIdPolyfill';
 import ListenerSetter from '@helpers/listenerSetter';
 import rootScope from '@lib/rootScope';
 import {ChatType} from '@components/chat/chatType';
-import {ChatFeedActions, FeedAwayTimer, notePlayPress, takePlayPress, watchPlayedTime} from '@components/chat/feedActions';
+import {ChatFeedActions, FeedAwayTimer, getBubbleOpenTarget, notePlayPress, takePlayPress, watchPlayedTime} from '@components/chat/feedActions';
 import getFeedMediaKind from '@components/chat/feedMediaKind';
 import {getFeedLinkAction} from '@components/news/linkTarget';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
@@ -300,6 +300,24 @@ describe('a channel\'s posts', () => {
     reply.append(quote);
     press(quote);
     expect(reportEvent).not.toHaveBeenCalled();
+  });
+
+  test('take the name in an expired story\'s row, drawn as a reply, for a name', () => {
+    const {reportEvent, bubbleOf, nameIn} = setup();
+    const bubble = bubbleOf(post(16));
+    // the post itself answers another one
+    bubble.dataset.replyToPeerId = '' + CHANNEL;
+    const row = document.createElement('div');
+    row.className = 'message expired-story-message';
+    const reply = document.createElement('div');
+    reply.className = 'reply is-expired-story';
+    row.append(reply);
+    bubble.append(row);
+    const name = nameIn(reply, FRIEND);
+    expect(getBubbleOpenTarget(name)).toBe(FRIEND);
+    press(name);
+    expect(reportEvent).toHaveBeenCalledTimes(1);
+    expect(reportEvent).toHaveBeenCalledWith(expect.objectContaining({mid: 16, action: 'open_link', kind: 'in_app'}), true);
   });
 
   test('report a link of the album part it is in, and no visit for a preview\'s picture or a link to a place on the page', () => {

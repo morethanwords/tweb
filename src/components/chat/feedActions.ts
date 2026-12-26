@@ -77,11 +77,16 @@ export function takePlayPress(owner: unknown, details: PlayingDetails) {
   return !press.wasLive;
 }
 
+/** A press on a reply. An expired story's row is drawn as one too, but only its author's name is pressed there. */
+export function isReplyPress(target: HTMLElement) {
+  return !!target.closest('.reply') && !target.closest('.expired-story-message');
+}
+
 /** A press on a name in a bubble, or on a reply: the peer it opens. */
 export function getBubbleOpenTarget(target: HTMLElement): PeerId | undefined {
   const bubble = target.closest<HTMLElement>('.bubble');
   if(!bubble) return;
-  if(target.closest('.reply')) {
+  if(isReplyPress(target)) {
     const peerId = bubble.dataset.replyToPeerId;
     return peerId ? peerId.toPeerId() : undefined;
   }
@@ -370,7 +375,7 @@ export class ChatFeedActions implements ChatFeedSink {
 
     listenFeedPresses(listen, {
       named: (target, peerId) => {
-        const message = !target.closest('.reply') ? messageOf(target) : undefined;
+        const message = !isReplyPress(target) ? messageOf(target) : undefined;
         const named = message && getFeedNamedAction(message, peerId);
         // A channel's repost of its own post only scrolls to it (iOS).
         if(!message || !named || (named.action === 'open_channel' && peerId === this.chat.peerId)) return;

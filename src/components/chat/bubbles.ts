@@ -12704,7 +12704,7 @@ export default class ChatBubbles {
         return null;
       }
 
-      const peerTitle = await wrapPeerTitle({peerId: storyPeerId});
+      const peerTitle = await wrapPeerTitle({peerId: storyPeerId, link: true});
       const {container, fillPromise} = wrapReply({
         title: (isWebPage ? peerTitle : undefined)!,
         subtitle: isWebPage ? undefined : i18n('ExpiredStorySubtitle', [peerTitle]),

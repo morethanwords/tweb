@@ -1404,6 +1404,11 @@
     }
   }
 
+  // weaker than the rule that turns links off while messages are being selected
+  .expired-story-message .peer-title {
+    pointer-events: auto;
+  }
+
   .message.expired-story-message {
     .reply {
       pointer-events: none;
