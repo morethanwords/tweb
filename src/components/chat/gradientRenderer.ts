@@ -3,6 +3,7 @@
  */
 
 import {animateSingle, cancelAnimationByKey} from '@helpers/animation';
+import {averageColorFromPixels} from '@helpers/averageColor';
 import {hexToRgb} from '@helpers/color';
 import {easeOutQuadApply} from '@helpers/easing/easeOutQuad';
 import {getGradientPixels, GRADIENT_PHASES, GRADIENT_POSITIONS, GRADIENT_SIZE, GradientPoint} from '@helpers/freeformGradient';
@@ -169,6 +170,16 @@ export default class ChatBackgroundGradientRenderer {
     const id = this._hctx.createImageData(this._width, this._height);
     getGradientPixels(this._colors, phase, progress, this._width, this._height, id.data);
     return id;
+  }
+
+  /** Of what the canvas shows, worked out again: reading the canvas back holds the main thread till the GPU's queue is done. */
+  public getAverageColor() {
+    if(this._colors.length < 2) {
+      const {r, g, b} = this._colors[0];
+      return new Uint8ClampedArray([r, g, b, 255]);
+    }
+
+    return averageColorFromPixels(this.getGradientImageData(this.curPosition(this._phase, this._tail)).data);
   }
 
   private drawImageData(id: ImageData) {

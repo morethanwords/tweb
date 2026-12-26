@@ -6,7 +6,7 @@ import {MyDocument} from '@appManagers/appDocsManager';
 import {applyColorOnContext} from '@lib/lottie/lottiePlayer';
 import rootScope from '@lib/rootScope';
 import wrapSticker from '@components/wrappers/sticker';
-import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
+import {KEPT_IN_MEMORY} from '@helpers/canvas/onCanvasRestored';
 
 /** The still frame of a custom emoji, loaded once for drawing it on a canvas. */
 export async function loadEmojiStill({docId, middleware, emojiSize, onCacheStatus}: {
@@ -78,26 +78,20 @@ export default async function wrapEmojiPattern({
     canvas.classList.add('emoji-pattern-canvas');
     canvas.style.width = `${canvasWidth}px`;
     canvas.style.height = `${canvasHeight}px`;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', KEPT_IN_MEMORY);
     if(!ctx) {
       throw new Error('Canvas 2D context unavailable');
     }
     const dpr = canvas.dpr = window.devicePixelRatio;
     canvas.width = canvasWidth * dpr;
     canvas.height = canvasHeight * dpr;
-    const draw = () => {
-      positions.forEach(([x, y, size, alpha]) => {
-        ctx.globalAlpha = alpha;
-        ctx.drawImage(image, x * dpr, y * dpr, size * dpr, size * dpr);
-      });
-      ctx.globalAlpha = 1;
+    positions.forEach(([x, y, size, alpha]) => {
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(image, x * dpr, y * dpr, size * dpr, size * dpr);
+    });
+    ctx.globalAlpha = 1;
 
-      if(color) applyColorOnContext(ctx, color, 0, 0, canvas.width, canvas.height);
-    };
-
-    draw();
-    // * drawn once: a lost GPU leaves it empty
-    onCanvasRestored([canvas], draw);
+    if(color) applyColorOnContext(ctx, color, 0, 0, canvas.width, canvas.height);
     if(container) container.prepend(canvas);
     return canvas;
   }).catch(noop) as Promise<HTMLCanvasElement | undefined>;

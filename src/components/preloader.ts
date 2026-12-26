@@ -8,6 +8,7 @@ import safeAssign from '@helpers/object/safeAssign';
 import PreloaderRing from '@components/preloaderRing';
 
 const TRANSITION_TIME = 200;
+const SLOW_LOAD_TIME = 500; // tdesktop's kWaitingShowDelay
 
 export default class ProgressivePreloader {
   public preloader: HTMLDivElement;
@@ -15,6 +16,7 @@ export default class ProgressivePreloader {
   public ring: PreloaderRing;
 
   private tempId = 0;
+  private slowTimeout: number | undefined;
   private constructed = false;
   public detached = true;
 
@@ -283,7 +285,31 @@ export default class ProgressivePreloader {
     }
   }
 
+  /** For what loads by itself: most of it is there sooner than a spinner is made out, which only flashed over each picture scrolled to. */
+  public attachIfSlow(elem: Element, promise?: CancellablePromise<any>, isAskedFor?: boolean) {
+    this.cancelSlow();
+    if(isAskedFor || !this.detached) {
+      this.attach(elem, false, promise);
+      return;
+    }
+
+    const attach = () => {
+      if(!this.cancelSlow(timeout)) return;
+      this.attach(elem, false, promise);
+    };
+    const timeout = this.slowTimeout = window.setTimeout(attach, SLOW_LOAD_TIME);
+    promise?.then(() => this.cancelSlow(timeout), attach);
+  }
+
+  private cancelSlow(timeout = this.slowTimeout) {
+    if(timeout === undefined || timeout !== this.slowTimeout) return false;
+    clearTimeout(timeout);
+    this.slowTimeout = undefined;
+    return true;
+  }
+
   public detach() {
+    this.cancelSlow();
     if(this.detached) {
       return;
     }

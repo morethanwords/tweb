@@ -55,13 +55,14 @@ function makeWallPaper(slug: string, pattern?: boolean): WallPaper.wallPaper {
   };
 }
 
-function mockWallPaper() {
+// the highlighting colour of a picture is kept by its URL
+function mockWallPaper(url = 'blob:wallpaper') {
   vi.spyOn(themeController, 'getTheme').mockReturnValue(SETTINGS_INIT.themes.find((theme) => theme.name === 'day')!);
-  vi.spyOn(ChatBackgroundStore, 'getBackground').mockReturnValue('blob:wallpaper');
+  vi.spyOn(ChatBackgroundStore, 'getBackground').mockReturnValue(url);
 }
 
-async function mountBackground(wallPaper: WallPaper) {
-  mockWallPaper();
+async function mountBackground(wallPaper: WallPaper.wallPaper) {
+  mockWallPaper('blob:' + wallPaper.slug);
   const onReady = vi.fn(), onHighlightColor = vi.fn();
   const element = document.createElement('div');
   const dispose = render(() => (

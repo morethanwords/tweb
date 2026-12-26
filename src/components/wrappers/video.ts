@@ -648,7 +648,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     toggleOnClick: inlinePlayer.news
   }) : undefined;
   let loadPhotoThumbFunc = noAutoDownload ? photoRes?.preloader?.loadFunc : undefined;
-  const load = async() => {
+  const load = async(isAskedFor?: boolean | Event) => {
     if(preloader && noAutoDownload && !withoutPreloader) {
       preloader.construct();
       preloader.setManual();
@@ -666,13 +666,13 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         });
 
         if(preloader && container) {
-          preloader.attach(container, false, promise);
+          preloader.attachIfSlow(container, promise, noAutoDownload || !!isAskedFor);
         }
       } else if(supportsStreaming) {
         if(noAutoDownload) {
           loadPromise = Promise.reject(makeError('NO_AUTO_DOWNLOAD'));
         } else if(!cacheContext.downloaded && preloader && container) {
-          preloader.attach(container, false);
+          preloader.attachIfSlow(container, undefined, !!isAskedFor);
           video.addEventListener(IS_SAFARI ? 'timeupdate' : 'canplay', () => {
             preloader?.detach();
           }, {once: true, signal: postEvents?.signal});
@@ -804,7 +804,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       noAutoDownload = false;
       video.autoplay = true;
       if(renderDeferred.isFulfilled || renderDeferred.isRejected) renderDeferred = deferredPromise<void>();
-      load().then(({render}) => render).finally(() => _spanPlay.ariaBusy = 'false').catch(noop);
+      load(true).then(({render}) => render).finally(() => _spanPlay.ariaBusy = 'false').catch(noop);
     };
     const trigger = inlinePlayer.news ? inline : _spanPlay;
     trigger.addEventListener('click', play);
@@ -820,7 +820,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         cancelEvent(e);
         spanPlay?.remove();
         video.autoplay = true;
-        load();
+        load(true);
       }, {capture: true});
     }
   } else {

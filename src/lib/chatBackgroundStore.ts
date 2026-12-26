@@ -1,6 +1,8 @@
 import {DEFAULT_BACKGROUND_SLUG} from '@config/app';
 import toArray from '@helpers/array/toArray';
+import readBlobAsDataURL from '@helpers/blob/readBlobAsDataURL';
 import blur from '@helpers/blur';
+import canvasToBlob from '@helpers/canvas/canvasToBlob';
 import type {Document, WallPaper} from '@layer';
 import type {AppThemeSettings} from '@config/state';
 
@@ -187,9 +189,8 @@ class ChatBackgroundStore extends StaticUtilityClass {
 
   public static blurWallPaperImage(url: string) {
     const {canvas, promise} = blur(url, 12, 4);
-    return promise.then(() => {
-      return canvas.toDataURL();
-    });
+    // not `toDataURL`: it encodes a whole screen at once, over a second of a phone's main thread
+    return promise.then(() => canvasToBlob(canvas, 'image/jpeg', .95)).then(readBlobAsDataURL);
   }
 
   /** Into the app themes' cache unless another is given; called for a wallpaper just picked, before the settings hold it. */

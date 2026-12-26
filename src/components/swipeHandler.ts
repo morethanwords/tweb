@@ -64,6 +64,8 @@ export type SwipeHandlerOptions = {
   cursor?: SwipeHandler['cursor'],
   cancelEvent?: SwipeHandler['cancelEvent'],
   listenerOptions?: SwipeHandler['listenerOptions'],
+  /** The element's `touch-action` leaves these pans to the page: nothing here cancels an event, so no scroll waits for the main thread. */
+  passive?: SwipeHandler['passive'],
   setCursorTo?: HTMLElement | (() => HTMLElement),
   middleware?: Middleware,
   withDelay?: boolean,
@@ -73,6 +75,7 @@ export type SwipeHandlerOptions = {
 };
 
 const TOUCH_MOVE_OPTIONS: ListenerOptions = {passive: false};
+const PASSIVE_TOUCH_MOVE_OPTIONS: ListenerOptions = {passive: true};
 const MOUSE_MOVE_OPTIONS: ListenerOptions = false as any;
 const WHEEL_OPTIONS: ListenerOptions = {capture: true, passive: false};
 
@@ -101,6 +104,8 @@ export default class SwipeHandler {
   private cursor: 'grabbing' | 'move' | 'row-resize' | 'col-resize' | 'nesw-resize' | 'nwse-resize' | 'ne-resize' | 'se-resize' | 'sw-resize' | 'nw-resize' | 'n-resize' | 'e-resize' | 's-resize' | 'w-resize' | '';
   private cancelEvent: boolean;
   private listenerOptions: ListenerOptions;
+  private passive: boolean;
+  private touchMoveOptions: ListenerOptions;
   private setCursorTo: HTMLElement | (() => HTMLElement);
   private cursorTarget: HTMLElement | undefined;
 
@@ -135,7 +140,8 @@ export default class SwipeHandler {
     this.log = logger('SWIPE-HANDLER');
     this.cursor ??= 'grabbing';
     this.cancelEvent ??= true;
-    this.listenerOptions ??= TOUCH_MOVE_OPTIONS;
+    this.touchMoveOptions = this.passive ? PASSIVE_TOUCH_MOVE_OPTIONS : TOUCH_MOVE_OPTIONS;
+    this.listenerOptions = this.passive ? {...this.listenerOptions, passive: true} : this.listenerOptions ?? TOUCH_MOVE_OPTIONS;
 
     this.setCursorTo ??= this.element;
     this.listenerSetter = new ListenerSetter();
@@ -200,6 +206,7 @@ export default class SwipeHandler {
   public setCursor(cursor: SwipeHandler['cursor'] = '') {
     this.cursor = cursor;
 
+    // inherited: on a touch screen it would only restyle all that is in the element as a scroll begins
     if(!IS_TOUCH_SUPPORTED && this.hadMove) {
       this.getCursorTarget().style.setProperty('cursor', this.cursor, 'important');
     }
@@ -242,7 +249,7 @@ export default class SwipeHandler {
     this.log('reset');
 
     if(IS_TOUCH_SUPPORTED) {
-      this.listenerSetter.removeManual(this.element.ownerDocument, 'touchmove', this.handleMove, TOUCH_MOVE_OPTIONS);
+      this.listenerSetter.removeManual(this.element.ownerDocument, 'touchmove', this.handleMove, this.touchMoveOptions);
     } else {
       this.listenerSetter.removeManual(this.element.ownerDocument, 'mousemove', this.handleMove, MOUSE_MOVE_OPTIONS);
       this.getCursorTarget().style.cursor = '';
@@ -268,7 +275,7 @@ export default class SwipeHandler {
     if(!this.hadMove) {
       this.log('had move');
       this.hadMove = true;
-      this.getCursorTarget().style.setProperty('cursor', this.cursor, 'important');
+      this.setCursor(this.cursor);
       this.onFirstSwipe?.(_e);
     }
   }
@@ -368,7 +375,7 @@ export default class SwipeHandler {
 
     if(IS_TOUCH_SUPPORTED) {
       // @ts-ignore
-      this.listenerSetter.add(this.element.ownerDocument)('touchmove', this.handleMove, TOUCH_MOVE_OPTIONS);
+      this.listenerSetter.add(this.element.ownerDocument)('touchmove', this.handleMove, this.touchMoveOptions);
     } else {
       // @ts-ignore
       this.listenerSetter.add(this.element.ownerDocument)('mousemove', this.handleMove, MOUSE_MOVE_OPTIONS);

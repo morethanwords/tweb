@@ -1,10 +1,8 @@
+import {KEPT_IN_MEMORY} from '@helpers/canvas/onCanvasRestored';
 import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 
-export function averageColorFromCanvas(canvas: HTMLCanvasElement) {
-  const context = canvas.getContext('2d')!;
-
+export function averageColorFromPixels(pixels: Uint8ClampedArray) {
   const pixel = new Array(4).fill(0);
-  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
   const pixelsLength = pixels.length / 4;
   for(let i = 0; i < pixels.length; i += 4) {
     pixel[0] += pixels[i]/*  * (alphaPixel / 255) */;
@@ -36,9 +34,9 @@ export function averageColorFromImageSource(imageSource: CanvasImageSource, widt
     canvas.width = canvas.height = DIMENSIONS;
   }
 
-  const context = canvas.getContext('2d')!;
+  const context = canvas.getContext('2d', KEPT_IN_MEMORY)!;
   context.drawImage(imageSource, 0, 0, width, height, 0, 0, canvas.width, canvas.height);
-  return averageColorFromCanvas(canvas);
+  return averageColorFromPixels(context.getImageData(0, 0, canvas.width, canvas.height).data);
 }
 
 export function averageColorFromImage(image: HTMLImageElement) {

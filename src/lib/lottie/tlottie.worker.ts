@@ -2,6 +2,7 @@ import ctx from '@environment/ctx';
 import IS_IMAGE_BITMAP_SUPPORTED from '@environment/imageBitmapSupport';
 import readBlobAsText from '@helpers/blob/readBlobAsText';
 import applyColorOnContext, {paintFrameTinted} from '@helpers/canvas/applyColorOnContext';
+import {KEPT_IN_MEMORY} from '@helpers/canvas/onCanvasRestored';
 import listenMessagePort from '@helpers/listenMessagePort';
 import makeError from '@helpers/makeError';
 import safeAssign from '@helpers/object/safeAssign';
@@ -292,7 +293,8 @@ export class TLottieItem {
     }
 
     const canvas = new OffscreenCanvas(this.width, this.height);
-    const context = canvas.getContext('2d')!;
+    // the tab reads the frame's pixels at once: a frame on the GPU would hold its main thread till the GPU's queue is done
+    const context = canvas.getContext('2d', KEPT_IN_MEMORY)!;
     this.paintStaged(context);
 
     const frame = canvas.transferToImageBitmap();

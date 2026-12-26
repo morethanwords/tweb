@@ -9,7 +9,7 @@ import type {BubbleElementAddons} from '@components/chat/types';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {logger} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
-import BubbleGroups from '@components/chat/bubbleGroups';
+import BubbleGroups, {BubbleGroup} from '@components/chat/bubbleGroups';
 import createDateBubble from '@components/chat/dateBubble';
 import showDatePickerPopup from '@components/popups/datePicker';
 import confirmationPopup from '@components/confirmationPopup';
@@ -461,6 +461,8 @@ type RenderSight = {
 };
 
 const OUT_OF_SIGHT: RenderSight = {isOutOfSight: () => true};
+// a page asked for by a scroll: how long its messages are rendered before the main thread is let go
+const PAGE_RENDER_SLICE = 8;
 
 // not the heights of the bubbles it showed: they go stale with an edit, a reaction, a poll, a quote opened, a translation
 const messageTextMetrics: Map<string, MessageTextMetrics & {layout: string}> = new Map();
@@ -911,13 +913,23 @@ export default class ChatBubbles {
   private messageLinkPolicyStates = new Set<MessageLinkPolicyState>();
   private hiddenLinksPendingBubbles = new Set<HTMLElement>();
   private pendingSolidMessageBodyLayouts = new Set<SolidMessageBodyEntry>();
+  private toggleScrolling(scrolling: boolean) {
+    this.chatInner.classList.toggle('is-scrolling', scrolling);
+    this.floatingSeparatorsContainer?.classList.toggle('is-scrolling', scrolling);
+  }
+
   private laidOutSolidMessageBodies = new WeakSet<SolidMessageBodyEntry>();
   private solidMessageBodyLayoutFrame?: {win: Window, id: number};
   private solidMessageBodyFollow?: object;
   private spoilerOverlayPromises = new WeakMap<HTMLElement, Promise<void>>();
 
   private scrolledDown = true;
-  private finishScrolling = afterQuietPeriod(() => this.chatInner.classList.remove('is-scrolling'), 1350);
+  private finishScrolling = afterQuietPeriod(() => this.toggleScrolling(false), 1350);
+  private releaseAnimations?: () => void;
+  private resumeAnimations = afterQuietPeriod(() => {
+    this.releaseAnimations?.();
+    this.releaseAnimations = undefined;
+  }, 300);
 
   private stickyIntersector?: StickyIntersector;
 
@@ -2918,7 +2930,7 @@ export default class ChatBubbles {
   }
 
   private cutToFirstScreen(historyResult: LocalHistoryResult | {history: number[]}, firstScreen: FirstScreen): {
-    cut?: {beyond?: LocalHistoryResult | {history: number[]}, oldestMid: number},
+    cut?: {beyond?: LocalHistoryResult | {history: number[]}, hasNewer: boolean, oldestMid: number},
     sight?: RenderSight & {dispose: () => void}
   } {
     const {items, messages, height, getHeight} = this.measureFirstScreen(historyResult);
@@ -2946,6 +2958,7 @@ export default class ChatBubbles {
           keepRange(whole, beyond.newest, first.newest - 1),
           keepRange(whole, first.oldest + 1, beyond.oldest)
         ),
+        hasNewer: beyond.newest !== first.newest,
         oldestMid: getItemMid(items[beyond.oldest])
       },
       sight
@@ -3001,9 +3014,15 @@ export default class ChatBubbles {
     const beyond = cut?.beyond;
     if(beyond) {
       const middleware = this.getMiddleware();
-      restPromise = this.firstScreenRestPromise = promise.then(() => new Promise<void>((resolve) => fastRaf(() => setTimeout(resolve, 0)))).then(async() => {
+      // after the chat is set and has slid in: what nobody sees yet would hold that up
+      restPromise = this.firstScreenRestPromise = promise
+      .then(() => this.chat.setPeerPromise)
+      .then(() => new Promise<void>((resolve) => fastRaf(() => setTimeout(resolve, 0))))
+      .then(() => getHeavyAnimationPromise())
+      .then(async() => {
         if(!middleware()) return;
-        await this.performHistoryResult(beyond, true, true, OUT_OF_SIGHT);
+        // it goes from the first screen up: with newer messages in it too, a gap would stand below till the last one
+        await this.performHistoryResult(beyond, true, true, OUT_OF_SIGHT, !cut.hasNewer);
         if(!middleware()) return;
         // the browser keeps what is on screen in place as bubbles go in above it: that is no scroll of the user's, which would show the date over the list
         this.scrollable.lastScrollPosition = this.scrollable.scrollPosition;
@@ -5176,11 +5195,14 @@ export default class ChatBubbles {
 
     const distanceToEnd = forceDown ? 0 : scrollDimensions?.distanceToEnd ?? this.scrollable.getDistanceToEnd();
     if((this.scrollable.lastScrollDirection !== 0 && distanceToEnd > 0) || scrollDimensions || forceDown) {
-      if(!this.chatInner.classList.contains('is-scrolling')) {
-        this.chatInner.classList.add('is-scrolling');
-      }
-
+      this.toggleScrolling(true);
       this.finishScrolling(scrollDimensions?.duration);
+      // As the Android client on a slow phone (`stopAllHeavyOperations`): they take the processor from the messages being drawn, which leaves
+      // bare wallpaper in the place of those. Not with a video playing aloud among them: paused, it would lose its sound.
+      if(IS_ANDROID && (this.releaseAnimations || !this.hasAudibleVideo())) {
+        this.releaseAnimations ??= animationIntersector.holdUnder(this.scrollable.container);
+        this.resumeAnimations(scrollDimensions?.duration);
+      }
     }
 
     this.updateScrolledDown(distanceToEnd, forceDown);
@@ -5188,6 +5210,10 @@ export default class ChatBubbles {
     // user activity is fed only by real input events: the scroll handler does not register it
     this.scheduleReadMetricsBatch();
   };
+
+  private hasAudibleVideo() {
+    return Array.from(this.chatInner.querySelectorAll('video')).some((video) => !video.paused && !video.muted);
+  }
 
   private updateScrolledDown(distanceToEnd = this.scrollable.getDistanceToEnd(), forceDown?: boolean) {
     const held = this.downwardHold?.element;
@@ -5208,6 +5234,9 @@ export default class ChatBubbles {
     }
 
     this.scrollable = new Scrollable(undefined, 'IM', 300);
+    // A fling passes 300 px in a frame or two and stopped at the edge until the page was in. Less than what `getViewportSlice` keeps
+    // (two heights), or a list cut to it would ask for the page again at once.
+    this.scrollable.loadAheadHeights = 1.5;
     this.scrollable.container.classList.add('bubbles-scrollable');
     // the history is a scroll that has to be in the tab order (the arrows scroll it, `shouldPreserveKeyboardFocus`): a stop with no role and name announces nothing
     if(Modes.a11y) this.scrollable.container.tabIndex = 0;
@@ -5288,7 +5317,8 @@ export default class ChatBubbles {
   public destroyBubble(
     bubble: HTMLElement,
     animate?: boolean,
-    fullMid = getBubbleFullMid(bubble)
+    fullMid = getBubbleFullMid(bubble),
+    deferredGroups?: Set<BubbleGroup>
   ) {
     const replacement = this.findPendingBubbleReplacement(bubble);
     if(replacement) {
@@ -5357,7 +5387,7 @@ export default class ChatBubbles {
     const scrollSaver = canBeDeleted ? this.createScrollSaver(false) : undefined;
     scrollSaver?.save();
 
-    this.bubbleGroups.removeAndUnmountBubble(bubble);
+    this.bubbleGroups.removeAndUnmountBubble(bubble, deferredGroups);
     if(this.observer) {
       this.unobserveBubble(bubble);
       if(fullMid) this.viewsMids.delete(fullMid);
@@ -5463,13 +5493,16 @@ export default class ChatBubbles {
 
     const animate = permanent && liteMode.isAvailable('animations');
     const showRegroup = animate ? this.captureRegroup(fullMids.map((fullMid) => this.getBubble(fullMid))) : undefined;
+    // each mount goes through the whole list, which is cut by tens of messages at a time
+    const groups = animate ? undefined : new Set<BubbleGroup>();
     fullMids
     .slice()
     .sort((a, b) => (indexes[a] ?? 0) - (indexes[b] ?? 0))
     .forEach((fullMid) => {
       const bubble = this.getBubble(fullMid);
-      this.destroyBubble(bubble, animate);
+      this.destroyBubble(bubble, animate, undefined, groups);
     });
+    if(groups) this.bubbleGroups.mountUnmountGroups([...groups]);
 
     this.scrollable.ignoreNextScrollEvent();
     if(permanent && this.chat.selection.isSelecting) {
@@ -5657,10 +5690,11 @@ export default class ChatBubbles {
 
   private async _renderNewMessage(message: MyMessage, scrolledDown?: boolean, sendFlight?: SendFlight, sent?: boolean) {
     if(!this.scrollable.loadedAll.bottom) {
-      const setPeerPromise = this.chat.setPeerPromise;
-      if(setPeerPromise) {
+      // the end of the history can be in what is put in after the chat has opened
+      const openingPromise = this.chat.setPeerPromise || this.firstScreenRestPromise;
+      if(openingPromise) {
         const middleware = this.getMiddleware();
-        setPeerPromise.then(() => {
+        openingPromise.then(() => {
           if(!middleware()) return;
           const newMessage = this.chat.getMessageByPeer(message.peerId!, message.mid!);
           if(newMessage) {
@@ -6414,6 +6448,10 @@ export default class ChatBubbles {
     this.bubblesToReplace.clear();
 
     this.finishScrolling.clearTimeout();
+    this.floatingSeparatorsContainer.classList.remove('is-scrolling');
+    this.resumeAnimations.clearTimeout();
+    this.releaseAnimations?.();
+    this.releaseAnimations = undefined;
 
     this.container.classList.remove('has-sticky-dates');
     this.scrollable.cancelMeasure();
@@ -13056,7 +13094,9 @@ export default class ChatBubbles {
     historyResult: LocalHistoryResult | {history: (Message.message | Message.messageService | number)[]},
     reverse: boolean,
     isHistoryPage = false,
-    sight?: RenderSight
+    sight?: RenderSight,
+    /** With `reverse`: nearest first, letting the main thread go every few milliseconds. */
+    inSlices?: boolean
   ) {
     // the chat can change at every wait below: what is left of this render would go into the list of the next one
     const middleware = this.getMiddleware();
@@ -13198,6 +13238,24 @@ export default class ChatBubbles {
       const length = history.length;
       if(reverse) for(let i = 0; i < length; ++i) promises.push(cb(messages[i]));
       else for(let i = length - 1; i >= 0; --i) promises.push(cb(messages[i]));
+    } else if(inSlices) {
+      const isThere = (message: typeof messages[number]) => {
+        if(!message || !isMessage(message)) return false;
+        const {peerId, mid} = message as MyMessage;
+        return mid !== undefined && !!this.chat.getMessageByPeer(peerId!, this.changedMids.get(mid) ?? mid);
+      };
+      const were = messages.map(isThere);
+      let sliceEnd = performance.now() + PAGE_RENDER_SLICE;
+      for(const [index, message] of messages.entries()) {
+        if(were[index] && !isThere(message)) continue; // deleted in one of the pauses below, with no bubble to remove
+        const promise = cb(message);
+        promise?.catch(noop); // it can fail before `Promise.all` below takes it
+        promises.push(promise);
+        if(performance.now() < sliceEnd) continue;
+        await pause(0);
+        if(!middleware()) return;
+        sliceEnd = performance.now() + PAGE_RENDER_SLICE;
+      }
     } else {
       promises = messages.map(cb).filter((p): p is Promise<any> => !!p);
     }
@@ -14230,6 +14288,8 @@ export default class ChatBubbles {
     }
 
     const {invisibleTop, invisibleBottom} = slice;
+    // a page on its way in goes above what is there now: with that cut, a gap would be left between them
+    if(this.getHistoryTopPromise || this.firstScreenRestPromise) invisibleTop.length = 0;
     const invisible = invisibleTop.concat(invisibleBottom);
     if(!invisible.length) {
       return;
@@ -14680,7 +14740,7 @@ export default class ChatBubbles {
 
     const isBroadcast = this.chat.isBroadcast;
     const pageCount = Math.min(40, windowSize.height / 40 | 0);
-    const realLoadCount = isBroadcast ? BROADCAST_HISTORY_PAGE : (this.getRenderedHistory(undefined, true).length > 0 ? Math.max(35, pageCount) : pageCount);
+    const realLoadCount = isBroadcast ? BROADCAST_HISTORY_PAGE : (this.getRenderedHistory(undefined, true).length > 0 ? 50 : pageCount);
     let loadCount = realLoadCount;
 
     let backLimit = 0;
@@ -14753,7 +14813,8 @@ export default class ChatBubbles {
           historyResult.history.unshift(splitFullMid(additionalFullMid).mid);
         }
 
-        return this.performHistoryResult(historyResult, reverse, true, sight ?? (outOfSight ? OUT_OF_SIGHT : undefined));
+        // older messages only: below, the last of those mounted first would pass for the end of the history and have it all read
+        return this.performHistoryResult(historyResult, reverse, true, sight ?? (outOfSight ? OUT_OF_SIGHT : undefined), outOfSight && reverse);
       });
     };
 

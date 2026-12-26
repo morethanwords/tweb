@@ -1,3 +1,5 @@
+@use "../../../scss/shared" as *;
+
 .Container {
   position: relative;
   align-self: center;
@@ -40,17 +42,28 @@ $round-border-radius: 100px;
     pointer-events: none;
     opacity: 0;
 
-    :global(.bubbles):has(:global(.is-scrolling)) & {
+    :global(.is-scrolling) & {
       pointer-events: initial;
       opacity: 1;
     }
+
+    // Every separator of the chat has its floating one, all in one place on the screen: only invisible, they are in sight for the
+    // intersector and all their icons play.
+    &.hidden {
+      display: none !important;
+    }
   }
 
-  transition: opacity 0.4s;
+  &:not(.hidden) {
+    @include animation-level-global(1) {
+      transition: opacity 0.4s;
+    }
+  }
 
+  // Not faded: the floating one takes the place of the one in the list, and a fade is a layer made and dropped for each
+  // separator scrolled past.
   &.hidden {
-    opacity: 0 !important;
-    pointer-events: none !important;
+    visibility: hidden;
   }
 
   :global(.peer-title .topic-icon) {

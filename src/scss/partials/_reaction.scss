@@ -169,6 +169,7 @@
       }
 
       &.effect-active {
+        z-index: 4;
         box-shadow: 0 0 .25rem 0 rgba(0, 0, 0, .2), 0 0 1.25rem 0 rgba(0, 0, 0, .2);
         transform: scale3d(1.5, 1.5, 1.5);
 

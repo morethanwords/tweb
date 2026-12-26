@@ -316,7 +316,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
       !withoutPreloader &&
       canAttachPreloader
     ) {
-      preloader.attach(container, false, promise);
+      preloader.attachIfSlow(container, promise, noAutoDownload);
     }
 
     noAutoDownload = undefined;

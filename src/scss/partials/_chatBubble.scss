@@ -201,6 +201,14 @@
   display: flex;
   flex-wrap: wrap;
   box-sizing: border-box;
+  // A page put in above moves every message: contained, one is moved as it is painted, otherwise all of them are painted and rastered
+  // anew, and a phone shows bare wallpaper till that is done. Both are needed, the browser isolates nothing for one. Not the group:
+  // what follows a sticky avatar in it would be a compositor layer apart.
+  contain: layout style;
+
+  &.is-out {
+    contain: var(--message-out-gradient-contain, layout style);
+  }
 
   // guest-chat messages force the guest bot's avatar even in a 1-on-1 chat (no avatar column otherwise): reserve room
   &.is-guest-chat .bubble-content-wrapper {

@@ -12,8 +12,9 @@ import ChatBackgroundPatternRenderer, {GiftPatternArea} from '@components/chat/p
 import ChatBackgroundStore from '@lib/chatBackgroundStore';
 import appDownloadManager from '@lib/appDownloadManager';
 import renderImageFromUrl from '@helpers/dom/renderImageFromUrl';
-import {averageColorFromCanvas, averageColorFromImage} from '@helpers/averageColor';
+import {averageColorFromImage} from '@helpers/averageColor';
 import highlightingColor from '@helpers/highlightingColor';
+import {isObjectURL} from '@helpers/objectUrlUtils';
 import rootScope from '@lib/rootScope';
 import windowSize from '@helpers/windowSize';
 import {logger, LogTypes} from '@lib/logger';
@@ -393,11 +394,25 @@ function resolveTransition(
   return requested;
 }
 
-function computeHighlightingHsla(built: BuiltContent): string | undefined {
-  if(!built.gradientCanvas && !built.image) return;
+// By the picture's URL: its average colour takes decoding the whole of it on the main thread, and it is asked for on every opening.
+// Not by a data URL, which is the picture itself.
+const imageHighlightingColors: Map<string, string> = new Map();
+const MAX_IMAGE_COLORS = 50;
+
+function computeHighlightingHsla({image, gradientRenderer}: BuiltContent, url?: string): string | undefined {
   try {
-    const pixel = built.image ? averageColorFromImage(built.image) : averageColorFromCanvas(built.gradientCanvas!);
-    return highlightingColor(Array.from(pixel) as any);
+    if(!image || !url) {
+      return gradientRenderer && highlightingColor(Array.from(gradientRenderer.getAverageColor()) as any);
+    }
+
+    let color = imageHighlightingColors.get(url);
+    if(!color) {
+      color = highlightingColor(Array.from(averageColorFromImage(image)) as any);
+      if(imageHighlightingColors.size >= MAX_IMAGE_COLORS) imageHighlightingColors.clear();
+      if(isObjectURL(url)) imageHighlightingColors.set(url, color);
+    }
+
+    return color;
   } catch(err) {
     log.warn('highlighting color failed', err);
   }
@@ -588,7 +603,7 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
       attachBuiltToSlot(stagingSlot, built);
       staged = built;
 
-      const hsla = computeHighlightingHsla(built);
+      const hsla = computeHighlightingHsla(built, url);
 
       // `gradientRendererRef` and `onHighlightColor` ride inside `reveal`: they change in the same paint frame as the slot flip, and not at all for a chat left before it
       const reveal = () => {

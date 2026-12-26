@@ -337,6 +337,7 @@ export class AppImManager extends EventListenerBase<{
   private peersAskedFor = 0;
 
   private tabId: APP_TABS | undefined;
+  private tabChange: Promise<any>;
 
   public chats: Chat[] = [];
   private prevTab: HTMLElement | undefined;
@@ -519,6 +520,7 @@ export class AppImManager extends EventListenerBase<{
       }
 
       this.appendEmojiAnimationContainer(to);
+      this.coverHiddenColumns();
       this.updateColumnAccessibility();
     });
 
@@ -3525,6 +3527,7 @@ export class AppImManager extends EventListenerBase<{
       disableTransition([appSidebarLeft.sidebarEl, this.columnEl, appSidebarRight.sidebarEl]);
     }
 
+    this.getSideColumn(id)?.classList.remove('is-covered');
     document.body.classList.toggle(LEFT_COLUMN_ACTIVE_CLASSNAME, id === APP_TABS.CHATLIST);
 
     const prevTabId = this.tabId;
@@ -3550,6 +3553,10 @@ export class AppImManager extends EventListenerBase<{
     }
 
     this.tabId = id;
+    // with reduced animations the columns fade, which nothing else waits for
+    const isFading = liteMode.isAvailable('animations') && !liteMode.isAvailable('motion');
+    const tabChange = this.tabChange = isFading ? pause(300) : animationPromise;
+    tabChange.then(() => tabChange === this.tabChange && this.coverHiddenColumns());
     this.updateColumnAccessibility();
     blurActiveElement();
     if(mediaSizes.isMobile && prevTabId === APP_TABS.PROFILE && id < APP_TABS.PROFILE) {
@@ -3578,6 +3585,18 @@ export class AppImManager extends EventListenerBase<{
     onImTabChange?.(id);
 
     return animationPromise;
+  }
+
+  private getSideColumn(id: APP_TABS) {
+    return id === APP_TABS.CHATLIST ? appSidebarLeft.sidebarEl : (id === APP_TABS.PROFILE ? appSidebarRight.sidebarEl : undefined);
+  }
+
+  /** A phone shows one column at a time: the side ones out of sight keep their layout, but are neither styled, drawn nor animated (`.is-covered`). */
+  private coverHiddenColumns() {
+    for(const id of [APP_TABS.CHATLIST, APP_TABS.PROFILE]) {
+      const isShown = id === this.tabId || (id === APP_TABS.PROFILE && document.body.classList.contains(RIGHT_COLUMN_ACTIVE_CLASSNAME));
+      this.getSideColumn(id)!.classList.toggle('is-covered', mediaSizes.isMobile && !isShown);
+    }
   }
 
   private updateColumnAccessibility() {

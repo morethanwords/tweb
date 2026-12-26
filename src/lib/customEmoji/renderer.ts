@@ -25,6 +25,7 @@ import CustomEmojiElement, {CustomEmojiElements} from '@lib/customEmoji/element'
 import assumeType from '@helpers/assumeType';
 import {IS_WEBM_SUPPORTED} from '@environment/videoSupport';
 import {IS_ANDROID, IS_CHROMIUM, USER_AGENT} from '@environment/userAgent';
+import playStillVideoOnce from '@helpers/dom/playStillVideoOnce';
 import safePlay from '@helpers/dom/safePlay';
 import createVideo from '@helpers/dom/createVideo';
 import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
@@ -1800,6 +1801,7 @@ export class SharedEmojiVideo {
           return;
         }
 
+        playStillVideoOnce(video);
         this.syncedPlayer.player = video;
         resolve(video);
       }, reject);
