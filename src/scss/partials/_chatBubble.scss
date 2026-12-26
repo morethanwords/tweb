@@ -365,32 +365,38 @@
   }
 
   &.is-first-unread {
+    --unread-gap: #{$bubble-margin-big};
+
     @include respond-to(handhelds) {
       max-width: unset;
+    }
+
+    &:not(.is-group-first) {
+      margin-top: var(--unread-gap);
     }
 
     &:before {
       content: var(--unread-messages-text);
       height: $bubble-unread-line-height;
-      margin-bottom: $bubble-overflow-big;
-      margin-left: -50%;
-      margin-right: -50%;
-      width: 200vw;
+      margin-bottom: var(--unread-gap);
+      width: 100%;
+      // painted from edge to edge of the chat: a box that wide would make the list scrollable sideways
+      border-image: linear-gradient(var(--surface-color), var(--surface-color)) fill 0 / 0 / 0 100vw;
       text-align: center;
       color: var(--primary-color);
-      line-height: 2.1;
+      line-height: $bubble-unread-line-height;
       font-weight: var(--font-weight-bold);
       font-size: 15px;
-      background-color: var(--surface-color);
       z-index: 2;
       position: relative;
+      @include text-overflow();
     }
 
     &.is-highlighted,
     &.is-selected,
     &.is-active {
       &:after {
-        top: calc(#{$bubble-overflow} + #{$bubble-unread-line-height});
+        top: calc(#{$bubble-unread-line-height} + var(--unread-gap) - #{$bubble-overflow-big});
       }
     }
   }
@@ -420,7 +426,6 @@
   }
 
   &.is-multiple-documents {
-    &:before,
     &:after {
       display: none;
     }
@@ -3384,18 +3389,20 @@
 }
 
 .bubble.has-fake-service, .bubble.has-chat-thread-separator {
+  $gap: .5rem;
+
   display: flex;
   flex-direction: column;
   align-items: flex-start;
 
-  gap: 0.5rem;
+  gap: $gap;
 
   &.is-first-unread::before {
-    width: 200%;
+    margin-bottom: calc(var(--unread-gap) - #{$gap});
   }
 
   &.is-out {
-    gap: 0.5rem;
+    gap: $gap;
     flex-direction: column;
     align-items: flex-end;
   }

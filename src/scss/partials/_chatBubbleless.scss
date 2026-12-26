@@ -25,6 +25,8 @@ $bubbleless-band-inline-handhelds: .375rem;
 $bubbleless-band-block: .375rem;
 $bubbleless-band-radius: $bubbleless-out-radius + $bubbleless-band-block;
 $bubbleless-inline-block-radius: .625rem;
+// what the unread strip takes above the message in its bubble
+$bubbleless-unread-offset: calc(#{$bubble-unread-line-height} + #{$bubbleless-run-gap});
 
 :root {
   --bubbleless-page-color: #f9f9fb;
@@ -100,7 +102,7 @@ html.night {
   }
 
   .bubbles-group:has(> .bubble.is-group-first.is-first-unread) > .bubbles-group-avatar-container {
-    padding-top: calc(#{$bubble-unread-line-height} + #{$bubble-overflow-big});
+    padding-top: $bubbleless-unread-offset;
   }
 
   .bubbles-group-avatar {
@@ -431,12 +433,17 @@ html.night {
     border-end-end-radius: 0;
   }
 
-  .bubble.is-selected.is-band-joined-below.is-group-last:after {
+  .bubble.is-selected.is-band-joined-below.is-group-last:after,
+  .bubble.is-selected.is-band-joined-below:has(+ .bubble.is-first-unread):after {
     bottom: calc(#{$bubbleless-run-gap} * -1);
   }
 
+  .bubble.is-first-unread {
+    --unread-gap: #{$bubbleless-run-gap};
+  }
+
   .bubble.is-first-unread:after {
-    top: calc(#{$bubble-unread-line-height} + #{$bubble-overflow-big} - #{$bubbleless-band-block});
+    top: calc(#{$bubbleless-unread-offset} - #{$bubbleless-band-block});
   }
 
   // A tall post's last line can be offscreen when selection starts.
@@ -454,7 +461,7 @@ html.night {
   }
 
   .bubble.is-first-unread > .bubble-select-checkbox {
-    margin-top: calc(#{$bubble-unread-line-height} + #{$bubble-overflow-big});
+    margin-top: $bubbleless-unread-offset;
   }
 
   .bubble.service:not(.is-sticky) .service-msg {
