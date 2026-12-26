@@ -666,13 +666,13 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         });
 
         if(preloader && container) {
-          preloader.attachIfSlow(container, promise, noAutoDownload || !!isAskedFor);
+          preloader.attachIfSlow(container, middleware, promise, noAutoDownload || !!isAskedFor);
         }
       } else if(supportsStreaming) {
         if(noAutoDownload) {
           loadPromise = Promise.reject(makeError('NO_AUTO_DOWNLOAD'));
         } else if(!cacheContext.downloaded && preloader && container) {
-          preloader.attachIfSlow(container, undefined, !!isAskedFor);
+          preloader.attachIfSlow(container, middleware, undefined, !!isAskedFor);
           video.addEventListener(IS_SAFARI ? 'timeupdate' : 'canplay', () => {
             preloader?.detach();
           }, {once: true, signal: postEvents?.signal});

@@ -39,12 +39,27 @@ function setup(layout: {viewport: number, contentHeight: number, top: number, si
     set: (value: number) => scrollTop = Math.min(Math.max(0, value), Math.max(0, layout.contentHeight - layout.viewport))
   });
   Object.defineProperty(container, 'scrollHeight', {configurable: true, get: () => layout.contentHeight});
+  Object.defineProperty(container, 'clientHeight', {configurable: true, get: () => layout.viewport});
   container.getBoundingClientRect = () => makeRect(0, layout.viewport);
   Object.defineProperty(element, 'scrollHeight', {configurable: true, get: () => layout.size});
   element.getBoundingClientRect = () => makeRect(layout.top - scrollTop, layout.size);
 
   return {container, element};
 }
+
+// the scroll's clock is the test's: its frames come when the test runs them, each so much later
+const withClock = async(callback: (runFrameAfter: (ms: number) => void) => Promise<void>) => {
+  let now = 10_000;
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  try {
+    await callback((ms) => {
+      now += ms;
+      runFrame();
+    });
+  } finally {
+    clock.mockRestore();
+  }
+};
 
 describe('a scroll that follows its element', () => {
   let container: HTMLElement;
@@ -131,10 +146,7 @@ describe('a scroll that follows its element', () => {
     const getFocus = () => layout.size < layout.viewport || caption.offset + caption.height <= layout.viewport ?
       undefined :
       caption;
-    // * the scroll's clock is the test's: its frames come when the test runs them, each past its millisecond
-    let now = 10_000;
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
-    try {
+    await withClock(async(runFrameAfter) => {
       const scrolled = fastSmoothScroll({container, element: scene.element, position: 'center', axis: 'y', forceDuration: 1, follow: true, getFocus});
       layout.size = 620;
       caption.offset = 590;
@@ -142,16 +154,13 @@ describe('a scroll that follows its element', () => {
       scrolled.then(() => settled = true);
       for(let i = 0; i < 10 && !settled; i++) {
         await Promise.resolve();
-        now += 10;
-        runFrame();
+        runFrameAfter(10);
         await Promise.resolve();
       }
 
       await scrolled;
       expect(container.scrollTop).toBe(1000 + 590 + 15 - 200);
-    } finally {
-      clock.mockRestore();
-    }
+    });
 
     caption.offset = 640;
     layout.size = 670;
@@ -163,22 +172,17 @@ describe('a scroll that follows its element', () => {
     const layout = {viewport: 400, contentHeight: 4000, top: 1000, size: 100};
     const scene = setup(layout);
     container = scene.container;
-    let now = 10_000;
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
-    try {
+    await withClock(async(runFrameAfter) => {
       const scrolled = fastSmoothScroll({container, element: scene.element, position: 'start', axis: 'y', forceDuration: 1, follow: true});
       await Promise.resolve();
-      now += 10;
-      runFrame();
+      runFrameAfter(10);
       expect(container.scrollTop).toBe(1000);
 
       layout.top = 1200;
       await scrolled;
       runFrame();
       expect(container.scrollTop).toBe(1200);
-    } finally {
-      clock.mockRestore();
-    }
+    });
   });
 
   it('starts by the date group a tall bubble opens while its part shows from there, then follows the part', async() => {
@@ -220,5 +224,25 @@ describe('a scroll that follows its element', () => {
     layout.top = 750;
     runFrame();
     expect(container.scrollTop).toBe(750);
+  });
+
+  it.each([
+    ['where that is by then', {contentHeight: 2142, size: 2142}, 2142 - 400],
+    ['of a smaller screen, turned on the way', {viewport: 200, contentHeight: 1500, size: 1500}, 1500 - 200],
+    ['of an element with more below it, whatever that does', {contentHeight: 3142}, 2000 + 4 - 400, 3000]
+  ])('goes to the end %s', async(_, change, expected, contentHeight = 2000) => {
+    const layout = {viewport: 400, contentHeight, top: 0, size: 2000, scrollTop: 1500};
+    const scene = setup(layout);
+    container = scene.container;
+    await withClock(async(runFrameAfter) => {
+      // a chat's margin takes it a little past the end
+      const scrolled = fastSmoothScroll({container, element: scene.element, position: 'end', axis: 'y', margin: 4, forceDuration: 100});
+      await Promise.resolve();
+      runFrameAfter(50);
+      Object.assign(layout, change);
+      runFrameAfter(60);
+      await scrolled;
+    });
+    expect(container.scrollTop).toBe(expected);
   });
 });

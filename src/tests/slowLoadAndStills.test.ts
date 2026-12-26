@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import ProgressivePreloader from '@components/preloader';
 import playStillVideoOnce from '@helpers/dom/playStillVideoOnce';
+import {getMiddleware} from '@helpers/middleware';
 import deferredPromise from '@helpers/cancellablePromise';
 
 describe('a spinner over what loads by itself', () => {
@@ -10,17 +11,20 @@ describe('a spinner over what loads by itself', () => {
   const start = () => {
     const container = document.createElement('div');
     document.body.append(container);
-    const preloader = new ProgressivePreloader(), loading = deferredPromise<void>();
-    preloader.attachIfSlow(container, loading);
-    return {preloader, loading, isShown: () => !!container.querySelector('.preloader-container')};
+    const preloader = new ProgressivePreloader(), loading = deferredPromise<void>(), middleware = getMiddleware();
+    preloader.attachIfSlow(container, middleware.get(), loading);
+    return {preloader, loading, middleware, isShown: () => !!container.querySelector('.preloader-container')};
   };
 
-  test('is not put up for a quick load', async() => {
-    const {loading, isShown} = start();
+  test.each<[string, (scene: ReturnType<typeof start>) => void]>([
+    ['for a quick load', ({loading}) => loading.resolve()],
+    ['once what it was for is gone', ({middleware}) => middleware.clean()]
+  ])('is not put up %s', async(_, settle) => {
+    const scene = start();
     await vi.advanceTimersByTimeAsync(200);
-    loading.resolve();
+    settle(scene);
     await vi.advanceTimersByTimeAsync(2000);
-    expect(isShown()).toBe(false);
+    expect(scene.isShown()).toBe(false);
   });
 
   test('is put up for a slow one', async() => {

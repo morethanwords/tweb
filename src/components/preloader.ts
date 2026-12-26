@@ -1,3 +1,4 @@
+import type {Middleware} from '@helpers/middleware';
 import {CancellablePromise} from '@helpers/cancellablePromise';
 import SetTransition from '@components/singleTransition';
 import {fastRaf} from '@helpers/schedulers';
@@ -286,7 +287,7 @@ export default class ProgressivePreloader {
   }
 
   /** For what loads by itself: most of it is there sooner than a spinner is made out, which only flashed over each picture scrolled to. */
-  public attachIfSlow(elem: Element, promise?: CancellablePromise<any>, isAskedFor?: boolean) {
+  public attachIfSlow(elem: Element, middleware: Middleware | undefined, promise?: CancellablePromise<any>, isAskedFor?: boolean) {
     this.cancelSlow();
     if(isAskedFor || !this.detached) {
       this.attach(elem, false, promise);
@@ -294,7 +295,7 @@ export default class ProgressivePreloader {
     }
 
     const attach = () => {
-      if(!this.cancelSlow(timeout)) return;
+      if(!this.cancelSlow(timeout) || (middleware && !middleware())) return;
       this.attach(elem, false, promise);
     };
     const timeout = this.slowTimeout = window.setTimeout(attach, SLOW_LOAD_TIME);

@@ -13260,6 +13260,7 @@ export default class ChatBubbles {
         promise?.catch(noop); // it can fail before `Promise.all` below takes it
         promises.push(promise);
         if(performance.now() < sliceEnd) continue;
+        this.messagesQueuePromise?.catch(noop); // the same, when the chat is left in the pause
         await pause(0);
         if(!middleware()) return;
         sliceEnd = performance.now() + PAGE_RENDER_SLICE;

@@ -17,6 +17,7 @@ if(import.meta.hot) import.meta.hot.accept();
 const PADDING = 2;
 const SEPARATOR_HEIGHT = 30; // it's actually 29, but let's have it rounded up)
 const SEPARATOR_ROOT_MARGIN_TOP = 2 * PADDING + 2 * SEPARATOR_HEIGHT;
+const ROOT_MARGIN_BOTTOM = 1e6;
 
 const LIMIT_SYMBOLS = 15;
 
@@ -67,7 +68,8 @@ const createIntersectorRoot = (rootElement: HTMLElement, initialTopOffset: numbe
 
   const createObserver = () => new IntersectionObserver(onEntries, {
     root: rootElement,
-    rootMargin: `-${topOffset + SEPARATOR_ROOT_MARGIN_TOP}px 0px 0px 0px`,
+    // without an end below: one that a jump takes over the whole screen would not be reported
+    rootMargin: `-${topOffset + SEPARATOR_ROOT_MARGIN_TOP}px 0px ${ROOT_MARGIN_BOTTOM}px 0px`,
     threshold: getThreshold()
   });
 
