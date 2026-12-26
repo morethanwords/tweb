@@ -1864,10 +1864,12 @@ PeerProfile.BotVerification = () => {
         text: wrapRichText(_verification.description.text, {entities: _verification.description.entities})
       };
     } else if(officialVerified()) {
-      const isBroadcast = (context.peer as Chat.channel).pFlags.broadcast;
+      const langKey = context.peerId.isUser() ?
+        ((context.peer as User.user).pFlags.bot ? 'Verified.Bot' : 'Verified.User') :
+        ((context.peer as Chat.channel).pFlags.broadcast ? 'Verified.Channel' : 'Verified.Group');
       return {
         icon: generateVerifiedIcon(),
-        text: i18n(context.peerId.isAnyChat() ? (isBroadcast ? 'Verified.Channel' : 'Verified.Group') : 'Verified.Bot')
+        text: i18n(langKey)
       };
     }
   });

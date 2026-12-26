@@ -202,7 +202,7 @@ describe('language direction', () => {
     // Adjacent placeholders and un\d placeholders are never corrupted by RTL percent/@ branches
     expect(render('%1$@%2$@', ['Alice', 'Bob']).textContent).toBe('AliceBob');
     expect(render('%s%s', ['Alice', 'Bob']).textContent).toBe('AliceBob');
-    const adjShort = render('%1$s%2', ['Alice', 'Bob']);
+    const adjShort = render('%1$s%s', ['Alice', 'Bob']);
     expect(adjShort.textContent).toBe('AliceBob');
     expect(adjShort.querySelector('span[dir="ltr"]')).toBeNull();
     expect(render('+%1$d%2$s', [1, 'x']).textContent).toBe('+1x');

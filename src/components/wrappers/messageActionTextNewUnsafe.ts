@@ -963,7 +963,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
       case 'messageActionStarGiftPurchaseOfferDeclined':
         if(action.pFlags.expired) {
-          langPackKey = 'StarGiftOffer.ExpiredFull';
+          langPackKey = message.pFlags.out ? 'StarGiftOffer.ExpiredFullOutgoing' : 'StarGiftOffer.ExpiredFull';
         } else {
           langPackKey = message.pFlags.out ? 'StarGiftOffer.RejectedFullOutgoing' : 'StarGiftOffer.RejectedFullIncoming';
         }

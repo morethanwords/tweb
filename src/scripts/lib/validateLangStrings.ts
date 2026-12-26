@@ -1,10 +1,10 @@
 // The texts I18n.superFormatter would render wrong. It hands the arguments out in a fixed way: an explicit
 // %N$ / unN slot takes argument N, a bare slot the next one after the highest explicit index, and a link
 // with no address of its own takes the next one for its anchor before the slots in its label.
-const SLOTS_AND_LINKS = /\[(.+?)\]\((.*?)\)|un\d|%\d\$.|%\S/g;
+const SLOTS_AND_LINKS = /\[(.+?)\]\((.*?)\)|un\d|%\d\$.|%[ds@]/g;
 
 function getCountedArgumentIndexes(input: string) {
-  const explicit = input.match(/(%|un)\d+/g);
+  const explicit = input.match(/%\d+(?=\$)|un\d+/g);
   let nextIndex = explicit?.length ? Math.max(...explicit.map((slot) => +slot.replace(/\D/g, ''))) : 0;
   const indexes: number[] = [];
   const walk = (text: string) => text.replace(SLOTS_AND_LINKS, (slot, label: string, target: string) => {

@@ -1517,6 +1517,7 @@ const lang = {
   'Verified.Bot': 'This bot is verified as official by the representatives of Telegram.',
   'Verified.Channel': 'This channel was verified by Telegram.',
   'Verified.Group': 'This group was verified by Telegram.',
+  'Verified.User': 'This user was verified by Telegram.',
   'ProfileUnofficialSecurityRisk': '%1$s uses an unofficial Telegram client — messages to this user may be less secure.',
   // 'SavedMessages.Count': {
   //   'one_value': '%d saved message',
@@ -6805,6 +6806,7 @@ const lang = {
   'StarGiftOffer.Accepted': 'This offer was accepted.',
   'StarGiftOffer.Expired': 'This offer has expired.',
   'StarGiftOffer.ExpiredFull': 'Your offer to **%s** has expired. **%s** for **%s**',
+  'StarGiftOffer.ExpiredFullOutgoing': '**%1$s\'s** offer has expired. **%2$s** for **%3$s**',
   'StarGiftOffer.RejectedFullIncoming': '**%1$s** rejected your offer of **%3$s** for **%2$s**',
   'StarGiftOffer.RejectedFullOutgoing': 'You rejected **%1$s\'s** offer to buy your **%3$s** for **%2$s**',
   'StarGiftOffer.RejectOfferTitle': 'Reject Offer',
