@@ -1,7 +1,7 @@
 import showFeatureDetailsPopup, {FeatureDetailsButton} from '@components/popups/featureDetails';
 import {i18n} from '@lib/langPack';
 import {useAppConfig} from '@stores/appState';
-import {wrapStoriesStealthModeDuration} from '@components/wrappers/wrapDuration';
+import {wrapSingleUnitDuration} from '@components/wrappers/wrapDuration';
 import usePremium from '@stores/premium';
 import rootScope from '@lib/rootScope';
 import {getServerTime} from '@stores/serverTime';
@@ -55,14 +55,14 @@ export default async function showStoriesStealthModePopup(props: {
         icon: 'backward_5',
         title: i18n('Stories.StealthMode.Row1.Title'),
         subtitle: i18n('Stories.StealthMode.Row1.Subtitle', [
-          wrapStoriesStealthModeDuration(appConfig.stories_stealth_past_period ?? 0)
+          wrapSingleUnitDuration(appConfig.stories_stealth_past_period ?? 0)
         ])
       },
       {
         icon: 'forward_25',
         title: i18n('Stories.StealthMode.Row2.Title'),
         subtitle: i18n('Stories.StealthMode.Row2.Subtitle', [
-          wrapStoriesStealthModeDuration(appConfig.stories_stealth_future_period ?? 0)
+          wrapSingleUnitDuration(appConfig.stories_stealth_future_period ?? 0)
         ])
       }
     ],

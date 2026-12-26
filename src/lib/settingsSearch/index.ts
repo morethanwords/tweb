@@ -17,7 +17,8 @@ import type {SettingsSearchEntryKind} from './types';
 
 /** A row titled `K` picks up `K.SearchKeywords` from the language pack (comma or newline separated), so keywords are translatable without a rebuild. */
 const KEYWORDS_SUFFIX = '.SearchKeywords';
-const KEYWORDS_SEPARATOR = /[,\n]/;
+// * translators part them by the comma of their script; Chinese and Japanese put no space after it to tell the words apart by
+const KEYWORDS_SEPARATOR = /[,，、،\n]/;
 
 export type SettingsSearchItem = {
   id: string,

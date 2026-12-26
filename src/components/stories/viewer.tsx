@@ -107,7 +107,7 @@ import {useAppSettings} from '@stores/appSettings';
 import showStoriesStealthModePopup from '@components/popups/storiesStealthMode';
 import {showStorySettingsForStory} from '@components/popups/storySettings';
 import {useAppConfig} from '@stores/appState';
-import {wrapStoriesStealthModeDuration} from '@components/wrappers/wrapDuration';
+import {wrapSingleUnitDuration} from '@components/wrappers/wrapDuration';
 import {copyStoryLink, handleShareStory, hasStoryLink} from './share';
 import createListenerSetter from '@helpers/solid/createListenerSetter';
 import pillStyles from '@components/stories/storyPill.module.scss';
@@ -2931,7 +2931,7 @@ const Stories = (props: {
         if(activeFor > 0) {
           setQuizHint({
             title: i18n('Story.ToastStealthModeActiveTitle'),
-            textElement: i18n('Story.ToastStealthModeActiveText', [wrapStoriesStealthModeDuration(activeFor)]),
+            textElement: i18n('Story.ToastStealthModeActiveText', [wrapSingleUnitDuration(activeFor)]),
             appendTo: storyDiv,
             from: 'bottom',
             duration: 5000,
@@ -2947,8 +2947,8 @@ const Stories = (props: {
             setQuizHint({
               title: i18n('Stories.StealthMode.Activated.Title'),
               textElement: i18n('Stories.StealthMode.Activated.Subtitle', [
-                wrapStoriesStealthModeDuration(appConfig.stories_stealth_past_period ?? 0),
-                wrapStoriesStealthModeDuration(appConfig.stories_stealth_future_period ?? 0)
+                wrapSingleUnitDuration(appConfig.stories_stealth_past_period ?? 0),
+                wrapSingleUnitDuration(appConfig.stories_stealth_future_period ?? 0)
               ]),
               appendTo: storyDiv,
               from: 'bottom',

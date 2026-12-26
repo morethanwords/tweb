@@ -12,8 +12,7 @@ import styles from '@components/popups/starsRating.module.scss';
 import {createMemo, createSignal, Show, Switch} from 'solid-js';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import rootScope from '@lib/rootScope';
-import formatDuration from '@helpers/formatDuration';
-import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
+import {wrapSingleUnitDuration} from '@components/wrappers/wrapDuration';
 import {Transition} from 'solid-transition-group';
 import {IconTsx} from '@components/iconTsx';
 import formatNumber from '@helpers/number/formatNumber';
@@ -51,6 +50,8 @@ export default function showStarsRatingPopup(props: {
   const [isFuture, setIsFuture] = createSignal(false);
   const rating = () => (isFuture() && futureRating) || currentRating;
   const isNegativeLevel = () => rating().level < 0;
+  // * the date may have passed already: the profile it came with is a cached one
+  const timeToUpdate = () => wrapSingleUnitDuration(Math.max(0, (futureRatingDate ?? 0) - getServerTime()));
 
   createPopup(() => {
     const progress = createMemo(() => {
@@ -115,7 +116,7 @@ export default function showStarsRatingPopup(props: {
                       key="StarsRating.PendingPointsDescription"
                       args={[
                         pendingStars.toString(),
-                        wrapFormattedDuration(formatDuration(futureRatingDate ? futureRatingDate - getServerTime() : 0, 1))
+                        timeToUpdate()
                       ]}
                     />
                     <A11yButton as="a" class={styles.previewButton} onClick={() => setIsFuture(true)}>
@@ -130,7 +131,7 @@ export default function showStarsRatingPopup(props: {
                       key="StarsRating.FuturePointsDescription"
                       args={[
                         pendingStars.toString(),
-                        wrapFormattedDuration(formatDuration(futureRatingDate ? futureRatingDate - getServerTime() : 0, 1))
+                        timeToUpdate()
                       ]}
                     />
                     <A11yButton as="a" class={styles.previewButton} onClick={() => setIsFuture(false)}>
