@@ -6868,7 +6868,7 @@ export default class ChatBubbles {
       }
 
       const {promise, restPromise} = this.renderFirstScreen({history: savedPosition.mids}, firstScreen, (historyResult, sight) => {
-        return getHeavyAnimationPromise().then(() => this.performHistoryResult(historyResult, true, true, sight));
+        return m(getHeavyAnimationPromise()).then(() => this.performHistoryResult(historyResult, true, true, sight));
       });
 
       result = {
@@ -12573,8 +12573,7 @@ export default class ChatBubbles {
             (bubble as any).message = sponsoredMessage;
             ret.bubble.appendChild(bubble);
             return res;
-          },
-          canAnimateLadder: true
+          }
         });
         ret.promises.push(sponsoredBubblePromise);
       }
@@ -13070,9 +13069,11 @@ export default class ChatBubbles {
   public async performHistoryResult(
     historyResult: LocalHistoryResult | {history: (Message.message | Message.messageService | number)[]},
     reverse: boolean,
-    includeEphemeralHistory = false,
+    isHistoryPage = false,
     sight?: RenderSight
   ) {
+    // the chat can change at every wait below: what is left of this render would go into the list of the next one
+    const middleware = this.getMiddleware();
     const log = false || true ? this.log.bindPrefix('perform-' + (Math.random() * 1000 | 0)) : undefined;
     log?.('start', this.chatInner.parentElement, historyResult);
 
@@ -13103,7 +13104,8 @@ export default class ChatBubbles {
         return this.safeRenderMessage({
           message,
           reverse,
-          canAnimateLadder: true,
+          // a message that comes by itself while the opening page is on its way must not use up the zoom of that page
+          canAnimateLadder: isHistoryPage,
           sight
         });
       }
@@ -13137,12 +13139,13 @@ export default class ChatBubbles {
 
     const ephemeralMessages = await mergeEphemeralHistoryForRender(
       history,
-      includeEphemeralHistory &&
+      isHistoryPage &&
         !this.ephemeralHistoryLoaded &&
         (this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion) &&
         (this.scrollable.loadedAll.bottom || !!isEnd?.bottom),
       () => this.getEphemeralHistoryMessages()
     );
+    if(!middleware()) return;
     if(ephemeralMessages.length) {
       ++this.pendingEphemeralHistory;
     }
@@ -13202,6 +13205,8 @@ export default class ChatBubbles {
       }
     }
 
+    if(!middleware()) return;
+
     let promises: (Promise<any> | undefined)[] = [];
     if(this.chat.type === ChatType.Search && false) {
       const length = history.length;
@@ -13220,6 +13225,8 @@ export default class ChatBubbles {
       }
     }
 
+    if(!middleware()) return;
+
     if(ephemeralMessages.length) {
       this.updateHasMessages();
     }
@@ -13228,7 +13235,7 @@ export default class ChatBubbles {
     placeholderPromise && await placeholderPromise;
     this.messagesQueuePromise && await this.messagesQueuePromise;
 
-    if(this.scrollable.loadedAll.top && this.messagesQueueOnRenderAdditional) {
+    if(isHistoryPage && this.scrollable.loadedAll.top && this.messagesQueueOnRenderAdditional) {
       this.messagesQueueOnRenderAdditional();
       this.messagesQueueOnRenderAdditional?.();
     }
@@ -14171,7 +14178,7 @@ export default class ChatBubbles {
       reverse: !isSponsored,
       updatePosition: false,
       processResult: p,
-      canAnimateLadder: true
+      canAnimateLadder: !isSponsored
     });
   }
 
@@ -14683,6 +14690,7 @@ export default class ChatBubbles {
     outOfSight?: boolean
   ): Promise<{cached: boolean, promise: Promise<void>, waitPromise: Promise<any>, hasPendingHistory?: boolean} | null> {
     const peerId = this.peerId;
+    const listMiddleware = this.getMiddleware();
 
     const isBroadcast = this.chat.isBroadcast;
     const pageCount = Math.min(40, windowSize.height / 40 | 0);
@@ -14753,6 +14761,8 @@ export default class ChatBubbles {
       return getHeavyAnimationPromise().then(() => {
         return processResult(historyResult);
       }).then(() => {
+        if(!listMiddleware()) throw PEER_CHANGED_ERROR;
+
         if(!isAdditionRender && additionalFullMid) {
           historyResult.history.unshift(splitFullMid(additionalFullMid).mid);
         }

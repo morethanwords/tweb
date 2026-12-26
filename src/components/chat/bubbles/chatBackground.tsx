@@ -55,6 +55,8 @@ export type ChatBackgroundProps = {
   onHighlightColor?: (hsla: string) => void;
   onCachedStatus?: (cached: boolean) => void;
   onReady?: () => void;
+  /** The background is on screen: with `deferReveal` that comes after `onReady`, or never. */
+  onRevealed?: () => void;
   // The gradient may paint before the pattern download, but onReady still waits for the pattern.
   colorsFirst?: boolean;
   /** The caller invokes `reveal()` synchronously (with the bubble mount); `onReady` fires once staging is complete. Called with a no-op `reveal` when the bg is unchanged. */
@@ -411,6 +413,8 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
 
   let visibleSlot!: Slot;
   let stagingSlot!: Slot;
+  /** What the staging slot holds for its reveal. */
+  let staged: BuiltContent | undefined;
 
   let tempId = 0;
 
@@ -421,6 +425,7 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
   let releasePattern: VoidFunction | undefined;
 
   const presentStagingSlot = (transition: ChatBackgroundTransition) => {
+    staged = undefined;
     settleFade?.();
     releasePattern?.();
     releasePattern = undefined;
@@ -507,6 +512,7 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
       const myTempId = ++tempId;
       const ctl = themeController();
       const mgrs = managers();
+      const {onRevealed} = props;
 
       let theme = propTheme;
       let wallPaper = propWallPaper;
@@ -521,8 +527,10 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
 
       if(visibleSlot.appliedTheme === resolved.theme && visibleSlot.appliedWallPaper === resolved.wallPaper && !visibleSlot.colorsOnly) {
         log('same background, skipping');
+        staged = undefined;
         props.onCachedStatus?.(true);
         props.deferReveal?.(noop);
+        onRevealed?.();
         props.onReady?.();
         return;
       }
@@ -550,7 +558,7 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
           url = await urlOrPromise;
         } catch(err) {
           log.warn('wallpaper load failed', err);
-          props.onReady?.();
+          if(myTempId === tempId) props.onReady?.();
           return;
         }
         if(myTempId !== tempId) return;
@@ -577,12 +585,13 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
       settleFade?.();
       clearSlot(stagingSlot);
       attachBuiltToSlot(stagingSlot, built);
+      staged = built;
 
       const hsla = computeHighlightingHsla(built);
-      if(hsla) props.onHighlightColor?.(hsla);
 
-      // `gradientRendererRef` rides inside `reveal` so mirror consumers swap their source in the same paint frame as the slot flip
+      // `gradientRendererRef` and `onHighlightColor` ride inside `reveal`: they change in the same paint frame as the slot flip, and not at all for a chat left before it
       const reveal = () => {
+        if(staged !== built) return;
         presentStagingSlot(transition);
         // In PiP the pattern can be cover-fitted to a different aspect ratio than the gradient.
         if(IS_CHROMIUM && layer.ownerDocument === document && layer.parentElement === appChatBackground.element &&
@@ -593,6 +602,8 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
         props.gradientRendererRef?.(built.gradientRenderer, {
           isDarkMaskPattern: built.isDarkPattern && !built.isTinted
         });
+        if(hsla) props.onHighlightColor?.(hsla);
+        onRevealed?.();
       };
       if(props.deferReveal) {
         props.deferReveal(reveal);
@@ -662,6 +673,7 @@ const appChatBackground = (() => {
         }}
         onCachedStatus={(cached) => props().onCachedStatus?.(cached)}
         onReady={() => props().onReady?.()}
+        onRevealed={props().onRevealed}
         deferReveal={props().deferReveal}
       />
     ), element);
@@ -700,8 +712,11 @@ const appChatBackground = (() => {
     latestReady = new Promise<void>((r) => resolve = r);
     pendingResolve = resolve;
 
-    // the inner effect does not fire when theme and wallPaper are unchanged, and awaiters would hang: short-circuit
+    // already on screen: nothing to wait for
     if(hasSettled && lastAppliedTheme === resolvedTheme && lastAppliedWallPaper === resolvedWallPaper) {
+      // the inner effect drops a render that is not on screen yet: it belongs to a chat already left
+      setProps({theme: resolvedTheme, wallPaper: resolvedWallPaper});
+
       opts.onCachedStatus?.(true);
       // A returning chat still needs the wallpaper's highlight color on its container even when the background is already current.
       if(lastHighlightHsla !== undefined) {
@@ -722,10 +737,12 @@ const appChatBackground = (() => {
       onCachedStatus: opts.onCachedStatus,
       onHighlightColor: opts.onHighlightColor,
       deferReveal: opts.deferReveal,
-      onReady: () => {
-        hasSettled = true;
+      onRevealed: () => {
         lastAppliedTheme = resolvedTheme;
         lastAppliedWallPaper = resolvedWallPaper;
+      },
+      onReady: () => {
+        hasSettled = true;
         if(pendingTheme === resolvedTheme && pendingWallPaper === resolvedWallPaper) {
           pendingTheme = undefined;
           pendingWallPaper = undefined;

@@ -686,11 +686,13 @@ export default class Chat extends EventListenerBase<{
       const override = this.themeOverride[0]();
       const {theme, wallPaper} = override || getChatBackgroundFromFullPeer(fullPeer(), isNightTheme());
 
+      // the same background already waits for the bubbles: published again, it would go up ahead of them
+      const isStaged = this.pendingBackgroundReveal && theme === this.currentTheme && wallPaper === this.currentWallPaper;
       this.currentTheme = theme;
       this.currentWallPaper = wallPaper;
 
       log('updating', theme, wallPaper);
-      publish();
+      if(!isStaged) publish();
 
       createEffect(on(isNightTheme, update, {defer: true}));
     };

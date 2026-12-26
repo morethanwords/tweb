@@ -15,12 +15,13 @@ vi.mock('@helpers/dom/renderImageFromUrl', () => {
   };
 });
 
-import {ChatBackground} from '@components/chat/bubbles/chatBackground';
+import appChatBackground, {ChatBackground} from '@components/chat/bubbles/chatBackground';
 import ChatBackgroundPatternRenderer from '@components/chat/patternRenderer';
 import ChatBackgroundStore from '@lib/chatBackgroundStore';
 import themeController from '@helpers/themeController';
 import {averageColorFromImageSource} from '@helpers/averageColor';
 import {SETTINGS_INIT} from '@config/state';
+import styles from '@components/chat/bubbles/chatBackground.module.scss';
 
 // * a canvas as a browser has it: whole pixels, and nothing to read from one that has none
 function mockCanvas(drawImage: () => void = () => {}) {
@@ -54,9 +55,13 @@ function makeWallPaper(slug: string, pattern?: boolean): WallPaper.wallPaper {
   };
 }
 
-async function mountBackground(wallPaper: WallPaper) {
+function mockWallPaper() {
   vi.spyOn(themeController, 'getTheme').mockReturnValue(SETTINGS_INIT.themes.find((theme) => theme.name === 'day')!);
   vi.spyOn(ChatBackgroundStore, 'getBackground').mockReturnValue('blob:wallpaper');
+}
+
+async function mountBackground(wallPaper: WallPaper) {
+  mockWallPaper();
   const onReady = vi.fn(), onHighlightColor = vi.fn();
   const element = document.createElement('div');
   const dispose = render(() => (
@@ -104,5 +109,114 @@ describe('a chat background says that it is up', () => {
     vi.spyOn(ChatBackgroundPatternRenderer.prototype, 'renderToCanvas').mockRejectedValue(new Error('cannot be decoded'));
     const {onReady} = await mountBackground(makeWallPaper('broken-pattern', true));
     expect(onReady).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the app\'s background under quickly switched chats', () => {
+  const open = (wallPaper: WallPaper, deferred = true) => {
+    const reveals: (() => void)[] = [], onHighlightColor = vi.fn();
+    const ready = appChatBackground.setBackground({
+      wallPaper,
+      onHighlightColor,
+      deferReveal: deferred ? (reveal) => reveals.push(reveal) : undefined
+    });
+    return {ready, reveals, onHighlightColor};
+  };
+
+  const getActiveSlot = () => appChatBackground.element.querySelector(`.${styles.SlotActive}`)!;
+
+  async function show(wallPaper: WallPaper) {
+    const {ready, reveals} = open(wallPaper);
+    await ready;
+    reveals[0]();
+    return getActiveSlot();
+  }
+
+  beforeEach(() => {
+    mockCanvas();
+    mockWallPaper();
+    vi.spyOn(themeController, 'getThemeWallpaper').mockReturnValue(makeWallPaper('default'));
+    appChatBackground.attach(document.createElement('div'));
+  });
+
+  test('a render for the chat left is dropped when the wallpaper on screen is asked for', async() => {
+    const first = makeWallPaper('first');
+    await show(first);
+
+    const left = open(makeWallPaper('second')), back = open(first);
+    await pause(0);
+    expect(left.reveals).toHaveLength(0);
+    expect(back.reveals).toHaveLength(1);
+  });
+
+  test('a wallpaper waiting for its chat is dropped as well', async() => {
+    const first = makeWallPaper('first'), slot = await show(first);
+    const left = open(makeWallPaper('second'));
+    await left.ready;
+    await open(first).ready;
+
+    left.reveals[0]();
+    expect(getActiveSlot()).toBe(slot);
+  });
+
+  test('a wallpaper waiting for its chat goes up while the next one of that chat is loading', async() => {
+    const slot = await show(makeWallPaper('first')), fallback = makeWallPaper('fallback');
+    const {ready, reveals} = open(fallback);
+    await ready;
+    vi.mocked(ChatBackgroundStore.getBackground).mockReturnValueOnce(Promise.reject(new Error('no network')));
+    open(makeWallPaper('own'), false);
+
+    reveals[0]();
+    await pause(0);
+    expect(getActiveSlot()).not.toBe(slot);
+    expect(getActiveSlot().childElementCount).toBe(1);
+
+    const again = open(fallback);
+    await again.ready;
+    again.reveals[0]();
+    expect(getActiveSlot().childElementCount).toBe(1);
+  });
+
+  test('a chat left before its wallpaper went up gets it when opened again', async() => {
+    const slot = await show(makeWallPaper('third')), fourth = makeWallPaper('fourth');
+    const left = open(fourth);
+    await left.ready;
+    expect(left.onHighlightColor).not.toHaveBeenCalled();
+
+    const reopened = await show(fourth);
+    expect(reopened).not.toBe(slot);
+    expect(reopened.childElementCount).toBe(1);
+  });
+
+  test('a reveal overtaken by a later render of the wallpaper does not flip to an empty slot', async() => {
+    await show(makeWallPaper('fifth'));
+    const sixth = makeWallPaper('sixth');
+    const {ready, reveals} = open(sixth);
+    await ready;
+    await open(sixth, false).ready;
+    const slot = getActiveSlot();
+
+    reveals[0]();
+    expect(getActiveSlot()).toBe(slot);
+    expect(slot.childElementCount).toBe(1);
+  });
+
+  test('a failed download of the chat left does not end the render of the next one', async() => {
+    const shown = makeWallPaper('seventh');
+    await show(shown);
+    const getBackground = vi.mocked(ChatBackgroundStore.getBackground);
+    let load!: (url: string) => void;
+    getBackground.mockReturnValueOnce(Promise.reject(new Error('no network')));
+    open(makeWallPaper('eighth'));
+    getBackground.mockReturnValueOnce(new Promise<string>((resolve) => load = resolve));
+    const left = open(makeWallPaper('ninth')), onReady = vi.fn();
+    left.ready.then(onReady);
+    await pause(0);
+    expect(onReady).not.toHaveBeenCalled();
+
+    open(shown);
+    load('blob:wallpaper');
+    await pause(0);
+    expect(left.reveals).toHaveLength(0);
   });
 });

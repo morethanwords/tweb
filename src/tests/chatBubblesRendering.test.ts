@@ -937,6 +937,7 @@ describe('bubble groups order', () => {
       const harness = Object.assign(Object.create(ChatBubbles.prototype), {
         log: {bindPrefix: () => () => {}},
         chatInner: document.createElement('div'),
+        getMiddleware: () => () => true,
         scrollable: {loadedAll: {top: true, bottom: true}},
         changedMids,
         chat: {getMessageByPeer: (peerId: PeerId, mid: number) => peerId === PEER_ID && mid === now.mid ? now : undefined},
