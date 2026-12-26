@@ -21,6 +21,7 @@ import collapsedPanelStyles from '@components/sidebarLeft/collapsedPanelButton.m
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {UNCONFIRMED_AUTHORIZATION_CLASS} from '@components/sidebarLeft/unconfirmedAuthorizationClass';
+import {hotReopen} from '@helpers/hotModule';
 
 export function formatAuthorizationOrigin(authorization: UnconfirmedAuthorization) {
   return [authorization.device, authorization.location].filter(Boolean).join(', ');
@@ -255,7 +256,7 @@ export function NewAuthorization(props: {
 export function renderNewAuthorization(toElement: HTMLElement) {
   toElement.classList.add(styles.container);
 
-  render(() => {
+  const dispose = render(() => {
     const authorizations = useUnconfirmedAuthorizations();
     const authorization = createMemo(() => authorizations()[0], undefined, {
       equals: (previous, next) => previous?.hash === next?.hash
@@ -280,4 +281,5 @@ export function renderNewAuthorization(toElement: HTMLElement) {
       </CrossfadeBlock>
     );
   }, toElement);
+  if(import.meta.hot) hotReopen(import.meta.hot, dispose, toElement);
 }

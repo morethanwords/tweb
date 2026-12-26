@@ -4,6 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+// @refresh skip: an edit is not to ask for the password once more, when the first answer still acts
 import {createSignal, For, Show} from 'solid-js';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import Section from '@components/section';

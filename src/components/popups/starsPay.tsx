@@ -1,3 +1,4 @@
+// @refresh skip: an edit is not to open a payment under way once more
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import {formatFullSentTime} from '@helpers/date';

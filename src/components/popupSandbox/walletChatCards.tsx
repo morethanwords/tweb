@@ -8,6 +8,7 @@ import {createSignal, For} from 'solid-js';
 import {render} from 'solid-js/web';
 import type {Message, MessageAction} from '@layer';
 import rootScope from '@lib/rootScope';
+import {hotHost} from '@helpers/hotModule';
 import WalletChatCard from '@components/wallet/chatCard';
 import styles from '@components/popupSandbox/sandbox.module.scss';
 
@@ -119,12 +120,18 @@ export function mountWalletChatCards(options: {
     });
   }, SETTLE_AFTER);
 
-  return () => {
+  let close = () => {
     clearTimeout(timeout);
     timeouts.forEach((item) => clearTimeout(item));
     dispose();
     container.remove();
   };
+  if(import.meta.hot) hotHost(import.meta.hot, container, {rerender: () => {
+    close();
+    close = mountWalletChatCards(options);
+  }});
+
+  return () => close();
 }
 
 export async function mountWalletAddressMessage(options: {address: string}) {

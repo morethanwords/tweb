@@ -53,6 +53,7 @@ import isSameMessageSelectionGroup, {getMessageSelectionGroup} from '@components
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {hotHostsBy} from '@helpers/hotModule';
 
 const accumulateMapSet = <T extends {size: number}>(map: Map<any, T>) => {
   return [...map.values()].reduce((acc, v) => acc + v.size, 0);
@@ -1373,4 +1374,7 @@ export default class ChatSelection extends AppSelection {
   };
 }
 
-if(import.meta.hot) import.meta.hot.accept();
+if(import.meta.hot) {
+  import.meta.hot.accept();
+  hotHostsBy(import.meta.hot, '.chat.active', ChatSelection, {own: true});
+}

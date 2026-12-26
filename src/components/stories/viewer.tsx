@@ -1,7 +1,5 @@
 import {keepsKeyFromComposer, shouldPreserveKeyboardFocus} from '@helpers/dom/isKeyboardControl';
 import createFocusTrap, {FocusTrap} from '@helpers/dom/focusTrap';
-/* @refresh reload */
-
 import {animateSingle} from '@helpers/animation';
 import {bindActiveWindowListener, getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import cancelEvent from '@helpers/dom/cancelEvent';
@@ -3741,6 +3739,8 @@ export default function StoriesViewer(props: {
   emoticonsDropdown.setTextColor('white');
 
   onCleanup(() => {
+    // a hot update takes the viewer away with no close before it
+    if(import.meta.hot) dispose?.();
     disposeKeyDownListener?.();
     focusTrap?.deactivate();
     toggleOverlay(false);

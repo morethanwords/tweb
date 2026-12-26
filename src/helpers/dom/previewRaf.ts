@@ -1,3 +1,4 @@
+// @refresh skip: it wraps the window's own functions, and would wrap its wrappers
 import {IS_PREVIEW, IS_SANDBOX_PAGE} from '@config/debug';
 
 // Under the preview flag a frame is asked of both the browser and a timer, and whichever comes first runs it: a backgrounded preview tab gets throttled or paused rAF, which would leave the boot (rAF-gated) blank. A painting tab keeps the browser's frames; one that has not painted gets ~16 ms timer frames. Imported first by src/index.ts; production folds the branch away.

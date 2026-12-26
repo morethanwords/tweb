@@ -283,6 +283,8 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
   };
 
   function Inner() {
+    // a hot update opens the popup again with no close before it
+    if(import.meta.hot) onCleanup(release);
     const context = useContext(PopupContext);
     if(!context) throw new Error('PopupContext is required');
     const middleware = untrack(() => context.middlewareHelper).get();
@@ -811,7 +813,10 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     );
   }
 
-  const onClose = () => {
+  let released = false;
+  const release = () => {
+    if(released) return;
+    released = true;
     shownInstances.delete(instance);
 
     if(movablePanel) {
@@ -834,7 +839,9 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       renderer.cleanup();
     }
     gradientRenderers = undefined;
-
+  };
+  const onClose = () => {
+    release();
     options.onClose?.();
   };
 

@@ -250,6 +250,13 @@ export default function TopbarSearch(props: {
     props.onValueChange?.(value());
   });
 
+  if(import.meta.hot) {
+    createEffect(() => {
+      props.chat.openSearch = {query: value(), filterPeerId: filterPeerId(), reaction: reaction()};
+    });
+    onCleanup(() => props.chat.openSearch = undefined);
+  }
+
   createEffect(() => {
     inputSearch.onChange?.(inputSearch.value = props.query?.() ?? '');
     setFilteringSender(!!props.filterPeerId());

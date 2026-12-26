@@ -244,6 +244,7 @@ import toastError from '@components/toastError';
 import matchInlineBotQuery from '@components/chat/matchInlineBotQuery';
 import {getServerTime} from '@stores/serverTime';
 import ComposerDictation from '@components/chat/dictation';
+import {hotHostsBy} from '@helpers/hotModule';
 
 const HOT_CHAT_INPUTS = import.meta.hot ? [] as ChatInput[] : null;
 let botCommandsListId = 0;
@@ -829,7 +830,7 @@ export default class ChatInput {
 
     if(HOT_CHAT_INPUTS) {
       HOT_CHAT_INPUTS.push(this);
-      this.getMiddleware()?.onDestroy(() => {
+      this.chat.destroyMiddlewareHelper.onDestroy(() => {
         const idx = HOT_CHAT_INPUTS.indexOf(this);
         if(idx !== -1) HOT_CHAT_INPUTS.splice(idx, 1);
       });
@@ -7316,4 +7317,7 @@ export default class ChatInput {
 }
 
 // a method edited here takes effect on the open chats' inputs, without a reload (see @helpers/hotRegistry)
-if(import.meta.hot) import.meta.hot.accept();
+if(import.meta.hot) {
+  import.meta.hot.accept();
+  hotHostsBy(import.meta.hot, '.chat.active', ChatInput, {own: true});
+}

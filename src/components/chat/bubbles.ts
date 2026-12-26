@@ -269,7 +269,7 @@ import {getTransition} from '@config/transitions';
 import {SuggestBirthdayBubble} from '@components/chat/bubbles/suggestBirthday';
 import {AdminLog} from '@appManagers/appChatsManager';
 import {renderComponent} from '@helpers/solid/renderComponent';
-import {NoneToVoidFunction} from '@types';
+import {hotHost, hotHostsBy, rerenderHotHosts} from '@helpers/hotModule';
 import type {CommittedFilters} from '@components/sidebarRight/tabs/adminRecentActions/filters';
 import deepEqual from '@helpers/object/deepEqual';
 import {setPeerColorToElement} from '@components/peerColors';
@@ -722,17 +722,13 @@ const ensureAdminLogResolver = () => {
   })();
 };
 
-// made with the declaration, not in the block below: a hot update runs the block again, and the live bubbles' callbacks
-// are in this one
-const rerenderLogBubblesCallbacks: NoneToVoidFunction[] | undefined = import.meta.hot ? [] : undefined;
-
 if(import.meta.hot) {
   import.meta.hot.accept('./bubbleParts/adminLogsResolver/index.tsx', (module: unknown) => {
     if(!module) return;
     const {resolveAdminLog: newResolveAdminLog} = module as unknown as typeof import('./bubbleParts/adminLogsResolver');
 
     resolveAdminLog = newResolveAdminLog;
-    rerenderLogBubblesCallbacks?.forEach(callback => callback());
+    rerenderHotHosts('.bubble[data-mid]');
   });
 }
 
@@ -8149,6 +8145,15 @@ export default class ChatBubbles {
         newBubble.setAttribute('role', 'article');
       }
       newBubble.middlewareHelper = middlewareHelper;
+      // one whose content is put into it by whoever asked for it is built again with the chat
+      if(import.meta.hot && !processResult) {
+        const hostBubble = newBubble;
+        hotHost(import.meta.hot, hostBubble, {
+          whole: true,
+          // a sent message takes its server id in the bubble it has
+          rerender: () => void this.safeRenderMessage({message: isMessage(message) && this.chat.getMessage(getBubbleFullMid(hostBubble)!) || message, reverse, bubble: hostBubble})
+        });
+      }
       newBubble.dataset.mid = '' + (isMessage(message) ? message.mid : message.id);
       newBubble.dataset.peerId = '' + (isMessage(message) ? message.peerId : this.chat.peerId);
       newBubble.dataset.timestamp = '' + message.date;
@@ -8972,20 +8977,6 @@ export default class ChatBubbles {
       bubble.classList.add('bubble', isOut ? 'is-out' : 'is-in', ...entry.bubbleClass.split(' '));
 
       renderComponent({element: bubble, Component: entry.Content, middleware, HotReloadGuard: SolidJSHotReloadGuardProvider});
-    }
-
-    if(import.meta.hot && rerenderLogBubblesCallbacks) {
-      const callback = () => {
-        this.safeRenderMessage({
-          bubble,
-          message: log,
-          reverse
-        });
-      };
-      rerenderLogBubblesCallbacks.push(callback);
-      middleware.onDestroy(() => {
-        indexOfAndSplice(rerenderLogBubblesCallbacks, callback);
-      });
     }
 
     return {
@@ -15631,4 +15622,7 @@ export default class ChatBubbles {
   }
 }
 
-if(import.meta.hot) import.meta.hot.accept();
+if(import.meta.hot) {
+  import.meta.hot.accept();
+  hotHostsBy(import.meta.hot, '.bubble[data-mid]', ChatBubbles, {remake: '.chat.active', once: ['attachContainerListeners', 'constructPeerHelpers']});
+}

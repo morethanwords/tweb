@@ -14,7 +14,7 @@ import liteMode, {AnimationLevel} from '@helpers/liteMode';
 import deepEqual from '@helpers/object/deepEqual';
 import noop from '@helpers/noop';
 import classNames from '@helpers/string/classNames';
-import {hotEffect} from '@helpers/hotModule';
+import {hotReopen} from '@helpers/hotModule';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {appState, setAppStateSilent, useAppConfig} from '@stores/appState';
 import {getSolidMessageBodyStructure} from '@components/chat/bubbleParts/solidMessageShell';
@@ -1175,7 +1175,9 @@ function showBubbleSandbox() {
 
     selectDefault();
 
+    const forget = import.meta.hot && hotReopen(import.meta.hot, () => close?.(), element);
     close = () => {
+      forget?.();
       close = undefined;
       toggleAuto(false);
       stopStream();
@@ -1223,16 +1225,4 @@ function showBubbleSandbox() {
 // evaluation's version (`hotRegistry.keepExports`), so an edit would reload the page. Edited, it takes no reload:
 // the panel, if it is open, opens again on the new code, its bubbles put back first as on closing.
 if(import.meta.hot) import.meta.hot.accept();
-hotEffect(import.meta.hot, () => {
-  (window as any).showBubbleSandbox = showBubbleSandbox;
-  if(import.meta.hot?.data.reopen) {
-    delete import.meta.hot.data.reopen;
-    showBubbleSandbox();
-  }
-
-  return () => {
-    if(!close) return;
-    if(import.meta.hot) import.meta.hot.data.reopen = true;
-    close();
-  };
-});
+(window as any).showBubbleSandbox = showBubbleSandbox;

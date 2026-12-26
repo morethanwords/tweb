@@ -21,6 +21,7 @@ import ripple from '@components/ripple';
 import Scrollable from '@components/scrollable2';
 import FolderItem from '@components/sidebarLeft/foldersSidebarContent/folderItem';
 import {getFolderTitle} from '@components/sidebarLeft/foldersSidebarContent/utils';
+import {hotReopen} from '@helpers/hotModule';
 
 keepMe(ripple);
 
@@ -236,8 +237,10 @@ export function renderFoldersSidebarContent(
     </HotReloadGuardProvider>
   ), foldersSidebar);
 
-  middleware.onDestroy(() => {
+  const remove = () => {
     dispose();
     foldersSidebar.remove();
-  });
+  };
+  middleware.onDestroy(remove);
+  if(import.meta.hot) hotReopen(import.meta.hot, remove, foldersSidebar);
 }

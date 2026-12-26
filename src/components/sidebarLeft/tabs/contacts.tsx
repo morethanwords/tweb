@@ -16,6 +16,7 @@ import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppContactsTab, AppContactsTabOptions} from '@components/solidJsTabs/tabs';
 import {flashControl} from '@lib/settingsSearch/highlight';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {hotRef} from '@helpers/hotModule';
 
 const Contacts: Component = () => {
   const [tab] = useSuperTab<typeof AppContactsTab>();
@@ -35,7 +36,7 @@ const Contacts: Component = () => {
   });
   onCleanup(() => selection.cleanup());
 
-  const onList = (list: DialogsSelectionList) => {
+  const onList = hotRef((list: DialogsSelectionList) => {
     contactsList = list;
     hotReloadGuard.appDialogsManager.setListClickListener({
       list: list.list,
@@ -47,7 +48,7 @@ const Contacts: Component = () => {
       selection,
       listenerSetter: tab.listenerSetter
     });
-  };
+  });
 
   const sortButton = ButtonIcon('sort_name sidebar-header-right', {noRipple: true, ariaLabel: 'AccDescrContactSorting'});
   createEffect(() => {

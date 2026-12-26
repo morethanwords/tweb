@@ -4,6 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+// @refresh skip: opening a request takes it off the queue, and closing it answers it, so an edit is not to do either again
 import {createSignal} from 'solid-js';
 import type {TonConnectSession} from '@layer';
 import type {WalletStatus, WalletTonConnectRequestAction} from '@appManagers/appWalletManager';

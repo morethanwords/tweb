@@ -57,7 +57,7 @@ import {IconTsx} from './iconTsx';
 import {StoriesSegments} from '@components/avatarNew';
 import {MyDocument} from '../lib/appManagers/appDocsManager';
 import wrapEmojiText, {EmojiTextTsx} from '@lib/richTextProcessor/wrapEmojiText';
-import {wrapSolidComponent} from '../helpers/solid/wrapSolidComponent';
+import {unwrapSolidElement, wrapSolidComponent} from '../helpers/solid/wrapSolidComponent';
 import showStarGiftInfoPopup from './popups/starGiftInfo';
 import showCollectibleInfoPopup from '@components/popups/collectibleInfo';
 import {openSavedMusicTab} from '@components/savedMusicActions';
@@ -391,8 +391,8 @@ PeerProfile.Avatar = () => {
   const context = usePeerProfileContext();
   const {rootScope, PeerProfileAvatars} = useHotReloadGuard();
 
-  const name = (<PeerProfile.Name />) as HTMLElement;
-  const subtitle = (<PeerProfile.Subtitle />) as HTMLElement;
+  const name = unwrapSolidElement(<PeerProfile.Name />) as HTMLElement;
+  const subtitle = unwrapSolidElement(<PeerProfile.Subtitle />) as HTMLElement;
 
   const middleware = createMiddleware()
   const avatars = new PeerProfileAvatars(

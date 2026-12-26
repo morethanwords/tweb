@@ -21,6 +21,7 @@ import safeAssign from '@helpers/object/safeAssign';
 import liteMode from '@helpers/liteMode';
 import {I18n, LangPackKey} from '@lib/langPack';
 import {ReadingManagers} from '@lib/managers';
+import {hotHost} from '@helpers/hotModule';
 
 export const DIALOG_ROW_CLASS_NAME = 'chatlist-chat';
 
@@ -310,13 +311,17 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
           return;
         }
 
-        this.plateListenerSetter?.removeAll();
-        this.plate?.remove();
-        this.disposePlate?.();
-        this.plate = this.plateMenu = this.disposePlate = this.plateListenerSetter = undefined;
+        this.removePlate();
       }
     });
   };
+
+  private removePlate() {
+    this.plateListenerSetter?.removeAll();
+    this.plate?.remove();
+    this.disposePlate?.();
+    this.plate = this.plateMenu = this.disposePlate = this.plateListenerSetter = undefined;
+  }
 
   // the virtual list mounts rows as it scrolls: those must come up with the mode already on
   private markRowsAnimating() {
@@ -400,6 +405,12 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
     this.plate = mounted.element;
     this.disposePlate = mounted.dispose;
     this.header?.after(this.plate);
+    if(import.meta.hot) hotHost(import.meta.hot, this.plate, {rerender: () => {
+      this.removePlate();
+      if(!this.isSelecting) return;
+      this.createPlate();
+      this.plate!.classList.add('is-visible', 'forwards');
+    }});
 
     // reflow, so the bar is first seen transparent and the fade has something to start from
     void this.plate.offsetWidth;

@@ -26,8 +26,7 @@ export function openSavedMusicTab(slider: SidebarSlider, peerId: PeerId) {
   }
 
   const tab = slider.createTab(AppSavedMusicTab);
-  tab.peerId = peerId;
-  tab.open();
+  tab.open(peerId);
   slider.reveal();
   if(prevTab) {
     setTimeout(() => prevTab.close(), 300);

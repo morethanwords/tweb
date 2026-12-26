@@ -3,6 +3,7 @@ import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import simulateEvent from '@helpers/dom/dispatchEvent';
 import {getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
+import {hotEffect} from '@helpers/hotModule';
 import Modes from '@config/modes';
 
 // * weakly: a strong reference kept the last pressed element - and the whole detached tree it was
@@ -23,8 +24,14 @@ const bindMouseDownTracker = (win: Window) => {
   mouseDownDocument = win.document;
   mouseDownDocument.addEventListener('mousedown', onGlobalMouseDown);
 };
-bindMouseDownTracker(getAppWindow());
-onAppWindowChange((win) => bindMouseDownTracker(win));
+hotEffect(import.meta.hot, () => {
+  bindMouseDownTracker(getAppWindow());
+  const stop = onAppWindowChange((win) => bindMouseDownTracker(win));
+  return () => {
+    stop();
+    mouseDownDocument.removeEventListener('mousedown', onGlobalMouseDown);
+  };
+});
 
 // Keyboard and assistive-technology activation fire a trusted click with detail 0 and no preceding mousedown.
 export function isKeyboardClick(e: Event) {

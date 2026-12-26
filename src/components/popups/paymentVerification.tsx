@@ -1,3 +1,4 @@
+// @refresh skip: an edit is not to open a payment under way once more
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import TelegramWebView from '@components/telegramWebView';
 import getWebViewTgLink from '@helpers/getWebViewTgLink';

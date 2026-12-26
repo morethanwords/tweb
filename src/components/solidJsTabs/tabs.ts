@@ -1,3 +1,4 @@
+// @refresh skip: `hotReloadGuard.tabs` is this module whole, and would go without a tab that is new
 import deferredPromise from '@helpers/cancellablePromise';
 import {AccountPasskeys, AccountPassword, Authorization, ChannelParticipant, Chat, ChatAdminRights, ChatParticipant, ConnectedBot, DialogFilter, ExportedChatlistInvite, GlobalPrivacySettings, MediaArea, Passkey, WebAuthorization} from '@layer';
 import type SidebarSlider from '@components/slider';

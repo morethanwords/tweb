@@ -102,6 +102,7 @@ import createSourceFloatings from '@components/mediaViewer/sourceFloatings';
 import {bindManagersToSession, getSessionOf} from '@lib/accounts/bindManagersToAccount';
 import {isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {hotHost, hotHostsBy} from '@helpers/hotModule';
 
 const ZOOM_STEP = 0.5;
 const ZOOM_INITIAL_VALUE = 1;
@@ -457,7 +458,12 @@ export default class AppMediaViewerBase<
     };
 
     this.setNewMover();
+
+    if(import.meta.hot) reopenOnHotUpdate(this);
   }
+
+  /** What to call the constructor with for another viewer of the same */
+  protected hotArguments?: () => unknown[];
 
   protected setListeners() {
     attachClickEvent(this.buttons.download, (e) => {
@@ -996,11 +1002,14 @@ export default class AppMediaViewerBase<
   }
 
   /** Closes it from outside (an account switch) even mid-animation, which `close` refuses: once it is over. */
-  public async closeWhenIdle() {
+  private async whenIdle() {
     while(this.setMoverAnimationPromise && !this.closing) {
       await this.setMoverAnimationPromise.catch(noop);
     }
+  }
 
+  public async closeWhenIdle() {
+    await this.whenIdle();
     return this.close();
   }
 
@@ -2645,3 +2654,47 @@ export default class AppMediaViewerBase<
     return result;
   }
 }
+
+type AnyViewer = AppMediaViewerBase<any, any, any> & {
+  openMedia: (options: any) => unknown,
+  setSearchContext?: (context: SearchListLoader<any>['searchContext']) => void,
+  fromNews?: boolean
+};
+
+/** A viewer is put together by hand and once: a hot update closes it and opens another over the same media */
+function reopenOnHotUpdate(viewer: AppMediaViewerBase<any, any, any>) {
+  let opened: any;
+  (viewer as AnyViewer).openMedia = (options) => {
+    opened = options;
+    // an edited one is put on the prototype
+    return Object.getPrototypeOf(viewer).openMedia.call(viewer, options);
+  };
+
+  hotHost(import.meta.hot, viewer['wholeDiv'], {rerender: async() => {
+    await viewer['whenIdle']();
+    if(viewer['closing']) return;
+    const target = viewer.target, listLoader = viewer['listLoader'], video = viewer['videoPlayer']?.video;
+    const {previous: prevTargets, next: nextTargets, reverse} = listLoader;
+    const next = new (viewer.constructor as new(...args: unknown[]) => AnyViewer)(...viewer['hotArguments']?.() ?? []);
+    const context = (listLoader as SearchListLoader<any>).searchContext;
+    if(context) next.setSearchContext?.(context);
+    next.fromNews = (viewer as AnyViewer).fromNews;
+    const options = {
+      ...opened,
+      prevTargets,
+      nextTargets,
+      reverse,
+      fromRight: 0,
+      mediaTimestamp: video?.currentTime,
+      target: target?.element,
+      element: target?.element
+    };
+    viewer.close().catch(noop);
+    viewer['wholeDiv'].remove();
+    // the one that opens takes the focus from what this one was opened with, and gives it back there
+    viewer['returnFocusTo']?.focus({preventScroll: true});
+    return next.openMedia(options);
+  }});
+}
+
+if(import.meta.hot) hotHostsBy(import.meta.hot, '.' + MEDIA_VIEWER_CLASSNAME + '-whole', AppMediaViewerBase, {own: true});

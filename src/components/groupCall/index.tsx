@@ -248,6 +248,11 @@ export default function showGroupCallPopup() {
   };
 
   function Inner() {
+    // a hot update opens the popup again with no close before it
+    if(import.meta.hot) onCleanup(() => {
+      if(!released) onClose();
+      onCloseAfterTimeout();
+    });
     const context = useContext(PopupContext);
     if(!context) {
       throw new Error('PopupContext is not available');
@@ -773,7 +778,10 @@ export default function showGroupCallPopup() {
     }
   };
 
+  let released = false;
   const onCloseAfterTimeout = () => {
+    if(released) return;
+    released = true;
     videoGrid?.destroy();
     groupCallParticipants?.destroy();
     groupCallMicrophoneIcon?.destroy();

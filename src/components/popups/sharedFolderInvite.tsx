@@ -18,6 +18,7 @@ import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
 import {TEXT_LINK_ATTRIBUTE} from '@helpers/dom/linkPress';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
 
 const CLASS_NAME = 'popup-chatlist-invite';
 
@@ -60,7 +61,7 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
     middleware
   );
 
-  const n = (
+  const n = unwrapSolidElement(
     <Tabs.MenuShell>
       <Tabs.Menu>
         <Tabs.MenuTab>{i18n('FilterAllChats')}</Tabs.MenuTab>

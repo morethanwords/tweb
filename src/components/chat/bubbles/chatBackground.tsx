@@ -1,4 +1,5 @@
 import {Component, createEffect, createSignal, on, onCleanup, onMount, untrack} from 'solid-js';
+import {hotRef} from '@helpers/hotModule';
 import {render} from 'solid-js/web';
 
 import {Theme, WallPaper} from '@layer';
@@ -654,16 +655,18 @@ const appChatBackground = (() => {
     if(mounted) return;
     mounted = true;
 
+    const onGradientRenderer: ChatBackgroundProps['gradientRendererRef'] = hotRef((r, meta) => {
+      activeGradientRenderer = r;
+      activeGradientMeta = meta;
+      for(const listener of gradientRendererListeners) listener(r, meta);
+    });
+
     render(() => (
       <ChatBackground
         theme={props().theme}
         wallPaper={props().wallPaper}
         transition={props().transition}
-        gradientRendererRef={(r, meta) => {
-          activeGradientRenderer = r;
-          activeGradientMeta = meta;
-          for(const listener of gradientRendererListeners) listener(r, meta);
-        }}
+        gradientRendererRef={onGradientRenderer}
         onHighlightColor={(hsla) => {
           lastHighlightHsla = hsla;
           // :root is always updated (the auth shell, sidebars and bubbles outside a chat container read it); the singleton is no ancestor of bubbles

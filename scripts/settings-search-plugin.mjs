@@ -29,10 +29,18 @@ export default function settingsSearchPlugin() {
   };
 
   let timeout;
+  const runSoon = () => {
+    clearTimeout(timeout);
+    timeout = setTimeout(run, 200);
+  };
+  let isBundledDev = false;
 
   return {
     name: 'tweb:settings-search-index',
     enforce: 'pre',
+    configResolved(config) {
+      isBundledDev = config.command === 'serve' && !!config.experimental?.bundledDev;
+    },
     buildStart() {
       if(stale) run();
       // a watched build hears only of the files it watches, and the link table and
@@ -40,15 +48,17 @@ export default function settingsSearchPlugin() {
       inputs.forEach((file) => this.addWatchFile(file));
     },
     watchChange(file) {
-      if(inputs.has(file)) stale = true;
+      if(!inputs.has(file)) return;
+      stale = true;
+      // Vite calls no handleHotUpdate there
+      if(isBundledDev) runSoon();
     },
     handleHotUpdate({file}) {
       if(!inputs.has(file)) {
         return;
       }
 
-      clearTimeout(timeout);
-      timeout = setTimeout(run, 200);
+      runSoon();
     }
   };
 }

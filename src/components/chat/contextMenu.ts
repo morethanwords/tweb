@@ -129,6 +129,7 @@ import canDeletePollAnswer from '@appManagers/utils/polls/canDeletePollAnswer';
 import {serverNow} from '@helpers/tsNow';
 import blockUserWithConfirmation from '@components/blockUser';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
+import {hotHostsBy} from '@helpers/hotModule';
 
 let rateTranscriptionTitleId = 0;
 
@@ -3063,4 +3064,7 @@ export default class ChatContextMenu {
   }
 }
 
-if(import.meta.hot) import.meta.hot.accept();
+if(import.meta.hot) {
+  import.meta.hot.accept();
+  hotHostsBy(import.meta.hot, '.chat.active', ChatContextMenu, {own: true});
+}

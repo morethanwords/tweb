@@ -79,6 +79,7 @@ import focusSearchInput from '@components/chat/focusSearchInput';
 import createStyleRule from '@helpers/dom/createStyleRule';
 import {isAgentBotPeer, isBubblelessChat} from '@components/chat/agent/agentChat';
 import getBubblelessWallPaper from '@components/chat/bubblelessBackground';
+import {hotHost, hotHostsBy} from '@helpers/hotModule';
 
 export type ChatSearchKeys = Pick<RequestHistoryOptions, 'query' | 'isCacheableSearch' | 'isPublicHashtag' | 'savedReaction' | 'fromPeerId' | 'inputFilter' | 'hashtagType'>;
 
@@ -237,6 +238,8 @@ export default class Chat extends EventListenerBase<{
   private backgroundHidden = false;
 
   public ignoreSearchCleaning: boolean | undefined;
+  /** what is searched for right now, for a hot update to open it again */
+  public openSearch: Parameters<Chat['initSearch']>[0];
 
   public stars: Accessor<Long>;
   public appState: ReturnType<typeof useAppState>[0];
@@ -274,6 +277,7 @@ export default class Chat extends EventListenerBase<{
     if(!this.excludeParts.elements) {
       this.container = document.createElement('div');
       this.container.classList.add('chat', 'tabs-tab');
+      if(import.meta.hot && isMainChat) hotHost(import.meta.hot, this.container, {own: true, rerender: () => void appImManager.reopenChat(this)});
     }
 
     this.peerIdSignal = createSignal(this.peerId = NULL_PEER_ID);
@@ -1947,4 +1951,7 @@ export default class Chat extends EventListenerBase<{
   }
 }
 
-if(import.meta.hot) import.meta.hot.accept();
+if(import.meta.hot) {
+  import.meta.hot.accept();
+  hotHostsBy(import.meta.hot, '.chat.active', Chat, {own: true});
+}

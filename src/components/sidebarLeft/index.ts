@@ -127,6 +127,7 @@ import IS_CALL_SUPPORTED from '@environment/callSupport';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
+import {hotHost} from '@helpers/hotModule';
 
 
 type SearchInitResult = {
@@ -1961,6 +1962,19 @@ export class AppSidebarLeft extends SidebarSlider {
         updatePicked();
       });
     };
+
+    // filled by hand all over: a hot update opens another with the same query
+    if(import.meta.hot) hotHost(import.meta.hot, searchContainer, {rerender: async() => {
+      const {value} = this.inputSearch, tab = searchSuper.mediaTabs.indexOf(searchSuper.mediaTab), session = getAccountSession();
+      this.closeSearch();
+      while(this.searchSuper === searchSuper) await pause(50);
+      if(isSessionLeaving(session)) return;
+      clearTimeout(hideNewBtnMenuTimeout);
+      this.initSearch().open(false);
+      this.searchSuper?.selectTab?.(tab, false);
+      this.inputSearch.value = value;
+      this.inputSearch.onChange?.(value);
+    }});
 
     return this.searchInitResult = {
       open: (focus = true) => {

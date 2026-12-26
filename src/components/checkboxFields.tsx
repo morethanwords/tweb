@@ -15,6 +15,7 @@ import RowTsx from '@components/rowTsx';
 import {toastNew} from '@components/toast';
 import {Accessor, createRoot, createSignal, Setter} from 'solid-js';
 import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
+import {hotHostsBy} from '@helpers/hotModule';
 
 export type CheckboxFieldsRow = {
   container: HTMLElement,
@@ -349,3 +350,6 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
     info.nestedCounter.textContent = this.round ? '' + info.nested.length : `${count}/${info.nested.length}`;
   }
 }
+
+// a settings tab holds what it made: a hot update fills the open tabs again
+if(import.meta.hot) hotHostsBy(import.meta.hot, '.sidebar-slider-item', CheckboxFields);

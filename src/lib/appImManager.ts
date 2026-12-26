@@ -192,6 +192,8 @@ import showDatePickerPopup from '@components/popups/datePicker';
 import noop from '@helpers/noop';
 import {getDialogElementChat} from '@components/dialogElement';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {hotPiece, hotReload} from '@helpers/hotModule';
+import PopupElement from '@components/popups/indexTsx';
 
 export type ChatSavedPosition = {
   /** Present only when the user left the chat scrolled away from the bottom. Always paired (`mids` ↔ `top`), checked via `savedPosition?.mids` at consumers. */
@@ -325,6 +327,8 @@ export class AppImManager extends EventListenerBase<{
   public offline = false;
   public updateStatusInterval = 0;
   private isSwitchingAccount = false;
+  /** ends the chat a hot update puts another in the place of */
+  private retireChat?: () => void;
   private nextFromNews: PendingNewsLink | undefined;
 
   public log: ReturnType<typeof logger>;
@@ -814,11 +818,11 @@ export class AppImManager extends EventListenerBase<{
     this.chatPositions = {};
 
     if(IS_CALL_SUPPORTED || IS_GROUP_CALL_SUPPORTED) {
-      this.topbarCall = createTopbarCall(managers);
+      this.topbarCall = hotPiece(import.meta.hot, () => createTopbarCall(managers));
       this.columnEl.append(this.topbarCall.container);
     }
 
-    this.chatAudio = createChatAudio(this, managers);
+    this.chatAudio = hotPiece(import.meta.hot, () => createChatAudio(this, managers));
     this.columnEl.append(this.chatAudio.container);
 
     this.audioAssetPlayer = new AudioAssetPlayer({
@@ -2997,10 +3001,11 @@ export class AppImManager extends EventListenerBase<{
     document.documentElement.classList.toggle('no-backdrop', !liteMode.isAvailable('blur') || IS_FIREFOX);
 
     this.chatsSelectTabDebounced = debounce(() => {
-      const topbar = this.chat.topbar;
-      topbar.pinnedMessage?.setCorrectIndex(0);
+      // a chat no peer has been opened in yet has neither
+      const {topbar, bubbles} = this.chat;
+      topbar?.pinnedMessage?.setCorrectIndex(0);
 
-      this.managers.apiFileManager.setQueueId(this.chat.bubbles.lazyLoadQueue.queueId);
+      if(bubbles) this.managers.apiFileManager.setQueueId(bubbles.lazyLoadQueue.queueId);
     }, liteMode.isAvailable('animations') ? 250 : 0, false, true);
 
     const c: LiteModeKey[] = ['stickers_chat', 'stickers_panel'];
@@ -3631,6 +3636,7 @@ export class AppImManager extends EventListenerBase<{
       chat.beforeDestroy();
       chat.destroy();
     });
+    if(import.meta.hot) this.retireChat?.();
 
     PENDING_PAID_REACTIONS.forEach((pending) => pending.abortController.abort());
     new Set(this.joinChatFlowsByQueryId.values()).forEach((flow) => this.closeJoinChatFlow(flow));
@@ -3690,6 +3696,72 @@ export class AppImManager extends EventListenerBase<{
     return chat;
   }
 
+  /** For a hot update that a live chat cannot take: a new one opens in its place, with its draft, its search and where it was scrolled to */
+  public async reopenChat(chat: Chat) {
+    if(!import.meta.hot || chat !== this.chat) return;
+    const isMobile = mediaSizes.activeScreen === ScreenSize.mobile;
+    const held = this.isSwitchingAccount ? 'the account is being switched' :
+      this.chats.length > 1 ? 'the chats under the open one would stay as they are' :
+      isMobile && this.tabId === APP_TABS.PROFILE ? 'the profile over it is a part of it' :
+      PENDING_PAID_REACTIONS.size || chat.input?.paidMessageInterceptor?.['pendingUndoableMessage'].timeoutId ? 'a payment can still be taken back in it' :
+      PopupElement.POPUPS.length ? 'an open popup may send through the chat it was opened from' :
+      chat.type === ChatType.Search ? 'where it searches is not known to a new one' : undefined;
+    if(held) {
+      hotReload('/src/components/chat/chat.ts', held);
+      return;
+    }
+
+    const {threadId, monoforumThreadId, type, staticMessages, fromNews, newsVisit, openSearch} = chat;
+    if(openSearch) {
+      // it takes its filter off the open chat as it ends, a moment later: not off the next one
+      chat.searchSignal(undefined);
+      await pause(0);
+      if(chat !== this.chat) return;
+    }
+
+    // left for the chat list on a phone, it is opened again from there
+    const isLeft = isMobile && this.tabId === APP_TABS.CHATLIST;
+    const peerId = isLeft ? NULL_PEER_ID : chat.peerId;
+    if(chat.peerId) this.dispatchEvent('peer_changing', chat);
+    const next = this.createNewChat();
+    // one that comes after the open one is one gone to, with a way back from it
+    chat.container.before(next.container);
+    indexOfAndSplice(this.chats, chat);
+    // the opening ends the search there was: this one comes after that
+    if(openSearch && peerId) this.addEventListener('peer_changed', (changed) => changed === next && next.initSearch(openSearch), {once: true});
+    // out of the chats by now, it is seen till the next one is there
+    this.retireChat = () => {
+      this.retireChat = undefined;
+      this.destroyChats([chat]);
+    };
+    const {retireChat} = this;
+    const giveUp = (err: ApiError) => {
+      // with no peer yet, it failed as it was set up
+      if(this.chat === next && (!next.peerId || next.peerId === peerId) && err?.type !== 'MIDDLEWARE') hotReload('/src/components/chat/chat.ts', 'it could not be opened again', err);
+    };
+    // the opening goes on after `setPeer` of this class, which does not wait for it
+    next.setPeer = (...args) => {
+      delete (next as Partial<Chat>).setPeer;
+      const result = next.setPeer(...args);
+      Promise.resolve(result).then((result) => result?.promise).catch(giveUp);
+      return result;
+    };
+    try {
+      if(peerId) {
+        await this.setPeer({peerId, threadId, monoforumThreadId, type, messages: staticMessages, fromNews, newsVisit}, false);
+      } else {
+        next.publishBackground('auto');
+        if(chat.peerId) this.dispatchEvent('peer_changed', next);
+      }
+    } catch(err) {
+      giveUp(err as ApiError);
+    } finally {
+      if(this.retireChat === retireChat) retireChat();
+    }
+
+    if(this.chat === next) this.chatsSelectTab(next, false);
+  }
+
   private spliceChats(fromIndex: number, justReturn = true, animate?: boolean, spliced?: Chat[]) {
     if(fromIndex >= this.chats.length) return;
 
@@ -3735,12 +3807,16 @@ export class AppImManager extends EventListenerBase<{
       appSidebarRight.replaceSharedMediaTab(chatTo.sharedMediaTab);
     }
 
-    spliced.forEach((chat) => {
+    this.destroyChats(spliced);
+  }
+
+  private destroyChats(chats: Chat[]) {
+    chats.forEach((chat) => {
       chat.beforeDestroy();
     });
 
     setTimeout(() => {
-      spliced.forEach((chat) => {
+      chats.forEach((chat) => {
         chat.destroy();
       });
     }, 250 + 100);

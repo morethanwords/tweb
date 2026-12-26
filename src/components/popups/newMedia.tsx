@@ -547,9 +547,13 @@ export default function showNewMediaPopup(
 
         const isDraft = !chat.input.editMsgId;
         chat.input.messageInputField.value = '';
-        closeCallbacks.push(() => {
+        const giveBack = () => {
           if(wasDraft) handDraftBack(chat, openedTarget, wasDraft, isDraft, context.managers);
-        });
+          wasDraft = undefined;
+        };
+        closeCallbacks.push(giveBack);
+        // a hot update opens the popup again with no close before it: the draft is there to be taken again
+        if(import.meta.hot) context.middlewareHelper.onDestroy(giveBack);
       }
     }
 
@@ -678,15 +682,19 @@ export default function showNewMediaPopup(
 
     attachFiles();
 
-    closeCallbacks.push(() => {
-      files.length = 0;
-      willAttach.sendFileDetails.length = 0;
+    const release = () => {
       hideActiveActionsMenu();
 
       if(currentPopup === handle) {
         currentPopup = undefined;
       }
+    };
+    closeCallbacks.push(() => {
+      files.length = 0;
+      willAttach.sendFileDetails.length = 0;
+      release();
     });
+    if(import.meta.hot) context.middlewareHelper.onDestroy(release);
 
     if(chat.type === ChatType.Scheduled && isEditing()) {
       attachContextMenuListener({

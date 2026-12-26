@@ -10,6 +10,7 @@ import ButtonIcon from '@components/buttonIcon';
 import Scrollable from '@components/scrollable';
 import SidebarSlider from '@components/slider';
 import updateScrollRegionFocusable from '@helpers/dom/scrollRegion';
+import {hotHost, hotReload} from '@helpers/hotModule';
 
 export interface SliderSuperTabConstructable<T extends SliderSuperTab = any> {
   new(slider?: SidebarSlider, destroyable?: boolean): T;
@@ -91,6 +92,15 @@ export default class SliderSuperTab {
   public async open(...args: Parameters<typeof this['init']>) {
     const session = getManagersSession(this.managers);
     if(this.init && !this.inited) {
+      // a class fills its tab once; the ones of a component say in `init` how they do it again
+      if(import.meta.hot) {
+        hotHost(import.meta.hot, this.container, {rerender: () => renewTab!(this, args)});
+        if([...args, ...args.flatMap((arg) => arg && typeof(arg) === 'object' ? Object.values(arg) : [])].some((arg) => typeof(arg) === 'function') || isListenedTo(this)) {
+          CALLING_BACK!.add(this);
+        }
+      }
+
+
       try {
         const result = this.init(...args);
         this.inited = true;
@@ -135,6 +145,66 @@ export default class SliderSuperTab {
     this.title.replaceChildren(i18n(key));
   }
 }
+
+export const HELD_BY_TAB_ABOVE = 'the tab opened from it hands what is chosen there to what it was made with';
+
+// the tabs whose opener gave them functions, or listens to them
+export const CALLING_BACK = import.meta.hot && new WeakSet<SliderSuperTab>();
+
+export const isListenedTo = (tab: SliderSuperTab & {eventListener?: EventListenerBase<any>}) =>
+  Object.values(tab.eventListener?.['listeners'] ?? {}).some((listeners) => listeners?.size);
+
+/** Whether a tab opened from this one is to call it later */
+export function isHeldByTabAbove(tab: SliderSuperTab) {
+  const history = tab.slider?.getHistory() ?? [], idx = history.indexOf(tab);
+  return idx !== -1 && history.slice(idx + 1).some((above) => CALLING_BACK!.has(above as SliderSuperTab));
+}
+
+/** A tab made and filled anew in the place of the open one */
+const renewTab = import.meta.hot && (async(tab: SliderSuperTab, args: unknown[]) => {
+  if(isHeldByTabAbove(tab)) {
+    hotReload('/src/components/sliderTab.ts', HELD_BY_TAB_ABOVE);
+    return;
+  }
+
+  const {slider} = tab, history = slider.getHistory();
+  const {scrollTop} = tab.scrollable.container;
+  // past `createTab`, which hands back the open one of a `noSame` tab
+  const next = new (tab.constructor as SliderSuperTabConstructable<SliderSuperTab>)(slider, tab.destroyable);
+  next.managers = tab.managers;
+  next.openMiddleware = tab.openMiddleware;
+  hotHost(import.meta.hot, next.container, {rerender: () => renewTab!(next, args)});
+  try {
+    await next.init(...args);
+  } catch(err) {
+    hotReload('/src/components/sliderTab.ts', 'a tab could not be filled again', err);
+    // one that is not filled may have nothing to end
+    next['onCloseAfterTimeout']();
+    return;
+  }
+
+  next['inited'] = true;
+  updateScrollRegionFocusable(next.scrollable.container, next.title.textContent);
+
+  const idx = history.indexOf(tab);
+  if(idx === -1) {
+    next['onCloseAfterTimeout']();
+    return;
+  }
+
+  history[idx] = next;
+  const items = slider['navigationItemsByTab'].get(tab);
+  if(items) slider['navigationItemsByTab'].set(next, items);
+  next.container.classList.toggle('active', tab.container.classList.contains('active'));
+  if(slider['_selectTab'].getFrom() === tab.container) slider['_selectTab'].setFrom(next.container);
+  tab.container.replaceWith(next.container);
+  tab['onClose']();
+  tab['onCloseAfterTimeout']();
+  next['onOpen']();
+  next['onOpenAfterTimeout']();
+  next.shown.resolve();
+  next.scrollable.container.scrollTop = scrollTop;
+});
 
 export class SliderSuperTabEventable<T extends EventListenerListeners = {}> extends SliderSuperTab {
   public eventListener: EventListenerBase<{

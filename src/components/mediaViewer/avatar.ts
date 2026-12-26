@@ -26,6 +26,7 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
 
     this.peerId = peerId;
     this.fallbackPhotoId = fallbackPhotoId;
+    if(import.meta.hot) this.hotArguments = () => [peerId, fallbackPhotoId];
 
     const baseOnLoadedMore = this.listLoader.onLoadedMore;
     this.listLoader.onLoadedMore = () => {

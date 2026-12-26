@@ -4,6 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+// @refresh skip: an edit is not to ask once more for what is being answered
 import {Accessor, createSignal, Match, Show, Switch} from 'solid-js';
 import type {TonConnectManifestInfo} from '@lib/wallet/tonConnect';
 import type {WalletRates, WalletStatus} from '@appManagers/appWalletManager';

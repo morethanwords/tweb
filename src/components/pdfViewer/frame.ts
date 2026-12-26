@@ -3,7 +3,8 @@
  * It reaches the frame as source text — `(${pdfFrameMain})()` in an inline script — so its body must stand on its own:
  *   - nothing from the module scope (no constants, no imported values: `import type` only);
  *   - no `import()` and no `import.meta` (the dev server rewrites both through its own helpers);
- *   - no class fields or private members (the es2020 build lowers them through helpers).
+ *   - no class fields or private members (the es2020 build lowers them through helpers);
+ *   - nothing of the hot updates' (`@refresh skip`, which the dev server reads here).
  * `src/tests/pdfViewerFrame.test.ts` holds it to that.
  */
 import type * as PdfjsLib from 'pdfjs-dist';

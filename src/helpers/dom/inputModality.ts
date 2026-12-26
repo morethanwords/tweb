@@ -1,14 +1,15 @@
 import {bindActiveWindowListener} from '@helpers/appWindow';
+import {hotEffect} from '@helpers/hotModule';
 
 let lastInputWasPointer = false;
 
 // Capture phase, so a handler that stops the event cannot hide it from here.
-bindActiveWindowListener((win) => win.document, 'pointerdown', (e) => {
+hotEffect(import.meta.hot, () => bindActiveWindowListener((win) => win.document, 'pointerdown', (e) => {
   if(e.isTrusted) lastInputWasPointer = true;
-}, true);
-bindActiveWindowListener((win) => win.document, 'keydown', (e) => {
+}, true));
+hotEffect(import.meta.hot, () => bindActiveWindowListener((win) => win.document, 'keydown', (e) => {
   if(e.isTrusted) lastInputWasPointer = false;
-}, true);
+}, true));
 
 /**
  * Whether the user's latest input was a pointer (mouse, pen, touch) rather than a key.

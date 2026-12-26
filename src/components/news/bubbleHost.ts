@@ -12,6 +12,7 @@ import createBubblesScaffold from '@components/chat/bubblesScaffold';
 import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import withTimeout from '@helpers/schedulers/withTimeout';
+import {hotHost} from '@helpers/hotModule';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {sliceTextWithEntities, sliceTextWithEntitiesAtGraphemeBoundaries} from '@lib/richTextProcessor/sliceTextWithEntities';
 import type {NewsPost} from '@components/news/feed';
@@ -163,8 +164,12 @@ export class NewsBubbles {
   private taken = new WeakMap<NewsPost, Set<string>>();
   private clickTargets: HTMLElement[] = [];
   private clicks = new ListenerSetter();
+  private forget?: () => void;
 
-  constructor(private host: NewsBubbleHost) {}
+  constructor(private host: NewsBubbleHost) {
+    // on no page yet, they would not be found among what the changed code has made
+    if(import.meta.hot) import.meta.hot.on('vite:afterUpdate', this.forget = () => this.prune(() => false));
+  }
 
   public setHost(host: NewsBubbleHost) {
     this.letGoOfHost();
@@ -258,6 +263,7 @@ export class NewsBubbles {
   }
 
   public destroy() {
+    if(import.meta.hot) import.meta.hot.off('vite:afterUpdate', this.forget!);
     this.letGoOfHost();
     this.clickTargets = [];
   }
@@ -351,11 +357,20 @@ export default class NewsBubbleHost {
 
     const {column, group} = createBubblesScaffold('bubbles-inner news-bubbles is-bubbleless-standalone');
     group.append(bubble);
-    return {
+    const drawn: NewsBubble = {
       element: column,
       promises: result?.promises ?? [],
       destroy: () => middlewareHelper.destroy()
     };
+    if(import.meta.hot) hotHost(import.meta.hot, column, {whole: true, rerender: async() => {
+      const next = await this.render(post, text, part);
+      if(!next) return;
+      drawn.destroy();
+      drawn.destroy = next.destroy;
+      column.replaceChildren(...next.element.childNodes);
+    }});
+
+    return drawn;
   }
 
   public attachClicks(element: HTMLElement, listenerSetter: ListenerSetter) {

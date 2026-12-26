@@ -30,6 +30,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import type {AppManagers} from '@lib/managers';
+import {isRebuildingHotHost} from '@helpers/hotModule';
 import pickerStyles from '@components/popups/chatWallPaper.module.scss';
 import serviceStyles from '@components/chat/bubbles/service.module.scss';
 import styles from '@components/popups/chatWallPaperPreview.module.scss';
@@ -166,7 +167,6 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
   let closed = false, disposed = false;
   onCleanup(() => {
     disposed = true;
-    if(upload) discardPickedWallPaper(wallPaper, managers);
   });
 
   const apply = async() => {
@@ -290,5 +290,11 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
 
 export default function showChatWallPaperPreviewPopup(options: ChatWallPaperPreviewOptions) {
   const managers = bindManagersToSession(options.managers || rootScope.managers);
-  createPopup(() => <WallPaperPreview {...options} managers={managers} />);
+  createPopup(() => {
+    onCleanup(() => {
+      // a hot update opens it again with the same upload
+      if(options.upload && !(import.meta.hot && isRebuildingHotHost())) discardPickedWallPaper(options.wallPaper, managers);
+    });
+    return <WallPaperPreview {...options} managers={managers} />;
+  });
 }

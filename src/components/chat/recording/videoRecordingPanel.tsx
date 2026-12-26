@@ -1,5 +1,6 @@
 import {Accessor, createRoot, createSignal, JSX} from 'solid-js';
 import classNames from '@helpers/string/classNames';
+import {hotRef} from '@helpers/hotModule';
 import ProgressRing from '@components/progressRing';
 
 const STAGE_SIZE = 360;
@@ -78,8 +79,12 @@ export function createVideoRecordingPanel(overStories?: boolean): VideoRecording
       mode,
       playing,
       progress,
-      rootRef: (stage) => element = stage,
-      ref: (video) => previewVideo = video,
+      rootRef: hotRef((stage: HTMLDivElement) => element = stage),
+      ref: hotRef((video: HTMLVideoElement) => {
+        // made anew by a hot update, it leaves its place to the one that has the camera or the recording
+        if(import.meta.hot && (previewVideo?.srcObject || previewVideo?.src)) queueMicrotask(() => video.replaceWith(previewVideo));
+        else previewVideo = video;
+      }),
       overStories
     });
 
@@ -145,7 +150,9 @@ export function createVideoRecordingPanel(overStories?: boolean): VideoRecording
     };
 
     return {
-      element,
+      get element() {
+        return element;
+      },
       get previewVideo() {
         return previewVideo;
       },

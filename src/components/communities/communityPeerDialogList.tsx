@@ -1,5 +1,3 @@
-/* @refresh skip */
-
 import type {Chat} from '@layer';
 import createCommunityAvatarElement
 from '@components/communities/communityAvatarElement';

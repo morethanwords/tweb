@@ -823,7 +823,8 @@ export default class AppSavedMusicTab extends SliderSuperTab {
   public peerId: PeerId;
   private dispose: VoidFunction;
 
-  public init() {
+  public init(peerId: PeerId) {
+    this.peerId = peerId;
     this.container.classList.add(styles.container);
     this.setTitle(this.peerId === rootScope.myId ? 'SavedMusicTabMine' : 'SavedMusicTab');
 

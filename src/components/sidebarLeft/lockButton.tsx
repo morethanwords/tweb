@@ -82,12 +82,18 @@ const LockButton = () => {
 const createLockButton = () => {
   let dispose!: () => void;
 
-  const {element, update} = createRoot((_dispose) => {
+  const button = createRoot((_dispose) => {
     dispose = _dispose;
     return LockButton();
   });
 
-  return {element, dispose, update};
+  return {
+    get element() {
+      return button.element;
+    },
+    dispose,
+    update: () => button.update()
+  };
 };
 
 export default createLockButton;

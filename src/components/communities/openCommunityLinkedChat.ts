@@ -1,3 +1,4 @@
+// @refresh skip: it notes the chat as being joined before it asks, and would not ask again
 import type {CommunityPeer} from '@layer';
 import type {Dialog} from '@appManagers/appMessagesManager';
 import type {AppManagers} from '@lib/managers';

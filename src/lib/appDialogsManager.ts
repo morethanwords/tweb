@@ -36,6 +36,8 @@ import {AppEditFolderTab} from '@components/solidJsTabs/tabs';
 import appSidebarLeft from '@components/sidebarLeft';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import positionElementByIndex from '@helpers/dom/positionElementByIndex';
+import whichChild from '@helpers/dom/whichChild';
+import attachTabList from '@helpers/dom/tabList';
 import replaceContent from '@helpers/dom/replaceContent';
 import {getAnimatedOptions} from '@helpers/dom/crossfadeContent';
 import liteMode from '@helpers/liteMode';
@@ -122,7 +124,7 @@ import LazyLoadQueue from '@components/lazyLoadQueue';
 import {fastSmoothScrollToStart} from '@helpers/fastSmoothScroll';
 import ArchiveDialog, {archiveDialogTagName} from '@components/archiveDialog';
 import {createArchiveDialogContextMenu} from '@components/archiveDialogContextMenu';
-import {children, createEffect, createRoot, createSignal, on, untrack} from 'solid-js';
+import {children, createEffect, createRoot, createSignal, on, onCleanup, untrack} from 'solid-js';
 import useFolders from '@stores/folders';
 import FoldersTabs from '@components/foldersTabs';
 import clamp from '@helpers/number/clamp';
@@ -136,6 +138,7 @@ import {
   type ChatlistTopNotificationController
 } from '@components/sidebarLeft/chatlistTopNotification';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {hotHost, HotHost} from '@helpers/hotModule';
 import {DialogElement, findDialogListElement, getDialogElementChat, setPromiseMiddleware, disposeTextHighlight, setDialogSubtitle, isRenderedSubtitleIntact, getFolderTitleTextColor} from '@components/dialogElement';
 import type {DialogDom, DialogElementOptions} from '@components/dialogElement';
 import createStyleRule from '@helpers/dom/createStyleRule';
@@ -353,47 +356,12 @@ export class AppDialogsManager {
       this.isFirstDialogsLoad = true;
       this.showFiltersPromise = undefined;
 
-      if(clearCurrent) {
-        this.xd.clear();
-        this.onTabChange();
-      }
+      if(clearCurrent) this.refillList();
 
       this.onStateLoaded(useAppState()[0]);
     });
 
-    createRoot(() => {
-      let scrollableContext: ScrollableContextValue;
-      const element = FoldersTabs({
-        scrollableProps: {
-          class: 'folders-tabs-scrollable hide',
-          ref: (ref) => {
-            this.folders.menuScrollContainer = ref;
-          },
-          scrollableProps: {
-            contextRef: (ref) => scrollableContext = ref
-          }
-        },
-        menuProps: {
-          id: 'folders-tabs',
-          ref: (ref) => {
-            this.folders.menu = ref;
-            this.onRef(scrollableContext);
-          }
-        },
-        gradientProps: {
-          className: 'folders-tabs-gradient',
-          color: 'surface',
-          smaller: true,
-          ref: (ref) => {
-            this.folders.menuGradient = ref;
-            ref.classList.add('hide');
-          }
-        }
-      });
-
-      const resolvedChildren = children(() => element).toArray();
-      this.foldersOverlay.append(...resolvedChildren as any);
-    });
+    this.renderFoldersTabs();
 
     const unreadOnlyBarContainer = this.unreadOnlyBarContainer = document.createElement('div');
     this.foldersOverlay.append(unreadOnlyBarContainer);
@@ -522,15 +490,71 @@ export class AppDialogsManager {
     delete this.filtersRendered[filterId];
   }
 
+  private renderFoldersTabs() {
+    createRoot((dispose) => {
+      let scrollableContext: ScrollableContextValue;
+      const element = FoldersTabs({
+        scrollableProps: {
+          class: 'folders-tabs-scrollable hide',
+          ref: (ref) => {
+            this.folders.menuScrollContainer = ref;
+          },
+          scrollableProps: {
+            contextRef: (ref) => scrollableContext = ref
+          }
+        },
+        menuProps: {
+          id: 'folders-tabs',
+          ref: (ref) => {
+            this.folders.menu = ref;
+            this.onRef(scrollableContext);
+          }
+        },
+        gradientProps: {
+          className: 'folders-tabs-gradient',
+          color: 'surface',
+          smaller: true,
+          ref: (ref) => {
+            this.folders.menuGradient = ref;
+            ref.classList.add('hide');
+          }
+        }
+      });
+
+      const elements = children(() => element).toArray() as HTMLElement[];
+      if(this.unreadOnlyBarContainer) this.unreadOnlyBarContainer.before(...elements);
+      else this.foldersOverlay.append(...elements);
+
+      if(import.meta.hot) {
+        const host: HotHost = {whole: true, rerender: () => {
+          const {filterId, folders: {menuScrollContainer, menuGradient}} = this;
+          dispose();
+          elements.forEach((element) => element.remove());
+          this.renderFoldersTabs();
+          this.folders.menuScrollContainer.classList.toggle('hide', menuScrollContainer.classList.contains('hide'));
+          this.folders.menuGradient.classList.toggle('hide', menuGradient.classList.contains('hide'));
+          this.setFilterId(filterId);
+          // marks its tab alone: a click on it would close what is open over the list
+          this.pickForStart(undefined, useFolders().selectedFolderIndex(), true);
+        }};
+        elements.forEach((element) => hotHost(import.meta.hot, element, host));
+      }
+    });
+  }
+
   private onRef(scrollableContext: ScrollableContextValue) {
     this.setFilterId(FOLDER_ID_ALL);
-    this.addAllChatsFilter();
+    // a hot update makes the tabs anew over the lists there are, in the order they are in
+    if(!this.filtersRendered[FOLDER_ID_ALL]) this.addAllChatsFilter();
 
     const {setOnClick} = useFolders();
     const selectFolderByIndex = (index: number) => this.pickFolder(index);
 
     this.foldersOverlay.append(this.folders.menuScrollContainer);
+    const listenerSetter = new ListenerSetter();
+    onCleanup(() => listenerSetter.removeAll());
     const selectTab = horizontalMenuObjArgs({
+      listenerSetter,
       tabs: this.folders.menu,
       content: this.folders.container,
       onClick: selectFolderByIndex,
@@ -1440,6 +1464,24 @@ export class AppDialogsManager {
       scrollable
     };
 
+    // the list itself is wired once: a hot update of it makes the folder's anew
+    if(import.meta.hot) hotHost(import.meta.hot, div, {rerender: async() => {
+      // it may have moved since, and its index with it
+      const current = await this.managers.filtersStorage.getFilter(id) ?? filter;
+      if(this.filtersRendered[id]?.container !== div) return;
+      const index = whichChild(div), isShown = this.foldersSlider.getFrom() === div;
+      if(id === FOLDER_ID_ALL && this.contactsPlaceholder) this.removeContactsPlaceholder();
+      this.destroyFilter(id);
+      this.addFilter(current);
+      const {container} = this.filtersRendered[id];
+      positionElementByIndex(container, this.folders.container, index);
+      container.classList.toggle('active', div.classList.contains('active'));
+      if(isShown) this.foldersSlider.setFrom(container);
+      // it is a panel of the folders' tabs
+      attachTabList(this.folders.menu, this.folders.container)();
+      if(this.filterId === id) this.onTabChange();
+    }});
+
     this.onFiltersLengthChange();
   }
 
@@ -1920,6 +1962,16 @@ export class AppDialogsManager {
       forumTab.eventListener.addEventListener('destroy', () => {
         this.forumsTabs.delete(peerId);
       });
+
+      // filled once: a hot update closes it and opens another
+      const made = forumTab;
+      if(import.meta.hot) hotHost(import.meta.hot, made.container, {rerender: async() => {
+        if(this.forumTab !== made) return;
+        const closed = new Promise<void>((resolve) => made.eventListener.addEventListener('destroy', () => resolve()));
+        this.toggleForumTab();
+        await closed;
+        await this.toggleForumTabByPeerId(peerId, true);
+      }});
     }
 
     return this.toggleForumTab(forumTab);
@@ -2762,6 +2814,7 @@ export class AppDialogsManager {
     const ret = this.addDialogNew(options);
 
     if(ret) {
+      if(import.meta.hot && options.isMainList) hotHost(import.meta.hot, ret.container, this.hotRows!);
       const promise = this.initDialog(ret, options);
       options.loadPromises?.push(promise);
       options.onInitPromise?.(promise);
@@ -2886,6 +2939,17 @@ export class AppDialogsManager {
     }
 
     return ret;
+  }
+
+  // the rows are made by hand around their components: a hot update of one makes the open list anew
+  private hotRows: HotHost | undefined = import.meta.hot && {
+    whole: true,
+    rerender: () => this.refillList()
+  };
+
+  private refillList() {
+    this.xd.clear();
+    this.onTabChange();
   }
 
   public addDialogNew(options: DialogElementOptions & {container?: HTMLElement | Scrollable | false, append?: boolean}) {

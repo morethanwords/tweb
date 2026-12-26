@@ -32,7 +32,7 @@
 #
 # Usage (run from anywhere — the script cd's to the repo root itself):
 #   bash scripts/start-preview.sh [--detach] [--label <words>] [--id <id>] [--port <port>]
-#                                 [--remint] [--no-worker] [--static | --watch | --bundled]
+#                                 [--remint] [--no-worker] [--static | --watch | --unbundled]
 #   bash scripts/start-preview.sh --share [--checkout <dir>] [--detach] [--label <words>] [--port <port>]
 #   bash scripts/start-preview.sh --list
 #   bash scripts/start-preview.sh --stop [--port <port>] [--force]
@@ -42,6 +42,14 @@
 # The default is the Vite DEV SERVER (hot reload) — and it answers a request
 # that came from anywhere but this machine with a BUILT bundle instead. One
 # command, one port: localhost keeps HMR, a remote device gets static.
+#
+# The dev server serves one bundle kept in memory (Vite's Full Bundle Mode,
+# scripts/bundled-dev.ts): a signed-in boot is ~65 requests and 6 MB compressed
+# instead of ~3200 and 21, so with ?static=0 it opens over the network about as
+# fast as the built one. A started server compiles the app before it answers the
+# first page (~10 s; ~25 s when nothing of it is in tmp/dev-transform-cache of the
+# main checkout yet), and the first page after an edit waits for the bundle to be
+# put together again (~1-2 s).
 #
 # The bundle is built LAZILY: nothing is built until the first remote (or
 # ?static=1) request arrives, so a desktop-only session pays nothing. That first
@@ -60,8 +68,7 @@
 #                 requests get the dev server too, ?static=1 still gets the bundle.
 #   --static      serve ONLY the built bundle, no dev server at all.
 #   --watch       --static plus a rebuild watcher.
-#   --bundled     Vite's Full Bundle Mode (experimental) for everyone: the dev
-#                 server serves a bundle kept in memory, local and remote alike.
+#   --unbundled   the dev server module by module, as Vite's own default does.
 #
 #   --detach      take the running preview, or start one in the background, and
 #                 return once it answers, printing its URL. The server runs in a
@@ -103,19 +110,18 @@
 #   --no-worker   run MTProto + crypto in the main thread (debug only). Sets
 #                 Modes.noWorker at build time so breakpoints span the full
 #                 pipeline without needing ?noWorker=1 in the URL.
-#   --hmr         the default, spelled out (dev server + static for remotes).
+#   --hmr         the default, spelled out (dev server + static for remotes);
+#                 --bundled is its older name.
 #   --static      serve only the built bundle — no dev server, no HMR anywhere.
 #   --watch       --static plus `vite build --watch`: every edit rebuilds (~4s)
 #                 and an open page reloads itself once it lands. Old hashed
 #                 chunks are kept so a page loaded mid-rebuild cannot 404.
 #                 Not compatible with --hmr (which needs no rebuild at all).
-#   --bundled     the dev server in Vite's Full Bundle Mode (experimental):
-#                 rolldown keeps the bundle in memory and serves it — a signed-in
-#                 boot is ~35 requests instead of ~1700 — and an edit recompiles
-#                 just that module and hot-patches it in (~0.1-1.5 s); a module
-#                 that cannot be patched reloads the page. No built bundle, so
-#                 ?static= does nothing here. A mode of its own: it runs beside
-#                 the plain preview of the same checkout (on another --id).
+#   --unbundled   the default with every module served on its own: ~3200 requests
+#                 a page, slow over the network. For a fault that may be the bundle's, and
+#                 for what needs a module's own URL (pnpm test:hot:app). A mode of
+#                 its own: it runs beside the plain preview of the same checkout (on
+#                 another --id).
 #   --share       a preview to show a person outside, on a port a proxy publishes
 #                 with no sign-in in front of it (SHARE_PORTS below; the address
 #                 of each, when tmp/share-hosts of the main checkout says it, is
@@ -137,7 +143,7 @@ say() { echo "[start-preview] $*"; }
 die() { echo "[start-preview] $*" >&2; exit 1; }
 
 ACTION=start; DETACH=0; SERVE=0; FORCE=0; LABEL_GIVEN=0; PRUNE_HOURS=24
-ID=""; PORT=""; REMINT=0; NO_WORKER=0; WATCH=0; ASK_HMR=0; ASK_STATIC=0; BUNDLED=0; SHARE=0; CHECKOUT=""
+ID=""; PORT=""; REMINT=0; NO_WORKER=0; WATCH=0; ASK_HMR=0; ASK_STATIC=0; UNBUNDLED=0; SHARE=0; CHECKOUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --id) ID="${2:?}"; shift 2;;
@@ -145,10 +151,10 @@ while [ $# -gt 0 ]; do
     --port) PORT="${2:?}"; shift 2;;
     --remint) REMINT=1; shift;;
     --no-worker) NO_WORKER=1; shift;;
-    --hmr) ASK_HMR=1; shift;;
+    --hmr|--bundled) ASK_HMR=1; shift;;
     --static) ASK_STATIC=1; shift;;
     --watch) ASK_STATIC=1; WATCH=1; shift;;
-    --bundled) BUNDLED=1; shift;;
+    --unbundled) UNBUNDLED=1; shift;;
     --share) SHARE=1; shift;;
     --checkout) CHECKOUT="${2:?}"; shift 2;;
     --detach) DETACH=1; shift;;
@@ -178,11 +184,11 @@ if [ "$ASK_HMR" = 1 ] && [ "$ASK_STATIC" = 1 ]; then
   echo "[start-preview] the built bundle for anything remote." >&2
   exit 1
 fi
-if [ "$BUNDLED" = 1 ] && { [ "$ASK_HMR" = 1 ] || [ "$ASK_STATIC" = 1 ]; }; then
-  die "--bundled is a dev server of its own: it cannot be combined with --hmr/--static/--watch."
+if [ "$UNBUNDLED" = 1 ] && { [ "$ASK_HMR" = 1 ] || [ "$ASK_STATIC" = 1 ]; }; then
+  die "--unbundled is a dev server of its own: it cannot be combined with --hmr/--bundled/--static/--watch."
 fi
-if [ "$SHARE" = 1 ] && { [ "$ASK_HMR" = 1 ] || [ "$ASK_STATIC" = 1 ] || [ "$BUNDLED" = 1 ] || [ "$NO_WORKER" = 1 ] || [ "$REMINT" = 1 ]; }; then
-  die "--share is the plain dev server with no account in it: it takes none of --hmr/--static/--watch/--bundled/--no-worker/--remint."
+if [ "$SHARE" = 1 ] && { [ "$ASK_HMR" = 1 ] || [ "$ASK_STATIC" = 1 ] || [ "$UNBUNDLED" = 1 ] || [ "$NO_WORKER" = 1 ] || [ "$REMINT" = 1 ]; }; then
+  die "--share is the plain dev server with no account in it: it takes none of --hmr/--static/--watch/--unbundled/--no-worker/--remint."
 fi
 SCRIPT_REPO="$REPO"
 if [ -n "$CHECKOUT" ]; then
@@ -195,7 +201,7 @@ fi
 # NB: not `[ ... ] && HMR=0` — under `set -e` a false test as the last command
 # of the list exits the script.
 if [ "$ASK_STATIC" = 1 ]; then HMR=0; else HMR=1; fi
-if [ "$SHARE" = 1 ]; then MODE=share; elif [ "$BUNDLED" = 1 ]; then MODE=bundled; elif [ "$HMR" = 1 ]; then MODE=hmr; elif [ "$WATCH" = 1 ]; then MODE=watch; else MODE=static; fi
+if [ "$SHARE" = 1 ]; then MODE=share; elif [ "$UNBUNDLED" = 1 ]; then MODE=unbundled; elif [ "$HMR" = 1 ]; then MODE=hmr; elif [ "$WATCH" = 1 ]; then MODE=watch; else MODE=static; fi
 
 sanitize() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_'; }
 
@@ -457,7 +463,7 @@ entry_write() {
 }
 
 adopt() {
-  local port=$1 pid p args top="" root="" rootargs="" cwd id mode=hmr nw=0 master="$MAIN/tmp/seed.json" m d pst
+  local port=$1 pid p args top="" root="" rootargs="" cwd id mode=unbundled nw=0 master="$MAIN/tmp/seed.json" m d pst
   pid=$(port_pid "$port"); [ -n "$pid" ] || return 0
   p=$pid
   while [ -n "$p" ] && [ "$p" -gt 1 ]; do
@@ -483,8 +489,8 @@ adopt() {
   case "$(proc_args "$pid")" in
     *' preview '*) case "$rootargs" in *--watch*) mode=watch;; *) mode=static;; esac;;
   esac
-  # the --bundled run execs into vite, so only the flag it hands vite is left to see
-  case "$(proc_args "$pid")" in *--experimentalBundle*) mode=bundled;; esac
+  # a dev server's run execs into vite, so only the flag it hands vite is left to see
+  case "$(proc_args "$pid")" in *--experimentalBundle*) mode=hmr;; esac
   case "$rootargs" in *--no-worker*) nw=1;; esac
   m=$(printf '%s\n' "$rootargs" | sed -n 's/.*TWEB_MASTER_SEED=\([^ ;|&]*\).*/\1/p')
   case "$m" in '') ;; /*) master=$m;; *) master="$MAIN/tmp/$m";; esac
@@ -778,7 +784,7 @@ else
     [ "$SCRIPT_REPO" = "$REPO" ] || CMD+=(--checkout "$REPO")
     [ "$NO_WORKER" = 0 ] || CMD+=(--no-worker)
     [ "$REMINT" = 0 ] || CMD+=(--remint)
-    case "$MODE" in static) CMD+=(--static);; watch) CMD+=(--watch);; bundled) CMD+=(--bundled);; share) CMD+=(--share);; esac
+    case "$MODE" in static) CMD+=(--static);; watch) CMD+=(--watch);; unbundled) CMD+=(--unbundled);; share) CMD+=(--share);; esac
     TMUX_NAME=""; CHILD_PID=""
     if command -v tmux >/dev/null 2>&1; then
       # tmux's DEFAULT server, explicitly: a caller nested in another tmux server
@@ -909,7 +915,7 @@ mint() {
 mint "$MASTER_SEED" "$SEED"
 [ -z "$SECOND_SEED" ] || mint "$SECOND_SEED" "$SEED_2"
 
-if [ "$BUNDLED" = 1 ]; then MODE_TEXT="dev server, full bundle mode";
+if [ "$UNBUNDLED" = 1 ]; then MODE_TEXT="dev server, module by module + static for remotes";
 elif [ "$HMR" = 1 ]; then MODE_TEXT="dev server + static for remotes";
 elif [ "$WATCH" = 1 ]; then MODE_TEXT="static + watch";
 else MODE_TEXT="static"; fi
@@ -923,15 +929,13 @@ print_url "$PORT"
 VITE=(env PREVIEW_SEED="$SEED" PREVIEW_SEED_2="${SECOND_SEED:+$SEED_2}" TWEB_PREVIEW=1 TWEB_NO_WORKER="$NO_WORKER"
       "${VITE_CMD[@]}" --config vite.preview.config.ts)
 
-if [ "$BUNDLED" = 1 ]; then
-  echo "[start-preview] full bundle mode: one in-memory bundle for local and remote requests, hot-patched on edit"
-  exec "${VITE[@]}" --experimentalBundle --host 127.0.0.1 --port "$PORT" --strictPort
-fi
-
 if [ "$HMR" = 1 ]; then
   echo "[start-preview] hot reload on localhost; remote requests get a built bundle unless TWEB_PREVIEW_REMOTE=dev (?static=1 forces it, ?static=0 skips it)"
-  exec env TWEB_PREVIEW_STATIC_DIR="$REPO/tmp/preview-dist/$ID" \
-    "${VITE[@]}" --host 127.0.0.1 --port "$PORT" --strictPort
+  VITE+=(--host 127.0.0.1 --port "$PORT" --strictPort)
+  # Read as rolldown is loaded, so too late for the config to set. By default it starts ~80 threads on 32 cores, each
+  # keeping memory of its own: 4 GB a server, against 2.5 with these, and the bundle comes no sooner.
+  [ "$UNBUNDLED" = 1 ] || VITE=(env ROLLDOWN_WORKER_THREADS=4 RAYON_NUM_THREADS=4 MIMALLOC_PURGE_DELAY=0 "${VITE[@]}" --experimentalBundle)
+  exec env TWEB_PREVIEW_STATIC_DIR="$REPO/tmp/preview-dist/$ID" "${VITE[@]}"
 fi
 
 echo "[start-preview] no hot reload here: re-run with --watch to rebuild on edit, or --hmr for the dev server"

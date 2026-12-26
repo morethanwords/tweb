@@ -132,6 +132,8 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       }
     }), ['edit', 'delete', 'forward', 'copy'], sponsored ? 60 : 0);
 
+    if(import.meta.hot) this.hotArguments = () => [this.local, sponsored];
+
     this.buttons.copy.classList.add('media-viewer-copy-button');
     _i18n(this.buttons.copy, 'MediaViewer.Context.Copy', undefined, 'aria-label');
 

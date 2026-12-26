@@ -854,8 +854,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
   private _registerServiceWorker() {
     // Behind the preview's sign-in proxy Chrome gets a redirect for a module worker, but not for a classic one.
-    // Only the built preview can use the standalone script: the dev server serves ES imports.
-    const type = import.meta.env.PROD && IS_PREVIEW ? 'classic' : 'module';
+    // Only a bundled preview can use the standalone script: the dev server serves ES imports.
+    const type = (import.meta.env.PROD || import.meta.env.VITE_BUNDLED_DEV) && IS_PREVIEW ? 'classic' : 'module';
     navigator.serviceWorker.register(
       ServiceWorkerURL,
       {type, scope: SERVICE_WORKER_SCOPE}

@@ -15,7 +15,7 @@ import animationIntersector, {AnimationItemGroup} from '@components/animationInt
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
 import {addFullScreenListener, cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
 import ListenerSetter from '@helpers/listenerSetter';
-import {hotEffect} from '@helpers/hotModule';
+import {hotEffect, HotOpener, renderHotOpened, getCurrentHotHost, hotHost} from '@helpers/hotModule';
 import {bindActiveWindowListener, doubleNodeFrame, getOverlayRoot, nodeWindowTimeout} from '@helpers/appWindow';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import tooltipController from '@helpers/tooltipController';
@@ -365,6 +365,18 @@ const PopupElement = (props: {
     appNavigationController.backByItem(navItem);
   };
 
+  const releaseScreen = () => {
+    if(overlaid) {
+      overlayCounter.isOverlayActive = false;
+    }
+
+    const navItem = navigationItem();
+    if(navItem) {
+      appNavigationController.removeItem(navItem);
+      setNavigationItem(undefined);
+    }
+  };
+
   const disposed = deferredPromise<void>();
   const destroy = () => {
     if(destroyed()) return disposed;
@@ -381,16 +393,7 @@ const PopupElement = (props: {
       middlewareHelper.destroy();
       controllerContext?.dispose();
       tooltipController.closeAll();
-
-      if(overlaid) {
-        overlayCounter.isOverlayActive = false;
-      }
-
-      const navItem = navigationItem();
-      if(navItem) {
-        appNavigationController.removeItem(navItem);
-        setNavigationItem(undefined);
-      }
+      releaseScreen();
 
       indexOfAndSplice(PopupElement.POPUPS, value);
 
@@ -470,6 +473,21 @@ const PopupElement = (props: {
   onCleanup(() => {
     indexOfAndSplice(PopupElement.POPUPS, value);
   });
+
+  // disposed of while it is open only by a hot update, which then opens it again
+  if(import.meta.hot) onCleanup(() => {
+    if(destroyed()) return;
+    // whoever waits for something to go on with it finds it closed
+    setDestroyed(true);
+    focusTrap?.deactivate();
+    middlewareHelper.destroy();
+    lateMiddlewareHelper.destroy();
+    releaseScreen();
+  });
+
+  // what comes into it later, by code of its own, is told by where it stands
+  const hotHostOfPopup = import.meta.hot && getCurrentHotHost();
+  if(hotHostOfPopup) createRenderEffect(() => popupElement() && hotHost(import.meta.hot, popupElement()!, hotHostOfPopup));
 
   const popupFrames = () => doubleNodeFrame(() => popupElement() || capturedRoot);
 
@@ -951,11 +969,16 @@ export const addCancelButton = (buttons: PopupButton[]) => {
   return buttons;
 };
 
-export function createPopup(callback: () => JSX.Element) {
+/** @param opener passed by the dev server alone */
+export function createPopup(callback: () => JSX.Element, opener?: HotOpener) {
   createRoot((dispose) => {
-    <PopupControllerContext.Provider value={{dispose}}>
-      {untrack(callback)}
-    </PopupControllerContext.Provider>
+    const render = () => (
+      <PopupControllerContext.Provider value={{dispose}}>
+        {untrack(callback)}
+      </PopupControllerContext.Provider>
+    );
+    if(import.meta.hot && opener) onCleanup(renderHotOpened(opener, dispose, render));
+    else render();
   });
 }
 

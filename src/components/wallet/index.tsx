@@ -238,8 +238,13 @@ export default async function showWalletPopup(options: ShowWalletPopupOptions = 
   const [show, setShow] = createSignal(false);
   let shown: () => void;
   const showing = new Promise<void>((resolve) => shown = resolve);
-  createPopup(() => (
-    <PopupElement
+  const release = () => {
+    if(opened === handle) opened = undefined;
+  };
+  createPopup(() => {
+    // a hot update opens the popup again with no close before it
+    if(import.meta.hot) onCleanup(release);
+    return (<PopupElement
       managers={managers}
       class={styles.popup}
       containerClass={styles.container}
@@ -249,16 +254,14 @@ export default async function showWalletPopup(options: ShowWalletPopupOptions = 
       holdPresses={!!(options.send?.to || options.send?.tonLink)}
       closable
       isConfirmationNeededOnClose={() => handle.confirmClose?.()}
-      onClose={() => {
-        if(opened === handle) opened = undefined;
-      }}
+      onClose={release}
     >
       <WalletWindow options={options} handle={handle} onReady={() => {
         setShow(true);
         shown();
       }} />
-    </PopupElement>
-  ));
+    </PopupElement>);
+  });
 
   return showing;
 }

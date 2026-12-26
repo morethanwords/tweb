@@ -81,6 +81,7 @@ import canReportBot from '@appManagers/utils/bots/canReportBot';
 import joinChat from '@components/chat/joinChat';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {toggleWarningBadge} from '@components/generateFakeIcon';
+import {hotHostsBy} from '@helpers/hotModule';
 
 type ButtonToVerify = {element?: HTMLElement, verify: () => boolean | Promise<boolean>};
 
@@ -1892,4 +1893,7 @@ export default class ChatTopbar {
   }
 }
 
-if(import.meta.hot) import.meta.hot.accept();
+if(import.meta.hot) {
+  import.meta.hot.accept();
+  hotHostsBy(import.meta.hot, '.chat.active', ChatTopbar, {own: true});
+}

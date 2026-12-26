@@ -460,11 +460,18 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
   if(Modes.a11y) plate.container.inert = !instance();
   plate.container.setAttribute('aria-hidden', String(!instance()));
 
+  // made anew by a hot update in the middle of a call
+  if(import.meta.hot) {
+    const current = groupCallsController.groupCall ?? callsController.currentCall ?? rtmpCallsController.currentCall;
+    if(current) updateInstance(current);
+  }
+
   return {
     container: plate.container,
     destroy: () => {
       listenerSetter.removeAll();
       instanceListenerSetter?.removeAll();
+      currentDescription?.detach();
       plate.destroy();
     }
   };

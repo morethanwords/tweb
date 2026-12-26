@@ -11,7 +11,7 @@ import EmojiTab, {EmojiTabCategory, getEmojiFromElement} from '@components/emoti
 import GifsTab from '@components/emoticonsDropdown/tabs/gifs';
 import StickersTab from '@components/emoticonsDropdown/tabs/stickers';
 import {MOUNT_CLASS_TO} from '@config/debug';
-import {hotListen} from '@helpers/hotModule';
+import {hotEffect, hotHost, hotListen, hotReload} from '@helpers/hotModule';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpTag from '@helpers/dom/findUpTag';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
@@ -769,18 +769,54 @@ export class EmoticonsDropdown extends DropdownHover {
 }
 
 // one panel per account the tab shows; the export is a live binding, so an account switch swaps the instance for every importer
-const shown = {dropdown: new EmoticonsDropdown()};
+const shown = {dropdown: createShown(), bindings: import.meta.hot && new Set<(dropdown: EmoticonsDropdown) => void>()};
 let emoticonsDropdown = shown.dropdown;
 MOUNT_CLASS_TO.emoticonsDropdown = emoticonsDropdown;
 
-hotListen(import.meta.hot, rootScope, 'account_switched', () => {
-  if(emoticonsDropdown.init) {
-    return;
-  }
+// a hot update gives the module a binding of its own, and the importers stay with theirs
+if(import.meta.hot) hotEffect(import.meta.hot, () => {
+  shown.bindings!.add((dropdown) => emoticonsDropdown = dropdown);
+  return () => {};
+});
 
-  emoticonsDropdown.destroy();
-  emoticonsDropdown = shown.dropdown = new EmoticonsDropdown();
+function createShown() {
+  const dropdown = new EmoticonsDropdown();
+  // its tabs are put together once: made anew, it opens as it was, in the chat that is opened again with its button
+  if(import.meta.hot) hotHost(import.meta.hot, dropdown.getElement(), {whole: true, rerender: async() => {
+    const {appImManager} = hotReloadGuard;
+    if(dropdown['_chatInput']) {
+      hotReload('/src/components/emoticonsDropdown/index.ts', 'it is of another field than the chat\'s');
+      return;
+    }
+
+    const isOpen = dropdown.isActive(), tabId = dropdown['tabId'];
+    // by the button, not by the pointer over it: the next press of the button is to close it
+    const isPressed = IS_TOUCH_SUPPORTED || dropdown['ignoreMouseOut'].has('click');
+    void dropdown.toggle(false);
+    replaceShown();
+    await appImManager.reopenChat(appImManager.chat);
+    if(!isOpen) return;
+    const {dropdown: next} = shown;
+    const opened = new Promise<void>((resolve) => next.addEventListener('openAfterLayout', () => resolve(), {once: true}));
+    if(isPressed) simulateClickEvent(appImManager.chat.input.btnToggleEmoticons);
+    else void next.toggle(true);
+    await opened;
+    // the rights to the other tabs are not known before
+    await next['checkRights']();
+    if(tabId > 0) next['selectTab'](tabId, false);
+  }});
+  return dropdown;
+}
+
+function replaceShown() {
+  shown.dropdown.destroy();
+  emoticonsDropdown = shown.dropdown = createShown();
+  if(import.meta.hot) shown.bindings!.forEach((bind) => bind(shown.dropdown));
   MOUNT_CLASS_TO.emoticonsDropdown = emoticonsDropdown;
+}
+
+hotListen(import.meta.hot, rootScope, 'account_switched', () => {
+  if(!emoticonsDropdown.init) replaceShown();
 });
 
 export {emoticonsDropdown as default};

@@ -1,3 +1,4 @@
+// @refresh skip: an edit is not to ask for the password once more, when the first answer still pays
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {AccountPassword, AccountTmpPassword} from '@layer';
 import {InputState} from '@components/inputField';

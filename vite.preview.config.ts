@@ -10,6 +10,8 @@ import {connect} from 'net';
 import express from 'express';
 import baseConfig from './vite.config';
 import getAuthKeyFingerprint, {BASE_DC_ID} from './src/lib/accounts/authKeyFingerprint';
+import bundledDevPlugin from './scripts/bundled-dev';
+import devTransformCache from './scripts/dev-transform-cache';
 import {HASHED_ASSET, markBuildInUse, processAlive, publishBuild, pruneBuilds} from './scripts/preview-dist';
 
 const seedPath = process.env.PREVIEW_SEED ?
@@ -391,7 +393,14 @@ function staticForRemotePlugin() {
       {
         cwd: __dirname,
         // NODE_ENV: the dev server sets development, and a build inheriting that ships Solid's dev runtime and starts vite.config.ts's own lang and SCSS-types watchers.
-        env: {...process.env, NODE_ENV: 'production', TWEB_PARENT_PID: String(process.pid)},
+        // The rolldown limits are the dev server's (start-preview.sh), which lives on: a build is minified on as many threads as there are.
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          TWEB_PARENT_PID: String(process.pid),
+          ROLLDOWN_WORKER_THREADS: undefined,
+          RAYON_NUM_THREADS: undefined
+        },
         stdio: ['ignore', log, log]
       }
     );
@@ -610,17 +619,7 @@ export default mergeConfig(baseConfig as any, {
     'import.meta.env.VITE_NO_WORKER': JSON.stringify(process.env.TWEB_NO_WORKER === '1'),
     'import.meta.env.VITE_TEST_DC': JSON.stringify(!!seed.isTest)
   },
-  plugins: [{
-    // start-preview.sh --bundled runs Vite's Full Bundle Mode (~35 requests for a signed-in boot instead of ~1700). Rebuilding regroups modules, and the app's import cycles then ran
-    // in the wrong order (after the first edit: `class ChatInviteLink extends InviteLink` with InviteLink undefined): strict order runs every module where its importer asked for it.
-    name: 'preview-bundled-dev',
-    apply: 'serve',
-    config(config: any) {
-      if(config.experimental?.bundledDev) {
-        return {build: {rolldownOptions: {output: {strictExecutionOrder: true}}}};
-      }
-    }
-  }, {
+  plugins: [devTransformCache(join(mainCheckout, 'tmp/dev-transform-cache')), {
     // The watched bundle (--watch, and the one built for remote requests) is rebuilt on every edit, and source maps are half of each rebuild (~2 s of ~4).
     // TWEB_PREVIEW_SOURCEMAP=0 drops them, and with them the way to symbolicate that bundle's logs (src/scripts/symbolicate-logs.js).
     name: 'preview-watch-sourcemap',
@@ -644,7 +643,7 @@ export default mergeConfig(baseConfig as any, {
         next();
       });
     }
-  }, staticForRemotePlugin(), previewWatchedBundlePlugin(), {
+  }, staticForRemotePlugin(), previewWatchedBundlePlugin(), bundledDevPlugin(cacheControlFor), {
     name: 'preview-auth-seed',
     transformIndexHtml(html: string) {
       return {

@@ -8,6 +8,7 @@ import {IconTsx} from '@components/iconTsx';
 import SetTransition from '@components/singleTransition';
 import tooltipController from '@helpers/tooltipController';
 import {snap} from '@components/chat/bubbleShape';
+import {hotReopen} from '@helpers/hotModule';
 
 const KEEP_TOOLTIP = true;
 const tooltipOverlayClickHandler = new OverlayClickHandler(undefined, true);
@@ -143,6 +144,12 @@ export default function showTooltip({
     });
 
     let closed = false;
+    const forget = import.meta.hot && hotReopen(import.meta.hot, () => {
+      onClose = undefined;
+      close();
+      unregisterTooltip();
+      dispose();
+    }, undefined);
     const onToggle = (open: boolean) => {
       if(open) {
         return;
@@ -156,6 +163,7 @@ export default function showTooltip({
         duration: 200,
         forwards: false,
         onTransitionEnd: () => {
+          forget?.();
           unregisterTooltip();
           onClose?.();
           dispose();
