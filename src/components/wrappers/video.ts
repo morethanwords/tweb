@@ -575,6 +575,9 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   }
 
   let renderDeferred = deferredPromise<void>();
+  // A source let go of before it can play fires neither `canplay` nor `error`: its load would never end, and never give
+  // its slot back to a queue that outlives it (the News feed's).
+  middleware.onClean(() => renderDeferred.resolve());
   const postEvents = inline && new AbortController();
   if(postEvents) middleware.onClean(() => postEvents.abort());
   video.addEventListener('error', (e) => {
@@ -823,7 +826,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   } else {
     res.loadPromise = !lazyLoadQueue || !container ?
       (await load()).render :
-      (lazyLoadQueue.push({div: container, load: () => load().then(({render}) => render)}), Promise.resolve());
+      (lazyLoadQueue.push({div: container, middleware, heavy: supportsStreaming || doc.type === 'video', load: () => load().then(({render}) => render)}), Promise.resolve());
   }
 
   if(res.thumb) {

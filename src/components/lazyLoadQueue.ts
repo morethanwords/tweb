@@ -58,7 +58,8 @@ export default class LazyLoadQueue extends LazyLoadQueueIntersector {
 
   public async processItem(item: LazyLoadElement) {
     await super.processItem(item);
-    this.intersector.unobserve(item.div);
+    // a video waits on the same element as its poster, which can be loaded long before it
+    if(!this.queue.some(({div}) => div === item.div)) this.intersector.unobserve(item.div);
   }
 
   protected addElement(method: 'push' | 'unshift', el: LazyLoadElement) {
@@ -72,9 +73,9 @@ export default class LazyLoadQueue extends LazyLoadQueueIntersector {
     return true;
   }
 
-  public setAllSeen() {
+  public setAllSeen(filter?: (item: LazyLoadElement) => boolean) {
     this.queue.forEach((item) => {
-      item.wasSeen = true;
+      item.wasSeen ||= !filter || filter(item);
     });
 
     this.setProcessQueueTimeout();

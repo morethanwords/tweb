@@ -517,7 +517,8 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
       }
 
       const promise = new Promise<HTMLVideoElement[] | HTMLImageElement[]>((resolve, reject) => {
-        if(inlineEmoji) videoMiddleware?.onClean(() => reject(middlewareError));
+        // a video let go of before it can play fires no event, and its load would hold a slot of the queue for good
+        if(inlineEmoji || (isAnimated && lazyLoadQueue)) videoMiddleware?.onClean(() => reject(middlewareError));
         const r = () => {
           if(middleware && !middleware()) {
             reject(middlewareError);

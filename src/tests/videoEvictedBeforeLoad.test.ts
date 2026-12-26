@@ -1,11 +1,15 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {getMiddleware} from '@helpers/middleware';
+import pause from '@helpers/schedulers/pause';
 import generateEmptyThumb from '@lib/storages/utils/thumbs/generateEmptyThumb';
 import '@helpers/peerIdPolyfill';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {ThumbCache} from '@lib/storages/thumbs';
-import type {LazyLoadElementBase} from '@components/lazyLoadQueueBase';
+import type {LazyLoadElement} from '@components/lazyLoadQueueIntersector';
+import type LazyLoadQueue from '@components/lazyLoadQueue';
+import type {Middleware} from '@helpers/middleware';
+import StickerType from '@config/stickerType';
 
 const mocks = vi.hoisted(() => {
   const noop = vi.fn();
@@ -19,13 +23,16 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock('@lib/apiManagerProxy', () => ({default: mocks.apiManagerProxy}));
+vi.mock('@environment/videoSupport', async(importOriginal) => ({...await importOriginal<object>(), IS_WEBM_SUPPORTED: true}));
 
 let wrapVideo: typeof import('@components/wrappers/video').default;
+let wrapSticker: typeof import('@components/wrappers/sticker').default;
 let downloadMediaURL: ReturnType<typeof vi.spyOn>;
 
 beforeAll(async() => {
   stubBrowserGlobals();
   wrapVideo = (await import('@components/wrappers/video')).default;
+  wrapSticker = (await import('@components/wrappers/sticker')).default;
   downloadMediaURL = vi.spyOn((await import('@lib/appDownloadManager')).default, 'downloadMediaURL');
 }, 180e3);
 
@@ -33,6 +40,17 @@ afterEach(() => {
   downloadMediaURL.mockReset();
   document.body.replaceChildren();
 });
+
+/** What a wrapper put in the queue, and what the wrapper gave back. */
+async function queueMedia<T>(wrap: (options: {container: HTMLElement, lazyLoadQueue: LazyLoadQueue, middleware: Middleware}) => Promise<T>) {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const push = vi.fn();
+  const middlewareHelper = getMiddleware();
+  const result = await wrap({container, lazyLoadQueue: {queueId: 1, push} as any, middleware: middlewareHelper.get()});
+  expect(push).toHaveBeenCalledOnce();
+  return {item: push.mock.calls[0][0] as LazyLoadElement, middlewareHelper, result};
+}
 
 async function wrapCachedGif() {
   const doc = {
@@ -54,28 +72,20 @@ async function wrapCachedGif() {
     return cacheContext.url;
   });
 
-  const container = document.createElement('div');
-  document.body.append(container);
-  const push = vi.fn();
-  const {video} = await wrapVideo({
+  const {item, middlewareHelper, result: {video}} = await queueMedia((options) => wrapVideo({
     doc,
-    container,
     boxWidth: 320,
     boxHeight: 240,
     canAutoplay: true,
-    lazyLoadQueue: {queueId: 1, push} as any,
-    middleware: getMiddleware().get()
-  });
-
-  expect(push).toHaveBeenCalledOnce();
-  const item = push.mock.calls[0][0] as LazyLoadElementBase;
+    ...options
+  }));
   const evict = () => mocks.state.cacheContext = generateEmptyThumb('full');
   const playsFrom = async(render: Promise<unknown>, url: string) => {
     await vi.waitFor(() => expect(video!.src).toBe(url));
     video!.dispatchEvent(new Event('canplay'));
     await expect(render).resolves.toBeDefined();
   };
-  return {doc, item, evict, playsFrom};
+  return {doc, item, evict, playsFrom, video: video!, middlewareHelper};
 }
 
 describe('a GIF cached when its bubble was built', () => {
@@ -94,5 +104,56 @@ describe('a GIF cached when its bubble was built', () => {
 
     await playsFrom(item.load(), 'blob:cached');
     expect(downloadMediaURL).not.toHaveBeenCalled();
+  });
+});
+
+test('a video is queued as heavy, read whole or as it plays, and a GIF is not', async() => {
+  const {doc, item} = await wrapCachedGif();
+  expect(item.heavy).toBe(false);
+
+  for(const supportsStreaming of [false, true]) {
+    const {item} = await queueMedia((options) => wrapVideo({
+      doc: {...doc, type: 'video', supportsStreaming},
+      canAutoplay: true,
+      ...options
+    }));
+    expect(item.heavy).toBe(true);
+  }
+});
+
+describe('media whose bubble goes before it can play', () => {
+  const sticker = {
+    _: 'document', id: '3', mime_type: 'video/webm', type: 'sticker', sticker: StickerType.WebM, w: 512, h: 512, size: 1, attributes: []
+  } as any as MyDocument;
+  const stickerOptions = {doc: sticker, width: 100, height: 100, group: 'none', play: true, withThumb: false} as const;
+
+  test('a video gives its slot in the queue back', async() => {
+    const {item, video, middlewareHelper} = await wrapCachedGif();
+    const render = item.load();
+    await vi.waitFor(() => expect(video.src).toBe('blob:cached'));
+
+    middlewareHelper.destroy();
+    await expect(render).resolves.toBeDefined();
+  });
+
+  test('a video sticker gives its slot in the queue back', async() => {
+    mocks.state.cacheContext = {type: 'full', downloaded: 1, url: 'blob:sticker'};
+    const {item, middlewareHelper} = await queueMedia(({container, ...options}) => wrapSticker({...stickerOptions, div: container, ...options}));
+
+    const cancelled = expect(item.load()).rejects.toMatchObject({type: 'MIDDLEWARE'});
+    middlewareHelper.destroy();
+    await cancelled;
+  });
+
+  test('a video sticker drawn without a queue is not rejected: few of its callers look at the render', async() => {
+    mocks.state.cacheContext = {type: 'full', downloaded: 1, url: 'blob:sticker'};
+    const middlewareHelper = getMiddleware();
+    const {render} = await wrapSticker({...stickerOptions, div: document.createElement('div'), middleware: middlewareHelper.get()});
+    const rejected = vi.fn();
+    render!.catch(rejected);
+
+    middlewareHelper.destroy();
+    await pause(0);
+    expect(rejected).not.toHaveBeenCalled();
   });
 });

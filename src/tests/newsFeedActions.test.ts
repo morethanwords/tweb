@@ -405,7 +405,7 @@ describe('a channel post forwarded elsewhere', () => {
     expect(thread.reportEvent).toHaveBeenCalledWith(expect.objectContaining({surface: 'group'}));
 
     const comments = setup({peerId: GROUP, type: ChatType.Discussion, threadId: 101});
-    comments.keep(post(101, {peerId: GROUP, fwd_from: {channel_post: 3, saved_from_msg_id: 3}}));
+    comments.keep(post(101, {peerId: GROUP, fwd_from: {saved_from_peer: {_: 'peerChannel', channel_id: 7}, saved_from_msg_id: 3}}));
     comments.actions.openMedia(forwarded(GROUP, 5), 'photo', 'none');
     expect(comments.reportEvent).toHaveBeenCalledWith(expect.objectContaining({surface: 'discussion'}));
   });

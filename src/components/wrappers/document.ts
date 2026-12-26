@@ -262,6 +262,7 @@ export default async function wrapDocument({
         loadPromises,
         withoutPreloader: true,
         lazyLoadQueue,
+        middleware,
         size: choosePhotoSize(doc, 54, 54, true),
         managers
       });

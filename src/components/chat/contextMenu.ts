@@ -2408,9 +2408,9 @@ export default class ChatContextMenu {
       threadMessage = (await this.managers.appMessagesManager.getMessageByPeer(peerId, threadId)) as Message.message | undefined;
     }
 
-    const isDiscussionFromChannel = isChannelPostDiscussion(threadMessage);
-    const channelPost = isDiscussionFromChannel ? threadMessage?.fwd_from?.channel_post : undefined;
-    const usernamePeerId = isDiscussionFromChannel && threadMessage?.fromId !== undefined ? threadMessage.fromId : peerId;
+    const postHeader = isChannelPostDiscussion(threadMessage) ? threadMessage?.fwd_from : undefined;
+    const channelPost = postHeader?.saved_from_msg_id;
+    const usernamePeerId = postHeader?.saved_from_peer ? getPeerId(postHeader.saved_from_peer) : peerId;
     const username = await this.managers.appPeersManager.getPeerUsername(usernamePeerId);
     const msgId = getServerMessageId(mid);
     let url = 'https://t.me/';

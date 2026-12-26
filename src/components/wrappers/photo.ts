@@ -334,7 +334,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     loadThumbPromise = loadPromise = (await load()).render;
   } else {
     if(!lazyLoadQueue || !container) loadPromise = (await load()).render;
-    else lazyLoadQueue.push({div: container, load: () => load().then(({download}) => download)});
+    else lazyLoadQueue.push({div: container, middleware, load: () => load().then(({download}) => download)});
   }
 
   if(loadPromises && loadThumbPromise) {

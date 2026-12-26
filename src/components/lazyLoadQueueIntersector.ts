@@ -5,6 +5,8 @@ import VisibilityIntersector from '@components/visibilityIntersector';
 export type LazyLoadElement = Omit<LazyLoadElementBase, 'load'> & {
   load: (target?: HTMLElement) => Promise<any>,
   div: HTMLElement
+  /** A video, tens of megabytes: a streamed one goes on reading even while it is paused. */
+  heavy?: boolean,
   wasSeen?: boolean,
   visible?: boolean
 };

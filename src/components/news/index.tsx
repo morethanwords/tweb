@@ -1,6 +1,7 @@
 import {createStore, reconcile} from 'solid-js/store';
 import {batch, children as resolveChildren, createComputed, createEffect, createMemo, createSignal, createUniqueId, For, JSX, mapArray, on, onCleanup, onMount, Show, untrack} from 'solid-js';
 import LazyLoadQueue from '@components/lazyLoadQueue';
+import type {LazyLoadElement} from '@components/lazyLoadQueueIntersector';
 import {insert} from 'solid-js/web';
 import mountAfter from '@components/mountAfter';
 import type {Chat, Message, SponsoredMessage} from '@layer';
@@ -9,6 +10,7 @@ import {NULL_PEER_ID} from '@appManagers/constants';
 import {FullMid, makeFullMid} from '@appManagers/utils/messages/fullMid';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import pause from '@helpers/schedulers/pause';
+import throttle from '@helpers/schedulers/throttle';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import {afterQuietPeriod} from '@helpers/schedulers/debounce';
 import getLayoutScale from '@helpers/dom/getLayoutScale';
@@ -153,7 +155,12 @@ const SCROLL_ANCHOR_HOLD = 3000;
 const PUT_AWAY_AFTER = 3000;
 const PUT_AWAY_SCREENS = 2;
 const BRING_BACK_SCREENS = 1;
+/** Usually just the next video. */
+const VIDEO_AHEAD_SCREENS = .5;
 const BUBBLES_WAIT = 400;
+const LOAD_AHEAD_INTERVAL = 200;
+/** Not a chat's: with an ID of its own the media of the chat opened over News is downloaded before the feed's. */
+const NEWS_QUEUE_ID = -1;
 /** Rendering a full 100-post page at once took about 150 ms on the main thread. */
 const BUBBLES_AT_ONCE = 10;
 const BUBBLES_ABOVE = 4;
@@ -324,6 +331,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   // Prepared bubbles queue media before the view switches. Clearing the card queue must not cancel those loads.
   const bubblesLazyLoadQueue = new LazyLoadQueue();
   onCleanup(() => bubblesLazyLoadQueue.clear());
+  lazyLoadQueue.queueId = bubblesLazyLoadQueue.queueId = NEWS_QUEUE_ID;
   const makeBubbleHost = () => new NewsBubbleHost(managers, {
     animationGroup: NEWS_ANIMATION_GROUP,
     lazyLoadQueue: bubblesLazyLoadQueue,
@@ -737,6 +745,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
   const CARD = '[data-news-key], [data-news-dismissed]';
   const keyOf = (card: Element) => (card as HTMLElement).dataset.newsKey ?? (card as HTMLElement).dataset.newsDismissed;
   const liveCardOf = (key: string) => content.querySelector<HTMLElement>(`[data-news-key="${CSS.escape(key)}"]`);
+  const liveCardAround = (element: Element) => {
+    const card = element.closest?.<HTMLElement>('[data-news-key]');
+    return card && content.contains(card) ? card : undefined;
+  };
   // A card as it stands: drawn, dismissed, or put away into its stand-in.
   const cellOf = (key: string) => {
     const escaped = CSS.escape(key);
@@ -883,6 +895,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     const height = scrollable.clientHeight;
     return {top: scrollable.scrollTop - screens * height, bottom: scrollable.scrollTop + (screens + 1) * height};
   };
+  const isWithin = (card: HTMLElement, {top, bottom}: ReturnType<typeof aroundSight>) => {
+    const offset = getOffsetTopIn(card, scrollable);
+    return offset < bottom && offset + card.offsetHeight > top;
+  };
   const putAwayFar = () => {
     const current = untrack(feed);
     if(!current || !scrollable.clientHeight) return;
@@ -891,15 +907,14 @@ function NewsIsland(props: {chatOpen: boolean}) {
       return;
     }
 
-    const {top, bottom} = aroundSight(PUT_AWAY_SCREENS);
+    const near = aroundSight(PUT_AWAY_SCREENS);
     const active = content.ownerDocument.activeElement;
     const heights = new Map(untrack(putAwayHeights));
     const before = heights.size;
     content.querySelectorAll<HTMLElement>(CARD).forEach((card) => {
-      const offset = getOffsetTopIn(card, scrollable), height = card.offsetHeight;
-      if(offset + height <= top || offset >= bottom) {
+      if(!isWithin(card, near)) {
         const key = keyOf(card);
-        if(key !== undefined && !card.contains(active)) heights.set(key, height);
+        if(key !== undefined && !card.contains(active)) heights.set(key, card.offsetHeight);
       }
     });
     if(heights.size !== before) setPutAway({of: current, expanded: untrack(expanded), heights});
@@ -940,12 +955,25 @@ function NewsIsland(props: {chatOpen: boolean}) {
     bringBack(near);
   };
   const scheduleBringBack = createAppWindowFrameScheduler(bringBackNear);
+  // Media loads ahead of sight, as in a chat, but only of the cards that stay drawn: a page can hold 100 posts. The
+  // queues' own observer cannot do it: `content-visibility` skips what is inside the cards out of sight.
+  const loadAhead = throttle(() => {
+    if(!visible() || !documentVisible()) return;
+    const near = aroundSight(PUT_AWAY_SCREENS), next = aroundSight(VIDEO_AHEAD_SCREENS);
+    const isNear = ({div, heavy}: LazyLoadElement) => {
+      const card = liveCardAround(div);
+      return !!card && isWithin(card, heavy ? next : near);
+    };
+    lazyLoadQueue.setAllSeen(isNear);
+    bubblesLazyLoadQueue.setAllSeen(isNear);
+  }, LOAD_AHEAD_INTERVAL, false);
   onMount(() => {
     standIns = content.getElementsByClassName('news-stand-in') as HTMLCollectionOf<HTMLElement>;
     // The ads' pass reads the list before the stand-ins brought back change it.
     const scheduleNear = () => {
       scheduleAdsPlacing();
       scheduleBringBack();
+      loadAhead();
     };
     subscribeOn(scrollable)('scroll', () => {
       scheduleNear();
@@ -955,6 +983,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     onCleanup(observeResize(scrollable, scheduleNear));
     onCleanup(observeResize(content, () => scheduleBringBack()));
     createEffect(on([items, expanded], () => schedulePutAway()));
+    createEffect(on([items, expanded, putAway, visible, documentVisible], () => loadAhead()));
   });
   const wholePosts = new Set<string>();
   // A stable slot keeps Solid from reinserting visible siblings during reconciliation, which would restart hover
@@ -2520,8 +2549,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
           return;
         }
 
-        const over = (e.target as HTMLElement).closest?.<HTMLElement>('[data-news-key]');
-        const next = over && content.contains(over) && items().find((item) => item.key === over.dataset.newsKey);
+        const over = liveCardAround(e.target as HTMLElement);
+        const next = over && items().find((item) => item.key === over.dataset.newsKey);
         if(next) showPeek(next);
       };
       const release = () => {
