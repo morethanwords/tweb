@@ -63,6 +63,18 @@ function renderAnswers(initial: OptionProps[], multiple = false) {
   return {group, options, onToggle, setAnswers};
 }
 
+it('a poll that is only to look at takes no press and is told as disabled', () => {
+  Modes.a11y = true;
+  const {options, onToggle} = renderAnswers([{readOnly: true}, {readOnly: true}], true);
+  options.forEach((option) => {
+    option.click();
+    pressKey(option, 'Enter');
+    expect(option.getAttribute('aria-disabled')).toBe('true');
+    expect(option.getAttribute('tabindex')).toBe('-1');
+  });
+  expect(onToggle).not.toHaveBeenCalled();
+});
+
 describe('poll answers without the a11y layer', () => {
   beforeEach(() => Modes.a11y = false);
 

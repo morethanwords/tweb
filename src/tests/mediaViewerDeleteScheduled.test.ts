@@ -10,17 +10,39 @@ const CHANNEL_ID = (5 as ChatId).toPeerId(true);
 
 let AppMediaViewer: typeof import('@components/mediaViewer').default;
 
-async function deleteFromViewer(isScheduled: boolean) {
-  const viewer = new AppMediaViewer().setSearchContext({
+function makeViewer(isScheduled?: boolean) {
+  return new AppMediaViewer().setSearchContext({
     peerId: CHANNEL_ID,
     inputFilter: {_: 'inputMessagesFilterPhotoVideo'},
     useSearch: false,
     isScheduled
   });
+}
+
+async function deleteFromViewer(isScheduled: boolean) {
+  const viewer = makeViewer(isScheduled);
   const message = {_: 'message', peerId: CHANNEL_ID, mid: 5, pFlags: {}};
   (viewer as any).target = {peerId: CHANNEL_ID, mid: 5, message, element: document.createElement('img')};
   await viewer.onDeleteClick();
   return showDeleteMessagesPopup.mock.lastCall;
+}
+
+async function shownActions(pFlags: Record<string, boolean>, isScheduled?: boolean) {
+  const viewer = makeViewer(isScheduled);
+  (viewer as any).managers = {
+    appPeersManager: {noForwards: async() => false},
+    appMessagesManager: {canForward: async() => true, canDeleteMessage: async() => true}
+  };
+  const setVisibility = vi.spyOn(viewer as any, 'setMessageActionVisibility').mockImplementation(() => {});
+  vi.spyOn(viewer as any, '_openMedia').mockResolvedValue(undefined);
+  vi.spyOn(viewer as any, 'setCaption').mockImplementation(() => {});
+  const message = {
+    _: 'message', peerId: CHANNEL_ID, mid: 5, fromId: CHANNEL_ID, date: 0, message: '', pFlags,
+    media: {_: 'messageMediaPhoto', pFlags: {}, photo: {_: 'photo', id: 1, pFlags: {}, sizes: []}}
+  };
+  void viewer.openMedia({message, target: document.createElement('img')} as any);
+  await vi.waitFor(() => expect(setVisibility.mock.calls.length).toBeGreaterThan(1));
+  return setVisibility.mock.lastCall![0];
 }
 
 beforeAll(async() => {
@@ -36,4 +58,15 @@ test('a scheduled message is deleted from the queue', async() => {
 
 test('a published message is deleted from the chat', async() => {
   expect(await deleteFromViewer(false)).toEqual([CHANNEL_ID, [5], ChatType.Chat, expect.any(Function)]);
+});
+
+test('a published message can be forwarded and saved', async() => {
+  expect(await shownActions({})).toMatchObject({cantForward: false, cantDownload: false});
+});
+
+test.each([
+  ['a scheduled message', {is_scheduled: true}, true],
+  ['a welcome message', {ephemeral: true, welcome_template: true}, false]
+])('%s can be saved, not forwarded: under its id the chat has another one', async(_, pFlags, isScheduled) => {
+  expect(await shownActions(pFlags, isScheduled)).toMatchObject({cantForward: true, cantShareAtTime: true, cantDownload: false});
 });

@@ -75,6 +75,7 @@ import {isWalletReleased} from '@lib/wallet/release';
 import {tryDecodeURIComponent} from '@helpers/string/parseUriParams';
 import type {AppManagers} from '@lib/managers';
 import splitBotLinkList from '@appManagers/utils/bots/splitBotLinkList';
+import {ChatType} from '@components/chat/chatType';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {paymentFinished} from '@components/popups/paymentHandle';
 
@@ -183,9 +184,14 @@ export class InternalLinkProcessor {
       callback: ({element, uriParams}) => {
         const {command, bot} = uriParams;
         const chat = appImManager.chat;
+        // * a welcome message is what a newcomer gets, no one is there to answer a command yet
+        if(chat.type === ChatType.Welcome) return;
+        // * the next chat is on its way, and the link is of the one being left
+        if(chat.input?.isSendHeldByOpening()) return;
         let sendingParams = chat.input?.getEphemeralSendingSnapshot() || {
           peerId: chat.peerId,
-          threadId: chat.threadId
+          threadId: chat.threadId,
+          sendAsPeerId: chat.input?.sendAsPeerId
         };
         const bubble = findUpClassName(element, 'bubble');
         if(
@@ -203,10 +209,27 @@ export class InternalLinkProcessor {
           }
         }
 
-        return this.managers.appMessagesManager.sendText({
+        const text = '/' + command + (bot ? '@' + bot : '');
+        // * by the chat's own managers: the time may be chosen once the tab is in another account
+        const send = () => chat.managers.appMessagesManager.sendText({
           ...sendingParams,
-          text: '/' + command + (bot ? '@' + bot : ''),
+          ...(chat.type === ChatType.Scheduled && {
+            scheduleDate: chat.input.scheduleDate,
+            scheduleRepeatPeriod: chat.input.scheduleRepeatPeriod
+          }),
+          text,
           noMarkdown: true
+        });
+
+        if(chat.type !== ChatType.Scheduled) return send();
+        if(chat.input.getEphemeralCommandResolution(text).state !== 'none') {
+          toastNew({langPackKey: 'Ephemeral.CantSchedule'});
+          return;
+        }
+
+        chat.input.getReadyToSend(() => {
+          void send();
+          chat.input.resetSendingFlags();
         });
       }
     });

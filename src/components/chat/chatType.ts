@@ -50,8 +50,13 @@ export function translatesOwnMessage(type: ChatType, message: Message.message) {
     !(message.rich_message && hasRichMessageChecklist(message.rich_message));
 }
 
+/** Another's message, by the same rule; an ephemeral one is translated by its text, not by its id */
+export function translatesOthersMessage(type: ChatType, message: Message.message) {
+  return isHistoryMessage(type, message) || (!isNonHistoryChatType(type) && isEphemeralMessage(message));
+}
+
 export function translatesMessage(type: ChatType, message: Message.message) {
-  return !message.pFlags.out || translatesOwnMessage(type, message);
+  return message.pFlags.out ? translatesOwnMessage(type, message) : translatesOthersMessage(type, message);
 }
 
 /**

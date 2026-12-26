@@ -3,6 +3,7 @@ import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import I18n from '@lib/langPack';
 import ChatInput from '@components/chat/input';
+import deferredPromise from '@helpers/cancellablePromise';
 import {ChatType} from '@components/chat/chatType';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -754,6 +755,49 @@ test('a sticker whose checks outlast the dictation it was chosen in does not end
   expect(dictation.finishForSend).toHaveBeenCalledWith(3);
 });
 
+describe('a sticker still on its way when another chat, or the next story, is gone to', () => {
+  const leaves: [string, (host: any) => void][] = [
+    ['another chat', (host) => host.chat.peerId = 43],
+    ['the next story', (host) => host.replyToStoryId = 2]
+  ];
+
+  function send() {
+    const {host, type, field} = setup();
+    type('smile');
+    host.dictation = dictationDouble(3);
+    host.chat.type = 'stories';
+    host.replyToStoryId = 1;
+    const doc = deferredPromise<any>(), confirmed = deferredPromise<boolean>();
+    stickerSendHost(host, () => doc);
+    host.isSendingConfirmed = vi.fn(() => confirmed);
+    const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+    const sending = host.sendMessageWithDocument({document: 7, clearDraft: true});
+    return {host, field, sendFile, sending, confirmed, load: () => doc.resolve({_: 'document', id: 7, type: 'sticker'})};
+  }
+
+  test.each(leaves)('%s, before the sticker is loaded: it is sent nowhere', async(_, leave) => {
+    const {host, sendFile, sending, load} = send();
+    await vi.waitFor(() => expect(host.managers.appDocsManager.getDoc).toHaveBeenCalled());
+    host.scheduleDate = 500;
+    leave(host);
+    load();
+    expect(await sending).toBe(false);
+    expect(sendFile).not.toHaveBeenCalled();
+    expect(host.scheduleDate).toBeUndefined();
+  });
+
+  test.each(leaves)('%s, while it is confirmed: it goes where it was meant to, and the field there is left alone', async(_, leave) => {
+    const {host, field, sendFile, sending, load, confirmed} = send();
+    load();
+    await vi.waitFor(() => expect(host.isSendingConfirmed).toHaveBeenCalled());
+    leave(host);
+    confirmed.resolve(true);
+    expect(await sending).toBe(true);
+    expect(sendFile).toHaveBeenCalledWith(expect.objectContaining({peerId: 42, clearDraft: false}));
+    expect(field()).toBe('smile');
+  });
+});
+
 test('a sticker suggestion that clears the draft leaves the draft alone when a dictation started while it was checked', async() => {
   const {host, type, field} = setup();
   type('new words');
@@ -782,6 +826,7 @@ test('a sticker suggestion that clears the draft leaves the draft alone when a d
 test('an edit being saved holds the field as a message on its way out does: no dictation starts into it meanwhile', async() => {
   let release!: () => void;
   const host = Object.assign(Object.create(ChatInput.prototype), {
+    chat: {},
     editMsgId: 5,
     dictation: {onSendPress: () => false, settleForSend: vi.fn(), finishForSend: vi.fn()},
     canSendPlain: () => true,

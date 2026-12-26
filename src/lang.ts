@@ -2271,6 +2271,8 @@ const lang = {
   'PrivacyForwardsTitle': 'Who can add a link to my account when forwarding my messages?',
   'Reminders': 'Reminders',
   'ScheduledMessages': 'Scheduled Messages',
+  'ScheduledMessages.BotActionUnavailable': 'This action will become available after the message is published.',
+  'ScheduledMessages.PollUnavailable': 'Voting will become available after the message is published.',
   'LastSeenTitle': 'Who can see my Last Seen time?',
   'SessionsTitle': 'Active Sessions',
   'CurrentSession': 'This device',

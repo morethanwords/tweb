@@ -187,6 +187,36 @@ describe.each(PLACES)('%s', (_, where, isMonoforum) => {
     expect(saves()).toEqual(['0:Typed in A']);
   });
 
+  test('Enter in A, still shown while B is opened, sends nothing: the text stays A\'s draft, and B sends its own once shown', async() => {
+    const {host, editor, go, layOut, open, type, saves} = setup(where, isMonoforum);
+    const send = host.sendFieldMessage = vi.fn(async() => {});
+    await open(A);
+    type('Typed in A');
+    go(B);
+    host.sendSilent = true;
+    await host.sendMessage();
+    expect(send).not.toHaveBeenCalled();
+    expect(host.sendSilent).toBeUndefined();
+    expect(saves()).toEqual(['0:Typed in A']);
+
+    await layOut();
+    await settle();
+    expect(editor.getRichValue().value).toBe(B_DRAFT);
+    await host.sendMessage();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  test('a sticker, a GIF or an inline result picked in A, still shown while B is opened, does not go to B', async() => {
+    const {host, go, layOut, open} = setup(where, isMonoforum);
+    await open(A);
+    expect(host.handOffForQuickSend()).toBe(true);
+    go(B);
+    expect(host.handOffForQuickSend()).toBe(false);
+    await layOut();
+    await settle();
+    expect(host.handOffForQuickSend()).toBe(true);
+  });
+
   test('B opened and left before its draft is back in the field keeps its draft', async() => {
     const {holdDrafts, layOut, open, go, saves} = setup(where, isMonoforum);
     await open(A);
@@ -333,6 +363,124 @@ test('a field given a block in an editor of another schema while its draft comes
   release();
   await settle();
   expect(saves()).toEqual(['1:']);
+});
+
+test('a bot command picked in A, still shown while B is opened, does not take the place of A\'s text', async() => {
+  const {host, editor, open, go, type} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  type('Typed in A');
+  go(B);
+  expect(host.sendBotCommand('/start')).toBe(false);
+  expect(send).not.toHaveBeenCalled();
+  expect(editor.getRichValue().value).toBe('Typed in A');
+});
+
+test('an edit in A, still shown while B is opened, is not taken for B\'s', async() => {
+  const {host, open, go} = setup();
+  const save = host.saveEditedMessage = vi.fn(async() => {});
+  await open(A);
+  host.editMsgId = 5;
+  await host.sendMessage();
+  expect(save).toHaveBeenCalledOnce();
+  go(B);
+  await host.sendMessage();
+  expect(save).toHaveBeenCalledOnce();
+});
+
+test('an edit in A, put away as B is opened, leaves the field empty: B\'s draft is not sent from there, A\'s is not erased', async() => {
+  const {host, editor, layOut, open, go, saves, fromElsewhere} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  fromElsewhere(A, 'The draft of A');
+  await settle();
+  Object.assign(host, {helperType: 'edit', editMsgId: 5});
+  editor.setTextWithEntities('Edited');
+  go(B);
+  host.clearHelper();
+  await settle();
+  expect(editor.getRichValue().value).toBe('');
+  await host.sendMessage();
+  expect(send).not.toHaveBeenCalled();
+
+  go(A);
+  go(C);
+  expect(saves()).toEqual([]);
+
+  await open(A);
+  expect(editor.getRichValue().value).toBe('The draft of A');
+  go(B);
+  await layOut();
+  await settle();
+  expect(editor.getRichValue().value).toBe(B_DRAFT);
+});
+
+test('a chat come back to before the next one opened sends its field', async() => {
+  const {host, open, go, type} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  type('Typed in A');
+  go(B);
+  go(A);
+  await host.sendMessage();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test.each([
+  ['Saved Messages by chat', ChatType.Saved],
+  ['scheduled messages', ChatType.Scheduled]
+])('a field with no drafts (%s) is sent from there, never to the next chat being opened, and saved for neither', async(_, noDraftsType) => {
+  const {host, clean, open, go, type, saves} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  host.chat.type = noDraftsType;
+  clean();
+  await settle();
+  type('Written there');
+  await host.sendMessage(true);
+  expect(send).toHaveBeenCalledOnce();
+
+  go(B);
+  host.chat.type = ChatType.Chat;
+  await host.sendMessage();
+  expect(send).toHaveBeenCalledOnce();
+  expect(saves()).toEqual([]);
+});
+
+test('B, whose field is ready before the rest of it is on screen, sends nothing till it is', async() => {
+  const {host, open, go, clean, type} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  go(B);
+  host.chat.peerChanged = false;
+  clean();
+  await settle();
+  type('Typed under the title of A');
+  await host.sendMessage();
+  expect(host.handOffForQuickSend()).toBe(false);
+  expect(send).not.toHaveBeenCalled();
+
+  host.chat.peerChanged = true;
+  await host.sendMessage();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test('scheduled messages with a search opening over them publish nothing', async() => {
+  const {host, clean, open, type} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  host.chat.type = ChatType.Scheduled;
+  clean();
+  await settle();
+  type('For later');
+  host.chat.type = ChatType.Search;
+  await host.sendMessage();
+  expect(send).not.toHaveBeenCalled();
+
+  clean();
+  await settle();
+  await host.sendMessage();
+  expect(send).toHaveBeenCalledOnce();
 });
 
 test('a chat come back to before the next one opened saves its field for itself', async() => {

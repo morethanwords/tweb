@@ -2106,7 +2106,8 @@ export class AppDialogsManager {
         return;
       }
 
-      if(e.ctrlKey || e.metaKey) {
+      // * a chat of a channel's direct messages has no address: its row's peer alone is one's own chat with that person
+      if((e.ctrlKey || e.metaKey) && !chat.monoforumThreadId) {
         this.openDialogInNewTab(elem);
         cancelEvent(e);
         return;

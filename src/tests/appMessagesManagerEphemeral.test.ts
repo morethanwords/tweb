@@ -1600,6 +1600,29 @@ describe('AppMessagesManager ephemeral messages', () => {
       expect(edited.entities).toBeUndefined();
     });
 
+    it('changes a template\'s media as a template, not as the chat\'s message of the same id', async() => {
+      const {invokeApi, manager} = makeWelcomeManager();
+      manager.onUpdateNewEphemeralMessage({_: 'updateNewEphemeralMessage', message: template(9)});
+      const [message] = [...manager.getWelcomeMessagesStorage(PEER_ID).values()] as Message.message[];
+      const file = {_: 'document', id: '700', access_hash: '1', file_reference: [1]};
+      Object.assign(manager, {appDocsManager: {getDoc: () => file}, makeDocumentAndMetaForSendingFile: () => ({})});
+      const onUpdateEditMessage = vi.spyOn(manager, 'onUpdateEditMessage');
+      invokeApi.mockClear();
+
+      const entities = [{_: 'messageEntityItalic', offset: 6, length: 3}];
+      await manager.editMessageMedia({message, text: '**a** bcd', sendFileDetails: {file}, options: {entities, invertMedia: true}});
+
+      const [[method, params]] = invokeApi.mock.calls;
+      expect(method).toBe('ephemeral.editMessage');
+      expect(params).toMatchObject({welcome: true, id: 9, message: 'a bcd', invert_media: true, media: {_: 'inputMediaDocument', id: {id: '700'}}});
+      expect(params.entities).toEqual([
+        expect.objectContaining({_: 'messageEntityBold', offset: 0, length: 1}),
+        expect.objectContaining({_: 'messageEntityItalic', offset: 2, length: 3})
+      ]);
+      expect(invokeApi.mock.calls.some(([method]) => method === 'messages.editMessage')).toBe(false);
+      expect(onUpdateEditMessage).not.toHaveBeenCalled();
+    });
+
     it('shows every template as sent by the chat itself, even one a bot admin wrote', () => {
       const {manager} = makeWelcomeManager();
       manager.onUpdateNewEphemeralMessage({_: 'updateNewEphemeralMessage', message: template(7, {

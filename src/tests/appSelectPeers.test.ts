@@ -456,3 +456,29 @@ describe('selector channel members paging', () => {
     expect(selector.renderResultsFunc).not.toHaveBeenCalled();
   });
 });
+
+describe('a choice in a selector that does not select several', () => {
+  it.each(['disabled', 'hidden'])('can be taken back, so the next one is made alone (%s)', (multiSelect) => {
+    const onChange = vi.fn();
+    const selector = Object.assign(Object.create(AppSelectPeers.prototype), {
+      container: document.createElement('div'),
+      selected: new Set(),
+      changes: [],
+      multiSelect,
+      multiSelectWasHidden: multiSelect === 'hidden',
+      onChange
+    });
+    const [refused, next] = [(1).toPeerId(), (2).toPeerId()];
+
+    selector.add({key: refused});
+    selector.removeBatch([refused]);
+    selector.add({key: next});
+
+    expect(selector.getSelected()).toEqual([next]);
+    expect(onChange.mock.calls).toEqual([
+      [1, [{key: refused, add: true}]],
+      [0, [{key: refused, add: false}]],
+      [1, [{key: next, add: true}]]
+    ]);
+  });
+});

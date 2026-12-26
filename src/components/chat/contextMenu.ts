@@ -59,7 +59,7 @@ import Icon from '@components/icon';
 import {ChatInputReplyTo} from '@components/chat/input';
 import {makeFullMid} from '@components/chat/bubbles';
 import AppStatisticsTab from '@components/sidebarRight/tabs/statistics';
-import {ChatType} from './chatType';
+import {ChatType, isHistoryMessage, translatesOthersMessage} from './chatType';
 import {canEditMessageMediaWithEditor, getEditMediaLangKey} from './editMessageMedia';
 import {formatFullSentTime} from '@helpers/date';
 import showToggleReadDatePopup from '@components/popups/toggleReadDate';
@@ -977,7 +977,7 @@ export default class ChatContextMenu {
         onClick: () => {
           this.chat.input.mentionUser(avatarPeerId, false);
         },
-        verify: () => this.chat.canSend('send_plain')
+        verify: () => !this.chat.input.isFieldReplaced && this.chat.canSend('send_plain')
       }, {
         icon: 'search',
         text: 'Search',
@@ -1102,8 +1102,7 @@ export default class ChatContextMenu {
       text: 'Quote',
       onClick: this.onQuoteClick,
       verify: async() =>
-        !isEphemeralMessage(this.message) &&
-        !isAnchoredEphemeralMessage(this.message) &&
+        this.isHistoryMessage() &&
         !isLocalMessage(this.message) &&
         this.hasComposer() &&
         !!((this.message as Message.message).message || (this.message as Message.message).rich_message) &&
@@ -1111,8 +1110,7 @@ export default class ChatContextMenu {
         !this.isTextFromMultipleMessagesSelected &&
         // * the text shown is a translation, one's own messages' too: a quote is of the original
         !this.isShownTranslated() &&
-        // * a reply that cannot be typed here goes to another chat, which a protected message never may
-        (this.chat.bubbles.canForward(this.message) || await this.chat.canReplyHere()) &&
+        await this.canReplyFrom(this.message) &&
         ((this.message as Message.message).rich_message ? (() => {
           const selected = this.selectedText && getRichQuoteSelection(this.selectedText.range);
           return !!selected && !!makeRichQuoteOfSelection(selected, Infinity);
@@ -1130,7 +1128,7 @@ export default class ChatContextMenu {
         canReplyToMessage(this.message) &&
         this.hasComposer() &&
         this.chat.type !== ChatType.Scheduled &&
-        (this.chat.bubbles.canForward(this.message) || await this.chat.canReplyHere())
+        await this.canReplyFrom(this.message)
     }, {
       icon: 'bubblereply',
       text: 'ViewReplies',
@@ -1197,7 +1195,7 @@ export default class ChatContextMenu {
       onClick: this.onAddTaskClick,
       verify: async() => {
         if(this.message._ !== 'message' || this.message.media?._ !== 'messageMediaToDo') return false
-        if(this.message.pFlags.is_outgoing) return false
+        if(this.message.pFlags.is_outgoing || !this.isHistoryMessage()) return false
         return !!(this.message.pFlags.out || this.message.media.todo.pFlags.others_can_append);
       }
     }, {
@@ -1206,6 +1204,7 @@ export default class ChatContextMenu {
       onClick: this.onEditFactCheckClick,
       verify: () => this.mainMessage?.peerId !== undefined &&
         this.mainMessage.mid !== undefined &&
+        this.isHistoryMessage() &&
         this.managers.appMessagesManager.canUpdateFactCheck(this.mainMessage.peerId, this.mainMessage.mid)
     }, {
       icon: 'copy',
@@ -1315,6 +1314,7 @@ export default class ChatContextMenu {
         const messageLanguage = this.messageLanguage;
         const isTextSelected = this.isTextSelected;
         const noForwards = !this.canCopyText();
+        const translatesById = this.translatesById();
 
         if(!this.chat.peerTranslation.canTranslate(true)) {
           hotReloadGuard.showPremiumPopup({feature: 'translations'});
@@ -1326,6 +1326,10 @@ export default class ChatContextMenu {
           }
           if(message?._ === 'message' && message.media?._ === 'messageMediaPoll') {
             textWithEntities = await this.getPollTextWithEntities(message);
+          }
+          if(!textWithEntities && !translatesById) {
+            const {message: text, totalEntities, entities = []} = message as Message.message;
+            textWithEntities = {_: 'textWithEntities', text, entities: totalEntities ?? entities};
           }
 
           const resolvedPeerId = textWithEntities ? peerId : message.peerId;
@@ -1341,7 +1345,9 @@ export default class ChatContextMenu {
           }, SolidJSHotReloadGuardProvider);
         }
       },
-      verify: () => !!this.messageLanguage
+      // * a rich message is translated by its id alone
+      verify: () => !!this.messageLanguage &&
+        (this.isHistoryMessage() || this.isTextSelected || !(this.message as Message.message).rich_message)
     }, {
       icon: 'wallet',
       text: 'WalletSendMoney',
@@ -1366,8 +1372,7 @@ export default class ChatContextMenu {
       icon: 'link',
       text: 'MessageContext.CopyMessageLink1',
       onClick: this.onCopyLinkClick,
-      verify: async() => !isEphemeralMessage(this.message) &&
-        !isAnchoredEphemeralMessage(this.message) &&
+      verify: async() => this.isHistoryMessage() &&
         !this.isLegacy &&
         this.peerId !== undefined &&
         await this.managers.appPeersManager.isChannel(this.peerId) &&
@@ -1452,7 +1457,7 @@ export default class ChatContextMenu {
       onClick: this.onRetractVote,
       verify: () => {
         const poll = (this.message as any).media?.poll as Poll;
-        if(poll?.pFlags.closed || !poll?.chosenIndexes?.length) return false;
+        if(poll?.pFlags.closed || !poll?.chosenIndexes?.length || !this.isHistoryMessage()) return false;
 
         return !poll.pFlags.revoting_disabled;
       }
@@ -1530,7 +1535,7 @@ export default class ChatContextMenu {
         (
           isEphemeralMessage(this.message) || isAnchoredEphemeralMessage(this.message) ?
             !this.chat.selection.isSelecting :
-            this.messagePeerId !== undefined && this.managers.appPeersManager.isChannel(this.messagePeerId)
+            this.isHistoryMessage() && this.messagePeerId !== undefined && this.managers.appPeersManager.isChannel(this.messagePeerId)
         ),
       notDirect: () => true,
       withSelection: true
@@ -1935,9 +1940,9 @@ export default class ChatContextMenu {
       !message.pFlags.is_outgoing &&
       this.hasComposer() &&
       this.chat.type !== ChatType.Scheduled &&
-      (this.chat.bubbles.canForward(message) || await this.chat.canReplyHere());
+      await this.canReplyFrom(message);
     const canCopyLink = !!this.linkToMessage;
-    const canDelete = canDeletePollAnswer({
+    const canDelete = this.isHistoryMessage() && canDeletePollAnswer({
       poll: message.media.poll,
       answer: pollAnswer,
       myId: rootScope.myId,
@@ -2394,8 +2399,26 @@ export default class ChatContextMenu {
     };
   }
 
+  /**
+   * A protected message never goes to another chat, as a reply that cannot be typed here does, or one to another chat's
+   * message found by a search over all of them
+   */
+  private async canReplyFrom(message: MyMessage) {
+    // * `bubbles.canForward` goes by the open chat's rules, not by those of the message's own
+    if(this.chat.isOtherChatsSearch && message.peerId !== this.chat.peerId) return !this.noForwards;
+    return this.chat.bubbles.canForward(message) || await this.chat.canReplyHere();
+  }
+
+  private isHistoryMessage() {
+    return isHistoryMessage(this.chat.type, this.message as Message.message);
+  }
+
+  private translatesById() {
+    return translatesOthersMessage(this.chat.type, this.message as Message.message);
+  }
+
   private async getUrlToMessage() {
-    if(!this.message || !this.messagePeerId || this.messagePeerId.isUser()) {
+    if(!this.message || !this.messagePeerId || this.messagePeerId.isUser() || !this.isHistoryMessage()) {
       return;
     }
 
@@ -2495,32 +2518,23 @@ export default class ChatContextMenu {
     }
   };
 
-  private onReplyClick = async() => {
+  private onReplyClick = () => this.replyTo();
+
+  private onReplyToPollOptionClick = (pollAnswer: PollAnswer.pollAnswer) => this.replyTo(pollAnswer);
+
+  private async replyTo(pollAnswer?: PollAnswer.pollAnswer) {
     const {peerId, message} = this;
     const replyTo = this.chat.input.getChatInputReplyToFromMessage(message);
+    if(pollAnswer) replyTo.replyToPollOption = pollAnswer.option;
 
     if(!await this.chat.canReplyHere()) {
-      replyTo.replyToPeerId = peerId;
+      replyTo.replyToPeerId ??= peerId;
       this.chat.input.createReplyPicker(replyTo);
       return;
     }
 
     this.chat.input.initMessageReply(replyTo);
-  };
-
-  private onReplyToPollOptionClick = async(pollAnswer: PollAnswer.pollAnswer) => {
-    const {peerId, message} = this;
-    const replyTo = this.chat.input.getChatInputReplyToFromMessage(message);
-    replyTo.replyToPollOption = pollAnswer.option;
-
-    if(!await this.chat.canReplyHere()) {
-      replyTo.replyToPeerId = peerId;
-      this.chat.input.createReplyPicker(replyTo);
-      return;
-    }
-
-    this.chat.input.initMessageReply(replyTo);
-  };
+  }
 
   private onAttachedStickersClick = async() => {
     const {managers, chat} = this;
@@ -2832,8 +2846,7 @@ export default class ChatContextMenu {
   private canViewMessageStatistics = async() => {
     const peerId = this.messagePeerId;
     return peerId !== undefined &&
-      !isEphemeralMessage(this.message) &&
-      !isAnchoredEphemeralMessage(this.message) &&
+      this.isHistoryMessage() &&
       await this.managers.appPeersManager.isBroadcast(peerId) &&
       await this.managers.appProfileManager.canViewStatistics(peerId) &&
       !this.message.pFlags.is_outgoing;
@@ -2877,7 +2890,7 @@ export default class ChatContextMenu {
   private canViewPollStatistics = () => {
     return canViewPollStatisticsForMessage(
       this.message,
-      ![ChatType.Logs, ChatType.Static, ChatType.Scheduled].includes(this.chat.type)
+      this.isHistoryMessage()
     );
   };
 

@@ -109,6 +109,34 @@ test.describe('stories window focus', () => {
     // A second read in the same five-second window is debounced, even after playback resumes.
     await expect.poll(() => getReadStories(page), {timeout: 15_000}).toEqual([1, 2]);
   });
+
+  test('a reply typed under one story is not carried to the next, and is back with its own', async({page}) => {
+    await preparePopupSandbox(page, true, {a11y: true});
+    await seedLocalStories(page, {
+      peer: 'megagroup',
+      stories: [{id: 1, pFlags: {public: true}}, {id: 2, pFlags: {public: true}}],
+      photoId: '9001003'
+    });
+    await page.evaluate(async() => {
+      const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
+      getMockManagers().override({
+        appStoriesManager: {getReplyMode: () => ({mode: 'reply'})},
+        appMessagesManager: {canSendToPeer: () => true}
+      });
+    });
+    const viewer = await openLocalStories(page);
+    await pauseStory(viewer);
+    const field = viewer.locator('.input-message-input[contenteditable=true]');
+    await field.click();
+    await page.keyboard.type('For the first');
+    await expect(field).toHaveText('For the first');
+
+    await field.blur();
+    await viewer.press('ArrowRight');
+    await expect(field).toHaveText('');
+    await viewer.press('ArrowLeft');
+    await expect(field).toHaveText('For the first');
+  });
 });
 
 test.describe('story reactions', () => {

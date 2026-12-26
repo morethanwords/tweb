@@ -2,13 +2,12 @@ import {Accessor, createEffect, on} from 'solid-js';
 import Modes from '@config/modes';
 import {bindActiveWindowListener} from '@helpers/appWindow';
 
+/** The viewer goes on to another peer; from story to story of the same one it is `keepStoryReplies` */
 export function followStoryReplyTarget(options: {
   isActive: Accessor<boolean>,
-  storyId: Accessor<number>,
   input: {onTargetLeaving: () => void}
 }) {
   createEffect(on(options.isActive, (active) => !active && options.input.onTargetLeaving(), {defer: true}));
-  createEffect(on(options.storyId, () => options.input.onTargetLeaving(), {defer: true}));
 }
 
 export default function createStoryDictationFocus(options: {

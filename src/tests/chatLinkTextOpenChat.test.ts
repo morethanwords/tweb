@@ -33,6 +33,17 @@ function makeHost(openPeerId: PeerId, openThreadId?: number) {
   };
 }
 
+async function setPeerUnderChatList(host: ReturnType<typeof makeHost>, options: object) {
+  const {activeScreen} = mediaSizes;
+  mediaSizes.activeScreen = ScreenSize.mobile;
+  document.body.classList.add(LEFT_COLUMN_ACTIVE_CLASSNAME);
+  try {
+    await prototype.setPeer.call(host, options);
+  } finally {
+    mediaSizes.activeScreen = activeScreen;
+  }
+}
+
 afterEach(() => {
   document.body.classList.remove(LEFT_COLUMN_ACTIVE_CLASSNAME);
   vi.clearAllMocks();
@@ -49,14 +60,7 @@ describe('a link with a message to write', () => {
 
   test('puts it there too when the open chat is only brought back into view (a narrow window)', async() => {
     const host = makeHost(USER_PEER_ID);
-    const {activeScreen} = mediaSizes;
-    mediaSizes.activeScreen = ScreenSize.mobile;
-    document.body.classList.add(LEFT_COLUMN_ACTIVE_CLASSNAME);
-    try {
-      await prototype.setPeer.call(host, {peerId: USER_PEER_ID, type: ChatType.Chat, text: 'hello'});
-    } finally {
-      mediaSizes.activeScreen = activeScreen;
-    }
+    await setPeerUnderChatList(host, {peerId: USER_PEER_ID, type: ChatType.Chat, text: 'hello'});
 
     expect(host.chat.setPeer).not.toHaveBeenCalled();
     expect(host.managers.appDraftsManager.setDraft).toHaveBeenCalledWith(USER_PEER_ID, undefined, 'hello', undefined);
@@ -94,4 +98,14 @@ describe('a link with a message to write', () => {
 
     expect(host.managers.appDraftsManager.setDraft).not.toHaveBeenCalled();
   });
+});
+
+test.each([
+  ['did not finish: it is set again', false, 1],
+  ['finished: it is only brought back into view', true, 0]
+])('a chat pressed again in the list over it (a narrow window) whose opening %s', async(_, peerChanged, times) => {
+  const host = makeHost(USER_PEER_ID);
+  Object.assign(host.chat, {peerChanged});
+  await setPeerUnderChatList(host, {peerId: USER_PEER_ID, type: ChatType.Chat});
+  expect(host.chat.setPeer).toHaveBeenCalledTimes(times);
 });

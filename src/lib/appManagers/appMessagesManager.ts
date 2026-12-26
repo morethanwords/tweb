@@ -2650,6 +2650,8 @@ export class AppMessagesManager extends AppManager {
     let caption = text || '';
 
     let entities = options.entities || [];
+    // * a template's caption is parsed when it is sent, and the parser moves the entities it is given
+    const templateEntities = message.pFlags.welcome_template && structuredClone(entities);
     if(caption) {
       [caption, entities] = parseMarkdown(caption, entities);
     }
@@ -2734,6 +2736,19 @@ export class AppMessagesManager extends AppManager {
     };
 
     upload();
+
+    // * templates are numbered apart from the chat's messages, one of which may have the same id
+    if(message.pFlags.welcome_template) {
+      try {
+        return await this.editWelcomeMessage(message, text, {
+          newMedia: await sentDeferred,
+          entities: templateEntities,
+          invertMedia: options.invertMedia
+        });
+      } finally {
+        this.releaseTemporaryMediaCache(media);
+      }
+    }
 
     this.runTempUpdateForMessageEdit(message);
 

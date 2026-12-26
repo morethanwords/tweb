@@ -5,6 +5,7 @@ import {createRoot, createSignal} from 'solid-js';
 import ChatInput from '@components/chat/input';
 import ChatRecording from '@components/chat/recording/chatRecording';
 import {followStoryReplyTarget} from '@components/stories/dictationFocus';
+import keepStoryReplies from '@components/stories/replyDrafts';
 import {toastNew} from '@components/toast';
 import {getMiddleware} from '@helpers/middleware';
 
@@ -34,6 +35,9 @@ function storyReply() {
     canSendPlain: () => true,
     isDictationAvailable: () => true,
     isInputEmpty: () => true,
+    getCurrentInputAsDraft: (): undefined => undefined,
+    setReplyTo: vi.fn(),
+    setInputValue: vi.fn(),
     updateSendBtn: vi.fn(),
     startDictation
   }) as ChatInput;
@@ -59,7 +63,8 @@ test.each([
   const [isActive, setActive] = createSignal(true);
   const [storyId, setStoryId] = createSignal(1);
   const dispose = createRoot((dispose) => {
-    followStoryReplyTarget({isActive, storyId, input: reply.input});
+    followStoryReplyTarget({isActive, input: reply.input});
+    keepStoryReplies({peerId: 1 as PeerId, storyId, input: reply.input, drafts: new Map()});
     return dispose;
   });
 

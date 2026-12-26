@@ -408,7 +408,7 @@ describe('poll chosen options', () => {
     delete (hotReloadGuard as any).TranslatableMessageTsx;
   });
 
-  async function openPoll(poll = POLL) {
+  async function openPoll(poll = POLL, pFlags = {}) {
     const requests: {method: string, params: any}[] = [];
     const tabEvents: any = new EventListenerBase();
     const updateHandlers: Record<string, (update: any) => void> = {};
@@ -436,7 +436,7 @@ describe('poll chosen options', () => {
     const managers = new Proxy({}, {get: (_, name) => name === 'appPollsManager' ? pollsManagerFromTab : silentManager});
     registerHotReloadGuard({rootScope: Object.assign(tabEvents, {managers, myId: MY_USER_ID}), TranslatableMessageTsx});
 
-    const message: any = structuredClone(messageWith(poll));
+    const message: any = structuredClone({...messageWith(poll), pFlags});
     message.mid = message.id;
     message.peerId = message.peer_id.chat_id.toPeerId(true);
     message.fromId = message.from_id.user_id.toPeerId(false);
@@ -520,6 +520,18 @@ describe('poll chosen options', () => {
     receiveUpdate(pollWithAnswers(poll.answers.filter((answer) => answer.text.text !== 'First'), poll));
     await vi.waitFor(() => expect(fadingRow(bubble, 'First')).toBeTruthy());
     click(fadingRow(bubble, 'First')!.querySelector('.' + pollStyles.clickableArea)!);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(ticked(bubble)).toEqual([]);
+    expect(votes()).toEqual([]);
+  }, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+  test.each([
+    ['several answers', POLL],
+    ['one answer', SINGLE_POLL]
+  ])('a scheduled poll takes no vote: its id is another message\'s in the chat (%s)', async(_, poll) => {
+    const {bubble, tick, votes} = await openPoll(poll, {is_scheduled: true});
+    tick('Alice');
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(ticked(bubble)).toEqual([]);

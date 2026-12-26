@@ -228,10 +228,10 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
   });
 });
 
-function mountCallbackButton(button: KeyboardInlineButton, messageMid: number, bubbleMid = messageMid, messagePeerId?: PeerId) {
+function mountCallbackButton(button: KeyboardInlineButton, messageMid: number, bubbleMid = messageMid, messagePeerId?: PeerId, pFlags = {}) {
   const chat = makeChat();
   const peerId = messagePeerId ?? chat.peerId;
-  const message = {_: 'message', mid: messageMid, peerId, pFlags: {}} as any;
+  const message = {_: 'message', mid: messageMid, peerId, pFlags} as any;
   const handler = getKeyboardButtonHandler({button, chat: chat as any, message})!;
   const buttonEl = document.createElement('button');
   makeMessageBubble(peerId, bubbleMid).append(buttonEl);
@@ -263,6 +263,18 @@ describe('a callback button under a message sent through an inline bot', () => {
   test('while it is being sent, answers for none', () => {
     pressIn(1234.0001, 1234.0001);
     expect(mocks.callbackButtonClick).not.toHaveBeenCalled();
+  });
+
+  test('under a scheduled message says it works once published: its id is another message\'s in the chat', () => {
+    mountCallbackButton(button, 77, 77, undefined, {is_scheduled: true}).press();
+    expect(mocks.callbackButtonClick).not.toHaveBeenCalled();
+    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'ScheduledMessages.BotActionUnavailable'});
+  });
+
+  test('a button under a scheduled message that asks nobody works', () => {
+    const copy: KeyboardInlineButton = {_: 'keyboardInlineButton', text: 'Tap', type: {_: 'inlineButtonTypeCopy', copy_text: 'code'}};
+    mountCallbackButton(copy, 77, 77, undefined, {is_scheduled: true}).press();
+    expect(mocks.copyTextToClipboard).toHaveBeenCalledWith('code');
   });
 
   test('under a message that came from the server, answers for it', () => {

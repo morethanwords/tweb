@@ -135,6 +135,7 @@ export default class Chat extends EventListenerBase<{
   private setPeerPromiseChangesSearch: boolean;
   private jumpAfterOpening: ChatSetPeerOptions | undefined;
   private bubblelessAfterSetPeer: Promise<void> | undefined;
+  /** The parts (the top bar, the composer) are the open chat's: `false` till its first screen is in */
   public peerChanged: boolean;
 
   public log: ReturnType<typeof logger>;
@@ -1237,6 +1238,13 @@ export default class Chat extends EventListenerBase<{
   }
 
   public setPeer(options: ChatSetPeerOptions) {
+    const isSamePeer = this.appImManager.isSamePeer(this, options);
+    const isInFlight = !!this.setPeerPromise && (Date.now() - this.setPeerPromiseStartedAt) < STUCK_SET_PEER_TIMEOUT;
+    // * the opening failed or is stuck, and the last chat's parts are still up: the chat is opened anew, or its list
+    // * would come under them, with a field that is not its own
+    const reopens = isSamePeer && !isInFlight && this.peerChanged === false;
+    if(reopens) options = {...options, type: options.type ?? this.type};
+
     const {peerId, threadId, monoforumThreadId, messages, type} = options;
     if(!peerId) {
       this.inited = undefined;
@@ -1249,7 +1257,7 @@ export default class Chat extends EventListenerBase<{
       this.inited = true;
     }
 
-    const samePeer = this.appImManager.isSamePeer(this, options);
+    const samePeer = isSamePeer && !reopens;
     if(samePeer && options.hasOwnProperty('newsVisit')) {
       this.newsVisit = options.newsVisit;
     }
@@ -1278,7 +1286,7 @@ export default class Chat extends EventListenerBase<{
           this.autoDownload = useAutoDownloadSettings(this.peer, this.appSettings);
         });
       });
-    } else if(this.setPeerPromise && (Date.now() - this.setPeerPromiseStartedAt) < STUCK_SET_PEER_TIMEOUT) {
+    } else if(isInFlight) {
       // a peer change in flight is deduplicated only while it can still finish; past the deadline start a fresh one (`bubbles.setPeer` bumps `setPeerTempId`).
       // Going somewhere in the chat (a message, a search) is no duplicate: it takes over from a jump on its way, and waits out the opening of the chat (`finishPeerChange`).
       const isJump = options.lastMsgId !== undefined || CHAT_SEARCH_KEYS.some((key) => options.hasOwnProperty(key));
@@ -1288,7 +1296,7 @@ export default class Chat extends EventListenerBase<{
 
       if(this.setPeerPromiseOpens) {
         const jump = this.jumpAfterOpening = options;
-        this.setPeerPromise.then(() => {
+        this.setPeerPromise!.then(() => {
           if(this.jumpAfterOpening !== jump) return;
           this.jumpAfterOpening = undefined;
           if(this.appImManager.isSamePeer(this, options)) {
@@ -1440,7 +1448,6 @@ export default class Chat extends EventListenerBase<{
     if(this.peerChanged) return;
 
     const peerId = this.peerId;
-    this.peerChanged = true;
     this.wasAlreadyUsed = true;
 
     const {middleware} = options;
@@ -1462,16 +1469,14 @@ export default class Chat extends EventListenerBase<{
 
     const callbacks = Object.values(callbacksObj);
     return () => {
-      if(!cleanupNow) {
-        if(!middleware()) {
-          return;
-        }
-
-        this.cleanup(false);
-      }
-
       if(!middleware()) {
         return;
+      }
+
+      this.peerChanged = true;
+      if(!cleanupNow) {
+        this.cleanup(false);
+        if(!middleware()) return;
       }
 
       callbacks.forEach((callback) => {

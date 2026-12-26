@@ -139,6 +139,104 @@ describe('chat close then open', () => {
   });
 });
 
+describe('a chat whose opening did not finish, gone to again', () => {
+  const B = {peerId: 20 as PeerId, type: ChatType.Chat};
+
+  function makeHarness() {
+    const openings: ReturnType<typeof deferred<{cached: boolean, promise: Promise<void>}>>[] = [];
+    const harness: any = Object.assign(Object.create(Chat.prototype), {
+      peerId: 10,
+      type: ChatType.Chat,
+      inited: true,
+      peerChanged: true,
+      log: Object.assign(makeChatLogMock(), {setPrefix: vi.fn()}),
+      appImManager: {
+        isSamePeer: (chat: {peerId: PeerId}, options: {peerId: PeerId}) => chat.peerId === options.peerId,
+        dispatchEvent: vi.fn()
+      },
+      peerIdSignal: [() => harness.peerId, vi.fn()],
+      middlewareHelper: getMiddleware(),
+      excludeParts: {sharedMedia: true},
+      managers: {appMessagesManager: {toggleHistoryKeySubscription: vi.fn()}},
+      handleBackgrounds: vi.fn(),
+      cleanup: vi.fn(),
+      bubbles: {
+        finishPeerChange: vi.fn(),
+        setPeer: vi.fn(() => {
+          const opening = deferred<{cached: boolean, promise: Promise<void>}>();
+          openings.push(opening);
+          return opening.promise;
+        })
+      }
+    });
+
+    const goToB = () => {
+      const going: Promise<unknown> | undefined = harness.setPeer({...B});
+      going?.catch(() => {});
+    };
+    const opensAnew = () => harness.bubbles.setPeer.mock.calls.map(([{samePeer}]: [{samePeer: boolean}]) => !samePeer);
+    return {harness, openings, goToB, opensAnew};
+  }
+
+  afterEach(() => void vi.restoreAllMocks());
+
+  test('failed: it is opened anew, and its parts are put up', async() => {
+    const {harness, openings, goToB, opensAnew} = makeHarness();
+    goToB();
+    openings[0].reject(new Error('the first screen failed'));
+    await pause(0);
+    goToB();
+    expect(opensAnew()).toEqual([true, true]);
+
+    (await harness.prepareFinishPeerChange({peerId: B.peerId, middleware: () => true}))();
+    expect(harness.cleanup).toHaveBeenCalledOnce();
+  });
+
+  test('failed with the parts made ready but not put up: it is opened anew', async() => {
+    const {harness, openings, goToB, opensAnew} = makeHarness();
+    goToB();
+    await harness.prepareFinishPeerChange({peerId: B.peerId, middleware: () => true});
+    openings[0].reject(new Error('the first screen failed'));
+    await pause(0);
+    goToB();
+    expect(opensAnew()).toEqual([true, true]);
+  });
+
+  test('stuck making its parts ready, the last chat\'s taken away already: it is opened anew', async() => {
+    const {harness, goToB, opensAnew, openings} = makeHarness();
+    harness.input = {finishPeerChange: () => new Promise(() => {})};
+    goToB();
+    void harness.finishPeerChange({peerId: B.peerId, middleware: () => true});
+    expect(harness.cleanup).toHaveBeenCalledOnce();
+    openings[0].reject(new Error('the first screen failed'));
+    await pause(0);
+    goToB();
+    expect(opensAnew()).toEqual([true, true]);
+  });
+
+  test('on its way: it goes on, and is opened anew only once it is stuck', () => {
+    const {goToB, opensAnew} = makeHarness();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    goToB();
+    goToB();
+    expect(opensAnew()).toEqual([true]);
+    clock.mockReturnValue(now + 60_000);
+    goToB();
+    expect(opensAnew()).toEqual([true, true]);
+  });
+
+  test('opened after all: going to it again does not open it anew', async() => {
+    const {harness, openings, goToB, opensAnew} = makeHarness();
+    goToB();
+    (await harness.prepareFinishPeerChange({peerId: B.peerId, middleware: () => true}))();
+    openings[0].resolve({cached: true, promise: Promise.resolve()});
+    await pause(0);
+    goToB();
+    expect(opensAnew()).toEqual([true, false]);
+  });
+});
+
 describe('chat history load retry', () => {
   function makeHarness() {
     const middlewareHelper = getMiddleware();

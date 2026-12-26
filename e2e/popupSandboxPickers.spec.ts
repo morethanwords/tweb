@@ -9,14 +9,14 @@ declare global {
   }
 }
 
+const LIST = '.popup-forward .selector.active';
+const row = (page: Page, key: string) => page.locator(`${LIST} .row[data-peer-id="${key}"]`);
+const chips = (page: Page) => page.locator(`${LIST} .selector-user`).evaluateAll((chips) => {
+  return chips.map((chip) => (chip as HTMLElement).dataset.key);
+});
+
 test.describe('forward recipients', () => {
   type Keys = {alice: string, bob: string, forum: string, topic: string};
-
-  const LIST = '.popup-forward .selector.active';
-  const row = (page: Page, key: string) => page.locator(`${LIST} .row[data-peer-id="${key}"]`);
-  const chips = (page: Page) => page.locator(`${LIST} .selector-user`).evaluateAll((chips) => {
-    return chips.map((chip) => (chip as HTMLElement).dataset.key);
-  });
 
   async function openForwardPopup(page: Page): Promise<Keys> {
     await preparePopupSandbox(page, false);
@@ -99,6 +99,67 @@ test.describe('forward recipients', () => {
 
     await expect.poll(() => chips(page)).toEqual([keys.alice, keys.topic]);
     expect(await send(page)).toEqual([keys.alice, keys.topic]);
+  });
+});
+
+test.describe('a choice that was refused', () => {
+  const contactKeys = (page: Page) => page.evaluate(async() => {
+    const {CONTACT_PEER_ID, PREMIUM_PEER_ID} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
+    return {alice: '' + CONTACT_PEER_ID, bob: '' + PREMIUM_PEER_ID};
+  });
+
+  for(const dismissal of ['Cancel', 'Escape']) {
+    test(`a contact goes to the chat picked after another one was turned down (${dismissal})`, async({page}) => {
+      await preparePopupSandbox(page, false);
+      const {alice, bob} = await contactKeys(page);
+      await page.evaluate(async() => {
+        const [{BOT_PEER_ID}, {useMockManagers}, {default: shareContact}] = await Promise.all([
+          window.e2eImport('/src/components/popupSandbox/fixtures.ts'),
+          window.e2eImport('/src/components/popupSandbox/environment.ts'),
+          window.e2eImport('/src/components/shareContact.ts')
+        ]);
+        useMockManagers(); // * no story is opened to bring them
+        shareContact(BOT_PEER_ID);
+      });
+
+      const confirmation = page.locator('.popup-peer.active');
+      await row(page, alice).click();
+      await expect(confirmation).toContainText('Alice');
+      if(dismissal === 'Cancel') await confirmation.getByRole('button', {name: 'Cancel', exact: true}).click();
+      else await page.keyboard.press('Escape');
+      await expect(page.locator('.popup-peer')).toHaveCount(0);
+
+      await row(page, bob).click();
+      await expect(confirmation).toContainText('Bob');
+      await confirmation.getByRole('button', {name: 'Send', exact: true}).click();
+      await expect.poll(() => page.evaluate(() => window.popupSandbox.calls()
+      .filter((call) => call.manager === 'appMessagesManager' && call.method === 'sendContact')
+      .map((call) => '' + (call.args[0] as {peerId: number}).peerId))).toEqual([bob]);
+    });
+  }
+
+  test('several chats picked together stay picked for another try', async({page}) => {
+    await preparePopupSandbox(page, false);
+    const {alice, bob} = await contactKeys(page);
+    expect(await openStory(page, 'inviteToBot')).toBeNull();
+    await page.evaluate(async() => {
+      const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
+      getMockManagers().override({appBotsManager: {inviteUsersToBot: () => false}});
+    });
+    await row(page, alice).click();
+    await row(page, bob).click();
+
+    const invite = page.locator('.popup-forward').getByRole('button', {name: 'Invite', exact: true});
+    const invited = () => page.evaluate(() => window.popupSandbox.calls()
+    .filter((call) => call.manager === 'appBotsManager' && call.method === 'inviteUsersToBot')
+    .map((call) => (call.args[1] as number[]).map((userId) => '' + userId)));
+    await invite.click();
+    await expect.poll(invited).toEqual([[alice, bob]]);
+    expect(await chips(page)).toEqual([alice, bob]);
+    // a press while the refusal's toast is shown only closes it
+    await expect(page.locator('.toast')).toHaveCount(0, {timeout: 15_000});
+    await invite.click();
+    await expect.poll(invited).toEqual([[alice, bob], [alice, bob]]);
   });
 });
 

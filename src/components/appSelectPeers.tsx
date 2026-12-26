@@ -474,7 +474,7 @@ export default class AppSelectPeers {
         }
       }
 
-      const result = adding ? this.add({key}) : this.remove(key);
+      const result = adding ? this.add({key}) : this.multiSelect === 'enabled' && this.remove(key);
       if(!result) {
         return;
       }
@@ -1401,10 +1401,6 @@ export default class AppSelectPeers {
   }
 
   public remove(key: PeerId | string, fireOnChange = true): boolean {
-    if(this.multiSelect !== 'enabled') {
-      return false;
-    }
-
     const onRemoved = () => {
       const removed = this.selected.delete(key);
       if(removed) {

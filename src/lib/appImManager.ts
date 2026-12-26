@@ -1,7 +1,7 @@
 import {keepsKeyFromComposer, shouldPreserveKeyboardFocus} from '@helpers/dom/isKeyboardControl';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import {isWebPageUrl} from '@lib/richTextProcessor/matchUrlProtocol';
-import {type ChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
+import {type ChatTarget, isSameChatTarget, type TypedChatTarget} from '@components/chat/chatTarget';
 import type {GroupCallId, MyGroupCall} from '@appManagers/appGroupCallsManager';
 import type {ApiLimitType} from '@appManagers/apiManagerMethods';
 import type {UserTyping} from '@appManagers/appProfileManager';
@@ -17,7 +17,8 @@ import {bindActiveWindowListener, getAppWindow, getOverlayRoot} from '@helpers/a
 import {logger, LogTypes} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import Chat, {ChatSearchKeys} from '@components/chat/chat';
-import {ChatType} from '@components/chat/chatType';
+import {ChatType, getMessageChatType} from '@components/chat/chatType';
+import getBubbleFullMid from '@components/chat/getBubbleFullMid';
 import showNewMediaPopup, {canSendNewMedia, getCurrentNewMediaPopup} from '@components/popups/newMedia';
 import MarkupTooltip from '@components/chat/markupTooltip';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
@@ -672,9 +673,12 @@ export class AppImManager extends EventListenerBase<{
         return;
       }
 
-      const {mid, peerId} = bubble.dataset;
-      const message = peerId && mid ? apiManagerProxy.getMessageByPeer(peerId.toPeerId(), +mid) : undefined;
-      const canForward = !!message && !isLocalMessage(message) && await this.managers.appMessagesManager.canForward(message);
+      const fullMid = getBubbleFullMid(bubble);
+      const message = fullMid ? this.chat.getMessage(fullMid) : undefined;
+      const canForward = !!message &&
+        !isLocalMessage(message) &&
+        getMessageChatType(message as Message.message) === ChatType.Chat &&
+        await this.managers.appMessagesManager.canForward(message);
       const entity = ENTITY_ELEMENT_MAP.get(element);
       const timestamp = (entity as MessageEntity.messageEntityFormattedDate).date;
       const date = new Date(timestamp * 1000);
@@ -977,8 +981,8 @@ export class AppImManager extends EventListenerBase<{
     apiManagerProxy.share = undefined;
     const {files} = share;
     if(files?.length) {
-      showForwardPopup(undefined, async(peerId, threadId) => {
-        await this.setPeer({peerId, threadId});
+      showForwardPopup(undefined, async(peerId, threadId, monoforumThreadId) => {
+        await this.setPeer({peerId, threadId, monoforumThreadId});
         const foundMedia = files.some((file) => MEDIA_MIME_TYPES_SUPPORTED.has(getFileMimeType(file)) || isConvertibleMov(file));
         showNewMediaPopup(this.chat, files, foundMedia ? 'media' : 'document');
       });
@@ -1845,7 +1849,7 @@ export class AppImManager extends EventListenerBase<{
         });
         return;
       } else if((key === 'ArrowUp' || key === 'ArrowDown') && composerTakesKeys() && this.chat?.type !== ChatType.Scheduled && this.chat?.type !== ChatType.Welcome) {
-        if(chat?.input && !chat.input.canSendPlain()) {
+        if(chat?.input && !chat.input.canTypePlain()) {
           handoffScroll();
           return;
         }
@@ -1933,6 +1937,7 @@ export class AppImManager extends EventListenerBase<{
         !chat.selection.isSelecting &&
         !chat.input.recording &&
         composerTakesKeys() &&
+        !chat.input.isFieldReplaced &&
         chat.input.messageInput.isContentEditable
       ) {
         chat.input.passEventToInput(e);
@@ -3953,7 +3958,8 @@ export class AppImManager extends EventListenerBase<{
       }
     }
 
-    if(isSamePeer && mediaSizes.activeScreen <= ScreenSize.medium && document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME)) {
+    // a chat whose opening did not finish still has the last one's parts: `Chat.setPeer` opens it anew
+    if(isSamePeer && chat.peerChanged !== false && mediaSizes.activeScreen <= ScreenSize.medium && document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME)) {
       if('newsVisit' in options) chat.newsVisit = options.newsVisit;
       this.selectTab(APP_TABS.CHAT, animate);
       return false;
@@ -4433,7 +4439,7 @@ export class AppImManager extends EventListenerBase<{
     chat.managers.appMessagesManager.setTyping(chat.peerId, {_: cancel ? 'sendMessageCancelAction' : 'sendMessageChooseStickerAction'}, undefined, chat.threadId);
   }
 
-  public isSamePeer(options1: ChatTarget & {type?: ChatType}, options2: typeof options1) {
+  public isSamePeer(options1: TypedChatTarget, options2: typeof options1) {
     return isSameChatTarget(options1, options2) &&
       (options1.type !== ChatType.Static && options2.type !== ChatType.Static) &&
       (options1.type !== ChatType.Logs && options2.type !== ChatType.Logs) &&

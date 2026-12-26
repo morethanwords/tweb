@@ -187,7 +187,8 @@ import shouldDisplayGiftCodeAsGift from '@helpers/shouldDisplayGiftCodeAsGift';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import SimilarChannels from '@components/chat/similarChannels';
 import clearMessageId from '@appManagers/utils/messageId/clearMessageId';
-import {ChatType, getNonHistoryStore, isHistoryMessage, isNonHistoryChatType, translatesOwnMessage} from './chatType';
+import refuseScheduledAction from './refuseScheduledAction';
+import {ChatType, getNonHistoryStore, isHistoryMessage, isNonHistoryChatType, translatesOthersMessage, translatesOwnMessage} from './chatType';
 import {isSavedDialog} from '@appManagers/utils/dialogs/isDialog';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import isForwardOfForward from '@appManagers/utils/messages/isForwardOfForward';
@@ -1987,7 +1988,7 @@ export default class ChatBubbles {
           this.chat.type === ChatType.Pinned ||
           this.chat.type === ChatType.Logs ||
           this.chat.selection.isSelecting ||
-          !this.chat.input.canSendPlain()
+          !this.chat.input.canTypePlain()
         ) {
           return;
         }
@@ -2266,7 +2267,7 @@ export default class ChatBubbles {
           this.chat.type === ChatType.Pinned ||
           this.chat.type === ChatType.Logs ||
           this.chat.selection.isSelecting ||
-          !this.chat.input.canSendPlain() ||
+          !this.chat.input.canTypePlain() ||
           isRichMessageTableTarget(e.target) ||
           childCanScrollX(e.target as HTMLElement, !isRTL) ||
           isPagingSlideshowTarget(e.target)) {
@@ -4031,6 +4032,8 @@ export default class ChatBubbles {
       if(!message) {
         return;
       }
+
+      if(refuseScheduledAction(message as Message.message)) return;
 
       const media = (message as Message.message).media;
       const paidMedia = media?._ === 'messageMediaPaidMedia' ? media : undefined;
@@ -10017,7 +10020,9 @@ export default class ChatBubbles {
     const canTranslate = !bigEmojis &&
       this.chat.type !== ChatType.Search &&
       this.chat.type !== ChatType.News &&
-      (!our || !!(isMessage && (translatesOwnMessage(this.chat.type, message) || message.summary_from_language)));
+      (our ?
+        !!(isMessage && (translatesOwnMessage(this.chat.type, message) || message.summary_from_language)) :
+        !isMessage || translatesOthersMessage(this.chat.type, message));
     context.canTranslate = canTranslate;
     const ownsCurrentBubble = () => isBubbleUiCurrent(
       middleware,
@@ -11210,6 +11215,8 @@ export default class ChatBubbles {
               ref: (box) => {
                 if(canPlay) this.webPageClickCallbacks.set(box, (e) => {
                   cancelEvent(e);
+                  if(refuseScheduledAction(message as Message.message)) return;
+
                   // after an inline send confirms, the bubble's data-mid is patched in place but the closure's `message` has the temp mid: re-read it from the DOM
                   const currentMid = +(bubble.dataset.mid ?? 0);
                   const captured = message as Message.message;
@@ -11440,7 +11447,7 @@ export default class ChatBubbles {
             const propsMutable = createMutable<PollMessageContentProps>({
               element: container,
               isOutgoing: isOut,
-              isRegularSurface: ![ChatType.Logs, ChatType.Static, ChatType.Scheduled].includes(this.chat.type),
+              isRegularSurface: isHistoryMessage(this.chat.type, message),
               message,
               peerId: chatPeerId,
               poll: context.messageMedia.poll,
@@ -11469,6 +11476,7 @@ export default class ChatBubbles {
                 if(msg.media?._ !== 'messageMediaPoll') return;
 
                 Object.assign(propsMutable, {
+                  isRegularSurface: isHistoryMessage(this.chat.type, msg),
                   message: msg,
                   poll: msg.media.poll,
                   results: msg.media.results,

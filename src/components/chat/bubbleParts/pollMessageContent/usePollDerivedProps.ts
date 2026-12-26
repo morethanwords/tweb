@@ -112,11 +112,15 @@ export function usePollDerivedProps({props, pollOptions, chosenIndexes, newOptio
   const hasExplanation = createMemo(() => isShowingResult() && (!!props.results.solution || !!props.results.solution_media));
   const hasSelectedSomething = createMemo(() => chosenIndexes().length > 0);
   const hasTypedNewOption = createMemo(() => newOptionText().length > 0);
-  const canShowAddOption = createMemo(() => allowAddingOptions() && !isShowingResult() && !activeVoteRestriction() && pollOptions.length < maxOptions());
+  // * an admin log's or a preview's poll is only to look at; a scheduled one says when it will take a vote
+  const isReadOnly = createMemo(() => !props.isRegularSurface && !props.message.pFlags.is_scheduled);
+  const canShowAddOption = createMemo(() => allowAddingOptions() && !isReadOnly() && !isShowingResult() && !activeVoteRestriction() && pollOptions.length < maxOptions());
   const canShowCloseTimer = createMemo(() =>
     !props.poll.pFlags.closed && !!closesAtTimestamp() && closesAtTimestamp() > new Date().getTime() / 1000
   );
   const canShowViewResults = createMemo(() =>
+    // * the voters are asked for by the message's id, which only the history's messages have there
+    props.isRegularSurface &&
     !activeVoteRestriction() &&
     showWhoVoted() &&
     !!props.results.results?.some(r => !!r.voters) &&
@@ -210,6 +214,7 @@ export function usePollDerivedProps({props, pollOptions, chosenIndexes, newOptio
     hasSelectedSomething,
     isShowingResult,
     hasTypedNewOption,
+    isReadOnly,
     canShowAddOption,
     canShowCloseTimer,
     canShowViewResults,

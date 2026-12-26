@@ -33,7 +33,7 @@ function attachHandler() {
   (AppImManager.prototype as unknown as {attachKeydownListener(): void}).attachKeydownListener.call(host);
   const handler = callbacks[callbacks.length - 1];
   expect(handler).toBeDefined();
-  return {handler, redirect, input};
+  return {handler, redirect, input, chatInput: host.chat.input as typeof host.chat.input & {isFieldReplaced?: boolean}};
 }
 
 test('native controls retain keyboard activation instead of sending the chat draft', async() => {
@@ -96,6 +96,18 @@ describe('no key on the page reaches a composer that may be covered', () => {
     expect(redirect).not.toHaveBeenCalled();
 
     browser.shown = false;
+    await press(handler, 'Enter');
+    expect(redirect).toHaveBeenCalledTimes(1);
+  });
+
+  test('by a button in its place, like Join', async() => {
+    const {handler, redirect, chatInput} = attachHandler();
+    chatInput.isFieldReplaced = true;
+    await press(handler, 'Enter');
+    await press(handler, 'a');
+    expect(redirect).not.toHaveBeenCalled();
+
+    chatInput.isFieldReplaced = false;
     await press(handler, 'Enter');
     expect(redirect).toHaveBeenCalledTimes(1);
   });

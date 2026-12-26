@@ -8,6 +8,7 @@ import {useCreatePollLimits} from '@components/popups/createPoll/useCreatePollLi
 import {RemainingTime} from '@components/remainingTime';
 import ripple from '@components/ripple';
 import Space from '@components/space';
+import refuseScheduledAction from '@components/chat/refuseScheduledAction';
 import {toastNew} from '@components/toast';
 import PhotoTsx from '@components/wrappers/photoTsx';
 import VideoTsx from '@components/wrappers/videoTsx';
@@ -242,6 +243,7 @@ export const PollMessageContent =
       hasSelectedSomething,
       isShowingResult,
       hasTypedNewOption,
+      isReadOnly,
       canShowAddOption,
       canShowCloseTimer,
       canShowViewResults,
@@ -294,6 +296,7 @@ export const PollMessageContent =
       wrappedAddOption
     } = usePollMutations({
       getOverridenMessage,
+      isRegularSurface: () => props.isRegularSurface,
       isShowingResult,
       initialIdxFromShuffledIdx,
       newOption,
@@ -365,10 +368,12 @@ export const PollMessageContent =
       return {media, indexes};
     });
 
+    const refuseScheduled = () => refuseScheduledAction(props.message, 'ScheduledMessages.PollUnavailable');
+
     // * by the answer, not its place: the row of a deleted answer stays while it fades out, over the place another took
     const handleToggle = (option: Uint8Array) => {
       const index = findOptionIndex(option);
-      if(index === -1) {
+      if(index === -1 || refuseScheduled()) {
         return;
       }
 
@@ -633,6 +638,7 @@ export const PollMessageContent =
                     initialIdx={initialIdx()}
                     result={getResultForOption(initialIdx())}
                     voteRestricted={!!activeVoteRestriction()}
+                    readOnly={isReadOnly()}
                     isPendingVote={delayedSendVotePending()}
                     votePending={sendVoteMutation.isPending()}
                     hideResults={hideResults()}
@@ -655,7 +661,10 @@ export const PollMessageContent =
               onPartialChange={handleNewOptionChanged}
               onEnter={wrappedAddOption}
               active={isAddingNewOptionActive()}
-              onActiveChange={setIsAddingNewOptionActive}
+              onActiveChange={(active) => {
+                if(active && refuseScheduled()) return;
+                setIsAddingNewOptionActive(active);
+              }}
               isPending={addOptionMutation.isPending()}
             />
           </div>
@@ -702,7 +711,7 @@ export const PollMessageContent =
                 <Match when={hasTypedNewOption() && !isShowingResult()}>
                   <I18nTsx key='Save' />
                 </Match>
-                <Match when={isShowingResult()}>
+                <Match when={isShowingResult() || isReadOnly()}>
                   <PollVotes
                     votersCount={votersCount()}
                     closed={closed()}

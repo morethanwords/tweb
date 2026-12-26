@@ -21,7 +21,7 @@ const FROM_SOURCE: Partial<MessageFwdHeader.messageFwdHeader> = {from_id: {_: 'p
 async function copyLink(fwd_from?: Partial<MessageFwdHeader.messageFwdHeader>, fromId = (7).toPeerId(true)) {
   const menu = Object.assign(Object.create(ChatContextMenu.prototype), {
     chat: {type: ChatType.Discussion, threadId: THREAD_ID},
-    message: {_: 'message', peerId: GROUP, mid: COMMENT_ID},
+    message: {_: 'message', peerId: GROUP, mid: COMMENT_ID, pFlags: {}},
     messagePeerId: GROUP,
     managers: {
       appMessagesManager: {

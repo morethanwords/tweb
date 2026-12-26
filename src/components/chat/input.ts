@@ -162,7 +162,7 @@ import getChatMembershipAction from '@appManagers/utils/chats/getChatMembershipA
 import replaceContent from '@helpers/dom/replaceContent';
 import getTextWidth from '@helpers/canvas/getTextWidth';
 import {FontFull} from '@config/font';
-import {ChatType} from './chatType';
+import {ChatType, isNonHistoryChatType} from './chatType';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
 import getFileMimeType from '@helpers/files/getFileMimeType';
@@ -235,7 +235,7 @@ import generatePremiumIcon from '@components/generatePremiumIcon';
 import deriveEditorDraftContent from '@components/chat/inputEditor/draftContent';
 import captureInputContent from '@components/chat/inputEditor/captureInputContent';
 import {getFieldDocumentRevision} from '@components/chat/inputEditor/reload';
-import {ChatTarget, getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
+import {ChatTarget, getChatTarget, isSameChatTarget, TypedChatTarget} from '@components/chat/chatTarget';
 import getRichMessagePostingChoice from '@components/chat/inputEditor/richMessagePostingChoice';
 import {APP_TABS} from '@lib/appColumns';
 import verifyMenuItem from '@helpers/verifyMenuItem';
@@ -568,9 +568,10 @@ export default class ChatInput {
    * (`clearInput`, which the chat's opening does), and the only one the field's draft is saved for (`getFieldOwner`).
    * `Chat.setPeer` changes the chat's ids before the next chat's opening clears the field, so a save in between (the
    * chat left again at once, a save that waited) would write the field under the next chat's ids. tdesktop's field is
-   * the draft source of its own history alone (`HistoryWidget::registerDraftSource`)
+   * the draft source of its own history alone (`HistoryWidget::registerDraftSource`). `type`: a chat with no drafts may
+   * have the ids of one that has them (its scheduled messages)
    */
-  private fieldOwner?: ChatTarget;
+  private fieldOwner?: TypedChatTarget;
   /**
    * The field as `clearInput` left it to take the chat's draft back, until that restore is through: while it is so, it
    * holds nothing of the draft yet, and saved then it would erase it. What is written in it meanwhile is saved as ever
@@ -1344,6 +1345,7 @@ export default class ChatInput {
   }
 
   public handOffForQuickSend(turn?: number) {
+    if(this.isSendHeldByOpening()) return false;
     if(!this.isDictationNewerThan(turn) && this.dictation?.isFinishing) return false;
     this.stopDictationForHandOff(turn);
     return true;
@@ -2208,14 +2210,14 @@ export default class ChatInput {
     });
 
     this.listenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
-      if(this.chat.peerId === peerId && !PEER_EXCEPTIONS.has(this.chat.type)) {
-        if(this.editMsgId !== undefined && msgs.has(this.editMsgId)) {
-          this.onMessageSent();
-        }
+      if(PEER_EXCEPTIONS.has(this.chat.type)) return;
 
-        if(this.replyToMsgId && msgs.has(this.replyToMsgId)) {
-          this.clearHelper();
-        }
+      if(this.chat.peerId === peerId && this.editMsgId !== undefined && msgs.has(this.editMsgId)) {
+        this.onMessageSent();
+      }
+
+      if((this.replyToPeerId ?? this.chat.peerId) === peerId && this.replyToMsgId && msgs.has(this.replyToMsgId)) {
+        this.clearHelper();
       }
     });
 
@@ -2439,6 +2441,9 @@ export default class ChatInput {
     }
 
     this.fakeWrapperTo = neededFakeContainer;
+    // * the field under the button is out of sight only: it would keep the focus, and Enter would send its draft unseen.
+    // * Messages being selected put their bar over the button, and the field stays as it was
+    if(neededFakeContainer !== this.fakeSelectionWrapper) this.rowsWrapper.inert = this.isFieldReplaced;
 
     if(forwards) this.replyKeyboard?.suspend();
     else this.replyKeyboard?.resume();
@@ -2472,6 +2477,16 @@ export default class ChatInput {
       widthFrom,
       widthTo
     };
+  }
+
+  /** Whether a text can be typed here now: the field is there, with no button in its place */
+  public canTypePlain() {
+    return this.canSendPlain() && !this.isFieldReplaced;
+  }
+
+  /** A button stands in place of the field: Join, Start, Unblock… */
+  public get isFieldReplaced() {
+    return !!this.fakeWrapperTo && this.fakeWrapperTo === this.controlContainer;
   }
 
   public async center(animate = false) {
@@ -2749,7 +2764,7 @@ export default class ChatInput {
    * not touched then: checked before the field is replaced, not by the send after it. `onSend`: once it went.
    */
   public sendBotCommand(text: string, ephemeralReceiverId?: UserId, onSend?: () => void) {
-    if(this.isSendHeldByDictation()) return false;
+    if(this.isSendHeldByOpening() || this.isSendHeldByDictation()) return false;
     return this.getReadyToSend(() => {
       if(this.isSendHeldByDictation()) return;
       this.messageInputField.setValueSilently(text);
@@ -2976,11 +2991,37 @@ export default class ChatInput {
     };
   }
 
+  /**
+   * Another chat is being opened, and till its first screen is in, the last one is still shown with its field: what is
+   * sent from there would go to the chat being opened (`Chat.getMessageSendingParams` reads its ids)
+   */
+  public isSendHeldByOpening() {
+    // * the next chat takes the field before its title and messages are up, when they have to be waited for
+    return this.chat.peerChanged === false || this.isFieldOfAnotherChat();
+  }
+
+  private isFieldOfAnotherChat() {
+    const {fieldOwner: owner, chat} = this;
+    return !!owner && (
+      !isSameChatTarget(owner, chat) ||
+      // * a search opened over scheduled or welcome messages would publish at once what was written for them
+      (!!owner.type && owner.type !== chat.type && isNonHistoryChatType(owner.type))
+    );
+  }
+
+  /** Tells whether a send that began now still has its chat - and under stories, which share one field, its story - open */
+  private captureSendTarget() {
+    const target = getChatTarget(this.chat);
+    const {replyToStoryId} = this;
+    return () => isSameChatTarget(this.chat, target) &&
+      (this.chat.type !== ChatType.Stories || this.replyToStoryId === replyToStoryId);
+  }
+
   private getFieldOwner(): ChatTarget | undefined {
     const owner = this.fieldOwner;
-    if(!owner || !isSameChatTarget(this.chat, owner)) return;
+    if(!owner || this.isFieldOfAnotherChat() || (owner.type && PEER_EXCEPTIONS.has(owner.type))) return;
     if(this.fieldRefill?.()) return;
-    return owner;
+    return getChatTarget(owner);
   }
 
   public saveDraft() {
@@ -3141,7 +3182,7 @@ export default class ChatInput {
     // * the field takes a chat's draft once the chat's opening has given it the field (`clearInput`): till then it holds
     // * the last chat's, and a draft put into it - one from elsewhere, a layout's restore - would be saved for neither.
     // * The opening takes the drafts' latest
-    if(this.fieldOwner && !isSameChatTarget(this.fieldOwner, this.chat)) return false;
+    if(this.isFieldOfAnotherChat()) return false;
 
     const middleware = this.getMiddleware();
     const generation = this.inputValueGeneration;
@@ -5247,17 +5288,17 @@ export default class ChatInput {
     let set = false;
     if(canSetDraft) {
       // * the field is the open chat's now: its draft comes back into it, and what is written there is saved for it. A
-      // * chat with no drafts (`setDraft` and `saveDraft` keep away from it) has it for nobody's: one of them (its
-      // * scheduled messages) is of a chat's ids, and what is written there is no draft of that chat's
-      const owner = this.fieldOwner = PEER_EXCEPTIONS.has(this.chat.type) ? undefined : getChatTarget(this.chat);
-      const refill = this.fieldRefill = owner ? this.captureFieldRefill() : undefined;
+      // * chat with no drafts takes nothing back (`setDraft`), and what is written there is saved for none (`getFieldOwner`)
+      const {type} = this.chat;
+      const owner = this.fieldOwner = {...getChatTarget(this.chat), type};
+      const refill = this.fieldRefill = PEER_EXCEPTIONS.has(type) ? undefined : this.captureFieldRefill();
       try {
         set = await this.setDraft(undefined, false);
       } finally {
         // * the restore through, the field holds the chat's draft or what the user wrote. One cut short by the chat
         // * changing leaves it holding nothing of the chat's yet, held till it is written in or cleared again (the list
         // * replaced within the chat, a jump, cuts it short too: the field is the chat's, as on its own)
-        if(refill && owner && this.fieldRefill === refill && isSameChatTarget(this.chat, owner)) this.fieldRefill = undefined;
+        if(refill && this.fieldRefill === refill && isSameChatTarget(this.chat, owner)) this.fieldRefill = undefined;
       }
     }
 
@@ -5742,8 +5783,9 @@ export default class ChatInput {
   public async sendMessage(force = false, ephemeralCommandReceiverId?: UserId) {
     // * the dictation's guard, whatever presses send (the send shortcut as the button): nothing heard yet, its last
     // * words coming in, or Enhance waiting for the server — the draft stays. The one-shot options of the press it
-    // * declines (Send Without Sound, a schedule) go with it: the next ordinary send never takes them
-    if(this.isSendHeldByDictation()) {
+    // * declines (Send Without Sound, a schedule) go with it: the next ordinary send never takes them. So does a press
+    // * in a chat being left: its text is its draft already (`onPeerChanging`)
+    if(this.isSendHeldByOpening() || this.isSendHeldByDictation()) {
       this.resetSendingFlags();
       return;
     }
@@ -6002,6 +6044,7 @@ export default class ChatInput {
     // the welcome composer keeps no draft, and the one it would clear is the group's own
     const clearDraft = !this.isWelcomeComposer;
     const {totalEntities} = this.getValueAndEntities(this.messageInput);
+    const isSameTarget = this.captureSendTarget();
     let left = false;
     let dictationTurn: number | undefined;
     const result = await ChatInput.sendMessageWithForward({
@@ -6029,7 +6072,7 @@ export default class ChatInput {
       paidMessageInterceptor: this.paidMessageInterceptor,
       ephemeral,
       onSending: (textMessages) => {
-        if(!middleware() || this.editMsgId) {
+        if(!middleware() || this.editMsgId || !isSameTarget()) {
           return;
         }
 
@@ -6247,9 +6290,12 @@ export default class ChatInput {
       return false;
     }
 
+    const isSameTarget = this.captureSendTarget();
     const pinnedEphemeralSendingParams = this.getEphemeralSendingSnapshot();
     document = await this.managers.appDocsManager.getDoc(document);
-    if(!document) {
+    if(!document || !isSameTarget()) {
+      // * a time chosen for this one is not the next message's
+      this.resetSendingFlags();
       return false;
     }
 
@@ -6311,7 +6357,8 @@ export default class ChatInput {
 
     // * a dictation started since the send began owns the draft now: neither the server's draft nor the field is cleared
     // * under its words (the same turn as `finishForSend` checks)
-    if(clearDraft && this.isDictationNewerThan(dictationTurn)) clearDraft = false;
+    const left = !isSameTarget();
+    if(clearDraft && (left || this.isDictationNewerThan(dictationTurn))) clearDraft = false;
     const clearsDraft = clearDraft && !isEphemeral;
     if(clearsDraft) this.expectOwnDraftClears(1);
     this.managers.appMessagesManager.sendFile({
@@ -6322,7 +6369,8 @@ export default class ChatInput {
       silent
     });
     // * the field it empties does not take back the draft this send clears (the worker may not have cleared it yet)
-    this.onMessageSent(clearDraft, true, isEphemeral, dictationTurn, !clearsDraft);
+    if(left) this.resetSendingFlags();
+    else this.onMessageSent(clearDraft, true, isEphemeral, dictationTurn, !clearsDraft);
 
     if(document.type === 'sticker') {
       this.managers.appStickersManager.saveRecentSticker(document.id);
@@ -6411,7 +6459,10 @@ export default class ChatInput {
         this.updateKeyboardPlaceholder();
         input = undefined;
         richMessage = undefined;
-        if(this.welcomeLimitReached) void this.center(true);
+        if(this.welcomeLimitReached) void this.center(true).then(() => {
+          // * the field could not take the focus while the plate was over it
+          if(this.editMsgId === mid) placeCaretAtEnd(this.messageInput);
+        });
         this.restoreInputLock = restoreInputLock;
       } catch{
         if(isCurrent()) toastNew({langPackKey: 'Error.AnError'});
@@ -6614,6 +6665,8 @@ export default class ChatInput {
     };
 
     if(quote) result.replyToQuote = quote;
+    // * the basic group's messages above its supergroup's: their ids are another chat's
+    if(message?.peerId !== undefined && message.peerId !== this.chat.peerId) result.replyToPeerId = message.peerId;
     if(
       message?._ === 'message' &&
       message?.saved_peer_id &&
@@ -6805,7 +6858,14 @@ export default class ChatInput {
     // restore begun in the editor that is about to be replaced would be dropped as stale
     this.richMessageInput?.requireRich(false);
     if(this.helperType === 'edit' && type !== 'edit') {
-      this.clearInput();
+      if(this.isFieldOfAnotherChat()) {
+        // * the edit's chat is being left (`Chat.onChangePeer`) and is still on screen: the next one's draft waits for its
+        // * own opening, and the field left empty is not saved over this one's draft if it is come back to
+        this.clearInput(false, false);
+        this.fieldRefill = this.captureFieldRefill();
+      } else {
+        this.clearInput();
+      }
     }
 
     if(type) {
@@ -6815,7 +6875,8 @@ export default class ChatInput {
     }
 
     if(type !== 'reply') {
-      this.setReplyTo(undefined);
+      // * the story answered is the viewer's to change, no helper: neither a sent reply nor a link taken out drops it
+      this.setReplyTo(this.replyToStoryId ? {replyToStoryId: this.replyToStoryId} : undefined);
       this.forwarding = undefined;
       this.forwardingVideoTimestamp = undefined;
       this.forwardingWithMyScore = undefined;

@@ -277,6 +277,7 @@ const SWIPE_UP_RISE = 20;
 const isDefaultReaction = (reaction?: Reaction) => (reaction as Reaction.reactionEmoji)?.emoticon === DEFAULT_REACTION_EMOTICON;
 
 import createStoryDictationFocus, {followStoryReplyTarget, isStoryHeldByReply} from '@components/stories/dictationFocus';
+import keepStoryReplies, {StoryReplyDrafts} from '@components/stories/replyDrafts';
 
 const StoryInput = (props: {
   state: StoriesContextPeerState,
@@ -295,7 +296,8 @@ const StoryInput = (props: {
   isFull: Accessor<boolean>,
   confirmSending: () => Promise<boolean>,
   setChatInput: (input: ChatInput | undefined) => void,
-  swipeProgress: Accessor<number>
+  swipeProgress: Accessor<number>,
+  replyDrafts: StoryReplyDrafts
 }) => {
   const [stories, actions] = useStories();
   const [focused, setFocused] = props.focusedSignal;
@@ -462,7 +464,7 @@ const StoryInput = (props: {
     }
   });
 
-  followStoryReplyTarget({isActive: props.isActive, storyId: () => props.currentStory()?.id, input});
+  followStoryReplyTarget({isActive: props.isActive, input});
 
   createEffect(() => {
     input.chatInput.classList.toggle('is-private', !props.isPublic());
@@ -501,10 +503,11 @@ const StoryInput = (props: {
     props.setInputReady(true);
 
     runWithOwner(owner, () => {
-      createEffect(() => {
-        input.setReplyTo({
-          replyToStoryId: props.currentStory().id
-        });
+      keepStoryReplies({
+        peerId: props.state.peerId,
+        storyId: () => props.currentStory()?.id,
+        input,
+        drafts: props.replyDrafts
       });
 
       createEffect(async() => {
@@ -961,7 +964,8 @@ const Stories = (props: {
   peers: StoriesContextPeerState[],
   isFull: Accessor<boolean>,
   transitionSignal: Signal<boolean>,
-  swipeUpHandlers: Map<StoriesContextPeerState, StorySwipeUp>
+  swipeUpHandlers: Map<StoriesContextPeerState, StorySwipeUp>,
+  replyDrafts: StoryReplyDrafts
 }) => {
   const avatar = AvatarNew({
     size: STORY_HEADER_AVATAR_SIZE,
@@ -3777,6 +3781,7 @@ export default function StoriesViewer(props: {
   let div!: HTMLDivElement, backgroundDiv!: HTMLDivElement, closeButton!: HTMLButtonElement;
   let dispose: (() => void) | undefined;
   const swipeUpHandlers: Map<StoriesContextPeerState, StorySwipeUp> = new Map();
+  const replyDrafts: StoryReplyDrafts = new Map();
   const ret = createRoot((_dispose) => {
     dispose = _dispose;
 
@@ -3841,6 +3846,7 @@ export default function StoriesViewer(props: {
           isFull={isFull}
           transitionSignal={transitionSignal}
           swipeUpHandlers={swipeUpHandlers}
+          replyDrafts={replyDrafts}
         />
       );
 
