@@ -2410,11 +2410,14 @@ export class AppImManager extends EventListenerBase<{
       fromType === 'Conference' ? '' : wrapPeerTitle({peerId: fromPeerId}),
       toType === 'Conference' ? '' : wrapPeerTitle({peerId: toPeerId})
     ]);
+    const destination = toType === 'Live' ? 'JoinLive' : `To${toType}` as const;
+    const change = `${fromType}.${destination}` as const;
 
     try {
       await confirmationPopup({
         titleLangKey: `Call.Confirm.Discard.${fromType}.Header`,
-        descriptionLangKey: `Call.Confirm.Discard.${fromType}.To${toType}.Text`,
+        // `Call.ToCall` in the server's pack speaks of a video chat
+        descriptionLangKey: change === 'Call.ToCall' ? 'Call.Confirm.Discard.Call.NewCall.Text' : `Call.Confirm.Discard.${change}.Text`,
         descriptionLangArgs: [title1, title2],
         button: {
           langKey: 'OK'

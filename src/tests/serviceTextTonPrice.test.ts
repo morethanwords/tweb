@@ -1,7 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
-import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
-import {Message, MessageAction, StarGift, StarsAmount} from '@layer';
+import loadServiceText from '@/tests/helpers/serviceText';
+import {MessageAction, StarGift, StarsAmount} from '@layer';
 
 vi.mock('@components/wrappers/getPeerTitle', () => ({default: async() => 'Alice'}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
@@ -21,41 +21,11 @@ const gift = {
   attributes: []
 } as any as StarGift.starGiftUnique;
 
-function makeMessage(action: MessageAction, out?: boolean): Message.messageService {
-  return {
-    _: 'messageService',
-    pFlags: out ? {out: true} : {},
-    id: 10,
-    mid: 10,
-    peerId: PEER_ID,
-    fromId: PEER_ID,
-    peer_id: {_: 'peerUser', user_id: PEER_ID as UserId},
-    date: 1,
-    action
-  } as Message.messageService;
-}
-
 describe('a TON price in service message texts', () => {
   let text: (action: MessageAction, out?: boolean) => Promise<string>;
 
   beforeAll(async() => {
-    stubBrowserGlobals();
-    const {default: wrapMessageActionTextNew} = await import('@components/wrappers/messageActionTextNew');
-    const {default: I18n} = await import('@lib/langPack');
-    const {default: rootScope} = await import('@lib/rootScope');
-
-    vi.spyOn(rootScope, 'dispatchEvent').mockImplementation((() => {}) as any);
-    await I18n.getCacheLangPackAndApply();
-
-    text = async(action, out) => {
-      const [element, plain] = await Promise.all([
-        wrapMessageActionTextNew({message: makeMessage(action, out)}),
-        wrapMessageActionTextNew({message: makeMessage(action, out), plain: true})
-      ]);
-
-      expect(plain).toBe(element.textContent);
-      return plain;
-    };
+    ({text} = await loadServiceText(PEER_ID));
   });
 
   it('reads an offer for a gift in Grams, not in nanotons of Stars', async() => {

@@ -53,6 +53,7 @@ export const langPack: {[actionType: string]: LangPackKey} = {
   'messageActionChannelJoined': 'ChannelJoined',
 
   'messageActionChannelMigrateFrom': 'ActionMigrateFromGroup',
+  'messageActionChatMigrateTo': 'ActionMigrateFromGroup',
 
   'messageActionPhoneCall.video_in_ok': 'ChatList.Service.VideoCall.incoming',
   'messageActionPhoneCall.video_out_ok': 'ChatList.Service.VideoCall.outgoing',

@@ -258,7 +258,7 @@ describe('a live stream a link points at', () => {
 
     await joinCallFromLink(host);
 
-    expect(mocks.confirmationPopup.mock.calls[0][0].descriptionLangKey).toBe('Call.Confirm.Discard.Voice.ToLive.Text');
+    expect(mocks.confirmationPopup.mock.calls[0][0].descriptionLangKey).toBe('Call.Confirm.Discard.Voice.JoinLive.Text');
     expect(mocks.confirmGroupCallJoin).not.toHaveBeenCalled();
     expect(steps).toEqual(['leave', 'watch']);
   });

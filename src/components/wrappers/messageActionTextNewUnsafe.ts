@@ -105,7 +105,7 @@ type WrapTopicIconOptions = {
   plain?: boolean
 } & WrapSomethingOptions;
 
-const UNSUPPORTED_ACTIONS = new Set<string>(['messageActionGramTransfer', 'messageActionWalletTonConnectRequest']);
+const UNSUPPORTED_ACTIONS = new Set<string>(['messageActionGramTransfer', 'messageActionWalletTonConnectRequest', 'messageActionStarGiftOnchainOffer']);
 
 export async function wrapTopicIcon(options: WrapTopicIconOptions & {plain: true}): Promise<string>;
 export async function wrapTopicIcon(options: WrapTopicIconOptions & {plain?: false}): Promise<HTMLElement | DocumentFragment>;
@@ -210,7 +210,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
     const managers = bindManagersToSession(rootScope.managers);
 
     const getNameDivHTML = (peerId: PeerId, plain: boolean, onlyFirstName?: boolean) => {
-      return plain ? getPeerTitle({peerId, plainText: plain, onlyFirstName}) : wrapPeerTitle({peerId, link: !noLinks, onlyFirstName});
+      return plain ? getPeerTitle({peerId, plainText: plain, onlyFirstName, managers: options.managers, useManagers: !!options.managers}) : wrapPeerTitle({peerId, link: !noLinks, onlyFirstName});
     };
 
     const wrapTruncatedText = (text: string, entities: MessageEntity[] | undefined, maxLength: number) => {
@@ -989,6 +989,35 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         ];
         break;
       }
+      case 'messageActionScreenshotTaken': {
+        if(message.pFlags.out) {
+          langPackKey = 'ActionTakeScreenshootYou';
+        } else {
+          langPackKey = 'ActionTakeScreenshoot';
+          args = [getNameDivHTML(fromId, plain)];
+        }
+        break;
+      }
+      case 'messageActionGeoProximityReached': {
+        const comingPeerId = getPeerId(action.from_id);
+        const targetPeerId = getPeerId(action.to_id);
+        const myId = options.managers ? await options.managers.rootScope.getMyId() : rootScope.myId;
+        const distanceArgs: [LangPackKey, FormatterArguments] = action.distance < 1000 ?
+          ['MetersShort', [action.distance]] :
+          ['KMetersShort', [+(action.distance / 1000).toFixed(2)]];
+        const distance = plain ? I18n.format(distanceArgs[0], true, distanceArgs[1]) : i18n(...distanceArgs);
+        if(targetPeerId === myId) {
+          langPackKey = 'ActionUserWithinRadius';
+          args = [getNameDivHTML(comingPeerId, plain), distance];
+        } else if(comingPeerId === myId) {
+          langPackKey = 'ActionUserWithinYouRadius';
+          args = [distance, getNameDivHTML(targetPeerId, plain)];
+        } else {
+          langPackKey = 'ActionUserWithinOtherRadius';
+          args = [getNameDivHTML(comingPeerId, plain), distance, getNameDivHTML(targetPeerId, plain)];
+        }
+        break;
+      }
       case 'messageActionBoostApply': {
         langPackKey = 'UserBoostedGroupTimes';
         args = [
@@ -1153,7 +1182,8 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         break;
       }
       default:
-        langPackKey = (langPack[_] || (UNSUPPORTED_ACTIONS.has(_) ? UNSUPPORTED_LANG_PACK_KEY : `[${action._}]`)) as LangPackKey;
+        if(UNSUPPORTED_ACTIONS.has(_)) langPackKey = noLinks ? 'UnsupportedMessageTitle' : UNSUPPORTED_LANG_PACK_KEY;
+        else langPackKey = (langPack[_] || `[${action._}]`) as LangPackKey;
         break;
     }
 

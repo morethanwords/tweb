@@ -332,7 +332,7 @@ export default function Giveaway(props: {
       <div class="bubble-giveaway-row">
         <div class="bubble-giveaway-row-title">
           {isResults && giveaway.stars ?
-            i18n(giveaway.winners_count > 1 ? 'Giveaway.Results.Stars.Winners.Single' : 'Giveaway.Results.Stars.Winners.Single', [i18n('Giveaway.Results.Stars.Winners.Stars', [quantity])]) :
+            i18n(giveaway.winners_count > 1 ? 'Giveaway.Results.Stars.Winners.Plural' : 'Giveaway.Results.Stars.Winners.Single', [i18n('Giveaway.Results.Stars.Winners.Stars', [quantity])]) :
             i18n(isResults ? 'Giveaway.Results.Footer' : 'BoostingWinnersDate', giveaway.stars !== undefined ? [quantity, giveaway.stars] : [quantity])}
         </div>
         {!isResults && formatFullSentTime(giveaway.until_date)}
