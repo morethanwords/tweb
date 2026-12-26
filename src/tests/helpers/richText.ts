@@ -1,4 +1,4 @@
-import type {PageBlock, PageButton, RichMessage, RichText} from '@layer';
+import type {PageBlock, PageButton, PageTableCell, RichMessage, RichText} from '@layer';
 
 export const plain = (text: string): RichText => ({_: 'textPlain', text});
 export const concat = (...texts: RichText[]): RichText => ({_: 'textConcat', texts});
@@ -8,6 +8,7 @@ export const textUrl = (text: RichText, url: string): RichText => ({_: 'textUrl'
 export const anchor = (name: string, text: RichText): RichText.textAnchor => ({_: 'textAnchor', text, name});
 export const PART_TARGET = anchor('part', plain('Part'));
 export const paragraph = (text: RichText): PageBlock => ({_: 'pageBlockParagraph', text});
+export const cell = (text: string): PageTableCell => ({_: 'pageTableCell', pFlags: {}, text: plain(text)});
 export const blockquoteBlocks = (
   blocks: PageBlock[],
   pFlags: PageBlock.pageBlockBlockquoteBlocks['pFlags'] = {}

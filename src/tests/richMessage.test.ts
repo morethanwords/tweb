@@ -2,6 +2,7 @@ import {PageBlock, PageCaption, RichMessage, RichText} from '@layer';
 import wrapTelegramRichText from '@lib/richTextProcessor/wrapTelegramRichText';
 import {flattenRichMessageContent, flattenRichMessageSummary, getRichMessageBubbleEdges, isRichMessageFullWidth, richMessageToPage, richMessageToPlainMessage} from '@lib/richMessage';
 import {entitiesFittingPlainMessage} from '@components/chat/inputEditor/model';
+import {cell} from '@/tests/helpers/richText';
 
 const text = (value: string): RichText => ({_: 'textPlain', text: value});
 const noCaption: PageCaption = {_: 'pageCaption', text: {_: 'textEmpty'}, credit: {_: 'textEmpty'}};
@@ -586,7 +587,6 @@ describe('richMessageToPlainMessage', () => {
   });
 
   test('writes a table out row by row under its title', () => {
-    const cell = (value: string) => ({_: 'pageTableCell' as const, pFlags: {}, text: text(value)});
     const plain = richMessageToPlainMessage(richMessage([{
       _: 'pageBlockTable',
       pFlags: {},

@@ -1,10 +1,15 @@
+import type {Message} from '@layer';
 import {bindActiveWindowListener} from '@helpers/appWindow';
 import prepareTextWithEntitiesForCopying from '@helpers/prepareTextWithEntitiesForCopying';
+import {telegramTextToTiptap} from '@components/chat/inputEditor/model';
+import {tiptapToRichMessage} from '@components/chat/inputEditor/richMessage';
 import {getCopiedRange, isBeyondOnlyTime, NOT_TEXT, writeCopy} from '@components/chat/messageTextCopy';
 import {getRichQuotePageElement, getRichQuoteSelection} from '@components/chat/richQuoteSelection';
 import {RICH_QUOTE_SOURCE_ATTRIBUTE} from '@components/chat/richQuoteSources';
-import {richMessageOfBlocks, richMessageToPlainMessage} from '@lib/richMessage';
-import {sliceRichQuoteBlocks} from '@lib/richQuote';
+import {flattenRichMessageSummary, isRichMessagePart, richMessageOfBlocks, richMessageToPlainMessage} from '@lib/richMessage';
+import {getCopiedRichBlocks, paragraphBlock, sliceRichQuoteBlocks} from '@lib/richQuote';
+import {EMPTY_RICH_TEXT} from '@lib/richTextProcessor/concatRichText';
+import parseEntities from '@lib/richTextProcessor/parseEntities';
 
 function getSelectedPage(range: Range) {
   const page = getRichQuotePageElement(range.commonAncestorContainer);
@@ -60,6 +65,34 @@ function onCopy(e: ClipboardEvent) {
 
   const plain = richMessageToPlainMessage(richMessageOfBlocks(blocks));
   writeCopy(e, prepareTextWithEntitiesForCopying(plain, undefined, blocks));
+}
+
+/**
+ * Messages copied whole, each under its `meta` line. With a rich message among them their blocks go beside the flat
+ * text, laid out as it is; a plain message, a part of a rich one (its rest not loaded) and one whose blocks leave no
+ * text to copy go in them as their flat text.
+ */
+export function prepareMessagesForCopying(messages: Message.message[], meta?: string[]) {
+  const copied = messages.map((message) => {
+    const {rich_message: richMessage} = message;
+    if(richMessage) {
+      const {text, entities} = flattenRichMessageSummary(richMessage);
+      return {text, entities, blocks: isRichMessagePart(richMessage) ? [] : getCopiedRichBlocks(richMessage.blocks)};
+    }
+
+    return {
+      text: message.message,
+      entities: message.totalEntities || message.entities || parseEntities(message.message),
+      blocks: []
+    };
+  });
+
+  const blocks = copied.some(({blocks}) => blocks.length) ? copied.flatMap(({text, entities, blocks}, idx) => [
+    ...(idx ? [paragraphBlock(EMPTY_RICH_TEXT)] : []),
+    ...(meta?.[idx] ? [paragraphBlock({_: 'textPlain', text: meta[idx]})] : []),
+    ...(blocks.length ? blocks : tiptapToRichMessage(telegramTextToTiptap(text, entities), {draft: true}).output.blocks)
+  ]) : undefined;
+  return prepareTextWithEntitiesForCopying(copied, meta, blocks);
 }
 
 let listen: (() => void) | undefined = () => {

@@ -11,7 +11,7 @@ import {keepsMarkdownText} from '@components/chat/inputEditor/extensions/marks';
 import normalizeLineBreaks from '@helpers/string/normalizeLineBreaks';
 import {buildChatTableClipboardSerializer} from '@components/chat/inputEditor/tableClipboard';
 import {getCopiedTextWithEntities} from '@helpers/prepareTextWithEntitiesForCopying';
-import {mapRichQuoteTexts, normalizeRichQuoteFragment} from '@lib/richQuote';
+import {getCopiedRichBlocks} from '@lib/richQuote';
 import {richMessageOfBlocks} from '@lib/richMessage';
 import type {PageBlock, PageListItem, PageListOrderedItem, RichMessage} from '@layer';
 import type {RichMessageLimits} from '@appManagers/utils/richMessage/richMessageLimits';
@@ -736,13 +736,24 @@ export function joiningSlice(content: Fragment, schema: Schema, joins = {start: 
   return new Slice(content, isOpen(content.firstChild, joins.start), isOpen(content.lastChild, joins.end));
 }
 
+function hasQuoteAuthor(doc: ProseMirrorNode) {
+  let found = false;
+  doc.descendants((node) => {
+    found ||= node.type.name === 'blockquoteCaption' && !!node.content.size;
+    return !found;
+  });
+  return found;
+}
+
 function copiedRichMessageDocument(blocks: PageBlock[] | undefined, schema: Schema) {
   if(!blocks) return;
   try {
-    const content = mapRichQuoteTexts(blocks, (text) => normalizeRichQuoteFragment(text), {copy: true});
+    const content = getCopiedRichBlocks(blocks);
     // Fall back to the copied plain representation when a list has custom markers the editor would renumber.
     if(!content.length || hasOwnListMarkers(content)) return;
-    return richMessageDocument(richMessageOfBlocks(content), schema);
+    const doc = richMessageDocument(richMessageOfBlocks(content), schema);
+    // a plain field shows a quote's author but leaves it out of the message it gives
+    return !schema.nodes.table && doc && hasQuoteAuthor(doc) ? undefined : doc;
   } catch(err) {}
 }
 

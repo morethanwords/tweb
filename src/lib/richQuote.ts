@@ -62,10 +62,12 @@ export type RichQuoteTextMapper = (text: RichText, id: string, code?: boolean) =
 
 export type RichQuoteTextsOptions = {
   onUnknown?: () => void,
-  copy?: boolean
+  copy?: boolean,
+  /** A table's rows with no text stay: the spans of a whole table's cells count them */
+  emptyRows?: boolean
 };
 
-const paragraphBlock = (text: RichText): PageBlock => ({_: 'pageBlockParagraph', text});
+export const paragraphBlock = (text: RichText): PageBlock => ({_: 'pageBlockParagraph', text});
 const ownLine = (text: RichText | undefined): PageBlock[] => text && hasRichTextContent(text) ? [paragraphBlock(text)] : [];
 const SPACE_RICH_TEXT: RichText = {_: 'textPlain', text: ' '};
 
@@ -104,7 +106,7 @@ function countOrderedListMarkers(block: PageBlock.pageBlockOrderedList): PageBlo
 
 /** The blocks with each text a quote can take as `map` gives it back, in the order the texts stand. A block left with no text is left out, as are a list's items and a table's rows with none; a text the block it stands in cannot carry by itself (a picture's caption, a table's title, a quote's author) is a paragraph. A code block or a formula is `code`: nothing of it formatted */
 export function mapRichQuoteTexts(blocks: PageBlock[], map: RichQuoteTextMapper, options: RichQuoteTextsOptions = {}): PageBlock[] {
-  const {onUnknown, copy} = options;
+  const {onUnknown, copy, emptyRows} = options;
   let reading = 0;
   const mapBlocks = (blocks: PageBlock[], prefix: number[]): PageBlock[] => (blocks || []).flatMap((block, index): PageBlock[] => {
     const path = [...prefix, index];
@@ -181,7 +183,7 @@ export function mapRichQuoteTexts(blocks: PageBlock[], map: RichQuoteTextMapper,
         const title = mapText(block.title, 'title');
         const rows = block.rows.map((row, rowIndex): PageTableRow | undefined => {
           const texts = row.cells.map((cell, cellIndex) => mapText(cell.text, `cell:${rowIndex},${cellIndex}`));
-          return texts.some(Boolean) ?
+          return emptyRows || texts.some(Boolean) ?
             {...row, cells: row.cells.map((cell, cellIndex) => ({...cell, text: texts[cellIndex] || EMPTY_RICH_TEXT}))} :
             undefined;
         }).filter((row): row is PageTableRow => !!row);
@@ -219,6 +221,17 @@ export function mapRichQuoteTexts(blocks: PageBlock[], map: RichQuoteTextMapper,
   });
 
   return mapBlocks(blocks, []);
+}
+
+/** What a copy carries of a rich message's blocks: its texts, with no pictures, buttons' actions, places or blocks of unknown kind. None if no text has content */
+export function getCopiedRichBlocks(blocks: PageBlock[]) {
+  let reads = false;
+  const copied = mapRichQuoteTexts(blocks, (text) => {
+    const fragment = normalizeRichQuoteFragment(text);
+    reads ||= hasRichTextContent(fragment);
+    return fragment;
+  }, {copy: true, emptyRows: true});
+  return reads ? copied : [];
 }
 
 export function getRichQuoteNodes(blocks: PageBlock[]): RichQuoteNode[] {
