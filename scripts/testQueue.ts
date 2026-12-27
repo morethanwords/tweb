@@ -18,6 +18,9 @@ export type DeferredWebServer = {
 
 const DEFAULT_SERVER_TIMEOUT = 120_000;
 
+// Playwright has no limit of its own: a locator that matches nothing would wait out the whole test
+export const ACTION_TIMEOUT = 30_000;
+
 export function viteServer(
   configFile: string,
   extraArgs: string[],

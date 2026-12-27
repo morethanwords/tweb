@@ -541,7 +541,11 @@ find_match() {
     [ "$(kv "$d/meta" REPO)" = "$REPO" ] && [ "$(kv "$d/meta" MODE)" = "$MODE" ] &&
       [ "$(kv "$d/meta" NO_WORKER)" = "$NO_WORKER" ] || continue
     if [ "$ID_GIVEN" = 1 ]; then [ "$(kv "$d/meta" ID)" = "$ID" ] || continue
-    else [ "$(kv "$d/meta" MASTER)" = "$MASTER_SEED" ] || continue; fi
+    else
+      [ "$(kv "$d/meta" MASTER)" = "$MASTER_SEED" ] || continue
+      # ui-check.mjs --app signs its own browser in there: a person's beside it would log both out
+      [ "$(kv "$d/meta" ID)" != "$ID-check" ] || continue
+    fi
     score=0
     [ "$(kv "$d/meta" PORT)" = "$PORT" ] && score=2
     [ "$(kv "$d/meta" ID)" = "$ID" ] && score=$((score + 1))

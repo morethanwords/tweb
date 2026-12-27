@@ -66,6 +66,7 @@ Which suite covers which area (run in final review only if the change touches it
 - `test:theme:app`: chat theme picker (`components/chat/themeChooser`).
 - `test:calls`: noise suppressor (`lib/calls/noiseSuppression`) and Opus DRED (`lib/calls/opusDred`).
 - `test:memory:app`: long-session memory growth (caches, players, registries, workers).
+- `node --test electron/test/*.test.cjs`: the desktop shell (`electron/`, only in the checkouts that have it), seconds long and outside the queue.
 - `test:hot:app` (+ `test:popups`, `test:calls`): dev server hot updates (`scripts/hot-*.mjs`, `@helpers/hotRegistry`, `@helpers/hotModule`).
 
 `test:a11y` runs against a plain unauthenticated server, so everything past the

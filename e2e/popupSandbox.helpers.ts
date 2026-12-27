@@ -130,9 +130,9 @@ export async function withoutWebGL(page: Page) {
   });
 }
 
-export async function preparePopupSandbox(page: Page, keepPanel = true, {a11y = false}: {a11y?: boolean} = {}) {
+export async function preparePopupSandbox(page: Page, keepPanel = true, {a11y = false, timeout = 30_000}: {a11y?: boolean, timeout?: number} = {}) {
   await page.goto(a11y ? '/?popups=1&a11y=1' : '/?popups=1');
-  await page.waitForFunction(() => !!window.popupSandbox, null, {timeout: 30_000});
+  await page.waitForFunction(() => !!window.popupSandbox, null, {timeout});
   await page.evaluate(() => window.popupSandbox.ready());
   // The panel is a third of the window wide and popups are centred under it, so anything that measures or photographs a popup sees the panel instead.
   if(!keepPanel) {
@@ -245,7 +245,8 @@ export async function sendGrouped(page: Page, count: number, press: () => Promis
   return getSentGroups(page, count);
 }
 
-export const ANIMATION_GIF_PATH = resolve(__dirname, '../src/tests/fixtures/ephemeralBot/media/animation.gif');
+// from the working directory: scripts/ui-check.mjs loads this file as a module, which has no __dirname
+export const ANIMATION_GIF_PATH = resolve('src/tests/fixtures/ephemeralBot/media/animation.gif');
 
 export async function putBehindPrice(page: Page, popup: Locator) {
   await popup.locator('.btn-menu-toggle').click();
@@ -267,7 +268,6 @@ export async function createTouchDispatcher(page: Page) {
 }
 
 export async function openMediaEditor(page: Page, story = 'newMedia') {
-  page.setDefaultTimeout(30_000);
   await preparePopupSandbox(page, true, {a11y: true});
   expect(await openStory(page, story)).toBeNull();
   const actions = page.getByRole('button', {name: 'Media actions', exact: true});
