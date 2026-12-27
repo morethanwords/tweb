@@ -2,7 +2,10 @@ import '@helpers/peerIdPolyfill';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
+import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
+import apiError from '@/tests/helpers/apiError';
+import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 import {Message} from '@layer';
 
 const userPeerId = (42 as UserId).toPeerId(false);
@@ -34,11 +37,11 @@ function setup() {
   vi.spyOn(manager as any, 'onMessageModification').mockImplementation(() => {});
   const handleReleasingMessage = vi.spyOn(manager as any, 'handleReleasingMessage').mockImplementation(() => {});
 
-  const pend = (peerId: PeerId, randomId: string) => {
+  const pend = (peerId: PeerId, randomId: string, tempId = TEMP_ID) => {
     const message = {
       _: 'message',
-      id: TEMP_ID,
-      mid: TEMP_ID,
+      id: tempId,
+      mid: tempId,
       peerId,
       pFlags: {out: true, is_outgoing: true},
       date: 0,
@@ -48,7 +51,7 @@ function setup() {
     } as any as Message.message;
     const storage = manager.getHistoryMessagesStorage(peerId);
     manager.setMessageToStorage(storage, message);
-    (manager as any).pendingByRandomId[randomId] = {peerId, tempId: TEMP_ID, storage};
+    (manager as any).pendingByRandomId[randomId] = {peerId, tempId, storage};
     return message;
   };
 
@@ -153,6 +156,82 @@ describe('pending messages of two chats with the same temporary id', () => {
     await editInUser;
     expect(edit).toHaveBeenCalledOnce();
     expect(edit).toHaveBeenCalledWith(sent, 'edited in the private chat', {});
+  });
+});
+
+describe('messages refused until more is paid for them', () => {
+  function refuse(count: number, onScreen = true) {
+    const {manager, processLocalUpdate, pend} = setup();
+    const {rootScope} = manager as any;
+    const dropMessages = (mids: number[]) => (manager as any).handleDeletedMessages(userPeerId, manager.getHistoryMessagesStorage(userPeerId), mids);
+    Object.assign(manager as any, {appTranslationsManager: {resetMessageTranslations: vi.fn()}});
+    Object.assign((manager as any).appPeersManager, {isBotforum: () => false, isForum: () => false, isMonoforum: () => false});
+    processLocalUpdate.mockImplementation((update) => dropMessages(update.messages));
+    const repay = new RepayRequestHandler({rootScope, apiUpdatesManager: {releaseReservedStars: vi.fn()} as any});
+    (manager as any).repayRequestHandler = repay;
+
+    const messages = Array.from({length: count}, (_, idx) => pend(userPeerId, '' + (idx + 1), TEMP_ID * (idx + 1)));
+    const repayCallback = vi.fn(() => messages.forEach(({random_id}) => manager.cancelPendingMessage(random_id)));
+    const error = RepayRequestHandler.attachInvokeArgsToError(apiError('ALLOW_PAYMENT_REQUIRED_20', 403), ['messages.sendMessage', {} as any]);
+    const repayRequest = repay.tryRegisterRequest({error, messageCount: count, repayCallback})!;
+    if(onScreen) messages.forEach((message) => Object.assign(message, {error, repayRequest}));
+
+    return {
+      repayCallback,
+      deleteMessage: (idx: number) => manager.deleteMessages(userPeerId, [messages[idx].mid!]),
+      payAgain: () => manager.confirmRepayRequest(repayRequest.id, {starsAmount: 20, canUndo: false}),
+      clearHistory: () => {
+        (manager as any).cancelRepayRequestsOfPeer(userPeerId);
+        messages.forEach(({mid}) => manager.getHistoryMessagesStorage(userPeerId).delete(mid!));
+      },
+      clearDays: () => dropMessages(messages.map(({mid}) => mid!)),
+      ended: () => dispatchedEvents(rootScope.dispatchEvent, 'fulfill_repaid_message')
+    };
+  }
+
+  test('one deleted is not sent and paid for any more', async() => {
+    const {repayCallback, deleteMessage, payAgain, ended} = refuse(1);
+
+    await deleteMessage(0);
+
+    expect(ended()).toEqual([{requestId: 1}]);
+    expect(payAgain()).toBe(0);
+    expect(repayCallback).not.toHaveBeenCalled();
+  });
+
+  test('those sent together can be paid for while one of them is left', async() => {
+    const {deleteMessage, payAgain, ended} = refuse(2);
+
+    await deleteMessage(0);
+    expect(ended()).toEqual([]);
+
+    await deleteMessage(1);
+    expect(ended()).toEqual([{requestId: 1}]);
+    expect(payAgain()).toBe(0);
+  });
+
+  test('sent with no message on screen, as a game, they are paid for as they were refused', () => {
+    const {repayCallback, payAgain} = refuse(1, false);
+
+    expect(payAgain()).toBeGreaterThan(0);
+    expect(repayCallback).toHaveBeenCalledOnce();
+  });
+
+  test.each(['clearHistory', 'clearDays'] as const)('cleared with the history, whole or by date (%s), they are not sent', (clear) => {
+    const refused = refuse(2);
+    const {repayCallback, payAgain} = refused;
+
+    refused[clear]();
+    expect(payAgain()).toBe(0);
+    expect(repayCallback).not.toHaveBeenCalled();
+  });
+
+  test('paid for, they go again once, though the refused ones are taken away', () => {
+    const {repayCallback, payAgain, ended} = refuse(2);
+
+    expect(payAgain()).toBeGreaterThan(0);
+    expect(repayCallback).toHaveBeenCalledOnce();
+    expect(ended()).toEqual([{requestId: 1}]);
   });
 });
 

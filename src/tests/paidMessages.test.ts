@@ -12,14 +12,17 @@ import {makeUserSavingManager} from '@/tests/helpers/contactsManager';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 import {makeMessagesManager, peerId as sendPeerId} from '@/tests/helpers/messageSending';
 import makeStarsBalance, {starsStatus} from '@/tests/helpers/starsBalance';
+import {joinDeepPath} from '@helpers/object/setDeepProperty';
 
 const fake = vi.hoisted(() => ({
   rootScope: undefined as any
 }));
 
-vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
-vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn()}));
 vi.mock('@components/chat/undoablePaidTooltip', () => ({default: vi.fn(), paidMessagesLangKeys: {}}));
+const confirmationPopup = vi.hoisted(() => vi.fn());
+vi.mock('@components/confirmationPopup', () => ({default: confirmationPopup}));
+vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn(async() => 'Anna')}));
+vi.mock('@lib/langPack', async(importOriginal) => ({...await importOriginal<object>(), i18n: vi.fn()}));
 
 vi.mock('@lib/rootScope', async() => {
   const {default: makeStarsRootScope} = await import('@/tests/helpers/starsRootScope');
@@ -71,6 +74,68 @@ describe('A refused paid message', () => {
     h.refuse(apiError('MESSAGE_TOO_LONG'), null);
 
     expect(h.balanceEvents()).toEqual([]);
+  });
+});
+
+describe('a refused message paid again', () => {
+  const typed = {_: 'draftMessage', message: 'next', date: 1, pFlags: {}};
+
+  async function payAgain(send: (manager: ReturnType<typeof makeMessagesManager>['manager']) => Promise<unknown>, draft: unknown) {
+    const {manager, invokeApiAfter} = makeMessagesManager();
+    const syncDraft = vi.fn();
+    Object.assign(manager as any, {
+      appDraftsManager: {getDraft: () => draft, syncDraft},
+      repayRequestHandler: new RepayRequestHandler({
+        rootScope: {dispatchEvent: vi.fn()} as any,
+        apiUpdatesManager: {releaseReservedStars: vi.fn()} as any
+      })
+    });
+    vi.spyOn(manager, 'cancelPendingMessage').mockReturnValue(true);
+    vi.spyOn(manager as any, 'stripStaleEphemeralReply').mockImplementation(noop);
+    vi.spyOn(manager as any, 'getCommonThingsForSending').mockResolvedValue({
+      config: {message_length_max: 4},
+      appConfig: {emojies_send_dice: ['🎲']}
+    });
+    Object.assign((manager as any).appPeersManager, {isBotforum: () => false, canManageDirectMessages: () => false});
+    vi.mocked(manager.checkSendOptions).mockRestore();
+
+    const composerClears: boolean[] = [];
+    vi.mocked(manager.beforeMessageSending).mockImplementation((message, options) => {
+      composerClears.push(!!options?.clearDraft);
+      message.send!().catch(noop);
+      return undefined;
+    });
+    invokeApiAfter.mockImplementationOnce(async(method, params) => {
+      throw RepayRequestHandler.attachInvokeArgsToError(apiError('ALLOW_PAYMENT_REQUIRED_20', 403), [method, params]);
+    });
+
+    await send(manager).catch(noop);
+    expect(manager.repayRequestHandler.confirmRepayRequest(1, {starsAmount: 20, canUndo: false})).toBe(1);
+    await vi.waitFor(() => expect(invokeApiAfter).toHaveBeenCalledTimes(2));
+
+    return {
+      composerClears,
+      sendClears: invokeApiAfter.mock.calls.map(([, params]) => !!params.clear_draft),
+      draftsCleared: syncDraft.mock.calls.map(([{localDraft}]) => localDraft._)
+    };
+  }
+
+  const sends: [string, Parameters<typeof payAgain>[0]][] = [
+    ['text', (manager) => manager.sendText({peerId: sendPeerId, text: 'ab', clearDraft: true, forceOrdinary: true})],
+    ['media', (manager) => manager.sendOther({
+      peerId: sendPeerId,
+      inputMedia: {_: 'inputMediaGeoPoint', geo_point: {_: 'inputGeoPoint', lat: 1, long: 2}},
+      clearDraft: true,
+      forceOrdinary: true
+    })]
+  ];
+
+  test.each(sends)('%s: leaves the composer and the draft typed since alone', async(_name, send) => {
+    expect(await payAgain(send, typed)).toEqual({composerClears: [true, false], sendClears: [true, false], draftsCleared: []});
+  });
+
+  test.each(sends)('%s: still clears its own draft on the server when no other was typed', async(_name, send) => {
+    expect(await payAgain(send, undefined)).toEqual({composerClears: [true, false], sendClears: [true, false], draftsCleared: ['draftMessageEmpty']});
   });
 });
 
@@ -329,7 +394,7 @@ describe('Stars held back in one tab of the account', () => {
     const tab = await openTab();
     const {default: PaidMessagesInterceptor} = await import('@components/chat/paidMessagesInterceptor');
     const peerId = (2 as UserId).toPeerId(false);
-    tab.rootScope.managers.appStateManager = {getState: async() => ({dontShowPaidMessageWarningFor: [peerId]})};
+    tab.rootScope.managers.appStateManager = {getState: async() => ({trustedPaidMessagePrices: {[peerId]: 100}})};
     const sendQueuedPaidMessages = vi.fn();
     const interceptor = new PaidMessagesInterceptor({peerId, starsAmount: 100} as any, {
       appMessagesManager: {
@@ -340,6 +405,28 @@ describe('Stars held back in one tab of the account', () => {
     } as any);
     return {...tab, interceptor, sendQueuedPaidMessages};
   }
+
+  it('a price raised over the one trusted is asked about again', async() => {
+    const {interceptor, rootScope} = await openPayingTab(makeRepay().repay);
+    rootScope.dispatchEvent('stars_balance', {balance: 5000, ton: false});
+    const chat = (interceptor as any).chat as {starsAmount: number};
+    confirmationPopup.mockReset().mockRejectedValue(undefined);
+
+    chat.starsAmount = 50;
+    expect(await interceptor.prepareStarsForPayment(1)).toMatchObject({starsAmount: 50});
+    expect(confirmationPopup).not.toHaveBeenCalled();
+
+    chat.starsAmount = 1000;
+    expect(typeof await interceptor.prepareStarsForPayment(1)).toBe('symbol');
+    expect(confirmationPopup).toHaveBeenCalledOnce();
+
+    const setByKey = vi.fn();
+    rootScope.managers.appStateManager.setByKey = setByKey;
+    (await import('@stores/appState')).setAppStateSilent('trustedPaidMessagePrices', {});
+    confirmationPopup.mockResolvedValue(true);
+    expect(await interceptor.prepareStarsForPayment(1)).toMatchObject({starsAmount: 1000});
+    expect(setByKey).toHaveBeenCalledWith(joinDeepPath('trustedPaidMessagePrices', (interceptor as any).chat.peerId), 1000);
+  });
 
   function makeRepay() {
     const repay = new RepayRequestHandler({rootScope: {dispatchEvent: vi.fn()} as any, apiUpdatesManager: {releaseReservedStars: vi.fn()} as any});
@@ -358,6 +445,21 @@ describe('Stars held back in one tab of the account', () => {
     return {repay, repayCallback, register};
   }
 
+  it('for those of messages refused together that were deleted since are let go, and not told of as sent', async() => {
+    const {repay, register} = makeRepay();
+    const {interceptor, stars, rootScope} = await openPayingTab(repay, async() => 2);
+    rootScope.dispatchEvent('stars_balance', {balance: 300, ton: false});
+
+    const paid = await interceptor.prepareStarsForPayment(3) as ConfirmedPaymentResult;
+    expect(stars()).toBe(0);
+    await interceptor.confirmRepayRequests([register(3)], paid);
+
+    const undoable = (interceptor as any).pendingUndoableMessage;
+    expect(stars()).toBe(100);
+    expect(undoable.messageCount()).toBe(2);
+    undoable.abort();
+  });
+
   it('for a send another tab paid again first are let go, its batch ended as it stands', async() => {
     const {repay, repayCallback, register} = makeRepay();
     const request = register(1);
@@ -374,7 +476,7 @@ describe('Stars held back in one tab of the account', () => {
       await b.interceptor.confirmRepayRequests([request], paidB as ConfirmedPaymentResult);
 
       expect(repayCallback).toHaveBeenCalledTimes(1);
-      expect(repayCallback).toHaveBeenCalledWith({confirmedPaymentResult: paidA});
+      expect(repayCallback).toHaveBeenCalledWith(expect.objectContaining({confirmedPaymentResult: paidA}));
       expect(a.stars()).toBe(0);
       expect(b.stars()).toBe(100);
 

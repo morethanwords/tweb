@@ -529,7 +529,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     const topupOptions = createMemo(() => {
       if(options.ton) return [];
       if(options.itemPrice) {
-        const filtered = options$.filter((option) => starsNeeded().lt(option.stars));
+        const filtered = options$.filter((option) => starsNeeded().leq(option.stars));
         if(!filtered.length) {
           return [options$[options$.length - 1]];
         }

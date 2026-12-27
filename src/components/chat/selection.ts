@@ -469,15 +469,16 @@ export class AppSelection extends EventListenerBase<{
 
     let cantForward = !size;
     let cantDelete = !size;
-    const cantSend = !size;
+    let cantSend = !size;
 
     for(const [peerId, mids] of this.selectedMids) {
       const storageKey = this.getStorageKey(peerId);
       const r = await managers.appMessagesManager.cantForwardDeleteMids(storageKey, Array.from(mids));
       cantForward ||= r.cantForward;
       cantDelete ||= r.cantDelete;
+      cantSend ||= r.cantSend;
 
-      if(cantForward && cantDelete) break;
+      if(cantForward && cantDelete && cantSend) break;
     }
 
     this.onUpdateContainer?.(cantForward, cantDelete, cantSend);

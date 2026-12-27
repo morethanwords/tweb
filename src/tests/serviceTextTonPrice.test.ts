@@ -63,4 +63,17 @@ describe('a TON price in service message texts', () => {
     expect(await text(success(TON))).toContain('5 Grams');
     expect(await text(success(STARS))).toContain('5\u00a0000 Stars');
   });
+
+  it('says who undid a paid suggested post, naming no currency the action does not tell', async() => {
+    const refund = (byPayer?: boolean): MessageAction => ({
+      _: 'messageActionSuggestedPostRefund',
+      pFlags: byPayer ? {payer_initiated: true} : {}
+    });
+
+    const byPayer = await text(refund(true));
+    const byDeletion = await text(refund());
+    expect(byPayer).toContain('requested a refund');
+    expect(byDeletion).toContain('was deleted too early');
+    expect(byPayer + byDeletion).not.toMatch(/stars|grams/i);
+  });
 });

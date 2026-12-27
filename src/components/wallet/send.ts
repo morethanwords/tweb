@@ -128,9 +128,13 @@ export async function ensureWalletKey(
   }));
 
   try {
-    await session.restoreFromWords(words, status);
-  } finally {
-    words.fill('');
+    await session.restoreFromWords(words, status).finally(() => words.fill(''));
+  } catch(err) {
+    if((err as any)?.type !== 'WALLET_PHRASE_OUTDATED') throw err;
+    // * the backup keeps the phrase from before a key update: only the words themselves lead further
+    const {showWalletError} = await import('@components/wallet/alerts');
+    await showWalletError(err, 'Wallet.Restore.ErrorTitle');
+    throw Object.assign(walletError('WALLET_KEY_MISSING'), {handled: true});
   }
 
   mode = await store.refreshDeviceMode();

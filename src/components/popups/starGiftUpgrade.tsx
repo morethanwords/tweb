@@ -31,6 +31,7 @@ import {createCurrentTime} from '@helpers/solid/createCurrentTime';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import toastError from '@components/toastError';
 import {getServerTime} from '@stores/serverTime';
+import {STARS_CURRENCY} from '@appManagers/constants';
 
 export default async function createStarGiftUpgradePopup(props: {
   gift: MyStarGift,
@@ -47,6 +48,7 @@ export default async function createStarGiftUpgradePopup(props: {
 
   const [show, setShow] = createSignal(true);
   let upgradePromise: CancellablePromise<boolean> | undefined
+  let closed = false;
 
   const freeUpgrade = props.gift.isUpgradedBySender;
   const prepaidUpgradeHash = props.gift.saved?.prepaid_upgrade_hash;
@@ -71,6 +73,11 @@ export default async function createStarGiftUpgradePopup(props: {
 
   async function handleUpgrade(): Promise<boolean> {
     const managers = bindManagersToSession(rootScope.managers);
+    const checkout = {
+      noShowIfStars: true,
+      expectedPrice: {amount: currentPrice().upgrade_stars, currency: STARS_CURRENCY},
+      isCancelled: () => closed
+    };
     if(props.descriptionForPeerId && prepaidUpgradeHash !== undefined) {
       const deferred = deferredPromise<boolean>();
       createPaymentPopup({
@@ -79,7 +86,7 @@ export default async function createStarGiftUpgradePopup(props: {
           hash: prepaidUpgradeHash,
           peer: await managers.appPeersManager.getInputPeerById(props.descriptionForPeerId)
         },
-        noShowIfStars: true
+        ...checkout
       }).then((popup) => {
         popup.addEventListener('finish', (result) => {
           deferred.resolve(result === 'paid');
@@ -96,10 +103,13 @@ export default async function createStarGiftUpgradePopup(props: {
     const promise = upgradePromise = deferredPromise<boolean>();
 
     if(freeUpgrade) {
-      await managers.appGiftsManager.upgradeStarGift(
+      managers.appGiftsManager.upgradeStarGift(
         input,
         keepInfoSignal[0]()
-      );
+      ).catch((err) => {
+        toastError(err, 'star gift upgrade error', managers);
+        promise.resolve(false);
+      });
       return promise;
     }
 
@@ -111,7 +121,7 @@ export default async function createStarGiftUpgradePopup(props: {
           keep_original_details: keepInfoSignal[0]() ? true : undefined
         }
       },
-      noShowIfStars: true
+      ...checkout
     }).then((popup) => {
       popup.addEventListener('finish', (result) => {
         if(result !== 'paid') {
@@ -196,7 +206,7 @@ export default async function createStarGiftUpgradePopup(props: {
     let stickerContainer!: HTMLDivElement;
 
     return (
-      <PopupElement managers={managers} class="popup-star-gift-upgrade" show={show()} old>
+      <PopupElement managers={managers} class="popup-star-gift-upgrade" show={show()} onClose={() => closed = true} old>
         <PopupElement.Header floating>
           <PopupElement.CloseButton class="popup-star-gift-upgrade-close" />
         </PopupElement.Header>

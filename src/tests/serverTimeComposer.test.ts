@@ -1,10 +1,10 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
-import ChatInput from '@components/chat/input';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {makeMonoforumDialogsStorage} from '@/tests/helpers/monoforumDialogs';
 import {makeUpdates} from '@/tests/helpers/messageSending';
+import {makeOutgoingMessageManager, makeSuggestingInput} from '@/tests/helpers/suggestedPosts';
 import type {ChatFull} from '@layer';
 import {SERVER_NOW, restoreDeviceClock, skewDeviceClock} from '@/tests/helpers/serverClock';
 import {oneHourInSeconds as HOUR} from '@lib/constants';
@@ -41,20 +41,7 @@ describe('the next send date kept after one\'s own message', () => {
 
 describe('changes suggested for a post', () => {
   function suggestChanges(schedule_date: number) {
-    const message = {
-      _: 'message',
-      mid: 1,
-      message: 'post',
-      totalEntities: [] as any[],
-      saved_peer_id: {_: 'peerUser', user_id: 2},
-      suggested_post: {_: 'suggestedPost', pFlags: {}, schedule_date}
-    };
-    const input = Object.assign(Object.create(ChatInput.prototype), {
-      chat: {getMessage: () => message},
-      setTopInfo: vi.fn(),
-      createSuggestedPostSubtitle: vi.fn(),
-      inputState: {set: vi.fn()}
-    }) as ChatInput;
+    const input = makeSuggestingInput({schedule_date}, {createSuggestedPostSubtitle: vi.fn()});
     input.initSuggestPostChange(1);
     return input.suggestedPost!.timestamp;
   }
@@ -75,24 +62,7 @@ describe('a suggested post\'s publishing time on its way to the server', () => {
 
   test('is sent with the post while the server\'s clock has not reached it, with the device\'s an hour ahead', () => {
     skewDeviceClock(HOUR);
-    const peer = {_: 'peerUser', user_id: 2};
-    const manager = Object.assign(Object.create(AppMessagesManager.prototype), {
-      timeManager,
-      appPeersManager: {
-        peerId: 1 as PeerId,
-        isBroadcast: () => false,
-        isForum: () => false,
-        isBotforum: () => false,
-        isMonoforum: () => false,
-        getOutputPeer: () => peer
-      },
-      generateFromId: () => peer,
-      generateTempMessageId: () => 1,
-      generateFlags: () => ({}),
-      generateReplyHeader: (): undefined => undefined,
-      generateReplies: (): undefined => undefined
-    }) as AppMessagesManager;
-
+    const manager = makeOutgoingMessageManager(timeManager);
     const message = manager.generateOutgoingMessage((2 as UserId).toPeerId(false), {suggestedPost: {timestamp: SERVER_NOW + HOUR / 2}} as any);
     expect(message.suggested_post!.schedule_date).toBe(SERVER_NOW + HOUR / 2);
   });

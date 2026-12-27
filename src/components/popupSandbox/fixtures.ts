@@ -896,3 +896,9 @@ export const gradientWallPapers: WallPaper[] = [
   gradientWallPaper(104, [0x4f5bd5, 0x962fbf, 0xdd6cb9, 0xfec496]),
   gradientWallPaper(105, [0x0a4b7a, 0x2a7898, 0x0d6e93, 0x46a3c4])
 ];
+
+export const giftPaymentForm = (amount: number) => ({
+  _: 'payments.paymentFormStarGift',
+  form_id: '1',
+  invoice: {_: 'invoice', pFlags: {}, currency: 'XTR', prices: [{_: 'labeledPrice', label: '', amount}]}
+});

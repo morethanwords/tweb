@@ -387,6 +387,20 @@ describe('WalletVault under the client\'s passcode', () => {
     await vi.waitFor(async() => expect((await new WalletVault(777116).getCustody())?.address).toBe(ADDRESS + 777116));
   }, 30e3);
 
+  it('tells whether any account has a key here while it is locked', async() => {
+    await WalletVault.wipeAll();
+    expect(await WalletVault.holdsKeys()).toBe(false);
+
+    const vault = new WalletVault(777120);
+    await vault.create({kind: 'passcode', passcode: '1111'});
+    expect(await WalletVault.holdsKeys()).toBe(false);
+    await new IDBStorage(WALLET_DATABASE, 'secrets').save('777120_key', {version: 1});
+    expect(await WalletVault.holdsKeys()).toBe(true);
+
+    await WalletVault.wipeAll();
+    expect(await WalletVault.holdsKeys()).toBe(false);
+  }, 30e3);
+
   it('logging every account out leaves no transfer behind', async() => {
     await transferKeptByEngine('r5');
     expect(await journal.getAllKeys()).toHaveLength(1);

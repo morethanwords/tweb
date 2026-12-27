@@ -75,6 +75,7 @@ export const CreatePollPopup = (props: CreatePollPopupProps) => {
       <CreatePollContext.Provider value={context}>
         <Header
           onSubmit={() => {
+            if(popupContext()?.destroyed) return;
             if(!validateCountryRestriction(
               context.store,
               context.isBroadcast(),

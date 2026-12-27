@@ -16,7 +16,7 @@ import tsNow from '@helpers/tsNow';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import {nextRandomUint, randomLong} from '@helpers/random';
 import {BotCommand, Chat, ChatFull, Dialog as MTDialog, DocumentAttribute, EphemeralMessage, EphemeralSendMessage, InputMedia, InputMessage, InputMessageReadMetric, InputSingleMedia, Message, MessageAction, MessageEntity, MessageFwdHeader, MessageMedia, MessageReplies, MessageReplyHeader, MessagesBotCallbackAnswer, MessagesDialogs, MessagesFilter, MessagesMessages, MethodDeclMap, PageBlock, PeerNotifySettings, PhotoSize, SendMessageAction, Update, Photo, Updates, ReplyMarkup, InputPeer, InputPhoto, InputDocument, WebPage, GeoPoint, InputChannel, InputDialogPeer, ReactionCount, MessagePeerReaction, MessagesSearchCounter, Peer, MessageReactions, Document, InputFile, Reaction, ForumTopic as MTForumTopic, MessagesForumTopics, MessagesGetReplies, MessagesGetHistory, MessagesAffectedHistory, MessagesAffectedMessages, MessagesTranscribedAudio, ReadParticipantDate, WebDocument, MessagesSearch, MessagesSearchGlobal, InputReplyTo, MessagesSendMessage, MessagesSendMedia, MessagesGetSavedHistory, MessagesSavedDialogs, SavedDialog as MTSavedDialog, User, MissingInvitee, TextWithEntities, ChannelsSearchPosts, FactCheck, MessageExtendedMedia, SponsoredMessage, MessagesSponsoredMessages, InputGroupCall, TodoItem, TodoCompletion, SearchPostsFlood, MessagesDeleteSavedHistory, ChannelsDeleteParticipantHistory, MessagesDeleteHistory, MessagesDeleteTopicHistory, RichMessage, RichText} from '@layer';
-import type {InputRichMessage} from '@layer';
+import type {InputRichMessage, StarsAmount} from '@layer';
 import {ArgumentTypes, InvokeApiOptions, Modify} from '@types';
 import {LogTypes} from '@lib/logger';
 import {ReferenceBytes, ReferenceContext} from '@lib/storages/references';
@@ -46,6 +46,7 @@ import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
+import getPaidSuggestedPostType from '@appManagers/utils/messages/getPaidSuggestedPostType';
 import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
 import canReplyToMessage from '@appManagers/utils/messages/canReplyToMessage';
 import canReplyToEphemeralMessage from '@appManagers/utils/messages/canReplyToEphemeralMessage';
@@ -364,6 +365,8 @@ const passHistoryStorageProperties: Set<keyof HistoryStorage> = new Set([
 
 export type SuggestedPostPayload = {
   stars?: number,
+  /** the price of the post being changed when it is in TON, which only its `stars` can replace */
+  tonPrice?: StarsAmount.starsTonAmount,
   timestamp?: number,
   changeMid?: number,
   hasMedia?: boolean,
@@ -419,6 +422,7 @@ export type MessageSendingParams = Partial<{
   effect: DocId,
   confirmedPaymentResult: ConfirmedPaymentResult,
   suggestedPost: SuggestedPostPayload,
+  clearServerDraft: boolean,         // ! FOR INNER USE ONLY
   ephemeral: boolean,                // ! FOR INNER USE ONLY
   ephemeralReceiverId: UserId,       // ! FOR INNER USE ONLY
   forceOrdinary: boolean,             // ! FOR INNER USE ONLY
@@ -3274,6 +3278,25 @@ export class AppMessagesManager extends AppManager {
     });
   }
 
+  /** A refused send left its draft on the server; one kept here by the time it is repeated is the next message's */
+  private clearRefusedDraft(options: MessageSendingParams) {
+    if(!options.clearServerDraft) {
+      return;
+    }
+
+    options.clearServerDraft = undefined; // the options go on to the other sending methods
+    const {peerId, threadId, replyToMonoforumPeerId: monoforumThreadId} = options;
+    if(!this.appDraftsManager.getDraft(peerId!, monoforumThreadId || threadId)) {
+      // * at once: the dialog reloaded without the refused message would bring the draft back
+      Promise.resolve(this.appDraftsManager.syncDraft({
+        peerId: peerId!,
+        threadId,
+        monoforumThreadId,
+        localDraft: {_: 'draftMessageEmpty'}
+      })).catch(noop);
+    }
+  }
+
   private getCommonThingsForSending() {
     return namedPromises({
       config: this.apiManager.getConfig(),
@@ -3393,6 +3416,8 @@ export class AppMessagesManager extends AppManager {
     if(
       !richMessage &&
       !options.splitPart &&
+      // * a dice is sent as media, which carries no terms
+      !options.suggestedPost &&
       appConfig.emojies_send_dice?.includes(text.trim()) &&
       !options.entities.some((entity) => entity._ === 'messageEntityCustomEmoji')
     ) {
@@ -4062,7 +4087,7 @@ export class AppMessagesManager extends AppManager {
               paidStars,
               repayCallback: (override) => {
                 this.cancelPendingMessage(message.random_id, true);
-                return this.sendFile({...options, ...override}).finally(() => {
+                this.sendFile({...options, ...override}).finally(() => {
                   this.releaseTemporaryMediaCache(message.media);
                 });
               },
@@ -4576,10 +4601,19 @@ export class AppMessagesManager extends AppManager {
               paidStars,
               messageCount: multiMedia.length,
               repayCallback: (override) => {
-                results.forEach(({message}) => this.cancelPendingMessage(message.random_id, true));
-                return this.sendGrouped({...options, ...override}).finally(() => {
+                const messages = results.map(({message}) => message);
+                // * the caption was deleted with the message that showed it
+                const captioned = messages.some(({message, random_id}) => message && this.pendingByRandomId[random_id!]);
+                const sendFileDetails = this.takeRefusedBack(messages, options.sendFileDetails, true);
+                this.sendGrouped({
+                  ...options,
+                  ...override,
+                  ...(!captioned && {caption: undefined, entities: undefined}),
+                  sendFileDetails
+                }).finally(() => {
                   results.forEach(({message}) => this.releaseTemporaryMediaCache(message.media));
                 });
+                return sendFileDetails.length;
               },
               reservationId: options.confirmedPaymentResult?.reservationId
             });
@@ -5130,6 +5164,7 @@ export class AppMessagesManager extends AppManager {
 
   public checkSendOptions(options: MessageSendingParams & Partial<{text: string}>) {
     this.stripStaleEphemeralReply(options);
+    this.clearRefusedDraft(options);
 
     const {peerId} = options;
     if(
@@ -5376,7 +5411,7 @@ export class AppMessagesManager extends AppManager {
       suggested_post: options.suggestedPost ? {
         _: 'suggestedPost',
         pFlags: {},
-        price: options.suggestedPost.stars ? formatStarsAmount(options.suggestedPost.stars) : undefined,
+        price: options.suggestedPost.stars ? formatStarsAmount(options.suggestedPost.stars) : options.suggestedPost.tonPrice,
         schedule_date: getSuggestedPostScheduleDate(options.suggestedPost.timestamp, this.timeManager.getServerTime())
       } : undefined
     };
@@ -5905,6 +5940,17 @@ export class AppMessagesManager extends AppManager {
       peerId
     };
     this.apiUpdatesManager.processLocalUpdate(update);
+  }
+
+  /**
+   * Takes messages refused together off the screen to be sent again. Returns the `items` (one per message) of those
+   * not deleted since
+   */
+  private takeRefusedBack<T>(messages: Message.message[], items: T[], preserveMedia?: boolean) {
+    const left = new Set(messages.map(({random_id}) => random_id!).filter((randomId) => this.pendingByRandomId[randomId]));
+    const leftItems = items.filter((_, idx) => left.has(messages[idx].random_id!));
+    left.forEach((randomId) => this.cancelPendingMessage(randomId, preserveMedia));
+    return leftItems;
   }
 
   public cancelPendingMessage(randomId: string | undefined, preserveMedia = false) {
@@ -6650,10 +6696,9 @@ export class AppMessagesManager extends AppManager {
         messageCount: newMessages.length,
         paidStars,
         repayCallback: (override) => {
-          newMessages.forEach(message => {
-            this.cancelPendingMessage(message.random_id);
-          });
-          this.forwardMessagesInner({...options, mids, ...override});
+          const refusedMids = this.takeRefusedBack(newMessages, mids);
+          this.forwardMessagesInner({...options, ...override, mids: refusedMids});
+          return refusedMids.length;
         },
         reservationId: options.confirmedPaymentResult?.reservationId
       });
@@ -7170,7 +7215,7 @@ export class AppMessagesManager extends AppManager {
 
   public cantForwardDeleteMids(storageKey: MessagesStorageKey, mids: number[]) {
     const storage = this.getMessagesStorage(storageKey);
-    let cantForward = !mids.length, cantDelete = !mids.length;
+    let cantForward = !mids.length, cantDelete = !mids.length, cantSend = !mids.length;
     for(const mid of mids) {
       const message = this.getMessageFromStorage(storage, mid);
       if(!cantForward) {
@@ -7181,10 +7226,12 @@ export class AppMessagesManager extends AppManager {
         cantDelete = !this.canDeleteMessage(message);
       }
 
-      if(cantForward && cantDelete) break;
+      cantSend ||= !!getPaidSuggestedPostType(message);
+
+      if(cantForward && cantDelete && cantSend) break;
     }
 
-    return {cantForward, cantDelete};
+    return {cantForward, cantDelete, cantSend};
   }
 
   public reloadConversationOrTopic(peerId: PeerId, threadId?: number) {
@@ -7607,6 +7654,7 @@ export class AppMessagesManager extends AppManager {
       }
 
       if(!threadOrSavedId) {
+        this.cancelRepayRequestsOfPeer(peerId);
         this.flushStoragesByPeerId(peerId);
         // here, not in flushStoragesByPeerId: that one also runs when a channel only reloads (a deleted chat's go with
         // its dialog, dropDialogOnDeletion)
@@ -9305,6 +9353,9 @@ export class AppMessagesManager extends AppManager {
   private canMessageBeEdited(message: Message, kind: 'text' | 'poll') {
     // An anchored message shows the bot's content, not its own.
     if(this.isEphemeralMessage(message) || isAnchoredEphemeralMessage(message)) return false;
+
+    // The advertiser paid for the post as it is.
+    if(getPaidSuggestedPostType(message)) return false;
 
     const goodMedias = [
       'messageMediaPhoto',
@@ -15538,6 +15589,12 @@ export class AppMessagesManager extends AppManager {
       }
 
       this.deleteMessageFromStorage(storage, mid);
+
+      // * messages refused together (an album, a forward) are paid for together: the request lasts while one of them does
+      const repayRequestId = message?._ === 'message' ? message.repayRequest?.id : undefined;
+      if(repayRequestId && !this.getRefusedTogether(repayRequestId).length) {
+        this.cancelRepayRequest(repayRequestId);
+      }
     }
 
     if(history.grouped) {
@@ -16175,6 +16232,21 @@ export class AppMessagesManager extends AppManager {
 
   public confirmRepayRequest(requestId: number, confirmedPaymentResult: ConfirmedPaymentResult | undefined) {
     return this.repayRequestHandler.confirmRepayRequest(requestId, confirmedPaymentResult);
+  }
+
+  private getRefusedTogether(repayRequestId: number) {
+    return Object.values(this.pendingByRandomId).filter(({storage, tempId}) => {
+      const message = this.getMessageFromStorage(storage, tempId);
+      return message?._ === 'message' && message.repayRequest?.id === repayRequestId;
+    });
+  }
+
+  /** Messages cleared with the history are gone from the screen, though they still wait here */
+  private cancelRepayRequestsOfPeer(peerId: PeerId) {
+    Object.values(this.pendingByRandomId).forEach((pending) => {
+      const message = pending.peerId === peerId ? this.getMessageFromStorage(pending.storage, pending.tempId) : undefined;
+      if(message?._ === 'message' && message.repayRequest) this.cancelRepayRequest(message.repayRequest.id);
+    });
   }
 
   public cancelRepayRequest(requestId: number) {

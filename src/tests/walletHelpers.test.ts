@@ -1,4 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
+import '@helpers/peerIdPolyfill';
 import {walletFunds as funds} from '@/tests/helpers/walletFunds';
 import {describe, expect, it, test, vi} from 'vitest';
 
@@ -424,6 +425,21 @@ describe('send links', () => {
     expect(await resolveSendRequest(store, {to: SEND_LINK_ADDRESS, comment: 'hi', encrypted: true})).toMatchObject({comment: 'hi', publicComment: false});
     expect(await resolveTransferLink(store, 'ton://transfer/' + SEND_LINK_ADDRESS + '?text=memo')).toMatchObject({comment: 'memo', publicComment: true});
     expect((await resolveSendRequest(store, {to: SEND_LINK_ADDRESS})).publicComment).toBeUndefined();
+  });
+
+  it('asks the server whose a name is now, whoever it is known to be', async() => {
+    const resolveUserByUsername = vi.fn().mockResolvedValue({_: 'user', id: 20, pFlags: {}});
+    const getUserAddress = vi.fn().mockResolvedValue({address: SEND_LINK_ADDRESS});
+    const named = {
+      session: {friendlyAddress: async(address: string) => address},
+      managers: {
+        appUsersManager: {resolveUserByUsername, isRegularUser: async() => true},
+        appWalletManager: {getUserAddress}
+      }
+    } as any;
+
+    expect((await resolveSendRequest(named, {to: '@shop'})).recipient.userId).toBe(20);
+    expect(resolveUserByUsername).toHaveBeenCalledExactlyOnceWith('shop', true);
   });
 
   it('cuts a long comment to what a transfer carries, never inside a character', async() => {

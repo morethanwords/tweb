@@ -33,7 +33,8 @@ export type RepayRequest = {
   messageCount: number;
 };
 
-type RepayRequestCallback = (args: Pick<MessageSendingParams, 'confirmedPaymentResult'>) => void;
+/** Of messages refused together, those not deleted since are sent: returns how many */
+type RepayRequestCallback = (args: Pick<MessageSendingParams, 'confirmedPaymentResult' | 'clearServerDraft'> & {clearDraft: false}) => number | void;
 
 type ApiErrorWithInvokeArgs = ApiError & {
   invokeApiArgs: InvokeApiArgs;
@@ -45,7 +46,7 @@ export default class RepayRequestHandler {
   private apiUpdatesManager: ApiUpdatesManager;
 
   private repayRequestsSeed = 0;
-  private repayRequests = new Map<number, RepayRequestCallback>();
+  private repayRequests = new Map<number, (args: Pick<MessageSendingParams, 'confirmedPaymentResult'>) => number>();
 
   constructor(args: ConstructorArgs) {
     safeAssign(this, args);
@@ -78,7 +79,9 @@ export default class RepayRequestHandler {
     }
 
     const requestId = ++this.repayRequestsSeed;
-    this.repayRequests.set(requestId, repayCallback);
+    // * the first send emptied the composer: what is in it by now is the next message, and only the server may still keep the old draft
+    const clearServerDraft = (error.invokeApiArgs[1] as {clear_draft?: boolean}).clear_draft;
+    this.repayRequests.set(requestId, (override) => repayCallback({...override, clearDraft: false, clearServerDraft}) ?? messageCount);
 
     this.rootScope.dispatchEvent('insufficent_stars_for_message', {
       messageCount,
@@ -99,15 +102,15 @@ export default class RepayRequestHandler {
     this.rootScope.dispatchEvent('fulfill_repaid_message', {requestId});
   }
 
+  /** Returns how many messages are sent again: none once another tab has confirmed or cancelled it */
   public confirmRepayRequest(requestId: number, confirmedPaymentResult: ConfirmedPaymentResult | undefined) {
     const repayCallback = this.repayRequests.get(requestId);
     if(!repayCallback) {
-      return false;
+      return 0;
     }
 
     this.removeRepayRequest(requestId);
-    repayCallback({confirmedPaymentResult});
-    return true;
+    return repayCallback({confirmedPaymentResult});
   }
 
   public cancelRepayRequest(requestId: number) {

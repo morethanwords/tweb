@@ -949,3 +949,63 @@ describe('invoice links', () => {
     expect(mocks.createPaymentPopup).toHaveBeenCalledOnce();
   });
 });
+
+describe('affiliate links to a bot', () => {
+  const APP_BOT = {...BOT, pFlags: {...BOT.pFlags, bot_has_main_app: true}};
+  const LINKS = [
+    ['im', 'https://t.me/somebot?ref=Af1'],
+    ['im', 'https://t.me/somebot?start=_tgr_Af1'],
+    ['im', 'https://t.me/somebot?startapp=_tgr_Af1'],
+    ['im', 'https://t.me/somebot/shop?startapp=_tgr_Af1'],
+    ['tg_resolve', 'tg://resolve?domain=somebot&ref=Af1'],
+    ['tg_resolve', 'tg://resolve?domain=somebot&start=_tgr_Af1']
+  ];
+  const countOpened = () => mocks.openUsername.mock.calls.length + mocks.openWebApp.mock.calls.length;
+
+  beforeEach(() => {
+    mocks.resolveUsername.mockResolvedValue(APP_BOT);
+    mocks.resolveUserByUsername.mockResolvedValue(APP_BOT);
+    mocks.getBotApp.mockResolvedValue({_: 'messages.botApp', pFlags: {}, app: {_: 'botApp', id: '1'}});
+  });
+
+  test.each(LINKS)('%s: %s tells the server the code, then opens', async(handler, href) => {
+    await click(handler, href, href);
+
+    expect(mocks.resolveUsername).toHaveBeenCalledWith('somebot', 'Af1');
+    expect(countOpened()).toBe(1);
+    expect(mocks.toastNew).not.toHaveBeenCalled();
+  });
+
+  test.each(LINKS)('%s: %s says it is dead once the affiliate has revoked it, and opens nothing', async(handler, href) => {
+    await expectRefusalSaid(mocks.resolveUsername, apiError('STARREF_EXPIRED'), () => click(handler, href, href), 'ContactLinkInvalid');
+    expect(countOpened()).toBe(0);
+  });
+
+  test.each(LINKS)('%s: %s does not open the bot that has given the name up', async(handler, href) => {
+    await expectRefusalSaid(mocks.resolveUsername, apiError('USERNAME_NOT_OCCUPIED'), () => click(handler, href, href), 'NoUsernameFound');
+    expect(countOpened()).toBe(0);
+  });
+
+  test('open nothing once the tab is leaving the account the link was pressed on', async() => {
+    switchAccountOnCall(mocks.resolveUsername);
+    await click('im', 'https://t.me/somebot?start=_tgr_Af1');
+
+    expect(mocks.resolveUsername).toHaveBeenCalledWith('somebot', 'Af1');
+    expect(countOpened()).toBe(0);
+  });
+
+  test('a game link that names no bot tells the code once', async() => {
+    mocks.resolveUserByUsername.mockResolvedValue({_: 'user', id: USER_ID, pFlags: {}});
+    await click('im', 'https://t.me/durov?game=chess&ref=Af1');
+
+    expect(mocks.resolveUsername).toHaveBeenCalledExactlyOnceWith('durov', 'Af1');
+    expect(mocks.openUsername).toHaveBeenCalledOnce();
+  });
+
+  test('an ordinary start parameter waits for no such request', async() => {
+    await click('im', 'https://t.me/somebot?start=hello');
+
+    expect(mocks.resolveUsername).not.toHaveBeenCalled();
+    expect(mocks.openUsername).toHaveBeenCalledWith(expect.objectContaining({userName: 'somebot', startParam: 'hello'}));
+  });
+});

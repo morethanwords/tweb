@@ -1030,6 +1030,7 @@ test('Suggest a Post covers the draft: a running dictation stops before its popu
   suggestPostPopup.mockClear();
   const {host} = setup();
   const dictation = host.dictation = dictationDouble(3, true);
+  host.chat.middlewareHelper = {get: () => () => true};
   await host.openSuggestPostPopup();
   expect(dictation.stopForHandOff).toHaveBeenCalledOnce();
   expect(dictation.stopForHandOff.mock.invocationCallOrder[0]).toBeLessThan(suggestPostPopup.mock.invocationCallOrder[0]);

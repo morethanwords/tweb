@@ -9,7 +9,8 @@ import rootScope from '@lib/rootScope';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {PeerTitleTsx} from '@components/peerTitleTsx';
 import styles from '@components/chat/bubbleParts/suggestedPostActionContent.module.scss';
-import {NULL_PEER_ID, SUGGESTED_POST_WAIT_FOR_REWARD_HOURS} from '@appManagers/constants';
+import {NULL_PEER_ID} from '@appManagers/constants';
+import {getPaidPostTermHours} from '@helpers/paidPostTerm';
 import {getServerTime} from '@stores/serverTime';
 
 if(import.meta.hot) import.meta.hot.accept();
@@ -49,6 +50,8 @@ const SuggestedPostActionContent = defineSolidElement({
 
     const awardedPrice = () => props.action?._ === 'messageActionSuggestedPostSuccess' && props.action.price;
 
+    const isRefundByPayer = () => props.action?._ === 'messageActionSuggestedPostRefund' && !!props.action.pFlags.payer_initiated;
+
     const chargedPrice = () => props.action?._ === 'messageActionSuggestedPostApproval' && props.action.price ?
       <PriceTsx price={props.action.price} /> :
       undefined;
@@ -79,7 +82,7 @@ const SuggestedPostActionContent = defineSolidElement({
           </Match>
           <Match when={props.action?._ === 'messageActionSuggestedPostRefund'}>
             <I18nTsx
-              key='SuggestedPosts.Refund'
+              key={isRefundByPayer() ? 'SuggestedPosts.RefundByPayer' : 'SuggestedPosts.RefundByDeletion'}
               args={[<PeerTitleTsx peerId={savedPeerId() ?? NULL_PEER_ID} onlyFirstName limitSymbols={LIMIT_SYMBOLS} />]}
             />
           </Match>
@@ -157,14 +160,16 @@ const SuggestedPostActionContent = defineSolidElement({
 
             <I18nTsx
               class={styles.Subtitle}
-              key='SuggestedPosts.AgreementReached.WillReceive'
-              args={[makeEmoji('⏳'), <PeerTitleTsx peerId={peerId()} limitSymbols={LIMIT_SYMBOLS} />, '' + SUGGESTED_POST_WAIT_FOR_REWARD_HOURS]}
+              key={props.action.price?._ === 'starsTonAmount' ?
+                'SuggestedPosts.AgreementReached.WillReceiveTON' :
+                'SuggestedPosts.AgreementReached.WillReceive'}
+              args={[makeEmoji('⏳'), <PeerTitleTsx peerId={peerId()} limitSymbols={LIMIT_SYMBOLS} />, '' + getPaidPostTermHours()]}
             />
 
             <I18nTsx
               class={styles.Subtitle}
               key='SuggestedPosts.AgreementReached.WillBeRefunded'
-              args={[makeEmoji('🔄'), <PeerTitleTsx peerId={peerId()} limitSymbols={LIMIT_SYMBOLS} />, '' + SUGGESTED_POST_WAIT_FOR_REWARD_HOURS]}
+              args={[makeEmoji('🔄'), <PeerTitleTsx peerId={peerId()} limitSymbols={LIMIT_SYMBOLS} />, '' + getPaidPostTermHours()]}
             />
           </Show>
         </>

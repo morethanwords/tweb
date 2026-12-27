@@ -69,7 +69,7 @@ export default class MarkupTooltip {
   private input: HTMLElement | undefined;
 
   private onMenuToggle = (open: boolean) => {
-    if(open) tooltipController.closeAll();
+    if(open) tooltipController.closeForPopup();
   };
 
   private onDocumentMouseDown = (event: MouseEvent) => {

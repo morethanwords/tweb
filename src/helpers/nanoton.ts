@@ -1,7 +1,7 @@
 // TON amounts come in nanotons; these stay free of any UI so that worker code can use them
 import bigInt, {BigInteger} from 'big-integer';
 
-const NANOTON_DECIMALS = 9;
+export const NANOTON_DECIMALS = 9;
 export const GRAM_CURRENCY_SYMBOL = 'GRAM';
 
 export function formatNanoton(amount: number | string | BigInteger, maxDecimals: number = 2, withThousandsSep = true) {

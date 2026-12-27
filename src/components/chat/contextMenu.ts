@@ -115,6 +115,7 @@ import copyMessageMediaWithFeedback from '@components/copyMessageMediaWithFeedba
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
 import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
+import getPaidSuggestedPostType from '@appManagers/utils/messages/getPaidSuggestedPostType';
 import canReplyToMessage from '@appManagers/utils/messages/canReplyToMessage';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import getStickeredMedia from '@appManagers/utils/stickers/getStickeredMedia';
@@ -1070,7 +1071,7 @@ export default class ChatContextMenu {
       icon: 'send2',
       text: 'MessageScheduleSend',
       onClick: this.onSendScheduledClick,
-      verify: () => this.chat.type === ChatType.Scheduled && !this.message.pFlags.is_outgoing
+      verify: () => this.chat.type === ChatType.Scheduled && !this.message.pFlags.is_outgoing && !getPaidSuggestedPostType(this.message)
     }, {
       icon: 'send2',
       text: 'Message.Context.Selection.SendNow',
@@ -1096,7 +1097,7 @@ export default class ChatContextMenu {
           this.chat.input.onMessageSent(false, false);
         }, new Date(this.message.date * 1000), (this.message as Message.message).schedule_repeat_period);
       },
-      verify: () => this.chat.type === ChatType.Scheduled
+      verify: () => this.chat.type === ChatType.Scheduled && !getPaidSuggestedPostType(this.message)
     }, {
       icon: 'message_quote',
       text: 'Quote',

@@ -150,8 +150,6 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
       if(res instanceof Promise) {
         await res;
       }
-
-      busy = false;
     } catch(err) {
       busy = false;
       // * a single choice is made anew by the next click, which would otherwise act on the refused one again

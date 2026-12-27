@@ -1,4 +1,4 @@
-import {Component, createEffect, createResource, on, onCleanup, onMount} from 'solid-js';
+import {Component, createEffect, createResource, on, onCleanup, onMount, Show} from 'solid-js';
 import {createMutable} from 'solid-js/store';
 import {animateValue} from '@helpers/animateValue';
 import {getAppWindow} from '@helpers/appWindow';
@@ -34,6 +34,7 @@ type StateStore = {
   tooManyAttempts: boolean;
   passcode: string;
   isLogoutPopupOpen: boolean;
+  holdsWalletKeys?: boolean;
   gradientRenderer?: ChatBackgroundGradientRenderer;
 };
 
@@ -243,7 +244,15 @@ const PasscodeLockScreen: Component<{
                   data-text-link
                   aria-label={I18n.format('LogOut', true)}
                   onClick={() => {
-                    store.isLogoutPopupOpen = true;
+                    // * a vault that cannot be read may hold keys all the same
+                    import('@lib/wallet/vault')
+                    .then(({default: WalletVault}) => WalletVault.holdsKeys())
+                    .catch(() => true)
+                    .then((value) => {
+                      // * no question before it is known what logging out would destroy
+                      store.holdsWalletKeys = value;
+                      store.isLogoutPopupOpen = true;
+                    });
                   }}
                 /> as HTMLButtonElement
               ]
@@ -255,7 +264,12 @@ const PasscodeLockScreen: Component<{
       <SimplePopup
         visible={store.isLogoutPopupOpen}
         title={i18n('LogOut')}
-        description={i18n('PasscodeLock.LogoutPopup.Description')}
+        description={<>
+          {i18n('PasscodeLock.LogoutPopup.Description')}
+          <Show when={store.holdsWalletKeys}>
+            <br /><br />{i18n('Wallet.Logout.Unknown')}
+          </Show>
+        </>}
         confirmButtonContent={i18n('LogOut')}
         onConfirm={() => {
           apiManagerProxy.invokeVoid('forceLogout', undefined);

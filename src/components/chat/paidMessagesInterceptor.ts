@@ -111,12 +111,12 @@ export default class PaidMessagesInterceptor {
 
   public async confirmRepayRequests(requests: RepayRequest[], preparedPaymentResult: ConfirmedPaymentResult | undefined) {
     const managers = bindManagersToSession(this.managers);
-    const confirmed = await Promise.all(requests.map(({id}) => {
+    const sent = await Promise.all(requests.map(({id}) => {
       return managers.appMessagesManager.confirmRepayRequest(id, preparedPaymentResult);
     }));
 
-    // The worker accepts only the first confirmation across tabs. Release this tab's reservation for any request it lost.
-    const unsent = accumulate(requests.map(({messageCount}, i) => confirmed[i] ? 0 : messageCount), 0);
+    // The worker accepts only the first confirmation across tabs, and sends no message deleted since: release this tab's reservation for what does not go.
+    const unsent = accumulate(requests.map(({messageCount}, i) => messageCount - sent[i]), 0);
     this.takeBackPayment(preparedPaymentResult, unsent);
   }
 
@@ -172,14 +172,14 @@ export default class PaidMessagesInterceptor {
 
     if(withDontShowAgain)
     {
-      const {dontShowPaidMessageWarningFor = []} = await rootScope.managers.appStateManager.getState();
-      const shouldShowWarning = !dontShowPaidMessageWarningFor.includes(peerId);
+      const {trustedPaidMessagePrices = {}} = await rootScope.managers.appStateManager.getState();
+      const shouldShowWarning = !(trustedPaidMessagePrices[peerId] >= starsAmount);
 
       if(!shouldShowWarning) return UserConfirmationResult.Skipped;
 
       onNotShowAgain = () => {
         const [, setAppState] = useAppState();
-        setAppState('dontShowPaidMessageWarningFor', [...dontShowPaidMessageWarningFor, peerId]);
+        setAppState('trustedPaidMessagePrices', peerId, starsAmount);
       };
     }
 

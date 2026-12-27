@@ -626,6 +626,16 @@ describe('the custody records', () => {
     expect([...fake.disk.secrets.keys()]).toEqual([NEW_SECRET]);
   });
 
+  it('keep the current key when an old phrase of the same wallet is imported', async() => {
+    fake.disk.secrets.set(NEW_SECRET, textEncoder.encode(fake.NEW_WORDS.join(' ')));
+    Object.assign(fake.disk.custody!, {secretRef: NEW_SECRET, signingKey: NEW_KEY});
+    fake.disk.secrets.delete(OLD_SECRET);
+
+    await expect(newSession().replaceWithImported(fake.OLD_WORDS, async() => status(NEW_KEY))).rejects.toMatchObject({type: 'WALLET_PHRASE_OUTDATED'});
+    expect(fake.disk.custody).toMatchObject({secretRef: NEW_SECRET, signingKey: NEW_KEY});
+    expect([...fake.disk.secrets.keys()]).toEqual([NEW_SECRET]);
+  });
+
   it('drop only the key the user was asked about', async() => {
     const session = newSession();
     expect(await session.forgetKey('record-asked-about')).toBe(false);

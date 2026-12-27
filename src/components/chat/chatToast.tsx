@@ -29,6 +29,7 @@ export default function showChatToast(options: {
   duration?: number,
   animation?: 'slide' | 'fade',
   closeOnPeerChange?: boolean,
+  outlivesPopups?: boolean,
   onHide?: () => void
 }) {
   current?.hide();
@@ -52,6 +53,7 @@ export default function showChatToast(options: {
     vertical: 'top',
     class: classNames('chat-toast', `chat-toast--${options.animation ?? 'slide'}`, options.class),
     icon: options.icon,
+    outlivesPopups: options.outlivesPopups,
     textElement: options.title ?? options.textElement,
     subtitleElement: options.title && options.textElement,
     rightElement: options.rightElement,

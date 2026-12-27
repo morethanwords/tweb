@@ -7,7 +7,7 @@ import {PeerTitleTsx} from '@components/peerTitleTsx';
 import MediaHeader from '@components/mediaHeader';
 
 import styles from '@components/popups/buyResaleGift.module.scss';
-import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
+import {paymentsWrapExactPrice} from '@helpers/paymentsWrapCurrencyAmount';
 import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
 import {StarGift, TextWithEntities} from '@layer';
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
@@ -92,7 +92,8 @@ export default function showBuyResaleGiftPopup(options: {
         },
         noShowIfStars: true,
         purpose: 'stargift',
-        expectedPrice: quote
+        expectedPrice: quote,
+        isCancelled: () => finished
       });
 
       const result = await paymentFinished(popup);
@@ -103,7 +104,7 @@ export default function showBuyResaleGiftPopup(options: {
 
     const confirmLangArgs = () => {
       const quote = selectedQuote();
-      return quote ? [paymentsWrapCurrencyAmount(quote.amount, quote.currency)] : undefined;
+      return quote ? [paymentsWrapExactPrice(quote.amount, quote.currency)] : undefined;
     };
 
     return (
@@ -111,7 +112,11 @@ export default function showBuyResaleGiftPopup(options: {
         class={styles.popup}
         closable
         show={show()}
-        onClose={() => !finished && options.onFinish?.(false)}
+        onClose={() => {
+          if(finished) return;
+          finished = true;
+          options.onFinish?.(false);
+        }}
       >
         <PopupElement.Body>
           {gift.pFlags.resale_ton_only ? (
@@ -154,7 +159,7 @@ export default function showBuyResaleGiftPopup(options: {
                         {gift.title}
                         &nbsp;#{numberThousandSplitter(gift.num)}
                       </span>,
-                      paymentsWrapCurrencyAmount(quote().amount, quote().currency, false, false, true),
+                      paymentsWrapExactPrice(quote().amount, quote().currency, true),
                       recipientId !== rootScope.myId && <PeerTitleTsx peerId={recipientId} />
                     ]}
                   />

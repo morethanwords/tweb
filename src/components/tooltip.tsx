@@ -31,7 +31,8 @@ export default function showTooltip({
   absolute,
   lighter,
   rightElement,
-  useOverlay = mountOn === getOverlayRoot()
+  useOverlay = mountOn === getOverlayRoot(),
+  outlivesPopups
 }: {
   element: HTMLElement,
   class?: string,
@@ -51,7 +52,8 @@ export default function showTooltip({
   // Absolute within `mountOn` (the offset parent) instead of viewport-fixed, so the tooltip scrolls with its anchor.
   absolute?: boolean,
   lighter?: boolean,
-  useOverlay?: boolean
+  useOverlay?: boolean,
+  outlivesPopups?: boolean
 }) {
   const container = _container ?? element.parentElement;
   const containerRect = !relative ? container?.getBoundingClientRect() : undefined;
@@ -185,7 +187,7 @@ export default function showTooltip({
     };
 
     const timeout = KEEP_TOOLTIP && !auto ? 0 : window.setTimeout(close, 3000);
-    unregisterTooltip = tooltipController.register(close);
+    unregisterTooltip = tooltipController.register(close, {outlivesPopups});
 
     useOverlay && Promise.resolve().then(() => {
       if(closed) return;

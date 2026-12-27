@@ -622,7 +622,11 @@ export default function WalletAmountScreen(props: {
       const params: WalletConfirmParams = {
         ...finalDraft(),
         canEncrypt: canEncrypt(),
-        openChat: props.params.openChat && !props.params.fromChat
+        openChat: props.params.openChat && !props.params.fromChat,
+        onComment: (text, isPublic) => {
+          setComment(text);
+          setMakePublic(isPublic);
+        }
       };
       wallet.router.push('confirm', params);
       return;
@@ -663,10 +667,11 @@ export default function WalletAmountScreen(props: {
     }
   };
 
-  createEffect(on([feeKey, gaslessRule, balanceKnown, balance], () => {
+  createEffect(on([feeKey, gaslessRule, balanceKnown, balance, () => props.active()], () => {
     clearTimeout(feeTimer);
     const revision = ++feeRevision;
-    if(!gaslessRule() || !balanceKnown() || !hasAmount() || exceedsBalance() || tooSmall() || (free() && !sendAll())) {
+    // * the engine quotes one transfer at a time: a quote from here would cancel the confirmation's
+    if(!props.active() || !gaslessRule() || !balanceKnown() || !hasAmount() || exceedsBalance() || tooSmall() || (free() && !sendAll())) {
       return;
     }
 

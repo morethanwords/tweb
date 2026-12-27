@@ -2,7 +2,7 @@ import noop from '@helpers/noop';
 import makeError from '@helpers/makeError';
 import {defineStories} from '../registry';
 import type {PopupStoryContext} from '@components/popupSandbox/context';
-import {starGiftUpgradePreview, starGiftValueInfo} from '../fixtures';
+import {starGiftUpgradePreview, starGiftValueInfo, giftPaymentForm} from '../fixtures';
 import {STARS_CURRENCY} from '@appManagers/constants';
 import type {SavedStarGift, StarGift} from '@layer';
 
@@ -21,6 +21,11 @@ async function openGiftInfo(ctx: PopupStoryContext) {
 async function openGiftOffer(ctx: PopupStoryContext) {
   const {showCreateStarGiftOfferPopup} = await import('@components/popups/createStarGiftOffer');
   await showCreateStarGiftOfferPopup({gift: ctx.uniqueGift()});
+}
+
+async function openUpgrade(ctx: PopupStoryContext) {
+  const {default: createStarGiftUpgradePopup} = await import('@components/popups/starGiftUpgrade');
+  await createStarGiftUpgradePopup({gift: ctx.gift()});
 }
 
 defineStories('Star gifts', [
@@ -101,15 +106,7 @@ defineStories('Star gifts', [
     id: 'gift/buyResalePriceChanged',
     title: 'Buy a resold gift — the price changed',
     fixtureOnly: true,
-    managers: {
-      appPaymentsManager: {
-        getPaymentForm: () => ({
-          _: 'payments.paymentFormStarGift',
-          form_id: '1',
-          invoice: {_: 'invoice', pFlags: {}, currency: STARS_CURRENCY, prices: [{_: 'labeledPrice', label: '', amount: 1200}]}
-        })
-      }
-    },
+    managers: {appPaymentsManager: {getPaymentForm: () => giftPaymentForm(1200)}},
     open: async(ctx) => {
       const {createPaymentPopup} = await import('@components/popups/payment');
       const gift = ctx.uniqueGift();
@@ -129,10 +126,14 @@ defineStories('Star gifts', [
   {
     id: 'gift/upgrade',
     title: 'Upgrade a gift',
-    open: async(ctx) => {
-      const {default: createStarGiftUpgradePopup} = await import('@components/popups/starGiftUpgrade');
-      await createStarGiftUpgradePopup({gift: ctx.gift()});
-    }
+    open: openUpgrade
+  },
+  {
+    id: 'gift/upgradePriceChanged',
+    title: 'Upgrade a gift — the price changed',
+    fixtureOnly: true,
+    managers: {appPaymentsManager: {getPaymentForm: () => giftPaymentForm(1200)}},
+    open: openUpgrade
   },
   {
     id: 'gift/upgradePrepaid',
@@ -173,6 +174,17 @@ defineStories('Star gifts', [
       }}
     },
     open: openFreeTransfer
+  },
+  {
+    id: 'gift/transferPriceChanged',
+    title: 'Transfer a gift — the price changed',
+    fixtureOnly: true,
+    managers: {appPaymentsManager: {getPaymentForm: () => giftPaymentForm(50)}},
+    open: async(ctx) => {
+      const {default: transferStarGift} = await import('@components/popups/transferStarGift');
+      const gift = ctx.uniqueGift();
+      void transferStarGift({...gift, saved: gift.saved && {...gift.saved, can_transfer_at: undefined}}, ctx.peer('private'));
+    }
   },
   {
     id: 'gift/transferTooEarly',

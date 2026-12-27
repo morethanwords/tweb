@@ -943,7 +943,9 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         break;
       }
       case 'messageActionSuggestedPostRefund': {
-        langPackKey = 'SuggestedPosts.GenericRefund';
+        langPackKey = action.pFlags.payer_initiated ?
+          'SuggestedPosts.GenericRefundByPayer' :
+          'SuggestedPosts.GenericRefundByDeletion';
         break;
       }
       case 'messageActionSuggestBirthday': {

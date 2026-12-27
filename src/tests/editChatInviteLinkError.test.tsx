@@ -150,6 +150,27 @@ test('a save its session left is not shown as an error', async() => {
   expect(mocks.tab.close).not.toHaveBeenCalled();
 });
 
+test('a paid link with no price is not made: it would let everyone in for free', async() => {
+  await mount({isBroadcast: true});
+  const toggles = (mocks.tab.content as HTMLElement).querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  toggles[0].checked = true;
+  toggles[0].dispatchEvent(new Event('change'));
+  const price = () => Array.from((mocks.tab.content as HTMLElement).querySelectorAll<HTMLElement>('.input-field-input'))
+  .find((input) => input.textContent === '500')!;
+  const input = price();
+  input.textContent = '0';
+  simulateClickEvent(confirmButton());
+  await pause(0);
+  expect(exportChatInvite).not.toHaveBeenCalled();
+  expect(input.getAttribute('aria-invalid')).toBe('true');
+
+  input.textContent = '250';
+  exportChatInvite.mockResolvedValue({_: 'chatInviteExported'});
+  simulateClickEvent(confirmButton());
+  await vi.waitFor(() => expect(exportChatInvite).toHaveBeenCalled());
+  expect(exportChatInvite.mock.calls[0][0].stars).toBe(250);
+});
+
 describe('an edit of a link that asks an admin to approve each join', () => {
   const invite = {
     _: 'chatInviteExported',

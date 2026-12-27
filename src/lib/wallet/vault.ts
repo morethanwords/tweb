@@ -753,6 +753,11 @@ export default class WalletVault {
     }));
   }
 
+  /** Whether any account's wallet key is on this device; the vault may stay locked */
+  public static async holdsKeys() {
+    return !!(await new IDBStorage(WALLET_DATABASE, 'vault').getAllKeys('secrets')).length;
+  }
+
   public static wipeAll() {
     const storage = new IDBStorage(WALLET_DATABASE, 'vault');
     return withStorageLock(() => Promise.all([

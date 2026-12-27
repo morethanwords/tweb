@@ -297,6 +297,26 @@ test.describe('panoramas, animations and send races', () => {
     await page.waitForFunction(() => (window as any).rightsAsked);
   }
 
+  async function addPhotos(page: Page, popup: Locator, count: number) {
+    const items = popup.locator('.popup-item-media');
+    const before = await items.count();
+    await page.evaluate(async(count) => {
+      const [{getCurrentNewMediaPopup}, {makeSandboxPhotos}] = await Promise.all([
+        window.e2eImport('/src/components/popups/newMedia.tsx'),
+        window.e2eImport('/src/components/popupSandbox/stories/misc.ts')
+      ]);
+      getCurrentNewMediaPopup().addFiles(await makeSandboxPhotos('sandbox-more', count));
+    }, count);
+    await expect(items).toHaveCount(before + count);
+  }
+
+  async function expectPriceTakenOff(page: Page, popup: Locator) {
+    await expect(page.locator('.toast')).toContainText('The price was removed');
+    await expect(popup.locator('.extended-media-buy')).toHaveCount(0);
+    // a press while a toast is shown only closes it
+    await expect(page.locator('.toast')).toHaveCount(0, {timeout: 15_000});
+  }
+
   function getSentSilent(page: Page) {
     return page.evaluate(() => window.popupSandbox.calls()
     .filter(({manager, method}) => manager === 'appMessagesManager' && method === 'sendGrouped')
@@ -666,6 +686,74 @@ test.describe('panoramas, animations and send races', () => {
     await closeStory(page, {surface: undefined});
   });
 
+  test('priced photos grown past what one post takes lose the price at once, and it is said', async({page}) => {
+    const popup = await openPaidPhoto(page);
+    await putBehindPrice(page, popup);
+    await addPhotos(page, popup, 10);
+    await expectPriceTakenOff(page, popup);
+
+    const sent = (await sendGrouped(page, 2)).map(({stars, files}) => ({stars, count: files.length}));
+    expect(sent).toEqual([{stars: undefined, count: 10}, {stars: undefined, count: 1}]);
+
+    await closeStory(page, {surface: undefined});
+  });
+
+  test('a priced photo turned into a file loses the price at once, and it is said', async({page}) => {
+    const popup = await openPaidPhoto(page);
+    await putBehindPrice(page, popup);
+    await popup.locator('.btn-menu-toggle').click();
+    await page.locator('.btn-menu.active .btn-menu-item').filter({hasText: 'Send as file'}).click();
+    await expectPriceTakenOff(page, popup);
+    await expect(popup.locator('.popup-item-document')).toHaveCount(1);
+
+    const [{stars, files}] = await sendGrouped(page, 1);
+    expect({stars, count: files.length}).toEqual({stars: undefined, count: 1});
+
+    await closeStory(page, {surface: undefined});
+  });
+
+  for(const [what, name, type] of [
+    ['a document', 'sandbox.txt', 'text/plain'],
+    ['a video that cannot be converted', 'sandbox-broken.mov', 'video/quicktime']
+  ]) {
+    test(`${what} added to a priced photo takes the price off, and it is said`, async({page}) => {
+      const popup = await openPaidPhoto(page);
+      test.skip(type === 'video/quicktime' && await page.evaluate(async() => {
+        const {IS_MOV_SUPPORTED} = await window.e2eImport('/src/environment/videoSupport.ts');
+        return IS_MOV_SUPPORTED;
+      }), 'this browser plays the video as it is: nothing is converted');
+      await putBehindPrice(page, popup);
+
+      await page.evaluate(async([name, type]) => {
+        const {getCurrentNewMediaPopup} = await window.e2eImport('/src/components/popups/newMedia.tsx');
+        getCurrentNewMediaPopup().addFiles([new File(['sandbox'], name, {type})]);
+      }, [name, type]);
+      await expectPriceTakenOff(page, popup);
+      await expect(popup.locator('.popup-item-document')).toContainText(name);
+
+      await closeStory(page, {surface: undefined});
+    });
+  }
+
+  test('a price is offered for as many photos as one post takes, and not for more', async({page}) => {
+    const popup = await openPaidPhoto(page);
+    const menu = page.locator('.btn-menu.active');
+    const price = menu.locator('.btn-menu-item').filter({hasText: 'Make this content paid'});
+
+    await addPhotos(page, popup, 9);
+    await popup.locator('.btn-menu-toggle').click();
+    await expect(price).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+
+    await addPhotos(page, popup, 1);
+    await popup.locator('.btn-menu-toggle').click();
+    await expect(menu).toBeVisible();
+    await expect(price).toHaveCount(0);
+
+    await closeStory(page, {surface: undefined});
+  });
+
   test('an image too wide for a photo added to priced photos takes the price off', async({page}) => {
     const popup = await openPaidPhoto(page);
     await putBehindPrice(page, popup);
@@ -679,7 +767,7 @@ test.describe('panoramas, animations and send races', () => {
       getCurrentNewMediaPopup().addFiles([await makePanorama()]);
     });
     await expect(popup.locator('.popup-item-document')).toContainText('sandbox-panorama.png');
-    await expect(popup.locator('.extended-media-buy')).toHaveCount(0);
+    await expectPriceTakenOff(page, popup);
     await expect(popup.locator('.media-spoiler-container')).toHaveCount(0);
 
     const sent = (await sendGrouped(page, 2)).map(({stars, files}) => ({stars, files: files.map(({name, spoiler}) => ({name, spoiler}))}));

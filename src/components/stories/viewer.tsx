@@ -1419,6 +1419,9 @@ const Stories = (props: {
       type: 'horizontal',
       middleware: middlewareHelper.get(),
       onFinish: (reaction) => {
+        // the menu takes clicks until it has faded out
+        if(!menu.widthContainer.classList.contains('is-visible')) return;
+
         if(reaction instanceof Promise) {
           watchExpanded(menu, reaction);
         }

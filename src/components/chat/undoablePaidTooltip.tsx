@@ -84,6 +84,8 @@ export default function showUndoablePaidTooltip(props: {
       // the undo countdown outlives a chat switch — the send can still be aborted
       closeOnPeerChange: false,
       class: classNames('paid-reaction-tooltip', props.wider && 'paid-reaction-tooltip--a-little-wider'),
+      // and the popup that sent the media closes right after
+      outlivesPopups: true,
       title: title.element,
       textElement: subtitle.element,
       rightElement: (

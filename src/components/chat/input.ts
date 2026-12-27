@@ -139,6 +139,7 @@ import PopupElementTsx from '@components/popups/indexTsx';
 import overlayCounter from '@helpers/overlayCounter';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import wrapReply from '@components/wrappers/reply';
+import wrapStarsAmount from '@components/wrappers/starsAmount';
 import {getEmojiFromElement} from '@components/emoticonsDropdown/tabs/emoji';
 import RichInputHandler from '@helpers/dom/richInputHandler';
 import draftsAreEqual from '@appManagers/utils/drafts/draftsAreEqual';
@@ -186,7 +187,7 @@ import {AGENT_COMPOSER_TOOLBAR_HEIGHT, AgentModelChip, attachAgentModelMenu} fro
 import {AGENT_API_AVAILABLE} from '@components/chat/agent/agentChat';
 import SelectedEffect from '@components/chat/selectedEffect';
 import windowSize from '@helpers/windowSize';
-import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
+import formatStarsAmount from '@appManagers/utils/payments/formatStarsAmount';
 import accumulate from '@helpers/array/accumulate';
 import splitStringByLength from '@helpers/string/splitStringByLength';
 import PaidMessagesInterceptor, {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
@@ -5032,7 +5033,7 @@ export default class ChatInput {
       } else {
         this.sendMessage();
       }
-    } else {
+    } else if(!((e as MouseEvent).detail > 1)) { // the second click of a double click on Send finds the field empty
       this.recordingController.startActive();
     }
   };
@@ -6500,8 +6501,10 @@ export default class ChatInput {
 
     const input: LocalTextWithEntities = {text: message.message, entities: message.totalEntities || []};
 
+    const price = message.suggested_post?.price;
     const payload: SuggestedPostPayload = {
-      stars: message.suggested_post?.price?._ === 'starsAmount' ? +message.suggested_post.price.amount : undefined,
+      stars: price?._ === 'starsAmount' ? +price.amount : undefined,
+      tonPrice: price?._ === 'starsTonAmount' ? price : undefined,
       timestamp: message.suggested_post?.schedule_date && message.suggested_post.schedule_date > getServerTime() ?
         message.suggested_post.schedule_date :
         undefined,
@@ -7110,8 +7113,11 @@ export default class ChatInput {
 
   public async openSuggestPostPopup(initial?: SuggestedPostPayload) {
     this.stopDictationForHandOff();
+    const middleware = this.chat.middlewareHelper.get();
     const {default: showSuggestPostPopup} = await import('./suggestPostPopup');
-    showSuggestPostPopup({HotReloadGuard: SolidJSHotReloadGuardProvider, suggestChange: !!initial?.changeMid, initialStars: initial?.stars, initialTimestamp: initial?.timestamp, onFinish: (payload) => {
+    if(!middleware()) return;
+    showSuggestPostPopup({HotReloadGuard: SolidJSHotReloadGuardProvider, suggestChange: !!initial?.changeMid, initialStars: initial?.stars, initialTonPrice: initial?.tonPrice, initialTimestamp: initial?.timestamp, onFinish: (payload) => {
+      if(!middleware()) return;
       const balance = +useStars()() || 0;
       if(!this.chat.canManageDirectMessages && payload.stars && payload.stars > balance) {
         hotReloadGuard.showStarsPopup({spendPurposePeerId: this.chat.peerId});
@@ -7140,7 +7146,8 @@ export default class ChatInput {
   }
 
   private createSuggestedPostSubtitle(payload: SuggestedPostPayload) {
-    if(!payload.stars && !payload.timestamp) {
+    const price = payload.stars ? formatStarsAmount(payload.stars) : payload.tonPrice;
+    if(!price && !payload.timestamp) {
       return payload.changeMid ?
         i18n('SuggestedPosts.SuggestedAPostTopInfoSubtitle.NoConditionsChange') :
         i18n('SuggestedPosts.SuggestedAPostTopInfoSubtitle.NoConditions')
@@ -7149,9 +7156,9 @@ export default class ChatInput {
     const element = document.createElement('div');
     element.classList.add('suggested-post-subtitle');
 
-    if(payload.stars) {
+    if(price) {
       const span = document.createElement('span');
-      span.append(i18n('Stars', [numberThousandSplitterForStars(payload.stars)]));
+      span.append(wrapStarsAmount(price));
       element.append(span);
     }
 

@@ -1,6 +1,6 @@
+import useSuggestedPostApproval from '@components/chat/bubbleParts/useSuggestedPostApproval';
 import {createSignal} from 'solid-js';
 import {I18nTsx} from '@helpers/solid/i18n';
-import rootScope from '@lib/rootScope';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import ripple from '@components/ripple';
@@ -26,24 +26,25 @@ const SuggestedPostRejectPopupContent = defineSolidElement({
 
     const tooLong = () => comment().length > MAX_LENGTH;
 
-    let isFinishing = false;
+    let button!: HTMLButtonElement;
+    const {isSending, send} = useSuggestedPostApproval('reject suggested post error', () => props.onFinish(), () => button);
 
     const onFinish = () => {
-      if(isFinishing || tooLong()) return;
-      isFinishing = true;
-      rootScope.managers.monoforumDialogsStorage.toggleSuggestedPostApproval({
+      if(tooLong()) return;
+      void send({
         parentPeerId: props.peerId,
         messageId: props.messageId,
         reject: true,
         rejectComment: comment() || undefined
       });
-      props.onFinish();
     };
 
     return <>
       <Space amount="0.5rem" />
 
-      <InputFieldTsx value={comment()} onRawInput={setComment} label='SuggestedPosts.RejectComment.Label' maxLength={MAX_LENGTH} />
+      <div inert={isSending() || undefined}>
+        <InputFieldTsx value={comment()} onRawInput={setComment} label='SuggestedPosts.RejectComment.Label' maxLength={MAX_LENGTH} />
+      </div>
       <div class={styles.Caption}>
         <I18nTsx key='SuggestedPosts.RejectComment.Caption' />
       </div>
@@ -51,10 +52,12 @@ const SuggestedPostRejectPopupContent = defineSolidElement({
       <Space amount="2rem" />
 
       <button
+        ref={button}
         use:ripple
         class="btn-primary btn-color-primary btn-large"
         onClick={onFinish}
-        disabled={tooLong()}
+        disabled={tooLong() || isSending()}
+        aria-busy={isSending()}
       >
         <I18nTsx key='SuggestedPosts.Reject' />
       </button>

@@ -693,9 +693,7 @@ export default class WalletSession {
 
       // * the proof is signed by the current signing key: that is how the signing half is learnt
       const signingKey = await this.getSigningKey(lifecycle, descriptor);
-      if(signingKey !== bytesToHex(state.public_key)) {
-        throw walletError('WALLET_PHRASE_OUTDATED');
-      }
+      this.checkSigningKey(signingKey, state);
 
       const record: WalletCustodyRecord = {
         recordId: descriptor.recordId,
@@ -824,12 +822,22 @@ export default class WalletSession {
         throw walletError('WALLET_KEY_MISMATCH');
       }
 
+      // * an old phrase of this wallet leads to the same address, and would replace the only key that still signs (iOS)
+      this.checkSigningKey(signingKey, status.state);
+
       // * the server serves it already: an update that started meanwhile is parked with its record, not refused
       await this.installRecord(record, false);
       return status;
     } catch(err) {
       await lifecycle.deleteWallet(descriptor).catch(() => {});
       throw err;
+    }
+  }
+
+  /** An old phrase of the wallet derives its address too, but no longer signs for it */
+  private checkSigningKey(signingKey: string, state: {public_key: Uint8Array}) {
+    if(signingKey !== bytesToHex(state.public_key)) {
+      throw walletError('WALLET_PHRASE_OUTDATED');
     }
   }
 

@@ -255,7 +255,7 @@ const PopupElement = (props: {
 
     const realmDocument = (popupElement() || capturedRoot).ownerDocument || document;
     previouslyFocusedEl = realmDocument.activeElement as HTMLElement;
-    tooltipController.closeAll();
+    tooltipController.closeForPopup();
     setShown(true);
     leaveFullScreenUnderPopups();
     pressHold?.start();
@@ -392,7 +392,7 @@ const PopupElement = (props: {
       setHiding(false);
       middlewareHelper.destroy();
       controllerContext?.dispose();
-      tooltipController.closeAll();
+      tooltipController.closeForPopup();
       releaseScreen();
 
       indexOfAndSplice(PopupElement.POPUPS, value);

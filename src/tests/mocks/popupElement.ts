@@ -17,6 +17,7 @@ vi.mock('@components/popups/indexTsx', async() => {
     return props.children;
   }, {
     Header: Part,
+    Scrollable: Part,
     Body: Part,
     Footer: Part,
     CloseButton: None,

@@ -129,6 +129,7 @@ export class EmoticonsDropdown extends DropdownHover {
   public animationGroup: AnimationItemGroup;
 
   private destroyed: boolean;
+  private isSendingMedia = false;
 
   protected getCloseDelay(delay: number) {
     return this.element.classList.contains('is-under') && liteMode.isAvailable('motion') ? KEYBOARD_DURATION : delay;
@@ -685,7 +686,16 @@ export class EmoticonsDropdown extends DropdownHover {
     const docId = target.dataset.docId;
     if(!docId) return false;
 
-    return this.sendDocId({document: docId, clearDraft, silent, target, ignoreNoPremium});
+    // the second click of a double click comes while the first one's media is being sent, or the panel is fading out
+    const isInPanel = !!this.element?.contains(target);
+    if(isInPanel && (this.isSendingMedia || !this.isActive())) return false;
+
+    try {
+      this.isSendingMedia ||= isInPanel;
+      return await this.sendDocId({document: docId, clearDraft, silent, target, ignoreNoPremium});
+    } finally {
+      if(isInPanel) this.isSendingMedia = false;
+    }
   };
 
   public async sendDocId(options: Parameters<ChatInput['sendMessageWithDocument']>[0]) {

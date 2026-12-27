@@ -43,7 +43,7 @@ import {makeMediaSize} from '@helpers/mediaSize';
 import {ThumbCache} from '@lib/storages/thumbs';
 import onMediaLoad from '@helpers/onMediaLoad';
 import readAudioTags from '@helpers/files/readAudioTags';
-import {SEND_WHEN_ONLINE_TIMESTAMP, SERVER_IMAGE_MIME_TYPES, STARS_CURRENCY, THUMB_TYPE_FULL} from '@appManagers/constants';
+import {MESSAGES_ALBUM_MAX_SIZE, SEND_WHEN_ONLINE_TIMESTAMP, SERVER_IMAGE_MIME_TYPES, STARS_CURRENCY, THUMB_TYPE_FULL} from '@appManagers/constants';
 import wrapDocument from '@components/wrappers/document';
 import wrapVideo from '@components/wrappers/video';
 import wrapMediaSpoiler, {
@@ -810,20 +810,13 @@ export default function showNewMediaPopup(
   // * they go out as documents
   function hasUnpayableMedia(list: (File | MyDocument)[] = files) {
     return !!gifDocument || list.some((file) => {
-      if(notPhotoFiles.has(file)) {
+      if(!isMediaFile(file)) {
         return true;
       }
 
-      const mimeType = getFileMimeType(file);
-      if(mimeType === 'image/gif') {
-        return !convertedFiles.has(file as File) && !canConvertGif(file as File);
-      }
-
-      if(getFileMimeType(file) === 'video/quicktime' && !IS_MOV_SUPPORTED) {
-        return !convertedFiles.has(file as File) && !canConvertMov(file);
-      }
-
-      return false;
+      return getFileMimeType(file) === 'image/gif' &&
+        !convertedFiles.has(file as File) &&
+        !canConvertGif(file as File);
     });
   }
 
@@ -844,23 +837,33 @@ export default function showNewMediaPopup(
       getEphemeralCommandResolution(caption).state !== 'none';
   }
 
+  function canBePaid(type: WillAttachType, list: (File | MyDocument)[]) {
+    return type === 'media' && list.length <= MESSAGES_ALBUM_MAX_SIZE && !hasUnpayableMedia(list);
+  }
+
   async function canSendPaidMedia() {
-    if(ephemeralComposer || richMessageInsert || isEditing() || hasUnpayableMedia()) return false;
+    if(ephemeralComposer || richMessageInsert || isEditing() || !canBePaid(willAttach.type, files)) return false;
     return await context.managers.appPeersManager.isBroadcast(chat.peerId) &&
       !!(await context.managers.appProfileManager.getChannelFull(chat.peerId.toChatId())).pFlags.paid_media_allowed;
   }
 
   function willSendPaidMedia(batch = willAttach) {
-    return batch.stars &&
-      batch.type === 'media' &&
-      !hasUnpayableMedia(batch.sendFileDetails.map(({file}) => file)) &&
-      batch.sendFileDetails.length <= 10;
+    return batch.stars && canBePaid(batch.type, batch.sendFileDetails.map(({file}) => file));
   }
 
   function setPaidMedia(stars?: number) {
     willAttach.stars = stars;
     changeSpoilers(!!stars);
     setUnlockPlaceholders();
+  }
+
+  function takePriceOff() {
+    setPaidMedia(undefined);
+    toastNew({langPackKey: 'PaidMedia.PriceRemoved', langPackArguments: [MESSAGES_ALBUM_MAX_SIZE]});
+  }
+
+  function takeOffInvalidPrice() {
+    if(willAttach.stars && !canBePaid(willAttach.type, files)) takePriceOff();
   }
 
   function setUnlockPlaceholders() {
@@ -1191,6 +1194,8 @@ export default function showNewMediaPopup(
     }
 
     willAttach.type = type;
+    takeOffInvalidPrice();
+
     attachFiles();
   }
 
@@ -1441,6 +1446,12 @@ export default function showNewMediaPopup(
       return;
     }
 
+    // * a price set over files that were changed under its popup: they never go out free unasked
+    if(batch.stars && !willSendPaidMedia(batch)) {
+      takePriceOff();
+      return;
+    }
+
     if(richMessageInsert) {
       await insertRichMessageMedia(caption, entities, batch, chosen);
       return;
@@ -1609,9 +1620,10 @@ export default function showNewMediaPopup(
         failedConversions.add(file);
 
         if(!context.destroyed) {
-          toastNew({langPackKey: 'Error.AnError'});
           if(willAttach.stars && hasUnpayableMedia()) {
-            setPaidMedia(undefined);
+            takePriceOff();
+          } else {
+            toastNew({langPackKey: 'Error.AnError'});
           }
         }
       }).finally(() => {
@@ -2167,7 +2179,7 @@ export default function showNewMediaPopup(
     // * the priced media must not go out free: the price comes off at once, as for an unpayable file added - not when
     // * the items are laid out, with a Send in between
     if(willAttach.stars) {
-      setPaidMedia(undefined);
+      takePriceOff();
     }
 
     params.itemDiv.replaceChildren();
@@ -2673,13 +2685,7 @@ export default function showNewMediaPopup(
     if(toPush.length) {
       files.push(...toPush);
 
-      if(willAttach.stars) {
-        if(hasUnpayableMedia()) {
-          setPaidMedia(undefined);
-        } else if(files.length > 10) {
-          changeSpoilers(false);
-        }
-      }
+      takeOffInvalidPrice();
 
       attachFiles();
     }

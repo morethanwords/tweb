@@ -37,7 +37,7 @@ import anchorCallback from '@helpers/dom/anchorCallback';
 import DEBUG from '@config/debug';
 import makeError from '@helpers/makeError';
 import bigInt from 'big-integer';
-import paymentsWrapCurrencyAmount, {formatNanoton} from '@helpers/paymentsWrapCurrencyAmount';
+import {formatNanoton, paymentsWrapExactPrice} from '@helpers/paymentsWrapCurrencyAmount';
 import confirmationPopup from '@components/confirmationPopup';
 import {createPaymentHandle, type PaymentFormEmitter} from '@components/popups/paymentHandle';
 import {getMiddleware} from '@helpers/middleware';
@@ -65,7 +65,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
 
   const {
     inputInvoice, paidMedia, message, transaction, ledgerPeerId,
-    chatInvite, subscription, boost, noShowIfStars, purpose
+    chatInvite, subscription, boost, noShowIfStars, purpose, isCancelled
   } = options;
   let expectedPrice = options.expectedPrice;
 
@@ -91,7 +91,10 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
   let finished = false;
   let popupOpened = false;
   let popupClosed = false;
+  // * as its button was drawn: a subscription may end while the popup is open
+  let isRenewOfExpired = false;
   const deferredCloseCallbacks: (() => void)[] = [];
+  const isClosed = () => popupClosed || !!isCancelled?.();
 
   const [show, setShow] = createSignal(true);
   const [paying, setPaying] = createSignal(false);
@@ -128,6 +131,14 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
     if(!paying()) emitFinish();
   };
 
+  /** The window was closed before the payment was sent: pressed and closed at once, it may be taken for made */
+  const cancelPayment = () => {
+    result = 'cancelled';
+    setPaying(false);
+    finishPayment();
+    toastNew({langPackKey: 'PaymentCancelled'});
+  };
+
   const failPayment = (err: ApiError) => {
     result = 'failed';
     setPaying(false);
@@ -152,32 +163,36 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
     paymentForm = await managers.appPaymentsManager.getPaymentForm(inputInvoice) as PaymentsPaymentForm.paymentsPaymentFormStars;
   };
 
-  // * the user pays only a price they have seen: a form in another currency fails the purchase, a
-  // * different amount is asked about again — and every reload is checked against the last agreed one
+  // * the user pays no more than the price they have seen: a form in another currency, or of
+  // * several prices (TDLib), fails the purchase, a
+  // * higher amount is asked about again — and every reload is checked against the last agreed one
   const confirmFormPrice = async() => {
     if(!expectedPrice || !paymentForm) {
       return true;
     }
 
-    const {currency, prices: [{amount}]} = paymentForm.invoice;
-    if(currency !== expectedPrice.currency) {
+    const {currency, prices: [{amount}, ...otherPrices]} = paymentForm.invoice;
+    if(currency !== expectedPrice.currency || otherPrices.length) {
       result = 'failed';
       toastNew({langPackKey: 'Error.AnError'});
       return false;
     }
 
-    if(expectedPrice.amount !== undefined && bigInt(amount as number).equals(expectedPrice.amount as number)) {
+    // * paying less than agreed needs no question (iOS)
+    if(expectedPrice.amount !== undefined && bigInt(amount as number).leq(expectedPrice.amount as number)) {
       return true;
     }
 
+    const isUpgrade = inputInvoice?._ === 'inputInvoiceStarGiftUpgrade' || inputInvoice?._ === 'inputInvoiceStarGiftPrepaidUpgrade';
+    const isTransfer = inputInvoice?._ === 'inputInvoiceStarGiftTransfer';
     try {
       await confirmationPopup({
         titleLangKey: 'StarGiftResalePriceChangedTitle',
-        descriptionLangKey: 'StarGiftResalePriceChangedText',
-        descriptionLangArgs: [paymentsWrapCurrencyAmount(amount, currency)],
+        descriptionLangKey: isUpgrade ? 'StarGiftUpgradePriceChangedText' : isTransfer ? 'StarGiftTransferPriceChangedText' : 'StarGiftResalePriceChangedText',
+        descriptionLangArgs: [paymentsWrapExactPrice(amount, currency)],
         button: {
-          langKey: 'StarGiftResaleBuyConfirm',
-          langArgs: [paymentsWrapCurrencyAmount(amount, currency)]
+          langKey: isUpgrade ? 'StarGiftUpgradePrepaid' : isTransfer ? 'StarGiftTransferFullFor' : 'StarGiftResaleBuyConfirm',
+          langArgs: [paymentsWrapExactPrice(amount, currency)]
         }
       });
     } catch(err) {
@@ -189,6 +204,9 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
     return true;
   };
 
+  const getSubscriptionUrl = () => subscription?.chat_invite_hash ? 'https://t.me/+' + subscription.chat_invite_hash :
+    subscription?.invoice_slug ? 'https://t.me/$' + subscription.invoice_slug : undefined;
+
   let test = TEST_FIRST_TIME;
   const onConfirm = async(retried?: boolean) => {
     if(isReceipt || subscription?.pFlags.bot_canceled || (!paymentForm && !chatInvite && !subscription)) {
@@ -197,6 +215,19 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
     }
 
     if(paying() || popupClosed) return;
+
+    // * one that has ended is not renewed but bought anew, as tdesktop has it
+    if(isRenewOfExpired) {
+      const url = getSubscriptionUrl();
+      if(url) hidePopupsWithCallback(() => hotReloadGuard.appImManager.openUrl(url));
+      else closePopup();
+      return;
+    }
+
+    if(isCancelled?.()) {
+      cancelPayment();
+      return;
+    }
 
     if(expectedPrice && paymentForm) {
       setPaying(true);
@@ -234,6 +265,12 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
         );
       } else {
         const balance = await managers.appPaymentsManager[isTon ? 'getStarsStatusTon' : 'getStarsStatus']();
+        // closed while the balance was asked for: nothing has been sent yet, and nothing is to be paid
+        if(isClosed()) {
+          cancelPayment();
+          return;
+        }
+
         if(bigInt(balance.balance.amount as number).lt(itemPrice)) {
           throw makeError('BALANCE_TOO_LOW');
         }
@@ -247,7 +284,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
       }
     } catch(err) {
       const type = (err as ApiError).type;
-      if(type === 'BALANCE_TOO_LOW' && !popupClosed) {
+      if(type === 'BALANCE_TOO_LOW' && !isClosed()) {
         // nothing is on its way while the top-up is offered: callers take 'pending' for a payment that is
         result = 'cancelled';
         setPaying(false);
@@ -275,7 +312,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
           purpose,
           spendPurposePeerId: peerId
         });
-      } else if(type === 'FORM_EXPIRED' && paymentForm && !retried && !popupClosed) {
+      } else if(type === 'FORM_EXPIRED' && paymentForm && !retried && !isClosed()) {
         // an invite's subscription has no form to fetch again: it would only expire once more
         try {
           await reloadForm();
@@ -284,18 +321,16 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
           return;
         }
 
-        setPaying(false);
-        if(popupClosed) {
-          result = 'cancelled';
-          finishPayment();
+        if(isClosed()) {
+          cancelPayment();
           return;
         }
 
+        setPaying(false);
+
         onConfirm(true);
       } else if(type === 'BALANCE_TOO_LOW') {
-        result = 'cancelled';
-        setPaying(false);
-        finishPayment();
+        cancelPayment();
       } else {
         failPayment(err as ApiError);
       }
@@ -383,11 +418,12 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
     createPopup(() => {
       const _title = transactionTitle;
 
-      const subscriptionUser = subscription && peerId.isUser() && useUser(peerId.toUserId());
+      const subscriptionUser = !!(subscription || paymentForm?.invoice.subscription_period) && peerId.isUser() && useUser(peerId.toUserId());
+      const isBusinessSubscription = subscriptionUser && subscriptionUser._ === 'user' && !subscriptionUser.pFlags.bot;
       const subscriptionPresentation = subscription && getStarsSubscriptionPresentation(
         subscription,
         getServerTime(),
-        subscriptionUser && subscriptionUser._ === 'user' && !subscriptionUser.pFlags.bot
+        isBusinessSubscription
       );
 
       let amount: Long;
@@ -410,13 +446,15 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
 
         if(isReceipt) {
           confirmText = i18n('OK');
-        } else if(chatInvite) {
+        } else if(chatInvite || paymentForm?.invoice.subscription_period) {
           confirmText = i18n('Stars.Subscribe.Button');
           caption = <div class="popup-footer-caption">{i18n('Stars.Subscribe.Terms')}</div>;
         } else if(subscription && subscriptionPresentation) {
-          if(subscription.pFlags.bot_canceled) {
+          const {expired} = subscriptionPresentation;
+          isRenewOfExpired = !!expired;
+          if(subscription.pFlags.bot_canceled || (expired && !getSubscriptionUrl())) {
             confirmText = i18n('OK');
-          } else if(subscription.pFlags.canceled) {
+          } else if(subscription.pFlags.canceled || expired) {
             confirmText = i18n('Stars.Subscription.Renew');
           } else {
             confirmText = i18n('Stars.Subscription.Cancel');
@@ -539,6 +577,13 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
             i18n('Stars.Subscription.Fee', [StarsAmount({stars: amount}) as HTMLElement]) :
             i18n('Stars.Subscription.FeeForPeriod', [StarsAmount({stars: amount}) as HTMLElement, wrapDuration(subscription.pricing.period)]);
           (subtitle as HTMLElement).classList.add('secondary');
+        } else if(!isReceipt && paymentForm?.invoice.subscription_period) {
+          const {title: product} = paymentForm as PaymentsPaymentForm.paymentsPaymentFormStars;
+          title = wrapEmojiText(product);
+          subtitle = i18n(
+            isBusinessSubscription ? 'Stars.Subscribe.BusinessDescription' : 'Stars.Subscribe.BotDescription',
+            [wrapEmojiText(product), _title, i18n('Stars.Unlock.Stars', [amount])]
+          );
         } else {
           title = isReceipt ? wrapEmojiText(form.title) : i18n('StarsConfirmPurchaseTitle');
           subtitle = isReceipt ?
@@ -783,6 +828,8 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
         <PopupElement
           managers={managers}
           class="popup-stars popup-stars-pay"
+          // a link or a mini app opens it under whatever the person is pressing then
+          holdPresses={inputInvoice?._ === 'inputInvoiceSlug' || inputInvoice?._ === 'inputInvoiceChatInviteSubscription'}
           closable
           old
           show={show()}

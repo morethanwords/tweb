@@ -78,6 +78,7 @@ import splitBotLinkList from '@appManagers/utils/bots/splitBotLinkList';
 import {ChatType} from '@components/chat/chatType';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {paymentFinished} from '@components/popups/paymentHandle';
+import {appState} from '@stores/appState';
 
 /** For a lookup whose failure is only a miss: any error is one but MIDDLEWARE, the end of the account session it was asked in - the flow stops there rather than go on as a miss on the account the tab shows now */
 const missUnlessSessionEnded = (err: ApiError): undefined => {
@@ -125,6 +126,17 @@ const parseLinkVideoTimestamp = (t?: string): number | undefined => {
   return match ?
     (+match[1] || 0) * 3600 + (+match[2] || 0) * 60 + (+match[3] || 0) :
     +t;
+};
+
+/** The affiliate's code comes as `ref`, or inside the start parameter after a prefix the server names (Android's default until it does) */
+const getLinkReferer = ({ref, start, startapp}: {ref?: string, start?: string, startapp?: string}) => {
+  if(ref) {
+    return ref;
+  }
+
+  const param = start || startapp || '';
+  const prefix = (appState.appConfig?.starref_start_param_prefixes ?? ['_tgr_']).find((prefix) => param.startsWith(prefix));
+  return prefix ? param.slice(prefix.length) : undefined;
 };
 
 export class InternalLinkProcessor {
@@ -392,9 +404,9 @@ export class InternalLinkProcessor {
     }
 
     type K1 = {thread?: string, comment?: string, t?: string, option?: string, single?: string};
-    type K2 = {thread?: string, comment?: string, start?: string, startgroup?: string, startchannel?: string, admin?: string, t?: string, text?: string, option?: string, single?: string, game?: string, free?: string};
+    type K2 = {thread?: string, comment?: string, start?: string, startgroup?: string, startchannel?: string, admin?: string, t?: string, text?: string, option?: string, single?: string, game?: string, free?: string, ref?: string};
     type K3 = {startattach?: string, attach?: string, choose?: TelegramChoosePeerType};
-    type K4 = {startapp?: string, mode?: 'compact' | 'fullscreen'};
+    type K4 = {startapp?: string, mode?: 'compact' | 'fullscreen', ref?: string};
     type K5 = {story?: string};
     type K6 = {boost?: string};
     type K7 = {voicechat?: string, videochat?: string, livestream?: string};
@@ -470,7 +482,8 @@ export class InternalLinkProcessor {
             appname: pathnameParams[1],
             startapp: uriParams.startapp,
             masked,
-            mode: uriParams.mode
+            mode: uriParams.mode,
+            referer: getLinkReferer(uriParams)
           };
         } else {
           assumeType<K2>(uriParams);
@@ -491,7 +504,8 @@ export class InternalLinkProcessor {
             text: uriParams.text,
             single: uriParams.single,
             game: uriParams.game,
-            free: uriParams.free
+            free: uriParams.free,
+            referer: getLinkReferer(uriParams)
           };
         }
 
@@ -536,7 +550,8 @@ export class InternalLinkProcessor {
         compact?: string,
         story?: string,
         single?: string,
-        free?: string
+        free?: string,
+        ref?: string
       }
     }>({
       name: 'resolve',
@@ -559,12 +574,14 @@ export class InternalLinkProcessor {
         } else if((uriParams.appname || uriParams.startapp) !== undefined) {
           link = this.makeLink(INTERNAL_LINK_TYPE.WEB_APP, {
             ...uriParams as Required<typeof uriParams>,
-            masked
+            masked,
+            referer: getLinkReferer(uriParams)
           });
         } else {
           link = this.makeLink(INTERNAL_LINK_TYPE.MESSAGE, {
             ...uriParams,
-            stack: element ? appImManager.getStackFromElement(element) : undefined
+            stack: element ? appImManager.getStackFromElement(element) : undefined,
+            referer: getLinkReferer(uriParams)
           });
         }
 
@@ -1295,8 +1312,40 @@ export class InternalLinkProcessor {
     await this.importNoPaidMessagesToken(managers, peer, token);
   }
 
+  /** Tells the server whose affiliate link is followed, before the bot is opened: false when the link leads nowhere any more. A failure that is not the code's leaves the opening to say what is wrong */
+  private async useReferer(username: string, referer: string, managers: AppManagers) {
+    let error: ApiError | undefined;
+    try {
+      await managers.appUsersManager.resolveUsername(username, referer);
+    } catch(err) {
+      missUnlessSessionEnded(err as ApiError);
+      error = err as ApiError;
+    }
+
+    if(isSessionLeaving(getManagersSession(managers))) {
+      return false;
+    }
+
+    if(error?.type === 'STARREF_EXPIRED') {
+      toastNew({langPackKey: 'ContactLinkInvalid'});
+      return false;
+    }
+
+    // * the bot known by the name here has given it up
+    if(error?.type === 'USERNAME_NOT_OCCUPIED' || error?.type === 'USERNAME_INVALID') {
+      this.showUsernameResolveError(error);
+      return false;
+    }
+
+    return true;
+  }
+
   public processMessageLink = async(link: InternalLink.InternalLinkMessage) => {
     const managers = bindManagersToSession(this.managers);
+    if(link.referer && !await this.useReferer(link.domain, link.referer, managers)) {
+      return;
+    }
+
     if(link.free) {
       return this.useNoPaidMessagesToken(link);
     }
@@ -1355,7 +1404,7 @@ export class InternalLinkProcessor {
     const managers = bindManagersToSession(this.managers);
     const bot = await managers.appUsersManager.resolveUserByUsername(link.domain).catch(missUnlessSessionEnded);
     if(!bot || !bot.pFlags.bot) {
-      return this.processMessageLink({...link, game: undefined});
+      return this.processMessageLink({...link, game: undefined, referer: undefined});
     }
 
     let chosen: Awaited<ReturnType<typeof showSharingPicker2Popup>>;
@@ -1703,6 +1752,10 @@ export class InternalLinkProcessor {
 
   public processWebAppLink = async(link: InternalLink.InternalLinkWebApp) => {
     const managers = bindManagersToSession(this.managers);
+    if(link.referer && !await this.useReferer(link.domain, link.referer, managers)) {
+      return;
+    }
+
     const user = await managers.appUsersManager.resolveUserByUsername(link.domain).catch((): undefined => undefined);
     if(!user) {
       toastNew({langPackKey: 'Alert.UserDoesntExists'});
