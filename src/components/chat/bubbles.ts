@@ -13879,6 +13879,17 @@ export default class ChatBubbles {
         }
 
         if(doc) {
+          // * "Autoplay in chat" is about the stickers of messages: this one is the interface's own, so turning the interface
+          // * animations off stills it as well
+          createRoot((dispose) => {
+            bubble.middlewareHelper!.onDestroy(dispose);
+            createEffect(() => {
+              if(!liteMode.isAvailable('motion')) onCleanup(animationIntersector.holdUnder(stickerDiv));
+            });
+          });
+
+          // * a video would start by itself before the hold has it
+          const play = liteMode.isAvailable('motion');
           const loadPromises: Promise<any>[] = [];
           await wrapSticker({
             doc,
@@ -13886,8 +13897,8 @@ export default class ChatBubbles {
             middleware,
             lazyLoadQueue: this.lazyLoadQueue,
             group: this.chat.animationGroup,
-            play: true,
-            loop: true,
+            play,
+            loop: play,
             withThumb: true,
             loadPromises,
             liteModeKey: 'stickers_chat'
