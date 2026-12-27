@@ -296,6 +296,7 @@ import {getManagersSession} from '@lib/accounts/getCurrentAccount';
 import {RichMessageBubble, RichMessageBubbleLayout, isRichMessageButtonTarget, isRichMessageTableTarget, isRichMessageTarget} from '@components/chat/bubbles/richMessage';
 import getBubbleFullMid from '@components/chat/getBubbleFullMid';
 import {getQuickReaction} from '@components/chat/quickReaction';
+import attachHoverReactionsMenu, {type HoverReactionsMenu} from '@components/chat/hoverReactionsMenu';
 import {isPagingSlideshowTarget} from '@components/slideshow';
 import {isWidgetHorizontalDragTarget} from '@lib/widgetSandbox/gestures';
 import {keepWidgetHeights} from '@lib/widgetSandbox/heights';
@@ -1007,6 +1008,7 @@ export default class ChatBubbles {
 
   private hoverBubble?: HTMLElement;
   private hoverReaction?: HTMLElement;
+  private hoverReactionsMenu?: HoverReactionsMenu;
   private sliceViewportDebounced?: ReturnType<typeof afterQuietPeriod>;
   private resizeObserver?: ResizeObserver;
   private willScrollOnLoad?: boolean;
@@ -3604,10 +3606,15 @@ export default class ChatBubbles {
   };
 
   private onBubblesMouseMove = async(e: MouseEvent) => {
+    if(this.hoverReactionsMenu?.isOpen()) {
+      return;
+    }
+
     const content = findUpClassName(e.target, 'bubble-content');
     if(!(
       this.chat.type !== ChatType.Scheduled &&
       this.chat.type !== ChatType.Welcome &&
+      this.chat.type !== ChatType.Static &&
       content &&
       !this.chat.selection.isSelecting &&
       !findUpClassName(e.target, 'service') &&
@@ -3643,7 +3650,7 @@ export default class ChatBubbles {
 
     // A native button takes focus on click and changes its box, so use one only when the keyboard layer needs it.
     hoverReaction = this.hoverReaction = Button('bubble-hover-reaction', {noRipple: true, ariaLabel: 'DoubleTapSetting', asDiv: !Modes.a11y});
-    const middlewareHelper = hoverReaction.middlewareHelper = this.getMiddleware().create();
+    const middlewareHelper = hoverReaction.middlewareHelper = (bubble.middlewareHelper?.get() ?? this.getMiddleware()).create();
     const middleware = middlewareHelper.get(() => this.hoverReaction === hoverReaction);
 
     const stickerWrapper = document.createElement('div');
@@ -3718,6 +3725,16 @@ export default class ChatBubbles {
           });
           this.unhoverPrevious();
         }, {listenerSetter: this.listenerSetter});
+
+        if(middleware()) {
+          this.hoverReactionsMenu = attachHoverReactionsMenu({
+            chat: this.chat,
+            message,
+            button: hoverReaction,
+            middleware,
+            onLeave: this.unhoverPrevious
+          });
+        }
       }, noop);
     });
   };
@@ -3749,6 +3766,8 @@ export default class ChatBubbles {
 
   private unhoverPrevious = () => {
     const {hoverBubble, hoverReaction} = this;
+    this.hoverReactionsMenu?.close();
+    this.hoverReactionsMenu = undefined;
     if(hoverBubble) {
       if(hoverReaction) {
         this.setHoverVisible(hoverReaction, false);

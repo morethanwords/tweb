@@ -26,7 +26,7 @@ import {Message, Poll, Chat as MTChat, MessageEntity, MessageMedia, InputSticker
 import assumeType from '@helpers/assumeType';
 import showSponsoredPopup from '@components/popups/sponsored';
 import ListenerSetter from '@helpers/listenerSetter';
-import {getMiddleware} from '@helpers/middleware';
+import {getMiddleware, type Middleware} from '@helpers/middleware';
 import PeerTitle from '@components/peerTitle';
 import StackedAvatars from '@components/stackedAvatars';
 import {IS_APPLE, IS_MOBILE} from '@environment/userAgent';
@@ -2290,43 +2290,15 @@ export default class ChatContextMenu {
       !this.chat.selection.isSelecting &&
       !this.reactionElement
     ) {
-      const reactions = this.message.reactions;
-      const tags = this.message.peerId === rootScope.myId && (!reactions || reactions.pFlags.reactions_as_tags);
       const reactionsMessage = this.message._ === 'message' ?
         await this.managers.appMessagesManager.getGroupsFirstMessage(this.message) :
         this.message;
       reactionsMenuPosition = (IS_APPLE || IS_TOUCH_SUPPORTED) || true ? 'horizontal' : 'vertical';
-      reactionsMenu = this.reactionsMenu = new ChatReactionsMenu({
-        managers: this.managers,
+      reactionsMenu = this.reactionsMenu = this.createReactionsMenu({
+        message: reactionsMessage,
         type: reactionsMenuPosition,
         middleware: this.middleware.get(),
-        onFinish: async(reaction) => {
-          contextMenuController.close();
-          reaction = await reaction;
-          if(!reaction) {
-            return;
-          }
-
-          if(reaction._ === 'reactionPaid') {
-            if(reactionsMessage.peerId !== undefined && reactionsMessage.mid !== undefined) {
-              showStarReactionPopup(reactionsMessage.peerId, reactionsMessage.mid, this.chat);
-            }
-            return;
-          }
-
-          if(!rootScope.premium && tags) {
-            hotReloadGuard.showPremiumPopup({feature: 'saved_tags'});
-            return;
-          }
-
-          this.chat.sendReaction({message: reactionsMessage, reaction});
-        },
-        onPick: (reaction, source) => {
-          if(rootScope.premium || !tags) {
-            holdReactionFlight({reaction, source, message: reactionsMessage, scrollable: this.chat.bubbles.scrollable.container});
-          }
-        },
-        isTags: tags
+        close: () => contextMenuController.close()
       });
       await reactionsMenu.init(reactionsMessage);
 
@@ -2941,6 +2913,48 @@ export default class ChatContextMenu {
 
     return appDownloadManager.downloadToDisc({media});
   };
+
+  /** A pick in the strip, or in the whole set it expands to, reacts to `message` (a group's first one) */
+  public createReactionsMenu({message, type = 'horizontal', middleware, close}: {
+    message: MyMessage,
+    type?: 'horizontal' | 'vertical',
+    middleware: Middleware,
+    close: () => void
+  }) {
+    const isTags = message.peerId === rootScope.myId && (!message.reactions || !!message.reactions.pFlags.reactions_as_tags);
+    return new ChatReactionsMenu({
+      managers: this.managers,
+      type,
+      middleware,
+      onFinish: async(reaction) => {
+        close();
+        reaction = await reaction;
+        if(!reaction) {
+          return;
+        }
+
+        if(reaction._ === 'reactionPaid') {
+          if(message.peerId !== undefined && message.mid !== undefined) {
+            showStarReactionPopup(message.peerId, message.mid, this.chat);
+          }
+          return;
+        }
+
+        if(!rootScope.premium && isTags) {
+          hotReloadGuard.showPremiumPopup({feature: 'saved_tags'});
+          return;
+        }
+
+        this.chat.sendReaction({message, reaction});
+      },
+      onPick: (reaction, source) => {
+        if(rootScope.premium || !isTags) {
+          holdReactionFlight({reaction, source, message, scrollable: this.chat.bubbles.scrollable.container});
+        }
+      },
+      isTags
+    });
+  }
 
   public static getReactionsMenuPadding(position: 'vertical' | 'horizontal') {
     const size = 36;
