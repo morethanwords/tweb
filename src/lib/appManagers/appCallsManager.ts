@@ -67,6 +67,11 @@ export class AppCallsManager extends AppManager {
     this.log('saveCall', call.id, call._, isDiscarded ? (call as PhoneCall.phoneCallDiscarded).reason?._ : undefined);
     const oldCall = this.calls.get(call.id);
     if(oldCall) {
+      // The callee's device can get the call before phone.requestCall is answered: the answer does not say so.
+      if(call._ === 'phoneCallWaiting' && oldCall._ === 'phoneCallWaiting') {
+        call.receive_date ??= oldCall.receive_date;
+      }
+
       safeReplaceObject(oldCall, call);
 
       if(isDiscarded) {

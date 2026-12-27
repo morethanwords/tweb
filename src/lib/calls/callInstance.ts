@@ -618,14 +618,20 @@ export default class CallInstance extends CallInstanceBase<{
         );
       }
     } catch(err) {
-      this.log.error('accept call error', err);
-      if(!this.isClosing) {
-        try {
-          await this.hangUp('phoneCallDiscardReasonHangup');
-        } catch(hangUpError) {
-          this.log.error('hang up after accept call error failed', hangUpError);
-        }
-      }
+      await this.failRequest('accept call', err);
+    }
+  }
+
+  /** A request the call cannot go on without has failed: why is said, and the call ends (tdesktop `Call::handleRequestError`) */
+  public async failRequest(request: string, err: unknown) {
+    this.log.error(request + ' error', err);
+    if(this.isClosing) return;
+
+    callsController.dispatchEvent('requestFailed', this, err as ApiError);
+    try {
+      await this.hangUp('phoneCallDiscardReasonHangup');
+    } catch(hangUpError) {
+      this.log.error(`hang up after ${request} error failed`, hangUpError);
     }
   }
 
@@ -676,14 +682,7 @@ export default class CallInstance extends CallInstanceBase<{
       this.encryptionKey = key;
       this.joinCall();
     } catch(err) {
-      this.log.error('confirmCall error', err);
-      if(!this.isClosing) {
-        try {
-          await this.hangUp('phoneCallDiscardReasonHangup');
-        } catch(hangUpError) {
-          this.log.error('hang up after confirm call error failed', hangUpError);
-        }
-      }
+      await this.failRequest('confirm call', err);
     }
   }
 

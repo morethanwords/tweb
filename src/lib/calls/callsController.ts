@@ -19,6 +19,7 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import rootScope from '@lib/rootScope';
 import CallInstance from '@lib/calls/callInstance';
+import getHangUpReason from '@lib/calls/helpers/getHangUpReason';
 import CALL_STATE from '@lib/calls/callState';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import IS_CONFERENCE_CALL_SUPPORTED from '@environment/conferenceCallSupport';
@@ -33,7 +34,7 @@ import getConferenceInviteErrorLangKey from '@lib/calls/conferenceInviteError';
 import callTransitionCoordinator from '@lib/calls/callTransitionCoordinator';
 import {groupCallToInput} from '@lib/calls/helpers/groupCallUpdates';
 import {CALL_PROTOCOL_LIBRARY_VERSIONS} from '@lib/calls/p2P/getCallProtocol';
-import {CALL_REQUEST_TIMEOUT, CALL_WAITING_RING_VOLUME} from '@lib/calls/constants';
+import {CALL_CONNECT_TIMEOUT, CALL_RECEIVE_TIMEOUT, CALL_RING_TIMEOUT, CALL_WAITING_RING_VOLUME} from '@lib/calls/constants';
 import isCallRequestTooOld from '@lib/calls/helpers/isCallRequestTooOld';
 import preloadCallAssets from '@lib/calls/helpers/preloadCallAssets';
 import {CallAccount, captureCallAccount, getCallAccountOf, holdEndedCall} from '@lib/calls/callAccount';
@@ -81,6 +82,7 @@ export class CallsController extends EventListenerBase<{
   instance: (details: {hasCurrent: boolean, instance: CallInstance}) => void,
   accepting: (instance: CallInstance) => void, // это костыль. используется при параллельном вызове, чтобы заменить звонок в topbarCall
   incompatible: (userId: UserId) => void,
+  requestFailed: (instance: CallInstance, err: ApiError) => void,
   conferenceMigration: (details: {
     instance: CallInstance,
     state: 'started' | 'completed' | 'failed'
@@ -264,7 +266,7 @@ export class CallsController extends EventListenerBase<{
         incoming.overrideConnectionState(CALL_STATE.PENDING);
         incoming.setPhoneCall(call);
         // Unanswered is "missed", unless another call is still up when the timer fires ("busy" to the caller).
-        incoming.setHangUpTimeout(CALL_REQUEST_TIMEOUT, () => {
+        incoming.setHangUpTimeout(CALL_RING_TIMEOUT, () => {
           return this.isOtherCallActive(incoming) ? 'phoneCallDiscardReasonBusy' : 'phoneCallDiscardReasonMissed';
         });
 
@@ -342,6 +344,20 @@ export class CallsController extends EventListenerBase<{
         break;
       }
 
+      case 'phoneCallWaiting': {
+        if(!instance) {
+          break;
+        }
+
+        const wasReceived = !!(instance.call as PhoneCall.phoneCallWaiting).receive_date;
+        instance.setPhoneCall(call);
+        // The first of the callee's devices has got the call: from now on it rings.
+        if(call.receive_date && !wasReceived && instance.isOutgoing && instance.connectionState === CALL_STATE.PENDING) {
+          instance.setHangUpTimeout(CALL_RING_TIMEOUT, 'phoneCallDiscardReasonMissed');
+        }
+        break;
+      }
+
       default: {
         instance?.setPhoneCall(call);
         break;
@@ -411,19 +427,14 @@ export class CallsController extends EventListenerBase<{
 
   private discardAllOnUnload() {
     for(const instance of this.instances.values()) {
-      const state = instance.connectionState;
       if(!this.isEndedByUnload(instance)) {
         continue;
       }
 
-      // Desktop reports an unanswered outgoing call as missed when we hang up.
-      const reason = state === CALL_STATE.PENDING || state === CALL_STATE.REQUESTING ?
-        'phoneCallDiscardReasonMissed' :
-        'phoneCallDiscardReasonHangup';
       void instance.managers.appCallsManager.discardCall(
         instance.id,
         instance.duration,
-        {_: reason},
+        {_: getHangUpReason(instance)},
         instance.isSharingVideo || instance.isSharingScreen
       ).catch(noop);
     }
@@ -492,7 +503,7 @@ export class CallsController extends EventListenerBase<{
 
       const hasConnected = call.connectedAt !== undefined;
       if(state === CALL_STATE.EXCHANGING_KEYS || (state === CALL_STATE.CONNECTING && hasConnected)) {
-        call.setHangUpTimeout(CALL_REQUEST_TIMEOUT, 'phoneCallDiscardReasonDisconnect');
+        call.setHangUpTimeout(CALL_CONNECT_TIMEOUT, 'phoneCallDiscardReasonDisconnect');
       } else {
         call.clearHangUpTimeout();
       }
@@ -659,7 +670,7 @@ export class CallsController extends EventListenerBase<{
           await managers.appCallsManager.discardCall(
             phoneCall.id,
             0,
-            {_: 'phoneCallDiscardReasonHangup'},
+            {_: 'phoneCallDiscardReasonMissed'},
             isVideo && video_calls_available
           );
         }
@@ -669,16 +680,10 @@ export class CallsController extends EventListenerBase<{
       call.dh = dh;
       call.overrideConnectionState(CALL_STATE.PENDING);
       call.setPhoneCall(phoneCall);
-      call.setHangUpTimeout(CALL_REQUEST_TIMEOUT, 'phoneCallDiscardReasonHangup');
+      const isRinging = !!(phoneCall as PhoneCall.phoneCallWaiting).receive_date;
+      call.setHangUpTimeout(isRinging ? CALL_RING_TIMEOUT : CALL_RECEIVE_TIMEOUT, 'phoneCallDiscardReasonMissed');
     } catch(err) {
-      this.log.error('outgoing call DH/setup error', err);
-      if(!call.isClosing) {
-        try {
-          await call.hangUp('phoneCallDiscardReasonHangup');
-        } catch(hangUpError) {
-          this.log.error('outgoing call cleanup failed', hangUpError);
-        }
-      }
+      await call.failRequest('request call', err);
     }
   }
 

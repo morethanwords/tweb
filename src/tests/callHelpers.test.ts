@@ -1,4 +1,4 @@
-import {describe, expect, it, vi} from 'vitest';
+import {describe, expect, it, test, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
 vi.mock('@lib/accounts/accountController', () => ({default: {}}));
@@ -13,7 +13,17 @@ import bindManagersToAccount, {registerAccountBinder} from '@lib/accounts/bindMa
 import {getCurrentAccount, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import {CallTransitionCoordinator} from '@lib/calls/callTransitionCoordinator';
 import {CallLogMessage, getCallLogDirection, groupCallLogMessages} from '@lib/calls/helpers/callLog';
+import CALL_STATE from '@lib/calls/callState';
+import getHangUpReason from '@lib/calls/helpers/getHangUpReason';
 import deferred from './helpers/deferred';
+
+test('a call ended before the peer answers is missed for them, any other is hung up', () => {
+  const reason = (isOutgoing: boolean, connectionState: CALL_STATE) => getHangUpReason({isOutgoing, connectionState});
+  expect(reason(true, CALL_STATE.REQUESTING)).toBe('phoneCallDiscardReasonMissed');
+  expect(reason(true, CALL_STATE.PENDING)).toBe('phoneCallDiscardReasonMissed');
+  expect(reason(true, CALL_STATE.CONNECTED)).toBe('phoneCallDiscardReasonHangup');
+  expect(reason(false, CALL_STATE.PENDING)).toBe('phoneCallDiscardReasonHangup');
+});
 
 describe('AppAccountManager.isCallRequestsDisabled', () => {
   function makeManager(result: Promise<unknown>) {

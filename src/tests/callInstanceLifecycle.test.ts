@@ -39,6 +39,7 @@ vi.mock('@lib/calls/p2P/fallbackMedia', () => ({
 
 import {PhoneCall} from '@layer';
 import CallInstance from '@lib/calls/callInstance';
+import callsController from '@lib/calls/callsController';
 import CALL_STATE from '@lib/calls/callState';
 import {
   P2P_MAX_PENDING_CANDIDATES,
@@ -1279,6 +1280,11 @@ describe('CallInstance signaling guards', () => {
     });
   });
 
+  function expectRequestFailed(instance: CallInstance, refusal: unknown) {
+    expect(vi.mocked(callsController.dispatchEvent).mock.calls).toEqual([['requestFailed', instance, refusal]]);
+    expect(instance.connectionState).toBe(CALL_STATE.CLOSED);
+  }
+
   describe('confirmCall', () => {
     function makeCaller() {
       const computeKey = vi.fn(async() => ({key: new Uint8Array(256).fill(4), key_fingerprint: '1'}));
@@ -1313,6 +1319,58 @@ describe('CallInstance signaling guards', () => {
       await instance.confirmCall();
 
       expect(computeKey).not.toHaveBeenCalled();
+    });
+
+    it('says why it failed, and ends the call', async() => {
+      vi.mocked(callsController.dispatchEvent).mockClear();
+      const {confirmCall, instance} = makeCaller();
+      const refusal = {type: 'FLOOD_WAIT_300'};
+      confirmCall.mockRejectedValue(refusal);
+
+      await instance.confirmCall();
+
+      expectRequestFailed(instance, refusal);
+    });
+  });
+
+  describe('acceptCall', () => {
+    async function answer() {
+      const accepting = deferred<any>();
+      const acceptCall = vi.fn(() => accepting.promise);
+      const {instance} = makeInstance({
+        appCallsManager: {
+          acceptCall,
+          discardCall: vi.fn(async() => {}),
+          generateDh: vi.fn(async() => ({}))
+        }
+      });
+      Object.assign(instance, {
+        isOutgoing: false,
+        id: 'call',
+        call: {_: 'phoneCallRequested', id: 'call', g_a_hash: new Uint8Array(32), pFlags: {}}
+      });
+      vi.mocked(callsController.dispatchEvent).mockClear();
+      const answered = instance.acceptCall();
+      await vi.waitFor(() => expect(acceptCall).toHaveBeenCalledTimes(1));
+      return {accepting, answered, instance};
+    }
+
+    it('says why it failed, and ends the call', async() => {
+      const {accepting, answered, instance} = await answer();
+      const refusal = {type: 'CALL_OCCUPY_FAILED'};
+      accepting.reject(refusal);
+      await answered;
+
+      expectRequestFailed(instance, refusal);
+    });
+
+    it('says nothing of a call that ended before its request failed', async() => {
+      const {accepting, answered, instance} = await answer();
+      await instance.hangUp('phoneCallDiscardReasonHangup');
+      accepting.reject({type: 'CALL_ALREADY_DECLINED'});
+      await answered;
+
+      expect(callsController.dispatchEvent).not.toHaveBeenCalled();
     });
   });
 

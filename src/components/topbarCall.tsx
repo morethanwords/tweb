@@ -5,6 +5,7 @@ import ListenerSetter from '@helpers/listenerSetter';
 import replaceContent from '@helpers/dom/replaceContent';
 import throttle from '@helpers/schedulers/throttle';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
+import getHangUpReason from '@lib/calls/helpers/getHangUpReason';
 import CALL_STATE from '@lib/calls/callState';
 import RTMP_STATE from '@lib/calls/rtmpState';
 import rootScope from '@lib/rootScope';
@@ -380,7 +381,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
         rtmpCallsController.leaveCall() :
         (inst instanceof GroupCallInstance ?
           inst.hangUp() :
-          inst.hangUp('phoneCallDiscardReasonHangup'));
+          inst.hangUp(getHangUpReason(inst)));
       await hangUpPromise;
     } catch(err) {
       console.error('topbar hang up failed', err);

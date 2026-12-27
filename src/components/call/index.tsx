@@ -5,12 +5,14 @@ import ControlsHover from '@helpers/dom/controlsHover';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import {addFullScreenListener, cancelFullScreen, isFullScreen, requestFullScreen} from '@helpers/dom/fullScreen';
 import safePlay from '@helpers/dom/safePlay';
+import toggleDisability from '@helpers/dom/toggleDisability';
 import MovablePanel, {IS_MOVABLE_PANEL} from '@helpers/movablePanel';
 import onMediaLoad from '@helpers/onMediaLoad';
 import themeController from '@helpers/themeController';
 import classNames from '@helpers/string/classNames';
 import ListenerSetter from '@helpers/listenerSetter';
 import CallInstance from '@lib/calls/callInstance';
+import getHangUpReason from '@lib/calls/helpers/getHangUpReason';
 import ConferenceInviteInstance from '@lib/calls/conferenceInviteInstance';
 import isScreenPickCancelled from '@lib/calls/helpers/isScreenPickCancelled';
 import CALL_STATE from '@lib/calls/callState';
@@ -55,6 +57,7 @@ type GradientStateKey = keyof typeof GRADIENT_COLORS;
 
 const className = 'call';
 
+const BUSY_SHOWN_TIME = 2000;
 const MIN_WIDTH = 400;
 const MIN_HEIGHT = 580;
 
@@ -132,6 +135,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
   let description: CallDescriptionElement;
   let microphoneIcon: GroupCallMicrophoneIconMini;
   let mutedIcon: GroupCallMicrophoneIconMini;
+  let btnSettings: HTMLButtonElement;
   let btnFullScreen: HTMLButtonElement;
   let btnExitFullScreen: HTMLButtonElement;
 
@@ -433,7 +437,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     };
 
     if(callInstance) {
-      const btnSettings = ButtonIcon('settings_filled');
+      btnSettings = ButtonIcon('settings_filled');
       attachClickEvent(btnSettings, () => {
         showCallSettingsPopup({mode: 'p2p', instance: callInstance});
       }, {listenerSetter});
@@ -541,6 +545,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
               icon="sharescreen_filled"
               active={sharingScreen()}
               pressed={sharingScreen()}
+              disabled={isClosed()}
               busy={mediaBusy()}
               onClick={() => onMediaClick(() => callInstance.toggleScreenSharing(), 'ConferenceCall.Media.ScreenError')}
             />
@@ -549,6 +554,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
             class={className}
             label={isMuted() ? 'VoipUnmute' : 'Call.Mute'}
             active={muteFilled()}
+            disabled={isClosed()}
             onClick={() => runControlAction(() => callInstance.toggleMuted(), 'ConferenceCall.Media.MicrophoneError')}
           >
             {microphoneIcon.container}
@@ -574,10 +580,10 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
           label={declineLabel()}
           icon="endcall_filled"
           color="red"
-          onClick={() => runControlAction(
+          onClick={() => isClosed() ? context.hide() : runControlAction(
             () => instance instanceof ConferenceInviteInstance ?
               instance.hangUp() :
-              instance.hangUp('phoneCallDiscardReasonHangup'),
+              instance.hangUp(getHangUpReason(instance)),
             'Error.AnError'
           )}
         />
@@ -607,6 +613,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       setGradientState(isConnected ? (isWeak ? 'weak' : 'active') : 'connecting');
     };
 
+    let busyTimeout: number | undefined;
     const updateInstance = () => {
       const {connectionState} = instance;
       if(connectionState === CALL_STATE.CLOSED) {
@@ -615,6 +622,15 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
         }
 
         setIsClosed(true);
+
+        // * closed at once, the panel would leave only a tone to say why (iOS keeps it as long)
+        if(callInstance?.isOutgoing && callInstance.discardReason?._ === 'phoneCallDiscardReasonBusy') {
+          description.update(callInstance);
+          setDeclineLabel('Call.Close');
+          toggleDisability(btnSettings, true);
+          busyTimeout ??= window.setTimeout(() => context.hide(), BUSY_SHOWN_TIME);
+          return;
+        }
 
         context.hide();
         return;
@@ -779,6 +795,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     });
 
     onCleanup(() => {
+      clearTimeout(busyTimeout);
       listenerSetter.removeAll();
       // * the duration ticks no more, the call going on: detached with the listeners gone, as an update in the
       // * popup's fade-out would start it again

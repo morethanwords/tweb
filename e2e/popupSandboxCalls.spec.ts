@@ -5,6 +5,7 @@ import {nextFrames, openStory, preparePopupSandbox} from './popupSandbox.helpers
 declare global {
   interface Window {
     acceptedCalls: number;
+    sandboxCall: any;
     groupCallController: any;
     groupCallTestLevels: Map<number, number>;
     groupCallTestGlides: string[];
@@ -54,6 +55,37 @@ test.describe('incoming call accept hold', () => {
     await accept.click();
     await expect.poll(() => accepted(page)).toBe(1);
   });
+});
+
+test('a call to a busy line says so before it closes', async({page}) => {
+  await preparePopupSandbox(page, false);
+  await page.evaluate(async() => {
+    const {default: CallInstance} = await window.e2eImport('/src/lib/calls/callInstance.ts');
+    const {overrideConnectionState} = CallInstance.prototype;
+    CallInstance.prototype.overrideConnectionState = function(...args: any[]) {
+      window.sandboxCall = this;
+      return overrideConnectionState.apply(this, args);
+    };
+  });
+  const panel = page.locator('.popup-call');
+  const button = (name: string) => panel.getByRole('button', {name, exact: true});
+  const meetBusyLine = async() => {
+    expect(await openStory(page, 'call/outgoingRinging')).toBeNull();
+    await expect(button('Mute')).toBeEnabled();
+    await page.evaluate(() => window.sandboxCall.hangUp('phoneCallDiscardReasonBusy', true));
+    await expect(panel.locator('.call-description')).toHaveText('Busy');
+  };
+
+  await meetBusyLine();
+  for(const name of ['Settings', 'Camera', 'Screen', 'Mute']) await expect(button(name)).toBeDisabled();
+  await page.waitForTimeout(1000);
+  await expect(panel.locator('.call-description')).toHaveText('Busy');
+  await expect(panel).toHaveCount(0);
+
+  await meetBusyLine();
+  // the header has a Close of its own
+  await panel.locator('.call-buttons.is-second').getByRole('button', {name: 'Close', exact: true}).click();
+  await expect(panel).toHaveCount(0, {timeout: 1000});
 });
 
 test.describe('group call and conference', () => {

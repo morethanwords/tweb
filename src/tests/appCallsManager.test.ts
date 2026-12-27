@@ -12,7 +12,7 @@ vi.mock('@lib/mainWorker/mainMessagePort', () => ({
 
 import type {InputGroupCall, PhoneCall, Updates} from '@layer';
 import {AppCallsManager} from '@appManagers/appCallsManager';
-import {CALL_REQUEST_TIMEOUT} from '@lib/calls/constants';
+import {CALL_RING_TIMEOUT} from '@lib/calls/constants';
 import isCallRequestTooOld from '@lib/calls/helpers/isCallRequestTooOld';
 import {oneHourInSeconds} from '@lib/constants';
 import {TimeManager} from '@lib/mtproto/timeManager';
@@ -37,6 +37,14 @@ describe('AppCallsManager.receivedCall', () => {
       peer: {_: 'inputPhoneCall', id: CALL_ID, access_hash: 'hash'}
     });
   });
+});
+
+it('keeps the word that the callee got the call when phone.requestCall is answered after it', () => {
+  const {manager} = makeCallsManager({});
+  const waiting = (over = {}) => ({_: 'phoneCallWaiting', id: '900', access_hash: 'hash', date: 1, pFlags: {}, ...over} as any as PhoneCall);
+
+  manager.saveCall(waiting({receive_date: 2}));
+  expect(manager.saveCall(waiting())).toMatchObject({receive_date: 2});
 });
 
 describe('an incoming call request', () => {
@@ -68,7 +76,7 @@ describe('an incoming call request', () => {
 
   it('made before the ring window is too old on a device whose clock is behind', () => {
     const manager = makeManager(-oneHourInSeconds);
-    manager.saveCall(request(SERVER_NOW - CALL_REQUEST_TIMEOUT / 1000 - 5));
+    manager.saveCall(request(SERVER_NOW - CALL_RING_TIMEOUT / 1000 - 5));
     expect(isCallRequestTooOld(manager.getCall('900') as PhoneCall.phoneCallRequested)).toBe(true);
   });
 });

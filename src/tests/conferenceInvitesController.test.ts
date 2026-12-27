@@ -61,7 +61,7 @@ import type ConferenceInviteInstance from '@lib/calls/conferenceInviteInstance';
 import * as mocked1 from '@lib/appImManager';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {getCurrentAccount, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
-import {CALL_REQUEST_TIMEOUT} from '@lib/calls/constants';
+import {CALL_RING_TIMEOUT} from '@lib/calls/constants';
 
 // the code under test reads the top level from the registry, not from the modules mocked above
 registerHotReloadGuard({
@@ -273,10 +273,16 @@ describe('ConferenceInvitesController', () => {
   });
 
   it('declines an invitation that is already older than the ring timeout', async() => {
-    await receive(makeInvite({date: (now - 60e3) / 1000 | 0}));
+    await receive(makeInvite({date: (now - CALL_RING_TIMEOUT - 10e3) / 1000 | 0}));
 
     expect(rung).toHaveLength(0);
     await vi.waitFor(() => expect(declineConferenceCallInvite).toHaveBeenCalledWith(1));
+  });
+
+  it('rings for an invitation that comes late, within the ring timeout', async() => {
+    await receive(makeInvite({date: (now - CALL_RING_TIMEOUT + 10e3) / 1000 | 0}));
+
+    expect(rung).toHaveLength(1);
   });
 
   it('declines every invite message of the conference at once', async() => {
@@ -368,7 +374,9 @@ describe('ConferenceInvitesController', () => {
       expect(rung).toHaveLength(1);
 
       switchAway();
-      await vi.advanceTimersByTimeAsync(CALL_REQUEST_TIMEOUT);
+      await vi.advanceTimersByTimeAsync(CALL_RING_TIMEOUT - 5e3);
+      expect(rung[0].connectionState).toBe(CALL_STATE.PENDING);
+      await vi.advanceTimersByTimeAsync(5e3);
 
       expect(rung[0].connectionState).toBe(CALL_STATE.CLOSED);
       expect(declineConferenceCallInvite).not.toHaveBeenCalled();
@@ -381,7 +389,7 @@ describe('ConferenceInvitesController', () => {
 
       switchAway();
       switchTo(invited);
-      await vi.advanceTimersByTimeAsync(CALL_REQUEST_TIMEOUT);
+      await vi.advanceTimersByTimeAsync(CALL_RING_TIMEOUT);
 
       expect(rung[0].connectionState).toBe(CALL_STATE.CLOSED);
       expect(declineConferenceCallInvite).not.toHaveBeenCalled();
@@ -398,14 +406,14 @@ describe('ConferenceInvitesController', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(rung).toHaveLength(1);
 
-      await vi.advanceTimersByTimeAsync(CALL_REQUEST_TIMEOUT);
+      await vi.advanceTimersByTimeAsync(CALL_RING_TIMEOUT);
       expect(rung[0].connectionState).toBe(CALL_STATE.CLOSED);
     });
 
     it('leaves an invitation of the account shown to the edit that ends it', async() => {
       vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
       listeners.history_multiappend(makeInvite());
-      await vi.advanceTimersByTimeAsync(CALL_REQUEST_TIMEOUT);
+      await vi.advanceTimersByTimeAsync(CALL_RING_TIMEOUT);
 
       expect(rung[0].connectionState).toBe(CALL_STATE.PENDING);
     });
@@ -413,7 +421,7 @@ describe('ConferenceInvitesController', () => {
     it('rings out at a switch away when its window ran out while its account was shown', async() => {
       vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
       listeners.history_multiappend(makeInvite());
-      await vi.advanceTimersByTimeAsync(CALL_REQUEST_TIMEOUT);
+      await vi.advanceTimersByTimeAsync(CALL_RING_TIMEOUT);
       expect(rung[0].connectionState).toBe(CALL_STATE.PENDING);
 
       switchAway();

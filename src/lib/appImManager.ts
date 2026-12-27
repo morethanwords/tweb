@@ -9,6 +9,7 @@ import type {ApiLimitType} from '@appManagers/apiManagerMethods';
 import type {UserTyping} from '@appManagers/appProfileManager';
 import type {NewsPostOrigin} from '@appManagers/appNewsManager';
 import type GroupCallInstance from '@lib/calls/groupCallInstance';
+import getHangUpReason from '@lib/calls/helpers/getHangUpReason';
 import type CallInstance from '@lib/calls/callInstance';
 import animationIntersector from '@components/animationIntersector';
 import appSidebarLeft from '@components/sidebarLeft';
@@ -74,6 +75,7 @@ import getVisibleRect from '@helpers/dom/getVisibleRect';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import {attachSkipToContent, setLandmarkLabels} from '@helpers/dom/appLandmarks';
 import showCallPopup from '@components/call';
+import toastCallRequestError, {toastCallRefusal} from '@components/call/requestError';
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import appChatBackground, {AppChatBackground} from '@components/chat/bubbles/chatBackground';
 import {IS_CHROMIUM, IS_FIREFOX} from '@environment/userAgent';
@@ -898,19 +900,10 @@ export class AppImManager extends EventListenerBase<{
       });
 
       callsController.addEventListener('incompatible', (userId) => {
-        void (async() => {
-          try {
-            toastNew({
-              langPackKey: 'VoipPeerIncompatible',
-              langPackArguments: [
-                await wrapPeerTitle({peerId: userId.toPeerId()})
-              ]
-            });
-          } catch(err) {
-            this.log.error('opening incompatible-call notice failed', err);
-          }
-        })();
+        toastCallRefusal('VoipPeerIncompatible', userId);
       });
+
+      callsController.addEventListener('requestFailed', toastCallRequestError);
     }
 
     if(IS_GROUP_CALL_SUPPORTED) {
@@ -2577,7 +2570,7 @@ export class AppImManager extends EventListenerBase<{
 
     return async() => {
       if(!currentCall.isClosing) {
-        await currentCall.hangUp('phoneCallDiscardReasonDisconnect');
+        await currentCall.hangUp(getHangUpReason(currentCall));
       }
     };
   }

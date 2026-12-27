@@ -57,6 +57,7 @@ import {hasCallInTab} from '@lib/calls/callAccount';
 import GroupCallInstance from '@lib/calls/groupCallInstance';
 import groupCallsController, {GroupCallsController} from '@lib/calls/groupCallsController';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
+import {toastNew} from '@components/toast';
 import rootScope from '@lib/rootScope';
 
 describe('GroupCallsController.joinConference — InputGroupCall type guard', () => {
@@ -645,6 +646,7 @@ describe('GroupCallsController — legacy rejoin and join-as', () => {
       });
       controller.setCurrentGroupCall(instance);
       (controller as any).startTransportLiveness(instance);
+      vi.mocked(toastNew).mockClear();
 
       main.connection.set('failed');
       await vi.advanceTimersByTimeAsync(10000);
@@ -652,6 +654,7 @@ describe('GroupCallsController — legacy rejoin and join-as', () => {
       expect(instance.createConnectionInstance).toHaveBeenCalledTimes(3);
       expect(instance.hangUp).toHaveBeenCalledTimes(1);
       expect(log.error).toHaveBeenCalledWith('group call transport did not recover — leaving', expect.anything());
+      expect(vi.mocked(toastNew).mock.calls).toEqual([[{langPackKey: 'Error.AnError'}]]);
     });
 
     it('resets the budget once a rebuilt transport connects', async() => {
@@ -1001,6 +1004,7 @@ describe('GroupCallsController — legacy rejoin and join-as', () => {
       vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
       const {controller, negotiated, rejoin, joining, instance} = await startFirstJoin();
 
+      vi.mocked(toastNew).mockClear();
       const switching = controller.changeGroupCallJoinAs(instance, (-5000).toPeerId());
       negotiated.reject(new Error('GROUPCALL_INVALID'));
       await expect(joining).rejects.toThrow('GROUPCALL_INVALID');
@@ -1008,6 +1012,19 @@ describe('GroupCallsController — legacy rejoin and join-as', () => {
 
       expect(rejoin).not.toHaveBeenCalled();
       expect(controller.groupCall).toBeNull();
+      expect(vi.mocked(toastNew).mock.calls).toEqual([[{langPackKey: 'Error.AnError'}]]);
+    });
+
+    it('says nothing of a join that fails once the call is being left', async() => {
+      vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
+      const {negotiated, joining, instance} = await startFirstJoin();
+
+      vi.mocked(toastNew).mockClear();
+      vi.spyOn(instance, 'isClosing', 'get').mockReturnValue(true);
+      negotiated.reject(new Error('GROUPCALL_INVALID'));
+      await expect(joining).rejects.toThrow('GROUPCALL_INVALID');
+
+      expect(toastNew).not.toHaveBeenCalled();
     });
   });
 
