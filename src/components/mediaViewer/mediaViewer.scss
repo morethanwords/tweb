@@ -1,6 +1,7 @@
 @use "../../scss/shared" as *;
 
 $inactive-opacity: .4;
+$switcher-width: 7rem;
 
 // albumThumbs.module.scss reads these: hidden with the caption, the thumbs take no presses and leave the tab order
 @mixin album-thumbs-hidden {
@@ -247,7 +248,7 @@ $inactive-opacity: .4;
     position: absolute;
     inset-inline-start: 0;
     top: 3.75rem;
-    width: 7rem;
+    width: $switcher-width;
     height: calc(100% - var(--offset-top));
     cursor: pointer;
     z-index: 1;
@@ -316,11 +317,62 @@ $inactive-opacity: .4;
     will-change: transform;
     backface-visibility: hidden;
     border-radius: 0;
+    container: media-viewer-mover / inline-size;
 
     // эти значения должны быть такими же, как при установке maxWidth и maxHeight в openMedia!
     .ckin__player {
       position: absolute;
       inset: 0;
+    }
+
+    @include respond-to(not-handhelds) {
+      // Every button and the time do not fit in a narrower video: the controls get a width of their own, as in Telegram Desktop
+      @container media-viewer-mover (width < 22rem) {
+        .ckin__player:not(.ckin__fullscreen) {
+          overflow: visible;
+
+          .default__gradient-bottom {
+            display: none;
+          }
+
+          .default__controls {
+            // No wider than the room between the switchers, which lie over them
+            --controls-width: min(30rem, 100vw - #{$switcher-width * 2});
+            inset-inline: calc((100% - var(--controls-width)) / 2);
+            padding-top: .5rem;
+            border-radius: $border-radius-medium;
+            background: rgba(0, 0, 0, .7);
+            transform: none;
+            clip-path: inset(-100vmax);
+
+            @include animation-level(1) {
+              transition: opacity var(--layer-transition);
+            }
+          }
+
+          // Hidden, they must not take the clicks beside the video, and Tab must still find them: no visibility, and their buttons set pointer-events themselves
+          &:not(.show-controls) .default__controls {
+            // The pointer on its way from the video to a button past its side leaves the player: wait for it to come
+            --hide-delay: .5s;
+            opacity: 0;
+            clip-path: inset(50%);
+            transition: opacity 0s var(--hide-delay), clip-path 0s var(--hide-delay);
+
+            @include animation-level(1) {
+              transition: opacity var(--layer-transition) var(--hide-delay), clip-path 0s calc(var(--hide-delay) + .2s);
+            }
+          }
+
+          &.disable-hover:not(.show-controls) .default__controls {
+            --hide-delay: 0s;
+          }
+        }
+
+        // Paged away by the video's width, its controls would stay at the edge of the window
+        &.moving .default__controls {
+          opacity: 0;
+        }
+      }
     }
 
     img,

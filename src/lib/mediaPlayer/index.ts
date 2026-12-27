@@ -686,22 +686,17 @@ export default class VideoPlayer extends ControlsHover {
     const skin = this.skin;
 
     if(skin === 'default') {
-      const time = this.live ? `
-      <span class="left-controls-watching" dir="auto"></span>
-      ` : `
-      <time class="ckin__time-elapsed">0:00</time>
-      <span> / </span>
-      <time class="ckin__time-duration">0:00</time>
-      `
+      // the no-break space: with no room for both, the slash goes to the next line with the duration (_ckin.scss)
+      const time = this.live ?
+        '<span class="left-controls-watching" dir="auto"></span>' :
+        '<time class="ckin__time-elapsed">0:00</time> <span>/&nbsp;</span><time class="ckin__time-duration">0:00</time>';
 
       return `
       <div class="${skin}__gradient-bottom ckin__controls"></div>
       <div class="${skin}__controls ckin__controls">
         <div class="bottom-controls night">
           <div class="left-controls">
-            <div class="ckin__time">
-              ${time}
-            </div>
+            <div class="ckin__time">${time}</div>
           </div>
           <div class="right-controls"></div>
         </div>

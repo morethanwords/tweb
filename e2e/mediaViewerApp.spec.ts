@@ -531,6 +531,8 @@ test.describe('the media viewer', () => {
     await openInViewer(page, message);
     await page.waitForSelector(`${VIEWER} .ckin__player`, {timeout: 60_000});
     await expect.poll(() => page.evaluate((viewer) => !!document.activeElement?.closest(viewer), VIEWER)).toBe(true);
+    // the controls of a narrow video are out of reach until shown
+    await page.locator(`${VIEWER} .ckin__player`).hover();
     await page.locator(`${VIEWER} .ckin__player .right-controls > :last-child`).click();
     await page.waitForFunction(() => !!document.fullscreenElement, null, {timeout: 15_000});
 
