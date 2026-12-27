@@ -25,6 +25,7 @@ $two-columns-from: 48rem;
 }
 
 .host {
+  --news-bars-transition: var(--transition-standard-in);
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -32,12 +33,13 @@ $two-columns-from: 48rem;
 }
 
 .hostHidden {
+  --news-bars-transition: 0s;
   visibility: hidden;
 }
 
 .island {
   position: absolute;
-  inset-block: 0;
+  inset-block: var(--topbar-floating-height) 0;
   inset-inline: $column-center-docked-shift;
 
   @include respond-to(floating-left-sidebar) {
@@ -82,17 +84,31 @@ $two-columns-from: 48rem;
   visibility: inherit;
   opacity: 1;
   transform: none;
-  transition: opacity var(--transition-standard-in), transform var(--transition-standard-in), visibility 0s;
 
-  @include animation-level-global(0) {
-    transition: none;
-  }
+  @include animation-level-transition(
+    opacity var(--transition-standard-in),
+    transform var(--transition-standard-in),
+    top var(--news-bars-transition),
+    visibility 0s,
+    $global: true
+  );
 }
 
 .islandContent {
   position: absolute;
   inset: 0;
   container: news-island / inline-size;
+
+  // The island itself reaches the screen's edges here, so the bars stand on it.
+  @include respond-to(handhelds) {
+    top: var(--topbar-floating-height);
+
+    .islandOpen & {
+      @include animation-level-global(2) {
+        transition: top var(--news-bars-transition);
+      }
+    }
+  }
 }
 
 // The media viewer reads both lengths in pixels to match the header mask.

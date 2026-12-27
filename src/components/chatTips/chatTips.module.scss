@@ -57,6 +57,11 @@ $card-padding: 1rem;
   inset-inline-end: 1rem;
   z-index: 3;
   display: flex;
+  transform: translateY(var(--topbar-floating-height));
+
+  &:not(.toggleButtonHidden) {
+    @include animation-level-transition(opacity var(--transition-standard-in), transform var(--transition-standard-in), visibility 0s, $global: true);
+  }
 }
 
 .selectChat {
@@ -95,6 +100,11 @@ $card-padding: 1rem;
   flex: 1;
   min-height: 1rem;
   width: 100%;
+
+  // Not `:first-child`: the scrollbar's thumb may stand before it.
+  &:not(:last-child) {
+    min-height: calc(1rem + var(--topbar-floating-height));
+  }
 }
 
 .carousel {

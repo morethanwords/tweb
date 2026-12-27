@@ -1652,7 +1652,7 @@ export default class ChatTopbar {
     this.container.dataset.floating = '' + count;
     this.chat.container.style.setProperty(
       '--pinned-floating-height',
-      `calc(${reservedFloatingHeight}px + var(--topbar-floating-call-height) + var(--topbar-floating-audio-height))`
+      `calc(${reservedFloatingHeight}px + var(--topbar-floating-height))`
     );
     this.chat.updatePinnedFloatingHeight(reservedFloatingHeight);
   };

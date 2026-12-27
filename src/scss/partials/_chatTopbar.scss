@@ -1,5 +1,11 @@
 @use "../shared" as *;
 
+// The call and audio bars over the column, with the gap under each. On the body, where the two heights change: on the
+// root the sum would stay zero.
+body {
+  --topbar-floating-height: calc(var(--topbar-floating-call-height) + var(--topbar-floating-audio-height));
+}
+
 body.is-calling.forwards:not(.animating) {
   --topbar-floating-call-height: calc(var(--topbar-call-height) + var(--plates-gap));
 }
@@ -58,7 +64,7 @@ body.is-pinned-audio-shown, body.is-calling.forwards {
 	position: absolute;
 	top: 0;
   inset-inline: 0;
-  transform: translate3d(0, calc(var(--topbar-floating-call-height) + var(--topbar-floating-audio-height)), 0);
+  transform: translate3d(0, var(--topbar-floating-height), 0);
   background-color: var(--surface-color) !important;
   border-radius: $border-radius-big;
   padding-inline: .25rem !important;
