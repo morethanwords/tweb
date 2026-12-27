@@ -1,4 +1,4 @@
-import {Accessor, createSignal, onCleanup} from 'solid-js';
+import {Accessor, createEffect, createSignal, onCleanup} from 'solid-js';
 import InputFieldAnimated from '@components/inputFieldAnimated';
 import type {RichMessageLimits} from '@appManagers/utils/richMessage/richMessageLimits';
 import type {InputFieldOptions} from '@components/inputField';
@@ -18,7 +18,7 @@ import {observeResize} from '@components/resizeObserver';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {handleMarkdownShortcut} from '@helpers/dom/markdown';
-import isSendShortcutPressed, {isNewLineShortcutPressed, leaveSendShortcut} from '@helpers/dom/isSendShortcutPressed';
+import isSendShortcutPressed, {getSendEnterKeyHint, isNewLineShortcutPressed, leaveSendShortcut} from '@helpers/dom/isSendShortcutPressed';
 import {isUnderModalPopup} from '@components/popups/indexTsx';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
@@ -214,6 +214,9 @@ export class RichMessageInputController {
         uiRevision();
         return (options.isAiHidden?.() ?? false) || fieldHeight() < defaultShouldShowFromHeight;
       }
+    });
+    if(options.onSubmit) createEffect(() => {
+      this.input.enterKeyHint = getSendEnterKeyHint();
     });
     mountedInputs.add(this);
   }

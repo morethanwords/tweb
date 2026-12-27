@@ -1,8 +1,10 @@
 import {createRoot, createSignal} from 'solid-js';
 import type {LangPackKey} from '@lib/langPack';
 import generated from './generated';
-import {A11Y_ONLY_ENTRIES, NON_NAVIGABLE_SECTIONS, WALLET_ENTRIES} from './openers';
+import {A11Y_ONLY_ENTRIES, NON_NAVIGABLE_SECTIONS, SEND_BY_ENTER_ENTRY, SEND_SHORTCUT_ENTRY, WALLET_ENTRIES} from './openers';
 import Modes from '@config/modes';
+import {IS_MOBILE} from '@environment/userAgent';
+import {HAS_SEND_BY_ENTER} from '@helpers/dom/isSendShortcutPressed';
 import {isWalletReleased} from '@lib/wallet/release';
 import type {
   GeneratedSettingsEntry,
@@ -40,6 +42,8 @@ const load = (data: GeneratedSettingsSearchData) => {
   );
   entries = data.entries.filter((entry) => sections.has(entry.sectionId) &&
     (Modes.a11y || !A11Y_ONLY_ENTRIES.has(entry.id)) &&
+    (HAS_SEND_BY_ENTER || entry.id !== SEND_BY_ENTER_ENTRY) &&
+    (!IS_MOBILE || entry.id !== SEND_SHORTCUT_ENTRY) &&
     (isWalletReleased() || !WALLET_ENTRIES.has(entry.id)));
   links = data.links.filter((link) => sections.has(link.sectionId));
 };

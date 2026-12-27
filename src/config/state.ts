@@ -60,6 +60,9 @@ export type StateSettings = {
   distanceUnit: 'kilometers' | 'miles',
   temperatureUnit?: 'celsius' | 'fahrenheit',
   sendShortcut: 'enter' | 'ctrlEnter',
+  // * apart from `sendShortcut`, which says 'enter' on phones too, where Enter has always broken the line: on only when
+  // * the person has turned it on, as Android's "Send by Enter"
+  sendByEnterMobile?: boolean,
   animationsEnabled?: boolean, // ! DEPRECATED
   autoDownload: {
     contacts?: boolean, // ! DEPRECATED

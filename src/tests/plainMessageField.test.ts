@@ -375,6 +375,20 @@ describe('plain message field', () => {
       expect(editor.getRichValue(false).value).toBe('caption');
     });
 
+    // ProseMirror gives its handlers an Enter of its own for a line an Android keyboard has broken by an edit
+    test('lets the popup hear an Enter that came through no DOM event, once', () => {
+      const {editor, inputField} = mountField({}, {leaveSendShortcut: true});
+      editor.setTextWithEntities('caption');
+      const heard: boolean[] = [];
+      inputField.container.addEventListener('keydown', (e) => heard.push(isSendShortcutLeft(e)));
+
+      const {view} = (editor as TiptapEditorInternals).editor;
+      const event = new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true});
+      expect(view.someProp('handleKeyDown', (handle) => handle(view, event))).toBe(true);
+      expect(heard).toEqual([true]);
+      expect(editor.getRichValue(false).value).toBe('caption');
+    });
+
     test('still breaks the line on the new-line shortcut', () => {
       const {editor, inputField} = mountField({}, {leaveSendShortcut: true});
       editor.setTextWithEntities('caption');

@@ -43,6 +43,10 @@ export const A11Y_ONLY_ENTRIES = new Set([
   'AppGeneralSettingsTab:GeneralSettings.IncreaseContrast'
 ]);
 
+/** Android's switch, and the choice of a shortcut on a computer */
+export const SEND_BY_ENTER_ENTRY = 'AppKeyboardShortcutsTab:General.SendShortcut.Enter';
+export const SEND_SHORTCUT_ENTRY = 'AppKeyboardShortcutsTab:KeyboardShortcuts.Action.Send';
+
 export const WALLET_ENTRIES = new Set([
   'AppSettingsTab:WalletAttachMoney'
 ]);

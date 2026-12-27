@@ -278,6 +278,7 @@ const generated: GeneratedSettingsSearchData = {
     {id: 'AppIncludedChatsTab:ChatList.Filter.NonContacts', sectionId: 'AppIncludedChatsTab', kind: 'row', titleLangKey: 'ChatList.Filter.NonContacts'},
     {id: 'AppIncludedChatsTab:ChatList.Filter.ReadChats', sectionId: 'AppIncludedChatsTab', kind: 'row', titleLangKey: 'ChatList.Filter.ReadChats'},
     {id: 'AppIncludedChatsTab:FilterChatTypes', sectionId: 'AppIncludedChatsTab', kind: 'subsection', titleLangKey: 'FilterChatTypes'},
+    {id: 'AppKeyboardShortcutsTab:General.SendShortcut.Enter', sectionId: 'AppKeyboardShortcutsTab', kind: 'toggle', titleLangKey: 'General.SendShortcut.Enter'},
     {id: 'AppKeyboardShortcutsTab:KeyboardShortcuts.Action.NewLine', sectionId: 'AppKeyboardShortcutsTab', kind: 'row', titleLangKey: 'KeyboardShortcuts.Action.NewLine'},
     {id: 'AppKeyboardShortcutsTab:KeyboardShortcuts.Action.Send', sectionId: 'AppKeyboardShortcutsTab', kind: 'row', titleLangKey: 'KeyboardShortcuts.Action.Send'},
     {id: 'AppKeyboardShortcutsTab:KeyboardShortcuts.Section.Chat', sectionId: 'AppKeyboardShortcutsTab', kind: 'subsection', titleLangKey: 'KeyboardShortcuts.Section.Chat'},

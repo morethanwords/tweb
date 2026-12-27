@@ -31,6 +31,9 @@ export default function attachPlainMessageEditor(
       // taken already (a suggestion picked with Enter): nothing is left for the popup to send on
       if(event.defaultPrevented || !isSendShortcutPressed(event)) return false;
       leaveSendShortcut(event);
+      // An Android keyboard may break the line with an edit alone, of which ProseMirror makes an Enter for its own
+      // handlers: the popup has to hear it as well
+      if(!event.target) input.dispatchEvent(event);
       return true;
     },
     enableBlockSelection: false,
