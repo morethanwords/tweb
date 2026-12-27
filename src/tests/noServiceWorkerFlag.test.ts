@@ -8,10 +8,10 @@ const makeRegistration = (path: string) => ({
   unregister: vi.fn(async() => true)
 });
 
-async function start(url: string) {
+async function start(url: string, registered: Promise<Partial<ServiceWorkerRegistration>> = new Promise(() => {})) {
   const own = makeRegistration('/k/');
   const other = makeRegistration('/a/');
-  const register = vi.fn((_url: string | URL, _options?: RegistrationOptions) => new Promise<ServiceWorkerRegistration>(() => {}));
+  const register = vi.fn((_url: string | URL, _options?: RegistrationOptions) => registered);
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
     value: {register, getRegistrations: async() => [other, own], addEventListener() {}}
@@ -19,9 +19,9 @@ async function start(url: string) {
 
   history.replaceState(null, '', url);
   vi.resetModules();
-  await import('@lib/apiManagerProxy');
+  const {default: apiManagerProxy} = await import('@lib/apiManagerProxy');
   await pause(0);
-  return {own, other, register};
+  return {own, other, register, apiManagerProxy};
 }
 
 // * each test loads the app's proxy to the workers afresh, which takes long on a busy machine
@@ -62,5 +62,11 @@ describe('the noServiceWorker flag', {timeout: 60e3}, () => {
     expect(register.mock.calls[0][1]).toMatchObject({scope: './'});
     expect(own.unregister).not.toHaveBeenCalled();
     expect(other.unregister).not.toHaveBeenCalled();
+  });
+
+  test('a service worker that does not control the page is not online: a video is downloaded, not asked of it', async() => {
+    // the last of the reloads that try to get a controller
+    const {apiManagerProxy} = await start('/k/?swfix=3', Promise.resolve({active: {} as ServiceWorker}));
+    expect(apiManagerProxy.isServiceWorkerOnline()).toBe(false);
   });
 });

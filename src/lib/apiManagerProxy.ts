@@ -221,7 +221,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
     type: T,
     payload: Parameters<ServiceMessagePort<true>['invokeVoid']>[1]
   ) {
-    return tellServiceWorker(this.serviceMessagePort, !!this.lastServiceWorker, type, payload);
+    return tellServiceWorker(this.serviceMessagePort, this.isServiceWorkerOnline(), type, payload);
   }
 
   private pingServiceWorkerPromise: CancellablePromise<void> | undefined;
@@ -848,8 +848,9 @@ class ApiManagerProxy extends MTProtoMessagePort {
     });
   }
 
+  /** One that is registered but does not control the page serves it nothing: only an attached one counts */
   public isServiceWorkerOnline() {
-    return !!this.serviceWorkerRegistration;
+    return !!this.lastServiceWorker;
   }
 
   private _registerServiceWorker() {
