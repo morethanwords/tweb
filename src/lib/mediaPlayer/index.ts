@@ -1,6 +1,6 @@
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import animationIntersector from '@components/animationIntersector';
-import {IS_APPLE_MOBILE, IS_MOBILE} from '@environment/userAgent';
+import {IS_APPLE_MOBILE, IS_CHROMEOS, IS_MOBILE} from '@environment/userAgent';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {bindActiveWindowListener, getAppWindow, getOverlayRoot} from '@helpers/appWindow';
@@ -462,7 +462,7 @@ export default class VideoPlayer extends ControlsHover {
             else appMediaPlaybackController.muted = !appMediaPlaybackController.muted;
           } else if(code === 'Space' && this.canPause) {
             this.togglePlay();
-          } else if(e.altKey && (code === 'Equal' || code === 'Minus') && this.canSeek) {
+          } else if(e.altKey && !IS_CHROMEOS && (code === 'Equal' || code === 'Minus') && this.canSeek) { // ChromeOS minimizes and maximizes windows with these
             const add = code === 'Equal' ? 1 : -1;
             this.playbackRateButton.controls.changeRateByAmount(add);
           } else if(isAlone && !e.shiftKey && this.canSeek && (key === 'ArrowLeft' || key === 'ArrowRight') && wrapper.classList.contains('ckin__fullscreen')) {

@@ -28,6 +28,7 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import renderImageFromUrl, {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
+import isModKeyPressed from '@helpers/dom/isModKeyPressed';
 import {FOCUS_TRAP_ATTACHED_ATTRIBUTE} from '@helpers/dom/focusTrap';
 import Modes from '@config/modes';
 import cancelEvent from '@helpers/dom/cancelEvent';
@@ -1177,10 +1178,8 @@ export default class AppMediaViewerBase<
       !this.isZooming && this.buttons.next.click();
     } else if(key === inlineKeys.previous) {
       !this.isZooming && this.buttons.prev.click();
-    } else if(key === '-' || key === '=') {
-      if(this.ctrlKeyDown) {
-        this.addZoomStep(key === '=');
-      }
+    } else if((key === '-' || key === '=') && (e.ctrlKey || isModKeyPressed(e)) && !e.altKey) {
+      this.addZoomStep(key === '=');
     } else {
       good = false;
     }

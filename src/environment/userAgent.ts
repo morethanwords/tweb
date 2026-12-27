@@ -2,6 +2,7 @@ import ctx from '@environment/ctx';
 
 export const USER_AGENT = navigator ? navigator.userAgent : null;
 export const IS_APPLE = navigator.userAgent.search(/OS X|iPhone|iPad|iOS/i) !== -1;
+export const IS_CHROMEOS = /\bCrOS\b/.test(navigator.userAgent);
 export const IS_ANDROID = navigator.userAgent.toLowerCase().indexOf('android') !== -1;
 export const IS_CHROMIUM = /Chrome/.test(navigator.userAgent) && /Google Inc/.test(navigator.vendor);
 export const CHROMIUM_VERSION = (() => {
