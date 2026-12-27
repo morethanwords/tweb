@@ -3,7 +3,7 @@ import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {Component, createEffect, createMemo, createRoot, createSignal, For, JSX, Show, Signal} from 'solid-js';
 import {Dynamic} from 'solid-js/web';
 import Currencies from '@config/currencies';
-import {FontFamily, FontFull, FontSize} from '@config/font';
+import {FontFamily, FontFull, FontSize, FontWeightBold} from '@config/font';
 import accumulate from '@helpers/array/accumulate';
 import {getAppWindow} from '@helpers/appWindow';
 import assumeType from '@helpers/assumeType';
@@ -462,7 +462,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
 
     // The tip is typed into a plain input that keeps the caret pinned to the end, so the input owns
     // the text and the signal mirrors it — every write goes through here.
-    const inputRightNumber = canTip ? new InputRightNumber({fontWeight: 500}) : undefined;
+    const inputRightNumber = canTip ? new InputRightNumber({fontWeight: +FontWeightBold}) : undefined;
     const setTip = (amount: number) => {
       if(!inputRightNumber) return;
       if(invoice.max_tip_amount !== undefined) {

@@ -12,6 +12,7 @@ import {i18n} from '@lib/langPack';
 import I18n from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
+import {FontWeightBold} from '@config/font';
 import Modes from '@config/modes';
 import liteMode from '@helpers/liteMode';
 import mediaSizes from '@helpers/mediaSizes';
@@ -161,7 +162,7 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
       unbindResize();
     });
 
-    const fonts = document.fonts?.load(`500 13px "Roboto Mono"`) || Promise.resolve();
+    const fonts = document.fonts?.load(`${FontWeightBold} 13px "Roboto Mono"`) || Promise.resolve();
     fonts.catch(() => {}).then(() => setFontsReady(true));
 
     if(!flatGem()) {

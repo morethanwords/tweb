@@ -44,7 +44,7 @@
   align-items: center;
   gap: 0.125rem;
   color: #fff;
-  font-weight: 500;
+  font-weight: var(--font-weight-bold);
   font-size: var(--font-size-16);
   line-height: 1;
   padding-block: 0.4375rem;
@@ -68,7 +68,7 @@
     color: #E88011;
     border-radius: 9999px;
     font-size: 11px;
-    font-weight: 500;
+    font-weight: var(--font-weight-bold);
     transition: background-color var(--transition-standard-in);
 
     :global(.high-contrast) & {
@@ -91,7 +91,7 @@
     color: #fff;
     border-radius: 9999px;
     font-size: 11px;
-    font-weight: 500;
+    font-weight: var(--font-weight-bold);
   }
 
   .viewResale & {
@@ -108,7 +108,7 @@
     border-radius: 9999px;
     font-size: 11px;
     line-height: 1;
-    font-weight: 500;
+    font-weight: var(--font-weight-bold);
     gap: 0.125rem;
     height: 1.125rem;
     padding: 0 0.375rem;

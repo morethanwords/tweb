@@ -121,7 +121,7 @@ function chipAvatarImage(slot: HTMLElement): CanvasImageSource {
   const initials = avatar?.textContent?.trim();
   if(initials && style) {
     g.fillStyle = '#fff';
-    g.font = `500 ${size * 0.4}px ${style.fontFamily}`;
+    g.font = `${style.fontWeight} ${size * 0.4}px ${style.fontFamily}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(initials, size / 2, size / 2 + 1);

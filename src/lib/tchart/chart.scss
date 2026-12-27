@@ -633,7 +633,7 @@
       letter-spacing: var(--tchart-letter-spacing-large);
       transition: inset-inline-start $d-switcher, color $d-switcher;
       color: currentcolor;
-      font-weight: 500;
+      font-weight: var(--font-weight-bold);
     }
   }
 

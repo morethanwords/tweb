@@ -164,7 +164,7 @@ import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUserna
 import getChatMembershipAction from '@appManagers/utils/chats/getChatMembershipAction';
 import replaceContent from '@helpers/dom/replaceContent';
 import getTextWidth from '@helpers/canvas/getTextWidth';
-import {FontFull} from '@config/font';
+import {FontFullBold} from '@config/font';
 import {ChatType, isNonHistoryChatType} from './chatType';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
@@ -3934,7 +3934,7 @@ export default class ChatInput {
     if(botMenuButton && isInputEmpty) {
       // the text, which iOS keeps to half the panel less 60pt so the field stays usable on a phone, then the padding,
       // the icon and its margin
-      const width = Math.ceil(getTextWidth(botMenuButton.text, FontFull));
+      const width = Math.ceil(getTextWidth(botMenuButton.text, FontFullBold));
       this.newMessageWrapper.style.setProperty('--commands-size', `calc(min(${width}px, 50vw - 60px) + ${24 + 20 + 6}px)`);
     } else {
       this.newMessageWrapper.style.removeProperty('--commands-size');

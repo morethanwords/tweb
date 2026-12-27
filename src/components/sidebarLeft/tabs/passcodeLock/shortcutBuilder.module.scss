@@ -27,7 +27,7 @@
   justify-content: center;
 
   font-size: 12px;
-  font-weight: 500;
+  font-weight: var(--font-weight-bold);
 
   :global(.tgico) {
     font-size: 20px;

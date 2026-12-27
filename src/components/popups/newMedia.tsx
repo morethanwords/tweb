@@ -2346,7 +2346,8 @@ export default function showNewMediaPopup(
       middleware: params.middlewareHelper.get(),
       clickable: true,
       cacheContext,
-      cover: coverUrl
+      cover: coverUrl,
+      fontWeight: isAudio ? 400 : undefined // a track's name is bold in the messages only
     });
 
     if(img) {

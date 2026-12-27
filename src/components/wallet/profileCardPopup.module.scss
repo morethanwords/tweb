@@ -214,7 +214,7 @@ $reduced-fade-out: 180ms;
   background: #3b3b40;
   color: #fff;
   font: inherit;
-  font-weight: 500;
+  font-weight: var(--font-weight-bold);
   cursor: pointer;
 
   &:hover {

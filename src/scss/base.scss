@@ -67,6 +67,11 @@
     @include direction-vars(rtl);
   }
 
+  &.is-mac,
+  &.is-ios {
+    --font-weight-bold: 500;
+  }
+
   --pm-transition: .2s ease-in-out;
   --layer-transition: .2s cubic-bezier(.4, .0, .2, 1);
   --slide-header-transition: .4s ease-in-out;
@@ -137,7 +142,9 @@
   }
   --font-monospace: 'Roboto Mono', monospace;
   --font-rounded: -ui-rounded, "Numbers Rounded", "Roboto", "Helvetica Neue", sans-serif;
-  --font-weight-bold: 500;
+  // Not 500: the system fonts Chinese, Arabic, Hebrew and others fall back to mostly have no such weight outside
+  // Apple's, and the regular one was drawn in its place. Roboto's 600 is the same file as its 500.
+  --font-weight-bold: 600;
   --font-weight-normal: 400;
   --font-weight: var(--font-weight-normal);
   --selection-background-color: rgba(var(--primary-color-rgb), .4);
@@ -784,7 +791,8 @@ hr {
   padding-bottom: .5rem;
 }
 
-b {
+b,
+strong {
   font-weight: var(--font-weight-bold);
 }
 

@@ -371,7 +371,7 @@ $card-accent: #6ddcff;
 .cardAmount {
   font-size: 22px;
   line-height: 28px;
-  font-weight: 500;
+  font-weight: var(--font-weight-bold);
   white-space: pre;
 }
 
@@ -394,7 +394,7 @@ $card-accent: #6ddcff;
   position: absolute;
   inset-inline-start: 24px;
   font-family: var(--font-monospace);
-  font-weight: 500;
+  font-weight: var(--font-weight-bold);
   font-size: 13px;
   line-height: 1.2;
   white-space: nowrap;
@@ -406,7 +406,7 @@ $card-accent: #6ddcff;
 
 .cardFiatText {
   font-family: var(--font-monospace);
-  font-weight: 500;
+  font-weight: var(--font-weight-bold);
   font-size: 13px;
   line-height: 1.2;
   white-space: nowrap;
