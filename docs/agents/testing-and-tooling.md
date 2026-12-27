@@ -10,10 +10,11 @@ for the whole machine — 90% of the CPUs, shared by every checkout and worktree
 another instead of starving each other into timeouts. A run may print
 `[test-queue] … waits for its turn` and sit there: start suites in the
 background, never kill a waiting run to retry it, and see who is ahead with
-`bash scripts/test-queue.sh`. A Playwright run narrowed to some files or
-tests (without `--workers`) starts in its turn on as many workers as the
-budget has free, at least one — the whole budget when nothing else holds it;
-vitest on a few files does not queue at all.
+`bash scripts/test-queue.sh`. A queued run has a lower CPU priority than the
+rest, so a page looked at or a type check beside it goes ahead. A Playwright
+run narrowed to some files or tests (without `--workers`) starts in its turn
+on as many workers as the budget has free, at least one — the whole budget
+when nothing else holds it; vitest on a few files does not queue at all.
 
 Such a run may also start out of turn, beside the budget, on at most 4
 workers (or a run of at most 4 workers), while the

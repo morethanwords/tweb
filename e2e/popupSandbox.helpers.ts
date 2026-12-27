@@ -130,15 +130,17 @@ export async function withoutWebGL(page: Page) {
   });
 }
 
-export async function preparePopupSandbox(page: Page, keepPanel = true, {a11y = false, timeout = 30_000}: {a11y?: boolean, timeout?: number} = {}) {
-  await page.goto(a11y ? '/?popups=1&a11y=1' : '/?popups=1');
+export async function waitForPopupSandbox(page: Page, keepPanel: boolean, timeout: number) {
   await page.waitForFunction(() => !!window.popupSandbox, null, {timeout});
   await page.evaluate(() => window.popupSandbox.ready());
   // The panel is a third of the window wide and popups are centred under it, so anything that measures or photographs a popup sees the panel instead.
-  if(!keepPanel) {
-    await page.evaluate(() => window.popupSandbox.hide());
-    await page.waitForTimeout(300);
-  }
+  if(!keepPanel) await page.evaluate(() => window.popupSandbox.hide());
+}
+
+export async function preparePopupSandbox(page: Page, keepPanel = true, {a11y = false, timeout = 30_000, baseURL = ''}: {a11y?: boolean, timeout?: number, baseURL?: string} = {}) {
+  await page.goto(baseURL + (a11y ? '/?popups=1&a11y=1' : '/?popups=1'));
+  await waitForPopupSandbox(page, keepPanel, timeout);
+  if(!keepPanel) await page.waitForTimeout(300);
 }
 
 /**

@@ -2,17 +2,18 @@
 // The seed file is per preview (PREVIEW_SEED): two previews must never share an auth key, or using both logs both out. start-preview.sh mints each.
 
 import {loadEnv, mergeConfig} from 'vite';
-import {closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync} from 'fs';
+import {closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync} from 'fs';
 import {createHash} from 'crypto';
 import {basename, dirname, join, normalize, resolve} from 'path';
-import {execFileSync, spawn, ChildProcess} from 'child_process';
+import {spawn, ChildProcess} from 'child_process';
 import {connect} from 'net';
 import express from 'express';
 import baseConfig from './vite.config';
 import getAuthKeyFingerprint, {BASE_DC_ID} from './src/lib/accounts/authKeyFingerprint';
 import bundledDevPlugin from './scripts/bundled-dev';
 import devTransformCache from './scripts/dev-transform-cache';
-import {HASHED_ASSET, markBuildInUse, processAlive, publishBuild, pruneBuilds} from './scripts/preview-dist';
+import {mainCheckout, previewRegistry, readPreviews} from './scripts/preview-registry.mjs';
+import {HASHED_ASSET, markBuildInUse, publishBuild, pruneBuilds} from './scripts/preview-dist';
 
 const seedPath = process.env.PREVIEW_SEED ?
   resolve(process.env.PREVIEW_SEED) :
@@ -27,15 +28,6 @@ const cacheKey = basename(seedPath).replace(/\.json$/, '');
 
 const staticDir = process.env.TWEB_PREVIEW_STATIC_DIR ||
   resolve(__dirname, 'tmp/preview-dist', cacheKey);
-
-const mainCheckout = (() => {
-  try {
-    const commonDir = execFileSync('git', ['rev-parse', '--git-common-dir'], {cwd: __dirname, encoding: 'utf8'});
-    return dirname(resolve(__dirname, commonDir.trim()));
-  } catch{
-    return __dirname;
-  }
-})();
 
 // A remote request with no ?static= gets the built bundle, or with TWEB_PREVIEW_REMOTE=dev (environment or .env.local) the dev server with HMR.
 // A worktree's .env.local starts empty, so it defers to the main checkout's: the knob is about the machine.
@@ -466,9 +458,8 @@ function staticForRemotePlugin() {
   };
 }
 
-// Every preview start-preview.sh starts is registered in tmp/previews/ of the MAIN checkout, shared by all worktrees, and named by its checkout's tmp/preview-label.
+// A preview (scripts/preview-registry.mjs) is named by its checkout's tmp/preview-label.
 // scripts/preview-switcher.js shows the names in the tab title and a badge; /_previews lists them, /_previews/list as data (no extension: the app's service worker would cache a *.json for good).
-const previewRegistry = join(mainCheckout, 'tmp/previews');
 const switcherScript = resolve(__dirname, 'scripts/preview-switcher.js');
 
 function readFirstLine(path: string) {
@@ -477,15 +468,6 @@ function readFirstLine(path: string) {
   } catch{
     return '';
   }
-}
-
-function readKeyValues(path: string) {
-  const values: Record<string, string> = {};
-  for(const line of readFileSync(path, 'utf8').split('\n')) {
-    const i = line.indexOf('=');
-    if(i > 0) values[line.slice(0, i)] = line.slice(i + 1);
-  }
-  return values;
 }
 
 function branchOf(repo: string) {
@@ -516,31 +498,15 @@ function portAnswers(port: number) {
 }
 
 async function listPreviews() {
-  let ports: string[];
-  try {
-    ports = readdirSync(previewRegistry).filter((name) => /^\d+$/.test(name));
-  } catch{
-    return [];
-  }
-
-  const previews = ports.sort((a, b) => +a - +b).map((port) => {
-    try {
-      const meta = readKeyValues(join(previewRegistry, port, 'meta'));
-      // start-preview.sh forgets a dead preview only on its next run; a --share one is reached at an
-      // address of its own, not this one's with the port swapped
-      if(!processAlive(+meta.PID) || meta.MODE === 'share') return;
-      return {
-        port: +port,
-        label: readFirstLine(join(meta.REPO, 'tmp/preview-label')),
-        checkout: meta.REPO === mainCheckout ? '' : basename(meta.REPO),
-        branch: branchOf(meta.REPO),
-        // one checkout can run a preview per mode (--watch, --bundled, …) under the same label
-        mode: meta.MODE
-      };
-    } catch{
-      // an entry start-preview.sh is still writing, or has just removed
-    }
-  }).filter((preview): preview is NonNullable<typeof preview> => Boolean(preview));
+  // a --share one is reached at an address of its own, not this one's with the port swapped
+  const previews = readPreviews().filter((meta) => meta.MODE !== 'share').map((meta) => ({
+    port: +meta.PORT,
+    label: readFirstLine(join(meta.REPO, 'tmp/preview-label')),
+    checkout: meta.REPO === mainCheckout ? '' : basename(meta.REPO),
+    branch: branchOf(meta.REPO),
+    // one checkout can run a preview per mode (--watch, --bundled, …) under the same label
+    mode: meta.MODE
+  }));
 
   const up = await Promise.all(previews.map((preview) => portAnswers(preview.port)));
   return previews.map((preview, i) => ({...preview, up: up[i]}));
