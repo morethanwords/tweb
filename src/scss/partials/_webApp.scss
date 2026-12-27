@@ -88,6 +88,9 @@
     height: 0;
     flex: 0 0 auto;
     position: relative;
+    // The hidden buttons made the box around the app taller than it is, and the app's own `focus()` or
+    // `scrollIntoView()` scrolled it: they reach the boxes around its frame, `overflow: hidden` ones too.
+    overflow: clip;
 
     &.position-top,
     &.position-bottom {
