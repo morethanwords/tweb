@@ -26,3 +26,13 @@
     z-index: 2;
   }
 }
+
+/* a press on a GIF still loading sends it, as on Android: its ring takes no press and offers no cancel. The arrow of a
+   download that failed (`manual`) keeps its own press, which starts it again */
+.gif.grid-item .preloader-container:not(.manual) {
+  pointer-events: none;
+
+  .preloader-cross {
+    display: none;
+  }
+}
