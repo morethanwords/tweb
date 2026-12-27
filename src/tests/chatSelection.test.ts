@@ -112,6 +112,7 @@ const createInteractionHarness = (type?: ChatType) => {
       return Array.from(bubble.querySelectorAll('.grouped-item')) as HTMLElement[];
     },
     getRenderedHistory: (): string[] => [],
+    isFilteredOut: () => false,
     skippedMids: new Set(),
     getBubble: vi.fn()
   };

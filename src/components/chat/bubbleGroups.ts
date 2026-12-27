@@ -84,6 +84,9 @@ function getReplyMarkupRows(message: Message.message) {
   return replyMarkup?._ === 'replyInlineMarkup' ? filterReplyMarkupRows(replyMarkup.rows) : [];
 }
 
+/** On a group, or on a day all of whose groups are, that `ChatSenderFilter` hides */
+export const FILTERED_OUT_CLASS_NAME = 'is-filtered-out';
+
 export class BubbleGroup {
   container: HTMLElement;
   chat: Chat;
@@ -97,6 +100,7 @@ export class BubbleGroup {
   offset: number;
   middlewareHelper: MiddlewareHelper;
   dateContainer: ReturnType<ChatBubbles['getDateContainerByTimestamp']> | undefined;
+  isFilteredOut: boolean;
 
   constructor(chat: Chat, groups: BubbleGroups, dateTimestamp: number) {
     this.container = document.createElement('div');
@@ -106,6 +110,7 @@ export class BubbleGroup {
     this.items = [];
     this.dateTimestamp = dateTimestamp;
     this.offset = 0;
+    this.isFilteredOut = false;
     this.middlewareHelper = chat.bubbles.getMiddleware().create();
   }
 
@@ -264,7 +269,18 @@ export class BubbleGroup {
     item.group = this;
     if(items.length === 1) {
       this.groups.insertGroup(this);
+      this.updateFilteredOut();
+    } else {
+      this.chat.senderFilter.onItem(item.message, this.isFilteredOut);
     }
+  }
+
+  /** A group is of one sender, so `ChatSenderFilter` hides it whole */
+  updateFilteredOut() {
+    const {senderFilter} = this.chat;
+    this.isFilteredOut = senderFilter.hides(this.items[0].message);
+    this.container.classList.toggle(FILTERED_OUT_CLASS_NAME, this.isFilteredOut);
+    this.items.forEach((item) => senderFilter.onItem(item.message, this.isFilteredOut));
   }
 
   removeItem(item: GroupItem) {
@@ -689,9 +705,12 @@ export default class BubbleGroups {
   }
 
   updateGroupsClassNames() {
-    this.groups.forEach((group, idx, arr) => {
-      group.container.classList.toggle('bubbles-group-last', idx === 0);
-      group.container.classList.toggle('bubbles-group-first', idx === (arr.length - 1));
+    const shown = this.groups.filter((group) => !group.isFilteredOut);
+    const shownDates = new Set(shown.map((group) => group.dateContainer));
+    this.groups.forEach((group) => {
+      group.container.classList.toggle('bubbles-group-last', group === shown[0]);
+      group.container.classList.toggle('bubbles-group-first', group === shown[shown.length - 1]);
+      group.dateContainer?.container.classList.toggle(FILTERED_OUT_CLASS_NAME, !shownDates.has(group.dateContainer));
     });
   }
 

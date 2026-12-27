@@ -199,6 +199,9 @@ type CacheSomething<T> = {
   timestamp: number
 };
 
+export type MessageSenderFilter = 'people' | 'bots';
+export type BotMessagesNotify = 'on' | 'off';
+
 export type State = {
   allDialogsLoaded: DialogsStorage['allDialogsLoaded'],
   dialogsPaginationOffsets: DialogsStorage['dialogsPaginationOffsets'],
@@ -246,6 +249,10 @@ export type State = {
   // * the AI editor's request made on every message a chat sends, as the server keeps it, by chat
   aiChatStyles: {[peerId: PeerId]: AiChatStyle},
   hideChatJoinRequests: {[peerId: PeerId]: number},
+  // * whose messages a group shows, by chat or topic: everyone's when missing. Of this device only, the server keeps no such setting
+  messageSenderFilters: {[peerIdOrThreadKey: string]: MessageSenderFilter | undefined},
+  // * whether bots' messages notify whatever the chat does, by chat or topic: as the chat when missing. Of this device only too
+  botMessagesNotify: {[peerIdOrThreadKey: string]: BotMessagesNotify | undefined},
   botConnectionReviews: BotConnectionReview[],
   notifySettings: {[k in GlobalNotifySettingsKey]?: PeerNotifySettings.peerNotifySettings},
   confirmedWebViews: BotId[],
@@ -608,6 +615,8 @@ export const STATE_INIT: State = {
   aiSendStyles: {},
   aiChatStyles: {},
   hideChatJoinRequests: {},
+  messageSenderFilters: {},
+  botMessagesNotify: {},
   botConnectionReviews: [],
   notifySettings: {},
   confirmedWebViews: [],

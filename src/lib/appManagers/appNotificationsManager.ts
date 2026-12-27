@@ -26,7 +26,7 @@ import type {
   NotificationBuildTaskPayload
 } from '@lib/apiManagerProxy';
 import type {MyTopPeer} from '@appManagers/appUsersManager';
-import type {GlobalNotifySettingsKey} from '@config/state';
+import type {BotMessagesNotify, GlobalNotifySettingsKey, State} from '@config/state';
 
 type NotificationBuildPayload =
   Omit<NotificationBuildMessageTaskPayload, 'accountNumber' | 'isOtherTabActive'> |
@@ -78,6 +78,8 @@ export class AppNotificationsManager extends AppManager {
 
   private reactionsNotifySettings: Promise<ReactionsNotifySettings> | ReactionsNotifySettings | undefined;
 
+  private botMessagesNotify: State['botMessagesNotify'] = {};
+
   protected after() {
     this.checkMuteUntilThrottled = throttle(this.checkMuteUntil, 1000, false);
 
@@ -86,6 +88,7 @@ export class AppNotificationsManager extends AppManager {
     });
 
     return this.appStateManager.getState().then((state) => {
+      this.botMessagesNotify = state.botMessagesNotify;
       if(state.notifySettings) {
         for(const key in state.notifySettings) {
           assumeType<MyNotifyPeer>(key);
@@ -469,6 +472,17 @@ export class AppNotificationsManager extends AppManager {
     return this.editNotifySettings(this.appPeersManager.getInputNotifyPeerById(validated), {
       sound: {_: off ? 'notificationSoundNone' : 'notificationSoundDefault'}
     });
+  }
+
+  /** Whether bots' messages notify whatever the chat does; a topic without its own setting takes the chat's. `undefined`: as anyone's */
+  public getBotMessagesNotify({peerId, threadId}: PeerNotifyTarget) {
+    return this.botMessagesNotify[this.getPeerKey(peerId, threadId)] ?? this.botMessagesNotify[peerId];
+  }
+
+  public setBotMessagesNotify({peerId, threadId}: PeerNotifyTarget, value: BotMessagesNotify | undefined) {
+    const {[this.getPeerKey(peerId, threadId)]: _, ...rest} = this.botMessagesNotify;
+    this.botMessagesNotify = value ? {...rest, [this.getPeerKey(peerId, threadId)]: value} : rest;
+    return this.appStateManager.pushToState('botMessagesNotify', this.botMessagesNotify);
   }
 
   public getContactSignUpNotification(): Promise<boolean> {

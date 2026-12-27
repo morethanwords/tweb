@@ -43,6 +43,7 @@ import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId'
 import getDialogsPaginationOffsets from '@appManagers/utils/dialogs/getDialogsPaginationOffsets';
 import getReadMaxIdIfUnread from '@appManagers/utils/messages/getReadMaxIdIfUnread';
 import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
+import isMessageFromBot from '@appManagers/utils/messages/isMessageFromBot';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
@@ -802,6 +803,8 @@ export class AppMessagesManager extends AppManager {
     fwdCount: number,
     fromId: PeerId,
     topMessage?: MyMessage,
+    // * the last one that notifies even in a muted chat (`getBotMessagesNotify`)
+    unmutedMessage?: MyMessage,
     isInitialSync?: boolean
   }} = {};
 
@@ -10829,6 +10832,39 @@ export class AppMessagesManager extends AppManager {
     return threadId || getMessageThreadId(message as Message.message, {isForum, isBotforum});
   }
 
+  private queueNotification(message: MyMessage, notifyPeer: string | PeerId, threadId?: number) {
+    const {fromId} = message;
+    const botNotify = isMessageFromBot(message, (peerId) => this.appPeersManager.isBot(peerId)) ?
+      this.appNotificationsManager.getBotMessagesNotify({peerId: message.peerId!, threadId}) :
+      undefined;
+    // * not left to `handleNotifications`, which has only the last message: a bot's one would take the place of a person's
+    if(botNotify === 'off' && !message.pFlags.mentioned) {
+      return;
+    }
+
+    const notifyPeerToHandle = this.notificationsToHandle[notifyPeer] ??= {
+      fwdCount: 0,
+      fromId: NULL_PEER_ID,
+      isInitialSync: this.apiUpdatesManager.isInitialSync()
+    };
+
+    if(fromId !== undefined && notifyPeerToHandle.fromId !== fromId) {
+      notifyPeerToHandle.fromId = fromId;
+      notifyPeerToHandle.fwdCount = 0;
+    }
+
+    if((message as Message.message).fwd_from) {
+      ++notifyPeerToHandle.fwdCount;
+    }
+
+    notifyPeerToHandle.topMessage = message;
+    if(botNotify === 'on') {
+      notifyPeerToHandle.unmutedMessage = message;
+    }
+
+    this.notificationsHandlePromise ??= ctx.setTimeout(this.handleNotifications, 0);
+  }
+
   private handleNotifications = () => {
     ctx.clearTimeout(this.notificationsHandlePromise);
     this.notificationsHandlePromise = undefined;
@@ -10855,17 +10891,17 @@ export class AppMessagesManager extends AppManager {
       }
       this.getNotifyPeerSettings(notifyPeerId, threadId ? +threadId : undefined, !!topMessage.pFlags.mentioned)
       .then((notifySettings) => {
-        if((notifySettings.muted && !topMessage.pFlags.mentioned) || !topMessage.pFlags.unread) {
+        const isMuted = notifySettings.muted && !topMessage.pFlags.mentioned;
+        const message = isMuted ? notifyPeerToHandle.unmutedMessage : topMessage;
+        if(!message?.pFlags.unread) {
           return;
         }
 
-        if(topMessage.pFlags.unread) {
-          this.notifyAboutMessage(topMessage, {
-            fwdCount: notifyPeerToHandle.fwdCount,
-            notifySettings,
-            isInitialSync: notifyPeerToHandle.isInitialSync
-          });
-        }
+        this.notifyAboutMessage(message, {
+          fwdCount: message === topMessage ? notifyPeerToHandle.fwdCount : +!!(message as Message.message).fwd_from,
+          notifySettings,
+          isInitialSync: notifyPeerToHandle.isInitialSync
+        });
       }, noop);
     }
   };
@@ -11415,25 +11451,7 @@ export class AppMessagesManager extends AppManager {
     }
 
     if(((!isLocalThreadUpdate && !isForum) || isTopic) && inboxUnread) {
-      const notifyPeer = threadKey || peerId;
-      const notifyPeerToHandle = this.notificationsToHandle[notifyPeer] ??= {
-        fwdCount: 0,
-        fromId: NULL_PEER_ID,
-        isInitialSync: this.apiUpdatesManager.isInitialSync()
-      };
-
-      if(fromId !== undefined && notifyPeerToHandle.fromId !== fromId) {
-        notifyPeerToHandle.fromId = fromId;
-        notifyPeerToHandle.fwdCount = 0;
-      }
-
-      if((message as Message.message).fwd_from) {
-        ++notifyPeerToHandle.fwdCount;
-      }
-
-      notifyPeerToHandle.topMessage = message;
-
-      this.notificationsHandlePromise ??= ctx.setTimeout(this.handleNotifications, 0);
+      this.queueNotification(message, threadKey || peerId, threadId);
     }
 
     const isMonoforumMessage = message.peerId !== this.rootScope.myId && message.saved_peer_id;

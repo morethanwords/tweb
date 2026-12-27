@@ -919,7 +919,8 @@ export default class ChatSelection extends AppSelection {
   }
 
   protected getElementsBetween(first: HTMLElement, last: HTMLElement) {
-    const elements = super.getElementsBetween(first, last);
+    // what the sender filter hides is not picked with its neighbours: it would be deleted or forwarded unseen
+    const elements = super.getElementsBetween(first, last).filter((element) => !this.bubbles.isFilteredOut(element));
     if(first === last) {
       // * there is no range yet — expanding the endpoints here would pull in the whole album
       return elements;

@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
+import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, makeSenderFilterOff, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
 import '@helpers/peerIdPolyfill';
 import pause from '@helpers/schedulers/pause';
 import SuperIntersectionObserver from '@helpers/dom/superIntersectionObserver';
@@ -391,6 +391,7 @@ describe('bubble groups order', () => {
       type,
       peerId: PEER_ID,
       isOutMessage: (message: Message.message) => !!message.pFlags?.out,
+      senderFilter: makeSenderFilterOff(),
       bubbles: {
         getMiddleware: () => middlewareHelper.get(),
         getDateForDateContainer: (timestamp: number) => ({dateTimestamp: Math.floor(timestamp / DAY) * DAY * 1000}),
@@ -1278,7 +1279,7 @@ describe('bubble updates', () => {
     function makeHarness(scrolledDown: boolean, own: object = {setTopPadding: () => ({})}) {
       const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
         scrollable: {loadedAll: {bottom: true, top: true}},
-        chat: {type: 'chat', cancelPreservePaddingScroll: vi.fn()},
+        chat: {type: 'chat', senderFilter: makeSenderFilterOff(), cancelPreservePaddingScroll: vi.fn()},
         scrolledDown,
         getBubble: (): undefined => undefined,
         renderGroupedItem: (): undefined => undefined,
