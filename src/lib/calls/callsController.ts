@@ -117,6 +117,7 @@ export class CallsController extends EventListenerBase<{
     }
 
     this.audioAsset = getCallAudioAsset();
+    this.audioAsset.load('incoming');
     this.tempId = 0;
     this.instances = new Map();
     this.sortedInstances = [];

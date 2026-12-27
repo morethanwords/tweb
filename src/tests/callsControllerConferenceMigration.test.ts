@@ -101,6 +101,7 @@ const mocks = vi.hoisted(() => {
   }
 
   const audioAsset = {
+    load: vi.fn(),
     play: vi.fn(),
     playIfDifferent: vi.fn(),
     stop: vi.fn()

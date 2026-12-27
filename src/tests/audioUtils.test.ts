@@ -72,6 +72,55 @@ describe('AudioAssetPlayer', () => {
 
     expect(play).toHaveBeenCalledTimes(2);
   });
+
+  describe('a sound loaded ahead', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    // * jsdom plays nothing: `paused` and `readyState` are what a browser would leave after play()
+    function playAhead({refused, hidden, readyState}: {refused?: boolean, hidden?: boolean, readyState: number}) {
+      let paused = true;
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(async() => {
+        if(refused) throw new DOMException('', 'NotAllowedError');
+        paused = false;
+      });
+      const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {
+        paused = true;
+      });
+      vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockImplementation(() => paused);
+      vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockReturnValue(readyState);
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(!!hidden);
+      const setSrc = vi.spyOn(HTMLMediaElement.prototype, 'src', 'set');
+
+      const player = new AudioAssetPlayer(ASSETS);
+      player.load('connect');
+      player.play({name: 'connect'});
+      return {player, pause, setSrc};
+    }
+
+    test('is not loaded again to be played, which a hidden tab would put off', () => {
+      const {player, setSrc} = playAhead({hidden: true, readyState: 4});
+      expect(player.dropUnheard()).toBe(false);
+      player.play({name: 'connect'});
+      expect(setSrc).toHaveBeenCalledTimes(1);
+      player.play({name: 'connecting'});
+      expect(setSrc).toHaveBeenCalledTimes(2);
+    });
+
+    test.each([
+      ['refused by the browser', {refused: true, readyState: 4}],
+      ['put off until the hidden tab is shown', {hidden: true, readyState: 0}]
+    ])('is dropped when it was %s', (_, state) => {
+      const {player, pause} = playAhead(state);
+      expect(player.dropUnheard()).toBe(true);
+      expect(pause).toHaveBeenCalled();
+    });
+
+    test('is left to load in a tab that is shown', () => {
+      expect(playAhead({readyState: 0}).player.dropUnheard()).toBe(false);
+    });
+  });
 });
 
 describe('audio document attributes and titles', () => {

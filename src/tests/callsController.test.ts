@@ -108,7 +108,7 @@ const mocks = vi.hoisted(() => {
     }
   }
 
-  const sharedAsset = {play: vi.fn(), playIfDifferent: vi.fn(), stop: vi.fn()};
+  const sharedAsset = {load: vi.fn(), play: vi.fn(), playIfDifferent: vi.fn(), stop: vi.fn()};
   const waitingPlayers: Array<{assets: unknown, play: ReturnType<typeof vi.fn>, stop: ReturnType<typeof vi.fn>}> = [];
   class FakeAudioAssetPlayer {
     public play = vi.fn();
@@ -193,6 +193,7 @@ beforeEach(() => {
   mocks.rootListeners.clear();
   mocks.createdInstances.length = 0;
   mocks.waitingPlayers.length = 0;
+  mocks.sharedAsset.load.mockClear();
   mocks.sharedAsset.play.mockClear();
   mocks.sharedAsset.playIfDifferent.mockClear();
   mocks.sharedAsset.stop.mockClear();
@@ -250,6 +251,12 @@ describe('CallsController call waiting and lifecycle tones', () => {
     mocks.sharedAsset.stop.mockClear();
     return connected;
   }
+
+  // Chromium loads no sound in a hidden tab that has played nothing yet: the first call there would not ring
+  it('loads the ringtone before any call', () => {
+    makeController();
+    expect(mocks.sharedAsset.load).toHaveBeenCalledWith('incoming');
+  });
 
   describe('call waiting', () => {
     it('rings a second incoming call quietly through its own player and stops when it closes', () => {

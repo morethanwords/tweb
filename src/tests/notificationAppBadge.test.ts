@@ -71,8 +71,8 @@ function buildStory(manager: UiNotificationsManager, storyId: number, hideSender
   return manager.buildNotificationQueue({story: {peerId: 5 as PeerId, storyId, hideSender}, accountNumber: 1});
 }
 
-test('a browser story notification with the sender hidden keeps the app icon', async() => {
-  const shown: {title: string, options: NotificationOptions}[] = [];
+function stubNotification() {
+  const shown: {title: string, options: NotificationOptions & {renotify?: boolean}}[] = [];
   vi.stubGlobal('Notification', class {
     static permission = 'granted';
     constructor(title: string, options: NotificationOptions) {
@@ -80,10 +80,43 @@ test('a browser story notification with the sender hidden keeps the app icon', a
     }
     close() {}
   });
+  return shown;
+}
+
+test('a browser story notification with the sender hidden keeps the app icon', async() => {
+  const shown = stubNotification();
   const {manager} = await start();
   await buildStory(manager, 1, true);
   expect(shown).toEqual([{title: 'Story', options: expect.objectContaining({body: 'Story.Notification.Hidden', icon: NOTIFICATION_ICON_PATH})}]);
   expect(createNotificationImage).not.toHaveBeenCalled();
+});
+
+test('a notification sounds by itself only when its own sound is due and cannot be heard', async() => {
+  const shown = stubNotification();
+  const {manager} = await start();
+  const notifications = {desktop: true, sound: true, volume: .5};
+  (manager as any).appSettings = {notifications};
+  const player = (manager as any).audioAssetPlayer;
+  const played = vi.spyOn(player, 'playWithThrottle').mockReturnValue(true);
+  const dropped = vi.spyOn(player, 'dropUnheard').mockReturnValue(true);
+  const notify = async(options = {}) => {
+    await manager.notify({title: 'Alice', silent: true, ...options}, {accountNumber: 1} as any);
+    return shown.pop()!.options;
+  };
+
+  // * renotify without a tag is refused by the browser
+  expect(await notify(), 'refused or put off').toMatchObject({silent: false, renotify: false});
+  expect(await notify({tag: 'chat'}), 'in place of another one').toMatchObject({silent: false, renotify: true});
+  dropped.mockReturnValue(false);
+  expect(await notify(), 'heard').toMatchObject({silent: true, renotify: false});
+  dropped.mockReturnValue(true);
+  played.mockReturnValue(false);
+  expect(await notify(), 'a second at once').toMatchObject({silent: true, renotify: false});
+  played.mockReturnValue(true);
+  expect(await notify({noSound: true}), 'a chat without sound').toMatchObject({silent: true, renotify: false});
+  expect(await notify({noIncrement: true}), 'a reaction').toMatchObject({silent: true, renotify: false});
+  notifications.sound = false;
+  expect(await notify(), 'sounds off').toMatchObject({silent: true, renotify: false});
 });
 
 test('a notification replaced or gone by itself is not kept, and clearing an account tells the service worker which', async() => {

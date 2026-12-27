@@ -255,6 +255,7 @@ export class UiNotificationsManager {
     this.audioAssetPlayer = new AudioAssetPlayer({
       notification: 'notification.mp3'
     });
+    this.audioAssetPlayer.load('notification');
 
     this.appSettings = useAppSettings()[0];
 
@@ -443,7 +444,7 @@ export class UiNotificationsManager {
       notification.noIncrement = true;
     }
 
-    notification.noSound = noSound;
+    notification.noSound = noSound || !!message.pFlags.silent;
 
     const peerTitleOptions = {
       plainText: true as const,
@@ -893,8 +894,9 @@ export class UiNotificationsManager {
     this.toggleToggler();
 
     const now = tsNow();
+    let needsSystemSound = false;
     if(this.settings.volume > 0 && this.settings.sound && !data.noIncrement && !data.noSound) {
-      this.testSound(this.settings.volume);
+      needsSystemSound = this.testSound(this.settings.volume) && this.audioAssetPlayer.dropUnheard();
       if(data.tag) {
         this.soundsPlayed[data.tag] = now;
       }
@@ -923,12 +925,13 @@ export class UiNotificationsManager {
     let notification: MyNotification | undefined;
     const title = data.title || '';
 
-    const notificationOptions: NotificationOptions = {
+    const notificationOptions: NotificationOptions & {renotify: boolean} = {
       badge: NOTIFICATION_BADGE_PATH,
       icon: data.image || '',
       body: data.message || '',
       tag,
-      silent: data.silent || false,
+      silent: !needsSystemSound && data.silent || false,
+      renotify: needsSystemSound && !!tag, // one that takes the place of another of its tag makes no sound otherwise
       data: pushData
     };
 
@@ -1028,7 +1031,7 @@ export class UiNotificationsManager {
   }
 
   public testSound(volume: number) {
-    this.audioAssetPlayer.playWithThrottle({name: 'notification', volume}, 1000);
+    return this.audioAssetPlayer.playWithThrottle({name: 'notification', volume}, 1000);
   }
 
   public async cancel(key: NotificationKey) {

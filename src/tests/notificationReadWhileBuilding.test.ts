@@ -69,8 +69,8 @@ describe('a notification being built', () => {
     return {manager, notify};
   }
 
-  const build = (manager: any) => manager.buildNotification({
-    message,
+  const build = (manager: any, silent?: boolean) => manager.buildNotification({
+    message: {...message, pFlags: {...message.pFlags, silent}},
     accountNumber: 1,
     peerTypeNotifySettings: {show_previews: false},
     isOtherTabActive: false
@@ -88,14 +88,15 @@ describe('a notification being built', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
-  test('is shown when nothing cancels it', async() => {
+  test.each([undefined, true])('is shown when nothing cancels it, with no sound for a message sent silently (%s)', async(silent) => {
     const {manager, notify} = setup();
-    const built = build(manager);
+    const built = build(manager, silent);
     await vi.waitFor(() => expect(mocks.imageAsked).toBe(true));
 
     mocks.imageDeferred!.resolve('image');
     await built;
 
     expect(notify).toHaveBeenCalledTimes(1);
+    expect(!!(notify.mock.calls[0][0] as any).noSound).toBe(!!silent);
   });
 });
