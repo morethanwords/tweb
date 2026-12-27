@@ -267,6 +267,15 @@ $switcher-width: 7rem;
       display: none !important;
     }
 
+    // Under a video as wide as the window: its controls and the clicks on it are its own there, all but the arrow itself
+    .media-viewer-whole.has-video & {
+      z-index: auto;
+
+      .media-viewer-sibling-button {
+        pointer-events: auto;
+      }
+    }
+
     &-next {
       inset-inline: auto 0;
     }
@@ -288,7 +297,9 @@ $switcher-width: 7rem;
 
     @include respond-to(not-handhelds) {
       font-size: 3rem;
-      inset-inline-start: 2rem;
+      inset-inline-start: 0;
+      // no taller: over a low wide video it would reach the progress line
+      padding: 1rem 2rem;
     }
   }
 
@@ -297,7 +308,7 @@ $switcher-width: 7rem;
     transform: translateY(-50%);
 
     @include respond-to(not-handhelds) {
-      inset-inline: auto 2rem;
+      inset-inline: auto 0;
     }
   }
 
@@ -318,6 +329,7 @@ $switcher-width: 7rem;
     backface-visibility: hidden;
     border-radius: 0;
     container: media-viewer-mover / inline-size;
+    pointer-events: auto;
 
     // эти значения должны быть такими же, как при установке maxWidth и maxHeight в openMedia!
     .ckin__player {
@@ -336,7 +348,7 @@ $switcher-width: 7rem;
           }
 
           .default__controls {
-            // No wider than the room between the switchers, which lie over them
+            // No wider than the room between the switchers
             --controls-width: min(30rem, 100vw - #{$switcher-width * 2});
             inset-inline: calc((100% - var(--controls-width)) / 2);
             padding-top: .5rem;
@@ -666,6 +678,8 @@ $switcher-width: 7rem;
   &-mover-wrapper {
     position: absolute;
     inset: 0;
+    // as large as the window, it lies over the switchers of a video
+    pointer-events: none;
     // spelled out for a browser without `@property`: there it snaps from one end to the other instead of leaving calc() with no value
     --media-flight-progress: 0;
 
