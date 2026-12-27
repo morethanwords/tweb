@@ -871,6 +871,11 @@ export default class DialogsStorage extends AppManager {
     // membership is being in the list, not an entry having an index: a dialog saved anew has the new one's fields copied over the kept object, which wipes its indexes, and one that fits the folder no more has to leave it
     const wasInFolder = wasIndex !== -1;
     if(wasDialogIndex === newDialogIndex && wasInFolder === !!newDialogIndex) {
+      // * a pinned chat's index has no date in it: another object of the chat comes with the same one, and the one left in the list would never be updated again
+      if(wasInFolder) {
+        dialogs[wasIndex] = dialog;
+      }
+
       return false;
     }
 

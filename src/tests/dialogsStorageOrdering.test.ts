@@ -313,4 +313,15 @@ describe('a chat saved anew', () => {
     expect(unread(FOLDER_ID_ALL)).toEqual([100]);
     expect(storage.getFolderDialogs(FOLDER_ID_ALL, false)[1], 'the folder holds the chat the storage has').toBe(storage.getDialogOnly(100 as PeerId));
   });
+
+  // the first page loaded again schedules the pinned chats it had (handleDialogsPinned) and saves new ones before those are handled
+  test('pinned, is the one its folder holds when the object it had before is put back', () => {
+    const {storage, save} = setup();
+    const was = save(100, {pFlags: {pinned: true}});
+    save(100, {pFlags: {pinned: true}});
+
+    storage.pushDialog({dialog: was as any});
+
+    expect(storage.getDialog(100 as PeerId, FOLDER_ID_ALL)[0]).toBe(storage.getDialogOnly(100 as PeerId));
+  });
 });
