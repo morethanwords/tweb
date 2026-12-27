@@ -2,6 +2,7 @@ import {Component, createSignal, onMount, Show} from 'solid-js';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpTag from '@helpers/dom/findUpTag';
 import replaceContent from '@helpers/dom/replaceContent';
+import deepEqual from '@helpers/object/deepEqual';
 import ScrollableLoader from '@helpers/scrollableLoader';
 import {ChannelParticipant, Chat, ChatBannedRights, ChatFull, ChatParticipant} from '@layer';
 import {DialogDom, DIALOG_LIST_ELEMENT_TAG} from '@components/dialogElement';
@@ -77,10 +78,15 @@ const GroupPermissions: Component = () => {
       }
     }, tab.managers);
 
-    solidState.setInitial({rights: chatPermissions.takeOut()});
+    let savedRights = chatPermissions.takeOut();
+    solidState.setInitial({rights: savedRights});
 
-    saveCallbacks.push(() => {
-      return tab.managers.appChatsManager.editChatDefaultBannedRights(chatId, chatPermissions.takeOut());
+    saveCallbacks.push(async() => {
+      const rights = chatPermissions.takeOut();
+      if(deepEqual(rights, savedRights)) return;
+      await tab.managers.appChatsManager.editChatDefaultBannedRights(chatId, rights);
+      savedRights = rights;
+      solidState.setSaved({rights});
     });
 
     if(isChannel) {

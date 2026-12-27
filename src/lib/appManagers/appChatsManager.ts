@@ -1151,6 +1151,11 @@ export class AppChatsManager extends AppManager {
     const promise = this.apiManager.invokeApi('channels.updateUsername', {
       channel: this.getChannelInput(id),
       username
+    }).catch((err: ApiError) => {
+      // * already so, as tdesktop takes it: a save tried again after its next step failed, or a channel public by a
+      // * collectible username only, which has nothing of its own to drop
+      if(err.type !== 'USERNAME_NOT_MODIFIED') throw err;
+      return true;
     });
 
     return this.refreshChatAfterRequest(id, promise, doNotRefresh);

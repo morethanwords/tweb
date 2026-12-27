@@ -143,12 +143,26 @@ const ChatType: Component = () => {
 
     const placeholder = 't.me/';
 
+    // * asked anew each time: a collectible username is shown or hidden at once, while the screen is open
+    const isPublicNow = () => !!(getPeerEditableUsername(chat as Chat.channel) || getPeerActiveUsernames(chat as Chat.channel).length);
+    const hasOtherActiveUsername = () => {
+      const ownUsername = getPeerEditableUsername(chat as Chat.channel);
+      return !!ownUsername && getPeerActiveUsernames(chat as Chat.channel).some((username) => username !== ownUsername);
+    };
+
+    // * the chat's own link can be dropped when a collectible one keeps the chat public, as in tdesktop
+    const canSaveLink = () => linkInputField.isValidToChange() && (
+      linkInputField.input.classList.contains('valid') ||
+      (linkInputField.value === placeholder && hasOtherActiveUsername())
+    );
+
     let changedPrivacy: boolean, changedJoinToSend: boolean, changedJoinRequest: boolean;
     onChange = () => {
-      changedPrivacy = (privacySignal[0]() === 'private' && (originalValue !== placeholder)) ||
-        (linkInputField.isValidToChange() && linkInputField.input.classList.contains('valid'));
+      changedPrivacy = privacySignal[0]() === 'private' ? isPublicNow() : canSaveLink();
       changedJoinToSend = !isBroadcast && joinToSendSignal[0]() !== originalJoinToSend;
-      changedJoinRequest = joinRequestSignal[0]() !== originalJoinRequest;
+      // * a private group hides the switch: what it has there is neither changed nor lost by saving
+      changedJoinRequest = joinRequestSignal[0]() !== originalJoinRequest &&
+        (isBroadcast || !!linkedChatId || privacySignal[0]() === 'public');
       applyBtn.classList.toggle('is-visible', changedPrivacy || changedJoinToSend || changedJoinRequest);
 
       const {error} = linkInputField;
@@ -172,7 +186,7 @@ const ChatType: Component = () => {
     const {setUsername, element: p} = purchaseUsernameCaption();
 
     const originalValue = placeholder + (getPeerEditableUsername(chat as Chat.channel) || '');
-    const originalPrivacy = originalValue !== placeholder || getPeerActiveUsernames(chat as Chat.channel).length ? 'public' : 'private';
+    const originalPrivacy = isPublicNow() ? 'public' : 'private';
     privacySignal[1](originalPrivacy);
 
     inputWrapper.append(linkInputField.container);
@@ -204,12 +218,13 @@ const ChatType: Component = () => {
     const applyBtn = ButtonCorner({icon: 'check', className: 'is-visible', ariaLabel: 'Save'});
     tab.content.append(applyBtn);
 
-    const getUsername = () => privacySignal[0]() === 'public' ? linkInputField.getValue() : '';
+    // * none for a private chat; an empty one drops the chat's own link only, the collectible ones stay
+    const getUsername = () => privacySignal[0]() === 'public' ? linkInputField.getValue() : undefined;
 
     const changePrivacy = async() => {
       const username = getUsername();
       const channelId = await tab.managers.appChatsManager.migrateChat(chatId);
-      if(!username) {
+      if(username === undefined) {
         return tab.managers.appChatsManager.makeChannelPrivate(channelId);
       } else {
         return tab.managers.appChatsManager.updateUsername(channelId, username);
@@ -218,9 +233,9 @@ const ChatType: Component = () => {
 
     const confirmChangingPrivacy = async() => {
       const username = getUsername();
-      if(!username) {
+      if(username === undefined) {
         const chat = apiManagerProxy.getChat(chatId);
-        const wasUsername = getPeerEditableUsername(chat as Chat.channel);
+        const wasUsername = getPeerEditableUsername(chat as Chat.channel) || getPeerActiveUsernames(chat as Chat.channel)[0];
         if(wasUsername) {
           await confirmationPopup({
             descriptionLangKey: isBroadcast ? 'ChannelVisibility.Confirm.MakePrivate.Channel' : 'ChannelVisibility.Confirm.MakePrivate.Group',
@@ -265,14 +280,16 @@ const ChatType: Component = () => {
 
         tab.close();
       } catch(err) {
-        console.error('changePrivacy error', err);
         unsetLoader();
+        // * nothing is thrown when the "too many channels" popup is closed
+        if(err) toastError(err as ApiError, 'changePrivacy error', tab.managers);
       }
     }, {listenerSetter: tab.listenerSetter});
 
     tab.scrollable.append(section, privateSection, publicContainer);
 
-    let originalJoinToSend: boolean, originalJoinRequest: boolean;
+    // * as the switches start, so that the first fill counts them untouched
+    let originalJoinToSend = false, originalJoinRequest = false;
     {
       const canToggleJoinRequest = () => {
         if(isBroadcast) return true;
@@ -280,16 +297,19 @@ const ChatType: Component = () => {
       };
 
       const toggleJoinRequestVisibility = () => {
-        if(!canToggleJoinRequest() && joinRequestSignal[0]()) {
+        if(linkedChatId && !canToggleJoinRequest() && joinRequestSignal[0]()) {
           joinRequestSignal[1](false);
         }
       };
 
       const onChatUpdate = () => {
+        const isJoinToSendTouched = joinToSendSignal[0]() !== originalJoinToSend;
+        const isJoinRequestTouched = joinRequestSignal[0]() !== originalJoinRequest;
         originalJoinToSend = !!(chat as Chat.channel).pFlags.join_to_send;
         originalJoinRequest = !!(chat as Chat.channel).pFlags.join_request;
-        joinToSendSignal[1](originalJoinToSend);
-        joinRequestSignal[1](originalJoinRequest);
+        // * an unsaved choice stays: saving a new username brings this update before the switches are sent
+        if(!isJoinToSendTouched) joinToSendSignal[1](originalJoinToSend);
+        if(!isJoinRequestTouched) joinRequestSignal[1](originalJoinRequest);
         toggleJoinRequestVisibility();
         onChange();
       };
@@ -384,7 +404,10 @@ const ChatType: Component = () => {
                 disabled={noForwardsBusySignal[0]()}
                 onChange={(checked) => {
                   noForwardsBusySignal[1](true);
-                  tab.managers.appProfileManager.toggleNoForwards(chatId.toPeerId(true), checked).finally(() => {
+                  tab.managers.appProfileManager.toggleNoForwards(chatId.toPeerId(true), checked).catch((err: ApiError) => {
+                    onChatUpdate();
+                    toastError(err, 'toggle no forwards error', tab.managers);
+                  }).finally(() => {
                     noForwardsBusySignal[1](false);
                   });
                 }}

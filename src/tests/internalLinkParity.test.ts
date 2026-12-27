@@ -41,6 +41,9 @@ const mocks = vi.hoisted(() => ({
   getPaymentForm: vi.fn(),
   createPaymentPopup: vi.fn(),
   showInviteToBotPopup: vi.fn(),
+  setDraft: vi.fn(),
+  sendConfirmPhoneCode: vi.fn(),
+  showConfirmPhonePopup: vi.fn(),
   anchorListeners: [] as Array<{name: string, protocol?: string}>
 }));
 
@@ -99,6 +102,7 @@ vi.mock('@components/sidebarRight', () => ({default: {}}));
 vi.mock('@components/browser', () => ({openInstantViewInAppBrowser: vi.fn()}));
 vi.mock('@components/sidebarLeft', () => ({default: {}}));
 vi.mock('@components/solidJsTabs/tabs', () => ({AppContactsTab: {}, AppNewChannelTab: {}, AppMyStoriesTab: {}}));
+vi.mock('@components/popups/confirmPhone', () => ({default: mocks.showConfirmPhonePopup}));
 vi.mock('@components/popups/createContact', () => ({default: vi.fn()}));
 vi.mock('@components/sidebarLeft/tabs/createNewGroupTab', () => ({default: vi.fn()}));
 vi.mock('@components/solidJsTabs', () => ({AppEditProfileTab: {}, AppSettingsTab: {}, getEditProfileInitArgs: vi.fn()}));
@@ -123,6 +127,7 @@ beforeAll(async() => {
   processor = new module.InternalLinkProcessor();
   const before = new Set(Object.keys(window));
   processor.construct({
+    appAccountManager: {sendConfirmPhoneCode: mocks.sendConfirmPhoneCode},
     appBusinessManager: {resolveBusinessChatLink: mocks.resolveBusinessChatLink},
     appUsersManager: {
       importContactToken: mocks.importContactToken,
@@ -136,6 +141,7 @@ beforeAll(async() => {
     apiManager: {getDeepLinkInfo: mocks.getDeepLinkInfo},
     appAttachMenuBotsManager: {getBotApp: mocks.getBotApp},
     appGamesManager: {shareGame: mocks.shareGame},
+    appDraftsManager: {setDraft: mocks.setDraft},
     appStoriesManager: {getStoryById: mocks.getStoryById},
     appPaymentsManager: {getInputInvoiceBySlug: mocks.getInputInvoiceBySlug, getPaymentForm: mocks.getPaymentForm}
   } as any);
@@ -289,6 +295,52 @@ describe('proxy links', () => {
   ])('leave %s, which names no proxy, to the username', async(href) => {
     const {default: wrapUrl} = await import('@lib/richTextProcessor/wrapUrl');
     expect(wrapUrl(href).onclick).toBe('im');
+  });
+});
+
+describe('links that cancel the deletion of the account', () => {
+  const PARAMS = 'phone=12025550123&hash=AbCd';
+
+  test.each([
+    ['https://t.me/confirmphone?' + PARAMS, 'confirmphone'],
+    ['tg://confirmphone?' + PARAMS, 'tg_confirmphone']
+  ])('%s sends the code and asks for it', async(href, handler) => {
+    const {default: wrapUrl} = await import('@lib/richTextProcessor/wrapUrl');
+    expect(wrapUrl(href).onclick).toBe(handler);
+    mocks.sendConfirmPhoneCode.mockResolvedValue({_: 'auth.sentCode', phone_code_hash: 'h'});
+
+    await click(handler, href);
+
+    expect(mocks.sendConfirmPhoneCode).toHaveBeenCalledWith('AbCd');
+    expect(mocks.showConfirmPhonePopup).toHaveBeenCalledWith(expect.objectContaining({phone: '12025550123', phoneCodeHash: 'h'}));
+    expect(mocks.openUsername).not.toHaveBeenCalled();
+  });
+
+  test('a link that no longer works says so', async() => {
+    await expectRefusalSaid(
+      mocks.sendConfirmPhoneCode,
+      apiError('HASH_INVALID'),
+      () => click('confirmphone', 'https://t.me/confirmphone?' + PARAMS),
+      'ConfirmPhone.LinkInvalid'
+    );
+    expect(mocks.showConfirmPhonePopup).not.toHaveBeenCalled();
+  });
+
+  test('a second click while the code is on its way asks for no other', async() => {
+    let answer!: (code: object) => void;
+    mocks.sendConfirmPhoneCode.mockReturnValue(new Promise((resolve) => answer = resolve));
+    const first = click('confirmphone', 'https://t.me/confirmphone?' + PARAMS);
+    await click('confirmphone', 'https://t.me/confirmphone?' + PARAMS);
+    answer({_: 'auth.sentCode', phone_code_hash: 'h'});
+    await first;
+
+    expect(mocks.sendConfirmPhoneCode).toHaveBeenCalledTimes(1);
+    expect(mocks.showConfirmPhonePopup).toHaveBeenCalledTimes(1);
+  });
+
+  test('leave the username @confirmphone alone', async() => {
+    const {default: wrapUrl} = await import('@lib/richTextProcessor/wrapUrl');
+    expect(wrapUrl('https://t.me/confirmphone').onclick).toBe('im');
   });
 });
 
@@ -460,6 +512,15 @@ describe('business chat links', () => {
     expect(mocks.setInnerPeer).not.toHaveBeenCalled();
     expect(mocks.toastNew).not.toHaveBeenCalled();
   });
+});
+
+test('a share link that names a bot first writes a text to the chat picked, not a request to that bot', async() => {
+  const {default: rootScope} = await import('@lib/rootScope');
+  rootScope.managers = (processor as any).managers;
+  mocks.showSharingPicker2Popup.mockResolvedValue({peerId: PEER_ID});
+  await processor.processShareLink({_: INTERNAL_LINK_TYPE.SHARE, url: '@somebot x'});
+
+  expect(mocks.setDraft).toHaveBeenCalledWith(PEER_ID, undefined, ' @somebot x');
 });
 
 describe('mini app links', () => {

@@ -131,6 +131,14 @@ defineStories('Confirmations', [
     }
   },
   {
+    id: 'confirmPhone/code',
+    title: 'Cancel account reset — code',
+    open: async() => {
+      const {default: showConfirmPhonePopup} = await import('@components/popups/confirmPhone');
+      showConfirmPhonePopup({managers: bindManagersToSession(rootScope.managers), phone: '12025550123', phoneCodeHash: 'sandbox'});
+    }
+  },
+  {
     id: 'unpinMessage/one',
     title: 'Unpin message',
     managers: {

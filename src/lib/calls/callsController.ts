@@ -465,6 +465,16 @@ export class CallsController extends EventListenerBase<{
       ...rest
     });
 
+    let isMicrophoneUnavailable = false;
+    call.addEventListener('startMediaError', (streamType) => {
+      isMicrophoneUnavailable ||= streamType === 'audio';
+      toastNew({
+        langPackKey: streamType === 'audio' ?
+          'CallSettings.MicrophoneUnavailable' :
+          isMicrophoneUnavailable ? 'NoCameraMicrophoneAccess' : 'CallSettings.CameraUnavailable'
+      });
+    });
+
     call.addEventListener('state', (state) => {
       const currentCall = this.currentCall;
       if(state === CALL_STATE.CLOSED) {

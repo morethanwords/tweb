@@ -4,11 +4,11 @@ import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import deepEqual from '@helpers/object/deepEqual';
-import setBooleanFlag from '@helpers/object/setBooleanFlag';
 import {HeightTransition} from '@helpers/solid/heightTransition';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import useIsConfirmationNeededOnClose from '@hooks/useIsConfirmationNeededOnClose';
+import {GlobalPrivacySettings} from '@layer';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {createComputed, createMemo, createResource, Show} from 'solid-js';
 import {createStore} from 'solid-js/store';
@@ -62,17 +62,19 @@ export default function ArchiveSettingsTab() {
   const saveGlobalSettings = wrapAsyncClickHandler(async() => {
     if(!isReady()) return;
 
-    const current = globalPrivacy();
-    if(!current) return;
+    // * only what was switched here: the rest may have changed on another device since the settings were read
+    const pFlags: GlobalPrivacySettings['pFlags'] = {};
+    const setChanged = (flag: keyof typeof pFlags, was: boolean, value: boolean) => {
+      if(was !== value) pFlags[flag] = value || undefined;
+    };
 
-    const settings = structuredClone(current);
+    setChanged('keep_archived_unmuted', initialValues.keepArchivedUnmutedChats, store.keepArchivedUnmutedChats);
+    setChanged('keep_archived_folders', initialValues.keepArchiveFromFolders, store.keepArchivedUnmutedChats || store.keepArchiveFromFolders);
+    // * the first one switches the other on, which another device may have switched off since
+    if(pFlags.keep_archived_unmuted) pFlags.keep_archived_folders = true;
+    setChanged('archive_and_mute_new_noncontact_peers', initialValues.archiveNonContactChats, store.archiveNonContactChats);
 
-    settings.pFlags ??= {};
-    setBooleanFlag(settings.pFlags, 'keep_archived_unmuted', store.keepArchivedUnmutedChats);
-    setBooleanFlag(settings.pFlags, 'keep_archived_folders', store.keepArchivedUnmutedChats ? true : store.keepArchiveFromFolders);
-    setBooleanFlag(settings.pFlags, 'archive_and_mute_new_noncontact_peers', store.archiveNonContactChats);
-
-    await rootScope.managers.appPrivacyManager.setGlobalPrivacySettings(settings);
+    await rootScope.managers.appPrivacyManager.editGlobalPrivacySettings({pFlags});
 
     tab.close();
   });

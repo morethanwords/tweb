@@ -549,6 +549,15 @@ export default class AppSelectPeers {
       onChatParticipant(update.new_participant, update.user_id.toPeerId(false));
     });
 
+    // * the member's rights are edited from what is kept here, and saved with their tag
+    if(this.channelParticipantsUpdateFilter) this.listenerSetter.add(rootScope)('chat_participant_rank', ({chatId, userId, rank}) => {
+      const peerId = userId.toPeerId(false);
+      const participant = this.participants.get(peerId);
+      if(participant && chatId.toPeerId(true) === (this.channelParticipantsUpdatePeerId ?? this.peerId)) {
+        this.participants.set(peerId, {...participant, rank: rank || undefined} as typeof participant);
+      }
+    });
+
     if(
       this.channelParticipantsUpdateFilter &&
       apiManagerProxy.getPeer(this.peerId)?._ === 'chat'

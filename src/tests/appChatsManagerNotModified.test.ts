@@ -37,6 +37,33 @@ describe('AppChatsManager.editTitle', () => {
   });
 });
 
+describe('AppChatsManager.makeChannelPrivate', () => {
+  const make = (error: Partial<ApiError>) => {
+    const calls: string[] = [];
+    const {manager} = setup(vi.fn((method: string) => {
+      calls.push(method);
+      return method === 'channels.updateUsername' ? Promise.reject(error) : Promise.resolve(method === 'channels.getChannels' ? {chats: []} : true);
+    }), true);
+    Object.assign(manager, {saveApiChats: vi.fn()});
+    return {manager, calls};
+  };
+
+  it('of a channel public by a collectible username only succeeds, and the channel is asked for again', async() => {
+    const {manager, calls} = make({type: 'USERNAME_NOT_MODIFIED'});
+    await expect(manager.makeChannelPrivate(chatId)).resolves.toBe(true);
+    expect(calls).toEqual(['channels.updateUsername', 'channels.deactivateAllUsernames', 'channels.getChannels']);
+  });
+
+  it('a link the channel already has is taken as saved', async() => {
+    await expect(make({type: 'USERNAME_NOT_MODIFIED'}).manager.updateUsername(chatId, 'same')).resolves.toBe(true);
+  });
+
+  it('still passes other errors on', async() => {
+    const error = {type: 'CHAT_ADMIN_REQUIRED'} as const;
+    await expect(make(error).manager.makeChannelPrivate(chatId)).rejects.toBe(error);
+  });
+});
+
 describe('AppChatsManager.editAbout', () => {
   test.each(['CHAT_ABOUT_NOT_MODIFIED', 'CHAT_NOT_MODIFIED'])('treats %s as success and keeps the cached about in line', async(type) => {
     const t = setup(vi.fn().mockRejectedValue({type}), true);

@@ -220,7 +220,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
           currentDescription = groupCallDescription;
         } else if(newInstance instanceof CallInstance) {
           currentDescription = callDescription;
-          instanceListenerSetter.add(newInstance)('muted', onState);
+          instanceListenerSetter.add(newInstance)('mediaState', onState);
         } else if(newInstance instanceof RtmpCallInstance) {
           currentDescription = rtmpDescription;
         }
@@ -232,7 +232,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     const inst = instance();
     const muted = inst instanceof RtmpCallInstance ?
       undefined :
-      !inst || (inst as GroupCallInstance).isMuted;
+      !inst || (inst instanceof GroupCallInstance ? inst.isMicrophoneMuted : inst.isMuted);
 
     let state: GROUP_CALL_STATE;
     if(!inst) state = GROUP_CALL_STATE.CLOSED;
@@ -362,7 +362,10 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
   const throttledMuteClick = throttle(() => {
     const inst = instance();
     if(inst && !(inst instanceof RtmpCallInstance)) {
-      inst.toggleMuted();
+      inst.toggleMuted().catch((err) => {
+        console.error('topbar call microphone error', err);
+        if(instance() === inst) toastNew({langPackKey: 'ConferenceCall.Media.MicrophoneError'});
+      });
     }
   }, 600, true);
 

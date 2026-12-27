@@ -31,6 +31,7 @@ vi.mock('@components/topbarCall', async(importOriginal) => ({
 }));
 
 import {AppImManager} from '@lib/appImManager';
+import callsController from '@lib/calls/callsController';
 import groupCallsController from '@lib/calls/groupCallsController';
 import rtmpCallsController from '@lib/calls/rtmpCallsController';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
@@ -274,5 +275,19 @@ describe('a live stream a link points at', () => {
     expect(mocks.confirmGroupCallJoin).not.toHaveBeenCalled();
     expect(mocks.confirmationPopup).not.toHaveBeenCalled();
     expect(host.watchLiveStream).not.toHaveBeenCalled();
+  });
+});
+
+describe('calling a person', () => {
+  test('who is in a call with us already shows that call', async() => {
+    const {host} = makeHost(CALL);
+    const current = {isClosing: false};
+    vi.spyOn(callsController, 'getCallByUserId').mockReturnValue(current as any);
+    const startCall = vi.spyOn(callsController, 'startCallInternal').mockResolvedValue(undefined);
+
+    await AppImManager.prototype.callUser.call(host as any, 5 as UserId, 'voice');
+
+    expect(mocks.showOngoingCall).toHaveBeenCalledWith(current);
+    expect(startCall).not.toHaveBeenCalled();
   });
 });

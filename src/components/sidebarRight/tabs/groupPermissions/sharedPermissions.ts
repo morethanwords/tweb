@@ -454,6 +454,11 @@ export const createSolidTabState = <StateStore extends object>({tab, save, alway
       set(state as any);
     },
 
+    /** What the server has taken: the store is left alone, it may have been changed since */
+    setSaved: (state: Partial<StateStore>) => {
+      Object.assign(initialState, state);
+    },
+
     store,
     set,
     saveIcon,

@@ -12,6 +12,8 @@ type InternalWebAppStorageKey = 'locationPermission' | 'deviceStorageUsed' | 'ca
 
 // a mini app's camera and microphone access, decided per bot like its location: absent until asked
 export type BotMediaAccess = {camera?: boolean, microphone?: boolean};
+// * what the user decided a bot may have in the frame of its mini apps
+export type BotFrameAccess = BotMediaAccess & {geolocation?: boolean};
 
 // a Mini App's DeviceStorage holds up to 5 MB, in any number of keys (tdesktop's inline_bot_storage, Android's
 // BotStorage): the 10 keys are SecureStorage's
@@ -189,24 +191,27 @@ export default class AppBotsManager extends AppManager {
     return this.writeBotStorage(botId, 'internal', key, value, userId);
   }
 
-  public async getBotMediaAccess(botId: BotId): Promise<BotMediaAccess> {
-    const [camera, microphone] = await Promise.all([
+  public async getBotFrameAccess(botId: BotId): Promise<BotFrameAccess> {
+    const [camera, microphone, geolocation] = await Promise.all([
       this.readBotInternalStorage(botId, 'cameraPermission'),
-      this.readBotInternalStorage(botId, 'microphonePermission')
+      this.readBotInternalStorage(botId, 'microphonePermission'),
+      this.readBotInternalStorage(botId, 'locationPermission')
     ]);
     return {
       camera: camera == null ? undefined : camera === 'true',
-      microphone: microphone == null ? undefined : microphone === 'true'
+      microphone: microphone == null ? undefined : microphone === 'true',
+      geolocation: geolocation == null ? undefined : geolocation === 'true'
     };
   }
 
   // an open mini app of the bot follows the change (the profile's switches, another tab's answer)
-  public async setBotMediaAccess(botId: BotId, access: BotMediaAccess) {
+  public async setBotFrameAccess(botId: BotId, access: BotFrameAccess) {
     await Promise.all([
       access.camera !== undefined && this.writeBotInternalStorage(botId, 'cameraPermission', String(access.camera)),
-      access.microphone !== undefined && this.writeBotInternalStorage(botId, 'microphonePermission', String(access.microphone))
+      access.microphone !== undefined && this.writeBotInternalStorage(botId, 'microphonePermission', String(access.microphone)),
+      access.geolocation !== undefined && this.writeBotInternalStorage(botId, 'locationPermission', String(access.geolocation))
     ]);
-    this.rootScope.dispatchEvent('bot_media_access', {botId, access: await this.getBotMediaAccess(botId)});
+    this.rootScope.dispatchEvent('bot_frame_access', {botId, access: await this.getBotFrameAccess(botId)});
   }
 
   // a change is of the store of the user the managers act for as it is asked, all through: one signed in to the slot

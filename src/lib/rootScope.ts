@@ -34,7 +34,7 @@ import {NULL_PEER_ID, UserAuth} from '@appManagers/constants';
 import EventListenerBase, {EventListenerListeners} from '@helpers/eventListenerBase';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
-import type {BotMediaAccess} from '@appManagers/appBotsManager';
+import type {BotFrameAccess} from '@appManagers/appBotsManager';
 
 export type FulfilledReservedStars = {[reservationId: string]: number};
 
@@ -69,7 +69,7 @@ export type BroadcastEvents = {
   'peer_settings': {peerId: PeerId, settings: PeerSettings},
   'chat_automation_update': ConnectedBot.connectedBot | undefined,
   'bot_connection_reviews_update': BotConnectionReview[],
-  'bot_media_access': {botId: BotId, access: BotMediaAccess},
+  'bot_frame_access': {botId: BotId, access: BotFrameAccess},
   'peer_stories': {peerId: PeerId, available: boolean},
   'peer_stories_hidden': {peerId: PeerId, hidden: boolean},
 

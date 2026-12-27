@@ -3,17 +3,14 @@ import {createSignal, JSX, onCleanup, onMount} from 'solid-js';
 import Button from '@components/buttonTsx';
 import PasswordInputField from '@components/passwordInputField';
 import PasswordMonkey from '@components/monkeys/password';
-import simpleConfirmation from '@components/popups/simpleConfirmation';
 import MediaHeader from '@components/mediaHeader';
 import {toastNew} from '@components/toast';
-import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import focusWhenSettled from '@helpers/dom/focusWhenSettled';
 import htmlToSpan from '@helpers/dom/htmlToSpan';
 import replaceContent from '@helpers/dom/replaceContent';
 import {setDirection} from '@helpers/dom/setInnerHTML';
-import formatDuration from '@helpers/formatDuration';
 import mediaSizes from '@helpers/mediaSizes';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import makeError from '@helpers/makeError';
@@ -27,6 +24,7 @@ import AuthCard from '@/pages/AuthCard';
 import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
+import resetForgottenAccount from '@/pages/resetForgottenAccount';
 import tooManyAttempts from '@/pages/tooManyAttempts';
 import whenDetached from '@helpers/dom/whenDetached';
 
@@ -79,46 +77,7 @@ export default function PasswordCard(_props: {spec: Spec}) {
         }
 
         if(err.type === 'PASSWORD_RECOVERY_NA') {
-          await simpleConfirmation({
-            titleLangKey: 'Login.ResetPassword.Title',
-            descriptionLangKey: 'Login.ResetPassword.NoEmailText',
-            button: {
-              langKey: 'Login.ResetPassword.ResetAccount',
-              isDanger: true
-            }
-          });
-
-          await simpleConfirmation({
-            titleLangKey: 'Login.ResetAccount.Title',
-            descriptionLangKey: 'Login.ResetAccount.Text',
-            button: {
-              langKey: 'Login.ResetPassword.ResetAccount',
-              isDanger: true
-            }
-          });
-
-          await managers.appAccountManager.deleteAccount('Forgot password').then(() => {
-            navigate({name: 'signIn'});
-          }).catch((err: ApiError) => {
-            if(err.type === '2FA_RECENT_CONFIRM') {
-              simpleConfirmation({
-                titleLangKey: 'Login.ResetAccountFail.Title',
-                descriptionLangKey: 'Login.ResetAccountFail.TextCancelled',
-                button: {langKey: 'OK'}
-              });
-            } else if(err.type.startsWith('2FA_CONFIRM_WAIT_')) {
-              const waitTime = +err.type.replace('2FA_CONFIRM_WAIT_', '');
-              simpleConfirmation({
-                titleLangKey: 'Login.ResetAccountFail.Title',
-                descriptionLangKey: 'Login.ResetAccountFail.TextWait',
-                descriptionArgs: [wrapFormattedDuration(formatDuration(waitTime))],
-                button: {langKey: 'OK'}
-              });
-            } else {
-              console.error(err);
-              toastNew({langPackKey: 'Error.AnError'});
-            }
-          });
+          await resetForgottenAccount('Login.ResetPassword.NoEmailText', {managers, navigate});
           return;
         }
 

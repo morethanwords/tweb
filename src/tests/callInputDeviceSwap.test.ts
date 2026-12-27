@@ -166,9 +166,11 @@ function createVideoHarness() {
   };
   const replaceTrack = vi.fn().mockResolvedValue(undefined);
   const instance = new TestCallInstance(manager, replaceTrack);
-  mocks.getStream.mockResolvedValue(makeStream(newTrack));
+  const newStream = makeStream(newTrack);
+  mocks.getStream.mockResolvedValue(newStream);
+  const saveStream = vi.spyOn(instance, 'saveInputVideoStream').mockImplementation(() => {});
 
-  return {getCurrentTrack: () => currentTrack, instance, manager, newTrack, oldTrack, replaceTrack};
+  return {getCurrentTrack: () => currentTrack, instance, manager, newStream, newTrack, oldTrack, replaceTrack, saveStream};
 }
 
 beforeEach(() => {
@@ -521,6 +523,16 @@ describe('speaker device swap', () => {
 });
 
 describe('mid-call camera device swap', () => {
+  it('keeps our own picture for a call window opened later: the old track takes its element away as it ends', async() => {
+    const {instance, newStream, oldTrack, saveStream} = createVideoHarness();
+
+    await expect(instance.setInputVideoDeviceId('camera-b')).resolves.toBe(true);
+
+    expect(saveStream).toHaveBeenCalledExactlyOnceWith(newStream, 'main');
+    expect(oldTrack.stop.mock.invocationCallOrder[0]).toBeLessThan(saveStream.mock.invocationCallOrder[0]);
+    instance.cleanup();
+  });
+
   it('drops an older camera acquisition that resolves after the latest selection', async() => {
     const {getCurrentTrack, instance, manager, oldTrack, replaceTrack} = createVideoHarness();
     const trackA = makeTrack('video');
@@ -605,6 +617,42 @@ describe('P2P camera swap', () => {
     expect(sender.track).toBe(picked);
     expect(picked.stop).not.toHaveBeenCalled();
   });
+
+  it.each(['the camera is turned off', 'the screen is shared instead'] as const)(
+    'leaves a picked camera off when %s while it opens',
+    async(action) => {
+      const {instance, newTrack, sender, state} = makeP2pCameraInstance();
+      const screenFallback = makeTrack('video');
+      screenFallback.enabled = false;
+      const screenSender = makeSender(screenFallback);
+      Object.assign(state, {blackPresentation: makeStream(screenFallback)});
+      Object.assign(state.streams, {ownPresentation: makeStream(screenFallback)});
+      Object.assign(state.senders, {presentation: screenSender});
+      Object.assign(state.transceivers, {
+        presentation: {currentDirection: 'inactive', direction: 'inactive', mid: '2', sender: screenSender}
+      });
+      (instance as any).sendOffer = vi.fn(async() => {});
+      const opening = deferred<MediaStream>();
+      mocks.getStream.mockReturnValue(opening.promise);
+
+      const picking = instance.setInputVideoDeviceId('camera-b');
+      await vi.waitFor(() => expect(mocks.getStream).toHaveBeenCalledTimes(1));
+      const isScreen = action === 'the screen is shared instead';
+      if(isScreen) {
+        mocks.getUserStream.mockResolvedValue(makeStream(makeTrack('video')));
+        await instance.toggleScreenSharing();
+      } else {
+        await instance.toggleVideoSharing();
+      }
+
+      opening.resolve(makeStream(newTrack));
+      await picking;
+      expect(instance.isSharingVideo).toBe(false);
+      expect(instance.isSharingScreen).toBe(isScreen);
+      expect(sender.track).toBe(state.blackVideo.getVideoTracks()[0]);
+      expect(newTrack.stop).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it('turns a camera switched to (front / back) off when it is unplugged', async() => {
     const {instance, sender, newTrack} = makeP2pCameraInstance();
@@ -1303,6 +1351,7 @@ describe('P2P exclusive video transactions', () => {
     };
     const instance = Object.assign(Object.create(CallInstance.prototype), {
       log: Object.assign(vi.fn(), {warn: vi.fn()}),
+      mediaDeviceChangeGenerations: {audio: 0, output: 0, video: 0},
       p2p: state,
       p2pConnectionState: 'connected',
       sendLocalMediaState: vi.fn(),

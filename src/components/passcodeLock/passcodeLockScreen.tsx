@@ -163,10 +163,14 @@ const PasscodeLockScreen: Component<{
     isSubmiting = true;
 
     try {
-      if(!(await canAttempt())) {
+      const isAllowed = await canAttempt();
+      // * the field stays editable while the passcode is checked: a key made of anything but the checked one opens
+      // * the storage as an empty one
+      const {passcode} = store;
+      if(!isAllowed) {
         store.tooManyAttempts = true;
-      } else if(canSubmit() && await isMyPasscode(store.passcode)) {
-        await unlockWithPasscode(store.passcode);
+      } else if(canSubmit() && await isMyPasscode(passcode)) {
+        await unlockWithPasscode(passcode);
         props.onUnlock();
       } else {
         attempts ++;

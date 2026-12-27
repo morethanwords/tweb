@@ -453,6 +453,101 @@ describe('mini app phone and data requests', () => {
   });
 });
 
+describe('a question of a mini app', () => {
+  const SAID_NO = {
+    web_app_request_phone: {type: 'phone_requested', data: {status: 'cancelled'}},
+    web_app_request_write_access: {type: 'write_access_requested', data: {status: 'cancelled'}},
+    web_app_open_popup: {type: 'popup_closed', data: {}},
+    web_app_request_emoji_status_access: {type: 'emoji_status_access_requested', data: {status: 'cancelled'}},
+    web_app_request_chat: {type: 'requested_chat_failed', data: {req_id: 'r1'}},
+    web_app_open_invoice: {type: 'invoice_closed', data: {slug: 's1', status: 'cancelled'}},
+    web_app_request_location: {type: 'location_requested', data: {available: false}},
+    web_app_request_file_download: {type: 'file_download_requested', data: {status: 'cancelled'}},
+    web_app_read_text_from_clipboard: {type: 'clipboard_text_received', data: {req_id: 'r1'}}
+  };
+  const managers = {
+    appProfileManager: {isUserBlocked: async() => false, getCachedFullUser: async(): Promise<undefined> => undefined},
+    appBotsManager: {
+      canSendMessage: async() => false,
+      readBotInternalStorage: async(): Promise<undefined> => undefined,
+      checkDownloadFileParams: async() => true
+    },
+    appMessagesManager: {sendContact: async() => {}},
+    appAttachMenuBotsManager: {getRequestedWebViewButton: vi.fn(async(): Promise<undefined> => undefined)}
+  };
+
+  // * a site the user already let read the clipboard
+  beforeEach(() => {
+    Object.defineProperty(navigator, 'permissions', {configurable: true, value: {query: async() => ({state: 'granted'})}});
+    Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {readText: async() => 'a password'}});
+  });
+
+  afterEach(() => {
+    delete (navigator as any).permissions;
+    delete (navigator as any).clipboard;
+  });
+
+  test.each(Object.entries(SAID_NO))('out of sight, %s is refused without asking', async(event, answer) => {
+    const webApp = constructWebApp(WebApp, {botId: BOT_ID}, managers);
+    Object.assign(webApp, {isInForeground: () => false, attachMenuBot: {pFlags: {}}});
+    await webAppBridge.listeners[event]({
+      req_id: 'r1',
+      slug: 's1',
+      message: 'Hi',
+      buttons: [{type: 'ok', id: 'ok', text: ''}],
+      file_name: 'a.pdf',
+      url: 'https://bot.example/a.pdf'
+    });
+
+    expect(webAppBridge.dispatched).toEqual([answer]);
+    expect(mocks.confirmationPopup).not.toHaveBeenCalled();
+    expect(mocks.showWebAppAlert).not.toHaveBeenCalled();
+    expect(mocks.emojiStatusPopup).not.toHaveBeenCalled();
+    expect(managers.appAttachMenuBotsManager.getRequestedWebViewButton).not.toHaveBeenCalled();
+    expect(mocks.peerPopup).not.toHaveBeenCalled();
+  });
+
+  test.each(['web_app_request_phone', 'web_app_request_write_access', 'web_app_request_chat'] as const)('put away while %s waits for the server, it is refused too', async(event) => {
+    const webApp = constructWebApp(WebApp, {botId: BOT_ID}, managers);
+    let isInForeground = true;
+    Object.assign(webApp, {isInForeground: () => isInForeground});
+    managers.appAttachMenuBotsManager.getRequestedWebViewButton.mockResolvedValueOnce({type: {_: 'buttonTypeRequestPeer', button_id: 1, peer_type: {_: 'requestPeerTypeUser'}}} as any);
+    const asked = webAppBridge.listeners[event]({req_id: 'r1'});
+    isInForeground = false;
+    await asked;
+
+    expect(webAppBridge.dispatched).toEqual([SAID_NO[event]]);
+    expect(mocks.confirmationPopup).not.toHaveBeenCalled();
+  });
+
+  test.each([[false, 1], [true, 0]])('a location found after the app restarted without the access to it is not given: %s', async(restarted, answers) => {
+    let found!: PositionCallback;
+    Object.defineProperty(navigator, 'geolocation', {configurable: true, value: {getCurrentPosition: (callback: PositionCallback) => found = callback}});
+    const webApp = constructWebApp(WebApp, {botId: BOT_ID}, {...managers, appBotsManager: {...managers.appBotsManager, readBotInternalStorage: async() => 'true'}});
+    await webAppBridge.listeners['web_app_request_location'](undefined);
+    if(restarted) webApp.telegramWebView = {...webApp.telegramWebView};
+    found({coords: {latitude: 1, longitude: 2}} as GeolocationPosition);
+    delete (navigator as any).geolocation;
+
+    expect(webAppBridge.dispatched).toHaveLength(answers);
+  });
+
+  test.each(['web_app_request_phone', 'web_app_request_write_access'])('%s takes no key pressed for the app itself', async(event) => {
+    mocks.confirmationPopup.mockRejectedValue(undefined);
+    openWebApp(WebApp, BOT_ID, managers);
+    await webAppBridge.listeners[event](undefined);
+
+    expect(mocks.confirmationPopup).toHaveBeenCalledWith(expect.objectContaining({holdPresses: true}));
+  });
+
+  test('neither does the one about a file to download', async() => {
+    const webApp = constructWebApp(WebApp, {botId: BOT_ID}, managers);
+    await webApp.handleFileDownload({file_name: 'a.pdf', url: 'https://bot.example/a.pdf'});
+
+    expect(mocks.peerPopup).toHaveBeenCalledWith('popup-confirmation', expect.objectContaining({holdPresses: true}));
+  });
+});
+
 describe('mini app switch inline query', () => {
   const CHAT_A = (100 as ChatId).toPeerId(true);
   const CHAT_B = (200 as ChatId).toPeerId(true);

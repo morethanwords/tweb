@@ -227,7 +227,35 @@ describe('the expiry, by the server\'s clock', () => {
     await mount({invite: {_: 'chatInviteExported', pFlags: {}, link: 'https://t.me/+x', date: SERVER_NOW - HOUR, expire_date: SERVER_NOW + HOUR / 2}});
     simulateClickEvent(confirmButton());
     await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
-    expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBe(SERVER_NOW + HOUR / 2);
+    // * left out, it stays as the server has it
+    expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBeUndefined();
+  });
+
+  test('an expired link is shown so, and stays expired as its name is edited', async() => {
+    await mount({invite: {_: 'chatInviteExported', pFlags: {}, link: 'https://t.me/+x', date: SERVER_NOW - 2 * HOUR, expire_date: SERVER_NOW - HOUR}});
+    expect(expiryTitle()).toBe('' + (SERVER_NOW - HOUR));
+    expect(expiry().getAttribute('aria-valuetext')).toBe('ExportedInvitation.Status.Expired');
+    simulateClickEvent(confirmButton());
+    await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
+    expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBeUndefined();
+  });
+
+  test('an expired link opens again for good once "Never" is chosen', async() => {
+    await mount({invite: {_: 'chatInviteExported', pFlags: {}, link: 'https://t.me/+x', date: SERVER_NOW - 2 * HOUR, expire_date: SERVER_NOW - HOUR}});
+    expiry().value = expiry().max;
+    expiry().dispatchEvent(new Event('input'));
+    simulateClickEvent(confirmButton());
+    await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
+    expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBe(0);
+  });
+
+  test('an expired link opens again for the period chosen', async() => {
+    await mount({invite: {_: 'chatInviteExported', pFlags: {}, link: 'https://t.me/+x', date: SERVER_NOW - 2 * HOUR, expire_date: SERVER_NOW - HOUR}});
+    expiry().value = '1';
+    expiry().dispatchEvent(new Event('input'));
+    simulateClickEvent(confirmButton());
+    await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
+    expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBe(SERVER_NOW + 24 * HOUR);
   });
 
   const chooseAnHour = () => {

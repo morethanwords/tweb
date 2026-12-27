@@ -253,7 +253,7 @@ export default class WebApp {
       this.listenerSetter.add(rootScope)('join_chat_webview_decision', this.onJoinChatWebViewDecision);
     }
 
-    this.listenerSetter.add(rootScope)('bot_media_access', ({botId, access}) => {
+    this.listenerSetter.add(rootScope)('bot_frame_access', ({botId, access}) => {
       if(botId === this.webViewOptions.botId) {
         this.mediaAccess.onAccessChanged(access);
       }
@@ -276,7 +276,7 @@ export default class WebApp {
 
   private getAllowAttribute() {
     return [
-      'geolocation; accelerometer; gyroscope; magnetometer; device-orientation; clipboard-write;',
+      'accelerometer; gyroscope; magnetometer; device-orientation; clipboard-write;',
       ...this.mediaAccess.getAllowFeatures()
     ].join(' ');
   }
@@ -794,11 +794,21 @@ export default class WebApp {
   protected debouncePopupMethod<T extends AnyFunction, K extends keyof TelegramWebViewSendEventMap>(
     callback: T,
     resultType: K,
-    debouncedResult: TelegramWebViewSendEventMap[K]
+    refusal: TelegramWebViewSendEventMap[K] | ((...args: Parameters<T>) => TelegramWebViewSendEventMap[K])
   ) {
     let isOpen = false, debouncing = false;
-    return (async(...args: any[]) => {
+    return (async(...args: Parameters<T>) => {
       if(isOpen) {
+        return;
+      }
+
+      const refuse = () => {
+        this.telegramWebView.dispatchWebViewEvent(resultType, typeof refusal === 'function' ? refusal(...args) : refusal);
+      };
+
+      // * a question of an app out of sight would come up over what the user is doing instead (Telegram Web A)
+      if(!this.isOnScreen()) {
+        refuse();
         return;
       }
 
@@ -814,7 +824,7 @@ export default class WebApp {
       }
 
       if(debouncing) {
-        this.telegramWebView.dispatchWebViewEvent(resultType, debouncedResult);
+        refuse();
         return;
       }
 
@@ -832,7 +842,7 @@ export default class WebApp {
       req_id
     };
 
-    if(this.attachMenuBot && !this.attachMenuBot.pFlags.inactive) try {
+    if(this.isOnScreen() && this.attachMenuBot && !this.attachMenuBot.pFlags.inactive) try {
       const permission = await navigator.permissions.query({
         // @ts-ignore
         name: 'clipboard-read'
@@ -981,8 +991,11 @@ export default class WebApp {
     const botPermission = await this.managers.appBotsManager.readBotInternalStorage(this.webViewOptions.botId, 'locationPermission');
 
     const sendLocation = () => {
+      const {telegramWebView} = this;
       navigator.geolocation.getCurrentPosition((pos) => {
-        this.telegramWebView.dispatchWebViewEvent('location_requested', {
+        // * the access was taken back meanwhile, and the app restarted without it
+        if(telegramWebView !== this.telegramWebView) return;
+        telegramWebView.dispatchWebViewEvent('location_requested', {
           available: true,
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
@@ -996,19 +1009,24 @@ export default class WebApp {
         });
       }, (err) => {
         console.error(err);
-        this.telegramWebView.dispatchWebViewEvent('location_requested', {available: false});
+        telegramWebView.dispatchWebViewEvent('location_requested', {available: false});
       });
     }
 
     if(!botPermission) {
       if(this._requestLocationPopup) return;
+      if(!this.isOnScreen()) {
+        this.telegramWebView.dispatchWebViewEvent('location_requested', {available: false});
+        return;
+      }
+
       this._requestLocationPopup = true;
       showWebAppAccessPopup({
         botId: this.webViewOptions.botId.toPeerId(),
         onFinish: async(result) => {
           this._requestLocationPopup = false;
           try {
-            await this.managers.appBotsManager.writeBotInternalStorage(this.webViewOptions.botId, 'locationPermission', String(result));
+            await this.managers.appBotsManager.setBotFrameAccess(this.webViewOptions.botId, {geolocation: result});
           } catch(err) {
             if((err as ApiError)?.type === 'MIDDLEWARE') return;
           }
@@ -1144,7 +1162,7 @@ export default class WebApp {
         event.url
       );
 
-      if(!allow) {
+      if(!allow || !this.isOnScreen()) {
         cancel();
         return;
       }
@@ -1154,6 +1172,7 @@ export default class WebApp {
     }
 
     showPeerPopup('popup-confirmation', {
+      holdPresses: true,
       titleLangKey: 'BotDownloadPromptTitle',
       descriptionLangKey: 'BotDownloadPromptText',
       descriptionLangArgs: [
@@ -1299,6 +1318,11 @@ export default class WebApp {
         hotReloadGuard.appImManager.openUrl(getWebViewTgLink(path_full));
       },
       web_app_open_invoice: ({slug}) => {
+        if(!this.isOnScreen()) {
+          telegramWebView.dispatchWebViewEvent('invoice_closed', {slug, status: 'cancelled'});
+          return;
+        }
+
         const link: InternalLink.InternalLinkInvoice = {
           _: INTERNAL_LINK_TYPE.INVOICE,
           slug
@@ -1342,7 +1366,9 @@ export default class WebApp {
         try {
           const canSendMessage = await managers.appBotsManager.canSendMessage(botId);
           if(!canSendMessage) {
+            if(!this.isOnScreen()) throw new Error('OUT_OF_SIGHT');
             await confirmationPopup({
+              holdPresses: true,
               titleLangKey: 'WebApp.WriteAccess.Title',
               descriptionLangKey: 'WebApp.WriteAccess.Description',
               descriptionLangArgs: [await wrapPeerTitle({peerId: botId.toPeerId(false)})],
@@ -1366,7 +1392,9 @@ export default class WebApp {
           await requestPhone({
             managers: this.managers,
             peerId: this.webViewOptions.botId.toPeerId(false),
-            unblockBot: true
+            unblockBot: true,
+            holdPresses: true,
+            isGone: () => !this.isOnScreen()
           });
         } catch(err) {
           status.status = 'cancelled';
@@ -1384,6 +1412,7 @@ export default class WebApp {
           if(buttonType?._ !== 'buttonTypeRequestPeer' || buttonType.peer_type._ === 'requestPeerTypeCreateBot') {
             throw new Error('REQUEST_CHAT_UNSUPPORTED');
           }
+          if(!this.isOnScreen()) throw new Error('OUT_OF_SIGHT');
 
           const requestingPeerId = botId.toPeerId(false);
           const requestedPeerIds = await selectRequestPeers({button: buttonType, requestingPeerId});
@@ -1398,7 +1427,7 @@ export default class WebApp {
         } catch{}
 
         telegramWebView.dispatchWebViewEvent(sent ? 'requested_chat_sent' : 'requested_chat_failed', {req_id});
-      }, 'requested_chat_failed', {req_id: ''}),
+      }, 'requested_chat_failed', ({req_id}) => ({req_id})),
       web_app_invoke_custom_method: ({req_id, method, params}) => {
         const invoke = async() => {
           let result: DataJSON.dataJSON | undefined, error: ApiError | undefined;
@@ -1542,6 +1571,11 @@ export default class WebApp {
           message = await this.managers.appBotsManager.getPreparedMessage(this.webViewOptions.botId, id);
         } catch(err) {
           this.telegramWebView.dispatchWebViewEvent('prepared_message_failed', {error: (err as any).code});
+          return;
+        }
+
+        if(!this.isOnScreen()) {
+          this.telegramWebView.dispatchWebViewEvent('prepared_message_failed', {error: 'USER_DECLINED'});
           return;
         }
 

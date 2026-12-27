@@ -69,6 +69,8 @@ export default function wrapUrl(url: string, safe?: boolean) {
       parsedUrl.search.length > 1
     ) {
       onclick = path[0].toLowerCase() as typeof PROXY_LINK_TYPES[number];
+    } else if(path[0].toLowerCase() === 'confirmphone' && isOneSegment && parsedUrl.search.length > 1) {
+      onclick = 'confirmphone';
     } else if(path[0]) switch(path[0]) {
       case 'm':
       case 'addlist':

@@ -184,7 +184,16 @@ export class GroupCallsController extends EventListenerBase<{
     rootScope.addEventListener('group_call_update', (groupCall) => {
       const {currentGroupCall} = this;
       if(currentGroupCall && currentGroupCall.id === groupCall.id) {
+        const previous = currentGroupCall.groupCall;
         currentGroupCall.groupCall = groupCall;
+
+        if(previous?._ === 'groupCall' && groupCall._ === 'groupCall' && !previous.record_start_date !== !groupCall.record_start_date) {
+          toastNew({
+            langPackKey: groupCall.record_start_date ?
+              (groupCall.pFlags.record_video_active ? 'VoiceChat.Recording.StartedVideo' : 'VoiceChat.Recording.Started') :
+              'VoiceChat.Recording.Stopped'
+          });
+        }
 
         if(groupCall._ === 'groupCallDiscarded') {
           this.log.warn('the server ended the group call', groupCall.id);

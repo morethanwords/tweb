@@ -139,6 +139,30 @@ test.describe('group call and conference', () => {
     await expect(panel).toHaveCount(0);
   });
 
+  for(const dir of ['ltr', 'rtl'] as const) test(`a recorded video chat is marked so, and says it on a press (${dir})`, async({page}) => {
+    await preparePopupSandbox(page, false);
+    await page.evaluate((dir) => window.popupSandbox.setDirection(dir), dir);
+    expect(await openStory(page, 'call/groupCall')).toBeNull();
+    const mark = page.locator('.group-call > .group-call-header .group-call-recording');
+    await expect(mark).toBeHidden();
+
+    const record = (recorded: boolean) => page.evaluate((recorded) => {
+      const {groupCall} = window.groupCallController;
+      const update = {...groupCall.groupCall, record_start_date: recorded ? 1 : undefined};
+      groupCall.groupCall = update;
+      (window as any).rootScope.dispatchEvent('group_call_update', update);
+    }, recorded);
+
+    await record(true);
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveAttribute('aria-label', 'The audio stream is being recorded.');
+    await mark.click();
+    await expect(page.locator('.toast')).toHaveText('The audio stream is being recorded.');
+
+    await record(false);
+    await expect(mark).toBeHidden();
+  });
+
   test('a camera press under way when the conference starts reconnecting leaves the camera free', async({page}) => {
     await preparePopupSandbox(page, false);
     expect(await openStory(page, 'call/conference')).toBeNull();

@@ -119,6 +119,7 @@ import NBSP from '@helpers/string/nbsp';
 import {makeMediaSize, MediaSize} from '@helpers/mediaSize';
 import {MiddleEllipsisElement} from '@components/middleEllipsis';
 import parseUriParams from '@helpers/string/parseUriParams';
+import preventInlineBotQuery from '@lib/richTextProcessor/preventInlineBotQuery';
 import getChatRoutePeer from '@lib/getChatRoutePeer';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
@@ -861,7 +862,9 @@ export class AppImManager extends EventListenerBase<{
         instance.addEventListener('acceptCallOverride', (accept) => {
           return this.callTransitions.run(async() => {
             try {
-              await this.discardCurrentCall(instance.interlocutorUserId.toPeerId(), 'Call', undefined, instance);
+              const leaveCurrentCall = await this.confirmLeavingCurrentCall(instance.interlocutorUserId.toPeerId(), 'Call', undefined, instance);
+              if(instance.isClosing) return; // * the caller gave up while the question was open
+              await leaveCurrentCall?.();
             } catch(err) {
               if(err instanceof CallSwitchCancelledError) return;
               throw err;
@@ -874,8 +877,7 @@ export class AppImManager extends EventListenerBase<{
 
         showCallPopup(instance, {
           onClose: () => {
-            const currentCall = callsController.currentCall;
-            if(currentCall && currentCall !== instance && !instance.wasTryingToJoin) {
+            if(callsController.isOtherCallActive(instance) && !instance.wasTryingToJoin) {
               void instance.hangUp('phoneCallDiscardReasonBusy').catch((err) => {
                 this.log.error('busy discard after superseded P2P popup close failed', err);
               });
@@ -2371,6 +2373,7 @@ export class AppImManager extends EventListenerBase<{
     return this.callTransitions.run(async() => {
       const call = callsController.getCallByUserId(userId, account.accountNumber);
       if(call) {
+        showOngoingCall(call);
         return;
       }
 
@@ -2687,6 +2690,7 @@ export class AppImManager extends EventListenerBase<{
       currentCall.accountNumber === account.accountNumber &&
       canonicalInput._ === 'inputGroupCall' && currentCallInput &&
       sameInputGroupCall(canonicalInput, currentCallInput)) {
+      showOngoingCall(currentCall);
       return;
     }
 
@@ -3932,6 +3936,11 @@ export class AppImManager extends EventListenerBase<{
     const chat = this.chat;
     const chatIndex = this.chats.indexOf(chat);
     const isSamePeer = this.isSamePeer(chat, options as any);
+    if(options.text) {
+      const {text, entities} = preventInlineBotQuery({text: options.text, entities: options.entities});
+      Object.assign(options, {text, entities});
+    }
+
     // a link's message to write (`?text=`, a business chat link with its formatting) for the chat already open goes into
     // its draft, which the open input takes: that input is not built again (an opening chat's takes the text as it is
     // built, `updateMessageInput`), and the chat may not even be set again. The one place it is written for a chat that is

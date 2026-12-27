@@ -133,8 +133,12 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
   it('goes on without the camera of a video call', async() => {
     mocks.getStream.mockRejectedValue(new DOMException('Requested device not found', 'NotFoundError'));
     const {instance, hangUp} = makeIncomingCall();
+    const onStartMediaError = vi.fn();
+    instance.addEventListener('startMediaError', onStartMediaError);
 
     await expect((instance as any).joinPhoneCall([], true, true)).resolves.toBeUndefined();
+
+    expect(onStartMediaError.mock.calls).toEqual([['video']]);
 
     expect(mocks.getStream).toHaveBeenCalledTimes(1);
     expect(hangUp).not.toHaveBeenCalled();
@@ -146,12 +150,61 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
   it('goes on without the microphone it may not open', async() => {
     mocks.getCallStream.mockRejectedValue(new DOMException('Permission denied', 'NotAllowedError'));
     const {instance, hangUp} = makeIncomingCall();
+    const onStartMediaError = vi.fn();
+    instance.addEventListener('startMediaError', onStartMediaError);
 
     await expect((instance as any).joinPhoneCall([], false, true)).resolves.toBeUndefined();
 
+    expect(onStartMediaError.mock.calls).toEqual([['audio']]);
     expect(hangUp).not.toHaveBeenCalled();
     expect((instance as any).p2p.isStarting).toBe(false);
     expect(instance.isMuted).toBe(true);
+  });
+
+  it('starts with the microphone as its button was left while the call rang', async() => {
+    const {instance} = makeIncomingCall();
+    const onMuted = vi.fn();
+    instance.addEventListener('muted', onMuted);
+    expect(instance.isMuted).toBe(false);
+    await instance.toggleMuted();
+    expect(instance.isMuted).toBe(true);
+    expect(onMuted.mock.calls).toEqual([[true]]);
+
+    await (instance as any).joinPhoneCall([], false, true);
+    expect(mocks.getCallStream).not.toHaveBeenCalled();
+    expect(instance.isMuted).toBe(true);
+
+    await instance.toggleMuted();
+    expect(mocks.getCallStream).toHaveBeenCalledOnce();
+    expect(instance.isMuted).toBe(false);
+  });
+
+  it('is muted by a press made while its microphone is still opening', async() => {
+    let captured!: (stream: unknown) => void;
+    mocks.getCallStream.mockImplementationOnce(() => new Promise((resolve) => captured = resolve));
+    const {instance} = makeIncomingCall();
+    const joining = (instance as any).joinPhoneCall([], false, true);
+    await vi.waitFor(() => expect(captured).toBeDefined());
+    expect(instance.isMuted).toBe(false);
+    await instance.toggleMuted();
+    expect(instance.isMuted).toBe(true);
+
+    const microphone = fakeStream('audio', true);
+    captured(microphone);
+    await joining;
+    expect(mocks.getCallStream).toHaveBeenCalledOnce();
+    expect(microphone.getTracks()[0].enabled).toBe(false);
+    expect(instance.isMuted).toBe(true);
+  });
+
+  it('opens the microphone when it was muted and unmuted again while the call rang', async() => {
+    const {instance} = makeIncomingCall();
+    await instance.toggleMuted();
+    await instance.toggleMuted();
+    expect(instance.isMuted).toBe(false);
+    await (instance as any).joinPhoneCall([], false, true);
+    expect(mocks.getCallStream).toHaveBeenCalledOnce();
+    expect(instance.isMuted).toBe(false);
   });
 
   async function joinWithoutMicrophoneAndBindSharedAudio() {
@@ -233,6 +286,124 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
 
     expect(shared.sender.replaceTrack).toHaveBeenLastCalledWith(p2p.streams.ownAudio.getTracks()[0]);
     expect(instance.isMuted).toBe(false);
+  });
+
+  describe('a device button pressed while the call is still opening the device', () => {
+    beforeEach(() => {
+      vi.stubGlobal('MediaStream', class {});
+    });
+
+    function deferCaptures(kind: 'audio' | 'video') {
+      const captures: ReturnType<typeof deferred<unknown>>[] = [];
+      const getDeviceStream = kind === 'audio' ? mocks.getCallStream : mocks.getStream;
+      getDeviceStream.mockImplementation(() => {
+        const capture = deferred<unknown>();
+        captures.push(capture);
+        return capture.promise;
+      });
+      const openAll = () => captures.map((capture) => {
+        const track = fakeTrack(kind, true);
+        capture.resolve(makeStream(track));
+        return track;
+      });
+      return {captures, openAll};
+    }
+
+    const areStopped = (tracks: ReturnType<typeof fakeTrack>[]) => tracks.map((track) => track.stop.mock.calls.length > 0);
+
+    it('opens one microphone: a press while the call opens it mutes it before a sound leaves', async() => {
+      const {captures, openAll} = deferCaptures('audio');
+      const {instance} = makeIncomingCall();
+      const joining = (instance as any).joinPhoneCall([], false, true);
+      await vi.waitFor(() => expect(captures).toHaveLength(1));
+      expect(instance.isMuted).toBe(false);
+
+      const pressing = instance.toggleMuted();
+      expect(instance.isMuted).toBe(true);
+      const microphones = openAll();
+      await Promise.all([joining, pressing]);
+      expect(captures).toHaveLength(1);
+      expect(instance.isMuted).toBe(true);
+      expect(microphones.some((track) => track.enabled)).toBe(false);
+
+      await instance.hangUp('phoneCallDiscardReasonHangup');
+      expect(areStopped(microphones)).toEqual([true]);
+    });
+
+    it('opens one microphone for two presses in a call begun muted, stopped with the call', async() => {
+      const {captures, openAll} = deferCaptures('audio');
+      const {instance} = makeIncomingCall();
+      await instance.toggleMuted();
+      await (instance as any).joinPhoneCall([], false, true);
+      expect(captures).toHaveLength(0);
+      expect(instance.isMuted).toBe(true);
+
+      const pressing = [instance.toggleMuted(), instance.toggleMuted()];
+      expect(captures).toHaveLength(1);
+      const microphones = openAll();
+      await Promise.all(pressing);
+      expect(instance.isMuted).toBe(false);
+
+      await instance.hangUp('phoneCallDiscardReasonHangup');
+      expect(areStopped(microphones)).toEqual([true]);
+    });
+
+    it('opens one camera, sent once and stopped with the call', async() => {
+      const {captures, openAll} = deferCaptures('video');
+      const {instance} = makeIncomingCall();
+      const joining = (instance as any).joinPhoneCall([], true, true);
+      await vi.waitFor(() => expect(captures).toHaveLength(1));
+      const {connection} = (instance as any).p2p;
+
+      const pressing = instance.toggleVideoSharing();
+      const cameras = openAll();
+      await Promise.all([joining, pressing]);
+      expect(instance.isSharingVideo).toBe(true);
+      const sent = connection.addTransceiver.mock.calls.filter(([track]: [{kind: string}]) => track.kind === 'video');
+      expect(sent).toHaveLength(1);
+
+      await instance.hangUp('phoneCallDiscardReasonHangup');
+      expect(areStopped(cameras)).toEqual([true]);
+    });
+
+    it('says the microphone was refused, and asks for it again on the next press', async() => {
+      const {captures, openAll} = deferCaptures('audio');
+      const {instance, hangUp} = makeIncomingCall();
+      const joining = (instance as any).joinPhoneCall([], false, true);
+      await vi.waitFor(() => expect(captures).toHaveLength(1));
+
+      const refusal = new DOMException('Permission denied', 'NotAllowedError');
+      captures[0].reject(refusal);
+      await joining;
+      expect(hangUp).not.toHaveBeenCalled();
+      expect(instance.isMuted).toBe(true);
+
+      const pressing = instance.toggleMuted();
+      expect(captures).toHaveLength(2);
+      captures[1].reject(refusal);
+      await expect(pressing).rejects.toBe(refusal);
+
+      const retrying = instance.toggleMuted();
+      expect(captures).toHaveLength(3);
+      openAll();
+      await retrying;
+      expect(instance.isMuted).toBe(false);
+    });
+
+    it('stops a microphone that opens only after the call has ended', async() => {
+      const {captures, openAll} = deferCaptures('audio');
+      const {instance} = makeIncomingCall();
+      const joining = (instance as any).joinPhoneCall([], false, true);
+      await vi.waitFor(() => expect(captures).toHaveLength(1));
+
+      const pressing = instance.toggleMuted();
+      await instance.hangUp('phoneCallDiscardReasonHangup');
+      const microphones = openAll();
+      const results = await Promise.allSettled([joining, pressing]);
+
+      expect(results.map(({status}) => status)).toEqual(['rejected', 'fulfilled']);
+      expect(areStopped(microphones)).toEqual([true]);
+    });
   });
 });
 

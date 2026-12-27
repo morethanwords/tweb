@@ -22,7 +22,7 @@ import type {MyDocument} from '@appManagers/appDocsManager';
 import getDocumentInput from '@appManagers/utils/docs/getDocumentInput';
 import sliceMessageEntities from '@helpers/sliceMessageEntities';
 import type {MyDraftMessage} from '@appManagers/appDraftsManager';
-import type {AppMessagesManager, MessageSendingParams, MyMessage, SuggestedPostPayload} from '@appManagers/appMessagesManager';
+import type {AppMessagesManager, MessageForwardParams, MessageSendingParams, MyMessage, SuggestedPostPayload} from '@appManagers/appMessagesManager';
 import type Chat from '@components/chat/chat';
 import type {AppImManager} from '@lib/appImManager';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
@@ -122,6 +122,7 @@ import getEmojiEntityFromEmoji from '@lib/richTextProcessor/getEmojiEntityFromEm
 import mergeEntities from '@lib/richTextProcessor/mergeEntities';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
+import preventInlineBotQuery from '@lib/richTextProcessor/preventInlineBotQuery';
 import trimRichText from '@lib/richTextProcessor/trimRichText';
 import draftTextWithEntities from '@lib/richTextProcessor/draftTextWithEntities';
 import wrapMessageForReply from '@components/wrappers/messageForReply';
@@ -304,6 +305,8 @@ const OWN_DRAFT_CLEAR_TIMEOUT = 30e3;
 type ChatInputAttachMenuButton = ButtonMenuItemOptionsVerifiable & {
   richMessageAction?: RichMessageAttachMenuAction
 };
+
+export type ForwardDrops = Pick<MessageForwardParams, 'dropAuthor' | 'dropCaptions'>;
 
 export type ChatInputReplyTo = Pick<MessageSendingParams, 'replyToMsgId' | 'replyToQuote' | 'replyToPollOption' | 'replyToStoryId' | 'replyToPeerId' | 'replyToMonoforumPeerId'>;
 
@@ -579,6 +582,8 @@ export default class ChatInput {
    * have the ids of one that has them (its scheduled messages)
    */
   private fieldOwner?: TypedChatTarget;
+  /** The reply was set by a bot's force reply or a draft, not chosen by the person */
+  private replyIsAutomatic?: boolean;
   /**
    * The field as `clearInput` left it to take the chat's draft back, until that restore is through: while it is so, it
    * holds nothing of the draft yet, and saved then it would erase it. What is written in it meanwhile is saved as ever
@@ -2956,10 +2961,9 @@ export default class ChatInput {
   } {
     const {value, entities} = getRichValueWithCaret(this.messageInputField.input, true, false);
     const {legacyValue, richMessage} = deriveEditorDraftContent(this.messageInputEditor);
-    const trimmed = trimRichText(
-      legacyValue?.value ?? value,
-      legacyValue?.entities ?? entities
-    );
+    const written = legacyValue?.value ?? value;
+    let trimmed = trimRichText(written, legacyValue?.entities ?? entities);
+    if(/^\s/.test(written)) trimmed = preventInlineBotQuery(trimmed);
 
     let draft: DraftMessage.draftMessage | undefined;
     if((richMessage || value.length || ignoreEmptyValue) || this.replyToMsgId || this.willSendWebPage) {
@@ -3352,7 +3356,9 @@ export default class ChatInput {
     }
 
     this.noWebPage = draft.pFlags.no_webpage;
-    const replySet = draftReplyToMsgId && this.initMessageReply({
+    // * a chat opened to reply or to forward into it: the draft gives its text, not its reply
+    const hasChosenHelper = !fromUpdate && !!(this.forwarding || (this.replyToMsgId && !this.replyIsAutomatic));
+    const replySet = draftReplyToMsgId && !hasChosenHelper && this.initMessageReply({
       replyToMsgId: draftReplyToMsgId,
       replyToPeerId: replyTo.reply_to_peer_id && getPeerId(replyTo.reply_to_peer_id),
       replyToQuote: getReplyQuote(replyTo),
@@ -3385,6 +3391,15 @@ export default class ChatInput {
         this.saveDraft(true);
       });
       return inputSet;
+    }
+
+    // * the chosen reply is the field's own change to save, after the frame of `setInputValue` too
+    if(hasChosenHelper) {
+      const chosenGeneration = this.inputValueGeneration;
+      this.appliedInputDraft = {value: draft};
+      fastRaf(() => {
+        if(middleware() && chosenGeneration === this.inputValueGeneration) this.appliedInputDraft = {value: draft};
+      });
     }
 
     // its reply is set once its message is read, after the text: what counts as applied takes the reply in then,
@@ -3552,12 +3567,6 @@ export default class ChatInput {
 
       if(this.chat?.type === ChatType.Pinned) {
         chatInput.classList.toggle('can-pin', canPinMessage);
-      }
-
-      if(forwardElements) {
-        this.forwardWasDroppingAuthor = false;
-        forwardElements.showCaption.checkboxField!.setValueSilently(true);
-        forwardElements.showSender.checkboxField!.setValueSilently(true);
       }
 
       if(btnScheduled && ackedScheduledMids) {
@@ -4464,6 +4473,8 @@ export default class ChatInput {
         if(!sendingParams) return false;
 
         void this.managers.appPollsManager.sendPollMessage(sendingParams, payload);
+        const input = sending.getInput();
+        if(input?.helperType === 'reply') input.dropSentReply();
       }
     }, SolidJSHotReloadGuardProvider);
   }
@@ -5279,6 +5290,8 @@ export default class ChatInput {
     const forwarding = copy(this.forwarding);
     const videoTimestamp = this.forwardingVideoTimestamp;
     const withMyScore = this.forwardingWithMyScore;
+    // * hidden captions hide the names by themselves: "Show caption" in the next chat brings those back
+    const drops: ForwardDrops = {...this.getForwardDrops(), dropAuthor: !this.forwardingKeepsAuthor && this.forwardWasDroppingAuthor};
     const helperFunc = this.helperFunc;
     this.clearHelper();
     this.updateSendBtn();
@@ -5298,7 +5311,9 @@ export default class ChatInput {
       },
       undefined,
       videoTimestamp,
-      withMyScore
+      withMyScore,
+      undefined,
+      drops
     );
   }
 
@@ -6132,10 +6147,7 @@ export default class ChatInput {
       chatType: chat.type,
       forwarding,
       forwardParams: forwarding ? {
-        dropAuthor: !this.forwardingKeepsAuthor &&
-          this.forwardElements &&
-          this.forwardElements.hideSender.checkboxField!.checked,
-        dropCaptions: !this.forwardingKeepsAuthor && this.isDroppingCaptions(),
+        ...this.getForwardDrops(),
         videoTimestamp: this.forwardingVideoTimestamp,
         withMyScore: this.forwardingWithMyScore || undefined
       } : undefined,
@@ -6471,6 +6483,13 @@ export default class ChatInput {
     return !this.canToggleHideAuthor();
   }
 
+  private getForwardDrops(): ForwardDrops {
+    return {
+      dropAuthor: !this.forwardingKeepsAuthor && !!this.forwardElements?.hideSender.checkboxField!.checked,
+      dropCaptions: !this.forwardingKeepsAuthor && this.isDroppingCaptions()
+    };
+  }
+
   public initMessageEditing(mid: number) {
     const message = this.chat.getMessage(mid) as Message.message;
     if(!message) return;
@@ -6608,8 +6627,14 @@ export default class ChatInput {
     }
   }
 
-  public initMessagesForward(fromPeerIdsMids: {[fromPeerId: PeerId]: number[]}, videoTimestamp?: number, withMyScore?: boolean) {
+  public initMessagesForward(
+    fromPeerIdsMids: {[fromPeerId: PeerId]: number[]},
+    videoTimestamp?: number,
+    withMyScore?: boolean,
+    drops?: ForwardDrops
+  ) {
     this.chat.themeChooser?.close();
+    let areDropsSet = false;
     const f = async() => {
       const forwardingBefore = this.forwarding;
       const messages = await getMessagesByPeers(this.managers, fromPeerIdsMids);
@@ -6660,6 +6685,15 @@ export default class ChatInput {
       });
 
       const {forwardElements} = this;
+      // * here, not when the chat opens: a cached chat's opening ends after this and would show the hidden names again.
+      // * Once: this runs again as a link's preview goes, by when the options are the user's
+      if(!areDropsSet) {
+        areDropsSet = true;
+        this.forwardWasDroppingAuthor = !!drops?.dropAuthor;
+        (drops?.dropAuthor ? forwardElements.hideSender : forwardElements.showSender).checkboxField!.setValueSilently(true);
+        (drops?.dropCaptions ? forwardElements.hideCaption : forwardElements.showCaption).checkboxField!.setValueSilently(true);
+      }
+
       this.forwardingKeepsAuthor = keepsAuthor;
       const authorForm = findUpTag(forwardElements.showSender.checkboxField!.label, 'FORM');
       const captionForm = findUpTag(forwardElements.showCaption.checkboxField!.label, 'FORM');
@@ -6851,6 +6885,7 @@ export default class ChatInput {
         );
       }
       this.setReplyTo(replyTo);
+      this.replyIsAutomatic = automatic;
 
       this.replyElements.replyInAnother.element!.classList.toggle('hide', !this.chat.bubbles.canForward(message as Message.message));
       this.replyElements.doNotReply.element!.classList.toggle('hide', !!replyToQuote);
@@ -6939,6 +6974,19 @@ export default class ChatInput {
     this.center(true);
   }
 
+  /** The reply went with something else than the text, which stays, and with it the preview of its link shown over the reply */
+  private dropSentReply() {
+    if(!this.willSendWebPage) {
+      this.clearHelper();
+      return;
+    }
+
+    this.setReplyTo();
+    this.helperType = this.helperFunc = undefined;
+    this.inputState.set({isReplying: false});
+    this.saveDraftDebounced();
+  }
+
   public clearHelper(type?: ChatInputHelperType, willHaveHelper?: boolean) {
     if(type !== 'edit' || !willHaveHelper) ++this.messageEditingGeneration;
     // the field takes its plain schema back before it is cleared and the draft is restored: a
@@ -6955,7 +7003,9 @@ export default class ChatInput {
       }
     }
 
-    if(type) {
+    // * the text stays under a reply or a forward, and so does the choice to send it without its link's preview
+    const keepsRemovedPreview = this.noWebPage && this.helperType !== 'edit' && (type === 'reply' || type === 'forward');
+    if(type && !keepsRemovedPreview) {
       this.lastUrl = '';
       delete this.noWebPage;
       this.willSendWebPage = null;

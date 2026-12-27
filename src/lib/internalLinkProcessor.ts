@@ -15,7 +15,7 @@ import {PROXY_LINK_TYPES} from '@lib/richTextProcessor/wrapUrl';
 import assumeType from '@helpers/assumeType';
 import findUpAttribute from '@helpers/dom/findUpAttribute';
 import findUpClassName from '@helpers/dom/findUpClassName';
-import {User, AttachMenuPeerType, MessagesBotApp, BotApp, ChatlistsChatlistInvite, Chat, InputInvoice} from '@layer';
+import {AuthSentCode, User, AttachMenuPeerType, MessagesBotApp, BotApp, ChatlistsChatlistInvite, Chat, InputInvoice} from '@layer';
 import {i18n, LangPackKey, _i18n} from '@lib/langPack';
 import {PHONE_NUMBER_REG_EXP} from '@lib/richTextProcessor';
 import {isWebAppNameValid} from '@lib/richTextProcessor/validators';
@@ -51,6 +51,7 @@ import cancelEvent from '@helpers/dom/cancelEvent';
 import appSidebarLeft from '@components/sidebarLeft';
 import {AppContactsTab} from '@components/solidJsTabs/tabs';
 import {AppNewChannelTab} from '@components/solidJsTabs/tabs';
+import showConfirmPhonePopup from '@components/popups/confirmPhone';
 import showCreateContactPopup from '@components/popups/createContact';
 import createNewGroupTab from '@components/sidebarLeft/tabs/createNewGroupTab';
 import {AppEditProfileTab, AppSettingsTab, getEditProfileInitArgs} from '@components/solidJsTabs';
@@ -73,6 +74,7 @@ import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {isWalletReleased} from '@lib/wallet/release';
 import {tryDecodeURIComponent} from '@helpers/string/parseUriParams';
+import preventInlineBotQuery from '@lib/richTextProcessor/preventInlineBotQuery';
 import type {AppManagers} from '@lib/managers';
 import splitBotLinkList from '@appManagers/utils/bots/splitBotLinkList';
 import {ChatType} from '@components/chat/chatType';
@@ -145,6 +147,7 @@ export class InternalLinkProcessor {
   // the payment form of an invoice, one a slug at a time in an account session (tdesktop's CheckoutProcess::Start): asked for again while it is being opened or is open, the same one is the answer
   private invoicesBySession: WeakMap<object, Map<string, Promise<PopupPaymentHandle>>> = new WeakMap();
   private tagSearchVersion = 0;
+  private sendingConfirmPhoneCode = false;
 
   public showUsernameResolveError(err: ApiError) {
     if(err.type === 'USERNAME_NOT_OCCUPIED') {
@@ -185,6 +188,10 @@ export class InternalLinkProcessor {
       addAnchorListener({name, noPathnameParams: true, noUriParams: true, callback: showUnsupportedLinkToast});
       addAnchorListener({name, protocol: 'tg', noPathnameParams: true, noUriParams: true, callback: showUnsupportedLinkToast});
     });
+
+    const onConfirmPhoneLink = ({uriParams}: {uriParams: {phone?: string, hash?: string}}) => this.confirmPhone(uriParams);
+    addAnchorListener({name: 'confirmphone', noPathnameParams: true, callback: onConfirmPhoneLink});
+    addAnchorListener({name: 'confirmphone', protocol: 'tg', noPathnameParams: true, callback: onConfirmPhoneLink});
 
     setLinkHandler('onBankCardClick', (element: HTMLElement, e: MouseEvent) => {
       cancelEvent(e);
@@ -1291,6 +1298,37 @@ export class InternalLinkProcessor {
     });
   }
 
+  /** The link of a request to delete the account: the code it sends cancels that request */
+  private async confirmPhone({phone, hash}: {phone?: string, hash?: string}) {
+    if(!phone || !hash) {
+      toastNew({langPackKey: 'ConfirmPhone.LinkInvalid'});
+      return;
+    }
+
+    if(this.sendingConfirmPhoneCode) {
+      return;
+    }
+
+    const managers = bindManagersToSession(this.managers);
+    let sentCode: AuthSentCode;
+    this.sendingConfirmPhoneCode = true;
+    try {
+      sentCode = await managers.appAccountManager.sendConfirmPhoneCode(hash);
+    } catch(err) {
+      if((err as ApiError)?.type?.startsWith('FLOOD_WAIT_')) {
+        toastNew({langPackKey: 'PasscodeLock.TooManyAttempts'});
+      } else if(!toastLinkRefused(err as ApiError, 'ConfirmPhone.LinkInvalid', managers)) {
+        toastError(err as ApiError, 'send confirm phone code failed', managers);
+      }
+
+      return;
+    } finally {
+      this.sendingConfirmPhoneCode = false;
+    }
+
+    showConfirmPhonePopup({managers, phone, phoneCodeHash: (sentCode as AuthSentCode.authSentCode).phone_code_hash});
+  }
+
   /** `t.me/<username>?free=<code>`: the code removes the message fee of the user it names; the rest of the link is not looked at. A name that is not a user's is "no account", as on Android */
   private async useNoPaidMessagesToken(link: InternalLink.InternalLinkMessage) {
     const token = link.free;
@@ -2010,7 +2048,7 @@ export class InternalLinkProcessor {
     // the shared text becomes a draft of the chosen chat, any chat (tdesktop's `MainWidget::shareUrl`); `setInnerPeer({text})` is the `?text=` deep-link path, which only prefills private chats
     const text = [link.url, link.text].filter(Boolean).join('\n');
     if(text) {
-      await managers.appDraftsManager.setDraft(peerId, (threadId || monoforumThreadId)!, text);
+      await managers.appDraftsManager.setDraft(peerId, (threadId || monoforumThreadId)!, preventInlineBotQuery({text}).text);
     }
 
     appImManager.setInnerPeer({peerId, threadId, monoforumThreadId});

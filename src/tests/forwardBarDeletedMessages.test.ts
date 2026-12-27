@@ -17,7 +17,9 @@ function setup(left: number[]) {
     const form = document.createElement('form');
     const label = document.createElement('label');
     form.append(label);
-    return {checkboxField: {label, checked: true, setValueSilently() {}}};
+    return {checkboxField: {label, checked: false, setValueSilently(checked: boolean) {
+      this.checked = checked;
+    }}};
   };
   const setTopInfo = vi.fn();
   const host = Object.assign(Object.create(ChatInput.prototype), {
@@ -66,4 +68,31 @@ test('a forward sent while the bar is being refreshed does not come back', async
 
   expect(setTopInfo).not.toHaveBeenCalled();
   expect(host.forwarding).toBeUndefined();
+});
+
+test('the names and captions are hidden as asked, until another forward takes its place', async() => {
+  const {host, setTopInfo} = setup([1, 3]);
+  const isHidden = () => (['hideSender', 'hideCaption'] as const).map((key) => host.forwardElements[key].checkboxField.checked);
+  const reset = () => Object.values(host.forwardElements).forEach((element: any) => element.checkboxField && (element.checkboxField.checked = false));
+
+  host.initMessagesForward({[FROM]: [1]}, undefined, undefined, {dropAuthor: true, dropCaptions: true});
+  await pause(10);
+  expect(isHidden()).toEqual([true, true]);
+
+  host.initMessagesForward({[FROM]: [2]});
+  await pause(10);
+  expect(host.forwarding, 'the first one stays').toEqual({[FROM]: [1]});
+  expect(isHidden()).toEqual([true, true]);
+
+  // * no radio group here: what is chosen next is all that is checked
+  reset();
+  setTopInfo.mock.calls[0][0].callerFunc();
+  await pause(10);
+  expect(isHidden(), 'shown again by the user, it runs again with the options as they are').toEqual([true, false]);
+
+  reset();
+  host.initMessagesForward({[FROM]: [3]});
+  await pause(10);
+  expect(host.forwarding).toEqual({[FROM]: [3]});
+  expect(isHidden()).toEqual([false, false]);
 });

@@ -767,6 +767,8 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
         this.streamManager?.addTrack(newStream, newTrack, 'input');
         this.swapLocalVideoTrack(oldTrack, newTrack);
         stopTrack(oldTrack);
+        // * the old track's end drops our picture's element: a call window opened later would find none
+        this.saveInputVideoStream(newStream, 'main');
       }
     });
   }

@@ -7,6 +7,7 @@ import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 const mocks = vi.hoisted(() => ({
   tab: undefined as any,
   popupButtons: [] as any[],
+  codeOptions: undefined as any,
   toastNew: vi.fn(),
   preloaderRemove: vi.fn(),
   updateSettings: vi.fn()
@@ -34,6 +35,16 @@ vi.mock('@components/popups/peer', () => ({
     mocks.popupButtons = options.buttons;
   }
 }));
+vi.mock('@components/codeInputField', () => ({default: class {
+  public container = document.createElement('div');
+  public input = document.createElement('input');
+  constructor(options: any) {
+    mocks.codeOptions = options;
+  }
+}}));
+vi.mock('@components/sidebarLeft/tabs/2fa/forgotPasswordLink', () => ({ForgotPasswordLink: class {
+  public container = document.createElement('div');
+}}));
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@components/wrappers/stickerEmoji', () => ({default: () => {}}));
 vi.mock('@lib/solidjs/hotReloadGuard', () => ({
@@ -42,6 +53,7 @@ vi.mock('@lib/solidjs/hotReloadGuard', () => ({
 
 import TwoStepVerification from '@components/sidebarLeft/tabs/2fa/index';
 import TwoStepVerificationEmail from '@components/sidebarLeft/tabs/2fa/email';
+import TwoStepVerificationEmailConfirmation from '@components/sidebarLeft/tabs/2fa/emailConfirmation';
 
 registerHotReloadGuard({tabs: {}} as any);
 
@@ -105,13 +117,59 @@ describe('two-step verification errors', () => {
   });
 
   it('tells when skipping the email is refused and takes the spinner off the button', async() => {
-    const container = mount(TwoStepVerificationEmail, {state: {pFlags: {}}, plainPassword: 'x', newPassword: 'y', hint: ''});
+    const container = mount(TwoStepVerificationEmail, {state: {pFlags: {}}, plainPassword: 'x', newPassword: 'y', hint: '', justSetPasssword: true});
     container.querySelector<HTMLButtonElement>('[data-text="YourEmailSkip"]')!.click();
     mocks.popupButtons[1].callback();
     await flush();
 
     expect(mocks.preloaderRemove).toHaveBeenCalledTimes(1);
     expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
+  });
+
+  it('says that a recovery code has expired, and that anything else went wrong', async() => {
+    const confirm = vi.fn();
+    const mountCode = () => {
+      const container = mount(TwoStepVerificationEmailConfirmation, {state: {pFlags: {}}, email: 'a@b.c', length: 6, forPasswordReset: true});
+      mocks.tab.managers.passwordManager.confirmPasswordResetEmail = confirm;
+      return container;
+    };
+
+    confirm.mockRejectedValue({type: 'PASSWORD_RECOVERY_EXPIRED'});
+    const container = mountCode();
+    mocks.codeOptions.onFill('123456');
+    await flush();
+    expect(container.querySelector('.error-label')!.classList.contains('hidden')).toBe(false);
+    expect(mocks.toastNew).not.toHaveBeenCalled();
+
+    confirm.mockRejectedValue({type: 'FLOOD_WAIT_60'});
+    mocks.codeOptions.onFill('123456');
+    await flush();
+    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
+  });
+});
+
+describe('the recovery email of the account', () => {
+  const skip = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('[data-text="YourEmailSkip"]');
+
+  it('stays when a new password is set and the email step is skipped, with no warning of having none', async() => {
+    mocks.updateSettings.mockResolvedValue(true);
+    const container = mount(TwoStepVerificationEmail, {
+      state: {pFlags: {has_recovery: true}}, plainPassword: 'x', newPassword: 'y', hint: 'h', justSetPasssword: true
+    });
+    skip(container)!.click();
+    await flush();
+
+    expect(mocks.popupButtons).toHaveLength(0);
+    expect(mocks.updateSettings).toHaveBeenCalledTimes(1);
+    expect(mocks.updateSettings.mock.calls[0][0]).toMatchObject({currentPassword: 'x', newPassword: 'y', hint: 'h'});
+    expect(mocks.updateSettings.mock.calls[0][0].email).toBeUndefined();
+  });
+
+  it('has nothing to skip on the screen that only changes it', () => {
+    const container = mount(TwoStepVerificationEmail, {
+      state: {pFlags: {has_recovery: true}}, plainPassword: 'x', newPassword: 'x', hint: '', isFirst: true
+    });
+    expect(skip(container)).toBeNull();
   });
 });
 

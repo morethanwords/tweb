@@ -532,6 +532,10 @@
 "Link.Taken" = "Link is already taken";
 "Link.Invalid" = "Link is invalid";
 "Link.NotSupported" = "This link is not supported on Telegram Web.";
+"ConfirmPhone.LinkInvalid" = "This link is broken or expired.";
+"ConfirmPhone.Title" = "Cancel account reset";
+"ConfirmPhone.Text" = "Somebody with access to your phone number **%s** has requested to delete your Telegram account and reset your 2-Step Verification password.\n\nIf this wasn't you, please enter the code we've just sent you via SMS to your number. You can also cancel this by changing your phone number to a number you control.";
+"ConfirmPhone.Success" = "The deletion process was canceled for your account **%s**.";
 "LiteMode.Key.chat.Title" = "Chat Animations";
 "LiteMode.Key.chat_background.Title" = "Wallpaper rotation";
 "LiteMode.Key.chat_spoilers.Title" = "Animated spoiler effect";
@@ -1445,6 +1449,7 @@
 "LeaveCommunities_other" = "Leave %d communities";
 "Rank.Label" = "Title";
 "NoMicrophoneAccess" = "Please allow access to your microphone";
+"NoCameraMicrophoneAccess" = "Camera or microphone is unavailable. Check access to both and try again.";
 "UserPermissions.Duration" = "Duration";
 "UserPermissions.Duration.Forever" = "Forever";
 "UserPermissions.Duration.Custom" = "Custom";
@@ -5229,6 +5234,11 @@
 "VoiceChat.JoinConfirm.Channel" = "Do you want to join the live stream **%@**?";
 "VoiceChat.LinkInvalid" = "This invite link is invalid or has expired.";
 "VoiceChat.Topbar.Join" = "Join";
+"VoiceChat.Recording.Active" = "The audio stream is being recorded.";
+"VoiceChat.Recording.ActiveVideo" = "The video stream is being recorded.";
+"VoiceChat.Recording.Started" = "Audio recording started.";
+"VoiceChat.Recording.StartedVideo" = "Video recording started.";
+"VoiceChat.Recording.Stopped" = "Recording stopped.";
 "VoiceChat.Status.Connecting" = "Connecting...";
 "VoiceChat.Status.Members_one" = "%d participant";
 "VoiceChat.Status.Members_other" = "%d participants";
@@ -5626,6 +5636,7 @@
 "BotMediaAccess.Reload" = "Reload";
 "BotMediaAccess.CameraRevoked" = "Camera access is turned off, the app was restarted.";
 "BotMediaAccess.MicrophoneRevoked" = "Microphone access is turned off, the app was restarted.";
+"BotMediaAccess.LocationRevoked" = "Location access is turned off, the app was restarted.";
 "BotMediaAccess.CameraMicrophoneRevoked" = "Camera and microphone access is turned off, the app was restarted.";
 "BotPrivacyPolicy" = "Bot Privacy Policy";
 "BotProfileOpenApp" = "Open App";

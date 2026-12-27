@@ -117,6 +117,13 @@ test('keeps local changes ahead of a remote update and sends them once', async()
   expect(syncDraft.mock.calls[0][0].localDraft!.message).toBe('My edit');
 });
 
+test('a draft keeps the space that a text of a link has before a bot\'s name', () => {
+  const {host, editor, syncDraft} = setup();
+  editor.setTextWithEntities(' @somebot query, edited ');
+  host.saveDraft();
+  expect(syncDraft.mock.calls[0][0].localDraft!.message).toBe(' @somebot query, edited');
+});
+
 test('takes a newer draft from another session over text already saved here', async() => {
   const {host, editor, flush, syncDraft, fromElsewhere, confirmSaves} = setup();
   editor.setTextWithEntities('Typed and saved');
@@ -511,4 +518,30 @@ test('leaves the draft of the supergroup alone when nothing was typed', () => {
   host.copyDraftTo(-99);
 
   expect(syncDraft).not.toHaveBeenCalled();
+});
+
+test('a chat opened to reply or to forward into it takes its draft\'s text, not its reply', async() => {
+  const draft = richDraft('Kept');
+  draft.reply_to = {_: 'inputReplyToMessage', reply_to_msg_id: 9} as DraftMessage.draftMessage['reply_to'];
+  for(const [chosen, keepsDraftReply] of [
+    [{replyToMsgId: 5}, false],
+    [{forwarding: {[42]: [1]}}, false],
+    [{replyToMsgId: 5, replyIsAutomatic: true}, true],
+    [{}, true]
+  ] as const) {
+    const {host, editor, flush, syncDraft} = setup();
+    Object.assign(host, chosen);
+    host.managers.appDraftsManager.getDraft = async() => draft;
+    host.initMessageReply = vi.fn(async() => {});
+    expect(await host.setDraft(undefined, false)).toBe(true);
+    expect(editor.getRichValue().value).toBe('Kept');
+    expect(host.initMessageReply).toHaveBeenCalledTimes(keepsDraftReply ? 1 : 0);
+    if('replyToMsgId' in chosen && !keepsDraftReply) {
+      flush();
+      host.saveDraft();
+      expect((syncDraft.mock.calls[0][0].localDraft!.reply_to as InputReplyTo.inputReplyToMessage).reply_to_msg_id).toBe(5);
+    }
+    mounted.editor.destroy();
+    mounted.input.remove();
+  }
 });

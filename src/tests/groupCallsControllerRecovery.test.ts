@@ -27,6 +27,8 @@ vi.mock('@lib/calls/helpers/createMainStreamManager', () => ({
   default: callMocks.createMainStreamManager
 }));
 
+vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
+
 vi.mock('@environment/userAgent', async(importOriginal) => {
   const actual = await importOriginal<typeof import('@environment/userAgent')>();
   return {...actual, IS_CHROMIUM: true};
@@ -142,6 +144,7 @@ vi.mock('@lib/calls/groupCallInstance', () => {
 });
 
 import {GroupCallsController} from '@lib/calls/groupCallsController';
+import {toastNew} from '@components/toast';
 import rootScope from '@lib/rootScope';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import type {InputGroupCall} from '@layer';
@@ -191,7 +194,7 @@ function makeController() {
     error: vi.fn(),
     info: vi.fn(),
     debug: vi.fn(),
-    bindPrefix: () => vi.fn()
+    bindPrefix: () => Object.assign(vi.fn(), {error: vi.fn()})
   });
   const managers = {
     appGroupCallsManager,
@@ -407,6 +410,31 @@ describe('GroupCallsController conference transactions', () => {
       'cleanup after discarded group call failed',
       cleanupError
     );
+  });
+
+  it('tells the participants when a recording starts and stops, and nothing on other updates', () => {
+    const {controller} = makeController();
+    let groupCallUpdate: ((groupCall: any) => void) | undefined;
+    vi.spyOn(rootScope, 'addEventListener').mockImplementation(((event: string, listener: any) => {
+      if(event === 'group_call_update') groupCallUpdate = listener;
+    }) as any);
+    controller.construct((controller as any).managers);
+    const call = {_: 'groupCall', id: 'recorded', pFlags: {}};
+    (controller as any).currentGroupCall = {id: 'recorded', groupCall: call};
+    vi.mocked(toastNew).mockClear();
+
+    groupCallUpdate!({...call, participants_count: 2});
+    expect(toastNew).not.toHaveBeenCalled();
+    groupCallUpdate!({...call, record_start_date: 5});
+    groupCallUpdate!({...call, record_start_date: 5, participants_count: 3});
+    groupCallUpdate!(call);
+    groupCallUpdate!({...call, record_start_date: 9, pFlags: {record_video_active: true}});
+
+    expect(vi.mocked(toastNew).mock.calls).toEqual([
+      [{langPackKey: 'VoiceChat.Recording.Started'}],
+      [{langPackKey: 'VoiceChat.Recording.Stopped'}],
+      [{langPackKey: 'VoiceChat.Recording.StartedVideo'}]
+    ]);
   });
 
   it('rolls the complete stack back and preserves the original join error', async() => {

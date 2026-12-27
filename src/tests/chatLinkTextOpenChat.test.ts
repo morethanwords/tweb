@@ -92,6 +92,18 @@ describe('a link with a message to write', () => {
     expect(host.managers.appDraftsManager.setDraft).not.toHaveBeenCalled();
   });
 
+  test.each([['the open chat', USER_PEER_ID], ['a chat that opens', OTHER_USER_PEER_ID]])('asks no bot named at its start, in %s', async(_, openPeerId) => {
+    const host = makeHost(openPeerId);
+    await prototype.setPeer.call(host, {peerId: USER_PEER_ID, type: ChatType.Chat, text: '@somebot hello', entities: [{_: 'messageEntityBold', offset: 9, length: 5}]});
+
+    const text = ' @somebot hello', entities = [{_: 'messageEntityBold', offset: 10, length: 5}];
+    if(openPeerId === USER_PEER_ID) {
+      expect(host.managers.appDraftsManager.setDraft).toHaveBeenCalledWith(USER_PEER_ID, undefined, text, entities);
+    } else {
+      expect(host.chat.setPeer).toHaveBeenCalledWith(expect.objectContaining({text, entities}));
+    }
+  });
+
   test('writes nothing when the link has no text', async() => {
     const host = makeHost(USER_PEER_ID);
     await prototype.setPeer.call(host, {peerId: USER_PEER_ID, type: ChatType.Chat});

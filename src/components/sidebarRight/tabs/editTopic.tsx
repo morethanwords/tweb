@@ -15,6 +15,7 @@ import EmojiTab from '@components/emoticonsDropdown/tabs/emoji';
 import InputField from '@components/inputField';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
+import toastError from '@components/toastError';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import {wrapTopicIcon} from '@components/wrappers/messageActionTextNewUnsafe';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
@@ -310,7 +311,10 @@ const EditTopic: Component = () => {
                   });
 
                   setBusy(true);
-                  promise.finally(() => setBusy(false));
+                  promise.catch((err: ApiError) => {
+                    hiddenSignal[1](!checked);
+                    toastError(err, 'hide topic error', tab.managers);
+                  }).finally(() => setBusy(false));
                 }}
               />
             </Row.CheckboxFieldToggle>

@@ -110,7 +110,7 @@ const EditChatInviteLink: Component = () => {
           const result = await tab.managers.appChatInvitesManager.editExportedChatInvite({
             chatId,
             link: invite.link,
-            expireDate,
+            expireDate: expireDate === invite.expire_date ? undefined : expireDate,
             requestNeeded,
             title,
             usageLimit
@@ -216,16 +216,17 @@ const EditChatInviteLink: Component = () => {
       const steps = range.generateSteps(stepValues);
       range.setSteps(steps, steps.length - 1);
 
-      if(invite && invite.expire_date && invite.expire_date > getServerTime()) {
-        setCustomTimestamp(invite.expire_date);
+      if(invite?.expire_date) {
+        if(invite.expire_date > getServerTime()) setCustomTimestamp(invite.expire_date);
+        else range.setSteps([[i18n('ExportedInvitation.Status.Expired'), new Date(invite.expire_date * 1000)], ...steps.slice(1)], 0);
       }
 
       const row = wrapSolidComponent(
         () => (
           <Row clickable={() => {
             let initDate: Date, shown: number;
-            if(range.value) {
-              refreshElapsedPeriod();
+            refreshElapsedPeriod();
+            if(expireDate > getServerTime()) {
               shown = expireDate;
               initDate = makeDateFromTimestamp(shown);
             } else {

@@ -1,0 +1,71 @@
+// @vitest-environment ./src/tests/domEnv.ts
+import {afterEach, beforeAll, expect, it, vi} from 'vitest';
+import {render} from 'solid-js/web';
+
+import langSign from '@/langSign';
+import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {makeLangPackString} from '@/tests/helpers/localLangPack';
+import {flush} from '@/tests/helpers/passwordCheck';
+
+const mocks = vi.hoisted(() => ({
+  deleteAccount: vi.fn(),
+  navigate: vi.fn(),
+  simpleConfirmation: vi.fn()
+}));
+
+// * the card's imports reach the proxy, which would start the crypto worker
+vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
+vi.mock('@components/popups/simpleConfirmation', () => ({default: mocks.simpleConfirmation}));
+
+vi.mock('@/pages/authFlow', () => ({
+  useAuthFlow: () => ({
+    managers: {appAccountManager: {deleteAccount: mocks.deleteAccount}},
+    navigate: mocks.navigate,
+    toIm: vi.fn()
+  })
+}));
+
+let EmailRecoverCard: typeof import('@/pages/cards/EmailRecoverCard').default;
+
+beforeAll(async() => {
+  stubBrowserGlobals();
+  // * the link is written inside the string
+  (await import('@lib/langPack')).default.strings.set('TroubleEmail', makeLangPackString('TroubleEmail', langSign.TroubleEmail));
+  EmailRecoverCard = (await import('@/pages/cards/EmailRecoverCard')).default;
+}, 60_000);
+
+let dispose: (() => void) | undefined;
+
+afterEach(() => {
+  dispose?.();
+  document.body.replaceChildren();
+  vi.clearAllMocks();
+});
+
+async function clickTrouble() {
+  const container = document.createElement('div');
+  document.body.append(container);
+  dispose = render(() => <EmailRecoverCard spec={{name: 'emailRecover', payload: {email_pattern: 'a***@b.c'}}} />, container);
+  await flush();
+  container.querySelector<HTMLAnchorElement>('a[href="#"]')!.click();
+  await flush();
+}
+
+it('one who cannot read the email either may reset the account, once they agreed twice', async() => {
+  mocks.simpleConfirmation.mockResolvedValue(undefined);
+  mocks.deleteAccount.mockResolvedValue(true);
+  await clickTrouble();
+
+  expect(mocks.simpleConfirmation).toHaveBeenCalledTimes(2);
+  expect(mocks.simpleConfirmation).toHaveBeenCalledWith(expect.objectContaining({descriptionLangKey: 'Login.ResetPassword.TroubleEmailText'}));
+  expect(mocks.deleteAccount).toHaveBeenCalledTimes(1);
+  expect(mocks.navigate).toHaveBeenCalledWith({name: 'signIn'});
+});
+
+it('nothing is deleted when the second question is declined', async() => {
+  mocks.simpleConfirmation.mockResolvedValueOnce(undefined).mockRejectedValueOnce(undefined);
+  await clickTrouble();
+
+  expect(mocks.simpleConfirmation).toHaveBeenCalledTimes(2);
+  expect(mocks.deleteAccount).not.toHaveBeenCalled();
+});

@@ -282,6 +282,53 @@ describe('auto-lock countdown', () => {
     await expectLockIn(MINUTE);
   });
 
+  // * the timers and `performance.now()` stand still while the computer sleeps, only the date goes on
+  const sleep = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  test('a tab come back to after the computer slept through the countdown is locked', async() => {
+    unlockIdle();
+    await vi.advanceTimersByTimeAsync(MINUTE / 6);
+    sleep(MINUTE * 60);
+    controls.setAreAllIdle(false);
+    await expectLockNow();
+  });
+
+  test('a tab come back to before the time, a sleep included, is not locked', async() => {
+    unlockIdle();
+    await vi.advanceTimersByTimeAsync(MINUTE / 6);
+    sleep(MINUTE / 2);
+    controls.setAreAllIdle(false);
+    await vi.advanceTimersByTimeAsync(MINUTE * 2);
+    expect(onLock).not.toHaveBeenCalled();
+  });
+
+  test('a sleep counts for the tabs of another worker too', async() => {
+    const other = await unlockBesideOtherInUse(MINUTE / 6);
+    other.setAreAllIdle(true);
+    await vi.advanceTimersByTimeAsync(MINUTE / 6);
+    sleep(MINUTE * 60);
+    controls.setAreAllIdle(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onLock).toHaveBeenCalledTimes(1);
+  });
+
+  test('a tab come back to is not locked while a tab of another worker is in use', async() => {
+    await unlockBesideOtherInUse(MINUTE * 2);
+    controls.setAreAllIdle(false);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(onLock).not.toHaveBeenCalled();
+  });
+
+  test('a client unlocked with its tabs idle counts from the unlock when come back to', async() => {
+    controls.setAreAllIdle(false);
+    controls.setAreAllIdle(true);
+    sleep(MINUTE * 60);
+    controls.setIsLocked(false);
+    controls.setAreAllIdle(false);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(onLock).not.toHaveBeenCalled();
+  });
+
   const brokenLocks = {
     'without the Locks API': removeWebLocks,
     'with the Locks API failing': () => {

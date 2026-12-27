@@ -441,3 +441,28 @@ test('a send from outside the field returns the focus to it unless it opened a p
     messageInput.remove();
   }
 });
+
+test.each([
+  ['reply', undefined, true],
+  ['forward', undefined, true],
+  ['edit', undefined, undefined],
+  ['reply', 'edit', undefined]
+] as const)('a removed link preview under a new helper (%s after %s)', (type, helperType, kept) => {
+  const input = Object.assign(Object.create(ChatInput.prototype), {
+    noWebPage: true,
+    lastUrl: 'https://telegram.org',
+    helperType,
+    clearInput: vi.fn(),
+    setReplyTo: vi.fn(),
+    btnSuggestPost: document.createElement('button'),
+    canShowSuggestPostButton: () => false,
+    inputState: {set: vi.fn()},
+    updateKeyboardPlaceholder: vi.fn(),
+    setCurrentHover: vi.fn(),
+    saveDraftDebounced: vi.fn(),
+    chat: {}
+  });
+  ChatInput.prototype.clearHelper.call(input, type, true);
+  expect(input.noWebPage).toBe(kept);
+  expect(input.lastUrl).toBe(kept ? 'https://telegram.org' : '');
+});

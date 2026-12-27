@@ -45,6 +45,7 @@ export default function showWebAppAccessPopup(options: {
       class={css.popup}
       containerProps={{'aria-label': I18n.format(texts.label, true)}}
       closable
+      holdPresses
       onClose={() => !finished && options.onFinish(false)}
     >
       <PopupElement.Body>
@@ -83,7 +84,7 @@ export default function showWebAppAccessPopup(options: {
       </PopupElement.Body>
       <PopupElement.Buttons>
         <PopupElement.Button langKey="Allow" callback={() => finish(true)} />
-        <PopupElement.Button langKey="Decline" callback={() => finish(false)} />
+        <PopupElement.Button langKey="Decline" cancel callback={() => finish(false)} />
       </PopupElement.Buttons>
     </PopupElement>
   ));

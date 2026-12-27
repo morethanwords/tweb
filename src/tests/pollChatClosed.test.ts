@@ -134,3 +134,22 @@ test('a poll discarded while its payment is prepared is not sent, the stars held
   expect(sendPollMessage).not.toHaveBeenCalled();
   expect(takeBackPayment).toHaveBeenCalledExactlyOnceWith(payment, 1);
 });
+
+test('a poll sent drops the reply it went with', async() => {
+  const {host, submit} = await setup();
+  Object.assign(host, {helperType: 'reply', clearHelper: vi.fn()});
+  await submit();
+  expect(host.clearHelper).toHaveBeenCalledOnce();
+});
+
+test('a poll sent under the preview of a link typed since drops the reply, and the preview stays', async() => {
+  const {host, submit} = await setup();
+  const webPage = {_: 'webPage'};
+  Object.assign(host, {
+    helperType: 'reply', helperFunc: vi.fn(), willSendWebPage: webPage, clearHelper: vi.fn(), saveDraftDebounced: vi.fn(),
+    inputState: {set: vi.fn()}, updateEphemeralComposer: vi.fn(), updateKeyboardPlaceholder: vi.fn(), center: vi.fn()
+  });
+  await submit();
+  expect(host).toMatchObject({replyToMsgId: undefined, helperType: undefined, helperFunc: undefined, willSendWebPage: webPage});
+  expect(host.clearHelper).not.toHaveBeenCalled();
+});

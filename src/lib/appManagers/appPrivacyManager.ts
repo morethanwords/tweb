@@ -131,20 +131,24 @@ export class AppPrivacyManager extends AppManager {
     return promise;
   }
 
-  public setGlobalPrivacySettings(settings: GlobalPrivacySettings) {
-    return this.globalPrivacySaves.enqueue(() => this.saveGlobalPrivacySettings(settings));
-  }
-
-  public setGlobalPrivacyFlags(pFlags: Partial<GlobalPrivacySettings['pFlags']>) {
+  /**
+   * `account.setGlobalPrivacySettings` replaces every field and no update tells of a change made on another device: the
+   * fields that are not edited come fresh from the server, or a kept copy would undo that change (e.g. hidden read time).
+   * `disallowed_gifts` takes the changed flags alone too
+   */
+  public editGlobalPrivacySettings({pFlags, disallowed_gifts, ...edit}: Partial<Omit<GlobalPrivacySettings, '_' | 'flags'>>) {
     return this.globalPrivacySaves.enqueue(async() => {
-      // Read the other fields inside the queue so this write preserves the settings saved by earlier queued writes.
-      const settings = await this.getGlobalPrivacySettings();
-      return this.saveGlobalPrivacySettings({...settings, pFlags: {...settings.pFlags, ...pFlags}});
-    });
-  }
-
-  private saveGlobalPrivacySettings(settings: GlobalPrivacySettings) {
-    return this.apiManager.invokeApi('account.setGlobalPrivacySettings', {settings}).then((updated) => {
+      const current = await this.apiManager.invokeApi('account.getGlobalPrivacySettings');
+      const updated = await this.apiManager.invokeApi('account.setGlobalPrivacySettings', {
+        settings: {
+          ...current,
+          ...edit,
+          pFlags: {...current.pFlags, ...pFlags},
+          disallowed_gifts: disallowed_gifts ?
+            {...disallowed_gifts, pFlags: {...current.disallowed_gifts?.pFlags, ...disallowed_gifts.pFlags}} :
+            current.disallowed_gifts
+        }
+      });
       this.globalPrivacy = updated;
       this.rootScope.dispatchEvent('global_privacy_update', updated);
       return updated;

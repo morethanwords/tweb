@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import type {Component} from 'solid-js';
+import {Show, type Component} from 'solid-js';
 import '@helpers/peerIdPolyfill';
 import type {GlobalPrivacySettings} from '@layer';
 import EventListenerBase from '@helpers/eventListenerBase';
@@ -18,11 +18,20 @@ vi.mock('@lib/apiManagerProxy', () => ({
 vi.mock('@components/wrappers/localSticker', () => ({
   default: async() => ({container: document.createElement('div'), promise: Promise.resolve()})
 }));
+vi.mock('@components/saveButton', () => ({
+  default: (props: {hasChanges: boolean, onClick: () => void}) => (
+    <Show when={props.hasChanges}>
+      <button onClick={() => props.onClick()} />
+    </Show>
+  )
+}));
 
 let rootScope: typeof import('@lib/rootScope')['default'];
 let renderSolidJSTab: typeof import('@components/solidJsTabs/scaffoldSolidJSTab')['renderSolidJSTab'];
 let PrivacyLastSeen: Component;
 let PrivacyAndSecurity: Component;
+let PrivacyGifts: Component;
+let ArchiveSettings: Component;
 let showToggleReadDatePopup: typeof import('@components/popups/toggleReadDate')['default'];
 let AppPrivacyManager: typeof import('@appManagers/appPrivacyManager')['AppPrivacyManager'];
 
@@ -41,6 +50,8 @@ beforeAll(async() => {
     {toastNew},
     {default: PrivacyLastSeen},
     {default: PrivacyAndSecurity},
+    {default: PrivacyGifts},
+    {default: ArchiveSettings},
     {default: showToggleReadDatePopup},
     {AppPrivacyManager}
   ] = await Promise.all([
@@ -52,13 +63,15 @@ beforeAll(async() => {
     import('@components/toast'),
     import('@components/sidebarLeft/tabs/privacy/lastSeen'),
     import('@components/sidebarLeft/tabs/privacyAndSecurity'),
+    import('@components/sidebarLeft/tabs/privacy/gifts'),
+    import('@components/sidebarLeft/tabs/archiveSettingsTab'),
     import('@components/popups/toggleReadDate'),
     import('@appManagers/appPrivacyManager')
   ]);
 
   rootScope.dispatchEvent = rootScope.dispatchEventSingle;
   await langPack.getCacheLangPackAndApply();
-  registerHotReloadGuard({Row, i18n, toastNew});
+  registerHotReloadGuard({Row, i18n, toastNew, rootScope, usePremium: () => () => true});
 }, 120_000);
 
 afterEach(() => {
@@ -117,7 +130,7 @@ function signIn(pFlags: GlobalPrivacySettings['pFlags'] = {}) {
   rootScope.managers = managers as any;
   rootScope.premium = true;
 
-  return {managers, sent};
+  return {managers, sent, account};
 }
 
 type Session = ReturnType<typeof signIn>;
@@ -128,23 +141,33 @@ async function openTab(Screen: Component, payload: any, {managers}: Session) {
     managers,
     eventListener: new EventListenerBase(),
     container: document.createElement('div'),
+    header: document.createElement('div'),
+    close: noop,
     scrollable: document.createElement('div'),
     listenerSetter: new ListenerSetter(),
     middlewareHelper: getMiddleware(),
     slider: {createTab: vi.fn()}
   };
   const content = document.body.appendChild(document.createElement('div'));
+  // * its clicks are heard on the document
+  document.body.append(tab.header);
   const {dispose, ready} = renderSolidJSTab(Screen, tab, content);
   await ready;
 
+  const input = (title: string) => {
+    const row = Array.from(content.querySelectorAll('.row')).find((row) => row.querySelector('.row-title')?.textContent === title);
+    const checkbox = row?.querySelector<HTMLInputElement>('input[type=checkbox]');
+    if(!checkbox) throw new Error(`Checkbox in row "${title}" not found`);
+    return checkbox;
+  };
+
   return {
+    save: () => tab.header.querySelector('button')!.click(),
+    isOn: (title: string) => input(title).checked,
     toggle: (title: string) => {
-      const row = Array.from(content.querySelectorAll('.row')).find((row) => row.querySelector('.row-title')?.textContent === title);
-      if(!row) throw new Error(`Row "${title}" not found`);
-      const input = row.querySelector<HTMLInputElement>('input[type=checkbox]');
-      if(!input) throw new Error(`Checkbox in row "${title}" not found`);
-      input.checked = !input.checked;
-      input.dispatchEvent(new Event('change', {bubbles: true}));
+      const checkbox = input(title);
+      checkbox.checked = !checkbox.checked;
+      checkbox.dispatchEvent(new Event('change', {bubbles: true}));
     },
     back: async() => {
       await Promise.all(tab.eventListener.dispatchResultableEvent('destroy'));
@@ -194,5 +217,31 @@ describe('a switch of the global privacy settings, saved', () => {
     await vi.waitFor(() => expect(session.sent).toHaveLength(1));
     expectTheRestKept(session.sent, {});
     expect(session.sent[0].pFlags.hide_read_marks).toBeFalsy();
+  });
+
+  test('the gifts screen keeps the accepted types changed on another device since it was opened', async() => {
+    const session = signIn();
+    const tab = await openTab(PrivacyGifts, await session.managers.appPrivacyManager.getGlobalPrivacySettings(), session);
+    session.account.disallowed_gifts = {_: 'disallowedGiftsSettings', pFlags: {disallow_premium_gifts: true}};
+    tab.toggle('Show Gift Icon in Chats');
+    tab.toggle('Unique');
+    await tab.back();
+
+    expect(session.sent).toHaveLength(1);
+    expect(session.sent[0].disallowed_gifts?.pFlags).toEqual({disallow_premium_gifts: true, disallow_unique_stargifts: true});
+    expect(session.sent[0].pFlags.display_gifts_button).toBeFalsy();
+  });
+
+  test('the archive screen keeps the switch changed on another device since it was opened', async() => {
+    const session = signIn();
+    const tab = await openTab(ArchiveSettings, undefined, session);
+    await vi.waitFor(() => expect(tab.isOn('Always keep archived')).toBe(true));
+    session.account.pFlags.archive_and_mute_new_noncontact_peers = true;
+    tab.toggle('Always keep archived');
+    tab.save();
+
+    await vi.waitFor(() => expect(session.sent).toHaveLength(1));
+    expect(session.sent[0].pFlags.archive_and_mute_new_noncontact_peers).toBe(true);
+    expect(session.sent[0].pFlags.keep_archived_unmuted).toBeFalsy();
   });
 });

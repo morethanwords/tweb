@@ -16,7 +16,7 @@ import classNames from '@helpers/string/classNames';
 import InputFieldMessage from '@components/inputFieldMessage';
 import PopupElement from '@components/popups/indexTsx';
 import InputFieldAnimated from '@components/inputFieldAnimated';
-import ChatInput from '@components/chat/input';
+import ChatInput, {type ForwardDrops} from '@components/chat/input';
 import ListenerSetter from '@helpers/listenerSetter';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import SendMenu from '@components/chat/sendContextMenu';
@@ -103,7 +103,8 @@ export default async function showForwardPopup(
   story?: ForwardPopupStory,
   videoTimestamp?: number,
   withMyScore?: boolean,
-  onLinkCopied?: () => void
+  onLinkCopied?: () => void,
+  drops?: ForwardDrops
 ) {
   const managers = bindManagersToSession(rootScope.managers);
   const chatRightsActions: ChatRights[] = story ? ['send_media'] : peerIdMids ? await resolveChatRightsActions(peerIdMids) : [];
@@ -245,7 +246,7 @@ export default async function showForwardPopup(
     if(openChat) {
       await hotReloadGuard.appImManager.setInnerPeer({peerId, threadId, monoforumThreadId});
       if(peerIdMids) {
-        hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp, withMyScore);
+        hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp, withMyScore, drops);
       }
     } else {
       const result = await ChatInput.sendMessageWithForward({
@@ -259,7 +260,7 @@ export default async function showForwardPopup(
           scheduleRepeatPeriod: scheduleRepeatPeriod || undefined
         },
         forwarding: peerIdMids,
-        forwardParams: {videoTimestamp, withMyScore: withMyScore || undefined},
+        forwardParams: {videoTimestamp, withMyScore: withMyScore || undefined, ...drops},
         media: storyMedia,
         slowModeParams: {
           peerId,

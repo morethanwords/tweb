@@ -12,6 +12,7 @@ import classNames from '@helpers/string/classNames';
 import ListenerSetter from '@helpers/listenerSetter';
 import CallInstance from '@lib/calls/callInstance';
 import ConferenceInviteInstance from '@lib/calls/conferenceInviteInstance';
+import isScreenPickCancelled from '@lib/calls/helpers/isScreenPickCancelled';
 import CALL_STATE from '@lib/calls/callState';
 import callsController from '@lib/calls/callsController';
 import groupCallsController from '@lib/calls/groupCallsController';
@@ -214,6 +215,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       try {
         await action();
       } catch(err) {
+        if(errorKey === 'ConferenceCall.Media.ScreenError' && isScreenPickCancelled(err)) return;
         console.error('P2P call control action failed', err);
         toastNew({langPackKey: errorKey});
       } finally {

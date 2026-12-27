@@ -75,7 +75,7 @@ from '@components/communities/communityPeerDialogList';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type {LangPackKey} from '@lib/langPack';
-import type {BotMediaAccess} from '@appManagers/appBotsManager';
+import type {BotFrameAccess} from '@appManagers/appBotsManager';
 import type {ChatSetPeerOptions} from '@lib/appImManager';
 import type {BroadcastEvents} from '@lib/rootScope';
 import type SidebarSlider from '@components/slider';
@@ -1927,7 +1927,8 @@ function BotPermissionRow(props: {when: boolean, checked: boolean, onChange: (ch
   );
 }
 
-const MEDIA_ACCESS_ROWS: {kind: keyof BotMediaAccess, icon: Icon, title: LangPackKey}[] = [
+const FRAME_ACCESS_ROWS: {kind: keyof BotFrameAccess, icon: Icon, title: LangPackKey}[] = [
+  {kind: 'geolocation', icon: 'location_filled', title: 'BotAllowAccessToLocation'},
   {kind: 'camera', icon: 'videocamera_filled', title: 'Call.Camera'},
   {kind: 'microphone', icon: 'microphone_filled', title: 'CallSettings.Microphone'}
 ];
@@ -1939,28 +1940,17 @@ PeerProfile.BotPermissions = () => {
   const botInfo = createMemo(() => context.peerId.isUser() ? (context.fullPeer as UserFull)?.bot_info : undefined);
   const canManageEmojiStatus = createMemo(() => !!(botInfo() && (context.fullPeer as UserFull).pFlags.bot_can_manage_emoji_status));
   const seenEmojiStatusFlag = createMemo<boolean>((prev) => prev || canManageEmojiStatus(), false);
-  const [locationPermission] = createResource(botInfo, (botInfo) => {
-    if(!botInfo) {
-      return null;
-    }
-
-    return rootScope.managers.appBotsManager.readBotInternalStorage(
-      context.peerId,
-      'locationPermission'
-    );
+  const [frameAccess, {mutate: setFrameAccess}] = createResource(botInfo, (botInfo) => {
+    return botInfo ? rootScope.managers.appBotsManager.getBotFrameAccess(context.peerId) : undefined;
   });
-  const [mediaAccess, {mutate: setMediaAccess}] = createResource(botInfo, (botInfo) => {
-    return botInfo ? rootScope.managers.appBotsManager.getBotMediaAccess(context.peerId) : undefined;
-  });
-  subscribeOn(rootScope)('bot_media_access', ({botId, access}) => {
-    if(botId.toPeerId(false) === context.peerId) setMediaAccess(access);
+  subscribeOn(rootScope)('bot_frame_access', ({botId, access}) => {
+    if(botId.toPeerId(false) === context.peerId) setFrameAccess(access);
   });
 
   const shouldShow = createMemo(() => {
     return botInfo() && (
       seenEmojiStatusFlag() ||
-      locationPermission() != null ||
-      MEDIA_ACCESS_ROWS.some(({kind}) => mediaAccess()?.[kind] !== undefined)
+      FRAME_ACCESS_ROWS.some(({kind}) => frameAccess()?.[kind] !== undefined)
     );
   });
 
@@ -1977,18 +1967,11 @@ PeerProfile.BotPermissions = () => {
           icon="emoji_filled"
           title="BotAllowAccessToEmojiStatus"
         />
-        <BotPermissionRow
-          when={locationPermission() != null}
-          checked={locationPermission() === 'true'}
-          onChange={(checked) => rootScope.managers.appBotsManager.writeBotInternalStorage(context.peerId, 'locationPermission', String(checked))}
-          icon="location_filled"
-          title="BotAllowAccessToLocation"
-        />
-        <For each={MEDIA_ACCESS_ROWS}>{({kind, icon, title}) => (
+        <For each={FRAME_ACCESS_ROWS}>{({kind, icon, title}) => (
           <BotPermissionRow
-            when={mediaAccess()?.[kind] !== undefined}
-            checked={!!mediaAccess()?.[kind]}
-            onChange={(checked) => rootScope.managers.appBotsManager.setBotMediaAccess(context.peerId.toUserId(), {[kind]: checked})}
+            when={frameAccess()?.[kind] !== undefined}
+            checked={!!frameAccess()?.[kind]}
+            onChange={(checked) => rootScope.managers.appBotsManager.setBotFrameAccess(context.peerId.toUserId(), {[kind]: checked})}
             icon={icon}
             title={title}
           />
