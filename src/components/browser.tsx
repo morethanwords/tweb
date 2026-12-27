@@ -1697,7 +1697,11 @@ export function openInstantViewInAppBrowser({
     createComputed(() => {
       const loadedPage = pageResource();
       if(loadedPage) {
-        setPageStore(reconcile(loadedPage));
+        batch(() => {
+          setPageStore(reconcile(loadedPage));
+          // reconcile fills the store's own array, and the page's list of blocks wakes only for a new one
+          setPageStore('blocks', loadedPage.blocks.slice());
+        });
       }
     });
 

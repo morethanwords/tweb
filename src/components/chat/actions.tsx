@@ -22,7 +22,8 @@ import {formatFullSentTime} from '@helpers/date';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import wrapEmojiStatus from '@components/wrappers/emojiStatus';
 import createMiddleware from '@helpers/solid/createMiddleware';
-import {attachClickEvent} from '@helpers/dom/clickEvent';
+import Modes from '@config/modes';
+import anchorCallback from '@helpers/dom/anchorCallback';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
 import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import {AckedResult} from '@lib/superMessagePort';
@@ -172,9 +173,9 @@ function ActionsPlateBody(props: {
                 if(middleware()) emoji.replaceWith(wrapped);
               });
 
-              const link = document.createElement('a');
+              const link = anchorCallback(() => void hotReloadGuard.showPremiumPopup({feature: 'emoji_status'}));
               link.append(i18n('BoostingPremium'));
-              attachClickEvent(link, () => hotReloadGuard.showPremiumPopup({feature: 'emoji_status'}));
+              if(!Modes.a11y) link.tabIndex = -1;
 
               const text = i18n('ReportSpamUserEmojiStatusHint', [emoji, link]);
               text.classList.add('pinned-actions-text');

@@ -47,6 +47,7 @@ import {HIDDEN_PEER_ID} from '@appManagers/constants';
 import {rgbIntToHex} from '@helpers/color';
 import type {MyStarGift} from '@appManagers/appGiftsManager';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
 import attachClickEventRef from '@helpers/solid/attachClickEventRef';
 import ListenerSetter from '@helpers/listenerSetter';
 import {resolveFirst} from '@solid-primitives/refs';
@@ -336,10 +337,13 @@ const PeerProfile = (props: {
     if(shown || wasShown) props.onSearchSuperHeld?.(shown);
   }));
 
+  let profileContent!: HTMLDivElement;
   // the plain profile opens at its top, not where the widget was scrolled to
   const openNativeProfile = () => {
     setShowNativeProfile(true);
     props.scrollable.container.scrollTop = 0;
+    // the pressed button is gone with the widget's page
+    if(Modes.a11y) refocusIfLost(profileContent, {focusVisible: false});
   };
 
   return (
@@ -350,6 +354,8 @@ const PeerProfile = (props: {
           when={widgetPage()}
           fallback={
             <div
+              ref={profileContent}
+              tabIndex={Modes.a11y && showNativeProfile() ? -1 : undefined}
               class={classNames(
                 'profile-content',
                 (value.hasSavedMusic || value.walletCard) && 'has-music',

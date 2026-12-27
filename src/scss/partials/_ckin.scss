@@ -135,6 +135,12 @@
       padding: .15em .4em;
       border-radius: .25em;
       background: rgb(0 0 0 / 78%);
+
+      // Still in the accessibility tree: a text that came together with its region would not be read out.
+      &:empty {
+        display: block;
+        padding: 0;
+      }
     }
 
     @include animation-level(2) {

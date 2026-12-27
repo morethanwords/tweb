@@ -1,6 +1,6 @@
 import {PageBlock, PageListItem, PageListOrderedItem, RichMessage} from '@layer';
 
-type ListItem = PageListItem | PageListOrderedItem;
+export type ListItem = PageListItem | PageListOrderedItem;
 type List = PageBlock.pageBlockList | PageBlock.pageBlockOrderedList;
 
 type UpdateResult<T> = {

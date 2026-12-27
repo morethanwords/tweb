@@ -1861,4 +1861,22 @@ describe('InstantViewBlocks streaming updates', () => {
     expect(finalized.container.querySelector('[data-reveal-hidden]')).toBeNull();
     finalized.dispose();
   });
+
+  test('blocks in list items follow every change, not the first alone', async() => {
+    const list = (value: string): PageBlock => ({_: 'pageBlockList', items: [
+      {_: 'pageListItemBlocks', pFlags: {}, blocks: [paragraph(text(value))]}
+    ]});
+    const at = (revision: number) => ({
+      blocks: [list('a' + revision), list('b' + revision)],
+      revision,
+      phase: 'final' as const
+    });
+    const [snapshot, setSnapshot] = createSignal(at(1));
+    const {container, dispose} = renderRevealPage(snapshot, ({blocks}) => blocks);
+    for(const revision of [2, 3, 4]) {
+      setSnapshot(at(revision));
+      await vi.waitFor(() => expect(container.textContent).toBe(`a${revision}b${revision}`));
+    }
+    dispose();
+  });
 });

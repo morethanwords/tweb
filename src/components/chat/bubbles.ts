@@ -54,7 +54,7 @@ import findUpTag from '@helpers/dom/findUpTag';
 import {hideToast, toastNew} from '@components/toast';
 import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import {attachClickEvent, CLICK_EVENT_NAME, simulateClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, CLICK_EVENT_NAME, isKeyboardClick, simulateClickEvent} from '@helpers/dom/clickEvent';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import htmlToDocumentFragment from '@helpers/dom/htmlToDocumentFragment';
 import reflowScrollableElement from '@helpers/dom/reflowScrollableElement';
@@ -97,6 +97,7 @@ import SuperIntersectionObserver, {IntersectionCallback} from '@helpers/dom/supe
 import generateFakeIcon from '@components/generateFakeIcon';
 import copyFromElement from '@helpers/dom/copyFromElement';
 import {getCodeBlockClickTarget, toggleCodeBlockWrap} from '@helpers/dom/codeBlockClick';
+import pressCodeBlock from '@components/pressCodeBlock';
 import setAttachmentSize, {EXPAND_TEXT_WIDTH} from '@helpers/setAttachmentSize';
 import wrapWebPageDescription from '@components/wrappers/webPageDescription';
 import wrapWebPageTitle from '@components/wrappers/webPageTitle';
@@ -1717,6 +1718,16 @@ export default class ChatBubbles {
         return element.dataset.docId ? getMediaPeekDocSource(element) : this.getMediaPeekSource(element);
       }
     });
+    // Enter and Space come as a click with no mousedown, which the listener of a mouse's press below waits for.
+    // Without the layer Enter in the chat is the composer's, a focused button or not.
+    // Before the bubbles' own: that one can end the selection, and the press would then count twice.
+    this.listenerSetter.add(this.scrollable.container)('click', (e) => {
+      const codeTarget = Modes.a11y && isKeyboardClick(e) && e.target && getCodeBlockClickTarget(e.target);
+      if(!codeTarget || this.chat.selection.isSelecting) return;
+      cancelEvent(e);
+      pressCodeBlock(codeTarget);
+    });
+
     this.listenBubbleClicks(this.scrollable.container, this.listenerSetter);
 
     this.listenerSetter.add(this.scrollable.container)('mousedown', (e) => {

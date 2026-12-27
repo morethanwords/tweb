@@ -14,6 +14,7 @@
 import type {Mock} from 'vitest';
 import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {ChatType} from '@components/chat/chatType';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 
 const moduleMocks = vi.hoisted(() => {
@@ -180,6 +181,19 @@ export async function loadChatBubbles() {
 }
 
 type ChatBubblesClass = typeof import('@components/chat/bubbles').default;
+
+/** The scroll container of a plain chat's bubbles, their own listeners on it, in the page. */
+export async function mountChatBubbles(chat: Record<string, any> = {}) {
+  const {container} = constructChatBubbles((await loadChatBubbles()).bubbles.default, {
+    type: ChatType.Chat,
+    peerId: 100,
+    container: document.createElement('div'),
+    log: makeChatLogMock(),
+    ...chat
+  }).scrollable;
+  document.body.append(container);
+  return container;
+}
 
 export function anything(): any {
   return new Proxy(function() {}, {

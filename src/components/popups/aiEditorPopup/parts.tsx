@@ -10,12 +10,14 @@ import {Skeleton} from '@components/skeleton';
 import deferredPromise from '@helpers/cancellablePromise';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import anchorCallback from '@helpers/dom/anchorCallback';
+import createStatusRegion from '@helpers/dom/createStatusRegion';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import {hotListen} from '@helpers/hotModule';
 import {keepMe} from '@helpers/keepMe';
 import prepareTextWithEntitiesForCopying from '@helpers/prepareTextWithEntitiesForCopying';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {I18nTsx} from '@helpers/solid/i18n';
+import {i18n} from '@lib/langPack';
 import {requestRAF} from '@helpers/solid/requestRAF';
 import classNames from '@helpers/string/classNames';
 import {AiComposeTone} from '@layer';
@@ -137,6 +139,7 @@ export const Result = (props: {
   overrideTitle?: JSX.Element;
   emojify?: boolean;
   onEmojify?: () => void;
+  emojifyRef?: (element: HTMLElement) => void;
   isAppearing?: boolean;
   useDiffText?: boolean;
   onPendingChange?: (pending: boolean) => void;
@@ -225,16 +228,31 @@ export const Result = (props: {
     }
   });
 
+  const status = createStatusRegion();
+  createEffect(() => {
+    if(!popupContext.shown()) return;
+    const {state} = composedMessage;
+    // a kept result comes in place of another with no change of the state
+    if(state === 'ready') composedMessage();
+    const text = state === 'ready' ? i18n('AiEditor.Result') :
+      state !== 'errored' ? i18n('Loading') :
+        isPremiumFloodError() ? i18n('AiEditor.PremiumFlood', [document.createElement('span')]) : i18n('AiEditor.ComposeError');
+    // A live region is read out for what changes in it once it is in the page: a kept result is ready before that.
+    const timeout = setTimeout(() => status.replaceChildren(text));
+    onCleanup(() => clearTimeout(timeout));
+  });
+
   return (
     <>
       <div class={previewStyles.resultHeader}>
         <div class={previewStyles.resultTitleWrapper}>
+          {status}
           <Show when={props.overrideTitle} fallback={<I18nTsx key='AiEditor.Result' class={previewStyles.resultTitle} />}>
             {props.overrideTitle}
           </Show>
         </div>
         <Show when={props.onEmojify}>
-          <EmojifyCheckbox checked={!!props.emojify} onClick={() => props.onEmojify?.()} />
+          <EmojifyCheckbox ref={props.emojifyRef} checked={!!props.emojify} onClick={() => props.onEmojify?.()} />
         </Show>
       </div>
       <div class={previewStyles.resultContent}>

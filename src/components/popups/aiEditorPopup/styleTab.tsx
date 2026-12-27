@@ -3,6 +3,8 @@ import {IconTsx} from '@components/iconTsx';
 import Scrollable from '@components/scrollable2';
 import {Skeleton} from '@components/skeleton';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
+import Modes from '@config/modes';
+import {getMovedFocusOptions} from '@helpers/dom/focusTrap';
 import {HeightTransition} from '@helpers/solid/heightTransition';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {useEdgeAutoScroll} from '@helpers/solid/useEdgeAutoScroll';
@@ -46,6 +48,16 @@ export const StyleTab = () => {
     resultTextSignal: [resultText],
     resultRichMessageSignal: [resultRichMessage]
   } = context;
+
+  // a switch by the original goes once there is a result, which has one of its own: the focus goes over to it
+  let emojifyCheckbox: HTMLElement | undefined;
+  const setEmojifyCheckbox = (element: HTMLElement) => emojifyCheckbox = element;
+  const switchEmojify = (on: boolean) => {
+    const focused = Modes.a11y && !!emojifyCheckbox && emojifyCheckbox.ownerDocument.activeElement === emojifyCheckbox;
+    chooseByUser(context, () => setEmojify(on));
+    // the original's switch is pressed inside a batch of its own: the result's one is there after it
+    if(focused) queueMicrotask(() => emojifyCheckbox?.focus(getMovedFocusOptions()));
+  };
 
   const hasArrows = !IS_TOUCH_SUPPORTED;
 
@@ -296,15 +308,17 @@ export const StyleTab = () => {
             <Original
               isAppearing={false}
               text={originalText}
+              emojifyRef={setEmojifyCheckbox}
               onEmojify={!emojify() && !selectedTone() && !promptSelected() ?
-                () => chooseByUser(context, () => setEmojify(true)) :
+                () => switchEmojify(true) :
                 undefined}
             />
             <Show when={emojify() || selectedTone() || appliedPrompt()}>
               <Divider />
               <Result
                 emojify={emojify()}
-                onEmojify={() => chooseByUser(context, () => setEmojify(!emojify()))}
+                emojifyRef={setEmojifyCheckbox}
+                onEmojify={() => switchEmojify(!emojify())}
                 onPendingChange={setPromptPending}
                 composeMessageWithAiArgs={{
                   text: originalText,

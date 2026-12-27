@@ -16,6 +16,7 @@ import {afterQuietPeriod} from '@helpers/schedulers/debounce';
 import getLayoutScale from '@helpers/dom/getLayoutScale';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import {toastNew} from '@components/toast';
+import {getMovedFocusOptions, isFocusWithinOrLost} from '@helpers/dom/focusTrap';
 import toastError from '@components/toastError';
 import NewsInterests from '@components/news/interests';
 import {createNewsMenu, getNewsAdButtons} from '@components/news/menu';
@@ -2143,6 +2144,14 @@ function NewsIsland(props: {chatOpen: boolean}) {
     return tab() === 'added' ? 'News.Empty.Added' : 'News.Empty.ForYou';
   };
 
+  const isFeedEmpty = () => !posts().length && !!feed()?.isEnd();
+  const isFeedFailed = () => !!feed()?.failed();
+  const statusKey = (): LangPackKey | undefined => {
+    if(!visible()) return;
+    if(isFeedFailed()) return 'News.LoadFailed';
+    if(isFeedEmpty()) return emptyKey();
+  };
+
   let island!: HTMLElement, unseenChat: Animation | undefined, islandFade: Animation | undefined;
   let islandHidden = false;
 
@@ -2281,6 +2290,11 @@ function NewsIsland(props: {chatOpen: boolean}) {
     holdWayBack(chat.peerId, true);
   });
 
+  const focusOpenedChat = () => {
+    if(!Modes.a11y || !isFocusWithinOrLost(island)) return;
+    appImManager.chat?.bubbles?.scrollable?.container.focus(getMovedFocusOptions());
+  };
+
   const revealChat = (container: HTMLElement) => {
     opening = undefined;
     showChat();
@@ -2296,6 +2310,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
       islandHidden = true;
       setNewsHoldsColumn(false);
       fade?.cancel();
+      focusOpenedChat();
     };
 
     if(fade) {
@@ -2314,6 +2329,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
   subscribeOn(appImManager)('peer_ready', async(chat) => {
     const peerId = opening;
     if(!peerId || chat.peerId !== peerId) {
+      // opened by a link in a post
+      if(!peerId && chat.fromNews && chat === appImManager.chat) focusOpenedChat();
       return;
     }
 
@@ -2773,13 +2790,14 @@ function NewsIsland(props: {chatOpen: boolean}) {
       class={styles.settingsButton}
       icon="settings"
       ariaLabel="News.Settings"
-      onClick={openSettings}
+      // A promise would disable the button till it settles, and drop the focus.
+      onClick={() => void openSettings()}
     />
   ));
   const feedPanelId = createUniqueId();
   const tabsControl = resolveChildren(() => <NewsTabs value={tab()} panel={feedPanelId} onChange={switchTab} onReselect={() => onNewPosts()} />);
   const searchControl = <div class={styles.search}>{inputSearch.container}</div> as HTMLElement;
-  const modeControl = resolveChildren(() => <NewsModeButton expanded={expanded()} onClick={toggleMode} />);
+  const modeControl = resolveChildren(() => <NewsModeButton expanded={expanded()} onClick={() => void toggleMode()} />);
   const moreControl = ButtonMenuToggle({
     direction: 'bottom-left',
     buttons: [{
@@ -2858,6 +2876,9 @@ function NewsIsland(props: {chatOpen: boolean}) {
         class={classNames(styles.island, isNewsOpen() && styles.islandOpen)}
         inert={Modes.a11y && !visible() ? true : undefined}
       >
+        <span class="sr-only" role="status">
+          <Show when={statusKey()} keyed>{(key) => i18n(key)}</Show>
+        </span>
         <div class={styles.islandContent}>
           <header ref={header} class={styles.header}>
             <div ref={headerLead} class={styles.lead} />
@@ -2912,7 +2933,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
                   </div>
                 </Show>
               </div>
-              <Show when={!posts().length && feed()?.isEnd()}>
+              <Show when={isFeedEmpty()}>
                 <div class={styles.empty}>
                   {i18n(emptyKey())}
                   <Show when={tab() === 'forYou' && !query()}>
@@ -2929,7 +2950,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
                   </Button>
                 </div>
               </Show>
-              <Show when={feed()?.failed()}>
+              <Show when={isFeedFailed()}>
                 <div class={styles.empty}>
                   {i18n('News.LoadFailed')}
                   <Button class={classNames('btn-transparent', styles.retry)} onClick={(e) => (focusFeedEnd(e), feed()?.retry())}>
