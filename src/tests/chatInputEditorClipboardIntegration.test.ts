@@ -12,6 +12,8 @@ import {AllSelection, Plugin, TextSelection} from '@tiptap/pm/state';
 import {CellSelection} from '@tiptap/pm/tables';
 import {createChatInputEditorTestData} from '@components/chat/inputEditor/testData';
 import {copiedRange} from '@components/chat/inputEditor/selectionSlice';
+import {escapeHtmlQuotes} from '@helpers/string/encodeEntities';
+import {richMediaItemBlock} from '@components/chat/inputEditor/richMedia';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 import type {PageBlock, Photo, RichMessage} from '@layer';
 
@@ -216,6 +218,44 @@ describe('Tiptap chat input editor: Clipboard', () => {
     const list = (logicalContent(tiptap) as JSONContent[]).find((node) => node.type === 'orderedList')!;
     expect(list.attrs!.start).toBe(start);
     expect(list.content).toHaveLength(2);
+  });
+
+  test.each([
+    {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'unseen'}},
+    {_: 'pageBlockFooter', text: {_: 'textPlain', text: 'unseen'}},
+    {_: 'pageBlockThinking', text: {_: 'textPlain', text: 'unseen'}},
+    {_: 'pageBlockDetails', pFlags: {}, title: {_: 'textPlain', text: 'unseen'}, blocks: []}
+  ])('a page\'s $_ is not pasted as a block whose text the field does not show', (block) => {
+    const {editor} = mountEditor();
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    const element = document.createElement('div');
+    element.dataset.opaqueRichBlock = '';
+    element.dataset.richBlock = JSON.stringify(block);
+    element.textContent = 'label';
+    tiptap.view.pasteHTML(element.outerHTML, new Event('paste') as ClipboardEvent);
+
+    expect(tiptap.state.doc.textContent).toBe('label');
+    expect(JSON.stringify(editor.getRichMessage().input.blocks)).not.toContain('unseen');
+  });
+
+  test.each([
+    {name: 'media', html: `<figure data-rich-media="" data-rich-block="${escapeHtmlQuotes(JSON.stringify(richMediaItemBlock('photo', '1')))}" ` +
+      'photos="x" documents="x" previewurl="x"></figure><p>after</p>',
+    attrs: {photos: [], documents: [], previewUrl: ''}},
+    {name: 'mention', html: '<p><a class="follow" data-follow="42" href="#42" userid="7">name</a></p>', attrs: {userId: '42'}}
+  ])('a page\'s own attributes do not take the place of what is read of a $name', ({html, attrs}) => {
+    const {editor} = mountEditor();
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+
+    const found: Record<string, unknown>[] = [];
+    tiptap.state.doc.descendants((node) => {
+      if(node.type.name === 'richMedia') found.push(node.attrs);
+      node.marks.forEach((mark) => mark.type.name === 'mentionName' && found.push(mark.attrs));
+    });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject(attrs);
+    expect(() => editor.getRichMessage()).not.toThrow();
   });
 
   test.each([false, true])('keeps a whole list\'s start implicit, reversed=%s', (reversed) => {

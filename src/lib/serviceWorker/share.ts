@@ -1,5 +1,7 @@
 import {log, serviceMessagePort} from '@lib/serviceWorker/index.service';
 
+const ctx = self as any as ServiceWorkerGlobalScope;
+
 const deferred: {[id: string]: ShareData[]} = {};
 
 function parseFormData(formData: FormData): ShareData {
@@ -39,7 +41,8 @@ export default function onShareFetch(event: FetchEvent, params: string) {
   const promise = event.request.formData()
   .then((formData) => {
     processShareEvent(formData, event.resultingClientId)
-    return Response.redirect('..');
+    // not a relative address: it would be read from the worker's own one, and `..` led out of the app's folder
+    return Response.redirect(ctx.registration.scope);
   });
 
   event.respondWith(promise);

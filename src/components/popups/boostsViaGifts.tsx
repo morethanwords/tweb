@@ -8,6 +8,7 @@ import {Accessor, For, JSX, createEffect, createMemo, createSignal, onCleanup, u
 import tsNow from '@helpers/tsNow';
 import showDatePickerPopup from '@components/popups/datePicker';
 import {formatFullSentTime, formatMonthsDuration} from '@helpers/date';
+import sliceStart from '@helpers/string/sliceStart';
 import Star3D from '@components/star3D';
 import Icon from '@components/icon';
 import {AvatarNew} from '@components/avatarNew';
@@ -553,7 +554,7 @@ export default async function showBoostsViaGiftsPopup(
             let value = target.value;
             const isOverflow = value.length > 128;
             if(isOverflow) {
-              target.value = value = value.slice(0, 128);
+              target.value = value = sliceStart(value, 128);
             }
 
             setAdditionalPrize(value);

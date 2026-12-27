@@ -103,6 +103,7 @@ import getMarkupInSelection from '@helpers/dom/getMarkupInSelection';
 import isNodeFullyInsideRange from '@helpers/dom/isNodeFullyInsideRange';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 import {concatTextsWithEntities} from '@lib/richTextProcessor/concatTextsWithEntities';
+import {sliceTextWithEntities} from '@lib/richTextProcessor/sliceTextWithEntities';
 import {shouldShufflePollOptions, shufflePollOptions} from './bubbleParts/pollMessageContent/shuffle';
 import {truncateTextWithEntities} from '@lib/richTextProcessor/truncateTextWithEntities';
 import {pollOptionToLink} from './bubbleParts/pollMessageContent/pollToOptionLink';
@@ -2789,16 +2790,7 @@ export default class ChatContextMenu {
       maxLength = Math.min(value.length - whitespaceLength, maxLength);
     }
     if(value.length > maxLength) {
-      value = value.slice(0, maxLength);
-      entities = entities
-      .filter((entity) => entity.offset !== undefined && entity.offset < maxLength)
-      .map((entity) => {
-        if(entity.offset !== undefined && entity.length !== undefined && (entity.offset + entity.length) > maxLength) {
-          entity.length = maxLength - entity.offset;
-        }
-
-        return entity;
-      });
+      ({text: value, entities} = sliceTextWithEntities(value, entities, 0, maxLength, {keepCut: true}));
     }
 
     await this.replyWithQuote(messageWithText, {

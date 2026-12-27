@@ -12,24 +12,14 @@ export default function getAbbreviation(str: string, onlyFirst = false): {
   if(!splitted[0]) return {text: '', entities: []};
 
   const entities: MessageEntity.messageEntityEmoji[] = [];
+  const getInitial = (word: string, offset = 0) => {
+    const emoji = word.match(EMOJI_REG_EXP)?.[0];
+    if(emoji) entities.push({...getEmojiEntityFromEmoji(emoji), offset});
+    return emoji || [...word][0];
+  };
 
-  const firstEmojiMatch = splitted[0].match(EMOJI_REG_EXP);
-  const first = firstEmojiMatch?.[0] || splitted[0][0];
-  if(firstEmojiMatch) {
-    entities.push(getEmojiEntityFromEmoji(first));
-  }
+  const first = getInitial(splitted[0]);
+  if(onlyFirst || splitted.length === 1) return {text: first, entities};
 
-  const length = splitted.length;
-  if(onlyFirst || length === 1) return {text: first, entities};
-
-  const lastEmojiMatch = splitted[length - 1].match(EMOJI_REG_EXP);
-  const last = lastEmojiMatch?.[0] || splitted[length - 1][0];
-  if(lastEmojiMatch) {
-    entities.push({
-      ...getEmojiEntityFromEmoji(last),
-      offset: first.length
-    });
-  }
-
-  return {text: first + last, entities};
+  return {text: first + getInitial(splitted[splitted.length - 1], first.length), entities};
 }

@@ -1,4 +1,5 @@
 import {Chat, ChannelParticipant, ChatParticipant, ChatParticipants} from '@layer';
+import sliceStart from '@helpers/string/sliceStart';
 import emojiRegExp from '@vendor/emoji/regex';
 import {isParticipantAdmin, isParticipantCreator} from '@appManagers/utils/chats/isParticipantAdmin';
 import hasRights from '@appManagers/utils/chats/hasRights';
@@ -20,10 +21,7 @@ export function removeMemberTagEmoji(text: string) {
 }
 
 export function cleanMemberTag(text: string) {
-  return removeMemberTagEmoji(text)
-  .replace(/\s+/g, ' ')
-  .trim()
-  .slice(0, MEMBER_TAG_MAX_LENGTH);
+  return sliceStart(removeMemberTagEmoji(text).replace(/\s+/g, ' ').trim(), MEMBER_TAG_MAX_LENGTH);
 }
 
 export function canHaveMemberTags(chat: Chat) {

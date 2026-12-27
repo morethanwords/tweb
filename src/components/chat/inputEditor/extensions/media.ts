@@ -51,7 +51,7 @@ import {
   opaqueRichBlockLabel,
   serializedOpaqueRichBlock
 } from '@components/chat/inputEditor/extensions/richBlockSerialization';
-import {renderReadonlyRichText} from '@components/chat/inputEditor/extensions/nodeViewHelpers';
+import {renderReadonlyRichText, ruleAttribute} from '@components/chat/inputEditor/extensions/nodeViewHelpers';
 
 const RICH_MEDIA_UPLOAD_HIDE_DURATION = 200;
 
@@ -107,18 +107,18 @@ export const ChatRichMedia = Node.create({
 
   addAttributes() {
     return {
-      block: {default: null, rendered: false},
-      captionCredit: {default: null, rendered: false},
-      documents: {default: [], rendered: false},
-      photos: {default: [], rendered: false},
-      previewUrl: {default: '', rendered: false},
-      previewUrls: {default: [], rendered: false},
-      uploadAction: {default: '', rendered: false},
-      uploadActiveIndex: {default: -1, rendered: false},
-      uploadGrouped: {default: false, rendered: false},
-      uploadId: {default: '', rendered: false},
-      uploadItems: {default: [], rendered: false},
-      uploadPreviewUrls: {default: [], rendered: false}
+      block: ruleAttribute(null),
+      captionCredit: ruleAttribute(null),
+      documents: ruleAttribute([]),
+      photos: ruleAttribute([]),
+      previewUrl: ruleAttribute(''),
+      previewUrls: ruleAttribute([]),
+      uploadAction: ruleAttribute(''),
+      uploadActiveIndex: ruleAttribute(-1),
+      uploadGrouped: ruleAttribute(false),
+      uploadId: ruleAttribute(''),
+      uploadItems: ruleAttribute([]),
+      uploadPreviewUrls: ruleAttribute([])
     };
   },
 

@@ -19,7 +19,7 @@ import {
   opaqueRichBlockLabel,
   serializedOpaqueRichBlock
 } from '@components/chat/inputEditor/extensions/richBlockSerialization';
-import {renderReadonlyRichText} from '@components/chat/inputEditor/extensions/nodeViewHelpers';
+import {renderReadonlyRichText, ruleAttribute} from '@components/chat/inputEditor/extensions/nodeViewHelpers';
 
 const RICH_MEDIA_NODE_VIEW_ATTRIBUTES = new Set([
   'data-rich-block',
@@ -64,8 +64,8 @@ export const ChatRichMap = Node.create({
 
   addAttributes() {
     return {
-      block: {default: null, rendered: false},
-      captionCredit: {default: null, rendered: false}
+      block: ruleAttribute(null),
+      captionCredit: ruleAttribute(null)
     };
   },
 

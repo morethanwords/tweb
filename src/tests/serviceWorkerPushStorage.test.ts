@@ -2,12 +2,14 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
+import {APP_URL, deliverPush} from '@/tests/helpers/servicePush';
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn((): Promise<unknown> => Promise.reject(new Error('TIMEOUT'))),
   invokeVoid: vi.fn(),
   getClientAccount: vi.fn(async() => 1),
   isUsingPasscode: vi.fn(async() => false),
+  passcodeKnown: undefined as boolean | undefined,
   save: vi.fn(),
   read: (_key: string): Promise<unknown> => new Promise(() => {})
 }));
@@ -17,8 +19,11 @@ vi.mock('@lib/serviceWorker/index.service', async() => ({
   serviceMessagePort: {invoke: mocks.invoke, invokeVoid: mocks.invokeVoid}
 }));
 vi.mock('@lib/serviceWorker/clientAccounts', () => ({default: mocks.getClientAccount}));
-vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: () => mocks.isUsingPasscode()}}));
-vi.mock('@lib/passcode/keyStore', () => ({default: {get: async(): Promise<undefined> => undefined}}));
+vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {
+  isUsingPasscode: () => mocks.isUsingPasscode(),
+  isUsingPasscodeUndeferred: () => mocks.passcodeKnown
+}}));
+vi.mock('@lib/passcode/keyStore', () => ({default: {getUndeferred: (): undefined => undefined}}));
 vi.mock('@lib/files/idb', () => ({
   default: class {
     get(key: string) {
@@ -77,15 +82,7 @@ describe('an encrypted push that starts the worker', () => {
 
     await loadFreshPushModule();
 
-    const showNotification = vi.fn(async() => {});
-    (window as any).registration = {showNotification};
-    (window as any).clients = {matchAll: async(): Promise<any[]> => []};
-
-    let handled: Promise<unknown> | undefined;
-    window.dispatchEvent(Object.assign(new Event('push'), {
-      data: {json: () => ({p: 'AAAAencrypted'})},
-      waitUntil: (promise: Promise<unknown>) => handled = promise
-    }));
+    const {showNotification, handled} = deliverPush({p: 'AAAAencrypted'});
     expect(handled, 'the push was not waited for').toBeDefined();
 
     storageRead.resolve();
@@ -105,19 +102,53 @@ describe('an encrypted push', () => {
 
     await loadFreshPushModule();
 
-    const showNotification = vi.fn(async() => {});
-    (window as any).registration = {showNotification};
-    (window as any).clients = {matchAll: async(): Promise<any[]> => []};
-
-    let handled: Promise<unknown> | undefined;
-    window.dispatchEvent(Object.assign(new Event('push'), {
-      data: {json: () => ({p: 'CCCCencrypted'})},
-      waitUntil: (promise: Promise<unknown>) => handled = promise
-    }));
+    const {showNotification, handled} = deliverPush({p: 'CCCCencrypted'});
     await handled;
 
     expect(mocks.invoke).toHaveBeenCalledWith('decryptPush', {p: 'CCCCencrypted', keyIdBase64: 'CCCC'}, undefined, undefined, undefined, 1000);
     expect(showNotification).toHaveBeenCalledWith('Telegram', expect.objectContaining({data: expect.objectContaining({accountNumber: 3})}));
+  });
+});
+
+describe('a push with tabs open', () => {
+  const push = {loc_key: 'MESSAGE_TEXT', loc_args: [] as string[], title: 'Ann', description: 'Hi', mute: '0', random_id: 1, custom: {from_id: '5', msg_id: '1'}};
+  const windows: any[] = ['1', '2'].map((id) => ({id, url: APP_URL}));
+
+  const send = async(answer: (client: any) => Promise<unknown>) => {
+    mocks.read = async(): Promise<undefined> => undefined;
+    await loadFreshPushModule();
+    mocks.invoke.mockImplementation((async(type: string, _payload: unknown, _withAck: unknown, client: any) => {
+      expect(type).toBe('showsNotifications');
+      return answer(client);
+    }) as any);
+
+    const {showNotification, handled} = deliverPush(push, windows);
+    await handled;
+    return showNotification;
+  };
+
+  test('is left to a tab that shows notifications itself', async() => {
+    expect(await send(async(client) => client === windows[1])).not.toHaveBeenCalled();
+  });
+
+  test('is shown when no tab does: deactivated or not answering', async() => {
+    const showNotification = await send((client) => client === windows[0] ? Promise.resolve(false) : Promise.reject(new Error('TIMEOUT')));
+    expect(showNotification).toHaveBeenCalledWith('Ann', expect.objectContaining({body: 'Hi'}));
+  });
+
+  test('keeps its sender and text when the last tab has gone, and no one tells whether there is a passcode', async() => {
+    mocks.isUsingPasscode.mockImplementation(() => new Promise(() => {}));
+    const tabs = windows.splice(0);
+    const showNotification = await send(async() => false);
+    windows.push(...tabs);
+    expect(showNotification).toHaveBeenCalledWith('Ann', expect.objectContaining({body: 'Hi'}));
+  });
+
+  test('says nothing of its sender or text while the app is locked', async() => {
+    mocks.passcodeKnown = true;
+    const showNotification = await send(() => Promise.reject(new Error('no listener')));
+    mocks.passcodeKnown = undefined;
+    expect(showNotification).toHaveBeenCalledWith('Telegram', expect.objectContaining({body: 'You have a new message'}));
   });
 });
 

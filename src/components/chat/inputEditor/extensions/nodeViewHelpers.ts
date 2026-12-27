@@ -6,6 +6,14 @@ import {Decoration, DecorationSet} from '@tiptap/pm/view';
 import {richTextPlainText, richTextToTiptapInlineContent} from '@components/chat/inputEditor/richMessage';
 import type {RichText} from '@layer';
 
+/**
+ * An attribute that only the node's own rules read. Without a `parseHTML` of its own Tiptap reads it off the
+ * element's attribute of its name, over what the rule found: a pasted page could write anything there.
+ */
+export function ruleAttribute(defaultValue: unknown) {
+  return {default: defaultValue, rendered: false, parseHTML: (): null => null};
+}
+
 export function setElementAttributes(element: HTMLElement, attributes: Record<string, unknown>) {
   Object.entries(attributes).forEach(([name, value]) => {
     if(value === undefined || value === null || value === false) {

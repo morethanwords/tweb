@@ -86,6 +86,7 @@ export default class ServiceMessagePort<Master extends boolean = false> extends 
   downloadCancel: (payload: ServiceDownloadTaskPayload['id']) => void,
 }, {
   pushClick: (payload: PushNotificationObject) => void,
+  showsNotifications: (payload: void) => boolean,
   hello: (payload: void, source: MessageEventSource) => void,
   share: (payload: ShareData) => void,
   rtmpStreamTime: (payload: {callId: Long, time: string}) => void,

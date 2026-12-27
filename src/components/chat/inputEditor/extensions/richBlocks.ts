@@ -4,7 +4,6 @@ import {chatInputPlaceholderAttributes} from '@components/chat/inputEditor/place
 import classNames from '@helpers/string/classNames';
 import I18n from '@lib/langPack';
 import {
-  parsedOpaqueRichBlock,
   opaqueRichBlockLabel,
   opaqueRichBlockType,
   serializedOpaqueRichBlock
@@ -75,12 +74,7 @@ export const ChatOpaqueRichBlock = Node.create({
     };
   },
 
-  parseHTML() {
-    return [{
-      tag: '[data-opaque-rich-block]',
-      getAttrs: parsedOpaqueRichBlock
-    }];
-  },
+  // no `parseHTML`: a page can put any block on the clipboard, and its text would be sent with only its label seen here
 
   renderHTML({node, HTMLAttributes}) {
     const block = node.attrs.block;
