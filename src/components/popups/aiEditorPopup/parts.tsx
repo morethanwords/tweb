@@ -11,6 +11,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import createContextMenu from '@helpers/dom/createContextMenu';
+import {hotListen} from '@helpers/hotModule';
 import {keepMe} from '@helpers/keepMe';
 import prepareTextWithEntitiesForCopying from '@helpers/prepareTextWithEntitiesForCopying';
 import createMiddleware from '@helpers/solid/createMiddleware';
@@ -21,6 +22,7 @@ import {AiComposeTone} from '@layer';
 import {ComposeMessageWithAiArgs, ComposeMessageWithAiOkResultData} from '@lib/appManagers/aiTonesManager';
 import {LangPackKey} from '@lib/langPack';
 import {richMessageToPage} from '@lib/richMessage';
+import rootScope from '@lib/rootScope';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {children, createComputed, createEffect, createMemo, createReaction, createResource, createSignal, createUniqueId, For, JSX, Match, onCleanup, ParentProps, Show, Switch} from 'solid-js';
 import {Transition, TransitionGroup} from 'solid-transition-group';
@@ -100,6 +102,7 @@ export const CopyResultButton = () => {
 
 const MAX_CACHED_COMPOSED_MESSAGES = 50;
 export const cachedComposedMessages: Map<string, ComposeMessageWithAiOkResultData> = new Map();
+hotListen(import.meta.hot, rootScope, 'account_switched', () => cachedComposedMessages.clear());
 
 const getCachedComposedMessageKey = (args: ComposeMessageWithAiArgs): string | undefined => {
   if(args.customPrompt) return undefined;

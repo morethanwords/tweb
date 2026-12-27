@@ -880,11 +880,15 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
               simulateClickEvent(payButtonElement);
 
               const diff = tmpPassword.valid_until - getServerTime() - 5;
-              setTimeout(() => {
+              const timeout = setTimeout(() => {
                 if(lastTmpPasword === tmpPassword) {
                   lastTmpPasword = undefined;
                 }
               }, diff * 1000);
+              middleware.onClean(() => {
+                clearTimeout(timeout);
+                lastTmpPasword = undefined;
+              });
             }
           });
         });

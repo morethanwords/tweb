@@ -1,7 +1,8 @@
 import type {AppManagers} from '@lib/managers';
 import bindManagersToAccount from '@lib/accounts/bindManagersToAccount';
 import {getManagersSession} from '@lib/accounts/getCurrentAccount';
-import {hotEffect} from '@helpers/hotModule';
+import rootScope from '@lib/rootScope';
+import {hotEffect, hotListen} from '@helpers/hotModule';
 import throttleWith from '@helpers/schedulers/throttleWith';
 import {getStoredWidgetHeights, MAX_REMEMBERED_HEIGHTS, onWidgetHeightRemembered, restoreWidgetHeights} from '@lib/widgetSandbox/sizing';
 // its listeners forget what goes with the messages, the heights read here included, before any widget has run
@@ -9,7 +10,7 @@ import '@lib/widgetSandbox/storage';
 
 const SAVE_DELAY = 2000;
 
-const saves = new Map<number, () => void>();
+const saves = new Map<number, ReturnType<typeof throttleWith>>();
 
 export function keepWidgetHeights(chatManagers: AppManagers) {
   const {accountNumber} = getManagersSession(chatManagers);
@@ -24,6 +25,12 @@ export function keepWidgetHeights(chatManagers: AppManagers) {
     if(stored?.length) restoreWidgetHeights(accountNumber, stored);
   });
 }
+
+// forgotten with the lock (@lib/widgetSandbox/storage), they are read again
+hotListen(import.meta.hot, rootScope, 'worker_replaced', () => {
+  saves.forEach((save) => save.clear());
+  saves.clear();
+});
 
 hotEffect(import.meta.hot, () => onWidgetHeightRemembered((key) => {
   if(key) saves.get(parseInt(key))?.();

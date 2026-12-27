@@ -8,7 +8,13 @@ vi.mock('@components/popups/peer', () => ({default: showPeerPopup}));
 vi.mock('@lib/appImManager', () => ({default: {openUrl}}));
 vi.mock('@lib/rootScope', () => ({
   default: {
-    addEventListener: (name: string, callback: (arg: any) => void) => listeners.set(name, callback)
+    addEventListener: (name: string, callback: (arg: any) => void) => {
+      const before = listeners.get(name);
+      listeners.set(name, (arg) => {
+        before?.(arg);
+        callback(arg);
+      });
+    }
   }
 }));
 
@@ -17,6 +23,7 @@ import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type {AppManagers} from '@lib/managers';
 import {handleWidgetAction, interceptWidgetActions} from '@lib/widgetSandbox/actions';
 import {createMessageWidgetStorage, getWidgetStorageSizes} from '@lib/widgetSandbox/storage';
+import {keepWidgetHeights} from '@lib/widgetSandbox/heights';
 import {getRememberedWidgetHeight, getWidgetKey, rememberWidgetHeight} from '@lib/widgetSandbox/sizing';
 import {getCurrentAccount, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
@@ -116,6 +123,38 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     vi.advanceTimersByTime(1000);
     expect(widgetsManager.setWidgetStorage).toHaveBeenCalledTimes(1);
     expect(widgetsManager.setWidgetStorage).toHaveBeenCalledWith(5, 10, {count: '3'}, expect.any(Number));
+  });
+
+  test('locked, the client writes what waits at once and keeps neither area in the page', async() => {
+    const storage = createMessageWidgetStorage(managers, 8 as PeerId, 13);
+    storage.commit('local', {a: '1'});
+    storage.commit('session', {b: '2'});
+    listeners.get('app_locked')!(undefined);
+    expect(widgetsManager.setWidgetStorage).toHaveBeenCalledWith(8, 13, {a: '1'}, expect.any(Number));
+
+    storage.commit('local', {a: '3'});
+    listeners.get('worker_replaced')!(undefined);
+    vi.advanceTimersByTime(1000);
+    expect(widgetsManager.setWidgetStorage).toHaveBeenCalledTimes(1);
+    widgetsManager.getWidgetStorage.mockResolvedValue({a: '1'});
+    expect(await createMessageWidgetStorage(managers, 8 as PeerId, 13).load()).toEqual({local: {a: '1'}, session: {}});
+  });
+
+  test('locked, the client keeps no heights of its widgets, and reads them again once unlocked', async() => {
+    const key = getWidgetKey(getCurrentAccount(), 8 as PeerId, 13);
+    const getWidgetHeights = vi.fn(async() => [['8_13', 320, 'wide']]);
+    const setWidgetHeights = vi.fn();
+    const chatManagers = {appWidgetsManager: {...widgetsManager, getWidgetHeights, setWidgetHeights}} as any as AppManagers;
+    keepWidgetHeights(chatManagers);
+    await vi.waitFor(() => expect(getRememberedWidgetHeight(key)).toBe(320));
+
+    rememberWidgetHeight(key, 340, 'wide');
+    listeners.get('worker_replaced')!(undefined);
+    expect(getRememberedWidgetHeight(key)).toBeUndefined();
+    keepWidgetHeights(chatManagers);
+    await vi.waitFor(() => expect(getRememberedWidgetHeight(key)).toBe(320));
+    vi.advanceTimersByTime(3000);
+    expect(setWidgetHeights).not.toHaveBeenCalled();
   });
 
   test('writes at once when the widget hides, and the session area goes with its message', async() => {

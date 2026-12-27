@@ -498,7 +498,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   subscribeOn(rootScope)('news_feed_read', (position) => feeds.get(tabFeedKey('added'))?.onRead(position));
 
   const [viewCounts, setViewCounts] = createStore<Record<string, number>>({});
-  let heldViews: {list: NewsPost[], fullMids: Set<string>};
+  let heldViews: {list: NewsPost[], fullMids: Set<string>} | undefined;
   subscribeOn(rootScope)('messages_views', (list) => {
     const shown = untrack(posts);
     if(heldViews?.list !== shown) heldViews = {list: shown, fullMids: new Set(shown.flatMap((post) => post.parts.map((part) => makeFullMid(part))))};
@@ -510,7 +510,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     told.forEach(({peerId, mid, views}) => next[makeFullMid(peerId, mid)] = views);
     setViewCounts(reconcile(next));
   });
-  subscribeOn(rootScope)('account_switched', () => setViewCounts(reconcile({})));
+  subscribeOn(rootScope)('account_switched', () => {
+    heldViews = undefined;
+    setViewCounts(reconcile({}));
+  });
   const viewsOf = (message: Message.message) => {
     const base = message.views ?? 0;
     const counted = viewCounts[makeFullMid(message)];

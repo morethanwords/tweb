@@ -19,8 +19,11 @@ export type MainBroadcastChannelEvents = {
   // * turn them on again; a version without it reloads as it is.
   // * `olderThan`: only the tabs of a build older than this reload — a newer version asks them to, as their
   // * connections keep a database it upgrades at their version (every version reloads on it; `dropFlags` is always
-  // * there, as one before this field reads it unchecked)
-  reload: void | {dropFlags: string[], olderThan?: number};
+  // * there, as one before this field reads it unchecked).
+  // * `lock`: the site is locked: the workers go, and a tab that can stays in its page, the app closed behind the lock
+  // * screen. It names the workers that come after (`takeMainWorkerName`), a later lock's name being greater. A build
+  // * without the field starts again, which locks it too
+  reload: void | {dropFlags: string[], olderThan?: number, lock?: string};
   passcode: 'changing' | 'changed';
   slotsMoved: {from: string, test: boolean};
 };
@@ -83,6 +86,13 @@ export function emitOnMainChannel<E extends keyof MainBroadcastChannelEvents>(na
 // * this thread's mark on what it tells the others: a channel does not hear what it sends itself, but another one of
 // * the same thread does
 const THREAD_MARK = Math.random().toString(36).slice(2);
+
+/** `lastLock`: a clock set back must not make this one look older than it, or no tab would take it */
+export function announceLock(channel: BroadcastChannelWrapper<MainBroadcastChannelEvents>, lastLock: string) {
+  const lock = Math.max(Date.now(), (parseInt(lastLock) || 0) + 1) + '-' + THREAD_MARK;
+  channel.emit('reload', {dropFlags: [], lock});
+  return lock;
+}
 
 export function announceSlotsMoved() {
   emitOnMainChannel('slotsMoved', {from: THREAD_MARK, test: Modes.test});

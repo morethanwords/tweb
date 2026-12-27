@@ -13,6 +13,7 @@ import handleScrollSideEvent from '@helpers/dom/handleScrollSideEvent';
 import debounce from '@helpers/schedulers/debounce';
 import throttle from '@helpers/schedulers/throttle';
 import {AppManagers} from '@lib/managers';
+import noop from '@helpers/noop';
 import {logger} from '@lib/logger';
 import {AnimatedSuper} from '@components/animatedSuper';
 import {AnimatedCounter} from '@components/animatedCounter';
@@ -763,6 +764,11 @@ export default function createChatPinnedMessage(
       count = 1;
       pinnedIndex = 0;
       _setPinnedMessage();
+      // * reopened after a lock, the discussion may be up before its post
+      chat.getMessage(mid) || managers.appMessagesManager.reloadMessages(chat.peerId, [mid])
+      .then(() => {
+        if(!destroyed) _setPinnedMessage();
+      }, noop);
     },
     get pinnedMessages() {
       return pinnedMid ? {mid: pinnedMid, index: pinnedIndex, count: count ?? mids.length} : undefined;

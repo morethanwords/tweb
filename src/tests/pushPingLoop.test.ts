@@ -3,11 +3,12 @@ const mocks = vi.hoisted(() => ({
   getKeysIdsBase64: vi.fn((): Promise<string[]> => Promise.resolve([])),
   getAccounts: vi.fn((): Promise<any[]> => Promise.resolve([])),
   reload: vi.fn(),
-  deactivatedReason: undefined as string | undefined
+  deactivatedReason: undefined as string | undefined,
+  isLocked: false
 }));
 
 vi.mock('@lib/apiManagerProxy', () => ({
-  default: {pushSingleManager: {getKeysIdsBase64: mocks.getKeysIdsBase64}}
+  default: {pushSingleManager: {getKeysIdsBase64: mocks.getKeysIdsBase64}, isLocked: () => mocks.isLocked}
 }));
 vi.mock('@lib/accounts/accountController', () => ({
   default: {getAccounts: mocks.getAccounts}
@@ -88,7 +89,7 @@ describe('the push ping', () => {
   });
 });
 
-test('a deactivated tab tells the service worker that it shows nothing, and leaves it the click it reloads by', () => {
+test('a locked or deactivated tab tells the service worker that it shows nothing, and the deactivated one leaves it the click it reloads by', () => {
   const {manager} = setup(), listeners: Record<string, (payload?: any) => unknown> = {}, opened = vi.fn();
   manager.isAvailable = false;
   manager.serviceMessagePort.addEventListener = ((type: string, listener: () => unknown) => listeners[type] = listener) as any;
@@ -98,6 +99,11 @@ test('a deactivated tab tells the service worker that it shows nothing, and leav
   expect(listeners.showsNotifications()).toBe(true);
   listeners.pushClick({});
   expect(opened).toHaveBeenCalledOnce();
+
+  // * locked in its page
+  mocks.isLocked = true;
+  expect(listeners.showsNotifications()).toBe(false);
+  mocks.isLocked = false;
 
   mocks.deactivatedReason = 'version';
   expect(listeners.showsNotifications()).toBe(false);

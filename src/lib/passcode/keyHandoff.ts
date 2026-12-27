@@ -17,6 +17,11 @@ const countSiteStarts = () => window.localStorage.getItem(SITE_STARTS_KEY) || '0
 // * this page has started again with the site: it hands no key over any more
 let siteStartingAgain = false;
 
+/** The page went through the lock without starting again: it may hand a key over from here on */
+export function noteSiteUnlocked() {
+  siteStartingAgain = false;
+}
+
 // * each time: a lock asked for (its screen coming in) and then told to the site are two, and a key handed over between
 // * them, by another tab, is void too
 export function noteSiteStartingAgain() {

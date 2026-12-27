@@ -51,6 +51,7 @@ import {
 import pause from '@helpers/schedulers/pause';
 import whenIdle from '@helpers/schedulers/whenIdle';
 import noop from '@helpers/noop';
+import {hotListen} from '@helpers/hotModule';
 import {getAppWindow, onAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import {TONCENTER_BASE_URL, WalletStatuslessHostImpl, WalletSubmission, WalletSubmissionAnswer} from '@lib/wallet/engineHost';
@@ -295,6 +296,15 @@ type PreparedRotation = {
 };
 
 const sessions: Map<UserId, WalletSession> = new Map();
+
+// * the page goes on through the client's lock: without this the keys would stay open behind the lock screen
+hotListen(import.meta.hot, rootScope, 'app_locked', () => {
+  sessions.forEach((session) => {
+    session.vault.lock();
+    session.abandonRotation();
+    session.forgetParkedFunds();
+  });
+});
 
 /**
  * The key the server gives for a Telegram recipient, when it still derives their address: it spares the engine the
@@ -931,6 +941,10 @@ export default class WalletSession {
     return out;
   }
 
+  public forgetParkedFunds() {
+    this.parkedFunds.clear();
+  }
+
   private getParkedFunds(record: WalletCustodyRecord, refresh?: boolean) {
     let promise = this.parkedFunds.get(record.address);
     if(!promise || refresh) {
@@ -1263,6 +1277,7 @@ export default class WalletSession {
   }
 
   public prepareRotation(status: WalletStatus, quote: WalletRotationQuote): Promise<string[]> {
+    const {epoch} = this.vault;
     return this.runRotationStep(async() => {
       const record = await this.getRotatableRecord(status);
       const client = await this.getClient(status);
@@ -1271,6 +1286,10 @@ export default class WalletSession {
       const words = prepared.replacementRecoveryPhrase.phrase.trim().split(/\s+/);
       if(words.length < 12 || prepared.newPublicKey.length !== 32) {
         throw walletError('ROTATION_PREPARE_FAILED');
+      }
+
+      if(epoch !== this.vault.epoch) {
+        throw new WalletVaultLockedError();
       }
 
       this.abandonRotation();
@@ -1358,6 +1377,7 @@ export default class WalletSession {
     const client = await this.getClient(status);
     // Persist the new phrase before broadcast so a reload or lost reply cannot leave the wallet without the key that took effect.
     const pending = await this.storePendingRotation(record, prepared);
+    prepared.words.fill('');
     let verdict: WalletRotationVerdict | 'pending' = 'wait';
     try {
       // * an update is no transfer: it reaches the chain through the provider proxy, never `wallet.sendTransfer`

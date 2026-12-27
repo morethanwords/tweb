@@ -457,10 +457,16 @@ export class AppDialogsManager {
     this.xd.clear();
   }
 
+  /** All goes too, with what it keeps besides its rows: nothing of the account stays behind the lock screen */
+  public closeForLock() {
+    this.closeForAccountSwitch();
+    this.destroyFilter(FOLDER_ID_ALL);
+  }
+
   public openAfterAccountSwitch() {
     // All is made anew rather than refilled: its list keeps more of the account than its rows (the archive above them,
     // the communities projected into it) and fetches it as it is made
-    this.destroyFilter(FOLDER_ID_ALL);
+    this.filtersRendered[FOLDER_ID_ALL] && this.destroyFilter(FOLDER_ID_ALL);
     this.addAllChatsFilter();
     this.xd = this.xds[FOLDER_ID_ALL];
 

@@ -481,6 +481,16 @@ export default class AppStorage<
     this.savingFreezed = prevFreezed;
   }
 
+  /** For a tab that is locked where it is: what its encrypted storages read goes with their decrypted copies */
+  public static forgetEncryptedForAll() {
+    this.STORAGES.forEach((storage) => {
+      if(!storage.isEncryptable) return;
+      storage.forgetCache();
+      storage.storage = storage.storagePromise = undefined;
+    });
+    EncryptedStorageLayer.forgetInstances();
+  }
+
   public static toggleStorage(enabled: boolean, clearWrite: boolean) {
     return Promise.all(this.STORAGES.map((storage) => {
       storage.useStorage = enabled;

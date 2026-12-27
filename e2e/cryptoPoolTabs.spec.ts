@@ -1,6 +1,5 @@
 import {test, expect} from '@playwright/test';
-import {TargetLink} from './memory.helpers';
-import {mtprotoWorkers, openClient, WITHOUT_TELEGRAM} from './siteWorkers.helpers';
+import {mtprotoWorkers, openClient, WITHOUT_TELEGRAM, withTargets} from './siteWorkers.helpers';
 
 test.use(WITHOUT_TELEGRAM);
 
@@ -13,10 +12,7 @@ const ASK_POOL = `(async() => {
 
 test('the crypto pool goes on answering after the tab it grew with is closed, and makes a member that is gone anew', async({browser, context}) => {
   test.setTimeout(180_000);
-  const link = await TargetLink.open(browser);
-  const {cdp} = link;
-  await cdp.send('Target.setDiscoverTargets', {discover: true});
-  try {
+  await withTargets(browser, async(cdp, link) => {
     const first = await context.newPage();
     await openClient(first, '/');
     const [{targetId}] = await mtprotoWorkers(cdp);
@@ -59,7 +55,5 @@ test('the crypto pool goes on answering after the tab it grew with is closed, an
       }, {timeout: 20_000}).toBe(2);
       expect(await inWorker(ASK_POOL)).toEqual({answered: true, members: 2});
     }
-  } finally {
-    await cdp.detach().catch(() => {});
-  }
+  });
 });

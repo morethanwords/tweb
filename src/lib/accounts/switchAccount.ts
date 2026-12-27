@@ -1,8 +1,9 @@
+import {unwrap} from 'solid-js/store';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import Modes from '@config/modes';
 import {changeAccount} from '@lib/accounts/changeAccount';
 import {createAppURLForAccount} from '@lib/accounts/createAppURLForAccount';
-import {getCurrentAccount, setAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
+import {endAccountSession, getAccountSwitchingTo, getCurrentAccount, setAccountLocking, setAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
 import AccountController from '@lib/accounts/accountController';
 import isSlotServed from '@lib/accounts/slotManagers';
 import {getAccountManagers} from '@lib/getProxiedManagers';
@@ -11,6 +12,8 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import appImManager from '@lib/appImManager';
 import appDialogsManager from '@lib/appDialogsManager';
 import rootScope from '@lib/rootScope';
+import {useAppSettings} from '@stores/appSettings';
+import useHasFoldersSidebar from '@stores/foldersSidebar';
 import singleInstance from '@lib/singleInstance';
 import uiNotificationsManager from '@lib/uiNotificationsManager';
 import appSidebarLeft from '@components/sidebarLeft';
@@ -31,15 +34,23 @@ import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import {saveEncryptionKeyForHandoff} from '@lib/passcode/keyHandoff';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import {i18n} from '@lib/langPack';
+import {forgetBlurs} from '@helpers/blur';
+import ChatBackgroundStore from '@lib/chatBackgroundStore';
 import liteMode from '@helpers/liteMode';
 import pause from '@helpers/schedulers/pause';
+import withTimeout from '@helpers/schedulers/withTimeout';
 import {doubleRaf} from '@helpers/schedulers';
 import noop from '@helpers/noop';
+import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
+import idleController from '@helpers/idleController';
+import {getAppWindow} from '@helpers/appWindow';
+import {closeAddAccount, setAppCovered} from '@lib/accounts/addAccount';
 import {onAccountSwitchStart} from '@lib/bootSnapshot';
 import type AppMediaViewerBase from '@components/mediaViewer/base';
 
 // a save that hangs must not keep the tab between accounts
 const CLOSED_SCREENS_SAVE_TIMEOUT = 3000;
+const PLACE_OPEN_TIMEOUT = 500;
 
 export type SwitchAccountOptions = {
   // the app is out of sight behind the sign-in screens of the account switched to (see addAccount): its chats need not slide away and back
@@ -128,19 +139,12 @@ async function switchInPlace(from: ActiveAccountNumber, to: ActiveAccountNumber,
   // in the document before anything changes, or the first announcement is not read
   const announcement = getAnnouncementRegion();
 
-  const overlaysClosed = closeOverlays();
+  const screensClosed = closeScreens();
   // the menu the account was picked from has given the focus back to its button by now; rebuilding the screens blurs it, so it is handed back after
   const focused = document.activeElement as HTMLElement;
-
-  appSidebarRight.closeAllTabs();
-  appSidebarRight.hide();
-  appSidebarLeft.closeEverythingInside();
-  // a closed tab or popup saves what it edited as it is destroyed, after its close transition: that has to reach this
-  // account, so the account stays until those are settled (a popup's own tabs close after the popup)
-  const closedScreensSaved = overlaysClosed.then(whenTabsDestroyed);
   await Promise.all([
     !underCover && toggleChatListShown(false),
-    Promise.race([closedScreensSaved, pause(CLOSED_SCREENS_SAVE_TIMEOUT)])
+    screensClosed
   ]);
 
   appImManager.closeForAccountSwitch(to);
@@ -152,15 +156,7 @@ async function switchInPlace(from: ActiveAccountNumber, to: ActiveAccountNumber,
     ...PopupElement.POPUPS.filter((popup) => popup.keepOnAccountSwitch).map((popup) => popup.navigationItem),
     AppMediaViewerRtmp.activeInstance?.getNavigationItem()
   ].filter((item): item is NavigationItem => !!item));
-  rootScope.dispatchEventSingle('account_switched', {from, to});
-  rootScope.dispatchEventSingle('premium_toggle', rootScope.premium);
-  rootScope.dispatchEventSingle('notification_count_update');
-  uiNotificationsManager.onAccountSwitch(to);
-  singleInstance.onAccountSwitch();
-
-  appImManager.openAfterAccountSwitch();
-  appDialogsManager.openAfterAccountSwitch();
-  appSidebarLeft.initNavigation();
+  openScreens(from, to);
 
   if(Modes.a11y && focused?.isConnected && focused !== document.body) {
     focused.focus({preventScroll: true});
@@ -171,6 +167,100 @@ async function switchInPlace(from: ActiveAccountNumber, to: ActiveAccountNumber,
   getPeerTitle({peerId: rootScope.myId, plainText: true}).then((name) => {
     announcement.replaceChildren(i18n('MultiAccount.Switched', [name]));
   }, noop);
+}
+
+/** The screens of the account the tab has now, everything it had of one before let go of */
+function openScreens(from: ActiveAccountNumber, to: ActiveAccountNumber) {
+  rootScope.dispatchEventSingle('account_switched', {from, to});
+  rootScope.dispatchEventSingle('premium_toggle', rootScope.premium);
+  rootScope.dispatchEventSingle('notification_count_update');
+  uiNotificationsManager.onAccountSwitch(to);
+  singleInstance.onAccountSwitch();
+
+  appImManager.openAfterAccountSwitch();
+  appDialogsManager.openAfterAccountSwitch();
+  appSidebarLeft.initNavigation();
+}
+
+/** Whether the app can be closed behind the lock screen and opened again in this page. The rest takes the reload: a switch under way, a call (it goes on the worker, which is about to go), a tab given up for another one, the client out in its Picture-in-Picture window (closed, it would take the lock screen with it) */
+export function canCloseForLock() {
+  return !!appImManager.chat &&
+    !switching &&
+    getAccountSwitchingTo() === undefined &&
+    !hasCallInTab() &&
+    !singleInstance.deactivatedReason &&
+    getAppWindow() === window;
+}
+
+let closedForLock: {
+  places: ReturnType<typeof appImManager.closeForLock>,
+  navigationItem: NavigationItem,
+  opened: CancellablePromise<boolean>
+} | undefined;
+
+/**
+ * Closes the app behind the lock screen: the screens go as they do in a switch, what they held of the account with them,
+ * and the session is over till `openAfterLock`. A switch asked for meanwhile waits for that. False when only the reload is left
+ */
+export async function closeForLock() {
+  closeAddAccount(true);
+  const opened = deferredPromise<boolean>();
+  switching = opened;
+  setAccountLocking(true);
+  setAppCovered(true);
+  uiNotificationsManager.closeForLock();
+
+  const areScreensClosed = await closeScreens();
+  // the worker goes right after: what is typed has to be the server's by then, the text a closed popup has given back too
+  await withTimeout(Promise.all(appImManager.chats.map(({input}) => input?.saveDraftOnLeaving())), CLOSED_SCREENS_SAVE_TIMEOUT);
+
+  // a viewer's animation stands still in a tab out of sight, with what it shows; or a call has rung meanwhile
+  if(!areScreensClosed || hasCallInTab()) return false;
+
+  const accountNumber = getCurrentAccount();
+  const places = appImManager.closeForLock();
+  appSidebarRight.replaceSharedMediaTab();
+  appDialogsManager.closeForLock();
+  appNavigationController.resetForAccountSwitch(createAppURLForAccount(accountNumber));
+
+  // a popup to the app: its shortcuts and Back stay off as under one
+  const navigationItem: NavigationItem = {type: 'popup', onPop: () => false, onEscape: () => false};
+  appNavigationController.pushItem(navigationItem);
+  closedForLock = {places, navigationItem, opened};
+
+  endAccountSession();
+  setAccountLocking(false);
+  singleInstance.onLock();
+  apiManagerProxy.forgetAccounts();
+  forgetBlurs();
+  ChatBackgroundStore.setCachedWallPapers(undefined);
+  idleController.dropFocusWaits();
+  announcementRegion?.replaceChildren();
+  rootScope.dispatchEventSingle('account_switched', {from: accountNumber, to: accountNumber});
+  return true;
+}
+
+/** The account's data is in again (`apiManagerProxy.openAfterLock`): the app opens where it was */
+export async function openAfterLock() {
+  const {places, navigationItem, opened} = closedForLock!;
+  closedForLock = undefined;
+  appNavigationController.removeItem(navigationItem);
+  setAppCovered(false);
+
+  // what only the start takes from the settings: a tab of another worker may have changed them since
+  const [appSettings] = useAppSettings();
+  appMediaPlaybackController.setPlaybackParams(unwrap(appSettings.playbackParams));
+  useHasFoldersSidebar()[1](!!appSettings.tabsInSidebar);
+
+  const accountNumber = getCurrentAccount();
+  openScreens(accountNumber, accountNumber);
+  singleInstance.onUnlock();
+  uiNotificationsManager.openAfterLock();
+
+  if(switching === opened) switching = undefined;
+  opened.resolve(true);
+  // seen once the chat is there, but not kept behind the lock screen by one that is slow to come
+  await withTimeout(appImManager.openAfterLock(places).catch(noop), PLACE_OPEN_TIMEOUT);
 }
 
 async function reloadIntoAccount(accountNumber: ActiveAccountNumber) {
@@ -207,7 +297,7 @@ async function toggleChatListShown(shown: boolean) {
 }
 
 // nothing a screen reader is on changes with the switch (the list does), so it is told
-let announcementRegion: HTMLElement;
+let announcementRegion: HTMLElement | undefined;
 function getAnnouncementRegion() {
   if(!announcementRegion) {
     announcementRegion = document.createElement('span');
@@ -220,13 +310,24 @@ function getAnnouncementRegion() {
   return announcementRegion;
 }
 
+/** Settles once what the screens saved on their way out has reached the account they belong to. False when some are not closed in time */
+function closeScreens() {
+  const overlaysClosed = closeOverlays();
+  appSidebarRight.closeAllTabs();
+  appSidebarRight.hide();
+  appSidebarLeft.closeEverythingInside();
+  // a closed tab or popup saves what it edited as it is destroyed, after its close transition: that has to reach this
+  // account, so the account stays until those are settled (a popup's own tabs close after the popup)
+  return withTimeout(overlaysClosed.then(whenTabsDestroyed).then(() => true), CLOSED_SCREENS_SAVE_TIMEOUT, false);
+}
+
 /** All but a call's panels, which belong to the call's account. Settles once the overlays are closed and the popups disposed, with what they saved on their way out. */
 function closeOverlays() {
   contextMenuController.close();
   closeDropdowns();
   tooltipController.closeAll();
   hideToast();
-  closeInAppBrowser();
+  const browserClosed = closeInAppBrowser();
   forgetPdfFilesOfAccount(); // and its PDFs' tabs of their own, which the browser's closing leaves
   appMediaPlaybackController.resetForAccountSwitch();
   const animatedOverlaysClosed = closeAnimatedOverlays();
@@ -235,6 +336,7 @@ function closeOverlays() {
 
   return Promise.all([
     animatedOverlaysClosed,
+    browserClosed,
     ...PopupElement.POPUPS.filter((popup) => !popup.keepOnAccountSwitch).map((popup) => popup.destroy())
   ]);
 }

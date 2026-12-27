@@ -206,6 +206,40 @@ test('a message read while its replacement is looked up in the service worker do
   expect(closed).toEqual([]);
 });
 
+test.each([
+  ['the service worker', 'is not shown, not even once unlocked'],
+  ['the one it has shown', 'says nothing of what the browser can show']
+])('a notification waiting for %s as the client is locked %s', async(waitsFor) => {
+  vi.stubGlobal('Notification', class {
+    static permission = 'granted';
+    constructor() {
+      throw new Error();
+    }
+  });
+  const {manager} = await start();
+  const ready = deferred<any>();
+  const lookup = deferred<any[]>();
+  const showNotification = vi.fn(async() => {});
+  const askedFor = vi.fn(() => ready.promise);
+  const getNotifications = vi.fn(() => lookup.promise);
+  const cannotShow = vi.spyOn(webPushApiManager, 'setLocalNotificationsDisabled');
+  vi.stubGlobal('navigator', {serviceWorker: {get ready() { return askedFor(); }}});
+  const building = buildStory(manager, 1, false);
+  await vi.waitFor(() => expect(askedFor).toHaveBeenCalled());
+  const isShown = waitsFor !== 'the service worker';
+  if(isShown) {
+    ready.resolve({showNotification, getNotifications});
+    await vi.waitFor(() => expect(getNotifications).toHaveBeenCalled());
+  }
+  manager.closeForLock();
+  void (manager as any).start();
+  ready.resolve({showNotification, getNotifications});
+  lookup.resolve([]);
+  await building;
+  expect(showNotification).toHaveBeenCalledTimes(isShown ? 1 : 0);
+  expect(cannotShow).not.toHaveBeenCalled();
+});
+
 test('a push delivered after a switch opens its topic on the original account, even with no new dialog updates', async() => {
   await start();
   const peer = {_: 'channel', id: 55, pFlags: {forum: true}};

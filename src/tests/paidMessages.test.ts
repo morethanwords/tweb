@@ -463,6 +463,23 @@ describe('Stars held back in one tab of the account', () => {
     undoable.abort();
   });
 
+  it('taken back with a lock are let go, and nothing is sent in their time', async() => {
+    const {interceptor, stars, rootScope, sendQueuedPaidMessages, pending} = await openPayingTab(makeRepay().repay);
+    rootScope.dispatchEvent('stars_balance', {balance: 300, ton: false});
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    await interceptor.prepareStarsForPayment(3);
+    expect(stars()).toBe(0);
+
+    // * the chat may be closed by then
+    interceptor.dispose();
+    [...pending].forEach((batch) => batch.abort());
+    expect(pending.size).toBe(0);
+    vi.advanceTimersByTime(10e3);
+    expect(stars()).toBe(300);
+    expect(sendQueuedPaidMessages).not.toHaveBeenCalled();
+  });
+
   it('for a send another tab paid again first are let go, its batch ended as it stands', async() => {
     const {repay, repayCallback, register} = makeRepay();
     const request = register(1);
@@ -541,7 +558,7 @@ describe('Stars held back in one tab of the account', () => {
       await interceptor.prepareStarsForPayment(1);
       await interceptor.prepareStarsForPayment(1);
       expect(pending.size).toBe(1);
-      pending.forEach((send) => send());
+      pending.forEach((batch) => batch.sendNow());
       await vi.advanceTimersByTimeAsync(SEND_PAID_WITH_STARS_DELAY);
       expect(sendQueuedPaidMessages).toHaveBeenCalledTimes(1);
       expect(pending.size).toBe(0);

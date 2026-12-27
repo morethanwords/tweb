@@ -20,6 +20,8 @@ hotListen(import.meta.hot, rootScope, 'message_sent', ({tempId, tempMessage, mes
   }
 });
 
+hotListen(import.meta.hot, rootScope, 'account_switched', () => recentSends.clear());
+
 /** `getMessage`: the sent message once it went, else the row's; `whenSent`: the message once it is the server's (none: it did not go). */
 export default function trackSentMessage(
   listenerSetter: ListenerSetter,

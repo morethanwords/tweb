@@ -15,7 +15,8 @@ vi.mock('@config/debug', () => ({
 
 import getProxiedManagers, {createProxiedManagersForAccount, getAccountManagers, getOtherAccountManagers} from '@lib/getProxiedManagers';
 import {bindManagersToSession, getSessionOf} from '@lib/accounts/bindManagersToAccount';
-import {getAccountSession, isSessionLeaving, setAccountSwitchingTo, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import {endAccountSession, getAccountSession, isSessionLeaving, setAccountSwitchingTo, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import deferred from '@/tests/helpers/deferred';
 
 describe('proxied app managers', () => {
   beforeEach(() => {
@@ -69,6 +70,27 @@ describe('proxied app managers', () => {
     resolve('draft of account 1');
 
     await expect(promise).rejects.toMatchObject({type: 'MIDDLEWARE'});
+  });
+
+  test('a locked client asks nothing for its account till the tab has it back', async() => {
+    const {promise, resolve} = deferred<string>();
+    invoke.mockReturnValueOnce(promise);
+    const managers = getProxiedManagers();
+    const before = managers.appDraftsManager.getDraft(123 as PeerId);
+    const bound = bindManagersToSession(managers);
+    endAccountSession();
+    resolve('a draft');
+
+    await expect(before).rejects.toMatchObject({type: 'MIDDLEWARE'});
+    for(const {appDraftsManager} of [managers, bound, bindManagersToSession(managers)]) {
+      await expect(appDraftsManager.getDraft(123 as PeerId)).rejects.toMatchObject({type: 'MIDDLEWARE'});
+    }
+    expect(isSessionLeaving(getAccountSession())).toBe(true);
+    expect(invoke).toHaveBeenCalledTimes(1);
+
+    setCurrentAccount(1);
+    expect(isSessionLeaving(getAccountSession())).toBe(false);
+    await expect(managers.appDraftsManager.getDraft(123 as PeerId)).resolves.toBe('ok');
   });
 
   test('an acknowledged result is dropped as well', async() => {

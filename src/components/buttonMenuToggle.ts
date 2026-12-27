@@ -158,6 +158,7 @@ export default function ButtonMenuToggle({
 
   const canDeleteTextElementsOnClose = buttons.filter((button) => !button.textElement);
   const previousButtons = buttons.slice();
+  const ownLabelsCount = canDeleteTextElementsOnClose.length, ownButtonsCount = previousButtons.length;
   const ownElements = new Map(buttons.filter((button) => button.element).map((button) => [button, button.element]));
 
   let element: HTMLElement | undefined, closeTimeout: number | undefined, tempId = 0, shownButtons: ButtonMenuItemOptionsVerifiable[] | undefined;
@@ -172,7 +173,14 @@ export default function ButtonMenuToggle({
     });
     // Rebuild generated labels on the next open so they pick up the current language.
     canDeleteTextElementsOnClose.forEach((button) => delete button.textElement);
+    // the items made for this opening alone (the accounts in the main menu) are not kept
+    canDeleteTextElementsOnClose.length = ownLabelsCount;
+    previousButtons.length = ownButtonsCount;
+    shownButtons = undefined;
     element?.remove();
+    // the pieces the next opening takes again (separators, icons, a badge) would keep the whole menu they were in
+    element?.replaceChildren();
+    element = undefined;
   };
 
   ButtonMenuToggleHandler({

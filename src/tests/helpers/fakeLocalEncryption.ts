@@ -51,7 +51,7 @@ export async function startWithPasscode(plain: Record<string, any>, key: CryptoK
   return device;
 }
 
-async function markPasscodeOn(key: CryptoKey) {
+export async function markPasscodeOn(key: CryptoKey) {
   const [{default: DeferredIsUsingPasscode}, {default: EncryptionKeyStore}] = await Promise.all([
     import('@lib/passcode/deferredIsUsingPasscode'),
     import('@lib/passcode/keyStore')

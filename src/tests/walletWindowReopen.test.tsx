@@ -21,7 +21,7 @@ vi.mock('@components/appNavigationController', () => ({default: {pushItem: (_: N
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => false}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getAppConfig: async() => ({})}}));
 vi.mock('@lib/wallet/release', () => ({isWalletAvailable: () => true, isWalletReleased: () => true}));
-vi.mock('@lib/rootScope', () => ({default: {managers: {}}}));
+vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: () => {}}}));
 vi.mock('@components/toast', () => ({toastNew: () => {}}));
 vi.mock('@components/wallet/store', () => ({createWalletStore: () => ({
   session: {},

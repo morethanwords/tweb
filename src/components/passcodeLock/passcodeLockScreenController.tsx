@@ -13,12 +13,14 @@ import EncryptionKeyStore, {importEncryptionKey} from '@lib/passcode/keyStore';
 import sessionStorage from '@lib/sessionStorage';
 import rootScope from '@lib/rootScope';
 import StaticUtilityClass from '@lib/staticUtilityClass';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 
 export default class PasscodeLockScreenController extends StaticUtilityClass {
   private static mountedElement: HTMLDivElement | undefined;
   private static dispose?: () => void;
   private static isLocking?: boolean;
+  private static isUnlocking?: boolean;
 
   private static appStartupDeferred: CancellablePromise<void> | undefined = deferredPromise<void>();
 
@@ -81,10 +83,12 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
   }
 
   public static async lock(fromLockIcon?: HTMLElement | boolean, onAnimationEnd?: () => void) {
-    if(this.mountedElement || this.isLocking) return;
+    if((this.mountedElement && this.isLocked) || this.isLocking) return;
     this.isLocking = true;
 
     this.isLocked = true;
+    // * locked again while the app was being opened behind the screen: that unlock is over
+    this.isUnlocking = false;
     rootScope.dispatchEventSingle('app_locked');
 
     if(this.appStartupDeferred) {
@@ -105,6 +109,8 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
       this.isLocking = false;
     }
 
+    const {mountedElement: previousElement, dispose: disposePrevious} = this;
+    this.dispose = undefined;
     const mountedElement = this.mountedElement = document.createElement('div');
     mountedElement.classList.add('passcode-lock-screen');
 
@@ -116,6 +122,9 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
       mountedElement.classList.add('passcode-lock-screen--hidden');
     }
     getOverlayRoot().append(mountedElement);
+    // with the passcode entered in it
+    disposePrevious?.();
+    previousElement?.remove();
 
     const [{default: PasscodeLockScreen}, {default: LockScreenHotReloadGuardProvider}] = await lockScreenImport;
     if(this.mountedElement !== mountedElement) return;
@@ -153,13 +162,42 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
     return clonedLockIcon;
   }
 
-  public static unlock() {
+  /** The app closed as the client was locked is opened again behind the lock screen. False when the page starts again instead */
+  private static async openAfterLock() {
+    try {
+      if(await apiManagerProxy.openAfterLock()) {
+        await hotReloadGuard.openAfterLock();
+        return true;
+      }
+    } catch(err) {
+      console.error('the app could not be opened after the lock', err);
+    }
+
+    apiManagerProxy.startAgainUnlocked();
+    return false;
+  }
+
+  public static async unlock() {
+    // * the tab the passcode is entered in is told by the worker too
+    if(this.isUnlocking) return;
+    if(apiManagerProxy.isLockedInPlace()) {
+      this.isUnlocking = true;
+      // * from here on, or a lock asked for meanwhile is taken for the one there is
+      this.isLocked = false;
+      // * not opened, the page is on its way to start again, however many more tell it
+      if(!await this.openAfterLock() || this.isLocked) return;
+      this.isUnlocking = false;
+    }
+
     const element = this.mountedElement;
     this.mountedElement = undefined;
+    const {dispose} = this;
+    this.dispose = undefined;
 
     this.isLocked = false;
     if(this.savedHash) {
       appNavigationController.overrideHash(this.savedHash, true);
+      this.savedHash = '';
     }
 
     if(element) (async() => {
@@ -171,7 +209,7 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
         element.classList.add('passcode-lock-screen--hidden');
         await pause(120);
 
-        this.dispose?.();
+        dispose?.();
         element?.remove();
       };
 
@@ -187,9 +225,5 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
 MOUNT_CLASS_TO['PasscodeLockScreenControler'] = PasscodeLockScreenController;
 
 apiManagerProxy.onToggleLock = (isLocked) => {
-  if(isLocked) {
-    PasscodeLockScreenController.lock();
-  } else {
-    PasscodeLockScreenController.unlock();
-  }
+  return isLocked ? PasscodeLockScreenController.lock() : PasscodeLockScreenController.unlock();
 };

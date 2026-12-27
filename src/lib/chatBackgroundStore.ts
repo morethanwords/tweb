@@ -11,6 +11,7 @@ import type {ReadingManagers} from '@lib/managers';
 import CacheStorageController from '@lib/files/cacheStorage';
 import StaticUtilityClass from '@lib/staticUtilityClass';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import rootScope from '@lib/rootScope';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import {
   addSharedObjectURLUpdateListener,
@@ -61,6 +62,9 @@ class ChatBackgroundStore extends StaticUtilityClass {
     }
 
     this.isListeningForObjectURLUpdates = true;
+    rootScope.addEventListener('worker_replaced', () => {
+      this.backgroundPromises = {};
+    });
     addSharedObjectURLUpdateListener(({owner, url, previousUrl}) => {
       const details = parseObjectUrlOwner(owner);
       if(details?.namespace !== 'background') {
@@ -78,14 +82,14 @@ class ChatBackgroundStore extends StaticUtilityClass {
   }
 
   /** Synchronously readable so the wallpaper picker builds its grid in the first frame of the tab-open slide. Read through `getCachedWallPapers`: the list is the account's own and the tab may have switched to another since. */
-  private static cachedWallPapers: WallPaper[];
+  private static cachedWallPapers: WallPaper[] | undefined;
   private static cachedWallPapersAccount: ActiveAccountNumber;
 
   public static getCachedWallPapers() {
     return this.cachedWallPapersAccount === getCurrentAccount() ? this.cachedWallPapers : undefined;
   }
 
-  public static setCachedWallPapers(wallPapers: WallPaper[]) {
+  public static setCachedWallPapers(wallPapers: WallPaper[] | undefined) {
     this.cachedWallPapers = wallPapers;
     this.cachedWallPapersAccount = getCurrentAccount();
   }

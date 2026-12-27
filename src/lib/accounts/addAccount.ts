@@ -21,11 +21,20 @@ import rootScope from '@lib/rootScope';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type {AuthFlowHost, MountAuthFlowState} from '@/pages/mountAuthFlow';
 
-let adding: {close: () => void} | undefined;
+let adding: {close: (instantly?: boolean) => void} | undefined;
 
 /** What the user asked for from outside (a notification, a call's screen) is shown: the screens give way to it, and a navigation begun before they came finishes under them. */
-export function closeAddAccount() {
-  adding?.close();
+export function closeAddAccount(instantly?: boolean) {
+  adding?.close(instantly);
+}
+
+/** Nothing of the app behind what covers it takes focus or a click; the skip link stands before it */
+export function setAppCovered(covered: boolean) {
+  overlayCounter.isOverlayActive = covered;
+  for(const id of ['page-chats', 'skip-to-content']) {
+    const element = document.getElementById(id);
+    if(element) element.inert = covered;
+  }
 }
 
 /**
@@ -38,10 +47,8 @@ export default async function addAccount(accountNumber: ActiveAccountNumber) {
     return;
   }
 
-  const self = adding = {close: () => signingIn || close(false, false)};
+  const self = adding = {close: (instantly) => signingIn || close(instantly, false)};
   const page = document.getElementById('page-chats');
-  // nothing of the app behind the screens takes focus or a click; the skip link stands before it
-  const app = [page, document.getElementById('skip-to-content')].filter((el): el is HTMLElement => !!el);
   // the menu the item was picked from has given the focus back to its button by now
   const opener = document.activeElement as HTMLElement;
   const listenerSetter = new ListenerSetter();
@@ -61,8 +68,7 @@ export default async function addAccount(accountNumber: ActiveAccountNumber) {
   // the chat underneath is out of sight: what arrives in it is not read until it is back
   let releaseFocus: () => void, releaseAnimations: () => void;
   const cover = (covered: boolean) => {
-    overlayCounter.isOverlayActive = covered;
-    app.forEach((element) => element.inert = covered);
+    setAppCovered(covered);
     if(covered) {
       releaseFocus = idleController.holdFocus();
     } else {

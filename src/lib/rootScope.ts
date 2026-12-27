@@ -268,6 +268,8 @@ export type BroadcastEvents = {
   'account_logged_in': {accountNumber: ActiveAccountNumber, userId: UserId},
   // * tab-local: this tab now shows another signed-in account, its mirrors and state already in place
   'account_switched': {from: ActiveAccountNumber, to: ActiveAccountNumber},
+  // * tab-local: the MTProto worker is another one, and the object URLs the one before made are gone with it
+  'worker_replaced': void,
   // * tab-local: `rootScope.managers` answer from stand-ins now (the popup sandbox's), or from the session again
   'managers_replaced': void,
 

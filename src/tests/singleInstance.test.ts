@@ -3,7 +3,7 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 const {store, writes, state} = vi.hoisted(() => ({
   store: {} as Record<string, any>,
   writes: [] as any[],
-  state: {idle: true, account: 1}
+  state: {idle: true, account: 1, locked: false}
 }));
 
 vi.mock('@lib/sessionStorage', async() => {
@@ -24,7 +24,7 @@ vi.mock('@lib/sessionStorage', async() => {
     }
   };
 });
-vi.mock('@lib/apiManagerProxy', () => ({default: {setInterval: vi.fn(), toggleStorages: vi.fn()}}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {setInterval: vi.fn(), toggleStorages: vi.fn(), isLockedInPlace: () => state.locked}}));
 vi.mock('@helpers/idleController', () => ({default: {get isIdle() { return state.idle; }, addEventListener: vi.fn()}}));
 vi.mock('@lib/accounts/getCurrentAccount', () => ({getCurrentAccount: () => state.account}));
 vi.mock('@lib/rootScope', () => ({default: {managers: {all: {networkerFactory: {startAll: vi.fn(), stopAll: vi.fn()}}}}}));
@@ -127,6 +127,27 @@ describe.each([
   });
 });
 
+test('locked in its page, a tab gives way to no other client, and comes forward once unlocked', async() => {
+  const channel = {addEventListener: vi.fn(), postMessage: vi.fn()};
+  vi.stubGlobal('BroadcastChannel', function() { return channel; });
+  const tab = await openTab({shared: true, idle: false});
+  const [, hear] = channel.addEventListener.mock.calls[0];
+  channel.postMessage.mockClear();
+
+  state.locked = true;
+  onTestFinished(() => void (state.locked = false));
+  hear({data: 'another'});
+  await check(tab, true);
+  expect(tab.deactivatedReason).toBeUndefined();
+  expect(writes.length).toBe(1);
+
+  state.locked = false;
+  tab.onUnlock();
+  expect(channel.postMessage).toHaveBeenCalledTimes(1);
+  hear({data: 'another'});
+  expect(tab.deactivatedReason).toBe('otherClient');
+});
+
 describe('tabs side by side, with a SharedWorker', () => {
   test('one in the background never takes the place of the active one\'s instance, the one the user comes to does', async() => {
     const active = await openTab({shared: true, idle: false});
@@ -173,6 +194,29 @@ describe('tabs with a worker of their own', () => {
 
     vi.advanceTimersByTime(30000);
     expect(left.deactivatedReason).toBe('tabs');
+  });
+
+  test('one locked in its page before its time to give way is up does not', async() => {
+    const left = await openTab({shared: false, idle: false});
+    const other = await openTab({shared: false, idle: true});
+    await check(other, false);
+    await check(left, true);
+    left.onLock();
+    vi.advanceTimersByTime(30000);
+    expect(left.deactivatedReason).toBeUndefined();
+  });
+
+  test('one unlocked does not give way to one still locked in its page', async() => {
+    const locked = await openTab({shared: true, idle: true});
+    const own = await openTab({shared: false, idle: false});
+    locked.onLock();
+    await check(own, true);
+    expect(isMain(own)).toBe(true);
+
+    locks.owner = (locked as any).instanceId;
+    locked.onUnlock();
+    await check(own, true);
+    expect(isMain(own)).toBe(false);
   });
 });
 

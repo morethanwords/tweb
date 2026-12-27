@@ -169,3 +169,9 @@ export function reconcileCommunityPeerLinkRequests(
 ) {
   setCommunityPeerLinkRequests(reconcile(value, {key: null}));
 }
+
+export function resetCommunities() {
+  reconcileCommunityFulls({});
+  reconcileCommunityDialogs({});
+  reconcileCommunityPeerLinkRequests({});
+}

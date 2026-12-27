@@ -37,6 +37,8 @@ import {
 } from '@components/sharedMediaProfileTab';
 import type {AppEditBotTab, AppEditChatTab, AppEditContactTab, AppEditTopicTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {hotListen} from '@helpers/hotModule';
+import safeReplaceObject from '@helpers/object/safeReplaceObject';
 
 type SharedMediaHistoryStorage = Partial<{
   [type in SearchSuperType]: {mid: number, peerId: PeerId}[]
@@ -47,6 +49,11 @@ const historiesStorage: {
     [threadId: string]: SharedMediaHistoryStorage
   }
 } = {};
+
+// the messages they name are gone with the worker, or are another account's: a list read on from its end would skip them
+hotListen(import.meta.hot, rootScope, 'account_switched', () => {
+  safeReplaceObject(historiesStorage, {});
+});
 
 const MEDIA_COUNTER_LANG_KEYS: {[key in keyof SearchSuperMediaCounters]: LangPackKey} = {
   photos: 'Photos',

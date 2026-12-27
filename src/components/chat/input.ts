@@ -572,7 +572,9 @@ export default class ChatInput {
   private appliedInputDraft?: {value?: DraftMessage.draftMessage};
   private draftSaveRevision = 0;
   /** The field's save still on its way: the same is not sent once more, over what another tab may have written since */
-  private sentInputDraft?: {value?: DraftMessage.draftMessage, generation: number};
+  private sentInputDraft?: {value?: DraftMessage.draftMessage, generation: number, saving?: Promise<void>};
+  /** The text has come back into the field, to be saved over nothing but an empty draft: one written elsewhere since it was taken stays the chat's */
+  private givenBackGeneration?: number;
   /**
    * The chat whose content the field holds: given it as the field is cleared to take that chat's draft back
    * (`clearInput`, which the chat's opening does), and the only one the field's draft is saved for (`getFieldOwner`).
@@ -3111,8 +3113,7 @@ export default class ChatInput {
     })).catch(noop);
   }
 
-  /** `onlyOverEmpty`: the text comes back into the field, and a draft written elsewhere since it was taken stays the chat's */
-  public saveDraft(onlyOverEmpty?: boolean) {
+  public saveDraft() {
     const owner = this.getFieldOwner();
     if(
       !owner ||
@@ -3130,12 +3131,14 @@ export default class ChatInput {
     // the server. The UI representation may differ from the server's flags.
     if(this.appliedInputDraft && draftsAreEqual(draft, this.appliedInputDraft.value)) return;
     const generation = this.inputValueGeneration;
-    if(this.sentInputDraft?.generation === generation && draftsAreEqual(draft, this.sentInputDraft.value)) return;
+    if(this.sentInputDraft?.generation === generation && draftsAreEqual(draft, this.sentInputDraft.value)) return this.sentInputDraft.saving;
     this.appliedInputDraft = undefined;
-    const sent = this.sentInputDraft = {value: draft, generation};
+    const sent: NonNullable<typeof this.sentInputDraft> = this.sentInputDraft = {value: draft, generation};
+    const onlyOverEmpty = this.givenBackGeneration === generation;
+    this.givenBackGeneration = undefined;
     const revision = ++this.draftSaveRevision;
     const middleware = this.getMiddleware();
-    Promise.resolve(this.managers.appDraftsManager.syncDraft({
+    return sent.saving = Promise.resolve(this.managers.appDraftsManager.syncDraft({
       ...owner,
       localDraft: draft,
       inputRichMessage: richMessage?.input,
@@ -3230,7 +3233,12 @@ export default class ChatInput {
   private onPeerChanging(chat: Chat) {
     if(this.chat !== chat) return;
     this.onTargetLeaving();
-    if(this.isFieldDraft()) this.saveDraft();
+    this.saveDraftOnLeaving();
+  }
+
+  /** Settles once the server has it */
+  public saveDraftOnLeaving() {
+    if(this.isFieldDraft()) return this.saveDraft();
   }
 
   public cleanup(helperToo = true) {
@@ -3401,12 +3409,12 @@ export default class ChatInput {
 
     if(isGivenBack) {
       // * the server may hold the field emptied by the window: saved as if typed, after the frame of `setInputValue`
-      const givenBackGeneration = this.inputValueGeneration;
+      this.givenBackGeneration = this.inputValueGeneration;
       this.appliedInputDraft = undefined;
       fastRaf(() => {
-        if(!middleware() || givenBackGeneration !== this.inputValueGeneration) return;
+        if(!middleware() || this.givenBackGeneration !== this.inputValueGeneration) return;
         this.appliedInputDraft = undefined;
-        this.saveDraft(true);
+        this.saveDraft();
       });
       return inputSet;
     }

@@ -4,6 +4,7 @@ import {chooseGiftSymbolIndex, parseGiftPatternSymbols} from '@components/chat/g
 import {getChatBackgroundFromFullPeer, getChatThemeKey, getGiftChatTheme, getThemeFromChatTheme, isSameWallPaper} from '@components/chat/chatTheme';
 import {setAppStateSilent} from '@stores/appState';
 import makeColorWallPaper from '@helpers/makeColorWallPaper';
+import rootScope from '@lib/rootScope';
 
 const SVG = `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 2960">
@@ -187,4 +188,12 @@ describe('chat theme helpers', () => {
     };
     expect(getChatBackgroundFromFullPeer({_: 'channelFull', wallpaper: named} as any)).toEqual({theme: accountTheme('🎄')});
   });
+});
+
+it('keeps no theme of a gift once its account is closed', () => {
+  const theme = getThemeFromChatTheme(giftTheme('Locked-1'));
+  expect(getThemeFromChatTheme(giftTheme('Locked-1'))).toBe(theme);
+
+  rootScope.dispatchEventSingle('account_switched', {from: 1, to: 1});
+  expect(getThemeFromChatTheme(giftTheme('Locked-1'))).not.toBe(theme);
 });

@@ -6,8 +6,7 @@ import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import debounce from '@helpers/schedulers/debounce';
 import {NULL_PEER_ID} from '@appManagers/constants';
-import getPeerThreadKey from '@appManagers/utils/messages/getPeerThreadKey';
-import type {ChatTarget} from '@components/chat/chatTarget';
+import {type ChatTarget, getChatTargetKey as draftKey} from '@components/chat/chatTarget';
 import {ChatType} from '@components/chat/chatType';
 import ChatInput from '@components/chat/input';
 import createChatInputEditor from '@components/chat/inputEditor';
@@ -19,7 +18,6 @@ import {draftMessage} from '@/tests/helpers/drafts';
 import {makeDraftSyncManager} from '@/tests/helpers/draftSync';
 
 const SAVE_DELAY = 2500;
-const draftKey = ({peerId, threadId, monoforumThreadId}: ChatTarget) => getPeerThreadKey(peerId, threadId || monoforumThreadId);
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function useComposersOverDrafts() {
@@ -536,10 +534,11 @@ test.each([
 });
 
 test.each([
-  ['while the emptied field is being saved', false],
-  ['once the emptied field is saved', true]
-])('a draft another tab writes after the media window took the text (%s) is neither erased nor written over', async(_, isSaved) => {
-  const {host, editor, open, type, fromElsewhere, saves} = setup();
+  ['while the emptied field is being saved', false, false],
+  ['once the emptied field is saved', true, false],
+  ['while the emptied field is being saved, the chat left as the window gives it back', false, true]
+])('a draft another tab writes after the media window took the text (%s) is neither erased nor written over', async(_, isSaved, leaves) => {
+  const {host, editor, open, go, type, fromElsewhere, saves} = setup();
   await open(A);
   type('Typed in A');
   vi.advanceTimersByTime(SAVE_DELAY);
@@ -557,9 +556,10 @@ test.each([
 
   // * the window gives the text back into an empty field only
   if(!isSaved) await host.setDraft(taken, false, true);
+  if(leaves) go(B);
   await settle();
   await settle();
-  expect(editor.getRichValue().value).toBe('Newer');
+  if(!leaves) expect(editor.getRichValue().value).toBe('Newer');
   expect((await host.managers.appDraftsManager.getDraft(A))?.message).toBe('Newer');
 });
 

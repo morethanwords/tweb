@@ -46,6 +46,11 @@ export class AppTabsManager {
     return [...this.tabs.values()].filter((tab): tab is Tab => !!tab.state);
   }
 
+  /** One that has only connected counts too, unlike in `getTabs` */
+  public hasTabs() {
+    return !!this.tabs.size;
+  }
+
   public addTab(source: MessageEventSource) {
     const tab: PendingTab = {
       source,
@@ -58,8 +63,9 @@ export class AppTabsManager {
 
   public deleteTab(source: MessageEventSource) {
     this.tabs.delete(source);
-    this.onTabStateChange();
+    // * first: told that the worker closes, which may be next, a tab takes what comes after for its new worker's
     this.sendTabsUpdated();
+    this.onTabStateChange();
   }
 }
 

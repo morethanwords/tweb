@@ -4,6 +4,7 @@ const fakes = vi.hoisted(() => ({
     invoke: vi.fn(async(..._args: any[]): Promise<any> => undefined),
     invokeVoid: vi.fn(),
     changePasscodeInWorker: <T>(invoke: () => Promise<T>) => invoke(),
+    whilePasscodeChanges: <T>(change: () => Promise<T>) => change(),
     serviceMessagePort: undefined as any,
     isServiceWorkerAttached: false,
     tellServiceWorker: (type: any, payload: any): Promise<unknown> => Promise.resolve()
@@ -37,7 +38,9 @@ vi.mock('@lib/accounts/accountController', () => ({
 
 import {usePasscodeActions} from '@lib/passcode/actions';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
+import {getMainWorkerName, takeMainWorkerName} from '@lib/mainWorker/startMainWorker';
 import noop from '@helpers/noop';
+import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import ServiceMessagePort, {tellServiceWorker} from '@lib/serviceWorker/serviceMessagePort';
@@ -56,6 +59,12 @@ async function enablePasscodeHeldAtWorker() {
   await vi.waitFor(() => expect(asked()).toContain('toggleUsingPasscode'), {timeout: 5000});
   return {encrypted, enabling};
 }
+
+const allChanges = (actions: ReturnType<typeof usePasscodeActions>) => [
+  () => actions.enablePasscode('1234'),
+  () => actions.changePasscode('5678'),
+  () => actions.disablePasscode()
+];
 
 const TURNING_ON = ['toggleCacheStorage', 'resetEncryptableCacheStorages', 'toggleUsingPasscode', 'toggleCacheStorage'];
 
@@ -99,16 +108,54 @@ describe('the passcode without a service worker', () => {
 
   test('a change the worker does not make (made already, from another tab) leaves the caches going', async() => {
     fakes.apiManagerProxy.invoke.mockImplementation(async(type: string) => {
-      if(type === 'toggleUsingPasscode') throw {type: 'CANCELED'};
+      if(type === 'toggleUsingPasscode' || type === 'changePasscode') throw {type: 'CANCELED'};
     });
     const actions = usePasscodeActions();
 
-    for(const change of [() => actions.enablePasscode('1234'), () => actions.disablePasscode()]) {
+    for(const change of allChanges(actions)) {
       fakes.apiManagerProxy.invoke.mockClear();
       await expect(change()).rejects.toMatchObject({type: 'CANCELED'});
       const toggled = fakes.apiManagerProxy.invoke.mock.calls.filter(([type]) => type === 'toggleCacheStorage').map(([, on]) => on);
       expect(toggled).toEqual([false, true]);
     }
+  });
+
+  test('is under way to the tab from the caches paused for it till they go again', async() => {
+    let underWay = 0;
+    const changing = vi.spyOn(fakes.apiManagerProxy, 'whilePasscodeChanges').mockImplementation(async(change) => {
+      ++underWay;
+      return change().finally(() => --underWay);
+    });
+    onTestFinished(() => changing.mockRestore());
+    const paused: [boolean, boolean][] = [];
+    fakes.apiManagerProxy.invoke.mockImplementation(async(type: string, on: boolean) => {
+      if(type === 'toggleCacheStorage') paused.push([on, !!underWay]);
+    });
+
+    const actions = usePasscodeActions();
+    for(const change of allChanges(actions)) {
+      paused.length = 0;
+      await change();
+      expect(paused).toEqual([[false, true], [true, true]]);
+      expect(underWay).toBe(0);
+    }
+  });
+
+  test('locked again by another worker while its key is being made, stays locked', async() => {
+    const actions = usePasscodeActions();
+    await actions.enablePasscode('1234');
+    fakes.apiManagerProxy.invoke.mockClear();
+    fakes.apiManagerProxy.invokeVoid.mockClear();
+    EncryptionKeyStore.resetDeferred();
+
+    const unlocking = actions.unlockWithPasscode('1234');
+    unlocking.catch(noop);
+    await pause(0);
+    takeMainWorkerName(getMainWorkerName() + '1');
+    await expect(unlocking).rejects.toMatchObject({type: 'CANCELED'});
+    expect(EncryptionKeyStore.getUndeferred()).toBeNull();
+    expect(asked()).toEqual([]);
+    expect(fakes.apiManagerProxy.invokeVoid).not.toHaveBeenCalled();
   });
 
   test('unlocks with it', async() => {
@@ -178,7 +225,7 @@ describe('the passcode without a service worker', () => {
     expect(await within(actions.disablePasscode())).toBe('done');
   });
 
-  test('tells a service worker that attaches only later what it was told meanwhile, in order', async() => {
+  test('tells a service worker that attaches only later what it was told meanwhile, in order, and keeps no key for it', async() => {
     const port = new ServiceMessagePort<true>();
     fakes.apiManagerProxy.serviceMessagePort = port;
     fakes.apiManagerProxy.isServiceWorkerAttached = false;
@@ -188,7 +235,7 @@ describe('the passcode without a service worker', () => {
     port.attachSendPort({postMessage: () => {}} as any);
     await vi.waitFor(() => expect(posted).toHaveBeenCalled());
     const told = portTasks(posted).map((task: any) => task.payload?.type);
-    expect(told).toEqual(TURNING_ON);
+    expect(told).toEqual(TURNING_ON.filter((type) => type !== 'toggleUsingPasscode'));
   });
 
   test('every account\'s boot snapshot goes before the worker is asked, and none is written until the change ends', async() => {

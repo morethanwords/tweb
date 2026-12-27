@@ -128,6 +128,7 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
 import {hotHost} from '@helpers/hotModule';
+import {getAppWindow} from '@helpers/appWindow';
 
 
 type SearchInitResult = {
@@ -158,7 +159,6 @@ export class AppSidebarLeft extends SidebarSlider {
 
   private newBtnMenu: HTMLElement;
 
-  private searchGroups: {[k in 'contacts' | 'globalContacts' | 'messages' | 'people' | 'recent']: SearchGroup} = {} as any;
   public searchSuper: AppSearchSuper | undefined;
   private searchInitResult: SearchInitResult | undefined;
   private get isSearchActive() {
@@ -946,6 +946,9 @@ export class AppSidebarLeft extends SidebarSlider {
 
         filteredButtons.splice(0, filteredButtons.length, ...buttons);
       },
+      onCloseAfter: () => {
+        filteredButtons.splice(0, filteredButtons.length, ...filteredButtonsSliced);
+      },
       onOpen: () => {
         moreSubmenu.onOpen?.();
         newSubmenu.onOpen?.();
@@ -1264,7 +1267,7 @@ export class AppSidebarLeft extends SidebarSlider {
     // * search left its groups (their roots and lists) registered there
     const searchMiddlewareHelper = this.middlewareHelper.get().create();
     const middleware = searchMiddlewareHelper.get();
-    this.searchGroups = {
+    const searchGroups: {[k in 'contacts' | 'globalContacts' | 'messages' | 'people' | 'recent']: SearchGroup} = {
       contacts: createSearchGroup({name: 'SearchAllChatsShort', type: 'contacts', onFound: close, middleware}),
       globalContacts: createSearchGroup({name: 'GlobalSearch', type: 'contacts', onFound: close, middleware}),
       messages: createSearchGroup({name: 'SearchMessages', type: 'messages', middleware}),
@@ -1282,7 +1285,7 @@ export class AppSidebarLeft extends SidebarSlider {
       })
     };
 
-    this.searchGroups.messages.createPlaceholder = () => {
+    searchGroups.messages.createPlaceholder = () => {
       const placeholder = new EmptySearchPlaceholder;
       const canSearchAllChats = chatTypeMenu.props.selected !== 'all' && !chatTypeMenu.props.hidden;
       if(canSearchAllChats)
@@ -1303,7 +1306,7 @@ export class AppSidebarLeft extends SidebarSlider {
       selected: 'all'
     });
 
-    this.searchGroups.messages.setNameRight({
+    searchGroups.messages.setNameRight({
       children: chatTypeMenu
     });
 
@@ -1343,7 +1346,7 @@ export class AppSidebarLeft extends SidebarSlider {
         type: 'voice'
       }],
       scrollable,
-      searchGroups: this.searchGroups,
+      searchGroups,
       asChatList: true,
       hideEmptyTabs: false,
       showSender: true,
@@ -1352,15 +1355,15 @@ export class AppSidebarLeft extends SidebarSlider {
     });
 
     const dialogContextMenus = [
-      this.searchGroups.contacts.list,
-      this.searchGroups.globalContacts.list,
-      this.searchGroups.messages.list,
-      this.searchGroups.people.list,
-      this.searchGroups.recent.list,
+      searchGroups.contacts.list,
+      searchGroups.globalContacts.list,
+      searchGroups.messages.list,
+      searchGroups.people.list,
+      searchGroups.recent.list,
       searchSuper.mediaTabs.find((tab) => tab.type === 'channels')?.contentTab
     ].filter((list): list is HTMLElement => !!list).map((list) => new DialogsContextMenu(this.managers, {
       useDialogFolder: true,
-      recentSearch: list === this.searchGroups.recent.list
+      recentSearch: list === searchGroups.recent.list
     }).attach(list));
 
     let prevTab: SearchSuperMediaType;
@@ -1897,7 +1900,8 @@ export class AppSidebarLeft extends SidebarSlider {
     attachClickEvent(this.backBtn, (e) => {
       appNavigationController.removeByType('global-search');
 
-      transition(0);
+      // * out of sight the animation would stand still, and the results stay till it is over
+      transition(0, !getAppWindow().document.hidden);
       this.buttonsContainer.classList.remove('is-visible');
       this.isSearchActive = false;
       this.onSomethingOpenInsideChange();
@@ -1930,7 +1934,7 @@ export class AppSidebarLeft extends SidebarSlider {
       chatTypeMenu.props.selected = 'all';
     }, {listenerSetter: searchListenerSetter});
 
-    this.searchGroups.recent.setNameRight({
+    searchGroups.recent.setNameRight({
       onClick: () => {
         const managers = bindManagersToSession(this.managers);
         confirmationPopup({
@@ -1941,7 +1945,7 @@ export class AppSidebarLeft extends SidebarSlider {
           }
         }).then(() => {
           return managers.appUsersManager.clearRecentSearch().then(() => {
-            this.searchGroups.recent.clear();
+            searchGroups.recent.clear();
           });
         });
       },

@@ -1,5 +1,5 @@
 import type {ModifyFunctionsToAsync} from '@types';
-import {type State} from '@config/state';
+import {STATE_INIT, type State} from '@config/state';
 import type {AvailableReaction, Chat, ChatFull, ChatPhoto, Message, MessagePeerReaction, PeerNotifySettings, Reaction, User, UserProfilePhoto} from '@layer';
 import type {CryptoMethods} from '@lib/crypto/crypto_methods';
 import type ThumbsStorage from '@lib/storages/thumbs';
@@ -9,13 +9,14 @@ import type {PeerPhotoSize, SavedAvatarURLs} from '@appManagers/appAvatarsManage
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import webpWorkerController from '@lib/webp/webpWorkerController';
 import DEBUG, {IS_PREVIEW, MOUNT_CLASS_TO} from '@config/debug';
-import {isLogBufferEnabled} from '@lib/debug/logsBuffer';
+import {clearLogBuffer, isLogBufferEnabled} from '@lib/debug/logsBuffer';
+import App from '@config/app';
 import sessionStorage from '@lib/sessionStorage';
-import {noteSiteStartingAgain, saveEncryptionKeyForHandoff, writeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
+import {noteSiteStartingAgain, noteSiteUnlocked, saveEncryptionKeyForHandoff, writeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
 import webPushApiManager from '@lib/webPushApiManager';
 import {cleanUpLastAccount} from '@lib/accounts/signedOutCleanup';
 import ENVIRONMENT from '@environment/index';
-import loadStateForAllAccountsOnce from '@appManagers/utils/state/loadState';
+import loadStateForAllAccountsOnce, {forgetLoadedStates} from '@appManagers/utils/state/loadState';
 import opusDecodeController, {getReceivedOpusMaxSize} from '@lib/opusDecodeController';
 import MTProtoMessagePort, {ThreadedWorkerEvents} from '@lib/mainWorker/mainMessagePort';
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
@@ -29,7 +30,7 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import {makeWorkerURL} from '@helpers/setWorkerProxy';
 import usableWorkerURL from '@helpers/usableWorkerURL';
 import ServiceWorkerURL from '../../sw?worker&url';
-import {takeMainWorker} from '@lib/mainWorker/startMainWorker';
+import {getMainWorkerName, takeMainWorker, takeMainWorkerName} from '@lib/mainWorker/startMainWorker';
 import {EXPECTED_ACCOUNT_KEY, isExpectedAsAnother, readExpectedAccount} from '@lib/accounts/redirectedStart';
 import {dropBootSnapshotsOnEvent} from '@lib/bootSnapshot/common';
 import setDeepProperty, {joinDeepPath, splitDeepPath} from '@helpers/object/setDeepProperty';
@@ -39,7 +40,7 @@ import generateEmptyThumb from '@lib/storages/utils/thumbs/generateEmptyThumb';
 import getStickerThumbKey from '@lib/storages/utils/thumbs/getStickerThumbKey';
 import callbackify from '@helpers/callbackify';
 import isGlobalHistoryMessageId from '@appManagers/utils/messageId/isGlobalHistoryMessageId';
-import {forgetLoadedURL} from '@helpers/dom/loadedUrlCache';
+import {forgetLoadedURL, forgetLoadedURLs} from '@helpers/dom/loadedUrlCache';
 import type {SharedObjectURLUpdate} from '@helpers/objectUrlUtils';
 import {replaceAppStateSilent, setAppStateSilent} from '@stores/appState';
 import '@stores/contentSettings';
@@ -60,9 +61,9 @@ import {NOTIFICATION_BADGE_PATH} from '@config/notifications';
 import {createAppURLForAccount} from '@lib/accounts/createAppURLForAccount';
 import {changeAccount} from '@lib/accounts/changeAccount';
 import {ACCOUNT_NUMBERS} from '@lib/accounts/constants';
-import {setAppSettingsSilent} from '@stores/appSettings';
+import {appSettings, setAppSettingsSilent} from '@stores/appSettings';
 import {batch} from 'solid-js';
-import {reconcile} from 'solid-js/store';
+import {reconcile, unwrap} from 'solid-js/store';
 import createNotificationImage from '@helpers/createNotificationImage';
 import EncryptionKeyStore, {importEncryptionKey} from '@lib/passcode/keyStore';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
@@ -70,6 +71,10 @@ import CacheStorageController, {CacheStorageDbName} from '@lib/files/cacheStorag
 import type {PushSingleManager} from '@appManagers/pushSingleManager';
 import getDeepProperty from '@helpers/object/getDeepProperty';
 import isObject from '@helpers/object/isObject';
+import copy from '@helpers/object/copy';
+import {changedDeepPaths} from '@helpers/object/deepEqual';
+import AppStorage from '@lib/storage';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {_changeHistoryStorageKey, _deleteHistoryStorage, _iterateHistoryStorages, _useHistoryStorage} from '@stores/historyStorages';
 import {
   reconcileCommunityDialog,
@@ -77,7 +82,8 @@ import {
   reconcileCommunityFull,
   reconcileCommunityFulls,
   reconcileCommunityPeerLinkRequests,
-  reconcileCommunityPeerLinkRequestsState
+  reconcileCommunityPeerLinkRequestsState,
+  resetCommunities
 } from '@stores/communities';
 import SlicedArray, {SliceEnd} from '@helpers/slicedArray';
 import {createHistoryStorageSearchSlicedArray} from '@appManagers/utils/messages/createHistoryStorage';
@@ -85,7 +91,7 @@ import tabId from '@config/tabId';
 import Modes, {getURLWithoutFlags, LOADED_KEPT_FLAGS} from '@config/modes';
 import appNavigationController from '@components/appNavigationController';
 import {BroadcastChannelWrapper, createBroadcastChannelWrapper} from './broadcastChannelWrapper';
-import {isReloadForThisBuild, MainBroadcastChannelEvents, PASSCODE_CHANGE_WAIT, trackPasscodeChanges, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
+import {announceLock, isReloadForThisBuild, MainBroadcastChannelEvents, PASSCODE_CHANGE_WAIT, trackPasscodeChanges, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
 import {
   CacheStorageThreadedControls,
   createCacheStorageThreadedControls,
@@ -180,6 +186,8 @@ export type TabState = {
 const SERVICE_WORKER_SCOPE = './';
 const WORKER_SILENT_KEY = 'tweb-worker-silent';
 const LOGGED_OUT_CLEANUP_TIMEOUT = 3000;
+const SELF_USER_TIMEOUT = 3000;
+const LOCK_SCREEN_TIMEOUT = 300;
 
 /** As the worker has it: what it no longer has of an object goes from the tab too, which merging would keep */
 function applySettingsUpdate({key, settings}: BroadcastEvents['settings_updated']) {
@@ -200,12 +208,21 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
   public share: ShareData | undefined;
   /** what the worker's lock toggles: the lock screen's controller sets it, so that this module does not import UI */
-  public onToggleLock: (isLocked: boolean) => void;
+  public onToggleLock: (isLocked: boolean) => MaybePromise<void>;
   // this tab starts again, and says where to itself: every tab of the site was told to, or it signs out
   private startingAgainForSite: boolean;
-  // the user has asked to lock the client (`willLock`), and the site has been told to start again locked (`lock`)
+  // the user has asked to lock the client (`willLock`), and the site is being locked or is (`lock`, `lockWithSite`)
   private lockAsked: boolean;
   private siteLocked: boolean;
+  // settles once the tab is locked where it is: a passcode entered before would open what is still being closed
+  private lockTaken: CancellablePromise<void> | undefined;
+  // locked where it is, the app closed (`leaveWorker`)
+  private lockedInPlace: boolean;
+  private workerPort: MessagePort;
+  private workerToldClosing: boolean;
+  // the workers left for another one, still closing: what they tell is of the accounts let go of
+  private leftWorkers: Map<MessageEventSource, () => void> = new Map();
+  private serviceWorkerOffline: boolean;
   // the sign-outs of its worker the tab starts again after, once it has let go of what it holds (`onLoggedOut`)
   private loggedOut: BroadcastEvents['logging_out'][];
   // where this tab starts again as the managers of a slot that serve it no more go (isSlotServed): where it was
@@ -213,6 +230,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
   // the account session it asked in lasts: the account the tab shows since stays
   private startAgainFor: {url: URL, session: AccountSession} | undefined;
   private passcodeChanges = trackPasscodeChanges();
+  private passcodeChangesHere = 0;
 
   public serviceMessagePort: ServiceMessagePort<true>;
   private lastServiceWorker: ServiceWorker;
@@ -221,7 +239,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
     type: T,
     payload: Parameters<ServiceMessagePort<true>['invokeVoid']>[1]
   ) {
-    return tellServiceWorker(this.serviceMessagePort, this.isServiceWorkerOnline(), type, payload);
+    return tellServiceWorker(this.serviceMessagePort, this.isServiceWorkerOnline() && !this.startingAgainForSite, type, payload);
   }
 
   private pingServiceWorkerPromise: CancellablePromise<void> | undefined;
@@ -237,8 +255,11 @@ class ApiManagerProxy extends MTProtoMessagePort {
   private threadedWorkerGrowers: {[type in ThreadedWorkerType]?: (workers: number) => number} = {};
   private threadedWorkerConnectors: {[type in ThreadedWorkerType]?: (member: number) => void} = {};
   private threadedWorkersWanted: {[type in ThreadedWorkerType]?: number} = {};
+  private threadedWorkerRestarts: (() => Promise<void>)[] = [];
 
-  private intervals: Map<number, () => any>;
+  // by the id given out here: the worker has its own, another one once it is replaced
+  private intervals: Map<number, {callback: () => any, ms: number, workerId?: number}>;
+  private lastIntervalId = 0;
 
   private serviceWorkerRegistration: ServiceWorkerRegistration;
 
@@ -495,7 +516,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
         return opusDecodeController.pushDecodeTask(bytes, false, getReceivedOpusMaxSize(bytes.length)).then((result) => result.bytes);
       },
 
-      event: ({name, args, accountNumber}) => {
+      event: ({name, args, accountNumber}, source) => {
+        if(this.leftWorkers.has(source)) return;
         const isDifferentAccount = accountNumber && accountNumber !== getCurrentAccount();
         // a chat or a message gone from an account, a sign-out, Clear cache: the snapshots go as the event comes, from the
         // start on, before the event of an account the tab does not show is left out here. With the snapshot off too
@@ -531,7 +553,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
         this.log.warn('mtproto worker received service message port');
       },
 
-      tabsUpdated: (payload) => {
+      tabsUpdated: (payload, source) => {
+        if(this.leftWorkers.has(source)) return;
         this.allTabStates = payload;
         rootScope.dispatchEvent('notification_count_update');
       },
@@ -567,36 +590,46 @@ class ApiManagerProxy extends MTProtoMessagePort {
       },
 
       intervalCallback: (intervalId) => {
-        const callback = this.intervals.get(intervalId);
-        if(callback) {
-          callback();
+        for(const {callback, workerId} of this.intervals.values()) {
+          if(workerId === intervalId) {
+            callback();
+            break;
+          }
         }
       },
 
-      growThreadedWorkers: ({type, workers, anew}) => {
-        this.ensureThreadedWorkers(type, workers, anew);
+      growThreadedWorkers: ({type, workers, anew}, source) => {
+        !this.leftWorkers.has(source) && this.ensureThreadedWorkers(type, workers, anew);
       },
 
-      saveEncryptionKey: async(payload) => {
-        EncryptionKeyStore.save(await importEncryptionKey(payload));
-      },
+      saveEncryptionKey: (payload, source) => this.takeKeyFrom(source, payload),
 
-      toggleLock: (isLocked) => {
-        this.onToggleLock?.(isLocked);
+      toggleLock: (isLocked, source) => {
+        !this.leftWorkers.has(source) && this.onToggleLock?.(isLocked);
       },
 
       // the worker closes as every tab of the site starts again: this page waits for it no more. One that hears that
       // message itself (it may come a moment after this, which the worker sends once it has it) starts again as the message
       // says (the address may change)
-      workerClosing: () => {
+      workerClosing: (_, source) => {
+        const letGo = this.leftWorkers.get(source);
+        if(letGo) {
+          letGo();
+          return;
+        }
+
+        this.workerToldClosing = true;
+        const port = this.workerPort;
         setTimeout(() => {
-          if(!this.startingAgainForSite) {
+          if(!this.startingAgainForSite && !this.siteLocked && port === this.workerPort) {
             this.startAgainForSite();
           }
         }, 500);
       },
 
-      toggleCacheStorage: (enabled) => {
+      toggleCacheStorage: (enabled, source) => {
+        // * let go again as it was left (`leaveWorker`)
+        if(this.leftWorkers.has(source)) return;
         CacheStorageController.temporarilyToggle(enabled);
       },
 
@@ -604,11 +637,9 @@ class ApiManagerProxy extends MTProtoMessagePort {
         CacheStorageController.resetOpenEncryptableCacheStorages();
       },
 
-      toggleUsingPasscode: async(payload) => {
-        const encryptionKey = payload.encryptionKey ? await importEncryptionKey(payload.encryptionKey) : undefined;
-        DeferredIsUsingPasscode.resolveDeferred(payload.isUsingPasscode);
-        EncryptionKeyStore.save(encryptionKey);
-      },
+      toggleUsingPasscode: ({isUsingPasscode, encryptionKey}, source) => this.takeKeyFrom(source, encryptionKey, () => {
+        DeferredIsUsingPasscode.resolveDeferred(isUsingPasscode);
+      }),
 
       // a sign-out of this worker may have moved the slots before, and its tabs not been told yet
       passcodeChangedElsewhere: () => {
@@ -624,6 +655,11 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
     this.mainBroadcastChannel.on('reload', (payload) => {
       if(!isReloadForThisBuild(payload)) {
+        return;
+      }
+
+      if(payload?.lock) {
+        this.lockWithSite(payload.lock);
         return;
       }
 
@@ -840,7 +876,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
   /** The service worker keeps the passcode state only in memory and the browser restarts it at will, so it is told again on every `hello` */
   private sendPasscodeStateToServiceWorker() {
     DeferredIsUsingPasscode.isUsingPasscode().then((isUsingPasscode) => {
-      const encryptionKey = isUsingPasscode ? EncryptionKeyStore.getUndeferred() : undefined;
+      // the other tabs may be locked in their pages, and none of them would take back a key given by one on its way out
+      const encryptionKey = isUsingPasscode && !this.startingAgainForSite ? EncryptionKeyStore.getUndeferred() : undefined;
       this.serviceMessagePort.invokeVoid('toggleUsingPasscode', encryptionKey ?
         {type: 'full', isUsingPasscode, encryptionKey} :
         {type: 'init', isUsingPasscode}
@@ -851,6 +888,11 @@ class ApiManagerProxy extends MTProtoMessagePort {
   /** One that is registered but does not control the page serves it nothing: only an attached one counts */
   public isServiceWorkerOnline() {
     return !!this.lastServiceWorker;
+  }
+
+  private tellServiceWorkerOffline() {
+    this.serviceWorkerOffline = true;
+    this.invokeVoid('serviceWorkerOnline', false);
   }
 
   private _registerServiceWorker() {
@@ -906,13 +948,13 @@ class ApiManagerProxy extends MTProtoMessagePort {
     }).catch((err) => {
       this.log.error('SW registration failed!', err);
 
-      this.invokeVoid('serviceWorkerOnline', false);
+      this.tellServiceWorkerOffline();
     });
   }
 
   private registerServiceWorker() {
     if(!('serviceWorker' in navigator)) { // none in this browser: the worker takes one for online until told otherwise
-      this.invokeVoid('serviceWorkerOnline', false);
+      this.tellServiceWorkerOffline();
       return;
     }
 
@@ -1082,25 +1124,12 @@ class ApiManagerProxy extends MTProtoMessagePort {
     // * The first one from the start: it may be lost while this tab is still finding out the addresses of the others
     this.threadedWorkerConnectors[type] = (member) => !member && connect(0, originalUrl);
 
-    const blob = await get(originalUrl);
-    const urls = await this.invoke('createProxyWorkerURLs', {originalUrl, blob, type});
-    // Probe all member URLs before registering the grower so callers can route work to a new member as soon as it is requested.
-    const usableUrls = await Promise.all(urls.map((url, member) => member ? usableWorkerURL(
-      url,
-      blob,
-      () => this.log.warn(type, 'threaded worker URL is not loadable in this tab, using a local one')
-    ) : url));
-
+    let blob: Blob | undefined;
+    let urls: string[] = [], usableUrls: string[] = [];
     // The pool's other members come only once its work asks for them (`ensureThreadedWorkers`): each one costs the tab a
     // thread, a heap and its own copy of the code (a few MB, busy or not), and most of a session needs no more than the first
     let made = 1;
-    this.threadedWorkerConnectors[type] = (member) => {
-      if(member < made && usableUrls[member] === urls[member]) {
-        connect(member, urls[member]);
-      }
-    };
-
-    const grow = this.threadedWorkerGrowers[type] = (workers) => {
+    const grow = (workers: number) => {
       for(; made < Math.min(workers, usableUrls.length); ++made) {
         const port = connect(made, usableUrls[made]);
         if(usableUrls[made] !== urls[made]) {
@@ -1111,7 +1140,52 @@ class ApiManagerProxy extends MTProtoMessagePort {
       return made;
     };
 
-    grow(this.threadedWorkersWanted[type] ?? 1);
+    const startGrowing = async() => {
+      const source = blob ??= await get(originalUrl);
+      urls = await this.invoke('createProxyWorkerURLs', {originalUrl, blob: source, type});
+      // Probe all member URLs before registering the grower so callers can route work to a new member as soon as it is requested.
+      usableUrls = await Promise.all(urls.map((url, member) => member ? usableWorkerURL(
+        url,
+        source,
+        () => this.log.warn(type, 'threaded worker URL is not loadable in this tab, using a local one')
+      ) : url));
+
+      this.threadedWorkerConnectors[type] = (member) => {
+        if(member < made && usableUrls[member] === urls[member]) {
+          connect(member, urls[member]);
+        }
+      };
+      this.threadedWorkerGrowers[type] = grow;
+      grow(this.threadedWorkersWanted[type] ?? 1);
+    };
+
+    // * the main worker is another one: the members' addresses, made by the one before, went with it. Only the crypto
+    // * pool works for it: its first member, which the service worker is on too, stays and gives the new one a port, and
+    // * the others are made anew once it asks for them
+    this.threadedWorkerRestarts.push(() => {
+      this.threadedWorkerGrowers[type] = undefined;
+      usableUrls.forEach((url, member) => url !== urls[member] && URL.revokeObjectURL(url));
+      if(type === 'crypto') {
+        members.forEach((member, port) => {
+          if(!member) {
+            cryptoMessagePort.invokeVoid('handOutPort', undefined, port as MessagePort);
+            return;
+          }
+
+          members.delete(port);
+          tabLocalPorts.delete(port);
+          cryptoMessagePort.invokeVoid('terminate', undefined, port as MessagePort);
+          // what is told goes out in a microtask: closed right away, the port would not take it
+          queueMicrotask(() => cryptoMessagePort.closePort(port as MessagePort));
+        });
+        made = 1;
+        this.threadedWorkersWanted[type] = 1;
+      }
+
+      return startGrowing();
+    });
+
+    await startGrowing();
 
     if(DEBUG) {
       console.log('Workers URLs', type, usableUrls);
@@ -1184,7 +1258,9 @@ class ApiManagerProxy extends MTProtoMessagePort {
     if(import.meta.env.VITE_MTPROTO_SW) {
       this.attachSendPort(worker);
     } else {
-      this.startAgainIfSilent(this.attachWorkerToPort(worker, this, 'mtproto'));
+      this.workerToldClosing = false;
+      this.workerPort = this.attachWorkerToPort(worker, this, 'mtproto');
+      this.startAgainIfSilent(this.workerPort);
     }
   }
 
@@ -1221,7 +1297,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
     this.newVersion = stateForThisAccount.newVersion;
     this.oldVersion = stateForThisAccount.oldVersion;
     this.mirrors['state'] = stateForThisAccount.state;
-    setAppStateSilent(stateForThisAccount.state);
+    // * in the objects there are: what stays in its page through a lock has some of them at hand (`chat.appConfig`)
+    replaceAppStateSilent(stateForThisAccount.state);
     setAppSettingsSilent(stateForThisAccount.common.settings);
     this.settingsUpdatesBeforeLoad?.forEach(applySettingsUpdate);
     this.settingsUpdatesBeforeLoad = undefined;
@@ -1247,13 +1324,16 @@ class ApiManagerProxy extends MTProtoMessagePort {
     const accountData = await AccountController.get(accountNumber);
     setCurrentAccount(accountNumber);
     void this.dispatchUserAuth(true, accountData);
-    // oxlint-disable-next-line tweb/managers-before-await -- the new account's session, begun just above
-    const managers = bindManagersToSession(rootScope.managers);
     this.updateTabState('accountNumber', accountNumber);
     // the service worker streams media for the account of the tab, and the tab's url would not tell it
     this.serviceMessagePort?.invokeVoid('tabAccount', accountNumber);
     this.resetAccountMirrors();
+    await this.takeAccount(accountNumber);
+  }
 
+  /** What the tab mirrors of the account it shows, from its worker */
+  private async takeAccount(accountNumber: ActiveAccountNumber) {
+    const managers = bindManagersToSession(rootScope.managers);
     const [state] = await Promise.all([
       managers.appStateManager.getState(),
       this.invoke('mirrorAll', {accountNumber})
@@ -1264,7 +1344,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
     // an account this tab has not shown yet can lack even itself, and the screens read it at once
     if(!this.mirrors.peers[rootScope.myId]) {
-      await managers.appUsersManager.getApiUsers([{_: 'inputUserSelf'}]).catch(noop);
+      const self = managers.appUsersManager.getApiUsers([{_: 'inputUserSelf'}]).catch(noop);
+      await (this.lockedInPlace ? withTimeout(self, SELF_USER_TIMEOUT) : self);
     }
 
     rootScope.premium = await managers.rootScope.getPremium();
@@ -1534,6 +1615,13 @@ class ApiManagerProxy extends MTProtoMessagePort {
         }
 
         return appConfig;
+      }, (err) => {
+        // refused (the client is locked): asked again by the next one who wants it
+        if(this.appConfig === promise) {
+          this.appConfig = undefined;
+        }
+
+        throw err;
       });
 
       return this.appConfig = promise;
@@ -1578,7 +1666,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
     return this.tabState;
   }
 
-  private onMirrorTask = (payload: MirrorTaskPayload) => {
+  private onMirrorTask = (payload: MirrorTaskPayload, source?: MessageEventSource) => {
+    if(source && this.leftWorkers.has(source)) return;
     const {name, key, value, accountNumber} = payload;
     if(payload.previousUrl) {
       forgetLoadedURL(payload.previousUrl);
@@ -1603,14 +1692,21 @@ class ApiManagerProxy extends MTProtoMessagePort {
   };
 
   public async setInterval(callback: () => void, ms: number) {
-    const intervalId = await this.invoke('setInterval', ms);
-    this.intervals.set(intervalId, callback);
+    const intervalId = ++this.lastIntervalId;
+    this.intervals.set(intervalId, {callback, ms});
+    await this.startInterval(intervalId);
     return intervalId;
   }
 
+  private async startInterval(intervalId: number) {
+    const interval = this.intervals.get(intervalId);
+    if(interval) interval.workerId = await this.invoke('setInterval', interval.ms);
+  }
+
   public async clearInterval(intervalId: number) {
+    const workerId = this.intervals.get(intervalId)?.workerId;
     this.intervals.delete(intervalId);
-    await this.invoke('clearInterval', intervalId);
+    if(workerId !== undefined) await this.invoke('clearInterval', workerId);
   }
 
   private createSingleManagerProxy<T>(name: string): ModifyFunctionsToAsync<T> {
@@ -1634,17 +1730,212 @@ class ApiManagerProxy extends MTProtoMessagePort {
   /** From the moment they ask no key is handed over, and a start of this tab's own on the way locks the site at once */
   public willLock() {
     this.lockAsked = true;
+    this.lockTaken ??= deferredPromise();
     noteSiteStartingAgain();
   }
 
-  /** Once, `url`: where this tab goes */
+  /** Once. The tab stays in its page when it can, unless it is to go to `url` */
   public lock(url?: URL) {
     if(this.siteLocked) {
       return;
     }
 
+    noteSiteStartingAgain();
+    takeMainWorkerName(announceLock(this.mainBroadcastChannel, getMainWorkerName()));
+    this.takeLock(url);
+  }
+
+  /** Another tab or a worker has locked the site. Heard by a tab locked already, it takes its new worker down as well */
+  private lockWithSite(lock: string) {
+    if(!takeMainWorkerName(lock)) {
+      return;
+    }
+
+    noteSiteStartingAgain();
+    if(!this.siteLocked) {
+      this.takeLock();
+    } else if(this.lockedInPlace) {
+      this.leaveWorker();
+    }
+  }
+
+  private async takeLock(url?: URL) {
     this.siteLocked = true;
-    this.reloadEveryTab(undefined, url);
+    this.lockTaken ??= deferredPromise();
+    if(!url && await this.closeAppForLock()) {
+      this.leaveWorker();
+    } else {
+      // * told of the lock with no lock screen up too: a payment that can still be taken back would be sent as the page goes
+      rootScope.dispatchEventSingle('app_locked');
+      this.forgetServiceWorkerKey();
+      this.startAgainForSite(url);
+    }
+  }
+
+  public whenLockTaken() {
+    return this.lockTaken;
+  }
+
+  public isLockedInPlace() {
+    return !!this.lockedInPlace;
+  }
+
+  /** From the lock being asked for till the app is opened again */
+  public isLocked() {
+    return !!(this.lockAsked || this.siteLocked || this.lockedInPlace);
+  }
+
+  /** The app closed behind the lock screen. False where only starting the page again locks the tab: no app is up in it, a call is, or its worker cannot be replaced */
+  private async closeAppForLock() {
+    if(
+      this.startingAgainForSite ||
+      this.passcodeChanges.whenDone() ||
+      this.passcodeChangesHere ||
+      import.meta.env.VITE_MTPROTO_SW ||
+      Modes.noWorker ||
+      !hotReloadGuard.canCloseForLock?.()
+    ) {
+      return false;
+    }
+
+    try {
+      // the screen covers the app by then: what is on it may take as long as it likes to load
+      const screen = Promise.resolve(this.onToggleLock(true));
+      // not loaded after all, it has nowhere to enter the passcode
+      screen.catch(() => this.siteLocked && this.startAgainForSite());
+      await withTimeout(screen, LOCK_SCREEN_TIMEOUT);
+      // asked again: an account switch may have begun meanwhile
+      return hotReloadGuard.canCloseForLock() && await hotReloadGuard.closeForLock() && !this.startingAgainForSite;
+    } catch(err) {
+      this.log.error('the app could not be closed for the lock', err);
+      return false;
+    }
+  }
+
+  /** Locked where it is, the tab keeps nothing of its accounts: not the passcode's key, nor what it has read and been told of them */
+  public forgetAccounts() {
+    this.forgetEncryptionKey();
+    AppStorage.forgetEncryptedForAll();
+    sessionStorage.forgetCache();
+    forgetLoadedStates();
+    clearLogBuffer();
+
+    this.resetAccountMirrors();
+    reconcileObjectURLMirrorSnapshot(this.mirrors.thumbs, {}, 2);
+    reconcileObjectURLMirrorSnapshot(this.mirrors.stickerThumbs, {}, 1);
+    this.mirrors.communityFull = {};
+    this.mirrors.communityDialogs = {};
+    this.mirrors.communityPeerLinkRequests = {};
+    resetCommunities();
+    this.settingsUpdatesBeforeLoad = [];
+    replaceAppStateSilent(this.mirrors.state = copy(STATE_INIT));
+    rootScope.premium = false;
+  }
+
+  /** The passcode's key as a worker hands it over. Nothing is taken of one the tab has left, or leaves meanwhile */
+  private async takeKeyFrom(worker: MessageEventSource, bytes: Parameters<typeof importEncryptionKey>[0], beforeSaving?: () => void) {
+    if(this.leftWorkers.has(worker)) return;
+    const port = this.workerPort;
+    const encryptionKey = await importEncryptionKey(bytes);
+    if(port !== this.workerPort) return;
+    beforeSaving?.();
+    EncryptionKeyStore.save(encryptionKey);
+  }
+
+  private forgetEncryptionKey() {
+    EncryptionKeyStore.resetDeferred();
+    this.forgetServiceWorkerKey();
+  }
+
+  private forgetServiceWorkerKey() {
+    this.serviceMessagePort?.invokeVoid('forgetEncryptionKey', undefined);
+  }
+
+  /** The worker closes once every tab has left it: nothing more is asked of it, and another one takes its place */
+  private leaveWorker() {
+    // the passcode may have just been entered here, or its key come from the worker
+    this.forgetEncryptionKey();
+    // paused by a tab changing the passcode, which has gone with the lock
+    CacheStorageController.temporarilyToggle(true);
+    this.lockedInPlace = true;
+    this.lockAsked = false;
+    this.lockTaken?.resolve();
+
+    const {workerPort: port, closeMTProtoWorker} = this;
+    const letGo = () => {
+      this.leftWorkers.delete(port);
+      this.detachPort(port);
+      // a worker of this tab alone does not close by itself, only tells when it may be
+      closeMTProtoWorker();
+    };
+    this.leftWorkers.set(port, letGo);
+    this.invokeVoid('leave', undefined, port);
+    this.abandonPort(port);
+    this.workerToldClosing && letGo();
+    this.startLockedWorker();
+  }
+
+  /** As at the start of a locked page. Another tab may have unlocked it already */
+  private startLockedWorker() {
+    forgetLoadedURLs();
+    rootScope.dispatchEventSingle('worker_replaced');
+
+    this.registerWorker();
+    this.sendEnvironment();
+    this.invokeVoid('tabState', this.tabState);
+    this.serviceWorkerOffline && this.tellServiceWorkerOffline();
+    this.threadedWorkerRestarts.forEach((restart) => restart());
+    for(const intervalId of this.intervals.keys()) {
+      this.startInterval(intervalId);
+    }
+
+    this.invoke('isLocked', undefined).then((isLocked) => {
+      if(!isLocked) this.onToggleLock(false);
+    }, noop);
+  }
+
+  /**
+   * The tab locked where it is has the passcode's key again, and its worker too: the accounts are read anew, as at a
+   * start. False when only a start will do (`startAgainUnlocked`): its account is no longer in its slot, or a newer
+   * version has started in another tab, whose data this one must not write over
+   */
+  public async openAfterLock() {
+    const accountNumber = getCurrentAccount();
+    const {myId} = rootScope;
+    this.siteLocked = this.lockAsked = false;
+    this.lockTaken = undefined;
+    noteSiteUnlocked();
+
+    if((await sessionStorage.get('k_build', false) ?? 0) > App.build) return false;
+
+    const settingsBefore = copy(unwrap(appSettings));
+    const loadedStates = await this.loadAllStates();
+    const {state, userId, common: {settings}} = loadedStates[accountNumber];
+    if(state.authState._ !== 'authStateSignedIn' || userId?.toPeerId(false) !== myId) {
+      return false;
+    }
+
+    await this.sendAllStates(loadedStates);
+    setCurrentAccount(accountNumber);
+    this.onLanguageChange(I18n.getLastRequestedLangCode());
+    await this.takeAccount(accountNumber);
+    this.lockedInPlace = false;
+    // changed meanwhile in a tab of another worker, which has told only its own tabs
+    changedDeepPaths(settingsBefore, settings).forEach((path) => rootScope.dispatchEventSingle('settings_updated', {
+      key: joinDeepPath('settings', path),
+      value: getDeepProperty(settings, path),
+      settings,
+      writtenElsewhere: true
+    }));
+    if(settings.theme !== settingsBefore.theme) rootScope.dispatchEventSingle('theme_change');
+    return true;
+  }
+
+  public async startAgainUnlocked() {
+    this.startingAgainForSite = true;
+    this.expectAccount(getCurrentAccount());
+    await this.handKeyToStart();
+    appNavigationController.reload();
   }
 
   /**
@@ -1754,6 +2045,20 @@ class ApiManagerProxy extends MTProtoMessagePort {
     callbackify(changing && withTimeout(changing, PASSCODE_CHANGE_WAIT), () => {
       appNavigationController.reload(url);
     });
+  }
+
+  /**
+   * With what the tab itself does of the change before and after the worker's part (the caches paused, the key saved):
+   * locked in the middle, it starts again, for closed in place it would go on with it. That start waits for the worker's
+   * part alone: a worker told to go answers nothing of the rest
+   */
+  public async whilePasscodeChanges<T>(change: () => Promise<T>) {
+    ++this.passcodeChangesHere;
+    try {
+      return await change();
+    } finally {
+      --this.passcodeChangesHere;
+    }
   }
 
   /** Not once the site starts again: this tab goes */

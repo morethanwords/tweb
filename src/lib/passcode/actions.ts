@@ -1,10 +1,12 @@
 import bytesCmpConstTime from '@helpers/bytes/bytesCmpConstTime';
+import makeError from '@helpers/makeError';
 import noop from '@helpers/noop';
 
 import AccountController from '@lib/accounts/accountController';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import commonStateStorage, {type PasscodeStorageValue} from '@lib/commonStateStorage';
 import CacheStorageController from '@lib/files/cacheStorage';
+import {getMainWorkerName} from '@lib/mainWorker/startMainWorker';
 import {useLockScreenHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
@@ -43,16 +45,20 @@ export function usePasscodeActions() {
     ]);
   }
 
+  function changeInWorker(invoke: () => Promise<unknown>) {
+    return apiManagerProxy.changePasscodeInWorker(invoke).catch(async(error: ApiError) => {
+      if(error?.type === 'CANCELED') await enableCacheStorages();
+      throw error;
+    });
+  }
+
   function toggleInWorker(isUsingPasscode: boolean, encryptionKey?: EncryptionKeyBytes, toStore?: PasscodeStorageValue) {
-    return apiManagerProxy.changePasscodeInWorker(() => apiManagerProxy.invoke('toggleUsingPasscode', {
+    return changeInWorker(() => apiManagerProxy.invoke('toggleUsingPasscode', {
       isUsingPasscode,
       encryptionKey,
       toStore,
       accountNumber: getCurrentAccount()
-    })).catch(async(error: ApiError) => {
-      if(error?.type === 'CANCELED') await enableCacheStorages();
-      throw error;
-    });
+    }));
   }
 
   async function createArtifacts(passcode: string) {
@@ -145,7 +151,7 @@ export function usePasscodeActions() {
       await clearCacheStorages();
 
       const exportedKey = await exportEncryptionKey(encryptionKey);
-      await apiManagerProxy.changePasscodeInWorker(() => apiManagerProxy.invoke('changePasscode', {
+      await changeInWorker(() => apiManagerProxy.invoke('changePasscode', {
         toStore,
         encryptionKey: exportedKey
       }));
@@ -171,16 +177,25 @@ export function usePasscodeActions() {
    * Warning! don't call on an unverified password
    */
   async function unlockWithPasscode(passcode: string) {
+    // a lock of another worker of the site that comes meanwhile is not this passcode's to undo
+    const lock = getMainWorkerName();
+    const checkLock = () => {
+      if(getMainWorkerName() !== lock) throw makeError('CANCELED');
+    };
+
     const passcodeData = await commonStateStorage.get('passcode', false);
     if(!passcodeData?.encryptionSalt) throw new Error('No encryption salt found in storage');
 
     const encryptionKey = await deriveEncryptionKey(passcode, passcodeData.encryptionSalt);
     passcode = '';
 
+    const exportedKey = await exportEncryptionKey(encryptionKey);
+    checkLock();
     EncryptionKeyStore.save(encryptionKey);
-    await apiManagerProxy.invoke('saveEncryptionKey', await exportEncryptionKey(encryptionKey));
+    await apiManagerProxy.invoke('saveEncryptionKey', exportedKey);
     // Make sure we resolve the DeferredIsUsingPasscode as there is no storage available in SW to get the value
     await apiManagerProxy.tellServiceWorker('toggleUsingPasscode', {type: 'full', isUsingPasscode: true, encryptionKey});
+    checkLock();
 
     apiManagerProxy.invokeVoid('toggleLockOthers', false);
 
@@ -188,11 +203,15 @@ export function usePasscodeActions() {
     if(isWalletReleased()) sealWalletStorage(encryptionKey, isPasscodeOn).catch(noop);
   }
 
+  const whole = <Args extends any[]>(change: (...args: Args) => Promise<unknown>) => {
+    return (...args: Args) => apiManagerProxy.whilePasscodeChanges(() => change(...args));
+  };
+
   return {
-    enablePasscode,
+    enablePasscode: whole(enablePasscode),
     isMyPasscode,
-    disablePasscode,
-    changePasscode,
+    disablePasscode: whole(disablePasscode),
+    changePasscode: whole(changePasscode),
     unlockWithPasscode
   };
 }

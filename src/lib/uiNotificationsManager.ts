@@ -296,7 +296,7 @@ export class UiNotificationsManager {
 
     rootScope.addEventListener('dialogs_multiupdate', () => {
       this.topMessagesDeferred.resolve();
-    }, {once: true});
+    });
 
     webPushApiManager.addEventListener('push_notification_click', (data) => {
       this.onPushClick(data).catch((err) => this.log.error('Could not open notification', err));
@@ -933,6 +933,8 @@ export class UiNotificationsManager {
     };
 
     let notification: MyNotification | undefined;
+    // * closed while the service worker is waited for too (`closeShown`): by a lock, a switch
+    const isCancelled = () => !this.notificationsShown[key] || !!data.isCancelled?.();
     const title = data.title || '';
 
     const notificationOptions: NotificationOptions & {renotify: boolean} = {
@@ -969,7 +971,7 @@ export class UiNotificationsManager {
     } catch(e) {
       try {
         const registration = await navigator.serviceWorker.ready;
-        if(data.isCancelled?.()) {
+        if(isCancelled()) {
           delete this.notificationsShown[key];
           return;
         }
@@ -983,14 +985,17 @@ export class UiNotificationsManager {
       }
 
       if(!notification) {
-        this.notificationsUiSupport = false;
-        webPushApiManager.setLocalNotificationsDisabled();
+        // * none found of one closed meanwhile says nothing of what the browser can show
+        if(!isCancelled()) {
+          this.notificationsUiSupport = false;
+          webPushApiManager.setLocalNotificationsDisabled();
+        }
         return;
       }
     }
 
     const shownNotification: MyNotification = notification;
-    if(data.isCancelled?.()) {
+    if(isCancelled()) {
       shownNotification.hidden = true;
       this.closeNotification(shownNotification);
       delete this.notificationsShown[key];
@@ -1095,6 +1100,24 @@ export class UiNotificationsManager {
     }
   }
 
+  /** What is shown, of every account, goes with the lock, and the worker the updates came from is going too */
+  public closeForLock() {
+    this.closeShown();
+    webPushApiManager.hidePushNotifications();
+    this.accounts.clear();
+    this.soundsPlayed = {};
+    this.stop();
+    this.topMessagesDeferred = deferredPromise<void>();
+  }
+
+  /** As at the start: every account's updates are asked of the worker there is now, and it learns the push subscription */
+  public openAfterLock() {
+    void this.start();
+    void this.onPushConditionsChange();
+    // * the ping lets go of a click the service worker held while the client was locked
+    void this.updateLocalSettings();
+  }
+
   private stop() {
     if(this.stopped) {
       return;
@@ -1106,10 +1129,7 @@ export class UiNotificationsManager {
       this.clear(accountNumber);
     }
 
-    if(this.titleMiddlewareHelper) {
-      this.titleMiddlewareHelper.clean();
-      this.setFavicon();
-    }
+    void this.toggleToggler(false);
     this.stopped = true;
   }
 }

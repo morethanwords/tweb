@@ -3205,7 +3205,7 @@ export default class ChatBubbles {
   };
 
   private viewsObserverCallback = (entry: IntersectionObserverEntry) => {
-    if(entry.isIntersecting) {
+    if(entry.isIntersecting && !this.chat.isCovered) {
       this.observer.unobserve(entry.target, this.viewsObserverCallback);
       this.onViewed(entry.target as HTMLElement);
     }
@@ -3786,6 +3786,7 @@ export default class ChatBubbles {
   }
 
   private onUnreadedInViewport(type: 'history' | 'content', target: HTMLElement, mid: number) {
+    if(this.chat.isCovered) return;
     let {unreadedSeen, unreadedObserverCallback, unreaded} = this;
     if(type === 'content') {
       unreadedSeen = this.unreadedContentSeen;
@@ -7130,12 +7131,12 @@ export default class ChatBubbles {
         if(!middleware()) return;
         this.requestMissingPeerSettings(peerId);
         log('scrolledAllDown:', scrollable.loadedAll.bottom);
-        if(scrollable.loadedAll.bottom && topMessageFullMid !== EMPTY_FULL_MID && !this.unreaded.size) {
+        if(scrollable.loadedAll.bottom && topMessageFullMid !== EMPTY_FULL_MID && !this.unreaded.size && !this.chat.isCovered) {
           this.onScrolledAllDown();
         }
       });
 
-      if(chatType === ChatType.Chat && !this.chat.isPreview && !this.chat.isForumTopic) {
+      if(chatType === ChatType.Chat && !this.chat.isPreview && !this.chat.isForumTopic && !this.chat.isCovered) {
         const dialog = await m(
           monoforumThreadId ?
             this.managers.monoforumDialogsStorage.getDialogByParent(peerId, monoforumThreadId) :
@@ -13185,7 +13186,7 @@ export default class ChatBubbles {
       if(!isEnd.bottom && this.setPeerOptions) {
         const {lastMsgFullMid, topMessageFullMid, savedPosition} = this.setPeerOptions;
         this.setPeerOptions = undefined;
-        if((lastMsgFullMid === EMPTY_FULL_MID && !savedPosition?.mids) || (topMessageFullMid !== EMPTY_FULL_MID && this.getBubble(topMessageFullMid)) || lastMsgFullMid === topMessageFullMid) {
+        if((lastMsgFullMid === EMPTY_FULL_MID && !savedPosition?.mids) || (topMessageFullMid !== EMPTY_FULL_MID && this.getBubble(topMessageFullMid)) || (lastMsgFullMid !== EMPTY_FULL_MID && lastMsgFullMid === topMessageFullMid)) {
           isEnd.bottom = true;
         }
       }

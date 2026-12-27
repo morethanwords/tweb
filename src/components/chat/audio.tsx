@@ -29,6 +29,7 @@ import documentFragmentToNodes from '@helpers/dom/documentFragmentToNodes';
 import classNames from '@helpers/string/classNames';
 import {setDirection} from '@helpers/dom/setInnerHTML';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import rootScope from '@lib/rootScope';
 
 export type ChatAudioController = {
   container: HTMLElement,
@@ -53,7 +54,7 @@ export default function createChatAudio(
   // that gap is told about a play that is already over, and the glyph sits out the change. The media
   // itself is never late, so the plate follows it directly — the same rule the row's button follows.
   const mediaListenerSetter = new ListenerSetter();
-  let playingMedia: HTMLMediaElement;
+  let playingMedia: HTMLMediaElement | undefined;
   const [playing, setPlaying] = createSignal(false);
   const syncPlayIcon = () => {
     const isPlaying = !!playingMedia && !playingMedia.paused;
@@ -300,6 +301,20 @@ export default function createChatAudio(
   listenerSetter.add(appMediaPlaybackController)('pause', onPause);
   listenerSetter.add(appMediaPlaybackController)('stop', onStop);
   listenerSetter.add(appMediaPlaybackController)('playbackParams', onPlaybackParams);
+
+  // hidden, the plate goes on naming what was played last: another account's, or a locked client's
+  listenerSetter.add(rootScope)('account_switched', () => {
+    onStop();
+    mediaListenerSetter.removeAll();
+    progressLine.forgetMedia();
+    playingMedia = undefined;
+    setTitle(undefined);
+    setSubtitle(undefined);
+    const {dataset} = plate.container;
+    delete dataset.peerId;
+    delete dataset.mid;
+    delete dataset.savedMusicDocId;
+  });
 
   const playingDetails = appMediaPlaybackController.getPlayingDetails();
   if(playingDetails) {

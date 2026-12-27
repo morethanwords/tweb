@@ -85,6 +85,7 @@ import followTopicCreation from '@components/chat/followTopicCreation';
 import type {AppManagers} from '@lib/managers';
 import pause from '@helpers/schedulers/pause';
 import tsNow from '@helpers/tsNow';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {Accessor, createMemo, createRoot, createSignal, createUniqueId, onCleanup, onMount, Setter, Signal} from 'solid-js';
 import SelectedEffect from '@components/chat/selectedEffect';
 import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
@@ -592,8 +593,9 @@ export default function showNewMediaPopup(
       isGivenBack = true;
 
       const isThere = isChatThere();
-      if(!isThere && isDraft && !richMessageInsert && messageInputField && !messageInputField.isEmpty()) {
-        // * nobody cancelled the window, it goes with its chat: the caption is kept as it is by now
+      const isGoneWithChat = !isThere || isSessionLeaving(getManagersSession(context.managers));
+      if(isGoneWithChat && isDraft && !richMessageInsert && messageInputField && !messageInputField.isEmpty()) {
+        // * nobody cancelled the window, it goes with its chat, or with the account (a lock, a switch): the caption is kept as it is by now
         const {value, entities} = getRichValueWithCaret(messageInputField.input, true, false);
         // * a link's preview is of the text it was made for
         const media = wasDraft?.message === value ? wasDraft.media : undefined;

@@ -5,7 +5,6 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import DEBUG, {MOUNT_CLASS_TO} from '@config/debug';
 import {AccountSession, getAccountSession, getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import {ActiveAccountNumber} from '@lib/accounts/types';
-import makeError from '@helpers/makeError';
 import noop from '@helpers/noop';
 import {registerAccountBinder} from '@lib/accounts/bindManagersToAccount';
 import {hotListen} from '@helpers/hotModule';
@@ -19,10 +18,10 @@ function isProxyIntrospectionProperty(property: PropertyKey) {
 
 const DROPPED_RESULT = Symbol('droppedResult');
 
+// * with no stack, in debug too: they come by the hundred with a lock, and the dev server traces the stack of each one
+// * nobody awaits (`unhandledrejection`) for half a second
 function makeDroppedError() {
-  const error = makeError('MIDDLEWARE');
-  (error as any)[DROPPED_RESULT] = true;
-  return error;
+  return {type: 'MIDDLEWARE', [DROPPED_RESULT]: true} as unknown as ApiError;
 }
 
 // A result arriving after whoever asked is gone (account switched, screen destroyed) is rejected like a dropped middleware, errors too: acted on, they would carry the action on. The request was sent all the same
@@ -40,7 +39,8 @@ function dropIfGone<T>(promise: Promise<T>, isGone: () => boolean): Promise<T> {
 
 // in-flight requests reject for anyone awaiting; a fire-and-forget call has nobody, which is expected: kept out of the console
 hotListen(import.meta.hot, window, 'unhandledrejection', (e: PromiseRejectionEvent) => {
-  if(e.reason?.[DROPPED_RESULT]) {
+  // * PORT_DISCONNECTED: asked of the worker a lock has put another in place of (`abandonPort`)
+  if(e.reason?.[DROPPED_RESULT] || e.reason?.type === 'PORT_DISCONNECTED') {
     e.preventDefault();
   }
 });
@@ -66,7 +66,8 @@ function createProxy(
         const {account, isAlive} = owner;
         const session = typeof(account) === 'function' && getAccountSession();
         const isGone = session ? () => session.ended : isAlive && (() => !isAlive());
-        if(owner.refuseWhenGone && isGone?.()) {
+        // * the tab's own session is over as it asks: the client is locked (`endAccountSession`)
+        if((owner.refuseWhenGone || session) && isGone?.()) {
           console.debug('[managers] not sent: its account session is over', `${name}.${p as string}`);
           return Promise.reject(makeDroppedError());
         }

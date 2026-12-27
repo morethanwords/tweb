@@ -234,8 +234,8 @@ export class WebPushApiManager extends EventListenerBase<{
       this.dispatchEvent('push_notification_click', payload);
     });
 
-    // Until here (a tab opened on the lock screen) and once deactivated, the tab shows none: the push is the only one to tell.
-    this.serviceMessagePort?.addEventListener('showsNotifications', () => !singleInstance.deactivatedReason);
+    // Until here (a tab opened on the lock screen), while locked and once deactivated, the tab shows none: the push is the only one to tell.
+    this.serviceMessagePort?.addEventListener('showsNotifications', () => !singleInstance.deactivatedReason && !apiManagerProxy.isLocked());
 
     if(this.isAvailable) navigator.serviceWorker.ready.then(this.isAliveNotify);
   }

@@ -66,6 +66,21 @@ describe('WalletVault', () => {
     expect(await other.addPasscode('1111')).toBe(false);
   }, 30e3);
 
+  it('finishes what was under way as it was locked, and keeps no key of it', async() => {
+    const vault = new WalletVault(777011);
+    const lockedDuring = async(work: Promise<unknown>) => {
+      vault.lock();
+      await work;
+      return vault.isUnlocked();
+    };
+
+    expect(await lockedDuring(vault.create({kind: 'device'}))).toBe(false);
+    expect(await lockedDuring(vault.addPasscode('1111'))).toBe(false);
+    expect(await lockedDuring(vault.changePasscode('1111', '2222'))).toBe(false);
+    expect(await lockedDuring(vault.unlock('2222'))).toBe(false);
+    expect(await vault.unlock('2222')).toBe(true);
+  }, 30e3);
+
   it('locks a tab that still holds the key another tab replaced, instead of sealing under it', async() => {
     const userId = 777004;
     const first = new WalletVault(userId);

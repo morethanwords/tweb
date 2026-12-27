@@ -2,14 +2,22 @@ import {unwrap} from 'solid-js/store';
 import {ChatFull, ChatTheme, StarGift, Theme, UserFull, WallPaper, WallPaperSettings} from '@layer';
 import {appState} from '@stores/appState';
 import {getCollectibleName} from '@appManagers/utils/gifts/getCollectibleName';
+import {hotListen} from '@helpers/hotModule';
 import copy from '@helpers/object/copy';
 import deepEqual from '@helpers/object/deepEqual';
 import {cleanEmoji} from '@lib/richTextProcessor/fixEmoji';
+import rootScope from '@lib/rootScope';
 
 export type GiftTheme = Theme.theme & {giftTheme: ChatTheme.chatThemeUniqueGift};
 
 // * the background tells themes apart by reference — one object per gift keeps it from redrawing
 const giftThemes: Map<string, GiftTheme> = new Map();
+
+// * the peers' own: another account's, or a locked client's, they are not to be kept
+hotListen(import.meta.hot, rootScope, 'account_switched', () => {
+  giftThemes.clear();
+  wallPaperSnapshots.clear();
+});
 
 export function getGiftChatThemeSlug(chatTheme: ChatTheme | undefined) {
   return chatTheme?._ === 'chatThemeUniqueGift' ? (chatTheme.gift as StarGift.starGiftUnique).slug : undefined;

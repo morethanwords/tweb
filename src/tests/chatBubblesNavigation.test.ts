@@ -506,7 +506,7 @@ describe('chat preview unread mark', () => {
   const PEER_ID = 2003;
   const TOP_MESSAGE = 42;
 
-  async function openMarkedChat(isPreview: boolean) {
+  async function openMarkedChat(options: {isPreview?: boolean, isCovered?: boolean} = {}) {
     const dialog = {_: 'dialog', pFlags: {unread_mark: true}, top_message: TOP_MESSAGE, unread_count: 1};
 
     const appMessagesManager: {[method: string]: any} = {
@@ -536,7 +536,7 @@ describe('chat preview unread mark', () => {
         prepareFinishPeerChange: async() => noop,
         revealPreparedBackground: noop,
         dispatchEvent: noop,
-        isPreview
+        ...options
       },
       managers,
       log: makeChatLogMock(),
@@ -578,13 +578,16 @@ describe('chat preview unread mark', () => {
   }
 
   test('a chat marked as unread is unmarked and read once it is opened', async() => {
-    const appMessagesManager = await openMarkedChat(false);
+    const appMessagesManager = await openMarkedChat();
     expect(appMessagesManager.markDialogUnread).toHaveBeenCalledWith({peerId: PEER_ID, monoforumThreadId: undefined, read: true});
     expect(appMessagesManager.readHistory).toHaveBeenCalledWith(expect.objectContaining({peerId: PEER_ID, maxId: TOP_MESSAGE}));
   });
 
-  test('a preview of a chat marked as unread leaves the mark and reads nothing', async() => {
-    const appMessagesManager = await openMarkedChat(true);
+  test.each([
+    ['a preview of a chat', {isPreview: true}],
+    ['a chat reopened after a lock under another one', {isCovered: true}]
+  ])('%s marked as unread leaves the mark and reads nothing', async(_, options) => {
+    const appMessagesManager = await openMarkedChat(options);
     expect(appMessagesManager.markDialogUnread).not.toHaveBeenCalled();
     expect(appMessagesManager.readHistory).not.toHaveBeenCalled();
   });

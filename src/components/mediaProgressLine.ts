@@ -480,6 +480,12 @@ export default class MediaProgressLine extends RangeSelector {
     }
   }
 
+  /** Holds on to it no more: what still waits for it to load would stay with it */
+  public forgetMedia() {
+    this.removeListeners();
+    this.media = undefined!;
+  }
+
   public removeListeners() {
     super.removeListeners();
 

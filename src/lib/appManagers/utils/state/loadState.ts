@@ -263,9 +263,13 @@ const STATE_STEPS = {
   }
 };
 
+// every storage made is kept for good (`AppStorage.STORAGES`), and the states are loaded again after each lock
+const stateStorages: {[accountNumber in ActiveAccountNumber | 'old']?: StateStorage} = {};
+const getStateStorage = (accountNumber: ActiveAccountNumber | 'old') => stateStorages[accountNumber] ??= new StateStorage(accountNumber);
+
 async function loadStateForAccount(accountNumber: ActiveAccountNumber): Promise<LoadStateResult> {
   const log = logger(`STATE-LOADER-ACCOUNT-${accountNumber}`);
-  const stateStorage = new StateStorage(accountNumber);
+  const stateStorage = getStateStorage(accountNumber);
 
   const [accountData, ...arr] = await Promise.all([
     AccountController.get(accountNumber),
@@ -329,7 +333,7 @@ async function loadStateForAccount(accountNumber: ActiveAccountNumber): Promise<
 
 async function loadOldState(): Promise<LoadStateResult> {
   const log = logger('STATE-LOADER');
-  const stateStorage = new StateStorage('old');
+  const stateStorage = getStateStorage('old');
 
   const totalPerf = performance.now();
   const recordPromise = recordPromiseBound(log);
@@ -601,7 +605,13 @@ async function loadStateForAllAccounts() {
   };
 }
 
-let promise: ReturnType<typeof loadStateForAllAccounts>;
+let promise: ReturnType<typeof loadStateForAllAccounts> | undefined;
+
+/** The next load reads the disk anew: the client was locked, and what was read before is not to be kept through it */
+export function forgetLoadedStates() {
+  promise = undefined;
+}
+
 export default function loadStateForAllAccountsOnce() {
   // * a worker of the site turning the passcode on or off moves the accounts and their states between the encrypted
   // * stores and the clear: read half way through, a slot would look signed out - signed out for that start, its old

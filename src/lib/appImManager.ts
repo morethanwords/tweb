@@ -2,7 +2,8 @@ import {isKeyOfFocusedControl, keepsKeyFromComposer, shouldPreserveKeyboardFocus
 import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import {isWebPageUrl} from '@lib/richTextProcessor/matchUrlProtocol';
-import {type ChatTarget, isSameChatTarget, type TypedChatTarget} from '@components/chat/chatTarget';
+import getBubblelessWallPaper from '@components/chat/bubblelessBackground';
+import {type ChatTarget, getChatTarget, getChatTargetKey, isSameChatTarget, type TypedChatTarget} from '@components/chat/chatTarget';
 import type {GroupCallId, MyGroupCall} from '@appManagers/appGroupCallsManager';
 import type {ApiLimitType} from '@appManagers/apiManagerMethods';
 import type {UserTyping} from '@appManagers/appProfileManager';
@@ -53,6 +54,7 @@ import toastError from '@components/toastError';
 import getOAuthUrl from '@lib/richTextProcessor/getOAuthUrl';
 import debounce from '@helpers/schedulers/debounce';
 import pause from '@helpers/schedulers/pause';
+import withTimeout from '@helpers/schedulers/withTimeout';
 import MEDIA_MIME_TYPES_SUPPORTED from '@environment/mediaMimeTypesSupport';
 import {isConvertibleMov} from '@helpers/movToVideo';
 import IMAGE_MIME_TYPES_SUPPORTED from '@environment/imageMimeTypesSupport';
@@ -158,7 +160,7 @@ import showWebAppPopup from '@components/popups/webApp';
 import {getWebAppCacheKey} from '@components/webApp';
 import {setMyPeerColor, setPeerColors} from '@appManagers/utils/peers/getPeerColorById';
 import {PENDING_PAID_MESSAGES} from '@components/chat/pendingUndoableMessage';
-import {PENDING_PAID_REACTIONS, savedReactionTags} from '@components/chat/reactions';
+import {cancelPendingPaidReactions, PENDING_PAID_REACTIONS, savedReactionTags} from '@components/chat/reactions';
 import {setAppState, useAppState} from '@stores/appState';
 import rtmpCallsController, {RtmpCallInstance} from '@lib/calls/rtmpCallsController';
 import openRtmpCallViewer from '@lib/calls/openRtmpCallViewer';
@@ -253,13 +255,31 @@ export type ChatSetPeerOptions = {
    * On mobile and with a floating sidebar, Back normally keeps the chat behind the list. News needs the column
    * vacated.
    */
-  forNews?: boolean
+  forNews?: boolean,
+  /** The floating chat list stays over the chat opened */
+  behindList?: boolean,
+  /** Reopened after a lock, which may be late: the focus stays where it is by then. `covered`: the next chat is opened over it */
+  afterLock?: 'open' | 'covered'
 } & Partial<ChatSearchKeys>;
 
 export type ChatSetInnerPeerOptions = Modify<ChatSetPeerOptions, {
   peerId: PeerId,
   type?: ChatType
 }>;
+
+type ChatPlace = {
+  options: TypedChatTarget & Pick<ChatSetPeerOptions, 'behindList' | 'afterLock'>,
+  /** the chat's own and, in Saved Messages and in a channel's direct ones, the thread's: its history is asked for by it */
+  peers: {peerId: PeerId, username?: string}[],
+  position?: ChatSavedPosition,
+  /** the post under discussion and the messages of `position`, with the rest of their albums: of one only the message its bubble goes by is there */
+  mids: number[]
+};
+
+const PLACE_LOAD_TIMEOUT = 1500;
+
+// the rest shows what only the one who opened it knows (a search, a list of messages handed to it)
+const REOPENED_CHAT_TYPES: Set<ChatType> = new Set([ChatType.Chat, ChatType.Discussion, ChatType.Saved, ChatType.Scheduled]);
 
 type JoinChatFlow = {
   active: boolean,
@@ -336,6 +356,8 @@ export class AppImManager extends EventListenerBase<{
   public offline = false;
   public updateStatusInterval = 0;
   private isSwitchingAccount = false;
+  // a link opened in the locked tab: it is where the app opens after the lock
+  private hashWhileLocked?: string;
   /** ends the chat a hot update puts another in the place of */
   private retireChat?: () => void;
   private nextFromNews: PendingNewsLink | undefined;
@@ -562,6 +584,9 @@ export class AppImManager extends EventListenerBase<{
         skipAnimation: true
       });
     });
+
+    // * their Undo is behind the lock screen from here on, and the app is closed later than their time may be up
+    rootScope.addEventListener('app_locked', () => this.cancelPaidSends());
 
     rootScope.addEventListener('choosing_sticker', (choosing) => {
       this.setChoosingStickerTyping(!choosing);
@@ -2093,6 +2118,11 @@ export class AppImManager extends EventListenerBase<{
   }
 
   private onHashChange = (hash: string, saveState?: boolean) => {
+    if(apiManagerProxy.isLocked()) {
+      this.hashWhileLocked = hash;
+      return;
+    }
+
     try {
       this.onHashChangeUnsafe(hash, saveState);
     } catch(err) {
@@ -2968,7 +2998,7 @@ export class AppImManager extends EventListenerBase<{
     }
 
     const chatBubbles = chat.bubbles;
-    const key = chat.peerId + (chat.threadId ? '_' + chat.threadId : '');
+    const key = getChatTargetKey(chat);
 
     const chatPositions = this.chatPositions;
     const pinnedMessages = chat.topbar?.pinnedMessage?.pinnedMessages;
@@ -3000,9 +3030,7 @@ export class AppImManager extends EventListenerBase<{
       return;
     }
 
-    const threadId = chat.threadId || chat.monoforumThreadId;
-    const key = chat.peerId + (threadId ? '_' + threadId : '');
-    return this.chatPositions[key];
+    return this.chatPositions[getChatTargetKey(chat)];
   }
 
   public applyCurrentTheme({
@@ -3035,9 +3063,10 @@ export class AppImManager extends EventListenerBase<{
    * (as Telegram Desktop's Reactions::isQuitPrevent)
    */
   private sendPendingPaid() {
-    const pending = [...PENDING_PAID_MESSAGES, ...[...PENDING_PAID_REACTIONS.values()].map(({send}) => send)];
-    pending.forEach((send) => send());
-    return !!pending.length;
+    const messages = [...PENDING_PAID_MESSAGES], reactions = [...PENDING_PAID_REACTIONS.values()];
+    messages.forEach((batch) => batch.sendNow());
+    reactions.forEach(({send}) => send());
+    return !!(messages.length || reactions.length);
   }
 
   // leaving the page ends a call, stops what is playing and may cut off what `sendPendingPaid` has just sent, so the
@@ -3607,7 +3636,7 @@ export class AppImManager extends EventListenerBase<{
     appNavigationController.overrideHash(str);
   }
 
-  public selectTab(id: APP_TABS, animate?: boolean) {
+  public selectTab(id: APP_TABS, animate?: boolean, keepFocus?: boolean) {
     if(animate === false) {
       disableTransition([appSidebarLeft.sidebarEl, this.columnEl, appSidebarRight.sidebarEl]);
     }
@@ -3643,7 +3672,7 @@ export class AppImManager extends EventListenerBase<{
     const tabChange = this.tabChange = isFading ? pause(300) : animationPromise;
     tabChange.then(() => tabChange === this.tabChange && this.coverHiddenColumns());
     this.updateColumnAccessibility();
-    blurActiveElement();
+    keepFocus || blurActiveElement();
     if(mediaSizes.isMobile && prevTabId === APP_TABS.PROFILE && id < APP_TABS.PROFILE) {
       appSidebarRight.hide();
     }
@@ -3716,7 +3745,6 @@ export class AppImManager extends EventListenerBase<{
   }
 
   private loadSavedReactionTags() {
-    savedReactionTags.splice(0, savedReactionTags.length);
     this.managers.appReactionsManager.getSavedReactionTags().then((tags) => {
       savedReactionTags.splice(0, savedReactionTags.length, ...tags);
     });
@@ -3755,6 +3783,109 @@ export class AppImManager extends EventListenerBase<{
     // switch is under way - a notification, a closing overlay
     this.createNewChat(to);
     this.chatsSelectTab(this.chat);
+    apiManagerProxy.updateTabState('chatPeerIds', []);
+  }
+
+  private cancelPaidSends() {
+    [...PENDING_PAID_MESSAGES].forEach((batch) => batch.abort());
+    cancelPendingPaidReactions();
+  }
+
+  /** Closed as for a switch, but answers what `openAfterLock` opens again: the chats open one over another and where they are scrolled to */
+  public closeForLock(): ChatPlace[] {
+    const isListShown = this.tabId === APP_TABS.CHATLIST;
+    const chats = mediaSizes.isMobile && isListShown ? [] : this.chats.filter(({type, peerId}) => peerId && REOPENED_CHAT_TYPES.has(type));
+    const places = chats.map((chat): ChatPlace => {
+      // a topic the bot is still creating is unknown to the next worker: the bot's chat is opened instead
+      const {isTemporaryThread} = chat;
+      // one still being opened has the messages of the chat before
+      if(chat.peerChanged) this.saveChatPosition(chat);
+      const position = isTemporaryThread ? undefined : this.getChatSavedPosition(chat);
+      return {
+        options: {
+          ...getChatTarget(chat),
+          type: chat.type,
+          ...(isTemporaryThread && {threadId: undefined}),
+          behindList: isListShown && mediaSizes.isFloatingLeftSidebar
+        },
+        peers: [chat.peerId, chat.type === ChatType.Saved ? chat.threadId : chat.monoforumThreadId].flatMap((peerId) => {
+          const peer = peerId && apiManagerProxy.getPeer(peerId);
+          return peer ? {peerId, username: getPeerActiveUsernames(peer)[0]} : [];
+        }),
+        position,
+        mids: [
+          ...(chat.type === ChatType.Discussion && chat.threadId ? [chat.threadId] : []),
+          ...(position?.mids ?? [])
+        ].flatMap((mid) => {
+          const groupedId = (chat.getMessage(mid) as Message.message | undefined)?.grouped_id;
+          return groupedId ? apiManagerProxy.getMidsByGroupedId(groupedId) : mid;
+        })
+      };
+    });
+    // again: one was still being prepared as the lock came
+    this.cancelPaidSends();
+    this.closeForAccountSwitch(getCurrentAccount());
+    // the closed chat may have a wallpaper of its own: a plain colour takes its place at once, whether the theme's loads or not
+    this.appChatBackground.setBackground({wallPaper: getBubblelessWallPaper(this.chat.container), transition: 'instant'})
+    .then(() => this.chat.publishBackground('instant')).catch(noop);
+    import('@components/chatTips').then(({closeChatTips}) => closeChatTips(this.chatsContainer));
+    return places;
+  }
+
+  public async openAfterLock(places: ChatPlace[]) {
+    const {hashWhileLocked} = this;
+    this.hashWhileLocked = undefined;
+    if(hashWhileLocked) {
+      this.onHashChange(hashWhileLocked);
+      return;
+    }
+
+    const managers = bindManagersToSession(this.managers);
+    const session = getManagersSession(managers);
+    let askedFor = this.peersAskedFor;
+    // the worker keeps the peers of the account's own lists only: one opened by a link has to be found again
+    const findPeer = async({peerId, username}: ChatPlace['peers'][0]) => {
+      const peer = await managers.appPeersManager.getPeer(peerId);
+      if(!username || (peer && !(peer as User.user | MTChat.channel).pFlags.min)) return peer;
+      await withTimeout(managers.appUsersManager.resolveUsername(username).catch(noop), PLACE_LOAD_TIMEOUT);
+      // the username may be another's by now
+      return managers.appPeersManager.getPeer(peerId);
+    };
+    const found = await Promise.all(places.map(({peers}) => Promise.all(peers.map(findPeer))));
+    const lost = found.findIndex((peers) => !peers.every(Boolean));
+    if(lost !== -1) places = places.slice(0, lost);
+
+    // the messages a position is made of went with the lock. Without them the chat opens where it does by itself
+    let isOpened = false;
+    await withTimeout(Promise.all(places.map(async({options, position, mids: midsToLoad}) => {
+      if(!midsToLoad.length) return;
+      const messages = await managers.appMessagesManager.reloadMessages(options.peerId, midsToLoad).catch(noop);
+      const loaded = new Set(messages?.map((message) => message?.mid));
+      const mids = position?.mids?.filter((mid) => loaded.has(mid));
+      if(mids?.length && !isOpened && !isSessionLeaving(session)) this.chatPositions[getChatTargetKey(options)] = {...position, mids};
+    })), PLACE_LOAD_TIMEOUT);
+    isOpened = true;
+
+    for(const [idx, {options}] of places.entries()) {
+      const {chat} = this;
+      // it is `setPeer`'s answer that comes before a chat opened where it was scrolled to is up: last, it would take the
+      // address and the shared media from the one over it
+      if(idx && !chat.peerChanged) await withTimeout(Promise.resolve(chat.setPeerPromise), PLACE_LOAD_TIMEOUT);
+      // another chat was picked meanwhile
+      if(isSessionLeaving(session) || askedFor !== this.peersAskedFor) return;
+      ++askedFor;
+      options.afterLock = idx < places.length - 1 ? 'covered' : 'open';
+      if(!idx) {
+        await this.setPeer(options, false);
+        continue;
+      }
+
+      // * `setPeer` selects them later only: on a phone a chat opened from the chat list takes the place of the one there, and
+      // * a chat not selected before the next one is opened over it is left without its Back
+      options.behindList || this.selectTab(APP_TABS.CHAT, false, true);
+      this.chatsSelectTab(chat, false);
+      await this.setInnerPeer(options);
+    }
   }
 
   public openNextFromNews(target: NewsLinkTarget | undefined, timeout: number) {
@@ -3769,7 +3900,6 @@ export class AppImManager extends EventListenerBase<{
     this.tabId = undefined;
     this.selectTab(APP_TABS.CHATLIST);
     this.chat.publishBackground('auto');
-    apiManagerProxy.updateTabState('chatPeerIds', []);
     this.loadSavedReactionTags();
     this.renderChatTips();
   }
@@ -3881,6 +4011,7 @@ export class AppImManager extends EventListenerBase<{
     }
 
     const chatTo = this.chat;
+    chatTo.isCovered = false;
     this.dispatchEvent('chat_changing', {from: chatFrom, to: chatTo});
 
     for(let i = 0; i < spliced.length - 1; ++i) {
@@ -4089,7 +4220,8 @@ export class AppImManager extends EventListenerBase<{
             setTimeout(() => {
               this.chatsSelectTab(this.chat, undefined);
             }, 0);
-            this.selectTab(APP_TABS.CHAT, animate);
+            if(options.behindList && mediaSizes.isFloatingLeftSidebar) this.overrideHash();
+            else this.selectTab(APP_TABS.CHAT, animate, !!options.afterLock);
           }, 0);
         });
       }

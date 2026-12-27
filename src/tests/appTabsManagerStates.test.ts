@@ -23,3 +23,26 @@ describe('the tabs the worker tells the tabs of', () => {
     expect(invokeVoid).toHaveBeenLastCalledWith('tabsUpdated', [stateC]);
   });
 });
+
+test('a tab that has only connected keeps the worker of a client with a passcode from closing: it closes once left by all', () => {
+  const tabsManager = new AppTabsManager();
+  const had: boolean[] = [];
+  tabsManager.onTabStateChange = () => had.push(tabsManager.hasTabs());
+  vi.spyOn(new MTProtoMessagePort<false>(false), 'invokeVoid').mockImplementation(() => {});
+
+  const tab = {} as MessageEventSource;
+  tabsManager.addTab(tab);
+  tabsManager.deleteTab(tab);
+  expect(had).toEqual([true, false]);
+});
+
+test('the tabs hear of the one that has left before the worker, left by all, tells them that it closes', () => {
+  const tabsManager = new AppTabsManager();
+  const told: string[] = [];
+  vi.spyOn(new MTProtoMessagePort<false>(false), 'invokeVoid').mockImplementation((type) => void told.push(type));
+  const tab = {} as MessageEventSource;
+  tabsManager.addTab(tab);
+  tabsManager.onTabStateChange = () => told.push('closes');
+  tabsManager.deleteTab(tab);
+  expect(told).toEqual(['tabsUpdated', 'closes']);
+});

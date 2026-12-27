@@ -12,6 +12,7 @@ import deferred from '@/tests/helpers/deferred';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import LIMIT_DEFAULTS from '@config/limitDefaults';
 import rootScope from '@lib/rootScope';
+import {setAccountLocking, setAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
@@ -170,6 +171,21 @@ describe.each(leaves)('a media popup whose chat is %s under it', (_how, leave) =
     expect(syncDraft).not.toHaveBeenCalled();
     expect(host.setDraft).not.toHaveBeenCalled();
   });
+});
+
+test.each([
+  ['locked', () => setAccountLocking(true), () => setAccountLocking(false)],
+  ['switched to another account', () => setAccountSwitchingTo(2), () => setAccountSwitchingTo(undefined)]
+])('a media popup closed as the client is %s gives the caption written in it back', async(_how, begin, end) => {
+  const {host, open} = openOverDraft('words');
+  const {field} = await openWithField(open);
+  getChatInputEditor(field)!.setTextWithEntities('A new caption');
+
+  begin();
+  onTestFinished(end);
+  void PopupElement.POPUPS[PopupElement.POPUPS.length - 1].destroy();
+  await vi.advanceTimersByTimeAsync(1e3);
+  expect(host.setDraft.mock.calls).toEqual([[expect.objectContaining({message: 'A new caption'}), false, true]]);
 });
 
 test('a media popup stays with a bot\'s topic that gets its id under it', async() => {

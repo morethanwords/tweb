@@ -42,6 +42,10 @@ const PENDING_PAID_REACTIONS: Map<string, PendingPaidReaction> = new Map();
 const PENDING_PAID_REACTION_SENT_ABORT_REASON = Symbol('Reaction was sent');
 export {PENDING_PAID_REACTIONS, PENDING_PAID_REACTION_SENT_ABORT_REASON};
 
+export function cancelPendingPaidReactions() {
+  PENDING_PAID_REACTIONS.forEach((pending) => pending.abortController.abort());
+}
+
 export function getPendingPaidReactionKey(message: ReactionsContext) {
   return message.peerId + '_' + message.mid;
 }
@@ -70,6 +74,7 @@ hotListen(import.meta.hot, rootScope, 'chat_full_update', (chatId) => {
 
 hotListen(import.meta.hot, rootScope, 'account_switched', () => {
   PAID_REACTION_AVAILABLE.clear();
+  savedReactionTags.length = 0;
 });
 
 export const savedReactionTags: SavedReactionTag[] = [];

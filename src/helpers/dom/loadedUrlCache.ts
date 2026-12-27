@@ -35,6 +35,10 @@ export function finishLoadedURLLoad(load: LoadedURLLoad, loaded: boolean) {
   load.valid = false;
 }
 
+export function forgetLoadedURLs() {
+  new Set([...loadedURLs, ...pendingLoads.keys()]).forEach(forgetLoadedURL);
+}
+
 export function forgetLoadedURL(url: string) {
   loadedURLs.delete(url);
   const loads = pendingLoads.get(url);

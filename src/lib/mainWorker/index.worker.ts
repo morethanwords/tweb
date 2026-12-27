@@ -32,7 +32,7 @@ import {ApiManager, closeSignOuts, whenSignOutsLetGo} from '@appManagers/apiMana
 import {useAutoLock} from '@lib/mainWorker/useAutoLock';
 import pushSingleManager from '@appManagers/pushSingleManager';
 import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
-import {announcePasscodeChange, isReloadForThisBuild, listenPasscodeChangesElsewhere, listenSlotsMovedElsewhere, MainBroadcastChannelEvents, trackPasscodeChanges, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
+import {announceLock, announcePasscodeChange, isReloadForThisBuild, listenPasscodeChangesElsewhere, listenSlotsMovedElsewhere, MainBroadcastChannelEvents, trackPasscodeChanges, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
 import objectUrlRegistry from '@lib/mainWorker/objectUrlRegistry';
 import SharedObjectUrlCache, {getSharedObjectURLCacheStats, resetSharedObjectURLCaches} from '@lib/mainWorker/sharedObjectUrlCache';
 import TabIntervals from '@lib/mainWorker/tabIntervals';
@@ -250,6 +250,12 @@ port.addMultipleEventsListeners({
     selfTerminate();
   },
 
+  // only for a lock, which this worker may have come too late to hear
+  leave: (_, source) => {
+    closeForLock();
+    onTabDisconnect(source);
+  },
+
   toggleUsingPasscode: (payload, source) => answerPasscodeChange(async() => {
     // set as the tab would set it, for the account it is on, by the one write that turns it (`turnPasscode`), and on the disk before the change is done: this worker may close right after (`selfTerminate`). On before anything is encrypted and off once everything is decrypted - stopped half way, what is left in the clear is encrypted at the next start (`encryptLeftovers`)
     const setIsUsingPasscode = () => commonStateStorage.turnPasscode(
@@ -359,7 +365,7 @@ port.addMultipleEventsListeners({
   saveEncryptionKey: async(payload, source) => {
     const encryptionKey = await importEncryptionKey(payload);
     // a closing worker takes no key: a change of the passcode it lets finish reads with the one it has
-    if(closingForReload.isFulfilled) {
+    if(isClosing()) {
       throw makeError('CANCELED');
     }
 
@@ -443,9 +449,9 @@ function whileChangingPasscode(change: () => Promise<void>) {
 
 const autoLockControls = useAutoLock({
   onLock: () => {
-    mainBroadcastChannel.emitVoid('reload');
+    announceLock(mainBroadcastChannel, self.name);
     // BroadcastChannel skips the sender, so close this worker directly as well.
-    closeForReload();
+    closeForLock();
   },
   getPort: () => port
 });
@@ -489,11 +495,28 @@ listenSettingsWrittenElsewhere((written) => {
 // every tab of the site starts again (a lock above all), and whoever asks takes down its own worker only (a SharedWorker is one per URL, `makeWorkerURL`). This one goes too, not waiting for its last tab: one that came back meanwhile would find it unlocked and be handed the passcode's key. Locked at once and for good, it tells its tabs first (a page reloading by the same message may have got here before it and would wait for good). A passcode change it makes is let finish first: what it moves would be left half way
 const closingForReload = deferredPromise<void>();
 let toldClosing = false;
+// * the tabs that stay in their pages save what is typed in them on their way out: a lock waits for that, no longer than this
+const LOCK_SAVES_WAIT = 5e3;
+let closingForLock = false;
 mainBroadcastChannel.on('reload', (payload) => {
-  if(isReloadForThisBuild(payload)) {
+  if(payload?.lock) {
+    closeForLock();
+  } else if(isReloadForThisBuild(payload)) {
     closeForReload();
   }
 });
+
+/** Locked at once, and closed when its tabs have left it. None comes back: those of after the lock are on a worker of another name */
+function closeForLock() {
+  if(closingForLock) {
+    return;
+  }
+
+  closingForLock = true;
+  passcodeChanges.letGo();
+  autoLockControls.setIsLocked(true);
+  setTimeout(closeForReload, appTabsManager.hasTabs() ? LOCK_SAVES_WAIT : 0);
+}
 
 function closeForReload() {
   if(closingForReload.isFulfilled) {
@@ -505,14 +528,19 @@ function closeForReload() {
   autoLockControls.setIsLocked(true);
   callbackify(whenNothingIsCut(), () => {
     toldClosing = true;
+    appManagersManager.closeThreadedPorts();
     port.invokeVoid('workerClosing', undefined);
     // Give the workerClosing message time to flush before terminating this worker.
     setTimeout(selfTerminate, 0);
   });
 }
 
+function isClosing() {
+  return closingForLock || closingForReload.isFulfilled;
+}
+
 function unlock() {
-  if(!closingForReload.isFulfilled) {
+  if(!isClosing()) {
     autoLockControls.setIsLocked(false);
   }
 }
@@ -523,13 +551,14 @@ appTabsManager.onTabStateChange = () => {
   const areAllIdle = tabs.every((tab) => !!tab.state.idleStartTime);
 
   autoLockControls.setAreAllIdle(areAllIdle);
-  if(!tabs.length && DeferredIsUsingPasscode.isUsingPasscodeUndeferred()) {
-    selfTerminate();
+  if(!appTabsManager.hasTabs() && DeferredIsUsingPasscode.isUsingPasscodeUndeferred()) {
+    // the tabs that have left for a lock are still to be told
+    closingForLock ? closeForReload() : selfTerminate();
   }
 };
 
 const onTabConnect = (source: MessageEventSource) => {
-  if(closingForReload.isFulfilled) {
+  if(isClosing()) {
     toldClosing && port.invokeVoid('workerClosing', undefined, source as MessagePort);
     return;
   }

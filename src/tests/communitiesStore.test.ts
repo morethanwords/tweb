@@ -6,12 +6,12 @@ import type {
 } from '@appManagers/appCommunitiesManager';
 import {
   reconcileCommunityDialog,
-  reconcileCommunityDialogs,
   reconcileCommunityFull,
   reconcileCommunityFulls,
   reconcileCommunityPeerLinkRequests,
   reconcileCommunityPeerLinkRequestsState,
   collectCollapsedCommunityDialogsKey,
+  resetCommunities,
   useCollapsedCommunityDialogsKey,
   useCommunity,
   useCommunityDialog,
@@ -99,9 +99,7 @@ function makePeerLinkRequests(
 describe('communities Solid stores', () => {
   beforeEach(() => {
     reconcilePeers({});
-    reconcileCommunityFulls({});
-    reconcileCommunityDialogs({});
-    reconcileCommunityPeerLinkRequests({});
+    resetCommunities();
     setAppStateSilent('joinedCommunityIds', null);
   });
 

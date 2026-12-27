@@ -25,7 +25,7 @@ type Clears = Promise<number | undefined>;
 
 export class AccountController extends StaticUtilityClass {
   // every update reads the whole data, merges and writes it back, so two at once would lose one
-  private static updates: Map<ActiveAccountNumber, Promise<unknown>> = new Map();
+  private static updates: Map<ActiveAccountNumber, Promise<void>> = new Map();
   // Set once the slots start moving after a log out and never cleared (the worker is terminated right after); a skippable write (the temporary auth keys) checks it
   public static shifting: boolean;
 
@@ -228,13 +228,14 @@ export class AccountController extends StaticUtilityClass {
   /** `task` in its turn, with the store's clears counted as it is asked for: a store cleared before its turn takes nothing of it */
   private static queue<T>(accountNumber: ActiveAccountNumber, task: (clears: Clears) => Promise<T>) {
     const clears: Clears = sessionStorage.clearsOf(getAccountKey(accountNumber)).catch((): undefined => undefined);
-    const promise = (this.updates.get(accountNumber) || Promise.resolve()).catch(noop).then(() => task(clears));
-    this.updates.set(accountNumber, promise);
+    const promise = (this.updates.get(accountNumber) || Promise.resolve()).then(() => task(clears));
+    // what it answers (the account's keys) is not to be kept here
+    this.updates.set(accountNumber, promise.then(noop, noop));
     return promise;
   }
 
   static async whenUpdated(accountNumber: ActiveAccountNumber) {
-    await this.updates.get(accountNumber)?.catch(noop);
+    await this.updates.get(accountNumber);
   }
 
   /** Written only while the record is still as read: what Web A wrote since stays, and another worker may have moved the slots or written the record - read and made again then, so `changes` sees whose it is */

@@ -1,11 +1,14 @@
 // @vitest-environment ./src/tests/domEnv.ts
+import '@helpers/peerIdPolyfill';
 import rootScope from '@lib/rootScope';
 import deferredPromise from '@helpers/cancellablePromise';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
 import {appSettings} from '@stores/appSettings';
+import themeController from '@helpers/themeController';
+import {useAppConfig} from '@stores/appState';
 
 const loading = vi.hoisted(() => ({states: undefined as Promise<any> | undefined}));
-vi.mock('@appManagers/utils/state/loadState', () => ({default: () => loading.states}));
+vi.mock('@appManagers/utils/state/loadState', () => ({default: () => loading.states, forgetLoadedStates: () => {}}));
 vi.mock('@lib/accounts/accountController', () => ({default: {get: async() => ({})}}));
 vi.stubGlobal('fetch', () => new Promise(() => {}));
 
@@ -31,4 +34,35 @@ test('a setting changed before the tab\'s read of the settings is in stays, and 
 
   workerChanged({...READ, stickers: {...READ.stickers, loop: false, hiddenGroupSets: {2: '20'}}}, 'stickers', 'hiddenGroupSets');
   expect(Object.keys(appSettings.stickers.hiddenGroupSets)).toEqual(['2']);
+});
+
+test('unlocked in its page, a tab tells what a tab of another worker has set meanwhile, and what is at hand of the state is the new one', async() => {
+  const {default: apiManagerProxy} = await import('@lib/apiManagerProxy');
+  const read = (settings: object, state: object) => {
+    loading.states = Promise.resolve({1: {state: {authState: {_: 'authStateSignedIn'}, ...state}, userId: 1, common: {settings: structuredClone(settings)}}});
+  };
+  read(READ, {appConfig: {chatlists_joined_limit_default: 2}});
+  await apiManagerProxy.loadAllStates();
+  rootScope.myId = (1 as UserId).toPeerId(false);
+  const appConfig = useAppConfig();
+  const setTheme = vi.spyOn(themeController, 'setTheme').mockImplementation(() => {});
+  for(const method of ['sendAllStates', 'takeAccount', 'onLanguageChange']) {
+    vi.spyOn(apiManagerProxy as any, method).mockResolvedValue(undefined);
+  }
+
+  apiManagerProxy.forgetAccounts();
+  expect(appConfig.chatlists_joined_limit_default).toBeUndefined();
+  read({...READ, theme: 'night', stickers: {...READ.stickers, suggest: 'none'}}, {appConfig: {chatlists_joined_limit_default: 3}});
+  const told = vi.fn();
+  rootScope.addEventListener('settings_updated', told);
+  onTestFinished(() => rootScope.removeEventListener('settings_updated', told));
+  expect(await apiManagerProxy.openAfterLock()).toBe(true);
+
+  expect(told.mock.calls.map(([{key, value}]) => [key, value]).sort()).toEqual([
+    [joinDeepPath('settings', 'stickers', 'suggest'), 'none'],
+    [joinDeepPath('settings', 'theme'), 'night']
+  ]);
+  expect(setTheme).toHaveBeenCalledTimes(1);
+  expect(appSettings.stickers.suggest).toBe('none');
+  expect(appConfig.chatlists_joined_limit_default).toBe(3);
 });

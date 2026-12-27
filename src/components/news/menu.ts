@@ -6,6 +6,8 @@ import filterAsync from '@helpers/array/filterAsync';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import {copyTmeLink} from '@helpers/copyContact';
+import rootScope from '@lib/rootScope';
+import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {AccountSession, getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import type {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import {getSponsoredMessageButtons} from '@components/chat/contextMenu';
@@ -108,6 +110,10 @@ export function createNewsMenu(options: {
   };
 
   let target: HTMLElement | undefined;
+  // News stays with the account gone: so does nothing of the post the menu was last of
+  const forget = () => item = target = undefined;
+  subscribeOn(rootScope)('account_switched', forget);
+
   return createContextMenu({
     listenTo: options.listenTo,
     // Preserve the browser's Copy menu for mouse selections.

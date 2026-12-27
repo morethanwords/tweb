@@ -9,7 +9,7 @@ import {SEND_PAID_REACTION_ANONYMOUS_PEER_ID} from '@appManagers/constants';
 import {oneHourInSeconds as HOUR} from '@lib/constants';
 import getPaidReactionSendAsPeerId from '@appManagers/utils/reactions/getPaidReactionSendAsPeerId';
 import Chat from '@components/chat/chat';
-import {PENDING_PAID_REACTIONS} from '@components/chat/reactions';
+import {cancelPendingPaidReactions, PENDING_PAID_REACTIONS} from '@components/chat/reactions';
 import type {Message, MessageReactions, MessageReactor, PaidReactionPrivacy, ReactionCount} from '@layer';
 import rootScope from '@lib/rootScope';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -257,7 +257,7 @@ describe('Chat.sendReaction: a star tap', () => {
   });
 
   afterEach(() => {
-    PENDING_PAID_REACTIONS.forEach((pending) => pending.abortController.abort());
+    cancelPendingPaidReactions();
     vi.useRealTimers();
   });
 

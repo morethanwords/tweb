@@ -184,6 +184,8 @@ export default class Chat extends EventListenerBase<{
   public isTemporaryThread: boolean;
   public noInput: boolean;
   public fromNews: boolean;
+  /** Reopened after a lock under another chat: it reads nothing till it is returned to */
+  public isCovered: boolean;
   /**
    * Attribute reads to the recommendation that opened the channel: `opened` for that post, `neighbour` for the
    * others.
@@ -1272,6 +1274,7 @@ export default class Chat extends EventListenerBase<{
     }
 
     const samePeer = isSamePeer && !reopens;
+    this.isCovered = options.afterLock === 'covered';
     if(samePeer && options.hasOwnProperty('newsVisit')) {
       this.newsVisit = options.newsVisit;
     }
@@ -1497,8 +1500,11 @@ export default class Chat extends EventListenerBase<{
         callback?.();
       });
 
+      // rendered late, the chat over it is up already: the right column and the address are that one's, and its own again
+      // once it is gone back to
+      const isUnderAnother = this.isCovered && this.appImManager.chat !== this;
       if(sharedMediaTab) {
-        hotReloadGuard.appSidebarRight.replaceSharedMediaTab(sharedMediaTab);
+        isUnderAnother || hotReloadGuard.appSidebarRight.replaceSharedMediaTab(sharedMediaTab);
         const destroyOthers = () => {
           this.sharedMediaTabs.filter((tab) => tab !== sharedMediaTab).forEach((tab) => this.destroySharedMediaTab(tab));
         };
@@ -1519,7 +1525,7 @@ export default class Chat extends EventListenerBase<{
 
       this.log.setPrefix('CHAT-' + peerId + '-' + this.type);
 
-      if(this.isMainChat) {
+      if(this.isMainChat && !isUnderAnother) {
         this.type !== ChatType.News && this.appImManager.dispatchEvent('peer_changed', this);
       }
     };
