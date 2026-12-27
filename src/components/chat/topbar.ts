@@ -1064,7 +1064,7 @@ export default class ChatTopbar {
       const middleware = this.chat.bubbles.getMiddleware();
       if(!middleware() || !this.pinnedMessage) return;
 
-      this.pinnedMessage.setUserHidden(!!this.chat.appState.hiddenPinnedMessages[getPinnedMessagesKey(this.chat.peerId, this.chat.threadId)]);
+      this.pinnedMessage.setUserHidden(!!this.chat.appState.hiddenPinnedMessages[getPinnedMessagesKey(this.chat.peerId, this.chat.threadId || this.chat.monoforumThreadId)]);
 
       if(isTopMessage) {
         this.pinnedMessage.unsetScrollDownListener();
@@ -1110,6 +1110,7 @@ export default class ChatTopbar {
       // the pinned list is per-topic in a forum — without the thread the tab
       // would list every pin of the forum instead of this topic's
       threadId: this.chat.threadId,
+      monoforumThreadId: this.chat.monoforumThreadId,
       lastMsgId: currentMid || 0,
       type: ChatType.Pinned
     });
@@ -1214,7 +1215,7 @@ export default class ChatTopbar {
    */
   public setupPinnedMessageForPeer(): Promise<void> | undefined {
     const peerId = this.chat.peerId;
-    const threadId = this.chat.threadId;
+    const threadId = this.chat.threadId || this.chat.monoforumThreadId;
     // The pinned list is per-topic in a forum, and on mobile the same chat
     // instance is reused across peer changes — keying on peerId alone would
     // keep the previous topic's plate on a topic switch.
@@ -1512,7 +1513,7 @@ export default class ChatTopbar {
         // `inputMessagesFilterPinned` search this tab's list is built from, so
         // the title can't disagree with what's rendered under it — the same
         // source the official clients use for this counter.
-        this.managers.appMessagesManager.getPinnedMessage(peerId, this.chat.threadId).then(({count, maxId}) => {
+        this.managers.appMessagesManager.getPinnedMessage(peerId, threadId || monoforumThreadId).then(({count, maxId}) => {
           if(!middleware()) return;
           this.setTitle(count ?? null);
 

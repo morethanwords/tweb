@@ -85,6 +85,7 @@ import {BroadcastEvents} from '@lib/rootScope';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import {isInMessageScope, type MessageScope, type MessageScopeFilter} from '@appManagers/utils/messages/messageDeletions';
+import getPeerThreadKey from '@appManagers/utils/messages/getPeerThreadKey';
 import getPinnedMessagesKey from '@appManagers/utils/messages/getPinnedMessagesKey';
 import callbackify from '@helpers/callbackify';
 import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
@@ -499,6 +500,7 @@ type LocalUpdateDeleteMessages = Update.updateDeleteMessages & {peerId?: PeerId}
 type GetUnreadMentionsOptions = {
   peerId: PeerId,
   threadId?: number,
+  monoforumThreadId?: PeerId,
   isReaction?: boolean,
   isPollVote?: boolean
 };
@@ -7853,12 +7855,14 @@ export class AppMessagesManager extends AppManager {
     if(p.promise) return p.promise;
     else if(p.maxId || p.count !== undefined) return Promise.resolve(p);
 
+    const isMonoforumThread = !!threadId && this.appPeersManager.isMonoforum(peerId);
     return p.promise = Promise.resolve(this.getHistory({
       peerId,
       inputFilter: {_: 'inputMessagesFilterPinned'},
       offsetId: 0,
       limit: 1,
-      threadId
+      threadId: isMonoforumThread ? undefined : threadId,
+      monoforumThreadId: isMonoforumThread ? threadId : undefined
     })).then((result) => {
       p.count = result.count;
       p.maxId = result.history[0];
@@ -7896,9 +7900,11 @@ export class AppMessagesManager extends AppManager {
   }
 
   public unpinAllMessages(peerId: PeerId, threadId?: number): Promise<boolean> {
+    const isMonoforumThread = !!threadId && this.appPeersManager.isMonoforum(peerId);
     return this.apiManager.invokeApiSingle('messages.unpinAllMessages', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      top_msg_id: threadId ? getServerMessageId(threadId) : undefined
+      top_msg_id: threadId && !isMonoforumThread ? getServerMessageId(threadId) : undefined,
+      saved_peer_id: isMonoforumThread ? this.appPeersManager.getInputPeerById(threadId) : undefined
     }).then((affectedHistory) => {
       this.apiUpdatesManager.processLocalUpdate({
         _: 'updatePts',
@@ -10328,16 +10334,15 @@ export class AppMessagesManager extends AppManager {
     return historyStorage.readPromise = apiPromise;
   }
 
-  public readAllHistory(peerId: PeerId, threadId?: number, force = false) {
-    const historyStorage = this.getHistoryStorage(peerId, threadId);
+  public readAllHistory({peerId, threadId, monoforumThreadId, force}: Omit<ReadHistoryArgs, 'maxId'>) {
+    const historyStorage = this.getHistoryStorage(peerId, threadId || monoforumThreadId);
     if(historyStorage.maxId) {
-      this.readHistory({peerId, maxId: historyStorage.maxId, threadId, force});
+      this.readHistory({peerId, maxId: historyStorage.maxId, threadId, monoforumThreadId, force});
     }
   }
 
-  private getUnreadMentionsKey({peerId, threadId, isReaction, isPollVote}: GetUnreadMentionsOptions) {
-    return peerId +
-      (threadId ? `_${threadId}` : '') +
+  private getUnreadMentionsKey({peerId, threadId, monoforumThreadId, isReaction, isPollVote}: GetUnreadMentionsOptions) {
+    return getPeerThreadKey(peerId, threadId || monoforumThreadId) +
       (isReaction ? '_reaction' : '') +
       (isPollVote ? '_pollvote' : '');
   }
@@ -10411,7 +10416,12 @@ export class AppMessagesManager extends AppManager {
     this.dialogsStorage.setDialogToState(dialog);
   }
 
-  private fixUnreadMentionsCountIfNeeded({peerId, threadId, slicedArray, isReaction, isPollVote}: GetUnreadMentionsOptions & {slicedArray: SlicedArray<number>}) {
+  private fixUnreadMentionsCountIfNeeded({peerId, threadId, monoforumThreadId, slicedArray, isReaction, isPollVote}: GetUnreadMentionsOptions & {slicedArray: SlicedArray<number>}) {
+    if(monoforumThreadId) {
+      if(!slicedArray.length) this.monoforumDialogsStorage.updateDialogIfExists(peerId, monoforumThreadId);
+      return;
+    }
+
     const dialog = this.getThreadCountsDialog(peerId, threadId);
     if(!slicedArray.length && this.getDialogUnreadMentions(dialog, isReaction, isPollVote)) {
       this.reloadConversationOrTopic(peerId, threadId);
@@ -10504,6 +10514,7 @@ export class AppMessagesManager extends AppManager {
     maxId = 0,
     minId = 0,
     threadId,
+    monoforumThreadId,
     isReaction,
     isPollVote
   }: GetUnreadMentionsOptions & {
@@ -10526,7 +10537,9 @@ export class AppMessagesManager extends AppManager {
         limit,
         max_id: getServerMessageId(maxId),
         min_id: getServerMessageId(minId),
-        top_msg_id: threadId ? getServerMessageId(threadId) : undefined
+        top_msg_id: threadId ? getServerMessageId(threadId) : undefined,
+        // of the three methods only the reactions' one takes a thread of a channel's direct messages
+        saved_peer_id: isReaction && monoforumThreadId ? this.appPeersManager.getInputPeerById(monoforumThreadId) : undefined
       },
       options: {overwrite},
       processResult: (messagesMessages) => {
@@ -10543,6 +10556,7 @@ export class AppMessagesManager extends AppManager {
             maxId,
             minId,
             threadId,
+            monoforumThreadId,
             isReaction,
             isPollVote
           }, true, cutoffAttempt + 1);
@@ -10573,11 +10587,16 @@ export class AppMessagesManager extends AppManager {
     let mentionsRead = 0;
     let reactionsRead = 0;
     let threadId: number | undefined;
+    let monoforumThreadId: PeerId | undefined;
     for(const mid of msgIds) {
       const message = this.getMessageByPeer(peerId, mid) as MyMessage;
       if(!message) continue;
       if(isMentionUnread(message)) ++mentionsRead;
-      if(getUnreadReactions(message)) ++reactionsRead;
+      if(getUnreadReactions(message)) {
+        const savedThreadId = this.getMonoforumThreadId(peerId, message.saved_peer_id);
+        monoforumThreadId ??= savedThreadId;
+        if(savedThreadId === monoforumThreadId) ++reactionsRead;
+      }
       if((isForum || isBotforum) && !threadId) {
         threadId = getMessageThreadId(message as Message.message, {isForum, isBotforum});
       }
@@ -10587,7 +10606,12 @@ export class AppMessagesManager extends AppManager {
     const dialog = this.dialogsStorage.getAnyDialog(peerId, threadId) as Dialog | ForumTopic | undefined;
     const readsAll = (read: number, unread?: number) => !!read && !!unread && read >= unread;
     const readsAllMentions = readsAll(mentionsRead, dialog?.unread_mentions_count);
-    const readsAllReactions = readsAll(reactionsRead, dialog?.unread_reactions_count);
+    // an admin's thread of a channel's direct messages goes by its own count: the channel's would take the other threads along
+    if(monoforumThreadId && !this.appChatsManager.canManageDirectMessages(peerId.toChatId())) monoforumThreadId = undefined;
+    const reactionsDialog = monoforumThreadId ?
+      this.monoforumDialogsStorage.getDialogByParentIfExists(peerId, monoforumThreadId) :
+      dialog;
+    const readsAllReactions = readsAll(reactionsRead, reactionsDialog?.unread_reactions_count);
 
     msgIds = msgIds.map((mid) => getServerMessageId(mid));
     let promise: Promise<any>, update: Update.updateChannelReadMessagesContents | Update.updateReadMessagesContents;
@@ -10629,7 +10653,7 @@ export class AppMessagesManager extends AppManager {
         followUps.push(promise.then(() => this.readLastMentions(peerId, threadId, msgIds)).catch(noop));
       }
       if(readsAllReactions) {
-        followUps.push(this.readMentions(peerId, threadId, true).catch(noop));
+        followUps.push(this.readMentions(peerId, threadId, true, undefined, monoforumThreadId).catch(noop));
       }
       promise = Promise.all(followUps).then(() => {});
     }
@@ -10655,7 +10679,7 @@ export class AppMessagesManager extends AppManager {
     return this.readMentions(peerId, threadId);
   }
 
-  public async readMentions(peerId: PeerId, threadId?: number, isReaction?: boolean, isPollVote?: boolean): Promise<boolean> {
+  public async readMentions(peerId: PeerId, threadId?: number, isReaction?: boolean, isPollVote?: boolean, monoforumThreadId?: PeerId): Promise<boolean> {
     if(DO_NOT_READ_HISTORY) {
       return false;
     }
@@ -10665,13 +10689,23 @@ export class AppMessagesManager extends AppManager {
       isReaction ? 'messages.readReactions' : 'messages.readMentions';
     return this.apiManager.invokeApi(method, {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      top_msg_id: threadId ? getServerMessageId(threadId) : undefined
+      top_msg_id: threadId ? getServerMessageId(threadId) : undefined,
+      saved_peer_id: isReaction && monoforumThreadId ? this.appPeersManager.getInputPeerById(monoforumThreadId) : undefined
     }).then((affectedHistory) => {
       this.apiUpdatesManager.processLocalUpdate({
         _: 'updatePts',
         pts: affectedHistory.pts,
         pts_count: affectedHistory.pts_count
       });
+
+      if(!affectedHistory.offset && isReaction && monoforumThreadId) {
+        this.modifyCachedMentions({peerId, monoforumThreadId, isReaction, add: false});
+        // the channel's own list holds this thread's messages among the others': it is asked for anew
+        delete this.unreadMentions[this.getUnreadMentionsKey({peerId, isReaction})];
+        this.monoforumDialogsStorage.updateDialogIfExists(peerId, monoforumThreadId);
+        this.reloadConversation(peerId);
+        return true;
+      }
 
       if(!affectedHistory.offset) {
         const dialog = this.dialogsStorage.getAnyDialog(peerId, threadId) as Dialog | ForumTopic;
@@ -10684,10 +10718,15 @@ export class AppMessagesManager extends AppManager {
         else if(isReaction) modifyOptions.addReaction = -dialog.unread_reactions_count;
         else modifyOptions.addMention = -dialog.unread_mentions_count;
         this.modifyCachedMentionsAndSave(modifyOptions);
+        if(isReaction && !threadId) {
+          this.monoforumDialogsStorage.clearUnreadReactions(peerId).forEach((monoforumThreadId) => {
+            this.modifyCachedMentions({peerId, monoforumThreadId, isReaction, add: false});
+          });
+        }
         return true;
       }
 
-      return this.readMentions(peerId, threadId, isReaction, isPollVote);
+      return this.readMentions(peerId, threadId, isReaction, isPollVote, monoforumThreadId);
     });
   }
 
@@ -11613,13 +11652,18 @@ export class AppMessagesManager extends AppManager {
     const mid = this.appMessagesIdsManager.generateMessageId(msg_id, channelId);
     const threadId = top_msg_id ? this.appMessagesIdsManager.generateMessageId(top_msg_id, channelId) : undefined;
     const peerId = this.appPeersManager.getPeerId(peer);
-    const monoforumThreadId = this.getMonoforumThreadId(peerId, saved_peer_id);
     const message = this.getMessageByPeer(peerId, mid);
+    const monoforumThreadId = this.getMonoforumThreadId(peerId, saved_peer_id || message?.saved_peer_id);
 
     // TODO: Check if we can avoid refetching the dialog in case we have enough messages to measure the changes ourselves
-    if(monoforumThreadId) this.monoforumDialogsStorage.updateDialogIfExists(peerId, monoforumThreadId);
+    // * a read of ours, which comes without the thread, is counted below: the server may not have taken it yet and would answer with the old count
+    if(saved_peer_id && monoforumThreadId) this.monoforumDialogsStorage.updateDialogIfExists(peerId, monoforumThreadId);
 
     if(!message) {
+      // a list read whole is not asked for again, and this message is not in it
+      [{}, {threadId}, {monoforumThreadId}].forEach((scope) => {
+        delete this.unreadMentions[this.getUnreadMentionsKey({peerId, ...scope, isReaction: true})];
+      });
       this.fixDialogUnreadMentionsIfNoMessage({peerId, threadId, force: true});
       return;
     }
@@ -11644,6 +11688,15 @@ export class AppMessagesManager extends AppManager {
         threadId,
         addReaction: add
       });
+
+      if(monoforumThreadId) {
+        this.modifyCachedMentions({peerId, monoforumThreadId, mid: messageMid, isReaction: true, add});
+        const monoforumDialog = this.monoforumDialogsStorage.getDialogByParentIfExists(peerId, monoforumThreadId);
+        if(monoforumDialog) {
+          increment(monoforumDialog, 'unread_reactions_count', add ? 1 : -1);
+          this.rootScope.dispatchEvent('monoforum_dialogs_update', {dialogs: [monoforumDialog]});
+        }
+      }
     };
 
     const recentReactions = reactions?.recent_reactions;
@@ -12047,13 +12100,10 @@ export class AppMessagesManager extends AppManager {
       }
 
       if(isMonoforum && !isStale) {
-        const monoforumDialog = messageThreadId ? this.monoforumDialogsStorage.getDialogsByParentIfExists(peerId)?.get(messageThreadId) : undefined;
+        const monoforumDialog = messageThreadId ? this.monoforumDialogsStorage.getDialogByParentIfExists(peerId, messageThreadId) : undefined;
         if(!message.pFlags.out && monoforumDialog && monoforumDialog.peerId !== undefined) {
           monoforumDialogsTouched[monoforumDialog.peerId] = monoforumDialog;
           increment(monoforumDialog, 'unread_count', -1);
-          if(isMentionUnread(message)) {
-            increment(monoforumDialog, 'unread_reactions_count', -1);
-          }
         }
       }
 
@@ -12230,6 +12280,9 @@ export class AppMessagesManager extends AppManager {
         this.fixDialogUnreadMentionsIfNoMessage({peerId, threadId});
         this.fixDialogUnreadMentionsIfNoMessage({peerId, threadId, isReaction: true});
         this.fixDialogUnreadMentionsIfNoMessage({peerId, threadId, isPollVote: true});
+
+        const monoforumThreadId = this.getMonoforumThreadId(peerId, (update as Update.updateChannelReadMessagesContents).saved_peer_id);
+        if(monoforumThreadId) this.monoforumDialogsStorage.updateDialogIfExists(peerId, monoforumThreadId);
       }
     }
 
@@ -15692,6 +15745,11 @@ export class AppMessagesManager extends AppManager {
             add: false,
             isReaction: true
           });
+
+          const monoforumThreadId = this.getMonoforumThreadId(peerId, message.saved_peer_id);
+          if(monoforumThreadId) {
+            this.modifyCachedMentions({peerId, monoforumThreadId, mid, isReaction: true, add: false});
+          }
         }
       }
 

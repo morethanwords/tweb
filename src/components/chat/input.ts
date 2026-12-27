@@ -1121,7 +1121,7 @@ export default class ChatInput {
       cancelEvent(e);
       const middleware = this.getMiddleware();
       const peerId = this.chat.peerId;
-      this.managers.appMessagesManager.goToNextMention({peerId, threadId: this.chat.threadId, isReaction, isPollVote}).then(async(mid) => {
+      this.managers.appMessagesManager.goToNextMention({...getChatTarget(this.chat), isReaction, isPollVote}).then(async(mid) => {
         if(!middleware() || !mid) {
           return;
         }
@@ -1146,7 +1146,7 @@ export default class ChatInput {
         icon: 'readchats',
         text: isPollVote ? 'ReadAllPollVotes' : (isReaction ? 'ReadAllReactions' : 'ReadAllMentions'),
         onClick: () => {
-          this.managers.appMessagesManager.readMentions(this.chat.peerId, this.chat.threadId, isReaction, isPollVote);
+          this.managers.appMessagesManager.readMentions(this.chat.peerId, this.chat.threadId, isReaction, isPollVote, this.chat.monoforumThreadId);
         }
       }],
       listenTo: btn,
@@ -2095,7 +2095,7 @@ export default class ChatInput {
     this.listenerSetter.add(this.pinnedControlBtn)('click', () => {
       const peerId = this.chat.peerId;
 
-      showPinMessagePopup(peerId, 0, true, () => this.chat.closePinnedMessages(), this.chat.threadId);
+      showPinMessagePopup(peerId, 0, true, () => this.chat.closePinnedMessages(), this.chat.threadId || this.chat.monoforumThreadId);
     });
 
     this.openChatBtn = makeControlButton('OpenChat');
@@ -4315,7 +4315,7 @@ export default class ChatInput {
     this.listenerSetter.add(this.messageInput)('focusin', () => {
       if((this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion) &&
         this.chat.bubbles.scrollable.loadedAll.bottom) {
-        this.managers.appMessagesManager.readAllHistory(this.chat.peerId, this.chat.threadId);
+        this.managers.appMessagesManager.readAllHistory(getChatTarget(this.chat));
       }
 
       this.onFocusChange?.(true);
@@ -5622,7 +5622,7 @@ export default class ChatInput {
     const composerTaken = this.isDictationNewerThan(dictationTurn);
     this.dictation?.finishForSend(dictationTurn);
     if(!skipReadHistory && !PEER_EXCEPTIONS.has(this.chat.type)) {
-      this.managers.appMessagesManager.readAllHistory(this.chat.peerId, this.chat.threadId, true);
+      this.managers.appMessagesManager.readAllHistory({...getChatTarget(this.chat), force: true});
     }
 
     this.resetSendingFlags();
@@ -6215,7 +6215,7 @@ export default class ChatInput {
     }
 
     if(!ephemeral && !PEER_EXCEPTIONS.has(chat.type)) {
-      this.managers.appMessagesManager.readAllHistory(chat.peerId, chat.threadId, true);
+      this.managers.appMessagesManager.readAllHistory({...getChatTarget(chat), force: true});
     }
 
     this.suppressDraftSyncForUnsupportedRichMessage = false;

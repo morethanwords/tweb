@@ -3003,8 +3003,9 @@ export class AppImManager extends EventListenerBase<{
     const chatPositions = this.chatPositions;
     const pinnedMessages = chat.topbar?.pinnedMessage?.pinnedMessages;
     // Positions are keyed by chat, not tag. Restoring a filtered position in an unfiltered history can open the
-    // wrong page.
-    const position = Boolean(chat.savedReaction) ? undefined : chatBubbles.getScrollPosition();
+    // wrong page. The page does not know the newest message of a thread of a channel's direct messages and would
+    // take the restored ones for the end.
+    const position = chat.savedReaction || chat.monoforumThreadId ? undefined : chatBubbles.getScrollPosition();
 
     if(position) {
       position.pinnedMessages = pinnedMessages;

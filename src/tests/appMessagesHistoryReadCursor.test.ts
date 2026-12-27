@@ -448,7 +448,7 @@ describe('a read of one thread of a channel\'s direct messages', () => {
     Object.assign(manager as any, {
       apiManager: {invokeApi},
       appChatsManager: {isForum: () => false, isMonoforum: () => true},
-      monoforumDialogsStorage: {getDialogsByParentIfExists: (): undefined => undefined}
+      monoforumDialogsStorage: {getDialogByParentIfExists: (): undefined => undefined}
     });
 
     const read = (monoforumThreadId: PeerId, id: number) => void manager.readHistory({peerId, monoforumThreadId, maxId: mid(id), force: true});

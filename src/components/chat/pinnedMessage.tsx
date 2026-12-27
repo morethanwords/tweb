@@ -139,6 +139,7 @@ export default function createChatPinnedMessage(
   let userHidden = false;
   let locked = false;
   const isStatic = !chat.isPinnedMessagesNeeded();
+  const getThreadId = () => chat.threadId || chat.monoforumThreadId;
   let plateSetHidden!: (hidden: boolean) => void;
 
   let prepared = false;
@@ -161,14 +162,14 @@ export default function createChatPinnedMessage(
       icon: 'unpin',
       text: 'UnpinMessage',
       onClick: () => {
-        showPinMessagePopup(chat.peerId, pinnedMid, true, undefined, chat.threadId);
+        showPinMessagePopup(chat.peerId, pinnedMid, true, undefined, getThreadId());
       },
       verify: () => managers.appPeersManager.canPinMessage(chat.peerId)
     }, {
       icon: 'eyecross',
       text: 'Popup.Unpin.HideTitle',
       onClick: () => {
-        showPinMessagePopup(chat.peerId, 0, true, undefined, chat.threadId);
+        showPinMessagePopup(chat.peerId, 0, true, undefined, getThreadId());
       },
       verify: async() => !(await managers.appPeersManager.canPinMessage(chat.peerId))
     }],
@@ -186,7 +187,7 @@ export default function createChatPinnedMessage(
       canPin ? pinnedMid : 0,
       true,
       undefined,
-      chat.threadId
+      getThreadId()
     );
   }, {listenerSetter});
 
@@ -227,12 +228,14 @@ export default function createChatPinnedMessage(
    * topic would reset and refetch the plate of every other open topic.
    */
   function isOurPinUpdate(threadId: number | undefined, updatedMids: number[] | undefined) {
-    if(threadId) return threadId === chat.threadId;
-    if(!chat.threadId || !chat.isForum || !updatedMids?.length) return true;
+    const ownThreadId = getThreadId();
+    // the list of all of a channel's direct messages holds the pins of each thread
+    if(threadId) return threadId === ownThreadId || (!ownThreadId && chat.isMonoforum);
+    if(!ownThreadId || !(chat.isForum || chat.isMonoforum) || !updatedMids?.length) return true;
     return updatedMids.some((mid) => {
       const message = chat.getMessage(mid);
       // not cached — can't rule it out, so assume it's ours and refetch
-      return !message || getMessageThreadId(message, {isForum: true}) === chat.threadId;
+      return !message || getMessageThreadId(message, {isForum: chat.isForum}) === ownThreadId;
     });
   }
 
@@ -271,7 +274,7 @@ export default function createChatPinnedMessage(
   });
 
   listenerSetter.add(rootScope)('peer_pinned_hidden', ({peerId, threadId}) => {
-    if(peerId !== chat.peerId || (threadId || undefined) !== (chat.threadId || undefined)) return;
+    if(peerId !== chat.peerId || (threadId || undefined) !== (getThreadId() || undefined)) return;
     userHidden = true;
     plateSetHidden(true);
   });
@@ -378,6 +381,7 @@ export default function createChatPinnedMessage(
           limit: LOAD_COUNT,
           backLimit: LOAD_COUNT,
           threadId: chat.threadId,
+          monoforumThreadId: chat.monoforumThreadId,
           needRealOffsetIdOffset: true
         }).then((r) => {
           gotRest = true;
@@ -388,7 +392,7 @@ export default function createChatPinnedMessage(
       if(!pinnedMaxMid) {
         const promise = managers.appMessagesManager.getPinnedMessage(
           chat.peerId,
-          chat.threadId
+          getThreadId()
         ).then((p) => {
           if(!p.maxId || destroyed) return;
           pinnedMaxMid = p.maxId;

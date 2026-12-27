@@ -3935,6 +3935,7 @@ export default class ChatBubbles {
             initDate: new Date(+timestamp),
             onPick: this.onDatePick,
             peerId,
+            threadId: this.chat.type === ChatType.Saved ? threadId : monoforumThreadId,
             canMultiSelect: canDeleteDays,
             multiSelectAction: canDeleteDays ? {
               langKey: 'Calendar.ClearHistory',
@@ -4364,7 +4365,8 @@ export default class ChatBubbles {
         this.chat.appImManager.setInnerPeer({
           ...additionalSetPeerProps,
           peerId: peerId.toPeerId(),
-          lastMsgId: +mid
+          lastMsgId: +mid,
+          monoforumThreadId: this.chat.type === ChatType.Pinned ? this.chat.monoforumThreadId : undefined
         });
         return;
       } else if(target.classList.contains('forward')) {
@@ -6520,9 +6522,12 @@ export default class ChatBubbles {
   }
 
   private getReadMaxIdAndDialog(peerId: PeerId) {
+    const {threadId, monoforumThreadId} = this.chat;
     return Promise.all([
-      this.managers.appMessagesManager.getReadMaxIdIfUnread(peerId, this.chat.threadId),
-      this.chat.getDialogOrTopic()
+      this.managers.appMessagesManager.getReadMaxIdIfUnread(peerId, threadId || monoforumThreadId),
+      monoforumThreadId ?
+        this.managers.monoforumDialogsStorage.getDialogByParent(peerId, monoforumThreadId) :
+        this.chat.getDialogOrTopic()
     ]);
   }
 
@@ -6585,7 +6590,7 @@ export default class ChatBubbles {
 
     const historyStorage = this.chat.getHistoryStorage();
     if(chatType === ChatType.Pinned) {
-      topMessageFullMid = makeFullMid(peerId, await m(this.managers.appMessagesManager.getPinnedMessagesMaxId(peerId, this.chat.threadId)));
+      topMessageFullMid = makeFullMid(peerId, await m(this.managers.appMessagesManager.getPinnedMessagesMaxId(peerId, this.chat.threadId || this.chat.monoforumThreadId)));
     } else if(historyStorage?.searchHistory) {
       topMessageFullMid = (historyStorage.searchHistory.first[0] as FullMid) ?? EMPTY_FULL_MID;
     } else if(chatType !== ChatType.Static && this.chat.type !== ChatType.Logs && !this.keepsNoList) {
@@ -6610,7 +6615,7 @@ export default class ChatBubbles {
       } else if(this.chat.type === ChatType.Search) {
         lastMsgFullMid = topMessageFullMid;
       } else if(topMessageFullMid !== EMPTY_FULL_MID) {
-        let dialog: Awaited<ReturnType<Chat['getDialogOrTopic']>>;
+        let dialog: Awaited<ReturnType<ChatBubbles['getReadMaxIdAndDialog']>>[1];
         if(!options.savedReaction) {
           [readMaxId, dialog] = await m(readMaxIdAndDialogPromise || this.getReadMaxIdAndDialog(peerId));
         }
@@ -13435,6 +13440,7 @@ export default class ChatBubbles {
         peerId: this.peerId,
         inputFilter: {_: 'inputMessagesFilterPinned'},
         threadId: this.chat.threadId,
+        monoforumThreadId: this.chat.monoforumThreadId,
         offsetPeerId,
         offsetId,
         limit,

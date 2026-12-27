@@ -1094,3 +1094,18 @@ test('Suggest a Post covers the draft: a running dictation stops before its popu
   expect(dictation.stopForHandOff).toHaveBeenCalledOnce();
   expect(dictation.stopForHandOff.mock.invocationCallOrder[0]).toBeLessThan(suggestPostPopup.mock.invocationCallOrder[0]);
 });
+
+test('a send in one thread of a channel\'s direct messages reads that thread, not all of them', async() => {
+  const {host, type} = setup();
+  host.chat.monoforumThreadId = 7;
+  const {readAllHistory} = host.managers.appMessagesManager;
+  const read = {peerId: 42, threadId: undefined as number | undefined, monoforumThreadId: 7, force: true};
+
+  host.onMessageSent(false);
+  expect(readAllHistory).toHaveBeenLastCalledWith(read);
+
+  type('answer');
+  await host.sendMessage();
+  expect(readAllHistory).toHaveBeenCalledTimes(2);
+  expect(readAllHistory).toHaveBeenLastCalledWith(read);
+});
