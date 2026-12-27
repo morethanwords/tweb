@@ -2,30 +2,81 @@
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatInput from '@components/chat/input';
-import showNewMediaPopup from '@components/popups/newMedia';
+import showNewMediaPopup, {getCurrentNewMediaPopup} from '@components/popups/newMedia';
 import PopupElement from '@components/popups/indexTsx';
+import {ChatType} from '@components/chat/chatType';
+import {getChatInputEditor} from '@components/chat/inputEditor/registry';
+import {getMiddleware} from '@helpers/middleware';
+import noop from '@helpers/noop';
+import deferred from '@/tests/helpers/deferred';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import LIMIT_DEFAULTS from '@config/limitDefaults';
+import rootScope from '@lib/rootScope';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
-test('a slow media popup is not closed, and holds dictation off with its draft till it is gone', async() => {
+const showLimitPopup = vi.fn();
+Object.assign(hotReloadGuard, {showLimitPopup});
+vi.mock('@components/emojiDropdownButton', () => ({
+  default: () => ({button: document.createElement('button'), dispose: () => {}}),
+  useEmojiDropdown: vi.fn()
+}));
+
+function openOverDraft(message = 'words', chatFields: object = {}, managers: object = {}) {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
   onTestFinished(() => void vi.useRealTimers());
-  const draft = {_: 'draftMessage', message: 'words', date: 0} as any;
+  const draft = {_: 'draftMessage', message, date: 0} as any;
   const host = Object.assign(Object.create(ChatInput.prototype), {
     dictation: {stopForHandOff: vi.fn()},
     getDictationTurn: () => 0,
     isDictationNewerThan: () => false,
     canSendPlain: () => true,
     dictationHandOffHolds: 0,
-    getCurrentInputAsDraft: () => draft,
-    richMessageInput: {field: {value: 'words'}},
+    getCurrentInputAsDraft: vi.fn(() => message ? draft : undefined),
+    richMessageInput: {field: {value: message}},
     getAiEditorContext: (): undefined => undefined,
+    isInputEmpty: () => true,
     setDraft: vi.fn()
   }) as any;
-  const chat = {input: host, starsAmount: 0, getMessageSendingParams: () => ({peerId: 1})} as any;
-  PopupElement.MANAGERS = {apiManager: {getLimit: () => Promise.resolve(1024)}} as any;
+  const chat = {
+    input: host,
+    type: ChatType.Chat,
+    middlewareHelper: getMiddleware(),
+    peerId: 1,
+    starsAmount: 0,
+    getMessageSendingParams: () => ({peerId: 1}),
+    ...chatFields
+  } as any;
+  host.chat = chat;
+  const syncDraft = vi.fn();
+  PopupElement.MANAGERS = {
+    apiManager: {getLimit: () => Promise.resolve(1024)},
+    appDraftsManager: {syncDraft},
+    ...managers
+  } as any;
+  const open = () => showNewMediaPopup(chat, [new File(['x'], 'a.mp4', {type: 'video/mp4'})], 'media');
+  return {draft, host, chat, syncDraft, open};
+}
 
-  showNewMediaPopup(chat, [new File(['x'], 'a.mp4', {type: 'video/mp4'})], 'media');
+async function openWithField(open: () => ReturnType<typeof showNewMediaPopup>) {
+  const handle = open();
+  const find = (selector: string) => document.querySelector<HTMLElement>('.popup-new-media:not(.hiding) ' + selector);
+  await vi.waitFor(() => expect(getCurrentNewMediaPopup()).toBe(handle));
+  const field = await vi.waitFor(() => {
+    const element = find('.input-message-input');
+    expect(element).not.toBeNull();
+    return element!;
+  });
+  const close = () => {
+    find('.popup-close')!.click();
+    return vi.advanceTimersByTimeAsync(1e3);
+  };
+  return {handle, field, close};
+}
+
+test('a slow media popup is not closed, and holds dictation off with its draft till it is gone', async() => {
+  const {draft, host, open} = openOverDraft();
+  open();
   await vi.waitFor(() => expect(host.messageInputField.value).toBe(''));
   expect(host.canStartDictation()).toBe(false);
   expect(host.setDraft).not.toHaveBeenCalled();
@@ -42,77 +93,146 @@ test('a slow media popup is not closed, and holds dictation off with its draft t
   expect(host.setDraft).toHaveBeenCalledWith(draft, false, true);
 });
 
-test.each([false, true])('a media popup gone after the composer went to another chat gives the draft back to its own chat (editing: %s)', async(editing) => {
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
-  onTestFinished(() => void vi.useRealTimers());
-  const draft = {_: 'draftMessage', message: 'words', date: 0} as any;
-  const host = Object.assign(Object.create(ChatInput.prototype), {
-    dictation: {stopForHandOff: vi.fn()},
-    getDictationTurn: () => 0,
-    isDictationNewerThan: () => false,
-    canSendPlain: () => true,
-    dictationHandOffHolds: 0,
-    getCurrentInputAsDraft: () => draft,
-    richMessageInput: {field: {value: 'words'}},
-    getAiEditorContext: (): undefined => undefined,
-    setDraft: vi.fn(),
-    editMsgId: editing ? 10 : undefined
-  }) as any;
-  const chat = {input: host, peerId: 1, threadId: 5, starsAmount: 0, getMessageSendingParams: () => ({peerId: 1})} as any;
-  const syncDraft = vi.fn();
-  PopupElement.MANAGERS = {
-    apiManager: {getLimit: () => Promise.resolve(1024)},
-    appDraftsManager: {syncDraft}
-  } as any;
+const leaves: [string, (chat: any) => void][] = [
+  ['closed', (chat) => {
+    chat.middlewareHelper.destroy();
+    chat.input = undefined;
+  }],
+  ['gone to another peer', (chat) => {
+    chat.peerId = 2;
+    chat.threadId = undefined;
+    chat.middlewareHelper.clean();
+  }]
+];
 
-  showNewMediaPopup(chat, [new File(['x'], 'a.mp4', {type: 'video/mp4'})], 'media');
-  await vi.waitFor(() => expect(host.messageInputField.value).toBe(''));
+describe.each(leaves)('a media popup whose chat is %s under it', (_how, leave) => {
+  test.each([
+    ['a chat', {type: ChatType.Chat}, undefined, true],
+    ['a search in it', {type: ChatType.Search}, undefined, true],
+    ['the scheduled messages', {type: ChatType.Scheduled}, undefined, false],
+    ['all the direct messages of a channel', {type: ChatType.Chat, isMonoforum: true}, undefined, false],
+    ['an edit', {type: ChatType.Chat}, 10, false]
+  ])('goes too, its text to the draft of its own chat (%s)', async(_name, chatFields, editMsgId, isDraft) => {
+    const {host, chat, syncDraft, open} = openOverDraft('words', {...chatFields, threadId: 5});
+    host.editMsgId = editMsgId;
+    const shown = document.querySelectorAll('.popup-new-media').length;
+    const handle = open();
+    await vi.waitFor(() => expect(host.messageInputField.value).toBe(''));
+    await vi.waitFor(() => expect(getCurrentNewMediaPopup()).toBe(handle));
 
-  chat.peerId = 2;
-  chat.threadId = undefined;
-  const popup = document.querySelectorAll('.popup-new-media');
-  (popup[popup.length - 1].querySelector('.popup-close') as HTMLElement).click();
-  await vi.advanceTimersByTimeAsync(1e3);
-  if(editing) expect(syncDraft).not.toHaveBeenCalled();
-  else await vi.waitFor(() => expect(syncDraft).toHaveBeenCalledWith({peerId: 1, threadId: 5, monoforumThreadId: undefined, localDraft: draft, onlyOverEmpty: true}));
+    leave(chat);
+    await vi.waitFor(() => expect(getCurrentNewMediaPopup()).toBeUndefined());
+    expect(syncDraft.mock.calls).toEqual(isDraft ? [[expect.objectContaining({
+      peerId: 1,
+      threadId: 5,
+      localDraft: expect.objectContaining({message: 'words'}),
+      onlyOverEmpty: true
+    })]] : []);
+    expect(host.setDraft).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1e3);
+    expect(document.querySelectorAll('.popup-new-media').length).toBe(shown);
+  });
+
+  test.each(['', 'words'])('keeps the caption written in it (taken from the field: "%s")', async(taken) => {
+    const {host, chat, syncDraft, open} = openOverDraft(taken);
+    const {field} = await openWithField(open);
+    getChatInputEditor(field)!.setTextWithEntities('A new caption');
+
+    leave(chat);
+    await vi.waitFor(() => expect(syncDraft).toHaveBeenCalledOnce());
+    expect(syncDraft.mock.calls[0][0]).toMatchObject({peerId: 1, localDraft: {message: 'A new caption'}, onlyOverEmpty: true});
+    expect(host.setDraft).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1e3);
+  });
+
+  test('keeps no link preview of a text that was changed', async() => {
+    const {draft, chat, syncDraft, open} = openOverDraft('a link');
+    draft.media = {_: 'inputMediaWebPage', url: 'https://a.link', pFlags: {}};
+    const {field} = await openWithField(open);
+    getChatInputEditor(field)!.setTextWithEntities('another link');
+    leave(chat);
+    await vi.waitFor(() => expect(syncDraft).toHaveBeenCalledOnce());
+    expect(syncDraft.mock.calls[0][0].localDraft.media).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1e3);
+  });
+
+  test('takes nothing from the chat shown now, gone while it set itself up', async() => {
+    const limit = deferred<number>();
+    const getLimit = vi.fn(() => limit.promise);
+    const {host, chat, syncDraft, open} = openOverDraft('other chat', {}, {apiManager: {getLimit}});
+    open();
+    await vi.waitFor(() => expect(getLimit).toHaveBeenCalled());
+    leave(chat);
+    limit.resolve(1024);
+    await vi.advanceTimersByTimeAsync(1e3);
+    expect(host.getCurrentInputAsDraft).not.toHaveBeenCalled();
+    expect(host.richMessageInput.field.value).toBe('other chat');
+    expect(syncDraft).not.toHaveBeenCalled();
+    expect(host.setDraft).not.toHaveBeenCalled();
+  });
+});
+
+test('a media popup stays with a bot\'s topic that gets its id under it', async() => {
+  const tempId = 1.0001;
+  const {host, chat, syncDraft, open} = openOverDraft('words', {threadId: tempId});
+  const {handle, close} = await openWithField(open);
+
+  // * the chat hears of it first, and changes in place
+  chat.threadId = 8;
+  chat.middlewareHelper.clean();
+  rootScope.dispatchEventSingle('botforum_pending_topic_created', {peerId: 1 as PeerId, tempId, newId: 8});
+  await vi.advanceTimersByTimeAsync(100);
+  expect(getCurrentNewMediaPopup()).toBe(handle);
+
+  await close();
+  expect(host.setDraft).toHaveBeenCalledOnce();
+  expect(syncDraft).not.toHaveBeenCalled();
+});
+
+test('a media popup that takes the text saves the emptied field at once', async() => {
+  const {host, open} = openOverDraft();
+  host.saveDraft = vi.fn(() => expect(host.messageInputField.value).toBe(''));
+  await openWithField(open);
+  expect(host.saveDraft).toHaveBeenCalledOnce();
+});
+
+test('a media popup cancelled leaves a newer draft that has taken the field meanwhile', async() => {
+  const {host, open} = openOverDraft();
+  const {close} = await openWithField(open);
+  host.isInputEmpty = () => false;
+  await close();
   expect(host.setDraft).not.toHaveBeenCalled();
 });
 
-test('a media popup whose chat was left while it set itself up takes no draft from the chat shown now', async() => {
-  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
-  onTestFinished(() => void vi.useRealTimers());
-  const draft = {_: 'draftMessage', message: 'other chat', date: 0} as any;
-  const host = Object.assign(Object.create(ChatInput.prototype), {
-    dictation: {stopForHandOff: vi.fn()},
-    getDictationTurn: () => 0,
-    isDictationNewerThan: () => false,
-    canSendPlain: () => true,
-    dictationHandOffHolds: 0,
-    getCurrentInputAsDraft: vi.fn(() => draft),
-    richMessageInput: {field: {value: 'other chat'}},
-    getAiEditorContext: (): undefined => undefined,
-    setDraft: vi.fn()
-  }) as any;
-  const chat = {input: host, peerId: 1, starsAmount: 0, getMessageSendingParams: () => ({peerId: 1})} as any;
-  const syncDraft = vi.fn();
-  let giveLimit!: (limit: number) => void;
-  PopupElement.MANAGERS = {
-    apiManager: {getLimit: () => new Promise<number>((resolve) => giveLimit = resolve)},
-    appDraftsManager: {syncDraft}
-  } as any;
+test.each([
+  ['without Premium', false, LIMIT_DEFAULTS.upload_max_fileparts_default],
+  ['with Premium', true, LIMIT_DEFAULTS.upload_max_fileparts_premium]
+])('a file over the upload limit is refused when attached, one of just the limit is not (%s)', async(_, premium, parts) => {
+  const wasPremium = rootScope.premium;
+  rootScope.premium = premium;
+  onTestFinished(() => void (rootScope.premium = wasPremium));
+  const limit = parts * 512 * 1024;
+  const makeFile = (name: string, size: number) => {
+    return Object.defineProperty(new File(['x'], name, {type: 'video/mp4'}), 'size', {value: size});
+  };
+  const expectRefused = (overPremium: boolean) => {
+    expect(showLimitPopup.mock.calls).toEqual([['uploadFileParts', undefined, overPremium]]);
+    showLimitPopup.mockClear();
+  };
+  const getLimit = vi.fn(() => new Promise<number>(() => {}));
+  PopupElement.MANAGERS = {apiManager: {getLimit}} as any;
+  const chat = {peerId: 1, middlewareHelper: getMiddleware(), input: {holdDictationForHandOff: () => noop}, starsAmount: 0, getMessageSendingParams: () => ({peerId: 1})} as any;
+  showLimitPopup.mockClear();
 
-  showNewMediaPopup(chat, [new File(['x'], 'a.mp4', {type: 'video/mp4'})], 'media');
-  await vi.waitFor(() => expect(giveLimit).toBeDefined());
-  chat.peerId = 2;
-  giveLimit(1024);
-  await vi.waitFor(() => expect(document.querySelectorAll('.popup-new-media').length).toBeGreaterThan(0));
-  await vi.advanceTimersByTimeAsync(100);
-  expect(host.getCurrentInputAsDraft).not.toHaveBeenCalled();
-  expect(host.richMessageInput.field.value).toBe('other chat');
+  expect(showNewMediaPopup(chat, [makeFile('huge.mp4', limit + 1)], 'media')).toBeUndefined();
+  expectRefused(premium);
 
-  const popup = document.querySelectorAll('.popup-new-media');
-  (popup[popup.length - 1].querySelector('.popup-close') as HTMLElement).click();
-  await vi.advanceTimersByTimeAsync(1e3);
-  expect(syncDraft).not.toHaveBeenCalled();
-  expect(host.setDraft).not.toHaveBeenCalled();
+  const popup = showNewMediaPopup(chat, [makeFile('fits.mp4', limit)], 'media');
+  expect(popup).toBeDefined();
+  expect(showLimitPopup).not.toHaveBeenCalled();
+
+  await vi.waitFor(() => expect(getLimit).toHaveBeenCalled());
+  // * an empty file beside it does not hide it
+  popup!.addFiles([makeFile('empty.mp4', 0), makeFile('huge-too.mp4', 5e9)]);
+  expectRefused(true);
 });

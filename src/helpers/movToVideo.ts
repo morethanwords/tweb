@@ -19,12 +19,10 @@ const MAX_TRANSCODABLE_SIZE = MAX_EDITABLE_VIDEO_SIZE;
 
 const UPLOAD_PART_SIZE = 512 * 1024;
 
-function getMaxUploadSize() {
+export function getMaxUploadSize(isPremium = rootScope.premium) {
   const appConfig = apiManagerProxy.getAppConfig();
-  const fallback = LIMIT_DEFAULTS.upload_max_fileparts_default;
-  const parts = appConfig instanceof Promise ?
-    fallback :
-    (rootScope.premium ? appConfig.upload_max_fileparts_premium : appConfig.upload_max_fileparts_default) ?? fallback;
+  const key = isPremium ? 'upload_max_fileparts_premium' : 'upload_max_fileparts_default';
+  const parts = (appConfig instanceof Promise ? undefined : appConfig[key]) ?? LIMIT_DEFAULTS[key];
   return parts * UPLOAD_PART_SIZE;
 }
 

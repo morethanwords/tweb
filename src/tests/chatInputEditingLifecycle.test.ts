@@ -187,6 +187,7 @@ for(const interruption of ['peer', 'typed', 'new-value'] as const) test(`does no
     messageInput: document.createElement('div'),
     managers: {appDraftsManager: {getDraft: () => pending}},
     isFieldOfAnotherChat: () => false,
+    isMonoforumParent: () => false,
     getCurrentInputAsDraft: (): DraftMessage.draftMessage | undefined => undefined,
     setInputValue: vi.fn(() => true)
   };

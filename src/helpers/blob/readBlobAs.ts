@@ -2,10 +2,12 @@ export default function readBlobAs(blob: Blob, method: 'readAsText'): Promise<st
 export default function readBlobAs(blob: Blob, method: 'readAsDataURL'): Promise<string>;
 export default function readBlobAs(blob: Blob, method: 'readAsArrayBuffer'): Promise<ArrayBuffer>;
 export default function readBlobAs(blob: Blob, method: 'readAsArrayBuffer' | 'readAsText' | 'readAsDataURL'): Promise<any> {
-  return new Promise<any>((resolve) => {
+  return new Promise<any>((resolve, reject) => {
     const reader = new FileReader();
     reader.addEventListener('loadend', (e) => {
-      resolve((e.target ?? reader).result);
+      const {error, result} = e.target ?? reader;
+      if(error) reject(error);
+      else resolve(result);
     });
     reader[method](blob);
   });

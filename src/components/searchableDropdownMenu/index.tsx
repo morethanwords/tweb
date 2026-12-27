@@ -8,6 +8,7 @@ import kindaFuzzyFinder from '@components/searchableDropdownMenu/kindaFuzzyFinde
 import styles from '@components/searchableDropdownMenu/styles.module.scss';
 import Modes from '@config/modes';
 import {IS_MOBILE} from '@environment/userAgent';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
 import setMenuItemChecked from '@helpers/dom/setMenuItemChecked';
@@ -135,7 +136,7 @@ export default function SearchableDropdownMenu(props: {
   const onKeyDown = (e: KeyboardEvent) => {
     // Typing in the menu must not also invoke a shortcut in the viewer beneath it.
     e.stopPropagation();
-    if(e.isComposing || e.defaultPrevented) return;
+    if(isImeKeyEvent(e) || e.defaultPrevented) return;
     if(e.key === 'Escape') {
       setSearch('');
       return;

@@ -116,4 +116,20 @@ describe('layer 229 forwarding of ephemeral messages', () => {
 
     expect(innerCalls).toEqual([]);
   });
+
+  it('forwards what is left when a chosen message was deleted meanwhile, and lets go of the Stars held back for it', async() => {
+    const {manager, innerCalls, addRegular} = makeManager();
+    const left = [addRegular(1_000_050), addRegular(1_000_052)];
+    const releaseReservedStars = vi.fn();
+    manager.apiUpdatesManager = {releaseReservedStars};
+
+    await manager.forwardMessages({
+      ...base,
+      mids: [left[0], 1_000_051, left[1]],
+      confirmedPaymentResult: {starsAmount: 10, canUndo: true, reservationId: 'r'}
+    });
+
+    expect(innerCalls).toEqual([{mids: left, fromEphemeral: false}]);
+    expect(releaseReservedStars).toHaveBeenCalledExactlyOnceWith('r', 10);
+  });
 });

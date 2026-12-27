@@ -2,12 +2,15 @@ import {createRoot, createSignal} from 'solid-js';
 
 import {releaseReservedStars} from '@stores/stars';
 
+/** What sends each batch still waiting for its undo to run out, a closed chat's too: only this tab's timer does it otherwise */
+export const PENDING_PAID_MESSAGES: Set<() => void> = new Set();
 
 const createPendingUndoableMessage = () => createRoot(dispose => {
   const [messageCount, setMessageCount] = createSignal(0);
   const [sendTime, setSendTime] = createSignal(0);
 
   let reservations: string[] = [];
+  let send: (() => void) | undefined;
 
   let abortController = new AbortController;
 
@@ -20,6 +23,15 @@ const createPendingUndoableMessage = () => createRoot(dispose => {
     setSendTime,
     addReservation(reservationId: string) {
       reservations.push(reservationId);
+    },
+
+    setSend(newSend: () => void) {
+      send && PENDING_PAID_MESSAGES.delete(send);
+      PENDING_PAID_MESSAGES.add(send = newSend);
+    },
+
+    sendNow() {
+      send?.();
     },
 
     abort() {
@@ -69,6 +81,8 @@ const createPendingUndoableMessage = () => createRoot(dispose => {
       setMessageCount(0);
 
       reservations = [];
+      send && PENDING_PAID_MESSAGES.delete(send);
+      send = undefined;
     },
 
     dispose

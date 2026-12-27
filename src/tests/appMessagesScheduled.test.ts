@@ -50,6 +50,25 @@ describe('a scheduled message deleted or sent', () => {
     return {manager, scheduled, dispatchEvent, updateMessageRepliesIfNeeded};
   }
 
+  test('one that failed to be sent is called off here: its number is of no message on the server', async() => {
+    const {manager, scheduled} = setup();
+    const failedMid = MESSAGE_ID_OFFSET + 5.0001;
+    scheduled.set(failedMid, {_: 'message', id: failedMid, mid: failedMid, peerId, pFlags: {is_outgoing: true}, error: {type: 'UNKNOWN'}, random_id: '9'});
+    const cancelPendingMessage = vi.spyOn(manager, 'cancelPendingMessage').mockReturnValue(true);
+    const invokeApi = vi.fn(async() => ({}));
+    Object.assign(manager as any, {apiManager: {invokeApi}, apiUpdatesManager: {processUpdateMessage: vi.fn()}});
+    Object.assign((manager as any).appPeersManager, {getInputPeerById: vi.fn()});
+
+    await manager.deleteScheduledMessages(peerId, [failedMid]);
+    expect(cancelPendingMessage).toHaveBeenCalledWith('9');
+    expect(invokeApi).not.toHaveBeenCalled();
+
+    // * called off in another tab first
+    cancelPendingMessage.mockReturnValue(false);
+    await manager.deleteScheduledMessages(peerId, [failedMid, mid]);
+    expect(invokeApi).toHaveBeenCalledWith('messages.deleteScheduledMessages', expect.objectContaining({id: [5]}));
+  });
+
   test('takes nothing of the history message with the same id', () => {
     const {manager, scheduled, dispatchEvent, updateMessageRepliesIfNeeded} = setup();
 

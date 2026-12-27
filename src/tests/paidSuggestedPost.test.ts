@@ -14,6 +14,7 @@ vi.mock('@components/popups/peer', () => ({
 }));
 vi.mock('@components/popups/indexTsx', () => ({addCancelButton: (buttons: unknown[]) => buttons}));
 vi.mock('@components/popups/deleteMegagroupMessages', () => ({default: vi.fn()}));
+vi.mock('@components/popups/deleteMegagroupMessagesActions', () => ({isGroupOwnAuthor: async() => false}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: async() => document.createElement('span')}));
 vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: () => mocks.managers}));
 vi.mock('@lib/rootScope', () => ({default: {myId: 1, managers: {}, addEventListener: () => {}, dispatchEvent: () => {}}}));
@@ -51,6 +52,7 @@ describe('a post published for money', () => {
       appChatsManager: {hasRights: () => true},
       getMessagePeer: () => CHANNEL,
       timeManager: {getServerTime: () => PUBLISHED},
+      pendingEditingMessages: new Map(),
       apiManager: {getConfig: async() => ({edit_time_limit: DAY})}
     });
 

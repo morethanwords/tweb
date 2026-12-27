@@ -145,7 +145,7 @@ describe('a round video sent after its waits', () => {
     chatMiddleware.clean();
     thumb();
     await sending;
-    expect(input.managers.appMessagesManager.sendFile).toHaveBeenCalledWith(expect.objectContaining({clearDraft: true, peerId: 5}));
+    expect(input.managers.appMessagesManager.sendFile).toHaveBeenCalledWith(expect.objectContaining({clearDraft: false, peerId: 5}));
     expect(input.expectOwnDraftClears).not.toHaveBeenCalled();
     expect(input.onMessageSent).not.toHaveBeenCalled();
   });

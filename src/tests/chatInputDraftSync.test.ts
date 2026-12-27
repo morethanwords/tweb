@@ -490,3 +490,25 @@ test('restores a draft into the editor the field settles on', async() => {
   host.saveDraft();
   expect(syncDraft).not.toHaveBeenCalled();
 });
+
+test('hands the text being typed over to the supergroup its group became, without the reply', () => {
+  const {host, editor, syncDraft} = setup();
+  host.replyToMsgId = 7;
+  editor.setTextWithEntities('Half a message');
+
+  host.copyDraftTo(-99);
+
+  expect(syncDraft).toHaveBeenCalledTimes(1);
+  expect(syncDraft.mock.calls[0][0]).toMatchObject({peerId: -99, onlyOverEmpty: true});
+  expect(syncDraft.mock.calls[0][0].localDraft!.message).toBe('Half a message');
+  expect(syncDraft.mock.calls[0][0].localDraft!.reply_to).toBeUndefined();
+});
+
+test('leaves the draft of the supergroup alone when nothing was typed', () => {
+  const {host, syncDraft} = setup();
+  host.replyToMsgId = 7;
+
+  host.copyDraftTo(-99);
+
+  expect(syncDraft).not.toHaveBeenCalled();
+});

@@ -57,6 +57,18 @@ describe('The message the composer\'s arrow shortcuts pick in a channel\'s direc
     expect((await second)?.mid).toBe(16);
   });
 
+  it('is no album whose first file is being replaced: that one would be edited', async() => {
+    const album = [15, 16].map((mid) => ({mid, thread: ALICE_ID, pFlags: {out: true}, grouped_id: '1'}));
+    const manager = createManager([...MESSAGES, ...album] as any);
+    manager.threadsStorage[DIRECT_MESSAGES_ID][ALICE_ID].history.unshift(16, 15);
+    manager.getGroupsFirstMessage = (message: any) => message.grouped_id ? album[0] : message;
+    const press = () => manager.getFirstMessageToEdit({peerId: DIRECT_MESSAGES_ID, monoforumThreadId: ALICE_ID, up: true});
+    expect((await press())?.mid).toBe(15);
+
+    manager.canEditMessage = async(message: any) => message.mid !== 15;
+    expect((await press())?.mid).toBe(11);
+  });
+
   it('to edit, is the last own message of the open thread', async() => {
     const manager = createManager();
     const message = await manager.getFirstMessageToEdit({peerId: DIRECT_MESSAGES_ID, monoforumThreadId: ALICE_ID, up: true});

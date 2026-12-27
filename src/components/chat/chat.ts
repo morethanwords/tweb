@@ -566,6 +566,13 @@ export default class Chat extends EventListenerBase<{
     }
   }
 
+  /** Alive while the person stays where they are now. The app's open chat tells it: a post's chat in News is never that one. */
+  public getScreenMiddleware() {
+    const {appImManager} = this;
+    const {chat} = appImManager;
+    return chat.middlewareHelper.get(() => appImManager.chat === chat);
+  }
+
   public applyContainerTheme() {
     if(!this.container) return;
     const newTheme = this.currentTheme ?? themeController.getTheme();
@@ -785,6 +792,7 @@ export default class Chat extends EventListenerBase<{
 
     this.bubbles.listenerSetter.add(rootScope)('dialog_migrate', ({migrateFrom, migrateTo}) => {
       if(this.peerId === migrateFrom) {
+        this.input?.copyDraftTo(migrateTo);
         this.setPeer({peerId: migrateTo});
       }
     });
@@ -802,13 +810,19 @@ export default class Chat extends EventListenerBase<{
           // A channel moved to News leaves the chat list but remains followed.
           !isChannelInNews(this.peer as MTChat.channel)
         ) {
-          this.appImManager.setPeer({isDeleting: true});
+          this.appImManager.closeChat(this, false);
+        }
+      });
+
+      this.bubbles.listenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
+        if(this.type === ChatType.Discussion && peerId === this.peerId && this.threadId && msgs.has(this.threadId)) {
+          this.appImManager.closeChat(this);
         }
       });
 
       this.bubbles.listenerSetter.add(rootScope)('monoforum_dialogs_drop', ({ids, parentPeerId}) => {
         if(parentPeerId === this.peerId && this.monoforumThreadId !== undefined && ids.includes(this.monoforumThreadId)) {
-          this.appImManager.setPeer({isDeleting: true});
+          this.appImManager.closeChat(this, false);
         }
       });
     }
@@ -1765,10 +1779,6 @@ export default class Chat extends EventListenerBase<{
 
       // The displayed balance already excludes the stars reserved for pending taps.
       if(+this.stars() < count) {
-        if(pending) {
-          pending.abortController.abort();
-        }
-
         hotReloadGuard.showStarsPopup({
           itemPrice: count,
           onTopup: () => {
@@ -1792,6 +1802,7 @@ export default class Chat extends EventListenerBase<{
           sendTime,
           setSendTime,
           sendTimeout: 0,
+          send: noop,
           abortController
         };
         abortController.signal.addEventListener('abort', () => {
@@ -1825,7 +1836,7 @@ export default class Chat extends EventListenerBase<{
       activePending.sendAsPeerId = options.sendAsPeerId;
       activePending.setCount((_count) => _count + count);
       activePending.setSendTime(Date.now() + SEND_PAID_WITH_STARS_DELAY);
-      activePending.sendTimeout = window.setTimeout(() => {
+      activePending.send = () => {
         const count = activePending.count();
         activePending.abortController.abort(PENDING_PAID_REACTION_SENT_ABORT_REASON);
         this.managers.appReactionsManager.sendReaction({
@@ -1833,7 +1844,8 @@ export default class Chat extends EventListenerBase<{
           count,
           reservationId: activePending.reservationId
         });
-      }, SEND_PAID_WITH_STARS_DELAY);
+      };
+      activePending.sendTimeout = window.setTimeout(activePending.send, SEND_PAID_WITH_STARS_DELAY);
 
       activePending.reservationId = reserveStars(count, activePending.reservationId);
 
@@ -1897,7 +1909,17 @@ export default class Chat extends EventListenerBase<{
     }
   }
 
+  /** None is pinned any more: the list closes, and the plate of the chat under it goes at once, not after the transition */
+  public closePinnedMessages() {
+    const {appImManager, peerId} = this;
+    appImManager.closeChat(this);
+    const {chat} = appImManager;
+    if(chat.peerId === peerId) chat.topbar.pinnedMessage?.setHidden(true);
+  }
+
   public async openAutoDeleteMessagesCustomTimePopup() {
+    const {peerId} = this;
+    const middleware = this.getScreenMiddleware();
     const {
       popup: {default: showAutoDeleteMessagesCustomTimePopup},
       autoDeletePeriod
@@ -1906,12 +1928,13 @@ export default class Chat extends EventListenerBase<{
       autoDeletePeriod: this.getAutoDeletePeriod().then(ackedResult => ackedResult.result)
     });
 
+    if(!middleware()) return;
     showAutoDeleteMessagesCustomTimePopup({
       HotReloadGuard: SolidJSHotReloadGuardProvider,
       descriptionLangKey: this.isBroadcast ? 'AutoDeleteMessages.InfoChannel' : 'AutoDeleteMessages.InfoChat',
       period: autoDeletePeriod,
       onFinish: (period) => {
-        this.managers.appPrivacyManager.setAutoDeletePeriodFor(this.peerId, period);
+        this.managers.appPrivacyManager.setAutoDeletePeriodFor(peerId, period);
       }
     });
   }

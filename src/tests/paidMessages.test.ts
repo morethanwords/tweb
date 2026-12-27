@@ -392,6 +392,9 @@ describe('Stars held back in one tab of the account', () => {
     confirm = (id: number, result: ConfirmedPaymentResult) => Promise.resolve(repay.confirmRepayRequest(id, result))
   ) {
     const tab = await openTab();
+    const {registerHotReloadGuard} = await import('@lib/solidjs/hotReloadGuardProvider');
+    registerHotReloadGuard({showStarsPopup: vi.fn()} as any);
+    const {PENDING_PAID_MESSAGES} = await import('@components/chat/pendingUndoableMessage');
     const {default: PaidMessagesInterceptor} = await import('@components/chat/paidMessagesInterceptor');
     const peerId = (2 as UserId).toPeerId(false);
     tab.rootScope.managers.appStateManager = {getState: async() => ({trustedPaidMessagePrices: {[peerId]: 100}})};
@@ -403,7 +406,7 @@ describe('Stars held back in one tab of the account', () => {
         cancelQueuedPaidMessages: vi.fn()
       }
     } as any);
-    return {...tab, interceptor, sendQueuedPaidMessages};
+    return {...tab, interceptor, sendQueuedPaidMessages, pending: PENDING_PAID_MESSAGES};
   }
 
   it('a price raised over the one trusted is asked about again', async() => {
@@ -488,6 +491,69 @@ describe('Stars held back in one tab of the account', () => {
     }
   });
 
+  it.each([
+    ['the same chat', 2],
+    ['another chat', 3]
+  ])('for a message said to be sent are not let go when the next one, in %s, is beyond the balance', async(_, nextUserId) => {
+    const {interceptor, sendQueuedPaidMessages, rootScope} = await openPayingTab(makeRepay().repay);
+    const chat = (interceptor as any).chat as {peerId: PeerId};
+    const first = chat.peerId;
+    rootScope.dispatchEvent('stars_balance', {balance: 150, ton: false});
+    vi.useFakeTimers();
+
+    try {
+      await interceptor.prepareStarsForPayment(1);
+      chat.peerId = (nextUserId as UserId).toPeerId(false);
+      expect(typeof await interceptor.prepareStarsForPayment(1)).toBe('symbol');
+
+      await vi.advanceTimersByTimeAsync(SEND_PAID_WITH_STARS_DELAY);
+      expect(sendQueuedPaidMessages.mock.calls).toEqual([[first]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('are asked about once more when the price rose over the one agreed to for a recording', async() => {
+    const {interceptor, rootScope} = await openPayingTab(makeRepay().repay);
+    rootScope.dispatchEvent('stars_balance', {balance: 5000, ton: false});
+    const chat = (interceptor as any).chat as {starsAmount: number};
+    chat.starsAmount = 200;
+    confirmationPopup.mockReset().mockResolvedValue(false);
+    const agreed = await interceptor.confirmPayment(1);
+    expect(confirmationPopup).toHaveBeenCalledTimes(1);
+
+    chat.starsAmount = 150;
+    expect(await interceptor.prepareStarsForPayment(1, agreed)).toMatchObject({starsAmount: 150});
+    expect(confirmationPopup).toHaveBeenCalledTimes(1);
+
+    chat.starsAmount = 250;
+    confirmationPopup.mockRejectedValue(undefined);
+    expect(typeof await interceptor.prepareStarsForPayment(1, agreed)).toBe('symbol');
+    expect(confirmationPopup).toHaveBeenCalledTimes(2);
+  });
+
+  it('for a message the tab sends as it is left are sent once, and never when it was undone', async() => {
+    const {interceptor, sendQueuedPaidMessages, rootScope, pending} = await openPayingTab(makeRepay().repay);
+    rootScope.dispatchEvent('stars_balance', {balance: 300, ton: false});
+    vi.useFakeTimers();
+
+    try {
+      await interceptor.prepareStarsForPayment(1);
+      await interceptor.prepareStarsForPayment(1);
+      expect(pending.size).toBe(1);
+      pending.forEach((send) => send());
+      await vi.advanceTimersByTimeAsync(SEND_PAID_WITH_STARS_DELAY);
+      expect(sendQueuedPaidMessages).toHaveBeenCalledTimes(1);
+      expect(pending.size).toBe(0);
+
+      await interceptor.prepareStarsForPayment(1);
+      (interceptor as any).pendingUndoableMessage.abort();
+      expect(pending.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('for the part of a batch another tab paid again first are let go, the rest still held back', async() => {
     const {repay, register} = makeRepay();
     const first = register(1);
@@ -537,6 +603,28 @@ describe('Stars held back in one tab of the account', () => {
       expect(b.stars()).toBe(200);
       await vi.advanceTimersByTimeAsync(SEND_PAID_WITH_STARS_DELAY);
       expect(b.sendQueuedPaidMessages).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a batch still waiting for its undo is sent when the tab goes on to pay in another chat', async() => {
+    const {interceptor, sendQueuedPaidMessages, rootScope} = await openPayingTab(makeRepay().repay);
+    rootScope.dispatchEvent('stars_balance', {balance: 300, ton: false});
+    const chat = (interceptor as any).chat as {peerId: PeerId};
+    const first = chat.peerId;
+    const second = (3 as UserId).toPeerId(false);
+    rootScope.managers.appStateManager = {getState: async() => ({trustedPaidMessagePrices: {[first]: 100, [second]: 100}})} as any;
+    vi.useFakeTimers();
+
+    try {
+      await interceptor.prepareStarsForPayment(1);
+      chat.peerId = second;
+      await interceptor.prepareStarsForPayment(1);
+      expect(sendQueuedPaidMessages.mock.calls).toEqual([[first]]);
+
+      await vi.advanceTimersByTimeAsync(SEND_PAID_WITH_STARS_DELAY);
+      expect(sendQueuedPaidMessages.mock.calls).toEqual([[first], [second]]);
     } finally {
       vi.useRealTimers();
     }

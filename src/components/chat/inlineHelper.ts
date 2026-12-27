@@ -73,7 +73,7 @@ export default class InlineHelper extends AutocompleteHelper {
             if(clearsDraft) input.expectOwnDraftClears(1);
             this.managers.appInlineBotsManager.sendInlineResult(peerId.toPeerId(), botId, queryAndResultIds, {
               ...sendingParams,
-              clearDraft
+              clearDraft: clearDraft && !input.keepsChatDraft
             });
 
             input.onMessageSent(true, true, false, dictationTurn, !clearsDraft);

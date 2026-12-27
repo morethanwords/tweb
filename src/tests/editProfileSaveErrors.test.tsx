@@ -36,6 +36,38 @@ beforeAll(async() => {
   EditProfileTab = (await import('@components/sidebarLeft/tabs/editProfile')).default;
 }, 120e3);
 
+async function openTab(managers: object, user: object = {}) {
+  rootScope.myId = 1 as PeerId;
+  mocks.tab = {
+    payload: {
+      bioMaxLength: 70,
+      user: {_: 'user', id: 1, pFlags: {}, first_name: 'A', username: 'old', ...user},
+      userFull: {_: 'userFull', pFlags: {}, about: 'The bio as it was'},
+      connectedBot: undefined
+    },
+    managers: {appUsersManager: {}, appBusinessManager: {}, ...managers},
+    container: document.createElement('div'),
+    content: document.createElement('div'),
+    middlewareHelper: getMiddleware(),
+    listenerSetter: new ListenerSetter(),
+    slider: {},
+    close: vi.fn()
+  };
+  document.body.append(mocks.tab.content);
+  const dispose = render(() => <EditProfileTab />, mocks.tab.content);
+  onTestFinished(() => {
+    dispose();
+    mocks.tab.middlewareHelper.destroy();
+    document.body.replaceChildren();
+  });
+
+  await vi.waitFor(() => expect(mocks.tab.content.querySelector('.btn-corner')).toBeTruthy());
+  const inputs = [...(mocks.tab.content as HTMLElement).querySelectorAll<HTMLElement>('.input-field-input')];
+  inputs[0].textContent = 'New';
+  inputs[0].dispatchEvent(new Event('input'));
+  return inputs;
+}
+
 describe('saving the profile', () => {
   beforeEach(() => {
     mocks.toastError.mockClear();
@@ -47,34 +79,13 @@ describe('saving the profile', () => {
   ])('says the refusal of a new username %s', async(_, updateProfile) => {
     const refusal = {type: 'USERNAME_OCCUPIED'};
     const updateUsername = vi.fn().mockRejectedValue(refusal);
-    rootScope.myId = 1 as PeerId;
-    mocks.tab = {
-      payload: {
-        bioMaxLength: 70,
-        user: {_: 'user', id: 1, pFlags: {}, first_name: 'A', username: 'old'},
-        userFull: {_: 'userFull', pFlags: {}, about: ''},
-        connectedBot: undefined
-      },
-      managers: {
-        appProfileManager: {updateProfile: vi.fn().mockReturnValue(updateProfile)},
-        appUsersManager: {
-          updateUsername,
-          checkUsername: vi.fn().mockResolvedValue(true)
-        },
-        appBusinessManager: {}
-      },
-      container: document.createElement('div'),
-      content: document.createElement('div'),
-      middlewareHelper: getMiddleware(),
-      listenerSetter: new ListenerSetter(),
-      slider: {},
-      close: vi.fn()
-    };
-    document.body.append(mocks.tab.content);
-    const dispose = render(() => <EditProfileTab />, mocks.tab.content);
-
-    await vi.waitFor(() => expect(mocks.tab.content.querySelector('.btn-corner')).toBeTruthy());
-    const inputs = [...(mocks.tab.content as HTMLElement).querySelectorAll<HTMLElement>('.input-field-input')];
+    const inputs = await openTab({
+      appProfileManager: {updateProfile: vi.fn().mockReturnValue(updateProfile)},
+      appUsersManager: {
+        updateUsername,
+        checkUsername: vi.fn().mockResolvedValue(true)
+      }
+    });
     const username = inputs[inputs.length - 1];
     (username as HTMLInputElement).value = 'newname';
     username.dispatchEvent(new Event('input'));
@@ -83,11 +94,16 @@ describe('saving the profile', () => {
 
     simulateClickEvent(mocks.tab.content.querySelector('.btn-corner'));
     await vi.waitFor(() => expect(updateUsername).toHaveBeenCalled());
+    expect(mocks.tab.managers.appProfileManager.updateProfile).toHaveBeenCalled();
 
     await vi.waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(refusal, expect.any(String)));
+  });
 
-    dispose();
-    mocks.tab.middlewareHelper.destroy();
-    document.body.replaceChildren();
+  test('sends only what was changed: the rest may have been changed in another tab since', async() => {
+    const updateProfile = vi.fn().mockResolvedValue(undefined);
+    await openTab({appProfileManager: {updateProfile}}, {last_name: 'B'});
+    simulateClickEvent(mocks.tab.content.querySelector('.btn-corner'));
+    await vi.waitFor(() => expect(mocks.tab.close).toHaveBeenCalled());
+    expect(updateProfile.mock.calls).toEqual([['New', undefined, undefined]]);
   });
 });

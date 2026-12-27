@@ -3973,12 +3973,10 @@ export default class ChatBubbles {
             canSend ? 'Dice.Tooltip' : 'Dice.Tooltip.CantSend',
             canSend ? [
               wrapEmojiText(emoticon),
-              anchorCallback(() => {
+              anchorCallback(async() => {
                 close();
-                this.managers.appMessagesManager.sendText({
-                  ...this.chat.getMessageSendingParams(),
-                  text: emoticon
-                });
+                const sendingParams = await this.chat.input.takeSendingParams();
+                if(sendingParams) this.managers.appMessagesManager.sendText({...sendingParams, text: emoticon});
               })
             ] : [wrapEmojiText(emoticon)]
           ),
@@ -4203,7 +4201,8 @@ export default class ChatBubbles {
     if(via) {
       const el = via.querySelector('.peer-title') as HTMLElement;
       if(target === el || findUpAsChild(target, el)) {
-        if(this.chat.input.canSendPlain()) {
+        // the scheduled messages' field does not follow the chat's draft, which would be overwritten unseen
+        if(this.chat.type !== ChatType.Scheduled && this.chat.input.canTypePlain()) {
           const message = el.innerText + ' ';
           this.managers.appDraftsManager.setDraft(this.peerId, this.chat.threadId, message);
         }
@@ -5482,11 +5481,20 @@ export default class ChatBubbles {
   }
 
   public deleteMessagesByIds(fullMids: FullMid[], permanent = true, ignoreOnScroll?: boolean) {
+    let releaseBatch: (() => void) | undefined;
+    if(permanent && this.chat.selection.isSelecting) {
+      fullMids.forEach((fullMid) => {
+        const {peerId, mid} = splitFullMid(fullMid);
+        releaseBatch = this.chat.selection.deleteSelectedMids(peerId, [mid], true) ?? releaseBatch;
+      });
+    }
+
     fullMids = fullMids.filter((fullMid) => {
       return !!this.getBubble(fullMid);
     });
 
     if(!fullMids.length) {
+      releaseBatch?.();
       return;
     }
 
@@ -5508,14 +5516,7 @@ export default class ChatBubbles {
     if(groups) this.bubbleGroups.mountUnmountGroups([...groups]);
 
     this.scrollable.ignoreNextScrollEvent();
-    if(permanent && this.chat.selection.isSelecting) {
-      let releaseBatch: (() => void) | undefined;
-      fullMids.forEach((fullMid) => {
-        const {peerId, mid} = splitFullMid(fullMid);
-        releaseBatch = this.chat.selection.deleteSelectedMids(peerId, [mid], true);
-      });
-      releaseBatch?.();
-    }
+    releaseBatch?.();
 
     animationIntersector.checkAnimations(false, this.chat.animationGroup);
     this.deleteEmptyDateGroups();

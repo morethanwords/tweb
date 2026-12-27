@@ -1,4 +1,5 @@
 import IS_EMOJI_SUPPORTED from '@environment/emojiSupport';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpTag from '@helpers/dom/findUpTag';
@@ -266,7 +267,7 @@ export default class CountryInputField extends InputField {
 
           arr.forEach((li) => li.style.display = '');
         });
-      } else if(filtered.size === 1 && key === 'Enter') {
+      } else if(filtered.size === 1 && key === 'Enter' && e.type === 'keydown') {
         cancelEvent(e);
         const li = this.liMap.get([...filtered][0])?.[0];
         if(li) {
@@ -277,6 +278,7 @@ export default class CountryInputField extends InputField {
 
     this.input.addEventListener('keyup', onKeyPress);
     this.input.addEventListener('keydown', (e) => {
+      if(isImeKeyEvent(e)) return;
       if(e.key === 'Enter') {
         onKeyPress(e);
         return;

@@ -7,6 +7,7 @@
 import {createUniqueId, Show} from 'solid-js';
 import I18n from '@lib/langPack';
 import classNames from '@helpers/string/classNames';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import shake from '@helpers/dom/shake';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import {IconTsx} from '@components/iconTsx';
@@ -54,7 +55,7 @@ export default function WalletCommentField(props: {
         instanceRef={(field) => {
           field.input.addEventListener('keydown', (e) => {
             // * the Enter that picks an IME candidate, or one held down, is no send
-            if(e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && !e.repeat && props.onEnter) {
+            if(e.key === 'Enter' && !e.shiftKey && !isImeKeyEvent(e) && !e.repeat && props.onEnter) {
               e.preventDefault();
               props.onEnter();
             }

@@ -1525,13 +1525,7 @@ export default class ChatTopbar {
           this.setTitle(count ?? null);
 
           if(count === 0 || (count == null && !maxId)) {
-            this.chat.appImManager.setPeer();
-
-            // ! костыль, это скроет закреплённые сообщения сразу, вместо того, чтобы ждать пока анимация перехода закончится
-            const originalChat = this.chat.appImManager.chat;
-            if(originalChat.topbar.pinnedMessage) {
-              originalChat.topbar.pinnedMessage.setHidden(true);
-            }
+            this.chat.closePinnedMessages();
           }
         });
       }

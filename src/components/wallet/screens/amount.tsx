@@ -16,6 +16,7 @@ import classNames from '@helpers/string/classNames';
 import {formatNanoton, parseNanotonFromDecimal} from '@helpers/paymentsWrapCurrencyAmount';
 import {bindActiveWindowListener, getAppWindow} from '@helpers/appWindow';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import Currencies from '@config/currencies';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import {AvatarNewTsx} from '@components/avatarNew';
@@ -1136,5 +1137,5 @@ export default function WalletAmountScreen(props: {
 }
 
 function isImeOrRepeat(e: KeyboardEvent) {
-  return e.isComposing || e.keyCode === 229 || e.repeat;
+  return isImeKeyEvent(e) || e.repeat;
 }

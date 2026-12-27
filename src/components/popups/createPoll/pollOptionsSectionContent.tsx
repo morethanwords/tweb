@@ -9,6 +9,7 @@ import SimpleFormField from '@components/simpleFormField';
 import Space from '@components/space';
 import {StaticCheckbox} from '@components/staticCheckbox';
 import Modes from '@config/modes';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import lastItem from '@helpers/array/lastItem';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
 import focusInput from '@helpers/dom/focusInput';
@@ -324,7 +325,7 @@ const PollOptionInputField = (props: {
   inputField.placeholder.classList.add(styles.inputFieldPlaceholder);
 
   inputField.input.addEventListener('keydown', (e) => {
-    if(e.key === 'Enter') {
+    if(e.key === 'Enter' && !isImeKeyEvent(e)) {
       props.onEnter?.();
     }
 

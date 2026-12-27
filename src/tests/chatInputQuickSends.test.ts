@@ -724,6 +724,28 @@ test('a sticker suggestion that clears the draft, chosen while the dictation lis
   expect(host.clearInput).toHaveBeenCalledWith(false);
 });
 
+test.each([
+  [ChatType.Chat, true],
+  [ChatType.Scheduled, false],
+  [ChatType.Stories, false],
+  [ChatType.Welcome, false]
+])('a send from the %s composer empties the field, and the chat\'s draft with it: %s', async(chatType, clearDraft) => {
+  const {host, type, field} = setup();
+  host.chat.type = chatType;
+  host.checkWelcomeMessagesLimit = async() => true;
+  type('hello');
+  await host.sendMessage(true);
+  expect(vi.mocked(ChatInput.sendMessageWithForward).mock.lastCall![0].sendTextParams!.clearDraft).toBe(clearDraft);
+  expect(field()).toBe('');
+
+  type(':)');
+  stickerSendHost(host);
+  const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+  expect(await host.sendMessageWithDocument({document: 7, clearDraft: true, force: true})).toBe(true);
+  expect(sendFile).toHaveBeenCalledWith(expect.objectContaining({clearDraft}));
+  expect(field()).toBe('');
+});
+
 test('a sticker suggestion that clears the draft: the clear that comes back late is its own, not a dictation\'s started in the emptied field since', async() => {
   const {host, type} = setup();
   type('hello');

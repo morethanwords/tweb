@@ -1,4 +1,5 @@
 import {createEffect, createSignal} from 'solid-js';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import normalizeLinkUrl from '@helpers/string/normalizeLinkUrl';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {i18n} from '@lib/langPack';
@@ -43,7 +44,7 @@ export default function showCreateLinkPopup(
       subscribeOn(textInputField.input)('input', updateValidity);
       subscribeOn(urlInputField.input)('input', updateValidity);
       subscribeOn(textInputField.input)('keydown', (event) => {
-        if(event.key !== 'Enter') return;
+        if(event.key !== 'Enter' || isImeKeyEvent(event)) return;
         event.preventDefault();
         event.stopPropagation();
         urlInputField.input.focus();

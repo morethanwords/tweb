@@ -10,7 +10,8 @@ import LazyLoadQueue from '@components/lazyLoadQueue';
 import type {AudioElement} from '@components/audio';
 import {emptyMediaListLoaderFactory} from '@components/emptyMediaListLoader';
 import {PreloaderTsx} from '@components/putPreloader';
-import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
+import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
+import captureChatSending from '@components/chat/captureChatSending';
 import {i18n, LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import {BotInlineResult} from '@layer';
@@ -47,6 +48,7 @@ function trackSearchText(doc: MyDocument | undefined, fallbackTitle?: string, fa
 
 export default function showMusicSearchPopup(options: MusicSearchPopupOptions): void {
   const {chat} = options;
+  const sending = captureChatSending(chat);
 
   function Inner() {
     const context = usePopupContext();
@@ -65,14 +67,14 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
       listenerSetter.removeAll();
     });
 
-    const withPayment = async(send: (sendingParams: ReturnType<Chat['getMessageSendingParams']>) => void) => {
-      const confirmedPaymentResult = await chat.input.paidMessageInterceptor.prepareStarsForPayment(1);
-      if(confirmedPaymentResult === PAYMENT_REJECTED) return;
+    const withPayment = wrapAsyncClickHandler(async(send: (sendingParams: ReturnType<Chat['getMessageSendingParams']>) => void) => {
+      const sendingParams = await sending.prepareParams(() => context.destroyed);
+      if(!sendingParams) return;
 
       context.hide();
-      send({...chat.getMessageSendingParams(), confirmedPaymentResult});
-      chat.input.onMessageSent(false, true);
-    };
+      send(sendingParams);
+      sending.getInput()?.onMessageSent(false, true);
+    });
 
     const [savedMusic] = createResource(async() => {
       const page = await managers.appSavedMusicManager.getSavedMusic(rootScope.myId.toUserId(), 0, 50);

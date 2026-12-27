@@ -28,22 +28,12 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {copyStoryLink} from '@components/stories/share';
 import toHHMMSS from '@helpers/string/toHHMMSS';
 import noop from '@helpers/noop';
+import getMessagesByPeers from '@components/chat/getMessagesByPeers';
 
 async function resolveChatRightsActions(peerIdMids: {[fromPeerId: PeerId]: number[]}): Promise<ChatRights[]> {
-  const messagesPromises = Object.keys(peerIdMids).map((peerId) => {
-    const mids = peerIdMids[peerId as any as number];
-    return mids.map((mid) => {
-      return rootScope.managers.appMessagesManager.getMessageByPeer(peerId.toPeerId(), mid);
-    });
-  });
-
-  const messages = await Promise.all(flatten(messagesPromises));
+  const messages = await getMessagesByPeers(rootScope.managers, peerIdMids);
   const actions: Set<ChatRights> = new Set();
-  messages.forEach((message) => {
-    if(!message) {
-      return;
-    }
-
+  flatten(Object.values(messages)).forEach((message) => {
     const media = getMediaFromMessage(message);
     let action: ChatRights;
     if(!media) {

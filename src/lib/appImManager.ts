@@ -1,4 +1,5 @@
 import {keepsKeyFromComposer, shouldPreserveKeyboardFocus} from '@helpers/dom/isKeyboardControl';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import {isWebPageUrl} from '@lib/richTextProcessor/matchUrlProtocol';
 import {type ChatTarget, isSameChatTarget, type TypedChatTarget} from '@components/chat/chatTarget';
@@ -152,6 +153,7 @@ import {RequestWebViewOptions} from '@appManagers/appAttachMenuBotsManager';
 import showWebAppPopup from '@components/popups/webApp';
 import {getWebAppCacheKey} from '@components/webApp';
 import {setMyPeerColor, setPeerColors} from '@appManagers/utils/peers/getPeerColorById';
+import {PENDING_PAID_MESSAGES} from '@components/chat/pendingUndoableMessage';
 import {PENDING_PAID_REACTIONS, savedReactionTags} from '@components/chat/reactions';
 import {setAppState, useAppState} from '@stores/appState';
 import rtmpCallsController, {RtmpCallInstance} from '@lib/calls/rtmpCallsController';
@@ -1825,6 +1827,8 @@ export class AppImManager extends EventListenerBase<{
       };
 
       if(this.isShiftLockShortcut && e.shiftKey) return;
+      // the arrows go over an input method's candidates
+      if(key.startsWith('Arrow') && isImeKeyEvent(e)) return;
 
       if((key.startsWith('Arrow') || (e.shiftKey && key === 'Shift')) && !isSelectionCollapsed) {
         return;
@@ -2961,15 +2965,26 @@ export class AppImManager extends EventListenerBase<{
     );
   }
 
-  // leaving the page ends a call and stops what is playing, so the browser asks first - unless the app leaves it
-  // itself (a log out, a restart), which is not to be stayed on
+  /**
+   * The paid messages and stars said to be sent go now, not when their undo runs out: the tab is about to leave them
+   * (as Telegram Desktop's Reactions::isQuitPrevent)
+   */
+  private sendPendingPaid() {
+    const pending = [...PENDING_PAID_MESSAGES, ...[...PENDING_PAID_REACTIONS.values()].map(({send}) => send)];
+    pending.forEach((send) => send());
+    return !!pending.length;
+  }
+
+  // leaving the page ends a call, stops what is playing and may cut off what `sendPendingPaid` has just sent, so the
+  // browser asks first - unless the app leaves it itself (a log out, a restart), which is not to be stayed on
   private onBeforeUnload = (e: BeforeUnloadEvent) => {
+    const hadPendingPaid = this.sendPendingPaid();
     if(appNavigationController.leaving) {
       return;
     }
 
     const media = appMediaPlaybackController.getPlayingMedia();
-    if(callsController.wouldUnloadEndCall() || (media && !media.paused)) {
+    if(callsController.wouldUnloadEndCall() || (media && !media.paused) || hadPendingPaid) {
       e.preventDefault();
       e.returnValue = ''; // * Chrome before 119 asks only when it is set
     }
@@ -3655,6 +3670,7 @@ export class AppImManager extends EventListenerBase<{
       this.dispatchEvent('peer_changing', this.chat);
     }
 
+    this.sendPendingPaid();
     const chats = this.chats.splice(0, this.chats.length);
     chats.forEach((chat) => {
       chat.beforeDestroy();
@@ -3662,7 +3678,6 @@ export class AppImManager extends EventListenerBase<{
     });
     if(import.meta.hot) this.retireChat?.();
 
-    PENDING_PAID_REACTIONS.forEach((pending) => pending.abortController.abort());
     new Set(this.joinChatFlowsByQueryId.values()).forEach((flow) => this.closeJoinChatFlow(flow));
     this.prevTab = undefined;
     this.chatPositions = {};
@@ -3844,6 +3859,26 @@ export class AppImManager extends EventListenerBase<{
         chat.destroy();
       });
     }, 250 + 100);
+  }
+
+  /** Closes `chat` wherever it is in the stack. `goBack` returns to the chat under it, if there is one */
+  public closeChat(chat: Chat, goBack = true) {
+    const index = this.chats.indexOf(chat);
+    if(index === -1) return;
+
+    if(chat !== this.chat) {
+      this.chats.splice(index, 1);
+      appNavigationController.removeByType('chat', true);
+      chat.container.remove();
+      chat.beforeDestroy();
+      setTimeout(() => chat.destroy(), 0);
+    } else if(goBack && index > 0) {
+      // a chat not shown yet has no Back of its own
+      if(this.prevTab === chat.container) appNavigationController.removeByType('chat', true);
+      this.spliceChats(index);
+    } else {
+      this.setPeer({isDeleting: true});
+    }
   }
 
   /** The page mirrors the chat already, so no round trip to the worker before the chat starts opening (on a busy main thread it waits for a whole frame). A peer the page does not know asks the worker */

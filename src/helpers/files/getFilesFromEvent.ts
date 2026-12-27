@@ -4,15 +4,14 @@ export default async function getFilesFromEvent(e: ClipboardEvent | DragEvent, o
   const scanFiles = async(entry: any, item: DataTransferItem, out: any[]) => {
     if(entry.isDirectory) {
       const directoryReader = entry.createReader();
-      await new Promise<void>((resolve, reject) => {
-        directoryReader.readEntries(async(entries: any) => {
-          for(const entry of entries) {
-            await scanFiles(entry, item, out);
-          }
-
-          resolve();
-        });
-      });
+      // * a folder is read in batches (100 entries in Chrome) until an empty one; one that cannot be read ends there
+      let entries: any[];
+      do {
+        entries = await new Promise<any[]>((resolve) => directoryReader.readEntries(resolve, () => resolve([])));
+        for(const entry of entries) {
+          await scanFiles(entry, item, out);
+        }
+      } while(entries.length);
     } else if(entry) {
       if(onlyTypes) {
         out.push(entry.type);

@@ -425,7 +425,8 @@ export class AppDraftsManager extends AppManager {
     const key = this.getKey(peerId, monoforumThreadId || threadId);
     const serverDraft = this.drafts[key];
     const isEqual = localDraft && serverDraft ? draftsAreEqual(serverDraft, localDraft) : serverDraft === localDraft;
-    if(onlyOverEmpty && !this.isEmptyDraft(serverDraft) && !isEqual) {
+    // * a reply alone is no text to lose: it stays with a chat whose text an attachment window took
+    if(onlyOverEmpty && !isEqual && serverDraft && !this.isEmptyDraft({...serverDraft, reply_to: undefined})) {
       return false;
     }
     const syncState = this.draftSyncStates.get(key);

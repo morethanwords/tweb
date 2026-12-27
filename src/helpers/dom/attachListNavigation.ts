@@ -1,3 +1,4 @@
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import fastSmoothScroll from '@helpers/fastSmoothScroll';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
@@ -117,7 +118,7 @@ export default function attachListNavigation({
   }
 
   let onKeyDown = (e: KeyboardEvent) => {
-    if(e.defaultPrevented || e.isComposing || !getItems().length) return;
+    if(e.defaultPrevented || isImeKeyEvent(e) || !getItems().length) return;
     if(!focusable && Modes.a11y && isKeyboardControl(e.target as HTMLElement)) return;
     if(focusable) {
       const focused = findUpAsChild(e.target as HTMLElement, list);
@@ -212,7 +213,7 @@ export default function attachListNavigation({
   if(waitForKeySet) {
     const _onKeyDown = onKeyDown;
     onKeyDown = (e) => {
-      if(e.defaultPrevented || Modes.a11y && isKeyboardControl(e.target as HTMLElement)) return;
+      if(e.defaultPrevented || isImeKeyEvent(e) || Modes.a11y && isKeyboardControl(e.target as HTMLElement)) return;
       if(waitForKeySet?.has(e.key)) {
         cancelEvent(e);
 

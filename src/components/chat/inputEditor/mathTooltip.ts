@@ -1,5 +1,6 @@
 import ButtonIcon from '@components/buttonIcon';
 import I18n from '@lib/langPack';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import tooltipController from '@helpers/tooltipController';
 import {
   CHAT_INPUT_MATH_MODE_REQUEST_EVENT,
@@ -184,6 +185,7 @@ export default function attachChatInputMathTooltip(options: MathTooltipOptions) 
       updateInputOverflow();
     };
     const onInputKeyDown = (event: KeyboardEvent) => {
+      if(isImeKeyEvent(event)) return;
       if(event.key === 'Enter') {
         event.preventDefault();
         event.stopPropagation();

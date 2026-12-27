@@ -73,7 +73,8 @@ function setup(prepareStarsForPayment = async(): Promise<any> => undefined, star
     paidMessageInterceptor: {prepareStarsForPayment: vi.fn(prepareStarsForPayment)},
     managers: {appMessagesManager: {sendFile}},
     onMessageSent,
-    expectOwnDraftClears
+    expectOwnDraftClears,
+    keepsChatDraft: false
   };
   const recording = Object.create(ChatRecording.prototype);
   Object.assign(recording, {input, recordAccumulatedMs: 3000, recordPaused: true});
@@ -243,6 +244,20 @@ describe('a recorded voice message', () => {
 describe('a recorded round video', () => {
   afterEach(() => {
     mocks.video = false;
+  });
+
+  test.each(['voice', 'round'])('and a voice message sent in reply to a story leave the chat\'s draft be, the reply\'s field emptied: %s', async(what) => {
+    mocks.video = true;
+    mocks.decode.mockRejectedValue('timeout');
+    const {recorded, sendFile, input} = setup();
+    input.keepsChatDraft = true;
+
+    if(what === 'voice') await recorded();
+    else await mocks.videoRecorder!.ondataavailable!(new Blob(['round'], {type: 'video/mp4'}));
+
+    expect(sendFile).toHaveBeenCalledOnce();
+    expect(sendFile.mock.calls[0][0].clearDraft).toBe(false);
+    expect(input.onMessageSent).toHaveBeenCalledWith(true, true, false, DICTATION_TURN, false);
   });
 
   test.each([

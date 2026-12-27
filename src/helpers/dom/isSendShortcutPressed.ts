@@ -1,14 +1,7 @@
 import {useAppSettings} from '@stores/appSettings';
 import {IS_MOBILE, IS_APPLE} from '@environment/userAgent';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import isModKeyPressed from '@helpers/dom/isModKeyPressed';
-
-/**
- * A key an input method has taken: while it composes, and in WebKit also the key that confirms a candidate,
- * which comes after the composition has ended (isComposing false) and carries the code 229
- */
-export function isImeKeyEvent(e: KeyboardEvent) {
-  return e.isComposing || e.keyCode === 229;
-}
 
 export default function isSendShortcutPressed(e: KeyboardEvent) {
   if(e.key === 'Enter' && !IS_MOBILE && !isImeKeyEvent(e)) {

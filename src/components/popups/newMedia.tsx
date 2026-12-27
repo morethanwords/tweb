@@ -11,6 +11,7 @@ import type {
 } from '@appManagers/appMessagesManager';
 import type {ChatRights} from '@appManagers/appChatsManager';
 import PopupElement, {createPopup, PopupContextValue, usePopupContext} from './indexTsx';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {toastNew} from '@components/toast';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
 import SendContextMenu, {mountSendMenu} from '@components/chat/sendContextMenu';
@@ -31,7 +32,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import MEDIA_MIME_TYPES_SUPPORTED from '@environment/mediaMimeTypesSupport';
 import getGifDuration from '@helpers/getGifDuration';
 import gifToVideo, {canConvertGifToVideo, canConvertGifToVideoSync} from '@helpers/gifToVideo';
-import movToVideo, {isConvertibleMov, MovVideoInfo} from '@helpers/movToVideo';
+import movToVideo, {getMaxUploadSize, isConvertibleMov, MovVideoInfo} from '@helpers/movToVideo';
 import getFileMimeType, {normalizeFileMimeType} from '@helpers/files/getFileMimeType';
 import deferredPromise from '@helpers/cancellablePromise';
 import {ObjectURLScope} from '@helpers/objectUrl';
@@ -80,8 +81,10 @@ import type {LocalTextWithEntities} from '@types';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 import {ChatType} from '@components/chat/chatType';
 import {type ChatTarget, getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
+import followTopicCreation from '@components/chat/followTopicCreation';
 import type {AppManagers} from '@lib/managers';
 import pause from '@helpers/schedulers/pause';
+import tsNow from '@helpers/tsNow';
 import {Accessor, createMemo, createRoot, createSignal, createUniqueId, onCleanup, onMount, Setter, Signal} from 'solid-js';
 import SelectedEffect from '@components/chat/selectedEffect';
 import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
@@ -226,28 +229,37 @@ export async function canSendNewMedia({peerId, onlyVisible, threadId}: {peerId?:
   return out;
 }
 
-// The server rejects empty upload parts, so a zero-byte attachment cannot be sent.
-function dropEmptyFiles(files: File[]) {
-  const empty = files.find((file) => !file.size);
-  if(!empty) {
-    return files;
+// The server rejects empty upload parts, so a zero-byte attachment cannot be sent. A file over the account's limit
+// fails only once its message is in the chat, which takes the message and its caption away without a word.
+function dropUnsendableFiles(files: File[]) {
+  const maxSize = getMaxUploadSize();
+  const empty = files.find(({size}) => !size);
+  const tooLarge = files.filter(({size}) => size > maxSize);
+
+  if(tooLarge.length) {
+    const premiumMaxSize = getMaxUploadSize(true);
+    void hotReloadGuard.showLimitPopup('uploadFileParts', undefined, tooLarge.every(({size}) => size > premiumMaxSize));
   }
 
-  const name = document.createElement('span');
-  setInnerHTML(name, empty.name);
-  toastNew({langPackKey: 'Attach.FileEmpty', langPackArguments: [name]});
-  return files.filter((file) => file.size);
+  if(empty) {
+    const name = document.createElement('span');
+    setInnerHTML(name, empty.name);
+    toastNew({langPackKey: 'Attach.FileEmpty', langPackArguments: [name]});
+  }
+
+  return empty || tooLarge.length ? files.filter(({size}) => size && size <= maxSize) : files;
 }
 
 function handDraftBack(
-  chat: Chat,
+  chat: Chat | undefined,
   openedTarget: ChatTarget,
   draft: DraftMessage.draftMessage,
   isDraft: boolean,
   managers: Pick<AppManagers, 'appDraftsManager'>
 ) {
-  if(isSameChatTarget(chat, openedTarget)) {
-    chat.input.setDraft(draft, false, true);
+  if(chat) {
+    // * a newer draft, written in another tab meanwhile, has taken the field
+    if(chat.input.isInputEmpty()) chat.input.setDraft(draft, false, true);
   } else if(isDraft) {
     void managers.appDraftsManager.syncDraft({...openedTarget, localDraft: draft, onlyOverEmpty: true});
   }
@@ -265,6 +277,8 @@ export default function showNewMediaPopup(
   let context: PopupContextValue;
   // Chat.setPeer changes the chat's ids in place, so capture the target before the popup starts setting up.
   const openedTarget = getChatTarget(chat);
+  const openedType = chat.type;
+  followTopicCreation(openedTarget);
 
   const [show, setShow] = createSignal(false);
   const [titleContent, setTitleContent] = createSignal<HTMLElement>();
@@ -368,7 +382,7 @@ export default function showNewMediaPopup(
     toastNew({langPackKey: 'Ephemeral.SingleAttachment'});
   }
 
-  const files: File[] = filterUnique(dropEmptyFiles(inputFiles.map((inputFile) => {
+  const files: File[] = filterUnique(dropUnsendableFiles(inputFiles.map((inputFile) => {
     // The {file, editResult} wrapper is the only variant carrying a `file` field; everything else
     // is a plain File. Cross-realm-safe (a Document PiP window's File isn't `instanceof` the main File).
     if(!('file' in inputFile)) {
@@ -406,6 +420,25 @@ export default function showNewMediaPopup(
   let starsState: ReturnType<typeof createStarsState>;
 
   async function construct() {
+    // * the files would go to the chat shown in its place; tdesktop closes the box too (`MainWidget::showHistory`)
+    const isChatThere = () => !!chat.input && chat.type === openedType && isSameChatTarget(chat, openedTarget);
+    const closeWithChat = () => {
+      const chatChange = chat.middlewareHelper.get().create();
+      context.middlewareHelper.onDestroy(() => chatChange.destroy());
+      chatChange.onDestroy(async() => {
+        // * a topic that has just got its id is the same one: `openedTarget` takes the id after the chat does
+        await Promise.resolve();
+        if(context.destroyed) return;
+        if(isChatThere()) closeWithChat();
+        else context.destroy();
+      });
+    };
+    closeWithChat();
+    if(!isChatThere()) {
+      context.destroy();
+      return;
+    }
+
     const captionMaxLength = await context.managers.apiManager.getLimit('caption');
     captionLengthMax = captionMaxLength;
 
@@ -413,6 +446,7 @@ export default function showNewMediaPopup(
       ...chat.getMessageSendingParams(),
       onlyVisible: true
     });
+    if(context.destroyed) return;
 
     const canSendPhotos = !!canSend.send_photos;
     const canSendVideos = !!canSend.send_videos;
@@ -534,7 +568,7 @@ export default function showNewMediaPopup(
     setMenuEl(btnMenu);
 
     let draft: LocalTextWithEntities | undefined;
-    if(!ignoreInputValue && isSameChatTarget(chat, openedTarget)) {
+    if(!ignoreInputValue) {
       const currentDraft = chat.input.getCurrentInputAsDraft();
       if(currentDraft?.rich_message) {
         // A media caption cannot carry rich_message. Keep the document in the composer.
@@ -545,17 +579,33 @@ export default function showNewMediaPopup(
         // * the field takes the draft silently, so onInput below never reports it
         starsState.set({hasMessage: !!draft.text.trim()});
 
-        const isDraft = !chat.input.editMsgId;
         chat.input.messageInputField.value = '';
-        const giveBack = () => {
-          if(wasDraft) handDraftBack(chat, openedTarget, wasDraft, isDraft, context.managers);
-          wasDraft = undefined;
-        };
-        closeCallbacks.push(giveBack);
-        // a hot update opens the popup again with no close before it: the draft is there to be taken again
-        if(import.meta.hot) context.middlewareHelper.onDestroy(giveBack);
+        // * not after a pause, as typing is: a draft another tab writes meanwhile would be erased
+        chat.input.saveDraft();
       }
     }
+
+    const isDraft = chat.input.isFieldDraft();
+    let isGivenBack = false;
+    const giveBack = () => {
+      if(isGivenBack) return;
+      isGivenBack = true;
+
+      const isThere = isChatThere();
+      if(!isThere && isDraft && !richMessageInsert && messageInputField && !messageInputField.isEmpty()) {
+        // * nobody cancelled the window, it goes with its chat: the caption is kept as it is by now
+        const {value, entities} = getRichValueWithCaret(messageInputField.input, true, false);
+        // * a link's preview is of the text it was made for
+        const media = wasDraft?.message === value ? wasDraft.media : undefined;
+        wasDraft = {_: 'draftMessage', pFlags: {}, date: tsNow(true), ...wasDraft, message: value, entities, media};
+      }
+
+      if(wasDraft) handDraftBack(isThere ? chat : undefined, openedTarget, wasDraft, isDraft, context.managers);
+      wasDraft = undefined;
+    };
+    closeCallbacks.push(giveBack);
+    // a hot update opens the popup again with no close before it: the draft is there to be taken again
+    if(import.meta.hot) context.middlewareHelper.onDestroy(giveBack);
 
     createRoot((dispose) => {
       context.middlewareHelper.onDestroy(dispose);
@@ -566,6 +616,8 @@ export default function showNewMediaPopup(
         listenerSetter,
         onScroll,
         onInput: (hasValue) => {
+          // * it is told of late: the window may have gone by then, with its chat
+          if(context.destroyed) return;
           starsState.set({hasMessage: hasValue});
           updateEphemeralComposer();
         },
@@ -1319,7 +1371,7 @@ export default function showNewMediaPopup(
       await new Promise<void>((resolve) => nodeWindowTimeout(() => btnConfirm, resolve));
       await performSend(force);
     } finally {
-      chat.input.resetSendingFlags();
+      chat.input?.resetSendingFlags();
       if(!context.destroyed) {
         applyEphemeralComposer();
       }
@@ -1371,7 +1423,7 @@ export default function showNewMediaPopup(
       return [params, {spoiler: !!params.spoiler, editResult: params.editResult}];
     }));
 
-    if(!isEditing() && !(await input.isSendingConfirmed())) {
+    if(!isEditing() && !(await input.isSendingConfirmed()) || context.destroyed) {
       return;
     }
 
@@ -1449,6 +1501,11 @@ export default function showNewMediaPopup(
     // * a price set over files that were changed under its popup: they never go out free unasked
     if(batch.stars && !willSendPaidMedia(batch)) {
       takePriceOff();
+      return;
+    }
+
+    // * Premium, and its limit with it, can run out while the popup is open
+    if(dropUnsendableFiles(files).length !== files.length) {
       return;
     }
 
@@ -2661,7 +2718,7 @@ export default function showNewMediaPopup(
       return;
     }
 
-    newFiles = filterUnique(dropEmptyFiles(newFiles.map(normalizeFileMimeType)));
+    newFiles = filterUnique(dropUnsendableFiles(newFiles.map(normalizeFileMimeType)));
     if(richMessageInsert?.visualOnly) newFiles = newFiles.filter(isVisualRichMessageFile);
 
     if(!canHaveMultipleFiles() && files.length) {

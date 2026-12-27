@@ -1207,6 +1207,12 @@ export class AppMessagesManager extends AppManager {
       if(LOCAL_ENTITIES.has(entity._)) {
         arr.splice(idx, 1);
       } else if(entity._ === 'messageEntityMentionName') {
+        // * pasted from another account: with no access hash to name the person by, only the text can go
+        if(!this.appUsersManager.getUser(entity.user_id) && entity.user_id !== this.appUsersManager.userId) {
+          arr.splice(idx, 1);
+          return;
+        }
+
         (entity as any as MessageEntity.inputMessageEntityMentionName)._ = 'inputMessageEntityMentionName';
         (entity as any as MessageEntity.inputMessageEntityMentionName).user_id = this.appUsersManager.getUserInput(entity.user_id);
       }
@@ -3845,7 +3851,12 @@ export class AppMessagesManager extends AppManager {
 
               this.log('cancelling upload', media);
 
-              message && this.cancelPendingMessage(message.random_id);
+              // a file that did not upload (changed on disk meanwhile, refused by the server) leaves its message with the caption, marked failed below.
+              // One failed file of a paid album cancels the others, whose message is the same
+              const isCanceledByFailure = !!message?.error && (message.uploadingFileName?.length ?? 0) > 1;
+              if(message && (activeEphemeralContext || (err as ApiError)?.type === 'UPLOAD_CANCELED' && !isCanceledByFailure)) {
+                this.cancelPendingMessage(message.random_id);
+              }
               if(!activeEphemeralContext) {
                 this.setTyping(peerId, {_: 'sendMessageCancelAction'}, undefined, options.threadId).catch(noop);
               }
@@ -3999,6 +4010,7 @@ export class AppMessagesManager extends AppManager {
     if(!options.isGroupedItem) {
       const paidStars = options.confirmedPaymentResult?.starsAmount || undefined;
 
+      const sentAt = options.clearDraft ? this.timeManager.getServerTime() : 0;
       const invokeSend = (inputMedia: Awaited<typeof sentDeferred>) => {
         if(activeEphemeralContext) {
           if(ephemeralPlaceholder && (!message.random_id || !this.pendingByRandomId[message.random_id])) {
@@ -4033,7 +4045,8 @@ export class AppMessagesManager extends AppManager {
           schedule_repeat_period: options.scheduleRepeatPeriod || undefined,
           silent: options.silent,
           entities: sendEntities,
-          clear_draft: options.clearDraft,
+          // * a draft typed while the file uploaded is not the one this send clears
+          clear_draft: options.clearDraft && (this.appDraftsManager.getDraft(peerId, options.threadId || options.replyToMonoforumPeerId)?.date ?? 0) < sentAt,
           send_as: options.sendAsPeerId ? this.appPeersManager.getInputPeerById(options.sendAsPeerId) : undefined,
           update_stickersets_order: options.updateStickersetOrder,
           invert_media: options.invertMedia,
@@ -5126,12 +5139,16 @@ export class AppMessagesManager extends AppManager {
       return false;
     }
 
+    this.clearReply(options);
+    return true;
+  }
+
+  private clearReply(options: MessageSendingParams) {
     options.replyToMsgId = undefined;
     options.replyTo = undefined;
     options.replyToQuote = undefined;
     options.replyToPollOption = undefined;
     options.replyToPeerId = undefined;
-    return true;
   }
 
   private stripStaleEphemeralReply(options: MessageSendingParams) {
@@ -5165,6 +5182,11 @@ export class AppMessagesManager extends AppManager {
   public checkSendOptions(options: MessageSendingParams & Partial<{text: string}>) {
     this.stripStaleEphemeralReply(options);
     this.clearRefusedDraft(options);
+
+    // * deleted while the reply to it was being typed in another chat: the text goes without it (as TDLib)
+    if(options.replyToPeerId && options.replyToMsgId && this.isMessageDeleted(options.replyToPeerId, options.replyToMsgId)) {
+      this.clearReply(options);
+    }
 
     const {peerId} = options;
     if(
@@ -5551,7 +5573,7 @@ export class AppMessagesManager extends AppManager {
     if(replyToPeerId) {
       if(replyToPeerId.isUser() || !this.appPeersManager.isPeerPublic(replyToPeerId)) {
         delete header.reply_to_msg_id;
-        if(!header.quote_rich) header.quote_text ??= (originalMessage as Message.message).message;
+        if(!header.quote_rich) header.quote_text ??= (originalMessage as Message.message)?.message;
       } else {
         header.reply_to_peer_id = this.appPeersManager.getOutputPeer(replyToPeerId);
       }
@@ -6751,7 +6773,8 @@ export class AppMessagesManager extends AppManager {
     const regularMids: number[] = [];
     for(const mid of options.mids) {
       const message = this.getMessageByPeer(options.fromPeerId, mid);
-      if(isAnchoredEphemeralMessage(message)) {
+      // deleted since it was chosen
+      if(!message || isAnchoredEphemeralMessage(message)) {
         continue;
       }
 
@@ -6761,6 +6784,12 @@ export class AppMessagesManager extends AppManager {
       } else if(!this.isEphemeralMessageId(mid)) {
         regularMids.push(mid);
       }
+    }
+
+    const {confirmedPaymentResult} = options;
+    const skippedCount = options.mids.length - regularMids.length - ephemeralMids.length;
+    if(skippedCount && confirmedPaymentResult?.reservationId) {
+      this.apiUpdatesManager.releaseReservedStars(confirmedPaymentResult.reservationId, skippedCount * confirmedPaymentResult.starsAmount);
     }
 
     options = {...options, mids: [...regularMids, ...ephemeralMids]};
@@ -7533,14 +7562,17 @@ export class AppMessagesManager extends AppManager {
     let method: 'messages.deleteSavedHistory' | 'channels.deleteParticipantHistory' | 'messages.deleteHistory' | 'messages.deleteTopicHistory';
     let params: MessagesDeleteSavedHistory | ChannelsDeleteParticipantHistory | MessagesDeleteHistory | MessagesDeleteTopicHistory;
     const options = recursion ? {overwrite: true} : undefined;
+    // the days are this device's, as the dates of the kept messages (`processResult`)
+    const min_date = minDate && this.timeManager.toServerTime(minDate);
+    const max_date = maxDate && this.timeManager.toServerTime(maxDate);
     if(monoforumThreadId) {
       method = 'messages.deleteSavedHistory';
       params = {
         parent_peer: this.appPeersManager.getInputPeerById(peerId),
         peer: this.appPeersManager.getInputPeerById(monoforumThreadId),
         max_id: 0,
-        min_date: minDate,
-        max_date: maxDate
+        min_date,
+        max_date
       };
     } else if(participantPeerId) {
       method = 'channels.deleteParticipantHistory';
@@ -7555,16 +7587,16 @@ export class AppMessagesManager extends AppManager {
         revoke,
         peer: this.appPeersManager.getInputPeerById(peerId),
         max_id: 0,
-        min_date: minDate,
-        max_date: maxDate
+        min_date,
+        max_date
       };
     } else if(isSavedDialog) {
       method = 'messages.deleteSavedHistory';
       params = {
         peer: this.appPeersManager.getInputPeerById(threadOrSavedId),
         max_id: 0,
-        min_date: minDate,
-        max_date: maxDate
+        min_date,
+        max_date
       };
     } else {
       method = 'messages.deleteTopicHistory';
@@ -8869,8 +8901,13 @@ export class AppMessagesManager extends AppManager {
           message = confirmed;
         }
 
-        if(forReply || await this.canEditMessage(message, 'text')) {
-          goodMessage = this.getGroupsFirstMessage(message as Message.message);
+        const firstMessage = this.getGroupsFirstMessage(message as Message.message);
+        if(
+          forReply ||
+          // * an album is edited by its first message, which can have its media being replaced on its own
+          (await this.canEditMessage(message, 'text') && (firstMessage === message || await this.canEditMessage(firstMessage, 'text')))
+        ) {
+          goodMessage = firstMessage;
           break;
         }
       }
@@ -9387,7 +9424,6 @@ export class AppMessagesManager extends AppManager {
 
   public async canEditMessage(message: Message.message | Message.messageService, kind: 'text' | 'poll' = 'text') {
     if(message?.pFlags?.is_outgoing) return false;
-
     // a welcome message stays editable while it exists, a rich one too unless only part of it came (its id is no message's, so the rest cannot be fetched)
     if(message?._ === 'message' && message.pFlags.welcome_template) {
       return kind === 'text' &&
@@ -9397,6 +9433,13 @@ export class AppMessagesManager extends AppManager {
     }
 
     if(!message || !this.canMessageBeEdited(message, kind)) {
+      return false;
+    }
+
+    // * its media is being replaced: the upload ends with the caption it began with, over any edit made meanwhile (tdesktop: isEditingMedia).
+    // * A scheduled message can have the id of one in the history
+    const pendingEdit = this.pendingEditingMessages.get(makeFullMid(message));
+    if(pendingEdit && !!pendingEdit.originalMessage.pFlags.is_scheduled === !!(message as Message.message).pFlags.is_scheduled) {
       return false;
     }
 
@@ -10039,6 +10082,12 @@ export class AppMessagesManager extends AppManager {
     return Promise.all(promises).then(noop);
   }
 
+  /** A failed send the server knows nothing of is called off, else it is still waited for */
+  private cancelFailedSend(message: MyMessage | undefined) {
+    const {pFlags, error, random_id} = (message ?? {}) as Partial<Message.message>;
+    return !!pFlags?.is_outgoing && !!error && this.cancelPendingMessage(random_id);
+  }
+
   public deleteMessages(peerId: PeerId, mids: number[], revoke?: boolean) {
     const ephemeralMids: number[] = [];
     mids = mids.filter((mid) => {
@@ -10052,16 +10101,7 @@ export class AppMessagesManager extends AppManager {
         return false;
       }
 
-      // * a failed send the server knows nothing of is called off, else it is still waited for and slow mode holds back every next one
-      if(
-        (message as Message.message)?.pFlags?.is_outgoing &&
-        (message as Message.message).error &&
-        this.cancelPendingMessage((message as Message.message).random_id)
-      ) {
-        return false;
-      }
-
-      return true;
+      return !this.cancelFailedSend(message);
     });
 
     const isChannel = this.appPeersManager.isChannel(peerId);
@@ -11040,7 +11080,8 @@ export class AppMessagesManager extends AppManager {
   public hasOutgoingMessage(peerId: PeerId) {
     for(const randomId in this.pendingByRandomId) {
       const pending = this.pendingByRandomId[randomId];
-      if(pending.peerId === peerId) {
+      // * a failed one stays until it is deleted, and is on its way no more
+      if(pending.peerId === peerId && !(this.getMessageFromStorage(pending.storage, pending.tempId) as Message.message)?.error) {
         return true;
       }
     }
@@ -13923,7 +13964,10 @@ export class AppMessagesManager extends AppManager {
     return promise.then(noop);
   }
 
-  public deleteScheduledMessages(peerId: PeerId, mids: number[]) {
+  public async deleteScheduledMessages(peerId: PeerId, mids: number[]) {
+    mids = mids.filter((mid) => !this.cancelFailedSend(this.getScheduledMessageByPeer(peerId, mid)) && !isTempId(mid));
+    if(!mids.length) return;
+
     return this.apiManager.invokeApi('messages.deleteScheduledMessages', {
       peer: this.appPeersManager.getInputPeerById(peerId),
       id: mids.map((mid) => getServerMessageId(mid))

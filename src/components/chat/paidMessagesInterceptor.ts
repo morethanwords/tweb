@@ -25,7 +25,7 @@ type PassedDownArgs = {
   starsAmount: number;
 };
 
-enum UserConfirmationResult {
+export enum UserConfirmationResult {
   Skipped,
 
   Confirmed,
@@ -44,12 +44,16 @@ export type ConfirmedPaymentResult = {
  */
 type PreparedPaymentResult = undefined | typeof PAYMENT_REJECTED | ConfirmedPaymentResult;
 
+/** The person's answer about a price, for a send that comes later */
+export type PaymentConfirmation = {result: UserConfirmationResult, starsAmount: number};
+
 const PAYMENT_REJECTED_SYMBOL = Symbol('Payment rejected');
 export const PAYMENT_REJECTED: typeof PAYMENT_REJECTED_SYMBOL = PAYMENT_REJECTED_SYMBOL;
 
 
 export default class PaidMessagesInterceptor {
   private pendingUndoableMessage = createPendingUndoableMessage();
+  private pendingPeerId: PeerId | undefined;
 
   private static MIN_UNDO_SENDING_PARAMS = {
     starsAmount: 100,
@@ -75,22 +79,21 @@ export default class PaidMessagesInterceptor {
    * The starsAmount better be provided by this interceptor and then passed manually to the send method
    * to make sure we don't accidentally send stars in a case that might have not been handled
    */
-  public async prepareStarsForPayment(messageCount: number): Promise<PreparedPaymentResult> {
+  public async prepareStarsForPayment(messageCount: number, confirmation?: PaymentConfirmation): Promise<PreparedPaymentResult> {
     const {peerId, starsAmount} = this.chat
 
     if(!starsAmount) return;
 
     const totalStarsAmount = messageCount * starsAmount;
 
-    if(PaidMessagesInterceptor.starsBalance < totalStarsAmount)
-    {
-      this.pendingUndoableMessage.abort();
-      hotReloadGuard.showStarsPopup({spendPurposePeerId: peerId});
-      return PAYMENT_REJECTED;
-    }
-
-    const userConfirmation = await PaidMessagesInterceptor.checkIfUserReallyWantsToPay({peerId, messageCount, starsAmount, withDontShowAgain: true});
+    if(!confirmation || confirmation.starsAmount < starsAmount) confirmation = await this.confirmPayment(messageCount);
+    const userConfirmation = confirmation.result;
     if(userConfirmation === UserConfirmationResult.Rejected) return PAYMENT_REJECTED;
+
+    // * the tab went to another chat with the batch of the previous one still waiting: its timer is about to be taken over
+    if(this.pendingPeerId !== peerId) {
+      this.pendingUndoableMessage.sendNow();
+    }
 
     const canUndo = (
       PaidMessagesInterceptor.canUndoMessageSending({userConfirmation, messageCount, starsAmount}) ||
@@ -107,6 +110,18 @@ export default class PaidMessagesInterceptor {
     }
 
     return {starsAmount, canUndo, reservationId};
+  }
+
+  /**
+   * Only asks, for what must be kept if the person refuses (a recording not stopped yet): the answer is then given to
+   * `prepareStarsForPayment`, whose Undo starts at once
+   */
+  public async confirmPayment(messageCount: number): Promise<PaymentConfirmation> {
+    const {peerId, starsAmount = 0} = this.chat;
+    const result = starsAmount ?
+      await PaidMessagesInterceptor.checkIfUserReallyWantsToPay({peerId, messageCount, starsAmount, withDontShowAgain: true}) :
+      UserConfirmationResult.Skipped;
+    return {result, starsAmount};
   }
 
   public async confirmRepayRequests(requests: RepayRequest[], preparedPaymentResult: ConfirmedPaymentResult | undefined) {
@@ -149,14 +164,6 @@ export default class PaidMessagesInterceptor {
 
     if(!starsAmount) return;
 
-    const totalStarsAmount = messageCount * starsAmount;
-
-    if(PaidMessagesInterceptor.starsBalance < totalStarsAmount)
-    {
-      hotReloadGuard.showStarsPopup({spendPurposePeerId: peerId});
-      return PAYMENT_REJECTED;
-    }
-
     const userConfirmation = await PaidMessagesInterceptor.checkIfUserReallyWantsToPay({peerId, messageCount, starsAmount, withDontShowAgain: false});
 
     if(userConfirmation === UserConfirmationResult.Rejected) return PAYMENT_REJECTED;
@@ -167,6 +174,12 @@ export default class PaidMessagesInterceptor {
 
   private static async checkIfUserReallyWantsToPay({peerId, messageCount, starsAmount, withDontShowAgain}: PassedDownArgs & {withDontShowAgain: boolean}) {
     const totalStarsAmount = starsAmount * messageCount;
+
+    if(PaidMessagesInterceptor.starsBalance < totalStarsAmount)
+    {
+      hotReloadGuard.showStarsPopup({spendPurposePeerId: peerId});
+      return UserConfirmationResult.Rejected;
+    }
 
     let onNotShowAgain = noop;
 
@@ -238,10 +251,13 @@ export default class PaidMessagesInterceptor {
       this.pendingUndoableMessage.reset();
     });
 
-    this.pendingUndoableMessage.timeoutId = self.setTimeout(() => {
+    const send = () => {
       managers.appMessagesManager.sendQueuedPaidMessages(peerId);
       this.pendingUndoableMessage.reset();
-    }, SEND_PAID_WITH_STARS_DELAY);
+    };
+    this.pendingPeerId = peerId;
+    this.pendingUndoableMessage.setSend(send);
+    this.pendingUndoableMessage.timeoutId = self.setTimeout(send, SEND_PAID_WITH_STARS_DELAY);
   }
 }
 

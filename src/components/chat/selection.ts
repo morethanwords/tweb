@@ -120,6 +120,8 @@ export class AppSelection extends EventListenerBase<{
     this.listenerSetter = listenerSetter!;
 
     if(!listenElement || !listenerSetter) {
+      // * a window opened for the selection can outlive the chat: the end of the selection it brings then has nothing to redraw
+      this.isSelecting = false;
       if(this.navigationType) {
         appNavigationController.removeByType(this.navigationType);
       }
@@ -374,16 +376,18 @@ export class AppSelection extends EventListenerBase<{
     }
 
     const elements = Array.from(parent.querySelectorAll(this.lookupBetweenElementsQuery)) as HTMLElement[];
-    let firstIndex = elements.indexOf(first);
-    let lastIndex = elements.indexOf(last);
+    const [higher, lower] = isHigher ? [first, last] : [last, first];
+    let higherIndex = elements.indexOf(higher);
+    let lowerIndex = elements.indexOf(lower);
 
-    if(!isHigher) {
-      [lastIndex, firstIndex] = [firstIndex, lastIndex];
+    // a group of files is not in the list, only its items are: `slice` would take a -1 for the edge of the chat
+    if(higherIndex === -1) higherIndex = elements.indexOf(elements.filter((element) => higher.contains(element)).pop()!);
+    if(lowerIndex === -1) lowerIndex = elements.findIndex((element) => lower.contains(element));
+    if(higherIndex === -1 || lowerIndex === -1) {
+      return [];
     }
 
-    const slice = elements.slice(firstIndex + 1, lastIndex);
-
-    return slice;
+    return elements.slice(higherIndex + 1, lowerIndex);
   }
 
   protected isElementShouldBeSelected(element: HTMLElement) {

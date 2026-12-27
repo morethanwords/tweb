@@ -1,6 +1,5 @@
 import PopupElement, {addCancelButton, createPopup} from '@components/popups/indexTsx';
 import {ScrollableContextValue} from '@components/scrollable2';
-import filterUnique from '@helpers/array/filterUnique';
 import {Chat, ChatFull, Message, Reaction} from '@layer';
 import I18n, {FormatterArguments, i18n, LangPackKey} from '@lib/langPack';
 import Section from '@components/section';
@@ -30,7 +29,8 @@ import {
   ModerateReactionEntry,
   getCommunityId,
   getCommunityModerateOptions,
-  getNoModerateOptions
+  getNoModerateOptions,
+  getAuthorPeerIds
 } from '@components/popups/deleteMegagroupMessagesShared';
 import {
   DeleteMegagroupContext,
@@ -99,7 +99,7 @@ function updateReactionTitle() {
 
   const fromPeerIds: PeerId[] = reaction ?
     [reaction.participantPeerId] :
-    filterUnique(messages.map(({fromId}) => fromId).filter((id): id is PeerId => id !== undefined));
+    getAuthorPeerIds(messages);
   const peerId = reaction?.message.peerId ?? messages[0]?.peerId;
   if(peerId === undefined) {
     middlewareHelper.destroy();

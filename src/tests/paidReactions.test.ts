@@ -211,6 +211,11 @@ describe('Chat.sendReaction: a star tap', () => {
     return chat.sendReaction({message, reaction: paid, count, sendAsPeerId});
   }
 
+  function sent() {
+    const {sendReaction} = chat.managers.appReactionsManager as any as {sendReaction: ReturnType<typeof vi.fn>};
+    return sendReaction.mock.calls.map(([options]) => options).filter((options) => !options.onlyReturn);
+  }
+
   let chat: Chat;
   beforeEach(async() => {
     vi.useFakeTimers();
@@ -246,13 +251,17 @@ describe('Chat.sendReaction: a star tap', () => {
     expect(showStarsPopup).toHaveBeenCalledOnce();
   });
 
+  it('the balance does not cover leaves the ones before it to be sent', async() => {
+    await tap(chat, BALANCE);
+    await tap(chat);
+    vi.runOnlyPendingTimers();
+    expect(sent()).toEqual([expect.objectContaining({count: BALANCE})]);
+  });
+
   it('added to stars picked to be sent anonymously sends them all anonymously', async() => {
     await tap(chat, 5, SEND_PAID_REACTION_ANONYMOUS_PEER_ID);
     await tap(chat);
     vi.runOnlyPendingTimers();
-
-    const {sendReaction} = chat.managers.appReactionsManager as any as {sendReaction: ReturnType<typeof vi.fn>};
-    const sent = sendReaction.mock.calls.map(([options]) => options).filter((options) => !options.onlyReturn);
-    expect(sent).toEqual([expect.objectContaining({count: 6, sendAsPeerId: SEND_PAID_REACTION_ANONYMOUS_PEER_ID})]);
+    expect(sent()).toEqual([expect.objectContaining({count: 6, sendAsPeerId: SEND_PAID_REACTION_ANONYMOUS_PEER_ID})]);
   });
 });

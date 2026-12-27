@@ -1180,7 +1180,8 @@ export class ApiFileManager extends AppManager {
         this.log.error('up error', error);
       }
 
-      deferred.reject(error);
+      // a file the browser could not read ends in a DOMException: the error is kept in the message and read by its type
+      deferred.reject(error?.type ? error : makeError('UNKNOWN', error?.message));
       canceled = true;
       errorHandler = noop;
     };

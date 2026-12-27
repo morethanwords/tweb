@@ -103,10 +103,14 @@ describe('an inline result picked while dictating', () => {
     AutocompleteHelperController = (await import('@components/chat/autocompleteHelperController')).default;
   }, 60_000);
 
-  it('in Scheduled Messages: it is scheduled, and its query and reply leave the composer', () => {
+  it.each([
+    ['in Scheduled Messages: it is scheduled, and its query and reply leave the composer', false],
+    ['in reply to a story: its query leaves the composer, the chat\'s draft stays', true]
+  ])('%s', (_, keepsChatDraft) => {
     let turn = 1;
     let running = true;
     const input = {
+      keepsChatDraft,
       isEphemeralComposerMode: () => false,
       getDictationTurn: () => turn,
       isDictationNewerThan: (sent: number) => sent !== undefined && sent !== turn,
@@ -141,7 +145,7 @@ describe('an inline result picked while dictating', () => {
     target.dataset.resultId = 'a';
 
     (helper as any).onSelect(target);
-    expect(sendInlineResult).toHaveBeenCalledWith(10, '7', expect.anything(), expect.objectContaining({clearDraft: true}));
+    expect(sendInlineResult).toHaveBeenCalledWith(10, '7', expect.anything(), expect.objectContaining({clearDraft: !keepsChatDraft}));
     expect(input.onMessageSent).toHaveBeenCalledWith(true, true, false, turn, false);
     expect(input.isDictationNewerThan(input.onMessageSent.mock.lastCall![3])).toBe(false);
     expect(input.expectOwnDraftClears).toHaveBeenCalledOnce();

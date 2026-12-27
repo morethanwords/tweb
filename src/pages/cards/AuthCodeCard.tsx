@@ -1,6 +1,7 @@
 import {JSX, Show, createSignal, onCleanup, onMount} from 'solid-js';
 import {Dynamic} from 'solid-js/web';
 
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import Button from '@components/buttonTsx';
 import CodeInputFieldCompat from '@components/codeInputField';
 import Icon from '@components/icon';
@@ -175,7 +176,7 @@ export default function AuthCodeCard(props: {spec: Spec}) {
     });
     textInputField.container.classList.add(styles.wordInputField);
     textInputField.input.addEventListener('keydown', (e: KeyboardEvent) => {
-      if(e.key !== 'Enter') return;
+      if(e.key !== 'Enter' || isImeKeyEvent(e)) return;
       cancelEvent(e);
       submitTextCode();
     });

@@ -25,6 +25,7 @@ import InputSearch from '@components/inputSearch';
 import Scrollable from '@components/scrollable2';
 import InlinePortal from '@helpers/solid/inlinePortal';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import SettingsSearchResults from '@components/sidebarLeft/settingsSearchResults';
 import TransitionSlider from '@components/transition';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
@@ -118,7 +119,7 @@ const Settings = () => {
   });
 
   inputSearch.input.addEventListener('keydown', (e) => {
-    if(e.key === 'Escape') {
+    if(e.key === 'Escape' && !isImeKeyEvent(e)) {
       cancelEvent(e);
       closeSearch();
     }

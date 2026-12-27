@@ -384,6 +384,17 @@ test('a draft put back only over none: a newer one stays, an empty one takes it'
   expect(text()).toBe('Taken');
 });
 
+test('a draft put back takes the place of a reply left with no text', async() => {
+  const {manager, text} = await setup();
+  Object.assign((manager as any).appMessagesManager, {getMessageByPeer: (): undefined => undefined, isEphemeralMessage: () => false, isEphemeralMessageId: () => false});
+  await manager.syncDraft({
+    peerId: PEER_ID,
+    localDraft: draftMessage({date: 0, message: '', reply_to: {_: 'inputReplyToMessage', reply_to_msg_id: 5}})
+  });
+  await manager.syncDraft({peerId: PEER_ID, localDraft: draftMessage({date: 0, message: 'Taken'}), onlyOverEmpty: true});
+  expect(text()).toBe('Taken');
+});
+
 test('clears a monoforum thread\'s draft when the server says it is gone', async() => {
   const monoforumId = (200 as ChatId).toPeerId(true);
   const threadId = (7 as UserId).toPeerId(false);

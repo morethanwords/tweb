@@ -24,7 +24,7 @@ export default class LimitLine {
   protected lastProgress: number;
 
   constructor(options: {
-    limitPremium?: number,
+    limitPremium?: number | string,
     limitFree?: number | string,
     color?: string,
     progress?: LimitLineProgressElements | true,

@@ -141,7 +141,11 @@ function useComposersOverDrafts() {
       const draft = drafts[draftKey(target)] = typeof(value) === 'string' ? draftMessage({message: value}) : value;
       listeners.get('draft_updated')!({...target, draft});
     };
-    return {host, editor, syncDraft: appDraftsManager.syncDraft, holdDrafts, go, jump, clean, layOut, open, type, fromElsewhere};
+    const sentElsewhere = (target: ChatTarget) => {
+      delete drafts[draftKey(target)];
+      listeners.get('draft_updated')!({...target, draft: undefined, force: true});
+    };
+    return {host, editor, listeners, syncDraft: appDraftsManager.syncDraft, holdDrafts, go, jump, clean, layOut, open, type, fromElsewhere, sentElsewhere};
   }
 
   return {mount, settle};
@@ -509,6 +513,110 @@ test('a field a chat with no drafts took is saved for no chat', async() => {
   expect(saves()).toEqual([]);
 });
 
+test.each([
+  ['the chat still open', false],
+  ['the chat left at once', true]
+])('a text the media window took and gave back is the chat\'s draft again, %s', async(_, leaves) => {
+  const {host, editor, open, go, type, saves} = setup();
+  await open(A);
+  type('Typed in A');
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await flush();
+  const taken = host.getCurrentInputAsDraft();
+  type('');
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await flush();
+  expect(saves()).toEqual(['0:Typed in A', '0:']);
+
+  await host.setDraft(taken, false, true);
+  if(leaves) go(B);
+  await settle();
+  expect(editor.getRichValue().value).toBe('Typed in A');
+  expect(saves()).toEqual(['0:Typed in A', '0:', '0:Typed in A']);
+});
+
+test.each([
+  ['while the emptied field is being saved', false],
+  ['once the emptied field is saved', true]
+])('a draft another tab writes after the media window took the text (%s) is neither erased nor written over', async(_, isSaved) => {
+  const {host, editor, open, type, fromElsewhere, saves} = setup();
+  await open(A);
+  type('Typed in A');
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await settle();
+  const taken = host.getCurrentInputAsDraft();
+  type('');
+  host.saveDraft();
+  if(isSaved) await settle();
+  fromElsewhere(A, 'Newer');
+  await settle();
+  expect(editor.getRichValue().value).toBe(isSaved ? 'Newer' : '');
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await settle();
+  expect(saves()).toEqual(['0:Typed in A', '0:']);
+
+  // * the window gives the text back into an empty field only
+  if(!isSaved) await host.setDraft(taken, false, true);
+  await settle();
+  await settle();
+  expect(editor.getRichValue().value).toBe('Newer');
+  expect((await host.managers.appDraftsManager.getDraft(A))?.message).toBe('Newer');
+});
+
+test('a chat left before the field emptied by the media window is saved does not erase a draft another tab wrote', async() => {
+  const {host, open, type, go, fromElsewhere, saves} = setup();
+  await open(A);
+  type('Typed in A');
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await settle();
+  type('');
+  host.saveDraft();
+  fromElsewhere(A, 'Newer');
+  go(B);
+  await settle();
+  expect(saves()).toEqual(['0:Typed in A', '0:']);
+  expect((await host.managers.appDraftsManager.getDraft(A))?.message).toBe('Newer');
+
+  // * the same is saved again once it is not on its way
+  await open(A);
+  type('');
+  go(B);
+  expect(saves()).toEqual(['0:Typed in A', '0:', '0:']);
+});
+
+test('a text of an edit the media window gave back is no draft', async() => {
+  const {host, editor, open, saves} = setup();
+  await open(A);
+  host.editMsgId = 1;
+  await host.setDraft(draftMessage({message: 'Edited'}), false, true);
+  await settle();
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await flush();
+  expect(editor.getRichValue().value).toBe('Edited');
+  expect(saves()).toEqual([]);
+});
+
+test.each([
+  [ChatType.Scheduled, undefined],
+  [ChatType.Scheduled, 1],
+  [ChatType.Stories, undefined],
+  [ChatType.Saved, undefined],
+  [ChatType.Welcome, undefined]
+])('a chat with no drafts (%s, message edited: %s) takes back the text the media window took, saved for no chat', async(type, editMsgId) => {
+  const {host, editor, clean, open, saves} = setup();
+  await open(A);
+  host.chat.type = type;
+  clean();
+  await settle();
+  host.editMsgId = editMsgId;
+  await host.setDraft(draftMessage({message: 'A caption'}), false, true);
+  await settle();
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await flush();
+  expect(editor.getRichValue().value).toBe('A caption');
+  expect(saves()).toEqual([]);
+});
+
 test('a chat with no drafts handles its field\'s input once its edit is put away', async() => {
   const {host, open, saves} = setup();
   await open(A);
@@ -520,6 +628,37 @@ test('a chat with no drafts handles its field\'s input once its edit is put away
   await settle();
   expect(helpers).toEqual([undefined]);
   expect(saves()).toEqual([]);
+});
+
+test.each([
+  ['Back', ChatType.Chat, true, true],
+  ['Back, its comments', ChatType.Discussion, true, true],
+  ['another chat picked in the list', ChatType.Chat, false, true],
+  ['another chat picked in the list, a search in it', ChatType.Search, false, true],
+  ['another chat picked in the list, its scheduled messages', ChatType.Scheduled, false, false]
+])('a chat over another closed right after typing (%s): its text is saved as it is left, never the emptied field', async(_, chatType, isBack, isSaved) => {
+  const {host, editor, listeners, open, type, saves} = setup();
+  await open(A);
+  host.chat.type = chatType;
+  Object.assign(host, {
+    autocompleteHelperController: {toggleListNavigation: noop, destroy: noop},
+    placeholderParamsMiddlewareHelper: {destroy: noop},
+    middlewareHelper: {destroy: noop}
+  });
+  host.listenerSetter.removeAll = noop;
+  // * the editor goes with the composer, and its text with it
+  host.richMessageInput.destroy = () => editor.setTextWithEntities('');
+  type('Typed in A');
+
+  if(isBack) listeners.get('peer_changing')!(host.chat);
+  listeners.get('chat_changing')!({from: host.chat, to: {}});
+  const saved = isSaved ? ['0:Typed in A'] : [];
+  expect([...new Set(saves())]).toEqual(saved);
+
+  host.destroy();
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await flush();
+  expect([...new Set(saves())]).toEqual(saved);
 });
 
 test('the field of a chat opened is saved for it', async() => {
@@ -539,4 +678,30 @@ test('a reply chosen in a chat with no draft is saved for it', async() => {
   host.saveDraft();
   expect(saves()).toEqual(['0:']);
   expect(host.managers.appDraftsManager.syncDraft.mock.calls[0][0].localDraft).toMatchObject({reply_to: {reply_to_msg_id: 10}});
+});
+
+test.each([
+  ['a chat', false],
+  ['a channel\'s direct messages', true]
+])('a message sent to %s from another tab leaves an edit in progress here alone', async(_, isMonoforum) => {
+  const {host, editor, open, sentElsewhere} = setup();
+  await open(A);
+  host.chat.isMonoforum = isMonoforum;
+  host.onMessageSent = vi.fn();
+  host.editMsgId = 1;
+  editor.setTextWithEntities('Half of the edit');
+  sentElsewhere({peerId: A});
+  await settle();
+  expect(host.onMessageSent).not.toHaveBeenCalled();
+  expect(editor.getRichValue().value).toBe('Half of the edit');
+});
+
+test('a message sent to the chat from another tab clears the field that holds no edit', async() => {
+  const {host, editor, open, sentElsewhere} = setup();
+  await open(A);
+  host.onMessageSent = vi.fn();
+  editor.setTextWithEntities('The draft both tabs hold');
+  sentElsewhere({peerId: A});
+  await settle();
+  expect(host.onMessageSent).toHaveBeenCalledOnce();
 });

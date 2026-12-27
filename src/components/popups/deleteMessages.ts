@@ -8,6 +8,8 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {Message, MessageMedia} from '@layer';
 import {formatFullSentTime} from '@helpers/date';
 import showDeleteMegagroupMessagesPopup from '@components/popups/deleteMegagroupMessages';
+import {isGroupOwnAuthor} from '@components/popups/deleteMegagroupMessagesActions';
+import {getAuthorPeerIds} from '@components/popups/deleteMegagroupMessagesShared';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
 import namedPromises from '@helpers/namedPromises';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
@@ -55,7 +57,9 @@ export default async function showDeleteMessagesPopup(
     });
 
     const moderateMessages = messages.filter((message): message is Message.message | Message.messageService => !!message);
-    if(!foundAdmin && moderateMessages.length) {
+    const foundOwnAuthor = !foundAdmin &&
+      (await Promise.all(getAuthorPeerIds(moderateMessages).map((author) => isGroupOwnAuthor(managers, peerId, author)))).includes(true);
+    if(!foundAdmin && !foundOwnAuthor && moderateMessages.length) {
       showDeleteMegagroupMessagesPopup({
         messages: moderateMessages,
         onConfirm

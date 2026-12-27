@@ -270,11 +270,14 @@ const EditProfileForm = (props: {
 
     const promises: Promise<any>[] = [];
 
-    promises.push(tab.managers.appProfileManager.updateProfile(
-      firstNameInputField.value,
-      lastNameInputField.value,
-      bioInputField.value
-    ).then(() => {
+    // * only what was changed here: the rest may have been changed in another tab since
+    const profileFields = [firstNameInputField, lastNameInputField, bioInputField]
+    .map((field) => field.isChanged() ? field.value : undefined);
+    const updatePromise = profileFields.some((value) => value !== undefined) ?
+      tab.managers.appProfileManager.updateProfile(...profileFields as [string?, string?, string?]) :
+      Promise.resolve();
+
+    promises.push(updatePromise.then(() => {
       tab.close();
     }, (err: ApiError) => {
       const field = ({

@@ -289,6 +289,26 @@ describe('chat album pointer drag selection', () => {
     expect(selection.getSelectedMids()).toEqual([]);
   });
 
+  it.each(['down', 'up'])('selects %s from beside a group of files no more than the drag passed', async(direction) => {
+    const {album: files, text: below, selection, drag} = createInteractionHarness();
+    files.classList.replace('is-album', 'is-multiple-documents');
+    const makeAbove = (mid: number, top: number) => {
+      const bubble = below.cloneNode(true) as HTMLElement;
+      bubble.dataset.mid = '' + mid;
+      bubble.getBoundingClientRect = () => rect(top);
+      return bubble;
+    };
+    const above = makeAbove(100, 60);
+    files.before(makeAbove(98, -20), makeAbove(99, 20), above);
+
+    await drag(files, direction === 'down' ? below : above);
+    expect(selection.getSelectedMids()).toEqual(direction === 'down' ? [101, 102, 103, 104] : [100, 101, 102, 103]);
+    selection.cancelSelection();
+
+    await drag(direction === 'down' ? above : below, files);
+    expect(selection.getSelectedMids()).toEqual(direction === 'down' ? [100, 101, 102, 103] : [101, 102, 103, 104]);
+  });
+
   it('selects text to album and deselects album to text', async() => {
     const {album, text, selection, drag} = createInteractionHarness();
 
@@ -547,6 +567,16 @@ describe('deleting selected messages across chats', () => {
     const {bubbleOf, select, pressDelete} = createDeleteHarness(false);
     await select(bubbleOf(OPEN_CHANNEL_ID, 57));
     expect(pressDelete()).toEqual([OPEN_CHANNEL_ID, [57]]);
+  });
+
+  test('a chat closed under the window asking to delete: the window still ends the selection and goes on', async() => {
+    const {bubbleOf, select, selection, pressDelete} = createDeleteHarness(false);
+    await select(bubbleOf(OPEN_CHANNEL_ID, 57));
+    pressDelete();
+    const onConfirm = showDeleteMessagesPopup.mock.lastCall![3];
+    selection.attachListeners(undefined, undefined);
+    expect(onConfirm).not.toThrow();
+    expect(selection.isSelecting).toBe(false);
   });
 
   test('in a search over other chats, a found message is deleted in its own chat', async() => {

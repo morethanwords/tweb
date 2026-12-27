@@ -384,7 +384,7 @@ export default class ChatContextMenu {
       listenerSetter: this.attachListenerSetter
     });
 
-    this.attachListenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
+    const onDelete = (peerId: PeerId, msgs: Set<number>) => {
       if(peerId !== this.chat.peerId) {
         return;
       }
@@ -408,6 +408,15 @@ export default class ChatContextMenu {
           contextMenuController.close();
         }
       }
+    };
+
+    // a scheduled message can have the id of a message in the history
+    this.attachListenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
+      if(this.chat.type !== ChatType.Scheduled) onDelete(peerId, msgs);
+    });
+
+    this.attachListenerSetter.add(rootScope)('scheduled_delete', ({peerId, mids}) => {
+      if(this.chat.type === ChatType.Scheduled) onDelete(peerId, new Set(mids));
     });
 
     this.attachListenerSetter.add(rootScope)('ephemeral_history_delete', ({peerId, msgs}) => {
@@ -1097,7 +1106,8 @@ export default class ChatContextMenu {
           this.chat.input.onMessageSent(false, false);
         }, new Date(this.message.date * 1000), (this.message as Message.message).schedule_repeat_period);
       },
-      verify: () => this.chat.type === ChatType.Scheduled && !getPaidSuggestedPostType(this.message)
+      // * a failed one is not on the server, and is never sent again
+      verify: () => this.chat.type === ChatType.Scheduled && !(this.message as Message.message).error && !getPaidSuggestedPostType(this.message)
     }, {
       icon: 'message_quote',
       text: 'Quote',

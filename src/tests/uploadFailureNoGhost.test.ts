@@ -2,12 +2,16 @@ import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
+import type {Message} from '@layer';
 import {makeFileSendingManager, peerId} from '@/tests/helpers/messageSending';
 
-function setup() {
+const SENT_AT = 1000;
+
+function setup(typed: () => unknown = () => undefined) {
   const upload = Object.assign(deferredPromise<any>(), {addNotifyListener: vi.fn()});
   const pendingByRandomId: {[randomId: string]: any} = {};
-  const {manager} = makeFileSendingManager(() => upload, pendingByRandomId);
+  const {manager, invokeApi} = makeFileSendingManager(() => upload, pendingByRandomId);
+  Object.assign(manager as any, {appDraftsManager: {getDraft: typed}, timeManager: {getServerTime: () => SENT_AT}});
   vi.spyOn(manager, 'makeDocumentAndMetaForSendingFile').mockReturnValue({
     document: {_: 'document', id: '1', mime_type: 'text/plain', attributes: []},
     apiFileName: 'a.txt',
@@ -26,24 +30,76 @@ function setup() {
   });
   const onMessagesSendError = vi.spyOn(manager as any, 'onMessagesSendError');
 
-  return {manager, upload, cancelPendingMessage, onMessagesSendError};
+  return {manager, invokeApi, upload, cancelPendingMessage, onMessagesSendError};
 }
 
-describe('a file whose upload stops', () => {
-  test.each([
-    ['cancelled', 'UPLOAD_CANCELED'],
-    ['failed', 'FILE_PART_INVALID']
-  ])('%s: its message is called off and nothing marks it failed after that', async(_name, type) => {
-    const {manager, upload, cancelPendingMessage, onMessagesSendError} = setup();
+test('a message that failed holds back no next one in slow mode, one on its way does', () => {
+  const {manager} = setup();
+  const message = {} as {error?: object};
+  Object.assign(manager as any, {pendingByRandomId: {'1': {peerId, tempId: 1, storage: {}}}});
+  vi.spyOn(manager, 'getMessageFromStorage').mockReturnValue(message as any);
+  expect(manager.hasOutgoingMessage(peerId)).toBe(true);
+  message.error = {type: 'FILE_PART_INVALID'};
+  expect(manager.hasOutgoingMessage(peerId)).toBe(false);
+});
 
+describe('a file whose upload stops', () => {
+  async function stop(type: string, before?: (message: Message.message) => void) {
+    const {manager, upload, cancelPendingMessage, onMessagesSendError} = setup();
     const unhandled = await collectUnhandledRejections(async() => {
-      await manager.sendFile({peerId, file: new File(['x'], 'a.txt')});
+      const {message} = await manager.sendFile({peerId, file: new File(['x'], 'a.txt')}) as {message: Message.message};
+      before?.(message);
       upload.reject({type});
       await pause(0);
     });
     expect(unhandled.every((reason) => reason?.type === type)).toBe(true);
+    return {cancelPendingMessage, errors: onMessagesSendError.mock.calls.map(([, error]) => error).filter(Boolean)};
+  }
 
+  test('cancelled: its message is called off and nothing marks it failed after that', async() => {
+    const {cancelPendingMessage, errors} = await stop('UPLOAD_CANCELED');
     expect(cancelPendingMessage).toHaveBeenCalledWith('1');
-    expect(onMessagesSendError.mock.calls.filter(([, error]) => error)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('failed: its message stays, marked failed', async() => {
+    const {cancelPendingMessage, errors} = await stop('FILE_PART_INVALID');
+    expect(cancelPendingMessage).not.toHaveBeenCalled();
+    expect(errors).toEqual([{type: 'FILE_PART_INVALID'}]);
+  });
+
+  test('cancelled because another file of its paid album failed: their message stays', async() => {
+    const {cancelPendingMessage} = await stop('UPLOAD_CANCELED', (message) => {
+      message.uploadingFileName = ['a', 'b'];
+      message.error = {type: 'FILE_PART_INVALID'} as any;
+    });
+    expect(cancelPendingMessage).not.toHaveBeenCalled();
+  });
+
+  test('cancelled by the person after another file of its free album failed: its own message is called off', async() => {
+    const {cancelPendingMessage} = await stop('UPLOAD_CANCELED', (message) => {
+      message.uploadingFileName = ['a'];
+      message.error = {type: 'FILE_PART_INVALID'} as any;
+    });
+    expect(cancelPendingMessage).toHaveBeenCalledWith('1');
+  });
+});
+
+describe('a file sent with the draft cleared', () => {
+  test.each([
+    ['asks the server to clear it when nothing was typed since', undefined, true],
+    ['leaves the draft typed while it uploaded', {_: 'draftMessage', message: 'next', date: SENT_AT, pFlags: {}}, false],
+    ['clears the older one a reload of the chats brought back', {_: 'draftMessage', message: 'old', date: SENT_AT - 60, pFlags: {}}, true]
+  ])('%s', async(_name, typed, clears) => {
+    let draft: unknown = undefined;
+    const {manager, invokeApi, upload} = setup(() => draft);
+
+    await manager.sendFile({peerId, file: new File(['x'], 'a.txt'), clearDraft: true});
+    draft = typed;
+    upload.resolve({_: 'inputFile', id: '1', parts: 1, name: 'a.txt', md5_checksum: ''});
+    await vi.waitFor(() => expect(invokeApi).toHaveBeenCalledWith('messages.sendMedia', expect.anything()));
+
+    const [, params] = invokeApi.mock.calls.find(([method]) => method === 'messages.sendMedia')!;
+    expect(!!params.clear_draft).toBe(clears);
   });
 });
