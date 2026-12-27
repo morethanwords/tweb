@@ -102,8 +102,9 @@ The sandbox suites (`test:popups`, `test:focus`, `test:a11y`) serve a content-ha
 cached static build (`scripts/e2e-static-server.mjs` → `tmp/e2e-dist/<hash>`,
 built with `vite.popups-e2e.config.ts` and `minify: false, sourcemap: false`),
 reused across all three suites and across spec-only edits/retries (~0.1 s startup,
-~50 MiB RAM instead of rebuilding a ~4.5 GiB in-memory `bundledDev` server on
-every run; `TWEB_E2E_STATIC=0` falls back to Vite `bundledDev`). A bundle has no
+~20 s after an edit of the app, with what the edit left alone taken from
+`tmp/dev-transform-cache`; ~50 MiB RAM instead of rebuilding a ~4.5 GiB in-memory
+`bundledDev` server on every run; `TWEB_E2E_STATIC=0` falls back to Vite `bundledDev`). A bundle has no
 module URLs, so a test that reaches into the app — a store, `rootScope`, a popup
 to open, a harness of `e2e/fixtures` — calls `window.e2eImport('/src/…')` in the
 page, never `import('/src/…')`; it gives the app's own instance on either kind of

@@ -585,7 +585,7 @@ export default mergeConfig(baseConfig as any, {
     'import.meta.env.VITE_NO_WORKER': JSON.stringify(process.env.TWEB_NO_WORKER === '1'),
     'import.meta.env.VITE_TEST_DC': JSON.stringify(!!seed.isTest)
   },
-  plugins: [devTransformCache(join(mainCheckout, 'tmp/dev-transform-cache')), {
+  plugins: [devTransformCache('serve'), {
     // The watched bundle (--watch, and the one built for remote requests) is rebuilt on every edit, and source maps are half of each rebuild (~2 s of ~4).
     // TWEB_PREVIEW_SOURCEMAP=0 drops them, and with them the way to symbolicate that bundle's logs (src/scripts/symbolicate-logs.js).
     name: 'preview-watch-sourcemap',

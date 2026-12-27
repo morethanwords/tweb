@@ -20,11 +20,11 @@
 //                          that take none get one at the end
 //   popup()                the top popup, a Playwright locator
 //   log(...), view, page   the output, the view's name, the Playwright page (its routes and addresses in full: the browser
-//                          kept open has no base URL)
+//                          kept open has no base URL; what is set on its context stays for the next view)
 //
 // The browser stays open for the next run, with the sandbox loaded (scripts/warm-browser.mjs): a run is 1-2 s a view, and
-// the one after an edit loads the page again. A run beside another in the same checkout, or on a --url, has a browser of
-// its own.
+// the one after an edit loads the page again. The app starts anew in every view, in 2-3 s, with what earlier runs left in
+// localStorage. A run beside another in the same checkout, or on a --url, has a browser of its own.
 //
 // An action waits 5 s at most and the steps of a view 60 s: a wrong selector costs seconds. The first view that fails
 // ends the run, told with the text on screen and a picture; the exit code is 1.
@@ -45,7 +45,7 @@ import {parseArgs, stripVTControlCharacters} from 'node:util';
 import {chromium} from '@playwright/test';
 import {acquireDirLock} from './lock-utils.mjs';
 import {mainCheckout, readPreviews} from './preview-registry.mjs';
-import {takeWarmBrowser} from './warm-browser.mjs';
+import {closeWarmBrowser, takeWarmBrowser} from './warm-browser.mjs';
 
 // Node warns that package.json does not say what kind of module the helpers are
 process.removeAllListeners('warning');
@@ -126,8 +126,8 @@ async function getPreviewURL() {
   if(options.url) return options.url;
   const args = ['scripts/start-preview.sh', '--detach', ...(id ? ['--id', id] : []), ...(options.label ? ['--label', options.label] : [])];
   // the one start-preview.sh would hand out for these arguments
-  const running = !id && !options.label && !process.env.TWEB_MASTER_SEED && readPreviews().find(({REPO, ID, MODE, NO_WORKER, MASTER}) => (
-    REPO === ROOT && ID === path.basename(ROOT) && MODE === 'hmr' && NO_WORKER === '0' && MASTER === path.join(mainCheckout, 'tmp/seed.json')
+  const running = !options.label && !process.env.TWEB_MASTER_SEED && readPreviews().find(({REPO, ID, MODE, NO_WORKER, MASTER}) => (
+    REPO === ROOT && ID === (id ?? path.basename(ROOT)) && MODE === 'hmr' && NO_WORKER === '0' && MASTER === path.join(mainCheckout, 'tmp/seed.json')
   ));
   const runningURL = running && `http://localhost:${running.PORT}`;
   // one still starting has nothing to answer with yet, and start-preview.sh waits for it
@@ -170,9 +170,22 @@ const describeError = (error) => stripVTControlCharacters(String(error?.message 
 
 const waitForChats = (page) => page.waitForFunction(() => document.querySelector('.chatlist-chat'), null, {timeout: BOOT_TIMEOUT});
 
+async function applyView(page, view) {
+  const {viewport, colorScheme} = VIEWS[view];
+  await page.setViewportSize(viewport);
+  await page.emulateMedia({colorScheme});
+}
+
 async function openApp(page, view) {
-  await page.goto('/?rtl=' + (VIEWS[view].dir === 'rtl' ? 1 : 0));
-  await waitForChats(page);
+  await applyView(page, view);
+  await page.goto(`${baseURL}/?rtl=${VIEWS[view].dir === 'rtl' ? 1 : 0}`);
+  try {
+    await waitForChats(page);
+  } catch(error) {
+    // earlier steps may have left it so, locked with a passcode for one: the next run takes a new browser
+    warm?.discard();
+    throw error;
+  }
 }
 
 const closeToast = (page) => page.evaluate((selector) => {
@@ -251,17 +264,15 @@ async function prepareSandbox(page) {
 
 async function openStoryInView(sandbox, view) {
   const {page, surface, similar} = sandbox;
-  const {dir, viewport, colorScheme} = VIEWS[view];
   if(hasReloaded || !await closeEverything(sandbox)) await openSandbox(page);
-  await page.setViewportSize(viewport);
-  await page.emulateMedia({colorScheme});
+  await applyView(page, view);
   // a popup takes the size of the window as it opens, and the app learns of a new one in a frame of its own
   await nextFrames(page);
   await page.evaluate((dir) => {
     // stays when the run is killed: what the steps have opened may be over the page then
     window.isStoryLeft = true;
     window.popupSandbox.setDirection(dir);
-  }, dir);
+  }, VIEWS[view].dir);
   const error = await openStory(page, story);
   if(error) throw new Error(`${error}\nstories like it: ${similar.slice(0, 30).join(', ') || 'none'}`);
   await (surface ? page.locator(surface).last() : getPopup(page)).waitFor({timeout: STORY_TIMEOUT});
@@ -348,11 +359,7 @@ function createTools(page, view, shots) {
   return {page, view, click, toast, shot, popup, log, describeScreen};
 }
 
-async function preparePage(context) {
-  context.setDefaultTimeout(ACTION_TIMEOUT);
-  context.setDefaultNavigationTimeout(BOOT_TIMEOUT);
-  if(options.init) await context.addInitScript({path: options.init});
-  const page = context.pages()[0] ?? await context.newPage();
+function watchPage(page) {
   page.on('pageerror', (error) => console.log('page error:', error.message));
   page.on('domcontentloaded', () => hasReloaded = true);
   return page;
@@ -402,10 +409,7 @@ async function makeSheet(browser, shots) {
   return sheet;
 }
 
-const contextOptions = (view) => {
-  const {viewport, colorScheme} = VIEWS[view];
-  return {baseURL, viewport, colorScheme};
-};
+const CONTEXT_OPTIONS = {baseURL, viewport: LTR.viewport, colorScheme: LTR.colorScheme};
 
 // By the address too: another port is another origin, where the profile is signed in to nothing
 const profile = path.join(ROOT, 'tmp/ui-check-profiles', `${id}-${new URL(baseURL).host.replace(':', '-')}`);
@@ -416,7 +420,7 @@ async function signInForOffline() {
   // under its name only once it is whole: a run stopped halfway leaves one with no chats in it
   const unfinished = profile + '.new';
   fs.rmSync(unfinished, {recursive: true, force: true});
-  const context = await chromium.launchPersistentContext(unfinished, contextOptions('ltr'));
+  const context = await chromium.launchPersistentContext(unfinished, CONTEXT_OPTIONS);
   try {
     const page = context.pages()[0];
     await page.goto('/', {timeout: BOOT_TIMEOUT});
@@ -432,29 +436,31 @@ async function signInForOffline() {
 const shots = [];
 let isOk = true;
 // what a --url serves may change with no file of this checkout edited
-const isWarm = !options.app && !options.init && !options.fresh && !options.url;
-const warm = isWarm ? await takeWarmBrowser(path.join(ROOT, 'tmp/ui-check-browser'), [NO_NETWORK]) : undefined;
-const browser = warm?.browser ?? await chromium.launch({args: options.app ? [] : [NO_NETWORK]});
-let sandbox;
+const isWarm = !options.offline && !options.init && !options.fresh && !options.url;
+const warmDir = path.join(ROOT, 'tmp/ui-check-browser' + (options.app ? '-' + id : ''));
+const browserArgs = options.app ? [] : [NO_NETWORK];
+// a run that was killed has left the app open there, and this one would be a second client on its key
+if(options.app && !isWarm) await closeWarmBrowser(warmDir);
+const warm = isWarm ? await takeWarmBrowser(warmDir, browserArgs) : undefined;
+const browser = warm?.browser ?? await chromium.launch({args: browserArgs});
+let sandbox, offlineContext;
 try {
-  if(options.offline) await signInForOffline();
-  // the sandbox's page is loaded once for all the views, the app's for each: the app reads the direction as it starts
-  if(!options.app) {
-    sandbox = await prepareSandbox(await preparePage(warm ? browser.contexts()[0] : await browser.newContext(contextOptions('ltr'))));
+  if(options.offline) {
+    await signInForOffline();
+    offlineContext = await chromium.launchPersistentContext(profile, {...CONTEXT_OPTIONS, args: [NO_NETWORK]});
   }
 
+  const context = offlineContext ?? (warm ? browser.contexts()[0] : await browser.newContext(CONTEXT_OPTIONS));
+  context.setDefaultTimeout(ACTION_TIMEOUT);
+  context.setDefaultNavigationTimeout(BOOT_TIMEOUT);
+  if(options.init) await context.addInitScript({path: options.init});
+  const [blankPage] = context.pages();
+  if(!options.app) sandbox = await prepareSandbox(watchPage(blankPage ?? await context.newPage()));
   // the first view that fails ends the run: steps out of time may still be pressing things on the page
   for(const view of views) {
-    if(sandbox) {
-      isOk = await checkView(sandbox.page, view, shots, sandbox);
-    } else {
-      const context = options.offline ?
-        await chromium.launchPersistentContext(profile, {...contextOptions(view), args: [NO_NETWORK]}) :
-        await browser.newContext(contextOptions(view));
-      isOk = await checkView(await preparePage(context), view, shots);
-      await context.close();
-    }
-
+    isOk = await checkView(sandbox?.page ?? watchPage(await context.newPage()), view, shots, sandbox);
+    // The app starts anew in every view, on a page of its own. Tabs the steps have opened go with it; the blank one keeps the browser open.
+    if(options.app) await Promise.all(context.pages().map((page) => page !== blankPage && page.close()));
     if(!isOk) break;
   }
 
@@ -463,6 +469,8 @@ try {
   isOk = false;
   console.error(describeError(error));
 }
+
+await offlineContext?.close();
 
 if(warm) await limitTime(leaveSandbox(sandbox), STORY_TIMEOUT, 'leaving the page').catch(warm.discard);
 await browser.close();

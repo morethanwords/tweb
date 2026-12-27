@@ -2,24 +2,30 @@
  * A dev server just started runs Babel and Sass over the whole app again: ~16 of the ~22 s before its first signed-in
  * page. This keeps what they make of a source on disk, in one directory for all checkouts (a path inside the checkout is
  * stored as a mark), so a fresh worktree starts warm too. Vite's Full Bundle Mode only: served module by module,
- * vite:css-analysis also reads the class map vite:css leaves behind, which a reused result does not.
+ * vite:css-analysis also reads the class map vite:css leaves behind, which a reused result does not. And the sandbox
+ * suites' static build, made anew after every edit: 20 s with it, 35-40 without.
  */
 import {createHash} from 'crypto';
-import {mkdirSync, promises, readdirSync, readFileSync, renameSync, statSync, writeFileSync, utimesSync} from 'fs';
+import {accessSync, constants, mkdirSync, promises, readdirSync, readFileSync, renameSync, statSync, writeFileSync, utimesSync} from 'fs';
 import {join, resolve} from 'path';
 import {version as viteVersion, type Plugin} from 'vite';
+import {VITE_CONFIG_FILES} from './e2e-hash.mjs';
+import {mainCheckout} from './preview-registry.mjs';
 import {BUILD_SCOPED_REFERENCE, collectWatchFiles, CSS_CACHE_CHECKED, HTML_PROXY} from './watch-transform-cache.mjs';
 
 type Result = {code: string, [key: string]: unknown};
 type Entry = {result?: Result, css?: Result, deps?: [file: string, hash: string][], map?: string, /** the entries of its source maps */ maps?: string[]};
 type Handler = (this: any, code: string, id: string, ...args: unknown[]) => Promise<Result | null | undefined>;
 
+const DIR = join(mainCheckout, 'tmp/dev-transform-cache');
 const CHECKOUT_MARK = '%CHECKOUT%';
-// ~1000 entries (~90 MB) are one state of the app; every edit adds one
-const MAX_ENTRIES = 6000;
-const KEEP_ENTRIES = 4000;
+// ~1000 entries (~90 MB) are one state of the app, as many again (~30 MB) that of its static build; every edit adds one
+const MAX_ENTRIES = 8000;
+const KEEP_ENTRIES = 5000;
 
 export const CSS_MAP_PATH = '/_css-map/';
+// what a build puts for a file of public/, known only to the process that made it
+const PROCESS_SCOPED_REFERENCE = /__VITE_PUBLIC_ASSET__/;
 const INLINE_CSS_MAP = /\/\*# sourceMappingURL=data:application\/json;base64,([\w+/=]+) \*\//;
 
 const hash = (...parts: string[]) => {
@@ -37,10 +43,9 @@ const readIfAny = (path: string) => {
 };
 
 function openCache(dir: string, root: string) {
-  mkdirSync(dir, {recursive: true});
   // what a result depends on besides its source: the installed packages and how the config sets them up
   const version = hash(...[
-    'node_modules/.pnpm/lock.yaml', 'package.json', 'vite.config.ts', 'scripts/dev-transform-cache.ts'
+    'node_modules/.pnpm/lock.yaml', 'package.json', 'scripts/dev-transform-cache.ts', ...VITE_CONFIG_FILES
   ].map((path) => readIfAny(resolve(root, path))));
   const pathOf = (key: string) => join(dir, key + '.json');
 
@@ -82,15 +87,29 @@ function openCache(dir: string, root: string) {
   };
 }
 
-export default function devTransformCache(dir: string): Plugin {
+function isWritable(dir: string) {
+  try {
+    mkdirSync(dir, {recursive: true});
+    accessSync(dir, constants.W_OK);
+    return true;
+  } catch{
+    return false;
+  }
+}
+
+export default function devTransformCache(command: 'serve' | 'build'): Plugin {
+  const isBuild = command === 'build';
   let cache: ReturnType<typeof openCache> | undefined;
 
   return {
     name: 'dev-transform-cache',
-    apply: 'serve',
+    apply: command,
     configResolved(config) {
-      if(!config.experimental.bundledDev) return;
-      const {key: keyOf, read, write, touch} = cache = openCache(dir, config.root);
+      if(!isBuild && !config.experimental.bundledDev) return;
+      // a worktree in a sandbox may write to itself alone
+      if(!isWritable(DIR)) return;
+      const {key, read, write, touch} = cache = openCache(DIR, config.root);
+      const keyOf = (kind: string, id: string, code: string) => key(`${command} ${config.isProduction} ${kind}`, id, code);
       const wrap = (name: string, make: (handler: Handler) => Handler) => {
         const plugin = config.plugins.find((plugin) => plugin.name === name) as any;
         const hook = plugin.transform;
@@ -138,9 +157,16 @@ export default function devTransformCache(dir: string): Plugin {
       wrap('vite:css-post', (handler) => async function(code, id, ...args) {
         const made = compiled.get(id);
         compiled.delete(id);
-        if(made?.known) return made.known.result;
+        if(made?.known) {
+          // where a build collects the CSS its chunks get
+          if(isBuild) await handler.call(this, code, id, ...args);
+          return made.known.result;
+        }
+
         const result = await handler.call(noting(this, id), code, id, ...args);
-        if(!made || !result?.code || emits.has(id) || BUILD_SCOPED_REFERENCE.test(result.code)) return result;
+        // of a stylesheet that is no CSS module a build makes an empty module
+        if(!made || typeof(result?.code) !== 'string' || emits.has(id)) return result;
+        if([code, result.code].some((text) => BUILD_SCOPED_REFERENCE.test(text) || PROCESS_SCOPED_REFERENCE.test(text))) return result;
 
         // A stylesheet's map is inline and twice its size, in what every page loads: it is served on its own instead.
         const maps: string[] = [];

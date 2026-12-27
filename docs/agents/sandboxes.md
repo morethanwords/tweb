@@ -133,9 +133,10 @@ Either way every `rootScope.managers` call is answered from
 
   Steps of your own have to know what it does for them: a toast takes the next click to itself,
   and a row's ripple covers its text, so a click on the text waits forever. `--app` opens the
-  signed-in app on a preview of its own (stop it afterwards), `--offline` starts it with no network;
-  the head of the script lists the rest. The page keeps what earlier steps changed in the app's state;
-  `--fresh` takes a new browser. The very first edit after a preview's start can take the server ~5 s
+  signed-in app on a preview of its own (stop it afterwards), in 2-3 s after the first run: use it
+  for scenarios in the app too, a script that starts a browser waits 7-9 s for it every time.
+  `--offline` starts it with no network; the head of the script lists the rest. The page keeps what
+  earlier steps changed in the app's state; `--fresh` takes a new browser. The very first edit after a preview's start can take the server ~5 s
   to notice: a run right after it may still show the old code.
 - `window.popupSandbox` (`ready` / `show` / `hide` / `list` / `open` /
   `closePopups` / `calls` / `unhandled`) drives the same registry from a script;

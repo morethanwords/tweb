@@ -35,7 +35,7 @@ export const appServer = (port = PORT, bundled = true) => {
         ...(warmHash ? ['--warm-hash', warmHash] : [])
       ],
       ...commonOptions,
-      memoryMb: warmHash ? 512 : 4608
+      memoryMb: warmHash ? 512 : 3072
     };
   }
   return viteServer(

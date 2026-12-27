@@ -31,13 +31,26 @@ async function connect(dir) {
     const browser = await chromium.connectOverCDP(endpoint, {timeout: CONNECT_TIMEOUT, isLocal: true});
     const [page, ...opened] = browser.contexts()[0].pages();
     // a tab a story opened may be taken for the sandbox; a page left busy for good answers nothing, and would hold every run after it
-    if(opened.length || !await withTimeout(page.evaluate(() => true), CONNECT_TIMEOUT)) return;
-    fs.utimesSync(endpointFile(dir), new Date(), new Date());
-    return browser;
+    if(!opened.length && await withTimeout(page.evaluate(() => true), CONNECT_TIMEOUT)) {
+      fs.utimesSync(endpointFile(dir), new Date(), new Date());
+      return browser;
+    }
   } catch{}
+  await closeWarmBrowser(dir);
 }
 
 const forget = (dir) => fs.rmSync(endpointFile(dir), {force: true});
+
+/** Closes the browser at once, whatever is open in it */
+export async function closeWarmBrowser(dir) {
+  const endpoint = readEndpoint(dir);
+  if(!endpoint) return;
+  forget(dir);
+  // not through Playwright, which waits for every page to answer, one busy for good too
+  const socket = new WebSocket(endpoint);
+  socket.onopen = () => socket.send(JSON.stringify({id: 1, method: 'Browser.close'}));
+  await withTimeout(new Promise((resolve) => socket.onclose = resolve), CONNECT_TIMEOUT);
+}
 
 async function start(dir, args) {
   forget(dir);

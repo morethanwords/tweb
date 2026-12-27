@@ -7,6 +7,7 @@ import path from 'node:path';
 const SKIP_DIRS = new Set(['node_modules', '.git']);
 const SKIP_FILE_RE = /(?:\.(?:test|spec)\.[cm]?[jt]sx?|\.module\.d\.scss\.ts|^\.DS_Store)$/;
 const E2E_IMPORT_RE = /['"`](\/(?:src|e2e\/fixtures)\/[\w./-]+\.(?:tsx?|scss))['"`]/g;
+export const VITE_CONFIG_FILES = ['vite.config.ts', 'vite.e2e.config.ts', 'vite.popups-e2e.config.ts'];
 const ROOT_CONFIG_FILES = [
   'index.html',
   'sw.ts',
@@ -19,9 +20,7 @@ const ROOT_CONFIG_FILES = [
   'node_modules/.pnpm/lock.yaml',
   'pnpm-workspace.yaml',
   'tsconfig.json',
-  'vite.config.ts',
-  'vite.e2e.config.ts',
-  'vite.popups-e2e.config.ts'
+  ...VITE_CONFIG_FILES
 ];
 
 export function namedE2eModules(rootDir) {
