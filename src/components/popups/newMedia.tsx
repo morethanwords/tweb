@@ -1213,8 +1213,9 @@ export default function showNewMediaPopup(
   }
 
   function canGroupSomething() {
-    const {media, files, audio} = partition();
-    return media.length > 1 || files.length > 1 || audio.length > 1;
+    let can = false;
+    iterate((sendFileDetails) => can ||= sendFileDetails.length > 1, {...willAttach, group: true});
+    return can;
   }
 
   function canToggleSpoilers(toggle: boolean, single: boolean) {
@@ -1298,15 +1299,24 @@ export default function showNewMediaPopup(
     return wrapMediaEditorBlobInFile(params.file as File, result.blob, editResult.isVideo);
   }
 
+  function getOutgoingFile(params: SendFileParams, editResult = params.editResult) {
+    return prepareEditedFileForSending(params, editResult) ||
+      convertedFiles.get(params.file as File)?.file ||
+      params.scaledBlob ||
+      params.file;
+  }
+
+  // * the server takes a WebP file into no album (MEDIA_EMPTY for the whole of it): it goes alone, as on Android
+  function goesAlone(params: SendFileParams, type = willAttach.type) {
+    return !shouldCompress(params.file, type) && getFileMimeType(getOutgoingFile(params)) === 'image/webp';
+  }
+
   function prepareFileForSending(params: SendFileParams, chosen?: ChosenAtSend) {
     const spoiler = chosen ? chosen.spoiler : !!params.spoiler;
     const editResult = chosen ? chosen.editResult : params.editResult;
     return {
       ...params,
-      file: prepareEditedFileForSending(params, editResult) ||
-        convertedFiles.get(params.file as File)?.file ||
-        params.scaledBlob ||
-        params.file,
+      file: getOutgoingFile(params, editResult),
       width: editResult?.width || params.width,
       height: editResult?.height || params.height,
       spoiler,
@@ -2590,7 +2600,11 @@ export default function showNewMediaPopup(
         const file = sendFileDetails[i].file;
         const _isAudio = AUDIO_MIME_TYPES_SUPPORTED.has(getFileMimeType(file) as any);
         isAudio ??= _isAudio;
-        if(_isAudio !== isAudio || shouldCompress(firstFile, type) !== shouldCompress(file, type)) {
+        if(
+          _isAudio !== isAudio ||
+          shouldCompress(firstFile, type) !== shouldCompress(file, type) ||
+          (k && (goesAlone(sendFileDetails[i - k], type) || goesAlone(sendFileDetails[i], type)))
+        ) {
           break;
         }
       }

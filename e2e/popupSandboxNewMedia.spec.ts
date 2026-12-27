@@ -82,6 +82,9 @@ test.describe('paid messages', () => {
       const {useMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
       useMockManagers(); // * no story is opened to bring them: the popup is given a chat of its own
       const {makeMp3} = await window.e2eImport('/src/tests/fixtures/taggedMp3.ts');
+      const {WEBP_PICTURE_URLS} = await window.e2eImport('/src/tests/fixtures/webpPictures.ts');
+      const webp = await (await fetch(WEBP_PICTURE_URLS.still)).blob();
+      const contents: Record<string, BlobPart> = {'audio/mpeg': makeMp3([]), 'image/webp': webp};
       const {makeSendingChat} = await window.e2eImport('/src/components/popupSandbox/stories/misc.ts');
       const composer = {value: draft};
       const sendingChat = makeSendingChat(chatStub);
@@ -112,7 +115,7 @@ test.describe('paid messages', () => {
             }
           }
         }
-      }, files.map(([name, type]) => new File([type === 'audio/mpeg' ? makeMp3([]) : 'sandbox'], name, {type})), 'document');
+      }, files.map(([name, type]) => new File([contents[type] ?? 'sandbox'], name, {type})), 'document');
     }, {files, draft, price: PRICE, payment});
 
     const popup = page.locator('.popup-new-media.active');
@@ -162,6 +165,28 @@ test.describe('paid messages', () => {
     const popup = await attach(page, {files: [['a.mp3', 'audio/mpeg'], ['b.txt', 'text/plain']], caption: 'hello'});
     await expect(badge(popup)).toHaveText(stars(3));
     expect(await send(page, popup)).toEqual({confirmed: 3, sent: 3});
+  });
+
+  test('WebP files go one by one, out of any album: the server refuses an album with one', async({page}) => {
+    const popup = await attach(page, {
+      files: [
+        ['a.txt', 'text/plain'],
+        ['b.txt', 'text/plain'],
+        ['c.webp', 'image/webp'],
+        ['d.webp', 'image/webp'],
+        ['e.txt', 'text/plain'],
+        ['f.txt', 'text/plain']
+      ],
+      caption: 'hello'
+    });
+    await expect(badge(popup)).toHaveText(stars(7));
+    expect(await send(page, popup)).toEqual({confirmed: 7, sent: 7});
+    expect((await getSentGroups(page)).map(({files}) => files.map(({name}) => name))).toEqual([
+      ['a.txt', 'b.txt'],
+      ['c.webp'],
+      ['d.webp'],
+      ['e.txt', 'f.txt']
+    ]);
   });
 
   test('a caption taken over from the composer is paid for as one typed in the popup is', async({page}) => {
@@ -396,11 +421,11 @@ test.describe('panoramas, animations and send races', () => {
     await expect(popup.locator('.popup-item-document')).toHaveCount(2);
     expect(await page.evaluate(() => window.popupSandbox.calls().filter(({method}) => method === 'sendGrouped').length)).toBe(0);
 
-    const [stillSent, animationsSent] = await sendGrouped(page, 2);
+    const [stillSent, ...animationsSent] = await sendGrouped(page, 3);
     expect(stillSent.files.map(({isMedia}) => isMedia)).toEqual([true]);
-    expect(animationsSent.files.map(({name, isMedia}) => ({name, isMedia}))).toEqual([
-      {name: 'sandbox-animation.webp', isMedia: false},
-      {name: 'sandbox-animation-2.webp', isMedia: false}
+    expect(animationsSent.map(({files}) => files.map(({name, isMedia}) => ({name, isMedia})))).toEqual([
+      [{name: 'sandbox-animation.webp', isMedia: false}],
+      [{name: 'sandbox-animation-2.webp', isMedia: false}]
     ]);
 
     await closeStory(page, {surface: undefined});
