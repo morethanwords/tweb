@@ -166,6 +166,15 @@ function setViewportHeightListeners() {
   bindVH(getAppWindow());
   onAppWindowChange((win) => bindVH(win));
 
+  // iOS may still report the old innerHeight in the `resize` of a turned phone and send no other one after it
+  // (webkit.org/b/170595): read it again once the visual viewport follows. The keyboard leaves innerHeight as it is.
+  const {visualViewport} = window;
+  if(IS_APPLE_MOBILE && visualViewport) {
+    visualViewport.addEventListener('resize', () => {
+      if(visualViewport.scale < 1.01) setVH();
+    });
+  }
+
   if(IS_STICKY_INPUT_BUGGED) {
     const toggleResizeMode = () => {
       setViewportVH = tabId === 1 && IS_STICKY_INPUT_BUGGED && !overlayCounter.isOverlayActive;
