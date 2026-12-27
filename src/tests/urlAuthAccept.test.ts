@@ -4,10 +4,12 @@ import '@/tests/mocks/appImManagerUi';
 
 const mocks = vi.hoisted(() => ({
   confirmationPopup: vi.fn(),
-  safeWindowOpen: vi.fn()
+  safeWindowOpen: vi.fn(),
+  showUrlAuthPopup: vi.fn()
 }));
 
 vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
+vi.mock('@components/popups/urlAuth', () => ({default: mocks.showUrlAuthPopup}));
 vi.mock('@helpers/dom/safeWindowOpen', () => ({default: mocks.safeWindowOpen}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: async() => document.createElement('span')}));
 
@@ -44,6 +46,7 @@ function makeHost(requestUrlAuth: () => Promise<UrlAuthResult>, acceptUrlAuth?: 
     managers: {
       appSeamlessLoginManager: {
         requestUrlAuth: vi.fn(requestUrlAuth),
+        declineUrlAuth: vi.fn(async() => true),
         ...(acceptUrlAuth && {acceptUrlAuth: vi.fn(acceptUrlAuth)})
       }
     }
@@ -227,5 +230,136 @@ describe('a login button with no login to offer', () => {
     expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
     expect(toastNew).not.toHaveBeenCalled();
     expect(mocks.confirmationPopup).not.toHaveBeenCalled();
+  });
+});
+
+test('a login button pressed without the login refuses it and opens its own link', async() => {
+  const host = makeHost(async() => request, loggedIn);
+  const {declineUrlAuth} = host.managers.appSeamlessLoginManager;
+  mocks.confirmationPopup.mockResolvedValueOnce([false, false]);
+  await pressButton(host);
+  await vi.waitFor(() => expect(mocks.safeWindowOpen).toHaveBeenCalledWith(URL));
+
+  expect(declineUrlAuth).toHaveBeenCalledWith(URL);
+  expect(host.managers.appSeamlessLoginManager.acceptUrlAuth).not.toHaveBeenCalled();
+});
+
+test('a login button whose link has expired says so and opens nothing', async() => {
+  await logIn(async() => {
+    throw {type: 'URL_EXPIRED'};
+  });
+
+  expect(toastNew).toHaveBeenCalledWith({langPackKey: 'BotAuthLoggedInFailNoDomain'});
+  expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+});
+
+describe('a button whose login needs the login window', () => {
+  const ask = async(outcome: () => Promise<any>) => {
+    mocks.showUrlAuthPopup.mockImplementationOnce(outcome);
+    await pressButton(makeHost(async() => ({...request, match_codes: ['1', '2']})));
+    await vi.waitFor(() => expect(mocks.showUrlAuthPopup).toHaveBeenCalled());
+    await pause(0);
+  };
+
+  test('says a refused login failed instead of opening the site', async() => {
+    await ask(async() => {
+      throw {type: 'MATCH_CODE_INVALID'};
+    });
+    expect(toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
+    expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+  });
+
+  test('declined opens its own link', async() => {
+    await ask(async() => 'declined');
+    expect(mocks.safeWindowOpen).toHaveBeenCalledWith(URL);
+  });
+});
+
+test.each([
+  ['a link is a refusal', LINK, 1],
+  ['a button is nothing', BUTTON, 0]
+])('closing the question of %s', async(_, target, times) => {
+  const host = makeHost(async() => request);
+  const {declineUrlAuth} = host.managers.appSeamlessLoginManager;
+  mocks.confirmationPopup.mockRejectedValueOnce(undefined);
+  await pressButton(host, target);
+  await vi.waitFor(() => expect(mocks.confirmationPopup).toHaveBeenCalled());
+  await pause(0);
+  expect(declineUrlAuth).toHaveBeenCalledTimes(times);
+  expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+});
+
+describe('a link that confirms a login', () => {
+  const OAUTH_URL = 'tg://oauth?token=a%2Bb&x=1';
+  const LINKS = [
+    [OAUTH_URL, OAUTH_URL],
+    ['tg://resolve?domain=oauth&startapp=abc', 'tg://resolve?domain=oauth&startapp=abc'],
+    ['https://t.me/oauth?startapp=abc', 'tg://resolve?domain=oauth&startapp=abc']
+  ];
+
+  const launch = async(url: string, requestUrlAuth: () => Promise<UrlAuthResult>) => {
+    const host = {
+      ...makeHost(requestUrlAuth),
+      handleUrlAuth: prototype.handleUrlAuth,
+      openUrl: vi.fn()
+    };
+    prototype.openLaunchUrl.call(host, url);
+    await pause(0);
+    return host;
+  };
+
+  test.each(LINKS)('%s asks for nothing from inside the app', async(url) => {
+    const host = makeHost(async() => request);
+    await pressButton(host, {url});
+    await pressButton(host, {...BUTTON, url});
+
+    expect(host.managers.appSeamlessLoginManager.requestUrlAuth).not.toHaveBeenCalled();
+  });
+
+  test.each(LINKS)('%s the app is opened with is sent whole and confirmed in the login window', async(url, sent) => {
+    mocks.showUrlAuthPopup.mockResolvedValueOnce(undefined);
+    const host = await launch(url, async() => request);
+
+    expect(host.managers.appSeamlessLoginManager.requestUrlAuth.mock.calls).toEqual([[sent, undefined, undefined, undefined]]);
+    await vi.waitFor(() => expect(mocks.showUrlAuthPopup).toHaveBeenCalledTimes(1));
+    expect(mocks.showUrlAuthPopup.mock.calls[0][0]).toMatchObject({url: sent, request});
+    expect(mocks.confirmationPopup).not.toHaveBeenCalled();
+    expect(host.openUrl).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    'tg://resolve?domain=telegram',
+    'tg://resolve?domain=oauth',
+    'https://t.me/telegram?startapp=abc',
+    'https://example.com/oauth?startapp=abc'
+  ])('%s is not one', async(url) => {
+    const host = await launch(url, async() => request);
+
+    expect(host.openUrl).toHaveBeenCalledWith(url);
+    expect(host.managers.appSeamlessLoginManager.requestUrlAuth).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['URL_EXPIRED', 'BotAuthLoggedInFailNoDomain'],
+    ['INPUT_METHOD_INVALID_1', 'Error.AnError']
+  ])('refused with %s says so and opens nothing', async(type, langPackKey) => {
+    await launch(OAUTH_URL, async() => {
+      throw {type};
+    });
+
+    expect(toastNew).toHaveBeenCalledWith({langPackKey});
+    expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+  });
+
+  test('says when the number was not given', async() => {
+    const name = document.createElement('b');
+    mocks.showUrlAuthPopup.mockResolvedValueOnce({result: {_: 'urlAuthResultAccepted'}, name, withoutPhone: true});
+    await launch(OAUTH_URL, async() => request);
+    await vi.waitFor(() => expect(toastNew).toHaveBeenCalled());
+
+    expect(toastNew).toHaveBeenCalledWith({
+      langPackKey: 'BotAuthLoggedInSuccessWithoutPhoneNumber',
+      langPackArguments: [name]
+    });
   });
 });

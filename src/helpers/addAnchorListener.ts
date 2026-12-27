@@ -12,6 +12,7 @@ type InternalLinkAnchorType =
   | 'addstickers'
   | 'im'
   | 'resolve'
+  | 'oauth'
   | 'privatepost'
   | 'voicechat'
   | 'call'

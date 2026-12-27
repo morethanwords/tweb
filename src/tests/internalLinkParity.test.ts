@@ -175,6 +175,20 @@ const MENU_BOT = {_: 'user', id: BOT_ID, pFlags: {bot: true, bot_attach_menu: tr
 const PEER_ID = (100 as ChatId).toPeerId(true);
 const CHANNEL = {_: 'channel', id: 1000000001, pFlags: {}};
 
+test.each([
+  ['tg_oauth', 'tg://oauth?token=abc'],
+  ['tg_resolve', 'tg://resolve?domain=oauth&startapp=abc'],
+  ['im', 'https://t.me/oauth?startapp=abc'],
+  ['showMaskedAlert', 'https://t.me/oauth?startapp=abc']
+])('%s does nothing for a link that confirms a login: %s', async(handler, href) => {
+  await click(handler, href, 'example.com');
+  await pause(0);
+
+  for(const mock of Object.values(mocks)) {
+    if(vi.isMockFunction(mock)) expect(mock).not.toHaveBeenCalled();
+  }
+});
+
 describe('contact token links', () => {
   test('make the owner of the link a contact and open the chat with them', async() => {
     mocks.importContactToken.mockResolvedValue({_: 'user', id: USER_ID, pFlags: {}});

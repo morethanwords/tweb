@@ -49,6 +49,8 @@ import crossfadeContent, {STATUS_CROSSFADE_DURATION} from '@helpers/dom/crossfad
 import whichChild from '@helpers/dom/whichChild';
 import singleInstance from '@lib/singleInstance';
 import {hideToast, toast, toastNew} from '@components/toast';
+import toastError from '@components/toastError';
+import getOAuthUrl from '@lib/richTextProcessor/getOAuthUrl';
 import debounce from '@helpers/schedulers/debounce';
 import pause from '@helpers/schedulers/pause';
 import MEDIA_MIME_TYPES_SUPPORTED from '@environment/mediaMimeTypesSupport';
@@ -1464,9 +1466,17 @@ export class AppImManager extends EventListenerBase<{
     peerId?: PeerId,
     mid?: number,
     buttonId?: number,
-    url: string
-  }) {
-    const {peerId, mid, buttonId, url} = options;
+    url: string,
+    /** The app was opened with this link (openLaunchUrl): a login started elsewhere, with no page of its own to open */
+    isLaunchUrl?: boolean
+  }): Promise<void> {
+    const {peerId, mid, buttonId, url, isLaunchUrl} = options;
+    if(!isLaunchUrl && getOAuthUrl(url)) {
+      return Promise.resolve();
+    }
+
+    const managers = bindManagersToSession(this.managers);
+    const session = getManagersSession(managers);
 
     // ! the url comes off a keyboard button, i.e. off the wire, so it opens through the same helper as every other url in
     // the client: protocol filter and lookalike-host confirmation included. The link the login gave, else the button's
@@ -1477,12 +1487,38 @@ export class AppImManager extends EventListenerBase<{
       return !!link;
     };
     // a request the server refused opens the link all the same, as tdesktop does (but for an account left meanwhile)
-    const onRefused = (open: () => void) => (err: ApiError) => {
-      if(err?.type !== 'MIDDLEWARE') {
+    const onRefused = (open: () => void, isRequest?: boolean) => (err: ApiError) => {
+      // an expired link still opens from a button when the login could not even be asked for
+      if(err?.type === 'URL_EXPIRED' && !(isRequest && mid)) {
+        if(!isSessionLeaving(session)) toastNew({langPackKey: 'BotAuthLoggedInFailNoDomain'});
+      } else if(isLaunchUrl) {
+        toastError(err, 'url auth', managers);
+      } else if(err?.type !== 'MIDDLEWARE') {
         open();
       }
     };
     const onUrlAuthError = onRefused(() => openUrlAuthResult());
+    // a login the server took, with no link to go on to: the user is told it went through (Android's
+    // OAuthSheet, tdesktop's url_auth_box) - on the account that logged in, not over the one a switch is bringing in
+    const onLoggedIn = (acceptedResult: UrlAuthResult, name: HTMLElement, withoutPhone?: boolean) => {
+      if(isSessionLeaving(session)) {
+        return;
+      }
+
+      const isAccepted = acceptedResult._ === 'urlAuthResultAccepted';
+      if(isLaunchUrl && !isAccepted) {
+        toastError(undefined, 'url auth not accepted', managers);
+        return;
+      }
+
+      const opened = openUrlAuthResult(acceptedResult);
+      if(!opened && isAccepted) {
+        toastNew({
+          langPackKey: withoutPhone ? 'BotAuthLoggedInSuccessWithoutPhoneNumber' : 'BotAuthLoggedInSuccess',
+          langPackArguments: [name]
+        });
+      }
+    };
     // no login to offer (the server's default, or its refusal): the button is a link whose address the user has not
     // seen, and opens as a link button does - asked about first, unless the server vouches for its host
     // (tdesktop's HiddenUrlClickHandler::Open in url_auth_box.cpp). Clicked in the main window's document, where its
@@ -1499,9 +1535,31 @@ export class AppImManager extends EventListenerBase<{
     };
 
     const onUrlAuthResult = async(urlAuthResult: UrlAuthResult): Promise<void> => {
-      const managers = bindManagersToSession(this.managers);
-      const session = getManagersSession(managers);
       if(urlAuthResult._ === 'urlAuthResultRequest') {
+        const {pFlags, match_codes: matchCodes, user_id_hint: userIdHint, browser, platform, ip, region} = urlAuthResult;
+        // what the question of a plain login has no place for
+        if(
+          isLaunchUrl || pFlags.is_app || pFlags.request_phone_number ||
+          matchCodes?.length || userIdHint || browser || platform || ip || region
+        ) {
+          try {
+            const {default: showUrlAuthPopup} = await import('@components/popups/urlAuth');
+            const login = await showUrlAuthPopup({
+              managers,
+              url,
+              request: urlAuthResult,
+              button: peerId && mid ? {peerId, mid, buttonId} : undefined
+            });
+            if(login === 'declined') safeWindowOpen(url);
+            else if(login) onLoggedIn(login.result, login.name, login.withoutPhone);
+          } catch(err) {
+            // a wrong code or a refusal here does not let on to the site as if logged in (Android's OAuthSheet)
+            onRefused(() => toastError(err as ApiError, 'url auth', managers))(err as ApiError);
+          }
+
+          return;
+        }
+
         const b = document.createElement('b');
         b.append(urlAuthResult.domain);
         const peerTitle = await wrapPeerTitle({peerId: rootScope.myId});
@@ -1547,9 +1605,19 @@ export class AppImManager extends EventListenerBase<{
           });
         }
 
-        const [logInChecked, allowMessagesChecked] = await confirmationPromise;
+        let answer: boolean[];
+        try {
+          answer = await confirmationPromise;
+        } catch{
+          // closing the question of a link is a refusal, of a button is nothing (tdesktop's RequestUrl and RequestButton)
+          if(!mid && !isSessionLeaving(session)) managers.appSeamlessLoginManager.declineUrlAuth(url).catch(noop);
+          return;
+        }
+
+        const [logInChecked, allowMessagesChecked] = answer;
 
         if(!logInChecked) {
+          managers.appSeamlessLoginManager.declineUrlAuth(url).catch(noop);
           safeWindowOpen(url);
           return;
         }
@@ -1563,30 +1631,27 @@ export class AppImManager extends EventListenerBase<{
           buttonId,
           allowMessagesChecked
         ).then((acceptedResult) => {
-          // a login the server took, with no link to go on to: the user is told it went through (Android's
-          // OAuthSheet, tdesktop's url_auth_box) - on the account that logged in, not over the one a switch is bringing in
-          const opened = openUrlAuthResult(acceptedResult);
-          if(!opened && acceptedResult._ === 'urlAuthResultAccepted' && !isSessionLeaving(session)) {
-            const domain = b.cloneNode(true) as HTMLElement;
-            keepLeftToRight(domain);
-            toastNew({langPackKey: 'BotAuthLoggedInSuccess', langPackArguments: [domain]});
-          }
+          const domain = b.cloneNode(true) as HTMLElement;
+          keepLeftToRight(domain);
+          onLoggedIn(acceptedResult, domain);
         }, onUrlAuthError);
       } else if(urlAuthResult._ === 'urlAuthResultAccepted') {
         openUrlAuthResult(urlAuthResult);
+      } else if(isLaunchUrl) {
+        toastError(undefined, 'url auth not offered', managers);
       } else {
         openHiddenUrl();
       }
     };
 
-    return this.managers.appSeamlessLoginManager.requestUrlAuth(
+    return managers.appSeamlessLoginManager.requestUrlAuth(
       url,
       peerId,
       mid,
       buttonId
     ).then((urlAuthResult) => {
       onUrlAuthResult(urlAuthResult);
-    }, onRefused(openHiddenUrl));
+    }, onRefused(openHiddenUrl, true));
   }
 
   private handleAutologinDomains() {
@@ -2033,6 +2098,16 @@ export class AppImManager extends EventListenerBase<{
     return (window as any)[onclick](a);
   }
 
+  /** The link the app was opened with from outside (`#?tgaddr=`) */
+  private openLaunchUrl(url: string) {
+    const oauthUrl = getOAuthUrl(url);
+    if(oauthUrl) {
+      this.handleUrlAuth({url: oauthUrl, isLaunchUrl: true});
+    } else {
+      this.openUrl(url);
+    }
+  }
+
   private onHashChange = (hash: string, saveState?: boolean) => {
     try {
       this.onHashChangeUnsafe(hash, saveState);
@@ -2057,7 +2132,7 @@ export class AppImManager extends EventListenerBase<{
 
     if(params.tgaddr) {
       appNavigationController.replaceState();
-      this.openUrl(params.tgaddr);
+      this.openLaunchUrl(params.tgaddr);
       return;
     }
 

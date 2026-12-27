@@ -41,6 +41,7 @@ import {getMiddleware} from '@helpers/middleware';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import showStarGiftInfoPopup from '@components/popups/starGiftInfo';
 import noop from '@helpers/noop';
+import getOAuthUrl from '@lib/richTextProcessor/getOAuthUrl';
 import appSidebarRight from '@components/sidebarRight';
 import pause from '@helpers/schedulers/pause';
 import namedPromises from '@helpers/namedPromises';
@@ -141,6 +142,8 @@ const getLinkReferer = ({ref, start, startapp}: {ref?: string, start?: string, s
   return prefix ? param.slice(prefix.length) : undefined;
 };
 
+const isOAuthAnchor = (element?: HTMLAnchorElement) => !!element && !!getOAuthUrl(element.href);
+
 export class InternalLinkProcessor {
   protected managers: TabManagers;
   private processingAddAiStyleSlugs: Set<string> = new Set();
@@ -173,7 +176,15 @@ export class InternalLinkProcessor {
 
     addAnchorListener<{}>({
       name: 'showMaskedAlert',
-      callback: ({element}) => element && confirmOpenLink(element)
+      callback: ({element}) => element && !isOAuthAnchor(element) && confirmOpenLink(element)
+    });
+
+    // * a link that confirms a login works only when the app is opened with it (AppImManager.openLaunchUrl): pressed
+    // * inside the app it does nothing (tdesktop's InternalPassportOrOAuthLink)
+    addAnchorListener<{}>({
+      name: 'oauth',
+      protocol: 'tg',
+      callback: noop
     });
 
     addAnchorListener<{}>({
@@ -425,6 +436,10 @@ export class InternalLinkProcessor {
     }>({
       name: 'im',
       callback: async({pathnameParams, uriParams, element, masked}) => {
+        if(isOAuthAnchor(element)) {
+          return;
+        }
+
         // t.me/s/<username> is the web page of a chat, and names it as t.me/<username> does (Android reads it so)
         if(pathnameParams?.[0] === 's' && pathnameParams.length > 1) {
           pathnameParams = pathnameParams.slice(1);
@@ -564,6 +579,10 @@ export class InternalLinkProcessor {
       name: 'resolve',
       protocol: 'tg',
       callback: ({uriParams, element, masked}) => {
+        if(isOAuthAnchor(element)) {
+          return;
+        }
+
         let link: InternalLink;
         if(element && isWalletReleased() && uriParams.domain?.toLowerCase() === 'sendgrams' && uriParams.startapp?.startsWith('tonconnect-')) {
           return this.processInternalLink(this.makeLink(INTERNAL_LINK_TYPE.TON_CONNECT, {url: element.href}));
