@@ -447,7 +447,7 @@ function ArchiveAvatar(props: {
 
   const padding = () => {
     const dims = storyDimensions();
-    return dims ? (dims.size - dims.willBeSize) / 2 + 'px' : undefined;
+    return dims ? dims.padding + 'px' : undefined;
   };
 
   return (
