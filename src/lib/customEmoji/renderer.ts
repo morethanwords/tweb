@@ -4,6 +4,7 @@ import LazyLoadQueue from '@components/lazyLoadQueue';
 import wrapSticker from '@components/wrappers/sticker';
 import customProperties, {CustomProperty} from '@helpers/dom/customProperties';
 import findUpClassName from '@helpers/dom/findUpClassName';
+import getLayoutScale from '@helpers/dom/getLayoutScale';
 import getViewportSlice from '@helpers/dom/getViewportSlice';
 import watchNearBands, {BAND_HEIGHT, getBandHeight, getBandTop, NearBands} from '@helpers/dom/nearBands';
 import resizeCanvas from '@helpers/canvas/resizeCanvas';
@@ -350,6 +351,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     const overflowRect = overflowElement.getBoundingClientRect();
     const rect = this.getBoundingClientRect();
+    // The canvas is scaled along with the emoji (a sent message flying out of the composer), so they are drawn at their size without the scale.
+    const scale = getLayoutScale(this, rect);
 
     for(const [elements, player] of this.playersSynced) {
       if(still && !this.hasFrame(player)) continue;
@@ -363,9 +366,9 @@ export class CustomEmojiRendererElement extends HTMLElement {
       });
 
       const offsets = visible.map(({rect: elementRect}) => {
-        const top = elementRect.top - rect.top;
-        const left = elementRect.left - rect.left;
-        return {top, left, width: elementRect.width};
+        const top = (elementRect.top - rect.top) / scale;
+        const left = (elementRect.left - rect.left) / scale;
+        return {top, left, width: elementRect.width / scale};
       });
 
       if(offsets.length) {

@@ -95,6 +95,12 @@ async function mount(isSelectable = false, animationGroup: 'EMOJI' | 'chat' = 'E
   return {renderer, row, ...first, ticks, addCopy};
 }
 
+function expectOffsets(offsets: number[]) {
+  expect(send).toHaveBeenCalledWith('setOffsets', {batch: [{
+    rendererId: expect.any(Number), groups: [{groupId: '1', offsets}]
+  }]});
+}
+
 async function captureDraws() {
   await import('@lib/customEmoji/compositor.worker');
   send.mockImplementation(compositor.dispatchEvent.bind(compositor));
@@ -615,13 +621,22 @@ describe('shared emoji clock', () => {
     await Promise.resolve();
     vi.advanceTimersToNextFrame();
     expect(send).toHaveBeenCalledWith('suspendRenderer', expect.objectContaining({suspended: false}), undefined);
-    expect(send).toHaveBeenCalledWith('setOffsets', {batch: [{
-      rendererId: expect.any(Number), groups: [{groupId: '1', offsets: [0, 25, 20]}]
-    }]});
+    expectOffsets([0, 25, 20]);
     const resumed = await countTicks();
     expect({outside, blurred}).toEqual({outside: 0, blurred: 0});
     expect(playing).toBe(1);
     expect(resumed).toBe(1);
+  });
+
+  // Taken for 100 px wide, the renderer would have its last emoji drawn past the edge of its canvas, that is, not drawn.
+  it('draws an emoji at its own size and place while its message, of a fractional width, is scaled', async() => {
+    const {renderer, intersect, rect} = await mount();
+    renderer.style.width = '99.5px';
+    vi.spyOn(renderer, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 24.875, 24.875));
+    rect.mockReturnValue(new DOMRect(29.875, 20, 5, 5));
+    intersect(true);
+    await vi.advanceTimersByTimeAsync(50);
+    expectOffsets([40, 79.5, 20]);
   });
 
   it('only ticks at frame rate while an on-page canvas is playing', async() => {
