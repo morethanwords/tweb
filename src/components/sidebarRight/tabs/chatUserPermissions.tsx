@@ -42,6 +42,8 @@ import createMemberTagInputField from '@components/memberTag/memberTagField';
 import {canEditMemberTag, canHaveMemberTags, cleanMemberTag, MemberTagRole} from '@appManagers/utils/chats/memberTag';
 import appendPermissionsPeerDialog from './permissionsPeerDialog';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import showTransferOwnershipPopup, {getTransferTitleLangKey} from '@components/popups/transferOwnership';
+import noop from '@helpers/noop';
 
 const ChatUserPermissions: Component = () => {
   const [tab] = useSuperTab<typeof AppUserPermissionsTab>();
@@ -109,6 +111,7 @@ const ChatUserPermissions: Component = () => {
     let guardBotSection: HTMLElement;
 
     let chatPermissions: ChatPermissions;
+    let administratorRights: ChatAdministratorRights;
     {
       let sectionContent!: HTMLElement, sectionTitle!: HTMLElement, sectionCaption!: HTMLElement;
       const section = wrapSolidComponent(() => (
@@ -149,7 +152,7 @@ const ChatUserPermissions: Component = () => {
 
       if(editingAdmin) {
         options.onSomethingChanged = () => solidState.set({rights: p.takeOut()});
-        const p = new ChatAdministratorRights(options);
+        const p = administratorRights = new ChatAdministratorRights(options);
         if(isAdmin) {
           solidState.setInitial({
             rights: copy(existingAdminRights || (isChannel ? participantRights : p.takeOut()))
@@ -438,6 +441,43 @@ const ChatUserPermissions: Component = () => {
     };
 
     if(editingAdmin) {
+      if(
+        chat.pFlags.creator &&
+        user &&
+        !user.pFlags.bot &&
+        !user.pFlags.deleted &&
+        peerId !== rootScope.myId
+      ) {
+        const btnTransfer = Button('btn-primary btn-transparent primary', {
+          icon: 'crown',
+          text: getTransferTitleLangKey(isBroadcast)
+        });
+
+        const transferOwnership = async() => {
+          if(!await showTransferOwnershipPopup({chatId, userId, managers: tab.managers})) {
+            throw new Error('ownership not transferred');
+          }
+        };
+
+        attachClickEvent(btnTransfer, () => {
+          saveSomethingDifferent(btnTransfer, transferOwnership).catch(noop);
+        }, {listenerSetter: tab.listenerSetter});
+
+        // * offered for an admin with every right only (tdesktop); being anonymous is no right over the chat
+        const hasAllRights = () => {
+          const {pFlags} = solidState.store.rights as ChatAdminRights;
+          return administratorRights.fields.every(({flags: [flag], nested}) => {
+            return !!nested || flag === 'anonymous' || !!pFlags[flag as keyof typeof pFlags];
+          });
+        };
+
+        tab.scrollable.append(wrapSolidComponent(() => (
+          <Section class={hasAllRights() ? undefined : 'hide'}>
+            {btnTransfer}
+          </Section>
+        ), tab.middlewareHelper.get()));
+      }
+
       let btnDelete: HTMLElement | undefined;
 
       if(

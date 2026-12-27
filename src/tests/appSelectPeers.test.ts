@@ -205,6 +205,22 @@ describe('selector dialog readiness', () => {
     expect(mocks.addDialogNew).not.toHaveBeenCalled();
   });
 
+  it('removes the row of a peer, not their name in a row above', async() => {
+    const above = document.createElement('a');
+    above.dataset.peerId = '1';
+    const name = document.createElement('span');
+    name.dataset.peerId = '2';
+    above.append(name);
+    const row = document.createElement('a');
+    row.dataset.peerId = '2';
+    selector.list.append(above, row);
+    Object.assign(selector, {promise: Promise.resolve()});
+
+    selector.deletePeerId(peerId(2));
+    expect([...selector.list.children]).toEqual([above]);
+    expect(name.isConnected).toBe(true);
+  });
+
   it('does not wait for or reinsert a peer removed while its row was loading', async() => {
     const subtitle = deferredPromise<HTMLElement>();
     const processElementAfter = vi.fn();

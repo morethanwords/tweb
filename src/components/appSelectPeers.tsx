@@ -21,6 +21,7 @@ import safeAssign from '@helpers/object/safeAssign';
 import {ReadingManagers} from '@lib/managers';
 import filterAsync from '@helpers/array/filterAsync';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
+import {isParticipantCreator} from '@appManagers/utils/chats/isParticipantAdmin';
 import getChatMembersString from '@components/wrappers/getChatMembersString';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
 import {ChannelParticipant, ChannelParticipantsFilter, ChannelsChannelParticipants, Chat, ChatFull, ChatParticipant, User} from '@layer';
@@ -529,7 +530,10 @@ export default class AppSelectPeers {
     ) => {
       needAdd ??= !!(participant && this.channelParticipantsUpdateFilter?.(participant));
       if(needAdd && participant) {
+        // * a row says whether they own the chat: drawn anew when that has changed hands
+        const wasCreator = isParticipantCreator(this.participants.get(peerId));
         this.participants.set(peerId, participant);
+        if(wasCreator !== isParticipantCreator(participant)) this.deletePeerId(peerId);
       } else {
         this.participants.delete(peerId);
       }
@@ -647,7 +651,8 @@ export default class AppSelectPeers {
 
   public deletePeerId(peerId: PeerId) {
     for(const list of [this.list, this.oldList, ...this.pendingLists]) {
-      const el = list?.querySelector(`[data-peer-id="${peerId}"]`);
+      // * the row itself: a row above can name the same peer in its subtitle
+      const el = list?.querySelector(`:scope > [data-peer-id="${peerId}"]`);
       const dialogElement = (el as any)?.dialogElement;
       if(dialogElement) {
         dialogElement.remove();

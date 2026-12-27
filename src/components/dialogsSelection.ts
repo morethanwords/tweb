@@ -1,4 +1,5 @@
 import {leaveChat} from '@components/popups/deleteDialog';
+import showLeaveAsCreatorPopup from '@components/popups/leaveAsCreator';
 import showPinLimitReached from '@components/showPinLimitReached';
 import {
   DialogsSelectionBase,
@@ -13,6 +14,7 @@ import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE} from '@appManagers/constants';
 import type {DialogsSelectionActions} from '@appManagers/utils/dialogs/dialogsSelectionActions';
 import {i18n, LangPackKey} from '@lib/langPack';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import type {AppManagers} from '@lib/managers';
 
 type DialogsSelectionAction = keyof DialogsSelectionActions;
 
@@ -68,7 +70,8 @@ export default class DialogsSelection extends DialogsSelectionBase<DialogsSelect
   protected async perform(action: DialogsSelectionAction, direction: boolean) {
     const peerIds = this.getSelectedPeerIds();
     const filterId = this.getFilterId();
-    const {appMessagesManager} = bindManagersToSession(this.managers);
+    const managers = bindManagersToSession(this.managers);
+    const {appMessagesManager} = managers;
     switch(action) {
       case 'read': {
         appMessagesManager.markDialogsUnread({peerIds, read: direction});
@@ -103,21 +106,29 @@ export default class DialogsSelection extends DialogsSelectionBase<DialogsSelect
           return false;
         }
 
-        this.deleteDialogs(peerIds, checked[0] ? new Set(revokable) : undefined);
+        this.deleteDialogs(managers, peerIds, checked[0] ? new Set(revokable) : undefined);
         break;
       }
     }
   }
 
-  private deleteDialogs(peerIds: PeerId[], revoke?: Set<PeerId>) {
-    const {appMessagesManager, appChatsManager} = this.managers;
+  private deleteDialogs(managers: AppManagers, peerIds: PeerId[], revoke?: Set<PeerId>) {
+    const {appMessagesManager, appChatsManager} = managers;
     peerIds.forEach(async(peerId) => {
       if(peerId.isUser()) {
         appMessagesManager.flushHistory({peerId, justClear: false, revoke: revoke?.has(peerId)});
         return;
       }
 
-      leaveChat(peerId, !(await appChatsManager.isChannel(peerId.toChatId())));
+      const chatId = peerId.toChatId();
+      const [isChannel, isOwner] = await Promise.all([
+        appChatsManager.isChannel(chatId),
+        appChatsManager.hasRights(chatId, 'delete_chat')
+      ]);
+      const leave = () => leaveChat(peerId, !isChannel, managers);
+
+      if(isOwner) showLeaveAsCreatorPopup({peerId, managers, leave});
+      else leave();
     });
   }
 }

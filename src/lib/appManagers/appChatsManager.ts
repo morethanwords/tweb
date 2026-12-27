@@ -8,7 +8,7 @@
 import deepEqual from '@helpers/object/deepEqual';
 import isObject from '@helpers/object/isObject';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
-import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticipant, ChannelsCreateChannel, ChannelsGetAdminLog, ChannelsGetAdminedPublicChannels, ChannelsSendAsPeers, ChannelsToggleForum, Chat, ChatAdminRights, ChatBannedRights, ChatFull, ChatInvite, ChatParticipant, ChatPhoto, ChatReactions, EmojiStatus, InputChannel, InputChatPhoto, InputFile, InputPeer, InputUser, MessagesChats, Photo, MessagesChatInviteJoinResult, MessagesSponsoredMessages, MissingInvitee, Peer, SponsoredMessage, SponsoredPeer, StickerSet, Update, Updates} from '@layer';
+import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticipant, ChannelsCreateChannel, ChannelsGetAdminLog, ChannelsGetAdminedPublicChannels, ChannelsSendAsPeers, ChannelsToggleForum, Chat, ChatAdminRights, ChatBannedRights, ChatFull, ChatInvite, ChatParticipant, ChatPhoto, ChatReactions, EmojiStatus, InputChannel, InputChatPhoto, InputCheckPasswordSRP, InputFile, InputPeer, InputUser, MessagesChats, Photo, MessagesChatInviteJoinResult, MessagesSponsoredMessages, MissingInvitee, Peer, SponsoredMessage, SponsoredPeer, StickerSet, Update, Updates} from '@layer';
 import {AppManager} from '@appManagers/manager';
 import hasRights, {isSendRight} from '@appManagers/utils/chats/hasRights';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
@@ -1280,6 +1280,49 @@ export class AppChatsManager extends AppManager {
     this.apiUpdatesManager.processUpdateMessage(updates);
     // * the answer for a supergroup may carry no update of the tag
     this.appProfileManager.applyParticipantRank(id, peerId.toUserId(), rank);
+  }
+
+  /**
+   * Hands the chat over to another member. Without the password nothing changes: the server only says what stands in
+   * the way, `PASSWORD_HASH_INVALID` when nothing but the password does
+   */
+  public async editCreator(id: ChatId, userId: UserId, password: InputCheckPasswordSRP = {_: 'inputCheckPasswordEmpty'}) {
+    const updates = await this.apiManager.invokeApi('messages.editChatCreator', {
+      peer: this.appPeersManager.getInputPeerById(id.toPeerId(true)),
+      user_id: this.appUsersManager.getUserInput(userId),
+      password
+    }, {floodMaxTimeout: 0});
+
+    this.onChatUpdatedForce(id, updates);
+    if(this.isChannel(id)) {
+      this.refreshParticipant(id, userId.toPeerId(false));
+      this.refreshParticipant(id, this.rootScope.myId);
+    }
+  }
+
+  /**
+   * The updates of a channel carry no participants, so the open lists of its admins are told what the server has now.
+   * The previous one is named by id only: a member already, not one who has just come
+   */
+  private refreshParticipant(id: ChatId, peerId: PeerId) {
+    this.appProfileManager.getChannelParticipant(id, peerId).then((newParticipant) => {
+      this.apiUpdatesManager.processLocalUpdate(this.generateUpdateChannelParticipant({
+        chatId: id,
+        prevParticipant: peerId,
+        newParticipant,
+        wasChannel: true
+      }));
+    }, noop);
+  }
+
+  /** Who becomes the owner if this account, the owner now, leaves; nobody when the server names no one */
+  public async getFutureCreatorAfterLeave(id: ChatId): Promise<UserId | undefined> {
+    const user = await this.apiManager.invokeApi('messages.getFutureChatCreatorAfterLeave', {
+      peer: this.appPeersManager.getInputPeerById(id.toPeerId(true))
+    });
+
+    this.appUsersManager.saveApiUser(user);
+    return user._ === 'user' ? user.id : undefined;
   }
 
   public editPhoto(id: ChatId, upload?: ChatPhotoUpload) {
