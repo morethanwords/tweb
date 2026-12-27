@@ -138,7 +138,15 @@
           }
         }
 
-        if(supported) {
+        // * where cookies and site data are blocked, reading it throws (a web view without storage has null): the app
+        // * cannot start, however new the browser is
+        var canStore = false;
+        try {
+          localStorage.getItem(STORAGE_KEY);
+          canStore = true;
+        } catch(err) {}
+
+        if(supported && canStore) {
           return;
         }
 
@@ -174,10 +182,13 @@
 
         // * what follows, the app's script and the rest of the page, becomes hidden text
         document.write('<div id="unsupported-browser" lang="en" dir="ltr"><div>' +
-          '<h1>This browser is not supported</h1>' +
-          '<p>{{title}} works in Chrome or Edge 117, Firefox 128, Safari 17.4 (iOS 17.4 on iPhone and iPad) and newer. Please update your browser, or use the Telegram app.</p>' +
+          (supported ?
+            '<h1>Site data is blocked</h1>' +
+            '<p>This browser blocks cookies and site data, which {{title}} needs. Please allow them for this site and reload the page, or use the Telegram app.</p>' :
+            '<h1>This browser is not supported</h1>' +
+            '<p>{{title}} works in Chrome or Edge 117, Firefox 128, Safari 17.4 (iOS 17.4 on iPhone and iPad) and newer. Please update your browser, or use the Telegram app.</p>') +
           '<a href="https://telegram.org/apps">Get the Telegram app</a>' +
-          (canRun ? '<button type="button" id="unsupported-browser-open">Open anyway</button><p id="unsupported-browser-status" role="status"></p>' : '') +
+          (canRun && !supported ? '<button type="button" id="unsupported-browser-open">Open anyway</button><p id="unsupported-browser-status" role="status"></p>' : '') +
           '</div></div>' +
           '<plaintext style="display:none">');
 

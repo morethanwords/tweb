@@ -239,6 +239,24 @@ test.describe('unsupported browser', () => {
     await context.close();
   });
 
+  test('a browser that blocks site data is told to allow it instead of a blank page', async({browser, baseURL}) => {
+    const context = await browser.newContext({baseURL});
+    await context.addInitScript(() => Object.defineProperty(window, 'localStorage', {get() {
+      throw new DOMException('Access is denied for this document.', 'SecurityError');
+    }}));
+    const page = await context.newPage();
+    const {pageErrors} = trackBrowserErrors(page);
+    await page.goto('/?popups=1');
+    const notice = page.locator('#unsupported-browser');
+    await expect(notice.getByRole('heading', {name: 'Site data is blocked'})).toBeVisible();
+    await expect(notice.getByRole('link', {name: 'Get the Telegram app'})).toBeVisible();
+    await expect(notice.getByRole('button')).toHaveCount(0);
+    await page.waitForLoadState('load');
+    expect(await page.evaluate(() => typeof(window.popupSandbox))).toBe('undefined');
+    expect(pageErrors).toEqual([]);
+    await context.close();
+  });
+
   test('with scripts turned off the page says the app needs them', async({browser, baseURL}) => {
     const context = await browser.newContext({baseURL, javaScriptEnabled: false});
     const page = await context.newPage();
