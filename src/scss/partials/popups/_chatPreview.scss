@@ -65,7 +65,6 @@
   --chat-bubbles-padding: .5rem;
   // `--chat-width` is set on :root for the main column and clamps `.bubbles-inner` / `.bubble`: override so they size to the popup.
   --chat-width: 100%;
-  --right-column-width: 0px;
 
   // The preview only exposes Mark Read/Unread in the centre slot, so drop the side slots; the other plates are skipped at
   // construction inside `ChatTopbar` when `chat.isPreview`.

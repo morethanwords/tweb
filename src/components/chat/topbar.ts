@@ -242,8 +242,8 @@ export default class ChatTopbar {
 
     plates.mount(this.floatingPlatesWrapper);
 
-    this.listenerSetter.add(window)('resize', this.onResize);
-    this.listenerSetter.add(mediaSizes)('changeScreen', this.onChangeScreen);
+    // Not the window's own `resize`: the columns have their old widths then, and a plate that wraps its text is measured by them
+    this.listenerSetter.add(mediaSizes)('resize', this.setFloating);
 
     attachClickEvent(this.container, (e) => {
       if(
@@ -1152,14 +1152,6 @@ export default class ChatTopbar {
 
   private onUnmuteClick = () => {
     this.managers.appMessagesManager.togglePeerMute({peerId: this.peerId, threadId: this.chat.threadId});
-  };
-
-  private onResize = () => {
-    this.setFloating();
-  };
-
-  private onChangeScreen = (from: ScreenSize, to: ScreenSize) => {
-    this.onResize();
   };
 
   public destroy() {

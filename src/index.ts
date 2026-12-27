@@ -140,6 +140,10 @@ function setManifest() {
 }
 
 function setViewportHeightListeners() {
+  // The browser's bars and the on-screen keyboard are what `1vh`, the default (base.scss), does not follow. Elsewhere it is the same
+  // height, and a value on the root would restyle the whole page at every step of a window's resize.
+  if(!IS_TOUCH_SUPPORTED) return;
+
   const w = window.visualViewport || window;
   let setViewportVH = false;
   let lastVH: number;
@@ -147,7 +151,7 @@ function setViewportHeightListeners() {
     const vh = toViewportUnit(setViewportVH && !overlayCounter.isOverlayActive ? (w as VisualViewport).height || (w as Window).innerHeight : getAppWindow().innerHeight);
     if(lastVH === vh) {
       return;
-    } else if(IS_TOUCH_SUPPORTED && lastVH < vh && (vh - lastVH) > 1) {
+    } else if(lastVH < vh && (vh - lastVH) > 1) {
       blurActiveElement(); // (Android) fix blurring inputs when keyboard is being closed (e.g. closing keyboard by back arrow and touching a bubble)
     }
 
@@ -211,16 +215,17 @@ function setSidebarLeftWidth() {
   // The SolidJS signal and `#column-left.is-collapsed` mirror the EFFECTIVE collapsed state: the persisted preference
   // AND not handheld, where the single-column layout must render the bar expanded (else `.is-collapsed .item-main`
   // clamps the slider and pendingSuggestion falls back to icon-only). 601-925px keeps the class on intentionally (the
-  // drawer's SCSS expects it) while `isCollapsed()` returns false there. The drag handler in sidebarLeft sets signal and
-  // class directly (off handheld its raw value is already the effective one).
+  // drawer's SCSS expects it) while `isCollapsed()` returns false there. The drag handler in sidebarLeft sets the signal
+  // directly (off handheld its raw value is already the effective one).
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useIsSidebarCollapsed();
   const sizes = useMediaSizes();
+  // Looked up once: as the app returns from a Document PiP window, the sizes change while the column is still in that one
+  const el = document.getElementById('column-left');
   createEffect(() => {
     setIsSidebarCollapsed(isUserCollapsedLeft() && !sizes.isMobile);
   });
   createEffect(() => {
-    const el = document.getElementById('column-left');
-    if(el) el.classList.toggle('is-collapsed', isSidebarCollapsed());
+    el?.classList.toggle('is-collapsed', isSidebarCollapsed());
   });
 }
 

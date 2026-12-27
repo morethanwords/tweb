@@ -449,6 +449,7 @@ export class AppSidebarLeft extends SidebarSlider {
 
     this.buttonsContainer.parentElement!.prepend(this.searchTriggerWhenCollapsed);
 
+    const sidebarOverlay = document.querySelector('.sidebar-left-overlay');
     createRoot(() => {
       const [hasFoldersSidebar] = useHasFoldersSidebar();
       const [isCollapsed] = useIsSidebarCollapsed();
@@ -459,6 +460,9 @@ export class AppSidebarLeft extends SidebarSlider {
           isCollapsed() &&
           !hasOpenLeftTabs();
         this.searchTriggerWhenCollapsed.classList.toggle('is-visible', visible);
+      });
+      createEffect(() => {
+        sidebarOverlay?.classList.toggle('is-visible', isCollapsed() && hasOpenLeftTabs());
       });
     });
 
@@ -480,7 +484,6 @@ export class AppSidebarLeft extends SidebarSlider {
       });
     });
 
-    const sidebarOverlay = document.querySelector('.sidebar-left-overlay');
     sidebarOverlay?.addEventListener('click', () => {
       void this.closeTabsBefore(noop);
     });
@@ -650,9 +653,10 @@ export class AppSidebarLeft extends SidebarSlider {
       if(!appDialogsManager.forumTab)
         appDialogsManager.xd?.toggleAvatarUnreadBadges(false, 0);
     } else {
+      const foldersSidebar = this.sidebarEl.ownerDocument.getElementById('folders-sidebar');
+      foldersSidebar?.classList.add('hide-add-folders');
       this.sidebarEl.classList.add(
         'force-fixed',
-        'hide-add-folders',
         'force-chatlist-thin'
       );
 
@@ -660,9 +664,9 @@ export class AppSidebarLeft extends SidebarSlider {
       this.collapseAnimation = pause(ANIMATION_TIME + DELAY_AFTER_ANIMATION).then(() => {
         this.sidebarEl.classList.remove(
           'force-fixed',
-          'hide-add-folders',
           'force-chatlist-thin'
         );
+        foldersSidebar?.classList.remove('hide-add-folders');
 
         appDialogsManager.xd.toggleAvatarUnreadBadges(true, 0);
 

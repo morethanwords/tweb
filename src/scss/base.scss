@@ -213,11 +213,9 @@
 
   --selector-user-size: 1.875rem;
 
-  // Initial-paint fallbacks: helpers/updateColumnWidths.ts owns these widths and the `body.right-column-floats` class.
-  --default-column-width: #{$default-column-width};
+  --default-column-width: min(100vw, #{$default-column-width});
 
   @include respond-to(handhelds) {
-    --right-column-width: 100vw;
     --esg-sticker-size: 68px;
     --popup-sticker-size: 68px;
     --round-video-size: 240px;

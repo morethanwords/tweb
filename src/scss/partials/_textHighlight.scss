@@ -28,6 +28,29 @@
   }
 }
 
+// Bound to the container that carries the highlight's name as a class (helpers/dom/textHighlight.ts): a bare
+// `::highlight()` matches every element of the page, and each of them restyled then computes one more style per name.
+// The descendants are matched as well: Safari and Firefox do not inherit a highlight's style.
+@mixin text-highlight($name) {
+  .#{$name}::highlight(#{$name}),
+  .#{$name} ::highlight(#{$name}) {
+    @content;
+  }
+}
+
+@each $name in (tg-search, tg-quote) {
+  @include text-highlight($name) {
+    background-color: color-mix(in srgb, var(--selection-background-color) calc(100% * var(--text-highlight-opacity, 1)), transparent);
+  }
+}
+
+.chatlist-chat {
+  @include text-highlight(tg-search) {
+    background-color: var(--chatlist-search-highlight-background, transparent);
+    color: var(--chatlist-search-highlight-color, var(--primary-color));
+  }
+}
+
 @include respond-to(not-handhelds) {
   // A descendant ::highlight selector keyed by the shared `active` class makes Chromium
   // invalidate every descendant when any active chat changes. Keep that change on the row.

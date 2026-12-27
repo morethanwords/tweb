@@ -4098,8 +4098,8 @@
       margin-inline-end: .25rem;
       font-size: 1.25rem;
       vertical-align: bottom;
-      // logical, not `margin-left`: the build lowers `margin-inline-end` into a higher-specificity `:lang()` rule that sets
-      // `margin-left` in RTL and would swallow this nudge instead of mirroring it
+      // logical, not `margin-left`: in RTL that is the side of the `margin-inline-end` above, and would replace it
+      // instead of mirroring this nudge
       margin-inline-start: -.1875rem;
     }
 

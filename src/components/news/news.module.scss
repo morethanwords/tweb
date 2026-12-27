@@ -95,6 +95,8 @@ $two-columns-from: 48rem;
 }
 
 .islandContent {
+  @include end-column-widths;
+
   position: absolute;
   inset: 0;
   container: news-island / inline-size;

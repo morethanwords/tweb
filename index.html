@@ -27,7 +27,8 @@
     <style>
       /* the page shown instead of the app to a browser it does not work in, or with scripts turned off */
       #unsupported-browser {
-        /* not four offsets: the build makes them `inset`, which older browsers than the app's do not know */
+        /* not four offsets, and no min-width / max-width queries here: the build makes them `inset` and `(width >= …)`,
+        which older browsers than the app's do not know */
         position: fixed;
         top: 0;
         left: 0;

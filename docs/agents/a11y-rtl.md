@@ -97,10 +97,10 @@ client, whose RTL support is incomplete.
   `calc(90deg * var(--reflect))`, a shimmer or loading sweep running from the
   inline start; origins use `--transform-origin-inline-start` / `-end`. Where nothing logical exists (`background-position`, `clip-path`,
   shadows), override under `.is-rtl &`. Never set a logical property and its
-  physical twin for the same side in one block: production's lightningcss
-  emits the lowered logical rule after the block with a higher specificity, and
-  the physical one silently loses in the build only (logical radii become
-  `:lang()` rules — one reason `<html lang>` must be right).
+  physical twin for the same side in one block: they are the same side in one
+  direction only, so one replaces the other there and not in the mirrored layout.
+  No `:dir()` in stylesheets: the build lowers it into a list of `:lang()`, which
+  goes by the language and not by `dir` (`build.cssTarget` in `vite.config.ts`).
 - **Icons.** Glyphs that point along the line (arrows, back, send, reply,
   forward, undo, list bullets) are listed in `src/iconsReverse.ts`; `Icon()` and
   `<IconTsx>` give them `.icon-mirror`, which the stylesheet flips in RTL (with

@@ -1,12 +1,13 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/helpers/cssHighlightMock';
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
+import {compile} from 'sass';
 
 vi.mock('@helpers/liteMode', () => ({
   default: {isAvailable: vi.fn(() => false)}
 }));
-// Vitest stubs stylesheet imports; browser coverage compiles and checks the real inline SCSS.
-vi.mock('@helpers/dom/textHighlight.scss?inline', () => ({default: '::highlight(tg-search) {}'}));
+// Vitest stubs stylesheet imports; the rules bound to a container are compiled and checked below.
+vi.mock('@helpers/dom/textHighlight.scss?inline', () => ({default: '::highlight(tg-mask) {}'}));
 
 import liteMode from '@helpers/liteMode';
 import type {TextHighlight, TextHighlightOptions, TextLineBox} from '@helpers/dom/textHighlight';
@@ -304,88 +305,56 @@ describe('highlightText', () => {
     highlight.dispose();
   });
 
-  it('keeps CSS rules and empty registry entries absent when there are no CSS matches', () => {
-    expect(highlightSheet()).toBeNull();
+  it('keeps empty registry entries absent when there are no CSS matches', () => {
     const empty = highlightText({container: html('unmatched'), match: {type: 'search', query: 'absent'}});
     const boxes = highlightText({container: html('boxed'), match: {type: 'quote', text: 'boxed'}, lineBoxes: true});
     expect(empty.found).toBe(false);
     expect(boxes.found).toBe(true);
     expect(CSS.highlights.size).toBe(0);
-    expect(highlightSheet()).toBeNull();
     empty.dispose();
     boxes.dispose();
   });
 
-  it('shares one stylesheet across search and quote ranges until the last owner disposes', async() => {
-    const search = highlightText({container: html('search'), match: {type: 'search', query: 'search'}});
-    const sheet = highlightSheet();
-    expect(sheet?.textContent).toContain('::highlight(tg-search)');
-    const quote = highlightText({container: html('quote'), match: {type: 'quote', text: 'quote'}});
-    expect(highlightSheet()).toBe(sheet);
-    expect(document.head.querySelectorAll('style[data-text-highlight]')).toHaveLength(1);
-    search.dispose();
-    await Promise.resolve();
-    expect(CSS.highlights.has('tg-search')).toBe(false);
-    expect(CSS.highlights.has('tg-quote')).toBe(true);
-    expect(highlightSheet()).toBe(sheet);
-    quote.dispose();
-    await Promise.resolve();
-    expect(CSS.highlights.size).toBe(0);
+  it('marks its container with the name the styles are bound to, and an overlay\'s container with none', () => {
+    const search = html('search'), quote = html('quote'), boxed = html('boxed');
+    highlightText({container: search, match: {type: 'search', query: 'search'}});
+    highlightText({container: quote, match: {type: 'quote', text: 'quote'}});
+    highlightText({container: boxed, match: {type: 'quote', text: 'boxed'}, lineBoxes: true});
+    expect([search, quote, boxed].map((element) => element.className)).toEqual(['tg-search', 'tg-quote', '']);
     expect(highlightSheet()).toBeNull();
   });
 
-  it('does not toggle the stylesheet while replacing a query handle in the same task', async() => {
+  it('leaves the mark for a container searched again', () => {
     const element = html('alpha beta');
     const first = highlightText({container: element, match: {type: 'search', query: 'alpha'}});
-    const sheet = highlightSheet();
-    expect(sheet).not.toBeNull();
-    const remove = vi.spyOn(sheet!, 'remove');
     first.dispose();
-    const second = highlightText({container: element, match: {type: 'search', query: 'beta'}});
-    await Promise.resolve();
-    expect(highlightSheet()).toBe(sheet);
-    expect(remove).not.toHaveBeenCalled();
-    expect(registered('tg-search').map(range => range.toString())).toEqual(['beta']);
-    remove.mockRestore();
-    second.dispose();
+    expect(element.className).toBe('tg-search');
+    highlightText({container: element, match: {type: 'search', query: 'beta'}});
+    expect(element.className).toBe('tg-search');
+    expect(registered('tg-search').map((range) => range.toString())).toEqual(['beta']);
   });
 
-  it('keeps the sheet during matching re-renders and removes it when the last match disappears', async() => {
+  it('leaves the registry when the last match disappears and comes back with it', async() => {
     const element = html('matched text');
     const highlight = highlightText({container: element, match: {type: 'search', query: 'text'}});
-    const sheet = highlightSheet();
-    expect(sheet).not.toBeNull();
-    const remove = vi.spyOn(sheet!, 'remove');
-    element.textContent = 'new text';
-    await vi.advanceTimersByTimeAsync(10);
-    expect(highlightSheet()).toBe(sheet);
-    expect(remove).not.toHaveBeenCalled();
     element.textContent = 'absent';
     await vi.advanceTimersByTimeAsync(10);
     expect(highlight.found).toBe(false);
     expect(CSS.highlights.size).toBe(0);
-    expect(highlightSheet()).toBeNull();
-    expect(remove).toHaveBeenCalledOnce();
     element.textContent = 'text restored';
     await vi.advanceTimersByTimeAsync(10);
     expect(highlight.found).toBe(true);
-    expect(registered('tg-search').map(range => range.toString())).toEqual(['text']);
-    expect(highlightSheet()).toBe(sheet);
-    remove.mockRestore();
-    highlight.dispose();
+    expect(registered('tg-search').map((range) => range.toString())).toEqual(['text']);
   });
 
-  it('retains the stylesheet throughout fade-out and releases it on completion', async() => {
+  it('stays registered throughout fade-out and leaves on completion', async() => {
     const animations = vi.spyOn(liteMode, 'isAvailable').mockReturnValue(true);
     const element = html('fading text');
     const highlight = highlightText({container: element, match: {type: 'quote', text: 'fading'}});
-    const sheet = highlightSheet();
     highlight.fadeOut(50);
-    expect(highlightSheet()).toBe(sheet);
     expect(registered('tg-quote')).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(100);
     expect(CSS.highlights.size).toBe(0);
-    expect(highlightSheet()).toBeNull();
     expect(element.style.getPropertyValue('--text-highlight-opacity')).toBe('');
     animations.mockRestore();
   });
@@ -445,7 +414,6 @@ describe('highlightText', () => {
     await Promise.resolve();
     expect(registered('tg-search')).toEqual([]);
     expect(CSS.highlights.size).toBe(0);
-    expect(highlightSheet()).toBeNull();
   });
 });
 
@@ -497,18 +465,15 @@ describe('createTextMask', () => {
     expect(CSS.highlights.has('tg-mask')).toBe(false);
   });
 
-  it('shares one sheet with the search highlights of the same document: it goes only when neither holds it', async() => {
-    const element = html('matched dear text');
-    const highlight = highlightText({container: element, match: {type: 'search', query: 'text'}});
-    const mask = createTextMask()!;
+  it('shares one sheet between its kinds: it goes only when neither holds it', () => {
+    const mask = createTextMask()!, dimmed = createTextMask('volatile')!;
     mask.set([rangeIn(document, 'dear')]);
+    dimmed.set([rangeIn(document, 'sir')]);
     expect(document.head.querySelectorAll('style[data-text-highlight]')).toHaveLength(1);
 
-    highlight.dispose();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(document.head.querySelectorAll('style[data-text-highlight]')).toHaveLength(1);
     mask.dispose();
+    expect(document.head.querySelectorAll('style[data-text-highlight]')).toHaveLength(1);
+    dimmed.dispose();
     expect(highlightSheet()).toBeNull();
   });
 
@@ -520,5 +485,15 @@ describe('createTextMask', () => {
     expect(bare.CSS.highlights.size).toBe(0);
     expect(CSS.highlights.has('tg-mask')).toBe(false);
     mask.dispose();
+  });
+});
+
+describe('styles', () => {
+  // * a rule that is not bound to a container is computed for every element of the page
+  it('bind a highlight to the class its container is marked with', () => {
+    const {css} = compile('src/scss/partials/_textHighlight.scss');
+    const rules = [...css.matchAll(/(\S*?) ?::highlight\((.+?)\)/g)];
+    expect(new Set(rules.map(([, , name]) => name))).toEqual(new Set(['tg-search', 'tg-quote']));
+    for(const [, container, name] of rules) expect(container).toBe(`.${name}`);
   });
 });

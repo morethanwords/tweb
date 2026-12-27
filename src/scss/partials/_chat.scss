@@ -641,6 +641,14 @@
   initial-value: 0px;
 }
 
+.topbar,
+.chat-input,
+.bubbles-scrollable,
+.bubbles-remover-container,
+.chat-tips-mount {
+  @include end-column-widths;
+}
+
 .chat {
   --chat-topbar-height: 3rem;
   --pinned-floating-height: 0px;

@@ -96,6 +96,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   private tiles: {canvas: HTMLCanvasElement, offscreen?: OffscreenCanvas}[];
   private settingBands: boolean;
   private clearedTiles: ReturnType<CustomEmojiRendererElement['getLegacyTiles']> | undefined;
+  public isFar: boolean;
 
   public middlewareHelper: MiddlewareHelper;
 
@@ -126,6 +127,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     this.animationGroup = 'EMOJI';
     this.isCanvasClean = false;
+    this.isFar = false;
   }
 
   // Lazy: the custom-element ctor runs before create() can decide the offscreen mode -
@@ -289,6 +291,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
     } else if(this.offscreen) {
       // A visible renderer sharing the player can keep frames coming while this canvas is detached.
       this.updateSuspended(true);
+      this.toggleFar(false);
     }
   }
 
@@ -439,6 +442,51 @@ export class CustomEmojiRendererElement extends HTMLElement {
     if(this.lastSentSuspended !== suspended) {
       this.lastSentSuspended = suspended;
       this.sendCompositor('suspendRenderer', {suspended});
+    }
+  }
+
+  /** How many heights of its scrollable it is out of sight by, 0 for one that is to stay as it is. `areas`: the scrollables measured in one go */
+  public getDistance(areas: Map<HTMLElement, DOMRect>) {
+    // Android holds the playback for as long as a chat scrolls: they would all come back as the scroll starts.
+    if(IS_ANDROID || !this.showsCommittedSize() || !this.animationGroup.startsWith('chat-') || isPlaybackHeld(this.animationGroup)) {
+      return 0;
+    }
+
+    const scrollable = findUpClassName(this, 'scrollable');
+    if(!scrollable) {
+      return 0;
+    }
+
+    let area = areas.get(scrollable);
+    if(!area) {
+      areas.set(scrollable, area = scrollable.getBoundingClientRect());
+    }
+
+    const {top, bottom} = this.getBoundingClientRect();
+    const distance = Math.max(area.top - bottom, top - area.bottom) / area.height;
+    // One that shows nothing yet is not missed however close it is: its placeholders are what is seen.
+    return distance > 0 && !this.isShowingAnything() ? distance + FAR_CANVAS_SHOWN_WITHIN : distance;
+  }
+
+  // Attaching a group anew forgets its offsets, and the canvas still shows it in place of the placeholders.
+  private isShowingAnything() {
+    if(this.isShowingPicture()) {
+      return true;
+    }
+
+    for(const elements of this.customEmojis.values()) {
+      if(this.clearedElements.has(elements)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  public toggleFar(far: boolean) {
+    if(this.isFar !== far) {
+      this.isFar = far;
+      this.style.visibility = far ? 'hidden' : '';
     }
   }
 
@@ -1977,14 +2025,50 @@ hotEffect(import.meta.hot, () => createRoot((dispose) => {
  * one of some (`forceRender`) leaves it for the next frame's.
  */
 export const renderEmojis = (renderers?: CustomEmojiRenderer[], measure = true, asked = false) => {
-  const t = (renderers ?? liveEmojiRenderers()).filter((r) => (measure || !r.offscreen) && r.isConnected && r.checkForAnyFrame() && !r.ignoreSettingDimensions);
+  const all = renderers ?? liveEmojiRenderers();
+  const t = all.filter((r) => (measure || !r.offscreen) && r.isConnected && r.checkForAnyFrame() && !r.ignoreSettingDimensions);
   if(measure && !renderers) {
     lastEmojiMeasure = performance.now();
     // Re-arm the layout observer even when nothing is drawable, or the next drawable renderer can wait for the periodic measurement.
-    return measureEmojiLayout(() => t.length ? renderEmojisPass(t, true) : false);
+    return measureEmojiLayout(() => {
+      const toggleFarCanvases = measureFarCanvases(all);
+      const drawn = t.length ? renderEmojisPass(t, true) : false;
+      toggleFarCanvases();
+      return drawn;
+    });
   }
 
   return t.length ? renderEmojisPass(t, measure, !!renderers, asked) : false;
+};
+
+// In heights of the scrollable. A fling of 6000 px/s with the processor slowed down 4 times brought into sight canvases still hidden within half
+// of it, and none within a whole one.
+const FAR_CANVAS_SHOWN_WITHIN = 1;
+const FAR_CANVAS_SETTLED_AT = 1.25;
+const FAR_CANVAS_HIDDEN_BEYOND = 1.5;
+
+/**
+ * A canvas is a compositor layer wherever it is, and so is what is painted over it: in a long chat those out of sight took a fifth of a scroll
+ * frame. They are hidden only while the emoji clock runs: a scroll or a reflow is measured then before it is painted (a scroll set inside a frame,
+ * in the next one), and all come back as it stops. One shown or hidden has the list painted again, so all are settled when the first has to be.
+ */
+const measureFarCanvases = (renderers: CustomEmojiRenderer[]) => {
+  const areas: Map<HTMLElement, DOMRect> = new Map();
+  const toggles: [CustomEmojiRenderer, boolean][] = [];
+  let isDue = false;
+  for(const renderer of renderers) {
+    const distance = renderer.getDistance(areas);
+    const far = distance > FAR_CANVAS_SETTLED_AT;
+    if(far !== renderer.isFar) {
+      toggles.push([renderer, far]);
+    }
+
+    isDue ||= renderer.isFar ? distance <= FAR_CANVAS_SHOWN_WITHIN : distance > FAR_CANVAS_HIDDEN_BEYOND;
+  }
+
+  return () => {
+    if(isDue) toggles.forEach(([renderer, far]) => renderer.toggleFar(far));
+  };
 };
 
 const stills = new Set<WeakRef<CustomEmojiRenderer>>();
@@ -2110,6 +2194,7 @@ const emojiClock = createVisibleWindowInterval(onRenderTick, CUSTOM_EMOJI_FRAME_
     // No next tick to hold the compositor's last picture.
     forEachOffscreenRenderer((renderer) => {
       if(renderer.isConnected) renderer.updateSuspended();
+      renderer.toggleFar(false);
     });
   }
 });

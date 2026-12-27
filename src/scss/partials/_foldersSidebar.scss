@@ -200,26 +200,6 @@
     }
   }
 
-  .btn-new-menu {
-    display: none;
-    position: absolute !important;
-    bottom: 1.25rem;
-    left: 50%;
-    transform: translateX(-50%) !important;
-
-    // `:has()` of a child, not of the whole document: that one was searched again on each restyle of the button (see
-    // .sidebar-left-overlay)
-    @include respond-to(no-floating-left-sidebar) {
-      #main-columns:has(> #column-left.is-collapsed) & {
-        display: flex;
-      }
-
-      html:where(.a11y) #main-columns:has(> #column-left.is-collapsed) & {
-        visibility: visible;
-      }
-    }
-  }
-
   &__add-folders-button {
     position: absolute;
     top: calc(var(--offset) * 1px);
@@ -255,11 +235,11 @@
       background: var(--folders-sidebar-background-hover);
     }
 
-    #main-columns:has(> #column-left.is-collapsed:not(.has-open-tabs)) & {
+    &.is-visible {
       display: flex;
     }
 
-    #main-columns:has(> #column-left.hide-add-folders) & {
+    .hide-add-folders & {
       opacity: 0 !important;
     }
 
