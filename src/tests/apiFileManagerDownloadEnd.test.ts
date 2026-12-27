@@ -3,20 +3,11 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import readBlobAsUint8Array from '@helpers/blob/readBlobAsUint8Array';
 import {MyUploadFile} from '@appManagers/apiFileManager';
-import makeDownloadingFileManager from '@/tests/helpers/downloadingFileManager';
+import makeDownloadingFileManager, {fileBytes} from '@/tests/helpers/downloadingFileManager';
 
 const PART = 64 * 1024;
 
 type PartRequest = {offset: number, limit: number, deferred: CancellablePromise<MyUploadFile>};
-
-function fileBytes(size: number) {
-  const bytes = new Uint8Array(size);
-  for(let i = 0; i < size; ++i) {
-    bytes[i] = (i * 7 + (i >> 16)) & 0xff;
-  }
-
-  return bytes;
-}
 
 async function startDownload(actual: number, reported = actual) {
   const file = fileBytes(actual);

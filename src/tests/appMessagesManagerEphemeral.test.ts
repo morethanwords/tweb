@@ -1610,7 +1610,9 @@ describe('AppMessagesManager ephemeral messages', () => {
       invokeApi.mockClear();
 
       const entities = [{_: 'messageEntityItalic', offset: 6, length: 3}];
-      await manager.editMessageMedia({message, text: '**a** bcd', sendFileDetails: {file}, options: {entities, invertMedia: true}});
+      await manager.editMessageMedia({message, text: '**a** bcd', sendFileDetails: {file, spoiler: true}, options: {entities, invertMedia: true}});
+      // * hidden for its sender before the server answers too
+      expect(message.media).toEqual({_: 'messageMediaDocument', pFlags: {spoiler: true}, document: file});
 
       const [[method, params]] = invokeApi.mock.calls;
       expect(method).toBe('ephemeral.editMessage');

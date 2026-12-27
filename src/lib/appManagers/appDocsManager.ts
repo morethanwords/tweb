@@ -5,6 +5,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
+import {fileNameFromUserString} from '@helpers/string/bidiControls';
 import {Document, PhotoSize, WallPaper, WallPaperSettings} from '@layer';
 import {ReferenceContext} from '@lib/storages/references';
 import {getFullDate} from '@helpers/date/getFullDate';
@@ -161,7 +162,7 @@ export class AppDocsManager extends AppManager {
       const attribute = doc.attributes[i];
       switch(attribute._) {
         case 'documentAttributeFilename': {
-          doc.file_name = wrapPlainText(attribute.file_name);
+          doc.file_name = fileNameFromUserString(wrapPlainText(attribute.file_name));
           break;
         }
 
@@ -270,7 +271,8 @@ export class AppDocsManager extends AppManager {
     enforceDocumentNameType(doc);
 
     if(doc.type === 'voice' || doc.type === 'round') {
-      const ext = doc.file_name?.split('.').pop();
+      // the apps send a voice message with no file name at all
+      const ext = doc.file_name ? doc.file_name.split('.').pop() : MIME_TYPE_EXTENSION_MAP[doc.mime_type];
       const date = getFullDate(new Date(doc.date * 1000), {monthAsNumber: true, leadingZero: true}).replace(/[:\.]/g, '-').replace(', ', '_');
       doc.file_name = `${doc.type}_${date}${ext ? '.' + ext : ''}`;
     }

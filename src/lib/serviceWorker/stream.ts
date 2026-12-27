@@ -4,6 +4,7 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import tryPatchMp4 from '@helpers/fixChromiumMp4';
 import debounce, {DebounceReturnType} from '@helpers/schedulers/debounce';
 import pause from '@helpers/schedulers/pause';
+import withTimeout from '@helpers/schedulers/withTimeout';
 import {InputFileLocation} from '@layer';
 import getClientAccount from '@lib/serviceWorker/clientAccounts';
 import {ActiveAccountNumber} from '@lib/accounts/types';
@@ -12,7 +13,6 @@ import {DownloadOptions, MyUploadFile} from '@appManagers/apiFileManager';
 import {getMtprotoMessagePort, log, serviceMessagePort} from '@lib/serviceWorker/index.service';
 import {ServiceRequestFilePartTaskPayload} from '@lib/serviceWorker/serviceMessagePort';
 import {STREAM_NO_PRELOAD} from '@lib/serviceWorker/streamNoPreload';
-import timeout from '@lib/serviceWorker/timeout';
 
 const ctx = self as any as ServiceWorkerGlobalScope;
 
@@ -340,10 +340,8 @@ export default function onStreamFetch(event: FetchEvent, params: string, search:
     return stream.requestRange(range, search !== STREAM_NO_PRELOAD);
   }
 
-  event.respondWith(Promise.race([
-    timeout(45 * 1000),
-    performRequest()
-  ]));
+  // An error of the network, not a status: the browser asks for the part again by itself, while a status such as 408 ends the playback for good.
+  event.respondWith(withTimeout(performRequest(), 45 * 1000, Response.error()));
 }
 
 export function toggleStreamInUse({url, inUse, accountNumber}: {url: string, inUse: boolean, accountNumber: ActiveAccountNumber}) {

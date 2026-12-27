@@ -2,7 +2,7 @@ import {expect, Locator, Page} from '@playwright/test';
 import {readFileSync} from 'fs';
 import {resolve} from 'path';
 import {test} from './workerContext';
-import {ANIMATION_GIF_PATH, closeStory, createTouchDispatcher, nextFrames, openNewMediaPopup, openNewMediaStory, popupSettled, preparePopupSandbox, putBehindPrice, sendGrouped, SentGroup, trackBrowserErrors} from './popupSandbox.helpers';
+import {addPicture, ANIMATION_GIF_PATH, closeStory, createTouchDispatcher, nextFrames, openNewMediaPopup, openNewMediaStory, popupSettled, preparePopupSandbox, putBehindPrice, sendGrouped, SentGroup, trackBrowserErrors} from './popupSandbox.helpers';
 
 const PHOTOS = [
   [600, 400], [300, 500], [400, 400], [800, 350],
@@ -48,16 +48,6 @@ async function send(popup: Locator, count: number) {
   await popup.locator('.input-message-input').focus();
   await expect(popup.locator('.popup-photo.is-moving-items')).toHaveCount(0);
   return sendGrouped(popup.page(), count);
-}
-
-function addPicture(page: Page, width: number, height: number, name: string) {
-  return page.evaluate(async([width, height, name]) => {
-    const [{getCurrentNewMediaPopup}, {makeSandboxPicture}] = await Promise.all([
-      window.e2eImport('/src/components/popups/newMedia.tsx'),
-      window.e2eImport('/src/components/popupSandbox/stories/misc.ts')
-    ]);
-    getCurrentNewMediaPopup().addFiles([await makeSandboxPicture(width, height, name)]);
-  }, [width, height, name] as const);
 }
 
 function addGifHeldInConversion(page: Page) {

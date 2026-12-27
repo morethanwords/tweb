@@ -305,7 +305,8 @@ const EditProfileForm = (props: {
       // A cancelled or failed avatar render must not reject the profile save's Promise.race.
       promises.push(Promise.all([filePromise, videoPromise]).then(([file, video]) => {
         return tab.managers.appProfileManager.uploadProfilePhoto({file, video, videoStartTs});
-      }, () => {
+      }).catch((err: ApiError) => {
+        if(err?.type !== 'UPLOAD_CANCELED' && err?.type !== 'DOWNLOAD_CANCELED') toastError(err, 'uploadProfilePhoto error:');
       }));
     }
 

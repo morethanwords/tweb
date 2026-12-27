@@ -2723,9 +2723,10 @@ export class AppMessagesManager extends AppManager {
 
     const {deferred: sentDeferred, uploadingFileName} = this.makeMediaUploadDeferred({file});
 
+    const mediaFlags: MessageMedia.messageMediaDocument['pFlags'] = sendFileDetails.spoiler ? {spoiler: true} : {};
     const media: MessageMedia | undefined = isDocument ? undefined : {
       _: photo ? 'messageMediaPhoto' : 'messageMediaDocument',
-      pFlags: {},
+      pFlags: mediaFlags,
       photo,
       document
     };
@@ -2738,7 +2739,7 @@ export class AppMessagesManager extends AppManager {
     message.message = caption;
     message.media = isDocument ? {
       _: 'messageMediaDocument',
-      pFlags: {},
+      pFlags: mediaFlags,
       document: file
     } as MessageMedia.messageMediaDocument : media;
     message.uploadingFileName = uploadingFileName ? [uploadingFileName] : undefined;
@@ -2748,7 +2749,7 @@ export class AppMessagesManager extends AppManager {
         const inputMedia: InputMedia = {
           _: 'inputMediaDocument',
           id: getDocumentInput(file as MyDocument),
-          pFlags: {}
+          pFlags: {...mediaFlags}
         };
 
         sentDeferred.resolve(inputMedia);
@@ -7200,11 +7201,6 @@ export class AppMessagesManager extends AppManager {
 
     storage?.sentFromTempId?.delete(mid);
     return storage?.delete(mid);
-  }
-
-  public deleteMessageFromHistoryStorage(peerId: PeerId, mid: number) {
-    const storage = this.getHistoryMessagesStorage(peerId);
-    return this.deleteMessageFromStorage(storage, mid);
   }
 
   private createMessageStorage(peerId: PeerId, type: MessagesStorageType) {

@@ -5860,10 +5860,6 @@ export default class ChatInput {
               ...sendingParams,
               inputMedia: {_: 'inputMediaDocument', id: getDocumentInput(doc), pFlags: {}}
             });
-            managers.appMessagesManager.deleteMessageFromHistoryStorage(
-              fromPeerId.toPeerId(),
-              mids[0]
-            );
             continue;
           }
         }

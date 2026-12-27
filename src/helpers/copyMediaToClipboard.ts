@@ -3,6 +3,7 @@ import type {MyPhoto} from '@appManagers/appPhotosManager';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import IMAGE_MIME_TYPES_SUPPORTED from '@environment/imageMimeTypesSupport';
 import {getAppWindow} from '@helpers/appWindow';
+import drawToCanvas from '@helpers/canvas/drawToCanvas';
 import canvasToBlob from '@helpers/canvas/canvasToBlob';
 import {canWriteClipboardItem, writeClipboardItem} from '@helpers/clipboard';
 import appDownloadManager from '@lib/appDownloadManager';
@@ -43,18 +44,6 @@ function downloadFullSizeMedia(media: CopyableMedia) {
     media,
     thumb: media._ === 'photo' ? choosePhotoSize(media, Infinity, Infinity) : undefined
   });
-}
-
-function drawToCanvas(source: CanvasImageSource, width: number, height: number) {
-  const canvas = getAppWindow().document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if(!ctx) {
-    throw new Error('Canvas 2d context is not available');
-  }
-  ctx.drawImage(source, 0, 0, width, height);
-  return canvas;
 }
 
 async function convertToPng(blob: Blob) {

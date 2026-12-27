@@ -730,6 +730,11 @@ export default function showNewMediaPopup(
 
     if(chat.input.editMessage) {
       willAttach.invertMedia = chat.input.editMessage.pFlags?.invert_media;
+
+      const {media} = chat.input.editMessage;
+      if((media?._ === 'messageMediaPhoto' || media?._ === 'messageMediaDocument') && media.pFlags.spoiler) {
+        spoileredFiles.add(gifDocument || files[0]);
+      }
     }
 
     attachFiles();
@@ -1301,24 +1306,24 @@ export default function showNewMediaPopup(
     return wrapMediaEditorBlobInFile(params.file as File, result.blob, editResult.isVideo);
   }
 
-  function getOutgoingFile(params: SendFileParams, editResult = params.editResult) {
+  function getOutgoingFile(params: SendFileParams, type: WillAttachType, editResult = params.editResult) {
     return prepareEditedFileForSending(params, editResult) ||
-      convertedFiles.get(params.file as File)?.file ||
+      (shouldCompress(params.file, type) ? convertedFiles.get(params.file as File)?.file : undefined) ||
       params.scaledBlob ||
       params.file;
   }
 
   // * the server takes a WebP file into no album (MEDIA_EMPTY for the whole of it): it goes alone, as on Android
   function goesAlone(params: SendFileParams, type = willAttach.type) {
-    return !shouldCompress(params.file, type) && getFileMimeType(getOutgoingFile(params)) === 'image/webp';
+    return !shouldCompress(params.file, type) && getFileMimeType(getOutgoingFile(params, type)) === 'image/webp';
   }
 
-  function prepareFileForSending(params: SendFileParams, chosen?: ChosenAtSend) {
+  function prepareFileForSending(params: SendFileParams, type: WillAttachType, chosen?: ChosenAtSend) {
     const spoiler = chosen ? chosen.spoiler : !!params.spoiler;
     const editResult = chosen ? chosen.editResult : params.editResult;
     return {
       ...params,
-      file: getOutgoingFile(params, editResult),
+      file: getOutgoingFile(params, type, editResult),
       width: editResult?.width || params.width,
       height: editResult?.height || params.height,
       spoiler,
@@ -1343,7 +1348,7 @@ export default function showNewMediaPopup(
       return;
     }
     const sendFileDetails: SendFileDetails[] = batch.sendFileDetails.map((params) => {
-      return prepareFileForSending(params, chosen.get(params));
+      return prepareFileForSending(params, batch.type, chosen.get(params));
     });
     const button = btnConfirm as HTMLButtonElement;
     button.disabled = true;
@@ -1397,6 +1402,11 @@ export default function showNewMediaPopup(
       return;
     }
 
+    if(isEditingMediaFromAlbum() && willAttach.type === 'media' && !files.every(isMediaFile)) {
+      toastNew({langPackKey: 'EditMedia.NotForAlbum'});
+      return;
+    }
+
     const {value: caption, entities} = getRichValueWithCaret(messageInputField.input, true, false);
     if(caption.length > captionLengthMax) {
       toastNew({langPackKey: 'Error.PreviewSender.CaptionTooLong'});
@@ -1432,7 +1442,9 @@ export default function showNewMediaPopup(
     const batch: WillAttach = {...willAttach, sendFileDetails: willAttach.sendFileDetails.slice()};
     // Freeze the user's choices at Send while keeping the original params so pending preview work can fill in its bytes.
     const chosen = new Map(batch.sendFileDetails.map((params): [SendFileParams, ChosenAtSend] => {
-      return [params, {spoiler: !!params.spoiler, editResult: params.editResult}];
+      // * the old media's spoiler is on the new one from the start, its cover only once it is drawn
+      const spoiler = !!params.spoiler || isEditing() && shouldCompress(params.file) && spoileredFiles.has(params.file);
+      return [params, {spoiler, editResult: params.editResult}];
     }));
 
     if(!isEditing() && !(await input.isSendingConfirmed()) || context.destroyed) {
@@ -1575,7 +1587,7 @@ export default function showNewMediaPopup(
 
       const d: SendFileDetails[] = sendFileParams.map((params) => {
         return {
-          ...prepareFileForSending(params, chosen.get(params)),
+          ...prepareFileForSending(params, batch.type, chosen.get(params)),
           ...(isPaidMedia ? {spoiler: undefined} : {}),
           ...(notPhotoFiles.has(params.file) ? {isMedia: false} : {})
         };
@@ -2740,7 +2752,14 @@ export default function showNewMediaPopup(
     if(richMessageInsert?.visualOnly) newFiles = newFiles.filter(isVisualRichMessageFile);
 
     if(!canHaveMultipleFiles() && files.length) {
+      if(isEditingMediaFromAlbum() && willAttach.type === 'media') {
+        const found = newFiles.length;
+        newFiles = newFiles.filter(isMediaFile);
+        if(found && !newFiles.length) toastNew({langPackKey: 'EditMedia.NotForAlbum'});
+      }
+
       if(newFiles.length) {
+        if(spoileredFiles.has(files[0])) spoileredFiles.add(newFiles[0]);
         files.splice(0, Infinity, newFiles[0]);
         attachFiles();
       }

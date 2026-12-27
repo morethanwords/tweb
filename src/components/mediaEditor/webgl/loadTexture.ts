@@ -1,3 +1,5 @@
+import calcImageInBox from '@helpers/calcImageInBox';
+import drawToCanvas from '@helpers/canvas/drawToCanvas';
 import {Middleware} from '@helpers/middleware';
 import loadDecodedImage from '@helpers/dom/loadDecodedImage';
 import createVideoForDrawing from '@components/mediaEditor/canvas/createVideoForDrawing';
@@ -26,6 +28,16 @@ type LoadTextureResult = {
   media: LoadTextureMedia;
 };
 
+// * a texture over the GPU's limit is refused without an error and drawn black; the shaders go by shares of the picture, so
+// * a smaller copy lies the same
+function fitTexture(image: HTMLImageElement, maxSize: number): TexImageSource {
+  const {naturalWidth, naturalHeight} = image;
+  if(Math.max(naturalWidth, naturalHeight) <= maxSize) return image;
+
+  const {width, height} = calcImageInBox(naturalWidth, naturalHeight, maxSize, maxSize);
+  return drawToCanvas(image, Math.max(1, width), Math.max(1, height));
+}
+
 export async function loadTexture({gl, mediaSrc, mediaType, videoTime, waitToSeek, middleware}: LoadTextureArgs): Promise<LoadTextureResult | undefined> {
   let media: LoadTextureMedia;
   let source: TexImageSource;
@@ -38,7 +50,7 @@ export async function loadTexture({gl, mediaSrc, mediaType, videoTime, waitToSee
       width: image.naturalWidth,
       height: image.naturalHeight
     };
-    source = image;
+    source = fitTexture(image, gl.getParameter(gl.MAX_TEXTURE_SIZE));
   } else {
     const video = await createVideoForDrawing(mediaSrc, {currentTime: videoTime, waitToSeek, middleware});
 

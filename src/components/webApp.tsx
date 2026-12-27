@@ -1191,7 +1191,9 @@ export default class WebApp {
                 url: 'web-app-ext:' + event.url,
                 access_hash: ''
               },
-              fileName
+              fileName,
+              // * the bot may make another file under the same address
+              noCache: true
             }).catch((e) => {
               this._fileDownloadPending = false;
               showPeerPopup('popup-confirmation', {

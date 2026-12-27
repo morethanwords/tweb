@@ -6,15 +6,21 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import rootScope from '@lib/rootScope';
+import pause from '@helpers/schedulers/pause';
 
 const mocks = vi.hoisted(() => ({
   tab: undefined as any,
+  chooseAvatar: undefined as any,
   toastError: vi.fn()
 }));
 
 vi.mock('@components/avatarEdit', () => ({
   default: class {
     public container = document.createElement('div');
+    constructor(onChange: any) {
+      mocks.chooseAvatar = onChange;
+    }
+
     public clear() {}
   }
 }));
@@ -105,5 +111,23 @@ describe('saving the profile', () => {
     simulateClickEvent(mocks.tab.content.querySelector('.btn-corner'));
     await vi.waitFor(() => expect(mocks.tab.close).toHaveBeenCalled());
     expect(updateProfile.mock.calls).toEqual([['New', undefined, undefined]]);
+  });
+
+  test.each([
+    ['is refused by the server', undefined, {type: 'PHOTO_CROP_SIZE_SMALL'}, 1],
+    ['did not upload', {type: 'NETWORK_BAD_RESPONSE'}, undefined, 1],
+    ['is cancelled by the person', {type: 'DOWNLOAD_CANCELED'}, undefined, 0]
+  ])('a new photo that %s after the name was saved', async(_, uploadError, refusal, toasts) => {
+    const error = uploadError ?? refusal;
+    const file = vi.fn(() => uploadError ? Promise.reject(uploadError) : Promise.resolve({_: 'inputFile'}));
+    const uploadProfilePhoto = vi.fn().mockRejectedValue(refusal);
+    await openTab({appProfileManager: {updateProfile: vi.fn().mockResolvedValue(undefined), uploadProfilePhoto}});
+
+    mocks.chooseAvatar({file});
+    simulateClickEvent(mocks.tab.content.querySelector('.btn-corner'));
+    await vi.waitFor(() => expect(file).toHaveBeenCalled());
+    await pause(10);
+
+    expect(mocks.toastError.mock.calls.map(([err]) => err)).toEqual(Array(toasts).fill(error));
   });
 });

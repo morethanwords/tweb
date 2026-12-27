@@ -6,7 +6,7 @@ import getDocumentNameToCopy from '@appManagers/utils/docs/getDocumentNameToCopy
 import {setEnvironment} from '@environment/utils';
 import type {Document, DocumentAttribute} from '@layer';
 
-function save(mime_type: string, file_name: string, ...attributes: DocumentAttribute[]) {
+function save(mime_type: string, file_name: string | undefined, ...attributes: DocumentAttribute[]) {
   const references = new ReferencesStorage();
   const docs = new AppDocsManager();
   const thumbsStorage = {getCacheContext: () => ({}), setCacheContextURL: () => {}};
@@ -23,7 +23,7 @@ function save(mime_type: string, file_name: string, ...attributes: DocumentAttri
     size: 100,
     mime_type: mime_type as MTMimeType,
     thumbs: [{_: 'photoSize', type: 's', w: 90, h: 90, size: 10}],
-    attributes: [...attributes, {_: 'documentAttributeFilename', file_name}],
+    attributes: file_name === undefined ? attributes : [...attributes, {_: 'documentAttributeFilename', file_name}],
     pFlags: {}
   } as Document.document);
 
@@ -47,13 +47,15 @@ describe('the name a document is saved under', () => {
   });
 
   it.each([
-    ['a video', 'video/mp4', 'VID_1.html', [video], 'video', /^VID_1\.html\.mp4$/],
+    ['a video named otherwise', 'video/mp4', 'VID_1.html', [video], 'video', /^VID_1\.html\.mp4$/],
     ['a GIF', 'video/mp4', 'a.hta', [video, animated], 'gif', /^a\.hta\.mp4$/],
     ['a track', 'audio/mpeg', 'a.exe', [track], 'audio', /^a\.exe\.mp3$/],
     ['a voice message', 'audio/ogg', 'audio.hta', [voice], 'voice', /^voice_[^.]*\.ogg$/],
     ['a round message', 'video/mp4', 'round.bat', [round], 'round', /^round_[^.]*\.mp4$/],
+    ['a voice message with no name', 'audio/ogg', undefined, [voice], 'voice', /^voice_[^.]*\.ogg$/],
+    ['a round message with no name', 'video/mp4', undefined, [round], 'round', /^round_[^.]*\.mp4$/],
     ['a sticker', 'image/webp', 'a.hta', [sticker], 'sticker', /^a\.hta\.webp$/]
-  ] as const)('is one of its kind for %s named otherwise', (_, mimeType, fileName, attributes, type, savedAs) => {
+  ] as const)('is one of its kind for %s', (_, mimeType, fileName, attributes, type, savedAs) => {
     const saved = save(mimeType, fileName, ...attributes);
     expect(saved.type).toBe(type);
     expect(saved.savedAs).toMatch(savedAs);
@@ -85,5 +87,9 @@ describe('the name a document is saved under', () => {
   it('is the one Copy Filename copies of a track with no title', () => {
     const untitled: DocumentAttribute = {_: 'documentAttributeAudio', pFlags: {}, duration: 1};
     expect(save('audio/mpeg', 'song.exe', untitled)).toMatchObject({savedAs: 'song.exe.mp3', copied: 'song.exe.mp3'});
+  });
+
+  it('shows a direction mark in it instead of turning the extension round', () => {
+    expect(save('application/octet-stream', 'Invoice-\u202efdp.exe').savedAs).toBe('Invoice-_fdp.exe');
   });
 });

@@ -443,25 +443,33 @@ export class ApiFileManager extends AppManager {
             });
           } else if(this.isWebAppExtFile(url)) {
             const url_ = url.replace('web-app-ext:', '');
+            // * nor from the browser's cache: the bot may make another file under the same address
             const res = await fetch(url_, {
               method: 'GET',
+              cache: 'no-store',
               headers: {
                 'Range': `bytes=${offset}-${offset + limit - 1}`
               }
             });
+            // * the whole file (200) in place of a part past the first one would be written in the middle of it
+            if(!res.ok || offset && res.status === 200) {
+              throw makeError('UNKNOWN', `HTTP ${res.status}`);
+            }
+
             const arrayBuffer = await res.arrayBuffer();
 
             const rangesHeader = res.headers.get('content-range');
-            let totalSize = parseInt(rangesHeader?.split('/')[1] ?? '0');
+            // a server that knows no ranges answers 200 with the whole file
+            let totalSize = res.status === 200 ? arrayBuffer.byteLength : parseInt(rangesHeader?.split('/')[1] ?? '0');
             if(offset == 0) {
               if(totalSize === 0) {
-                const resHead = await fetch(url_, {method: 'HEAD'}).catch((): null => null);
+                const resHead = await fetch(url_, {method: 'HEAD', cache: 'no-store'}).catch((): null => null);
                 if(resHead && resHead.status === 200) {
                   totalSize = parseInt(resHead.headers.get('content-length') ?? '0');
                 }
 
                 if(totalSize === 0) {
-                  const resGet = await fetch(url_, {method: 'GET'}).catch((): null => null);
+                  const resGet = await fetch(url_, {method: 'GET', cache: 'no-store'}).catch((): null => null);
                   if(resGet && resGet.status === 200) {
                     totalSize = parseInt(resGet.headers.get('content-length') ?? '0');
                   }
@@ -874,7 +882,7 @@ export class ApiFileManager extends AppManager {
       downloadPrepared = downloadStorage.prepareWriting({
         fileName: downloadFileName,
         downloadId,
-        size: possibleSize,
+        size,
         mimeType: options.mimeType
       });
       attach(downloadPrepared, fileName);
@@ -988,7 +996,7 @@ export class ApiFileManager extends AppManager {
             size = result.size;
           }
 
-          const isFinal = (offset + limitPart) >= size || !byteLength;
+          const isFinal = (offset + Math.max(limitPart, byteLength)) >= size || !byteLength;
           if(byteLength) {
             done += byteLength;
 
@@ -1014,7 +1022,8 @@ export class ApiFileManager extends AppManager {
           }
 
           if(isFinal) {
-            if(!size || done < size) {
+            // the writer was made for `possibleSize`, which is more than a small file whose size was not known
+            if(done < Math.max(size, possibleSize)) {
               prepared.forEach(({writer}) => writer?.trim?.(done));
             }
           }

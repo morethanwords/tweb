@@ -527,6 +527,7 @@ const lang = {
   'Checkbox.Disabled': 'Disabled',
   'Error.PreviewSender.CaptionTooLong': 'Caption is too long.',
   'PreviewSender.GroupItems': 'Group items',
+  'EditMedia.NotForAlbum': 'This file cannot be saved as a part of an album.',
   'PreviewSender.SendAlbum': {
     'one_value': 'Send Album',
     'other_value': 'Send %d Albums'

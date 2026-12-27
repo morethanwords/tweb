@@ -237,6 +237,17 @@ export async function openNewMediaStory(page: Page, id: string, {a11y = false}: 
   return openNewMediaPopup(page, id);
 }
 
+/** A picture put into the open attachment popup */
+export function addPicture(page: Page, width: number, height: number, name: string) {
+  return page.evaluate(async([width, height, name]) => {
+    const [{getCurrentNewMediaPopup}, {makeSandboxPicture}] = await Promise.all([
+      window.e2eImport('/src/components/popups/newMedia.tsx'),
+      window.e2eImport('/src/components/popupSandbox/stories/misc.ts')
+    ]);
+    getCurrentNewMediaPopup().addFiles([await makeSandboxPicture(width, height, name)]);
+  }, [width, height, name] as const);
+}
+
 /**
  * Sends what the attach popup holds - by Enter, or as `press` does - and tells of the `sendGrouped` calls it made, `count`
  * of them, what each sends
