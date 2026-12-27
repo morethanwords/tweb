@@ -903,6 +903,12 @@ b {
 
   ul {
     margin: .5rem 0;
+    padding: 0;
+  }
+
+  // while the arrows walk it, a pointer left over the list must not mark a second option
+  ul:not(.navigable-list) li {
+    @include hover-background-effect();
   }
 
   li {
@@ -915,8 +921,6 @@ b {
     text-align: start;
     display: grid;
     grid-template-columns: calc(26px + 2rem) 1fr 80px;
-
-    @include hover-background-effect();
   }
 
   .emoji {
