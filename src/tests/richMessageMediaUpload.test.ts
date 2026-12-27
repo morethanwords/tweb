@@ -243,6 +243,7 @@ describe('rich-message media upload', () => {
     (thumbsStorage as any).accountNumber = 1;
     const docs = new AppDocsManager();
     Object.assign(docs, {docs: {}, altDocsByMainMediaDocument: {}, thumbsStorage, referencesStorage: {saveContext: vi.fn()}});
+    (thumbsStorage as any).appDocsManager = docs;
     const file = new File([new Uint8Array(1234)], 'track.mp3', {type: 'audio/mpeg'});
     const serverDocument = {
       _: 'document', pFlags: {}, id: '9001', access_hash: '1', file_reference: [1], date: 0, dc_id: 2,

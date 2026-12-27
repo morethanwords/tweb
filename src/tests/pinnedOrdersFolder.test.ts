@@ -115,6 +115,46 @@ describe('pinned orders are folder-scoped', () => {
   });
 });
 
+describe('how much of the list is kept, told by the state', () => {
+  const start = async(unreadable: boolean) => {
+    const storage = createStorage();
+    Object.assign(storage as any, {
+      appStateManager: {
+        getState: () => Promise.resolve({
+          pinnedOrders: {},
+          allDialogsLoaded: {[FOLDER_ID_ALL]: true},
+          dialogsPaginationOffsets: {[FOLDER_ID_ARCHIVE]: {date: 5, id: 1, peerId: 100 as PeerId}}
+        }),
+        pushToState: vi.fn()
+      },
+      appStoragesManager: {
+        loadStorage: () => Promise.resolve({results: [], storage: {getCache: () => ({})}, unreadable})
+      },
+      requestPaginationOffsetsPeer: vi.fn()
+    });
+
+    await (storage as any).after();
+    return storage;
+  };
+
+  test('is taken as it is with the list read', async() => {
+    const storage = await start(false);
+    expect(storage.isDialogsLoaded(FOLDER_ID_ALL)).toBe(true);
+    expect((storage as any).dialogsPaginationOffsets[FOLDER_ID_ARCHIVE]).toMatchObject({date: 5});
+    expect((storage as any).appStateManager.pushToState).not.toHaveBeenCalled();
+  });
+
+  test('is not with a list the disk refused: the server is asked for it from the start', async() => {
+    const storage = await start(true);
+    expect(storage.isDialogsLoaded(FOLDER_ID_ALL)).toBe(false);
+    expect((storage as any).dialogsPaginationOffsets).toEqual({});
+    // * nor on the next start, should the page be reloaded before the server answers
+    const {pushToState} = (storage as any).appStateManager;
+    expect(pushToState).toHaveBeenCalledWith('allDialogsLoaded', {});
+    expect(pushToState).toHaveBeenCalledWith('dialogsPaginationOffsets', {});
+  });
+});
+
 describe('pin limit ignores members of a folded Community', () => {
   const setOrder = (storage: DialogsStorage, folderId: number, order: PeerId[]) => {
     const _order = storage.getPinnedOrders(folderId);

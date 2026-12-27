@@ -124,6 +124,77 @@ const openList = (current: number, previous: number[], next: number[]) => {
   controller.setTargets(item(current), previous.map(item), next.map(item));
 };
 
+describe('a track that failed to load', () => {
+  let loads: HTMLMediaElement[];
+
+  beforeEach(() => {
+    loads = [];
+    // as the browser does: the error, the place and the speed go, and it is paused
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(function(this: HTMLMediaElement) {
+      loads.push(this);
+      setState(this, {error: null, currentTime: 0, playbackRate: 1, paused: true});
+    });
+  });
+
+  const setState = (media: HTMLMediaElement, state: Record<string, unknown>) => {
+    for(const key in state) {
+      Object.defineProperty(media, key, {value: state[key], configurable: true, writable: true});
+    }
+  };
+
+  // the browser leaves a failed media not paused
+  const fail = (media: HTMLMediaElement, code: number) => {
+    setState(media, {error: {code, message: ''}});
+    media.dispatchEvent(new Event('error'));
+  };
+
+  const playFailed = (code: number) => {
+    const {media} = renderMessageRow(voiceMessage(10));
+    openList(10, [], [20]);
+    media.play();
+    setState(media, {currentTime: 42, playbackRate: 1.5});
+    fail(media, code);
+    return media;
+  };
+
+  it('stops counting as playing, and the next press plays it on from the same place at the same speed', () => {
+    const media = playFailed(2);
+    expect(media.paused).toBe(true);
+    expect(controller.getPlayingMedia()).toBe(media);
+    expect(loads).toEqual([]);
+
+    controller.toggle();
+    expect(loads).toEqual([media]);
+    expect(media.paused).toBe(false);
+    expect(media.currentTime).toBe(42);
+    expect(media.playbackRate).toBe(1.5);
+
+    controller.toggle();
+    controller.toggle();
+    expect(loads).toEqual([media]);
+  });
+
+  it('is loaded once for a press, one that cannot be played at all too', () => {
+    const media = playFailed(4);
+    controller.toggle();
+    fail(media, 4);
+    expect(loads).toEqual([media]);
+    expect(media.paused).toBe(true);
+  });
+
+  it('is loaded again when the list comes to it', () => {
+    const {media: next} = renderMessageRow(voiceMessage(20));
+    fail(next, 4);
+    const {media} = renderMessageRow(voiceMessage(10));
+    openList(10, [], [20]);
+    media.play();
+
+    controller.next();
+    expect(loads).toEqual([next]);
+    expect(played).toEqual([10, 20]);
+  });
+});
+
 describe('the playback list goes on to the tracks its rows let go of', () => {
   const renderRow = (mid: number) => renderMessageRow(voiceMessage(mid));
 

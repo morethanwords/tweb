@@ -232,7 +232,7 @@ export default class DialogsStorage extends AppManager {
     return Promise.all([
       this.appStateManager.getState(),
       this.appStoragesManager.loadStorage('dialogs')
-    ]).then(([state, {results: dialogs, storage}]) => {
+    ]).then(([state, {results: dialogs, storage, unreadable}]) => {
       this.storage = storage;
       this.dialogs = this.storage.getCache();
 
@@ -270,8 +270,15 @@ export default class DialogsStorage extends AppManager {
         AppStorage.freezeSaving<AccountDatabase>(this.setDialogsFromState.bind(this, dialogs), ['chats', 'dialogs', 'messages', 'users']);
       }
 
-      this.allDialogsLoaded = state.allDialogsLoaded || {};
-      this.dialogsPaginationOffsets = state.dialogsPaginationOffsets || {};
+      // the state tells how far the kept list goes: one that could not be read is asked from the start
+      this.allDialogsLoaded = !unreadable && state.allDialogsLoaded || {};
+      this.dialogsPaginationOffsets = !unreadable && state.dialogsPaginationOffsets || {};
+      if(unreadable) {
+        // for the next start too, which may come before the first page does
+        this.saveAllDialogsLoaded();
+        this.saveDialogsPaginationOffsets();
+      }
+
       // Request stored cursor peers before startup prunes peers that no storage has claimed.
       for(const key in this.dialogsPaginationOffsets) {
         this.requestPaginationOffsetsPeer(key, this.dialogsPaginationOffsets[key]);

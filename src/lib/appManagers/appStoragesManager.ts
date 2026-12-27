@@ -94,10 +94,11 @@ export class AppStoragesManager extends AppManager {
   }
 
   public async loadStorage<T extends keyof AppStoragesManager['storages']>(name: T) {
-    return this.loadStorages().then((storagesResults) => {
+    return this.loadStorages().then(({results, unreadable}) => {
       return {
         storage: this.storages[name],
-        results: storagesResults[name]
+        results: results[name],
+        unreadable
       };
     });
   }

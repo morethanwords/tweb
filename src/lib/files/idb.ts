@@ -480,7 +480,7 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
 
   private async getObjectStore<T>(
     mode: IDBTransactionMode,
-    callback: (objectStore: IDBObjectStore, onComplete: () => void, onError: () => void) => IDBRequest | IDBRequest[],
+    callback: (objectStore: IDBObjectStore, onComplete: () => void, onError: (event: Event) => void) => IDBRequest | IDBRequest[],
     log?: string,
     storeName = this.storeName
   ) {
@@ -505,9 +505,10 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
       this.log.error('transaction not finished', transaction, log);
     }, 10000);
 
-    const onError = () => {
+    const onError = (event: Event) => {
       clearTimeout(timeout);
-      reject(transaction.error);
+      // a failed request tells of itself before its transaction is aborted and gets the error
+      reject(transaction.error ?? (event.target as IDBRequest | IDBTransaction).error);
     };
 
     const onComplete = (/* what: string */) => {

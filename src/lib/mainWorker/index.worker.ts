@@ -156,7 +156,7 @@ port.addMultipleEventsListeners({
 
   setLogBufferEnabled: (enabled) => setLogBufferEnabled(enabled),
 
-  state: ({state, resetStorages, pushedKeys, newVersion, oldVersion, userId, accountNumber, common, settingsChange}) => {
+  state: ({state, resetStorages, unreadable, pushedKeys, newVersion, oldVersion, userId, accountNumber, common, settingsChange}) => {
     log('got state', accountNumber, state, pushedKeys);
 
     const appStateManager = appManagersManager.stateManagersByAccount[accountNumber];
@@ -180,6 +180,7 @@ port.addMultipleEventsListeners({
 
     const reset = {
       storages: resetStorages,
+      unreadable,
       callback: async() => {
         const promises: Promise<any>[] = [];
         for(const key in state) {

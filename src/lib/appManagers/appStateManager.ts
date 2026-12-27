@@ -15,7 +15,9 @@ import getDeepProperty from '@helpers/object/getDeepProperty';
 
 export type ResetStoragesPromise = CancellablePromise<{
   storages: Map<keyof StoragesResults, (PeerId | UserId | ChatId)[]>,
-  callback: () => Promise<void>
+  callback: () => Promise<void>,
+  /** The state could not be read, and whose the storages are with it */
+  unreadable?: boolean
 }>;
 
 export default class AppStateManager {

@@ -61,6 +61,9 @@ const SYNC_MAX_SILENCE = 10e3;
 const SYNC_RETRY_MIN = 1;
 const SYNC_RETRY_MAX = 64;
 
+/** The same request would be refused, or answered with what this client cannot read, on every try */
+const isDifferenceUnusable = ({type}: ApiError) => type === 'NETWORK_RESULT_UNREADABLE' || type === 'PERSISTENT_TIMESTAMP_INVALID';
+
 class ApiUpdatesManager {
   public updatesState: UpdatesState = {
     pendingPtsUpdates: [],
@@ -403,8 +406,9 @@ class ApiUpdatesManager {
     }).catch((err: ApiError): Promise<UpdatesDifference.updatesDifferenceTooLong> => {
       // a difference this client cannot read is the same one on every try, and the updates after it wait
       // for it for good: go on from where the server is now, as from a difference too long
-      if(err.type !== 'NETWORK_RESULT_UNREADABLE') throw err;
-      log.error('unreadable difference, skipping to the current state');
+      // (tdlib does the same for a pts the server says is not its own)
+      if(!isDifferenceUnusable(err)) throw err;
+      log.error('unusable difference, skipping to the current state', err.type);
       return this.apiManager.invokeApi('updates.getState', {}, {noErrorBox: true})
       .then((state) => ({_: 'updates.differenceTooLong', pts: state.pts}));
     }).then((differenceResult) => {
@@ -534,8 +538,8 @@ class ApiUpdatesManager {
       pts: channelState.pts ?? 0,
       limit: 1000
     }, {timeout: 0x7fffffff}).catch((err: ApiError): Pick<UpdatesChannelDifference.updatesChannelDifferenceTooLong, '_'> => {
-      if(err.type !== 'NETWORK_RESULT_UNREADABLE') throw err;
-      log.error('unreadable channel difference, reloading the channel');
+      if(!isDifferenceUnusable(err)) throw err;
+      log.error('unusable channel difference, reloading the channel', err.type);
       return {_: 'updates.channelDifferenceTooLong'};
     }).then((differenceResult) => {
       log('diff result', differenceResult)

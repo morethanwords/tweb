@@ -65,6 +65,7 @@ import liteMode from '@helpers/liteMode';
 import {avatarNew, findUpAvatar} from '@components/avatarNew';
 import {Middleware, MiddlewareHelper, getMiddleware} from '@helpers/middleware';
 import onMediaLoad, {shouldIgnoreVideoError} from '@helpers/onMediaLoad';
+import isMediaNetworkError from '@helpers/isMediaNetworkError';
 import handleVideoLeak from '@helpers/dom/handleVideoLeak';
 import Icon from '@components/icon';
 import {replaceButtonIcon} from '@components/button';
@@ -2373,8 +2374,15 @@ export default class AppMediaViewerBase<
           setupPlayer?.(player, readyPromise);
         };
 
+        let stopBuffering = () => preloader?.detach();
         if(supportsStreaming || isLiveStream) {
           let attachedCanPlay = false, buffering = false;
+
+          stopBuffering = () => {
+            buffering = false;
+            preloader?.detach();
+            video.parentElement?.classList.remove('is-buffering');
+          };
 
           const _onBuffering = (noCanPlay?: boolean) => {
             if(buffering) {
@@ -2403,10 +2411,8 @@ export default class AppMediaViewerBase<
             attachedCanPlay = true;
             video.addEventListener('canplay', () => {
               attachedCanPlay = false;
-              buffering = false;
               onCanPlay?.();
-              preloader?.detach();
-              video.parentElement?.classList.remove('is-buffering');
+              stopBuffering();
 
               if(!this.isZooming) {
                 onAnimationEnd.then(() => {
@@ -2456,20 +2462,32 @@ export default class AppMediaViewerBase<
             mover.middlewareHelper!.get().onClean(pinObjectURL(url));
 
             const onError = (e: ErrorEvent) => {
+              // a press loads it again, and it may fail again. Without an error its source was dropped (`handleVideoLeak`), which fails too
+              if(video.error && middleware()) {
+                video.addEventListener('error', onError, {once: true});
+              }
+
               if(shouldIgnoreVideoError(e) || isLiveStream) {
                 return;
               }
 
-              toastNew({
-                langPackKey: IS_MOBILE ? 'Video.Unsupported.Mobile' : 'Video.Unsupported.Desktop'
+              const error = video.error;
+              isMediaNetworkError(error, url).then((isNetworkError) => {
+                if(this.tempId !== tempId) return;
+                toastNew({
+                  langPackKey: isNetworkError ?
+                    'Video.NetworkError' :
+                    IS_MOBILE ? 'Video.Unsupported.Mobile' : 'Video.Unsupported.Desktop'
+                });
               });
 
-              const error = video.error;
               if(error && error.code !== 4) {
                 this.log.error('Error ' + error.code + '; details: ' + error.message);
               }
 
-              preloader?.detach();
+              // a failed video goes on counting as playing: the press that should start it again would pause it
+              video.pause();
+              stopBuffering();
             };
 
             const onMediaLoadPromise = onMediaLoad(video);

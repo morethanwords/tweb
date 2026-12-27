@@ -11,6 +11,7 @@ import handleVideoLeak from '@helpers/dom/handleVideoLeak';
 import isInDOM from '@helpers/dom/isInDOM';
 import renderImageFromUrl from '@helpers/dom/renderImageFromUrl';
 import safePlay from '@helpers/dom/safePlay';
+import playOrReload from '@helpers/dom/playOrReload';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
 import getMediaThumbIfNeeded from '@helpers/getStrippedThumbIfNeeded';
 import liteMode from '@helpers/liteMode';
@@ -382,7 +383,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
             }
           }
 
-          safePlay(globalVideo);
+          playOrReload(globalVideo);
         } else {
           globalVideo.pause();
         }

@@ -34,6 +34,7 @@ import appDownloadManager from '@lib/appDownloadManager';
 import wrapPhoto from '@components/wrappers/photo';
 import renderMediaWithFadeIn from '@helpers/dom/renderMediaWithFadeIn';
 import safePlay from '@helpers/dom/safePlay';
+import playOrReload from '@helpers/dom/playOrReload';
 import Row from '@components/rowTsx';
 import createAudioTranscription from '@components/audioTranscription';
 import {createPlayPauseIcon} from '@components/audioAnimatedIcon';
@@ -784,7 +785,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
 
     if(paused) {
       setTargetsIfNeeded();
-      safePlay(el.audio);
+      playOrReload(el.audio);
     } else {
       el.audio.pause();
     }

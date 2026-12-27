@@ -615,6 +615,7 @@
 "ColorYellow" = "Yellow";
 "Video.Subtitles.ResetPosition" = "Reset Position";
 "Video.Subtitles.Move" = "Use the arrow keys to move subtitles.";
+"Video.NetworkError" = "The video couldn't be loaded. Check your connection and try again.";
 "Video.Unsupported.Desktop" = "__Unfortunately, this video can't be played on Telegram Web. Try opening it with our [desktop app](https://getdesktop.telegram.org/) instead.__";
 "Video.Unsupported.Mobile" = "__Unfortunately, this video can't be played on Telegram Web. Try opening it with our [mobile app](https://telegram.org/dl/) instead.__";
 "Story.Unsupported" = "This story is not supported on Telegram Web yet. Try opening it in another Telegram app.";
