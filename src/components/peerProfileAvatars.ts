@@ -20,13 +20,13 @@ import SwipeHandler from '@components/swipeHandler';
 import openAvatarViewer from '@components/mediaViewer/openAvatarViewer';
 import Icon from '@components/icon';
 import apiManagerProxy from '@lib/apiManagerProxy';
-import {createEffect, createRoot, on} from 'solid-js';
+import {createEffect, createRoot} from 'solid-js';
 import {usePeerProfileAppearance} from '@hooks/useProfileColors';
 import {getHexColorFromTelegramColor} from '@helpers/color';
 import wrapEmojiPattern from '@components/wrappers/emojiPattern';
 import {useCollapsable} from '@hooks/useCollapsable';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
-import useIsNightTheme from '@hooks/useIsNightTheme';
+import {subscribeOn} from '@helpers/solid/subscribeOn';
 import customProperties from '@helpers/dom/customProperties';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import {getOverlayRoot} from '@helpers/appWindow';
@@ -751,15 +751,16 @@ export default class PeerProfileAvatars {
       setBackgroundColors(bgColors, radial);
       this.setCollapsed(this.isCollapsed());
 
-      const isNightTheme = useIsNightTheme();
-      createEffect(on(
-        isNightTheme,
-        () => {
-          const promise = renderBackgroundEmoji(backgroundEmojiId, !!bgColors);
-          if(promise) promise.then(deferred.resolve.bind(deferred));
-          else deferred.resolve();
-        }
-      ));
+      const renderEmoji = () => {
+        const promise = renderBackgroundEmoji(backgroundEmojiId, !!bgColors);
+        if(promise) promise.then(deferred.resolve.bind(deferred));
+        else deferred.resolve();
+      };
+
+      renderEmoji();
+      // * not useIsNightTheme: day and light differ too, and in an effect it follows the setting, which changes before
+      // * the colors do
+      subscribeOn(rootScope)('theme_changed', renderEmoji);
     });
 
     return deferred;
