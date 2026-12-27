@@ -765,7 +765,9 @@ export default function showNewMediaPopup(
                 scheduleSend(
                   () => send(true),
                   editMessage?.date ? makeDateFromTimestamp(editMessage.date) : undefined,
-                  editMessage?.schedule_repeat_period
+                  editMessage?.schedule_repeat_period,
+                  undefined,
+                  {canSendSilently: false}
                 );
               }
             }],
@@ -1605,6 +1607,7 @@ export default function showNewMediaPopup(
             entities: pendingEntities,
             invertMedia: batch.invertMedia,
             scheduleDate: sendingParams.scheduleDate,
+            scheduleRepeatPeriod: sendingParams.scheduleRepeatPeriod,
             isMedia: notPhotoFiles.has(sendFileParams[0].file) ? undefined : isMedia
           },
           sendFileDetails: d[0]

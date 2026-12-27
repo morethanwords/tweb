@@ -52,6 +52,13 @@ export function getServerTimeOffset() {
   return offset();
 }
 
+/**
+ * The offset for a time picked by the minute. Whole minutes only: the offset is counted in whole seconds, so a right clock is often a second off, and a message picked for 14:30 would go at 14:29:59
+ */
+export function getPickedTimeOffset() {
+  return Math.round(getServerTimeOffset() / 60) * 60;
+}
+
 export function getServerTime() {
   return serverNow(getServerTimeOffset());
 }

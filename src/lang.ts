@@ -614,6 +614,7 @@ const lang = {
     'other_value': 'Forwarded %d messages'
   },
   'Notifications.New': 'New notification',
+  'Notifications.Reminder': 'Reminder',
   // 'Notifications.Section': 'Notifications',
   'PushNotification.Action.Mute1d': 'Mute background alerts for 1 day',
   'PushNotification.Action.Settings': 'Background alerts settings',
@@ -2283,6 +2284,7 @@ const lang = {
   'ScheduledMessages': 'Scheduled Messages',
   'ScheduledMessages.BotActionUnavailable': 'This action will become available after the message is published.',
   'ScheduledMessages.PollUnavailable': 'Voting will become available after the message is published.',
+  'ScheduledVideoProcessing': 'The video will be published after it’s optimized for the best viewing experience.',
   'LastSeenTitle': 'Who can see my Last Seen time?',
   'SessionsTitle': 'Active Sessions',
   'CurrentSession': 'This device',

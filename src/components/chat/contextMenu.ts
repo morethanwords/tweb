@@ -1105,7 +1105,9 @@ export default class ChatContextMenu {
           });
 
           this.chat.input.onMessageSent(false, false);
-        }, new Date(this.message.date * 1000), (this.message as Message.message).schedule_repeat_period);
+        }, new Date(this.message.date * 1000), (this.message as Message.message).schedule_repeat_period, undefined, {
+          canSendSilently: false
+        });
       },
       // * a failed one is not on the server, and is never sent again
       verify: () => this.chat.type === ChatType.Scheduled && !(this.message as Message.message).error && !getPaidSuggestedPostType(this.message)

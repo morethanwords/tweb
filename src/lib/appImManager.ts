@@ -79,6 +79,7 @@ import compareVersion from '@helpers/compareVersion';
 import {AppManagers, ReadingManagers, TabManagers} from '@lib/managers';
 import uiNotificationsManager from '@lib/uiNotificationsManager';
 import isNotificationOfOpenChat from '@lib/notifications/isNotificationOfOpenChat';
+import isOwnScheduledMessage from '@appManagers/utils/messages/isOwnScheduledMessage';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import wrapRichText, {ENTITY_ELEMENT_MAP} from '@lib/richTextProcessor/wrapRichText';
@@ -195,6 +196,8 @@ import {createEffect, createRoot, on, untrack} from 'solid-js';
 import {ButtonMenuItemOptions} from '@components/buttonMenu';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import showDatePickerPopup from '@components/popups/datePicker';
+import showScheduleSendingPopup from '@components/popups/scheduleSendingPopup';
+import {getServerTime, getServerTimeOffset} from '@stores/serverTime';
 import noop from '@helpers/noop';
 import {getDialogElementChat} from '@components/dialogElement';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -710,29 +713,7 @@ export class AppImManager extends EventListenerBase<{
           icon: 'scheduled',
           text: 'Chat.Send.SetReminder',
           onClick: () => {
-            showDatePickerPopup({
-              initDate: date,
-              withTime: true,
-              onPick: (_timestamp: number) => {
-                this.managers.appMessagesManager.forwardMessages({
-                  peerId: rootScope.myId,
-                  scheduleDate: _timestamp,
-                  mids: [messageMid],
-                  fromPeerId: messagePeerId
-                });
-
-                const {hide} = showChatToast({
-                  icon: 'saved_filled',
-                  textElement: i18n('ReminderScheduled', [
-                    anchorCallback(() => {
-                      hide();
-                      this.openScheduled(rootScope.myId);
-                    })
-                  ]),
-                  duration: 5000
-                });
-              }
-            });
+            this.setReminder(timestamp, messagePeerId, messageMid);
           }
         });
       }
@@ -795,7 +776,10 @@ export class AppImManager extends EventListenerBase<{
         const {peerId} = options.message;
         const managers = createProxiedManagersForAccount(accountNumber);
         const isForum = await managers.appPeersManager.isForum(peerId);
-        const threadId = getMessageThreadId(options.message, {isForum});
+        // * a chat opened whole has our scheduled message in sight, whatever thread or saved dialog it is in;
+        // * on the screen of scheduled ones this also keeps "Send Now" quiet
+        const isInSight = !options.peerReaction && !this.chat.threadId && this.isChatColumnShown() && isOwnScheduledMessage(options.message, rootScope.myId);
+        const threadId = isInSight ? undefined : getMessageThreadId(options.message, {isForum});
 
         if(isNotificationOfOpenChat(
           {accountNumber, peerId, threadId},
@@ -4165,6 +4149,37 @@ export class AppImManager extends EventListenerBase<{
     this.dispatchEvent('chat_changing', {from: oldChat, to: chat});
 
     return this.setPeer(options);
+  }
+
+  /** `timestamp` is the server's, as the date in a message's text */
+  private setReminder(timestamp: number, peerId: PeerId, mid: number) {
+    showScheduleSendingPopup({
+      // * one that has passed, or is about to, is of no use: some minutes from now, as any other message (tdesktop)
+      initDate: timestamp > getServerTime() + 60 ?
+        new Date((Math.floor(timestamp / 60) * 60 - getServerTimeOffset()) * 1000) :
+        undefined,
+      onPick: (scheduleDate, scheduleRepeatPeriod, silent) => {
+        this.managers.appMessagesManager.forwardMessages({
+          peerId: rootScope.myId,
+          scheduleDate,
+          scheduleRepeatPeriod,
+          silent,
+          mids: [mid],
+          fromPeerId: peerId
+        });
+
+        const {hide} = showChatToast({
+          icon: 'saved_filled',
+          textElement: i18n('ReminderScheduled', [
+            anchorCallback(() => {
+              hide();
+              this.openScheduled(rootScope.myId);
+            })
+          ]),
+          duration: 5000
+        });
+      }
+    });
   }
 
   public openScheduled(peerId: PeerId) {

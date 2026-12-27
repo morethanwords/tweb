@@ -69,7 +69,7 @@ test('a sticker scheduled from its menu: the send after the picked time carries 
   expect(chatInput.handOffForQuickSend).toHaveBeenCalledOnce();
   expect(chatInput.scheduleSending.mock.lastCall[3]).toBe(3);
   chatInput.scheduleSending.mock.lastCall[0]();
-  expect(chatInput.sendMessageWithDocument).toHaveBeenCalledWith(expect.objectContaining({dictationTurn: 3}));
+  expect(chatInput.sendMessageWithDocument).toHaveBeenCalledWith(expect.objectContaining({dictationTurn: 3, force: true}));
 });
 
 test('a sticker scheduled from its menu while the dictation finishes waits: no scheduler opens', async() => {

@@ -18,7 +18,7 @@ import IS_CALL_SUPPORTED from '@environment/callSupport';
 import IS_CONFERENCE_CALL_SUPPORTED from '@environment/conferenceCallSupport';
 import IS_GROUP_CALL_SUPPORTED from '@environment/groupCallSupport';
 import classNames from '@helpers/string/classNames';
-import {formatFullSentTime, formatTime} from '@helpers/date';
+import {formatFullSentTime, formatTime, isSameDay} from '@helpers/date';
 import noop from '@helpers/noop';
 import type {ActiveGroupCallEntry} from '@appManagers/appGroupCallsManager';
 import {i18n} from '@lib/langPack';
@@ -46,11 +46,7 @@ const CALL_LOG_FILTER = {_: 'inputMessagesFilterPhoneCalls'} as const;
 const log = logger('CALLS-TAB');
 
 function isToday(dateSec: number) {
-  const a = new Date(dateSec * 1000);
-  const b = new Date();
-  return a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate();
+  return isSameDay(new Date(dateSec * 1000), new Date());
 }
 
 function CallStatusText(props: {group: CallLogGroup}) {

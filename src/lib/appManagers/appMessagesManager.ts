@@ -26,7 +26,7 @@ import {MyDocument} from '@appManagers/appDocsManager';
 import {MyPhoto} from '@appManagers/appPhotosManager';
 import DEBUG from '@config/debug';
 import SlicedArray, {Slice, SliceEnd} from '@helpers/slicedArray';
-import {BROADCAST_HISTORY_PAGE, CHANNEL_CUTOFF_RETRY_LIMIT, EPHEMERAL_MESSAGE_ID_OFFSET, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, GENERAL_TOPIC_ID, HIDDEN_PEER_ID, MESSAGES_ALBUM_MAX_SIZE, MUTE_UNTIL, NULL_PEER_ID, REAL_FOLDERS, REAL_FOLDER_ID, REPLIES_HIDDEN_CHANNEL_ID, REPLIES_PEER_ID, SERVICE_PEER_ID, TEST_NO_SAVED, THUMB_TYPE_FULL, TOPIC_COLORS} from '@appManagers/constants';
+import {BROADCAST_HISTORY_PAGE, CHANNEL_CUTOFF_RETRY_LIMIT, EPHEMERAL_MESSAGE_ID_OFFSET, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, GENERAL_TOPIC_ID, HIDDEN_PEER_ID, MESSAGES_ALBUM_MAX_SIZE, MUTE_UNTIL, NULL_PEER_ID, REAL_FOLDERS, REAL_FOLDER_ID, REPLIES_HIDDEN_CHANNEL_ID, REPLIES_PEER_ID, SEND_WHEN_ONLINE_TIMESTAMP, SERVICE_PEER_ID, TEST_NO_SAVED, THUMB_TYPE_FULL, TOPIC_COLORS} from '@appManagers/constants';
 import {getMiddleware} from '@helpers/middleware';
 import assumeType from '@helpers/assumeType';
 import copy from '@helpers/object/copy';
@@ -107,6 +107,7 @@ import getSearchType from '@appManagers/utils/messages/getSearchType';
 import getMainGroupedMessage from '@appManagers/utils/messages/getMainGroupedMessage';
 import getUnreadReactions from '@appManagers/utils/messages/getUnreadReactions';
 import isMentionUnread from '@appManagers/utils/messages/isMentionUnread';
+import isOwnScheduledMessage from '@appManagers/utils/messages/isOwnScheduledMessage';
 import canMessageHaveFactCheck from '@appManagers/utils/messages/canMessageHaveFactCheck';
 import PaidMessagesQueue from '@appManagers/utils/messages/paidMessagesQueue';
 import type {ConfirmedPaymentResult} from '@components/chat/paidMessagesInterceptor';
@@ -636,6 +637,7 @@ type EditMessageMediaArgs = {
   options?: Partial<{
     newMedia: InputMedia;
     scheduleDate: number;
+    scheduleRepeatPeriod: number;
     entities: MessageEntity[];
     isMedia: boolean;
   }> & Partial<Pick<Parameters<AppMessagesManager['sendText']>[0], 'webPage' | 'webPageOptions' | 'noWebPage' | 'invertMedia'>>
@@ -668,6 +670,7 @@ type InvokeEditMessageMediaArgs = {
   inputMedia: InputMedia;
   entities?: MessageEntity[];
   scheduleDate?: number;
+  scheduleRepeatPeriod?: number;
   invertMedia?: boolean;
 };
 
@@ -806,6 +809,8 @@ export class AppMessagesManager extends AppManager {
     fwdCount: number,
     fromId: PeerId,
     topMessage?: MyMessage,
+    /** Our own, sent at the time picked for it: apart, not to take the place of an incoming one */
+    scheduledMessage?: MyMessage,
     isInitialSync?: boolean
   }} = {};
 
@@ -2611,7 +2616,7 @@ export class AppMessagesManager extends AppManager {
 
     const inputMediaWebPage = richMessage ? undefined : this.getInputMediaWebPage(options);
 
-    const schedule_date = options.scheduleDate || ((message as Message.message).pFlags.is_scheduled ? message.date : undefined);
+    const schedule = this.getEditSchedule(message as Message.message, options);
     const invoke = () => this.apiManager.invokeApi('messages.editMessage', {
       peer: this.appPeersManager.getInputPeerById(peerId),
       id: message.id,
@@ -2620,8 +2625,7 @@ export class AppMessagesManager extends AppManager {
       entities: sendEntities,
       rich_message: inputRichMessage,
       no_webpage: richMessage ? true : options.noWebPage,
-      schedule_date,
-      schedule_repeat_period: options.scheduleRepeatPeriod || undefined,
+      ...schedule,
       invert_media: richMessage ? undefined : options.invertMedia,
       ...(inputMediaWebPage ? {media: inputMediaWebPage} : {})
     });
@@ -2629,6 +2633,29 @@ export class AppMessagesManager extends AppManager {
       this.invalidateRichMessage(peerId, mid);
       this.apiUpdatesManager.processUpdateMessage(updates);
     }, this.onEditMessageError);
+  }
+
+  /** What an edit began with may have been moved to another time since */
+  private getScheduledMessageAsKept(message: Message.message) {
+    return (this.getScheduledMessageByPeer(message.peerId!, message.mid!) ?? message) as Message.message;
+  }
+
+  /**
+   * An edit names the time and the period of a scheduled message again, changed or not. They are picked together, so a
+   * picked time with no period stops the repeating. By the server's clock, as every `schedule_date`
+   */
+  private getEditSchedule(message: Message.message, picked: Pick<MessageSendingParams, 'scheduleDate' | 'scheduleRepeatPeriod'>) {
+    let {scheduleDate, scheduleRepeatPeriod} = picked;
+    if(!scheduleDate && message.pFlags.is_scheduled) {
+      const {date, schedule_repeat_period} = this.getScheduledMessageAsKept(message);
+      scheduleDate = date === SEND_WHEN_ONLINE_TIMESTAMP ? date : this.timeManager.toServerTime(date);
+      scheduleRepeatPeriod ??= schedule_repeat_period;
+    }
+
+    return {
+      schedule_date: scheduleDate || undefined,
+      schedule_repeat_period: scheduleRepeatPeriod || undefined
+    };
   }
 
   private onEditMessageError = (error: ApiError) => {
@@ -2649,6 +2676,12 @@ export class AppMessagesManager extends AppManager {
   public async editMessageMedia({message, text, sendFileDetails, options = {}}: EditMessageMediaArgs) {
     let {file} = sendFileDetails;
     const peerId = message.peerId!;
+
+    if(message.pFlags.is_scheduled) {
+      // * the placeholder below takes the message's place in the storage, its time included
+      const {date, schedule_repeat_period} = this.getScheduledMessageAsKept(message);
+      Object.assign(message, {date, schedule_repeat_period});
+    }
 
     const originalMessage = structuredClone(message);
 
@@ -2782,6 +2815,7 @@ export class AppMessagesManager extends AppManager {
       inputMedia,
       entities,
       scheduleDate: options.scheduleDate,
+      scheduleRepeatPeriod: options.scheduleRepeatPeriod,
       invertMedia: options.invertMedia
     });
 
@@ -3070,17 +3104,16 @@ export class AppMessagesManager extends AppManager {
     }
   }
 
-  private invokeEditMessageMedia({message, inputMedia, entities, scheduleDate, invertMedia}: InvokeEditMessageMediaArgs) {
+  private invokeEditMessageMedia({message, inputMedia, entities, scheduleDate, scheduleRepeatPeriod, invertMedia}: InvokeEditMessageMediaArgs) {
     const sendEntities = this.getInputEntities(entities);
 
-    const schedule_date = scheduleDate || (message.pFlags.is_scheduled ? message.date : undefined);
     return this.apiManager.invokeApi('messages.editMessage', {
       peer: this.appPeersManager.getInputPeerById(message.peerId!),
       id: message.id,
       message: message.message,
       entities: sendEntities,
       media: inputMedia,
-      schedule_date,
+      ...this.getEditSchedule(message, {scheduleDate, scheduleRepeatPeriod}),
       invert_media: invertMedia
     }).then((updates) => {
       this.apiUpdatesManager.processUpdateMessage(updates);
@@ -8104,7 +8137,8 @@ export class AppMessagesManager extends AppManager {
       if(replies.read_max_id) replies.read_max_id = this.appMessagesIdsManager.generateMessageId(replies.read_max_id, replies.channel_id);
     }
 
-    if(!overwriting) {
+    // * "when online" is a mark, not a time: moved by a second, it would read as a day in 2038
+    if(!overwriting && message.date !== SEND_WHEN_ONLINE_TIMESTAMP) {
       message.date -= this.timeManager.getServerTimeOffset();
     }
 
@@ -10962,23 +10996,36 @@ export class AppMessagesManager extends AppManager {
         continue;
       }
 
-      const topMessage = notifyPeerToHandle.topMessage;
-      if(!topMessage) {
+      const {topMessage, scheduledMessage} = notifyPeerToHandle;
+      if(!topMessage && !scheduledMessage) {
         continue;
       }
-      this.getNotifyPeerSettings(notifyPeerId, threadId ? +threadId : undefined, !!topMessage.pFlags.mentioned)
-      .then((notifySettings) => {
-        if((notifySettings.muted && !topMessage.pFlags.mentioned) || !topMessage.pFlags.unread) {
-          return;
-        }
 
-        if(topMessage.pFlags.unread) {
-          this.notifyAboutMessage(topMessage, {
-            fwdCount: notifyPeerToHandle.fwdCount,
-            notifySettings,
+      // * the settings are asked for once: two requests could answer in either order
+      this.getNotifyPeerSettings(notifyPeerId, threadId ? +threadId : undefined, !!scheduledMessage || !!topMessage?.pFlags.mentioned)
+      .then((notifySettings) => {
+        // * both replace the chat's notification: the incoming one goes last, to be the one that stays
+        [scheduledMessage, topMessage].forEach((message) => {
+          if(!message) {
+            return;
+          }
+
+          const isScheduled = message === scheduledMessage;
+          const isForced = isScheduled || !!message.pFlags.mentioned;
+          // * the unread flag of our own message tells whether the other side has read it
+          const isRead = isScheduled ?
+            message.mid! <= (this.getInboxReadMaxId(notifyPeerId, this.getMessageForumThreadId(notifyPeerId, message)) ?? 0) :
+            !message.pFlags.unread;
+          if((notifySettings.muted && !isForced) || isRead) {
+            return;
+          }
+
+          this.notifyAboutMessage(message, {
+            fwdCount: isScheduled ? 0 : notifyPeerToHandle.fwdCount,
+            notifySettings: isScheduled && notifySettings.muted ? {...notifySettings, soundOff: true} : notifySettings,
             isInitialSync: notifyPeerToHandle.isInitialSync
           });
-        }
+        });
       }, noop);
     }
   };
@@ -11528,7 +11575,8 @@ export class AppMessagesManager extends AppManager {
       }
     }
 
-    if(((!isLocalThreadUpdate && !isForum) || isTopic) && inboxUnread) {
+    const isScheduled = isOwnScheduledMessage(message, this.appPeersManager.peerId);
+    if(((!isLocalThreadUpdate && !isForum) || isTopic) && (inboxUnread || isScheduled)) {
       const notifyPeer = threadKey || peerId;
       const notifyPeerToHandle = this.notificationsToHandle[notifyPeer] ??= {
         fwdCount: 0,
@@ -11536,16 +11584,20 @@ export class AppMessagesManager extends AppManager {
         isInitialSync: this.apiUpdatesManager.isInitialSync()
       };
 
-      if(fromId !== undefined && notifyPeerToHandle.fromId !== fromId) {
-        notifyPeerToHandle.fromId = fromId;
-        notifyPeerToHandle.fwdCount = 0;
-      }
+      if(isScheduled) {
+        notifyPeerToHandle.scheduledMessage = message;
+      } else {
+        if(fromId !== undefined && notifyPeerToHandle.fromId !== fromId) {
+          notifyPeerToHandle.fromId = fromId;
+          notifyPeerToHandle.fwdCount = 0;
+        }
 
-      if((message as Message.message).fwd_from) {
-        ++notifyPeerToHandle.fwdCount;
-      }
+        if((message as Message.message).fwd_from) {
+          ++notifyPeerToHandle.fwdCount;
+        }
 
-      notifyPeerToHandle.topMessage = message;
+        notifyPeerToHandle.topMessage = message;
+      }
 
       this.notificationsHandlePromise ??= ctx.setTimeout(this.handleNotifications, 0);
     }
@@ -12009,7 +12061,10 @@ export class AppMessagesManager extends AppManager {
         }
       }
 
-      this.rootScope.dispatchEvent('notification_cancel', `msg_${this.getAccountNumber()}_${peerId}_${mid}`);
+      // * the other side reading our scheduled message does not take back the notification that it was sent
+      if(!isOut) {
+        this.rootScope.dispatchEvent('notification_cancel', `msg_${this.getAccountNumber()}_${peerId}_${mid}`);
+      }
     }
 
     // * the loop above reaches only messages in memory: a read from another client for an unloaded history is applied as a range, for a whole peer only (a thread shares the id space and would cancel notifications of unread threads)
@@ -12958,14 +13013,22 @@ export class AppMessagesManager extends AppManager {
   private onUpdateNewScheduledMessage = (update: Update.updateNewScheduledMessage) => {
     const message = update.message as MyMessage;
     const peerId = this.getMessagePeer(message);
+    const channelId = this.appPeersManager.isChannel(peerId) ? peerId.toChatId() : undefined;
+    const mid = this.appMessagesIdsManager.generateMessageId(message.id, channelId);
+
+    // * a video sent to a big channel at once: the server schedules it itself till it is processed (tdesktop applyConvertToScheduledOnSend)
+    const fullMid = makeFullMid(peerId, mid);
+    const randomId = this.pendingByMessageId[fullMid];
+    if(randomId && this.pendingByRandomId[randomId]?.storage.type === 'history') {
+      delete this.pendingByMessageId[fullMid];
+      this.cancelPendingMessage(String(randomId), true);
+      this.rootScope.dispatchEvent('sent_to_scheduled', {peerId, isVideoProcessing: !!(message as Message.message).pFlags.video_processing_pending});
+    }
 
     const storage = this.scheduledMessagesStorage[peerId];
     if(!storage) {
       return;
     }
-
-    const channelId = this.appPeersManager.isChannel(peerId) ? peerId.toChatId() : undefined;
-    const mid = this.appMessagesIdsManager.generateMessageId(message.id, channelId);
 
     const oldMessage = this.getMessageFromStorage(storage, mid);
     let richMessageChanged = false;
@@ -15575,10 +15638,14 @@ export class AppMessagesManager extends AppManager {
         this.updateMessageRepliesIfNeeded(message, false);
       }
 
-      if(!message.pFlags.out && !message.pFlags.is_outgoing && message.pFlags.unread) {
+      const isUnread = !message.pFlags.out && !message.pFlags.is_outgoing && message.pFlags.unread;
+      if(isUnread || isOwnScheduledMessage(message, this.appPeersManager.peerId)) {
+        this.rootScope.dispatchEvent('notification_cancel', `msg_${this.getAccountNumber()}_${peerId}_${mid}`);
+      }
+
+      if(isUnread) {
         ++history.unread;
         if(threadCounts) ++threadCounts.unread;
-        this.rootScope.dispatchEvent('notification_cancel', `msg_${this.getAccountNumber()}_${peerId}_${mid}`);
 
         if(isMentionUnread(message)) {
           ++history.unreadMentions;

@@ -33,6 +33,7 @@ describe('deleting messages of albums', () => {
       groupedMessagesStorage,
       deletedMessages: new Set(),
       missingMessages: new Set(),
+      appPeersManager: {},
       appTranslationsManager: {resetMessageTranslations: vi.fn()}
     });
     for(const method of [

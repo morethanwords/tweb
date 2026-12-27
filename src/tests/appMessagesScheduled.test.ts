@@ -3,12 +3,17 @@ import {SliceEnd} from '@helpers/slicedArray';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {AppMessagesManager, MessagesStorage} from '@appManagers/appMessagesManager';
 import {AppPhotosManager} from '@appManagers/appPhotosManager';
-import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
+import {MESSAGE_ID_OFFSET, SEND_WHEN_ONLINE_TIMESTAMP} from '@appManagers/constants';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import type {Message, MessagesMessages, Peer, Photo} from '@layer';
+import type {Mock} from 'vitest';
+import {ONE_DAY} from '@helpers/date';
+import {oneHourInSeconds as HOUR} from '@lib/constants';
 import {logger, LogTypes} from '@lib/logger';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import {ReferencesStorage} from '@lib/storages/references';
+import {makeTimeManager, SERVER_NOW} from '@/tests/helpers/deviceClock';
+import {makeMessagesManager} from '@/tests/helpers/messageSending';
 import photo from '@/tests/helpers/referencePhoto';
 import makeSpyLogger from '@/tests/helpers/spyLogger';
 
@@ -211,6 +216,128 @@ describe('the media of a scheduled message', () => {
 
     expect(references.getContexts([1, 2, 3])[0]).toBeUndefined();
     expect([...references.getContexts([9, 9, 9])[0]!]).toEqual([{type: 'message', peerId: PEER_ID, messageId: ID}]);
+  });
+});
+
+const getAskedSchedules = (invokeApi: Mock) => invokeApi.mock.calls.map(([method, {schedule_date, schedule_repeat_period}]) => [
+  method,
+  schedule_date,
+  ...(schedule_repeat_period ? [schedule_repeat_period] : [])
+]);
+
+describe('the time a message is scheduled for, with the device\'s clock off the server\'s', () => {
+  const PEER_ID = (42 as UserId).toPeerId(false);
+
+  function setup(serverTimeOffset: number, date: number) {
+    const {manager, invokeApi} = makeMessagesManager();
+    Object.assign((manager as any).appPeersManager, {peerId: (1 as UserId).toPeerId(false), getPeerId: () => PEER_ID});
+    Object.assign(manager as any, {
+      appMessagesIdsManager: new AppMessagesIdsManager(),
+      timeManager: makeTimeManager(serverTimeOffset),
+      setMessageUnreadByDialog: vi.fn(),
+      setMessageToStorage: (storage: MessagesStorage, message: Message.message) => storage.set(message.mid!, message),
+      scheduledMessagesStorage: {},
+      pendingEditingMessages: new Map()
+    });
+
+    const message = manager.saveMessage({
+      _: 'message', pFlags: {}, id: 7, peer_id: {_: 'peerUser', user_id: 42}, date, message: ''
+    }, {storage: manager.getScheduledMessagesStorage(PEER_ID), isScheduled: true}) as Message.message;
+
+    const editText = (scheduleDate?: number) => manager.editMessage(message, 'without the typo', {scheduleDate});
+    const editMedia = () => (manager as any).invokeEditMessageMedia({message, inputMedia: {_: 'inputMediaEmpty'}, entities: []});
+    return {message, editText, editMedia, askedFor: () => getAskedSchedules(invokeApi)};
+  }
+
+  test.each([HOUR, -HOUR, 1, -1])('stays when the text or the media is edited (the server is %i s ahead)', async(serverTimeOffset) => {
+    const scheduledFor = SERVER_NOW + 2 * HOUR;
+    const {message, editText, editMedia, askedFor} = setup(serverTimeOffset, scheduledFor);
+    expect(message.date, 'shown by the device\'s clock').toBe(scheduledFor - serverTimeOffset);
+
+    await editText();
+    await editMedia();
+
+    expect(askedFor()).toEqual([['messages.editMessage', scheduledFor], ['messages.editMessage', scheduledFor]]);
+  });
+
+  test('is sent as it was picked when it is changed', async() => {
+    const {editText, askedFor} = setup(HOUR, SERVER_NOW + 2 * HOUR);
+    await editText(SERVER_NOW + 3 * HOUR);
+    expect(askedFor()).toEqual([['messages.editMessage', SERVER_NOW + 3 * HOUR]]);
+  });
+
+  test('is still "when online" however far the clocks are, before and after an edit', async() => {
+    const {message, editText, editMedia, askedFor} = setup(-1, SEND_WHEN_ONLINE_TIMESTAMP);
+    expect(message.date).toBe(SEND_WHEN_ONLINE_TIMESTAMP);
+
+    await editText();
+    await editMedia();
+
+    expect(askedFor()).toEqual([
+      ['messages.editMessage', SEND_WHEN_ONLINE_TIMESTAMP],
+      ['messages.editMessage', SEND_WHEN_ONLINE_TIMESTAMP]
+    ]);
+  });
+});
+
+describe('an edit of a scheduled message', () => {
+  const PEER_ID = (42 as UserId).toPeerId(false);
+  const makeMessage = (date: number) => ({
+    _: 'message', id: 7, mid: 7, peerId: PEER_ID, pFlags: {is_scheduled: true}, date, message: 'a tpyo'
+  }) as any as Message.message;
+
+  function setup() {
+    const {manager, invokeApi} = makeMessagesManager();
+    Object.assign(manager as any, {scheduledMessagesStorage: {}, timeManager: makeTimeManager(0)});
+    const storage = manager.getScheduledMessagesStorage(PEER_ID);
+    storage.set(7, makeMessage(2000));
+    const document = {_: 'document', id: '1', access_hash: '2', file_reference: []};
+    Object.assign(manager as any, {
+      pendingEditingMessages: new Map(),
+      appDocsManager: {getDoc: () => document},
+      makeDocumentAndMetaForSendingFile: () => ({}),
+      runTempUpdateForMessageEdit: (message: Message.message) => storage.set(7, message)
+    });
+    vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invoke: vi.fn()} as any);
+    return {manager, storage, askedFor: () => getAskedSchedules(invokeApi), document};
+  }
+
+  afterEach(() => vi.restoreAllMocks());
+
+  test('keeps the new time as its text or its media is saved', async() => {
+    const {manager, askedFor, document} = setup();
+
+    await manager.editMessage(makeMessage(1000), 'a typo');
+    await manager.editMessageMedia({message: makeMessage(1000), text: 'a typo', sendFileDetails: {file: document} as any});
+
+    expect(askedFor()).toEqual([['messages.editMessage', 2000], ['messages.editMessage', 2000]]);
+  });
+
+  test('goes by the time picked in that very edit', async() => {
+    const {manager, askedFor} = setup();
+    await manager.editMessage(makeMessage(1000), 'a typo', {scheduleDate: 3000});
+    expect(askedFor()).toEqual([['messages.editMessage', 3000]]);
+  });
+
+  test.each([
+    ['its date and its period', {}, [2000, ONE_DAY]],
+    ['a newly picked date and period', {scheduleDate: 3000, scheduleRepeatPeriod: 7 * ONE_DAY}, [3000, 7 * ONE_DAY]],
+    ['a newly picked date, repeated no more', {scheduleDate: 3000}, [3000]]
+  ])('of a repeating one goes with %s', async(_, picked, schedule) => {
+    const {manager, storage, askedFor, document} = setup();
+    const makeRepeating = () => ({...makeMessage(2000), schedule_repeat_period: ONE_DAY}) as Message.message;
+    storage.set(7, makeRepeating());
+
+    await manager.editMessage(makeRepeating(), 'a typo', picked);
+    await manager.editMessageMedia({message: makeRepeating(), text: 'a typo', sendFileDetails: {file: document} as any, options: picked});
+
+    expect(askedFor()).toEqual([['messages.editMessage', ...schedule], ['messages.editMessage', ...schedule]]);
+  });
+
+  test('schedules nothing once the message is out', async() => {
+    const {manager, askedFor} = setup();
+    await manager.editMessage({...makeMessage(2000), pFlags: {}} as Message.message, 'a typo');
+    expect(askedFor()).toEqual([['messages.editMessage', undefined]]);
   });
 });
 

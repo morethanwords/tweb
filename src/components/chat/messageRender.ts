@@ -1,6 +1,6 @@
 import type LazyLoadQueue from '@components/lazyLoadQueue';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
-import {formatDate, formatFullSentTimeRaw, formatTime} from '@helpers/date';
+import {formatDate, formatFullSentTimeRaw, formatTime, isSameDay} from '@helpers/date';
 import {getFullDate} from '@helpers/date/getFullDate';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
 import {Middleware} from '@helpers/middleware';
@@ -71,10 +71,6 @@ const makeEdited = () => makeTimeBadge('time-edited', 'EditedMessage');
 const makeImported = () => makeTimeBadge('time-imported', 'ImportedMessage');
 
 const makeUpdated = () => makeTimeBadge('time-edited', 'Ephemeral.Updated');
-
-const isSameDay = (a: Date, b: Date) => {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
-};
 
 const makeEditedTime = (sentDate: Date, editDate: Date) => {
   const timeEl = formatTime(editDate);

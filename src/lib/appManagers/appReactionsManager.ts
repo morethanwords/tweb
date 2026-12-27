@@ -1010,7 +1010,8 @@ export class AppReactionsManager extends AppManager {
 
     if(isPaidReaction) {
       const paidReactions = reactions!;
-      const currentTime = tsNow(true);
+      // * the server reads the time out of `random_id`: by a device clock that is off it answers RANDOM_ID_EXPIRED
+      const currentTime = this.timeManager.getServerTime();
 
       const randomPart = Math.floor(Math.random() * Math.pow(2, 32));
       const uniqueId = bigInt(currentTime).shiftLeft(32).or(randomPart);

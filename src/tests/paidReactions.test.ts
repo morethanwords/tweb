@@ -4,7 +4,9 @@ import '@helpers/peerIdPolyfill';
 
 vi.mock('@components/chat/undoablePaidTooltip', () => ({default: vi.fn(), paidReactionLangKeys: {}}));
 
+import bigInt from 'big-integer';
 import {SEND_PAID_REACTION_ANONYMOUS_PEER_ID} from '@appManagers/constants';
+import {oneHourInSeconds as HOUR} from '@lib/constants';
 import getPaidReactionSendAsPeerId from '@appManagers/utils/reactions/getPaidReactionSendAsPeerId';
 import Chat from '@components/chat/chat';
 import {PENDING_PAID_REACTIONS} from '@components/chat/reactions';
@@ -14,6 +16,7 @@ import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import useStars, {releaseReservedStars} from '@stores/stars';
 import makeChannelPostReactions, {chosenOf as chosen, heart, liked} from '@/tests/helpers/channelPostReactions';
 import {makeUpdates} from '@/tests/helpers/messageSending';
+import {makeTimeManager, SERVER_NOW} from '@/tests/helpers/deviceClock';
 import {chosenCount, count as countOf, paid} from '@/tests/helpers/reactions';
 import makeStarsBalance, {starsStatus} from '@/tests/helpers/starsBalance';
 import makeStarsRootScope from '@/tests/helpers/starsRootScope';
@@ -162,6 +165,25 @@ describe('Stars sent to a post that the server turns away', () => {
     expect(h.balanceEvents()).toEqual([{balance: 95, fulfilledReservedStars: {[RESERVATION]: STARS}, ton: false}]);
     expect(h.callsOf('messages.getMessagesReactions')).toEqual([]);
   });
+});
+
+it.each([['ahead', HOUR], ['behind', -HOUR]])('stars are sent by the server\'s clock, this device\'s an hour %s', async(_, deviceOffset) => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  vi.setSystemTime((SERVER_NOW + deviceOffset) * 1000);
+  const {manager, message} = makeChannelPostReactions(1, [countOf(paid, 10)]);
+  const invokeApi = vi.fn((_method: string, _params: any) => new Promise(() => {}));
+  Object.assign(manager, {
+    timeManager: makeTimeManager(-deviceOffset),
+    apiManager: {getLimit: manager.apiManager.getLimit, invokeApi},
+    apiUpdatesManager: {processLocalUpdate: vi.fn()}
+  });
+
+  await manager.sendReaction({message, reaction: paid, count: 1});
+
+  const [method, params] = invokeApi.mock.calls[0];
+  expect(method).toBe('messages.sendPaidReaction');
+  expect(bigInt(params.random_id).shiftRight(32).toJSNumber()).toBe(SERVER_NOW);
 });
 
 describe('whom a paid reaction is sent as', () => {

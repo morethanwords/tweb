@@ -140,6 +140,7 @@ export type BroadcastEvents = {
 
   'scheduled_new': Message.message,
   'scheduled_delete': {peerId: PeerId, mids: number[]},
+  'sent_to_scheduled': {peerId: PeerId, isVideoProcessing: boolean},
   'welcome_message_new': Message.message,
   'welcome_messages_delete': {peerId: PeerId, mids: number[]},
 

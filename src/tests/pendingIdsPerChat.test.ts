@@ -271,3 +271,33 @@ describe('a send waiting for its message in a supergroup', () => {
     expect(manager.getMessageByPeer(supergroupPeerId, TEMP_ID)).toBeUndefined();
   });
 });
+
+test.each([['with', true], ['without', false]])('a message sent at once that the server has scheduled itself leaves the chat, %s the scheduled ones loaded', (_, isLoaded) => {
+  const {manager, processLocalUpdate, pend} = setup();
+  const dispatchEvent = vi.fn();
+  Object.assign(manager as any, {
+    rootScope: {dispatchEvent},
+    pendingByMessageId: {},
+    scheduledMessagesStorage: isLoaded ? {[groupPeerId]: (manager as any).createMessageStorage(groupPeerId, 'scheduled')} : {},
+    appPeersManager: {getPeerId: () => groupPeerId, isChannel: () => true}
+  });
+  vi.spyOn(manager as any, 'adoptStreamedMessageDraft').mockImplementation(() => {});
+  vi.spyOn(manager, 'saveMessages').mockImplementation(([message]: any[], {storage}: any) => {
+    Object.assign(message, {mid: (manager as any).appMessagesIdsManager.generateMessageId(message.id, 77), peerId: groupPeerId});
+    storage.set(message.mid, message);
+    return [message];
+  });
+  pend(groupPeerId, '1');
+
+  (manager as any).onUpdateMessageId({_: 'updateMessageID', id: 5, random_id: '1'});
+  const message = {_: 'message', id: 5, peer_id: {_: 'peerChannel', channel_id: 77}, pFlags: {out: true, video_processing_pending: true}, date: 0, message: ''};
+  (manager as any).onUpdateNewScheduledMessage({_: 'updateNewScheduledMessage', message});
+
+  expect(manager.getMessageByPeer(groupPeerId, TEMP_ID)).toBeUndefined();
+  expect((manager as any).pendingByRandomId).toEqual({});
+  expect(processLocalUpdate).toHaveBeenCalledWith(expect.objectContaining({_: 'updateDeleteChannelMessages', messages: [TEMP_ID]}));
+  expect(dispatchEvent).toHaveBeenCalledWith('sent_to_scheduled', {peerId: groupPeerId, isVideoProcessing: true});
+  const names = dispatchEvent.mock.calls.map(([name]) => name);
+  expect(names).not.toContain('message_sent');
+  expect(names.includes('scheduled_new')).toBe(isLoaded);
+});

@@ -421,22 +421,59 @@ test('saves an edit on its own, without waiting for a send under way', async() =
   await first;
 });
 
-test('takes Send Without Sound in a scheduled chat on to the time picked for it', async() => {
+test.each([
+  ['kept', true, true],
+  ['turned on again', true, false],
+  ['turned off there', false, true]
+])('takes Send Without Sound in a scheduled chat on to the bell of the time picker, %s', async(_, sendSilent, picked) => {
   const {host, sent, type} = setup();
   host.chat.type = ChatType.Scheduled;
-  host.scheduleSending = vi.fn();
+  host.canSendWhenOnline = async() => false;
+  schedulePopup.mockClear();
   type('later');
-  host.sendSilent = true;
+  host.sendSilent = sendSilent || undefined;
   await host.sendMessage();
 
-  expect(host.scheduleSending).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(schedulePopup).toHaveBeenCalledOnce());
   expect(host.sendSilent).toBeUndefined();
 
-  host.scheduleDate = 1e10;
-  host.scheduleSending.mock.calls[0][0]();
+  const picker = schedulePopup.mock.lastCall![0];
+  expect(!!picker.initSilent).toBe(sendSilent);
+  picker.onPick(1e10, undefined, picked);
   await vi.waitFor(() => expect(sent).toHaveLength(1));
 
-  expect(sent).toEqual([{text: 'later', replyToMsgId: undefined, silent: true, scheduleDate: 1e10}]);
+  expect(sent).toEqual([{text: 'later', replyToMsgId: undefined, silent: picked || undefined, scheduleDate: 1e10}]);
+  expect(host.sendSilent).toBeUndefined();
+});
+
+test('a sticker goes as the bell of the time picker says', async() => {
+  const {host} = setup();
+  stickerSendHost(host);
+  host.chat.type = ChatType.Scheduled;
+  host.chat.canSend = async() => true;
+  host.canSendWhenOnline = async() => false;
+  const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+  schedulePopup.mockClear();
+  await host.sendMessageWithDocument({document: 7});
+  await vi.waitFor(() => expect(schedulePopup).toHaveBeenCalledOnce());
+
+  schedulePopup.mock.lastCall![0].onPick(1e10, undefined, true);
+  await vi.waitFor(() => expect(sendFile).toHaveBeenCalledOnce());
+  expect(sendFile.mock.lastCall![0]).toMatchObject({silent: true, scheduleDate: 1e10});
+});
+
+test('a sticker refused after its time was picked leaves neither the time nor the silence to the next message', async() => {
+  const {host} = setup();
+  stickerSendHost(host);
+  host.chat.type = ChatType.Scheduled;
+  host.chat.canSend = async() => true;
+  host.isSendingConfirmed = async() => false;
+  const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+  Object.assign(host, {sendSilent: true, scheduleDate: 1e10});
+
+  expect(await host.sendMessageWithDocument({document: 7, force: true})).toBe(false);
+  expect(sendFile).not.toHaveBeenCalled();
+  expect([host.sendSilent, host.scheduleDate]).toEqual([undefined, undefined]);
 });
 
 test('says a story reply was sent once, after the field let go of it', async() => {

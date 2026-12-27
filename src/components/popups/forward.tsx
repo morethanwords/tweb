@@ -299,9 +299,10 @@ export default async function showForwardPopup(
       },
       onScheduleClick: () => {
         showScheduleSendingPopup({
-          onPick: (timestamp, repeatPeriod) => {
+          onPick: (timestamp, repeatPeriod, isSilent) => {
             scheduleDate = timestamp;
             scheduleRepeatPeriod = repeatPeriod;
+            silent = isSilent;
             finalizeThroughButton();
           },
           canSendWhenOnline: false

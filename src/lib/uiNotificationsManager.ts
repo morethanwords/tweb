@@ -16,6 +16,7 @@ import singleInstance from '@lib/singleInstance';
 import fixEmoji from '@lib/richTextProcessor/fixEmoji';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
+import isOwnScheduledMessage from '@appManagers/utils/messages/isOwnScheduledMessage';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {logger} from '@lib/logger';
 import createSerializedQueue from '@helpers/createSerializedQueue';
@@ -409,6 +410,10 @@ export class UiNotificationsManager {
       isAnyChat && account.managers.appPeersManager.isForum(peerId),
       !isAnyChat && account.managers.appPeersManager.isBotforum(peerId)
     ]);
+    const self = !peerReaction && message._ === 'message' && message.pFlags.from_scheduled ?
+      await account.managers.appUsersManager.getSelf() :
+      undefined;
+    const isScheduled = !!self && isOwnScheduledMessage(message, self.id.toPeerId());
     let notificationMessage: string;
     let wrappedMessage = false;
 
@@ -460,11 +465,15 @@ export class UiNotificationsManager {
     }
 
     // * a forum's reaction or forwards do not name who sent them
-    const namesSender = isAnyChat && notificationFromPeerId !== peerId && (!isForum || wrappedMessage);
+    const namesSender = !isScheduled && isAnyChat && notificationFromPeerId !== peerId && (!isForum || wrappedMessage);
     if(namesSender) {
       const senderTitle = await getPeerTitle({...peerTitleOptions, peerId: notificationFromPeerId, useManagers: true});
       if(!isForum) notification.title = senderTitle + ' @ ' + notification.title;
       else if(wrappedMessage) notificationMessage = senderTitle + ': ' + notificationMessage;
+    }
+
+    if(isScheduled) {
+      notification.title = '📅 ' + (peerId === self.id.toPeerId() ? I18n.format('Notifications.Reminder', true) : notification.title);
     }
 
     const isDifferentAccount = accountNumber !== getCurrentAccount();
@@ -478,7 +487,7 @@ export class UiNotificationsManager {
 
     if(!peerReaction) { // ! WARNING, message can be already read
       const latestMessage = await account.managers.appMessagesManager.getMessageByPeer(peerId, mid);
-      if(!latestMessage || !latestMessage.pFlags.unread) return;
+      if(!latestMessage || (!isScheduled && !latestMessage.pFlags.unread)) return;
       if(latestMessage.mid !== undefined) mid = latestMessage.mid;
     }
 
@@ -496,6 +505,7 @@ export class UiNotificationsManager {
         peerString,
         peerTitle,
         hideContent: isLocked,
+        self,
         isCancelled: buildingKey ? () => !this.buildingKeys.has(buildingKey) : undefined,
         custom: {
           msg_id: '' + mid,

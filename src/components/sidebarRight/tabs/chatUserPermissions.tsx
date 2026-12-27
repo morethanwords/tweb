@@ -28,9 +28,9 @@ import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import {ButtonMenuItemOptions} from '@components/buttonMenu';
 import CheckboxField from '@components/checkboxField';
 import {BANNED_RIGHTS_UNTIL_FOREVER} from '@lib/appManagers/constants';
-import tsNow from '@helpers/tsNow';
 import showDatePickerPopup from '@components/popups/datePicker';
-import {formatDate, formatFullSentTime} from '@helpers/date';
+import {formatDate, formatFullSentTime, MILLIS_IN_MINUTE, ONE_DAY} from '@helpers/date';
+import {getServerTime, getServerTimeMs} from '@stores/serverTime';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
@@ -226,6 +226,8 @@ const ChatUserPermissions: Component = () => {
           const rights = p.takeOut();
           let targetChatId = chatId;
           if(!deepEqual(rights, initialRights)) {
+            // * the server takes less than half a minute ahead as forever: the picked time may have come by the save
+            if(rights.until_date) rights.until_date = Math.max(rights.until_date, getServerTime() + 60);
             await tab.managers.appChatsManager.editBanned(
               chatId,
               participant,
@@ -513,7 +515,7 @@ const ChatUserPermissions: Component = () => {
       };
 
       const getDurationOnClick = (duration: number, isTimestamp: boolean) => {
-        const timestamp = isTimestamp ? duration : tsNow(true) + duration;
+        const timestamp = isTimestamp ? duration : getServerTime() + duration;
         return () => chatPermissions.setUntilDate(timestamp);
       };
 
@@ -526,8 +528,14 @@ const ChatUserPermissions: Component = () => {
       })), {
         text: 'UserPermissions.Duration.Custom',
         onClick: () => {
+          // * a day ahead at first, as tdesktop
+          const now = getServerTimeMs();
           showDatePickerPopup({
-            initDate: new Date(),
+            initDate: new Date(now + ONE_DAY * 1000),
+            minDate: new Date(now),
+            minTimeDate: new Date(now),
+            minSendDateLangKey: 'NewPoll.MinEndTime',
+            now: () => getServerTimeMs() + MILLIS_IN_MINUTE,
             withTime: true,
             onPick: (timestamp) => {
               getDurationOnClick(timestamp, true)();

@@ -60,7 +60,7 @@ import ButtonIcon from '@components/buttonIcon';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import ListenerSetter from '@helpers/listenerSetter';
 import Button, {replaceButtonIcon} from '@components/button';
-import showScheduleSendingPopup, {refuseScheduleTimeInPast} from '@components/popups/scheduleSendingPopup';
+import showScheduleSendingPopup, {refuseScheduleTimeInPast, ScheduleSendingPopupOptions} from '@components/popups/scheduleSendingPopup';
 import SendMenu from '@components/chat/sendContextMenu';
 import rootScope from '@lib/rootScope';
 import showPinMessagePopup from '@components/popups/unpinMessage';
@@ -1170,12 +1170,26 @@ export default class ChatInput {
       this.appImManager.openScheduled(this.chat.peerId);
     }, {listenerSetter: this.listenerSetter});
 
-    this.listenerSetter.add(rootScope)('scheduled_new', ({peerId}) => {
+    const onScheduled = ({peerId}: {peerId?: PeerId}) => {
       if(this.chat.peerId !== peerId) {
-        return;
+        return false;
       }
 
       this.btnScheduled.classList.remove('hide');
+      return true;
+    };
+
+    this.listenerSetter.add(rootScope)('scheduled_new', onScheduled);
+
+    this.listenerSetter.add(rootScope)('sent_to_scheduled', ({peerId, isVideoProcessing}) => {
+      const {appImManager} = this;
+      if(!onScheduled({peerId}) || this.chat.type !== ChatType.Chat || appImManager.chat !== this.chat ||
+        !appImManager.isChatColumnShown() || idleController.isIdle) {
+        return;
+      }
+
+      appImManager.openScheduled(peerId);
+      if(isVideoProcessing) toastNew({langPackKey: 'ScheduledVideoProcessing'});
     });
 
     this.listenerSetter.add(rootScope)('scheduled_delete', ({peerId}) => {
@@ -2832,7 +2846,7 @@ export default class ChatInput {
     return user.status?._ !== 'userStatusOnline';
   };
 
-  public setScheduleTimestamp(timestamp: number, callback: () => void, repeatPeriod?: number) {
+  public setScheduleTimestamp(timestamp: number, callback: () => void, repeatPeriod?: number, silent?: boolean) {
     const middleware = this.getMiddleware();
     if(refuseScheduleTimeInPast(timestamp)) {
       return;
@@ -2840,6 +2854,7 @@ export default class ChatInput {
 
     this.scheduleDate = timestamp;
     this.scheduleRepeatPeriod = repeatPeriod;
+    this.sendSilent = silent || undefined;
     callback();
 
     if(this.chat.type !== ChatType.Scheduled && this.chat.type !== ChatType.Stories && timestamp) {
@@ -2862,7 +2877,8 @@ export default class ChatInput {
     callback?: () => void,
     initDate?: Date,
     initRepeatPeriod?: number,
-    dictationTurn?: number
+    dictationTurn?: number,
+    silence?: Pick<ScheduleSendingPopupOptions, 'initSilent' | 'canSendSilently'>
   ) {
     // * the field's own send waits for the dictation's guard as a press does: a schedule would stop the recognizer
     // * before its last words came in
@@ -2886,15 +2902,17 @@ export default class ChatInput {
 
     showScheduleSendingPopup({
       initDate,
-      onPick: (timestamp, repeatPeriod) => {
+      onPick: (timestamp, repeatPeriod, silent) => {
         if(!middleware() || (sendsField && this.isDictationNewerThan(turn))) {
           return;
         }
 
-        this.setScheduleTimestamp(timestamp, callback, repeatPeriod);
+        this.setScheduleTimestamp(timestamp, callback, repeatPeriod, silent);
       },
       canSendWhenOnline,
-      initRepeatPeriod
+      initRepeatPeriod,
+      initSilent: this.sendSilent,
+      ...silence
     });
   }
 
@@ -6094,10 +6112,9 @@ export default class ChatInput {
 
     if(chat.type === ChatType.Scheduled && !force) {
       this.scheduleSending(() => {
-        this.sendSilent = flags.sendSilent;
         this.sendWithoutAiStyle = flags.sendWithoutAiStyle;
         this.sendMessage(true);
-      });
+      }, undefined, undefined, undefined, {initSilent: flags.sendSilent});
       return;
     }
 
@@ -6393,6 +6410,8 @@ export default class ChatInput {
       ...this.chat.getMessageSendingParams(),
       ...pinnedEphemeralSendingParams
     };
+    // * the time and the silence are this send's alone, one that is refused below too
+    this.resetSendingFlags();
     const isEphemeral = !!sendingParams.ephemeral;
     const flag = document.type === 'sticker' ? 'send_stickers' : (document.type === 'gif' ? 'send_gifs' : 'send_media');
     if(!isEphemeral && this.chat.peerId.isAnyChat() && !(await this.chat.canSend(flag))) {
@@ -6408,10 +6427,11 @@ export default class ChatInput {
 
       // * opened after the checks' awaits: a dictation started meanwhile is not stopped by it, nor by the retry
       this.scheduleSending(
-        () => this.sendMessageWithDocument({document, force: true, clearDraft, silent, target, dictationTurn}),
+        () => this.sendMessageWithDocument({document, force: true, clearDraft, target, dictationTurn}),
         undefined,
         undefined,
-        dictationTurn
+        dictationTurn,
+        {initSilent: silent}
       );
       return false;
     }
@@ -6456,11 +6476,10 @@ export default class ChatInput {
       file: document,
       isMedia: true,
       clearDraft: clearDraft && !this.keepsChatDraft,
-      silent
+      silent: silent || sendingParams.silent
     });
     // * the field it empties does not take back the draft this send clears (the worker may not have cleared it yet)
-    if(left) this.resetSendingFlags();
-    else this.onMessageSent(clearDraft, true, isEphemeral, dictationTurn, !clearsDraft);
+    if(!left) this.onMessageSent(clearDraft, true, isEphemeral, dictationTurn, !clearsDraft);
 
     if(document.type === 'sticker') {
       this.managers.appStickersManager.saveRecentSticker(document.id);
