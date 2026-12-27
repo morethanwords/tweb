@@ -2,6 +2,7 @@
 import '@/tests/mocks/appImManagerUi';
 import {AppImManager} from '@lib/appImManager';
 import Modes from '@config/modes';
+import createElementFromMarkup from '@helpers/createElementFromMarkup';
 
 const callbacks = vi.hoisted(() => [] as Array<(event: KeyboardEvent) => Promise<void>>);
 const browser = vi.hoisted(() => ({shown: false}));
@@ -25,7 +26,10 @@ function attachHandler() {
   const redirect = vi.fn();
   const input = document.createElement('div');
   Object.defineProperty(input, 'isContentEditable', {value: true});
+  const columnEl = document.createElement('div');
+  columnEl.append(input);
   const host = {
+    columnEl,
     chat: {input: {messageInput: input, passEventToInput: redirect}, selection: {isSelecting: false}},
     isChatColumnShown: AppImManager.prototype.isChatColumnShown
   };
@@ -33,13 +37,18 @@ function attachHandler() {
   (AppImManager.prototype as unknown as {attachKeydownListener(): void}).attachKeydownListener.call(host);
   const handler = callbacks[callbacks.length - 1];
   expect(handler).toBeDefined();
-  return {handler, redirect, input, chatInput: host.chat.input as typeof host.chat.input & {isFieldReplaced?: boolean}};
+  return {handler, redirect, input, columnEl, chatInput: host.chat.input as typeof host.chat.input & {isFieldReplaced?: boolean}};
 }
+
+const press = (handler: (event: KeyboardEvent) => Promise<void>, target: Element, init: Partial<KeyboardEvent>) =>
+  handler({code: '', target, isTrusted: true, defaultPrevented: false, ...init} as unknown as KeyboardEvent);
+
+const CONTROLS = ['<button>Bold</button>', '<input type="checkbox">', '<a href="#">Link</a>'];
 
 test('native controls retain keyboard activation instead of sending the chat draft', async() => {
   Modes.a11y = true;
   const {handler, redirect} = attachHandler();
-  for(const html of ['<button>Bold</button>', '<button><span>Icon</span></button>', '<select><option>Language</option></select>', '<input type="checkbox">', '<a href="#">Link</a>', '<div role="button">Action</div>']) {
+  for(const html of [...CONTROLS, '<button><span>Icon</span></button>', '<select><option>Language</option></select>', '<div role="button">Action</div>']) {
     const container = document.createElement('div');
     container.innerHTML = html;
     const target = container.querySelector('span') || container.firstElementChild;
@@ -53,36 +62,51 @@ test('native controls retain keyboard activation instead of sending the chat dra
   expect(redirect).toHaveBeenCalledTimes(1);
 });
 
-test('without the a11y layer the keys still go to the composer from a focused control, as before it', async() => {
-  const {handler, redirect} = attachHandler();
-  const container = document.createElement('div');
-  container.innerHTML = '<button>Bold</button>';
-  await handler({key: 'Enter', code: 'Enter', target: container.firstElementChild, isTrusted: true, defaultPrevented: false} as unknown as KeyboardEvent);
-  expect(redirect).toHaveBeenCalledTimes(1);
+describe('without the a11y layer', () => {
+  test('the keys still go to the composer from a control focused in the chat, as before it', async() => {
+    const {handler, redirect, columnEl} = attachHandler();
+    const button = document.createElement('button');
+    columnEl.append(button);
+    await press(handler, button, {key: 'Enter'});
+    expect(redirect).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([...CONTROLS, '<input type="radio">'])('%s beside the chat keeps the keys it is operated with, not what is typed', async(html) => {
+    const {handler, redirect} = attachHandler();
+    const target = createElementFromMarkup(html);
+    for(const init of [
+      {key: 'Enter'}, {key: 'Enter', altKey: true}, {key: 'Tab'}, {key: 'Shift', shiftKey: true}, {key: ' '}, {key: 'ArrowLeft'}
+    ]) await press(handler, target, init);
+    expect(redirect).not.toHaveBeenCalled();
+    await press(handler, target, {key: 'a'});
+    expect(redirect).toHaveBeenCalledTimes(1);
+  });
+
+  test('an arrow in a field beside the chat does not reach the shortcut that edits the last message', async() => {
+    const {handler, chatInput} = attachHandler();
+    // the shortcut asks it first
+    const canTypePlain = vi.fn(() => false);
+    Object.assign(chatInput, {canTypePlain});
+    await press(handler, document.createElement('input'), {key: 'ArrowUp'});
+    expect(canTypePlain).not.toHaveBeenCalled();
+    await press(handler, document.createElement('div'), {key: 'ArrowUp'});
+    expect(canTypePlain).toHaveBeenCalledTimes(1);
+  });
 });
 
 test('copying leaves the selection on the page where it is, pasting goes to the composer', async() => {
   const {handler, redirect} = attachHandler();
   const target = document.createElement('div');
-  const press = (init: Partial<KeyboardEvent>) => handler({target, isTrusted: true, defaultPrevented: false, ...init} as unknown as KeyboardEvent);
-  await press({key: 'c', code: 'KeyC', ctrlKey: true});
-  await press({key: 'c', code: 'KeyC', metaKey: true});
-  await press({key: 'Insert', code: 'Insert', ctrlKey: true});
-  await press({key: 'Insert', code: 'Numpad0', ctrlKey: true});
+  await press(handler, target, {key: 'c', code: 'KeyC', ctrlKey: true});
+  await press(handler, target, {key: 'c', code: 'KeyC', metaKey: true});
+  await press(handler, target, {key: 'Insert', code: 'Insert', ctrlKey: true});
+  await press(handler, target, {key: 'Insert', code: 'Numpad0', ctrlKey: true});
   expect(redirect).not.toHaveBeenCalled();
-  await press({key: 'Insert', code: 'Insert', shiftKey: true});
+  await press(handler, target, {key: 'Insert', code: 'Insert', shiftKey: true});
   expect(redirect).toHaveBeenCalledTimes(1);
 });
 
 describe('no key on the page reaches a composer that may be covered', () => {
-  const press = (handler: (event: KeyboardEvent) => Promise<void>, key: string) => handler({
-    key,
-    code: key === 'Enter' ? 'Enter' : 'KeyA',
-    target: document.body,
-    isTrusted: true,
-    defaultPrevented: false
-  } as unknown as KeyboardEvent);
-
   afterEach(() => {
     browser.shown = false;
     delete (document as {fullscreenElement?: Element}).fullscreenElement;
@@ -91,24 +115,24 @@ describe('no key on the page reaches a composer that may be covered', () => {
   test('by the in-app browser open over the chat', async() => {
     const {handler, redirect} = attachHandler();
     browser.shown = true;
-    await press(handler, 'Enter');
-    await press(handler, 'a');
+    await press(handler, document.body, {key: 'Enter'});
+    await press(handler, document.body, {key: 'a', code: 'KeyA'});
     expect(redirect).not.toHaveBeenCalled();
 
     browser.shown = false;
-    await press(handler, 'Enter');
+    await press(handler, document.body, {key: 'Enter'});
     expect(redirect).toHaveBeenCalledTimes(1);
   });
 
   test('by a button in its place, like Join', async() => {
     const {handler, redirect, chatInput} = attachHandler();
     chatInput.isFieldReplaced = true;
-    await press(handler, 'Enter');
-    await press(handler, 'a');
+    await press(handler, document.body, {key: 'Enter'});
+    await press(handler, document.body, {key: 'a', code: 'KeyA'});
     expect(redirect).not.toHaveBeenCalled();
 
     chatInput.isFieldReplaced = false;
-    await press(handler, 'Enter');
+    await press(handler, document.body, {key: 'Enter'});
     expect(redirect).toHaveBeenCalledTimes(1);
   });
 
@@ -116,12 +140,12 @@ describe('no key on the page reaches a composer that may be covered', () => {
     const {handler, redirect, input} = attachHandler();
     const fullScreen = document.createElement('div');
     Object.defineProperty(document, 'fullscreenElement', {value: fullScreen, configurable: true});
-    await press(handler, 'Enter');
-    await press(handler, 'a');
+    await press(handler, document.body, {key: 'Enter'});
+    await press(handler, document.body, {key: 'a', code: 'KeyA'});
     expect(redirect).not.toHaveBeenCalled();
 
     fullScreen.append(input);
-    await press(handler, 'Enter');
+    await press(handler, document.body, {key: 'Enter'});
     expect(redirect).toHaveBeenCalledTimes(1);
   });
 });

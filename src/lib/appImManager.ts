@@ -1,4 +1,4 @@
-import {keepsKeyFromComposer, shouldPreserveKeyboardFocus} from '@helpers/dom/isKeyboardControl';
+import {isKeyOfFocusedControl, keepsKeyFromComposer, shouldPreserveKeyboardFocus} from '@helpers/dom/isKeyboardControl';
 import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import {isWebPageUrl} from '@lib/richTextProcessor/matchUrlProtocol';
@@ -1792,7 +1792,9 @@ export class AppImManager extends EventListenerBase<{
       const isSelectionCollapsed = (e.target as HTMLElement).ownerDocument.getSelection()?.isCollapsed ?? true;
       if(
         keepsKeyFromComposer(e) ||
-        (Modes.a11y && shouldPreserveKeyboardFocus(e)) ||
+        // beside the chat Enter on a button would send its draft, and an arrow in a field open its last message for
+        // editing. What is typed there still goes to the composer: a click leaves the focus on a button too
+        (Modes.a11y ? shouldPreserveKeyboardFocus(e) : !this.columnEl.contains(e.target as Node) && isKeyOfFocusedControl(e)) ||
         overlayCounter.isOverlayActive ||
         !e.isTrusted
       ) return;
