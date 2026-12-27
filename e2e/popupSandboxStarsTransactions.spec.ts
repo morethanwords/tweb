@@ -61,6 +61,7 @@ test('all Stars and Gram receipts show the operation, exact amount, status and t
   await page.goto('/?popups=1');
   await page.waitForFunction(() => !!window.popupSandbox);
   await page.evaluate(() => window.popupSandbox.ready());
+  const periods: Record<number, string> = {60: '1 minute', 300: '5 minutes', 2592000: '1 month'};
   for(const {id, transaction} of cases) {
     await test.step(id, async() => {
       errors.length = 0;
@@ -97,7 +98,7 @@ test('all Stars and Gram receipts show the operation, exact amount, status and t
         await expect(body).toContainText('Completed');
       }
       if(transaction.premium_gift_months) await expect(body).toContainText('12 months');
-      if(transaction.subscription_period) await expect(body).toContainText(`${transaction.subscription_period} seconds`);
+      if(transaction.subscription_period) await expect(body.locator('tr', {hasText: 'Billing period'})).toContainText(periods[transaction.subscription_period]);
       if(transaction.ads_proceeds_from_date) await expect(body).toContainText('Revenue period');
       if(transaction.starref_amount) await expect(body).toContainText('Commission amount');
       if(transaction.paid_messages !== undefined || transaction.floodskip_number !== undefined) await expect(body).toContainText('Messages');

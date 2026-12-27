@@ -1,6 +1,8 @@
 import type {StarsSubscription} from '@layer';
 import type {LangPackKey} from '@lib/langPack';
 
+export const STARS_MONTHLY_PERIOD = 2592000;
+
 export function getStarsSubscriptionPresentation(subscription: StarsSubscription, now: number, business = false) {
   const expired = subscription.until_date <= now;
   const canceled = !!(subscription.pFlags.canceled || subscription.pFlags.bot_canceled);

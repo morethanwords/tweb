@@ -24,7 +24,7 @@ import cancelEvent from '@helpers/dom/cancelEvent';
 import {NULL_PEER_ID, TON_CURRENCY} from '@appManagers/constants';
 import classNames from '@helpers/string/classNames';
 import {useChat, useUser} from '@stores/peers';
-import {getStarsSubscriptionPresentation} from '@appManagers/utils/payments/starsSubscription';
+import {STARS_MONTHLY_PERIOD, getStarsSubscriptionPresentation} from '@appManagers/utils/payments/starsSubscription';
 import {wrapCallDuration as wrapDuration} from '@components/wrappers/wrapDuration';
 import wrapLocalSticker from '@components/wrappers/localSticker';
 import liteMode from '@helpers/liteMode';
@@ -573,7 +573,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
           subtitle = i18n('Stars.Subscribe.Description', [_title, i18n('Stars.Unlock.Stars', [amount])]);
         } else if(subscription) {
           title = subscription.title ? wrapEmojiText(subscription.title) : i18n('Stars.Subscription');
-          subtitle = subscription.pricing.period === 2592000 ?
+          subtitle = subscription.pricing.period === STARS_MONTHLY_PERIOD ?
             i18n('Stars.Subscription.Fee', [StarsAmount({stars: amount}) as HTMLElement]) :
             i18n('Stars.Subscription.FeeForPeriod', [StarsAmount({stars: amount}) as HTMLElement, wrapDuration(subscription.pricing.period)]);
           (subtitle as HTMLElement).classList.add('secondary');
@@ -688,10 +688,12 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
             tableContent.push(['Stars.Transaction.CommissionLabel', `${transaction.starref_commission_permille / 10}%`]);
           }
           if(transaction.subscription_period) {
-            tableContent.push(['Stars.Transaction.Period', i18n('Stars.Transaction.PeriodSeconds', [transaction.subscription_period])]);
+            tableContent.push(['Stars.Transaction.Period', transaction.subscription_period === STARS_MONTHLY_PERIOD ?
+              i18n('Months', [1]) :
+              wrapDuration(transaction.subscription_period)]);
           }
           if(transaction.premium_gift_months) {
-            tableContent.push(['Stars.Transaction.Duration', i18n('Stars.Transaction.Months', [transaction.premium_gift_months])]);
+            tableContent.push(['Stars.Transaction.Duration', i18n('Months', [transaction.premium_gift_months])]);
           }
           if(transaction.floodskip_number !== undefined || transaction.paid_messages !== undefined) {
             tableContent.push(['Stars.Transaction.Messages', String(transaction.floodskip_number ?? transaction.paid_messages)]);

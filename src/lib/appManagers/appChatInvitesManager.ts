@@ -2,12 +2,13 @@ import Modes from '@config/modes';
 import {ChatInvite, DataJSON, InputUser, StarsSubscriptionPricing, Update, Updates} from '@layer';
 import {AppManager} from '@appManagers/manager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
+import {STARS_MONTHLY_PERIOD} from '@appManagers/utils/payments/starsSubscription';
 
 function starsSubscriptionPricing(amount: number): StarsSubscriptionPricing {
   return {
     _: 'starsSubscriptionPricing',
     amount,
-    period: Modes.test ? 60 : 2592000
+    period: Modes.test ? 60 : STARS_MONTHLY_PERIOD
   };
 }
 

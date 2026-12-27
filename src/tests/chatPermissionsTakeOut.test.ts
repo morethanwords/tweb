@@ -7,8 +7,8 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {bannedRights} from '@/tests/helpers/bannedRights';
 import {makeSupergroup} from '@/tests/helpers/supergroup';
 
-const mocks = vi.hoisted(() => ({chat: undefined as Chat.channel | undefined}));
-vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: () => mocks.chat, isForum: () => false}}));
+const mocks = vi.hoisted(() => ({chat: undefined as Chat.channel | undefined, forum: false}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: () => mocks.chat, isForum: () => mocks.forum}}));
 
 let ChatPermissions: typeof import('@components/sidebarRight/tabs/groupPermissions/sharedPermissions')['ChatPermissions'];
 // * the module's graph wants the browser APIs jsdom lacks on import
@@ -18,6 +18,7 @@ beforeAll(async() => {
 }, 60_000);
 
 afterEach(() => {
+  mocks.forum = false;
   document.body.replaceChildren();
 });
 
@@ -89,4 +90,11 @@ describe('a group\'s permissions, saved', () => {
     const {permissions} = open({defaults: ['send_messages', 'send_plain']});
     expect(flagsOf(permissions.takeOut())).not.toContain('send_messages');
   });
+});
+
+test('each thing a member may not do in a group with topics has a text of its own', () => {
+  mocks.forum = true;
+  const texts = open({}).permissions.fields.map((field) => field.exceptionText);
+  expect(texts).toContain('UserRestrictionsNoCreateTopics');
+  expect(new Set(texts).size).toBe(texts.length);
 });
