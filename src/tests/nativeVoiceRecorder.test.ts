@@ -80,14 +80,48 @@ describe('NativeVoiceRecorder context and sample buffering', () => {
     await recorder.stop();
   });
 
-  it('does not wait for a resume that never settles', async() => {
-    vi.stubGlobal('AudioContext', class extends FakeAudioContext {
-      hangResume = true;
+  it('fails, and lets the microphone go, when the context cannot be got running', async() => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('AudioContext', class extends FakeAudioContext {
+        hangResume = true;
+      });
+      mocks.tracks = [];
+      const recorder = new NativeVoiceRecorder();
+      const onstart = recorder.onstart = vi.fn();
+      const started = expect(recorder.start()).rejects.toThrow('AudioContext is suspended');
+      await vi.runAllTimersAsync();
+      await started;
+      expect(onstart).not.toHaveBeenCalled();
+      expect(recorder.state).toBe('inactive');
+      expect(mocks.tracks[0].stop).toHaveBeenCalled();
+      expect(contexts[0].state).toBe('closed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tells of an encoder that breaks during a take, not of one that breaks as the take is stopped', async() => {
+    const encoders: {error: (err: Error) => void}[] = [];
+    vi.stubGlobal('AudioEncoder', class extends FakeEncoder {
+      constructor(init: {error: (err: Error) => void}) {
+        super();
+        encoders.push(init);
+      }
     });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     const recorder = new NativeVoiceRecorder();
+    const onerror = recorder.onerror = vi.fn();
+    const error = new DOMException('Encoding error', 'EncodingError');
+
     await recorder.start();
-    expect(contexts[0].resumeCalls).toBe(1);
-    await recorder.stop();
+    encoders[0].error(error);
+    expect(onerror.mock.calls).toEqual([[error]]);
+
+    const stopped = recorder.stop();
+    encoders[0].error(error);
+    await stopped;
+    expect(onerror).toHaveBeenCalledTimes(1);
   });
 
   describe('samples kept for a listener still to come', () => {

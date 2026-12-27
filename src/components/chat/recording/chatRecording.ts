@@ -393,6 +393,12 @@ export default class ChatRecording {
       this.setVoiceRecordingMenuGuard(false);
     };
 
+    // * as in tdesktop, a take that can no longer be recorded is discarded
+    recorder.onerror = (err: Error) => {
+      toast(err.message || err.name);
+      this.onCancelRecordClick();
+    };
+
     recorder.ondataavailable = async(typedArray: Uint8Array) => {
       this.handMediaPlaybackBack();
 
@@ -1381,8 +1387,12 @@ export default class ChatRecording {
       toastNew({langPackKey: 'NoMicrophoneAccess'});
     } else {
       if(e.name !== 'NotReadableError') console.error('Recorder start error:', e);
-      // The message is empty for some errors (OverconstrainedError / NotFoundError): the name keeps the toast from being blank.
-      toast(e.message || e.name);
+      if(e.name === 'Error') { // the app's own, not the browser's: its message is for the console
+        toastNew({langPackKey: 'Rtmp.RecordPopup.Failed'});
+      } else {
+        // The message is empty for some errors (OverconstrainedError / NotFoundError): the name keeps the toast from being blank.
+        toast(e.message || e.name);
+      }
     }
 
     host.setRecording(false);

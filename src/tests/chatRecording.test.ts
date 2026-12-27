@@ -182,6 +182,46 @@ describe('ChatRecording voice preview playback', () => {
   });
 });
 
+test('a voice recording whose encoder breaks is discarded, and says why', async() => {
+  const ChatRecording = (await import('@components/chat/recording/chatRecording')).default;
+  const {toast} = await import('@components/toast');
+  const input = createInput();
+  const recording: any = new ChatRecording(input);
+  const {recorder} = recording;
+  recorder.stop = vi.fn(() => {
+    recorder.ondataavailable(new Uint8Array([1]));
+    recorder.onstop();
+  });
+  recording.setRecording(true);
+  input.chatInput.classList.add('is-locked');
+
+  recorder.onerror(new DOMException('Encoding error', 'EncodingError'));
+
+  expect(toast).toHaveBeenCalledWith('Encoding error');
+  expect(recorder.stop).toHaveBeenCalledOnce();
+  expect(recording.recordCanceled).toBe(true);
+  expect(recording.active).toBe(false);
+  expect(input.chatInput.classList.contains('is-locked')).toBe(false);
+});
+
+test('a recording that does not start says so in words, and lets the composer go', async() => {
+  const ChatRecording: any = (await import('@components/chat/recording/chatRecording')).default;
+  const {toast, toastNew} = await import('@components/toast');
+  vi.mocked(toast).mockClear();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const input = createInput();
+  const recording = new ChatRecording(input);
+  input.chatInput.classList.add('is-locked');
+
+  ChatRecording.onRecordingStartFailed(recording, new Error('AudioContext is suspended'));
+  expect(toastNew).toHaveBeenCalledWith({langPackKey: 'Rtmp.RecordPopup.Failed'});
+  expect(toast).not.toHaveBeenCalled();
+  expect(input.chatInput.classList.contains('is-locked')).toBe(false);
+
+  ChatRecording.onRecordingStartFailed(recording, new DOMException('Requested device not found', 'NotFoundError'));
+  expect(toast).toHaveBeenCalledWith('Requested device not found');
+});
+
 describe('ChatRecording round video', () => {
   beforeEach(() => {
     videoRecorders.length = 0;
