@@ -9,6 +9,8 @@ import {NULL_PEER_ID} from '@appManagers/constants';
 import {ChatType} from '@components/chat/chatType';
 import {BubbleTimelineKey, compareBubbleTimelineKeys, makeBubbleTimelineKey} from '@components/chat/bubbleTimelineOrder';
 import {createPendingWidgetEditHandler} from '@components/chat/bubbleParts/widgetEdit';
+import {removeSpoiler} from '@components/wrappers/mediaSpoiler';
+import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -2017,6 +2019,24 @@ describe('a non-autoplay video without a thumbnail', () => {
     expect(ChatContextMenu.canDownload(message, play)).toBe(true);
     expect(ChatContextMenu.canDownload(message, bubble)).toBe(false);
     expect(ChatContextMenu.canDownload(message, attachment, true)).toBe(false);
+  });
+
+  test('offers Download only once its spoiler is revealed', async() => {
+    using _touch = vi.spyOn(await import('@environment/touchSupport'), 'default', 'get').mockReturnValue(false);
+    const {default: ChatContextMenu} = await vi.importActual<typeof import('@components/chat/contextMenu')>('@components/chat/contextMenu');
+    const {attachment, message} = await makePreview();
+    const targets = [attachment, attachment.querySelector<HTMLElement>('.video-play')!];
+    const spoiler = document.createElement('div');
+    spoiler.className = MEDIA_SPOILER_CLASS;
+    attachment.append(spoiler);
+    for(const target of [...targets, spoiler]) {
+      expect(ChatContextMenu.canDownload(message, target)).toBe(false);
+    }
+
+    removeSpoiler(spoiler);
+    for(const target of targets) {
+      expect(ChatContextMenu.canDownload(message, target)).toBe(true);
+    }
   });
 
   test('opens from a click targeted at the native play button', async() => {

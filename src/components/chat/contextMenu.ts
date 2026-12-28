@@ -94,7 +94,7 @@ import showChecklistPopup from '@components/popups/checklist';
 import createSubmenuTrigger, {CreateSubmenuArgs} from '@components/createSubmenuTrigger';
 import noop from '@helpers/noop';
 import {isSensitive} from '@helpers/restrictions';
-import {hasSensitiveSpoiler} from '@components/wrappers/mediaSpoiler';
+import {hasMediaSpoiler, hasSensitiveSpoiler} from '@components/wrappers/mediaSpoiler';
 import {useIsFrozen} from '@stores/appState';
 import {runWithHotReloadGuard} from '@lib/solidjs/runWithHotReloadGuard';
 import {PartialByKeys} from '@types';
@@ -2072,12 +2072,14 @@ export default class ChatContextMenu {
     let hasTarget = !withTarget || !!IS_TOUCH_SUPPORTED;
 
     if(isGoodType && withTarget) {
+      const videoNoThumbnail = findUpClassName(withTarget, 'video-no-thumbnail');
       hasTarget ||= !!(findUpClassName(withTarget, 'document') ||
         findUpClassName(withTarget, 'audio') ||
         findUpClassName(withTarget, 'media-sticker-wrapper') ||
         findUpClassName(withTarget, 'media-photo') ||
         findUpClassName(withTarget, 'media-video') ||
-        findUpClassName(withTarget, 'video-no-thumbnail'));
+        // * a spoiler lies inside this element, but beside the media of the others: a covered video is no target either way
+        (videoNoThumbnail && !hasMediaSpoiler(videoNoThumbnail)));
     }
 
     const restrictionReason = (message as Message.message).restriction_reason;
