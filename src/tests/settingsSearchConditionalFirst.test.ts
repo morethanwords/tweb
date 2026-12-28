@@ -5,10 +5,7 @@ import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import {searchSettings} from '@lib/settingsSearch';
 import {loadSectionConditions} from '@lib/settingsSearch/openers';
 
-vi.mock('@lib/dictation/speechAvailability', () => ({
-  isOnDeviceSpeechAvailable: () => true,
-  onSpeechToTextAvailabilityChange: () => () => {}
-}));
+vi.mock('@lib/dictation/speechAvailability', () => import('@/tests/helpers/speechAvailability'));
 
 const SECTION = 'AppSpeechToTextTab';
 

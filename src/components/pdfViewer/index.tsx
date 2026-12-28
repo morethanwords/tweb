@@ -18,7 +18,7 @@ import {logger} from '@lib/logger';
 import Modes from '@config/modes';
 import noop from '@helpers/noop';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
-import {isImeKeyEvent} from '@helpers/dom/isSendShortcutPressed';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import appNavigationController from '@components/appNavigationController';
 import {onBeforeAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import {toastNew} from '@components/toast';

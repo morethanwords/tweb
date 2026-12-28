@@ -21,6 +21,7 @@ import useBotConnectionReviews from '@stores/chatAutomation';
 import {useIsSidebarCollapsed} from '@stores/foldersSidebar';
 import {createEffect, createMemo, createSignal, Show} from 'solid-js';
 import {render} from 'solid-js/web';
+import {hotReopen} from '@helpers/hotModule';
 
 function BotConnectionReviewSuggestion() {
   const reviews = useBotConnectionReviews();
@@ -106,7 +107,7 @@ function BotConnectionReviewSuggestion() {
 }
 
 export function renderPendingSuggestion(toElement: HTMLElement) {
-  render(() => {
+  const dispose = render(() => {
     const birthdaySuggestions = createBirthdaySuggestions();
     const suggestions: Record<PendingSuggestionType, PendingSuggestionController> = {
       frozen: createFrozenSuggestion(),
@@ -144,4 +145,5 @@ export function renderPendingSuggestion(toElement: HTMLElement) {
       </CrossfadeBlock>
     );
   }, toElement);
+  if(import.meta.hot) hotReopen(import.meta.hot, dispose, toElement);
 }

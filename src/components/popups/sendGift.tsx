@@ -1,5 +1,5 @@
 import bigInt from 'big-integer';
-import PopupElement, {createPopup} from '@components/popups/indexTsx';
+import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 import {Birthday, Chat, InputInvoice, Message, StarGift, StarGiftAttribute, StarGiftAttributeId, TextWithEntities, User} from '@layer';
 import {MyPremiumGiftOption, MyStarGift} from '@appManagers/appGiftsManager';
 import {STARS_CURRENCY} from '@appManagers/constants';
@@ -32,7 +32,7 @@ import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import {render} from 'solid-js/web';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import numberThousandSplitter, {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
-import {createPaymentPopup} from '@components/popups/payment';
+import {createPaymentPopup, type PopupPaymentOptions} from '@components/popups/payment';
 import {TransitionSliderTsx} from '@components/transitionTsx';
 import maybe2x from '@helpers/maybe2x';
 import {I18nTsx} from '@helpers/solid/i18n';
@@ -818,9 +818,17 @@ function ChosenGiftPage(props: {
   peerName: string
   chosenGift: GiftOption
   disallowedGifts?: DisallowedGifts
+  isOpen: boolean
   onBack: () => void
   onClose: () => void
 }) {
+  const context = usePopupContext();
+  // remembered: another gift chosen before the slide back is over opens this very page again
+  let left = false;
+  createEffect(() => {
+    if(!props.isOpen) left = true;
+  });
+  onCleanup(() => left = true);
   const giftPolicy = props.chosenGift.type === 'stargift' ?
     getStarGiftSendPolicy(props.chosenGift, props.disallowedGifts) : undefined;
   const [textWithEntities, setTextWithEntities] = createSignal<TextWithEntities>();
@@ -828,6 +836,22 @@ function ChosenGiftPage(props: {
   const [payWithStars, setPayWithStars] = createSignal(false);
   const [withUpgrade, setWithUpgrade] = createSignal(!!giftPolicy?.forceUpgrade);
   const [sending, setSending] = createSignal(false);
+
+  /** What the button names, and all the user agrees to pay. */
+  const price = (): NonNullable<PopupPaymentOptions['expectedPrice']> => {
+    const {chosenGift} = props;
+    if(chosenGift.type === 'stargift') {
+      const gift = chosenGift.raw as StarGift.starGift;
+      const amount = withUpgrade() && gift.upgrade_stars !== undefined ?
+        bigInt(gift.stars as string).add(gift.upgrade_stars).toString() :
+        gift.stars;
+      return {amount, currency: STARS_CURRENCY};
+    }
+
+    return payWithStars() && chosenGift.priceStars !== undefined ?
+      {amount: chosenGift.priceStars, currency: STARS_CURRENCY} :
+      {amount: chosenGift.price, currency: chosenGift.currency};
+  };
 
   const message = createMemo<Message.messageService>(() => ({
     _: 'messageService',
@@ -841,14 +865,15 @@ function ChosenGiftPage(props: {
       pFlags: {}
     } : {
       _: 'messageActionGiftPremium',
-      currency: payWithStars() && props.chosenGift.priceStars !== undefined ? STARS_CURRENCY : props.chosenGift.currency,
-      amount: payWithStars() && props.chosenGift.priceStars !== undefined ? props.chosenGift.priceStars : props.chosenGift.price,
+      ...price(),
       days: props.chosenGift.months * 30
     }
   }));
 
   async function handleSubmit() {
+    left = false;
     const managers = bindManagersToSession(rootScope.managers);
+    const expectedPrice = price();
     setSending(true);
     let invoice: InputInvoice;
     if(props.chosenGift.type === 'stargift') {
@@ -892,7 +917,9 @@ function ChosenGiftPage(props: {
       const popup = await createPaymentPopup({
         inputInvoice: invoice,
         noShowIfStars: true,
-        purpose: 'stargift'
+        purpose: 'stargift',
+        expectedPrice,
+        isCancelled: () => left || context.destroyed
       });
       popup.addEventListener('finish', (result) => {
         if(result === 'paid' || result === 'pending') {
@@ -1088,29 +1115,7 @@ function ChosenGiftPage(props: {
       >
         <I18nTsx
           key="StarGiftSend"
-          args={[(() => {
-            if(props.chosenGift.type === 'stargift') {
-              const gift = props.chosenGift.raw as StarGift.starGift;
-              let stars = gift.stars;
-              if(withUpgrade() && gift.upgrade_stars !== undefined) {
-                stars = bigInt(stars as string).add(gift.upgrade_stars).toString();
-              }
-              return paymentsWrapCurrencyAmount(stars, STARS_CURRENCY);
-            }
-
-            if(payWithStars() && props.chosenGift.priceStars !== undefined) {
-              return paymentsWrapCurrencyAmount(
-                props.chosenGift.priceStars,
-                STARS_CURRENCY
-              );
-            }
-
-            return paymentsWrapCurrencyAmount(
-              props.chosenGift.price,
-              props.chosenGift.currency
-            );
-          })()
-          ]}
+          args={[paymentsWrapCurrencyAmount(price().amount, price().currency)]}
         />
       </Button>
     </div>
@@ -1241,6 +1246,7 @@ export default async function showSendGiftPopup(options: {
               peerName={(peer._ === 'user' ? peer.first_name : peer.title) ?? ''}
               chosenGift={gift()}
               disallowedGifts={disallowedGifts}
+              isOpen={currentPage() === 1}
               onBack={() => setCurrentPage(0)}
               onClose={() => setShow(false)}
             />

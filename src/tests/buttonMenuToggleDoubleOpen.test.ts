@@ -139,4 +139,26 @@ describe('ButtonMenuToggle', () => {
     await vi.waitFor(() => expect(openBtnMenu).toHaveBeenCalledTimes(2));
     (openBtnMenu.mock.calls[1][0] as HTMLElement).remove();
   });
+
+  it('leaves a piece kept for the next opening with nothing of the menu it was in', async() => {
+    openBtnMenu.mockClear();
+    frames.length = 0;
+    const badge = document.createElement('span');
+    const button = ButtonMenuToggle({
+      direction: 'bottom-left',
+      buttons: [{icon: 'edit', text: 'Community.Edit', onClick: () => {}}],
+      onOpen: (_, menu) => menu.append(document.createElement('div'), badge)
+    });
+    document.body.append(button);
+
+    simulateClickEvent(button);
+    await vi.waitFor(() => expect(frames.length).toBe(1));
+    frames[0]();
+    await vi.waitFor(() => expect(openBtnMenu).toHaveBeenCalledTimes(1));
+    expect(badge.parentElement).toBeTruthy();
+
+    const [[, onClose]] = openBtnMenu.mock.calls as [HTMLElement, () => void][];
+    onClose();
+    await vi.waitFor(() => expect(badge.parentElement).toBeNull());
+  });
 });

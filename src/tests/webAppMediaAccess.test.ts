@@ -11,11 +11,11 @@ vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 import createWebAppMediaAccess from '@components/webAppMediaAccess';
 import pause from '@helpers/schedulers/pause';
 import {stubMediaDevices} from '@/tests/helpers/mediaDevices';
-import type {BotMediaAccess} from '@appManagers/appBotsManager';
+import type {BotFrameAccess} from '@appManagers/appBotsManager';
 
 const BOT_ID = 7 as BotId;
 
-function setup(stored: BotMediaAccess = {}, devices: Partial<MediaDeviceInfo>[] = [{kind: 'videoinput'}, {kind: 'audioinput'}]) {
+function setup(stored: BotFrameAccess = {}, devices: Partial<MediaDeviceInfo>[] = [{kind: 'videoinput'}, {kind: 'audioinput'}]) {
   stubMediaDevices(devices);
 
   const events: Array<{name: string, data: any}> = [];
@@ -23,8 +23,8 @@ function setup(stored: BotMediaAccess = {}, devices: Partial<MediaDeviceInfo>[] 
     botId: BOT_ID,
     managers: {
       appBotsManager: {
-        getBotMediaAccess: vi.fn(async() => ({...stored})),
-        setBotMediaAccess: vi.fn(async() => {})
+        getBotFrameAccess: vi.fn(async() => ({...stored})),
+        setBotFrameAccess: vi.fn(async() => {})
       }
     } as any,
     sendEvent: (name: string, data: any) => events.push({name, data}),
@@ -84,7 +84,7 @@ describe('a mini app\'s camera and microphone', () => {
 
     await mocks.showWebAppAccessPopup.mock.calls[0][0].onFinish(true);
 
-    expect(options.managers.appBotsManager.setBotMediaAccess).toHaveBeenCalledWith(BOT_ID, {camera: true, microphone: true});
+    expect(options.managers.appBotsManager.setBotFrameAccess).toHaveBeenCalledWith(BOT_ID, {camera: true, microphone: true});
     expect(access.getAllowFeatures()).toEqual(['camera;', 'microphone;']);
     expect(options.onAllowChanged).toHaveBeenCalled();
     expect(options.onReloadRequired).toHaveBeenLastCalledWith(true);
@@ -153,5 +153,36 @@ describe('a mini app\'s camera and microphone', () => {
     access.onAccessChanged({camera: false});
 
     expect(options.restart).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a mini app\'s location', () => {
+  test.each([[undefined, []], [false, []], [true, ['geolocation;']]])('is in its frame only once allowed to the bot: %s', async(geolocation, features) => {
+    const {access} = setup({geolocation});
+    await access.load();
+    expect(access.getAllowFeatures()).toEqual(features);
+  });
+
+  test('allowed while the app is open asks for no reload: the app is answered with it', async() => {
+    const {access, events, options} = setup();
+    await access.load();
+
+    access.onAccessChanged({geolocation: true});
+
+    expect(access.getAllowFeatures()).toEqual(['geolocation;']);
+    expect(options.onAllowChanged).toHaveBeenCalledTimes(1);
+    expect(options.onReloadRequired).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+  });
+
+  test('taken back restarts the app: its frame may read it', async() => {
+    const {access, options} = setup({geolocation: true});
+    await access.load();
+
+    access.onAccessChanged({geolocation: false});
+
+    expect(options.restart).toHaveBeenCalledTimes(1);
+    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'BotMediaAccess.LocationRevoked'});
+    expect(access.getAllowFeatures()).toEqual([]);
   });
 });

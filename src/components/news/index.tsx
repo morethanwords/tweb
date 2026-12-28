@@ -1,6 +1,7 @@
 import {createStore, reconcile} from 'solid-js/store';
 import {batch, children as resolveChildren, createComputed, createEffect, createMemo, createSignal, createUniqueId, For, JSX, mapArray, on, onCleanup, onMount, Show, untrack} from 'solid-js';
 import LazyLoadQueue from '@components/lazyLoadQueue';
+import type {LazyLoadElement} from '@components/lazyLoadQueueIntersector';
 import {insert} from 'solid-js/web';
 import mountAfter from '@components/mountAfter';
 import type {Chat, Message, SponsoredMessage} from '@layer';
@@ -9,11 +10,13 @@ import {NULL_PEER_ID} from '@appManagers/constants';
 import {FullMid, makeFullMid} from '@appManagers/utils/messages/fullMid';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import pause from '@helpers/schedulers/pause';
+import throttle from '@helpers/schedulers/throttle';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import {afterQuietPeriod} from '@helpers/schedulers/debounce';
 import getLayoutScale from '@helpers/dom/getLayoutScale';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import {toastNew} from '@components/toast';
+import {getMovedFocusOptions, isFocusWithinOrLost} from '@helpers/dom/focusTrap';
 import toastError from '@components/toastError';
 import NewsInterests from '@components/news/interests';
 import {createNewsMenu, getNewsAdButtons} from '@components/news/menu';
@@ -53,7 +56,7 @@ import {selectTarget} from '@components/horizontalMenu';
 import {fastRaf} from '@helpers/schedulers';
 import ReadMetricsTracker, {createReadMetricsActivity, ReadMetricEntry} from '@helpers/readMetricsTracker';
 import NewsBubbleHost, {getNewsBubbleParts, getNewsGallery, NewsBubbles, NewsBubbleText} from '@components/news/bubbleHost';
-import {ChatFeedSink, FeedAwayTimer, FeedOpenTiming, FeedPlayedTrack, getFeedNamedAction, listenFeedPresses, reportFeedEvent} from '@components/chat/feedActions';
+import {ChatFeedSink, FeedAwayTimer, FeedOpenTiming, FeedPlayedTrack, getFeedNamedAction, isReplyPress, listenFeedPresses, reportFeedEvent} from '@components/chat/feedActions';
 import getFeedMediaKind from '@components/chat/feedMediaKind';
 import {isSameMessage, MessageIdentity} from '@appManagers/utils/messages/fullMid';
 import {getNewsShownText} from '@components/news/postText';
@@ -153,7 +156,12 @@ const SCROLL_ANCHOR_HOLD = 3000;
 const PUT_AWAY_AFTER = 3000;
 const PUT_AWAY_SCREENS = 2;
 const BRING_BACK_SCREENS = 1;
+/** Usually just the next video. */
+const VIDEO_AHEAD_SCREENS = .5;
 const BUBBLES_WAIT = 400;
+const LOAD_AHEAD_INTERVAL = 200;
+/** Not a chat's: with an ID of its own the media of the chat opened over News is downloaded before the feed's. */
+const NEWS_QUEUE_ID = -1;
 /** Rendering a full 100-post page at once took about 150 ms on the main thread. */
 const BUBBLES_AT_ONCE = 10;
 const BUBBLES_ABOVE = 4;
@@ -324,11 +332,12 @@ function NewsIsland(props: {chatOpen: boolean}) {
   // Prepared bubbles queue media before the view switches. Clearing the card queue must not cancel those loads.
   const bubblesLazyLoadQueue = new LazyLoadQueue();
   onCleanup(() => bubblesLazyLoadQueue.clear());
+  lazyLoadQueue.queueId = bubblesLazyLoadQueue.queueId = NEWS_QUEUE_ID;
   const makeBubbleHost = () => new NewsBubbleHost(managers, {
     animationGroup: NEWS_ANIMATION_GROUP,
     lazyLoadQueue: bubblesLazyLoadQueue,
     scrollTo: (element) => scrollable.contains(element) && glideToTop(element),
-    feedSink: {openMedia: (...args) => openBubbleMedia(...args)}
+    feedSink: {openMedia: (...args) => openBubbleMedia(...args), openChat: (message) => openViewedChat(message)}
   });
   const bubbles = new NewsBubbles(makeBubbleHost());
   onCleanup(() => bubbles.destroy());
@@ -490,7 +499,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   subscribeOn(rootScope)('news_feed_read', (position) => feeds.get(tabFeedKey('added'))?.onRead(position));
 
   const [viewCounts, setViewCounts] = createStore<Record<string, number>>({});
-  let heldViews: {list: NewsPost[], fullMids: Set<string>};
+  let heldViews: {list: NewsPost[], fullMids: Set<string>} | undefined;
   subscribeOn(rootScope)('messages_views', (list) => {
     const shown = untrack(posts);
     if(heldViews?.list !== shown) heldViews = {list: shown, fullMids: new Set(shown.flatMap((post) => post.parts.map((part) => makeFullMid(part))))};
@@ -502,7 +511,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     told.forEach(({peerId, mid, views}) => next[makeFullMid(peerId, mid)] = views);
     setViewCounts(reconcile(next));
   });
-  subscribeOn(rootScope)('account_switched', () => setViewCounts(reconcile({})));
+  subscribeOn(rootScope)('account_switched', () => {
+    heldViews = undefined;
+    setViewCounts(reconcile({}));
+  });
   const viewsOf = (message: Message.message) => {
     const base = message.views ?? 0;
     const counted = viewCounts[makeFullMid(message)];
@@ -737,6 +749,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
   const CARD = '[data-news-key], [data-news-dismissed]';
   const keyOf = (card: Element) => (card as HTMLElement).dataset.newsKey ?? (card as HTMLElement).dataset.newsDismissed;
   const liveCardOf = (key: string) => content.querySelector<HTMLElement>(`[data-news-key="${CSS.escape(key)}"]`);
+  const liveCardAround = (element: Element) => {
+    const card = element.closest?.<HTMLElement>('[data-news-key]');
+    return card && content.contains(card) ? card : undefined;
+  };
   // A card as it stands: drawn, dismissed, or put away into its stand-in.
   const cellOf = (key: string) => {
     const escaped = CSS.escape(key);
@@ -883,6 +899,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     const height = scrollable.clientHeight;
     return {top: scrollable.scrollTop - screens * height, bottom: scrollable.scrollTop + (screens + 1) * height};
   };
+  const isWithin = (card: HTMLElement, {top, bottom}: ReturnType<typeof aroundSight>) => {
+    const offset = getOffsetTopIn(card, scrollable);
+    return offset < bottom && offset + card.offsetHeight > top;
+  };
   const putAwayFar = () => {
     const current = untrack(feed);
     if(!current || !scrollable.clientHeight) return;
@@ -891,15 +911,14 @@ function NewsIsland(props: {chatOpen: boolean}) {
       return;
     }
 
-    const {top, bottom} = aroundSight(PUT_AWAY_SCREENS);
+    const near = aroundSight(PUT_AWAY_SCREENS);
     const active = content.ownerDocument.activeElement;
     const heights = new Map(untrack(putAwayHeights));
     const before = heights.size;
     content.querySelectorAll<HTMLElement>(CARD).forEach((card) => {
-      const offset = getOffsetTopIn(card, scrollable), height = card.offsetHeight;
-      if(offset + height <= top || offset >= bottom) {
+      if(!isWithin(card, near)) {
         const key = keyOf(card);
-        if(key !== undefined && !card.contains(active)) heights.set(key, height);
+        if(key !== undefined && !card.contains(active)) heights.set(key, card.offsetHeight);
       }
     });
     if(heights.size !== before) setPutAway({of: current, expanded: untrack(expanded), heights});
@@ -940,12 +959,25 @@ function NewsIsland(props: {chatOpen: boolean}) {
     bringBack(near);
   };
   const scheduleBringBack = createAppWindowFrameScheduler(bringBackNear);
+  // Media loads ahead of sight, as in a chat, but only of the cards that stay drawn: a page can hold 100 posts. The
+  // queues' own observer cannot do it: `content-visibility` skips what is inside the cards out of sight.
+  const loadAhead = throttle(() => {
+    if(!visible() || !documentVisible()) return;
+    const near = aroundSight(PUT_AWAY_SCREENS), next = aroundSight(VIDEO_AHEAD_SCREENS);
+    const isNear = ({div, heavy}: LazyLoadElement) => {
+      const card = liveCardAround(div);
+      return !!card && isWithin(card, heavy ? next : near);
+    };
+    lazyLoadQueue.setAllSeen(isNear);
+    bubblesLazyLoadQueue.setAllSeen(isNear);
+  }, LOAD_AHEAD_INTERVAL, false);
   onMount(() => {
     standIns = content.getElementsByClassName('news-stand-in') as HTMLCollectionOf<HTMLElement>;
     // The ads' pass reads the list before the stand-ins brought back change it.
     const scheduleNear = () => {
       scheduleAdsPlacing();
       scheduleBringBack();
+      loadAhead();
     };
     subscribeOn(scrollable)('scroll', () => {
       scheduleNear();
@@ -955,6 +987,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     onCleanup(observeResize(scrollable, scheduleNear));
     onCleanup(observeResize(content, () => scheduleBringBack()));
     createEffect(on([items, expanded], () => schedulePutAway()));
+    createEffect(on([items, expanded, putAway, visible, documentVisible], () => loadAhead()));
   });
   const wholePosts = new Set<string>();
   // A stable slot keeps Solid from reinserting visible siblings during reconciliation, which would restart hover
@@ -1539,6 +1572,11 @@ function NewsIsland(props: {chatOpen: boolean}) {
     if(found && !isLeft(managers)) reportEvent(found.post, 'open_media', kind, found.part, timing, played);
   };
 
+  const openViewedChat = (message: Message.message) => {
+    const found = findPostPart(message);
+    if(found) translator.continueInChat(found.post, message.peerId!);
+  };
+
   // Serialize votes per post so Undo cannot overtake the dismissal.
   const votes = new Map<string, Promise<unknown>>();
   const getVoteTarget = (post: NewsPost): NonNullable<NewsDismissal['target']> => ({peerId: post.parts[0].peerId!, mid: post.parts[0].mid!});
@@ -2111,6 +2149,14 @@ function NewsIsland(props: {chatOpen: boolean}) {
     return tab() === 'added' ? 'News.Empty.Added' : 'News.Empty.ForYou';
   };
 
+  const isFeedEmpty = () => !posts().length && !!feed()?.isEnd();
+  const isFeedFailed = () => !!feed()?.failed();
+  const statusKey = (): LangPackKey | undefined => {
+    if(!visible()) return;
+    if(isFeedFailed()) return 'News.LoadFailed';
+    if(isFeedEmpty()) return emptyKey();
+  };
+
   let island!: HTMLElement, unseenChat: Animation | undefined, islandFade: Animation | undefined;
   let islandHidden = false;
 
@@ -2162,6 +2208,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     setNewsHoldsColumn(true);
     unseenChat = appImManager.chat?.container.animate([{opacity: 0}], {fill: 'forwards'});
     const wayBack = holdWayBack(peerId);
+    translator.continueInChat(post, peerId);
 
     setTimeout(() => opening === peerId && stopOpening(), OPEN_TIMEOUT);
     const of = untrack(feed), recommendation = of?.recommendationOf(post.message);
@@ -2199,7 +2246,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   // A forward's header from a channel is `open_channel` of it and its post, with no recommendation, as on iOS.
   const reportNamed = (target: HTMLElement, peerId: PeerId) => {
     const post = postOf(target), bubble = target.closest<HTMLElement>('.bubble');
-    if(!post || !bubble || target.closest('.reply')) return;
+    if(!post || !bubble || isReplyPress(target)) return;
     const bubblePeerId = bubble.dataset.peerId, bubbleMid = bubble.dataset.mid;
     const part = (bubblePeerId && bubbleMid ? findPostPart({peerId: bubblePeerId.toPeerId(), mid: +bubbleMid})?.part : undefined) ?? post.message;
     const named = getFeedNamedAction(part, peerId);
@@ -2249,6 +2296,11 @@ function NewsIsland(props: {chatOpen: boolean}) {
     holdWayBack(chat.peerId, true);
   });
 
+  const focusOpenedChat = () => {
+    if(!Modes.a11y || !isFocusWithinOrLost(island)) return;
+    appImManager.chat?.bubbles?.scrollable?.container.focus(getMovedFocusOptions());
+  };
+
   const revealChat = (container: HTMLElement) => {
     opening = undefined;
     showChat();
@@ -2264,6 +2316,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
       islandHidden = true;
       setNewsHoldsColumn(false);
       fade?.cancel();
+      focusOpenedChat();
     };
 
     if(fade) {
@@ -2282,6 +2335,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
   subscribeOn(appImManager)('peer_ready', async(chat) => {
     const peerId = opening;
     if(!peerId || chat.peerId !== peerId) {
+      // opened by a link in a post
+      if(!peerId && chat.fromNews && chat === appImManager.chat) focusOpenedChat();
       return;
     }
 
@@ -2520,8 +2575,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
           return;
         }
 
-        const over = (e.target as HTMLElement).closest?.<HTMLElement>('[data-news-key]');
-        const next = over && content.contains(over) && items().find((item) => item.key === over.dataset.newsKey);
+        const over = liveCardAround(e.target as HTMLElement);
+        const next = over && items().find((item) => item.key === over.dataset.newsKey);
         if(next) showPeek(next);
       };
       const release = () => {
@@ -2570,7 +2625,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
       targets,
       at: targets.findIndex((target) => target.element === element),
       target: element,
-      fromNews: true
+      fromNews: true,
+      onOpenChat: openViewedChat
     });
   };
 
@@ -2741,13 +2797,14 @@ function NewsIsland(props: {chatOpen: boolean}) {
       class={styles.settingsButton}
       icon="settings"
       ariaLabel="News.Settings"
-      onClick={openSettings}
+      // A promise would disable the button till it settles, and drop the focus.
+      onClick={() => void openSettings()}
     />
   ));
   const feedPanelId = createUniqueId();
   const tabsControl = resolveChildren(() => <NewsTabs value={tab()} panel={feedPanelId} onChange={switchTab} onReselect={() => onNewPosts()} />);
   const searchControl = <div class={styles.search}>{inputSearch.container}</div> as HTMLElement;
-  const modeControl = resolveChildren(() => <NewsModeButton expanded={expanded()} onClick={toggleMode} />);
+  const modeControl = resolveChildren(() => <NewsModeButton expanded={expanded()} onClick={() => void toggleMode()} />);
   const moreControl = ButtonMenuToggle({
     direction: 'bottom-left',
     buttons: [{
@@ -2826,6 +2883,9 @@ function NewsIsland(props: {chatOpen: boolean}) {
         class={classNames(styles.island, isNewsOpen() && styles.islandOpen)}
         inert={Modes.a11y && !visible() ? true : undefined}
       >
+        <span class="sr-only" role="status">
+          <Show when={statusKey()} keyed>{(key) => i18n(key)}</Show>
+        </span>
         <div class={styles.islandContent}>
           <header ref={header} class={styles.header}>
             <div ref={headerLead} class={styles.lead} />
@@ -2880,7 +2940,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
                   </div>
                 </Show>
               </div>
-              <Show when={!posts().length && feed()?.isEnd()}>
+              <Show when={isFeedEmpty()}>
                 <div class={styles.empty}>
                   {i18n(emptyKey())}
                   <Show when={tab() === 'forYou' && !query()}>
@@ -2897,7 +2957,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
                   </Button>
                 </div>
               </Show>
-              <Show when={feed()?.failed()}>
+              <Show when={isFeedFailed()}>
                 <div class={styles.empty}>
                   {i18n('News.LoadFailed')}
                   <Button class={classNames('btn-transparent', styles.retry)} onClick={(e) => (focusFeedEnd(e), feed()?.retry())}>

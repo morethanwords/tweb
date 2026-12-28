@@ -27,6 +27,7 @@ import PasscodeLockScreenController from '@components/passcodeLock/passcodeLockS
 import apiManagerProxy from '@lib/apiManagerProxy';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
 import safePlay from '@helpers/dom/safePlay';
+import playOrReload from '@helpers/dom/playOrReload';
 import {pinObjectURL} from '@helpers/objectUrl';
 import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
 import createMediaMetadataObjectURLPins from '@helpers/mediaMetadataObjectURLPins';
@@ -454,6 +455,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     media.addEventListener('play', this.onPlay);
     media.addEventListener('pause', this.onPause);
     media.addEventListener('ended', this.onEnded);
+    media.addEventListener('error', this.onError);
 
     // * listened once it plays: a seek of a paused one (a link to a moment of it, the progress bar) fires a
     // * `timeupdate` too, with nothing played
@@ -723,7 +725,13 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       return;
     }
 
-    await onMediaLoad(playingMedia, undefined, false); // have to wait for load, otherwise on macOS won't set
+    try {
+      await onMediaLoad(playingMedia, undefined, false); // have to wait for load, otherwise on macOS won't set
+    } catch(err) {
+      // * it can be loaded again by a press on Play
+      playingMedia.addEventListener('canplay', () => this.setNewMediadata(message, playingMedia), {once: true});
+      return;
+    }
 
     const doc = getMediaFromMessage(message, true) as MyDocument;
     if(!doc) return;
@@ -921,6 +929,11 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     this.dispatchEvent('pause');
   };
 
+  // a failed media goes on counting as playing: the press that should start it again would pause it
+  private onError = (e: Event) => {
+    (e.target as HTMLMediaElement).pause();
+  };
+
   private onEnded = (e?: Event) => {
     if(e && !e.isTrusted) {
       return;
@@ -1015,7 +1028,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     }
 
     if(play) {
-      safePlay(media);
+      playOrReload(media);
     } else {
       media.pause();
     }
@@ -1109,7 +1122,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       return;
     }
 
-    safePlay(media);
+    playOrReload(media);
 
     setTimeout(() => {
       this.resolveWaitingForLoadMedia(peerId, mid, isScheduled, undefined, media);

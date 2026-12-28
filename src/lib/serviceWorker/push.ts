@@ -151,6 +151,14 @@ for(const i in defaults) {
   getter.get(i as keyof PushStorage);
 }
 
+// A locked, deactivated or frozen tab is open but shows nothing.
+async function someWindowShowsNotifications(windowClients: readonly WindowClient[]) {
+  const answers = await Promise.all(windowClients.map((client) => {
+    return serviceMessagePort.invoke('showsNotifications', undefined, undefined, client, undefined, 1000).catch(() => false);
+  }));
+  return answers.some(Boolean);
+}
+
 async function handlePushNotificationObject(obj: PushNotificationObject) {
   const copy = JSON.parse(JSON.stringify(obj));
   log('push', copy);
@@ -180,13 +188,15 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
       throw `supress push notification because mute for ${Math.ceil((muteUntil - nowTime) / 60000)} min`;
     }
 
-    const hasActiveWindow = windowClients.length && localNotificationsAvailable;
-    if(hasActiveWindow) {
+    if(localNotificationsAvailable && await someWindowShowsNotifications(windowClients)) {
       fix = false;
       throw 'supress push notification because some instance is alive';
     }
 
-    const notificationPromise = fireNotification(obj, settings, lang, accountNumber);
+    // Not `isPasscodeLocked`: with no window to tell of a passcode it takes the app for locked. A push of an app with one is encrypted, and comes with no text when it cannot be read.
+    const isLocked = DeferredIsUsingPasscode.isUsingPasscodeUndeferred() && !EncryptionKeyStore.getUndeferred();
+    const nopreview = settings.nopreview || isLocked;
+    const notificationPromise = fireNotification(obj, {...settings, nopreview}, lang, accountNumber);
     await notificationPromise.catch((err) => {
       log.error('push notification error', err, copy);
       throw err;

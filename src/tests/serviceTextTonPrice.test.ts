@@ -1,7 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
-import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
-import {Message, MessageAction, StarGift, StarsAmount} from '@layer';
+import loadServiceText from '@/tests/helpers/serviceText';
+import {MessageAction, StarGift, StarsAmount} from '@layer';
 
 vi.mock('@components/wrappers/getPeerTitle', () => ({default: async() => 'Alice'}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
@@ -21,41 +21,11 @@ const gift = {
   attributes: []
 } as any as StarGift.starGiftUnique;
 
-function makeMessage(action: MessageAction, out?: boolean): Message.messageService {
-  return {
-    _: 'messageService',
-    pFlags: out ? {out: true} : {},
-    id: 10,
-    mid: 10,
-    peerId: PEER_ID,
-    fromId: PEER_ID,
-    peer_id: {_: 'peerUser', user_id: PEER_ID as UserId},
-    date: 1,
-    action
-  } as Message.messageService;
-}
-
 describe('a TON price in service message texts', () => {
   let text: (action: MessageAction, out?: boolean) => Promise<string>;
 
   beforeAll(async() => {
-    stubBrowserGlobals();
-    const {default: wrapMessageActionTextNew} = await import('@components/wrappers/messageActionTextNew');
-    const {default: I18n} = await import('@lib/langPack');
-    const {default: rootScope} = await import('@lib/rootScope');
-
-    vi.spyOn(rootScope, 'dispatchEvent').mockImplementation((() => {}) as any);
-    await I18n.getCacheLangPackAndApply();
-
-    text = async(action, out) => {
-      const [element, plain] = await Promise.all([
-        wrapMessageActionTextNew({message: makeMessage(action, out)}),
-        wrapMessageActionTextNew({message: makeMessage(action, out), plain: true})
-      ]);
-
-      expect(plain).toBe(element.textContent);
-      return plain;
-    };
+    ({text} = await loadServiceText(PEER_ID));
   });
 
   it('reads an offer for a gift in Grams, not in nanotons of Stars', async() => {
@@ -83,6 +53,7 @@ describe('a TON price in service message texts', () => {
     expect(await text(declined(TON))).toBe('Alice rejected your offer of Plush Pepe #1 for 5 Grams');
     expect(await text(declined(TON), true)).toBe('You rejected Alice\'s offer to buy your Plush Pepe #1 for 5 Grams');
     expect(await text(declined(TON, true))).toBe('Your offer to Alice has expired. 5 Grams for Plush Pepe #1');
+    expect(await text(declined(TON, true), true)).toBe('Alice\'s offer has expired. 5 Grams for Plush Pepe #1');
     expect(await text(declined(STARS))).toBe('Alice rejected your offer of Plush Pepe #1 for 5\u00a0000 Stars');
   });
 
@@ -91,5 +62,18 @@ describe('a TON price in service message texts', () => {
 
     expect(await text(success(TON))).toContain('5 Grams');
     expect(await text(success(STARS))).toContain('5\u00a0000 Stars');
+  });
+
+  it('says who undid a paid suggested post, naming no currency the action does not tell', async() => {
+    const refund = (byPayer?: boolean): MessageAction => ({
+      _: 'messageActionSuggestedPostRefund',
+      pFlags: byPayer ? {payer_initiated: true} : {}
+    });
+
+    const byPayer = await text(refund(true));
+    const byDeletion = await text(refund());
+    expect(byPayer).toContain('requested a refund');
+    expect(byDeletion).toContain('was deleted too early');
+    expect(byPayer + byDeletion).not.toMatch(/stars|grams/i);
   });
 });

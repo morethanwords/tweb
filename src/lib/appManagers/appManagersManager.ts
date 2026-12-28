@@ -213,6 +213,15 @@ export class AppManagersManager {
     threadedWorker.promise?.resolve();
   }
 
+  /** The worker closes, and the ones it was given ports to may go on without it: they keep a port until told */
+  public closeThreadedPorts() {
+    for(const {members, superMessagePort} of Object.values(this.threadedSharedWorkers)) {
+      const ports = [...members.values()];
+      members.clear();
+      ports.forEach((port) => superMessagePort.closePort(port));
+    }
+  }
+
   private onThreadedPortGone(type: ThreadedWorkerType, gone: MessagePort) {
     const threadedWorker = this.threadedSharedWorkers[type];
     for(const [member, threadedPort] of threadedWorker.members) {

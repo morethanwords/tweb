@@ -8,6 +8,7 @@ import {IconTsx} from '@components/iconTsx';
 import SetTransition from '@components/singleTransition';
 import tooltipController from '@helpers/tooltipController';
 import {snap} from '@components/chat/bubbleShape';
+import {hotReopen} from '@helpers/hotModule';
 
 const KEEP_TOOLTIP = true;
 const tooltipOverlayClickHandler = new OverlayClickHandler(undefined, true);
@@ -30,7 +31,8 @@ export default function showTooltip({
   absolute,
   lighter,
   rightElement,
-  useOverlay = mountOn === getOverlayRoot()
+  useOverlay = mountOn === getOverlayRoot(),
+  outlivesPopups
 }: {
   element: HTMLElement,
   class?: string,
@@ -50,7 +52,8 @@ export default function showTooltip({
   // Absolute within `mountOn` (the offset parent) instead of viewport-fixed, so the tooltip scrolls with its anchor.
   absolute?: boolean,
   lighter?: boolean,
-  useOverlay?: boolean
+  useOverlay?: boolean,
+  outlivesPopups?: boolean
 }) {
   const container = _container ?? element.parentElement;
   const containerRect = !relative ? container?.getBoundingClientRect() : undefined;
@@ -143,6 +146,12 @@ export default function showTooltip({
     });
 
     let closed = false;
+    const forget = import.meta.hot && hotReopen(import.meta.hot, () => {
+      onClose = undefined;
+      close();
+      unregisterTooltip();
+      dispose();
+    }, undefined);
     const onToggle = (open: boolean) => {
       if(open) {
         return;
@@ -156,6 +165,7 @@ export default function showTooltip({
         duration: 200,
         forwards: false,
         onTransitionEnd: () => {
+          forget?.();
           unregisterTooltip();
           onClose?.();
           dispose();
@@ -177,7 +187,7 @@ export default function showTooltip({
     };
 
     const timeout = KEEP_TOOLTIP && !auto ? 0 : window.setTimeout(close, 3000);
-    unregisterTooltip = tooltipController.register(close);
+    unregisterTooltip = tooltipController.register(close, {outlivesPopups});
 
     useOverlay && Promise.resolve().then(() => {
       if(closed) return;

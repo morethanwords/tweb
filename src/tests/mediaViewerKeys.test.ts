@@ -52,3 +52,29 @@ test('an arrow elsewhere still pages the media', () => {
   expect(right.defaultPrevented).toBe(true);
   viewer.removeGlobalListeners();
 });
+
+test.each([['-', false], ['=', true]])('Ctrl and %s zoom the media', (key, add) => {
+  const {viewer} = createViewer();
+  const zoom = vi.spyOn(viewer, 'addZoomStep').mockImplementation(() => {});
+  pressKey(document.body, 'Control', {ctrlKey: true});
+  const event = pressKey(document.body, key, {ctrlKey: true});
+  expect(zoom).toHaveBeenCalledExactlyOnceWith(add);
+  expect(event.defaultPrevented).toBe(true);
+  viewer.removeGlobalListeners();
+});
+
+// ChromeOS minimizes and maximizes the window with Alt, Windows opens its Magnifier with the Windows key
+test.each<[string, KeyboardEventInit, string?]>([
+  ['Alt', {altKey: true}, 'Alt'],
+  ['the system key', {metaKey: true}, 'Meta'],
+  ['no modifier', {}]
+])('- and = with %s are left to the system', (_, modifiers, modifierKey) => {
+  const {viewer} = createViewer();
+  const zoom = vi.spyOn(viewer, 'addZoomStep').mockImplementation(() => {});
+  if(modifierKey) pressKey(document.body, modifierKey, modifiers);
+  for(const key of ['-', '=']) {
+    expect(pressKey(document.body, key, modifiers).defaultPrevented).toBe(false);
+  }
+  expect(zoom).not.toHaveBeenCalled();
+  viewer.removeGlobalListeners();
+});

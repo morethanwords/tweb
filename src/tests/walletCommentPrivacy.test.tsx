@@ -49,6 +49,7 @@ vi.mock('@components/wallet/commentField', () => ({
       <textarea
         data-testid="comment"
         data-locked={props.lock ? String(props.lock.encrypted) : undefined}
+        onDblClick={() => props.lock.onToggle()}
         disabled={props.disabled}
         value={props.value}
         onInput={(e) => props.onInput(e.currentTarget.value)}
@@ -125,7 +126,7 @@ import '@helpers/peerIdPolyfill';
 import I18n from '@lib/langPack';
 import {WalletContext, WalletContextValue} from '@components/wallet/context';
 import WalletAmountScreen from '@components/wallet/screens/amount';
-import WalletConfirmScreen from '@components/wallet/screens/confirm';
+import WalletConfirmScreen, {WalletConfirmParams} from '@components/wallet/screens/confirm';
 import {COMMENT_PRIVACY_TIMEOUT} from '@components/wallet/send';
 
 const SWAP_SETTLE = 540;
@@ -265,7 +266,7 @@ describe('a comment written on the confirmation screen', () => {
     vi.useRealTimers();
   });
 
-  function mount() {
+  function mount(params: Partial<WalletConfirmParams> = {}) {
     const container = document.createElement('div');
     document.body.append(container);
     const store = {
@@ -276,7 +277,7 @@ describe('a comment written on the confirmation screen', () => {
     const context = {store, router: {push: () => {}}, shown: () => true, close: () => {}} as any as WalletContextValue;
     dispose = render(() => (
       <WalletContext.Provider value={context}>
-        <WalletConfirmScreen params={{recipient: {address: 'EQ-recipient', bounce: true}, nanograms: '1000000000'}} />
+        <WalletConfirmScreen params={{recipient: {address: 'EQ-recipient', bounce: true}, nanograms: '1000000000', ...params}} />
       </WalletContext.Provider>
     ), container);
 
@@ -330,6 +331,20 @@ describe('a comment written on the confirmation screen', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(fake.submit).toHaveBeenCalledTimes(1);
     expect(fake.submit.mock.calls[0][1]).toMatchObject({encryptComment: true});
+  });
+
+  it('is kept for the amount screen the person may go back to', () => {
+    const onComment = vi.fn();
+    mount({onComment}).type('Memo 42');
+    expect(onComment).toHaveBeenLastCalledWith('Memo 42', false);
+  });
+
+  it('goes back public once its lock was opened', () => {
+    const onComment = vi.fn();
+    const screen = mount({onComment, canEncrypt: true});
+    screen.type('Memo 42');
+    screen.comment.dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));
+    expect(onComment).toHaveBeenLastCalledWith('Memo 42', true);
   });
 
   it('waits for nothing when there is none', async() => {

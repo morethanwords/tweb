@@ -260,6 +260,19 @@ describe('a chat\'s AI style, as the server keeps it', () => {
   });
 });
 
+describe('a message rewritten in a chat\'s style', () => {
+  // the server ignores a deleted tone: nothing is left to do when the request asks for nothing else
+  test('finds its tone gone when the server sees no task in it, and only then', async() => {
+    const {manager, invokeApi} = await setup();
+    invokeApi.mockRejectedValue({type: 'AI_COMPOSE_TASK_MISSING'});
+    const text = {_: 'textWithEntities' as const, text: 'hello', entities: [] as any[]};
+
+    expect(await manager.composeMessageWithAi({text, tone: PIRATE_INPUT, toneNameOrId: '5'})).toMatchObject({ok: false, isToneMissing: true});
+    expect((await manager.composeMessageWithAi({text, proofRead: true}) as any).isToneMissing, 'no tone asked for').toBeUndefined();
+    expect((await manager.composeMessageWithAi({text, customPrompt: 'Like a pirate', toneNameOrId: '5'}) as any).isToneMissing, 'a prompt').toBeUndefined();
+  });
+});
+
 describe('what the client kept by itself before the server kept it', () => {
   const kept = {
     [`${MY_ID}:${CHAT_ID}`]: JSON.stringify({toneNameOrId: 'formal', toneTitle: 'Formal', emojify: true}),

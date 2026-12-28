@@ -4,7 +4,7 @@ import type {AnimationItemGroup} from '@components/animationIntersector';
 import CustomEmojiElement from '@lib/customEmoji/element';
 import {CustomEmojiRendererElement} from '@lib/customEmoji/renderer';
 import {makeMediaSize} from '@helpers/mediaSize';
-import {createFullySelectedNodeDecorationPlugin} from '@components/chat/inputEditor/extensions/nodeViewHelpers';
+import {createFullySelectedNodeDecorationPlugin, ruleAttribute} from '@components/chat/inputEditor/extensions/nodeViewHelpers';
 import {SINGLE_EMOJI_REG_EXP} from '@lib/richTextProcessor';
 
 const TRANSPARENT_PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAAtJREFUGFdjYAACAAAFAAGq1chRAAAAAElFTkSuQmCC';
@@ -92,12 +92,9 @@ export const ChatCustomEmoji = Node.create({
   draggable: false,
 
   addAttributes() {
-    // * read by the rules below only: an attribute without a `parseHTML` of its own is read off the element's
-    // * attribute of its name, over what the rule found
-    const parseHTML = (): null => null;
     return {
-      documentId: {default: '', rendered: false, parseHTML},
-      emoji: {default: '', rendered: false, parseHTML}
+      documentId: ruleAttribute(''),
+      emoji: ruleAttribute('')
     };
   },
 

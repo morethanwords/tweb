@@ -62,7 +62,9 @@ export default class CallDescriptionElement {
           langPackKey = 'VoipExchangingKeys';
           break;
         case CALL_STATE.CLOSED:
-          langPackKey = instance.connectedAt !== undefined ? 'Call.StatusEnded' : 'Call.StatusFailed';
+          langPackKey = (instance as CallInstance).discardReason?._ === 'phoneCallDiscardReasonBusy' ?
+            'Call.StatusBusy' :
+            (instance.connectedAt !== undefined ? 'Call.StatusEnded' : 'Call.StatusFailed');
           break;
         default:
           langPackKey = 'Call.StatusConnecting';

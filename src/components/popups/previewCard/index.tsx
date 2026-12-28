@@ -1,9 +1,11 @@
 import {IconTsx} from '@components/iconTsx';
+import Modes from '@config/modes';
 import {observeResize} from '@components/resizeObserver';
 import ripple from '@components/ripple';
 import Scrollable from '@components/scrollable2';
 import {StaticCheckbox} from '@components/staticCheckbox';
 import {keepMe} from '@helpers/keepMe';
+import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {requestRAF} from '@helpers/solid/requestRAF';
@@ -36,6 +38,7 @@ export const Original = (props: {
   interactive?: boolean;
   isAppearing?: boolean;
   onEmojify?: () => void;
+  emojifyRef?: (element: HTMLElement) => void;
   onMeasured?: () => void;
   wireContent?: (div: HTMLElement) => void;
 }) => {
@@ -98,16 +101,21 @@ export const Original = (props: {
           [styles.clickable]: isActuallyCollapsible()
         }}
         use:ripple={isActuallyCollapsible()}
+        role={isActuallyCollapsible() ? 'button' : undefined}
+        aria-expanded={isActuallyCollapsible() ? !isActuallyCollapsed() : undefined}
+        tabIndex={Modes.a11y && isActuallyCollapsible() ? 0 : undefined}
+        onKeyDown={(e) => isActuallyCollapsible() && buttonKeyDown(e)}
         // #click1
         onClick={() => isActuallyCollapsible() && setIsCollapsed((p) => !p)}
       >
         <Show when={props.title} fallback={<I18nTsx key='AiEditor.Original' />}>
           {props.title}
         </Show>
-        <Transition name='fade-2'>
+        <Transition name='fade-2' onBeforeExit={(el) => {if(Modes.a11y) (el as HTMLElement).inert = true;}}>
           <Switch>
             <Match when={props.onEmojify}>
               <EmojifyCheckbox
+                ref={props.emojifyRef}
                 class={styles.originalCheckbox}
                 checked={false}
                 onClick={() => {
@@ -182,12 +190,22 @@ export const Divider = () => {
 };
 
 export const EmojifyCheckbox = (props: {
+  ref?: (element: HTMLElement) => void;
   class?: string;
   checked: boolean;
   onClick: () => void;
 }) => {
   return (
-    <div class={classNames(styles.emojifyCheckbox, props.class)} onClick={props.onClick} use:ripple>
+    <div
+      ref={props.ref}
+      class={classNames(styles.emojifyCheckbox, props.class)}
+      role="checkbox"
+      aria-checked={props.checked}
+      tabIndex={Modes.a11y ? 0 : undefined}
+      onClick={props.onClick}
+      onKeyDown={buttonKeyDown}
+      use:ripple
+    >
       <StaticCheckbox round checked={props.checked} />
       <I18nTsx key='AiEditor.Emojify' />
     </div>

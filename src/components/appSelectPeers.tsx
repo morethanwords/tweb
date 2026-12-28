@@ -21,6 +21,7 @@ import safeAssign from '@helpers/object/safeAssign';
 import {ReadingManagers} from '@lib/managers';
 import filterAsync from '@helpers/array/filterAsync';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
+import {isParticipantCreator} from '@appManagers/utils/chats/isParticipantAdmin';
 import getChatMembersString from '@components/wrappers/getChatMembersString';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
 import {ChannelParticipant, ChannelParticipantsFilter, ChannelsChannelParticipants, Chat, ChatFull, ChatParticipant, User} from '@layer';
@@ -474,7 +475,7 @@ export default class AppSelectPeers {
         }
       }
 
-      const result = adding ? this.add({key}) : this.remove(key);
+      const result = adding ? this.add({key}) : this.multiSelect === 'enabled' && this.remove(key);
       if(!result) {
         return;
       }
@@ -529,7 +530,10 @@ export default class AppSelectPeers {
     ) => {
       needAdd ??= !!(participant && this.channelParticipantsUpdateFilter?.(participant));
       if(needAdd && participant) {
+        // * a row says whether they own the chat: drawn anew when that has changed hands
+        const wasCreator = isParticipantCreator(this.participants.get(peerId));
         this.participants.set(peerId, participant);
+        if(wasCreator !== isParticipantCreator(participant)) this.deletePeerId(peerId);
       } else {
         this.participants.delete(peerId);
       }
@@ -547,6 +551,15 @@ export default class AppSelectPeers {
       }
 
       onChatParticipant(update.new_participant, update.user_id.toPeerId(false));
+    });
+
+    // * the member's rights are edited from what is kept here, and saved with their tag
+    if(this.channelParticipantsUpdateFilter) this.listenerSetter.add(rootScope)('chat_participant_rank', ({chatId, userId, rank}) => {
+      const peerId = userId.toPeerId(false);
+      const participant = this.participants.get(peerId);
+      if(participant && chatId.toPeerId(true) === (this.channelParticipantsUpdatePeerId ?? this.peerId)) {
+        this.participants.set(peerId, {...participant, rank: rank || undefined} as typeof participant);
+      }
     });
 
     if(
@@ -638,7 +651,8 @@ export default class AppSelectPeers {
 
   public deletePeerId(peerId: PeerId) {
     for(const list of [this.list, this.oldList, ...this.pendingLists]) {
-      const el = list?.querySelector(`[data-peer-id="${peerId}"]`);
+      // * the row itself: a row above can name the same peer in its subtitle
+      const el = list?.querySelector(`:scope > [data-peer-id="${peerId}"]`);
       const dialogElement = (el as any)?.dialogElement;
       if(dialogElement) {
         dialogElement.remove();
@@ -1401,10 +1415,6 @@ export default class AppSelectPeers {
   }
 
   public remove(key: PeerId | string, fireOnChange = true): boolean {
-    if(this.multiSelect !== 'enabled') {
-      return false;
-    }
-
     const onRemoved = () => {
       const removed = this.selected.delete(key);
       if(removed) {

@@ -17,6 +17,10 @@ export function earliestSelectableMinuteMs(minTimeMs: number, nowMs: number) {
   return Math.ceil(Math.max(minTimeMs, nowMs) / MILLIS_IN_MINUTE) * MILLIS_IN_MINUTE;
 }
 
+export function isSameDay(a: Date, b: Date) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
 /**
  * The moment of `hours`:`minutes` on the date of `day`, local time - the one a date picker gives back for them: where
  * the clocks go back an hour and those come twice, the first

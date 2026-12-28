@@ -8,13 +8,13 @@ import {version} from 'vite';
 // The CSS caching leans on how Vite's own CSS plugins keep state between builds, and was checked
 // against these versions; on any other it stays off until checked again (compare a watched rebuild
 // with a clean build of the same tree, CSS modules included).
-const CSS_CACHE_CHECKED = /^8\.3\./;
+export const CSS_CACHE_CHECKED = /^8\.3\./;
 
-const HTML_PROXY = /[?&]html-proxy\b/;
+export const HTML_PROXY = /[?&]html-proxy\b/;
 // An emitted file (an image or a font a stylesheet points at) is referred to by an id that means
 // something only in the build that issued it — and Vite issues it once per build, to the first module
 // that asks, so a result can carry one without having emitted anything itself.
-const BUILD_SCOPED_REFERENCE = /__VITE_ASSET__|ROLLDOWN_FILE_URL_/;
+export const BUILD_SCOPED_REFERENCE = /__VITE_ASSET__|ROLLDOWN_FILE_URL_/;
 
 const outputOf = (result) => typeof result === 'string' ? result : result?.code;
 
@@ -68,6 +68,31 @@ export default function watchTransformCache() {
   };
 }
 
+/** A plugin context that also puts the files the hook asks to watch into `deps` */
+export function collectWatchFiles(context, deps, onEmit) {
+  const addWatchFile = (dep) => {
+    deps.add(dep);
+    context.addWatchFile(dep);
+  };
+  return new Proxy(context, {
+    get(target, key) {
+      if(key === 'addWatchFile') {
+        return addWatchFile;
+      }
+
+      if(key === 'emitFile' && onEmit) {
+        return (...args) => {
+          onEmit();
+          return context.emitFile(...args);
+        };
+      }
+
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    }
+  });
+}
+
 function cacheTransform(hook, cache, canReuse = () => true) {
   const handler = typeof hook === 'function' ? hook : hook.handler;
 
@@ -80,21 +105,7 @@ function cacheTransform(hook, cache, canReuse = () => true) {
     }
 
     const deps = new Set();
-    const addWatchFile = (dep) => {
-      deps.add(dep);
-      this.addWatchFile(dep);
-    };
-    const context = new Proxy(this, {
-      get(target, key) {
-        if(key === 'addWatchFile') {
-          return addWatchFile;
-        }
-
-        const value = Reflect.get(target, key, target);
-        return typeof value === 'function' ? value.bind(target) : value;
-      }
-    });
-
+    const context = collectWatchFiles(this, deps);
     const result = await handler.call(context, code, id, ...args);
     const output = outputOf(result);
     if(!HTML_PROXY.test(id) && !(output && BUILD_SCOPED_REFERENCE.test(output))) {

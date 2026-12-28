@@ -2,6 +2,7 @@ import {Accessor, batch, createEffect, createMemo, createRoot, createSignal, onC
 import {createStore, SetStoreFunction} from 'solid-js/store';
 import {Portal} from 'solid-js/web';
 import clamp from '@helpers/number/clamp';
+import throttleWith from '@helpers/schedulers/throttleWith';
 import {attachHotClassName} from '@helpers/solid/classname';
 import type CustomEmojiElement from '@lib/customEmoji/element';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
@@ -16,6 +17,7 @@ if(import.meta.hot) import.meta.hot.accept();
 const PADDING = 2;
 const SEPARATOR_HEIGHT = 30; // it's actually 29, but let's have it rounded up)
 const SEPARATOR_ROOT_MARGIN_TOP = 2 * PADDING + 2 * SEPARATOR_HEIGHT;
+const ROOT_MARGIN_BOTTOM = 1e6;
 
 const LIMIT_SYMBOLS = 15;
 
@@ -29,7 +31,9 @@ type ElementState = {
 };
 
 type ElementMapValue = {
-  index: number;
+  getIndex: Accessor<number>;
+  /** How much of it is in sight under the floating one */
+  ratio: number;
   signal: [ElementState, SetStoreFunction<ElementState>];
 };
 
@@ -40,40 +44,32 @@ const createIntersectorRoot = (rootElement: HTMLElement, initialTopOffset: numbe
   let topOffset = initialTopOffset;
 
   const onEntries = (entries: IntersectionObserverEntry[]) => {
-    batch(() => entries.forEach(entry => {
-      const element = entry.target as HTMLElement;
-      const targetMapValue = map.get(element);
-      if(!targetMapValue) return;
-      const rootBounds = entry.rootBounds;
-      if(!rootBounds) return;
-
-      const [, setState] = targetMapValue.signal;
-
-      const floating = entry.boundingClientRect.bottom < rootBounds.top;
-
-      setState({floating});
-
-      const sortedMapValues = Array.from(map.values()).sort((a, b) => a.index - b.index);
-      const n = sortedMapValues.length;
-      for(let i = 0; i < n - 1; i++) {
-        const [, setCurrent] = sortedMapValues[i].signal;
-        const [next] = sortedMapValues[i + 1].signal;
-
-        setCurrent({hidden: next.floating});
-
-        if(sortedMapValues[i + 1] === targetMapValue) {
-          setCurrent({
-            nextIntersectionRatio: entry.boundingClientRect.bottom < rootBounds.bottom ? entry.intersectionRatio : 1
-          });
-        }
+    batch(() => {
+      for(const {target, rootBounds, boundingClientRect: {bottom}, intersectionRatio} of entries) {
+        const value = map.get(target as HTMLElement);
+        if(!value || !rootBounds) continue;
+        value.signal[1]({floating: bottom < rootBounds.top});
+        value.ratio = bottom < rootBounds.bottom ? intersectionRatio : 1;
       }
-    })
-    );
+
+      giveWay();
+    });
   };
+
+  // each separator as the next one has it: that one can also be gone from the list
+  const giveWay = () => batch(() => {
+    const sorted = Array.from(map.values()).sort((a, b) => a.getIndex() - b.getIndex());
+    sorted.forEach(({signal: [, setState]}, i) => {
+      const next = sorted[i + 1];
+      setState({hidden: !!next?.signal[0].floating, nextIntersectionRatio: next?.ratio ?? 1});
+    });
+  });
+  const giveWayOnce = throttleWith(queueMicrotask, giveWay);
 
   const createObserver = () => new IntersectionObserver(onEntries, {
     root: rootElement,
-    rootMargin: `-${topOffset + SEPARATOR_ROOT_MARGIN_TOP}px 0px 0px 0px`,
+    // without an end below: one that a jump takes over the whole screen would not be reported
+    rootMargin: `-${topOffset + SEPARATOR_ROOT_MARGIN_TOP}px 0px ${ROOT_MARGIN_BOTTOM}px 0px`,
     threshold: getThreshold()
   });
 
@@ -87,14 +83,16 @@ const createIntersectorRoot = (rootElement: HTMLElement, initialTopOffset: numbe
   });
 
   return {
-    observe(element: HTMLElement, index: number) {
+    /** `getIndex` is read when the order matters: the place of every message in the list changes with each one added or cut. */
+    observe(element: HTMLElement, getIndex: Accessor<number>) {
       setTimeout(() => {
         if(!cleaned) observer.observe(element);
       }, 0);
 
       const [state, setState] = createStore<ElementState>({floating: false, hidden: false});
       map.set(element, {
-        index,
+        getIndex,
+        ratio: 1,
         signal: [state, setState]
       });
 
@@ -103,6 +101,7 @@ const createIntersectorRoot = (rootElement: HTMLElement, initialTopOffset: numbe
     unobserve(element: HTMLElement) {
       observer.unobserve(element);
       map.delete(element);
+      giveWayOnce();
     },
     setTopOffset(value: number) {
       if(value === topOffset) return;
@@ -143,7 +142,7 @@ function useIntersector({bubbles, element, index}: UseIntersectorArgs) {
     const el = element();
     if(!el) return {};
 
-    const state = root.observe(el, index());
+    const state = root.observe(el, index);
     onCleanup(() => root.unobserve(el));
 
     return state;

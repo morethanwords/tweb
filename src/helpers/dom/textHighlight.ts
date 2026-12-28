@@ -11,7 +11,6 @@ import {animateValue} from '@helpers/animateValue';
 import liteMode from '@helpers/liteMode';
 import throttleWithRaf from '@helpers/schedulers/throttleWithRaf';
 import escapeRegExp from '@helpers/string/escapeRegExp';
-import {hotEffect} from '@helpers/hotModule';
 import highlightCss from '@helpers/dom/textHighlight.scss?inline';
 import {boxAround} from '@helpers/dom/boxGeometry';
 
@@ -65,6 +64,8 @@ export type TextSegment = {
 
 type HighlightKind = TextHighlightMatch['type'];
 
+// * a highlight's name is also a class of the container its ranges are in: the styles are bound to it
+// * (scss/partials/_textHighlight.scss). It is never taken off: a container searched again would be restyled whole.
 const HIGHLIGHT_NAMES: {[type in HighlightKind]: string} = {
   search: 'tg-search',
   quote: 'tg-quote'
@@ -444,8 +445,6 @@ export function computeNarrowing(full: TextLineBox[], targets: TextLineBox[]) {
 }
 
 const registryHighlights = new Map<HighlightKind, Highlight>();
-let releaseSearchSheet: (() => void) | undefined;
-let styleRemovalQueued = false;
 
 type SheetHold = {style: HTMLStyleElement, count: number};
 const highlightSheets = new WeakMap<Document, SheetHold>();
@@ -482,13 +481,6 @@ function getRegistryHighlight(type: HighlightKind) {
   return highlight;
 }
 
-function hasCssRanges() {
-  for(const highlight of registryHighlights.values()) {
-    if(highlight.size > 0) return true;
-  }
-  return false;
-}
-
 function syncCssHighlights() {
   for(const [type, highlight] of registryHighlights) {
     const name = HIGHLIGHT_NAMES[type];
@@ -497,20 +489,6 @@ function syncCssHighlights() {
     } else if(CSS.highlights.get(name) === highlight) {
       CSS.highlights.delete(name);
     }
-  }
-
-  if(hasCssRanges()) {
-    releaseSearchSheet ??= retainHighlightSheet(document);
-  } else if(releaseSearchSheet && !styleRemovalQueued) {
-    // Replacing a query commonly disposes the previous handle before creating the next one.
-    // Keep the same sheet for that transaction; remove it before paint if no new match replaced it.
-    styleRemovalQueued = true;
-    queueMicrotask(() => {
-      styleRemovalQueued = false;
-      if(hasCssRanges()) return;
-      releaseSearchSheet?.();
-      releaseSearchSheet = undefined;
-    });
   }
 }
 
@@ -543,15 +521,6 @@ function createRegistryRanges(type: HighlightKind) {
     }
   };
 }
-
-// HMR retains the ranges and their owners; refresh only their CSS, without adding a second sheet.
-hotEffect(import.meta.hot, () => {
-  syncCssHighlights();
-  return () => {
-    releaseSearchSheet?.();
-    releaseSearchSheet = undefined;
-  };
-});
 
 // * every live highlight, so the ones whose container silently left the document (a cleared
 // * search list, an ejected bubble) can be released without a hook at each call site
@@ -623,6 +592,7 @@ class TextHighlighter implements TextHighlight {
       this.introPending = !!options.animateIn && liteMode.isAvailable('animations');
     } else {
       this.registry = createRegistryRanges(options.match.type);
+      this.container.classList.add(HIGHLIGHT_NAMES[options.match.type]);
     }
 
     this.apply();

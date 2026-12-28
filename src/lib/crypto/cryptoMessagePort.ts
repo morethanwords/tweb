@@ -10,6 +10,8 @@ type CryptoEvent = {
   invoke: <T extends keyof CryptoMethods>(payload: {method: T, args: Parameters<CryptoMethods[T]>}) =>
     SuperMessagePort.TransferableResultValue<ReturnType<CryptoMethods[T]>>,
   port: (payload: void, source: MessageEventSource, event: MessageEvent) => void,
+  // one more port to the worker, for the MTProto worker that comes after a lock: it is sent back as `port`
+  handOutPort: (payload: void, source: MessageEventSource) => void,
   terminate: () => void,
   memoryStats: (payload: void) => ThreadMemoryStats
 } & ThreadedWorkerEvents;

@@ -9,11 +9,14 @@ implementation, and review.** Apply the requirements below to the affected flow
 before calling the feature complete.
 
 **The layer is off by default and on with `?a11y=1` (`Modes.a11y`)** until it
-settles. With the flag off the client must look and behave as it did before the
-layer; with it on, as described below. So every addition that someone without
-assistive technology can notice goes behind `Modes.a11y`, read at call or render
-time: tab stops, `.focus()` and focus restoration, focus traps, key handlers and
-key routing, `inert`, element swaps to `<button>`, reduced motion, and focus
+settles. People turn it on in Settings → General, or with the button that the
+first Tab on the page shows, signed in or not (`attachTurnOnA11y`), which is the
+one exception to what follows. With the flag off the client must look and behave
+as it did before the layer; with it on, as described below. So every addition
+that someone without assistive technology can notice goes behind `Modes.a11y`,
+read at call or render time: tab stops, `.focus()` and focus restoration, focus
+traps, key handlers and key routing, `inert`, element swaps to `<button>`,
+reduced motion, and focus
 rings (scope CSS with `:where(.a11y)` / `:global(:where(.a11y))`, which keeps
 specificity). ARIA names, roles and `.sr-only` text stay on either way. The shared
 helpers (`createFocusTrap`, `buttonKeyDown`, `ensureButtonSemantics`,
@@ -97,10 +100,10 @@ client, whose RTL support is incomplete.
   `calc(90deg * var(--reflect))`, a shimmer or loading sweep running from the
   inline start; origins use `--transform-origin-inline-start` / `-end`. Where nothing logical exists (`background-position`, `clip-path`,
   shadows), override under `.is-rtl &`. Never set a logical property and its
-  physical twin for the same side in one block: production's lightningcss
-  emits the lowered logical rule after the block with a higher specificity, and
-  the physical one silently loses in the build only (logical radii become
-  `:lang()` rules — one reason `<html lang>` must be right).
+  physical twin for the same side in one block: they are the same side in one
+  direction only, so one replaces the other there and not in the mirrored layout.
+  No `:dir()` in stylesheets: the build lowers it into a list of `:lang()`, which
+  goes by the language and not by `dir` (`build.cssTarget` in `vite.config.ts`).
 - **Icons.** Glyphs that point along the line (arrows, back, send, reply,
   forward, undo, list bullets) are listed in `src/iconsReverse.ts`; `Icon()` and
   `<IconTsx>` give them `.icon-mirror`, which the stylesheet flips in RTL (with

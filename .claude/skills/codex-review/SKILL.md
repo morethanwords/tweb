@@ -81,12 +81,13 @@ purpose. Forum topics are left as they are." --paths src/components/foo.tsx src/
 - **Disable the sandbox for this command.** In Claude Code that is
   `dangerouslyDisableSandbox: true`. Codex needs its network and `~/.codex`, and
   it runs in a sandbox of its own, which writes nowhere but a temp dir.
-- **Run it in the background and wait for the completion notification.** An xhigh
+- **Start it in the background (`run_in_background: true` in Claude Code,
+  `background: true` in OpenCode) and wait for the completion notification.** An xhigh
   review of a few hundred lines takes 5–10 minutes, and the script stops each
   model after 20. Both passes run at the same time, so the wait is as long as the
-  slower one. **Never** detach the script with `nohup ... &` / `tmux` and sit in
-  a `sleep N` or `while ... sleep` polling loop — run it directly so the harness
-  backgrounds it and wakes the session the second it finishes.
+  slower one: tell the user what is done before you wait. **Never** detach the script
+  with `nohup ... &` / `tmux` and sit in a `sleep N` or `while ... sleep` polling
+  loop — the harness wakes the session the second it finishes.
 - Do not start a second review of the same change while one runs.
 - **The model is astra 6.3** (`gpt-6.3-astra`), the script's default. Only when
   the user names sol 6.2 for the review, run it with

@@ -34,7 +34,7 @@ import {NULL_PEER_ID, UserAuth} from '@appManagers/constants';
 import EventListenerBase, {EventListenerListeners} from '@helpers/eventListenerBase';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
-import type {BotMediaAccess} from '@appManagers/appBotsManager';
+import type {BotFrameAccess} from '@appManagers/appBotsManager';
 
 export type FulfilledReservedStars = {[reservationId: string]: number};
 
@@ -69,7 +69,7 @@ export type BroadcastEvents = {
   'peer_settings': {peerId: PeerId, settings: PeerSettings},
   'chat_automation_update': ConnectedBot.connectedBot | undefined,
   'bot_connection_reviews_update': BotConnectionReview[],
-  'bot_media_access': {botId: BotId, access: BotMediaAccess},
+  'bot_frame_access': {botId: BotId, access: BotFrameAccess},
   'peer_stories': {peerId: PeerId, available: boolean},
   'peer_stories_hidden': {peerId: PeerId, hidden: boolean},
 
@@ -140,6 +140,7 @@ export type BroadcastEvents = {
 
   'scheduled_new': Message.message,
   'scheduled_delete': {peerId: PeerId, mids: number[]},
+  'sent_to_scheduled': {peerId: PeerId, isVideoProcessing: boolean},
   'welcome_message_new': Message.message,
   'welcome_messages_delete': {peerId: PeerId, mids: number[]},
 
@@ -267,6 +268,8 @@ export type BroadcastEvents = {
   'account_logged_in': {accountNumber: ActiveAccountNumber, userId: UserId},
   // * tab-local: this tab now shows another signed-in account, its mirrors and state already in place
   'account_switched': {from: ActiveAccountNumber, to: ActiveAccountNumber},
+  // * tab-local: the MTProto worker is another one, and the object URLs the one before made are gone with it
+  'worker_replaced': void,
   // * tab-local: `rootScope.managers` answer from stand-ins now (the popup sandbox's), or from the session again
   'managers_replaced': void,
 

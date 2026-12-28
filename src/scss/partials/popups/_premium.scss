@@ -1,6 +1,8 @@
 @use "../../shared" as *;
 
 .popup-premium {
+  $stage-height: 26.25rem;
+
   --popup-height: 41.25rem;
 
   .popup-close {
@@ -206,39 +208,37 @@
   }
 
   .device-frame {
-    --y-static: -5%;
+    $screen-inset: 2.4%;
+    $corner-x: 14.7%;
+    $corner-y: 10%;
+
+    // The end of the video, 68.2% down the frame for the shortest of them (the blurred preview), sits on
+    // the edge of the stage: newer videos keep the message input there.
+    --y-static: calc(#{$stage-height} - 78.2%);
     --y-dynamic: -10%;
     --abs-scroll-progress-converted: var(--abs-scroll-progress, -1);
     --scroll-progress-converted: var(--scroll-progress, 0);
     position: relative;
-    overflow: hidden;
-    border-radius: 36px 36px 0 0;
+    width: 17rem;
+    margin-inline: auto;
     transform: perspective(200px) translate3d(0px, calc(var(--y-static) + var(--abs-scroll-progress-converted) * var(--y-dynamic)), 0) rotateY(calc(var(--scroll-progress-converted) * -5deg * var(--reflect)));
-    
+
     @include animation-level(2) {
       transition: transform var(--transition-standard-in);
     }
 
     @include respond-to(handhelds) {
-      width: calc(100%);
-
-      &:not(.bottom) {
-        --y-static: 3%;
-      }
+      width: 90%;
     }
 
     &.bottom {
-      --y-static: -41.3%;
-      border-radius: 0 0 36px 36px;
+      --y-static: -41.8%;
 
       .media-video,
       .media-photo {
-        top: 28.3%;
-        border-radius: 0 0 36px 36px;
-      }
-
-      .shimmer {
-        margin: 6% 4%;
+        top: auto;
+        bottom: 0;
+        border-radius: 0 0 #{$corner-x $corner-x} / 0 0 #{$corner-y $corner-y};
       }
 
       .device-frame-preload-icon {
@@ -271,23 +271,19 @@
 
     .shimmer {
       position: absolute;
-      width: 100%;
-      height: 100%;
-      top: 0;
+      inset: 1.2% $screen-inset;
       z-index: 1;
+      border-radius: 13% / 6%;
+      overflow: hidden;
     }
 
     .media-video,
     .media-photo {
-      max-width: 100%;
-      padding: 4%;
-      border-radius: 36px 36px 0 0;
-    }
-
-    .media-photo {
       width: 100%;
       height: auto;
       bottom: auto;
+      padding: $screen-inset;
+      border-radius: #{$corner-x $corner-x} 0 0 / #{$corner-y $corner-y} 0 0;
     }
   }
 
@@ -344,7 +340,7 @@
               color: var(--primary-text-color);
               font-size: 16px;
               font-style: normal;
-              font-weight: 500;
+              font-weight: var(--font-weight-bold);
               line-height: 21px; /* 131.25% */
             }
 
@@ -367,7 +363,7 @@
 
       &-content {
         &-top-section {
-          height: 26.25rem;
+          height: $stage-height;
           padding: 0 4.25rem 1.5rem;
           flex: 0 0 auto;
 

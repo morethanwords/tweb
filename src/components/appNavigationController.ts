@@ -2,6 +2,7 @@ import {MOUNT_CLASS_TO} from '@config/debug';
 import {IS_FIREFOX, IS_MOBILE_SAFARI} from '@environment/userAgent';
 import IS_PDF_TAB_PAGE from '@config/pdfTabPage';
 import {logger} from '@lib/logger';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {bindActiveWindowListener} from '@helpers/appWindow';
@@ -227,7 +228,8 @@ export class AppNavigationController {
   private onKeyDown = (e: KeyboardEvent) => {
     const item = this.navigations[this.navigations.length - 1];
     if(!item) return;
-    if(e.key === 'Escape' && !e.defaultPrevented && this.canCloseOnEscape() && (item.onEscape ? item.onEscape(e) : true)) {
+    // an input method's own Escape drops the word being typed
+    if(e.key === 'Escape' && !e.defaultPrevented && !isImeKeyEvent(e) && this.canCloseOnEscape() && (item.onEscape ? item.onEscape(e) : true)) {
       cancelEvent(e);
       this.back(item.type);
     }

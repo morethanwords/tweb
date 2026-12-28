@@ -1,5 +1,4 @@
 import SuperMessagePort from '@lib/superMessagePort';
-import bytesCmpConstTime from '@helpers/bytes/bytesCmpConstTime';
 import {EncryptionKeyBytes, exportEncryptionKey, importEncryptionKey} from '@lib/passcode/keyStore';
 
 const IV_LENGTH = 12;
@@ -14,14 +13,9 @@ export function toLocalDataKeyBytes(key: CryptoKey) {
   return bytes;
 }
 
-let importedKey: {bytes: EncryptionKeyBytes, key: Promise<CryptoKey>};
+// * imported for each call (some 0.01 ms): this worker goes on through the client's lock, and must be left with no key then
 function toCryptoKey(key: LocalDataKey): Promise<CryptoKey> | CryptoKey {
-  if(!ArrayBuffer.isView(key)) return key;
-  if(!importedKey || !bytesCmpConstTime(importedKey.bytes, key)) {
-    importedKey = {bytes: key, key: importEncryptionKey(key)};
-  }
-
-  return importedKey.key;
+  return ArrayBuffer.isView(key) ? importEncryptionKey(key) : key;
 }
 
 export type EncryptLocalDataArgs = {

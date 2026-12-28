@@ -1,6 +1,6 @@
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import animationIntersector from '@components/animationIntersector';
-import {IS_APPLE_MOBILE, IS_MOBILE} from '@environment/userAgent';
+import {IS_APPLE_MOBILE, IS_CHROMEOS, IS_MOBILE} from '@environment/userAgent';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {bindActiveWindowListener, getAppWindow, getOverlayRoot} from '@helpers/appWindow';
@@ -21,7 +21,7 @@ import overlayCounter from '@helpers/overlayCounter';
 import contextMenuController from '@helpers/contextMenuController';
 import Modes from '@config/modes';
 import onMediaLoad from '@helpers/onMediaLoad';
-import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, isTouchPress} from '@helpers/dom/clickEvent';
 import playOrPlayMuted from '@helpers/dom/playOrPlayMuted';
 import ButtonIcon from '@components/buttonIcon';
 import Button from '@components/button';
@@ -462,7 +462,7 @@ export default class VideoPlayer extends ControlsHover {
             else appMediaPlaybackController.muted = !appMediaPlaybackController.muted;
           } else if(code === 'Space' && this.canPause) {
             this.togglePlay();
-          } else if(e.altKey && (code === 'Equal' || code === 'Minus') && this.canSeek) {
+          } else if(e.altKey && !IS_CHROMEOS && (code === 'Equal' || code === 'Minus') && this.canSeek) { // ChromeOS minimizes and maximizes windows with these
             const add = code === 'Equal' ? 1 : -1;
             this.playbackRateButton.controls.changeRateByAmount(add);
           } else if(isAlone && !e.shiftKey && this.canSeek && (key === 'ArrowLeft' || key === 'ArrowRight') && wrapper.classList.contains('ckin__fullscreen')) {
@@ -497,7 +497,7 @@ export default class VideoPlayer extends ControlsHover {
       }
 
       listenerSetter.add(video)('dblclick', () => {
-        if(!IS_TOUCH_SUPPORTED && (!inline || this.isFullScreen())) {
+        if(!isTouchPress() && (!inline || this.isFullScreen())) {
           this.toggleFullScreen();
         }
       });
@@ -686,22 +686,17 @@ export default class VideoPlayer extends ControlsHover {
     const skin = this.skin;
 
     if(skin === 'default') {
-      const time = this.live ? `
-      <span class="left-controls-watching" dir="auto"></span>
-      ` : `
-      <time class="ckin__time-elapsed">0:00</time>
-      <span> / </span>
-      <time class="ckin__time-duration">0:00</time>
-      `
+      // the no-break space: with no room for both, the slash goes to the next line with the duration (_ckin.scss)
+      const time = this.live ?
+        '<span class="left-controls-watching" dir="auto"></span>' :
+        '<time class="ckin__time-elapsed">0:00</time> <span>/&nbsp;</span><time class="ckin__time-duration">0:00</time>';
 
       return `
       <div class="${skin}__gradient-bottom ckin__controls"></div>
       <div class="${skin}__controls ckin__controls">
         <div class="bottom-controls night">
           <div class="left-controls">
-            <div class="ckin__time">
-              ${time}
-            </div>
+            <div class="ckin__time">${time}</div>
           </div>
           <div class="right-controls"></div>
         </div>

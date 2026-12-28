@@ -332,8 +332,7 @@ class SuperMessagePort<
     for(const id in this.awaiting) {
       const entry = this.awaiting[id];
       if(entry.port === port) {
-        entry.reject(error);
-        delete this.awaiting[id];
+        this.rejectAwaiting(id, error);
       } else if(entry.sentTo) {
         indexOfAndSplice(entry.sentTo, port as SendPort);
         if(!entry.sentTo.length) {
@@ -342,6 +341,22 @@ class SuperMessagePort<
             this.pushTask(entry.task);
           }
         }
+      }
+    }
+  }
+
+  /** Nothing more is asked of the other side, which is closing: what it has not answered is refused, never asked of the port that comes after it (as `detachPort` would). It is still answered itself till it is gone */
+  public abandonPort(port: SendPort) {
+    indexOfAndSplice(this.sendPorts, port);
+    // * whoever waits to hear from it (`whenAnswers`) need not
+    this.pingResolves.get(port)?.();
+    this.pending.delete(undefined);
+
+    const error = makeError('PORT_DISCONNECTED');
+    for(const id in this.awaiting) {
+      const entry = this.awaiting[id];
+      if(!entry.port || entry.port === port) {
+        this.rejectAwaiting(id, error);
       }
     }
   }
@@ -452,13 +467,13 @@ class SuperMessagePort<
     }
   }
 
-  private rejectUnsentInvoke(task: InvokeTask, error: unknown) {
-    const deferred = this.awaiting[task.id];
+  private rejectAwaiting(taskId: number | string, error: unknown) {
+    const deferred = this.awaiting[taskId as number];
     if(!deferred) {
       return;
     }
 
-    delete this.awaiting[task.id];
+    delete this.awaiting[taskId as number];
     deferred.reject(error);
   }
 
@@ -511,8 +526,8 @@ class SuperMessagePort<
         this.sendDataCloneError(port, task.payload.taskId);
       });
     } else if(task.type === 'invoke' && !task.payload.void && !sent && !deliveredElsewhere) {
-      this.rejectUnsentInvoke(
-        task,
+      this.rejectAwaiting(
+        task.id,
         cloneFailedPorts.length === failedPorts.length ?
           this.createDataCloneError() :
           firstError

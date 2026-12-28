@@ -184,3 +184,19 @@ test.describe('boosts via gifts', () => {
     await expect(menu).toHaveCount(0);
   });
 });
+
+for(const [action, story, button, text] of [
+  ['an upgrade', 'gift/upgradePriceChanged', '.popup-star-gift-upgrade .popup-footer-button', /The price of this upgrade has changed and now is\W+1\s200\./],
+  ['a transfer', 'gift/transferPriceChanged', 'button:has-text("Transfer for")', /The price of this transfer has changed and now is\W+50\./]
+] as const) {
+  test(`${action} that costs more than its button says is asked about, not paid`, async({page}) => {
+    await preparePopupSandbox(page, false);
+    expect(await openStory(page, story)).toBeNull();
+    await page.locator(button).first().click();
+    const question = page.locator('.popup').filter({hasText: 'Price change!'});
+    await expect(question).toContainText(text);
+    await question.getByRole('button', {name: 'Cancel', exact: true}).click();
+    await expect(question).toHaveCount(0);
+    expect(await page.evaluate(() => window.popupSandbox.calls().filter(({method}) => method === 'sendStarsForm'))).toEqual([]);
+  });
+}

@@ -202,6 +202,24 @@ test('Always use in this chat keeps what the editor asks for, follows it while o
   expect(errors).toEqual([]);
 });
 
+test('emojify is switched with the keyboard, keeps the focus, and the result is announced', async({page}) => {
+  const {pageErrors: errors} = trackBrowserErrors(page);
+  const popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {}}, true);
+  await popup.getByRole('button', {name: 'Style', exact: true}).press('Enter');
+  const emojify = popup.getByRole('checkbox', {name: 'emojify'});
+  await expect(emojify).toHaveCount(1);
+  await expect(emojify).not.toBeChecked();
+  // * by the focus: the switch by the original's text is still fading out when the result's one is there
+  const focused = emojify.and(popup.locator(':focus'));
+  await emojify.press('Space');
+  await expect(focused).toHaveAttribute('aria-checked', 'true');
+  await expect(popup.getByRole('status').filter({hasText: /^Result$/})).toHaveCount(1);
+  await page.keyboard.press('Space');
+  await expect(focused).toHaveAttribute('aria-checked', 'false');
+  await expect(emojify).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
 test('opened with a kept request, it is on and the popup shows it made; what it cannot show stays kept', async({page}) => {
   const {pageErrors: errors} = trackBrowserErrors(page);
   let popup = await openHarness(page, {rich: false, sendStyle: {saved: {proofRead: true}}});

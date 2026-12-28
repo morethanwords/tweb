@@ -220,8 +220,8 @@ export function getLogEntries(): LogEntry[] {
 }
 
 export function clearLogBuffer(): void {
-  appRing.head = appRing.count = 0;
-  transportRing.head = transportRing.count = 0;
+  Object.assign(appRing, createRing());
+  Object.assign(transportRing, createRing());
 }
 
 export function setLogBufferEnabled(value: boolean): void {

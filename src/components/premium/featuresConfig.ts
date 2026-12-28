@@ -1,8 +1,12 @@
-import {FormatterArguments, LangPackKey} from '@lib/langPack';
+import {FormatterArguments, i18n, LangPackKey} from '@lib/langPack';
 import {Document} from '@layer';
 import {ApiLimitType} from '@appManagers/apiManagerMethods';
 import {AppManagers} from '@lib/managers';
 import formatBytes from '@helpers/formatBytes';
+
+// A function where an argument is a node: a node stands in one place, and a feature is named in its row of the
+// list, on its slide and by its dot at once.
+type FeatureArguments = FormatterArguments | (() => FormatterArguments);
 
 export interface PremiumPromoFeature {
   feature: PremiumPromoFeatureType;
@@ -12,10 +16,10 @@ export interface PremiumPromoFeature {
   actionTitleLangKey?: LangPackKey;
   actionIcon?: Icon;
   headerLangKey?: LangPackKey;
-  titleLangArgs?: FormatterArguments;
-  subtitleLangArgs?: FormatterArguments;
-  _titleLangArgs?: (managers: AppManagers) => MaybePromise<FormatterArguments>;
-  _subtitleLangArgs?: (managers: AppManagers) => MaybePromise<FormatterArguments>;
+  titleLangArgs?: FeatureArguments;
+  subtitleLangArgs?: FeatureArguments;
+  _titleLangArgs?: (managers: AppManagers) => MaybePromise<FeatureArguments>;
+  _subtitleLangArgs?: (managers: AppManagers) => MaybePromise<FeatureArguments>;
   videoPosition?: 'bottom' | 'top';
   video?: Document.document;
   type?: string;
@@ -36,6 +40,14 @@ export interface PremiumPromoFeature {
   }>;
   new?: boolean
 }
+
+const getArguments = (args?: FeatureArguments) => typeof(args) === 'function' ? args() : args;
+
+export const featureTitle = (feature: PremiumPromoFeature) =>
+  i18n(feature.titleLangKey, getArguments(feature.titleLangArgs));
+
+export const featureSubtitle = (feature: PremiumPromoFeature) =>
+  i18n(feature.subtitleLangKey, getArguments(feature.subtitleLangArgs));
 
 export const PREMIUM_FEATURES_COLORS: string[] = [
   '#ef6922',
@@ -295,14 +307,11 @@ export const PREMIUM_FEATURES: {[type in PremiumPromoFeatureType]?: PremiumPromo
     feature: 'more_upload',
     icon: 'premium_filesize_filled',
     titleLangKey: 'Premium.Boarding.FileSize.Title',
-    _titleLangArgs: (managers) => managers.apiManager.getLimit('uploadFileParts', true).then((parts) => [formatParts(parts)]),
+    _titleLangArgs: (managers) => managers.apiManager.getLimit('uploadFileParts', true).then((parts) => () => [formatParts(parts)]),
     subtitleLangKey: 'Premium.Boarding.FileSize.Info',
     _subtitleLangArgs: (managers) => Promise.all(
-      [false, true].map(async(isPremium) => {
-        const parts = await managers.apiManager.getLimit('uploadFileParts', isPremium);
-        return formatParts(parts);
-      })
-    )
+      [false, true].map((isPremium) => managers.apiManager.getLimit('uploadFileParts', isPremium))
+    ).then((limits) => () => limits.map(formatParts))
   },
   emoji_status: {
     feature: 'emoji_status',
@@ -323,8 +332,7 @@ export const PREMIUM_FEATURES: {[type in PremiumPromoFeatureType]?: PremiumPromo
     icon: 'premium_wallpaper_filled',
     titleLangKey: 'Premium.Promo.Wallpaper.Title',
     subtitleLangKey: 'Premium.Promo.Wallpaper.Subtitle',
-    videoPosition: 'top',
-    new: true
+    videoPosition: 'top'
   },
   profile_badge: {
     feature: 'profile_badge',
@@ -372,20 +380,21 @@ export const PREMIUM_FEATURES: {[type in PremiumPromoFeatureType]?: PremiumPromo
     icon: 'premium_lastseen_filled',
     titleLangKey: 'PremiumPreviewLastSeen',
     subtitleLangKey: 'PremiumPreviewLastSeenDescription',
-    new: true
+    videoPosition: 'top'
   },
   message_privacy: {
     feature: 'message_privacy',
     icon: 'premium_privacy_filled',
     titleLangKey: 'PremiumPreviewMessagePrivacy',
     subtitleLangKey: 'PremiumPreviewMessagePrivacyDescription',
-    new: true
+    videoPosition: 'top'
   },
   saved_tags: {
     feature: 'saved_tags',
     icon: 'premium_tags_filled',
     titleLangKey: 'PremiumPreviewTags',
-    subtitleLangKey: 'PremiumPreviewTagsDescription2'
+    subtitleLangKey: 'PremiumPreviewTagsDescription2',
+    videoPosition: 'top'
   },
   folder_tags: folderTags,
   pm_noforwards: {
@@ -393,6 +402,36 @@ export const PREMIUM_FEATURES: {[type in PremiumPromoFeatureType]?: PremiumPromo
     icon: 'sharingoff_filled',
     titleLangKey: 'Premium.Boarding.NoForwards.Title',
     subtitleLangKey: 'Premium.Boarding.NoForwards.Info',
+    videoPosition: 'top'
+  },
+  effects: {
+    feature: 'effects',
+    icon: 'premium_effects_filled',
+    titleLangKey: 'PremiumPreviewEffects',
+    subtitleLangKey: 'PremiumPreviewEffectsDescription',
+    videoPosition: 'top'
+  },
+  ai_compose: {
+    feature: 'ai_compose',
+    icon: 'ai_filled',
+    titleLangKey: 'PremiumPreviewAIEditor',
+    subtitleLangKey: 'PremiumPreviewAIEditorDescription',
+    videoPosition: 'top',
+    new: true
+  },
+  rich_formatting: {
+    feature: 'rich_formatting',
+    icon: 'premium_formatting_filled',
+    titleLangKey: 'PremiumPreviewRichEditor',
+    subtitleLangKey: 'PremiumPreviewRichEditorDescription',
+    videoPosition: 'top',
+    new: true
+  },
+  todo: {
+    feature: 'todo',
+    icon: 'checklist_done',
+    titleLangKey: 'PremiumPreviewTodo',
+    subtitleLangKey: 'PremiumPreviewTodoDescription',
     videoPosition: 'top'
   }
 };

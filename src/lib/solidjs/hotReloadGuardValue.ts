@@ -75,7 +75,7 @@ import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import lottieLoader from '@lib/lottie/lottieLoader';
 import rootScope from '@lib/rootScope';
 import uiNotificationsManager from '@lib/uiNotificationsManager';
-import switchAccount from '@lib/accounts/switchAccount';
+import switchAccount, {canCloseForLock, closeForLock, openAfterLock} from '@lib/accounts/switchAccount';
 import {closeAddAccount} from '@lib/accounts/addAccount';
 import {useAppSettings} from '@stores/appSettings';
 import {useAppConfig} from '@stores/appState';
@@ -180,6 +180,9 @@ registerHotReloadGuard({
   showOpenPdfInAppBrowser: showOpenPdf,
   showOngoingCall,
   switchAccount,
+  canCloseForLock,
+  closeForLock,
+  openAfterLock,
   closeAddAccount,
   tabs
 });

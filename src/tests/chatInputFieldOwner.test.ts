@@ -6,8 +6,7 @@ import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import debounce from '@helpers/schedulers/debounce';
 import {NULL_PEER_ID} from '@appManagers/constants';
-import getPeerThreadKey from '@appManagers/utils/messages/getPeerThreadKey';
-import type {ChatTarget} from '@components/chat/chatTarget';
+import {type ChatTarget, getChatTargetKey as draftKey} from '@components/chat/chatTarget';
 import {ChatType} from '@components/chat/chatType';
 import ChatInput from '@components/chat/input';
 import createChatInputEditor from '@components/chat/inputEditor';
@@ -19,7 +18,6 @@ import {draftMessage} from '@/tests/helpers/drafts';
 import {makeDraftSyncManager} from '@/tests/helpers/draftSync';
 
 const SAVE_DELAY = 2500;
-const draftKey = ({peerId, threadId, monoforumThreadId}: ChatTarget) => getPeerThreadKey(peerId, threadId || monoforumThreadId);
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function useComposersOverDrafts() {
@@ -141,7 +139,11 @@ function useComposersOverDrafts() {
       const draft = drafts[draftKey(target)] = typeof(value) === 'string' ? draftMessage({message: value}) : value;
       listeners.get('draft_updated')!({...target, draft});
     };
-    return {host, editor, syncDraft: appDraftsManager.syncDraft, holdDrafts, go, jump, clean, layOut, open, type, fromElsewhere};
+    const sentElsewhere = (target: ChatTarget) => {
+      delete drafts[draftKey(target)];
+      listeners.get('draft_updated')!({...target, draft: undefined, force: true});
+    };
+    return {host, editor, listeners, syncDraft: appDraftsManager.syncDraft, holdDrafts, go, jump, clean, layOut, open, type, fromElsewhere, sentElsewhere};
   }
 
   return {mount, settle};
@@ -185,6 +187,36 @@ describe.each(PLACES)('%s', (_, where, isMonoforum) => {
     vi.advanceTimersByTime(SAVE_DELAY);
     await flush();
     expect(saves()).toEqual(['0:Typed in A']);
+  });
+
+  test('Enter in A, still shown while B is opened, sends nothing: the text stays A\'s draft, and B sends its own once shown', async() => {
+    const {host, editor, go, layOut, open, type, saves} = setup(where, isMonoforum);
+    const send = host.sendFieldMessage = vi.fn(async() => {});
+    await open(A);
+    type('Typed in A');
+    go(B);
+    host.sendSilent = true;
+    await host.sendMessage();
+    expect(send).not.toHaveBeenCalled();
+    expect(host.sendSilent).toBeUndefined();
+    expect(saves()).toEqual(['0:Typed in A']);
+
+    await layOut();
+    await settle();
+    expect(editor.getRichValue().value).toBe(B_DRAFT);
+    await host.sendMessage();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  test('a sticker, a GIF or an inline result picked in A, still shown while B is opened, does not go to B', async() => {
+    const {host, go, layOut, open} = setup(where, isMonoforum);
+    await open(A);
+    expect(host.handOffForQuickSend()).toBe(true);
+    go(B);
+    expect(host.handOffForQuickSend()).toBe(false);
+    await layOut();
+    await settle();
+    expect(host.handOffForQuickSend()).toBe(true);
   });
 
   test('B opened and left before its draft is back in the field keeps its draft', async() => {
@@ -335,6 +367,124 @@ test('a field given a block in an editor of another schema while its draft comes
   expect(saves()).toEqual(['1:']);
 });
 
+test('a bot command picked in A, still shown while B is opened, does not take the place of A\'s text', async() => {
+  const {host, editor, open, go, type} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  type('Typed in A');
+  go(B);
+  expect(host.sendBotCommand('/start')).toBe(false);
+  expect(send).not.toHaveBeenCalled();
+  expect(editor.getRichValue().value).toBe('Typed in A');
+});
+
+test('an edit in A, still shown while B is opened, is not taken for B\'s', async() => {
+  const {host, open, go} = setup();
+  const save = host.saveEditedMessage = vi.fn(async() => {});
+  await open(A);
+  host.editMsgId = 5;
+  await host.sendMessage();
+  expect(save).toHaveBeenCalledOnce();
+  go(B);
+  await host.sendMessage();
+  expect(save).toHaveBeenCalledOnce();
+});
+
+test('an edit in A, put away as B is opened, leaves the field empty: B\'s draft is not sent from there, A\'s is not erased', async() => {
+  const {host, editor, layOut, open, go, saves, fromElsewhere} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  fromElsewhere(A, 'The draft of A');
+  await settle();
+  Object.assign(host, {helperType: 'edit', editMsgId: 5});
+  editor.setTextWithEntities('Edited');
+  go(B);
+  host.clearHelper();
+  await settle();
+  expect(editor.getRichValue().value).toBe('');
+  await host.sendMessage();
+  expect(send).not.toHaveBeenCalled();
+
+  go(A);
+  go(C);
+  expect(saves()).toEqual([]);
+
+  await open(A);
+  expect(editor.getRichValue().value).toBe('The draft of A');
+  go(B);
+  await layOut();
+  await settle();
+  expect(editor.getRichValue().value).toBe(B_DRAFT);
+});
+
+test('a chat come back to before the next one opened sends its field', async() => {
+  const {host, open, go, type} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  type('Typed in A');
+  go(B);
+  go(A);
+  await host.sendMessage();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test.each([
+  ['Saved Messages by chat', ChatType.Saved],
+  ['scheduled messages', ChatType.Scheduled]
+])('a field with no drafts (%s) is sent from there, never to the next chat being opened, and saved for neither', async(_, noDraftsType) => {
+  const {host, clean, open, go, type, saves} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  host.chat.type = noDraftsType;
+  clean();
+  await settle();
+  type('Written there');
+  await host.sendMessage(true);
+  expect(send).toHaveBeenCalledOnce();
+
+  go(B);
+  host.chat.type = ChatType.Chat;
+  await host.sendMessage();
+  expect(send).toHaveBeenCalledOnce();
+  expect(saves()).toEqual([]);
+});
+
+test('B, whose field is ready before the rest of it is on screen, sends nothing till it is', async() => {
+  const {host, open, go, clean, type} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  go(B);
+  host.chat.peerChanged = false;
+  clean();
+  await settle();
+  type('Typed under the title of A');
+  await host.sendMessage();
+  expect(host.handOffForQuickSend()).toBe(false);
+  expect(send).not.toHaveBeenCalled();
+
+  host.chat.peerChanged = true;
+  await host.sendMessage();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test('scheduled messages with a search opening over them publish nothing', async() => {
+  const {host, clean, open, type} = setup();
+  const send = host.sendFieldMessage = vi.fn(async() => {});
+  await open(A);
+  host.chat.type = ChatType.Scheduled;
+  clean();
+  await settle();
+  type('For later');
+  host.chat.type = ChatType.Search;
+  await host.sendMessage();
+  expect(send).not.toHaveBeenCalled();
+
+  clean();
+  await settle();
+  await host.sendMessage();
+  expect(send).toHaveBeenCalledOnce();
+});
+
 test('a chat come back to before the next one opened saves its field for itself', async() => {
   const {open, go, type, saves} = setup();
   await open(A);
@@ -361,6 +511,112 @@ test('a field a chat with no drafts took is saved for no chat', async() => {
   expect(saves()).toEqual([]);
 });
 
+test.each([
+  ['the chat still open', false],
+  ['the chat left at once', true]
+])('a text the media window took and gave back is the chat\'s draft again, %s', async(_, leaves) => {
+  const {host, editor, open, go, type, saves} = setup();
+  await open(A);
+  type('Typed in A');
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await flush();
+  const taken = host.getCurrentInputAsDraft();
+  type('');
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await flush();
+  expect(saves()).toEqual(['0:Typed in A', '0:']);
+
+  await host.setDraft(taken, false, true);
+  if(leaves) go(B);
+  await settle();
+  expect(editor.getRichValue().value).toBe('Typed in A');
+  expect(saves()).toEqual(['0:Typed in A', '0:', '0:Typed in A']);
+});
+
+test.each([
+  ['while the emptied field is being saved', false, false],
+  ['once the emptied field is saved', true, false],
+  ['while the emptied field is being saved, the chat left as the window gives it back', false, true]
+])('a draft another tab writes after the media window took the text (%s) is neither erased nor written over', async(_, isSaved, leaves) => {
+  const {host, editor, open, go, type, fromElsewhere, saves} = setup();
+  await open(A);
+  type('Typed in A');
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await settle();
+  const taken = host.getCurrentInputAsDraft();
+  type('');
+  host.saveDraft();
+  if(isSaved) await settle();
+  fromElsewhere(A, 'Newer');
+  await settle();
+  expect(editor.getRichValue().value).toBe(isSaved ? 'Newer' : '');
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await settle();
+  expect(saves()).toEqual(['0:Typed in A', '0:']);
+
+  // * the window gives the text back into an empty field only
+  if(!isSaved) await host.setDraft(taken, false, true);
+  if(leaves) go(B);
+  await settle();
+  await settle();
+  if(!leaves) expect(editor.getRichValue().value).toBe('Newer');
+  expect((await host.managers.appDraftsManager.getDraft(A))?.message).toBe('Newer');
+});
+
+test('a chat left before the field emptied by the media window is saved does not erase a draft another tab wrote', async() => {
+  const {host, open, type, go, fromElsewhere, saves} = setup();
+  await open(A);
+  type('Typed in A');
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await settle();
+  type('');
+  host.saveDraft();
+  fromElsewhere(A, 'Newer');
+  go(B);
+  await settle();
+  expect(saves()).toEqual(['0:Typed in A', '0:']);
+  expect((await host.managers.appDraftsManager.getDraft(A))?.message).toBe('Newer');
+
+  // * the same is saved again once it is not on its way
+  await open(A);
+  type('');
+  go(B);
+  expect(saves()).toEqual(['0:Typed in A', '0:', '0:']);
+});
+
+test('a text of an edit the media window gave back is no draft', async() => {
+  const {host, editor, open, saves} = setup();
+  await open(A);
+  host.editMsgId = 1;
+  await host.setDraft(draftMessage({message: 'Edited'}), false, true);
+  await settle();
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await flush();
+  expect(editor.getRichValue().value).toBe('Edited');
+  expect(saves()).toEqual([]);
+});
+
+test.each([
+  [ChatType.Scheduled, undefined],
+  [ChatType.Scheduled, 1],
+  [ChatType.Stories, undefined],
+  [ChatType.Saved, undefined],
+  [ChatType.Welcome, undefined]
+])('a chat with no drafts (%s, message edited: %s) takes back the text the media window took, saved for no chat', async(type, editMsgId) => {
+  const {host, editor, clean, open, saves} = setup();
+  await open(A);
+  host.chat.type = type;
+  clean();
+  await settle();
+  host.editMsgId = editMsgId;
+  await host.setDraft(draftMessage({message: 'A caption'}), false, true);
+  await settle();
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await flush();
+  expect(editor.getRichValue().value).toBe('A caption');
+  expect(saves()).toEqual([]);
+});
+
 test('a chat with no drafts handles its field\'s input once its edit is put away', async() => {
   const {host, open, saves} = setup();
   await open(A);
@@ -372,6 +628,37 @@ test('a chat with no drafts handles its field\'s input once its edit is put away
   await settle();
   expect(helpers).toEqual([undefined]);
   expect(saves()).toEqual([]);
+});
+
+test.each([
+  ['Back', ChatType.Chat, true, true],
+  ['Back, its comments', ChatType.Discussion, true, true],
+  ['another chat picked in the list', ChatType.Chat, false, true],
+  ['another chat picked in the list, a search in it', ChatType.Search, false, true],
+  ['another chat picked in the list, its scheduled messages', ChatType.Scheduled, false, false]
+])('a chat over another closed right after typing (%s): its text is saved as it is left, never the emptied field', async(_, chatType, isBack, isSaved) => {
+  const {host, editor, listeners, open, type, saves} = setup();
+  await open(A);
+  host.chat.type = chatType;
+  Object.assign(host, {
+    autocompleteHelperController: {toggleListNavigation: noop, destroy: noop},
+    placeholderParamsMiddlewareHelper: {destroy: noop},
+    middlewareHelper: {destroy: noop}
+  });
+  host.listenerSetter.removeAll = noop;
+  // * the editor goes with the composer, and its text with it
+  host.richMessageInput.destroy = () => editor.setTextWithEntities('');
+  type('Typed in A');
+
+  if(isBack) listeners.get('peer_changing')!(host.chat);
+  listeners.get('chat_changing')!({from: host.chat, to: {}});
+  const saved = isSaved ? ['0:Typed in A'] : [];
+  expect([...new Set(saves())]).toEqual(saved);
+
+  host.destroy();
+  vi.advanceTimersByTime(SAVE_DELAY);
+  await flush();
+  expect([...new Set(saves())]).toEqual(saved);
 });
 
 test('the field of a chat opened is saved for it', async() => {
@@ -391,4 +678,30 @@ test('a reply chosen in a chat with no draft is saved for it', async() => {
   host.saveDraft();
   expect(saves()).toEqual(['0:']);
   expect(host.managers.appDraftsManager.syncDraft.mock.calls[0][0].localDraft).toMatchObject({reply_to: {reply_to_msg_id: 10}});
+});
+
+test.each([
+  ['a chat', false],
+  ['a channel\'s direct messages', true]
+])('a message sent to %s from another tab leaves an edit in progress here alone', async(_, isMonoforum) => {
+  const {host, editor, open, sentElsewhere} = setup();
+  await open(A);
+  host.chat.isMonoforum = isMonoforum;
+  host.onMessageSent = vi.fn();
+  host.editMsgId = 1;
+  editor.setTextWithEntities('Half of the edit');
+  sentElsewhere({peerId: A});
+  await settle();
+  expect(host.onMessageSent).not.toHaveBeenCalled();
+  expect(editor.getRichValue().value).toBe('Half of the edit');
+});
+
+test('a message sent to the chat from another tab clears the field that holds no edit', async() => {
+  const {host, editor, open, sentElsewhere} = setup();
+  await open(A);
+  host.onMessageSent = vi.fn();
+  editor.setTextWithEntities('The draft both tabs hold');
+  sentElsewhere({peerId: A});
+  await settle();
+  expect(host.onMessageSent).toHaveBeenCalledOnce();
 });

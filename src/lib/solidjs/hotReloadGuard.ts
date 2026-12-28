@@ -79,6 +79,7 @@ import {RootScope} from '@lib/rootScope';
 import SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
 import uiNotificationsManager from '@lib/uiNotificationsManager';
 import type switchAccount from '@lib/accounts/switchAccount';
+import type {canCloseForLock, closeForLock, openAfterLock} from '@lib/accounts/switchAccount';
 import type {closeAddAccount} from '@lib/accounts/addAccount';
 import {useAppSettings} from '@stores/appSettings';
 import {useAppConfig} from '@stores/appState';
@@ -184,6 +185,9 @@ export type SolidJSHotReloadGuardContextValue = {
   showOpenPdfInAppBrowser: typeof showOpenPdf;
   showOngoingCall: typeof showOngoingCall;
   switchAccount: typeof switchAccount;
+  canCloseForLock: typeof canCloseForLock;
+  closeForLock: typeof closeForLock;
+  openAfterLock: typeof openAfterLock;
   closeAddAccount: typeof closeAddAccount;
   tabs: typeof tabs;
 };

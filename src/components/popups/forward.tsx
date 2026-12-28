@@ -16,7 +16,7 @@ import classNames from '@helpers/string/classNames';
 import InputFieldMessage from '@components/inputFieldMessage';
 import PopupElement from '@components/popups/indexTsx';
 import InputFieldAnimated from '@components/inputFieldAnimated';
-import ChatInput from '@components/chat/input';
+import ChatInput, {type ForwardDrops} from '@components/chat/input';
 import ListenerSetter from '@helpers/listenerSetter';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import SendMenu from '@components/chat/sendContextMenu';
@@ -28,22 +28,12 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {copyStoryLink} from '@components/stories/share';
 import toHHMMSS from '@helpers/string/toHHMMSS';
 import noop from '@helpers/noop';
+import getMessagesByPeers from '@components/chat/getMessagesByPeers';
 
 async function resolveChatRightsActions(peerIdMids: {[fromPeerId: PeerId]: number[]}): Promise<ChatRights[]> {
-  const messagesPromises = Object.keys(peerIdMids).map((peerId) => {
-    const mids = peerIdMids[peerId as any as number];
-    return mids.map((mid) => {
-      return rootScope.managers.appMessagesManager.getMessageByPeer(peerId.toPeerId(), mid);
-    });
-  });
-
-  const messages = await Promise.all(flatten(messagesPromises));
+  const messages = await getMessagesByPeers(rootScope.managers, peerIdMids);
   const actions: Set<ChatRights> = new Set();
-  messages.forEach((message) => {
-    if(!message) {
-      return;
-    }
-
+  flatten(Object.values(messages)).forEach((message) => {
     const media = getMediaFromMessage(message);
     let action: ChatRights;
     if(!media) {
@@ -107,13 +97,14 @@ export type ForwardPopupStory = {
 
 export default async function showForwardPopup(
   peerIdMids?: {[fromPeerId: PeerId]: number[]},
-  _onSelect?: (peerId: PeerId, threadId?: number) => Promise<void> | void,
+  _onSelect?: (peerId: PeerId, threadId?: number, monoforumThreadId?: PeerId) => Promise<void> | void,
   noTopics?: boolean,
   onClose?: () => void,
   story?: ForwardPopupStory,
   videoTimestamp?: number,
   withMyScore?: boolean,
-  onLinkCopied?: () => void
+  onLinkCopied?: () => void,
+  drops?: ForwardDrops
 ) {
   const managers = bindManagersToSession(rootScope.managers);
   const chatRightsActions: ChatRights[] = story ? ['send_media'] : peerIdMids ? await resolveChatRightsActions(peerIdMids) : [];
@@ -159,6 +150,11 @@ export default async function showForwardPopup(
   // eslint-disable-next-line prefer-const -- referenced by starsState memo created before the popup handle is assigned
   let handle: ReturnType<typeof showPickUserPopup>;
   let finalizingThroughButton = false;
+  const finalizeThroughButton = () => {
+    finalizingThroughButton = true;
+    // * a refusal leaves the popup up with what is chosen and typed, there is nothing more to do about it
+    handle.finalize().catch((err) => console.error('forwarding was refused', err));
+  };
 
   let starsStateDispose: () => void;
   const starsState = createRoot((dispose) => {
@@ -250,7 +246,7 @@ export default async function showForwardPopup(
     if(openChat) {
       await hotReloadGuard.appImManager.setInnerPeer({peerId, threadId, monoforumThreadId});
       if(peerIdMids) {
-        hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp, withMyScore);
+        hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp, withMyScore, drops);
       }
     } else {
       const result = await ChatInput.sendMessageWithForward({
@@ -258,13 +254,13 @@ export default async function showForwardPopup(
         sendingParams: {
           peerId,
           threadId,
-          replyToMonoforumPeerId: storyMedia ? monoforumThreadId : undefined,
+          replyToMonoforumPeerId: monoforumThreadId,
           silent: silent || undefined,
           scheduleDate: scheduleDate || undefined,
           scheduleRepeatPeriod: scheduleRepeatPeriod || undefined
         },
         forwarding: peerIdMids,
-        forwardParams: {videoTimestamp, withMyScore: withMyScore || undefined},
+        forwardParams: {videoTimestamp, withMyScore: withMyScore || undefined, ...drops},
         media: storyMedia,
         slowModeParams: {
           peerId,
@@ -299,24 +295,22 @@ export default async function showForwardPopup(
     sendMenu = new SendMenu({
       onSilentClick: () => {
         silent = true;
-        finalizingThroughButton = true;
-        handle.finalize();
+        finalizeThroughButton();
       },
       onScheduleClick: () => {
         showScheduleSendingPopup({
-          onPick: (timestamp, repeatPeriod) => {
+          onPick: (timestamp, repeatPeriod, isSilent) => {
             scheduleDate = timestamp;
             scheduleRepeatPeriod = repeatPeriod;
-            finalizingThroughButton = true;
-            handle.finalize();
+            silent = isSilent;
+            finalizeThroughButton();
           },
           canSendWhenOnline: false
         });
       },
       onSendWhenOnlineClick: () => {
         scheduleDate = SEND_WHEN_ONLINE_TIMESTAMP;
-        finalizingThroughButton = true;
-        handle.finalize();
+        finalizeThroughButton();
       },
       canSendWhenOnline: async() => {
         const selected = handle?.selector?.getSelected() ?? [];
@@ -351,15 +345,25 @@ export default async function showForwardPopup(
 
   let onSelect: Parameters<typeof showPickUserPopup>[0]['onSelect'];
   if(!peerIdMids && _onSelect) {
-    onSelect = (chosen) => _onSelect(chosen[0].peerId, chosen[0].threadId);
+    onSelect = (chosen) => _onSelect(chosen[0].peerId, chosen[0].threadId, chosen[0].monoforumThreadId);
   } else {
     onSelect = async(chosen) => {
+      // * after a refusal the next press on a row opens its chat, as it does before Send is pressed
+      const throughButton = finalizingThroughButton;
+      finalizingThroughButton = false;
+      if(!throughButton) {
+        resetSendOptions();
+      }
+
+      // * nothing would be sent, and the caption typed here would go with the popup
+      if(!chosen.length) throw new Error();
+
       const sentToPeerIds: Set<PeerId> = new Set();
       const succeeded: Array<typeof chosen[0]> = [];
       const isSavedMessagesNoText = chosen.length === 1 &&
         chosen[0].peerId === rootScope.myId &&
         !starsState.store.messageLength;
-      const openChat = !story && chosen.length === 1 && !finalizingThroughButton && !isSavedMessagesNoText;
+      const openChat = !story && chosen.length === 1 && !throughButton && !isSavedMessagesNoText;
       for(const item of chosen) {
         const success = await processSingle(
           item,
@@ -460,8 +464,7 @@ export default async function showForwardPopup(
                     },
                     onClick: () => {
                       resetSendOptions();
-                      finalizingThroughButton = true;
-                      handle.finalize();
+                      finalizeThroughButton();
                     }
                   }}
                   ref={(ref) => inputField = ref}

@@ -28,6 +28,14 @@ describe('ApiFileManager.upload', () => {
     expect(result).toMatchObject({resolved: {_: 'inputFile', parts: 1}});
   });
 
+  it('of a file changed on disk meanwhile, ends in an error that has a type', async() => {
+    const file = new File(['text'], 'text.txt');
+    file.slice = () => {
+      throw new DOMException('changed on disk', 'NotReadableError');
+    };
+    expect(await settled(makeManager().upload({file}))).toMatchObject({rejected: {type: 'UNKNOWN'}});
+  });
+
   it('called off, leaves nothing unhandled behind it', async() => {
     const manager = makeManager();
     const unhandled = await collectUnhandledRejections(async() => {

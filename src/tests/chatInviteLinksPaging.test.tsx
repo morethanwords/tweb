@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
+import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
 import AppChatInvitesManager from '@appManagers/appChatInvitesManager';
@@ -20,7 +21,7 @@ vi.mock('@components/solidJsTabs/promiseCollector', () => ({
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({
   useSuperTab: () => [mocks.tab]
 }));
-vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({hotReloadGuard: {}}));
+vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({hotReloadGuard: {tabs: {}}}));
 vi.mock('@lib/lottie/lottieLoader', () => ({
   default: {loadAnimationFromURLManually: vi.fn(), waitForFirstFrame: async() => {}}
 }));
@@ -351,6 +352,27 @@ describe('the invite links tab', () => {
     await vi.waitFor(() => expect(scrollable.onScrolledBottom).toBeNull());
     expect(sectionLinks('RevokedLinks')).toEqual(links(range(1001, 1060)));
     expect(sectionLinks('InviteLinks.Additional')).toEqual(links(range(1, 3)));
+  });
+
+  test('a second press while the screen of a link is there opens no other one', async() => {
+    await open(page([invite(0), ...range(1, 3)]), page([]));
+    let close: VoidFunction;
+    const createTab = vi.fn(() => ({
+      eventListener: {addEventListener: (_name: string, callback: VoidFunction) => close = callback},
+      open: vi.fn(async() => {})
+    }));
+    mocks.tab.slider = {createTab};
+    const rows = getSection('InviteLinks.Additional').querySelectorAll<HTMLElement>('.is-link');
+    const opened = () => createTab.mock.results.map(({value}) => value.open.mock.calls[0][0].chatInvite.link);
+
+    simulateClickEvent(rows[0]);
+    simulateClickEvent(rows[0]);
+    simulateClickEvent(rows[1]);
+    expect(opened()).toEqual(links([invite(1)]));
+
+    close!();
+    simulateClickEvent(rows[1]);
+    expect(opened()).toEqual(links([invite(1), invite(2)]));
   });
 
   test('lists that fit their first pages ask for nothing more', async() => {

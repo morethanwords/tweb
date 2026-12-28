@@ -208,7 +208,7 @@ async function main() {
 
     if(!(await acquireLeaseIfReady())) {
       if(warmHash) {
-        // The run was admitted to test-queue with only a 512 MiB warm reservation; refuse an unreserved ~4.2 GiB cold build.
+        // The run was admitted to test-queue with only a 512 MiB warm reservation; refuse an unreserved ~2.4 GiB cold build.
         const reason = hash !== warmHash ?
           `E2E inputs changed while waiting (${warmHash} -> ${hash}) and no warm build exists` :
           `warm E2E build ${warmHash} is no longer cached`;
@@ -230,6 +230,10 @@ async function main() {
               env: {
                 ...process.env,
                 NODE_ENV: 'production',
+                // as start-preview.sh has them: 2.2 GB and 40 s of CPU time instead of 3.5 and 75, and no slower
+                ROLLDOWN_WORKER_THREADS: '4',
+                RAYON_NUM_THREADS: '4',
+                MIMALLOC_PURGE_DELAY: '0',
                 TWEB_PREVIEW: '1',
                 TWEB_E2E: '1',
                 TWEB_E2E_STATIC_BUILD: '1',

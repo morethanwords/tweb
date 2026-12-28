@@ -11,26 +11,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {transformForHotWithMap} from './hot-module-transform.mjs';
+import {REFRESH, transformForHotWithMap} from './hot-module-transform.mjs';
+import {acceptedByOthers, isWorkerEntry, PAGE_ENTRY, workerModules} from './worker-modules.mjs';
 
 const LANG = {'.ts': 'ts', '.tsx': 'tsx', '.js': 'js', '.jsx': 'jsx'};
 
 const isAppModule = (id) => !id.includes('?') && !id.includes('\0') && !id.includes('/node_modules/') &&
   /\/src\/.+\.[jt]sx?$/.test(id) && !id.endsWith('.d.ts') && !/\/src\/(vendor|tests)\//.test(id) &&
-  !/\/src\/helpers\/hot(Module|Registry)\.ts$/.test(id);
+  !/\/src\/helpers\/hot(Module|Registry|Refresh)\.ts$/.test(id);
 
 function transformCache(root) {
   const dir = path.join(root, 'tmp', 'hot-transform-cache');
   const scripts = path.dirname(fileURLToPath(import.meta.url));
   const version = createHash('sha1');
-  for(const own of ['hot-module-transform.mjs', 'hot-reload-plugin.mjs']) version.update(fs.readFileSync(path.join(scripts, own)));
+  for(const own of ['hot-module-transform.mjs', 'hot-reload-plugin.mjs', 'worker-modules.mjs']) version.update(fs.readFileSync(path.join(scripts, own)));
   const versionHash = version.digest('hex');
   try {
     if(fs.readdirSync(dir).length > 30000) fs.rmSync(dir, {recursive: true, force: true});
   } catch{}
   fs.mkdirSync(dir, {recursive: true});
-  return (id, source, code, make) => {
-    const key = createHash('sha1').update(versionHash).update('\0' + id + '\0').update(source).update('\0').update(code).digest('hex');
+  return (id, accepts, source, code, make) => {
+    const key = createHash('sha1').update(versionHash).update('\0' + id + '\0' + accepts + '\0').update(source).update('\0').update(code).digest('hex');
     const file = path.join(dir, key);
     try {
       return JSON.parse(fs.readFileSync(file, 'utf8')) ?? undefined;
@@ -42,20 +43,66 @@ function transformCache(root) {
 }
 
 export default function hotReloadPlugin() {
+  const nameOf = (file) => path.relative(root, file).split(path.sep).join('/');
   const hadEffects = new Set();
   let cached;
+  let root;
+  // a module a worker loads as well must not name `import.meta.hot`, and an edit of it has the page reloaded with its workers
+  let inWorkers;
+  // as far as is known by now
+  let known = new Set();
+  // code that does not parse, or imports what is not there yet, leaves them as they were until any edit
+  let isScanDue = false;
+  const scanWorkers = () => inWorkers = workerModules(root).then((modules) => {
+    isScanDue = false;
+    return known = modules;
+  }, () => {
+    isScanDue = true;
+    return known;
+  });
+  // what a module accepts by name is not to accept itself: the update would stop short of the one that handles it
+  let byOthers;
+  let restart;
   // laying a map over the code's own costs every module at first page load: the e2e servers skip it
   let maps = true;
 
-  return {
+  return [{
+    name: 'tweb-hot-reload',
+    apply: 'serve',
+    // before vite-plugin-solid, which serves solid-refresh's runtime under this id
+    enforce: 'pre',
+    resolveId(id) {
+      if(id === REFRESH) return path.join(root, 'src/helpers/hotRefresh.ts');
+    }
+  }, {
     name: 'tweb-hot-reload',
     apply: 'serve',
     enforce: 'post',
+    api: {isInWorkers: (file) => known.has(nameOf(file))},
     configResolved(config) {
-      cached = transformCache(config.root);
+      root = config.root;
+      cached = transformCache(root);
+      scanWorkers();
+      byOthers = acceptedByOthers(root);
       maps = config.server.hmr !== false;
     },
-    transform(code, id) {
+    // an edited worker may load modules by now that took their own updates until then
+    async watchChange(file) {
+      const {environment} = this, name = nameOf(file);
+      if(environment?.name !== 'client') return;
+      // what is accepted by name from now on, or no longer, is served as it was before
+      if(byOthers.read(name)) {
+        void restart?.();
+        return;
+      }
+
+      const before = await inWorkers;
+      if(!isScanDue && !before.has(name) && !isWorkerEntry(name)) return;
+      for(const each of await scanWorkers()) {
+        if(!before.has(each)) environment.moduleGraph?.getModulesByFile(path.join(root, each))?.forEach((module) => environment.moduleGraph.invalidateModule(module));
+      }
+    },
+    async transform(code, id) {
       const file = id.split('?')[0];
       let out = code;
       if(/\/src\/.+\.[jt]sx?$/.test(file)) {
@@ -70,7 +117,14 @@ export default function hotReloadPlugin() {
         try {
           const source = fs.readFileSync(id, 'utf8');
           const input = out;
-          const kept = cached(id, source, input, () => transformForHotWithMap(source, input, {lang: LANG[id.slice(id.lastIndexOf('.'))], id}));
+          const name = nameOf(id);
+          const accepts = name !== PAGE_ENTRY && !byOthers.has(name) && !(await inWorkers).has(name) && !isScanDue;
+          const kept = cached(id, accepts, source, input, () => transformForHotWithMap(source, input, {
+            lang: LANG[id.slice(id.lastIndexOf('.'))],
+            id,
+            url: name.startsWith('..') ? undefined : '/' + name,
+            accepts
+          }));
           if(kept) return maps ? kept : {code: kept.code, map: null};
         } catch(err) {
           this.warn(`left as it is, hot updates of it keep nothing: ${err.message}`);
@@ -85,6 +139,7 @@ export default function hotReloadPlugin() {
         server.config.logger.info(`page reload ${path || ''} (${reason})`, {timestamp: true});
         server.ws.send({type: 'full-reload', path: '*'});
       });
+      restart = () => server.restart();
     }
-  };
+  }];
 }

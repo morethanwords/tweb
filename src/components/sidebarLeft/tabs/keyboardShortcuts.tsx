@@ -1,8 +1,10 @@
 import {createResource, createSignal, For, Show, JSX} from 'solid-js';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
+import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
-import {IS_APPLE} from '@environment/userAgent';
+import {IS_APPLE, IS_MOBILE} from '@environment/userAgent';
+import {getSendShortcut, HAS_SEND_BY_ENTER} from '@helpers/dom/isSendShortcutPressed';
 import rootScope from '@lib/rootScope';
 import {useAppSettings} from '@stores/appSettings';
 import InlineSelect from '@components/sidebarLeft/tabs/passcodeLock/inlineSelect';
@@ -127,9 +129,25 @@ const SendShortcutRow = () => {
   );
 };
 
+const SendByEnterRow = () => {
+  const [appSettings, setAppSettings] = useAppSettings();
+
+  return (
+    <Row>
+      <Row.CheckboxFieldToggle>
+        <CheckboxFieldTsx
+          toggle
+          checked={!!appSettings.sendByEnterMobile}
+          onChange={(checked) => setAppSettings('sendByEnterMobile', checked)}
+        />
+      </Row.CheckboxFieldToggle>
+      <Row.Title>{i18n('General.SendShortcut.Enter')}</Row.Title>
+    </Row>
+  );
+};
+
 const NewLineRow = () => {
-  const [appSettings] = useAppSettings();
-  const keys = () => appSettings.sendShortcut === 'ctrlEnter' ? ['enter'] : ['shift', 'enter'];
+  const keys = () => getSendShortcut() === 'enter' ? ['shift', 'enter'] : ['enter'];
 
   return (
     <Row>
@@ -145,7 +163,12 @@ const MessagesSection = () => (
     name="KeyboardShortcuts.Section.Messages"
     caption="KeyboardShortcuts.Section.Messages.Caption"
   >
-    <SendShortcutRow />
+    <Show when={!IS_MOBILE}>
+      <SendShortcutRow />
+    </Show>
+    <Show when={HAS_SEND_BY_ENTER}>
+      <SendByEnterRow />
+    </Show>
     <NewLineRow />
     <ShortcutRow
       action="KeyboardShortcuts.Action.JumpToInputStart"

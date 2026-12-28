@@ -7,7 +7,7 @@ const [height, setHeight] = createRoot(() => createSignal(0));
 
 hotEffect(import.meta.hot, () => {
   const box = document.createElement('div');
-  box.style.cssText = 'position: fixed; top: 0; left: 0; width: 0; visibility: hidden; pointer-events: none; height: calc(var(--topbar-floating-call-height) + var(--topbar-floating-audio-height));';
+  box.style.cssText = 'position: fixed; top: 0; left: 0; width: 0; visibility: hidden; pointer-events: none; height: var(--topbar-floating-height);';
   document.body.append(box);
   const unobserve = observeResize(box, (entry) => setHeight(entry.contentRect.height));
   return () => {

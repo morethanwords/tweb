@@ -1,5 +1,6 @@
 import type {AppManagers, TabManagers} from '@lib/managers';
 import {SETTINGS_INIT, STATE_INIT} from '@config/state';
+import LIMIT_DEFAULTS from '@config/limitDefaults';
 import {
   aiToneExample,
   animatedStickerDocument,
@@ -96,7 +97,9 @@ function createDefaultHandlers(): ManagerHandlers {
     apiManager: {
       getAppConfig: () => mockAppConfig,
       getConfig: () => ({_: 'config', test_mode: true, this_dc: 2, date: NOW, message_length_max: 4096, caption_length_max: 1024}),
-      getLimit: (_type: string, isPremium?: boolean) => (isPremium ? MOCK_PREMIUM_LIMIT : MOCK_LIMIT),
+      getLimit: (type: string, isPremium?: boolean) => type === 'uploadFileParts' ?
+        LIMIT_DEFAULTS[isPremium ? 'upload_max_fileparts_premium' : 'upload_max_fileparts_default'] :
+        (isPremium ? MOCK_PREMIUM_LIMIT : MOCK_LIMIT),
       getAccountNumber: () => 1,
       getServerTimeOffset: () => 0,
       setThemeParams: () => undefined

@@ -171,7 +171,7 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
       toastNew({langPackKey: 'Wallet.Restore.Done'});
       wallet.router.pop();
     } catch(err) {
-      if(!isUserCancel(err)) showWalletAlert(await walletAuthorizationMessage(err) ?? {title: 'Wallet.Restore.ErrorTitle', text: 'Wallet.NetworkError'});
+      if(!isUserCancel(err) && !(err as ApiError).handled) showWalletAlert(await walletAuthorizationMessage(err) ?? {title: 'Wallet.Restore.ErrorTitle', text: 'Wallet.NetworkError'});
     } finally {
       setBusy(false);
     }

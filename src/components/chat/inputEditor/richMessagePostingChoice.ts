@@ -16,7 +16,7 @@ type RichMessagePostingChoiceDependencies = {
 const DEFAULT_DEPENDENCIES: RichMessagePostingChoiceDependencies = {
   confirm: confirmationPopup,
   showError: () => toastNew({langPackKey: 'Error.AnError'}),
-  showPremium: () => hotReloadGuard.showPremiumPopup()
+  showPremium: () => hotReloadGuard.showPremiumPopup({feature: 'rich_formatting'})
 };
 
 export function createRichMessagePremiumConfirmation(

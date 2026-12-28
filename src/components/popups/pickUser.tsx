@@ -126,7 +126,6 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
   let transition: ReturnType<typeof TransitionSlider> | undefined;
   let forumNavigationItem: NavigationItem | undefined;
   let btnConfirm: HTMLButtonElement | undefined;
-  let isMonoforum = false;
   const selected: Array<PopupPickUserSelectedItem> = [];
 
   let context: PopupContextValue;
@@ -144,15 +143,21 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     }
 
     busy = true;
+    // * read before the choice is taken: a partly failed forward drops the rows it reached, and the last one ends the mode
+    const isSeveral = multiSelectMode() === 'enabled';
     try {
       const res = _onSelect?.(selected);
       if(res instanceof Promise) {
         await res;
       }
-
-      busy = false;
     } catch(err) {
       busy = false;
+      // * a single choice is made anew by the next click, which would otherwise act on the refused one again
+      if(!isSeveral) {
+        selected.length = 0;
+        [selector, forumSelector].forEach((sel) => sel?.removeBatch(sel.getSelected()));
+      }
+
       throw err;
     }
 
@@ -168,6 +173,8 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     const [_peerId, _threadId] = key.split('_');
     const peerId = _peerId.toPeerId();
     const threadId = _threadId ? +_threadId : undefined;
+    // * by the chat of this very choice: a topic and a person of a channel's direct messages may be chosen together
+    const isMonoforum = apiManagerProxy.isMonoforum(peerId);
     const item: PopupPickUserSelectedItem = {
       peerId,
       threadId: isMonoforum ? undefined : threadId,
@@ -183,7 +190,8 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
       return;
     }
 
-    await finalize();
+    // * nobody waits for a click: what a refusal calls for is done by now
+    await finalize().catch((err) => console.error('the choice was refused', err));
   };
 
   const trackMultiSelectMode = (sel: AppSelectPeers) => {
@@ -230,7 +238,6 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     const fsMiddleware = fsMiddlewareHelper.get();
     const deferred = deferredPromise<void>();
     let offsetIndex: number | undefined, lastQuery: string | undefined, firstRender = true;
-    isMonoforum = _isMonoforum;
     const selected = sel.getSelected();
     const fs = forumSelector = new AppSelectPeers({
       middleware: fsMiddleware,
@@ -333,7 +340,6 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     };
     appNavigationController.pushItem(navigationItem);
     middleware.onClean(() => {
-      isMonoforum = false;
       appNavigationController.removeItem(navigationItem);
     });
   };

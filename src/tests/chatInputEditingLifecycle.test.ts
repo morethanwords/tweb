@@ -186,6 +186,8 @@ for(const interruption of ['peer', 'typed', 'new-value'] as const) test(`does no
     chat: {type: ChatType.Chat, peerId: 42, threadId: 1},
     messageInput: document.createElement('div'),
     managers: {appDraftsManager: {getDraft: () => pending}},
+    isFieldOfAnotherChat: () => false,
+    isMonoforumParent: () => false,
     getCurrentInputAsDraft: (): DraftMessage.draftMessage | undefined => undefined,
     setInputValue: vi.fn(() => true)
   };
@@ -264,7 +266,14 @@ test.each([false, true])('does not read a changed rich document after waiting fo
 });
 
 
-for(const interruption of ['none', 'peer', 'typed', 'rewritten', 'new-edit'] as const) test(`only cleans the submitted composer after send (interruption=${interruption})`, async() => {
+test('a field under a story still answers it once the helpers are cleared', () => {
+  const {host, cancel} = setup();
+  Object.assign(host, {replyToStoryId: 5});
+  cancel();
+  expect(host.setReplyTo.mock.calls).toEqual([[{replyToStoryId: 5}]]);
+});
+
+for(const interruption of ['none', 'peer', 'typed', 'rewritten', 'new-edit', 'next-story'] as const) test(`only cleans the submitted composer after send (interruption=${interruption})`, async() => {
   const pending = deferredPromise<void>();
   const send = vi.spyOn(ChatInput, 'sendMessageWithForward').mockImplementationOnce(async({onSending}) => {
     await pending;
@@ -303,9 +312,10 @@ for(const interruption of ['none', 'peer', 'typed', 'rewritten', 'new-edit'] as 
     if(interruption === 'typed') ++revision, input.textContent = 'Submitted and more';
     if(interruption === 'rewritten') ++revision, input.textContent = 'Something else';
     if(interruption === 'new-edit') host.editMsgId = 2;
+    if(interruption === 'next-story') host.chat.type = ChatType.Stories, host.replyToStoryId = 2;
     pending.resolve();
     await task;
-    const left = interruption !== 'peer' && interruption !== 'new-edit';
+    const left = interruption === 'none' || interruption === 'typed' || interruption === 'rewritten';
     expect(host.clearInput).toHaveBeenCalledTimes(left ? 1 : 0);
     expect(host.managers.appMessagesManager.readAllHistory).toHaveBeenCalledTimes(left ? 1 : 0);
   } finally {
@@ -430,4 +440,29 @@ test('a send from outside the field returns the focus to it unless it opened a p
     if(overlayCounter.isOverlayActive) overlayCounter.isOverlayActive = false;
     messageInput.remove();
   }
+});
+
+test.each([
+  ['reply', undefined, true],
+  ['forward', undefined, true],
+  ['edit', undefined, undefined],
+  ['reply', 'edit', undefined]
+] as const)('a removed link preview under a new helper (%s after %s)', (type, helperType, kept) => {
+  const input = Object.assign(Object.create(ChatInput.prototype), {
+    noWebPage: true,
+    lastUrl: 'https://telegram.org',
+    helperType,
+    clearInput: vi.fn(),
+    setReplyTo: vi.fn(),
+    btnSuggestPost: document.createElement('button'),
+    canShowSuggestPostButton: () => false,
+    inputState: {set: vi.fn()},
+    updateKeyboardPlaceholder: vi.fn(),
+    setCurrentHover: vi.fn(),
+    saveDraftDebounced: vi.fn(),
+    chat: {}
+  });
+  ChatInput.prototype.clearHelper.call(input, type, true);
+  expect(input.noWebPage).toBe(kept);
+  expect(input.lastUrl).toBe(kept ? 'https://telegram.org' : '');
 });

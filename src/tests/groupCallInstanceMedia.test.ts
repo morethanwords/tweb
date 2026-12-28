@@ -170,6 +170,36 @@ describe('GroupCallInstance self participant row', () => {
     } as any;
   }
 
+  it('stops the sound at once on a mute pressed before the server lists us, and tells the server once it does', async() => {
+    const {instance, audioTrack} = makeInstance();
+    instances.push(instance);
+    const changeUserMuted = vi.spyOn(instance, 'changeUserMuted').mockResolvedValue(undefined);
+
+    expect(audioTrack.enabled).toBe(true);
+    await instance.toggleMuted();
+    expect(audioTrack.enabled).toBe(false);
+    expect(changeUserMuted).not.toHaveBeenCalled();
+
+    instance.onParticipantUpdate(selfRow({can_self_unmute: true}));
+    instance.onParticipantUpdate(selfRow({can_self_unmute: true}));
+    expect(changeUserMuted).toHaveBeenCalledExactlyOnceWith(NULL_PEER_ID, true);
+    expect(audioTrack.enabled).toBe(false);
+  });
+
+  it('gives the sound back on a second press before the server lists us, with nothing to tell the server', async() => {
+    const {instance, audioTrack} = makeInstance();
+    instances.push(instance);
+    const changeUserMuted = vi.spyOn(instance, 'changeUserMuted').mockResolvedValue(undefined);
+
+    await instance.toggleMuted();
+    await instance.toggleMuted();
+    expect(audioTrack.enabled).toBe(true);
+
+    instance.onParticipantUpdate(selfRow({can_self_unmute: true}));
+    expect(changeUserMuted).not.toHaveBeenCalled();
+    expect(audioTrack.enabled).toBe(true);
+  });
+
   it('asks the controller to rejoin when the server reports our source as left', () => {
     const {instance, audioTrack, hangUp} = makeInstance();
     instances.push(instance);
@@ -253,10 +283,12 @@ describe('GroupCallInstance self participant row', () => {
       expect(standIn).toMatchObject({pFlags: {self: true}, source: 0});
       expect(standIn.pFlags.muted).toBeUndefined();
       expect(instance.isMicrophoneMuted).toBe(false);
+      expect(instance.state).toBe(GROUP_CALL_STATE.UNMUTED);
       audioTrack.enabled = false;
       const muted = (await instance.getParticipantRow(rootScope.myId))!;
       expect(muted.pFlags.muted).toBe(true);
       expect(instance.isMicrophoneMuted).toBe(true);
+      expect(instance.state).toBe(GROUP_CALL_STATE.MUTED);
       expect(muted.date).toBe(standIn.date);
       expect(await instance.getParticipantRow((7 as UserId).toPeerId(false))).toBeUndefined();
       expect(await instance.getParticipantByPeerId(rootScope.myId)).toBeUndefined();

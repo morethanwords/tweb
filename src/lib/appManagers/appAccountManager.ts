@@ -450,6 +450,23 @@ export default class AppAccountManager extends AppManager {
     });
   }
 
+  public sendConfirmPhoneCode(hash: string) {
+    return this.apiManager.invokeApi('account.sendConfirmPhoneCode', {
+      hash,
+      settings: {
+        _: 'codeSettings',
+        pFlags: {}
+      }
+    });
+  }
+
+  public confirmPhone(phoneCodeHash: string, code: string) {
+    return this.apiManager.invokeApi('account.confirmPhone', {
+      phone_code_hash: phoneCodeHash,
+      phone_code: code
+    });
+  }
+
   public resetLoginEmail(phoneNumber: string, phoneCodeHash: string) {
     return this.apiManager.invokeApi('auth.resetLoginEmail', {
       phone_number: phoneNumber,

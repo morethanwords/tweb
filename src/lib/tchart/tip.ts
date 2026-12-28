@@ -34,6 +34,7 @@ export default class TTip {
   private $tipScroller: HTMLElement;
   private bodyTimeout: number;
   private detailCallbacks?: any[];
+  private detailX: number | undefined;
   private prevXInd?: number;
   private isDarkMode: boolean;
   private lastCurPieItemInd?: number;
@@ -272,16 +273,25 @@ export default class TTip {
 
     this.abortDetailCallbacks();
 
+    this.detailX = x;
     const dataPromise = this.opts.data.detailsFunc(x);
 
     this.detailCallbacks = this.detailCallbacks || [];
 
+    const onError = () => {
+      this.abortDetailCallbacks();
+      this.$tip.classList.remove('tchart--tip__loading');
+      // the mouse can be on another day by now
+      if(this.prevXInd !== undefined && this.opts.data.x[this.prevXInd] === x) {
+        this.$tip.classList.add('tchart--tip__error');
+      }
+    };
+
     const successDetailCallback = (val: any) => {
       if((successDetailCallback as any).cancelled) return;
-      this.$tip.classList.remove('tchart--tip__loading');
 
       if(!val || !val.columns) {
-        this.$tip.classList.add('tchart--tip__error');
+        onError();
         return;
       }
 
@@ -293,8 +303,7 @@ export default class TTip {
     const errorDetailCallback = (val: any) => {
       if((errorDetailCallback as any).cancelled) return;
       console.log('error:', val);
-      this.$tip.classList.remove('tchart--tip__loading');
-      this.$tip.classList.add('tchart--tip__error');
+      onError();
     };
 
     this.detailCallbacks.push(successDetailCallback);
@@ -598,10 +607,9 @@ export default class TTip {
     const offsetForBarGraphMain = opts.graphStyle === 'bar' || opts.graphStyle === 'step' ? this.opts.data.mainPeriodLen : 0;
     const offsetForBarGraphScale = offsetForBarGraphMain * (1 - zoomMorph);
 
-    this.abortDetailCallbacks();
-
     this.$tip.classList.remove('tchart--tip__error');
-    this.$tip.classList.remove('tchart--tip__loading');
+    // the mouse is hardly ever still between a click on a day and its answer: moving it must not drop the zoom asked for
+    if(!params.isMove) this.abortDetailCallbacks();
 
     if(opts.graphStyle === 'area' && state.zoomMode) {
       this.renderPieTooltip(params);
@@ -637,6 +645,7 @@ export default class TTip {
       }
     }
 
+    this.$tip.classList.toggle('tchart--tip__loading', !!this.detailCallbacks && opts.data.x[xInd] === this.detailX);
 
     if(opts.graphStyle === 'bar') {
       opts.animator.add([{

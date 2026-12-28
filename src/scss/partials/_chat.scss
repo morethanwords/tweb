@@ -168,6 +168,15 @@
       @include send-button-plane;
     }
 
+    .btn-send-icon-stop {
+      @include stop-square;
+
+      // * high contrast paints every background the button's own colour, and the square is nothing but a background
+      @media (forced-colors: active) {
+        background-color: ButtonText;
+      }
+    }
+
 		&.send .btn-send-icon-send,
 		&.record .btn-send-icon-record,
 		&.record-video .btn-send-icon-record-video,
@@ -431,8 +440,7 @@
   --rich-message-input-expanded-height: calc(
     100% -
     var(--chat-topbar-height) -
-    var(--topbar-floating-call-height) -
-    var(--topbar-floating-audio-height) -
+    var(--topbar-floating-height) -
     .625rem
   );
 
@@ -631,6 +639,14 @@
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
+}
+
+.topbar,
+.chat-input,
+.bubbles-scrollable,
+.bubbles-remover-container,
+.chat-tips-mount {
+  @include end-column-widths;
 }
 
 .chat {

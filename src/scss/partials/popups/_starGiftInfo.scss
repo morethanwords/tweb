@@ -78,7 +78,7 @@
   flex-direction: row;
   gap: 0.125rem;
   color: var(--green-color);
-  font-weight: 500;
+  font-weight: var(--font-weight-bold);
 }
 
 .popup-star-gift-info-collectible-number .peer-title {

@@ -29,7 +29,15 @@ export default class AppSeamlessLoginManager extends AppManager {
     });
   }
 
-  public acceptUrlAuth(url: string, peerId?: PeerId, mid?: number, buttonId?: number, writeAllowed?: boolean) {
+  public acceptUrlAuth(
+    url: string,
+    peerId?: PeerId,
+    mid?: number,
+    buttonId?: number,
+    writeAllowed?: boolean,
+    matchCode?: string,
+    sharePhoneNumber?: boolean
+  ) {
     if(
       peerId &&
       mid &&
@@ -46,10 +54,20 @@ export default class AppSeamlessLoginManager extends AppManager {
       msg_id: mid ? getServerMessageId(mid) : undefined,
       peer: peerId ? this.appPeersManager.getInputPeerById(peerId) : undefined,
       url,
-      write_allowed: writeAllowed
+      write_allowed: writeAllowed,
+      match_code: matchCode,
+      share_phone_number: sharePhoneNumber
     }).then((urlAuthResult) => {
       return urlAuthResult as Exclude<UrlAuthResult, UrlAuthResult.urlAuthResultRequest>;
     });
+  }
+
+  public declineUrlAuth(url: string) {
+    return this.apiManager.invokeApi('messages.declineUrlAuth', {url});
+  }
+
+  public checkUrlAuthMatchCode(url: string, matchCode: string) {
+    return this.apiManager.invokeApi('messages.checkUrlAuthMatchCode', {url, match_code: matchCode});
   }
 
   public getWebAuthorizations() {

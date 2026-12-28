@@ -185,7 +185,7 @@ const ChatFolders: Component = () => {
           attachClickEvent(createdRow.container, async() => {
             const filter = await tab.managers.filtersStorage.getFilter(filterId);
             tab.slider.createTab(AppEditFolderTab).open({...initArgs, initFilter: filter});
-          }, {listenerSetter: createdRow.listenerSetter});
+          }, {listenerSetter: createdRow.listenerSetter, pressOnClick: true});
         }
 
         filtersRendered[filter.id] = createdRow;

@@ -1,4 +1,5 @@
 import '@helpers/peerIdPolyfill';
+import {ONE_DAY} from '@helpers/date';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
@@ -6,6 +7,7 @@ import {SERVICE_PEER_ID} from '@appManagers/constants';
 import {Message} from '@layer';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import {makeChannelIds} from '@/tests/helpers/channelIds';
+import {makeTimeManager, SERVER_NOW} from '@/tests/helpers/deviceClock';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 import {makeLocalTranscriptionsStorages} from '@/tests/helpers/localTranscriptionsStorage';
 
@@ -31,6 +33,7 @@ describe('deleting messages of albums', () => {
       groupedMessagesStorage,
       deletedMessages: new Set(),
       missingMessages: new Set(),
+      appPeersManager: {},
       appTranslationsManager: {resetMessageTranslations: vi.fn()}
     });
     for(const method of [
@@ -196,14 +199,14 @@ describe('deleting failed and local changelog messages', () => {
   }
 
   describe('deleting a message whose send failed', () => {
-    function setup() {
+    function setup(kind: 'message' | 'messageService' = 'message') {
       const idsManager = new AppMessagesIdsManager();
       const sentMid = idsManager.generateMessageId(10, 77 as ChatId);
       const failedMid = idsManager.generateTempMessageId(10, 77 as ChatId);
       const messages: {[mid: number]: Message.message} = {
         [sentMid]: {_: 'message', id: 10, mid: sentMid, peerId, pFlags: {out: true}, date: 0, message: 'sent'} as Message.message,
         [failedMid]: {
-          _: 'message',
+          _: kind,
           id: failedMid,
           mid: failedMid,
           peerId,
@@ -221,8 +224,12 @@ describe('deleting failed and local changelog messages', () => {
       return {manager, invokeApi, cancelPendingMessage, sentMid, failedMid};
     }
 
-    test('calls the send off and asks the server for nothing', async() => {
-      const {manager, invokeApi, cancelPendingMessage, failedMid} = setup();
+    test.each([
+      'message',
+      // * a transfer of Grams
+      'messageService'
+    ] as const)('calls the send off and asks the server for nothing (%s)', async(kind) => {
+      const {manager, invokeApi, cancelPendingMessage, failedMid} = setup(kind);
 
       await manager.deleteMessages(peerId, [failedMid]);
 
@@ -274,45 +281,40 @@ describe('deleting failed and local changelog messages', () => {
   });
 });
 
+/** A manager whose requests to delete a history are answered with these offsets, one a round: `offset > 0` while there is more to delete */
+function createFlushingManager(offsets: number[], messages: {mid: number, fromId?: PeerId, date?: number}[]) {
+  const manager = Object.create(AppMessagesManager.prototype) as any;
+  const calls: {method: string, params: any}[] = [];
+  manager.apiManager = {
+    invokeApiSingleProcess: vi.fn(({method, params, processResult}) => {
+      calls.push({method, params});
+      return Promise.resolve(processResult({pts: calls.length, pts_count: 1, offset: offsets[calls.length - 1] ?? 0}));
+    })
+  };
+  manager.apiUpdatesManager = {processLocalUpdate: vi.fn()};
+  manager.appWidgetsManager = {deleteWidgetStorageOf: vi.fn()};
+  manager.appStoragesManager = makeLocalTranscriptionsStorages();
+  manager.appPeersManager = {
+    isSavedDialog: () => false,
+    isBotforum: () => false,
+    isForum: () => false,
+    getInputPeerById: (peerId: PeerId) => ({_: 'inputPeer', peerId})
+  };
+  manager.appChatsManager = {getChannelInput: (chatId: ChatId) => ({_: 'inputChannel', chatId})};
+  manager.getHistoryMessagesStorage = () => new Map(messages.map((message) => [message.mid, message]));
+  manager.isEphemeralMessage = () => false;
+  manager.processLocalDeleteMessages = vi.fn();
+  return {manager, calls};
+}
+
 describe('Deleting a participant\'s history', () => {
   const channelPeerId = (100 as ChatId).toPeerId(true);
   const participantPeerId = (200 as UserId).toPeerId(false);
   const otherPeerId = (201 as UserId).toPeerId(false);
 
-  /**
-   * `channels.deleteParticipantHistory` answers `offset > 0` while the participant has more messages: every next round
-   * deletes the same participant's, never the whole chat's.
-   */
-  function createManager(offsets: number[]) {
-    const manager = Object.create(AppMessagesManager.prototype) as any;
-    const calls: {method: string, params: any}[] = [];
-    manager.apiManager = {
-      invokeApiSingleProcess: vi.fn(({method, params, processResult}) => {
-        calls.push({method, params});
-        return Promise.resolve(processResult({pts: calls.length, pts_count: 1, offset: offsets[calls.length - 1] ?? 0}));
-      })
-    };
-    manager.apiUpdatesManager = {processLocalUpdate: vi.fn()};
-    manager.appWidgetsManager = {deleteWidgetStorageOf: vi.fn()};
-    manager.appStoragesManager = makeLocalTranscriptionsStorages();
-    manager.appPeersManager = {
-      isSavedDialog: () => false,
-      isBotforum: () => false,
-      isForum: () => false,
-      getInputPeerById: (peerId: PeerId) => ({_: 'inputPeer', peerId})
-    };
-    manager.appChatsManager = {getChannelInput: (chatId: ChatId) => ({_: 'inputChannel', chatId})};
-    manager.getHistoryMessagesStorage = () => new Map([
-      [1, {mid: 1, fromId: participantPeerId}],
-      [2, {mid: 2, fromId: otherPeerId}]
-    ]);
-    manager.isEphemeralMessage = () => false;
-    manager.processLocalDeleteMessages = vi.fn();
-    return {manager, calls};
-  }
-
+  // * a round that forgot the participant would delete the whole chat's messages
   it('asks for the same participant\'s messages in every round', async() => {
-    const {manager, calls} = createManager([5, 3, 0]);
+    const {manager, calls} = createFlushingManager([5, 3, 0], [{mid: 1, fromId: participantPeerId}, {mid: 2, fromId: otherPeerId}]);
     await manager.doFlushHistory({peerId: channelPeerId, participantPeerId});
 
     expect(calls.map(({method}) => method)).toEqual([
@@ -326,6 +328,29 @@ describe('Deleting a participant\'s history', () => {
 
     expect(manager.processLocalDeleteMessages).toHaveBeenCalledTimes(1);
     expect(manager.processLocalDeleteMessages).toHaveBeenCalledWith(channelPeerId, [1]);
+  });
+});
+
+describe('Deleting the days picked in the calendar', () => {
+  const peerId = (200 as UserId).toPeerId(false);
+
+  it('asks for them by the server\'s clock in every round, and takes away here what is shown under them', async() => {
+    const serverTimeOffset = -3600;
+    const minDate = SERVER_NOW;
+    const maxDate = minDate + ONE_DAY - 1;
+    const {manager, calls} = createFlushingManager(
+      [5, 0],
+      [minDate - 1, minDate, maxDate, maxDate + 1].map((date, idx) => ({mid: idx + 1, date}))
+    );
+    manager.timeManager = makeTimeManager(serverTimeOffset);
+
+    await manager.doFlushHistory({peerId, justClear: true, minDate, maxDate});
+
+    expect(calls.map(({method, params}) => [method, params.min_date, params.max_date])).toEqual([
+      ['messages.deleteHistory', minDate + serverTimeOffset, maxDate + serverTimeOffset],
+      ['messages.deleteHistory', minDate + serverTimeOffset, maxDate + serverTimeOffset]
+    ]);
+    expect(manager.processLocalDeleteMessages).toHaveBeenLastCalledWith(peerId, [2, 3]);
   });
 });
 

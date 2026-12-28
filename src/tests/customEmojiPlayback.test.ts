@@ -12,6 +12,7 @@ import {emitResize} from '@/tests/mocks/resizeObserver';
 import makeAnimatedCustomEmoji from '@/tests/mocks/customEmojiDocument';
 import {compositor, invokeCompositorVoid as send} from '@/tests/mocks/customEmojiRenderer';
 import type LottiePlayer from '@lib/lottie/lottiePlayer';
+import type {AnimationItemGroup} from '@components/animationIntersector';
 
 let player: LottiePlayer;
 const canvasSize = {width: 50, height: 30};
@@ -72,7 +73,7 @@ afterEach(async() => {
   send.mockReset();
 });
 
-async function mount(isSelectable = false, animationGroup: 'EMOJI' | 'chat' = 'EMOJI', docId = '1') {
+async function mount(isSelectable = false, animationGroup: AnimationItemGroup = 'EMOJI', docId = '1') {
   const row = document.createElement('div');
   row.className = 'scrollable';
   const renderer = Renderer.create({customEmojiSize: makeMediaSize(20, 20), middleware: owner.get(), isSelectable, animationGroup});
@@ -93,6 +94,12 @@ async function mount(isSelectable = false, animationGroup: 'EMOJI' | 'chat' = 'E
   const first = await addCopy(5);
   const ticks = vi.spyOn(renderer, 'checkForAnyFrame');
   return {renderer, row, ...first, ticks, addCopy};
+}
+
+function expectOffsets(offsets: number[]) {
+  expect(send).toHaveBeenCalledWith('setOffsets', {batch: [{
+    rendererId: expect.any(Number), groups: [{groupId: '1', offsets}]
+  }]});
 }
 
 async function captureDraws() {
@@ -615,13 +622,22 @@ describe('shared emoji clock', () => {
     await Promise.resolve();
     vi.advanceTimersToNextFrame();
     expect(send).toHaveBeenCalledWith('suspendRenderer', expect.objectContaining({suspended: false}), undefined);
-    expect(send).toHaveBeenCalledWith('setOffsets', {batch: [{
-      rendererId: expect.any(Number), groups: [{groupId: '1', offsets: [0, 25, 20]}]
-    }]});
+    expectOffsets([0, 25, 20]);
     const resumed = await countTicks();
     expect({outside, blurred}).toEqual({outside: 0, blurred: 0});
     expect(playing).toBe(1);
     expect(resumed).toBe(1);
+  });
+
+  // Taken for 100 px wide, the renderer would have its last emoji drawn past the edge of its canvas, that is, not drawn.
+  it('draws an emoji at its own size and place while its message, of a fractional width, is scaled', async() => {
+    const {renderer, intersect, rect} = await mount();
+    renderer.style.width = '99.5px';
+    vi.spyOn(renderer, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 24.875, 24.875));
+    rect.mockReturnValue(new DOMRect(29.875, 20, 5, 5));
+    intersect(true);
+    await vi.advanceTimersByTimeAsync(50);
+    expectOffsets([40, 79.5, 20]);
   });
 
   it('only ticks at frame rate while an on-page canvas is playing', async() => {
@@ -759,5 +775,95 @@ describe('shared emoji clock', () => {
     await vi.advanceTimersByTimeAsync(1100);
     expect(player.remove).toHaveBeenCalledOnce();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('canvases out of sight', () => {
+  const SCREEN = 400;
+
+  /** `place` scrolls the canvas to that many screens below what is seen, `seen` the first time leaves a picture on it */
+  async function mountInChat({group = 'chat-1', seen = true}: {group?: AnimationItemGroup, seen?: boolean} = {}) {
+    const mounted = await mount(false, group);
+    const {renderer, row, intersect} = mounted;
+    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, SCREEN));
+    const box = vi.spyOn(renderer, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 20));
+    const nextFrame = () => vi.advanceTimersByTimeAsync(20);
+    const place = async(screens: number) => {
+      box.mockReturnValue(new DOMRect(0, screens > 0 ? SCREEN * (1 + screens) : 0, 300, 20));
+      row.dispatchEvent(new Event('scroll'));
+      await nextFrame();
+      return renderer.style.visibility;
+    };
+    if(seen) {
+      intersect(true);
+      await nextFrame();
+      intersect(false);
+    }
+
+    return {...mounted, nextFrame, place};
+  }
+
+  it('takes off a canvas far below and puts it back a screen before it is seen', async() => {
+    const playing = await mountInChat(), {place} = await mountInChat();
+    playing.intersect(true);
+    await playing.nextFrame();
+    expect(await place(1.4)).toBe('');
+    expect(await place(1.6)).toBe('hidden');
+    expect(await place(1.1)).toBe('hidden');
+    expect(await place(1)).toBe('');
+    expect(playing.renderer.style.visibility).toBe('');
+  });
+
+  it('settles all of them when the first one has to change', async() => {
+    const playing = await mountInChat(), a = await mountInChat(), b = await mountInChat();
+    playing.intersect(true);
+    await a.place(1.4);
+    expect(a.renderer.style.visibility).toBe('');
+    await b.place(1.6);
+    expect([a, b].map(({renderer}) => renderer.style.visibility)).toEqual(['hidden', 'hidden']);
+    await a.place(1.2);
+    expect(a.renderer.style.visibility).toBe('hidden');
+    await b.place(0.9);
+    expect([a, b].map(({renderer}) => renderer.style.visibility)).toEqual(['', '']);
+  });
+
+  it('has one with nothing drawn on it only while it is in sight', async() => {
+    const playing = await mountInChat(), {place, renderer} = await mountInChat({seen: false});
+    playing.intersect(true);
+    expect(renderer.lastSentOffsets.size).toBe(0);
+    expect(await place(0.6)).toBe('hidden');
+    expect(await place(0.1)).toBe('hidden');
+    expect(await place(0)).toBe('');
+  });
+
+  it.each([
+    ['nothing plays any more', (playing: Awaited<ReturnType<typeof mountInChat>>) => playing.intersect(false)],
+    ['the window is blurred', () => { idle.isIdle = true; }]
+  ])('puts them back at once when %s: nothing measures them then', async(_, stop) => {
+    const playing = await mountInChat(), {place, renderer} = await mountInChat();
+    playing.intersect(true);
+    expect(await place(3)).toBe('hidden');
+    stop(playing);
+    await Promise.resolve();
+    expect(renderer.style.visibility).toBe('');
+    expect(await place(5)).toBe('');
+  });
+
+  it('leaves alone a chat held still, a canvas out of the page and those that are not of messages', async() => {
+    const playing = await mountInChat({group: 'EMOJI'}), inChat = await mountInChat(), detached = await mountInChat({group: 'chat-2'});
+    playing.intersect(true);
+    expect(await inChat.place(3)).toBe('hidden');
+    expect(await detached.place(3)).toBe('hidden');
+    detached.row.remove();
+    expect(detached.renderer.style.visibility).toBe('');
+    intersector.lockIntersectionGroup('chat-1');
+    try {
+      expect(await inChat.place(4)).toBe('');
+    } finally {
+      intersector.unlockIntersectionGroup('chat-1');
+    }
+
+    const inPanel = await mountInChat({group: 'emoticons-dropdown'});
+    expect(await inPanel.place(5)).toBe('');
   });
 });

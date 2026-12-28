@@ -29,7 +29,6 @@ const PAGE_CHATS_PADDING_CHAT_DESKTOP = 16;
 const PAGE_CHATS_PADDING_CHAT_HANDHELD = 8;
 const PAGE_CHATS_PADDING = PAGE_CHATS_PADDING_ROOT_DESKTOP;
 const CHAT_WIDTH_MAX = 696;
-const RIGHT_SIDEBAR_FITS_EXTRA = 64;
 
 const STORAGE_KEY_LEFT = SIDEBAR_LEFT_WIDTH_KEY;
 const STORAGE_KEY_RIGHT = 'sidebar-right-width';
@@ -139,16 +138,19 @@ const last = {
   layout: -1,
   right: -1,
   middle: -1,
-  defaultColumn: -1,
   foldersWidth: -1,
   foldersOffset: -1,
-  chatWidth: -1,
-  rightSidebarFits: -1,
+  chatWidth: '',
   pageChatsPaddingRoot: -1,
   pageChatsPaddingChat: -1,
   floats: undefined as boolean | undefined
 };
 let installed = false;
+
+// Kept once found: Document PiP takes them into another document. Null while the page has none yet, and the next call looks again.
+let leftColumn: HTMLElement | null = null;
+let centerColumn: HTMLElement | null = null;
+let rightColumn: HTMLElement | null = null;
 
 export default function updateColumnWidths(): void {
   const root = document.documentElement;
@@ -161,7 +163,6 @@ export default function updateColumnWidths(): void {
   const safeAreaPaddingX = (parseFloat(rootStyle.paddingLeft) || 0) + (parseFloat(rootStyle.paddingRight) || 0);
   const availableWidth = vw - safeAreaPaddingX;
 
-  const defaultColumnWidth = Math.min(vw, DEFAULT_COLUMN_WIDTH);
   const visualLeftWidth = computeVisualLeftWidth();
   const layoutLeftWidth = computeLayoutLeftWidth();
   const rightWidth = computeRightWidth();
@@ -181,29 +182,34 @@ export default function updateColumnWidths(): void {
   const chatAvailableWidth = (isMobile || isFloatingLeft) ?
     middleWidth :
     availableWidth - foldersOffset - layoutLeftWidth - PAGE_CHATS_PADDING * 3;
-  const chatWidth = isMobile ? vw : Math.min(chatAvailableWidth, CHAT_WIDTH_MAX);
-  const rightSidebarFits = DEFAULT_COLUMN_WIDTH * 2 + CHAT_WIDTH_MAX + RIGHT_SIDEBAR_FITS_EXTRA;
+  // Said through `100vw`, so that it stays the same text while the window is resized: written on the root, it restyles the whole page.
+  const chatWidth = !isMobile && chatAvailableWidth >= CHAT_WIDTH_MAX ?
+    CHAT_WIDTH_MAX + 'px' :
+    `calc(100vw - ${vw - chatAvailableWidth}px)`;
   const pageChatsPaddingRoot = isMobile ? PAGE_CHATS_PADDING_ROOT_HANDHELD : PAGE_CHATS_PADDING_ROOT_DESKTOP;
   const pageChatsPaddingChat = isMobile ? PAGE_CHATS_PADDING_CHAT_HANDHELD : PAGE_CHATS_PADDING_CHAT_DESKTOP;
 
-  if(last.defaultColumn !== defaultColumnWidth) {
-    root.style.setProperty('--default-column-width', defaultColumnWidth + 'px');
-    last.defaultColumn = defaultColumnWidth;
-  }
-  if(last.visual !== visualLeftWidth) {
-    root.style.setProperty('--left-column-visual-width', visualLeftWidth + 'px');
+  leftColumn ??= document.getElementById('column-left');
+  centerColumn ??= document.getElementById('column-center');
+  rightColumn ??= document.getElementById('column-right');
+
+  // These change at every step of a sidebar's drag, so they are given to the columns that read them, not to the root, and go no
+  // deeper than their readers (the `end-column-widths` mixin).
+  if(leftColumn && last.visual !== visualLeftWidth) {
+    leftColumn.style.setProperty('--left-column-visual-width', visualLeftWidth + 'px');
     last.visual = visualLeftWidth;
   }
-  if(last.layout !== layoutLeftWidth) {
-    root.style.setProperty('--left-column-width', layoutLeftWidth + 'px');
+  if(centerColumn && last.layout !== layoutLeftWidth) {
+    centerColumn.style.setProperty('--left-column-width', layoutLeftWidth + 'px');
     last.layout = layoutLeftWidth;
   }
-  if(last.right !== rightWidth) {
-    root.style.setProperty('--right-column-width', rightWidth + 'px');
+  if(centerColumn && rightColumn && last.right !== rightWidth) {
+    centerColumn.style.setProperty('--right-column-width', rightWidth + 'px');
+    rightColumn.style.setProperty('--right-column-width', rightWidth + 'px');
     last.right = rightWidth;
   }
-  if(last.middle !== middleWidth) {
-    root.style.setProperty('--middle-column-width', middleWidth + 'px');
+  // Read on phones alone (_profile.scss)
+  if(isMobile && last.middle !== middleWidth) {
     root.style.setProperty('--middle-column-width-value', '' + middleWidth);
     last.middle = middleWidth;
   }
@@ -216,26 +222,16 @@ export default function updateColumnWidths(): void {
     last.foldersOffset = foldersOffset;
   }
   if(last.chatWidth !== chatWidth) {
-    root.style.setProperty('--chat-width', chatWidth + 'px');
+    root.style.setProperty('--chat-width', chatWidth);
     last.chatWidth = chatWidth;
-  }
-  if(last.rightSidebarFits !== rightSidebarFits) {
-    root.style.setProperty('--right-sidebar-fits', rightSidebarFits + 'px');
-    last.rightSidebarFits = rightSidebarFits;
   }
   if(last.pageChatsPaddingRoot !== pageChatsPaddingRoot) {
     root.style.setProperty('--page-chats-padding', pageChatsPaddingRoot + 'px');
     last.pageChatsPaddingRoot = pageChatsPaddingRoot;
   }
-  if(last.pageChatsPaddingChat !== pageChatsPaddingChat) {
-    const center = document.getElementById('column-center');
-    // Skip the cache update if #column-center isn't in the DOM yet (initial
-    // module-import run before HTML parse reaches the chat container) so
-    // the next call retries.
-    if(center) {
-      center.style.setProperty('--page-chats-padding', pageChatsPaddingChat + 'px');
-      last.pageChatsPaddingChat = pageChatsPaddingChat;
-    }
+  if(centerColumn && last.pageChatsPaddingChat !== pageChatsPaddingChat) {
+    centerColumn.style.setProperty('--page-chats-padding', pageChatsPaddingChat + 'px');
+    last.pageChatsPaddingChat = pageChatsPaddingChat;
   }
   if(last.floats !== floats) {
     document.body.classList.toggle('right-column-floats', floats);

@@ -46,7 +46,7 @@ vi.mock('@components/checkboxField', () => ({default: class CheckboxField {}}));
 vi.mock('@components/icon', () => ({default: () => document.createElement('span')}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 
-import {banParticipantFromCommunity, confirmDeleteMegagroupMessages, getModerateOptionsFor} from '@components/popups/deleteMegagroupMessagesActions';
+import {banParticipantFromCommunity, confirmDeleteMegagroupMessages, getModerateOptionsFor, isGroupOwnAuthor} from '@components/popups/deleteMegagroupMessagesActions';
 import CheckboxFields, {CheckboxFieldsField} from '@components/checkboxFields';
 import ListenerSetter from '@helpers/listenerSetter';
 import '@helpers/peerIdPolyfill';
@@ -401,7 +401,7 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
     const linkedChannelPeerId = (300 as ChatId).toPeerId(true);
     const getChatFull = vi.fn().mockResolvedValue({
       _: 'channelFull',
-      linked_chat_id: chatPeerId.toChatId()
+      linked_chat_id: linkedChannelPeerId.toChatId()
     });
     const getChat = vi.fn();
     const hasRights = vi.fn();
@@ -434,7 +434,7 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
       deleteAllReactions: false,
       banOrRestrict: false
     });
-    expect(getChatFull).toHaveBeenCalledWith(linkedChannelPeerId.toChatId());
+    expect(getChatFull).toHaveBeenCalledWith(chatPeerId.toChatId());
     expect(getChat).not.toHaveBeenCalled();
     expect(hasRights).not.toHaveBeenCalled();
     expect(isPublic).not.toHaveBeenCalled();
@@ -476,6 +476,44 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
     expect(getParticipant).not.toHaveBeenCalled();
   });
 
+  it('offers for messages only what the admin has the right to', async() => {
+    const options = await getModerateOptionsFor({
+      managers: {
+        appChatsManager: {
+          hasRights: vi.fn(async(_chatId: ChatId, action: string) => action === 'delete_messages')
+        }
+      }
+    } as any, chatPeerId);
+
+    expect(options).toMatchObject({
+      deleteAllMessages: true,
+      deleteAllReactions: true,
+      banOrRestrict: false
+    });
+  });
+
+  it('knows the group and the channel it discusses from the other authors', async() => {
+    const linkedChannelPeerId = (300 as ChatId).toPeerId(true);
+    const otherChannelPeerId = (301 as ChatId).toPeerId(true);
+    const managers = {
+      appProfileManager: {
+        getChatFull: vi.fn(async(chatId: ChatId) => {
+          if(chatId !== chatPeerId.toChatId()) throw {type: 'CHANNEL_PRIVATE'};
+          return {_: 'channelFull', linked_chat_id: linkedChannelPeerId.toChatId()};
+        })
+      }
+    } as any;
+
+    expect(await isGroupOwnAuthor(managers, chatPeerId, chatPeerId)).toBe(true);
+    expect(await isGroupOwnAuthor(managers, chatPeerId, linkedChannelPeerId)).toBe(true);
+    expect(await isGroupOwnAuthor(managers, chatPeerId, otherChannelPeerId)).toBe(false);
+    expect(await isGroupOwnAuthor(managers, chatPeerId, selectedPeerId)).toBe(false);
+
+    const switched = {type: 'MIDDLEWARE'};
+    managers.appProfileManager.getChatFull.mockRejectedValue(switched);
+    await expect(isGroupOwnAuthor(managers, chatPeerId, linkedChannelPeerId)).rejects.toBe(switched);
+  });
+
   it('exposes and executes Community-wide moderation for a linked group', async() => {
     const communityId = 400 as ChatId;
     const getPeerLinkedCommunityId = vi.fn().mockResolvedValue(communityId);
@@ -487,6 +525,7 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
     const options = await getModerateOptionsFor({
       managers: {
         appProfileManager: {getChatFull},
+        appChatsManager: {hasRights: vi.fn().mockResolvedValue(true)},
         appCommunitiesManager: {
           getPeerLinkedCommunityId,
           hasRights

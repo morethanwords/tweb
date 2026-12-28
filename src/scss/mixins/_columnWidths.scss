@@ -1,0 +1,8 @@
+// The side columns' widths, inherited from #column-center and #column-right (helpers/updateColumnWidths.ts), change at every step of a
+// sidebar's drag, and a custom property is worked out anew for every element it comes down to: so not in what lies below the boxes that
+// read them. A style rule for those boxes alone (createStyleRule) is no gain in Safari and Firefox, and `inherit` of a non-inherited
+// `@property` keeps the old value in Safari.
+@mixin end-column-widths {
+  --left-column-width: initial;
+  --right-column-width: initial;
+}

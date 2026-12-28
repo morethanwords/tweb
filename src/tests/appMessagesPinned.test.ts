@@ -3,6 +3,7 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {FOLDER_ID_ALL} from '@appManagers/constants';
 import {Message, Update} from '@layer';
 import {createDialogsStorage, makeDialog} from '@/tests/helpers/dialogsStorage';
+import outputPeer from '@/tests/helpers/outputPeer';
 import {stubModifyMessage} from '@/tests/helpers/modifyMessageStub';
 
 describe('pinned messages cache invalidation', () => {
@@ -183,6 +184,97 @@ describe('unpinning all the messages of a chat', () => {
 
     expect([...storage.values()].map((message: Message.message) => !!message.pFlags.pinned)).toEqual([false, false, false]);
     expect(setMessageToStorage.mock.calls.map(([, message]) => message.mid)).toEqual([1, 3]);
+  });
+});
+
+describe('the pins of one thread', () => {
+  const channelPeerId = (42 as ChatId).toPeerId(true);
+  const aliceId = (7 as UserId).toPeerId(false);
+  const bobId = (8 as UserId).toPeerId(false);
+  const topicId = 100;
+
+  function setup(kind: 'monoforum' | 'forum') {
+    const manager = new AppMessagesManager();
+    const storage = (manager as any).createMessageStorage(channelPeerId, 'history');
+    const make = (mid: number, thread: Partial<Message.message>) => {
+      storage.set(mid, {_: 'message', id: mid, mid, peerId: channelPeerId, pFlags: {pinned: true}, date: 0, message: '', ...thread} as Message.message);
+    };
+    if(kind === 'monoforum') {
+      make(101, {saved_peer_id: outputPeer(aliceId)});
+      make(102, {saved_peer_id: outputPeer(bobId)});
+    } else {
+      make(101, {reply_to: {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: topicId}});
+      make(102, {reply_to: {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: 90}});
+    }
+
+    const invokeApiSingle = vi.fn().mockResolvedValue({_: 'messages.affectedHistory', pts: 2, pts_count: 1, offset: 0});
+    const dispatchEvent = vi.fn();
+    Object.assign(manager as any, {
+      pinnedMessages: {},
+      apiManager: {invokeApiSingle},
+      apiUpdatesManager: {processLocalUpdate: vi.fn()},
+      appPeersManager: {
+        getInputPeerById: (peerId: PeerId) => ({input: peerId}),
+        isMonoforum: () => kind === 'monoforum',
+        isForum: () => kind === 'forum',
+        isBotforum: () => false
+      },
+      rootScope: {dispatchEvent}
+    });
+    vi.spyOn(manager, 'getHistoryMessagesStorage').mockReturnValue(storage);
+    stubModifyMessage(manager);
+    const getHistory = vi.spyOn(manager, 'getHistory').mockResolvedValue({count: 1, history: [101]} as any);
+
+    const pinnedMids = () => [...storage.values()].filter((message: any) => message.pFlags.pinned).map((message: any) => message.mid);
+    return {manager, invokeApiSingle, dispatchEvent, getHistory, pinnedMids};
+  }
+
+  test('unpinning all in a thread of a channel\'s direct messages leaves the other threads\' pins', async() => {
+    const {manager, invokeApiSingle, dispatchEvent, pinnedMids} = setup('monoforum');
+
+    await manager.unpinAllMessages(channelPeerId, aliceId);
+
+    expect(invokeApiSingle).toHaveBeenCalledExactlyOnceWith('messages.unpinAllMessages', {
+      peer: {input: channelPeerId},
+      saved_peer_id: {input: aliceId}
+    });
+    expect(pinnedMids()).toEqual([102]);
+    expect(dispatchEvent).toHaveBeenCalledWith('peer_pinned_messages', {peerId: channelPeerId, threadId: aliceId, unpinAll: true});
+  });
+
+  test('unpinning all in every thread at once names none', async() => {
+    const {manager, invokeApiSingle, pinnedMids} = setup('monoforum');
+
+    await manager.unpinAllMessages(channelPeerId);
+
+    expect(invokeApiSingle).toHaveBeenCalledExactlyOnceWith('messages.unpinAllMessages', {peer: {input: channelPeerId}});
+    expect(pinnedMids()).toEqual([]);
+  });
+
+  test('a forum topic is still named by its first message', async() => {
+    const {manager, invokeApiSingle, getHistory, pinnedMids} = setup('forum');
+
+    await manager.getPinnedMessage(channelPeerId, topicId);
+    expect(getHistory).toHaveBeenLastCalledWith(expect.objectContaining({threadId: topicId, monoforumThreadId: undefined}));
+
+    await manager.unpinAllMessages(channelPeerId, topicId);
+    expect(invokeApiSingle).toHaveBeenCalledExactlyOnceWith('messages.unpinAllMessages', {
+      peer: {input: channelPeerId},
+      top_msg_id: topicId
+    });
+    expect(pinnedMids()).toEqual([102]);
+  });
+
+  test('the pins of a thread of direct messages are looked for in it, and kept apart from the channel\'s', async() => {
+    const {manager, getHistory} = setup('monoforum');
+
+    await manager.getPinnedMessage(channelPeerId, aliceId);
+    expect(getHistory).toHaveBeenLastCalledWith(expect.objectContaining({threadId: undefined, monoforumThreadId: aliceId}));
+
+    getHistory.mockResolvedValue({count: 2, history: [102, 101]} as any);
+    await manager.getPinnedMessage(channelPeerId);
+    expect(getHistory).toHaveBeenLastCalledWith(expect.objectContaining({threadId: undefined, monoforumThreadId: undefined}));
+    expect([aliceId, undefined].map((threadId) => manager.getPinnedMessagesCount(channelPeerId, threadId))).toEqual([1, 2]);
   });
 });
 

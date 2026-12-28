@@ -123,6 +123,10 @@ export class LocalStorage<Storage extends Record<string, any>> {
     return true;
   }
 
+  public forgetCache() {
+    this.cache = {};
+  }
+
   public clear(preserveKeys: (keyof Storage)[] = []) {
     try {
       const obj: Partial<Storage> = {};
@@ -385,6 +389,11 @@ export default class LocalStorageController<Storage extends Record<string, any>>
 
   public toggleStorage(enabled: boolean, clearWrite: boolean) {
     return this.localStorageProxy<void>('toggleStorage', enabled, clearWrite);
+  }
+
+  /** What a tab has read or been told goes from its memory, as with the page: the keys of the time before the passcode too, which another tab has taken from the disk */
+  public forgetCache() {
+    this.storage.forgetCache();
   }
 
   private warnAboutEncrypting(methodName: string) {

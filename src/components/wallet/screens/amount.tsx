@@ -16,6 +16,7 @@ import classNames from '@helpers/string/classNames';
 import {formatNanoton, parseNanotonFromDecimal} from '@helpers/paymentsWrapCurrencyAmount';
 import {bindActiveWindowListener, getAppWindow} from '@helpers/appWindow';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import Currencies from '@config/currencies';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import {AvatarNewTsx} from '@components/avatarNew';
@@ -120,7 +121,7 @@ function chipAvatarImage(slot: HTMLElement): CanvasImageSource {
   const initials = avatar?.textContent?.trim();
   if(initials && style) {
     g.fillStyle = '#fff';
-    g.font = `500 ${size * 0.4}px ${style.fontFamily}`;
+    g.font = `${style.fontWeight} ${size * 0.4}px ${style.fontFamily}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillText(initials, size / 2, size / 2 + 1);
@@ -622,7 +623,11 @@ export default function WalletAmountScreen(props: {
       const params: WalletConfirmParams = {
         ...finalDraft(),
         canEncrypt: canEncrypt(),
-        openChat: props.params.openChat && !props.params.fromChat
+        openChat: props.params.openChat && !props.params.fromChat,
+        onComment: (text, isPublic) => {
+          setComment(text);
+          setMakePublic(isPublic);
+        }
       };
       wallet.router.push('confirm', params);
       return;
@@ -663,10 +668,11 @@ export default function WalletAmountScreen(props: {
     }
   };
 
-  createEffect(on([feeKey, gaslessRule, balanceKnown, balance], () => {
+  createEffect(on([feeKey, gaslessRule, balanceKnown, balance, () => props.active()], () => {
     clearTimeout(feeTimer);
     const revision = ++feeRevision;
-    if(!gaslessRule() || !balanceKnown() || !hasAmount() || exceedsBalance() || tooSmall() || (free() && !sendAll())) {
+    // * the engine quotes one transfer at a time: a quote from here would cancel the confirmation's
+    if(!props.active() || !gaslessRule() || !balanceKnown() || !hasAmount() || exceedsBalance() || tooSmall() || (free() && !sendAll())) {
       return;
     }
 
@@ -1131,5 +1137,5 @@ export default function WalletAmountScreen(props: {
 }
 
 function isImeOrRepeat(e: KeyboardEvent) {
-  return e.isComposing || e.keyCode === 229 || e.repeat;
+  return isImeKeyEvent(e) || e.repeat;
 }

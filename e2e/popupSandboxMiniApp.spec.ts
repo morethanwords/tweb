@@ -88,6 +88,29 @@ test('a Mini App on screen gives way to the link it opens, one out of sight open
   expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
 });
 
+for(const forcePopup of [false, true]) test(`nothing around a Mini App's frame can be scrolled, in ${forcePopup ? 'a popup' : 'the panel, minimized too'}`, async({page}) => {
+  await preparePopupSandbox(page, false);
+  await openMiniApp(page, {forcePopup});
+  // Firefox and Safari scroll these boxes as the app focuses a field of its own; here they are asked to directly.
+  const findScrolled = () => page.locator(`iframe[src^="${MINI_APP}"]`).evaluate((iframe) => {
+    const scrolled: string[] = [];
+    for(let element = iframe.parentElement; element; element = element.parentElement) {
+      element.scrollTop = 100;
+      if(element.scrollTop) scrolled.push(`${element.className || element.tagName}: ${element.scrollTop}`);
+      element.scrollTop = 0;
+    }
+    return scrolled;
+  });
+  // polled: in WebKit the popup itself is a little taller than the window while it opens
+  await expect.poll(findScrolled).toEqual([]);
+  if(forcePopup) return;
+
+  await page.getByRole('button', {name: 'Minimize'}).click();
+  await expect.poll(() => isBrowserShown(page)).toBe(false);
+  await page.waitForTimeout(500);
+  expect(await findScrolled()).toEqual([]);
+});
+
 test('a message a Mini App asks to share shows the link its card will be made from', async({page}) => {
   await preparePopupSandbox(page, false);
   await page.evaluate(() => window.popupSandbox.open('webApp/preparedMessageLinkPreview'));

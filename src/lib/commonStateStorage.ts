@@ -16,6 +16,7 @@ import IDBStorage, {getIDBDatabaseName} from '@lib/files/idb';
 import {BroadcastChannelWrapper, createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
+import EncryptionKeyStore from '@lib/passcode/keyStore';
 import EncryptedStorageLayer, {StorageLayer} from '@lib/encryptedStorageLayer';
 
 export type PasscodeStorageValue = {
@@ -232,14 +233,14 @@ function withNotificationsLock<T>(task: () => Promise<T>) {
 }
 
 /** `isReadable`: false for keys sealed under another passcode's key, which are taken for none: the count beside them is wrong then. */
-async function readPendingNotifications(): Promise<{pending: PendingNotifications, isReadable: boolean}> {
+async function readPendingNotifications(key: CryptoKey | undefined): Promise<{pending: PendingNotifications, isReadable: boolean}> {
   const stored = await commonStateStorage.get('pendingNotifications', false);
   if(!(stored instanceof Uint8Array)) {
     return {pending: stored || {}, isReadable: true};
   }
 
   // * a copy: decrypting takes the bytes away, from whoever else was given the same read
-  return EncryptedStorageLayer.decrypt(stored.slice()).then(
+  return EncryptedStorageLayer.decrypt(stored.slice(), key).then(
     (pending: PendingNotifications) => ({pending, isReadable: true}),
     () => ({pending: {}, isReadable: false})
   );
@@ -249,9 +250,20 @@ export async function getPendingNotificationsCount(): Promise<PendingNotificatio
   return (await commonStateStorage.get('pendingNotificationsCount', false)) || {};
 }
 
-export function modifyPendingNotifications(accountNumber: ActiveAccountNumber, modify: (keys: NotificationKey[]) => NotificationKey[]) {
+export async function modifyPendingNotifications(accountNumber: ActiveAccountNumber, modify: (keys: NotificationKey[]) => NotificationKey[]) {
+  // * waited for here, not under the lock: a tab behind the lock screen would hold up the others till it is unlocked
+  if(await DeferredIsUsingPasscode.isUsingPasscode()) await EncryptionKeyStore.get();
+
   return withNotificationsLock(async() => {
-    const {pending, isReadable} = await readPendingNotifications();
+    const isUsingPasscode = await DeferredIsUsingPasscode.isUsingPasscode();
+    const encryptionKey = isUsingPasscode ? EncryptionKeyStore.getUndeferred() ?? undefined : undefined;
+    // locked by its turn
+    if(isUsingPasscode && !encryptionKey) return false;
+
+    const {pending, isReadable} = await readPendingNotifications(encryptionKey);
+    // the passcode has been turned on or off meanwhile, and they have been emptied for that
+    if(await DeferredIsUsingPasscode.isUsingPasscode() !== isUsingPasscode) return false;
+
     const keys = pending[accountNumber] || [];
 
     let newKeys = modify(keys);
@@ -274,8 +286,8 @@ export function modifyPendingNotifications(accountNumber: ActiveAccountNumber, m
     }
 
     await commonStateStorage.set({
-      pendingNotifications: await DeferredIsUsingPasscode.isUsingPasscode() ?
-        (await EncryptedStorageLayer.encrypt(updated)) ?? {} :
+      pendingNotifications: isUsingPasscode ?
+        (await EncryptedStorageLayer.encrypt(updated, encryptionKey)) ?? {} :
         updated,
       pendingNotificationsCount: count
     });

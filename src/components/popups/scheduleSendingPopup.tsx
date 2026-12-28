@@ -7,10 +7,11 @@ import InlineSelect from '@components/sidebarLeft/tabs/passcodeLock/inlineSelect
 import {IconTsx} from '@components/iconTsx';
 import I18n, {i18n} from '@lib/langPack';
 import {hideToast, toastNew} from '@components/toast';
+import {MILLIS_IN_MINUTE} from '@helpers/date';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import {SEND_WHEN_ONLINE_TIMESTAMP} from '@appManagers/constants';
 import rootScope from '@lib/rootScope';
-import tsNow from '@helpers/tsNow';
+import {getPickedTimeOffset, getServerTime, getServerTimeOffset} from '@stores/serverTime';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 const DAY = 86400;
@@ -27,8 +28,9 @@ const REPEAT_OPTIONS: {value: number, label: () => HTMLElement}[] = [
 
 const SCHEDULE_MIN_SECONDS = 10;
 
+/** `timestamp` is the server's, as in `ScheduleSendingPopupOptions['onPick']` */
 export function refuseScheduleTimeInPast(timestamp: number) {
-  if(timestamp === SEND_WHEN_ONLINE_TIMESTAMP || timestamp > tsNow(true) + SCHEDULE_MIN_SECONDS) {
+  if(timestamp === SEND_WHEN_ONLINE_TIMESTAMP || timestamp > getServerTime() + SCHEDULE_MIN_SECONDS) {
     return false;
   }
 
@@ -43,6 +45,7 @@ export type ScheduleSendingPopupOptions = {
   initSilent?: boolean,
   canSendSilently?: boolean,
   canSendWhenOnline?: boolean,
+  /** `timestamp` is by the server's clock, ready to be sent; `initDate` is by the device's, as a kept message's date */
   onPick: (timestamp: number, repeatPeriod: number | undefined, silent: boolean) => void
 };
 
@@ -53,12 +56,16 @@ export default function showScheduleSendingPopup(opts: ScheduleSendingPopupOptio
   let selectedRepeatPeriod = opts.initRepeatPeriod || 0;
   let selectedSilent = !!opts.initSilent;
 
+  // * what the picked time's offset leaves out. The nearest minute, as the offset may have moved by a second since the message was saved: a kept 14:30, a second short, would open as 14:29
+  const initShift = getServerTimeOffset() - getPickedTimeOffset();
+
   showDatePickerPopup({
-    initDate: opts.initDate ?? new Date(),
+    initDate: opts.initDate ? new Date(Math.round((opts.initDate.getTime() / 1000 + initShift) / 60) * MILLIS_IN_MINUTE) : new Date(),
     addMinutes: opts.addMinutes ?? (opts.initDate === undefined),
     minDate: new Date(),
     withTime: true,
-    onPick: (timestamp) => {
+    onPick: (deviceTimestamp) => {
+      const timestamp = deviceTimestamp + getPickedTimeOffset();
       if(refuseScheduleTimeInPast(timestamp)) {
         return false;
       }

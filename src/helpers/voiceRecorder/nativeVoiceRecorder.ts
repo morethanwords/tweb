@@ -44,6 +44,8 @@ const DEFAULT_BITRATE = 32000;
 const DEFAULT_FRAME_DURATION_US = 20000;
 const DEFAULT_OPUS_FRAME_SAMPLES = (DEFAULT_FRAME_DURATION_US * ENCODER_SAMPLE_RATE) / 1_000_000;
 const MAX_KEPT_SAMPLES = ENCODER_SAMPLE_RATE * 120;
+// * generous: an output slow to open (a Bluetooth headset going over to its microphone's mode) is no failure
+const CONTEXT_START_TIMEOUT = 5000;
 
 export interface NativeVoiceRecorderConfig {
   encoderSampleRate?: number;
@@ -63,6 +65,8 @@ export default class NativeVoiceRecorder {
   public onpause: () => void = () => {};
   public onresume: () => void = () => {};
   public ondataavailable: (data: Uint8Array) => void = () => {};
+  /** The encoder broke in the middle of a take: nothing more of it is recorded, the owner is to stop it. */
+  public onerror: (err: Error) => void = () => {};
   /** Set before `start`: samples are kept from the first one for a listener that comes later (as Android's VoiceLiveController does), up to MAX_KEPT_SAMPLES. */
   public keepSamples = false;
   private kept: Float32Array[] | undefined;
@@ -112,15 +116,17 @@ export default class NativeVoiceRecorder {
 
     try {
       this.audioContext = new AudioContext({sampleRate: this.config.encoderSampleRate});
-      // Made after an await (the permission prompt), so the browser may leave it suspended, which records silence.
-      // Not awaited: resume() may stay pending.
-      startAudioContext(this.audioContext).catch(() => {});
       this.sourceNode = this.audioContext.createMediaStreamSource(this.stream);
 
       const blob = new Blob([WORKLET_SOURCE], {type: 'application/javascript'});
       const workletUrl = URL.createObjectURL(blob);
       try {
-        await this.audioContext.audioWorklet.addModule(workletUrl);
+        await Promise.all([
+          // Made after an await (the permission prompt), so the browser may leave it suspended, which records silence: a
+          // start that cannot get it running fails.
+          startAudioContext(this.audioContext, CONTEXT_START_TIMEOUT),
+          this.audioContext.audioWorklet.addModule(workletUrl)
+        ]);
       } finally {
         URL.revokeObjectURL(workletUrl);
       }
@@ -139,7 +145,10 @@ export default class NativeVoiceRecorder {
 
       this.encoder = new AudioEncoder({
         output: (chunk, metadata) => this.onEncoderChunk(chunk, metadata),
-        error: (err) => console.error('[NativeVoiceRecorder] encoder error:', err)
+        error: (err) => {
+          console.error('[NativeVoiceRecorder] encoder error:', err);
+          if(this.state !== 'inactive') this.onerror(err);
+        }
       });
 
       this.encoder.configure({

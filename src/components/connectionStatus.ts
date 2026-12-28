@@ -1,9 +1,9 @@
-import App from '@config/app';
 import createStatusRegion from '@helpers/dom/createStatusRegion';
 import DEBUG from '@config/debug';
 import {LangPackKey, i18n} from '@lib/langPack';
 import {logger} from '@lib/logger';
 import rootScope from '@lib/rootScope';
+import getMainConnectionStatus from '@helpers/getMainConnectionStatus';
 import {ConnectionStatus} from '@lib/mtproto/connectionStatus';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
@@ -109,20 +109,12 @@ export default class ConnectionStatusComponent {
 
   private setConnectionStatus = (overrideStatus?: ConnectionStatus) => {
     const managers = bindManagersToSession(this.managers);
-    Promise.all([
-      rootScope.managers.apiManager.getBaseDcId(),
-      rootScope.managers.rootScope.getConnectionStatus()
-    ]).then(([baseDcId, connectionStatus]) => {
-      if(!baseDcId) {
-        baseDcId = App.baseDcId;
-      }
-
+    getMainConnectionStatus().then((status) => {
       if(this.setFirstConnectionTimeout) {
         clearTimeout(this.setFirstConnectionTimeout);
         this.setFirstConnectionTimeout = 0;
       }
 
-      const status = connectionStatus['NET-' + baseDcId];
       const online = status && (overrideStatus ?? status.status) === ConnectionStatus.Connected;
 
       if(this.connecting && online) {
@@ -133,7 +125,7 @@ export default class ConnectionStatusComponent {
         this.hadConnect = true;
       }
 
-      this.timedOut = status && (overrideStatus ?? status.status) === ConnectionStatus.TimedOut;
+      this.timedOut = !!status && (overrideStatus ?? status.status) === ConnectionStatus.TimedOut;
       this.connecting = !online;
       this.retryAt = status && status.retryAt;
       DEBUG && this.log('connecting', this.connecting);

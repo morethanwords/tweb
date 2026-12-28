@@ -5,7 +5,7 @@ import type {JSONContent} from '@tiptap/core';
 import type {PageBlock, RichText} from '@layer';
 import {test} from './workerContext';
 import {preparePopupSandbox, trackBrowserErrors} from './popupSandbox.helpers';
-import {ADDRESS_ENDING_IN_ANOTHER, concat, linkButton, plain} from '../src/tests/helpers/richText';
+import {ADDRESS_ENDING_IN_ANOTHER, concat, linkButton, paragraph, plain} from '../src/tests/helpers/richText';
 import type {RichTableSurface, RichTablesHarness} from './fixtures/richTables';
 
 declare global {
@@ -89,6 +89,40 @@ test.describe('rich button links', () => {
       await name.click({force: true});
       expect(await page.evaluate(() => (window as any).pressedPeerTitle)).toBe(!noNavigation);
     });
+  }
+});
+
+test('an article opened by the part a message carries is shown whole once the rest has come', async({page}) => {
+  const article = (parts: string[], part?: true) => ({
+    _: 'page',
+    pFlags: {part},
+    url: 'https://telegram.org/article',
+    photos: [],
+    documents: [],
+    blocks: parts.map((text) => paragraph(plain(text)))
+  });
+  await preparePopupSandbox(page, false);
+  await page.evaluate(async({part, whole}) => {
+    const [{openInstantViewInAppBrowser}, {default: HotReloadGuard}, {createMockManagers}, {default: rootScope}] = await Promise.all([
+      window.e2eImport('/src/components/browser.tsx'),
+      window.e2eImport('/src/lib/solidjs/hotReloadGuardProvider.tsx'),
+      window.e2eImport('/src/components/popupSandbox/mockManagers.ts'),
+      window.e2eImport('/src/lib/rootScope.ts')
+    ]);
+    const {managers, override} = createMockManagers();
+    override({appWebPagesManager: {
+      getWebPage: () => new Promise((resolve) => {
+        window.addEventListener('whole-article', () => resolve({_: 'webPage', id: '1', cached_page: whole}), {once: true});
+      })
+    }});
+    rootScope.managers = managers;
+    openInstantViewInAppBrowser({webPageId: '1', cachedPage: part, HotReloadGuardProvider: HotReloadGuard});
+  }, {part: article(['The beginning'], true), whole: article(['The beginning', 'The middle', 'The end'])});
+  await expect(page.getByText('The beginning', {exact: true})).toBeVisible();
+  await expect(page.getByText('The end', {exact: true})).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('whole-article')));
+  for(const text of ['The beginning', 'The middle', 'The end']) {
+    await expect(page.getByText(text, {exact: true})).toBeVisible();
   }
 });
 

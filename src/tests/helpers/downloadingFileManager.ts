@@ -31,3 +31,12 @@ export default function makeDownloadingFileManager({cached, kept, ...overrides}:
 
   return manager;
 }
+
+export function fileBytes(size: number) {
+  const bytes = new Uint8Array(size);
+  for(let i = 0; i < size; ++i) {
+    bytes[i] = (i * 7 + (i >> 16)) & 0xff;
+  }
+
+  return bytes;
+}

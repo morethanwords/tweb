@@ -20,6 +20,7 @@ import {
   useCallDeviceSettings
 } from '@components/call/callDeviceSettings';
 import {IS_NOISE_SUPPRESSION_SUPPORTED} from '@lib/calls/p2P/utils';
+import getHangUpReason from '@lib/calls/helpers/getHangUpReason';
 import {IS_RNNOISE_SUPPORTED, isCallNoiseSuppressionEnabled} from '@lib/calls/noiseSuppression/noiseSuppression';
 import {changeCallDevice} from '@lib/calls/applyDeviceToActiveCall';
 import type CallInstance from '@lib/calls/callInstance';
@@ -255,7 +256,7 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
 
     const leaveP2pCall = async() => {
       try {
-        await p2pInstance!.hangUp('phoneCallDiscardReasonHangup');
+        await p2pInstance!.hangUp(getHangUpReason(p2pInstance!));
       } catch(err) {
         console.error('leave call failed', err);
         toastNew({langPackKey: 'Error.AnError'});

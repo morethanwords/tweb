@@ -31,6 +31,11 @@ export function isNonHistoryChatType(type: ChatType) {
   return type === ChatType.Scheduled || type === ChatType.Logs || type === ChatType.Static || type === ChatType.Welcome;
 }
 
+/** The pinned messages show each of an album's items as a message of its own: some of them may not be pinned */
+export function showsWholeAlbums(type: ChatType) {
+  return type !== ChatType.Pinned;
+}
+
 export function getNonHistoryStore(type: ChatType, message: Message.message) {
   if(type === ChatType.Scheduled || message.pFlags.is_scheduled) return ChatType.Scheduled;
   if(isNonHistoryChatType(type)) return type;
@@ -50,8 +55,13 @@ export function translatesOwnMessage(type: ChatType, message: Message.message) {
     !(message.rich_message && hasRichMessageChecklist(message.rich_message));
 }
 
+/** Another's message, by the same rule; an ephemeral one is translated by its text, not by its id */
+export function translatesOthersMessage(type: ChatType, message: Message.message) {
+  return isHistoryMessage(type, message) || (!isNonHistoryChatType(type) && isEphemeralMessage(message));
+}
+
 export function translatesMessage(type: ChatType, message: Message.message) {
-  return !message.pFlags.out || translatesOwnMessage(type, message);
+  return message.pFlags.out ? translatesOwnMessage(type, message) : translatesOthersMessage(type, message);
 }
 
 /**

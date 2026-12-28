@@ -3,6 +3,7 @@ import {GROUP_CALL_POPUP_KIND, isGroupCallPopupShown} from '@components/groupCal
 import {hexToRgb} from '@helpers/color';
 import customProperties from '@helpers/dom/customProperties';
 import {GroupCall, GroupCallParticipant} from '@layer';
+import isScreenPickCancelled from '@lib/calls/helpers/isScreenPickCancelled';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import {LottieColor} from '@lib/lottie/lottiePlayer';
 import rootScope from '@lib/rootScope';
@@ -248,6 +249,11 @@ export default function showGroupCallPopup() {
   };
 
   function Inner() {
+    // a hot update opens the popup again with no close before it
+    if(import.meta.hot) onCleanup(() => {
+      if(!released) onClose();
+      onCloseAfterTimeout();
+    });
     const context = useContext(PopupContext);
     if(!context) {
       throw new Error('PopupContext is not available');
@@ -282,6 +288,18 @@ export default function showGroupCallPopup() {
 
     const headerInfo = document.createElement('div');
     headerInfo.classList.add(className + '-header-info');
+
+    // everyone in the call is shown that it is recorded (tdesktop Panel::subscribeToChanges)
+    const [recordingLabel, setRecordingLabel] = createSignal<LangPackKey>();
+    const btnRecording = ButtonIcon(' ' + className + '-recording');
+    listenerSetter.add(btnRecording)('click', () => {
+      toastNew({langPackKey: recordingLabel()!});
+    });
+    createEffect(() => {
+      const label = recordingLabel();
+      btnRecording.hidden = !label;
+      if(label) setCallButtonLabel(btnRecording, label);
+    });
 
     // this header is duplicated into the participants column, so the title is a node this module owns and can clone
     const title = document.createElement('div');
@@ -354,7 +372,7 @@ export default function showGroupCallPopup() {
         failed = !!didFail?.();
       } catch(err) {
         console.error('group call control failed', err);
-        failed = true;
+        failed = errorKey !== 'ConferenceCall.Media.ScreenError' || !isScreenPickCancelled(err);
       } finally {
         setBusy?.(false);
         updateInstance();
@@ -386,7 +404,7 @@ export default function showGroupCallPopup() {
       );
     };
 
-    // a press before the server lists us is carried out once we are listed (shouldCarryOutMicrophonePress)
+    // a press to unmute before the server lists us is carried out once we are listed (shouldCarryOutMicrophonePress)
     let pressBeforeListed: MicrophonePressBeforeListed | undefined;
 
     // fire-and-forget: the icon follows the instance's own state events, so waiting out a round trip only made muting sluggish
@@ -397,9 +415,14 @@ export default function showGroupCallPopup() {
       }
 
       if(!instance.participant) {
-        const muted = !instance.isMicrophoneMuted;
-        instance.announceUserMediaAction('microphone', muted);
-        pressBeforeListed = {muted, at: performance.now()};
+        if(!instance.isMicrophoneMuted) {
+          pressBeforeListed = undefined;
+          void instance.toggleMuted(announced);
+          return;
+        }
+
+        instance.announceUserMediaAction('microphone', false);
+        pressBeforeListed = {muted: false, at: performance.now()};
         return;
       }
 
@@ -635,6 +658,11 @@ export default function showGroupCallPopup() {
         return;
       }
 
+      const {groupCall} = instance;
+      setRecordingLabel(groupCall?._ === 'groupCall' && groupCall.record_start_date ?
+        (groupCall.pFlags.record_video_active ? 'VoiceChat.Recording.ActiveVideo' : 'VoiceChat.Recording.Active') :
+        undefined);
+
       groupCallTitle.update(instance);
       groupCallDescription.update(instance);
       groupCallBodyHeaderDescription.update(instance);
@@ -657,6 +685,9 @@ export default function showGroupCallPopup() {
       groupCallMicrophoneIcon.setState(microphoneButtonState);
 
       updateBlobsVisibility();
+
+      // the call bar has opened it meanwhile: the press is carried out
+      if(!participant && !muted) pressBeforeListed = undefined;
 
       if(participant && pressBeforeListed) {
         const press = pressBeforeListed;
@@ -750,6 +781,8 @@ export default function showGroupCallPopup() {
           <PopupElement.CloseButton class={isFull() ? 'hide' : undefined} />
           {[
             btnExitFullScreen,
+            // * in front of the title: the participants column covers the end of the header in a wide call
+            btnRecording,
             headerInfo,
             btnFullScreen,
             btnShowColumn
@@ -773,7 +806,10 @@ export default function showGroupCallPopup() {
     }
   };
 
+  let released = false;
   const onCloseAfterTimeout = () => {
+    if(released) return;
+    released = true;
     videoGrid?.destroy();
     groupCallParticipants?.destroy();
     groupCallMicrophoneIcon?.destroy();

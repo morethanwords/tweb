@@ -50,6 +50,7 @@ export function showRtmpStartStreamPopup(props: RtmpAdminPopupProps) {
     };
 
     const onStreamStart = () => {
+      if(!show()) return;
       setShow(false);
       if(active) {
         props.onEndStream?.();

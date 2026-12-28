@@ -233,9 +233,10 @@ export class ThemeController {
       this.setTheme(typeof(coordinates) === 'object' ? coordinates : undefined);
     });
 
-    rootScope.addEventListener('theme_changed', () => {
-      this.setWorkerThemeParams();
-    });
+    const setWorkerThemeParams = () => this.setWorkerThemeParams();
+    rootScope.addEventListener('theme_changed', setWorkerThemeParams);
+    // each account's managers have their own, and a worker taken after a lock has none
+    rootScope.addEventListener('account_switched', setWorkerThemeParams);
 
     const themeKey = joinDeepPath('settings', 'theme');
     rootScope.addEventListener('settings_updated', ({key, value, writtenElsewhere}) => {

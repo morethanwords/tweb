@@ -40,6 +40,12 @@ const bound = new Set<string>();
 const flushAll = () => [...pendingFlushes].forEach((flush) => flush());
 hotListen(import.meta.hot, document, 'visibilitychange', () => document.hidden && flushAll());
 hotListen(import.meta.hot, window, 'pagehide', flushAll);
+hotListen(import.meta.hot, rootScope, 'app_locked', flushAll);
+// the client locked in its page keeps nothing of its accounts, and what the worker that has gone did not write is lost
+hotListen(import.meta.hot, rootScope, 'worker_replaced', () => {
+  [sessions, unsaved, sending, clearedAt, bound].forEach((registry) => registry.clear());
+  forgetWidgetHeights(() => true);
+});
 
 function writeLocal(managers: AppManagers, peerId: PeerId, mid: number, key: string, values: Values, boundAt: number) {
   managers.appWidgetsManager.setWidgetStorage(peerId, mid, values, boundAt).finally(() => {

@@ -1,7 +1,5 @@
 import {keepsKeyFromComposer, shouldPreserveKeyboardFocus} from '@helpers/dom/isKeyboardControl';
 import createFocusTrap, {FocusTrap} from '@helpers/dom/focusTrap';
-/* @refresh reload */
-
 import {animateSingle} from '@helpers/animation';
 import {bindActiveWindowListener, getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import cancelEvent from '@helpers/dom/cancelEvent';
@@ -59,6 +57,7 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import removeStoriesFromRecent from '@components/stories/removeFromRecent';
 import StackedAvatars from '@components/stackedAvatars';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
+import {isTouchPress} from '@helpers/dom/clickEvent';
 import focusInput from '@helpers/dom/focusInput';
 import {preloadStoriesMedia, wrapStoryMedia} from '@components/stories/preview';
 import {StoriesContextPeerState, useStories, StoriesProvider, STORY_DURATION} from '@components/stories/store';
@@ -107,7 +106,7 @@ import {useAppSettings} from '@stores/appSettings';
 import showStoriesStealthModePopup from '@components/popups/storiesStealthMode';
 import {showStorySettingsForStory} from '@components/popups/storySettings';
 import {useAppConfig} from '@stores/appState';
-import {wrapStoriesStealthModeDuration} from '@components/wrappers/wrapDuration';
+import {wrapSingleUnitDuration} from '@components/wrappers/wrapDuration';
 import {copyStoryLink, handleShareStory, hasStoryLink} from './share';
 import createListenerSetter from '@helpers/solid/createListenerSetter';
 import pillStyles from '@components/stories/storyPill.module.scss';
@@ -279,6 +278,7 @@ const SWIPE_UP_RISE = 20;
 const isDefaultReaction = (reaction?: Reaction) => (reaction as Reaction.reactionEmoji)?.emoticon === DEFAULT_REACTION_EMOTICON;
 
 import createStoryDictationFocus, {followStoryReplyTarget, isStoryHeldByReply} from '@components/stories/dictationFocus';
+import keepStoryReplies, {StoryReplyDrafts} from '@components/stories/replyDrafts';
 
 const StoryInput = (props: {
   state: StoriesContextPeerState,
@@ -297,7 +297,8 @@ const StoryInput = (props: {
   isFull: Accessor<boolean>,
   confirmSending: () => Promise<boolean>,
   setChatInput: (input: ChatInput | undefined) => void,
-  swipeProgress: Accessor<number>
+  swipeProgress: Accessor<number>,
+  replyDrafts: StoryReplyDrafts
 }) => {
   const [stories, actions] = useStories();
   const [focused, setFocused] = props.focusedSignal;
@@ -464,7 +465,7 @@ const StoryInput = (props: {
     }
   });
 
-  followStoryReplyTarget({isActive: props.isActive, storyId: () => props.currentStory()?.id, input});
+  followStoryReplyTarget({isActive: props.isActive, input});
 
   createEffect(() => {
     input.chatInput.classList.toggle('is-private', !props.isPublic());
@@ -503,10 +504,11 @@ const StoryInput = (props: {
     props.setInputReady(true);
 
     runWithOwner(owner, () => {
-      createEffect(() => {
-        input.setReplyTo({
-          replyToStoryId: props.currentStory().id
-        });
+      keepStoryReplies({
+        peerId: props.state.peerId,
+        storyId: () => props.currentStory()?.id,
+        input,
+        drafts: props.replyDrafts
       });
 
       createEffect(async() => {
@@ -963,7 +965,8 @@ const Stories = (props: {
   peers: StoriesContextPeerState[],
   isFull: Accessor<boolean>,
   transitionSignal: Signal<boolean>,
-  swipeUpHandlers: Map<StoriesContextPeerState, StorySwipeUp>
+  swipeUpHandlers: Map<StoriesContextPeerState, StorySwipeUp>,
+  replyDrafts: StoryReplyDrafts
 }) => {
   const avatar = AvatarNew({
     size: STORY_HEADER_AVATAR_SIZE,
@@ -1417,6 +1420,9 @@ const Stories = (props: {
       type: 'horizontal',
       middleware: middlewareHelper.get(),
       onFinish: (reaction) => {
+        // the menu takes clicks until it has faded out
+        if(!menu.widthContainer.classList.contains('is-visible')) return;
+
         if(reaction instanceof Promise) {
           watchExpanded(menu, reaction);
         }
@@ -2931,7 +2937,7 @@ const Stories = (props: {
         if(activeFor > 0) {
           setQuizHint({
             title: i18n('Story.ToastStealthModeActiveTitle'),
-            textElement: i18n('Story.ToastStealthModeActiveText', [wrapStoriesStealthModeDuration(activeFor)]),
+            textElement: i18n('Story.ToastStealthModeActiveText', [wrapSingleUnitDuration(activeFor)]),
             appendTo: storyDiv,
             from: 'bottom',
             duration: 5000,
@@ -2947,8 +2953,8 @@ const Stories = (props: {
             setQuizHint({
               title: i18n('Stories.StealthMode.Activated.Title'),
               textElement: i18n('Stories.StealthMode.Activated.Subtitle', [
-                wrapStoriesStealthModeDuration(appConfig.stories_stealth_past_period ?? 0),
-                wrapStoriesStealthModeDuration(appConfig.stories_stealth_future_period ?? 0)
+                wrapSingleUnitDuration(appConfig.stories_stealth_past_period ?? 0),
+                wrapSingleUnitDuration(appConfig.stories_stealth_future_period ?? 0)
               ]),
               appendTo: storyDiv,
               from: 'bottom',
@@ -3741,6 +3747,8 @@ export default function StoriesViewer(props: {
   emoticonsDropdown.setTextColor('white');
 
   onCleanup(() => {
+    // a hot update takes the viewer away with no close before it
+    if(import.meta.hot) dispose?.();
     disposeKeyDownListener?.();
     focusTrap?.deactivate();
     toggleOverlay(false);
@@ -3777,6 +3785,7 @@ export default function StoriesViewer(props: {
   let div!: HTMLDivElement, backgroundDiv!: HTMLDivElement, closeButton!: HTMLButtonElement;
   let dispose: (() => void) | undefined;
   const swipeUpHandlers: Map<StoriesContextPeerState, StorySwipeUp> = new Map();
+  const replyDrafts: StoryReplyDrafts = new Map();
   const ret = createRoot((_dispose) => {
     dispose = _dispose;
 
@@ -3841,6 +3850,7 @@ export default function StoriesViewer(props: {
           isFull={isFull}
           transitionSignal={transitionSignal}
           swipeUpHandlers={swipeUpHandlers}
+          replyDrafts={replyDrafts}
         />
       );
 
@@ -3996,7 +4006,7 @@ export default function StoriesViewer(props: {
         actions.pause(true);
       }, 200);
 
-      if(IS_TOUCH_SUPPORTED) {
+      if(isTouchPress()) {
         seekTimeout = window.setTimeout(startSeeking, SEEK_HOLD);
       }
     },

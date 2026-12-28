@@ -31,11 +31,23 @@ export function setCurrentAccount(accountNumber: ActiveAccountNumber) {
   current = accountNumber;
 }
 
+/** The client is locked: the session is over and no other begins till the tab has its account back (`setCurrentAccount`). Whatever asks in between is refused */
+export function endAccountSession() {
+  getAccountSession();
+  session!.ended = true;
+}
+
 let switchingTo: ActiveAccountNumber | undefined;
+let locking = false;
 
 /** What a session that is over or being switched away from would open would stand over the next account, so it is not opened. */
 export function isSessionLeaving(session: AccountSession) {
-  return session.ended || (switchingTo !== undefined && switchingTo !== session.accountNumber);
+  return session.ended || locking || (switchingTo !== undefined && switchingTo !== session.accountNumber);
+}
+
+/** The app is being closed behind the lock screen: its session still saves what the screens held, and opens nothing */
+export function setAccountLocking(value: boolean) {
+  locking = value;
 }
 
 /** Until the switch is done the tab still shows the current account, and whatever opens on it now is gone with the switch. */

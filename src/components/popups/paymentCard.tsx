@@ -1,3 +1,4 @@
+// @refresh skip: an edit is not to open a payment under way once more
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import cardFormattingPatterns from '@helpers/cards/cardFormattingPatterns';
 import type {PatternFunction} from '@helpers/cards/patternCharacters';

@@ -7,7 +7,7 @@ import {ButtonIconTsx} from '@components/buttonIconTsx';
 import {createTimeInputs, padTime} from '@components/timeInputs';
 import rootScope from '@lib/rootScope';
 import ListenerSetter from '@helpers/listenerSetter';
-import {formatTime, earliestSelectableMinuteMs, MILLIS_IN_MINUTE, timeOnDay} from '@helpers/date';
+import {formatTime, earliestSelectableMinuteMs, isSameDay, MILLIS_IN_MINUTE, timeOnDay} from '@helpers/date';
 import suggestPostStyles from '@components/chat/suggestPostPopup/styles.module.scss';
 import {wrapReplyMedia} from '@components/chat/replyContainer';
 import createMiddleware from '@helpers/solid/createMiddleware';
@@ -506,7 +506,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions | DateP
       if(!opts.minTimeDate) return true;
       const minTime = effectiveMinTime();
       const sendDate = pickedTime();
-      return sendDate.getDate() === minTime.getDate();
+      return isSameDay(sendDate, minTime);
     });
 
     function onCellClick(cell: CellModel) {

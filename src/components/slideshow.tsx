@@ -10,6 +10,7 @@ import {
   JSX
 } from 'solid-js';
 import type SwipeHandler from '@components/swipeHandler';
+import {isMousePressTakenAsClick} from '@helpers/dom/clickEvent';
 import handleHorizontalSwipe from '@helpers/dom/handleHorizontalSwipe';
 import styles from '@components/slideshow.module.scss';
 import classNames from '@helpers/string/classNames';
@@ -109,6 +110,8 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
       axisThreshold: DRAG_DEAD_ZONE,
       verifyTouchTarget: (e) => {
         if(getCount() <= 1) return false;
+        // it opens the item; a mouse has the arrows
+        if(isMousePressTakenAsClick(e)) return false;
         // a wheel pages only when swiped sideways: scrolling past it, zooming and a shift-scroll are not.
         // Not `instanceof WheelEvent`: one from a Document PiP window is of that window's class
         if(e.type === 'wheel') {

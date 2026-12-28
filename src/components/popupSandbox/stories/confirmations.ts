@@ -2,7 +2,45 @@ import noop from '@helpers/noop';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import showPeerPopup from '@components/popups/peer';
-import {defineStories} from '../registry';
+import {defineStories, type PopupStory} from '../registry';
+import {CONTACT_PEER_ID} from '../fixtures';
+
+const leaveAsCreatorStory = (peer: 'supergroup' | 'group'): Omit<PopupStory, 'id' | 'title' | 'group'> => ({
+  fixtureOnly: true,
+  managers: {
+    appChatsManager: {
+      getFutureCreatorAfterLeave: () => CONTACT_PEER_ID.toUserId(),
+      isChannel: () => peer === 'supergroup',
+      isBroadcast: () => false
+    }
+  },
+  open: async(ctx) => {
+    const {default: showLeaveAsCreatorPopup} = await import('@components/popups/leaveAsCreator');
+    showLeaveAsCreatorPopup({peerId: ctx.peer(peer), managers: bindManagersToSession(rootScope.managers), leave: async() => {}});
+  }
+});
+
+const transferOwnershipStory = (peer: 'supergroup' | 'channel', refusal: string): Omit<PopupStory, 'id' | 'title' | 'group'> => ({
+  fixtureOnly: true,
+  managers: {
+    appChatsManager: {
+      isBroadcast: () => peer === 'channel',
+      editCreator: () => Promise.reject({type: refusal})
+    },
+    passwordManager: {
+      getState: () => ({_: 'account.password', pFlags: {has_password: true}, hint: ''}),
+      getInputCheckPassword: () => ({_: 'inputCheckPasswordEmpty'})
+    }
+  },
+  open: async(ctx) => {
+    const {default: showTransferOwnershipPopup} = await import('@components/popups/transferOwnership');
+    showTransferOwnershipPopup({
+      chatId: ctx.peer(peer).toChatId(),
+      userId: ctx.peer('private').toUserId(),
+      managers: bindManagersToSession(rootScope.managers)
+    });
+  }
+});
 
 defineStories('Confirmations', [
   {
@@ -115,6 +153,31 @@ defineStories('Confirmations', [
     }
   },
   {
+    id: 'leaveAsCreator/supergroup',
+    title: 'Leave a supergroup as its owner — who gets it in a week',
+    ...leaveAsCreatorStory('supergroup')
+  },
+  {
+    id: 'leaveAsCreator/group',
+    title: 'Leave a basic group as its owner — who gets it at once',
+    ...leaveAsCreatorStory('group')
+  },
+  {
+    id: 'transferOwnership/confirm',
+    title: 'Transfer ownership — the confirmation, then the password',
+    ...transferOwnershipStory('supergroup', 'PASSWORD_HASH_INVALID')
+  },
+  {
+    id: 'transferOwnership/passwordTooFresh',
+    title: 'Transfer ownership — the password is too fresh',
+    ...transferOwnershipStory('supergroup', 'PASSWORD_TOO_FRESH_500000')
+  },
+  {
+    id: 'transferOwnership/noPassword',
+    title: 'Transfer ownership of a channel — no password set',
+    ...transferOwnershipStory('channel', 'PASSWORD_MISSING')
+  },
+  {
     id: 'blockUser/fromReplies',
     title: 'Block the one who replied — from the Replies chat',
     open: async(ctx) => {
@@ -128,6 +191,14 @@ defineStories('Confirmations', [
     open: async(ctx) => {
       const {default: showSendNowPopup} = await import('@components/popups/sendNow');
       showSendNowPopup(ctx.peer('private'), [ctx.mid('private')]);
+    }
+  },
+  {
+    id: 'confirmPhone/code',
+    title: 'Cancel account reset — code',
+    open: async() => {
+      const {default: showConfirmPhonePopup} = await import('@components/popups/confirmPhone');
+      showConfirmPhonePopup({managers: bindManagersToSession(rootScope.managers), phone: '12025550123', phoneCodeHash: 'sandbox'});
     }
   },
   {

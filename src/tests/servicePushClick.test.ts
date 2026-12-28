@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, test, vi} from 'vitest';
 import pause from '@helpers/schedulers/pause';
+import {APP_URL, deliverPush} from '@/tests/helpers/servicePush';
 
 const mocks = vi.hoisted(() => ({
   invokeVoid: vi.fn(),
@@ -30,7 +31,7 @@ vi.mock('@lib/serviceWorker/index.service', async() => ({
   }
 }));
 vi.mock('@lib/serviceWorker/clientAccounts', () => ({default: mocks.getClientAccount}));
-vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => mocks.passcode}}));
+vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => mocks.passcode, isUsingPasscodeUndeferred: () => mocks.passcode}}));
 vi.mock('@lib/passcode/keyStore', () => ({default: {getUndeferred: () => mocks.unlocked ? {} : null}}));
 vi.mock('@lib/files/idb', () => ({
   default: class {
@@ -46,7 +47,6 @@ vi.mock('@lib/files/idb', () => ({
 
 import {closeAllNotifications, onPing, onShownNotification} from '@lib/serviceWorker/push';
 
-const APP_URL = 'https://web.telegram.org/k/';
 const tab = (pdf?: boolean) => ({focus: vi.fn(), url: APP_URL + (pdf ? '?pdf=1#token' : '')});
 
 const click = (data: any) => {
@@ -108,15 +108,8 @@ describe('a notification click', () => {
   });
 
   test('an encrypted push no key opens is of no account, and its click goes to any tab', async() => {
-    const showNotification = vi.fn(async(_title: string, _options: NotificationOptions) => {});
-    (window as any).registration = {showNotification};
-    (window as any).clients = {matchAll: async(): Promise<any[]> => []};
     await ping();
-    let handled!: Promise<void>;
-    window.dispatchEvent(Object.assign(new Event('push'), {
-      data: {json: () => ({p: 'unknown'})},
-      waitUntil: (promise: Promise<void>) => handled = promise
-    }));
+    const {showNotification, handled} = deliverPush({p: 'unknown'});
     await handled;
     const [, {tag, data}] = showNotification.mock.calls[0];
     expect(tag).toBe('unknown_peer');

@@ -1154,7 +1154,7 @@ export class AppProfileManager extends AppManager {
       this.appUsersManager.saveApiUser(user);
 
       this.modifyCachedFullUser(user.id, (userFull) => {
-        userFull.about = about;
+        if(about !== undefined) userFull.about = about;
       });
     });
   }

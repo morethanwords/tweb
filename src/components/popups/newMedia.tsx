@@ -11,6 +11,7 @@ import type {
 } from '@appManagers/appMessagesManager';
 import type {ChatRights} from '@appManagers/appChatsManager';
 import PopupElement, {createPopup, PopupContextValue, usePopupContext} from './indexTsx';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {toastNew} from '@components/toast';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
 import SendContextMenu, {mountSendMenu} from '@components/chat/sendContextMenu';
@@ -31,7 +32,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import MEDIA_MIME_TYPES_SUPPORTED from '@environment/mediaMimeTypesSupport';
 import getGifDuration from '@helpers/getGifDuration';
 import gifToVideo, {canConvertGifToVideo, canConvertGifToVideoSync} from '@helpers/gifToVideo';
-import movToVideo, {isConvertibleMov, MovVideoInfo} from '@helpers/movToVideo';
+import movToVideo, {getMaxUploadSize, isConvertibleMov, MovVideoInfo} from '@helpers/movToVideo';
 import getFileMimeType, {normalizeFileMimeType} from '@helpers/files/getFileMimeType';
 import deferredPromise from '@helpers/cancellablePromise';
 import {ObjectURLScope} from '@helpers/objectUrl';
@@ -43,7 +44,7 @@ import {makeMediaSize} from '@helpers/mediaSize';
 import {ThumbCache} from '@lib/storages/thumbs';
 import onMediaLoad from '@helpers/onMediaLoad';
 import readAudioTags from '@helpers/files/readAudioTags';
-import {SEND_WHEN_ONLINE_TIMESTAMP, SERVER_IMAGE_MIME_TYPES, STARS_CURRENCY, THUMB_TYPE_FULL} from '@appManagers/constants';
+import {MESSAGES_ALBUM_MAX_SIZE, SEND_WHEN_ONLINE_TIMESTAMP, SERVER_IMAGE_MIME_TYPES, STARS_CURRENCY, THUMB_TYPE_FULL} from '@appManagers/constants';
 import wrapDocument from '@components/wrappers/document';
 import wrapVideo from '@components/wrappers/video';
 import wrapMediaSpoiler, {
@@ -80,8 +81,11 @@ import type {LocalTextWithEntities} from '@types';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 import {ChatType} from '@components/chat/chatType';
 import {type ChatTarget, getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
+import followTopicCreation from '@components/chat/followTopicCreation';
 import type {AppManagers} from '@lib/managers';
 import pause from '@helpers/schedulers/pause';
+import tsNow from '@helpers/tsNow';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {Accessor, createMemo, createRoot, createSignal, createUniqueId, onCleanup, onMount, Setter, Signal} from 'solid-js';
 import SelectedEffect from '@components/chat/selectedEffect';
 import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
@@ -226,28 +230,37 @@ export async function canSendNewMedia({peerId, onlyVisible, threadId}: {peerId?:
   return out;
 }
 
-// The server rejects empty upload parts, so a zero-byte attachment cannot be sent.
-function dropEmptyFiles(files: File[]) {
-  const empty = files.find((file) => !file.size);
-  if(!empty) {
-    return files;
+// The server rejects empty upload parts, so a zero-byte attachment cannot be sent. A file over the account's limit
+// fails only once its message is in the chat, which takes the message and its caption away without a word.
+function dropUnsendableFiles(files: File[]) {
+  const maxSize = getMaxUploadSize();
+  const empty = files.find(({size}) => !size);
+  const tooLarge = files.filter(({size}) => size > maxSize);
+
+  if(tooLarge.length) {
+    const premiumMaxSize = getMaxUploadSize(true);
+    void hotReloadGuard.showLimitPopup('uploadFileParts', undefined, tooLarge.every(({size}) => size > premiumMaxSize));
   }
 
-  const name = document.createElement('span');
-  setInnerHTML(name, empty.name);
-  toastNew({langPackKey: 'Attach.FileEmpty', langPackArguments: [name]});
-  return files.filter((file) => file.size);
+  if(empty) {
+    const name = document.createElement('span');
+    setInnerHTML(name, empty.name);
+    toastNew({langPackKey: 'Attach.FileEmpty', langPackArguments: [name]});
+  }
+
+  return empty || tooLarge.length ? files.filter(({size}) => size && size <= maxSize) : files;
 }
 
 function handDraftBack(
-  chat: Chat,
+  chat: Chat | undefined,
   openedTarget: ChatTarget,
   draft: DraftMessage.draftMessage,
   isDraft: boolean,
   managers: Pick<AppManagers, 'appDraftsManager'>
 ) {
-  if(isSameChatTarget(chat, openedTarget)) {
-    chat.input.setDraft(draft, false, true);
+  if(chat) {
+    // * a newer draft, written in another tab meanwhile, has taken the field
+    if(chat.input.isInputEmpty()) chat.input.setDraft(draft, false, true);
   } else if(isDraft) {
     void managers.appDraftsManager.syncDraft({...openedTarget, localDraft: draft, onlyOverEmpty: true});
   }
@@ -265,6 +278,8 @@ export default function showNewMediaPopup(
   let context: PopupContextValue;
   // Chat.setPeer changes the chat's ids in place, so capture the target before the popup starts setting up.
   const openedTarget = getChatTarget(chat);
+  const openedType = chat.type;
+  followTopicCreation(openedTarget);
 
   const [show, setShow] = createSignal(false);
   const [titleContent, setTitleContent] = createSignal<HTMLElement>();
@@ -368,7 +383,7 @@ export default function showNewMediaPopup(
     toastNew({langPackKey: 'Ephemeral.SingleAttachment'});
   }
 
-  const files: File[] = filterUnique(dropEmptyFiles(inputFiles.map((inputFile) => {
+  const files: File[] = filterUnique(dropUnsendableFiles(inputFiles.map((inputFile) => {
     // The {file, editResult} wrapper is the only variant carrying a `file` field; everything else
     // is a plain File. Cross-realm-safe (a Document PiP window's File isn't `instanceof` the main File).
     if(!('file' in inputFile)) {
@@ -406,6 +421,25 @@ export default function showNewMediaPopup(
   let starsState: ReturnType<typeof createStarsState>;
 
   async function construct() {
+    // * the files would go to the chat shown in its place; tdesktop closes the box too (`MainWidget::showHistory`)
+    const isChatThere = () => !!chat.input && chat.type === openedType && isSameChatTarget(chat, openedTarget);
+    const closeWithChat = () => {
+      const chatChange = chat.middlewareHelper.get().create();
+      context.middlewareHelper.onDestroy(() => chatChange.destroy());
+      chatChange.onDestroy(async() => {
+        // * a topic that has just got its id is the same one: `openedTarget` takes the id after the chat does
+        await Promise.resolve();
+        if(context.destroyed) return;
+        if(isChatThere()) closeWithChat();
+        else context.destroy();
+      });
+    };
+    closeWithChat();
+    if(!isChatThere()) {
+      context.destroy();
+      return;
+    }
+
     const captionMaxLength = await context.managers.apiManager.getLimit('caption');
     captionLengthMax = captionMaxLength;
 
@@ -413,12 +447,13 @@ export default function showNewMediaPopup(
       ...chat.getMessageSendingParams(),
       onlyVisible: true
     });
+    if(context.destroyed) return;
 
     const canSendPhotos = !!canSend.send_photos;
     const canSendVideos = !!canSend.send_videos;
     const canSendDocs = !!canSend.send_docs;
 
-    attachClickEvent(btnConfirm, () => send(), {listenerSetter});
+    attachClickEvent(btnConfirm, () => send(), {listenerSetter, pressOnClick: true});
 
     const btnMenu = ButtonMenuToggle({
       listenerSetter,
@@ -534,7 +569,7 @@ export default function showNewMediaPopup(
     setMenuEl(btnMenu);
 
     let draft: LocalTextWithEntities | undefined;
-    if(!ignoreInputValue && isSameChatTarget(chat, openedTarget)) {
+    if(!ignoreInputValue) {
       const currentDraft = chat.input.getCurrentInputAsDraft();
       if(currentDraft?.rich_message) {
         // A media caption cannot carry rich_message. Keep the document in the composer.
@@ -545,13 +580,34 @@ export default function showNewMediaPopup(
         // * the field takes the draft silently, so onInput below never reports it
         starsState.set({hasMessage: !!draft.text.trim()});
 
-        const isDraft = !chat.input.editMsgId;
         chat.input.messageInputField.value = '';
-        closeCallbacks.push(() => {
-          if(wasDraft) handDraftBack(chat, openedTarget, wasDraft, isDraft, context.managers);
-        });
+        // * not after a pause, as typing is: a draft another tab writes meanwhile would be erased
+        chat.input.saveDraft();
       }
     }
+
+    const isDraft = chat.input.isFieldDraft();
+    let isGivenBack = false;
+    const giveBack = () => {
+      if(isGivenBack) return;
+      isGivenBack = true;
+
+      const isThere = isChatThere();
+      const isGoneWithChat = !isThere || isSessionLeaving(getManagersSession(context.managers));
+      if(isGoneWithChat && isDraft && !richMessageInsert && messageInputField && !messageInputField.isEmpty()) {
+        // * nobody cancelled the window, it goes with its chat, or with the account (a lock, a switch): the caption is kept as it is by now
+        const {value, entities} = getRichValueWithCaret(messageInputField.input, true, false);
+        // * a link's preview is of the text it was made for
+        const media = wasDraft?.message === value ? wasDraft.media : undefined;
+        wasDraft = {_: 'draftMessage', pFlags: {}, date: tsNow(true), ...wasDraft, message: value, entities, media};
+      }
+
+      if(wasDraft) handDraftBack(isThere ? chat : undefined, openedTarget, wasDraft, isDraft, context.managers);
+      wasDraft = undefined;
+    };
+    closeCallbacks.push(giveBack);
+    // a hot update opens the popup again with no close before it: the draft is there to be taken again
+    if(import.meta.hot) context.middlewareHelper.onDestroy(giveBack);
 
     createRoot((dispose) => {
       context.middlewareHelper.onDestroy(dispose);
@@ -562,6 +618,8 @@ export default function showNewMediaPopup(
         listenerSetter,
         onScroll,
         onInput: (hasValue) => {
+          // * it is told of late: the window may have gone by then, with its chat
+          if(context.destroyed) return;
           starsState.set({hasMessage: hasValue});
           updateEphemeralComposer();
         },
@@ -674,19 +732,28 @@ export default function showNewMediaPopup(
 
     if(chat.input.editMessage) {
       willAttach.invertMedia = chat.input.editMessage.pFlags?.invert_media;
+
+      const {media} = chat.input.editMessage;
+      if((media?._ === 'messageMediaPhoto' || media?._ === 'messageMediaDocument') && media.pFlags.spoiler) {
+        spoileredFiles.add(gifDocument || files[0]);
+      }
     }
 
     attachFiles();
 
-    closeCallbacks.push(() => {
-      files.length = 0;
-      willAttach.sendFileDetails.length = 0;
+    const release = () => {
       hideActiveActionsMenu();
 
       if(currentPopup === handle) {
         currentPopup = undefined;
       }
+    };
+    closeCallbacks.push(() => {
+      files.length = 0;
+      willAttach.sendFileDetails.length = 0;
+      release();
     });
+    if(import.meta.hot) context.middlewareHelper.onDestroy(release);
 
     if(chat.type === ChatType.Scheduled && isEditing()) {
       attachContextMenuListener({
@@ -705,7 +772,9 @@ export default function showNewMediaPopup(
                 scheduleSend(
                   () => send(true),
                   editMessage?.date ? makeDateFromTimestamp(editMessage.date) : undefined,
-                  editMessage?.schedule_repeat_period
+                  editMessage?.schedule_repeat_period,
+                  undefined,
+                  {canSendSilently: false}
                 );
               }
             }],
@@ -802,20 +871,13 @@ export default function showNewMediaPopup(
   // * they go out as documents
   function hasUnpayableMedia(list: (File | MyDocument)[] = files) {
     return !!gifDocument || list.some((file) => {
-      if(notPhotoFiles.has(file)) {
+      if(!isMediaFile(file)) {
         return true;
       }
 
-      const mimeType = getFileMimeType(file);
-      if(mimeType === 'image/gif') {
-        return !convertedFiles.has(file as File) && !canConvertGif(file as File);
-      }
-
-      if(getFileMimeType(file) === 'video/quicktime' && !IS_MOV_SUPPORTED) {
-        return !convertedFiles.has(file as File) && !canConvertMov(file);
-      }
-
-      return false;
+      return getFileMimeType(file) === 'image/gif' &&
+        !convertedFiles.has(file as File) &&
+        !canConvertGif(file as File);
     });
   }
 
@@ -836,23 +898,33 @@ export default function showNewMediaPopup(
       getEphemeralCommandResolution(caption).state !== 'none';
   }
 
+  function canBePaid(type: WillAttachType, list: (File | MyDocument)[]) {
+    return type === 'media' && list.length <= MESSAGES_ALBUM_MAX_SIZE && !hasUnpayableMedia(list);
+  }
+
   async function canSendPaidMedia() {
-    if(ephemeralComposer || richMessageInsert || isEditing() || hasUnpayableMedia()) return false;
+    if(ephemeralComposer || richMessageInsert || isEditing() || !canBePaid(willAttach.type, files)) return false;
     return await context.managers.appPeersManager.isBroadcast(chat.peerId) &&
       !!(await context.managers.appProfileManager.getChannelFull(chat.peerId.toChatId())).pFlags.paid_media_allowed;
   }
 
   function willSendPaidMedia(batch = willAttach) {
-    return batch.stars &&
-      batch.type === 'media' &&
-      !hasUnpayableMedia(batch.sendFileDetails.map(({file}) => file)) &&
-      batch.sendFileDetails.length <= 10;
+    return batch.stars && canBePaid(batch.type, batch.sendFileDetails.map(({file}) => file));
   }
 
   function setPaidMedia(stars?: number) {
     willAttach.stars = stars;
     changeSpoilers(!!stars);
     setUnlockPlaceholders();
+  }
+
+  function takePriceOff() {
+    setPaidMedia(undefined);
+    toastNew({langPackKey: 'PaidMedia.PriceRemoved', langPackArguments: [MESSAGES_ALBUM_MAX_SIZE]});
+  }
+
+  function takeOffInvalidPrice() {
+    if(willAttach.stars && !canBePaid(willAttach.type, files)) takePriceOff();
   }
 
   function setUnlockPlaceholders() {
@@ -1150,8 +1222,9 @@ export default function showNewMediaPopup(
   }
 
   function canGroupSomething() {
-    const {media, files, audio} = partition();
-    return media.length > 1 || files.length > 1 || audio.length > 1;
+    let can = false;
+    iterate((sendFileDetails) => can ||= sendFileDetails.length > 1, {...willAttach, group: true});
+    return can;
   }
 
   function canToggleSpoilers(toggle: boolean, single: boolean) {
@@ -1183,6 +1256,8 @@ export default function showNewMediaPopup(
     }
 
     willAttach.type = type;
+    takeOffInvalidPrice();
+
     attachFiles();
   }
 
@@ -1233,15 +1308,24 @@ export default function showNewMediaPopup(
     return wrapMediaEditorBlobInFile(params.file as File, result.blob, editResult.isVideo);
   }
 
-  function prepareFileForSending(params: SendFileParams, chosen?: ChosenAtSend) {
+  function getOutgoingFile(params: SendFileParams, type: WillAttachType, editResult = params.editResult) {
+    return prepareEditedFileForSending(params, editResult) ||
+      (shouldCompress(params.file, type) ? convertedFiles.get(params.file as File)?.file : undefined) ||
+      params.scaledBlob ||
+      params.file;
+  }
+
+  // * the server takes a WebP file into no album (MEDIA_EMPTY for the whole of it): it goes alone, as on Android
+  function goesAlone(params: SendFileParams, type = willAttach.type) {
+    return !shouldCompress(params.file, type) && getFileMimeType(getOutgoingFile(params, type)) === 'image/webp';
+  }
+
+  function prepareFileForSending(params: SendFileParams, type: WillAttachType, chosen?: ChosenAtSend) {
     const spoiler = chosen ? chosen.spoiler : !!params.spoiler;
     const editResult = chosen ? chosen.editResult : params.editResult;
     return {
       ...params,
-      file: prepareEditedFileForSending(params, editResult) ||
-        convertedFiles.get(params.file as File)?.file ||
-        params.scaledBlob ||
-        params.file,
+      file: getOutgoingFile(params, type, editResult),
       width: editResult?.width || params.width,
       height: editResult?.height || params.height,
       spoiler,
@@ -1266,7 +1350,7 @@ export default function showNewMediaPopup(
       return;
     }
     const sendFileDetails: SendFileDetails[] = batch.sendFileDetails.map((params) => {
-      return prepareFileForSending(params, chosen.get(params));
+      return prepareFileForSending(params, batch.type, chosen.get(params));
     });
     const button = btnConfirm as HTMLButtonElement;
     button.disabled = true;
@@ -1306,7 +1390,7 @@ export default function showNewMediaPopup(
       await new Promise<void>((resolve) => nodeWindowTimeout(() => btnConfirm, resolve));
       await performSend(force);
     } finally {
-      chat.input.resetSendingFlags();
+      chat.input?.resetSendingFlags();
       if(!context.destroyed) {
         applyEphemeralComposer();
       }
@@ -1317,6 +1401,11 @@ export default function showNewMediaPopup(
     // * the file to send doesn't exist yet, or what it goes as is not known yet: sent now, an animation would go as a
     // * photo, and the price it takes off once known would be gone after the priced photos had gone
     if(fileConversions.size || pendingAnimationChecks.size) {
+      return;
+    }
+
+    if(isEditingMediaFromAlbum() && willAttach.type === 'media' && !files.every(isMediaFile)) {
+      toastNew({langPackKey: 'EditMedia.NotForAlbum'});
       return;
     }
 
@@ -1355,10 +1444,12 @@ export default function showNewMediaPopup(
     const batch: WillAttach = {...willAttach, sendFileDetails: willAttach.sendFileDetails.slice()};
     // Freeze the user's choices at Send while keeping the original params so pending preview work can fill in its bytes.
     const chosen = new Map(batch.sendFileDetails.map((params): [SendFileParams, ChosenAtSend] => {
-      return [params, {spoiler: !!params.spoiler, editResult: params.editResult}];
+      // * the old media's spoiler is on the new one from the start, its cover only once it is drawn
+      const spoiler = !!params.spoiler || isEditing() && shouldCompress(params.file) && spoileredFiles.has(params.file);
+      return [params, {spoiler, editResult: params.editResult}];
     }));
 
-    if(!isEditing() && !(await input.isSendingConfirmed())) {
+    if(!isEditing() && !(await input.isSendingConfirmed()) || context.destroyed) {
       return;
     }
 
@@ -1433,6 +1524,17 @@ export default function showNewMediaPopup(
       return;
     }
 
+    // * a price set over files that were changed under its popup: they never go out free unasked
+    if(batch.stars && !willSendPaidMedia(batch)) {
+      takePriceOff();
+      return;
+    }
+
+    // * Premium, and its limit with it, can run out while the popup is open
+    if(dropUnsendableFiles(files).length !== files.length) {
+      return;
+    }
+
     if(richMessageInsert) {
       await insertRichMessageMedia(caption, entities, batch, chosen);
       return;
@@ -1487,7 +1589,7 @@ export default function showNewMediaPopup(
 
       const d: SendFileDetails[] = sendFileParams.map((params) => {
         return {
-          ...prepareFileForSending(params, chosen.get(params)),
+          ...prepareFileForSending(params, batch.type, chosen.get(params)),
           ...(isPaidMedia ? {spoiler: undefined} : {}),
           ...(notPhotoFiles.has(params.file) ? {isMedia: false} : {})
         };
@@ -1519,6 +1621,7 @@ export default function showNewMediaPopup(
             entities: pendingEntities,
             invertMedia: batch.invertMedia,
             scheduleDate: sendingParams.scheduleDate,
+            scheduleRepeatPeriod: sendingParams.scheduleRepeatPeriod,
             isMedia: notPhotoFiles.has(sendFileParams[0].file) ? undefined : isMedia
           },
           sendFileDetails: d[0]
@@ -1601,9 +1704,10 @@ export default function showNewMediaPopup(
         failedConversions.add(file);
 
         if(!context.destroyed) {
-          toastNew({langPackKey: 'Error.AnError'});
           if(willAttach.stars && hasUnpayableMedia()) {
-            setPaidMedia(undefined);
+            takePriceOff();
+          } else {
+            toastNew({langPackKey: 'Error.AnError'});
           }
         }
       }).finally(() => {
@@ -2159,7 +2263,7 @@ export default function showNewMediaPopup(
     // * the priced media must not go out free: the price comes off at once, as for an unpayable file added - not when
     // * the items are laid out, with a Send in between
     if(willAttach.stars) {
-      setPaidMedia(undefined);
+      takePriceOff();
     }
 
     params.itemDiv.replaceChildren();
@@ -2269,7 +2373,8 @@ export default function showNewMediaPopup(
       middleware: params.middlewareHelper.get(),
       clickable: true,
       cacheContext,
-      cover: coverUrl
+      cover: coverUrl,
+      fontWeight: isAudio ? 400 : undefined // a track's name is bold in the messages only
     });
 
     if(img) {
@@ -2512,7 +2617,11 @@ export default function showNewMediaPopup(
         const file = sendFileDetails[i].file;
         const _isAudio = AUDIO_MIME_TYPES_SUPPORTED.has(getFileMimeType(file) as any);
         isAudio ??= _isAudio;
-        if(_isAudio !== isAudio || shouldCompress(firstFile, type) !== shouldCompress(file, type)) {
+        if(
+          _isAudio !== isAudio ||
+          shouldCompress(firstFile, type) !== shouldCompress(file, type) ||
+          (k && (goesAlone(sendFileDetails[i - k], type) || goesAlone(sendFileDetails[i], type)))
+        ) {
           break;
         }
       }
@@ -2641,11 +2750,18 @@ export default function showNewMediaPopup(
       return;
     }
 
-    newFiles = filterUnique(dropEmptyFiles(newFiles.map(normalizeFileMimeType)));
+    newFiles = filterUnique(dropUnsendableFiles(newFiles.map(normalizeFileMimeType)));
     if(richMessageInsert?.visualOnly) newFiles = newFiles.filter(isVisualRichMessageFile);
 
     if(!canHaveMultipleFiles() && files.length) {
+      if(isEditingMediaFromAlbum() && willAttach.type === 'media') {
+        const found = newFiles.length;
+        newFiles = newFiles.filter(isMediaFile);
+        if(found && !newFiles.length) toastNew({langPackKey: 'EditMedia.NotForAlbum'});
+      }
+
       if(newFiles.length) {
+        if(spoileredFiles.has(files[0])) spoileredFiles.add(newFiles[0]);
         files.splice(0, Infinity, newFiles[0]);
         attachFiles();
       }
@@ -2665,13 +2781,7 @@ export default function showNewMediaPopup(
     if(toPush.length) {
       files.push(...toPush);
 
-      if(willAttach.stars) {
-        if(hasUnpayableMedia()) {
-          setPaidMedia(undefined);
-        } else if(files.length > 10) {
-          changeSpoilers(false);
-        }
-      }
+      takeOffInvalidPrice();
 
       attachFiles();
     }

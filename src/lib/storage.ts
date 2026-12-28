@@ -204,7 +204,9 @@ export default class AppStorage<
     const keys = Array.from(promises.keys());
     if(!keys.length) return;
 
-    storage.get(keys as string[]).then((values) => {
+    const read = () => storage.get(keys as string[]);
+    // * asked once more: a refusal turns the store off until a reload
+    (strict ? read() : read().catch(read)).then((values) => {
       for(let i = 0, length = keys.length; i < length; ++i) {
         const key = keys[i];
         const deferred = promises.get(key);
@@ -225,7 +227,7 @@ export default class AppStorage<
       }
 
       const ignoreErrors: Set<ErrorType> = new Set(['NO_ENTRY_FOUND', 'STORAGE_OFFLINE']);
-      if(!ignoreErrors.has(error.type)) {
+      if(!ignoreErrors.has(error?.type)) {
         this.useStorage = false;
         this.log.error('get error', error, keys, this.storeName);
       }
@@ -282,9 +284,12 @@ export default class AppStorage<
     }
   }
 
-  public async getAll(): Promise<any[]> {
+  /** `strict`: a disk that cannot be read now throws, never taken for an empty one */
+  public async getAll(strict?: boolean): Promise<any[]> {
     const storage = await this.getStorage();
-    return storage.getAll().catch(() => [] as any[]);
+    if(strict && storage instanceof EncryptedStorageLayer) await storage.ensureReadable();
+    const values = storage.getAll();
+    return strict ? values : values.catch(() => [] as any[]);
   }
 
   /** `strict`: a disk that cannot be read now throws, never taken for an empty one (a deletion is done again then) */
@@ -474,6 +479,16 @@ export default class AppStorage<
       console.error('unfreezeAsync callback error:', err);
     }
     this.savingFreezed = prevFreezed;
+  }
+
+  /** For a tab that is locked where it is: what its encrypted storages read goes with their decrypted copies */
+  public static forgetEncryptedForAll() {
+    this.STORAGES.forEach((storage) => {
+      if(!storage.isEncryptable) return;
+      storage.forgetCache();
+      storage.storage = storage.storagePromise = undefined;
+    });
+    EncryptedStorageLayer.forgetInstances();
   }
 
   public static toggleStorage(enabled: boolean, clearWrite: boolean) {

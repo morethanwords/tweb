@@ -6,7 +6,8 @@ import {setURLAccount} from '@lib/accounts/constants';
 import {getCurrentAccountFromURL} from '@lib/accounts/getCurrentAccountFromURL';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import type {BroadcastEvents} from '@lib/rootScope';
-import {emitOnMainChannel} from '@config/broadcastChannel';
+import {emitOnMainChannel, MainBroadcastChannelEvents, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
+import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 
 const HANDOFF = 'encryption_key_handoff';
 
@@ -76,6 +77,16 @@ async function startsAgainWith(tab: Awaited<ReturnType<typeof openTab>>, slots: 
 afterEach(() => {
   window.sessionStorage.clear();
 });
+
+const hearLocks = () => {
+  const channel = createBroadcastChannelWrapper<MainBroadcastChannelEvents>(unversionedMainBroadcastChannelName);
+  const locks: string[] = [];
+  channel.on('reload', (payload) => {
+    payload?.lock && locks.push(payload.lock);
+  });
+  onTestFinished(() => channel.close());
+  return locks;
+};
 
 const signOut = (tab: Awaited<ReturnType<typeof openTab>>, ...loggedOut: BroadcastEvents['logging_out'][]) => {
   loggedOut.forEach((event) => tab.rootScope.dispatchEventSingle('logging_out', event));
@@ -147,7 +158,7 @@ describe('a tab handing the passcode\'s key to its start', () => {
     const tab = await openTab(address(3), CAROL);
     const {default: EncryptionKeyStore} = await import('@lib/passcode/keyStore');
     EncryptionKeyStore.save(await crypto.subtle.importKey('raw', new Uint8Array(32).fill(1), 'AES-GCM', true, ['encrypt', 'decrypt']));
-    const lockedSite = vi.spyOn(tab.apiManagerProxy, 'reloadEveryTab');
+    const locks = hearLocks();
 
     (tab.apiManagerProxy as Partial<typeof tab.apiManagerProxy>).willLock?.();
     tab.apiManagerProxy.dispatchEvent('slotsMovedElsewhere' as any, undefined);
@@ -155,9 +166,10 @@ describe('a tab handing the passcode\'s key to its start', () => {
     await pause(15);
 
     expect(window.sessionStorage.getItem(HANDOFF)).toBeNull();
-    expect(lockedSite).toHaveBeenCalledTimes(1);
+    expect(locks).toHaveLength(1);
     tab.apiManagerProxy.lock();
-    expect(lockedSite).toHaveBeenCalledTimes(1);
+    await pause(15);
+    expect(locks).toHaveLength(1);
   });
 });
 
@@ -196,13 +208,13 @@ describe('a tab switching to another account in place - the account is the tab\'
   test('starting again as the user asks to lock the client, locks every tab of the site', async() => {
     const tab = await openTab(address(3), CAROL);
     await slowKey();
-    const lockedSite = vi.spyOn(tab.apiManagerProxy, 'reloadEveryTab');
+    const locks = hearLocks();
 
     tab.apiManagerProxy.dispatchEvent('slotsMovedElsewhere' as any, undefined);
     (tab.apiManagerProxy as Partial<typeof tab.apiManagerProxy>).willLock?.();
     await tab.reloaded;
 
-    expect(lockedSite).toHaveBeenCalledTimes(1);
+    expect(locks).toHaveLength(1);
     expect(window.sessionStorage.getItem(HANDOFF)).toBeNull();
   });
 });

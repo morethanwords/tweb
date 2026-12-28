@@ -382,7 +382,8 @@ export class AppUsersManager extends AppManager {
     };
   }
 
-  public resolveUsername(username: string) {
+  /** With `referer`, an affiliate's code, the server is asked about a known bot too: the code counts by being sent (tdesktop, Android) */
+  public resolveUsername(username: string, referer?: string) {
     if(username[0] === '@') {
       username = username.slice(1);
     }
@@ -390,19 +391,24 @@ export class AppUsersManager extends AppManager {
     username = username.toLowerCase();
     const peerId = this.usernames[username];
     const peer = peerId && this.appPeersManager.getPeer(peerId);
-    if(peer && !(peer as User | Chat.channel).pFlags.min) {
+    if(!referer && peer && !(peer as User | Chat.channel).pFlags.min) {
       return peer;
     }
 
+    return this.requestUsername(username, referer);
+  }
+
+  private requestUsername(username: string, referer?: string) {
     return this.apiManager.invokeApiSingleProcess({
       method: 'contacts.resolveUsername',
-      params: {username},
+      params: {username, referer},
       processResult: (resolvedPeer) => this.processResolvedPeer(resolvedPeer)
     });
   }
 
-  public resolveUserByUsername(username: string) {
-    return callbackify(this.resolveUsername(username), (peer) => {
+  /** With `fresh` only the server's answer counts, never the one known: for what must not reach the name's previous owner */
+  public resolveUserByUsername(username: string, fresh?: boolean) {
+    return callbackify(fresh ? this.requestUsername(cleanUsername(username)) : this.resolveUsername(username), (peer) => {
       return peer?._ === 'user' ? peer : undefined;
     });
   }

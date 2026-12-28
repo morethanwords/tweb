@@ -1,4 +1,4 @@
-import {expect, type Page} from '@playwright/test';
+import {expect, type Locator, type Page} from '@playwright/test';
 import type {ColorRgba} from '@helpers/color';
 import {test} from './workerContext';
 import {countPaintedPixels, preparePopupSandbox, trackBrowserErrors, waitForPageOutcome} from './popupSandbox.helpers';
@@ -10,8 +10,131 @@ declare global {
     imageRegistry: FinalizationRegistry<string>;
     patternTest: {renderer?: any, canvas?: HTMLCanvasElement};
     slideshowMediaSource: SlideshowMediaSourceHarness;
+    sandboxPlayer: {lockControls: (visible: boolean) => void};
   }
 }
+
+/** A player with its controls shown, in the mover of a media viewer */
+const addPlayer = (mover: Locator, duration: number) => mover.evaluate(async(mover, duration) => {
+  const {default: VideoPlayer} = await window.e2eImport('/src/lib/mediaPlayer/index.ts');
+  const {default: controller} = await window.e2eImport('/src/components/appMediaPlaybackController.ts');
+  controller.playbackRate ??= 1;
+  const video = document.createElement('video');
+  mover.append(video);
+  window.sandboxPlayer = new VideoPlayer({video, duration});
+  window.sandboxPlayer.lockControls(true);
+}, duration);
+
+test('the controls of a narrow video are never cut: they take a width of their own, and none beside it once hidden', async({page}) => {
+  await preparePopupSandbox(page, false);
+  await page.evaluate(async() => {
+    await window.e2eImport('/src/components/mediaViewer/base.ts');
+    const mover = document.createElement('div');
+    mover.id = 'narrow-video';
+    mover.className = 'media-viewer-mover';
+    mover.style.cssText = 'left:50%;top:20px;translate:-50%;height:300px;z-index:100;background:#555;';
+    document.body.append(mover);
+  });
+
+  const mover = page.locator('#narrow-video');
+  await addPlayer(mover, 5025);
+  await mover.locator('.ckin__time-elapsed').evaluate((time) => time.textContent = '1:23:45');
+  const measure = () => mover.evaluate((mover) => {
+    const video = mover.getBoundingClientRect();
+    const controls = mover.querySelector('.default__controls')!.getBoundingClientRect();
+    const time = mover.querySelector('.ckin__time')!;
+    const line = time.getBoundingClientRect();
+    const words = [...time.querySelectorAll('time')].map((word) => word.getBoundingClientRect());
+    const shown = words.filter((word) => word.top < line.bottom - 2);
+    return {
+      width: Math.round(controls.width),
+      isAtTheBottom: Math.abs(controls.bottom - video.bottom) < 1,
+      isCentered: Math.abs(controls.left + controls.right - video.left - video.right) < 2,
+      outside: [...mover.querySelectorAll('.bottom-controls .btn-icon, .player-volume')].filter((control) => {
+        const rect = control.getBoundingClientRect();
+        return rect.width && (rect.left < controls.left || rect.right > controls.right);
+      }).length,
+      cut: shown.filter((word) => word.right > line.right + 1 || word.bottom > line.bottom + 2).length,
+      shown: shown.length
+    };
+  });
+  const check = async(width: number, expected: {width: number, shown: number}, shownWithVolume: unknown = expected.shown) => {
+    const whole = {...expected, isAtTheBottom: true, isCentered: true, outside: 0, cut: 0};
+    await mover.evaluate((mover, width) => mover.style.width = `${width}px`, width);
+    await page.mouse.move(700, 500);
+    await expect.poll(measure, `${width}px`).toEqual(whole);
+    // no hover(): it scrolls the player's box, which clips, by the pixels the buttons stick out of it
+    const volume = (await mover.locator('.player-volume').boundingBox())!;
+    await page.mouse.move(volume.x + 10, volume.y + volume.height / 2);
+    await expect.poll(() => mover.locator('.player-volume').evaluate((volume) => volume.clientWidth), `${width}px, volume open`).toBeGreaterThan(90);
+    await expect.poll(measure, `${width}px, volume`).toEqual({...whole, shown: shownWithVolume});
+  };
+
+  for(const [width, controlsWidth] of [[200, 480], [282, 480], [350, 480], [352, 352], [420, 420]]) {
+    await check(width, {width: controlsWidth, shown: 2});
+  }
+
+  // the switchers of the viewer take 7rem at each side of the window
+  await page.setViewportSize({width: 620, height: 600});
+  await check(200, {width: 396, shown: 2}, expect.any(Number));
+
+  await mover.evaluate((mover) => {
+    mover.style.width = '200px';
+    window.sandboxPlayer.lockControls(false);
+  });
+  const besideVideo = () => mover.evaluate((mover) => {
+    const {left, bottom} = mover.getBoundingClientRect();
+    return !!document.elementFromPoint(left - 60, bottom - 20)?.closest('.default__controls');
+  });
+  await expect.poll(besideVideo).toBe(false);
+  await mover.evaluate(() => window.sandboxPlayer.lockControls(true));
+  await expect.poll(besideVideo).toBe(true);
+
+  // as wide as the window is on a phone: beside the open volume the total time shows where the font leaves it room
+  await page.setViewportSize({width: 400, height: 600});
+  await check(400, {width: 400, shown: 2});
+  await check(320, {width: 320, shown: 2}, expect.any(Number));
+});
+
+test('a video as wide as the window keeps its controls to itself, and the arrows stay over it', async({page}) => {
+  await preparePopupSandbox(page, false);
+  await page.setViewportSize({width: 1000, height: 700});
+  await page.evaluate(async() => {
+    const {default: Viewer} = await window.e2eImport('/src/components/mediaViewer/static.ts');
+    const {wholeDiv, content: {mover}} = new Viewer();
+    mover.id = 'wide-video';
+    wholeDiv.classList.add('active', 'has-video');
+    document.body.append(wholeDiv);
+  });
+  const mover = page.locator('#wide-video');
+  await addPlayer(mover, 60);
+
+  const hits = (width: number, height: number, top = '50%') => mover.evaluate((mover, {width, height, top}) => {
+    mover.style.cssText = `left:50%;top:${top};translate:-50% -50%;width:${width}px;height:${height}px;background:#555;`;
+    const at = (x: number, y: number) => {
+      const element = document.elementFromPoint(x, y);
+      return ['media-viewer-sibling-button', 'media-viewer-switcher', 'default__controls', 'ckin__player'].find((name) => element?.closest('.' + name));
+    };
+    const {bottom} = mover.getBoundingClientRect();
+    const progress = mover.querySelector('.media-progress-line')!.getBoundingClientRect();
+    return [20, innerWidth - 20].map((x) => ({
+      arrow: at(x, innerHeight / 2),
+      above: at(x, innerHeight / 2 - 120),
+      progress: at(x, progress.top + progress.height / 2),
+      controls: at(x, bottom - 20)
+    }));
+  }, {width, height, top});
+  const wide = {arrow: 'media-viewer-sibling-button', above: 'ckin__player', progress: 'default__controls', controls: 'default__controls'};
+  await expect.poll(() => hits(1000, 500)).toEqual([wide, wide]);
+
+  // beside a narrower one the whole height pages
+  const beside = {arrow: 'media-viewer-sibling-button', above: 'media-viewer-switcher', progress: 'media-viewer-switcher', controls: 'media-viewer-switcher'};
+  await expect.poll(() => hits(500, 500)).toEqual([beside, beside]);
+
+  // 21:9 in a small window, raised by the strip of its album: the arrows come close to its progress line
+  await page.setViewportSize({width: 640, height: 600});
+  await expect.poll(() => hits(640, 270, 'calc(50% - 51px)')).toEqual([wide, wide]);
+});
 
 test.describe('fitted photo', () => {
   type Box = {top: number, right: number, bottom: number, left: number};

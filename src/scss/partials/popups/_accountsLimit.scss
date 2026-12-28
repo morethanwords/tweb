@@ -44,7 +44,7 @@
     font-size: 16px;
     line-height: 20px;
     color: white;
-    font-weight: 500;
+    font-weight: var(--font-weight-bold);
     opacity: 0;
     transform: translateY(100%);
     animation: accounts-limit-pin-count-animation 0.12s forwards 0.4s;
@@ -58,7 +58,7 @@
 
     font-size: 16px;
     line-height: 20px;
-    font-weight: 500;
+    font-weight: var(--font-weight-bold);
 
     --radius: 10px;
   }

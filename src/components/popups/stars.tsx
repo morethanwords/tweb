@@ -1,5 +1,3 @@
-/* @refresh reload */
-
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {InputInvoice, MessageMedia, PaymentsPaymentForm, Photo, Document, StarsTopupOption, StarsTransaction, StarsTransactionPeer, MessageExtendedMedia, ChatInvite, StarsSubscription, StarsGiftOption, InputStorePaymentPurpose, WebDocument} from '@layer';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
@@ -26,7 +24,7 @@ import {wrapChatInviteAvatar, wrapChatInviteTitle} from '@components/popups/join
 import MediaHeader from '@components/mediaHeader';
 import StarsHero, {createStarsParticles} from '@components/popups/starsHero';
 import {wrapCallDuration as wrapDuration} from '@components/wrappers/wrapDuration';
-import {getStarsSubscriptionPresentation} from '@appManagers/utils/payments/starsSubscription';
+import {STARS_MONTHLY_PERIOD, getStarsSubscriptionPresentation} from '@appManagers/utils/payments/starsSubscription';
 import {useUser} from '@stores/peers';
 import Button from '@components/buttonTsx';
 import showPickUserPopup, {showContactPickerPopup} from '@components/popups/pickUser';
@@ -507,7 +505,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
           <Row.Midtitle midtitleRight={presentation.statusKey && (<span class="popup-stars-cancelled danger">{i18n(presentation.statusKey)}</span>)}>
             {subscription.title && wrapEmojiText(subscription.title)}
           </Row.Midtitle>
-          <Row.Subtitle subtitleRight={presentation.showPrice && (subscription.pricing.period === 2592000 ? i18n('Stars.Subscriptions.PerMonth') : i18n('Stars.Subscription.PerPeriod', [wrapDuration(subscription.pricing.period)]))}>{
+          <Row.Subtitle subtitleRight={presentation.showPrice && (subscription.pricing.period === STARS_MONTHLY_PERIOD ? i18n('Stars.Subscriptions.PerMonth') : i18n('Stars.Subscription.PerPeriod', [wrapDuration(subscription.pricing.period)]))}>{
             i18n(presentation.dateKey, [formatFullSentTime(subscription.until_date, undefined, true)])
           }</Row.Subtitle>
           <Row.Media size="abitbigger">{media}</Row.Media>
@@ -531,7 +529,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     const topupOptions = createMemo(() => {
       if(options.ton) return [];
       if(options.itemPrice) {
-        const filtered = options$.filter((option) => starsNeeded().lt(option.stars));
+        const filtered = options$.filter((option) => starsNeeded().leq(option.stars));
         if(!filtered.length) {
           return [options$[options$.length - 1]];
         }

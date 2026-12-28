@@ -1,6 +1,6 @@
+import confirmationPopup from '@components/confirmationPopup';
 import PaidMessagesInterceptor, {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 import PeerTitle from '@components/peerTitle';
-import showPeerPopup from '@components/popups/peer';
 import {showSharingPickerPopup} from '@components/popups/pickUser';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -27,29 +27,17 @@ export default function shareContact(contactPeerId: PeerId) {
         hotReloadGuard.appImManager.setInnerPeer({peerId, threadId});
       };
 
-      if(preparedPaymentResult) return void send();
-
-      return new Promise((resolve, reject) => {
-        showPeerPopup('', {
+      if(!preparedPaymentResult) {
+        await confirmationPopup({
           titleLangKey: 'SendMessageTitle',
           descriptionLangKey: 'SendContactToGroupText',
           descriptionLangArgs: [new PeerTitle({peerId, dialog: true}).element],
-          buttons: [{
-            langKey: 'Send',
-            callback: async() => {
-              resolve();
-              send();
-            }
-          }, {
-            langKey: 'Cancel',
-            callback: () => {
-              reject();
-            },
-            isCancel: true
-          }],
-          peerId
+          peerId,
+          button: {langKey: 'Send'}
         });
-      });
+      }
+
+      send();
     }
   });
 }

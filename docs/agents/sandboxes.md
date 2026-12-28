@@ -26,6 +26,37 @@ stops unheld non-9001 previews that have been idle that long.
 session: another session may be using it. A separate preview (another account,
 a clean origin) takes its own `--id`.
 
+**What it serves.** The dev server with hot reload, as one bundle kept in memory
+(Vite's Full Bundle Mode, `scripts/bundled-dev.ts`): ~65 requests and 6 MB compressed
+for a first signed-in page instead of ~3200 and 21, so over the network it opens about
+as fast as the built bundle. A request from outside this machine still gets the
+**built** bundle (rebuilt on edit, the page reloads itself) unless the URL says
+`?static=0`; `?static=1` gives that bundle on localhost, and `TWEB_PREVIEW_REMOTE=dev`
+makes hot reload the default for everyone. What to know about the mode:
+
+- The first page of a started server waits for the app to be compiled (~10 s; ~25 s
+  with an empty cache), and the first one after an edit for the bundle to be put
+  together again (~1-2 s). What Babel and Sass make of a source is kept in
+  `tmp/dev-transform-cache` of the main checkout, for all checkouts
+  (`scripts/dev-transform-cache.ts`).
+- A part of the app is compiled when a page first imports it, but for what a boot
+  itself imports: `BOOT_IMPORTS` in `scripts/bundled-dev.ts`. The server's log says
+  when an entry there is stale; add to it what a boot starts to import.
+- Modules have no URLs, but `import('/src/….ts')` from a script driving the page
+  still gives the instance the page runs, for a module that has run in it.
+- A page that comes to run a module edited since it was loaded (a tab opened for the
+  first time) reloads itself, and says so in its console: its bundle has the old code.
+- An open page's own output is kept while the pages loaded since are few (`KEEP_PAGES`); after that it reloads as it asks
+  for a part of the app it has not opened yet.
+- `--unbundled` serves every module on its own, as Vite does by default: for a fault
+  that may be the bundle's, and for `pnpm test:hot:app`, which runs modules again by
+  their URLs. It needs another `--id` beside a running preview.
+- An edit of the Vite config starts the server's process anew, under the same pid, and
+  open pages reload when it is back. A server that has grown does so by itself once it
+  holds 4.5 GB and no page is open, or 8 GB and something is edited: it starts at ~2.5,
+  each edit of a worker's code leaves ~30 MB behind, each part of the app a page is the
+  first to open ~60.
+
 **Name it by the task.** Pass `--label '<a word or two>'` saying what the
 checkout works on — not the branch name, in the language you talk to the user
 in. Several previews run at once, and the label is how the user tells them
@@ -84,6 +115,29 @@ Either way every `rootScope.managers` call is answered from
   **All / Unchecked / Checked**, counted within whatever the search box is
   showing. Both the marks and the chosen slice live in `localStorage`
   (`checkedStories.ts`), so the reload an edit triggers does not restart the pass.
+- **To look at a story, run `node scripts/ui-check.mjs <story>`** instead of writing a browser
+  script: it finds this checkout's preview, opens the story, does the steps given to it and
+  photographs it in LTR, RTL and a narrow window on one sheet (it prints the path). The browser
+  stays open for the next run, with the sandbox loaded: the first run takes 10-30 s, the next ones
+  2-3 s, one after an edit the page's load more. A steps file, or stdin, is plain code over a few
+  helpers:
+
+  ```bash
+  node scripts/ui-check.mjs newMedia - --views ltr,night <<'STEPS'
+  await click(popup().locator('.btn-menu-toggle'));
+  await shot('menu');
+  await click('Hide with spoiler');
+  await shot('spoiler');
+  STEPS
+  ```
+
+  Steps of your own have to know what it does for them: a toast takes the next click to itself,
+  and a row's ripple covers its text, so a click on the text waits forever. `--app` opens the
+  signed-in app on a preview of its own (stop it afterwards), in 2-3 s after the first run: use it
+  for scenarios in the app too, a script that starts a browser waits 7-9 s for it every time.
+  `--offline` starts it with no network; the head of the script lists the rest. The page keeps what
+  earlier steps changed in the app's state; `--fresh` takes a new browser. The very first edit after a preview's start can take the server ~5 s
+  to notice: a run right after it may still show the old code.
 - `window.popupSandbox` (`ready` / `show` / `hide` / `list` / `open` /
   `closePopups` / `calls` / `unhandled`) drives the same registry from a script;
   `calls` and `unhandled` follow the active data source.

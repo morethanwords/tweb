@@ -8,6 +8,7 @@ import InputFieldAnimated from '@components/inputFieldAnimated';
 import {getTransition} from '@config/transitions';
 import cloneDOMRect from '@helpers/dom/cloneDOMRect';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
+import {getSendEnterKeyHint} from '@helpers/dom/isSendShortcutPressed';
 import ListenerSetter from '@helpers/listenerSetter';
 import liteMode from '@helpers/liteMode';
 import {getOverlayRoot} from '@helpers/appWindow';
@@ -149,6 +150,9 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
   inputField.label?.classList.add(additionalClass + '-limit');
 
   const editor = attachPlainMessageEditor(inputField.input, {leaveSendShortcut: props.sendOnShortcut});
+  if(props.sendOnShortcut) createEffect(() => {
+    inputField.input.enterKeyHint = getSendEnterKeyHint();
+  });
 
   if(props.listenerSetter) {
     if(props.onScroll) {

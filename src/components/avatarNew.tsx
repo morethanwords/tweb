@@ -37,7 +37,7 @@ import callbackify from '@helpers/callbackify';
 import Icon from '@components/icon';
 import wrapPhoto from '@components/wrappers/photo';
 import customProperties from '@helpers/dom/customProperties';
-import useIsNightTheme from '@hooks/useIsNightTheme';
+import {subscribeOn} from '@helpers/solid/subscribeOn';
 import currencyStarIcon from '@components/currencyStarIcon';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
@@ -200,6 +200,7 @@ const calculateSegmentsDimensions = (s: number) => {
   return {
     size: s,
     willBeSize,
+    padding: (s - willBeSize) / 2,
     totalSvgSize,
     multiplier,
     strokeWidth
@@ -275,6 +276,7 @@ export function StoriesSegments(props: {
   }>,
   simple?: boolean,
   isStoryFolded?: Accessor<boolean>,
+  isForum?: Accessor<boolean>
 }) {
   const [storiesSegments, setStoriesSegments] = createSignal<StoriesSegmentsType>();
   const storyDimensions: Accessor<ReturnType<typeof calculateSegmentsDimensions> | undefined> = createMemo((previousDimensions) => {
@@ -345,6 +347,10 @@ export function StoriesSegments(props: {
     const {canvas, context, dpr} = dashedCircle;
     dashedCircle.prepare({
       radius: dimensions.size / 2,
+      // * the avatar's own corners, as far from them as from its sides
+      cornerRadius: props.isForum?.() ?
+        dimensions.willBeSize * parseFloat(customProperties.getProperty('avatar-border-radius-forum')) / 100 + dimensions.padding :
+        undefined,
       gap: 4 * dimensions.multiplier,
       width: dimensions.totalSvgSize,
       height: dimensions.totalSvgSize
@@ -372,14 +378,15 @@ export function StoriesSegments(props: {
       dashedCircle.render(sections);
     };
 
-    const isNightTheme = useIsNightTheme();
-    createEffect(on(
-      [isNightTheme, storiesSegments],
-      () => {
-        unreadGradient = closeGradient = undefined;
-        render();
-      }
-    ));
+    const repaint = () => {
+      unreadGradient = closeGradient = undefined;
+      render();
+    };
+
+    createEffect(on(storiesSegments, repaint));
+    // * not useIsNightTheme: night and tinted differ too, and in a memo it follows the setting, which changes before
+    // * the colors do
+    subscribeOn(rootScope)('theme_changed', repaint);
 
     return simple ? (
       <>
@@ -414,6 +421,8 @@ export const AvatarNew = (props: {
   storyColors?: Parameters<typeof StoriesSegments>[0]['colors'],
   peer?: Chat.channel | Chat.chat | User.user,
   isStoryFolded?: Accessor<boolean>,
+  // * a circle for a forum too
+  forceRound?: boolean,
   processImageOnLoad?: (image: HTMLImageElement) => void,
   meAsNotes?: boolean,
   asAllChats?: boolean,
@@ -435,7 +444,8 @@ export const AvatarNew = (props: {
   const {setStoriesSegments, storyDimensions, storiesCircle} = StoriesSegments({
     size: props.size as number,
     colors: props.storyColors,
-    isStoryFolded: props.isStoryFolded
+    isStoryFolded: props.isStoryFolded,
+    isForum
   });
 
   const [autoDeletePeriod, setAutoDeletePeriod] = createSignal<number>();
@@ -784,7 +794,7 @@ export const AvatarNew = (props: {
       return;
     }
 
-    const _isForum = !!(peer as Chat.channel)?.pFlags?.forum;
+    const _isForum = !props.forceRound && !!(peer as Chat.channel)?.pFlags?.forum;
     const _isSubscribed = props.isSubscribed ?? !!(peer as Chat.channel)?.subscription_until_date;
     if(withStories && !isOtherAccount() && peerId !== undefined && peer && canPollPeerStories(peer)) {
       watchPeerStories(node, peerId, managers);
@@ -1026,7 +1036,7 @@ export const AvatarNew = (props: {
   const style = (): JSX.HTMLAttributes<HTMLDivElement>['style'] => {
     const dimensions = storyDimensions();
     return {
-      'padding': dimensions ? (dimensions.size - dimensions.willBeSize) / 2 + 'px' : undefined,
+      'padding': dimensions ? dimensions.padding + 'px' : undefined,
       '--size': isTopic() && props.wrapOptions?.customEmojiSize?.width ? props.wrapOptions.customEmojiSize.width + 'px' : undefined
     };
   };

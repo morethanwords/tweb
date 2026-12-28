@@ -41,6 +41,9 @@ const mocks = vi.hoisted(() => ({
   getPaymentForm: vi.fn(),
   createPaymentPopup: vi.fn(),
   showInviteToBotPopup: vi.fn(),
+  setDraft: vi.fn(),
+  sendConfirmPhoneCode: vi.fn(),
+  showConfirmPhonePopup: vi.fn(),
   anchorListeners: [] as Array<{name: string, protocol?: string}>
 }));
 
@@ -99,6 +102,7 @@ vi.mock('@components/sidebarRight', () => ({default: {}}));
 vi.mock('@components/browser', () => ({openInstantViewInAppBrowser: vi.fn()}));
 vi.mock('@components/sidebarLeft', () => ({default: {}}));
 vi.mock('@components/solidJsTabs/tabs', () => ({AppContactsTab: {}, AppNewChannelTab: {}, AppMyStoriesTab: {}}));
+vi.mock('@components/popups/confirmPhone', () => ({default: mocks.showConfirmPhonePopup}));
 vi.mock('@components/popups/createContact', () => ({default: vi.fn()}));
 vi.mock('@components/sidebarLeft/tabs/createNewGroupTab', () => ({default: vi.fn()}));
 vi.mock('@components/solidJsTabs', () => ({AppEditProfileTab: {}, AppSettingsTab: {}, getEditProfileInitArgs: vi.fn()}));
@@ -123,6 +127,7 @@ beforeAll(async() => {
   processor = new module.InternalLinkProcessor();
   const before = new Set(Object.keys(window));
   processor.construct({
+    appAccountManager: {sendConfirmPhoneCode: mocks.sendConfirmPhoneCode},
     appBusinessManager: {resolveBusinessChatLink: mocks.resolveBusinessChatLink},
     appUsersManager: {
       importContactToken: mocks.importContactToken,
@@ -136,6 +141,7 @@ beforeAll(async() => {
     apiManager: {getDeepLinkInfo: mocks.getDeepLinkInfo},
     appAttachMenuBotsManager: {getBotApp: mocks.getBotApp},
     appGamesManager: {shareGame: mocks.shareGame},
+    appDraftsManager: {setDraft: mocks.setDraft},
     appStoriesManager: {getStoryById: mocks.getStoryById},
     appPaymentsManager: {getInputInvoiceBySlug: mocks.getInputInvoiceBySlug, getPaymentForm: mocks.getPaymentForm}
   } as any);
@@ -168,6 +174,20 @@ const BOT = {_: 'user', id: BOT_ID, pFlags: {bot: true}};
 const MENU_BOT = {_: 'user', id: BOT_ID, pFlags: {bot: true, bot_attach_menu: true}};
 const PEER_ID = (100 as ChatId).toPeerId(true);
 const CHANNEL = {_: 'channel', id: 1000000001, pFlags: {}};
+
+test.each([
+  ['tg_oauth', 'tg://oauth?token=abc'],
+  ['tg_resolve', 'tg://resolve?domain=oauth&startapp=abc'],
+  ['im', 'https://t.me/oauth?startapp=abc'],
+  ['showMaskedAlert', 'https://t.me/oauth?startapp=abc']
+])('%s does nothing for a link that confirms a login: %s', async(handler, href) => {
+  await click(handler, href, 'example.com');
+  await pause(0);
+
+  for(const mock of Object.values(mocks)) {
+    if(vi.isMockFunction(mock)) expect(mock).not.toHaveBeenCalled();
+  }
+});
 
 describe('contact token links', () => {
   test('make the owner of the link a contact and open the chat with them', async() => {
@@ -289,6 +309,52 @@ describe('proxy links', () => {
   ])('leave %s, which names no proxy, to the username', async(href) => {
     const {default: wrapUrl} = await import('@lib/richTextProcessor/wrapUrl');
     expect(wrapUrl(href).onclick).toBe('im');
+  });
+});
+
+describe('links that cancel the deletion of the account', () => {
+  const PARAMS = 'phone=12025550123&hash=AbCd';
+
+  test.each([
+    ['https://t.me/confirmphone?' + PARAMS, 'confirmphone'],
+    ['tg://confirmphone?' + PARAMS, 'tg_confirmphone']
+  ])('%s sends the code and asks for it', async(href, handler) => {
+    const {default: wrapUrl} = await import('@lib/richTextProcessor/wrapUrl');
+    expect(wrapUrl(href).onclick).toBe(handler);
+    mocks.sendConfirmPhoneCode.mockResolvedValue({_: 'auth.sentCode', phone_code_hash: 'h'});
+
+    await click(handler, href);
+
+    expect(mocks.sendConfirmPhoneCode).toHaveBeenCalledWith('AbCd');
+    expect(mocks.showConfirmPhonePopup).toHaveBeenCalledWith(expect.objectContaining({phone: '12025550123', phoneCodeHash: 'h'}));
+    expect(mocks.openUsername).not.toHaveBeenCalled();
+  });
+
+  test('a link that no longer works says so', async() => {
+    await expectRefusalSaid(
+      mocks.sendConfirmPhoneCode,
+      apiError('HASH_INVALID'),
+      () => click('confirmphone', 'https://t.me/confirmphone?' + PARAMS),
+      'ConfirmPhone.LinkInvalid'
+    );
+    expect(mocks.showConfirmPhonePopup).not.toHaveBeenCalled();
+  });
+
+  test('a second click while the code is on its way asks for no other', async() => {
+    let answer!: (code: object) => void;
+    mocks.sendConfirmPhoneCode.mockReturnValue(new Promise((resolve) => answer = resolve));
+    const first = click('confirmphone', 'https://t.me/confirmphone?' + PARAMS);
+    await click('confirmphone', 'https://t.me/confirmphone?' + PARAMS);
+    answer({_: 'auth.sentCode', phone_code_hash: 'h'});
+    await first;
+
+    expect(mocks.sendConfirmPhoneCode).toHaveBeenCalledTimes(1);
+    expect(mocks.showConfirmPhonePopup).toHaveBeenCalledTimes(1);
+  });
+
+  test('leave the username @confirmphone alone', async() => {
+    const {default: wrapUrl} = await import('@lib/richTextProcessor/wrapUrl');
+    expect(wrapUrl('https://t.me/confirmphone').onclick).toBe('im');
   });
 });
 
@@ -460,6 +526,15 @@ describe('business chat links', () => {
     expect(mocks.setInnerPeer).not.toHaveBeenCalled();
     expect(mocks.toastNew).not.toHaveBeenCalled();
   });
+});
+
+test('a share link that names a bot first writes a text to the chat picked, not a request to that bot', async() => {
+  const {default: rootScope} = await import('@lib/rootScope');
+  rootScope.managers = (processor as any).managers;
+  mocks.showSharingPicker2Popup.mockResolvedValue({peerId: PEER_ID});
+  await processor.processShareLink({_: INTERNAL_LINK_TYPE.SHARE, url: '@somebot x'});
+
+  expect(mocks.setDraft).toHaveBeenCalledWith(PEER_ID, undefined, ' @somebot x');
 });
 
 describe('mini app links', () => {
@@ -947,5 +1022,65 @@ describe('invoice links', () => {
     await expect(processor.processInvoiceLink(link('failed'))).rejects.toMatchObject({type: 'SLUG_INVALID'});
     await processor.processInvoiceLink(link('failed'));
     expect(mocks.createPaymentPopup).toHaveBeenCalledOnce();
+  });
+});
+
+describe('affiliate links to a bot', () => {
+  const APP_BOT = {...BOT, pFlags: {...BOT.pFlags, bot_has_main_app: true}};
+  const LINKS = [
+    ['im', 'https://t.me/somebot?ref=Af1'],
+    ['im', 'https://t.me/somebot?start=_tgr_Af1'],
+    ['im', 'https://t.me/somebot?startapp=_tgr_Af1'],
+    ['im', 'https://t.me/somebot/shop?startapp=_tgr_Af1'],
+    ['tg_resolve', 'tg://resolve?domain=somebot&ref=Af1'],
+    ['tg_resolve', 'tg://resolve?domain=somebot&start=_tgr_Af1']
+  ];
+  const countOpened = () => mocks.openUsername.mock.calls.length + mocks.openWebApp.mock.calls.length;
+
+  beforeEach(() => {
+    mocks.resolveUsername.mockResolvedValue(APP_BOT);
+    mocks.resolveUserByUsername.mockResolvedValue(APP_BOT);
+    mocks.getBotApp.mockResolvedValue({_: 'messages.botApp', pFlags: {}, app: {_: 'botApp', id: '1'}});
+  });
+
+  test.each(LINKS)('%s: %s tells the server the code, then opens', async(handler, href) => {
+    await click(handler, href, href);
+
+    expect(mocks.resolveUsername).toHaveBeenCalledWith('somebot', 'Af1');
+    expect(countOpened()).toBe(1);
+    expect(mocks.toastNew).not.toHaveBeenCalled();
+  });
+
+  test.each(LINKS)('%s: %s says it is dead once the affiliate has revoked it, and opens nothing', async(handler, href) => {
+    await expectRefusalSaid(mocks.resolveUsername, apiError('STARREF_EXPIRED'), () => click(handler, href, href), 'ContactLinkInvalid');
+    expect(countOpened()).toBe(0);
+  });
+
+  test.each(LINKS)('%s: %s does not open the bot that has given the name up', async(handler, href) => {
+    await expectRefusalSaid(mocks.resolveUsername, apiError('USERNAME_NOT_OCCUPIED'), () => click(handler, href, href), 'NoUsernameFound');
+    expect(countOpened()).toBe(0);
+  });
+
+  test('open nothing once the tab is leaving the account the link was pressed on', async() => {
+    switchAccountOnCall(mocks.resolveUsername);
+    await click('im', 'https://t.me/somebot?start=_tgr_Af1');
+
+    expect(mocks.resolveUsername).toHaveBeenCalledWith('somebot', 'Af1');
+    expect(countOpened()).toBe(0);
+  });
+
+  test('a game link that names no bot tells the code once', async() => {
+    mocks.resolveUserByUsername.mockResolvedValue({_: 'user', id: USER_ID, pFlags: {}});
+    await click('im', 'https://t.me/durov?game=chess&ref=Af1');
+
+    expect(mocks.resolveUsername).toHaveBeenCalledExactlyOnceWith('durov', 'Af1');
+    expect(mocks.openUsername).toHaveBeenCalledOnce();
+  });
+
+  test('an ordinary start parameter waits for no such request', async() => {
+    await click('im', 'https://t.me/somebot?start=hello');
+
+    expect(mocks.resolveUsername).not.toHaveBeenCalled();
+    expect(mocks.openUsername).toHaveBeenCalledWith(expect.objectContaining({userName: 'somebot', startParam: 'hello'}));
   });
 });

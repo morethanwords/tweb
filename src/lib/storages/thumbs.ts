@@ -7,6 +7,7 @@ import {THUMB_TYPE_FULL} from '@appManagers/constants';
 import generateEmptyThumb from '@lib/storages/utils/thumbs/generateEmptyThumb';
 import getStickerThumbKey from '@lib/storages/utils/thumbs/getStickerThumbKey';
 import getThumbKey from '@lib/storages/utils/thumbs/getThumbKey';
+import getDocumentURL from '@appManagers/utils/docs/getDocumentURL';
 import {AppManager} from '@appManagers/manager';
 import SharedObjectUrlCache from '@lib/mainWorker/sharedObjectUrlCache';
 import {
@@ -28,6 +29,7 @@ export type ThumbsCache = {
 };
 
 const thumbFullSize = THUMB_TYPE_FULL;
+const DOCUMENT_KEY_PREFIX: MyDocument['_'] = 'document';
 const THUMB_OBJECT_URL_CACHE_LIMIT = 128;
 const THUMB_OBJECT_URL_CACHE_BYTES_LIMIT = 32 * 1024 * 1024;
 const STICKER_THUMB_OBJECT_URL_CACHE_LIMIT = 64;
@@ -161,6 +163,15 @@ export default class ThumbsStorage extends AppManager {
       return;
     }
 
+    // * nobody downloads a streamed file to play it: evicted without its stream's address back, it would play from an empty one
+    const doc = expectedUrl !== undefined && thumbSize === thumbFullSize && key.startsWith(DOCUMENT_KEY_PREFIX) ?
+      this.appDocsManager.getDocById(key.slice(DOCUMENT_KEY_PREFIX.length)) :
+      undefined;
+    if(doc?.supportsStreaming) {
+      this.updateCacheContext(key, thumbSize, getDocumentURL(doc), 0, expectedUrl);
+      return;
+    }
+
     const previousUrl = cacheContext.url;
     reconcileObjectURLCacheValue(cacheContext);
     delete cache[thumbSize];
@@ -210,9 +221,8 @@ export default class ThumbsStorage extends AppManager {
     thumbSize: string = thumbFullSize,
     key = getThumbKey(media)
   ) {
-    if(!this.objectURLCache.delete({key, thumbSize})) {
-      this.invalidateCacheContext(key, thumbSize);
-    }
+    this.objectURLCache.delete({key, thumbSize});
+    this.invalidateCacheContext(key, thumbSize);
   }
 
   public moveCacheContext(

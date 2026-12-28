@@ -37,6 +37,8 @@ export default function attachGrabListeners(element: HTMLElement,
 
   const onTouchEnd = (event: TouchEvent) => {
     element.ownerDocument.removeEventListener('touchmove', onTouchMove);
+    element.ownerDocument.removeEventListener('touchend', onTouchEnd);
+    element.ownerDocument.removeEventListener('touchcancel', onTouchEnd);
     element.addEventListener('touchstart', onTouchStart, {passive: false, once: true});
     const touch = event.touches[0] || event.changedTouches[0];
     onEnd?.({x: touch.clientX, y: touch.clientY, isTouch: true, event});
@@ -48,6 +50,7 @@ export default function attachGrabListeners(element: HTMLElement,
 
     element.ownerDocument.addEventListener('touchmove', onTouchMove, {passive: false});
     element.ownerDocument.addEventListener('touchend', onTouchEnd, {passive: false, once: true});
+    element.ownerDocument.addEventListener('touchcancel', onTouchEnd, {once: true});
   };
 
   element.addEventListener('touchstart', onTouchStart, {passive: false, once: true});
@@ -60,5 +63,6 @@ export default function attachGrabListeners(element: HTMLElement,
     element.removeEventListener('touchstart', onTouchStart);
     element.ownerDocument.removeEventListener('touchmove', onTouchMove);
     element.ownerDocument.removeEventListener('touchend', onTouchEnd);
+    element.ownerDocument.removeEventListener('touchcancel', onTouchEnd);
   };
 }

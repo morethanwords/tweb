@@ -1,3 +1,5 @@
+/* @refresh reload */
+// `allTabs` is given to the component from outside, once
 import {createContext, ParentComponent, useContext} from 'solid-js';
 import {InstanceOf} from '@types';
 import type SliderSuperTab from '@components/sliderTab';

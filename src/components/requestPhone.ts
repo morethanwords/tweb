@@ -14,12 +14,18 @@ export type RequestPhoneOptions = Pick<SendContactArgs, 'peerId' | 'threadId' | 
  * user agreed: a cancel or a closed popup leaves the block as it was (as tdesktop, Android and Web A do). The
  * question then says the bot will be unblocked, as Android's does (BotWebViewContainer, `web_app_request_phone`).
  */
-export default async function requestPhone({managers, unblockBot, ...options}: RequestPhoneOptions & {
+export default async function requestPhone({managers, unblockBot, holdPresses, isGone, ...options}: RequestPhoneOptions & {
   managers: AppManagers,
-  unblockBot?: boolean
+  unblockBot?: boolean,
+  /** the question comes up by itself, under whatever the user was pressing (a mini app's) */
+  holdPresses?: boolean,
+  /** the one that asks went out of sight while the block was read: refused without asking */
+  isGone?: () => boolean
 }) {
   const contactPeerId = rootScope.myId;
   const isBlocked = unblockBot && await managers.appProfileManager.isUserBlocked(options.peerId.toUserId());
+
+  if(isGone?.()) throw new Error('OUT_OF_SIGHT');
 
   let description: DocumentFragment | undefined;
   if(isBlocked) {
@@ -28,6 +34,7 @@ export default async function requestPhone({managers, unblockBot, ...options}: R
   }
 
   await confirmationPopup({
+    holdPresses,
     titleLangKey: 'ShareYouPhoneNumberTitle',
     button: {
       langKey: 'OK'

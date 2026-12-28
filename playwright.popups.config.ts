@@ -1,6 +1,6 @@
 import {defineConfig, devices} from '@playwright/test';
 import path from 'path';
-import {parsePlaywrightArgs, playwrightTestRun, playwrightWorkers, viteServer} from './scripts/testQueue';
+import {ACTION_TIMEOUT, parsePlaywrightArgs, playwrightTestRun, playwrightWorkers, viteServer} from './scripts/testQueue';
 // @ts-ignore — plain node helper shared with the cached static E2E server
 import {findWarmE2eHash} from './scripts/e2e-hash.mjs';
 import e2ePort from './e2e/ports';
@@ -35,7 +35,7 @@ export const appServer = (port = PORT, bundled = true) => {
         ...(warmHash ? ['--warm-hash', warmHash] : [])
       ],
       ...commonOptions,
-      memoryMb: warmHash ? 512 : 4608
+      memoryMb: warmHash ? 512 : 3072
     };
   }
   return viteServer(
@@ -109,6 +109,7 @@ export default defineConfig<{freshContext: boolean, modulesURL: string}>({
   use: {
     baseURL: `http://127.0.0.1:${PORT}/`,
     modulesURL: `http://127.0.0.1:${MODULES_PORT}/`,
+    actionTimeout: ACTION_TIMEOUT,
     headless: true,
     viewport: {width: 800, height: 600}
   },

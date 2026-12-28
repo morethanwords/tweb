@@ -23,6 +23,7 @@ import noop from '@helpers/noop';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
+import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import type {FulfilledReservedStars} from '@lib/rootScope';
 
 type UpdatesState = {
@@ -35,11 +36,12 @@ type UpdatesState = {
   } | null,
   syncLoading: Promise<void> | null,
   syncProgressTime?: number,
+  /** came while a difference was on its way, which may have been made before them */
+  postponedUpdates?: Update[],
 
   seq?: number,
   pts?: number,
   date?: number,
-  lastPtsUpdateTime?: number,
   lastDifferenceTime?: number
 };
 
@@ -54,12 +56,24 @@ type StreamedMessageDraftDifferenceState = {
 };
 
 const SYNC_DELAY = 6;
+/** Have no pts of their own, and what waits for them waits for good: a call, a message just scheduled, an own vote */
+const APPLIED_DURING_SYNC: Set<Update['_']> = new Set([
+  'updateMessageID',
+  'updatePhoneCall',
+  'updatePhoneCallSignalingData',
+  'updateNewScheduledMessage',
+  'updateDeleteScheduledMessages',
+  'updateMessagePoll'
+]);
 
 /** Spent by silence, not by total time: a long catch-up that keeps delivering pages extends the wait, a request hanging on a dead connection runs it out */
 const SYNC_MAX_SILENCE = 10e3;
 
 const SYNC_RETRY_MIN = 1;
 const SYNC_RETRY_MAX = 64;
+
+/** The same request would be refused, or answered with what this client cannot read, on every try */
+const isDifferenceUnusable = ({type}: ApiError) => type === 'NETWORK_RESULT_UNREADABLE' || type === 'PERSISTENT_TIMESTAMP_INVALID';
 
 class ApiUpdatesManager {
   public updatesState: UpdatesState = {
@@ -403,8 +417,9 @@ class ApiUpdatesManager {
     }).catch((err: ApiError): Promise<UpdatesDifference.updatesDifferenceTooLong> => {
       // a difference this client cannot read is the same one on every try, and the updates after it wait
       // for it for good: go on from where the server is now, as from a difference too long
-      if(err.type !== 'NETWORK_RESULT_UNREADABLE') throw err;
-      log.error('unreadable difference, skipping to the current state');
+      // (tdlib does the same for a pts the server says is not its own)
+      if(!isDifferenceUnusable(err)) throw err;
+      log.error('unusable difference, skipping to the current state', err.type);
       return this.apiManager.invokeApi('updates.getState', {}, {noErrorBox: true})
       .then((state) => ({_: 'updates.differenceTooLong', pts: state.pts}));
     }).then((differenceResult) => {
@@ -534,8 +549,8 @@ class ApiUpdatesManager {
       pts: channelState.pts ?? 0,
       limit: 1000
     }, {timeout: 0x7fffffff}).catch((err: ApiError): Pick<UpdatesChannelDifference.updatesChannelDifferenceTooLong, '_'> => {
-      if(err.type !== 'NETWORK_RESULT_UNREADABLE') throw err;
-      log.error('unreadable channel difference, reloading the channel');
+      if(!isDifferenceUnusable(err)) throw err;
+      log.error('unusable channel difference, reloading the channel', err.type);
       return {_: 'updates.channelDifferenceTooLong'};
     }).then((differenceResult) => {
       log('diff result', differenceResult)
@@ -638,9 +653,31 @@ class ApiUpdatesManager {
         this.clearDifferenceRetry();
         this.rootScope.dispatchEvent('state_synchronized');
       }
+
+      this.applyPostponedUpdates(state, channelId);
     }, () => {
       state.syncLoading = null;
     });
+  }
+
+  /** As ones coming now: those the difference brought are duplicates by their pts, a gap asks for another difference (tdlib's postponed_pts_updates_) */
+  private applyPostponedUpdates(state: UpdatesState, channelId?: ChatId) {
+    // * local updates taken meanwhile wait among the pending ones
+    const updates = [...state.pendingPtsUpdates, ...(state.postponedUpdates || [])];
+    state.pendingPtsUpdates = [];
+    state.postponedUpdates = undefined;
+
+    // * a channel whose difference was too long is loaded anew, with a state of its own
+    if(!channelId || this.channelStates[channelId] === state) {
+      updates.forEach((update) => {
+        // * the count left is that of its own pts (tdesktop's applyInboxReadUpdate)
+        if(update._ === 'updateReadChannelInbox' && state.pts !== undefined && update.pts < state.pts) {
+          delete (update as Partial<typeof update>).still_unread_count;
+        }
+
+        this.processUpdate(update);
+      });
+    }
   }
 
   /** A refused difference is asked for again rather than waiting for the next update to find the gap. The latest refusal decides when: a flood wait or sign out that came meanwhile replaces the retry already asked for, and a signed out account asks for nothing */
@@ -802,19 +839,30 @@ class ApiUpdatesManager {
       // a sent message's id has no pts or seq of its own and no difference brings it again, while the
       // message may come through its channel's state, which is not syncing: it is kept anyway (tdesktop's
       // feedMessageIds). The state is left for the difference to move
-      if(update._ === 'updateMessageID') {
+      if(APPLIED_DURING_SYNC.has(update._)) {
         this.saveUpdate(update);
+      } else if(pts || (update._ === 'updateChannelTooLong' && !curState.postponedUpdates?.some((postponed) => postponed._ === update._ && !postponed.pts))) {
+        (curState.postponedUpdates ??= []).push(update);
       }
 
-      log('ignoring update, sync loading');
+      log('postponing update, sync loading');
       return false;
     } else if(curState.syncLoading) {
       log('ignoring syncLoading');
+
+      // * a channel read further here meanwhile is not read back by what waits, which still tells of a gap by its pts
+      if(update._ === 'updateReadChannelInbox') {
+        curState.postponedUpdates?.forEach((postponed) => {
+          if(postponed._ === update._ && getServerMessageId(postponed.max_id) < getServerMessageId(update.max_id)) {
+            postponed.max_id = update.max_id;
+            delete (postponed as Partial<typeof postponed>).still_unread_count;
+          }
+        });
+      }
     }
 
     if(update._ === 'updateChannelTooLong') {
-      if(!curState.lastPtsUpdateTime ||
-          curState.lastPtsUpdateTime < (Date.now() - SYNC_DELAY)) {
+      if(!update.pts || curState.pts === undefined || curState.pts < update.pts) {
         log.warn('channel too long, get diff');
         this.getChannelDifference(update.channel_id);
       }
@@ -890,8 +938,6 @@ class ApiUpdatesManager {
         if(pts > curState.pts) {
           curState.pts = pts;
           popPts = true;
-
-          curState.lastPtsUpdateTime = Date.now();
         } else if(pts_count) {
           log.warn('duplicate update', update);
           return false;
@@ -1144,6 +1190,7 @@ class ApiUpdatesManager {
 
         this.updatesState.syncLoading = getState().then(() => {
           this.updatesState.syncLoading = null;
+          this.applyPostponedUpdates(this.updatesState);
         });
       } else {
         Object.assign(this.updatesState, state);

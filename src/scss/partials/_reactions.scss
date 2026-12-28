@@ -20,7 +20,8 @@
   }
 
   &-renderer-canvas {
-    z-index: 1 !important;
+    // over the counters, which do not meet the emoji: whatever is drawn over a canvas is a compositor layer of its own
+    z-index: 3 !important;
   }
 
   &-tag {

@@ -365,7 +365,12 @@ const ChatInviteLinks: Component = () => {
       revokedLinks
     ].filter((el): el is HTMLElement => !!el));
 
-    const openLink = (invite: ChatInvite) => {
+    const openLink = (invite: ChatInvite, item?: K) => {
+      // * the menu and the actions are of one link: a second screen, opened by another press while the first one loads, would act on the wrong one
+      if(chatInviteLinkTab) {
+        return;
+      }
+
       const detailTab = chatInviteLinkTab = tab.slider.createTab(hotReloadGuard.tabs.AppChatInviteLinkTab);
       detailTab.eventListener.addEventListener('close', () => {
         chatInviteLinkTab = menuItem = menuInvite = undefined;
@@ -375,7 +380,13 @@ const ChatInviteLinks: Component = () => {
         chatInvite: invite,
         menuButtons,
         actions,
-        onUpdate: menuItem?.update
+        onUpdate: item?.update
+      }).then(() => {
+        // * not before: till then the list is on the screen, and the menu of the main link is the same one
+        if(chatInviteLinkTab === detailTab) {
+          menuItem = item;
+          menuInvite = item?.invite;
+        }
       });
     };
 
@@ -390,16 +401,14 @@ const ChatInviteLinks: Component = () => {
         return;
       }
 
-      menuItem = item;
-      menuInvite = item.invite;
-      openLink(menuInvite);
+      openLink(item.invite, item);
     }, {listenerSetter: tab.listenerSetter});
 
     createContextMenu({
       buttons: menuButtons,
       listenTo: tab.scrollable.container,
       findElement: (e) => {
-        const container = findUpClassName(e.target, 'is-link');
+        const container = chatInviteLinkTab ? undefined : findUpClassName(e.target, 'is-link');
         if(container) {
           menuItem = invitesMap.get(container);
           menuInvite = menuItem?.invite;

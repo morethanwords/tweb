@@ -2,6 +2,7 @@ import {FontFamily, FontSize, FontWeight} from '@config/font';
 import getTextWidth from '@helpers/canvas/getTextWidth';
 import mediaSizes from '@helpers/mediaSizes';
 import clamp from '@helpers/number/clamp';
+import sliceStart from '@helpers/string/sliceStart';
 import {fastRaf} from '@helpers/schedulers';
 import {hotEffect} from '@helpers/hotModule';
 
@@ -137,8 +138,8 @@ function testElement(element: HTMLElement) {
         const half = multiplier &&
           clamp(multiplier * smallerTextLength << 0, 1, smallerTextLength - 2) ||
           Math.max(smallerTextLength + from - 1, 1);
-        const half1 = smallerText.substr(0, half).replace(/\s*$/, '');
-        const half2 = smallerText.substr(half + 1).replace(/^\s*/, '');
+        const half1 = sliceStart(smallerText, half).replace(/\s*$/, '');
+        const half2 = smallerText.substr(half + 1).replace(/^[\udc00-\udfff]?\s*/, '');
         smallerText = half1 + half2;
         smallerWidth = getTextWidth(smallerText + ellipsis, font);
         if(smallerWidth < elementWidth) {

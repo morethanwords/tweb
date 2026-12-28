@@ -3,7 +3,7 @@ import {UpdatesDifference, UpdatesState} from '@layer';
 
 const state: UpdatesState = {_: 'updates.state', pts: 10, qts: 0, date: 100, seq: 3, unread_count: 0};
 const empty: UpdatesDifference.updatesDifferenceEmpty = {_: 'updates.differenceEmpty', date: 101, seq: 3};
-const refused = {type: 'PERSISTENT_TIMESTAMP_INVALID', code: 400};
+const refused = {type: 'INPUT_REQUEST_INVALID', code: 400};
 const signedOut = {type: 'AUTH_KEY_UNREGISTERED', code: 401};
 
 function setup(answers: Record<string, any[]>, savedState?: Partial<UpdatesState>) {
@@ -72,6 +72,22 @@ describe('the state at the first start', () => {
 });
 
 describe('a difference', () => {
+  test('for a pts the server does not take, goes on from the server\'s state', async() => {
+    const {manager, asked} = setup({
+      'updates.getDifference': [{type: 'PERSISTENT_TIMESTAMP_INVALID', code: 400}],
+      'updates.getState': [{...state, pts: 5}]
+    });
+    manager.onDifferenceTooLong = vi.fn();
+    manager.timeManager = {getServerTime: () => 100};
+
+    manager.forceGetDifference();
+    await vi.advanceTimersByTimeAsync(120e3);
+
+    expect(asked.map(({method}) => method)).toEqual(['updates.getDifference', 'updates.getState']);
+    expect(manager.updatesState.pts).toBe(5);
+    expect(manager.onDifferenceTooLong).toHaveBeenCalledTimes(1);
+  });
+
   test('refused, is asked for again, later each time, and the account is caught up once it comes', async() => {
     const {manager, asked, dispatchEvent} = setup({'updates.getDifference': [refused, refused, empty]});
 

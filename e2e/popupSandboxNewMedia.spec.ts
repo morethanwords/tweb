@@ -2,10 +2,32 @@ import {readFileSync} from 'fs';
 import {resolve} from 'path';
 import {expect, type Locator, type Page} from '@playwright/test';
 import {test} from './workerContext';
-import {ANIMATION_GIF_PATH, closeStory, getSentGroups, openStory, preparePopupSandbox, putBehindPrice, sendGrouped} from './popupSandbox.helpers';
+import {addPicture, ANIMATION_GIF_PATH, closeStory, getSentGroups, openNewMediaPopup, openStory, preparePopupSandbox, putBehindPrice, sendGrouped} from './popupSandbox.helpers';
 import {TAGGED_AUDIO, TAGGED_AUDIO_PERFORMER} from '../src/tests/fixtures/audio';
 
 const AUDIO_DIR = resolve(__dirname, '..', 'src', 'tests', 'fixtures', 'audio');
+
+function addText(page: Page) {
+  return page.evaluate(async() => {
+    const {getCurrentNewMediaPopup} = await window.e2eImport('/src/components/popups/newMedia.tsx');
+    getCurrentNewMediaPopup().addFiles([new File(['sandbox'], 'sandbox.txt', {type: 'text/plain'})]);
+  });
+}
+
+function addAnimation(page: Page) {
+  return page.evaluate(async(gif) => {
+    const {getCurrentNewMediaPopup} = await window.e2eImport('/src/components/popups/newMedia.tsx');
+    const {default: base64ToBytes} = await window.e2eImport('/src/helpers/string/base64ToBytes.ts');
+    getCurrentNewMediaPopup().addFiles([new File([base64ToBytes(gif)], 'sandbox-animation.gif', {type: 'image/gif'})]);
+  }, readFileSync(ANIMATION_GIF_PATH).toString('base64'));
+}
+
+async function skipWithoutGifConversion(page: Page) {
+  test.skip(!(await page.evaluate(async() => {
+    const {canConvertGifToVideo} = await window.e2eImport('/src/helpers/gifToVideo.ts');
+    return canConvertGifToVideo();
+  })), 'this browser cannot make a video of a GIF: it goes as one');
+}
 
 test('an empty file attached is left out, and said to be', async({page}) => {
   await preparePopupSandbox(page, false);
@@ -82,6 +104,9 @@ test.describe('paid messages', () => {
       const {useMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
       useMockManagers(); // * no story is opened to bring them: the popup is given a chat of its own
       const {makeMp3} = await window.e2eImport('/src/tests/fixtures/taggedMp3.ts');
+      const {WEBP_PICTURE_URLS} = await window.e2eImport('/src/tests/fixtures/webpPictures.ts');
+      const webp = await (await fetch(WEBP_PICTURE_URLS.still)).blob();
+      const contents: Record<string, BlobPart> = {'audio/mpeg': makeMp3([]), 'image/webp': webp};
       const {makeSendingChat} = await window.e2eImport('/src/components/popupSandbox/stories/misc.ts');
       const composer = {value: draft};
       const sendingChat = makeSendingChat(chatStub);
@@ -112,7 +137,7 @@ test.describe('paid messages', () => {
             }
           }
         }
-      }, files.map(([name, type]) => new File([type === 'audio/mpeg' ? makeMp3([]) : 'sandbox'], name, {type})), 'document');
+      }, files.map(([name, type]) => new File([contents[type] ?? 'sandbox'], name, {type})), 'document');
     }, {files, draft, price: PRICE, payment});
 
     const popup = page.locator('.popup-new-media.active');
@@ -162,6 +187,28 @@ test.describe('paid messages', () => {
     const popup = await attach(page, {files: [['a.mp3', 'audio/mpeg'], ['b.txt', 'text/plain']], caption: 'hello'});
     await expect(badge(popup)).toHaveText(stars(3));
     expect(await send(page, popup)).toEqual({confirmed: 3, sent: 3});
+  });
+
+  test('WebP files go one by one, out of any album: the server refuses an album with one', async({page}) => {
+    const popup = await attach(page, {
+      files: [
+        ['a.txt', 'text/plain'],
+        ['b.txt', 'text/plain'],
+        ['c.webp', 'image/webp'],
+        ['d.webp', 'image/webp'],
+        ['e.txt', 'text/plain'],
+        ['f.txt', 'text/plain']
+      ],
+      caption: 'hello'
+    });
+    await expect(badge(popup)).toHaveText(stars(7));
+    expect(await send(page, popup)).toEqual({confirmed: 7, sent: 7});
+    expect((await getSentGroups(page)).map(({files}) => files.map(({name}) => name))).toEqual([
+      ['a.txt', 'b.txt'],
+      ['c.webp'],
+      ['d.webp'],
+      ['e.txt', 'f.txt']
+    ]);
   });
 
   test('a caption taken over from the composer is paid for as one typed in the popup is', async({page}) => {
@@ -297,6 +344,26 @@ test.describe('panoramas, animations and send races', () => {
     await page.waitForFunction(() => (window as any).rightsAsked);
   }
 
+  async function addPhotos(page: Page, popup: Locator, count: number) {
+    const items = popup.locator('.popup-item-media');
+    const before = await items.count();
+    await page.evaluate(async(count) => {
+      const [{getCurrentNewMediaPopup}, {makeSandboxPhotos}] = await Promise.all([
+        window.e2eImport('/src/components/popups/newMedia.tsx'),
+        window.e2eImport('/src/components/popupSandbox/stories/misc.ts')
+      ]);
+      getCurrentNewMediaPopup().addFiles(await makeSandboxPhotos('sandbox-more', count));
+    }, count);
+    await expect(items).toHaveCount(before + count);
+  }
+
+  async function expectPriceTakenOff(page: Page, popup: Locator) {
+    await expect(page.locator('.toast')).toContainText('The price was removed');
+    await expect(popup.locator('.extended-media-buy')).toHaveCount(0);
+    // a press while a toast is shown only closes it
+    await expect(page.locator('.toast')).toHaveCount(0, {timeout: 15_000});
+  }
+
   function getSentSilent(page: Page) {
     return page.evaluate(() => window.popupSandbox.calls()
     .filter(({manager, method}) => manager === 'appMessagesManager' && method === 'sendGrouped')
@@ -376,11 +443,11 @@ test.describe('panoramas, animations and send races', () => {
     await expect(popup.locator('.popup-item-document')).toHaveCount(2);
     expect(await page.evaluate(() => window.popupSandbox.calls().filter(({method}) => method === 'sendGrouped').length)).toBe(0);
 
-    const [stillSent, animationsSent] = await sendGrouped(page, 2);
+    const [stillSent, ...animationsSent] = await sendGrouped(page, 3);
     expect(stillSent.files.map(({isMedia}) => isMedia)).toEqual([true]);
-    expect(animationsSent.files.map(({name, isMedia}) => ({name, isMedia}))).toEqual([
-      {name: 'sandbox-animation.webp', isMedia: false},
-      {name: 'sandbox-animation-2.webp', isMedia: false}
+    expect(animationsSent.map(({files}) => files.map(({name, isMedia}) => ({name, isMedia})))).toEqual([
+      [{name: 'sandbox-animation.webp', isMedia: false}],
+      [{name: 'sandbox-animation-2.webp', isMedia: false}]
     ]);
 
     await closeStory(page, {surface: undefined});
@@ -468,13 +535,9 @@ test.describe('panoramas, animations and send races', () => {
 
   test('Send pressed before a GIF is known to be converted sends nothing until it is', async({page}) => {
     const popup = await openPaidPhoto(page);
-    test.skip(!(await page.evaluate(async() => {
-      const {canConvertGifToVideo} = await window.e2eImport('/src/helpers/gifToVideo.ts');
-      return canConvertGifToVideo();
-    })), 'this browser cannot make a video of a GIF: it goes as one');
-    const gif = readFileSync(ANIMATION_GIF_PATH).toString('base64');
+    await skipWithoutGifConversion(page);
 
-    await page.evaluate(async(gif) => {
+    await page.evaluate(() => {
       const {createObjectURL} = URL;
       const {decode} = HTMLImageElement.prototype;
       const drawn = new Promise<void>((resolve) => (window as any).releaseGifPicture = resolve);
@@ -487,12 +550,9 @@ test.describe('panoramas, animations and send races', () => {
       HTMLImageElement.prototype.decode = function(this: HTMLImageElement) {
         return this.src === gifUrl ? drawn.then(() => decode.call(this)) : decode.call(this);
       };
-
-      const {getCurrentNewMediaPopup} = await window.e2eImport('/src/components/popups/newMedia.tsx');
-      const bytes = Uint8Array.from(atob(gif), (char) => char.charCodeAt(0));
       window.popupSandbox.calls().splice(0);
-      getCurrentNewMediaPopup().addFiles([new File([bytes], 'sandbox-animation.gif', {type: 'image/gif'})]);
-    }, gif);
+    });
+    await addAnimation(page);
     const sendButton = popup.locator('.simple-message-input-confirm');
     await sendButton.click();
     await page.waitForTimeout(1000);
@@ -520,10 +580,7 @@ test.describe('panoramas, animations and send races', () => {
     expect(await openStory(page, 'newMedia/paidPhoto')).toBeNull();
     const popup = page.locator('.popup-new-media.active');
     await expect(popup.locator('.popup-item-media')).toHaveCount(1);
-    await page.evaluate(async() => {
-      const {getCurrentNewMediaPopup} = await window.e2eImport('/src/components/popups/newMedia.tsx');
-      getCurrentNewMediaPopup().addFiles([new File(['sandbox'], 'sandbox.txt', {type: 'text/plain'})]);
-    });
+    await addText(page);
     await expect(popup.locator('.popup-item')).toHaveCount(2);
 
     await sendWithRightsHeld(page, popup);
@@ -551,10 +608,7 @@ test.describe('panoramas, animations and send races', () => {
     expect(await openStory(page, 'newMedia/paidPhoto')).toBeNull();
     const popup = page.locator('.popup-new-media.active');
     await expect(popup.locator('.popup-item-media')).toHaveCount(1);
-    await page.evaluate(async() => {
-      const {getCurrentNewMediaPopup} = await window.e2eImport('/src/components/popups/newMedia.tsx');
-      getCurrentNewMediaPopup().addFiles([new File(['sandbox'], 'sandbox.txt', {type: 'text/plain'})]);
-    });
+    await addText(page);
     await expect(popup.locator('.popup-item')).toHaveCount(2);
 
     await holdRights(page, false);
@@ -666,6 +720,74 @@ test.describe('panoramas, animations and send races', () => {
     await closeStory(page, {surface: undefined});
   });
 
+  test('priced photos grown past what one post takes lose the price at once, and it is said', async({page}) => {
+    const popup = await openPaidPhoto(page);
+    await putBehindPrice(page, popup);
+    await addPhotos(page, popup, 10);
+    await expectPriceTakenOff(page, popup);
+
+    const sent = (await sendGrouped(page, 2)).map(({stars, files}) => ({stars, count: files.length}));
+    expect(sent).toEqual([{stars: undefined, count: 10}, {stars: undefined, count: 1}]);
+
+    await closeStory(page, {surface: undefined});
+  });
+
+  test('a priced photo turned into a file loses the price at once, and it is said', async({page}) => {
+    const popup = await openPaidPhoto(page);
+    await putBehindPrice(page, popup);
+    await popup.locator('.btn-menu-toggle').click();
+    await page.locator('.btn-menu.active .btn-menu-item').filter({hasText: 'Send as file'}).click();
+    await expectPriceTakenOff(page, popup);
+    await expect(popup.locator('.popup-item-document')).toHaveCount(1);
+
+    const [{stars, files}] = await sendGrouped(page, 1);
+    expect({stars, count: files.length}).toEqual({stars: undefined, count: 1});
+
+    await closeStory(page, {surface: undefined});
+  });
+
+  for(const [what, name, type] of [
+    ['a document', 'sandbox.txt', 'text/plain'],
+    ['a video that cannot be converted', 'sandbox-broken.mov', 'video/quicktime']
+  ]) {
+    test(`${what} added to a priced photo takes the price off, and it is said`, async({page}) => {
+      const popup = await openPaidPhoto(page);
+      test.skip(type === 'video/quicktime' && await page.evaluate(async() => {
+        const {IS_MOV_SUPPORTED} = await window.e2eImport('/src/environment/videoSupport.ts');
+        return IS_MOV_SUPPORTED;
+      }), 'this browser plays the video as it is: nothing is converted');
+      await putBehindPrice(page, popup);
+
+      await page.evaluate(async([name, type]) => {
+        const {getCurrentNewMediaPopup} = await window.e2eImport('/src/components/popups/newMedia.tsx');
+        getCurrentNewMediaPopup().addFiles([new File(['sandbox'], name, {type})]);
+      }, [name, type]);
+      await expectPriceTakenOff(page, popup);
+      await expect(popup.locator('.popup-item-document')).toContainText(name);
+
+      await closeStory(page, {surface: undefined});
+    });
+  }
+
+  test('a price is offered for as many photos as one post takes, and not for more', async({page}) => {
+    const popup = await openPaidPhoto(page);
+    const menu = page.locator('.btn-menu.active');
+    const price = menu.locator('.btn-menu-item').filter({hasText: 'Make this content paid'});
+
+    await addPhotos(page, popup, 9);
+    await popup.locator('.btn-menu-toggle').click();
+    await expect(price).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+
+    await addPhotos(page, popup, 1);
+    await popup.locator('.btn-menu-toggle').click();
+    await expect(menu).toBeVisible();
+    await expect(price).toHaveCount(0);
+
+    await closeStory(page, {surface: undefined});
+  });
+
   test('an image too wide for a photo added to priced photos takes the price off', async({page}) => {
     const popup = await openPaidPhoto(page);
     await putBehindPrice(page, popup);
@@ -679,7 +801,7 @@ test.describe('panoramas, animations and send races', () => {
       getCurrentNewMediaPopup().addFiles([await makePanorama()]);
     });
     await expect(popup.locator('.popup-item-document')).toContainText('sandbox-panorama.png');
-    await expect(popup.locator('.extended-media-buy')).toHaveCount(0);
+    await expectPriceTakenOff(page, popup);
     await expect(popup.locator('.media-spoiler-container')).toHaveCount(0);
 
     const sent = (await sendGrouped(page, 2)).map(({stars, files}) => ({stars, files: files.map(({name, spoiler}) => ({name, spoiler}))}));
@@ -689,5 +811,97 @@ test.describe('panoramas, animations and send races', () => {
     ]);
 
     await closeStory(page, {surface: undefined});
+  });
+});
+
+test.describe('a message\'s media being replaced', () => {
+  async function openEditing(page: Page, message: object) {
+    await preparePopupSandbox(page, false);
+    await page.evaluate(async(message) => {
+      const {chatStub} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
+      chatStub.input.editMessage = {_: 'message', id: 1, mid: 1, pFlags: {}, date: 1, ...message};
+    }, message);
+    const popup = await openNewMediaPopup(page, 'newMedia/album');
+    await expect(popup.locator('.popup-item-media')).toHaveCount(1);
+    return popup;
+  }
+
+  /** The edits sent: whether each one's media is hidden */
+  function getEdits(page: Page) {
+    return page.evaluate(() => window.popupSandbox.calls()
+    .filter(({method}) => method === 'editMessageMedia')
+    .map(({args: [options]}: {args: any[]}) => !!options.sendFileDetails.spoiler));
+  }
+
+  for(const spoiler of [true, false]) {
+    test(`the new photo is ${spoiler ? '' : 'not '}hidden as the old one was`, async({page}) => {
+      const popup = await openEditing(page, {media: {_: 'messageMediaPhoto', pFlags: spoiler ? {spoiler} : {}}});
+      await expect(popup.locator('.media-spoiler-container')).toHaveCount(+spoiler);
+      await page.evaluate(() => window.popupSandbox.calls().splice(0));
+      await popup.locator('.simple-message-input-confirm').click();
+      await expect.poll(() => getEdits(page)).toEqual([spoiler]);
+    });
+  }
+
+  test('a file does not take the place of an album\'s photo', async({page}) => {
+    const popup = await openEditing(page, {grouped_id: '1', media: {_: 'messageMediaPhoto', pFlags: {}}});
+    await addText(page);
+    await expect(page.locator('.toast')).toContainText('part of an album');
+    await expect(popup.locator('.popup-item-media')).toHaveCount(1);
+    await expect(popup.locator('.popup-item-document')).toHaveCount(0);
+  });
+
+  test('a panorama, which goes as a file, is not sent in place of an album\'s photo', async({page}) => {
+    const popup = await openEditing(page, {grouped_id: '1', media: {_: 'messageMediaPhoto', pFlags: {}}});
+    await addPicture(page, 3000, 100, 'panorama.png');
+    await expect(popup.locator('.popup-item-document')).toHaveCount(1);
+    await page.evaluate(() => window.popupSandbox.calls().splice(0));
+    await popup.locator('.simple-message-input-confirm').click();
+    await expect(page.locator('.toast')).toContainText('part of an album');
+    await expect(popup).toBeVisible();
+    expect(await getEdits(page)).toEqual([]);
+  });
+
+  test('a photo dropped in place of a hidden one and sent before it is drawn is hidden too', async({page}) => {
+    const popup = await openEditing(page, {media: {_: 'messageMediaPhoto', pFlags: {spoiler: true}}});
+    await page.evaluate(() => {
+      window.popupSandbox.calls().splice(0);
+      HTMLImageElement.prototype.decode = () => new Promise(() => {});
+    });
+    await addPicture(page, 300, 200, 'dropped.png');
+    await popup.locator('.simple-message-input-confirm').click();
+    await expect.poll(() => getEdits(page)).toEqual([true]);
+  });
+
+  test('a file takes the place of a photo sent alone', async({page}) => {
+    const popup = await openEditing(page, {media: {_: 'messageMediaPhoto', pFlags: {}}});
+    await addText(page);
+    await expect(popup.locator('.popup-item-document')).toHaveCount(1);
+    await expect(popup.locator('.popup-item-media')).toHaveCount(0);
+  });
+});
+
+test('a GIF already made a video goes as it was when sent as a file', async({page}) => {
+  await preparePopupSandbox(page, false);
+  await skipWithoutGifConversion(page);
+  const popup = await openNewMediaPopup(page, 'newMedia/files');
+  await addAnimation(page);
+  await expect(popup.locator('.popup-item')).toHaveCount(4);
+
+  const chooseInMenu = async(text: RegExp) => {
+    await popup.locator('.btn-menu-toggle').first().click();
+    await page.locator('.btn-menu.active .btn-menu-item').filter({hasText: text}).click();
+  };
+  await chooseInMenu(/as media/i);
+  await expect(popup.locator('.popup-item-media video')).toHaveCount(1, {timeout: 30_000});
+  await expect(popup.locator('.simple-message-input-confirm')).toBeEnabled();
+  await chooseInMenu(/as files?/i);
+  await expect(popup.locator('.popup-item-media')).toHaveCount(0);
+
+  const sent = (await sendGrouped(page, 1, () => popup.locator('.simple-message-input-confirm').click())).flatMap(({files}) => files);
+  expect(sent.find(({name}) => name.startsWith('sandbox-animation'))).toMatchObject({
+    name: 'sandbox-animation.gif',
+    type: 'image/gif',
+    size: readFileSync(ANIMATION_GIF_PATH).length
   });
 });

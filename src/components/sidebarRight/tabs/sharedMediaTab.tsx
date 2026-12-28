@@ -1,10 +1,7 @@
-import {render} from 'solid-js/web';
 import SidebarSlider, {SliderSuperTab} from '@components/slider';
 import rootScope from '@lib/rootScope';
 import AppSearchSuper, {SearchSuperMediaType} from '@components/appSearchSuper';
-import SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
-import {PromiseCollector} from '@components/solidJsTabs/promiseCollector';
-import {SuperTabProvider} from '@components/solidJsTabs/superTabProvider';
+import {renderHotTab} from '@components/solidJsTabs/scaffoldSolidJSTab';
 import type {ChatSetPeerOptions} from '@lib/appImManager';
 import noop from '@helpers/noop';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
@@ -46,22 +43,26 @@ export default class AppSharedMediaTab extends SliderSuperTab {
       const {default: Component} = await import('./sharedMedia');
       if(this._destroyed) return;
 
-      const promiseCollectorHelper = PromiseCollector.createHelper();
-
-      this._dispose = render(() => (
-        <SolidJSHotReloadGuardProvider>
-          <PromiseCollector onCollect={promiseCollectorHelper.onCollect}>
-            <SuperTabProvider self={this}>
-              <Component />
-            </SuperTabProvider>
-          </PromiseCollector>
-        </SolidJSHotReloadGuardProvider>
-      ), div);
+      const {dispose, ready} = renderHotTab(Component, this, div, !!import.meta.hot && {
+        before: () => {
+          this.searchSuper.destroy();
+          // it took the tab's own scrolling with it
+          this.scrollable.setListeners();
+          this.scrollable.attachBorderListeners(this.container);
+        },
+        after: () => {
+          this._impl.setQuery();
+          this.peerChanged = true;
+          this._profilePromise = this._readyPromise = this._mediaPromise = undefined;
+          return this.ensureLoaded();
+        }
+      });
+      this._dispose = dispose;
 
       this._impl.setQuery();
       this.scrollable.append(div);
 
-      await promiseCollectorHelper.await();
+      await ready;
     })();
   }
 

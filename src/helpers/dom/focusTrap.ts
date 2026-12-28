@@ -61,6 +61,11 @@ export function isFocusWithinOrLost(element: HTMLElement, doc: Document = elemen
   return !focused || focused === doc.body || element.contains(focused);
 }
 
+/** For a focus moved on the user's behalf: nothing scrolls, and there is no ring after a pointer. */
+export function getMovedFocusOptions(): FocusOptions {
+  return {preventScroll: true, ...(isLastInputPointer() && {focusVisible: false})};
+}
+
 /**
  * Gives the focus back to `element` if it fell nowhere — to the body, when the element was taken out of the page on its
  * way elsewhere or a control borrowed it — and the element is still in the page: nothing else has taken it then. With
@@ -203,7 +208,7 @@ export default function createFocusTrap(element: HTMLElement, isActive: () => bo
       if(activeDocument) trap.deactivate(false);
       const doc = element.ownerDocument || document;
       token.restoreTo = takeOwedFocus(restoreTo || doc.activeElement as HTMLElement, doc);
-      restoreOptions = {preventScroll: true, ...(isLastInputPointer() && {focusVisible: false})};
+      restoreOptions = getMovedFocusOptions();
       bindDocument(doc);
       stopFollowingWindow = onAppWindowChange((win, prev) => {
         if(activeDocument === prev.document) bindDocument(win.document);

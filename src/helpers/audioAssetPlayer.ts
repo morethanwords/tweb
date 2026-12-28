@@ -35,9 +35,8 @@ export default class AudioAssetPlayer<AssetMap extends Record<string, string>> {
     this.lastOptions = options;
 
     try {
-      const audio = this.createAudio();
+      const audio = this.load(options.name);
       audio.autoplay = true;
-      audio.src = ASSETS_PATH + this.assets[options.name];
       audio.loop = options.loop ?? false;
       audio.volume = options.volume ?? 1;
       audio.setAttribute('name', options.name as string);
@@ -48,14 +47,48 @@ export default class AudioAssetPlayer<AssetMap extends Record<string, string>> {
     }
   }
 
+  /**
+   * Chromium puts off loading media in a hidden tab that has played nothing yet until the tab is shown: a sound meant
+   * for a hidden tab is loaded while the tab can still be seen.
+   */
+  public load(name: keyof AssetMap) {
+    const audio = this.createAudio();
+    const src = ASSETS_PATH + this.assets[name];
+    if(audio.getAttribute('src') === src && !audio.error) {
+      audio.currentTime = 0;
+    } else {
+      audio.src = src;
+    }
+
+    return audio;
+  }
+
+  /**
+   * For a sound loaded beforehand, right after it was played: when the browser refuses it (nobody has touched the page
+   * yet) or puts it off until the tab is shown, it is dropped rather than heard late.
+   * @returns whether it was dropped
+   */
+  public dropUnheard() {
+    const {audio} = this;
+    // * a refused play() leaves the element paused at once, in Chromium, Firefox and WebKit alike
+    if(!audio.paused && !(document.hidden && audio.readyState === HTMLMediaElement.HAVE_NOTHING)) {
+      return false;
+    }
+
+    audio.pause();
+    return true;
+  }
+
+  /** @returns whether it was played, not throttled */
   public playWithThrottle(options: PlayOptions<AssetMap>, throttle: number) {
     const now = tsNow();
     if(this.nextAt && now < this.nextAt && deepEqual(this.lastOptions, options)) {
-      return;
+      return false;
     }
 
     this.nextAt = now + throttle;
     this.play(options);
+    return true;
   }
 
   public playIfDifferent(options: PlayOptions<AssetMap>) {

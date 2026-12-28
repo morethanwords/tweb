@@ -270,11 +270,14 @@ const EditProfileForm = (props: {
 
     const promises: Promise<any>[] = [];
 
-    promises.push(tab.managers.appProfileManager.updateProfile(
-      firstNameInputField.value,
-      lastNameInputField.value,
-      bioInputField.value
-    ).then(() => {
+    // * only what was changed here: the rest may have been changed in another tab since
+    const profileFields = [firstNameInputField, lastNameInputField, bioInputField]
+    .map((field) => field.isChanged() ? field.value : undefined);
+    const updatePromise = profileFields.some((value) => value !== undefined) ?
+      tab.managers.appProfileManager.updateProfile(...profileFields as [string?, string?, string?]) :
+      Promise.resolve();
+
+    promises.push(updatePromise.then(() => {
       tab.close();
     }, (err: ApiError) => {
       const field = ({
@@ -302,7 +305,8 @@ const EditProfileForm = (props: {
       // A cancelled or failed avatar render must not reject the profile save's Promise.race.
       promises.push(Promise.all([filePromise, videoPromise]).then(([file, video]) => {
         return tab.managers.appProfileManager.uploadProfilePhoto({file, video, videoStartTs});
-      }, () => {
+      }).catch((err: ApiError) => {
+        if(err?.type !== 'UPLOAD_CANCELED' && err?.type !== 'DOWNLOAD_CANCELED') toastError(err, 'uploadProfilePhoto error:');
       }));
     }
 

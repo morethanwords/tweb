@@ -239,15 +239,17 @@ function makeRankServiceEntry(
   const targetPeerId = action.user_id.toPeerId(false);
   const prevRank = action.prev_rank || '';
   const newRank = action.new_rank || '';
+  // `EventLogRankAdd` alone takes the new tag as its third argument
+  const ranks = key === 'EventLogRankAdd' ? [newRank] : [prevRank, newRank];
 
   return {
     type: 'service',
-    Content: () => i18n(key, [makePeerTitle(adminPeerId), makePeerTitle(targetPeerId), prevRank, newRank]),
+    Content: () => i18n(key, [makePeerTitle(adminPeerId), makePeerTitle(targetPeerId), ...ranks.map((rank) => <span dir="auto">{rank}</span> as HTMLElement)]),
     getCopyText: () => createTwoPeerCopyText(
       event.date,
       adminPeerId,
       targetPeerId,
-      (peerTitle, secondTitle) => I18n.format(key, true, [peerTitle, secondTitle, prevRank, newRank])
+      (peerTitle, secondTitle) => I18n.format(key, true, [peerTitle, secondTitle, ...ranks])
     )
   };
 }

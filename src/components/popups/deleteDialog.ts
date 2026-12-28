@@ -4,13 +4,14 @@ import rootScope from '@lib/rootScope';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import showPeerPopup, {PopupPeerButtonCallbackCheckboxes, PopupPeerOptions} from '@components/popups/peer';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import type {AppManagers} from '@lib/managers';
+import showLeaveAsCreatorPopup from '@components/popups/leaveAsCreator';
 
 /**
  * Leaves a group or a channel, and with `flush` clears what is left of it here as well: a basic
  * group stays in the list with its history once we have left it, a channel goes with the leave
  */
-export function leaveChat(peerId: PeerId, flush?: boolean) {
-  const managers = bindManagersToSession(rootScope.managers);
+export function leaveChat(peerId: PeerId, flush: boolean | undefined, managers: AppManagers) {
   const promise = managers.appChatsManager.leave(peerId.toChatId());
   return flush ? promise.then(() => managers.appMessagesManager.flushHistory({peerId})) : promise;
 }
@@ -35,11 +36,15 @@ export default async function showDeleteDialogPopup(
     peerType = await managers.appPeersManager.getDialogType(monoforumParentPeerId || peerId, monoforumParentPeerId ? peerId : threadId);
   }
 
-  const callbackLeave = (e: MouseEvent, checked?: PopupPeerButtonCallbackCheckboxes, _flush?: boolean) => {
-    const flush = _flush ?? (checkboxes ? !!checked?.size : undefined);
+  const leave = (flush?: boolean) => {
     // * leaves whether or not anyone wants the request: `onSelect?.(leaveChat())` skipped it without one
-    const promise = leaveChat(peerId, flush);
+    const promise = leaveChat(peerId, flush, managers);
     onSelect?.(promise);
+    return promise;
+  };
+
+  const callbackLeave = (e: MouseEvent, checked?: PopupPeerButtonCallbackCheckboxes, flush?: boolean) => {
+    leave(flush ?? (checkboxes ? !!checked?.size : undefined));
   };
 
   const callbackDelete = (e: MouseEvent, checked?: PopupPeerButtonCallbackCheckboxes) => {
@@ -57,7 +62,9 @@ export default async function showDeleteDialogPopup(
       if(checked?.size) {
         promise = managers.appChatsManager.delete(peerId.toChatId());
       } else {
-        return callbackLeave(e, checked);
+        // * only the owner has this choice of deleting the chat or just leaving it
+        showLeaveAsCreatorPopup({peerId, managers, leave});
+        return;
       }
     }
 

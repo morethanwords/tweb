@@ -182,7 +182,8 @@ function _StoriesList(props: {
       },
       isDialog: false,
       withStories: true,
-      isStoryFolded: shouldStoriesSegmentsBeFolded
+      isStoryFolded: shouldStoriesSegmentsBeFolded,
+      forceRound: true
     });
 
     const isMyStory = peer.peerId === rootScope.myId;

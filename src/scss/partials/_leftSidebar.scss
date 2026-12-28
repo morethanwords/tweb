@@ -13,6 +13,12 @@
   initial-value: 92px;
 }
 
+@property --left-column-visual-width {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: #{$default-column-width};
+}
+
 :root {
   --sidebar-collapsed-width: 80px;
 }
@@ -21,7 +27,7 @@
   display: flex;
   flex-direction: column;
 
-  // Width is owned by JS: helpers/updateColumnWidths.ts sets --left-column-visual-width.
+  // Width is owned by JS: helpers/updateColumnWidths.ts sets --left-column-visual-width on this very element.
   flex: var(--left-column-visual-width) 1 auto;
   width: var(--left-column-visual-width);
 
@@ -577,10 +583,10 @@
   background-color: rgba(0, 0, 0, 0.3);
   transition: opacity .4s;
 
-  // a `:has()` down a chain of children: `html:has(#column-left…)` searched the whole document on every restyle, and it is
-  // on every node inserted anywhere, ~0.6 ms each, 28 ms a chat opened
+  // By a class: with a `:has()` on an ancestor this high, a node put in or taken out anywhere restyles what every `:has()` rule
+  // of the page selects (see rootHasSelector.test.ts)
   @include respond-to(no-floating-left-sidebar) {
-    body:has(> #page-chats > #main-columns > #column-left.is-collapsed.has-open-tabs) &:not(.force-hide) {
+    &.is-visible {
       opacity: 1;
       pointer-events: initial;
     }

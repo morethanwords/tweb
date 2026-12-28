@@ -4,6 +4,8 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+import {FontWeightBold} from '@config/font';
+
 const SPEED = 18;
 const COLOR = 'rgba(0, 82, 179, .48)';
 const FONT_FAMILY = '"Roboto Mono", monospace';
@@ -89,7 +91,7 @@ export class WalletAddressRing {
     }
 
     const fontSize = Math.max(8, Math.min(11, width / 31)) * 1.2;
-    this.font = `500 ${fontSize}px ${FONT_FAMILY}`;
+    this.font = `${FontWeightBold} ${fontSize}px ${FONT_FAMILY}`;
     const ctx = this.canvas.getContext('2d');
     if(!ctx) return;
     ctx.font = this.font;

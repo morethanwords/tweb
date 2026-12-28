@@ -15,8 +15,6 @@ import Scrollable from '@components/scrollable2';
 import wrapSticker from '@components/wrappers/sticker';
 import {AnimationItemGroup} from '@components/animationIntersector';
 
-/* @refresh reload */
-
 function addSearchCategories(props: {
   type: Parameters<typeof EmoticonsSearch>[0]['type'],
   searching: Accessor<boolean>,

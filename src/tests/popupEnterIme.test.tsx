@@ -1,14 +1,13 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, Mock, test, vi} from 'vitest';
-import {closePopups, settlePopups} from '@/tests/mocks/popupTimers';
+import {afterEach, beforeEach, describe, expect, Mock, test, vi} from 'vitest';
+import {closePopups, countPopupsAsDrawn, settlePopups} from '@/tests/mocks/popupTimers';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
-import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import pressKey from '@/tests/helpers/pressKey';
 
 async function openPopup() {
   const confirm = vi.fn();
   const button = document.createElement('button');
-  button.addEventListener(CLICK_EVENT_NAME, confirm);
+  button.addEventListener('click', confirm);
   createPopup(() => (
     <PopupElement btnConfirmOnEnter={() => button}>
       <PopupElement.Body>body</PopupElement.Body>
@@ -23,14 +22,7 @@ const pressEnter = (keyCode: number) => pressKey(document.body, 'Enter', {keyCod
 describe('a popup that confirms on Enter', () => {
   let confirm: Mock;
 
-  // * a popup answers Enter only while it is drawn, and jsdom lays nothing out
-  beforeAll(() => {
-    Element.prototype.checkVisibility = () => true;
-  });
-
-  afterAll(() => {
-    delete (Element.prototype as Partial<Element>).checkVisibility;
-  });
+  countPopupsAsDrawn();
 
   beforeEach(async() => {
     vi.useFakeTimers();

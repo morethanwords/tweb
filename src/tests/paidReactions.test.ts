@@ -4,16 +4,19 @@ import '@helpers/peerIdPolyfill';
 
 vi.mock('@components/chat/undoablePaidTooltip', () => ({default: vi.fn(), paidReactionLangKeys: {}}));
 
+import bigInt from 'big-integer';
 import {SEND_PAID_REACTION_ANONYMOUS_PEER_ID} from '@appManagers/constants';
+import {oneHourInSeconds as HOUR} from '@lib/constants';
 import getPaidReactionSendAsPeerId from '@appManagers/utils/reactions/getPaidReactionSendAsPeerId';
 import Chat from '@components/chat/chat';
-import {PENDING_PAID_REACTIONS} from '@components/chat/reactions';
+import {cancelPendingPaidReactions, PENDING_PAID_REACTIONS} from '@components/chat/reactions';
 import type {Message, MessageReactions, MessageReactor, PaidReactionPrivacy, ReactionCount} from '@layer';
 import rootScope from '@lib/rootScope';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import useStars, {releaseReservedStars} from '@stores/stars';
 import makeChannelPostReactions, {chosenOf as chosen, heart, liked} from '@/tests/helpers/channelPostReactions';
 import {makeUpdates} from '@/tests/helpers/messageSending';
+import {makeTimeManager, SERVER_NOW} from '@/tests/helpers/deviceClock';
 import {chosenCount, count as countOf, paid} from '@/tests/helpers/reactions';
 import makeStarsBalance, {starsStatus} from '@/tests/helpers/starsBalance';
 import makeStarsRootScope from '@/tests/helpers/starsRootScope';
@@ -156,12 +159,33 @@ describe('Stars sent to a post that the server turns away', () => {
     await h.loadBalance(100);
 
     const send = await h.sendStars();
+    expect(h.manager.paidReactionsUnanswered).toBe(1);
     send.deferred.resolve(makeUpdates());
     await vi.advanceTimersByTimeAsync(0);
+    expect(h.manager.paidReactionsUnanswered).toBe(0);
 
     expect(h.balanceEvents()).toEqual([{balance: 95, fulfilledReservedStars: {[RESERVATION]: STARS}, ton: false}]);
     expect(h.callsOf('messages.getMessagesReactions')).toEqual([]);
   });
+});
+
+it.each([['ahead', HOUR], ['behind', -HOUR]])('stars are sent by the server\'s clock, this device\'s an hour %s', async(_, deviceOffset) => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  vi.setSystemTime((SERVER_NOW + deviceOffset) * 1000);
+  const {manager, message} = makeChannelPostReactions(1, [countOf(paid, 10)]);
+  const invokeApi = vi.fn((_method: string, _params: any) => new Promise(() => {}));
+  Object.assign(manager, {
+    timeManager: makeTimeManager(-deviceOffset),
+    apiManager: {getLimit: manager.apiManager.getLimit, invokeApi},
+    apiUpdatesManager: {processLocalUpdate: vi.fn()}
+  });
+
+  await manager.sendReaction({message, reaction: paid, count: 1});
+
+  const [method, params] = invokeApi.mock.calls[0];
+  expect(method).toBe('messages.sendPaidReaction');
+  expect(bigInt(params.random_id).shiftRight(32).toJSNumber()).toBe(SERVER_NOW);
 });
 
 describe('whom a paid reaction is sent as', () => {
@@ -211,6 +235,11 @@ describe('Chat.sendReaction: a star tap', () => {
     return chat.sendReaction({message, reaction: paid, count, sendAsPeerId});
   }
 
+  function sent() {
+    const {sendReaction} = chat.managers.appReactionsManager as any as {sendReaction: ReturnType<typeof vi.fn>};
+    return sendReaction.mock.calls.map(([options]) => options).filter((options) => !options.onlyReturn);
+  }
+
   let chat: Chat;
   beforeEach(async() => {
     vi.useFakeTimers();
@@ -230,7 +259,7 @@ describe('Chat.sendReaction: a star tap', () => {
   });
 
   afterEach(() => {
-    PENDING_PAID_REACTIONS.forEach((pending) => pending.abortController.abort());
+    cancelPendingPaidReactions();
     vi.useRealTimers();
   });
 
@@ -246,13 +275,17 @@ describe('Chat.sendReaction: a star tap', () => {
     expect(showStarsPopup).toHaveBeenCalledOnce();
   });
 
+  it('the balance does not cover leaves the ones before it to be sent', async() => {
+    await tap(chat, BALANCE);
+    await tap(chat);
+    vi.runOnlyPendingTimers();
+    expect(sent()).toEqual([expect.objectContaining({count: BALANCE})]);
+  });
+
   it('added to stars picked to be sent anonymously sends them all anonymously', async() => {
     await tap(chat, 5, SEND_PAID_REACTION_ANONYMOUS_PEER_ID);
     await tap(chat);
     vi.runOnlyPendingTimers();
-
-    const {sendReaction} = chat.managers.appReactionsManager as any as {sendReaction: ReturnType<typeof vi.fn>};
-    const sent = sendReaction.mock.calls.map(([options]) => options).filter((options) => !options.onlyReturn);
-    expect(sent).toEqual([expect.objectContaining({count: 6, sendAsPeerId: SEND_PAID_REACTION_ANONYMOUS_PEER_ID})]);
+    expect(sent()).toEqual([expect.objectContaining({count: 6, sendAsPeerId: SEND_PAID_REACTION_ANONYMOUS_PEER_ID})]);
   });
 });

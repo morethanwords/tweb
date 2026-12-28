@@ -30,6 +30,7 @@ import type {GroupParticipant} from '@lib/calls/e2e/tlTypes';
 import type {InputGroupCall, Updates} from '@layer';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import {CallAccount, captureCallAccount, getCallAccountOf} from '@lib/calls/callAccount';
 
 const IS_MUTED = true;
@@ -184,7 +185,16 @@ export class GroupCallsController extends EventListenerBase<{
     rootScope.addEventListener('group_call_update', (groupCall) => {
       const {currentGroupCall} = this;
       if(currentGroupCall && currentGroupCall.id === groupCall.id) {
+        const previous = currentGroupCall.groupCall;
         currentGroupCall.groupCall = groupCall;
+
+        if(previous?._ === 'groupCall' && groupCall._ === 'groupCall' && !previous.record_start_date !== !groupCall.record_start_date) {
+          toastNew({
+            langPackKey: groupCall.record_start_date ?
+              (groupCall.pFlags.record_video_active ? 'VoiceChat.Recording.StartedVideo' : 'VoiceChat.Recording.Started') :
+              'VoiceChat.Recording.Stopped'
+          });
+        }
 
         if(groupCall._ === 'groupCallDiscarded') {
           this.log.warn('the server ended the group call', groupCall.id);
@@ -438,6 +448,11 @@ export class GroupCallsController extends EventListenerBase<{
         }
       });
     } catch(err) {
+      // * a call left meanwhile fails too, and that is no news
+      if(!currentGroupCall.isClosing) {
+        toastError(err as ApiError, 'joining a group call failed');
+      }
+
       // The microphone and camera were captured before this join and nothing owns them when it fails here (the instance is not
       // current, so no UI could release them): undo the whole join.
       await this.rollbackFailedJoin({
@@ -647,6 +662,7 @@ export class GroupCallsController extends EventListenerBase<{
         const attempt = (this.groupCallRejoinAttempts.get(instance) ?? 0) + 1;
         if(attempt > MAX_GROUP_CALL_REJOIN_ATTEMPTS) {
           this.log.error('group call transport did not recover — leaving', {reason, id: instance.id});
+          toastNew({langPackKey: 'Error.AnError'});
           this.hangUpAfterTransportFailure(instance);
           return;
         }

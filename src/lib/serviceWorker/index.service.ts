@@ -217,6 +217,15 @@ serviceMessagePort.addMultipleEventsListeners({
     EncryptionKeyStore.save(payload);
   },
 
+  forgetEncryptionKey: () => {
+    EncryptionKeyStore.resetDeferred();
+    // * paused by a tab changing the passcode, which starts again with the lock
+    CacheStorageController.temporarilyToggle(true);
+    resetPushAccounts();
+    // * a tab late to the lock says it when another may be unlocked again: that one gives the key back in answer
+    invokeVoidAll('hello', undefined);
+  },
+
   fillPushObject,
 
   disableCacheStoragesByNames: (names) => {

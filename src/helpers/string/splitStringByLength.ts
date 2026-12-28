@@ -1,3 +1,5 @@
+import sliceStart from '@helpers/string/sliceStart';
+
 export default function splitStringByLength(str: string, maxLength: number) {
   if(str.length <= maxLength) return [str];
 
@@ -25,8 +27,9 @@ export default function splitStringByLength(str: string, maxLength: number) {
     if(token.length > maxLength) {
       flush();
       while(token.length > maxLength) {
-        out.push(token.slice(0, maxLength));
-        token = token.slice(maxLength);
+        const part = sliceStart(token, maxLength) || token.slice(0, maxLength);
+        out.push(part);
+        token = token.slice(part.length);
       }
     }
 

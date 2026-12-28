@@ -1,7 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
-import {logger, LogTypes} from '@lib/logger';
-import {ChatType} from '@components/chat/chatType';
+import {LOAD_CHAT_BUBBLES_TIMEOUT, mountChatBubbles} from '@/tests/helpers/chatBubbles';
 import '@helpers/peerIdPolyfill';
 
 vi.mock('@helpers/dom/clickEvent', async(importOriginal) => ({
@@ -12,16 +10,7 @@ vi.mock('@helpers/dom/clickEvent', async(importOriginal) => ({
 let container: HTMLElement;
 
 beforeAll(async() => {
-  const ChatBubbles = (await loadChatBubbles()).bubbles.default;
-  const chat: Record<string, any> = {
-    type: ChatType.Chat,
-    peerId: 100,
-    container: document.createElement('div'),
-    log: logger('test', LogTypes.None)
-  };
-  const bubbles = constructChatBubbles(ChatBubbles, chat);
-  container = bubbles.scrollable.container;
-  document.body.append(container);
+  container = await mountChatBubbles();
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
 
 describe('a click on a link preview that the chat\'s own listener did not get', () => {

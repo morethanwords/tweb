@@ -14,6 +14,7 @@ import {logger} from '@lib/logger';
 import I18n, {LangPackKey} from '@lib/langPack';
 import {IS_MOBILE} from '@environment/userAgent';
 import copy from '@helpers/object/copy';
+import makeError from '@helpers/makeError';
 import singleInstance from '@lib/singleInstance';
 import EventListenerBase from '@helpers/eventListenerBase';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
@@ -226,11 +227,15 @@ export class WebPushApiManager extends EventListenerBase<{
     this.serviceMessagePort?.addEventListener('pushClick', (payload) => {
       if(singleInstance.deactivatedReason) {
         appNavigationController.reload();
-        return;
+        // * a click refused is kept by the service worker for the first ping of the reloaded tab
+        throw makeError(undefined, 'the tab is deactivated');
       }
 
       this.dispatchEvent('push_notification_click', payload);
     });
+
+    // Until here (a tab opened on the lock screen), while locked and once deactivated, the tab shows none: the push is the only one to tell.
+    this.serviceMessagePort?.addEventListener('showsNotifications', () => !singleInstance.deactivatedReason && !apiManagerProxy.isLocked());
 
     if(this.isAvailable) navigator.serviceWorker.ready.then(this.isAliveNotify);
   }

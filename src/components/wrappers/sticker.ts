@@ -10,6 +10,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {hasMediaSpoiler} from '@components/wrappers/mediaSpoiler';
 import createVideo from '@helpers/dom/createVideo';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
+import playStillVideoOnce from '@helpers/dom/playStillVideoOnce';
 import renderImageFromUrl from '@helpers/dom/renderImageFromUrl';
 import {pinObjectURL} from '@helpers/objectUrl';
 import getImageFromStrippedThumb from '@helpers/getImageFromStrippedThumb';
@@ -18,6 +19,7 @@ import makeError from '@helpers/makeError';
 import {makeMediaSize} from '@helpers/mediaSize';
 import mediaSizes from '@helpers/mediaSizes';
 import {Middleware} from '@helpers/middleware';
+import {KEPT_IN_MEMORY} from '@helpers/canvas/onCanvasRestored';
 import {isSavingLottiePreview, saveLottiePreview, saveLottiePreviewFromPlayer} from '@helpers/saveLottiePreview';
 import sequentialDom from '@helpers/sequentialDom';
 import {DocumentAttribute, PhotoSize, VideoSize} from '@layer';
@@ -434,7 +436,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
           const canvas = document.createElement('canvas');
           canvas.width = w;
           canvas.height = h;
-          const ctx = canvas.getContext('2d');
+          const ctx = canvas.getContext('2d', KEPT_IN_MEMORY);
           if(ctx) {
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             saveLottiePreview(doc, canvas, toneIndex);
@@ -517,7 +519,8 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
       }
 
       const promise = new Promise<HTMLVideoElement[] | HTMLImageElement[]>((resolve, reject) => {
-        if(inlineEmoji) videoMiddleware?.onClean(() => reject(middlewareError));
+        // a video let go of before it can play fires no event, and its load would hold a slot of the queue for good
+        if(inlineEmoji || (isAnimated && lazyLoadQueue)) videoMiddleware?.onClean(() => reject(middlewareError));
         const r = () => {
           if(middleware && !middleware()) {
             reject(middlewareError);
@@ -535,6 +538,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
               const isVideo = media instanceof HTMLVideoElement;
               if(isVideo) {
                 saveVideoPreview(media);
+                playStillVideoOnce(media);
               }
 
               if(isVideo && SHOULD_HANDLE_VIDEO_LEAK) {

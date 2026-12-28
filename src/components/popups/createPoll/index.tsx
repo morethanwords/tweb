@@ -6,6 +6,7 @@ import Scrollable from '@components/scrollable2';
 import Section from '@components/section';
 import SimpleFormField from '@components/simpleFormField';
 import Space from '@components/space';
+import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import {toastNew} from '@components/toast';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 import {I18nTsx} from '@helpers/solid/i18n';
@@ -36,7 +37,8 @@ type CreatePollPopupProps = {
   isBroadcast?: boolean;
   supportedMediaTypes?: SupportedMediaType[];
   quiz?: boolean;
-  onSubmit: (payload: CreatePollPayload) => void;
+  /** `false` when nothing was sent (the payment declined, no time picked): the poll stays to be sent again */
+  onSubmit: (payload: CreatePollPayload, isDiscarded: () => boolean) => MaybePromise<boolean | void>;
 };
 
 export const CreatePollPopup = (props: CreatePollPopupProps) => {
@@ -64,6 +66,20 @@ export const CreatePollPopup = (props: CreatePollPopupProps) => {
     });
   };
 
+  const onSubmit = wrapAsyncClickHandler(async() => {
+    const isDiscarded = () => !!popupContext()?.destroyed;
+    if(isDiscarded()) return;
+    if(!validateCountryRestriction(
+      context.store,
+      context.isBroadcast(),
+      () => toastNew({langPackKey: 'NewPoll.ChooseCountry'}),
+      countriesElement()
+    )) return;
+
+    if(await props.onSubmit(getFinalPayload(context), isDiscarded) === false) return;
+    popupContext()?.destroy();
+  });
+
   return (
     <PopupElement
       show
@@ -74,17 +90,7 @@ export const CreatePollPopup = (props: CreatePollPopupProps) => {
       <SnitchPopupContext />
       <CreatePollContext.Provider value={context}>
         <Header
-          onSubmit={() => {
-            if(!validateCountryRestriction(
-              context.store,
-              context.isBroadcast(),
-              () => toastNew({langPackKey: 'NewPoll.ChooseCountry'}),
-              countriesElement()
-            )) return;
-
-            props.onSubmit(getFinalPayload(context));
-            popupContext()?.destroy();
-          }}
+          onSubmit={onSubmit}
         />
         <PopupElement.Body>
           <BodyContent setCountriesElement={setCountriesElement} />

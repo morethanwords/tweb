@@ -11,6 +11,7 @@ import handleVideoLeak from '@helpers/dom/handleVideoLeak';
 import isInDOM from '@helpers/dom/isInDOM';
 import renderImageFromUrl from '@helpers/dom/renderImageFromUrl';
 import safePlay from '@helpers/dom/safePlay';
+import playOrReload from '@helpers/dom/playOrReload';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
 import getMediaThumbIfNeeded from '@helpers/getStrippedThumbIfNeeded';
 import liteMode from '@helpers/liteMode';
@@ -382,7 +383,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
             }
           }
 
-          safePlay(globalVideo);
+          playOrReload(globalVideo);
         } else {
           globalVideo.pause();
         }
@@ -575,6 +576,9 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   }
 
   let renderDeferred = deferredPromise<void>();
+  // A source let go of before it can play fires neither `canplay` nor `error`: its load would never end, and never give
+  // its slot back to a queue that outlives it (the News feed's).
+  middleware.onClean(() => renderDeferred.resolve());
   const postEvents = inline && new AbortController();
   if(postEvents) middleware.onClean(() => postEvents.abort());
   video.addEventListener('error', (e) => {
@@ -645,7 +649,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     toggleOnClick: inlinePlayer.news
   }) : undefined;
   let loadPhotoThumbFunc = noAutoDownload ? photoRes?.preloader?.loadFunc : undefined;
-  const load = async() => {
+  const load = async(isAskedFor?: boolean | Event) => {
     if(preloader && noAutoDownload && !withoutPreloader) {
       preloader.construct();
       preloader.setManual();
@@ -663,13 +667,13 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         });
 
         if(preloader && container) {
-          preloader.attach(container, false, promise);
+          preloader.attachIfSlow(container, middleware, promise, noAutoDownload || !!isAskedFor);
         }
       } else if(supportsStreaming) {
         if(noAutoDownload) {
           loadPromise = Promise.reject(makeError('NO_AUTO_DOWNLOAD'));
         } else if(!cacheContext.downloaded && preloader && container) {
-          preloader.attach(container, false);
+          preloader.attachIfSlow(container, middleware, undefined, !!isAskedFor);
           video.addEventListener(IS_SAFARI ? 'timeupdate' : 'canplay', () => {
             preloader?.detach();
           }, {once: true, signal: postEvents?.signal});
@@ -801,7 +805,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       noAutoDownload = false;
       video.autoplay = true;
       if(renderDeferred.isFulfilled || renderDeferred.isRejected) renderDeferred = deferredPromise<void>();
-      load().then(({render}) => render).finally(() => _spanPlay.ariaBusy = 'false').catch(noop);
+      load(true).then(({render}) => render).finally(() => _spanPlay.ariaBusy = 'false').catch(noop);
     };
     const trigger = inlinePlayer.news ? inline : _spanPlay;
     trigger.addEventListener('click', play);
@@ -817,13 +821,13 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         cancelEvent(e);
         spanPlay?.remove();
         video.autoplay = true;
-        load();
+        load(true);
       }, {capture: true});
     }
   } else {
     res.loadPromise = !lazyLoadQueue || !container ?
       (await load()).render :
-      (lazyLoadQueue.push({div: container, load: () => load().then(({render}) => render)}), Promise.resolve());
+      (lazyLoadQueue.push({div: container, middleware, heavy: supportsStreaming || doc.type === 'video', load: () => load().then(({render}) => render)}), Promise.resolve());
   }
 
   if(res.thumb) {

@@ -26,7 +26,7 @@ import Icon from '@components/icon';
 import {useAppState} from '@stores/appState';
 import {NULL_PEER_ID, SEND_PAID_REACTION_ANONYMOUS_PEER_ID} from '@appManagers/constants';
 import type Chat from '@components/chat/chat';
-import {PENDING_PAID_REACTIONS} from '@components/chat/reactions';
+import {cancelPendingPaidReactions} from '@components/chat/reactions';
 import findAndSplice from '@helpers/array/findAndSplice';
 import {PeerTitleTsx} from '@components/peerTitleTsx';
 import {LimitLineTsx} from '@components/limitLineTsx';
@@ -36,7 +36,7 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 export default async function showStarReactionPopup(peerId: PeerId, mid: number, chat: Chat) {
   const managers = bindManagersToSession(rootScope.managers);
-  PENDING_PAID_REACTIONS.forEach((it) => it.abortController.abort());
+  cancelPendingPaidReactions();
 
   const [peerTitle, message, defaultSendAs] = await Promise.all([
     wrapPeerTitle({peerId}),

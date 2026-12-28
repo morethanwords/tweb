@@ -9,6 +9,8 @@ import {NULL_PEER_ID} from '@appManagers/constants';
 import {ChatType} from '@components/chat/chatType';
 import {BubbleTimelineKey, compareBubbleTimelineKeys, makeBubbleTimelineKey} from '@components/chat/bubbleTimelineOrder';
 import {createPendingWidgetEditHandler} from '@components/chat/bubbleParts/widgetEdit';
+import {removeSpoiler} from '@components/wrappers/mediaSpoiler';
+import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -938,6 +940,7 @@ describe('bubble groups order', () => {
       const harness = Object.assign(Object.create(ChatBubbles.prototype), {
         log: {bindPrefix: () => () => {}},
         chatInner: document.createElement('div'),
+        getMiddleware: () => () => true,
         scrollable: {loadedAll: {top: true, bottom: true}},
         changedMids,
         chat: {getMessageByPeer: (peerId: PeerId, mid: number) => peerId === PEER_ID && mid === now.mid ? now : undefined},
@@ -1835,6 +1838,12 @@ describe('chat grouped edit store', () => {
     expect(bubbles.rerenderGroupedBubble).toHaveBeenCalledWith(bubble, makeFullMid(PEER_ID, 5), messages[0]);
   });
 
+  test('the pinned messages do not put what is left of an album in the place of its deleted item', () => {
+    chat.type = ChatType.Pinned;
+    listeners.grouped_edit({peerId: PEER_ID, groupedId: '1', deletedMids: [5], messages: album(false).slice(1)});
+    expect(bubbles.rerenderGroupedBubble).not.toHaveBeenCalled();
+  });
+
   test.each([
     [ChatType.Chat, true],
     [ChatType.Scheduled, false],
@@ -2004,6 +2013,56 @@ describe('a non-autoplay video without a thumbnail', () => {
 
     expect(click(attachment)).toBe(true);
     expect(openMedia).toHaveBeenCalledWith(expect.objectContaining({message, target: attachment}));
+  });
+
+  test.each(['ltr', 'rtl'])('offers Download only on the video in %s', async(dir) => {
+    document.documentElement.dir = dir;
+    using _touch = vi.spyOn(await import('@environment/touchSupport'), 'default', 'get').mockReturnValue(false);
+    const {default: ChatContextMenu} = await vi.importActual<typeof import('@components/chat/contextMenu')>('@components/chat/contextMenu');
+    const {attachment, bubble, message} = await makePreview();
+    const play = attachment.querySelector<HTMLButtonElement>('.video-play')!;
+    expect(play).not.toBeNull();
+    expect(ChatContextMenu.canDownload(message, attachment)).toBe(true);
+    expect(ChatContextMenu.canDownload(message, play)).toBe(true);
+    expect(ChatContextMenu.canDownload(message, bubble)).toBe(false);
+    expect(ChatContextMenu.canDownload(message, attachment, true)).toBe(false);
+  });
+
+  // * as in the native apps: a spoiler is no protection, and Android saves 18+ media only once it is shown
+  test.each([
+    ['under a spoiler', false, true],
+    ['marked 18+', true, false]
+  ])('%s, is offered for Download covered: %s', async(_, isSensitive, isOffered) => {
+    using _touch = vi.spyOn(await import('@environment/touchSupport'), 'default', 'get').mockReturnValue(false);
+    const {default: ChatContextMenu} = await vi.importActual<typeof import('@components/chat/contextMenu')>('@components/chat/contextMenu');
+    const {attachment, bubble, message} = await makePreview();
+    const canDownload = (target?: HTMLElement) => ChatContextMenu.canDownload(message, target, false, document.body);
+    const cover = (element: HTMLElement) => {
+      const spoiler = document.createElement('div');
+      spoiler.className = MEDIA_SPOILER_CLASS;
+      if(isSensitive) spoiler.dataset.isSensitive = 'true';
+      element.append(spoiler);
+      return spoiler;
+    };
+
+    const spoiler = cover(attachment);
+    expect(canDownload(spoiler)).toBe(isOffered);
+    expect(canDownload(attachment)).toBe(isOffered);
+    // a selection has no target
+    expect(canDownload()).toBe(isOffered);
+    // the spoiler of any other media lies beside it
+    attachment.classList.remove('video-no-thumbnail');
+    expect(canDownload(spoiler)).toBe(isOffered);
+    attachment.classList.add('video-no-thumbnail');
+
+    removeSpoiler(spoiler);
+    expect(canDownload(attachment)).toBe(true);
+
+    // an album's bubble has the mid of its first item: another one still covered holds back only itself
+    attachment.classList.add('grouped-item');
+    attachment.dataset.mid = '' + message.mid;
+    cover(bubble);
+    expect(canDownload(attachment)).toBe(true);
   });
 
   test('opens from a click targeted at the native play button', async() => {

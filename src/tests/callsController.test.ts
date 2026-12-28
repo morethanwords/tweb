@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
     public closeOnHangUp = false;
     public confirmCall = vi.fn(async() => {});
     public joinCall = vi.fn();
+    public failRequest = vi.fn();
     public hangUp = vi.fn(async(...args: unknown[]) => {
       this.hangUpCalls.push(args);
       if(this.closeOnHangUp) {
@@ -108,7 +109,7 @@ const mocks = vi.hoisted(() => {
     }
   }
 
-  const sharedAsset = {play: vi.fn(), playIfDifferent: vi.fn(), stop: vi.fn()};
+  const sharedAsset = {load: vi.fn(), play: vi.fn(), playIfDifferent: vi.fn(), stop: vi.fn()};
   const waitingPlayers: Array<{assets: unknown, play: ReturnType<typeof vi.fn>, stop: ReturnType<typeof vi.fn>}> = [];
   class FakeAudioAssetPlayer {
     public play = vi.fn();
@@ -180,7 +181,7 @@ vi.mock('@lib/rootScope', () => ({default: mocks.rootScope}));
 import CALL_STATE from '@lib/calls/callState';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import {CallsController} from '@lib/calls/callsController';
-import {CALL_WAITING_RING_VOLUME} from '@lib/calls/constants';
+import {CALL_RECEIVE_TIMEOUT, CALL_RING_TIMEOUT, CALL_WAITING_RING_VOLUME} from '@lib/calls/constants';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import deferred from '@/tests/helpers/deferred';
 
@@ -193,6 +194,7 @@ beforeEach(() => {
   mocks.rootListeners.clear();
   mocks.createdInstances.length = 0;
   mocks.waitingPlayers.length = 0;
+  mocks.sharedAsset.load.mockClear();
   mocks.sharedAsset.play.mockClear();
   mocks.sharedAsset.playIfDifferent.mockClear();
   mocks.sharedAsset.stop.mockClear();
@@ -250,6 +252,12 @@ describe('CallsController call waiting and lifecycle tones', () => {
     mocks.sharedAsset.stop.mockClear();
     return connected;
   }
+
+  // Chromium loads no sound in a hidden tab that has played nothing yet: the first call there would not ring
+  it('loads the ringtone before any call', () => {
+    makeController();
+    expect(mocks.sharedAsset.load).toHaveBeenCalledWith('incoming');
+  });
 
   describe('call waiting', () => {
     it('rings a second incoming call quietly through its own player and stops when it closes', () => {
@@ -395,6 +403,10 @@ describe('CallsController incoming call guards and update gating', () => {
     };
   }
 
+  function waiting(over: Record<string, unknown> = {}) {
+    return {_: 'phoneCallWaiting', id: CALL_ID, access_hash: 'hash', ...over};
+  }
+
   function callerDh() {
     return {a: new Uint8Array([2]), g_a: new Uint8Array([3]), g_a_hash: new Uint8Array(32), p: new Uint8Array([11])};
   }
@@ -469,12 +481,48 @@ describe('CallsController incoming call guards and update gating', () => {
       await dispatch(accepted({id: instance.id}));
       expect(instance.confirmCall).not.toHaveBeenCalled();
 
-      request.resolve({_: 'phoneCallWaiting', id: CALL_ID, access_hash: 'hash'});
+      request.resolve(waiting());
       await start;
       expect(instance.connectionState).toBe(CALL_STATE.PENDING);
 
       await dispatch(accepted());
       expect(instance.confirmCall).toHaveBeenCalledTimes(1);
+    });
+
+    it('rings longer once the callee\'s app has got the call, and gives up as missed', async() => {
+      const {controller, managers} = makeController();
+      managers.appCallsManager.requestCall.mockResolvedValue(waiting());
+
+      await controller.startCallInternal(CALLER_ID as UserId, false);
+      const instance = mocks.createdInstances[0];
+      expect(instance.setHangUpTimeout.mock.calls).toEqual([[CALL_RECEIVE_TIMEOUT, 'phoneCallDiscardReasonMissed']]);
+
+      await dispatch(waiting());
+      expect(instance.setHangUpTimeout).toHaveBeenCalledTimes(1);
+
+      await dispatch(waiting({receive_date: 1}));
+      expect(instance.setHangUpTimeout).toHaveBeenLastCalledWith(CALL_RING_TIMEOUT, 'phoneCallDiscardReasonMissed');
+
+      // * another device of the callee's gets it too: the ring time is not started over
+      await dispatch(waiting({receive_date: 2}));
+      expect(instance.setHangUpTimeout).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives a call the server already says is ringing the whole ring time', async() => {
+      const {controller, managers} = makeController();
+      managers.appCallsManager.requestCall.mockResolvedValue(waiting({receive_date: 1}));
+
+      await controller.startCallInternal(CALLER_ID as UserId, false);
+      expect(mocks.createdInstances[0].setHangUpTimeout.mock.calls).toEqual([[CALL_RING_TIMEOUT, 'phoneCallDiscardReasonMissed']]);
+    });
+
+    it('ends a call that could not be requested as a failed one', async() => {
+      const {controller, managers} = makeController();
+      const refusal = {type: 'USER_PRIVACY_RESTRICTED'};
+      managers.appCallsManager.requestCall.mockRejectedValueOnce(refusal);
+
+      await controller.startCallInternal(CALLER_ID as UserId, false);
+      expect(mocks.createdInstances[0].failRequest.mock.calls).toEqual([['request call', refusal]]);
     });
 
     it('confirms an accepted outgoing call', async() => {
@@ -542,7 +590,7 @@ describe('CallsController incoming call guards and update gating', () => {
       expect(instance.interlocutorUserId).toBe(CALLER_ID);
       expect(instance.connectionState).toBe(CALL_STATE.PENDING);
       expect(managers.appCallsManager.receivedCall).toHaveBeenCalledWith(CALL_ID);
-      expect(typeof instance.hangUpTimeoutReason).toBe('function');
+      expect(instance.setHangUpTimeout.mock.calls).toEqual([[CALL_RING_TIMEOUT, expect.any(Function)]]);
       expect((instance.hangUpTimeoutReason as () => string)()).toBe('phoneCallDiscardReasonMissed');
     });
 
@@ -594,7 +642,7 @@ describe('CallsController incoming call guards and update gating', () => {
     it('ignores a request that is too old to still be ringing', async() => {
       const {managers} = makeController();
 
-      await dispatch(requested({date: Math.floor(Date.now() / 1000) - 60}));
+      await dispatch(requested({date: Math.floor((Date.now() - CALL_RING_TIMEOUT) / 1000) - 10}));
 
       expect(mocks.createdInstances).toHaveLength(0);
       expect(managers.appCallsManager.receivedCall).not.toHaveBeenCalled();

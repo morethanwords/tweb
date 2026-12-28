@@ -193,7 +193,7 @@
   transform: translate(-50%, calc(-100% - 2px));
 
   font-size: 13px;
-  font-weight: 500;
+  font-weight: var(--font-weight-bold);
 
   text-shadow: 0px 0px 4px rgba(0, 0, 0, 0.5);
 

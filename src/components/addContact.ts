@@ -1,11 +1,8 @@
 import type SidebarSlider from '@components/slider';
+import openTabOf from '@components/openTabOf';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export default function addContact(peerId: PeerId, slider: SidebarSlider) {
-  const {AppEditContactTab} = hotReloadGuard.tabs;
-  if(!slider.isTabExists(AppEditContactTab)) {
-    slider.createTab(AppEditContactTab).open(peerId);
-  }
-
+  openTabOf(slider, hotReloadGuard.tabs.AppEditContactTab, peerId);
   slider.reveal();
 }

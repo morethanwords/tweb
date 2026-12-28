@@ -16,6 +16,13 @@
     .main-column {
       display: flex !important;
       z-index: 1;
+
+      // Out of sight (appImManager.coverHiddenColumns). The box itself too: from beyond the edge of the screen its shadow lay over the chat.
+      &.is-covered {
+        content-visibility: hidden;
+        background: none !important;
+        box-shadow: none !important;
+      }
     }
   }
 

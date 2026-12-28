@@ -21,6 +21,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import bindManagersToAccount from '@lib/accounts/bindManagersToAccount';
 import {getCurrentAccount, getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import type {AppAddMembersExtraCategory} from '@components/solidJsTabs/tabs';
+import {hotHostsBy} from '@helpers/hotModule';
 
 type PrivacyKey = InputPrivacyKey['_'];
 type PrivacyExceptionKey = 'allow' | 'disallow';
@@ -247,6 +248,7 @@ export default class PrivacySection {
       }
     }
 
+    const middleware = import.meta.hot && options.tab.middlewareHelper.get();
     const promise = rulesPromise.then((rules) => {
       const details = rules ? getPrivacyRulesDetails(rules) : undefined;
       const originalType = options.privacyType ?? details?.type;
@@ -301,6 +303,8 @@ export default class PrivacySection {
       }
 
       options.tab.eventListener.addEventListener('destroy', this.onTabDestroy, {once: true});
+      // a hot update fills the tab again without its end: what was chosen before is not to be saved then
+      middleware?.onDestroy(() => options.tab.eventListener.removeEventListener('destroy', this.onTabDestroy));
     });
   }
 
@@ -458,3 +462,6 @@ export default class PrivacySection {
     ].filter((el): el is HTMLElement => !!el), false);
   }
 }
+
+// a settings tab holds what it made: a hot update fills the open tabs again
+if(import.meta.hot) hotHostsBy(import.meta.hot, '.sidebar-slider-item', PrivacySection);

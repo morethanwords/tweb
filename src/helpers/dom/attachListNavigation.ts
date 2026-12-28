@@ -1,3 +1,4 @@
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import fastSmoothScroll from '@helpers/fastSmoothScroll';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
@@ -23,7 +24,11 @@ export type ListNavigationOptions = {
   cancelMouseDown?: boolean,
   target?: Element
   focusable?: boolean,
-  itemSelector?: string
+  itemSelector?: string,
+  /** Every item that becomes the current one, the first included: for a field that names it in `aria-activedescendant` */
+  onTargetChange?: (target: Element) => void,
+  /** Tab moves on as usual rather than picks the current item */
+  ignoreTab?: boolean
 };
 
 export default function attachListNavigation({
@@ -36,7 +41,9 @@ export default function attachListNavigation({
   cancelMouseDown,
   target,
   focusable,
-  itemSelector
+  itemSelector,
+  onTargetChange,
+  ignoreTab
 }: ListNavigationOptions) {
   let waitForKeySet = waitForKey?.length ? new Set(waitForKey) : undefined;
   const keyNames = new Set(type === 'xy' ? AXIS_Y_KEYS.concat(AXIS_X_KEYS) : (type === 'x' ? AXIS_X_KEYS : AXIS_Y_KEYS));
@@ -72,6 +79,8 @@ export default function attachListNavigation({
     if(target.getAttribute('role') === 'option') {
       target.setAttribute('aria-selected', 'true');
     }
+
+    onTargetChange?.(target);
 
     if(hadTarget && scrollable && scrollTo) {
       fastSmoothScroll({
@@ -117,7 +126,7 @@ export default function attachListNavigation({
   }
 
   let onKeyDown = (e: KeyboardEvent) => {
-    if(e.defaultPrevented || e.isComposing || !getItems().length) return;
+    if(e.defaultPrevented || isImeKeyEvent(e) || !getItems().length) return;
     if(!focusable && Modes.a11y && isKeyboardControl(e.target as HTMLElement)) return;
     if(focusable) {
       const focused = findUpAsChild(e.target as HTMLElement, list);
@@ -132,7 +141,7 @@ export default function attachListNavigation({
     }
     const key = e.key;
     if(!keyNames.has(key as any)) {
-      if(key === 'Enter' || (focusable && key === ' ') || (!focusable && type !== 'xy' && key === 'Tab')) {
+      if(key === 'Enter' || (focusable && key === ' ') || (!focusable && !ignoreTab && type !== 'xy' && key === 'Tab')) {
         cancelEvent(e);
         if(!e.repeat) fireSelect(getCurrentTarget());
       }
@@ -155,7 +164,13 @@ export default function attachListNavigation({
   // (the selected theme tile).
   if(!focusable) list.classList.add('navigable-list');
 
+  let pointer: {x: number, y: number} | undefined;
   const onMouseMove = (e: MouseEvent) => {
+    // WebKit sends one for a pointer at rest too, as the arrows scroll the list under it: they would lose their place
+    const isAtRest = !pointer || (pointer.x === e.clientX && pointer.y === e.clientY);
+    pointer = {x: e.clientX, y: e.clientY};
+    if(isAtRest) return;
+
     const target = findUpAsChild(e.target as HTMLElement, list);
     if(!target) {
       return;
@@ -212,7 +227,7 @@ export default function attachListNavigation({
   if(waitForKeySet) {
     const _onKeyDown = onKeyDown;
     onKeyDown = (e) => {
-      if(e.defaultPrevented || Modes.a11y && isKeyboardControl(e.target as HTMLElement)) return;
+      if(e.defaultPrevented || isImeKeyEvent(e) || Modes.a11y && isKeyboardControl(e.target as HTMLElement)) return;
       if(waitForKeySet?.has(e.key)) {
         cancelEvent(e);
 

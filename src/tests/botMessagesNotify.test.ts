@@ -27,6 +27,8 @@ function createStand({muted = false, notify, saved = {}}: {
     appPeersManager: {isBot: (peerId: PeerId) => peerId === BOT_ID},
     apiUpdatesManager: {isInitialSync: () => false, shouldWaitForSync: () => false},
     getNotifyPeerSettings: () => Promise.resolve({muted}),
+    getInboxReadMaxId: () => 0,
+    getMessageForumThreadId: (): undefined => undefined,
     notifyAboutMessage
   });
 
@@ -37,12 +39,17 @@ function createStand({muted = false, notify, saved = {}}: {
     manager.queueNotification(message, threadId ? `${GROUP_ID}_${threadId}` : GROUP_ID, threadId);
     return message;
   };
+  const sendScheduled = () => {
+    const message = {_: 'message', mid: ++mid, peerId: GROUP_ID, fromId: PERSON_ID, pFlags: {out: true, from_scheduled: true}};
+    manager.queueNotification(message, GROUP_ID, undefined, true);
+    return message;
+  };
   const getNotified = async() => {
     await flushTimers();
     return notifyAboutMessage.mock.calls.map(([message]) => message);
   };
 
-  return {notifications, pushToState, notifyAboutMessage, receive, getNotified};
+  return {notifications, pushToState, notifyAboutMessage, receive, sendScheduled, getNotified};
 }
 
 describe('the setting', () => {
@@ -102,6 +109,20 @@ describe('notifications of a chat with its own', () => {
     receive(BOT_ID);
     receive(PERSON_ID);
     expect(await getNotified()).toEqual([]);
+  });
+
+  test('one\'s own scheduled message is told of whatever is set for bots, and takes the place of none', async() => {
+    const off = createStand({notify: 'off'});
+    const scheduled = off.sendScheduled();
+    off.receive(BOT_ID);
+    expect(await off.getNotified()).toEqual([scheduled]);
+
+    const on = createStand({muted: true, notify: 'on'});
+    const bot = on.receive(BOT_ID);
+    const scheduledInMuted = on.sendScheduled();
+    on.receive(PERSON_ID);
+    expect(await on.getNotified()).toEqual([scheduledInMuted, bot]);
+    expect(on.notifyAboutMessage.mock.calls.map(([, {notifySettings}]) => !!notifySettings.soundOff)).toEqual([true, false]);
   });
 
   test('a topic goes by its own setting', async() => {

@@ -1,6 +1,6 @@
 import {defineConfig, devices} from '@playwright/test';
 import path from 'path';
-import {playwrightWorkers, viteServer} from './scripts/testQueue';
+import {ACTION_TIMEOUT, playwrightWorkers, viteServer} from './scripts/testQueue';
 import e2ePort from './e2e/ports';
 
 // this checkout's own (e2e/ports.ts): the server found on it and taken is never another checkout's
@@ -31,6 +31,7 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: externalBaseURL || `http://localhost:${PORT}/`,
+    actionTimeout: ACTION_TIMEOUT,
     headless: true,
     viewport: {width: 800, height: 600}
   },

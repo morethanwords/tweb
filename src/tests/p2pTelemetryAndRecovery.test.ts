@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {gzipSync} from 'fflate';
+import {Decompress, gzipSync} from 'fflate';
 import gzipUncompress from '@helpers/gzipUncompress';
 import {
   P2P_SIGNALING_INCOMING_COUNTERS_KEPT,
@@ -21,6 +21,7 @@ import P2PConnectionRecovery, {
 } from '@lib/calls/p2P/connectionRecovery';
 import watchLowBattery, {isBatteryLevelLow} from '@lib/calls/p2P/lowBattery';
 import P2PEncryptor from '@lib/calls/p2P/p2PEncryptor';
+import createSeededRandom from '@/tests/helpers/seededRandom';
 
 describe('P2P signaling inflate bound', () => {
   it('inflates a legitimate payload', () => {
@@ -33,6 +34,27 @@ describe('P2P signaling inflate bound', () => {
     const bomb = gzipSync(new Uint8Array(P2P_SIGNALING_MAX_INFLATED_BYTES + 1));
     expect(bomb.length).toBeLessThan(16 * 1024);
     expect(() => gzipUncompress(bomb, false, P2P_SIGNALING_MAX_INFLATED_BYTES)).toThrow('GZIP_MAX_SIZE_EXCEEDED');
+  });
+
+  it('stops inflating once past the limit, the rest of the input unread', () => {
+    const bomb = gzipSync(new Uint8Array(64 * 1024 * 1024));
+    const push = vi.spyOn(Decompress.prototype, 'push');
+    try {
+      expect(() => gzipUncompress(bomb, false, 1024 * 1024)).toThrow('GZIP_MAX_SIZE_EXCEEDED');
+      const read = push.mock.calls.reduce((sum, [chunk]) => sum + chunk.length, 0);
+      expect(read).toBeLessThan(bomb.length / 2);
+    } finally {
+      push.mockRestore();
+    }
+  });
+
+  it('inflates what is longer than one read whole', () => {
+    // bytes that do not repeat, so the packed data takes several reads
+    const random = createSeededRandom(1);
+    const data = new Uint8Array(100 * 1024).map(() => random(256));
+    const packed = gzipSync(data);
+    expect(packed.length).toBeGreaterThan(64 * 1024);
+    expect(gzipUncompress(packed, false, data.length)).toEqual(data);
   });
 
   it('does not size its output by the trailer the peer wrote', () => {

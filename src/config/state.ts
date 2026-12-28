@@ -60,6 +60,9 @@ export type StateSettings = {
   distanceUnit: 'kilometers' | 'miles',
   temperatureUnit?: 'celsius' | 'fahrenheit',
   sendShortcut: 'enter' | 'ctrlEnter',
+  // * apart from `sendShortcut`, which says 'enter' on phones too, where Enter has always broken the line: on only when
+  // * the person has turned it on, as Android's "Send by Enter"
+  sendByEnterMobile?: boolean,
   animationsEnabled?: boolean, // ! DEPRECATED
   autoDownload: {
     contacts?: boolean, // ! DEPRECATED
@@ -263,7 +266,8 @@ export type State = {
   accountThemes: AccountThemes.accountThemes,
   shownUploadSpeedTimestamp?: number,
   birthdayContactsDismissedDayKey?: string,
-  dontShowPaidMessageWarningFor: PeerId[],
+  // the price per message up to which the user asked not to be asked again
+  trustedPaidMessagePrices: {[peerId: PeerId]: number},
   ageVerification?: {
     date: string,
     layer: number,
@@ -626,7 +630,7 @@ export const STATE_INIT: State = {
   appConfig: {} as any,
   accountThemes: {} as any,
   birthdayContactsDismissedDayKey: undefined,
-  dontShowPaidMessageWarningFor: [],
+  trustedPaidMessagePrices: {},
   accountContentSettings: {} as any,
   unconfirmedAuthorizations: [],
   currentAuthorizationDate: 0

@@ -820,16 +820,17 @@ export class SavedMusicListLoader extends ListLoader<MediaItem, Message.message>
 }
 
 export default class AppSavedMusicTab extends SliderSuperTab {
-  public peerId: PeerId;
+  public payload: PeerId;
   private dispose: VoidFunction;
 
-  public init() {
+  public init(peerId: PeerId) {
+    this.payload = peerId;
     this.container.classList.add(styles.container);
-    this.setTitle(this.peerId === rootScope.myId ? 'SavedMusicTabMine' : 'SavedMusicTab');
+    this.setTitle(this.payload === rootScope.myId ? 'SavedMusicTabMine' : 'SavedMusicTab');
 
     this.dispose = render(() => (
       <SavedMusicList
-        peerId={this.peerId}
+        peerId={this.payload}
         scrollable={this.scrollable}
         header={this.header}
       />

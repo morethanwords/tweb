@@ -1,3 +1,4 @@
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import {onBeforeAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -228,7 +229,7 @@ export default class InputSearch {
 
   onKeyDown = (e: KeyboardEvent) => {
     const {onEnter} = this;
-    if(e.key !== 'Enter' || !onEnter) return;
+    if(e.key !== 'Enter' || isImeKeyEvent(e) || !onEnter) return;
     const value = this.value;
     if(!value) return;
     onEnter(value);

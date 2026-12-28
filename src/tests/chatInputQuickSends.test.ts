@@ -1,7 +1,9 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
+import I18n from '@lib/langPack';
 import ChatInput from '@components/chat/input';
+import deferredPromise from '@helpers/cancellablePromise';
 import {ChatType} from '@components/chat/chatType';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -419,22 +421,59 @@ test('saves an edit on its own, without waiting for a send under way', async() =
   await first;
 });
 
-test('takes Send Without Sound in a scheduled chat on to the time picked for it', async() => {
+test.each([
+  ['kept', true, true],
+  ['turned on again', true, false],
+  ['turned off there', false, true]
+])('takes Send Without Sound in a scheduled chat on to the bell of the time picker, %s', async(_, sendSilent, picked) => {
   const {host, sent, type} = setup();
   host.chat.type = ChatType.Scheduled;
-  host.scheduleSending = vi.fn();
+  host.canSendWhenOnline = async() => false;
+  schedulePopup.mockClear();
   type('later');
-  host.sendSilent = true;
+  host.sendSilent = sendSilent || undefined;
   await host.sendMessage();
 
-  expect(host.scheduleSending).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(schedulePopup).toHaveBeenCalledOnce());
   expect(host.sendSilent).toBeUndefined();
 
-  host.scheduleDate = 1e10;
-  host.scheduleSending.mock.calls[0][0]();
+  const picker = schedulePopup.mock.lastCall![0];
+  expect(!!picker.initSilent).toBe(sendSilent);
+  picker.onPick(1e10, undefined, picked);
   await vi.waitFor(() => expect(sent).toHaveLength(1));
 
-  expect(sent).toEqual([{text: 'later', replyToMsgId: undefined, silent: true, scheduleDate: 1e10}]);
+  expect(sent).toEqual([{text: 'later', replyToMsgId: undefined, silent: picked || undefined, scheduleDate: 1e10}]);
+  expect(host.sendSilent).toBeUndefined();
+});
+
+test('a sticker goes as the bell of the time picker says', async() => {
+  const {host} = setup();
+  stickerSendHost(host);
+  host.chat.type = ChatType.Scheduled;
+  host.chat.canSend = async() => true;
+  host.canSendWhenOnline = async() => false;
+  const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+  schedulePopup.mockClear();
+  await host.sendMessageWithDocument({document: 7});
+  await vi.waitFor(() => expect(schedulePopup).toHaveBeenCalledOnce());
+
+  schedulePopup.mock.lastCall![0].onPick(1e10, undefined, true);
+  await vi.waitFor(() => expect(sendFile).toHaveBeenCalledOnce());
+  expect(sendFile.mock.lastCall![0]).toMatchObject({silent: true, scheduleDate: 1e10});
+});
+
+test('a sticker refused after its time was picked leaves neither the time nor the silence to the next message', async() => {
+  const {host} = setup();
+  stickerSendHost(host);
+  host.chat.type = ChatType.Scheduled;
+  host.chat.canSend = async() => true;
+  host.isSendingConfirmed = async() => false;
+  const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+  Object.assign(host, {sendSilent: true, scheduleDate: 1e10});
+
+  expect(await host.sendMessageWithDocument({document: 7, force: true})).toBe(false);
+  expect(sendFile).not.toHaveBeenCalled();
+  expect([host.sendSilent, host.scheduleDate]).toEqual([undefined, undefined]);
 });
 
 test('says a story reply was sent once, after the field let go of it', async() => {
@@ -722,6 +761,28 @@ test('a sticker suggestion that clears the draft, chosen while the dictation lis
   expect(host.clearInput).toHaveBeenCalledWith(false);
 });
 
+test.each([
+  [ChatType.Chat, true],
+  [ChatType.Scheduled, false],
+  [ChatType.Stories, false],
+  [ChatType.Welcome, false]
+])('a send from the %s composer empties the field, and the chat\'s draft with it: %s', async(chatType, clearDraft) => {
+  const {host, type, field} = setup();
+  host.chat.type = chatType;
+  host.checkWelcomeMessagesLimit = async() => true;
+  type('hello');
+  await host.sendMessage(true);
+  expect(vi.mocked(ChatInput.sendMessageWithForward).mock.lastCall![0].sendTextParams!.clearDraft).toBe(clearDraft);
+  expect(field()).toBe('');
+
+  type(':)');
+  stickerSendHost(host);
+  const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+  expect(await host.sendMessageWithDocument({document: 7, clearDraft: true, force: true})).toBe(true);
+  expect(sendFile).toHaveBeenCalledWith(expect.objectContaining({clearDraft}));
+  expect(field()).toBe('');
+});
+
 test('a sticker suggestion that clears the draft: the clear that comes back late is its own, not a dictation\'s started in the emptied field since', async() => {
   const {host, type} = setup();
   type('hello');
@@ -753,6 +814,49 @@ test('a sticker whose checks outlast the dictation it was chosen in does not end
   expect(dictation.finishForSend).toHaveBeenCalledWith(3);
 });
 
+describe('a sticker still on its way when another chat, or the next story, is gone to', () => {
+  const leaves: [string, (host: any) => void][] = [
+    ['another chat', (host) => host.chat.peerId = 43],
+    ['the next story', (host) => host.replyToStoryId = 2]
+  ];
+
+  function send() {
+    const {host, type, field} = setup();
+    type('smile');
+    host.dictation = dictationDouble(3);
+    host.chat.type = 'stories';
+    host.replyToStoryId = 1;
+    const doc = deferredPromise<any>(), confirmed = deferredPromise<boolean>();
+    stickerSendHost(host, () => doc);
+    host.isSendingConfirmed = vi.fn(() => confirmed);
+    const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+    const sending = host.sendMessageWithDocument({document: 7, clearDraft: true});
+    return {host, field, sendFile, sending, confirmed, load: () => doc.resolve({_: 'document', id: 7, type: 'sticker'})};
+  }
+
+  test.each(leaves)('%s, before the sticker is loaded: it is sent nowhere', async(_, leave) => {
+    const {host, sendFile, sending, load} = send();
+    await vi.waitFor(() => expect(host.managers.appDocsManager.getDoc).toHaveBeenCalled());
+    host.scheduleDate = 500;
+    leave(host);
+    load();
+    expect(await sending).toBe(false);
+    expect(sendFile).not.toHaveBeenCalled();
+    expect(host.scheduleDate).toBeUndefined();
+  });
+
+  test.each(leaves)('%s, while it is confirmed: it goes where it was meant to, and the field there is left alone', async(_, leave) => {
+    const {host, field, sendFile, sending, load, confirmed} = send();
+    load();
+    await vi.waitFor(() => expect(host.isSendingConfirmed).toHaveBeenCalled());
+    leave(host);
+    confirmed.resolve(true);
+    expect(await sending).toBe(true);
+    expect(sendFile).toHaveBeenCalledWith(expect.objectContaining({peerId: 42, clearDraft: false}));
+    expect(field()).toBe('smile');
+  });
+});
+
 test('a sticker suggestion that clears the draft leaves the draft alone when a dictation started while it was checked', async() => {
   const {host, type, field} = setup();
   type('new words');
@@ -781,6 +885,7 @@ test('a sticker suggestion that clears the draft leaves the draft alone when a d
 test('an edit being saved holds the field as a message on its way out does: no dictation starts into it meanwhile', async() => {
   let release!: () => void;
   const host = Object.assign(Object.create(ChatInput.prototype), {
+    chat: {},
     editMsgId: 5,
     dictation: {onSendPress: () => false, settleForSend: vi.fn(), finishForSend: vi.fn()},
     canSendPlain: () => true,
@@ -883,6 +988,33 @@ describe('the send button while a bot streams its answer and the composer is dic
   });
 });
 
+test('a chat\'s AI style leaves the send button and its name for as long as a voice message is recorded', () => {
+  const setShown = vi.fn();
+  const btnSend = document.createElement('button');
+  btnSend.classList.add('has-ai-send-style');
+  const host = Object.assign(Object.create(ChatInput.prototype), {
+    btnSend,
+    sendBtnIcon: 'send',
+    recordingController: {active: true},
+    aiSendSparkles: [{icon: 'send', sparkles: {setShown}}]
+  }) as any;
+
+  const update = () => {
+    host.updateAiSendSparkles();
+    host.updateSendBtnLabel({proofRead: true});
+    return btnSend.getAttribute('aria-label');
+  };
+  host.recordingController.isDictationInstead = () => false;
+
+  const recording = update();
+  expect(setShown).toHaveBeenLastCalledWith(false);
+  expect(recording).toBe(I18n.format('Send', true));
+
+  host.recordingController.active = false;
+  expect(update()).not.toBe(recording);
+  expect(setShown).toHaveBeenLastCalledWith(true);
+});
+
 test('a scheduled sticker whose checks outlast the dictation it was chosen in leaves the dictation started since listening: at the scheduler and at its retry', async() => {
   const {host} = setup();
   let releaseDoc: (() => void) | undefined;
@@ -957,7 +1089,23 @@ test('Suggest a Post covers the draft: a running dictation stops before its popu
   suggestPostPopup.mockClear();
   const {host} = setup();
   const dictation = host.dictation = dictationDouble(3, true);
+  host.chat.middlewareHelper = {get: () => () => true};
   await host.openSuggestPostPopup();
   expect(dictation.stopForHandOff).toHaveBeenCalledOnce();
   expect(dictation.stopForHandOff.mock.invocationCallOrder[0]).toBeLessThan(suggestPostPopup.mock.invocationCallOrder[0]);
+});
+
+test('a send in one thread of a channel\'s direct messages reads that thread, not all of them', async() => {
+  const {host, type} = setup();
+  host.chat.monoforumThreadId = 7;
+  const {readAllHistory} = host.managers.appMessagesManager;
+  const read = {peerId: 42, threadId: undefined as number | undefined, monoforumThreadId: 7, force: true};
+
+  host.onMessageSent(false);
+  expect(readAllHistory).toHaveBeenLastCalledWith(read);
+
+  type('answer');
+  await host.sendMessage();
+  expect(readAllHistory).toHaveBeenCalledTimes(2);
+  expect(readAllHistory).toHaveBeenLastCalledWith(read);
 });

@@ -5,6 +5,7 @@
 
 import {Chat, ChatFull} from '@layer';
 import {AppManagers} from '@lib/managers';
+import type {ChatRights} from '@appManagers/appChatsManager';
 import rootScope from '@lib/rootScope';
 import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
@@ -128,37 +129,50 @@ export async function confirmDeleteMegagroupMessages(ctx: DeleteMegagroupContext
   return true;
 }
 
+/** The group itself (its anonymous admins) and the channel it discusses are not to be moderated */
+export async function isGroupOwnAuthor(managers: AppManagers, peerId: PeerId, authorPeerId: PeerId) {
+  if(authorPeerId === peerId) {
+    return true;
+  }
+
+  if(!authorPeerId.isAnyChat()) {
+    return false;
+  }
+
+  // asked of the group: the channel may be private to a moderator who is not in it
+  const groupFull = await managers.appProfileManager
+  .getChatFull(peerId.toChatId())
+  .catch((err: ApiError) => {
+    // * the account was switched: the question is not to go on under the new one
+    if(err?.type === 'MIDDLEWARE') throw err;
+  });
+  return (groupFull as ChatFull.channelFull)?.linked_chat_id === authorPeerId.toChatId();
+}
+
 export async function getModerateOptionsFor(ctx: Pick<DeleteMegagroupContext, 'reaction' | 'managers'>, peerId: PeerId): Promise<ModerateOptions> {
+  const chatId = peerId.toChatId();
+  const hasRight = (right: ChatRights) => ctx.managers.appChatsManager.hasRights(chatId, right);
   if(!ctx.reaction) {
+    const [canDeleteMessages, canBanUsers] = await Promise.all([hasRight('delete_messages'), hasRight('ban_users')]);
     return {
       reportSpam: true,
       reportReaction: false,
-      deleteAllMessages: true,
-      deleteAllReactions: true,
-      banOrRestrict: true,
+      deleteAllMessages: canDeleteMessages,
+      deleteAllReactions: canDeleteMessages,
+      banOrRestrict: canBanUsers,
       ...await getCommunityModerateOptions(ctx.managers, peerId)
     };
   }
 
   const participantPeerId = ctx.reaction.participantPeerId;
-  if(participantPeerId === peerId || participantPeerId === rootScope.myId) {
+  if(participantPeerId === rootScope.myId || await isGroupOwnAuthor(ctx.managers, peerId, participantPeerId)) {
     return getNoModerateOptions();
-  }
-
-  const chatId = peerId.toChatId();
-  if(participantPeerId.isAnyChat()) {
-    const participantFull = await ctx.managers.appProfileManager
-    .getChatFull(participantPeerId.toChatId())
-    .catch((): undefined => undefined);
-    if((participantFull as ChatFull.channelFull)?.linked_chat_id === chatId) {
-      return getNoModerateOptions();
-    }
   }
 
   const [chat, canDeleteMessages, canBanUsers, isPublic] = await Promise.all([
     ctx.managers.appChatsManager.getChat(chatId) as Promise<Chat>,
-    ctx.managers.appChatsManager.hasRights(chatId, 'delete_messages'),
-    ctx.managers.appChatsManager.hasRights(chatId, 'ban_users'),
+    hasRight('delete_messages'),
+    hasRight('ban_users'),
     ctx.managers.appChatsManager.isPublic(chatId)
   ]);
   const isChannel = chat?._ === 'channel';

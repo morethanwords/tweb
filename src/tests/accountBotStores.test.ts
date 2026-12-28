@@ -137,18 +137,18 @@ function whileSlotsUnreadable(test: () => Promise<unknown>) {
   return whileSlotsRead(() => Promise.reject(new Error('STORAGE_OFFLINE')), test);
 }
 
-function failFirstRead(method: 'get' | 'getAllEntries', storeName: string) {
+function failFirstRead(method: 'get' | 'getAllEntries', storeName: string, times = 1) {
   const read = IDBStorage.prototype[method] as (...args: unknown[]) => Promise<unknown>;
-  let failed = false;
+  let failures = 0;
   vi.spyOn(IDBStorage.prototype, method).mockImplementation(function(this: IDBStorage<any>, ...args: unknown[]) {
-    if(!failed && (this as any).storeName === storeName) {
-      failed = true;
+    if(failures < times && (this as any).storeName === storeName) {
+      ++failures;
       return Promise.reject(new Error('the store cannot be read'));
     }
 
     return read.apply(this, args);
   } as any);
-  return () => failed;
+  return () => failures === times;
 }
 
 async function forgettingWhatOpens(task: () => Promise<void>) {
@@ -1006,7 +1006,8 @@ describe('a worker\'s managers read nothing of what the bots kept for the user o
   test('"Clear cache" takes what is on the disk also once a read of the store failed in this worker, and what it never read', async() => {
     const {widgets} = await signedIn(2, BOB);
     expect(await widgets.getWidgetStorage(PEER_ID, MID)).toEqual({visitor: `${BOB}`});
-    const failed = failFirstRead('get', 'widgets');
+    // * a read is asked once more before the store is turned off
+    const failed = failFirstRead('get', 'widgets', 2);
     expect(await widgets.getWidgetStorage(PEER_ID, MID + 1)).toBeUndefined();
     expect(failed()).toBe(true);
     await write(2, {widgets: {[makeFullMid(PEER_ID, MID + 2)]: {values: {visitor: 'another worker'}}}});

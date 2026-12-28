@@ -79,10 +79,9 @@ import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {useAppSettings} from '@stores/appSettings';
 import {StaticCheckbox} from '@components/staticCheckbox';
-import copyFromElement from '@helpers/dom/copyFromElement';
-import {toastNew} from '@components/toast';
 import {Latex, hydrateInlineMath} from '@components/instantViewMath';
-import {getCodeBlockClickTarget, toggleCodeBlockWrap} from '@helpers/dom/codeBlockClick';
+import {getCodeBlockClickTarget} from '@helpers/dom/codeBlockClick';
+import pressCodeBlock from '@components/pressCodeBlock';
 import {isMediaSpoilerRevealed, onMediaSpoilerClick, removeSpoiler, resumeSpoilerVideo} from '@components/wrappers/mediaSpoiler';
 import attachMediaSpoiler from '@components/wrappers/attachMediaSpoiler';
 import {registerMediaPeekSource} from '@components/mediaPeek/sources';
@@ -100,6 +99,7 @@ import {
   RevealVisibilityContext
 } from '@components/chat/bubbleParts/solidMessageText/revealLeafBinding';
 import copy from '@helpers/object/copy';
+import {hasItemBlocks, ListItem} from '@appManagers/utils/richMessage/toggleChecklist';
 import deepEqual from '@helpers/object/deepEqual';
 import filterDisabledEntities, {
   MESSAGE_LINK_ENTITY_TYPES
@@ -272,12 +272,7 @@ function onClick(context: InstantViewContextValue, e: MouseEvent) {
   const codeTarget = getCodeBlockClickTarget(e.target);
   if(codeTarget) {
     cancelEvent(e);
-    if(codeTarget.isWrapToggle) {
-      toggleCodeBlockWrap(codeTarget);
-    } else {
-      copyFromElement(codeTarget.code);
-      toastNew({langPackKey: 'CodeCopied'});
-    }
+    pressCodeBlock(codeTarget);
     return;
   }
 
@@ -1147,6 +1142,16 @@ function createStablePageBlockEntries(blocks: Accessor<PageBlock[]>) {
           // the nested StablePageBlocks owner needs a new collection snapshot to reconcile identities: mutating by index would change media props on the old owners and race the nested reconciliation
           setProperty(property, copy(next[property]));
           return;
+        }
+        if(property === 'items') {
+          // the same goes for the blocks of a list's items
+          const items = current.items as ListItem[];
+          (next.items as typeof items).forEach((item, index) => {
+            const previous = items[index];
+            if(previous && hasItemBlocks(previous) && hasItemBlocks(item) && !deepEqual(previous.blocks, item.blocks)) {
+              setProperty(property, index, 'blocks', copy(item.blocks));
+            }
+          });
         }
         // merge nested arrays/objects in place: items without protocol ids would remount every sibling on each token if replaced
         setProperty(property, reconcile(next[property], {merge: true}));

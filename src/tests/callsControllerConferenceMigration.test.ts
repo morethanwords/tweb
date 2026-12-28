@@ -101,6 +101,7 @@ const mocks = vi.hoisted(() => {
   }
 
   const audioAsset = {
+    load: vi.fn(),
     play: vi.fn(),
     playIfDifferent: vi.fn(),
     stop: vi.fn()
@@ -368,7 +369,7 @@ describe('CallsController outgoing P2P transaction', () => {
     await vi.waitFor(() => expect(mocks.discardCall).toHaveBeenCalledWith(
       'accepted-call',
       0,
-      {_: 'phoneCallDiscardReasonHangup'},
+      {_: 'phoneCallDiscardReasonMissed'},
       true
     ));
     expect(settled).toBe(false);

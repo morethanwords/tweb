@@ -6,7 +6,8 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 const mocks = vi.hoisted(() => ({
   confirmationPopup: vi.fn(),
   canManageDirectMessages: vi.fn(),
-  toggleSuggestedPostApproval: vi.fn()
+  toggleSuggestedPostApproval: vi.fn(),
+  toastError: vi.fn()
 }));
 
 vi.mock('@lib/solidjs/hotReloadGuard', async(importOriginal) => {
@@ -26,6 +27,7 @@ vi.mock('@lib/solidjs/hotReloadGuard', async(importOriginal) => {
 });
 vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn(), getAppConfig: vi.fn(), getCacheContext: vi.fn()}}));
 vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: (managers: unknown) => managers}));
+vi.mock('@components/toastError', () => ({default: mocks.toastError}));
 vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
 vi.mock('@helpers/date', async(importOriginal) => ({
   ...(await importOriginal<typeof import('@helpers/date')>()),
@@ -80,7 +82,8 @@ describe('a suggested post\'s Accept, by the subscriber who pays', () => {
   beforeEach(() => {
     mocks.confirmationPopup.mockReset().mockResolvedValue(undefined);
     mocks.canManageDirectMessages.mockResolvedValue(false);
-    mocks.toggleSuggestedPostApproval.mockResolvedValue(undefined);
+    mocks.toggleSuggestedPostApproval.mockReset().mockResolvedValue(undefined);
+    mocks.toastError.mockReset();
     vi.spyOn(Date, 'now').mockReturnValue((SCHEDULE_DATE - 3600) * 1000);
   });
 
@@ -113,6 +116,29 @@ describe('a suggested post\'s Accept, by the subscriber who pays', () => {
 
     expect(key).toBe('SuggestedPosts.AcceptOfferDescription.ForSubscriberPaidNow');
     expect(text).toContain('50 Grams');
+  });
+
+  it('says that the server refused it, and leaves the question for another try', async() => {
+    const refusal = {type: 'CHAT_ADMIN_REQUIRED'};
+    mocks.toggleSuggestedPostApproval.mockRejectedValue(refusal);
+    await accept(undefined);
+
+    const {button} = mocks.confirmationPopup.mock.calls[0][0];
+    expect(await button.callback()).toBe(false);
+    expect(mocks.toastError).toHaveBeenCalledTimes(1);
+    expect(mocks.toastError.mock.calls[0][0]).toBe(refusal);
+
+    mocks.toggleSuggestedPostApproval.mockResolvedValue(undefined);
+    expect(await button.callback()).not.toBe(false);
+  });
+
+  it('neither accepts nor says anything when the confirmation is dismissed', async() => {
+    mocks.confirmationPopup.mockRejectedValue(undefined);
+    await accept(undefined);
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(mocks.toggleSuggestedPostApproval).not.toHaveBeenCalled();
+    expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
   it('asks only about publishing when the post is free', async() => {

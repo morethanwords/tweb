@@ -329,6 +329,8 @@ export type SliceSidesContainer = {[k in SliceSides]: boolean};
 
 export default class Scrollable extends ScrollableBase {
   public loadedAll: SliceSidesContainer = {top: true, bottom: false};
+  /** The next page is asked for this many heights of the box ahead of its edge, if that is more than `onScrollOffset`. */
+  public loadAheadHeights = 0;
 
   constructor(
     el?: HTMLElement,
@@ -393,12 +395,13 @@ export default class Scrollable extends ScrollableBase {
     }
 
     const maxScrollPosition = scrollSize - clientSize;
+    const loadOffset = Math.max(this.onScrollOffset, clientSize * this.loadAheadHeights);
 
-    if(this.onScrolledTop && scrollPosition <= this.onScrollOffset && this.lastScrollDirection <= 0) {
+    if(this.onScrolledTop && scrollPosition <= loadOffset && this.lastScrollDirection <= 0) {
       this.onScrolledTop();
     }
 
-    if(this.onScrolledBottom && (maxScrollPosition - scrollPosition) <= this.onScrollOffset && this.lastScrollDirection >= 0) {
+    if(this.onScrolledBottom && (maxScrollPosition - scrollPosition) <= loadOffset && this.lastScrollDirection >= 0) {
       this.onScrolledBottom();
     }
   };

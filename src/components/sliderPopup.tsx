@@ -1,4 +1,4 @@
-import {createSignal} from 'solid-js';
+import {createSignal, onCleanup} from 'solid-js';
 import PopupElement, {createPopup, usePopupController} from '@components/popups/indexTsx';
 import SidebarSlider, {SidebarSliderOptions, SliderSuperTab, trackTabsDestruction} from '@components/slider';
 import appNavigationController, {type NavigationItem} from '@components/appNavigationController';
@@ -114,6 +114,15 @@ export default function showSliderPopup(options: {
   let dispose: (() => void) | undefined;
   createPopup(() => {
     dispose = usePopupController()?.dispose;
+    // a hot update opens the popup again with no close before it
+    if(import.meta.hot) onCleanup(() => {
+      if(closed) return;
+      closed = true;
+      slider.detachNavigation();
+      options.onClose?.();
+      slider.closeAllTabs();
+    });
+
     return (
       <PopupElement
         class={styles.popup}

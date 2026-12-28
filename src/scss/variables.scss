@@ -13,7 +13,7 @@ $floating-left-sidebar: 925px;
 // The centre column extends under the chat list. When docked, centre it in the remaining space; when floating,
 // shift it past the list and the gap.
 $column-center-docked-shift: calc((var(--folders-sidebar-offset) + var(--left-column-width) + var(--page-chats-padding)) / 2);
-$column-center-floating-shift: calc(var(--left-column-visual-width) + var(--page-chats-padding));
+$column-center-floating-shift: calc(var(--default-column-width) + var(--page-chats-padding));
 // Keep in sync with DEFAULT_COLUMN_WIDTH in helpers/updateColumnWidths.ts.
 $default-column-width: 360px;
 $max-sidebar-width: 480px;

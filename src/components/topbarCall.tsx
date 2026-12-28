@@ -5,6 +5,7 @@ import ListenerSetter from '@helpers/listenerSetter';
 import replaceContent from '@helpers/dom/replaceContent';
 import throttle from '@helpers/schedulers/throttle';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
+import getHangUpReason from '@lib/calls/helpers/getHangUpReason';
 import CALL_STATE from '@lib/calls/callState';
 import RTMP_STATE from '@lib/calls/rtmpState';
 import rootScope from '@lib/rootScope';
@@ -220,7 +221,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
           currentDescription = groupCallDescription;
         } else if(newInstance instanceof CallInstance) {
           currentDescription = callDescription;
-          instanceListenerSetter.add(newInstance)('muted', onState);
+          instanceListenerSetter.add(newInstance)('mediaState', onState);
         } else if(newInstance instanceof RtmpCallInstance) {
           currentDescription = rtmpDescription;
         }
@@ -232,7 +233,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     const inst = instance();
     const muted = inst instanceof RtmpCallInstance ?
       undefined :
-      !inst || (inst as GroupCallInstance).isMuted;
+      !inst || (inst instanceof GroupCallInstance ? inst.isMicrophoneMuted : inst.isMuted);
 
     let state: GROUP_CALL_STATE;
     if(!inst) state = GROUP_CALL_STATE.CLOSED;
@@ -362,7 +363,10 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
   const throttledMuteClick = throttle(() => {
     const inst = instance();
     if(inst && !(inst instanceof RtmpCallInstance)) {
-      inst.toggleMuted();
+      inst.toggleMuted().catch((err) => {
+        console.error('topbar call microphone error', err);
+        if(instance() === inst) toastNew({langPackKey: 'ConferenceCall.Media.MicrophoneError'});
+      });
     }
   }, 600, true);
 
@@ -377,7 +381,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
         rtmpCallsController.leaveCall() :
         (inst instanceof GroupCallInstance ?
           inst.hangUp() :
-          inst.hangUp('phoneCallDiscardReasonHangup'));
+          inst.hangUp(getHangUpReason(inst)));
       await hangUpPromise;
     } catch(err) {
       console.error('topbar hang up failed', err);
@@ -460,11 +464,18 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
   if(Modes.a11y) plate.container.inert = !instance();
   plate.container.setAttribute('aria-hidden', String(!instance()));
 
+  // made anew by a hot update in the middle of a call
+  if(import.meta.hot) {
+    const current = groupCallsController.groupCall ?? callsController.currentCall ?? rtmpCallsController.currentCall;
+    if(current) updateInstance(current);
+  }
+
   return {
     container: plate.container,
     destroy: () => {
       listenerSetter.removeAll();
       instanceListenerSetter?.removeAll();
+      currentDescription?.detach();
       plate.destroy();
     }
   };

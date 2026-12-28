@@ -4,13 +4,17 @@ import Button from '@components/buttonTsx';
 import CodeInputFieldCompat from '@components/codeInputField';
 import {wrapEmailPattern} from '@components/emailVerification';
 import MediaHeader from '@components/mediaHeader';
+import anchorCallback from '@helpers/dom/anchorCallback';
 import focusWhenSettled from '@helpers/dom/focusWhenSettled';
 import mediaSizes from '@helpers/mediaSizes';
+import noop from '@helpers/noop';
 import {i18n} from '@lib/langPack';
 
 import AuthCard from '@/pages/AuthCard';
 import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
+import styles from '@/pages/authFlow.module.scss';
+import resetForgottenAccount from '@/pages/resetForgottenAccount';
 
 if(import.meta.hot) import.meta.hot.accept();
 
@@ -47,6 +51,13 @@ export default function EmailRecoverCard(props: {spec: Spec}) {
     }
   });
 
+  const troubleLink = i18n('TroubleEmail', [
+    anchorCallback(() => {
+      resetForgottenAccount('Login.ResetPassword.TroubleEmailText', {managers, navigate}).catch(noop);
+    })
+  ]);
+  troubleLink.classList.add(styles.forgotLink);
+
   let cancelFocus: (() => void) | undefined;
   onMount(() => {
     cancelFocus = focusWhenSettled(codeInputField.input);
@@ -69,8 +80,11 @@ export default function EmailRecoverCard(props: {spec: Spec}) {
         </MediaHeader>
       }
     >
-      {codeInputField.container}
-      <AuthCardError content={errorContent()} describes={codeInputField.input} />
+      <div class={styles.fieldWithError}>
+        {codeInputField.container}
+        <AuthCardError content={errorContent()} describes={codeInputField.input} />
+      </div>
+      {troubleLink}
       <Button
         class="btn-primary btn-secondary btn-primary-transparent primary"
         onClick={() => navigate({name: 'password'})}

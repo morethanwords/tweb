@@ -2,13 +2,14 @@
 import {afterEach, describe, expect, it} from 'vitest';
 import type {JSONContent} from '@tiptap/core';
 import {TextSelection} from '@tiptap/pm/state';
-import type {PageBlock, RichText} from '@layer';
+import type {Message, MessageEntity, PageBlock, RichMessage, RichText} from '@layer';
 import {useChatInputEditorHarness, type TiptapEditorInternals} from '@/tests/helpers/chatInputEditorHarness';
-import {concat, plain} from '@/tests/helpers/richText';
+import {cell, concat, plain, richMessage} from '@/tests/helpers/richText';
 import {copySelection} from '@/tests/helpers/copyEvent';
-import prepareTextWithEntitiesForCopying from '@helpers/prepareTextWithEntitiesForCopying';
+import prepareTextWithEntitiesForCopying, {getCopiedTextWithEntities} from '@helpers/prepareTextWithEntitiesForCopying';
+import {parseHtmlFragment} from '@helpers/dom/htmlToDocumentFragment';
 import {setRichQuotePage, setRichQuoteSource} from '@components/chat/richQuoteSources';
-import {listenRichMessageCopy} from '@components/chat/richMessageCopy';
+import {listenRichMessageCopy, prepareMessagesForCopying} from '@components/chat/richMessageCopy';
 
 const customEmoji: RichText = {_: 'textCustomEmoji', document_id: '5431456208487716895', alt: '🎨'};
 const blocks: PageBlock[] = [
@@ -212,5 +213,99 @@ describe('a selection of a rich message, copied and pasted', () => {
       ['paragraph', 'said'],
       ['paragraph', '— Author']
     ]);
+  });
+
+  describe('of messages selected together', () => {
+    const heads = ['Ann, [01.02.26 10:00]', 'Bob, [01.02.26 10:01]'];
+    const table = richMessage([
+      {_: 'pageBlockHeading2', text: plain('Speed')},
+      {_: 'pageBlockTable', pFlags: {}, title: {_: 'textEmpty'}, rows: [
+        {_: 'pageTableRow', cells: [cell('before'), cell('after')]}
+      ]}
+    ]);
+    const entities: MessageEntity[] = [
+      {_: 'messageEntityBold', offset: 0, length: 4},
+      {_: 'messageEntityMentionName', offset: 5, length: 3, user_id: 42},
+      {_: 'messageEntityCustomEmoji', offset: 9, length: 2, document_id: '5'},
+      {_: 'messageEntityBlockquote', pFlags: {collapsed: true}, offset: 13, length: 5},
+      {_: 'messageEntityPre', offset: 19, length: 5, language: 'py'}
+    ];
+
+    const plainMessage = (message: string, entities: MessageEntity[] = []) => ({_: 'message', message, entities}) as Message.message;
+    const rich = (rich_message: RichMessage) => ({_: 'message', message: '', rich_message}) as Message.message;
+    const formatted = plainMessage('Bold Ann 🔥\n\n\nsaid\nx = 1', entities);
+    const paste = (messages: Message.message[], plainOnly?: boolean) => {
+      const {html} = prepareMessagesForCopying(messages, heads);
+      const {editor, tiptap} = mount(plainOnly);
+      expect(tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent)).toBe(true);
+      return {editor, pasted: tiptap.getJSON().content as JSONContent[]};
+    };
+    const copiedBlocks = (messages: Message.message[]) => (
+      getCopiedTextWithEntities(parseHtmlFragment(prepareMessagesForCopying(messages, heads).html))?.blocks
+    );
+    const nodeTexts = (nodes: JSONContent[]) => nodes.map((node) => node.content?.map((child) => child.text).join('') ?? '');
+
+    it('keeps a table and a heading, and the formatting of the plain message beside them', () => {
+      const {pasted} = paste([formatted, rich(table)]);
+      expect(pasted.map((node) => node.type)).toEqual([
+        'paragraph', 'paragraph', 'paragraph', 'blockquote', 'codeBlock',
+        'paragraph', 'paragraph', 'heading', 'chatTableWrapper',
+        'paragraph'
+      ]);
+      expect(nodeTexts([pasted[0], pasted[2], pasted[5], pasted[6]])).toEqual([heads[0], '', '', heads[1]]);
+
+      // as it is pasted with no rich message beside it, its quote now a rich message's
+      const alone = paste([formatted, plainMessage('x')]).pasted.slice(0, 5);
+      alone[3].attrs!.rich = true;
+      expect(pasted.slice(0, 5)).toEqual(alone);
+    });
+
+    it('has no blocks for plain messages alone, and takes a part of a rich message as its text', () => {
+      const part = rich({...table, pFlags: {part: true}});
+      expect(copiedBlocks([formatted, part])).toBeUndefined();
+      const {pasted} = paste([part, rich(table)]);
+      expect(nodeTexts(pasted.slice(0, 5))).toEqual([heads[0], 'Speed', 'before\tafter', '', heads[1]]);
+      expect(pasted[5].type).toBe('heading');
+    });
+
+    it('puts only texts on the clipboard, a message left with none as its flat text', () => {
+      const messages = [rich(richMessage([
+        {_: 'pageBlockParagraph', text: {_: 'textEmpty'}},
+        {_: 'pageBlockMap', geo: {_: 'geoPoint', lat: 1.25, long: 2.5, access_hash: '777'}, zoom: 1, w: 1, h: 1, caption: {_: 'pageCaption', text: {_: 'textEmpty'}, credit: {_: 'textEmpty'}}}
+      ])), rich(richMessage([
+        {_: 'pageBlockButtonRow', pFlags: {}, buttons: [{_: 'pageButton', text: plain('Copy it'), type: {_: 'inlineButtonTypeCopy', copy_text: 'hidden'}}]}
+      ]))];
+      expect(prepareMessagesForCopying(messages, heads).html).not.toMatch(/777|hidden/);
+      expect(nodeTexts(paste(messages).pasted)).toEqual([heads[0], 'Location', '', heads[1], 'Copy it', '']);
+    });
+
+    it('keeps a message of a custom emoji alone, one with no text of its own', () => {
+      const {pasted} = paste([plainMessage('One'), rich(richMessage([
+        {_: 'pageBlockParagraph', text: {_: 'textCustomEmoji', document_id: '5', alt: ''}}
+      ]))]);
+      expect(pasted[4].content?.map((node) => node.type)).toEqual(['customEmoji']);
+    });
+
+    it('keeps a table\'s row with no text, which a cell spans', () => {
+      const spanned = richMessage([{_: 'pageBlockTable', pFlags: {}, title: {_: 'textEmpty'}, rows: [
+        {_: 'pageTableRow', cells: [{...cell('a'), rowspan: 2}, cell('b')]},
+        {_: 'pageTableRow', cells: [{_: 'pageTableCell', pFlags: {}}]},
+        {_: 'pageTableRow', cells: [cell('c'), cell('d')]}
+      ]}]);
+      const {pasted} = paste([plainMessage('One'), rich(spanned)]);
+      const table = pasted.find((node) => node.type === 'chatTableWrapper')?.content?.find((node) => node.type === 'table');
+      expect(table?.content?.map((row) => row.content?.length)).toEqual([2, 1, 2]);
+    });
+
+    it('pastes as the flat text into a field that carries no table', () => {
+      const {pasted} = paste([plainMessage('One'), rich(table)], true);
+      expect(nodeTexts(pasted)).toEqual([heads[0], 'One', '', heads[1], 'Speed', 'before\tafter', '']);
+    });
+
+    it('keeps a quote\'s author in the message of a field that sends none', () => {
+      const quote = richMessage([{_: 'pageBlockBlockquote', pFlags: {}, text: plain('said'), caption: plain('Author')}]);
+      const {editor} = paste([plainMessage('One'), rich(quote)], true);
+      expect(editor.getRichValue().value).toBe(`${heads[0]}\nOne\n\n${heads[1]}\nsaid\nAuthor`);
+    });
   });
 });

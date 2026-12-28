@@ -3,7 +3,7 @@ import CodeBlock from '@tiptap/extension-code-block';
 import {type CodeLanguage, CodeLanguageAliases, highlightCode, resolveCodeLanguage} from '@/codeLanguages';
 import makeIcon from '@components/icon';
 import {instantViewStyles} from '@components/instantViewFormatting';
-import {toastNew} from '@components/toast';
+import {copyCode} from '@components/pressCodeBlock';
 import {
   CODE_LANGUAGE_DETECTION_META,
   getDetectedCodeBlockLanguage,
@@ -13,7 +13,6 @@ import {
 import clamp from '@helpers/number/clamp';
 import getCommonPrefixLength from '@helpers/string/commonPrefixLength';
 import {createCodeHeaderButton} from '@helpers/dom/codeBlockClick';
-import copyFromElement from '@helpers/dom/copyFromElement';
 import exceptKeys from '@helpers/object/exceptKeys';
 import classNames from '@helpers/string/classNames';
 import I18n from '@lib/langPack';
@@ -143,8 +142,7 @@ export const ChatCodeBlock = CodeBlock.extend({
       copyButton.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        copyFromElement(contentDOM);
-        toastNew({langPackKey: 'CodeCopied'});
+        copyCode(contentDOM);
       });
       content.className = 'code-content';
       highlightedContent.className = 'chat-input-code-highlight';

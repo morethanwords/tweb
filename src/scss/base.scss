@@ -67,6 +67,11 @@
     @include direction-vars(rtl);
   }
 
+  &.is-mac,
+  &.is-ios {
+    --font-weight-bold: 500;
+  }
+
   --pm-transition: .2s ease-in-out;
   --layer-transition: .2s cubic-bezier(.4, .0, .2, 1);
   --slide-header-transition: .4s ease-in-out;
@@ -137,7 +142,9 @@
   }
   --font-monospace: 'Roboto Mono', monospace;
   --font-rounded: -ui-rounded, "Numbers Rounded", "Roboto", "Helvetica Neue", sans-serif;
-  --font-weight-bold: 500;
+  // Not 500: the system fonts Chinese, Arabic, Hebrew and others fall back to mostly have no such weight outside
+  // Apple's, and the regular one was drawn in its place. Roboto's 600 is the same file as its 500.
+  --font-weight-bold: 600;
   --font-weight-normal: 400;
   --font-weight: var(--font-weight-normal);
   --selection-background-color: rgba(var(--primary-color-rgb), .4);
@@ -206,11 +213,9 @@
 
   --selector-user-size: 1.875rem;
 
-  // Initial-paint fallbacks: helpers/updateColumnWidths.ts owns these widths and the `body.right-column-floats` class.
-  --default-column-width: #{$default-column-width};
+  --default-column-width: min(100vw, #{$default-column-width});
 
   @include respond-to(handhelds) {
-    --right-column-width: 100vw;
     --esg-sticker-size: 68px;
     --popup-sticker-size: 68px;
     --round-video-size: 240px;
@@ -784,7 +789,8 @@ hr {
   padding-bottom: .5rem;
 }
 
-b {
+b,
+strong {
   font-weight: var(--font-weight-bold);
 }
 
@@ -903,6 +909,12 @@ b {
 
   ul {
     margin: .5rem 0;
+    padding: 0;
+  }
+
+  // while the arrows walk it, a pointer left over the list must not mark a second option
+  ul:not(.navigable-list) li {
+    @include hover-background-effect();
   }
 
   li {
@@ -915,8 +927,6 @@ b {
     text-align: start;
     display: grid;
     grid-template-columns: calc(26px + 2rem) 1fr 80px;
-
-    @include hover-background-effect();
   }
 
   .emoji {

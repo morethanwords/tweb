@@ -240,6 +240,24 @@ describe('animationIntersector held subtree', () => {
     expect(held.paused).toBe(false);
   });
 
+  it('leaves still what a group locked in the meantime has, and plays it once that is unlocked and it is seen', async() => {
+    const root = document.createElement('div');
+    document.body.append(root);
+    const held = playing();
+    add(root, held);
+    intersect(root, true);
+
+    const release = animationIntersector.holdUnder(root);
+    animationIntersector.toggleIntersectionGroup('', true);
+    release();
+    expect(held.paused).toBe(true);
+
+    animationIntersector.toggleIntersectionGroup('', false);
+    await vi.waitFor(() => expect(state.observed.has(root)).toBe(true));
+    intersect(root, true);
+    expect(held.paused).toBe(false);
+  });
+
   it('keeps a root held by two until both let go: one release does not undo the other\'s hold', () => {
     const root = document.createElement('div');
     const under = document.createElement('div');

@@ -1,4 +1,4 @@
-import {FontFamilyName} from '@config/font';
+import {FontFamilyName, FontWeightBold} from '@config/font';
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
 import {TGICO_CLASS} from '@helpers/tgico';
@@ -41,7 +41,7 @@ export default function loadFonts(types: {[type in FontType]?: string[] | 'all'}
     }
 
     const font = fonts[type as FontType];
-    const weights = type === 'icons' ? [500] : [400, 500];
+    const weights = type === 'icons' ? [500] : [400, 500, FontWeightBold];
     for(const weight of weights) {
       const _promises = (_texts || [undefined]).map((text) => {
         const key = [weight, '1rem', font].join(' ');

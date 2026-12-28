@@ -15,6 +15,20 @@ describe('tooltipController', () => {
     unregisterSecond();
   });
 
+  test('a popup leaves the tooltips that outlive it', () => {
+    const plain = vi.fn();
+    const outliving = vi.fn();
+    const unregister = [tooltipController.register(plain), tooltipController.register(outliving, {outlivesPopups: true})];
+
+    tooltipController.closeForPopup();
+    expect(plain).toHaveBeenCalledOnce();
+    expect(outliving).not.toHaveBeenCalled();
+
+    tooltipController.closeAll();
+    expect(outliving).toHaveBeenCalledOnce();
+    unregister.forEach((callback) => callback());
+  });
+
   test('does not close an unregistered tooltip', () => {
     const close = vi.fn();
     const unregister = tooltipController.register(close);

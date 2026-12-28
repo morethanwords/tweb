@@ -9,7 +9,7 @@ import type {BubbleElementAddons} from '@components/chat/types';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {logger} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
-import BubbleGroups, {FILTERED_OUT_CLASS_NAME} from '@components/chat/bubbleGroups';
+import BubbleGroups, {BubbleGroup, FILTERED_OUT_CLASS_NAME} from '@components/chat/bubbleGroups';
 import {addFilteredOutToSlice, SENDER_FILTER_HISTORY_PAGE} from '@components/chat/senderFilter';
 import createDateBubble from '@components/chat/dateBubble';
 import showDatePickerPopup from '@components/popups/datePicker';
@@ -55,7 +55,7 @@ import findUpTag from '@helpers/dom/findUpTag';
 import {hideToast, toastNew} from '@components/toast';
 import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import {attachClickEvent, CLICK_EVENT_NAME, simulateClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, CLICK_EVENT_NAME, isKeyboardClick, simulateClickEvent} from '@helpers/dom/clickEvent';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import htmlToDocumentFragment from '@helpers/dom/htmlToDocumentFragment';
 import reflowScrollableElement from '@helpers/dom/reflowScrollableElement';
@@ -98,6 +98,7 @@ import SuperIntersectionObserver, {IntersectionCallback} from '@helpers/dom/supe
 import generateFakeIcon from '@components/generateFakeIcon';
 import copyFromElement from '@helpers/dom/copyFromElement';
 import {getCodeBlockClickTarget, toggleCodeBlockWrap} from '@helpers/dom/codeBlockClick';
+import pressCodeBlock from '@components/pressCodeBlock';
 import setAttachmentSize, {EXPAND_TEXT_WIDTH} from '@helpers/setAttachmentSize';
 import wrapWebPageDescription from '@components/wrappers/webPageDescription';
 import wrapWebPageTitle from '@components/wrappers/webPageTitle';
@@ -188,7 +189,8 @@ import shouldDisplayGiftCodeAsGift from '@helpers/shouldDisplayGiftCodeAsGift';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import SimilarChannels from '@components/chat/similarChannels';
 import clearMessageId from '@appManagers/utils/messageId/clearMessageId';
-import {ChatType, getNonHistoryStore, isHistoryMessage, isNonHistoryChatType, translatesOwnMessage} from './chatType';
+import refuseScheduledAction from './refuseScheduledAction';
+import {ChatType, getNonHistoryStore, isHistoryMessage, isNonHistoryChatType, showsWholeAlbums, translatesOthersMessage, translatesOwnMessage} from './chatType';
 import {isSavedDialog} from '@appManagers/utils/dialogs/isDialog';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import isForwardOfForward from '@appManagers/utils/messages/isForwardOfForward';
@@ -270,7 +272,7 @@ import {getTransition} from '@config/transitions';
 import {SuggestBirthdayBubble} from '@components/chat/bubbles/suggestBirthday';
 import {AdminLog} from '@appManagers/appChatsManager';
 import {renderComponent} from '@helpers/solid/renderComponent';
-import {NoneToVoidFunction} from '@types';
+import {hotHost, hotHostsBy, rerenderHotHosts} from '@helpers/hotModule';
 import type {CommittedFilters} from '@components/sidebarRight/tabs/adminRecentActions/filters';
 import deepEqual from '@helpers/object/deepEqual';
 import {setPeerColorToElement} from '@components/peerColors';
@@ -296,6 +298,7 @@ import {getManagersSession} from '@lib/accounts/getCurrentAccount';
 import {RichMessageBubble, RichMessageBubbleLayout, isRichMessageButtonTarget, isRichMessageTableTarget, isRichMessageTarget} from '@components/chat/bubbles/richMessage';
 import getBubbleFullMid from '@components/chat/getBubbleFullMid';
 import {getQuickReaction} from '@components/chat/quickReaction';
+import attachHoverReactionsMenu, {type HoverReactionsMenu} from '@components/chat/hoverReactionsMenu';
 import {isPagingSlideshowTarget} from '@components/slideshow';
 import {isWidgetHorizontalDragTarget} from '@lib/widgetSandbox/gestures';
 import {keepWidgetHeights} from '@lib/widgetSandbox/heights';
@@ -462,6 +465,8 @@ type RenderSight = {
 };
 
 const OUT_OF_SIGHT: RenderSight = {isOutOfSight: () => true};
+// a page asked for by a scroll: how long its messages are rendered before the main thread is let go
+const PAGE_RENDER_SLICE = 8;
 
 // not the heights of the bubbles it showed: they go stale with an edit, a reaction, a poll, a quote opened, a translation
 const messageTextMetrics: Map<string, MessageTextMetrics & {layout: string}> = new Map();
@@ -723,17 +728,13 @@ const ensureAdminLogResolver = () => {
   })();
 };
 
-// made with the declaration, not in the block below: a hot update runs the block again, and the live bubbles' callbacks
-// are in this one
-const rerenderLogBubblesCallbacks: NoneToVoidFunction[] | undefined = import.meta.hot ? [] : undefined;
-
 if(import.meta.hot) {
   import.meta.hot.accept('./bubbleParts/adminLogsResolver/index.tsx', (module: unknown) => {
     if(!module) return;
     const {resolveAdminLog: newResolveAdminLog} = module as unknown as typeof import('./bubbleParts/adminLogsResolver');
 
     resolveAdminLog = newResolveAdminLog;
-    rerenderLogBubblesCallbacks?.forEach(callback => callback());
+    rerenderHotHosts('.bubble[data-mid]');
   });
 }
 
@@ -916,13 +917,23 @@ export default class ChatBubbles {
   private messageLinkPolicyStates = new Set<MessageLinkPolicyState>();
   private hiddenLinksPendingBubbles = new Set<HTMLElement>();
   private pendingSolidMessageBodyLayouts = new Set<SolidMessageBodyEntry>();
+  private toggleScrolling(scrolling: boolean) {
+    this.chatInner.classList.toggle('is-scrolling', scrolling);
+    this.floatingSeparatorsContainer?.classList.toggle('is-scrolling', scrolling);
+  }
+
   private laidOutSolidMessageBodies = new WeakSet<SolidMessageBodyEntry>();
   private solidMessageBodyLayoutFrame?: {win: Window, id: number};
   private solidMessageBodyFollow?: object;
   private spoilerOverlayPromises = new WeakMap<HTMLElement, Promise<void>>();
 
   private scrolledDown = true;
-  private finishScrolling = afterQuietPeriod(() => this.chatInner.classList.remove('is-scrolling'), 1350);
+  private finishScrolling = afterQuietPeriod(() => this.toggleScrolling(false), 1350);
+  private releaseAnimations?: () => void;
+  private resumeAnimations = afterQuietPeriod(() => {
+    this.releaseAnimations?.();
+    this.releaseAnimations = undefined;
+  }, 300);
 
   private stickyIntersector?: StickyIntersector;
 
@@ -999,6 +1010,7 @@ export default class ChatBubbles {
 
   private hoverBubble?: HTMLElement;
   private hoverReaction?: HTMLElement;
+  private hoverReactionsMenu?: HoverReactionsMenu;
   private sliceViewportDebounced?: ReturnType<typeof afterQuietPeriod>;
   private resizeObserver?: ResizeObserver;
   private willScrollOnLoad?: boolean;
@@ -1707,6 +1719,16 @@ export default class ChatBubbles {
         return element.dataset.docId ? getMediaPeekDocSource(element) : this.getMediaPeekSource(element);
       }
     });
+    // Enter and Space come as a click with no mousedown, which the listener of a mouse's press below waits for.
+    // Without the layer Enter in the chat is the composer's, a focused button or not.
+    // Before the bubbles' own: that one can end the selection, and the press would then count twice.
+    this.listenerSetter.add(this.scrollable.container)('click', (e) => {
+      const codeTarget = Modes.a11y && isKeyboardClick(e) && e.target && getCodeBlockClickTarget(e.target);
+      if(!codeTarget || this.chat.selection.isSelecting) return;
+      cancelEvent(e);
+      pressCodeBlock(codeTarget);
+    });
+
     this.listenBubbleClicks(this.scrollable.container, this.listenerSetter);
 
     this.listenerSetter.add(this.scrollable.container)('mousedown', (e) => {
@@ -1980,7 +2002,7 @@ export default class ChatBubbles {
           this.chat.type === ChatType.Pinned ||
           this.chat.type === ChatType.Logs ||
           this.chat.selection.isSelecting ||
-          !this.chat.input.canSendPlain()
+          !this.chat.input.canTypePlain()
         ) {
           return;
         }
@@ -2026,7 +2048,8 @@ export default class ChatBubbles {
       this.replySwipeHandler = handleHorizontalSwipe({
         element: container,
         verifyTouchTarget: async(e) => {
-          if(this.chat.type === ChatType.Pinned ||
+          if(e.type === 'mousedown' ||
+            this.chat.type === ChatType.Pinned ||
             this.chat.selection.isSelecting ||
             isRichMessageTableTarget(e.target) ||
             !(await this.chat.canReplyHere())) {
@@ -2259,7 +2282,7 @@ export default class ChatBubbles {
           this.chat.type === ChatType.Pinned ||
           this.chat.type === ChatType.Logs ||
           this.chat.selection.isSelecting ||
-          !this.chat.input.canSendPlain() ||
+          !this.chat.input.canTypePlain() ||
           isRichMessageTableTarget(e.target) ||
           childCanScrollX(e.target as HTMLElement, !isRTL) ||
           isPagingSlideshowTarget(e.target)) {
@@ -2928,7 +2951,7 @@ export default class ChatBubbles {
   }
 
   private cutToFirstScreen(historyResult: LocalHistoryResult | {history: number[]}, firstScreen: FirstScreen): {
-    cut?: {beyond?: LocalHistoryResult | {history: number[]}, oldestMid: number},
+    cut?: {beyond?: LocalHistoryResult | {history: number[]}, hasNewer: boolean, oldestMid: number},
     sight?: RenderSight & {dispose: () => void}
   } {
     const {items, messages, height, getHeight} = this.measureFirstScreen(historyResult);
@@ -2956,6 +2979,7 @@ export default class ChatBubbles {
           keepRange(whole, beyond.newest, first.newest - 1),
           keepRange(whole, first.oldest + 1, beyond.oldest)
         ),
+        hasNewer: beyond.newest !== first.newest,
         oldestMid: getItemMid(items[beyond.oldest])
       },
       sight
@@ -3011,9 +3035,15 @@ export default class ChatBubbles {
     const beyond = cut?.beyond;
     if(beyond) {
       const middleware = this.getMiddleware();
-      restPromise = this.firstScreenRestPromise = promise.then(() => new Promise<void>((resolve) => fastRaf(() => setTimeout(resolve, 0)))).then(async() => {
+      // after the chat is set and has slid in: what nobody sees yet would hold that up
+      restPromise = this.firstScreenRestPromise = promise
+      .then(() => this.chat.setPeerPromise)
+      .then(() => new Promise<void>((resolve) => fastRaf(() => setTimeout(resolve, 0))))
+      .then(() => getHeavyAnimationPromise())
+      .then(async() => {
         if(!middleware()) return;
-        await this.performHistoryResult(beyond, true, true, OUT_OF_SIGHT);
+        // it goes from the first screen up: with newer messages in it too, a gap would stand below till the last one
+        await this.performHistoryResult(beyond, true, true, OUT_OF_SIGHT, !cut.hasNewer);
         if(!middleware()) return;
         // the browser keeps what is on screen in place as bubbles go in above it: that is no scroll of the user's, which would show the date over the list
         this.scrollable.lastScrollPosition = this.scrollable.scrollPosition;
@@ -3194,7 +3224,7 @@ export default class ChatBubbles {
   };
 
   private viewsObserverCallback = (entry: IntersectionObserverEntry) => {
-    if(entry.isIntersecting) {
+    if(entry.isIntersecting && !this.chat.isCovered) {
       this.observer.unobserve(entry.target, this.viewsObserverCallback);
       this.onViewed(entry.target as HTMLElement);
     }
@@ -3595,10 +3625,15 @@ export default class ChatBubbles {
   };
 
   private onBubblesMouseMove = async(e: MouseEvent) => {
+    if(this.hoverReactionsMenu?.isOpen()) {
+      return;
+    }
+
     const content = findUpClassName(e.target, 'bubble-content');
     if(!(
       this.chat.type !== ChatType.Scheduled &&
       this.chat.type !== ChatType.Welcome &&
+      this.chat.type !== ChatType.Static &&
       content &&
       !this.chat.selection.isSelecting &&
       !findUpClassName(e.target, 'service') &&
@@ -3634,7 +3669,7 @@ export default class ChatBubbles {
 
     // A native button takes focus on click and changes its box, so use one only when the keyboard layer needs it.
     hoverReaction = this.hoverReaction = Button('bubble-hover-reaction', {noRipple: true, ariaLabel: 'DoubleTapSetting', asDiv: !Modes.a11y});
-    const middlewareHelper = hoverReaction.middlewareHelper = this.getMiddleware().create();
+    const middlewareHelper = hoverReaction.middlewareHelper = (bubble.middlewareHelper?.get() ?? this.getMiddleware()).create();
     const middleware = middlewareHelper.get(() => this.hoverReaction === hoverReaction);
 
     const stickerWrapper = document.createElement('div');
@@ -3709,6 +3744,16 @@ export default class ChatBubbles {
           });
           this.unhoverPrevious();
         }, {listenerSetter: this.listenerSetter});
+
+        if(middleware()) {
+          this.hoverReactionsMenu = attachHoverReactionsMenu({
+            chat: this.chat,
+            message,
+            button: hoverReaction,
+            middleware,
+            onLeave: this.unhoverPrevious
+          });
+        }
       }, noop);
     });
   };
@@ -3740,6 +3785,8 @@ export default class ChatBubbles {
 
   private unhoverPrevious = () => {
     const {hoverBubble, hoverReaction} = this;
+    this.hoverReactionsMenu?.close();
+    this.hoverReactionsMenu = undefined;
     if(hoverBubble) {
       if(hoverReaction) {
         this.setHoverVisible(hoverReaction, false);
@@ -3758,6 +3805,7 @@ export default class ChatBubbles {
   }
 
   private onUnreadedInViewport(type: 'history' | 'content', target: HTMLElement, mid: number) {
+    if(this.chat.isCovered) return;
     let {unreadedSeen, unreadedObserverCallback, unreaded} = this;
     if(type === 'content') {
       unreadedSeen = this.unreadedContentSeen;
@@ -3906,6 +3954,7 @@ export default class ChatBubbles {
             initDate: new Date(+timestamp),
             onPick: this.onDatePick,
             peerId,
+            threadId: this.chat.type === ChatType.Saved ? threadId : monoforumThreadId,
             canMultiSelect: canDeleteDays,
             multiSelectAction: canDeleteDays ? {
               langKey: 'Calendar.ClearHistory',
@@ -3964,12 +4013,10 @@ export default class ChatBubbles {
             canSend ? 'Dice.Tooltip' : 'Dice.Tooltip.CantSend',
             canSend ? [
               wrapEmojiText(emoticon),
-              anchorCallback(() => {
+              anchorCallback(async() => {
                 close();
-                this.managers.appMessagesManager.sendText({
-                  ...this.chat.getMessageSendingParams(),
-                  text: emoticon
-                });
+                const sendingParams = await this.chat.input.takeSendingParams();
+                if(sendingParams) this.managers.appMessagesManager.sendText({...sendingParams, text: emoticon});
               })
             ] : [wrapEmojiText(emoticon)]
           ),
@@ -4023,6 +4070,8 @@ export default class ChatBubbles {
       if(!message) {
         return;
       }
+
+      if(refuseScheduledAction(message as Message.message)) return;
 
       const media = (message as Message.message).media;
       const paidMedia = media?._ === 'messageMediaPaidMedia' ? media : undefined;
@@ -4192,7 +4241,8 @@ export default class ChatBubbles {
     if(via) {
       const el = via.querySelector('.peer-title') as HTMLElement;
       if(target === el || findUpAsChild(target, el)) {
-        if(this.chat.input.canSendPlain()) {
+        // the scheduled messages' field does not follow the chat's draft, which would be overwritten unseen
+        if(this.chat.type !== ChatType.Scheduled && this.chat.input.canTypePlain()) {
           const message = el.innerText + ' ';
           this.managers.appDraftsManager.setDraft(this.peerId, this.chat.threadId, message);
         }
@@ -4257,15 +4307,12 @@ export default class ChatBubbles {
           }
         } else if(peerIdStr !== undefined) {
           const peerId = peerIdStr.toPeerId();
-          const {mid} = splitFullMid(getBubbleFullMid(bubble) || EMPTY_FULL_MID);
+          const message = bubbleFullMid ? this.chat.getMessage(bubbleFullMid) as Message.message | undefined : undefined;
 
           if(peerId !== NULL_PEER_ID) {
-            const chat = this.chat.peer;
-            const linkedChat = chat?._ === 'channel' && chat?.pFlags?.monoforum && chat?.linked_monoforum_id ?
-              apiManagerProxy.getChat(chat.linked_monoforum_id) :
-              undefined;
-
-            const shouldOpenAsMonoforum = this.chat.isMonoforum && this.chat.canManageDirectMessages && peerId !== linkedChat?.id?.toPeerId();
+            // only who the thread is with: a forward's author or a mentioned one may have no thread here
+            const shouldOpenAsMonoforum = this.chat.isMonoforum && this.chat.canManageDirectMessages &&
+              !!message && getMessageThreadId(message) === peerId;
 
             this.chat.appImManager.setInnerPeer({
               ...additionalSetPeerProps,
@@ -4274,8 +4321,6 @@ export default class ChatBubbles {
             });
             this.chat.appImManager.clickIfSponsoredMessage((bubble as any).message);
           } else {
-            const fullMid = getBubbleFullMid(bubble);
-            const message = fullMid ? this.chat.getMessage(fullMid) as Message.message : undefined;
             toastNew({langPackKey: message?.fwd_from?.pFlags?.imported ? 'ImportedInfo' : 'HidAccount'});
           }
         }
@@ -4339,7 +4384,8 @@ export default class ChatBubbles {
         this.chat.appImManager.setInnerPeer({
           ...additionalSetPeerProps,
           peerId: peerId.toPeerId(),
-          lastMsgId: +mid
+          lastMsgId: +mid,
+          monoforumThreadId: this.chat.type === ChatType.Pinned ? this.chat.monoforumThreadId : undefined
         });
         return;
       } else if(target.classList.contains('forward')) {
@@ -4713,6 +4759,7 @@ export default class ChatBubbles {
       if(openedKind) this.feedSink?.openMedia(message as Message.message, openedKind, 'away');
       const viewer = new hotReloadGuard.AppMediaViewer(undefined, isSponsored);
       viewer.fromNews = !!pressedNewsBubble;
+      viewer.onOpenChat = this.chat.feedSink?.openChat;
       viewer.setSearchContext({
         threadId: isOtherChatsSearch ? undefined : this.chat.threadId,
         peerId: pressedNewsBubble ? message.peerId! : isOtherChatsSearch ? NULL_PEER_ID : this.peerId,
@@ -4812,7 +4859,7 @@ export default class ChatBubbles {
 
   private renderGroupedItem(message: MyMessage) {
     const groupedId = (message as Message.message).grouped_id;
-    if(!groupedId || this.chat.type === ChatType.Pinned) {
+    if(!groupedId || !showsWholeAlbums(this.chat.type)) {
       return;
     }
 
@@ -4847,7 +4894,7 @@ export default class ChatBubbles {
   }
 
   private onGroupedEdit({peerId, messages, deletedMids}: BroadcastEvents['grouped_edit']) {
-    if(peerId !== this.peerId || !this.isOfShownStore(messages[0])) {
+    if(peerId !== this.peerId || !this.isOfShownStore(messages[0]) || !showsWholeAlbums(this.chat.type)) {
       return;
     }
 
@@ -5194,11 +5241,14 @@ export default class ChatBubbles {
 
     const distanceToEnd = forceDown ? 0 : scrollDimensions?.distanceToEnd ?? this.scrollable.getDistanceToEnd();
     if((this.scrollable.lastScrollDirection !== 0 && distanceToEnd > 0) || scrollDimensions || forceDown) {
-      if(!this.chatInner.classList.contains('is-scrolling')) {
-        this.chatInner.classList.add('is-scrolling');
-      }
-
+      this.toggleScrolling(true);
       this.finishScrolling(scrollDimensions?.duration);
+      // As the Android client on a slow phone (`stopAllHeavyOperations`): they take the processor from the messages being drawn, which leaves
+      // bare wallpaper in the place of those. Not with a video playing aloud among them: paused, it would lose its sound.
+      if(IS_ANDROID && (this.releaseAnimations || !this.hasAudibleVideo())) {
+        this.releaseAnimations ??= animationIntersector.holdUnder(this.scrollable.container);
+        this.resumeAnimations(scrollDimensions?.duration);
+      }
     }
 
     this.updateScrolledDown(distanceToEnd, forceDown);
@@ -5206,6 +5256,10 @@ export default class ChatBubbles {
     // user activity is fed only by real input events: the scroll handler does not register it
     this.scheduleReadMetricsBatch();
   };
+
+  private hasAudibleVideo() {
+    return Array.from(this.chatInner.querySelectorAll('video')).some((video) => !video.paused && !video.muted);
+  }
 
   private updateScrolledDown(distanceToEnd = this.scrollable.getDistanceToEnd(), forceDown?: boolean) {
     const held = this.downwardHold?.element;
@@ -5226,6 +5280,9 @@ export default class ChatBubbles {
     }
 
     this.scrollable = new Scrollable(undefined, 'IM', 300);
+    // A fling passes 300 px in a frame or two and stopped at the edge until the page was in. Less than what `getViewportSlice` keeps
+    // (two heights), or a list cut to it would ask for the page again at once.
+    this.scrollable.loadAheadHeights = 1.5;
     this.scrollable.container.classList.add('bubbles-scrollable');
     // the history is a scroll that has to be in the tab order (the arrows scroll it, `shouldPreserveKeyboardFocus`): a stop with no role and name announces nothing
     if(Modes.a11y) this.scrollable.container.tabIndex = 0;
@@ -5306,7 +5363,8 @@ export default class ChatBubbles {
   public destroyBubble(
     bubble: HTMLElement,
     animate?: boolean,
-    fullMid = getBubbleFullMid(bubble)
+    fullMid = getBubbleFullMid(bubble),
+    deferredGroups?: Set<BubbleGroup>
   ) {
     const replacement = this.findPendingBubbleReplacement(bubble);
     if(replacement) {
@@ -5375,7 +5433,7 @@ export default class ChatBubbles {
     const scrollSaver = canBeDeleted ? this.createScrollSaver(false) : undefined;
     scrollSaver?.save();
 
-    this.bubbleGroups.removeAndUnmountBubble(bubble);
+    this.bubbleGroups.removeAndUnmountBubble(bubble, deferredGroups);
     if(this.observer) {
       this.unobserveBubble(bubble);
       if(fullMid) this.viewsMids.delete(fullMid);
@@ -5467,11 +5525,20 @@ export default class ChatBubbles {
   }
 
   public deleteMessagesByIds(fullMids: FullMid[], permanent = true, ignoreOnScroll?: boolean) {
+    let releaseBatch: (() => void) | undefined;
+    if(permanent && this.chat.selection.isSelecting) {
+      fullMids.forEach((fullMid) => {
+        const {peerId, mid} = splitFullMid(fullMid);
+        releaseBatch = this.chat.selection.deleteSelectedMids(peerId, [mid], true) ?? releaseBatch;
+      });
+    }
+
     fullMids = fullMids.filter((fullMid) => {
       return !!this.getBubble(fullMid);
     });
 
     if(!fullMids.length) {
+      releaseBatch?.();
       return;
     }
 
@@ -5481,23 +5548,19 @@ export default class ChatBubbles {
 
     const animate = permanent && liteMode.isAvailable('animations');
     const showRegroup = animate ? this.captureRegroup(fullMids.map((fullMid) => this.getBubble(fullMid))) : undefined;
+    // each mount goes through the whole list, which is cut by tens of messages at a time
+    const groups = animate ? undefined : new Set<BubbleGroup>();
     fullMids
     .slice()
     .sort((a, b) => (indexes[a] ?? 0) - (indexes[b] ?? 0))
     .forEach((fullMid) => {
       const bubble = this.getBubble(fullMid);
-      this.destroyBubble(bubble, animate);
+      this.destroyBubble(bubble, animate, undefined, groups);
     });
+    if(groups) this.bubbleGroups.mountUnmountGroups([...groups]);
 
     this.scrollable.ignoreNextScrollEvent();
-    if(permanent && this.chat.selection.isSelecting) {
-      let releaseBatch: (() => void) | undefined;
-      fullMids.forEach((fullMid) => {
-        const {peerId, mid} = splitFullMid(fullMid);
-        releaseBatch = this.chat.selection.deleteSelectedMids(peerId, [mid], true);
-      });
-      releaseBatch?.();
-    }
+    releaseBatch?.();
 
     if(permanent) {
       fullMids.forEach((fullMid) => this.chat.senderFilter.onDelete(splitFullMid(fullMid).mid));
@@ -5679,10 +5742,11 @@ export default class ChatBubbles {
 
   private async _renderNewMessage(message: MyMessage, scrolledDown?: boolean, sendFlight?: SendFlight, sent?: boolean) {
     if(!this.scrollable.loadedAll.bottom) {
-      const setPeerPromise = this.chat.setPeerPromise;
-      if(setPeerPromise) {
+      // the end of the history can be in what is put in after the chat has opened
+      const openingPromise = this.chat.setPeerPromise || this.firstScreenRestPromise;
+      if(openingPromise) {
         const middleware = this.getMiddleware();
-        setPeerPromise.then(() => {
+        openingPromise.then(() => {
           if(!middleware()) return;
           const newMessage = this.chat.getMessageByPeer(message.peerId!, message.mid!);
           if(newMessage) {
@@ -6436,6 +6500,10 @@ export default class ChatBubbles {
     this.bubblesToReplace.clear();
 
     this.finishScrolling.clearTimeout();
+    this.floatingSeparatorsContainer.classList.remove('is-scrolling');
+    this.resumeAnimations.clearTimeout();
+    this.releaseAnimations?.();
+    this.releaseAnimations = undefined;
 
     this.container.classList.remove('has-sticky-dates');
     this.scrollable.cancelMeasure();
@@ -6480,9 +6548,12 @@ export default class ChatBubbles {
   }
 
   private getReadMaxIdAndDialog(peerId: PeerId) {
+    const {threadId, monoforumThreadId} = this.chat;
     return Promise.all([
-      this.managers.appMessagesManager.getReadMaxIdIfUnread(peerId, this.chat.threadId),
-      this.chat.getDialogOrTopic()
+      this.managers.appMessagesManager.getReadMaxIdIfUnread(peerId, threadId || monoforumThreadId),
+      monoforumThreadId ?
+        this.managers.monoforumDialogsStorage.getDialogByParent(peerId, monoforumThreadId) :
+        this.chat.getDialogOrTopic()
     ]);
   }
 
@@ -6545,7 +6616,7 @@ export default class ChatBubbles {
 
     const historyStorage = this.chat.getHistoryStorage();
     if(chatType === ChatType.Pinned) {
-      topMessageFullMid = makeFullMid(peerId, await m(this.managers.appMessagesManager.getPinnedMessagesMaxId(peerId, this.chat.threadId)));
+      topMessageFullMid = makeFullMid(peerId, await m(this.managers.appMessagesManager.getPinnedMessagesMaxId(peerId, this.chat.threadId || this.chat.monoforumThreadId)));
     } else if(historyStorage?.searchHistory) {
       topMessageFullMid = (historyStorage.searchHistory.first[0] as FullMid) ?? EMPTY_FULL_MID;
     } else if(chatType !== ChatType.Static && this.chat.type !== ChatType.Logs && !this.keepsNoList) {
@@ -6570,7 +6641,7 @@ export default class ChatBubbles {
       } else if(this.chat.type === ChatType.Search) {
         lastMsgFullMid = topMessageFullMid;
       } else if(topMessageFullMid !== EMPTY_FULL_MID) {
-        let dialog: Awaited<ReturnType<Chat['getDialogOrTopic']>>;
+        let dialog: Awaited<ReturnType<ChatBubbles['getReadMaxIdAndDialog']>>[1];
         if(!options.savedReaction) {
           [readMaxId, dialog] = await m(readMaxIdAndDialogPromise || this.getReadMaxIdAndDialog(peerId));
         }
@@ -6889,7 +6960,7 @@ export default class ChatBubbles {
       }
 
       const {promise, restPromise} = this.renderFirstScreen({history: savedPosition.mids}, firstScreen, (historyResult, sight) => {
-        return getHeavyAnimationPromise().then(() => this.performHistoryResult(historyResult, true, true, sight));
+        return m(getHeavyAnimationPromise()).then(() => this.performHistoryResult(historyResult, true, true, sight));
       });
 
       result = {
@@ -7104,12 +7175,12 @@ export default class ChatBubbles {
         if(!middleware()) return;
         this.requestMissingPeerSettings(peerId);
         log('scrolledAllDown:', scrollable.loadedAll.bottom);
-        if(scrollable.loadedAll.bottom && topMessageFullMid !== EMPTY_FULL_MID && !this.unreaded.size) {
+        if(scrollable.loadedAll.bottom && topMessageFullMid !== EMPTY_FULL_MID && !this.unreaded.size && !this.chat.isCovered) {
           this.onScrolledAllDown();
         }
       });
 
-      if(chatType === ChatType.Chat && !this.chat.isPreview && !this.chat.isForumTopic) {
+      if(chatType === ChatType.Chat && !this.chat.isPreview && !this.chat.isForumTopic && !this.chat.isCovered) {
         const dialog = await m(
           monoforumThreadId ?
             this.managers.monoforumDialogsStorage.getDialogByParent(peerId, monoforumThreadId) :
@@ -8180,6 +8251,15 @@ export default class ChatBubbles {
         newBubble.setAttribute('role', 'article');
       }
       newBubble.middlewareHelper = middlewareHelper;
+      // one whose content is put into it by whoever asked for it is built again with the chat
+      if(import.meta.hot && !processResult) {
+        const hostBubble = newBubble;
+        hotHost(import.meta.hot, hostBubble, {
+          whole: true,
+          // a sent message takes its server id in the bubble it has
+          rerender: () => void this.safeRenderMessage({message: isMessage(message) && this.chat.getMessage(getBubbleFullMid(hostBubble)!) || message, reverse, bubble: hostBubble})
+        });
+      }
       newBubble.dataset.mid = '' + (isMessage(message) ? message.mid : message.id);
       newBubble.dataset.peerId = '' + (isMessage(message) ? message.peerId : this.chat.peerId);
       newBubble.dataset.timestamp = '' + message.date;
@@ -9005,20 +9085,6 @@ export default class ChatBubbles {
       renderComponent({element: bubble, Component: entry.Content, middleware, HotReloadGuard: SolidJSHotReloadGuardProvider});
     }
 
-    if(import.meta.hot && rerenderLogBubblesCallbacks) {
-      const callback = () => {
-        this.safeRenderMessage({
-          bubble,
-          message: log,
-          reverse
-        });
-      };
-      rerenderLogBubblesCallbacks.push(callback);
-      middleware.onDestroy(() => {
-        indexOfAndSplice(rerenderLogBubblesCallbacks, callback);
-      });
-    }
-
     return {
       bubble,
       message: log as MyMessage | AdminLog,
@@ -9063,7 +9129,7 @@ export default class ChatBubbles {
     let groupedMids: number[] | undefined, reactionsMessage: Message.message | Message.messageService | undefined;
     const groupedMessages = groupedId ? apiManagerProxy.getMessagesByGroupedId(groupedId) : undefined;
 
-    const groupedMustBeRenderedFull = this.chat.type !== ChatType.Pinned;
+    const groupedMustBeRenderedFull = showsWholeAlbums(this.chat.type);
 
     if(groupedId && groupedMessages && groupedMustBeRenderedFull) {
       groupedMids = groupedMessages.map((message) => message.mid!);
@@ -10019,7 +10085,9 @@ export default class ChatBubbles {
     const canTranslate = !bigEmojis &&
       this.chat.type !== ChatType.Search &&
       this.chat.type !== ChatType.News &&
-      (!our || !!(isMessage && (translatesOwnMessage(this.chat.type, message) || message.summary_from_language)));
+      (our ?
+        !!(isMessage && (translatesOwnMessage(this.chat.type, message) || message.summary_from_language)) :
+        !isMessage || translatesOthersMessage(this.chat.type, message));
     context.canTranslate = canTranslate;
     const ownsCurrentBubble = () => isBubbleUiCurrent(
       middleware,
@@ -11212,6 +11280,8 @@ export default class ChatBubbles {
               ref: (box) => {
                 if(canPlay) this.webPageClickCallbacks.set(box, (e) => {
                   cancelEvent(e);
+                  if(refuseScheduledAction(message as Message.message)) return;
+
                   // after an inline send confirms, the bubble's data-mid is patched in place but the closure's `message` has the temp mid: re-read it from the DOM
                   const currentMid = +(bubble.dataset.mid ?? 0);
                   const captured = message as Message.message;
@@ -11442,7 +11512,7 @@ export default class ChatBubbles {
             const propsMutable = createMutable<PollMessageContentProps>({
               element: container,
               isOutgoing: isOut,
-              isRegularSurface: ![ChatType.Logs, ChatType.Static, ChatType.Scheduled].includes(this.chat.type),
+              isRegularSurface: isHistoryMessage(this.chat.type, message),
               message,
               peerId: chatPeerId,
               poll: context.messageMedia.poll,
@@ -11471,6 +11541,7 @@ export default class ChatBubbles {
                 if(msg.media?._ !== 'messageMediaPoll') return;
 
                 Object.assign(propsMutable, {
+                  isRegularSurface: isHistoryMessage(this.chat.type, msg),
                   message: msg,
                   poll: msg.media.poll,
                   results: msg.media.results,
@@ -12599,8 +12670,7 @@ export default class ChatBubbles {
             (bubble as any).message = sponsoredMessage;
             ret.bubble.appendChild(bubble);
             return res;
-          },
-          canAnimateLadder: true
+          }
         });
         ret.promises.push(sponsoredBubblePromise);
       }
@@ -12731,7 +12801,7 @@ export default class ChatBubbles {
         return null;
       }
 
-      const peerTitle = await wrapPeerTitle({peerId: storyPeerId});
+      const peerTitle = await wrapPeerTitle({peerId: storyPeerId, link: true});
       const {container, fillPromise} = wrapReply({
         title: (isWebPage ? peerTitle : undefined)!,
         subtitle: isWebPage ? undefined : i18n('ExpiredStorySubtitle', [peerTitle]),
@@ -13096,9 +13166,13 @@ export default class ChatBubbles {
   public async performHistoryResult(
     historyResult: LocalHistoryResult | {history: (Message.message | Message.messageService | number)[]},
     reverse: boolean,
-    includeEphemeralHistory = false,
-    sight?: RenderSight
+    isHistoryPage = false,
+    sight?: RenderSight,
+    /** With `reverse`: nearest first, letting the main thread go every few milliseconds. */
+    inSlices?: boolean
   ) {
+    // the chat can change at every wait below: what is left of this render would go into the list of the next one
+    const middleware = this.getMiddleware();
     const log = false || true ? this.log.bindPrefix('perform-' + (Math.random() * 1000 | 0)) : undefined;
     log?.('start', this.chatInner.parentElement, historyResult);
 
@@ -13129,7 +13203,8 @@ export default class ChatBubbles {
         return this.safeRenderMessage({
           message,
           reverse,
-          canAnimateLadder: true,
+          // a message that comes by itself while the opening page is on its way must not use up the zoom of that page
+          canAnimateLadder: isHistoryPage,
           sight
         });
       }
@@ -13155,7 +13230,7 @@ export default class ChatBubbles {
       if(!isEnd.bottom && this.setPeerOptions) {
         const {lastMsgFullMid, topMessageFullMid, savedPosition} = this.setPeerOptions;
         this.setPeerOptions = undefined;
-        if((lastMsgFullMid === EMPTY_FULL_MID && !savedPosition?.mids) || (topMessageFullMid !== EMPTY_FULL_MID && this.getBubble(topMessageFullMid)) || lastMsgFullMid === topMessageFullMid) {
+        if((lastMsgFullMid === EMPTY_FULL_MID && !savedPosition?.mids) || (topMessageFullMid !== EMPTY_FULL_MID && this.getBubble(topMessageFullMid)) || (lastMsgFullMid !== EMPTY_FULL_MID && lastMsgFullMid === topMessageFullMid)) {
           isEnd.bottom = true;
         }
       }
@@ -13163,12 +13238,13 @@ export default class ChatBubbles {
 
     const ephemeralMessages = await mergeEphemeralHistoryForRender(
       history,
-      includeEphemeralHistory &&
+      isHistoryPage &&
         !this.ephemeralHistoryLoaded &&
         (this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion) &&
         (this.scrollable.loadedAll.bottom || !!isEnd?.bottom),
       () => this.getEphemeralHistoryMessages()
     );
+    if(!middleware()) return;
     if(ephemeralMessages.length) {
       ++this.pendingEphemeralHistory;
     }
@@ -13228,11 +13304,32 @@ export default class ChatBubbles {
       }
     }
 
+    if(!middleware()) return;
+
     let promises: (Promise<any> | undefined)[] = [];
     if(this.chat.type === ChatType.Search && false) {
       const length = history.length;
       if(reverse) for(let i = 0; i < length; ++i) promises.push(cb(messages[i]));
       else for(let i = length - 1; i >= 0; --i) promises.push(cb(messages[i]));
+    } else if(inSlices) {
+      const isThere = (message: typeof messages[number]) => {
+        if(!message || !isMessage(message)) return false;
+        const {peerId, mid} = message as MyMessage;
+        return mid !== undefined && !!this.chat.getMessageByPeer(peerId!, this.changedMids.get(mid) ?? mid);
+      };
+      const were = messages.map(isThere);
+      let sliceEnd = performance.now() + PAGE_RENDER_SLICE;
+      for(const [index, message] of messages.entries()) {
+        if(were[index] && !isThere(message)) continue; // deleted in one of the pauses below, with no bubble to remove
+        const promise = cb(message);
+        promise?.catch(noop); // it can fail before `Promise.all` below takes it
+        promises.push(promise);
+        if(performance.now() < sliceEnd) continue;
+        this.messagesQueuePromise?.catch(noop); // the same, when the chat is left in the pause
+        await pause(0);
+        if(!middleware()) return;
+        sliceEnd = performance.now() + PAGE_RENDER_SLICE;
+      }
     } else {
       promises = messages.map(cb).filter((p): p is Promise<any> => !!p);
     }
@@ -13246,6 +13343,8 @@ export default class ChatBubbles {
       }
     }
 
+    if(!middleware()) return;
+
     if(ephemeralMessages.length) {
       this.updateHasMessages();
     }
@@ -13254,7 +13353,7 @@ export default class ChatBubbles {
     placeholderPromise && await placeholderPromise;
     this.messagesQueuePromise && await this.messagesQueuePromise;
 
-    if(this.scrollable.loadedAll.top && this.messagesQueueOnRenderAdditional) {
+    if(isHistoryPage && this.scrollable.loadedAll.top && this.messagesQueueOnRenderAdditional) {
       this.messagesQueueOnRenderAdditional();
       this.messagesQueueOnRenderAdditional?.();
     }
@@ -13380,6 +13479,7 @@ export default class ChatBubbles {
         peerId: this.peerId,
         inputFilter: {_: 'inputMessagesFilterPinned'},
         threadId: this.chat.threadId,
+        monoforumThreadId: this.chat.monoforumThreadId,
         offsetPeerId,
         offsetId,
         limit,
@@ -13844,6 +13944,17 @@ export default class ChatBubbles {
         }
 
         if(doc) {
+          // * "Autoplay in chat" is about the stickers of messages: this one is the interface's own, so turning the interface
+          // * animations off stills it as well
+          createRoot((dispose) => {
+            bubble.middlewareHelper!.onDestroy(dispose);
+            createEffect(() => {
+              if(!liteMode.isAvailable('motion')) onCleanup(animationIntersector.holdUnder(stickerDiv));
+            });
+          });
+
+          // * a video would start by itself before the hold has it
+          const play = liteMode.isAvailable('motion');
           const loadPromises: Promise<any>[] = [];
           await wrapSticker({
             doc,
@@ -13851,8 +13962,8 @@ export default class ChatBubbles {
             middleware,
             lazyLoadQueue: this.lazyLoadQueue,
             group: this.chat.animationGroup,
-            play: true,
-            loop: true,
+            play,
+            loop: play,
             withThumb: true,
             loadPromises,
             liteModeKey: 'stickers_chat'
@@ -14197,7 +14308,7 @@ export default class ChatBubbles {
       reverse: !isSponsored,
       updatePosition: false,
       processResult: p,
-      canAnimateLadder: true
+      canAnimateLadder: !isSponsored
     });
   }
 
@@ -14327,6 +14438,8 @@ export default class ChatBubbles {
     }
 
     const {invisibleTop, invisibleBottom} = slice;
+    // a page on its way in goes above what is there now: with that cut, a gap would be left between them
+    if(this.getHistoryTopPromise || this.firstScreenRestPromise) invisibleTop.length = 0;
     const invisible = invisibleTop.concat(invisibleBottom);
     if(!invisible.length) {
       return;
@@ -14778,10 +14891,11 @@ export default class ChatBubbles {
     outOfSight?: boolean
   ): Promise<{cached: boolean, promise: Promise<void>, waitPromise: Promise<any>, hasPendingHistory?: boolean} | null> {
     const peerId = this.peerId;
+    const listMiddleware = this.getMiddleware();
 
     const isBroadcast = this.chat.isBroadcast;
     const pageCount = Math.min(40, windowSize.height / 40 | 0);
-    const nextPageCount = this.chat.senderFilter.getValue() ? SENDER_FILTER_HISTORY_PAGE : Math.max(35, pageCount);
+    const nextPageCount = this.chat.senderFilter.getValue() ? SENDER_FILTER_HISTORY_PAGE : 50;
     const realLoadCount = isBroadcast ? BROADCAST_HISTORY_PAGE : (this.getRenderedHistory(undefined, true).length > 0 ? nextPageCount : pageCount);
     let loadCount = realLoadCount;
 
@@ -14849,11 +14963,14 @@ export default class ChatBubbles {
       return getHeavyAnimationPromise().then(() => {
         return processResult(historyResult);
       }).then(() => {
+        if(!listMiddleware()) throw PEER_CHANGED_ERROR;
+
         if(!isAdditionRender && additionalFullMid) {
           historyResult.history.unshift(splitFullMid(additionalFullMid).mid);
         }
 
-        return this.performHistoryResult(historyResult, reverse, true, sight ?? (outOfSight ? OUT_OF_SIGHT : undefined));
+        // older messages only: below, the last of those mounted first would pass for the end of the history and have it all read
+        return this.performHistoryResult(historyResult, reverse, true, sight ?? (outOfSight ? OUT_OF_SIGHT : undefined), outOfSight && reverse);
       });
     };
 
@@ -15722,4 +15839,7 @@ export default class ChatBubbles {
   }
 }
 
-if(import.meta.hot) import.meta.hot.accept();
+if(import.meta.hot) {
+  import.meta.hot.accept();
+  hotHostsBy(import.meta.hot, '.bubble[data-mid]', ChatBubbles, {remake: '.chat.active', once: ['attachContainerListeners', 'constructPeerHelpers']});
+}

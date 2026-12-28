@@ -4,6 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+// @refresh skip: an edit is not to ask once more for what is being answered
 import {createSignal, For, JSX, onCleanup, onMount, Show} from 'solid-js';
 import type {SendPreview} from '@ton/wallet-engine';
 import type {TonConnectManifestInfo} from '@lib/wallet/tonConnect';

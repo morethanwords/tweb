@@ -6,6 +6,7 @@ import AuthCardsHost, {preloadCard} from '@/pages/AuthCardsHost';
 import {AuthFlowContextValue, CardSpec, navigateAuth} from '@/pages/authFlow';
 import {AUTH_FLOW_ROOT_ID} from '@lib/bootSnapshot/pageMarks';
 import noop from '@helpers/noop';
+import {hotRef} from '@helpers/hotModule';
 
 export type MountAuthFlowState = Exclude<AuthState, AuthState.signedIn>;
 
@@ -39,7 +40,8 @@ export function mountAuthFlow(authState: MountAuthFlowState, options: AuthFlowOp
   document.body.appendChild(root);
 
   let host!: AuthFlowHost;
-  const dispose = render(() => <AuthCardsHost {...options} ref={(value) => host = value}/>, root);
+  const onHost = hotRef((value: AuthFlowHost) => host = value);
+  const dispose = render(() => <AuthCardsHost {...options} ref={onHost}/>, root);
 
   let disposed = false;
   const disposeThis = activeDispose = () => {
@@ -56,7 +58,7 @@ export function mountAuthFlow(authState: MountAuthFlowState, options: AuthFlowOp
 
   if(import.meta.hot) (import.meta.hot.data as any).activeDispose = activeDispose;
 
-  return {...host, dispose: disposeThis};
+  return {leave: () => host.leave(), back: () => host.back(), dispose: disposeThis};
 }
 
 export function preloadAuthFlow(authState: MountAuthFlowState) {

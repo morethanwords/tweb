@@ -207,3 +207,12 @@ test('a theme change while a new code is drawn: the new code is shown, not the o
   expect(shown()).toEqual(['tg://login?token=Ag']);
   expect(container.querySelectorAll('canvas')).toHaveLength(1);
 });
+
+test('a token the server refuses: the reason in place of an endless spinner', async() => {
+  mocks.exportLoginToken.mockRejectedValue({type: 'FLOOD_WAIT_300'});
+  mount();
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(document.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+  expect(document.querySelector('.preloader')).toBeNull();
+});

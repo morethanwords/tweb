@@ -220,6 +220,10 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
   }
 
   const target = scrollPosition + path;
+  // on its way to the end it goes to where that is by now: a post can grow meanwhile
+  const getEnd = () => container.scrollHeight - container.clientHeight;
+  const end = position === 'end' && axis === 'y' ? getEnd() : Infinity;
+  const getTarget = () => target >= end ? target + getEnd() - end : target;
   const absPath = Math.abs(path);
   const duration = forceDuration ?? (
     MIN_JS_DURATION + (absPath / LONG_TRANSITION_MAX_DISTANCE) * (MAX_JS_DURATION - MIN_JS_DURATION)
@@ -238,7 +242,7 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
     const t = getProgress();
     const value = transition(t);
     const currentPath = path * (1 - value);
-    destination = following ? getFollowedPosition() : target;
+    destination = following ? getFollowedPosition() : getTarget();
     container[scrollPositionKey] = Math.round(destination - currentPath) * sign;
 
     return t < 1;

@@ -27,7 +27,8 @@
     <style>
       /* the page shown instead of the app to a browser it does not work in, or with scripts turned off */
       #unsupported-browser {
-        /* not four offsets: the build makes them `inset`, which older browsers than the app's do not know */
+        /* not four offsets, and no min-width / max-width queries here: the build makes them `inset` and `(width >= …)`,
+        which older browsers than the app's do not know */
         position: fixed;
         top: 0;
         left: 0;
@@ -137,7 +138,15 @@
           }
         }
 
-        if(supported) {
+        // * where cookies and site data are blocked, reading it throws (a web view without storage has null): the app
+        // * cannot start, however new the browser is
+        var canStore = false;
+        try {
+          localStorage.getItem(STORAGE_KEY);
+          canStore = true;
+        } catch(err) {}
+
+        if(supported && canStore) {
           return;
         }
 
@@ -173,10 +182,13 @@
 
         // * what follows, the app's script and the rest of the page, becomes hidden text
         document.write('<div id="unsupported-browser" lang="en" dir="ltr"><div>' +
-          '<h1>This browser is not supported</h1>' +
-          '<p>{{title}} works in Chrome or Edge 117, Firefox 128, Safari 17.4 (iOS 17.4 on iPhone and iPad) and newer. Please update your browser, or use the Telegram app.</p>' +
+          (supported ?
+            '<h1>Site data is blocked</h1>' +
+            '<p>This browser blocks cookies and site data, which {{title}} needs. Please allow them for this site and reload the page, or use the Telegram app.</p>' :
+            '<h1>This browser is not supported</h1>' +
+            '<p>{{title}} works in Chrome or Edge 117, Firefox 128, Safari 17.4 (iOS 17.4 on iPhone and iPad) and newer. Please update your browser, or use the Telegram app.</p>') +
           '<a href="https://telegram.org/apps">Get the Telegram app</a>' +
-          (canRun ? '<button type="button" id="unsupported-browser-open">Open anyway</button><p id="unsupported-browser-status" role="status"></p>' : '') +
+          (canRun && !supported ? '<button type="button" id="unsupported-browser-open">Open anyway</button><p id="unsupported-browser-status" role="status"></p>' : '') +
           '</div></div>' +
           '<plaintext style="display:none">');
 
@@ -263,7 +275,9 @@
         </linearGradient>
       </defs>
     </svg>
-    <!-- hidden until the chat UI exists; appImManager fills in the localized name and reveals it -->
+    <!-- both are hidden until named in the user's language (src/helpers/dom/appLandmarks.ts): the first with the language
+    pack, unless the layer is on already, the second once the chat UI exists -->
+    <button type="button" class="sr-only sr-only-focusable" id="turn-on-a11y" hidden></button>
     <a class="sr-only sr-only-focusable" href="#column-center" id="skip-to-content" hidden></a>
     <div class="sidebar-left-overlay"></div>
     <div class="whole page-chats" style="display: none;" id="page-chats">

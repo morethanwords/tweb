@@ -115,7 +115,7 @@
 
     &-price {
       color: var(--secondary-text-color);
-      font-weight: 500;
+      font-weight: var(--font-weight-bold);
       display: flex;
       justify-content: space-between;
       line-height: 1.1875rem;

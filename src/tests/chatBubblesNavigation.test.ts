@@ -1,6 +1,8 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeChatLogMock, makeMessageBubble, makeSenderFilterOff, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
+import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeChatLogMock, makeMessageBubble, makeSenderFilterOff, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
 import '@helpers/peerIdPolyfill';
+import {appendPeerName} from '@/tests/helpers/messageBubble';
+import outputPeer from '@/tests/helpers/outputPeer';
 import deferred from '@/tests/helpers/deferred';
 import deferredPromise from '@helpers/cancellablePromise';
 import liteMode from '@helpers/liteMode';
@@ -504,7 +506,7 @@ describe('chat preview unread mark', () => {
   const PEER_ID = 2003;
   const TOP_MESSAGE = 42;
 
-  async function openMarkedChat(isPreview: boolean) {
+  async function openMarkedChat(options: {isPreview?: boolean, isCovered?: boolean} = {}) {
     const dialog = {_: 'dialog', pFlags: {unread_mark: true}, top_message: TOP_MESSAGE, unread_count: 1};
 
     const appMessagesManager: {[method: string]: any} = {
@@ -534,7 +536,7 @@ describe('chat preview unread mark', () => {
         prepareFinishPeerChange: async() => noop,
         revealPreparedBackground: noop,
         dispatchEvent: noop,
-        isPreview
+        ...options
       },
       managers,
       log: makeChatLogMock(),
@@ -576,13 +578,16 @@ describe('chat preview unread mark', () => {
   }
 
   test('a chat marked as unread is unmarked and read once it is opened', async() => {
-    const appMessagesManager = await openMarkedChat(false);
+    const appMessagesManager = await openMarkedChat();
     expect(appMessagesManager.markDialogUnread).toHaveBeenCalledWith({peerId: PEER_ID, monoforumThreadId: undefined, read: true});
     expect(appMessagesManager.readHistory).toHaveBeenCalledWith(expect.objectContaining({peerId: PEER_ID, maxId: TOP_MESSAGE}));
   });
 
-  test('a preview of a chat marked as unread leaves the mark and reads nothing', async() => {
-    const appMessagesManager = await openMarkedChat(true);
+  test.each([
+    ['a preview of a chat', {isPreview: true}],
+    ['a chat reopened after a lock under another one', {isCovered: true}]
+  ])('%s marked as unread leaves the mark and reads nothing', async(_, options) => {
+    const appMessagesManager = await openMarkedChat(options);
     expect(appMessagesManager.markDialogUnread).not.toHaveBeenCalled();
     expect(appMessagesManager.readHistory).not.toHaveBeenCalled();
   });
@@ -1091,6 +1096,62 @@ describe('discussion reply target', () => {
     await expect(getTarget({history: [THREAD_ID], messages}).promise).resolves.toEqual({peerId: DISCUSSION_PEER_ID, mid: POST_MID});
     await expect(getTarget({history: [THREAD_ID], messages: {[THREAD_ID]: {_: 'messageService', mid: THREAD_ID}}}).promise)
     .resolves.toEqual({peerId: DISCUSSION_PEER_ID, mid: POST_MID});
+  });
+});
+
+describe('a name pressed in the direct messages of a channel', () => {
+  const DIRECT_PEER_ID = -30 as PeerId;
+  const CHANNEL_PEER_ID = -31 as PeerId;
+  const WRITER = 40 as PeerId;
+  const AUTHOR = 41 as PeerId;
+
+  const message = {
+    _: 'message',
+    mid: 5,
+    peerId: DIRECT_PEER_ID,
+    fromId: WRITER,
+    fwdFromId: AUTHOR,
+    saved_peer_id: outputPeer(WRITER)
+  };
+
+  async function press(peerId: PeerId, chat: {isMonoforum?: boolean, canManageDirectMessages?: boolean} = {}) {
+    const setInnerPeer = vi.fn();
+    const bubbles = constructChatBubbles(ChatBubbles, {
+      type: ChatType.Chat,
+      peerId: DIRECT_PEER_ID,
+      container: document.createElement('div'),
+      log: makeChatLogMock(),
+      isPreview: false,
+      isMonoforum: true,
+      canManageDirectMessages: true,
+      selection: {isSelecting: false},
+      getMessage: (fullMid: FullMid) => fullMid === makeFullMid(DIRECT_PEER_ID, message.mid) ? message : undefined,
+      appImManager: {getStackFromElement: noop, setInnerPeer, clickIfSponsoredMessage: noop},
+      ...chat
+    });
+    const bubble = makeMessageBubble(DIRECT_PEER_ID, message.mid);
+    await bubbles.onBubblesClick({target: appendPeerName(bubble, peerId), preventDefault: noop, stopPropagation: noop} as any);
+    expect(setInnerPeer).toHaveBeenCalledTimes(1);
+    const {peerId: opened, monoforumThreadId} = setInnerPeer.mock.calls[0][0];
+    return {opened, monoforumThreadId};
+  }
+
+  test('opens the thread of the one it is with', async() => {
+    await expect(press(WRITER)).resolves.toEqual({opened: DIRECT_PEER_ID, monoforumThreadId: WRITER});
+  });
+
+  test.each([
+    ['the author of what is forwarded there', AUTHOR],
+    ['the channel itself', CHANNEL_PEER_ID]
+  ])('opens %s as any other chat does', async(_, peerId) => {
+    await expect(press(peerId)).resolves.toEqual({opened: peerId, monoforumThreadId: undefined});
+  });
+
+  test.each([
+    ['who does not answer for the channel', {canManageDirectMessages: false}],
+    ['in another chat', {isMonoforum: false}]
+  ])('opens the peer for one %s', async(_, chat) => {
+    await expect(press(WRITER, chat)).resolves.toEqual({opened: WRITER, monoforumThreadId: undefined});
   });
 });
 

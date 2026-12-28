@@ -236,6 +236,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
   private selfParticipantRevision = 0;
   // Monotonic clock of a server-accepted unmute awaiting capture (see changeSelfMuted / UNMUTE_INTENT_TTL_MS).
   private pendingUnmuteIntentAt: number | undefined;
+  // * the microphone was closed before the server listed us, so it has not been told yet
+  private mutedBeforeListed = false;
   private selfMuteTransitionTail = createSerializedQueue();
   private selfParticipantEditTail = createSerializedQueue();
   private remoteNegotiationPending = false;
@@ -2090,10 +2092,9 @@ export default class GroupCallInstance extends CallInstanceBase<{
       return GROUP_CALL_STATE.CONNECTING;
     } else {
       const {participant} = this;
-      // Conference invitee paths may reach `connected` before our self-participant update arrives: treat "connected but no self
-      // yet" as MUTED (we asked to join muted; the payload is informational).
+      // Conference invitee paths may reach `connected` before our self-participant update arrives: what we send says it until then.
       if(!participant) {
-        return GROUP_CALL_STATE.MUTED;
+        return this.isMicrophoneMuted ? GROUP_CALL_STATE.MUTED : GROUP_CALL_STATE.UNMUTED;
       }
       if(!participant.pFlags.can_self_unmute) {
         return GROUP_CALL_STATE.MUTED_BY_ADMIN;
@@ -2416,6 +2417,15 @@ export default class GroupCallInstance extends CallInstanceBase<{
   public toggleMuted(announced = false) {
     if(!announced) this.announceUserMediaAction('microphone', !this.isMicrophoneMuted);
     if(this.conferenceRejoin) return this.changeRejoinMedia('muted');
+
+    // * a conference may be entered with the microphone open, and there is nothing to edit on the server for some
+    // * seconds: the sound stops at once, the server hears of it from onParticipantUpdate
+    if(!this.participant && (this.mutedBeforeListed || !this.isMicrophoneMuted)) {
+      this.mutedBeforeListed = !this.mutedBeforeListed;
+      this.setMuted(this.mutedBeforeListed);
+      this.dispatchEvent('state', this.state);
+      return Promise.resolve();
+    }
 
     return this.requestAudioSource(true).then(() => {
       // Decide from the capture-backed state, not participant.pFlags: a delayed/minimal self row can claim "unmuted" while the track
@@ -3520,6 +3530,13 @@ export default class GroupCallInstance extends CallInstanceBase<{
         this.pendingUnmuteIntentAt = undefined;
         if(fresh) {
           this.setMuted(false);
+        }
+      }
+
+      if(this.mutedBeforeListed) {
+        this.mutedBeforeListed = false;
+        if(!mute) {
+          this.changeUserMuted(NULL_PEER_ID, true).catch((err) => this.log.error('mute before being listed failed', err));
         }
       }
 

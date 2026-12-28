@@ -150,32 +150,74 @@ describe('AppPrivacyManager.getPrivacy', () => {
 });
 
 describe('AppPrivacyManager.getGlobalPrivacySettings', () => {
-  const older: GlobalPrivacySettings = {_: 'globalPrivacySettings', pFlags: {}};
-  const newer: GlobalPrivacySettings = {_: 'globalPrivacySettings', pFlags: {hide_read_marks: true}};
-
   it('keeps the settings of a save answered while they are asked for, and gives them to the caller', async() => {
-    const answer = deferredPromise<GlobalPrivacySettings>();
-    const {manager} = createManager((method) => {
-      return method === 'account.getGlobalPrivacySettings' ? answer : Promise.resolve(newer);
-    });
+    const {manager, sent} = createSavingManager();
+    const older: GlobalPrivacySettings = {_: 'globalPrivacySettings', pFlags: {}};
 
     const asked = manager.getGlobalPrivacySettings();
-    await manager.setGlobalPrivacySettings(newer);
-    answer.resolve(older);
+    const saved = manager.editGlobalPrivacySettings({pFlags: {hide_read_marks: true}});
+    await pause(0);
+    sent[1].deferred.resolve(older);
+    await pause(0);
+    sent[2].deferred.resolve(sent[2].params.settings);
+    const kept = await saved;
+    sent[0].deferred.resolve(older);
 
-    expect(await asked).toBe(newer);
-    expect(manager.getGlobalPrivacySettings()).toBe(newer);
+    expect(kept.pFlags).toEqual({hide_read_marks: true});
+    expect(await asked).toBe(kept);
+    expect(manager.getGlobalPrivacySettings()).toBe(kept);
+  });
+});
+
+describe('AppPrivacyManager.editGlobalPrivacySettings', () => {
+  function createAccount(settings: Partial<GlobalPrivacySettings>) {
+    let account: GlobalPrivacySettings = {_: 'globalPrivacySettings', pFlags: {}, ...settings};
+    const created = createManager(async(method, params) => {
+      if(method === 'account.setGlobalPrivacySettings') account = structuredClone(params.settings);
+      return structuredClone(account);
+    });
+    return {...created, onServer: () => account, changeElsewhere: (settings: GlobalPrivacySettings) => account = settings};
+  }
+
+  it('keeps what another device changed since the settings were cached', async() => {
+    const {manager, onServer, changeElsewhere} = createAccount({});
+    await manager.getGlobalPrivacySettings();
+    changeElsewhere({_: 'globalPrivacySettings', pFlags: {hide_read_marks: true}, noncontact_peers_paid_stars: 50});
+
+    await manager.editGlobalPrivacySettings({pFlags: {keep_archived_unmuted: true}});
+
+    expect(onServer()).toEqual({
+      _: 'globalPrivacySettings',
+      pFlags: {hide_read_marks: true, keep_archived_unmuted: true},
+      noncontact_peers_paid_stars: 50
+    });
+    expect(manager.getGlobalPrivacySettings()).toEqual(onServer());
   });
 
-  it('caches the settings of the later of two saves, whichever is answered first', async() => {
-    const {manager, sent} = createSavingManager();
+  it('keeps both of two edits made one right after the other', async() => {
+    const {manager, onServer} = createAccount({});
 
-    manager.setGlobalPrivacySettings(older);
-    const saved = manager.setGlobalPrivacySettings(newer);
-    await pause(0);
-    await answerLastFirst(sent, (params) => params.settings);
+    await Promise.all([
+      manager.editGlobalPrivacySettings({pFlags: {hide_read_marks: true}}),
+      manager.editGlobalPrivacySettings({noncontact_peers_paid_stars: 50})
+    ]);
 
-    expect(await saved).toBe(newer);
-    expect(manager.getGlobalPrivacySettings()).toBe(newer);
+    expect(onServer()).toMatchObject({pFlags: {hide_read_marks: true}, noncontact_peers_paid_stars: 50});
+  });
+
+  it('clears an edited flag given as undefined', async() => {
+    const {manager, onServer} = createAccount({
+      pFlags: {hide_read_marks: true, display_gifts_button: true},
+      disallowed_gifts: {_: 'disallowedGiftsSettings', pFlags: {disallow_premium_gifts: true, disallow_unique_stargifts: true}}
+    });
+
+    await manager.editGlobalPrivacySettings({
+      pFlags: {display_gifts_button: undefined},
+      disallowed_gifts: {_: 'disallowedGiftsSettings', pFlags: {disallow_premium_gifts: undefined}}
+    });
+
+    expect(onServer().pFlags.display_gifts_button).toBeUndefined();
+    expect(onServer().pFlags.hide_read_marks).toBe(true);
+    expect(onServer().disallowed_gifts?.pFlags).toEqual({disallow_unique_stargifts: true});
   });
 });

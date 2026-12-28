@@ -80,6 +80,7 @@ import focusSearchInput from '@components/chat/focusSearchInput';
 import createStyleRule from '@helpers/dom/createStyleRule';
 import {isAgentBotPeer, isBubblelessChat} from '@components/chat/agent/agentChat';
 import getBubblelessWallPaper from '@components/chat/bubblelessBackground';
+import {hotHost, hotHostsBy} from '@helpers/hotModule';
 
 export type ChatSearchKeys = Pick<RequestHistoryOptions, 'query' | 'isCacheableSearch' | 'isPublicHashtag' | 'savedReaction' | 'fromPeerId' | 'inputFilter' | 'hashtagType'>;
 
@@ -135,6 +136,7 @@ export default class Chat extends EventListenerBase<{
   private setPeerPromiseChangesSearch: boolean;
   private jumpAfterOpening: ChatSetPeerOptions | undefined;
   private bubblelessAfterSetPeer: Promise<void> | undefined;
+  /** The parts (the top bar, the composer) are the open chat's: `false` till its first screen is in */
   public peerChanged: boolean;
 
   public log: ReturnType<typeof logger>;
@@ -183,6 +185,8 @@ export default class Chat extends EventListenerBase<{
   public isTemporaryThread: boolean;
   public noInput: boolean;
   public fromNews: boolean;
+  /** Reopened after a lock under another chat: it reads nothing till it is returned to */
+  public isCovered: boolean;
   /**
    * Attribute reads to the recommendation that opened the channel: `opened` for that post, `neighbour` for the
    * others.
@@ -238,6 +242,8 @@ export default class Chat extends EventListenerBase<{
   private backgroundHidden = false;
 
   public ignoreSearchCleaning: boolean | undefined;
+  /** what is searched for right now, for a hot update to open it again */
+  public openSearch: Parameters<Chat['initSearch']>[0];
 
   public stars: Accessor<Long>;
   public appState: ReturnType<typeof useAppState>[0];
@@ -276,6 +282,7 @@ export default class Chat extends EventListenerBase<{
     if(!this.excludeParts.elements) {
       this.container = document.createElement('div');
       this.container.classList.add('chat', 'tabs-tab');
+      if(import.meta.hot && isMainChat) hotHost(import.meta.hot, this.container, {own: true, rerender: () => void appImManager.reopenChat(this)});
     }
 
     this.peerIdSignal = createSignal(this.peerId = NULL_PEER_ID);
@@ -563,6 +570,13 @@ export default class Chat extends EventListenerBase<{
     }
   }
 
+  /** Alive while the person stays where they are now. The app's open chat tells it: a post's chat in News is never that one. */
+  public getScreenMiddleware() {
+    const {appImManager} = this;
+    const {chat} = appImManager;
+    return chat.middlewareHelper.get(() => appImManager.chat === chat);
+  }
+
   public applyContainerTheme() {
     if(!this.container) return;
     const newTheme = this.currentTheme ?? themeController.getTheme();
@@ -688,11 +702,13 @@ export default class Chat extends EventListenerBase<{
       const override = this.themeOverride[0]();
       const {theme, wallPaper} = override || getChatBackgroundFromFullPeer(fullPeer(), isNightTheme());
 
+      // the same background already waits for the bubbles: published again, it would go up ahead of them
+      const isStaged = this.pendingBackgroundReveal && theme === this.currentTheme && wallPaper === this.currentWallPaper;
       this.currentTheme = theme;
       this.currentWallPaper = wallPaper;
 
       log('updating', theme, wallPaper);
-      publish();
+      if(!isStaged) publish();
 
       createEffect(on(isNightTheme, update, {defer: true}));
     };
@@ -780,6 +796,7 @@ export default class Chat extends EventListenerBase<{
 
     this.bubbles.listenerSetter.add(rootScope)('dialog_migrate', ({migrateFrom, migrateTo}) => {
       if(this.peerId === migrateFrom) {
+        this.input?.copyDraftTo(migrateTo);
         this.setPeer({peerId: migrateTo});
       }
     });
@@ -797,13 +814,19 @@ export default class Chat extends EventListenerBase<{
           // A channel moved to News leaves the chat list but remains followed.
           !isChannelInNews(this.peer as MTChat.channel)
         ) {
-          this.appImManager.setPeer({isDeleting: true});
+          this.appImManager.closeChat(this, false);
+        }
+      });
+
+      this.bubbles.listenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
+        if(this.type === ChatType.Discussion && peerId === this.peerId && this.threadId && msgs.has(this.threadId)) {
+          this.appImManager.closeChat(this);
         }
       });
 
       this.bubbles.listenerSetter.add(rootScope)('monoforum_dialogs_drop', ({ids, parentPeerId}) => {
         if(parentPeerId === this.peerId && this.monoforumThreadId !== undefined && ids.includes(this.monoforumThreadId)) {
-          this.appImManager.setPeer({isDeleting: true});
+          this.appImManager.closeChat(this, false);
         }
       });
     }
@@ -1234,6 +1257,13 @@ export default class Chat extends EventListenerBase<{
   }
 
   public setPeer(options: ChatSetPeerOptions) {
+    const isSamePeer = this.appImManager.isSamePeer(this, options);
+    const isInFlight = !!this.setPeerPromise && (Date.now() - this.setPeerPromiseStartedAt) < STUCK_SET_PEER_TIMEOUT;
+    // * the opening failed or is stuck, and the last chat's parts are still up: the chat is opened anew, or its list
+    // * would come under them, with a field that is not its own
+    const reopens = isSamePeer && !isInFlight && this.peerChanged === false;
+    if(reopens) options = {...options, type: options.type ?? this.type};
+
     const {peerId, threadId, monoforumThreadId, messages, type} = options;
     if(!peerId) {
       this.inited = undefined;
@@ -1246,7 +1276,8 @@ export default class Chat extends EventListenerBase<{
       this.inited = true;
     }
 
-    const samePeer = this.appImManager.isSamePeer(this, options);
+    const samePeer = isSamePeer && !reopens;
+    this.isCovered = options.afterLock === 'covered';
     if(samePeer && options.hasOwnProperty('newsVisit')) {
       this.newsVisit = options.newsVisit;
     }
@@ -1275,7 +1306,7 @@ export default class Chat extends EventListenerBase<{
           this.autoDownload = useAutoDownloadSettings(this.peer, this.appSettings);
         });
       });
-    } else if(this.setPeerPromise && (Date.now() - this.setPeerPromiseStartedAt) < STUCK_SET_PEER_TIMEOUT) {
+    } else if(isInFlight) {
       // a peer change in flight is deduplicated only while it can still finish; past the deadline start a fresh one (`bubbles.setPeer` bumps `setPeerTempId`).
       // Going somewhere in the chat (a message, a search) is no duplicate: it takes over from a jump on its way, and waits out the opening of the chat (`finishPeerChange`).
       const isJump = options.lastMsgId !== undefined || CHAT_SEARCH_KEYS.some((key) => options.hasOwnProperty(key));
@@ -1285,7 +1316,7 @@ export default class Chat extends EventListenerBase<{
 
       if(this.setPeerPromiseOpens) {
         const jump = this.jumpAfterOpening = options;
-        this.setPeerPromise.then(() => {
+        this.setPeerPromise!.then(() => {
           if(this.jumpAfterOpening !== jump) return;
           this.jumpAfterOpening = undefined;
           if(this.appImManager.isSamePeer(this, options)) {
@@ -1437,7 +1468,6 @@ export default class Chat extends EventListenerBase<{
     if(this.peerChanged) return;
 
     const peerId = this.peerId;
-    this.peerChanged = true;
     this.wasAlreadyUsed = true;
 
     const {middleware} = options;
@@ -1459,24 +1489,25 @@ export default class Chat extends EventListenerBase<{
 
     const callbacks = Object.values(callbacksObj);
     return () => {
-      if(!cleanupNow) {
-        if(!middleware()) {
-          return;
-        }
-
-        this.cleanup(false);
-      }
-
       if(!middleware()) {
         return;
+      }
+
+      this.peerChanged = true;
+      if(!cleanupNow) {
+        this.cleanup(false);
+        if(!middleware()) return;
       }
 
       callbacks.forEach((callback) => {
         callback?.();
       });
 
+      // rendered late, the chat over it is up already: the right column and the address are that one's, and its own again
+      // once it is gone back to
+      const isUnderAnother = this.isCovered && this.appImManager.chat !== this;
       if(sharedMediaTab) {
-        hotReloadGuard.appSidebarRight.replaceSharedMediaTab(sharedMediaTab);
+        isUnderAnother || hotReloadGuard.appSidebarRight.replaceSharedMediaTab(sharedMediaTab);
         const destroyOthers = () => {
           this.sharedMediaTabs.filter((tab) => tab !== sharedMediaTab).forEach((tab) => this.destroySharedMediaTab(tab));
         };
@@ -1497,7 +1528,7 @@ export default class Chat extends EventListenerBase<{
 
       this.log.setPrefix('CHAT-' + peerId + '-' + this.type);
 
-      if(this.isMainChat) {
+      if(this.isMainChat && !isUnderAnother) {
         this.type !== ChatType.News && this.appImManager.dispatchEvent('peer_changed', this);
       }
     };
@@ -1757,10 +1788,6 @@ export default class Chat extends EventListenerBase<{
 
       // The displayed balance already excludes the stars reserved for pending taps.
       if(+this.stars() < count) {
-        if(pending) {
-          pending.abortController.abort();
-        }
-
         hotReloadGuard.showStarsPopup({
           itemPrice: count,
           onTopup: () => {
@@ -1784,6 +1811,7 @@ export default class Chat extends EventListenerBase<{
           sendTime,
           setSendTime,
           sendTimeout: 0,
+          send: noop,
           abortController
         };
         abortController.signal.addEventListener('abort', () => {
@@ -1817,15 +1845,16 @@ export default class Chat extends EventListenerBase<{
       activePending.sendAsPeerId = options.sendAsPeerId;
       activePending.setCount((_count) => _count + count);
       activePending.setSendTime(Date.now() + SEND_PAID_WITH_STARS_DELAY);
-      activePending.sendTimeout = window.setTimeout(() => {
+      activePending.send = () => {
         const count = activePending.count();
         activePending.abortController.abort(PENDING_PAID_REACTION_SENT_ABORT_REASON);
-        this.managers.appReactionsManager.sendReaction({
+        return this.managers.appReactionsManager.sendReaction({
           ...options,
           count,
           reservationId: activePending.reservationId
         });
-      }, SEND_PAID_WITH_STARS_DELAY);
+      };
+      activePending.sendTimeout = window.setTimeout(activePending.send, SEND_PAID_WITH_STARS_DELAY);
 
       activePending.reservationId = reserveStars(count, activePending.reservationId);
 
@@ -1889,7 +1918,17 @@ export default class Chat extends EventListenerBase<{
     }
   }
 
+  /** None is pinned any more: the list closes, and the plate of the chat under it goes at once, not after the transition */
+  public closePinnedMessages() {
+    const {appImManager, peerId} = this;
+    appImManager.closeChat(this);
+    const {chat} = appImManager;
+    if(chat.peerId === peerId) chat.topbar.pinnedMessage?.setHidden(true);
+  }
+
   public async openAutoDeleteMessagesCustomTimePopup() {
+    const {peerId} = this;
+    const middleware = this.getScreenMiddleware();
     const {
       popup: {default: showAutoDeleteMessagesCustomTimePopup},
       autoDeletePeriod
@@ -1898,12 +1937,13 @@ export default class Chat extends EventListenerBase<{
       autoDeletePeriod: this.getAutoDeletePeriod().then(ackedResult => ackedResult.result)
     });
 
+    if(!middleware()) return;
     showAutoDeleteMessagesCustomTimePopup({
       HotReloadGuard: SolidJSHotReloadGuardProvider,
       descriptionLangKey: this.isBroadcast ? 'AutoDeleteMessages.InfoChannel' : 'AutoDeleteMessages.InfoChat',
       period: autoDeletePeriod,
       onFinish: (period) => {
-        this.managers.appPrivacyManager.setAutoDeletePeriodFor(this.peerId, period);
+        this.managers.appPrivacyManager.setAutoDeletePeriodFor(peerId, period);
       }
     });
   }
@@ -1948,4 +1988,7 @@ export default class Chat extends EventListenerBase<{
   }
 }
 
-if(import.meta.hot) import.meta.hot.accept();
+if(import.meta.hot) {
+  import.meta.hot.accept();
+  hotHostsBy(import.meta.hot, '.chat.active', Chat, {own: true});
+}

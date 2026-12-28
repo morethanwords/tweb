@@ -15,6 +15,7 @@ const ENTRY = /^export\s+(?:default\s+)?(?:async\s+)?(?:class\s+(\w*Popup\w*)|fu
 const REACHED_INDIRECTLY: {[file: string]: string} = {
   'aiEditorPopup/aiEditorPopup.tsx': 'the `aiEditor` story imports the folder index, which re-exports it',
   'aiEditorPopup/context.ts': 'the AI editor and Create with AI stories use this shared context factory; it does not open a popup',
+  'passwordCheckError.ts': 'the `transferOwnership/passwordTooFresh` and `transferOwnership/noPassword` stories are refused with what it explains',
   'starsPay.tsx': 'the `payment/starsPay` story goes through `PopupPayment.create`, which picks it for a Stars form',
   'myQrCode/layout.ts': 'the QR screen\'s geometry; `openLayout` is where the card goes while a panel is open, not a popup',
   'myQrCode/premiumToast.ts': 'a toast the QR screen shows for a Premium-only choice, not a popup',

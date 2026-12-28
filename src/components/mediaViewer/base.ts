@@ -9,7 +9,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 import mediaSizes from '@helpers/mediaSizes';
 import calcImageInBox from '@helpers/calcImageInBox';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
-import {IS_MOBILE, IS_MOBILE_SAFARI, IS_SAFARI} from '@environment/userAgent';
+import {IS_APPLE_MOBILE, IS_MOBILE, IS_MOBILE_SAFARI, IS_SAFARI} from '@environment/userAgent';
 import {logger} from '@lib/logger';
 import VideoPlayer from '@lib/mediaPlayer';
 import type {SubtitleSource} from '@lib/mediaPlayer/subtitleAudio';
@@ -28,6 +28,7 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import renderImageFromUrl, {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
+import isModKeyPressed from '@helpers/dom/isModKeyPressed';
 import {FOCUS_TRAP_ATTACHED_ATTRIBUTE} from '@helpers/dom/focusTrap';
 import Modes from '@config/modes';
 import cancelEvent from '@helpers/dom/cancelEvent';
@@ -41,7 +42,7 @@ import {MyMessage} from '@appManagers/appMessagesManager';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import {getMessageWithRichMedia} from '@appManagers/utils/richMessage/getRichMessageMedia';
 import {isFullScreen} from '@helpers/dom/fullScreen';
-import {attachClickEvent, hasMouseMovedSinceDown} from '@helpers/dom/clickEvent';
+import {attachClickEvent, hasMouseMovedSinceDown, isTouchPress} from '@helpers/dom/clickEvent';
 import SearchListLoader from '@helpers/searchListLoader';
 import createVideo from '@helpers/dom/createVideo';
 import {AppManagers} from '@lib/managers';
@@ -64,6 +65,7 @@ import liteMode from '@helpers/liteMode';
 import {avatarNew, findUpAvatar} from '@components/avatarNew';
 import {Middleware, MiddlewareHelper, getMiddleware} from '@helpers/middleware';
 import onMediaLoad, {shouldIgnoreVideoError} from '@helpers/onMediaLoad';
+import isMediaNetworkError from '@helpers/isMediaNetworkError';
 import handleVideoLeak from '@helpers/dom/handleVideoLeak';
 import Icon from '@components/icon';
 import {replaceButtonIcon} from '@components/button';
@@ -89,6 +91,7 @@ import getShownVideo from '@components/mediaViewer/shownVideo';
 import createSlideMenu from '@components/mediaViewer/slideMenu';
 import getDocumentURL from '@appManagers/utils/docs/getDocumentURL';
 import isSilentVideo from '@appManagers/utils/docs/isSilentVideo';
+import type {ChatFeedSink} from '@components/chat/feedActions';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import assumeType from '@helpers/assumeType';
 import {createRoot, createResource, createEffect, createMemo} from 'solid-js';
@@ -102,6 +105,7 @@ import createSourceFloatings from '@components/mediaViewer/sourceFloatings';
 import {bindManagersToSession, getSessionOf} from '@lib/accounts/bindManagersToAccount';
 import {isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {hotHost, hotHostsBy} from '@helpers/hotModule';
 
 const ZOOM_STEP = 0.5;
 const ZOOM_INITIAL_VALUE = 1;
@@ -414,7 +418,7 @@ export default class AppMediaViewerBase<
     this.zoomElements.container.append(this.zoomElements.btnOut, this.zoomElements.rangeSelector.container, this.zoomElements.btnIn);
     if(Modes.a11y) this.zoomElements.container.inert = true;
 
-    if(!IS_TOUCH_SUPPORTED) {
+    if(!IS_MOBILE && !IS_APPLE_MOBILE) {
       this.wholeDiv.append(this.zoomElements.container);
     }
 
@@ -457,7 +461,12 @@ export default class AppMediaViewerBase<
     };
 
     this.setNewMover();
+
+    if(import.meta.hot) reopenOnHotUpdate(this);
   }
+
+  /** What to call the constructor with for another viewer of the same */
+  protected hotArguments?: () => unknown[];
 
   protected setListeners() {
     attachClickEvent(this.buttons.download, (e) => {
@@ -551,7 +560,7 @@ export default class AppMediaViewerBase<
           return;
         }
 
-        if(this.isZoomingNow || !IS_TOUCH_SUPPORTED) {
+        if(this.isZoomingNow || !('touches' in e)) {
           return;
         }
 
@@ -996,11 +1005,14 @@ export default class AppMediaViewerBase<
   }
 
   /** Closes it from outside (an account switch) even mid-animation, which `close` refuses: once it is over. */
-  public async closeWhenIdle() {
+  private async whenIdle() {
     while(this.setMoverAnimationPromise && !this.closing) {
       await this.setMoverAnimationPromise.catch(noop);
     }
+  }
 
+  public async closeWhenIdle() {
+    await this.whenIdle();
     return this.close();
   }
 
@@ -1110,7 +1122,7 @@ export default class AppMediaViewerBase<
       return;
     }
 
-    if(IS_TOUCH_SUPPORTED) {
+    if(isTouchPress()) {
       if(this.highlightSwitchersTimeout) {
         clearTimeout(this.highlightSwitchersTimeout);
       } else {
@@ -1168,10 +1180,8 @@ export default class AppMediaViewerBase<
       !this.isZooming && this.buttons.next.click();
     } else if(key === inlineKeys.previous) {
       !this.isZooming && this.buttons.prev.click();
-    } else if(key === '-' || key === '=') {
-      if(this.ctrlKeyDown) {
-        this.addZoomStep(key === '=');
-      }
+    } else if((key === '-' || key === '=') && (e.ctrlKey || isModKeyPressed(e)) && !e.altKey) {
+      this.addZoomStep(key === '=');
     } else {
       good = false;
     }
@@ -2365,8 +2375,15 @@ export default class AppMediaViewerBase<
           setupPlayer?.(player, readyPromise);
         };
 
+        let stopBuffering = () => preloader?.detach();
         if(supportsStreaming || isLiveStream) {
           let attachedCanPlay = false, buffering = false;
+
+          stopBuffering = () => {
+            buffering = false;
+            preloader?.detach();
+            video.parentElement?.classList.remove('is-buffering');
+          };
 
           const _onBuffering = (noCanPlay?: boolean) => {
             if(buffering) {
@@ -2395,10 +2412,8 @@ export default class AppMediaViewerBase<
             attachedCanPlay = true;
             video.addEventListener('canplay', () => {
               attachedCanPlay = false;
-              buffering = false;
               onCanPlay?.();
-              preloader?.detach();
-              video.parentElement?.classList.remove('is-buffering');
+              stopBuffering();
 
               if(!this.isZooming) {
                 onAnimationEnd.then(() => {
@@ -2448,20 +2463,32 @@ export default class AppMediaViewerBase<
             mover.middlewareHelper!.get().onClean(pinObjectURL(url));
 
             const onError = (e: ErrorEvent) => {
+              // a press loads it again, and it may fail again. Without an error its source was dropped (`handleVideoLeak`), which fails too
+              if(video.error && middleware()) {
+                video.addEventListener('error', onError, {once: true});
+              }
+
               if(shouldIgnoreVideoError(e) || isLiveStream) {
                 return;
               }
 
-              toastNew({
-                langPackKey: IS_MOBILE ? 'Video.Unsupported.Mobile' : 'Video.Unsupported.Desktop'
+              const error = video.error;
+              isMediaNetworkError(error, url).then((isNetworkError) => {
+                if(this.tempId !== tempId) return;
+                toastNew({
+                  langPackKey: isNetworkError ?
+                    'Video.NetworkError' :
+                    IS_MOBILE ? 'Video.Unsupported.Mobile' : 'Video.Unsupported.Desktop'
+                });
               });
 
-              const error = video.error;
               if(error && error.code !== 4) {
                 this.log.error('Error ' + error.code + '; details: ' + error.message);
               }
 
-              preloader?.detach();
+              // a failed video goes on counting as playing: the press that should start it again would pause it
+              video.pause();
+              stopBuffering();
             };
 
             const onMediaLoadPromise = onMediaLoad(video);
@@ -2645,3 +2672,49 @@ export default class AppMediaViewerBase<
     return result;
   }
 }
+
+type AnyViewer = AppMediaViewerBase<any, any, any> & {
+  openMedia: (options: any) => unknown,
+  setSearchContext?: (context: SearchListLoader<any>['searchContext']) => void,
+  fromNews?: boolean,
+  onOpenChat?: ChatFeedSink['openChat']
+};
+
+/** A viewer is put together by hand and once: a hot update closes it and opens another over the same media */
+function reopenOnHotUpdate(viewer: AppMediaViewerBase<any, any, any>) {
+  let opened: any;
+  (viewer as AnyViewer).openMedia = (options) => {
+    opened = options;
+    // an edited one is put on the prototype
+    return Object.getPrototypeOf(viewer).openMedia.call(viewer, options);
+  };
+
+  hotHost(import.meta.hot, viewer['wholeDiv'], {rerender: async() => {
+    await viewer['whenIdle']();
+    if(viewer['closing']) return;
+    const target = viewer.target, listLoader = viewer['listLoader'], video = viewer['videoPlayer']?.video;
+    const {previous: prevTargets, next: nextTargets, reverse} = listLoader;
+    const next = new (viewer.constructor as new(...args: unknown[]) => AnyViewer)(...viewer['hotArguments']?.() ?? []);
+    const context = (listLoader as SearchListLoader<any>).searchContext;
+    if(context) next.setSearchContext?.(context);
+    next.fromNews = (viewer as AnyViewer).fromNews;
+    next.onOpenChat = (viewer as AnyViewer).onOpenChat;
+    const options = {
+      ...opened,
+      prevTargets,
+      nextTargets,
+      reverse,
+      fromRight: 0,
+      mediaTimestamp: video?.currentTime,
+      target: target?.element,
+      element: target?.element
+    };
+    viewer.close().catch(noop);
+    viewer['wholeDiv'].remove();
+    // the one that opens takes the focus from what this one was opened with, and gives it back there
+    viewer['returnFocusTo']?.focus({preventScroll: true});
+    return next.openMedia(options);
+  }});
+}
+
+if(import.meta.hot) hotHostsBy(import.meta.hot, '.' + MEDIA_VIEWER_CLASSNAME + '-whole', AppMediaViewerBase, {own: true});

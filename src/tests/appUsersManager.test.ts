@@ -2,7 +2,11 @@ import '@helpers/peerIdPolyfill';
 import pause from '@helpers/schedulers/pause';
 import {AppUsersManager} from '@appManagers/appUsersManager';
 import type {RequirementToContact, Update, User, Username} from '@layer';
+import noop from '@helpers/noop';
 import startManager from '@/tests/helpers/startManager';
+import apiError from '@/tests/helpers/apiError';
+import makeApiManagerMethods from '@/tests/helpers/apiManagerMethods';
+import {makeUser, makeUserSavingManager, startWithStoredUsers} from '@/tests/helpers/contactsManager';
 
 describe('recent search state', () => {
   const first = (10 as UserId).toPeerId(false);
@@ -150,5 +154,81 @@ describe('a user who renamed themselves', () => {
     expect(saved.first_name).toBe('Anna');
     expect(saved.last_name).toBe('Smith');
     expect(saved.usernames).toBe(usernames);
+  });
+});
+
+describe('whose a username is', () => {
+  const OLD_OWNER = 10 as UserId;
+  const NEW_OWNER = 20 as UserId;
+  const fromServer = (id: UserId): User.user => ({...makeUser(id, 'Shop'), username: 'shop'});
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** the old owner is on the disk as this app keeps a user: with the sort name it gave them */
+  async function setup(answer: () => Promise<unknown>) {
+    const {manager} = makeUserSavingManager();
+    const invokeApi = vi.fn(answer);
+    Object.assign(manager as any, {
+      apiManager: makeApiManagerMethods(invokeApi),
+      apiUpdatesManager: {addMultipleEventsListeners: vi.fn()},
+      appChatsManager: {saveApiChats: noop},
+      appPeersManager: {getPeer: (peerId: PeerId) => manager.getUser(peerId.toUserId())},
+      appStoriesManager: {saveApiPeerStories: noop}
+    });
+    Object.assign((manager as any).rootScope, {addEventListener: vi.fn()});
+
+    vi.useFakeTimers();
+    await startWithStoredUsers(manager, [{...fromServer(OLD_OWNER), sortName: 'shop'}]);
+    return {manager, invokeApi};
+  }
+
+  const ownedBy = (id: UserId) => async() => ({
+    _: 'contacts.resolvedPeer',
+    peer: {_: 'peerUser', user_id: id},
+    users: [fromServer(id)],
+    chats: [] as any[]
+  });
+
+  it('is only the server\'s to say when asked fresh', async() => {
+    const {manager, invokeApi} = await setup(ownedBy(NEW_OWNER));
+    manager.saveApiUsers([fromServer(OLD_OWNER)]);
+    expect(await manager.resolveUserByUsername('Shop', true)).toMatchObject({id: NEW_OWNER});
+
+    invokeApi.mockRejectedValue(apiError('NETWORK_BAD_REQUEST'));
+    await expect(manager.resolveUserByUsername('shop', true)).rejects.toMatchObject({type: 'NETWORK_BAD_REQUEST'});
+  });
+});
+
+describe('resolving the username of a known bot', () => {
+  const BOT = {_: 'user', id: 7, pFlags: {bot: true}};
+
+  function setup() {
+    const invokeApiSingleProcess = vi.fn().mockResolvedValue(BOT);
+    const manager = Object.assign(Object.create(AppUsersManager.prototype), {
+      usernames: {somebot: (7 as UserId).toPeerId(false)},
+      appPeersManager: {getPeer: () => BOT},
+      apiManager: {invokeApiSingleProcess}
+    }) as AppUsersManager;
+
+    return {manager, invokeApiSingleProcess};
+  }
+
+  it('asks the server when an affiliate\'s code is to be told', async() => {
+    const {manager, invokeApiSingleProcess} = setup();
+
+    expect(await manager.resolveUsername('SomeBot', 'Af1')).toBe(BOT);
+    expect(invokeApiSingleProcess).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'contacts.resolveUsername',
+      params: {username: 'somebot', referer: 'Af1'}
+    }));
+  });
+
+  it('asks nothing without one', () => {
+    const {manager, invokeApiSingleProcess} = setup();
+
+    expect(manager.resolveUsername('SomeBot')).toBe(BOT);
+    expect(invokeApiSingleProcess).not.toHaveBeenCalled();
   });
 });

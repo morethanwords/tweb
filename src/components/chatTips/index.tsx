@@ -1,6 +1,6 @@
 import {Component, createEffect, createSignal, createUniqueId, For, onCleanup, Show} from 'solid-js';
 import {Dynamic, Portal} from 'solid-js/web';
-import mountAfter from '@components/mountAfter';
+import mountAfter, {unmountAfter} from '@components/mountAfter';
 
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import Modes from '@config/modes';
@@ -220,6 +220,10 @@ export function renderChatTips(anchor: HTMLElement) {
   if(import.meta.hot) {
     import.meta.hot.data.anchor = anchor;
   }
+}
+
+export function closeChatTips(anchor: HTMLElement) {
+  unmountAfter(anchor, MOUNT_CLASS);
 }
 
 if(import.meta.hot) {

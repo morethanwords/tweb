@@ -31,9 +31,9 @@ import ThumbsStorage from '@lib/storages/thumbs';
 
 const blob = new Blob(['thumb']);
 const makeDocument = (id: string) => ({_: 'document', id}) as any;
-const makeStorage = () => {
+const makeStorage = (docs: Record<string, any> = {}) => {
   const storage = new ThumbsStorage();
-  (storage as any).accountNumber = 1;
+  Object.assign(storage, {accountNumber: 1, appDocsManager: {getDocById: (id: string) => docs[id]}});
   return storage;
 };
 
@@ -144,6 +144,41 @@ describe('ThumbsStorage object URL ownership', () => {
 
     vi.runOnlyPendingTimers();
     expect(mocks.revokeObjectURL).not.toHaveBeenCalled();
+  });
+
+  describe('a file sent from here, kept as it was uploaded', () => {
+    const fill = (storage: ThumbsStorage) => {
+      for(let i = 0; i < 128; ++i) storage.setCacheContextBlob(makeDocument('other' + i), '', blob, 1);
+    };
+
+    it('is streamed once it is put out of the cache', () => {
+      const song = {...makeDocument('7'), supportsStreaming: true, mime_type: 'audio/mpeg', size: 5, dc_id: 2};
+      const storage = makeStorage({7: song});
+      const context = storage.setCacheContextBlob(song, '', blob, 5);
+      const {url} = context;
+      mocks.mirror.mockClear();
+      fill(storage);
+
+      expect(storage.getCacheContext(song, '')).toBe(context);
+      expect(context).toMatchObject({downloaded: 0, url: expect.stringMatching(/^stream\//)});
+      expect(mocks.mirror).toHaveBeenCalledWith('mirror', {
+        name: 'thumbs', key: 'document7\x01', value: context, previousUrl: url, accountNumber: 1
+      });
+      vi.runOnlyPendingTimers();
+      expect(mocks.revokeObjectURL).toHaveBeenCalledWith(url);
+    });
+
+    it('leaves nothing when it is deleted, or is not streamed', () => {
+      const song = {...makeDocument('7'), supportsStreaming: true}, file = makeDocument('8');
+      const storage = makeStorage({7: song, 8: file});
+      storage.setCacheContextBlob(song, '', blob, 5);
+      storage.deleteCacheContext(song, '');
+      storage.setCacheContextBlob(file, '', blob, 5);
+      fill(storage);
+
+      expect(storage.getCacheContext(song, '').url).toBe('');
+      expect(storage.getCacheContext(file, '').url).toBe('');
+    });
   });
 
   it('replaces a sticker preview with a single mirror message', () => {

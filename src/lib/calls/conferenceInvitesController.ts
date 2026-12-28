@@ -18,7 +18,7 @@ import callsController from '@lib/calls/callsController';
 import ConferenceInviteInstance from '@lib/calls/conferenceInviteInstance';
 import groupCallsController from '@lib/calls/groupCallsController';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
-import {CALL_REQUEST_TIMEOUT} from '@lib/calls/constants';
+import {CALL_RING_TIMEOUT} from '@lib/calls/constants';
 import {getConferenceCallState} from '@lib/calls/helpers/conferenceCallAction';
 import sameInputGroupCall from '@lib/calls/helpers/sameInputGroupCall';
 import preloadCallAssets from '@lib/calls/helpers/preloadCallAssets';
@@ -269,8 +269,7 @@ export class ConferenceInvitesController extends EventListenerBase<{
       return;
     }
 
-    // The server's `call_ring_timeout_ms` is not plumbed into tweb: the ringing window is the one the 1-on-1 path assumes.
-    if((entry.date * 1000 + CALL_REQUEST_TIMEOUT) < tsNow()) {
+    if((entry.date * 1000 + CALL_RING_TIMEOUT) < tsNow()) {
       this.log('ignoring a conference invitation that is too old', entry.serverMsgId);
       void this.declineIncoming(conferenceId);
       return;
@@ -304,7 +303,7 @@ export class ConferenceInvitesController extends EventListenerBase<{
       } else {
         this.ringWindowOver.add(instance);
       }
-    }, entry.date * 1000 + CALL_REQUEST_TIMEOUT - tsNow());
+    }, entry.date * 1000 + CALL_RING_TIMEOUT - tsNow());
 
     instance.addEventListener('state', (state) => {
       if(state !== CALL_STATE.CLOSED) {

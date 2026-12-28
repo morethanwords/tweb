@@ -531,8 +531,7 @@ test.describe('the media viewer', () => {
     await openInViewer(page, message);
     await page.waitForSelector(`${VIEWER} .ckin__player`, {timeout: 60_000});
     await expect.poll(() => page.evaluate((viewer) => !!document.activeElement?.closest(viewer), VIEWER)).toBe(true);
-    await page.locator(`${VIEWER} .ckin__player .right-controls > :last-child`).click();
-    await page.waitForFunction(() => !!document.fullscreenElement, null, {timeout: 15_000});
+    await enterFullScreen(page);
 
     const stops = new Set<string>();
     for(let i = 0; i < 12; ++i) {
@@ -546,6 +545,14 @@ test.describe('the media viewer', () => {
     expect([...stops].filter((stop) => stop.startsWith('OUT ')), `the focus went: ${[...stops].join(', ')}`).toEqual([]);
     expect(stops.size, `the focus went round: ${[...stops].join(', ')}`).toBeGreaterThan(3);
   });
+
+  async function enterFullScreen(page: Page) {
+    const player = page.locator(`${VIEWER} .ckin__player`);
+    // the controls of a narrow video are out of reach until shown
+    await player.hover();
+    await player.locator('.right-controls > :last-child').click();
+    await page.waitForFunction(() => !!document.fullscreenElement, null, {timeout: 15_000});
+  }
 
   async function findSubtitleVideo(page: Page, single = false) {
     const message = await findVideo(page, {a11y: true, download: !single, withSound: true, single, inlineVideo: single});
@@ -628,8 +635,7 @@ test.describe('the media viewer', () => {
     const player = page.locator(`${VIEWER} .ckin__player`);
     const cc = player.locator('.ckin__cc');
     await expect(cc).toBeVisible({timeout: 60_000});
-    await player.locator('.right-controls > :last-child').click();
-    await page.waitForFunction(() => !!document.fullscreenElement);
+    await enterFullScreen(page);
     await cc.focus();
     await page.keyboard.press('Space');
     const menu = player.locator('.ckin__cc-menu.active:not(.btn-menu-submenu)');

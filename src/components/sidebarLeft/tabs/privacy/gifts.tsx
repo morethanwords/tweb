@@ -4,7 +4,7 @@ import {i18n, LangPackKey} from '@lib/langPack';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
-import {DisallowedGiftsSettings, GlobalPrivacySettings} from '@layer';
+import {DisallowedGiftsSettings} from '@layer';
 import rootScope from '@lib/rootScope';
 import {hideToast, toastNew} from '@components/toast';
 import anchorCallback from '@helpers/dom/anchorCallback';
@@ -67,40 +67,31 @@ const PrivacyGifts: Component = () => {
     tab.eventListener.addEventListener('destroy', () => {
       if(!rootScope.premium) return;
 
-      const newDisallowedPFlags: DisallowedGiftsSettings.disallowedGiftsSettings['pFlags'] = {};
-      let hasAnyDisallow = false;
+      const changedDisallowedPFlags: DisallowedGiftsSettings.disallowedGiftsSettings['pFlags'] = {};
       for(const {flag, signal: [checked]} of typeToggles) {
-        if(!checked()) {
-          newDisallowedPFlags[flag] = true;
-          hasAnyDisallow = true;
+        if(checked() === !!globalPrivacy.disallowed_gifts?.pFlags[flag]) {
+          changedDisallowedPFlags[flag] = !checked() || undefined;
         }
       }
 
       const newDisplayGiftsButton = showIconSignal[0]();
 
-      const currentDisallowedPFlags = globalPrivacy.disallowed_gifts?.pFlags || {};
-      const sameDisallowed = GIFT_TYPE_TOGGLES.every(({flag}) =>
-        !!currentDisallowedPFlags[flag] === !!newDisallowedPFlags[flag]
-      );
+      const sameDisallowed = !Object.keys(changedDisallowedPFlags).length;
       const sameShowIcon = !!globalPrivacy.pFlags.display_gifts_button === newDisplayGiftsButton;
 
       if(sameDisallowed && sameShowIcon) {
         return;
       }
 
-      const settings: GlobalPrivacySettings = {
-        ...globalPrivacy,
-        pFlags: {
-          ...globalPrivacy.pFlags,
-          display_gifts_button: newDisplayGiftsButton || undefined
-        },
-        disallowed_gifts: hasAnyDisallow ? {
-          _: 'disallowedGiftsSettings',
-          pFlags: newDisallowedPFlags
-        } : undefined
-      };
-
-      const promise = tab.managers.appPrivacyManager.setGlobalPrivacySettings(settings);
+      const promise = tab.managers.appPrivacyManager.editGlobalPrivacySettings({
+        ...(!sameShowIcon && {pFlags: {display_gifts_button: newDisplayGiftsButton || undefined}}),
+        ...(!sameDisallowed && {
+          disallowed_gifts: {
+            _: 'disallowedGiftsSettings',
+            pFlags: changedDisallowedPFlags
+          }
+        })
+      });
       tab.eventListener.dispatchEvent('privacy', promise);
       return promise;
     });

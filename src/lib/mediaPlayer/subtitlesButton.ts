@@ -247,9 +247,12 @@ export function createSubtitlesButton(
   };
   const fail = (message: HTMLElement) => {
     clear();
-    status.replaceChildren(message);
     wrapper.append(layer);
-    timeout = window.setTimeout(clear, 3500);
+    // A live region is read out for what changes in it once it is in the page, not for what it came with.
+    timeout = window.setTimeout(() => {
+      status.replaceChildren(message);
+      timeout = window.setTimeout(clear, 3500);
+    });
   };
   let wasAvailable: boolean | undefined;
   const update = () => {

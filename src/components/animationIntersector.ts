@@ -404,6 +404,7 @@ export class AnimationIntersector {
     } else if(
       animation.paused &&
       this.visible.has(player) &&
+      !this.intersectionLockedGroups[group] && // what was visible then may be out of sight by now: unlocked, it is observed anew
       animation.autoplay &&
       (!this.onlyOnePlayableGroup || this.onlyOnePlayableGroup === group) &&
       (!idleController.isIdle || this.overrideIdleGroups.has(player.group))

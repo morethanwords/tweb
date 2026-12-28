@@ -50,6 +50,8 @@ export async function compileInlineScript(file: string, {rootDir, minify, devVer
 
 export async function inlineScripts(html: string, options: InlineScriptOptions, inputs?: Set<string>) {
   const files = [...html.matchAll(PLACEHOLDER)].map((match) => match[2]);
+  // one that does not compile is still to be watched
+  files.forEach((file) => inputs?.add(path.resolve(options.rootDir, file)));
   const compiled = new Map(await Promise.all(
     [...new Set(files)].map(async(file) => [file, await compileInlineScript(file, options, inputs)] as const)
   ));
@@ -73,13 +75,19 @@ export default function inlineScriptsPlugin(rootDir: string): Plugin {
   let inputs = new Set<string>();
   const inline = async(html: string) => {
     const made = new Set<string>();
-    const result = await inlineScripts(html, options, made);
-    inputs = made;
-    return result;
+    try {
+      return await inlineScripts(html, options, made);
+    } catch(err) {
+      inputs.forEach((file) => made.add(file));
+      throw err;
+    } finally {
+      inputs = made;
+    }
   };
 
   return {
     name: 'inline-scripts',
+    api: {inputs: () => inputs},
     configResolved(config) {
       const isBuild = config.command === 'build';
       options = {rootDir, minify: isBuild, devVersion: isBuild ? '' : 'dev-' + Date.now(), testDc: isTestDcBuild(config)};
@@ -93,7 +101,8 @@ export default function inlineScriptsPlugin(rootDir: string): Plugin {
       inputs.forEach((file) => this.addWatchFile(file));
     },
     configureServer(server) {
-      if(server.config.server.hmr === false) return;
+      // the bundled one starts anew instead, and its pages with it (scripts/bundled-dev.ts)
+      if(server.config.server.hmr === false || server.config.experimental.bundledDev) return;
       server.watcher.on('change', (file) => {
         if(!inputs.has(path.resolve(file))) return;
         server.config.logger.info(`page reload ${path.relative(rootDir, file)} (inline script)`, {timestamp: true});

@@ -572,15 +572,20 @@ export const chatStub = {
   sendReaction: () => Promise.resolve(),
   starsAmount: 0,
   destroyMiddlewareHelper: getMiddleware(),
+  middlewareHelper: getMiddleware(),
   input: {
     helperType: undefined as string | undefined,
     editMessage: undefined as any,
     messageInputField: undefined as any,
     sendSilent: false,
     scheduleSending: () => Promise.resolve(),
+    saveDraft: () => {},
+    isFieldDraft: () => true,
+    takeSendingParams: () => Promise.resolve({peerId: CONTACT_PEER_ID}),
     isEphemeralComposerMode: () => false,
     getEphemeralCommandResolution: () => ({state: 'none'}) as any,
     getCurrentInputAsDraft: () => undefined as any,
+    isInputEmpty: () => true,
     canSendWhenOnline: () => false,
     getAiEditorContext: () => ({capture: () => ({
       peerId: CONTACT_PEER_ID,
@@ -896,3 +901,9 @@ export const gradientWallPapers: WallPaper[] = [
   gradientWallPaper(104, [0x4f5bd5, 0x962fbf, 0xdd6cb9, 0xfec496]),
   gradientWallPaper(105, [0x0a4b7a, 0x2a7898, 0x0d6e93, 0x46a3c4])
 ];
+
+export const giftPaymentForm = (amount: number) => ({
+  _: 'payments.paymentFormStarGift',
+  form_id: '1',
+  invoice: {_: 'invoice', pFlags: {}, currency: 'XTR', prices: [{_: 'labeledPrice', label: '', amount}]}
+});

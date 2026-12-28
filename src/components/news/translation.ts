@@ -1,4 +1,4 @@
-import {batch, createEffect, createMemo, createSignal, on, onCleanup, untrack} from 'solid-js';
+import {batch, createEffect, createMemo, createRoot, createSignal, on, onCleanup, untrack} from 'solid-js';
 import type {RichMessage, TextWithEntities} from '@layer';
 import type {AppManagers} from '@lib/managers';
 import I18n from '@lib/langPack';
@@ -13,6 +13,7 @@ import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 import areTranslationsAvailable from '@helpers/areTranslationsAvailable';
 import getDoNotTranslateLanguages from '@helpers/getDoNotTranslateLanguages';
 import {useAppSettings} from '@stores/appSettings';
+import usePeerTranslation from '@hooks/usePeerTranslation';
 import {useAppState} from '@stores/appState';
 import type {NewsPost} from '@components/news/feed';
 import type {StateSettings} from '@config/state';
@@ -197,6 +198,11 @@ export function createNewsTranslator(getManagers: () => AppManagers) {
   const postTexts = new Map<string, Set<string>>();
   const textKey = (post: NewsPost, lang: TranslatableLanguageISO) => sourceKey(post) + '\n' + lang;
   const readyText = (post: NewsPost, to: TranslatableLanguageISO | undefined) => to ? ready.get(textKey(post, to)) : undefined;
+  /** What a post is shown translated into, or is being translated into. */
+  const getTranslatedTo = (post: NewsPost, postLanguage: NewsPostLanguage | undefined) => {
+    const target = untrack(() => getTarget(post, postLanguage));
+    return target && texts.has(textKey(post, target)) ? target : undefined;
+  };
   type QueuedBase = {
     lang: TranslatableLanguageISO,
     deferred: CancellablePromise<NewsTranslatedText>,
@@ -427,14 +433,31 @@ export function createNewsTranslator(getManagers: () => AppManagers) {
       return readyText(post, untrack(() => getTarget(post, languageOf(post))));
     },
 
+    /** `peerId` is being opened from the post, which may gather the posts of several channels: one of them is shown. */
+    continueInChat(post: NewsPost, peerId: PeerId) {
+      if(post.message.peerId !== peerId) {
+        return;
+      }
+
+      const from = untrack(() => languageOf(post));
+      const to = getTranslatedTo(post, from);
+      if(!from || !to) {
+        return;
+      }
+
+      createRoot((dispose) => {
+        usePeerTranslation(peerId).continueTranslation(from, to);
+        dispose();
+      });
+    },
+
     async getPostMenuState(post: NewsPost) {
       if(!untrack(canTranslatePost) && !untrack(isFeedTranslated) && untrack(overrides).get(post.key) === undefined) {
         return {translated: false, canTranslate: false, canTranslateTo: false};
       }
 
       const postLanguage = await told(post);
-      const target = untrack(() => getTarget(post, postLanguage));
-      const translated = !!target && texts.has(textKey(post, target));
+      const translated = !!getTranslatedTo(post, postLanguage);
       const foreign = isForeignLanguage(postLanguage, untrack(language), untrack(doNotTranslate));
       return {
         translated,

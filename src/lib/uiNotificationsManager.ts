@@ -16,6 +16,7 @@ import singleInstance from '@lib/singleInstance';
 import fixEmoji from '@lib/richTextProcessor/fixEmoji';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
+import isOwnScheduledMessage from '@appManagers/utils/messages/isOwnScheduledMessage';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {logger} from '@lib/logger';
 import createSerializedQueue from '@helpers/createSerializedQueue';
@@ -255,6 +256,7 @@ export class UiNotificationsManager {
     this.audioAssetPlayer = new AudioAssetPlayer({
       notification: 'notification.mp3'
     });
+    this.audioAssetPlayer.load('notification');
 
     this.appSettings = useAppSettings()[0];
 
@@ -294,7 +296,7 @@ export class UiNotificationsManager {
 
     rootScope.addEventListener('dialogs_multiupdate', () => {
       this.topMessagesDeferred.resolve();
-    }, {once: true});
+    });
 
     webPushApiManager.addEventListener('push_notification_click', (data) => {
       this.onPushClick(data).catch((err) => this.log.error('Could not open notification', err));
@@ -408,6 +410,10 @@ export class UiNotificationsManager {
       isAnyChat && account.managers.appPeersManager.isForum(peerId),
       !isAnyChat && account.managers.appPeersManager.isBotforum(peerId)
     ]);
+    const self = !peerReaction && message._ === 'message' && message.pFlags.from_scheduled ?
+      await account.managers.appUsersManager.getSelf() :
+      undefined;
+    const isScheduled = !!self && isOwnScheduledMessage(message, self.id.toPeerId());
     let notificationMessage: string;
     let wrappedMessage = false;
 
@@ -443,7 +449,7 @@ export class UiNotificationsManager {
       notification.noIncrement = true;
     }
 
-    notification.noSound = noSound;
+    notification.noSound = noSound || !!message.pFlags.silent;
 
     const peerTitleOptions = {
       plainText: true as const,
@@ -459,11 +465,15 @@ export class UiNotificationsManager {
     }
 
     // * a forum's reaction or forwards do not name who sent them
-    const namesSender = isAnyChat && notificationFromPeerId !== peerId && (!isForum || wrappedMessage);
+    const namesSender = !isScheduled && isAnyChat && notificationFromPeerId !== peerId && (!isForum || wrappedMessage);
     if(namesSender) {
       const senderTitle = await getPeerTitle({...peerTitleOptions, peerId: notificationFromPeerId, useManagers: true});
       if(!isForum) notification.title = senderTitle + ' @ ' + notification.title;
       else if(wrappedMessage) notificationMessage = senderTitle + ': ' + notificationMessage;
+    }
+
+    if(isScheduled) {
+      notification.title = '📅 ' + (peerId === self.id.toPeerId() ? I18n.format('Notifications.Reminder', true) : notification.title);
     }
 
     const isDifferentAccount = accountNumber !== getCurrentAccount();
@@ -477,7 +487,7 @@ export class UiNotificationsManager {
 
     if(!peerReaction) { // ! WARNING, message can be already read
       const latestMessage = await account.managers.appMessagesManager.getMessageByPeer(peerId, mid);
-      if(!latestMessage || !latestMessage.pFlags.unread) return;
+      if(!latestMessage || (!isScheduled && !latestMessage.pFlags.unread)) return;
       if(latestMessage.mid !== undefined) mid = latestMessage.mid;
     }
 
@@ -495,6 +505,7 @@ export class UiNotificationsManager {
         peerString,
         peerTitle,
         hideContent: isLocked,
+        self,
         isCancelled: buildingKey ? () => !this.buildingKeys.has(buildingKey) : undefined,
         custom: {
           msg_id: '' + mid,
@@ -893,8 +904,9 @@ export class UiNotificationsManager {
     this.toggleToggler();
 
     const now = tsNow();
+    let needsSystemSound = false;
     if(this.settings.volume > 0 && this.settings.sound && !data.noIncrement && !data.noSound) {
-      this.testSound(this.settings.volume);
+      needsSystemSound = this.testSound(this.settings.volume) && this.audioAssetPlayer.dropUnheard();
       if(data.tag) {
         this.soundsPlayed[data.tag] = now;
       }
@@ -921,14 +933,17 @@ export class UiNotificationsManager {
     };
 
     let notification: MyNotification | undefined;
+    // * closed while the service worker is waited for too (`closeShown`): by a lock, a switch
+    const isCancelled = () => !this.notificationsShown[key] || !!data.isCancelled?.();
     const title = data.title || '';
 
-    const notificationOptions: NotificationOptions = {
+    const notificationOptions: NotificationOptions & {renotify: boolean} = {
       badge: NOTIFICATION_BADGE_PATH,
       icon: data.image || '',
       body: data.message || '',
       tag,
-      silent: data.silent || false,
+      silent: !needsSystemSound && data.silent || false,
+      renotify: needsSystemSound && !!tag, // one that takes the place of another of its tag makes no sound otherwise
       data: pushData
     };
 
@@ -956,7 +971,7 @@ export class UiNotificationsManager {
     } catch(e) {
       try {
         const registration = await navigator.serviceWorker.ready;
-        if(data.isCancelled?.()) {
+        if(isCancelled()) {
           delete this.notificationsShown[key];
           return;
         }
@@ -970,14 +985,17 @@ export class UiNotificationsManager {
       }
 
       if(!notification) {
-        this.notificationsUiSupport = false;
-        webPushApiManager.setLocalNotificationsDisabled();
+        // * none found of one closed meanwhile says nothing of what the browser can show
+        if(!isCancelled()) {
+          this.notificationsUiSupport = false;
+          webPushApiManager.setLocalNotificationsDisabled();
+        }
         return;
       }
     }
 
     const shownNotification: MyNotification = notification;
-    if(data.isCancelled?.()) {
+    if(isCancelled()) {
       shownNotification.hidden = true;
       this.closeNotification(shownNotification);
       delete this.notificationsShown[key];
@@ -1028,7 +1046,7 @@ export class UiNotificationsManager {
   }
 
   public testSound(volume: number) {
-    this.audioAssetPlayer.playWithThrottle({name: 'notification', volume}, 1000);
+    return this.audioAssetPlayer.playWithThrottle({name: 'notification', volume}, 1000);
   }
 
   public async cancel(key: NotificationKey) {
@@ -1082,6 +1100,24 @@ export class UiNotificationsManager {
     }
   }
 
+  /** What is shown, of every account, goes with the lock, and the worker the updates came from is going too */
+  public closeForLock() {
+    this.closeShown();
+    webPushApiManager.hidePushNotifications();
+    this.accounts.clear();
+    this.soundsPlayed = {};
+    this.stop();
+    this.topMessagesDeferred = deferredPromise<void>();
+  }
+
+  /** As at the start: every account's updates are asked of the worker there is now, and it learns the push subscription */
+  public openAfterLock() {
+    void this.start();
+    void this.onPushConditionsChange();
+    // * the ping lets go of a click the service worker held while the client was locked
+    void this.updateLocalSettings();
+  }
+
   private stop() {
     if(this.stopped) {
       return;
@@ -1093,10 +1129,7 @@ export class UiNotificationsManager {
       this.clear(accountNumber);
     }
 
-    if(this.titleMiddlewareHelper) {
-      this.titleMiddlewareHelper.clean();
-      this.setFavicon();
-    }
+    void this.toggleToggler(false);
     this.stopped = true;
   }
 }

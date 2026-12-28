@@ -53,6 +53,7 @@ import isSameMessageSelectionGroup, {getMessageSelectionGroup} from '@components
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {hotHostsBy} from '@helpers/hotModule';
 
 const accumulateMapSet = <T extends {size: number}>(map: Map<any, T>) => {
   return [...map.values()].reduce((acc, v) => acc + v.size, 0);
@@ -119,6 +120,8 @@ export class AppSelection extends EventListenerBase<{
     this.listenerSetter = listenerSetter!;
 
     if(!listenElement || !listenerSetter) {
+      // * a window opened for the selection can outlive the chat: the end of the selection it brings then has nothing to redraw
+      this.isSelecting = false;
       if(this.navigationType) {
         appNavigationController.removeByType(this.navigationType);
       }
@@ -373,16 +376,18 @@ export class AppSelection extends EventListenerBase<{
     }
 
     const elements = Array.from(parent.querySelectorAll(this.lookupBetweenElementsQuery)) as HTMLElement[];
-    let firstIndex = elements.indexOf(first);
-    let lastIndex = elements.indexOf(last);
+    const [higher, lower] = isHigher ? [first, last] : [last, first];
+    let higherIndex = elements.indexOf(higher);
+    let lowerIndex = elements.indexOf(lower);
 
-    if(!isHigher) {
-      [lastIndex, firstIndex] = [firstIndex, lastIndex];
+    // a group of files is not in the list, only its items are: `slice` would take a -1 for the edge of the chat
+    if(higherIndex === -1) higherIndex = elements.indexOf(elements.filter((element) => higher.contains(element)).pop()!);
+    if(lowerIndex === -1) lowerIndex = elements.findIndex((element) => lower.contains(element));
+    if(higherIndex === -1 || lowerIndex === -1) {
+      return [];
     }
 
-    const slice = elements.slice(firstIndex + 1, lastIndex);
-
-    return slice;
+    return elements.slice(higherIndex + 1, lowerIndex);
   }
 
   protected isElementShouldBeSelected(element: HTMLElement) {
@@ -468,15 +473,16 @@ export class AppSelection extends EventListenerBase<{
 
     let cantForward = !size;
     let cantDelete = !size;
-    const cantSend = !size;
+    let cantSend = !size;
 
     for(const [peerId, mids] of this.selectedMids) {
       const storageKey = this.getStorageKey(peerId);
       const r = await managers.appMessagesManager.cantForwardDeleteMids(storageKey, Array.from(mids));
       cantForward ||= r.cantForward;
       cantDelete ||= r.cantDelete;
+      cantSend ||= r.cantSend;
 
-      if(cantForward && cantDelete) break;
+      if(cantForward && cantDelete && cantSend) break;
     }
 
     this.onUpdateContainer?.(cantForward, cantDelete, cantSend);
@@ -1374,4 +1380,7 @@ export default class ChatSelection extends AppSelection {
   };
 }
 
-if(import.meta.hot) import.meta.hot.accept();
+if(import.meta.hot) {
+  import.meta.hot.accept();
+  hotHostsBy(import.meta.hot, '.chat.active', ChatSelection, {own: true});
+}

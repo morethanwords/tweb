@@ -1,3 +1,4 @@
+import toastError from '@components/toastError';
 import Icon from '@components/icon';
 import {getOverlayRoot} from '@helpers/appWindow';
 import {animateImageToTarget} from '@helpers/animateImageToTarget';
@@ -346,6 +347,7 @@ async function finishFromVideoResult({
   onChange: (payload: AvatarEditPayload) => void;
   managers?: Options['managers'];
 }) {
+  const sessionManagers = managers ?? bindManagersToSession(rootScope.managers);
   const animatedImg = editorResult.animatedPreview;
   let ringCleanup: (() => void) | undefined;
   if(animatedImg) {
@@ -356,7 +358,9 @@ async function finishFromVideoResult({
   let resultPayload: Awaited<ReturnType<MediaEditorFinalResult['getResult']>> | undefined;
   try {
     resultPayload = await editorResult.getResult();
-  } catch{}
+  } catch(err) {
+    toastError(err as ApiError, 'avatar video render error', sessionManagers);
+  }
 
   if(!resultPayload?.thumb) {
     ringCleanup?.();

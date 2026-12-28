@@ -5,6 +5,7 @@
  */
 
 import {Accessor, createEffect, createMemo, createSignal, createUniqueId, For, Index, on, onCleanup, Show} from 'solid-js';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import I18n, {i18n} from '@lib/langPack';
 import classNames from '@helpers/string/classNames';
 import shake from '@helpers/dom/shake';
@@ -222,7 +223,7 @@ export default function WalletWordFields(props: {
   // * the form's own keys and its first field's focus are how it is typed into (iOS), for everyone: not part of the
   // * a11y layer, so not behind Modes.a11y
   const onKeyDown = (index: number, e: KeyboardEvent) => {
-    if(e.isComposing) return;
+    if(isImeKeyEvent(e)) return;
     if(e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
       onReturn(index, e.key === 'Enter');

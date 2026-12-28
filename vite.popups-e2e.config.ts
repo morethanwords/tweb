@@ -4,6 +4,7 @@
 import {resolve} from 'path';
 import type {Plugin, PluginOption, UserConfig} from 'vite';
 import e2eConfig, {cacheModulesForTheRun, optimizeDepsFor} from './vite.e2e.config';
+import devTransformCache from './scripts/dev-transform-cache';
 
 const bundled = process.env.TWEB_E2E_BUNDLED !== '0';
 const staticBuild = process.env.TWEB_E2E_STATIC_BUILD === '1';
@@ -34,7 +35,7 @@ export default {
   plugins: [
     // the hot updates' transform keeps state per module, and in a bundle every module is the one file: the page took each boot for an edit and reloaded for ever
     ...(bundled || staticBuild ? without(e2eConfig.plugins ?? [], 'tweb-hot-reload') : (e2eConfig.plugins ?? [])),
-    ...(staticBuild ? [] : [cacheModulesForTheRun])
+    staticBuild ? devTransformCache('build') : cacheModulesForTheRun
   ],
   ...(staticBuild ? {
     build: {

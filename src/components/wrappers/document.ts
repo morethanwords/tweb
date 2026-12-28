@@ -18,6 +18,7 @@ import getDownloadMediaDetails from '@appManagers/utils/download/getDownloadMedi
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import I18n, {joinElementsWith} from '@lib/langPack';
 import Button from '@components/button';
+import {FontWeightBold} from '@config/font';
 import Modes from '@config/modes';
 import {MAX_FILE_SAVE_SIZE} from '@appManagers/constants';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -162,7 +163,7 @@ export default async function wrapDocument({
   draft?: boolean,
   cover?: string
 }): Promise<HTMLElement> {
-  fontWeight ??= 500;
+  fontWeight ??= +FontWeightBold;
   sizeType ??= '' as any;
   fontSize ??= 16;
   const noAutoDownload = autoDownloadSize === 0;
@@ -262,6 +263,7 @@ export default async function wrapDocument({
         loadPromises,
         withoutPreloader: true,
         lazyLoadQueue,
+        middleware,
         size: choosePhotoSize(doc, 54, 54, true),
         managers
       });

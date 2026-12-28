@@ -13,7 +13,7 @@ import {logger, LogTypes} from '@lib/logger';
 import {REAL_FOLDERS} from '@appManagers/constants';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import type SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
-import useHasFoldersSidebar from '@stores/foldersSidebar';
+import useHasFoldersSidebar, {useHasOpenLeftTabs, useIsSidebarCollapsed} from '@stores/foldersSidebar';
 import useFolders from '@stores/folders';
 import appChatBackground from '@components/chat/bubbles/chatBackground';
 import {IconTsx} from '@components/iconTsx';
@@ -21,6 +21,7 @@ import ripple from '@components/ripple';
 import Scrollable from '@components/scrollable2';
 import FolderItem from '@components/sidebarLeft/foldersSidebarContent/folderItem';
 import {getFolderTitle} from '@components/sidebarLeft/foldersSidebarContent/utils';
+import {hotReopen} from '@helpers/hotModule';
 
 keepMe(ripple);
 
@@ -42,6 +43,8 @@ export function FoldersSidebarContent(props: {
   } = useHotReloadGuard();
 
   const {selectedFolderId, onClick, folderItems, getFolderIndex} = useFolders();
+  const [isSidebarCollapsed] = useIsSidebarCollapsed();
+  const [hasOpenLeftTabs] = useHasOpenLeftTabs();
   const [addFoldersOffset, setAddFoldersOffset] = createSignal(0);
   const [canShowAddFolders, setCanShowAddFolders] = createSignal(false);
   const [menuTarget, setMenuTarget] = createSignal<HTMLDivElement>();
@@ -178,6 +181,7 @@ export function FoldersSidebarContent(props: {
           {showAddFolders() && <div
             use:ripple
             class="folders-sidebar__add-folders-button"
+            classList={{'is-visible': isSidebarCollapsed() && !hasOpenLeftTabs()}}
             role="button"
             tabindex={Modes.a11y ? 0 : undefined}
             onClick={() => contextMenu.openSettingsForFilter(selectedFolderId())}
@@ -236,8 +240,10 @@ export function renderFoldersSidebarContent(
     </HotReloadGuardProvider>
   ), foldersSidebar);
 
-  middleware.onDestroy(() => {
+  const remove = () => {
     dispose();
     foldersSidebar.remove();
-  });
+  };
+  middleware.onDestroy(remove);
+  if(import.meta.hot) hotReopen(import.meta.hot, remove, foldersSidebar);
 }

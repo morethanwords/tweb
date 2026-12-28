@@ -243,7 +243,7 @@ export default class AppGiftsManager extends AppManager {
         (action.message || baseWrap.collectibleAttributes?.original?.message),
       msg_id: action._ === 'messageActionStarGift' && action.pFlags.prepaid_upgrade ? action.gift_msg_id : message.id,
       convert_stars: gift._ === 'starGift' ? gift.convert_stars : undefined,
-      upgrade_stars: gift._ === 'starGift' ? gift.upgrade_stars : undefined,
+      upgrade_stars: action._ === 'messageActionStarGift' ? action.upgrade_stars : undefined,
       transfer_stars: action._ === 'messageActionStarGiftUnique' ? action.transfer_stars : undefined,
       saved_id: action.saved_id,
       can_transfer_at: action._ === 'messageActionStarGiftUnique' ? action.can_transfer_at : undefined,
@@ -345,6 +345,7 @@ export default class AppGiftsManager extends AppManager {
         ownerId: params.peerId,
         input: this.makeSavedGiftInput(isUser, inputPeer, it),
         isIncoming: params.peerId.isUser() && this.rootScope.myId === params.peerId,
+        isUpgradedBySender: it.upgrade_stars !== undefined,
         saved: it
       });
     }

@@ -22,6 +22,14 @@ export function isModifierKey(event: KeyboardEvent) {
   return ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key);
 }
 
+/** Keys the control or the field that has the focus is operated with, or left by */
+export function isKeyOfFocusedControl(event: KeyboardEvent) {
+  const target = event.target as HTMLElement;
+  if(!isKeyboardControl(target) && !isTargetAnInput(target)) return false;
+  return event.key === 'Enter' ||
+    (!event.altKey && (['Tab', 'Shift', ' '].includes(event.key) || event.key.startsWith('Arrow')));
+}
+
 export function shouldPreserveKeyboardFocus(event: KeyboardEvent) {
   const target = event.target as HTMLElement;
   return event.defaultPrevented || event.isComposing ||

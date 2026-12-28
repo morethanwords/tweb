@@ -53,6 +53,7 @@ export const langPack: {[actionType: string]: LangPackKey} = {
   'messageActionChannelJoined': 'ChannelJoined',
 
   'messageActionChannelMigrateFrom': 'ActionMigrateFromGroup',
+  'messageActionChatMigrateTo': 'ActionMigrateFromGroup',
 
   'messageActionPhoneCall.video_in_ok': 'ChatList.Service.VideoCall.incoming',
   'messageActionPhoneCall.video_out_ok': 'ChatList.Service.VideoCall.outgoing',
@@ -586,12 +587,12 @@ namespace I18n {
   const iconsNoWhitespace = '><';
   const iconsKeys = Object.keys(IconMap);
   const COMMON_PATTERN = `(\\*\\*|__)(.+?)\\1|(\\n)|(\\[.+?\\]\\(.*?\\))|(?:^|\\s)(${iconsKeys.join('|')})(?:$|\\s)`;
-  const PLACEHOLDER_PATTERN = 'un\\d|%\\d\\$.|%\\S';
-  const RTL_PLACEHOLDER_PATTERN = 'un\\d|%\\d\\$.|%[ds@]';
+  // * a percent sign before a digit is no slot: Turkish writes a hundred percent as %100
+  const PLACEHOLDER_PATTERN = 'un\\d|%\\d\\$.|%[ds@]';
   const BASE_FORMATTER_REGEXP = new RegExp(`${COMMON_PATTERN}|${PLACEHOLDER_PATTERN}`, 'g');
-  // `→` is not Unicode Bidi_Mirrored (unlike `›`), so wrap only `→`; `%(?!\S)` is the exact complement of `%\S`.
+  // `→` is not Unicode Bidi_Mirrored (unlike `›`), so wrap only `→`.
   const RTL_FORMATTER_REGEXP = new RegExp(
-    `${COMMON_PATTERN}|(→)|(?<![\\w%$])(@)(?:(${RTL_PLACEHOLDER_PATTERN})|[A-Za-z0-9_]+)|(?<=^|[\\s(\\[«"'])([+\\-])(${RTL_PLACEHOLDER_PATTERN})(%(?!\\S))?|(${RTL_PLACEHOLDER_PATTERN})(%(?!\\S))|${PLACEHOLDER_PATTERN}`,
+    `${COMMON_PATTERN}|(→)|(?<![\\w%$])(@)(?:(${PLACEHOLDER_PATTERN})|[A-Za-z0-9_]+)|(?<=^|[\\s(\\[«"'])([+\\-])(${PLACEHOLDER_PATTERN})(%(?!\\S))?|(${PLACEHOLDER_PATTERN})(%(?!\\S))|${PLACEHOLDER_PATTERN}`,
     'g'
   );
 
@@ -603,7 +604,7 @@ namespace I18n {
   ): Exclude<FormatterArgument, FormatterArgument[]>[] {
     if(!indexHolder) {
       indexHolder = {i: 0};
-      const indexes = input.match(/(%|un)\d+/g);
+      const indexes = input.match(/%\d+(?=\$)|un\d+/g);
       if(indexes?.length) {
         indexHolder.i = Math.max(...indexes.map((str) => +replaceNonNumber(str)));
       }

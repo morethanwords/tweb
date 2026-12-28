@@ -3,6 +3,7 @@ import type {AppManagers} from '@lib/managers';
 import {getPeerAvatarColorById, getPeerAvatarColorByPeer} from '@appManagers/utils/peers/getPeerColorById';
 import getAbbreviation from '@lib/richTextProcessor/getAbbreviation';
 import drawCircle from '@helpers/canvas/drawCircle';
+import {KEPT_IN_MEMORY} from '@helpers/canvas/onCanvasRestored';
 import customProperties from '@helpers/dom/customProperties';
 import readBlobAsDataURL from '@helpers/blob/readBlobAsDataURL';
 
@@ -25,7 +26,7 @@ export default async function createNotificationImage(
 
   if(!avatarCanvas) {
     avatarCanvas = document.createElement('canvas');
-    avatarContext = avatarCanvas.getContext('2d')!;
+    avatarContext = avatarCanvas.getContext('2d', KEPT_IN_MEMORY)!;
 
     const SIZE = 54;
     const dpr = 1;

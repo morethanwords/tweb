@@ -1,4 +1,4 @@
-import {Component, onMount} from 'solid-js';
+import {Component, onMount, Show} from 'solid-js';
 import Button from '@components/buttonTsx';
 import InputField from '@components/inputField';
 import {InputFieldTsx} from '@components/inputFieldTsx';
@@ -23,7 +23,7 @@ const TwoStepVerificationEmail: Component = () => {
 
   let inputField!: InputField;
   let btnContinue!: HTMLButtonElement;
-  let btnSkip!: HTMLButtonElement;
+  let btnSkip: HTMLButtonElement | undefined;
 
   const stickerContainer = document.createElement('div');
   stickerContainer.classList.add('media-sticker-wrapper');
@@ -39,10 +39,10 @@ const TwoStepVerificationEmail: Component = () => {
   const toggleButtons = (freeze: boolean) => {
     if(freeze) {
       btnContinue.setAttribute('disabled', 'true');
-      btnSkip.setAttribute('disabled', 'true');
+      btnSkip?.setAttribute('disabled', 'true');
     } else {
       btnContinue.removeAttribute('disabled');
-      btnSkip.removeAttribute('disabled');
+      btnSkip?.removeAttribute('disabled');
     }
   };
 
@@ -69,7 +69,7 @@ const TwoStepVerificationEmail: Component = () => {
     }).then((value) => {
       goNext();
     }, (err) => {
-      if(err.type.includes('EMAIL_UNCONFIRMED')) {
+      if(err.type?.includes('EMAIL_UNCONFIRMED')) {
         const symbols = +err.type.match(/^EMAIL_UNCONFIRMED_(\d+)/)[1];
 
         tab.slider.createTab(hotReloadGuard.tabs.AppTwoStepVerificationEmailConfirmationTab).open({
@@ -87,29 +87,37 @@ const TwoStepVerificationEmail: Component = () => {
     });
   };
 
+  const skipEmail = () => {
+    toggleButtons(true);
+    const d = putPreloader(btnSkip!);
+    // * no `email` at all: an empty one takes the recovery email the account has away
+    tab.managers.passwordManager.updateSettings({
+      hint: hint,
+      currentPassword: plainPassword,
+      newPassword: newPassword
+    }).then(() => {
+      goNext();
+    }, (err) => {
+      toggleButtons(false);
+      d.remove();
+      toastError(err, 'skip email error', tab.managers);
+    });
+  };
+
   const onSkipClick = () => {
+    // * the email linked already stays: nothing to warn of
+    if(state.pFlags.has_recovery) {
+      skipEmail();
+      return;
+    }
+
     showPeerPopup('popup-skip-email', {
       buttons: [{
         langKey: 'Cancel',
         isCancel: true
       }, {
         langKey: 'YourEmailSkip',
-        callback: () => {
-          toggleButtons(true);
-          const d = putPreloader(btnSkip);
-          tab.managers.passwordManager.updateSettings({
-            hint: hint,
-            currentPassword: plainPassword,
-            newPassword: newPassword,
-            email: ''
-          }).then(() => {
-            goNext();
-          }, (err) => {
-            toggleButtons(false);
-            d.remove();
-            toastError(err, 'skip email error', tab.managers);
-          });
-        },
+        callback: skipEmail,
         isDanger: true
       }],
       titleLangKey: 'YourEmailSkipWarning',
@@ -145,7 +153,9 @@ const TwoStepVerificationEmail: Component = () => {
           onRawInput={() => inputField.input.classList.remove('error')}
         />
         <Button ref={btnContinue} primaryFilled text="Continue" onClick={onContinueClick} />
-        <Button ref={btnSkip} class="btn-primary btn-secondary btn-primary-transparent primary" text="YourEmailSkip" onClick={onSkipClick} />
+        <Show when={justSetPasssword}>
+          <Button ref={(el) => btnSkip = el as HTMLButtonElement} class="btn-primary btn-secondary btn-primary-transparent primary" text="YourEmailSkip" onClick={onSkipClick} />
+        </Show>
       </div>
     </Section>
   );

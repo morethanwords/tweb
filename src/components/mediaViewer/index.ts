@@ -16,6 +16,8 @@ import {MyPhoto} from '@appManagers/appPhotosManager';
 import canSaveMessageMedia from '@appManagers/utils/messages/canSaveMessageMedia';
 import {getMediaFromMessageOrRich} from '@appManagers/utils/messages/getMediaFromMessage';
 import wrapRichText from '@richTextProcessor/wrapRichText';
+import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
+import type {ChatFeedSink} from '@components/chat/feedActions';
 import {MediaSearchContext} from '@components/appMediaPlaybackController';
 import AppMediaViewerBase, {MEDIA_VIEWER_CLASSNAME} from '@components/mediaViewer/base';
 import overlayAvatarVideoOnMover from '@components/mediaViewer/avatarVideo';
@@ -23,7 +25,7 @@ import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import showDeleteMessagesPopup from '@components/popups/deleteMessages';
 import Scrollable from '@components/scrollable';
 import AppSharedMediaTab from '@components/sidebarRight/tabs/sharedMediaTab';
-import {ChatType, getMessageChatType} from '@components/chat/chatType';
+import {ChatType, getMessageChatType, translatesMessage} from '@components/chat/chatType';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import TranslatableMessage from '@components/translatableMessage';
 import {MAX_FILE_SAVE_SIZE, NULL_PEER_ID} from '@appManagers/constants';
@@ -97,6 +99,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   protected btnMenuSetMainPhoto: ButtonMenuItemOptionsVerifiable;
   protected btnMenuReportPhoto: ButtonMenuItemOptionsVerifiable;
   public fromNews: boolean;
+  public onOpenChat?: ChatFeedSink['openChat'];
   private deleteAsChatPhoto = false;
   private btnMenuEditText = new I18n.IntlElement({key: 'EditThisPhoto'});
   private btnMenuCopyText = new I18n.IntlElement({key: 'MediaViewer.Context.Copy'});
@@ -131,6 +134,8 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
         return {element: null, mid, peerId};
       }
     }), ['edit', 'delete', 'forward', 'copy'], sponsored ? 60 : 0);
+
+    if(import.meta.hot) this.hotArguments = () => [this.local, sponsored];
 
     this.buttons.copy.classList.add('media-viewer-copy-button');
     _i18n(this.buttons.copy, 'MediaViewer.Context.Copy', undefined, 'aria-label');
@@ -385,6 +390,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
         const type = targetMessage ?
           this.getTargetChatType(targetMessage) :
           (this.searchContext?.isScheduled ? ChatType.Scheduled : ChatType.Chat);
+        if(targetMessage?._ === 'message') this.onOpenChat?.(targetMessage);
         hotReloadGuard.appImManager.setInnerPeer({
           peerId: targetMessage?.peerId ?? peerId,
           lastMsgId: mid,
@@ -510,12 +516,21 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
         hasCaption = false;
       }
     } else if(hasCaption = !!(message as Message.message).message) {
-      html = TranslatableMessage({
-        peerId: message.peerId ?? NULL_PEER_ID,
-        message: message as Message.message,
-        middleware: this.content.mover.middlewareHelper!.get(),
-        richTextOptions
-      });
+      const captioned = message as Message.message;
+      if(translatesMessage(this.getTargetChatType(message), captioned)) {
+        html = TranslatableMessage({
+          peerId: message.peerId ?? NULL_PEER_ID,
+          message: captioned,
+          middleware: this.content.mover.middlewareHelper!.get(),
+          richTextOptions
+        });
+      } else {
+        html = document.createElement('span');
+        html.append(wrapRichText(captioned.message, {
+          ...richTextOptions,
+          entities: captioned.totalEntities ?? captioned.entities
+        }));
+      }
       this.saveTimestamps(html, loadPromises);
     }
 
@@ -861,8 +876,9 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
 
     void permissionsPromise.then(([noForwards, canForward, canDelete, canEdit, canChangeChatInfo]) => {
       if(this.target?.message !== message) return;
-      const cantForward = !canForward;
-      const cantDownload = (isServiceMessage ? noForwards : cantForward && !isSponsored) || !canSaveMessageMedia(message, noForwards);
+      // * saving needs only the right to forward, forwarding also an id the server has in the history
+      const cantForward = !canForward || isLocalMessage(message) || this.getTargetChatType(message) !== ChatType.Chat;
+      const cantDownload = (isServiceMessage ? noForwards : !canForward && !isSponsored) || !canSaveMessageMedia(message, noForwards);
       const copyFrame = canCopyVideoFrameToClipboard(media as MyDocument);
       const cantCopy = cantDownload || !(copyFrame || canCopyMediaToClipboard(media));
       const cantDelete = !canDelete;

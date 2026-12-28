@@ -21,7 +21,18 @@
   &__time {
     margin-left: .875rem;
     font-size: .875rem;
+    font-variant-numeric: tabular-nums;
     color: #fff;
+    // One line high: where the buttons leave no room, the duration wraps out of sight whole, and then the elapsed time.
+    min-width: 0;
+    height: 1lh;
+    overflow: hidden;
+
+    // What the elapsed time wraps after: the first word of a line never does.
+    &::before {
+      content: "";
+      display: inline-block;
+    }
 
     @include respond-to(handhelds) {
       margin-left: 1.125rem;
@@ -124,6 +135,12 @@
       padding: .15em .4em;
       border-radius: .25em;
       background: rgb(0 0 0 / 78%);
+
+      // Still in the accessibility tree: a text that came together with its region would not be read out.
+      &:empty {
+        display: block;
+        padding: 0;
+      }
     }
 
     @include animation-level(2) {
@@ -379,6 +396,7 @@
     --show-width: calc(var(--icon-size) + var(--icon-margin-right) + var(--selector-size) + var(--selector-thumb-size) * .75);
     display: flex;
     align-items: center;
+    flex-shrink: 0;
     width: var(--hide-width);
     overflow: hidden;
 
@@ -555,7 +573,6 @@
 
   .ckin__time {
     white-space: nowrap;
-    font-variant-numeric: tabular-nums;
     font-size: .8125rem;
   }
 
@@ -806,33 +823,27 @@ input[type=range] {
   align-items: center;
 }
 
+.left-controls {
+  min-width: 0;
+}
+
+.right-controls {
+  flex-shrink: 0;
+}
+
 .ckin__player.has-subtitles-button {
-  container: video-player / inline-size;
+  container-type: inline-size;
 }
 
-@container video-player (width < 27rem) {
-  .default__button {
-    padding-inline: .25rem;
-  }
-
-  .ckin__time {
-    @include text-overflow();
-  }
-
-  .left-controls {
-    min-width: 0;
-  }
-
-  .left-controls > .player-volume {
-    flex-shrink: 0;
+// An inline player has a layout of its own (.media-video-mini), but for the subtitles button it gets in full screen.
+.ckin__player:not(.media-video-mini),
+.ckin__player.has-subtitles-button {
+  .default__controls {
+    container: video-controls / inline-size;
   }
 }
 
-@container video-player (width < 20rem) {
-  .ckin__time > :not(.ckin__time-elapsed) {
-    display: none;
-  }
-
+@container video-controls (width < 20rem) {
   // There is no room for the slider beside the buttons: it would lie over them.
   .left-controls > .player-volume {
     @include inline-video-mute-only;
@@ -846,12 +857,15 @@ input[type=range] {
   justify-content: space-between;
   align-items: center;
 
-  @container video-player (width < 27rem) {
-    padding-inline: .25rem;
-  }
-
   @include respond-to(handhelds) {
     height: 3.625rem;
+  }
+}
+
+@container video-controls (width < 27rem) {
+  // Fingers keep the wider buttons, unless there is the subtitles' one too.
+  :where(.no-touch, .has-subtitles-button) :is(.bottom-controls, .default__button) {
+    padding-inline: .25rem;
   }
 }
 
@@ -901,6 +915,10 @@ input[type=range] {
 
 .default-live {
   border-radius: $border-radius-medium;
+
+  .ckin__time {
+    @include text-overflow();
+  }
 
   @include respond-to(handhelds) {
     border-radius: 0;

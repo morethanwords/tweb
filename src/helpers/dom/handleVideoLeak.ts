@@ -1,5 +1,6 @@
 import {IS_CHROMIUM} from '@environment/userAgent';
 import noop from '@helpers/noop';
+import {hotEffect} from '@helpers/hotModule';
 import deepEqual from '@helpers/object/deepEqual';
 import onMediaLoad from '@helpers/onMediaLoad';
 import safePlay from '@helpers/dom/safePlay';
@@ -137,4 +138,4 @@ export function attachVideoLeakListeners(element: HTMLElement | Document) {
   };
 }
 
-attachVideoLeakListeners(document);
+hotEffect(import.meta.hot, () => attachVideoLeakListeners(document) ?? noop);

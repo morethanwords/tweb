@@ -2,7 +2,7 @@ import {expect, Locator, Page} from '@playwright/test';
 import {readFileSync} from 'fs';
 import {resolve} from 'path';
 import {test} from './workerContext';
-import {ANIMATION_GIF_PATH, closeStory, createTouchDispatcher, nextFrames, openNewMediaPopup, openNewMediaStory, popupSettled, preparePopupSandbox, putBehindPrice, sendGrouped, SentGroup, trackBrowserErrors} from './popupSandbox.helpers';
+import {addPicture, ANIMATION_GIF_PATH, closeStory, createTouchDispatcher, nextFrames, openNewMediaPopup, openNewMediaStory, popupSettled, preparePopupSandbox, putBehindPrice, sendGrouped, SentGroup, trackBrowserErrors} from './popupSandbox.helpers';
 
 const PHOTOS = [
   [600, 400], [300, 500], [400, 400], [800, 350],
@@ -50,16 +50,6 @@ async function send(popup: Locator, count: number) {
   return sendGrouped(popup.page(), count);
 }
 
-function addPicture(page: Page, width: number, height: number, name: string) {
-  return page.evaluate(async([width, height, name]) => {
-    const [{getCurrentNewMediaPopup}, {makeSandboxPicture}] = await Promise.all([
-      window.e2eImport('/src/components/popups/newMedia.tsx'),
-      window.e2eImport('/src/components/popupSandbox/stories/misc.ts')
-    ]);
-    getCurrentNewMediaPopup().addFiles([await makeSandboxPicture(width, height, name)]);
-  }, [width, height, name] as const);
-}
-
 function addGifHeldInConversion(page: Page) {
   const gif = readFileSync(ANIMATION_GIF_PATH).toString('base64');
   return page.evaluate(async(gif) => {
@@ -80,7 +70,7 @@ function historyIndex(page: Page) {
   return page.evaluate(() => (window as any).navigation?.currentEntry.index ?? history.length);
 }
 
-test('a photo dragged onto another takes its place in the album', async({page}) => {
+async function dragThirdPhotoOntoFirst({page}: {page: Page}) {
   const popup = await openNewMediaStory(page, 'newMedia/album');
   const items = popup.locator('.popup-item-media');
   await expect(items).toHaveCount(4);
@@ -101,7 +91,9 @@ test('a photo dragged onto another takes its place in the album', async({page}) 
   expect(sizesOf(sent[0])).toEqual([PHOTOS[2], PHOTOS[0], PHOTOS[1], PHOTOS[3]]);
 
   await closeStory(page, {surface: undefined});
-});
+}
+
+test('a photo dragged onto another takes its place in the album', dragThirdPhotoOntoFirst);
 
 for(const [cell, sizes] of [
   ['once of no width', [[600, 400], [800, 400], [100, 1000], [100, 1000]]],
@@ -994,6 +986,8 @@ test.describe('by touch', () => {
     const holding = await holdOverFirstOn(page, popup, touch);
     return {popup, touch, holding};
   }
+
+  test('a mouse drags a photo at once on a device that has a touch screen too', dragThirdPhotoOntoFirst);
 
   test('a photo taken up by a long press just inside the media\'s lower edge scrolls nothing till the finger moves', async({page}) => {
     const popup = await openNewMediaStory(page, 'newMedia/albums');

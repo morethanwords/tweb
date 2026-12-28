@@ -73,7 +73,7 @@ export default function onRichMessageInputTextPaste(
       icon = 'premium_badge';
       const link = anchorCallback(() => {
         hide();
-        hotReloadGuard.showPremiumPopup();
+        hotReloadGuard.showPremiumPopup({feature: 'rich_formatting'});
       });
       link.append(i18n('RichMessage.SubscribeToPremium'));
       if(!Modes.a11y) link.tabIndex = -1;
@@ -97,7 +97,7 @@ export default function onRichMessageInputTextPaste(
   }
   announcement.textContent = titleElement.textContent + '. ' + description.textContent;
   createRoot((dispose) => {
-    pasteToastHide = hide = showChatToast({
+    hide = showChatToast({
       icon,
       title: titleElement,
       textElement: description,
@@ -113,7 +113,7 @@ export default function onRichMessageInputTextPaste(
       animation: 'fade',
       duration: TOAST_DURATION,
       onHide: () => {
-        if(pasteToastHide === hide) {
+        if(pasteToastHide === own) {
           pasteToastHide = undefined;
           announcement.textContent = '';
         }
@@ -121,5 +121,6 @@ export default function onRichMessageInputTextPaste(
         dispose();
       }
     }).hide;
+    const own = pasteToastHide = shownChatToast();
   });
 }

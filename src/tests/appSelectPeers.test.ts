@@ -205,6 +205,22 @@ describe('selector dialog readiness', () => {
     expect(mocks.addDialogNew).not.toHaveBeenCalled();
   });
 
+  it('removes the row of a peer, not their name in a row above', async() => {
+    const above = document.createElement('a');
+    above.dataset.peerId = '1';
+    const name = document.createElement('span');
+    name.dataset.peerId = '2';
+    above.append(name);
+    const row = document.createElement('a');
+    row.dataset.peerId = '2';
+    selector.list.append(above, row);
+    Object.assign(selector, {promise: Promise.resolve()});
+
+    selector.deletePeerId(peerId(2));
+    expect([...selector.list.children]).toEqual([above]);
+    expect(name.isConnected).toBe(true);
+  });
+
   it('does not wait for or reinsert a peer removed while its row was loading', async() => {
     const subtitle = deferredPromise<HTMLElement>();
     const processElementAfter = vi.fn();
@@ -454,5 +470,31 @@ describe('selector channel members paging', () => {
     expect(selector.channelParticipantsSkipped.size).toBe(0);
     expect(selector.loadedWhat.channelParticipants).toBe(false);
     expect(selector.renderResultsFunc).not.toHaveBeenCalled();
+  });
+});
+
+describe('a choice in a selector that does not select several', () => {
+  it.each(['disabled', 'hidden'])('can be taken back, so the next one is made alone (%s)', (multiSelect) => {
+    const onChange = vi.fn();
+    const selector = Object.assign(Object.create(AppSelectPeers.prototype), {
+      container: document.createElement('div'),
+      selected: new Set(),
+      changes: [],
+      multiSelect,
+      multiSelectWasHidden: multiSelect === 'hidden',
+      onChange
+    });
+    const [refused, next] = [(1).toPeerId(), (2).toPeerId()];
+
+    selector.add({key: refused});
+    selector.removeBatch([refused]);
+    selector.add({key: next});
+
+    expect(selector.getSelected()).toEqual([next]);
+    expect(onChange.mock.calls).toEqual([
+      [1, [{key: refused, add: true}]],
+      [0, [{key: refused, add: false}]],
+      [1, [{key: next, add: true}]]
+    ]);
   });
 });

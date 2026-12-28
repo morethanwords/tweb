@@ -5,6 +5,7 @@
  */
 
 import {withoutBidiControls} from '@helpers/string/bidiControls';
+import sliceStart from '@helpers/string/sliceStart';
 
 /** the longest a connected app's name is shown, in UTF-16 units (tdesktop kNameLimit) */
 export const DAPP_NAME_MAX_LENGTH = 64;
@@ -13,8 +14,7 @@ export const DAPP_NAME_MAX_LENGTH = 64;
 export default function sanitizeDappName(name: string) {
   let result = withoutBidiControls((name || '').replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' '));
   if(result.length > DAPP_NAME_MAX_LENGTH) {
-    result = result.slice(0, DAPP_NAME_MAX_LENGTH);
-    if(/[\ud800-\udbff]$/.test(result)) result = result.slice(0, -1);
+    result = sliceStart(result, DAPP_NAME_MAX_LENGTH);
   }
 
   return result.trim();

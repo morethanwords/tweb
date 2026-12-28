@@ -105,9 +105,12 @@ export function widgetSandboxBundlesPlugin(rootDir) {
 /** The parts of widget-sandbox's own Vite plugin that tweb needs, without its COEP headers (they would break third-party frames); `?isolate=1` gives a page `Document-Isolation-Policy` for the `sab` debug transport */
 export default function widgetSandboxPlugin(rootDir) {
   const packageRoot = path.join(rootDir, 'src/vendor/widget-sandbox');
+  // it runs in a worker and frames of its own, which an open widget keeps
+  const isOfEngine = (file) => file.startsWith(packageRoot) && /\/src\/(sandbox|renderer|shared|host)\//.test(file);
 
   return [widgetSandboxQuickjsPlugin(rootDir), widgetSandboxBundlesPlugin(rootDir), {
     name: 'widget-sandbox',
+    api: {isOfEngine},
     ...(CANARY_PORT && {
       transform: {
         filter: {id: ATTACK_FIXTURE},
@@ -122,7 +125,7 @@ export default function widgetSandboxPlugin(rootDir) {
       }
     }),
     handleHotUpdate({file, server}) {
-      if(!file.startsWith(packageRoot) || !/\/src\/(sandbox|renderer|shared|host)\//.test(file)) return;
+      if(!isOfEngine(file)) return;
       for(const id of BUNDLE_IDS) {
         const mod = server.moduleGraph.getModuleById('\0' + id);
         if(mod) server.moduleGraph.invalidateModule(mod);

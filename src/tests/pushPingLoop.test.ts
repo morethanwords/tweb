@@ -1,16 +1,20 @@
 // @vitest-environment ./src/tests/domEnv.ts
 const mocks = vi.hoisted(() => ({
   getKeysIdsBase64: vi.fn((): Promise<string[]> => Promise.resolve([])),
-  getAccounts: vi.fn((): Promise<any[]> => Promise.resolve([]))
+  getAccounts: vi.fn((): Promise<any[]> => Promise.resolve([])),
+  reload: vi.fn(),
+  deactivatedReason: undefined as string | undefined,
+  isLocked: false
 }));
 
 vi.mock('@lib/apiManagerProxy', () => ({
-  default: {pushSingleManager: {getKeysIdsBase64: mocks.getKeysIdsBase64}}
+  default: {pushSingleManager: {getKeysIdsBase64: mocks.getKeysIdsBase64}, isLocked: () => mocks.isLocked}
 }));
 vi.mock('@lib/accounts/accountController', () => ({
   default: {getAccounts: mocks.getAccounts}
 }));
-vi.mock('@components/appNavigationController', () => ({default: {}}));
+vi.mock('@components/appNavigationController', () => ({default: {reload: mocks.reload}}));
+vi.mock('@lib/singleInstance', () => ({default: {get deactivatedReason() { return mocks.deactivatedReason; }}}));
 
 import {WebPushApiManager} from '@lib/webPushApiManager';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
@@ -83,4 +87,28 @@ describe('the push ping', () => {
     await vi.advanceTimersByTimeAsync(30e3);
     expect(mocks.getKeysIdsBase64).toHaveBeenCalledTimes(1);
   });
+});
+
+test('a locked or deactivated tab tells the service worker that it shows nothing, and the deactivated one leaves it the click it reloads by', () => {
+  const {manager} = setup(), listeners: Record<string, (payload?: any) => unknown> = {}, opened = vi.fn();
+  manager.isAvailable = false;
+  manager.serviceMessagePort.addEventListener = ((type: string, listener: () => unknown) => listeners[type] = listener) as any;
+  manager.addEventListener('push_notification_click', opened);
+  manager.start();
+
+  expect(listeners.showsNotifications()).toBe(true);
+  listeners.pushClick({});
+  expect(opened).toHaveBeenCalledOnce();
+
+  // * locked in its page
+  mocks.isLocked = true;
+  expect(listeners.showsNotifications()).toBe(false);
+  mocks.isLocked = false;
+
+  mocks.deactivatedReason = 'version';
+  expect(listeners.showsNotifications()).toBe(false);
+  expect(() => listeners.pushClick({})).toThrow();
+  expect(mocks.reload).toHaveBeenCalledOnce();
+  expect(opened).toHaveBeenCalledOnce();
+  mocks.deactivatedReason = undefined;
 });

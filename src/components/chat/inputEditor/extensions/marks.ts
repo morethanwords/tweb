@@ -21,6 +21,7 @@ import {
   markdownText
 } from '@lib/richTextProcessor';
 import {linkUrl} from '@components/chat/inputEditor/markdownPaste';
+import {ruleAttribute} from '@components/chat/inputEditor/extensions/nodeViewHelpers';
 
 // The marks' keys are Ctrl (Cmd on a Mac) and the letter, nothing more. Tiptap also binds the capital
 // letter, which ProseMirror's keymap matches with Shift held — Ctrl+Shift+B is the browser's bookmarks bar,
@@ -263,8 +264,8 @@ export const ChatFormattedDate = Mark.create({
 
   addAttributes() {
     return {
-      date: {default: 0, rendered: false},
-      pFlags: {default: {}, rendered: false}
+      date: ruleAttribute(0),
+      pFlags: ruleAttribute({})
     };
   },
 
@@ -309,7 +310,7 @@ export const ChatMentionName = Mark.create({
 
   addAttributes() {
     return {
-      userId: {default: 0, rendered: false}
+      userId: ruleAttribute(0)
     };
   },
 

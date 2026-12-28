@@ -7,6 +7,7 @@ import {AttachedMedia, SupportedMediaType} from '@components/popups/createPoll/s
 import ripple from '@components/ripple';
 import {Spinner} from '@components/spinner';
 import attachPlainMessageEditor from '@components/chat/inputEditor/plainField';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 import {keepMe} from '@helpers/keepMe';
 import {createDelayed} from '@helpers/solid/createDelayed';
@@ -88,7 +89,7 @@ export const AddOption = (props: {
   };
 
   inputField.input.addEventListener('keydown', (e) => {
-    if(e.key === 'Enter') {
+    if(e.key === 'Enter' && !isImeKeyEvent(e)) {
       props.onEnter?.();
     }
 

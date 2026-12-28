@@ -1,6 +1,7 @@
 import styles from '@components/codeInputField.module.scss';
 import I18n, {LangPackKey} from '@lib/langPack';
 import classNames from '@helpers/string/classNames';
+import {fixLocalDigits} from '@helpers/string/buggedNumbers';
 import {children, createRoot, createSignal, Index, Ref, Show, Signal} from 'solid-js';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {Transition} from '@vendor/solid-transition-group';
@@ -231,7 +232,7 @@ export function CodeInputField(props: {
           }
         }}
         onInput={(e) => {
-          const rawValue = inputRef.value
+          const rawValue = fixLocalDigits(inputRef.value)
           let finalValue = rawValue
           const oldValue = value()
           const selectionSize = Math.abs(

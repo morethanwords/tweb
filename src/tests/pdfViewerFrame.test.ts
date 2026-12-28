@@ -2,6 +2,7 @@
 import {readFileSync} from 'node:fs';
 import {parseAst, transformWithOxc} from 'vite';
 import getPdfJailHtml from '@components/pdfViewer/jail';
+import {transformForHot} from '../../scripts/hot-module-transform.mjs';
 import {IMAGE_LEFT_OUT_WARNING, IMAGE_UNDECODED_WARNING} from '@components/pdfViewer/assets';
 
 const FRAME = 'src/components/pdfViewer/frame.ts';
@@ -15,6 +16,13 @@ describe('PDF viewer frame code', () => {
   test('uses no import() and no import.meta, which the dev server rewrites through its own helpers', () => {
     const source = readFileSync(FRAME, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
     expect(source).not.toMatch(/\bimport\s*\(|\bimport\.meta\b/);
+  });
+
+  test('the dev server adds nothing to the function, an edit of it reloads the page', async() => {
+    const {code} = await transformWithOxc(readFileSync(FRAME, 'utf8'), FRAME, {lang: 'ts'});
+    const served: string = transformForHot(readFileSync(FRAME, 'utf8'), code, {lang: 'ts', accepts: true})!;
+    expect(served.startsWith(code)).toBe(true);
+    expect(served.slice(code.length)).toContain('import.meta.hot.accept(() => __hotReload(');
   });
 
   test('the inline script is the only one the frame lets run, by its hash', async() => {

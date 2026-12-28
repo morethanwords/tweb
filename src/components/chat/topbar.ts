@@ -43,6 +43,7 @@ import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
 import blockUserWithConfirmation, {unblockUser} from '@components/blockUser';
 import shareContact, {canShareContact} from '@components/shareContact';
 import addContact from '@components/addContact';
+import openTabOf from '@components/openTabOf';
 import canClearHistory from '@appManagers/utils/chats/canClearHistory';
 import IS_LIVE_STREAM_SUPPORTED from '@environment/liveStreamSupport';
 import {avatarNew, findUpAvatar} from '@components/avatarNew';
@@ -58,6 +59,7 @@ import {createTopbarPlates, TopbarPlates} from '@components/chat/topbarPlates';
 import type {TopbarPlateController} from '@components/chat/topbarPlate';
 import pause from '@helpers/schedulers/pause';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
+import isPeerTranslationHidden from '@appManagers/utils/peers/isPeerTranslationHidden';
 import namedPromises from '@helpers/namedPromises';
 import {createEffect, createRoot, on, untrack} from 'solid-js';
 import {getManagersSession} from '@lib/accounts/getCurrentAccount';
@@ -82,6 +84,7 @@ import canReportBot from '@appManagers/utils/bots/canReportBot';
 import joinChat from '@components/chat/joinChat';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {toggleWarningBadge} from '@components/generateFakeIcon';
+import {hotHostsBy} from '@helpers/hotModule';
 
 type ButtonToVerify = {element?: HTMLElement, verify: () => boolean | Promise<boolean>};
 
@@ -242,8 +245,8 @@ export default class ChatTopbar {
 
     plates.mount(this.floatingPlatesWrapper);
 
-    this.listenerSetter.add(window)('resize', this.onResize);
-    this.listenerSetter.add(mediaSizes)('changeScreen', this.onChangeScreen);
+    // Not the window's own `resize`: the columns have their old widths then, and a plate that wraps its text is measured by them
+    this.listenerSetter.add(mediaSizes)('resize', this.setFloating);
 
     attachClickEvent(this.container, (e) => {
       if(
@@ -596,7 +599,7 @@ export default class ChatTopbar {
       onClick: () => {
         this.addContact();
       },
-      verify: async() => !this.chat.isBot && (this.chat.monoforumThreadId || this.peerId).isUser() && !(await this.managers.appPeersManager.isContact(this.chat.monoforumThreadId || this.peerId))
+      verify: async() => !this.chat.isBot && this.contactPeerId.isUser() && !(await this.managers.appPeersManager.isContact(this.contactPeerId))
     }, {
       icon: 'adduser',
       text: 'AddToGroup',
@@ -703,8 +706,7 @@ export default class ChatTopbar {
           return false;
         }
 
-        const fullPeer = await this.managers.appProfileManager.getCachedProfileByPeerId(this.peerId);
-        return fullPeer && 'pFlags' in fullPeer && !!fullPeer.pFlags.translations_disabled;
+        return isPeerTranslationHidden(await this.managers.appProfileManager.getCachedProfileByPeerId(this.peerId));
       }
     }, {
       icon: 'lock',
@@ -869,16 +871,17 @@ export default class ChatTopbar {
     });
   }
 
+  private get contactPeerId() {
+    return this.chat.monoforumThreadId || this.peerId;
+  }
+
   public addContact() {
-    addContact(this.peerId, this.appSidebarRight);
+    addContact(this.contactPeerId, this.appSidebarRight);
   }
 
   public editBot() {
-    if(!this.appSidebarRight.isTabExists(hotReloadGuard.tabs.AppEditBotTab)) {
-      this.appSidebarRight.createTab(hotReloadGuard.tabs.AppEditBotTab).open(this.peerId);
-
-      this.appSidebarRight.toggleSidebar(true);
-    }
+    openTabOf(this.appSidebarRight, hotReloadGuard.tabs.AppEditBotTab, this.peerId);
+    this.appSidebarRight.reveal();
   }
 
   public blockUser(showReport?: boolean, showDelete?: boolean, onConfirmed?: (promise: Promise<any>) => void) {
@@ -1064,7 +1067,7 @@ export default class ChatTopbar {
       const middleware = this.chat.bubbles.getMiddleware();
       if(!middleware() || !this.pinnedMessage) return;
 
-      this.pinnedMessage.setUserHidden(!!this.chat.appState.hiddenPinnedMessages[getPinnedMessagesKey(this.chat.peerId, this.chat.threadId)]);
+      this.pinnedMessage.setUserHidden(!!this.chat.appState.hiddenPinnedMessages[getPinnedMessagesKey(this.chat.peerId, this.chat.threadId || this.chat.monoforumThreadId)]);
 
       if(isTopMessage) {
         this.pinnedMessage.unsetScrollDownListener();
@@ -1110,6 +1113,7 @@ export default class ChatTopbar {
       // the pinned list is per-topic in a forum — without the thread the tab
       // would list every pin of the forum instead of this topic's
       threadId: this.chat.threadId,
+      monoforumThreadId: this.chat.monoforumThreadId,
       lastMsgId: currentMid || 0,
       type: ChatType.Pinned
     });
@@ -1152,14 +1156,6 @@ export default class ChatTopbar {
 
   private onUnmuteClick = () => {
     this.managers.appMessagesManager.togglePeerMute({peerId: this.peerId, threadId: this.chat.threadId});
-  };
-
-  private onResize = () => {
-    this.setFloating();
-  };
-
-  private onChangeScreen = (from: ScreenSize, to: ScreenSize) => {
-    this.onResize();
   };
 
   public destroy() {
@@ -1222,7 +1218,7 @@ export default class ChatTopbar {
    */
   public setupPinnedMessageForPeer(): Promise<void> | undefined {
     const peerId = this.chat.peerId;
-    const threadId = this.chat.threadId;
+    const threadId = this.chat.threadId || this.chat.monoforumThreadId;
     // The pinned list is per-topic in a forum, and on mobile the same chat
     // instance is reused across peer changes — keying on peerId alone would
     // keep the previous topic's plate on a topic switch.
@@ -1521,18 +1517,12 @@ export default class ChatTopbar {
         // `inputMessagesFilterPinned` search this tab's list is built from, so
         // the title can't disagree with what's rendered under it — the same
         // source the official clients use for this counter.
-        this.managers.appMessagesManager.getPinnedMessage(peerId, this.chat.threadId).then(({count, maxId}) => {
+        this.managers.appMessagesManager.getPinnedMessage(peerId, threadId || monoforumThreadId).then(({count, maxId}) => {
           if(!middleware()) return;
           this.setTitle(count ?? null);
 
           if(count === 0 || (count == null && !maxId)) {
-            this.chat.appImManager.setPeer();
-
-            // ! костыль, это скроет закреплённые сообщения сразу, вместо того, чтобы ждать пока анимация перехода закончится
-            const originalChat = this.chat.appImManager.chat;
-            if(originalChat.topbar.pinnedMessage) {
-              originalChat.topbar.pinnedMessage.setHidden(true);
-            }
+            this.chat.closePinnedMessages();
           }
         });
       }
@@ -1663,7 +1653,7 @@ export default class ChatTopbar {
     this.container.dataset.floating = '' + count;
     this.chat.container.style.setProperty(
       '--pinned-floating-height',
-      `calc(${reservedFloatingHeight}px + var(--topbar-floating-call-height) + var(--topbar-floating-audio-height))`
+      `calc(${reservedFloatingHeight}px + var(--topbar-floating-height))`
     );
     this.chat.updatePinnedFloatingHeight(reservedFloatingHeight);
   };
@@ -1898,4 +1888,7 @@ export default class ChatTopbar {
   }
 }
 
-if(import.meta.hot) import.meta.hot.accept();
+if(import.meta.hot) {
+  import.meta.hot.accept();
+  hotHostsBy(import.meta.hot, '.chat.active', ChatTopbar, {own: true});
+}

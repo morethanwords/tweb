@@ -20,6 +20,7 @@ import type SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvi
 import {createEffect, onCleanup, onMount} from 'solid-js';
 import {render} from 'solid-js/web';
 import {trackOpenMediaEditor} from '@components/mediaEditor/openEditors';
+import {hotReopen} from '@helpers/hotModule';
 
 
 export type MediaEditorProps = {
@@ -203,11 +204,19 @@ export function openMediaEditor(props: MediaEditorProps, HotReloadGuardProvider:
   ), element);
 
   const stopTracking = trackOpenMediaEditor(() => onClose(false));
-
-  function onClose(hasGif: boolean) {
-    stopTracking();
-    props.onClose(hasGif);
+  const remove = () => {
     dispose();
     element.remove();
+  };
+  const forget = import.meta.hot && hotReopen(import.meta.hot, () => {
+    stopTracking();
+    remove();
+  }, element);
+
+  function onClose(hasGif: boolean) {
+    forget?.();
+    stopTracking();
+    props.onClose(hasGif);
+    remove();
   }
 }

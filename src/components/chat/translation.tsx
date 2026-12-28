@@ -22,6 +22,7 @@ import {Chat as MTChat} from '@layer';
 import TopbarPlate, {createTopbarPlate, TopbarPlateController} from '@components/chat/topbarPlate';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {addDoNotTranslateLanguage} from '@helpers/getDoNotTranslateLanguages';
+import {assumePeerLanguage} from '@stores/peerLanguage';
 
 export function pickLanguage<T extends boolean>(
   multi?: T,
@@ -153,6 +154,7 @@ function TranslationPlateBody(props: {
         const [_, setAppSettings] = useAppSettings();
         const language = peerTranslation().peerLanguage();
         if(!language) return;
+        assumePeerLanguage(props.peerId(), undefined);
         setAppSettings('translations', 'doNotTranslate', (arr) => addDoNotTranslateLanguage(arr, language));
       },
       verify: isPremium,

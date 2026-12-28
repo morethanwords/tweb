@@ -13,6 +13,7 @@ import {toastNew} from '@components/toast';
 import {StarsAmount} from '@layer';
 import {getSavedStarGiftInput} from '@appManagers/utils/gifts/inputStarGiftEquals';
 import paymentsWrapCurrencyAmount, {formatNanoton, nanotonToJsNumber, parseNanotonFromDecimal} from '@helpers/paymentsWrapCurrencyAmount';
+import {NANOTON_DECIMALS} from '@helpers/nanoton';
 import Section from '@components/section';
 import {StarGiftPriceInputField} from '@components/stargifts/stargiftPriceInputField';
 import bigInt from 'big-integer';
@@ -59,11 +60,11 @@ export default async function showSellStarGiftPopup(options: {
         const min = appConfig.ton_stargift_resale_amount_min;
         const max = appConfig.ton_stargift_resale_amount_max ?? STARGIFT_RESALE_DEFAULT_TON_MAX;
         if(min !== undefined && nanoton.lt(min)) {
-          return ['StarGiftMinSellAmountTon', [formatNanoton(min)]];
+          return ['StarGiftMinSellAmountTon', [formatNanoton(min, NANOTON_DECIMALS)]];
         }
 
         if(nanoton.gt(max)) {
-          return ['StarGiftMaxSellAmountTon', [formatNanoton(max)]];
+          return ['StarGiftMaxSellAmountTon', [formatNanoton(max, NANOTON_DECIMALS)]];
         }
 
         return undefined;
@@ -92,7 +93,7 @@ export default async function showSellStarGiftPopup(options: {
       if(ton()) {
         const nanoton = parseNanotonFromDecimal(sellAmount());
         const nanotonAfter = nanoton.multiply(commissionPermille()).divide(1000).toString();
-        return formatNanoton(nanotonAfter, 2);
+        return formatNanoton(nanotonAfter, NANOTON_DECIMALS);
       }
 
       const value = +sellAmount();

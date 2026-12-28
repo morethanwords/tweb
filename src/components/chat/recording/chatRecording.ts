@@ -33,7 +33,7 @@ import contextMenuController from '@helpers/contextMenuController';
 import {ChatRights} from '@appManagers/appChatsManager';
 import type {MessageSendingParams} from '@appManagers/appMessagesManager';
 import createContextMenu from '@helpers/dom/createContextMenu';
-import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
+import {PAYMENT_REJECTED, PaymentConfirmation, UserConfirmationResult} from '@components/chat/paidMessagesInterceptor';
 import {createPosterFromMedia} from '@helpers/createPoster';
 import type {MediaSize} from '@helpers/mediaSize';
 import cancelEvent from '@helpers/dom/cancelEvent';
@@ -111,6 +111,8 @@ export default class ChatRecording {
   // whether the recording goes as an ephemeral message, kept till it has stopped: the pinned params are taken
   // as its data comes, and the native recorders hand their data over before they say they have stopped
   private recordingEphemeral = false;
+  private sendSnapshot: ReturnType<ChatRecording['takeSendSnapshot']> | undefined;
+  private isConfirmingPayment = false;
 
   private releaseMediaPlayback: (() => void) | undefined;
   private liveText: VoiceLiveText | undefined;
@@ -192,13 +194,14 @@ export default class ChatRecording {
 
   /**
    * The composer was given another chat (`ChatInput.cleanup`, the chat's peer or topic changed at once): a recording
-   * pressed in the one before is cancelled — never sent to the new one. One still waiting for its microphone or camera
+   * pressed in the one before is cancelled — never sent to the new one, though one whose Send was pressed goes where it
+   * was to (`sendSnapshot`). One still waiting for its microphone or camera
    * finds it out as it starts
    */
   public onChatTargetChange() {
     ++this.voiceForbiddenRequest;
     this.voiceForbidden = undefined;
-    if(this.active && this.isRecordingTargetGone()) {
+    if(this.active && !this.recordStopRequested && this.isRecordingTargetGone()) {
       this.onCancelRecordClick();
     }
   }
@@ -305,21 +308,15 @@ export default class ChatRecording {
     // awaits — gives the optimistic (uploading) bubble something to show
     // instead of a black circle while the upload runs.
     const thumbPromise = this.captureVideoPoster();
-    const {dictationTurn, sendingParams, isEphemeral, duration, isPaid, isShown, isUntouched} = this.takeSendSnapshot();
-    if(!(await this.input.isSendingConfirmed())) {
+    const {dictationTurn, sendingParams, isEphemeral, duration, isShown, isUntouched, clearsDraft, isConfirmed, preparePayment} = this.sendSnapshot ?? this.takeSendSnapshot();
+    if(!(await isConfirmed())) {
       return;
     }
 
-    // * the payment, and its Undo, go through the composer of the chat it was recorded in, which may show another
-    // * one by now (or another account's): it goes there unpaid only where nothing is to be paid
-    if(!isShown() && isPaid && !isEphemeral) return;
-    if(!isEphemeral && isShown()) {
-      const preparedPaymentResult = await this.input.paidMessageInterceptor.prepareStarsForPayment(1);
-      if(preparedPaymentResult === PAYMENT_REJECTED) return;
-      sendingParams.confirmedPaymentResult = preparedPaymentResult;
-    }
-
+    // * before the payment, whose Undo starts as it is prepared: the message has to be queued before that ends
     const thumb = await thumbPromise;
+    if(!(await preparePayment())) return;
+
     // * the draft and the reply it went with are cleared, not one begun while it waited, nor a dictation's started
     // * since, nor anything of a chat the composer shows now
     const shown = isShown(), untouched = isUntouched();
@@ -340,7 +337,7 @@ export default class ChatRecording {
       height: 400,
       objectURLBlob: blob,
       thumb,
-      clearDraft: !shown || untouched
+      clearDraft: clearsDraft()
     });
 
     if(shown) this.onRecordingSent(untouched, isEphemeral, dictationTurn);
@@ -396,6 +393,12 @@ export default class ChatRecording {
       this.setVoiceRecordingMenuGuard(false);
     };
 
+    // * as in tdesktop, a take that can no longer be recorded is discarded
+    recorder.onerror = (err: Error) => {
+      toast(err.message || err.name);
+      this.onCancelRecordClick();
+    };
+
     recorder.ondataavailable = async(typedArray: Uint8Array) => {
       this.handMediaPlaybackBack();
 
@@ -415,10 +418,10 @@ export default class ChatRecording {
 
       // * the dictation of the composer as the recording ends: one started while it decodes is the next message's, and
       // * the duration is as long as it was recorded, not as long as the questions below kept it waiting
-      const {dictationTurn, sendingParams, isEphemeral, duration, isPaid, isShown, isUntouched} = this.takeSendSnapshot();
+      const {dictationTurn, sendingParams, isEphemeral, duration, isShown, isUntouched, clearsDraft, isConfirmed, preparePayment} = this.sendSnapshot ?? this.takeSendSnapshot();
 
       // * what is not sent lets the decoder go too, as the send does once it is decoded
-      if(!(await this.input.isSendingConfirmed())) {
+      if(!(await isConfirmed())) {
         opusDecodeController.setKeepAlive(false);
         return;
       }
@@ -434,21 +437,7 @@ export default class ChatRecording {
       });
       opusDecodeController.setKeepAlive(false);
 
-      // * the composer left it meanwhile (another chat opened, the account switched): it still goes where it was
-      // * recorded, as it went before it waited for its preview - unless it is to be paid for there: the payment, and
-      // * its Undo, go through the composer of that chat, which now shows another one (or another account's)
-      if(!isShown() && isPaid && !isEphemeral) {
-        return;
-      }
-
-      if(!isEphemeral && isShown()) {
-        const preparedPaymentResult = await this.input.paidMessageInterceptor.prepareStarsForPayment(1);
-        if(preparedPaymentResult === PAYMENT_REJECTED) {
-          return;
-        }
-
-        sendingParams.confirmedPaymentResult = preparedPaymentResult;
-      }
+      if(!(await preparePayment())) return;
 
       const shown = isShown(), untouched = isUntouched();
       // * the clear comes back after the field moved on to the next message (a dictation started since among them): it
@@ -462,7 +451,7 @@ export default class ChatRecording {
         duration,
         waveform,
         objectURLBlob,
-        clearDraft: !shown || untouched
+        clearDraft: clearsDraft()
       });
 
       // * the field, the reply and the read mark are the chat's it was sent in, not another one's shown since
@@ -499,8 +488,9 @@ export default class ChatRecording {
     this.input.onMessageSent(untouched && !isEphemeral, untouched, isEphemeral, dictationTurn, false);
   }
 
-  private takeSendSnapshot() {
+  private takeSendSnapshot(paymentConfirmation?: PaymentConfirmation) {
     const {input} = this;
+    const {keepsChatDraft, confirmSending} = input;
     const dictationTurn = input.getDictationTurn();
     const sendingParams = {
       ...input.chat.getMessageSendingParams(),
@@ -515,7 +505,29 @@ export default class ChatRecording {
     const recordedWith = composerState();
     const isShown = () => !!middleware();
     const isUntouched = () => isShown() && composerState() === recordedWith && !input.isDictationNewerThan(dictationTurn);
-    return {dictationTurn, sendingParams, isEphemeral, duration, isPaid, isShown, isUntouched};
+    // * the draft of a chat left by now can be the next message's: the text typed after the recording
+    const clearsDraft = () => !keepsChatDraft && isUntouched();
+    // * a story's viewer closed meanwhile takes its question away, and the recording still goes
+    const isConfirmed = () => input.isSendingConfirmed(confirmSending);
+    /**
+     * The composer may have left it meanwhile (another chat opened, the account switched): it still goes where it was
+     * recorded. Its price was agreed to before it was stopped, and there is no Undo to show: the composer is another
+     * chat's by now (or another account's)
+     */
+    const preparePayment = async() => {
+      if(isEphemeral) return true;
+      if(!isShown()) {
+        if(isPaid && !paymentConfirmation) return false;
+        if(isPaid) sendingParams.confirmedPaymentResult = {starsAmount: paymentConfirmation!.starsAmount, canUndo: false};
+        return true;
+      }
+
+      const preparedPaymentResult = await input.paidMessageInterceptor.prepareStarsForPayment(1, paymentConfirmation);
+      if(preparedPaymentResult === PAYMENT_REJECTED) return false;
+      sendingParams.confirmedPaymentResult = preparedPaymentResult;
+      return true;
+    };
+    return {dictationTurn, sendingParams, isEphemeral, duration, isShown, isUntouched, clearsDraft, isConfirmed, preparePayment};
   }
 
   private getRecordingElapsedMs() {
@@ -791,7 +803,7 @@ export default class ChatRecording {
       const target = e.target as HTMLElement;
       if(
         findUpClassName(target, CLASS_NAME) ||
-        findUpClassName(target, 'popup-cancel-record') ||
+        findUpClassName(target, 'popup') ||
         contextMenuController.isInMenuOpenedFrom(target, this.input.chatInput) ||
         this.isInHeldSurface(target)
       ) {
@@ -873,9 +885,41 @@ export default class ChatRecording {
   // video note from the menu does nothing. The silent/schedule flags are already
   // set by the caller and picked up via getMessageSendingParams on send.
   public finishRecordingFromMenu() {
-    if(!this.active) return;
+    if(this.active) this.sendRecording();
+  }
+
+  /**
+   * In a chat that charges for messages the price is asked about while the recording is only paused: refused, or short of
+   * stars, it stays there to be sent later
+   */
+  private async sendRecording() {
+    const {input} = this;
+    let confirmation: PaymentConfirmation | undefined;
+    if(input.chat.starsAmount && !this.recordingEphemeral) {
+      if(this.isConfirmingPayment) return;
+      if(!this.recordPaused) this.onPauseToggleClick();
+      this.isConfirmingPayment = true;
+      try {
+        confirmation = await input.paidMessageInterceptor.confirmPayment(1);
+      } finally {
+        this.isConfirmingPayment = false;
+      }
+
+      if(!this.active) return;
+      if(confirmation.result === UserConfirmationResult.Rejected) {
+        // * the menu's choice (silent, scheduled) goes with the refused send
+        input.resetSendingFlags();
+        return;
+      }
+    }
+
+    // * the chat is on its way to another one, and what is sent now would go there: its cleanup cancels the recording
+    if(this.isRecordingTargetGone()) return;
+
+    // * a round video's playback is stopped with its recorder (`onstop`): its frame is the message's poster
     this.stopPlayback();
-    this.stopVideoPlayback();
+    // * the recorder gives its data a moment later, when the composer may show another chat already
+    this.sendSnapshot = this.takeSendSnapshot(confirmation);
     this.stopActiveRecorder();
   }
 
@@ -1113,9 +1157,11 @@ export default class ChatRecording {
   public handleSendButtonClick() {
     if(this.getRecordingElapsedMs() < RECORD_MIN_TIME) {
       this.onCancelRecordClick();
+    } else if(this.input.chat.type === ChatType.Scheduled) {
+      if(!this.recordPaused) this.onPauseToggleClick();
+      this.input.scheduleSending(() => this.finishRecordingFromMenu());
     } else {
-      this.stopPlayback();
-      this.stopActiveRecorder();
+      this.sendRecording();
     }
   }
 
@@ -1241,6 +1287,7 @@ export default class ChatRecording {
       replyTo: sendingParams.replyTo
     } : undefined;
     this.recordingEphemeral = !!sendingParams.ephemeral;
+    this.sendSnapshot = undefined;
     this.recordingTarget = this.keepChatContext();
     this.isStartingRecording = true;
     const promise = type === 'video' ? this.startVideoRecording() : this.startVoiceRecording();
@@ -1340,8 +1387,12 @@ export default class ChatRecording {
       toastNew({langPackKey: 'NoMicrophoneAccess'});
     } else {
       if(e.name !== 'NotReadableError') console.error('Recorder start error:', e);
-      // The message is empty for some errors (OverconstrainedError / NotFoundError): the name keeps the toast from being blank.
-      toast(e.message || e.name);
+      if(e.name === 'Error') { // the app's own, not the browser's: its message is for the console
+        toastNew({langPackKey: 'Rtmp.RecordPopup.Failed'});
+      } else {
+        // The message is empty for some errors (OverconstrainedError / NotFoundError): the name keeps the toast from being blank.
+        toast(e.message || e.name);
+      }
     }
 
     host.setRecording(false);
@@ -1408,8 +1459,8 @@ export default class ChatRecording {
 
     this.recordingOverlayListener = this.input.listenerSetter.add(getOverlayRoot())('mousedown', (e) => {
       if(
+        !findUpClassName(e.target, 'popup') &&
         !findUpClassName(e.target, CLASS_NAME) &&
-        !findUpClassName(e.target, 'popup-cancel-record') &&
         !findUpClassName(e.target, 'video-recording-stage')
       ) {
         cancelEvent(e);
@@ -1604,7 +1655,9 @@ export default class ChatRecording {
   public destroy() {
     this.destroyed = true;
     this.closeLiveText();
-    if(this.active) {
+    // * its Send was pressed: it still goes, once the recorder has given its data
+    const isEnding = this.active && this.recordStopRequested && !this.recordCanceled;
+    if(this.active && !isEnding) {
       this.onCancelRecordClick();
     }
 
@@ -1615,7 +1668,8 @@ export default class ChatRecording {
     // stopVideoPlayback before the panel goes away: cancels the playback rAF and
     // revokes videoPlaybackObjectUrl (it reads videoRecordingPanel.previewVideo).
     this.stopVideoPlayback();
-    this.videoRecorder?.releaseStream();
+    // * releases the camera itself as it stops
+    if(!isEnding) this.videoRecorder?.releaseStream();
     if(this.recordingNavigationItem) {
       appNavigationController.removeItem(this.recordingNavigationItem);
       this.recordingNavigationItem = undefined;

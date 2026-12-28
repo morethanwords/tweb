@@ -33,6 +33,17 @@ function makeHost(openPeerId: PeerId, openThreadId?: number) {
   };
 }
 
+async function setPeerUnderChatList(host: ReturnType<typeof makeHost>, options: object) {
+  const {activeScreen} = mediaSizes;
+  mediaSizes.activeScreen = ScreenSize.mobile;
+  document.body.classList.add(LEFT_COLUMN_ACTIVE_CLASSNAME);
+  try {
+    await prototype.setPeer.call(host, options);
+  } finally {
+    mediaSizes.activeScreen = activeScreen;
+  }
+}
+
 afterEach(() => {
   document.body.classList.remove(LEFT_COLUMN_ACTIVE_CLASSNAME);
   vi.clearAllMocks();
@@ -49,14 +60,7 @@ describe('a link with a message to write', () => {
 
   test('puts it there too when the open chat is only brought back into view (a narrow window)', async() => {
     const host = makeHost(USER_PEER_ID);
-    const {activeScreen} = mediaSizes;
-    mediaSizes.activeScreen = ScreenSize.mobile;
-    document.body.classList.add(LEFT_COLUMN_ACTIVE_CLASSNAME);
-    try {
-      await prototype.setPeer.call(host, {peerId: USER_PEER_ID, type: ChatType.Chat, text: 'hello'});
-    } finally {
-      mediaSizes.activeScreen = activeScreen;
-    }
+    await setPeerUnderChatList(host, {peerId: USER_PEER_ID, type: ChatType.Chat, text: 'hello'});
 
     expect(host.chat.setPeer).not.toHaveBeenCalled();
     expect(host.managers.appDraftsManager.setDraft).toHaveBeenCalledWith(USER_PEER_ID, undefined, 'hello', undefined);
@@ -88,10 +92,32 @@ describe('a link with a message to write', () => {
     expect(host.managers.appDraftsManager.setDraft).not.toHaveBeenCalled();
   });
 
+  test.each([['the open chat', USER_PEER_ID], ['a chat that opens', OTHER_USER_PEER_ID]])('asks no bot named at its start, in %s', async(_, openPeerId) => {
+    const host = makeHost(openPeerId);
+    await prototype.setPeer.call(host, {peerId: USER_PEER_ID, type: ChatType.Chat, text: '@somebot hello', entities: [{_: 'messageEntityBold', offset: 9, length: 5}]});
+
+    const text = ' @somebot hello', entities = [{_: 'messageEntityBold', offset: 10, length: 5}];
+    if(openPeerId === USER_PEER_ID) {
+      expect(host.managers.appDraftsManager.setDraft).toHaveBeenCalledWith(USER_PEER_ID, undefined, text, entities);
+    } else {
+      expect(host.chat.setPeer).toHaveBeenCalledWith(expect.objectContaining({text, entities}));
+    }
+  });
+
   test('writes nothing when the link has no text', async() => {
     const host = makeHost(USER_PEER_ID);
     await prototype.setPeer.call(host, {peerId: USER_PEER_ID, type: ChatType.Chat});
 
     expect(host.managers.appDraftsManager.setDraft).not.toHaveBeenCalled();
   });
+});
+
+test.each([
+  ['did not finish: it is set again', false, 1],
+  ['finished: it is only brought back into view', true, 0]
+])('a chat pressed again in the list over it (a narrow window) whose opening %s', async(_, peerChanged, times) => {
+  const host = makeHost(USER_PEER_ID);
+  Object.assign(host.chat, {peerChanged});
+  await setPeerUnderChatList(host, {peerId: USER_PEER_ID, type: ChatType.Chat});
+  expect(host.chat.setPeer).toHaveBeenCalledTimes(times);
 });

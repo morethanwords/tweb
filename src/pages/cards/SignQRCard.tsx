@@ -1,4 +1,4 @@
-import {onCleanup, onMount} from 'solid-js';
+import {createSignal, onCleanup, onMount} from 'solid-js';
 
 import Button from '@components/buttonTsx';
 import LanguageChangeButton from '@components/languageChangeButton';
@@ -19,8 +19,10 @@ import AccountController from '@lib/accounts/accountController';
 import rootScope from '@lib/rootScope';
 
 import AuthCard from '@/pages/AuthCard';
+import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
+import tooManyAttempts from '@/pages/tooManyAttempts';
 
 if(import.meta.hot) import.meta.hot.accept();
 
@@ -37,6 +39,7 @@ export default function SignQRCard(_props: {spec: Spec}) {
   let stickerHost!: HTMLDivElement;
   let preloader: HTMLElement | undefined;
   let stopped = false;
+  const [error, setError] = createSignal<HTMLElement>();
 
   let lastDrawnToken: Uint8Array | number[] | undefined;
   // * the order of the codes painted: by token (`gen`, a new token's code is newer than any repaint of an older one),
@@ -207,6 +210,8 @@ export default function SignQRCard(_props: {spec: Spec}) {
         default:
           console.error('SignQRCard: default error:', err);
           stopped = true;
+          stickerHost.replaceChildren(); // the spinner, or a code that has run out
+          setError(tooManyAttempts(err as ApiError) ?? i18n('Error.AnError'));
           break;
       }
 
@@ -253,6 +258,7 @@ export default function SignQRCard(_props: {spec: Spec}) {
         </MediaHeader>
       }
     >
+      <AuthCardError content={error()} />
       {helpList}
       <Button
         class="btn-primary btn-secondary btn-primary-transparent primary"

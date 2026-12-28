@@ -29,7 +29,8 @@ import MediaHeader from '@components/mediaHeader';
 import {PeerTitleTsx} from '@components/peerTitleTsx';
 import Table, {TableRow} from '@components/table';
 import {GiftAttributeValue} from '@components/stargifts/giftAttributeValue';
-import paymentsWrapCurrencyAmount, {formatNanoton} from '@helpers/paymentsWrapCurrencyAmount';
+import paymentsWrapCurrencyAmount, {formatNanoton, paymentsWrapExactPrice} from '@helpers/paymentsWrapCurrencyAmount';
+import {NANOTON_DECIMALS} from '@helpers/nanoton';
 import {FloatingStarsBalance} from '@components/popups/floatingStarsBalance';
 import {doubleAppWindowFrame} from '@helpers/appWindow';
 import {useAppConfig} from '@stores/appState';
@@ -44,7 +45,8 @@ export function transferStarGiftConfirmationPopup(options: {
   recipient: PeerId,
   managers?: AppManagers,
   fromOffer?: MessageAction.messageActionStarGiftPurchaseOffer
-  handleSubmit: () => MaybePromise<void>
+  /** `isCancelled`: the popup was closed while the submit was still on its way */
+  handleSubmit: (isCancelled: () => boolean) => MaybePromise<void>
   handleCancel?: () => MaybePromise<void>
 }) {
   const appConfig = useAppConfig()
@@ -52,6 +54,8 @@ export function transferStarGiftConfirmationPopup(options: {
   const transferStars = options.gift.saved?.transfer_stars ?? 0;
   const isFreeTransfer = !options.fromOffer && Number(transferStars) === 0
   let submitted = false
+  let submitting = false
+  let cancelled = false
 
   const tableContent = createMemo(() => {
     const {gift: {raw: gift, collectibleAttributes}} = options
@@ -96,7 +100,7 @@ export function transferStarGiftConfirmationPopup(options: {
       if(options.fromOffer.price._ === 'starsTonAmount') {
         const commission = appConfig.ton_stargift_resale_commission_permille ?? 800;
         const nanotonAfter = bigInt(options.fromOffer.price.amount as number).multiply(commission).divide(1000).toString()
-        amountAfterComission = i18n('SuggestedPosts.TONAmount', [formatNanoton(nanotonAfter, 2)])
+        amountAfterComission = i18n('SuggestedPosts.TONAmount', [formatNanoton(nanotonAfter, NANOTON_DECIMALS)])
       } else {
         const commission = appConfig.stars_stargift_resale_commission_permille ?? 800;
         amountAfterComission = i18n('Stars', [numberThousandSplitterForStars(Math.floor(
@@ -141,7 +145,7 @@ export function transferStarGiftConfirmationPopup(options: {
         <I18nTsx
           key="StarGiftOffer.AcceptOfferButton"
           args={[
-            paymentsWrapCurrencyAmount(options.fromOffer.price.amount, ton ? TON_CURRENCY : STARS_CURRENCY)
+            paymentsWrapExactPrice(options.fromOffer.price.amount, ton ? TON_CURRENCY : STARS_CURRENCY)
           ]}
         />
       );
@@ -167,6 +171,8 @@ export function transferStarGiftConfirmationPopup(options: {
         containerProps={{'aria-label': I18n.format('StarGiftTransfer', true)}}
         show={show()}
         onClose={() => {
+          // a submit that is through closes the popup itself, and its payment goes on
+          cancelled = submitting
           if(!submitted) {
             options.handleCancel?.()
           }
@@ -188,9 +194,13 @@ export function transferStarGiftConfirmationPopup(options: {
           </div>
         </PopupElement.Body>
         <PopupElement.Buttons class={styles.buttons}>
-          <PopupElement.Button callback={() => {
-            submitted = true
-            return options.handleSubmit()
+          <PopupElement.Button callback={async() => {
+            submitted = submitting = true
+            try {
+              await options.handleSubmit(() => cancelled)
+            } finally {
+              submitting = false
+            }
           }}>
             {submitButtonText()}
           </PopupElement.Button>
@@ -272,7 +282,7 @@ export default function transferStarGift(gift: MyStarGift, toPeerId?: PeerId, ma
       gift,
       recipient: peerId,
       managers: sessionManagers,
-      handleSubmit: async() => {
+      handleSubmit: async(isCancelled) => {
         const inputPeer = await sessionManagers.appPeersManager.getInputPeerById(peerId);
 
         if(Number(saved.transfer_stars ?? '0') === 0) {
@@ -293,7 +303,10 @@ export default function transferStarGift(gift: MyStarGift, toPeerId?: PeerId, ma
               stargift: input,
               to_id: inputPeer
             },
-            noShowIfStars: true
+            noShowIfStars: true,
+            // a gift opened from a message says what the transfer cost when it was sent
+            expectedPrice: {amount: saved.transfer_stars!, currency: STARS_CURRENCY},
+            isCancelled
           });
 
           popup.addEventListener('finish', (result) => {

@@ -1,4 +1,4 @@
-import {Component, createEffect, createResource, on, onCleanup, onMount} from 'solid-js';
+import {Component, createEffect, createResource, on, onCleanup, onMount, Show} from 'solid-js';
 import {createMutable} from 'solid-js/store';
 import {animateValue} from '@helpers/animateValue';
 import {getAppWindow} from '@helpers/appWindow';
@@ -34,6 +34,7 @@ type StateStore = {
   tooManyAttempts: boolean;
   passcode: string;
   isLogoutPopupOpen: boolean;
+  holdsWalletKeys?: boolean;
   gradientRenderer?: ChatBackgroundGradientRenderer;
 };
 
@@ -75,7 +76,8 @@ const PasscodeLockScreen: Component<{
     attempts = 0;
     const doc = container.ownerDocument;
     const trap = createFocusTrap(container);
-    trap.activate();
+    // * what else has the focus goes with the app closed behind the screen: nothing to give it back to, nor to keep
+    trap.activate(props.fromLockIcon ? undefined : doc.body);
     onCleanup(() => trap.deactivate());
 
     const lockIcon = props.fromLockIcon;
@@ -162,10 +164,16 @@ const PasscodeLockScreen: Component<{
     isSubmiting = true;
 
     try {
-      if(!(await canAttempt())) {
+      // * checked once the lock is over: till then another tab may be through with changing it
+      await apiManagerProxy.whenLockTaken();
+      const isAllowed = await canAttempt();
+      // * the field stays editable while the passcode is checked: a key made of anything but the checked one opens
+      // * the storage as an empty one
+      const {passcode} = store;
+      if(!isAllowed) {
         store.tooManyAttempts = true;
-      } else if(canSubmit() && await isMyPasscode(store.passcode)) {
-        await unlockWithPasscode(store.passcode);
+      } else if(canSubmit() && await isMyPasscode(passcode)) {
+        await unlockWithPasscode(passcode);
         props.onUnlock();
       } else {
         attempts ++;
@@ -243,7 +251,15 @@ const PasscodeLockScreen: Component<{
                   data-text-link
                   aria-label={I18n.format('LogOut', true)}
                   onClick={() => {
-                    store.isLogoutPopupOpen = true;
+                    // * a vault that cannot be read may hold keys all the same
+                    import('@lib/wallet/vault')
+                    .then(({default: WalletVault}) => WalletVault.holdsKeys())
+                    .catch(() => true)
+                    .then((value) => {
+                      // * no question before it is known what logging out would destroy
+                      store.holdsWalletKeys = value;
+                      store.isLogoutPopupOpen = true;
+                    });
                   }}
                 /> as HTMLButtonElement
               ]
@@ -255,9 +271,16 @@ const PasscodeLockScreen: Component<{
       <SimplePopup
         visible={store.isLogoutPopupOpen}
         title={i18n('LogOut')}
-        description={i18n('PasscodeLock.LogoutPopup.Description')}
+        description={<>
+          {i18n('PasscodeLock.LogoutPopup.Description')}
+          <Show when={store.holdsWalletKeys}>
+            <br /><br />{i18n('Wallet.Logout.Unknown')}
+          </Show>
+        </>}
         confirmButtonContent={i18n('LogOut')}
-        onConfirm={() => {
+        onConfirm={async() => {
+          // * the worker being left would be cut off in the middle, and what it tells is not heard
+          await apiManagerProxy.whenLockTaken();
           apiManagerProxy.invokeVoid('forceLogout', undefined);
         }}
         onClose={() => void(store.isLogoutPopupOpen = false)}

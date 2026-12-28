@@ -150,6 +150,27 @@ test('a save its session left is not shown as an error', async() => {
   expect(mocks.tab.close).not.toHaveBeenCalled();
 });
 
+test('a paid link with no price is not made: it would let everyone in for free', async() => {
+  await mount({isBroadcast: true});
+  const toggles = (mocks.tab.content as HTMLElement).querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  toggles[0].checked = true;
+  toggles[0].dispatchEvent(new Event('change'));
+  const price = () => Array.from((mocks.tab.content as HTMLElement).querySelectorAll<HTMLElement>('.input-field-input'))
+  .find((input) => input.textContent === '500')!;
+  const input = price();
+  input.textContent = '0';
+  simulateClickEvent(confirmButton());
+  await pause(0);
+  expect(exportChatInvite).not.toHaveBeenCalled();
+  expect(input.getAttribute('aria-invalid')).toBe('true');
+
+  input.textContent = '250';
+  exportChatInvite.mockResolvedValue({_: 'chatInviteExported'});
+  simulateClickEvent(confirmButton());
+  await vi.waitFor(() => expect(exportChatInvite).toHaveBeenCalled());
+  expect(exportChatInvite.mock.calls[0][0].stars).toBe(250);
+});
+
 describe('an edit of a link that asks an admin to approve each join', () => {
   const invite = {
     _: 'chatInviteExported',
@@ -206,7 +227,35 @@ describe('the expiry, by the server\'s clock', () => {
     await mount({invite: {_: 'chatInviteExported', pFlags: {}, link: 'https://t.me/+x', date: SERVER_NOW - HOUR, expire_date: SERVER_NOW + HOUR / 2}});
     simulateClickEvent(confirmButton());
     await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
-    expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBe(SERVER_NOW + HOUR / 2);
+    // * left out, it stays as the server has it
+    expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBeUndefined();
+  });
+
+  test('an expired link is shown so, and stays expired as its name is edited', async() => {
+    await mount({invite: {_: 'chatInviteExported', pFlags: {}, link: 'https://t.me/+x', date: SERVER_NOW - 2 * HOUR, expire_date: SERVER_NOW - HOUR}});
+    expect(expiryTitle()).toBe('' + (SERVER_NOW - HOUR));
+    expect(expiry().getAttribute('aria-valuetext')).toBe('ExportedInvitation.Status.Expired');
+    simulateClickEvent(confirmButton());
+    await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
+    expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBeUndefined();
+  });
+
+  test('an expired link opens again for good once "Never" is chosen', async() => {
+    await mount({invite: {_: 'chatInviteExported', pFlags: {}, link: 'https://t.me/+x', date: SERVER_NOW - 2 * HOUR, expire_date: SERVER_NOW - HOUR}});
+    expiry().value = expiry().max;
+    expiry().dispatchEvent(new Event('input'));
+    simulateClickEvent(confirmButton());
+    await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
+    expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBe(0);
+  });
+
+  test('an expired link opens again for the period chosen', async() => {
+    await mount({invite: {_: 'chatInviteExported', pFlags: {}, link: 'https://t.me/+x', date: SERVER_NOW - 2 * HOUR, expire_date: SERVER_NOW - HOUR}});
+    expiry().value = '1';
+    expiry().dispatchEvent(new Event('input'));
+    simulateClickEvent(confirmButton());
+    await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
+    expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBe(SERVER_NOW + 24 * HOUR);
   });
 
   const chooseAnHour = () => {

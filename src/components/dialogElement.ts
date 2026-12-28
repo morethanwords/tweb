@@ -29,6 +29,7 @@ import {BADGE_TRANSITION_TIME} from '@components/autonomousDialogList/constants'
 import {setRollingText} from '@components/animatedCounter';
 import {createUniqueId} from 'solid-js';
 import {toggleWarningBadge} from '@components/generateFakeIcon';
+import {hotHostsBy} from '@helpers/hotModule';
 
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
@@ -801,4 +802,4 @@ export class DialogElement {
   }
 }
 
-
+if(import.meta.hot) hotHostsBy(import.meta.hot, '.chatlist .row', DialogElement);

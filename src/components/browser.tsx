@@ -26,7 +26,7 @@ import copy from '@helpers/object/copy';
 import {filterButtonMenuItems} from '@components/buttonMenuToggle';
 import Animated, {SimpleAnimation} from '@helpers/solid/animations';
 import WebApp, {WebAppLaunchOptions} from '@components/webApp';
-import deferredPromise from '@helpers/cancellablePromise';
+import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import documentFragmentToNodes from '@helpers/dom/documentFragmentToNodes';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import wrapEmojiTextSpan from '@lib/richTextProcessor/wrapEmojiTextSpan';
@@ -924,6 +924,7 @@ function makeBrowserPage(props: BrowserPageProps, otherPages: BrowserPage[]): Br
 }
 
 let lastContext: BrowserContextValue | undefined;
+let lastExit: CancellablePromise<void> | undefined;
 // Track when the visible page was requested so a slow PDF cannot take over after the reader moves on.
 let pageShownAt = 0, nextShownRequestedAt: number | undefined;
 let disposingPageShown: boolean | undefined;
@@ -944,6 +945,7 @@ export function openInAppBrowser(page?: BrowserPageProps, behind?: boolean) {
     return;
   }
 
+  const exit = lastExit = deferredPromise<void>();
   createRoot((dispose) => {
     const pages: BrowserPageProps[] = [page];
 
@@ -957,6 +959,7 @@ export function openInAppBrowser(page?: BrowserPageProps, behind?: boolean) {
           onExit={() => {
             if(lastContext === store) lastContext = undefined;
             dispose();
+            exit.resolve();
           }}
         />
       </BrowserContext.Provider>
@@ -972,8 +975,10 @@ function isPageShown(page: BrowserPageProps | undefined) {
   return !!page && isInAppBrowserShown() && lastContext?.[0].page?.id === page.id;
 }
 
+/** Settles once it has faded out, its pages gone with it */
 export function closeInAppBrowser() {
   lastContext?.[1].destroy();
+  return lastExit;
 }
 
 const openingWebApps = new WeakMap<ReturnType<typeof getAccountSession>, Map<string, Promise<unknown>>>();
@@ -1692,7 +1697,11 @@ export function openInstantViewInAppBrowser({
     createComputed(() => {
       const loadedPage = pageResource();
       if(loadedPage) {
-        setPageStore(reconcile(loadedPage));
+        batch(() => {
+          setPageStore(reconcile(loadedPage));
+          // reconcile fills the store's own array, and the page's list of blocks wakes only for a new one
+          setPageStore('blocks', loadedPage.blocks.slice());
+        });
       }
     });
 

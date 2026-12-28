@@ -63,6 +63,7 @@ export const PollOption = (props: {
 
   result?: PollOptionResult;
   voteRestricted?: boolean;
+  readOnly?: boolean;
 }) => {
   const {TranslatableMessageTsx} = useHotReloadGuard();
   const contextProps = usePollMessageContentProps();
@@ -71,7 +72,7 @@ export const PollOption = (props: {
   let clickableAreaElement!: HTMLDivElement;
 
   const isShowingResult = createMemo(() => !!props.result);
-  const canActivate = createMemo(() => !isShowingResult() || props.voteRestricted);
+  const canActivate = createMemo(() => !props.readOnly && (!isShowingResult() || props.voteRestricted));
   const checked = createMemo(() => props.result?.chosen ?? props.checked);
   const showResultStats = createMemo(() => isShowingResult() && !props.hideResults);
   const labelId = createUniqueId();

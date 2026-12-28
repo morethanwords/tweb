@@ -6,6 +6,7 @@
 import {Message, Reaction} from '@layer';
 import {CheckboxFieldsField} from '@components/checkboxFields';
 import type {AppManagers} from '@lib/managers';
+import filterUnique from '@helpers/array/filterUnique';
 
 export type DeleteCheckboxFieldsField = CheckboxFieldsField & {
   peerId?: PeerId,
@@ -38,6 +39,10 @@ export const getNoModerateOptions = (): ModerateOptions => ({
   deleteAllReactions: false,
   banOrRestrict: false
 });
+
+export function getAuthorPeerIds(messages: {fromId?: PeerId}[]) {
+  return filterUnique(messages.map(({fromId}) => fromId).filter((id): id is PeerId => id !== undefined));
+}
 
 export function getCommunityId(managers: AppManagers, peerId: PeerId) {
   return managers.appCommunitiesManager?.getPeerLinkedCommunityId(peerId);

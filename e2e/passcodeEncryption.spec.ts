@@ -1,25 +1,16 @@
 import {test, expect, type Page} from '@playwright/test';
 import type {StateSettings} from '../src/config/state';
-import {joinDeepPath} from '../src/helpers/object/setDeepProperty';
 import {AUTH_KEY} from '../src/tests/fixtures/authKey';
-import {broadcastReload, chatsShown, countStartsAgain, mtprotoWorkers, openChats, readCommonStore, signInTo, siteNames, WITHOUT_TELEGRAM} from './siteWorkers.helpers';
+import {broadcastReload, chatsShown, countStartsAgain, enterPasscode, leaveIdle, lockScreen, mtprotoWorkers, openChats, PASSCODE, readCommonStore, sendOwnUser, setShortAutoLock, signIn, siteNames, turnPasscodeOn, USER_ID, WITHOUT_TELEGRAM, withTargets} from './siteWorkers.helpers';
 
 // Telegram is out of reach: the session is the one a sign-in stores, with a made-up key, and a change to the account
 // is an update the worker is handed as if from the server.
 
 test.use(WITHOUT_TELEGRAM);
 
-const USER_ID = 123456789;
-const PASSCODE = '1234';
-
-const lockScreen = (page: Page) => page.getByRole('textbox', {name: 'Enter your passcode'});
 const keptInTheClear = (page: Page) => page.evaluate((authKey) => {
   return Object.keys(localStorage).filter((key) => localStorage.getItem(key)?.includes(authKey)).sort();
 }, AUTH_KEY);
-
-const sendOwnUser = (page: Page) => page.evaluate((userId) => (window as any).rootScope.managers.appUsersManager.saveApiUsers([
-  {_: 'user', pFlags: {self: true}, id: userId, access_hash: '1', first_name: 'Ann', phone: '15550100'}
-]), USER_ID);
 
 const sendNewName = (page: Page, firstName: string) => page.evaluate(([userId, firstName]) => {
   // A tab that stops for the passcode may never answer this update, so leave the request unawaited.
@@ -27,22 +18,6 @@ const sendNewName = (page: Page, firstName: string) => page.evaluate(([userId, f
     _: 'updateUserName', user_id: userId, first_name: firstName, last_name: '', usernames: []
   });
 }, [USER_ID, firstName] as const).catch(() => {});
-
-async function turnPasscodeOn(page: Page, whileTurning?: () => Promise<void>) {
-  await page.bringToFront();
-  await page.locator('.sidebar-tools-button').click();
-  await page.getByRole('menuitem', {name: 'Settings'}).click();
-  await page.locator('.sidebar-slider-item.active .sidebar-header').getByRole('button', {name: 'Search'}).click();
-  await page.locator('.sidebar-slider-item.active:not(.item-main) .input-search-input').fill('passcode');
-  await page.locator('.sidebar-slider-item.active').getByText('Turn Passcode On', {exact: true}).click();
-  await page.locator('button.btn-primary', {hasText: 'Turn Passcode On'}).click();
-  await page.getByRole('textbox', {name: 'Enter a passcode'}).fill(PASSCODE);
-  await page.getByRole('button', {name: 'Next', exact: true}).click();
-  await page.getByRole('textbox', {name: 'Re-enter the passcode'}).fill(PASSCODE);
-  await page.getByRole('button', {name: 'Set passcode'}).click();
-  await whileTurning?.();
-  await expect(page.getByRole('textbox', {name: 'Re-enter the passcode'})).toBeHidden({timeout: 30_000});
-}
 
 const makeNewPasscode = (page: Page, passcode: string) => page.evaluate(async(passcode) => {
   const {createEncryptionArtifactsForPasscode} = await (window as any).e2eImport('/src/lib/passcode/utils.ts');
@@ -134,8 +109,6 @@ async function openFrozenTab(page: Page, silent?: boolean) {
   return tab;
 }
 
-const signIn = (page: Page, url: string) => signInTo(page, url, [{userId: USER_ID, authKey: AUTH_KEY}]);
-
 // The site's tabs share one MTProto worker only while their URLs are the same (a SharedWorker is one per URL, and the
 // page's query goes into the worker's). A tab of another URL has to stop as well, or its worker writes the account it
 // read at its start back in the clear with the next change to it, behind the lock screen too.
@@ -155,8 +128,8 @@ test('a tab of another URL stops when the passcode is turned on, and writes no a
     return cache === (window as any).cacheBefore;
   });
   expect(await keepsDeletedCache()).toBe(true);
-  await sendOwnUser(first);
-  await sendOwnUser(second);
+  await sendOwnUser(first, USER_ID);
+  await sendOwnUser(second, USER_ID);
   await second.addInitScript((authKey) => {
     (window as any).keptAtStart = Object.keys(localStorage).filter((key) => localStorage.getItem(key)?.includes(authKey));
   }, AUTH_KEY);
@@ -191,8 +164,7 @@ test('with the network in the tab the keys go out of localStorage too, and the p
   await expect.poll(() => keptInTheClear(page)).toEqual([]);
 
   await page.reload();
-  await lockScreen(page).pressSequentially(PASSCODE);
-  await lockScreen(page).press('Enter');
+  await enterPasscode(page);
   await chatsShown(page);
   expect(await keptInTheClear(page)).toEqual([]);
 });
@@ -224,10 +196,7 @@ test('the passcode is on once the accounts are encrypted, and off once they are 
 
 test('the passcode turned off while every tab starts again is turned off whole', async({browser, context}) => {
   test.setTimeout(600_000);
-  const cdp = await browser.newBrowserCDPSession();
-  await cdp.send('Target.setDiscoverTargets', {discover: true});
-
-  try {
+  await withTargets(browser, async(cdp) => {
     const page = await context.newPage();
     await signIn(page, '/');
     await turnPasscodeOn(page);
@@ -247,9 +216,7 @@ test('the passcode turned off while every tab starts again is turned off whole',
     await chatsShown(page);
     expect(await isPasscodeOn(reader)).toBe(false);
     expect(await keptInTheClear(reader)).toContain('account1');
-  } finally {
-    await cdp.detach().catch(() => {});
-  }
+  });
 });
 
 test('the client locked by itself while the passcode is being changed is locked at once, and it is changed whole', async({context}) => {
@@ -260,7 +227,7 @@ test('the client locked by itself while the passcode is being changed is locked 
   await turnPasscodeOn(page);
   await expect.poll(() => keptInTheClear(page)).toEqual([]);
   // Set the auto-lock delay before re-encryption because settings writes are held during the passcode change.
-  await page.evaluate((key) => (window as any).rootScope.managers.appStateManager.setByKey(key, 0.02), joinDeepPath('settings', 'passcode', 'autoLockTimeoutMins'));
+  await setShortAutoLock(page);
   const reader = await openReader(page);
   await reader.evaluate(() => {
     const channel = new BroadcastChannel((window as any).site.channel);
@@ -278,18 +245,14 @@ test('the client locked by itself while the passcode is being changed is locked 
   });
   await expect.poll(() => passcodeChange(reader, 'held'), {timeout: 30_000}).toBe(true);
 
-  await page.evaluate(() => {
-    (window as any).apiManagerProxy.updateTabStateIdle(false);
-    (window as any).apiManagerProxy.updateTabStateIdle(true);
-  });
+  await leaveIdle(page);
   await reader.evaluate(() => (window as any).locked);
   expect(await page.evaluate(() => (window as any).apiManagerProxy.invoke('isLocked', undefined)), 'locked at once').toBe(true);
   expect(count.startsAgain, 'the tab waits for its change').toBe(0);
 
   await letGo(reader);
   await expect.poll(() => count.startsAgain, {timeout: 60_000}).toBeGreaterThan(0);
-  await lockScreen(page).pressSequentially(NEW_PASSCODE, {timeout: 240_000});
-  await lockScreen(page).press('Enter');
+  await enterPasscode(page, NEW_PASSCODE, 240_000);
   await chatsShown(page);
   expect(await keptInTheClear(reader)).toEqual([]);
 });
@@ -383,8 +346,7 @@ test('the passcode turned on in two tabs at once is turned on once, and the acco
 
   await other.close();
   await page.reload();
-  await lockScreen(page).pressSequentially(PASSCODE, {timeout: 240_000});
-  await lockScreen(page).press('Enter');
+  await enterPasscode(page, PASSCODE, 240_000);
   await chatsShown(page);
   expect(await keptInTheClear(page)).toEqual([]);
 });

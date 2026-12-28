@@ -207,7 +207,7 @@ export async function resolveSendRequest(store: WalletStore, request: WalletSend
   } else if(input.kind !== 'search') {
     recipient = (await resolveRecipientInput(store, input)).recipient;
   } else {
-    const user = await store.managers.appUsersManager.resolveUserByUsername(to.replace(/^@/, ''));
+    const user = await store.managers.appUsersManager.resolveUserByUsername(to.replace(/^@/, ''), true);
     if(!user) {
       throw walletError('WALLET_USER_UNAVAILABLE');
     }

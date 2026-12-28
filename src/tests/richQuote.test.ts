@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {PageBlock, PageListOrderedItem, RichText} from '@layer';
-import {bold, callback, concat, details, emoji, linkStyled, paragraph, plain, textUrl} from '@/tests/helpers/richText';
+import {cell, bold, callback, concat, details, emoji, linkStyled, paragraph, plain, textUrl} from '@/tests/helpers/richText';
 import {getRichTextFlatText as getRichTextFlatTextOf, richMessageToPlainMessage} from '@lib/richMessage';
 import {
   getReplyQuote,
@@ -19,7 +19,6 @@ import {
 const italic = (text: RichText): RichText => ({_: 'textItalic', text});
 const math = (source: string): RichText => ({_: 'textMath', source});
 const caption = (text: string, credit: string) => ({_: 'pageCaption' as const, text: plain(text), credit: plain(credit)});
-const cell = (text: string): any => ({_: 'pageTableCell', pFlags: {}, text: plain(text)});
 
 const quote = (nodes: RichQuoteNode[], start: [number, number], end: [number, number], maxLength = 1024) => {
   const result = makeRichQuote(nodes, {index: start[0], offset: start[1]}, {index: end[0], offset: end[1]}, maxLength);

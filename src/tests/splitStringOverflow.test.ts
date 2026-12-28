@@ -25,6 +25,16 @@ describe('splitStringByLength overflow path', () => {
     assertValidSplit(str, parts, 10);
   });
 
+  test.each([
+    ['a long message of emoji', 'a' + '😂'.repeat(3000), 4096, 1],
+    ['a limit under one character\'s length', '😂', 1, 0]
+  ])('%s: between characters where they fit', (_, str, maxLength, whole) => {
+    const parts = splitStringByLength(str, maxLength);
+    assertValidSplit(str, parts, maxLength);
+    // * half of a character cannot be sent: it throws
+    if(whole) expect(() => parts.forEach((part) => encodeURIComponent(part))).not.toThrow();
+  });
+
   test('multiple oversized tokens', () => {
     const str = 'X'.repeat(35) + ' yy ' + 'Z'.repeat(28) + ' end';
     const parts = splitStringByLength(str, 10);

@@ -6,7 +6,7 @@ const PORT = e2ePort('workers');
 
 export default defineConfig({
   ...base,
-  testMatch: /(?:^|\/)(?:passcodeEncryption|siteReloadWorkers|siteSettingsWorkers|slotManagersStartAgain|serviceWorkerMtprotoWorkers|cryptoPoolTabs|signInPushSubscription)\.spec\.ts$/,
+  testMatch: /(?:^|\/)(?:passcodeEncryption|passcodeLock|siteReloadWorkers|siteSettingsWorkers|slotManagersStartAgain|serviceWorkerMtprotoWorkers|cryptoPoolTabs|signInPushSubscription)\.spec\.ts$/,
   use: {
     ...base.use,
     baseURL: `http://localhost:${PORT}/`

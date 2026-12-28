@@ -1,3 +1,4 @@
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import {CodeInputField} from '@components/codeInputField';
 import {createEffect, createSignal, JSX, onCleanup, onMount, Show} from 'solid-js';
 
@@ -159,7 +160,7 @@ export function EnterEmailStep(props: {
     onCleanup(focusWhenSettled(inputRef.input));
 
     subscribeOn(inputRef.input)('keydown', (e) => {
-      if(e.key === 'Enter') {
+      if(e.key === 'Enter' && !isImeKeyEvent(e)) {
         e.preventDefault();
         onSubmit();
       }

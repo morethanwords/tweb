@@ -48,6 +48,7 @@ export default class EncryptionKeyStore extends StaticUtilityClass {
 
   public static resetDeferred() {
     this.key = null;
-    this.deferred = deferredPromise();
+    // whoever waits for the key since an earlier lock goes on waiting for the same one
+    this.deferred ??= deferredPromise();
   }
 }

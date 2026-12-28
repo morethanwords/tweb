@@ -127,6 +127,8 @@ import IS_CALL_SUPPORTED from '@environment/callSupport';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
+import {hotHost} from '@helpers/hotModule';
+import {getAppWindow} from '@helpers/appWindow';
 
 
 type SearchInitResult = {
@@ -157,7 +159,6 @@ export class AppSidebarLeft extends SidebarSlider {
 
   private newBtnMenu: HTMLElement;
 
-  private searchGroups: {[k in 'contacts' | 'globalContacts' | 'messages' | 'people' | 'recent']: SearchGroup} = {} as any;
   public searchSuper: AppSearchSuper | undefined;
   private searchInitResult: SearchInitResult | undefined;
   private get isSearchActive() {
@@ -448,6 +449,7 @@ export class AppSidebarLeft extends SidebarSlider {
 
     this.buttonsContainer.parentElement!.prepend(this.searchTriggerWhenCollapsed);
 
+    const sidebarOverlay = document.querySelector('.sidebar-left-overlay');
     createRoot(() => {
       const [hasFoldersSidebar] = useHasFoldersSidebar();
       const [isCollapsed] = useIsSidebarCollapsed();
@@ -458,6 +460,9 @@ export class AppSidebarLeft extends SidebarSlider {
           isCollapsed() &&
           !hasOpenLeftTabs();
         this.searchTriggerWhenCollapsed.classList.toggle('is-visible', visible);
+      });
+      createEffect(() => {
+        sidebarOverlay?.classList.toggle('is-visible', isCollapsed() && hasOpenLeftTabs());
       });
     });
 
@@ -479,7 +484,6 @@ export class AppSidebarLeft extends SidebarSlider {
       });
     });
 
-    const sidebarOverlay = document.querySelector('.sidebar-left-overlay');
     sidebarOverlay?.addEventListener('click', () => {
       void this.closeTabsBefore(noop);
     });
@@ -649,9 +653,10 @@ export class AppSidebarLeft extends SidebarSlider {
       if(!appDialogsManager.forumTab)
         appDialogsManager.xd?.toggleAvatarUnreadBadges(false, 0);
     } else {
+      const foldersSidebar = this.sidebarEl.ownerDocument.getElementById('folders-sidebar');
+      foldersSidebar?.classList.add('hide-add-folders');
       this.sidebarEl.classList.add(
         'force-fixed',
-        'hide-add-folders',
         'force-chatlist-thin'
       );
 
@@ -659,9 +664,9 @@ export class AppSidebarLeft extends SidebarSlider {
       this.collapseAnimation = pause(ANIMATION_TIME + DELAY_AFTER_ANIMATION).then(() => {
         this.sidebarEl.classList.remove(
           'force-fixed',
-          'hide-add-folders',
           'force-chatlist-thin'
         );
+        foldersSidebar?.classList.remove('hide-add-folders');
 
         appDialogsManager.xd.toggleAvatarUnreadBadges(true, 0);
 
@@ -940,6 +945,9 @@ export class AppSidebarLeft extends SidebarSlider {
         buttons.splice(0, 0, ...accountButtons);
 
         filteredButtons.splice(0, filteredButtons.length, ...buttons);
+      },
+      onCloseAfter: () => {
+        filteredButtons.splice(0, filteredButtons.length, ...filteredButtonsSliced);
       },
       onOpen: () => {
         moreSubmenu.onOpen?.();
@@ -1259,7 +1267,7 @@ export class AppSidebarLeft extends SidebarSlider {
     // * search left its groups (their roots and lists) registered there
     const searchMiddlewareHelper = this.middlewareHelper.get().create();
     const middleware = searchMiddlewareHelper.get();
-    this.searchGroups = {
+    const searchGroups: {[k in 'contacts' | 'globalContacts' | 'messages' | 'people' | 'recent']: SearchGroup} = {
       contacts: createSearchGroup({name: 'SearchAllChatsShort', type: 'contacts', onFound: close, middleware}),
       globalContacts: createSearchGroup({name: 'GlobalSearch', type: 'contacts', onFound: close, middleware}),
       messages: createSearchGroup({name: 'SearchMessages', type: 'messages', middleware}),
@@ -1277,7 +1285,7 @@ export class AppSidebarLeft extends SidebarSlider {
       })
     };
 
-    this.searchGroups.messages.createPlaceholder = () => {
+    searchGroups.messages.createPlaceholder = () => {
       const placeholder = new EmptySearchPlaceholder;
       const canSearchAllChats = chatTypeMenu.props.selected !== 'all' && !chatTypeMenu.props.hidden;
       if(canSearchAllChats)
@@ -1298,7 +1306,7 @@ export class AppSidebarLeft extends SidebarSlider {
       selected: 'all'
     });
 
-    this.searchGroups.messages.setNameRight({
+    searchGroups.messages.setNameRight({
       children: chatTypeMenu
     });
 
@@ -1338,7 +1346,7 @@ export class AppSidebarLeft extends SidebarSlider {
         type: 'voice'
       }],
       scrollable,
-      searchGroups: this.searchGroups,
+      searchGroups,
       asChatList: true,
       hideEmptyTabs: false,
       showSender: true,
@@ -1347,15 +1355,15 @@ export class AppSidebarLeft extends SidebarSlider {
     });
 
     const dialogContextMenus = [
-      this.searchGroups.contacts.list,
-      this.searchGroups.globalContacts.list,
-      this.searchGroups.messages.list,
-      this.searchGroups.people.list,
-      this.searchGroups.recent.list,
+      searchGroups.contacts.list,
+      searchGroups.globalContacts.list,
+      searchGroups.messages.list,
+      searchGroups.people.list,
+      searchGroups.recent.list,
       searchSuper.mediaTabs.find((tab) => tab.type === 'channels')?.contentTab
     ].filter((list): list is HTMLElement => !!list).map((list) => new DialogsContextMenu(this.managers, {
       useDialogFolder: true,
-      recentSearch: list === this.searchGroups.recent.list
+      recentSearch: list === searchGroups.recent.list
     }).attach(list));
 
     let prevTab: SearchSuperMediaType;
@@ -1892,7 +1900,8 @@ export class AppSidebarLeft extends SidebarSlider {
     attachClickEvent(this.backBtn, (e) => {
       appNavigationController.removeByType('global-search');
 
-      transition(0);
+      // * out of sight the animation would stand still, and the results stay till it is over
+      transition(0, !getAppWindow().document.hidden);
       this.buttonsContainer.classList.remove('is-visible');
       this.isSearchActive = false;
       this.onSomethingOpenInsideChange();
@@ -1925,7 +1934,7 @@ export class AppSidebarLeft extends SidebarSlider {
       chatTypeMenu.props.selected = 'all';
     }, {listenerSetter: searchListenerSetter});
 
-    this.searchGroups.recent.setNameRight({
+    searchGroups.recent.setNameRight({
       onClick: () => {
         const managers = bindManagersToSession(this.managers);
         confirmationPopup({
@@ -1936,7 +1945,7 @@ export class AppSidebarLeft extends SidebarSlider {
           }
         }).then(() => {
           return managers.appUsersManager.clearRecentSearch().then(() => {
-            this.searchGroups.recent.clear();
+            searchGroups.recent.clear();
           });
         });
       },
@@ -1961,6 +1970,19 @@ export class AppSidebarLeft extends SidebarSlider {
         updatePicked();
       });
     };
+
+    // filled by hand all over: a hot update opens another with the same query
+    if(import.meta.hot) hotHost(import.meta.hot, searchContainer, {rerender: async() => {
+      const {value} = this.inputSearch, tab = searchSuper.mediaTabs.indexOf(searchSuper.mediaTab), session = getAccountSession();
+      this.closeSearch();
+      while(this.searchSuper === searchSuper) await pause(50);
+      if(isSessionLeaving(session)) return;
+      clearTimeout(hideNewBtnMenuTimeout);
+      this.initSearch().open(false);
+      this.searchSuper?.selectTab?.(tab, false);
+      this.inputSearch.value = value;
+      this.inputSearch.onChange?.(value);
+    }});
 
     return this.searchInitResult = {
       open: (focus = true) => {

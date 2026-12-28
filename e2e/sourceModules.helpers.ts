@@ -9,7 +9,8 @@ declare global {
 export function hasSourceModules(page: Page) {
   return page.evaluate(() => {
     const w = window as any;
-    const available = typeof w.e2eImport === 'function' || !!document.querySelector('script[src*="src/index.ts"]');
+    // the bundled preview answers for the modules that have run in the page (scripts/bundled-dev.ts)
+    const available = typeof w.e2eImport === 'function' || !!document.querySelector('script[src*="src/index.ts"]') || !!w.__rolldown_runtime__;
     if(available && !w.__e2eLoadModule) {
       w.__e2eLoadModule = (p: string) => w.e2eImport ? w.e2eImport(p) : import(/* @vite-ignore */ p);
     }

@@ -19,7 +19,9 @@ $tab-icon-size: 1.6875rem;
   border-radius: $border-radius-big;
   z-index: 4;
   box-shadow: 0px 0px 16px 0px rgba(0, 0, 0, .15);
-  overflow: hidden;
+  // * `clip`, not `hidden`: a page in a frame that focuses or scrolls to something of its own scrolls the hidden boxes around the
+  // * frame as well, and in the minimized panel that took the header away
+  overflow: clip;
 
   // Keep backdrop-filter off the panel itself: wrapping the opaque body and nested
   // PDF iframes/canvases in a full-panel BackdropFilter render pass causes Chromium on

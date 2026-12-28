@@ -13,19 +13,19 @@
 //                                                      updates grew past scripts/import-graph.budget.json
 //   any of them with --cut a.ts,b.ts: what if those modules were imported only from the app's root
 
-import esbuild from 'esbuild';
 import {parseAst} from 'vite';
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {reachable, stronglyConnected} from './graph.mjs';
+import {acceptsItself, isComponentFunction, isComponentName, setsUpAtTopLevel} from './hot-module-transform.mjs';
+import {explicitAccepts, specifierResolver} from './hot-accepts.mjs';
+import {acceptedByOthers, importGraph as bundleGraph, PAGE_ENTRY, workerEntries} from './worker-modules.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 if(process.cwd() !== ROOT) process.chdir(ROOT);
 const BUDGET_PATH = 'scripts/import-graph.budget.json';
-const PAGE_ENTRY = 'src/index.ts';
 const WORKER_SIDE = /^src\/lib\/(appManagers|mtproto|crypto|storages|mainWorker|serviceWorker|calls)\//;
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
 const TEST_SKIP_DIRS = new Set(['node_modules', 'dist', '.claude', '.pnpm-store', 'cypress', '.idea', '.git', '.cache',
@@ -42,30 +42,7 @@ const isAppModule = (f) => f.startsWith('src/') && !f.startsWith('src/vendor/') 
 const percent = (n, of) => (100 * n / of).toFixed(0) + '%';
 const pad = (s, n) => String(s).padStart(n);
 
-const externalize = {
-  name: 'externalize',
-  setup(build) {
-    build.onResolve({filter: /\?|\.(s?css|svg|png|jpe?g|webp|gif|wasm|woff2?|ttf|html|hbs|mp3|tgs|lottie)$/}, (a) => ({path: a.path, external: true}));
-  }
-};
-
-async function importGraph(entryPoints) {
-  const result = await esbuild.build({
-    entryPoints, bundle: true, write: false, metafile: true, splitting: true, format: 'esm',
-    outdir: path.join(os.tmpdir(), 'import-graph-out'), platform: 'node', packages: 'external', logLevel: 'silent',
-    jsx: 'preserve', plugins: [externalize]
-  }).catch((e) => e);
-  if(!result.metafile) {
-    throw new Error('esbuild failed:\n' + (result.errors || []).slice(0, 5).map((e) => e.text + ' @ ' + e.location?.file).join('\n'));
-  }
-  const {inputs} = result.metafile;
-  const graph = new Map();
-  for(const [file, input] of Object.entries(inputs)) {
-    const keep = (i) => !i.external && inputs[i.path] && (!cutTo.has(i.path) || CUT_ROOTS.has(file) || TEST_FILE.test(file));
-    graph.set(file, input.imports.filter(keep).map((i) => ({to: i.path, kind: i.kind})));
-  }
-  return graph;
-}
+const importGraph = (entryPoints) => bundleGraph(entryPoints, ROOT, (from, to) => !cutTo.has(to) || CUT_ROOTS.has(from) || TEST_FILE.test(from));
 
 const edgesOf = (graph, skip) => (u) => (graph.get(u) || []).filter((e) => !skip?.(u, e.to)).map((e) => e.to);
 
@@ -113,94 +90,10 @@ function reachSummary(graph, reach) {
 }
 const formatReach = (s) => `an edit reaches on average ${s.mean} test files (median ${s.median}, p75 ${s.p75}); ${s.over100} of ${s.modules} modules reach 100+`;
 
-function workerEntries() {
-  const found = ['sw.ts'];
-  const walk = (dir) => {
-    for(const entry of fs.readdirSync(dir, {withFileTypes: true})) {
-      const p = path.join(dir, entry.name);
-      if(entry.isDirectory()) {
-        if(entry.name !== 'tests' && entry.name !== 'vendor') walk(p);
-      } else if(/\.worker\.[jt]s$/.test(entry.name)) {
-        found.push(p);
-      }
-    }
-  };
-  walk('src');
-  return found;
-}
-
-const TS_PATHS = (() => {
-  const paths = {};
-  const text = fs.readFileSync('tsconfig.json', 'utf8');
-  for(const [, key, target] of text.matchAll(/"([^"]+)":\s*\["\.\/([^"]+)"\]/g)) paths[key] = target;
-  return paths;
-})();
-
-const EXTENSIONS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '/index.ts', '/index.tsx', '/index.js'];
-function resolveSpecifier(from, specifier, known) {
-  let base;
-  if(specifier.startsWith('.')) base = path.join(path.dirname(from), specifier);
-  else if(specifier.startsWith('/')) base = specifier.slice(1);
-  else {
-    for(const [key, target] of Object.entries(TS_PATHS)) {
-      if(key.endsWith('/*') ? specifier.startsWith(key.slice(0, -1)) : specifier === key) {
-        base = key.endsWith('/*') ? target.slice(0, -1) + specifier.slice(key.length - 1) : target;
-        break;
-      }
-    }
-  }
-  if(!base) return;
-  base = base.replace(/\?.*$/, '');
-  return EXTENSIONS.map((ext) => base + ext).find((f) => known.has(f));
-}
-
-/** visits every node; with topLevelOnly, not the insides of functions and classes (code that runs later, if ever) */
-function walkAst(node, visit, topLevelOnly) {
-  if(!node || typeof node !== 'object') return;
-  if(Array.isArray(node)) {
-    for(const child of node) walkAst(child, visit, topLevelOnly);
-    return;
-  }
-  if(typeof node.type === 'string') {
-    visit(node);
-    if(topLevelOnly && node.type === 'CallExpression' && /^(Arrow)?FunctionExpression$/.test(node.callee.type)) {
-      walkAst(node.callee.body, visit, topLevelOnly);
-      walkAst(node.arguments, visit, topLevelOnly);
-      return;
-    }
-    if(topLevelOnly && /^(Function|ArrowFunction|Class)(Declaration|Expression)$/.test(node.type)) return;
-  }
-  for(const key in node) {
-    if(key !== 'type' && key !== 'start' && key !== 'end') walkAst(node[key], visit, topLevelOnly);
-  }
-}
-
-const isImportMetaHot = (n) => n?.type === 'MemberExpression' && !n.computed && n.property.name === 'hot' &&
-  n.object.type === 'MetaProperty' && n.object.meta.name === 'import' && n.object.property.name === 'meta';
-
-/** `import.meta.hot.accept(...)` calls, as Vite's lexer reads them: no argument or a callback accepts the module itself */
-function explicitAccepts(ast) {
-  let self = false;
-  const deps = [];
-  walkAst(ast, (n) => {
-    if(n.type !== 'CallExpression' || n.callee.type !== 'MemberExpression' || n.callee.property.name !== 'accept' ||
-      !isImportMetaHot(n.callee.object)) return;
-    const [first] = n.arguments;
-    if(first?.type === 'Literal' && typeof first.value === 'string') deps.push(first.value);
-    else if(first?.type === 'TemplateLiteral' && !first.expressions.length) deps.push(first.quasis[0].value.cooked);
-    else if(first?.type === 'ArrayExpression') deps.push(...first.elements.map((e) => e.value));
-    else self = true;
-  });
-  return {self, deps};
-}
-
 const unwrap = (n) => {
   while(n && /^(ParenthesizedExpression|TSAsExpression|TSSatisfiesExpression|TSNonNullExpression|TSInstantiationExpression|TSTypeAssertion)$/.test(n.type)) n = n.expression;
   return n;
 };
-const isComponentish = (name) => name && name[0] >= 'A' && name[0] <= 'Z';
-const isComponentFunction = (fn) => fn && /^(FunctionExpression|ArrowFunctionExpression|FunctionDeclaration)$/.test(fn.type) &&
-  !fn.async && !fn.generator && fn.params.length < 2;
 
 function solidRefreshAccepts(ast, source) {
   if(/\/\*\s*@refresh (skip|reload)\s*\*\//.test(source)) return false; // reload declines: Vite goes on to the importers
@@ -212,11 +105,11 @@ function solidRefreshAccepts(ast, source) {
   }
   for(let n of ast.body) {
     if(n.type === 'ExportNamedDeclaration' || n.type === 'ExportDefaultDeclaration') n = n.declaration;
-    if(n?.type === 'FunctionDeclaration' && isComponentish(n.id?.name) && isComponentFunction(n)) return true;
+    if(n?.type === 'FunctionDeclaration' && isComponentName(n.id?.name) && isComponentFunction(n)) return true;
     if(n?.type !== 'VariableDeclaration') continue;
     for(const d of n.declarations) {
       if(d.id.type !== 'Identifier' || !d.init) continue;
-      if(isComponentish(d.id.name) && isComponentFunction(unwrap(d.init))) return true;
+      if(isComponentName(d.id.name) && isComponentFunction(unwrap(d.init))) return true;
       const call = unwrap(d.init);
       if(call.type === 'CallExpression' && unwrap(call.callee).type === 'Identifier' && contexts.has(unwrap(call.callee).name)) return true;
     }
@@ -228,6 +121,7 @@ function staticBoundaries(files) {
   const self = new Set();
   const depAccepts = new Map();
   const known = new Set(files);
+  const resolveSpecifier = specifierResolver(ROOT, (file) => known.has(file));
   for(const file of files) {
     const source = fs.readFileSync(file, 'utf8');
     if(!source.includes('import.meta.hot') && !/\.[jt]sx$/.test(file)) continue;
@@ -235,7 +129,7 @@ function staticBoundaries(files) {
     const ast = parseAst(source, {lang});
     const explicit = explicitAccepts(ast);
     if(explicit.self || (/\.[jt]sx$/.test(file) && solidRefreshAccepts(ast, source))) self.add(file);
-    const deps = explicit.deps.map((d) => resolveSpecifier(file, d, known)).filter(Boolean);
+    const deps = explicit.deps.map((d) => resolveSpecifier(file, d)).filter(Boolean);
     if(deps.length) depAccepts.set(file, new Set(deps));
   }
   return {self, depAccepts};
@@ -245,6 +139,7 @@ async function liveBoundaries(files, port) {
   const self = new Set();
   const depAccepts = new Map();
   const known = new Set(files);
+  const resolveSpecifier = specifierResolver(ROOT, (file) => known.has(file));
   const queue = [...files];
   await Promise.all(Array.from({length: 16}, async() => {
     while(queue.length) {
@@ -254,7 +149,7 @@ async function liveBoundaries(files, port) {
       if(!response.ok || !code.includes('import.meta.hot')) continue;
       const explicit = explicitAccepts(parseAst(code, {lang: 'js'}));
       if(explicit.self) self.add(file);
-      const deps = explicit.deps.map((d) => resolveSpecifier(file, d, known)).filter(Boolean);
+      const deps = explicit.deps.map((d) => resolveSpecifier(file, d)).filter(Boolean);
       if(deps.length) depAccepts.set(file, new Set(deps));
     }
   }));
@@ -262,7 +157,7 @@ async function liveBoundaries(files, port) {
 }
 
 export async function hmrGraph({live, loaded, boot} = {}) {
-  const workers = workerEntries();
+  const workers = workerEntries(ROOT);
   const graph = await importGraph([PAGE_ENTRY, ...workers]);
   if(loaded || boot) {
     const bootImports = [...BOOT_IMPORTS, ...graph.get(BOOT_IMPORTS[0]).filter((e) => e.kind === 'dynamic-import').map((e) => e.to)];
@@ -282,14 +177,31 @@ export async function hmrGraph({live, loaded, boot} = {}) {
   const workerSide = new Set(files.filter((f) => !page.has(f) || WORKER_SIDE.test(f)));
   const inWorkers = new Set(workers.flatMap((w) => [...closure(graph, w)]));
   const sharedWithWorkers = new Set(files.filter((f) => page.has(f) && inWorkers.has(f)));
-  return {graph, files, importers, workers, page, workerSide, sharedWithWorkers, ...boundaries};
+  const forced = new Set();
+  // the dev server has every other module take its own updates (scripts/hot-reload-plugin.mjs)
+  if(!live) {
+    const byName = acceptedByOthers(ROOT);
+    for(const f of files) {
+      if(f === PAGE_ENTRY || byName.has(f) || inWorkers.has(f) || !isAppModule(f)) continue;
+      const source = fs.readFileSync(f, 'utf8');
+      if(/@refresh skip/.test(source)) {
+        // it takes its update to reload the page, whoever imports it
+        forced.add(f);
+        boundaries.self.delete(f);
+      } else if(acceptsItself(source, path.extname(f).slice(1))) {
+        boundaries.self.add(f);
+      }
+    }
+  }
+  return {graph, files, importers, workers, forced, page, workerSide, sharedWithWorkers, ...boundaries};
 }
 
 export function reloading(h, {roots, accepting = h.self} = {}) {
-  roots ??= h.files.filter((f) => !h.importers.get(f).size);
+  // the page imports a worker's entry too (?noWorker=1), and its own chain stops there: the worker's is another
+  roots ??= [...h.files.filter((f) => !h.importers.get(f).size), ...h.workers];
   const out = new Set();
   const stack = [];
-  for(const r of roots) if(!accepting.has(r)) out.add(r), stack.push(r);
+  for(const r of [...roots, ...h.forced ?? []]) if(!accepting.has(r)) out.add(r), stack.push(r);
   while(stack.length) {
     const u = stack.pop();
     const accepted = h.depAccepts.get(u);
@@ -368,13 +280,6 @@ function funnels(h, steps) {
 // A boundary that runs again imports anew whatever in its closure carries a newer ?t= stamp, so a stateful module below an
 // earlier hot update comes back as a second instance (a second appImManager, a define() that throws). A reload resets the stamps.
 
-const BUILTINS = new Set(['Map', 'Set', 'WeakMap', 'WeakSet', 'WeakRef', 'Array', 'Object', 'RegExp', 'Date', 'Error', 'Promise',
-  'URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'Uint8Array', 'Uint8ClampedArray', 'Uint16Array', 'Uint32Array', 'Int8Array',
-  'Int16Array', 'Int32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'DataView', 'ArrayBuffer',
-  'Intl', 'BroadcastChannel', 'Image', 'Blob', 'OffscreenCanvas', 'FinalizationRegistry', 'AbortController', 'Function']);
-const STATE_CALLS = new Set(['createRoot', 'createSignal', 'createStore', 'createMutable', 'createReaction', 'setInterval']);
-const LISTEN_CALLS = new Set(['addEventListener', 'addMultipleEventsListeners', 'setInterval']);
-
 /** Modules that make a second copy of what they set up when run again: a top-level construct of a class, Solid root, signal or store, a custom element, a listener. A declaration's value is no hazard, nor a `define` behind `if(!customElements.get(name))` */
 export function statefulModules(h) {
   const out = new Set();
@@ -383,26 +288,7 @@ export function statefulModules(h) {
     const source = fs.readFileSync(f, 'utf8');
     if(!/new [A-Z]|create(Root|Signal|Store|Mutable|Reaction|Context|ComponentContext)\(|\.define\(|addEventListener\(|addMultipleEventsListeners\(|setInterval\(/.test(source)) continue;
     const ast = parseAst(source, {lang: /\.tsx$/.test(f) ? 'tsx' : /\.ts$/.test(f) ? 'ts' : 'jsx'});
-    const contextCalls = ['createContext', 'createComponentContext'];
-    const stateful = ast.body.some((statement) => {
-      if(statement.type === 'IfStatement' && /customElements\.get\(/.test(source.slice(statement.test.start, statement.test.end))) return false;
-      const declaration = statement.type === 'ExportNamedDeclaration' || statement.type === 'ExportDefaultDeclaration' ? statement.declaration : statement;
-      if(declaration && (declaration.type === 'VariableDeclaration' || statement.type === 'ExportDefaultDeclaration')) return false;
-      let found = false;
-      walkAst(statement, (n) => {
-        if(found || n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression' ||
-          n.type === 'ClassDeclaration' || n.type === 'ClassExpression') return;
-        if(n.type === 'NewExpression' && n.callee.type === 'Identifier' && !BUILTINS.has(n.callee.name)) found = true;
-        else if(n.type === 'CallExpression') {
-          const callee = n.callee;
-          if(callee.type === 'Identifier' && (STATE_CALLS.has(callee.name) || contextCalls.includes(callee.name))) found = true;
-          else if(callee.type === 'MemberExpression' && callee.property.name === 'define' && callee.object.name === 'customElements') found = true;
-          else if(callee.type === 'MemberExpression' && LISTEN_CALLS.has(callee.property.name)) found = true;
-        }
-      }, true);
-      return found;
-    });
-    if(stateful) out.add(f);
+    if(setsUpAtTopLevel(ast, source)) out.add(f);
   }
   return out;
 }
@@ -455,7 +341,7 @@ export function why(h, file) {
   while(queue.length) {
     const u = queue.shift();
     if(u !== file && h.self.has(u)) continue;
-    if(!h.importers.get(u).size && !rootsSeen.has(u)) {
+    if((!h.importers.get(u).size || h.forced?.has(u)) && !rootsSeen.has(u)) {
       rootsSeen.add(u);
       const chain = [];
       for(let at = u; at; at = prev.get(at)) chain.unshift(at);

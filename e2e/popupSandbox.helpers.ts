@@ -130,15 +130,17 @@ export async function withoutWebGL(page: Page) {
   });
 }
 
-export async function preparePopupSandbox(page: Page, keepPanel = true, {a11y = false}: {a11y?: boolean} = {}) {
-  await page.goto(a11y ? '/?popups=1&a11y=1' : '/?popups=1');
-  await page.waitForFunction(() => !!window.popupSandbox, null, {timeout: 30_000});
+export async function waitForPopupSandbox(page: Page, keepPanel: boolean, timeout: number) {
+  await page.waitForFunction(() => !!window.popupSandbox, null, {timeout});
   await page.evaluate(() => window.popupSandbox.ready());
   // The panel is a third of the window wide and popups are centred under it, so anything that measures or photographs a popup sees the panel instead.
-  if(!keepPanel) {
-    await page.evaluate(() => window.popupSandbox.hide());
-    await page.waitForTimeout(300);
-  }
+  if(!keepPanel) await page.evaluate(() => window.popupSandbox.hide());
+}
+
+export async function preparePopupSandbox(page: Page, keepPanel = true, {a11y = false, timeout = 30_000, baseURL = ''}: {a11y?: boolean, timeout?: number, baseURL?: string} = {}) {
+  await page.goto(baseURL + (a11y ? '/?popups=1&a11y=1' : '/?popups=1'));
+  await waitForPopupSandbox(page, keepPanel, timeout);
+  if(!keepPanel) await page.waitForTimeout(300);
 }
 
 /**
@@ -235,6 +237,17 @@ export async function openNewMediaStory(page: Page, id: string, {a11y = false}: 
   return openNewMediaPopup(page, id);
 }
 
+/** A picture put into the open attachment popup */
+export function addPicture(page: Page, width: number, height: number, name: string) {
+  return page.evaluate(async([width, height, name]) => {
+    const [{getCurrentNewMediaPopup}, {makeSandboxPicture}] = await Promise.all([
+      window.e2eImport('/src/components/popups/newMedia.tsx'),
+      window.e2eImport('/src/components/popupSandbox/stories/misc.ts')
+    ]);
+    getCurrentNewMediaPopup().addFiles([await makeSandboxPicture(width, height, name)]);
+  }, [width, height, name] as const);
+}
+
 /**
  * Sends what the attach popup holds - by Enter, or as `press` does - and tells of the `sendGrouped` calls it made, `count`
  * of them, what each sends
@@ -245,7 +258,8 @@ export async function sendGrouped(page: Page, count: number, press: () => Promis
   return getSentGroups(page, count);
 }
 
-export const ANIMATION_GIF_PATH = resolve(__dirname, '../src/tests/fixtures/ephemeralBot/media/animation.gif');
+// from the working directory: scripts/ui-check.mjs loads this file as a module, which has no __dirname
+export const ANIMATION_GIF_PATH = resolve('src/tests/fixtures/ephemeralBot/media/animation.gif');
 
 export async function putBehindPrice(page: Page, popup: Locator) {
   await popup.locator('.btn-menu-toggle').click();
@@ -267,7 +281,6 @@ export async function createTouchDispatcher(page: Page) {
 }
 
 export async function openMediaEditor(page: Page, story = 'newMedia') {
-  page.setDefaultTimeout(30_000);
   await preparePopupSandbox(page, true, {a11y: true});
   expect(await openStory(page, story)).toBeNull();
   const actions = page.getByRole('button', {name: 'Media actions', exact: true});

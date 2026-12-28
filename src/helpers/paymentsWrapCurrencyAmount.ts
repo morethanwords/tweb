@@ -3,7 +3,7 @@ import Currencies from '@config/currencies';
 import I18n from '@lib/langPack';
 import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
 import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
-import {formatNanoton, GRAM_CURRENCY_SYMBOL} from '@helpers/nanoton';
+import {formatNanoton, GRAM_CURRENCY_SYMBOL, NANOTON_DECIMALS} from '@helpers/nanoton';
 import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import {MOUNT_CLASS_TO} from '@config/debug';
 
@@ -30,6 +30,11 @@ function number_format(number: any, decimals: any, dec_point: any, thousands_sep
 }
 
 export {GRAM_CURRENCY_SYMBOL, formatNanoton, nanotonToJsNumber, parseNanotonFromDecimal} from '@helpers/nanoton';
+
+/** What is paid or asked for: a price in TON is not rounded, as it is elsewhere */
+export function paymentsWrapExactPrice<T extends boolean = false>(amount: number | string, currency: string, plain?: T) {
+  return paymentsWrapCurrencyAmount(amount, currency, false, false, plain, NANOTON_DECIMALS);
+}
 
 export default function paymentsWrapCurrencyAmount<T extends boolean = false>(
   amount: number | string,

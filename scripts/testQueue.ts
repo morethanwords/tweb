@@ -18,6 +18,14 @@ export type DeferredWebServer = {
 
 const DEFAULT_SERVER_TIMEOUT = 120_000;
 
+// Playwright has no limit of its own: a locator that matches nothing would wait out the whole test
+export const ACTION_TIMEOUT = 30_000;
+
+// A suite runs for minutes in the background, so what somebody waits for (a look at a page, a type check) goes ahead of it.
+// No lower than this: at 10, beside a suite of a checkout from before this priority, a page took 35-57 s to open (15 s at 0,
+// 22 s at 5), and a test gives it 30 s.
+const HEAVY_RUN_NICENESS = 5;
+
 export function viteServer(
   configFile: string,
   extraArgs: string[],
@@ -156,6 +164,11 @@ function take(label: string, need: number, mayBackfill = true, partial = false, 
   try {
     const out = execFileSync('bash', [SCRIPT, 'wait', id, String(process.pid)], {stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', env});
     process.env.TWEB_TEST_QUEUE_HELD = id;
+    try {
+      // what the run starts from here on (its workers, browsers and servers) takes it over
+      os.setPriority(Math.max(os.getPriority(), HEAVY_RUN_NICENESS));
+    } catch{}
+
     return Number(out.trim()) || undefined;
   } catch(err) {
     // The ticket goes with its holder (detached, so its own process group): left waiting at the head of the

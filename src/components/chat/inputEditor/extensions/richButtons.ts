@@ -28,6 +28,7 @@ import {getMiddleware} from '@helpers/middleware';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import wrapTelegramRichText from '@lib/richTextProcessor/wrapTelegramRichText';
 import {inlineContentToRichText} from '@components/chat/inputEditor/richMessage';
+import {ruleAttribute} from '@components/chat/inputEditor/extensions/nodeViewHelpers';
 
 export function createRichButtonNode(schema: Schema, button: ChatInputRichButton, label?: JSONContent[]) {
   return schema.nodes[RICH_BUTTON_NODE_NAME].create(richButtonAttributes(button, label));
@@ -280,13 +281,13 @@ export const ChatRichButton = Node.create({
 
   addAttributes() {
     return {
-      action: {default: 'url', rendered: false},
-      url: {default: '', rendered: false},
-      copyText: {default: '', rendered: false},
-      userId: {default: null, rendered: false},
-      color: {default: null, rendered: false},
-      link: {default: false, rendered: false},
-      label: {default: [], rendered: false}
+      action: ruleAttribute('url'),
+      url: ruleAttribute(''),
+      copyText: ruleAttribute(''),
+      userId: ruleAttribute(null),
+      color: ruleAttribute(null),
+      link: ruleAttribute(false),
+      label: ruleAttribute([])
     };
   },
 
@@ -319,8 +320,8 @@ export const ChatButtonRow = Node.create({
 
   addAttributes() {
     return {
-      align: {default: null, rendered: false},
-      buttons: {default: [], rendered: false}
+      align: ruleAttribute(null),
+      buttons: ruleAttribute([])
     };
   },
 

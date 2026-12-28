@@ -96,6 +96,30 @@
     }
   }
 
+  // in the gap before the title, which stays where it is
+  &-recording {
+    width: 1.5rem;
+    height: 2.5rem;
+    margin-inline-end: -1.5rem;
+    padding: 0;
+
+    &[hidden] {
+      display: none;
+    }
+
+    &:before {
+      content: " ";
+      width: .5rem;
+      height: .5rem;
+      border-radius: 50%;
+      background-color: var(--danger-color);
+
+      @include animation-level(1) {
+        animation: recordBlink 1.25s infinite;
+      }
+    }
+  }
+
   &-buttons {
     display: flex;
     align-items: flex-start;

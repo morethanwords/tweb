@@ -24,13 +24,9 @@ vi.mock('@components/confirmationPopup', () => ({
     const element = document.createElement('button');
     document.body.append(element);
     options.button.element = element;
-    const cancelElement = document.createElement('button');
-    document.body.append(cancelElement);
-    if(options.cancelButton) options.cancelButton.element = cancelElement;
     options.onShow?.();
     const close = (settle: () => void) => () => {
       element.remove();
-      cancelElement.remove();
       settle();
     };
     mocks.popups.push({options, confirm: close(resolve), cancel: close(reject)});
@@ -185,24 +181,10 @@ describe('Settings → Experimental: the keyboard and screen-reader switch', () 
     expect(document.activeElement).toBe(mounted.input);
   });
 
-  it('without the layer Enter on Cancel stays with Cancel: the shortcut of the popup, which confirms, never hears it', async() => {
+  it('leaves Enter to the button in focus: the shortcut of the popup would confirm on Cancel too', async() => {
     mounted = await mount();
     mounted.input.click();
-    const {button, cancelButton} = mocks.popups[0].options;
-    const heard: string[] = [];
-    const onKeyDown = (e: KeyboardEvent) => heard.push(e.target === cancelButton.element ? 'cancel ' + e.key : 'restart ' + e.key);
-    const press = (element: HTMLElement, key: string) =>
-      element.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
-    document.body.addEventListener('keydown', onKeyDown);
-    try {
-      press(cancelButton.element, 'Enter');
-      press(cancelButton.element, 'Tab');
-      press(button.element, 'Enter');
-    } finally {
-      document.body.removeEventListener('keydown', onKeyDown);
-    }
-
-    expect(heard).toEqual(['cancel Tab', 'restart Enter']);
+    expect(mocks.popups[0].options.btnConfirmOnEnter()).toBeUndefined();
   });
 
   it('with the layer the focus is the popup\'s own to move', async() => {

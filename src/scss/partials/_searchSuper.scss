@@ -186,6 +186,8 @@
   &-content-savedDialogs {
     .virtual-chatlist {
       margin: 0 !important;
+      // the section paints the card and rounds it: the list's own fill would square its corners
+      background-color: transparent;
     }
   }
 

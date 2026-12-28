@@ -1,15 +1,20 @@
 type TooltipClose = () => void;
+type TooltipOptions = {outlivesPopups?: boolean};
 
 class TooltipController {
-  private closeCallbacks = new Set<TooltipClose>();
+  private closeCallbacks = new Map<TooltipClose, TooltipOptions>();
 
-  public register(close: TooltipClose) {
-    this.closeCallbacks.add(close);
+  public register(close: TooltipClose, options: TooltipOptions = {}) {
+    this.closeCallbacks.set(close, options);
     return () => this.closeCallbacks.delete(close);
   }
 
   public closeAll() {
-    [...this.closeCallbacks].forEach((close) => close());
+    [...this.closeCallbacks.keys()].forEach((close) => close());
+  }
+
+  public closeForPopup() {
+    [...this.closeCallbacks].forEach(([close, {outlivesPopups}]) => !outlivesPopups && close());
   }
 }
 

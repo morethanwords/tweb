@@ -6,7 +6,6 @@ import {MyMessage, getSuggestedPostScheduleDate} from '@appManagers/appMessagesM
 import {CHANNEL_CUTOFF_RETRY_LIMIT} from '@appManagers/constants';
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
-import isMentionUnread from '@appManagers/utils/messages/isMentionUnread';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 
@@ -177,6 +176,10 @@ class MonoforumDialogsStorage extends AppManager {
 
   public getDialogsByParentIfExists(parentPeerId: PeerId) {
     return this.collectionsByPeerId[parentPeerId]?.map;
+  }
+
+  public getDialogByParentIfExists(parentPeerId: PeerId, peerId: PeerId) {
+    return this.getDialogsByParentIfExists(parentPeerId)?.get(peerId);
   }
 
   public enqueDraftDialog(parentPeerId: PeerId, peerId: PeerId) {
@@ -453,7 +456,6 @@ class MonoforumDialogsStorage extends AppManager {
     const inboxUnread = !message.pFlags.out && message.pFlags.unread;
     if(inboxUnread && mid > dialog.top_message) {
       increment(dialog, 'unread_count');
-      if(isMentionUnread(message)) increment(dialog, 'unread_reactions_count');
     }
 
     if(dialog.top_message > mid) return;
@@ -469,15 +471,26 @@ class MonoforumDialogsStorage extends AppManager {
   }
 
   public updateDialogIfExists(parentPeerId: PeerId, peerId: PeerId) {
-    const dialog = this.getDialogByParent(parentPeerId, peerId);
+    const dialog = this.getDialogByParentIfExists(parentPeerId, peerId);
     if(!dialog) return;
 
     this.updateDialogsByPeerId({parentPeerId, ids: [peerId]});
   }
 
+  /** Returns the threads that had some */
+  public clearUnreadReactions(parentPeerId: PeerId) {
+    const dialogs = [...this.getDialogsByParentIfExists(parentPeerId)?.values() ?? []].filter((dialog) => dialog.unread_reactions_count);
+    if(dialogs.length) {
+      dialogs.forEach((dialog) => dialog.unread_reactions_count = 0);
+      this.rootScope.dispatchEvent('monoforum_dialogs_update', {dialogs});
+    }
+
+    return dialogs.map((dialog) => dialog.peerId!);
+  }
+
   public async updateDialogUnreadMark({parentPeerId, peerId, unread}: MonoforumDialogsStorage.UpdateDialogUnreadMarkArgs) {
     // a list never opened stays without a collection: one made here would make every new message ask for its thread (checkLastMessageForExistingDialog)
-    const dialog = this.getDialogsByParentIfExists(parentPeerId)?.get(peerId);
+    const dialog = this.getDialogByParentIfExists(parentPeerId, peerId);
     if(!dialog) return;
 
     if(!unread) {

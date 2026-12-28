@@ -47,6 +47,7 @@ import {HIDDEN_PEER_ID} from '@appManagers/constants';
 import {rgbIntToHex} from '@helpers/color';
 import type {MyStarGift} from '@appManagers/appGiftsManager';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
 import attachClickEventRef from '@helpers/solid/attachClickEventRef';
 import ListenerSetter from '@helpers/listenerSetter';
 import {resolveFirst} from '@solid-primitives/refs';
@@ -57,7 +58,7 @@ import {IconTsx} from './iconTsx';
 import {StoriesSegments} from '@components/avatarNew';
 import {MyDocument} from '../lib/appManagers/appDocsManager';
 import wrapEmojiText, {EmojiTextTsx} from '@lib/richTextProcessor/wrapEmojiText';
-import {wrapSolidComponent} from '../helpers/solid/wrapSolidComponent';
+import {unwrapSolidElement, wrapSolidComponent} from '../helpers/solid/wrapSolidComponent';
 import showStarGiftInfoPopup from './popups/starGiftInfo';
 import showCollectibleInfoPopup from '@components/popups/collectibleInfo';
 import {openSavedMusicTab} from '@components/savedMusicActions';
@@ -75,7 +76,7 @@ from '@components/communities/communityPeerDialogList';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type {LangPackKey} from '@lib/langPack';
-import type {BotMediaAccess} from '@appManagers/appBotsManager';
+import type {BotFrameAccess} from '@appManagers/appBotsManager';
 import type {ChatSetPeerOptions} from '@lib/appImManager';
 import type {BroadcastEvents} from '@lib/rootScope';
 import type SidebarSlider from '@components/slider';
@@ -336,10 +337,13 @@ const PeerProfile = (props: {
     if(shown || wasShown) props.onSearchSuperHeld?.(shown);
   }));
 
+  let profileContent!: HTMLDivElement;
   // the plain profile opens at its top, not where the widget was scrolled to
   const openNativeProfile = () => {
     setShowNativeProfile(true);
     props.scrollable.container.scrollTop = 0;
+    // the pressed button is gone with the widget's page
+    if(Modes.a11y) refocusIfLost(profileContent, {focusVisible: false});
   };
 
   return (
@@ -350,6 +354,8 @@ const PeerProfile = (props: {
           when={widgetPage()}
           fallback={
             <div
+              ref={profileContent}
+              tabIndex={Modes.a11y && showNativeProfile() ? -1 : undefined}
               class={classNames(
                 'profile-content',
                 (value.hasSavedMusic || value.walletCard) && 'has-music',
@@ -391,8 +397,8 @@ PeerProfile.Avatar = () => {
   const context = usePeerProfileContext();
   const {rootScope, PeerProfileAvatars} = useHotReloadGuard();
 
-  const name = (<PeerProfile.Name />) as HTMLElement;
-  const subtitle = (<PeerProfile.Subtitle />) as HTMLElement;
+  const name = unwrapSolidElement(<PeerProfile.Name />) as HTMLElement;
+  const subtitle = unwrapSolidElement(<PeerProfile.Subtitle />) as HTMLElement;
 
   const middleware = createMiddleware()
   const avatars = new PeerProfileAvatars(
@@ -1196,7 +1202,8 @@ PeerProfile.Bio = () => {
   const appConfig = useAppConfig();
   const peerTranslation = usePeerTranslation(context.peerId);
 
-  const about = createMemo(() => context.fullPeer?.about);
+  // * a group's description is not its topic's; a bot's is shown in its topics too (tdesktop)
+  const about = createMemo(() => context.isTopic && !context.peerId.isUser() ? undefined : context.fullPeer?.about);
   const bioLanguagePromise = createMemo(() => detectLanguageForTranslation(about()));
 
   const aboutWrapped = createMemo(() => {
@@ -1864,10 +1871,12 @@ PeerProfile.BotVerification = () => {
         text: wrapRichText(_verification.description.text, {entities: _verification.description.entities})
       };
     } else if(officialVerified()) {
-      const isBroadcast = (context.peer as Chat.channel).pFlags.broadcast;
+      const langKey = context.peerId.isUser() ?
+        ((context.peer as User.user).pFlags.bot ? 'Verified.Bot' : 'Verified.User') :
+        ((context.peer as Chat.channel).pFlags.broadcast ? 'Verified.Channel' : 'Verified.Group');
       return {
         icon: generateVerifiedIcon(),
-        text: i18n(context.peerId.isAnyChat() ? (isBroadcast ? 'Verified.Channel' : 'Verified.Group') : 'Verified.Bot')
+        text: i18n(langKey)
       };
     }
   });
@@ -1925,7 +1934,8 @@ function BotPermissionRow(props: {when: boolean, checked: boolean, onChange: (ch
   );
 }
 
-const MEDIA_ACCESS_ROWS: {kind: keyof BotMediaAccess, icon: Icon, title: LangPackKey}[] = [
+const FRAME_ACCESS_ROWS: {kind: keyof BotFrameAccess, icon: Icon, title: LangPackKey}[] = [
+  {kind: 'geolocation', icon: 'location_filled', title: 'BotAllowAccessToLocation'},
   {kind: 'camera', icon: 'videocamera_filled', title: 'Call.Camera'},
   {kind: 'microphone', icon: 'microphone_filled', title: 'CallSettings.Microphone'}
 ];
@@ -1937,28 +1947,17 @@ PeerProfile.BotPermissions = () => {
   const botInfo = createMemo(() => context.peerId.isUser() ? (context.fullPeer as UserFull)?.bot_info : undefined);
   const canManageEmojiStatus = createMemo(() => !!(botInfo() && (context.fullPeer as UserFull).pFlags.bot_can_manage_emoji_status));
   const seenEmojiStatusFlag = createMemo<boolean>((prev) => prev || canManageEmojiStatus(), false);
-  const [locationPermission] = createResource(botInfo, (botInfo) => {
-    if(!botInfo) {
-      return null;
-    }
-
-    return rootScope.managers.appBotsManager.readBotInternalStorage(
-      context.peerId,
-      'locationPermission'
-    );
+  const [frameAccess, {mutate: setFrameAccess}] = createResource(botInfo, (botInfo) => {
+    return botInfo ? rootScope.managers.appBotsManager.getBotFrameAccess(context.peerId) : undefined;
   });
-  const [mediaAccess, {mutate: setMediaAccess}] = createResource(botInfo, (botInfo) => {
-    return botInfo ? rootScope.managers.appBotsManager.getBotMediaAccess(context.peerId) : undefined;
-  });
-  subscribeOn(rootScope)('bot_media_access', ({botId, access}) => {
-    if(botId.toPeerId(false) === context.peerId) setMediaAccess(access);
+  subscribeOn(rootScope)('bot_frame_access', ({botId, access}) => {
+    if(botId.toPeerId(false) === context.peerId) setFrameAccess(access);
   });
 
   const shouldShow = createMemo(() => {
     return botInfo() && (
       seenEmojiStatusFlag() ||
-      locationPermission() != null ||
-      MEDIA_ACCESS_ROWS.some(({kind}) => mediaAccess()?.[kind] !== undefined)
+      FRAME_ACCESS_ROWS.some(({kind}) => frameAccess()?.[kind] !== undefined)
     );
   });
 
@@ -1975,18 +1974,11 @@ PeerProfile.BotPermissions = () => {
           icon="emoji_filled"
           title="BotAllowAccessToEmojiStatus"
         />
-        <BotPermissionRow
-          when={locationPermission() != null}
-          checked={locationPermission() === 'true'}
-          onChange={(checked) => rootScope.managers.appBotsManager.writeBotInternalStorage(context.peerId, 'locationPermission', String(checked))}
-          icon="location_filled"
-          title="BotAllowAccessToLocation"
-        />
-        <For each={MEDIA_ACCESS_ROWS}>{({kind, icon, title}) => (
+        <For each={FRAME_ACCESS_ROWS}>{({kind, icon, title}) => (
           <BotPermissionRow
-            when={mediaAccess()?.[kind] !== undefined}
-            checked={!!mediaAccess()?.[kind]}
-            onChange={(checked) => rootScope.managers.appBotsManager.setBotMediaAccess(context.peerId.toUserId(), {[kind]: checked})}
+            when={frameAccess()?.[kind] !== undefined}
+            checked={!!frameAccess()?.[kind]}
+            onChange={(checked) => rootScope.managers.appBotsManager.setBotFrameAccess(context.peerId.toUserId(), {[kind]: checked})}
             icon={icon}
             title={title}
           />
@@ -2114,7 +2106,8 @@ PeerProfile.StoryPreviews = (props: {
 
   return (
     <div class="profile-story-previews-container">
-      <Show when={context.peerId !== rootScope.myId}>
+      {/* a basic group has no stories, and the server refuses to be asked for them */}
+      <Show when={context.peerId !== rootScope.myId && (context.peer as Chat)?._ !== 'chat'}>
         <StoriesProvider needUpdates peerId={context.peerId}>
           <StoryPreviewsInner />
         </StoriesProvider>

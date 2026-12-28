@@ -3,6 +3,7 @@ import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeSenderFilterOff} from '@
 import deferredPromise from '@helpers/cancellablePromise';
 import {ChatType} from '@components/chat/chatType';
 import {SliceEnd} from '@helpers/slicedArray';
+import {getMiddleware} from '@helpers/middleware';
 import '@helpers/peerIdPolyfill';
 
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => true}}));
@@ -31,6 +32,7 @@ function makeHarness(chatInner = document.createElement('div')) {
       }})
     },
     isFirstLoad: true,
+    middlewareHelper: getMiddleware(),
     chatInner,
     scrollable: {container: document.createElement('div')},
     requestHistory: async() => ({cached: false, result: freshPage}),
@@ -114,4 +116,51 @@ test('the fresh page that comes to a list its cached part already fills comes in
   expect(appearance.isFulfilled).toBe(true);
   expect(harness.loadMoreHistory).toHaveBeenCalledWith(true, true);
   chatInner.remove();
+});
+
+describe('what is rendered while an opening is on its way', () => {
+  function makeRender() {
+    const {harness} = makeHarness();
+    delete harness.performHistoryResult;
+    const zoom = vi.fn();
+    Object.assign(harness, {
+      messagesQueueOnRenderAdditional: zoom,
+      changedMids: new Map(),
+      batchProcessor: {},
+      sponsoredMessagesAvailable: [],
+      getMessageAsItIsNow: (message: any) => message,
+      ephemeralHistoryLoaded: true,
+      safeRenderMessage: vi.fn(async() => {}),
+      checkIfEmptyPlaceholderNeeded: vi.fn()
+    });
+    harness.scrollable.loadedAll = {top: true, bottom: true};
+
+    return {harness, zoom, message: {_: 'message', peerId: 10, mid: 9, pFlags: {}}};
+  }
+
+  test('a message that comes by itself leaves the zoom to the page', async() => {
+    const {harness, zoom, message} = makeRender();
+
+    await harness.performHistoryResult({history: [message]}, false);
+    expect(harness.safeRenderMessage.mock.calls[0][0].canAnimateLadder).toBe(false);
+    expect(zoom).not.toHaveBeenCalled();
+
+    await harness.performHistoryResult({history: [message]}, true, true);
+    expect(harness.safeRenderMessage.mock.calls[1][0].canAnimateLadder).toBe(true);
+    expect(zoom).toHaveBeenCalled();
+  });
+
+  test('a page of the chat left meanwhile is not put into the list of the next one', async() => {
+    const {harness, zoom, message} = makeRender();
+    harness.scrollable.loadedAll = {top: false, bottom: false};
+    harness.setLoaded = vi.fn();
+
+    const render = harness.performHistoryResult({history: [message], isEnd: {top: true, bottom: true}}, true, true);
+    harness.middlewareHelper.clean();
+    await render;
+
+    expect(harness.setLoaded).not.toHaveBeenCalled();
+    expect(harness.safeRenderMessage).not.toHaveBeenCalled();
+    expect(zoom).not.toHaveBeenCalled();
+  });
 });

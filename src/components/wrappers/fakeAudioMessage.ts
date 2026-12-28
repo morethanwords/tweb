@@ -2,8 +2,10 @@ import {Message} from '@layer';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import rootScope from '@lib/rootScope';
 import cacheCallback from '@helpers/cacheCallback';
+import {randomUint32Fast} from '@helpers/random';
 
-let lastFakeMid = 0;
+// * one that is forwarded goes through the worker, which keeps it by this number alone, for every tab
+let lastFakeMid = -randomUint32Fast();
 
 /**
  * An id for a local message of `createFakeAudioMessage`. The player keeps one track per peerId+mid for the whole tab,

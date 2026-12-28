@@ -51,6 +51,7 @@ import {
 import pause from '@helpers/schedulers/pause';
 import whenIdle from '@helpers/schedulers/whenIdle';
 import noop from '@helpers/noop';
+import {hotListen} from '@helpers/hotModule';
 import {getAppWindow, onAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import {TONCENTER_BASE_URL, WalletStatuslessHostImpl, WalletSubmission, WalletSubmissionAnswer} from '@lib/wallet/engineHost';
@@ -295,6 +296,15 @@ type PreparedRotation = {
 };
 
 const sessions: Map<UserId, WalletSession> = new Map();
+
+// * the page goes on through the client's lock: without this the keys would stay open behind the lock screen
+hotListen(import.meta.hot, rootScope, 'app_locked', () => {
+  sessions.forEach((session) => {
+    session.vault.lock();
+    session.abandonRotation();
+    session.forgetParkedFunds();
+  });
+});
 
 /**
  * The key the server gives for a Telegram recipient, when it still derives their address: it spares the engine the
@@ -693,9 +703,7 @@ export default class WalletSession {
 
       // * the proof is signed by the current signing key: that is how the signing half is learnt
       const signingKey = await this.getSigningKey(lifecycle, descriptor);
-      if(signingKey !== bytesToHex(state.public_key)) {
-        throw walletError('WALLET_PHRASE_OUTDATED');
-      }
+      this.checkSigningKey(signingKey, state);
 
       const record: WalletCustodyRecord = {
         recordId: descriptor.recordId,
@@ -824,12 +832,22 @@ export default class WalletSession {
         throw walletError('WALLET_KEY_MISMATCH');
       }
 
+      // * an old phrase of this wallet leads to the same address, and would replace the only key that still signs (iOS)
+      this.checkSigningKey(signingKey, status.state);
+
       // * the server serves it already: an update that started meanwhile is parked with its record, not refused
       await this.installRecord(record, false);
       return status;
     } catch(err) {
       await lifecycle.deleteWallet(descriptor).catch(() => {});
       throw err;
+    }
+  }
+
+  /** An old phrase of the wallet derives its address too, but no longer signs for it */
+  private checkSigningKey(signingKey: string, state: {public_key: Uint8Array}) {
+    if(signingKey !== bytesToHex(state.public_key)) {
+      throw walletError('WALLET_PHRASE_OUTDATED');
     }
   }
 
@@ -921,6 +939,10 @@ export default class WalletSession {
     }
 
     return out;
+  }
+
+  public forgetParkedFunds() {
+    this.parkedFunds.clear();
   }
 
   private getParkedFunds(record: WalletCustodyRecord, refresh?: boolean) {
@@ -1255,6 +1277,7 @@ export default class WalletSession {
   }
 
   public prepareRotation(status: WalletStatus, quote: WalletRotationQuote): Promise<string[]> {
+    const {epoch} = this.vault;
     return this.runRotationStep(async() => {
       const record = await this.getRotatableRecord(status);
       const client = await this.getClient(status);
@@ -1263,6 +1286,10 @@ export default class WalletSession {
       const words = prepared.replacementRecoveryPhrase.phrase.trim().split(/\s+/);
       if(words.length < 12 || prepared.newPublicKey.length !== 32) {
         throw walletError('ROTATION_PREPARE_FAILED');
+      }
+
+      if(epoch !== this.vault.epoch) {
+        throw new WalletVaultLockedError();
       }
 
       this.abandonRotation();
@@ -1350,6 +1377,7 @@ export default class WalletSession {
     const client = await this.getClient(status);
     // Persist the new phrase before broadcast so a reload or lost reply cannot leave the wallet without the key that took effect.
     const pending = await this.storePendingRotation(record, prepared);
+    prepared.words.fill('');
     let verdict: WalletRotationVerdict | 'pending' = 'wait';
     try {
       // * an update is no transfer: it reaches the chain through the provider proxy, never `wallet.sendTransfer`

@@ -12,6 +12,8 @@ export default class RangeSelector {
   protected seek: HTMLInputElement;
 
   public mousedown = false;
+  private grabbed = false;
+  private scrubbed = 0;
   protected rect: DOMRect;
   protected rtl = false;
   protected _removeListeners?: (() => void) | null;
@@ -112,7 +114,7 @@ export default class RangeSelector {
   protected onMouseDown = (event: GrabEvent) => {
     this.rect = this.container.getBoundingClientRect();
     this.rtl = !this.vertical && isElementRTL(this.container);
-    this.mousedown = true;
+    this.mousedown = this.grabbed = true;
     this.scrub(event);
     this.container.classList.add('is-focused');
     this.events?.onMouseDown && this.events.onMouseDown(event);
@@ -120,6 +122,8 @@ export default class RangeSelector {
 
   protected onMouseUp = (event: GrabEvent) => {
     this.mousedown = false;
+    // the native slider ends its own drag, with the last `input`, only after this event's listeners
+    setTimeout(() => this.grabbed = this.mousedown, 0);
     this.container.classList.remove('is-focused');
     this.events?.onMouseUp && this.events.onMouseUp(event);
   };
@@ -131,6 +135,13 @@ export default class RangeSelector {
   }
 
   public onInput = () => {
+    // the native slider is dragged along and sets its own value over the scrubbed (and snapped) one
+    if(this.grabbed) {
+      this.seek.value = '' + this.scrubbed;
+      this.setFilled(this.scrubbed);
+      return;
+    }
+
     const value = +this.seek.value;
     this.setFilled(value);
     this.events?.onScrub && this.events.onScrub(value);
@@ -199,6 +210,7 @@ export default class RangeSelector {
     value = clamp(value, this.min, this.max);
     if(snapValue) value = snapValue(value);
 
+    this.scrubbed = value;
     this.setProgress(value);
     this.events?.onScrub && this.events.onScrub(value);
 
@@ -206,6 +218,7 @@ export default class RangeSelector {
   }
 
   public removeListeners() {
+    this.grabbed = false;
     if(this._removeListeners) {
       this._removeListeners();
       this._removeListeners = null;

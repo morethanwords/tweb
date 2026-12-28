@@ -26,6 +26,7 @@ vi.mock('@components/slider', () => ({
   }
 }));
 
+vi.mock('@components/sliderTab', () => ({SliderSuperTabEventable: class {}}));
 vi.mock('@lib/rootScope', () => ({default: {myId: 1}}));
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
   default: (props: {children: unknown}) => props.children

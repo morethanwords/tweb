@@ -19,6 +19,8 @@ const RENDERING_PROPERTY = '--message-out-gradient-rendering';
 // * compositor's even when it draws nothing
 const DISPLAY_PROPERTY = '--message-out-gradient-display';
 const NEXT_DISPLAY_PROPERTY = '--message-out-gradient-next-display';
+// * a bubble's own pieces are fixed to the chat's frame: a contained bubble would be their frame instead
+const CONTAIN_PROPERTY = '--message-out-gradient-contain';
 // * a bubble of a gradient paints its own colour under its piece of it, in the piece's clip, and not itself: the
 // * colour of the bubble stood out as a rim where the compositor cut the piece a pixel short of what the bubble painted
 const CONTENT_BACKGROUND_PROPERTY = '--message-out-gradient-content-background';
@@ -455,6 +457,7 @@ export function applyOutgoingMessageGradient(element: HTMLElement, gradient: Out
   set(RENDERING_PROPERTY, gradient && !gradient.freeform ? NEAREST : SMOOTH);
   set(DISPLAY_PROPERTY, gradient ? 'block' : 'none');
   set(NEXT_DISPLAY_PROPERTY, gradient?.freeform ? 'block' : 'none');
+  set(CONTAIN_PROPERTY, gradient ? 'none' : 'layout style');
   // * `initial` is no value, and the bubble's own colour is taken instead
   set(CONTENT_BACKGROUND_PROPERTY, gradient ? 'transparent' : 'initial');
   set(UNDER_PROPERTY, gradient ? 'initial' : 'transparent');

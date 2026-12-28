@@ -92,6 +92,13 @@ export class AppDownloadManager {
       }
     });
 
+    rootScope.addEventListener('worker_replaced', () => {
+      this.downloads = {};
+      this.progress = {};
+      this.resolved.clear();
+      this.resolvedBytes = 0;
+    });
+
     rootScope.addEventListener('download_progress', (details) => {
       for(const fileName of [details.fileName, this.progressAliases[details.fileName]]) {
         if(!fileName) continue;

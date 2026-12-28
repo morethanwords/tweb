@@ -93,6 +93,26 @@ export class TargetLink {
     }
   }
 
+  // Workers come and go: one that vanished between listing and asking is skipped, but one still there that did not
+  // answer fails the measurement: a missing reading would pass for memory that did not grow.
+  public async forEachTarget<T>(targets: Target[], callback: (target: Target) => Promise<T>) {
+    const results: T[] = [];
+    for(const target of targets) {
+      try {
+        results.push(await callback(target));
+      } catch(err) {
+        const {targetInfos} = await this.cdp.send('Target.getTargets');
+        if(targetInfos.some(({targetId}) => targetId === target.targetId)) {
+          throw err;
+        }
+
+        console.warn(`[targets] ${target.type} ${target.url} is gone: ${(err as Error).message}`);
+      }
+    }
+
+    return results;
+  }
+
   private async exchange<T>(id: number, targetId: string, method: string, params: object, deadline: number) {
     let sessionId = this.sessions.get(targetId);
     if(!sessionId) {
@@ -128,6 +148,11 @@ export class TargetLink {
   }
 }
 
+type Target = {targetId: string, type: string, url: string};
+
+/** A page or a worker with a heap of its own, not a tab's or the browser's own target */
+export const isPageOrWorker = ({type}: Target) => ['page', 'shared_worker', 'worker', 'service_worker'].includes(type);
+
 type ProbedPage = {
   title(): Promise<string>,
   evaluate<R>(pageFunction: () => R | Promise<R>): Promise<R>
@@ -160,12 +185,12 @@ export class MemoryProbe {
     const {targetInfos} = await this.link.cdp.send('Target.getTargets');
     const origin = new URL(targetInfos.find(({targetId}) => targetId === this.pageTargetId)!.url).origin;
     return targetInfos.filter((target) => {
-      return ['page', 'shared_worker', 'worker', 'service_worker'].includes(target.type) &&
+      return isPageOrWorker(target) &&
         (target.url.startsWith(origin + '/') || target.url.startsWith('blob:' + origin + '/'));
     });
   }
 
-  private async kindOfTarget(target: {targetId: string, type: string, url: string}): Promise<string> {
+  private async kindOfTarget(target: Target): Promise<string> {
     if(!target.url.startsWith('blob:')) {
       return kindOf(target.type, target.url);
     }
@@ -183,24 +208,8 @@ export class MemoryProbe {
     return kind;
   }
 
-  // Workers come and go: one that vanished between listing and asking is skipped, but one still there that did not
-  // answer fails the measurement: a missing reading would pass for memory that did not grow.
-  private async forEachTarget<T>(callback: (target: {targetId: string, type: string, url: string}) => Promise<T>) {
-    const results: T[] = [];
-    for(const target of await this.targets()) {
-      try {
-        results.push(await callback(target));
-      } catch(err) {
-        const {targetInfos} = await this.link.cdp.send('Target.getTargets');
-        if(targetInfos.some(({targetId}) => targetId === target.targetId)) {
-          throw err;
-        }
-
-        console.warn(`[memory] ${target.type} ${target.url} is gone: ${(err as Error).message}`);
-      }
-    }
-
-    return results;
+  private async forEachTarget<T>(callback: (target: Target) => Promise<T>) {
+    return this.link.forEachTarget(await this.targets(), callback);
   }
 
   public async collectGarbage() {

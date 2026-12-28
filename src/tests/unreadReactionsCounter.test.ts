@@ -8,6 +8,8 @@ import {MUTE_UNTIL} from '@appManagers/constants';
 import SlicedArray, {SliceEnd} from '@helpers/slicedArray';
 import deferred from '@/tests/helpers/deferred';
 import flushTimers from '@/tests/helpers/flushTimers';
+import {makeMonoforumDialog, makeMonoforumDialogsStorage} from '@/tests/helpers/monoforumDialogs';
+import {stubModifyMessage} from '@/tests/helpers/modifyMessageStub';
 import outputPeer from '@/tests/helpers/outputPeer';
 import {fire, like, reactionsFromAll} from '@/tests/helpers/reactions';
 import '@helpers/peerIdPolyfill';
@@ -86,6 +88,7 @@ function makeHarness(unreadReactionsCount: number) {
       return message;
     },
     getNotifyPeerSettings: () => Promise.resolve({muted: false, peerTypeNotifySettings: {show_previews: false}}),
+    monoforumDialogsStorage: makeMonoforumDialogsStorage(),
     dialogsStorage: {
       getAnyDialog: () => dialog,
       prepareDialogUnreadCountModifying: () => () => {},
@@ -180,9 +183,63 @@ describe('unread reactions counter', () => {
   });
 });
 
-describe('reading the messages seen', () => {
-  const methods = (invokeApi: ReturnType<typeof makeHarness>['invokeApi']) => invokeApi.mock.calls.map(([method]) => method);
+const methods = (invokeApi: {mock: {calls: any[][]}}) => invokeApi.mock.calls.map(([method]) => method);
 
+/** A channel whose messages read and reacted to go through the manager's own handlers */
+function makeChannelManager({channelId, messages, parent, thread, invokeApi, ...overrides}: {
+  channelId: ChatId,
+  messages: Map<number, Message.message>,
+  parent: any,
+  thread?: any,
+  invokeApi: (method: string, params?: any) => Promise<any>,
+  [override: string]: any
+}) {
+  const manager = new AppMessagesManager() as any;
+  Object.assign(manager, {
+    unreadMentions: {},
+    appMessagesIdsManager: {generateMessageId: (id: number) => id},
+    getMessageByPeer: (_peerId: PeerId, mid: number) => messages.get(mid),
+    getDialogOnly: () => parent,
+    dialogsStorage: {
+      getAnyDialog: (_peerId: PeerId, threadId?: number) => threadId ? thread : parent,
+      prepareDialogUnreadCountModifying: () => () => {},
+      setDialogToState: vi.fn()
+    },
+    rootScope: {dispatchEvent: vi.fn()},
+    apiManager: {
+      invokeApi,
+      invokeApiSingleProcess: ({method, params, processResult}: any) => invokeApi(method, params).then(processResult)
+    },
+    apiUpdatesManager: {
+      processLocalUpdate: (update: Update) => {
+        if(update._ === 'updateChannelReadMessagesContents') manager.onUpdateReadMessagesContents(update);
+        else if(update._ === 'updateMessageReactions') manager.onUpdateMessageReactions(update);
+      },
+      shouldWaitForSync: () => false,
+      isInitialSync: () => false
+    },
+    getChannelAvailableMinIdGeneration: () => 0,
+    saveApiResult: vi.fn(),
+    reloadConversation: vi.fn(),
+    reloadConversationOrTopic: vi.fn(),
+    ...overrides,
+    appPeersManager: {
+      getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: channelId, access_hash: '0'}),
+      isForum: () => false,
+      isBotforum: () => false,
+      isChannel: () => true,
+      ...overrides.appPeersManager
+    },
+    appChatsManager: {
+      getChannelInput: () => ({_: 'inputChannel', channel_id: channelId, access_hash: '0'}),
+      ...overrides.appChatsManager
+    }
+  });
+  stubModifyMessage(manager);
+  return manager;
+}
+
+describe('reading the messages seen', () => {
   test('a reaction seen out of many reads that message alone', async() => {
     const {manager, invokeApi} = makeHarness(4700);
     await manager.readMessages(peerId, [mid]);
@@ -266,42 +323,7 @@ describe('reading the messages seen', () => {
 
       return Promise.reject(new Error('unexpected ' + method));
     });
-    const manager = new AppMessagesManager() as any;
-    Object.assign(manager, {
-      unreadMentions: {},
-      appMessagesIdsManager: {generateMessageId: (id: number) => id},
-      appPeersManager: {
-        getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: channelId, access_hash: '0'}),
-        isForum: () => true,
-        isBotforum: () => false,
-        isChannel: () => true
-      },
-      appChatsManager: {getChannelInput: () => ({_: 'inputChannel', channel_id: channelId, access_hash: '0'})},
-      getMessageByPeer: (_peerId: PeerId, mid: number) => messages.get(mid),
-      getDialogOnly: () => parent,
-      modifyMessage: (message: any, callback: (message: any) => void) => {
-        callback(message);
-        return message;
-      },
-      dialogsStorage: {
-        getAnyDialog: (_peerId: PeerId, threadId?: number) => threadId ? topic : parent,
-        prepareDialogUnreadCountModifying: () => () => {},
-        setDialogToState: vi.fn()
-      },
-      rootScope: {dispatchEvent: vi.fn()},
-      apiManager: {
-        invokeApi,
-        invokeApiSingleProcess: ({method, params, processResult}: any) => invokeApi(method, params).then(processResult)
-      },
-      apiUpdatesManager: {
-        processLocalUpdate: (update: Update) => {
-          if(update._ === 'updateChannelReadMessagesContents') manager.onUpdateReadMessagesContents(update);
-        }
-      },
-      getChannelAvailableMinIdGeneration: () => 0,
-      saveApiResult: vi.fn(),
-      reloadConversationOrTopic: vi.fn()
-    });
+    const manager = makeChannelManager({channelId, messages, parent, thread: topic, invokeApi, appPeersManager: {isForum: () => true}});
 
     const cached = [`${forumPeerId}_${topicId}`, `${forumPeerId}`].map((key) => {
       const slicedArray = manager.unreadMentions[key] = new SlicedArray<number>();
@@ -319,6 +341,186 @@ describe('reading the messages seen', () => {
     expect(methods(invokeApi)).toEqual(['channels.readMessageContents', 'channels.readMessageContents', 'messages.getUnreadMentions', 'messages.readMentions']);
     expect(invokeApi).toHaveBeenLastCalledWith('messages.readMentions', expect.objectContaining({top_msg_id: topicId}));
     expect([topic.unread_mentions_count, parent.unread_mentions_count]).toEqual([0, 0]);
+  });
+});
+
+describe('unread reactions in the threads of a channel\'s direct messages', () => {
+  const channelId = 5 as ChatId;
+  const channelPeerId = channelId.toPeerId(true);
+  const aliceId = (7 as UserId).toPeerId(false);
+  const bobId = (8 as UserId).toPeerId(false);
+
+  function setup() {
+    const messages = new Map([[11, aliceId], [12, aliceId], [13, bobId]].map(([id, threadPeerId]) => [id, {
+      _: 'message',
+      pFlags: {out: true},
+      id,
+      mid: id,
+      peerId: channelPeerId,
+      peer_id: {_: 'peerChannel', channel_id: channelId},
+      saved_peer_id: outputPeer(threadPeerId),
+      date: 1,
+      message: 'hi',
+      reactions: makeReactions(true)
+    } as any as Message.message]));
+    const parent = {_: 'dialog', pFlags: {}, peerId: channelPeerId, unread_reactions_count: 3} as any;
+    const getInputPeerById = (peerId: PeerId) => ({input: peerId});
+    const dispatchEvent = vi.fn();
+
+    const monoforumDialogsStorage = makeMonoforumDialogsStorage({rootScope: {dispatchEvent}});
+    (monoforumDialogsStorage as any).saveDialogs({
+      parentPeerId: channelPeerId,
+      dialogs: [
+        {...makeMonoforumDialog(aliceId, 12), unread_reactions_count: 2},
+        {...makeMonoforumDialog(bobId, 13), unread_reactions_count: 1}
+      ],
+      count: 2
+    });
+    const refetch = vi.spyOn(monoforumDialogsStorage, 'updateDialogsByPeerId').mockImplementation(() => {});
+
+    const invokeApi = vi.fn((method: string, params?: any): Promise<any> => {
+      switch(method) {
+        case 'channels.readMessageContents': return Promise.resolve(true);
+        case 'messages.readReactions': return Promise.resolve({_: 'messages.affectedHistory', pts: 2, pts_count: 1, offset: 0});
+        case 'messages.getUnreadReactions': return Promise.resolve({
+          _: 'messages.messages',
+          messages: [...messages.values()].reverse().filter((message) => (
+            !params.saved_peer_id || (message.saved_peer_id as any).user_id.toPeerId(false) === params.saved_peer_id.input
+          )),
+          chats: [],
+          users: []
+        });
+      }
+
+      return Promise.reject(new Error('unexpected ' + method));
+    });
+
+    const manager = makeChannelManager({
+      channelId,
+      messages,
+      parent,
+      invokeApi,
+      monoforumDialogsStorage,
+      appPeersManager: {
+        peerId: selfId,
+        getPeerId: (peer: any) => peer.user_id?.toPeerId(false) ?? channelPeerId,
+        getOutputPeer: outputPeer,
+        getInputPeerById,
+        isMonoforum: () => true
+      },
+      appChatsManager: {canManageDirectMessages: () => true},
+      appReactionsManager: new AppReactionsManager(),
+      pushBatchUpdate: vi.fn(),
+      notifyAboutMessageReaction: vi.fn(),
+      rootScope: {dispatchEvent},
+      mergeHistoryResult: ({slicedArray, historyResult}: any) => {
+        slicedArray.insertSlice(historyResult.messages.map((message: any) => message.id));
+        slicedArray.first.setEnd(SliceEnd.Both);
+      }
+    });
+
+    const count = (threadPeerId: PeerId) => monoforumDialogsStorage.getDialogByParent(channelPeerId, threadPeerId)!.unread_reactions_count;
+    return {manager, messages, parent, invokeApi, refetch, count};
+  }
+
+  const options = {peerId: channelPeerId, monoforumThreadId: aliceId, isReaction: true};
+
+  test('the button goes through the open thread only', async() => {
+    const {manager, invokeApi} = setup();
+
+    expect([await manager.goToNextMention(options), await manager.goToNextMention(options)]).toEqual([11, 12]);
+    expect(invokeApi).toHaveBeenCalledExactlyOnceWith('messages.getUnreadReactions', expect.objectContaining({
+      peer: {input: channelPeerId},
+      saved_peer_id: {input: aliceId}
+    }));
+  });
+
+  test('reading all of a thread\'s reactions names the thread and asks for its count', async() => {
+    const {manager, invokeApi, refetch} = setup();
+
+    await manager.readMentions(channelPeerId, undefined, true, undefined, aliceId);
+
+    expect(invokeApi.mock.calls).toEqual([['messages.readReactions', {
+      peer: {input: channelPeerId},
+      saved_peer_id: {input: aliceId}
+    }]]);
+    expect(refetch).toHaveBeenCalledExactlyOnceWith({parentPeerId: channelPeerId, ids: [aliceId]});
+  });
+
+  test('reading all of the channel\'s reactions clears every thread', async() => {
+    const {manager, count} = setup();
+    await manager.goToNextMention(options);
+
+    await manager.readMentions(channelPeerId, undefined, true);
+
+    expect([count(aliceId), count(bobId)]).toEqual([0, 0]);
+    expect(await manager.goToNextMention(options)).toBeUndefined();
+  });
+
+  test('a reaction seen comes off its thread, and the thread\'s last one leaves the others unread', async() => {
+    const {manager, parent, invokeApi, count} = setup();
+
+    await manager.readMessages(channelPeerId, [11]);
+    expect([count(aliceId), count(bobId), parent.unread_reactions_count]).toEqual([1, 1, 2]);
+    expect(methods(invokeApi)).toEqual(['channels.readMessageContents']);
+
+    // the channel's own count has fallen behind
+    parent.unread_reactions_count = 1;
+    await manager.readMessages(channelPeerId, [12]);
+    expect([count(aliceId), count(bobId)]).toEqual([0, 1]);
+    expect(invokeApi).toHaveBeenLastCalledWith('messages.readReactions', expect.objectContaining({saved_peer_id: {input: aliceId}}));
+  });
+
+  const react = (manager: any, id: number, threadPeerId: PeerId) => manager.onUpdateMessageReactions({
+    _: 'updateMessageReactions',
+    peer: {_: 'peerChannel', channel_id: channelId},
+    msg_id: id,
+    saved_peer_id: outputPeer(threadPeerId),
+    reactions: makeReactions(true)
+  });
+
+  test('a reaction just come is in its thread\'s count at once: seen, it leaves the ones not seen', async() => {
+    const {manager, messages, invokeApi, count} = setup();
+    messages.get(12)!.reactions = undefined;
+    await manager.readMessages(channelPeerId, [13]);
+    invokeApi.mockClear();
+    manager.monoforumDialogsStorage.getDialogByParent(channelPeerId, aliceId).unread_reactions_count = 1;
+
+    react(manager, 12, aliceId);
+    expect(count(aliceId)).toBe(2);
+    await manager.readMessages(channelPeerId, [12]);
+    expect(count(aliceId)).toBe(1);
+    expect(methods(invokeApi)).toEqual(['channels.readMessageContents']);
+  });
+
+  test('a list read whole is asked for again once a message not loaded gets a reaction', async() => {
+    const {manager, invokeApi} = setup();
+    await manager.goToNextMention(options);
+    await manager.readMentions(channelPeerId, undefined, true, undefined, aliceId);
+    expect(await manager.goToNextMention(options)).toBeUndefined();
+    invokeApi.mockClear();
+
+    react(manager, 99, aliceId);
+    expect(await manager.goToNextMention(options)).toBe(11);
+    expect(methods(invokeApi)).toEqual(['messages.getUnreadReactions']);
+  });
+
+  test('a new message that mentions is no reaction', () => {
+    const storage = makeMonoforumDialogsStorage();
+    (storage as any).saveDialogs({parentPeerId: channelPeerId, dialogs: [makeMonoforumDialog(aliceId, 12)], count: 1});
+
+    storage.checkLastMessageForExistingDialog({
+      _: 'message',
+      pFlags: {unread: true, mentioned: true, media_unread: true},
+      id: 20,
+      mid: 20,
+      peerId: channelPeerId,
+      saved_peer_id: outputPeer(aliceId),
+      date: 1,
+      message: 'hi'
+    } as any);
+
+    expect(storage.getDialogByParent(channelPeerId, aliceId)).toMatchObject({unread_count: 1, unread_reactions_count: 0});
   });
 });
 
@@ -366,7 +568,7 @@ describe('reaction notifications', () => {
     syncDeferred?: ReturnType<typeof deferred<void>>,
     peerSettingsDeferred?: ReturnType<typeof deferred<PeerNotifySettings>>,
     reactionsSettingsDeferred?: ReturnType<typeof deferred<ReactionsNotifySettings>>,
-    failPeerLookup?: boolean,
+    failPeerLookup?: boolean | string,
     failCommunityLookup?: boolean,
     isInitialSync?: boolean | (() => boolean),
     peerNotifySettings?: Record<string, PeerNotifySettings>,
@@ -432,7 +634,7 @@ describe('reaction notifications', () => {
 
         if(peer._ === 'inputNotifyPeer') {
           if(options.failPeerLookup) {
-            return Promise.reject(new Error('PEER_LOOKUP_FAILED'));
+            return Promise.reject({type: options.failPeerLookup === true ? 'PEER_LOOKUP_FAILED' : options.failPeerLookup});
           }
 
           return options.peerSettingsDeferred ?
@@ -739,7 +941,7 @@ describe('reaction notifications', () => {
     expect(h.routeNotification.mock.calls[0][2]).toBe(true);
   });
 
-  test('keeps mention notifications when peer notify settings lookup fails', async() => {
+  test('notifies by the chat type\'s settings when the chat\'s own cannot be loaded', async() => {
     const mention = makeNotifyHarness({
       peerId: forumPeerId,
       failPeerLookup: true,
@@ -757,20 +959,40 @@ describe('reaction notifications', () => {
     await flushTimers();
     expect(mention.routeNotification).toHaveBeenCalledTimes(1);
 
-    const ordinary = makeNotifyHarness({
-      peerId: forumPeerId,
-      failPeerLookup: true
-    });
-    const ordinaryMessage = {
-      ...ordinary.message,
-      pFlags: {unread: true}
-    };
-    ordinary.manager.notificationsToHandle = {
-      [`${forumPeerId}`]: {topMessage: ordinaryMessage, isInitialSync: false}
-    };
-    ordinary.manager.handleNotifications();
-    await flushTimers();
-    expect(ordinary.routeNotification).not.toHaveBeenCalled();
+    for(const typeMuted of [false, true]) {
+      const options = {
+        peerId: forumPeerId,
+        failPeerLookup: true,
+        peerNotifySettings: {
+          inputNotifyChats: {_: 'peerNotifySettings', show_previews: true, mute_until: typeMuted ? MUTE_UNTIL : 0} as PeerNotifySettings
+        }
+      };
+      const ordinary = makeNotifyHarness(options);
+      ordinary.manager.notificationsToHandle = {
+        [`${forumPeerId}`]: {topMessage: {...ordinary.message, pFlags: {unread: true}}, isInitialSync: false}
+      };
+      ordinary.manager.handleNotifications();
+      await flushTimers();
+      expect(ordinary.routeNotification).toHaveBeenCalledTimes(typeMuted ? 0 : 1);
+
+      const reaction = makeNotifyHarness(options);
+      reaction.sendReactionUpdate();
+      await flushTimers();
+      expect(reaction.routeNotification).toHaveBeenCalledTimes(typeMuted ? 0 : 1);
+    }
+  });
+
+  test('stays silent while the server asks to wait with the chat\'s settings: it may be muted', async() => {
+    const h = makeNotifyHarness({peerId: forumPeerId, failPeerLookup: 'FLOOD_WAIT_90'});
+    for(let i = 0; i < 2; ++i) {
+      h.manager.notificationsToHandle = {
+        [`${forumPeerId}`]: {topMessage: {...h.message, pFlags: {unread: true}}, isInitialSync: false}
+      };
+      h.manager.handleNotifications();
+      await flushTimers();
+    }
+
+    expect(h.routeNotification).not.toHaveBeenCalled();
   });
 });
 

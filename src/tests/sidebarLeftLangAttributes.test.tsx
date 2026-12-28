@@ -32,7 +32,8 @@ vi.mock('@stores/folders', () => ({
 }));
 vi.mock('@stores/foldersSidebar', () => ({
   default: () => [() => true, vi.fn()],
-  useIsSidebarCollapsed: () => [() => mocks.collapsed?.() ?? false, (value: boolean) => mocks.setCollapsed?.(value)]
+  useIsSidebarCollapsed: () => [() => mocks.collapsed?.() ?? false, (value: boolean) => mocks.setCollapsed?.(value)],
+  useHasOpenLeftTabs: () => [() => false, vi.fn()]
 }));
 vi.mock('@stores/chatAutomation', () => ({
   default: () => () => mocks.reviews?.() ?? []

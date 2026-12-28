@@ -2,7 +2,7 @@ import {createDelayed} from '@helpers/solid/createDelayed';
 import {createMutation} from '@helpers/solid/createMutation';
 import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import {Message} from '@layer';
-import {parsePollVoteRestrictionError, PollVoteRestriction} from '@appManagers/utils/polls/pollVoteRestriction';
+import {isRegularPollMessage, parsePollVoteRestrictionError, PollVoteRestriction} from '@appManagers/utils/polls/pollVoteRestriction';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {Accessor} from 'solid-js';
 import {unwrap} from 'solid-js/store';
@@ -10,6 +10,7 @@ import {NewOptionValues} from './utils';
 
 type UsePollMutationsArgs = {
   getOverridenMessage: Accessor<Message.message>;
+  isRegularSurface: Accessor<boolean>;
   isShowingResult: Accessor<boolean>;
   initialIdxFromShuffledIdx: (idx: number) => number;
   newOption: NewOptionValues;
@@ -21,6 +22,7 @@ type UsePollMutationsArgs = {
 
 export function usePollMutations({
   getOverridenMessage,
+  isRegularSurface,
   isShowingResult,
   initialIdxFromShuffledIdx,
   newOption,
@@ -35,7 +37,7 @@ export function usePollMutations({
     if(isShowingResult() || !indexes.length) return;
 
     const message = getOverridenMessage();
-    if(message.media?._ !== 'messageMediaPoll') return;
+    if(message.media?._ !== 'messageMediaPoll' || !isRegularPollMessage(message, isRegularSurface())) return;
 
     const restriction = activeVoteRestriction();
     if(restriction) {
@@ -68,6 +70,8 @@ export function usePollMutations({
   const addOptionMutation = createMutation(async() => {
     const {text, entities, attachment} = unwrap(newOption);
     if(isShowingResult() || !text || attachment?.type === 'pending') return;
+    const message = getOverridenMessage();
+    if(!isRegularPollMessage(message, isRegularSurface())) return;
 
     const restriction = activeVoteRestriction();
     if(restriction) {
@@ -77,7 +81,7 @@ export function usePollMutations({
 
     try {
       await rootScope.managers.appPollsManager.addPollAnswer(
-        getOverridenMessage(),
+        message,
         {
           _: 'textWithEntities',
           text,

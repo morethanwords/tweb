@@ -141,9 +141,13 @@ const fake = vi.hoisted(() => {
     afterCustodyRead: undefined as (() => Promise<void>) | undefined
   };
 
-  class WalletVaultLockedError extends Error {}
+  class WalletVaultLockedError extends Error {
+    public type = 'WALLET_VAULT_LOCKED';
+  }
 
   class WalletVault {
+    public epoch = 0;
+
     public isUnlocked() {
       return true;
     }
@@ -156,7 +160,9 @@ const fake = vi.hoisted(() => {
       return 'device';
     }
 
-    public lock() {}
+    public lock() {
+      ++this.epoch;
+    }
 
     public async storeSecret(ref: string, bytes: Uint8Array) {
       disk.secrets.set(ref, new Uint8Array(bytes));
@@ -440,6 +446,18 @@ describe('sending the update', () => {
   });
 });
 
+it('keeps no new phrase that was still being made as the client was locked', async() => {
+  const session = newSession();
+  const quote = await session.quoteRotationFee(status(OLD_KEY));
+  fake.managers.timeManager.getServerTime.mockImplementationOnce(async() => {
+    session.vault.lock();
+    session.abandonRotation();
+    return fake.NOW;
+  });
+  await expect(session.prepareRotation(status(OLD_KEY), quote)).rejects.toMatchObject({type: 'WALLET_VAULT_LOCKED'});
+  await expect(session.submitRotation(status(OLD_KEY))).rejects.toMatchObject({type: 'ROTATION_NOT_PREPARED'});
+});
+
 const NEW_SECRET = 'secret:record-new';
 
 function addPendingRotation() {
@@ -622,6 +640,16 @@ describe('the custody records', () => {
     fake.disk.secrets.delete(OLD_SECRET);
 
     await expect(newSession().restoreFromWords(fake.OLD_WORDS, status(OLD_KEY))).rejects.toMatchObject({type: 'WALLET_PHRASE_OUTDATED'});
+    expect(fake.disk.custody).toMatchObject({secretRef: NEW_SECRET, signingKey: NEW_KEY});
+    expect([...fake.disk.secrets.keys()]).toEqual([NEW_SECRET]);
+  });
+
+  it('keep the current key when an old phrase of the same wallet is imported', async() => {
+    fake.disk.secrets.set(NEW_SECRET, textEncoder.encode(fake.NEW_WORDS.join(' ')));
+    Object.assign(fake.disk.custody!, {secretRef: NEW_SECRET, signingKey: NEW_KEY});
+    fake.disk.secrets.delete(OLD_SECRET);
+
+    await expect(newSession().replaceWithImported(fake.OLD_WORDS, async() => status(NEW_KEY))).rejects.toMatchObject({type: 'WALLET_PHRASE_OUTDATED'});
     expect(fake.disk.custody).toMatchObject({secretRef: NEW_SECRET, signingKey: NEW_KEY});
     expect([...fake.disk.secrets.keys()]).toEqual([NEW_SECRET]);
   });

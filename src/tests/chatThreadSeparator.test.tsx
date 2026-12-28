@@ -95,9 +95,9 @@ describe('ChatThreadSeparator', () => {
     const floating = portal.firstElementChild as HTMLElement;
 
     expect(floating.style.getPropertyValue('--top')).toBe('128px');
-    expect(IntersectionObserverMock.instances[0].options.rootMargin).toBe('-158px 0px 0px 0px');
+    expect(IntersectionObserverMock.instances[0].options.rootMargin).toBe('-158px 0px 1000000px 0px');
 
     bubbles.separatorIntersectorRoot.setTopOffset(96);
-    expect(IntersectionObserverMock.instances[1].options.rootMargin).toBe('-160px 0px 0px 0px');
+    expect(IntersectionObserverMock.instances[1].options.rootMargin).toBe('-160px 0px 1000000px 0px');
   });
 });

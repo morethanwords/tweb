@@ -1,4 +1,5 @@
 import SwipeHandler, {SwipeHandlerOptions} from '@components/swipeHandler';
+import {IS_ANDROID} from '@environment/userAgent';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import isSwipingBackSafari from '@helpers/dom/isSwipingBackSafari';
@@ -11,8 +12,13 @@ export type SwipeHandlerHorizontalOptions = SwipeHandlerOptions & {
 
 export default function handleHorizontalSwipe(options: SwipeHandlerHorizontalOptions) {
   let cancelY = false, hadMove = false;
+  // Chrome on Android begins no scroll until the main thread has answered a touch listener that may cancel it. Told that the
+  // sideways pans are not its own, it needs no answer.
+  const passive = IS_ANDROID;
+  if(passive) options.element.style.touchAction = 'pan-y pinch-zoom';
   return new SwipeHandler({
     ...options,
+    passive,
     verifyTouchTarget: (e) => {
       return !findUpClassName(e.target, 'progress-line') &&
         !isSwipingBackSafari(e as any as TouchEvent) &&
@@ -31,7 +37,7 @@ export default function handleHorizontalSwipe(options: SwipeHandlerHorizontalOpt
       }
 
       if(Math.abs(xDiff) > Math.abs(yDiff)) {
-        cancelEvent(e as any as Event);
+        if(!passive) cancelEvent(e as any as Event);
         cancelY = true;
       } else if(!cancelY && Math.abs(yDiff) > Math.abs(xDiff)/*  || Math.abs(yDiff) > 20 */) {
         return true;

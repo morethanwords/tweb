@@ -207,6 +207,14 @@
   display: flex;
   flex-wrap: wrap;
   box-sizing: border-box;
+  // A page put in above moves every message: contained, one is moved as it is painted, otherwise all of them are painted and rastered
+  // anew, and a phone shows bare wallpaper till that is done. Both are needed, the browser isolates nothing for one. Not the group:
+  // what follows a sticky avatar in it would be a compositor layer apart.
+  contain: layout style;
+
+  &.is-out {
+    contain: var(--message-out-gradient-contain, layout style);
+  }
 
   // guest-chat messages force the guest bot's avatar even in a 1-on-1 chat (no avatar column otherwise): reserve room
   &.is-guest-chat .bubble-content-wrapper {
@@ -363,32 +371,38 @@
   }
 
   &.is-first-unread {
+    --unread-gap: #{$bubble-margin-big};
+
     @include respond-to(handhelds) {
       max-width: unset;
+    }
+
+    &:not(.is-group-first) {
+      margin-top: var(--unread-gap);
     }
 
     &:before {
       content: var(--unread-messages-text);
       height: $bubble-unread-line-height;
-      margin-bottom: $bubble-overflow-big;
-      margin-left: -50%;
-      margin-right: -50%;
-      width: 200vw;
+      margin-bottom: var(--unread-gap);
+      width: 100%;
+      // painted from edge to edge of the chat: a box that wide would make the list scrollable sideways
+      border-image: linear-gradient(var(--surface-color), var(--surface-color)) fill 0 / 0 / 0 100vw;
       text-align: center;
       color: var(--primary-color);
-      line-height: 2.1;
+      line-height: $bubble-unread-line-height;
       font-weight: var(--font-weight-bold);
       font-size: 15px;
-      background-color: var(--surface-color);
       z-index: 2;
       position: relative;
+      @include text-overflow();
     }
 
     &.is-highlighted,
     &.is-selected,
     &.is-active {
       &:after {
-        top: calc(#{$bubble-overflow} + #{$bubble-unread-line-height});
+        top: calc(#{$bubble-unread-line-height} + var(--unread-gap) - #{$bubble-overflow-big});
       }
     }
   }
@@ -418,7 +432,6 @@
   }
 
   &.is-multiple-documents {
-    &:before,
     &:after {
       display: none;
     }
@@ -1408,6 +1421,11 @@
       bottom: 4px;
       inset-inline-end: 8px;
     }
+  }
+
+  // weaker than the rule that turns links off while messages are being selected
+  .expired-story-message .peer-title {
+    pointer-events: auto;
   }
 
   .message.expired-story-message {
@@ -3377,18 +3395,20 @@
 }
 
 .bubble.has-fake-service, .bubble.has-chat-thread-separator {
+  $gap: .5rem;
+
   display: flex;
   flex-direction: column;
   align-items: flex-start;
 
-  gap: 0.5rem;
+  gap: $gap;
 
   &.is-first-unread::before {
-    width: 200%;
+    margin-bottom: calc(var(--unread-gap) - #{$gap});
   }
 
   &.is-out {
-    gap: 0.5rem;
+    gap: $gap;
     flex-direction: column;
     align-items: flex-end;
   }
@@ -4084,8 +4104,8 @@
       margin-inline-end: .25rem;
       font-size: 1.25rem;
       vertical-align: bottom;
-      // logical, not `margin-left`: the build lowers `margin-inline-end` into a higher-specificity `:lang()` rule that sets
-      // `margin-left` in RTL and would swallow this nudge instead of mirroring it
+      // logical, not `margin-left`: in RTL that is the side of the `margin-inline-end` above, and would replace it
+      // instead of mirroring this nudge
       margin-inline-start: -.1875rem;
     }
 

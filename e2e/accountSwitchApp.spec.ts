@@ -571,7 +571,10 @@ test.describe('switching accounts while a screen waits for its data', () => {
         const file = this.getAsFile()!;
         return {
           isDirectory: true,
-          createReader: () => ({readEntries: (callback: (entries: File[]) => void) => w.__finishReading = () => callback([file])})
+          createReader: () => ({readEntries: (callback: (entries: File[]) => void) => {
+            // the end of the folder: an empty batch
+            w.__finishReading ? callback([]) : w.__finishReading = () => callback([file]);
+          }})
         } as any;
       };
 

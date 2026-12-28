@@ -1,6 +1,6 @@
 import {defineConfig, devices} from '@playwright/test';
 import path from 'path';
-import {playwrightWorkers, viteServer} from './scripts/testQueue';
+import {ACTION_TIMEOUT, playwrightWorkers, viteServer} from './scripts/testQueue';
 import e2ePort from './e2e/ports';
 
 const PORT = e2ePort('editor');
@@ -19,6 +19,7 @@ export default defineConfig<{freshContext: boolean}, {samePage: boolean}>({
   reporter: [['list']],
   use: {
     baseURL: `http://127.0.0.1:${PORT}/`,
+    actionTimeout: ACTION_TIMEOUT,
     headless: true,
     viewport: {width: 800, height: 600},
     samePage: true

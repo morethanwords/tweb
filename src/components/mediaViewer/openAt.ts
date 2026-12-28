@@ -10,6 +10,7 @@ export default function openMediaViewerAt(options: {
   target: HTMLElement,
   searchContext?: Omit<MediaSearchContext, 'useSearch'>,
   fromNews?: boolean,
+  onOpenChat?: AppMediaViewer['onOpenChat'],
   Viewer?: typeof AppMediaViewer
 }) {
   const {targets, at} = options;
@@ -22,6 +23,7 @@ export default function openMediaViewerAt(options: {
   const isDefined = (target: AppMediaViewer['target']): target is NonNullable<AppMediaViewer['target']> => !!target;
   const viewer = new (options.Viewer ?? hotReloadGuard.AppMediaViewer)(true);
   viewer.fromNews = !!options.fromNews;
+  viewer.onOpenChat = options.onOpenChat;
   viewer
   .setSearchContext({
     ...(options.searchContext ?? {peerId: NULL_PEER_ID, inputFilter: {_: 'inputMessagesFilterEmpty'}}),

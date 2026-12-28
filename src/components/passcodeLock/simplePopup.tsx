@@ -2,6 +2,7 @@ import {Component, createEffect, createSignal, createUniqueId, JSX, onCleanup} f
 import {Transition} from 'solid-transition-group';
 import {Portal} from 'solid-js/web';
 
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import pause from '@helpers/schedulers/pause';
 import {bindActiveWindowListener, getOverlayRoot} from '@helpers/appWindow';
 import createFocusTrap from '@helpers/dom/focusTrap';
@@ -32,7 +33,7 @@ const SimplePopup: Component<{
     const trap = createFocusTrap(element);
     trap.activate(undefined, element.querySelector<HTMLElement>('[autofocus]') ?? undefined);
     const listener = (e: KeyboardEvent) => {
-      if(e.key === 'Escape' && (!Modes.a11y || !e.defaultPrevented)) {
+      if(e.key === 'Escape' && !isImeKeyEvent(e) && (!Modes.a11y || !e.defaultPrevented)) {
         if(Modes.a11y) e.preventDefault();
         props.onClose?.();
       }

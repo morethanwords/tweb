@@ -111,3 +111,15 @@
     pointer-events: none;
   }
 }
+
+// Under the text, a canvas puts that text and the next messages up to their own canvas on a compositor layer apart: some two layers a
+// message. Over it, all the texts of a chat are one layer. A spoiler's cover still has to be over the emoji.
+html.is-mobile .bubbles-inner {
+  .custom-emoji-canvas {
+    z-index: 3;
+  }
+
+  .spoilers-container:has(.spoiler) .custom-emoji-canvas {
+    z-index: -1;
+  }
+}

@@ -85,6 +85,8 @@ function getChatOverHiddenColumn(slider: SidebarSlider): ChatOverHiddenColumn | 
 function revealLeftColumn(slider: SidebarSlider, {tab, shown}: BroughtTab, {chat, peerId, stays}: ChatOverHiddenColumn) {
   const {appImManager} = hotReloadGuard;
   const {classList} = document.body;
+  // the tab's own: once it is filled, a hot update ends what is left there
+  const {middlewareHelper} = tab;
   // Wait for the settings tab to install its Back entry before revealing the column, or Back can reach the paused recording beneath it.
   void shown.then((result) => {
     if(result === false || !slider.getHistory().includes(tab) || !stays()) {
@@ -94,7 +96,7 @@ function revealLeftColumn(slider: SidebarSlider, {tab, shown}: BroughtTab, {chat
     const history = slider.getHistory();
     const under = history.slice(0, history.indexOf(tab));
     void appImManager.selectTab(APP_TABS.CHATLIST);
-    if(peerId) tab.middlewareHelper.get().onClean(() => {
+    if(peerId) middlewareHelper.get().onClean(() => {
       const left = slider.getHistory();
       if(
         appImManager.chat !== chat ||

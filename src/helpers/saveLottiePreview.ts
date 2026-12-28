@@ -4,6 +4,7 @@ import {applyColorOnContext} from '@lib/lottie/lottiePlayer';
 import rootScope from '@lib/rootScope';
 import getStickerThumbKey from '@lib/storages/utils/thumbs/getStickerThumbKey';
 import customProperties from '@helpers/dom/customProperties';
+import {KEPT_IN_MEMORY} from '@helpers/canvas/onCanvasRestored';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const savingLottiePreview: {[docId: DocId]: {width: number, height: number}} = {};
@@ -28,7 +29,8 @@ const createCanvas = () => {
   });
 
   sharedCanvas = document.createElement('canvas');
-  sharedContext = sharedCanvas.getContext('2d');
+  // `toBlob` reads it at once: from the GPU, that holds the main thread till the GPU's queue is done, for every new sticker of a scroll
+  sharedContext = sharedCanvas.getContext('2d', KEPT_IN_MEMORY);
 };
 
 export async function saveLottiePreview(doc: MyDocument, canvas: HTMLCanvasElement | ImageBitmap, toneIndex: number | string) {

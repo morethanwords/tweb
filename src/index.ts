@@ -61,6 +61,7 @@ import replaceChildrenPolyfill from '@helpers/dom/replaceChildrenPolyfill';
 import listenForWindowPrint from '@helpers/dom/windowPrint';
 import cancelImageEvents from '@helpers/dom/cancelImageEvents';
 import listenForLinkPress from '@helpers/dom/linkPress';
+import {attachTurnOnA11y} from '@helpers/dom/appLandmarks';
 import {DeactivatedScreen, onStartImportFailed, showDeactivatedScreen} from '@/pages/deactivatedScreen';
 import {bootstrapIm, importAppTopLevel} from '@/pages/bootstrapIm';
 import PasscodeLockScreenController from '@components/passcodeLock/passcodeLockScreenController'; PasscodeLockScreenController;
@@ -140,6 +141,10 @@ function setManifest() {
 }
 
 function setViewportHeightListeners() {
+  // The browser's bars and the on-screen keyboard are what `1vh`, the default (base.scss), does not follow. Elsewhere it is the same
+  // height, and a value on the root would restyle the whole page at every step of a window's resize.
+  if(!IS_TOUCH_SUPPORTED) return;
+
   const w = window.visualViewport || window;
   let setViewportVH = false;
   let lastVH: number;
@@ -147,7 +152,7 @@ function setViewportHeightListeners() {
     const vh = toViewportUnit(setViewportVH && !overlayCounter.isOverlayActive ? (w as VisualViewport).height || (w as Window).innerHeight : getAppWindow().innerHeight);
     if(lastVH === vh) {
       return;
-    } else if(IS_TOUCH_SUPPORTED && lastVH < vh && (vh - lastVH) > 1) {
+    } else if(lastVH < vh && (vh - lastVH) > 1) {
       blurActiveElement(); // (Android) fix blurring inputs when keyboard is being closed (e.g. closing keyboard by back arrow and touching a bubble)
     }
 
@@ -165,6 +170,15 @@ function setViewportHeightListeners() {
   };
   bindVH(getAppWindow());
   onAppWindowChange((win) => bindVH(win));
+
+  // iOS may still report the old innerHeight in the `resize` of a turned phone and send no other one after it
+  // (webkit.org/b/170595): read it again once the visual viewport follows. The keyboard leaves innerHeight as it is.
+  const {visualViewport} = window;
+  if(IS_APPLE_MOBILE && visualViewport) {
+    visualViewport.addEventListener('resize', () => {
+      if(visualViewport.scale < 1.01) setVH();
+    });
+  }
 
   if(IS_STICKY_INPUT_BUGGED) {
     const toggleResizeMode = () => {
@@ -202,16 +216,17 @@ function setSidebarLeftWidth() {
   // The SolidJS signal and `#column-left.is-collapsed` mirror the EFFECTIVE collapsed state: the persisted preference
   // AND not handheld, where the single-column layout must render the bar expanded (else `.is-collapsed .item-main`
   // clamps the slider and pendingSuggestion falls back to icon-only). 601-925px keeps the class on intentionally (the
-  // drawer's SCSS expects it) while `isCollapsed()` returns false there. The drag handler in sidebarLeft sets signal and
-  // class directly (off handheld its raw value is already the effective one).
+  // drawer's SCSS expects it) while `isCollapsed()` returns false there. The drag handler in sidebarLeft sets the signal
+  // directly (off handheld its raw value is already the effective one).
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useIsSidebarCollapsed();
   const sizes = useMediaSizes();
+  // Looked up once: as the app returns from a Document PiP window, the sizes change while the column is still in that one
+  const el = document.getElementById('column-left');
   createEffect(() => {
     setIsSidebarCollapsed(isUserCollapsedLeft() && !sizes.isMobile);
   });
   createEffect(() => {
-    const el = document.getElementById('column-left');
-    if(el) el.classList.toggle('is-collapsed', isSidebarCollapsed());
+    el?.classList.toggle('is-collapsed', isSidebarCollapsed());
   });
 }
 
@@ -464,6 +479,9 @@ document.addEventListener('DOMContentLoaded', async() => {
   I18n.setTimeFormat(appSettings.timeFormat);
   onLanguageApply();
   rootScope.addEventListener('language_apply', onLanguageApply);
+
+  const turnOnA11yButton = document.getElementById('turn-on-a11y') as HTMLButtonElement | null;
+  if(turnOnA11yButton && !Modes.a11y) attachTurnOnA11y(turnOnA11yButton);
 
   if(!sendAllStatesPromise) {
     return;

@@ -63,6 +63,10 @@ type CacheValue = {canvas: HTMLCanvasElement, promise: Promise<void>, ready?: bo
 const cache: Map<string, CacheValue> = new Map();
 const CACHE_SIZE = 150;
 
+export function forgetBlurs() {
+  cache.clear();
+}
+
 export default function blur(dataUri: string, radius: number = RADIUS, iterations: number = ITERATIONS, maxSize?: number) {
   if(!dataUri) {
     throw 'no dataUri for blur: ' + dataUri;

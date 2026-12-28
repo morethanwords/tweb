@@ -1,21 +1,23 @@
+// @refresh skip: an edit is not to open a payment under way once more
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {Component, createEffect, createMemo, createRoot, createSignal, For, JSX, Show, Signal} from 'solid-js';
 import {Dynamic} from 'solid-js/web';
 import Currencies from '@config/currencies';
-import {FontFamily, FontFull, FontSize} from '@config/font';
+import {FontFamily, FontFull, FontSize, FontWeightBold} from '@config/font';
 import accumulate from '@helpers/array/accumulate';
 import {getAppWindow} from '@helpers/appWindow';
 import assumeType from '@helpers/assumeType';
 import classNames from '@helpers/string/classNames';
 import getTextWidth from '@helpers/canvas/getTextWidth';
 import {detectUnifiedCardBrand} from '@helpers/cards/cardBrands';
-import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import simulateEvent from '@helpers/dom/dispatchEvent';
 import findUpAsChild from '@helpers/dom/findUpAsChild';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 import {formatPhoneNumber} from '@helpers/formatPhoneNumber';
 import makeError from '@helpers/makeError';
 import {makeMediaSize} from '@helpers/mediaSize';
+import noop from '@helpers/noop';
 import safeAssign from '@helpers/object/safeAssign';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
 import ScrollSaver from '@helpers/scrollSaver';
@@ -238,7 +240,12 @@ export type PopupPaymentOptions = {
   giftPeerId?: PeerId,
   noShowIfStars?: boolean,
   purpose?: PopupStarsOptions['purpose'],
-  expectedPrice?: {amount: Long, currency: string}
+  expectedPrice?: {amount: Long, currency: string},
+  /**
+   * Whether the opener was closed since the press: `noShowIfStars` pays with no window of its own to take it back in, so
+   * until the payment is sent the opener's closing does. The form then ends as cancelled
+   */
+  isCancelled?: () => boolean
 };
 
 export default function showPaymentPopup(options: PopupPaymentOptions): PopupPaymentHandle {
@@ -429,8 +436,8 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       wrapPeerTitle({peerId: isStars ? NULL_PEER_ID : (paymentForm as PaymentsPaymentForm.paymentsPaymentForm).provider_id.toPeerId()})
     ]);
 
-    const wrapAmount = <T extends boolean = false>(amount: string | number, skipSymbol?: T) => {
-      return paymentsWrapCurrencyAmount(amount, currency, skipSymbol, USE_NATIVE_SYMBOL, skipSymbol);
+    const wrapAmount = (amount: string | number) => {
+      return paymentsWrapCurrencyAmount(amount, currency, false, USE_NATIVE_SYMBOL);
     };
 
     const {invoice} = paymentForm;
@@ -455,13 +462,14 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
 
     // The tip is typed into a plain input that keeps the caret pinned to the end, so the input owns
     // the text and the signal mirrors it — every write goes through here.
-    const inputRightNumber = canTip ? new InputRightNumber({fontWeight: 500}) : undefined;
+    const inputRightNumber = canTip ? new InputRightNumber({fontWeight: +FontWeightBold}) : undefined;
     const setTip = (amount: number) => {
       if(!inputRightNumber) return;
       if(invoice.max_tip_amount !== undefined) {
         amount = Math.min(+amount, +invoice.max_tip_amount);
       }
-      inputRightNumber.value = wrapAmount(amount, true);
+      // * always with its hundredths, which the input reads back as such: a round amount in rials shows none otherwise
+      inputRightNumber.value = paymentsWrapCurrencyAmount(amount, currency, true, USE_NATIVE_SYMBOL, true, Currencies[currency]?.exp);
       setTipAmount(amount);
     };
 
@@ -856,31 +864,41 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
         return false;
       }
 
+      const since = interactions;
+      const askPassword = async(card: PaymentSavedCredentials) => {
+        const _passwordState = passwordState ?? await managers.passwordManager.getState();
+        // * the checkout stays live meanwhile, as in `validateSavedInfo`: another card can be chosen
+        if(closed || interactions !== since || payDisabled()) return;
+
+        showPaymentCardConfirmationPopup({
+          card: card.title,
+          passwordState: _passwordState,
+          onFinish: (tmpPassword) => {
+            passwordState = undefined;
+            lastTmpPasword = tmpPassword;
+            simulateEvent(payButtonElement, 'click');
+
+            const diff = tmpPassword.valid_until - getServerTime() - 5;
+            const timeout = setTimeout(() => {
+              if(lastTmpPasword === tmpPassword) {
+                lastTmpPasword = undefined;
+              }
+            }, diff * 1000);
+            middleware.onClean(() => {
+              clearTimeout(timeout);
+              lastTmpPasword = undefined;
+            });
+          }
+        });
+      };
+
       if(!previousCardDetails && !lastTmpPasword) {
         if(!savedCredentials) {
           onMethodClick();
           return false;
         }
 
-        Promise.resolve(passwordState ?? managers.passwordManager.getState()).then((_passwordState) => {
-          showPaymentCardConfirmationPopup({
-            card: savedCredentials.title,
-            passwordState: _passwordState,
-            onFinish: (tmpPassword) => {
-              passwordState = undefined;
-              lastTmpPasword = tmpPassword;
-              simulateClickEvent(payButtonElement);
-
-              const diff = tmpPassword.valid_until - getServerTime() - 5;
-              setTimeout(() => {
-                if(lastTmpPasword === tmpPassword) {
-                  lastTmpPasword = undefined;
-                }
-              }, diff * 1000);
-            }
-          });
-        });
-
+        askPassword(savedCredentials);
         return false;
       }
 
@@ -934,8 +952,9 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
           const type = (err as ApiError).type;
           if(type === 'TMP_PASSWORD_INVALID') {
             passwordState = lastTmpPasword = undefined;
-            simulateClickEvent(payButtonElement);
             (err as ApiError).handled = true;
+            // * not a press on Pay: it is disabled until this one ends
+            if(savedCredentials) await askPassword(savedCredentials);
           } else if(!(err as ApiError).handled) {
             toastNew({langPackKey: paymentErrorLangKey(type)});
             (err as ApiError).handled = true;
@@ -1006,6 +1025,13 @@ export async function createPaymentPopup(options: PopupPaymentOptions): Promise<
   }
 
   const paymentForm = await promise;
+  if(options.isCancelled?.()) {
+    const {handle} = createPaymentHandle(noop);
+    handle.dispatchEvent('finish', 'cancelled');
+    toastNew({langPackKey: 'PaymentCancelled'});
+    return handle;
+  }
+
   const isStars = options.noPaymentForm ||
     options.transaction ||
     options.giftAction ||

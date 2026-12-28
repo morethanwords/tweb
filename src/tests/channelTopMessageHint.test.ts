@@ -197,3 +197,19 @@ describe('a channel difference that is all in', () => {
     expect(clearChannelTopMessageHint).not.toHaveBeenCalled();
   });
 });
+
+describe('updateChannelTooLong asks for the difference', () => {
+  test.each([
+    ['right after another update of the channel', undefined, 1],
+    ['when it is ahead of the channel', 11, 1],
+    ['but not when the channel is there already', 10, 0]
+  ])('%s', (_, pts, times) => {
+    const invokeApi = vi.fn(() => new Promise<never>(() => {}));
+    const manager = createDifferenceManager(invokeApi, {applyChannelTopMessageHint: vi.fn(), getDialogOnly: vi.fn()});
+    manager.saveUpdate = vi.fn();
+    manager.addChannelState(50, 9);
+    manager.processUpdate({_: 'updateDeleteChannelMessages', channel_id: 50, messages: [1], pts: 10, pts_count: 1});
+    manager.processUpdate({_: 'updateChannelTooLong', channel_id: 50, pts, pFlags: {}});
+    expect(invokeApi).toHaveBeenCalledTimes(times);
+  });
+});

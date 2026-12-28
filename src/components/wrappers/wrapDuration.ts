@@ -52,6 +52,6 @@ export function wrapSlowModeLeftDuration(timeLeft: number) {
   }
 }
 
-export function wrapStoriesStealthModeDuration(duration: number) {
+export function wrapSingleUnitDuration(duration: number) {
   return wrapFormattedDuration(formatDuration(duration, 1));
 }

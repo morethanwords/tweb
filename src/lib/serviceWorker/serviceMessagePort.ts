@@ -71,6 +71,7 @@ export default class ServiceMessagePort<Master extends boolean = false> extends 
   resetEncryptableCacheStorages: () => void,
   toggleUsingPasscode: (payload: SWToggleUsingPasscodePayload, source: MessageEventSource) => void,
   saveEncryptionKey: (payload: CryptoKey) => void,
+  forgetEncryptionKey: (payload: void) => void,
   fillPushObject: (payload: PushNotificationObject) => PushNotificationObject,
   disableCacheStoragesByNames: (names: CacheStorageDbName[]) => void,
   enableCacheStoragesByNames: (names: CacheStorageDbName[]) => void,
@@ -86,6 +87,7 @@ export default class ServiceMessagePort<Master extends boolean = false> extends 
   downloadCancel: (payload: ServiceDownloadTaskPayload['id']) => void,
 }, {
   pushClick: (payload: PushNotificationObject) => void,
+  showsNotifications: (payload: void) => boolean,
   hello: (payload: void, source: MessageEventSource) => void,
   share: (payload: ShareData) => void,
   rtmpStreamTime: (payload: {callId: Long, time: string}) => void,
@@ -127,6 +129,10 @@ export function tellServiceWorker<T extends Parameters<ServicePort['invokeVoid']
     return port.invoke(type, payload as any);
   }
 
-  port.invokeVoid(type, payload as any);
+  // * not kept till then: the passcode's key would stay in the page through a lock. The state is told as one attaches
+  if(type !== 'toggleUsingPasscode' && type !== 'saveEncryptionKey') {
+    port.invokeVoid(type, payload as any);
+  }
+
   return Promise.resolve();
 }

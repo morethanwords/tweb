@@ -15,6 +15,7 @@ import debounce from '@helpers/schedulers/debounce';
 import {logger} from '@lib/logger';
 import isSwipingBackSafari from '@helpers/dom/isSwipingBackSafari';
 import windowSize from '@helpers/windowSize';
+import {isTouchPress} from '@helpers/dom/clickEvent';
 import {hotListen} from '@helpers/hotModule';
 
 type E = {
@@ -64,6 +65,8 @@ export type SwipeHandlerOptions = {
   cursor?: SwipeHandler['cursor'],
   cancelEvent?: SwipeHandler['cancelEvent'],
   listenerOptions?: SwipeHandler['listenerOptions'],
+  /** The element's `touch-action` leaves these pans to the page: nothing here cancels an event, so no scroll waits for the main thread. */
+  passive?: SwipeHandler['passive'],
   setCursorTo?: HTMLElement | (() => HTMLElement),
   middleware?: Middleware,
   withDelay?: boolean,
@@ -73,6 +76,7 @@ export type SwipeHandlerOptions = {
 };
 
 const TOUCH_MOVE_OPTIONS: ListenerOptions = {passive: false};
+const PASSIVE_TOUCH_MOVE_OPTIONS: ListenerOptions = {passive: true};
 const MOUSE_MOVE_OPTIONS: ListenerOptions = false as any;
 const WHEEL_OPTIONS: ListenerOptions = {capture: true, passive: false};
 
@@ -101,10 +105,13 @@ export default class SwipeHandler {
   private cursor: 'grabbing' | 'move' | 'row-resize' | 'col-resize' | 'nesw-resize' | 'nwse-resize' | 'ne-resize' | 'se-resize' | 'sw-resize' | 'nw-resize' | 'n-resize' | 'e-resize' | 's-resize' | 'w-resize' | '';
   private cancelEvent: boolean;
   private listenerOptions: ListenerOptions;
+  private passive: boolean;
+  private touchMoveOptions: ListenerOptions;
   private setCursorTo: HTMLElement | (() => HTMLElement);
   private cursorTarget: HTMLElement | undefined;
 
   private isMouseDown: boolean | undefined;
+  public byMouse: boolean | undefined; // * the gesture, not the device: a laptop with a touch screen has both
   private tempId: number;
   private endListener: Listener | undefined;
 
@@ -135,7 +142,8 @@ export default class SwipeHandler {
     this.log = logger('SWIPE-HANDLER');
     this.cursor ??= 'grabbing';
     this.cancelEvent ??= true;
-    this.listenerOptions ??= TOUCH_MOVE_OPTIONS;
+    this.touchMoveOptions = this.passive ? PASSIVE_TOUCH_MOVE_OPTIONS : TOUCH_MOVE_OPTIONS;
+    this.listenerOptions = this.passive ? {...this.listenerOptions, passive: true} : this.listenerOptions ?? TOUCH_MOVE_OPTIONS;
 
     this.setCursorTo ??= this.element;
     this.listenerSetter = new ListenerSetter();
@@ -154,14 +162,14 @@ export default class SwipeHandler {
   }
 
   public setListeners() {
-    if(!IS_TOUCH_SUPPORTED) {
-      // @ts-ignore
-      this.listenerSetter.add(this.element)('mousedown', this.handleStart, this.listenerOptions);
+    // @ts-ignore
+    this.listenerSetter.add(this.element)('mousedown', this.handleMouseDown, this.listenerOptions);
 
-      if(this.onZoom || this.onDoubleClick || this.wheelSwipe) {
-        this.listenerSetter.add(this.element)('wheel', this.handleWheel, WHEEL_OPTIONS);
-      }
-    } else {
+    if(this.onZoom || this.onDoubleClick || this.wheelSwipe) {
+      this.listenerSetter.add(this.element)('wheel', this.handleWheel, WHEEL_OPTIONS);
+    }
+
+    if(IS_TOUCH_SUPPORTED) {
       if(this.withDelay) {
         attachContextMenuListener({
           element: this.element,
@@ -181,11 +189,18 @@ export default class SwipeHandler {
 
       if(this.onDoubleClick) {
         this.listenerSetter.add(this.element)('dblclick', (e) => {
+          // * a mouse's is what it is under the mouse (a video's full screen), as with no touch screen
+          if(!isTouchPress()) return;
           this.onDoubleClick?.({centerX: e.pageX, centerY: e.pageY});
         });
       }
     }
   }
+
+  private handleMouseDown = (e: MouseEvent & {target: EventTarget}) => {
+    // * a finger's tap makes a mousedown too
+    if(!isTouchPress()) this.handleStart(e);
+  };
 
   public removeListeners() {
     this.log('remove listeners');
@@ -200,7 +215,8 @@ export default class SwipeHandler {
   public setCursor(cursor: SwipeHandler['cursor'] = '') {
     this.cursor = cursor;
 
-    if(!IS_TOUCH_SUPPORTED && this.hadMove) {
+    // inherited: for a finger it would only restyle all that is in the element as a scroll begins
+    if(this.byMouse && this.hadMove) {
       this.getCursorTarget().style.setProperty('cursor', this.cursor, 'important');
     }
   }
@@ -241,11 +257,11 @@ export default class SwipeHandler {
   public reset = (e?: Event) => {
     this.log('reset');
 
-    if(IS_TOUCH_SUPPORTED) {
-      this.listenerSetter.removeManual(this.element.ownerDocument, 'touchmove', this.handleMove, TOUCH_MOVE_OPTIONS);
-    } else {
+    if(this.byMouse) {
       this.listenerSetter.removeManual(this.element.ownerDocument, 'mousemove', this.handleMove, MOUSE_MOVE_OPTIONS);
       this.getCursorTarget().style.cursor = '';
+    } else {
+      this.listenerSetter.removeManual(this.element.ownerDocument, 'touchmove', this.handleMove, this.touchMoveOptions);
     }
 
     if(this.endListener) {
@@ -268,7 +284,7 @@ export default class SwipeHandler {
     if(!this.hadMove) {
       this.log('had move');
       this.hadMove = true;
-      this.getCursorTarget().style.setProperty('cursor', this.cursor, 'important');
+      this.setCursor(this.cursor);
       this.onFirstSwipe?.(_e);
     }
   }
@@ -298,15 +314,12 @@ export default class SwipeHandler {
       return;
     }
 
-    if(e.button === 1) {
-      cancelEvent(_e as any);
-    }
-
     if(isSwipingBackSafari(_e as any)) {
       return;
     }
 
     const tempId = ++this.tempId;
+    const byMouse = this.byMouse = !('touches' in _e);
 
     // Bind release before verification starts so a release during async verification cancels the gesture.
     // Bind the release listener to the element's CURRENT document, not at construction: a JSX element cloned from a <template> starts in the inert template document and would never see the release.
@@ -315,7 +328,7 @@ export default class SwipeHandler {
     }
     // @ts-ignore
     this.endListener = this.listenerSetter.add(this.element.ownerDocument)(
-      IS_TOUCH_SUPPORTED ? 'touchend' : 'mouseup',
+      byMouse ? 'mouseup' : 'touchend',
       this.reset
     ) as any as Listener;
 
@@ -339,8 +352,12 @@ export default class SwipeHandler {
 
     this.isMouseDown = true;
 
+    if(e.button === 1) {
+      cancelEvent(_e as any);
+    }
+
     let firstMove: MouseEvent | undefined;
-    if(this.withDelay && !IS_TOUCH_SUPPORTED) {
+    if(this.withDelay && byMouse) {
       const options = {...MOUSE_MOVE_OPTIONS, once: true};
       const deferred = deferredPromise<void>();
       const cb = (e: MouseEvent) => {
@@ -366,12 +383,12 @@ export default class SwipeHandler {
     this.yDown = e.clientY;
     this.eventUp = e;
 
-    if(IS_TOUCH_SUPPORTED) {
-      // @ts-ignore
-      this.listenerSetter.add(this.element.ownerDocument)('touchmove', this.handleMove, TOUCH_MOVE_OPTIONS);
-    } else {
+    if(byMouse) {
       // @ts-ignore
       this.listenerSetter.add(this.element.ownerDocument)('mousemove', this.handleMove, MOUSE_MOVE_OPTIONS);
+    } else {
+      // @ts-ignore
+      this.listenerSetter.add(this.element.ownerDocument)('touchmove', this.handleMove, this.touchMoveOptions);
     }
 
     if(this.onStart) {

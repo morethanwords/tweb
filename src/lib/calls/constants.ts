@@ -23,8 +23,12 @@ export const E2E_SCREENCAST_CHANNEL_ID = 1;
 // Inbound 1-on-1 signaling is gzipped by the peer. Bound the inflated size as tgcalls does, so a peer cannot turn a 1 MiB packet into a gigabyte in the tab.
 export const P2P_SIGNALING_MAX_INFLATED_BYTES = 2 * 1024 * 1024;
 
-// The 1-on-1 request / accept window and, for want of the server's `call_ring_timeout_ms`, the age past which an incoming conference invitation is no longer offered.
-export const CALL_REQUEST_TIMEOUT = 45e3;
+// The defaults every client has for the server's `call_receive_timeout_ms` (no device of the callee has got the call yet) and `call_ring_timeout_ms` (it rings; a conference invitation too).
+export const CALL_RECEIVE_TIMEOUT = 20e3;
+export const CALL_RING_TIMEOUT = 90e3;
+
+// How long an accepted call may take to agree on the key, or one that lost its connection to get it back.
+export const CALL_CONNECT_TIMEOUT = 45e3;
 
 // tgcalls' replay window of 1-on-1 signaling (kKeepIncomingCountersCount): a counter already seen, or older than the smallest kept, is refused.
 export const P2P_SIGNALING_INCOMING_COUNTERS_KEPT = 64;

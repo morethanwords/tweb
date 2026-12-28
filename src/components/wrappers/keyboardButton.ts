@@ -13,6 +13,7 @@ import {isTempId} from '@appManagers/utils/messages/isTempId';
 import Chat from '@components/chat/chat';
 import {showPickUser3Popup} from '@components/popups/pickUser';
 import selectRequestPeers from '@components/popups/requestPeer';
+import refuseScheduledAction from '@components/chat/refuseScheduledAction';
 import {toast, toastNew} from '@components/toast';
 import wrapCustomEmoji from '@components/wrappers/customEmoji';
 import {makeMediaSize} from '@helpers/mediaSize';
@@ -124,7 +125,9 @@ function getButtonTypeHandler({
   // * a message sent through an inline bot keeps its bubble when the server confirms it, only the bubble's mid changes
   // * (bubbles' message_sent): a button built for the temporary message acts on the sent one, and on none while it is
   // * not sent yet - the temporary id would reach the message before it, as tdesktop drops a press on a pending one
+  // * a scheduled message's id is its queue's own: under it the history has another message or none
   const getSentMessageMid = () => {
+    if(message?.pFlags.is_scheduled) return;
     if(messageMid === undefined || !isTempId(messageMid)) return messageMid;
     const bubble = buttonEl && findUpClassName(buttonEl, 'bubble');
     const mid = bubble?.dataset.mid ? +bubble.dataset.mid : undefined;
@@ -416,6 +419,16 @@ function getButtonTypeHandler({
   // message" must not fire (desktop's `api_bot.cpp` guard)
   if(message?.pFlags.welcome_template) {
     result.onClick = undefined;
+  }
+
+  // * a payment is refused by the bubble's own press; an app and an inline query need no message
+  if(
+    message?.pFlags.is_scheduled &&
+    type._ !== 'inlineButtonTypeBuy' &&
+    type._ !== 'inlineButtonTypeWebView' &&
+    type._ !== 'inlineButtonTypeSwitchInline'
+  ) {
+    result.onClick = () => void refuseScheduledAction(message);
   }
 
   return result;

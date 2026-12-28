@@ -2,6 +2,7 @@ import '@helpers/peerIdPolyfill';
 import {AppReactionsManager} from '@appManagers/appReactionsManager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {Message, MessageReactions, Peer, Reaction, ReactionCount, Update} from '@layer';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
 import {chosenCount, like} from '@/tests/helpers/reactions';
 
 export {like, heart} from '@/tests/helpers/reactions';
@@ -30,6 +31,7 @@ export default function makeChannelPostReactions(limit: number, results: Reactio
   const manager = new AppReactionsManager() as any;
   Object.assign(manager, {
     apiManager: {getLimit: () => Promise.resolve(limit)},
+    timeManager: makeTimeManager(0),
     getPaidReactionPrivacy: () => ({_: 'paidReactionPrivacyDefault'}),
     appMessagesManager: {
       isEphemeralMessage: () => false,

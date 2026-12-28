@@ -1,4 +1,5 @@
 import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
+import generatePathData from '@helpers/generatePathData';
 
 export type DashedCircleSection = {
   color: CanvasFillStrokeStyles['strokeStyle'],
@@ -12,12 +13,9 @@ export default class DashedCircle {
 
   private width: number;
   private height: number;
-  private centerX: number;
-  private centerY: number;
-  private radius: number;
+  private outline: Path2D;
   private gapLength: number;
   private totalLength: number;
-  private startAngle: number;
   private sections: DashedCircleSection[];
 
   constructor() {
@@ -34,6 +32,8 @@ export default class DashedCircle {
 
   public prepare(options: {
     radius: number,
+    /** Makes it a rounded square of the same size */
+    cornerRadius?: number,
     gap: number,
     width: number,
     height: number
@@ -41,12 +41,22 @@ export default class DashedCircle {
     this.canvas.width = this.width = options.width * this.dpr;
     this.canvas.height = this.height = options.height * this.dpr;
 
-    this.centerX = this.width / 2;
-    this.centerY = this.height / 2;
-    this.radius = options.radius * this.dpr - 0.5;
+    const radius = options.radius * this.dpr - 0.5;
+    const cornerRadius = options.cornerRadius === undefined ? radius : options.cornerRadius * this.dpr - 0.5;
+    // * from the middle of the top, clockwise
+    this.outline = new Path2D(generatePathData(
+      this.width / 2 - radius,
+      this.height / 2 - radius,
+      radius * 2,
+      radius * 2,
+      cornerRadius,
+      cornerRadius,
+      cornerRadius,
+      cornerRadius
+    ));
+
     this.gapLength = options.gap * this.dpr;
-    this.totalLength = Math.PI * this.radius * 2;
-    this.startAngle = -1.5;
+    this.totalLength = 8 * (radius - cornerRadius) + 2 * Math.PI * cornerRadius;
   }
 
   public render(sections: DashedCircleSection[]) {
@@ -54,35 +64,29 @@ export default class DashedCircle {
     this.context.clearRect(0, 0, this.width, this.height);
 
     const totalSegments = sections.reduce((acc, section) => acc + section.length, 0);
-    const totalSections = sections.length;
+    const segmentLength = this.totalLength / totalSegments;
     this.context.lineCap = 'round';
-    if(sections.length === 1 && sections[0].length === 1) {
-      this.context.setLineDash([]);
-    } else {
-      this.context.setLineDash([this.totalLength / totalSegments - this.gapLength, this.gapLength]);
-    }
 
-    let partSum = 0;
-    for(let i = 0; i < totalSections; ++i) {
-      const section = sections[i];
-      const part = section.length / totalSegments;
-      const sectionStartAngle = this.startAngle + partSum * 2 * Math.PI;
-      const sectionEndAngle = sectionStartAngle + part * 2 * Math.PI;
+    let start = this.gapLength / 2;
+    for(const section of sections) {
+      const length = section.length * segmentLength;
+      const dash: number[] = [];
+      if(totalSegments > 1) {
+        for(let i = 0; i < section.length; ++i) {
+          dash.push(segmentLength - this.gapLength, this.gapLength);
+        }
 
-      this.context.beginPath();
-      this.context.arc(
-        this.centerX,
-        this.centerY,
-        this.radius,
-        sectionStartAngle,
-        sectionEndAngle,
-        false
-      );
+        // * the rest of the outline belongs to the other sections
+        dash[dash.length - 1] += this.totalLength - length;
+      }
+
+      this.context.setLineDash(dash);
+      this.context.lineDashOffset = this.totalLength - start;
       this.context.strokeStyle = section.color;
       this.context.lineWidth = section.lineWidth * this.dpr;
-      this.context.stroke();
+      this.context.stroke(this.outline);
 
-      partSum += part;
+      start += length;
     }
   };
 }

@@ -103,6 +103,15 @@ export class IdleController extends EventListenerBase<{
     return this.focusPromise.then(() => this.holds ? this.getFocusPromise() : undefined);
   }
 
+  /** Whoever waits for the focus is let go, having ended by then: the client is locked, and the focus may be long in coming */
+  public dropFocusWaits() {
+    const resolve = this.focusResolve;
+    if(!resolve) return;
+    this.focusResolve = undefined;
+    resolve();
+    this.waitForFocus();
+  }
+
   /**
    * The app is out of the user's sight while the window keeps the focus - an account's sign-in stands over
    * it: what waits for their eyes (a chat's read mark) waits until the returned release. Nothing else of

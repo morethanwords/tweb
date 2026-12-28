@@ -193,7 +193,7 @@ export default function createStickersContextMenu({
       // Capture the turn after hand-off advances it so the scheduled send leaves any newer dictation alone.
       const dictationTurn = _chatInput.getDictationTurn();
       _chatInput.scheduleSending(
-        () => _chatInput.sendMessageWithDocument({document: _doc, target, dictationTurn}),
+        () => _chatInput.sendMessageWithDocument({document: _doc, force: true, target, dictationTurn}),
         undefined,
         undefined,
         dictationTurn

@@ -8,6 +8,7 @@ import replaceContent from '@helpers/dom/replaceContent';
 import toggleDisability from '@helpers/dom/toggleDisability';
 import Section from '@components/section';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import {ForgotPasswordLink} from '@components/sidebarLeft/tabs/2fa/forgotPasswordLink';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -79,6 +80,7 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
             break;
 
           case 'EMAIL_HASH_EXPIRED':
+          case 'PASSWORD_RECOVERY_EXPIRED':
             codeInputField.error = true;
             codeInputField.value = ''
             errorLabel.classList.remove('hidden');
@@ -86,7 +88,7 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
             break;
 
           default:
-            console.error('confirm error', err);
+            toastError(err, 'confirm error', tab.managers);
             break;
         }
 

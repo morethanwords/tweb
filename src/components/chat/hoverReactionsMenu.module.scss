@@ -1,0 +1,14 @@
+.menu {
+  min-width: 0;
+
+  :global(.btn-menu-reactions-container) {
+    position: relative;
+    inset: auto;
+    // inside the menu's box, which meets the button: the pointer crosses the gap without leaving both
+    margin-block: .375rem;
+  }
+
+  :global(.btn-menu-reactions-bubble) {
+    display: none;
+  }
+}

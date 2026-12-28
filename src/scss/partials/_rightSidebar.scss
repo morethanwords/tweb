@@ -45,11 +45,6 @@
     // iPhones. Both terms stay inside the magnitude (before `* var(--reflect)`), so it is right in RTL.
     transform: translate3d(calc((var(--right-column-width) + var(--page-chats-padding) + var(--safe-area-inset-inline-end)) * var(--reflect)), 0, 0);
 
-    .sidebar-content {
-      min-width: var(--right-column-width);
-      width: var(--right-column-width);
-    }
-
     // important: the open state's own transition weighs more in the
     // floating-left-sidebar range
     body:not(.animation-level-2) &,
@@ -68,6 +63,10 @@
       position: relative;
       flex: 1 1 auto;
     }
+  }
+
+  > .sidebar-content {
+    @include end-column-widths;
   }
 }
 

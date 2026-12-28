@@ -644,10 +644,11 @@ export default defineConfig({
   },
   build: {
     target: 'es2020',
-    // `es2020` says nothing about browsers, so lightningcss lowers every logical property into `:lang()` rules emitted after the block they came from with a higher
-    // specificity: a physical `left`/`margin-left` beside `inset-inline-*` silently loses, in a built bundle only. These versions support logical properties natively;
-    // RTL runs off `documentElement.dir`, not `:lang()`.
-    cssTarget: ['chrome87', 'edge87', 'firefox78', 'safari14.1'],
+    // The oldest browsers the app works in, the ones index.html's gate tests for and names: raise them together. For older ones (and with none given: `es2020` says nothing
+    // about browsers) lightningcss lowers logical properties, corner radii up to Chrome 88 / Safari 14, into `:lang()` rules after their block with a higher specificity.
+    // In a built bundle only, those beat rules they lose to as written, and go by the language where the app's direction is `documentElement.dir`.
+    // `:dir()` is still lowered that way (Chrome 120): keep it out of the stylesheets.
+    cssTarget: ['chrome117', 'edge117', 'firefox128', 'safari17.4'],
     sourcemap: true,
     // Vite's preload helper adds a <link rel=modulepreload> for every chunk of a lazy import; the signed-in app's ~450 were a ~190 ms long task before the chat list.
     // A long list keeps only its stylesheets (the helper waits for them so nothing shows unstyled): the browser finds the chunks itself at no measurable cost.

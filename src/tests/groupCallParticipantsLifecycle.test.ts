@@ -33,6 +33,7 @@ vi.mock('@components/groupCall', () => ({
 }));
 
 vi.mock('@helpers/appWindow', () => ({
+  bindActiveWindowListener: () => () => {},
   getAppWindow: () => window,
   getOverlayRoot: () => document.body,
   onAppWindowChange: () => {}

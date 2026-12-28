@@ -1,6 +1,5 @@
 import {createEffect, createMemo, createSignal, For, JSX, on, onCleanup, onMount, Show} from 'solid-js';
-import {PremiumPromoFeature} from '@components/premium/featuresConfig';
-import {i18n} from '@lib/langPack';
+import {featureSubtitle, featureTitle, PremiumPromoFeature} from '@components/premium/featuresConfig';
 import {HelpPremiumPromo} from '@layer';
 import wrapVideo from '@components/wrappers/video';
 import wrapPhoto from '@components/wrappers/photo';
@@ -171,10 +170,10 @@ function Slide(props: {
       <Show when={framed || bare}>
         <div class="carousel-item-content-bottom-section">
           <div class="carousel-item-content-title">
-            {i18n(feature.titleLangKey, feature.titleLangArgs)}
+            {featureTitle(feature)}
           </div>
           <div class="carousel-item-content-subtitle">
-            {i18n(feature.subtitleLangKey, feature.subtitleLangArgs)}
+            {featureSubtitle(feature)}
           </div>
         </div>
       </Show>
@@ -243,7 +242,11 @@ function DeviceFrame(props: {
 
   return (
     <div class={classNames('device-frame', props.feature.videoPosition !== 'top' && 'bottom')}>
-      <img class="device-frame-image" src="assets/img/android-device.svg" alt="" />
+      <svg class="device-frame-image" viewBox="0 0 272 571" fill="none" stroke="#000" aria-hidden="true">
+        <rect x="1.25" y="1.25" width="269.5" height="568.5" rx="40.75" stroke-width="2.5" stroke-opacity=".5" />
+        <rect x="5.25" y="5.25" width="261.5" height="560.5" rx="36.75" stroke-width="5.5" />
+        <circle cx="136" cy="19.5" r="5.5" fill="#000" stroke="none" />
+      </svg>
       <div class="device-frame-poster" ref={poster} />
       <Show when={!loaded()}>
         <div class="shimmer" />
@@ -308,7 +311,7 @@ function Dots(props: {
           <A11yButton
             class={classNames('popup-premium-controls-dot', dotIndex() === props.index && 'active')}
             role="tab"
-            aria-label={i18n(feature.titleLangKey, feature.titleLangArgs).textContent}
+            aria-label={featureTitle(feature).textContent}
             data-feature={feature.feature}
             style={{transform: `scale(${scaleOf(dotIndex())})`}}
             onClick={(e) => {

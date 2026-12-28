@@ -10,10 +10,11 @@ for the whole machine — 90% of the CPUs, shared by every checkout and worktree
 another instead of starving each other into timeouts. A run may print
 `[test-queue] … waits for its turn` and sit there: start suites in the
 background, never kill a waiting run to retry it, and see who is ahead with
-`bash scripts/test-queue.sh`. A Playwright run narrowed to some files or
-tests (without `--workers`) starts in its turn on as many workers as the
-budget has free, at least one — the whole budget when nothing else holds it;
-vitest on a few files does not queue at all.
+`bash scripts/test-queue.sh`. A queued run has a lower CPU priority than the
+rest, so a page looked at or a type check beside it goes ahead. A Playwright
+run narrowed to some files or tests (without `--workers`) starts in its turn
+on as many workers as the budget has free, at least one — the whole budget
+when nothing else holds it; vitest on a few files does not queue at all.
 
 Such a run may also start out of turn, beside the budget, on at most 4
 workers (or a run of at most 4 workers), while the
@@ -66,6 +67,7 @@ Which suite covers which area (run in final review only if the change touches it
 - `test:theme:app`: chat theme picker (`components/chat/themeChooser`).
 - `test:calls`: noise suppressor (`lib/calls/noiseSuppression`) and Opus DRED (`lib/calls/opusDred`).
 - `test:memory:app`: long-session memory growth (caches, players, registries, workers).
+- `node --test electron/test/*.test.cjs`: the desktop shell (`electron/`, only in the checkouts that have it), seconds long and outside the queue.
 - `test:hot:app` (+ `test:popups`, `test:calls`): dev server hot updates (`scripts/hot-*.mjs`, `@helpers/hotRegistry`, `@helpers/hotModule`).
 
 `test:a11y` runs against a plain unauthenticated server, so everything past the
@@ -100,8 +102,9 @@ The sandbox suites (`test:popups`, `test:focus`, `test:a11y`) serve a content-ha
 cached static build (`scripts/e2e-static-server.mjs` → `tmp/e2e-dist/<hash>`,
 built with `vite.popups-e2e.config.ts` and `minify: false, sourcemap: false`),
 reused across all three suites and across spec-only edits/retries (~0.1 s startup,
-~50 MiB RAM instead of rebuilding a ~4.5 GiB in-memory `bundledDev` server on
-every run; `TWEB_E2E_STATIC=0` falls back to Vite `bundledDev`). A bundle has no
+~20 s after an edit of the app, with what the edit left alone taken from
+`tmp/dev-transform-cache`; ~50 MiB RAM instead of rebuilding a ~4.5 GiB in-memory
+`bundledDev` server on every run; `TWEB_E2E_STATIC=0` falls back to Vite `bundledDev`). A bundle has no
 module URLs, so a test that reaches into the app — a store, `rootScope`, a popup
 to open, a harness of `e2e/fixtures` — calls `window.e2eImport('/src/…')` in the
 page, never `import('/src/…')`; it gives the app's own instance on either kind of

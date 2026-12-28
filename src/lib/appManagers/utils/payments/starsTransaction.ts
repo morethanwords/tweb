@@ -2,6 +2,7 @@ import type {StarsAmount, StarsTransaction, StarsTransactionPeer} from '@layer';
 import type {LangPackKey} from '@lib/langPack';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {starsAmountNanounits} from '@appManagers/utils/payments/formatStarsAmount';
+import {STARS_MONTHLY_PERIOD} from '@appManagers/utils/payments/starsSubscription';
 
 export const starsTransactionProviders: Partial<Record<StarsTransactionPeer['_'], LangPackKey>> = {
   starsTransactionPeerAppStore: 'Stars.Transaction.AppStore',
@@ -69,7 +70,7 @@ export function getStarsTransactionPresentation(transaction: StarsTransaction) {
   } else if(flags.reaction) {
     set('reaction', 'StarsReactionTitle');
   } else if(transaction.subscription_period) {
-    set('subscription', transaction.subscription_period === 2592000 ? 'Stars.Subscription.Title' : 'Stars.Transaction.Subscription');
+    set('subscription', transaction.subscription_period === STARS_MONTHLY_PERIOD ? 'Stars.Subscription.Title' : 'Stars.Transaction.Subscription');
   } else if(flags.gift) {
     set('starsGift', outgoing ? 'StarsGiftSent' : 'StarsGiftReceived');
   } else if(transaction.peer._ === 'starsTransactionPeerFragment') {

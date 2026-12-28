@@ -25,7 +25,7 @@ import {showPickUser2Popup, showSharingPicker2Popup} from '@components/popups/pi
 import {I18nTsx} from '@helpers/solid/i18n';
 import {useAppState} from '@stores/appState';
 import transferStarGift from '@components/popups/transferStarGift';
-import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
+import paymentsWrapCurrencyAmount, {paymentsWrapExactPrice} from '@helpers/paymentsWrapCurrencyAmount';
 import showBuyResaleGiftPopup, {getStarGiftResaleQuote} from '@components/popups/buyResaleGift';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
@@ -633,7 +633,7 @@ export default function showStarGiftInfoPopup(options: {
         const recipient = resaleRecipient ?? rootScope.myId;
         const nodes: JSX.Element[] = [
           i18n(recipient !== rootScope.myId ? 'StarGiftResaleSend' : 'StarGiftResaleBuy', [
-            paymentsWrapCurrencyAmount(price.amount, price.currency)
+            paymentsWrapExactPrice(price.amount, price.currency)
           ])
         ];
 
@@ -1125,7 +1125,7 @@ export default function showStarGiftInfoPopup(options: {
             const quote = resalePrice();
             return quote && (
               <button class="popup-star-gift-info-change-price" onClick={() => handleSell(true)}>
-                {paymentsWrapCurrencyAmount(quote.amount, quote.currency)}
+                {paymentsWrapExactPrice(quote.amount, quote.currency)}
               </button>
             );
           })()}

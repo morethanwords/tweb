@@ -86,6 +86,7 @@ export namespace InternalLink {
     text?: string,
     game?: string,
     free?: string, // a code that removes the owner's message fee for the one who follows the link
+    referer?: string, // the code of the affiliate who shared the link
     stack?: ChatSetPeerOptions['stack']
   }
 
@@ -154,7 +155,8 @@ export namespace InternalLink {
     appname: string,
     startapp?: string,
     masked?: boolean,
-    mode?: 'compact' | 'fullscreen'
+    mode?: 'compact' | 'fullscreen',
+    referer?: string // the code of the affiliate who shared the link
   }
 
   export interface InternalLinkAddList {

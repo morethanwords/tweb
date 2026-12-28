@@ -87,21 +87,26 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     return instance;
   }
 
+  /** What this thread has decrypted goes: the client is locked. The next to ask for a store reads the disk with the key it is unlocked with */
+  public static forgetInstances() {
+    this.instances.clear();
+  }
+
   private static getStorageKey(dbName: string, storeName: string | undefined) {
     return `${dbName}**${storeName}`;
   }
 
-  public static async encrypt(data: StoredData): Promise<Uint8Array | null> {
+  public static async encrypt(data: StoredData, key?: CryptoKey): Promise<Uint8Array | null> {
     if(!Object.keys(data).length) return null;
 
-    const key = await EncryptionKeyStore.get();
-    if(!key) throw new Error('No encryption key');
+    const resolvedKey = key ?? await EncryptionKeyStore.get();
+    if(!resolvedKey) throw new Error('No encryption key');
     const dataAsBuffer = convertToUint8Array(JSON.stringify(data));
 
     const result = await cryptoMessagePort.invokeCryptoNew({
       method: 'aes-local-encrypt',
       args: [{
-        key,
+        key: resolvedKey,
         data: dataAsBuffer
       }],
       transfer: [dataAsBuffer.buffer]

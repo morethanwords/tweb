@@ -3,14 +3,19 @@
  * lives on `globalThis`, so an evaluation of this module after an edit of it finds the same.
  */
 
-type Values = () => Record<string, unknown>;
-type MethodsInfo = Record<string, Record<string, [hash: string, deps: string[]]>>;
+export type Values = () => Record<string, unknown>;
+/** Its hash and the names it reads of what `Values` gives */
+export type Code = [hash: string, deps: string[]];
+type MethodsInfo = Record<string, Record<string, [...Code, whole?: string, /** the methods of its class it calls */ calls?: string[]]>>;
 type Holder = {versions?: Record<string, number>, url: string, reason: (name: string) => string};
 type Entry = {source: string, deps?: Values, value: unknown} & Holder;
 type ClassEntry = {
+  /** of the version the live instances were made by, when they were made again since the first one */
+  shape?: string,
+  staticData?: string,
   members: (string | symbol)[],
   statics: (string | symbol)[],
-  staticCode?: [hash: string, deps: string[]],
+  staticCode?: Code,
   markup?: Record<string, string>
 };
 type ModuleState = {
@@ -26,19 +31,42 @@ type ModuleState = {
   statementCount?: number,
   reloadAsked?: boolean,
   imports?: Record<string, () => Promise<unknown>>,
+  forwarded: Forwarded,
+  tables: Map<string, Record<string, unknown>[]>,
+  forwardedClasses: Forwarded,
   exports?: () => Record<string, unknown>
 };
-type FunctionInfo = {hash: string, deps: string[], values?: Values};
+/** What every evaluation but the latest one passes its calls on to: one object for all, so that none of them is kept for it */
+type Forwarded = {next: Record<string, Function>, /** has the latest evaluation do so too */ set?: (next: Record<string, Function>) => void};
+type FunctionInfo = {hash: string, deps: string[], /** of those, what it calls each time it runs */ calls?: string[], values?: Values, key?: string, forwards?: boolean, /** its content is a popup's, which opens again by itself (`renderHotOpened`) */ opens?: boolean};
+/** Hashes of its constructor and fields, of it whole and of each member; `held`: what its code reads of `this` but for a call (scripts/hot-module-transform.mjs) */
+type ClassCode = [shape: string, whole: string, held: string[], members: Record<string, string>, statics: Record<string, string>, hasPrivateNames?: number, staticData?: string];
 type Family = {first: Function, later: WeakRef<Function>[], version: number, readers?: Map<Holder, string>};
 type Registry = {
   modules: Map<string, ModuleState>,
   functions: WeakMap<Function, FunctionInfo>,
   construction: WeakMap<Function, string[]>,
   authored: WeakMap<Function, Set<string | symbol>>,
+  /** of functions the dev server served, their code as it was before a bundler */
+  sources: WeakMap<Function, string>,
+  reads: WeakMap<Function, () => unknown[]>,
+  /** by the key of a method */
+  methodCalls: Map<string, string[]>,
+  classCodes: WeakMap<Function, ClassCode>,
   families: WeakMap<Function, Family>,
   subclasses: WeakMap<Function, WeakRef<Function>[]>,
   sharedStateGetters: WeakSet<Function>,
   ids: WeakMap<object, number>,
+  names: WeakMap<object, string>,
+  /** by url and name, a function's or a class's code as it is now: what an earlier evaluation holds resolves to it */
+  latest: Map<string, FunctionInfo>,
+  changed: Set<string>,
+  /** classes no live instance could take an edit of, whose work is to be made again */
+  outdated: Set<string>,
+  /** the elements a function that is no component made, by its url and name, or a class's method */
+  made: Map<string, WeakRef<Node>[]>,
+  onMade?: (node: Node) => void,
+  onChange?: () => void,
   nextId: number,
   reloadRequested: boolean,
   onReload?: (path: string, reason: string) => void
@@ -50,10 +78,19 @@ const registry: Registry = (globalThis as any)[REGISTRY_KEY] ??= {
   functions: new WeakMap(),
   construction: new WeakMap(),
   authored: new WeakMap(),
+  sources: new WeakMap(),
+  reads: new WeakMap(),
+  methodCalls: new Map(),
+  classCodes: new WeakMap(),
   families: new WeakMap(),
   subclasses: new WeakMap(),
   sharedStateGetters: new WeakSet(),
   ids: new WeakMap(),
+  names: new WeakMap(),
+  latest: new Map(),
+  changed: new Set(),
+  outdated: new Set(),
+  made: new Map(),
   nextId: 0,
   reloadRequested: false
 } satisfies Registry;
@@ -81,7 +118,7 @@ function retryLater(callback: () => void) {
 function moduleOf(url: string) {
   const key = moduleKey(url);
   let module = registry.modules.get(key);
-  if(!module) registry.modules.set(key, module = {values: new Map(), classes: new Map(), classEntries: new WeakMap(), evaluations: 0, statements: new Map()});
+  if(!module) registry.modules.set(key, module = {values: new Map(), classes: new Map(), classEntries: new WeakMap(), evaluations: 0, statements: new Map(), forwarded: {next: {}}, tables: new Map(), forwardedClasses: {next: {}}});
   return module;
 }
 
@@ -121,7 +158,14 @@ export function setReloadHandler(handler: Registry['onReload']) {
 }
 
 export function sourceOf(fn: Function) {
-  return Function.prototype.toString.call(fn).replace(/[?&]t=\d+/g, '');
+  return registry.sources.get(fn) ?? Function.prototype.toString.call(fn).replace(/[?&]t=\d+/g, '');
+}
+
+/** @param reads what it reads of other modules */
+export function keepSource<T extends Function>(hash: string, fn: T, reads?: () => unknown[]): T {
+  registry.sources.set(fn, hash);
+  if(reads) registry.reads.set(fn, reads);
+  return fn;
 }
 
 function idOf(value: object | symbol) {
@@ -154,11 +198,21 @@ function hashString(text: string) {
 type Walk = {seen: Set<object>, memo: Map<Function, string>, data: Map<object, string>};
 const newWalk = (): Walk => ({seen: new Set(), memo: new Map(), data: new Map()});
 
+/** A function that is the same across evaluations whatever its code: a component's proxy, which always renders the latest */
+export function nameFunction(fn: Function, name: string) {
+  registry.names.set(fn, name);
+}
+
 export function fingerprint(value: unknown, walk: Walk = newWalk(), budget?: {nodes: number}): string {
   switch(typeof(value)) {
     case 'function': {
+      const name = registry.names.get(value);
+      if(name) return 'named:' + name;
       const family = registry.families.get(value);
       if(family) return 'class:' + idOf(family.first);
+      // whoever holds it calls its latest version
+      const info = registry.functions.get(value);
+      if(info?.forwards || info?.key?.startsWith('class:')) return 'latest:' + info.key;
       return functionFingerprint(value, walk);
     }
     case 'symbol': return 'symbol:' + idOf(value);
@@ -169,6 +223,8 @@ export function fingerprint(value: unknown, walk: Walk = newWalk(), budget?: {no
 
   if(value === null) return 'null';
   const object = value as object;
+  const table = registry.names.get(object);
+  if(table) return 'named:' + table;
   if(object instanceof RegExp) return 'regexp:' + String(object);
   if(object instanceof Date) return 'date:' + object.getTime();
   const plain = Array.isArray(object) || object instanceof Map || object instanceof Set || isPlainObject(object);
@@ -190,7 +246,8 @@ export function fingerprint(value: unknown, walk: Walk = newWalk(), budget?: {no
   } else if(object instanceof Set) {
     out = 'Set{' + [...object].map((item) => fingerprint(item, walk, budget)).join(',') + '}';
   } else {
-    out = '{' + Reflect.ownKeys(object).map((key) => {
+    // not what a Solid store notes on the data it is given, by symbols of its own
+    out = '{' + Reflect.ownKeys(object).filter((key) => typeof(key) === 'string' || Object.prototype.propertyIsEnumerable.call(object, key)).map((key) => {
       const descriptor = Object.getOwnPropertyDescriptor(object, key);
       const accessor = descriptor?.get ?? descriptor?.set;
       const item = !descriptor ? 'undefined' :
@@ -206,8 +263,14 @@ export function fingerprint(value: unknown, walk: Walk = newWalk(), budget?: {no
   return result;
 }
 
+/** Of what something is made with: `()name` is a function that was called for it, so its own code counts */
+function madeWithFingerprint(name: string, value: unknown, walk: Walk) {
+  const info = name.startsWith('()') && typeof(value) === 'function' ? registry.functions.get(value) : undefined;
+  return info?.forwards ? 'called:' + info.hash : fingerprint(value, walk);
+}
+
 function functionFingerprint(fn: Function, walk: Walk): string {
-  if(!registry.functions.has(fn)) return 'fn:' + hashString(sourceOf(fn));
+  if(!registry.functions.has(fn)) return 'fn:' + hashString(sourceOf(fn)) + (registry.reads.get(fn)?.().map((value) => ',' + fingerprint(value, walk)).join('') ?? '');
   const known = walk.memo.get(fn);
   if(known !== undefined) return known;
   const parts = new Set<string>();
@@ -242,7 +305,7 @@ function functionFingerprint(fn: Function, walk: Walk): string {
   return out;
 }
 
-function compareLater(url: string, previous: Values, next: Values, reason: (name: string) => string, holder?: Holder) {
+function compareLater(url: string, previous: Values, next: Values, reason: (name: string) => string, holder?: Holder, onChange: (reason: string, name: string) => void = (reason) => reloadPage(url, reason)) {
   const run = (attempt: number) => {
     let before: Record<string, unknown>, after: Record<string, unknown>;
     try {
@@ -256,8 +319,9 @@ function compareLater(url: string, previous: Values, next: Values, reason: (name
 
     const walk = newWalk();
     for(const name of new Set([...Object.keys(before), ...Object.keys(after)])) {
-      if(fingerprint(before[name], walk) !== fingerprint(after[name], walk)) {
-        reloadPage(url, reason(name));
+      if(madeWithFingerprint(name, before[name], walk) !== madeWithFingerprint(name, after[name], walk)) {
+        const own = name.replace(/^(\(\))+/, '');
+        onChange(reason(own), own);
         return;
       }
     }
@@ -266,7 +330,8 @@ function compareLater(url: string, previous: Values, next: Values, reason: (name
     if(holder) {
       for(const name in after) {
         if(holder.versions && name in holder.versions && classVersion(after[name]) !== holder.versions[name]) {
-          reloadPage(url, reason(name) + ' (its static methods)');
+          const own = name.replace(/^(\(\))+/, '');
+          onChange(reason(own) + ' (its static methods)', own);
           return;
         }
       }
@@ -305,17 +370,62 @@ function snapshotLater(holder: Holder, deps: Values) {
   later(() => run(0));
 }
 
+function changeCode(key: string, info: FunctionInfo) {
+  const previous = registry.latest.get(key);
+  registry.latest.set(key, info);
+  if(!previous) return;
+  if(previous.hash === info.hash) {
+    // the same code may read another value of an import by now
+    if(info.deps.length && previous.values && info.values) later(() => readsAnother(previous, info) && noteChanged(key));
+    return;
+  }
+
+  noteChanged(key);
+}
+
+function noteChanged(key: string) {
+  registry.changed.add(key);
+  registry.onChange?.();
+}
+
+function readsAnother(previous: FunctionInfo, info: FunctionInfo) {
+  try {
+    const before = previous.values!(), after = info.values!(), walk = newWalk();
+    return info.deps.some((name) => fingerprint(before[name], walk) !== fingerprint(after[name], walk));
+  } catch{
+    return false;
+  }
+}
+
+function passOn(forwarded: Forwarded, latest: Record<string, Function>, set: Forwarded['set']) {
+  const {next} = forwarded;
+  for(const name in next) delete next[name];
+  Object.assign(next, latest);
+  forwarded.set?.(next);
+  forwarded.set = set;
+}
+
 export function keepFunctions(
   url: string,
   functions: () => Record<string, Function>,
-  infos: Record<string, [hash: string, deps: string[]]>,
-  values?: Values
+  infos: Record<string, [hash: string, deps: string[], forwards?: number, calls?: string[]]>,
+  values?: Values,
+  setNext?: (next: Record<string, Function>) => void
 ) {
+  const module = moduleOf(url);
   const register = () => {
     const list = functions();
     for(const name in list) {
-      if(typeof(list[name]) === 'function') registry.functions.set(list[name], {hash: infos[name][0], deps: infos[name][1], values});
+      if(typeof(list[name]) !== 'function') continue;
+      const [hash, deps, forwards, calls] = infos[name];
+      const key = moduleKey(url) + '#' + name;
+      const info: FunctionInfo = {hash, deps, calls, values, key, forwards: !!(forwards && setNext), opens: forwards === 2};
+      registry.functions.set(list[name], info);
+      changeCode(key, info);
     }
+    // renamed or gone, what it made is not to stay as it is
+    for(const name in module.forwarded.next) if(!(name in list)) noteChanged(moduleKey(url) + '#' + name);
+    passOn(module.forwarded, list, setNext);
   };
 
   try {
@@ -327,6 +437,179 @@ export function keepFunctions(
       } catch{}
     });
   }
+}
+
+/** A TypeScript namespace of functions: whoever holds the object of an earlier evaluation finds the latest functions in it */
+export function keepTables(url: string, tables: Record<string, Record<string, unknown>>, infos: Record<string, Code>, values?: Values) {
+  const module = moduleOf(url);
+  for(const name in tables) {
+    const key = moduleKey(url) + '#' + name;
+    const objects = module.tables.get(name) ?? [];
+    objects.forEach((object) => {
+      for(const old of Object.keys(object)) if(!(old in tables[name])) delete object[old];
+      Object.assign(object, tables[name]);
+    });
+    module.tables.set(name, [...objects, tables[name]]);
+    registry.names.set(tables[name], key);
+    changeCode(key, {hash: infos[name][0], deps: infos[name][1], values, key});
+  }
+}
+
+/** The functions and classes whose code changed since it was last asked */
+export function takeChangedCode() {
+  const {changed} = registry;
+  registry.changed = new Set();
+  return changed;
+}
+
+/** Notes what the code of `key` made, if it is an element: most of what looks like making one is told by its name alone */
+export function keepMade<T>(key: string, node: T): T {
+  if(typeof(Node) === 'undefined' || !(node instanceof Node)) return node;
+  let made = registry.made.get(key);
+  if(!made) registry.made.set(key, made = []);
+  // the ones collected go now and then, not each time
+  if(made.length > 500 && !(made.length % 500)) registry.made.set(key, made = made.filter((ref) => ref.deref()));
+  made.push(new WeakRef(node));
+  registry.onMade?.(node);
+  return node;
+}
+
+export function onMade(callback: (node: Node) => void) {
+  registry.onMade = callback;
+}
+
+/** What was made by functions whose code is the same, but not what they call */
+export function findMadeThrough(changed: Set<string>, depth: number) {
+  const nodes: Node[] = [];
+  registry.made.forEach((made, key) => {
+    if(changed.has(key) || !reachesFunction(key, changed, depth)) return;
+    made.forEach((ref) => {
+      const node = ref.deref();
+      if(node?.isConnected) nodes.push(node);
+    });
+  });
+  return nodes;
+}
+
+/** Whether it was made by the function, or filled, since that was last asked for */
+export const isMadeAgain = (key: string, node: Node) => !!registry.made.get(key)?.some((ref) => ref.deref() === node);
+
+/** What a function's earlier code made that is still on the page */
+export function takeMadeOnPage(key: string) {
+  const made = registry.made.get(key);
+  registry.made.delete(key);
+  return (made ?? []).map((ref) => ref.deref()).filter((node): node is Node => !!node?.isConnected);
+}
+
+// how far down the calls of what made something once: a change further away is a reload no one can account for
+const CALLS = 2;
+function ranChanged(key: string, changed: Set<string>, depth = CALLS): boolean {
+  if(changed.has(key)) return true;
+  const info = registry.latest.get(key);
+  if(!depth || !info?.calls?.length) return false;
+  try {
+    const values = info.values!();
+    return info.calls.some((name) => {
+      const next = codeBehind(values[name])?.[0];
+      return !!next && !next.startsWith('class:') && ranChanged(next, changed, depth - 1);
+    });
+  } catch{
+    return false;
+  }
+}
+
+/** Something made once with a call of a function whose code changed, or of one that called such: only its own module makes it, when it runs */
+export function findMadeWith(changed: Set<string>): {url: string, reason: string} | undefined {
+  for(const {values, statements} of registry.modules.values()) {
+    for(const entry of [...values.values(), ...statements.values()]) {
+      if(!entry.deps) continue;
+      let deps: Record<string, unknown>;
+      try {
+        deps = entry.deps();
+      } catch{
+        continue;
+      }
+
+      // an instance of a class is patched where it is
+      const name = Object.keys(deps).find((name) => {
+        const [key] = name.startsWith('()()') && codeBehind(deps[name]) || [];
+        return key && !key.startsWith('class:') && ranChanged(key, changed);
+      });
+      if(name) return {url: entry.url, reason: entry.reason(name.replace(/^(\(\))+/, ''))};
+    }
+  }
+}
+
+export function takeOutdatedClasses() {
+  const {outdated} = registry;
+  registry.outdated = new Set();
+  return outdated;
+}
+
+export const keyOfClass = (cls: Function) => registry.functions.get(cls)?.key;
+
+export function onChangedCode(callback: () => void) {
+  registry.onChange = callback;
+}
+
+function codeBehind(value: unknown): [key: string, info?: FunctionInfo] | undefined {
+  if(!value || (typeof(value) !== 'function' && typeof(value) !== 'object')) return;
+  const key = registry.names.get(value) ?? registry.functions.get(value as Function)?.key;
+  return key ? [key, registry.latest.get(key)] : undefined;
+}
+
+/** Whether code that reads `names` of `values` comes to any of `changed`, through at most `depth` calls; of classes, with a depth, only to those it names itself: what they make is patched in place */
+export function reachesCode(values: Values | undefined, names: string[], changed: Set<string>, depth = Infinity) {
+  if(!changed.size) return false;
+  const seen = new Set<string>();
+  const read = new Map<Values, Record<string, unknown>>();
+  let level: {values?: Values, deps: string[]}[] = [{values, deps: names}];
+  for(let i = 0; i < depth && level.length; ++i) {
+    const next: typeof level = [];
+    for(const {values, deps} of level) {
+      if(!values) continue;
+      let all = read.get(values);
+      if(!all) {
+        try {
+          all = values();
+        } catch{
+          all = {};
+        }
+        read.set(values, all);
+      }
+      for(const name of deps) {
+        const found = codeBehind(all[name]);
+        // a popup is no part of what opens it
+        if(!found || seen.has(found[0]) || found[1]?.opens) continue;
+        const isClass = depth !== Infinity && found[0].startsWith('class:');
+        if(isClass && i) continue;
+        if(changed.has(found[0])) return true;
+        seen.add(found[0]);
+        if(found[1] && !isClass) next.push(found[1]);
+      }
+    }
+    level = next;
+  }
+  return false;
+}
+
+/** Whether a function, by its url and name, or what it calls changed; a method counts what its class calls */
+export function reachesFunction(key: string, changed: Set<string>, depth?: number) {
+  const info = registry.latest.get(key.startsWith('class:') ? key.replace(/(#[^.]+)\..*$/, '$1') : key);
+  return changed.has(key) || !!info && reachesCode(info.values, info.deps, changed, depth) ||
+    !!registry.methodCalls.get(key)?.some((name) => changed.has(key.replace(/[^.]+$/, name)));
+}
+
+/** Whether its module no longer has the function: what an earlier evaluation holds runs its own old code */
+export function isGone(key: string) {
+  const [url, name] = key.split('#');
+  const module = registry.modules.get(url);
+  return !!module && !key.startsWith('class:') && !(name in module.forwarded.next);
+}
+
+export function reachesClass(cls: Function, changed: Set<string>) {
+  const [key] = codeBehind(cls) ?? [];
+  return !!key && reachesFunction(key, changed);
 }
 
 export function keepNamespaces(url: string, names: string[]) {
@@ -485,6 +768,8 @@ function closingBrace(source: string, open: number) {
 }
 
 export function classShape(cls: Function) {
+  const served = registry.classCodes.get(cls);
+  if(served) return served[0];
   const source = sourceOf(cls);
   const parts: string[] = [];
   let member = '';
@@ -540,7 +825,9 @@ function heldNames(original: Function, next: Function) {
   }
   subclassesOf(original).forEach((cls) => sources.add(cls));
   for(const cls of sources) {
-    for(const match of codeOnly(sourceOf(cls)).matchAll(/this\.([\w$]+)(?![\w$])(?!\s*(\(|\?\.\())/g)) names.add(match[1]);
+    const served = registry.classCodes.get(cls);
+    if(served) served[2].forEach((name) => names.add(name));
+    else for(const match of codeOnly(sourceOf(cls)).matchAll(/this\.([\w$]+)(?![\w$])(?!\s*(\(|\?\.\())/g)) names.add(match[1]);
   }
   return names;
 }
@@ -596,7 +883,19 @@ function codeOnly(source: string) {
 
 // a private name (`#x`) belongs to the class that declared it: a method copied from a later evaluation of the class
 // cannot read it on an instance the first one made
-const usesPrivateNames = (cls: Function) => /(^|[^\w$])#[A-Za-z_$]/.test(codeOnly(sourceOf(cls)));
+const usesPrivateNames = (cls: Function) => registry.classCodes.has(cls) ? !!registry.classCodes.get(cls)![5] : /(^|[^\w$])#[A-Za-z_$]/.test(codeOnly(sourceOf(cls)));
+
+function keepClassCode(cls: Function, code: ClassCode) {
+  registry.classCodes.set(cls, code);
+  registry.sources.set(cls, code[1]);
+  [cls.prototype, cls].forEach((target, i) => {
+    for(const [name, hash] of Object.entries(code[3 + i] as Record<string, string>)) {
+      const [, kind, key] = /^(?:(get|set) )?(.+)$/.exec(name)!;
+      const fn = Object.getOwnPropertyDescriptor(target, key)?.[(kind ?? 'value') as 'value'];
+      if(typeof(fn) === 'function') registry.sources.set(fn, hash);
+    }
+  });
+}
 
 function changedAncestor(original: Function, next: Function): Function | undefined {
   let previous = Object.getPrototypeOf(original);
@@ -722,8 +1021,12 @@ function changedConstructionMethod(original: Function, next: Function) {
   }
 }
 
-function cannotPatch(name: string, original: Function, next: Function) {
-  if(classShape(original) !== classShape(next)) {
+/** Its methods cannot go onto the live instances: with the same code they stay with their own, which lead to the latest of all they call */
+const isBranded = (original: Function, next: Function) => usesPrivateNames(next) || !!privateAncestor(original, next);
+
+/** @param isChanged whether its code is, with what of its module it leads to */
+function cannotPatch(name: string, original: Function, next: Function, isChanged: boolean, shape = classShape(original)) {
+  if(shape !== classShape(next)) {
     return `${name}: its constructor or a field initializer changed, which the live instances cannot take`;
   }
 
@@ -742,17 +1045,19 @@ function cannotPatch(name: string, original: Function, next: Function) {
     return `${name}: ${held.join(', ')} changed, and the live instances hold the old function`;
   }
 
-  // even a class whose code did not change: its methods close over the module's new evaluation, and they are what
-  // carries an edited import to the live instances
-  if(usesPrivateNames(next)) {
-    return `${name}: it has private members, which a method of another evaluation cannot read on a live instance`;
-  }
-
-  const branded = privateAncestor(original, next);
-  if(branded) {
-    return `${name}: its superclass ${branded.name} has private members, which its methods cannot read on a live instance`;
+  if(isChanged && isBranded(original, next)) {
+    return usesPrivateNames(next) ?
+      `${name}: it has private members, which a method of another evaluation cannot read on a live instance` :
+      `${name}: its superclass ${privateAncestor(original, next)!.name} has private members, which its methods cannot read on a live instance`;
   }
 }
+
+const hasOwnSubclasses = (cls: Function | undefined, module: ModuleState) => {
+  const own = new Set(module.classes.values());
+  return !!cls && [...subclassesOf(cls)].some((each) => !own.has(each) && !familyOf(each).some((version) => own.has(version)));
+};
+
+const classKey = (url: string, name: string) => 'class:' + moduleKey(url) + '#' + name;
 
 export function keepClasses(
   url: string,
@@ -762,22 +1067,55 @@ export function keepClasses(
   construction?: Record<string, string[]>,
   methods?: MethodsInfo,
   methodValues?: Values,
-  statics?: Record<string, [hash: string, deps: string[]]>,
-  markup?: Record<string, Record<string, string>>
+  statics?: Record<string, Code>,
+  markup?: Record<string, Record<string, string>>,
+  codes?: Record<string, Code>,
+  classCodes?: Record<string, ClassCode>,
+  remade?: string[],
+  setNext?: (next: Record<string, Function>) => void,
+  heldByOthers?: string[]
 ) {
   const module = moduleOf(url);
+  /** @returns whether the page is reloaded for it */
+  const giveUp = (reason: string, name?: string, dep?: string) => {
+    // `new` of a subclass goes on to the constructor it was declared over: all that lead to the changed one are to be made again
+    const lead = name ? Object.keys(classes).filter((each) => each === name || classes[each].prototype instanceof classes[name]) : [];
+    const isRemade = !!remade && !(dep !== undefined && heldByOthers?.includes(dep)) && (!name || (lead.length > 1 ? lead.filter((each) => each !== name) : lead).every((each) => remade.includes(each))) &&
+      ![...remade, ...lead].some((each) => hasOwnSubclasses(module.classes.get(each), module));
+    if(!isRemade) {
+      reloadPage(url, reason);
+      return true;
+    }
+
+    remade.forEach((name) => registry.outdated.add(classKey(url, name)));
+    registry.onChange?.();
+    return false;
+  };
+  if(setNext) passOn(module.forwardedClasses, classes, setNext);
+
+  for(const name in classCodes) {
+    if(typeof(classes[name]) === 'function') keepClassCode(classes[name], classCodes[name]);
+  }
   const previousValues = module.classValues;
+  const changed = new Set(Object.keys(classes));
+  for(const name in codes) {
+    const key = classKey(url, name);
+    if(registry.latest.get(key)?.hash === codes[name][0]) changed.delete(name);
+    const info: FunctionInfo = {hash: codes[name][0], deps: codes[name][1], values: methodValues, key};
+    if(typeof(classes[name]) === 'function') registry.functions.set(classes[name], info);
+    changeCode(key, info);
+  }
   module.classValues = methodValues;
   const held = (name: string) => `${name} changed, and the live instances hold or were built with the previous one`;
   if(module.held && heldSources) {
     for(const name of new Set([...Object.keys(module.held.sources), ...Object.keys(heldSources)])) {
       if(module.held.sources[name] !== heldSources[name]) {
-        reloadPage(url, held(name));
-        return;
+        if(giveUp(held(name), undefined, name)) return;
+        break;
       }
     }
 
-    if(module.held.deps && heldDeps) compareLater(url, module.held.deps, heldDeps, held, module.held);
+    if(module.held.deps && heldDeps) compareLater(url, module.held.deps, heldDeps, held, module.held, (reason, dep) => giveUp(reason, undefined, dep));
   }
 
   if(heldSources) {
@@ -790,9 +1128,16 @@ export function keepClasses(
     }
   }
 
+  const previousMethods = module.methods?.info;
+  for(const name in methods) for(const member in methods[name]) {
+    const key = `${classKey(url, name)}.${member}`, calls = methods[name][member][3];
+    if(calls) registry.methodCalls.set(key, calls);
+    else registry.methodCalls.delete(key);
+  }
   if(module.methods && methods) {
     const previous = module.methods;
-    const names = new Set<string>();
+    const names = new Map<string, Set<string>>();
+    const addName = (dep: string, className: string) => names.set(dep, (names.get(dep) ?? new Set()).add(className));
     for(const className in classes) {
       const before = previous.info[className] ?? {}, after = methods[className] ?? {};
       if(!Object.keys(before).length && !Object.keys(after).length) continue;
@@ -802,16 +1147,17 @@ export function keepClasses(
         const was = ownEntry(before, key), is = ownEntry(after, key);
         if(!was && !is) continue;
         if(was?.[0] !== is?.[0]) {
-          reloadPage(url, `${className}: ${key} is held by the live instances or made them, and a function it calls changed`);
-          return;
+          if(giveUp(`${className}: ${key} is held by the live instances or made them, and a function it calls changed`, className)) return;
+          break;
         }
-        was?.[1].forEach((dep) => names.add(dep));
-        is?.[1].forEach((dep) => names.add(dep));
+        was?.[1].forEach((dep) => addName(dep, className));
+        is?.[1].forEach((dep) => addName(dep, className));
       }
     }
 
     if(names.size && previousValues && methodValues) {
-      compareLater(url, pickValues(previousValues, names), pickValues(methodValues, names), previous.reason, previous);
+      compareLater(url, pickValues(previousValues, names.keys()), pickValues(methodValues, names.keys()), previous.reason, previous,
+        (reason, dep) => [...names.get(dep) ?? []].some((className) => giveUp(reason, className)));
     }
   }
 
@@ -836,7 +1182,7 @@ export function keepClasses(
     const nextStatics = Reflect.ownKeys(next).filter((key) => !SKIP_STATIC.has(key));
     if(!original) {
       module.classes.set(name, next);
-      module.classEntries.set(next, {members: nextMembers, statics: nextStatics, staticCode: statics?.[name], markup: markup?.[name]});
+      module.classEntries.set(next, {staticData: registry.classCodes.get(next)?.[6], members: nextMembers, statics: nextStatics, staticCode: statics?.[name], markup: markup?.[name]});
       continue;
     }
 
@@ -844,20 +1190,43 @@ export function keepClasses(
       continue;
     }
 
-    const reason = cannotPatch(name, original, next);
-    if(reason) {
-      reloadPage(url, reason);
-      return;
+    const entry = module.classEntries.get(original)!;
+    const reason = cannotPatch(name, original, next, changed.has(name), entry.shape);
+    if(reason && giveUp(reason, name)) return;
+    if(remade?.includes(name)) {
+      const staticData = registry.classCodes.get(next)?.[6];
+      if(staticData !== entry.staticData) {
+        reloadPage(url, `${name}: a static field changed, and the class keeps the one it was first evaluated with`);
+        return;
+      }
+
+      const shape = classShape(next);
+      if(shape !== (entry.shape ?? classShape(original))) registry.changed.add(`${classKey(url, name)}.constructor`);
+      entry.shape = shape;
     }
 
-    const entry = module.classEntries.get(original)!;
     // Solid hoists templates out of method bodies, so a markup-only edit can leave the method source unchanged.
     const markupChanged = changedMarkup(entry.markup ?? {}, markup?.[name] ?? {}, original, next);
     if(markupChanged !== undefined) {
-      reloadPage(url, markupChanged ?
+      if(giveUp(markupChanged ?
         `${name}: the markup ${markupChanged} makes changed, and it is held by the live instances or made them` :
-        `${name}: the markup its constructor or a field initializer makes changed, which the live instances were built with`);
-      return;
+        `${name}: the markup its constructor or a field initializer makes changed, which the live instances were built with`, name)) return;
+    }
+    const codeAt = (target: object, member: string) => {
+      const {value, get, set} = Object.getOwnPropertyDescriptor(target, member) ?? {};
+      return [value, get, set].map((code) => typeof(code) === 'function' && !registry.sharedStateGetters.has(code) ? sourceOf(code) : '').join('\n');
+    };
+    for(const [members, was, is] of [[nextMembers, original.prototype, next.prototype], [nextStatics, original, next]] as [(string | symbol)[], object, object][]) {
+      for(const member of members) {
+        if(typeof(member) !== 'string' || SKIP_PROTOTYPE.has(member) || !(member in was)) continue;
+        if(codeAt(was, member) !== codeAt(is, member) || was !== original && (ownEntry(entry.markup ?? {}, member) !== ownEntry(markup?.[name] ?? {}, member) ||
+          wholeOf(previousMethods, name, member) !== wholeOf(methods, name, member))) {
+          registry.changed.add(`${classKey(url, name)}.${member}`);
+        }
+      }
+    }
+    for(const member of [...entry.members.filter((each) => !nextMembers.includes(each)), ...entry.statics.filter((each) => !nextStatics.includes(each))]) {
+      if(typeof(member) === 'string') registry.changed.add(`${classKey(url, name)}.${member}`);
     }
     entry.markup = markup?.[name];
     const staticCode = (cls: Function, key: string | symbol) => {
@@ -869,8 +1238,14 @@ export function keepClasses(
     const staticsChanged = entry.staticCode?.[0] !== statics?.[name]?.[0] ||
       [...new Set([...entry.statics, ...nextStatics])].some((key) => staticCode(original, key) !== staticCode(next, key));
     const staticReads = new Set([...entry.staticCode?.[1] ?? [], ...statics?.[name]?.[1] ?? []]);
+    const keepsOwn = isBranded(original, next);
+    if(keepsOwn && previousValues && methodValues) {
+      const read = new Set(codes?.[name]?.[1]);
+      const readReason = (dep: string) => `${name}: it reads ${dep}, which changed, and it has private members`;
+      compareLater(url, pickValues(previousValues, read), pickValues(methodValues, read), readReason, undefined, (reason) => giveUp(reason, name));
+    }
     for(const cls of familyOf(original)) {
-      if(cls === next) continue;
+      if(cls === next || keepsOwn) continue;
       for(const key of entry.members) {
         if(!nextMembers.includes(key)) delete cls.prototype[key as keyof typeof cls.prototype];
       }
@@ -932,18 +1307,35 @@ function changedMarkup(before: Record<string, string>, after: Record<string, str
   }
 }
 
-function pickValues(values: Values, names: Set<string>): Values {
+/** A method's hash with the functions of its module it calls */
+function wholeOf(methods: MethodsInfo | undefined, className: string, member: string) {
+  const info = ownEntry(methods?.[className] ?? {}, member);
+  return info?.[2] ?? info?.[0];
+}
+
+function pickValues(values: Values, names: Iterable<string>): Values {
+  const picked = [...names];
   return () => {
     const all = values();
-    return Object.fromEntries([...names].map((name) => [name, all[name]]));
+    return Object.fromEntries(picked.map((name) => [name, all[name]]));
   };
 }
 
-export function keepExports(url: string, exports: () => Record<string, unknown>) {
+/** @param invalidate runs the importers again: they hold the previous value of an export that changed */
+export function keepExports(url: string, exports: () => Record<string, unknown>, invalidate?: (reason: string) => void) {
   const module = moduleOf(url);
   const previous = module.exports;
   module.exports = exports;
   if(!previous) return;
 
-  compareLater(url, previous, exports, (name) => `${name} changed, and the modules importing it hold the previous one`);
+  // a bundle has no code of its modules apart, to run the importers again by
+  if('__rolldown_runtime__' in globalThis) invalidate = undefined;
+  // who imports the whole of it by one name holds an object without the new ones
+  if(invalidate) later(() => {
+    try {
+      const added = Object.keys(exports()).find((name) => !(name in previous()));
+      if(added) invalidate!(`${added} is new, and the modules importing all of it have the previous exports`);
+    } catch{}
+  });
+  compareLater(url, previous, () => pickValues(exports, Object.keys(previous()))(), (name) => `${name} changed, and the modules importing it hold the previous one`, undefined, invalidate);
 }

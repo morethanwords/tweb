@@ -192,6 +192,7 @@ describe('a paid file that can be undone', () => {
       },
       appDocsManager: {getDoc: (): undefined => undefined},
       appDraftsManager: {clearDraft: clearDraftSpy},
+      timeManager: {getServerTime: () => 0},
       paidMessagesQueue: {add: () => queued.push('queued')},
       apiManager: {invokeApi: vi.fn(() => new Promise(noop))},
       apiFileManager: {invokeApiWithReference: vi.fn(() => new Promise(noop))},

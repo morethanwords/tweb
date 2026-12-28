@@ -1,8 +1,9 @@
+import toastError from '@components/toastError';
 import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import classNames from '@helpers/string/classNames';
 import {Message} from '@layer';
 import {i18n} from '@lib/langPack';
-import {SUGGESTED_POST_WAIT_FOR_REWARD_HOURS} from '@appManagers/constants';
+import {getPaidPostTermHours} from '@helpers/paidPostTerm';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -56,6 +57,20 @@ const SuggestedPostReplyMarkupContent = defineSolidElement({
       // * the subscriber is the one who pays: the confirmation says how much and when, as tdesktop's does - the price
       // * in the message may be far above, out of sight
       const price = props.message.suggested_post?.price;
+      const approve = async() => {
+        const messageId = props.message.mid;
+        if(messageId === undefined) return;
+        try {
+          await managers.monoforumDialogsStorage.toggleSuggestedPostApproval({
+            parentPeerId: props.message.peerId ?? getPeerId(props.message.peer_id),
+            messageId
+          });
+        } catch(err) {
+          toastError(err as ApiError, 'accept suggested post error', managers);
+          return false;
+        }
+      };
+
       const pays = !canManageDirectMessages && !!price && +price.amount > 0;
       // * an element, not the fragment: the text is drawn again when the language changes, and a fragment is emptied
       // * by the first drawing
@@ -79,24 +94,16 @@ const SuggestedPostReplyMarkupContent = defineSolidElement({
             ...(canManageDirectMessages && stars ? [
               i18n('Stars', [numberThousandSplitterForStars((stars * commission()).toFixed(2))]),
               formattedCommission(),
-              SUGGESTED_POST_WAIT_FOR_REWARD_HOURS
+              getPaidPostTermHours()
             ] : []),
             ...(pays ? [
               wrapStarsAmount(price),
               ...(publishingDate ? [publishingDate] : [])
             ] : [])
           ],
-          button: {langKey: 'SuggestedPosts.Accept'}
+          button: {langKey: 'SuggestedPosts.Accept', callback: approve}
         });
-
-        const messageId = props.message.mid;
-        if(messageId !== undefined) {
-          await managers.monoforumDialogsStorage.toggleSuggestedPostApproval({
-            parentPeerId: props.message.peerId ?? getPeerId(props.message.peer_id),
-            messageId
-          });
-        }
-      } catch{ }
+      } catch{}
     };
 
     const onRejectClick = () => {

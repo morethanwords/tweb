@@ -25,6 +25,7 @@ import type {AppManagers} from '@lib/managers';
 import shareUrlToPeers from '@components/popups/shareUrl';
 import {showCallAccount} from '@lib/calls/callAccount';
 import rootScope from '@lib/rootScope';
+import {hotHost, hotReload} from '@helpers/hotModule';
 
 const REJOIN_INTERVAL = 15000;
 
@@ -77,6 +78,11 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
     this.wholeDiv.classList.add('live');
 
     this.setListeners();
+
+    // closed, it leaves the stream, and another would join it as the account that is open now
+    if(import.meta.hot) hotHost(import.meta.hot, this.wholeDiv, {
+      rerender: () => hotReload('/src/components/mediaViewer/rtmp.ts', 'a live stream is not to be left and joined again')
+    });
   }
 
   protected setListeners() {

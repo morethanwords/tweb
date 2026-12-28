@@ -28,6 +28,14 @@ defineStories('Premium & Stars', [
     }
   },
   {
+    id: 'limit/fileSize',
+    title: 'Limit reached — a file too large to send',
+    open: async(ctx) => {
+      const {default: showLimitPopup} = await import('@components/popups/limit');
+      await showLimitPopup('uploadFileParts');
+    }
+  },
+  {
     id: 'limit/channels',
     title: 'Limit reached — channels (with inactive-chat picker)',
     managers: {

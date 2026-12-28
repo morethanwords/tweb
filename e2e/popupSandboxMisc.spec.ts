@@ -6,6 +6,7 @@ import {closeStory, openMediaEditor, openStarsReceipt, openStory, popupSettled, 
 
 declare global {
   interface Window {
+    answerChartDay: () => void;
     couldGoBack: boolean;
   }
 }
@@ -239,6 +240,24 @@ test.describe('unsupported browser', () => {
     await context.close();
   });
 
+  test('a browser that blocks site data is told to allow it instead of a blank page', async({browser, baseURL}) => {
+    const context = await browser.newContext({baseURL});
+    await context.addInitScript(() => Object.defineProperty(window, 'localStorage', {get() {
+      throw new DOMException('Access is denied for this document.', 'SecurityError');
+    }}));
+    const page = await context.newPage();
+    const {pageErrors} = trackBrowserErrors(page);
+    await page.goto('/?popups=1');
+    const notice = page.locator('#unsupported-browser');
+    await expect(notice.getByRole('heading', {name: 'Site data is blocked'})).toBeVisible();
+    await expect(notice.getByRole('link', {name: 'Get the Telegram app'})).toBeVisible();
+    await expect(notice.getByRole('button')).toHaveCount(0);
+    await page.waitForLoadState('load');
+    expect(await page.evaluate(() => typeof(window.popupSandbox))).toBe('undefined');
+    expect(pageErrors).toEqual([]);
+    await context.close();
+  });
+
   test('with scripts turned off the page says the app needs them', async({browser, baseURL}) => {
     const context = await browser.newContext({baseURL, javaScriptEnabled: false});
     const page = await context.newPage();
@@ -425,4 +444,60 @@ test.describe('reported fixes', () => {
     await expect(show).toBeEnabled();
     await expect(page.locator('.popup-toggle-read-date.active')).toHaveCount(1);
   });
+});
+
+test('a day of a statistics chart opens though the mouse moves before its answer comes', async({page}) => {
+  await preparePopupSandbox(page, false);
+  await page.evaluate(async() => {
+    const {default: TChart} = await window.e2eImport('/src/lib/tchart/chart.ts');
+    const container = document.createElement('div');
+    container.id = 'chart';
+    container.style.cssText = 'position: fixed; top: 20px; left: 20px; width: 400px; z-index: 1000; background: #fff;';
+    document.body.append(container);
+    const makeData = (from: number, step: number) => ({
+      columns: [['x', ...Array.from({length: 30}, (_, idx) => from + idx * step)], ['y0', ...Array.from({length: 30}, (_, idx) => 10 + idx % 7)]],
+      types: {x: 'x', y0: 'line'},
+      names: {y0: 'Joined'},
+      colors: {y0: '#3497ED'},
+      hidden: [],
+      title: 'Growth',
+      tooltipOnHover: true
+    });
+    const DAY = 86400e3;
+    TChart.render({
+      container,
+      data: {
+        ...makeData(Date.UTC(2026, 0, 1), DAY),
+        x_on_zoom: (day: number) => new Promise((resolve) => {
+          window.answerChartDay = () => resolve(makeData(day, DAY / 30) as any);
+        })
+      } as any
+    });
+  });
+
+  const chart = page.locator('#chart');
+  const loading = chart.locator('.tchart--tip__loading'), opened = chart.locator('.tchart--zoom__visible');
+  const {x, y, width} = (await chart.locator('canvas').first().boundingBox())!;
+  const clickOnDay = async() => {
+    await page.mouse.move(x + width / 2, y + 100);
+    await page.mouse.click(x + width / 2, y + 100);
+    await expect(loading).toHaveCount(1);
+  };
+
+  // * left meanwhile, it stays as it was
+  await clickOnDay();
+  await page.mouse.move(x + width + 100, y + 100, {steps: 5});
+  await expect(loading).toHaveCount(0);
+  await page.evaluate(() => window.answerChartDay());
+  await page.waitForTimeout(100);
+  await expect(opened).toHaveCount(0);
+
+  await clickOnDay();
+  await page.mouse.move(x + width / 2 + 1, y + 101);
+  await expect(loading).toHaveCount(1);
+  // * over another day, which was not asked for
+  await page.mouse.move(x + width / 2 + 60, y + 101, {steps: 3});
+  await expect(loading).toHaveCount(0);
+  await page.evaluate(() => window.answerChartDay());
+  await expect(opened).toHaveCount(1);
 });

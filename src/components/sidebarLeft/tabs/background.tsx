@@ -1,6 +1,6 @@
 import {createEffect, createResource, createSignal, on, onCleanup, onMount, Show} from 'solid-js';
 import {render} from 'solid-js/web';
-import {averageColor, averageColorFromCanvas} from '@helpers/averageColor';
+import {averageColor} from '@helpers/averageColor';
 import deferredPromise, {bindPromiseToDeferred, CancellablePromise} from '@helpers/cancellablePromise';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import Modes from '@config/modes';
@@ -214,8 +214,8 @@ export class AppBackgroundTab {
         if(url && !backgroundColor) {
           getPixelPromise = averageColor(url);
         } else {
-          const {canvas} = ChatBackgroundGradientRenderer.create(backgroundColor);
-          getPixelPromise = Promise.resolve(averageColorFromCanvas(canvas));
+          const {gradientRenderer} = ChatBackgroundGradientRenderer.create(backgroundColor);
+          getPixelPromise = Promise.resolve(gradientRenderer.getAverageColor());
         }
 
         const slug = (wallPaper as WallPaper.wallPaper).slug;

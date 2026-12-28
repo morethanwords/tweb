@@ -66,6 +66,21 @@ describe('WalletVault', () => {
     expect(await other.addPasscode('1111')).toBe(false);
   }, 30e3);
 
+  it('finishes what was under way as it was locked, and keeps no key of it', async() => {
+    const vault = new WalletVault(777011);
+    const lockedDuring = async(work: Promise<unknown>) => {
+      vault.lock();
+      await work;
+      return vault.isUnlocked();
+    };
+
+    expect(await lockedDuring(vault.create({kind: 'device'}))).toBe(false);
+    expect(await lockedDuring(vault.addPasscode('1111'))).toBe(false);
+    expect(await lockedDuring(vault.changePasscode('1111', '2222'))).toBe(false);
+    expect(await lockedDuring(vault.unlock('2222'))).toBe(false);
+    expect(await vault.unlock('2222')).toBe(true);
+  }, 30e3);
+
   it('locks a tab that still holds the key another tab replaced, instead of sealing under it', async() => {
     const userId = 777004;
     const first = new WalletVault(userId);
@@ -385,6 +400,20 @@ describe('WalletVault under the client\'s passcode', () => {
 
     setPasscode(nextKey);
     await vi.waitFor(async() => expect((await new WalletVault(777116).getCustody())?.address).toBe(ADDRESS + 777116));
+  }, 30e3);
+
+  it('tells whether any account has a key here while it is locked', async() => {
+    await WalletVault.wipeAll();
+    expect(await WalletVault.holdsKeys()).toBe(false);
+
+    const vault = new WalletVault(777120);
+    await vault.create({kind: 'passcode', passcode: '1111'});
+    expect(await WalletVault.holdsKeys()).toBe(false);
+    await new IDBStorage(WALLET_DATABASE, 'secrets').save('777120_key', {version: 1});
+    expect(await WalletVault.holdsKeys()).toBe(true);
+
+    await WalletVault.wipeAll();
+    expect(await WalletVault.holdsKeys()).toBe(false);
   }, 30e3);
 
   it('logging every account out leaves no transfer behind', async() => {

@@ -11,6 +11,7 @@ import {getEnabledMenuItems, getMenuSearchField, handleMenuKeyDown} from '@helpe
 import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
 import {onAppWindowChange} from '@helpers/appWindow';
 import Modes from '@config/modes';
+import {hotHost} from '@helpers/hotModule';
 
 const MENU_FOCUS_FRAMES = 12;
 const BTN_MENU_OPEN_CLASS_NAME = 'has-open-btn-menu';
@@ -292,6 +293,8 @@ class ContextMenuController extends OverlayClickHandler {
     }
 
     super.open(element);
+    // its next opening makes it by the new code
+    if(import.meta.hot) hotHost(import.meta.hot, element, {whole: true, rerender: () => this.close()});
 
     element.classList.add('active', 'was-open');
     // * what the page shows while a menu is open (the columns' resize handles go) reads this, rather

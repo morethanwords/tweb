@@ -1,5 +1,5 @@
 import cancelEvent from '@helpers/dom/cancelEvent';
-import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, isTouchPress} from '@helpers/dom/clickEvent';
 
 /**
  * Swallows the click that ends a gesture - a drag, a held press - so that what the press began on is
@@ -9,7 +9,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
  * swallow.
  */
 export default function swallowNextClick(target: HTMLElement | Window) {
-  const detach = attachClickEvent(target, cancelEvent, {capture: true, once: true, passive: false, ignoreMove: true});
+  const detach = attachClickEvent(target, cancelEvent, {capture: true, once: true, passive: false, ignoreMove: true, pressOnClick: !isTouchPress()});
   const doc = 'document' in target ? target.document : target.ownerDocument;
   doc.addEventListener('mousedown', detach, {capture: true, once: true});
   doc.addEventListener('keydown', detach, {capture: true, once: true});

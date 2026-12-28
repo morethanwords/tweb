@@ -1024,5 +1024,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     this.communityProjectionDispose = undefined;
     super.destroy();
     this.archiveDialogState?.dispose();
+    this.archiveDialogState = undefined;
   }
 }

@@ -8,7 +8,7 @@ import {For, render} from 'solid-js/web';
 import {Accessor, JSX, Show, createEffect, createRoot, createSignal, onMount} from 'solid-js';
 import {createLoadableList, type LoadableList} from '@helpers/solid/createLoadableList';
 import formatNumber from '@helpers/number/formatNumber';
-import {FontFamily} from '@config/font';
+import {FontFamily, FontWeightBold} from '@config/font';
 import {DcId, PickByType} from '@types';
 import rootScope from '@lib/rootScope';
 import customProperties from '@helpers/dom/customProperties';
@@ -416,7 +416,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
             ZOOM_TEXT: I18n.format('ZoomOut', true),
             FONT: {
               family: FontFamily,
-              bold: '500',
+              bold: FontWeightBold,
               normal: '400'
             },
             COLORS: colors

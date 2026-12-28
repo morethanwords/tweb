@@ -369,27 +369,29 @@ describe('SuperMessagePort: a port one side closes', () => {
   });
 });
 
+// * `asking` is connected to the first, which hears and never answers; the later one, not connected yet, answers
+function createSilentAndLater() {
+  const {client: asking, worker: first, clientPort: toFirst} = createPair();
+  const [toLater, laterPort] = createPorts();
+  const later = new TestMessagePort();
+  later.connect(laterPort);
+
+  const askedFirst: any[] = [], askedLater: any[] = [];
+  first.addEventListener('call', ({value}) => {
+    askedFirst.push(value);
+    return new Promise(() => {});
+  });
+  later.addEventListener('call', ({value}) => {
+    askedLater.push(value);
+    return value;
+  });
+
+  return {asking, toFirst, toLater, askedFirst, askedLater};
+}
+
 describe('SuperMessagePort: what is asked of whoever is there', () => {
   test('is asked again of whoever is there once every port it went to has gone unanswered', async() => {
-    const [toFirst, firstPort] = createPorts();
-    const [toLater, laterPort] = createPorts();
-    const asking = new TestMessagePort();
-    const first = new TestMessagePort();
-    const later = new TestMessagePort();
-    asking.connect(toFirst);
-    first.connect(firstPort);
-    later.connect(laterPort);
-
-    const askedFirst: any[] = [], askedLater: any[] = [];
-    first.addEventListener('call', ({value}) => {
-      askedFirst.push(value);
-      return new Promise(() => {});
-    });
-    later.addEventListener('call', ({value}) => {
-      askedLater.push(value);
-      return value;
-    });
-
+    const {asking, toFirst, toLater, askedFirst, askedLater} = createSilentAndLater();
     const answer = asking.invoke('call', {kind: 'value', value: 'asked'});
     await vi.waitFor(() => expect(askedFirst).toEqual(['asked']));
 
@@ -428,5 +430,28 @@ describe('SuperMessagePort: what is asked of whoever is there', () => {
 
     await expect(answer).resolves.toBe('asked');
     expect(asked).toEqual(['first', 'second']);
+  });
+});
+
+describe('SuperMessagePort: a port abandoned', () => {
+  test('is asked nothing more and what it has not answered is refused, not asked of the next one', async() => {
+    const {asking, toFirst, toLater, askedFirst, askedLater} = createSilentAndLater();
+    const unanswered = asking.invoke('call', {kind: 'value', value: 'before'}).catch((err) => err.type);
+    await vi.waitFor(() => expect(askedFirst).toEqual(['before']));
+    const unsent = asking.invoke('call', {kind: 'value', value: 'on its way'}).catch((err) => err.type);
+    asking.abandonPort(toFirst as any);
+    const later = asking.invoke('call', {kind: 'value', value: 'after'});
+    asking.connect(toLater);
+    (asking as any).releasePending();
+
+    expect(await Promise.all([unanswered, unsent, later])).toEqual(['PORT_DISCONNECTED', 'PORT_DISCONNECTED', 'after']);
+    expect([askedFirst, askedLater]).toEqual([['before'], ['after']]);
+  });
+
+  test('is still answered: a closing worker finishes what it moves in the page\'s storage', async() => {
+    const {client: page, worker, clientPort} = createPair();
+    page.addEventListener('call', ({value}) => value);
+    page.abandonPort(clientPort as any);
+    await expect(worker.invoke('call', {kind: 'value', value: 'kept'})).resolves.toBe('kept');
   });
 });

@@ -172,6 +172,7 @@ type State = {
   stats: P2PCallStats;
   stopWatchingBattery?: () => void;
   opusDred?: OpusDredCall;
+  openings?: Partial<Record<StreamType, Promise<void>>>;
 };
 
 type Update =
@@ -183,6 +184,7 @@ export default class CallInstance extends CallInstanceBase<{
   id: (id: CallId, prevId: CallId) => void,
   muted: (muted: boolean) => void,
   mediaState: (mediaState: CallMediaState) => void,
+  startMediaError: (streamType: 'audio' | 'video') => void,
   acceptCallOverride: (accept: () => Promise<void>) => Promise<void>,
   signalBars: (bars: number) => void,
 }> {
@@ -215,6 +217,10 @@ export default class CallInstance extends CallInstanceBase<{
   public streamManager: StreamManager;
 
   public wasTryingToJoin: boolean;
+
+  /** What the microphone button chose before the microphone was open: the call starts with it */
+  private startMuted = false;
+  private isOpeningMicrophone = false;
 
   public signalBars: number | undefined;
 
@@ -454,6 +460,8 @@ export default class CallInstance extends CallInstanceBase<{
   }
 
   public toggleVideoSharing() {
+    // A camera picked in the settings and still opening would come on after this press.
+    this.beginMediaDeviceChange('video');
     return this.toggleStream('video').then(() => {
       this.dispatchEvent('mediaState', this.getMediaState('input'));
     });
@@ -503,7 +511,12 @@ export default class CallInstance extends CallInstanceBase<{
     return this.isSharingScreen ? this.getStreams()?.ownPresentation : undefined;
   }
 
+  private get isBeforeMicrophone() {
+    return !this.p2p || this.isOpeningMicrophone;
+  }
+
   public get isMuted() {
+    if(this.isBeforeMicrophone && !this.isClosing) return this.startMuted;
     return !this.getOwnTrackEnabled('audio');
   }
 
@@ -605,14 +618,20 @@ export default class CallInstance extends CallInstanceBase<{
         );
       }
     } catch(err) {
-      this.log.error('accept call error', err);
-      if(!this.isClosing) {
-        try {
-          await this.hangUp('phoneCallDiscardReasonHangup');
-        } catch(hangUpError) {
-          this.log.error('hang up after accept call error failed', hangUpError);
-        }
-      }
+      await this.failRequest('accept call', err);
+    }
+  }
+
+  /** A request the call cannot go on without has failed: why is said, and the call ends (tdesktop `Call::handleRequestError`) */
+  public async failRequest(request: string, err: unknown) {
+    this.log.error(request + ' error', err);
+    if(this.isClosing) return;
+
+    callsController.dispatchEvent('requestFailed', this, err as ApiError);
+    try {
+      await this.hangUp('phoneCallDiscardReasonHangup');
+    } catch(hangUpError) {
+      this.log.error(`hang up after ${request} error failed`, hangUpError);
     }
   }
 
@@ -663,14 +682,7 @@ export default class CallInstance extends CallInstanceBase<{
       this.encryptionKey = key;
       this.joinCall();
     } catch(err) {
-      this.log.error('confirmCall error', err);
-      if(!this.isClosing) {
-        try {
-          await this.hangUp('phoneCallDiscardReasonHangup');
-        } catch(hangUpError) {
-          this.log.error('hang up after confirm call error failed', hangUpError);
-        }
-      }
+      await this.failRequest('confirm call', err);
     }
   }
 
@@ -898,7 +910,9 @@ export default class CallInstance extends CallInstanceBase<{
   }
 
   public toggleMuted(): Promise<void> {
-    return this.toggleStream('audio').finally(() => {
+    const {isBeforeMicrophone} = this;
+    if(isBeforeMicrophone) this.startMuted = !this.startMuted;
+    return (isBeforeMicrophone ? Promise.resolve() : this.toggleStream('audio')).finally(() => {
       this.dispatchEvent('muted', this.isMuted);
       this.dispatchEvent('mediaState', this.getMediaState('input'));
     });
@@ -1165,7 +1179,21 @@ export default class CallInstance extends CallInstanceBase<{
     }
   }
 
-  private async toggleStream(streamType: StreamType, value: boolean | undefined = undefined) {
+  // One opening per device: a press while it is still opening (as the call starts, or behind the permission prompt) joins that one. A second capture would replace the first, which nothing would stop then, not even the end of the call.
+  private toggleStream(streamType: StreamType, value?: boolean): Promise<void> {
+    const {p2p} = this;
+    const track = getStreamTrack(this.getOwnStream(streamType));
+    if(!p2p || !track || track.enabled || value === false) {
+      return this.toggleStreamInternal(streamType, value);
+    }
+
+    const openings = p2p.openings ||= {};
+    return openings[streamType] ||= this.toggleStreamInternal(streamType, true).finally(() => {
+      openings[streamType] = undefined;
+    });
+  }
+
+  private async toggleStreamInternal(streamType: StreamType, value?: boolean): Promise<void> {
     if(!this.p2p) return;
 
     const initialState = this.p2p;
@@ -1214,6 +1242,11 @@ export default class CallInstance extends CallInstanceBase<{
         if(!newTrack) {
           stopStream(newStream);
           throw new Error(`Could not enable ${streamType}: media capture returned no track`);
+        }
+
+        // * muted while it was opening: not a sound of it may leave
+        if(streamType === 'audio' && this.isOpeningMicrophone) {
+          newTrack.enabled = !this.startMuted;
         }
 
         let isNewStreamStopped = false;
@@ -1268,6 +1301,9 @@ export default class CallInstance extends CallInstanceBase<{
           if(streamType === 'video' || streamType === 'presentation') {
             const enabledSender = this.getSender(streamType);
             initialState.isUpdatingExclusiveVideo = true;
+            if(streamType === 'presentation') {
+              this.beginMediaDeviceChange('video');
+            }
             try {
               await this.toggleStream(streamType === 'video' ? 'presentation' : 'video', false);
               if(this.p2p !== initialState || this.isClosing) {
@@ -1495,7 +1531,7 @@ export default class CallInstance extends CallInstanceBase<{
         screencastState: 'inactive',
         videoState: 'inactive',
         videoRotation: 0,
-        isMuted: true
+        isMuted: false
       },
       blackVideo,
       blackPresentation,
@@ -1622,7 +1658,9 @@ export default class CallInstance extends CallInstanceBase<{
       this.attachDataChannel(dataChannel);
     }
 
-    await this.startOwnStreamOnJoin('audio');
+    if(!this.startMuted) {
+      await this.startOwnStreamOnJoin('audio');
+    }
 
     if(shouldStartVideo) {
       await this.startOwnStreamOnJoin('video');
@@ -1637,17 +1675,28 @@ export default class CallInstance extends CallInstanceBase<{
     }
   }
 
-  // A device that cannot be opened leaves its stream off, never the call: the call's buttons turn it on again and say what failed.
+  // A device that cannot be opened leaves its stream off, never the call: its buttons turn it on again.
   private async startOwnStreamOnJoin(streamType: 'audio' | 'video') {
     const p2p = this.p2p;
     try {
-      await this.toggleStream(streamType, true);
+      this.isOpeningMicrophone = streamType === 'audio';
+      try {
+        await this.toggleStream(streamType, true);
+      } finally {
+        this.isOpeningMicrophone = false;
+      }
+
+      if(streamType === 'audio') {
+        await this.toggleStream('audio', !this.startMuted);
+      }
     } catch(err) {
       if(this.p2p !== p2p || this.isClosing) {
         throw err;
       }
 
       this.log.warn(`the call goes on without its ${streamType}`, err);
+      this.dispatchEvent('mediaState', this.getMediaState('input'));
+      this.dispatchEvent('startMediaError', streamType);
     }
   }
 
