@@ -2158,13 +2158,16 @@ export default class AppMediaViewerBase<
     }
 
     // preserve the unrounded aspect ratio across repeated resize refits so calcImageInBox's integer truncation doesn't compound and crop desktop cover media
-    const maxRawSide = Math.max(originalSize.width, originalSize.height);
+    // a photo's own size is that of the thumbnail picked for the window as it is now: a larger window has the largest one to show
+    const largestPhotoSize = !isLiveStream && media._ === 'photo' ? choosePhotoSize(media, Infinity, Infinity) as PhotoSize.photoSize : undefined;
+    const refitSize = largestPhotoSize?.w ? new MediaSize(largestPhotoSize.w, largestPhotoSize.h) : originalSize;
+    const maxRawSide = Math.max(refitSize.width, refitSize.height);
     const minScale = Math.max(
       1,
-      isVideoWithPlayer && originalSize.width > 0 ? VIDEO_MIN_WIDTH / originalSize.width : 1,
+      isVideoWithPlayer && refitSize.width > 0 ? VIDEO_MIN_WIDTH / refitSize.width : 1,
       (!isDocument || isVideo) && maxRawSide > 0 && maxRawSide < MIN_SIDE_SIZE ? MIN_SIDE_SIZE / maxRawSide : 1
     );
-    this.mediaRefitSize = new MediaSize(originalSize.width * minScale, originalSize.height * minScale);
+    this.mediaRefitSize = new MediaSize(refitSize.width * minScale, refitSize.height * minScale);
     if(useContainerAsTarget && !isLiveStream) {
       const cacheContext = await this.managers.thumbsStorage.getCacheContext(media, size?.type);
       if(this.closing) return;
@@ -2609,17 +2612,17 @@ export default class AppMediaViewerBase<
 
             const url = (await getCacheContext()).url;
             const haveImage = mover.querySelector(':scope > canvas, :scope > img') as HTMLElement | null;
-            if((haveImage as HTMLImageElement | null)?.src !== url)  {
-              const image = new Image();
-              image.alt = '';
-              image.classList.add('thumbnail');
-              const fullImage = cancellableFullPromise ? new Image() : undefined;
-              if(fullImage) fullImage.alt = '';
-              const swapShownImage = (next: HTMLImageElement, current?: HTMLElement | null) => {
-                if(current?.isConnected) current.replaceWith(next);
-                else mover.append(next);
-              };
+            const image = new Image();
+            image.alt = '';
+            image.classList.add('thumbnail');
+            const fullImage = cancellableFullPromise ? new Image() : undefined;
+            if(fullImage) fullImage.alt = '';
+            const swapShownImage = (next: HTMLImageElement, current?: HTMLElement | null) => {
+              if(current?.isConnected) current.replaceWith(next);
+              else mover.append(next);
+            };
 
+            if((haveImage as HTMLImageElement | null)?.src !== url)  {
               renderPicture(image, url, isDocument ? undefined : size, (url) => {
                 if(fullImage?.isConnected) {
                   return;
@@ -2633,19 +2636,19 @@ export default class AppMediaViewerBase<
 
                 swapShownImage(image, haveImage);
               });
+            }
 
-              if(cancellableFullPromise && fullImage) {
-                cancellableFullPromise.then((url) => {
-                  if(this.tempId !== tempId) {
-                    return;
-                  }
+            if(cancellableFullPromise && fullImage) {
+              cancellableFullPromise.then((url) => {
+                if(this.tempId !== tempId) {
+                  return;
+                }
 
-                  fullImage.classList.add('thumbnail');
-                  renderPicture(fullImage, url, fullPhotoSize, () => {
-                    swapShownImage(fullImage, image.isConnected ? image : haveImage);
-                  });
-                }, noop);
-              }
+                fullImage.classList.add('thumbnail');
+                renderPicture(fullImage, url, fullPhotoSize, () => {
+                  swapShownImage(fullImage, image.isConnected ? image : haveImage);
+                });
+              }, noop);
             }
           }).catch((err) => {
             onAnimationEnd.then(() => {

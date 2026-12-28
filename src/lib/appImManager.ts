@@ -158,6 +158,7 @@ import onMediaLoad from '@helpers/onMediaLoad';
 import throttle from '@helpers/schedulers/throttle';
 import appDownloadManager from '@lib/appDownloadManager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
+import {isTempId} from '@appManagers/utils/messages/isTempId';
 import {findUpAvatar} from '@components/avatarNew';
 import safePlay from '@helpers/dom/safePlay';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
@@ -606,7 +607,7 @@ export class AppImManager extends EventListenerBase<{
 
     rootScope.addEventListener('peer_title_edit', ({peerId, threadId}) => {
       if(this.chat?.peerId === peerId && !threadId && this.tabId !== undefined) {
-        this.overrideHash(peerId);
+        this.overrideHash(this.chat);
       }
     });
 
@@ -837,12 +838,13 @@ export class AppImManager extends EventListenerBase<{
       this.lastOpenedPeerId = peerId;
     });
 
-    this.addEventListener('peer_changed', async({peerId}) => {
+    this.addEventListener('peer_changed', async(chat) => {
+      const {peerId} = chat;
       document.body.classList.toggle('has-chat', !!peerId);
 
       emojiAnimationContainer.textContent = '';
 
-      this.overrideHash(peerId);
+      this.overrideHash(chat);
 
       this.updateOpenedChats();
     });
@@ -2424,12 +2426,16 @@ export class AppImManager extends EventListenerBase<{
     threadId: number
   } & Pick<ChatSetPeerOptions, 'stack' | 'wholeAlbum'>) {
     const managers = bindManagersToSession(this.managers);
+    // * a chat picked while the thread is on its way stays: a reload opens the one in the address too
+    const isAskedFor = this.askForPeer();
     if(await managers.appChatsManager.isForum(options.peerId.toChatId()) || await managers.appPeersManager.isBotforum(options.peerId)) {
       await managers.dialogsStorage.getForumTopicOrReload(options.peerId, options.threadId);
+      if(!isAskedFor()) return;
       return this.setInnerPeer(options);
     }
 
     return managers.appMessagesManager.reloadMessage(options.peerId, options.threadId).then(async(message) => {
+      if(!isAskedFor()) return;
       if(!message) {
         options.lastMsgId = undefined;
       }
@@ -3703,11 +3709,16 @@ export class AppImManager extends EventListenerBase<{
     );
   };
 
-  private overrideHash(peerId?: PeerId) {
+  private overrideHash(chat?: Chat) {
     let str: string | undefined;
-    if(peerId) {
+    if(chat?.peerId) {
+      const {peerId, threadId} = chat;
       const username = untrack(() => getPeerActiveUsernames(usePeer(peerId))[0]);
       str = username ? '@' + username : '' + peerId;
+      // * a topic being made has no id of the server's yet, and a chat of Saved Messages is no thread
+      if(threadId && !isTempId(threadId) && peerId !== rootScope.myId) {
+        str += '?thread=' + getServerMessageId(threadId);
+      }
     }
 
     appNavigationController.overrideHash(str);
@@ -3723,7 +3734,7 @@ export class AppImManager extends EventListenerBase<{
 
     const prevTabId = this.tabId;
     if(prevTabId !== undefined) {
-      this.overrideHash(id > APP_TABS.CHATLIST ? this.chat?.peerId : undefined);
+      this.overrideHash(id > APP_TABS.CHATLIST ? this.chat : undefined);
       this.dispatchEvent('tab_changing', id);
     }
 
@@ -4802,6 +4813,10 @@ export class AppImManager extends EventListenerBase<{
         return set().then((callback) => callback?.());
       };
     }
+
+    // * dropped, it would leave "typing" on screen after the typing has ended; someone may type again while it is on its way
+    const callback = await set().catch(noop);
+    if(callback && (noTyping || !await this.getPeerTyping(peerId)) && middleware()) return callback;
   }
 
   public setChoosingStickerTyping(cancel: boolean) {

@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/appImManagerUi';
 import '@helpers/peerIdPolyfill';
+import {textSpan} from '@/tests/helpers/domMocks';
 import {AppImManager} from '@lib/appImManager';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
 
@@ -36,4 +37,26 @@ test.each([true, false])('shows typing and restores the idle status (bot: %s)', 
   expect(getPeerTypings).toHaveBeenCalledWith((20 as UserId).toPeerId(), undefined);
   expect(await (await getStatus()).result).toBe(idle);
   expect(idle.classList.contains('online')).toBe(false);
+});
+
+test.each([false, true])('typing that ended gives way to a status still on its way from the server (typing again by then: %s)', async(again) => {
+  const element = document.createElement('div');
+  const typing = document.createElement('span');
+  typing.className = 'peer-typing-container';
+  element.append(typing);
+  const members = textSpan('10 members');
+  const host = {
+    getPeerTyping: vi.fn().mockResolvedValue(again ? typing : undefined).mockResolvedValueOnce(undefined),
+    getPeerStatus: async() => ({cached: false, result: Promise.resolve(members)})
+  };
+
+  const paint = await AppImManager.prototype.setPeerStatus.call(host as any, {
+    peerId: (30 as ChatId).toPeerId(true),
+    element,
+    needClear: false,
+    useWhitespace: true,
+    middleware: () => true
+  });
+  paint?.();
+  expect(element.textContent?.includes('10 members')).toBe(!again);
 });

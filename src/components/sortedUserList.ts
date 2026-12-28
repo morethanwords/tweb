@@ -122,19 +122,9 @@ export default class SortedUserList extends SortedList<SortedUser> {
 
     this.list = hotReloadGuard.appDialogsManager.createChatList(this.createChatListOptions);
 
-    let timeout: number;
-    const doTimeout = () => {
-      timeout = window.setTimeout(() => {
-        this.updateList((good) => {
-          if(good) {
-            doTimeout();
-          }
-        });
-      }, SortedUserList.SORT_INTERVAL);
-    };
-
-    doTimeout();
-    this.middlewareHelper.onDestroy(() => window.clearTimeout(timeout));
+    // * goes on while the list is out of the page: the profile it is in comes back when the one opened over it closes
+    const interval = window.setInterval(() => this.updateList(), SortedUserList.SORT_INTERVAL);
+    this.middlewareHelper.onDestroy(() => window.clearInterval(interval));
   }
 
   protected renderRank(peerId: PeerId, dialogElement: DialogElement) {

@@ -192,17 +192,14 @@ export default class SortedList<SortedElement extends SortedElementBase, SortedE
     }
   }
 
-  public updateList(callback?: (updated: boolean) => void) {
+  public updateList() {
     const middleware = this.middlewareHelper.get();
     this.updateListWith((canUpdate) => {
       if(!middleware() || (canUpdate !== undefined && !canUpdate)) {
-        callback?.(false);
         return;
       }
 
       this._updateList();
-
-      callback?.(true);
     });
   }
 
