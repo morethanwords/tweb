@@ -1,7 +1,7 @@
 import '@helpers/peerIdPolyfill';
 import type {DialogFilter, InputPeer} from '@layer';
 import type {MyDialogFilter} from '@lib/storages/filters';
-import applyFolderChatsChoice, {FolderChatsSide} from '@components/sidebarLeft/tabs/includedChatsChoice';
+import applyFolderChatsChoice, {FolderChatsSide, getFolderInputPeers} from '@components/sidebarLeft/tabs/includedChatsChoice';
 import {getPeerIdWithSelf} from '@appManagers/utils/peers/getPeerId';
 import makeDialogFilter, {inputPeerUser} from '@/tests/helpers/dialogFilter';
 
@@ -20,34 +20,41 @@ const choose = (filter: MyDialogFilter, side: FolderChatsSide, peerIds: number[]
   });
 };
 
-const asEditScreenLeavesIt = (fields: Partial<Record<'include' | 'exclude', number[]>>, hidden: number[]) => {
-  const list = (peerIds: number[] = []) => ({
-    peerIds: peerIds.filter((peerId) => !hidden.includes(peerId)) as PeerId[],
-    inputPeers: peerIds.map(inputPeerUser)
-  });
-
-  const include = list(fields.include);
-  const exclude = list(fields.exclude);
-  return makeDialogFilter(2, 4, {
-    includePeerIds: include.peerIds,
-    include_peers: include.inputPeers,
-    excludePeerIds: exclude.peerIds,
-    exclude_peers: exclude.inputPeers
-  }) as DialogFilter.dialogFilter;
-};
+const makeFolderOf = ({include = [], exclude = []}: Partial<Record<'include' | 'exclude', number[]>>) => makeDialogFilter(2, 4, {
+  includePeerIds: include.slice() as PeerId[],
+  include_peers: include.map(inputPeerUser),
+  excludePeerIds: exclude.slice() as PeerId[],
+  exclude_peers: exclude.map(inputPeerUser)
+}) as DialogFilter.dialogFilter;
 
 describe('the folder\'s picker of included and excluded chats', () => {
   it.each([
     {from: 'include', to: 'exclude', side: 'excluded', what: 'an included chat to the excluded ones without taking another one out of the folder'},
     {from: 'exclude', to: 'include', side: 'included', what: 'an excluded chat to the included ones without letting another excluded one in'}
   ] as const)('moves $what', ({from, to, side}) => {
-    const filter = asEditScreenLeavesIt({[from]: [7, 1, 2]}, [7]);
+    const filter = makeFolderOf({[from]: [7, 1, 2]});
 
     choose(filter, side, [2]);
 
-    expect(filter[`${from}PeerIds`]).toEqual([1]);
+    expect(filter[`${from}PeerIds`]).toEqual([7, 1]);
     expect(idsOf(filter[`${from}_peers`]), 'what the server is sent').toEqual([7, 1]);
     expect(idsOf(filter[`${to}_peers`])).toEqual([2]);
+  });
+
+  it('names the chats the folder had as it had them, and looks up the new ones only', async() => {
+    const channel: InputPeer = {_: 'inputPeerChannel', channel_id: 7, access_hash: '77'};
+    const excluded: InputPeer = {_: 'inputPeerUser', user_id: 8, access_hash: '88'};
+    const saved: InputPeer = {_: 'inputPeerSelf'};
+    const added = inputPeerUser(9);
+    const filter = makeDialogFilter(2, 4, {
+      include_peers: [channel, saved],
+      exclude_peers: [excluded]
+    } as Partial<MyDialogFilter>);
+    const getInputPeer = vi.fn(async(_peerId: PeerId) => added);
+
+    const peerIds = [(7 as ChatId).toPeerId(true), 8 as PeerId, MY_ID, 9 as PeerId];
+    expect(await getFolderInputPeers({filter, peerIds, myId: MY_ID, getInputPeer})).toEqual([channel, excluded, saved, added]);
+    expect(getInputPeer).toHaveBeenCalledExactlyOnceWith(9);
   });
 
   it('finds Saved Messages among the input peers too', () => {

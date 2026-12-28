@@ -3,6 +3,9 @@ import {SETTINGS_INIT} from '@config/state';
 import {getCloudThemeWallpaper} from '@config/themePresets';
 import themeController from '@helpers/themeController';
 import type {Theme} from '@layer';
+import copy from '@helpers/object/copy';
+import rootScope from '@lib/rootScope';
+import {appSettings, setAppSettingsSilent} from '@stores/appSettings';
 
 const factory = SETTINGS_INIT.themes.find((theme) => theme.name === 'light')!;
 const factoryWallpaper = factory.settings!.find((settings) => settings.base_theme._ === 'baseThemeDay')!.wallpaper!;
@@ -76,4 +79,22 @@ describe('a theme without a wallpaper of its own', () => {
     vi.spyOn(themeController, 'getTheme').mockReturnValue(factory);
     expect(themeController.getThemeWallpaper(makeTheme(own))).toBe(own);
   });
+});
+
+test.each(['tinted', 'light'] as const)('a wallpaper picked under "%s" is kept, though the settings were saved before that theme was added', async(name) => {
+  const {managers} = rootScope;
+  rootScope.managers = {appStateManager: {setByKey: vi.fn(async() => {})}} as any;
+  const init = copy(SETTINGS_INIT.themes);
+  setAppSettingsSilent('theme', name);
+  setAppSettingsSilent('themes', copy(SETTINGS_INIT.themes.filter((theme) => theme.name === 'day' || theme.name === 'night')));
+
+  try {
+    const own = {...factoryWallpaper, slug: 'own'};
+    await themeController.setWallpaperForCurrentTheme(own, 'hsla(0, 0%, 0%, .5)');
+    expect(themeController.getThemeSettings(themeController.getTheme())!.wallpaper).toEqual(own);
+    expect(appSettings.themes.map((theme) => theme.name)).toEqual(['day', 'night', name]);
+    expect(SETTINGS_INIT.themes).toEqual(init);
+  } finally {
+    rootScope.managers = managers;
+  }
 });

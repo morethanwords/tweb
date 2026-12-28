@@ -2,6 +2,7 @@ import {DialogFilter} from '@layer';
 import rootScope from '@lib/rootScope';
 import lottieLoader from '@lib/lottie/lottieLoader';
 import confirmationPopup from '@components/confirmationPopup';
+import showFolderError from '@components/showFolderError';
 import showSharedFolderInvitePopup from '@components/popups/sharedFolderInvite';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import noop from '@helpers/noop';
@@ -31,7 +32,10 @@ export async function deleteFolder(filterId: number) {
           if(leaving) leaving.catch(reject);
           else reject();
         }
-      }).catch(reject);
+      }).catch((err) => {
+        showFolderError(err, 'delete folder error', managers);
+        reject(err);
+      });
     });
   }
 
@@ -44,11 +48,16 @@ export async function deleteFolder(filterId: number) {
     }
   });
 
-  return managers.filtersStorage.updateDialogFilter(
-    {
-      _: 'dialogFilter',
-      id: filterId
-    } as DialogFilter.dialogFilter,
-    true
-  );
+  try {
+    return await managers.filtersStorage.updateDialogFilter(
+      {
+        _: 'dialogFilter',
+        id: filterId
+      } as DialogFilter.dialogFilter,
+      true
+    );
+  } catch(err) {
+    showFolderError(err as ApiError, 'delete folder error', managers);
+    throw err;
+  }
 }

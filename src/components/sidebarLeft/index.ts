@@ -435,6 +435,12 @@ export class AppSidebarLeft extends SidebarSlider {
 
     fastRaf(this.onResize);
 
+    // the column is only collapsed while it is docked; a forum sets the avatars' badges itself, and so does a tab closed
+    // in a collapsed column
+    mediaSizes.addEventListener('changeScreen', () => {
+      if(!appDialogsManager.forumTab && (!this.isCollapsed() || !this.hasSomethingOpenInside())) this.onCollapsedChange();
+    });
+
     this.searchTriggerWhenCollapsed = document.createElement('div');
     this.searchTriggerWhenCollapsed.className = 'sidebar-header-search-trigger';
     this.searchTriggerWhenCollapsed.append(ButtonIcon('search', {ariaLabel: 'Search'}));
@@ -525,9 +531,8 @@ export class AppSidebarLeft extends SidebarSlider {
   }
 
   public isCollapsed() {
-    // In the floating range the bar is always rendered expanded — the
-    // is-collapsed class is preserved as the remembered preference for
-    // wider viewports, but every consumer should see "not collapsed".
+    // The bar is always rendered expanded in the floating range. The class goes with the sizes' signal, which may come
+    // later than a consumer asks.
     if(mediaSizes.isLessThanFloatingLeftSidebar) return false;
     return this.sidebarEl.classList.contains('is-collapsed');
   }
@@ -1262,9 +1267,10 @@ export class AppSidebarLeft extends SidebarSlider {
     // * search left its groups (their roots and lists) registered there
     const searchMiddlewareHelper = this.middlewareHelper.get().create();
     const middleware = searchMiddlewareHelper.get();
-    const searchGroups: {[k in 'contacts' | 'globalContacts' | 'messages' | 'people' | 'recent']: SearchGroup} = {
+    const searchGroups: {[k in 'contacts' | 'globalContacts' | 'publicPosts' | 'messages' | 'people' | 'recent']: SearchGroup} = {
       contacts: createSearchGroup({name: 'SearchAllChatsShort', type: 'contacts', onFound: close, middleware}),
       globalContacts: createSearchGroup({name: 'GlobalSearch', type: 'contacts', onFound: close, middleware}),
+      publicPosts: createSearchGroup({name: 'Search.Types.PublicPosts', type: 'messages', middleware}),
       messages: createSearchGroup({name: 'SearchMessages', type: 'messages', middleware}),
       people: createSearchGroup({name: false, type: 'contacts', className: 'search-group-people', autonomous: false, onFound: close, noIcons: true, middleware, scrollableX: true}),
       recent: createSearchGroup({
@@ -1726,7 +1732,7 @@ export class AppSidebarLeft extends SidebarSlider {
         const middleware = searchSuper.middleware.get();
         const promise = Promise.all([
           this.managers.dialogsStorage.getDialogs({query: value}).then(({dialogs}) => dialogs.map((d) => d.peerId)),
-          this.managers.appUsersManager.getContactsPeerIds(value, true)
+          this.managers.appUsersManager.getContactsPeerIds(value, I18n.format('SavedMessages', true))
         ]).then((results) => {
           if(!middleware()) return [];
           const peerIds = new Set(results[0].concat(results[1]).slice(0, 20));

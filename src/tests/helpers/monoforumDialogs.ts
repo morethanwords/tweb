@@ -30,6 +30,7 @@ const storageManagers = () => ({
     saveApiResult: () => {}
   },
   appMessagesIdsManager: {generateMessageId: (id: number) => id},
+  timeManager: {getServerTimeOffset: () => 0, toServerTime: (time: number) => time},
   rootScope: {dispatchEvent: vi.fn()}
 });
 

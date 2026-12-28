@@ -54,6 +54,7 @@ import spoiler from '@richTextProcessor/spoiler';
 import wrapRichText from '@richTextProcessor/wrapRichText';
 import wrapSenderToPeer from '@components/wrappers/senderToPeer';
 import wrapSentTime from '@components/wrappers/sentTime';
+import getHashtagQuery from '@appManagers/utils/messages/getHashtagQuery';
 import getMediaFromMessage, {getMediaFromMessageOrRich} from '@appManagers/utils/messages/getMediaFromMessage';
 import {getMessageMediaOrRich, getMessageWithRichMedia, getRichMessageFile} from '@appManagers/utils/richMessage/getRichMessageMedia';
 import findMessageLink from '@appManagers/utils/messages/findMessageLink';
@@ -74,6 +75,7 @@ import wrapVideo from '@components/wrappers/video';
 import attachMediaPeekListeners, {getMessageMediaPeekSource} from '@components/mediaPeek';
 import wrapMediaSpoiler, {hasMediaSpoiler, hasSensitiveSpoiler, onMediaSpoilerClick} from '@components/wrappers/mediaSpoiler';
 import filterAsync from '@helpers/array/filterAsync';
+import filterUnique from '@helpers/array/filterUnique';
 import ChatContextMenu, {getSponsoredMessageButtons} from '@components/chat/contextMenu';
 import getParticipantRank from '@appManagers/utils/chats/getParticipantRank';
 import {canEditMemberTag, getMemberTagRole} from '@appManagers/utils/chats/memberTag';
@@ -522,6 +524,7 @@ class QueryMiddleware {
 
 const SEARCH_RESULTS_WAIT = 1500;
 const SEARCH_RESULTS_WAIT_LATE = 4500;
+const PUBLIC_POSTS_PREVIEW_LIMIT = 3;
 const TAB_PREFETCH_HOVER_DELAY = 100;
 // Prefetching public posts spends the user's search quota.
 const PREFETCHED_MEDIA_TYPES: Set<SearchSuperMediaType> = new Set([
@@ -1937,6 +1940,43 @@ export default class AppSearchSuper {
     }
   }
 
+  private async loadPublicPosts(hashtag: string, group: SearchGroup, middleware: Middleware) {
+    const mediaTab = this.mediaTabsMap.get('chats')!;
+    try {
+      const {messages} = await this.managers.appMessagesManager.getHistory({
+        peerId: NULL_PEER_ID,
+        inputFilter: {_: 'inputMessagesFilterEmpty'},
+        isPublicHashtag: true,
+        query: hashtag,
+        limit: PUBLIC_POSTS_PREVIEW_LIMIT
+      });
+      if(!middleware() || !messages) {
+        return;
+      }
+
+      const rows = await Promise.all(messages.map((message) => {
+        return this.processEmptyFilter({
+          message: message as Message.message,
+          mediaTab,
+          middleware,
+          promises: [],
+          elemsToAppend: [],
+          inputFilter: 'inputMessagesFilterEmpty'
+        });
+      }));
+      const elements = rows.filter((row) => !!row).map(({element}) => element);
+      if(!middleware()) {
+        destroySearchRows(elements);
+        return;
+      }
+
+      group.list.append(...elements);
+      group.toggle();
+    } catch(err) {
+      this.log.error('public posts error:', err);
+    }
+  }
+
   private loadChats() {
     const searchGroups = this.searchGroups;
     if(!searchGroups) {
@@ -2046,14 +2086,18 @@ export default class AppSearchSuper {
         });
       }
 
+      const hashtag = this.searchContext.minDate ? undefined : getHashtagQuery(query);
+
       return Promise.all([
-        this.managers.appUsersManager.getContactsPeerIds(query, true, undefined, 10)
+        this.managers.appUsersManager.getContactsPeerIds(query, I18n.format('SavedMessages', true), undefined, 10)
         .then(onLoad)
         .then((contacts) => {
           if(contacts) {
             return setResults(contacts, searchGroups.contacts);
           }
         }),
+
+        hashtag && searchGroups.publicPosts && this.loadPublicPosts(hashtag, searchGroups.publicPosts, middleware),
 
         this.managers.appChatsManager.getSponsoredPeers(query)
         .then(onLoad)
@@ -2083,7 +2127,18 @@ export default class AppSearchSuper {
               buttons: getSponsoredMessageButtons({
                 message: peer,
                 handleReportAd: () => {
-                  showAdReport(peer);
+                  showAdReport(peer, () => {
+                    const row = dom.containerEl;
+                    if(Modes.a11y && row.contains(document.activeElement)) {
+                      ((row.nextElementSibling ?? row.previousElementSibling) as HTMLElement | null)?.focus();
+                    }
+
+                    destroySearchRows([row]);
+                    searchGroups.globalContacts.toggle();
+                    if(searchGroups.globalContacts.list.childElementCount <= 3) {
+                      searchGroups.globalContacts.needShowMoreButton('');
+                    }
+                  });
                 }
               }),
               onOpen: (e, element) => {
@@ -2864,11 +2919,8 @@ export default class AppSearchSuper {
 
       // * the server returns channels only; the check below stays as a guard
       const SEARCH_LIMIT = 200;
-      const {results: globalResults} = await managers.appUsersManager.searchContacts(this.searchContext.query, SEARCH_LIMIT, 'broadcasts');
-      const filteredResultsWithUndefined = await Promise.all(
-        globalResults.map(async(user) => await managers.appPeersManager.isBroadcast(user) ? user : undefined)
-      );
-      const filteredResults = filteredResultsWithUndefined.filter((user): user is PeerId => user !== undefined);
+      const {my_results, results} = await managers.appUsersManager.searchContacts(this.searchContext.query, SEARCH_LIMIT, 'broadcasts');
+      const filteredResults = await filterAsync(filterUnique([...my_results, ...results]), (peerId) => managers.appPeersManager.isBroadcast(peerId));
 
       await this.renderPeerDialogs(filteredResults.map((user) => user.toPeerId(true)), group, middleware);
       if(!middleware()) return;
@@ -2925,12 +2977,17 @@ export default class AppSearchSuper {
     }
 
     const onClick = (el: HTMLElement): boolean => {
+      const peerId = el.dataset.peerId?.toPeerId();
+      // * a bot with no app has only its chat to open
+      if(peerId && !apiManagerProxy.getUser(peerId.toUserId())?.pFlags.bot_has_main_app) {
+        return true;
+      }
+
       (async() => {
-        if(!el.dataset.peerId) {
+        if(!peerId) {
           return;
         }
 
-        const peerId = el.dataset.peerId.toPeerId();
         const userFull = await this.managers.appProfileManager.getProfile(peerId);
         const menuButton = userFull.bot_info?.menu_button as BotMenuButton.botMenuButton | undefined;
         hotReloadGuard.appImManager.openWebApp({
@@ -2944,17 +3001,27 @@ export default class AppSearchSuper {
       return false;
     };
 
+    const onStrangerClick = (el: HTMLElement): boolean => {
+      const peerId = el.dataset.peerId?.toPeerId();
+      if(peerId) hotReloadGuard.showPeerProfilePopup({peerId});
+      return false;
+    };
+
     if(this.searchContext.query) {
-      const group = createSearchGroup({name: 'ChatList.Filter.Bots', type: 'apps', onFound: onClick, middleware});
+      const myBots = new Set<PeerId>();
+      const group = createSearchGroup({
+        name: 'ChatList.Filter.Bots',
+        type: 'apps',
+        onFound: (el) => (myBots.has(el.dataset.peerId!.toPeerId()) ? onClick : onStrangerClick)(el),
+        middleware
+      });
       group.setActive();
 
       // * the server returns bots only; the check below stays as a guard
       const SEARCH_LIMIT = 200;
-      const {results: globalResults} = await managers.appUsersManager.searchContacts(this.searchContext.query, SEARCH_LIMIT, 'bots');
-      const filteredResultsWithUndefined = await Promise.all(
-        globalResults.map(async(user) => await managers.appPeersManager.isBot(user) ? user : undefined)
-      );
-      const filteredResults = filteredResultsWithUndefined.filter((user): user is PeerId => user !== undefined);
+      const {my_results, results} = await managers.appUsersManager.searchContacts(this.searchContext.query, SEARCH_LIMIT, 'bots');
+      my_results.forEach((peerId) => myBots.add(peerId));
+      const filteredResults = await filterAsync(filterUnique([...my_results, ...results]), (peerId) => managers.appPeersManager.isBot(peerId));
 
       await this.renderPeerDialogs(filteredResults.map((user) => user.toPeerId(false)), group, middleware, 'bots');
       if(!middleware()) return;
@@ -2983,7 +3050,7 @@ export default class AppSearchSuper {
       rendering.push([group, this.renderPeerDialogs(myTopApps.map((app) => app.id.toPeerId(false)), group, middleware, 'bots')]);
     }
 
-    const group = createSearchGroup({name: 'MiniApps.Popular', type: 'apps', onFound: onClick, middleware});
+    const group = createSearchGroup({name: 'MiniApps.Popular', type: 'apps', onFound: onStrangerClick, middleware});
     group.setActive();
 
     type GetPopularAppsResult = ReturnType<typeof rootScope.managers.appAttachMenuBotsManager.getPopularAppBots>;

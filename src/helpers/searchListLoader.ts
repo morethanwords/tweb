@@ -9,6 +9,7 @@ import forEachReverse from '@helpers/array/forEachReverse';
 import filterChatPhotosMessages from '@helpers/filterChatPhotosMessages';
 import ListLoader, {ListLoaderOptions} from '@helpers/listLoader';
 import getSearchType from '@appManagers/utils/messages/getSearchType';
+import isMessageInThread from '@appManagers/utils/messages/isMessageInThread';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const POSITIONED_FILTERS: Set<MediaSearchContext['inputFilter']['_']> = new Set([
@@ -174,7 +175,7 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
 
   protected onHistoryMultiappend = async(message: Message.message | Message.messageService) => {
     const {searchContext} = this;
-    if(!searchContext || searchContext.folderId !== undefined) {
+    if(!searchContext || searchContext.folderId !== undefined || searchContext.useSearch === false) {
       return;
     }
 
@@ -182,7 +183,14 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
       return;
     }
 
-    if(message.peerId !== searchContext.peerId || message.mid === undefined) {
+    const {peerId, threadId, monoforumThreadId} = searchContext;
+    if(message.mid === undefined || !isMessageInThread(message, {
+      peerId,
+      threadId,
+      monoforumThreadId,
+      isForum: apiManagerProxy.isForum(peerId),
+      isBotforum: apiManagerProxy.isBotforum(peerId)
+    })) {
       return;
     }
 
@@ -218,8 +226,10 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
 
     if(!this.current) {
       this.previous.push(...targets);
-    } else {
+    } else if(this.reverse) {
       this.next.push(...targets);
+    } else {
+      this.previous.unshift(...targets);
     }
 
     filtered.forEach(({mid}) => mid !== undefined && this.searchMids.add(mid));

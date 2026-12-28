@@ -23,6 +23,8 @@ import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import type {AppEditTopicTab} from '@components/solidJsTabs/tabs';
 
+// tdlib's MAX_FORUM_TOPIC_TITLE_LENGTH, the server's own limit
+const TOPIC_TITLE_MAX_LENGTH = 128;
 const size = 64;
 const mediaSize = makeMediaSize(size, size);
 
@@ -174,7 +176,7 @@ const EditTopic: Component = () => {
         label: 'ForumTopic.Name.Placeholder',
         withLinebreaks: false,
         name: 'topic-name',
-        maxLength: 70,
+        maxLength: TOPIC_TITLE_MAX_LENGTH,
         required: true
       });
 

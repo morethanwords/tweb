@@ -12,6 +12,7 @@ import collapsedPanelStyles from '@components/sidebarLeft/collapsedPanelButton.m
 import {StackedAvatarsTsx} from '@components/stackedAvatars';
 import {toastNew} from '@components/toast';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
+import onDayChange from '@helpers/onDayChange';
 import classNames from '@helpers/string/classNames';
 import {i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
@@ -19,7 +20,7 @@ import rootScope from '@lib/rootScope';
 import {useAppState} from '@stores/appState';
 import {useIsSidebarCollapsed} from '@stores/foldersSidebar';
 import {useDismissedSuggestions, usePendingSuggestions, usePromoDataLoaded} from '@stores/promo';
-import {createEffect, createMemo, createResource, createSignal, onCleanup, onMount, Show} from 'solid-js';
+import {createEffect, createMemo, createResource, createSignal, onCleanup, Show} from 'solid-js';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const BIRTHDAY_CONTACTS_TODAY_SUGGESTION_KEY = 'BIRTHDAY_CONTACTS_TODAY';
@@ -156,8 +157,6 @@ export default function createBirthdaySuggestions() {
   const promoDataLoaded = usePromoDataLoaded();
   const [contactBirthdays, setContactBirthdays] = createSignal<ContactBirthdaysState>();
   let contactBirthdaysRequest = 0;
-  let midnightTimeout: number;
-  let contactBirthdaysDay = new Date().toDateString();
   let destroyed = false;
 
   const canLoadBirthdayContacts = () => !appConfig.premium_purchase_blocked;
@@ -183,32 +182,11 @@ export default function createBirthdaySuggestions() {
     }
   };
 
-  const scheduleMidnightRefresh = () => {
-    window.clearTimeout(midnightTimeout);
-    const now = new Date();
-    const nextMidnight = new Date(now);
-    nextMidnight.setHours(24, 0, 0, 0);
-
-    midnightTimeout = window.setTimeout(() => {
-      refreshForNewDay();
-      scheduleMidnightRefresh();
-    }, nextMidnight.getTime() - now.getTime());
-  };
-
   const refreshForNewDay = () => {
-    const day = new Date().toDateString();
-    if(day === contactBirthdaysDay) return;
-    contactBirthdaysDay = day;
     ++contactBirthdaysRequest;
     setContactBirthdays(undefined);
     void rootScope.managers.appPromoManager.getPromoData(true).catch(() => {});
     if(canLoadBirthdayContacts()) void loadContactBirthdays(true);
-  };
-
-  const onVisible = () => {
-    if(document.visibilityState !== 'visible') return;
-    refreshForNewDay();
-    scheduleMidnightRefresh();
   };
 
   const onAccountSwitched = () => {
@@ -220,17 +198,10 @@ export default function createBirthdaySuggestions() {
   };
   rootScope.addEventListener('account_switched', onAccountSwitched);
 
-  onMount(() => {
-    scheduleMidnightRefresh();
-    document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', onVisible);
-  });
+  onCleanup(onDayChange(refreshForNewDay));
   onCleanup(() => {
     destroyed = true;
     ++contactBirthdaysRequest;
-    window.clearTimeout(midnightTimeout);
-    document.removeEventListener('visibilitychange', onVisible);
-    window.removeEventListener('focus', onVisible);
     rootScope.removeEventListener('account_switched', onAccountSwitched);
   });
 

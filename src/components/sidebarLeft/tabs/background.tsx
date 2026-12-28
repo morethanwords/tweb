@@ -1,7 +1,7 @@
 import {createEffect, createResource, createSignal, on, onCleanup, onMount, Show} from 'solid-js';
 import {render} from 'solid-js/web';
 import {averageColor} from '@helpers/averageColor';
-import deferredPromise, {bindPromiseToDeferred, CancellablePromise} from '@helpers/cancellablePromise';
+import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import Modes from '@config/modes';
 import findUpClassName from '@helpers/dom/findUpClassName';
@@ -18,8 +18,6 @@ import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import type {AppManagers} from '@lib/managers';
 import {i18n} from '@lib/langPack';
-import {useAppSettings} from '@stores/appSettings';
-import {unwrap} from 'solid-js/store';
 import Section from '@components/section';
 import Row from '@components/rowTsx';
 import Button from '@components/buttonTsx';
@@ -437,47 +435,17 @@ const ChatBackground = () => {
     setBlurDisabled(getBlurDisabled());
   };
 
-  const changeWallPaperBlur = async(wallPaper: WallPaper, blur: boolean) => {
-    (wallPaper.settings ??= {_: 'wallPaperSettings', pFlags: {}}).pFlags.blur = blur || undefined;
-    const [appSettings, setAppSettings] = useAppSettings();
-    // * the themes, which the wallpaper is in: what this tab has of the other settings may be older than what is stored
-    await setAppSettings('themes', unwrap(appSettings).themes);
-  };
-
-  const setBackgroundDocument = (
-    wallPaper: WallPaper,
-    themeSettings?: AppThemeSettings
-  ): CancellablePromise<void> => {
-    if(blurDisabled()) {
-      return AppBackgroundTab.setBackgroundDocument(wallPaper, themeSettings);
+  const setBackgroundDocument = (wallPaper: WallPaper) => {
+    if(!blurDisabled()) {
+      // * a copy: the active wallpaper is in the settings store, where it cannot be written to
+      const {settings} = wallPaper;
+      wallPaper = {
+        ...wallPaper,
+        settings: {_: 'wallPaperSettings', ...settings, pFlags: {...settings?.pFlags, blur: blur() || undefined}}
+      };
     }
 
-    const deferred = deferredPromise<void>();
-    let inner: CancellablePromise<void> | undefined;
-    let canceled = false;
-    deferred.cancel = () => {
-      if(canceled) return;
-      canceled = true;
-      if(inner) {
-        inner.cancel?.();
-      } else {
-        deferred.reject({type: 'DOWNLOAD_CANCELED'});
-      }
-    };
-
-    changeWallPaperBlur(wallPaper, blur()).then(() => {
-      if(canceled) {
-        return;
-      }
-
-      inner = AppBackgroundTab.setBackgroundDocument(wallPaper, themeSettings);
-      inner.addNotifyListener((...args) => deferred.notifyAll?.(...args));
-      bindPromiseToDeferred(inner, deferred);
-    }, (err) => {
-      if(!canceled) deferred.reject(err);
-    });
-
-    return deferred;
+    return AppBackgroundTab.setBackgroundDocument(wallPaper);
   };
 
   const setActive = () => {
@@ -556,11 +524,7 @@ const ChatBackground = () => {
     });
   };
 
-  const onBlurChange = async(blur: boolean) => {
-    const activeWallPaper = getActiveThemeSettings()?.wallpaper;
-    if(!activeWallPaper) return;
-    await changeWallPaperBlur(activeWallPaper, blur);
-
+  const onBlurChange = () => {
     setTimeout(() => {
       const active = grid.querySelector<HTMLElement>('.active');
       if(!active) return;

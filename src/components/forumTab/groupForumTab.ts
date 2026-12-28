@@ -18,6 +18,8 @@ import joinChat from '@components/chat/joinChat';
 import {toastNew} from '@components/toast';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {isForumTopic} from '@appManagers/utils/dialogs/isDialog';
+import hasOwnAdminRight from '@appManagers/utils/chats/hasOwnAdminRight';
 
 
 export class GroupForumTab extends ForumTab {
@@ -53,6 +55,9 @@ export class GroupForumTab extends ForumTab {
       getSortedList: () => autonomousList.sortedList,
       getDialogKey: (element) => autonomousList.getDialogKeyFromElement(element),
       listContainer: this.scrollable.container
+    });
+    this.listenerSetter.add(rootScope)('dialog_drop', (dialog) => {
+      if(isForumTopic(dialog) && dialog.peerId === this.peerId) this.selection.deselectKey(dialog.id);
     });
 
     hotReloadGuard.appDialogsManager.setListClickListener({list, onFound: null, withContext: true, selection: this.selection});

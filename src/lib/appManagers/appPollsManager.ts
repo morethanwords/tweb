@@ -18,7 +18,7 @@ import {
   PollVoteRestrictionState
 } from '@appManagers/utils/polls/pollVoteRestriction';
 import getDocumentInput from './utils/docs/getDocumentInput';
-import getMessageThreadId from './utils/messages/getMessageThreadId';
+import hasUnreadPollVotes, {isOwnPollMessage} from './utils/messages/hasUnreadPollVotes';
 import getPeerChannelId from '@appManagers/utils/peers/getPeerChannelId';
 import getPhotoInput from './utils/photos/getPhotoInput';
 import makeError from '@helpers/makeError';
@@ -145,39 +145,61 @@ export class AppPollsManager extends AppManager {
     });
   }
 
-  private bumpUnreadPollVotes(update: {poll_id: Poll['id'], peer?: Message.message['peer_id'], msg_id?: number, top_msg_id?: number}, add: boolean) {
-    const messageRefs: Array<{peerId: PeerId, mid: number}> = [];
+  private bumpUnreadPollVotes(update: {poll_id: Poll['id'], peer?: Message.message['peer_id'], msg_id?: number, top_msg_id?: number}, add: boolean, isCounted?: boolean) {
+    let messages: Message.message[];
     if(update.peer && update.msg_id) {
       const peerId = this.appPeersManager.getPeerId(update.peer);
       // * only a channel's message ids are its own: a basic group's are the server's, as a private chat's
-      const mid = this.appMessagesIdsManager.generateMessageId(update.msg_id, getPeerChannelId(update.peer));
-      messageRefs.push({peerId, mid});
-    } else {
-      const pollMessageKeys = this.pollToMessages[update.poll_id];
-      if(!pollMessageKeys?.size) return;
-      for(const key of pollMessageKeys) {
-        const {peerId, mid, isScheduled} = this.getPollMessageByKey(key);
-        if(!isScheduled) messageRefs.push({peerId, mid});
+      const channelId = getPeerChannelId(update.peer);
+      const mid = this.appMessagesIdsManager.generateMessageId(update.msg_id, channelId);
+      const message = this.appMessagesManager.getMessageByPeer(peerId, mid) as Message.message;
+      if(!message) {
+        // * a poll far up the history: only the server knows what the chat's count is now
+        const threadId = update.top_msg_id ? this.appMessagesIdsManager.generateMessageId(update.top_msg_id, channelId) : undefined;
+        if(add) this.appMessagesManager.forgetUnreadMentions({peerId, threadId, isPollVote: true});
+        this.appMessagesManager.fixDialogUnreadMentionsIfNoMessage({peerId, threadId, isPollVote: true, force: add});
+        return;
       }
+
+      messages = [message];
+    } else {
+      messages = this.getPollMessages(update.poll_id).filter((message) => !message.pFlags.is_scheduled);
     }
 
-    for(const {peerId, mid} of messageRefs) {
-      const message = this.appMessagesManager.getMessageByPeer(peerId, mid) as MyMessage;
-      if(!message || !message.pFlags.out) {
-        continue;
-      }
+    if(isCounted) return;
 
-      const threadId = getMessageThreadId(message, {
-        isForum: this.appPeersManager.isForum(peerId),
-        isBotforum: this.appPeersManager.isBotforum(peerId)
-      });
+    for(const message of messages) {
+      if(isOwnPollMessage(message)) this.bumpMessageUnreadPollVotes(message, add);
+    }
+  }
 
-      this.appMessagesManager.modifyCachedMentionsAndSave({
-        peerId,
-        mid: message.mid ?? mid,
-        threadId,
-        addPollVote: add
+  private bumpMessageUnreadPollVotes(message: MyMessage, add: boolean) {
+    const peerId = message.peerId!;
+    // * only a topic has counts of its own: those of a thread in a usual chat are the chat's
+    const threadId = this.appMessagesManager.getMessageForumThreadId(peerId, message);
+
+    this.appMessagesManager.modifyCachedMentionsOfThread({peerId, mid: message.mid, threadId, addPollVote: add});
+  }
+
+  /** The votes of an own poll seen here, or in another session */
+  public onUnreadPollVotesRead(message: Message.message) {
+    const {poll, results} = this.getPoll((message.media as MessageMedia.messageMediaPoll).poll.id);
+    delete results.pFlags.has_unread_votes;
+    this.rootScope.dispatchEvent('poll_update', {poll, results});
+    this.bumpMessageUnreadPollVotes(message, false);
+  }
+
+  /** All the votes of the chat, or of its topic, read at once: a poll left marked would not count its next vote */
+  public onAllUnreadPollVotesRead(peerId: PeerId, threadId?: number) {
+    for(const pollId in this.results) {
+      if(!this.results[pollId].pFlags.has_unread_votes) continue;
+
+      const message = this.getPollMessages(pollId).find((message) => {
+        return message.peerId === peerId &&
+          hasUnreadPollVotes(message) &&
+          (!threadId || this.appMessagesManager.getMessageForumThreadId(peerId, message) === threadId);
       });
+      if(message) this.onUnreadPollVotesRead(message);
     }
   }
 

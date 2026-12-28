@@ -9,7 +9,8 @@ import I18n, {i18n, _i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import AppSelectPeers from '@components/appSelectPeers';
 import wrapFolderTitle from '@components/wrappers/folderTitle';
-import showLimitPopup from '@components/popups/limit';
+import {handleChannelsTooMuch} from '@components/popups/channelsTooMuch';
+import showFolderError from '@components/showFolderError';
 import Tabs from '@components/tabs';
 
 import rootScope from '@lib/rootScope';
@@ -208,24 +209,24 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
     }
 
     const peerIds = [...selector.selected] as PeerId[];
-    if(updating) {
-      if(filter) await managers.filtersStorage.joinChatlistUpdates(filter.id, peerIds);
-    } else if(chatlistInvite) {
-      if(slug) {
-        try {
-          await managers.filtersStorage.joinChatlistInvite(slug, peerIds);
-        } catch(error) {
-          if((error as ApiError).type !== 'DIALOG_FILTERS_TOO_MUCH') {
-            throw error;
-          }
-
-          showLimitPopup('folders');
+    try {
+      if(updating) {
+        if(filter) await handleChannelsTooMuch(() => managers.filtersStorage.joinChatlistUpdates(filter.id, peerIds));
+      } else if(chatlistInvite) {
+        if(slug) {
+          const filterId = await handleChannelsTooMuch(() => managers.filtersStorage.joinChatlistInvite(slug, peerIds));
+          // * in this tab alone: the others stay at the folders they show
+          rootScope.dispatchEventSingle('filter_joined', {id: filterId});
         }
+      } else if(filter) {
+        const leaving = managers.filtersStorage.leaveChatlist(filter.id, peerIds);
+        options.onLeave?.(leaving);
+        await leaving;
       }
-    } else if(filter) {
-      const leaving = managers.filtersStorage.leaveChatlist(filter.id, peerIds);
-      options.onLeave?.(leaving);
-      await leaving;
+    } catch(err) {
+      const error = err as ApiError | undefined;
+      showFolderError(error, 'shared folder error', managers);
+      return error?.type === 'DIALOG_FILTERS_TOO_MUCH';
     }
   };
 

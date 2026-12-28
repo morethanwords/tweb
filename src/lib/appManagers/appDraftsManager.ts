@@ -9,7 +9,6 @@ import {MessageEntity, DraftMessage, MessagesSaveDraft, InputPeer, InputReplyTo,
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyPhoto} from '@appManagers/appPhotosManager';
 import type {ReferenceContext} from '@lib/storages/references';
-import tsNow from '@helpers/tsNow';
 import assumeType from '@helpers/assumeType';
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
@@ -765,7 +764,7 @@ export class AppDraftsManager extends AppManager {
   public setDraft(peerId: PeerId, threadId: number | undefined, message: string, entities?: MessageEntity[]) {
     const draft: DraftMessage.draftMessage = {
       _: 'draftMessage',
-      date: tsNow(true),
+      date: this.timeManager.getServerTime(),
       message,
       pFlags: {},
       entities

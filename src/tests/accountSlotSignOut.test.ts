@@ -665,6 +665,18 @@ describe('a worker signing out', () => {
     expect(device.walletSealed).toBe(false);
   });
 
+  test('waits 3 seconds for the server and goes without its answer then', async() => {
+    const alices = await aliceAndCarol();
+    server.signOutAnswered = new Promise(noop);
+    alices.apiManager.logOut();
+    await vi.waitFor(() => expect(signOutsOver(ALICE_KEY)).toHaveLength(1));
+
+    await pause(2000);
+    expect(device.values.account1, 'the keys stay while the server may still answer').toMatchObject(ALICE_RECORD);
+    expect(await within(alices.loggedOut)).toMatchObject({accountNumber: 1, slotsStay: undefined});
+    expect(device.values.account1).toMatchObject(CAROL_RECORD);
+  });
+
   test('as the last account only while no other one is: another sign-out of it may move one into its slot meanwhile', async() => {
     device.values.account1 = ALICE_RECORD;
     device.values.account2 = BOB_RECORD;

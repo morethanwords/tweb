@@ -48,6 +48,7 @@ import {
   useCommunityPeerLinkRequests
 } from '@stores/communities';
 import {usePeers} from '@stores/peers';
+import {getServerTimeOffset} from '@stores/serverTime';
 import type {CommunityForumTab} from '@components/forumTab/communityForumTab';
 import styles from '@components/forumTab/communityChats.module.scss';
 
@@ -205,7 +206,7 @@ export default function CommunityChats(props: {
         apiManagerProxy.getMessageByPeer(peerId, topMessage) :
         undefined;
       const draftDate = draft?._ === 'draftMessage' ?
-        draft.date :
+        draft.date - getServerTimeOffset() :
         0;
       return {
         linked,

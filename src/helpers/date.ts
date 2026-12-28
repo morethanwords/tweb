@@ -131,7 +131,7 @@ export function formatDateAccordingToTodayNew(time: Date) {
   const timestamp = time.getTime() / 1000 | 0;
 
   const options: Intl.DateTimeFormatOptions = {};
-  if((now - timestamp) < ONE_DAY && today.getDate() === time.getDate()) {
+  if(isSameDay(today, time)) {
     options.hour = options.minute = '2-digit';
   } else if(today.getFullYear() !== time.getFullYear()) {
     options.year = options.day = 'numeric';

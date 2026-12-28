@@ -26,6 +26,7 @@ beforeAll(async() => {
 
 afterEach(() => {
   (sharedClient.apiManager as any).invokeApi = baseInvoke;
+  sharedClient.managers.timeManager.timeOffset = 0;
 });
 
 afterAll(() => {
@@ -129,9 +130,12 @@ describe('forum topic list paging', () => {
   const SERVER_PAGE = 100;
   const FIRST_DATE = 1700000000;
 
-  test('every page is requested with the previous page\'s last topic as the offset', async() => {
-    const CHANNEL_ID = 700000004;
+  test.each([
+    [700000004, 0],
+    [700000013, 3 * 3600]
+  ])('every page is requested with the previous page\'s last topic as the offset (channel %i, the server %i s ahead)', async(CHANNEL_ID, serverTimeOffset) => {
     const {client, peerId} = setupForumChannel(CHANNEL_ID, 'Forum paging test');
+    client.managers.timeManager.timeOffset = serverTimeOffset;
     const fixture = makeForumTopicsFixture({
       channelId: CHANNEL_ID,
       totalTopics: TOTAL_TOPICS,
@@ -169,6 +173,102 @@ describe('forum topic list paging', () => {
       offset_id: fixture.topMessageAt(lastOfFirstPage),
       offset_topic: fixture.topicIdAt(lastOfFirstPage)
     });
+
+    const topicMid = client.managers.appMessagesIdsManager.generateMessageId(fixture.topicIdAt(lastOfFirstPage), CHANNEL_ID);
+    await client.managers.appMessagesManager.getTopMessages({
+      folderId: peerId,
+      limit: 20,
+      query: 'topic',
+      offsetTopic: storage.getForumTopic(peerId, topicMid)
+    });
+    expect(requests[requests.length - 1], 'the next page of a search').toEqual(requests[1]);
+  });
+
+  const upTo = (length: number) => Array.from({length}, (_, i) => i);
+  test.each<[string, number, number | undefined, number[]]>([
+    ['is known already', 700000007, undefined, upTo(140)],
+    // the server's first page ends with the topic the draft stands above
+    ['is raised by its draft to the end of a page', 700000012, FIRST_DATE - 98 * 60 - 30, [...upTo(99), 150, ...upTo(139).slice(99)]]
+  ])('a search starts at the newest topics and misses none, though an old match %s', async(_name, CHANNEL_ID, draftDate, expected) => {
+    const {client, peerId} = setupForumChannel(CHANNEL_ID, 'Forum search test');
+    const fixture = makeForumTopicsFixture({
+      channelId: CHANNEL_ID,
+      totalTopics: TOTAL_TOPICS,
+      serverPage: SERVER_PAGE,
+      firstDate: FIRST_DATE,
+      draftAt: (i) => (i === 150 && draftDate ? {_: 'draftMessage', pFlags: {}, date: draftDate, message: 'unsent'} : undefined) as any
+    });
+
+    const searches: {offset_date: number, offset_id: number, offset_topic: number}[] = [];
+    (client.apiManager as any).invokeApi = (method: string, params: any, opts: any) => {
+      if(method === 'messages.getForumTopics') {
+        if(params.q) {
+          searches.push({
+            offset_date: params.offset_date,
+            offset_id: params.offset_id,
+            offset_topic: params.offset_topic
+          });
+        }
+
+        return Promise.resolve(fixture.makePage(params.offset_topic ? fixture.topicIndexOf(params.offset_topic) + 1 : 0));
+      }
+
+      if(method === 'messages.getForumTopicsByID') {
+        return Promise.resolve(fixture.makeResult((params.topics as number[]).map(fixture.topicIndexOf)));
+      }
+
+      return baseInvoke(method as any, params, opts);
+    };
+
+    const storage = client.managers.dialogsStorage;
+    const topicMid = (i: number) => client.managers.appMessagesIdsManager.generateMessageId(fixture.topicIdAt(i), CHANNEL_ID);
+    await storage.getForumTopicById(peerId, topicMid(150));
+
+    const {dialogs} = await storage.getDialogs({query: 'topic', filterId: peerId, limit: 20});
+
+    expect(searches).toEqual([{offset_date: 0, offset_id: 0, offset_topic: 0}]);
+    expect(dialogs.map((dialog: any) => dialog.id)).toEqual(Array.from({length: 20}, (_, i) => topicMid(i)));
+
+    // * nor do the next pages go on from that old match
+    const found = dialogs.slice();
+    while(found.length < 140) {
+      const offsetIndex = (storage as any).getDialogIndex(found[found.length - 1], (storage as any).getDialogIndexKeyByFilterId(peerId));
+      const page = await storage.getDialogs({query: 'topic', filterId: peerId, limit: 20, offsetIndex});
+      expect(page.dialogs).toHaveLength(20);
+      found.push(...page.dialogs);
+    }
+    expect(found.map((dialog: any) => dialog.id)).toEqual(expected.map(topicMid));
+  });
+
+  test.each<[string, number, number, {found: number, isEnd: boolean}[]]>([
+    ['with the server\'s only match', 700000010, 1, [{found: 1, isEnd: true}]],
+    ['with a page that brings nothing more, though the server counts more', 700000011, 2, [{found: 1, isEnd: false}, {found: 0, isEnd: true}]]
+  ])('a search in a forum not loaded whole ends %s', async(_name, CHANNEL_ID, count, expected) => {
+    const {client, peerId} = setupForumChannel(CHANNEL_ID, 'Forum search end test');
+    const fixture = makeForumTopicsFixture({
+      channelId: CHANNEL_ID,
+      totalTopics: TOTAL_TOPICS,
+      serverPage: SERVER_PAGE,
+      firstDate: FIRST_DATE
+    });
+    (client.apiManager as any).invokeApi = (method: string, params: any, opts: any) => {
+      if(method === 'messages.getForumTopics') {
+        return Promise.resolve({...fixture.makeResult(params.offset_topic ? [] : [150]), count});
+      }
+
+      return baseInvoke(method as any, params, opts);
+    };
+
+    const storage = client.managers.dialogsStorage;
+    const pages: typeof expected = [];
+    let offsetIndex: number | undefined;
+    for(let i = 0; i < expected.length; ++i) {
+      const {dialogs, isEnd} = await storage.getDialogs({query: 'topic', filterId: peerId, limit: 20, offsetIndex});
+      pages.push({found: dialogs.length, isEnd});
+      offsetIndex = storage.getDialogIndex(dialogs[0], storage.getDialogIndexKeyByFilterId(peerId));
+    }
+
+    expect(pages).toEqual(expected);
   });
 
   test('topics injected by their drafts poison neither the pagination offsets nor the count', async() => {

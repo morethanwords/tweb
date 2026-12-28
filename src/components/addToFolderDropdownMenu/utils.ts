@@ -1,7 +1,7 @@
 import {onCleanup} from 'solid-js';
 import {Middleware} from '@helpers/middleware';
-import {TextWithEntities} from '@layer';
-import getPeerId from '@appManagers/utils/peers/getPeerId';
+import {DialogFilter, InputPeer, TextWithEntities} from '@layer';
+import {getPeerIdWithSelf} from '@appManagers/utils/peers/getPeerId';
 import {CustomEmojiRendererElement} from '@lib/customEmoji/renderer';
 import {logger, LogTypes} from '@lib/logger';
 import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE} from '@appManagers/constants';
@@ -9,6 +9,8 @@ import {sortFoldersByPlace} from '@appManagers/utils/dialogs/getFolderTabsOrder'
 import rootScope from '@lib/rootScope';
 import {MyDialogFilter} from '@lib/storages/filters';
 import wrapFolderTitle from '@components/wrappers/folderTitle';
+import makeError from '@helpers/makeError';
+import type {AppManagers} from '@lib/managers';
 import isRTL from '@helpers/string/isRTL';
 import styles from '@components/searchableDropdownMenu/styles.module.scss';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -22,23 +24,49 @@ export async function fetchDialogFilters() {
   return sortFoldersByPlace(filters.filter(filter => filter.id !== FOLDER_ID_ARCHIVE && filter.id !== FOLDER_ID_ALL));
 }
 
-const p = (p: PeerId) => Math.abs(p);
+/** The lists of a folder with these chats taken out; `myId` is whom an input peer of Saved Messages stands for. */
+const without = (dropped: PeerId[], myId: PeerId) => {
+  const ids = new Set(dropped);
+  return {
+    peerIds: (peerIds: PeerId[] = []) => peerIds.filter((peerId) => !ids.has(peerId)),
+    inputPeers: (inputPeers: InputPeer[] = []) => inputPeers.filter((inputPeer) => !ids.has(getPeerIdWithSelf(inputPeer, myId)))
+  };
+};
 
-export async function addToFilter(filter: MyDialogFilter, peerId: PeerId) {
+const getInputPeers = (managers: AppManagers, peerIds: PeerId[]) => {
+  return Promise.all(peerIds.map((peerId) => managers.appPeersManager.getInputPeerById(peerId)));
+};
+
+const takesChatTypes = ({pFlags}: DialogFilter.dialogFilter) => !!(pFlags.contacts || pFlags.non_contacts || pFlags.groups || pFlags.broadcasts || pFlags.bots);
+
+// * said before the request, as tdesktop does (choose_filter_box.cpp): a removed chat goes to the excluded ones, held to the same limit
+async function assertFitsFolder(managers: AppManagers, peerIds: PeerId[]) {
+  if(peerIds.length > await managers.apiManager.getLimit('folderPeers')) {
+    throw makeError('FILTER_INCLUDE_TOO_MUCH');
+  }
+}
+
+/** All the chats in one edit: the folder is sent whole, so an edit per chat would undo the one before it. */
+export async function addToFilter(filter: MyDialogFilter, ...peerIds: PeerId[]) {
   const managers = bindManagersToSession(rootScope.managers);
+  const {myId} = rootScope;
   log.debug('addToFilter before', filter);
   filter = {...filter};
 
   if(filter._ === 'dialogFilter') {
-    filter.excludePeerIds = filter.excludePeerIds?.filter(excludedPeerId => p(excludedPeerId) !== p(peerId));
-    filter.exclude_peers = filter.exclude_peers?.filter(inputPeer => p(getPeerId(inputPeer)) !== p(peerId));
+    const rest = without(peerIds, myId);
+    filter.excludePeerIds = rest.peerIds(filter.excludePeerIds);
+    filter.exclude_peers = rest.inputPeers(filter.exclude_peers);
   }
 
-  const hasPinned = filter.pinnedPeerIds?.find(pinnedPeerId => p(pinnedPeerId) === p(peerId));
+  // a pinned chat is in the folder already
+  const toInclude = without(filter.pinnedPeerIds || [], myId).peerIds(peerIds);
 
-  if(!hasPinned) {
-    filter.includePeerIds = [...(filter.includePeerIds || []).filter(includedPeerId => p(includedPeerId) !== p(peerId)), peerId];
-    filter.include_peers = [...(filter.include_peers || []).filter(inputPeer => p(getPeerId(inputPeer)) !== p(peerId)), await managers.appPeersManager.getInputPeerById(peerId)];
+  if(toInclude.length) {
+    const rest = without(toInclude, myId);
+    filter.includePeerIds = [...rest.peerIds(filter.includePeerIds), ...toInclude];
+    filter.include_peers = [...rest.inputPeers(filter.include_peers), ...await getInputPeers(managers, toInclude)];
+    await assertFitsFolder(managers, filter.includePeerIds);
   }
 
   log.debug('addToFilter after', filter);
@@ -46,20 +74,26 @@ export async function addToFilter(filter: MyDialogFilter, peerId: PeerId) {
   await managers.filtersStorage.updateDialogFilter(filter);
 }
 
-export async function removeFromFilter(filter: MyDialogFilter, peerId: PeerId) {
+export async function removeFromFilter(filter: MyDialogFilter, ...peerIds: PeerId[]) {
   const managers = bindManagersToSession(rootScope.managers);
+  const rest = without(peerIds, rootScope.myId);
   log.debug('removeFromFilter before', filter);
   filter = {...filter};
 
-  filter.includePeerIds = filter.includePeerIds?.filter(includedPeerId => p(peerId) !== p(includedPeerId));
-  filter.include_peers = filter.include_peers?.filter(inputPeer => p(getPeerId(inputPeer)) !== p(peerId));
+  filter.includePeerIds = rest.peerIds(filter.includePeerIds);
+  filter.include_peers = rest.inputPeers(filter.include_peers);
 
-  filter.pinnedPeerIds = filter.pinnedPeerIds?.filter(pinnedPeerId => p(peerId) !== p(pinnedPeerId));
-  filter.pinned_peers = filter.pinned_peers?.filter(inputPeer => p(getPeerId(inputPeer)) !== p(peerId));
+  filter.pinnedPeerIds = rest.peerIds(filter.pinnedPeerIds);
+  filter.pinned_peers = rest.inputPeers(filter.pinned_peers);
 
-  if(filter._ === 'dialogFilter') {
-    filter.excludePeerIds = [...(filter.excludePeerIds || []).filter(excludedPeerId => p(excludedPeerId) !== p(peerId)), peerId];
-    filter.exclude_peers = [...(filter.exclude_peers || []).filter(inputPeer => p(getPeerId(inputPeer)) !== p(peerId)), await managers.appPeersManager.getInputPeerById(peerId)];
+  // * a folder of chosen chats alone has nothing to exclude from (as TDLib keeps it), and one with exclusions cannot be shared
+  if(filter._ === 'dialogFilter' && !takesChatTypes(filter)) {
+    filter.excludePeerIds = [];
+    filter.exclude_peers = [];
+  } else if(filter._ === 'dialogFilter') {
+    filter.excludePeerIds = [...rest.peerIds(filter.excludePeerIds), ...peerIds];
+    filter.exclude_peers = [...rest.inputPeers(filter.exclude_peers), ...await getInputPeers(managers, peerIds)];
+    await assertFitsFolder(managers, filter.excludePeerIds);
   }
 
   log.debug('removeFromFilter after', filter);

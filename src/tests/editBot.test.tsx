@@ -53,8 +53,11 @@ vi.mock('@components/inputFieldTsx', () => ({
   InputFieldTsx: (props: any) => {
     const input = document.createElement('input');
     input.dataset.name = props.name;
+    input.dataset.maxLength = props.maxLength;
     input.readOnly = props.canBeEdited === false;
     input.value = props.value || '';
+    // A real field reports the text it is filled with, its nonbreaking spaces made ordinary
+    queueMicrotask(() => props.value && props.onRawInput?.(props.value.replace(/\u00A0/g, ' ')));
     // As a real field with a value and no original value would answer
     props.instanceRef?.({input, value: input.value, isValidToChange: () => true});
     input.addEventListener('input', () => props.onRawInput?.(input.value));
@@ -165,6 +168,39 @@ describe('EditBot', () => {
     document.body.replaceChildren();
   });
 
+  it('limits the bot\'s description by its own limit, not by the owner\'s bio', async() => {
+    dispose = render(() => <EditBot />, container);
+    await mocks.collected;
+
+    expect(container.querySelector<HTMLInputElement>('[data-name="bio"]')!.dataset.maxLength).toBe('120');
+  });
+
+  it.each([
+    ['first-name', 64, (value: string) => [10, value, undefined]],
+    ['bio', 120, (value: string) => [10, undefined, value]]
+  ])('does not save the field %s over its limit of %d', async(name, limit, saved) => {
+    dispose = render(() => <EditBot />, container);
+    await mocks.collected;
+
+    const field = container.querySelector<HTMLInputElement>(`[data-name="${name}"]`)!;
+    const initial = field.value;
+    const type = (value: string) => {
+      field.value = value;
+      field.dispatchEvent(new InputEvent('input', {bubbles: true}));
+    };
+    const save = () => (mocks.tab.content as HTMLElement).querySelector<HTMLButtonElement>('[data-icon="check"]')!.click();
+
+    type('a'.repeat(limit + 1));
+    save();
+    expect(mocks.setBotInfo).not.toHaveBeenCalled();
+
+    // the mocked button reads `disabled` once: with nothing changed it goes, and a new one comes with the next change
+    type(initial);
+    type('😀'.repeat(limit));
+    save();
+    expect(mocks.setBotInfo).toHaveBeenCalledExactlyOnceWith(...saved('😀'.repeat(limit)));
+  });
+
   it('renders reactively and saves changed bot info', async() => {
     dispose = render(() => <EditBot />, container);
     await mocks.collected;
@@ -192,10 +228,27 @@ describe('EditBot', () => {
       expect(mocks.setBotInfo).toHaveBeenCalledWith(
         10,
         'Renamed Bot',
-        'About'
+        undefined
       );
       expect(mocks.tab.close).toHaveBeenCalledOnce();
     });
     expect(mocks.tab.managers.appUsersManager.updateUsername).not.toHaveBeenCalled();
+  });
+
+  it('leaves the name for all languages alone when only the description changes', async() => {
+    const {appProfileManager, appUsersManager} = mocks.tab.managers;
+    appProfileManager.getBotInfo.mockResolvedValue({name: 'Default\u00A0name', about: 'About'});
+    appUsersManager.getUser.mockResolvedValue({_: 'user', id: 10, pFlags: {bot: true}, first_name: 'Localized name', username: 'testbot'});
+    dispose = render(() => <EditBot />, container);
+    await mocks.collected;
+
+    const about = container.querySelector<HTMLInputElement>('[data-name="bio"]')!;
+    about.value = 'New about';
+    about.dispatchEvent(new InputEvent('input', {bubbles: true}));
+    await vi.waitFor(() => expect(mocks.tab.content.querySelector('[data-icon="check"]')).not.toBeNull());
+    (mocks.tab.content as HTMLElement).querySelector<HTMLButtonElement>('[data-icon="check"]')!.click();
+
+    await vi.waitFor(() => expect(mocks.tab.close).toHaveBeenCalledOnce());
+    expect(mocks.setBotInfo).toHaveBeenCalledWith(10, undefined, 'New about');
   });
 });

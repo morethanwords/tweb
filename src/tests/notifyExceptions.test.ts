@@ -10,6 +10,7 @@ import {reactionsFromAll} from '@/tests/helpers/reactions';
 import {PeerNotifySettings, ReactionsNotifySettings} from '@layer';
 import toInputPeerNotifySettings from '@appManagers/utils/notifications/toInputPeerNotifySettings';
 import '@helpers/peerIdPolyfill';
+import noop from '@helpers/noop';
 
 const MUTE_UNTIL = 2147483647;
 const selfPeerId = (1 as UserId).toPeerId(false);
@@ -452,6 +453,14 @@ describe('an answer older than a change made here', () => {
     expect(await manager.getReactionsNotifySettings()).toEqual(changed);
   });
 
+  test('of the reactions settings tells every tab what was saved', async() => {
+    const {manager, dispatchEvent, release} = withServer();
+    const set = manager.setReactionsNotifySettings(changed);
+    release('account.setReactionsNotifySettings');
+    await set;
+    expect(dispatchEvent).toHaveBeenCalledWith('reactions_notify_settings', changed);
+  });
+
   test('of a full profile keeps what a reset cleared and what changed since, and is kept otherwise', async() => {
     const {manager, release, saveUpdate} = withServer();
     const held: (() => void)[] = [];
@@ -742,6 +751,38 @@ describe('the types\' settings kept from the last session', () => {
     return created;
   };
 
+  test('are given at once and checked with the server once, only a change is told', async() => {
+    const {manager, invokeApi, saveUpdate} = setup((type) => ({
+      _: 'peerNotifySettings',
+      show_previews: true,
+      ...(type === 'inputNotifyChats' && {mute_until: MUTE_UNTIL})
+    }));
+
+    const [, users] = await manager.getNotifyPeerTypeSettings();
+    expect(users).toEqual({_: 'peerNotifySettings', show_previews: true});
+    await manager.getNotifyPeerTypeSettings();
+    await tick();
+
+    expect(manager.isPeerLocalMuted({peerId: groupPeerId, respectType: true})).toBe(true);
+    expect(manager.isPeerLocalMuted({peerId: userPeerId, respectType: true})).toBe(false);
+    expect(invokeApi.mock.calls.map(([, {peer}]) => peer._).sort()).toEqual(['inputNotifyBroadcasts', 'inputNotifyChats', 'inputNotifyUsers']);
+    expect(saveUpdate.mock.calls.map(([{peer}]) => peer._)).toEqual(['notifyChats']);
+  });
+
+  test('are checked once, though another type goes on failing', async() => {
+    const {manager, invokeApi} = setup((type) => type === 'inputNotifyChats' ?
+      Promise.reject({type: 'FLOOD_WAIT_90', code: 420}) :
+      {_: 'peerNotifySettings', show_previews: true});
+    delete (manager as any).peerSettings.notifyChats;
+
+    for(let i = 0; i < 3; ++i) {
+      await manager.getNotifyPeerTypeSettings().catch(noop);
+      await tick();
+    }
+
+    expect(invokeApi).toHaveBeenCalledTimes(3);
+  });
+
   test('that cannot be loaded leave a message its notification, without the text', async() => {
     const {manager} = setup(() => Promise.reject({type: 'FLOOD_WAIT_90', code: 420}));
     delete (manager as any).peerSettings.notifyUsers;
@@ -750,6 +791,22 @@ describe('the types\' settings kept from the last session', () => {
 
     await expect(messagesManager.getNotifyPeerSettings(userPeerId)).rejects.toMatchObject({type: 'FLOOD_WAIT_90'});
     expect(await messagesManager.getNotifyPeerSettings(userPeerId, undefined, true)).toMatchObject({isUnknown: true, muted: false, showPreview: false});
+  });
+
+  test('changed here while they are asked for, are not put back', async() => {
+    const answers: (() => void)[] = [];
+    const {manager} = setup(() => new Promise((resolve) => {
+      answers.push(() => resolve({_: 'peerNotifySettings', show_previews: false}));
+    }));
+
+    await manager.getNotifyPeerTypeSettings();
+    manager.generateLocalNotifySettingsUpdate({_: 'inputNotifyChats'}, {_: 'inputPeerNotifySettings', show_previews: true, mute_until: MUTE_UNTIL});
+    answers.forEach((release) => release());
+    await tick();
+
+    expect(manager.isPeerLocalPreviewShown({peerId: userPeerId}), 'not changed here').toBe(false);
+    expect(manager.isPeerLocalPreviewShown({peerId: groupPeerId})).toBe(true);
+    expect(manager.isPeerLocalMuted({peerId: groupPeerId, respectType: true})).toBe(true);
   });
 });
 
@@ -835,4 +892,20 @@ describe('a failed request of the settings', () => {
     await tick();
     await expect(manager.getReactionsNotifySettings() as Promise<any>).resolves.toEqual({_: 'reactionsNotifySettings'});
   });
+});
+
+test('a group muted by the groups\' own setting is unmuted by its toggle, not muted once more', async() => {
+  const {manager, invokeApi, saveUpdate} = createManager();
+  saveUpdate({_: 'updateNotifySettings', peer: {_: 'notifyChats'}, notify_settings: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}});
+  expect(manager.isPeerLocalMuted({peerId: groupPeerId})).toBe(true);
+
+  const messages = new AppMessagesManager();
+  Object.assign(messages as any, {
+    appNotificationsManager: manager,
+    appPeersManager: (manager as any).appPeersManager
+  });
+  const mutePeer = vi.spyOn(messages, 'mutePeer').mockResolvedValue(undefined as any);
+  await messages.togglePeerMute({peerId: groupPeerId});
+  expect(mutePeer).toHaveBeenCalledWith(expect.objectContaining({peerId: groupPeerId, muteUntil: 0}));
+  expect(invokeApi).not.toHaveBeenCalled();
 });

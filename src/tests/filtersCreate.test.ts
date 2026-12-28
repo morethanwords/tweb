@@ -1,6 +1,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import type FiltersStorage from '@lib/storages/filters';
 import type {MyDialogFilter} from '@lib/storages/filters';
+import getFolderTabsOrder from '@appManagers/utils/dialogs/getFolderTabsOrder';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import makeFiltersStorage from '@/tests/helpers/filtersStorage';
 import createDeferredCalls from '@/tests/helpers/deferredCalls';
@@ -28,6 +29,42 @@ const makeStorage = async(folders: MyDialogFilter[], premium = false) => {
 };
 
 const newFolder = (title: string) => makeDialogFilter(0, undefined as unknown as number, {title: {_: 'textWithEntities', text: title, entities: []}});
+
+describe('the place of All chats', () => {
+  const tabs = (storage: FiltersStorage) => getFolderTabsOrder(Object.values(storage.getFilters())).map(({id}) => id);
+
+  const fetchFolders = async(premium: boolean) => {
+    const storage = makeFiltersStorage();
+    storage.rootScope.premium = premium;
+    storage.apiManager = {
+      invokeApiSingle: async() => ({
+        _: 'messages.dialogFilters',
+        pFlags: {},
+        filters: [makeDialogFilter(2, undefined!), makeDialogFilter(3, undefined!), {_: 'dialogFilterDefault'}]
+      })
+    };
+    await storage.getDialogFilters(true);
+    return storage;
+  };
+
+  it('is the one it was given with Premium', async() => {
+    expect(tabs(await fetchFolders(true))).toEqual([2, 3, 0]);
+  });
+
+  it('is the first without it, and the server\'s list is not taken for a changed one', async() => {
+    const storage = await fetchFolders(false);
+    expect(tabs(storage)).toEqual([0, 2, 3]);
+
+    await storage.syncWithServer();
+    expect(dispatchedEvents(storage.rootScope.dispatchEvent, 'filter_order')).toEqual([]);
+  });
+
+  it('stays the first without it when another device reorders the folders', async() => {
+    const {storage} = await makeStorage([makeDialogFilter(2, 2), makeDialogFilter(3, 3)]);
+    (storage as any).onUpdateDialogFilterOrder({_: 'updateDialogFilterOrder', order: [3, 0, 2]});
+    expect(tabs(storage)).toEqual([0, 3, 2]);
+  });
+});
 
 describe('FiltersStorage making folders', () => {
   it('gives two folders made before the server answers either of them an id each', async() => {

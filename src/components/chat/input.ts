@@ -90,6 +90,7 @@ import isInputEmpty from '@helpers/dom/isInputEmpty';
 import isSendShortcutPressed from '@helpers/dom/isSendShortcutPressed';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
+import getVisibleRect from '@helpers/dom/getVisibleRect';
 import classifyInputKeyup from '@helpers/dom/classifyInputKeyup';
 import isPlausibleEmojiQuery from '@components/chat/isPlausibleEmojiQuery';
 import EmojiHelper from '@components/chat/emojiHelper';
@@ -235,6 +236,7 @@ import {getRichMessageMediaRequiredRight} from '@helpers/files/richMessageMediaI
 import {SupportedMediaType} from '@components/popups/createPoll/storeContext';
 import {runWithHotReloadGuard} from '@lib/solidjs/runWithHotReloadGuard';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
+import isMentionUnread, {isMentionReadOnSight} from '@appManagers/utils/messages/isMentionUnread';
 import resolveEphemeralCommand, {
   EphemeralCommandCandidate,
   EphemeralCommandResolution
@@ -2755,7 +2757,7 @@ export default class ChatInput {
     }
 
     const peerId = this.chat.peerId;
-    this.managers.appNotificationsManager.isPeerLocalMuted({peerId, respectType: false}).then((muted) => {
+    this.managers.appNotificationsManager.isPeerLocalMuted({peerId}).then((muted) => {
       if(this.chat.peerId !== peerId) {
         return;
       }
@@ -3049,16 +3051,19 @@ export default class ChatInput {
     // * call puts them in first, the peer's first update or the end of the peer change
     const chatKey = [this.chat.peerId, this.chat.threadId, this.chat.monoforumThreadId].join();
 
-    const dialog = this.chat.monoforumThreadId ?
+    // * the group's count is not of the comments, which have their own - and are read with the group too
+    const {peerId, threadId, historyStorage} = this.chat;
+    const commentsCount = this.chat.type === ChatType.Discussion &&
+      await this.managers.appMessagesManager.getReadMaxIdIfUnread(peerId, threadId) ?
+      historyStorage?.unreadCount :
+      undefined;
+    const shown = this.chat.type === ChatType.Discussion ? undefined : this.chat.monoforumThreadId ?
       await this.managers.monoforumDialogsStorage.getDialogByParent(this.chat.peerId, this.chat.monoforumThreadId) :
-      await this.managers.dialogsStorage.getAnyDialog(
-        this.chat.peerId,
-        this.chat.type === ChatType.Discussion ? undefined : this.chat.threadId
-      );
+      await this.managers.dialogsStorage.getAnyDialog(this.chat.peerId, this.chat.threadId);
 
-    if(dialog && isSavedDialog(dialog)) {
-      return;
-    }
+    // * nothing is unread in a chat of Saved Messages, and the buttons may hold the counts of the chat before it
+    const dialog = shown && isSavedDialog(shown) ? undefined : shown;
+    const isChat = this.chat.type === ChatType.Chat;
 
     assumeType<Partial<Pick<Dialog.dialog,
       | 'unread_count'
@@ -3069,7 +3074,7 @@ export default class ChatInput {
 
     const animate = this.unreadCountChatKey === chatKey;
     this.unreadCountChatKey = chatKey;
-    const count = dialog?.unread_count;
+    const count = commentsCount ?? dialog?.unread_count;
     setBadgeCount(this.goDownUnreadBadge, count, undefined, animate);
     const isPeerLocalMuted = await this.managers.appNotificationsManager.isPeerLocalMuted({
       peerId: this.chat.peerId,
@@ -3078,20 +3083,20 @@ export default class ChatInput {
     });
     this.goDownUnreadBadge.classList.toggle('badge-gray', isPeerLocalMuted);
 
-    if(this.goMentionUnreadBadge && this.chat.type === ChatType.Chat) {
-      const hasMentions = !!(dialog?.unread_mentions_count && dialog.unread_count);
+    if(this.goMentionUnreadBadge) {
+      const hasMentions = isChat && !!dialog?.unread_mentions_count;
       setBadgeCount(this.goMentionUnreadBadge, hasMentions ? dialog.unread_mentions_count : 0, undefined, animate);
       this.goMentionBtn.classList.toggle('is-visible', hasMentions);
     }
 
-    if(this.goReactionUnreadBadge && this.chat.type === ChatType.Chat) {
-      const hasReactions = !!dialog?.unread_reactions_count;
+    if(this.goReactionUnreadBadge) {
+      const hasReactions = isChat && !!dialog?.unread_reactions_count;
       setBadgeCount(this.goReactionUnreadBadge, hasReactions ? dialog.unread_reactions_count : 0, undefined, animate);
       this.goReactionBtn.classList.toggle('is-visible', hasReactions);
     }
 
-    if(this.goPollVoteUnreadBadge && this.chat.type === ChatType.Chat) {
-      const hasPollVotes = !!dialog?.unread_poll_votes_count;
+    if(this.goPollVoteUnreadBadge) {
+      const hasPollVotes = isChat && !!dialog?.unread_poll_votes_count;
       setBadgeCount(this.goPollVoteUnreadBadge, hasPollVotes ? dialog.unread_poll_votes_count : 0, undefined, animate);
       this.goPollVoteBtn.classList.toggle('is-visible', hasPollVotes);
     }

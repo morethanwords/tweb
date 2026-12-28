@@ -844,7 +844,7 @@ describe('unread counter races', () => {
     ]);
     pendingServerReads.forEach((r) => r());
     pendingServerReads = [];
-
+    client.managers.apiUpdatesManager.processLocalUpdate({_: 'updateReadMessagesContents', messages: mids, pts: 0, pts_count: 0});
 
     console.log('[Bug5] topic.unread_mentions_count =', topic.unread_mentions_count,
       'topic.unread_count =', topic.unread_count,
@@ -897,7 +897,7 @@ describe('unread counter races', () => {
     ]);
     pendingServerReads.forEach((r) => r());
     pendingServerReads = [];
-
+    client.managers.apiUpdatesManager.processLocalUpdate({_: 'updateChannelReadMessagesContents', channel_id: channelId, messages: [198, 199, 200]});
 
     console.log('[Bug4] topic.unread_mentions_count =', topic.unread_mentions_count,
       'topic.unread_count =', topic.unread_count,

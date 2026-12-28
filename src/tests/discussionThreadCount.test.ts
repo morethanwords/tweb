@@ -1,7 +1,7 @@
 import {describe, expect, test, vi} from 'vitest';
 import type {Message, MessagesMessages} from '@layer';
 import '@helpers/peerIdPolyfill';
-import {AppMessagesManager, HistoryStorage, HistoryType} from '@appManagers/appMessagesManager';
+import {AppMessagesManager, HistoryStorage, HistoryType, MyMessage} from '@appManagers/appMessagesManager';
 import createHistoryStorage from '@appManagers/utils/messages/createHistoryStorage';
 import {SliceEnd} from '@helpers/slicedArray';
 import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
@@ -180,11 +180,14 @@ describe('a discussion root asked for a post', () => {
           chats: [],
           users: [],
           max_id: COMMENT,
-          unread_count: 0
+          unread_count: 3
         }))
       }
     });
-    return manager.getDiscussionMessage((1 as ChatId).toPeerId(true), 153);
+    return manager.getDiscussionMessage((1 as ChatId).toPeerId(true), 153).then((message: MyMessage | undefined) => {
+      message && expect(historyStorage.unreadCount).toBe(3);
+      return message;
+    });
   }
 
   test('is the first message returned, with or without its replies', async() => {

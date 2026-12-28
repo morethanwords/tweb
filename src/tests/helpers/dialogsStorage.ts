@@ -40,7 +40,11 @@ export function createDialogsStorage(managers: Record<string, Record<string, any
       getMessageFromStorage: (): any => undefined,
       mergeReplyKeyboard: () => false,
       insertChannelJoinedService: () => {},
+      scheduleHandleNewDialogs: () => {},
       saveMessages: () => {}
+    },
+    appCommunitiesManager: {
+      handlePinnedDialogsOrder: () => {}
     },
     appDraftsManager: {
       saveDraft: (): any => undefined,
@@ -72,7 +76,11 @@ export function createDialogsStorage(managers: Record<string, Record<string, any
       dispatchEvent: () => {}
     },
     timeManager: {
-      getServerTimeOffset: () => 0
+      getServerTimeOffset: () => 0,
+      toServerTime: (time: number) => time
+    },
+    apiManager: {
+      getServerTimeOffset: () => Promise.resolve(0)
     },
     storage: {
       set: () => {},

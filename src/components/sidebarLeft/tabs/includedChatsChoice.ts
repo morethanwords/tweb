@@ -5,10 +5,24 @@ import {getPeerIdWithSelf} from '@appManagers/utils/peers/getPeerId';
 
 export type FolderChatsSide = 'included' | 'excluded';
 
-/** The peer ids and the input peers are not in step: the edit screen leaves out of the ids the chats it cannot show (a channel left), whose input peers stay. */
 function dropPeers(peerIds: PeerId[] | undefined, inputPeers: InputPeer[] | undefined, drop: (peerId: PeerId) => boolean, myId: PeerId) {
   findAndSpliceAll(peerIds || [], (peerId) => drop(peerId));
   findAndSpliceAll(inputPeers || [], (inputPeer) => drop(getPeerIdWithSelf(inputPeer, myId)));
+}
+
+/** A chat the folder already has keeps its input peer: one not loaded here cannot be named by its id alone. */
+export function getFolderInputPeers(options: {
+  filter: MyDialogFilter,
+  peerIds: PeerId[],
+  myId: PeerId,
+  getInputPeer: (peerId: PeerId) => Promise<InputPeer>
+}): Promise<InputPeer[]> {
+  const {filter, peerIds, myId, getInputPeer} = options;
+  const kept = new Map([
+    ...(filter.include_peers || []),
+    ...((filter as DialogFilter.dialogFilter).exclude_peers || [])
+  ].map((inputPeer) => [getPeerIdWithSelf(inputPeer, myId), inputPeer]));
+  return Promise.all(peerIds.map((peerId) => kept.get(peerId) ?? getInputPeer(peerId)));
 }
 
 /** `myId`: the account's own peer, which an input peer of Saved Messages stands for. Only the `offeredFlags` of the folder are replaced. */

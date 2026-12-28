@@ -1,5 +1,7 @@
 import {Accessor, createEffect, createSignal, JSX, Setter} from 'solid-js';
+import type {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
+import createSubmenuTrigger, {CreateSubmenuArgs} from '@components/createSubmenuTrigger';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import confirmationPopup, {PopupConfirmationOptions} from '@components/confirmationPopup';
 import DialogsSelectionHeader from '@components/dialogsSelectionHeader';
@@ -54,7 +56,9 @@ export type DialogsSelectionMenuItem<Action extends string> = {
   direction: boolean,
   icon: Icon,
   text: LangPackKey,
-  danger?: boolean
+  danger?: boolean,
+  /** Opens what `createSubmenu` makes in place of performing the action */
+  submenu?: boolean
 };
 
 export const MENU_ITEM_READ: DialogsSelectionMenuItem<'read'> = {action: 'read', direction: true, icon: 'readchats', text: 'MarkAsRead'};
@@ -150,6 +154,10 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
   /** @returns `false` when the selection is to stay: the action was called off, or is carried on by something that ends it itself */
   protected abstract perform(action: Action, direction: boolean): MaybePromise<boolean | void>;
 
+  protected createSubmenu?(action: Action, args: CreateSubmenuArgs): MaybePromise<HTMLElement>;
+
+  protected onMenuClose() {}
+
   private async performFromMenu(action: Action) {
     if(!this.length()) {
       return;
@@ -214,6 +222,16 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
 
     this.updateElementSelection(element, !isSelected);
   };
+
+  /** For a dialog gone from the list: there is no row left to untick it with */
+  public deselectKey(key: number) {
+    if(!this.selectedKeys.delete(key)) {
+      return;
+    }
+
+    this.toggleSelection();
+    this.updateContainer();
+  }
 
   // the row's own `animating`/`forwards`/`backwards` drive its transitions: mark it with the class alone
   protected toggleElementSelected(element: HTMLElement, isSelected: boolean) {
@@ -356,6 +374,19 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
     const listenerSetter = this.plateListenerSetter = new ListenerSetter();
 
     const items = this.getMenuItems();
+    const buttons = items.map(({action, direction, icon, text, danger, submenu}): ButtonMenuItemOptionsVerifiable => {
+      const verify = () => !!this.length() && this.actions[action] === direction;
+      return submenu ? createSubmenuTrigger({
+        options: {icon, text, verify},
+        createSubmenu: (args) => this.createSubmenu!(action, args)
+      }) : {
+        icon,
+        text,
+        danger,
+        onClick: () => this.performFromMenu(action),
+        verify
+      };
+    });
     const menu = this.plateMenu = items.length === 1 ? undefined : ButtonMenuToggle({
       buttonOptions: {noRipple: true},
       listenerSetter,
@@ -363,13 +394,13 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
       canOpen: () => !!this.length(),
       // asked right before the menu is built, so `verify` answers off a fresh answer
       onOpenBefore: () => this.updateActions(),
-      buttons: items.map(({action, direction, icon, text, danger}) => ({
-        icon,
-        text,
-        danger,
-        onClick: () => this.performFromMenu(action),
-        verify: () => !!this.length() && this.actions[action] === direction
-      }))
+      onOpen: () => buttons.forEach((button) => button.onOpen?.()),
+      onClose: () => {
+        // a submenu still being made is called off with the menu
+        buttons.forEach((button) => button.onClose?.());
+        this.onMenuClose();
+      },
+      buttons
     });
     menu?.classList.add('sidebar-header-right');
 

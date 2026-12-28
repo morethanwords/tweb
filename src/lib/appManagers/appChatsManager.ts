@@ -1125,6 +1125,9 @@ export class AppChatsManager extends AppManager {
   public deleteChat(id: ChatId) {
     return this.apiManager.invokeApi('messages.deleteChat', {
       chat_id: id
+    }).then(() => {
+      // * the answer is a bare Bool: nothing in it says the chat is gone
+      this.dialogsStorage.dropDialogOnDeletion(id.toPeerId(true));
     });
   }
 

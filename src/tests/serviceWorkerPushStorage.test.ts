@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   isUsingPasscode: vi.fn(async() => false),
   passcodeKnown: undefined as boolean | undefined,
   save: vi.fn(),
+  remove: vi.fn(),
   read: (_key: string): Promise<unknown> => new Promise(() => {})
 }));
 
@@ -32,6 +33,10 @@ vi.mock('@lib/files/idb', () => ({
 
     save(...args: any[]) {
       return mocks.save(...args);
+    }
+
+    async delete(key: string) {
+      mocks.remove(key);
     }
   }
 }));
@@ -68,6 +73,7 @@ afterEach(() => {
   mocks.isUsingPasscode.mockImplementation(async() => false);
   mocks.read = () => new Promise(() => {});
   mocks.save.mockReset();
+  mocks.remove.mockReset();
 });
 
 describe('an encrypted push that starts the worker', () => {
@@ -114,7 +120,7 @@ describe('a push with tabs open', () => {
   const push = {loc_key: 'MESSAGE_TEXT', loc_args: [] as string[], title: 'Ann', description: 'Hi', mute: '0', random_id: 1, custom: {from_id: '5', msg_id: '1'}};
   const windows: any[] = ['1', '2'].map((id) => ({id, url: APP_URL}));
 
-  const send = async(answer: (client: any) => Promise<unknown>) => {
+  const send = async(answer: (client: any) => Promise<unknown>, custom?: object) => {
     mocks.read = async(): Promise<undefined> => undefined;
     await loadFreshPushModule();
     mocks.invoke.mockImplementation((async(type: string, _payload: unknown, _withAck: unknown, client: any) => {
@@ -122,7 +128,7 @@ describe('a push with tabs open', () => {
       return answer(client);
     }) as any);
 
-    const {showNotification, handled} = deliverPush(push, windows);
+    const {showNotification, handled} = deliverPush({...push, custom: {...push.custom, ...custom}}, windows);
     await handled;
     return showNotification;
   };
@@ -134,6 +140,11 @@ describe('a push with tabs open', () => {
   test('is shown when no tab does: deactivated or not answering', async() => {
     const showNotification = await send((client) => client === windows[0] ? Promise.resolve(false) : Promise.reject(new Error('TIMEOUT')));
     expect(showNotification).toHaveBeenCalledWith('Ann', expect.objectContaining({body: 'Hi'}));
+  });
+
+  test.each([[undefined, true], ['1', false]])('sent with silent: %s, alerts over the chat\'s notification still on screen: %s', async(silent, renotify) => {
+    const showNotification = await send(async() => false, {silent});
+    expect(showNotification).toHaveBeenCalledWith('Ann', expect.objectContaining({renotify, silent: !renotify}));
   });
 
   test('keeps its sender and text when the last tab has gone, and no one tells whether there is a passcode', async() => {
@@ -232,5 +243,92 @@ describe('the service worker\'s storage', () => {
 
       expect(mocks.save).toHaveBeenCalledWith('push_accounts', {});
     });
+  });
+});
+
+describe('a click whose window brings a newer worker', () => {
+  const DATA = {accountNumber: 1, custom: {peerId: '5', msg_id: '9'}, title: 'Name', description: 'Text', message: 'Text', loc_args: ['Text']};
+
+  function keepStorage(stored: Record<string, unknown>) {
+    mocks.read = async(key: string) => stored[key];
+    mocks.save.mockImplementation(async(key: string, value: unknown) => void (stored[key] = value));
+    mocks.remove.mockImplementation((key: string) => void delete stored[key]);
+    return stored;
+  }
+
+  async function clickWithNoWindow() {
+    (window as any).clients = {matchAll: async(): Promise<any[]> => [], openWindow: vi.fn()};
+    let handled!: Promise<unknown>;
+    window.dispatchEvent(Object.assign(new Event('notificationclick'), {
+      notification: {close: () => {}, data: {...DATA}},
+      action: '',
+      waitUntil: (promise: Promise<unknown>) => handled = promise
+    }));
+    await handled;
+  }
+
+  // * the older worker hears no more events
+  function replaceWorker() {
+    for(const [type, listener] of addedListeners.splice(0)) window.removeEventListener(type, listener);
+    return loadFreshPushModule();
+  }
+
+  const client = {url: APP_URL} as any;
+  const ping = (worker: typeof import('@lib/serviceWorker/push')) => worker.onPing({localNotifications: true, accounts: {1: 100}} as any, client);
+  const delivered = () => mocks.invokeVoid.mock.calls.filter(([type]) => type === 'pushClick');
+
+  test('is handed to the window by the newer one, once', async() => {
+    const stored = keepStorage({push_accounts: {1: 100}, push_settings: {baseUrl: APP_URL}});
+    await loadFreshPushModule();
+    await clickWithNoWindow();
+
+    const newer = await replaceWorker();
+    await ping(newer);
+    await ping(newer);
+    expect(delivered()).toEqual([['pushClick', expect.objectContaining({accountNumber: 1, custom: DATA.custom}), client]]);
+    expect(stored).not.toHaveProperty('push_click');
+
+    await ping(await replaceWorker());
+    expect(delivered()).toHaveLength(1);
+  });
+
+  test('is kept without what the message says', async() => {
+    const stored = keepStorage({push_accounts: {1: 100}, push_settings: {baseUrl: APP_URL}});
+    await loadFreshPushModule();
+    await clickWithNoWindow();
+    expect(stored.push_click).toBeDefined();
+    expect(JSON.stringify(stored.push_click)).not.toMatch(/Text|Name/);
+  });
+
+  test('is not handed again when the older one has done it after the newer one started', async() => {
+    keepStorage({push_accounts: {1: 100}, push_settings: {baseUrl: APP_URL}});
+    const older = await loadFreshPushModule();
+    await clickWithNoWindow();
+    const newer = await replaceWorker();
+    await pause(0);
+    await ping(older);
+    expect(delivered()).toHaveLength(1);
+
+    await ping(newer);
+    expect(delivered()).toHaveLength(1);
+  });
+
+  test('is forgotten when no window has come for it in two minutes', async() => {
+    const stored = keepStorage({push_accounts: {1: 100}, push_settings: {baseUrl: APP_URL}});
+    await loadFreshPushModule();
+    await clickWithNoWindow();
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 121e3);
+    await ping(await replaceWorker());
+    clock.mockRestore();
+    expect(delivered()).toHaveLength(0);
+    expect(stored).not.toHaveProperty('push_click');
+  });
+
+  test('is not left readable under a passcode', async() => {
+    const stored = keepStorage({push_accounts: {}, push_settings: {baseUrl: APP_URL}});
+    await loadFreshPushModule();
+    await clickWithNoWindow();
+    expect(stored).not.toHaveProperty('push_click');
   });
 });

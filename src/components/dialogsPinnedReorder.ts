@@ -5,6 +5,7 @@ import Sortable, {DRAG_SLACK, PRESSABLE_DRAG_THRESHOLD} from '@helpers/dom/sorta
 import {Middleware} from '@helpers/middleware';
 import {ReadingManagers} from '@lib/managers';
 import {logger} from '@lib/logger';
+import toastError from '@components/toastError';
 import movePinnedKey, {PinnedKey} from '@appManagers/utils/dialogs/movePinnedKey';
 
 /** A press on a row opens the chat (or toggles it in selection), so a drag starts only after the pointer travels; on touch a long press drags a pinned chat in selection mode. */

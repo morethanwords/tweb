@@ -2395,7 +2395,9 @@
     margin-top: .25rem;
   }
 
-  &.no-forwards {
+  &.no-forwards,
+  &.is-outgoing,
+  &.is-error {
     .bubble-beside-button.forward {
       display: none;
     }

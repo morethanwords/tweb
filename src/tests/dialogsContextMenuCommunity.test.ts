@@ -16,7 +16,8 @@ const mocks = vi.hoisted(() => ({
   getDeleteButtonText: vi.fn(),
   blockUserWithConfirmation: vi.fn(),
   unblockUser: vi.fn(),
-  isUserKnownBlocked: vi.fn()
+  isUserKnownBlocked: vi.fn(),
+  moveDialogsToFolder: vi.fn()
 }));
 
 vi.mock('@helpers/dom/createContextMenu', () => ({
@@ -90,6 +91,7 @@ vi.mock('@components/communities/leaveCommunity', () => ({
   default: vi.fn(),
   canLeaveCommunity: () => true
 }));
+vi.mock('@components/moveDialogsToFolder', () => ({default: mocks.moveDialogsToFolder}));
 vi.mock('@components/clearHistory', () => ({default: vi.fn()}));
 vi.mock('@components/blockUser', () => ({
   default: mocks.blockUserWithConfirmation,
@@ -132,6 +134,7 @@ const managers = {
   },
   appMessagesManager: {
     toggleDialogPin: vi.fn().mockResolvedValue(undefined),
+    getDialogOnly: async(id: PeerId) => mocks.dialogs.get(+id),
     isDialogUnread: mocks.isDialogUnread
   },
   appNotificationsManager: {
@@ -470,6 +473,40 @@ describe('DialogsContextMenu on a private chat row', () => {
     mocks.dialogs.set(+myPeerId, {_: 'dialog', peerId: myPeerId, folder_id: 0, unread_count: 0, pFlags: {}});
     const buttons = await openMenu(makeRow({peerId: myPeerId}));
     expect(texts(buttons)).not.toContain('BlockUser');
+  });
+
+  it('reads a topic as the forum does, its mentions with it', async() => {
+    const topicId = 15;
+    const readTopics = managers.appMessagesManager.readTopics = vi.fn();
+    mocks.dialogs.set(+peerId, {_: 'forumTopic', id: topicId, peerId, top_message: 20, unread_count: 3, unread_mentions_count: 1, pFlags: {}});
+    mocks.isDialogUnread.mockResolvedValue(true);
+    const row = makeRow({peerId});
+    row.dataset.threadId = '' + topicId;
+    const buttons = await openMenu(row);
+    await buttons.find((button) => button.text === 'MarkAsRead').onClick();
+    expect(readTopics).toHaveBeenCalledWith({peerId, topicIds: [topicId]});
+  });
+
+  it('does not archive the service notifications chat, but takes it out of the archive and mutes it', async() => {
+    const servicePeerId = (777000 as UserId).toPeerId(false);
+    const dialog = {_: 'dialog', peerId: servicePeerId, folder_id: 0, unread_count: 0, pFlags: {}};
+    mocks.peers.set(+servicePeerId, {_: 'user', id: 777000, pFlags: {}});
+    mocks.dialogs.set(+servicePeerId, dialog);
+    const listed = texts(await openMenu(makeRow({peerId: servicePeerId})));
+    expect(listed).not.toContain('Archive');
+    expect(listed).toContain('ChatList.Context.Mute');
+
+    mocks.dialogs.set(+servicePeerId, {...dialog, folder_id: 1});
+    expect(texts(await openMenu(makeRow({peerId: servicePeerId})))).toContain('Unarchive');
+  });
+
+  it('archives and takes out of the archive the way the selection does', async() => {
+    for(const [folderId, text] of [[0, 'Archive'], [1, 'Unarchive']] as const) {
+      mocks.dialogs.get(+userPeerId).folder_id = folderId;
+      const buttons = await openMenu(makeRow({peerId: userPeerId}));
+      await buttons.find((button) => button.text === text).onClick();
+      expect(mocks.moveDialogsToFolder).toHaveBeenLastCalledWith([userPeerId], 1 - folderId, managers);
+    }
   });
 
   it('keeps Delete last, where the menu renames it', async() => {

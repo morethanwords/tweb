@@ -78,7 +78,7 @@ export default abstract class ApiManagerMethods extends AppManager {
 
   abstract setUserAuth(userAuth: UserAuth | UserId): Promise<void>;
 
-  public setUser(user: User) {
+  public async setUser(user: User) {
     this.appUsersManager.saveApiUser(user);
 
     rootScope.dispatchEvent('account_logged_in', {
@@ -86,7 +86,8 @@ export default abstract class ApiManagerMethods extends AppManager {
       userId: user.id
     });
 
-    return this.setUserAuth(user.id);
+    await this.setUserAuth(user.id);
+    rootScope.dispatchEventSingle('account_recorded', this.getAccountNumber());
   }
 
   abstract invokeApi<T extends keyof MethodDeclMap>(method: T, params?: MethodDeclMap[T]['req'], options?: InvokeApiOptions): Promise<MethodDeclMap[T]['res']>;

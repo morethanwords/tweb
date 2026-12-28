@@ -39,9 +39,11 @@ vi.mock('@lib/files/idb', () => ({
       return Promise.reject();
     }
 
-    save(...args: any[]) {
+    async save(...args: any[]) {
       return mocks.save(...args);
     }
+
+    async delete() {}
   }
 }));
 

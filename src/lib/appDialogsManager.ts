@@ -13,7 +13,6 @@ import {setChatListForumOpen, useChatListNarrow, useFolderTagsShown} from '@stor
 import {horizontalMenuObjArgs} from '@components/horizontalMenu';
 import Scrollable from '@components/scrollable';
 import {ScrollableContextValue} from '@components/scrollable2';
-import {formatDateAccordingToTodayNew} from '@helpers/date';
 import {IS_MOBILE_SAFARI} from '@environment/userAgent';
 import {logger, LogTypes} from '@lib/logger';
 import rootScope from '@lib/rootScope';
@@ -32,13 +31,12 @@ import findUpTag from '@helpers/dom/findUpTag';
 import lottieLoader from '@lib/lottie/lottieLoader';
 import warmFirstInteractions from '@lib/warmFirstInteractions';
 import wrapPhoto from '@components/wrappers/photo';
-import {AppEditFolderTab} from '@components/solidJsTabs/tabs';
+import {AppArchivedTab, AppEditFolderTab} from '@components/solidJsTabs/tabs';
 import appSidebarLeft from '@components/sidebarLeft';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import positionElementByIndex from '@helpers/dom/positionElementByIndex';
 import whichChild from '@helpers/dom/whichChild';
 import attachTabList from '@helpers/dom/tabList';
-import replaceContent from '@helpers/dom/replaceContent';
 import {getAnimatedOptions} from '@helpers/dom/crossfadeContent';
 import liteMode from '@helpers/liteMode';
 import highlightText from '@helpers/dom/textHighlight';
@@ -111,6 +109,7 @@ import {renderUnreadOnlyBar} from '@components/sidebarLeft/unreadOnlyBar';
 import useChatListUnreadOnly from '@stores/chatListUnreadOnly';
 import {useHasFolders} from '@stores/foldersSidebar';
 import {useAppState} from '@stores/appState';
+import {getServerTimeOffset} from '@stores/serverTime';
 import {BADGE_TRANSITION_TIME} from '@components/autonomousDialogList/constants';
 import {AutonomousDialogList} from '@components/autonomousDialogList/dialogs';
 import {PossibleDialog, setDialogTyping} from '@components/autonomousDialogList/base';
@@ -141,6 +140,7 @@ import {
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {hotHost, HotHost} from '@helpers/hotModule';
 import {DialogElement, findDialogListElement, getDialogElementChat, setPromiseMiddleware, disposeTextHighlight, setDialogSubtitle, isRenderedSubtitleIntact, getFolderTitleTextColor} from '@components/dialogElement';
+import setDialogTime from '@components/setDialogTime';
 import type {DialogDom, DialogElementOptions} from '@components/dialogElement';
 import createStyleRule from '@helpers/dom/createStyleRule';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
@@ -605,7 +605,7 @@ export class AppDialogsManager {
   }
 
   private async pickFolder(index: number) {
-    const {setSelectedFolderId, onClick, folderItems} = useFolders();
+    const {setSelectedFolderId, getFolderIndex, onClick, folderItems} = useFolders();
     const hadTab = !!folderItems[index];
     // the folder at that place: its tab, or, before the tabs come, for the start's own pick its first folder, if it is
     // still there (any other pick then is of All: the open folder removed, the folder limit lowered)
@@ -625,7 +625,11 @@ export class AppDialogsManager {
     // the first folder's is open as it is. A pick of a start (the start's own, or one made while the start has no folder
     // open) is of that start: one replaced while it waited changes nothing (`startAttempt`)
     const start = startPick ? startPick.start : wasFilterId === -1 ? this.startAttempt : undefined;
-    const canOpen = await this.canOpenFolder(id, isMarking);
+    // the open folder was removed: its list is gone, and another takes its place whatever is open over it, with nothing
+    // closed or asked (as tdesktop, `checkOpenedFilter`)
+    const isOpenFolderGone = wasFilterId !== -1 && !REAL_FOLDERS.has(wasFilterId) && getFolderIndex(wasFilterId) === -1;
+    // awaited all the same: the list goes on the same event as the tab, before or after it
+    const canOpen = await (isOpenFolderGone || this.canOpenFolder(id, isMarking));
     if(start && !this.isStartCurrent(start)) {
       return false;
     }
@@ -686,7 +690,8 @@ export class AppDialogsManager {
       this.showFolderWithoutTab(id);
     }
 
-    if(tabCameMeanwhile) {
+    // the slider may have taken the place of the removed list for the one it goes to: it is told of no list on screen
+    if(tabCameMeanwhile || isOpenFolderGone) {
       this.pickForStart(start, index, true);
     }
     if(wasFilterId !== -1 && !isMarking) {
@@ -1561,8 +1566,26 @@ export class AppDialogsManager {
     return {container, header, subtitle};
   }
 
+  /** As in tdesktop, the open archive closes itself when its last chat leaves it, unless it has stories */
+  private async closeArchiveIfEmpty() {
+    const isListEmpty = () => this.filterId === FOLDER_ID_ARCHIVE &&
+      this.xd.isLoadedToTheEnd &&
+      !this.xd.sortedList.itemsLength();
+    const tab = isListEmpty() && appSidebarLeft.getTab(AppArchivedTab);
+    if(!tab) return;
+
+    const {dialogsStorage, appStoriesManager} = bindManagersToSession(this.managers);
+    const [dialogs, hasStories] = await Promise.all([
+      // the list is empty for a moment too while its rows give way to their community's one
+      dialogsStorage.getFolderDialogs(FOLDER_ID_ARCHIVE),
+      appStoriesManager.hasArchive()
+    ]);
+    if(!dialogs.length && !hasStories && isListEmpty()) appSidebarLeft.closeTabIfOpen(tab);
+  }
+
   private checkIfPlaceholderNeeded() {
     if(this.filterId === FOLDER_ID_ARCHIVE) {
+      this.closeArchiveIfEmpty();
       return;
     }
 
@@ -2501,7 +2524,7 @@ export class AppDialogsManager {
         setDialogSubtitle(dom, emptySubtitle ? [emptySubtitle] : []);
       }
 
-      dom.lastTimeSpan.replaceChildren();
+      setDialogTime(dom, undefined);
       delete dom.listEl.dataset.mid;
       delete dom.listEl.dataset.searchQuery;
 
@@ -2619,10 +2642,9 @@ export class AppDialogsManager {
     }
 
     // the label is relative to the current day, so it is refreshed even when the subtitle itself was left alone
-    const date = draftMessage ? Math.max(draftMessage.date, lastMessage?.date || 0) : lastMessage?.date;
-    if(date !== undefined) {
-      replaceContent(dom.lastTimeSpan, formatDateAccordingToTodayNew(new Date(date * 1000)));
-    } else dom.lastTimeSpan.textContent = '';
+    // (a draft's date is the server's, a kept message's the device's)
+    const date = draftMessage ? Math.max(draftMessage.date - getServerTimeOffset(), lastMessage?.date || 0) : lastMessage?.date;
+    setDialogTime(dom, date);
 
     if(!keepTyping) {
       dom.lastMessageRenderKey = renderKey;
@@ -2728,7 +2750,6 @@ export class AppDialogsManager {
       isDialogUnread;
     const {isMention, hasMentionsBadge} = getDialogMentionBadgeState({
       unreadCount,
-      unreadMessagesCount: (dialog as Dialog | ForumTopic).unread_count,
       unreadMentionsCount: isSaved || isMonoforumThread ? 0 : dialog.unread_mentions_count,
       hasUnreadBadge
     });

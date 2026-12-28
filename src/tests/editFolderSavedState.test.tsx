@@ -1,4 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
+import '@helpers/peerIdPolyfill';
+import type {InputPeer} from '@layer';
 import {render} from 'solid-js/web';
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -12,7 +14,8 @@ const mocks = vi.hoisted(() => ({
   nameInput: undefined as {input: HTMLElement, value: string, onInput?: VoidFunction} | undefined,
   listeners: new Map<string, (...args: any[]) => any>(),
   tab: undefined as any,
-  collected: undefined as Promise<any> | undefined
+  collected: undefined as Promise<any> | undefined,
+  showLimitPopup: vi.fn()
 }));
 
 vi.mock('@lib/rootScope', () => ({
@@ -53,7 +56,7 @@ vi.mock('@components/sidebarLeft/tabs/editFolderInput', () => ({
 }));
 vi.mock('@components/buttonMenuToggle', () => ({default: () => document.createElement('div')}));
 vi.mock('@helpers/dom/createContextMenu', () => ({default: () => ({close: () => {}, destroy: () => {}})}));
-vi.mock('@components/popups/limit', () => ({default: () => {}}));
+vi.mock('@components/popups/limit', () => ({default: mocks.showLimitPopup}));
 vi.mock('@components/sidebarLeft/tabs/editFolderShared', () => ({deleteFolder: async() => {}}));
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
   hotReloadGuard: {appDialogsManager: {createChatList: () => document.createElement('ul')}}
@@ -80,17 +83,17 @@ const folder = makeDialogFilter(5, 4, {
 
 let dispose: VoidFunction;
 
-async function openFolder() {
+async function openFolder(initFilter = folder) {
   const header = document.createElement('div');
   const container = document.createElement('div');
   mocks.tab = {
-    payload: {initFilter: structuredClone(folder), animationData: Promise.resolve(async() => ({}))},
+    payload: {initFilter: structuredClone(initFilter), animationData: Promise.resolve(async() => ({}))},
     managers: {
       apiManager: {getLimit: async() => 3},
       filtersStorage: {
         reloadMissingPeerIds: async() => {},
         getExportedInvites: async(): Promise<any[]> => [],
-        updateDialogFilter: async(sent: MyDialogFilter) => structuredClone(sent),
+        updateDialogFilter: vi.fn(async(sent: MyDialogFilter) => structuredClone(sent)),
         exportChatlistInvite: () => new Promise(() => {})
       },
       appMessagesManager: {getDialogOnly: async(): Promise<any> => undefined},
@@ -102,12 +105,17 @@ async function openFolder() {
     scrollable: {container: document.createElement('div'), append: (...nodes: Node[]) => container.append(...nodes)},
     listenerSetter: new ListenerSetter(),
     middlewareHelper: getMiddleware(),
-    slider: {}
+    slider: {closeTabIfOpen: () => {}}
   };
   dispose = render(() => <EditFolder />, document.body);
   await mocks.collected;
   return {
     container,
+    save: async(): Promise<MyDialogFilter> => {
+      header.querySelector('.btn-confirm')!.dispatchEvent(new MouseEvent(CLICK_EVENT_NAME, {bubbles: true}));
+      await pause(0);
+      return mocks.tab.managers.filtersStorage.updateDialogFilter.mock.calls[0][0];
+    },
     offersSave: () => !header.querySelector('.btn-confirm')!.classList.contains('hide'),
     rename: (title: string) => {
       mocks.nameInput!.input.textContent = title;
@@ -143,4 +151,31 @@ test('edits made after a link was made to the folder offer Save', async() => {
 
   rename('Work and more');
   expect(offersSave()).toBe(true);
+});
+
+test('a chat of the folder that did not load is in what is saved', async() => {
+  const channelId = 7 as ChatId;
+  const peerIds = [channelId.toPeerId(true)];
+  const inputPeers: InputPeer[] = [{_: 'inputPeerChannel', channel_id: channelId, access_hash: '77'}];
+  const {offersSave, rename, save} = await openFolder(makeDialogFilter(5, 4, {
+    title: {_: 'textWithEntities', text: 'Work', entities: []},
+    includePeerIds: peerIds,
+    include_peers: inputPeers,
+    excludePeerIds: peerIds,
+    exclude_peers: inputPeers
+  } as Partial<MyDialogFilter>));
+  await pause(0);
+  expect(offersSave(), 'with nothing edited').toBe(false);
+
+  rename('Work and more');
+  expect(await save()).toMatchObject({includePeerIds: peerIds, include_peers: inputPeers, excludePeerIds: peerIds, exclude_peers: inputPeers});
+});
+
+test('too many shared folders is said as such, not as too many links', async() => {
+  const {container} = await openFolder();
+  mocks.tab.managers.filtersStorage.exportChatlistInvite = () => Promise.reject({type: 'CHATLISTS_TOO_MUCH'});
+  await pause(0);
+  container.querySelector('.folder-list-links .btn')!.dispatchEvent(new MouseEvent(CLICK_EVENT_NAME, {bubbles: true}));
+
+  await vi.waitFor(() => expect(mocks.showLimitPopup).toHaveBeenCalledExactlyOnceWith('chatlistsJoined'));
 });

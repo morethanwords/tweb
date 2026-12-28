@@ -137,6 +137,23 @@ describe('unread reactions counter', () => {
     expect(dialog.unread_reactions_count).toBe(1);
   });
 
+  test('the full reactions after a min update do not count or notify of the unread one again', () => {
+    const {manager, dialog, update} = makeHarness(1);
+    const reactions = makeReactions(true);
+    const notify = vi.spyOn(manager as any, 'notifyAboutMessageReaction').mockResolvedValue(undefined);
+    manager.onUpdateMessageReactions(update({_: 'messageReactions', pFlags: {min: true}, results: reactions.results}));
+    manager.onUpdateMessageReactions(update(reactions));
+    expect(dialog.unread_reactions_count).toBe(1);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  test('a min update without the unread reaction, though with another, takes the badge off', () => {
+    const {manager, dialog, update} = makeHarness(1);
+    const results: any[] = [{_: 'reactionCount', count: 1, reaction: fire}];
+    manager.onUpdateMessageReactions(update({_: 'messageReactions', pFlags: {min: true}, results}));
+    expect(dialog.unread_reactions_count).toBe(0);
+  });
+
   test('a min update with no reactions left takes the badge off', () => {
     const {manager, dialog, update} = makeHarness(1);
     manager.onUpdateMessageReactions(update({_: 'messageReactions', pFlags: {min: true}, results: []}));
@@ -194,6 +211,46 @@ describe('unread reactions counter', () => {
   });
 });
 
+describe('unread reactions of a forum topic', () => {
+  const topicId = 5;
+
+  function makeForumHarness(topicCount: number, forumCount: number) {
+    const harness = makeHarness(forumCount);
+    const {manager, dialog} = harness;
+    const topic = {_: 'forumTopic', pFlags: {}, id: topicId, peerId, unread_mentions_count: 0, unread_reactions_count: topicCount} as any;
+    Object.assign(manager.appPeersManager, {isForum: () => true});
+    manager.dialogsStorage.getAnyDialog = (_peerId: PeerId, threadId?: number) => threadId ? topic : dialog;
+    manager.reloadConversationOrTopic = vi.fn();
+    return {...harness, topic};
+  }
+
+  test('a new one is counted by the topic and by the forum', () => {
+    const {manager, message, dialog, topic, update} = makeForumHarness(1, 3);
+    message.reactions = undefined;
+    manager.onUpdateMessageReactions({...update(makeReactions(true)), top_msg_id: topicId});
+    expect([topic.unread_reactions_count, dialog.unread_reactions_count]).toEqual([2, 4]);
+  });
+
+  test('one read leaves both', () => {
+    const {manager, dialog, topic, update} = makeForumHarness(1, 3);
+    manager.onUpdateMessageReactions({...update(makeReactions(false)), top_msg_id: topicId});
+    expect([topic.unread_reactions_count, dialog.unread_reactions_count]).toEqual([0, 2]);
+  });
+
+  test('one of a topic whose reactions were all read at once stays off the forum\'s count', () => {
+    const {manager, dialog, topic, update} = makeForumHarness(0, 3);
+    manager.onUpdateMessageReactions({...update(makeReactions(false)), top_msg_id: topicId});
+    expect([topic.unread_reactions_count, dialog.unread_reactions_count]).toEqual([0, 3]);
+  });
+
+  test('all of the topic\'s read at once have the forum\'s count asked for again', async() => {
+    const {manager, topic} = makeForumHarness(2, 3);
+    await manager.readMentions(peerId, topicId, true);
+    expect(topic.unread_reactions_count).toBe(0);
+    expect(manager.reloadConversationOrTopic).toHaveBeenCalledExactlyOnceWith(peerId);
+  });
+});
+
 const methods = (invokeApi: {mock: {calls: any[][]}}) => invokeApi.mock.calls.map(([method]) => method);
 
 /** A channel whose messages read and reacted to go through the manager's own handlers */
@@ -215,6 +272,7 @@ function makeChannelManager({channelId, messages, parent, thread, invokeApi, ...
       getAnyDialog: (_peerId: PeerId, threadId?: number) => threadId ? thread : parent,
       getForumTopic: () => thread,
       prepareDialogUnreadCountModifying: () => () => {},
+      processDialogForFilters: () => {},
       setDialogToState: vi.fn()
     },
     rootScope: {dispatchEvent: vi.fn()},

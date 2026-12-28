@@ -63,9 +63,9 @@ export async function resolveAddressRecipient(store: WalletStore, address: strin
   let userId: UserId | undefined, publicKey: Uint8Array | undefined;
   try {
     const owner = await store.managers.appWalletManager.getAddressOwner(info.raw);
+    publicKey = owner?.public_key;
     if(owner?.user_id && owner.user_id.toUserId() !== rootScope.myId.toUserId()) {
       userId = owner.user_id.toUserId();
-      publicKey = owner.public_key;
       bounce = false;
     }
   } catch(err) {}

@@ -7,15 +7,19 @@ import {IconTsx} from '@components/iconTsx';
 import SearchableDropdownMenu from '@components/searchableDropdownMenu';
 import {createFolderItems, useToggleDialogInFilter, useTooltipHint} from '@components/addToFolderDropdownMenu/hooks';
 import {fetchDialogFilters} from '@components/addToFolderDropdownMenu/utils';
+import getDialogIndex from '@appManagers/utils/dialogs/getDialogIndex';
+import getDialogIndexKey from '@appManagers/utils/dialogs/getDialogIndexKey';
 
 if(import.meta.hot) import.meta.hot.accept();
 
 type Props = {
-  dialog: Dialog.dialog;
+  /** A folder is ticked when it has them all, and takes or drops them together. */
+  dialogs: Dialog.dialog[];
   filters: MyDialogFilter[];
   currentFilter: () => number;
   onCleanup?: () => void;
-  onNewDialog?: (dialog: Dialog.dialog) => void;
+  /** The folder has taken or dropped them: not when they do not fit, or the server refuses */
+  onNewDialogs?: (dialogs: Dialog.dialog[]) => void;
 };
 
 const AddToFolderDropdownMenu = defineSolidElement({
@@ -23,14 +27,14 @@ const AddToFolderDropdownMenu = defineSolidElement({
   component: (props: PassedProps<Props>, _, controls: {closeTooltip: () => void}) => {
     let infoIcon!: HTMLElement;
     const isInFilter = createSelector(
-      () => props.dialog,
-      (filter: MyDialogFilter, dialog) => filter.localId !== undefined && !!dialog?.[`index_${filter.localId}`]
+      () => props.dialogs,
+      ({localId}: MyDialogFilter, dialogs) => localId !== undefined && !!dialogs?.length && dialogs.every((dialog) => getDialogIndex(dialog, getDialogIndexKey(localId)))
     );
     const toggleDialogInFilter = useToggleDialogInFilter({
-      dialog: () => props.dialog,
-      onNewDialog: (newDialog) => {
-        props.dialog = newDialog;
-        props.onNewDialog?.(newDialog);
+      dialogs: () => props.dialogs,
+      onNewDialogs: (newDialogs) => {
+        props.dialogs = newDialogs;
+        props.onNewDialogs?.(newDialogs);
       },
       isInFilter
     });

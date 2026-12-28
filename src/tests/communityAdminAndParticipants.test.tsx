@@ -577,6 +577,58 @@ describe('community admin rights shared tab', () => {
     );
   });
 
+  // the member tag a group's admin has is not looked at here
+  it.each([
+    ['ban_users', 'a channel', {broadcast: true}, false],
+    ['manage_topics', 'a group without topics', {megagroup: true}, false],
+    ['manage_topics', 'a group its bot is added to once more', {megagroup: true}, true]
+  ] as const)('leaves an admin %s in %s when another right is changed', async(right, _where, pFlags, addingBot) => {
+    const chatId = 12 as ChatId;
+    const existingAdminRights = {_: 'chatAdminRights', pFlags: {change_info: true, [right]: true, other: true}};
+    const participant = {
+      ...mocks.tab.payload.participant,
+      admin_rights: existingAdminRights
+    };
+    Object.assign(mocks.tab.managers.appChatsManager, {
+      getChat: vi.fn().mockResolvedValue({
+        _: 'channel',
+        id: chatId,
+        pFlags,
+        title: 'Chat',
+        admin_rights: {
+          _: 'chatAdminRights',
+          pFlags: {change_info: true, ban_users: true, manage_topics: true, manage_direct_messages: true, add_admins: true, other: true}
+        }
+      }),
+      isChannel: vi.fn().mockResolvedValue(true)
+    });
+    mocks.tab.managers.appPeersManager = {isAnyGroup: vi.fn().mockResolvedValue(false)};
+    mocks.tab.payload = {
+      chatId,
+      userId: participantId.toUserId(),
+      participant,
+      editingAdmin: true,
+      ...(addingBot && {
+        existingAdminRights,
+        // it asks for `manage_direct_messages`, which has no box either: that one is not given in silence
+        initialAdminRights: {...existingAdminRights, pFlags: {...existingAdminRights.pFlags, manage_direct_messages: true}},
+        addingBot: {existingAdmin: true}
+      })
+    };
+
+    dispose = render(() => <UserPermissions />, container);
+    await mocks.collected;
+
+    // the first box is of the chat's info
+    (mocks.tab.scrollable as HTMLElement).querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
+    await waitForStateUpdate();
+    (mocks.tab.header as HTMLElement).querySelector<HTMLElement>('.appear-zoom')!
+    .dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+
+    await vi.waitFor(() => expect(editAdmin).toHaveBeenCalledOnce());
+    expect(editAdmin.mock.calls[0][2].pFlags).toEqual({[right]: true, other: true});
+  });
+
   it('does not mark a read-only creator as changed on opening', async() => {
     mocks.tab.payload.participant = {
       _: 'channelParticipantCreator',

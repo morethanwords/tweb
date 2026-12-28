@@ -60,3 +60,30 @@ describe('a message notification of an account no tab shows', () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe('a message notification with every tab left', () => {
+  const makeTab = (id: number, idleStartTime: number, chatPeerIds: PeerId[] = []) => ({
+    source: {name: `left${id}`} as any as MessageEventSource,
+    state: {id, accountNumber: ACCOUNT, chatPeerIds, idleStartTime} as TabState
+  });
+
+  const goesTo = async(...left: ReturnType<typeof makeTab>[]) => {
+    sent.length = 0;
+    vi.spyOn(appTabsManager, 'getTabs').mockReturnValue([...left] as any);
+    await makeNotificationsManager().routeNotification(peerId, {message: {peerId}} as any, false);
+    expect(sent).toHaveLength(1);
+    return left.findIndex((tab) => tab.source === sent[0].port);
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('goes to the one left last', async() => {
+    expect(await goesTo(makeTab(1, 1000), makeTab(2, 2000))).toBe(1);
+  });
+
+  test('goes to the one left last of those the chat is open in', async() => {
+    expect(await goesTo(makeTab(1, 1000, [peerId]), makeTab(2, 2000, [peerId]), makeTab(3, 3000))).toBe(1);
+  });
+});

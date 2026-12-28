@@ -8,6 +8,7 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import {i18n} from '@lib/langPack';
 import type {AppDialogsManager} from '@lib/appDialogsManager';
 import type {DialogElement} from '@components/dialogElement';
+import setDialogTime from '@components/setDialogTime';
 import formatNumber from '@helpers/number/formatNumber';
 import getDialogMentionBadgeState from '@helpers/dialogMentionBadgeState';
 import {
@@ -69,7 +70,7 @@ export function createCommunityDialogListElement(
           'Chats',
           [value?.dialogs.length || 0]
         ));
-        dom.lastTimeSpan.replaceChildren();
+        setDialogTime(dom, undefined);
       }
 
       const unreadCount = value?.unreadCount || 0;
@@ -80,7 +81,6 @@ export function createCommunityDialogListElement(
         hasMentionsBadge
       } = getDialogMentionBadgeState({
         unreadCount,
-        unreadMessagesCount: value?.unreadMessagesCount || 0,
         unreadMentionsCount: value?.unreadMentionsCount || 0,
         hasUnreadBadge: unread
       });

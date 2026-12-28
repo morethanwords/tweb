@@ -79,6 +79,31 @@ describe('pending messages of two chats with the same temporary id', () => {
     expect((manager as any).findPeerIdByMids([TEMP_ID])).toBeUndefined();
   });
 
+  test('one whose chat was dropped by a difference too long is not on its way there', () => {
+    const {manager, pend} = setup();
+    pend(groupPeerId, '1');
+    expect(manager.hasOutgoingMessage(groupPeerId)).toBe(true);
+    expect(manager.hasOutgoingMessage(userPeerId)).toBe(false);
+
+    (manager as any).messagesStorageByPeerId = {};
+    expect(manager.hasOutgoingMessage(groupPeerId)).toBe(false);
+  });
+
+  test('with no chat named, one on its way in any of them counts, and one that failed does not', () => {
+    const {manager, pend} = setup();
+    expect(manager.hasOutgoingMessage()).toBe(false);
+
+    const inGroup = pend(groupPeerId, '1');
+    const inUser = pend(userPeerId, '2');
+    expect(manager.hasOutgoingMessage()).toBe(true);
+
+    inGroup.error = {type: 'CHAT_WRITE_FORBIDDEN'} as any;
+    expect(manager.hasOutgoingMessage()).toBe(true);
+
+    inUser.error = {type: 'CHAT_WRITE_FORBIDDEN'} as any;
+    expect(manager.hasOutgoingMessage()).toBe(false);
+  });
+
   test('one called off takes only its own message, and leaves the other where both the worker and the tab find it', () => {
     const {manager, handleReleasingMessage, pend, deletedFromTab} = setup();
     const inUser = pend(userPeerId, '1');

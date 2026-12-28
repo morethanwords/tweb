@@ -819,7 +819,10 @@ export class AppReactionsManager extends AppManager {
       sending.server = read(sending.server);
     }
 
-    return {reactions: read((message as Message.message).reactions), local: !!sending};
+    const reactions = read((message as Message.message).reactions);
+    // * read by the user: taken as a `min` one, the unread ones would be put back
+    if(reactions) delete reactions.pFlags.min;
+    return {reactions, local: !!sending};
   }
 
   private withStarsShown(server: MessageReactions | undefined, shown: MessageReactions): MessageReactions | undefined {

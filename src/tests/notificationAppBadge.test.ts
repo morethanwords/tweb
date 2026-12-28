@@ -152,6 +152,34 @@ test('a notification replaced or gone by itself is not kept, and clearing an acc
   }
 });
 
+test('a notification closed by hand leaves the others on screen, and what they count', async() => {
+  const shown: {tag: string, closed?: boolean, onclose?: VoidFunction}[] = [];
+  vi.stubGlobal('Notification', class {
+    static permission = 'granted';
+    tag: string;
+    closed?: boolean;
+    constructor(_title: string, options: NotificationOptions) {
+      this.tag = options.tag ?? '';
+      shown.push(this);
+    }
+    close() {
+      this.closed = true;
+    }
+  });
+  const {manager} = await start();
+  await buildStory(manager, 1, false);
+  manager.accounts.set(1, {managers: {appPeersManager: {getPeerString: async() => 'u6_hash'}} as any});
+  await manager.buildNotificationQueue({story: {peerId: 6 as PeerId, storyId: 1, hideSender: false}, accountNumber: 1});
+  const clearPendingNotifications = vi.spyOn(manager as any, 'clearPendingNotifications');
+  const hidePushNotifications = vi.spyOn(webPushApiManager, 'hidePushNotifications');
+
+  shown[0].onclose!();
+  expect(shown[1].closed).toBeUndefined();
+  expect(Object.keys((manager as any).notificationsShown)).toEqual(['story_1_6_1']);
+  expect(clearPendingNotifications).not.toHaveBeenCalled();
+  expect(hidePushNotifications).not.toHaveBeenCalled();
+});
+
 test('a page leaving clears what every account shows; a replacement that fails leaves the old one to be closed by its key', async() => {
   const closed: string[] = [];
   let fails = false;

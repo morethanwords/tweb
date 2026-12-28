@@ -365,6 +365,13 @@
     z-index: 1;
   }
 
+  &-loading {
+    display: block;
+    padding: 1rem;
+    text-align: center;
+    color: var(--secondary-text-color);
+  }
+
   &.is-countries {
     .selector-countries-emoji {
       font-size: 125%;

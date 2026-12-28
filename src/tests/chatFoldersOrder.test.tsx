@@ -7,6 +7,7 @@ import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import deferred from '@/tests/helpers/deferred';
 import createDeferredCalls, {type DeferredCall} from '@/tests/helpers/deferredCalls';
 import pause from '@helpers/schedulers/pause';
+import showFolderError from '@components/showFolderError';
 import {FOLDER_ID_ARCHIVE} from '@appManagers/constants';
 import type {DialogFilterSuggested} from '@layer';
 
@@ -58,9 +59,11 @@ vi.mock('@helpers/dom/sortable', () => ({
     constructor(options: {onSort: VoidFunction}) {
       mocks.sortable = options;
     }
-  }
+  },
+  PRESSABLE_DRAG_THRESHOLD: 0
 }));
 vi.mock('@components/popups/limit', () => ({default: () => {}}));
+vi.mock('@components/showFolderError', () => ({default: vi.fn()}));
 vi.mock('@stores/foldersSidebar', () => ({default: () => [() => false, () => {}]}));
 vi.mock('@stores/folderTags', () => ({getFolderTagColor: (): number | undefined => undefined, useFolderTagsShown: () => () => false}));
 vi.mock('@stores/premiumFeaturesHidden', () => ({default: () => () => true}));
@@ -100,7 +103,7 @@ beforeEach(async() => {
     payload: {filters: Promise.resolve(structuredClone(FILTERS)), animationData: new Promise(() => {})},
     managers: {
       dialogsStorage: {getFolderDialogs: async(): Promise<any[]> => []},
-      filtersStorage: {getSuggestedDialogsFilters: async(): Promise<any[]> => [], updateDialogFiltersOrder: vi.fn()}
+      filtersStorage: {getSuggestedDialogsFilters: async(): Promise<any[]> => [], updateDialogFiltersOrder: vi.fn().mockResolvedValue(undefined)}
     },
     container: document.createElement('div'),
     scrollable: {container: document.createElement('div')},
@@ -158,6 +161,17 @@ test('a row drawn while a drag is being saved leaves the dragged rows where they
   emit('filter_update', folder(6, 8, 'New'));
   await vi.waitFor(() => expect(rowTitles()).toHaveLength(6));
   expect(rowTitles()).toEqual(['FilterAllChats', 'D', 'A', 'B', 'C', 'New']);
+});
+
+test('an order the server refuses is told of, and the rows stay where they were dragged to', async() => {
+  const err = {type: 'FLOOD_WAIT_10'};
+  mocks.tab.managers.filtersStorage.updateDialogFiltersOrder.mockRejectedValue(err);
+  const rows = [...document.querySelectorAll('.row-sortable')];
+  rows[1].before(rows[4]);
+  mocks.sortable!.onSort();
+
+  await vi.waitFor(() => expect(showFolderError).toHaveBeenCalledWith(err, expect.any(String), mocks.tab.managers));
+  expect(rowTitles()).toEqual(['FilterAllChats', 'D', 'A', 'B', 'C']);
 });
 
 describe('the recommended folders', () => {

@@ -1643,8 +1643,7 @@ PeerProfile.Actions = () => {
   const [muted, {refetch}] = createResource(() => ({fullPeer: context.fullPeer}), () => {
     return rootScope.managers.appNotificationsManager.isPeerLocalMuted({
       peerId,
-      threadId,
-      respectType: false
+      threadId
     });
   });
 

@@ -7,6 +7,7 @@ describe('folder unread counter on dialog deletion', () => {
   const getClient = useOfflineTestClient();
 
   const FILTER_ID = 2;
+  const CONTACT_USER_ID = 990077;
   const FOLDER_ID_ALL = 0;
   const FOLDER_ID_ARCHIVE = 1;
 
@@ -196,5 +197,69 @@ describe('folder unread counter on dialog deletion', () => {
     await ask();
     expect(onCount).toHaveBeenLastCalledWith(countMessages ? others + 3 : others + 1);
     stop();
+  });
+
+  test.each([
+    ['listed in the archive', 777001, true],
+    ['below the loaded part of the archive', 777002, false]
+  ])('a chat %s, back in the main list by the server\'s answer, leaves nothing unread in the archive', (_, userId, isListed) => {
+    const dialogsStorage: any = getClient().managers.dialogsStorage;
+    const dialog = makeUserDialog(userId, 3);
+    const {peerId} = dialog;
+    dialog.folder_id = FOLDER_ID_ARCHIVE;
+    dialogsStorage.processDialogForFilters(dialog);
+    expect(snapshot(FOLDER_ID_ARCHIVE, peerId).inPeerIds).toBe(true);
+    // the list ends above the chat, while its unread mark is counted
+    if(!isListed) {
+      const {dialogs} = dialogsStorage.getFolder(FOLDER_ID_ARCHIVE);
+      dialogs.splice(dialogs.indexOf(dialog), 1);
+    }
+
+    const {folder_id: _folderId, peerId: _peerId, ...answer} = structuredClone(dialog);
+    answer.unread_count = 1;
+    dialogsStorage.saveDialog({dialog: answer, ignoreOffsetDate: true});
+
+    expect(snapshot(FOLDER_ID_ARCHIVE, peerId).inPeerIds).toBe(false);
+    expect(snapshot(FOLDER_ID_ALL, peerId).inPeerIds).toBe(true);
+  });
+
+  test('a chat below the loaded part, archived by the server\'s answer, leaves nothing unread in a folder without the archive', () => {
+    const {dialogsStorage, filtersStorage}: any = getClient().managers;
+    const dialog = makeUserDialog(777003, 3);
+    const {peerId} = dialog;
+    filtersStorage.getFilter(FILTER_ID).pFlags.exclude_archived = true;
+    expect(snapshot(FILTER_ID, peerId).inPeerIds).toBe(true);
+    for(const id of [FOLDER_ID_ALL, FILTER_ID]) {
+      const {dialogs} = dialogsStorage.getFolder(id);
+      dialogs.splice(dialogs.indexOf(dialog), 1);
+    }
+
+    const {folder_id: _folderId, peerId: _peerId, ...answer} = structuredClone(dialog);
+    // * one of groups alone, where the chat was never counted
+    filtersStorage.saveDialogFilter({...structuredClone(filtersStorage.getFilter(FILTER_ID)), id: 3, pFlags: {groups: true}}, false);
+    const modify = vi.spyOn(dialogsStorage, 'modifyFolderUnreadCount');
+    dialogsStorage.saveDialog({dialog: {...answer, folder_id: FOLDER_ID_ARCHIVE}, ignoreOffsetDate: true});
+    // * a folder it was not counted in is not recounted: each such call has every tab ask for the folder anew
+    const removedFrom = modify.mock.calls.filter((args) => args[6]).map(([folderId]) => folderId);
+    modify.mockRestore();
+    expect(removedFrom.sort()).toEqual([FOLDER_ID_ALL, FILTER_ID].sort());
+
+    expect(snapshot(FOLDER_ID_ALL, peerId).inPeerIds).toBe(false);
+    expect(snapshot(FILTER_ID, peerId).inPeerIds).toBe(false);
+    expect(snapshot(FOLDER_ID_ARCHIVE, peerId).inPeerIds).toBe(true);
+  });
+
+  it('moves a chat in and out of a folder of contacts as its user becomes one and stops being one', () => {
+    const {appUsersManager, dialogsStorage} = getClient().managers as any;
+    const dialog = makeUserDialog(CONTACT_USER_ID, 1);
+    const held = () => dialogsStorage.getFolderDialogs(FILTER_ID, false).includes(dialog);
+    const saveUser = (contact: boolean) => appUsersManager.saveApiUsers([{
+      _: 'user', id: CONTACT_USER_ID, access_hash: '0', first_name: 'Delete', last_name: 'Test', pFlags: contact ? {contact: true} : {}
+    }]);
+    expect(held()).toBe(true);
+    saveUser(false);
+    expect(held()).toBe(false);
+    saveUser(true);
+    expect(held()).toBe(true);
   });
 });

@@ -6,7 +6,7 @@ import Button from '@components/button';
 import {i18n, LangPackKey, join} from '@lib/langPack';
 import copy from '@helpers/object/copy';
 import partition from '@helpers/array/partition';
-import applyFolderChatsChoice from '@components/sidebarLeft/tabs/includedChatsChoice';
+import applyFolderChatsChoice, {getFolderInputPeers} from '@components/sidebarLeft/tabs/includedChatsChoice';
 import {REAL_FOLDERS} from '@appManagers/constants';
 import LIMIT_DEFAULTS from '@config/limitDefaults';
 import rootScope from '@lib/rootScope';
@@ -162,7 +162,12 @@ const IncludedChats: Component = () => {
         offeredFlags: Object.keys(details),
         chosenFlags: flagKeys as string[],
         peerIds,
-        inputPeers: await Promise.all(peerIds.map((peerId) => tab.managers.appPeersManager.getInputPeerById(peerId))),
+        inputPeers: await getFolderInputPeers({
+          filter,
+          peerIds,
+          myId: rootScope.myId,
+          getInputPeer: (peerId) => tab.managers.appPeersManager.getInputPeerById(peerId)
+        }),
         myId: rootScope.myId
       });
 

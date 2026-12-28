@@ -7,7 +7,8 @@ import {saveNewChatAvatar} from '@components/communities/communityEditState';
 import I18n, {i18n} from '@lib/langPack';
 import ButtonCorner from '@components/buttonCorner';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
-import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import Section from '@components/section';
 import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
 import {handleMissingInvitees} from '@components/addChatUsers';
@@ -188,6 +189,11 @@ const NewGroup: Component = () => {
         toggle();
       });
     }, {listenerSetter: tab.listenerSetter});
+
+    tab.listenerSetter.add(groupNameInputField.input)('keydown', (e) => {
+      if(e.key !== 'Enter' || e.repeat || isImeKeyEvent(e)) return;
+      if(nextBtn.classList.contains('is-visible') && !nextBtn.disabled) simulateClickEvent(nextBtn);
+    });
 
     const section = unwrapSolidElement(
       <Section>

@@ -7,6 +7,7 @@ import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import useCommunityTabGuard from '@components/communities/useCommunityTabGuard';
 import styles from '@components/communities/addChatToCommunity.module.scss';
 import type {AppAddChatToCommunityTab} from '@components/solidJsTabs/tabs';
+import type SliderSuperTab from '@components/sliderTab';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export default function AddChatToCommunity() {
@@ -16,7 +17,9 @@ export default function AddChatToCommunity() {
   const botsPromise = tab.managers.appCommunitiesManager.getBotsToAdd();
   const candidatesPromise = Promise.all([chatsPromise, botsPromise]);
 
-  const openChatSettings = async(peerId: PeerId) => {
+  const openChatSettings = async(peerId: PeerId, creationTab?: SliderSuperTab) => {
+    // * a new chat may be created after the user has left, for Add Chat or for another new chat
+    if(creationTab && !tab.slider.getHistory().includes(creationTab)) return;
     const settingsTab = tab.slider.createTab(hotReloadGuard.tabs.AppCommunityChatSettingsTab);
     await settingsTab.open({
       communityId: tab.payload.communityId,
@@ -28,17 +31,19 @@ export default function AddChatToCommunity() {
     tab.slider.removeTabFromHistory(tab);
   };
   const createGroup = () => {
-    tab.slider.createTab(hotReloadGuard.tabs.AppNewGroupTab).open({
+    const newTab = tab.slider.createTab(hotReloadGuard.tabs.AppNewGroupTab);
+    newTab.open({
       peerIds: [],
       asChannel: true,
       openAfter: false,
-      onCreate: (chatId) => openChatSettings(chatId.toPeerId(true))
+      onCreate: (chatId) => openChatSettings(chatId.toPeerId(true), newTab)
     });
   };
   const createChannel = () => {
-    tab.slider.createTab(hotReloadGuard.tabs.AppNewChannelTab).open({
+    const newTab = tab.slider.createTab(hotReloadGuard.tabs.AppNewChannelTab);
+    newTab.open({
       openAfter: false,
-      onCreate: (chatId) => openChatSettings(chatId.toPeerId(true))
+      onCreate: (chatId) => openChatSettings(chatId.toPeerId(true), newTab)
     });
   };
 

@@ -5,7 +5,7 @@ import '@helpers/peerIdPolyfill';
 import type {DialogFilter, ExportedChatlistInvite} from '@layer';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
-const mocks = vi.hoisted(() => ({tab: undefined as any}));
+const mocks = vi.hoisted(() => ({tab: undefined as any, renderResults: vi.fn(), toastNew: vi.fn()}));
 
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({useSuperTab: () => [mocks.tab]}));
 vi.mock('@components/solidJsTabs/promiseCollector', () => ({usePromiseCollector: () => ({collect: () => {}})}));
@@ -47,7 +47,7 @@ vi.mock('@components/appSelectPeers', () => ({
     public addInitial(peerIds: PeerId[]) {
       peerIds.forEach((peerId) => this.selected.add(peerId));
     }
-    public async renderResultsFunc() {}
+    public renderResultsFunc = mocks.renderResults;
     public add() {}
     public remove() {}
   }
@@ -56,7 +56,8 @@ vi.mock('@components/appSelectPeers', () => ({
 vi.mock('@lib/lottie/lottiePlayer', () => ({default: class {}}));
 vi.mock('@components/wrappers/folderTitle', () => ({default: () => new Promise(() => {})}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
-vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
+vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
+vi.mock('@components/popups/limit', () => ({default: vi.fn()}));
 
 
 const FILTER_ID = 4;
@@ -68,7 +69,8 @@ describe('a shared folder\'s link, its chats saved', () => {
   let dispose: VoidFunction;
   afterEach(() => dispose?.());
 
-  it('keeps the name the link has: only its chats go to the server', async() => {
+  async function openLink(includePeerIds: PeerId[], getPeer: (peerId: PeerId) => any) {
+    mocks.renderResults.mockClear();
     const chatlistInvite: ExportedChatlistInvite = {
       _: 'exportedChatlistInvite',
       title: 'Friends',
@@ -83,13 +85,13 @@ describe('a shared folder\'s link, its chats saved', () => {
           id: FILTER_ID,
           pFlags: {has_my_invites: true},
           title: {_: 'textWithEntities', text: 'Folder', entities: []},
-          includePeerIds: CHANNEL_PEER_IDS
+          includePeerIds
         } as Partial<DialogFilter.dialogFilterChatlist>,
         chatlistInvite
       },
       managers: {
         filtersStorage: {editExportedInvite},
-        appPeersManager: {getPeer: async() => ({_: 'channel', id: 1, pFlags: {}})}
+        appPeersManager: {getPeer: async(peerId: PeerId) => getPeer(peerId)}
       },
       container: document.createElement('div'),
       header: document.createElement('div'),
@@ -105,8 +107,30 @@ describe('a shared folder\'s link, its chats saved', () => {
     stubBrowserGlobals();
     const {default: SharedFolder} = await import('@components/sidebarLeft/tabs/sharedFolder');
     dispose = render(() => <SharedFolder />, document.createElement('div'));
+    return {editExportedInvite};
+  }
+
+  const makeChannel = (peerId: PeerId) => ({_: 'channel', id: peerId.toChatId(), pFlags: {}});
+
+  it('keeps the name the link has: only its chats go to the server', async() => {
+    const {editExportedInvite} = await openLink(CHANNEL_PEER_IDS, makeChannel);
     (mocks.tab.header as HTMLElement).querySelector<HTMLElement>('.btn-confirm')!.click();
 
     expect(editExportedInvite).toHaveBeenCalledWith(FILTER_ID, URL, CHANNEL_PEER_IDS);
+    await vi.waitFor(() => expect(mocks.tab.close).toHaveBeenCalledTimes(1));
+
+    editExportedInvite.mockRejectedValueOnce({type: 'INVITE_SLUG_EXPIRED'});
+    const confirmBtn = (mocks.tab.header as HTMLElement).querySelector<HTMLElement>('.btn-confirm')!;
+    confirmBtn.removeAttribute('disabled');
+    confirmBtn.click();
+    await vi.waitFor(() => expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'SharedFolder.Link.Expired'}));
+    expect(mocks.tab.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the chats of the folder with one of them not loaded', async() => {
+    const notLoaded = (300 as ChatId).toPeerId(true);
+    await openLink([notLoaded, ...CHANNEL_PEER_IDS], (peerId) => peerId === notLoaded ? undefined : makeChannel(peerId));
+
+    await vi.waitFor(() => expect(mocks.renderResults).toHaveBeenCalledWith(CHANNEL_PEER_IDS));
   });
 });

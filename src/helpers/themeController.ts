@@ -18,7 +18,7 @@ import {TelegramWebViewTheme} from '@types';
 import windowSize from '@helpers/windowSize';
 import liteMode from '@helpers/liteMode';
 import {untrack} from 'solid-js';
-import {useAppSettings} from '@stores/appSettings';
+import {setAppSettingsSilent, useAppSettings} from '@stores/appSettings';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
 import {logger} from '@lib/logger';
 import pause from '@helpers/schedulers/pause';
@@ -226,6 +226,7 @@ export class ThemeController {
   // the wallpaper re-render inside the theme-switch view transition so it's captured in sync.
   public appChatBackground: AppChatBackground;
   private applied: boolean;
+  private savingThemes: Promise<void> | undefined;
   public isAppTheme = true;
 
   constructor() {
@@ -239,9 +240,20 @@ export class ThemeController {
     rootScope.addEventListener('account_switched', setWorkerThemeParams);
 
     const themeKey = joinDeepPath('settings', 'theme');
+    const themesKey = joinDeepPath('settings', 'themes');
     rootScope.addEventListener('settings_updated', ({key, value, writtenElsewhere}) => {
       if(key === joinDeepPath('settings', 'increaseContrast')) {
         this.setTheme();
+        return;
+      }
+      if(key === themesKey) {
+        // * a wallpaper or a colour theme picked in another tab: this tab's own pick is applied by whoever saves it
+        if(this.applied && !this.savingThemes) {
+          // * put in whole: merged into the ones here by id (0 for every colour), a wallpaper would stay the same object,
+          // * which the chat background takes for the one it already shows
+          setAppSettingsSilent('themes', value);
+          this.setTheme();
+        }
         return;
       }
       if(key !== themeKey || writtenElsewhere) return;
@@ -716,7 +728,7 @@ export class ThemeController {
     let savePromise: Promise<void> | undefined;
     // Pass the settings object from newAppTheme so setBackgroundDocument writes its computed highlighting colour into the theme we save, and install it synchronously before applyCurrentTheme reads it.
     await this.AppBackgroundTab.setBackgroundDocument(effectiveWallpaper, targetSettings, () => {
-      const [appSettings, setAppSettings] = useAppSettings();
+      const [appSettings] = useAppSettings();
       const themes = appSettings.themes.slice();
       let idx = themes.indexOf(currentTheme);
       if(idx < 0) idx = themes.findIndex((t) => t.name === themeName);
@@ -725,7 +737,7 @@ export class ThemeController {
       } else {
         themes[idx] = newAppTheme;
       }
-      savePromise = setAppSettings('themes', themes);
+      savePromise = this.saveThemes(themes);
     });
     await savePromise;
     // Don't dispatch 'theme_change' here: setBackgroundDocument's onReady chain already calls
@@ -761,15 +773,26 @@ export class ThemeController {
       this.getThemeSettings(factoryTheme).wallpaper!;
   }
 
+  /** The only way to write the themes: the tab that writes them applies them itself, not by the event that tells of the write */
+  public saveThemes(themes: AppTheme[]) {
+    const [, setAppSettings] = useAppSettings();
+    const saving = this.savingThemes = setAppSettings('themes', themes);
+    saving.catch(noop).finally(() => {
+      if(this.savingThemes === saving) this.savingThemes = undefined;
+    });
+    return saving;
+  }
+
   // Must go through the appSettings store setter: getThemeSettings() returns a readonly store node, so a direct
   // assignment is silently dropped. The store updates synchronously.
   public setWallpaperForCurrentTheme(wallpaper: AppThemeSettings['wallpaper'], highlightingColor: string) {
     const theme = this.getTheme();
-    const [appSettings, setAppSettings] = useAppSettings();
+    const [appSettings] = useAppSettings();
     const themes = appSettings.themes.slice();
     let idx = themes.indexOf(theme);
     if(idx < 0) idx = themes.findIndex((t) => t.name === theme.name);
-    if(idx < 0) return Promise.resolve();
+    // settings saved before a theme was added do not have it, and getTheme() gives the factory one
+    if(idx < 0) idx = themes.push(theme) - 1;
 
     const t = themes[idx];
     let settings: AppTheme['settings'];
@@ -784,7 +807,7 @@ export class ThemeController {
       settings = {...(t.settings as any), wallpaper, highlightingColor} as any;
     }
     themes[idx] = {...t, settings};
-    return setAppSettings('themes', themes);
+    return this.saveThemes(themes);
   }
 
   public applyTheme(theme: Theme | AppTheme, element = document.documentElement, saveToCache?: boolean) {

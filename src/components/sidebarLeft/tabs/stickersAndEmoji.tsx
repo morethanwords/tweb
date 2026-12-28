@@ -2,7 +2,7 @@ import {Component, createResource, onMount, Show} from 'solid-js';
 import assumeType from '@helpers/assumeType';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import positionElementByIndex from '@helpers/dom/positionElementByIndex';
-import Sortable from '@helpers/dom/sortable';
+import Sortable, {PRESSABLE_DRAG_THRESHOLD} from '@helpers/dom/sortable';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
 import {StickerSet, MessagesAllStickers} from '@layer';
 import {i18n, LangPackKey} from '@lib/langPack';
@@ -289,7 +289,9 @@ const StickersAndEmoji: Component = () => {
           .map((el) => (el as HTMLElement).dataset.id)
           .filter((id): id is string => id !== undefined);
           tab.managers.appStickersManager.reorderStickerSets(order);
-        }
+        },
+        scrollable: tab.scrollable,
+        threshold: PRESSABLE_DRAG_THRESHOLD
       });
 
       tab.scrollable.append(section);

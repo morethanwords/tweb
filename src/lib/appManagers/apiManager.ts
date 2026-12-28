@@ -745,7 +745,8 @@ export class ApiManager extends ApiManagerMethods {
       }
     };
 
-    setTimeout(clear, 1e3);
+    // with the keys gone sooner, auth.logOut is never sent over a slow connection and the session stays active in Devices
+    setTimeout(clear, 3e3);
 
     return Promise.all(logoutPromises).catch((error) => {
       error.handled = true;

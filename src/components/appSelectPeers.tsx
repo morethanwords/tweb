@@ -10,7 +10,7 @@ import rootScope from '@lib/rootScope';
 import Scrollable from '@components/scrollable';
 import {FocusDirection} from '@helpers/fastSmoothScroll';
 import CheckboxField, {CheckboxFieldOptions} from '@components/checkboxField';
-import {i18n, LangPackKey} from '@lib/langPack';
+import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import findUpAttribute from '@helpers/dom/findUpAttribute';
 import {ROW_SELECTION_CHECKBOX_CLASS, ROW_SELECTION_MEDIA_CLASS, ROW_WITH_CHECKBOX_AND_MEDIA_CLASS} from '@components/rowFieldClasses';
 import cancelEvent from '@helpers/dom/cancelEvent';
@@ -645,6 +645,7 @@ export default class AppSelectPeers {
   }
 
   public destroy() {
+    this.tempIds = {}; // what is still loading has nowhere to go
     this.middlewareHelper.destroy();
     this.emptySearchPlaceholderMiddlewareHelper?.destroy();
     this.listenerSetter.removeAll();
@@ -762,7 +763,7 @@ export default class AppSelectPeers {
       !this.offsetIndex &&
       this.folderId === FOLDER_ID_ALL &&
       this.peerType.includes('dialogs') &&
-      (!this.query || await this.managers.appUsersManager.testSelfSearch(this.query))
+      (!this.query || await this.managers.appUsersManager.testSelfSearch(this.query, I18n.format('SavedMessages', true)))
     ) {
       await this.renderResultsFunc([rootScope.myId]);
     }
@@ -882,13 +883,17 @@ export default class AppSelectPeers {
     }
 
     const isGlobalSearch = this.peerType.includes('contacts');
+    const pageCount = windowSize.height / 56 * 1.25 | 0;
 
     if(!this.cachedContacts) {
       const {middleware} = this.getTempId('contacts');
-      const promise = Promise.all([
-        isGlobalSearch ? this.managers.appUsersManager.getContactsPeerIds(this.query) : [] as PeerId[],
-        this.query ? this.managers.appUsersManager.searchContacts(this.query) : undefined
-      ]);
+      // a search the server refused leaves what is found here
+      const searchPromise = this.query ?
+        this.managers.appUsersManager.searchContacts(this.query).catch((): undefined => undefined) :
+        undefined;
+      const promise: Promise<PeerId[]> = isGlobalSearch ?
+        this.managers.appUsersManager.getContactsPeerIds(this.query) :
+        Promise.resolve([]);
 
       promise.catch(() => {
         if(!middleware()) {
@@ -898,36 +903,65 @@ export default class AppSelectPeers {
         this.loadedWhat.contacts = true;
       });
 
-      const [cachedContacts, searchResult] = await promise;
+      const filter = (peerIds: PeerId[]) => this.chatRightsActions ?
+        filterAsync(peerIds, (peerId) => this.filterByRights(peerId)) :
+        peerIds;
+      const contacts = (await filter(await promise)).slice();
       if(!middleware()) {
         return;
       }
 
-      if(searchResult) {
-        let resultPeerIds = isGlobalSearch ? searchResult.my_results.concat(searchResult.results) : searchResult.my_results;
-
-        if(this.chatRightsActions) {
-          resultPeerIds = await filterAsync(resultPeerIds, (peerId) => this.filterByRights(peerId));
-          if(!middleware()) {
-            return;
-          }
+      if(searchPromise) {
+        await this.renderResultsFunc(contacts.splice(0, pageCount), undefined, 'contacts');
+        if(!middleware()) {
+          return;
         }
 
+        // rows of the previous search would take clicks for as long as the server is answering
+        this.mountList();
+        if(this.getRowCount()) {
+          this.processPlaceholderOnResults();
+        } else {
+          const loading = i18n('Loading');
+          loading.classList.add('selector-loading');
+          this.emptySearchPlaceholderHideSetter?.(true);
+          this.list.after(loading);
+          const onEnd = () => loading.remove();
+          searchPromise.then(onEnd);
+          this.middlewareHelperLoader.get().onClean(onEnd);
+        }
+      }
+
+      const searchResult = await searchPromise;
+      if(!middleware()) {
+        return;
+      }
+
+      let peerIds = contacts;
+      if(searchResult) {
+        let resultPeerIds = isGlobalSearch ? searchResult.my_results.concat(searchResult.results) : searchResult.my_results;
         if(!this.peerType.includes('dialogs')) {
           resultPeerIds = resultPeerIds.filter((peerId) => peerId.isUser());
         }
 
-        this.cachedContacts = filterUnique(cachedContacts.concat(resultPeerIds));
-      } else this.cachedContacts = cachedContacts.slice();
+        resultPeerIds = await filter(resultPeerIds);
+        if(!middleware()) {
+          return;
+        }
+
+        peerIds = filterUnique(contacts.concat(resultPeerIds));
+      }
+
+      this.cachedContacts = peerIds;
     }
 
     const cachedContacts = this.cachedContacts;
-    const pageCount = windowSize.height / 56 * 1.25 | 0;
     const arr = cachedContacts.splice(0, pageCount);
     await this.renderResultsFunc(arr, undefined, 'contacts');
 
-    if(this.cachedContacts === cachedContacts && !cachedContacts.length) {
-      this.loadedWhat.contacts = true;
+    // * told either way: a page whose rows were all left out is not the end of the list
+    if(this.cachedContacts === cachedContacts) {
+      this.loadedWhat.contacts = !cachedContacts.length;
     }
   }
 

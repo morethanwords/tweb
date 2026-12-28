@@ -711,6 +711,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
         if(this.sortedList.has(peerId)) {
           this.sortedList.delete(peerId, false);
         }
+        this.deselectDialog(peerId);
       }
     }
 
@@ -831,6 +832,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
         } else {
           this.deleteDialog(dialog);
         }
+        this.deselectDialog(peerId);
       }
     });
   }
@@ -853,6 +855,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       } else if(this.getDialogElement(peerId)) {
         this.deleteDialog(dialog);
       }
+      this.deselectDialog(peerId);
       return;
     }
 
@@ -861,10 +864,16 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
         this.deleteDialog(dialog);
       }
 
+      this.deselectDialog(peerId);
       return;
     }
 
     return super.applyDialogUpdate(dialog, seq);
+  }
+
+  /** For a chat that left the list. One that only went below the loaded rows stays selected */
+  private deselectDialog(peerId: PeerId) {
+    if(this.appDialogsManager.xd === this) this.appDialogsManager.selection.deselectKey(peerId);
   }
 
   public setCallStatus(dom: DialogDom, visible: boolean) {

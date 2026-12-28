@@ -14,7 +14,7 @@ describe('a message sent at the time picked for it', () => {
     const managers: any = getClient().managers;
     const {appMessagesManager, apiUpdatesManager} = managers;
     const routeNotification = managers.appNotificationsManager.routeNotification = vi.fn();
-    appMessagesManager.getNotifyPeerSettings = async() => ({muted, soundOff: false, peerTypeNotifySettings: {}});
+    appMessagesManager.getNotifyPeerSettings = async() => ({muted, soundOff: false, showPreview: true});
     apiUpdatesManager.shouldWaitForSync = () => false;
     appMessagesManager.flushStoragesByPeerId(userId);
 

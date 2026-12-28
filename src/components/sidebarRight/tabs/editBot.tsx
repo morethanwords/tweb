@@ -34,8 +34,7 @@ async function loadEditBotData(
   peerId: PeerId
 ) {
   const botId = peerId.toUserId();
-  const [bioMaxLength, botInfo, joinedCommunities, userFull] = await Promise.all([
-    tab.managers.apiManager.getLimit('bio'),
+  const [botInfo, joinedCommunities, userFull] = await Promise.all([
     tab.managers.appProfileManager.getBotInfo(botId),
     tab.managers.appCommunitiesManager
     .getJoinedCommunities()
@@ -48,13 +47,19 @@ async function loadEditBotData(
   return {
     botId,
     peerId,
-    bioMaxLength,
     user: user as User.user,
     botInfo,
     joinedCommunities,
     verifierSettings: userFull?.bot_info?.verifier_settings
   };
 }
+
+// limits of a bot, not of the owner's own name and bio: tdesktop's kNameLimit and kAboutLimit for bots.setBotInfo
+const BOT_NAME_MAX_LENGTH = 64;
+const BOT_ABOUT_MAX_LENGTH = 120;
+
+/** As the field gives it back (`getRichValueWithCaret`): it reports the text it is filled with, which is no edit */
+const toFieldValue = (text = '') => text.replace(/\u00A0/g, ' ');
 
 type EditBotData = Awaited<ReturnType<typeof loadEditBotData>>;
 
@@ -79,8 +84,11 @@ export default EditBot;
 function EditBotForm(props: {data: EditBotData}) {
   const [tab] = useSuperTab<typeof AppEditBotTab>();
   const initialUsername = getPeerEditableUsername(props.data.user);
-  const [firstName, setFirstName] = createSignal(props.data.user.first_name);
-  const [about, setAbout] = createSignal(props.data.botInfo.about || '');
+  // what is saved here is the name for every language without its own, while the user carries the one in this account's language
+  const initialName = toFieldValue(props.data.botInfo.name || props.data.user.first_name);
+  const initialAbout = toFieldValue(props.data.botInfo.about);
+  const [firstName, setFirstName] = createSignal(initialName);
+  const [about, setAbout] = createSignal(initialAbout);
   const [usernameField, setUsernameField] = createSignal<InputField>();
   const [hasAvatarPreview, setHasAvatarPreview] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
@@ -90,12 +98,12 @@ function EditBotForm(props: {data: EditBotData}) {
     uploadAvatar = payload;
     setHasAvatarPreview(!!payload);
   });
-  const profileChanged = () => {
-    return firstName() !== props.data.user.first_name ||
-      about() !== (props.data.botInfo.about || '');
-  };
-  const isDirty = createMemo(() => profileChanged() || hasAvatarPreview());
-  const canSave = () => isDirty() && !saving();
+  const isNameChanged = () => firstName() !== initialName;
+  const isAboutChanged = () => about() !== initialAbout;
+  const isDirty = createMemo(() => isNameChanged() || isAboutChanged() || hasAvatarPreview());
+  const isValid = () => (!isNameChanged() || !!firstName().trim() && [...firstName()].length <= BOT_NAME_MAX_LENGTH) &&
+    (!isAboutChanged() || [...about()].length <= BOT_ABOUT_MAX_LENGTH);
+  const canSave = () => isDirty() && !saving() && isValid();
 
   onCleanup(() => {
     avatarEdit.clear();
@@ -107,13 +115,15 @@ function EditBotForm(props: {data: EditBotData}) {
       return;
     }
 
-    const promises: Promise<unknown>[] = [
-      tab.managers.appProfileManager.setBotInfo(
+    const promises: Promise<unknown>[] = [];
+    if(isNameChanged() || isAboutChanged()) {
+      promises.push(tab.managers.appProfileManager.setBotInfo(
         props.data.botId,
-        firstName(),
-        about()
-      )
-    ];
+        isNameChanged() ? firstName() : undefined,
+        isAboutChanged() ? about() : undefined
+      ));
+    }
+
     if(uploadAvatar) {
       const {file: fileFn, video: videoFn, videoStartTs} = uploadAvatar;
       promises.push(Promise.all([fileFn(), videoFn?.()]).then(
@@ -171,14 +181,14 @@ function EditBotForm(props: {data: EditBotData}) {
           <InputFieldTsx
             label="EditProfile.FirstNameLabel"
             name="first-name"
-            maxLength={70}
+            maxLength={BOT_NAME_MAX_LENGTH}
             value={firstName()}
             onRawInput={setFirstName}
           />
           <InputFieldTsx
             label="DescriptionPlaceholder"
             name="bio"
-            maxLength={props.data.bioMaxLength}
+            maxLength={BOT_ABOUT_MAX_LENGTH}
             value={about()}
             onRawInput={setAbout}
           />

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
       leave: vi.fn(async() => {}),
       delete: vi.fn(async() => {})
     },
+    appMessagesManager: {flushHistory: vi.fn(async() => {})},
     appPeersManager: {
       isSavedDialog: vi.fn(async() => false),
       getDialogType: vi.fn(async() => 'megagroup')
@@ -319,6 +320,36 @@ describe('the owner leaving', () => {
     await pressLeave();
 
     await vi.waitFor(() => expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'}));
+  });
+
+  describe('of a basic group, which stays in the list once left', () => {
+    const {flushHistory} = mocks.managers.appMessagesManager;
+
+    const deleteForOneself = async(peerType: 'group' | 'megagroup') => {
+      appChatsManager.isChannel.mockResolvedValue(peerType !== 'group');
+      appChatsManager.getFutureCreatorAfterLeave.mockResolvedValue(undefined);
+      await showDeleteDialogPopup(PEER_ID, peerType);
+      await click(mocks.popups[0], 'DeleteMegaMenu', new Set());
+      await vi.waitFor(() => expect(appChatsManager.leave).toHaveBeenCalledWith(CHAT_ID));
+    };
+
+    test('clears it from the list too', async() => {
+      await deleteForOneself('group');
+      await vi.waitFor(() => expect(flushHistory).toHaveBeenCalledWith({peerId: PEER_ID}));
+    });
+
+    test('clears it even when it had been left before', async() => {
+      appChatsManager.leave.mockImplementationOnce(() => fail('USER_NOT_PARTICIPANT'));
+      await deleteForOneself('group');
+      await vi.waitFor(() => expect(flushHistory).toHaveBeenCalledWith({peerId: PEER_ID}));
+      expect(mocks.toastNew).not.toHaveBeenCalled();
+    });
+
+    test('leaves the history of a supergroup alone', async() => {
+      await deleteForOneself('megagroup');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(flushHistory).not.toHaveBeenCalled();
+    });
   });
 
   test('is not asked when the chat is deleted for everyone', async() => {

@@ -1,3 +1,4 @@
+import noop from '@helpers/noop';
 import AccountController from '@lib/accounts/accountController';
 import telegramMeWebManager from '@lib/telegramMeWebManager';
 import webPushApiManager from '@lib/webPushApiManager';
@@ -20,5 +21,7 @@ export function cleanUpLastAccount(stillNobody?: () => Promise<boolean>) {
 }
 
 export default function cleanUpSignedOut() {
+  // the browser keeps the last account's count: what sets it (UiNotificationsManager) starts with a signed-in app only
+  (navigator as any).setAppBadge?.(0).catch(noop);
   return cleanUpLastAccount(isNobodySignedIn);
 }

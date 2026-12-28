@@ -24,7 +24,8 @@ const convertment = [
 
 const PREPENDED_FILTERS = REAL_FOLDERS.size;
 
-const OPTIONAL_FILTER_FIELDS = ['color', 'emoticon'] as const;
+// * a shared folder has no excluded chats at all
+const OPTIONAL_FILTER_FIELDS = ['color', 'emoticon', 'exclude_peers', 'excludePeerIds'] as const;
 
 const LOCAL_FILTER: DialogFilter.dialogFilter = {
   _: 'dialogFilter',
@@ -56,6 +57,8 @@ export default class FiltersStorage extends AppManager {
   private syncAfterEdits: boolean;
   // a folder made while another is on its way would take the same id and overwrite it
   private creatingFilterIds = new Set<number>();
+  // whether each was unread as it was opened
+  private openedPeerIds: Map<PeerId, boolean> = new Map();
 
   protected after() {
     this.clear(true);
@@ -186,6 +189,10 @@ export default class FiltersStorage extends AppManager {
     }
 
     const order = update.order.slice();
+    if(!this.rootScope.premium && indexOfAndSplice(order, FOLDER_ID_ALL) !== undefined) {
+      order.unshift(FOLDER_ID_ALL);
+    }
+
     if(!order.includes(FOLDER_ID_ARCHIVE)) {
       order.splice(order[0] === FOLDER_ID_ALL ? 1 : 0, 0, FOLDER_ID_ARCHIVE);
     }
@@ -242,11 +249,11 @@ export default class FiltersStorage extends AppManager {
       return false;
     }
 
-    if(pFlags.exclude_read && !this.appMessagesManager.isDialogUnread(dialog)) {
+    if(pFlags.exclude_read && !this.openedPeerIds.get(peerId) && !this.isUnreadOrMentioned(dialog)) {
       return false;
     }
 
-    if(pFlags.exclude_muted && this.appNotificationsManager.isPeerLocalMuted({peerId}) && !(dialog.unread_mentions_count && dialog.unread_count)) {
+    if(pFlags.exclude_muted && this.appNotificationsManager.isPeerLocalMuted({peerId}) && !dialog.unread_mentions_count) {
       return false;
     }
 
@@ -275,6 +282,22 @@ export default class FiltersStorage extends AppManager {
     }
 
     return false;
+  }
+
+  private isUnreadOrMentioned(dialog: Dialog) {
+    return !!dialog.unread_mentions_count || this.appMessagesManager.isDialogUnread(dialog);
+  }
+
+  /** The chats shown in the tabs of the account: one that was unread stays in the folders without read chats till it is closed (tdesktop's `History::setFakeUnreadWhileOpened`) */
+  public setOpenedPeerIds(peerIds: PeerId[]) {
+    const was = this.openedPeerIds;
+    this.openedPeerIds = new Map(peerIds.map((peerId) => {
+      const dialog = this.appMessagesManager.getDialogOnly(peerId);
+      return [peerId, was.get(peerId) ?? (!!dialog && this.isUnreadOrMentioned(dialog))];
+    }));
+    was.forEach((wasUnread, peerId) => {
+      if(wasUnread && !this.openedPeerIds.has(peerId)) this.dialogsStorage.processChangedUnreadOrUnmuted(peerId);
+    });
   }
 
   public testDialogForFilterId(dialog: Dialog, filterId: number) {
@@ -567,6 +590,13 @@ export default class FiltersStorage extends AppManager {
   }
 
   private applyServerFiltersMeta(dialogFilters: MessagesDialogFilters) {
+    // * the server may name All chats at the place it was given with Premium: without it that can no longer be changed, and All chats is first (as in TDLib and tdesktop)
+    if(!this.rootScope.premium) {
+      const {filters} = dialogFilters;
+      const allChats = findAndSplice(filters, (filter) => filter._ === 'dialogFilterDefault');
+      if(allChats) filters.unshift(allChats);
+    }
+
     this.setTagsEnabled(!!dialogFilters.pFlags?.tags_enabled);
     this.markServerListKnown();
   }
@@ -697,7 +727,7 @@ export default class FiltersStorage extends AppManager {
       // a flag the folder no longer has is a field the new one leaves out, and merging would keep the old value: a colour taken off would go on tagging its chats
       for(const key of OPTIONAL_FILTER_FIELDS) {
         if(!(key in filter)) {
-          delete (oldFilter as DialogFilter.dialogFilter)[key];
+          delete (oldFilter as Partial<DialogFilter.dialogFilter>)[key];
         }
       }
 
@@ -790,10 +820,12 @@ export default class FiltersStorage extends AppManager {
 
   /** The link's chats only: its name stays what it is, as tdesktop edits them (edit_filter_links.cpp, `f_peers` alone). */
   public editExportedInvite(id: number, slug: string, peerIds: PeerId[]) {
+    // * as the folder names them: the id alone does not tell a channel not loaded here from a basic group
+    const inputPeers = new Map(this.getFilter(id).include_peers.map((inputPeer) => [this.appPeersManager.getPeerId(inputPeer), inputPeer]));
     return this.apiManager.invokeApi('chatlists.editExportedInvite', {
       chatlist: this.getChatlistInput(id),
       slug,
-      peers: peerIds.map((peerId) => this.appPeersManager.getInputPeerById(peerId))
+      peers: peerIds.map((peerId) => inputPeers.get(peerId) ?? this.appPeersManager.getInputPeerById(peerId))
     });
   }
 
@@ -838,9 +870,7 @@ export default class FiltersStorage extends AppManager {
       processResult: (updates) => {
         this.apiUpdatesManager.processUpdateMessage(updates);
         const update = (updates as Updates.updates).updates.find((update) => update._ === 'updateDialogFilter') as Update.updateDialogFilter;
-        const filterId = update.id;
-        this.rootScope.dispatchEvent('filter_joined', this.getFilter(filterId));
-        return filterId;
+        return update.id;
       }
     });
   }

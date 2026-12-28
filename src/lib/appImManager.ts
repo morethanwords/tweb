@@ -96,6 +96,7 @@ import CacheStorageController from '@lib/files/cacheStorage';
 import themeController from '@helpers/themeController';
 import {pinObjectURL} from '@helpers/objectUrl';
 import overlayCounter from '@helpers/overlayCounter';
+import contextMenuController from '@helpers/contextMenuController';
 import appDialogsManager from '@lib/appDialogsManager';
 import idleController from '@helpers/idleController';
 import EventListenerBase from '@helpers/eventListenerBase';
@@ -193,6 +194,7 @@ import useLockScreenShortcut from '@appManagers/utils/useLockScreenShortcut';
 import IS_WEB_APP_BROWSER_SUPPORTED from '@environment/webAppBrowserSupport';
 import createChatAudio, {ChatAudioController} from '@components/chat/audio';
 import AudioAssetPlayer from '@helpers/audioAssetPlayer';
+import {joinDeepPath} from '@helpers/object/setDeepProperty';
 import {useAppSettings} from '@stores/appSettings';
 import useReducedMotion from '@stores/reducedMotion';
 import {MessageSendingParams, MyMessage} from '@appManagers/appMessagesManager';
@@ -480,6 +482,9 @@ export class AppImManager extends EventListenerBase<{
 
     this.setSettings();
     rootScope.addEventListener('settings_updated', this.setSettings);
+    rootScope.addEventListener('settings_updated', ({key}) => {
+      if(key === joinDeepPath('settings', 'tabsInSidebar')) this.adjustChatPatternBackground();
+    });
     createRoot(() => createEffect(on(useReducedMotion(), this.setAnimationLevel, {defer: true})));
 
     const onPremiumToggle = (isPremium: boolean) => {
@@ -562,6 +567,7 @@ export class AppImManager extends EventListenerBase<{
       this.appendEmojiAnimationContainer(to);
       this.coverHiddenColumns();
       this.updateColumnAccessibility();
+      this.updateOpenedChats();
     });
 
     mediaSizes.addEventListener('resize', () => {
@@ -648,6 +654,7 @@ export class AppImManager extends EventListenerBase<{
     });
 
     rootScope.addEventListener('service_notification', (update) => {
+      if(!apiManagerProxy.isLeastIdleTab()) return;
       confirmationPopup({
         button: {langKey: 'OK', isCancel: true},
         description: wrapRichText(update.message)
@@ -837,7 +844,7 @@ export class AppImManager extends EventListenerBase<{
 
       this.overrideHash(peerId);
 
-      apiManagerProxy.updateTabState('chatPeerIds', this.chats.map((chat) => chat.peerId).filter(Boolean));
+      this.updateOpenedChats();
     });
 
     this.chatPositions = {};
@@ -1864,11 +1871,21 @@ export class AppImManager extends EventListenerBase<{
       const managers = bindManagersToSession(this.managers);
       const key = e.key;
       const isSelectionCollapsed = (e.target as HTMLElement).ownerDocument.getSelection()?.isCollapsed ?? true;
+      const selection = this.chat?.selection;
+      const noModifiers = !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+      const deleteSelectedBtn = (key === 'Delete' || key === 'Backspace') &&
+        noModifiers &&
+        selection?.isSelecting &&
+        !contextMenuController.isOpened() &&
+        selection.selectionDeleteBtn;
       if(
         keepsKeyFromComposer(e) ||
         // beside the chat Enter on a button would send its draft, and an arrow in a field open its last message for
         // editing. What is typed there still goes to the composer: a click leaves the focus on a button too
-        (Modes.a11y ? shouldPreserveKeyboardFocus(e) : !this.columnEl.contains(e.target as Node) && isKeyOfFocusedControl(e)) ||
+        (Modes.a11y ?
+          // the checkbox a message is selected with has no use of its own for the key
+          shouldPreserveKeyboardFocus(e) && (!deleteSelectedBtn || e.defaultPrevented) :
+          !this.columnEl.contains(e.target as Node) && isKeyOfFocusedControl(e)) ||
         overlayCounter.isOverlayActive ||
         !e.isTrusted
       ) return;
@@ -1911,9 +1928,21 @@ export class AppImManager extends EventListenerBase<{
       if((key.startsWith('Arrow') || (e.shiftKey && key === 'Shift')) && !isSelectionCollapsed) {
         return;
       } else if(
+        deleteSelectedBtn &&
+        // the composer may keep the focus under the selection's plate
+        (!targetIsInput || target === chat?.input?.messageInput) &&
+        this.isChatColumnShown() &&
+        composerTakesKeys()
+      ) {
+        cancelEvent(e);
+        if(!e.repeat && !deleteSelectedBtn.hasAttribute('disabled')) {
+          simulateClickEvent(deleteSelectedBtn);
+        }
+        return;
+      } else if(
         (key === 'PageUp' || key === 'PageDown') &&
         !targetIsInput &&
-        !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey
+        noModifiers
       ) {
         handoffScroll();
         return;
@@ -1940,6 +1969,7 @@ export class AppImManager extends EventListenerBase<{
 
         const forReply = e.metaKey || e.ctrlKey;
         const acceptsShortcut = () => !appDialogsManager.contextMenu?.hasAddToFolderOpen() &&
+          !appDialogsManager.selection.hasAddToFolderOpen() &&
           chat?.input && !chat.input.editMsgId && (forReply || (!chat.selection?.isSelecting && !chat.input.recordingOrDictating && chat.input.isInputEmpty()));
         if(acceptsShortcut()) {
           const turn = chat.input.getDictationTurn();
@@ -2503,16 +2533,18 @@ export class AppImManager extends EventListenerBase<{
 
   /** Resolves to what leaves the current call, or to nothing when there is none; rejects with CallSwitchCancelledError when declined */
   private confirmLeavingCurrentCall(toPeerId: PeerId, toType: 'Live' | 'Voice' | 'Call' | 'Conference', ignoreGroupCall?: GroupCallInstance, ignoreCall?: CallInstance, ignoreLive?: RtmpCallInstance): Promise<(() => Promise<void>) | undefined> {
-    if(groupCallsController.groupCall && groupCallsController.groupCall !== ignoreGroupCall) return this.confirmLeavingGroupCall(toPeerId, toType);
-    else if(callsController.currentCall && callsController.currentCall !== ignoreCall) return this.confirmLeavingCall(toPeerId, toType);
-    else if(rtmpCallsController.currentCall && rtmpCallsController.currentCall !== ignoreLive) return this.confirmLeavingLive(toPeerId, toType);
+    // * an incoming call may be of an account the tab does not show
+    const toAccountNumber = ignoreCall?.accountNumber;
+    if(groupCallsController.groupCall && groupCallsController.groupCall !== ignoreGroupCall) return this.confirmLeavingGroupCall(toPeerId, toType, toAccountNumber);
+    else if(callsController.currentCall && callsController.currentCall !== ignoreCall) return this.confirmLeavingCall(toPeerId, toType, toAccountNumber);
+    else if(rtmpCallsController.currentCall && rtmpCallsController.currentCall !== ignoreLive) return this.confirmLeavingLive(toPeerId, toType, toAccountNumber);
     else return Promise.resolve(undefined);
   }
 
-  private async discardAnyCallConfirmation(fromPeerId: PeerId, toPeerId: PeerId, fromType: Parameters<AppImManager['discardCurrentCall']>[1], toType: Parameters<AppImManager['discardCurrentCall']>[1]) {
+  private async discardAnyCallConfirmation(currentCall: {accountNumber: ActiveAccountNumber}, fromPeerId: PeerId, toPeerId: PeerId, fromType: Parameters<AppImManager['discardCurrentCall']>[1], toType: Parameters<AppImManager['discardCurrentCall']>[1], toAccountNumber?: ActiveAccountNumber) {
     const [title1, title2] = await Promise.all([
-      fromType === 'Conference' ? '' : wrapPeerTitle({peerId: fromPeerId}),
-      toType === 'Conference' ? '' : wrapPeerTitle({peerId: toPeerId})
+      fromType === 'Conference' ? '' : wrapPeerTitle({peerId: fromPeerId, accountNumber: currentCall.accountNumber}),
+      toType === 'Conference' ? '' : wrapPeerTitle({peerId: toPeerId, accountNumber: toAccountNumber})
     ]);
     const destination = toType === 'Live' ? 'JoinLive' : `To${toType}` as const;
     const change = `${fromType}.${destination}` as const;
@@ -2542,7 +2574,7 @@ export class AppImManager extends EventListenerBase<{
     return false;
   }
 
-  private async confirmLeavingGroupCall(toPeerId: PeerId, toType: Parameters<AppImManager['discardCurrentCall']>[1]) {
+  private async confirmLeavingGroupCall(toPeerId: PeerId, toType: Parameters<AppImManager['discardCurrentCall']>[1], toAccountNumber?: ActiveAccountNumber) {
     const currentCall = groupCallsController.groupCall;
     if(!currentCall) {
       return;
@@ -2553,7 +2585,7 @@ export class AppImManager extends EventListenerBase<{
     // (its strings omit the peer) instead of an empty `video chat in ""`.
     // Legacy SFU voice chats keep `Voice`.
     const fromType = currentCall.e2e ? 'Conference' : 'Voice';
-    await this.discardAnyCallConfirmation(currentCall.chatId.toPeerId(true), toPeerId, fromType, toType);
+    await this.discardAnyCallConfirmation(currentCall, currentCall.chatId.toPeerId(true), toPeerId, fromType, toType, toAccountNumber);
 
     return async() => {
       if(groupCallsController.groupCall === currentCall) {
@@ -2562,13 +2594,13 @@ export class AppImManager extends EventListenerBase<{
     };
   }
 
-  private async confirmLeavingCall(toPeerId: PeerId, toType: Parameters<AppImManager['discardCurrentCall']>[1]) {
+  private async confirmLeavingCall(toPeerId: PeerId, toType: Parameters<AppImManager['discardCurrentCall']>[1], toAccountNumber?: ActiveAccountNumber) {
     const currentCall = callsController.currentCall;
     if(!currentCall) {
       return;
     }
 
-    await this.discardAnyCallConfirmation(currentCall.interlocutorUserId.toPeerId(false), toPeerId, 'Call', toType);
+    await this.discardAnyCallConfirmation(currentCall, currentCall.interlocutorUserId.toPeerId(false), toPeerId, 'Call', toType, toAccountNumber);
 
     return async() => {
       if(!currentCall.isClosing) {
@@ -2577,13 +2609,13 @@ export class AppImManager extends EventListenerBase<{
     };
   }
 
-  private async confirmLeavingLive(toPeerId: PeerId, toType: Parameters<AppImManager['discardCurrentCall']>[1]) {
+  private async confirmLeavingLive(toPeerId: PeerId, toType: Parameters<AppImManager['discardCurrentCall']>[1], toAccountNumber?: ActiveAccountNumber) {
     const currentCall = rtmpCallsController.currentCall;
     if(!currentCall) {
       return;
     }
 
-    await this.discardAnyCallConfirmation(currentCall.chatId.toPeerId(true), toPeerId, 'Live', toType);
+    await this.discardAnyCallConfirmation(currentCall, currentCall.chatId.toPeerId(true), toPeerId, 'Live', toType, toAccountNumber);
 
     return async() => {
       if(rtmpCallsController.currentCall === currentCall) {
@@ -3712,6 +3744,7 @@ export class AppImManager extends EventListenerBase<{
     }
 
     this.tabId = id;
+    if(mediaSizes.isMobile && prevTabId !== id) this.updateOpenedChats();
     // with reduced animations the columns fade, which nothing else waits for
     const isFading = liteMode.isAvailable('animations') && !liteMode.isAvailable('motion');
     const tabChange = this.tabChange = isFading ? pause(300) : animationPromise;
@@ -3744,6 +3777,12 @@ export class AppImManager extends EventListenerBase<{
     onImTabChange?.(id);
 
     return animationPromise;
+  }
+
+  private updateOpenedChats() {
+    // a chat left for the list on a phone stays behind it, and is open no more
+    const chats = mediaSizes.isMobile && this.tabId === APP_TABS.CHATLIST ? [] : this.chats;
+    apiManagerProxy.updateTabState('chatPeerIds', chats.map((chat) => chat.peerId).filter(Boolean));
   }
 
   private getSideColumn(id: APP_TABS) {

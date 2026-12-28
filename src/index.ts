@@ -69,7 +69,7 @@ import commonStateStorage, {readIsUsingPasscode} from '@lib/commonStateStorage';
 import {useAppSettings, setAppSettingsSilent} from '@stores/appSettings';
 import {isUserCollapsedLeft} from '@helpers/updateColumnWidths';
 import {useMediaSizes} from '@helpers/mediaSizes';
-import useHasFoldersSidebar, {useIsSidebarCollapsed} from '@stores/foldersSidebar';
+import {useIsSidebarCollapsed} from '@stores/foldersSidebar';
 import appNavigationController from '@components/appNavigationController';
 import {preventCrossTabDynamicImportDeadlock} from '@helpers/preventDeadlock';
 import appChatBackground from '@components/chat/bubbles/chatBackground';
@@ -214,16 +214,16 @@ function setViewportHeightListeners() {
 
 function setSidebarLeftWidth() {
   // The SolidJS signal and `#column-left.is-collapsed` mirror the EFFECTIVE collapsed state: the persisted preference
-  // AND not handheld, where the single-column layout must render the bar expanded (else `.is-collapsed .item-main`
-  // clamps the slider and pendingSuggestion falls back to icon-only). 601-925px keeps the class on intentionally (the
-  // drawer's SCSS expects it) while `isCollapsed()` returns false there. The drag handler in sidebarLeft sets the signal
-  // directly (off handheld its raw value is already the effective one).
+  // AND a docked column. A drawer (601-925px) and the single column of a handheld are full width: the class would leave
+  // them bare avatars with no names, title or search. The drag handler in sidebarLeft sets the signal directly (only a
+  // docked column has the handle).
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useIsSidebarCollapsed();
   const sizes = useMediaSizes();
   // Looked up once: as the app returns from a Document PiP window, the sizes change while the column is still in that one
   const el = document.getElementById('column-left');
   createEffect(() => {
-    setIsSidebarCollapsed(isUserCollapsedLeft() && !sizes.isMobile);
+    // the size is read first: the preference is no signal, and a column collapsed later has to hear of the size too
+    setIsSidebarCollapsed(!sizes.isLessThanFloatingLeftSidebar && isUserCollapsedLeft());
   });
   createEffect(() => {
     el?.classList.toggle('is-collapsed', isSidebarCollapsed());
@@ -502,9 +502,6 @@ document.addEventListener('DOMContentLoaded', async() => {
   // the worker the tab joins may have made managers for an account Web A signed out of the slot, or put another in its
   // place: they go and every tab of the worker starts again (this one at its address, a handed-over sign-in included)
   const slotServedPromise = isSlotServed(getCurrentAccount(), rootScope.managers, {url: new URL(location.href), starting: true});
-
-  const [, setHasFoldersSidebar] = useHasFoldersSidebar();
-  setHasFoldersSidebar(!!appSettings.tabsInSidebar);
 
   rootScope.managers.rootScope.getPremium().then((isPremium) => {
     rootScope.premium = isPremium;

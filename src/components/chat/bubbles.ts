@@ -91,6 +91,7 @@ import placeEphemeralBadge, {
   shouldKeepSenderNameAcrossGroup,
   shouldRenderSenderNameWithEphemeralBadge
 } from '@components/chat/placeEphemeralBadge';
+import onDayChange from '@helpers/onDayChange';
 import {getAppWindow, onAppWindowChange, onBeforeAppWindowChange} from '@helpers/appWindow';
 import getObjectKeysAndSort from '@helpers/object/getObjectKeysAndSort';
 import forEachReverse from '@helpers/array/forEachReverse';
@@ -111,7 +112,7 @@ import wrapWholeUrl from '@lib/richTextProcessor/wrapWholeUrl';
 import countEmojiOnly from '@lib/richTextProcessor/countEmojiOnly';
 import {MESSAGE_LINK_ENTITY_SELECTOR} from '@lib/richTextProcessor/filterDisabledEntities';
 import wrapMessageActionTextNew from '@components/wrappers/messageActionTextNew';
-import isMentionUnread from '@appManagers/utils/messages/isMentionUnread';
+import {isMentionReadOnSight} from '@appManagers/utils/messages/isMentionUnread';
 import getReadMaxIdIfUnread from '@appManagers/utils/messages/getReadMaxIdIfUnread';
 import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
@@ -158,6 +159,7 @@ import {BatchProcessor} from '@helpers/sortedList';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
 import {isWebPageUrlMasked} from '@lib/richTextProcessor/isWhitelistedUrl';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
+import isMessageInThread from '@appManagers/utils/messages/isMessageInThread';
 import {attachLinkSpoilerRevealButton, hasMediaSpoiler, onMediaSpoilerClick, wrapSensitiveStickerSpoiler} from '@components/wrappers/mediaSpoiler';
 import attachMediaSpoiler from '@components/wrappers/attachMediaSpoiler';
 import liteMode from '@helpers/liteMode';
@@ -209,6 +211,7 @@ import getMainGroupedMessage from '@appManagers/utils/messages/getMainGroupedMes
 import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClick';
 import TranslatableMessage from '@components/translatableMessage';
 import getUnreadReactions from '@appManagers/utils/messages/getUnreadReactions';
+import hasUnreadPollVotes from '@appManagers/utils/messages/hasUnreadPollVotes';
 import isUnreadByReadCursor from '@appManagers/utils/messages/isUnreadByReadCursor';
 import {setPeerLanguageLoaded} from '@stores/peerLanguage';
 import ButtonIcon from '@components/buttonIcon';
@@ -316,6 +319,7 @@ import {keepWidgetHeights} from '@lib/widgetSandbox/heights';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isContentProtected from '@lib/widgetSandbox/protection';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
+import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
 import canForwardMessage from '@components/chat/canForwardMessage';
 import canReplyToMessage from '@appManagers/utils/messages/canReplyToMessage';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
@@ -1042,6 +1046,7 @@ export default class ChatBubbles {
   private saveReflowScrollDebounced: ReturnType<typeof afterQuietPeriod>;
   private appWindowUnsubs: (() => void)[] = [];
   private disposeDirectionEffect: () => void;
+  private disposeDayChange: () => void;
 
   private renderingMessages: Set<FullMid> = new Set();
   private setPeerCached?: boolean;
@@ -1138,6 +1143,7 @@ export default class ChatBubbles {
       }, {defer: true}));
       return dispose;
     });
+    this.disposeDayChange = onDayChange(this.updateDateLabels);
     // snapshot the scroll before the window flips (the DOM is still at the old size), then re-pin once it has settled
     this.appWindowUnsubs.push(onBeforeAppWindowChange(this.saveReflowScroll));
     this.appWindowUnsubs.push(onBeforeAppWindowChange(() => this.sendFlights?.abortAll()));
@@ -3902,6 +3908,9 @@ export default class ChatBubbles {
           if(maxId >= bubblesMaxId) {
             maxId = Math.max(this.chat.getHistoryMaxId() || 0, maxId);
             if(!middleware()) return;
+          } else if(rendered.every((fullMid) => splitFullMid(fullMid).mid <= maxId || this.chat.getMessage(fullMid)?.pFlags?.out)) {
+            // * own messages under the last one that came are read with it; one that came since and is not rendered yet is not
+            maxId = bubblesMaxId;
           }
         }
 
@@ -3917,11 +3926,15 @@ export default class ChatBubbles {
 
         callback = () => this.managers.appMessagesManager.readHistory({peerId, maxId, threadId, monoforumThreadId});
       } else {
-        const readContents: number[] = [];
+        // * by the message's own chat: a supergroup shows those of the group it came from, which has ids of its own
+        const readContents = new Map<PeerId, number[]>();
         for(const mid of this.unreadedContentSeen) {
           const message = this.chat.getMessage(mid);
-          if(message && (isMentionUnread(message) || getUnreadReactions(message))) {
-            readContents.push(mid);
+          const seen = message ? this.getMidsReadOnSight(message) : [];
+          if(seen.length) {
+            const mids = readContents.get(message!.peerId!);
+            if(mids) mids.push(...seen);
+            else readContents.set(message!.peerId!, seen);
           }
         }
 
@@ -3929,7 +3942,7 @@ export default class ChatBubbles {
           this.log('will readMessages', readContents);
         }
 
-        callback = () => this.managers.appMessagesManager.readMessages(peerId, readContents);
+        callback = () => Promise.all([...readContents].map(([peerId, mids]) => this.managers.appMessagesManager.readMessages(peerId, mids)));
       }
 
       this[unreadedSeenKey].clear();
@@ -5053,22 +5066,8 @@ export default class ChatBubbles {
   }
 
   private isMessageInCurrentThread(message: MyMessage) {
-    if(message.peerId !== this.peerId) {
-      return false;
-    }
-
-    if(
-      this.chat.threadId &&
-      getMessageThreadId(message, {
-        isForum: this.chat.isForum,
-        isBotforum: this.chat.isBotforum
-      }) !== this.chat.threadId
-    ) {
-      return false;
-    }
-
-    return !this.chat.monoforumThreadId ||
-      getMessageThreadId(message) === this.chat.monoforumThreadId;
+    const {threadId, monoforumThreadId, isForum, isBotforum} = this.chat;
+    return isMessageInThread(message, {peerId: this.peerId, threadId, monoforumThreadId, isForum, isBotforum});
   }
 
   private isTransientMessageInCurrentChat(message: MyMessage) {
@@ -6299,6 +6298,16 @@ export default class ChatBubbles {
     );
   }
 
+  private updateDateLabels = () => {
+    for(const i in this.dateMessages) {
+      const {div, container, firstTimestamp} = this.dateMessages[i];
+      for(const bubble of [div, container.querySelector(':scope > .is-date.is-fake')]) {
+        const label = this.createDateBubble(firstTimestamp / 1000).querySelector('.service-msg')!;
+        bubble?.querySelector('.service-msg')?.replaceChildren(...label.childNodes);
+      }
+    }
+  };
+
   public getDateForDateContainer(timestamp: number) {
     if(this.chat.type === ChatType.Welcome) {
       return {date: new Date(1000), dateTimestamp: 1000};
@@ -6382,6 +6391,7 @@ export default class ChatBubbles {
     this.listenerSetter.removeAll();
     this.appWindowUnsubs.forEach((unsub) => unsub());
     this.disposeDirectionEffect();
+    this.disposeDayChange();
     this.saveReflowScrollDebounced?.clearTimeout();
     this.sliceViewportDebounced?.clearTimeout();
 
@@ -7232,7 +7242,7 @@ export default class ChatBubbles {
         );
 
         if(dialog?.pFlags.unread_mark) {
-          this.managers.appMessagesManager.markDialogUnread({peerId, monoforumThreadId: this.chat.monoforumThreadId, read: true});
+          this.managers.appMessagesManager.markDialogUnread({peerId, monoforumThreadId: this.chat.monoforumThreadId, read: true, markOnly: true});
         }
       }
     }).catch((err) => {
@@ -8518,9 +8528,25 @@ export default class ChatBubbles {
   // a service message without reactions has a mention all the same; an ephemeral message is never read on the server (`readMessages` drops it)
   private observeUnreadContent(bubble: HTMLElement, message: Message.message | Message.messageService) {
     if(!this.observer || isEphemeralMessage(message)) return;
-    if(isMentionUnread(message) || getUnreadReactions(message)) {
+    if(this.getMidsReadOnSight(message).length) {
       this.setUnreadObserver('content', bubble, message.mid);
     }
+  }
+
+  // * an album is one bubble, watched by its main message; the mention may be in the caption of another
+  private getMidsReadOnSight(message: Message.message | Message.messageService) {
+    const groupedId = (message as Message.message).grouped_id;
+    const messages = groupedId ? apiManagerProxy.getMessagesByGroupedId(groupedId) : [message];
+    return messages
+    .filter((message) => isMentionReadOnSight(message) || getUnreadReactions(message) || hasUnreadPollVotes(message))
+    .map((message) => message.mid!);
+  }
+
+  // a vote that came to a poll already here
+  private watchUnreadPollVotes(bubble: HTMLElement) {
+    if(!this.observer || this.unreadedContent.has(bubble)) return;
+    this.setUnreadObserver('content', bubble);
+    this.observer.reobserve(bubble);
   }
 
   // re-registering forces a fresh intersection entry: a target already on screen makes the programmatic scroll a no-op and no callback would fire; it reads only if intersecting
@@ -10495,7 +10521,8 @@ export default class ChatBubbles {
     if(isMessage && message.views) {
       bubble.classList.add('channel-post');
 
-      if(!message.fwd_from?.saved_from_msg_id && this.chat.type !== ChatType.Pinned && !isBubblelessIncoming) {
+      // a failed post drawn anew has no status class to hide the button by: a channel's posts are not `our`
+      if(!message.fwd_from?.saved_from_msg_id && this.chat.type !== ChatType.Pinned && this.chat.type !== ChatType.Scheduled && !isBubblelessIncoming && !message.error) {
         const forward = document.createElement('div');
         forward.classList.add('bubble-beside-button', 'with-hover', 'forward');
         forward.setAttribute('role', 'button');
@@ -11420,6 +11447,7 @@ export default class ChatBubbles {
                   peerId: chatPeerId,
                   inputFilter: {_: 'inputMessagesFilterRoundVoice'},
                   threadId: this.chat.threadId,
+                  monoforumThreadId: this.chat.monoforumThreadId,
                   useSearch: !(message as Message.message).pFlags.is_scheduled,
                   isScheduled: (message as Message.message).pFlags.is_scheduled
                 } : undefined,
@@ -11456,6 +11484,7 @@ export default class ChatBubbles {
                 peerId: chatPeerId,
                 inputFilter: {_: doc.type === 'voice' ? 'inputMessagesFilterRoundVoice' : 'inputMessagesFilterMusic'},
                 threadId: this.chat.threadId,
+                monoforumThreadId: this.chat.monoforumThreadId,
                 useSearch: !(message as Message.message).pFlags.is_scheduled,
                 isScheduled: (message as Message.message).pFlags.is_scheduled
               } : undefined,

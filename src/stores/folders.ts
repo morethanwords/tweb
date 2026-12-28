@@ -276,10 +276,8 @@ const useFoldersStore = createRoot(() => {
       updateItemsOrder(order);
     });
 
-    rootScope.addEventListener('filter_joined', (filter) => {
-      if(filter) {
-        setJoinedFolderId(filter.id);
-      }
+    rootScope.addEventListener('filter_joined', ({id}) => {
+      setJoinedFolderId(id);
     });
 
     rootScope.addEventListener('premium_toggle', async(isPremium) => {

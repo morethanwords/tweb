@@ -1469,6 +1469,9 @@ export class AppCommunitiesManager extends AppManager {
     }
 
     this.recomputeCommunityDialog(communityId);
+    if(!pinned) {
+      this.dialogsStorage.reindexPinnedDialogs(folderId);
+    }
   }
 
   public sanitizePinnedDialogsOrder(order: PeerId[]) {

@@ -2,6 +2,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
+import {getMiddleware} from '@helpers/middleware';
 
 const mocks = vi.hoisted(() => ({
   bots: [] as any[],
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   getTab: vi.fn(),
   getChatFull: vi.fn(),
   getJoinedCommunities: vi.fn(),
+  history: [] as unknown[],
   openTab: vi.fn(),
   peers: {} as Record<PeerId, any>,
   removeTabFromHistory: vi.fn(),
@@ -551,6 +553,23 @@ describe('AddChatToCommunity', () => {
     await onCreatePromise;
     expect(mocks.removeTabFromHistory).toHaveBeenCalledWith(mocks.tab);
   });
+
+  it.each([
+    ['NewGroup', AppNewGroupTab],
+    ['NewChannel', AppNewChannelTab]
+  ])('opens nothing for a chat created via %s after its screen was left for another new chat', async(actionText, createTabType) => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    container.append(mocks.tab.content);
+    dispose = render(() => <AddChatToCommunity />, container);
+
+    findButton(container, actionText)!.click();
+    const {onCreate} = mocks.openTab.mock.calls.find(([tabType]) => tabType === createTabType)![1];
+    mocks.history.pop();
+    findButton(container, 'NewGroup')!.click();
+    await onCreate(50 as ChatId);
+    expect(mocks.openTab.mock.calls.map(([tabType]) => tabType)).toEqual([createTabType, AppNewGroupTab]);
+  });
 });
 
 function createTab(payload: any) {
@@ -558,9 +577,12 @@ function createTab(payload: any) {
   const scrollableContainer = document.createElement('div');
   const title = document.createElement('div');
   document.body.append(title);
-  mocks.createTab.mockImplementation((tabType) => ({
-    open: (openPayload: any) => mocks.openTab(tabType, openPayload)
-  }));
+  mocks.history = [];
+  mocks.createTab.mockImplementation((tabType) => {
+    const tab = {open: (openPayload: any) => mocks.openTab(tabType, openPayload)};
+    mocks.history.push(tab);
+    return tab;
+  });
   return {
     close: vi.fn(),
     content,
@@ -577,13 +599,12 @@ function createTab(payload: any) {
         togglePeerLink: mocks.togglePeerLink
       }
     },
-    middlewareHelper: {
-      get: () => ({})
-    },
+    middlewareHelper: getMiddleware(),
     payload,
     slider: {
       closeTabsUntilTab: mocks.closeTabsUntilTab,
       createTab: mocks.createTab,
+      getHistory: () => mocks.history,
       getTab: mocks.getTab,
       removeTabFromHistory: mocks.removeTabFromHistory
     },

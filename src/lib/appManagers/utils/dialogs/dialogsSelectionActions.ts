@@ -8,6 +8,8 @@ export type DialogsSelectionActions = Partial<{
   mute: boolean,
   read: boolean,
   archive: boolean,
+  /** there are folders to put the chats in or take them out of; whoever asks knows the folders, not `getDialogsSelectionActions` */
+  folder: boolean,
   delete: boolean
 }>;
 
@@ -19,7 +21,9 @@ export type DialogSelectionState = {
   muted: boolean,
   archived: boolean,
   /** our own chat, which can be neither muted nor archived */
-  self: boolean
+  self: boolean,
+  /** the service notifications chat, which can be unarchived but not archived */
+  service: boolean
 };
 
 export default function getDialogsSelectionActions(dialogs: DialogSelectionState[]): DialogsSelectionActions {
@@ -29,11 +33,12 @@ export default function getDialogsSelectionActions(dialogs: DialogSelectionState
     return actions;
   }
 
-  let pinned = 0, unread = 0, forums = 0, muteable = 0, muted = 0, archivable = 0, archived = 0;
+  let pinned = 0, unread = 0, forums = 0, muteable = 0, muted = 0, archivable = 0, archived = 0, service = 0;
   for(const dialog of dialogs) {
     if(dialog.pinned) ++pinned;
     if(dialog.unread) ++unread;
     if(dialog.forum) ++forums;
+    if(dialog.service) ++service;
 
     if(!dialog.self) {
       ++muteable;
@@ -49,7 +54,7 @@ export default function getDialogsSelectionActions(dialogs: DialogSelectionState
   // * chat is enough for the whole selection to be unmuted or unarchived
   actions.pin = pinned < count;
   if(muteable === count) actions.mute = !muted;
-  if(archivable === count) actions.archive = !archived;
+  if(archivable === count && (archived || !service)) actions.archive = !archived;
   actions.delete = true;
 
   // * a forum has no unread mark to put back, so a selection with one in it can only be read

@@ -92,7 +92,7 @@ const mount = (peerId: PeerId, peer: object) => {
 describe('UsernamesSection', () => {
   beforeEach(() => {
     sortableMock.args = undefined;
-    reorderUsernames.mockClear();
+    reorderUsernames.mockReset().mockResolvedValue(undefined);
   });
 
   it('reorders Solid-owned rows without moving inactive usernames', () => {
@@ -137,6 +137,49 @@ describe('UsernamesSection', () => {
       order: ['alpha', 'beta', 'gamma']
     });
 
+    dispose();
+  });
+
+  it('puts the order back and says so when the server refuses the new one', async() => {
+    const peerId = {isUser: () => true, toUserId: () => 3} as PeerId;
+    const peer = {pFlags: {}, usernames: [username('alpha', true), username('beta', true)]};
+    getPeer.mockResolvedValue(peer);
+    const {container, dispose} = mount(peerId, peer);
+    const renderedUsernames = () => Array.from(
+      container.querySelectorAll<HTMLElement>('[data-username]'),
+      (element) => element.dataset.username
+    );
+
+    const refusal = {type: 'USERNAME_INVALID'};
+    let refuse!: VoidFunction;
+    const answer = new Promise<void>((_, reject) => refuse = () => reject(refusal));
+    answer.catch(() => {});
+    reorderUsernames.mockReturnValueOnce(answer);
+    const [alpha, beta] = sortableMock.args.items();
+    sortableMock.args.onReorder([beta, alpha]);
+    expect(renderedUsernames()).toEqual(['beta', 'alpha']);
+
+    refuse();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(renderedUsernames()).toEqual(['alpha', 'beta']);
+    expect(toastError.mock.calls.map(([err]) => err)).toEqual([refusal]);
+    dispose();
+  });
+
+  it.each(['USERNAME_NOT_MODIFIED', 'CHAT_NOT_MODIFIED'])('says nothing when the order is so already: %s', async(type) => {
+    toastError.mockClear();
+    reorderUsernames.mockClear();
+    const peerId = {isUser: () => true, toUserId: () => 4} as PeerId;
+    const peer = {pFlags: {}, usernames: [username('alpha', true), username('beta', true)]};
+    getPeer.mockResolvedValue(peer);
+    const {dispose} = mount(peerId, peer);
+    const [alpha, beta] = sortableMock.args.items();
+    reorderUsernames.mockRejectedValueOnce({type});
+    sortableMock.args.onReorder([beta, alpha]);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(reorderUsernames).toHaveBeenCalledOnce();
+    expect(toastError).not.toHaveBeenCalled();
+    expect(sortableMock.args.items().map((item: any) => item.username)).toEqual(['beta', 'alpha']);
     dispose();
   });
 

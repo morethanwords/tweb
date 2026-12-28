@@ -66,6 +66,27 @@ describe('deleting messages of albums', () => {
 
     expect(groupedEdits()).toEqual([{groupedId: 'a', deletedMids: [11], left: [10, 12]}]);
   });
+
+  test('the item that was not sent is deleted once the others are, kept by their new ids', () => {
+    const {manager, storage, groupedEdits} = setup({a: [10, 11]});
+    storage.delete(10);
+
+    const {msgs} = (manager as any).handleDeletedMessages(peerId, storage, [11]);
+
+    expect([...msgs]).toEqual([11]);
+    expect(groupedEdits()).toEqual([]);
+  });
+
+  test('a message not sent yet takes nothing from the counts it was not in', () => {
+    const tempMid = new AppMessagesIdsManager().generateTempMessageId(12, undefined as any);
+    const {manager, storage} = setup({a: [10, 11, 12, tempMid]});
+
+    const deleted = (manager as any).handleDeletedMessages(peerId, storage, [12, tempMid]);
+
+    expect(deleted.count).toBe(1);
+    expect([...deleted.msgs]).toEqual([12, tempMid]);
+    expect((manager as any).updateMessageRepliesIfNeeded.mock.calls.map(([message]: [Message.message]) => message.mid)).toEqual([12]);
+  });
 });
 
 describe('an updateDeleteMessages that names messages of several chats', () => {

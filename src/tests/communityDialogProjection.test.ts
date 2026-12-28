@@ -135,6 +135,30 @@ describe('Community dialog projection counts', () => {
     }
   });
 
+  test('chats put away into a collapsed Community leave the selection', async() => {
+    const [hidden, elsewhere] = [1, 2] as PeerId[];
+    const deselectKey = vi.fn();
+    const list = Object.create(AutonomousDialogList.prototype) as any;
+    Object.assign(list, {
+      managers: {appMessagesManager: {getDialogOnly: vi.fn()}},
+      filterId: 1,
+      sortedList: {has: () => true, delete: vi.fn(), setTotalCountOffset: vi.fn()},
+      appDialogsManager: {xd: list, selection: {deselectKey}},
+      communityProjectionRows: new Map(),
+      projectedPeerIds: new Set(),
+      projectedPeerFolderIds: new Map(),
+      filterPinnedPeerIds: new Set()
+    });
+
+    await list.applyCommunityProjection([{
+      communityId: 5,
+      dialogs: [{peerId: hidden, folderId: 1}, {peerId: elsewhere, folderId: 0}]
+    }], () => true);
+
+    expect(list.sortedList.delete.mock.calls).toEqual([[hidden, false]]);
+    expect(deselectKey.mock.calls).toEqual([[hidden]]);
+  });
+
   test.each([true, false])(
     'keeps the normalized ordinary-dialog count when isEnd is %s',
     async(isEnd) => {
@@ -161,6 +185,7 @@ describe('Community dialog projection counts', () => {
         folderId: 0,
         query: ''
       },
+      dialogsOffsetDate: {},
       getDialogIndexKeyByFilterId: () => 'index_0',
       getFilterType: () => FilterType.Folder,
       getFolder: () => folder,

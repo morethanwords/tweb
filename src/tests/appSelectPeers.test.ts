@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {afterEach, beforeEach, describe, expect, it, test, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, onTestFinished, test, vi} from 'vitest';
 import deferredPromise from '@helpers/cancellablePromise';
 import {getMiddleware} from '@helpers/middleware';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
@@ -15,7 +15,11 @@ vi.mock('@components/selectorSearch', () => ({default: class {}}));
 vi.mock('@components/popups/premium', () => ({default: class {}}));
 vi.mock('@lib/rootScope', () => ({default: {}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
-vi.mock('@lib/langPack', () => ({i18n: vi.fn()}));
+vi.mock('@lib/langPack', () => ({i18n: vi.fn((key: string) => {
+  const element = document.createElement('span');
+  element.textContent = key;
+  return element;
+})}));
 vi.mock('@components/emptyPlaceholder', () => ({default: vi.fn()}));
 vi.mock('@helpers/dialogsPlaceholder', () => ({default: class {}}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn()}));
@@ -314,6 +318,130 @@ describe('selector dialog readiness', () => {
     });
     (selector as any)._getMoreResults();
     expect(stages).toEqual(['channelParticipants']);
+  });
+});
+
+describe('selector contacts search', () => {
+  type Found = {my_results: PeerId[], results: PeerId[]};
+  const ids = (...list: number[]) => list.map((id) => id.toPeerId());
+  const makeRow = (peerId: PeerId) => {
+    const row = document.createElement('a');
+    row.dataset.peerId = '' + peerId;
+    return row;
+  };
+
+  function search(contacts: PeerId[]) {
+    const answer = deferredPromise<Found>();
+    const oldList = document.createElement('ul');
+    oldList.append(makeRow((9).toPeerId()));
+    document.body.append(oldList);
+    const processPlaceholderOnResults = vi.fn();
+    const selector: any = Object.assign(Object.create(AppSelectPeers.prototype), {
+      peerType: ['contacts'],
+      query: 'ann',
+      folderId: 0,
+      list: document.createElement('ul'),
+      oldList,
+      loadedWhat: {contacts: false},
+      tempIds: {},
+      renderedPeerIds: new Set(),
+      middlewareHelperLoader: getMiddleware(),
+      processPlaceholderOnResults,
+      checkForTriggers: vi.fn(),
+      renderResultsFunc: async(peerIds: PeerId[]) => {
+        for(const peerId of peerIds) {
+          if(selector.renderedPeerIds.has(peerId)) continue;
+          selector.renderedPeerIds.add(peerId);
+          selector.list.append(makeRow(peerId));
+        }
+      },
+      managers: {appUsersManager: {
+        getContactsPeerIds: async() => contacts,
+        searchContacts: () => answer
+      }}
+    });
+
+    return {
+      selector,
+      answer,
+      processPlaceholderOnResults,
+      loaded: selector.getMoreResults() as Promise<void>,
+      shown: () => Array.from(document.querySelectorAll<HTMLElement>('ul > a'), (row) => row.dataset.peerId!.toPeerId())
+    };
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it('shows the contacts found here before the server answers, and adds the others after them', async() => {
+    const {answer, loaded, shown} = search(ids(1, 2));
+    await vi.waitFor(() => expect(shown()).toEqual(ids(1, 2)));
+
+    answer.resolve({my_results: ids(2, 3), results: ids(4)});
+    await loaded;
+    expect(shown()).toEqual(ids(1, 2, 3, 4));
+  });
+
+  it('takes the previous rows away when nothing is found here, and says so only once the server has answered', async() => {
+    const {answer, loaded, shown, processPlaceholderOnResults} = search([]);
+    await vi.waitFor(() => expect(shown()).toEqual([]));
+    expect(processPlaceholderOnResults).not.toHaveBeenCalled();
+
+    answer.resolve({my_results: [], results: []});
+    await loaded;
+    expect(processPlaceholderOnResults).toHaveBeenCalledTimes(1);
+  });
+
+  // * tdesktop's PeerListContent: `_searchLoading` while there are no rows and the search is on its way
+  it('says it is loading while nothing is found here and the server is answering, till a newer search', async() => {
+    const isLoading = () => document.body.textContent === 'Loading';
+    const {answer, loaded, shown} = search([]);
+    await vi.waitFor(() => expect(isLoading()).toBe(true));
+    answer.resolve({my_results: [], results: ids(4)});
+    await loaded;
+    expect(shown()).toEqual(ids(4));
+    expect(isLoading()).toBe(false);
+
+    document.body.replaceChildren();
+    const {selector} = search([]);
+    await vi.waitFor(() => expect(isLoading()).toBe(true));
+    selector.middlewareHelperLoader.clean();
+    expect(isLoading()).toBe(false);
+
+    document.body.replaceChildren();
+    const found = search(ids(1));
+    await vi.waitFor(() => expect(found.shown()).toEqual(ids(1)));
+    expect(document.body.textContent).toBe('');
+  });
+
+  it('keeps the contacts found here when the server refuses the search', async() => {
+    const {selector, answer, loaded, shown} = search(ids(1, 2));
+    answer.reject(new Error('refused'));
+    await loaded;
+    expect(shown()).toEqual(ids(1, 2));
+    expect(selector.loadedWhat.contacts).toBe(true);
+  });
+
+  it('adds nothing to a selector closed before the server answers', async() => {
+    const {selector, answer, loaded, shown} = search(ids(1));
+    await vi.waitFor(() => expect(shown()).toEqual(ids(1)));
+
+    Object.assign(selector, {middlewareHelper: getMiddleware(), listenerSetter: {removeAll: vi.fn()}});
+    selector.destroy();
+    answer.resolve({my_results: [], results: ids(4)});
+    await loaded;
+    expect(shown()).toEqual(ids(1));
+  });
+
+  it('drops the answer to a search typed over', async() => {
+    const {selector, answer, loaded, shown} = search(ids(1));
+    await vi.waitFor(() => expect(shown()).toEqual(ids(1)));
+
+    ++selector.tempIds.contacts;
+    answer.resolve({my_results: [], results: ids(4)});
+    await loaded;
+    expect(shown()).toEqual(ids(1));
   });
 });
 
@@ -619,6 +747,26 @@ describe('people offered in a selector', () => {
   });
 });
 
+test('a deleted account kept in the contacts is not offered to send a photo to', async() => {
+  Object.assign(apiManagerProxy, {getPeer: (peerId: PeerId) => ({_: 'user', id: peerId, pFlags: peerId === 6 ? {deleted: true} : {}})});
+  onTestFinished(() => {
+    delete (apiManagerProxy as any).getPeer;
+  });
+  const renderResultsFunc = vi.fn();
+  const selector = Object.assign(Object.create(AppSelectPeers.prototype), {
+    canLoadContacts: () => true,
+    peerType: ['dialogs', 'contacts'],
+    query: '',
+    chatRightsActions: ['send_photos'],
+    getTempId: () => ({middleware: () => true}),
+    managers: {appUsersManager: {getContactsPeerIds: async() => [5, 6]}},
+    loadedWhat: {},
+    renderResultsFunc
+  });
+  await selector.getMoreContacts();
+  expect(renderResultsFunc).toHaveBeenCalledWith([5], undefined, 'contacts');
+});
+
 describe('a page all of whose rows are left out is not the end of the list', () => {
   const make = (overrides: object) => Object.assign(Object.create(AppSelectPeers.prototype), {
     canLoadContacts: () => true,
@@ -627,6 +775,15 @@ describe('a page all of whose rows are left out is not the end of the list', () 
     query: '',
     loadedWhat: {},
     ...overrides
+  });
+
+  test('of contacts', async() => {
+    const contacts = Array.from({length: 500}, (_, i) => i + 1);
+    const selector = make({peerType: ['contacts'], managers: {appUsersManager: {getContactsPeerIds: async() => contacts}}});
+    await selector.getMoreContacts();
+    expect(selector.loadedWhat).toEqual({contacts: false});
+    while(selector.cachedContacts.length) await selector.getMoreContacts();
+    expect(selector.loadedWhat).toEqual({contacts: true});
   });
 
   test('of a list of its own', async() => {

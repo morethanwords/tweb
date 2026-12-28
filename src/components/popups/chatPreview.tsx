@@ -247,10 +247,7 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
           if(!options.threadId) {
             managers.appMessagesManager.markDialogUnread({peerId: options.peerId, read: true});
           } else {
-            const topMessage = (dialog as any).top_message;
-            if(topMessage) {
-              managers.appMessagesManager.readHistory({peerId: options.peerId, maxId: topMessage, threadId: options.threadId});
-            }
+            managers.appMessagesManager.readTopics({peerId: options.peerId, topicIds: [options.threadId]});
           }
         } else if(!options.threadId) {
           managers.appMessagesManager.markDialogUnread({peerId: options.peerId});

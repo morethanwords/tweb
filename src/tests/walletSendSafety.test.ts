@@ -50,6 +50,7 @@ vi.mock('@lib/wallet/vault', async() => ({default: fake.WalletVault, createWalle
 
 import {ApiManager} from '@appManagers/apiManager';
 import AppWalletManager from '@appManagers/appWalletManager';
+import {TON_EXAMPLE_NON_BOUNCEABLE} from '@/tests/helpers/tonAddresses';
 import {GRAM_TRANSFER_RESOLUTION_TIMEOUT} from '@lib/wallet/transferMessages';
 import {getWalletLoss, getWalletLossWarnings, readWalletLoss} from '@lib/wallet/logoutLoss';
 
@@ -314,6 +315,32 @@ describe('wallet address owners', () => {
       peersStorage
     }, userId, address).then(() => ({pushToState, peersStorage}));
   }
+
+  describe('the owner the server names', () => {
+    const KEY = new Uint8Array(32).fill(7);
+    const ask = (addresses: object[]) => {
+      const userAddresses = new Map();
+      return AppWalletManager.prototype.getAddressOwner.call({
+        apiManager: {invokeApiSingle: async() => ({_: 'wallet.userAddresses', addresses, users: []})},
+        appPeersManager: {saveApiPeers: () => {}},
+        userAddresses
+      }, ADDRESS).then((owner) => ({owner, userAddresses}));
+    };
+
+    it('comes with the key when the server names no user', async() => {
+      const entry = {_: 'walletUserAddress', address: ADDRESS, public_key: KEY};
+      const {owner, userAddresses} = await ask([entry]);
+      expect(owner).toEqual(entry);
+      expect(userAddresses.size).toBe(0);
+    });
+
+    it('is never taken from an answer about another address', async() => {
+      expect((await ask([{_: 'walletUserAddress', address: TON_EXAMPLE_NON_BOUNCEABLE, public_key: KEY}])).owner).toBeUndefined();
+      const {owner, userAddresses} = await ask([{_: 'walletUserAddress', user_id: 7, address: TON_EXAMPLE_NON_BOUNCEABLE, public_key: KEY}]);
+      expect(owner).toBeUndefined();
+      expect(userAddresses.size).toBe(0);
+    });
+  });
 
   describe('the memory of wallets', () => {
     it('keeps what a profile shows, and the user with it', async() => {

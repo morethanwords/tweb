@@ -94,6 +94,11 @@ export class SingleInstance extends EventListenerBase<{
   }
 
   public onMyClient = () => {
+    // every tab of ours says so as it starts, whatever its build
+    if(this.deactivated === 'version') {
+      return;
+    }
+
     this.activateInstance();
     rootScope.managers.all.networkerFactory.startAll();
     this.log.warn('activated our client');
@@ -140,7 +145,8 @@ export class SingleInstance extends EventListenerBase<{
   };
 
   public activateInstance() {
-    if(this.deactivated) {
+    // one left by an update comes back with a reload only: its storages are off, so it would not learn of the newer build again
+    if(this.deactivated && this.deactivated !== 'version') {
       this.reset();
       this.checkInstance(false);
       this.dispatchEvent('activated');

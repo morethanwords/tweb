@@ -117,7 +117,9 @@ export default async function showAddBotToChat(options: {
       const rights = getRights(chat);
       const canAddAsAdmin = hasBotAdminRights(rights) && hasRights(chat, 'add_admins');
 
-      if(rights && canAddAsAdmin) {
+      // a code is for the group itself: the bot gets it at once and its rights are not asked about, as in iOS
+      const isStartOnly = !!options.startParam && !hasBotAdminRights(options.requestedRights) && !isBroadcast;
+      if(rights && canAddAsAdmin && !isStartOnly) {
         await openBotAdminEditor({
           managers,
           chat,
@@ -126,6 +128,15 @@ export default async function showAddBotToChat(options: {
           startParam: options.startParam,
           sendStartAfterAdmin: scope === 'groupAdmin'
         });
+        return;
+      }
+
+      if(
+        isStartOnly &&
+        !canOpenAdminEditor(chat, true) &&
+        (await managers.appProfileManager.getParticipantOrMissing(chatId, options.botId.toPeerId(false))).missing
+      ) {
+        toastNew({langPackKey: 'Error.RequestPeer.NoRights.Group'});
         return;
       }
 
@@ -140,11 +151,17 @@ export default async function showAddBotToChat(options: {
           langKey: 'Add'
         }
       });
-      await managers.appMessagesManager.addBotToChat(
-        options.botId,
-        chatId,
-        options.startParam
-      );
+      try {
+        await managers.appMessagesManager.addBotToChat(
+          options.botId,
+          chatId,
+          options.startParam
+        );
+      } catch(err) {
+        toastError(err as ApiError, 'add bot to chat error', managers, getAddMembersErrorLangKey(err as ApiError, false));
+        // the picker stays open on a rejection, so another chat can be chosen
+        throw err;
+      }
       hotReloadGuard.appImManager.setInnerPeer({peerId});
     }
   });

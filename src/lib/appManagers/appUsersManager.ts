@@ -544,7 +544,8 @@ export class AppUsersManager extends AppManager {
     return arr.filter(Boolean).join(' ');
   }
 
-  public getContacts(query?: string, includeSaved = false, sortBy: 'name' | 'online' | 'none' | 'rating' = 'name') {
+  /** `savedMessagesTitle` is in the interface's language, which only the tab knows; without it Saved Messages is left out */
+  public getContacts(query?: string, savedMessagesTitle: false | string = false, sortBy: 'name' | 'online' | 'none' | 'rating' = 'name') {
     const contactListPromise = this.fillContacts().promise;
     return Promise.all([
       contactListPromise,
@@ -584,8 +585,8 @@ export class AppUsersManager extends AppManager {
 
       const myUserId = this.userId;
       indexOfAndSplice(contactsList, myUserId);
-      if(includeSaved) {
-        if(this.testSelfSearch(query)) {
+      if(savedMessagesTitle) {
+        if(this.testSelfSearch(query, savedMessagesTitle)) {
           contactsList.unshift(myUserId);
         }
       }
@@ -596,11 +597,11 @@ export class AppUsersManager extends AppManager {
 
   public getContactsPeerIds(
     query?: Parameters<AppUsersManager['getContacts']>[0],
-    includeSaved?: Parameters<AppUsersManager['getContacts']>[1],
+    savedMessagesTitle?: Parameters<AppUsersManager['getContacts']>[1],
     sortBy?: Parameters<AppUsersManager['getContacts']>[2],
     limit?: number
   ) {
-    return this.getContacts(query, includeSaved, sortBy).then((userIds) => {
+    return this.getContacts(query, savedMessagesTitle, sortBy).then((userIds) => {
       const peerIds = userIds.map((userId) => userId.toPeerId(false));
       if(limit) {
         return peerIds.slice(0, limit);
@@ -708,10 +709,10 @@ export class AppUsersManager extends AppManager {
     }
   }
 
-  public testSelfSearch(query?: string) {
+  public testSelfSearch(query: string | undefined, savedMessagesTitle: string) {
     const user = this.getSelf();
     const index = this.createSearchIndex();
-    index.indexObject(user.id, this.getUserSearchText(user.id));
+    index.indexObjectArray(user.id, [this.getUserSearchText(user.id), savedMessagesTitle]);
     return index.search(query || '').has(user.id);
   }
 

@@ -24,6 +24,7 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import showLimitPopup from '@components/popups/limit';
+import showFolderError from '@components/showFolderError';
 import toggleDisability from '@helpers/dom/toggleDisability';
 import Icon from '@components/icon';
 import EditFolderInput from '@components/sidebarLeft/tabs/editFolderInput';
@@ -127,14 +128,11 @@ const EditFolder: Component = () => {
       const ul = hotReloadGuard.appDialogsManager.createChatList({ignoreClick: true});
 
       const hasPeer = async(peerId: PeerId) => {
-        return !!(await tab.managers.appMessagesManager.getDialogOnly(peerId)) || (peerId.isUser() ? (await tab.managers.appUsersManager.getUser(peerId.toUserId()))._ === 'user' : false);
+        return !!(await tab.managers.appMessagesManager.getDialogOnly(peerId)) || (peerId.isUser() ? (await tab.managers.appUsersManager.getUser(peerId.toUserId()))?._ === 'user' : false);
       };
 
-      const filtered = await filterAsync(peers, (peerId) => hasPeer(peerId));
-      peers.length = 0;
-      peers.push(...filtered);
-
-      peers = peers.slice();
+      // * out of the list shown only: a chat that did not load is in the folder all the same, and would leave it on the next save
+      peers = await filterAsync(peers, (peerId) => hasPeer(peerId));
 
       const renderMore = async(_length: number) => {
         const peerIds = peers.splice(0, _length);
@@ -495,12 +493,7 @@ const EditFolder: Component = () => {
         postponedFilterUpdate = undefined;
       }
 
-      if(err.type === 'DIALOG_FILTERS_TOO_MUCH') {
-        showLimitPopup('folders');
-      } else {
-        console.error('updateDialogFilter error:', err);
-      }
-
+      showFolderError(err, 'updateDialogFilter error', tab.managers);
       throw err;
     }).finally(() => {
       confirmBtn.removeAttribute('disabled');
@@ -644,7 +637,7 @@ const EditFolder: Component = () => {
               chatlistInvite.url
             ).then(() => {
               onLinkDeletion(chatlistInvite);
-            });
+            }, (err: ApiError) => showFolderError(err, 'delete folder link error', tab.managers));
           }
         }],
         listenTo: content,
@@ -708,15 +701,12 @@ const EditFolder: Component = () => {
           });
         }, (err: ApiError) => {
           toggle();
-          if(err.type === 'INVITES_TOO_MUCH' || err.type === 'FILTERS_TOO_MUCH' || err.type === 'CHATLISTS_TOO_MUCH') {
-            showLimitPopup('chatlistInvites');
-            return;
-          } else if(err.type === 'PEERS_LIST_EMPTY' || err.type === 'CHAT_ADMIN_REQUIRED') {
+          if(err.type === 'PEERS_LIST_EMPTY' || err.type === 'CHAT_ADMIN_REQUIRED') {
             openChatlistInvite();
             return;
           }
 
-          throw err;
+          showFolderError(err, 'exportChatlistInvite error', tab.managers);
         });
       }, {listenerSetter: tab.listenerSetter});
 

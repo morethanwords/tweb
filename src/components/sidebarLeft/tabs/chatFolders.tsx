@@ -11,12 +11,12 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import positionElementByIndex from '@helpers/dom/positionElementByIndex';
 import LottiePlayer from '@lib/lottie/lottiePlayer';
 import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, REAL_FOLDERS} from '@appManagers/constants';
-import Sortable from '@helpers/dom/sortable';
+import Sortable, {PRESSABLE_DRAG_THRESHOLD} from '@helpers/dom/sortable';
 import whichChild from '@helpers/dom/whichChild';
 import showLimitPopup from '@components/popups/limit';
+import showFolderError from '@components/showFolderError';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
 import wrapFolderTitle from '@components/wrappers/folderTitle';
-import useHasFoldersSidebar from '@stores/foldersSidebar';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -46,7 +46,7 @@ type FolderRow = {
 const ChatFolders: Component = () => {
   const [tab] = useSuperTab<typeof AppChatFoldersTab>();
   const promiseCollector = usePromiseCollector();
-  const {AppEditFolderTab, appSidebarLeft, lottieLoader, appImManager, showPremiumPopup, usePremium} = useHotReloadGuard();
+  const {AppEditFolderTab, appSidebarLeft, lottieLoader, showPremiumPopup, usePremium} = useHotReloadGuard();
   const p = tab.payload;
   const isPremium = usePremium();
   const tagsShown = useFolderTagsShown();
@@ -283,6 +283,8 @@ const ChatFolders: Component = () => {
             suggestedRows.delete(row);
             removeRow(row);
             setSuggestedHidden(suggestedContent.childElementCount === 1);
+          }).catch((err: ApiError) => {
+            showFolderError(err, 'create suggested folder error', tab.managers);
           }).finally(() => {
             button.removeAttribute('disabled');
           });
@@ -333,12 +335,7 @@ const ChatFolders: Component = () => {
     tab.scrollable.container.classList.add('chat-folders');
 
     tab.listenerSetter.add(rootScope)('settings_updated', ({key, value}) => {
-      if(key === stateKey) {
-        const [, setHasFoldersSidebar] = useHasFoldersSidebar();
-        setHasFoldersSidebar(!!value);
-        appImManager.adjustChatPatternBackground();
-        if(!value) appSidebarLeft.showCtrlFTip();
-      }
+      if(key === stateKey && !value) appSidebarLeft.showCtrlFTip();
     });
 
     const loadPromises: Promise<any>[] = [];
@@ -423,9 +420,12 @@ const ChatFolders: Component = () => {
 
         // * the rows stay where they were dragged to while the order is saved: a row drawn meanwhile is placed by it
         filtersOrder = order.filter((filterId) => filterId !== undefined);
-        tab.managers.filtersStorage.updateDialogFiltersOrder(filtersOrder);
+        tab.managers.filtersStorage.updateDialogFiltersOrder(filtersOrder).catch((err: ApiError) => {
+          showFolderError(err, 'updateDialogFiltersOrder error', tab.managers);
+        });
       },
-      scrollable: tab.scrollable
+      scrollable: tab.scrollable,
+      threshold: PRESSABLE_DRAG_THRESHOLD
     });
 
     getSuggestedFilters();

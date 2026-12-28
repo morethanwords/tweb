@@ -258,6 +258,36 @@ describe('a tab with a worker of its own next to tabs side by side', () => {
   });
 });
 
+describe('a tab left by an update', () => {
+  test('stays stopped as other tabs of ours start, and as its own app does', async() => {
+    const tab = await openTab({shared: true, idle: true});
+    const {default: rootScope} = await import('@lib/rootScope');
+    const {default: App} = await import('@config/app');
+    const {startAll, stopAll} = rootScope.managers.all.networkerFactory;
+    App.build = 1;
+    store.k_build = '2';
+    await check(tab, true);
+    expect(tab.deactivatedReason).toBe('version');
+    expect(stopAll).toHaveBeenCalled();
+
+    vi.mocked(startAll).mockClear();
+    tab.onMyClient();
+    expect(tab.deactivatedReason).toBe('version');
+    expect(startAll).not.toHaveBeenCalled();
+
+    tab.activateInstance();
+    expect(tab.deactivatedReason).toBe('version');
+  });
+
+  test('one left for another client comes back as a tab of ours starts', async() => {
+    const tab = await openTab({shared: true, idle: true});
+    (tab as any).onOtherClient();
+    expect(tab.deactivatedReason).toBe('otherClient');
+    tab.onMyClient();
+    expect(tab.deactivatedReason).toBeUndefined();
+  });
+});
+
 describe('tabs on the test servers', () => {
   test('choose their main one apart from the others', async() => {
     await openTab({shared: true, idle: true});

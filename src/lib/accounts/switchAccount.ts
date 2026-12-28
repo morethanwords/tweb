@@ -14,7 +14,6 @@ import appImManager from '@lib/appImManager';
 import appDialogsManager from '@lib/appDialogsManager';
 import rootScope from '@lib/rootScope';
 import {useAppSettings} from '@stores/appSettings';
-import useHasFoldersSidebar from '@stores/foldersSidebar';
 import singleInstance from '@lib/singleInstance';
 import uiNotificationsManager from '@lib/uiNotificationsManager';
 import appSidebarLeft from '@components/sidebarLeft';
@@ -257,7 +256,6 @@ export async function openAfterLock() {
   // what only the start takes from the settings: a tab of another worker may have changed them since
   const [appSettings] = useAppSettings();
   appMediaPlaybackController.setPlaybackParams(unwrap(appSettings.playbackParams));
-  useHasFoldersSidebar()[1](!!appSettings.tabsInSidebar);
 
   const accountNumber = getCurrentAccount();
   openScreens(accountNumber, accountNumber);

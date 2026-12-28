@@ -111,3 +111,22 @@ describe('the jump to the next mention of a forum\'s topic', () => {
     expect(asked()).toEqual({topics: [topicId], chat: true});
   });
 });
+
+test('the mentions of a whole forum read, its topics count none and their lists are asked for anew', async() => {
+  const {manager} = setup({isForum: true, chat: {unread_mentions_count: 2}});
+  const lists: Record<string, SlicedArray<number>> = {};
+  for(const key of [`${peerId}`, `${peerId}_${topicId}`, `${peerId}_${topicId}_reaction`]) {
+    lists[key] = new SlicedArray();
+    lists[key].insertSlice([mid(150)]);
+  }
+  (manager as any).unreadMentions = lists;
+  (manager as any).dialogsStorage.getFolder = () => ({dialogs: [{_: 'forumTopic', id: topicId, unread_mentions_count: 2}]});
+  (manager as any).appPeersManager.getInputPeerById = () => ({_: 'inputPeerChannel'});
+  (manager as any).apiUpdatesManager = {processLocalUpdate: () => {}};
+  (manager as any).apiManager = {invokeApi: async() => ({_: 'messages.affectedHistory', pts: 1, pts_count: 0, offset: 0})};
+  const modify = vi.spyOn(manager as any, 'modifyCachedMentionsAndSave').mockImplementation(() => {});
+
+  await manager.readMentions(peerId);
+  expect(Object.keys(lists)).toEqual([`${peerId}`, `${peerId}_${topicId}_reaction`]);
+  expect(modify).toHaveBeenCalledWith({peerId, threadId: topicId, addMention: -2});
+});

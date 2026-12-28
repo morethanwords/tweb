@@ -5,6 +5,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
+import partition from '@helpers/array/partition';
 import {ConstructorDeclMap, Message, MessageFwdHeader, Peer, StarsAmount, Update, Updates, UpdatesChannelDifference, UpdatesDifference} from '@layer';
 import {LogTypes} from '@lib/logger';
 import assumeType from '@helpers/assumeType';
@@ -446,10 +447,22 @@ class ApiUpdatesManager {
         this.appUsersManager.saveApiUsers(differenceResult.users);
         this.appChatsManager.saveApiChatsOfUpdates(differenceResult.chats);
 
-        // Should be first because of updateMessageID
-        log('applying', differenceResult.other_updates.length, 'other updates');
+        // * a read's `still_unread_count` already includes the new messages: they go before it, after the ids of the sent ones
+        const [messageIds, otherUpdates] = partition(differenceResult.other_updates, (update) => update._ === 'updateMessageID');
+        messageIds.forEach((update) => this.saveUpdate(update, {fromDifference: true}));
 
-        differenceResult.other_updates.forEach((update) => {
+        log('applying', differenceResult.new_messages.length, 'new messages');
+        differenceResult.new_messages.forEach((apiMessage) => {
+          this.saveUpdate({
+            _: 'updateNewMessage',
+            message: apiMessage,
+            pts: updatesState.pts ?? 0,
+            pts_count: 0
+          });
+        });
+
+        log('applying', otherUpdates.length, 'other updates');
+        otherUpdates.forEach((update) => {
           if(this.isStreamedMessageDraftTypingUpdate(update)) {
             streamedDraftState.updates.push(update);
             return;
@@ -464,16 +477,6 @@ class ApiUpdatesManager {
           }
 
           this.saveUpdate(update, {fromDifference: true});
-        });
-
-        log('applying', differenceResult.new_messages.length, 'new messages');
-        differenceResult.new_messages.forEach((apiMessage) => {
-          this.saveUpdate({
-            _: 'updateNewMessage',
-            message: apiMessage,
-            pts: updatesState.pts ?? 0,
-            pts_count: 0
-          });
         });
         this.dialogsStorage.applyResponseTopics(differenceResult.topics, differenceResult.new_messages);
         const nextState = differenceResult._ === 'updates.difference' ? differenceResult.state : differenceResult.intermediate_state;
@@ -587,16 +590,9 @@ class ApiUpdatesManager {
       this.appUsersManager.saveApiUsers(differenceResult.users);
       this.appChatsManager.saveApiChatsOfUpdates(differenceResult.chats);
 
-      // Should be first because of updateMessageID
-      log('applying', differenceResult.other_updates.length, 'channel other updates');
-      differenceResult.other_updates.forEach((update) => {
-        if(this.isStreamedMessageDraftTypingUpdate(update)) {
-          streamedDraftState.updates.push(update);
-          return;
-        }
-
-        this.saveUpdate(update, {fromDifference: true});
-      });
+      // * in the order of the account's difference: what is said of a new message needs it to be there
+      const [messageIds, otherUpdates] = partition(differenceResult.other_updates, (update) => update._ === 'updateMessageID');
+      messageIds.forEach((update) => this.saveUpdate(update, {fromDifference: true}));
 
       log('applying', differenceResult.new_messages.length, 'channel new messages');
       differenceResult.new_messages.forEach((apiMessage) => {
@@ -606,6 +602,16 @@ class ApiUpdatesManager {
           pts: channelState.pts ?? differenceResult.pts,
           pts_count: 0
         });
+      });
+
+      log('applying', otherUpdates.length, 'channel other updates');
+      otherUpdates.forEach((update) => {
+        if(this.isStreamedMessageDraftTypingUpdate(update)) {
+          streamedDraftState.updates.push(update);
+          return;
+        }
+
+        this.saveUpdate(update, {fromDifference: true});
       });
       this.dialogsStorage.applyResponseTopics(differenceResult.topics, differenceResult.new_messages, channelId);
       log('apply channel diff', channelState.pts);
@@ -730,6 +736,10 @@ class ApiUpdatesManager {
     }
 
     return this.channelStates[channelId];
+  }
+
+  public getChannelPts(channelId: ChatId) {
+    return this.channelStates[channelId]?.pts;
   }
 
   private getSyncingStates(peerId?: PeerId) {

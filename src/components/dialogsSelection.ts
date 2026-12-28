@@ -10,9 +10,15 @@ import {
   MENU_ITEMS_MUTE,
   MENU_ITEMS_PIN
 } from '@components/dialogsSelectionBase';
-import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE} from '@appManagers/constants';
+import moveDialogsToFolder from '@components/moveDialogsToFolder';
+import type AddToFolderDropdownMenu from '@components/addToFolderDropdownMenu';
+import type {CreateSubmenuArgs} from '@components/createSubmenuTrigger';
+import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, REAL_FOLDERS} from '@appManagers/constants';
 import type {DialogsSelectionActions} from '@appManagers/utils/dialogs/dialogsSelectionActions';
+import {isDialog} from '@appManagers/utils/dialogs/isDialog';
 import {i18n, LangPackKey} from '@lib/langPack';
+import rootScope from '@lib/rootScope';
+import type {Dialog} from '@layer';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import type {AppManagers} from '@lib/managers';
 
@@ -25,6 +31,7 @@ type DialogsSelectionOptions = DialogsSelectionBaseOptions & {
 const MENU_ITEMS: DialogsSelectionMenuItem<DialogsSelectionAction>[] = [
   MENU_ITEM_READ,
   {action: 'read', direction: false, icon: 'unread', text: 'MarkAsUnread'},
+  {action: 'folder', direction: true, icon: 'folder', text: 'AddToFolder', submenu: true},
   ...MENU_ITEMS_PIN,
   ...MENU_ITEMS_MUTE,
   {action: 'archive', direction: true, icon: 'archive', text: 'Archive'},
@@ -35,11 +42,16 @@ const MENU_ITEMS: DialogsSelectionMenuItem<DialogsSelectionAction>[] = [
 export default class DialogsSelection extends DialogsSelectionBase<DialogsSelectionAction> {
   protected countLangKey: LangPackKey = 'ChatsSelected';
   private isListNarrow: () => boolean;
+  private addToFolderMenu?: InstanceType<typeof AddToFolderDropdownMenu>;
 
   constructor(options: DialogsSelectionOptions) {
     super(options);
 
     this.reorderInSelection = true;
+
+    rootScope.addEventListener('dialog_drop', (dialog) => {
+      if(isDialog(dialog)) this.deselectKey(dialog.peerId!);
+    });
   }
 
   protected getMenuItems() {
@@ -60,7 +72,58 @@ export default class DialogsSelection extends DialogsSelectionBase<DialogsSelect
 
   protected async updateActions() {
     const peerIds = this.getSelectedPeerIds();
-    this.actions = await this.managers.appMessagesManager.getDialogsSelectionActions(peerIds, this.getFilterId());
+    const {appMessagesManager, filtersStorage} = bindManagersToSession(this.managers);
+    const [actions, filters] = await Promise.all([
+      appMessagesManager.getDialogsSelectionActions(peerIds, this.getFilterId()),
+      filtersStorage.getFilters()
+    ]);
+
+    // nothing is offered at all, deleting included, once a selected chat is gone
+    if(actions.delete && Object.keys(filters).some((filterId) => !REAL_FOLDERS.has(+filterId))) {
+      actions.folder = true;
+    }
+
+    this.actions = actions;
+  }
+
+  protected async createSubmenu(_action: DialogsSelectionAction, {middleware}: CreateSubmenuArgs) {
+    const {appMessagesManager} = bindManagersToSession(this.managers);
+    const [dialogs, {default: AddToFolderDropdownMenu, fetchDialogFilters}] = await Promise.all([
+      Promise.all(this.getSelectedPeerIds().map((peerId) => appMessagesManager.getDialogOnly(peerId))),
+      import('@components/addToFolderDropdownMenu')
+    ]);
+    const filters = await fetchDialogFilters();
+    if(!middleware() || !dialogs.every((dialog): dialog is Dialog.dialog => !!dialog)) throw new Error('Cancelled');
+
+    const menu = new AddToFolderDropdownMenu;
+    // with Shift held the menu stays for more folders, and the selection has to stay with it
+    let toggled = false;
+    const endSelection = () => {
+      if(toggled && !menu.isConnected) this.cancelSelection();
+    };
+    menu.feedProps({
+      dialogs,
+      filters,
+      currentFilter: () => this.getFilterId(),
+      onNewDialogs: () => {
+        toggled = true;
+        endSelection();
+      },
+      onCleanup: () => {
+        if(this.addToFolderMenu === menu) this.addToFolderMenu = undefined;
+        endSelection();
+      }
+    });
+
+    return this.addToFolderMenu = menu;
+  }
+
+  protected onMenuClose() {
+    this.addToFolderMenu?.controls.closeTooltip?.();
+  }
+
+  public hasAddToFolderOpen() {
+    return !!this.addToFolderMenu?.isConnected;
   }
 
   private getSelectedPeerIds() {
@@ -84,7 +147,7 @@ export default class DialogsSelection extends DialogsSelectionBase<DialogsSelect
       }
 
       case 'archive': {
-        appMessagesManager.editPeerFolders(peerIds, direction ? FOLDER_ID_ARCHIVE : FOLDER_ID_ALL);
+        moveDialogsToFolder(peerIds, direction ? FOLDER_ID_ARCHIVE : FOLDER_ID_ALL, managers);
         break;
       }
 

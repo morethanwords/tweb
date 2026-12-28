@@ -108,6 +108,8 @@ import {mergeSortedArrays} from '@helpers/array/mergeSortedArrays';
 import getSearchType from '@appManagers/utils/messages/getSearchType';
 import getMainGroupedMessage from '@appManagers/utils/messages/getMainGroupedMessage';
 import getUnreadReactions from '@appManagers/utils/messages/getUnreadReactions';
+import hasUnreadPollVotes from '@appManagers/utils/messages/hasUnreadPollVotes';
+import isChannelPostDiscussion from '@appManagers/utils/messages/isChannelPostDiscussion';
 import isMentionUnread from '@appManagers/utils/messages/isMentionUnread';
 import isOwnScheduledMessage from '@appManagers/utils/messages/isOwnScheduledMessage';
 import canMessageHaveFactCheck from '@appManagers/utils/messages/canMessageHaveFactCheck';
@@ -145,6 +147,8 @@ const FETCH_TARGETED_MESSAGE = false;
 const GLOBAL_HISTORY_PEER_ID = NULL_PEER_ID;
 const TOPIC_TITLE_MAX_LENGTH = 16;
 const TOPIC_TITLE_DEFAULT = 'New Chat';
+/** The server's limit for messages.getPeerDialogs. */
+const PEER_DIALOGS_PER_REQUEST = 100;
 const EPHEMERAL_MESSAGE_KEEP_DURATION = 2 * 86400;
 const EPHEMERAL_MESSAGE_PRUNE_INTERVAL = 3600e3;
 const FINISHED_TRANSCRIPTIONS_MAX = 16;
@@ -242,6 +246,10 @@ export type HistoryStorage = {
   readMaxId?: number,
   readOutboxMaxId?: number,
   triedToReadMaxId?: number,
+  /** of comments only: a chat and a topic keep it in their dialog */
+  unreadCount?: number,
+  /** read past messages that are not loaded: how many of them were unread is for the server to say */
+  isUnreadCountInexact?: boolean,
 
   maxOutId?: number,
   replyMarkup?: ReplyMarkup,
@@ -365,6 +373,7 @@ const passHistoryStorageProperties: Set<keyof HistoryStorage> = new Set([
   'count',
   'readMaxId',
   'readOutboxMaxId',
+  'unreadCount',
   'maxOutId',
   'replyMarkup',
   'key',
@@ -536,6 +545,8 @@ type ReadHistoryArgs = {
 type MarkDialogUnreadArgs = {
   peerId: PeerId,
   read?: boolean,
+  /** Takes the mark off and reads nothing: an opened chat's messages are read as they are seen */
+  markOnly?: boolean,
   monoforumThreadId?: PeerId
 };
 
@@ -819,6 +830,8 @@ export class AppMessagesManager extends AppManager {
     fwdCount: number,
     fromId: PeerId,
     topMessage?: MyMessage,
+    /** Kept apart: an ordinary message that comes after it takes its place in `topMessage` */
+    topMention?: MyMessage,
     /** Our own, sent at the time picked for it: apart, not to take the place of an incoming one */
     scheduledMessage?: MyMessage,
     isInitialSync?: boolean
@@ -6611,7 +6624,8 @@ export class AppMessagesManager extends AppManager {
             offset_id: paginationOffsets.id,
             offset_topic: paginationOffsets.topic
           } : {
-            offset_date: offsetTopicMessage?.date || offsetTopic?.date || 0,
+            // a kept message's date is the device's, a topic's own still the server's
+            offset_date: offsetTopicMessage ? this.timeManager.toServerTime(offsetTopicMessage.date) : offsetTopic?.date || 0,
             offset_id: offsetTopic ? getServerMessageId(offsetTopic.top_message) : 0,
             offset_topic: offsetTopic ? getServerMessageId(offsetTopic.id) : 0,
             q: query
@@ -7450,11 +7464,10 @@ export class AppMessagesManager extends AppManager {
 
   public reloadConversationOrTopic(peerId: PeerId, threadId?: number) {
     const topicId = this.getForumThreadId(peerId, threadId);
-    if(topicId) {
-      this.dialogsStorage.getForumTopicById(peerId, topicId).catch(noop);
-    }
-
-    this.reloadConversation(peerId);
+    return Promise.all([
+      topicId ? this.dialogsStorage.getForumTopicById(peerId, topicId).catch(noop) : undefined,
+      this.reloadConversation(peerId)
+    ]);
   }
 
   private getThreadCountsDialog(peerId: PeerId, threadId?: number) {
@@ -7497,7 +7510,8 @@ export class AppMessagesManager extends AppManager {
 
     log('creating throttled promise');
     this.reloadConversationsPromise = pause(0).then(() => {
-      const reloadConversationsPeers = new Map(this.reloadConversationsPeers);
+      // the rest is asked for once these are answered
+      const reloadConversationsPeers = new Map([...this.reloadConversationsPeers].slice(0, PEER_DIALOGS_PER_REQUEST));
       const inputDialogPeers = [...reloadConversationsPeers.values()].map((obj) => {
         obj.sentRequest = true;
         return obj.inputDialogPeer;
@@ -9387,6 +9401,12 @@ export class AppMessagesManager extends AppManager {
     }
 
     this.dialogsStorage.handleDialogsPinned(filterId, order);
+    // * refused: the server's order is asked for again, as TDLib does
+    const onRefused = (update: Update) => (err: ApiError) => {
+      this.apiUpdatesManager.processLocalUpdate(update);
+      throw err;
+    };
+
     switch(filterType) {
       case FilterType.Forum: {
         return this.apiManager.invokeApi('messages.reorderPinnedForumTopics', {
@@ -9395,14 +9415,14 @@ export class AppMessagesManager extends AppManager {
           order: order.map((topicId) => getServerMessageId(topicId as number))
         }).then((updates) => {
           this.apiUpdatesManager.processUpdateMessage(updates);
-        });
+        }, onRefused({_: 'updatePinnedForumTopics', peer: this.appPeersManager.getOutputPeer(filterId)}));
       }
 
       case FilterType.Saved: {
         return this.apiManager.invokeApi('messages.reorderPinnedSavedDialogs', {
           force: true,
           order: order.map((savedPeerId) => this.appPeersManager.getInputDialogPeerById(savedPeerId as PeerId))
-        }).then(noop);
+        }).then(noop, onRefused({_: 'updatePinnedSavedDialogs'}));
       }
 
       default: {
@@ -9410,12 +9430,12 @@ export class AppMessagesManager extends AppManager {
           force: true,
           folder_id: filterId,
           order: order.map((peerId) => this.appPeersManager.getInputDialogPeerById(peerId as PeerId))
-        }).then(noop);
+        }).then(noop, onRefused({_: 'updatePinnedDialogs', folder_id: filterId}));
       }
     }
   }
 
-  public async markDialogUnread({peerId, read, monoforumThreadId}: MarkDialogUnreadArgs) {
+  public async markDialogUnread({peerId, read, markOnly, monoforumThreadId}: MarkDialogUnreadArgs) {
     const dialog = monoforumThreadId ?
       this.monoforumDialogsStorage.getDialogByParent(peerId, monoforumThreadId) :
       this.getDialogOnly(peerId);
@@ -9423,6 +9443,7 @@ export class AppMessagesManager extends AppManager {
     if(!dialog) return Promise.reject();
 
     if(
+      !markOnly &&
       this.appPeersManager.isForum(peerId) &&
       dialog._ === 'dialog' &&
       !dialog.pFlags.view_forum_as_messages
@@ -9431,6 +9452,11 @@ export class AppMessagesManager extends AppManager {
       const folder = this.dialogsStorage.getFolder(peerId);
       // a forum shown as topics is never marked unread: only an unread mark set elsewhere on one with no unread topic left goes on, to be cleared
       if(folder.unreadPeerIds.size || !dialog.pFlags.unread_mark) {
+        // of all the topics at once: the forum has a count of its own, which the topics' reads take down for messages in memory only
+        if(dialog.unread_mentions_count) {
+          this.readMentions(peerId).catch(noop);
+        }
+
         for(const topicId of folder.unreadPeerIds) {
           this.readForumTopic(peerId, topicId);
         }
@@ -9440,7 +9466,12 @@ export class AppMessagesManager extends AppManager {
 
     const unread = read || dialog.pFlags?.unread_mark ? undefined : true;
 
-    if(!unread && dialog.unread_count) {
+    // the server keeps the mentions unread until they are read by themselves
+    if(!markOnly && !unread && !monoforumThreadId && (dialog as Dialog).unread_mentions_count) {
+      this.readMentions(peerId).catch(noop);
+    }
+
+    if(!markOnly && !unread && dialog.unread_count) {
       const promise = this.readHistory({
         peerId,
         monoforumThreadId,
@@ -9488,7 +9519,8 @@ export class AppMessagesManager extends AppManager {
         forum: this.appPeersManager.isForum(peerId),
         muted: this.appNotificationsManager.isPeerLocalMuted({peerId, respectType: true}),
         archived: dialog.folder_id === FOLDER_ID_ARCHIVE,
-        self: peerId === this.appPeersManager.peerId
+        self: peerId === this.appPeersManager.peerId,
+        service: peerId === SERVICE_PEER_ID
       });
     }
 
@@ -9573,7 +9605,13 @@ export class AppMessagesManager extends AppManager {
 
   public readTopics({peerId, topicIds}: {peerId: PeerId, topicIds: number[]}) {
     return Promise.all(topicIds.map((topicId) => {
-      if(!this.dialogsStorage.getForumTopic(peerId, topicId)?.unread_count) {
+      const topic = this.dialogsStorage.getForumTopic(peerId, topicId);
+      // * a topic read already may still have a mention nobody has seen
+      if(topic?.unread_mentions_count) {
+        this.readMentions(peerId, topicId).catch(noop);
+      }
+
+      if(!topic?.unread_count) {
         return;
       }
 
@@ -10146,6 +10184,7 @@ export class AppMessagesManager extends AppManager {
           first.unsetEnd(SliceEnd.Bottom);
         }
         historyStorage._maxId = newMaxId;
+        historyStorage.unreadCount = result.unread_count;
 
         this.threadsToReplies[threadKey] = peerId + '_' + mid;
 
@@ -10396,8 +10435,9 @@ export class AppMessagesManager extends AppManager {
 
       if(!force) {
         const isAnyForum = this.appChatsManager.isForum(peerId.toChatId()) || this.appPeersManager.isBotforum(peerId);
-        const dialog = isAnyForum && threadId ?
-          this.dialogsStorage.getForumTopic(peerId, threadId) :
+        // * a group left unread is no reason to read its comments again
+        const dialog = threadId ?
+          (isAnyForum ? this.dialogsStorage.getForumTopic(peerId, threadId) : undefined) :
           this.appPeersManager.isMonoforum(peerId) && monoforumThreadId ?
             this.monoforumDialogsStorage.getDialogByParent(peerId, monoforumThreadId) :
             this.getDialogOnly(peerId);
@@ -10448,7 +10488,8 @@ export class AppMessagesManager extends AppManager {
           _: 'updateReadChannelDiscussionInbox',
           channel_id: peerId.toChatId(),
           top_msg_id: threadId,
-          read_max_id: maxId
+          read_max_id: maxId,
+          local: true
         });
       } else {
         this.apiUpdatesManager.processLocalUpdate({
@@ -10529,6 +10570,14 @@ export class AppMessagesManager extends AppManager {
 
       if(readMaxId !== undefined && readMaxId > maxId) {
         this.readHistory({peerId, maxId: readMaxId, threadId, monoforumThreadId, force: true});
+      } else if(historyStorage.isUnreadCountInexact) {
+        // * not before the server has the read: it would answer with the old cursor
+        this.reloadConversationOrTopic(peerId, threadId).then(() => {
+          // * read further meanwhile: the answer does not count that, and the end of that read asks again
+          if(historyStorage.readMaxId === readMaxId) {
+            delete historyStorage.isUnreadCountInexact;
+          }
+        });
       }
     });
 
@@ -10555,7 +10604,14 @@ export class AppMessagesManager extends AppManager {
     return dialog.unread_mentions_count;
   }
 
-  private fixDialogUnreadMentionsIfNoMessage({peerId, threadId, isReaction, isPollVote, force}: GetUnreadMentionsOptions & {force?: boolean}) {
+  /** For a message that is not here: a list read whole is not asked for again, and this message is not in it */
+  public forgetUnreadMentions({peerId, threadId, monoforumThreadId, isReaction, isPollVote}: GetUnreadMentionsOptions) {
+    [{}, {threadId}, {monoforumThreadId}].forEach((scope) => {
+      delete this.unreadMentions[this.getUnreadMentionsKey({peerId, ...scope, isReaction, isPollVote})];
+    });
+  }
+
+  public fixDialogUnreadMentionsIfNoMessage({peerId, threadId, isReaction, isPollVote, force}: GetUnreadMentionsOptions & {force?: boolean}) {
     const dialog = this.getThreadCountsDialog(peerId, threadId);
     if(force || this.getDialogUnreadMentions(dialog, isReaction, isPollVote)) {
       this.reloadConversationOrTopic(peerId, threadId);
@@ -10612,9 +10668,32 @@ export class AppMessagesManager extends AppManager {
     });
 
     releaseUnreadCount();
+    // * a folder without read or muted chats keeps one for its mentions
+    if(options.addMention !== undefined) this.dialogsStorage.processDialogForFilters(dialog);
 
     this.rootScope.dispatchEvent('dialog_unread', {peerId: options.peerId, dialog});
     this.dialogsStorage.setDialogToState(dialog);
+  }
+
+  /**
+   * The forum counts those of all its topics. What a topic counts no longer (all of it was read at once) is off its forum too,
+   * though the messages still have the mark
+   */
+  public modifyCachedMentionsOfThread(options: Parameters<AppMessagesManager['modifyCachedMentionsAndSave']>[0]) {
+    const {peerId, mid, threadId, addMention, addReaction, addPollVote} = options;
+    const isInForum = !!this.getForumThreadId(peerId, threadId);
+    const topic = isInForum ? this.dialogsStorage.getAnyDialog(peerId, threadId) as ForumTopic : undefined;
+    const isReaction = addReaction !== undefined;
+    const isPollVote = addPollVote !== undefined;
+    const isCounted = !topic || !!(addMention || addReaction || addPollVote) || !!this.getDialogUnreadMentions(topic, isReaction, isPollVote);
+
+    this.modifyCachedMentionsAndSave(options);
+    if(!isInForum) {
+      return;
+    }
+
+    if(isCounted) this.modifyCachedMentionsAndSave({...options, threadId: undefined});
+    else this.modifyCachedMentions({peerId, mid, isReaction, isPollVote, add: false});
   }
 
   private fixUnreadMentionsCountIfNeeded({peerId, threadId, monoforumThreadId, slicedArray, isReaction, isPollVote}: GetUnreadMentionsOptions & {slicedArray: SlicedArray<number>}) {
@@ -10909,7 +10988,15 @@ export class AppMessagesManager extends AppManager {
       }
 
       if(!affectedHistory.offset) {
+        // * before the rest of the count goes: each of these takes one off
+        if(isPollVote) this.appPollsManager.onAllUnreadPollVotesRead(peerId, threadId);
+
         const dialog = this.dialogsStorage.getAnyDialog(peerId, threadId) as Dialog | ForumTopic;
+        if(!dialog) {
+          return true;
+        }
+
+        const hadUnread = !!this.getDialogUnreadMentions(dialog, isReaction, isPollVote);
         const modifyOptions: Parameters<AppMessagesManager['modifyCachedMentionsAndSave']>[0] = {
           peerId,
           threadId,
@@ -10918,11 +11005,32 @@ export class AppMessagesManager extends AppManager {
         if(isPollVote) modifyOptions.addPollVote = -dialog.unread_poll_votes_count;
         else if(isReaction) modifyOptions.addReaction = -dialog.unread_reactions_count;
         else modifyOptions.addMention = -dialog.unread_mentions_count;
+
         this.modifyCachedMentionsAndSave(modifyOptions);
+        if(!threadId && this.appPeersManager.isForum(peerId)) {
+          // * its topics count what is read now too, and a read of their history does not take it off; their own lists are asked for anew
+          for(const topic of this.dialogsStorage.getFolder(peerId).dialogs as ForumTopic[]) {
+            const count = this.getDialogUnreadMentions(topic, isReaction, isPollVote);
+            if(count) {
+              this.modifyCachedMentionsAndSave({
+                peerId,
+                threadId: topic.id,
+                [isPollVote ? 'addPollVote' : isReaction ? 'addReaction' : 'addMention']: -count
+              });
+            }
+
+            delete this.unreadMentions[this.getUnreadMentionsKey({peerId, threadId: topic.id, isReaction, isPollVote})];
+          }
+        }
         if(isReaction && !threadId) {
           this.monoforumDialogsStorage.clearUnreadReactions(peerId).forEach((monoforumThreadId) => {
             this.modifyCachedMentions({peerId, monoforumThreadId, isReaction, add: false});
           });
+        }
+        // * the forum counts those of its other topics too: what is left of them only the server knows
+        if(hadUnread && this.getForumThreadId(peerId, threadId)) {
+          delete this.unreadMentions[this.getUnreadMentionsKey({peerId, isReaction, isPollVote})];
+          this.reloadConversationOrTopic(peerId);
         }
         return true;
       }
@@ -11213,7 +11321,7 @@ export class AppMessagesManager extends AppManager {
     };
   }
 
-  private getMessageForumThreadId(peerId: PeerId, message: MyMessage, threadId?: number) {
+  public getMessageForumThreadId(peerId: PeerId, message: MyMessage, threadId?: number) {
     const isForum = this.appPeersManager.isForum(peerId);
     const isBotforum = this.appPeersManager.isBotforum(peerId);
     if(!isForum && !isBotforum) {
@@ -11221,6 +11329,12 @@ export class AppMessagesManager extends AppManager {
     }
 
     return threadId || getMessageThreadId(message as Message.message, {isForum, isBotforum});
+  }
+
+  private isPinNotificationOff(message: MyMessage) {
+    return message._ === 'messageService' &&
+      message.action._ === 'messageActionPinMessage' &&
+      this.appStateManager.getLoadedSettings()?.notifications.pinnedMessages === false;
   }
 
   private handleNotifications = () => {
@@ -11243,37 +11357,44 @@ export class AppMessagesManager extends AppManager {
         continue;
       }
 
-      const {topMessage, scheduledMessage} = notifyPeerToHandle;
+      const {topMessage, topMention, scheduledMessage} = notifyPeerToHandle;
       if(!topMessage && !scheduledMessage) {
         continue;
       }
 
       // * the settings are asked for once: two requests could answer in either order
-      this.getNotifyPeerSettings(notifyPeerId, threadId ? +threadId : undefined, !!scheduledMessage || !!topMessage?.pFlags.mentioned)
-      .then((notifySettings) => {
+      this.getNotifyPeerSettings(notifyPeerId, threadId ? +threadId : undefined, !!scheduledMessage || !!topMention)
+      .then(async(notifySettings) => {
+        // * a chat that may be muted is taken for a muted one
+        const isMuted = notifySettings.muted || notifySettings.isUnknown;
+        let incoming = isMuted ? topMention : topMessage;
+        // * a muted chat still tells of a mention, unless its sender is muted too
+        if(isMuted && incoming?.fromId && (await this.getNotifyPeerSettings(incoming.fromId, undefined, true)).muted) {
+          incoming = undefined;
+        }
+
         // * both replace the chat's notification: the incoming one goes last, to be the one that stays
-        [scheduledMessage, topMessage].forEach((message) => {
+        [scheduledMessage, incoming].forEach((message) => {
           if(!message) {
             return;
           }
 
           const isScheduled = message === scheduledMessage;
-          const isForced = isScheduled || !!message.pFlags.mentioned;
           // * the unread flag of our own message tells whether the other side has read it
           const isRead = isScheduled ?
             message.mid! <= (this.getInboxReadMaxId(notifyPeerId, this.getMessageForumThreadId(notifyPeerId, message)) ?? 0) :
             !message.pFlags.unread;
-          if((notifySettings.muted && !isForced) || isRead) {
+          if(isRead || this.isMessageDeleted(notifyPeerId, message.mid!)) {
             return;
           }
 
           this.notifyAboutMessage(message, {
-            fwdCount: isScheduled ? 0 : notifyPeerToHandle.fwdCount,
+            fwdCount: message === topMessage ? notifyPeerToHandle.fwdCount : 0,
             notifySettings: isScheduled && notifySettings.muted ? {...notifySettings, soundOff: true} : notifySettings,
             isInitialSync: notifyPeerToHandle.isInitialSync
           });
         });
-      }, noop);
+      }).catch(noop);
     }
   };
 
@@ -11405,8 +11526,14 @@ export class AppMessagesManager extends AppManager {
   public hasOutgoingMessage(peerId?: PeerId) {
     for(const randomId in this.pendingByRandomId) {
       const pending = this.pendingByRandomId[randomId];
+      if(peerId !== undefined && pending.peerId !== peerId) {
+        continue;
+      }
+
+      // * by the key: a difference too long replaces the chat's storage and may drop the update that would confirm what was in the old one
+      const message = this.getMessageFromStorage(pending.storage.key, pending.tempId) as Message.message;
       // * a failed one stays until it is deleted, and is on its way no more
-      if((peerId === undefined || pending.peerId === peerId) && !(this.getMessageFromStorage(pending.storage, pending.tempId) as Message.message)?.error) {
+      if(message && !message.error) {
         return true;
       }
     }
@@ -11775,6 +11902,10 @@ export class AppMessagesManager extends AppManager {
     }
 
     if(!historyStorage.maxId || mid > historyStorage.maxId) {
+      if(historyStorage.unreadCount !== undefined && !message.pFlags.out) {
+        ++historyStorage.unreadCount;
+      }
+
       historyStorage._maxId = mid;
     }
 
@@ -11862,13 +11993,22 @@ export class AppMessagesManager extends AppManager {
         releaseUnreadCount();
       }
 
+      // * sent on another device and reacted to before it came here
+      if(message.pFlags.out && mid > dialog.top_message && !isSaved && getUnreadReactions(message)) {
+        this.modifyCachedMentionsAndSave({peerId, mid, addReaction: true, threadId: isTopic ? threadId : undefined});
+      }
+
       if(mid >= dialog.top_message) {
         this.setDialogTopMessage(message, dialog);
       }
     }
 
     const isScheduled = isOwnScheduledMessage(message, this.appPeersManager.peerId);
-    if(((!isLocalThreadUpdate && !isForum) || isTopic) && (inboxUnread || isScheduled)) {
+    // * an answer on behalf of the channel is no news to those who answer there (desktop, TDLib)
+    const isAnswerOfChannel = message._ === 'message' && !!fromId && !fromId.isUser() &&
+      this.appPeersManager.isMonoforum(peerId) && this.appPeersManager.canManageDirectMessages(peerId);
+    // * not queued at all: the queue keeps a chat's last message only, and a pin would take the place of the post it pins
+    if(((!isLocalThreadUpdate && !isForum) || isTopic) && (inboxUnread || isScheduled) && !isAnswerOfChannel && !this.isPinNotificationOff(message)) {
       const notifyPeer = threadKey || peerId;
       const notifyPeerToHandle = this.notificationsToHandle[notifyPeer] ??= {
         fwdCount: 0,
@@ -11889,6 +12029,9 @@ export class AppMessagesManager extends AppManager {
         }
 
         notifyPeerToHandle.topMessage = message;
+        if(message.pFlags.mentioned) {
+          notifyPeerToHandle.topMention = message;
+        }
       }
 
       this.notificationsHandlePromise ??= ctx.setTimeout(this.handleNotifications, 0);
@@ -11917,10 +12060,7 @@ export class AppMessagesManager extends AppManager {
     if(saved_peer_id && monoforumThreadId) this.monoforumDialogsStorage.updateDialogIfExists(peerId, monoforumThreadId);
 
     if(!message) {
-      // a list read whole is not asked for again, and this message is not in it
-      [{}, {threadId}, {monoforumThreadId}].forEach((scope) => {
-        delete this.unreadMentions[this.getUnreadMentionsKey({peerId, ...scope, isReaction: true})];
-      });
+      this.forgetUnreadMentions({peerId, threadId, monoforumThreadId, isReaction: true});
       this.fixDialogUnreadMentionsIfNoMessage({peerId, threadId, force: true});
       return;
     }
@@ -11939,7 +12079,7 @@ export class AppMessagesManager extends AppManager {
 
     const messageMid = message.mid!;
     const modifyUnreadReactions = (add: boolean) => {
-      this.modifyCachedMentionsAndSave({
+      this.modifyCachedMentionsOfThread({
         peerId,
         mid: messageMid,
         threadId,
@@ -11960,11 +12100,8 @@ export class AppMessagesManager extends AppManager {
     const previousReactions = message.reactions;
     const previousRecentReactions = previousReactions?.recent_reactions;
     const wasUnread = !!previousRecentReactions?.some((reaction) => reaction.pFlags.unread);
-    // * the last reaction taken off comes without `recent_reactions` at all, while a `min` object leaves them out
-    // * whatever they are: it says nothing of the unread ones
-    const isUnread = !recentReactions && reactions?.pFlags.min && reactions.results.length ?
-      wasUnread :
-      !!recentReactions?.some((reaction) => reaction.pFlags.unread);
+    // * a `min` object says nothing of the unread ones: `takeServerReactions` has put those known back
+    const isUnread = !!recentReactions?.some((reaction) => reaction.pFlags.unread);
     const unreadReactions = message.pFlags.out && !wasUnread && recentReactions?.filter((reaction) => {
       return reaction.pFlags.unread &&
         !reaction.pFlags.my &&
@@ -11973,17 +12110,6 @@ export class AppMessagesManager extends AppManager {
 
     if(message.pFlags.out && isUnread !== wasUnread) {
       modifyUnreadReactions(isUnread);
-
-      if(!isUnread && threadId && (this.appPeersManager.isForum(peerId) || this.appPeersManager.isBotforum(peerId))) {
-        const parentDialog = this.getDialogOnly(peerId);
-        if(parentDialog && parentDialog.unread_reactions_count > 0) {
-          const releaseParent = this.dialogsStorage.prepareDialogUnreadCountModifying(parentDialog);
-          parentDialog.unread_reactions_count = Math.max(0, parentDialog.unread_reactions_count - 1);
-          releaseParent();
-          this.rootScope.dispatchEvent('dialog_unread', {peerId, dialog: parentDialog});
-          this.dialogsStorage.setDialogToState(parentDialog);
-        }
-      }
     }
 
     const key = message.peerId + '_' + message.mid;
@@ -12259,6 +12385,11 @@ export class AppMessagesManager extends AppManager {
     if(this.getDialogOnly(peerId)) this.reloadConversation(peerId);
   }
 
+  private isReadRangeLoaded({history}: HistoryStorage, readMaxId: number, maxId: number) {
+    const slice = history.findSlice(maxId)?.slice;
+    return !!slice && (slice[slice.length - 1] <= readMaxId || slice.isEnd(SliceEnd.Top));
+  }
+
   private onUpdateReadHistory = (update: Update.updateReadChannelDiscussionInbox | Update.updateReadChannelDiscussionOutbox
     | Update.updateReadHistoryInbox | Update.updateReadHistoryOutbox
     | Update.updateReadChannelInbox | Update.updateReadChannelOutbox
@@ -12279,21 +12410,23 @@ export class AppMessagesManager extends AppManager {
     const isMonoforum = channelId ? this.appChatsManager.isMonoforum(channelId) : false;
     const storage = this.getHistoryMessagesStorage(peerId);
     const history = getObjectKeysAndSort(storage, 'desc');
-    const foundDialog = threadId && (isForum || isBotforum) ?
-      this.dialogsStorage.getForumTopic(peerId, threadId) :
+    // * comments and replies are no dialog of their own, and a read of them is no read of their group (tdesktop moves their cursor alone)
+    const foundDialog = threadId ?
+      (isForum || isBotforum ? this.dialogsStorage.getForumTopic(peerId, threadId) : undefined) :
       this.getDialogOnly(peerId);
-    const stillUnreadCount = (update as Update.updateReadChannelInbox).still_unread_count;
+    const channelPts = update._ === 'updateReadChannelInbox' && update.pts ? this.apiUpdatesManager.getChannelPts(update.channel_id) : undefined;
+    // * the count already includes posts the channel's own difference has yet to bring, and each of them would be counted again (tdesktop applyInboxReadUpdate)
+    const isCountOfOtherPts = channelPts !== undefined && channelPts !== (update as Update.updateReadChannelInbox).pts;
+    const stillUnreadCount = isCountOfOtherPts ? undefined : (update as Update.updateReadChannelInbox).still_unread_count;
     let newUnreadCount = 0;
-    let newUnreadMentionsCount = 0;
+    let readCount = 0;
     let foundAffected = false;
 
     const historyStorage = this.getHistoryStorage(peerId, threadId || monoforumThreadId);
 
-    // * a read is never undone: an update that reads less than the chat is read already (an echo overtaken by a later read, another client's late read) takes the unread flag off but leaves cursors and counters (tdesktop applyInboxReadUpdate). A thread's cursor is its storage's; the cursors of a non-forum group also move by a read of one of its threads
+    // * a read is never undone: an update that reads less than the chat is read already (an echo overtaken by a later read, another client's late read) takes the unread flag off but leaves cursors and counters (tdesktop applyInboxReadUpdate). A thread's cursor is its storage's
     const ownDialog = (!threadId && !monoforumThreadId) || (foundDialog && isForumTopic(foundDialog)) ? foundDialog : undefined;
-    const isMovedByThreads = !threadId && !monoforumThreadId && !!channelId && !isForum &&
-      !this.appPeersManager.isBroadcast(peerId);
-    const isStale = !isMovedByThreads && maxId < Math.max(
+    const isStale = maxId < Math.max(
       (isOut ? historyStorage.readOutboxMaxId : historyStorage.readMaxId) || 0,
       (isOut ? ownDialog?.read_outbox_max_id : ownDialog?.read_inbox_max_id) || 0
     );
@@ -12313,8 +12446,6 @@ export class AppMessagesManager extends AppManager {
     const releaseUnreadCount = foundDialog && this.dialogsStorage.prepareDialogUnreadCountModifying(foundDialog);
     const readMaxId = this.getReadMaxIdIfUnread(peerId, threadId || monoforumThreadId);
     const monoforumDialogsTouched: Record<PeerId, MonoforumDialog> = {};
-    const isTopicRead = !!threadId && (isForum || isBotforum) && foundDialog && isForumTopic(foundDialog);
-    let parentMentionDecrement = 0;
 
     for(let i = 0, length = history.length; i < length; i++) {
       const mid = history[i];
@@ -12346,15 +12477,11 @@ export class AppMessagesManager extends AppManager {
       }, storage, true);
       foundAffected ||= true;
 
+      ++readCount;
+
       if(!message.pFlags.out && foundDialog && !isStale) {
         if(stillUnreadCount === undefined) {
           newUnreadCount = --foundDialog.unread_count;
-        }
-
-        if(isMentionUnread(message)) {
-          newUnreadMentionsCount = --foundDialog.unread_mentions_count;
-          this.modifyCachedMentions({peerId, mid: message.mid, add: false});
-          if(isTopicRead) ++parentMentionDecrement;
         }
       }
 
@@ -12381,9 +12508,28 @@ export class AppMessagesManager extends AppManager {
       });
     }
 
+    const isCountInexact = !isOut &&
+      !isStale &&
+      !monoforumThreadId &&
+      foundAffected &&
+      !!foundDialog &&
+      maxId < foundDialog.top_message &&
+      (!!readMaxId || !!ownDialog?.unread_count) &&
+      stillUnreadCount === undefined &&
+      !this.isReadRangeLoaded(historyStorage, readMaxId, maxId);
+    // * a read made on another device the server has already: it is asked below
+    const isReadByServer = update._ === 'updateReadChannelDiscussionInbox' && !update.local;
+    if(isCountInexact && !isReadByServer) {
+      historyStorage.isUnreadCountInexact = true;
+    }
+
     if(!isStale) {
       if(isOut) historyStorage.readOutboxMaxId = maxId;
       else historyStorage.readMaxId = maxId;
+
+      if(!isOut && historyStorage.unreadCount) {
+        historyStorage.unreadCount = maxId >= (historyStorage.maxId || 0) ? 0 : Math.max(historyStorage.unreadCount - readCount, 0);
+      }
     }
 
     if(foundDialog) {
@@ -12399,11 +12545,8 @@ export class AppMessagesManager extends AppManager {
         } else if(monoforumThreadId) {
           // the dialog counts all of its threads
           setCount = Math.max(foundDialog.unread_count, 0);
-        } else if(
-          newUnreadCount < 0 ||
-          maxId >= foundDialog.top_message ||
-          !readMaxId
-        ) {
+        } else if(newUnreadCount < 0 || maxId >= foundDialog.top_message) {
+          // * no cursor (`readMaxId`) does not say all of it is read: a chat never read before has none either
           setCount = 0;
         } else if(newUnreadCount && foundDialog.top_message > maxId) {
           setCount = newUnreadCount;
@@ -12411,10 +12554,6 @@ export class AppMessagesManager extends AppManager {
 
         if(setCount !== undefined) {
           foundDialog.unread_count = setCount;
-        }
-
-        if(newUnreadMentionsCount < 0 || !foundDialog.unread_count) {
-          foundDialog.unread_mentions_count = 0;
         }
       }
 
@@ -12425,28 +12564,24 @@ export class AppMessagesManager extends AppManager {
       this.rootScope.dispatchEvent('dialog_unread', {peerId, dialog: foundDialog});
       this.dialogsStorage.setDialogToState(foundDialog);
 
-      if(!foundAffected && !isStale && stillUnreadCount === undefined && !isOut && !monoforumThreadId && foundDialog.unread_count) {
+      const isCountUnknown = isCountOfOtherPts ?
+        maxId < foundDialog.top_message || !!(update as Update.updateReadChannelInbox).still_unread_count :
+        (!foundAffected || (isCountInexact && isReadByServer)) && stillUnreadCount === undefined && !!foundDialog.unread_count;
+      if(isCountUnknown && !isStale && !isOut && !monoforumThreadId) {
         if(isForumTopic(foundDialog)) {
           this.dialogsStorage.getForumTopicById(peerId, threadId);
         } else  {
           this.reloadConversation(peerId);
         }
       }
+    } else if(threadId) {
+      // * nothing of the group changed, but its open comments take their read marks by this event
+      const dialog = this.getDialogOnly(peerId);
+      dialog && this.rootScope.dispatchEvent('dialog_unread', {peerId, dialog});
     }
 
     if(foundAffected) {
       this.rootScope.dispatchEvent('messages_read');
-    }
-
-    if(parentMentionDecrement > 0) {
-      const parentDialog = this.getDialogOnly(peerId);
-      if(parentDialog) {
-        const releaseParent = this.dialogsStorage.prepareDialogUnreadCountModifying(parentDialog);
-        parentDialog.unread_mentions_count = Math.max(0, parentDialog.unread_mentions_count - parentMentionDecrement);
-        releaseParent();
-        this.rootScope.dispatchEvent('dialog_unread', {peerId, dialog: parentDialog});
-        this.dialogsStorage.setDialogToState(parentDialog);
-      }
     }
 
     if(!threadId && channelId) {
@@ -12491,19 +12626,7 @@ export class AppMessagesManager extends AppManager {
           if(wasMentionUnread) {
             // * a read made here (readMessages) names no topic: the mention comes off the message's own, or the topic's count stays up
             const mentionThreadId = this.getMessageForumThreadId(peerId, message, threadId);
-            this.modifyCachedMentionsAndSave({peerId, mid, threadId: mentionThreadId, addMention: false});
-
-            if(mentionThreadId && (isForum || isBotforum)) {
-              this.modifyCachedMentions({peerId, mid, add: false});
-              const parentDialog = this.getDialogOnly(peerId);
-              if(parentDialog && parentDialog.unread_mentions_count > 0) {
-                const releaseParent = this.dialogsStorage.prepareDialogUnreadCountModifying(parentDialog);
-                parentDialog.unread_mentions_count = Math.max(0, parentDialog.unread_mentions_count - 1);
-                releaseParent();
-                this.rootScope.dispatchEvent('dialog_unread', {peerId, dialog: parentDialog});
-                this.dialogsStorage.setDialogToState(parentDialog);
-              }
-            }
+            this.modifyCachedMentionsOfThread({peerId, mid, threadId: mentionThreadId, addMention: false});
           }
         }
 
@@ -12534,6 +12657,10 @@ export class AppMessagesManager extends AppManager {
             reactions: newReactions!,
             local
           });
+        }
+
+        if(hasUnreadPollVotes(message)) {
+          this.appPollsManager.onUnreadPollVotesRead(message as Message.message);
         }
       } else {
         this.fixDialogUnreadMentionsIfNoMessage({peerId, threadId});
@@ -13045,10 +13172,12 @@ export class AppMessagesManager extends AppManager {
       const dialog = this.dialogsStorage.getAnyDialog(threadPeerId, threadId) as ForumTopic | SavedDialog;
       if(dialog) virtual.set(threadId, {dialog, counts});
       if(!this.threadsStorage?.[threadPeerId]?.[threadId]) return [];
-      return [{
-        historyStorage: this.getHistoryStorage(peerId.toPeerId(), +mid),
-        deletedCount: counts.count
-      }];
+      const historyStorage = this.getHistoryStorage(threadPeerId, threadId);
+      if(historyStorage.unreadCount) {
+        historyStorage.unreadCount = Math.max(historyStorage.unreadCount - counts.unread, 0);
+      }
+
+      return [{historyStorage, deletedCount: counts.count}];
     });
 
     const historyStorages = [
@@ -13084,7 +13213,15 @@ export class AppMessagesManager extends AppManager {
 
     const dialog = this.getDialogOnly(peerId);
     if(dialog) {
-      dialogs.unshift({dialog, counts: historyUpdated});
+      // * what a topic counts no longer is off its forum too (modifyCachedMentionsOfThread)
+      const counts: DeletedMessageCounts = {...historyUpdated};
+      for(const {dialog: topic, counts: {unreadMentions, unreadReactions}} of virtual.values()) {
+        if(!isForumTopic(topic)) continue;
+        counts.unreadMentions -= Math.max(0, unreadMentions - topic.unread_mentions_count);
+        counts.unreadReactions -= Math.max(0, unreadReactions - topic.unread_reactions_count);
+      }
+
+      dialogs.unshift({dialog, counts});
       if(dialog.topMessageHint && mids.includes(dialog.topMessageHint)) {
         this.clearChannelTopMessageHint(dialog, true);
       }
@@ -13102,7 +13239,7 @@ export class AppMessagesManager extends AppManager {
       }
 
       if(!isSaved && counts.unreadMentions) {
-        dialog.unread_mentions_count = !dialog.unread_count ? 0 : Math.max(0, dialog.unread_mentions_count - counts.unreadMentions);
+        dialog.unread_mentions_count = Math.max(0, dialog.unread_mentions_count - counts.unreadMentions);
       }
 
       if(!isSaved && counts.unreadReactions) {
@@ -13703,7 +13840,7 @@ export class AppMessagesManager extends AppManager {
 
   public togglePeerMute({peerId, mute, threadId}: {peerId: PeerId, mute?: boolean, threadId?: number}) {
     if(mute === undefined) {
-      mute = !this.appNotificationsManager.isPeerLocalMuted({peerId, respectType: false, threadId});
+      mute = !this.appNotificationsManager.isPeerLocalMuted({peerId, threadId});
     }
 
     return this.mutePeer({peerId, muteUntil: mute ? MUTE_UNTIL : 0, threadId});
@@ -16038,7 +16175,9 @@ export class AppMessagesManager extends AppManager {
         this.resetPinnedMessagesCache(peerId, [mid], false);
       }
 
-      if(shouldClearContexts) {
+      // * a message not sent yet is put here uncounted: only one the server has takes from the counts
+      const isCounted = !isTempId(mid);
+      if(shouldClearContexts && isCounted) {
         this.updateMessageRepliesIfNeeded(message, false);
       }
 
@@ -16047,19 +16186,35 @@ export class AppMessagesManager extends AppManager {
         this.rootScope.dispatchEvent('notification_cancel', `msg_${this.getAccountNumber()}_${peerId}_${mid}`);
       }
 
-      if(isUnread) {
+      // * a comment read in its thread has no mark any more, but its group counts it until the group itself is read
+      const isUnreadInGroup = isUnread || (
+        !!threadCounts &&
+        isCounted &&
+        !message.pFlags.out &&
+        this.appPeersManager.isMegagroup(peerId) &&
+        !this.appPeersManager.isForum(peerId) &&
+        !this.appPeersManager.isMonoforum(peerId) && // a thread's read is off its count already, with no cursor moved
+        mid > (this.getDialogOnly(peerId)?.read_inbox_max_id ?? Infinity)
+      );
+      if(isUnreadInGroup) {
         ++history.unread;
-        if(threadCounts) ++threadCounts.unread;
-
-        if(isMentionUnread(message)) {
-          ++history.unreadMentions;
-          if(threadCounts) ++threadCounts.unreadMentions;
-          this.modifyCachedMentions({peerId, mid, add: false});
-        }
       }
 
-      ++history.count;
-      if(threadCounts) ++threadCounts.count;
+      if(isUnread && threadCounts) {
+        ++threadCounts.unread;
+      }
+
+      // * a message read already may still have its mention unread
+      if(!message.pFlags.out && !message.pFlags.is_outgoing && isMentionUnread(message)) {
+        ++history.unreadMentions;
+        if(threadCounts) ++threadCounts.unreadMentions;
+        this.modifyCachedMentions({peerId, mid, add: false});
+      }
+
+      if(isCounted) {
+        ++history.count;
+        if(threadCounts) ++threadCounts.count;
+      }
       history.msgs.add(mid/* , details */);
 
       const groupedId = (message as Message.message).grouped_id;

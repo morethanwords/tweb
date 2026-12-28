@@ -568,6 +568,7 @@ const ChatUserPermissions: Component = () => {
         hotReloadGuard.appImManager.setInnerPeer({peerId: restrictedByPeerId});
       }) : undefined;
       if(restrictedByPeerId && anchor) anchor.append(await wrapPeerTitle({peerId: restrictedByPeerId}));
+
       let btnDeleteException: HTMLElement;
       if(participant._ === 'channelParticipantBanned') {
         btnDeleteException = Button('btn-primary btn-transparent danger', {icon: 'delete', text: 'GroupPermission.Delete'});

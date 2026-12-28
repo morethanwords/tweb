@@ -1,6 +1,6 @@
 import type {ModifyFunctionsToAsync} from '@types';
 import {STATE_INIT, type State} from '@config/state';
-import type {AvailableReaction, Chat, ChatFull, ChatPhoto, Message, MessagePeerReaction, PeerNotifySettings, Reaction, User, UserProfilePhoto} from '@layer';
+import type {AvailableReaction, Chat, ChatFull, ChatPhoto, Message, MessagePeerReaction, Reaction, User, UserProfilePhoto} from '@layer';
 import type {CryptoMethods} from '@lib/crypto/crypto_methods';
 import type ThumbsStorage from '@lib/storages/thumbs';
 import type {ThumbStorageMedia} from '@lib/storages/thumbs';
@@ -728,7 +728,9 @@ class ApiManagerProxy extends MTProtoMessagePort {
       idleController.addEventListener('change', (idle) => {
         this.updateTabStateIdle(idle);
       });
-      this.updateTabStateIdle(idleController.isIdle);
+      // * a tab opened in the background and not looked at yet goes after every tab left
+      if(idleController.isIdle && document.hidden) this.updateTabState('idleStartTime', 1);
+      else this.updateTabStateIdle(idleController.isIdle);
     }
   }
 
@@ -752,6 +754,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
       replyMarkup: undefined,
       readMaxId: undefined,
       readOutboxMaxId: undefined,
+      unreadCount: undefined,
       triedToReadMaxId: undefined
     });
   }

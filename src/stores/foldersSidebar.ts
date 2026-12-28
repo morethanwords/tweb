@@ -1,12 +1,10 @@
 import {createEffect, createMemo, createRoot, createSignal} from 'solid-js';
 import {ScreenSize, useMediaSizes} from '@helpers/mediaSizes';
 import {setFoldersSidebarShown} from '@helpers/updateColumnWidths';
+import {appSettings} from '@stores/appSettings';
 
 // RAW preference (settings.tabsInSidebar): stays true when the window is too narrow to show the panel. For the on-screen state use useFoldersSidebarShown()
-const hasFoldersSidebarSignal = createRoot(() => {
-  const [hasFoldersSidebar, setHasFoldersSidebar] = createSignal(false);
-  return [hasFoldersSidebar, setHasFoldersSidebar] as const;
-});
+const hasFoldersSidebarSignal = [() => !!appSettings.tabsInSidebar] as const;
 
 export default function useHasFoldersSidebar() {
   return hasFoldersSidebarSignal;

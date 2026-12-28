@@ -2,6 +2,8 @@
 import '@/tests/mocks/appImManagerUi';
 import {AppImManager} from '@lib/appImManager';
 import Modes from '@config/modes';
+import {attachClickEvent} from '@helpers/dom/clickEvent';
+import contextMenuController from '@helpers/contextMenuController';
 import createElementFromMarkup from '@helpers/createElementFromMarkup';
 import flushTimers from '@/tests/helpers/flushTimers';
 
@@ -64,7 +66,7 @@ function attachHandler() {
   columnEl.append(input);
   const host = {
     columnEl,
-    chat: {input: {messageInput: input, passEventToInput: redirect}, selection: {isSelecting: false}},
+    chat: {input: {messageInput: input, passEventToInput: redirect}, selection: {isSelecting: false} as {isSelecting: boolean, selectionDeleteBtn?: HTMLElement}},
     isChatColumnShown: AppImManager.prototype.isChatColumnShown
   };
   callbacks.length = 0;
@@ -181,5 +183,56 @@ describe('no key on the page reaches a composer that may be covered', () => {
     fullScreen.append(input);
     await press(handler, document.body, {key: 'Enter'});
     expect(redirect).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Delete with messages selected', () => {
+  const press = async(options: {selecting?: boolean, disabled?: boolean, target?: HTMLElement, event?: Partial<KeyboardEvent>} = {}) => {
+    const onDelete = vi.fn();
+    const button = document.createElement('button');
+    button.toggleAttribute('disabled', !!options.disabled);
+    attachClickEvent(button, onDelete);
+    const {handler, host} = attachHandler();
+    host.chat.selection = {isSelecting: options.selecting ?? true, selectionDeleteBtn: button};
+    await handler({
+      key: 'Delete',
+      code: 'Delete',
+      target: options.target ?? document.body,
+      isTrusted: true,
+      defaultPrevented: false,
+      preventDefault: () => {},
+      stopPropagation: () => {},
+      stopImmediatePropagation: () => {},
+      ...options.event
+    } as unknown as KeyboardEvent);
+    return onDelete;
+  };
+
+  test('asks to delete them, as the button does', async() => {
+    expect(await press()).toHaveBeenCalledTimes(1);
+    expect(await press({event: {key: 'Backspace', code: 'Backspace'}})).toHaveBeenCalledTimes(1);
+  });
+
+  test('works from the checkbox a message was selected with', async() => {
+    Modes.a11y = true;
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    expect(await press({target: checkbox})).toHaveBeenCalledTimes(1);
+  });
+
+  test('does nothing when some cannot be deleted, or while the key is held down', async() => {
+    expect(await press({disabled: true})).not.toHaveBeenCalled();
+    expect(await press({event: {repeat: true}})).not.toHaveBeenCalled();
+  });
+
+  test('does nothing over an open menu', async() => {
+    const isOpened = vi.spyOn(contextMenuController, 'isOpened').mockReturnValue(true);
+    expect(await press()).not.toHaveBeenCalled();
+    isOpened.mockRestore();
+  });
+
+  test('stays with a field being typed in, and with a chat where nothing is selected', async() => {
+    expect(await press({target: document.createElement('input')})).not.toHaveBeenCalled();
+    expect(await press({selecting: false})).not.toHaveBeenCalled();
   });
 });

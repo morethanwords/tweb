@@ -13,6 +13,7 @@ import {
 } from '@layer';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import appTabsManager from '@appManagers/appTabsManager';
+import compareTabsByLastUse from '@appManagers/utils/tabs/compareTabsByLastUse';
 import {AppManager} from '@appManagers/manager';
 
 export type CallId = PhoneCall['id'];
@@ -83,14 +84,14 @@ export class AppCallsManager extends AppManager {
       this.calls.set(call.id, call as any);
     }
 
-    // A ringing request goes to the least idle tab only; every later state goes to ALL tabs (routing it by idle time lost phoneCallDiscarded / phoneCall when another tab was focused mid-call).
+    // A ringing request goes to one tab only, the one used last; every later state goes to ALL tabs (routing it by idle time lost phoneCallDiscarded / phoneCall when another tab was focused mid-call).
     if(call._ !== 'phoneCallRequested') {
       this.rootScope.dispatchEvent('call_update', call);
       return call;
     }
 
     const tabs = appTabsManager.getTabs();
-    tabs.sort((a, b) => a.state.idleStartTime - b.state.idleStartTime);
+    tabs.sort((a, b) => compareTabsByLastUse(a.state, b.state));
     const tab = tabs.find((tab) => tab.state.accountNumber === this.getAccountNumber());
     const anyTab = tabs[0];
 
@@ -101,11 +102,12 @@ export class AppCallsManager extends AppManager {
         accountNumber: this.getAccountNumber()
       }, tab.source);
     } else if(anyTab) {
-      // * no tab shows the account: the least idle one shows the call - to no tab in particular, every tab would
+      // * no tab shows the account: the one used last shows the call - to no tab in particular, every tab would
       MTProtoMessagePort.getInstance<false>().invokeVoid('callNotification', {
         callerId: call.admin_id,
         callId: call.id,
-        accountNumber: this.getAccountNumber()
+        accountNumber: this.getAccountNumber(),
+        video: call.pFlags.video
       }, anyTab.source);
     }
 

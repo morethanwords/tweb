@@ -61,25 +61,49 @@ describe('bot commands', () => {
     ]);
   });
 
-  it('applies updateBotCommands received before the full peer is loaded', async() => {
+  it('shows the commands of the server\'s answer, not the ones kept from an earlier session, and keeps them instead', async() => {
     const botId = 100 as UserId;
-    const peerId = botId.toPeerId(false);
-    const {manager, pushToState, updateListeners} = await makeProfileManager(peerId);
-    const commands = [{_: 'botCommand', pFlags: {}, command: 'new', description: 'New'}] as BotCommand.botCommand[];
-
-    updateListeners.updateBotCommands!({
-      _: 'updateBotCommands',
-      peer: {_: 'peerUser', user_id: botId},
-      bot_id: botId,
-      commands
+    const removedBotId = 200 as UserId;
+    const peerId = (300 as ChatId).toPeerId(true);
+    const {commands: oldCommands} = makeBotInfo(botId, [['old', 'Old']]);
+    const {manager, pushToState} = await makeProfileManager(peerId, {
+      [peerId]: {[botId]: oldCommands!, [removedBotId]: oldCommands!}
     });
 
-    const full = makeUserFull(botId, makeBotInfo(botId, startCommand));
-    expect((manager as any).applyCachedBotCommands(peerId, full)).toBe(true);
-    expect(full.bot_info!.commands).toBe(commands);
-    expect(pushToState).toHaveBeenCalledWith('botCommands', {
-      [peerId]: {[botId]: commands}
+    const {commands: newCommands} = makeBotInfo(botId, startCommand);
+    const full = {_: 'chatFull', bot_info: [makeBotInfo(botId, startCommand)]} as ChatFull.chatFull;
+    const saved = (manager as any).saveFullPeer(peerId, full) as ChatFull.chatFull;
+
+    expect(saved.bot_info![0].commands).toEqual(newCommands);
+    expect(manager.getCachedBotCommands(peerId)).toEqual({[botId]: newCommands});
+    expect(pushToState).toHaveBeenLastCalledWith('botCommands', {[peerId]: {[botId]: newCommands}});
+  });
+
+  it('shows the commands of a full peer that comes after an update', async() => {
+    const botId = 100 as UserId;
+    const peerId = (300 as ChatId).toPeerId(true);
+    const {manager, updateListeners} = await makeProfileManager(peerId);
+    const {commands: updated} = makeBotInfo(botId, [['old', 'Old']]);
+    updateListeners.updateBotCommands!({_: 'updateBotCommands', peer: {_: 'peerChat', chat_id: 300}, bot_id: botId, commands: updated!});
+
+    const {commands} = makeBotInfo(botId, startCommand);
+    const full = {_: 'chatFull', bot_info: [makeBotInfo(botId, startCommand)]} as ChatFull.chatFull;
+    const saved = (manager as any).saveFullPeer(peerId, full) as ChatFull.chatFull;
+    expect(saved.bot_info![0].commands).toEqual(commands);
+    expect(manager.getCachedBotCommands(peerId)).toEqual({[botId]: commands});
+  });
+
+  it('keeps nothing for a chat whose bots have no commands any more', async() => {
+    const botId = 100 as UserId;
+    const peerId = (300 as ChatId).toPeerId(true);
+    const {manager, pushToState} = await makeProfileManager(peerId, {
+      [peerId]: {[botId]: makeBotInfo(botId, startCommand).commands!}
     });
+
+    (manager as any).saveFullPeer(peerId, {_: 'chatFull'});
+
+    expect(manager.getCachedBotCommands(peerId)).toBeUndefined();
+    expect(pushToState).toHaveBeenLastCalledWith('botCommands', {});
   });
 
   it('clears cached commands and notifies the open peer', async() => {
@@ -101,7 +125,7 @@ describe('bot commands', () => {
     expect(dispatchEvent).toHaveBeenCalledWith('user_full_update', botId);
   });
 
-  it('restores cached commands after the manager is restarted', async() => {
+  it('knows the commands of an update after a restart, until the full peer is loaded', async() => {
     const botId = 100 as UserId;
     const peerId = botId.toPeerId(false);
     const commands = [{_: 'botCommand', pFlags: {}, command: 'new', description: 'New'}] as BotCommand.botCommand[];
@@ -116,9 +140,7 @@ describe('bot commands', () => {
     });
 
     const {manager: restartedManager} = await makeProfileManager(peerId, botCommands);
-    const full = makeUserFull(botId, makeBotInfo(botId, startCommand));
-    expect((restartedManager as any).applyCachedBotCommands(peerId, full)).toBe(true);
-    expect(full.bot_info!.commands).toBe(commands);
+    expect(restartedManager.getCachedBotCommands(peerId)).toEqual({[botId]: commands});
   });
 
   it('clears persisted commands together with dialogs but not on initialization', async() => {
@@ -143,7 +165,6 @@ describe('bot commands', () => {
 
     expect(clearDialogs).toHaveBeenLastCalledWith(undefined);
     expect(pushToState).toHaveBeenCalledWith('botCommands', {});
-    const full = makeUserFull(botId, makeBotInfo(botId, startCommand));
-    expect((profileManager as any).applyCachedBotCommands(peerId, full)).toBe(false);
+    expect(profileManager.getCachedBotCommands(peerId)).toBeUndefined();
   });
 });

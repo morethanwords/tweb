@@ -1,6 +1,7 @@
 import EventListenerBase from '@helpers/eventListenerBase';
 import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE} from '@appManagers/constants';
-import type {Dialog} from '@layer';
+import type {Dialog, DraftMessage} from '@layer';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import {createAllChatsStorage, createDialogsStorage, createListeningAllChatsStorage, DIALOG_DATE} from '@/tests/helpers/dialogsStorage';
 import startManager from '@/tests/helpers/startManager';
@@ -26,6 +27,27 @@ describe('a reorder of the folders', () => {
     }
     expect(storage.getFolder(2).count).toBeNull();
   });
+});
+
+test('a reorder of the folders looks at each chat as often however many there are', async() => {
+  const readsPerChat = async(count: number) => {
+    const {storage, save, listeners, order} = await createListeningAllChatsStorage();
+    let reads = 0;
+    for(let userId = 1; userId <= count; ++userId) {
+      save(userId, 1, DIALOG_DATE + userId);
+      const dialog = storage.getDialogOnly(userId as PeerId)!;
+      const {peerId} = dialog;
+      Object.defineProperty(dialog, 'peerId', {get: () => (++reads, peerId), enumerable: true, configurable: true});
+    }
+
+    reads = 0;
+    listeners.get('filter_order')!();
+    const total = reads;
+    expect(order()).toHaveLength(count);
+    return total / count;
+  };
+
+  expect(await readsPerChat(200)).toBe(await readsPerChat(50));
 });
 
 describe('a page of the chat list asked for across a change of the folders', () => {
@@ -70,6 +92,64 @@ describe('a page of the chat list asked for across a change of the folders', () 
   });
 });
 
+describe('a chat pinned after others were unpinned', () => {
+  test('goes to the top of the pinned ones', async() => {
+    const {storage, save, order} = createAllChatsStorage();
+    // * the pinned chats of a real folder are the very array of its order (FiltersStorage)
+    const allChats = makeDialogFilter(FOLDER_ID_ALL, FOLDER_ID_ALL, {pinnedPeerIds: storage.getPinnedOrders(FOLDER_ID_ALL) as PeerId[]});
+    Object.assign((storage as any).filtersStorage, {getFilters: () => ({[FOLDER_ID_ALL]: allChats})});
+    (storage as any).appMessagesManager.scheduleHandleNewDialogs = (_peerId: PeerId, dialog?: Dialog.dialog) => {
+      dialog && queueMicrotask(() => storage.pushDialog({dialog}));
+    };
+
+    const toggle = async(userId: number, pinned: boolean) => {
+      (storage as any).onUpdateDialogPinned({
+        _: 'updateDialogPinned',
+        pFlags: pinned ? {pinned: true} : {},
+        peer: {_: 'dialogPeer', peer: {_: 'peerUser', user_id: userId}}
+      });
+      await Promise.resolve();
+    };
+
+    [100, 200, 300, 400].forEach((userId, i) => save(userId, 1, DIALOG_DATE + i));
+    for(const userId of [100, 200, 300]) await toggle(userId, true);
+    expect(order()).toEqual([300, 200, 100, 400]);
+
+    await toggle(100, false);
+    await toggle(200, false);
+    await toggle(400, true);
+    expect(order()).toEqual([400, 300, 200, 100]);
+  });
+});
+
+describe('a chat with a draft, the device\'s clock off the server\'s', () => {
+  test.each([3600, -3600])('stands by the moment the draft was written at (the server is %i s ahead)', (serverTimeOffset) => {
+    const {storage, save, order} = createAllChatsStorage();
+    Object.assign(storage as any, {timeManager: makeTimeManager(serverTimeOffset)});
+    (storage as any).appDraftsManager.saveDraft = ({draft}: {draft: DraftMessage}) => draft;
+
+    const draft: DraftMessage = {_: 'draftMessage', pFlags: {}, message: 'hi', date: DIALOG_DATE + 60 + serverTimeOffset};
+    save(100, 1, DIALOG_DATE, {fields: {draft}});
+    save(200, 1, DIALOG_DATE + 30);
+    save(300, 1, DIALOG_DATE + 90);
+
+    expect(order()).toEqual([300, 100, 200]);
+  });
+});
+
+describe('a channel just joined, the device\'s clock off the server\'s', () => {
+  test.each([3600, -3600])('is as fresh as the moment it was joined at (the server is %i s ahead)', (serverTimeOffset) => {
+    const storage = createDialogsStorage({
+      appPeersManager: {isChannel: () => true},
+      appChatsManager: {getChat: () => ({_: 'channel', date: DIALOG_DATE + serverTimeOffset})}
+    });
+    Object.assign(storage as any, {timeManager: makeTimeManager(serverTimeOffset)});
+
+    const channel = {_: 'dialog', peerId: (100 as ChatId).toPeerId(true), top_message: 0, pFlags: {}} as Dialog.dialog;
+    expect(storage.getDialogActivityDate(channel)).toBe(DIALOG_DATE);
+  });
+});
+
 describe('dialogs of one date', () => {
   const setup = () => {
     const chats = createAllChatsStorage();
@@ -101,6 +181,20 @@ describe('dialogs of one date', () => {
 
     expect(order()).toEqual([200, 100]);
     expect(storage.getFolderDialogs(FOLDER_ID_ALL, false)[1]).toBe(dialog);
+  });
+
+  test('stand in the list once, however many times one is refreshed on its own', () => {
+    const {storage, dates, save, order} = setup();
+
+    save(100, 1, {keepPlace: true});
+    const dialog = save(100, 1, {keepPlace: true});
+    expect(order()).toEqual([200, 100]);
+    expect(storage.getFolderDialogs(FOLDER_ID_ALL, false)[1]).toBe(dialog);
+
+    dates.set(`${100}_${2}`, DIALOG_DATE + 1);
+    dialog.top_message = 2;
+    storage.processDialogForFilters(dialog as any);
+    expect(order()).toEqual([100, 200]);
   });
 
   test('take the order of a page of the list', () => {

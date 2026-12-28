@@ -36,7 +36,7 @@ export class PushSingleManager {
     this.log = logger('PUSH');
     this.name = 'pushSingleManager';
 
-    rootScope.addEventListener('account_logged_in', () => {
+    rootScope.addEventListener('account_recorded', () => {
       this.registerAgain();
     });
   }

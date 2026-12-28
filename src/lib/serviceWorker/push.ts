@@ -10,6 +10,7 @@ import {Database} from '@config/databases';
 import {CommonDatabase, getCommonDatabaseState} from '@config/databases/state';
 import {getNotificationTag, getNotificationTagAccount, getPushMessageKey, NOTIFICATION_BADGE_PATH, NOTIFICATION_ICON_PATH} from '@config/notifications';
 import {IS_FIREFOX} from '@environment/userAgent';
+import noop from '@helpers/noop';
 import deepEqual from '@helpers/object/deepEqual';
 import IDBStorage from '@lib/files/idb';
 import {log, serviceMessagePort} from '@lib/serviceWorker/index.service';
@@ -313,6 +314,7 @@ function onNotificationClick(event: NotificationEvent) {
   // * clicks can overlap while the tabs' accounts are looked up: the order tells which one is newer
   const clickId = ++lastClickId;
   pendingNotification = undefined;
+  forgetStoredClick();
 
   const promise = Promise.all([
     getWindowClients(),
@@ -361,7 +363,7 @@ function onNotificationClick(event: NotificationEvent) {
         setURLAccount(url, data.accountNumber);
       }
 
-      return ctx.clients.openWindow(url);
+      return Promise.all([storeClick(data), ctx.clients.openWindow(url)]);
     }
   }).catch((error) => {
     log.error('Clients.matchAll error', error);
@@ -372,6 +374,35 @@ function onNotificationClick(event: NotificationEvent) {
 
 const notifications: Set<Notification> = new Set();
 let pendingNotification: PushNotificationObject | undefined, lastClickId = 0;
+
+// * The window a click opens can bring a newer version of this worker, which takes the window over before its first ping
+// * and has no click in its memory. Not one of `defaults`: those are read as a worker starts, while the older one can
+// * still hand the click over itself, and the window would get it twice
+type StoredClick = {data: PushNotificationObject, time: number};
+const STORED_CLICK_KEY = 'push_click';
+const STORED_CLICK_TTL = 120e3;
+const clickStorage = new IDBStorage<CommonDatabase>(getCommonDatabaseState(), 'session');
+let storedClickRead: Promise<void> | undefined;
+
+async function storeClick(data: PushNotificationObject) {
+  // * with a passcode no accounts are kept here, and nothing readable of a push is either
+  const accounts = await getter.get('push_accounts');
+  if(!data.p && !Object.keys(accounts).length) return;
+  // * what opens the chat, without what the message says
+  const click: StoredClick = {data: {...data, title: '', description: '', message: undefined, loc_args: []}, time: Date.now()};
+  await clickStorage.save(STORED_CLICK_KEY, click).catch(noop);
+}
+
+function forgetStoredClick() {
+  clickStorage.delete(STORED_CLICK_KEY).catch(noop);
+}
+
+async function readStoredClick() {
+  const click = await clickStorage.get<StoredClick | undefined>(STORED_CLICK_KEY).catch((): undefined => undefined);
+  if(!click || pendingNotification) return;
+  if(Date.now() - click.time < STORED_CLICK_TTL) pendingNotification = click.data;
+  else forgetStoredClick();
+}
 
 function pushToNotifications(notification: Notification) {
   if(!notifications.has(notification)) {
@@ -493,14 +524,16 @@ function fireNotification(
     });
   }
 
-  const notificationOptions: NotificationOptions = {
+  const silent = obj.custom.silent === '1';
+  const notificationOptions: NotificationOptions & {renotify: boolean} = {
     body,
     icon: NOTIFICATION_ICON_PATH,
     tag: accountNumber ? getNotificationTag(accountNumber, tag) : tag,
     data: obj,
     actions,
     badge: NOTIFICATION_BADGE_PATH,
-    silent: obj.custom.silent === '1'
+    silent,
+    renotify: !silent // the next message of a chat takes the place of the one before by its tag, unheard otherwise
   };
 
   log('show notify', title, body, obj, notificationOptions);
@@ -520,18 +553,20 @@ export async function canSaveAccounts() {
 }
 
 async function deliverPendingClick(source: MessageEventSource) {
+  await (storedClickRead ??= readStoredClick());
   const pending = pendingNotification;
   if(!pending) return;
   // Another account's tab can ping before the window opened by the click has even loaded.
   if(pending.accountNumber && await getClientAccount(source as unknown as WindowClient) !== pending.accountNumber) return;
   if(await isPasscodeLocked() || pending !== pendingNotification) return;
   pendingNotification = undefined;
+  forgetStoredClick();
   serviceMessagePort.invokeVoid('pushClick', pending, source);
 }
 
 export async function onPing(payload: ServicePushPingTaskPayload, source?: MessageEventSource) {
   localNotificationsAvailable = payload.localNotifications;
-  const delivery = pendingNotification && source && deliverPendingClick(source);
+  const delivery = source && deliverPendingClick(source);
 
   if(payload.lang) {
     getter.set('push_lang', payload.lang);

@@ -123,12 +123,14 @@ vi.mock('@components/communities/communityPendingRequest', () => ({
 }));
 
 import CommunityChats from '@components/forumTab/communityChats';
+import {SERVER_NOW, restoreDeviceClock, skewDeviceClock} from '@/tests/helpers/serverClock';
 
 let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();
   dispose = undefined;
+  restoreDeviceClock();
   document.body.replaceChildren();
 });
 
@@ -391,6 +393,45 @@ describe('CommunityChats', () => {
     pendingRequests.click();
     expect(tab.openPendingRequests).toHaveBeenCalledOnce();
     expect(tab.loadPendingRequests).not.toHaveBeenCalled();
+  });
+
+  it('dates a chat by its draft in the device\'s time, as by its last message', () => {
+    const SERVER_TIME_OFFSET = 3600;
+    const joinedId = (1 as ChatId).toPeerId(true);
+    const [communityDialog] = createStore({
+      mutedPeerIds: [] as PeerId[],
+      dialogs: [{
+        _: 'dialog',
+        peerId: joinedId,
+        pFlags: {},
+        top_message: 1,
+        draft: {_: 'draftMessage', pFlags: {}, message: 'hi', date: SERVER_NOW + SERVER_TIME_OFFSET}
+      }]
+    });
+    mocks.communityDialog = communityDialog;
+    skewDeviceClock(-SERVER_TIME_OFFSET);
+    const tab = {
+      peerId: (123 as ChatId).toPeerId(true),
+      headerAvatar: document.createElement('div'),
+      title: document.createElement('div'),
+      subtitle: document.createElement('div'),
+      loadPendingRequests: vi.fn().mockResolvedValue(undefined),
+      managers: {
+        appProfileManager: {getChatFull: mocks.getChatFull},
+        appCommunitiesManager: {
+          togglePeerLinkRequestApproval: vi.fn()
+        }
+      },
+      xd: {
+        getList: () => document.createElement('ul'),
+        setItems: mocks.setItems
+      }
+    } as any;
+    dispose = render(() => <CommunityChats tab={tab} />, document.body);
+
+    expect(mocks.setItems).toHaveBeenLastCalledWith(expect.arrayContaining([
+      expect.objectContaining({peerId: joinedId, activityDate: SERVER_NOW})
+    ]));
   });
 
   it('replaces a failed initial load with a retry action', async() => {

@@ -1450,6 +1450,9 @@ export default class Chat extends EventListenerBase<{
         this.managers.appMessagesManager.toggleHistoryKeySubscription(key, false);
       });
 
+      // * comments change it with no dialog to tell of it
+      createEffect(on(() => this.historyStorage?.unreadCount, () => this.input?.setUnreadCount(), {defer: true}));
+
       return dispose;
     });
   }

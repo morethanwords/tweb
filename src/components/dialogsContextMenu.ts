@@ -10,7 +10,7 @@ import {i18n, LangPackKey, _i18n} from '@lib/langPack';
 import {toastNew} from '@components/toast';
 import showMutePopup from '@components/popups/mute';
 import {TabManagers} from '@lib/managers';
-import {CAN_HIDE_TOPIC, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, GENERAL_TOPIC_ID, REAL_FOLDER_ID, REAL_FOLDERS, REPLIES_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
+import {CAN_HIDE_TOPIC, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, GENERAL_TOPIC_ID, REAL_FOLDER_ID, REAL_FOLDERS, REPLIES_PEER_ID, SERVICE_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 import showPinLimitReached from '@components/showPinLimitReached';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import showChatPreviewPopup, {chatPreviewAnchorFromDialogRow} from '@components/popups/chatPreview';
@@ -23,6 +23,7 @@ import memoizeAsyncWithTTL from '@helpers/memoizeAsyncWithTTL';
 import {MonoforumDialog} from '@lib/storages/monoforumDialogs';
 import {openRemoveFeePopup} from '@components/chat/removeFee';
 import apiManagerProxy from '@lib/apiManagerProxy';
+import moveDialogsToFolder from '@components/moveDialogsToFolder';
 import canRemoveCommunityPeer from '@appManagers/utils/communities/canRemovePeer';
 import isCollapsedCommunity from '@appManagers/utils/communities/isCollapsedCommunity';
 import type {
@@ -375,7 +376,8 @@ export default class DialogsContextMenu {
         !this.threadId &&
         !this.monoforumParentPeerId &&
         this.dialog.folder_id !== FOLDER_ID_ARCHIVE &&
-        this.peerId !== rootScope.myId
+        this.peerId !== rootScope.myId &&
+        this.peerId !== SERVICE_PEER_ID
     }, {
       icon: 'unarchive',
       text: 'Unarchive',
@@ -516,10 +518,10 @@ export default class DialogsContextMenu {
 
     const menu = new AddToFolderDropdownMenu;
     menu.feedProps({
-      dialog,
+      dialogs: [dialog],
       filters,
       currentFilter: () => hotReloadGuard.appDialogsManager.filterId,
-      onNewDialog: (dialog) => {
+      onNewDialogs: ([dialog]) => {
         this.dialog = dialog;
       },
       onCleanup: () => {
@@ -570,7 +572,7 @@ export default class DialogsContextMenu {
     if(!peerId) return;
     const dialog = await managers.appMessagesManager.getDialogOnly(peerId);
     if(dialog) {
-      managers.appMessagesManager.editPeerFolders([dialog.peerId ?? peerId], +!dialog.folder_id as REAL_FOLDER_ID);
+      moveDialogsToFolder([dialog.peerId ?? peerId], +!dialog.folder_id as REAL_FOLDER_ID, managers);
     }
   };
 
@@ -672,7 +674,7 @@ export default class DialogsContextMenu {
       if(!this.threadId) {
         managers.appMessagesManager.markDialogUnread({peerId, read: true});
       } else {
-        managers.appMessagesManager.readHistory({peerId, maxId: dialog.top_message, threadId: this.threadId});
+        managers.appMessagesManager.readTopics({peerId, topicIds: [this.threadId]});
       }
     } else if(!this.threadId) {
       managers.appMessagesManager.markDialogUnread({peerId});
@@ -684,7 +686,6 @@ export default class DialogsContextMenu {
     if(!this.monoforumParentPeerId || !dialog || dialog._ !== 'monoForumDialog') return false;
 
     const chat = await this.managers.appChatsManager.getChat(this.monoforumParentPeerId.toChatId());
-    console.log('my-debug', {chat, requirePayment})
     if(chat?._ !== 'channel' || !chat?.send_paid_messages_stars) return false;
 
     return requirePayment ? !!dialog.pFlags?.nopaid_messages_exception : !dialog.pFlags?.nopaid_messages_exception;

@@ -13,7 +13,14 @@ import showLeaveAsCreatorPopup from '@components/popups/leaveAsCreator';
  */
 export function leaveChat(peerId: PeerId, flush: boolean | undefined, managers: AppManagers) {
   const promise = managers.appChatsManager.leave(peerId.toChatId());
-  return flush ? promise.then(() => managers.appMessagesManager.flushHistory({peerId})) : promise;
+  if(!flush) return promise;
+
+  const flushHistory = () => managers.appMessagesManager.flushHistory({peerId});
+  return promise.then(flushHistory, async(err) => {
+    // * a basic group one has already left refuses to be left again, and still has to go (as tdesktop's deleteConversation)
+    if(await managers.appChatsManager.isChannel(peerId.toChatId())) throw err;
+    return flushHistory();
+  });
 }
 
 export default async function showDeleteDialogPopup(
@@ -63,7 +70,7 @@ export default async function showDeleteDialogPopup(
         promise = managers.appChatsManager.delete(peerId.toChatId());
       } else {
         // * only the owner has this choice of deleting the chat or just leaving it
-        showLeaveAsCreatorPopup({peerId, managers, leave});
+        showLeaveAsCreatorPopup({peerId, managers, leave: () => leave(peerType === 'group' || undefined)});
         return;
       }
     }

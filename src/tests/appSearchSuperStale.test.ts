@@ -1,9 +1,13 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/appSearchSuperUi';
 const stub = vi.hoisted(() => () => ({default: {}}));
+const groups = vi.hoisted(() => [] as {name: string, onFound: (el: HTMLElement) => boolean}[]);
 vi.mock('@components/searchGroup', async(importOriginal) => ({
   ...await importOriginal<typeof import('@components/searchGroup')>(),
-  createSearchGroup: () => ({setActive() {}, needShowMoreButton() {}, container: document.createElement('div')})
+  createSearchGroup: (options: typeof groups[number]) => {
+    groups.push(options);
+    return {setActive() {}, needShowMoreButton() {}, container: document.createElement('div')};
+  }
 }));
 vi.mock('@components/lazyLoadQueue', stub);
 vi.mock('@components/searchWebPageRow', () => ({}));
@@ -21,7 +25,9 @@ import getBubbleFullMid from '@components/chat/getBubbleFullMid';
 import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope from '@lib/rootScope';
+import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 // the methods are private and need a whole search page around them: they run on a stand-in of it
 let proto: any;
@@ -165,4 +171,78 @@ test('a deleted row of a tab whose end is out of view asks for no page', async()
 
   expect(files.childElementCount).toBe(0);
   expect(self.scrollable.onScrolledBottom).not.toHaveBeenCalled();
+});
+
+describe.each([
+  ['loadChannels', 'broadcasts', true],
+  ['loadApps', 'bots', false]
+])('AppSearchSuper %s by a query', (method, type, isChat) => {
+  test('shows my own matches first, then the global ones, each once', async() => {
+    const searchContacts = vi.fn(async() => ({my_results: [1, 2] as PeerId[], results: [2, 3] as PeerId[]}));
+    const self: any = {
+      managers: {
+        appUsersManager: {searchContacts},
+        appPeersManager: {isBroadcast: async() => true, isBot: async() => true}
+      },
+      searchContext: {query: 'q'},
+      renderPeerDialogs: vi.fn(() => Promise.resolve()),
+      afterPerforming: vi.fn(),
+      loaded: {}
+    };
+
+    await proto[method].call(self, {
+      mediaTab: {type: 'tab', itemsTab: document.createElement('div')},
+      middleware: getMiddleware().get()
+    });
+
+    expect(searchContacts).toHaveBeenCalledWith('q', expect.any(Number), type);
+    expect(self.renderPeerDialogs.mock.calls[0][0]).toEqual([1, 2, 3].map((id) => id.toPeerId(isChat)));
+    expect(self.afterPerforming).toHaveBeenCalledWith(3, expect.anything());
+  });
+});
+
+// * tdesktop's popularAppChosen and globalAppChosen
+test('a bot found by the server or among the popular ones opens its profile, one\'s own its app', async() => {
+  const showPeerProfilePopup = vi.fn(), openWebApp = vi.fn();
+  registerHotReloadGuard({showPeerProfilePopup, appImManager: {openWebApp}} as any);
+  Object.assign(apiManagerProxy, {getUser: () => ({pFlags: {bot_has_main_app: true}})});
+  const managers = {
+    appUsersManager: {
+      searchContacts: async() => ({my_results: [1] as PeerId[], results: [1, 2] as PeerId[]}),
+      getTopPeers: async() => [{id: 1}]
+    },
+    appPeersManager: {isBot: async() => true},
+    appProfileManager: {getProfile: async() => ({})},
+    appAttachMenuBotsManager: {getPopularAppBots: async() => ({userIds: [2]})}
+  };
+  rootScope.managers = managers as any;
+  const load = async(query?: string) => {
+    groups.length = 0;
+    await proto.loadApps.call({
+      managers,
+      searchContext: {query},
+      renderPeerDialogs: async() => {},
+      appendRenderedGroups: async() => true,
+      afterPerforming: noop,
+      loaded: {}
+    }, {mediaTab: {type: 'apps', itemsTab: document.createElement('div')}, middleware: getMiddleware().get()});
+  };
+  const press = async(name: string, id: number) => {
+    showPeerProfilePopup.mockClear();
+    openWebApp.mockClear();
+    const row = document.createElement('a');
+    row.dataset.peerId = '' + id;
+    expect(groups.find((group) => group.name === name)!.onFound(row)).toBe(false);
+    await pause(0);
+    return [showPeerProfilePopup.mock.calls.length, openWebApp.mock.calls.length];
+  };
+
+  await load('q');
+  expect(await press('ChatList.Filter.Bots', 1)).toEqual([0, 1]);
+  expect(await press('ChatList.Filter.Bots', 2)).toEqual([1, 0]);
+  expect(showPeerProfilePopup).toHaveBeenCalledWith({peerId: 2});
+
+  await load();
+  expect(await press('MiniApps.Apps', 1)).toEqual([0, 1]);
+  expect(await press('MiniApps.Popular', 2)).toEqual([1, 0]);
 });

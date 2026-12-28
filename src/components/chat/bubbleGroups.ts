@@ -291,7 +291,7 @@ export class BubbleGroup {
     const {offset, items} = this;
     const {length} = items;
     forEachReverse(items, (item, idx) => {
-      this.mountItem(item, length - 1 - idx, offset);
+      this.mountItem(item, items[idx + 1], offset + length - 1 - idx);
     });
 
     if(updateClassNames) {
@@ -301,12 +301,14 @@ export class BubbleGroup {
     this.onItemMount();
   }
 
-  mountItem(item: GroupItem, idx = this.items.indexOf(item), offset = this.offset) {
+  mountItem(item: GroupItem, older: GroupItem | undefined, idx: number) {
     if(item.mounted) {
       return;
     }
 
-    positionElementByIndex(item.bubble, this.container, offset + idx);
+    // by the older one: a deleted bubble leaves a placeholder for the time it fades, which an index would count
+    if(older?.mounted && older.bubble.parentElement === this.container) older.bubble.after(item.bubble);
+    else positionElementByIndex(item.bubble, this.container, idx);
     item.mounted = true;
   }
 
@@ -327,10 +329,10 @@ export class BubbleGroup {
 
     const dateContainer = this.dateContainer = this.chat.bubbles.getDateContainerByTimestamp(this.dateTimestamp / 1000);
     const dateGroups = this.groups.groups.filter((_group) => _group.dateTimestamp === this.dateTimestamp);
-    const dateGroupsLength = dateGroups.length;
-    const idx = dateGroups.indexOf(this);
-    const unmountedLength = dateGroups.slice(idx + 1).reduce((acc, v) => acc + (v.mounted ? 0 : 1), 0);
-    positionElementByIndex(this.container, dateContainer.container, STICKY_OFFSET + dateGroupsLength - 1 - idx - unmountedLength);
+    const older = dateGroups.slice(dateGroups.indexOf(this) + 1).find((group) => group.mounted);
+    // by the older group, for the same placeholder as in mountItem
+    if(older) older.container.after(this.container);
+    else positionElementByIndex(this.container, dateContainer.container, STICKY_OFFSET);
     ++dateContainer.groupsLength;
     this.mounted = true;
     this.groups?.updateGroupsClassNames();

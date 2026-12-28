@@ -2,7 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import type {User} from '@layer';
 import noop from '@helpers/noop';
-import {makeContactUser, makeContactsAnswer, makeUserSavingManager} from '@/tests/helpers/contactsManager';
+import {makeContactUser, makeContactsAnswer, makeUser, makeUserSavingManager} from '@/tests/helpers/contactsManager';
 
 const USER_ID = 10 as UserId;
 
@@ -35,4 +35,14 @@ describe('a contact found by search', () => {
 
     expect(await manager.getContacts('anna_new')).toEqual([USER_ID]);
   });
+});
+
+it('Saved Messages are found by their name in the interface\'s language and by the English one', async() => {
+  const manager = await setup();
+  const selfId = manager.userId;
+  manager.saveApiUser({...makeUser(selfId, 'Boris'), pFlags: {self: true}});
+
+  expect(await manager.getContacts('избр', 'Избранное')).toEqual([selfId]);
+  expect(await manager.getContacts('saved', 'Избранное')).toEqual([selfId]);
+  expect(await manager.getContacts('избр')).toEqual([]);
 });

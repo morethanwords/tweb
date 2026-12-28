@@ -3493,7 +3493,8 @@ export namespace Update {
     top_msg_id: number,
     read_max_id: number,
     broadcast_id?: string | number,
-    broadcast_post?: number
+    broadcast_post?: number,
+    local?: boolean
   };
 
   export type updateReadChannelDiscussionOutbox = {

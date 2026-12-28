@@ -217,8 +217,10 @@ function EditChatForm(props: {
   });
   const showTopics = createMemo(() => {
     const minParticipants = props.data.appConfig.forum_upgrade_participants_min;
+    // the chat itself often comes without the count, and the full one may be older
+    const participantsCount = Math.max(channelFull()?.participants_count || 0, channel()?.participants_count || 0);
     return canToggleForum() &&
-      ((minParticipants !== undefined && (channel()?.participants_count || 0) >= minParticipants) || isForum()) &&
+      ((minParticipants !== undefined && participantsCount >= minParticipants) || isForum()) &&
       !isBroadcast();
   });
   const showDiscussion = createMemo(() => {

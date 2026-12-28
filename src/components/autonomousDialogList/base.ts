@@ -12,6 +12,8 @@ import {SequentialCursorFetcher, SequentialCursorFetcherResult} from '@helpers/s
 import windowSize from '@helpers/windowSize';
 import type {AppDialogsManager} from '@lib/appDialogsManager';
 import type {DialogDom, DialogElement} from '@components/dialogElement';
+import setDialogTime from '@components/setDialogTime';
+import onDayChange from '@helpers/onDayChange';
 import {ReadingManagers} from '@lib/managers';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
@@ -190,6 +192,11 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     this.listenerSetter = new ListenerSetter();
     this.middlewareHelper = getMiddleware();
     this.appDialogsManager = appDialogsManager;
+    this.middlewareHelper.onDestroy(onDayChange(() => {
+      this.sortedList?.getAllDialogElementsMap().forEach(({dom}) => {
+        dom.lastTimeDate !== undefined && setDialogTime(dom, dom.lastTimeDate);
+      });
+    }));
   }
 
   public setIndexKey(indexKey: AutonomousDialogListBase['indexKey']) {

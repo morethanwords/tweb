@@ -1,4 +1,6 @@
 import {describe, expect, it} from 'vitest';
+import '@helpers/peerIdPolyfill';
+import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import getDialogsSelectionActions, {DialogSelectionState} from '@appManagers/utils/dialogs/dialogsSelectionActions';
 
 const dialog = (state: Partial<DialogSelectionState> = {}): DialogSelectionState => ({
@@ -8,7 +10,33 @@ const dialog = (state: Partial<DialogSelectionState> = {}): DialogSelectionState
   muted: false,
   archived: false,
   self: false,
+  service: false,
   ...state
+});
+
+describe('the service notifications chat among the selected ones', () => {
+  const USER = (30 as UserId).toPeerId(false);
+  const SERVICE = (777000 as UserId).toPeerId(false);
+
+  const actionsOf = (peerIds: PeerId[], archived: PeerId[] = []) => {
+    const manager = Object.assign(new AppMessagesManager() as any, {
+      dialogsStorage: {
+        getDialogOnly: (peerId: PeerId) => ({_: 'dialog', peerId, folder_id: +archived.includes(peerId), pFlags: {}}),
+        isDialogPinned: () => false
+      },
+      appPeersManager: {peerId: (1 as UserId).toPeerId(false), isForum: () => false},
+      appNotificationsManager: {isPeerLocalMuted: () => false},
+      isDialogUnread: () => false
+    }) as AppMessagesManager;
+    return manager.getDialogsSelectionActions(peerIds, 0);
+  };
+
+  it('is not archived, but can be taken out of the archive', () => {
+    expect(actionsOf([USER])).toMatchObject({archive: true});
+    expect(actionsOf([SERVICE, USER]).archive).toBeUndefined();
+    expect(actionsOf([SERVICE, USER])).toMatchObject({mute: true, delete: true});
+    expect(actionsOf([SERVICE], [SERVICE])).toMatchObject({archive: false});
+  });
 });
 
 describe('getDialogsSelectionActions', () => {

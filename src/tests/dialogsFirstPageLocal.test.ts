@@ -1,6 +1,7 @@
 import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE} from '@appManagers/constants';
 import {GLOBAL_FOLDER_ID} from '@lib/storages/dialogs';
 import deferredPromise from '@helpers/cancellablePromise';
+import makeError from '@helpers/makeError';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import {createListeningAllChatsStorage, DIALOG_DATE as DATE} from '@/tests/helpers/dialogsStorage';
@@ -134,6 +135,12 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
     return {...context, contacts, fillContacts, getTopMessages};
   };
 
+  const keepInFolder = ({storage, save}: Awaited<ReturnType<typeof setup>>, peerId: number, date: number, folderId?: 0 | 1) => {
+    const dialog = storage.getDialogOnly(+getPeerId(save(peerId, 1, date, {fields: folderId ? {folder_id: folderId} : {}}).peer))!;
+    (dialog as any).index_0 = storage.generateIndexForDialog(dialog, true);
+    storage.getFolder(FILTER_ID).dialogs.push(dialog);
+  };
+
   test('does not wait for the folder\'s contacts', async() => {
     const {storage, fillContacts} = await setup();
     (storage as any).dialogsPaginationOffsets = {[FOLDER_ID_ALL]: {date: DATE}};
@@ -155,6 +162,78 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
     expect(getTopMessages).toHaveBeenCalledTimes(1);
   });
 
+  describe('whose chats the server\'s page has none of', () => {
+    const setupPages = async(onPage: (page: number, context: Awaited<ReturnType<typeof setup>>) => boolean) => {
+      const context = await setup();
+      const {storage, contacts, getTopMessages} = context;
+      contacts.resolve();
+      (storage as any).dialogsOffsetDate[FOLDER_ID_ALL] = DATE;
+      getTopMessages.mockImplementation(async() => {
+        const page = getTopMessages.mock.calls.length;
+        storage.setDialogsPaginationOffsets(GLOBAL_FOLDER_ID, {date: DATE - page, id: page, peerId: 100 as PeerId});
+        return {isEnd: onPage(page, context), count: 500};
+      });
+      return context;
+    };
+
+    test('is what a later page has of them', async() => {
+      const {storage, getTopMessages} = await setupPages((page, context) => {
+        if(page === 3) keepInFolder(context, 300, DATE - 3);
+        return false;
+      });
+
+      const page = await storage.getDialogs({filterId: FILTER_ID, limit: 20});
+      expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([300]);
+      expect(getTopMessages).toHaveBeenCalledTimes(3);
+    });
+
+    test('is empty, and the end, once no page has any', async() => {
+      const {storage, getTopMessages} = await setupPages((page) => page === 3);
+
+      const page = await storage.getDialogs({filterId: FILTER_ID, limit: 20});
+      expect(page).toMatchObject({dialogs: [], isEnd: true});
+      expect(getTopMessages).toHaveBeenCalledTimes(3);
+    });
+
+    test('ends after the chats shown, once the pages after them have no more', async() => {
+      const {storage, getTopMessages} = await setupPages((page, context) => {
+        if(page === 1) keepInFolder(context, 300, DATE - 1);
+        return page === 3;
+      });
+
+      const first = await storage.getDialogs({filterId: FILTER_ID, limit: 20});
+      expect(first.dialogs).toHaveLength(1);
+      expect(first.isEnd).toBe(false);
+
+      const second = await storage.getDialogs({filterId: FILTER_ID, limit: 20, offsetIndex: (first.dialogs[0] as any).index_0});
+      expect(second).toMatchObject({dialogs: [], isEnd: true});
+      expect(getTopMessages).toHaveBeenCalledTimes(3);
+    });
+
+    test('is refused with the page refused, which is not asked for again', async() => {
+      const {storage, getTopMessages} = await setupPages((page) => {
+        if(page === 2) throw makeError('FLOOD_WAIT_100');
+        return false;
+      });
+
+      await expect(storage.getDialogs({filterId: FILTER_ID, limit: 20})).rejects.toMatchObject({type: 'FLOOD_WAIT_100'});
+      expect(getTopMessages).toHaveBeenCalledTimes(2);
+    });
+
+    test('is not asked for over and over when the pages do not go on', async() => {
+      const {storage, getTopMessages} = await setupPages(() => false);
+      getTopMessages.mockImplementation(async() => {
+        // the same place, written anew by every page
+        storage.setDialogsPaginationOffsets(GLOBAL_FOLDER_ID, {date: DATE, id: 1, peerId: 100 as PeerId});
+        return {isEnd: getTopMessages.mock.calls.length === 5, count: 500};
+      });
+
+      const page = await storage.getDialogs({filterId: FILTER_ID, limit: 20});
+      expect(page).toMatchObject({dialogs: [], isEnd: false});
+      expect(getTopMessages).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe('of a folder with archived chats, a screen of them kept', () => {
     const keepScreen = async(
       paginationOffsets: Record<number, {date: number}>,
@@ -163,14 +242,8 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       folder: Parameters<typeof setup> = [{}]
     ) => {
       const context = await setup(...folder);
-      const {storage, save} = context;
-      const kept = rows.map(([peerId, date]) => {
-        const dialog = storage.getDialogOnly(+getPeerId(save(peerId, 1, date, {fields: archived.includes(peerId) ? {folder_id: FOLDER_ID_ARCHIVE} : {}}).peer))!;
-        (dialog as any).index_0 = storage.generateIndexForDialog(dialog, true);
-        return dialog;
-      });
-      storage.getFolder(FILTER_ID).dialogs.push(...kept);
-      (storage as any).dialogsPaginationOffsets = paginationOffsets;
+      rows.forEach(([peerId, date]) => keepInFolder(context, peerId, date, archived.includes(peerId) ? FOLDER_ID_ARCHIVE : undefined));
+      (context.storage as any).dialogsPaginationOffsets = paginationOffsets;
       return context;
     };
 

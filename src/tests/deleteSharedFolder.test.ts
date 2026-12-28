@@ -8,7 +8,8 @@ import deferred from '@/tests/helpers/deferred';
 const mocks = vi.hoisted(() => ({
   filter: undefined as DialogFilter | undefined,
   popupOptions: undefined as Parameters<typeof showSharedFolderInvitePopup>[0] | undefined,
-  updateDialogFilter: vi.fn()
+  updateDialogFilter: vi.fn(),
+  showFolderError: vi.fn()
 }));
 
 vi.mock('@components/popups/sharedFolderInvite', () => ({
@@ -18,6 +19,7 @@ vi.mock('@components/popups/sharedFolderInvite', () => ({
 }));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn().mockResolvedValue(undefined)}));
 vi.mock('@lib/lottie/lottieLoader', () => ({default: {}}));
+vi.mock('@components/showFolderError', () => ({default: mocks.showFolderError}));
 vi.mock('@lib/rootScope', () => ({
   default: {
     managers: {
@@ -118,5 +120,17 @@ describe('deleting a folder from its menu in the chat list', () => {
     });
 
     expect(unhandled).toEqual([]);
+  });
+});
+
+describe('deleting a folder', () => {
+  it('says so when the server refuses, and leaves the folder screen open', async() => {
+    const {deleteFolder} = await import('@components/sidebarLeft/tabs/editFolderShared');
+    const error = {type: 'FLOOD_WAIT_100'};
+    mocks.filter = {_: 'dialogFilter', id: 6, pFlags: {}} as DialogFilter.dialogFilter;
+    mocks.updateDialogFilter.mockRejectedValueOnce(error);
+
+    await expect(deleteFolder(6)).rejects.toBe(error);
+    expect(mocks.showFolderError).toHaveBeenCalledExactlyOnceWith(error, expect.any(String), expect.anything());
   });
 });

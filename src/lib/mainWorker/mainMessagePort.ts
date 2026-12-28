@@ -20,7 +20,8 @@ export type MTProtoSingleManagerTaskPayload = {name: string, method: string, arg
 type CallNotificationPayload = {
   callerId: string | number,
   callId: string | number,
-  accountNumber: ActiveAccountNumber
+  accountNumber: ActiveAccountNumber,
+  video?: boolean
 }
 
 type MTProtoBroadcastEvent = {

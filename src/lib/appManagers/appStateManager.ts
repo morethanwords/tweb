@@ -44,6 +44,11 @@ export default class AppStateManager {
     return Promise.resolve(this.state);
   }
 
+  /** `undefined` until the state is loaded */
+  public getLoadedSettings(): StateSettings | undefined {
+    return this.state.settings;
+  }
+
   public setByKey(key: string, value: any, isWrittenElsewhere?: boolean) {
     setDeepProperty(this.state, key, value);
 

@@ -245,22 +245,38 @@ const useStartDrag = <T, >(context: DragContext<T>) => {
   const measureElements = useMeasureElements(context);
 
   const handlePointerMove = useHandlePointerMove(context);
-  const handlePointerUp = useHandlePointerUp(context, () => removeListeners);
+  const endDrag = useEndDrag(context);
+
+  const handlePointerUp = () => {
+    removeListeners();
+    endDrag();
+  };
+
+  // the browser took the pointer (a scroll, a system gesture): nothing was dropped
+  const handlePointerCancel = () => {
+    removeListeners();
+    context.resetDragState();
+    context.rects.clear();
+  };
 
   // Track the reorder drag on the container's own window (the Document PiP window while popped out),
   // not main — else the pointermove/up fire on the PiP window, never arrive, and the drag sticks.
   const dragWindow = () => container()?.ownerDocument.defaultView || window;
 
+  let cancelStart: (() => void) | undefined;
+
   const setListeners = () => {
     dragWindow().addEventListener('pointermove', handlePointerMove, {passive: false});
     dragWindow().addEventListener('pointerup', handlePointerUp);
-    dragWindow().addEventListener('pointercancel', handlePointerUp);
+    dragWindow().addEventListener('pointercancel', handlePointerCancel);
   };
 
   const removeListeners = () => {
+    cancelStart?.();
+    cancelStart = undefined;
     dragWindow().removeEventListener('pointermove', handlePointerMove);
     dragWindow().removeEventListener('pointerup', handlePointerUp);
-    dragWindow().removeEventListener('pointercancel', handlePointerUp);
+    dragWindow().removeEventListener('pointercancel', handlePointerCancel);
   };
 
   onCleanup(() => {
@@ -273,8 +289,13 @@ const useStartDrag = <T, >(context: DragContext<T>) => {
     e.preventDefault();
 
     context.cancelFinishingAnimation?.();
+    context.setFinishingAnimationState({id: null, shift: 0});
 
-    requestRAF(() => {
+    // before the frame: a quick tap is let go by then, and the row would follow a pointer that holds nothing
+    removeListeners();
+    setListeners();
+
+    cancelStart = requestRAF(() => {
       measureElements();
 
       const index = findIndexById(id);
@@ -289,8 +310,6 @@ const useStartDrag = <T, >(context: DragContext<T>) => {
         currentScrollTop: container()?.scrollTop,
         pointerStartY: e.clientY
       });
-
-      setListeners();
     });
   }
 };
@@ -314,17 +333,6 @@ const useHandlePointerMove = <T, >(context: DragContext<T>) => {
       loopAutoScroll(y);
     });
   }, false);
-};
-
-const useHandlePointerUp = <T, >(context: DragContext<T>, getRemoveListeners: () => () => void) => {
-  const endDrag = useEndDrag(context);
-
-  return () => {
-    const removeListeners = getRemoveListeners();
-
-    endDrag();
-    removeListeners();
-  };
 };
 
 const useStartAutoScroll = <T, >(context: DragContext<T>) => {
@@ -413,7 +421,7 @@ const useEndDrag = <T, >(context: DragContext<T>) => {
 
     batch(() => {
       resetDragState();
-      onReorder(reorder(items(), startIndex, overIndex));
+      if(startIndex !== overIndex) onReorder(reorder(items(), startIndex, overIndex));
 
       // the dropped row settles into place only with full animations
       if(shift === 0 || !liteMode.isAvailable('motion')) return;
@@ -524,7 +532,6 @@ const baseMovingStyle = {
 } satisfies JSX.CSSProperties;
 
 const reorder = <T, >(list: T[], from: number, to: number) => {
-  if(from === to) return list;
   const copy = list.slice();
   const [moved] = copy.splice(from, 1);
   copy.splice(to, 0, moved);

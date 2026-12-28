@@ -338,8 +338,8 @@ function makeReadManager({peerId, idsManager, mid}: ReturnType<typeof makeChanne
   vi.spyOn(manager, 'getHistoryMessagesStorage').mockReturnValue(storage as any);
   const {threadsStorage} = manager as any;
   vi.spyOn(manager, 'getHistoryStorage').mockImplementation((peerId, threadId) => threadId ?
-    (threadsStorage[peerId] ??= {})[threadId] ??= {} :
-    histories[`${peerId}_${threadId}`] ??= {});
+    (threadsStorage[peerId] ??= {})[threadId] ??= {history: new SlicedArray<number>()} :
+    histories[`${peerId}_${threadId}`] ??= {history: new SlicedArray<number>()});
   vi.spyOn(manager, 'getMessageByPeer').mockReturnValue(undefined);
   const reload = vi.spyOn(manager, 'reloadConversation').mockResolvedValue(undefined);
   stubModifyMessage(manager);
@@ -353,7 +353,7 @@ describe('a read update that reads less than the chat is read', () => {
 
   function setup({isBroadcast = true}: {isBroadcast?: boolean} = {}) {
     const {calls, invokeApi} = createDeferredCalls();
-    const {manager, dialog, histories, storage} = makeReadManager(ids, 30, {
+    const {manager, dialog, histories, storage, reload} = makeReadManager(ids, 30, {
       isBroadcast: () => isBroadcast,
       getInputPeerById: (peerId: PeerId) => ({_: 'inputPeer', peerId}),
       getOutputPeer: (peerId: PeerId) => ({_: 'peerChannel', channel_id: peerId.toChatId()}),
@@ -362,7 +362,10 @@ describe('a read update that reads less than the chat is read', () => {
 
     Object.assign(manager as any, {
       apiManager: {invokeApi},
-      apiUpdatesManager: {processLocalUpdate: (update: Update) => (manager as any).onUpdateReadHistory(update)},
+      apiUpdatesManager: {
+        processLocalUpdate: (update: Update) => (manager as any).onUpdateReadHistory(update),
+        getChannelPts: () => 1
+      },
       appChatsManager: {
         isForum: () => false,
         isMonoforum: () => false,
@@ -372,7 +375,7 @@ describe('a read update that reads less than the chat is read', () => {
     vi.spyOn(manager, 'getReadMaxIdIfUnread').mockImplementation(() => dialog.read_inbox_max_id < dialog.top_message ? dialog.read_inbox_max_id : 0);
 
     const historyStorage = () => histories[`${peerId}_undefined`];
-    return {manager, calls, dialog, historyStorage, storage};
+    return {manager, calls, dialog, historyStorage, storage, reload};
   }
 
   const readInbox = (maxId: number, stillUnreadCount: number | undefined): Update.updateReadChannelInbox => ({
@@ -381,6 +384,53 @@ describe('a read update that reads less than the chat is read', () => {
     max_id: maxId,
     still_unread_count: stillUnreadCount as number,
     pts: 1
+  });
+
+  test('counts posts that are not here yet: the server is asked instead of taking the count', () => {
+    const {manager, dialog, reload} = setup();
+    const update = readInbox(60, 11);
+
+    (manager as any).onUpdateReadHistory({...update, pts: 2});
+    expect(dialog.read_inbox_max_id).toBe(mid(60));
+    expect(dialog.unread_count).toBe(30);
+    expect(reload).toHaveBeenCalledWith(peerId);
+
+    (manager as any).onUpdateReadHistory(update);
+    expect(dialog.unread_count).toBe(11);
+  });
+
+  test('counts posts that are not here yet, only a part of what it reads is loaded: the server is asked too', () => {
+    const {manager, storage, reload} = setup();
+    const message = {_: 'message', mid: mid(60), peerId, pFlags: {unread: true}};
+    storage.set(message.mid, message);
+
+    (manager as any).onUpdateReadHistory({...readInbox(60, 11), pts: 2});
+    expect(message.pFlags.unread).toBeUndefined();
+    expect(reload).toHaveBeenCalledWith(peerId);
+  });
+
+  test('counts posts that are not here yet, the last one here is one\'s own: the server is asked too', () => {
+    const {manager, reload} = setup();
+    vi.mocked(manager.getReadMaxIdIfUnread).mockReturnValue(0);
+
+    (manager as any).onUpdateReadHistory({...readInbox(60, 11), pts: 2});
+    expect(reload).toHaveBeenCalledWith(peerId);
+  });
+
+  test('counts posts that are not here yet, all that is here is read: the server is asked for the rest', () => {
+    const {manager, dialog, reload} = setup();
+
+    (manager as any).onUpdateReadHistory({...readInbox(70, 11), pts: 2});
+    expect(dialog.unread_count).toBe(0);
+    expect(reload).toHaveBeenCalledWith(peerId);
+  });
+
+  test('is of another state of the channel, with nothing left unread: there is nothing to ask for', () => {
+    const {manager, dialog, reload} = setup();
+
+    (manager as any).onUpdateReadHistory({...readInbox(70, 0), pts: 2});
+    expect(dialog.unread_count).toBe(0);
+    expect(reload).not.toHaveBeenCalled();
   });
 
   test('takes the unread flag off what it reads and leaves the counters', () => {
@@ -420,17 +470,39 @@ describe('a read update that reads less than the chat is read', () => {
     expect(message.pFlags.unread).toBeUndefined();
   });
 
-  test('of a group that is no forum, whose cursors a read of a thread moves too, is applied as before', () => {
-    const {manager, dialog, historyStorage} = setup({isBroadcast: false});
-    dialog.read_inbox_max_id = mid(70);
-    dialog.read_outbox_max_id = mid(70);
+  test('of comments to the last message leaves their group as unread as it was', () => {
+    const {manager, dialog, historyStorage} = setup();
+    const read = (type: 'Inbox' | 'Outbox') => (manager as any).onUpdateReadHistory({
+      _: `updateReadChannelDiscussion${type}`,
+      channel_id: channelId,
+      top_msg_id: 10,
+      read_max_id: 70
+    });
 
+    read('Inbox');
+    vi.mocked((manager as any).rootScope.dispatchEvent).mockClear();
+    read('Outbox');
+    // the open comments take the marks of what was read by it
+    expect((manager as any).rootScope.dispatchEvent).toHaveBeenCalledWith('dialog_unread', {peerId, dialog});
+    expect(manager.getHistoryStorage(peerId, mid(10))).toMatchObject({readMaxId: mid(70), readOutboxMaxId: mid(70)});
+    expect(dialog).toMatchObject({unread_count: 30, read_inbox_max_id: mid(40), read_outbox_max_id: mid(40)});
+    expect(historyStorage()?.readMaxId).toBeUndefined();
+  });
+
+  test('comments with nothing unread are not read again because their group is unread', () => {
+    const {manager, calls} = setup();
+    vi.spyOn(manager, 'getReadMaxIdIfUnread').mockReturnValue(0);
+    vi.spyOn(manager, 'isDialogUnread').mockReturnValue(true);
+
+    void manager.readHistory({peerId, threadId: mid(10), maxId: mid(70)});
+    expect(calls).toEqual([]);
+  });
+
+  test('of a group, come late, does not take its cursor back', () => {
+    const {manager, dialog} = setup({isBroadcast: false});
+    (manager as any).onUpdateReadHistory(readInbox(70, 0));
     (manager as any).onUpdateReadHistory(readInbox(50, 20));
-    expect(dialog.read_inbox_max_id).toBe(mid(50));
-    expect(dialog.unread_count).toBe(20);
-
-    (manager as any).onUpdateReadHistory({_: 'updateReadChannelOutbox', channel_id: channelId, max_id: 50});
-    expect(historyStorage().readOutboxMaxId).toBe(mid(50));
+    expect(dialog).toMatchObject({read_inbox_max_id: mid(70), unread_count: 0});
   });
 
   test('the echo of a read overtaken by a later one does not keep the later one from the server', async() => {
@@ -646,6 +718,16 @@ describe('a message sent while its chat\'s history was flushed', () => {
     expect((manager as any).pendingByRandomId['7']).toBeUndefined();
     expect(handleReleasingMessage).not.toHaveBeenCalled();
     expect(dispatchEvent).not.toHaveBeenCalledWith('message_sent', expect.anything());
+  });
+
+  test('is not left pending when the confirmation is a copy of the temporary message', () => {
+    const {manager, sent} = setup();
+    Object.assign(sent, {pending: true, random_id: '7'});
+    sent.pFlags.is_outgoing = true;
+
+    manager.finalizePendingMessage('7', sent);
+
+    expect([sent.pending, sent.random_id, sent.pFlags]).toEqual([undefined, undefined, {out: true}]);
   });
 
   test('a widget\'s: what its widget kept under the temporary id goes under the server\'s all the same', () => {

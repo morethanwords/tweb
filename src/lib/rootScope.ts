@@ -79,9 +79,9 @@ export type BroadcastEvents = {
   'filter_update': MyDialogFilter,
   'filter_new': MyDialogFilter,
   'filter_order': number[],
-  'filter_joined': MyDialogFilter,
+  'filter_joined': {id: number},
 
-  'folder_unread': Omit<Folder, 'dialogs' | 'dispatchUnreadTimeout'>,
+  'folder_unread': Omit<Folder, 'dialogs' | 'dialogsByKey' | 'dispatchUnreadTimeout'>,
 
   'dialog_draft': {peerId: PeerId, dialog: Dialog | ForumTopic, drop: boolean, draft: MyDraftMessage | undefined},
   'dialog_unread': {peerId: PeerId, dialog: Dialog | ForumTopic},
@@ -271,6 +271,8 @@ export type BroadcastEvents = {
   'managers_ready': void, // ! inner
 
   'account_logged_in': {accountNumber: ActiveAccountNumber, userId: UserId},
+  /** Worker-local: the sign-in is written to the account's slot, so what is made with the record (its push key) can be read */
+  'account_recorded': ActiveAccountNumber,
   // * tab-local: this tab now shows another signed-in account, its mirrors and state already in place
   'account_switched': {from: ActiveAccountNumber, to: ActiveAccountNumber},
   // * tab-local: the MTProto worker is another one, and the object URLs the one before made are gone with it

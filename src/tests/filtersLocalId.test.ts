@@ -1,6 +1,8 @@
 import {describe, expect, it, vi} from 'vitest';
 import type FiltersStorage from '@lib/storages/filters';
-import makeDialogFilter from '@/tests/helpers/dialogFilter';
+import type {MyDialogFilter} from '@lib/storages/filters';
+import type {DialogFilter} from '@layer';
+import makeDialogFilter, {inputPeerUser} from '@/tests/helpers/dialogFilter';
 import makeFiltersStorage from '@/tests/helpers/filtersStorage';
 import copy from '@helpers/object/copy';
 
@@ -34,5 +36,24 @@ describe('FiltersStorage keeping the folders\' places', () => {
     expect(places(storage)).toEqual(reordered);
     const localIds = places(storage).map(([, localId]) => localId);
     expect(new Set(localIds).size, 'two folders in one place').toBe(localIds.length);
+  });
+
+  it('keeps no excluded chats of a folder that became a shared one', async() => {
+    const storage = await makeStorage();
+    storage.saveDialogFilter(makeDialogFilter(2, undefined as unknown as number, {exclude_peers: [inputPeerUser(1)]} as Partial<MyDialogFilter>));
+    expect((storage.getFilter(2) as DialogFilter.dialogFilter).excludePeerIds).toEqual([1]);
+
+    storage.saveDialogFilter({
+      _: 'dialogFilterChatlist',
+      pFlags: {},
+      id: 2,
+      title: {_: 'textWithEntities', text: 'Shared', entities: []},
+      pinned_peers: [],
+      include_peers: [inputPeerUser(1)]
+    });
+
+    const shared = storage.getFilter(2);
+    expect(shared.includePeerIds).toEqual([1]);
+    expect((shared as DialogFilter.dialogFilter).excludePeerIds).toBeUndefined();
   });
 });

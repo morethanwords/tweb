@@ -64,7 +64,7 @@ const ChatDiscussion: Component = () => {
     subTab.open({
       peerIds: [],
       onCreate: (newChatId) => {
-        tab.slider.removeTabFromHistory(tab);
+        tab.slider.closeTabIfOpen(tab);
         setDiscussionGroup(chatId, newChatId);
       },
       openAfter: false,

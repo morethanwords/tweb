@@ -8,6 +8,7 @@
 import {canSendGiftToPeer} from '@appManagers/utils/messages/getGiftMessageSendAction';
 import type {MyTopPeer} from '@appManagers/appUsersManager';
 import tsNow from '@helpers/tsNow';
+import deepEqual from '@helpers/object/deepEqual';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
 import {ChannelParticipantsFilter, ChannelsChannelParticipants, ChannelParticipant, Chat, ChatFull, ChatParticipants, ChatPhoto, ExportedChatInvite, InputChannel, InputFile, InputPhoto, SendMessageAction, Update, UserFull, Photo, PhotoSize, Updates, ChatParticipant, PeerSettings, SendAsPeer, InputGroupCall, Birthday, TextWithEntities, UsersUserFull, MessagesChatFull, ProfileTab, Document, InputCollectible, ReportReason, WallPaper, ShareTheme, ShareThemeBackdropOption, ShareThemeBackdrops, UserProfilePhoto, BotProfileWidget} from '@layer';
 import SearchIndex from '@lib/searchIndex';
@@ -180,7 +181,7 @@ export class AppProfileManager extends AppManager {
    * holds do not overwrite what changed since (a mute, a Reset All)
    */
   private saveFullPeer<T extends UserFull.userFull | ChatFull>(peerId: PeerId, fullPeer: T, settingsAskedAt?: number): T {
-    this.applyCachedBotCommands(peerId, fullPeer);
+    this.replaceCachedBotCommands(peerId, fullPeer);
 
     const isUser = peerId.isUser();
 
@@ -623,18 +624,35 @@ export class AppProfileManager extends AppManager {
     return 'bot_info' in fullPeer && !!fullPeer.bot_info?.some((botInfo) => apply(botInfo));
   }
 
-  private applyCachedBotCommands(peerId: PeerId, fullPeer: UserFull | ChatFull) {
-    const commandsByBot = this.botCommandsByPeer[peerId];
-    if(!commandsByBot) {
-      return false;
+  /**
+   * The kept commands only stand in until the full peer comes: a command sent before that must be known as ephemeral.
+   * The server's answer replaces them, as an update missed while offline is never sent again
+   */
+  private replaceCachedBotCommands(peerId: PeerId, fullPeer: UserFull | ChatFull) {
+    const keptCommands = this.botCommandsByPeer[peerId];
+    if(!keptCommands) {
+      return;
     }
 
-    let updated = false;
-    for(const botId in commandsByBot) {
-      updated = this.applyBotCommands(peerId, fullPeer, botId, commandsByBot[botId]) || updated;
+    const botInfos = fullPeer._ === 'userFull' ?
+      [fullPeer.bot_info] :
+      ('bot_info' in fullPeer && fullPeer.bot_info) || [];
+    const commandsByBot: State['botCommands'][PeerId] = {};
+    for(const botInfo of botInfos) {
+      const botId = botInfo?.user_id ?? (peerId.isUser() ? peerId.toUserId() : undefined);
+      if(botId !== undefined && botInfo?.commands) {
+        commandsByBot[String(botId)] = botInfo.commands;
+      }
     }
 
-    return updated;
+    // the state keeps the commands of all chats in one value, sent to every tab and written whole
+    if(deepEqual(keptCommands, commandsByBot)) {
+      return;
+    }
+
+    if(Object.keys(commandsByBot).length) this.botCommandsByPeer[peerId] = commandsByBot;
+    else delete this.botCommandsByPeer[peerId];
+    this.appStateManager.pushToState('botCommands', this.botCommandsByPeer);
   }
 
   public isUserBlocked(userId: UserId) {
@@ -1238,9 +1256,14 @@ export class AppProfileManager extends AppManager {
         });
       }
 
-      this.modifyCachedFullUser(botId, (userFull) => {
-        userFull.about = about;
-      });
+      if(about !== undefined) {
+        this.modifyCachedFullUser(botId, (userFull) => {
+          userFull.about = about;
+        });
+      }
+
+      // the server may still have others for this account's language
+      Promise.resolve(this.getProfile(botId, true)).catch(noop);
     });
   }
 

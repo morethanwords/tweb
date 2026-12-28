@@ -849,6 +849,7 @@ export class AutonomousCommunityDialogList
 
   public destroy() {
     this.listenerSetter.removeAll();
+    this.middlewareHelper.destroy();
     for(const [peerId, dialogElement] of this.dialogElements) {
       this.removeDialogElement(peerId, dialogElement);
     }

@@ -501,7 +501,8 @@ export default class AppWalletManager extends AppManager {
     });
 
     this.appPeersManager.saveApiPeers(result);
-    const found = result.addresses.find((item) => item.user_id);
+    // * an owner who is no one to this account comes without `user_id`, the key still there
+    const found = result.addresses.find((item) => isSameWalletAddress(item.address, address));
     if(found?.user_id) {
       this.userAddresses.set(found.user_id.toUserId(), {address: found, date: Date.now()});
     }

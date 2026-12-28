@@ -526,7 +526,8 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     const stars = useStars(options.ton);
     const starsNeeded = createMemo(() => {
       if(!options.itemPrice) return bigInt.zero;
-      return bigInt(options.itemPrice.toString()).minus(stars());
+      // * a part of a star pays for nothing here, and `bigInt` takes no fraction
+      return bigInt(options.itemPrice.toString()).minus(options.ton ? stars() : Math.floor(+stars()) || 0);
     });
     const topupOptions = createMemo(() => {
       if(options.ton) return [];

@@ -44,6 +44,14 @@ describe('the cleanup of a tab opened with nobody signed in', () => {
     expect(cleanups.removed).toBe(true);
   });
 
+  test('the installed app\'s icon keeps no count of the account that is gone', async() => {
+    const setAppBadge = vi.fn(async() => {});
+    vi.stubGlobal('navigator', {setAppBadge});
+    onTestFinished(() => void vi.unstubAllGlobals());
+    await cleanUpSignedOut();
+    expect(setAppBadge.mock.calls).toEqual([[0]]);
+  });
+
   test('another tab signs in while the service worker is awaited: the subscription stays', async() => {
     const ready = deferredPromise<void>();
     cleanups.serviceWorkerReady = ready;

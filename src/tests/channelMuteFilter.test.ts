@@ -19,13 +19,13 @@ describe('channel mute + exclude_read folder', () => {
     return id;
   }
 
-  function setupExcludeReadFilter() {
+  function setupExcludeReadFilter(pFlags?: {exclude_muted: true}) {
     const filtersStorage: any = getClient().managers.filtersStorage;
     filtersStorage.saveDialogFilter({
       _: 'dialogFilter',
       id: 2,
       title: {_: 'textWithEntities', text: 'Unread', entities: []},
-      pFlags: {exclude_read: true, broadcasts: true, groups: true, contacts: true, non_contacts: true, bots: true},
+      pFlags: {exclude_read: true, broadcasts: true, groups: true, contacts: true, non_contacts: true, bots: true, ...pFlags},
       pinned_peers: [],
       include_peers: [],
       exclude_peers: [],
@@ -174,5 +174,78 @@ describe('channel mute + exclude_read folder', () => {
     updates.saveUpdate(muteUpdate(channelId));
     console.log('[read, muted] in folder (should be false):', inFolder(peerId), 'unread_count:', dialog.unread_count, 'isDialogUnread:', getClient().managers.appMessagesManager.isDialogUnread(dialog));
     expect(inFolder(peerId)).toBe(false);
+  });
+
+  // * as every client has it (tdesktop's ChatFilter::contains): a mention not seen keeps a read and muted chat
+  test('a mention alone keeps a chat in a folder without read and muted ones, until it is seen', () => {
+    const channelId = 900004;
+    makeChannel(channelId, 'Muted Channel With A Mention');
+    setupExcludeReadFilter({exclude_muted: true});
+    const {peerId, dialog} = injectChannelDialog(channelId, {unreadCount: 0, topServerMid: 50, readInboxServerMid: 50});
+    dialog.unread_mentions_count = 1;
+
+    getClient().managers.apiUpdatesManager.saveUpdate(muteUpdate(channelId));
+    expect(inFolder(peerId)).toBe(true);
+
+    getClient().managers.appMessagesManager.modifyCachedMentionsAndSave({peerId, addMention: false});
+    expect(dialog.unread_mentions_count).toBe(0);
+    expect(inFolder(peerId)).toBe(false);
+  });
+
+  // * tdesktop's History::setFakeUnreadWhileOpened
+  describe('a chat open in a tab', () => {
+    function open(channelId: number, unreadCount: number) {
+      const {filtersStorage, dialogsStorage, apiUpdatesManager} = getClient().managers;
+      makeChannel(channelId, 'Open Channel');
+      setupExcludeReadFilter();
+      const topServerMid = 100;
+      const {peerId, dialog} = injectChannelDialog(channelId, {unreadCount, topServerMid, readInboxServerMid: 95});
+      dialogsStorage.processDialogForFilters(dialog);
+      filtersStorage.setOpenedPeerIds([peerId]);
+
+      const read = () => apiUpdatesManager.saveUpdate({
+        _: 'updateReadChannelInbox',
+        channel_id: channelId,
+        max_id: topServerMid,
+        still_unread_count: 0,
+        pts: 2,
+        pts_count: 0
+      } as any);
+      const isCounted = () => dialogsStorage.getFolder(2).unreadPeerIds.has(peerId);
+      return {peerId, dialog, filtersStorage, dialogsStorage, read, isCounted};
+    }
+
+    test('stays in the folder once read, counted no more, till no tab has it open', () => {
+      const {peerId, filtersStorage, read, isCounted} = open(900005, 5);
+      const other = -900006 as PeerId;
+      expect(isCounted()).toBe(true);
+      read();
+      expect(inFolder(peerId)).toBe(true);
+      expect(isCounted()).toBe(false);
+
+      filtersStorage.setOpenedPeerIds([other, peerId]);
+      expect(inFolder(peerId)).toBe(true);
+      filtersStorage.setOpenedPeerIds([other]);
+      expect(inFolder(peerId)).toBe(false);
+    });
+
+    test('has the chats next to it to go to', () => {
+      const {peerId, dialogsStorage, read} = open(900007, 5);
+      const above = injectChannelDialog(makeChannel(900008, 'Above'), {unreadCount: 1, topServerMid: 1, readInboxServerMid: 0});
+      above.dialog.index_0 = dialogsStorage.generateDialogIndex(2000000000);
+      dialogsStorage.processDialogForFilters(above.dialog);
+      read();
+      expect(dialogsStorage.getNextDialog(peerId, false, 2)?.peerId).toBe(above.peerId);
+    });
+
+    test('does not join the folder when it was read already as it was opened', () => {
+      const {peerId, dialog, dialogsStorage, read} = open(900009, 0);
+      expect(inFolder(peerId)).toBe(false);
+      dialog.unread_count = 1;
+      dialogsStorage.processDialogForFilters(dialog);
+      expect(inFolder(peerId)).toBe(true);
+      read();
+      expect(inFolder(peerId)).toBe(false);
+    });
   });
 });

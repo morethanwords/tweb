@@ -14,6 +14,7 @@ type Dialog = {
   unread_count: number,
   top_message: number,
   ttl_period?: number,
+  folder_id?: number,
   pFlags?: {hidden?: true},
   notify_settings?: {mute_until?: number}
 };
@@ -770,6 +771,74 @@ describe('chat lists: the start\'s list held unseen', () => {
   const noop = () => {};
 
   heldSkeletonTests(setupStart);
+});
+
+describe('chat lists: a selected chat whose row goes away', () => {
+  let opened: any;
+
+  afterEach(() => {
+    opened.middlewareHelper.destroy();
+    opened.listenerSetter.removeAll();
+  });
+
+  const setupSelected = async() => {
+    stubBrowserGlobals();
+    const inArchive = {folder_id: 1};
+    const [create, {AutonomousDialogListBase}] = await Promise.all([
+      archiveListMaker(),
+      import('@components/autonomousDialogList/base')
+    ]);
+    const context = await setupLoaded({
+      create: (appDialogsManager) => opened = Object.assign(create(appDialogsManager), {
+        loadDialogsInner: AutonomousDialogListBase.prototype['loadDialogsInner']
+      })
+    }, peerIds.map((peerId) => dialogOf(peerId, inArchive)));
+    const deselectKey = vi.fn();
+    context.appDialogsManager.selection = {deselectKey};
+    return {...context, inArchive, deselectKey};
+  };
+
+  test('leaves the selection once it is not of the list: moved to another folder on another device', async() => {
+    const {list, row, deselectKey} = await setupSelected();
+    list.updateDialog(dialogOf(peerIds[1], {folder_id: 0}));
+    expect(row(peerIds[1])).toBeUndefined();
+    expect(deselectKey).toHaveBeenCalledExactlyOnceWith(peerIds[1]);
+  });
+
+  test('stays selected when it only went below the rows loaded', async() => {
+    const {list, row, inArchive, deselectKey} = await setupSelected();
+    list.hasReachedTheEnd = false;
+    list.updateDialog(dialogOf(peerIds[2], {...inArchive, index_0: 0}));
+    expect(row(peerIds[2])).toBeUndefined();
+    expect(deselectKey).not.toHaveBeenCalled();
+  });
+});
+
+describe('chat lists: left open over midnight', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('a chat of the day before shows the day, not the time', async() => {
+    stubBrowserGlobals();
+    const create = await archiveListMaker();
+    const date = new Date(2026, 10, 10, 21, 30);
+    vi.useFakeTimers({toFake: ['Date']});
+    vi.setSystemTime(new Date(2026, 10, 10, 22, 0));
+
+    const list: any = create({});
+    const lastTimeSpan = document.createElement('span');
+    lastTimeSpan.textContent = '21:30';
+    const dom = {lastTimeSpan, lastTimeDate: date.getTime() / 1000};
+    list.sortedList = {getAllDialogElementsMap: () => new Map([[peerIds[0], {dom}]])};
+
+    vi.setSystemTime(new Date(2026, 10, 11, 9, 0));
+    window.dispatchEvent(new Event('focus'));
+    expect(lastTimeSpan.textContent).not.toBe('');
+    expect(lastTimeSpan.textContent).not.toContain('30');
+    list.middlewareHelper.destroy();
+    list.listenerSetter.removeAll();
+  });
 });
 
 describe('chat lists: a row showing a streamed answer', () => {

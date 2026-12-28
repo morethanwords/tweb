@@ -4561,6 +4561,18 @@ describe('AppCommunitiesManager collapsed and pinned dialogs', () => {
     expect(savePinnedOrders).toHaveBeenCalled();
   });
 
+  test('places the chats still pinned anew once a Community is unpinned', () => {
+    const {manager, pinnedOrders, reindexPinnedDialogs} = createHarness({
+      communities: [makeCommunity(COMMUNITY_ID, {collapsed_in_dialogs: true})]
+    });
+    pinnedOrders[0].push(USER_PEER_ID, COMMUNITY_PEER_ID);
+
+    manager.handleCommunityDialogPinned(COMMUNITY_ID, false);
+
+    expect(pinnedOrders[0]).toEqual([USER_PEER_ID]);
+    expect(reindexPinnedDialogs).toHaveBeenCalledWith(0);
+  });
+
   test('keeps only current collapsed Communities in bulk pin orders', () => {
     const community = makeCommunity(COMMUNITY_ID, {collapsed_in_dialogs: true});
     const {manager} = createHarness({communities: [community]});

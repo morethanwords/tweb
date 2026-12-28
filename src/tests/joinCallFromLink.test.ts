@@ -30,6 +30,7 @@ vi.mock('@components/topbarCall', async(importOriginal) => ({
   showOngoingCall: mocks.showOngoingCall
 }));
 
+import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {AppImManager} from '@lib/appImManager';
 import callsController from '@lib/calls/callsController';
 import groupCallsController from '@lib/calls/groupCallsController';
@@ -180,6 +181,20 @@ describe('a video chat a link points at', () => {
 
     expect(mocks.showOngoingCall).not.toHaveBeenCalled();
     expect(mocks.confirmationPopup).toHaveBeenCalledTimes(1);
+  });
+
+  test('from a call of another account: the question names that call\'s chat as that account knows it', async() => {
+    const {host} = makeHost(CALL);
+    const accountNumber = getCurrentAccount() + 1;
+    inVideoChat({accountNumber});
+    mocks.confirmationPopup.mockRejectedValue(undefined);
+
+    await joinCallFromLink(host, '123');
+
+    expect(vi.mocked(wrapPeerTitle).mock.calls.map(([{peerId, accountNumber}]) => [peerId, accountNumber])).toEqual([
+      [(88 as ChatId).toPeerId(true), accountNumber],
+      [PEER_ID, undefined]
+    ]);
   });
 
   test('from another call: only whether to leave it is asked, and it is left once who to be is chosen', async() => {

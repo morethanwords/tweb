@@ -548,6 +548,10 @@ function unlock() {
 appTabsManager.onTabStateChange = () => {
   const tabs = appTabsManager.getTabs();
   tabs.forEach((tab) => appManagersManager.wantAccount(tab.state.accountNumber as ActiveAccountNumber));
+  appManagersManager.forEachMadeAccount((managers, accountNumber) => {
+    const states = tabs.map((tab) => tab.state).filter((state) => state.accountNumber === accountNumber);
+    managers.filtersStorage.setOpenedPeerIds(states.map(({chatPeerIds}) => chatPeerIds[chatPeerIds.length - 1]).filter(Boolean));
+  });
   const areAllIdle = tabs.every((tab) => !!tab.state.idleStartTime);
 
   autoLockControls.setAreAllIdle(areAllIdle);

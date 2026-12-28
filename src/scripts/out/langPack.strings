@@ -144,6 +144,7 @@
 "SharedFolder.NoChats" = "There are no chats in this folder that you can share with others.";
 "SharedFolder.NoChats.Title" = "These chats cannot be shared";
 "SharedFolder.Link.Expired" = "The folder link has expired.";
+"SharedFolder.Link.OtherAdminLimit" = "One of the groups in this folder can't be added because one of its admins has too many groups and channels.";
 "SharedFolder.Link.Title" = "Add Folder";
 "SharedFolder.Link.TitleAdd" = "Add Chats to Folder";
 "SharedFolder.Link.TitleRemove" = "Remove Folder";
@@ -2120,6 +2121,8 @@
 "ArchiveSearchFilter" = "Archive";
 "Search.RemoveFilter" = "Remove filter";
 "Unarchive" = "Unarchive";
+"ChatArchived" = "Chat archived.";
+"ChatsArchived" = "Chats archived.";
 "Delete" = "Delete";
 "Reply" = "Reply";
 "Edit" = "Edit";
@@ -5780,6 +5783,8 @@
 "Resend" = "Resend";
 "Quality" = "Quality";
 "AddToFolder" = "Add to Folder";
+"AddToFolder.Added" = "**%1$s** added to **%2$s** folder";
+"AddToFolder.Removed" = "**%1$s** removed from **%2$s** folder";
 "AddToFolderSearch" = "Type to search quickly";
 "AddToFolderTip" = "Hold Shift to select more folders at once";
 "Sidebar.Resize.ShiftTip" = "Hold **Shift** to resize both columns at once";

@@ -1,9 +1,11 @@
 import {Accessor, createMemo, createSignal, onCleanup, Show} from 'solid-js';
 import {unwrap} from 'solid-js/store';
 import {Transition} from 'solid-transition-group';
+import {getOverlayRoot} from '@helpers/appWindow';
+import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import createMiddleware from '@helpers/solid/createMiddleware';
-import {Dialog} from '@layer';
+import {Dialog, TextWithEntities} from '@layer';
 import {isDialog} from '@appManagers/utils/dialogs/isDialog';
 import {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
@@ -12,10 +14,18 @@ import {IconTsx} from '@components/iconTsx';
 import extractEmojiFromFilterTitle from '@components/sidebarLeft/foldersSidebarContent/extractEmojiFromFilterTitle';
 import FolderAnimatedIcon from '@components/sidebarLeft/foldersSidebarContent/folderAnimatedIcon';
 import {getIconForFilter} from '@components/sidebarLeft/foldersSidebarContent/utils';
+import {toast} from '@components/toast';
 import showTooltip from '@components/tooltip';
+import wrapFolderTitle from '@components/wrappers/folderTitle';
+import wrapPeerTitle from '@components/wrappers/peerTitle';
+import showFolderError from '@components/showFolderError';
 import styles from '@components/searchableDropdownMenu/styles.module.scss';
 import {addToFilter, highlightTextNodes, log, removeFromFilter, wrapFolderTitleInSpan} from '@components/addToFolderDropdownMenu/utils';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import type {AppManagers} from '@lib/managers';
+import getDialogIndex from '@appManagers/utils/dialogs/getDialogIndex';
+import getDialogIndexKey from '@appManagers/utils/dialogs/getDialogIndexKey';
 
 
 type CreateButtonMenuIconArgs = {
@@ -88,32 +98,53 @@ export const createFolderItems = ({filters, isInFilter, onToggle, currentFilter}
 });
 
 
+async function showToggledToast(title: TextWithEntities, peerIds: PeerId[], added: boolean, managers: AppManagers) {
+  const chat = peerIds.length > 1 ? i18n('Chats', [peerIds.length]) : await wrapPeerTitle({peerId: peerIds[0], dialog: true});
+  if(isSessionLeaving(getManagersSession(managers))) return;
+
+  const middlewareHelper = getMiddleware();
+  const folder = wrapFolderTitle(title, middlewareHelper.get(), true, {textColor: 'white'});
+  toast(
+    i18n(added ? 'AddToFolder.Added' : 'AddToFolder.Removed', [chat, folder]),
+    () => middlewareHelper.destroy(),
+    undefined,
+    // with Shift held the menu stays for more folders: the next one must not take a press to put the toast away first
+    getOverlayRoot()
+  );
+}
+
 type UseToggleDialogInFilterArgs = {
-  dialog: Accessor<Dialog.dialog>;
+  dialogs: Accessor<Dialog.dialog[]>;
   isInFilter: (filter: MyDialogFilter) => boolean;
-  onNewDialog: (dialog: Dialog.dialog) => void;
+  onNewDialogs: (dialogs: Dialog.dialog[]) => void;
 };
 
-export const useToggleDialogInFilter = ({dialog, onNewDialog, isInFilter}: UseToggleDialogInFilterArgs) => {
+export const useToggleDialogInFilter = ({dialogs, onNewDialogs, isInFilter}: UseToggleDialogInFilterArgs) => {
   let hasRequestInProgress = false;
 
   return async(filter: MyDialogFilter) => {
     const managers = bindManagersToSession(rootScope.managers);
     if(hasRequestInProgress || !filter) return;
 
-    const peerId = dialog().peerId;
-    if(peerId === undefined) return;
+    const peerIds = dialogs().map((dialog) => dialog.peerId!);
+    if(!peerIds.length) return;
 
     const unwrapped = unwrap(filter);
 
     hasRequestInProgress = true;
 
     try {
-      await (isInFilter(filter) ? removeFromFilter(unwrapped, peerId) : addToFilter(unwrapped, peerId));
-      const newDialog = await managers.dialogsStorage.getAnyDialog(peerId);
-      if(!newDialog || !isDialog(newDialog)) return;
-      onNewDialog(newDialog);
-    } catch{} finally {
+      // a chat that is there by the folder's rules stays under them: named in it, it would no longer leave once read or muted
+      const missing = peerIds.filter((_, idx) => !getDialogIndex(dialogs()[idx], getDialogIndexKey(unwrapped.localId)));
+      const adding = !isInFilter(filter);
+      await (adding ? addToFilter(unwrapped, ...missing) : removeFromFilter(unwrapped, ...peerIds));
+      await showToggledToast(unwrapped.title, adding ? missing : peerIds, adding, managers);
+      const newDialogs = await Promise.all(peerIds.map((peerId) => managers.dialogsStorage.getAnyDialog(peerId)));
+      if(!newDialogs.every((dialog): dialog is Dialog.dialog => !!dialog && isDialog(dialog))) return;
+      onNewDialogs(newDialogs);
+    } catch(err) {
+      showFolderError(err as ApiError, 'toggle dialogs in folder error', managers);
+    } finally {
       hasRequestInProgress = false;
     }
   }

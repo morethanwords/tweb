@@ -1,7 +1,6 @@
 export type DialogMentionBadgeStateOptions = {
-  // Unread badges count topics in forums and chats in communities. unreadMessagesCount still counts messages in both.
+  // counts topics in forums and chats in communities
   unreadCount: number,
-  unreadMessagesCount: number,
   unreadMentionsCount: number,
   hasUnreadBadge: boolean
 };
@@ -9,7 +8,6 @@ export type DialogMentionBadgeStateOptions = {
 /** A mention shows either as the unread badge turned into '@' or as a separate mentions badge, never both (hence the explicit `!isMention`). */
 export default function getDialogMentionBadgeState({
   unreadCount,
-  unreadMessagesCount,
   unreadMentionsCount,
   hasUnreadBadge
 }: DialogMentionBadgeStateOptions) {
@@ -17,9 +15,7 @@ export default function getDialogMentionBadgeState({
 
   const isMention = hasUnreadBadge && hasUnreadMentions && unreadCount === 1;
 
-  const hasMentionsBadge = hasUnreadMentions &&
-    !isMention &&
-    (unreadMentionsCount > 1 || unreadMessagesCount > 1);
+  const hasMentionsBadge = hasUnreadMentions && !isMention;
 
   return {isMention, hasMentionsBadge};
 }

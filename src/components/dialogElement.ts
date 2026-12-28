@@ -56,6 +56,7 @@ export type DialogDom = {
   titleSpanContainer: HTMLSpanElement,
   statusSpan: HTMLSpanElement,
   lastTimeSpan: HTMLSpanElement,
+  lastTimeDate?: number,
   timePill?: HTMLElement,
   sortableIcon?: HTMLElement,
   unreadBadge?: HTMLElement,

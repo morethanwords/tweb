@@ -19,6 +19,7 @@ import {AppManager} from '@appManagers/manager';
 import ctx from '@environment/ctx';
 import assumeType from '@helpers/assumeType';
 import appTabsManager from '@appManagers/appTabsManager';
+import compareTabsByLastUse from '@appManagers/utils/tabs/compareTabsByLastUse';
 import commonStateStorage from '@lib/commonStateStorage';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import type {
@@ -87,6 +88,7 @@ export class AppNotificationsManager extends AppManager {
   private settingsChangedAt = new Map<string, number>();
 
   private getNotifyPeerTypePromise: Promise<any> | undefined;
+  private areTypesChecked = false;
 
   private checkMuteUntilTimeout: number | undefined;
   private checkMuteUntilThrottled: () => void;
@@ -173,8 +175,17 @@ export class AppNotificationsManager extends AppManager {
   public getNotifyPeerTypeSettings() {
     if(this.getNotifyPeerTypePromise) return this.getNotifyPeerTypePromise;
 
+    const {areTypesChecked} = this;
+    this.areTypesChecked = true;
     const promises = NOTIFY_PEER_TYPES.map((inputKey) => {
-      return this.getNotifySettings({_: inputKey});
+      const settings = this.getNotifySettings({_: inputKey});
+      // * kept from the last session: another device may have changed them since, so they are checked once, as tdesktop
+      // * asks for them at every start
+      if(!areTypesChecked && !(settings instanceof Promise)) {
+        this.reloadTypeSettings(inputKey).catch(noop);
+      }
+
+      return settings;
     });
 
     return this.getNotifyPeerTypePromise = forgetFailedRequest(
@@ -650,11 +661,16 @@ export class AppNotificationsManager extends AppManager {
       return this.apiManager.invokeApi('account.setReactionsNotifySettings', {settings});
     }).then(({result, askedAt}) => {
       if(!this.isChangedSince(REACTIONS_CLOCK_KEY, askedAt)) {
-        return this.reactionsNotifySettings = result;
+        this.reactionsNotifySettings = result;
+        this.rootScope.dispatchEvent('reactions_notify_settings', result);
+        return result;
       }
 
       if(this.reactionsNotifySettings === settings) this.reactionsNotifySettings = undefined;
       return this.getReactionsNotifySettings();
+    }, (err) => {
+      if(this.reactionsNotifySettings === settings) this.reactionsNotifySettings = undefined;
+      throw err;
     });
   }
 
@@ -986,7 +1002,7 @@ export class AppNotificationsManager extends AppManager {
     if(!settings?.notifyAllAccounts)
       tabs = tabs.filter((tab) => tab.state.accountNumber === this.getAccountNumber());
 
-    tabs.sort((a, b) => a.state.idleStartTime - b.state.idleStartTime);
+    tabs.sort((a, b) => compareTabsByLastUse(a.state, b.state));
 
     let tab = tabs.find((tab) => {
       const {chatPeerIds, accountNumber} = tab.state;
@@ -997,11 +1013,7 @@ export class AppNotificationsManager extends AppManager {
       tab = tabs.find((tab) => tab.state.accountNumber === this.getAccountNumber());
     }
 
-    if(!tab && tabs.length) {
-      tab = !tabs[0].state.idleStartTime ? tabs[0] : tabs[tabs.length - 1];
-    }
-
-    return tab;
+    return tab ?? tabs[0];
   }
 
   /** Drops it when it belongs to the first difference after app start and the user sits in that tab: it replays the whole backlog, the badges tell the same. */

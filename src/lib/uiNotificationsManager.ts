@@ -11,6 +11,7 @@ import {IS_APPLE_MOBILE, IS_MOBILE} from '@environment/userAgent';
 import IS_VIBRATE_SUPPORTED from '@environment/vibrateSupport';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
+import noop from '@helpers/noop';
 import tsNow from '@helpers/tsNow';
 import {User} from '@layer';
 import I18n, {FormatterArguments, LangPackKey} from '@lib/langPack';
@@ -1086,7 +1087,6 @@ export class UiNotificationsManager {
       this.log('notification onclose');
       if(!shownNotification.hidden) {
         delete this.notificationsShown[key];
-        this.clear(pushData.accountNumber);
       }
     };
 

@@ -31,8 +31,11 @@ const mocks = vi.hoisted(() => ({
   resetAuthorization: vi.fn(),
   resetAuthorizations: vi.fn(),
   updateConnectedBot: vi.fn(),
+  registerAgain: vi.fn(),
   listeners: {} as Record<string, (...args: any[]) => void>
 }));
+
+vi.mock('@lib/apiManagerProxy', () => ({default: {pushSingleManager: {registerAgain: mocks.registerAgain}}}));
 
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({
   useSuperTab: () => [mocks.tab]
@@ -326,6 +329,18 @@ describe('active sessions tab', () => {
     expect(mocks.resetAuthorizations).toHaveBeenCalledOnce();
     expect(container.querySelectorAll('.row').length).toBe(1);
     expect(container.querySelectorAll('.section').length).toBe(1);
+  });
+
+  it.each([true, false])('registers for pushes again once the other sessions are terminated (the server agreed: %s)', async(terminated) => {
+    mocks.resetAuthorizations.mockResolvedValue(terminated);
+    const container = mount({
+      authorizations: [makeAuthorization({hash: 0, pFlags: {current: true}}), makeAuthorization({hash: 2})]
+    });
+
+    container.querySelector<HTMLButtonElement>('.btn')!.click();
+    await vi.waitFor(() => expect(container.querySelectorAll('.row').length === 1 || mocks.toastNew.mock.calls.length > 0).toBe(true));
+
+    expect(mocks.registerAgain).toHaveBeenCalledTimes(terminated ? 1 : 0);
   });
 
   it('offers to terminate the connected bot along with the sessions', async() => {

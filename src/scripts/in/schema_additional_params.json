@@ -800,6 +800,16 @@
     "type": "Update"
   },
   {
+    "predicate": "updateReadChannelDiscussionInbox",
+    "params": [
+      {
+        "name": "local",
+        "type": "boolean"
+      }
+    ],
+    "type": "Update"
+  },
+  {
     "predicate": "updateDraftMessage",
     "params": [
       {

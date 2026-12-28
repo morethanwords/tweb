@@ -12,6 +12,7 @@ import anchorCallback from '@helpers/dom/anchorCallback';
 import getAuthorizationErrorLangKey from '@helpers/getAuthorizationErrorLangKey';
 import getSessionPlatformIcon from '@helpers/sessionPlatformIcon';
 import {Authorization, ConnectedBot} from '@layer';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
@@ -170,6 +171,8 @@ const ActiveSessions: Component = () => {
         return;
       }
 
+      // the server may forget this session's push token with the others: Android and TDLib register again here too
+      apiManagerProxy.pushSingleManager.registerAgain();
       setAuthorizations((list) => list.filter((authorization) => authorization.pFlags.current));
 
       if(alsoTerminateBot && bot) {

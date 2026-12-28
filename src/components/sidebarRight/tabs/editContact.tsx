@@ -206,12 +206,13 @@ const EditContact: Component = () => {
         const notificationsSignal = createSignal(false);
 
         tab.listenerSetter.add(rootScope)('notify_settings', async(update) => {
-          if(update.peer._ !== 'notifyPeer') return;
-          const updatePeerId = getPeerId(update.peer.peer);
-          if(updatePeerId === peerId) {
-            const enabled = !(await tab.managers.appNotificationsManager.isMuted(update.notify_settings));
-            notificationsSignal[1](enabled);
+          const {peer} = update;
+          if((peer._ === 'notifyPeer' || peer._ === 'notifyForumTopic') && getPeerId(peer.peer) !== peerId) {
+            return;
           }
+
+          const enabled = !(await tab.managers.appNotificationsManager.isPeerLocalMuted({peerId}));
+          notificationsSignal[1](enabled);
         });
 
         const profileNameDiv = document.createElement('div');
@@ -228,7 +229,7 @@ const EditContact: Component = () => {
         rowsContainer = document.createElement('div');
 
         if(!isNew) {
-          const enabled = !(await tab.managers.appNotificationsManager.isPeerLocalMuted({peerId, respectType: false}));
+          const enabled = !(await tab.managers.appNotificationsManager.isPeerLocalMuted({peerId}));
           notificationsSignal[1](enabled);
 
           renderComponent({
@@ -240,7 +241,7 @@ const EditContact: Component = () => {
                     <CheckboxFieldTsx
                       signal={notificationsSignal}
                       toggle
-                      onChange={() => tab.managers.appMessagesManager.togglePeerMute({peerId})}
+                      onChange={(checked) => tab.managers.appMessagesManager.togglePeerMute({peerId, mute: !checked})}
                     />
                   </Row.CheckboxFieldToggle>
                   <Row.Title>{i18n('Notifications')}</Row.Title>

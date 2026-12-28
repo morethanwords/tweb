@@ -17,6 +17,7 @@ import confirmationPopup from '@components/confirmationPopup';
 import Section from '@components/section';
 import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
 import {toastNew} from '@components/toast';
+import showFolderError from '@components/showFolderError';
 import wrapFolderTitle from '@components/wrappers/folderTitle';
 import getChatMembersString from '@components/wrappers/getChatMembersString';
 import {InviteLink} from '@components/sidebarLeft/tabs/inviteLink';
@@ -161,7 +162,7 @@ const SharedFolder: Component = () => {
             ).then(() => {
               tab.eventListener.dispatchEvent('delete');
               tab.close();
-            });
+            }, (err: ApiError) => showFolderError(err, 'delete folder link error', tab.managers));
           }
         }],
         listenerSetter: tab.listenerSetter,
@@ -205,7 +206,8 @@ const SharedFolder: Component = () => {
       const combinedPeerIds = filterUnique(selectedPeers.concat(filter.includePeerIds ?? []));
 
       promiseCollector.collect((async() => {
-        const peers = await Promise.all(combinedPeerIds.map((peerId) => tab.managers.appPeersManager.getPeer(peerId)));
+        // * a chat of the folder that did not load has nothing to be shown by
+        const peers = (await Promise.all(combinedPeerIds.map((peerId) => tab.managers.appPeersManager.getPeer(peerId)))).filter(Boolean);
         const ratings: Map<typeof peers[0], number> = new Map();
         const peerIds: Map<typeof peers[0], PeerId> = new Map();
         peers.forEach((peer) => {
@@ -274,7 +276,7 @@ const SharedFolder: Component = () => {
         tab.close();
       }, (error: ApiError) => {
         toggle();
-        throw error;
+        showFolderError(error, 'editExportedInvite error', tab.managers);
       });
     }, {listenerSetter: tab.listenerSetter});
 

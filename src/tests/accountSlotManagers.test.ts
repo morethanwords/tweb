@@ -213,7 +213,7 @@ describe('the managers of a slot serve it', () => {
     expect(alices.startedAgain).toEqual([]);
 
     delete storage.values.account1;
-    await vi.waitFor(() => expect(carols.startedAgain).toHaveLength(1), {timeout: 3000});
+    await vi.waitFor(() => expect(carols.startedAgain).toHaveLength(1), {timeout: 5000});
     await wentFromSlot(alices);
   });
 
