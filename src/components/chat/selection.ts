@@ -11,6 +11,8 @@ import showDeleteMessagesPopup from '@components/popups/deleteMessages';
 import {showSelectedMessagesReport} from '@components/popups/reportAd';
 import SetTransition from '@components/singleTransition';
 import getSelectionElementFromTarget from '@components/chat/getSelectionElementFromTarget';
+import {mobileMessageHoldAction} from '@components/chat/mobileMessageActions';
+import {isRichMessageActionTarget} from '@components/chat/bubbles/richMessageTargets';
 import ListenerSetter from '@helpers/listenerSetter';
 import showSendNowPopup from '@components/popups/sendNow';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
@@ -137,6 +139,7 @@ export class AppSelection extends EventListenerBase<{
       attachContextMenuListener({
         element: listenElement,
         callback: (e) => {
+          if(Modes.a11y && e.target && !isRichMessageActionTarget(e.target) && mobileMessageHoldAction(e.target)) return;
           if(this.holdOn(e.target as HTMLElement)) cancelEvent(e as any);
         },
         listenerSetter

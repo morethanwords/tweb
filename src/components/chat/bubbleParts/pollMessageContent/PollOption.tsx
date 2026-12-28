@@ -75,6 +75,9 @@ export const PollOption = (props: {
   const canActivate = createMemo(() => !props.readOnly && (!isShowingResult() || props.voteRestricted));
   const checked = createMemo(() => props.result?.chosen ?? props.checked);
   const showResultStats = createMemo(() => isShowingResult() && !props.hideResults);
+  // Each already-voted or closed result must remain readable in focus mode.
+  // These stops never activate a vote. Hidden results are not disclosed.
+  const intendedTabIndex = () => Modes.a11y ? ((canActivate() && props.tabStop) || (!canActivate() && showResultStats()) ? 0 : -1) : undefined;
   const labelId = createUniqueId();
   const resultId = createUniqueId();
 
@@ -145,8 +148,9 @@ export const PollOption = (props: {
         aria-labelledby={labelId}
         aria-describedby={showResultStats() ? resultId : undefined}
         aria-disabled={!canActivate() || props.votePending}
-        // Keep voted answers at tabindex -1 to preserve existing focus as the results appear.
-        tabindex={Modes.a11y ? (canActivate() && props.tabStop ? 0 : -1) : undefined}
+        // Retain focus as the results appear; each disclosed result is a separate tab stop.
+        tabindex={intendedTabIndex()}
+        data-message-a11y-tabindex={intendedTabIndex()}
         use:ripple
         onClick={activate}
         onKeyDown={buttonKeyDown}
@@ -188,8 +192,11 @@ export const PollOption = (props: {
         <Show when={showResultStats() && props.result}>
           {(result) => (
             <span class='sr-only' id={resultId}>
-              <I18nTsx key='Chat.Poll.MembersVoted' args={[result().voters.toString()]} />
+              <I18nTsx key={Modes.a11y && props.hasCorrectAnswer ? 'Chat.Quiz.MembersAnswered' : 'Chat.Poll.MembersVoted'} args={[result().voters.toString()]} />
               {' · '}{percentage()}%
+              <Show when={Modes.a11y && props.hasCorrectAnswer && (result().chosen || result().correct)}>
+                {' · '}<I18nTsx key={result().correct ? 'AccDescrQuizCorrectAnswer' : 'AccDescrQuizIncorrectAnswer'} />
+              </Show>
             </span>
           )}
         </Show>

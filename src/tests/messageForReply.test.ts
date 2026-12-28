@@ -61,6 +61,25 @@ describe('getMessageForReplyContent', () => {
     });
   });
 
+  it('reads all rich history text including later nested blocks and preserves the short preview', () => {
+    const long = 'Long rich paragraph '.repeat(20);
+    const m = message({rich_message: richMessage([
+      {_: 'pageBlockParagraph', text: text(long)},
+      {_: 'pageBlockDetails', pFlags: {}, title: text('Details'), blocks: [
+        {_: 'pageBlockParagraph', text: text('Very last paragraph')}
+      ]}
+    ])});
+    const preview = getMessageForReplyContent(m);
+    expect(preview.text.length).toBeLessThanOrEqual(151);
+    expect(preview.text.endsWith('…')).toBe(true);
+    expect(preview.text).not.toContain('Very last paragraph');
+    const history = getMessageForReplyContent(m, undefined, true);
+    expect(history.text).toContain(long.trim());
+    expect(history.text).toContain('Very last paragraph');
+    expect(history.text.length).toBeGreaterThan(150);
+    expect(getMessageForReplyContent(m, 'Translated text', true).text).toBe('Translated text');
+  });
+
   it('does not replace an explicit quote or search excerpt with the whole rich message', () => {
     const result = getMessageForReplyContent(
       message({

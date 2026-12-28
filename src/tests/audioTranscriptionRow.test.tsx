@@ -14,6 +14,8 @@ import {
 import {showTranscriptionPremiumToast} from '@components/transcriptionPremium';
 import {getTranscriptionSettingsVersion, noteTranscriptionSettingsChange} from '@lib/dictation/transcriptionTypes';
 import Modes from '@config/modes';
+import {setMessageHeading} from '@components/chat/messageNavigation';
+import {visibleVoiceTranscript} from '@components/chat/messageAccessibilityDetails';
 
 vi.mock('@lib/dictation/messageTranscription', () => ({
   resolveTranscriptionRoute: vi.fn(async() => 'device'),
@@ -714,4 +716,30 @@ describe('a retry on the server\'s route whose request fails with no answer', ()
     expect(state.status).toBe('transcribed');
     expect(text()!.textContent).toBe('words');
   });
+});
+
+
+test('the native message bubble retains disclosed transcription and hides it on collapse', async() => {
+  Modes.a11y = true;
+  vi.mocked(getStoredLocalTranscription).mockResolvedValue({text: 'Recognized text'});
+  const {row, button, text} = mountRow(makeMessage(SENT_MID));
+  await vi.waitFor(() => expect(text()?.textContent).toBe('Recognized text'));
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.setAttribute('role', 'article');
+  bubble.dataset.mid = String(SENT_MID);
+  bubble.append(row.parentElement!);
+  document.body.append(bubble);
+  setMessageHeading(bubble, 'Alice', 'Voice message');
+  expect(text()!.closest('[aria-hidden="true"]')).toBeNull();
+  expect(visibleVoiceTranscript(bubble)).toBe('Recognized text');
+  button.click();
+  await flush();
+  expect(text()!.classList.contains('hide')).toBe(true);
+  expect(text()!.getAttribute('aria-hidden')).toBe('true');
+  expect(visibleVoiceTranscript(bubble)).toBe('');
+  button.click();
+  await flush();
+  expect(text()!.closest('[aria-hidden="true"]')).toBeNull();
+  expect(visibleVoiceTranscript(bubble)).toBe('Recognized text');
 });

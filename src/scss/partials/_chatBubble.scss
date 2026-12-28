@@ -375,8 +375,15 @@
       margin-top: var(--unread-gap);
     }
 
+    &:has(> .message-a11y-unread):before {
+      content: none;
+    }
+
     &:before {
       content: var(--unread-messages-text);
+    }
+
+    &:before, > .message-a11y-unread {
       height: $bubble-unread-line-height;
       margin-bottom: var(--unread-gap);
       width: 100%;
@@ -3397,7 +3404,7 @@
 
   gap: $gap;
 
-  &.is-first-unread::before {
+  &.is-first-unread::before, &.is-first-unread > .message-a11y-unread {
     margin-bottom: calc(var(--unread-gap) - #{$gap});
   }
 

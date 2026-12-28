@@ -3,6 +3,7 @@ import {afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
 import '@/tests/helpers/a11yLayer';
 import {fileInMessage, loadWrapDocument} from '@/tests/helpers/wrapDocumentFixture';
 import I18n from '@lib/langPack';
+import formatBytes from '@helpers/formatBytes';
 import type {MyDocument} from '@appManagers/appDocsManager';
 
 vi.mock('@components/wrappers/photo', () => ({default: async() => ({images: {}})}));
@@ -26,7 +27,10 @@ beforeAll(async() => {
 async function nameOf(doc: Omit<Partial<MyDocument>, 'mime_type'> & {mime_type: string}) {
   const element = await wrapDocument(fileInMessage(doc));
   document.body.append(element);
-  return element.querySelector('.document-ico')!.getAttribute('aria-label');
+  const name = element.querySelector('.document-ico')!.getAttribute('aria-label')!;
+  const suffix = ', ' + formatBytes(doc.size ?? 0).textContent + ', ' + I18n.format('AccDescr.FileDownloaded', true);
+  expect(name.endsWith(suffix)).toBe(true);
+  return name.slice(0, -suffix.length);
 }
 
 describe('the button of a file in a message', () => {

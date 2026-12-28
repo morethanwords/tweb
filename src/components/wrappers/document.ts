@@ -20,6 +20,7 @@ import I18n, {joinElementsWith} from '@lib/langPack';
 import Button from '@components/button';
 import {FontWeightBold} from '@config/font';
 import Modes from '@config/modes';
+import {DOCUMENT_A11Y_STATE_EVENT, documentTransferState, updateDocumentAccessibleName} from '@components/chat/messageNavigation';
 import {MAX_FILE_SAVE_SIZE} from '@appManagers/constants';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
@@ -335,12 +336,37 @@ export default async function wrapDocument({
 
   docDiv.prepend(icoDiv);
 
+  let transferComplete = false;
+  const updateDownloadAccessibleName = (progress?: string) => {
+    if(!Modes.a11y) return;
+    const state = progress || documentTransferState({
+      cached: !!cacheContext.downloaded || docDiv.classList.contains('downloaded'),
+      cacheable: canSaveToCache,
+      complete: transferComplete,
+      uploading: !!uploadingFileName && !transferComplete
+    });
+    // Do not read the visual size text: a hidden progress placeholder reserves
+    // width for the second value even when no transfer is running.
+    docDiv.dataset.a11yFileSize = bytesEl.textContent || '';
+    if(docDiv.dataset.a11yFileState !== state) {
+      docDiv.dataset.a11yFileState = state;
+      docDiv.dispatchEvent(new Event(DOCUMENT_A11Y_STATE_EVENT, {bubbles: true}));
+    }
+    if(!canOpen) return;
+    const opens = isMarkdown(doc) || isReadable(doc) || isViewable(doc);
+    const action = I18n.format(opens ? 'AccDescr.OpenDocument' : 'AccDescr.DownloadDocument', true, [doc.file_name || 'Unknown.file']);
+    docDiv.dataset.a11yFileAction = action;
+    updateDocumentAccessibleName(docDiv);
+  };
+  updateDownloadAccessibleName();
+
   if(!canActivate) {
     return docDiv;
   }
 
   let downloadDiv: HTMLElement | null = null, preloader: ProgressivePreloader | null = null;
   const onLoad = () => {
+    transferComplete = true;
     docDiv.classList.remove('downloading');
 
     if(doc.size !== undefined && doc.size > MAX_FILE_SAVE_SIZE && !uploadingFileName) {
@@ -373,16 +399,46 @@ export default async function wrapDocument({
     }
   };
 
+  // Only the focused transfer is announced, at meaningful milestones, not every packet.
+  let progressAnnouncement: HTMLElement | undefined;
+  let lastMilestone = -1;
+  let transferRevision = 0;
+  const clearProgressAnnouncement = () => {
+    progressAnnouncement?.remove();
+    progressAnnouncement = undefined;
+  };
+  const announceProgress = (text: string) => {
+    if(!Modes.a11y || !docDiv.contains(docDiv.ownerDocument.activeElement)) return;
+    if(!progressAnnouncement) {
+      progressAnnouncement = document.createElement('span');
+      progressAnnouncement.className = 'sr-only';
+      progressAnnouncement.setAttribute('role', 'status');
+      docDiv.append(progressAnnouncement);
+    }
+    progressAnnouncement.textContent = text;
+  };
   const addByteProgress = (promise: CancellablePromise<any>) => {
+    const revision = ++transferRevision;
+    clearProgressAnnouncement();
     docDiv.classList.add('downloading');
+    transferComplete = false;
+    lastMilestone = -1;
+    updateDownloadAccessibleName(I18n.format(uploadingFileName ? 'AccDescr.FileUploading' : 'AccDescr.FileDownloading', true));
 
     const sizeContainer = document.createElement('span');
     const _bytesContainer = formatBytes(doc.size ?? 0);
     sizeContainer.style.position = 'absolute';
     sizeContainer.style.insetInlineStart = '0';
-    promise.then(() => preloader?.whenCaughtUp()).then(onLoad, () => docDiv.classList.remove('downloading')).finally(() => {
-      bytesContainer.style.visibility = '';
+    promise.then(() => revision === transferRevision ? preloader?.whenCaughtUp() : undefined).then(() => {
+      if(revision === transferRevision) onLoad();
+    }, () => {
+      if(revision === transferRevision) docDiv.classList.remove('downloading');
+    }).finally(() => {
       sizeContainer.remove();
+      if(revision !== transferRevision) return;
+      bytesContainer.style.visibility = '';
+      clearProgressAnnouncement();
+      updateDownloadAccessibleName();
     });
 
     const format = (bytes: number) => formatBytes(bytes);
@@ -391,9 +447,21 @@ export default async function wrapDocument({
     sizeContainer.append(d, bytesJoiner, _bytesContainer);
     bytesContainer.parentElement?.append(sizeContainer);
     promise.addNotifyListener((progress: Progress) => {
+      if(revision !== transferRevision || promise.isFulfilled || promise.isRejected) return;
       const _d = format(progress.done);
       d.replaceWith(_d);
       d = _d;
+      const total = doc.size ?? 0;
+      if(total > 0 && Modes.a11y) {
+        const percent = Math.min(99, Math.floor(progress.done * 100 / total));
+        const milestone = Math.floor(percent / 10);
+        if(milestone !== lastMilestone) {
+          lastMilestone = milestone;
+          const text = I18n.format(uploadingFileName ? 'AccDescr.FileUploadingProgress' : 'AccDescr.FileDownloadingProgress', true, [percent, _d.textContent, formatBytes(total).textContent]);
+          updateDownloadAccessibleName(text);
+          announceProgress(text);
+        }
+      }
     });
   };
 

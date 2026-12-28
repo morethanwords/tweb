@@ -25,6 +25,7 @@ export function TranslatableMessageTsx(props: {
   enabled?: boolean,
   summarizing?: Accessor<boolean>,
   onTranslation?: (callback: () => void) => void,
+  onDisplayedTranslation?: (element: HTMLElement, text: string | undefined) => void,
   onTextWithEntities?: (textWithEntities: TextWithEntities) => TextWithEntities,
   onFragment?: (fragment: DocumentFragment) => DocumentFragment,
   onError?: (error: ApiError) => void
@@ -42,6 +43,7 @@ export function TranslatableMessageTsx(props: {
   const dontShowOriginalFirst = props.enabled;
   const container = props.container ?? document.createElement('span');
   container.classList.add('translatable-message');
+  if(props.onDisplayedTranslation) onCleanup(() => props.onDisplayedTranslation!(container, undefined));
 
   if(props.message) {
     if(props.message.mid !== undefined) {
@@ -168,6 +170,7 @@ export function TranslatableMessageTsx(props: {
       return;
     }
 
+    const isTranslated = r !== originalText;
     if(props.onTextWithEntities) {
       r = props.onTextWithEntities(r);
     }
@@ -196,6 +199,7 @@ export function TranslatableMessageTsx(props: {
         }
 
         container.replaceChildren(wrapped);
+        props.onDisplayedTranslation?.(container, isTranslated ? r.text : undefined);
         if(hadText || dontShowOriginalFirst) container.classList.remove('text-loading');
         hadText = true;
       };

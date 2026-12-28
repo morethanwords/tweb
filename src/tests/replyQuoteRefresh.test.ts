@@ -138,6 +138,7 @@ describe('a reply quote refreshed', () => {
     expect(await refresh(bubble, swap)).toBe(shown);
     expect(swap).not.toHaveBeenCalled();
     expect(bubble.querySelector('.reply')).toBe(shown);
+    expect(shown?.hasAttribute('data-message-a11y-reply')).toBe(true);
   });
 
   it('changes when what it shows of the message replied to changed', async() => {
@@ -151,6 +152,7 @@ describe('a reply quote refreshed', () => {
     expect(swap).toHaveBeenCalledTimes(1);
     expect(made).not.toBe(shown);
     expect(bubble.querySelector('.reply')).toBe(made);
+    expect(made?.hasAttribute('data-message-a11y-reply')).toBe(true);
   });
 
   it('changes when a date its text shows changed', async() => {

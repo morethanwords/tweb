@@ -155,6 +155,7 @@ export const AddOption = (props: {
             }}
             role='button'
             tabIndex={active() ? -1 : 0}
+            data-message-a11y-tabindex={active() ? -1 : 0}
             aria-label={I18n.i18n('Chat.Poll.AddAnOption').textContent}
             use:ripple={!active()}
             onClick={() => props.onActiveChange(true)}

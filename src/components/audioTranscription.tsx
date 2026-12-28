@@ -1,3 +1,4 @@
+import Modes from '@config/modes';
 import {children, createEffect, createMemo, createUniqueId, JSX, onCleanup, Show} from 'solid-js';
 import {createStore} from 'solid-js/store';
 import {render} from 'solid-js/web';
@@ -130,6 +131,7 @@ function TranscribedText(props: {id: string, state: TranscriptionState}) {
   return (
     <div
       class="audio-transcribed-text"
+      aria-hidden={Modes.a11y && !props.state.expanded ? true : undefined}
       id={props.id}
       dir="auto"
       aria-busy={props.state.pending}

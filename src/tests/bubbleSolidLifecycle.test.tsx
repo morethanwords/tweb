@@ -1,9 +1,10 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeHiddenLinksRefreshHarness} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeHiddenLinksRefreshHarness, constructChatBubbles} from '@/tests/helpers/chatBubbles';
 import type {Message, PeerSettings} from '@layer';
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
+import Modes from '@config/modes';
 import {render} from 'solid-js/web';
 import ejectBubble from '@components/chat/bubbles/ejectBubble';
 import {markMessageLinkEntity} from '@lib/richTextProcessor/filterDisabledEntities';
@@ -1863,4 +1864,174 @@ describe('streamed bubble tracking and modification batch flushing', () => {
     expect(reentrant).not.toHaveBeenCalled();
     expect(harness.batchingModifying).toEqual([reentrant]);
   });
+});
+
+
+describe('accessible streamed message finalization', () => {
+  test('passes the final message and final id to the existing accessibility callback', () => {
+    const tempId = 99;
+    const draft = {...streamedMessage('unfinished'), id: tempId, mid: tempId};
+    const final = {...message(), message: 'completed response'};
+    const bubble = document.createElement('div');
+    bubble.dataset.mid = String(tempId);
+    const bubbles: Record<string, HTMLElement> = {'10_99': bubble};
+    const entry = {
+      revision: 1, message: draft, structure: {}, ownsTime: false,
+      controller: {finalize: vi.fn()}, reconcileShell: vi.fn()
+    };
+    const entries = new Map([[tempId, entry]]);
+    const summary = vi.fn((updated: Message.message) => {
+      expect(updated).toBe(final);
+      expect(bubble.dataset.mid).toBe(String(final.mid));
+      expect(entry.controller.finalize).toHaveBeenCalled();
+    });
+    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+      bubbles, contexts: new Map(), solidMessageBodies: new Map([[bubble, entries]]),
+      accessibleMessageRefresh: new WeakMap([[bubble, summary]]),
+      getBubble: (id: string) => bubbles[id],
+      repositionMessageBubblePreservingScroll: vi.fn(),
+      rekeySolidMessageBody: vi.fn(() => true),
+      isSolidMessageBodyRegistered: vi.fn(() => true),
+      modifyBubble: (callback: () => void) => callback(),
+      updateSolidMessageBodyContext: vi.fn()
+    }) as any;
+    const before = Modes.a11y;
+    Modes.a11y = true;
+    try {
+      expect(harness.commitFinalTypingMessage(final, tempId, bubble, entry, {})).toBe(true);
+      expect(summary).toHaveBeenCalledExactlyOnceWith(final);
+    } finally {
+      Modes.a11y = before;
+    }
+  });
+
+  test('a final update during the initial asynchronous summary lookup replaces the draft', async() => {
+    const draft = {...streamedMessage('obsolete draft'), id: 99, mid: 99, pFlags: {currentlyTyping: true as const, out: true as const}};
+    const final = {...message(), message: 'complete response', pFlags: {out: true as const}};
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.dataset.mid = '99';
+    bubble.setAttribute('role', 'article');
+    document.body.append(bubble);
+    const middleware = getMiddleware();
+    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+      managers: {appMessagesManager: {}}, accessibleMessageRefresh: new WeakMap(),
+      getSolidMessageBody: () => undefined, isOfShownStore: () => false, canShowRanks: false
+    }) as any;
+    const pending = harness.describeAccessibleMessage(bubble, draft, middleware.get());
+    expect(harness.accessibleMessageRefresh.get(bubble)).toBeTypeOf('function');
+    bubble.dataset.mid = String(final.mid);
+    harness.accessibleMessageRefresh.get(bubble)(final);
+    await pending;
+    await vi.waitFor(() => {
+      const name = bubble.getAttribute('aria-label');
+      expect(name).toContain('complete response');
+      expect(name).not.toContain('obsolete draft');
+    });
+    middleware.destroy();
+  });
+});
+
+
+test('refreshes the accessible reply summary only after the actual batched replacement', async() => {
+  const {MessageRender} = await import('@components/chat/messageRender');
+  const bubble = document.createElement('div');
+  bubble.innerHTML = '<div class="bubble-content"><div class="reply" data-message-a11y-reply><span class="reply-title">Loading</span></div></div>';
+  const middleware = getMiddleware();
+  (bubble as any).middlewareHelper = middleware;
+  const m = {...message(), reply_to_mid: 1};
+  const harness = constructChatBubbles(ChatBubbles, {getMessage: () => m}) as any;
+  let queued: (() => void) | undefined;
+  const summary = vi.fn(() => expect(bubble.querySelector('.reply-title')?.textContent).toBe('Alice'));
+  Object.assign(harness, {
+    getMiddleware: () => middleware.get(),
+    needUpdate: [{peerId, mid: m.mid, replyMid: 1, replyToPeerId: peerId}],
+    getBubble: () => bubble,
+    managers: {appMessagesManager: {getMessageByPeer: () => Promise.resolve(undefined)}},
+    accessibleMessageRefresh: new WeakMap([[bubble, summary]]),
+    modifyBubble: (callback: () => void) => { queued = callback; return Promise.resolve(); }
+  });
+  const setReply = vi.spyOn(MessageRender, 'setReply').mockImplementation(async({swap}) => {
+    swap!(() => { bubble.querySelector('.reply-title')!.textContent = 'Alice'; });
+    return bubble.querySelector<HTMLElement>('.reply')!;
+  });
+  const before = Modes.a11y;
+  Modes.a11y = true;
+  try {
+    await harness.updateMessageReply({peerId, mids: [1]});
+    expect(queued).toBeTypeOf('function');
+    expect(summary).not.toHaveBeenCalled();
+    queued!();
+    expect(summary).toHaveBeenCalledExactlyOnceWith();
+  } finally {
+    Modes.a11y = before;
+    setReply.mockRestore();
+    middleware.destroy();
+  }
+});
+
+test('accessible message labels follow committed translation, replacement and removal without refocusing', async() => {
+  const {publishDisplayedTranslation} = await import('@components/chat/messageAccessibilityTranslation');
+  const original = {...message(), message: 'original content', pFlags: {out: true as const}};
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.dataset.mid = String(original.mid);
+  bubble.setAttribute('role', 'article');
+  bubble.innerHTML = '<div class="message"><span class="body">original content</span></div><div class="reply"><span class="translated-reply">previous</span></div>';
+  document.body.append(bubble);
+  const middleware = getMiddleware();
+  const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+    managers: {appMessagesManager: {}}, accessibleMessageRefresh: new WeakMap(),
+    getSolidMessageBody: () => undefined, isOfShownStore: () => false, canShowRanks: false
+  }) as any;
+  const target = bubble.querySelector<HTMLElement>('.body')!;
+  await harness.describeAccessibleMessage(bubble, original, middleware.get());
+  expect(bubble.getAttribute('aria-label')).toContain('original content');
+  // The reply renderer is not the current message body.
+  publishDisplayedTranslation(bubble.querySelector<HTMLElement>('.translated-reply')!, 'unrelated reply');
+  expect(bubble.getAttribute('aria-label')).not.toContain('unrelated reply');
+  target.textContent = 'translated content';
+  publishDisplayedTranslation(target, 'translated content');
+  await vi.waitFor(() => {
+    expect(bubble.getAttribute('aria-label')).toContain('translated content');
+    expect(bubble.getAttribute('aria-label')).not.toContain('original content');
+  });
+  // Superseded requests must not overwrite the actual displayed text.
+  publishDisplayedTranslation(target, 'old translation');
+  publishDisplayedTranslation(target, 'new translation');
+  await vi.waitFor(() => {
+    expect(bubble.getAttribute('aria-label')).toContain('new translation');
+    expect(bubble.getAttribute('aria-label')).not.toContain('old translation');
+  });
+  target.textContent = 'original content';
+  publishDisplayedTranslation(target, undefined);
+  await vi.waitFor(() => {
+    expect(bubble.getAttribute('aria-label')).toContain('original content');
+    expect(bubble.getAttribute('aria-label')).not.toContain('new translation');
+  });
+  middleware.destroy();
+});
+
+test('the history label includes the end of an untranslated rich message, beyond the preview limit', async() => {
+  const original = {...message(), message: '', pFlags: {out: true as const}, rich_message: {
+    _: 'richMessage' as const, pFlags: {}, photos: [], documents: [], blocks: [
+      {_: 'pageBlockParagraph' as const, text: {_: 'textPlain' as const, text: 'A long rich message '.repeat(30)}},
+      {_: 'pageBlockParagraph' as const, text: {_: 'textPlain' as const, text: 'The end of the rich message'}}
+    ]
+  }};
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.dataset.mid = String(original.mid);
+  bubble.setAttribute('role', 'article');
+  document.body.append(bubble);
+  const middleware = getMiddleware();
+  const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+    managers: {appMessagesManager: {}}, accessibleMessageRefresh: new WeakMap(),
+    getSolidMessageBody: () => undefined, isOfShownStore: () => false, canShowRanks: false
+  }) as any;
+  await harness.describeAccessibleMessage(bubble, original, middleware.get());
+  const label = bubble.getAttribute('aria-label') || '';
+  expect(label).toContain('The end of the rich message');
+  expect(label.length).toBeGreaterThan(600);
+  middleware.destroy();
 });

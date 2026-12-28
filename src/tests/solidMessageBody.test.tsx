@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {batch, createEffect, createSignal, onCleanup, onMount} from 'solid-js';
+import {batch, createEffect, createRoot, createSignal, onCleanup, onMount} from 'solid-js';
 import type {JSX} from 'solid-js';
 import type {Message, RichMessage, TextWithEntities} from '@layer';
 
@@ -444,6 +444,7 @@ describe('createSolidMessageBody', () => {
       });
       const commits: (() => void)[] = [];
       const flush = () => batch(() => commits.splice(0).forEach((commit) => commit()));
+      const announce = vi.fn();
 
       host = document.createElement('div');
       document.body.append(host);
@@ -455,21 +456,26 @@ describe('createSolidMessageBody', () => {
         }), 1),
         {
           reducedMotion: () => true,
+          onDisplayedTranslation: announce,
           translation: {enabled: true, summarizing, onCommit: (commit) => commits.push(commit)}
         }
       );
       await vi.waitFor(() => expect(commits).toHaveLength(1));
+      expect(announce.mock.lastCall?.[0]).toBeUndefined();
       flush();
       expect(host.textContent).toBe('translated content');
+      expect(announce).toHaveBeenLastCalledWith('translated content');
 
       if(isSummary) setSummarizing(false);
       else setTranslationEnabled(false);
       await Promise.resolve();
 
       expect(host.textContent).toBe('translated content');
+      expect(announce).toHaveBeenLastCalledWith('translated content');
       expect(commits).toHaveLength(1);
       flush();
       expect(host.textContent).toBe('original content');
+      expect(announce).toHaveBeenLastCalledWith(undefined);
     }
   );
 
@@ -631,4 +637,44 @@ describe('createSolidMessageBody', () => {
     await vi.waitFor(() => expect(host.textContent).toContain('current translation'));
     expect(richRoot(host).dataset.richBlock).toBe('pageBlockHeader');
   });
+
+  test('legacy and poll text renderers announce only text committed to their visible container', async() => {
+    const {TranslatableMessageTsx} = await import('@components/translatableMessage');
+    setTranslationEnabled(false);
+    const commits: (() => void)[] = [];
+    const displayed = vi.fn();
+    translationMocks.translateText.mockResolvedValue({
+      cached: true,
+      result: Promise.resolve({_: 'textWithEntities', text: 'translated legacy', entities: []})
+    });
+    const dispose = createRoot((dispose) => {
+      host = TranslatableMessageTsx({
+        peerId, textWithEntities: {_: 'textWithEntities', text: 'original legacy', entities: []},
+        onTranslation: (commit) => commits.push(commit),
+        onDisplayedTranslation: displayed
+      });
+      document.body.append(host);
+      return dispose;
+    });
+    try {
+      await vi.waitFor(() => expect(host.textContent).toBe('original legacy'));
+      expect(displayed).toHaveBeenLastCalledWith(host, undefined);
+      setTranslationEnabled(true);
+      await vi.waitFor(() => expect(commits).toHaveLength(1));
+      expect(host.textContent).toBe('original legacy');
+      expect(displayed).toHaveBeenLastCalledWith(host, undefined);
+      commits.shift()!();
+      expect(host.textContent).toBe('translated legacy');
+      expect(displayed).toHaveBeenLastCalledWith(host, 'translated legacy');
+      setTranslationEnabled(false);
+      await vi.waitFor(() => expect(commits).toHaveLength(1));
+      expect(displayed).toHaveBeenLastCalledWith(host, 'translated legacy');
+      commits.shift()!();
+      expect(host.textContent).toBe('original legacy');
+      expect(displayed).toHaveBeenLastCalledWith(host, undefined);
+    } finally {
+      dispose();
+    }
+  });
+
 });
