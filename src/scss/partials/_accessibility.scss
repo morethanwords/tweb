@@ -24,8 +24,9 @@
 }
 
 // The `:root` prefix raises specificity to (0,2,0) to beat single-class `outline: none` rules without !important;
-// the inset offset keeps the ring inside clipped containers.
-:root:where(.a11y) :focus-visible {
+// the inset offset keeps the ring inside clipped containers. The question that turns the layer on is asked before there is one.
+:root:where(.a11y) :focus-visible,
+.popup-a11y-restart .btn:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);
 }

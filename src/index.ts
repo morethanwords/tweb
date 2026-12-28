@@ -61,6 +61,7 @@ import replaceChildrenPolyfill from '@helpers/dom/replaceChildrenPolyfill';
 import listenForWindowPrint from '@helpers/dom/windowPrint';
 import cancelImageEvents from '@helpers/dom/cancelImageEvents';
 import listenForLinkPress from '@helpers/dom/linkPress';
+import {attachTurnOnA11y} from '@helpers/dom/appLandmarks';
 import {DeactivatedScreen, onStartImportFailed, showDeactivatedScreen} from '@/pages/deactivatedScreen';
 import {bootstrapIm, importAppTopLevel} from '@/pages/bootstrapIm';
 import PasscodeLockScreenController from '@components/passcodeLock/passcodeLockScreenController'; PasscodeLockScreenController;
@@ -478,6 +479,9 @@ document.addEventListener('DOMContentLoaded', async() => {
   I18n.setTimeFormat(appSettings.timeFormat);
   onLanguageApply();
   rootScope.addEventListener('language_apply', onLanguageApply);
+
+  const turnOnA11yButton = document.getElementById('turn-on-a11y') as HTMLButtonElement | null;
+  if(turnOnA11yButton && !Modes.a11y) attachTurnOnA11y(turnOnA11yButton);
 
   if(!sendAllStatesPromise) {
     return;

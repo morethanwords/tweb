@@ -3,13 +3,13 @@ import {Portal} from 'solid-js/web';
 import appNavigationController from '@components/appNavigationController';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import confirmationPopup from '@components/confirmationPopup';
-import type {PopupPeerButton} from '@components/popups/peer';
 import MediaHeader from '@components/mediaHeader';
 import {shareToPeers} from '@components/popups/shareUrl';
 import RadioFieldTsx from '@components/radioFieldTsx';
 import Row from '@components/rowTsx';
 import SaveButton from '@components/saveButton';
 import Section from '@components/section';
+import A11yToggle from '@components/sidebarLeft/tabs/a11yToggle';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppExperimentalTab} from '@components/solidJsTabs/tabs';
 import {toastNew} from '@components/toast';
@@ -124,34 +124,6 @@ const ExperimentalTab = () => {
       descriptionLangKey: isEveryTabRestarted() ? 'Experimental.Restart.EveryTab' : 'Experimental.Restart.ThisTab',
       button: {langKey: 'Experimental.Restart'}
     }).then(restart, noop);
-  };
-
-  // the a11y switch asks about the restart itself: without the layer a popup neither takes the focus nor gives it back, so this one does both and keeps Enter on Cancel from confirming
-  const onA11yChange = (on: boolean, input: HTMLInputElement) => {
-    setFlag('a11y', on);
-    const startedOn = startedWith.has('a11y');
-    if(on === startedOn) return;
-
-    const button: PopupPeerButton = {langKey: 'Experimental.Restart'};
-    const cancelButton: PopupPeerButton = {langKey: 'Cancel'};
-    confirmationPopup({
-      titleLangKey: 'Experimental.Restart.Title',
-      descriptionLangKey: changed().length > 1 ?
-        'Experimental.Restart.EveryTab' :
-        on ? 'Experimental.A11y.RestartOn' : 'Experimental.A11y.RestartOff',
-      button,
-      cancelButton,
-      onShow: () => {
-        if(Modes.a11y) return;
-        cancelButton.element?.addEventListener('keydown', (e) => {
-          if(e.key === 'Enter') e.stopPropagation();
-        });
-        setTimeout(() => button.element?.focus(), 0);
-      }
-    }).then(restart, () => {
-      setFlag('a11y', startedOn);
-      if(!Modes.a11y) input.focus({preventScroll: true});
-    });
   };
 
   tab.isConfirmationNeededOnClose = useIsConfirmationNeededOnClose({
@@ -315,11 +287,9 @@ const ExperimentalTab = () => {
     flag: RestartFlag,
     title: LangPackKey,
     subtitle: LangPackKey,
-    inverted?: boolean,
-    onChange?: (on: boolean, input: HTMLInputElement) => void
+    inverted?: boolean
   }) => {
     const forced = !!FORCED[props.flag];
-    let input: HTMLInputElement;
     return (
       <Row disabled={forced}>
         <Row.CheckboxFieldToggle>
@@ -327,12 +297,7 @@ const ExperimentalTab = () => {
             toggle
             checked={isSet(props.flag) !== !!props.inverted}
             disabled={forced}
-            ref={(checkboxField) => input = checkboxField.input}
-            onChange={(checked) => {
-              const on = checked !== !!props.inverted;
-              if(props.onChange) props.onChange(on, input);
-              else setFlag(props.flag, on);
-            }}
+            onChange={(checked) => setFlag(props.flag, checked !== !!props.inverted)}
           />
         </Row.CheckboxFieldToggle>
         <Row.Title>{i18n(props.title)}</Row.Title>
@@ -425,7 +390,13 @@ const ExperimentalTab = () => {
           title="Experimental.InlineVideo"
           subtitle="Experimental.InlineVideo.Subtitle"
         />
-        <RestartToggle flag="a11y" title="Experimental.A11y" subtitle="Experimental.A11y.Subtitle" onChange={onA11yChange} />
+        <A11yToggle
+          title="Experimental.A11y"
+          checked={isSet('a11y')}
+          onChange={(on) => setFlag('a11y', on)}
+          hasOtherChanges={changed().length > 1}
+          onRestart={restart}
+        />
         <RestartToggle flag="snapshot" title="Experimental.InstantChatList" subtitle="Experimental.InstantChatList.Subtitle" />
       </Section>
 

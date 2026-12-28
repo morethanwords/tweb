@@ -27,6 +27,8 @@ import ChatBackgroundStore from '@lib/chatBackgroundStore';
 import appDownloadManager from '@lib/appDownloadManager';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import openSettingsTab from '@components/openSettingsTab';
+import {restartWithA11y} from '@components/a11yRestart';
+import A11yToggle from '@components/sidebarLeft/tabs/a11yToggle';
 import useSpeechToTextAvailable from '@components/sidebarLeft/tabs/speechToTextAvailable';
 
 const SettingsSection = () => {
@@ -64,15 +66,6 @@ const SettingsSection = () => {
         <Row.Icon icon="appearance_filled" />
         <Row.Title>{i18n('ChatBackground')}</Row.Title>
       </Row>
-      <Show when={Modes.a11y}>
-        <Row>
-          <Row.CheckboxFieldToggle>
-            <CheckboxFieldTsx stateKey={joinDeepPath('settings', 'increaseContrast')} toggle />
-          </Row.CheckboxFieldToggle>
-          <Row.Title>{i18n('GeneralSettings.IncreaseContrast')}</Row.Title>
-          <Row.Subtitle>{i18n('GeneralSettings.IncreaseContrastInfo')}</Row.Subtitle>
-        </Row>
-      </Show>
       <Row clickable={() => tab.slider.createTab(hotReloadGuard.tabs.AppPowerSavingTab).open()}>
         <Row.Icon icon="sputnik_filled" />
         <Row.Title titleRight={liteModeStatusEl.element} titleRightSecondary>
@@ -288,6 +281,25 @@ const TimeFormatSection = () => {
   );
 };
 
+const AccessibilitySection = () => {
+  const [a11y, setA11y] = createSignal(Modes.a11y);
+
+  return (
+    <Section>
+      <A11yToggle title="Experimental.A11y" checked={a11y()} onChange={setA11y} onRestart={() => restartWithA11y(a11y())} />
+      <Show when={Modes.a11y}>
+        <Row>
+          <Row.CheckboxFieldToggle>
+            <CheckboxFieldTsx stateKey={joinDeepPath('settings', 'increaseContrast')} toggle />
+          </Row.CheckboxFieldToggle>
+          <Row.Title>{i18n('GeneralSettings.IncreaseContrast')}</Row.Title>
+          <Row.Subtitle>{i18n('GeneralSettings.IncreaseContrastInfo')}</Row.Subtitle>
+        </Row>
+      </Show>
+    </Section>
+  );
+};
+
 const GeneralSettings = () => {
   return (
     <>
@@ -295,6 +307,7 @@ const GeneralSettings = () => {
       <ThemeSection />
       {IS_GEOLOCATION_SUPPORTED && <DistanceUnitsSection />}
       <TimeFormatSection />
+      <AccessibilitySection />
     </>
   );
 };

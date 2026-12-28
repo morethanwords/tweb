@@ -257,6 +257,7 @@ const generated: GeneratedSettingsSearchData = {
     {id: 'AppGeneralSettingsTab:DistanceUnitsKilometers', sectionId: 'AppGeneralSettingsTab', kind: 'option', titleLangKey: 'DistanceUnitsKilometers'},
     {id: 'AppGeneralSettingsTab:DistanceUnitsMiles', sectionId: 'AppGeneralSettingsTab', kind: 'option', titleLangKey: 'DistanceUnitsMiles'},
     {id: 'AppGeneralSettingsTab:DistanceUnitsTitle', sectionId: 'AppGeneralSettingsTab', kind: 'subsection', titleLangKey: 'DistanceUnitsTitle'},
+    {id: 'AppGeneralSettingsTab:Experimental.A11y', sectionId: 'AppGeneralSettingsTab', kind: 'row', titleLangKey: 'Experimental.A11y'},
     {id: 'AppGeneralSettingsTab:General.TimeFormat', sectionId: 'AppGeneralSettingsTab', kind: 'subsection', titleLangKey: 'General.TimeFormat'},
     {id: 'AppGeneralSettingsTab:General.TimeFormat.h12', sectionId: 'AppGeneralSettingsTab', kind: 'option', titleLangKey: 'General.TimeFormat.h12'},
     {id: 'AppGeneralSettingsTab:General.TimeFormat.h23', sectionId: 'AppGeneralSettingsTab', kind: 'option', titleLangKey: 'General.TimeFormat.h23'},

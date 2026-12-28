@@ -275,7 +275,9 @@
         </linearGradient>
       </defs>
     </svg>
-    <!-- hidden until the chat UI exists; appImManager fills in the localized name and reveals it -->
+    <!-- both are hidden until named in the user's language (src/helpers/dom/appLandmarks.ts): the first with the language
+    pack, unless the layer is on already, the second once the chat UI exists -->
+    <button type="button" class="sr-only sr-only-focusable" id="turn-on-a11y" hidden></button>
     <a class="sr-only sr-only-focusable" href="#column-center" id="skip-to-content" hidden></a>
     <div class="sidebar-left-overlay"></div>
     <div class="whole page-chats" style="display: none;" id="page-chats">

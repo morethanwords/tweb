@@ -6547,6 +6547,8 @@
 "Experimental.InstantChatList.Subtitle" = "Shows the chat list from the last session while the app loads";
 "Experimental.A11y" = "Keyboard and Screen Readers";
 "Experimental.A11y.Subtitle" = "Keyboard navigation, focus rings and screen reader support";
+"Experimental.A11y.SearchKeywords" = "accessibility, a11y, screen reader, keyboard navigation, focus, nvda, jaws, voiceover, talkback";
+"Experimental.A11y.TurnOn" = "Turn on keyboard and screen reader support";
 "Experimental.A11y.RestartOn" = "Restart Telegram to turn on keyboard and screen reader support? Every Telegram tab of this site reloads.";
 "Experimental.A11y.RestartOff" = "Restart Telegram to turn off keyboard and screen reader support? Every Telegram tab of this site reloads.";
 "Experimental.Connection" = "Connection";

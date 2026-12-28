@@ -9,11 +9,14 @@ implementation, and review.** Apply the requirements below to the affected flow
 before calling the feature complete.
 
 **The layer is off by default and on with `?a11y=1` (`Modes.a11y`)** until it
-settles. With the flag off the client must look and behave as it did before the
-layer; with it on, as described below. So every addition that someone without
-assistive technology can notice goes behind `Modes.a11y`, read at call or render
-time: tab stops, `.focus()` and focus restoration, focus traps, key handlers and
-key routing, `inert`, element swaps to `<button>`, reduced motion, and focus
+settles. People turn it on in Settings → General, or with the button that the
+first Tab on the page shows, signed in or not (`attachTurnOnA11y`), which is the
+one exception to what follows. With the flag off the client must look and behave
+as it did before the layer; with it on, as described below. So every addition
+that someone without assistive technology can notice goes behind `Modes.a11y`,
+read at call or render time: tab stops, `.focus()` and focus restoration, focus
+traps, key handlers and key routing, `inert`, element swaps to `<button>`,
+reduced motion, and focus
 rings (scope CSS with `:where(.a11y)` / `:global(:where(.a11y))`, which keeps
 specificity). ARIA names, roles and `.sr-only` text stay on either way. The shared
 helpers (`createFocusTrap`, `buttonKeyDown`, `ensureButtonSemantics`,

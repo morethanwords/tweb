@@ -4,7 +4,7 @@ import {resolve} from 'path';
 import {createRequire} from 'module';
 import {describe, expect, it} from 'vitest';
 import generated from '@lib/settingsSearch/generated';
-import {getSections} from '@lib/settingsSearch/registry';
+import {getEntries, getSections} from '@lib/settingsSearch/registry';
 import lang from '../lang';
 import langSign from '../langSign';
 
@@ -93,6 +93,12 @@ describe('settings search index', () => {
     for(const key of ['ChatBackground', 'BlockedUsers', 'TwoStepVerification', 'AutoDeleteMessages', 'TextSize', 'GeneralSettings.IncreaseContrast']) {
       expect(byKey.has(key as any), `missing ${key}`).toBe(true);
     }
+  });
+
+  it('finds the keyboard and screen-reader switch in General: the Experimental tab, which has it too, is not searched', () => {
+    const entries = getEntries().filter((entry) => entry.titleLangKey === 'Experimental.A11y');
+    expect(entries.map((entry) => entry.sectionId)).toEqual(['AppGeneralSettingsTab']);
+    expect(lang['Experimental.A11y.SearchKeywords'].split(', ')).toEqual(expect.arrayContaining(['accessibility', 'screen reader']));
   });
 
   it('leaves out what a tab only shows in a toast it builds, with no control on the screen to point at', () => {
