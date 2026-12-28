@@ -34,7 +34,9 @@ export type FeedPlayedTrack = {media: HTMLMediaElement};
 
 /** Where the bubbles of a chat tell what was opened in them: the chat's own posts, or News'. `played` is what plays. */
 export type ChatFeedSink = {
-  openMedia: (message: Message.message, kind: FeedMediaKind, timing: FeedOpenTiming, played?: FeedPlayedTrack) => void
+  openMedia: (message: Message.message, kind: FeedMediaKind, timing: FeedOpenTiming, played?: FeedPlayedTrack) => void,
+  /** The viewer of the message's media leads to its chat. */
+  openChat?: (message: Message.message) => void
 };
 
 type FeedSurface = 'channel' | 'discussion' | 'chat' | 'bot' | 'group';

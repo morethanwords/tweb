@@ -18,6 +18,7 @@ import {createNewsTranslator, getNewsTranslationTarget, getOfferedLanguages, isT
 import {getNewsBubbleMessage} from '@components/news/bubbleHost';
 import {getNewsShownText} from '@components/news/postText';
 import {details, paragraph, plain, richMessage} from '@/tests/helpers/richText';
+import {askTranslated, makeChannelPost, makeNewsPost, showTranslated} from '@/tests/helpers/newsPost';
 
 const base = {auto: true, to: 'ru' as TranslatableLanguageISO, doNotTranslate: ['ru'] as TranslatableLanguageISO[]};
 
@@ -60,18 +61,8 @@ describe('the languages offered not to translate', () => {
 
 describe('a post\'s language', () => {
   const makePost = (channelId: number) => {
-    const peerId = (channelId as ChatId).toPeerId(true);
-    const message = {
-      _: 'message',
-      pFlags: {post: true},
-      id: 1,
-      mid: 1,
-      peerId,
-      peer_id: {_: 'peerChannel', channel_id: channelId},
-      date: 1,
-      message: 'Der schnelle braune Fuchs springt über den faulen Hund'
-    } as Message.message;
-    return {peerId, post: {key: 'post' + channelId, message} as NewsPost};
+    const post = makeNewsPost(channelId);
+    return {peerId: post.message.peerId!, post};
   };
 
   test('forgotten by the store (its channel\'s history cleared, or the account\'s state) is told again', async() => {
@@ -110,18 +101,8 @@ describe('a rich post translated', () => {
     {_: 'pageBlockHeading2', text: plain(text)},
     paragraph(plain(text + ', und noch ein Absatz darunter'))
   ]);
-  const peerId = (9 as ChatId).toPeerId(true);
-  const message = {
-    _: 'message',
-    pFlags: {post: true},
-    id: 1,
-    mid: 1,
-    peerId,
-    peer_id: {_: 'peerChannel', channel_id: 9},
-    date: 1,
-    message: '',
-    rich_message: rich('Der schnelle braune Fuchs springt')
-  } as Message.message;
+  const message: Message.message = {...makeChannelPost(9, 1, ''), rich_message: rich('Der schnelle braune Fuchs springt')};
+  const peerId = message.peerId!;
   const post = {key: 'rich', message, parts: [message]} as NewsPost;
 
   test('is translated as its message, blocks and all, and drawn so: its text is its blocks written out', async() => {
@@ -133,10 +114,7 @@ describe('a rich post translated', () => {
 
     await createRoot(async(dispose) => {
       const translator = createNewsTranslator(() => ({appTranslationsManager} as any));
-      const {shown} = translator.use(post);
-      await translator.detect(post).promise;
-      translator.translatePost(post, 'ru');
-      await vi.waitFor(() => expect(shown()).toBeDefined());
+      const shown = await showTranslated(translator, post, 'ru');
 
       expect(appTranslationsManager.translateRichMessage).toHaveBeenCalledWith({peerId, mid: 1, lang: 'ru', onlyCache: true});
       expect(appTranslationsManager.translateRichMessage).toHaveBeenCalledWith({peerId, mid: 1, lang: 'ru'});
@@ -166,10 +144,7 @@ describe('a rich post translated', () => {
       for(const body of ['Eins', 'Zwei']) {
         const edited = {key: 'edited', message: withBody(body), parts: []} as NewsPost;
         await createRoot(async(disposeCard) => {
-          const {shown} = translator.use(edited);
-          await translator.detect(edited).promise;
-          translator.translatePost(edited, 'ru');
-          await vi.waitFor(() => expect(shown()).toBeDefined());
+          await showTranslated(translator, edited, 'ru');
           disposeCard();
         });
       }
@@ -192,9 +167,7 @@ describe('a rich post translated', () => {
     await createRoot(async(dispose) => {
       const translator = createNewsTranslator(() => ({appTranslationsManager} as any));
       const flooded = {...post, key: 'flooded'} as NewsPost;
-      const {shown} = translator.use(flooded);
-      await translator.detect(flooded).promise;
-      translator.translatePost(flooded, 'ru');
+      const shown = await askTranslated(translator, flooded, 'ru');
       await vi.waitFor(() => expect(shown()?.rich).toBe(translated), {timeout: 3000});
       expect(asked).toHaveBeenCalledTimes(2);
       dispose();
@@ -211,9 +184,7 @@ describe('a rich post translated', () => {
     await createRoot(async(dispose) => {
       const translator = createNewsTranslator(() => ({appTranslationsManager} as any));
       const cached = {...post, key: 'cached'} as NewsPost;
-      const {shown} = translator.use(cached);
-      await translator.detect(cached).promise;
-      translator.translatePost(cached, 'ru');
+      const shown = await askTranslated(translator, cached, 'ru');
       await vi.waitFor(() => expect(shown()?.rich).toBe(translated));
       expect(appTranslationsManager.translateRichMessage).toHaveBeenCalledTimes(1);
       dispose();

@@ -1,6 +1,6 @@
 import {useFullPeer} from '@stores/fullPeers';
-import {createEffect, createMemo} from 'solid-js';
-import usePeerLanguage from '@stores/peerLanguage';
+import {batch, createEffect, createMemo} from 'solid-js';
+import usePeerLanguage, {assumePeerLanguage} from '@stores/peerLanguage';
 import useDynamicCachedValue from '@helpers/solid/useDynamicCachedValue';
 import I18n from '@lib/langPack';
 import usePremium from '@stores/premium';
@@ -9,6 +9,7 @@ import {usePeer} from '@stores/peers';
 import {Chat} from '@layer';
 import {useAppState} from '@stores/appState';
 import _areTranslationsAvailable from '@helpers/areTranslationsAvailable';
+import isPeerTranslationHidden from '@appManagers/utils/peers/isPeerTranslationHidden';
 
 function _usePeerTranslation(peerId: PeerId) {
   const [appSettings, setAppSettings] = useAppSettings();
@@ -43,9 +44,9 @@ function _usePeerTranslation(peerId: PeerId) {
       return;
     }
 
-    const _fullPeer = fullPeer();
     if(
-      (!_fullPeer || ('pFlags' in _fullPeer && _fullPeer.pFlags.translations_disabled)) ||
+      !fullPeer() ||
+      isPeerTranslationHidden(fullPeer()) ||
       appSettings.translations.doNotTranslate.includes(_peerLanguage)
     ) {
       return false;
@@ -59,7 +60,25 @@ function _usePeerTranslation(peerId: PeerId) {
     language: (): TranslatableLanguageISO => (appSettings.translations.peers[peerId] || I18n.langCodeNormalized()) as any,
     setLanguage: (lang: string) => setAppSettings('translations', 'peers', peerId, lang),
     enabled: createMemo(() => !!(canTranslate() && appSettings.translations.enabled && appSettings.translations.enabledPeers[peerId]) && shouldShow()),
-    toggle: (enabled: boolean) => setAppSettings('translations', 'enabledPeers', peerId, enabled ? true : undefined),
+    // `false` is kept: `continueTranslation` must tell a peer turned off from one never asked about
+    toggle: (enabled: boolean) => setAppSettings('translations', 'enabledPeers', peerId, enabled),
+    /**
+     * The peer is opened from its message shown translated elsewhere: it goes on translated, unless the user has turned
+     * its translation off. A language it is already translated into stays, as on Android (`openedNewsTranslation`)
+     */
+    continueTranslation: (from: TranslatableLanguageISO, to: TranslatableLanguageISO) => {
+      const {enabled, enabledPeers} = appSettings.translations;
+      if(!canTranslate() || !enabled || isPeerTranslationHidden(fullPeer()) || enabledPeers[peerId] === false) {
+        return;
+      }
+
+      batch(() => {
+        assumePeerLanguage(peerId, from);
+        if(enabledPeers[peerId]) return;
+        if(ret.language() !== to) ret.setLanguage(to);
+        ret.toggle(true);
+      });
+    },
     shouldShow,
     canTranslate,
     areTranslationsAvailable

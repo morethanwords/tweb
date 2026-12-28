@@ -91,6 +91,7 @@ import getShownVideo from '@components/mediaViewer/shownVideo';
 import createSlideMenu from '@components/mediaViewer/slideMenu';
 import getDocumentURL from '@appManagers/utils/docs/getDocumentURL';
 import isSilentVideo from '@appManagers/utils/docs/isSilentVideo';
+import type {ChatFeedSink} from '@components/chat/feedActions';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import assumeType from '@helpers/assumeType';
 import {createRoot, createResource, createEffect, createMemo} from 'solid-js';
@@ -2675,7 +2676,8 @@ export default class AppMediaViewerBase<
 type AnyViewer = AppMediaViewerBase<any, any, any> & {
   openMedia: (options: any) => unknown,
   setSearchContext?: (context: SearchListLoader<any>['searchContext']) => void,
-  fromNews?: boolean
+  fromNews?: boolean,
+  onOpenChat?: ChatFeedSink['openChat']
 };
 
 /** A viewer is put together by hand and once: a hot update closes it and opens another over the same media */
@@ -2696,6 +2698,7 @@ function reopenOnHotUpdate(viewer: AppMediaViewerBase<any, any, any>) {
     const context = (listLoader as SearchListLoader<any>).searchContext;
     if(context) next.setSearchContext?.(context);
     next.fromNews = (viewer as AnyViewer).fromNews;
+    next.onOpenChat = (viewer as AnyViewer).onOpenChat;
     const options = {
       ...opened,
       prevTargets,

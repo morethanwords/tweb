@@ -4752,6 +4752,7 @@ export default class ChatBubbles {
       if(openedKind) this.feedSink?.openMedia(message as Message.message, openedKind, 'away');
       const viewer = new hotReloadGuard.AppMediaViewer(undefined, isSponsored);
       viewer.fromNews = !!pressedNewsBubble;
+      viewer.onOpenChat = this.chat.feedSink?.openChat;
       viewer.setSearchContext({
         threadId: isOtherChatsSearch ? undefined : this.chat.threadId,
         peerId: pressedNewsBubble ? message.peerId! : isOtherChatsSearch ? NULL_PEER_ID : this.peerId,

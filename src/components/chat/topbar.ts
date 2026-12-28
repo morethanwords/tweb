@@ -59,6 +59,7 @@ import {createTopbarPlates, TopbarPlates} from '@components/chat/topbarPlates';
 import type {TopbarPlateController} from '@components/chat/topbarPlate';
 import pause from '@helpers/schedulers/pause';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
+import isPeerTranslationHidden from '@appManagers/utils/peers/isPeerTranslationHidden';
 import namedPromises from '@helpers/namedPromises';
 import {createEffect, createRoot, on, untrack} from 'solid-js';
 import {getManagersSession} from '@lib/accounts/getCurrentAccount';
@@ -704,8 +705,7 @@ export default class ChatTopbar {
           return false;
         }
 
-        const fullPeer = await this.managers.appProfileManager.getCachedProfileByPeerId(this.peerId);
-        return fullPeer && 'pFlags' in fullPeer && !!fullPeer.pFlags.translations_disabled;
+        return isPeerTranslationHidden(await this.managers.appProfileManager.getCachedProfileByPeerId(this.peerId));
       }
     }, {
       icon: 'lock',

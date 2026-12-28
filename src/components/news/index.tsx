@@ -337,7 +337,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     animationGroup: NEWS_ANIMATION_GROUP,
     lazyLoadQueue: bubblesLazyLoadQueue,
     scrollTo: (element) => scrollable.contains(element) && glideToTop(element),
-    feedSink: {openMedia: (...args) => openBubbleMedia(...args)}
+    feedSink: {openMedia: (...args) => openBubbleMedia(...args), openChat: (message) => openViewedChat(message)}
   });
   const bubbles = new NewsBubbles(makeBubbleHost());
   onCleanup(() => bubbles.destroy());
@@ -1572,6 +1572,11 @@ function NewsIsland(props: {chatOpen: boolean}) {
     if(found && !isLeft(managers)) reportEvent(found.post, 'open_media', kind, found.part, timing, played);
   };
 
+  const openViewedChat = (message: Message.message) => {
+    const found = findPostPart(message);
+    if(found) translator.continueInChat(found.post, message.peerId!);
+  };
+
   // Serialize votes per post so Undo cannot overtake the dismissal.
   const votes = new Map<string, Promise<unknown>>();
   const getVoteTarget = (post: NewsPost): NonNullable<NewsDismissal['target']> => ({peerId: post.parts[0].peerId!, mid: post.parts[0].mid!});
@@ -2203,6 +2208,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     setNewsHoldsColumn(true);
     unseenChat = appImManager.chat?.container.animate([{opacity: 0}], {fill: 'forwards'});
     const wayBack = holdWayBack(peerId);
+    translator.continueInChat(post, peerId);
 
     setTimeout(() => opening === peerId && stopOpening(), OPEN_TIMEOUT);
     const of = untrack(feed), recommendation = of?.recommendationOf(post.message);
@@ -2619,7 +2625,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
       targets,
       at: targets.findIndex((target) => target.element === element),
       target: element,
-      fromNews: true
+      fromNews: true,
+      onOpenChat: openViewedChat
     });
   };
 

@@ -17,6 +17,7 @@ import canSaveMessageMedia from '@appManagers/utils/messages/canSaveMessageMedia
 import {getMediaFromMessageOrRich} from '@appManagers/utils/messages/getMediaFromMessage';
 import wrapRichText from '@richTextProcessor/wrapRichText';
 import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
+import type {ChatFeedSink} from '@components/chat/feedActions';
 import {MediaSearchContext} from '@components/appMediaPlaybackController';
 import AppMediaViewerBase, {MEDIA_VIEWER_CLASSNAME} from '@components/mediaViewer/base';
 import overlayAvatarVideoOnMover from '@components/mediaViewer/avatarVideo';
@@ -98,6 +99,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   protected btnMenuSetMainPhoto: ButtonMenuItemOptionsVerifiable;
   protected btnMenuReportPhoto: ButtonMenuItemOptionsVerifiable;
   public fromNews: boolean;
+  public onOpenChat?: ChatFeedSink['openChat'];
   private deleteAsChatPhoto = false;
   private btnMenuEditText = new I18n.IntlElement({key: 'EditThisPhoto'});
   private btnMenuCopyText = new I18n.IntlElement({key: 'MediaViewer.Context.Copy'});
@@ -388,6 +390,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
         const type = targetMessage ?
           this.getTargetChatType(targetMessage) :
           (this.searchContext?.isScheduled ? ChatType.Scheduled : ChatType.Chat);
+        if(targetMessage?._ === 'message') this.onOpenChat?.(targetMessage);
         hotReloadGuard.appImManager.setInnerPeer({
           peerId: targetMessage?.peerId ?? peerId,
           lastMsgId: mid,
