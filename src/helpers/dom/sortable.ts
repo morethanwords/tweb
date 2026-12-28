@@ -167,6 +167,7 @@ export default class Sortable {
   private resetting: Promise<void> | undefined;
   private pressGeneration = 0;
   private pressedIn: number;
+  private pressThreshold: number;
 
   private list: HTMLElement;
   private middleware: Middleware;
@@ -252,10 +253,11 @@ export default class Sortable {
     // * a press becomes a drag later than it is made - a touch hold when it is up (attachContextMenuListener), a mouse's
     // * at its first move or a while after: which press it is of, for a cancel meanwhile to be told from a press made
     // * after it. The window left meanwhile is one too: its button can have been let go of elsewhere
-    const pressEvent = IS_TOUCH_SUPPORTED ? 'touchstart' : 'mousedown';
     const onPress = () => this.pressedIn = this.pressGeneration;
-    this.list.addEventListener(pressEvent, onPress, {passive: true});
-    this.middleware.onDestroy(() => this.list.removeEventListener(pressEvent, onPress));
+    for(const pressEvent of ['touchstart', 'mousedown'] as const) {
+      this.list.addEventListener(pressEvent, onPress, {passive: true});
+      this.middleware.onDestroy(() => this.list.removeEventListener(pressEvent, onPress));
+    }
     // * which ends a press still waiting to become a drag, too: the swipe would go on taking that press as down, and the
     // * next one (on another element) as no new one
     this.middleware.onDestroy(bindActiveWindowListener((win) => win, 'blur', () => this.cancel()));
@@ -322,7 +324,7 @@ export default class Sortable {
       const travel = this.axis === 'y' ? Math.abs(yDiff) :
         this.axis === 'x' ? Math.abs(xDiff) :
         Math.max(Math.abs(xDiff), Math.abs(yDiff));
-      if(travel < this.threshold) {
+      if(travel < this.pressThreshold) {
         return;
       }
 
@@ -335,7 +337,7 @@ export default class Sortable {
       this.pickUp();
       // * the element is taken up the threshold's way short of the pointer and follows it from there: handing it the
       // * whole travel would snap it forward by everything the threshold ate. What a quick move went beyond is the drag's
-      const scale = travel ? Math.min(1, this.threshold / travel) : 0;
+      const scale = travel ? Math.min(1, this.pressThreshold / travel) : 0;
       this.pickUpX = xDiff * scale;
       this.pickUpY = yDiff * scale;
     }
@@ -581,6 +583,8 @@ export default class Sortable {
   }) => {
     // * the finger the drag goes with, where the press tells it (a hold timed from a touch); else its first move does
     this.touchId = e.changedTouches?.[0]?.identifier;
+    // * a press with a mouse on a touch device is a click all the same (PRESSABLE_DRAG_THRESHOLD is the finger's there)
+    this.pressThreshold = IS_TOUCH_SUPPORTED && this.swipeHandler.byMouse ? Math.max(this.threshold, DRAG_SLACK) : this.threshold;
 
     if(this.ignoreSelector && (e.target as Element).closest?.(this.ignoreSelector)) {
       return false;
@@ -599,7 +603,7 @@ export default class Sortable {
 
     // * nor a hold whose press came before a cancel (the list laid out anew, taken down, its window changed): what is
     // * under the finger then is not what it was put down on
-    if(IS_TOUCH_SUPPORTED && (this.pressedIn !== this.pressGeneration || !this.list.isConnected)) {
+    if(!this.swipeHandler.byMouse && (this.pressedIn !== this.pressGeneration || !this.list.isConnected)) {
       return false;
     }
 
@@ -743,7 +747,7 @@ export default class Sortable {
     }
 
     this.pickedUp = true;
-    this.edgeScrollFrom = this.edgeScrollOnMove && !this.threshold ? {x: this.pointerX, y: this.pointerY} : undefined;
+    this.edgeScrollFrom = this.edgeScrollOnMove && !this.pressThreshold ? {x: this.pointerX, y: this.pointerY} : undefined;
     this.list.classList.add('is-reordering');
     element.classList.add('is-dragging', 'no-transition');
     this.swipeHandler.setCursor('grabbing');
@@ -850,7 +854,7 @@ export default class Sortable {
     // * still down as the drag is ended otherwise (a second finger, a menu) is kept from making one as it lifts
     if(e && 'changedTouches' in e) {
       if(e.cancelable) e.preventDefault();
-    } else if(IS_TOUCH_SUPPORTED) {
+    } else if(!this.swipeHandler.byMouse) {
       this.guardRelease();
     }
 
@@ -944,7 +948,7 @@ export default class Sortable {
 
     this.list.ownerDocument.defaultView?.removeEventListener('resize', this.onWindowResize);
 
-    if(!IS_TOUCH_SUPPORTED) {
+    if(this.swipeHandler.byMouse) {
       // Swallow the click that ends the reorder on the active window's body (the PiP doc when popped
       // out), else the post-drag click isn't suppressed there. (The drag itself runs via SwipeHandler.)
       // Without it the row the drag began on is acted upon (a chat list in selection mode toggles it).

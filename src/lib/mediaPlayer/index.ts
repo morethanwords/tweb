@@ -21,7 +21,7 @@ import overlayCounter from '@helpers/overlayCounter';
 import contextMenuController from '@helpers/contextMenuController';
 import Modes from '@config/modes';
 import onMediaLoad from '@helpers/onMediaLoad';
-import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, isTouchPress} from '@helpers/dom/clickEvent';
 import playOrPlayMuted from '@helpers/dom/playOrPlayMuted';
 import ButtonIcon from '@components/buttonIcon';
 import Button from '@components/button';
@@ -497,7 +497,7 @@ export default class VideoPlayer extends ControlsHover {
       }
 
       listenerSetter.add(video)('dblclick', () => {
-        if(!IS_TOUCH_SUPPORTED && (!inline || this.isFullScreen())) {
+        if(!isTouchPress() && (!inline || this.isFullScreen())) {
           this.toggleFullScreen();
         }
       });

@@ -1202,7 +1202,8 @@ PeerProfile.Bio = () => {
   const appConfig = useAppConfig();
   const peerTranslation = usePeerTranslation(context.peerId);
 
-  const about = createMemo(() => context.fullPeer?.about);
+  // * a group's description is not its topic's; a bot's is shown in its topics too (tdesktop)
+  const about = createMemo(() => context.isTopic && !context.peerId.isUser() ? undefined : context.fullPeer?.about);
   const bioLanguagePromise = createMemo(() => detectLanguageForTranslation(about()));
 
   const aboutWrapped = createMemo(() => {

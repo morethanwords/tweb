@@ -1,7 +1,7 @@
 import type ListenerSetter from '@helpers/listenerSetter';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import simulateEvent from '@helpers/dom/dispatchEvent';
-import {getAppWindow, onAppWindowChange} from '@helpers/appWindow';
+import {bindActiveWindowListener, getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import {hotEffect} from '@helpers/hotModule';
 import Modes from '@config/modes';
@@ -33,6 +33,18 @@ hotEffect(import.meta.hot, () => {
   };
 });
 
+// * told by the press, not by the device: a laptop with a touch screen has a mouse too, and a finger's tap makes mouse
+// * events of its own after the touch ones
+let isPressedByMouse = false;
+hotEffect(import.meta.hot, () => bindActiveWindowListener((win) => win.document, 'pointerdown', (e) => {
+  isPressedByMouse = e.pointerType === 'mouse';
+}, {capture: true, passive: true}));
+
+/** The last press was made with a finger, not with a mouse (a trackpad is one) */
+export function isTouchPress() {
+  return IS_TOUCH_SUPPORTED && !isPressedByMouse;
+}
+
 // Keyboard and assistive-technology activation fire a trusted click with detail 0 and no preceding mousedown.
 export function isKeyboardClick(e: Event) {
   return e.type === 'click' && (e as MouseEvent).detail === 0;
@@ -50,13 +62,19 @@ export function hasMouseMovedSinceDown(e: Event) {
 }
 
 export const CLICK_EVENT_NAME: 'mousedown' | 'click' = (IS_TOUCH_SUPPORTED ? 'mousedown' : 'click') as any;
+
+/** A mouse's press on a touch device, taken for a click by `attachClickEvent`: what it is on is acted upon before any drag */
+export function isMousePressTakenAsClick(e: {type?: string}) {
+  return IS_TOUCH_SUPPORTED && e.type === 'mousedown';
+}
+
 export type AttachClickOptions = AddEventListenerOptions & Partial<{
   listenerSetter: ListenerSetter,
   cancelMouseDown?: boolean,
   touchMouseDown: boolean,
   ignoreMove: boolean,
-  // * pressed on its click on a touch device too: text that can be selected, which a press on mousedown would take as
-  // * a selection by mouse starts on it
+  // * pressed on its click on a touch device too: text that can be selected or a row that can be dragged, which a press
+  // * on mousedown would take as a selection or a drag by mouse starts on it
   pressOnClick: boolean
 }>;
 export function attachClickEvent(elem: HTMLElement | Window, callback: (e: MouseEvent) => void, options: AttachClickOptions = {}) {

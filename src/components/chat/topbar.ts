@@ -43,6 +43,7 @@ import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
 import blockUserWithConfirmation, {unblockUser} from '@components/blockUser';
 import shareContact, {canShareContact} from '@components/shareContact';
 import addContact from '@components/addContact';
+import openTabOf from '@components/openTabOf';
 import canClearHistory from '@appManagers/utils/chats/canClearHistory';
 import IS_LIVE_STREAM_SUPPORTED from '@environment/liveStreamSupport';
 import {avatarNew, findUpAvatar} from '@components/avatarNew';
@@ -596,7 +597,7 @@ export default class ChatTopbar {
       onClick: () => {
         this.addContact();
       },
-      verify: async() => !this.chat.isBot && (this.chat.monoforumThreadId || this.peerId).isUser() && !(await this.managers.appPeersManager.isContact(this.chat.monoforumThreadId || this.peerId))
+      verify: async() => !this.chat.isBot && this.contactPeerId.isUser() && !(await this.managers.appPeersManager.isContact(this.contactPeerId))
     }, {
       icon: 'adduser',
       text: 'AddToGroup',
@@ -869,16 +870,17 @@ export default class ChatTopbar {
     });
   }
 
+  private get contactPeerId() {
+    return this.chat.monoforumThreadId || this.peerId;
+  }
+
   public addContact() {
-    addContact(this.peerId, this.appSidebarRight);
+    addContact(this.contactPeerId, this.appSidebarRight);
   }
 
   public editBot() {
-    if(!this.appSidebarRight.isTabExists(hotReloadGuard.tabs.AppEditBotTab)) {
-      this.appSidebarRight.createTab(hotReloadGuard.tabs.AppEditBotTab).open(this.peerId);
-
-      this.appSidebarRight.toggleSidebar(true);
-    }
+    openTabOf(this.appSidebarRight, hotReloadGuard.tabs.AppEditBotTab, this.peerId);
+    this.appSidebarRight.reveal();
   }
 
   public blockUser(showReport?: boolean, showDelete?: boolean, onConfirmed?: (promise: Promise<any>) => void) {

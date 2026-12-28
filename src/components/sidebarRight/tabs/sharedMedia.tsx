@@ -39,6 +39,7 @@ import type {AppEditBotTab, AppEditChatTab, AppEditContactTab, AppEditTopicTab} 
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {hotListen} from '@helpers/hotModule';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
+import findAndSpliceAll from '@helpers/array/findAndSpliceAll';
 
 type SharedMediaHistoryStorage = Partial<{
   [type in SearchSuperType]: {mid: number, peerId: PeerId}[]
@@ -53,6 +54,15 @@ const historiesStorage: {
 // the messages they name are gone with the worker, or are another account's: a list read on from its end would skip them
 hotListen(import.meta.hot, rootScope, 'account_switched', () => {
   safeReplaceObject(historiesStorage, {});
+});
+
+// a cleared history comes without the ids of its messages. Emptied in place: a person's Saved list is one array with that of Saved Messages
+hotListen(import.meta.hot, rootScope, 'dialog_flush', ({peerId}) => {
+  for(const historyStorage of Object.values(historiesStorage[peerId] ?? {})) {
+    for(const history of Object.values(historyStorage)) {
+      findAndSpliceAll(history, (item) => item.peerId === peerId);
+    }
+  }
 });
 
 const MEDIA_COUNTER_LANG_KEYS: {[key in keyof SearchSuperMediaCounters]: LangPackKey} = {
@@ -733,6 +743,25 @@ const SharedMedia: Component = () => {
 
   tab.listenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
     deleteDeletedMessages(peerId, msgs);
+  });
+
+  tab.listenerSetter.add(rootScope)('dialog_flush', ({peerId}) => {
+    const {searchSuper} = tab;
+    const rows = searchSuper.container.querySelectorAll<HTMLElement>(`[data-peer-id="${peerId}"][data-mid]`);
+    searchSuper.removeDeletedMessagesRows(peerId, Array.from(rows, (row) => +row.dataset.mid!));
+
+    const cleared = searchSuper.mediaTabs.filter(({type, inputFilter}) => inputFilter && (type === 'saved' ? rootScope.myId : tab.peerId) === peerId);
+    // the one shown goes last: hidden before the others, it would open and load one of them
+    cleared.sort((a, b) => +(a === searchSuper.mediaTab) - +(b === searchSuper.mediaTab));
+    cleared.forEach(({type, inputFilter}) => {
+      searchSuper.usedFromHistory[inputFilter!] = 0;
+      searchSuper.setCounter(type, 0);
+    });
+
+    if(tab.peerId === peerId) {
+      void searchSuper.refreshMediaCounters();
+      if(!tab.noProfile && searchSuper.container.classList.contains('hide')) setIsSharedMedia(false);
+    }
   });
 
   tab.searchSuper = new AppSearchSuper({

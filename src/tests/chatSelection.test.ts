@@ -12,6 +12,7 @@ vi.mock('@components/singleTransition', () => ({
   }) => element.classList.toggle(className, forwards)
 }));
 vi.mock('@helpers/dom/clickEvent', () => ({
+  isTouchPress: () => false,
   attachClickEvent: (element: HTMLElement, callback: (e: MouseEvent) => void) => element.addEventListener('click', callback)
 }));
 vi.mock('@components/popups', () => ({

@@ -2047,7 +2047,8 @@ export default class ChatBubbles {
       this.replySwipeHandler = handleHorizontalSwipe({
         element: container,
         verifyTouchTarget: async(e) => {
-          if(this.chat.type === ChatType.Pinned ||
+          if(e.type === 'mousedown' ||
+            this.chat.type === ChatType.Pinned ||
             this.chat.selection.isSelecting ||
             isRichMessageTableTarget(e.target) ||
             !(await this.chat.canReplyHere())) {

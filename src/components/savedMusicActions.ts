@@ -7,30 +7,20 @@ import rootScope from '@lib/rootScope';
 import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
 import type SidebarSlider from '@components/slider';
+import openTabOf from '@components/openTabOf';
 import AppSavedMusicTab from '@components/sidebarRight/tabs/savedMusic';
 
 /**
  * The playlist tab is one of a kind. Both places that open it — the profile row and the topbar
  * plate — stay reachable while it is up, so opening it again has to bring back the one already
- * there rather than stack another copy on the slider; for a different peer the old one goes once
- * the new has slid in.
+ * there rather than stack another copy on the slider.
  *
  * The slider comes in as an argument: a profile opens it in the slider it stands in, the right
  * sidebar or the profile popup's.
  */
 export function openSavedMusicTab(slider: SidebarSlider, peerId: PeerId) {
-  const prevTab = slider.getTab(AppSavedMusicTab);
-  if(prevTab?.peerId === peerId) {
-    slider.reveal();
-    return;
-  }
-
-  const tab = slider.createTab(AppSavedMusicTab);
-  tab.open(peerId);
+  openTabOf(slider, AppSavedMusicTab, peerId);
   slider.reveal();
-  if(prevTab) {
-    setTimeout(() => prevTab.close(), 300);
-  }
 }
 
 export function getSavedMusicDocument(message: MyMessage, noForwards?: boolean): MyDocument | undefined {

@@ -2,7 +2,7 @@ import type {AppMessagesManager} from '@appManagers/appMessagesManager';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import findAndSplice from '@helpers/array/findAndSplice';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, isMousePressTakenAsClick, simulateClickEvent} from '@helpers/dom/clickEvent';
 import filterChatPhotosMessages from '@helpers/filterChatPhotosMessages';
 import getChatPhotosCount from '@helpers/getChatPhotosCount';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -261,6 +261,9 @@ export default class PeerProfileAvatars {
         return false;
       },
       verifyTouchTarget: (e) => {
+        // * it turns the photo
+        if(isMousePressTakenAsClick(e)) return false;
+
         if(!checkScrollTop()) {
           cancelNextClick();
           cancelEvent(e as any as Event);

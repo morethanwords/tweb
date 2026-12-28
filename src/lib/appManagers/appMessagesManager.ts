@@ -7727,6 +7727,7 @@ export class AppMessagesManager extends AppManager {
       }
 
       if(justClear) {
+        this.clearSearchCountersCache(peerId);
         this.rootScope.dispatchEvent('dialog_flush', {peerId, dialog: this.getDialogOnly(peerId)});
       } else {
         const key = this.getTypingKey(peerId, threadOrSavedId);
@@ -11918,6 +11919,7 @@ export class AppMessagesManager extends AppManager {
     const isTopMessage = dialog?.top_message === mid;
     if((message as Message.messageService).clear_history) {
       if(isTopMessage) {
+        this.clearSearchCountersCache(peerId);
         this.rootScope.dispatchEvent('dialog_flush', {peerId, dialog});
       }
 

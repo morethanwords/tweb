@@ -57,6 +57,7 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import removeStoriesFromRecent from '@components/stories/removeFromRecent';
 import StackedAvatars from '@components/stackedAvatars';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
+import {isTouchPress} from '@helpers/dom/clickEvent';
 import focusInput from '@helpers/dom/focusInput';
 import {preloadStoriesMedia, wrapStoryMedia} from '@components/stories/preview';
 import {StoriesContextPeerState, useStories, StoriesProvider, STORY_DURATION} from '@components/stories/store';
@@ -4005,7 +4006,7 @@ export default function StoriesViewer(props: {
         actions.pause(true);
       }, 200);
 
-      if(IS_TOUCH_SUPPORTED) {
+      if(isTouchPress()) {
         seekTimeout = window.setTimeout(startSeeking, SEEK_HOLD);
       }
     },

@@ -9,7 +9,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 import mediaSizes from '@helpers/mediaSizes';
 import calcImageInBox from '@helpers/calcImageInBox';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
-import {IS_MOBILE, IS_MOBILE_SAFARI, IS_SAFARI} from '@environment/userAgent';
+import {IS_APPLE_MOBILE, IS_MOBILE, IS_MOBILE_SAFARI, IS_SAFARI} from '@environment/userAgent';
 import {logger} from '@lib/logger';
 import VideoPlayer from '@lib/mediaPlayer';
 import type {SubtitleSource} from '@lib/mediaPlayer/subtitleAudio';
@@ -42,7 +42,7 @@ import {MyMessage} from '@appManagers/appMessagesManager';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import {getMessageWithRichMedia} from '@appManagers/utils/richMessage/getRichMessageMedia';
 import {isFullScreen} from '@helpers/dom/fullScreen';
-import {attachClickEvent, hasMouseMovedSinceDown} from '@helpers/dom/clickEvent';
+import {attachClickEvent, hasMouseMovedSinceDown, isTouchPress} from '@helpers/dom/clickEvent';
 import SearchListLoader from '@helpers/searchListLoader';
 import createVideo from '@helpers/dom/createVideo';
 import {AppManagers} from '@lib/managers';
@@ -417,7 +417,7 @@ export default class AppMediaViewerBase<
     this.zoomElements.container.append(this.zoomElements.btnOut, this.zoomElements.rangeSelector.container, this.zoomElements.btnIn);
     if(Modes.a11y) this.zoomElements.container.inert = true;
 
-    if(!IS_TOUCH_SUPPORTED) {
+    if(!IS_MOBILE && !IS_APPLE_MOBILE) {
       this.wholeDiv.append(this.zoomElements.container);
     }
 
@@ -559,7 +559,7 @@ export default class AppMediaViewerBase<
           return;
         }
 
-        if(this.isZoomingNow || !IS_TOUCH_SUPPORTED) {
+        if(this.isZoomingNow || !('touches' in e)) {
           return;
         }
 
@@ -1121,7 +1121,7 @@ export default class AppMediaViewerBase<
       return;
     }
 
-    if(IS_TOUCH_SUPPORTED) {
+    if(isTouchPress()) {
       if(this.highlightSwitchersTimeout) {
         clearTimeout(this.highlightSwitchersTimeout);
       } else {

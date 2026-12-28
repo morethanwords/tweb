@@ -255,7 +255,10 @@ $switcher-width: 7rem;
 
     html.no-touch & {
       --offset-top: 3.75rem;
+    }
 
+    // a laptop with a touch screen has a mouse too
+    @media (any-hover: hover) {
       &:hover {
         .media-viewer-sibling-button {
           opacity: 1;

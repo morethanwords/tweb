@@ -31,7 +31,7 @@ export default function installColumnResize(opts: InstallColumnResizeOptions): v
   handle.classList.add('sidebar-resize-handle', `sidebar-resize-handle-${side}`);
   columnEl.append(handle);
 
-  new SwipeHandler({
+  const swipeHandler = new SwipeHandler({
     element: handle,
     setCursorTo: getOverlayRoot(),
     onStart: () => {
@@ -77,4 +77,7 @@ export default function installColumnResize(opts: InstallColumnResizeOptions): v
       document.body.classList.remove(otherBodyClass);
     }
   });
+
+  // another tab can lock the app in the middle of a drag
+  rootScope.addEventListener('app_locked', () => swipeHandler.reset());
 }

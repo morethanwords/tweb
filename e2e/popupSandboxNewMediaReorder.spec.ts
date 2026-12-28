@@ -70,7 +70,7 @@ function historyIndex(page: Page) {
   return page.evaluate(() => (window as any).navigation?.currentEntry.index ?? history.length);
 }
 
-test('a photo dragged onto another takes its place in the album', async({page}) => {
+async function dragThirdPhotoOntoFirst({page}: {page: Page}) {
   const popup = await openNewMediaStory(page, 'newMedia/album');
   const items = popup.locator('.popup-item-media');
   await expect(items).toHaveCount(4);
@@ -91,7 +91,9 @@ test('a photo dragged onto another takes its place in the album', async({page}) 
   expect(sizesOf(sent[0])).toEqual([PHOTOS[2], PHOTOS[0], PHOTOS[1], PHOTOS[3]]);
 
   await closeStory(page, {surface: undefined});
-});
+}
+
+test('a photo dragged onto another takes its place in the album', dragThirdPhotoOntoFirst);
 
 for(const [cell, sizes] of [
   ['once of no width', [[600, 400], [800, 400], [100, 1000], [100, 1000]]],
@@ -984,6 +986,8 @@ test.describe('by touch', () => {
     const holding = await holdOverFirstOn(page, popup, touch);
     return {popup, touch, holding};
   }
+
+  test('a mouse drags a photo at once on a device that has a touch screen too', dragThirdPhotoOntoFirst);
 
   test('a photo taken up by a long press just inside the media\'s lower edge scrolls nothing till the finger moves', async({page}) => {
     const popup = await openNewMediaStory(page, 'newMedia/albums');
