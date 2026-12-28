@@ -159,8 +159,10 @@ describe('Stars sent to a post that the server turns away', () => {
     await h.loadBalance(100);
 
     const send = await h.sendStars();
+    expect(h.manager.paidReactionsUnanswered).toBe(1);
     send.deferred.resolve(makeUpdates());
     await vi.advanceTimersByTimeAsync(0);
+    expect(h.manager.paidReactionsUnanswered).toBe(0);
 
     expect(h.balanceEvents()).toEqual([{balance: 95, fulfilledReservedStars: {[RESERVATION]: STARS}, ton: false}]);
     expect(h.callsOf('messages.getMessagesReactions')).toEqual([]);

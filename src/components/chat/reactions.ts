@@ -32,7 +32,7 @@ export type PendingPaidReaction = {
   sendTime: Accessor<number>,
   setSendTime: Setter<number>,
   sendTimeout: number,
-  send: () => void,
+  send: () => unknown,
   abortController: AbortController,
   reservationId?: string,
   sendAsPeerId?: PeerId

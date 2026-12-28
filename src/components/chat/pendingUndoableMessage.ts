@@ -3,7 +3,7 @@ import {createRoot, createSignal} from 'solid-js';
 import {releaseReservedStars} from '@stores/stars';
 
 /** Each batch still waiting for its undo to run out, a closed chat's too: only this tab's timer sends it otherwise */
-export const PENDING_PAID_MESSAGES: Set<{sendNow: () => void, abort: () => void}> = new Set();
+export const PENDING_PAID_MESSAGES: Set<{sendNow: () => void}> = new Set();
 
 const createPendingUndoableMessage = () => createRoot(dispose => {
   const [messageCount, setMessageCount] = createSignal(0);

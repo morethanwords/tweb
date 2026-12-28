@@ -1,7 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/appImManagerUi';
 import '@helpers/peerIdPolyfill';
-import noop from '@helpers/noop';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import {PENDING_PAID_MESSAGES} from '@components/chat/pendingUndoableMessage';
 import {PENDING_PAID_REACTIONS} from '@components/chat/reactions';
@@ -27,7 +26,7 @@ function asksToStay() {
 
 test('a paid message said to be sent goes as the page is closed, which asks first', () => {
   const send = vi.fn(() => void PENDING_PAID_MESSAGES.delete(batch));
-  const batch = {sendNow: send, abort: noop};
+  const batch = {sendNow: send};
   PENDING_PAID_MESSAGES.add(batch);
   expect(asksToStay()).toBe(true);
   expect(asksToStay()).toBe(false);

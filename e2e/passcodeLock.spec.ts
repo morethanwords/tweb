@@ -232,26 +232,38 @@ test('a chat link opened in the locked tab is where the app opens once unlocked'
   await expect.poll(() => page.evaluate(() => (window as any).appImManager.chat?.peerId), {timeout: 30_000}).toBe(USER_ID);
 });
 
-test('a tab with a call in it starts again to be locked: the call goes with the worker, and a payment that can still be taken back is', async({context}) => {
-  const first = await context.newPage();
-  await signInWithPasscode(first);
-  const page = await openChats(context, '/');
-  const payment: string[] = [];
-  await page.exposeFunction('onPayment', (what: string) => void payment.push(what));
+test('stars that can still be taken back are sent as the lock comes, and the worker stays till the server has answered for what is on its way', async({page}) => {
+  await signInWithPasscode(page);
+  await page.evaluate(async(userId) => {
+    const [{PENDING_PAID_REACTIONS}, {default: pause}] = await Promise.all([
+      (window as any).e2eImport('/src/components/chat/reactions.ts'),
+      (window as any).e2eImport('/src/helpers/schedulers/pause.ts')
+    ]);
+    const {rootScope, apiManagerProxy} = window as any;
+    const {appMessagesManager} = rootScope.managers;
+    PENDING_PAID_REACTIONS.set('post', {send: async() => {
+      PENDING_PAID_REACTIONS.delete('post');
+      // * a message the worker waits for the server to answer for, longer than the screens take to close
+      await appMessagesManager.createGramTransferDraft({peerId: userId, randomId: '1', amount: '1', address: 'a'});
+      void pause(2500).then(() => {
+        (window as any).answeredWhenLocked = apiManagerProxy.isLockedInPlace();
+        appMessagesManager.finalizePendingMessage('1', {_: 'message', id: 1, mid: 1, peerId: userId, pFlags: {}});
+      });
+    }});
+  }, USER_ID);
+  await lock(page);
+  await isLocked(page);
+  await expect.poll(() => page.evaluate(() => (window as any).answeredWhenLocked)).toBe(false);
+});
+
+test('a tab with a call in it starts again to be locked: the call goes with the worker', async({page}) => {
+  await signInWithPasscode(page);
   await page.evaluate(async() => {
     const {holdCall} = await (window as any).e2eImport('/src/lib/calls/callAccount.ts');
     holdCall(1).setId('1');
-    const {PENDING_PAID_MESSAGES} = await (window as any).e2eImport('/src/components/chat/pendingUndoableMessage.ts');
-    const end = (what: string) => {
-      PENDING_PAID_MESSAGES.delete(batch);
-      (window as any).onPayment(what);
-    };
-    const batch = {sendNow: () => end('sent'), abort: () => end('taken back')};
-    PENDING_PAID_MESSAGES.add(batch);
   });
   const count = countStartsAgain(page);
-  await lock(first);
+  await lock(page);
   await expect.poll(() => count.startsAgain, {timeout: 30_000}).toBe(1);
-  expect(payment).toEqual(['taken back']);
   await expect(lockScreen(page)).toBeVisible({timeout: 240_000});
 });

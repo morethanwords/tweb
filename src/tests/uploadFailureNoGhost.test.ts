@@ -43,6 +43,34 @@ test('a message that failed holds back no next one in slow mode, one on its way 
   expect(manager.hasOutgoingMessage(peerId)).toBe(false);
 });
 
+test('a lock waits for what is on its way till the server has answered for all of it', async() => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  const {manager} = setup();
+  const pendingByRandomId: {[randomId: string]: object} = {'1': {peerId, tempId: 1, storage: {}}, '2': {peerId: peerId + 1, tempId: 2, storage: {}}};
+  const pendingAfterMsgs: {[peerId: PeerId]: object} = {[peerId]: {messageId: 'a game'}, [peerId + 1]: {}}; // * the latter a paid forward undone
+  const refused = {} as {error?: object};
+  const appReactionsManager = {paidReactionsUnanswered: 1};
+  Object.assign(manager as any, {pendingByRandomId, pendingAfterMsgs, appReactionsManager});
+  vi.spyOn(manager, 'getMessageFromStorage').mockImplementation((_, mid) => (mid === 2 ? refused : {}) as any);
+  const whenSent = vi.fn();
+  void manager.whenSent().then(whenSent);
+
+  for(const answer of [
+    () => delete pendingByRandomId['1'],
+    () => refused.error = {type: 'CHAT_WRITE_FORBIDDEN'},
+    () => delete pendingAfterMsgs[peerId],
+    () => appReactionsManager.paidReactionsUnanswered = 0
+  ]) {
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(whenSent).not.toHaveBeenCalled();
+    answer();
+  }
+
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(whenSent).toHaveBeenCalledOnce();
+});
+
 describe('a file whose upload stops', () => {
   async function stop(type: string, before?: (message: Message.message) => void) {
     const {manager, upload, cancelPendingMessage, onMessagesSendError} = setup();
@@ -101,5 +129,18 @@ describe('a file sent with the draft cleared', () => {
 
     const [, params] = invokeApi.mock.calls.find(([method]) => method === 'messages.sendMedia')!;
     expect(!!params.clear_draft).toBe(clears);
+  });
+
+  test('looks for one typed since in the topic made for it meanwhile', async() => {
+    const getDraft = vi.fn();
+    const {manager, invokeApi, upload} = setup();
+    Object.assign((manager as any).appDraftsManager, {getDraft});
+    const options: Parameters<typeof manager.sendFile>[0] = {peerId, file: new File(['x'], 'a.txt'), clearDraft: true};
+
+    await manager.sendFile(options);
+    options.threadId = 7; // * as `checkSendOptions` does once the topic is there
+    upload.resolve({_: 'inputFile', id: '1', parts: 1, name: 'a.txt', md5_checksum: ''});
+    await vi.waitFor(() => expect(invokeApi).toHaveBeenCalledWith('messages.sendMedia', expect.anything()));
+    expect(getDraft).toHaveBeenLastCalledWith(peerId, 7);
   });
 });

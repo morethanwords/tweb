@@ -1845,7 +1845,7 @@ export default class Chat extends EventListenerBase<{
       activePending.send = () => {
         const count = activePending.count();
         activePending.abortController.abort(PENDING_PAID_REACTION_SENT_ABORT_REASON);
-        this.managers.appReactionsManager.sendReaction({
+        return this.managers.appReactionsManager.sendReaction({
           ...options,
           count,
           reservationId: activePending.reservationId

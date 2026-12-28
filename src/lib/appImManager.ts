@@ -162,7 +162,7 @@ import showWebAppPopup from '@components/popups/webApp';
 import {getWebAppCacheKey} from '@components/webApp';
 import {setMyPeerColor, setPeerColors} from '@appManagers/utils/peers/getPeerColorById';
 import {PENDING_PAID_MESSAGES} from '@components/chat/pendingUndoableMessage';
-import {cancelPendingPaidReactions, PENDING_PAID_REACTIONS, savedReactionTags} from '@components/chat/reactions';
+import {PENDING_PAID_REACTIONS, savedReactionTags} from '@components/chat/reactions';
 import {setAppState, useAppState} from '@stores/appState';
 import rtmpCallsController, {RtmpCallInstance} from '@lib/calls/rtmpCallsController';
 import openRtmpCallViewer from '@lib/calls/openRtmpCallViewer';
@@ -586,9 +586,6 @@ export class AppImManager extends EventListenerBase<{
         skipAnimation: true
       });
     });
-
-    // * their Undo is behind the lock screen from here on, and the app is closed later than their time may be up
-    rootScope.addEventListener('app_locked', () => this.cancelPaidSends());
 
     rootScope.addEventListener('choosing_sticker', (choosing) => {
       this.setChoosingStickerTyping(!choosing);
@@ -3054,19 +3051,19 @@ export class AppImManager extends EventListenerBase<{
 
   /**
    * The paid messages and stars said to be sent go now, not when their undo runs out: the tab is about to leave them
-   * (as Telegram Desktop's Reactions::isQuitPrevent)
+   * (as Telegram Desktop's Reactions::isQuitPrevent). The stars' sends settle once they are on their way
    */
-  private sendPendingPaid() {
-    const messages = [...PENDING_PAID_MESSAGES], reactions = [...PENDING_PAID_REACTIONS.values()];
-    messages.forEach((batch) => batch.sendNow());
-    reactions.forEach(({send}) => send());
-    return !!(messages.length || reactions.length);
+  public sendPendingPaid() {
+    return [
+      ...[...PENDING_PAID_MESSAGES].map((batch) => batch.sendNow()),
+      ...[...PENDING_PAID_REACTIONS.values()].map(({send}) => send())
+    ];
   }
 
   // leaving the page ends a call, stops what is playing and may cut off what `sendPendingPaid` has just sent, so the
   // browser asks first - unless the app leaves it itself (a log out, a restart), which is not to be stayed on
   private onBeforeUnload = (e: BeforeUnloadEvent) => {
-    const hadPendingPaid = this.sendPendingPaid();
+    const hadPendingPaid = !!this.sendPendingPaid().length;
     if(appNavigationController.leaving) {
       return;
     }
@@ -3780,11 +3777,6 @@ export class AppImManager extends EventListenerBase<{
     apiManagerProxy.updateTabState('chatPeerIds', []);
   }
 
-  private cancelPaidSends() {
-    [...PENDING_PAID_MESSAGES].forEach((batch) => batch.abort());
-    cancelPendingPaidReactions();
-  }
-
   /** Closed as for a switch, but answers what `openAfterLock` opens again: the chats open one over another and where they are scrolled to */
   public closeForLock(): ChatPlace[] {
     const isListShown = this.tabId === APP_TABS.CHATLIST;
@@ -3816,8 +3808,6 @@ export class AppImManager extends EventListenerBase<{
         })
       };
     });
-    // again: one was still being prepared as the lock came
-    this.cancelPaidSends();
     this.closeForAccountSwitch(getCurrentAccount());
     // the closed chat may have a wallpaper of its own: a plain colour takes its place at once, whether the theme's loads or not
     this.appChatBackground.setBackground({wallPaper: getBubblelessWallPaper(this.chat.container), transition: 'instant'})

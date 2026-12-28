@@ -106,6 +106,7 @@ export class AppReactionsManager extends AppManager {
   private savedReactionsTags: Map<PeerId | undefined, MaybePromise<SavedReactionTag[]>>;
   private paidReactionPrivacy?: PaidReactionPrivacy
   private paidReactionsSending = new WeakMap<MessageReactions, {shownBefore: MessageReactions}>();
+  public paidReactionsUnanswered = 0;
 
   protected after() {
     this.clear(true);
@@ -1025,6 +1026,7 @@ export class AppReactionsManager extends AppManager {
         }
       };
 
+      ++this.paidReactionsUnanswered;
       this.apiManager.invokeApi('messages.sendPaidReaction', {
         count,
         msg_id: msgId,
@@ -1051,7 +1053,7 @@ export class AppReactionsManager extends AppManager {
         }
 
         this.getMessagesReactions(peerId, [mid]).catch(noop);
-      });
+      }).finally(() => void --this.paidReactionsUnanswered);
       return;
     }
 

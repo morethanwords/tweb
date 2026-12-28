@@ -1765,7 +1765,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
     if(!url && await this.closeAppForLock()) {
       this.leaveWorker();
     } else {
-      // * told of the lock with no lock screen up too: a payment that can still be taken back would be sent as the page goes
+      // * told of the lock with no lock screen up too: the page may be a while going, and the wallet and what is playing are not to wait for that
       rootScope.dispatchEventSingle('app_locked');
       this.forgetServiceWorkerKey();
       this.startAgainForSite(url);

@@ -3511,6 +3511,7 @@ export class AppMessagesManager extends AppManager {
     };
 
     const paidStars = options.confirmedPaymentResult?.starsAmount || undefined;
+    const clearsDraft = this.makeDraftClearing(options);
 
     message.send = () => {
       toggleError();
@@ -3530,7 +3531,7 @@ export class AppMessagesManager extends AppManager {
           reply_to: replyTo,
           query_id: options.queryId!,
           id: options.resultId!,
-          clear_draft: options.clearDraft,
+          clear_draft: clearsDraft(),
           schedule_date: options.scheduleDate || undefined,
           silent: options.silent,
           send_as: sendAs,
@@ -3550,7 +3551,7 @@ export class AppMessagesManager extends AppManager {
           random_id: message.random_id,
           reply_to: replyTo,
           entities: sendEntities,
-          clear_draft: options.clearDraft,
+          clear_draft: clearsDraft(),
           schedule_date: options.scheduleDate || undefined,
           schedule_repeat_period: options.scheduleRepeatPeriod || undefined,
           silent: options.silent,
@@ -4046,7 +4047,7 @@ export class AppMessagesManager extends AppManager {
     if(!options.isGroupedItem) {
       const paidStars = options.confirmedPaymentResult?.starsAmount || undefined;
 
-      const sentAt = options.clearDraft ? this.timeManager.getServerTime() : 0;
+      const clearsDraft = this.makeDraftClearing(options);
       const invokeSend = (inputMedia: Awaited<typeof sentDeferred>) => {
         if(activeEphemeralContext) {
           if(ephemeralPlaceholder && (!message.random_id || !this.pendingByRandomId[message.random_id])) {
@@ -4081,8 +4082,7 @@ export class AppMessagesManager extends AppManager {
           schedule_repeat_period: options.scheduleRepeatPeriod || undefined,
           silent: options.silent,
           entities: sendEntities,
-          // * a draft typed while the file uploaded is not the one this send clears
-          clear_draft: options.clearDraft && (this.appDraftsManager.getDraft(peerId, options.threadId || options.replyToMonoforumPeerId)?.date ?? 0) < sentAt,
+          clear_draft: clearsDraft(),
           send_as: options.sendAsPeerId ? this.appPeersManager.getInputPeerById(options.sendAsPeerId) : undefined,
           update_stickersets_order: options.updateStickersetOrder,
           invert_media: options.invertMedia,
@@ -4608,6 +4608,7 @@ export class AppMessagesManager extends AppManager {
     };
 
     const inputPeer = this.appPeersManager.getInputPeerById(peerId);
+    const clearsDraft = this.makeDraftClearing(options);
     const invoke = (multiMedia: InputSingleMedia[]) => {
       this.setTyping(peerId, {_: 'sendMessageCancelAction'}, undefined, options.threadId);
 
@@ -4622,7 +4623,7 @@ export class AppMessagesManager extends AppManager {
             schedule_date: options.scheduleDate,
             schedule_repeat_period: options.scheduleRepeatPeriod || undefined,
             silent: options.silent,
-            clear_draft: options.clearDraft,
+            clear_draft: clearsDraft(),
             send_as: options.sendAsPeerId ? this.appPeersManager.getInputPeerById(options.sendAsPeerId) : undefined,
             update_stickersets_order: options.updateStickersetOrder,
             invert_media: options.invertMedia,
@@ -5003,6 +5004,7 @@ export class AppMessagesManager extends AppManager {
       this.rootScope.dispatchEvent('messages_pending');
     };
 
+    const clearsDraft = this.makeDraftClearing(options);
     message.send = () => {
       const sentRequestOptions: PendingAfterMsg = {};
       if(this.pendingAfterMsgs[peerId]) {
@@ -5019,7 +5021,7 @@ export class AppMessagesManager extends AppManager {
           reply_to: options.replyTo,
           query_id: options.queryId!,
           id: options.resultId!,
-          clear_draft: options.clearDraft,
+          clear_draft: clearsDraft(),
           schedule_date: options.scheduleDate,
           silent: options.silent,
           send_as: sendAs,
@@ -5048,7 +5050,7 @@ export class AppMessagesManager extends AppManager {
           reply_to: options.replyTo,
           message: message.message,
           entities: undefined,
-          clear_draft: options.clearDraft,
+          clear_draft: clearsDraft(),
           schedule_date: options.scheduleDate,
           schedule_repeat_period: options.scheduleRepeatPeriod || undefined,
           silent: options.silent,
@@ -11160,11 +11162,30 @@ export class AppMessagesManager extends AppManager {
     }
   }
 
-  public hasOutgoingMessage(peerId: PeerId) {
+  /** Whether a send clears the draft, asked as it goes: a draft typed since, while a file uploaded or an Undo ran, is not the one it clears */
+  private makeDraftClearing(options: Pick<MessageSendingParams, 'peerId' | 'threadId' | 'replyToMonoforumPeerId'> & {clearDraft?: boolean}) {
+    const askedAt = options.clearDraft ? this.timeManager.getServerTime() : 0;
+    // * the thread too is read as it goes: that of a topic made for the message is known only by then
+    return () => options.clearDraft && (this.appDraftsManager.getDraft(options.peerId!, options.threadId || options.replyToMonoforumPeerId)?.date ?? 0) < askedAt;
+  }
+
+  /** Settles once the server has answered for every message and star on its way */
+  public async whenSent() {
+    while(
+      this.hasOutgoingMessage() ||
+      // * nothing is shown of some till the server answers: a game, an inline result
+      Object.values(this.pendingAfterMsgs).some(({messageId}) => messageId) ||
+      this.appReactionsManager.paidReactionsUnanswered
+    ) {
+      await pause(50);
+    }
+  }
+
+  public hasOutgoingMessage(peerId?: PeerId) {
     for(const randomId in this.pendingByRandomId) {
       const pending = this.pendingByRandomId[randomId];
       // * a failed one stays until it is deleted, and is on its way no more
-      if(pending.peerId === peerId && !(this.getMessageFromStorage(pending.storage, pending.tempId) as Message.message)?.error) {
+      if((peerId === undefined || pending.peerId === peerId) && !(this.getMessageFromStorage(pending.storage, pending.tempId) as Message.message)?.error) {
         return true;
       }
     }

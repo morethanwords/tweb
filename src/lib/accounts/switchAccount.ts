@@ -7,6 +7,7 @@ import {endAccountSession, getAccountSwitchingTo, getCurrentAccount, setAccountL
 import AccountController from '@lib/accounts/accountController';
 import isSlotServed from '@lib/accounts/slotManagers';
 import {getAccountManagers} from '@lib/getProxiedManagers';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import appImManager from '@lib/appImManager';
@@ -210,9 +211,15 @@ export async function closeForLock() {
   setAppCovered(true);
   uiNotificationsManager.closeForLock();
 
+  const managers = bindManagersToSession(rootScope.managers);
+  const paidSent = Promise.allSettled(appImManager.sendPendingPaid());
   const areScreensClosed = await closeScreens();
-  // the worker goes right after: what is typed has to be the server's by then, the text a closed popup has given back too
-  await withTimeout(Promise.all(appImManager.chats.map(({input}) => input?.saveDraftOnLeaving())), CLOSED_SCREENS_SAVE_TIMEOUT);
+  // the worker goes right after: what is sent and typed has to be the server's by then, the text a closed popup has given back too
+  await withTimeout(Promise.allSettled([
+    // * of all accounts: one switched from may be sending still
+    paidSent.then(() => managers.all.appMessagesManager.whenSent()),
+    ...appImManager.chats.map(({input}) => input?.saveDraftOnLeaving())
+  ]), CLOSED_SCREENS_SAVE_TIMEOUT);
 
   // a viewer's animation stands still in a tab out of sight, with what it shows; or a call has rung meanwhile
   if(!areScreensClosed || hasCallInTab()) return false;

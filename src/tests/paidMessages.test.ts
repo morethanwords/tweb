@@ -6,7 +6,7 @@ import {AppProfileManager} from '@appManagers/appProfileManager';
 import {SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';
 import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
 import type {ConfirmedPaymentResult} from '@components/chat/paidMessagesInterceptor';
-import type {PaymentsStarsStatus, User} from '@layer';
+import type {Message, PaymentsStarsStatus, User} from '@layer';
 import apiError from '@/tests/helpers/apiError';
 import {makeUserSavingManager} from '@/tests/helpers/contactsManager';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
@@ -77,14 +77,16 @@ describe('A refused paid message', () => {
   });
 });
 
-describe('a refused message paid again', () => {
-  const typed = {_: 'draftMessage', message: 'next', date: 1, pFlags: {}};
+describe('a message that costs', () => {
+  const SENT_AT = 1000;
+  const typed = {_: 'draftMessage', message: 'next', date: SENT_AT - 1, pFlags: {}};
 
-  async function payAgain(send: (manager: ReturnType<typeof makeMessagesManager>['manager']) => Promise<unknown>, draft: unknown) {
+  function setup(getDraft: () => unknown) {
     const {manager, invokeApiAfter} = makeMessagesManager();
     const syncDraft = vi.fn();
     Object.assign(manager as any, {
-      appDraftsManager: {getDraft: () => draft, syncDraft},
+      appDraftsManager: {getDraft, syncDraft},
+      timeManager: {getServerTime: () => SENT_AT},
       repayRequestHandler: new RepayRequestHandler({
         rootScope: {dispatchEvent: vi.fn()} as any,
         apiUpdatesManager: {releaseReservedStars: vi.fn()} as any
@@ -98,7 +100,11 @@ describe('a refused message paid again', () => {
     });
     Object.assign((manager as any).appPeersManager, {isBotforum: () => false, canManageDirectMessages: () => false});
     vi.mocked(manager.checkSendOptions).mockRestore();
+    return {manager, invokeApiAfter, syncDraft};
+  }
 
+  async function payAgain(send: (manager: ReturnType<typeof makeMessagesManager>['manager']) => Promise<unknown>, draft: unknown) {
+    const {manager, invokeApiAfter, syncDraft} = setup(() => draft);
     const composerClears: boolean[] = [];
     vi.mocked(manager.beforeMessageSending).mockImplementation((message, options) => {
       composerClears.push(!!options?.clearDraft);
@@ -130,11 +136,26 @@ describe('a refused message paid again', () => {
     })]
   ];
 
-  test.each(sends)('%s: leaves the composer and the draft typed since alone', async(_name, send) => {
+  test.each(sends)('%s: refused and paid again, leaves the composer and the draft typed since alone', async(_name, send) => {
     expect(await payAgain(send, typed)).toEqual({composerClears: [true, false], sendClears: [true, false], draftsCleared: []});
   });
 
-  test.each(sends)('%s: still clears its own draft on the server when no other was typed', async(_name, send) => {
+  test.each(sends)('%s: sent once its Undo is over, leaves the draft typed meanwhile alone', async(_name, send) => {
+    let draft: unknown = undefined;
+    const {manager, invokeApiAfter} = setup(() => draft);
+    const held: Message.message[] = [];
+    vi.mocked(manager.beforeMessageSending).mockImplementation((message) => {
+      held.push(message as Message.message);
+      return undefined;
+    });
+    void send(manager).catch(noop);
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    draft = {...typed, date: SENT_AT};
+    held[0].send!().catch(noop);
+    expect(!!invokeApiAfter.mock.calls[0][1].clear_draft).toBe(false);
+  });
+
+  test.each(sends)('%s: refused and paid again, still clears its own draft on the server when no other was typed', async(_name, send) => {
     expect(await payAgain(send, undefined)).toEqual({composerClears: [true, false], sendClears: [true, false], draftsCleared: ['draftMessageEmpty']});
   });
 });
@@ -461,23 +482,6 @@ describe('Stars held back in one tab of the account', () => {
     expect(stars()).toBe(100);
     expect(undoable.messageCount()).toBe(2);
     undoable.abort();
-  });
-
-  it('taken back with a lock are let go, and nothing is sent in their time', async() => {
-    const {interceptor, stars, rootScope, sendQueuedPaidMessages, pending} = await openPayingTab(makeRepay().repay);
-    rootScope.dispatchEvent('stars_balance', {balance: 300, ton: false});
-    vi.useFakeTimers();
-    onTestFinished(() => void vi.useRealTimers());
-    await interceptor.prepareStarsForPayment(3);
-    expect(stars()).toBe(0);
-
-    // * the chat may be closed by then
-    interceptor.dispose();
-    [...pending].forEach((batch) => batch.abort());
-    expect(pending.size).toBe(0);
-    vi.advanceTimersByTime(10e3);
-    expect(stars()).toBe(300);
-    expect(sendQueuedPaidMessages).not.toHaveBeenCalled();
   });
 
   it('for a send another tab paid again first are let go, its batch ended as it stands', async() => {
