@@ -2006,6 +2006,19 @@ describe('a non-autoplay video without a thumbnail', () => {
     expect(openMedia).toHaveBeenCalledWith(expect.objectContaining({message, target: attachment}));
   });
 
+  test.each(['ltr', 'rtl'])('offers Download only on the video in %s', async(dir) => {
+    document.documentElement.dir = dir;
+    using _touch = vi.spyOn(await import('@environment/touchSupport'), 'default', 'get').mockReturnValue(false);
+    const {default: ChatContextMenu} = await vi.importActual<typeof import('@components/chat/contextMenu')>('@components/chat/contextMenu');
+    const {attachment, bubble, message} = await makePreview();
+    const play = attachment.querySelector<HTMLButtonElement>('.video-play')!;
+    expect(play).not.toBeNull();
+    expect(ChatContextMenu.canDownload(message, attachment)).toBe(true);
+    expect(ChatContextMenu.canDownload(message, play)).toBe(true);
+    expect(ChatContextMenu.canDownload(message, bubble)).toBe(false);
+    expect(ChatContextMenu.canDownload(message, attachment, true)).toBe(false);
+  });
+
   test('opens from a click targeted at the native play button', async() => {
     const {attachment, message, click} = await makePreview();
     attachment.addEventListener('click', (event) => click(event.target as HTMLElement));
