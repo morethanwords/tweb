@@ -5,8 +5,38 @@ import inlineMarkdownToRichText from '@lib/richTextProcessor/inlineMarkdownToRic
 import parseMarkdownToPage from '@lib/richTextProcessor/parseMarkdownToPage';
 import findRichText from '@lib/richTextProcessor/findRichText';
 import {MATH_MARKER_RE, decodeInlineMath} from '@helpers/math/mathMarker';
+import lastItem from '@helpers/array/lastItem';
+import growth from '@/tests/helpers/growth';
 
 const tablesOf = (blocks: PageBlock[]) => blocks.filter((b): b is PageBlock.pageBlockTable => b._ === 'pageBlockTable');
+
+describe('parseMarkdownToPage: marks that are not markup', () => {
+  test.each([
+    ['# Learn C#', 'Learn C#'],
+    ['## F# and C# ##', 'F# and C#'],
+    ['## Plain ##', 'Plain'],
+    ['# a # b', 'a # b'],
+    ['# ###', '###']
+  ])('the heading of `%s`', (source, expected) => {
+    const {blocks} = parseMarkdownToPage(source);
+    expect(JSON.stringify(lastItem(blocks))).toContain(`"text":"${expected}"`);
+  });
+
+  test('a footnote inside a code sample stays the code\'s alone', () => {
+    const {blocks} = parseMarkdownToPage('```\n[^1]: in code\n```');
+    expect(blocks.map(({_}) => _)).toEqual(['pageBlockPreformatted']);
+  });
+
+  test.each([
+    ['an indented code block', '  ~~~js\ncode\n~~~'],
+    ['a code block in a list', '- ~~~js\n  code\n  ~~~'],
+    ['a code block under a list item', '1. item\n\n   ~~~js\n   code\n   ~~~']
+  ])('the address of a link is found after %s', (_, code) => {
+    const page = JSON.stringify(parseMarkdownToPage(code + '\n\n[site][s]\n\n[s]: https://example.com/'));
+    expect(page).toContain('"url":"https://example.com/"');
+    expect(page).not.toContain('[s]:');
+  });
+});
 
 describe('inlineMarkdownToRichText: emphasis', () => {
   test('**bold**', () => {
@@ -1349,4 +1379,45 @@ describe('parseMarkdownToPage: tables as tdesktop reads them', () => {
   test('a line with a pipe over a divider is no table', () => {
     expect(tables('a | b\n---')).toEqual([]);
   });
+});
+
+describe('a received Markdown file made to be slow', () => {
+  test.each<[string, (raw: string) => unknown, (size: number) => string, number]>([
+    ['comments', parseMarkdownToPage, (size) => '<!--'.repeat(size), 12000],
+    ['tags', inlineMarkdownToRichText, (size) => '<sub>'.repeat(size), 6000],
+    ['tags after a closing one', inlineMarkdownToRichText, (size) => '</b>' + '<b>'.repeat(size), 10000],
+    ['brackets', inlineMarkdownToRichText, (size) => '['.repeat(size), 24000],
+    ['footnote brackets', inlineMarkdownToRichText, (size) => '[^'.repeat(size), 12000],
+    ['links', inlineMarkdownToRichText, (size) => '[a]('.repeat(size), 6000],
+    ['links with escaped brackets', inlineMarkdownToRichText, (size) => '[a\\['.repeat(size) + '](' + '\\(a\\)'.repeat(size), 4000],
+    ['links with an escaped closing bracket', inlineMarkdownToRichText, (size) => '[a](\\)'.repeat(size), 12000],
+    ['summaries', parseMarkdownToPage, (size) => '<details>\n' + '<summary>'.repeat(size), 18000],
+    ['summary tags', parseMarkdownToPage, (size) => '<details>\n' + '<summary '.repeat(size) + '</summary>', 9000],
+    ['spaces in a heading', parseMarkdownToPage, (size) => `# a${' '.repeat(size)}b`, 1000]
+  ])('unclosed %s are read without going over the rest for each', (_, parse, make, size) => {
+    expect(growth(parse, make, size)).toBeLessThan(8);
+  });
+
+  test.each([
+    ['quotes', '>'.repeat(20000) + ' deep'],
+    ['details', '<details>\n'.repeat(5000) + 'deep'],
+    ['lists', Array.from({length: 1000}, (_, i) => ' '.repeat(i) + '- item').join('\n') + '\n' + ' '.repeat(1000) + '- deep']
+  ])('%s without end are read, their text kept', (_, raw) => {
+    const {blocks} = parseMarkdownToPage(raw);
+    expect(JSON.stringify(blocks)).toContain('deep');
+    expect(depthOf(blocks)).toBeLessThanOrEqual(64);
+  });
+
+  test('escaped brackets are a part of a link', () => {
+    const page = JSON.stringify(parseMarkdownToPage('[Find](https://example.com/?q=\\( "Search") and [Press \\[][key]\n\n[key]: https://example.com/key').blocks);
+    expect(page).not.toContain('Search');
+    expect(page).toContain('https://example.com/key');
+  });
+
+  function depthOf(blocks: PageBlock[]): number {
+    return Math.max(0, ...blocks.map((block) => {
+      const inner = 'items' in block ? block.items.flatMap((item) => 'blocks' in item ? item.blocks as PageBlock[] : []) : 'blocks' in block ? block.blocks as PageBlock[] : undefined;
+      return inner ? 1 + depthOf(inner) : 0;
+    }));
+  }
 });

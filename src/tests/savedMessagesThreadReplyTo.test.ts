@@ -8,6 +8,7 @@ const channelId = (100 as ChatId).toPeerId(true);
 function replyToOf(options: Partial<MessageSendingParams>) {
   const manager = makeReplyInputManager(myId) as any;
   manager.appPeersManager.isBotforum = () => false;
+  manager.appNotificationsManager = {isSilentPosting: () => false};
   manager.getCommonThingsForSending = () => Promise.resolve({});
 
   const sending = options as MessageSendingParams;

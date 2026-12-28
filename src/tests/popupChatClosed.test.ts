@@ -51,7 +51,10 @@ beforeAll(async() => {
   ({default: PopupElement, destroyPopups} = await import('@components/popups/indexTsx'));
   const {hotReloadGuard} = await import('@lib/solidjs/hotReloadGuardProvider');
   Object.assign(hotReloadGuard, {onMediaCaptionClick: (): any => undefined});
-}, 120_000);
+  // * loaded here, not by the first test to open one: a test that timed out on it goes on under the next ones
+  await import('@components/popups/musicSearch');
+  await import('@components/popups/checklist');
+}, 240_000);
 
 beforeEach(async() => {
   sendOther = vi.fn();

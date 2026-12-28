@@ -3965,6 +3965,23 @@
   }
 }
 
+// a button waiting for its bot: in the corner where tdesktop draws its clock, and the button keeps its look
+.preloader-circular.keyboard-button-preloader {
+  top: auto;
+  // * any closer, and the round corner of the last button cuts it
+  bottom: .4375rem;
+  inset-inline: auto .4375rem;
+  margin: 0;
+  width: .75rem;
+  height: .75rem;
+  pointer-events: none;
+
+  .preloader-path {
+    stroke: currentColor;
+    stroke-width: 6;
+  }
+}
+
 .reply-markup-button,
 .bubble-beside-button,
 .bubble-service-button {

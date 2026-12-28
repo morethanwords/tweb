@@ -28,7 +28,10 @@ describe('normalizeUrlProtocol', () => {
     ['example.com', 'https://example.com'],
     ['/k/#durov', 'https:///k/#durov'],
     ['//example.com/x', 'https:////example.com/x'],
-    ['1password://open', 'https://1password://open']
+    ['1password://open', 'https://1password://open'],
+    ['example.com:8080', 'https://example.com:8080'],
+    ['example.com:8080/a?b#c', 'https://example.com:8080/a?b#c'],
+    ['javascript.example:1', 'https://javascript.example:1']
   ])('gives %s the https it was written without', (url, expected) => {
     expect(normalizeUrlProtocol(url)).toBe(expected);
   });

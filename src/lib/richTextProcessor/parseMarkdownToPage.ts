@@ -5,18 +5,23 @@
  */
 
 import {Page, PageBlock, PageListItem, PageListOrderedItem, PageTableCell, PageTableRow, RichText} from '@layer';
+import lastItem from '@helpers/array/lastItem';
 import normalizeLineBreaks from '@helpers/string/normalizeLineBreaks';
-import inlineMarkdownToRichText from '@lib/richTextProcessor/inlineMarkdownToRichText';
+import inlineMarkdownToRichText, {sliceToLast, stripComments} from '@lib/richTextProcessor/inlineMarkdownToRichText';
 import anchorHref from '@lib/richTextProcessor/anchorHref';
 import {hasItemBlocks} from '@appManagers/utils/richMessage/toggleChecklist';
 
 const FENCED_OPEN_RE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
 const FENCED_CLOSE_RE = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/;
 const MAX_FENCE_INDENT = 3;
+// a received file may nest without end; iOS holds quotes and HTML to as many (MarkdownSafetyLimits)
+const MAX_NESTING = 64;
 
 type FencedCodeOpen = {indent: number, marker: string, language: string};
 const DIVIDER_RE = /^([-*_])\1{2,}\s*$/;
-const ATX_RE = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
+const ATX_RE = /^(#{1,6})\s+(\S.*)$/;
+// closing marks stand apart from the text (`## a ##`), unlike the last character of `# C#`
+const ATX_CLOSING_RE = /\s#+$/;
 const BLOCKQUOTE_RE = /^>\s?(.*)$/;
 const UNORDERED_RE = /^(\s*)([*\-+•])\s+(.+)$/;
 const ORDERED_RE = /^(\s*)(\d+)([.)])\s+(.+)$/;
@@ -30,7 +35,8 @@ const MATH_BLOCK_RE = /^\$\$\s*$/;
 const DEFLIST_DEF_RE = /^:\s+(.+)$/;
 const DETAILS_OPEN_RE = /^\s*<details\b[^>]*>/i;
 const DETAILS_CLOSE_RE = /<\/details\s*>/i;
-const SUMMARY_RE = /<summary\b[^>]*>([\s\S]*?)<\/summary\s*>/i;
+const SUMMARY_CLOSE_RE = /<\/summary\s*>/gi;
+const SUMMARY_RE = /<summary\b[^<>]*>([\s\S]*?)<\/summary\s*>/i;
 const BLOCKQUOTE_ATTRIBUTION_RE = /^(?:—|–|--)\s+(.+)$/;
 
 type Refs = Map<string, string>;
@@ -263,7 +269,8 @@ function parseListBlock(
   startIdx: number,
   baseIndent: number,
   refs: Refs,
-  skipLines: Set<number>
+  skipLines: Set<number>,
+  depth: number
 ): {endIdx: number, block: PageBlock | null, hasFence?: boolean} {
   const scan = nextContentLine(lines, startIdx, skipLines);
   if(scan >= lines.length) return {endIdx: startIdx, block: null};
@@ -376,8 +383,9 @@ function parseListBlock(
         const nestedFence = ind >= contentIndent ? matchFencedCodeOpen(line, contentIndent + MAX_FENCE_INDENT) : null;
         const nested = nestedFence ?
           parseFencedCodeBlock(lines, i, nestedFence, contentIndent) :
-          ind >= minNestedIndent && isListItemLine(line) ?
-            parseListBlock(lines, i, minNestedIndent, refs, skipLines) :
+          // deeper items are left to the list above, which takes them for its own nested one
+          depth < MAX_NESTING && ind >= minNestedIndent && isListItemLine(line) ?
+            parseListBlock(lines, i, minNestedIndent, refs, skipLines, depth + 1) :
             undefined;
         if(nested?.block) {
           attachNestedBlock(items, items.length - 1, last, nested.block);
@@ -428,7 +436,7 @@ function attachNestedBlock(
   }
 }
 
-function makeBlockquote(quoteLines: string[], refs: Refs): PageBlock {
+function makeBlockquote(quoteLines: string[], refs: Refs, depth: number): PageBlock {
   let caption: RichText = {_: 'textEmpty'};
 
   let last = quoteLines.length - 1;
@@ -441,7 +449,7 @@ function makeBlockquote(quoteLines: string[], refs: Refs): PageBlock {
     }
   }
 
-  const innerBlocks = parseMarkdownToPage(quoteLines.join('\n')).blocks;
+  const innerBlocks = parseBlocks(quoteLines.join('\n'), depth + 1);
 
   if(innerBlocks.length === 0) {
     return {_: 'pageBlockBlockquote', pFlags: {}, text: {_: 'textEmpty'}, caption};
@@ -450,12 +458,21 @@ function makeBlockquote(quoteLines: string[], refs: Refs): PageBlock {
   return blockquoteOf(innerBlocks, caption);
 }
 
-function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, content: string}>, skipLines: Set<number>} {
+function preScan(lines: string[]): {refs: Refs, footnotes: Map<string, string>, skipLines: Set<number>} {
   const refs: Refs = new Map();
-  const footnotes: Array<{id: string, content: string}> = [];
+  const footnotes = new Map<string, string>();
   const skipLines = new Set<number>();
   for(let i = 0; i < lines.length; ++i) {
     const line = lines[i];
+    // a fence can open on a list item's first line: missed there, its end would be taken for the start of another
+    const itemContent = lastItem(UNORDERED_RE.exec(line) || ORDERED_RE.exec(line) || []);
+    const contentIndent = itemContent ? columnWidth(line.slice(0, line.length - itemContent.length)) : 0;
+    const fence = itemContent ? matchFencedCodeOpen(itemContent, 0) : matchFencedCodeOpen(line);
+    if(fence) {
+      i = parseFencedCodeBlock(lines, i, fence, contentIndent).endIdx - 1;
+      continue;
+    }
+
     const fn = FOOTNOTE_DEF_RE.exec(line);
     if(fn) {
       let content = fn[2];
@@ -471,9 +488,7 @@ function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, co
         skipLines.add(j);
         ++j;
       }
-      if(!footnotes.some((f) => f.id === fn[1])) {
-        footnotes.push({id: fn[1], content});
-      }
+      if(!footnotes.has(fn[1])) footnotes.set(fn[1], content);
       skipLines.add(i);
       continue;
     }
@@ -487,13 +502,25 @@ function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, co
 }
 
 export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
-  raw = raw.replace(/<!--[\s\S]*?-->/g, '');
-  const lines = normalizeLineBreaks(raw).split('\n');
+  return {
+    _: 'page',
+    pFlags: {},
+    url,
+    blocks: parseBlocks(raw, 1),
+    photos: [],
+    documents: []
+  };
+}
+
+function parseBlocks(raw: string, depth: number): PageBlock[] {
+  if(depth > MAX_NESTING) return [{_: 'pageBlockParagraph', text: plainOrEmpty(raw)}];
+
+  const lines = normalizeLineBreaks(stripComments(raw)).split('\n');
   const blocks: PageBlock[] = [];
   let firstHash = true;
 
   const {refs, footnotes, skipLines} = preScan(lines);
-  const footnoteNumbers = new Map<string, number>(footnotes.map((fn, idx) => [fn.id, idx + 1]));
+  const footnoteNumbers = new Map<string, number>([...footnotes.keys()].map((id, idx) => [id, idx + 1]));
   const prevFootnoteNumbers = activeFootnoteNumbers;
   activeFootnoteNumbers = footnoteNumbers;
   let hasFootnotesHeading = false;
@@ -545,7 +572,7 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
     const atx = line.match(ATX_RE);
     if(atx) {
       const level = atx[1].length;
-      const headingText = atx[2];
+      const headingText = atx[2].trimEnd().replace(ATX_CLOSING_RE, '').trimEnd();
       if(headingText.trim().toLowerCase() === 'footnotes') {
         hasFootnotesHeading = true;
       }
@@ -599,7 +626,7 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
       }
       let innerText = innerLines.join('\n');
       let title: RichText = {_: 'textEmpty'};
-      const sm = SUMMARY_RE.exec(innerText);
+      const sm = SUMMARY_RE.exec(sliceToLast(innerText, SUMMARY_CLOSE_RE));
       if(sm) {
         title = inlineToRichText(sm[1].trim(), refs);
         innerText = innerText.replace(SUMMARY_RE, '');
@@ -608,7 +635,7 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
         _: 'pageBlockDetails',
         pFlags: {},
         title,
-        blocks: parseMarkdownToPage(innerText).blocks
+        blocks: parseBlocks(innerText, depth + 1)
       });
       i = next;
       continue;
@@ -622,7 +649,7 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
         quoteLines.push(m[1]);
         ++i;
       }
-      blocks.push(makeBlockquote(quoteLines, refs));
+      blocks.push(makeBlockquote(quoteLines, refs, depth));
       continue;
     }
 
@@ -646,7 +673,7 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
     }
 
     if(isListItemLine(line)) {
-      const {endIdx, block: listBlock} = parseListBlock(lines, i, 0, refs, skipLines);
+      const {endIdx, block: listBlock} = parseListBlock(lines, i, 0, refs, skipLines, depth);
       if(listBlock) {
         blocks.push(listBlock);
         i = endIdx;
@@ -722,13 +749,13 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
     }
   }
 
-  if(footnotes.length > 0) {
+  if(footnotes.size > 0) {
     blocks.push({_: 'pageBlockDivider'});
     if(!hasFootnotesHeading) {
       blocks.push({_: 'pageBlockHeader', text: {_: 'textPlain', text: 'Footnotes'}});
     }
-    for(const fn of footnotes) {
-      const n = footnoteNumbers.get(fn.id);
+    for(const [id, content] of footnotes) {
+      const n = footnoteNumbers.get(id);
       blocks.push({_: 'pageBlockAnchor', name: 'fn-' + n});
       blocks.push({
         _: 'pageBlockParagraph',
@@ -737,7 +764,7 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
           texts: [
             {_: 'textSuperscript', text: {_: 'textUrl', url: anchorHref('fnref-' + n), text: {_: 'textPlain', text: '' + n}, webpage_id: 0}},
             {_: 'textPlain', text: ' '},
-            inlineToRichText(fn.content, refs)
+            inlineToRichText(content, refs)
           ]
         }
       });
@@ -745,12 +772,5 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
   }
 
   activeFootnoteNumbers = prevFootnoteNumbers;
-  return {
-    _: 'page',
-    pFlags: {},
-    url,
-    blocks,
-    photos: [],
-    documents: []
-  };
+  return blocks;
 }

@@ -313,3 +313,69 @@ test('the toggle going while it holds a keyboard user\'s focus gives the focus t
     newMessageWrapper.remove();
   }
 });
+
+test.each([
+  ['blocked', true, false, 'BotUnblock', true],
+  ['blocked, with topics', true, true, 'BotUnblock', true],
+  ['not started', false, false, 'BotStart', true],
+  ['with topics', false, true, 'BotStart', false]
+] as const)('the button in place of the composer of a bot %s', async(_, isUserBlocked, hasTopics, key, shown) => {
+  const {orAnything} = await import('@/tests/helpers/chatBubbles');
+  const profile = makeBotFullWithMenuButton(webAppMenuButton);
+  const botStartBtn = document.createElement('button');
+  const botStartBtnText = new I18n.IntlElement({key: 'BotStart'});
+  botStartBtn.append(botStartBtnText.element);
+  const controlContainer = document.createElement('div');
+  const _center = vi.fn();
+  const composer = makeLayoutComposer({
+    chat: orAnything(layoutChat({
+      peerId: BOT_PEER_ID,
+      isBot: true,
+      // * read before the profile came
+      isUserBlocked: undefined,
+      isBotforum: hasTopics,
+      canManageBotforumTopics: hasTopics,
+      isStartButtonNeeded: async() => true
+    })),
+    managers: makeAnsweringManagers({
+      'appPeersManager.isBot': () => true,
+      'appProfileManager.isCachedUserBlocked': () => isUserBlocked,
+      'appProfileManager.getProfileByPeerId': () => profile,
+      'appProfileManager.getCachedFullUser': () => profile
+    }),
+    botStartBtn,
+    botStartBtnText,
+    controlContainer,
+    _center,
+    editMsgId: undefined,
+    ...botControls()
+  });
+
+  const layout = await orAnything(composer).finishPeerChange({peerId: BOT_PEER_ID, middleware: () => true});
+  layout();
+
+  expect({key: botStartBtnText.key, shown: !botStartBtn.classList.contains('hide')}).toEqual({key, shown});
+  expect(_center).toHaveBeenCalledExactlyOnceWith(isUserBlocked ? controlContainer : undefined, false);
+});
+
+test('a link\'s start parameter outlives the layout a late profile asks for, not the next opening', async() => {
+  const {orAnything} = await import('@/tests/helpers/chatBubbles');
+  const composer = makeLayoutComposer({
+    chat: orAnything(layoutChat({peerId: BOT_PEER_ID, isBot: true})),
+    managers: makeAnsweringManagers({
+      'appPeersManager.isBot': () => true,
+      'appProfileManager.getProfileByPeerId': () => makeUserFull(BOT_ID, makeBotInfo(BOT_ID, []))
+    }),
+    ...botControls()
+  });
+  const lay = async(options: {startParam?: string}) => {
+    (await orAnything(composer).finishPeerChange({peerId: BOT_PEER_ID, middleware: () => true, ...options}))();
+  };
+
+  await lay({startParam: 'CODE'});
+  await lay({});
+  expect(composer.startParam).toBe('CODE');
+
+  await lay({startParam: undefined});
+  expect(composer.startParam).toBeUndefined();
+});

@@ -567,7 +567,7 @@ const StoryInput = (props: {
 const JOINER = ' • ';
 const MEDIA_AREA_URL_TAIL_LENGTH = 48;
 
-const renderStoryReaction = async(props: {
+export const renderStoryReaction = async(props: {
   reaction: Reaction,
   uReaction: ReturnType<typeof createUnifiedSignal<JSX.Element>>,
   div: HTMLDivElement,
@@ -579,58 +579,53 @@ const renderStoryReaction = async(props: {
   const {reaction, div, size, textColor, play, uReaction} = props;
   const isCustomEmoji = reaction._ === 'reactionCustomEmoji';
   const middleware = createMiddleware().get();
-  uReaction(null);
-  let availableReaction: MaybePromise<AvailableReaction | undefined>;
-  if(isCustomEmoji) {
-    const result = await rootScope.managers.acknowledged.appEmojiManager.getCustomEmojiDocument(reaction.document_id);
+  try {
+    let availableReaction: MaybePromise<AvailableReaction | undefined>;
+    if(isCustomEmoji) {
+      doc = await rootScope.managers.appEmojiManager.getCustomEmojiDocument(reaction.document_id);
+      if(!middleware()) return;
+      availableReaction = doc?.stickerEmojiRaw ? apiManagerProxy.getReaction(doc.stickerEmojiRaw) : undefined;
+    } else {
+      const availableReactions = await apiManagerProxy.getAvailableReactions();
+      if(!middleware()) return;
+      const foundAvailableReaction = availableReactions.find((availableReaction) => reactionsEqual(reaction, availableReaction));
+      availableReaction = foundAvailableReaction;
+      doc = play ? foundAvailableReaction?.select_animation : foundAvailableReaction?.static_icon;
+    }
+
+    if(!doc) {
+      uReaction(undefined);
+      return;
+    }
+
+    availableReaction && callbackify(availableReaction, (availableReaction) => {
+      if(availableReaction?.around_animation) {
+        appDownloadManager.downloadMedia({
+          media: availableReaction.around_animation
+        });
+      }
+    });
+
+    const loadPromises: Promise<any>[] = [];
+    await wrapSticker({
+      div,
+      doc,
+      width: size,
+      height: size,
+      play,
+      textColor,
+      middleware,
+      loadPromises,
+      loop: play || undefined
+    });
+
+    await Promise.all(loadPromises);
     if(!middleware()) return;
-    if(!result.cached) {
-      uReaction();
-    }
-
-    doc = await result.result;
-    availableReaction = doc?.stickerEmojiRaw ? apiManagerProxy.getReaction(doc.stickerEmojiRaw) : undefined;
-  } else {
-    const availableReactionsResult = apiManagerProxy.getAvailableReactions();
-    if(availableReactionsResult instanceof Promise) {
-      uReaction();
-    }
-    const availableReactions = await availableReactionsResult;
-    if(!middleware()) return;
-    const foundAvailableReaction = availableReactions.find((availableReaction) => reactionsEqual(reaction, availableReaction));
-    availableReaction = foundAvailableReaction;
-    doc = play ? foundAvailableReaction?.select_animation : foundAvailableReaction?.static_icon;
+    uReaction(div);
+  } catch(err) {
+    console.error('story reaction error', err);
+    if(middleware()) uReaction(undefined);
   }
-
-  if(!doc) {
-    uReaction();
-    return;
-  }
-
-  availableReaction && callbackify(availableReaction, (availableReaction) => {
-    if(availableReaction?.around_animation) {
-      appDownloadManager.downloadMedia({
-        media: availableReaction.around_animation
-      });
-    }
-  });
-
-  const loadPromises: Promise<any>[] = [];
-  await wrapSticker({
-    div,
-    doc,
-    width: size,
-    height: size,
-    play,
-    textColor,
-    middleware,
-    loadPromises,
-    loop: play || undefined
-  });
-
-  await Promise.all(loadPromises);
-  if(!middleware()) return;
-  uReaction(div);
 };
 
 const StoryMediaArea = (props: {

@@ -15,7 +15,7 @@ import type {ChatInputEditor, ChatInputFormatting} from '@components/chat/inputE
 import {getInstantViewHeadingPresentation, instantViewStyles} from '@components/instantViewFormatting';
 import type {MarkdownType} from '@helpers/dom/getRichElementValue';
 import type {MessageEntity} from '@layer';
-import {entityParts, LITERAL_MARKDOWN} from '@/tests/helpers/markdown';
+import {entityParts, BOLD_DASHES, LITERAL_MARKDOWN, MASKS_BEFORE_BOLD} from '@/tests/helpers/markdown';
 
 const SELECTED = 'selected';
 const paragraph = (text: string): JSONContent => ({type: 'paragraph', content: [{type: 'text', text}]});
@@ -458,6 +458,14 @@ describe('Tiptap chat input editor: Markdown as it is typed', () => {
     ['и/~~или~~', 'и/или', [['messageEntityStrike', 'или']]]
   ])('%s is formatted, the text around it kept', (typed, value, parts) => {
     expect(type(typed)).toEqual({value, parts});
+  });
+
+  test.each(MASKS_BEFORE_BOLD)('%s is a mask before bold text', (mask) => {
+    expect(type(mask + '**home**')).toEqual({value: mask + 'home', parts: [['messageEntityBold', 'home']]});
+  });
+
+  test.each(BOLD_DASHES)('%s is bold', (typed, value, bold) => {
+    expect(type(typed)).toEqual({value, parts: [['messageEntityBold', bold]]});
   });
 
   test('one character of a marker is text inside it', () => {

@@ -210,35 +210,55 @@ const CONVERTIBLE = new Set<MessageEntity['_']>([
   'messageEntitySuperscript'
 ]);
 
-function preprocess(raw: string, refs?: Map<string, string>, footnoteNumbers?: Map<string, number>): string {
-  let s = raw;
+/** The text up to the end of its last `closing`: past it no pair can close, and each opening one left there would read the text to its end */
+export function sliceToLast(text: string, closing: RegExp): string {
+  let end = 0;
+  for(const m of text.matchAll(closing)) end = m.index + m[0].length;
+  return text.slice(0, end);
+}
 
-  s = s.replace(/<!--[\s\S]*?-->/g, '');
+function replacePairs(text: string, pair: RegExp, closing: RegExp, replacement: string): string {
+  const closed = sliceToLast(text, closing);
+  return closed.replace(pair, replacement) + text.slice(closed.length);
+}
+
+export function stripComments(text: string): string {
+  return replacePairs(text, /<!--[\s\S]*?-->/g, /-->/g, '');
+}
+
+// No bare `[` inside the brackets: with it each of a row of them would read the line to its end. An escaped one is text and opens nothing.
+const BRACKETS = /(?<!\\)\[((?:\\[[\]]|[^[\]\n])+)\]/.source;
+const FOOTNOTE_RE = /\[\^([^[\]\n]+)\]/g;
+const REFERENCE_RE = new RegExp(BRACKETS + /\[([^[\]\n]+)\]/.source, 'g');
+const TITLED_LINK_RE = new RegExp(BRACKETS + /\(\s*((?:\\[()]|\\(?![()])|[^\s()\\]|\((?:\\[()]|\\(?![()])|[^\s()\\])*\))+)\s+"[^"]*"\s*\)/.source, 'g');
+
+function preprocess(raw: string, refs?: Map<string, string>, footnoteNumbers?: Map<string, number>): string {
+  let s = stripComments(raw);
   s = escapeCode(s);
   s = s.replace(/<br\s*\/?>/gi, '\n');
 
-  s = s.replace(/<sub\b[^<>]*>([\s\S]*?)<\/sub>/gi, `${SUB_SENTINEL}$1${SUB_SENTINEL}`);
-  s = s.replace(/<sup\b[^<>]*>([\s\S]*?)<\/sup>/gi, `${SUP_SENTINEL}$1${SUP_SENTINEL}`);
-  s = s.replace(/<mark\b[^<>]*>([\s\S]*?)<\/mark>/gi, `${MARK_SENTINEL}$1${MARK_SENTINEL}`);
+  s = replacePairs(s, /<sub\b[^<>]*>([\s\S]*?)<\/sub>/gi, /<\/sub>/gi, `${SUB_SENTINEL}$1${SUB_SENTINEL}`);
+  s = replacePairs(s, /<sup\b[^<>]*>([\s\S]*?)<\/sup>/gi, /<\/sup>/gi, `${SUP_SENTINEL}$1${SUP_SENTINEL}`);
+  s = replacePairs(s, /<mark\b[^<>]*>([\s\S]*?)<\/mark>/gi, /<\/mark>/gi, `${MARK_SENTINEL}$1${MARK_SENTINEL}`);
 
   s = s.replace(/<\/?(div|details|summary|p|span)\b[^<>]*>/gi, '');
 
   s = s.replace(/<(https?:\/\/[^\s<>]+)>/g, '[$1]($1)');
   s = s.replace(/<([\w.+-]+@[\w.-]+\.\w+)>/g, '[$1](mailto:$1)');
 
-  s = s.replace(/\[\^([^\]\n]+)\]/g, (_full, id) => {
+  s = s.replace(FOOTNOTE_RE, (_full, id) => {
     const n = footnoteNumbers?.get(cleanup(id));
     return n !== undefined ? FN_SENTINEL + n + FN_SENTINEL : SUP_SENTINEL + id + SUP_SENTINEL;
   });
 
   if(refs && refs.size > 0) {
-    s = s.replace(/\[([^\]\n]+)\]\[([^\]\n]+)\]/g, (full, text, id) => {
+    s = s.replace(REFERENCE_RE, (full, text, id) => {
       const url = refs.get(cleanup(id).toLowerCase());
       return url ? `[${text}](${url})` : full;
     });
   }
 
-  s = s.replace(/\[([^\]\n]+)\]\(\s*([^\s)]+)\s+"[^"]*"\s*\)/g, '[$1]($2)');
+  s = s.replace(TITLED_LINK_RE, '[$1]($2)');
 
   s = encodeInlineMathOutsideCode(s);
 
@@ -256,10 +276,10 @@ function preprocess(raw: string, refs?: Map<string, string>, footnoteNumbers?: M
   s = s.replace(/(?<![_\\\w\x00\x01])_(?![_\s\x00\x01])([^\n_\x00\x01]+?)(?<![\s\x00\x01])_(?![_\w\x00\x01])/g, `${SOH}__$1__${SOH}`);
 
   // After the emphasis passes, so `*` / `_` inside is already converted.
-  s = s.replace(/<(?:strong|b)\b[^<>]*>([\s\S]*?)<\/(?:strong|b)>/gi, `${SOH}**$1**${SOH}`);
-  s = s.replace(/<(?:em|i)\b[^<>]*>([\s\S]*?)<\/(?:em|i)>/gi, `${SOH}__$1__${SOH}`);
-  s = s.replace(/<u\b[^<>]*>([\s\S]*?)<\/u>/gi, `${SOH}_-_$1_-_${SOH}`);
-  s = s.replace(/<(?:s|strike|del)\b[^<>]*>([\s\S]*?)<\/(?:s|strike|del)>/gi, `${SOH}~~$1~~${SOH}`);
+  s = replacePairs(s, /<(?:strong|b)\b[^<>]*>([\s\S]*?)<\/(?:strong|b)>/gi, /<\/(?:strong|b)>/gi, `${SOH}**$1**${SOH}`);
+  s = replacePairs(s, /<(?:em|i)\b[^<>]*>([\s\S]*?)<\/(?:em|i)>/gi, /<\/(?:em|i)>/gi, `${SOH}__$1__${SOH}`);
+  s = replacePairs(s, /<u\b[^<>]*>([\s\S]*?)<\/u>/gi, /<\/u>/gi, `${SOH}_-_$1_-_${SOH}`);
+  s = replacePairs(s, /<(?:s|strike|del)\b[^<>]*>([\s\S]*?)<\/(?:s|strike|del)>/gi, /<\/(?:s|strike|del)>/gi, `${SOH}~~$1~~${SOH}`);
 
   return s;
 }
@@ -441,7 +461,7 @@ export default function inlineMarkdownToRichText(
   footnoteNumbers?: Map<string, number>
 ): RichText {
   if(!raw) return {_: 'textEmpty'};
-  const trimmed = preprocess(raw, refs, footnoteNumbers).replace(/^\s+|\s+$/g, '');
+  const trimmed = preprocess(raw, refs, footnoteNumbers).trim();
   const built = parseAndBuild(trimmed);
   return postProcessSentinels(built);
 }

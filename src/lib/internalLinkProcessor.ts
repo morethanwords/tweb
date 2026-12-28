@@ -15,7 +15,7 @@ import {PROXY_LINK_TYPES} from '@lib/richTextProcessor/wrapUrl';
 import assumeType from '@helpers/assumeType';
 import findUpAttribute from '@helpers/dom/findUpAttribute';
 import findUpClassName from '@helpers/dom/findUpClassName';
-import {AuthSentCode, User, AttachMenuPeerType, MessagesBotApp, BotApp, ChatlistsChatlistInvite, Chat, InputInvoice} from '@layer';
+import {AuthSentCode, User, AttachMenuPeerType, MessagesBotApp, BotApp, ChatlistsChatlistInvite, Chat, InputInvoice, Message} from '@layer';
 import {i18n, LangPackKey, _i18n} from '@lib/langPack';
 import {PHONE_NUMBER_REG_EXP} from '@lib/richTextProcessor';
 import {isWebAppNameValid} from '@lib/richTextProcessor/validators';
@@ -64,6 +64,8 @@ import {isJoinVoiceChatAnchor} from '@components/wrappers/joinVoiceChatAnchor';
 import getBotAddToChatScope from '@appManagers/utils/bots/getBotAddToChatScope';
 import parseBotAdminRights from '@appManagers/utils/bots/parseBotAdminRights';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
+import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import parseChatSpecificTag from '@lib/richTextProcessor/parseChatSpecificTag';
 import searchByTag from '@lib/richTextProcessor/searchByTag';
 import {APP_TABS} from '@lib/appColumns';
@@ -215,8 +217,9 @@ export class InternalLinkProcessor {
 
     addAnchorListener<{uriParams: {command: string, bot: string}}>({
       name: 'execBotCommand',
-      callback: ({element, uriParams}) => {
-        const {command, bot} = uriParams;
+      callback: async({element, uriParams}) => {
+        const {command} = uriParams;
+        let {bot} = uriParams;
         const chat = appImManager.chat;
         // * a welcome message is what a newcomer gets, no one is there to answer a command yet
         if(chat.type === ChatType.Welcome) return;
@@ -233,6 +236,14 @@ export class InternalLinkProcessor {
           bubble.dataset.peerId?.toPeerId() === chat.peerId
         ) {
           const message = chat.getMessage(+bubble.dataset.mid);
+          // * in a group the command is for the bot that wrote it (tdesktop's WrapCommandInChat): without its name others answer too
+          const fwdFromId = (message as Message.message)?.fwdFromId;
+          const authorId = fwdFromId && fwdFromId.isUser() ? fwdFromId : message?.fromId;
+          const author = !bot && chat.isAnyGroup && authorId?.isUser() ? apiManagerProxy.getUser(authorId.toUserId()) : undefined;
+          if(author?.pFlags.bot) {
+            bot = getPeerActiveUsernames(author)[0];
+          }
+
           if(isEphemeralMessage(message)) {
             sendingParams = {
               ephemeral: true,
@@ -245,17 +256,26 @@ export class InternalLinkProcessor {
 
         const text = '/' + command + (bot ? '@' + bot : '');
         // * by the chat's own managers: the time may be chosen once the tab is in another account
-        const send = () => chat.managers.appMessagesManager.sendText({
+        const send = (confirmedPaymentResult?: ConfirmedPaymentResult) => chat.managers.appMessagesManager.sendText({
           ...sendingParams,
           ...(chat.type === ChatType.Scheduled && {
             scheduleDate: chat.input.scheduleDate,
-            scheduleRepeatPeriod: chat.input.scheduleRepeatPeriod
+            scheduleRepeatPeriod: chat.input.scheduleRepeatPeriod,
+            silent: chat.input.sendSilent
           }),
           text,
-          noMarkdown: true
+          noMarkdown: true,
+          confirmedPaymentResult
         });
 
-        if(chat.type !== ChatType.Scheduled) return send();
+        if(chat.type !== ChatType.Scheduled) {
+          // * slow mode does not hold what only the bot gets (tdesktop's wouldSend)
+          const isEphemeral = 'ephemeral' in sendingParams || (chat.input && chat.input.getEphemeralCommandResolution(text).state !== 'none');
+          if(!isEphemeral && await chat.input?.showSlowModeTooltipIfNeeded()) return;
+          const confirmedPaymentResult = await chat.input?.prepareStarsForText(text, isEphemeral, sendingParams.peerId!);
+          return confirmedPaymentResult === PAYMENT_REJECTED ? undefined : send(confirmedPaymentResult);
+        }
+
         if(chat.input.getEphemeralCommandResolution(text).state !== 'none') {
           toastNew({langPackKey: 'Ephemeral.CantSchedule'});
           return;
@@ -427,7 +447,7 @@ export class InternalLinkProcessor {
     }
 
     type K1 = {thread?: string, comment?: string, t?: string, option?: string, single?: string};
-    type K2 = {thread?: string, comment?: string, start?: string, startgroup?: string, startchannel?: string, admin?: string, t?: string, text?: string, option?: string, single?: string, game?: string, free?: string, ref?: string};
+    type K2 = {thread?: string, comment?: string, start?: string, startgroup?: string, startchannel?: string, admin?: string, t?: string, text?: string, option?: string, single?: string, game?: string, direct?: string, free?: string, ref?: string};
     type K3 = {startattach?: string, attach?: string, choose?: TelegramChoosePeerType};
     type K4 = {startapp?: string, mode?: 'compact' | 'fullscreen', ref?: string};
     type K5 = {story?: string};
@@ -531,6 +551,7 @@ export class InternalLinkProcessor {
             text: uriParams.text,
             single: uriParams.single,
             game: uriParams.game,
+            direct: uriParams.direct,
             free: uriParams.free,
             referer: getLinkReferer(uriParams)
           };
@@ -577,6 +598,7 @@ export class InternalLinkProcessor {
         compact?: string,
         story?: string,
         single?: string,
+        direct?: string,
         free?: string,
         ref?: string
       }
@@ -891,6 +913,20 @@ export class InternalLinkProcessor {
         const link = this.makeLink(INTERNAL_LINK_TYPE.STARS_TOPUP, uriParams);
         return this.processInternalLink(link);
       }
+    });
+
+    addAnchorListener<{}>({
+      name: 'stars',
+      protocol: 'tg',
+      callback: () => showStarsPopup()
+    });
+
+    (['ton', 'grams'] as const).forEach((name) => {
+      addAnchorListener<{}>({
+        name,
+        protocol: 'tg',
+        callback: () => showStarsPopup({ton: true})
+      });
     });
 
     addAnchorListener<{pathnameParams: ['share', 'url'], uriParams: {url?: string, text?: string}}>({
@@ -1438,6 +1474,43 @@ export class InternalLinkProcessor {
       });
     }
 
+    if(link.direct !== undefined) {
+      const peer = await this.resolveLinkUsername(link.domain, managers);
+      if(!peer) {
+        return;
+      }
+
+      // a chat with no direct messages opens itself, as in tdesktop
+      const monoforumId = peer._ === 'channel' && !peer.pFlags.monoforum ? peer.linked_monoforum_id : undefined;
+      if(monoforumId !== undefined) {
+        // the resolved channel comes without its direct messages chat, which the full info brings
+        let isKnown = await managers.appChatsManager.hasChat(monoforumId);
+        if(!isKnown) {
+          try {
+            await managers.appProfileManager.getChannelFull(peer.id);
+          } catch(err) {
+            // * the channel is not opened in their place, as in tdesktop
+            this.showUsernameResolveError(err as ApiError, managers);
+            return;
+          }
+
+          isKnown = await managers.appChatsManager.hasChat(monoforumId, true);
+        }
+
+        if(isSessionLeaving(getManagersSession(managers))) {
+          return;
+        }
+
+        if(isKnown) {
+          return appImManager.setInnerPeer({
+            peerId: monoforumId.toPeerId(true),
+            stack: link.stack,
+            text: link.text
+          });
+        }
+      }
+    }
+
     const postId = link.post ? +link.post : undefined;
     const commentId = link.comment ? +link.comment : undefined;
     const threadId = link.thread ? +link.thread : undefined;
@@ -1949,16 +2022,22 @@ export class InternalLinkProcessor {
   };
 
   public processListLink = async(link: InternalLink.InternalLinkAddList) => {
+    const managers = bindManagersToSession(this.managers);
     let chatlistInvite: ChatlistsChatlistInvite;
     try {
-      chatlistInvite = await this.managers.filtersStorage.checkChatlistInvite(link.slug);
+      chatlistInvite = await managers.filtersStorage.checkChatlistInvite(link.slug);
     } catch(err) {
-      if((err as ApiError).type === 'INVITE_SLUG_EXPIRED') {
-        toastNew({langPackKey: 'SharedFolder.Link.Expired'});
+      if(toastLinkRefused(err as ApiError, 'SharedFolder.Link.Expired', managers)) {
         return;
       }
 
       throw err;
+    }
+
+    // * the owner took every chat out of it: tdesktop and Android say the same as for a broken link
+    if(chatlistInvite._ === 'chatlists.chatlistInvite' && !chatlistInvite.peers.length) {
+      toastNew({langPackKey: 'SharedFolder.Link.Expired'});
+      return;
     }
 
     showSharedFolderInvitePopup({

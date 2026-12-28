@@ -44,7 +44,6 @@ vi.mock('@stores/contentSettings', () => ({
     sensitiveEnabled: () => false,
     sensitiveCanChange: () => false,
     needAgeVerification: () => false,
-    ageVerified: () => false,
     ignoredRestrictionReasons: () => new Set<string>()
   })
 }));

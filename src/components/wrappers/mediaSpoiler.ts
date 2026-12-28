@@ -222,7 +222,7 @@ async function onSensitiveMediaSpoilerClick(options: {
   const [
     {default: useContentSettings},
     {default: confirmationPopup},
-    {default: createAgeVerification},
+    {showAgeVerificationPopup},
     {toastNew},
     {default: rootScope}
   ] = await Promise.all([
@@ -250,11 +250,7 @@ async function onSensitiveMediaSpoilerClick(options: {
       return;
     }
 
-    createAgeVerification().then((verified) => {
-      if(verified) {
-        clearSensitiveSpoilers();
-      }
-    });
+    showAgeVerificationPopup({onVerify: clearSensitiveSpoilers});
     return;
   }
 

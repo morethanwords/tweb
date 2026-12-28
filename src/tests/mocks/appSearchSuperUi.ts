@@ -20,7 +20,7 @@ vi.mock('@components/popups/reportAd', () => ({}));
 vi.mock('@components/wrappers/senderToPeer', stub);
 vi.mock('@components/wrappers/getChatMembersString', stub);
 vi.mock('@components/wrappers/getUserStatusString', stub);
-vi.mock('@components/wrappers/document', stub);
+vi.mock('@components/wrappers/document', () => ({default: vi.fn(() => document.createElement('div'))}));
 vi.mock('@components/wrappers/photo', stub);
 vi.mock('@components/wrappers/video', stub);
 vi.mock('@components/wrappers/sticker', stub);

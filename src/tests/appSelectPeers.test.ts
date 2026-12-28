@@ -316,6 +316,50 @@ describe('selector dialog readiness', () => {
   });
 });
 
+describe('selector folder paging', () => {
+  const PINNED_INDEX = 1e9;
+
+  // * the first page's last chat is pinned among all chats, and is an ordinary one in the folder
+  async function getOffsets(fields: object = {}) {
+    const offsets: number[] = [];
+    const selector = Object.assign(Object.create(AppSelectPeers.prototype), {
+      folderId: 7,
+      selectedFolderId: 7,
+      offsetIndex: 0,
+      query: '',
+      peerType: ['dialogs'],
+      tempIds: {},
+      loadedWhat: {dialogs: false, archived: false, contacts: false},
+      renderedPeerIds: new Set(),
+      renderSaved: async() => {},
+      renderResultsFunc: async() => {},
+      managers: {
+        dialogsStorage: {
+          getDialogs: async({offsetIndex}: {offsetIndex: number}) => {
+            offsets.push(offsetIndex);
+            // * a wrong place gives the first page again: a few times are enough to see it
+            const isEnd = offsetIndex === 100 || offsets.length === 5;
+            return {dialogs: isEnd ? [] : [{peerId: 5, index_0: PINNED_INDEX, index_3: 100}], isEnd};
+          },
+          getDialogIndexKeyByFilterId: async() => 'index_3'
+        }
+      },
+      ...fields
+    });
+
+    await selector.getMoreDialogs();
+    return offsets;
+  }
+
+  it('goes on from the last chat\'s place in the folder, not from its place among all chats', async() => {
+    expect(await getOffsets()).toEqual([0, 100]);
+  });
+
+  it('goes on to the next page when the rights leave none of the first one\'s chats', async() => {
+    expect(await getOffsets({chatRightsActions: ['send_plain'], filterByRights: async() => false})).toEqual([0, 100]);
+  });
+});
+
 describe('selector channel members paging', () => {
   const range = (from: number, to: number) => Array.from({length: to - from + 1}, (_, i) => (from + i).toPeerId());
 

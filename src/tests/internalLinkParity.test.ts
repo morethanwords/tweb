@@ -6,7 +6,9 @@ import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import pause from '@helpers/schedulers/pause';
 import {startAccountSwitch, switchAccountOnCall} from '@/tests/helpers/accountSwitch';
 import apiError from '@/tests/helpers/apiError';
+import {makeMessageBubble} from '@/tests/helpers/messageBubble';
 import {makePaymentForm} from '@/tests/mocks/paymentForm';
+import {NULL_PEER_ID} from '@appManagers/constants';
 import {registerAccountBinder} from '@lib/accounts/bindManagersToAccount';
 
 const mocks = vi.hoisted(() => ({
@@ -882,10 +884,18 @@ describe('folder links the server refuses', () => {
   const openFolder = () => expect(click('addlist', 'https://t.me/addlist/AbCd')).resolves.toBeUndefined();
 
   test.each([
-    ['has expired', apiError('INVITE_SLUG_EXPIRED'), 'SharedFolder.Link.Expired']
+    ['has expired', apiError('INVITE_SLUG_EXPIRED'), 'SharedFolder.Link.Expired'],
+    ['is broken', apiError('INVITE_SLUG_INVALID'), 'SharedFolder.Link.Expired'],
+    UNREADABLE
   ])('say so when the answer to the link %s', async(_, error, langPackKey) => {
     await expectRefusalSaid(mocks.checkChatlistInvite, error, openFolder, langPackKey);
     expect(mocks.checkChatlistInvite).toHaveBeenCalledWith('AbCd');
+  });
+
+  test('say so when no chat is left in the folder', async() => {
+    mocks.checkChatlistInvite.mockResolvedValueOnce({_: 'chatlists.chatlistInvite', pFlags: {}, title: {_: 'textWithEntities', text: 'Boats', entities: []}, peers: [], chats: [], users: []});
+    await openFolder();
+    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'SharedFolder.Link.Expired'});
   });
 
   test('say nothing of the link when the failure is not a refusal of it', async() => {
@@ -1202,9 +1212,35 @@ describe('story links in a message that shows a story', () => {
   });
 });
 
+describe('links with their section in capitals', () => {
+  test('open the sticker set by its name as it is spelled', async() => {
+    const {default: showStickersPopup} = await import('@components/popups/stickers');
+    const {default: wrapUrl} = await import('@lib/richTextProcessor/wrapUrl');
+    const href = 'https://t.me/AddStickers/CatsPack';
+
+    await click(wrapUrl(href).onclick!, href);
+
+    expect(showStickersPopup).toHaveBeenCalledWith({_: 'inputStickerSetShortName', short_name: 'CatsPack'}, false);
+  });
+});
+
 describe('links to a channel\'s direct messages', () => {
   const MONOFORUM_ID = 1000000002 as ChatId;
   const LINKED = {...CHANNEL, linked_monoforum_id: MONOFORUM_ID};
+
+  test.each([
+    ['im', 'https://t.me/durov?direct'],
+    ['tg_resolve', 'tg://resolve?domain=durov&direct']
+  ])('open them from %s, loading the chat first when it is not known', async(handler, href) => {
+    mocks.resolveUsername.mockResolvedValue(LINKED);
+    mocks.hasChat.mockResolvedValueOnce(false).mockResolvedValue(true);
+    mocks.getChannelFull.mockResolvedValue({_: 'channelFull'});
+    await click(handler, href);
+
+    expect(mocks.setInnerPeer).toHaveBeenCalledWith(expect.objectContaining({peerId: MONOFORUM_ID.toPeerId(true)}));
+    expect(mocks.getChannelFull).toHaveBeenCalledWith(LINKED.id);
+    expect(mocks.openUsername).not.toHaveBeenCalled();
+  });
 
   test('open the channel itself when it takes no direct messages', async() => {
     mocks.resolveUsername.mockResolvedValue(CHANNEL);
@@ -1214,17 +1250,51 @@ describe('links to a channel\'s direct messages', () => {
     expect(mocks.setInnerPeer).not.toHaveBeenCalled();
   });
 
-  test.each([
-    ['is refused', () => mocks.getChannelFull.mockRejectedValueOnce({type: 'CHANNEL_PRIVATE'})],
-    ['comes without it', () => mocks.getChannelFull.mockResolvedValueOnce({_: 'channelFull'})]
-  ])('open the channel itself when the full info that brings their chat %s', async(_, setUp) => {
+  test('open the channel itself when its full info comes without their chat', async() => {
     mocks.resolveUsername.mockResolvedValue(LINKED);
     mocks.hasChat.mockResolvedValue(false);
-    setUp();
+    mocks.getChannelFull.mockResolvedValueOnce({_: 'channelFull'});
     await click('im', 'https://t.me/durov?direct');
 
     expect(mocks.openUsername).toHaveBeenCalledWith(expect.objectContaining({userName: 'durov'}));
     expect(mocks.setInnerPeer).not.toHaveBeenCalled();
+  });
+
+  test('open nothing, and say so, when the full info that brings their chat is refused', async() => {
+    mocks.resolveUsername.mockResolvedValue(LINKED);
+    mocks.hasChat.mockResolvedValue(false);
+    mocks.getChannelFull.mockRejectedValueOnce({type: 'CHANNEL_PRIVATE'});
+    await click('im', 'https://t.me/durov?direct');
+
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({langPackKey: 'Error.AnError'}));
+    expect(mocks.openUsername).not.toHaveBeenCalled();
+    expect(mocks.setInnerPeer).not.toHaveBeenCalled();
+  });
+
+  test('open nothing once the tab is leaving the account', async() => {
+    mocks.resolveUsername.mockResolvedValue(LINKED);
+    mocks.hasChat.mockResolvedValue(false);
+    switchAccountOnCall(mocks.getChannelFull);
+    await click('im', 'https://t.me/durov?direct');
+
+    expect(mocks.getChannelFull).toHaveBeenCalled();
+    expect(mocks.setInnerPeer).not.toHaveBeenCalled();
+  });
+});
+
+describe('balance links', () => {
+  test.each([
+    ['tg://stars', 'tg_stars', []],
+    ['tg://ton', 'tg_ton', [{ton: true}]],
+    ['tg://grams', 'tg_grams', [{ton: true}]]
+  ])('%s opens its balance', async(href, handler, args) => {
+    const [{default: wrapUrl}, {default: showStarsPopup}] = await Promise.all([
+      import('@lib/richTextProcessor/wrapUrl'),
+      import('@components/popups/stars')
+    ]);
+    expect(wrapUrl(href).onclick).toBe(handler);
+    await click(handler, href);
+    expect(vi.mocked(showStarsPopup).mock.calls).toEqual([args]);
   });
 });
 
@@ -1359,5 +1429,56 @@ describe('affiliate links to a bot', () => {
 
     expect(mocks.resolveUsername).not.toHaveBeenCalled();
     expect(mocks.openUsername).toHaveBeenCalledWith(expect.objectContaining({userName: 'somebot', startParam: 'hello'}));
+  });
+});
+
+describe('a bot command tapped in a message', () => {
+  const GROUP = (77 as ChatId).toPeerId(true);
+  const sendText = vi.fn();
+  const users: Record<number, object> = {
+    5: {_: 'user', id: 5, pFlags: {bot: true}, username: 'first_bot'},
+    6: {_: 'user', id: 6, pFlags: {}, username: 'person'}
+  };
+
+  async function tap(message: object, isAnyGroup = true, bot = '') {
+    const {default: appImManager} = await import('@lib/appImManager');
+    mocks.getUser.mockImplementation((id: UserId) => users[+id]);
+    Object.assign(appImManager.chat, {
+      peerId: GROUP,
+      isAnyGroup,
+      input: undefined,
+      getMessage: () => message,
+      managers: {appMessagesManager: {sendText}}
+    });
+    const bubble = makeMessageBubble(GROUP, 1);
+    // * the link as the message's text has it
+    const {default: wrapRichText} = await vi.importActual<typeof import('@lib/richTextProcessor/wrapRichText')>('@lib/richTextProcessor/wrapRichText');
+    const command = '/help' + (bot && '@' + bot);
+    bubble.append(wrapRichText(command, {
+      entities: [{_: 'messageEntityBotCommand', offset: 0, length: command.length}],
+      passEntities: {messageEntityBotCommand: true}
+    }));
+    const anchor = bubble.querySelector('a');
+    sendText.mockClear();
+    (window as any).execBotCommand(anchor);
+    await vi.waitFor(() => expect(sendText).toHaveBeenCalled());
+    return sendText.mock.lastCall![0].text;
+  }
+
+  const from = (id: number, fwdFromId?: number) => ({_: 'message', pFlags: {}, fromId: id.toPeerId(false), fwdFromId: fwdFromId?.toPeerId(fwdFromId === 77)});
+
+  test('in a group is addressed to the bot that wrote it, a forwarded one\'s too', async() => {
+    expect(await tap(from(5))).toBe('/help@first_bot');
+    expect(await tap(from(6, 5))).toBe('/help@first_bot');
+    // a channel's post forwarded by the bot
+    expect(await tap(from(5, 77))).toBe('/help@first_bot');
+    // a message of someone who hides their account, forwarded by the bot
+    expect(await tap({...from(5), fwdFromId: NULL_PEER_ID})).toBe('/help@first_bot');
+  });
+
+  test('is sent as it is when a person wrote it, it names its bot or the chat is private', async() => {
+    expect(await tap(from(6))).toBe('/help');
+    expect(await tap(from(5), true, 'other_bot')).toBe('/help@other_bot');
+    expect(await tap(from(5), false)).toBe('/help');
   });
 });

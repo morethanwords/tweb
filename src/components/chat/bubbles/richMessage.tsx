@@ -17,6 +17,8 @@ import {getRichMessageBubbleEdges, isRichMessageFullWidth, isRichMessagePart, ri
 import {RichQuoteRest, setRichQuotePage} from '@components/chat/richQuoteSources';
 import {reachesRichQuote} from '@lib/richQuote';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import getMessageTextVersion from '@appManagers/utils/messages/getMessageTextVersion';
+import deepEqual from '@helpers/object/deepEqual';
 import type Chat from '@components/chat/chat';
 import changeBubble from '@components/chat/changeBubble';
 import {restartReveal} from '@components/messageSpoilerOverlay/reveal';
@@ -70,7 +72,9 @@ export function RichMessageBubble(props: {
   const richMessage = () => readReactiveInstantViewValue(props.richMessage);
   const page = () => readReactiveInstantViewValue(props.page);
   const sourceRevision = () => props.sourceRevision === undefined ? 0 : readReactiveInstantViewValue(props.sourceRevision);
-  const fullPageKey = () => `${message().peerId}:${message().mid}:${sourceRevision()}`;
+  const messageKey = () => `${message().peerId}:${message().mid}`;
+  const textKey = () => `${messageKey()}:${getMessageTextVersion(message())}`;
+  const fullPageKey = () => `${messageKey()}:${sourceRevision()}`;
   const phase = (): MessageTextPhase => props.phase === undefined ?
     (props.streaming !== undefined && readReactiveInstantViewValue(props.streaming) ? 'streaming' : 'final') :
     readReactiveInstantViewValue(props.phase);
@@ -294,12 +298,20 @@ export function RichMessageBubble(props: {
     }, rollback);
   };
 
-  createEffect(on([fullPageKey, richMessage, navigationDisabled], ([key, source, blocked], previous) => {
+  createEffect(on([fullPageKey, richMessage, navigationDisabled, textKey], ([key, source, blocked, currentTextKey], previous) => {
     if(previous && (key !== previous[0] || source !== previous[1] || blocked !== previous[2])) {
       ++requestGeneration;
       fullPageRequest = undefined;
       pendingAnchorJump = undefined;
-      setFullPage(undefined);
+      // the whole text read stays open under new reactions, as on iOS
+      // drawn anew after it was read, the message is whole from the start
+      const opened = fullPage()?.page ?? (previous[1] && !isRichMessagePart(previous[1]) ? richMessageToPage(previous[1]) : undefined);
+      const keepsOpened = opened &&
+        !blocked &&
+        currentTextKey === previous[3] &&
+        isRichMessagePart(source) &&
+        deepEqual(source.blocks, previous[1].blocks.slice(0, source.blocks.length));
+      setFullPage(keepsOpened ? {key, page: opened} : undefined);
       setOptimisticRichMessage(undefined);
       setLoading(false);
     }

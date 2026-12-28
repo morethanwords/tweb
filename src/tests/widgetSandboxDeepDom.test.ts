@@ -39,8 +39,8 @@ const engine = createPreparedEngines(() => bundle);
 
 async function run(html: string, route: Route, parser: Parser, logs = 1, policy: 'strict' | 'compat' = 'strict') {
   const {module, snapshot} = await engine(route === 'asyncify' ? 'asyncify' : 'plain');
-  // Allow extra CPU time for the deep parse5 fallback so this test isolates stack limits.
-  const config = {...LIMIT_DEFAULTS, cpuLimitMs: 5000, visible: true, viewport: {innerWidth: 300, innerHeight: 300, dpr: 1}, theme: 'light' as const};
+  // Allow extra CPU time so this test isolates stack limits: it is taken by the clock, which a busy machine stretches.
+  const config = {...LIMIT_DEFAULTS, cpuLimitMs: 30_000, visible: true, viewport: {innerWidth: 300, innerHeight: 300, dpr: 1}, theme: 'light' as const};
   const lines: string[] = [], errors: string[] = [], rendered: any[] = [];
   let dead = '';
   const validator = new Validator(() => {}, {colorScheme: 'light', scope: 'shadow'});
@@ -225,6 +225,8 @@ describe('the renderer core on a deep document', () => {
   });
 
   const N = 1500;
+  // took up to 51 s in a full run on a busy machine, seconds on its own; the tests check depth, not speed
+  const BUILD_LIMIT = 180_000;
   const nested = (heavy: (i: number) => boolean) => {
     const ops: object[] = [
       {op: 'el', id: 6, tag: 'html', attrs: [], adopt: 'html'},
@@ -250,7 +252,7 @@ describe('the renderer core on a deep document', () => {
     expect(reported[0].count).toBeGreaterThan(16);
     // Check the inline filter because jsdom does not apply the cascade layer that clears the stylesheet filter.
     expect((root.querySelector(`[data-k="n${N - 1}"]`) as HTMLElement).style.getPropertyValue('filter')).toBe('');
-  });
+  }, BUILD_LIMIT);
 
   it('hides, shows and removes 1500 nested levels whole', async() => {
     const {ops, posted, root} = renderWidget();
@@ -265,5 +267,5 @@ describe('the renderer core on a deep document', () => {
     await frames();
     expect(limitMessages(posted)).toEqual([]);
     expect(root.querySelectorAll('div[data-k]')).toHaveLength(0);
-  });
+  }, BUILD_LIMIT);
 });

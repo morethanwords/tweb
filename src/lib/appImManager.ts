@@ -1182,6 +1182,7 @@ export class AppImManager extends EventListenerBase<{
 
   public async openWebApp(options: Partial<RequestWebViewOptions> & {
     onClose?: () => void,
+    onAgeVerified?: () => void,
     joinChat?: {
       queryId: Long,
       flow: JoinChatFlow,
@@ -1199,14 +1200,15 @@ export class AppImManager extends EventListenerBase<{
       data: JSON.stringify(themeController.getThemeParamsForWebView())
     };
 
-    const onClose = options.onClose;
+    const {onClose, onAgeVerified} = options;
     const joinChat = options.joinChat;
     delete options.onClose; // to avoid passing it to the worker
+    delete options.onAgeVerified;
     delete options.joinChat;
 
     const cacheKey = getWebAppCacheKey(options, joinChat?.queryId);
     const inPopup = !IS_WEB_APP_BROWSER_SUPPORTED || !!options.forcePopup;
-    const launch = (release: () => void) => this.launchWebApp(managers, options, {botId, cacheKey, onClose, joinChat, release, inPopup});
+    const launch = (release: () => void) => this.launchWebApp(managers, options, {botId, cacheKey, onClose, onAgeVerified, joinChat, release, inPopup});
     // an app in a popup of its own (age verification, a browser without the in-app one) is its caller's, as each one
     // is told how it closed: only a page of the in-app browser is the one launch of its app
     if(inPopup) {
@@ -1235,13 +1237,18 @@ export class AppImManager extends EventListenerBase<{
       managers.appBotsManager.allowSendMessage(botId).catch(noop);
     }
 
+    if(!launched && isInAppBrowserShown()) {
+      this.dispatchEvent('web_app_opened');
+    }
+
     return opened;
   }
 
-  private async launchWebApp(managers: AppManagers, options: Partial<RequestWebViewOptions>, {botId, cacheKey, onClose, joinChat, release, inPopup}: {
+  private async launchWebApp(managers: AppManagers, options: Partial<RequestWebViewOptions>, {botId, cacheKey, onClose, onAgeVerified, joinChat, release, inPopup}: {
     botId: BotId,
     cacheKey: string,
     onClose?: () => void,
+    onAgeVerified?: () => void,
     joinChat: Parameters<AppImManager['openWebApp']>[0]['joinChat'],
     release: () => void,
     inPopup: boolean
@@ -1323,6 +1330,7 @@ export class AppImManager extends EventListenerBase<{
         attachMenuBot: options.attachMenuBot,
         cacheKey,
         onClose: webAppOnClose,
+        onAgeVerified,
         onClosing: release,
         joinChat: joinChatQueryIds ? {queryIds: joinChatQueryIds} : undefined
       };
@@ -1334,6 +1342,7 @@ export class AppImManager extends EventListenerBase<{
         showWebAppPopup(webAppOptions);
       } else {
         await openWebAppInAppBrowser(webAppOptions);
+        this.dispatchEvent('web_app_opened');
       }
     } catch(err) {
       if(joinChat) {
@@ -1346,6 +1355,8 @@ export class AppImManager extends EventListenerBase<{
         });
       } else if(joinChat) {
         throw err;
+      } else {
+        toastError(err as ApiError, 'open web app error', managers);
       }
     }
   }

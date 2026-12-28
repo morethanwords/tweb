@@ -15,6 +15,7 @@ import {MyMessage} from '@appManagers/appMessagesManager';
 import {MyPhoto} from '@appManagers/appPhotosManager';
 import canSaveMessageMedia from '@appManagers/utils/messages/canSaveMessageMedia';
 import {getMediaFromMessageOrRich} from '@appManagers/utils/messages/getMediaFromMessage';
+import {getRichMessageFile} from '@appManagers/utils/richMessage/getRichMessageMedia';
 import wrapRichText from '@richTextProcessor/wrapRichText';
 import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
 import type {ChatFeedSink} from '@components/chat/feedActions';
@@ -125,7 +126,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
 
         const isForDocument = this.searchContext?.inputFilter._ === 'inputMessagesFilterDocument';
         const {mid, peerId} = item;
-        const media = getMediaFromMessageOrRich(item);
+        const media = this.getMedia(item);
 
         if(!media || mid === undefined || peerId === undefined) return;
 
@@ -263,6 +264,12 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     };
 
     this.content.caption.addEventListener('click', onClick, {capture: true});
+  }
+
+  /** The media of a message in the list that is open: among the files, a rich message is there for its file */
+  private getMedia(...[message, index]: Parameters<typeof getMediaFromMessageOrRich>): ReturnType<typeof getMediaFromMessageOrRich> {
+    return getRichMessageFile(message as MyMessage, this.searchContext?.inputFilter._)?.document as MyDocument | undefined ||
+      getMediaFromMessageOrRich(message, index);
   }
 
   protected getMessageByPeer(peerId: PeerId, mid: number) {
@@ -419,7 +426,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     const target = this.target;
     if(!target) return;
     const {message, index} = target;
-    const media = getMediaFromMessageOrRich(message, index);
+    const media = this.getMedia(message, index);
     if(!media) return;
     appDownloadManager.downloadToDisc({media, queueId: this.getDownloadQueueId()});
   };
@@ -430,7 +437,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     const {message, index} = target;
     copyMessageMediaWithFeedback({
       message,
-      media: getMediaFromMessageOrRich(message, index),
+      media: this.getMedia(message, index),
       index,
       video: this.getShownVideo(),
       button: this.btnMenuCopy,
@@ -464,7 +471,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   };
 
   private getPhotoId({message, index}: AppMediaViewerTargetType) {
-    return (getMediaFromMessageOrRich(message, index) as MyPhoto).id;
+    return (this.getMedia(message, index) as MyPhoto).id;
   }
 
   onSetMainPhotoClick = async() => {
@@ -486,7 +493,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       this.author.nameEl.append(i18n('SponsoredMessageAd'));
     }
 
-    const media = getMediaFromMessageOrRich(message);
+    const media = this.getMedia(message);
     const loadPromises: Promise<any>[] = [];
     const richTextOptions: Parameters<typeof wrapRichText>[1] = {
       maxMediaTimestamp: ((media as MyDocument)?.type === 'video' && (media as MyDocument).duration) || undefined,
@@ -654,7 +661,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       let item = cache.get(thumbKey);
       if(!item) {
         const targetMessage = this.getTargetMessage(target);
-        const media = targetMessage && getMediaFromMessageOrRich(targetMessage, target.index) as MyPhoto | MyDocument;
+        const media = targetMessage && this.getMedia(targetMessage, target.index) as MyPhoto | MyDocument;
         if(!media) {
           break;
         }
@@ -813,7 +820,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     const peerId = message.peerId ?? NULL_PEER_ID;
     const fwdFrom = (message as Message.message).fwd_from;
     const fromId = (fwdFrom && !message.fromId ? getFwdFromName(fwdFrom) : message.fromId) ?? NULL_PEER_ID;
-    const media = getMediaFromMessageOrRich(message, index);
+    const media = this.getMedia(message, index);
 
     const isSponsored = !!(message as Message.message).pFlags.sponsored || !message.fromId;
     const noAuthor = isSponsored;

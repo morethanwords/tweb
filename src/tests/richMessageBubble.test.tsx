@@ -146,18 +146,20 @@ describe('RichMessageBubble Read More lifecycle', () => {
   });
 
   function mountPart() {
+    const [state, setState] = createSignal({message: message(), rich: richMessage(), revision: 1});
     const host = document.createElement('div');
     document.body.append(host);
-    const value = richMessage();
     const dispose = render(() => (
       <RichMessageBubble
-        message={message()}
-        richMessage={value}
-        page={page(value)}
+        message={() => state().message}
+        richMessage={() => state().rich}
+        page={() => page(state().rich)}
         phase="final"
+        sourceRevision={() => state().revision}
       />
     ), host);
-    return {host, unmount: () => (dispose(), host.remove())};
+    const edit = (changes: Partial<ReturnType<typeof state>>) => setState({...state(), ...changes});
+    return {host, edit, unmount: () => (dispose(), host.remove())};
   }
 
   test('drops an in-flight page when links become disabled and allows a fresh request later', async() => {
@@ -236,25 +238,45 @@ describe('RichMessageBubble Read More lifecycle', () => {
     host.remove();
   });
 
-  test('drops the cached full page when the source revision advances', async() => {
+  test('new reactions leave a message read whole open and ask for nothing', async() => {
+    const whole = richMessage(false);
+    richMessageMocks.getRichMessage.mockResolvedValueOnce(whole);
+    const {host, edit, unmount} = mountPart();
+
+    host.querySelector('button')!.click();
+    await vi.waitFor(() => expect(richMessageMocks.readPage?.()?.blocks).toBe(whole.blocks));
+
+    for(const revision of [2, 3]) {
+      edit({rich: richMessage(), revision});
+      await Promise.resolve();
+      expect(richMessageMocks.readPage?.()?.blocks).toBe(whole.blocks);
+      expect(host.querySelector('button')).toBeNull();
+    }
+    expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(1);
+
+    unmount();
+  });
+
+  test('an edit of the text folds a message read whole though its part is the same: the rest may be what changed', async() => {
+    richMessageMocks.getRichMessage.mockResolvedValueOnce(richMessage(false));
+    const {host, edit, unmount} = mountPart();
+
+    host.querySelector('button')!.click();
+    await vi.waitFor(() => expect(host.querySelector('button')).toBeNull());
+
+    edit({message: {...message(), edit_date: 2}, rich: richMessage(), revision: 2});
+    await vi.waitFor(() => expect(host.querySelector('button')).not.toBeNull());
+
+    unmount();
+  });
+
+  test('drops the cached full page when an edit changes the part', async() => {
     const first = richMessage(false);
     const second = richMessage(false);
     richMessageMocks.getRichMessage
     .mockResolvedValueOnce(first)
     .mockResolvedValueOnce(second);
-    const [sourceRevision, setSourceRevision] = createSignal(1);
-    const host = document.createElement('div');
-    document.body.append(host);
-    const value = richMessage();
-    const dispose = render(() => (
-      <RichMessageBubble
-        message={message()}
-        richMessage={value}
-        page={page(value)}
-        phase="final"
-        sourceRevision={sourceRevision}
-      />
-    ), host);
+    const {host, edit, unmount} = mountPart();
 
     host.querySelector('button')!.click();
     await vi.waitFor(() => expect(richMessageMocks.readPage?.()?.blocks).toBe(first.blocks));
@@ -262,7 +284,7 @@ describe('RichMessageBubble Read More lifecycle', () => {
     expect(host.querySelector('button')).toBeNull();
     expect(richMessageMocks.openInstantView).not.toHaveBeenCalled();
 
-    setSourceRevision(2);
+    edit({rich: {...richMessage(), blocks: [paragraph(plain('edited'))]}, revision: 2});
     await vi.waitFor(() => expect(host.querySelector('button')).not.toBeNull());
     expect(richMessageMocks.readPage?.()?.pFlags.part).toBe(true);
     host.querySelector('button')!.click();
@@ -270,8 +292,7 @@ describe('RichMessageBubble Read More lifecycle', () => {
     expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(2);
     expect(richMessageMocks.openInstantView).not.toHaveBeenCalled();
 
-    dispose();
-    host.remove();
+    unmount();
   });
 
   test('does not publish async page or queued layout work after disposal', async() => {
@@ -325,6 +346,34 @@ describe('RichMessageBubble Read More lifecycle', () => {
     expect(host.querySelector('button')).toBeNull();
 
     unmount();
+  });
+
+  test('new reactions leave a message drawn whole from the start open, too', async() => {
+    const whole = richMessage(false);
+    whole.blocks.push(paragraph(plain('the rest')));
+    const [state, setState] = createSignal({rich: whole, revision: 1});
+    const host = document.createElement('div');
+    document.body.append(host);
+    const dispose = render(() => (
+      <RichMessageBubble
+        message={message()}
+        richMessage={() => state().rich}
+        page={() => page(state().rich)}
+        phase="final"
+        sourceRevision={() => state().revision}
+      />
+    ), host);
+
+    for(const revision of [2, 3]) {
+      setState({rich: richMessage(), revision});
+      await Promise.resolve();
+      expect(host.querySelector('button')).toBeNull();
+      expect(richMessageMocks.readPage?.()?.blocks).toBe(whole.blocks);
+    }
+    expect(richMessageMocks.getRichMessage).not.toHaveBeenCalled();
+
+    dispose();
+    host.remove();
   });
 
   test('with the a11y layer, the focus goes from "Read more", gone, to the message it opened', async() => {

@@ -1,6 +1,6 @@
 import type {MessageEntity, PageBlock, PageListItem, PageListOrderedItem, RichMessage, RichText} from '@layer';
 import type {LocalTextWithEntities} from '@types';
-import {MARKDOWN_ENTITIES, MARKDOWN_ENTITIES_TYPES} from '@lib/richTextProcessor';
+import {MARKDOWN_ADDRESS, MARKDOWN_ENTITIES, MARKDOWN_ENTITIES_TYPES} from '@lib/richTextProcessor';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
 import findRichText from '@lib/richTextProcessor/findRichText';
 import {EMPTY_RICH_TEXT} from '@lib/richTextProcessor/concatRichText';
@@ -35,7 +35,8 @@ import {
  * found by a scan. Beside tdesktop's reading: `_-_` is the underline Telegram's markdown here has, a blank line between
  * two paragraphs stays (a message's paragraphs have no space between them), an ordered list keeps the number it starts
  * at, a line of backticks with more of them after is inline code rather than a fence, code spans are CommonMark's
- * (a run of backticks to the next as long), and what would make a message the server refuses stays text.
+ * (a run of backticks to the next as long), no marker opens in an address, as in what is typed and sent, and what would
+ * make a message the server refuses stays text.
  */
 
 // tdesktop's: no longer than a rich message, nor kMaxMarkdownImportLength; quotes no deeper than kMaxMarkdownQuoteDepth
@@ -74,7 +75,7 @@ const allot = (parse: Parse, blocks = 1) => (parse.blocks -= blocks) >= 0;
 export function linkUrl(inside: string) {
   const trimmed = inside.trim(), close = trimmed.indexOf('>');
   // CommonMark's destination in angle brackets, which may hold spaces; else up to a title
-  const url = !trimmed.startsWith('<') ? trimmed.split(' ')[0] : close > 0 ? trimmed.slice(1, close) : '';
+  const url = !trimmed.startsWith('<') ? trimmed.split(' ', 1)[0] : close > 0 ? trimmed.slice(1, close) : '';
   if(!url) return;
   if(url.startsWith('mailto:')) return isRichTextEmail(url.slice('mailto:'.length)) ? url : undefined;
   const target = url.startsWith('www.') ? 'https://' + url : url;
@@ -128,6 +129,8 @@ function parseInline(text: string, parse: Parse, into: LocalTextWithEntities = {
     parse.marked = true;
   };
 
+  const address = new RegExp(MARKDOWN_ADDRESS, 'y');
+  let addressEnd = 0;
   let literalFrom = 0;
   const flush = (till: number) => into.text += text.slice(literalFrom, till);
   for(let i = 0; i < text.length;) {
@@ -183,7 +186,10 @@ function parseInline(text: string, parse: Parse, into: LocalTextWithEntities = {
         literalFrom = i = closeParen + 1;
         continue;
       }
-    } else {
+    } else if(ch === ':' || ch === '.') {
+      address.lastIndex = i;
+      if(i >= addressEnd && address.test(text)) addressEnd = address.lastIndex;
+    } else if(i >= addressEnd) {
       // tdesktop's order: a marker with no closer gives way to the next one at the same place (`**a*` is `*a` italic)
       const matched = MARKERS.some(({marker, entities, wordBounded}) => {
         if(!text.startsWith(marker, i) || (wordBounded && isWordChar(text[i - 1]))) return false;
@@ -576,7 +582,7 @@ export function pastedMarkdownOffer(text: string, message: RichMessage.richMessa
         {_: 'messageEntityTextUrl', offset: entity.offset, length: entity.length, url: 'mailto:' + target} :
         entity;
     });
-    // untrimmed: the comparison sees past the lines' spaces itself, and a trim of a long run of them is quadratic
+    // untrimmed: the comparison sees past the lines' spaces itself
     const [sentText, sentEntities] = parseMarkdown(text, [], true);
     if(formatting({text: plain.text, entities}) === formatting({text: sentText, entities: sentEntities})) return;
     // what the paste had round it, line breaks too: what is applied stands where the paste stood; a quote's or code's

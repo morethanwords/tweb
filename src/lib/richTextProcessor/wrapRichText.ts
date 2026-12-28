@@ -1,7 +1,6 @@
 import {BLANK_CHARACTER_REG_EXP, INVISIBLE_CHARACTER_REG_EXP, SITE_HASHTAGS} from '.';
 import buildURLHash from '@helpers/buildURLHash';
 import copy from '@helpers/object/copy';
-import encodeEntities from '@helpers/string/encodeEntities';
 import {MessageEntity} from '@layer';
 import encodeSpoiler from '@lib/richTextProcessor/encodeSpoiler';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
@@ -49,7 +48,6 @@ export type WrapRichTextOptions = Partial<{
   // Streamed reveals use this to retain code block formatting without queuing syntax highlighting on each frame.
   noCodeHighlight: boolean,
   wrappingDraft: boolean,
-  fromBot: boolean,
   noTextFormat: boolean,
   passEntities: Partial<{
     [_ in MessageEntity['_']]: boolean
@@ -493,8 +491,14 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           const target = (entity as MessageEntity & {richTextTarget?: string}).richTextTarget || fullEntityText;
           element = document.createElement('a');
           element.classList.add('phone-url');
-          (element as HTMLAnchorElement).href = encodeEntities('tel:' + target);
-          askBeforeOpening(element, replaceNonNumber(target) !== replaceNonNumber(fullEntityText) || !isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText));
+          (element as HTMLAnchorElement).href = 'tel:' + target;
+          const masked = replaceNonNumber(target) !== replaceNonNumber(fullEntityText) || !isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText);
+          askBeforeOpening(element, masked);
+          if(!masked && !options.wrappingDraft) {
+            element.setAttribute('aria-haspopup', 'menu');
+            element.setAttribute('aria-expanded', 'false');
+            element.setAttribute('onclick', 'onPhoneClick(this, event)');
+          }
         }
         break;
       }
@@ -517,7 +521,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         if(!options.noLinks && (window as any).openTonAddress) {
           element = document.createElement('a');
           element.classList.add('ton-address');
-          (element as HTMLAnchorElement).href = encodeEntities('tg://sendgrams?to=' + encodeURIComponent(fullEntityText));
+          (element as HTMLAnchorElement).href = 'tg://sendgrams?to=' + encodeURIComponent(fullEntityText);
           if(!contextExternal) {
             element.setAttribute('onclick', 'openTonAddress(this)');
             element.setAttribute('aria-haspopup', 'menu');
@@ -531,17 +535,15 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         // a press sends the command in the user's name: never one that is not the text it shows
         if(!options.noLinks && passEntities[entity._] && isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText)) {
           let command = fullEntityText.slice(1);
-          let bot: string | boolean | undefined;
+          let bot: string | undefined;
           let atPos: number;
           if((atPos = command.indexOf('@')) !== -1) {
             bot = command.slice(atPos + 1);
             command = command.slice(0, atPos);
-          } else {
-            bot = options.fromBot;
           }
 
           element = document.createElement('a');
-          (element as HTMLAnchorElement).href = encodeEntities('tg://bot_command?command=' + encodeURIComponent(command) + (bot ? '&bot=' + encodeURIComponent(bot) : ''));
+          (element as HTMLAnchorElement).href = 'tg://bot_command?command=' + encodeURIComponent(command) + (bot ? '&bot=' + encodeURIComponent(bot) : '');
           if(!contextExternal) {
             element.setAttribute('onclick', 'execBotCommand(this)');
           }
@@ -715,7 +717,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         if(!options.noLinks && !passEntities[entity._]) {
           const target = (entity as MessageEntity & {richTextTarget?: string}).richTextTarget || fullEntityText;
           element = document.createElement('a');
-          (element as HTMLAnchorElement).href = encodeEntities('mailto:' + target);
+          (element as HTMLAnchorElement).href = 'mailto:' + target;
           setBlankToAnchor(element as HTMLAnchorElement);
           askBeforeOpening(element, target.trim().toLowerCase() !== fullEntityText.trim().toLowerCase() || !isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText.trim(), BLANK_CHARACTER_REG_EXP));
         }

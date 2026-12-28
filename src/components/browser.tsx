@@ -93,7 +93,8 @@ type BrowserPageProps<T = {}> = T & {
   isDocument?: boolean,
 
   isConfirmationNeededOnClose?: () => void | boolean | Promise<unknown>,
-  needBackButton?: boolean,
+  // * a function, not a getter: `replace` goes through `reconcile`, which reads a getter once and keeps its value
+  needBackButton?: () => boolean,
   onBackClick?: () => void
 };
 
@@ -233,7 +234,7 @@ function BrowserHeaderTab(props: {
 }
 
 function pressBrowserBack([state, actions]: BrowserContextValue) {
-  if(state.page.needBackButton) {
+  if(state.page.needBackButton?.()) {
     state.page.onBackClick?.();
   } else {
     actions.close(state.page);
@@ -243,7 +244,7 @@ function pressBrowserBack([state, actions]: BrowserContextValue) {
 function BrowserHeader(props: {
 }) {
   const [state, actions] = useBrowserContext();
-  const needBackButton = createMemo(() => !!state.page.needBackButton);
+  const needBackButton = createMemo(() => !!state.page.needBackButton?.());
   const tabMap: Map<string, HTMLDivElement> = new Map();
 
   createEffect(() => {
@@ -1087,9 +1088,7 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
       dispose,
       isConfirmationNeededOnClose: webApp.isConfirmationNeededOnClose,
       content: webApp.body,
-      get needBackButton() {
-        return needBackButton();
-      },
+      needBackButton,
       onBackClick: webApp.onBackClick,
       cacheKey: webApp.cacheKey
     };
@@ -1640,9 +1639,18 @@ function Loader<T>(props: {
 }
 
 type InstantViewPageExtraProps = {
-  url: string,
   setAnchor: Setter<string | undefined>
 };
+
+// * none for a Markdown file, which has no address
+function getArticleCacheKey(url: string) {
+  try {
+    const {host, pathname, search} = new URL(url);
+    return `iv-${host}${pathname}${search}`;
+  } catch{
+    return undefined;
+  }
+}
 
 export function openInstantViewInAppBrowser({
   webPageId: _webPageId,
@@ -1661,7 +1669,8 @@ export function openInstantViewInAppBrowser({
   }
 
   const TEST_PART = false;
-  let hadCachedPage = typeof(cachedPage) !== 'string';
+  const isLink = typeof(cachedPage) === 'string';
+  let hadCachedPage = !isLink;
   let url: string;
   if(hadCachedPage) {
     assumeType<Page>(cachedPage);
@@ -1679,17 +1688,15 @@ export function openInstantViewInAppBrowser({
     url = cachedPage as string;
     cachedPage = undefined;
     anchor = new URL(url).hash;
+  }
 
-    const page = lastContext?.[0].page as BrowserPageProps<InstantViewPageExtraProps> | undefined;
-    if(/* anchor &&  */page?.setAnchor && page.url) {
-      const u1 = new URL(page.url);
-      const u2 = new URL(url);
-      u2.hash = u1.hash = '';
-      if(u1.hostname === u2.hostname && u1.pathname === u2.pathname) {
-        page.setAnchor(anchor);
-        return;
-      }
+  const cacheKey = getArticleCacheKey(url);
+  if(cacheKey && showOpenPage(cacheKey)) {
+    // * a link with no anchor leads to the start; opened from its message, the article stays where it was read to
+    if(isLink || anchor) {
+      (findOpenPage(cacheKey) as BrowserPage<InstantViewPageExtraProps>).setAnchor(anchor);
     }
+    return;
   }
 
   const initialCachedPage = cachedPage;
@@ -1813,7 +1820,10 @@ export function openInstantViewInAppBrowser({
         </Show>
       ),
 
-      url,
+      // * one that failed to load is loaded anew by the next press
+      get cacheKey() {
+        return !pageResource.error && (pageResource.loading || pageResource()?.blocks.length) ? cacheKey : undefined;
+      },
       setAnchor
     };
 

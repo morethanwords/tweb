@@ -122,6 +122,7 @@ import createObservedState, {wrapObject} from '@helpers/createObservedState';
 import createHistoryStorage, {createHistoryStorageSearchSlicedArray} from '@appManagers/utils/messages/createHistoryStorage';
 import {isTempId} from '@appManagers/utils/messages/isTempId';
 import forwardKeepsAuthor from '@appManagers/utils/messages/forwardKeepsAuthor';
+import getMessageTextVersion from '@appManagers/utils/messages/getMessageTextVersion';
 import fitSymbols from '@helpers/string/fitSymbols';
 import isObject from '@helpers/object/isObject';
 import pickKeys from '@helpers/object/pickKeys';
@@ -5338,6 +5339,10 @@ export class AppMessagesManager extends AppManager {
     }
 
     const {peerId} = options;
+    if(peerId && this.appNotificationsManager.isSilentPosting(peerId)) {
+      options.silent = true;
+    }
+
     if(
       peerId &&
       this.appPeersManager.isBotforum(peerId) &&
@@ -16149,7 +16154,10 @@ export class AppMessagesManager extends AppManager {
 
     const newRichMessage = (newMessage as Message.message)?.rich_message;
     const changed = !deepEqual(oldMessage.rich_message, newRichMessage);
-    if(changed) {
+    // * a reaction brings the part alone again, while the whole that was asked for stays on the screen with its media
+    const isWholeKept = newRichMessage?.pFlags.part && !oldMessage.rich_message?.pFlags.part &&
+      getMessageTextVersion(oldMessage) === getMessageTextVersion(newMessage as Message.message);
+    if(changed && !isWholeKept) {
       this.releaseRichMessage(
         oldMessage.rich_message,
         this.getRichMessageReferenceContext(oldMessage.peerId!, oldMessage.mid!),

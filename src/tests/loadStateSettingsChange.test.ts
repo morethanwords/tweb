@@ -51,3 +51,22 @@ test('settings that could not be read are not written', async() => {
 
   expect(loaded[1].settingsChange).toEqual({keys: []});
 });
+
+test('a stored value whose default is unset is kept: the birthdays hidden for the day', async() => {
+  states[1].birthdayContactsDismissedDayKey = '2026-11-24';
+
+  const loaded = await load();
+
+  expect(loaded[1].state.birthdayContactsDismissedDayKey).toBe('2026-11-24');
+});
+
+test('a stored setting whose default is null is kept', async() => {
+  const until = Date.now() + 60000;
+  common.settings = structuredClone(SETTINGS_INIT);
+  common.settings.passcode.canAttemptAgainOn = until;
+
+  const loaded = await load();
+
+  expect(loaded[1].common.settings.passcode.canAttemptAgainOn).toBe(until);
+  expect(loaded[1].settingsChange!.keys).toEqual([]);
+});

@@ -17,6 +17,7 @@ function setup(createForumTopic: () => Promise<any>) {
     log: logger('MESSAGES', LogTypes.None),
     apiManager: {invokeApi: vi.fn(createForumTopic)},
     apiUpdatesManager: {processUpdateMessage: vi.fn()},
+    appNotificationsManager: {isSilentPosting: () => false},
     appPeersManager: {
       getInputPeerById: () => ({_: 'inputPeerUser', user_id: 99, access_hash: '0'}),
       getPeerId: (peer: any) => (peer.user_id as UserId).toPeerId(false)

@@ -27,7 +27,7 @@ function addRunDecorations(text: string, start: number, boundaries: number[], de
     decorations.push(Decoration.inline(from, ends[0], {
       'class': CHAT_INPUT_EMOJI_IMAGE_CLASS,
       'style': `background-image: url("${getEmojiImageUrl(unicode)}")`
-    }, {emojiImage: true}));
+    }, {emojiImage: unicode}));
     for(let index = 1; index < ends.length; ++index) {
       decorations.push(Decoration.inline(ends[index - 1], ends[index], {class: CHAT_INPUT_EMOJI_IMAGE_REST_CLASS}));
     }
@@ -83,6 +83,14 @@ function changedTextblocks(transaction: Transaction) {
   return blocks;
 }
 
+const getDecorationKey = ({from, to, spec}: Decoration) => `${from} ${to} ${spec.emojiImage}`;
+
+/** Those of `decorations` that are not among `others` */
+function decorationsBeside(decorations: Decoration[], others: Decoration[]) {
+  const keys = new Set(others.map(getDecorationKey));
+  return decorations.filter((decoration) => !keys.has(getDecorationKey(decoration)));
+}
+
 function decorateDocument(doc: ProseMirrorNode) {
   const decorations: Decoration[] = [];
   doc.descendants((node, position) => {
@@ -120,9 +128,11 @@ export const ChatEmojiImages = Extension.create({
           changedTextblocks(transaction).forEach((block, position) => {
             const fresh: Decoration[] = [];
             addTextblockDecorations(block, position + 1, fresh);
+            const drawn = decorations.find(position, position + block.nodeSize);
+            // `remove` compares every decoration it is given with every one in the set: it is given only those that changed
             decorations = decorations
-            .remove(decorations.find(position, position + block.nodeSize))
-            .add(transaction.doc, fresh);
+            .remove(decorationsBeside(drawn, fresh))
+            .add(transaction.doc, decorationsBeside(fresh, drawn));
           });
           return decorations;
         }

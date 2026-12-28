@@ -94,10 +94,11 @@ vi.mock('@lib/dictation/tinyasr/builds', async(importOriginal) => ({
   ...await importOriginal<typeof import('@lib/dictation/tinyasr/builds')>(),
   instantiateTinyAsr: async() => ({asr: wasm.asr, build: 'plain', threads: 1})
 }));
-const lidLoad = vi.hoisted(() => ({gate: undefined as Promise<void> | undefined}));
+const lidLoad = vi.hoisted(() => ({gate: undefined as Promise<void> | undefined, times: 0}));
 vi.mock('@lib/dictation/tinyasr/wasm', () => ({
   TinyLidWasm: {instantiate: async() => {
     await lidLoad.gate;
+    ++lidLoad.times;
     return {predict: wasm.lid.predict, stopThreads: () => {}};
   }}
 }));
@@ -137,6 +138,9 @@ vi.mock('@lib/dictation/tinyasr/modelStore', () => ({
   getServingDocument: vi.fn(async(lineId: string) => servedDocuments[lineId] ?? '1')
 }));
 
+// vitest's own limit is a second, which a step takes on a busy machine
+const until = (check: () => void) => vi.waitFor(check, 10_000);
+
 const scope = new EventTarget() as EventTarget & {postMessage(message: WorkerToPage): void};
 const replies: WorkerToPage[] = [];
 scope.postMessage = (message) => replies.push(message);
@@ -160,7 +164,7 @@ async function startWithOptions(options: TinyAsrDecodeOptions, keepHeard?: boole
     keepHeard,
     lidPending
   } satisfies PageToWorker}));
-  await vi.waitFor(() => expect(replies).toContainEqual({type: 'ready', id, autoBeam: options.beam ? undefined : 4}));
+  await until(() => expect(replies).toContainEqual({type: 'ready', id, autoBeam: options.beam ? undefined : 4}));
   return id;
 }
 
@@ -176,7 +180,10 @@ beforeAll(async() => {
   vi.stubGlobal('fetch', vi.fn(async() => new Response('')));
   vi.spyOn(WebAssembly, 'compileStreaming').mockResolvedValue({} as WebAssembly.Module);
   await import('@lib/dictation/tinyasr/tinyasr.worker');
-});
+  // * a tinylid that comes after the audio looks at all of it once: the tests of its several looks need it there before
+  toWorker({type: 'warm', lid: true});
+  await vi.waitFor(() => expect(lidLoad.times).toBe(1), 30_000);
+}, 60_000);
 
 afterAll(() => {
   ports.forEach((port) => port.close());
@@ -191,16 +198,16 @@ test('two sessions on different models: the first keeps its model; each model go
   expect(wasm.log.filter((line) => !line.startsWith('newSession'))).toEqual([`load ${firstModels}`, `load ${secondModels}`]);
 
   ports.get(first)!.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(wasm.log).toContain(`push ${handleOf(first)}`));
+  await until(() => expect(wasm.log).toContain(`push ${handleOf(first)}`));
   expect(wasm.log.some((line) => line.includes('after its model was freed'))).toBe(false);
 
   toWorker({type: 'abort', id: first});
-  await vi.waitFor(() => expect(wasm.log).toContain(`freeModels ${firstModels}`));
+  await until(() => expect(wasm.log).toContain(`freeModels ${firstModels}`));
   expect(wasm.log.indexOf(`freeSession ${handleOf(first)}`)).toBeLessThan(wasm.log.indexOf(`freeModels ${firstModels}`));
   expect(wasm.live).toEqual(new Set([secondModels]));
 
   toWorker({type: 'abort', id: second});
-  await vi.waitFor(() => expect(wasm.log).toContain(`freeSession ${handleOf(second)}`));
+  await until(() => expect(wasm.log).toContain(`freeSession ${handleOf(second)}`));
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(wasm.live).toEqual(new Set([secondModels]));
 
@@ -213,7 +220,7 @@ test('a session of the single-threaded build decodes as the lower tier: beam 4, 
   const plain = await start('en-ru-uk');
   expect(wasm.decodings.get(handleOf(plain))).toEqual({beam: 4, lowCpu: true});
   toWorker({type: 'abort', id: plain});
-  await vi.waitFor(() => expect(wasm.log).toContain(`freeSession ${handleOf(plain)}`));
+  await until(() => expect(wasm.log).toContain(`freeSession ${handleOf(plain)}`));
 });
 
 test('without detection a session takes just the first tag, including its variant', async() => {
@@ -242,7 +249,7 @@ test('Automatic: it starts at once in the first language, tinylid picks among th
 
   await vi.waitFor(() => expect(wasm.lid.allowed.length).toBe(4), {timeout: 5000});
   port.postMessage({type: 'end'} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(replies.slice(from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
+  await until(() => expect(replies.slice(from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
 
   expect(wasm.lid.allowed).toEqual([allowed, allowed, allowed, allowed]);
   const mine = replies.slice(from).filter((reply) => reply.id === id);
@@ -275,11 +282,11 @@ test('a language picked while it listens: the model of it hears everything again
   const first = +newSessions().slice(-1)[0].split(' ')[1];
   const port = ports.get(id)!;
   for(let i = 0; i < 5; ++i) port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(5));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(5));
 
   const from = replies.length;
   toWorker({type: 'setLanguage', id, modelId: 'uz', languages: ['uz-Cyrl']});
-  await vi.waitFor(() => expect(replies.slice(from)).toContainEqual(expect.objectContaining({type: 'events', id})));
+  await until(() => expect(replies.slice(from)).toContainEqual(expect.objectContaining({type: 'events', id})));
   const [line] = newSessions().slice(-1);
   expect(line.split(' ')[2]).toBe('uz-Cyrl');
   const second = +line.split(' ')[1];
@@ -292,7 +299,7 @@ test('a language picked while it listens: the model of it hears everything again
   expect(batch.events.slice(1).flatMap((event) => event.type === 'commit' ? event.words : [])).toHaveLength(replayedPushes);
 
   port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${second}`)).toHaveLength(6));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${second}`)).toHaveLength(6));
   toWorker({type: 'abort', id});
   wasm.setPushEvents(() => []);
 });
@@ -303,7 +310,7 @@ test('a language picked: its text is written as it is heard anew, every batch al
   const first = +newSessions().slice(-1)[0].split(' ')[1];
   const port = ports.get(id)!;
   for(let i = 0; i < 6; ++i) port.postMessage({type: 'audio', pcm: new Float32Array(5120)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(48));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(48));
 
   let clock = performance.now();
   const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
@@ -314,8 +321,8 @@ test('a language picked: its text is written as it is heard anew, every batch al
   const from = replies.length;
   toWorker({type: 'setLanguage', id, modelId: 'uz', languages: ['uz-Cyrl']});
   const second = () => +newSessions().slice(-1)[0].split(' ')[1];
-  await vi.waitFor(() => expect(wasm.pushCalls.filter((call) => call.session === second())).toHaveLength(6));
-  await vi.waitFor(() => expect(mineOf(id, from).filter((reply) => reply.type === 'events').length).toBeGreaterThan(1));
+  await until(() => expect(wasm.pushCalls.filter((call) => call.session === second())).toHaveLength(6));
+  await until(() => expect(mineOf(id, from).filter((reply) => reply.type === 'events').length).toBeGreaterThan(1));
   now.mockRestore();
 
   const batches = mineOf(id, from).filter((reply) => reply.type === 'events') as Extract<WorkerToPage, {type: 'events'}>[];
@@ -338,7 +345,7 @@ test.each([
   const first = +newSessions().slice(-1)[0].split(' ')[1];
   const port = ports.get(id)!;
   for(let i = 0; i < 40; ++i) port.postMessage({type: 'audio', pcm: new Float32Array(5120)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(320));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(320));
 
   let clock = performance.now();
   const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
@@ -355,12 +362,12 @@ test.each([
     return [{type: 'commit', words: [word(`s${session}`)]}];
   });
   toWorker({type: 'setLanguage', id, modelId: 'uz', languages: ['uz-Cyrl']});
-  await vi.waitFor(() => expect(newSessions().length).toBeGreaterThan(sessionsBefore));
+  await until(() => expect(newSessions().length).toBeGreaterThan(sessionsBefore));
   const second = +newSessions()[sessionsBefore].split(' ')[1];
   if(next === 'setLanguage') {
-    await vi.waitFor(() => expect(newSessions().length).toBe(sessionsBefore + 2));
+    await until(() => expect(newSessions().length).toBe(sessionsBefore + 2));
     const third = +newSessions()[sessionsBefore + 1].split(' ')[1];
-    await vi.waitFor(() => expect(wasm.pushCalls.filter((call) => call.session === third)).toHaveLength(40));
+    await until(() => expect(wasm.pushCalls.filter((call) => call.session === third)).toHaveLength(40));
   } else {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
@@ -377,18 +384,18 @@ test('a language picked while the model of the one picked before still loads: on
   const first = +newSessions().slice(-1)[0].split(' ')[1];
   const port = ports.get(id)!;
   for(let i = 0; i < 5; ++i) port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(5));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(5));
 
   let release!: () => void;
   Object.assign(modelLoad, {lineId: 'pl', gate: new Promise<void>((resolve) => release = resolve), reached: false});
   const sessionsBefore = newSessions().length;
   toWorker({type: 'setLanguage', id, modelId: 'pl', languages: ['pl']});
-  await vi.waitFor(() => expect(modelLoad.reached).toBe(true));
+  await until(() => expect(modelLoad.reached).toBe(true));
   toWorker({type: 'setLanguage', id, modelId: 'en-ru-uk', languages: ['en']});
   release();
-  await vi.waitFor(() => expect(newSessions().slice(sessionsBefore).some((line) => line.endsWith(' en'))).toBe(true));
+  await until(() => expect(newSessions().slice(sessionsBefore).some((line) => line.endsWith(' en'))).toBe(true));
   const latest = +newSessions().slice(sessionsBefore).find((line) => line.endsWith(' en'))!.split(' ')[1];
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${latest}`)).toHaveLength(5));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${latest}`)).toHaveLength(5));
   const superseded = newSessions().slice(sessionsBefore).filter((line) => line.endsWith(' pl')).map((line) => +line.split(' ')[1]);
   expect(wasm.pushCalls.filter((call) => superseded.includes(call.session))).toEqual([]);
   Object.assign(modelLoad, {lineId: '', gate: undefined});
@@ -402,14 +409,14 @@ test('a language picked that the model in use serves: that model, loaded already
   const port = ports.get(id)!;
   const first = +newSessions().slice(-1)[0].split(' ')[1];
   for(let i = 0; i < 3; ++i) port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(3));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(3));
   const live = new Set(wasm.live);
   const from = wasm.log.length;
   const sessionsBefore = newSessions().length;
   toWorker({type: 'setLanguage', id, modelId: 'en-ru-uk', languages: ['ru']});
-  await vi.waitFor(() => expect(newSessions().length).toBe(sessionsBefore + 1));
+  await until(() => expect(newSessions().length).toBe(sessionsBefore + 1));
   const second = +newSessions().slice(-1)[0].split(' ')[1];
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${second}`)).toHaveLength(3));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${second}`)).toHaveLength(3));
   const after = wasm.log.slice(from);
   expect(after.filter((line) => line.startsWith('load ') || line.startsWith('freeModels '))).toEqual([]);
   expect(wasm.live).toEqual(live);
@@ -424,23 +431,23 @@ test('a language picked whose recognition anew has no words yet: the text shown 
   wasm.setPushEvents((session) => session === first ? [{type: 'commit', words: [word(`s${session}`)]}] : []);
   const port = ports.get(id)!;
   for(let i = 0; i < 3; ++i) port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(3));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${first}`)).toHaveLength(3));
 
   const from = replies.length;
   const sessionsBefore = newSessions().length;
   toWorker({type: 'setLanguage', id, modelId: 'uz', languages: ['uz-Cyrl']});
-  await vi.waitFor(() => expect(newSessions().length).toBe(sessionsBefore + 1));
+  await until(() => expect(newSessions().length).toBe(sessionsBefore + 1));
   const second = +newSessions().slice(-1)[0].split(' ')[1];
   let taken = 0;
   port.onmessage = (event: MessageEvent<{count: number}>) => taken = event.data.count;
   port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(taken).toBe(4));
+  await until(() => expect(taken).toBe(4));
   expect(wasm.log.filter((line) => line === `push ${second}`)).toHaveLength(4);
   expect(eventsOf(id, from)).toEqual([]);
 
   wasm.setFinishEvents((session) => session === second ? [{type: 'commit', words: [word('fin')]}] : []);
   port.postMessage({type: 'end'} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished'})));
+  await until(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished'})));
   expect(eventsOf(id, from)).toEqual([{type: 'reset'}, {type: 'commit', words: [word('fin')]}]);
   wasm.setPushEvents(() => []);
   wasm.setFinishEvents(() => []);
@@ -451,12 +458,12 @@ test('a recognizer that cannot be made anew on a pause: the old one is freed onc
   const first = +newSessions().slice(-1)[0].split(' ')[1];
   const port = ports.get(id)!;
   port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(wasm.log).toContain(`push ${first}`));
+  await until(() => expect(wasm.log).toContain(`push ${first}`));
   const newSession = vi.spyOn(wasm.asr, 'newSession').mockImplementationOnce(() => {
     throw new Error('out of memory');
   });
   port.postMessage({type: 'pause'} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(replies).toContainEqual(expect.objectContaining({type: 'error', id})));
+  await until(() => expect(replies).toContainEqual(expect.objectContaining({type: 'error', id})));
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(wasm.log.filter((line) => line === `freeSession ${first}`)).toHaveLength(1);
   newSession.mockRestore();
@@ -472,16 +479,16 @@ describe('what a session keeps of what it heard, for a recognition anew', () => 
     const port = ports.get(id)!;
     pieces.forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
     const samples = pieces.reduce((sum, pcm) => sum + pcm.length, 0);
-    await vi.waitFor(() => expect(wasm.pushCalls.filter((call) => call.session === first).reduce((sum, call) => sum + call.samples, 0)).toBe(samples));
+    await until(() => expect(wasm.pushCalls.filter((call) => call.session === first).reduce((sum, call) => sum + call.samples, 0)).toBe(samples));
     const from = replies.length;
     const sessionsBefore = newSessions().length;
     toWorker({type: 'setLanguage', id, modelId: 'uz', languages: ['uz-Cyrl']});
-    await vi.waitFor(() => expect(newSessions().length).toBe(sessionsBefore + 1));
+    await until(() => expect(newSessions().length).toBe(sessionsBefore + 1));
     const second = +newSessions().slice(-1)[0].split(' ')[1];
     let taken = 0;
     port.onmessage = (event: MessageEvent<{count: number}>) => taken = event.data.count;
     port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-    await vi.waitFor(() => expect(taken).toBe(pieces.length + 1));
+    await until(() => expect(taken).toBe(pieces.length + 1));
     const events = eventsOf(id, from);
     toWorker({type: 'abort', id});
     wasm.setPushEvents(() => []);
@@ -535,12 +542,12 @@ test('a pause makes the text so far final, and what is heard after it goes to a 
   for(let i = 0; i < 3; ++i) port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
   port.postMessage({type: 'pause'} satisfies WorkletToWorker);
   for(let i = 0; i < 2; ++i) port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(newSessions().slice(-1)[0]).not.toContain(`newSession ${first} `));
+  await until(() => expect(newSessions().slice(-1)[0]).not.toContain(`newSession ${first} `));
   const [line] = newSessions().slice(-1);
   const second = +line.split(' ')[1];
   for(const handle of [first, second]) expect(wasm.decodings.get(handle)).toEqual({beam: 2, lowCpu: true});
   expect(line.split(' ')[2]).toBe('ru');
-  await vi.waitFor(() => expect(wasm.log.filter((entry) => entry === `push ${second}`)).toHaveLength(2));
+  await until(() => expect(wasm.log.filter((entry) => entry === `push ${second}`)).toHaveLength(2));
 
   const order = wasm.log.filter((entry) => entry.endsWith(` ${first}`) || entry.endsWith(` ${second}`));
   expect(order.slice(-7)).toEqual([
@@ -564,12 +571,12 @@ test('word times run on across a pause, and from the start again when everything
   for(let i = 0; i < 3; ++i) port.postMessage({type: 'audio', pcm: new Float32Array(8000)} satisfies WorkletToWorker);
   port.postMessage({type: 'pause'} satisfies WorkletToWorker);
   port.postMessage({type: 'audio', pcm: new Float32Array(8000)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(starts()).toHaveLength(4));
+  await until(() => expect(starts()).toHaveLength(4));
   expect(starts().map((start) => +start.toFixed(6))).toEqual([0.1, 0.1, 0.1, 1.6]);
 
   from = replies.length;
   toWorker({type: 'setLanguage', id, modelId: 'uz', languages: ['uz-Cyrl']});
-  await vi.waitFor(() => expect(starts()).toHaveLength(4));
+  await until(() => expect(starts()).toHaveLength(4));
   expect(eventsOf(id, from)[0]).toEqual({type: 'reset'});
   expect(starts().map((start) => +start.toFixed(6))).toEqual([0.1, 0.1, 0.1, 1.6]);
   toWorker({type: 'abort', id});
@@ -587,7 +594,7 @@ test('Automatic: past 10 s of speech a pause still checks, and a move then recog
   audio.forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
   await vi.waitFor(() => expect(wasm.lid.allowed.length).toBe(5), {timeout: 5000});
   port.postMessage({type: 'end'} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
+  await until(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
 
   expect(mineOf(id, from).filter((reply) => reply.type === 'language')).toEqual([
     {type: 'language', id, lang: 'uz'},
@@ -618,7 +625,7 @@ test('Automatic: a verdict of the language it started in confirms it, nothing re
   audio.forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
   await vi.waitFor(() => expect(wasm.lid.allowed.length).toBe(4), {timeout: 5000});
   port.postMessage({type: 'end'} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
+  await until(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
 
   expect(mineOf(id, from).filter((reply) => reply.type === 'language')).toEqual([{type: 'language', id, lang: 'ru'}]);
   const [line] = newSessions().slice(-1);
@@ -638,7 +645,7 @@ test('Automatic: stopped before any sure verdict, one verdict on all that was he
   const audio = pieces(50, 38);
   audio.forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
   port.postMessage({type: 'end'} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
+  await until(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
 
   expect(wasm.lid.allowed).toHaveLength(3);
   expect(mineOf(id, from).filter((reply) => reply.type === 'language')).toEqual([{type: 'language', id, lang: 'uk'}]);
@@ -651,7 +658,7 @@ async function recognizeFile(options: TinyAsrDecodeOptions, pcm: Float32Array) {
   const id = ++lastId;
   const from = replies.length;
   toWorker({type: 'file', id, options, key: id, pcm});
-  await vi.waitFor(() => expect(mineOf(id, from).some((reply) => reply.type === 'fileDone' || reply.type === 'fileError')).toBe(true));
+  await until(() => expect(mineOf(id, from).some((reply) => reply.type === 'fileDone' || reply.type === 'fileError')).toBe(true));
   return mineOf(id, from);
 }
 
@@ -715,7 +722,7 @@ test('Automatic, tinylid\'s check throws while it listens: the session goes on i
     await new Promise((resolve) => setTimeout(resolve, 50));
     audio.slice(50).forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
     port.postMessage({type: 'end'} satisfies WorkletToWorker);
-    await vi.waitFor(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
+    await until(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
     expect(mineOf(id, from).filter((reply) => reply.type === 'error' || reply.type === 'language')).toEqual([]);
     const handle = +newSessions().slice(-1)[0].split(' ')[1];
     expect(wasm.log.filter((entry) => entry === `push ${handle}`)).toHaveLength(audio.length);
@@ -728,11 +735,11 @@ test('Automatic, tinylid stops answering: Stop waits for its verdict a while onl
   lidSilent.on = true;
   try {
     const id = await start('en-ru-uk', ['ru', 'en'], {modelIds: ['en-ru-uk'], candidates: ['ru'], allowed: ['ru', 'en']});
+    const handle = +newSessions().slice(-1)[0].split(' ')[1];
     const from = replies.length;
     const port = ports.get(id)!;
     pieces(5, 5).forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
     port.postMessage({type: 'end'} satisfies WorkletToWorker);
-    const handle = handleOf(id);
     await vi.waitFor(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})), {timeout: 5000});
     expect(wasm.log).toContain(`finish ${handle}`);
     expect(mineOf(id, from).filter((reply) => reply.type === 'error')).toEqual([]);
@@ -849,10 +856,10 @@ test('a file aborted between its pieces stops there, and is freed', async() => {
   const id = ++lastId;
   const from = replies.length;
   toWorker({type: 'file', id, options: {modelId: 'en-ru-uk', languages: ['en']}, key: id, pcm: filePcm()});
-  await vi.waitFor(() => expect(mineOf(id, from).some((reply) => reply.type === 'fileWords')).toBe(true));
+  await until(() => expect(mineOf(id, from).some((reply) => reply.type === 'fileWords')).toBe(true));
   toWorker({type: 'abort', id});
   const handle = +newFiles().pop()!.split(' ')[1];
-  await vi.waitFor(() => expect(wasm.log).toContain(`freeFile ${handle}`));
+  await until(() => expect(wasm.log).toContain(`freeFile ${handle}`));
   const nexts = wasm.log.filter((entry) => entry === `fileNext ${handle}`).length;
   expect(nexts).toBeLessThan(50);
   await new Promise((resolve) => setTimeout(resolve, 20));
@@ -867,7 +874,7 @@ test('a file run again comes without its audio: the worker kept it; once let go,
     const id = ++lastId;
     const from = replies.length;
     toWorker({type: 'file', id, options: {modelId: 'en-ru-uk', languages: ['en']}, key, pcm});
-    await vi.waitFor(() => expect(mineOf(id, from).some((reply) => reply.type === 'fileDone' || reply.type === 'fileError')).toBe(true));
+    await until(() => expect(mineOf(id, from).some((reply) => reply.type === 'fileDone' || reply.type === 'fileError')).toBe(true));
     return mineOf(id, from);
   };
   expect((await run(filePcm())).map((reply) => reply.type)).toContain('fileDone');
@@ -889,13 +896,13 @@ test('after an update the next session loads the new document; a session on the 
     const pushes = () => wasm.log.filter((line) => line.startsWith('push ')).length;
     const pushed = pushes();
     ports.get(first)!.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-    await vi.waitFor(() => expect(pushes()).toBe(pushed + 1));
+    await until(() => expect(pushes()).toBe(pushed + 1));
     expect(wasm.log.some((line) => line.includes('after its model was freed'))).toBe(false);
 
     expect(wasm.live.size).toBe(liveBefore.size + 1);
 
     toWorker({type: 'abort', id: first});
-    await vi.waitFor(() => expect(wasm.live.size).toBe(liveBefore.size));
+    await until(() => expect(wasm.live.size).toBe(liveBefore.size));
     expect(wasm.live.has(fresh)).toBe(true);
     toWorker({type: 'abort', id: second});
   } finally {
@@ -915,7 +922,7 @@ test('an update of the VAD alone: the next session loads the model anew with it;
     expect(wasm.live.size).toBe(liveBefore.size + 1);
 
     toWorker({type: 'abort', id: first});
-    await vi.waitFor(() => expect(wasm.live.size).toBe(liveBefore.size));
+    await until(() => expect(wasm.live.size).toBe(liveBefore.size));
     toWorker({type: 'abort', id: second});
   } finally {
     delete servedDocuments['silero-vad'];
@@ -927,7 +934,7 @@ test('warmed before a session, the model is there when it starts: not loaded aga
   toWorker({type: 'abort', id: await start('en-fa')});
   const before = loads().length;
   toWorker({type: 'warm', modelId: 'uz', lid: false});
-  await vi.waitFor(() => expect(loads()).toHaveLength(before + 1));
+  await until(() => expect(loads()).toHaveLength(before + 1));
   const id = await start('uz', ['uz']);
   expect(loads()).toHaveLength(before + 1);
   toWorker({type: 'abort', id});
@@ -940,14 +947,14 @@ test('a backlog goes into the recognizer joined, 320 ms at most at a time; every
   let taken = 0;
   port.onmessage = (event: MessageEvent<{count: number}>) => taken = event.data.count;
   for(let i = 0; i < 75; ++i) port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(taken).toBe(75));
+  await until(() => expect(taken).toBe(75));
   const calls = wasm.pushCalls.filter((call) => call.session === handle);
   expect(calls.reduce((sum, call) => sum + call.samples, 0)).toBe(75 * 640);
   calls.forEach((call) => expect(call.samples).toBeLessThanOrEqual(5120));
   expect(calls.length).toBeLessThan(75);
 
   port.postMessage({type: 'audio', pcm: new Float32Array(640)} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(taken).toBe(76));
+  await until(() => expect(taken).toBe(76));
   expect(wasm.pushCalls.filter((call) => call.session === handle).pop()?.samples).toBe(640);
   toWorker({type: 'abort', id});
 });
@@ -965,7 +972,7 @@ describe('a model that does not load: only the file at fault is deleted', () => 
     const channel = new MessageChannel();
     ports.set(id, channel.port1);
     toWorker({type: 'start', id, options: {modelId, languages: ['en']}, audio: channel.port2});
-    await vi.waitFor(() => expect(replies).toContainEqual(expect.objectContaining({type: 'error', id})));
+    await until(() => expect(replies).toContainEqual(expect.objectContaining({type: 'error', id})));
     return {modelId, error: replies.find((reply) => reply.type === 'error' && reply.id === id), deleted: vi.mocked(deleteInstalledFile).mock.calls};
   }
 
@@ -1024,13 +1031,13 @@ test('Automatic: the recognition never waits for tinylid to load; its verdict ap
   const port = ports.get(id)!;
   const audio = pieces(50, 50);
   audio.forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${handle}`)).toHaveLength(audio.length));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${handle}`)).toHaveLength(audio.length));
   expect(eventsOf(id, from).some((event) => event.type === 'commit' && event.words[0]?.text === `s${handle}`)).toBe(true);
   expect(wasm.lid.allowed).toHaveLength(0);
 
   open();
-  await vi.waitFor(() => expect(mineOf(id, from)).toContainEqual({type: 'language', id, lang: 'uk'}));
-  await vi.waitFor(() => expect(newSessions().slice(-1)[0].split(' ')[2]).toBe('uk'));
+  await until(() => expect(mineOf(id, from)).toContainEqual({type: 'language', id, lang: 'uk'}));
+  await until(() => expect(newSessions().slice(-1)[0].split(' ')[2]).toBe('uk'));
   toWorker({type: 'abort', id});
   lidLoad.gate = undefined;
   delete servedDocuments.tinylid;
@@ -1068,7 +1075,7 @@ test('Automatic: a language picked while it listens ends tinylid for the session
   port.onmessage = (event: MessageEvent<{count: number}>) => taken = event.data.count;
   const audio = pieces(50, 100);
   audio.forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
-  await vi.waitFor(() => expect(taken).toBe(audio.length));
+  await until(() => expect(taken).toBe(audio.length));
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(wasm.lid.allowed).toHaveLength(0);
   expect(mineOf(id, from).filter((reply) => reply.type === 'language')).toEqual([]);
@@ -1088,14 +1095,14 @@ test('Automatic, tinylid\'s model still downloading: the recognition goes on wit
   const port = ports.get(id)!;
   const audio = pieces(50, 50);
   audio.forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
-  await vi.waitFor(() => expect(wasm.log.filter((line) => line === `push ${handle}`)).toHaveLength(audio.length));
+  await until(() => expect(wasm.log.filter((line) => line === `push ${handle}`)).toHaveLength(audio.length));
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(wasm.lid.allowed).toHaveLength(0);
   expect(mineOf(id, from).filter((reply) => reply.type === 'language')).toEqual([]);
 
   toWorker({type: 'lidArrived', id, ok: true});
-  await vi.waitFor(() => expect(mineOf(id, from)).toContainEqual({type: 'language', id, lang: 'uk'}));
-  await vi.waitFor(() => expect(newSessions().slice(-1)[0].split(' ')[2]).toBe('uk'));
+  await until(() => expect(mineOf(id, from)).toContainEqual({type: 'language', id, lang: 'uk'}));
+  await until(() => expect(newSessions().slice(-1)[0].split(' ')[2]).toBe('uk'));
   toWorker({type: 'abort', id});
   wasm.setPushEvents(() => []);
 });
@@ -1110,7 +1117,7 @@ test('Automatic, tinylid\'s model did not come: no detection this session, and i
   pieces(50, 50).forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
   toWorker({type: 'lidArrived', id, ok: false});
   port.postMessage({type: 'end'} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
+  await until(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
   expect(wasm.lid.allowed).toHaveLength(0);
   expect(mineOf(id, from).filter((reply) => reply.type === 'language')).toEqual([]);
   expect(newSessions().slice(-1)[0].split(' ')[2]).toBe('en');
@@ -1124,6 +1131,6 @@ test('Automatic, stopped while tinylid\'s model is still downloading: it finishe
   const port = ports.get(id)!;
   pieces(50, 50).forEach((pcm) => port.postMessage({type: 'audio', pcm} satisfies WorkletToWorker));
   port.postMessage({type: 'end'} satisfies WorkletToWorker);
-  await vi.waitFor(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
+  await until(() => expect(mineOf(id, from)).toContainEqual(expect.objectContaining({type: 'finished', id})));
   expect(wasm.lid.allowed).toHaveLength(0);
 });

@@ -333,10 +333,19 @@ async function startTab() {
 }
 
 // * one device for the file: this file's own connections to its databases stay open from one test to the next
-beforeAll(() => {
+beforeAll(async() => {
   setUpFakeIndexedDB();
   (globalThis as any).indexedDB = new IDBFactory();
-});
+
+  // * their first load is long, and the tests time what comes after it; one that timed out goes on in the slots of the next
+  startModules();
+  await Promise.all([
+    import('@appManagers/apiManager'),
+    import('@lib/accounts/accountController'),
+    import('@lib/passcode/keyStore'),
+    import('@appManagers/utils/state/loadState')
+  ]);
+}, 120_000);
 
 beforeEach(async() => {
   await Promise.all(ACCOUNT_NUMBERS.flatMap((accountNumber) => {

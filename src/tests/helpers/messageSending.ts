@@ -70,6 +70,7 @@ export function makeMessagesManager() {
       isChannel: () => false,
       isAnyGroup: () => false
     },
+    appNotificationsManager: {isSilentPosting: () => false},
     appUsersManager: {isBot: () => false},
     repayRequestHandler: {tryRegisterRequest: vi.fn()},
     timeManager: makeTimeManager(0),

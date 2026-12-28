@@ -2748,6 +2748,8 @@ const lang = {
   'SendContactToGroupText': 'Do you want to send this contact to **%1$s**?',
   'ChannelBroadcast': 'Broadcast',
   'ChannelSilentBroadcast': 'Silent Broadcast',
+  'ChannelNotifyMembersInfoOn': 'Subscribers will be notified when you post.',
+  'ChannelNotifyMembersInfoOff': 'Subscribers will receive a silent notification.',
   'BroadcastGroup': 'Broadcast Group',
   'BroadcastGroupConvert': 'Convert to Broadcast Group',
   'BroadcastGroupConvertInfo': 'Broadcast groups can have over 200,000 members, but only admins can send messages in them.',

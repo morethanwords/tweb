@@ -1,3 +1,5 @@
+import {matchUrlProtocolText} from '@lib/richTextProcessor/matchUrlProtocol';
+
 export const LINK_PROTOCOLS = new Set([
   'ftp:',
   'http:',
@@ -31,8 +33,7 @@ export default function normalizeLinkUrl(value: string) {
   // a relative address has no host: `https:///help` is the site `help`
   if(/^[/.?]/.test(raw)) return;
 
-  const hasProtocol = /^[a-z][a-z\d+.-]*:/i.test(raw);
-  const normalized = hasProtocol ? raw : `https://${raw}`;
+  const normalized = matchUrlProtocolText(raw) ? raw : `https://${raw}`;
   try {
     const url = new URL(normalized);
     if(!LINK_PROTOCOLS.has(url.protocol)) return;

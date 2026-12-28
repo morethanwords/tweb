@@ -4,9 +4,11 @@ import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';
 import rootScope from '@lib/rootScope';
+import {setAppStateSilent} from '@stores/appState';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {ChatType} from '@components/chat/chatType';
 import {startAccountSwitch} from '@/tests/helpers/accountSwitch';
+import {appendFrame} from '@/tests/helpers/appWindowFrame';
 import {
   constructWebApp,
   importWebApp,
@@ -100,6 +102,18 @@ describe('a popup a mini app asks for', () => {
   });
 });
 
+test('a prepared message that cannot be had is answered as an expired one', async() => {
+  const getPreparedMessage = vi.fn(async() => {
+    throw {type: 'MESSAGE_ID_INVALID', code: 400};
+  });
+  openWebApp(WebApp, BOT_ID, {appBotsManager: {getPreparedMessage}});
+
+  await webAppBridge.listeners.web_app_send_prepared_message({id: 'prepared'});
+
+  expect(getPreparedMessage).toHaveBeenCalled();
+  await vi.waitFor(() => expect(webAppBridge.dispatched).toEqual([{type: 'prepared_message_failed', data: {error: 'MESSAGE_EXPIRED'}}]));
+});
+
 describe('a mini app opening a link', () => {
   async function openLink(url: string, appConfig: Pick<MTAppConfig, 'web_app_allowed_protocols'>) {
     const getAppConfig = vi.fn(async() => appConfig);
@@ -133,6 +147,82 @@ describe('a mini app opening a link', () => {
   test('refuses a shorthand that the browser would read as a path of the app when the server names no protocols', async() => {
     await openLink('https:example.com', {});
     expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+  });
+});
+
+describe('a mini app reading the clipboard', () => {
+  const readText = vi.fn(async() => 'secret');
+
+  beforeEach(() => {
+    Object.assign(navigator, {permissions: {query: async() => ({state: 'prompt'})}, clipboard: {readText}});
+  });
+
+  afterEach(() => {
+    delete (navigator as any).permissions;
+    delete (navigator as any).clipboard;
+    delete (navigator as any).userActivation;
+    document.body.replaceChildren();
+    setAppStateSilent('appConfig', {});
+  });
+
+  const setPressed = (win: Window, isActive: boolean) => {
+    Object.defineProperty(win.navigator, 'userActivation', {configurable: true, value: {isActive}});
+  };
+
+  async function read(whitelisted_bots: BotId[], prepare?: (webApp: any) => void) {
+    setAppStateSilent('appConfig', {whitelisted_bots});
+    const webApp = constructWebApp(WebApp);
+    webApp.body.append(webApp.telegramWebView.iframe);
+    document.body.append(webApp.body);
+    webApp.telegramWebView.iframe.focus();
+    prepare?.(webApp);
+    await webAppBridge.listeners.web_app_read_text_from_clipboard({req_id: '1'});
+    return webAppBridge.dispatched;
+  }
+
+  test('gets it when the server vouches for the bot', async() => {
+    expect(await read([BOT_ID])).toEqual([{type: 'clipboard_text_received', data: {req_id: '1', data: 'secret'}}]);
+  });
+
+  test('gets nothing when the browser does not let it', async() => {
+    readText.mockRejectedValueOnce(new DOMException('Read permission denied.', 'NotAllowedError'));
+    expect(await read([BOT_ID])).toEqual([{type: 'clipboard_text_received', data: {req_id: '1'}}]);
+  });
+
+  test('gets nothing with no press just made, though the bot is in the attachment menu', async() => {
+    readText.mockClear();
+    setPressed(window, false);
+    expect(await read([], (webApp) => webApp.attachMenuBot = {bot_id: BOT_ID, pFlags: {}})).toEqual([{type: 'clipboard_text_received', data: {req_id: '1'}}]);
+    expect(readText).not.toHaveBeenCalled();
+  });
+
+  test('gets it by a press in the other window its frame is in', async() => {
+    const other = appendFrame();
+    readText.mockClear();
+    const readOther = vi.fn(async() => 'other secret');
+    Object.assign(other.contentWindow!.navigator, {clipboard: {readText: readOther}});
+    setPressed(window, false);
+    setPressed(other.contentWindow!, true);
+    expect(await read([], (webApp) => {
+      webApp.attachMenuBot = {bot_id: BOT_ID, pFlags: {}};
+      other.contentDocument!.body.append(webApp.body);
+      webApp.telegramWebView.iframe.focus();
+    })).toEqual([{type: 'clipboard_text_received', data: {req_id: '1', data: 'other secret'}}]);
+    expect(readText).not.toHaveBeenCalled();
+  });
+
+  test('gets nothing by a press in the chat beside it', async() => {
+    readText.mockClear();
+    setPressed(window, true);
+    const field = document.body.appendChild(document.createElement('input'));
+    expect(await read([BOT_ID], () => field.focus())).toEqual([{type: 'clipboard_text_received', data: {req_id: '1'}}]);
+    expect(readText).not.toHaveBeenCalled();
+  });
+
+  test('gets nothing, and the clipboard is not touched, for any other bot', async() => {
+    readText.mockClear();
+    expect(await read([])).toEqual([{type: 'clipboard_text_received', data: {req_id: '1'}}]);
+    expect(readText).not.toHaveBeenCalled();
   });
 });
 
@@ -453,6 +543,18 @@ describe('mini app phone and data requests', () => {
   });
 });
 
+test.each([
+  ['top', 'position-top'],
+  ['left popup active whole', 'position-left']
+])('the second button placed at "%s" puts no other class on the app\'s footer', (position, className) => {
+  const webApp = constructWebApp(WebApp);
+  const button = {is_visible: true, is_active: true, text: 'Go', color: '#ffffff', text_color: '#000000'};
+  webAppBridge.listeners.web_app_setup_main_button(button);
+  webAppBridge.listeners.web_app_setup_secondary_button({...button, position});
+
+  expect([...webApp.footer.classList].sort()).toEqual(['has-two-buttons', 'is-visible', className, 'web-app-footer']);
+});
+
 describe('a question of a mini app', () => {
   const SAID_NO = {
     web_app_request_phone: {type: 'phone_requested', data: {status: 'cancelled'}},
@@ -466,7 +568,8 @@ describe('a question of a mini app', () => {
     web_app_read_text_from_clipboard: {type: 'clipboard_text_received', data: {req_id: 'r1'}}
   };
   const managers = {
-    appProfileManager: {isUserBlocked: async() => false, getCachedFullUser: async(): Promise<undefined> => undefined},
+    appProfileManager: {isUserBlocked: async() => false, getCachedFullUser: async() => ({pFlags: {}})},
+    appStickersManager: {getLocalStickerSet: async(): Promise<undefined> => undefined},
     appBotsManager: {
       canSendMessage: async() => false,
       readBotInternalStorage: async(): Promise<undefined> => undefined,
@@ -507,7 +610,12 @@ describe('a question of a mini app', () => {
     expect(mocks.peerPopup).not.toHaveBeenCalled();
   });
 
-  test.each(['web_app_request_phone', 'web_app_request_write_access', 'web_app_request_chat'] as const)('put away while %s waits for the server, it is refused too', async(event) => {
+  test.each([
+    'web_app_request_phone',
+    'web_app_request_write_access',
+    'web_app_request_chat',
+    'web_app_request_emoji_status_access'
+  ] as const)('put away while %s waits for the server, it is refused too', async(event) => {
     const webApp = constructWebApp(WebApp, {botId: BOT_ID}, managers);
     let isInForeground = true;
     Object.assign(webApp, {isInForeground: () => isInForeground});
@@ -518,6 +626,7 @@ describe('a question of a mini app', () => {
 
     expect(webAppBridge.dispatched).toEqual([SAID_NO[event]]);
     expect(mocks.confirmationPopup).not.toHaveBeenCalled();
+    expect(mocks.emojiStatusPopup).not.toHaveBeenCalled();
   });
 
   test.each([[false, 1], [true, 0]])('a location found after the app restarted without the access to it is not given: %s', async(restarted, answers) => {
@@ -700,7 +809,7 @@ describe('mini app requests', () => {
     };
 
     // * the handler is a field of the instance, so the mini app's window is made whole
-    constructWebApp(WebApp, webViewOptions, managers);
+    const webApp = constructWebApp(WebApp, webViewOptions, managers);
 
     const ask = async(eventData: any) => {
       mocks.emojiStatusPopup.mockClear();
@@ -728,7 +837,7 @@ describe('mini app requests', () => {
       };
     };
 
-    return {ask, download};
+    return {ask, download, managers, webApp};
   }
 
   describe('a mini app\'s button', () => {
@@ -758,6 +867,22 @@ describe('mini app requests', () => {
         popup: {sticker: EMOJI, period: HOUR},
         sent: {_: 'emojiStatus', document_id: EMOJI_ID, until: NOW + HOUR},
         answer: {type: 'emoji_status_set', data: undefined}
+      });
+    });
+
+    test('put away while the emoji it named is looked up, asks nothing', async() => {
+      const {ask, managers, webApp} = openRequestsMiniApp();
+      let isInForeground = true;
+      Object.assign(webApp, {isInForeground: () => isInForeground});
+      managers.appEmojiManager.getCustomEmojiDocument.mockImplementationOnce(async() => {
+        isInForeground = false;
+        return EMOJI;
+      });
+
+      expect(await ask({custom_emoji_id: EMOJI_ID, duration: HOUR})).toEqual({
+        popup: undefined,
+        sent: undefined,
+        answer: {type: 'emoji_status_failed', data: {error: 'USER_DECLINED'}}
       });
     });
 

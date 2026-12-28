@@ -14,9 +14,8 @@ class Period {
   public static timeToString(time: number, includeNextDay = true) {
     const min = time % 60;
     const hours = (time - min) / 60 % 24;
-    const rightNow = new Date();
-    rightNow.setHours(hours, min);
-    const str = formatTime(rightNow).textContent;
+    // * not today: on the day the clocks go forward an hour of it does not exist, and another would be written instead
+    const str = formatTime(new Date(2017, 0, 2, hours, min)).textContent;
     if(time > ONE_DAY_MINUTES && includeNextDay) {
       return I18n.format('BusinessHoursNextDay', true, [str]);
     }

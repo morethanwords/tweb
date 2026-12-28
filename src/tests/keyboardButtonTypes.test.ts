@@ -35,6 +35,8 @@ const mocks = vi.hoisted(() => {
 vi.mock('@components/popups/pickUser', () => ({showPickUser3Popup: vi.fn()}));
 vi.mock('@components/popups/requestPeer', () => ({default: vi.fn()}));
 vi.mock('@components/popups/createBot', () => ({default: vi.fn()}));
+vi.mock('@components/popups/passwordCheckError', () => ({default: vi.fn(), isPasswordCheckError: () => false}));
+vi.mock('@components/popups/settledPasswordPopup', () => ({default: vi.fn()}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/chat/paidMessagesInterceptor', () => ({default: vi.fn(), PAYMENT_REJECTED: mocks.PAYMENT_REJECTED}));
 vi.mock('@components/toast', () => ({toast: vi.fn(), toastNew: mocks.toastNew}));
@@ -155,6 +157,21 @@ describe('a button under a message of another chat than the one it is shown in',
 
     expect(mocks.callbackButtonClick).toHaveBeenCalledWith(messagePeerId, 77, DATA);
   });
+});
+
+test('a button that takes the password says so to the server, which then tells what is missing', async() => {
+  vi.clearAllMocks();
+  const DATA = new Uint8Array([4]);
+  const button: KeyboardInlineButton = {
+    _: 'keyboardInlineButton',
+    text: 'Transfer',
+    type: {_: 'inlineButtonTypeCallback', pFlags: {requires_password: true}, data: DATA}
+  };
+  const messagePeerId = (900 as ChatId).toPeerId(true);
+  mountCallbackButton(button, 77, 77, messagePeerId).press();
+
+  await vi.waitFor(() => expect(mocks.callbackButtonClick).toHaveBeenCalled());
+  expect(mocks.callbackButtonClick).toHaveBeenCalledWith(messagePeerId, 77, DATA, undefined, {_: 'inputCheckPasswordEmpty'});
 });
 
 describe('an inline switch into the same chat', () => {
@@ -347,7 +364,7 @@ function mountCallbackButton(button: KeyboardInlineButton, messageMid: number, b
   const buttonEl = document.createElement('button');
   makeMessageBubble(peerId, bubbleMid).append(buttonEl);
   handler.refCallbacks.forEach((callback) => callback(buttonEl));
-  return {chat, press: () => handler.onClick!(new MouseEvent('click'))};
+  return {chat, buttonEl, press: () => handler.onClick!(new MouseEvent('click'))};
 }
 
 describe('a callback button under a message sent through an inline bot', () => {
@@ -409,14 +426,19 @@ describe('a callback button pressed again before its bot answers', () => {
   ])('asks once until the bot %s', async(_, settle) => {
     const answer = deferredPromise<any>();
     mocks.callbackButtonClick.mockReturnValueOnce(answer);
-    const {press} = mountCallbackButton(button, 77);
+    const {press, buttonEl} = mountCallbackButton(button, 77);
 
     press();
     press();
     expect(mocks.callbackButtonClick).toHaveBeenCalledTimes(1);
+    expect(buttonEl.getAttribute('aria-busy')).toBe('true');
+    expect(buttonEl.querySelectorAll('.keyboard-button-preloader')).toHaveLength(1);
+    expect(buttonEl.classList.contains('is-disabled')).toBe(false);
 
     settle(answer);
     await pause(0);
+    expect(buttonEl.getAttribute('aria-busy')).toBe('false');
+    expect(buttonEl.querySelector('.keyboard-button-preloader')).toBeNull();
     press();
     expect(mocks.callbackButtonClick).toHaveBeenCalledTimes(2);
   });

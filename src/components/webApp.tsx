@@ -35,6 +35,7 @@ import {render} from 'solid-js/web';
 import {attachClassName} from '@helpers/solid/classname';
 import showWebAppEmojiStatusAccessPopup from '@components/popups/webAppEmojiStatusAccess';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import {getServerTime} from '@stores/serverTime';
 import {MyDocument} from '@appManagers/appDocsManager';
 import showWebAppAccessPopup from '@components/popups/webAppLocationAccess';
@@ -117,6 +118,7 @@ export type WebAppLaunchOptions = {
   cacheKey?: string,
   onClose?: () => void,
   onClosing?: () => void,
+  onAgeVerified?: () => void,
   joinChat?: {
     queryIds: Long[]
   }
@@ -186,9 +188,11 @@ export default class WebApp {
   private footerCleanup: () => void;
 
   private fullscreenButtons: HTMLElement;
+  private fullscreenBackButton: HTMLElement;
 
   private forceHide: (byApp?: boolean) => void;
   private onBackStatus: (visible: boolean) => void;
+  private onAgeVerified?: () => void;
   private isInForeground?: () => boolean;
   private collapse?: () => void;
 
@@ -222,14 +226,16 @@ export default class WebApp {
     this.fullscreenButtons.classList.add('web-app-fullscreen-buttons');
     this.body.append(this.fullscreenButtons);
 
-    const fullscreenCloseButton = ButtonIcon('close');
+    this.fullscreenBackButton = ButtonIcon('left web-app-fullscreen-back hide', {ariaLabel: 'AccDescr.Back'});
+    const fullscreenCloseButton = ButtonIcon('close web-app-fullscreen-close', {ariaLabel: 'Close'});
     const fullscreenMoreButton = ButtonMenuToggle({
       listenerSetter: this.listenerSetter,
       buttons: this.getMenuButtons(),
       direction: 'bottom-left'
     });
-    this.fullscreenButtons.append(fullscreenMoreButton, fullscreenCloseButton);
+    this.fullscreenButtons.append(this.fullscreenBackButton, fullscreenMoreButton, fullscreenCloseButton);
 
+    attachClickEvent(this.fullscreenBackButton, () => this.onBackClick(), {listenerSetter: this.listenerSetter});
     attachClickEvent(fullscreenCloseButton, () => {
       document.exitFullscreen();
       this.forceHide();
@@ -292,6 +298,8 @@ export default class WebApp {
     const telegramWebView = this.createWebView();
     oldWebView.iframe.replaceWith(telegramWebView.iframe);
     oldWebView.destroy();
+    // * the new page has not asked for Back: pressing it would do nothing, and on a phone nothing else closes the app in full screen
+    this.setupBackButton({is_visible: false});
     telegramWebView.onMount();
   }
 
@@ -749,7 +757,8 @@ export default class WebApp {
   protected setupBackButton = ({
     is_visible
   }: TelegramWebViewEventMap['web_app_setup_back_button']) => {
-    this.onBackStatus(is_visible);
+    this.fullscreenBackButton.classList.toggle('hide', !is_visible);
+    this.onBackStatus(!!is_visible);
   };
 
   protected setupSettingsButton = ({
@@ -894,6 +903,11 @@ export default class WebApp {
       return;
     }
 
+    if(!this.isOnScreen()) {
+      telegramWebView.dispatchWebViewEvent('emoji_status_failed', {error: 'USER_DECLINED'});
+      return;
+    }
+
     const duration = Math.round(asked);
 
     showWebAppEmojiStatusAccessPopup({
@@ -937,7 +951,12 @@ export default class WebApp {
       return;
     }
 
-    const defaultEmojis = await managers.appStickersManager.getLocalStickerSet('inputStickerSetEmojiDefaultStatuses')
+    const defaultEmojis = await managers.appStickersManager.getLocalStickerSet('inputStickerSetEmojiDefaultStatuses');
+    if(!this.isOnScreen()) {
+      telegramWebView.dispatchWebViewEvent('emoji_status_access_requested', {status: 'cancelled'});
+      return;
+    }
+
     showWebAppEmojiStatusAccessPopup({
       botId: webViewOptions.botId.toPeerId(),
       defaultStatusEmojis: (defaultEmojis?.documents ?? []) as MyDocument[],
@@ -1272,6 +1291,7 @@ export default class WebApp {
           this.reloadTimeout = undefined;
         }
         customMethodsWaiting.length = 0;
+        this.setupBackButton({is_visible: false});
       },
       web_app_ready: () => {
         this.showWebViewContent();
@@ -1581,8 +1601,8 @@ export default class WebApp {
         let message: MessagesPreparedInlineMessage.messagesPreparedInlineMessage;
         try {
           message = await this.managers.appBotsManager.getPreparedMessage(this.webViewOptions.botId, id);
-        } catch(err) {
-          this.telegramWebView.dispatchWebViewEvent('prepared_message_failed', {error: (err as any).code});
+        } catch{
+          this.telegramWebView.dispatchWebViewEvent('prepared_message_failed', {error: 'MESSAGE_EXPIRED'});
           return;
         }
 
@@ -1607,6 +1627,8 @@ export default class WebApp {
       web_app_verify_age: async({passed, age}) => {
         const managers = bindManagersToSession(this.managers);
         if(!passed) return;
+        // * opened for the check alone, the app has nothing more to do (Android's `setOnVerifiedAge`)
+        if(this.onAgeVerified) this.forceHide(true);
         const config = await managers.apiManager.getAppConfig();
 
         // * only the configured age-verification bot may attest age — otherwise any
@@ -1623,7 +1645,15 @@ export default class WebApp {
           return;
         }
 
-        await managers.appPrivacyManager.notifyAgeVerified();
+        // * it opens what is hidden: only once the server has agreed
+        try {
+          await managers.appPrivacyManager.notifyAgeVerified();
+        } catch(err) {
+          toastError(err as ApiError, 'age check save error', managers);
+          return;
+        }
+
+        this.onAgeVerified?.();
       }
     });
 

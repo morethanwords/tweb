@@ -109,15 +109,16 @@ export const shouldUseReplaceMediaIcon = (isEditing: boolean, message: Message.m
   return isEditing && getMediaTypeForMessage(message) !== null;
 };
 
-export function slowModeTimer(getLeftDuration: () => number) {
+export function slowModeTimer(getLeftDuration: () => number, onEnd?: () => void) {
   const s = document.createElement('span');
   const dispose = eachSecond(() => {
     const leftDuration = getLeftDuration();
-    s.replaceChildren(wrapSlowModeLeftDuration(leftDuration));
+    s.replaceChildren(wrapSlowModeLeftDuration(Math.max(0, leftDuration)));
+    if(leftDuration > 0) return;
 
-    if(!leftDuration) {
-      close();
-    }
-  }, true);
+    dispose();
+    onEnd?.();
+  }, false);
+  s.replaceChildren(wrapSlowModeLeftDuration(Math.max(0, getLeftDuration())));
   return {element: s, dispose};
 }

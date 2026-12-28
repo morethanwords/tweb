@@ -1,7 +1,7 @@
 import '@helpers/peerIdPolyfill';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
 import type {MessageEntity} from '@layer';
-import {entityParts, LITERAL_MARKDOWN} from '@/tests/helpers/markdown';
+import {entityParts, BOLD_DASHES, LITERAL_MARKDOWN, MASKS_BEFORE_BOLD} from '@/tests/helpers/markdown';
 
 const pre = (entities: ReturnType<typeof parseMarkdown>[1]) =>
   entities.find((e) => e._ === 'messageEntityPre')!;
@@ -239,6 +239,14 @@ describe('markdown code and inline entities', () => {
 
   test.each([...LITERAL_MARKDOWN, '__tests__/__mocks__/a.ts', '(__tests__/__mocks__)'])('%s keeps its characters', (text) => {
     expect(parsed(text)).toEqual({text, parts: []});
+  });
+
+  test.each(MASKS_BEFORE_BOLD)('%s is a mask before bold text', (mask) => {
+    expect(parsed(mask + '**home**')).toEqual({text: mask + 'home', parts: [['messageEntityBold', 'home']]});
+  });
+
+  test.each(BOLD_DASHES)('%s is bold', (sent, text, bold) => {
+    expect(parsed(sent)).toEqual({text, parts: [['messageEntityBold', bold]]});
   });
 
   test('a link right behind formatting stays a link', () => {

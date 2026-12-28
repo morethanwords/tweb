@@ -65,6 +65,7 @@ import defineNotNumerableProperties from '@helpers/object/defineNotNumerableProp
 import {DocumentAttribute, DraftMessage, MessageEntity, Photo, PhotoSize} from '@layer';
 import {getPreviewBytesFromURL} from '@helpers/bytes/getPreviewURLFromBytes';
 import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
+import {hasLoadedURL} from '@helpers/dom/loadedUrlCache';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import Button from '@components/buttonTsx';
 import ButtonElement from '@components/button';
@@ -2320,11 +2321,13 @@ export default function showNewMediaPopup(
 
     const attributes: DocumentAttribute[] = [];
 
-    let img: HTMLImageElement | undefined, coverUrl: string | undefined;
+    let img: HTMLImageElement | undefined, coverUrl: string | undefined, isDrawn = false;
     if(isPhoto && params.objectURL) {
       img = new Image();
       img.alt = '';
       await renderImageFromUrlPromise(img, params.objectURL);
+      // * the browser may not know the format (HEIC, TIFF): such a picture gets the icon of a file, not an empty thumbnail
+      isDrawn = hasLoadedURL(params.objectURL);
       const scaled = await scaleImageForTelegram(img, file.type as MTMimeType, file.size, params.objectURLs);
       if(scaled) {
         params.objectURL = scaled.url;
@@ -2369,7 +2372,7 @@ export default function showNewMediaPopup(
       file,
       file_name: file.name || '',
       size: file.size,
-      type: isAudio ? 'audio' : (isPhoto ? 'photo' : undefined),
+      type: isAudio ? 'audio' : (isDrawn ? 'photo' : undefined),
       access_hash: 0,
       attributes,
       date: 0,

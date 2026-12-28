@@ -10,7 +10,8 @@ export default function showWebAppPopup(options: {
   webViewResultUrl: WebApp['webViewResultUrl'],
   webViewOptions: WebApp['webViewOptions'],
   attachMenuBot?: AttachMenuBot,
-  onClose?: () => void
+  onClose?: () => void,
+  onAgeVerified?: () => void
 }) {
   const [show, setShow] = createSignal(false);
   // the Mini App draws its own chrome into these, so they are elements rather than JSX

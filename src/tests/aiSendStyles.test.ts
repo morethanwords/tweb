@@ -1,5 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
+import growth from '@/tests/helpers/growth';
 import {beforeAll, describe, expect, test} from 'vitest';
 import {
   formatAiSendStyleLabel,
@@ -129,20 +130,10 @@ describe('what the AI editor rewrites on sending', () => {
 });
 
 test('reads a long message once over, whatever it is made of', () => {
-  for(const message of [
-    'a-'.repeat(32768),
-    '@'.repeat(65536),
-    'x'.repeat(65536),
-    '#a,'.repeat(21845),
-    'a.co '.repeat(16384),
-    '(a'.repeat(32768)
-  ]) {
-    const started = performance.now();
-    hasTextToRewrite(message);
-    // * a pass over 64 KiB takes milliseconds; one that rescans it from every character takes seconds
-    expect(performance.now() - started).toBeLessThan(1000);
+  for(const piece of ['a-', '@', 'x', '#a,', 'a.co ', '(a']) {
+    expect(growth(hasTextToRewrite, (size) => piece.repeat(size / piece.length), 65536), piece).toBeLessThan(8);
   }
-});
+}, 60_000);
 
 describe('the name of a saved request', () => {
   test.each([

@@ -4,7 +4,7 @@ import filterMessagesByInputFilter from '@appManagers/utils/messages/filterMessa
 import {getMediaFromMessageOrRich} from '@appManagers/utils/messages/getMediaFromMessage';
 import {getMessageWithRichMedia} from '@appManagers/utils/richMessage/getRichMessageMedia';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
-import {makeSharedMediaMessages, photo, video} from '@/tests/helpers/richMessages';
+import {makeSharedMediaMessages, photo, richInlinePicture, richNestedFile, richParagraph, richPhotoAndFile, richTextEmail, richTextUrl, video} from '@/tests/helpers/richMessages';
 
 // Heavy UI dependencies of @components/mediaPeek are unused by getMessageMediaPeekSource;
 // mocking them avoids transforming the full media-viewer / sticker graph in jsdom.
@@ -38,6 +38,19 @@ describe('a rich message in the shared media', () => {
     expect(filter('inputMessagesFilterPhotoVideo', messages)).toEqual([richPhoto, richVideoAfterPhoto, plainPhoto]);
     expect(filter('inputMessagesFilterPhotos', messages)).toEqual([richPhoto, plainPhoto]);
     expect(filter('inputMessagesFilterVideo', messages)).toEqual([richVideoAfterPhoto]);
+  });
+
+  it('is found by a link or an e-mail address of its text, but not by a jump to its own header or by code', () => {
+    const link = richTextUrl('site', 'https://example.com');
+    const email = richTextEmail('write to us', 'a@example.com');
+    const code = richParagraph({_: 'textFixed', text: {_: 'textPlain', text: 'console.log(1)'}});
+    expect(filter('inputMessagesFilterUrl', [richText, link, richTextUrl('up', '#header'), code, email])).toEqual([link, email]);
+  });
+
+  it('is found among the files by a file of its blocks, but not by a picture inside its text', () => {
+    const file = richPhotoAndFile();
+    const nested = richNestedFile();
+    expect(filter('inputMessagesFilterDocument', [file, richInlinePicture(), nested])).toEqual([file, nested]);
   });
 
   it('is not a file, a song or a GIF for its video', () => {

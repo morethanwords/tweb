@@ -1,9 +1,9 @@
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyInputMessagesFilter, MyMessage} from '@appManagers/appMessagesManager';
-import {Message, MessageMedia, MessageEntity, MessageAction, Reaction} from '@layer';
-import matchUrl from '@lib/richTextProcessor/matchUrl';
+import {Message, MessageMedia, MessageAction, Reaction} from '@layer';
+import findMessageLink from '@appManagers/utils/messages/findMessageLink';
 import reactionsEqual from '@appManagers/utils/reactions/reactionsEqual';
-import {getMessageMediaOrRich} from '@appManagers/utils/richMessage/getRichMessageMedia';
+import {FILE_TYPES, getMessageMediaOrRich, getRichMessageFile} from '@appManagers/utils/richMessage/getRichMessageMedia';
 
 const CHAT_PHOTO_ACTIONS = new Set<MessageAction['_']>([
   'messageActionChannelEditPhoto',
@@ -121,8 +121,8 @@ export default function filterMessagesByInputFilter({
     if(neededFlags?.some((flag) => (message as any as Message.message).pFlags[flag])) {
       found = true;
     } else if(message._ === 'message') {
-      // * a rich message is found by the photo or video it stands for, as the server finds it
-      const media = getMessageMediaOrRich(message);
+      // * a rich message is found by a file of its blocks, or by the photo or video it stands for, as the server finds it
+      const media = getRichMessageFile(message, inputFilter) || getMessageMediaOrRich(message);
       if(media && neededContents[media._] && !(media as MessageMedia.messageMediaPhoto).ttl_seconds) {
         const doc = (media as MessageMedia.messageMediaDocument).document as MyDocument;
         if(doc &&
@@ -134,11 +134,8 @@ export default function filterMessagesByInputFilter({
         }
 
         found = true;
-      } else if(neededContents['url'] && message.message) {
-        const goodEntities = ['messageEntityTextUrl', 'messageEntityUrl'];
-        if((message.totalEntities as MessageEntity[]).find((e) => goodEntities.includes(e._)) || matchUrl(message.message)) {
-          found = true;
-        }
+      } else if(neededContents['url']) {
+        found = !!findMessageLink(message);
       }
 
       if(found && savedReaction) {

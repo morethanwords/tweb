@@ -85,6 +85,7 @@ function makeManager() {
     tempMids: {},
     historiesStorage,
     threadsStorage,
+    appNotificationsManager: {isSilentPosting: () => false},
     appPeersManager: {
       getPeerId,
       getOutputPeer: (peerId: PeerId) => peerId.isUser() ?

@@ -15,6 +15,11 @@ export default function validateInitObject(
       continue;
     }
 
+    // * an unset default says nothing of the type of what is stored
+    if(initObject[key] == null && currentObject[key] !== undefined) {
+      continue;
+    }
+
     if(typeof(currentObject[key]) !== typeof(initObject[key])) {
       currentObject[key] = copy(initObject[key]);
       onReplace?.(previousKey || key);

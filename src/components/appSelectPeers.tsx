@@ -797,14 +797,17 @@ export default class AppSelectPeers {
       this.loadedWhat[this.loadedWhat.dialogs ? 'archived' : 'dialogs'] = true;
     });
 
-    const value = await promise;
+    const [value, indexKey] = await Promise.all([
+      promise,
+      this.managers.dialogsStorage.getDialogIndexKeyByFilterId(this.folderId)
+    ]);
     if(!middleware()) {
       return;
     }
 
     let dialogs = value.dialogs as Dialog[];
     if(dialogs.length) {
-      const newOffsetIndex = getDialogIndex(dialogs[dialogs.length - 1]) || 0;
+      const newOffsetIndex = getDialogIndex(dialogs[dialogs.length - 1], indexKey) || 0;
 
       dialogs = dialogs.slice();
 

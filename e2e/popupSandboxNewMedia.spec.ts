@@ -834,6 +834,22 @@ test.describe('panoramas, animations and send races', () => {
     });
   }
 
+  test('a picture the browser cannot draw has the icon of a file with its extension', async({page}) => {
+    const popup = await openPaidPhoto(page);
+
+    await page.evaluate(async() => {
+      const {getCurrentNewMediaPopup} = await window.e2eImport('/src/components/popups/newMedia.tsx');
+      getCurrentNewMediaPopup().addFiles([new File(['sandbox'], 'IMG_1.heic', {type: 'image/heic'})]);
+    });
+
+    const item = popup.locator('.popup-item-document');
+    await expect(item).toContainText('IMG_1.heic');
+    await expect(item.locator('.document-ico-text')).toHaveText('heic');
+    await expect(item.locator('.document-with-thumb')).toHaveCount(0);
+
+    await closeStory(page, {surface: undefined});
+  });
+
   test('a price is offered for as many photos as one post takes, and not for more', async({page}) => {
     const popup = await openPaidPhoto(page);
     const menu = page.locator('.btn-menu.active');

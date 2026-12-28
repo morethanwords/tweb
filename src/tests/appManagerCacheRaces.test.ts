@@ -925,6 +925,23 @@ describe('manager cache race guards', () => {
       });
     });
 
+    test.each([
+      ['a reaction', {edit_hide: true}, false],
+      ['an edit of the text', {}, true]
+    ] as const)('the media of a rich message read whole when %s brings its part again', (_, pFlags, released) => {
+      const {manager, deleteContext} = makeRichMessagesHarness();
+      const whole = makeRichMessage('whole');
+      whole.documents = [{_: 'document', id: 'in-the-rest', file_reference: [7, 8, 9], attributes: []} as any];
+      const part = makeRichMessage('part');
+      part.pFlags.part = true;
+      const edited = makeMessage(part);
+      edited.pFlags = {...edited.pFlags, ...pFlags};
+      edited.edit_date = 5;
+
+      expect((manager as any).releaseEditedMessageRichMedia(makeMessage(whole), edited)).toBe(true);
+      expect(deleteContext).toHaveBeenCalledTimes(released ? 1 : 0);
+    });
+
     test('saving a source rich message normalizes media and nested embedded channels once', () => {
       const {manager, savePhoto, saveDoc, saveApiChat} = makeRichProcessingHarness();
       const storage = new Map() as MessagesStorage;

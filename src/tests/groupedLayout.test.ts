@@ -180,6 +180,12 @@ describe('grouped media layout', () => {
     }
   });
 
+  test.each([2, 3, 5])('gives every cell of an album of %i a place when the size of one is unknown', (count) => {
+    const items: Size[] = new Array(count).fill({w: 1280, h: 720});
+    items[1] = {w: 0, h: 0};
+    expect(faultsOf(albumOf(items, PARAMS[0]), PARAMS[0])).toEqual([]);
+  });
+
   test('lays an album of ordinary shapes out exactly as before the cells were held to a minimum', () => {
     const albums: [string, string, string][] = [
       ['chat', '9:16 3:4', '0,0,150,252,13 151,0,189,252,7'],

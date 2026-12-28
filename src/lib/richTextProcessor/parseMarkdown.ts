@@ -61,7 +61,8 @@ export default function parseMarkdown(
       !text ||
       text.match(/^`*$/) ||
       outer?.includes(match[10]) ||
-      match[10] && !isSOH && isMarkdownOperator(match[10], beforeMarker || newText, text, match[12] + raw.slice(match.index + match[0].length))
+      // the end alone: the whole text so far, read for each marker, is quadratic
+      match[10] && !isSOH && isMarkdownOperator(match[10], newText.slice(-32) + beforeMarker, text, match[12] + raw.slice(match.index + match[0].length))
     ) {
       // an address and operators are no formatting, nor what is round the text already, and content of only backticks is not inline code
     } else if(match[3]) {

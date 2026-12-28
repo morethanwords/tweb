@@ -21,6 +21,7 @@ import ReplyMarkupLayout from '@components/chat/bubbleParts/replyMarkupLayout';
 import classNames from '@helpers/string/classNames';
 import showCreateBotPopup from '@components/popups/createBot';
 import confirmationPopup from '@components/confirmationPopup';
+import {putPreloader} from '@components/putPreloader';
 import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {wrapFormattedDuration} from './wrapDuration';
 import formatDuration from '@helpers/formatDuration';
@@ -266,8 +267,21 @@ function getButtonTypeHandler({
       result.onClick = wrapAsyncClickHandler(async() => {
         const mid = getSentMessageMid();
         if(!mid) return;
-        return rootScope.managers.appInlineBotsManager.callbackButtonClick(peerId, mid, type.data)
-        .then((callbackAnswer) => {
+        const managers = bindManagersToSession(rootScope.managers);
+        const {appInlineBotsManager} = managers;
+        const preloader = putPreloader(buttonEl);
+        preloader.classList.add('keyboard-button-preloader');
+        buttonEl.setAttribute('aria-busy', 'true');
+        return (type.pFlags.requires_password ?
+          import('@components/popups/botButtonPassword').then(({default: pressWithPassword}) => pressWithPassword(
+            (password) => appInlineBotsManager.callbackButtonClick(peerId, mid, type.data, undefined, password),
+            managers
+          )) :
+          appInlineBotsManager.callbackButtonClick(peerId, mid, type.data)
+        ).finally(() => {
+          preloader.remove();
+          buttonEl.setAttribute('aria-busy', 'false');
+        }).then((callbackAnswer) => {
           if(typeof callbackAnswer?.message === 'string' && callbackAnswer.message.length) {
             if(callbackAnswer.pFlags.alert) {
               confirmationPopup({

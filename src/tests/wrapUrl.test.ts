@@ -16,6 +16,18 @@ describe('wrapUrl contact links', () => {
   });
 });
 
+describe('wrapUrl Instant View links', () => {
+  test.each([
+    'https://a.example/r?to=https%3A%2F%2Fb.example%2F%3Fx%3D1%26y%3D2&z=100%25',
+    'https://a.example/50%'
+  ])('opens %s as it was written', (url) => {
+    vi.stubGlobal('tg_iv', vi.fn());
+    const wrapped = wrapUrl('tg://iv?url=' + encodeURIComponent(url), true);
+    expect(wrapped.url).toBe(url);
+    expect(wrapped.onclick).toBe('tg_iv');
+  });
+});
+
 describe('wrapUrl Telegram links', () => {
   test.each([
     'https://t.me/durov',
@@ -97,6 +109,64 @@ describe('wrapUrl Telegram links', () => {
     expect(wrapUrl('https://t.me/botinvite/some_bot').onclick).toBe('botinvite');
     expect(wrapUrl('tg://botinvite?username=some_bot').onclick).toBe('tg_botinvite');
     expect(wrapUrl('https://t.me/botinvite').onclick).toBe('im');
+  });
+
+  const SECTIONS = ['m', 'addlist', 'botinvite', 'joinchat', 'addstickers', 'addemoji', 'call', 'invoice', 'nft', 'addstyle', 'contact', 'share', 'boost'];
+
+  test.each([
+    ['https://t.me/AddStickers/CatsPack', 'addstickers'],
+    ['https://t.me/ADDEMOJI/CatsPack', 'addemoji'],
+    ['https://t.me/JoinChat/AbCdEf', 'joinchat'],
+    ['https://t.me/AddList/AbCdEf', 'addlist'],
+    ['https://t.me/M/AbCdEf', 'm'],
+    ['https://t.me/Share/url?url=https://example.com/Path', 'share'],
+    ['https://t.me/share/?url=https://example.com/Path', 'share'],
+    ['https://t.me/Boost/durov', 'boost'],
+    ['https://t.me/nft/PlushPepe-1', 'nft']
+  ])('reads the section of %s in any case and leaves the address as it is', (url, handler) => {
+    ['im', ...SECTIONS].forEach((name) => vi.stubGlobal(name, vi.fn()));
+
+    expect(wrapUrl(url)).toEqual({url, onclick: handler});
+  });
+
+  test.each([
+    'https://t.me/Contact',
+    'https://t.me/AddList/',
+    'https://t.me/ContactMe/5'
+  ])('keeps %s the link of a username', (url) => {
+    ['im', ...SECTIONS].forEach((name) => vi.stubGlobal(name, vi.fn()));
+
+    expect(wrapUrl(url).onclick).toBe('im');
+  });
+});
+
+describe('wrapUrl t.me links with no screen here', () => {
+  test.each([
+    'https://t.me/iv?url=https%3A%2F%2Fexample.com%2Fpost&rhash=0123456789abcd',
+    'https://t.me/iv/?url=https%3A%2F%2Fexample.com%2Fpost&rhash=0123456789abcd',
+    'https://t.me/bg/Ab_-Cd?mode=blur',
+    'https://t.me/bg/ffffff-000000?rotation=45',
+    'https://t.me/addtheme/night',
+    'https://t.me/setlanguage/pirate',
+    'https://t.me/login/12345',
+    'https://t.me/auction/gift',
+    'https://t.me/newbot/manager_bot?name=Bot',
+    'https://k.t.me/addtheme/night'
+  ])('leaves %s to its page, not to a username', (url) => {
+    vi.stubGlobal('im', vi.fn());
+    expect(wrapUrl(url)).toEqual({url, onclick: undefined});
+  });
+
+  test.each([
+    'https://t.me/auction',
+    'https://t.me/auction/?start=x',
+    'https://t.me/login?start=x',
+    'https://t.me/bgbot/app',
+    'https://t.me/ivan?start=x',
+    'https://login.t.me/12345'
+  ])('still reads %s as a username', (url) => {
+    vi.stubGlobal('im', vi.fn());
+    expect(wrapUrl(url).onclick).toBe('im');
   });
 });
 

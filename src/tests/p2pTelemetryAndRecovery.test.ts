@@ -54,7 +54,8 @@ describe('P2P signaling inflate bound', () => {
     const data = new Uint8Array(100 * 1024).map(() => random(256));
     const packed = gzipSync(data);
     expect(packed.length).toBeGreaterThan(64 * 1024);
-    expect(gzipUncompress(packed, false, data.length)).toEqual(data);
+    // * `toEqual` goes through them one by one, most of a second of work
+    expect(Buffer.compare(gzipUncompress(packed, false, data.length) as Uint8Array, data)).toBe(0);
   });
 
   it('does not size its output by the trailer the peer wrote', () => {
@@ -122,17 +123,18 @@ describe('P2PEncryptor replay window', () => {
     const window = P2P_SIGNALING_INCOMING_COUNTERS_KEPT;
     const list = (callee as any).largestIncomingCounters as number[];
 
+    // * one expect for them all: one for each pair at each step is 300 thousand of them, seconds of the test's time
+    const broken: number[] = [];
     for(let i = 0; i < 10000; ++i) {
       const counter = 1 + ((i * 37) % 9973);
       const accepted = register(callee, counter);
-      if(accepted) {
-        expect(list).toContain(counter);
-      }
-      expect(list.length).toBeLessThanOrEqual(window);
-      for(let j = 1; j < list.length; ++j) {
-        expect(list[j - 1]).toBeLessThan(list[j]);
-      }
+      if(
+        (accepted && !list.includes(counter)) ||
+        list.length > window ||
+        list.some((kept, j) => j > 0 && list[j - 1] >= kept)
+      ) broken.push(counter);
     }
+    expect(broken).toEqual([]);
 
     const largest = list[list.length - 1];
     for(const counter of list) {

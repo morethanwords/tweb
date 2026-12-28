@@ -4,6 +4,7 @@ import normalizeLinkUrl from '@helpers/string/normalizeLinkUrl';
 describe('normalizeLinkUrl', () => {
   test.each([
     ['example.com/path', 'https://example.com/path'],
+    ['example.com:8080', 'https://example.com:8080'],
     ['https://example.com/path', 'https://example.com/path'],
     ['mailto:user@example.com', 'mailto:user@example.com'],
     ['tel:+971501234567', 'tel:+971501234567'],

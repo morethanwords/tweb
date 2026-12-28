@@ -103,11 +103,12 @@ export const MARKDOWN_REG_EXP = new RegExp(
   `|${MARKDOWN_ADDRESS}`,
   'm'
 );
-// Markers that mark nothing: globs' (`**/.git/**`, `**/*.ts, **/*.js`), and operators, the first with spaces on both sides
-// and the next with something after it on the line (`a || b || c`, `a || b ||(c)`): a spoiler that ends the line, a space
-// after it or not, is one.
+// Markers that mark nothing: `**` with one more asterisk beside it, as in tdesktop (a masked number, `***-**-12`), and the
+// mask's next one, which the marker of the bold text typed after it would close (`***-**-12 **a**`); globs'
+// (`**/.git/**`, `**/*.ts, **/*.js`); and operators, the first with spaces on both sides and the next with something
+// after it on the line (`a || b || c`, `a || b ||(c)`): a spoiler that ends the line, a space after it or not, is one.
 export const isMarkdownOperator = (marker: string, before: string, text: string, after: string) => (
-  marker === '**' ? /^\/(?:\*|.*[\s,;|("'[{/]$)/.test(text) :
+  marker === '**' ? /\*(?:\*-+)?$/.test(before) || /^\*|\*$|^\/(?:\*|.*[\s,;|("'[{/]$)/.test(text) :
   marker === '||' && /[^\S\n]$/.test(before) && /^\s/.test(text) && (
     /\s$/.test(text) && /^[^\S\n]+\S/.test(after) || /^[^\s.,:;!?)\]}\u00bb\u201d\u2019\u2026]/.test(after)
   )

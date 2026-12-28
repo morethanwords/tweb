@@ -52,29 +52,30 @@ export default function wrapUrl(url: string, safe?: boolean) {
     const fullPath = parsedUrl.pathname.slice(1);
     const path = fullPath.split('/');
     const isOneSegment = !prefix && (path.length === 1 || (path.length === 2 && !path[1]));
+    const section = path[0].toLowerCase();
 
     if(path[0] && path[0][0] === '$' && path[0].length > 1) {
       onclick = 'invoice';
-    } else if(path[0].toLowerCase() === 'getpremium') {
+    } else if(section === 'getpremium') {
       // t.me/GetPremium is the Premium offer in any case and with any tail, never the profile @GetPremium
       onclick = 'premium_offer';
     } else if(/^\+/.test(fullPath) && !PHONE_NUMBER_REG_EXP.test(fullPath)) {
       onclick = 'joinchat';
     } else if(
       hasAnchorHandler('sendgrams') &&
-      path[0].toLowerCase() === 'sendgrams' && isOneSegment
+      section === 'sendgrams' && isOneSegment
     ) {
       onclick = 'sendgrams';
     } else if(
       // * a proxy to connect to, t.me/proxy?server=… as tdesktop reads it (`^proxy/?\?(.+)`), not @proxy
-      (PROXY_LINK_TYPES as readonly string[]).includes(path[0].toLowerCase()) &&
+      (PROXY_LINK_TYPES as readonly string[]).includes(section) &&
       isOneSegment &&
       parsedUrl.search.length > 1
     ) {
-      onclick = path[0].toLowerCase() as typeof PROXY_LINK_TYPES[number];
-    } else if(path[0].toLowerCase() === 'confirmphone' && isOneSegment && parsedUrl.search.length > 1) {
+      onclick = section as typeof PROXY_LINK_TYPES[number];
+    } else if(section === 'confirmphone' && isOneSegment && parsedUrl.search.length > 1) {
       onclick = 'confirmphone';
-    } else if(path[0]) switch(path[0]) {
+    } else if(path[0]) switch(section) {
       case 'm':
       case 'addlist':
       case 'botinvite':
@@ -90,12 +91,17 @@ export default function wrapUrl(url: string, safe?: boolean) {
       case 'nft':
       case 'addstyle':
       case 'contact':
-        if(path.length !== 1 && !prefix) {
-          onclick = path[0];
+        // * `share/?url=…` names no second segment
+        if(!prefix && (!isOneSegment || (section === 'share' && path.length === 2))) {
+          onclick = section;
           break;
         }
 
       default:
+        if(!prefix && WEB_PAGE_PATH_REG_EXP.test(fullPath + parsedUrl.search)) {
+          break;
+        }
+
         if(path.length <= 2 || path[1]?.match(/^\d+(?:\?(?:comment|thread)=\d+)?$/) || ['s', 'c', 'a'].includes(path[1])) {
           onclick = 'im';
           break;
@@ -129,7 +135,7 @@ export default function wrapUrl(url: string, safe?: boolean) {
           }
 
           // `safe` only means webpage_id != 0: the decoded URL is unvetted, so it gets the same protocol filter
-          out.url = normalizeUrlProtocol(decodeURIComponent(ivUrl));
+          out.url = normalizeUrlProtocol(ivUrl);
         } catch(err) {
           onclick = undefined;
         }

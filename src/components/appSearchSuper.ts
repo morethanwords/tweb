@@ -19,7 +19,7 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpAsChild from '@helpers/dom/findUpAsChild';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
-import {BotMenuButton, BotPreviewMedia, ChannelParticipant, Chat, ChatFull, ChatParticipant, ChatParticipants, Document, Message, MessageEntity, MessageMedia, MessagesChats, MessagesFilter, Peer, Photo, StoryItem, Update, User, UserFull, UsersUsers, WebPage} from '@layer';
+import {BotMenuButton, BotPreviewMedia, ChannelParticipant, Chat, ChatFull, ChatParticipant, ChatParticipants, Document, Message, MessageMedia, MessagesChats, MessagesFilter, Peer, Photo, StoryItem, Update, User, UserFull, UsersUsers, WebPage} from '@layer';
 import SortedUserList, {SortedUserListRank} from '@components/sortedUserList';
 import findUpTag from '@helpers/dom/findUpTag';
 import mediaSizes from '@helpers/mediaSizes';
@@ -50,14 +50,13 @@ import wrapWholeUrl from '@richTextProcessor/wrapWholeUrl';
 import decodeUrlForDisplay from '@helpers/string/decodeUrlForDisplay';
 import wrapWebPageTitle from '@components/wrappers/webPageTitle';
 import wrapAbbreviation from '@richTextProcessor/wrapAbbreviation';
-import matchUrl from '@richTextProcessor/matchUrl';
 import wrapPlainText from '@richTextProcessor/wrapPlainText';
 import spoiler from '@richTextProcessor/spoiler';
 import wrapRichText from '@richTextProcessor/wrapRichText';
 import wrapSenderToPeer from '@components/wrappers/senderToPeer';
 import wrapSentTime from '@components/wrappers/sentTime';
 import getMediaFromMessage, {getMediaFromMessageOrRich} from '@appManagers/utils/messages/getMediaFromMessage';
-import {getMessageMediaOrRich, getMessageWithRichMedia} from '@appManagers/utils/richMessage/getRichMessageMedia';
+import {getMessageMediaOrRich, getMessageWithRichMedia, getRichMessageFile} from '@appManagers/utils/richMessage/getRichMessageMedia';
 import findMessageLink from '@appManagers/utils/messages/findMessageLink';
 import isMessageRestricted from '@appManagers/utils/messages/isMessageRestricted';
 import filterMessagesByInputFilter from '@appManagers/utils/messages/filterMessagesByInputFilter';
@@ -262,7 +261,9 @@ class SearchContextMenu {
         if(searchSuper.selection !== selection) {
           return;
         }
-        this.mediaMessage = this.message && getMessageWithRichMedia(this.message);
+        const {inputFilter} = searchSuper.mediaTab;
+        const getListedMessage = <T extends MyMessage>(message: T, filter = inputFilter) => getMessageWithRichMedia(message, getRichMessageFile(message, filter));
+        this.mediaMessage = this.message && getListedMessage(this.message);
         this.noForwards = selection.isSelecting ?
           !!selection.selectionForwardBtn?.classList.contains('hide') :
           !(this.message && await managers.appMessagesManager.canForward(this.message));
@@ -270,7 +271,8 @@ class SearchContextMenu {
           return;
         }
         this.selectedMessages = selection.isSelecting ?
-          (await selection.getSelectedMessages()).map((message) => getMessageWithRichMedia(message)) :
+          // * a selection outlives its tab: an article with nothing but a file is saved as the file from any of them
+          (await selection.getSelectedMessages()).map((message) => getListedMessage(message, getMessageMediaOrRich(message) ? inputFilter : 'inputMessagesFilterDocument')) :
           undefined;
         if(searchSuper.selection !== selection) {
           return;
@@ -1583,11 +1585,12 @@ export default class AppSearchSuper {
   }
 
   private async processDocumentFilter({message, inputFilter, middleware}: ProcessSearchSuperResult) {
-    const document = getMediaFromMessage(message, true) as Document.document;
+    const messageWithFile = getMessageWithRichMedia(message, getRichMessageFile(message, inputFilter));
+    const document = getMediaFromMessage(messageWithFile, true) as Document.document;
     const showSender = this.showSender || (['voice', 'round'] as MyDocument['type'][]).includes(document.type);
 
     const div = await wrapDocument({
-      message,
+      message: messageWithFile,
       middleware,
       withTime: !showSender,
       fontWeight: 400,

@@ -22,13 +22,11 @@ export default function useContentSettings() {
     return makeIgnoredRestrictionReasons(appConfig()?.ignore_restriction_reasons, contentSettings());
   });
   const needAgeVerification = createMemo(() => appConfig()?.need_age_video_verification ?? false);
-  const ageVerified = createMemo(() => !!appState.ageVerification);
 
   return {
     sensitiveEnabled,
     sensitiveCanChange,
     needAgeVerification,
-    ageVerified,
     ignoredRestrictionReasons
   };
 }

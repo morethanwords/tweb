@@ -1,6 +1,8 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import pause from '@helpers/schedulers/pause';
+import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import I18n from '@lib/langPack';
 import {makePaymentForm} from '@/tests/mocks/paymentForm';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import deferred from '@/tests/helpers/deferred';
@@ -242,6 +244,7 @@ describe('mini app custom method concurrency limit', () => {
     });
 
     const webApp = openWebApp(WebApp, BOT_ID, {appAttachMenuBotsManager: {invokeWebViewCustomMethod}});
+    webApp.setupBackButton = () => {};
 
     const call = (count: number) => {
       for(let i = 0; i < count; ++i) {
@@ -310,6 +313,47 @@ describe('mini app custom method concurrency limit', () => {
 
     await pause(0);
     expect(invokeWebViewCustomMethod).toHaveBeenCalledTimes(LIMIT);
+  });
+});
+
+describe('the buttons of a mini app in full screen', () => {
+  const exitFullscreen = vi.fn(async() => {});
+
+  beforeEach(() => {
+    exitFullscreen.mockClear();
+    document.exitFullscreen = exitFullscreen;
+  });
+
+  afterEach(() => {
+    delete (document as {exitFullscreen?: () => Promise<void>}).exitFullscreen;
+  });
+
+  test('Back is there while the app asks for it, and the cross closes the app all the same', () => {
+    const webApp = constructWebApp(WebApp);
+    webApp.forceHide = vi.fn();
+    const back = webApp.body.querySelector('.web-app-fullscreen-back') as HTMLElement;
+    const close = webApp.body.querySelector('.web-app-fullscreen-close') as HTMLElement;
+    const isBackShown = () => !back.classList.contains('hide');
+    expect(isBackShown()).toBe(false);
+
+    webAppBridge.listeners.web_app_setup_back_button({is_visible: true});
+    expect(isBackShown()).toBe(true);
+    simulateClickEvent(back);
+    expect(webAppBridge.dispatched).toEqual([{type: 'back_button_pressed', data: undefined}]);
+    expect(webApp.forceHide).not.toHaveBeenCalled();
+    expect(exitFullscreen).not.toHaveBeenCalled();
+
+    simulateClickEvent(close);
+    expect(webAppBridge.dispatched).toHaveLength(1);
+    expect(webApp.forceHide).toHaveBeenCalledTimes(1);
+    expect(exitFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  test('Back goes with the page that asked for it', () => {
+    const webApp = constructWebApp(WebApp);
+    webAppBridge.listeners.web_app_setup_back_button({is_visible: true});
+    webAppBridge.listeners.iframe_will_reload();
+    expect(webApp.body.querySelector('.web-app-fullscreen-back').classList.contains('hide')).toBe(true);
   });
 });
 

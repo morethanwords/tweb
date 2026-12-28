@@ -85,6 +85,7 @@ export namespace InternalLink {
     single?: string, // present (empty) when the link is to this one item of an album, not to the whole album
     text?: string,
     game?: string,
+    direct?: string, // present (empty) when the link is to the channel's direct messages
     free?: string, // a code that removes the owner's message fee for the one who follows the link
     referer?: string, // the code of the affiliate who shared the link
     stack?: ChatSetPeerOptions['stack']

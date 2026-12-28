@@ -46,7 +46,9 @@ describe('the inline helper\'s widget previews', () => {
     InlineHelper = (await import('@components/chat/inlineHelper')).default;
     AutocompleteHelper = (await import('@components/chat/autocompleteHelper')).default;
     AutocompleteHelperController = (await import('@components/chat/autocompleteHelperController')).default;
-  }, 60_000);
+    // * the previews load it as they are drawn: the first load of all it needs is longer than a test waits
+    await import('@components/widgetSandbox/widgetBlock');
+  }, 120_000);
 
   const widgetResult = (id: string) => ({
     _: 'botInlineResult',
@@ -69,9 +71,7 @@ describe('the inline helper\'s widget previews', () => {
     return {controller, helper, other};
   };
 
-  const settle = async(mounted: number) => {
-    for(let i = 0; i < 200 && previews.mounted < mounted; i++) await new Promise((resolve) => setTimeout(resolve, 10));
-  };
+  const settle = (mounted: number) => vi.waitFor(() => expect(previews.mounted).toBe(mounted), 10_000);
 
   afterEach(() => {
     previews.mounted = previews.disposed = 0;
@@ -83,7 +83,6 @@ describe('the inline helper\'s widget previews', () => {
     const {renderPromise} = await helper._checkQuery(10 as PeerId, 'bot', 'q', true);
     await renderPromise;
     await settle(2);
-    expect(previews.mounted).toBe(2);
     expect(previews.disposed).toBe(0);
 
     controller.hideOtherHelpers(new Set([other]));
@@ -96,7 +95,6 @@ describe('the inline helper\'s widget previews', () => {
     await settle(2);
     await (await helper._checkQuery(10 as PeerId, 'bot', 'qu', true)).renderPromise;
     await settle(4);
-    expect(previews.mounted).toBe(4);
     expect(previews.disposed).toBe(2);
   });
 });

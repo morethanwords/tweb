@@ -5,7 +5,7 @@ export default function trimRichText(text: string, entities: MessageEntity[]) {
   const originalText = text;
   entities = structuredClone(entities);
   const left = originalText.match(/^\s*/)?.[0].length ?? 0;
-  text = originalText.slice(left).replace(/\s*$/, '');
+  text = originalText.slice(left).trimEnd();
   const right = left + text.length;
 
   entities = entities.filter((entity) => {

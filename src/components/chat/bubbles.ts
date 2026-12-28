@@ -8275,11 +8275,12 @@ export default class ChatBubbles {
     if(this.chat.isBotforum && this.chat.threadId && message?._ === 'messageService' && message?.action?._ === 'messageActionTopicEdit' && this.placeholderTopicIconContainer) {
       const threadId = this.chat.threadId;
       const container = this.placeholderTopicIconContainer;
+      const middleware = findUpClassName(container, 'bubble')?.middlewareHelper?.get();
       (async() => {
         const topic = await this.managers.dialogsStorage.getForumTopic(this.peerId, threadId);
-        if(!realMiddleware() || !topic) return;
+        if(!realMiddleware() || !topic || !middleware?.()) return;
         container.replaceChildren(
-          await wrapTopicIcon({topic, middleware: this.getMiddleware(), customEmojiSize: TOPIC_ICON_SIZE})
+          await wrapTopicIcon({topic, middleware, customEmojiSize: TOPIC_ICON_SIZE})
         );
       })();
     }
@@ -10742,7 +10743,7 @@ export default class ChatBubbles {
             wrapAlbum({
               messages: shownAlbum,
               attachmentDiv: context.attachmentDiv,
-              middleware: this.getMiddleware(),
+              middleware,
               isOut: our,
               lazyLoadQueue: this.lazyLoadQueue,
               chat: this.chat,
@@ -10763,7 +10764,7 @@ export default class ChatBubbles {
             withTail,
             isOut,
             lazyLoadQueue: this.lazyLoadQueue,
-            middleware: this.getMiddleware(),
+            middleware,
             loadPromises,
             autoDownloadSize: this.chat.autoDownload.photo
           });
@@ -13908,6 +13909,8 @@ export default class ChatBubbles {
     const BASE_CLASS = 'empty-bubble-placeholder';
     bubble.classList.add(BASE_CLASS, BASE_CLASS + '-' + type);
 
+    const middleware = bubble.middlewareHelper!.get();
+
     let title: HTMLElement | undefined, topic: ForumTopic.forumTopic | undefined;
     if(type === 'group') title = i18n('GroupEmptyTitle1');
     else if(type === 'saved') title = i18n('ChatYourSelfTitle');
@@ -14117,12 +14120,13 @@ export default class ChatBubbles {
       stickerDiv.classList.add(BASE_CLASS + '-sticker');
 
       stickerDiv.append(
-        await wrapTopicIcon({topic, middleware: this.getMiddleware(), customEmojiSize: TOPIC_ICON_SIZE})
+        await wrapTopicIcon({topic, middleware, customEmojiSize: TOPIC_ICON_SIZE})
       );
 
       this.placeholderTopicIconContainer = stickerDiv;
-      this.getMiddleware().onDestroy(() => {
-        this.placeholderTopicIconContainer = undefined;
+      middleware.onDestroy(() => {
+        // * the placeholder drawn next may have put its own here
+        if(this.placeholderTopicIconContainer === stickerDiv) this.placeholderTopicIconContainer = undefined;
       });
 
       const title = i18n('TopicEmptyTitle');
@@ -14277,12 +14281,12 @@ export default class ChatBubbles {
       } else if(rootScope.myId === this.peerId) {
         renderPromise = this.renderEmptyPlaceholder('saved', bubble, message, elements);
       } else if(this.peerId.isUser() && !isBot && await m(this.chat.canSend()) && this.chat.type === ChatType.Chat) {
-        const requirement = await this.managers.appUsersManager.getRequirementToContact(this.peerId.toUserId());
+        const requirement = await m(this.managers.appUsersManager.getRequirementToContact(this.peerId.toUserId()));
         if(requirement?._ === 'requirementToContactPremium') {
           renderPromise = this.renderEmptyPlaceholder('premiumRequired', bubble, message, elements);
         } else if(
           requirement?._ === 'requirementToContactPaidMessages' &&
-          !(await this.managers.appProfileManager.hasBussinesIntro(this.peerId.toUserId()) && this.chat.starsAmount !== undefined && this.chat.starsAmount <= +this.chat.stars())
+          !(await m(this.managers.appProfileManager.hasBussinesIntro(this.peerId.toUserId())) && this.chat.starsAmount !== undefined && this.chat.starsAmount <= +this.chat.stars())
         ) {
           renderPromise = this.renderEmptyPlaceholder('paidMessages', bubble, message, elements);
         } else {
@@ -14816,7 +14820,7 @@ export default class ChatBubbles {
           userFull,
           peerSettings: this.peerSettings
         }), content);
-        middleware.onDestroy(cleanup);
+        bubble.middlewareHelper!.onDestroy(cleanup);
 
         this.chatInner.prepend(bubble);
         this.emptyPlaceholderBubble = bubble;

@@ -1,9 +1,11 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/appSearchSuperUi';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
-import {Message, MessageEntity, MessageMedia} from '@layer';
+import {Message, MessageEntity, MessageMedia, RichText} from '@layer';
 import {getMiddleware} from '@helpers/middleware';
+import wrapDocument from '@components/wrappers/document';
 import {setAppStateSilent} from '@stores/appState';
+import {imageFile, richParagraph, richPhotoAndFile, richTextEmail, richTextUrl} from '@/tests/helpers/richMessages';
 
 vi.mock('@components/searchGroup', () => ({}));
 vi.mock('@components/lazyLoadQueue', () => ({default: class {}}));
@@ -16,6 +18,7 @@ const WHITELISTED_URL = 'https://telegram.org/login';
 
 const showMaskedAlert = vi.fn((_anchor: HTMLAnchorElement, e: Event) => e.preventDefault());
 
+let processDocumentFilter: (options: any) => Promise<{message: Message.message}>;
 let processUrlFilter: (options: {message: Message.message, promises: Promise<any>[], middleware: ReturnType<ReturnType<typeof getMiddleware>['get']>}) => Promise<{element: HTMLElement}>;
 
 beforeAll(async() => {
@@ -32,6 +35,7 @@ beforeAll(async() => {
   });
   const AppSearchSuper = (await import('@components/appSearchSuper')).default;
   processUrlFilter = (AppSearchSuper.prototype as any).processUrlFilter.bind({showSender: false});
+  processDocumentFilter = (AppSearchSuper.prototype as any).processDocumentFilter.bind({showSender: false, copySearchContext: () => ({}), nextRates: {}});
 });
 
 afterAll(() => {
@@ -95,6 +99,12 @@ function printedAddress(row: HTMLElement) {
   return links[links.length - 1];
 }
 
+test('a row of the Files tab shows the file a rich message has among its blocks, not its photo', async() => {
+  const message = richPhotoAndFile();
+  await processDocumentFilter({message, inputFilter: 'inputMessagesFilterDocument', middleware: getMiddleware().get()}).catch(() => {});
+  expect((vi.mocked(wrapDocument).mock.lastCall?.[0].message as Message.message | undefined)?.media).toMatchObject({document: imageFile});
+});
+
 describe('a row of the Links tab', () => {
   test('asks for a preview the server did not mark safe', async() => {
     const row = await renderRow(makeMessage('Log in once more', textLink(HIDDEN_URL), makePreview(HIDDEN_URL)));
@@ -119,6 +129,41 @@ describe('a row of the Links tab', () => {
     const whitelisted = await renderRow(makeMessage('such', textLink(WHITELISTED_URL, 'such'), makePreview(WHITELISTED_URL)));
     expect(press(whitelisted.querySelector('.row-title')!)).toBe(true);
     expect(showMaskedAlert).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['', 0],
+    [' that opens as an instant view', '5']
+  ])('shows the first link of an article%s', async(_, webpageId) => {
+    const url = 'https://example.com/a?b=1&c=2';
+    const row = await renderRow({...richTextUrl('Read about it', url, webpageId), date: 1790000000});
+    expect(row.href).toBe(url);
+    expect(row.querySelector('.search-super-link-description')!.textContent).toBe('Read about it');
+    expect(press(row.querySelector('.row-title')!)).toBe(false);
+    expect(showMaskedAlert.mock.calls[0][0]).toBe(row);
+  });
+
+  test.each(['a@example.com', 'a@example.com?subject=Hi'])('shows the e-mail address an article has under a text: %s', async(email) => {
+    const row = await renderRow({...richTextEmail('Write to us', email), date: 1790000000});
+    expect(row.href).toBe('mailto:' + email);
+    expect(press(row.querySelector('.row-title')!)).toBe(false);
+  });
+
+  test('hides what an article has under a spoiler, and asks before it opens a link hidden so', async() => {
+    const link: RichText = {_: 'textUrl', text: {_: 'textPlain', text: 'a site'}, url: 'https://example.com/secret', webpage_id: 0};
+    const said: RichText = {_: 'textSpoiler', text: {_: 'textPlain', text: 'It was John'}};
+    const row = await renderRow({...richParagraph({_: 'textConcat', texts: [said, link]}), date: 1790000000});
+    expect(row.textContent).toContain('a site');
+    expect(row.textContent).not.toContain('John');
+
+    const hidden = await renderRow({...richParagraph({_: 'textSpoiler', text: link}), date: 1790000000});
+    expect(hidden.textContent).not.toContain('secret');
+    expect(press(hidden.querySelector('.row-title')!)).toBe(false);
+  });
+
+  test('shows a link into the app that is written without slashes', async() => {
+    const row = await renderRow({...richTextUrl('Durov', 'tg:resolve?domain=durov'), date: 1790000000});
+    expect(row.textContent).toContain('Durov');
   });
 
   test('leaves a link nested in the row to itself', async() => {

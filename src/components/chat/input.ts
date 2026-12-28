@@ -518,6 +518,7 @@ export default class ChatInput {
   public btnSuggestPost: HTMLElement;
 
   private btnAutoDeletePeriod: HTMLElement;
+  private btnSilentPosting: HTMLButtonElement;
   private btnSendGift: HTMLButtonElement;
 
   private sendMenu: SendMenu;
@@ -677,6 +678,7 @@ export default class ChatInput {
   private previousQuery?: string;
 
   private botStartBtn: HTMLButtonElement;
+  private botStartBtnText: I18n.IntlElement;
   private unblockBtn: HTMLButtonElement;
   private onlyPremiumBtn: HTMLButtonElement;
   private onlyPremiumBtnText: I18n.IntlElement;
@@ -2093,7 +2095,8 @@ export default class ChatInput {
       return button;
     };
 
-    this.botStartBtn = makeControlButton('BotStart');
+    this.botStartBtnText = new I18n.IntlElement({key: 'BotStart'});
+    this.botStartBtn = makeControlButton(this.botStartBtnText.element);
     this.unblockBtn = makeControlButton('Unblock');
     this.joinBtn = this.chat.topbar && makeControlButton('ChannelJoin', true);
     this.channelMuteBtn = makeControlButton('ChatList.Context.Mute');
@@ -2354,6 +2357,44 @@ export default class ChatInput {
         this.updateChannelMuteButton();
       }
     });
+
+    // * the setting of all channels, which the button goes by too
+    this.listenerSetter.add(rootScope)('notify_settings', ({peer}) => {
+      if(peer._ === 'notifyBroadcasts') this.updateChannelMuteButton();
+    });
+  }
+
+  private setSilentPosting(silent: boolean) {
+    if(this.btnSilentPosting.ariaPressed === '' + silent) return false;
+    this.btnSilentPosting.ariaPressed = '' + silent;
+    replaceButtonIcon(this.btnSilentPosting, silent ? 'mute' : 'unmute');
+    return true;
+  }
+
+  private async updateSilentPosting() {
+    if(!this.btnSilentPosting || this.btnSilentPosting.classList.contains('hide')) return;
+    const {peerId} = this.chat;
+    const silent = await this.managers.appNotificationsManager.isSilentPosting(peerId);
+    if(this.chat.peerId !== peerId || !this.setSilentPosting(silent)) return;
+    const params = await this.getPlaceholderParams();
+    if(this.chat.peerId === peerId) this.updateMessageInputPlaceholder(params);
+  }
+
+  private async toggleSilentPosting() {
+    if(this.isSendHeldByOpening()) return;
+    const {managers} = this;
+    const {peerId} = this.chat;
+    const silent = this.btnSilentPosting.ariaPressed !== 'true';
+    try {
+      await managers.appNotificationsManager.setSilentPosting(peerId, silent);
+    } catch(err) {
+      toastError(err as ApiError, 'silent posting error', managers);
+      return;
+    }
+
+    if(this.chat.peerId !== peerId) return;
+    await this.updateSilentPosting();
+    toastNew({langPackKey: silent ? 'ChannelNotifyMembersInfoOff' : 'ChannelNotifyMembersInfoOn'});
   }
 
   private handleSelectedFiles(selectedFiles: File[]) {
@@ -2636,12 +2677,12 @@ export default class ChatInput {
     const peerId = this.chat.peerId;
     const middleware = this.getMiddleware(() => {
       return this.chat.peerId === peerId &&
-        this.startParam === startParam &&
         this.toggleControlButtonDisability === toggle;
     });
 
     this.managers.appMessagesManager.startBot(peerId.toUserId(), undefined, startParam).then(() => {
-      if(this.releaseControlButton(toggle, middleware)) {
+      // * the bot's /start in the list may have cleared it already
+      if(this.releaseControlButton(toggle, middleware) && this.startParam === startParam) {
         this.setStartParam();
       }
     }, (err: ApiError) => {
@@ -3588,6 +3629,7 @@ export default class ChatInput {
 
   public async finishPeerChange(options: Parameters<Chat['finishPeerChange']>[0]) {
     const {peerId, startParam, middleware} = options;
+    const wasUserBlocked = this.chat.isUserBlocked;
 
     const profileUnchanged = this.layingOut();
     this.welcomeLimitReached = undefined;
@@ -3625,8 +3667,10 @@ export default class ChatInput {
       autoDeletePeriod,
       canManageAutoDelete,
       peerMuted,
+      silentPosting,
       ackedGlobalPrivacy,
-      isAnonymousSending
+      isAnonymousSending,
+      isUserBlocked
     ] = await Promise.all([
       this.managers.appPeersManager.isBroadcast(peerId),
       this.managers.appPeersManager.isBroadcastGroup(peerId),
@@ -3643,17 +3687,20 @@ export default class ChatInput {
       apiManagerProxy.getAppConfig(),
       modifyAckedPromise(this.chat.getAutoDeletePeriod()),
       this.chat.canManageAutoDelete(),
-      this.managers.appNotificationsManager.isPeerLocalMuted({peerId, respectType: false}),
+      this.managers.appNotificationsManager.isPeerLocalMuted({peerId}),
+      this.managers.appNotificationsManager.isSilentPosting(peerId),
       this.btnSendGift ?
         modifyAckedPromise(this.managers.acknowledged.appPrivacyManager.getGlobalPrivacySettings()) :
         undefined,
-      this.managers.appMessagesManager.isAnonymousSending(peerId)
+      this.managers.appMessagesManager.isAnonymousSending(peerId),
+      peerId.isUser() ? this.managers.appProfileManager.isCachedUserBlocked(peerId.toUserId()) : undefined
     ]);
 
     const placeholderParams = this.messageInput ? await this.getPlaceholderParams(canSendPlain, {
       isBroadcast,
       isBroadcastGroup,
-      isAnonymousSending
+      isAnonymousSending,
+      isSilentPosting: silentPosting
     }) : undefined;
 
     return () => {
@@ -3662,6 +3709,9 @@ export default class ChatInput {
         return;
       }
 
+      // * the full profile may have come since the chat read it, before its listeners were there to hear of it
+      // * unless an update heard meanwhile changed it: that one is newer than what was read here
+      if(this.chat.isUserBlocked === wasUserBlocked) this.chat.isUserBlocked = isUserBlocked;
       const {isMonoforum, canManageDirectMessages, monoforumThreadId} = this.chat;
 
       chatInput.classList.toggle('hide', this.chat.noInput);
@@ -3827,9 +3877,10 @@ export default class ChatInput {
         }
       }
 
-      haveSomethingInControl ||= this.chat.isBotforum && this.chat.canManageBotforumTopics;
+      haveSomethingInControl ||= this.chat.isBotforum && this.chat.canManageBotforumTopics && !this.chat.isUserBlocked;
 
       this.botStartBtn.classList.toggle('hide', haveSomethingInControl);
+      this.botStartBtnText.compareAndUpdate({key: this.chat.isUserBlocked ? 'BotUnblock' : 'BotStart'});
 
       let draftRestored: Promise<unknown> | undefined;
       if(this.messageInput) {
@@ -3854,12 +3905,14 @@ export default class ChatInput {
         }
       }
 
-      this.startParam = startParam;
+      // * the same chat laid out anew (a profile that came late) names none: a link's is still to be sent
+      if('startParam' in options) this.startParam = startParam;
       this.recordingController?.refreshVoiceForbidden();
 
       const applyLayout = () => {
         this.messageInputField?.measureHeight(undefined, true);
-        this._center(neededFakeContainer, false);
+        // * `getNeededFakeContainer` had what the chat read, too: it knows nothing of a block that came with the profile
+        this._center(neededFakeContainer ?? (this.chat.isUserBlocked && !this.editMsgId ? this.controlContainer : undefined), false);
         if(replyKeyboard) Promise.resolve(draftRestored).then(() => {
           if(middleware()) replyKeyboard.autoShow(false);
         }, noop);
@@ -4061,7 +4114,8 @@ export default class ChatInput {
   public async getPlaceholderParams(canSend?: boolean, peerState?: {
     isBroadcast: boolean,
     isBroadcastGroup: boolean,
-    isAnonymousSending: boolean
+    isAnonymousSending: boolean,
+    isSilentPosting: boolean
   }): Promise<Parameters<ChatInput['updateMessageInputPlaceholder']>[0]> {
     this.placeholderParamsMiddlewareHelper.clean();
     canSend ??= await this.chat.canSend('send_plain');
@@ -4079,7 +4133,8 @@ export default class ChatInput {
       (peerState ? peerState.isBroadcast : await this.managers.appPeersManager.isBroadcast(peerId)) ||
       (peerState ? peerState.isBroadcastGroup : await this.managers.appPeersManager.isBroadcastGroup(peerId))
     ) {
-      key = 'ChannelBroadcast';
+      const isSilent = peerState ? peerState.isSilentPosting : await this.managers.appNotificationsManager.isSilentPosting(peerId);
+      key = isSilent ? 'ChannelSilentBroadcast' : 'ChannelBroadcast';
       yieldsToKeyboard = true;
     } else if(this.chat.isMonoforum && this.chat.canManageDirectMessages) {
       key = this.inputState.store.isSuggestingUneditablePostChange ?
@@ -4100,7 +4155,9 @@ export default class ChatInput {
       // * the date is the server's: what is left of it is told by the server's clock, as it is at each tick
       const getStealthModeLeft = () => stealthModeActiveUntilDate - getServerTime();
       if(getStealthModeLeft() > 0) {
-        const {element, dispose} = slowModeTimer(getStealthModeLeft);
+        const {element, dispose} = slowModeTimer(getStealthModeLeft, () => {
+          this.getPlaceholderParams().then((params) => this.updateMessageInputPlaceholder(params));
+        });
         key = 'Stories.StealthMode.Placeholder';
         args = [element];
         this.placeholderParamsMiddlewareHelper.get().onClean(dispose);

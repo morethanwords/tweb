@@ -8,6 +8,18 @@ export const entityParts = (text: string, entities: MessageEntity[]) => entities
   ...('language' in entity ? [entity.language] : [])
 ]);
 
+/** Masked numbers with bold text after them, typed or sent: the text shown, `home` alone of it bold */
+export const MASKS_BEFORE_BOLD = ['+7 *** ***-**-12 ', '+7 (***) ***-**-12, ', '8(916)***-**-** '];
+
+/** Bold as tdesktop has it (a marker with no asterisk beside it), typed or sent: the text shown, its bold part */
+export const BOLD_DASHES = [
+  ['**-**', '-', '-'],
+  ['a **--** b', 'a -- b', '--'],
+  ['**-**-12', '--12', '-'],
+  ['**-5**', '-5', '-5'],
+  ['**!!!**', '!!!', '!!!']
+];
+
 /** Text that is no Markdown, typed or sent */
 export const LITERAL_MARKDOWN = [
   'a**b**c snake__case__name',
@@ -20,5 +32,10 @@ export const LITERAL_MARKDOWN = [
   '\'**/.git/**\', \'**/a/**/b/**\'',
   '["**/node_modules", "**/.claude"]',
   '/** a */ b(); /** c */',
-  'if(a || b || c || d || e)'
+  'if(a || b || c || d || e)',
+  '+7 *** ***-**-12',
+  '+7 (***) ***-**-12',
+  '8(916)***-**-**',
+  '****-****-****-1234',
+  '***a***'
 ];

@@ -216,7 +216,6 @@ describe('hidden message links', () => {
         time: 1
       }],
       passEntities: {messageEntityBotCommand: true},
-      fromBot: true,
       maxMediaTimestamp: 60
     }));
 

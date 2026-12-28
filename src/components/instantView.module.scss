@@ -1057,6 +1057,11 @@
   :global(.bubble) & {
     text-decoration: underline;
   }
+
+  // text has no corner to wait in
+  > :global(.keyboard-button-preloader) {
+    display: none;
+  }
 }
 
 .PageButton.PageButtonEmpty {

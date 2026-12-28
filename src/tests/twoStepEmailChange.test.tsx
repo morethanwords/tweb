@@ -54,7 +54,7 @@ vi.mock('@components/sidebarLeft/tabs/inactivityPeriodRow', () => ({default: () 
 vi.mock('@components/popups/passkey', () => ({default: vi.fn()}));
 vi.mock('@components/popups/peer', () => ({default: vi.fn()}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
-vi.mock('@components/popups/ageVerification', () => ({default: vi.fn()}));
+vi.mock('@components/popups/ageVerification', () => ({showAgeVerificationPopup: vi.fn()}));
 vi.mock('@components/sidebarLeft/tabs/changeLoginEmail', () => ({openChangeLoginEmailTab: vi.fn()}));
 
 let TwoStepVerificationEmailConfirmation: typeof import('@components/sidebarLeft/tabs/2fa/emailConfirmation')['default'];

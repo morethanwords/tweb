@@ -4,6 +4,7 @@ import findRichText from '@lib/richTextProcessor/findRichText';
 import {richTextPlainText} from '@components/chat/inputEditor/richMessage';
 import {shortRowsMarkdownTable} from '@/tests/fixtures/markdownTable';
 import {DEFAULT_RICH_MESSAGE_LIMITS} from '@appManagers/utils/richMessage/richMessageLimits';
+import growth from '@/tests/helpers/growth';
 
 const blocks = (text: string) => parsePastedMarkdown(text)?.blocks;
 const plainOf = (text: RichText) => richTextPlainText(text);
@@ -232,23 +233,42 @@ describe('pasted Markdown, read as tdesktop reads it', () => {
     ].every(Boolean)).toBe(true);
   });
 
-  test('a line of openers is read in linear time', () => {
-    for(const line of [
-      '*a '.repeat(10000),
-      '['.repeat(30000) + '](',
-      '[a]('.repeat(8000),
-      '['.repeat(15000) + '](' + 'x '.repeat(8000) + ')',
-      '<'.repeat(30000),
-      '<'.repeat(15000) + 'x '.repeat(8000) + '>',
-      '**a '.repeat(8000),
-      '*x* '.repeat(8000),
-      '||a `b|| '.repeat(4000)
-    ]) {
-      const started = performance.now();
-      parsePastedMarkdown(line);
-      expect(performance.now() - started).toBeLessThan(500);
-    }
+  test.each([
+    'https://example.com/__init__.py',
+    'https://example.com/_next_/a and https://example.com/*x*/b',
+    'https://github.com/a/b/blob/main/src/__tests__/x.ts',
+    'example.com/_next_/static'
+  ])('an address is no Markdown: %s', (text) => {
+    expect(parsePastedMarkdown(text)).toBeUndefined();
   });
+
+  test('marks around an address and next to it are read, and so are the escapes in it', () => {
+    expect(plainOf(paragraphText('**see** https://a.co/__x__ and https://a.co/b\\_c'))).toBe('see https://a.co/__x__ and https://a.co/b_c');
+    expect(has(paragraphText('**https://a.co/b**'), 'textBold', 'https://a.co/b')).toBe(true);
+    expect(has(paragraphText('https://a.co/__x__ **bold**'), 'textBold', 'bold')).toBe(true);
+  });
+
+  test('a line of openers is read in linear time', () => {
+    const lines: Record<string, (size: number) => string> = {
+      '*a ': (size) => '*a '.repeat(size / 3),
+      '[': (size) => '['.repeat(size - 2) + '](',
+      '[a](': (size) => '[a]('.repeat(size / 4),
+      '[…](x …)': (size) => '['.repeat(size / 2 - 3) + '](' + 'x '.repeat(size / 4) + ')',
+      '[a](x …)': (size) => '[a](x '.repeat(size / 7) + ')'.repeat(size / 7),
+      '<': (size) => '<'.repeat(size),
+      '<…x …>': (size) => '<'.repeat(size / 2 - 1) + 'x '.repeat(size / 4) + '>',
+      '**a ': (size) => '**a '.repeat(size / 4),
+      '*x* ': (size) => '*x* '.repeat(size / 4),
+      '||a `b|| ': (size) => '||a `b|| '.repeat(size / 9),
+      '://a\\_': (size) => '://a\\_'.repeat(size / 6)
+    };
+    // * a longer text than a message holds is not read at all
+    const size = 32000;
+    for(const name in lines) {
+      expect(lines[name](size).length, name).toBeLessThanOrEqual(size);
+      expect(growth(parsePastedMarkdown, lines[name], size), name).toBeLessThan(8);
+    }
+  }, 60_000);
 });
 
 describe('what a plain field offers for pasted Markdown', () => {
@@ -281,10 +301,8 @@ describe('what a plain field offers for pasted Markdown', () => {
   });
 
   test('an offer is read in linear time, a long run of spaces inside included', () => {
-    const started = performance.now();
-    offer('*a*' + ' '.repeat(30000) + 'b');
-    expect(performance.now() - started).toBeLessThan(500);
-  });
+    expect(growth(offer, (size) => '*a*' + ' '.repeat(size) + 'b', 30000)).toBeLessThan(8);
+  }, 60_000);
 
   test('a quote applied keeps its whole lines, the paste\'s spaces round it left out', () => {
     expect(offer('  > hello\n> world  \n')).toMatchObject({offer: 'field', text: 'hello\nworld\n'});
@@ -302,11 +320,11 @@ describe('what a plain field offers for pasted Markdown', () => {
   });
 
   test('the edges are read in linear time, a long run of spaces inside included', () => {
-    const started = performance.now();
-    expect(pastedEdges(' *a*' + ' '.repeat(200000) + 'b\t')).toEqual({start: {spaces: ' ', breaks: 0}, end: {spaces: '\t', breaks: 0}});
+    const spaced = (size: number) => ' *a*' + ' '.repeat(size) + 'b\t';
+    expect(pastedEdges(spaced(10))).toEqual({start: {spaces: ' ', breaks: 0}, end: {spaces: '\t', breaks: 0}});
     expect(pastedEdges('\r\n\n*a*\n ')).toEqual({start: {spaces: '', breaks: 2}, end: {spaces: '', breaks: 1}});
-    expect(performance.now() - started).toBeLessThan(500);
-  });
+    expect(growth(pastedEdges, spaced, 200000)).toBeLessThan(8);
+  }, 60_000);
 
   test('formatting a plain message carries, beyond that, is offered as it would go in, the paste\'s edges kept', () => {
     expect(offer('*italic* text')).toEqual({

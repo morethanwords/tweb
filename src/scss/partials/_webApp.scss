@@ -12,18 +12,37 @@
   &-fullscreen-buttons {
     position: absolute;
     top: 0.5rem;
-    inset-inline-end: 0.5rem;
+    inset-inline: 0.5rem;
     z-index: 999;
     flex-direction: row;
+    justify-content: flex-end;
     gap: .5rem;
     display: none;
+    // * what is between the buttons is the app's
+    pointer-events: none;
 
     .btn-icon {
+      pointer-events: auto;
       background-color: #00000040;
       color: #fff;
 
       html.no-touch &:hover {
         background-color: #00000060;
+      }
+    }
+  }
+
+  // * across from the cross, as in tdesktop; a phone has it in the cross's place, as Android and iOS
+  &-fullscreen-back {
+    @include respond-to(not-handhelds) {
+      margin-inline-end: auto;
+    }
+
+    @include respond-to(handhelds) {
+      order: 1;
+
+      &:not(.hide) ~ .web-app-fullscreen-close {
+        display: none;
       }
     }
   }

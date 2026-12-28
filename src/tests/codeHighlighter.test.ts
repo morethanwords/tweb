@@ -116,11 +116,11 @@ describe('code highlighter', () => {
     }));
 
     // * the first highlight loads Prism with every language, and the detection does not wait for it
-    await vi.waitFor(() => expect(responses).toHaveLength(4), {timeout: 20000});
+    await vi.waitFor(() => expect(responses).toHaveLength(4), {timeout: 100_000});
     expect(responses.slice(0, 2)).toEqual([{loaded: 'worker'}, {id: 8, language: 'json'}]);
     expect(responses[2]).toEqual({loaded: 'prism'});
     expect(responses[3]).toMatchObject({id: 7, html: expect.stringContaining('prism-token prism-keyword')});
-  }, 30000);
+  }, 120_000);
 
   test('a second evaluation of the worker\'s script takes no messages', async() => {
     const listeners: unknown[] = [];

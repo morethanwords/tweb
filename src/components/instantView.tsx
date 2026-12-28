@@ -54,6 +54,7 @@ import Scrollable, {ScrollableContext} from '@components/scrollable2';
 import fastSmoothScroll, {fastSmoothScrollToStart} from '@helpers/fastSmoothScroll';
 import Animated from '@helpers/solid/animations';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
+import {isMaskedUrlTrusted} from '@lib/richTextProcessor/isWhitelistedUrl';
 import {CustomEmojiRendererElement} from '@lib/customEmoji/renderer';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import type {Middleware} from '@helpers/middleware';
@@ -122,6 +123,7 @@ import {TEXT_LINK_ATTRIBUTE} from '@helpers/dom/linkPress';
 import type Chat from '@components/chat/chat';
 import {setRichQuoteSource} from '@components/chat/richQuoteSources';
 import {getRichQuoteNodeId} from '@lib/richQuote';
+import isContentProtected from '@lib/widgetSandbox/protection';
 import type wrapVideo from '@components/wrappers/video';
 
 export type ReactiveInstantViewValue<T> = T | Accessor<T>;
@@ -171,6 +173,7 @@ type InstantViewContextValue = {
   savingScroll: boolean,
   displayTextDiff?: boolean,
   unfoldQuotes?: boolean,
+  noForwards?: boolean,
   onChecklistToggle?: (path: number[], checked: boolean) => void,
   isAlive: () => boolean,
   navigationGeneration: number,
@@ -345,6 +348,8 @@ export function InstantViewBlocks(props: {
   // * a page shown without presses (a preview) shows its folded quotes whole: nobody could unfold them. A chat's preview
   // * does so by itself
   unfoldQuotes?: boolean,
+  // * the content is protected, for a page shown without the message it comes from
+  noForwards?: boolean,
   onChecklistToggle?: (path: number[], checked: boolean) => void,
   bubbleEdges?: InstantViewBubbleEdges,
   style?: JSX.CSSProperties
@@ -406,6 +411,9 @@ export function InstantViewBlocks(props: {
     },
     get unfoldQuotes() {
       return props.unfoldQuotes;
+    },
+    get noForwards() {
+      return props.noForwards;
     },
     get onChecklistToggle() {
       return props.onChecklistToggle;
@@ -699,7 +707,7 @@ function PageDocument(props: {documentId: Long}) {
         slot={playsInMessage() ? slot() : undefined}
         withTime={false}
         clickable={!context.message}
-        autoDownloadSize={10 * 1024 * 1024}
+        autoDownloadSize={context.chat ? context.chat.autoDownload.file : 10 * 1024 * 1024}
       />
     </Show>
   );
@@ -880,6 +888,12 @@ async function onMediaClick({
     webPageId = undefined;
     url = undefined;
   }
+  // The viewer gets messages of its own making: without the mark it would let the media of a protected chat be saved.
+  const {chat, message: source} = context;
+  const isProtected = context.noForwards || !!source && !!chat?.bubbles && isContentProtected(source, {
+    canForward: chat.bubbles.canForward(source),
+    chatNoForwards: chat.noForwards
+  });
   const mediaItems = getMediaItemsInDomOrder(context);
   const promises = mediaItems.map(async({ref, media, caption}, index) => {
     const message = await rootScope.managers.appMessagesManager.generateStandaloneOutgoingMessage(NULL_PEER_ID);
@@ -889,6 +903,7 @@ async function onMediaClick({
     message.id = message.mid = 0;
     message.date = media.date;
     message.fromId = NULL_PEER_ID;
+    if(isProtected) message.pFlags.noforwards = true;
 
     if(!isRichTextEmpty(caption.text)) {
       const textWithEntities = wrapTelegramRichText(caption.text);
@@ -1799,7 +1814,12 @@ function Block(props: {
           </div>
           <For each={block.articles}>{(article, idx) => {
             const context = useInstantViewContext();
-            const wrapped = createMemo(() => wrapUrl('tg://iv?url=' + encodeURIComponent(article.url)));
+            // a stringified '0' names no webpage either, see `wrapTelegramRichText`
+            const wrapped = createMemo(() => article.webpage_id && article.webpage_id !== '0' ?
+              wrapUrl('tg://iv?url=' + encodeURIComponent(article.url), true) :
+              wrapUrl(article.url));
+            // the title is not the address: a page with no Instant View is asked about, as a text link is
+            const onclick = createMemo(() => wrapped().onclick || (isMaskedUrlTrusted(wrapped().url) ? undefined : 'showMaskedAlert'));
             const photo = createMemo(() => article.photo_id ?
               findPagePhoto(context, article.photo_id) :
               undefined);
@@ -1809,6 +1829,8 @@ function Block(props: {
                 <a
                   dir="auto"
                   href={hasDisabledNavigation(context) ? undefined : wrapped().url}
+                  target={wrapped().onclick ? undefined : '_blank'}
+                  rel={wrapped().onclick ? undefined : 'noopener noreferrer'}
                   aria-disabled={hasDisabledNavigation(context)}
                   class={classNames(
                     styles.RelatedArticle,
@@ -1816,7 +1838,7 @@ function Block(props: {
                     !hasDisabledNavigation(context) && 'hover-effect'
                   )}
                   // @ts-ignore
-                  attr:onclick={hasDisabledNavigation(context) ? undefined : wrapped().onclick + '(this)'}
+                  attr:onclick={hasDisabledNavigation(context) || !onclick() ? undefined : onclick() + '(this)'}
                 >
                   <div class={classNames(styles.RelatedArticleTitle, 'text-bold')}>
                     <RichTextRenderer text={{_: 'textPlain', text: article.title || ''}} />

@@ -231,7 +231,7 @@ export default class AppAttachMenuBotsManager extends AppManager {
         ...commonOptions,
         peer: this.appPeersManager.getInputPeerById(peerId),
         bot: this.appUsersManager.getUserInput(botId),
-        silent,
+        silent: silent || this.appNotificationsManager.isSilentPosting(peerId),
         url,
         reply_to: this.getWebViewReplyTo(options),
         from_bot_menu: fromBotMenu,
@@ -261,7 +261,7 @@ export default class AppAttachMenuBotsManager extends AppManager {
         peer: this.appPeersManager.getInputPeerById(options.peerId),
         bot: this.appUsersManager.getUserInput(options.botId),
         query_id: options.queryId,
-        silent: options.silent,
+        silent: options.silent || this.appNotificationsManager.isSilentPosting(options.peerId),
         reply_to: this.getWebViewReplyTo(options),
         send_as: options.sendAsPeerId ? this.appPeersManager.getInputPeerById(options.sendAsPeerId) : undefined
       }
@@ -275,6 +275,10 @@ export default class AppAttachMenuBotsManager extends AppManager {
         bot: this.appUsersManager.getUserInput(botId),
         enabled,
         write_allowed: writeAllowed
+      },
+      processResult: (result) => {
+        this.onUpdateAttachMenuBots({_: 'updateAttachMenuBots'});
+        return result;
       }
     });
   }

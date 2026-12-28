@@ -67,6 +67,7 @@ describe('a mini app opened in a thread', () => {
     const manager = Object.create(AppAttachMenuBotsManager.prototype) as AppAttachMenuBotsManager;
     Object.assign(manager as any, {
       appMessagesManager: makeReplyInputManager(MY_ID),
+      appNotificationsManager: {isSilentPosting: () => false},
       appPeersManager: {getInputPeerById: () => replyInputPeer},
       appUsersManager: {getUserInput: () => ({_: 'inputUser', user_id: BOT_ID, access_hash: '1'})},
       apiManager: {invokeApiSingleProcess, getThemeParams: (): undefined => undefined}

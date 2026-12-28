@@ -107,6 +107,16 @@ describe('a rich text\'s phone and email', () => {
     expect(asks(email('Support@Telegram.org', 'support@telegram.org'))).toBe(false);
   });
 
+  test('a phone number keeps its unusual spaces and hyphens', () => {
+    const text = '+7\u00a0999\u2011123';
+    const fragment = wrapRichText(text, {entities: [{_: 'messageEntityPhone', offset: 0, length: text.length}]});
+    expect(decodeURIComponent(fragment.querySelector('a')!.getAttribute('href')!)).toBe('tel:' + text);
+  });
+
+  test('are linked to as they are written', () => {
+    expect(email('R&D', 'r&d@telegram.org').getAttribute('href')).toBe('mailto:r&d@telegram.org');
+  });
+
   test('are hidden with text links, while a number found in a text is not', () => {
     const rich = wrapTelegramRichText(concat(
       {_: 'textPhone', text: plain('+1 800 555 0100'), phone: '+18005550100'},

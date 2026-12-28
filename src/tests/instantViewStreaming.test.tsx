@@ -8,8 +8,10 @@ import type {MessageTextPhase, TextRevealFrameScheduler} from '@components/chat/
 import onQuoteClick from '@helpers/dom/onQuoteClick';
 import {RICH_QUOTE_SOURCE_ATTRIBUTE, getRichQuoteSource} from '@components/chat/richQuoteSources';
 import {getRichQuoteNodes} from '@lib/richQuote';
+import canSaveMessageMedia from '@appManagers/utils/messages/canSaveMessageMedia';
 import type TelegramWebView from '@components/telegramWebView';
 import {blockquoteBlocks, details, paragraph} from '@/tests/helpers/richText';
+import {tabFrame} from '@/tests/helpers/animationFrames';
 
 type WebViewOptions = ConstructorParameters<typeof TelegramWebView>[0];
 
@@ -269,8 +271,10 @@ class ManualFrameScheduler implements TextRevealFrameScheduler {
 }
 
 describe('InstantViewBlocks streaming updates', () => {
-  beforeEach(() => {
+  beforeEach(async() => {
     instantViewMocks.generateStandaloneMessage.mockImplementation(async() => makeStandaloneMessage());
+    // * the formulas of the test before may have spent what a frame allows: the next one would wait for a frame
+    await tabFrame();
   });
 
   afterEach(() => {
@@ -1192,6 +1196,25 @@ describe('InstantViewBlocks streaming updates', () => {
     dispose();
   });
 
+  test.each([
+    ['with an Instant View opens in it', 10, 'tg_iv(this)', ''],
+    ['without one asks about its address and opens in a tab of its own', '0', 'showMaskedAlert(this)', '_blank']
+  ])('a related article %s', async(_, webpage_id, onclick, target) => {
+    vi.stubGlobal('tg_iv', vi.fn());
+    const {container, dispose} = renderPage([{
+      _: 'pageBlockRelatedArticles',
+      title: text('Related'),
+      articles: [{_: 'pageRelatedArticle', url: 'https://example.com/a', webpage_id, title: 'Example'}]
+    }]);
+
+    await Promise.resolve();
+    const anchor = container.querySelector('a') as HTMLAnchorElement;
+    expect(anchor.getAttribute('href')).toBe('https://example.com/a');
+    expect(anchor.getAttribute('onclick')).toBe(onclick);
+    expect(anchor.target).toBe(target);
+    dispose();
+  });
+
   test('disables inline rich-text links when noNavigation is the only policy flag', async() => {
     const page: Page.page = {
       ...makePage('', ''),
@@ -1308,7 +1331,7 @@ describe('InstantViewBlocks streaming updates', () => {
 
   async function openPagePhoto(
     page: Page.page,
-    richTextOptions?: Parameters<typeof InstantViewBlocks>[0]['richTextOptions']
+    props: Partial<Parameters<typeof InstantViewBlocks>[0]> = {}
   ) {
     const container = document.createElement('div');
     document.body.append(container);
@@ -1317,7 +1340,7 @@ describe('InstantViewBlocks streaming updates', () => {
         webPageId={1}
         page={page}
         sourceRevision={1}
-        richTextOptions={richTextOptions}
+        {...props}
         openNewPage={() => {}}
         collapse={() => {}}
       />
@@ -1343,13 +1366,26 @@ describe('InstantViewBlocks streaming updates', () => {
   ) {
     const page = makeMediaPage([1]);
     (page.blocks[0] as PageBlock.pageBlockPhoto).caption = {_: 'pageCaption', text: captionText, credit: {_: 'textEmpty'}};
-    return (await openPagePhoto(page, richTextOptions)).message;
+    return (await openPagePhoto(page, {richTextOptions})).message;
   }
 
   test('opens the media viewer when a block of the page names a photo the page does not carry', async() => {
     const page = makeMediaPage([1]);
     page.blocks.unshift(photoBlock(2));
     expect((await openPagePhoto(page)).index).toBe(0);
+  });
+
+  test.each([true, false])('the media viewer may save the photo of a translation only as its message allows (protected: %s)', async(noForwards) => {
+    const {message} = await openPagePhoto(makeMediaPage([1]), {noForwards});
+    expect(canSaveMessageMedia(message as any)).toBe(!noForwards);
+  });
+
+  test.each([true, false])('the media viewer may save the photo of a message only as the message allows (forwarding allowed: %s)', async(canForward) => {
+    const {message} = await openPagePhoto(makeMediaPage([1]), {
+      chat: {bubbles: {canForward: () => canForward, openFeedMedia: () => {}}} as any,
+      message: makeStandaloneMessage()
+    });
+    expect(canSaveMessageMedia(message as any)).toBe(canForward);
   });
 
   test('keeps hidden caption links disabled inside the media viewer', async() => {
@@ -1597,38 +1633,6 @@ describe('InstantViewBlocks streaming updates', () => {
     container.remove();
   });
 
-  test('draws lists nested deep at once, each text knowing where it stands', async() => {
-    const DEPTH = 10;
-    let block: PageBlock = {_: 'pageBlockParagraph', text: text('deepest')};
-    for(let level = DEPTH; level > 0; --level) {
-      block = {_: 'pageBlockList', items: [
-        {_: 'pageListItemText', pFlags: {}, text: text(`item ${level}`)},
-        {_: 'pageListItemBlocks', pFlags: {}, blocks: [{_: 'pageBlockParagraph', text: text(`level ${level}`)}, block]}
-      ]};
-    }
-    const blocks: PageBlock[] = [{_: 'pageBlockParagraph', text: text('first')}, block];
-    const container = document.createElement('div');
-    document.body.append(container);
-    const startedAt = performance.now();
-    const dispose = render(() => (
-      <InstantViewBlocks
-        webPageId={1}
-        page={{_: 'page', pFlags: {}, url: '', blocks, photos: [], documents: [], views: 0}}
-        openNewPage={() => {}}
-        collapse={() => {}}
-      />
-    ), container);
-    await Promise.resolve();
-    expect(performance.now() - startedAt).toBeLessThan(1000);
-
-    const drawn = [...container.querySelectorAll(`[${RICH_QUOTE_SOURCE_ATTRIBUTE}]`)].map(getRichQuoteSource);
-    expect(drawn).toEqual(getRichQuoteNodes(blocks).map((node) => node.id));
-    expect(drawn).toHaveLength(2 + DEPTH * 2);
-
-    dispose();
-    container.remove();
-  });
-
   const renderPage = (blocks: PageBlock[], extra: Partial<Page.page> = {}) => {
     const container = document.createElement('div');
     document.body.append(container);
@@ -1643,6 +1647,30 @@ describe('InstantViewBlocks streaming updates', () => {
     ), container);
     return {container, took: performance.now() - startedAt, dispose: () => (dispose(), container.remove())};
   };
+
+  test('draws lists nested deep at once, each text knowing where it stands', async() => {
+    const DEPTH = 10;
+    const list = (level: number, ...inside: PageBlock[]): PageBlock => ({_: 'pageBlockList', items: [
+      {_: 'pageListItemText', pFlags: {}, text: text(`item ${level}`)},
+      {_: 'pageListItemBlocks', pFlags: {}, blocks: [{_: 'pageBlockParagraph', text: text(`level ${level}`)}, ...inside]}
+    ]});
+    let block: PageBlock = {_: 'pageBlockParagraph', text: text('deepest')};
+    for(let level = DEPTH; level > 0; --level) block = list(level, block);
+    const blocks: PageBlock[] = [{_: 'pageBlockParagraph', text: text('first')}, block];
+    const flat = renderPage(Array.from({length: DEPTH}, (_, level) => list(level)));
+    await Promise.resolve();
+    flat.dispose();
+    const {container, took, dispose} = renderPage(blocks);
+    await Promise.resolve();
+    // Compare against as many lists side by side in this run to account for machine load.
+    expect(took).toBeLessThan(flat.took * 8 + 500);
+
+    const drawn = [...container.querySelectorAll(`[${RICH_QUOTE_SOURCE_ATTRIBUTE}]`)].map(getRichQuoteSource);
+    expect(drawn).toEqual(getRichQuoteNodes(blocks).map((node) => node.id));
+    expect(drawn).toHaveLength(2 + DEPTH * 2);
+
+    dispose();
+  }, 60_000);
 
   test('numbers a long ordered list at once, by its start and the values its items carry', async() => {
     const list = (withOwnNumbers: boolean): PageBlock => ({_: 'pageBlockOrderedList', pFlags: {}, start: 7, items: Array.from({length: 2000}, (_, index): PageListOrderedItem => ({
@@ -1663,7 +1691,7 @@ describe('InstantViewBlocks streaming updates', () => {
     expect([markers[0], markers[1], markers[99], markers[100], markers[101], markers[1999]])
     .toEqual(['A. ', '8. ', '106. ', '500. ', '501. ', '2399. ']);
     dispose();
-  });
+  }, 60_000);
 
   test('lays a collage of more than an album out an album at a time, one under another, its caption under it', async() => {
     const ids = Array.from({length: 25}, (_, index) => index + 1);

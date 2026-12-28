@@ -1321,7 +1321,8 @@ export default class AppStoriesManager extends AppManager {
     const cache = this.getPeerStoriesCache(peerId);
     const cachedAlbum = cache.albums.get(albumId);
     if(!cachedAlbum) {
-      const result = this.getAlbums(peerId);
+      // * asked anew: the list kept here may be older than the album
+      const result = this.getAlbums(peerId, true);
       const after = () => {
         if(!cache.albums.get(albumId)) return {count: 0 as number, stories: [] as StoryItem.storyItem[]};
         return this.getAlbumStories(peerId, albumId, limit, offsetId);

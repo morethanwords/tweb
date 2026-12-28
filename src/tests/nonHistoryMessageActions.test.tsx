@@ -5,6 +5,7 @@ import {makeMessageContextMenuButtons} from '@/tests/helpers/messageContextMenu'
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {ChatType, translatesMessage} from '@components/chat/chatType';
 import ChatInput from '@components/chat/input';
+import PaidMessagesInterceptor, {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 import ChatContextMenu from '@components/chat/contextMenu';
 import canReplyToMessage from '@appManagers/utils/messages/canReplyToMessage';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -40,6 +41,7 @@ function makeButtons(type: ChatType, message: Message.message, menu: Record<stri
     messageLanguage: 'en',
     canCopyText: () => true,
     managers: {
+      apiManager: {getAppConfig: async() => ({})},
       appMessagesManager: {canUpdateFactCheck: async() => true},
       appPeersManager: {isChannel: async() => true, isBroadcast: async() => true},
       appProfileManager: {canViewStatistics: async() => true}
@@ -140,6 +142,14 @@ test('a reply to a message of the basic group a supergroup came from names that 
 describe('a tapped bot command', () => {
   const sendText = vi.fn();
   const isSendHeldByOpening = vi.fn(() => false);
+  const showSlowModeTooltipIfNeeded = vi.fn(async() => false);
+  const makeInput = (state = 'none') => ({
+    getEphemeralSendingSnapshot: (): undefined => undefined,
+    isSendHeldByOpening,
+    showSlowModeTooltipIfNeeded,
+    getEphemeralCommandResolution: () => ({state}),
+    prepareStarsForText: async(): Promise<undefined> => undefined
+  });
   let tap: (chat: Record<string, unknown>) => unknown;
 
   beforeAll(async() => {
@@ -160,15 +170,71 @@ describe('a tapped bot command', () => {
     };
   }, 120_000);
 
-  test('is sent at once in the chat', () => {
-    tap({type: ChatType.Chat});
+  test('is sent at once in the chat', async() => {
+    await tap({type: ChatType.Chat});
     expect(sendText).toHaveBeenCalledWith(expect.objectContaining({peerId: CHANNEL_ID, text: '/start'}));
   });
 
-  test('is sent as the channel chosen in the field', () => {
+  test('is sent as the channel chosen in the field', async() => {
     const sendAsPeerId = (7 as ChatId).toPeerId(true);
-    tap({type: ChatType.Chat, input: {getEphemeralSendingSnapshot: () => undefined, isSendHeldByOpening, sendAsPeerId}});
+    await tap({type: ChatType.Chat, input: {...makeInput(), sendAsPeerId}});
     expect(sendText).toHaveBeenLastCalledWith(expect.objectContaining({text: '/start', sendAsPeerId}));
+  });
+
+  test('is not sent while slow mode makes the user wait, as the field does not send either', async() => {
+    showSlowModeTooltipIfNeeded.mockResolvedValueOnce(true);
+    await tap({type: ChatType.Chat, input: makeInput()});
+    expect(sendText).not.toHaveBeenCalled();
+  });
+
+  test('that only its bot gets is sent whatever slow mode says', async() => {
+    await tap({type: ChatType.Chat, input: makeInput('resolved')});
+    expect(showSlowModeTooltipIfNeeded).not.toHaveBeenCalled();
+    expect(sendText).toHaveBeenCalledWith(expect.objectContaining({text: '/start'}));
+  });
+
+  describe('in a chat that charges for messages', () => {
+    const payment = {starsAmount: 50, canUndo: false};
+    const tapPaid = async(answer: unknown, state = 'none') => {
+      const prepareStarsForPayment = vi.fn(async() => answer);
+      const input = Object.assign(Object.create(ChatInput.prototype), {
+        chat: {peerId: CHANNEL_ID},
+        getEphemeralSendingSnapshot: (): undefined => undefined,
+        getEphemeralCommandResolution: () => ({state}),
+        isSendHeldByOpening,
+        showSlowModeTooltipIfNeeded,
+        paidMessageInterceptor: {prepareStarsForPayment}
+      });
+      await tap({type: ChatType.Chat, starsAmount: 50, input});
+      return prepareStarsForPayment;
+    };
+
+    test('is sent with the price agreed to', async() => {
+      await tapPaid(payment);
+      expect(sendText).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({text: '/start', confirmedPaymentResult: payment}));
+    });
+
+    test('is not sent when the price is declined', async() => {
+      await tapPaid(PAYMENT_REJECTED);
+      expect(sendText).not.toHaveBeenCalled();
+    });
+
+    test('is asked about for the chat it was tapped in, though the tab has gone to another one', async() => {
+      const prepare = vi.spyOn(PaidMessagesInterceptor, 'prepareStarsForPayment').mockResolvedValue(payment);
+      const chat = {peerId: (6 as ChatId).toPeerId(true), starsAmount: 50};
+      const prepareStarsForPayment = vi.fn();
+      const input: ChatInput = Object.assign(Object.create(ChatInput.prototype), {chat, paidMessageInterceptor: {prepareStarsForPayment}});
+
+      expect(await input.prepareStarsForText('/start', false, CHANNEL_ID)).toBe(payment);
+      expect(prepare).toHaveBeenCalledExactlyOnceWith({messageCount: 1, peerId: CHANNEL_ID});
+      expect(prepareStarsForPayment).not.toHaveBeenCalled();
+      prepare.mockRestore();
+    });
+
+    test('is not asked about when its bot alone sees it', async() => {
+      expect(await tapPaid(payment, 'resolved')).not.toHaveBeenCalled();
+      expect(sendText).toHaveBeenCalledOnce();
+    });
   });
 
   test('in the chat being left goes nowhere: the next one is on its way', () => {
@@ -189,8 +255,9 @@ describe('a tapped bot command', () => {
     expect(sendText).not.toHaveBeenCalled();
 
     input.scheduleDate = 500;
+    input.sendSilent = true;
     input.getReadyToSend.mock.lastCall[0]();
-    expect(sendText).toHaveBeenCalledWith(expect.objectContaining({text: '/start', scheduleDate: 500}));
+    expect(sendText).toHaveBeenCalledWith(expect.objectContaining({text: '/start', scheduleDate: 500, silent: true}));
     // * the next send must not go at the time chosen for this one
     expect(input.scheduleDate).toBeUndefined();
   });

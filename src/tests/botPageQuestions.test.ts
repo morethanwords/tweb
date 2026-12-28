@@ -2,10 +2,12 @@
 import '@/tests/mocks/appImManagerUi';
 
 const mocks = vi.hoisted(() => ({
+  isBrowserShown: vi.fn(() => false),
   confirmationPopup: vi.fn(),
   openGameInAppBrowser: vi.fn(),
   openInBrowser: vi.fn(),
   openInPopup: vi.fn(),
+  toastError: vi.fn(),
   openKeys: new Set<string>()
 }));
 
@@ -14,6 +16,7 @@ vi.mock('@components/wrappers/peerTitle', () => ({default: async() => document.c
 vi.mock('@components/browser', () => ({
   openGameInAppBrowser: mocks.openGameInAppBrowser,
   openWebAppInAppBrowser: mocks.openInBrowser,
+  isInAppBrowserShown: mocks.isBrowserShown,
   launchWebAppOnce: (key: string, launch: (release: () => void) => Promise<unknown>) => {
     if(mocks.openKeys.has(key)) return Promise.resolve();
     mocks.openKeys.add(key);
@@ -21,6 +24,7 @@ vi.mock('@components/browser', () => ({
   }
 }));
 vi.mock('@components/popups/webApp', () => ({default: mocks.openInPopup}));
+vi.mock('@components/toastError', () => ({default: mocks.toastError}));
 
 import {AppImManager} from '@lib/appImManager';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -70,7 +74,8 @@ function makeSideMenuHost(pFlags: object) {
     toggleBotInAttachMenu: prototype.toggleBotInAttachMenu,
     acceptAttachMenuBotDisclaimer: prototype.acceptAttachMenuBotDisclaimer,
     acceptAttachMenuBotTerms: prototype.acceptAttachMenuBotTerms,
-    launchWebApp: prototype.launchWebApp
+    launchWebApp: prototype.launchWebApp,
+    dispatchEvent: vi.fn()
   };
 }
 
@@ -249,6 +254,28 @@ describe('a bot of the side menu that asks for the terms of mini apps', () => {
   });
 });
 
+describe('a mini app that does not open', () => {
+  test('because the server refuses it, says so', async() => {
+    const host = makeSideMenuHost({});
+    const error = {type: 'BOT_INVALID'};
+    host.managers.appAttachMenuBotsManager.requestWebView.mockRejectedValue(error);
+
+    await openFromSideMenu(host);
+
+    expect(mocks.toastError).toHaveBeenCalledExactlyOnceWith(error, expect.any(String), host.managers);
+    expect(mocks.openInBrowser).not.toHaveBeenCalled();
+  });
+
+  test('because the user declined its question, says nothing', async() => {
+    mocks.confirmationPopup.mockRejectedValue(undefined);
+
+    await openFromSideMenu(makeSideMenuHost({side_menu_disclaimer_needed: true})).catch(noop);
+
+    expect(mocks.confirmationPopup).toHaveBeenCalled();
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+});
+
 describe('a named mini app asked for with the bot allowed to write', () => {
   const APP = {_: 'botApp', id: 5, short_name: 'app', title: 'App'} as any;
   const openApp = (host: ReturnType<typeof makeSideMenuHost>, writeAllowed: boolean) => prototype.openWebApp.call(host, {
@@ -287,6 +314,37 @@ describe('a named mini app asked for with the bot allowed to write', () => {
   });
 });
 
+describe('what lies over the page is told of a mini app opened under it', () => {
+  const openMainApp = (host: ReturnType<typeof makeSideMenuHost>) => prototype.openWebApp.call(host, {
+    botId: BOT_ID,
+    main: true,
+    noConfirmation: true,
+    themeParams: {_: 'dataJSON', data: '{}'}
+  });
+
+  test('once its page is there', async() => {
+    const host = makeSideMenuHost({});
+    await openMainApp(host);
+    expect(host.dispatchEvent.mock.calls).toEqual([['web_app_opened']]);
+  });
+
+  test('also when it was open already', async() => {
+    const {getWebAppCacheKey} = await import('@components/webApp');
+    mocks.openKeys.add(getWebAppCacheKey({botId: BOT_ID, main: true}));
+    mocks.isBrowserShown.mockReturnValueOnce(true);
+    const host = makeSideMenuHost({});
+    await openMainApp(host);
+    expect(host.dispatchEvent.mock.calls).toEqual([['web_app_opened']]);
+  });
+
+  test('not when the server gives no page', async() => {
+    const host = makeSideMenuHost({});
+    host.managers.appAttachMenuBotsManager.requestWebView.mockRejectedValueOnce({type: 'BOT_INVALID'});
+    await openMainApp(host);
+    expect(host.dispatchEvent).not.toHaveBeenCalled();
+  });
+});
+
 describe('a mini app opened in a popup of its own', () => {
   const openAgeCheck = (host: ReturnType<typeof makeSideMenuHost>, onClose: () => void) => prototype.openWebApp.call(host, {
     botId: BOT_ID,
@@ -319,5 +377,31 @@ describe('a mini app opened in a popup of its own', () => {
     expect(mocks.openInPopup).toHaveBeenCalledTimes(2);
     mocks.openInPopup.mock.calls.forEach(([options]) => options.onClose());
     expect([first, second].map((onClose) => onClose.mock.calls.length)).toEqual([1, 1]);
+  });
+});
+
+describe('the question before a bot\'s first page', () => {
+  const confirm = (options: object = {}) => prototype.confirmBotWebView.call(makeSideMenuHost({}), {botId: BOT_ID, ...options});
+
+  afterEach(() => setAppStateSilent('appConfig', {}));
+
+  test('is not asked for a bot the server vouches for, whichever way its id comes', async() => {
+    for(const whitelisted_bots of [[+BOT_ID], ['' + BOT_ID]]) {
+      setAppStateSilent('appConfig', {whitelisted_bots});
+      await confirm();
+    }
+
+    expect(mocks.confirmationPopup).not.toHaveBeenCalled();
+  });
+
+  test('is asked for any other bot, and for a vouched one when the caller must ask', async() => {
+    mocks.confirmationPopup.mockResolvedValue(undefined);
+    setAppStateSilent('appConfig', {whitelisted_bots: [+VIA_BOT_ID]});
+    await confirm();
+    expect(mocks.confirmationPopup).toHaveBeenCalledTimes(1);
+
+    setAppStateSilent('appConfig', {whitelisted_bots: [+BOT_ID]});
+    await confirm({ignoreConfirmedState: true});
+    expect(mocks.confirmationPopup).toHaveBeenCalledTimes(2);
   });
 });

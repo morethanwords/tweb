@@ -143,6 +143,7 @@ export const Result = (props: {
                       <InstantViewBlocks
                         webPageId={translated.mid}
                         page={richMessageToPage(translated.value)}
+                        noForwards={props.noCopy}
                         openNewPage={(page) => {
                           hotReloadGuard.openInstantViewInAppBrowser({
                             cachedPage: page,

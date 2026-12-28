@@ -1,5 +1,6 @@
 import '@helpers/peerIdPolyfill';
 import AppAttachMenuBotsManager from '@appManagers/appAttachMenuBotsManager';
+import makeApiManagerMethods from '@/tests/helpers/apiManagerMethods';
 import type {AttachMenuBot} from '@layer';
 
 const BOT_ID = 7 as BotId;
@@ -41,5 +42,38 @@ describe('AppAttachMenuBotsManager.getAttachMenuBot', () => {
 
     expect(await manager.getAttachMenuBot(BOT_ID, true)).toBe(fresh);
     expect(invokeApiSingleProcess).toHaveBeenCalledWith(expect.objectContaining({method: 'messages.getAttachMenuBot'}));
+  });
+});
+
+describe('AppAttachMenuBotsManager.toggleBotInAttachMenu', () => {
+  function setup(answer: () => Promise<unknown>) {
+    const manager = new AppAttachMenuBotsManager();
+    manager.clear(true);
+    const invokeApi = vi.fn((method: string) => method === 'messages.toggleBotInAttachMenu' ?
+      answer() :
+      Promise.resolve({_: 'attachMenuBots', hash: 1, bots: [], users: []}));
+    Object.assign(manager as any, {
+      attachMenuBotsArr: [{_: 'attachMenuBot', bot_id: BOT_ID, short_name: 'cached', pFlags: {}, icons: []}],
+      appUsersManager: {getUserInput: () => ({_: 'inputUser', user_id: BOT_ID, access_hash: '1'}), saveApiUsers: vi.fn()},
+      apiManager: makeApiManagerMethods(invokeApi)
+    });
+
+    return {manager, methods: () => invokeApi.mock.calls.map(([method]) => method)};
+  }
+
+  it('reads the list of bots again once the server took the change', async() => {
+    const {manager, methods} = setup(() => Promise.resolve(true));
+
+    expect(await manager.toggleBotInAttachMenu(BOT_ID, false)).toBe(true);
+    expect(methods()).toEqual(['messages.toggleBotInAttachMenu', 'messages.getAttachMenuBots']);
+    expect(await manager.getAttachMenuBots()).toEqual([]);
+  });
+
+  it('keeps the list it has when the server refuses', async() => {
+    const {manager, methods} = setup(() => Promise.reject({type: 'BOT_INVALID'}));
+
+    await expect(manager.toggleBotInAttachMenu(BOT_ID, false)).rejects.toEqual({type: 'BOT_INVALID'});
+    expect(methods()).toEqual(['messages.toggleBotInAttachMenu']);
+    expect(await manager.getAttachMenuBots()).toHaveLength(1);
   });
 });

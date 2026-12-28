@@ -744,6 +744,26 @@ describe('Instant View rich rendering', () => {
     expect(fileProps.clickable).toBe(false);
   });
 
+  test('downloads a file of a rich message by itself only as far as the chat\'s setting lets it', () => {
+    const file = {_: 'document', id: 8, attributes: []} as any;
+    const blocks: Page.page['blocks'] = [
+      {_: 'pageBlockDocument', document_id: 8, caption: {_: 'pageCaption', text: {_: 'textEmpty'}, credit: {_: 'textEmpty'}}}
+    ];
+    dispose = render(() => (
+      <InstantViewBlocks
+        webPageId={0}
+        page={{...page(blocks), documents: [file]}}
+        chat={{peerId: 10, autoDownload: {photo: 1, video: 2, file: 0}} as any}
+        message={{_: 'message', mid: 42, peerId: 10, pFlags: {}} as any as Message.message}
+        openNewPage={() => {}}
+        collapse={() => {}}
+      />
+    ), container);
+
+    expect(mocks.documentProps).toHaveBeenCalledOnce();
+    expect(mocks.documentProps.mock.calls[0][0].autoDownloadSize).toBe(0);
+  });
+
   test('draws an empty paragraph of a message as an empty line, and leaves a page\'s alone', () => {
     const blocks: Page.page['blocks'] = [
       {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'first'}},

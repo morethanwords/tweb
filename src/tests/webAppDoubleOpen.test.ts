@@ -3,9 +3,11 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import deferredPromise from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';
 import {setCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import rootScope from '@lib/rootScope';
 
 const mocks = vi.hoisted(() => ({
-  made: [] as {options: any, title: ReturnType<typeof import('@helpers/cancellablePromise').default<string>>, body: HTMLElement}[]
+  made: [] as {options: any, title: ReturnType<typeof import('@helpers/cancellablePromise').default<string>>, body: HTMLElement}[],
+  pressedBack: vi.fn()
 }));
 
 vi.mock('@components/webApp', () => ({
@@ -24,7 +26,7 @@ vi.mock('@components/webApp', () => ({
 
     public body = document.createElement('div');
     public isConfirmationNeededOnClose = () => false;
-    public onBackClick() {}
+    public onBackClick = mocks.pressedBack;
     public init() {}
     public getPeerId() {
       return 777 as PeerId;
@@ -158,4 +160,46 @@ test('a mini app opened again while the browser closes with it opens anew', asyn
 
   void open('bot-14');
   expect(mocks.made).toHaveLength(2);
+});
+
+describe('the catalogue of mini apps', () => {
+  const previousManagers = rootScope.managers;
+
+  beforeEach(() => {
+    browser.closeInAppBrowser();
+    mocks.pressedBack.mockClear();
+    const never = () => new Promise(noop);
+    rootScope.managers = {
+      appUsersManager: {getTopPeers: never},
+      appAttachMenuBotsManager: {getPopularAppBots: never}
+    } as any;
+  });
+
+  afterEach(() => {
+    browser.closeInAppBrowser();
+    rootScope.managers = previousManagers;
+  });
+
+  const openApp = async(cacheKey: string) => {
+    const opening = open(cacheKey);
+    resolveTitles();
+    await opening;
+  };
+
+  test('an app opened from it gets the Back button it asks for', async() => {
+    await browser.openCatalogueInAppBrowser();
+    await openApp('bot-20');
+    const [{options, body}] = mocks.made;
+    const back = () => document.querySelector('.animated-close-icon.state-back');
+    expect(back()).toBeNull();
+
+    options.onBackStatus(true);
+    expect(back()).not.toBeNull();
+    back()!.closest('button')!.click();
+    expect(mocks.pressedBack).toHaveBeenCalledTimes(1);
+    expect(body.isConnected).toBe(true);
+
+    options.onBackStatus(false);
+    expect(back()).toBeNull();
+  });
 });

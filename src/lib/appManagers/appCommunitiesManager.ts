@@ -210,7 +210,10 @@ export class AppCommunitiesManager extends AppManager {
       }
 
       this.communityDialogs = {...state.communityDialogs};
-      this.joinedCommunityIds = state.joinedCommunityIds?.map((communityId) => communityId.toChatId()) ?? null;
+      // * its default is null, so nothing has checked the type of what was stored
+      this.joinedCommunityIds = Array.isArray(state.joinedCommunityIds) ?
+        state.joinedCommunityIds.map((communityId) => communityId.toChatId()) :
+        null;
       this.joinedCommunitiesAuthoritative = false;
       this.rebuildLinkedPeerIdsFromCache();
       this.syncNeededCommunities();

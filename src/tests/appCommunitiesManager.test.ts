@@ -2458,6 +2458,13 @@ describe('AppCommunitiesManager full state', () => {
     expect(saveApiPeers).not.toHaveBeenCalled();
   });
 
+  test('starts without the communities joined when what was stored of them is broken', async() => {
+    const {manager, getState} = createHarness();
+    getState.mockResolvedValue({communityDialogs: {}, joinedCommunityIds: false});
+    await (manager as any).restorePersistentState();
+    expect((manager as any).joinedCommunityIds).toBeNull();
+  });
+
   test('rebuilds the reverse link index from cached users and chats on restore', async() => {
     const user = makeUser(USER_ID, COMMUNITY_ID);
     const channel = makeChannel(CHANNEL_ID, COMMUNITY_ID);

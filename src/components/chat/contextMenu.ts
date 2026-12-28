@@ -2424,7 +2424,12 @@ export default class ChatContextMenu {
   }
 
   private async getUrlToMessage() {
-    if(!this.message || !this.messagePeerId || this.messagePeerId.isUser() || !this.isHistoryMessage()) {
+    if(!this.message || !this.messagePeerId || this.messagePeerId.isUser() || !this.isHistoryMessage() || isLocalMessage(this.message)) {
+      return;
+    }
+
+    // * a basic group's messages have no links: under its id t.me/c/ names a channel
+    if(!await this.managers.appPeersManager.isChannel(this.messagePeerId)) {
       return;
     }
 

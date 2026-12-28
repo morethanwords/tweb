@@ -18,7 +18,7 @@ import {toastNew} from '@components/toast';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import Icon from '@components/icon';
 import {PASSCODE_ENABLED_KEY} from '@lib/commonStateStorage';
-import createAgeVerification from '@components/popups/ageVerification';
+import {showAgeVerificationPopup} from '@components/popups/ageVerification';
 import {clearSensitiveSpoilers} from '@components/wrappers/mediaSpoiler';
 import useContentSettings from '@stores/contentSettings';
 import {openChangeLoginEmailTab} from '@components/sidebarLeft/tabs/changeLoginEmail';
@@ -613,12 +613,10 @@ const PrivacyAndSecurity: Component = () => {
 
           if(newEnabled && contentSettings.needAgeVerification()) {
             sensitiveSignal[1](false);
-            createAgeVerification().then((verified) => {
-              if(verified) {
-                sensitiveSignal[1](true);
-                clearSensitiveSpoilers();
-              }
-            })
+            showAgeVerificationPopup({onVerify: () => {
+              sensitiveSignal[1](true);
+              clearSensitiveSpoilers();
+            }});
             return;
           }
 

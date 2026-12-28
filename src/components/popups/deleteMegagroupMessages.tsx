@@ -56,6 +56,7 @@ export type PopupDeleteMegagroupMessagesOptions = ({
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import Modes from '@config/modes';
 
 export default async function showDeleteMegagroupMessagesPopup(options: PopupDeleteMegagroupMessagesOptions) {
   const reaction = options.reaction;
@@ -403,6 +404,7 @@ function updateReactionTitle() {
         {hasBanAction && <>
           <div
             class={`${className}-permissions`}
+            inert={Modes.a11y && collapsed()}
             style={{
               'max-height': collapsed() ? '0px' : '712px'
             }}

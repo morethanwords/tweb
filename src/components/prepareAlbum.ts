@@ -39,7 +39,9 @@ export function getAlbumItemPlace({geometry, sides}: GroupMediaLayout, width: nu
 }
 
 export function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: AlbumOptions) {
-  const layout = new Layouter(items, maxWidth, minWidth, spacing, maxHeight).layout();
+  // * a size can be unknown or zero, and the layout divides by it
+  const sizes = items.map((item) => item.w && item.h ? item : {w: 1, h: 1});
+  const layout = new Layouter(sizes, maxWidth, minWidth, spacing, maxHeight).layout();
 
   const widthItem = layout.find((item) => item.sides & RectPart.Right);
   const width = widthItem ? widthItem.geometry.width + widthItem.geometry.x : 0;

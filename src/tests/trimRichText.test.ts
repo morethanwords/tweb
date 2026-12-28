@@ -1,6 +1,7 @@
 import {describe, expect, test} from 'vitest';
 import trimRichText from '@lib/richTextProcessor/trimRichText';
 import {MessageEntity} from '@layer';
+import growth from '@/tests/helpers/growth';
 
 function assertEntitiesInBounds(text: string, entities: MessageEntity[]) {
   for(const entity of entities) {
@@ -62,4 +63,9 @@ describe('trimRichText', () => {
     assertEntitiesInBounds(text, entities);
     expect(entities[0]).toMatchObject({offset: 0, length: 3});
   });
+
+  test('a long run of spaces inside the text is read once over', () => {
+    const trim = (text: string) => trimRichText(text, []);
+    expect(growth(trim, (size) => 'a' + ' '.repeat(size) + 'b', 30000)).toBeLessThan(8);
+  }, 60_000);
 });

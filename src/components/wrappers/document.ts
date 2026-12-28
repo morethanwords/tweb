@@ -57,6 +57,8 @@ hotListen(import.meta.hot, rootScope, 'document_downloading', (docId) => {
 });
 
 const MAX_PDF_READ_SIZE = 40 * 1024 * 1024;
+// parsed on the main thread; the same limit as on iOS (MarkdownSafetyLimits), a bigger file is downloaded
+const MAX_MARKDOWN_READ_SIZE = 512 * 1024;
 const PDF_MIME_TYPES = new Set([EXTENSION_MIME_TYPE_MAP.pdf, 'application/x-pdf']);
 
 // A handled mousedown must also swallow its follow-up click, which could activate the surrounding message or link.
@@ -224,7 +226,7 @@ export default async function wrapDocument({
     const mimeType = mimeTypeOf(doc);
     return isTypedPdf(doc) || (ext === 'pdf' && (!mimeType || mimeType === 'application/octet-stream'));
   };
-  const isMarkdown = (doc: MyDocument) => !isTypedPdf(doc) &&
+  const isMarkdown = (doc: MyDocument) => !isTypedPdf(doc) && (doc.size ?? 0) <= MAX_MARKDOWN_READ_SIZE &&
     (ext === 'md' || ext === 'markdown' || /^text\/(x-)?markdown\b/i.test(doc.mime_type || ''));
   const isReadable = (doc: MyDocument) => IS_PDF_VIEWER_SUPPORTED && isPdf(doc) && doc.size !== undefined && doc.size <= MAX_PDF_READ_SIZE;
   const isViewable = (doc: MyDocument) => !!doc.mime_type && MEDIA_MIME_TYPES_SUPPORTED.has(doc.mime_type) && !!doc.thumbs?.length && canSaveToCache;

@@ -1,4 +1,4 @@
-import {createUniqueId, For, JSX, Show} from 'solid-js';
+import {ComponentProps, createUniqueId, For, JSX, Show} from 'solid-js';
 import {i18n, LangPackKey} from '@lib/langPack';
 import RadioFieldTsx from '@components/radioFieldTsx';
 import Row from '@components/rowTsx';
@@ -9,7 +9,8 @@ export type RadioFormTsxValue<T extends number | string = number | string> = {
   subtitle?: JSX.Element,
   text?: string,
   textElement?: HTMLElement | DocumentFragment,
-  value: T
+  value: T,
+  contextMenu?: ComponentProps<typeof Row>['contextMenu']
 };
 
 export default function RadioFormTsx<T extends number | string>(props: {

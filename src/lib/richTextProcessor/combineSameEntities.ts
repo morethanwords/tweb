@@ -49,12 +49,11 @@ export default function combineSameEntities(entities: MessageEntity[]) {
     let nextEntityIdx = -1;
     do {
       nextEntityIdx = entities.findIndex((e, _i) => {
-        const verifyFunc = combineMap[entity._];
-        return isCombinableEntity(e) &&
+        // the place first: the composer calls this on every key, and hardly any entity starts where another one ends
+        return (e.offset! - entity.length) === entity.offset &&
           _i !== i &&
           e._ === entity._ &&
-          (e.offset - entity.length) === entity.offset &&
-          (verifyFunc?.(entity, e) ?? true);
+          (combineMap[entity._]?.(entity, e) ?? true);
       });
 
       if(nextEntityIdx !== -1) {
