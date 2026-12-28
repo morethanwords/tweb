@@ -9,7 +9,8 @@ import type {BubbleElementAddons} from '@components/chat/types';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {logger} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
-import BubbleGroups, {BubbleGroup} from '@components/chat/bubbleGroups';
+import BubbleGroups, {BubbleGroup, FILTERED_OUT_CLASS_NAME} from '@components/chat/bubbleGroups';
+import {addFilteredOutToSlice, SENDER_FILTER_HISTORY_PAGE} from '@components/chat/senderFilter';
 import createDateBubble from '@components/chat/dateBubble';
 import showDatePickerPopup from '@components/popups/datePicker';
 import confirmationPopup from '@components/confirmationPopup';
@@ -2369,6 +2370,11 @@ export default class ChatBubbles {
         return;
       }
 
+      // what the user sends has to be seen sent
+      if(this.chat.senderFilter.hides(message)) {
+        this.chat.senderFilter.suspend();
+      }
+
       if(
         !this.chat.threadId &&
         this.chat.appImManager.chats.some((chat) => this.chat !== chat && chat.peerId === this.peerId && chat.threadId)
@@ -3126,8 +3132,9 @@ export default class ChatBubbles {
         continue;
       }
 
+      // none where the sender filter hides the bubble
       const lineWidth = element.clientWidth;
-      if(metrics && lineWidth <= metrics.lineWidth) {
+      if(!lineWidth || (metrics && lineWidth <= metrics.lineWidth)) {
         continue;
       }
 
@@ -3149,7 +3156,7 @@ export default class ChatBubbles {
   public createScrollSaver(reverse = true) {
     const scrollSaver = new ScrollSaver(
       this.scrollable,
-      '.bubble:not(.is-date):not(.is-sponsored):not(.botforum-new-topic-bubble)',
+      `.bubble:not(.is-date):not(.is-sponsored):not(.botforum-new-topic-bubble):not(.${FILTERED_OUT_CLASS_NAME} > .bubble)`,
       reverse
     );
     return scrollSaver;
@@ -4645,7 +4652,7 @@ export default class ChatBubbles {
       const targets: {element: HTMLElement, mid: number, peerId: PeerId, fullMid: string, index?: number}[] = [];
       const fullMids = isSingleMedia ? [fullMessageId] : this.getRenderedHistory('asc').map((fullMid) => {
         const bubble = this.getBubble(fullMid);
-        if(!isSingleMedia && bubble.classList.contains(SINGLE_MEDIA_CLASSNAME)) {
+        if(!isSingleMedia && (bubble.classList.contains(SINGLE_MEDIA_CLASSNAME) || this.isFilteredOut(bubble))) {
           return;
         }
 
@@ -4977,7 +4984,8 @@ export default class ChatBubbles {
 
     const foundMid = fullMids.find((fullMid) => {
       if(!filterCallback(fullMid)) return false;
-      return !!this.getBubble(fullMid)?.parentElement;
+      const bubble = this.getBubble(fullMid);
+      return !!bubble?.parentElement && !this.isFilteredOut(bubble);
     });
 
     return foundMid ? this.getBubble(foundMid) : undefined;
@@ -5186,6 +5194,7 @@ export default class ChatBubbles {
       this.chat.setPeerPromise ||
       this.firstScreenRestPromise ||
       this.isHeavyAnimationInProgress ||
+      this.chat.senderFilter.isPaused() ||
       (top && (this.getHistoryTopPromise || this.scrollable.loadedAll.top)) ||
       (!top && (this.getHistoryBottomPromise || this.scrollable.loadedAll.bottom))
     ) {
@@ -5553,6 +5562,10 @@ export default class ChatBubbles {
     this.scrollable.ignoreNextScrollEvent();
     releaseBatch?.();
 
+    if(permanent) {
+      fullMids.forEach((fullMid) => this.chat.senderFilter.onDelete(splitFullMid(fullMid).mid));
+    }
+
     animationIntersector.checkAnimations(false, this.chat.animationGroup);
     this.deleteEmptyDateGroups();
     showRegroup?.();
@@ -5775,7 +5788,7 @@ export default class ChatBubbles {
     // ! should scroll even without new messages
 
     const isSponsored = message._ === 'message' && message.pFlags.sponsored;
-    if(isSponsored) {
+    if(isSponsored || this.chat.senderFilter.hides(message)) {
       scrolledDown = false;
     } else if(!scrolledDown) {
       scrolledDown = this.scrolledDown && (
@@ -5860,7 +5873,7 @@ export default class ChatBubbles {
   }
 
   public getLastBubble() {
-    const group = this.bubbleGroups.lastGroup;
+    const group = this.bubbleGroups.groups.find((group) => !group.isFilteredOut);
     return group?.lastItem?.bubble;
   }
 
@@ -6693,6 +6706,14 @@ export default class ChatBubbles {
         bubble = undefined;
       }
 
+      if(bubble && this.isFilteredOut(bubble)) {
+        if(isTarget) {
+          this.chat.senderFilter.suspend();
+        } else {
+          bubble = this.findNextMountedBubbleByMsgId(lastMsgFullMid, false) || this.findNextMountedBubbleByMsgId(lastMsgFullMid, true) || bubble;
+        }
+      }
+
       if(bubble) {
         if(followingUnread) {
           this.scrollToFirstUnread(bubble);
@@ -6971,7 +6992,12 @@ export default class ChatBubbles {
       dropOpeningReadMaxId();
       log.warn('promise fulfilled');
 
-      const mountedByLastMsgId = haveToScrollToBubble ? await m(lastMsgFullMid !== EMPTY_FULL_MID ? this.getMountedBubble(lastMsgFullMid) : {bubble: this.getLastBubble()}) : undefined;
+      let mountedByLastMsgId = haveToScrollToBubble ? await m(lastMsgFullMid !== EMPTY_FULL_MID ? this.getMountedBubble(lastMsgFullMid) : {bubble: this.getLastBubble()}) : undefined;
+      if(mountedByLastMsgId?.bubble && this.isFilteredOut(mountedByLastMsgId.bubble)) {
+        if(isTarget) this.chat.senderFilter.suspend();
+        else mountedByLastMsgId = undefined;
+      }
+
       if(cached && !samePeer) {
         log.warn('finishing peer change');
         const applyPeerChange = await m(applyPeerChangePromise || this.chat.prepareFinishPeerChange(finishPeerChangeOptions));
@@ -7025,7 +7051,7 @@ export default class ChatBubbles {
 
       if(savedPosition?.mids) {
         const anchor = savedPosition.anchor && this.getBubble(savedPosition.anchor.fullMid);
-        if(anchor?.isConnected && savedPosition.anchor) {
+        if(anchor?.isConnected && !this.isFilteredOut(anchor) && savedPosition.anchor) {
           this.pinBubble(anchor, savedPosition.anchor.top);
         } else if(savedPosition.top !== undefined) {
           scrollable.setScrollPositionSilently(savedPosition.top);
@@ -13568,7 +13594,7 @@ export default class ChatBubbles {
     this.finishActiveLadder?.();
 
     const appearance = this.ladderAppearance;
-    let fullMids = this.getRenderedHistory('desc');
+    let fullMids = this.getRenderedHistory('desc').filter((fullMid) => !this.isFilteredOut(this.getBubble(fullMid)));
 
     if(!fullMids.length) {
       log.warn('no bubbles');
@@ -14334,12 +14360,76 @@ export default class ChatBubbles {
   }
 
   public getViewportSlice(useExtra?: boolean) {
-    return getViewportSlice({
+    const elements = Array.from(this.scrollable.container.querySelectorAll<HTMLElement>('.bubbles-date-group .bubble:not(.is-date)'));
+    const shown = this.chat.senderFilter.getValue() ? elements.filter((element) => !this.isFilteredOut(element)) : elements;
+    const slice = getViewportSlice({
       overflowElement: this.scrollable.container,
-      selector: '.bubbles-date-group .bubble:not(.is-date)',
+      elements: shown,
       extraSize: useExtra ? Math.max(700, windowSize.height) * 2 : undefined,
       extraMinLength: useExtra ? 5 : undefined
     });
+
+    return shown === elements ? slice : addFilteredOutToSlice(slice, elements);
+  }
+
+  public isFilteredOut(element: HTMLElement) {
+    return !!element.closest(`.${FILTERED_OUT_CLASS_NAME}`);
+  }
+
+  /** The next page is asked for by the scroll, and what the filter hides does not move it */
+  public checkHistoryEdges() {
+    if(!this.scrollable) return;
+    this.scrollable.lastScrollPosition = this.scrollable.scrollPosition;
+    this.scrollable.onScroll();
+  }
+
+  /** Shows and hides what is loaded as `ChatSenderFilter` says, leaving the reader at the message they were at */
+  public applySenderFilter() {
+    const {groups} = this.bubbleGroups;
+    const isMounted = this.chatInner.isConnected;
+    const wasScrolledDown = this.scrolledDown;
+    const visible = isMounted && !wasScrolledDown ? this.getViewportSlice().visible.filter(({element}) => !this.isFilteredOut(element)) : [];
+    const seen = visible.map(({element}) => element);
+    const stays = (bubble: HTMLElement) => {
+      const message = this.bubbleGroups.getItemByBubble(bubble)?.message;
+      return !!message && !this.chat.senderFilter.hides(message);
+    };
+    // one under the top bar may be far from those being read: what was hidden between them can take any room
+    const viewportTop = this.chat.bubblesViewport.getBoundingClientRect().top;
+    const kept = visible.find(({element, rect}) => rect.top >= viewportTop && stays(element))?.element ?? seen.find(stays);
+    const scrollSaver = kept && this.createScrollSaver(false);
+    scrollSaver?.saveElement(kept!, 'top');
+
+    // a message no longer shown is not to be acted on unseen
+    if(this.chat.senderFilter.getValue()) this.chat.selection?.cancelSelection();
+    groups.forEach((group) => group.updateFilteredOut());
+    this.bubbleGroups.updateGroupsClassNames();
+
+    if(this.firstUnreadBubble && this.isFilteredOut(this.firstUnreadBubble)) {
+      this.firstUnreadBubble.classList.remove('is-first-unread');
+      this.firstUnreadBubble = null;
+      this.firstUnreadFullMid = undefined;
+      this.attachedUnreadBubble = false;
+    }
+
+    if(!isMounted) {
+      return;
+    }
+
+    const fullMid = seen[0] && getBubbleFullMid(seen[0]);
+    const nearest = !kept && fullMid ?
+      this.findNextMountedBubbleByMsgId(fullMid, false) || this.findNextMountedBubbleByMsgId(fullMid, true) :
+      undefined;
+    if(scrollSaver) {
+      scrollSaver.restore();
+    } else if(nearest) {
+      this.scrollToBubble(nearest, 'start', FocusDirection.Static);
+    } else {
+      this.scrollable.setScrollPositionSilently(99999);
+    }
+
+    this.updateScrolledDown();
+    this.checkHistoryEdges();
   }
 
   public deleteViewportSlice(slice: ReturnType<ChatBubbles['getViewportSlice']>, ignoreScrollSaving?: boolean) {
@@ -14761,10 +14851,13 @@ export default class ChatBubbles {
     };
 
     (reverse ? this.getHistoryTopPromise = waitPromise : this.getHistoryBottomPromise = waitPromise);
+    const finishPage = this.chat.senderFilter.trackPage(justLoad);
     waitPromise.then(() => {
       if(!release()) {
         return;
       }
+
+      finishPage();
 
       if(!justLoad) {
         if(this.chat.type === ChatType.Chat) {
@@ -14778,7 +14871,9 @@ export default class ChatBubbles {
         }
       }
     }, () => {
-      release();
+      if(release()) {
+        finishPage(true);
+      }
     });
 
     return result;
@@ -14800,7 +14895,8 @@ export default class ChatBubbles {
 
     const isBroadcast = this.chat.isBroadcast;
     const pageCount = Math.min(40, windowSize.height / 40 | 0);
-    const realLoadCount = isBroadcast ? BROADCAST_HISTORY_PAGE : (this.getRenderedHistory(undefined, true).length > 0 ? 50 : pageCount);
+    const nextPageCount = this.chat.senderFilter.getValue() ? SENDER_FILTER_HISTORY_PAGE : 50;
+    const realLoadCount = isBroadcast ? BROADCAST_HISTORY_PAGE : (this.getRenderedHistory(undefined, true).length > 0 ? nextPageCount : pageCount);
     let loadCount = realLoadCount;
 
     let backLimit = 0;
@@ -15000,7 +15096,7 @@ export default class ChatBubbles {
   private findFirstUnreadFullMid(readMaxId: number) {
     return this.getRenderedHistory('asc', true).find((fullMid) => {
       const bubble = this.getBubble(fullMid);
-      return splitFullMid(fullMid).mid > readMaxId && bubble && !bubble.classList.contains('is-out');
+      return splitFullMid(fullMid).mid > readMaxId && bubble && !bubble.classList.contains('is-out') && !this.isFilteredOut(bubble);
     });
   }
 

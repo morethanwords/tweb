@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeSenderFilterOff} from '@/tests/helpers/chatBubbles';
 import type {Message} from '@layer';
 import '@helpers/peerIdPolyfill';
 import {createRoot, onCleanup} from 'solid-js';
@@ -108,6 +108,7 @@ describe('a group left with no bubbles', () => {
       peerId: PEER_ID,
       type: ChatType.Chat,
       isOutMessage: () => false,
+      senderFilter: makeSenderFilterOff(),
       bubbles: {
         getMiddleware: () => peerMiddlewareHelper.get(),
         getDateForDateContainer: () => ({dateTimestamp: 86_400_000}),

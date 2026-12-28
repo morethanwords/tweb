@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {loadChatBubbles, makeChatLogMock} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, makeChatLogMock, makeSenderFilterOff} from '@/tests/helpers/chatBubbles';
 import {createSignal} from 'solid-js';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {getMiddleware} from '@helpers/middleware';
@@ -244,7 +244,8 @@ describe('chat history load retry', () => {
     const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
       chat: {
         type: ChatType.Chat,
-        peerId: 10
+        peerId: 10,
+        senderFilter: makeSenderFilterOff()
       },
       middlewareHelper,
       scrollable: {loadedAll: {top: false, bottom: false}, onScroll: vi.fn()},
@@ -275,6 +276,23 @@ describe('chat history load retry', () => {
     harness.loadMoreHistory(top);
     expect(loads).toHaveLength(2);
     expect(loads[1].top).toBe(top);
+  });
+
+  test('the sender filter hears of a page that failed, and of none from a chat left meanwhile', async() => {
+    const {harness, loads} = makeHarness();
+    const finishPage = vi.fn();
+    harness.chat.senderFilter.trackPage = () => finishPage;
+
+    harness.loadMoreHistory(true);
+    loads[0].fail({type: 'FLOOD_WAIT_120', code: 420});
+    await pause(0);
+    expect(finishPage.mock.calls).toEqual([[true]]);
+
+    harness.loadMoreHistory(true);
+    harness.middlewareHelper.clean();
+    loads[1].fail(new Error('PEER_CHANGED'));
+    await pause(0);
+    expect(finishPage).toHaveBeenCalledTimes(1);
   });
 
   test('a load taken over by the next one leaves that one in place when it fails', async() => {

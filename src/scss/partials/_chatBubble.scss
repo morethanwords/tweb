@@ -131,6 +131,12 @@
   }
 }
 
+// * not the messages asked for (`ChatSenderFilter`)
+.bubbles-date-group.is-filtered-out,
+.bubbles-group.is-filtered-out {
+  display: none;
+}
+
 .bubbles-group {
   position: relative;
 

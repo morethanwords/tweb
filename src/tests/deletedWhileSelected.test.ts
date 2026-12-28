@@ -1,6 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeSenderFilterOff} from '@/tests/helpers/chatBubbles';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 
 const PEER_ID = -5 as PeerId;
@@ -16,6 +16,7 @@ function setup(selected: number[], rendered: number[]) {
   const bubbles = new Map(rendered.map((mid) => [makeFullMid(PEER_ID, mid), document.createElement('div')]));
   const host = Object.assign(Object.create(ChatBubbles.prototype), {
     chat: {
+      senderFilter: makeSenderFilterOff(),
       selection: {
         isSelecting: true,
         // as `AppSelection.deleteSelectedMids`: nothing to release once nothing of the peer is selected

@@ -43,6 +43,7 @@ import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId'
 import getDialogsPaginationOffsets from '@appManagers/utils/dialogs/getDialogsPaginationOffsets';
 import getReadMaxIdIfUnread from '@appManagers/utils/messages/getReadMaxIdIfUnread';
 import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
+import isMessageFromBot from '@appManagers/utils/messages/isMessageFromBot';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
@@ -813,6 +814,8 @@ export class AppMessagesManager extends AppManager {
     topMessage?: MyMessage,
     /** Our own, sent at the time picked for it: apart, not to take the place of an incoming one */
     scheduledMessage?: MyMessage,
+    // * the last one that notifies even in a muted chat (`getBotMessagesNotify`)
+    unmutedMessage?: MyMessage,
     isInitialSync?: boolean
   }} = {};
 
@@ -11014,6 +11017,43 @@ export class AppMessagesManager extends AppManager {
     return threadId || getMessageThreadId(message as Message.message, {isForum, isBotforum});
   }
 
+  private queueNotification(message: MyMessage, notifyPeer: string | PeerId, threadId?: number, isScheduled?: boolean) {
+    const {fromId} = message;
+    const botNotify = isMessageFromBot(message, (peerId) => this.appPeersManager.isBot(peerId)) ?
+      this.appNotificationsManager.getBotMessagesNotify({peerId: message.peerId!, threadId}) :
+      undefined;
+    // * not left to `handleNotifications`, which has only the last message: a bot's one would take the place of a person's
+    if(botNotify === 'off' && !message.pFlags.mentioned) {
+      return;
+    }
+
+    const notifyPeerToHandle = this.notificationsToHandle[notifyPeer] ??= {
+      fwdCount: 0,
+      fromId: NULL_PEER_ID,
+      isInitialSync: this.apiUpdatesManager.isInitialSync()
+    };
+
+    if(isScheduled) {
+      notifyPeerToHandle.scheduledMessage = message;
+    } else {
+      if(fromId !== undefined && notifyPeerToHandle.fromId !== fromId) {
+        notifyPeerToHandle.fromId = fromId;
+        notifyPeerToHandle.fwdCount = 0;
+      }
+
+      if((message as Message.message).fwd_from) {
+        ++notifyPeerToHandle.fwdCount;
+      }
+
+      notifyPeerToHandle.topMessage = message;
+      if(botNotify === 'on') {
+        notifyPeerToHandle.unmutedMessage = message;
+      }
+    }
+
+    this.notificationsHandlePromise ??= ctx.setTimeout(this.handleNotifications, 0);
+  }
+
   private handleNotifications = () => {
     ctx.clearTimeout(this.notificationsHandlePromise);
     this.notificationsHandlePromise = undefined;
@@ -11034,7 +11074,7 @@ export class AppMessagesManager extends AppManager {
         continue;
       }
 
-      const {topMessage, scheduledMessage} = notifyPeerToHandle;
+      const {topMessage, scheduledMessage, unmutedMessage} = notifyPeerToHandle;
       if(!topMessage && !scheduledMessage) {
         continue;
       }
@@ -11042,24 +11082,27 @@ export class AppMessagesManager extends AppManager {
       // * the settings are asked for once: two requests could answer in either order
       this.getNotifyPeerSettings(notifyPeerId, threadId ? +threadId : undefined, !!scheduledMessage || !!topMessage?.pFlags.mentioned)
       .then((notifySettings) => {
+        const incomingMessage = notifySettings.muted && !topMessage?.pFlags.mentioned ? unmutedMessage : topMessage;
         // * both replace the chat's notification: the incoming one goes last, to be the one that stays
-        [scheduledMessage, topMessage].forEach((message) => {
+        [scheduledMessage, incomingMessage].forEach((message) => {
           if(!message) {
             return;
           }
 
           const isScheduled = message === scheduledMessage;
-          const isForced = isScheduled || !!message.pFlags.mentioned;
           // * the unread flag of our own message tells whether the other side has read it
           const isRead = isScheduled ?
             message.mid! <= (this.getInboxReadMaxId(notifyPeerId, this.getMessageForumThreadId(notifyPeerId, message)) ?? 0) :
             !message.pFlags.unread;
-          if((notifySettings.muted && !isForced) || isRead) {
+          if(isRead) {
             return;
           }
 
+          const incomingFwdCount = message === topMessage ?
+            notifyPeerToHandle.fwdCount :
+            +!!(message as Message.message).fwd_from;
           this.notifyAboutMessage(message, {
-            fwdCount: isScheduled ? 0 : notifyPeerToHandle.fwdCount,
+            fwdCount: isScheduled ? 0 : incomingFwdCount,
             notifySettings: isScheduled && notifySettings.muted ? {...notifySettings, soundOff: true} : notifySettings,
             isInitialSync: notifyPeerToHandle.isInitialSync
           });
@@ -11634,29 +11677,7 @@ export class AppMessagesManager extends AppManager {
 
     const isScheduled = isOwnScheduledMessage(message, this.appPeersManager.peerId);
     if(((!isLocalThreadUpdate && !isForum) || isTopic) && (inboxUnread || isScheduled)) {
-      const notifyPeer = threadKey || peerId;
-      const notifyPeerToHandle = this.notificationsToHandle[notifyPeer] ??= {
-        fwdCount: 0,
-        fromId: NULL_PEER_ID,
-        isInitialSync: this.apiUpdatesManager.isInitialSync()
-      };
-
-      if(isScheduled) {
-        notifyPeerToHandle.scheduledMessage = message;
-      } else {
-        if(fromId !== undefined && notifyPeerToHandle.fromId !== fromId) {
-          notifyPeerToHandle.fromId = fromId;
-          notifyPeerToHandle.fwdCount = 0;
-        }
-
-        if((message as Message.message).fwd_from) {
-          ++notifyPeerToHandle.fwdCount;
-        }
-
-        notifyPeerToHandle.topMessage = message;
-      }
-
-      this.notificationsHandlePromise ??= ctx.setTimeout(this.handleNotifications, 0);
+      this.queueNotification(message, threadKey || peerId, threadId, isScheduled);
     }
 
     const isMonoforumMessage = message.peerId !== this.rootScope.myId && message.saved_peer_id;

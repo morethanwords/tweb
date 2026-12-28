@@ -70,6 +70,7 @@ import {setAppSettings} from '@stores/appSettings';
 import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import liteMode from '@helpers/liteMode';
 import createSubmenuTrigger from '@components/createSubmenuTrigger';
+import createSenderFilterMenuButtons from '@components/chat/senderFilterMenu';
 import ButtonMenu, {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import {getCachedFullPeer} from '@stores/fullPeers';
 import Icon from '@components/icon';
@@ -205,10 +206,10 @@ export default class ChatTopbar {
             deleteButton.element.lastChild?.replaceWith(i18n(deleteButtonText));
           }
 
-          this.autoDeleteBtnMenuOptions.onOpen?.();
+          this.menuButtons.forEach((button) => button.onOpen?.());
         },
         onClose: () => {
-          this.autoDeleteBtnMenuOptions.onClose?.();
+          this.menuButtons.forEach((button) => button.onClose?.());
         }
       });
     }
@@ -499,7 +500,7 @@ export default class ChatTopbar {
       text: 'ChatList.Context.Unmute',
       onClick: this.onUnmuteClick,
       verify: () => this.chat.type === ChatType.Chat && !this.chat.monoforumThreadId && rootScope.myId !== this.peerId && this.managers.appNotificationsManager.isPeerLocalMuted({peerId: this.peerId, respectType: false, threadId: this.chat.threadId})
-    }, {
+    }, ...createSenderFilterMenuButtons(this.chat, this.managers), {
       icon: 'comments',
       text: 'ViewDiscussion',
       onClick: () => {
@@ -1448,6 +1449,7 @@ export default class ChatTopbar {
         plates.groupCall?.setPeerId(peerId);
         plates.translation.setPeerId(peerId);
         plates.sponsored.setPeerId(peerId);
+        this.updateSenderFilterPlate();
 
         if(setRequestsCallback) {
           callbackify(setRequestsCallback.result, (callback) => {
@@ -1604,6 +1606,10 @@ export default class ChatTopbar {
 
   public setTitle(count?: number | null) {
     this.setTitleManual(count).then((setTitleCallback) => setTitleCallback());
+  }
+
+  public updateSenderFilterPlate() {
+    this.plates?.senderFilter.setHidden(!this.chat.senderFilter.getSaved());
   }
 
   public setFloating = () => {

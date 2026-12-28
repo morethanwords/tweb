@@ -7,6 +7,7 @@ import EventListenerBase from '@helpers/eventListenerBase';
 import {logger, LogTypes} from '@lib/logger';
 import rootScope from '@lib/rootScope';
 import ChatBubbles, {FullMid, splitFullMid} from '@components/chat/bubbles';
+import ChatSenderFilter from '@components/chat/senderFilter';
 import ChatContextMenu from '@components/chat/contextMenu';
 import ChatInput, {CHAT_INPUT_BASE_HEIGHT} from '@components/chat/input';
 import ChatSelection from '@components/chat/selection';
@@ -257,6 +258,7 @@ export default class Chat extends EventListenerBase<{
   public fullPeer: Accessor<PeerFull>;
 
   public staticMessages: MyMessage[] = [];
+  public senderFilter = new ChatSenderFilter(this);
 
   constructor(
     public appImManager: AppImManager,
@@ -1202,6 +1204,7 @@ export default class Chat extends EventListenerBase<{
     }
 
     this.isRestricted = isRestricted;
+    this.senderFilter.load();
 
     if(this.selection) {
       this.selection.isScheduled = type === ChatType.Scheduled;

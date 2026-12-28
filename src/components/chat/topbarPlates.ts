@@ -12,6 +12,7 @@ import createChatTranslationPlate, {ChatTranslationPlate} from '@components/chat
 import createChatSponsoredPlate, {ChatSponsoredPlate} from '@components/chat/topbarSponsored';
 import {TopbarPlateController} from '@components/chat/topbarPlate';
 import createChatAutomationPlate, {ChatAutomationPlate} from '@components/chat/chatAutomation';
+import createChatSenderFilterPlate from '@components/chat/senderFilterPlate';
 
 export type TopbarPlates = {
   requests: ChatRequestsPlate,
@@ -22,6 +23,7 @@ export type TopbarPlates = {
   groupCall: ChatGroupCallPlate | undefined,
   translation: ChatTranslationPlate,
   sponsored: ChatSponsoredPlate,
+  senderFilter: TopbarPlateController,
   all: TopbarPlateController[],
   mount: (host: HTMLElement) => void,
   destroy: () => void
@@ -40,6 +42,7 @@ export function createTopbarPlates(
   const translation = createChatTranslationPlate(topbar, chat, managers);
   const removeFee = createChatRemoveFeePlate(topbar, chat, managers);
   const sponsored = createChatSponsoredPlate(topbar, chat, managers);
+  const senderFilter = createChatSenderFilterPlate(topbar, chat);
 
   const candidates: (TopbarPlateController | undefined)[] = [
     requests,
@@ -49,7 +52,8 @@ export function createTopbarPlates(
     groupCall,
     translation,
     removeFee,
-    sponsored
+    sponsored,
+    senderFilter
   ];
   const all = candidates.filter((plate): plate is TopbarPlateController => !!plate);
 
@@ -62,6 +66,7 @@ export function createTopbarPlates(
     groupCall,
     translation,
     sponsored,
+    senderFilter,
     all,
     mount: (host) => host.append(...all.map((plate) => plate.container)),
     destroy: () => all.forEach((plate) => plate.destroy())

@@ -141,6 +141,18 @@ export function makeChatLogMock(): any {
   return Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn(), bindPrefix: () => makeChatLogMock()});
 }
 
+/** `chat.senderFilter` of a chat that shows everyone's messages */
+export function makeSenderFilterOff() {
+  return {
+    getValue: (): undefined => undefined,
+    hides: () => false,
+    isPaused: () => false,
+    onItem: () => {},
+    onDelete: () => {},
+    trackPage: () => () => {}
+  };
+}
+
 export function makeRenderState() {
   return {
     contexts: new Map(),

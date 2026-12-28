@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeChatLogMock, makeMessageBubble, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
+import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeChatLogMock, makeMessageBubble, makeSenderFilterOff, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
 import '@helpers/peerIdPolyfill';
 import {appendPeerName} from '@/tests/helpers/messageBubble';
 import outputPeer from '@/tests/helpers/outputPeer';
@@ -713,7 +713,7 @@ describe('chat sponsored messages', () => {
       const chatInner = document.createElement('div');
       const setScrollPositionSilently = vi.fn();
       const harness = Object.assign(Object.create(ChatBubbles.prototype), {
-        chat: {type: ChatType.Chat, cancelPreservePaddingScroll},
+        chat: {type: ChatType.Chat, senderFilter: makeSenderFilterOff(), cancelPreservePaddingScroll},
         chatInner,
         scrollable: {
           loadedAll: {bottom: true},

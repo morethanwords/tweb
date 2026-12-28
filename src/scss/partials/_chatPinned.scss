@@ -784,6 +784,31 @@
   }
 }
 
+.pinned-sender-filter {
+  &-wrapper {
+    cursor: default;
+  }
+
+  &-title,
+  &-subtitle {
+    font-size: var(--font-size-14);
+    line-height: var(--line-height-14);
+  }
+
+  &-title {
+    font-weight: var(--font-weight-bold);
+  }
+
+  &-subtitle {
+    color: var(--secondary-text-color);
+  }
+
+  &-action-button {
+    flex: 0 0 auto;
+    margin-inline-start: .5rem;
+  }
+}
+
 .pinned-automation {
   &-wrapper {
     gap: 0;

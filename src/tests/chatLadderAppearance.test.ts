@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeSenderFilterOff} from '@/tests/helpers/chatBubbles';
 import deferredPromise from '@helpers/cancellablePromise';
 import {ChatType} from '@components/chat/chatType';
 import {SliceEnd} from '@helpers/slicedArray';
@@ -24,6 +24,7 @@ function makeHarness(chatInner = document.createElement('div')) {
       peerId: 10,
       isBroadcast: false,
       setPeerPromise: peerChange,
+      senderFilter: makeSenderFilterOff(),
       getMessage: () => ({_: 'message', pFlags: {}}),
       getHistoryStorage: () => ({history: {
         slice: {isEnd: (end: SliceEnd) => end === SliceEnd.Bottom},
