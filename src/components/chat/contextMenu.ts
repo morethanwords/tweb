@@ -93,8 +93,8 @@ import {MySponsoredPeer} from '@appManagers/appChatsManager';
 import showChecklistPopup from '@components/popups/checklist';
 import createSubmenuTrigger, {CreateSubmenuArgs} from '@components/createSubmenuTrigger';
 import noop from '@helpers/noop';
-import {isSensitive} from '@helpers/restrictions';
-import {hasMediaSpoiler, hasSensitiveSpoiler} from '@components/wrappers/mediaSpoiler';
+import {hasSensitiveSpoiler} from '@components/wrappers/mediaSpoiler';
+import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 import {useIsFrozen} from '@stores/appState';
 import {runWithHotReloadGuard} from '@lib/solidjs/runWithHotReloadGuard';
 import {PartialByKeys} from '@types';
@@ -2070,24 +2070,33 @@ export default class ChatContextMenu {
     }
 
     let hasTarget = !withTarget || !!IS_TOUCH_SUPPORTED;
+    const spoiler = withTarget && findUpClassName(withTarget, MEDIA_SPOILER_CLASS);
 
     if(isGoodType && withTarget) {
-      const videoNoThumbnail = findUpClassName(withTarget, 'video-no-thumbnail');
       hasTarget ||= !!(findUpClassName(withTarget, 'document') ||
         findUpClassName(withTarget, 'audio') ||
         findUpClassName(withTarget, 'media-sticker-wrapper') ||
         findUpClassName(withTarget, 'media-photo') ||
         findUpClassName(withTarget, 'media-video') ||
-        // * a spoiler lies inside this element, but beside the media of the others: a covered video is no target either way
-        (videoNoThumbnail && !hasMediaSpoiler(videoNoThumbnail)));
+        findUpClassName(withTarget, 'video-no-thumbnail') ||
+        spoiler);
     }
 
-    const restrictionReason = (message as Message.message).restriction_reason;
-    if(container && restrictionReason && isSensitive(restrictionReason)) {
-      const item = container.querySelector(
+    // * a spoiler hides the media from the eyes only, but 18+ is not saved until it is shown, as on Android.
+    // * The one clicked is asked itself: for an album's item among the pinned messages `message` is the album's first
+    if(spoiler?.dataset.isSensitive) {
+      return false;
+    }
+
+    if(container) {
+      const element = container.querySelector<HTMLElement>(
         `[data-peer-id="${message.peerId}"][data-mid="${message.mid}"]`
-      ) || container.querySelector(`[data-mid="${message.mid}"]:not([data-peer-id])`);
-      return isGoodType && hasTarget && !!item && !hasSensitiveSpoiler(item as HTMLElement);
+      ) || container.querySelector<HTMLElement>(`[data-mid="${message.mid}"]:not([data-peer-id])`);
+      // * an album's bubble has the mid of its first item, the others may still be covered
+      const item = element?.querySelector<HTMLElement>(`.grouped-item[data-mid="${message.mid}"]`) || element;
+      if(item && hasSensitiveSpoiler(item)) {
+        return false;
+      }
     }
 
     return isGoodType && hasTarget;

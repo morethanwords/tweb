@@ -2021,22 +2021,43 @@ describe('a non-autoplay video without a thumbnail', () => {
     expect(ChatContextMenu.canDownload(message, attachment, true)).toBe(false);
   });
 
-  test('offers Download only once its spoiler is revealed', async() => {
+  // * as in the native apps: a spoiler is no protection, and Android saves 18+ media only once it is shown
+  test.each([
+    ['under a spoiler', false, true],
+    ['marked 18+', true, false]
+  ])('%s, is offered for Download covered: %s', async(_, isSensitive, isOffered) => {
     using _touch = vi.spyOn(await import('@environment/touchSupport'), 'default', 'get').mockReturnValue(false);
     const {default: ChatContextMenu} = await vi.importActual<typeof import('@components/chat/contextMenu')>('@components/chat/contextMenu');
-    const {attachment, message} = await makePreview();
-    const targets = [attachment, attachment.querySelector<HTMLElement>('.video-play')!];
-    const spoiler = document.createElement('div');
-    spoiler.className = MEDIA_SPOILER_CLASS;
-    attachment.append(spoiler);
-    for(const target of [...targets, spoiler]) {
-      expect(ChatContextMenu.canDownload(message, target)).toBe(false);
-    }
+    const {attachment, bubble, message} = await makePreview();
+    const canDownload = (target?: HTMLElement) => ChatContextMenu.canDownload(message, target, false, document.body);
+    const cover = (element: HTMLElement) => {
+      const spoiler = document.createElement('div');
+      spoiler.className = MEDIA_SPOILER_CLASS;
+      if(isSensitive) spoiler.dataset.isSensitive = 'true';
+      element.append(spoiler);
+      return spoiler;
+    };
+
+    const spoiler = cover(attachment);
+    expect(canDownload(spoiler)).toBe(isOffered);
+    expect(canDownload(attachment)).toBe(isOffered);
+    // a selection has no target
+    expect(canDownload()).toBe(isOffered);
+    // the spoiler of any other media lies beside it
+    attachment.classList.remove('video-no-thumbnail');
+    expect(canDownload(spoiler)).toBe(isOffered);
+    attachment.classList.add('video-no-thumbnail');
+    // among the pinned messages an album's item is asked about by the album's first message, which may not be there
+    expect(ChatContextMenu.canDownload({...message, mid: 2}, spoiler, false, document.body)).toBe(isOffered);
 
     removeSpoiler(spoiler);
-    for(const target of targets) {
-      expect(ChatContextMenu.canDownload(message, target)).toBe(true);
-    }
+    expect(canDownload(attachment)).toBe(true);
+
+    // an album's bubble has the mid of its first item: another one still covered holds back only itself
+    attachment.classList.add('grouped-item');
+    attachment.dataset.mid = '' + message.mid;
+    cover(bubble);
+    expect(canDownload(attachment)).toBe(true);
   });
 
   test('opens from a click targeted at the native play button', async() => {
