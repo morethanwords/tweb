@@ -32,6 +32,7 @@ import ListenerSetter from '@helpers/listenerSetter';
 import '@helpers/peerIdPolyfill';
 import ChatSelection from '@components/chat/selection';
 import {ChatType} from '@components/chat/chatType';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import {
   expandAlbumSelectionRange,
   isSameGroupedSelectionUnit,
@@ -121,7 +122,9 @@ const createInteractionHarness = (type?: ChatType) => {
     chatInput: document.createElement('div'),
     inputContainer: document.createElement('div')
   };
-  const chat = {input, bubbles, type};
+  // 100 to 103 are an album
+  const getMessageByPeer = (_: PeerId, mid: number) => ({mid, grouped_id: mid < 104 ? '1' : undefined});
+  const chat = {input, bubbles, type, getMessageByPeer};
   const managers = {
     appMessagesManager: {
       cantForwardDeleteMids: vi.fn().mockResolvedValue({
@@ -363,6 +366,46 @@ describe('chat album pointer drag selection', () => {
   });
 });
 
+describe('an album with withheld parts, which have no element', () => {
+  beforeEach(() => {
+    vi.mocked(apiManagerProxy.getMidsByGroupedId).mockReturnValue([100, 101, 102, 103]);
+  });
+
+  afterEach(() => {
+    vi.mocked(apiManagerProxy.getMidsByGroupedId).mockReset().mockReturnValue([]);
+  });
+
+  it('is selected and deselected with them as a whole, and without them by its items', async() => {
+    const {album, firstItem, secondItem, thirdItem, selection} = createInteractionHarness();
+    selection.toggleByElement(album);
+    expect(selection.getSelectedMids()).toEqual([100, 101, 102, 103]);
+
+    selection.toggleByElement(secondItem);
+    expect(selection.getSelectedMids()).toEqual([101, 103]);
+    selection.toggleByElement(secondItem);
+    expect(selection.getSelectedMids()).toEqual([100, 101, 102, 103]);
+
+    selection.toggleByElement(album);
+    expect(selection.getSelectedMids()).toEqual([]);
+
+    [firstItem, thirdItem].forEach((item) => selection.toggleByElement(item));
+    expect(selection.getSelectedMids()).toEqual([101, 103]);
+    await flushPromises();
+  });
+
+  it('is selected with all of them when its bubble shows the reason alone', async() => {
+    const {album, selection} = createInteractionHarness();
+    album.classList.remove('is-album', 'is-grouped');
+    album.replaceChildren();
+
+    selection.toggleByElement(album);
+    expect(selection.getSelectedMids()).toEqual([100, 101, 102, 103]);
+    selection.toggleByElement(album);
+    expect(selection.getSelectedMids()).toEqual([]);
+    await flushPromises();
+  });
+});
+
 describe('text selection during a drag', () => {
   it('keeps text selectable when the press moves from the bubble onto its own text', async() => {
     const {text, selection} = createInteractionHarness();
@@ -544,7 +587,8 @@ describe('deleting selected messages across chats', () => {
       bubbles,
       peerId: OPEN_CHANNEL_ID,
       type: isOtherChatsSearch ? ChatType.Search : ChatType.Chat,
-      isOtherChatsSearch
+      isOtherChatsSearch,
+      getMessageByPeer: (_: PeerId, mid: number) => ({mid})
     };
     const managers = {
       appMessagesManager: {cantForwardDeleteMids: vi.fn().mockResolvedValue({cantForward: false, cantDelete: false})}

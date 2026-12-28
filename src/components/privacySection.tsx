@@ -220,6 +220,15 @@ export default class PrivacySection {
                       _extras.clear();
                       if(newExtras) for(const extra of newExtras) _extras.add(extra);
                       exception.setSubtitle(this.generateStr(this.splitPeersByType(newPeerIds), _extras));
+
+                      // whoever is picked here leaves the opposite list, as in tdesktop: in both, the two rules contradict
+                      const oppositeKey = exception.key === 'allow' ? 'disallow' : 'allow';
+                      const oppositePeerIds = (this.peerIds[oppositeKey] ?? []).filter((peerId) => !newPeerIds.includes(peerId));
+                      const oppositeExtras = new Set([...this.extras[oppositeKey] ?? []].filter((extra) => !_extras.has(extra)));
+                      this.peerIds[oppositeKey] = oppositePeerIds;
+                      this.extras[oppositeKey] = oppositeExtras;
+                      this.exceptions.get(oppositeKey)?.setSubtitle(this.generateStr(this.splitPeersByType(oppositePeerIds), oppositeExtras));
+
                       this.onRadioChange(this.type);
                     },
                     selectedPeerIds: _peerIds,
@@ -392,7 +401,7 @@ export default class PrivacySection {
       this.options.allowMiniApps ? ['privacyValueAllowBots', 'privacyValueDisallowBots'] : []
     ));
 
-    Promise.resolve(managers.appPrivacyManager.setPrivacy(this.options.inputKey, rules)).catch((err: ApiError) => {
+    return Promise.resolve(managers.appPrivacyManager.setPrivacy(this.options.inputKey, rules)).catch((err: ApiError) => {
       if(!isSessionLeaving(session)) {
         toastError(err, 'setPrivacy error:');
       }

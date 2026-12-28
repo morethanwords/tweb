@@ -2,6 +2,8 @@ const lang = {
   'Login.Title': 'Sign in to Telegram',
   'Login.PhoneLabel': 'Phone Number',
   'Login.PhoneLabelInvalid': 'Phone Number Invalid',
+  'Login.PhoneNumberBanned': 'This phone number is banned.',
+  'Login.PhoneNumberFlood': 'Sorry, you have deleted and re-created your account too many times recently. Please wait for a few days before signing up again.',
   'Login.StartText': 'Please confirm your country code\nand enter your phone number.',
   'Login.Code.SentSms': 'We have sent you an SMS\nwith the code.',
   'Login.Code.SentInApp': 'We have sent you a message in Telegram\nwith the code.',
@@ -60,6 +62,8 @@ const lang = {
   'YourName': 'Your Name',
   'FirstName': 'First name (required)',
   'LastName': 'Last name (optional)',
+  'InvalidFirstName': 'Invalid first name',
+  'InvalidLastName': 'Sorry, this last name can\'t be used',
   'StartMessaging': 'Start Messaging',
   'Country': 'Country',
 

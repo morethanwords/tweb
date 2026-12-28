@@ -23,8 +23,7 @@ import isSameArray from '@helpers/array/isSameArray';
 import mapDeleteWhere from '@helpers/mapDeleteWhere';
 import partition from '@helpers/array/partition';
 import noop from '@helpers/noop';
-import bindManagersToAccount from '@lib/accounts/bindManagersToAccount';
-import {getManagersSession} from '@lib/accounts/getCurrentAccount';
+import {bindManagersToOwnAccount} from '@lib/accounts/getCurrentAccount';
 import {MILLIS_IN_MINUTE} from '@helpers/date';
 import {oneHourInSeconds} from '@lib/constants';
 
@@ -329,7 +328,7 @@ export function createNewsFeed(options: {
 }): NewsFeed {
   const {managers, tab, query, prepare} = options;
   // Pending reads belong to this account even after the tab switches away.
-  const accountManagers = bindManagersToAccount(managers, getManagersSession(managers).accountNumber);
+  const accountManagers = bindManagersToOwnAccount(managers);
   const isSearch = !!query;
   const isAdded = tab === 'added' && !isSearch;
 

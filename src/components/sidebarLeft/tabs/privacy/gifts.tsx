@@ -11,6 +11,7 @@ import anchorCallback from '@helpers/dom/anchorCallback';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppPrivacyGiftsTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import toastError from '@components/toastError';
 
 type GiftTypeFlag = keyof DisallowedGiftsSettings.disallowedGiftsSettings['pFlags'];
 
@@ -93,7 +94,7 @@ const PrivacyGifts: Component = () => {
         })
       });
       tab.eventListener.dispatchEvent('privacy', promise);
-      return promise;
+      return promise.catch((err) => toastError(err, 'save global privacy error', tab.managers));
     });
   });
 

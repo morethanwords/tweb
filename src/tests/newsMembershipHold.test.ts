@@ -134,6 +134,22 @@ describe('a channel moved from Chats into News, the move failing', () => {
   });
 });
 
+describe('membership of a channel', () => {
+  test('is told lost when it becomes forbidden, and back when it is open again', () => {
+    const {manager, chat} = setup(false);
+    chat.pFlags = {broadcast: true};
+    const told = () => (manager as any).rootScope.dispatchEvent.mock.calls
+    .filter(([name]: [string]) => name === 'chat_participation')
+    .map(([, payload]: [string, any]) => payload);
+
+    manager.saveApiChats([{_: 'channelForbidden', id: CHAT_ID, access_hash: '1', title: 'News', pFlags: {broadcast: true}} as any]);
+    expect(told()).toEqual([{chatId: CHAT_ID, left: true}]);
+
+    manager.saveApiChats([{_: 'channel', id: CHAT_ID, access_hash: '1', title: 'News', pFlags: {broadcast: true}} as any]);
+    expect(told()).toEqual([{chatId: CHAT_ID, left: true}, {chatId: CHAT_ID, left: false}]);
+  });
+});
+
 describe('a channel in News', () => {
   test('is there alone only left: a member whose channel is in News too is in Chats', () => {
     const {manager, chat} = setup();

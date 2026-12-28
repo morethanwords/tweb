@@ -3,6 +3,7 @@ import {MediaSizeType} from '@helpers/mediaSizes';
 import {Message} from '@layer';
 import {AppManagers} from '@lib/managers';
 import getMediaDurationFromMessage from '@appManagers/utils/messages/getMediaDurationFromMessage';
+import getShownAlbum from '@appManagers/utils/messages/getShownAlbum';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import {MediaSearchContext} from '@components/appMediaPlaybackController';
 import Chat from '@components/chat/chat';
@@ -64,9 +65,9 @@ export default async function wrapGroupedDocuments({
   const mids = albumMustBeRenderedFull && message.grouped_id ? await chat.getMidsByMid(message.peerId, message.mid) : [message.mid];
 
   const given = message;
-  const promises = mids.map(async(mid, idx, arr) => {
-    // News may supply a truncated or translated copy that isn't in the rendering chat's history.
-    const message = (mid === given.mid ? given : chat.getMessageByPeer(peerId, mid)) as Message.message;
+  // News may supply a truncated or translated copy that isn't in the rendering chat's history.
+  const messages = getShownAlbum(mids.map((mid) => (mid === given.mid ? given : chat.getMessageByPeer(peerId, mid)) as Message.message));
+  const promises = messages.map(async(message, idx, arr) => {
     const div = await wrapDocument({
       message,
       middleware,
@@ -84,7 +85,7 @@ export default async function wrapGroupedDocuments({
 
     const container = document.createElement('div');
     container.classList.add('document-container');
-    container.dataset.mid = '' + mid;
+    container.dataset.mid = '' + message.mid;
     container.dataset.peerId = '' + message.peerId;
 
     const wrapper = document.createElement('div');
@@ -134,7 +135,7 @@ export default async function wrapGroupedDocuments({
       }
     }
 
-    if(mids.length > 1) {
+    if(messages.length > 1) {
       const selection = document.createElement('div');
       selection.classList.add('document-selection');
       container.append(selection);
@@ -155,7 +156,7 @@ export default async function wrapGroupedDocuments({
   const containers = await Promise.all(promises);
   messageDiv.append(...containers);
 
-  if(mids.length > 1) {
+  if(messages.length > 1) {
     bubble.classList.add('is-multiple-documents', 'is-grouped');
   }
 

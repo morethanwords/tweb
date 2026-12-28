@@ -1,8 +1,8 @@
-import {batch, createEffect, createMemo, createSignal, on, onCleanup} from 'solid-js';
+import {createEffect, createMemo, on, onCleanup} from 'solid-js';
 import {modifyMutable, produce} from 'solid-js/store';
 import {animateValue} from '@helpers/animateValue';
 import {lerp, lerpArray} from '@helpers/lerp';
-import {useMediaEditorContext} from '@components/mediaEditor/context';
+import {EditingMediaState, useMediaEditorContext} from '@components/mediaEditor/context';
 import {NumberPair} from '@components/mediaEditor/types';
 import {getSnappedViewportsScale} from '@components/mediaEditor/utils';
 import {useCropOffset} from '@components/mediaEditor/canvas/useCropOffset';
@@ -16,7 +16,7 @@ export type FinalTransform = {
 };
 
 export default function useFinalTransform() {
-  const {editorState, mediaState} = useMediaEditorContext()!;
+  const {editorState, mediaState, actions} = useMediaEditorContext()!;
 
   const cropOffset = useCropOffset();
 
@@ -46,10 +46,6 @@ export default function useFinalTransform() {
     })
   );
 
-  const [prevCanvasSize, setPrevCanvasSize] = createSignal<NumberPair>();
-  const [prevCropTranslation, setPrevCropTranslation] = createSignal<NumberPair>();
-  const [prevAdditionalScale, setPrevAdditionalScale] = createSignal<number>();
-
   const additionalImageScales = createMemo(() => {
     const payload = editorState.renderingPayload;
     if(!payload || !editorState.canvasSize) return;
@@ -71,14 +67,6 @@ export default function useFinalTransform() {
     };
   });
 
-  const cropTrnsl = createMemo(() => {
-    const scales = additionalImageScales();
-    if(!editorState.canvasSize || !scales) return;
-    const {fromCroppedScale} = scales;
-
-    return mediaState.translation.map((x) => x * fromCroppedScale - x) as NumberPair;
-  });
-
   const cropTranslation = createMemo(() => {
     const scales = additionalImageScales();
     if(!editorState.canvasSize || !scales) return;
@@ -92,75 +80,29 @@ export default function useFinalTransform() {
     ) as NumberPair;
   });
 
-  let prevScale: number;
-  let prevTranslation: NumberPair;
-
-  function updatePrevValues() {
-    const scales = additionalImageScales();
-    const trnsl = cropTrnsl();
-    if(!scales || !trnsl) return;
-    const {toCropScale, fromCroppedScale, snappedImageScale} = scales;
-    prevScale = toCropScale * snappedImageScale * fromCroppedScale;
-    prevTranslation = trnsl;
-  }
-
+  // * the crop is kept in the pixels of the frame it was made in, so it follows the frame into another size: the window
+  // * resized, the phone turned, or an edit opened again in a window of another size
   createEffect(
-    on(() => editorState.cropTabAnimationProgress, () => {
-      if([0, 1].includes(editorState.cropTabAnimationProgress)) updatePrevValues();
-    })
-  );
-  createEffect(
-    on(() => mediaState.currentImageRatio, () => {
-      updatePrevValues();
-    })
-  );
+    on(() => [editorState.canvasSize, editorState.renderingPayload] as const, ([canvasSize, payload]) => {
+      if(!canvasSize || !payload) return;
+      const {width, height} = cropOffset();
+      if(width <= 0 || height <= 0) return;
 
-  createEffect(
-    on(() => editorState.canvasSize, () => {
-      const prevSize = editorState.canvasSize;
-      const scales = additionalImageScales();
-      const trnsl = cropTrnsl();
-      if(!prevSize || !scales || !trnsl) return;
-      const {toCropScale, fromCroppedScale, snappedImageScale} = scales;
-      prevScale = toCropScale * snappedImageScale * fromCroppedScale;
-      prevTranslation = trnsl;
+      const prevArea = mediaState.cropArea;
+      if(prevArea?.[0] === width && prevArea[1] === height) return;
 
-      onCleanup(() => {
-        batch(() => {
-          setPrevCanvasSize(prevSize);
-          setPrevAdditionalScale(prevScale);
-          setPrevCropTranslation(prevTranslation);
-        });
-      });
-    })
-  );
+      const mediaRatio = payload.media.width / payload.media.height;
+      const refit = (state: EditingMediaState) => {
+        state.cropArea = [width, height];
+        if(!prevArea) return;
+        const frameScale = getSnappedViewportsScale(state.currentImageRatio || mediaRatio, width, height, ...prevArea);
+        const imageScale = getSnappedViewportsScale(mediaRatio, width, height, ...prevArea);
+        state.scale *= frameScale / imageScale;
+        state.translation = state.translation.map((v) => v * frameScale) as NumberPair;
+      };
 
-  createEffect(
-    on(prevCanvasSize, () => {
-      const prevSize = prevCanvasSize();
-      const prevScaleValue = prevAdditionalScale();
-      if(!prevSize || !prevScaleValue) return;
-      const currentSize = editorState.canvasSize;
-      const scales = additionalImageScales();
-      if(!currentSize || !scales) return;
-      const {toCropScale, fromCroppedScale, snappedImageScale} = scales;
-      const currentAdditionalScale = toCropScale * snappedImageScale * fromCroppedScale;
-
-      const scaleToChange = getSnappedViewportsScale(
-        mediaState.currentImageRatio,
-        currentSize[0],
-        currentSize[1],
-        prevSize[0],
-        prevSize[1]
-      );
-      const counterScale = prevScaleValue / currentAdditionalScale;
-
-      const totalScale = scaleToChange * counterScale;
-
-      modifyMutable(mediaState, produce((state) => {
-        state.scale = state.scale * totalScale,
-        state.translation = state.translation.map((v) => v * totalScale) as NumberPair
-      }));
+      actions.updateMediaStateClone(refit);
+      modifyMutable(mediaState, produce(refit));
     })
   );
 

@@ -23,10 +23,11 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {purchaseUsernameCaption} from '@components/sidebarLeft/tabs/purchaseUsernameCaption';
 import {BusinessWorkHours, ConnectedBot, User, UserFull} from '@layer';
 import OpeningHours from '@helpers/openingHours';
-import {trackAvatarUpload} from '@stores/avatarUpload';
+import {isAvatarUploadCanceled, uploadAvatarOf} from '@stores/avatarUpload';
 import usePremium from '@stores/premium';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import Modes from '@config/modes';
+import {bindManagersToOwnAccount} from '@lib/accounts/getCurrentAccount';
 
 type AppEditProfileTabType = typeof AppEditProfileTab;
 
@@ -298,15 +299,12 @@ const EditProfileForm = (props: {
     }));
 
     if(editPeer.uploadAvatar) {
-      const {file: fileFn, video: videoFn, videoStartTs} = editPeer.uploadAvatar;
-      const filePromise = fileFn();
-      const videoPromise = videoFn?.();
-      trackAvatarUpload(rootScope.myId, {file: filePromise, video: videoPromise});
+      const {appProfileManager} = bindManagersToOwnAccount(tab.managers);
       // A cancelled or failed avatar render must not reject the profile save's Promise.race.
-      promises.push(Promise.all([filePromise, videoPromise]).then(([file, video]) => {
-        return tab.managers.appProfileManager.uploadProfilePhoto({file, video, videoStartTs});
+      promises.push(uploadAvatarOf(rootScope.myId, editPeer.uploadAvatar).then((upload) => {
+        return appProfileManager.uploadProfilePhoto(upload);
       }).catch((err: ApiError) => {
-        if(err?.type !== 'UPLOAD_CANCELED' && err?.type !== 'DOWNLOAD_CANCELED') toastError(err, 'uploadProfilePhoto error:');
+        if(!isAvatarUploadCanceled(err)) toastError(err, 'uploadProfilePhoto error:', tab.managers);
       }));
     }
 

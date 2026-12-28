@@ -19,7 +19,7 @@ export type CardName =
   | 'signImport';
 
 export type CardPayloadMap = {
-  signIn: void;
+  signIn: {phone_number: string} | undefined;
   authCode: AuthSentCode.authSentCode & {phone_number?: string};
   emailSetup: {phone_number: string, phone_code_hash: string};
   emailSetupCode: {
@@ -35,8 +35,8 @@ export type CardPayloadMap = {
 };
 
 export type CardSpec = {
-  [K in CardName]: CardPayloadMap[K] extends void
-    ? {name: K}
+  [K in CardName]: undefined extends CardPayloadMap[K]
+    ? {name: K, payload?: CardPayloadMap[K]}
     : {name: K, payload: CardPayloadMap[K]};
 }[CardName];
 

@@ -1,16 +1,22 @@
-import {createSignal, JSX, onMount} from 'solid-js';
+import {createSignal, JSX, onCleanup, onMount} from 'solid-js';
 
 import AvatarEdit, {AvatarEditPayload} from '@components/avatarEdit';
 import Button from '@components/buttonTsx';
 import InputField from '@components/inputField';
 import MediaHeader from '@components/mediaHeader';
+import {toast} from '@components/toast';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
+import cancelEvent from '@helpers/dom/cancelEvent';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
+import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import {LangPackKey, i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 
 import AuthCard from '@/pages/AuthCard';
+import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
+import loginError from '@/pages/loginError';
 import {restartLoginIfExpired} from '@/pages/sentCode';
 import {useIsCleaned} from '@hooks/useIsCleaned';
 
@@ -24,6 +30,7 @@ export default function SignUpCard(props: {spec: Spec}) {
 
   const [submitting, setSubmitting] = createSignal(false);
   const [signUpKey, setSignUpKey] = createSignal<LangPackKey>('StartMessaging');
+  const [errorContent, setErrorContent] = createSignal<JSX.Element>();
 
   let uploadAvatar: AvatarEditPayload | undefined;
 
@@ -44,6 +51,8 @@ export default function SignUpCard(props: {spec: Spec}) {
   const [titleContent, setTitleContent] = createSignal<JSX.Element>(i18n('YourName'));
 
   function handleNameInput() {
+    setErrorContent();
+
     const name = nameInputField.value || '';
     const lastName = lastNameInputField.value || '';
 
@@ -54,6 +63,20 @@ export default function SignUpCard(props: {spec: Spec}) {
 
   nameInputField.input.addEventListener('input', handleNameInput);
   lastNameInputField.input.addEventListener('input', handleNameInput);
+
+  function attachEnter(input: HTMLElement, onEnter: () => void) {
+    input.addEventListener('keydown', (e) => {
+      if(e.key !== 'Enter' || isImeKeyEvent(e)) return;
+      cancelEvent(e);
+      // * held down in the first field, it goes on in the second
+      if(!e.repeat) onEnter();
+    });
+  }
+
+  attachEnter(nameInputField.input, () => placeCaretAtEnd(lastNameInputField.input, true));
+  attachEnter(lastNameInputField.input, () => {
+    if(!submitting()) onSubmit();
+  });
 
   async function sendAvatar() {
     if(!uploadAvatar) return;
@@ -77,6 +100,7 @@ export default function SignUpCard(props: {spec: Spec}) {
     }
 
     setSubmitting(true);
+    setErrorContent();
 
     const name = nameInputField.value.trim();
     const lastName = lastNameInputField.value.trim();
@@ -113,15 +137,20 @@ export default function SignUpCard(props: {spec: Spec}) {
 
       // * the code the sign-up hangs on is dead, and this card has no way back - a reload brings it back too:
       // * the number is asked again, as on the email cards (and in tdesktop)
-      if(restartLoginIfExpired(err, navigate)) {
+      if(restartLoginIfExpired(err, navigate, props.spec.payload.phone_number)) {
         return;
       }
 
-      switch(err.type) {
-        default:
-          setSignUpKey(err.type as LangPackKey);
-          break;
+      // * nothing here to correct: back to the number as well (as in tdesktop), with the reason said
+      if(['PHONE_NUMBER_BANNED', 'PHONE_NUMBER_INVALID', 'PHONE_NUMBER_OCCUPIED'].includes(err.type)) {
+        toast(loginError(err));
+        navigate({name: 'signIn', payload: {phone_number: props.spec.payload.phone_number}});
+        return;
       }
+
+      console.error('auth.signUp error:', err);
+      setSignUpKey('StartMessaging');
+      setErrorContent(loginError(err));
     });
   }
 
@@ -133,6 +162,8 @@ export default function SignUpCard(props: {spec: Spec}) {
 
     blurActiveElement();
   });
+
+  onCleanup(() => avatarEdit.clear());
 
   return (
     <AuthCard
@@ -146,7 +177,10 @@ export default function SignUpCard(props: {spec: Spec}) {
       }
     >
       {nameInputField.container}
-      {lastNameInputField.container}
+      <div class={styles.fieldWithError}>
+        {lastNameInputField.container}
+        <AuthCardError content={errorContent()} />
+      </div>
       <Button
         class="btn-primary btn-color-primary"
         disabled={submitting()}

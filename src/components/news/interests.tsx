@@ -3,8 +3,7 @@ import type {FeedInterestCategory} from '@layer';
 import type {AppManagers} from '@lib/managers';
 import type {NewsInterests as NewsInterestsState} from '@appManagers/appNewsManager';
 import rootScope from '@lib/rootScope';
-import bindManagersToAccount from '@lib/accounts/bindManagersToAccount';
-import {getManagersSession} from '@lib/accounts/getCurrentAccount';
+import {bindManagersToOwnAccount} from '@lib/accounts/getCurrentAccount';
 import {i18n} from '@lib/langPack';
 import {hotListen} from '@helpers/hotModule';
 import debounce from '@helpers/schedulers/debounce';
@@ -113,7 +112,7 @@ export function createNewsInterests(managers: Accessor<AppManagers>, onSaved?: (
       setShared((state) => ({...state, chosen}));
       const ids = categories().map((category) => category.id).filter((id) => chosen.has(id));
       const accountManagers = managers();
-      pending = {managers: bindManagersToAccount(accountManagers, getManagersSession(accountManagers).accountNumber), ids, onSaved};
+      pending = {managers: bindManagersToOwnAccount(accountManagers), ids, onSaved};
       scheduleSave();
     }
   };

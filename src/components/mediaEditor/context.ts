@@ -19,6 +19,8 @@ type EditingMediaStateWithoutHistory = {
   translation: NumberPair;
   flip: NumberPair;
   currentImageRatio: number;
+  /** The size of the area the crop frame is fitted into, which `scale` and `translation` were set for */
+  cropArea?: NumberPair;
 
   currentVideoTime: number;
   videoCropStart: number;
@@ -232,7 +234,7 @@ export function createContextValue(props: MediaEditorProps): MediaEditorContextV
 
   const [hasModifications, setHasModifications] = createSignal(false);
 
-  const keysToExcept = ['history', 'redoHistory', 'currentVideoTime'] satisfies (keyof EditingMediaState)[];
+  const keysToExcept = ['history', 'redoHistory', 'currentVideoTime', 'cropArea'] satisfies (keyof EditingMediaState)[];
 
   const throttledUpdateHasModifications = throttle(() => {
     setHasModifications(

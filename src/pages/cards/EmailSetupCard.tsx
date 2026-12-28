@@ -33,11 +33,11 @@ export default function EmailSetupCard(props: {spec: Spec}) {
           name: 'emailSetupCode',
           payload: {phone_number, phone_code_hash, sentCode}
         })}
-        onError={(err) => restartLoginIfExpired(err, navigate)}
+        onError={(err) => restartLoginIfExpired(err, navigate, phone_number)}
         // the login pauses here, so this is the only way back to a mistyped
         // number — the host's corner button belongs to account switching, and a
         // reload restores this very card
-        secondaryAction={{text: 'Login.EditPhone', onClick: () => navigate({name: 'signIn'})}}
+        secondaryAction={{text: 'Login.EditPhone', onClick: () => navigate({name: 'signIn', payload: {phone_number}})}}
       />
     </AuthCard>
   );

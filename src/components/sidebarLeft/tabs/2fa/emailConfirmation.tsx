@@ -14,6 +14,7 @@ import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import type {AppTwoStepVerificationEmailConfirmationTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import openPasswordSet from '@components/sidebarLeft/tabs/2fa/openPasswordSet';
 
 const TwoStepVerificationEmailConfirmation: Component = () => {
   const [tab] = useSuperTab<typeof AppTwoStepVerificationEmailConfirmationTab>();
@@ -44,7 +45,7 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
       tab.slider.sliceTabsUntilTab(hotReloadGuard.tabs.AppSettingsTab, tab);
       tab.close();
     } else {
-      tab.slider.createTab(hotReloadGuard.tabs.AppTwoStepVerificationSetTab).open({messageFor: justSetPasssword ? 'password' : 'email'});
+      openPasswordSet(tab, justSetPasssword ? 'password' : 'email');
     }
   };
 
@@ -107,7 +108,10 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
 
   const onChangeClick = () => {
     freeze(true);
-    tab.managers.passwordManager.cancelPasswordEmail().then((value) => {
+    tab.managers.passwordManager.cancelPasswordEmail().catch((err: ApiError) => {
+      // * its time is up: nothing is left to cancel (tdlib)
+      if(err?.type !== 'EMAIL_HASH_EXPIRED') throw err;
+    }).then(() => {
       // opened straight from Privacy (an email left unconfirmed) there is no email step to slice to, and slicing would take Settings away too: the step just closes
       const {AppTwoStepVerificationEmailTab} = hotReloadGuard.tabs;
       if(tab.slider.isTabExists(AppTwoStepVerificationEmailTab)) {
@@ -115,8 +119,9 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
       }
 
       tab.close();
-    }, () => {
+    }, (err) => {
       freeze(false);
+      toastError(err, 'cancel password email error', tab.managers);
     });
   };
 
@@ -127,9 +132,10 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
       tab.managers.passwordManager.requestRecovery() :
       tab.managers.passwordManager.resendPasswordEmail()
 
-    promise.catch((err) => {
-      console.error(err)
-      toastNew({langPackKey: 'Error.AnError'});
+    promise.then(() => {
+      toastNew({langPackKey: 'TwoStepAuth.CodeResent'});
+    }, (err) => {
+      toastError(err, 'resend email code error', tab.managers);
     }).then(() => {
       d.remove();
       freeze(false);

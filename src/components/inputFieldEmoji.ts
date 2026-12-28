@@ -5,7 +5,7 @@ import {TextWithEntities} from '@layer';
 import InputField, {InputFieldOptions} from '@components/inputField';
 import attachPlainMessageEditor from '@components/chat/inputEditor/plainField';
 import type {ChatInputEditor} from '@components/chat/inputEditor/types';
-import createEmojiDropdownButton from '@components/emojiDropdownButton';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import classNames from '@helpers/string/classNames';
 import styles from '@components/inputFieldEmoji.module.scss';
 import cloneDOMRect from '@helpers/dom/cloneDOMRect';
@@ -24,7 +24,7 @@ export class InputFieldEmoji extends InputField {
 
     this.editor = attachPlainMessageEditor(this.input);
 
-    const {button, dispose} = createEmojiDropdownButton({
+    const {button, dispose} = hotReloadGuard.createEmojiDropdownButton({
       inputField: this,
       animationGroup: undefined,
       class: classNames(
@@ -53,6 +53,7 @@ export class InputFieldEmoji extends InputField {
       }
     });
     this.dispose = dispose;
+    this.container.classList.add(styles.Field);
     this.input.after(button);
   }
 

@@ -20,6 +20,8 @@ import {PeerTitleTsx} from '@components/peerTitleTsx';
 import MediaHeader from '@components/mediaHeader';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import openSettingsTab from '@components/openSettingsTab';
 
 const MIN_YEAR = 1900;
 
@@ -52,6 +54,8 @@ export async function suggestUserBirthday(userId: UserId, date: Birthday) {
 
 export default async function showBirthdayPopup(props: {
   initialDate?: Birthday
+  // Shown in place of `initialDate`, which stays the saved date the buttons are about.
+  enteredDate?: Partial<Birthday>
   suggestForPeer?: PeerId
   fromProfile?: boolean
   fromSuggestion?: boolean
@@ -67,14 +71,15 @@ export default async function showBirthdayPopup(props: {
   );
 
   createPopup(() => {
+    const startDate = props.enteredDate ?? props.initialDate;
     const [show, setShow] = createSignal(false);
-    const [day, setDay] = createSignal<number | undefined>(props.initialDate?.day);
+    const [day, setDay] = createSignal<number | undefined>(startDate?.day);
     const [month, setMonth] = createSignal<MonthOption | undefined>();
-    const [year, setYear] = createSignal<number | undefined>(props.initialDate?.year);
+    const [year, setYear] = createSignal<number | undefined>(startDate?.year);
 
     const monthOptions = getMonths().map((m, idx) => ({text: m, value: idx + 1}));
-    if(props.initialDate?.month) {
-      setMonth(monthOptions[props.initialDate.month - 1]);
+    if(startDate?.month) {
+      setMonth(monthOptions[startDate.month - 1]);
     }
 
     const daysPerMonth = (year$ = year()) => year$ ? getDaysPerMonthForYear(year$) : numberOfDaysEachMonth;
@@ -100,11 +105,11 @@ export default async function showBirthdayPopup(props: {
     yearField.container.classList.add(styles.year);
     yearField.input.setAttribute('aria-label', I18n.format('BirthdayPopup.Year', true));
 
-    if(props.initialDate?.day) {
-      dayField.setValueSilently(String(props.initialDate.day));
+    if(startDate?.day) {
+      dayField.setValueSilently(String(startDate.day));
     }
-    if(props.initialDate?.year) {
-      yearField.setValueSilently(String(props.initialDate.year));
+    if(startDate?.year) {
+      yearField.setValueSilently(String(startDate.year));
     }
 
     const now = new Date();
@@ -279,7 +284,14 @@ export default async function showBirthdayPopup(props: {
     });
 
     function openPrivacySettings() {
-      hotReloadGuard.appSidebarLeft.createTab(hotReloadGuard.tabs.AppPrivacyBirthdayTab).open();
+      if(!show()) return; // a second press while the window fades would bring back two
+      const enteredDate = {day: day(), month: month()?.value, year: year()};
+      const tab = openSettingsTab(hotReloadGuard.appSidebarLeft, hotReloadGuard.tabs.AppPrivacyBirthdayTab);
+      // The column is under this window, so it makes way and comes back once the rules are saved: it says who sees the date.
+      tab.eventListener.addEventListener('destroyAfter', async(saved) => {
+        await saved;
+        if(!isSessionLeaving(getManagersSession(managers))) showBirthdayPopup({...props, enteredDate});
+      }, {once: true});
       setShow(false);
     }
 

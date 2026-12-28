@@ -1893,7 +1893,9 @@ export default function showNewMediaPopup(
           if(!context.destroyed) {
             pause(0).then(() => !context.destroyed && attachFiles());
           }
-        }).catch(async() => {
+        }).catch(async(err) => {
+          // * a render cancelled by the user is rejected with a mark, not with an error
+          if(err instanceof Error && !context.destroyed) toastNew({langPackKey: 'MediaEditor.EditFailed'});
           params.editResult = undefined;
           if(!context.destroyed) {
             pause(0).then(() => !context.destroyed && attachFiles());

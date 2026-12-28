@@ -52,11 +52,14 @@ import wrapWebPageTitle from '@components/wrappers/webPageTitle';
 import wrapAbbreviation from '@richTextProcessor/wrapAbbreviation';
 import matchUrl from '@richTextProcessor/matchUrl';
 import wrapPlainText from '@richTextProcessor/wrapPlainText';
+import spoiler from '@richTextProcessor/spoiler';
 import wrapRichText from '@richTextProcessor/wrapRichText';
 import wrapSenderToPeer from '@components/wrappers/senderToPeer';
 import wrapSentTime from '@components/wrappers/sentTime';
 import getMediaFromMessage, {getMediaFromMessageOrRich} from '@appManagers/utils/messages/getMediaFromMessage';
 import {getMessageMediaOrRich, getMessageWithRichMedia} from '@appManagers/utils/richMessage/getRichMessageMedia';
+import findMessageLink from '@appManagers/utils/messages/findMessageLink';
+import isMessageRestricted from '@appManagers/utils/messages/isMessageRestricted';
 import filterMessagesByInputFilter from '@appManagers/utils/messages/filterMessagesByInputFilter';
 import getChatMembersString from '@components/wrappers/getChatMembersString';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
@@ -1427,6 +1430,11 @@ export default class AppSearchSuper {
   }
 
   public filterMessagesByType(messages: MyMessage[], type: SearchSuperType): MyMessage[] {
+    // * a found message says why it is withheld, a tile of the shared media has no place for that
+    if(type !== 'inputMessagesFilterEmpty') {
+      messages = messages.filter((message) => !isMessageRestricted(message as Message.message));
+    }
+
     return filterMessagesByInputFilter({inputFilter: type, messages: messages, limit: messages.length});
   }
 
@@ -1602,36 +1610,22 @@ export default class AppSearchSuper {
   private async processUrlFilter({message, promises, middleware}: ProcessSearchSuperResult) {
     const preview = (message.media as MessageMedia.messageMediaWebPage)?.webpage ? message.media as MessageMedia.messageMediaWebPage : undefined;
     let webPage = preview?.webpage as WebPage.webPage | WebPage.webPageEmpty | undefined;
-    let isTextLinkMasked = false;
+    let isTextLinkMasked = false, isUnderSpoiler = false, hasSpoiler = false;
 
     if(!webPage) {
-      const entity = message.totalEntities?.find(
-        (e): e is MessageEntity.messageEntityUrl | MessageEntity.messageEntityTextUrl =>
-          e._ === 'messageEntityUrl' || e._ === 'messageEntityTextUrl'
-      );
-      let url = '', display_url: string, sliced = '';
-
-      if(!entity) {
-        const match = matchUrl(message.message);
-        if(!match) {
-          return;
-        }
-
-        url = match[0];
-      } else {
-        sliced = message.message.slice(entity.offset, entity.offset + entity.length);
+      const link = findMessageLink(message);
+      if(!link) {
+        return;
       }
 
-      if(entity?._ === 'messageEntityTextUrl') {
-        url = entity.url;
-        isTextLinkMasked = url !== sliced;
-      } else {
-        url = url || sliced;
-      }
+      const {text, entities} = link;
+      let {url} = link, display_url: string;
+      isUnderSpoiler = link.isUnderSpoiler;
+      isTextLinkMasked = link.isMasked || isUnderSpoiler;
 
       display_url = url;
 
-      const same = message.message === url;
+      const same = text === url;
       if(!/^[a-z][a-z\d+.-]*:\/\//i.test(url)) {
         display_url = 'https://' + url;
         url = url.includes('@') ? url : 'https://' + url;
@@ -1649,7 +1643,8 @@ export default class AppSearchSuper {
       };
 
       if(!same) {
-        webPage.description = message.message;
+        webPage.description = wrapPlainText(text, entities);
+        hasSpoiler = !!entities?.some((e) => e._ === 'messageEntitySpoiler');
       }
     }
 
@@ -1681,7 +1676,8 @@ export default class AppSearchSuper {
     const title = wrapWebPageTitle(webPage);
 
     const subtitleFragment = document.createDocumentFragment();
-    const descriptionFragment = wrapWebPageDescription(webPage);
+    // * what stands in place of the hidden text would be read as a part of the link next to it
+    const descriptionFragment = wrapWebPageDescription(webPage, {noLinks: hasSpoiler});
     if(descriptionFragment.firstChild) {
       const description = document.createElement('span');
       description.classList.add('search-super-link-description');
@@ -1699,7 +1695,15 @@ export default class AppSearchSuper {
       a.innerText = decodeUrlForDisplay(a.href);
     }
 
-    subtitleFragment.append(a);
+    if(aIsAnchor && isUnderSpoiler) {
+      // * not a link of its own: it would open, unasked, an address nobody has seen
+      const hidden = document.createElement('span');
+      hidden.ariaHidden = 'true';
+      hidden.textContent = spoiler(a.innerText);
+      subtitleFragment.append(hidden);
+    } else {
+      subtitleFragment.append(a);
+    }
 
     if(this.showSender) {
       subtitleFragment.append('\n', await wrapSenderToPeer(message));

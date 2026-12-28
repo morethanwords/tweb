@@ -13,7 +13,7 @@ import cleanUsername from '@helpers/cleanUsername';
 import tsNow from '@helpers/tsNow';
 import isObject from '@helpers/object/isObject';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
-import {AccountEmojiStatuses, Chat, ContactsResolvedPeer, EmojiStatus, InputContact, InputGeoPoint, InputMedia, InputPeer, InputUser, User as MTUser, RequirementToContact, Update, UserProfilePhoto, UserStatus} from '@layer';
+import {AccountEmojiStatuses, Chat, ContactsResolvedPeer, EmojiStatus, InputContact, InputGeoPoint, InputMedia, InputPeer, InputUser, User as MTUser, RequirementToContact, TextWithEntities, Update, UserProfilePhoto, UserStatus} from '@layer';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
 import SearchIndex from '@lib/searchIndex';
@@ -27,6 +27,7 @@ import {AppStoragesManager} from '@appManagers/appStoragesManager';
 import deepEqual from '@helpers/object/deepEqual';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import EmojiStatusExpiry from '@appManagers/utils/peers/emojiStatusExpiry';
+import mergeMinPeer from '@appManagers/utils/peers/mergeMinPeer';
 import getWornGiftSlug from '@appManagers/utils/gifts/getWornGiftSlug';
 import callbackify from '@helpers/callbackify';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
@@ -65,6 +66,10 @@ type GetPaidMessagesRevenueArgs = {
   userId: UserId;
   parentPeerId?: PeerId;
 };
+
+// a hidden last seen stays hidden once the online we inferred from the user's activity runs out (tdesktop
+// OnlineTextCommon, tdlib local_was_online)
+type ForcedOnlineStatus = UserStatus.userStatusOnline & {hiddenStatus?: UserStatus.userStatusRecently};
 
 export class AppUsersManager extends AppManager {
   private storage: AppStoragesManager['storages']['users'];
@@ -793,7 +798,9 @@ export class AppUsersManager extends AppManager {
     user.pFlags ??= {};
 
     if(user.pFlags.min && oldUser !== undefined) {
-      return;
+      if(user.pFlags.deleted) return;
+      user = mergeMinPeer(oldUser, user);
+      if(deepEqual(oldUser, user)) return;
     }
 
     if(user.linked_community_id) {
@@ -849,7 +856,8 @@ export class AppUsersManager extends AppManager {
         changedEmojiStatus ||
         oldUser.pFlags.verified !== user.pFlags.verified ||
         oldUser.pFlags.scam !== user.pFlags.scam ||
-        oldUser.pFlags.fake !== user.pFlags.fake;
+        oldUser.pFlags.fake !== user.pFlags.fake ||
+        oldUser.bot_verification_icon !== user.bot_verification_icon;
 
       const wasContact = !!oldUser.pFlags.contact;
       const newContact = !!user.pFlags.contact;
@@ -936,10 +944,29 @@ export class AppUsersManager extends AppManager {
       return;
     }
 
+    this.saveUserStatus(update.status);
+    if(deepEqual(user.status, update.status)) {
+      return;
+    }
+
     user.status = update.status;
-    this.saveUserStatus(user.status);
     this.onUserChanged(user);
   };
+
+  /** What the server tells of others' last seen depends on who may see mine, and no updates follow a change of that */
+  public reloadContactsStatuses() {
+    return this.apiManager.invokeApiSingleProcess({
+      method: 'contacts.getStatuses',
+      processResult: (statuses) => {
+        for(const {user_id, status} of statuses) {
+          if(user_id.toUserId() === this.userId) continue;
+          this.onUpdateUserStatus({_: 'updateUserStatus', user_id, status});
+        }
+      },
+      // the ones asked for before my rules changed again are of no use
+      options: {overwrite: true}
+    });
+  }
 
   private onUserChanged(user: User) {
     this.mirrorUser(user);
@@ -1188,7 +1215,8 @@ export class AppUsersManager extends AppManager {
     if(user.status &&
       user.status._ === 'userStatusOnline' &&
       user.status.expires < timestampNow) {
-      user.status = this.makeLocalStatus({_: 'userStatusOffline', was_online: user.status.expires});
+      user.status = (user.status as ForcedOnlineStatus).hiddenStatus ||
+        this.makeLocalStatus({_: 'userStatusOffline', was_online: user.status.expires});
       this.onUserChanged(user);
     }
   }
@@ -1214,31 +1242,43 @@ export class AppUsersManager extends AppManager {
       user.status._ !== 'userStatusEmpty' &&
       !user.pFlags.support &&
       !user.pFlags.deleted) {
-      user.status = this.makeLocalStatus({
+      const status: ForcedOnlineStatus = this.makeLocalStatus({
         _: 'userStatusOnline',
         expires: timestamp + onlineTimeFor
       });
 
+      if(user.status._ !== 'userStatusOffline') {
+        status.hiddenStatus = {_: 'userStatusRecently', pFlags: {...user.status.pFlags}};
+      }
+
+      user.status = status;
       this.onUserChanged(user);
     }
   }
 
-  public importContact(first_name: string, last_name: string, phone: string) {
+  public importContact(first_name: string, last_name: string, phone: string, note?: TextWithEntities) {
     return this.importContacts([{
       first_name,
       last_name,
-      phones: [phone]
+      phones: [phone],
+      note
     }]).then((userIds) => {
       if(!userIds.length) {
         // * a plain object: an Error reaches the page through postMessage without its `type`
         throw makeError('NO_USER');
       }
 
+      if(note) {
+        this.appProfileManager.modifyCachedFullUser(userIds[0], (userFull) => {
+          userFull.note = note;
+        });
+      }
+
       return userIds[0];
     });
   }
 
-  public importContacts(contacts: {phones: string[], first_name: string, last_name: string}[]) {
+  public importContacts(contacts: {phones: string[], first_name: string, last_name: string, note?: TextWithEntities}[]) {
     const inputContacts: InputContact[] = [];
 
     for(let i = 0; i < contacts.length; ++i) {
@@ -1248,7 +1288,8 @@ export class AppUsersManager extends AppManager {
           client_id: (i << 16 | j).toString(10),
           phone: contacts[i].phones[j],
           first_name: contacts[i].first_name,
-          last_name: contacts[i].last_name
+          last_name: contacts[i].last_name,
+          note: contacts[i].note
         });
       }
     }

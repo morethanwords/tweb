@@ -3,7 +3,7 @@ import {canvasToOptionalBlob} from '@helpers/canvas/canvasToBlob';
 import {useCropOffset} from '@components/mediaEditor/canvas/useCropOffset';
 import useProcessPoint from '@components/mediaEditor/canvas/useProcessPoint';
 import {useMediaEditorContext} from '@components/mediaEditor/context';
-import {snapToViewport} from '@components/mediaEditor/utils';
+import {getShownRotation, snapToViewport} from '@components/mediaEditor/utils';
 import drawStickerLayer from '@components/mediaEditor/finalRender/drawStickerLayer';
 import drawTextLayer from '@components/mediaEditor/finalRender/drawTextLayer';
 
@@ -21,9 +21,7 @@ export async function generateVideoPreview({scaledWidth, scaledHeight}: Args) {
     editorState: {
       canvasSize, imageCanvas, brushCanvas, currentTab, stickersLayersInfo, finalTransform: {scale}
     },
-    mediaState: {
-      resizableLayers, rotation
-    }
+    mediaState
   } = context;
 
   if(!canvasSize || !imageCanvas) throw new Error('Media editor canvas is not initialized');
@@ -52,10 +50,10 @@ export async function generateVideoPreview({scaledWidth, scaledHeight}: Args) {
   mirrorCtx.drawImage(imageCanvas, 0, 0, cw, ch);
   if(brushCanvas) mirrorCtx.drawImage(brushCanvas, 0, 0, cw, ch);
 
-  const processedLayers = unwrap(resizableLayers).map(layer => ({
+  const processedLayers = unwrap(mediaState.resizableLayers).map(layer => ({
     ...layer,
     position: processPoint(layer.position),
-    rotation: layer.rotation + rotation,
+    rotation: getShownRotation(layer.rotation, mediaState),
     scale: layer.scale * scale,
     textInfo: layer.textInfo ? {
       ...layer.textInfo,

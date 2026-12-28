@@ -10,6 +10,7 @@ import {flattenRichMessageSummary, isRichMessagePart, richMessageOfBlocks, richM
 import {getCopiedRichBlocks, paragraphBlock, sliceRichQuoteBlocks} from '@lib/richQuote';
 import {EMPTY_RICH_TEXT} from '@lib/richTextProcessor/concatRichText';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
+import {getMessageRestrictionReason} from '@appManagers/utils/messages/isMessageRestricted';
 
 function getSelectedPage(range: Range) {
   const page = getRichQuotePageElement(range.commonAncestorContainer);
@@ -74,6 +75,11 @@ function onCopy(e: ClipboardEvent) {
  */
 export function prepareMessagesForCopying(messages: Message.message[], meta?: string[]) {
   const copied = messages.map((message) => {
+    const restrictionReason = getMessageRestrictionReason(message);
+    if(restrictionReason) {
+      return {text: restrictionReason.text, entities: [], blocks: []};
+    }
+
     const {rich_message: richMessage} = message;
     if(richMessage) {
       const {text, entities} = flattenRichMessageSummary(richMessage);

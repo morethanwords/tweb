@@ -15,7 +15,7 @@ import Space from '@components/space';
 import useNormalizePoint from '@components/mediaEditor/canvas/useNormalizePoint';
 import {HistoryItem, useMediaEditorContext} from '@components/mediaEditor/context';
 import {ResizableLayer} from '@components/mediaEditor/types';
-import {delay} from '@components/mediaEditor/utils';
+import {delay, getKeptRotation} from '@components/mediaEditor/utils';
 
 import {useTabContentContext} from '@components/mediaEditor/tabs/tabContent';
 import {getStickerSetInputById} from '@lib/appManagers/utils/stickers/getStickerSetInput';
@@ -123,7 +123,7 @@ export default function StickersTab() {
       const newLayer = {
         id,
         position: normalizePoint([canvasSize[0] / 2, canvasSize[1] / 2]),
-        rotation: -transform.rotation,
+        rotation: getKeptRotation(0, transform),
         scale: 1 / transform.scale,
         type: 'sticker',
         sticker: props.doc

@@ -67,6 +67,19 @@ describe('renderDialogSubtitleParts', () => {
     .toBe('service preview');
   });
 
+  it('shows the caption of the found message, not the album\'s', async() => {
+    const lastMessage = {_: 'message', pFlags: {}, peerId: 5, fromId: 5, mid: 8, date: 1, grouped_id: '1', message: 'found word'} as any;
+    await renderDialogSubtitleParts({
+      peerId: 5 as PeerId,
+      isSaved: false,
+      lastMessage,
+      highlightWord: 'found',
+      middleware: (value) => value,
+      textColor: 'secondary-text-color'
+    });
+    expect(mocks.wrapMessageForReply).toHaveBeenCalledWith(expect.objectContaining({usingMids: [8], highlightWord: 'found'}));
+  });
+
   it('hands the message renderer the lifetime of what the parts hold', async() => {
     const wrapMiddleware = getMiddleware().get();
     const message = {

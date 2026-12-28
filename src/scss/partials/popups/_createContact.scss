@@ -33,6 +33,19 @@
     padding-inline-start: 116px;
   }
 
+  .input-field-icon .preloader {
+    width: 100%;
+    height: 100%;
+  }
+
+  .phone-status:not(:empty) {
+    margin-top: .5rem;
+    padding-inline: 1rem;
+    color: var(--secondary-text-color);
+    font-size: var(--font-size-14);
+    line-height: var(--line-height-14);
+  }
+
   .avatar-placeholder {
     position: absolute;
     inset-inline-start: 0;

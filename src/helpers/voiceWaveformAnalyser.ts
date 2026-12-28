@@ -84,8 +84,12 @@ export default class VoiceWaveformAnalyser {
     this.scriptProcessor.disconnect();
     this.scriptProcessor.onaudioprocess = null;
 
-    const peaks = this.peaks.slice(0, WAVEFORM_SAMPLES_COUNT);
-    while(peaks.length < WAVEFORM_SAMPLES_COUNT) peaks.push(0);
+    // up to twice as many are kept: all of them are spread over the samples, or the recording's end would be missing
+    const peaks: number[] = new Array(WAVEFORM_SAMPLES_COUNT).fill(0);
+    this.peaks.forEach((peak, i, {length}) => {
+      const index = i * WAVEFORM_SAMPLES_COUNT / length | 0;
+      if(peak > peaks[index]) peaks[index] = peak;
+    });
 
     let sum = 0;
     for(let i = 0; i < peaks.length; ++i) sum += peaks[i];

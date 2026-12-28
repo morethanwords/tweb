@@ -30,6 +30,7 @@ export type MusicSearchPopupOptions = {
 
 // Android waits for three characters before querying the inline music bot.
 const GLOBAL_SEARCH_MIN_LENGTH = 3;
+const SAVED_MUSIC_PAGE = 50;
 
 type Track = {
   key: string,
@@ -76,11 +77,6 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
       sending.getInput()?.onMessageSent(false, true);
     });
 
-    const [savedMusic] = createResource(async() => {
-      const page = await managers.appSavedMusicManager.getSavedMusic(rootScope.myId.toUserId(), 0, 50);
-      return page.documents;
-    });
-
     // Every track — playlist or search hit — goes out as the plain document it is, the same way
     // forwarding one out of the saved-music tab does. A search hit is deliberately NOT sent as an
     // inline result: that would stamp the message with a "via @bot" line, which the music picker
@@ -92,14 +88,39 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
       });
     });
 
+    const userId = rootScope.myId.toUserId();
+    const [savedMusic, setSavedMusic] = createSignal<Track[]>([]);
+    const [savedLoading, setSavedLoading] = createSignal(false);
+    let savedOffset = 0, savedLoadedAll = false;
+    const loadSavedMusic = async() => {
+      // * the end of the list is reached by itself while a search leaves few rows or none: that would load them all
+      if(savedLoadedAll || savedLoading() || query().trim()) return;
+      setSavedLoading(true);
+      try {
+        const {count, documents} = await managers.appSavedMusicManager.getSavedMusic(userId, savedOffset, SAVED_MUSIC_PAGE);
+        if(!middleware()) return;
+
+        savedOffset += documents.length;
+        savedLoadedAll = !documents.length || savedOffset >= count;
+        setSavedMusic((tracks) => tracks.concat(documents.map((doc) => ({
+          key: 'saved-' + doc.id,
+          doc,
+          searchText: trackSearchText(doc),
+          send: () => sendDocument(doc)
+        }))));
+      } catch(err) {
+        // * not asked for again: with the list at its end, each answer that changes nothing would ask for the next
+        savedLoadedAll = true;
+        console.error('saved music error', err);
+      } finally {
+        if(middleware()) setSavedLoading(false);
+      }
+    };
+    loadSavedMusic();
+
     const savedTracks = createMemo<Track[]>(() => {
       const q = query().trim().toLowerCase();
-      return (savedMusic() || []).map((doc) => ({
-        key: 'saved-' + doc.id,
-        doc,
-        searchText: trackSearchText(doc),
-        send: () => sendDocument(doc)
-      })).filter((track) => !q || track.searchText.includes(q));
+      return savedMusic().filter((track) => !q || track.searchText.includes(q));
     });
 
     let runId = 0;
@@ -165,7 +186,7 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
 
     createEffect(on(query, runSearch, {defer: true}));
 
-    const loading = () => savedMusic.loading || globalLoading();
+    const loading = () => savedLoading() || globalLoading();
     const isEmpty = () => !loading() && !savedTracks().length && !globalTracks().length;
 
     const TrackRow = (props: {track: Track}) => {
@@ -222,7 +243,7 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
         {/* Scrollable is `position: absolute; inset: 0` — it needs this positioned box to fill,
             otherwise it covers the header. */}
         <PopupElement.Body class={css.body}>
-          <PopupElement.Scrollable>
+          <PopupElement.Scrollable onScrolledBottom={loadSavedMusic}>
             {selectorSearch.gradient}
             {selectorSearch.section.container}
             <Show when={loading() && !savedTracks().length && !globalTracks().length}>

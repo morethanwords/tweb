@@ -40,6 +40,7 @@ vi.mock('@lib/langPack', () => ({
 }));
 vi.mock('@helpers/dom/attachContextMenuListener', () => ({attachContextMenuListener: vi.fn()}));
 vi.mock('@lib/appImManager', () => ({default: {}}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {getMidsByGroupedId: vi.fn(() => [])}}));
 vi.mock('@environment/standalone', () => ({default: false}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));

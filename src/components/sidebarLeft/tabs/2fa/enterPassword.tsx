@@ -19,6 +19,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import makeError from '@helpers/makeError';
 import retryWithFreshSrp, {isPasswordRejected} from '@appManagers/utils/account/retryWithFreshSrp';
 import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
+import {wrapWaitDuration} from '@components/wrappers/wrapDuration';
 
 const TwoStepVerificationEnterPassword: Component = () => {
   const [tab] = useSuperTab<typeof AppTwoStepVerificationEnterPasswordTab>();
@@ -84,6 +85,9 @@ const TwoStepVerificationEnterPassword: Component = () => {
     };
 
     const submit = (e?: Event) => {
+      // * Enter in the field does not go through the button
+      if(btnContinue.hasAttribute('disabled')) return;
+
       if(!verifyInput()) {
         cancelEvent(e);
         return;
@@ -126,11 +130,13 @@ const TwoStepVerificationEnterPassword: Component = () => {
         passwordInputField.input.classList.add('error');
         preloader.remove();
 
+        const floodWait = getFloodWaitTime(err);
         if(isPasswordRejected(err)) {
           textEl.key = 'PASSWORD_HASH_INVALID';
           passwordInputField.select();
-        } else if(getFloodWaitTime(err).hasWaitTime) {
-          textEl.key = 'PasscodeLock.TooManyAttempts';
+        } else if(floodWait.hasWaitTime) {
+          textEl.key = 'Login.Code.TooManyAttempts';
+          textEl.args = [wrapWaitDuration(floodWait.waitTime)];
         } else {
           console.error('auth.checkPassword error:', err);
           textEl.key = 'Error.AnError';

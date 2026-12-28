@@ -20,6 +20,7 @@ import {randomLong} from '@helpers/random';
 import tsNow from '@helpers/tsNow';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import EmojiStatusExpiry from '@appManagers/utils/peers/emojiStatusExpiry';
+import mergeMinPeer from '@appManagers/utils/peers/mergeMinPeer';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {getUpdatesList} from '@lib/calls/helpers/groupCallUpdates';
@@ -278,7 +279,9 @@ export class AppChatsManager extends AppManager {
     (chat as Chat.chat).pFlags ??= {};
 
     if((chat as Chat.channel).pFlags.min && oldChat !== undefined) {
-      return;
+      if(chat._ !== 'channel' || oldChat._ !== 'channel') return;
+      chat = mergeMinPeer(oldChat, chat);
+      if(deepEqual(oldChat, chat)) return;
     }
 
     if(chat._ === 'channel') {
@@ -328,7 +331,8 @@ export class AppChatsManager extends AppManager {
       const changedAnyBadge = changedEmojiStatus ||
         (oldChat as Chat.channel).pFlags.verified !== (chat as Chat.channel).pFlags.verified ||
         (oldChat as Chat.channel).pFlags.scam !== (chat as Chat.channel).pFlags.scam ||
-        (oldChat as Chat.channel).pFlags.fake !== (chat as Chat.channel).pFlags.fake;
+        (oldChat as Chat.channel).pFlags.fake !== (chat as Chat.channel).pFlags.fake ||
+        (oldChat as Chat.channel).bot_verification_icon !== (chat as Chat.channel).bot_verification_icon;
 
       // The hold uses local receipt time, not the server's move time. Recheck after expiry in case an update
       // from another device fell inside that interval.
@@ -350,7 +354,7 @@ export class AppChatsManager extends AppManager {
       } else {
         this.keepMovedMembership(chat);
       }
-      const changedParticipation = (oldChat as Chat.channel).pFlags.left !== (chat as Chat.channel).pFlags.left;
+      const wasInChat = this.isInChat(chat.id);
       const cameToNews = !isInNewsFeed(oldChat) && isInNewsFeed(chat);
       const leftNewsAlone = this.isNewsOnlyChat(oldChat) && !isInNewsFeed(chat);
 
@@ -367,8 +371,9 @@ export class AppChatsManager extends AppManager {
 
       storiesCallback?.();
 
-      if(changedParticipation) {
-        this.rootScope.dispatchEvent('chat_participation', {chatId: chat.id, left: !!(chat as Chat.channel).pFlags.left});
+      const isInChat = this.isInChat(chat.id);
+      if(wasInChat !== isInChat) {
+        this.rootScope.dispatchEvent('chat_participation', {chatId: chat.id, left: !isInChat});
       }
 
       if(cameToNews) {

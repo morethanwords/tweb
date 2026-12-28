@@ -72,6 +72,11 @@ describe('Solid message legacy-shell compatibility', () => {
     expect(getSolidMessageBodyStructure(message({views: 1}))).not.toEqual(getSolidMessageBodyStructure(message({views: 0})));
   });
 
+  test('a message withheld by an edit, or no longer withheld, is not the same shell', () => {
+    const withheld = message({restriction_reason: [{_: 'restrictionReason', platform: 'all', reason: 'terms', text: 'Not available'}]});
+    expect(getSolidMessageBodyStructure(withheld)).not.toEqual(getSolidMessageBodyStructure(message()));
+  });
+
   test('keeps shell-affecting media and reply markup structural', () => {
     const source = message();
     const withMedia = message({media: {_: 'messageMediaEmpty'}});

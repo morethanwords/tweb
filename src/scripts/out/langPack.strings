@@ -1332,6 +1332,7 @@
 "MediaEditor.Adjustments.Grain" = "Grain";
 "MediaEditor.Adjustments.Sharpen" = "Sharpen";
 "MediaEditor.DiscardChanges" = "Discard Changes";
+"MediaEditor.EditFailed" = "Couldn't process the video. Your changes were not applied.";
 "MediaEditor.DiscardWarning" = "Are you sure you want to discard your changes?";
 "MediaEditor.VideoMutedTooltip" = "Sound is muted, the video will loop like a GIF if it's short enough";
 "MultiAccount.AddAccount" = "Add Account";
@@ -1945,6 +1946,7 @@
 "AttachDocument" = "File";
 "AttachSticker" = "Sticker";
 "AttachAudio" = "Voice message";
+"AttachAudioFile" = "Audio file";
 "AttachRound" = "Video message";
 "AttachGame" = "Game";
 "AttachWidget" = "Widget";
@@ -5114,6 +5116,10 @@
 "Modal.Send" = "Send";
 "NewContact.Exception.ShareMyPhoneNumber" = "Share My Phone Number";
 "NewContact.Exception.ShareMyPhoneNumber.Desc" = "You can make your phone visible to %@.";
+"NewContact.InviteText" = "Hey, I'm using Telegram to chat. Join me! Download it here: %1$s";
+"NewContact.Phone.InContacts" = "This phone number is already in your contacts. [View >]()";
+"NewContact.Phone.NotOnTelegram" = "This phone number is not on Telegram. [Invite >]()";
+"NewContact.Phone.OnTelegram" = "This phone number is on Telegram.";
 "NewPoll.Anonymous" = "Anonymous Voting";
 "NewPoll.Explanation.Placeholder" = "Add an Explanation (Optional)";
 "NewPoll.OptionsAddOption" = "Add an Option";
@@ -5353,6 +5359,7 @@
 "TwoStepAuth.ConfirmEmailCodeDesc" = "Please enter the code we've just emailed to %@.";
 "TwoStepAuth.RecoveryTitle" = "Email Code";
 "TwoStepAuth.RecoveryCode" = "Code";
+"TwoStepAuth.CodeResent" = "Code was resent.";
 "TwoStepAuth.RecoveryCodeInvalid" = "Invalid code. Please try again.";
 "TwoStepAuth.RecoveryCodeExpired" = "Code Expired";
 "TwoStepAuth.SetupHintTitle" = "Password Hint";
@@ -6099,6 +6106,7 @@
 "AdminRecentActions.AutoDeleteTimer" = "Auto-delete timer";
 "AdminRecentActions.PreviousDescription" = "Previous description";
 "AdminRecentActions.PreviousMessage" = "Previous message";
+"AdminRecentActions.EmptyText" = "Empty";
 "AdminRecentActions.PreviousLink" = "Previous link";
 "AdminLog.ChangeTitleChannel" = "%s changed the channel title to %s";
 "AdminLog.ChangeTitleGroup" = "%s changed the group title to %s";
@@ -6706,6 +6714,8 @@
 "Login.Title" = "Sign in to Telegram";
 "Login.PhoneLabel" = "Phone Number";
 "Login.PhoneLabelInvalid" = "Phone Number Invalid";
+"Login.PhoneNumberBanned" = "This phone number is banned.";
+"Login.PhoneNumberFlood" = "Sorry, you have deleted and re-created your account too many times recently. Please wait for a few days before signing up again.";
 "Login.StartText" = "Please confirm your country code\nand enter your phone number.";
 "Login.Code.SentSms" = "We have sent you an SMS\nwith the code.";
 "Login.Code.SentInApp" = "We have sent you a message in Telegram\nwith the code.";
@@ -6761,6 +6771,8 @@
 "YourName" = "Your Name";
 "FirstName" = "First name (required)";
 "LastName" = "Last name (optional)";
+"InvalidFirstName" = "Invalid first name";
+"InvalidLastName" = "Sorry, this last name can't be used";
 "StartMessaging" = "Start Messaging";
 "Country" = "Country";
 "Contacts.PhoneNumber.Placeholder" = "Phone Number";

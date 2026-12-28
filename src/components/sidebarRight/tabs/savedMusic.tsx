@@ -8,6 +8,7 @@ import {MyDocument} from '@appManagers/appDocsManager';
 import {Message} from '@layer';
 import {MediaItem, MediaListLoader, MediaListLoaderFactory, MediaListLoaderOptions} from '@components/appMediaPlaybackController';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
+import findAndSplice from '@helpers/array/findAndSplice';
 import ListLoader, {ListLoaderResult} from '@helpers/listLoader';
 import rootScope from '@lib/rootScope';
 import type {AudioElement} from '@components/audio';
@@ -180,7 +181,10 @@ function SavedMusicContent(props: {
           props.onLocalMutation();
           element.remove();
           setDocCount((count) => count - 1);
-          removeFromProfileMusic(doc.id).catch(() => props.onLocalMutationFailed());
+          removeFromProfileMusic(doc.id).then(
+            () => savedMusicLoader.onRemoved(doc.id),
+            () => props.onLocalMutationFailed()
+          );
         },
         verify: () => props.isMine && !!getTargetDoc(contextMenuTarget)
       }],
@@ -345,6 +349,17 @@ export class SavedMusicListLoader extends ListLoader<MediaItem, Message.message>
   public getFakeMid(docId: DocId): number {
     return getSavedMusicFakeMid(this.peerId, docId);
   };
+
+  /** The server's list is one shorter from here on: asked for from the old offset, it would skip a track */
+  public onRemoved(docId: DocId) {
+    const mid = this.getFakeMid(docId);
+    --this.offset;
+    if(this.count) --this.count;
+    if(this.tailEntries.length) --this.tailOffset;
+    [this.previous, this.next].forEach((items) => {
+      findAndSplice(items, (item) => this.itemMatches(item, mid, this.peerId));
+    });
+  }
 
   private async createMessage(doc: MyDocument) {
     const mid = this.getFakeMid(doc.id);

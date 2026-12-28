@@ -46,12 +46,13 @@ import {
   isSameGroupedSelectionUnit,
   setAlbumItemsSelection
 } from '@components/chat/selectionRange';
-import {ChatType} from './chatType';
+import {ChatType, showsWholeAlbums} from './chatType';
 import ChatInputPlate from '@components/chat/controlPlate';
 import {isWidgetTarget} from '@lib/widgetSandbox/gestures';
 import isSameMessageSelectionGroup, {getMessageSelectionGroup} from '@components/chat/isSameMessageSelectionGroup';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import rootScope from '@lib/rootScope';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {hotHostsBy} from '@helpers/hotModule';
 
@@ -1111,12 +1112,27 @@ export default class ChatSelection extends AppSelection {
 
       const willChange = isGroupedMidsSelected || isGroupedSelected;
       if(willChange) {
+        this.toggleWithheldParts(groupContainer, isGroupedMidsSelected);
         this.updateElementSelection(groupContainer, isGroupedMidsSelected);
       }
+    } else {
+      this.toggleWithheldParts(bubble, this.isMidSelected(peerId, mid));
     }
 
     this.updateElementSelection(bubble, this.isMidSelected(peerId, mid));
   };
+
+  /** The parts of an album that are withheld have no element: they are selected with the whole of it, as in tdesktop */
+  private toggleWithheldParts(bubble: HTMLElement, selected: boolean) {
+    const shown = this.getMidsFromGroupContainer(bubble);
+    const {peerId, mid} = shown[0];
+    const groupedId = showsWholeAlbums(this.chat.type) && (this.chat.getMessageByPeer(peerId, mid) as Message.message)?.grouped_id;
+    if(!groupedId) return;
+
+    for(const mid of apiManagerProxy.getMidsByGroupedId(groupedId)) {
+      if(!shown.some((item) => item.mid === mid)) this.toggleMid(peerId, mid, !selected);
+    }
+  }
 
   public isElementShouldBeSelected(element: HTMLElement) {
     const isGrouped = element.classList.contains('is-grouped');

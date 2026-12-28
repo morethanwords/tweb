@@ -17,8 +17,10 @@ import formatUserPhone from '@components/wrappers/formatUserPhone';
 import Section from '@components/section';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
-import {InputFieldEmoji} from '@components/inputFieldEmoji';
+import type {InputFieldEmoji} from '@components/inputFieldEmoji';
+import createContactNoteField from '@components/contactNoteField';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import showBirthdayPopup, {suggestUserBirthday} from '@components/popups/birthday';
 import {pickAvatarAndUpload} from '@components/avatarEdit';
 import confirmationPopup from '@components/confirmationPopup';
@@ -34,11 +36,7 @@ const EditContact: Component = () => {
   promiseCollector.collect((async() => {
     const userId = peerId.toUserId();
     tab.container.classList.add('edit-peer-container', 'edit-contact-container');
-    const [isContact, privacy] = await Promise.all([
-      tab.managers.appUsersManager.isContact(userId),
-      tab.managers.appPrivacyManager.getPrivacy('inputPrivacyKeyPhoneNumber')
-    ]);
-    const isNew = !isContact;
+    const isNew = !await tab.managers.appUsersManager.isContact(userId);
     tab.title.replaceChildren(i18n(isNew ? 'AddContactTitle' : 'Edit'));
 
     let nameInputField: InputField;
@@ -48,6 +46,7 @@ const EditContact: Component = () => {
     let sharePhoneSignal: Signal<boolean>;
 
     let canSuggestBirthday = false;
+    let needPhoneException = false;
 
     let photoSectionContainer: HTMLElement | undefined;
 
@@ -105,7 +104,13 @@ const EditContact: Component = () => {
               button: {langKey: 'Reset', isDanger: true}
             });
           } catch{ return; }
-          await tab.managers.appProfileManager.uploadContactProfilePhoto({userId, save: true});
+          try {
+            await tab.managers.appProfileManager.uploadContactProfilePhoto({userId, save: true});
+          } catch(err) {
+            toastError(err as ApiError, 'reset contact photo error', tab.managers);
+            return;
+          }
+
           toastNew({langPackKey: 'UserInfo.PhotoResetToast'});
           refreshPhotoSection();
         }, {listenerSetter: tab.listenerSetter});
@@ -174,20 +179,14 @@ const EditContact: Component = () => {
         // the cached full user, so a cached lookup here returns undefined and
         // crashes on reopen ("Cannot read properties of undefined (reading 'note')").
         const fullUser = await tab.managers.appProfileManager.getProfile(userId);
-        noteInputField = new InputFieldEmoji({
-          label: 'ContactNoteRow',
-          name: 'contact-note',
-          maxLength: 128,
-          withLinebreaks: true
-        });
+        noteInputField = createContactNoteField('contact-note');
         tab.middlewareHelper.get().onClean(() => noteInputField.cleanup());
-        if(fullUser?.note) {
-          noteInputField.setRichOriginalValue(fullUser.note);
-        }
+        noteInputField.setRichOriginalValue(fullUser?.note ?? {_: 'textWithEntities', text: '', entities: []});
         inputFields.push(noteInputField);
         inputWrapper.append(noteInputField.container);
 
         canSuggestBirthday = !fullUser?.birthday;
+        needPhoneException = !!fullUser?.settings?.pFlags.need_contacts_exception;
       }
 
       editPeer = new EditPeer({
@@ -315,10 +314,7 @@ const EditContact: Component = () => {
           {btnDelete}
         </Section>
       ), tab.middlewareHelper.get()));
-    } else if(
-      privacy.some((privacyRule) => privacyRule._ === 'privacyValueDisallowAll') &&
-      !privacy.some((privacyRule) => privacyRule._ === 'privacyValueAllowUsers' && privacyRule.users.includes(userId))
-    ) {
+    } else if(needPhoneException) {
       const peerTitle = await wrapPeerTitle({peerId});
       sharePhoneSignal = createSignal(true);
 

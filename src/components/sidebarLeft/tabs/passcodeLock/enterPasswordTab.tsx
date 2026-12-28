@@ -77,7 +77,7 @@ const EnterPasswordTab = () => {
             maxLength={MAX_PASSCODE_LENGTH}
             autocomplete="off"
             value={value()}
-            errorLabel={isError() ? 'PasscodeLock.PasscodesDontMatch' : undefined}
+            errorLabel={isError() ? tab.payload.errorLabel ?? 'PasscodeLock.PasscodesDontMatch' : undefined}
             label={tab.payload.inputLabel}
             onRawInput={setValue}
           />

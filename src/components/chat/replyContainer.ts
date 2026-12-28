@@ -17,7 +17,7 @@ import {setDirection} from '@helpers/dom/setInnerHTML';
 import limitSymbols from '@helpers/string/limitSymbols';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import wrapMediaSpoiler from '@components/wrappers/mediaSpoiler';
-import {isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
+import isMessageRestricted, {isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
 import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
 import {getTodoItemReplyPreview} from '@components/wrappers/messagePreviewIcon';
 import {getRichMessagePreviewMedia} from '@components/wrappers/richMessagePreview';
@@ -219,8 +219,12 @@ export async function wrapReplyDivAndCaption(options: {
     }
   }
 
+  // * what hides the message hides its picture and a quote of it too, the reason stands for them all
+  const isRestricted = message?._ === 'message' && isMessageRestricted(message);
+  if(isRestricted) quote = undefined;
+
   const mediaChildren = mediaEl ? Array.from(mediaEl.children).slice() : [];
-  const {setMedia, isRound} = await wrapReplyMedia({
+  const {setMedia, isRound} = isRestricted ? {setMedia: false, isRound: false} : await wrapReplyMedia({
     message,
     storyItem,
     replyHeader,

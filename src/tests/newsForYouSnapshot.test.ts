@@ -80,6 +80,15 @@ describe('For you kept on this device', () => {
     expect(known.saveApiPeers.mock.calls[0][0].chats).toEqual([]);
   });
 
+  test('its short record of a channel does not go over a newer short one', async() => {
+    const kept = forYouBatch([1]);
+    kept.chats[0].pFlags = {min: true};
+    const {manager, saveApiPeers} = setup({userId: ME, batches: [kept]});
+    Object.assign((manager as any).appChatsManager, {hasChat: (_id: ChatId, allowMin?: boolean) => !!allowMin});
+    await manager.getForYouSnapshot();
+    expect(saveApiPeers.mock.calls[0][0].chats).toEqual([]);
+  });
+
   test('loses a post deleted meanwhile, its item kept empty so the ranks after it stay', async() => {
     const {manager, storage} = setup({userId: ME, batches: [forYouBatch([1, 2, 3])]});
     (manager as any).dropForYouMessages((CHANNEL_ID as ChatId).toPeerId(true), new Set([2]));

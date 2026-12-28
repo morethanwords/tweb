@@ -1,6 +1,6 @@
 import {Component, onMount, Show} from 'solid-js';
 import Button from '@components/buttonTsx';
-import InputField from '@components/inputField';
+import InputField, {InputState} from '@components/inputField';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import {putPreloader} from '@components/putPreloader';
 import showPeerPopup from '@components/popups/peer';
@@ -11,8 +11,10 @@ import Section from '@components/section';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import type {AppTwoStepVerificationEmailTab} from '@components/solidJsTabs/tabs';
+import {toastNew} from '@components/toast';
 import toastError from '@components/toastError';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import openPasswordSet from '@components/sidebarLeft/tabs/2fa/openPasswordSet';
 
 const TwoStepVerificationEmail: Component = () => {
   const [tab] = useSuperTab<typeof AppTwoStepVerificationEmailTab>();
@@ -46,15 +48,16 @@ const TwoStepVerificationEmail: Component = () => {
     }
   };
 
-  const goNext = () => {
-    tab.slider.createTab(hotReloadGuard.tabs.AppTwoStepVerificationSetTab).open({messageFor: justSetPasssword ? 'password' : 'email'});
-  };
+  const goNext = () => openPasswordSet(tab, justSetPasssword ? 'password' : 'email');
 
   const onContinueClick = () => {
+    // * Enter in the field does not go through the button
+    if(btnContinue.hasAttribute('disabled')) return;
+
     const email = inputField.value.trim();
     const match = matchEmail(email);
     if(!match || match[0].length !== email.length) {
-      inputField.input.classList.add('error');
+      inputField.setError();
       return;
     }
 
@@ -70,6 +73,7 @@ const TwoStepVerificationEmail: Component = () => {
       goNext();
     }, (err) => {
       if(err.type?.includes('EMAIL_UNCONFIRMED')) {
+        if(!tab.slider.getHistory().includes(tab)) return; // * left before the answer
         const symbols = +err.type.match(/^EMAIL_UNCONFIRMED_(\d+)/)[1];
 
         tab.slider.createTab(hotReloadGuard.tabs.AppTwoStepVerificationEmailConfirmationTab).open({
@@ -78,6 +82,9 @@ const TwoStepVerificationEmail: Component = () => {
           length: symbols,
           justSetPasssword
         });
+      } else if(err.type === 'EMAIL_INVALID' || err.type === 'EMAIL_NOT_ALLOWED') {
+        inputField.setError();
+        toastNew({langPackKey: err.type === 'EMAIL_INVALID' ? 'EmailSetup.InvalidEmail' : 'EmailSetup.BadEmail'});
       } else {
         toastError(err, 'password set error', tab.managers);
       }
@@ -90,7 +97,6 @@ const TwoStepVerificationEmail: Component = () => {
   const skipEmail = () => {
     toggleButtons(true);
     const d = putPreloader(btnSkip!);
-    // * no `email` at all: an empty one takes the recovery email the account has away
     tab.managers.passwordManager.updateSettings({
       hint: hint,
       currentPassword: plainPassword,
@@ -105,12 +111,6 @@ const TwoStepVerificationEmail: Component = () => {
   };
 
   const onSkipClick = () => {
-    // * the email linked already stays: nothing to warn of
-    if(state.pFlags.has_recovery) {
-      skipEmail();
-      return;
-    }
-
     showPeerPopup('popup-skip-email', {
       buttons: [{
         langKey: 'Cancel',
@@ -150,7 +150,7 @@ const TwoStepVerificationEmail: Component = () => {
           label="RecoveryEmail"
           plainText
           instanceRef={(ref) => inputField = ref}
-          onRawInput={() => inputField.input.classList.remove('error')}
+          onRawInput={() => inputField.setState(InputState.Neutral)}
         />
         <Button ref={btnContinue} primaryFilled text="Continue" onClick={onContinueClick} />
         <Show when={justSetPasssword}>

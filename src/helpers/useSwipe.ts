@@ -90,6 +90,8 @@ export default function swipe(element: HTMLElement, args: Accessor<SwipeDirectiv
   }
 
   element.addEventListener('pointerdown', (e) => {
+    // the browser's menu can take the release of the right button, and the drag would go on without it
+    if(e.button) return;
     handleStart(e, e.clientX, e.clientY);
   });
 

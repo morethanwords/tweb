@@ -7,6 +7,7 @@ import {getMiddleware} from '@helpers/middleware';
 import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {toastNew} from '@components/toast';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 const mocks = vi.hoisted(() => ({
@@ -96,12 +97,12 @@ afterEach(() => {
 });
 
 describe('"Change email" on the email confirmation step', () => {
-  function mountConfirmation(history: object[]) {
+  function mountConfirmation(history: object[], cancelPasswordEmail = vi.fn().mockResolvedValue(true)) {
     const slider = makeSlider(history);
     mocks.tab = {
       container: document.createElement('div'),
       payload: {state: UNCONFIRMED, email: 'a***@b.c', length: 6, isFirst: true},
-      managers: {passwordManager: {cancelPasswordEmail: vi.fn().mockResolvedValue(true)}},
+      managers: {passwordManager: {cancelPasswordEmail}},
       slider,
       close: vi.fn(() => slider.removeTabFromHistory(mocks.tab))
     };
@@ -124,6 +125,27 @@ describe('"Change email" on the email confirmation step', () => {
     expect(mocks.tab.managers.passwordManager.cancelPasswordEmail).toHaveBeenCalled();
     expect(mocks.tab.close).toHaveBeenCalled();
     expect(history).toEqual([settings, privacy]);
+  });
+
+  it('goes back when the time of the email is up: nothing is left to cancel', async() => {
+    const history: object[] = [new SettingsTab(), new PrivacyTab()];
+    mountConfirmation(history, vi.fn().mockRejectedValue({type: 'EMAIL_HASH_EXPIRED'}));
+
+    await changeEmail();
+
+    expect(mocks.tab.close).toHaveBeenCalled();
+    expect(toastNew).not.toHaveBeenCalled();
+  });
+
+  it('stays and says so when the email could not be cancelled', async() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const history: object[] = [new SettingsTab(), new PrivacyTab()];
+    mountConfirmation(history, vi.fn().mockRejectedValue({type: 'INTERNAL_SERVER_ERROR'}));
+
+    await changeEmail();
+
+    expect(mocks.tab.close).not.toHaveBeenCalled();
+    expect(toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
   });
 
   it('opened after the email was entered, goes back to that step', async() => {

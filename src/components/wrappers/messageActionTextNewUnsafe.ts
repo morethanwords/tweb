@@ -53,7 +53,7 @@ async function wrapLinkToMessage(options: WrapMessageForReplyOptions) {
 }
 
 function wrapSomeText(text: string, plain?: boolean, entities?: MessageEntity[]) {
-  return plain ? text : htmlToSpan(wrapEmojiText(text, false, entities));
+  return plain ? wrapPlainText(text, entities) : htmlToSpan(wrapEmojiText(text, false, entities));
 }
 
 function joinTexts(texts: (string | HTMLElement)[], params: {

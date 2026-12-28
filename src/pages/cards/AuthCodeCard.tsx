@@ -11,7 +11,7 @@ import {preloadPasswordMonkey} from '@components/monkeys/password';
 import {wrapEmailPattern} from '@components/emailVerification';
 import simpleConfirmation from '@components/popups/simpleConfirmation';
 import MediaHeader from '@components/mediaHeader';
-import {toastNew} from '@components/toast';
+import {toast, toastNew} from '@components/toast';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import cancelEvent from '@helpers/dom/cancelEvent';
@@ -47,11 +47,12 @@ import {
   getResendPendingLangKey,
   getResendTimeout,
   isEmailCode,
+  restartLogin,
   sentCodeToCardSpec,
   withPhoneNumber
 } from '@/pages/sentCode';
 import styles from '@/pages/authFlow.module.scss';
-import tooManyAttempts from '@/pages/tooManyAttempts';
+import loginError from '@/pages/loginError';
 import whenDetached from '@helpers/dom/whenDetached';
 import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 
@@ -107,7 +108,7 @@ export default function AuthCodeCard(props: {spec: Spec}) {
   attachClickEvent(editButton, () => {
     // * the code is not going to be typed: the server may stop delivering it (tdesktop, Android)
     managers.appAccountManager.cancelCode(sentCode.phone_number ?? '', sentCode.phone_code_hash);
-    navigate({name: 'signIn'});
+    navigate({name: 'signIn', payload: {phone_number: sentCode.phone_number ?? ''}});
   });
 
   const inputHost = document.createElement('div');
@@ -237,15 +238,20 @@ export default function AuthCodeCard(props: {spec: Spec}) {
           good = true;
           navigate({name: 'password'});
           break;
+        // * no code is taken any more: the number is asked again (tdesktop, Android, iOS)
         case 'PHONE_CODE_EXPIRED':
-          showError('PHONE_CODE_EXPIRED');
-          break;
+        case 'EMAIL_VERIFY_EXPIRED':
+          restartLogin(navigate, sentCode.phone_number ?? '');
+          return;
         case 'PHONE_CODE_EMPTY':
         case 'PHONE_CODE_INVALID':
+        case 'EMAIL_CODE_INVALID':
+        case 'CODE_INVALID':
           showError(invalidCodeLangKey());
           break;
         default: {
-          markError(tooManyAttempts(err) ?? err.type);
+          console.error('auth.signIn error:', err);
+          markError(loginError(err));
           break;
         }
       }
@@ -383,8 +389,13 @@ export default function AuthCodeCard(props: {spec: Spec}) {
         return;
       }
 
+      if(err.type === 'PHONE_CODE_EXPIRED') {
+        restartLogin(navigate, sentCode.phone_number ?? '');
+        return;
+      }
+
       console.error('auth.resendCode error:', err);
-      toastNew({langPackKey: 'Error.AnError'});
+      toast(loginError(err));
       updateResend();
     });
   }
@@ -415,15 +426,17 @@ export default function AuthCodeCard(props: {spec: Spec}) {
         return;
       }
 
-      if(err.type.includes('TASK_ALREADY_EXISTS')) {
+      if(err.type?.includes('TASK_ALREADY_EXISTS')) {
         simpleConfirmation({
           titleLangKey: 'Login.ResetEmail.NeedPremium',
           descriptionLangKey: 'Login.ResetEmail.NeedPremiumText',
           button: {langKey: 'OK'}
         });
+      } else if(err.type === 'PHONE_CODE_EXPIRED') {
+        restartLogin(navigate, sentCode.phone_number ?? '');
       } else {
-        console.error(err);
-        toastNew({langPackKey: 'Error.AnError'});
+        console.error('auth.resetLoginEmail error:', err);
+        toast(loginError(err));
       }
     });
   }

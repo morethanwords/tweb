@@ -58,13 +58,17 @@ export function isPhoneLoginExpired(err: ApiError): boolean {
     err.type === 'PHONE_CODE_INVALID';
 }
 
-export function restartLoginIfExpired(err: ApiError, navigate: (spec: CardSpec) => void): boolean {
+export function restartLogin(navigate: (spec: CardSpec) => void, phone_number: string) {
+  toastNew({langPackKey: 'PHONE_CODE_EXPIRED'});
+  navigate({name: 'signIn', payload: {phone_number}});
+}
+
+export function restartLoginIfExpired(err: ApiError, navigate: (spec: CardSpec) => void, phone_number: string): boolean {
   if(!isPhoneLoginExpired(err)) {
     return false;
   }
 
-  toastNew({langPackKey: 'PHONE_CODE_EXPIRED'});
-  navigate({name: 'signIn'});
+  restartLogin(navigate, phone_number);
   return true;
 }
 

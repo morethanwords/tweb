@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   popupButtons: [] as any[],
   codeOptions: undefined as any,
   toast: vi.fn(),
+  setError: vi.fn(),
   toastNew: vi.fn(),
   preloaderRemove: vi.fn(),
   updateSettings: vi.fn()
@@ -21,12 +22,12 @@ vi.mock('@components/buttonTsx', () => ({
     <button ref={props.ref} data-text={props.text} onClick={() => props.onClick?.()}>{props.text}</button>
   )
 }));
-vi.mock('@components/inputField', () => ({default: class InputField {}}));
+vi.mock('@components/inputField', () => ({default: class InputField {}, InputState: {Neutral: 0}}));
 vi.mock('@components/inputFieldTsx', () => ({
   InputFieldTsx: (props: any): any => {
     const input = document.createElement('input');
     input.value = 'me@example.com';
-    props.instanceRef?.({input, value: input.value});
+    props.instanceRef?.({input, value: input.value, setError: mocks.setError});
     return input;
   }
 }));
@@ -54,9 +55,11 @@ vi.mock('@lib/solidjs/hotReloadGuard', () => ({
 
 import TwoStepVerification from '@components/sidebarLeft/tabs/2fa/index';
 import TwoStepVerificationEmail from '@components/sidebarLeft/tabs/2fa/email';
+import TwoStepVerificationHint from '@components/sidebarLeft/tabs/2fa/hint';
 import TwoStepVerificationEmailConfirmation from '@components/sidebarLeft/tabs/2fa/emailConfirmation';
 
-registerHotReloadGuard({tabs: {}} as any);
+const tabs = {AppTwoStepVerificationEmailTab: class {}, AppTwoStepVerificationSetTab: class {}};
+registerHotReloadGuard({tabs} as any);
 
 let dispose: () => void;
 const flush = async() => {
@@ -68,7 +71,7 @@ function mount(Component: (props: {}) => JSX.Element, payload: any) {
     container: document.createElement('div'),
     payload,
     managers: {passwordManager: {updateSettings: mocks.updateSettings}},
-    slider: {createTab: () => ({open: () => {}}), sliceTabsUntilTab: () => {}},
+    slider: {createTab: () => ({open: () => {}}), sliceTabsUntilTab: () => {}, isTabExists: () => false, getHistory: () => [mocks.tab]},
     close: () => {}
   };
 
@@ -117,6 +120,16 @@ describe('two-step verification errors', () => {
     expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
   });
 
+  it('sends the email once when Enter is pressed again while it is being sent', async() => {
+    mocks.updateSettings.mockReturnValue(new Promise(() => {}));
+    const container = mount(TwoStepVerificationEmail, {state: {pFlags: {}}, plainPassword: 'x', newPassword: 'y', hint: ''});
+    const pressEnter = () => container.querySelector('input')!.dispatchEvent(new KeyboardEvent('keypress', {key: 'Enter'}));
+    pressEnter();
+    pressEnter();
+
+    expect(mocks.updateSettings).toHaveBeenCalledTimes(1);
+  });
+
   it('tells when skipping the email is refused and takes the spinner off the button', async() => {
     const container = mount(TwoStepVerificationEmail, {state: {pFlags: {}}, plainPassword: 'x', newPassword: 'y', hint: '', justSetPasssword: true});
     container.querySelector<HTMLButtonElement>('[data-text="YourEmailSkip"]')!.click();
@@ -148,24 +161,156 @@ describe('two-step verification errors', () => {
     expect(mocks.toast).toHaveBeenCalledTimes(1);
     expect(mocks.toast.mock.calls[0][0].textContent).toContain('Login.Code.TooManyAttempts');
   });
+
+  it.each([
+    ['EMAIL_INVALID', 'EmailSetup.InvalidEmail'],
+    ['EMAIL_NOT_ALLOWED', 'EmailSetup.BadEmail']
+  ])('says what is wrong with the email (%s)', async(type, langPackKey) => {
+    mocks.updateSettings.mockRejectedValue({type});
+    const container = mount(TwoStepVerificationEmail, {state: {pFlags: {}}, plainPassword: 'x', newPassword: 'y', hint: ''});
+    container.querySelector<HTMLButtonElement>('[data-text="Continue"]')!.click();
+    await flush();
+
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey});
+    expect(mocks.setError).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the code from the recovery email', () => {
+  const click = async(text: string, passwordManager: object) => {
+    const container = mount(TwoStepVerificationEmailConfirmation, {state: {pFlags: {}}, email: 'a@b.c', length: 6});
+    Object.assign(mocks.tab.managers.passwordManager, passwordManager);
+    container.querySelector<HTMLButtonElement>(`[data-text="${text}"]`)!.click();
+    await flush();
+  };
+
+  it('is said to have been sent again', async() => {
+    await click('ResendCode', {resendPasswordEmail: async() => true});
+
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'TwoStepAuth.CodeResent'});
+  });
+
+  it.each([
+    ['sent again', 'ResendCode', 'resendPasswordEmail'],
+    ['cancelled', 'TwoStepAuth.EmailCodeChangeEmail', 'cancelPasswordEmail']
+  ])('is not said to have been %s when that is refused', async(_, text, method) => {
+    await click(text, {[method]: () => Promise.reject({type: 'INTERNAL'})});
+
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'Error.AnError'});
+  });
+});
+
+describe('an answer that comes once its screen was left', () => {
+  const leave = () => {
+    mocks.toastNew.mockClear();
+    const createTab = mocks.tab.slider.createTab = vi.fn(() => ({open: () => {}}));
+    mocks.tab.slider.getHistory = (): any[] => [];
+    return createTab;
+  };
+
+  it('opens nothing over what is there now: the email confirmed', async() => {
+    mount(TwoStepVerificationEmailConfirmation, {state: {pFlags: {}}, email: 'a@b.c', length: 6});
+    const confirmPasswordEmail = mocks.tab.managers.passwordManager.confirmPasswordEmail = vi.fn(async() => true);
+    const createTab = leave();
+    mocks.codeOptions.onFill('123456');
+    await flush();
+
+    expect(confirmPasswordEmail).toHaveBeenCalledOnce();
+    expect(createTab).not.toHaveBeenCalled();
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'TwoStepVerificationEmailSet'});
+  });
+
+  it.each([
+    ['the email skipped', 'YourEmailSkip', () => Promise.resolve(true), [[{langPackKey: 'TwoStepVerificationPasswordSet'}]]],
+    ['the email to be confirmed', 'Continue', () => Promise.reject({type: 'EMAIL_UNCONFIRMED_6'}), []]
+  ])('opens nothing over what is there now: %s', async(_, button, answer, toasts) => {
+    mocks.updateSettings.mockImplementation(answer);
+    const container = mount(TwoStepVerificationEmail, {
+      state: {pFlags: {}}, plainPassword: 'x', newPassword: 'y', hint: '', justSetPasssword: true
+    });
+    const createTab = leave();
+    container.querySelector<HTMLButtonElement>(`[data-text="${button}"]`)!.click();
+    mocks.popupButtons[1]?.callback();
+    await flush();
+
+    expect(mocks.updateSettings).toHaveBeenCalledOnce();
+    expect(createTab).not.toHaveBeenCalled();
+    expect(mocks.toastNew.mock.calls).toEqual(toasts);
+  });
+
+  it('opens nothing over what is there now: the password changed', async() => {
+    mocks.updateSettings.mockResolvedValue(true);
+    const container = mount(TwoStepVerificationHint, {
+      state: {pFlags: {has_password: true, has_recovery: true}}, plainPassword: 'x', newPassword: 'y'
+    });
+    const createTab = leave();
+    container.querySelector<HTMLButtonElement>('[data-text="YourEmailSkip"]')!.click();
+    await flush();
+
+    expect(mocks.updateSettings).toHaveBeenCalledOnce();
+    expect(createTab).not.toHaveBeenCalled();
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'TwoStepVerificationPasswordSet'});
+  });
+});
+
+describe('the hint of a new password', () => {
+  const mountHint = (pFlags: object) => {
+    const container = mount(TwoStepVerificationHint, {state: {pFlags}, plainPassword: 'x', newPassword: 'y'});
+    const open = vi.fn();
+    const createTab = mocks.tab.slider.createTab = vi.fn(() => ({open}));
+    return {container, createTab, open};
+  };
+  const skip = async(container: HTMLElement) => {
+    container.querySelector<HTMLButtonElement>('[data-text="YourEmailSkip"]')!.click();
+    await flush();
+  };
+
+  it('is the last step for an account with a recovery email, which is left alone', async() => {
+    mocks.updateSettings.mockResolvedValue(true);
+    const {container, createTab, open} = mountHint({has_password: true, has_recovery: true});
+    await skip(container);
+
+    expect(mocks.updateSettings).toHaveBeenCalledTimes(1);
+    expect(mocks.updateSettings.mock.calls[0][0]).toMatchObject({currentPassword: 'x', newPassword: 'y'});
+    expect(mocks.updateSettings.mock.calls[0][0].email).toBeUndefined();
+    expect(createTab).toHaveBeenCalledExactlyOnceWith(tabs.AppTwoStepVerificationSetTab);
+    expect(open).toHaveBeenCalledWith({messageFor: 'password'});
+  });
+
+  it('sets the new password once however many times Enter is pressed', async() => {
+    mocks.updateSettings.mockReturnValue(new Promise(() => {}));
+    const {container} = mountHint({has_password: true, has_recovery: true});
+    const enter = () => container.querySelector('input')!.dispatchEvent(new KeyboardEvent('keypress', {key: 'Enter'}));
+    enter();
+    enter();
+    await flush();
+
+    expect(mocks.updateSettings).toHaveBeenCalledTimes(1);
+    expect(mocks.updateSettings.mock.calls[0][0].hint).toBe('me@example.com');
+  });
+
+  it('tells when the new password is refused, and may be tried again', async() => {
+    const {container, createTab} = mountHint({has_password: true, has_recovery: true});
+    await skip(container);
+
+    expect(createTab).not.toHaveBeenCalled();
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'Error.AnError'});
+
+    await skip(container);
+    expect(mocks.updateSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it('is followed by the email for an account without one', async() => {
+    const {container, createTab} = mountHint({});
+    await skip(container);
+
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
+    expect(createTab).toHaveBeenCalledExactlyOnceWith(tabs.AppTwoStepVerificationEmailTab);
+  });
 });
 
 describe('the recovery email of the account', () => {
   const skip = (container: HTMLElement) => container.querySelector<HTMLButtonElement>('[data-text="YourEmailSkip"]');
-
-  it('stays when a new password is set and the email step is skipped, with no warning of having none', async() => {
-    mocks.updateSettings.mockResolvedValue(true);
-    const container = mount(TwoStepVerificationEmail, {
-      state: {pFlags: {has_recovery: true}}, plainPassword: 'x', newPassword: 'y', hint: 'h', justSetPasssword: true
-    });
-    skip(container)!.click();
-    await flush();
-
-    expect(mocks.popupButtons).toHaveLength(0);
-    expect(mocks.updateSettings).toHaveBeenCalledTimes(1);
-    expect(mocks.updateSettings.mock.calls[0][0]).toMatchObject({currentPassword: 'x', newPassword: 'y', hint: 'h'});
-    expect(mocks.updateSettings.mock.calls[0][0].email).toBeUndefined();
-  });
 
   it('has nothing to skip on the screen that only changes it', () => {
     const container = mount(TwoStepVerificationEmail, {

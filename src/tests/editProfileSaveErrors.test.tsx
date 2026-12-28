@@ -7,10 +7,13 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import rootScope from '@lib/rootScope';
 import pause from '@helpers/schedulers/pause';
+import {registerAccountBinder} from '@lib/accounts/bindManagersToAccount';
 
 const mocks = vi.hoisted(() => ({
   tab: undefined as any,
   chooseAvatar: undefined as any,
+  avatarContainer: undefined as any,
+  clearAvatar: vi.fn(),
   toastError: vi.fn()
 }));
 
@@ -19,9 +22,12 @@ vi.mock('@components/avatarEdit', () => ({
     public container = document.createElement('div');
     constructor(onChange: any) {
       mocks.chooseAvatar = onChange;
+      mocks.avatarContainer = this.container;
     }
 
-    public clear() {}
+    public clear() {
+      mocks.clearAvatar();
+    }
   }
 }));
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({
@@ -129,5 +135,39 @@ describe('saving the profile', () => {
     await pause(10);
 
     expect(mocks.toastError.mock.calls.map(([err]) => err)).toEqual(Array(toasts).fill(error));
+  });
+
+  test('a new photo is set in its own account, whichever the tab shows once it has uploaded', async() => {
+    const uploadProfilePhoto = vi.fn().mockResolvedValue(undefined);
+    await openTab({appProfileManager: {
+      updateProfile: vi.fn().mockResolvedValue(undefined),
+      uploadProfilePhoto: async() => {}
+    }});
+    const {managers} = mocks.tab;
+    registerAccountBinder(managers, {bind: () => ({appProfileManager: {uploadProfilePhoto}}), session: () => managers});
+
+    const file = {_: 'inputFile'};
+    mocks.chooseAvatar({file: () => Promise.resolve(file)});
+    simulateClickEvent(mocks.tab.content.querySelector('.btn-corner'));
+    await vi.waitFor(() => expect(uploadProfilePhoto).toHaveBeenCalledWith(expect.objectContaining({file})));
+  });
+});
+
+describe('a new avatar that is still being rendered', () => {
+  test('gives the place back to the one before it when it fails', async() => {
+    await openTab({});
+    const shown = () => !!mocks.avatarContainer.querySelector('.avatar-placeholder');
+
+    mocks.chooseAvatar({file: vi.fn()});
+    expect(shown()).toBe(false);
+    mocks.chooseAvatar(undefined);
+    expect(shown()).toBe(true);
+  });
+
+  test('takes its preview away with the screen', async() => {
+    await openTab({});
+    mocks.clearAvatar.mockClear();
+    mocks.tab.middlewareHelper.destroy();
+    expect(mocks.clearAvatar).toHaveBeenCalledTimes(1);
   });
 });

@@ -4,6 +4,7 @@ import ReplyContainer from '@components/chat/replyContainer';
 import {setPeerColorToElement} from '@components/peerColors';
 import ripple from '@components/ripple';
 import wrapPeerColorPattern from '@components/wrappers/peerColorPattern';
+import {getReplyQuote} from '@lib/richQuote';
 
 export type WrapPinnedContainerOptions = {
   title: string | HTMLElement | DocumentFragment,
@@ -62,7 +63,13 @@ export default function wrapReply(options: WrapReplyOptions) {
     });
   }
 
-  if(!options.subtitle && !options.message && !options.storyItem && !options.isStoryExpired) {
+  // * the quote is in the reply itself: it stays when the message replied to is deleted. One still loading may turn out withheld
+  const hasQuote = options.quote || (
+    options.replyHeader?._ === 'messageReplyHeader' &&
+    options.replyHeader.reply_to_msg_deleted &&
+    getReplyQuote(options.replyHeader)
+  );
+  if(!options.subtitle && !options.message && !options.storyItem && !options.isStoryExpired && !hasQuote) {
     replyContainer.container.classList.add('reply-no-subtitle');
     replyContainer.subtitle.remove();
   }

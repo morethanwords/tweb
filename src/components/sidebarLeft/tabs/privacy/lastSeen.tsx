@@ -10,6 +10,7 @@ import usePremium from '@stores/premium';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppPrivacyLastSeenTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import toastError from '@components/toastError';
 
 const PrivacyLastSeen: Component = () => {
   const [tab] = useSuperTab<typeof AppPrivacyLastSeenTab>();
@@ -19,10 +20,6 @@ const PrivacyLastSeen: Component = () => {
   const [showAdditionalSettings, setShowAdditionalSettings] = createSignal(true);
 
   let privacySection: PrivacySection;
-
-  const canHideReadTime = () => {
-    return privacySection.type !== PrivacyType.Everybody || !!privacySection.peerIds.disallow?.length;
-  };
 
   onMount(() => {
     tab.container.classList.add('privacy-tab', 'privacy-last-seen');
@@ -36,20 +33,20 @@ const PrivacyLastSeen: Component = () => {
       exceptionTexts: ['PrivacySettingsController.NeverShare', 'PrivacySettingsController.AlwaysShare'],
       appendTo: tab.scrollable,
       onRadioChange: () => {
-        setShowAdditionalSettings(canHideReadTime());
+        setShowAdditionalSettings(privacySection.type !== PrivacyType.Everybody || !!privacySection.peerIds.disallow?.length);
       },
       managers: tab.managers
     });
 
     tab.eventListener.addEventListener('destroy', () => {
-      const hide = hideReadTimeSignal[0]() && canHideReadTime();
+      const hide = hideReadTimeSignal[0]();
       if(!!globalPrivacy.pFlags.hide_read_marks === hide) {
         return;
       }
 
       const promise = tab.managers.appPrivacyManager.editGlobalPrivacySettings({pFlags: {hide_read_marks: hide || undefined}});
       tab.eventListener.dispatchEvent('privacy', promise);
-      return promise;
+      return promise.catch((err) => toastError(err, 'save global privacy error', tab.managers));
     });
   });
 

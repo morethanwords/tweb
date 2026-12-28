@@ -42,7 +42,7 @@ export default function CreateCommunity() {
 
   const avatarEdit = new AvatarEdit((payload) => {
     uploadAvatar = payload;
-    setHasAvatarPreview(true);
+    setHasAvatarPreview(!!payload);
   });
   const openVisibility = () => {
     tab.slider.createTab(hotReloadGuard.tabs.AppCommunityChatSettingsTab).open({

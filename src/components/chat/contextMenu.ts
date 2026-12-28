@@ -47,15 +47,17 @@ import {getLinkFirstChild, holdLinkPlate} from '@helpers/dom/linkPress';
 import filterAsync from '@helpers/array/filterAsync';
 import appDownloadManager, {DownloadBlob} from '@lib/appDownloadManager';
 import {NULL_PEER_ID, REPLIES_PEER_ID, SERVICE_PEER_ID} from '@appManagers/constants';
-import {MessagesStorageKey, MyMessage} from '@appManagers/appMessagesManager';
+import {MyMessage} from '@appManagers/appMessagesManager';
 import replaceContent from '@helpers/dom/replaceContent';
 import wrapEmojiText, {wrapEmojiTextWithEntities} from '@lib/richTextProcessor/wrapEmojiText';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import showStickersPopup from '@components/popups/stickers';
 import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage';
+import isMessageRestricted from '@appManagers/utils/messages/isMessageRestricted';
 import canSaveMessageMedia from '@appManagers/utils/messages/canSaveMessageMedia';
 import {addToProfileMusic, getSavedMusicDocument, removeFromProfileMusic} from '@components/savedMusicActions';
 import getGroupedText from '@appManagers/utils/messages/getGroupedText';
+import getShownAlbum from '@appManagers/utils/messages/getShownAlbum';
 import confirmationPopup, {PopupConfirmationOptions} from '@components/confirmationPopup';
 import Icon from '@components/icon';
 import {ChatInputReplyTo} from '@components/chat/input';
@@ -253,6 +255,10 @@ const MESSAGE_TAP_TAKEN_SELECTOR = [
   '[role="checkbox"]',
   '[role="radio"]'
 ].join(', ');
+
+function hasTextToCopy(message: Message.message) {
+  return !!(message?.message || message?.rich_message) || isMessageRestricted(message);
+}
 
 function isMessageTapTaken(target: EventTarget) {
   return !!(target as HTMLElement).closest(MESSAGE_TAP_TAKEN_SELECTOR) || isRichMessageActionTarget(target);
@@ -894,7 +900,7 @@ export default class ChatContextMenu {
             if(!media) return;
             appDownloadManager.downloadToDisc({media, queueId: this.chat.bubbles.lazyLoadQueue.queueId});
           },
-          verify: () => !!this.messageFromLog && !!getMediaFromMessage(this.messageFromLog)
+          verify: () => !!this.messageFromLog && !isMessageRestricted(this.messageFromLog as Message.message) && !!getMediaFromMessage(this.messageFromLog)
         }
       ];
       return;
@@ -1131,6 +1137,7 @@ export default class ChatContextMenu {
         !!((this.message as Message.message).message || (this.message as Message.message).rich_message) &&
         this.isTextSelected &&
         !this.isTextFromMultipleMessagesSelected &&
+        !this.isWithheld() &&
         // * the text shown is a translation, one's own messages' too: a quote is of the original
         !this.isShownTranslated() &&
         await this.canReplyFrom(this.message) &&
@@ -1260,7 +1267,7 @@ export default class ChatContextMenu {
       onClick: this.onCopyMediaClick,
       verify: () => this.richMedia ?
         !this.contentNoForwards && canCopyMediaToClipboard(this.richMedia) :
-        ChatContextMenu.canCopyMedia(
+        !this.isWithheld() && ChatContextMenu.canCopyMedia(
           this.message,
           this.target || undefined,
           this.contentNoForwards,
@@ -1288,17 +1295,7 @@ export default class ChatContextMenu {
           return false;
         }
 
-        for(const [peerId, mids] of this.chat.selection.selectedMids) {
-          const storageKey: MessagesStorageKey = `${peerId}_${this.chat.type === ChatType.Scheduled ? 'scheduled' : 'history'}`;
-          for(const mid of mids) {
-            const message = (await this.managers.appMessagesManager.getMessageFromStorage(storageKey, mid)) as Message.message;
-            if(!!(message.message || message.rich_message)) {
-              return true;
-            }
-          }
-        }
-
-        return false;
+        return (await this.getShownSelectedMessages()).some(hasTextToCopy);
       },
       notDirect: () => true,
       withSelection: true
@@ -1439,7 +1436,7 @@ export default class ChatContextMenu {
         ),
       verify: () => this.richMedia ?
         !this.contentNoForwards :
-        ChatContextMenu.canDownload(
+        !this.isWithheld() && ChatContextMenu.canDownload(
           this.message,
           this.target || undefined,
           this.contentNoForwards,
@@ -1449,7 +1446,7 @@ export default class ChatContextMenu {
       icon: 'stickers',
       text: 'Message.Context.AttachedStickers',
       onClick: this.onAttachedStickersClick,
-      verify: () => !!getStickeredMedia((this.message as Message.message)?.media)
+      verify: () => !!getStickeredMedia(this.getShownMedia())
     }, {
       icon: 'copy',
       text: 'Message.Context.CopyFilename',
@@ -1690,12 +1687,21 @@ export default class ChatContextMenu {
     }, this.createNoForwardsInfoButton(), this.createMessageAuthorButton()];
   }
 
+  /** Whether the bubble shows a reason in place of its content. A withheld part of an album is never `message`, unless it is the first one */
+  private isWithheld() {
+    return !!this.message && isMessageRestricted(this.message as Message.message);
+  }
+
+  private getShownMedia() {
+    return this.isWithheld() ? undefined : (this.message as Message.message)?.media;
+  }
+
   private getMessageDocument() {
-    return ((this.message as Message.message)?.media as MessageMedia.messageMediaDocument)?.document as MyDocument;
+    return (this.getShownMedia() as MessageMedia.messageMediaDocument)?.document as MyDocument;
   }
 
   private getContactPhone() {
-    const media = (this.message as Message.message)?.media;
+    const media = this.getShownMedia();
     return media?._ === 'messageMediaContact' ? media.phone_number : undefined;
   }
 
@@ -2034,7 +2040,7 @@ export default class ChatContextMenu {
   };
 
   private getSavedMusicDocId() {
-    return getSavedMusicDocument(
+    return this.isWithheld() ? undefined : getSavedMusicDocument(
       this.message,
       this.contentNoForwards
     )?.id;
@@ -2133,11 +2139,11 @@ export default class ChatContextMenu {
   }
 
   private getMessageWithText() {
-    return (showsWholeAlbums(this.chat.type) && this.groupedMessages && getGroupedText(this.groupedMessages)) || this.message;
+    return (showsWholeAlbums(this.chat.type) && this.groupedMessages && getGroupedText(getShownAlbum(this.groupedMessages))) || this.message;
   }
 
   private getUniqueCustomEmojisFromMessage() {
-    return getUniqueCustomEmojisFromMessage(this.getMessageWithText());
+    return this.isWithheld() ? [] : getUniqueCustomEmojisFromMessage(this.getMessageWithText());
   }
 
   private async init(m: ReturnType<typeof middlewarePromise>) {
@@ -2457,6 +2463,16 @@ export default class ChatContextMenu {
     return {url, isPrivate: !username};
   }
 
+  /** An album selected whole is selected with its withheld parts too, and is copied as it is shown */
+  private async getShownSelectedMessages() {
+    // read from the selection's own (scheduled vs history) storage: a bare id resolves against history and can pull a same-id message of another peer
+    const selected = (await this.chat.selection.getSelectedMessages() as Message.message[])
+    .sort((a, b) => a.date - b.date || (a.mid ?? 0) - (b.mid ?? 0));
+    return showsWholeAlbums(this.chat.type) ? selected.filter((message) => {
+      return !message.grouped_id || getShownAlbum(selected.filter(({grouped_id}) => grouped_id === message.grouped_id)).includes(message);
+    }) : selected;
+  }
+
   private async getSelectedMessagesText() {
     if(this.avatarPeerId || !isSelectionEmpty()) {
       return;
@@ -2473,15 +2489,10 @@ export default class ChatContextMenu {
 
       rawMessages = [message as Message.message];
     } else {
-      // read from the selection's own (scheduled vs history) storage: a bare id resolves against history and can pull a same-id message of another peer
-      rawMessages = await this.chat.selection.getSelectedMessages() as Message.message[];
+      rawMessages = await this.getShownSelectedMessages();
     }
 
-    const messages = (rawMessages.filter((message) => {
-      const richMessage = (message as Message.message)?.rich_message;
-      return message?.message || richMessage;
-    }) as Message.message[])
-    .sort((a, b) => a.date - b.date || (a.mid ?? 0) - (b.mid ?? 0));
+    const messages = (rawMessages as Message.message[]).filter(hasTextToCopy);
     if(!messages.length) {
       return;
     }
@@ -2844,8 +2855,8 @@ export default class ChatContextMenu {
   };
 
   private getPollVoteRestrictionsText = async() => {
-    const media = this.message?._ === 'message' && this.message.media;
-    if(!media || media._ !== 'messageMediaPoll' || media.poll.pFlags.closed) return;
+    const media = this.getShownMedia();
+    if(media?._ !== 'messageMediaPoll' || media.poll.pFlags.closed) return;
 
     const poll = media.poll;
     const result = document.createElement('span');
@@ -3045,7 +3056,7 @@ export default class ChatContextMenu {
   }
 
   private async getMessageLanguage() {
-    if(this.chat.appConfig.freeze_since_date || this.selectedMessages || !this.message) return;
+    if(this.chat.appConfig.freeze_since_date || this.selectedMessages || !this.message || this.isWithheld()) return;
 
     if(this.message._ === 'message' && this.message.media?._ === 'messageMediaPoll') {
       const text = (await this.getPollTextWithEntities(this.message))?.text;

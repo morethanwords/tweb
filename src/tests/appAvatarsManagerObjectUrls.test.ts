@@ -1,3 +1,4 @@
+import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 
 const mocks = vi.hoisted(() => ({
@@ -145,5 +146,22 @@ describe('AppAvatarsManager object URL lifecycle', () => {
     fresh.resolve(freshBlob);
     await expect(freshRequest).resolves.toBe('blob:avatar/1');
     expect(mocks.createObjectURL).toHaveBeenCalledExactlyOnceWith(freshBlob);
+  });
+
+  it('plays the video of the very photo shown, not of the first public one, when that is a personal photo', async() => {
+    const {manager} = makeManager();
+    const photos: Record<string, any> = {public: {_: 'photo', id: 'public', video_sizes: [{_: 'videoSize', type: 'u', video_start_ts: 1}]}};
+    const getProfileByPeerId = vi.fn(async() => {
+      photos.personal = {_: 'photo', id: 'personal', video_sizes: [{_: 'videoSize', type: 'u', video_start_ts: 7}]};
+    });
+    Object.assign(manager as any, {
+      appPhotosManager: {getPhoto: (id: string) => photos[id], getUserPhotos: async() => ({count: 1, photos: ['public']})},
+      appProfileManager: {getProfileByPeerId}
+    });
+
+    const startTs = (photoId: string) => manager.getAvatarVideoStartTs(peerId, {...photo, photo_id: photoId, pFlags: {has_video: true}});
+    expect(await startTs('public')).toBe(1);
+    expect(getProfileByPeerId).not.toHaveBeenCalled();
+    expect(await startTs('personal')).toBe(7);
   });
 });

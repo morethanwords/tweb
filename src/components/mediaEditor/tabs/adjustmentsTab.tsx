@@ -2,10 +2,11 @@ import {adjustmentsConfig} from '@components/mediaEditor/adjustments';
 import {useCropOffset} from '@components/mediaEditor/canvas/useCropOffset';
 import {useMediaEditorContext} from '@components/mediaEditor/context';
 import getResultSize from '@components/mediaEditor/finalRender/getResultSize';
+import type {NumberPair} from '@components/mediaEditor/types';
 import RangeInput from '@components/mediaEditor/rangeInput';
 import StepInput, {StepInputStep} from '@components/mediaEditor/stepInput';
 import useIsMobile from '@components/mediaEditor/useIsMobile';
-import {availableQualityHeights, checkIfHasAnimatedStickers, snapToAvailableQuality} from '@components/mediaEditor/utils';
+import {availableQualityHeights, checkIfHasAnimatedStickers, getQualitySide, snapToAvailableQuality} from '@components/mediaEditor/utils';
 import Space from '@components/space';
 import {getOverlayRoot} from '@helpers/appWindow';
 import {HeightTransition} from '@helpers/solid/heightTransition';
@@ -37,7 +38,7 @@ export default function AdjustmentsTab() {
       videoType: mediaType === 'video' ? 'video' : 'gif',
       imageRatio: editorState.mediaRatio,
       cropOffset: !cropOffset().width ? {width: 1, height: 1} : cropOffset()
-    }) : [0, 0]
+    }) : [0, 0] as NumberPair
   );
 
   createEffect(() => {
@@ -45,12 +46,18 @@ export default function AdjustmentsTab() {
     (window as any).debugResultingSize && console.log('resultingSize', resultingSize());
   });
 
-  const maxVideoQuality = createMemo(() => snapToAvailableQuality(resultingSize()[1]));
+  const maxVideoQuality = createMemo(() => snapToAvailableQuality(getQualitySide(resultingSize(), mediaType)));
+
+  // * the best step of a video is its own size, which may lie between two steps
+  const getQualityLabel = (quality: number) => {
+    const isOwnSize = mediaType === 'video' && quality === maxVideoQuality();
+    return (isOwnSize ? getQualitySide(resultingSize(), mediaType) : quality) + 'p';
+  };
 
   const steps = createMemo((): StepInputStep[] =>
     availableQualityHeights
     .filter(height => height <= maxVideoQuality())
-    .map(height => ({value: height, label: height + 'p'}))
+    .map(height => ({value: height, label: getQualityLabel(height)}))
   );
 
   const willResultInVideo = createMemo(() => {
@@ -71,7 +78,7 @@ export default function AdjustmentsTab() {
             <StepInput
               label={i18n('Quality')}
               ariaLabel="Quality"
-              ariaValueText={(value) => value + 'p'}
+              ariaValueText={getQualityLabel}
               steps={steps()}
               value={Math.min(maxVideoQuality(), mediaState.videoQuality)}
               onChange={(value) => void(mediaState.videoQuality = value)}

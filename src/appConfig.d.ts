@@ -140,6 +140,7 @@ export interface MTAppConfig {
   whitelisted_bots?:                         (number | string)[];
   stories_pinned_to_top_count_max?:          number;
   stars_paid_post_amount_max?:               number;
+  contact_note_length_limit?:                number;
   stars_gifts_enabled?:                      boolean;
   stars_paid_reaction_amount_max?:           number;
   stars_spend_topup_invoice_disabled?:       boolean;

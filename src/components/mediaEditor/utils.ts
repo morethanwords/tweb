@@ -1,7 +1,7 @@
 import {AdjustmentKey, adjustmentsConfig} from '@components/mediaEditor/adjustments';
 import {EditingMediaState, HistoryItem, MediaEditorContextValue, MediaEditorState} from '@components/mediaEditor/context';
 import type {RenderingPayload} from '@components/mediaEditor/webgl/initWebGL';
-import {FontInfo, FontKey, NumberPair, ResizableLayer, TextLayerInfo} from '@components/mediaEditor/types';
+import {FontInfo, FontKey, MediaType, NumberPair, ResizableLayer, TextLayerInfo} from '@components/mediaEditor/types';
 import StickerType from '@config/stickerType';
 import {IS_FIREFOX} from '@environment/userAgent';
 import {isEncodedOnWhite} from '@helpers/canvas/fillUnderJpeg';
@@ -36,6 +36,17 @@ export function getDrawOptions(
       adjustmentsConfig.map(({key, to100}) => [key, adjustments[key] / (to100 ? 100 : 50)])
     ) as Record<AdjustmentKey, number>)
   };
+}
+
+type MirroredFrame = Pick<EditingMediaState, 'rotation' | 'flip'>;
+
+/** A layer goes with the picture, so mirrored it leans the other way; what is in it stays readable (as Web A) */
+export function getShownRotation(rotation: number, frame: MirroredFrame) {
+  return rotation * frame.flip[0] * frame.flip[1] + frame.rotation;
+}
+
+export function getKeptRotation(shown: number, frame: MirroredFrame) {
+  return (shown - frame.rotation) * frame.flip[0] * frame.flip[1];
 }
 
 export function distance(p1: NumberPair, p2: NumberPair) {
@@ -138,14 +149,19 @@ export const availableQualityHeights = [
   1080
 ];
 
-export function snapToAvailableQuality(videoHeight: number) {
+/** The side a quality step ("1080p") is about: the shorter one of a video, the height of a photo its stickers turn into one */
+export function getQualitySide([width, height]: NumberPair, mediaType: MediaType) {
+  return mediaType === 'video' ? Math.min(width, height) : height;
+}
+
+export function snapToAvailableQuality(side: number) {
   const ALLOWED_THRESHOLD = 0.8;
 
   for(let i = availableQualityHeights.length - 1; i > 0; i--) {
     const higher = availableQualityHeights[i], lower = availableQualityHeights[i - 1];
     const diff = higher - lower;
 
-    if(videoHeight > lower + diff * ALLOWED_THRESHOLD) return higher;
+    if(side > lower + diff * ALLOWED_THRESHOLD) return higher;
   }
 
   return availableQualityHeights[0];

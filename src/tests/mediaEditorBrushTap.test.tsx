@@ -77,6 +77,18 @@ test('a click puts one dot', () => {
   expect(mediaState.history).toHaveLength(1);
 });
 
+test('the right button puts no dot', () => {
+  const {canvas, mediaState} = mount();
+  const right = {...at, button: 2};
+
+  canvas.dispatchEvent(pointer('pointerdown', right, true, 'mouse'));
+  canvas.dispatchEvent(new MouseEvent('mousedown', right));
+  canvas.dispatchEvent(pointer('pointerup', right, true, 'mouse'));
+  canvas.dispatchEvent(new MouseEvent('mouseup', right));
+
+  expect(mediaState.brushDrawnLines).toHaveLength(0);
+});
+
 test('a second finger on the canvas leaves the dot of the first where it is', () => {
   const {canvas, mediaState} = mount();
 

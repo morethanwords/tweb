@@ -12,6 +12,10 @@ const mocks = vi.hoisted(() => ({
   pushToState: vi.fn(),
   navigate: vi.fn(),
   toIm: vi.fn(),
+  requestRecovery: vi.fn(),
+  toast: vi.fn(),
+  toastNew: vi.fn(),
+  forgot: undefined as (() => void) | undefined,
   leaving: false
 }));
 
@@ -20,10 +24,20 @@ vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 
 vi.mock('@components/monkeys/password', () => import('@/tests/mocks/passwordMonkey'));
 
+vi.mock('@components/toast', () => ({toast: mocks.toast, toastNew: mocks.toastNew}));
+
+// * the link is written inside a string of the language pack, which is not loaded here
+vi.mock('@helpers/dom/anchorCallback', () => ({
+  default: (callback: () => void) => {
+    mocks.forgot = callback;
+    return document.createElement('a');
+  }
+}));
+
 vi.mock('@/pages/authFlow', () => ({
   useAuthFlow: () => ({
     managers: {
-      passwordManager: {getState: mocks.getState, check: mocks.check},
+      passwordManager: {getState: mocks.getState, check: mocks.check, requestRecovery: mocks.requestRecovery},
       appStateManager: {pushToState: mocks.pushToState}
     },
     navigate: mocks.navigate,
@@ -92,6 +106,20 @@ describe('password card', () => {
 
     expect(buttonText(container)).not.toBe('PASSWORD_HASH_INVALID');
     expect(alertText(container)).toBeTruthy();
+  });
+
+  it('names the time to wait when the recovery was asked for too many times', async() => {
+    mocks.getState.mockResolvedValue(STATE_1);
+    mocks.check.mockRejectedValue({type: 'PASSWORD_HASH_INVALID', code: 400});
+    mocks.requestRecovery.mockRejectedValue({type: 'FLOOD_WAIT_3600', code: 420});
+
+    await mountAndSubmit('wrong password');
+    mocks.forgot!();
+    await flush();
+
+    expect(mocks.toastNew).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+    expect(mocks.toast.mock.calls[0][0].textContent).toContain('Login.Code.TooManyAttempts');
   });
 
   it('checks a password sent before the password state came with that state', async() => {

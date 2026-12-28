@@ -1010,17 +1010,15 @@ PeerProfile.Birthday = () => {
   const birthday = createMemo(() => (context.fullPeer as UserFull.userFull)?.birthday);
   const isToday = createMemo(() => {
     const birthday$ = birthday();
-    if(!birthday$) return false;
-
-    const today = new Date();
-    return birthday$.day === today.getDate() && birthday$.month === today.getMonth() + 1;
+    return !!birthday$ && isBirthdayOnDate(birthday$, new Date());
   });
 
   const text = createMemo(() => {
     const birthday$ = birthday();
     if(!birthday$) return '';
 
-    const date = new Date(birthday$.year ?? new Date().getFullYear(), birthday$.month - 1, birthday$.day);
+    // a leap year stands in for a hidden one, or February 29 becomes March 1
+    const date = new Date(birthday$.year ?? 2000, birthday$.month - 1, birthday$.day);
 
     const el = new I18n.IntlDateElement({
       date,
@@ -1221,8 +1219,13 @@ PeerProfile.Bio = () => {
       return;
     }
 
+    // only groups and people without Premium are held to the known domains, as in desktop's AboutWithEntities
+    const peer = context.peer as User.user | Chat;
+    const canLinkAnywhere = peer._ === 'user' ?
+      peer.pFlags.premium || peer.pFlags.bot :
+      peer._ === 'channel' && !peer.pFlags.megagroup;
     return wrapRichText(text, {
-      whitelistedDomains: (context.peer as User.user).pFlags.premium ? undefined : appConfig.whitelisted_domains
+      whitelistedDomains: canLinkAnywhere ? undefined : appConfig.whitelisted_domains
     });
   });
 

@@ -3,7 +3,7 @@ import assumeType from '@helpers/assumeType';
 import {formatDate} from '@helpers/date';
 import htmlToDocumentFragment from '@helpers/dom/htmlToDocumentFragment';
 import limitSymbols from '@helpers/string/limitSymbols';
-import {Message, MessageMedia, Document, Photo} from '@layer';
+import {Message, MessageMedia, Document, Photo, WebPage} from '@layer';
 import getAudioAttribute from '@appManagers/utils/docs/getAudioAttribute';
 import {MyDocument} from '@appManagers/appDocsManager';
 import {MyDraftMessage} from '@appManagers/appDraftsManager';
@@ -131,7 +131,8 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
       }
 
       if(usingFullGrouped) {
-        const groupedText = await appMessagesManager.getGroupedText(message.grouped_id);
+        const captioned = await appMessagesManager.getGroupedText(message.grouped_id);
+        const groupedText = captioned && !getMessageRestrictionReason(captioned) ? captioned : undefined;
         options.text = groupedText?.message || '';
         entities = groupedText?.totalEntities || [];
         textMessage = groupedText;
@@ -250,10 +251,10 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
           } else if(document.type === 'audio') {
             const attribute = getAudioAttribute(document);
             const names = [attribute?.title, attribute?.performer].filter(Boolean);
-            const f = (plain ? '🎵 ' : '') + (names.length ? names.join(' - ') : document.file_name);
+            const f = (plain ? '🎵 ' : '') + (names.length ? names.join(' - ') : document.file_name || I18n.format('AttachAudioFile', true));
             addPart(undefined, plain ? f : wrapEmojiText(f));
           } else {
-            const fileName = document.file_name || '';
+            const fileName = document.file_name || I18n.format('AttachDocument', true);
             addPart(undefined, plain ? fileName : wrapEmojiText(fileName));
           }
 
@@ -298,8 +299,13 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
         // @ts-ignore
         case 'inputMediaWebPage':
         case 'messageMediaPhotoExternal':
-        case 'messageMediaDocumentExternal':
+        case 'messageMediaDocumentExternal': {
+          break;
+        }
+
         case 'messageMediaWebPage': {
+          const {url} = media.webpage as WebPage.webPage;
+          if(!options.text && url) addPart(undefined, url);
           break;
         }
 
@@ -345,7 +351,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
         }
 
         case 'messageMediaToDo': {
-          addPart(undefined, plain ? media.todo.title.text : wrapEmojiText(media.todo.title.text, false, media.todo.title.entities));
+          addPart(undefined, plain ? wrapPlainText(media.todo.title.text, media.todo.title.entities) : wrapEmojiText(media.todo.title.text, false, media.todo.title.entities));
           break;
         }
 

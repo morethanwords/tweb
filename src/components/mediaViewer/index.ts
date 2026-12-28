@@ -29,6 +29,7 @@ import {ChatType, getMessageChatType, translatesMessage} from '@components/chat/
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import TranslatableMessage from '@components/translatableMessage';
 import {MAX_FILE_SAVE_SIZE, NULL_PEER_ID} from '@appManagers/constants';
+import isContentProtected from '@lib/widgetSandbox/protection';
 import I18n, {_i18n, i18n, LangPackKey} from '@lib/langPack';
 import wrapEmojiText from '@richTextProcessor/wrapEmojiText';
 import wrapWebPageDescription from '@components/wrappers/webPageDescription';
@@ -874,6 +875,8 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       this.target.message = message;
       this.target.index = index;
     }
+    this.content.caption.classList.add('no-forwards');
+    this.content.caption.dataset.peerId = '' + peerId;
     // after _openMedia has created the incoming mover so TranslatableMessage binds to the incoming slide's middleware
     this.setCaption(message);
 
@@ -883,6 +886,8 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
 
     void permissionsPromise.then(([noForwards, canForward, canDelete, canEdit, canChangeChatInfo]) => {
       if(this.target?.message !== message) return;
+      // * the caption is copied under the same rule as the message's text in the chat
+      this.content.caption.classList.toggle('no-forwards', !isSponsored && isContentProtected(message, {canForward, chatNoForwards: noForwards}));
       // * saving needs only the right to forward, forwarding also an id the server has in the history
       const cantForward = !canForward || isLocalMessage(message) || this.getTargetChatType(message) !== ChatType.Chat;
       const cantDownload = (isServiceMessage ? noForwards : !canForward && !isSponsored) || !canSaveMessageMedia(message, noForwards);

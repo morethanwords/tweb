@@ -5,25 +5,31 @@ import {render} from 'solid-js/web';
 import pause from '@helpers/schedulers/pause';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import deferred from '@/tests/helpers/deferred';
+import pressKey from '@/tests/helpers/pressKey';
 
 const mocks = vi.hoisted(() => ({
   signUp: vi.fn(),
   pushToState: vi.fn(),
   navigate: vi.fn(),
   toIm: vi.fn(),
+  toast: vi.fn(),
   toastNew: vi.fn()
 }));
 
 // * the card's imports reach the proxy, which would start the crypto worker
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 
+// * jsdom has `ontouchstart` but no `isContentEditable`: the last name would not be focused, as from a field without focus
+vi.mock('@environment/touchSupport', () => ({default: false}));
+
 vi.mock('@components/avatarEdit', () => ({
   default: class {
     public container = document.createElement('div');
+    public clear() {}
   }
 }));
 
-vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
+vi.mock('@components/toast', () => ({toast: mocks.toast, toastNew: mocks.toastNew}));
 
 vi.mock('@/pages/authFlow', () => ({
   useAuthFlow: () => ({
@@ -83,10 +89,23 @@ describe('sign-up card', () => {
       await mountAndSubmit();
 
       expect(mocks.signUp).toHaveBeenCalled();
-      expect(mocks.navigate).toHaveBeenCalledWith({name: 'signIn'});
+      expect(mocks.navigate).toHaveBeenCalledWith({name: 'signIn', payload: {phone_number: '+10000000000'}});
       expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'PHONE_CODE_EXPIRED'});
     }
   );
+
+  it.each([
+    ['PHONE_NUMBER_BANNED', 'Login.PhoneNumberBanned'],
+    ['PHONE_NUMBER_INVALID', 'Login.PhoneLabelInvalid'],
+    ['PHONE_NUMBER_OCCUPIED', 'Error.AnError']
+  ])('leads back to the number, with the reason, when it is the number that cannot be signed up (%s)', async(type, key) => {
+    mocks.signUp.mockRejectedValue({type, code: 400});
+
+    await mountAndSubmit();
+
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({name: 'signIn', payload: {phone_number: '+10000000000'}});
+    expect(mocks.toast.mock.calls[0][0].textContent).toBe(key);
+  });
 
   it('says nothing of a dead code once the card has gone (the sign-in over the app closed)', async() => {
     const answer = deferred<never>();
@@ -102,12 +121,48 @@ describe('sign-up card', () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  it('stays for another try after a failure that leaves the code alive', async() => {
+  it('goes from the first name to the last on Enter, and signs up from there', async() => {
     mocks.signUp.mockRejectedValue({type: 'FIRSTNAME_INVALID', code: 400});
+    const container = await mountAndSubmit();
+    mocks.signUp.mockClear();
 
-    await mountAndSubmit();
+    const [firstName, lastName] = container.querySelectorAll<HTMLElement>('.input-field-input');
+    const focus = vi.spyOn(lastName, 'focus');
 
-    expect(mocks.signUp).toHaveBeenCalled();
+    pressKey(firstName, 'Enter');
+    await flush();
+    expect(focus).toHaveBeenCalledOnce();
+    expect(mocks.signUp).not.toHaveBeenCalled();
+
+    // the same press, held
+    pressKey(lastName, 'Enter', {repeat: true});
+    await flush();
+    expect(mocks.signUp).not.toHaveBeenCalled();
+
+    // the key that confirms a word of an input method
+    pressKey(lastName, 'Enter', {isComposing: true});
+    await flush();
+    expect(mocks.signUp).not.toHaveBeenCalled();
+
+    mocks.signUp.mockReturnValue(deferred<never>().promise);
+    pressKey(lastName, 'Enter');
+    pressKey(lastName, 'Enter');
+    await flush();
+    expect(mocks.signUp).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['PHONE_NUMBER_FLOOD', 'Login.PhoneNumberFlood'],
+    ['FIRSTNAME_INVALID', 'InvalidFirstName'],
+    ['LASTNAME_INVALID', 'InvalidLastName']
+  ])('says a refusal in words, never as the code of the server (%s)', async(type, key) => {
+    mocks.signUp.mockRejectedValue({type, code: 400});
+
+    const container = await mountAndSubmit();
+
+    // the language pack is not loaded here: a text is its key
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(key);
+    expect(container.querySelector('button.btn-primary')!.textContent).toBe('StartMessaging');
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 });

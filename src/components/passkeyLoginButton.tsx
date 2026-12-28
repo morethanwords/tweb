@@ -100,7 +100,7 @@ export default function PasskeyLoginButton(props: {
         return;
       } else if((err as ApiError).type === 'PASSKEY_CREDENTIAL_NOT_FOUND') {
         toastNew({langPackKey: 'Login.Passkey.Error.NotFound'});
-      } else {
+      } else if((err as DOMException).name !== 'NotAllowedError') { // the browser's own window was closed or timed out: it does not tell which
         toastNew({langPackKey: 'Login.Passkey.Error'});
       }
 

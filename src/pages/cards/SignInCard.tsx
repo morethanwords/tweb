@@ -6,6 +6,7 @@ import LanguageChangeButton from '@components/languageChangeButton';
 import PasskeyLoginButton from '@components/passkeyLoginButton';
 import MediaHeader from '@components/mediaHeader';
 import TelInputField from '@components/telInputField';
+import {getAppVersionText} from '@config/app';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import focusWhenSettled from '@helpers/dom/focusWhenSettled';
@@ -15,6 +16,7 @@ import {HelpCountry, HelpCountryCode} from '@layer';
 import I18n, {i18n} from '@lib/langPack';
 import AccountController from '@lib/accounts/accountController';
 import commonStateStorage from '@lib/commonStateStorage';
+import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import {TrueDcId} from '@types';
 
 import AuthCard from '@/pages/AuthCard';
@@ -22,14 +24,30 @@ import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import {continueLogin} from '@/pages/continueLogin';
 import styles from '@/pages/authFlow.module.scss';
-import tooManyAttempts from '@/pages/tooManyAttempts';
+import loginError from '@/pages/loginError';
 import {preloadTrackingMonkey} from '@components/monkeys/tracking';
 
 if(import.meta.hot) import.meta.hot.accept();
 
 type Spec = Extract<CardSpec, {name: 'signIn'}>;
 
-export default function SignInCard(_props: {spec: Spec}) {
+/** The letter to the support every official client offers over a banned number, in its words */
+function createBannedNumberHelp(phone: string) {
+  const subject = 'Banned phone number: ' + phone;
+  const body = `I'm trying to use my mobile phone number: ${phone}
+But Telegram says it's banned. Please help.
+
+App version: ${getAppVersionText()}
+OS version: ${navigator.userAgent}
+Locale: ${navigator.language}`;
+
+  const anchor = setBlankToAnchor(document.createElement('a'));
+  anchor.href = `mailto:recover@telegram.org?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  anchor.append(i18n('SettingsHelp'));
+  return anchor;
+}
+
+export default function SignInCard(props: {spec: Spec}) {
   const {accountNumber, managers, navigate, toIm} = useAuthFlow();
 
   let cancelled = false;
@@ -37,7 +55,7 @@ export default function SignInCard(_props: {spec: Spec}) {
   const [submitting, setSubmitting] = createSignal(false);
   const [hasValidInput, setHasValidInput] = createSignal(false);
   const [nextContent, setNextContent] = createSignal<JSX.Element>(i18n('Login.Next'));
-  const [floodError, setFloodError] = createSignal<JSX.Element>();
+  const [errorContent, setErrorContent] = createSignal<JSX.Element>();
 
   let lastCountrySelected: HelpCountry | undefined;
   let lastCountryCodeSelected: HelpCountryCode | undefined;
@@ -81,7 +99,7 @@ export default function SignInCard(_props: {spec: Spec}) {
       }
 
       setHasValidInput(!!(country || (telInputField.value.length - 1) > 1));
-      setFloodError();
+      setErrorContent();
     }
   });
 
@@ -98,7 +116,7 @@ export default function SignInCard(_props: {spec: Spec}) {
     if(e) cancelEvent(e);
 
     setSubmitting(true);
-    setFloodError();
+    setErrorContent();
     setNextContent(
       <>
         {i18n('PleaseWait')}
@@ -117,26 +135,16 @@ export default function SignInCard(_props: {spec: Spec}) {
       return continueLogin(code, {managers, navigate, toIm, phone_number});
     }).catch((err: ApiError) => {
       setSubmitting(false);
+      setNextContent(i18n('Login.Next'));
+      telInputField.setError();
 
-      switch(err.type) {
-        case 'PHONE_NUMBER_INVALID':
-          telInputField.setError();
-          replaceContent(telInputField.label, i18n('Login.PhoneLabelInvalid'));
-          telEl.classList.add('error');
-          setNextContent(i18n('Login.Next'));
-          break;
-        default: {
-          console.error('auth.sendCode error:', err);
-          const floodError = tooManyAttempts(err);
-          if(floodError) {
-            telInputField.setError();
-            setFloodError(floodError);
-            setNextContent(i18n('Login.Next'));
-          } else {
-            setNextContent(err.type);
-          }
-          break;
-        }
+      if(err.type === 'PHONE_NUMBER_INVALID') {
+        replaceContent(telInputField.label, i18n('Login.PhoneLabelInvalid'));
+        telEl.classList.add('error');
+      } else {
+        console.error('auth.sendCode error:', err);
+        const error = loginError(err);
+        setErrorContent(err.type === 'PHONE_NUMBER_BANNED' ? [error, ' ', createBannedNumberHelp(phone_number)] : error);
       }
     });
   }
@@ -201,6 +209,11 @@ export default function SignInCard(_props: {spec: Spec}) {
   onMount(() => {
     managers.appStateManager.pushToState('authState', {_: 'authStateSignIn'});
 
+    const phoneNumber = props.spec.payload?.phone_number;
+    if(phoneNumber) {
+      telInputField.value = telInputField.lastValue = phoneNumber;
+    }
+
     if(!IS_TOUCH_SUPPORTED) {
       // the country's code may be in the field before the card has settled (the
       // connection is warm when it comes from the QR card): the caret goes after it
@@ -240,7 +253,7 @@ export default function SignInCard(_props: {spec: Spec}) {
         {/* one grid cell with its error line, so that the line takes no gap of the wrapper while empty */}
         <div class={styles.fieldWithError}>
           {telInputField.container}
-          <AuthCardError content={floodError()} describes={telEl} />
+          <AuthCardError content={errorContent()} describes={telEl} />
         </div>
         <Button
           class="btn-primary btn-color-primary"

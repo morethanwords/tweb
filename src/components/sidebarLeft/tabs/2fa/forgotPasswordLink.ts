@@ -2,6 +2,7 @@ import {AccountPassword} from '@layer';
 import {i18n} from '@lib/langPack';
 import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import formatDuration from '@helpers/formatDuration';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import anchorCallback from '@helpers/dom/anchorCallback';
@@ -44,13 +45,14 @@ export class ForgotPasswordLink {
   private handleCancel = () => {
     if(this.pending) return;
     this.pending = true;
-    this.managers.passwordManager.declinePasswordReset()
+    const managers = bindManagersToSession(this.managers);
+    managers.passwordManager.declinePasswordReset()
     .then(() => {
       this.state.pending_reset_date = undefined;
       this.update();
     })
     .catch((err) => {
-      toastNew({langPackKey: 'Error.AnError'});
+      toastError(err, 'declinePasswordReset error', managers);
     })
     .finally(() => {
       this.pending = false;
@@ -70,7 +72,7 @@ export class ForgotPasswordLink {
           forPasswordReset: true
         });
       }).catch((err) => {
-        toastNew({langPackKey: 'Error.AnError'});
+        toastError(err, 'auth.requestPasswordRecovery error', managers);
       });
     } else {
       if(!this.allowReset) return
@@ -112,7 +114,7 @@ export class ForgotPasswordLink {
           }
         })
         .catch((err) => {
-          toastNew({langPackKey: 'Error.AnError'});
+          toastError(err, 'resetPassword error', managers);
         })
         .finally(() => {
           this.pending = false;

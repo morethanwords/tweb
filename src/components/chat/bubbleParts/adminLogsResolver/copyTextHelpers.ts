@@ -3,6 +3,7 @@ import {makeDateFromTimestamp} from '@helpers/date/makeDateFromTimestamp';
 import formatDuration from '@helpers/formatDuration';
 import prepareTextWithEntitiesForCopying, {TextWithEntitiesForCopying} from '@helpers/prepareTextWithEntitiesForCopying';
 import {ChannelAdminLogEventAction, ChatBannedRights, Message} from '@layer';
+import isMessageRestricted, {getMessageRestrictionReason} from '@appManagers/utils/messages/isMessageRestricted';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
 import {isBannedParticipant} from '@appManagers/utils/chats/isBannedParticipant';
 import removeChatBannedRightsFromParticipant from '@appManagers/utils/chats/removeChatBannedRightsFromParticipant';
@@ -97,7 +98,9 @@ export function extractDefaultRightsChanges(
 }
 
 function getMessageTextWithEntities(message: Message): TextWithEntitiesForCopying {
-  return message._ === 'message' ? {text: message.message, entities: message.entities} : {text: '', entities: []};
+  if(message._ !== 'message') return {text: '', entities: []};
+  const restrictionReason = getMessageRestrictionReason(message);
+  return restrictionReason ? {text: restrictionReason.text, entities: []} : {text: message.message, entities: message.entities};
 }
 
 export async function createSimpleServiceCopyText(
@@ -141,7 +144,7 @@ export async function createPreviousValueCopyText(
   const mainText = formatMainText(peerTitle);
   const previousLabel = formatPreviousLabel();
   return {
-    text: `${mainText} [${dateText}]\n${newValue}\n\n${previousLabel}:\n${prevValue}`
+    text: `${mainText} [${dateText}]\n${newValue}` + (prevValue ? `\n\n${previousLabel}:\n${prevValue}` : '')
   };
 }
 
@@ -165,13 +168,20 @@ export async function createMessageWithPreviousCopyText(
   formatMainText: (peerTitle: string) => string,
   formatPreviousLabel: () => string
 ): Promise<CopyTextResult> {
+  // * the bubble shows the reason alone then, without the previous text
+  if(newMessage._ === 'message' && isMessageRestricted(newMessage)) {
+    return createMessageCopyText(timestamp, peerId, newMessage, formatMainText);
+  }
+
   const {getPeerTitle} = useHotReloadGuard();
   const dateText = getDateTextForCopy(timestamp);
   const peerTitle = await getPeerTitle({peerId, plainText: true});
   const mainText = formatMainText(peerTitle);
   const previousLabel = formatPreviousLabel();
+  const previous = getMessageTextWithEntities(prevMessage);
+  if(prevMessage._ === 'message' && !prevMessage.rich_message) previous.text ||= I18n.format('AdminRecentActions.EmptyText', true);
   return prepareTextWithEntitiesForCopying(
-    [getMessageTextWithEntities(newMessage), getMessageTextWithEntities(prevMessage)],
+    [getMessageTextWithEntities(newMessage), previous],
     [`${mainText} [${dateText}]`, `${previousLabel}:`]
   );
 }

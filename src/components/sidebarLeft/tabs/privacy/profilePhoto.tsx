@@ -6,7 +6,6 @@ import Section from '@components/section';
 import RowTsx from '@components/rowTsx';
 import {pickAvatarAndUpload} from '@components/avatarEdit';
 import toastError from '@components/toastError';
-import {getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import confirmationPopup from '@components/confirmationPopup';
 import rootScope from '@lib/rootScope';
 import {avatarNew, wrapPhotoToAvatar} from '@components/avatarNew';
@@ -74,7 +73,9 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
     removeRow.classList.remove('hide');
     removeRow.classList.add('is-uploading');
 
-    uploadPreloader ??= new ProgressivePreloader({isUpload: true, cancelable: false});
+    // * one per upload: the ring of an upload this one replaced is still busy, and leaves only once that cancel is confirmed
+    uploadPreloader?.detach();
+    uploadPreloader = new ProgressivePreloader({isUpload: true, cancelable: false});
     uploadPreloader.attach(removeMedia, true, progress);
 
     progress.catch(() => {
@@ -84,7 +85,6 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
 
   const onSetFallbackClick = () => {
     let progress: CancellablePromise<any>;
-    const session = getAccountSession();
     const endOwnProgress = () => {
       if(uploadProgress === progress) endUploadProgress();
     };
@@ -98,9 +98,8 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
       },
       onUploaded: endOwnProgress,
       onUploadFailed: (err) => {
-        if(uploadProgress !== progress || err?.type === 'MIDDLEWARE' || isSessionLeaving(session)) return;
         endOwnProgress();
-        toastError(err, 'public photo upload failed');
+        toastError(err, 'public photo upload failed', tab.managers);
       }
     });
   };

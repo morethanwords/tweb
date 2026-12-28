@@ -1,6 +1,10 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {describe, it, expect, vi} from 'vitest';
+import {createSignal} from 'solid-js';
 import noop from '@helpers/noop';
+import deferredPromise from '@helpers/cancellablePromise';
+import {getMiddleware} from '@helpers/middleware';
+import {trackAvatarUpload} from '@stores/avatarUpload';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 import '@helpers/peerIdPolyfill';
@@ -74,3 +78,24 @@ describe('the profile photo carousel of a chat', () => {
     expect(listLoader.next.length).toBe(100);
   }, 120000);
 });
+
+it('shows the progress of an upload once, whatever is read while the avatar folds for it', async() => {
+  const {default: PeerProfileAvatars} = await import('@components/peerProfileAvatars');
+  const [folding, setFolding] = createSignal(0);
+  const middlewareHelper = getMiddleware();
+  const upload = deferredPromise<any>();
+  const self = {
+    peerId: 1 as PeerId,
+    middlewareHelper,
+    showUploadProgress: vi.fn(() => folding()),
+    hideUploadProgress: vi.fn()
+  };
+  (PeerProfileAvatars.prototype as any).watchAvatarUpload.call(self);
+
+  trackAvatarUpload(self.peerId, {file: upload});
+  setFolding(0.5);
+  trackAvatarUpload(2 as PeerId, {file: deferredPromise<any>()});
+  expect(self.showUploadProgress).toHaveBeenCalledTimes(1);
+  expect(self.showUploadProgress).toHaveBeenCalledWith(upload);
+  middlewareHelper.destroy();
+}, 120000);

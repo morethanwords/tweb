@@ -1,5 +1,6 @@
 import {children, createMemo, For, JSX, Show} from 'solid-js';
 import {IconTsx} from '@components/iconTsx';
+import classNames from '@helpers/string/classNames';
 import styles from '@components/sidebarRight/tabs/adminRecentActions/logDiff.module.scss';
 
 
@@ -33,7 +34,7 @@ export const LogDiff = (props: LogDiffProps) => {
                 <div class={`${styles.Strip} ${styles.added}`}>
                   <IconTsx icon='plus' />
                 </div>
-                <div class={styles.Content}>
+                <div class={classNames(styles.Content, 'spoilers-container')}>
                   {item}
                 </div>
               </div>
@@ -57,7 +58,7 @@ export const LogDiff = (props: LogDiffProps) => {
                 <div class={`${styles.Strip} ${styles.removed}`}>
                   <IconTsx icon='minus' />
                 </div>
-                <div class={styles.Content}>
+                <div class={classNames(styles.Content, 'spoilers-container')}>
                   {item}
                 </div>
               </div>

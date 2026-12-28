@@ -40,6 +40,7 @@ export default function BrushCanvas() {
     return {
       ...line,
       size: line.size * transform.scale,
+      blurAmount: line.blurAmount && line.blurAmount * transform.scale,
       points: line.points.map(processPoint)
     };
   }
@@ -50,6 +51,7 @@ export default function BrushCanvas() {
     color: editorState.currentBrush.color,
     brush: editorState.currentBrush.brush,
     size: (editorState.currentBrush.size * editorState.pixelRatio) / editorState.finalTransform.scale,
+    blurAmount: BrushPainter.defaultBlurAmount / editorState.finalTransform.scale,
     points: []
   });
 
@@ -174,11 +176,12 @@ export default function BrushCanvas() {
     return {
       ...line,
       size: line.size * multiplier,
+      blurAmount: line.blurAmount && line.blurAmount * multiplier,
       points: line.points.map(
         (point) =>
           [
-            (point[0] + w / 2) * multiplier,
-            (point[1] + h / 2) * multiplier
+            (point[0] * mediaState.flip[0] + w / 2) * multiplier,
+            (point[1] * mediaState.flip[1] + h / 2) * multiplier
           ] as NumberPair
       )
     };
@@ -199,8 +202,7 @@ export default function BrushCanvas() {
       if(!editorState.mediaSize?.[0]) return;
       fullBrushPainter = new BrushPainter({
         imageCanvas: fullImageCanvas,
-        targetCanvas: fullBrushesCanvas,
-        blurAmount: BrushPainter.defaultBlurAmount * fullImageMultiplier()
+        targetCanvas: fullBrushesCanvas
       });
 
       redraw();
@@ -276,7 +278,7 @@ export default function BrushCanvas() {
 
     // pointer events, one for a mouse, a finger or a pen: a tap is followed by the mouse events it stands for, so touch plus mouse listeners put two dots
     canvas.addEventListener('pointerdown', (e) => {
-      if(e.isPrimary) startSwipe(e.clientX, e.clientY);
+      if(e.isPrimary && !e.button) startSwipe(e.clientX, e.clientY);
     });
 
     canvas.addEventListener('pointerup', (e) => {

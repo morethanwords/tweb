@@ -188,13 +188,14 @@ export class AppAvatarsManager extends AppManager {
     let fullPhoto: Photo.photo | undefined = this.appPhotosManager.getPhoto(photo.photo_id) as Photo.photo;
     if(!fullPhoto?.video_sizes?.length) {
       if(peerId.isUser()) {
-        const {photos: photoIds} = await this.appPhotosManager.getUserPhotos(peerId, '0', 1);
-        if(photoIds?.length) {
-          fullPhoto = this.appPhotosManager.getPhoto(photoIds[0]) as Photo.photo;
-        }
-      } else {
+        await this.appPhotosManager.getUserPhotos(peerId, '0', 1);
+        fullPhoto = this.appPhotosManager.getPhoto(photo.photo_id) as Photo.photo;
+      }
+
+      if(!fullPhoto?.video_sizes?.length) {
         // chats/channels carry only photo_id: the full Photo (video_sizes) is on chatFull.chat_photo, which
-        // getProfileByPeerId fetches and saveFullPeer stores
+        // getProfileByPeerId fetches and saveFullPeer stores; a user's personal or fallback photo is not among
+        // the public ones and comes with the full profile too
         await this.appProfileManager.getProfileByPeerId(peerId);
         fullPhoto = this.appPhotosManager.getPhoto(photo.photo_id) as Photo.photo;
       }

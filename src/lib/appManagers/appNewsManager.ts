@@ -1,4 +1,4 @@
-import type {FeedForYouFeed, FeedInterestCategories, FeedItem, FeedPosition, InputFeedEvent, Message, MessagesSponsoredMessages, Update} from '@layer';
+import type {Chat, FeedForYouFeed, FeedInterestCategories, FeedItem, FeedPosition, InputFeedEvent, Message, MessagesSponsoredMessages, Update, User} from '@layer';
 import {AppManager} from '@appManagers/manager';
 import AppStorage from '@lib/storage';
 import {AccountDatabase, getDatabaseState} from '@config/databases/state';
@@ -536,9 +536,10 @@ export default class AppNewsManager extends AppManager {
   }
 
   private saveKeptPeers(batch: FeedForYouFeed) {
+    // * a short (min) record kept here is older than any known, a short one included
     this.appPeersManager.saveApiPeers({
-      chats: batch.chats.filter((chat) => !this.appChatsManager.hasChat(chat.id as ChatId)),
-      users: batch.users.filter((user) => !this.appUsersManager.hasUser(user.id as UserId))
+      chats: batch.chats.filter((chat) => !this.appChatsManager.hasChat(chat.id as ChatId, (chat as Chat.channel).pFlags?.min)),
+      users: batch.users.filter((user) => !this.appUsersManager.hasUser(user.id as UserId, (user as User.user).pFlags?.min))
     });
   }
 

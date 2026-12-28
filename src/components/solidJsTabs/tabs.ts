@@ -48,6 +48,7 @@ async function openPasscodeLockTabChecked(slider: SidebarSlider): Promise<Slider
   await checkTab.open({
     buttonText: 'PasscodeLock.Next',
     inputLabel: 'PasscodeLock.EnterYourPasscode',
+    errorLabel: 'PasscodeLock.WrongPasscode',
     onSubmit: async(passcode, _, {isMyPasscode}) => {
       const isCorrect = await isMyPasscode(passcode);
       passcode = '';
@@ -82,6 +83,7 @@ type AppPasscodeEnterPasswordTabPayload = {
   onSubmit: (passcode: string, tab: InstanceOf<typeof AppPasscodeEnterPasswordTab>, passcodeActions: PasscodeActions) => MaybePromise<void>;
 
   inputLabel: LangPackKey;
+  errorLabel?: LangPackKey;
   buttonText: LangPackKey;
 };
 

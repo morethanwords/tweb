@@ -5,9 +5,10 @@ import {render} from 'solid-js/web';
 import pause from '@helpers/schedulers/pause';
 import tsNow from '@helpers/tsNow';
 import type {SentCode} from '@/pages/sentCode';
+import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import deferred from '@/tests/helpers/deferred';
-import {makeSentCode} from '@/tests/helpers/sentCode';
+import {makeSentCode, SENT_CODE_PHONE} from '@/tests/helpers/sentCode';
 
 const mocks = vi.hoisted(() => ({
   signIn: vi.fn(),
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   pushToState: vi.fn(),
   navigate: vi.fn(),
   toIm: vi.fn(),
+  toast: vi.fn(),
   toastNew: vi.fn(),
   monkeys: 0,
   // * the links the card writes into its lines, by when they were made: the language pack is not loaded here
@@ -64,7 +66,7 @@ vi.mock('@helpers/dom/anchorCallback', () => ({
   }
 }));
 
-vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
+vi.mock('@components/toast', () => ({toast: mocks.toast, toastNew: mocks.toastNew}));
 
 vi.mock('@/pages/authFlow', () => ({
   useAuthFlow: () => ({
@@ -210,6 +212,83 @@ describe('code card: an answer after it has gone', () => {
   });
 });
 
+describe('code card: a code the server did not take', () => {
+  const enter = async(code: SentCode, type: string | undefined) => {
+    mocks.signIn.mockRejectedValue({type, code: 400});
+    await mount(code);
+    mocks.onFill!('123456');
+    await flush();
+  };
+  const alertText = () => document.querySelector('[role="alert"]')?.textContent;
+
+  // the language pack is not loaded here: a text is its key
+  it.each(['EMAIL_CODE_INVALID', 'CODE_INVALID'])('from an email is said to be wrong (%s)', async(type) => {
+    await enter(sentCode(EMAIL), type);
+
+    expect(alertText()).toBe('PHONE_CODE_INVALID');
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['PHONE_CODE_EXPIRED', SMS],
+    ['EMAIL_VERIFY_EXPIRED', EMAIL]
+  ])('as too old leads back to the number, which is kept (%s)', async(error, type) => {
+    await enter(sentCode(type), error);
+
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'PHONE_CODE_EXPIRED'});
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({name: 'signIn', payload: {phone_number: SENT_CODE_PHONE}});
+  });
+
+  it.each([
+    ['PHONE_NUMBER_BANNED', 'Login.PhoneNumberBanned'],
+    ['PHONE_NUMBER_FLOOD', 'Login.PhoneNumberFlood'],
+    ['PHONE_PASSWORD_FLOOD', 'PasscodeLock.TooManyAttempts'],
+    ['FLOOD_WAIT_300', 'Login.Code.TooManyAttempts'],
+    ['INTERNAL_SERVER_ERROR', 'Error.AnError'],
+    [undefined, 'Error.AnError']
+  ])('for another reason has it said in words (%s)', async(type, key) => {
+    await enter(sentCode(SMS), type);
+
+    expect(alertText()).toContain(key);
+  });
+});
+
+describe('code card: the way back to the number', () => {
+  it('keeps the number to be corrected', async() => {
+    await mount(sentCode(SMS));
+    simulateClickEvent(document.querySelector<HTMLElement>('[role="button"][aria-label]')!);
+
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({name: 'signIn', payload: {phone_number: SENT_CODE_PHONE}});
+  });
+});
+
+describe('code card: a code that could not be sent again', () => {
+  const resend = async(type: string, code: number) => {
+    mocks.resendCode.mockRejectedValue({type, code});
+    await mount(sentCode(SMS));
+    mocks.anchors[mocks.anchors.length - 1]();
+    await flush();
+  };
+
+  // the 406 too: nothing shows the server's own explanation before the sign-in
+  it.each([
+    ['FLOOD_WAIT_300', 420, 'Login.Code.TooManyAttempts'],
+    ['SEND_CODE_UNAVAILABLE', 406, 'Error.AnError']
+  ])('is told of with the reason (%s)', async(type, code, key) => {
+    await resend(type, code);
+
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+    expect(mocks.toast.mock.calls[0][0].textContent).toContain(key);
+  });
+
+  it('leads back to the number, which is kept, when the login itself has expired', async() => {
+    await resend('PHONE_CODE_EXPIRED', 400);
+
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'PHONE_CODE_EXPIRED'});
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({name: 'signIn', payload: {phone_number: SENT_CODE_PHONE}});
+  });
+});
+
 describe('code card: the email reset once its date has passed', () => {
   const pending = () => sentCode({...EMAIL, reset_pending_date: tsNow(true) - 60} as SentCode['type']);
 
@@ -221,6 +300,15 @@ describe('code card: the email reset once its date has passed', () => {
 
     expect(mocks.resetLoginEmail.mock.calls.length).toBeLessThanOrEqual(1);
   });
+
+  it('leads back to the number when the login itself has expired while the reset was waited for', async() => {
+    mocks.resetLoginEmail.mockRejectedValue({type: 'PHONE_CODE_EXPIRED', code: 400});
+
+    await mount(pending());
+    await pause(2_500);
+
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({name: 'signIn', payload: {phone_number: SENT_CODE_PHONE}});
+  }, 10_000);
 
   it('still asks for the reset once the date has passed', async() => {
     mocks.resetLoginEmail.mockResolvedValue(sentCode(SMS, 'hash-2'));

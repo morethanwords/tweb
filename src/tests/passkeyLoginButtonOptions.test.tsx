@@ -101,7 +101,9 @@ describe('passkey sign-in button', () => {
     button!.click();
     await flush();
 
-    expect(mocks.toastNew).toHaveBeenCalled();
+    expect(mocks.initPasskeyLogin).toHaveBeenCalledTimes(2);
+    // the person closed the browser's window: nothing went wrong
+    expect(mocks.toastNew).not.toHaveBeenCalled();
     expect(container.querySelector('button')?.disabled ?? false).toBe(false);
   });
 });

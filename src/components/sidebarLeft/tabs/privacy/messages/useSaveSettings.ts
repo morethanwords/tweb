@@ -10,6 +10,7 @@ import type {AppPrivacyMessagesTab} from '@components/solidJsTabs';
 import {MessagesTabStateStore, MessagesPrivacyOption, defaultPrivacyRules, privacyRulesInputKey} from '@components/sidebarLeft/tabs/privacy/messages/config';
 import {ChosenPeersByType} from '@components/sidebarLeft/tabs/privacy/messages/useStateStore';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import toastError from '@components/toastError';
 
 
 const log = logger('useSaveSettings');
@@ -87,6 +88,8 @@ const useSaveSettings = ({store, globalPrivacy, isPaid, hasChanges, chosenPeersB
         isPaid() ? savePrivacyRules() : undefined
       ]);
       tab.close();
+    } catch(err) {
+      toastError(err as ApiError, 'save messages privacy error', tab.managers);
     } finally {
       isSaving = false; // Idk let the user retry if it somewhy fails)
     }

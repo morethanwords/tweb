@@ -140,9 +140,9 @@ export default async function renderToActualVideo({
 
     let audioBuffer: AudioBuffer | undefined;
 
-    if(!videoMuted && await supportsAudioEncoding()) {
-      const mediaBlob = await getMediaBlob();
-      if(mediaBlob) try {
+    const mediaBlob = await getMediaBlob();
+    if(mediaBlob && !videoMuted && await supportsAudioEncoding()) {
+      try {
         audioBuffer = await extractAudioFragment(mediaBlob, startTime, endTime);
       } catch{}
     }
@@ -172,7 +172,9 @@ export default async function renderToActualVideo({
     });
 
     const codecAndBitrate = calcCodecAndBitrate(scaledWidth, scaledHeight, BITRATE_TARGET_FPS);
-    // the server's profile-video limit is ~2MB; the generic 6-20 Mbps would exceed it
+    // * more than the source has adds nothing but weight
+    if(mediaBlob) codecAndBitrate.bitrate = Math.min(codecAndBitrate.bitrate, mediaBlob.size * 8 / video.duration);
+    // the server's profile-video limit is ~2MB; the generic bitrate would exceed it
     if(context.isVideoAvatarMode) {
       const AVATAR_MAX_BITRATE = 1.5e6;
       codecAndBitrate.bitrate = Math.min(codecAndBitrate.bitrate, AVATAR_MAX_BITRATE);

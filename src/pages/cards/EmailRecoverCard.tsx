@@ -14,6 +14,7 @@ import AuthCard from '@/pages/AuthCard';
 import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
+import loginError from '@/pages/loginError';
 import resetForgottenAccount from '@/pages/resetForgottenAccount';
 
 if(import.meta.hot) import.meta.hot.accept();
@@ -43,9 +44,11 @@ export default function EmailRecoverCard(props: {spec: Spec}) {
 
         if(err.type === 'CODE_INVALID') {
           setErrorContent(i18n('PHONE_CODE_INVALID'));
+        } else if(err.type === 'PASSWORD_RECOVERY_EXPIRED') {
+          setErrorContent(i18n('PHONE_CODE_EXPIRED'));
         } else {
-          console.log('error', err);
-          setErrorContent(i18n('Error.AnError'));
+          console.error('auth.recoverPassword error:', err);
+          setErrorContent(loginError(err));
         }
       });
     }

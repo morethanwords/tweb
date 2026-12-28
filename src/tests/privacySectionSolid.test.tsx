@@ -190,6 +190,7 @@ describe('PrivacySection saving', () => {
         row(key).click();
         await pause(0);
       },
+      destroy: () => tab.eventListener.dispatchResultableEvent('destroy'),
       close: async() => {
         tab.eventListener.dispatchEvent('destroy');
         await pause(0);
@@ -224,6 +225,23 @@ describe('PrivacySection saving', () => {
       {_: 'inputPrivacyValueAllowUsers', users: [inputUser(1), inputUser(2)] as any},
       {_: 'inputPrivacyValueAllowPremium'}
     ]));
+  });
+
+  it('is done closing once the server has the rules: what follows it asks for them', async() => {
+    const answer = deferred<any>();
+    setPrivacy.mockReturnValue(answer.promise);
+    const screen = await open(rules);
+    screen.choose(PrivacyType.Nobody);
+
+    const closed = vi.fn();
+    Promise.all(screen.destroy()).then(closed);
+    await pause(0);
+    expect(setPrivacy).toHaveBeenCalledOnce();
+    expect(closed).not.toHaveBeenCalled();
+
+    answer.resolve([]);
+    await pause(0);
+    expect(closed).toHaveBeenCalledOnce();
   });
 
   it('says so when the server refuses the change the screen saves on its way out', async() => {
@@ -276,6 +294,22 @@ describe('PrivacySection saving', () => {
       {_: 'inputPrivacyValueAllowContacts'},
       {_: 'inputPrivacyValueAllowUsers', users: [inputUser(1), inputUser(2)] as any},
       {_: 'inputPrivacyValueDisallowChatParticipants', chats: [5]}
+    ]));
+  });
+
+  it('takes whoever is picked for one list out of the other', async() => {
+    const screen = await open([
+      {_: 'privacyValueAllowContacts'},
+      {_: 'privacyValueAllowUsers', users: [1, 2]},
+      {_: 'privacyValueAllowBots'}
+    ], {allowMiniApps: true});
+    await screen.pick('disallow', [1, 3] as PeerId[], ['miniapps']);
+    expect(screen.subtitle('allow')).toBe('Users');
+    expect(await screen.close()).toEqual(sorted([
+      {_: 'inputPrivacyValueAllowContacts'},
+      {_: 'inputPrivacyValueAllowUsers', users: [inputUser(2)] as any},
+      {_: 'inputPrivacyValueDisallowUsers', users: [inputUser(1), inputUser(3)] as any},
+      {_: 'inputPrivacyValueDisallowBots'}
     ]));
   });
 

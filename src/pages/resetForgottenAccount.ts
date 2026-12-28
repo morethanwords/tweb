@@ -1,9 +1,10 @@
 import simpleConfirmation from '@components/popups/simpleConfirmation';
-import {toastNew} from '@components/toast';
+import {toast} from '@components/toast';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import formatDuration from '@helpers/formatDuration';
 import type {LangPackKey} from '@lib/langPack';
 import type {useAuthFlow} from '@/pages/authFlow';
+import loginError from '@/pages/loginError';
 
 /** The way on for one who has neither the password nor the recovery email; rejects when they change their mind */
 export default async function resetForgottenAccount(
@@ -37,7 +38,7 @@ export default async function resetForgottenAccount(
         descriptionLangKey: 'Login.ResetAccountFail.TextCancelled',
         button: {langKey: 'OK'}
       });
-    } else if(err.type.startsWith('2FA_CONFIRM_WAIT_')) {
+    } else if(err.type?.startsWith('2FA_CONFIRM_WAIT_')) {
       const waitTime = +err.type.replace('2FA_CONFIRM_WAIT_', '');
       simpleConfirmation({
         titleLangKey: 'Login.ResetAccountFail.Title',
@@ -47,7 +48,7 @@ export default async function resetForgottenAccount(
       });
     } else {
       console.error(err);
-      toastNew({langPackKey: 'Error.AnError'});
+      toast(loginError(err));
     }
   });
 }

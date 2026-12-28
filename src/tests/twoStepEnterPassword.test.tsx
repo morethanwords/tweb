@@ -82,7 +82,19 @@ describe('settings: two-step verification password', () => {
     const container = await openAndSubmit();
 
     expect(buttonText(container)).not.toContain('PASSWORD_HASH_INVALID');
-    expect(buttonText(container)).toContain('TooManyAttempts');
+    // * the text that names the time to wait
+    expect(buttonText(container)).toContain('Login.Code.TooManyAttempts');
+  });
+
+  it('checks the password once when Enter is pressed again while it is being checked', async() => {
+    mocks.getState.mockResolvedValue(STATE_1);
+    mocks.check.mockReturnValue(new Promise(() => {}));
+
+    const container = await openAndSubmit();
+    container.querySelector('input.input-field-input')!.dispatchEvent(new KeyboardEvent('keypress', {key: 'Enter'}));
+    await flush();
+
+    expect(mocks.check).toHaveBeenCalledTimes(1);
   });
 
   it('asks for new SRP parameters and checks once more when the server has spent them', async() => {

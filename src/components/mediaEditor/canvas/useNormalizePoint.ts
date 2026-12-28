@@ -12,7 +12,8 @@ export default function useNormalizePoint() {
     return canvasSize ? [canvasSize[0] * editorState.pixelRatio, canvasSize[1] * editorState.pixelRatio] : [0, 0];
   });
 
-  return (point: NumberPair) => {
+  /** What is put over the picture is kept in the points of the picture as it was before any mirroring, and goes with it */
+  return (point: NumberPair): NumberPair => {
     const transform = editorState.finalTransform;
     const [w, h] = size();
 
@@ -24,6 +25,6 @@ export default function useNormalizePoint() {
     ];
     const r = [Math.sin(transform.rotation), Math.cos(transform.rotation)];
     point = [point[0] * r[1] + point[1] * r[0], point[1] * r[1] - point[0] * r[0]];
-    return point;
+    return [point[0] * transform.flip[0], point[1] * transform.flip[1]];
   };
 }

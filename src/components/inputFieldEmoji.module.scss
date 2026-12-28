@@ -1,3 +1,10 @@
+@use "../scss/mixins" as *;
+
+// the text takes its own direction (dir="auto"), the button stands at the interface's end
+.Field :global(.input-field-input) {
+  @include input-field-ui-end-padding(3rem, $global: true);
+}
+
 .EmojiButton {
   position: absolute;
   inset-inline-end: 8px;

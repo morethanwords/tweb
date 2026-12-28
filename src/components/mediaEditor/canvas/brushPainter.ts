@@ -1,21 +1,30 @@
+import IS_CANVAS_FILTER_SUPPORTED from '@environment/canvasFilterSupport';
 import {animateValue} from '@helpers/animateValue';
 import deferredPromise from '@helpers/cancellablePromise';
 import {hexaToRgba} from '@helpers/color';
 import {NumberPair} from '@components/mediaEditor/types';
 import {distance} from '@components/mediaEditor/utils';
+import fastBlur from '@vendor/fastBlur';
 
+
+// * without ctx.filter (Safari) the picture is blurred on the CPU: made smaller first, so that this radius is enough. It is done again
+// * for every Blur stroke there is, after each new one: a radius of 4 would take four times the pixels
+const FAST_BLUR_RADIUS = 2;
+// * three box blurs of a radius come out about as ctx.filter's Gaussian of the same one
+const FAST_BLUR_ITERATIONS = 3;
 
 export type BrushDrawnLine = {
   color: string;
   brush: string;
   size: number;
+  /** Blur's radius. Kept with the stroke, in the same pixels as `size`: a crop made later must not leave what it hides less blurred */
+  blurAmount?: number;
   points: NumberPair[];
 };
 
 type BrushPainterOptions = {
   targetCanvas: HTMLCanvasElement;
   imageCanvas?: HTMLCanvasElement;
-  blurAmount?: number;
 };
 
 export default class BrushPainter {
@@ -32,14 +41,14 @@ export default class BrushPainter {
   private width: number;
   private height: number;
 
-  private blurAmount: number;
+  private blurAmount?: number;
+  private isBlurredImageStale = true;
 
   static defaultBlurAmount = 10;
 
-  constructor({targetCanvas, imageCanvas, blurAmount = BrushPainter.defaultBlurAmount}: BrushPainterOptions) {
+  constructor({targetCanvas, imageCanvas}: BrushPainterOptions) {
     this.targetCtx = targetCanvas.getContext('2d')!;
     this.imageCanvas = imageCanvas;
-    this.blurAmount = blurAmount;
 
     this.cacheCanvas = document.createElement('canvas');
     this.blurredImageCanvas = document.createElement('canvas');
@@ -47,12 +56,10 @@ export default class BrushPainter {
 
     this.width =
       this.cacheCanvas.width =
-      this.blurredImageCanvas.width =
       this.blurredLineCanvas.width =
         targetCanvas.width;
     this.height =
       this.cacheCanvas.height =
-      this.blurredImageCanvas.height =
       this.blurredLineCanvas.height =
         targetCanvas.height;
 
@@ -78,9 +85,38 @@ export default class BrushPainter {
   }
 
   updateBlurredImage() {
+    this.isBlurredImageStale = true;
+  }
+
+  // * only once a Blur stroke needs it: every stroke of any brush makes the picture stale, and all of them are drawn anew after each
+  private drawBlurredImage(lineBlurAmount = 0) {
+    const blurAmount = Math.max(BrushPainter.defaultBlurAmount, lineBlurAmount);
+    if(!this.isBlurredImageStale && blurAmount === this.blurAmount) return;
+    this.isBlurredImageStale = false;
+
+    if(blurAmount !== this.blurAmount) {
+      this.blurAmount = blurAmount;
+      const scale = IS_CANVAS_FILTER_SUPPORTED ? 1 : Math.min(1, FAST_BLUR_RADIUS / blurAmount);
+      this.blurredImageCanvas.width = Math.ceil(this.width * scale);
+      this.blurredImageCanvas.height = Math.ceil(this.height * scale);
+    }
+
+    if(!IS_CANVAS_FILTER_SUPPORTED) {
+      const {width, height} = this.blurredImageCanvas;
+      this.blurredImageCtx.clearRect(0, 0, width, height);
+      if(this.imageCanvas) this.blurredImageCtx.drawImage(this.imageCanvas, 0, 0, width, height);
+      this.blurredImageCtx.drawImage(this.cacheCanvas, 0, 0, width, height);
+      fastBlur(this.blurredImageCtx, 0, 0, width, height, FAST_BLUR_RADIUS, FAST_BLUR_ITERATIONS);
+      return;
+    }
+
     this.blurredImageCtx.clearRect(0, 0, this.width, this.height);
-    this.blurredImageCtx.filter = `blur(${this.blurAmount}px)`;
+    this.blurredImageCtx.filter = `blur(${blurAmount}px)`;
     if(this.imageCanvas) {
+      // * at the canvas's edge the blur mixes the picture with the emptiness past it, and what is painted over would show through.
+      // * A copy reaching past the edge goes under it
+      const margin = blurAmount * 3;
+      this.blurredImageCtx.drawImage(this.imageCanvas, -margin, -margin, this.width + margin * 2, this.height + margin * 2);
       this.blurredImageCtx.drawImage(this.imageCanvas, 0, 0, this.width, this.height);
     }
 
@@ -225,8 +261,9 @@ export default class BrushPainter {
         this.blurredLineCtx.strokeStyle = 'white';
         this.drawLinePath(line, this.blurredLineCtx);
 
+        this.drawBlurredImage(line.blurAmount);
         this.blurredLineCtx.globalCompositeOperation = 'source-in';
-        this.blurredLineCtx.drawImage(this.blurredImageCanvas, 0, 0);
+        this.blurredLineCtx.drawImage(this.blurredImageCanvas, 0, 0, w, h);
 
         ctx.drawImage(this.blurredLineCanvas, minX, minY, maxX, maxY, minX, minY, maxX, maxY);
         this.blurredLineCtx.globalCompositeOperation = 'source-over';

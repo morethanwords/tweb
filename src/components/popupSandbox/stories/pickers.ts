@@ -2,7 +2,7 @@ import noop from '@helpers/noop';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {defineStories} from '../registry';
-import {NOW} from '../fixtures';
+import {contactUser, NOW} from '../fixtures';
 
 defineStories('Pickers', [
   {
@@ -184,10 +184,44 @@ defineStories('Pickers', [
   },
   {
     id: 'createContact/shared',
-    title: 'New contact — from a shared contact',
+    title: 'New contact — from a shared contact, with a note',
+    fixtureOnly: true,
+    open: async() => {
+      const {default: showCreateContactPopup} = await import('@components/popups/createContact');
+      showCreateContactPopup({firstName: 'Alice', phone: '+1 555 010 0101', user: {...contactUser, pFlags: {}}});
+    }
+  },
+  {
+    id: 'createContact/checking',
+    title: 'New contact — the number is being looked up',
+    managers: {
+      appUsersManager: {resolvePhone: () => new Promise(noop)}
+    },
     open: async() => {
       const {default: showCreateContactPopup} = await import('@components/popups/createContact');
       showCreateContactPopup({firstName: 'Johnny', lastName: 'Appleseed', phone: '+1 555 010 0100'});
+    }
+  },
+  {
+    id: 'createContact/notOnTelegram',
+    title: 'New contact — the number is not on Telegram',
+    managers: {
+      appUsersManager: {resolvePhone: () => Promise.reject({type: 'PHONE_NOT_OCCUPIED'})}
+    },
+    open: async() => {
+      const {default: showCreateContactPopup} = await import('@components/popups/createContact');
+      showCreateContactPopup({firstName: 'Johnny', lastName: 'Appleseed', phone: '+1 555 010 0100'});
+    }
+  },
+  {
+    id: 'createContact/inContacts',
+    title: 'New contact — the number is in the contacts already',
+    managers: {
+      appUsersManager: {resolvePhone: () => contactUser}
+    },
+    open: async() => {
+      const {default: showCreateContactPopup} = await import('@components/popups/createContact');
+      showCreateContactPopup({firstName: 'Alice', phone: '+1 555 010 0102'});
     }
   },
   {

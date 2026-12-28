@@ -87,8 +87,7 @@ import createAppWindowIntersectionObserver from '@helpers/dom/createAppWindowInt
 import useIsOverlayActive from '@hooks/useIsOverlayActive';
 import useIsAppDocumentVisible from '@hooks/useIsAppDocumentVisible';
 import {getHeavyAnimationPromise} from '@hooks/useHeavyAnimationCheck';
-import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
-import bindManagersToAccount from '@lib/accounts/bindManagersToAccount';
+import {bindManagersToOwnAccount, getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import setNewsHiddenChannels from '@components/news/hiddenChannels';
 import cancelSelection from '@helpers/dom/cancelSelection';
 import swallowNextClick from '@helpers/dom/swallowNextClick';
@@ -313,7 +312,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
   let managers = bindManagersToSession(rootScope.managers);
   // The outgoing account still owns pending reads, timed actions and channel pins after its session ends.
-  const bindToAccount = () => bindManagersToAccount(managers, getManagersSession(managers).accountNumber);
+  const bindToAccount = () => bindManagersToOwnAccount(managers);
   let accountManagers = bindToAccount();
   const [appSettings, setAppSettings] = useAppSettings();
   const expanded = () => !!appSettings.news.expanded;

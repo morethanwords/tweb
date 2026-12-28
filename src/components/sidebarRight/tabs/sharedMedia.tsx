@@ -8,6 +8,7 @@ import ButtonIcon from '@components/buttonIcon';
 import I18n, {LangPackKey, i18n} from '@lib/langPack';
 import ButtonCorner from '@components/buttonCorner';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
+import lastItem from '@helpers/array/lastItem';
 import {getPeerProfileTitleKey, renderPeerProfile} from '@components/peerProfile';
 import {Message, MessagesFilter} from '@layer';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
@@ -715,6 +716,9 @@ const SharedMedia: Component = () => {
     if(!editTab) {
       return;
     }
+
+    // shown once the server answers: the profile may be closed, or another chat's, by then
+    editTab.openMiddleware = tab.middlewareHelper.get(() => lastItem(tab.slider.getHistory()) === tab);
 
     if(editTab instanceof hotReloadGuard.tabs.AppEditTopicTab) {
       editTab.open({peerId, threadId: tab.threadId});

@@ -7,7 +7,9 @@ import {InputState} from '@components/inputField';
 import PasswordInputField from '@components/passwordInputField';
 import showPeerPopup, {PopupPeerButton, PopupPeerOptions} from '@components/popups/peer';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
-import retryWithFreshSrp from '@appManagers/utils/account/retryWithFreshSrp';
+import retryWithFreshSrp, {isPasswordRejected} from '@appManagers/utils/account/retryWithFreshSrp';
+import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
+import {wrapWaitDuration} from '@components/wrappers/wrapDuration';
 
 type PasswordPopupBaseOptions = Omit<PopupPeerOptions, 'inputField'> & {
   button?: Omit<PopupPeerButton, 'callback'>;
@@ -60,7 +62,6 @@ export async function passwordPopup<Result>(options: PasswordPopupBaseOptions & 
         return true
       } catch(err) {
         console.error(err)
-        const type = (err as ApiError)?.type || '';
         if(options.retryWithoutPassword && !retriedWithout) {
           state = await managers.passwordManager.getState();
           if(!state.pFlags.has_password) {
@@ -76,11 +77,13 @@ export async function passwordPopup<Result>(options: PasswordPopupBaseOptions & 
           }
         }
 
-        if(type === 'PASSWORD_HASH_INVALID') {
+        const floodWait = getFloodWaitTime(err as ApiError);
+        if(isPasswordRejected(err as ApiError)) {
           passwordInputField.setState(InputState.Error, 'PASSWORD_HASH_INVALID')
           if(options.shakeOnWrongPassword) shake(passwordInputField.container)
-        } else if(type.startsWith('FLOOD_WAIT_')) {
-          passwordInputField.setState(InputState.Error, 'PasscodeLock.TooManyAttempts')
+        } else if(floodWait.hasWaitTime) {
+          // one unit: the label is a single line that does not shrink
+          passwordInputField.setState(InputState.Error, 'Login.Code.TooManyAttempts', [wrapWaitDuration(floodWait.waitTime)])
         } else if(options.rejectOtherErrors) {
           rejectedWith = err;
           return true

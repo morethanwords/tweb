@@ -356,6 +356,10 @@ const PrivacyAndSecurity: Component = () => {
         })();
       }
 
+      // the known ones came with the tab, a change made on another device follows
+      const freshGlobalPrivacy = tab.managers.appPrivacyManager.getGlobalPrivacySettings(true);
+      freshGlobalPrivacy.catch(noop);
+
       {
         const isPremiumFeaturesHidden = await apiManagerProxy.isPremiumFeaturesHidden();
         setPrivacyCaption(isPremiumFeaturesHidden ? 'GroupsAndChannelsHelp' : 'Privacy.MessagesCaption');
@@ -374,6 +378,12 @@ const PrivacyAndSecurity: Component = () => {
           rows.push({key, title, clickable});
         };
 
+        // a save the server refused leaves what was known, or the rows that wait for it would not open again
+        const setGlobalPrivacy = (privacy: Promise<GlobalPrivacySettings>) => {
+          const known = p.globalPrivacy;
+          p.globalPrivacy = privacy.catch(() => known);
+        };
+
         const openTabWithGlobalPrivacy = async(
           constructor: typeof AppPrivacyLastSeenTab,
           key: RowKey
@@ -382,7 +392,7 @@ const PrivacyAndSecurity: Component = () => {
           const subTab = tab.slider.createTab(constructor);
           subTab.open(globalPrivacy);
           subTab.eventListener.addEventListener('privacy', (privacy) => {
-            p.globalPrivacy = privacy;
+            setGlobalPrivacy(privacy);
             updatePrivacyRow(key);
           });
         };
@@ -428,7 +438,7 @@ const PrivacyAndSecurity: Component = () => {
           addRow('new_noncontact_peers_require_premium', createPremiumTitle('PrivacyMessagesTitle'), () => {
             tab.slider.createTab(hotReloadGuard.tabs.AppPrivacyMessagesTab).open({
               onSaved: (updatedPrivacy) => {
-                p.globalPrivacy = updatedPrivacy;
+                setGlobalPrivacy(updatedPrivacy);
                 updatePrivacyRow('new_noncontact_peers_require_premium');
               }
             });
@@ -518,6 +528,23 @@ const PrivacyAndSecurity: Component = () => {
           updatePrivacyRow(key as keyof typeof rowsByKeys);
         }
 
+        const known = p.globalPrivacy;
+        freshGlobalPrivacy.then((settings) => {
+          if(p.globalPrivacy !== known) return;
+          p.globalPrivacy = Promise.resolve(settings);
+          updatePrivacyRow('new_noncontact_peers_require_premium');
+        }, noop);
+
+        // what is known shows at once, the rules changed since come as `privacy_update`; the last three show only inside the rows' own screens
+        for(const key of [
+          ...Object.keys(rowsByKeys).filter((key) => key.startsWith('inputPrivacy')) as InputPrivacyKey['_'][],
+          'inputPrivacyKeyAddedByPhone',
+          'inputPrivacyKeyPhoneP2P',
+          'inputPrivacyKeyNoPaidMessages'
+        ] as const) {
+          tab.managers.appPrivacyManager.getPrivacy(key, true).catch(noop);
+        }
+
         tab.listenerSetter.add(rootScope)('privacy_update', (update) => {
           updatePrivacyRow(convertKeyToInputKey(update.key._) as any);
         });
@@ -544,7 +571,7 @@ const PrivacyAndSecurity: Component = () => {
           if(enabled === undefined || enabled === archiveAndMuteSignal[0]()) return;
           return tab.managers.appPrivacyManager.editGlobalPrivacySettings({
             pFlags: {archive_and_mute_new_noncontact_peers: archiveAndMuteSignal[0]() || undefined}
-          });
+          }).catch((err) => toastError(err, 'save archive and mute error', tab.managers));
         }, {once: true});
 
         const promise = Promise.all([
@@ -567,6 +594,12 @@ const PrivacyAndSecurity: Component = () => {
         });
 
         promises.push(promise);
+
+        Promise.all([freshGlobalPrivacy, promise]).then(([settings]) => {
+          if(destroyed || enabled !== archiveAndMuteSignal[0]()) return;
+          enabled = !!settings.pFlags.archive_and_mute_new_noncontact_peers;
+          archiveAndMuteSignal[1](enabled);
+        }, noop);
       }
 
       {

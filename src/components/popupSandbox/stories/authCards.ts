@@ -88,6 +88,18 @@ const passwordManager = {
   }
 };
 
+const refusedPhone = (type: Parameters<typeof refuse>[0]) => ({
+  ...managers,
+  appAccountManager: {
+    ...managers.appAccountManager,
+    sendCode: refuse(type),
+    initPasskeyLogin: phoneCardManagers.initPasskeyLogin
+  },
+  apiManager: {
+    getNearestDc: phoneCardManagers.getNearestDc
+  }
+});
+
 // Keep the auth cards fixture-only. They persist their step on mount, which could put a signed-in session back on the login screen.
 defineStories('SIGN IN', [
   {
@@ -95,17 +107,15 @@ defineStories('SIGN IN', [
     title: 'Phone number: too many attempts',
     surface,
     fixtureOnly: true,
-    managers: {
-      ...managers,
-      appAccountManager: {
-        ...managers.appAccountManager,
-        sendCode: refuse('FLOOD_WAIT_22098'),
-        initPasskeyLogin: phoneCardManagers.initPasskeyLogin
-      },
-      apiManager: {
-        getNearestDc: phoneCardManagers.getNearestDc
-      }
-    },
+    managers: refusedPhone('FLOOD_WAIT_22098'),
+    open: () => mount({_: 'authStateSignIn'})
+  },
+  {
+    id: 'auth/phoneNumberFlood',
+    title: 'Phone number: account re-created too often',
+    surface,
+    fixtureOnly: true,
+    managers: refusedPhone('PHONE_NUMBER_FLOOD'),
     open: () => mount({_: 'authStateSignIn'})
   },
   {

@@ -144,6 +144,48 @@ describe('a row of the Links tab', () => {
     return printedAddress(row).textContent;
   };
 
+  test('hides what is under a spoiler in the message that stands for a description', async() => {
+    const text = 'https://example.com it was John';
+    const row = await renderRow(makeMessage(text, [
+      {_: 'messageEntityUrl', offset: 0, length: 19},
+      {_: 'messageEntitySpoiler', offset: 27, length: 4}
+    ]));
+    const description = row.querySelector('.search-super-link-description')!.textContent;
+    expect(description).toContain('it was');
+    expect(description).not.toContain('John');
+  });
+
+  test('does not print the address of a link that is under a spoiler itself', async() => {
+    const row = await renderRow(makeMessage('see https://example.com/secret', [
+      {_: 'messageEntitySpoiler', offset: 4, length: 26},
+      {_: 'messageEntityUrl', offset: 4, length: 26}
+    ]));
+    expect(row.textContent).not.toContain('secret');
+    expect(row.querySelector('.row-subtitle a')).toBeNull();
+    expect(press(row.querySelector('.row-title')!)).toBe(false);
+    expect(showMaskedAlert.mock.calls[0][0]).toBe(row);
+  });
+
+  test('does not print an e-mail address that is under a spoiler', async() => {
+    const email = 'winner@example.com';
+    const entities: MessageEntity[] = [{_: 'messageEntityEmail', offset: 4, length: email.length}];
+    const shown = await renderRow(makeMessage('see ' + email, entities));
+    expect(shown.textContent).toContain('winner');
+
+    const hidden = await renderRow(makeMessage('see ' + email, [{_: 'messageEntitySpoiler', offset: 4, length: email.length}, ...entities]));
+    expect(hidden.textContent).not.toContain('winner');
+    expect(hidden.querySelector('.row-subtitle a')).toBeNull();
+  });
+
+  test('makes no link of its own out of an address half hidden by a spoiler', async() => {
+    const row = await renderRow(makeMessage(`see ${WHITELISTED_URL}`, [
+      {_: 'messageEntityUrl', offset: 4, length: WHITELISTED_URL.length},
+      {_: 'messageEntitySpoiler', offset: 4 + 'https://telegram.org/'.length, length: WHITELISTED_URL.length - 'https://telegram.org/'.length}
+    ]));
+    expect(row.href).toBe(WHITELISTED_URL);
+    expect(row.querySelector('.search-super-link-description a')).toBeNull();
+  });
+
   test('prints the address decoded, but not the characters it is not drawn as', async() => {
     const text = await printAddress('https://x.test/%E2%81%A9%E2%80%8Fhttps://paypal.com/?%E2%80%8E%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82');
     expect(text).not.toMatch(/[⁦-⁩‪-‮]/);

@@ -18,6 +18,7 @@ import SwipeHandler, {getEvent} from '@components/swipeHandler';
 
 import {HistoryItem, useMediaEditorContext} from '@components/mediaEditor/context';
 import {NumberPair, ResizableLayer, ResizableLayerProps} from '@components/mediaEditor/types';
+import {getKeptRotation, getShownRotation} from '@components/mediaEditor/utils';
 import useIsMobile from '@components/mediaEditor/useIsMobile';
 
 import StickerLayerContent from '@components/mediaEditor/canvas/stickerLayerContent';
@@ -82,7 +83,7 @@ export default function ResizableLayers() {
     const newResizableLayer = {
       id: context.resizableLayersSeed++,
       position: normalizePoint(point),
-      rotation: -transform.rotation,
+      rotation: getKeptRotation(0, transform),
       scale: 1 / transform.scale,
       type: 'text',
       textInfo: {...editorState.currentTextLayerInfo}
@@ -179,7 +180,7 @@ export function ResizableContainer(props: ParentProps<ResizableLayerProps>) {
 
   const processedLayer = createMemo(() => ({
     position: processPoint(props.layer.position),
-    rotation: props.layer.rotation + mediaState.rotation,
+    rotation: getShownRotation(props.layer.rotation, mediaState),
     scale: editorState.finalTransform.scale * props.layer.scale
   }));
 
@@ -371,7 +372,7 @@ function useResizeHandles({
           const scale = Math.hypot(resizedVector[0], resizedVector[1]) / Math.hypot(initialVector[0], initialVector[1]);
 
           modifyMutable(layer, produce(s => {
-            s.rotation = rotationFromHorizon - mediaState.rotation;
+            s.rotation = getKeptRotation(rotationFromHorizon, mediaState);
             s.scale = scale;
           }));
         },
@@ -429,6 +430,9 @@ function useContextMenu({container, layer, actionsButton}: UseContextMenuArgs) {
     const point = processPoint(layer.position);
     layer.position = normalizePoint([point[0] + x, point[1] + y]);
   };
+  const rotate = (angle: number) => {
+    layer.rotation = getKeptRotation(getShownRotation(layer.rotation, mediaState) + angle, mediaState);
+  };
 
   function onClick() {
     const layers = mediaState.resizableLayers;
@@ -468,7 +472,7 @@ function useContextMenu({container, layer, actionsButton}: UseContextMenuArgs) {
         {iconElement: physicalArrow('next'), text: 'MediaEditor.MoveRight', onClick: () => move(10, 0)},
         {icon: 'plus', text: 'MediaEditor.EnlargeLayer', onClick: () => layer.scale *= 1.1},
         {icon: 'minus', text: 'MediaEditor.ShrinkLayer', onClick: () => layer.scale /= 1.1},
-        {icon: 'rotate', text: 'MediaEditor.RotateLayer', onClick: () => layer.rotation += Math.PI / 12}
+        {icon: 'rotate', text: 'MediaEditor.RotateLayer', onClick: () => rotate(Math.PI / 12)}
       ] as ButtonMenuItemOptionsVerifiable[] : []),
       {
         icon: 'delete',

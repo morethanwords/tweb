@@ -56,6 +56,9 @@ export default class TDrag {
   }
 
   onDragStart = (e: any) => {
+    // the browser's menu can take the release of the right button, and the drag would go on without it
+    if(e.button) return;
+
     this.skipMoveEnd = true;
     clearTimeout(this.pointerTimeout);
 

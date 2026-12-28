@@ -22,7 +22,7 @@ import AuthCard from '@/pages/AuthCard';
 import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
-import tooManyAttempts from '@/pages/tooManyAttempts';
+import loginError from '@/pages/loginError';
 
 if(import.meta.hot) import.meta.hot.accept();
 
@@ -211,7 +211,7 @@ export default function SignQRCard(_props: {spec: Spec}) {
           console.error('SignQRCard: default error:', err);
           stopped = true;
           stickerHost.replaceChildren(); // the spinner, or a code that has run out
-          setError(tooManyAttempts(err as ApiError) ?? i18n('Error.AnError'));
+          setError(loginError(err as ApiError));
           break;
       }
 

@@ -2,9 +2,11 @@ import {InputPrivacyKey, InputPrivacyRule, PrivacyRule, PrivacyKey, GlobalPrivac
 import isSensitiveContentBlocked from '@helpers/isSensitiveContentBlocked';
 import convertInputKeyToKey from '@helpers/string/convertInputKeyToKey';
 import {AppManager} from '@appManagers/manager';
+import getPrivacyRulesDetails from '@appManagers/utils/privacy/getPrivacyRulesDetails';
 import App from '@config/app';
 import Schema from '@lib/mtproto/schema';
 import noop from '@helpers/noop';
+import deepEqual from '@helpers/object/deepEqual';
 import {IgnoredRestrictionReasons, makeIgnoredRestrictionReasons, SENSITIVE_RESTRICTION_REASON} from '@helpers/restrictions';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import createSerializedQueue, {SerializedQueue} from '@helpers/createSerializedQueue';
@@ -37,12 +39,22 @@ export class AppPrivacyManager extends AppManager {
   private contentSettingsRequest = 0;
   private contentSettingsAnswered = 0;
 
+  // * after a difference too long: the updates of the rules changed meanwhile never come, and a screen saves the whole list it shows
+  public clear = () => {
+    this.privacy = {};
+  };
+
   protected after() {
     this.apiUpdatesManager.addMultipleEventsListeners({
       updatePrivacy: (update) => {
         const key = update.key._;
+        const known = this.privacy[key];
         this.privacy[key] = update.rules;
         this.rootScope.dispatchEvent('privacy_update', update);
+
+        if(key === 'privacyKeyStatusTimestamp' && !deepEqual(known, update.rules)) {
+          this.reloadStatuses(Array.isArray(known) ? known : [], update.rules);
+        }
       }
     });
 
@@ -67,6 +79,19 @@ export class AppPrivacyManager extends AppManager {
       this.contentSettings ??= state.accountContentSettings?.value;
       this.refreshIgnoredRestrictionReasons();
     });
+  }
+
+  private reloadStatuses(oldRules: PrivacyRule[], newRules: PrivacyRule[]) {
+    this.appUsersManager.reloadContactsStatuses().catch(noop);
+
+    // * the ones no longer hidden from may be no contacts, whom the statuses above leave out (tdlib asks for them apart)
+    const disallowed = getPrivacyRulesDetails(newRules).disallowPeers.users;
+    const allowedAgain = getPrivacyRulesDetails(oldRules).disallowPeers.users.filter((userId) => {
+      return !disallowed.includes(userId) && this.appUsersManager.hasUser(userId);
+    });
+    if(allowedAgain.length) {
+      this.appUsersManager.getApiUsers(allowedAgain).catch(noop);
+    }
   }
 
   public setPrivacy(inputKey: InputPrivacyKey['_'], rules: InputPrivacyRule[]) {
@@ -94,23 +119,40 @@ export class AppPrivacyManager extends AppManager {
     }));
   }
 
-  public getPrivacy(inputKey: InputPrivacyKey['_']) {
+  /** `overwrite`: for a screen that shows the rules - an update of them can be missed */
+  public getPrivacy(inputKey: InputPrivacyKey['_'], overwrite?: boolean): Promise<PrivacyRule[]> {
     const privacyKey: PrivacyKey['_'] = convertInputKeyToKey(inputKey) as any;
-    const rules = this.privacy[privacyKey];
-    if(rules) {
-      return Promise.resolve(rules);
+    // * an answer asked for before `clear` may be as old as what it dropped
+    const cache = this.privacy;
+    const known = cache[privacyKey];
+    if(known instanceof Promise || (known && !overwrite)) {
+      return Promise.resolve(known);
     }
 
-    const promise: Promise<PrivacyRule[]> = this.privacy[privacyKey] = forgetFailedRequest(this.apiManager.invokeApi('account.getPrivacy', {
+    const request = this.apiManager.invokeApi('account.getPrivacy', {
       key: {
         _: inputKey
       }
     }).then((privacyRules) => {
       this.appUsersManager.saveApiUsers(privacyRules.users);
       this.appChatsManager.saveApiChats(privacyRules.chats);
+      return privacyRules.rules;
+    });
 
-      return keepAnswer(promise, this.privacy[privacyKey], privacyRules.rules, (rules) => this.privacy[privacyKey] = rules);
-    }), () => this.privacy[privacyKey], () => delete this.privacy[privacyKey]);
+    if(known) {
+      return request.then((rules) => {
+        // as an update, for what depends on the rules (others' last seen) to follow
+        if(this.privacy === cache) {
+          this.apiUpdatesManager.processLocalUpdate({_: 'updatePrivacy', key: {_: privacyKey}, rules});
+        }
+
+        return rules;
+      });
+    }
+
+    const promise: Promise<PrivacyRule[]> = cache[privacyKey] = forgetFailedRequest(request.then((rules) => {
+      return keepAnswer(promise, cache[privacyKey], rules, (rules) => cache[privacyKey] = rules);
+    }), () => cache[privacyKey], () => delete cache[privacyKey]);
 
     return promise;
   }
@@ -118,10 +160,16 @@ export class AppPrivacyManager extends AppManager {
   private globalPrivacy: GlobalPrivacySettings | Promise<GlobalPrivacySettings> | undefined;
   private globalPrivacySaves = createSerializedQueue();
 
-  public getGlobalPrivacySettings() {
+  /** `overwrite`: for a screen that shows the settings - no update tells of a change made on another device */
+  public getGlobalPrivacySettings(overwrite?: boolean) {
     // Must return synchronously when cached: the chat input's acknowledged check relies on it
     if(this.globalPrivacy && !(this.globalPrivacy instanceof Promise)) {
-      return this.globalPrivacy;
+      if(!overwrite) return this.globalPrivacy;
+      return this.apiManager.invokeApi('account.getGlobalPrivacySettings').then((settings) => {
+        this.globalPrivacy = settings;
+        this.rootScope.dispatchEvent('global_privacy_update', settings);
+        return settings;
+      });
     }
     if(this.globalPrivacy) return this.globalPrivacy;
     const promise: Promise<GlobalPrivacySettings> = this.globalPrivacy = forgetFailedRequest(this.apiManager.invokeApi('account.getGlobalPrivacySettings').then((settings) => {

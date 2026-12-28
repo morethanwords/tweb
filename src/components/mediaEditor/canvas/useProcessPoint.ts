@@ -15,6 +15,7 @@ export default function useProcessPoint(densityAware = true) {
     const [w, h] = size();
 
     const transform = editorState.finalTransform;
+    point = [point[0] * transform.flip[0], point[1] * transform.flip[1]];
     const r = [Math.sin(-transform.rotation), Math.cos(-transform.rotation)];
     point = [point[0] * r[1] + point[1] * r[0], point[1] * r[1] - point[0] * r[0]];
     point = [

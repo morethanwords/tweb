@@ -2,7 +2,7 @@
 import '@helpers/peerIdPolyfill';
 import {describe, expect, test, vi} from 'vitest';
 import type {Message} from '@layer';
-import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
+import {applyLocalLangPack, installLocalStrings} from '@/tests/helpers/localLangPack';
 
 const MARKUP_TITLE = '<img src=x onerror="window.copiedMarkupRan = true">';
 
@@ -25,6 +25,33 @@ vi.mock('@helpers/date', async(importOriginal) => {
 import {createMessageCopyText, createMessageWithPreviousCopyText} from '@components/chat/bubbleParts/adminLogsResolver/copyTextHelpers';
 
 describe('admin log copyTextHelpers', () => {
+  test('a message withheld here gives its reason to copy, not its text nor the one before', async() => {
+    const message = (text: string, withheld?: boolean) => ({
+      _: 'message',
+      message: text,
+      pFlags: {},
+      restriction_reason: withheld ? [{_: 'restrictionReason', platform: 'all', reason: 'terms', text: 'Not available'}] : undefined
+    }) as any as Message.message;
+
+    const deleted = await createMessageCopyText(0, 1, message('Deleted', true), () => 'deleted');
+    expect(deleted.text).toMatch(/\nNot available$/);
+
+    const edited = await createMessageWithPreviousCopyText(0, 1, message('New', true), message('Old'), () => 'edited', () => 'Original');
+    expect(edited.text).toMatch(/\nNot available$/);
+  });
+
+  test('a previous text that was empty is copied as such', async() => {
+    installLocalStrings();
+    const message = (text: string, rich_message?: object) => ({_: 'message', message: text, pFlags: {}, rich_message}) as any as Message.message;
+    const copy = async(previous: Message.message) => {
+      return (await createMessageWithPreviousCopyText(0, 1, message('New'), previous, () => 'edited', () => 'Original')).text;
+    };
+
+    expect(await copy(message(''))).toMatch(/\nNew\n\nOriginal:\nEmpty$/);
+    // the text of a rich message is not in `message`
+    expect(await copy(message('', {_: 'richMessage', blocks: []}))).not.toContain('Empty');
+  });
+
   test('an admin log copy holds the actor\'s name as text', async() => {
     const message = (text: string): Message.message => ({
       _: 'message',

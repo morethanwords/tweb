@@ -5,16 +5,22 @@ import {InputFieldTsx} from '@components/inputFieldTsx';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import wrapStickerEmoji from '@components/wrappers/stickerEmoji';
 import Section from '@components/section';
+import {putPreloader} from '@components/putPreloader';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
+import toggleDisability from '@helpers/dom/toggleDisability';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppTwoStepVerificationHintTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import openPasswordSet from '@components/sidebarLeft/tabs/2fa/openPasswordSet';
 
 const TwoStepVerificationHint: Component = () => {
   const [tab] = useSuperTab<typeof AppTwoStepVerificationHintTab>();
   const {state, plainPassword, newPassword} = tab.payload;
 
   let inputField!: InputField;
+  let btnContinue!: HTMLButtonElement;
+  let btnSkip!: HTMLButtonElement;
 
   const stickerContainer = document.createElement('div');
   wrapStickerEmoji({
@@ -29,9 +35,31 @@ const TwoStepVerificationHint: Component = () => {
       cancelEvent(e);
     }
 
+    // * Enter in the field comes here past the buttons
+    if(btnContinue.hasAttribute('disabled')) {
+      return;
+    }
+
     const hint = saveHint ? inputField.value : undefined;
     if(hint && newPassword === hint) {
       toastNew({langPackKey: 'PasswordAsHintError'});
+      return;
+    }
+
+    // * an email given along with the password holds the new password back until it is confirmed, so the one linked
+    // * already is left alone, as on Android. No `email` at all: an empty one takes it away
+    if(state.pFlags.has_recovery) {
+      const toggle = toggleDisability([btnContinue, btnSkip], true);
+      const d = putPreloader(saveHint ? btnContinue : btnSkip);
+      tab.managers.passwordManager.updateSettings({
+        hint,
+        currentPassword: plainPassword,
+        newPassword
+      }).then(() => openPasswordSet(tab, 'password'), (err) => {
+        toggle();
+        d.remove();
+        toastError(err, 'password set error', tab.managers);
+      });
       return;
     }
 
@@ -71,8 +99,9 @@ const TwoStepVerificationHint: Component = () => {
           label="TwoStepAuth.SetupHintPlaceholder"
           instanceRef={(ref) => inputField = ref}
         />
-        <Button primaryFilled text="Continue" onClick={onContinueClick} />
+        <Button ref={btnContinue} primaryFilled text="Continue" onClick={onContinueClick} />
         <Button
+          ref={btnSkip}
           class="btn-primary btn-secondary btn-primary-transparent primary"
           text="YourEmailSkip"
           onClick={onSkipClick}

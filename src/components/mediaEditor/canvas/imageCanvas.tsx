@@ -1,6 +1,6 @@
 import initVideoPlayback from '@components/mediaEditor/canvas/initVideoPlayback';
 import {useMediaEditorContext} from '@components/mediaEditor/context';
-import {cleanupWebGl, getDrawOptions, snapToAvailableQuality, snapToViewport} from '@components/mediaEditor/utils';
+import {cleanupWebGl, getDrawOptions, getQualitySide, snapToAvailableQuality, snapToViewport} from '@components/mediaEditor/utils';
 import {draw} from '@components/mediaEditor/webgl/draw';
 import {initWebGL} from '@components/mediaEditor/webgl/initWebGL';
 import createMiddleware from '@helpers/solid/createMiddleware';
@@ -63,7 +63,7 @@ export default function ImageCanvas() {
       editorState.mediaRatio = mediaRatio;
 
       if(!mediaState.videoQuality) {
-        const videoQuality = snapToAvailableQuality(payload.media.height);
+        const videoQuality = snapToAvailableQuality(getQualitySide([payload.media.width, payload.media.height], mediaType));
         actions.updateMediaStateClone(state => {
           state.videoQuality = videoQuality;
         });

@@ -204,7 +204,7 @@ function EditChatForm(props: {
 
   const avatarEdit = new AvatarEdit((payload) => {
     uploadAvatar = payload;
-    setHasAvatarPreview(true);
+    setHasAvatarPreview(!!payload);
   }, {isForum: isForum()});
 
   const isDirty = createMemo(() => {

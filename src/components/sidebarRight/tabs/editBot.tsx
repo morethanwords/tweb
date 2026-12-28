@@ -88,7 +88,7 @@ function EditBotForm(props: {data: EditBotData}) {
 
   const avatarEdit = new AvatarEdit((payload) => {
     uploadAvatar = payload;
-    setHasAvatarPreview(true);
+    setHasAvatarPreview(!!payload);
   });
   const profileChanged = () => {
     return firstName() !== props.data.user.first_name ||

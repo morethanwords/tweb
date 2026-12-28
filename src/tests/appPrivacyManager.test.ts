@@ -1,5 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
-import {GlobalPrivacySettings, PrivacyRule} from '@layer';
+import {GlobalPrivacySettings, PrivacyKey, PrivacyRule} from '@layer';
 import {AppPrivacyManager} from '@appManagers/appPrivacyManager';
 import deferredPromise from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';
@@ -11,6 +11,8 @@ function createManager(invokeApi: (method: string, params?: any) => Promise<any>
   let onUpdatePrivacy: (update: any) => void;
   const manager = new AppPrivacyManager();
   const apiManager = {invokeApi: vi.fn(invokeApi)};
+  const reloadContactsStatuses = vi.fn().mockResolvedValue(undefined);
+  const getApiUsers = vi.fn().mockResolvedValue([]);
   Object.assign(manager as any, {
     rootScope: {addEventListener: noop, dispatchEvent: noop},
     apiUpdatesManager: {
@@ -18,7 +20,7 @@ function createManager(invokeApi: (method: string, params?: any) => Promise<any>
       processLocalUpdate: (update: any) => onUpdatePrivacy(update)
     },
     appStateManager: {getState: () => new Promise(() => {})},
-    appUsersManager: {saveApiUsers: noop},
+    appUsersManager: {saveApiUsers: noop, hasUser: () => true, reloadContactsStatuses, getApiUsers},
     appChatsManager: {saveApiChats: noop},
     apiManager
   });
@@ -27,7 +29,11 @@ function createManager(invokeApi: (method: string, params?: any) => Promise<any>
   return {
     manager,
     invokeApi: apiManager.invokeApi,
-    updatePrivacy: (rules: PrivacyRule[]) => onUpdatePrivacy({_: 'updatePrivacy', key: {_: 'privacyKeyChatInvite'}, rules})
+    reloadContactsStatuses,
+    getApiUsers,
+    updatePrivacy: (rules: PrivacyRule[], key: PrivacyKey['_'] = 'privacyKeyChatInvite') => {
+      onUpdatePrivacy({_: 'updatePrivacy', key: {_: key}, rules});
+    }
   };
 }
 
@@ -149,6 +155,93 @@ describe('AppPrivacyManager.getPrivacy', () => {
   });
 });
 
+describe('AppPrivacyManager: asked anew by a screen', () => {
+  const OLDER_SETTINGS: GlobalPrivacySettings = {_: 'globalPrivacySettings', pFlags: {}};
+  const NEWER_SETTINGS: GlobalPrivacySettings = {_: 'globalPrivacySettings', pFlags: {hide_read_marks: true}};
+
+  it('gives and keeps the rules changed on another device', async() => {
+    const {manager, invokeApi, reloadContactsStatuses} = createManager(vi.fn()
+    .mockResolvedValueOnce(privacyRules(OLDER_RULES))
+    .mockResolvedValue(privacyRules(NEWER_RULES)));
+    await manager.getPrivacy('inputPrivacyKeyStatusTimestamp');
+
+    expect(await manager.getPrivacy('inputPrivacyKeyStatusTimestamp', true)).toEqual(NEWER_RULES);
+    expect(await manager.getPrivacy('inputPrivacyKeyStatusTimestamp')).toEqual(NEWER_RULES);
+    expect(invokeApi).toHaveBeenCalledTimes(2);
+    // * others' last seen follows the rules, and the update that may still come tells nothing new
+    expect(reloadContactsStatuses).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what is known when the request fails', async() => {
+    const {manager} = createManager(vi.fn()
+    .mockResolvedValueOnce(privacyRules(OLDER_RULES))
+    .mockResolvedValueOnce(OLDER_SETTINGS)
+    .mockRejectedValue({type: 'NETWORK_BAD_REQUEST'}));
+    await manager.getPrivacy('inputPrivacyKeyChatInvite');
+    await manager.getGlobalPrivacySettings();
+
+    await expect(manager.getPrivacy('inputPrivacyKeyChatInvite', true)).rejects.toBeTruthy();
+    await expect(manager.getGlobalPrivacySettings(true)).rejects.toBeTruthy();
+    expect(await manager.getPrivacy('inputPrivacyKeyChatInvite')).toEqual(OLDER_RULES);
+    expect(manager.getGlobalPrivacySettings()).toEqual(OLDER_SETTINGS);
+  });
+
+  it('gives the global settings changed on another device, the known ones staying at hand meanwhile', async() => {
+    const {manager} = createManager(vi.fn()
+    .mockResolvedValueOnce(OLDER_SETTINGS)
+    .mockResolvedValue(NEWER_SETTINGS));
+    await manager.getGlobalPrivacySettings();
+
+    const again = manager.getGlobalPrivacySettings(true);
+    expect(manager.getGlobalPrivacySettings()).toBe(OLDER_SETTINGS);
+    expect(await again).toEqual(NEWER_SETTINGS);
+    expect(manager.getGlobalPrivacySettings()).toEqual(NEWER_SETTINGS);
+  });
+});
+
+describe('AppPrivacyManager: who sees my last seen changes', () => {
+  const NOBODY: PrivacyRule[] = [{_: 'privacyValueDisallowAll'}];
+  const EVERYBODY: PrivacyRule[] = [{_: 'privacyValueAllowAll'}];
+
+  async function setup(known: PrivacyRule[]) {
+    const created = createManager(() => Promise.resolve(privacyRules(known)));
+    await created.manager.getPrivacy('inputPrivacyKeyStatusTimestamp');
+    return created;
+  }
+
+  it('asks for the contacts\' statuses anew, once for the save and the update that repeats it', async() => {
+    const {updatePrivacy, reloadContactsStatuses, getApiUsers} = await setup(NOBODY);
+
+    updatePrivacy(EVERYBODY, 'privacyKeyStatusTimestamp');
+    updatePrivacy([{_: 'privacyValueAllowAll'}], 'privacyKeyStatusTimestamp');
+
+    expect(reloadContactsStatuses).toHaveBeenCalledTimes(1);
+    expect(getApiUsers).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing for the same rules or another key', async() => {
+    const {updatePrivacy, reloadContactsStatuses} = await setup(NOBODY);
+    updatePrivacy([{_: 'privacyValueDisallowAll'}], 'privacyKeyStatusTimestamp');
+    updatePrivacy(NOBODY, 'privacyKeyChatInvite');
+    updatePrivacy(EVERYBODY, 'privacyKeyChatInvite');
+    expect(reloadContactsStatuses).not.toHaveBeenCalled();
+  });
+
+  it('asks for them after a change of rules not read here before', () => {
+    const {updatePrivacy, reloadContactsStatuses} = createManager(() => Promise.resolve(privacyRules(NOBODY)));
+    updatePrivacy(EVERYBODY, 'privacyKeyStatusTimestamp');
+    expect(reloadContactsStatuses).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the ones it is no longer hidden from', async() => {
+    const {updatePrivacy, getApiUsers} = await setup([{_: 'privacyValueDisallowUsers', users: [10, 20]}, ...EVERYBODY]);
+
+    updatePrivacy([{_: 'privacyValueDisallowUsers', users: [20]}, ...EVERYBODY], 'privacyKeyStatusTimestamp');
+
+    expect(getApiUsers).toHaveBeenCalledExactlyOnceWith([10]);
+  });
+});
+
 describe('AppPrivacyManager.getGlobalPrivacySettings', () => {
   it('keeps the settings of a save answered while they are asked for, and gives them to the caller', async() => {
     const {manager, sent} = createSavingManager();
@@ -166,6 +259,39 @@ describe('AppPrivacyManager.getGlobalPrivacySettings', () => {
     expect(kept.pFlags).toEqual({hide_read_marks: true});
     expect(await asked).toBe(kept);
     expect(manager.getGlobalPrivacySettings()).toBe(kept);
+  });
+});
+
+describe('AppPrivacyManager.clear', () => {
+  it('has the rules asked for anew once their updates could have been missed', async() => {
+    let rules = OLDER_RULES;
+    const {manager} = createManager(async() => privacyRules(rules));
+    expect(await manager.getPrivacy('inputPrivacyKeyChatInvite')).toEqual(OLDER_RULES);
+
+    rules = NEWER_RULES;
+    // * as `apiUpdatesManager` does after a difference too long
+    manager.clear?.();
+    expect(await manager.getPrivacy('inputPrivacyKeyChatInvite')).toEqual(NEWER_RULES);
+  });
+
+  it.each([['the first request', false], ['a refresh', true]])('is not undone by the answer of %s sent before it', async(_, isRefresh) => {
+    const answers: ((rules: PrivacyRule[]) => void)[] = [];
+    const {manager} = createManager(() => new Promise((resolve) => answers.push((rules) => resolve(privacyRules(rules)))));
+    let asked = manager.getPrivacy('inputPrivacyKeyChatInvite');
+    if(isRefresh) {
+      answers.shift()!([{_: 'privacyValueDisallowAll'}]);
+      await asked;
+      asked = manager.getPrivacy('inputPrivacyKeyChatInvite', true);
+    }
+
+    manager.clear();
+    answers.shift()!(OLDER_RULES);
+    await asked;
+
+    const again = manager.getPrivacy('inputPrivacyKeyChatInvite');
+    expect(answers).toHaveLength(1);
+    answers[0](NEWER_RULES);
+    expect(await again).toEqual(NEWER_RULES);
   });
 });
 

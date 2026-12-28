@@ -147,7 +147,7 @@ function EditCommunityForm(props: {
     }
 
     uploadAvatar = payload;
-    setHasAvatarPreview(true);
+    setHasAvatarPreview(!!payload);
   });
   const openAddChat = () => {
     tab.slider.createTab(hotReloadGuard.tabs.AppAddChatToCommunityTab).open({communityId});

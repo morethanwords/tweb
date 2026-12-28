@@ -2,7 +2,7 @@ import type {MediaSearchContext} from '@components/appMediaPlaybackController';
 import type {Message} from '@layer';
 import type {MessagesStorageKey, MyMessage, RequestHistoryOptions} from '@appManagers/appMessagesManager';
 import {ReadingManagers} from '@lib/managers';
-import {isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
+import isMessageRestricted, {isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import forEachReverse from '@helpers/array/forEachReverse';
@@ -138,6 +138,7 @@ export default class SearchListLoader<Item extends {mid: number, peerId: PeerId}
     if(this.searchContext !== searchContext) {
       return [];
     }
+    filtered = filtered.filter((message) => !isMessageRestricted(message));
     if(searchContext.skipSensitive) {
       filtered = filtered.filter((message) => !isMessageSensitive(message));
     }

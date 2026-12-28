@@ -68,6 +68,24 @@ describe('a user\'s status reaches the tabs\' copy', () => {
 
     expect(mirrored()).toBe('userStatusOffline');
   });
+
+  test('when the contacts\' statuses are asked for anew, my own left as it is', async() => {
+    const {manager, user, mirrored} = setup({_: 'userStatusRecently', pFlags: {}});
+    const myId = 1 as UserId;
+    const me = {_: 'user', id: myId, pFlags: {self: true}, status: online()} as User.user;
+    (manager as any).users[myId] = me;
+    (manager as any).rootScope.myId = myId.toPeerId(false);
+    (manager as any).apiManager = {invokeApiSingleProcess: async({processResult}: any) => processResult([
+      {_: 'contactStatus', user_id: USER_ID, status: offline()},
+      {_: 'contactStatus', user_id: myId, status: offline()}
+    ])};
+
+    await manager.reloadContactsStatuses();
+
+    expect(user.status?._).toBe('userStatusOffline');
+    expect(mirrored()).toBe('userStatusOffline');
+    expect(me.status?._).toBe('userStatusOnline');
+  });
 });
 
 describe('a status made here keeps its time when the user is saved again', () => {
@@ -107,5 +125,30 @@ describe('a status made here keeps its time when the user is saved again', () =>
     (manager as any).saveUserStatus(user.status);
 
     expect((user.status as UserStatus.userStatusOffline).was_online).toBe(was_online);
+  });
+});
+
+describe('a hidden last seen stays hidden after the user is seen active', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test.each([
+    ['userStatusRecently', {}],
+    ['userStatusRecently', {by_me: true}],
+    ['userStatusLastWeek', {by_me: true}],
+    ['userStatusLastMonth', {}]
+  ] as const)('%s %o', (_, pFlags) => {
+    vi.useFakeTimers();
+    const {manager, user, mirrored} = setup({_, pFlags} as UserStatus);
+
+    manager.forceUserOnline(USER_ID);
+    expect(mirrored()).toBe('userStatusOnline');
+
+    vi.advanceTimersByTime(62e3);
+    (manager as any).updateUsersStatuses();
+
+    expect(user.status).toEqual({_: 'userStatusRecently', pFlags});
+    expect(mirrored()).toBe('userStatusRecently');
   });
 });

@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
 const mirror = vi.hoisted(() => new Map<string, any>());
@@ -18,7 +18,10 @@ vi.mock('@lib/rootScope', () => ({default: {
   dispatchEvent: () => {},
   managers: {
     appSavedMusicManager: {
-      getSavedMusic: async(_userId: UserId, offset: number) => ({count: savedMusic.length, documents: savedMusic.slice(offset)})
+      getSavedMusic: async(_userId: UserId, offset: number, limit?: number) => ({
+        count: savedMusic.length,
+        documents: savedMusic.slice(offset, limit && offset + limit)
+      })
     },
     appPeersManager: {getOutputPeer: async(): Promise<any> => ({_: 'inputPeerSelf'})}
   }
@@ -571,4 +574,22 @@ describe('a play the browser refuses', () => {
     expect(refused).toBe(2);
     expect(unhandled).toEqual([]);
   });
+});
+
+test('a track removed from the profile music does not make the list skip the one after the loaded ones', async() => {
+  const initial = savedMusic.slice();
+  onTestFinished(() => void savedMusic.splice(0, savedMusic.length, ...initial));
+  savedMusic.push(...[3, 4, 5].map((id) => ({...savedMusic[0], id: 'saved' + id})));
+  const loader = await createPlaylist();
+  const shown: string[] = [];
+  loader.onNewDocs = (docs) => shown.push(...docs.map((doc) => '' + doc.id));
+  loader.setOptions({loadCount: 2, loadWhenLeft: 0});
+  await loader.load(true);
+  expect(shown).toEqual(['saved1', 'saved2']);
+
+  savedMusic.shift();
+  loader.onRemoved?.('saved1');
+  await loader.load(true);
+  expect(shown).toEqual(['saved1', 'saved2', 'saved3', 'saved4']);
+  expect(loader.getNext().map((item) => item.mid)).not.toContain(loader.getFakeMid('saved1'));
 });

@@ -36,7 +36,7 @@ export default function EmailSetupCodeCard(props: {spec: Spec}) {
         purpose={{_: 'emailVerifyPurposeLoginSetup', phone_number, phone_code_hash}}
         sentCode={sentCode}
         onExpired={backToEmail}
-        onError={(err) => restartLoginIfExpired(err, navigate)}
+        onError={(err) => restartLoginIfExpired(err, navigate, phone_number)}
         onSuccess={async(result) => {
           if(result._ !== 'account.emailVerifiedLogin') {
             // only a login-setup purpose is verified here, so anything else means

@@ -57,10 +57,12 @@ export default class EditPeer {
         this.avatarEdit = new AvatarEdit((payload) => {
           this.uploadAvatar = payload;
           this.handleChange();
-          this.avatarElem.node.remove();
+          if(payload) this.avatarElem.node.remove();
+          else this.avatarEdit.container.append(this.avatarElem.node);
         }, options.popupOptions);
 
         this.avatarEdit.container.append(this.avatarElem.node);
+        options.middleware.onDestroy(() => this.avatarEdit.clear());
       }
     }
 

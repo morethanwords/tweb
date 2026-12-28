@@ -3,6 +3,7 @@ import toastError from '@components/toastError';
 import makeMediaPreviewsAccessible from '@helpers/dom/mediaPreviewAccessibility';
 import type {AppImManager, ChatSavedPosition, ChatSetInnerPeerOptions, ChatSetPeerOptions} from '@lib/appImManager';
 import type {HistoryResult, MyEphemeralMessage, MyMessage} from '@appManagers/appMessagesManager';
+import type {MyPhoto} from '@appManagers/appPhotosManager';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type Chat from '@components/chat/chat';
 import type {BubbleElementAddons} from '@components/chat/types';
@@ -113,6 +114,8 @@ import wrapMessageActionTextNew from '@components/wrappers/messageActionTextNew'
 import isMentionUnread from '@appManagers/utils/messages/isMentionUnread';
 import getReadMaxIdIfUnread from '@appManagers/utils/messages/getReadMaxIdIfUnread';
 import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
+import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
+import appDownloadManager from '@lib/appDownloadManager';
 import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage';
 import {getFakeUserIdForJustName, getPeerColorIndexById, getPeerColorIndexByPeer} from '@appManagers/utils/peers/getPeerColorById';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
@@ -127,6 +130,7 @@ import middlewarePromise from '@helpers/middlewarePromise';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import noop from '@helpers/noop';
 import getGroupedText from '@appManagers/utils/messages/getGroupedText';
+import getShownAlbum from '@appManagers/utils/messages/getShownAlbum';
 import paymentsWrapCurrencyAmount, {GRAM_CURRENCY_SYMBOL, formatNanoton, nanotonToJsNumber} from '@helpers/paymentsWrapCurrencyAmount';
 import {createPaymentPopup, type PopupPaymentHandle} from '@components/popups/payment';
 import {paymentFinished} from '@components/popups/paymentHandle';
@@ -262,7 +266,7 @@ import OutgoingGradientUnion from '@components/chat/outgoingGradientUnion';
 import {ChecklistBubble} from '@components/chat/bubbles/checklist';
 import {getRestrictionReason} from '@helpers/restrictions';
 import isPeerSensitive from '@helpers/isPeerSensitive';
-import {isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
+import isMessageRestricted, {getMessageRestrictionReason, isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
 import {getPriceChangedActionMessageLangParams} from '@lib/lang';
 import addSuggestedPostServiceMessage, {checkIfNotMePosted} from '@components/chat/bubbleParts/suggestPostServiceMessage';
 import addSuggestedPostReplyMarkup, {canHaveSuggestedPostReplyMarkup} from '@components/chat/bubbleParts/suggestedPostReplyMarkup';
@@ -301,6 +305,7 @@ import {richMessageToPage} from '@lib/richMessage';
 import {getWidgetSource, isWidgetRenderingEnabled, whenWidgetRenderingEnabled} from '@lib/widgetSandbox/payload';
 import {getWidgetHeightAtLeast, getWidgetKey, onWidgetHeightRemembered, WIDGET_MIN_WIDTH} from '@lib/widgetSandbox/sizing';
 import {getManagersSession} from '@lib/accounts/getCurrentAccount';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {RichMessageBubble, RichMessageBubbleLayout, isRichMessageButtonTarget, isRichMessageTableTarget, isRichMessageTarget} from '@components/chat/bubbles/richMessage';
 import getBubbleFullMid from '@components/chat/getBubbleFullMid';
 import {getQuickReaction} from '@components/chat/quickReaction';
@@ -1440,6 +1445,7 @@ export default class ChatBubbles {
           return;
         }
 
+        messages = getShownAlbum(messages as Message.message[]);
         tempIds = (Array.from(_bubble.querySelectorAll('.grouped-item')) as HTMLElement[]).map((el) => +el.dataset.mid!);
         (_bubble as any).maxBubbleMid = lastMid;
       } else {
@@ -1561,10 +1567,6 @@ export default class ChatBubbles {
       if(!bubble) return;
 
       if(this.editInPlace(bubble, message)) return;
-
-      if(bubble.querySelector('.geo-container')) {
-        return;
-      }
 
       if(this.chat.isMonoforum && message._ === 'message' && !canHaveSuggestedPostReplyMarkup(message)) {
         const group = bubble.closest('.bubbles-group');
@@ -4718,7 +4720,7 @@ export default class ChatBubbles {
         }
 
         const message = this.chat.getMessage(fullMid);
-        if(!message) return;
+        if(!message || isMessageRestricted(message as Message.message)) return;
         const media = getMediaFromMessage(message);
 
         if(skipSensitive && isMessageSensitive(message)) {
@@ -9594,8 +9596,10 @@ export default class ChatBubbles {
           };
 
           const acceptSuggestion = () => {
+            // * the chat's own managers end with it: the photo is saved after a switch of accounts too
+            const managers = bindManagersToSession(rootScope.managers);
             import('@components/avatarEdit').then(({editAndSetOwnAvatar}) => editAndSetOwnAvatar({
-              managers: this.managers,
+              managers,
               photo,
               onUploaded: () => toastNew({langPackKey: 'UserInfo.SuggestedPhotoApplied'})
             }));
@@ -10018,17 +10022,23 @@ export default class ChatBubbles {
 
     const isSponsored = (message as Message.message).pFlags.sponsored;
     const sponsoredMessage = (message as Message.message).sponsoredMessage;
-    const factCheck = isMessage && message.factcheck;
-    const richMessage = isMessage ? message.rich_message : undefined;
+    // * withheld here: the reason stands for all the message holds, the first part's of an album for the whole album
+    const restrictionReason = isMessage ? getMessageRestrictionReason(message) : undefined;
+    const shownAlbum = groupedMustBeRenderedFull && groupedMessages ? getShownAlbum(groupedMessages) : undefined;
+    const factCheck = isMessage && !restrictionReason && message.factcheck;
+    const richMessage = isMessage && !restrictionReason ? message.rich_message : undefined;
     const richMessagePage = richMessage && richMessageToPage(richMessage);
     if(richMessagePage && hideLinks()) bubble.dataset.hiddenLinks = '1';
 
-    context.messageMedia = isMessage ? message.media : undefined;
+    context.messageMedia = isMessage && !restrictionReason ? message.media : undefined;
     let needToSetHTML = true;
     let totalEntities: MessageEntity[] | undefined, messageWithMessage: Message.message | undefined, groupedTextMessage: Message.message | undefined;
-    if(isMessage) {
-      if(groupedId && groupedMessages && groupedMustBeRenderedFull) {
-        const t = groupedTextMessage = getGroupedText(groupedMessages);
+    if(restrictionReason) {
+      context.messageMessage = restrictionReason.text;
+      totalEntities = [{_: 'messageEntityItalic', offset: 0, length: restrictionReason.text.length}];
+    } else if(isMessage) {
+      if(shownAlbum) {
+        const t = groupedTextMessage = getGroupedText(shownAlbum);
         context.messageMessage = t?.message || '';
         totalEntities = t?.totalEntities || [];
         messageWithMessage = groupedTextMessage;
@@ -10059,8 +10069,16 @@ export default class ChatBubbles {
       }
     }
 
+    const previousMessage = isMessage &&
+      !restrictionReason &&
+      originalMessage?._ === 'message' &&
+      (originalMessage.message || !originalMessage.rich_message) &&
+      (message.message !== originalMessage.message || !deepEqual(message.entities, originalMessage.entities)) ?
+      originalMessage :
+      undefined;
+
     let bigEmojis = 0, customEmojiSize: MediaSize | undefined;
-    if(totalEntities && context.messageMessage && !context.messageMedia && !factCheck && !(message as Message.message).pFlags.currentlyTyping) {
+    if(totalEntities && context.messageMessage && !context.messageMedia && !factCheck && !previousMessage && !(message as Message.message).pFlags.currentlyTyping) {
       const emojiCount = countEmojiOnly(context.messageMessage, totalEntities);
       if(emojiCount) {
         bigEmojis = Math.min(BIG_EMOJI_SIZES_LENGTH, emojiCount);
@@ -10127,6 +10145,7 @@ export default class ChatBubbles {
     // News passes truncated or translated copies. Detecting their language as the original's can trigger an
     // endless translation loop.
     const canTranslate = !bigEmojis &&
+      !restrictionReason &&
       this.chat.type !== ChatType.Search &&
       this.chat.type !== ChatType.News &&
       (our ?
@@ -10351,31 +10370,22 @@ export default class ChatBubbles {
       setInnerHTML(messageDiv, getLegacyRichText() || '');
     }
 
-    if(needToSetHTML) {
-      const canShowPreviousMessage = ((originalMessage?: Message): originalMessage is Message.message  => {
-        if(originalMessage?._ !== 'message' || !originalMessage.message) return false;
-        if(message?._ !== 'message') return false;
+    if(previousMessage) {
+      const previousRestrictionReason = getMessageRestrictionReason(previousMessage);
+      const container = wrapReply({
+        setColorPeerId: colorOriginalMessagePeerId,
+        title: i18n('AdminRecentActions.PreviousMessage'),
+        quote: previousRestrictionReason || {
+          text: previousMessage.message || I18n.format('AdminRecentActions.EmptyText', true),
+          entities: previousMessage.entities
+        },
+        middleware
+      }).container;
 
-        return (
-          message.message !== originalMessage.message ||
-          !deepEqual(message.entities, originalMessage.entities)
-        );
-      });
-
-      if(canShowPreviousMessage(originalMessage)) {
-        const container = wrapReply({
-          setColorPeerId: colorOriginalMessagePeerId,
-          title: i18n('AdminRecentActions.PreviousMessage'),
-          quote: {
-            text: originalMessage.message,
-            entities: originalMessage.entities
-          },
-          middleware
-        }).container;
-
-        container.classList.add('margin-0');
-        messageDiv.appendChild(container);
-      }
+      container.classList.add('margin-0');
+      messageDiv.appendChild(container);
+      isMessageEmpty = false;
+      context.mediaRequiresMessageDiv = true;
     }
 
     if(richMessagePage) {
@@ -10410,7 +10420,7 @@ export default class ChatBubbles {
     const hasBubblelessHeader = isBubblelessIncoming && this.chat.type !== ChatType.News;
 
     // no message-info block: a call bubble prints the time itself (tdesktop's `customInfoLayout`), a welcome template's own date means nothing, and a message this client cannot show is a plate and nothing else, as on Android
-    const isUnsupported = isMessage && isUnsupportedMessage(message);
+    const isUnsupported = isMessage && !restrictionReason && isUnsupportedMessage(message);
     const noMessageInfo = isSponsored ||
       context.messageMedia?._ === 'messageMediaCall' ||
       this.chat.type === ChatType.Welcome ||
@@ -10564,9 +10574,9 @@ export default class ChatBubbles {
       bubble.classList.add('with-beside-button');
     };
     middleware.onDestroy(() => disposeSummaryButton?.());
-    if(isMessage) reconcileSummaryButton(message);
+    if(isMessage && !restrictionReason) reconcileSummaryButton(message);
 
-    const replyMarkup = isMessage ? message.reply_markup : undefined;
+    const replyMarkup = isMessage && !restrictionReason ? message.reply_markup : undefined;
     if(replyMarkup?._ === 'replyInlineMarkup' && hideLinks()) {
       bubble.dataset.hiddenLinks = '1';
     } else if(replyMarkup?._ === 'replyInlineMarkup') {
@@ -10727,10 +10737,10 @@ export default class ChatBubbles {
 
           bubble.classList.add('photo');
 
-          if(groupedMustBeRenderedFull && groupedId && groupedMessages && groupedMids && groupedMids.length !== 1) {
+          if(shownAlbum && shownAlbum.length !== 1) {
             bubble.classList.add('is-album', 'is-grouped');
             wrapAlbum({
-              messages: groupedMessages,
+              messages: shownAlbum,
               attachmentDiv: context.attachmentDiv,
               middleware: this.getMiddleware(),
               isOut: our,
@@ -11376,11 +11386,11 @@ export default class ChatBubbles {
             }
 
             bubble.classList.add(isRound ? 'round' : 'video');
-            if(groupedMustBeRenderedFull && groupedId && groupedMessages && groupedMids && groupedMids.length !== 1) {
+            if(shownAlbum && shownAlbum.length !== 1) {
               bubble.classList.add('is-album', 'is-grouped');
 
               wrapAlbum({
-                messages: groupedMessages,
+                messages: shownAlbum,
                 attachmentDiv: context.attachmentDiv,
                 middleware,
                 isOut: our,
@@ -12901,7 +12911,9 @@ export default class ChatBubbles {
     const addContact = () => showCreateContactPopup({
       firstName: contact.first_name,
       lastName: contact.last_name,
-      phone
+      phone,
+      // * not `user`: whether they are a contact can have changed since the bubble was drawn
+      user: apiManagerProxy.getUser(userId)
     });
     const copyPhone = () => phoneText && copyPhoneNumber(phoneText);
 
@@ -14563,6 +14575,23 @@ export default class ChatBubbles {
     this.deleteMessagesByIds(filterUnique(fullMids));
   }
 
+  private async preloadSponsoredMedia(sponsoredMessage: SponsoredMessage.sponsoredMessage) {
+    const sponsoredMedia = sponsoredMessage.media;
+    // what the bubble draws large: the advertiser's photo alone is drawn small, and with a media it stands in for the media's photo
+    const media = ((sponsoredMedia as MessageMedia.messageMediaDocument)?.document ||
+      (sponsoredMedia && (getSponsoredPhoto(sponsoredMessage) || (sponsoredMedia as MessageMedia.messageMediaPhoto).photo))) as MyPhoto | MyDocument | undefined;
+    if(!media) return;
+
+    const {width, height} = mediaSizes.active.webpage;
+    const thumb = choosePhotoSize(media, width, height);
+    // * with no cover to load a document would be downloaded itself
+    if(thumb._ === 'photoSizeEmpty' || 'bytes' in thumb) return;
+
+    try {
+      await appDownloadManager.downloadMediaURL({media, thumb, onlyCache: this.chat.autoDownload.photo === 0});
+    } catch{}
+  }
+
   private async generateSponsoredMessage(
     sponsoredMessage: SponsoredMessage.sponsoredMessage,
     idx: number,
@@ -14650,7 +14679,9 @@ export default class ChatBubbles {
       return Promise.all([
         messagePromise,
         this.getHistoryTopPromise,
-        this.messagesQueuePromise
+        this.messagesQueuePromise,
+        // the ad comes with its picture: on a slow network it would be counted as seen while still without it
+        this.preloadSponsoredMedia(sponsoredMessage)
       ]).then(([message]) => {
         if(!middleware()) return;
         if(this.scrollable.loadedAll.bottom) {

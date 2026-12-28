@@ -168,6 +168,8 @@ export default async function renderDialogSubtitleParts(options: {
     wrapResult = wrapMessageForReply({
       ...wrapOptions,
       message: lastMessage,
+      // * the found one's own caption, not the album's
+      usingMids: [lastMessage.mid!],
       highlightWord,
       withoutMediaType: options.withoutMediaType,
       withoutMessageIcon: options.withoutMessageIcon

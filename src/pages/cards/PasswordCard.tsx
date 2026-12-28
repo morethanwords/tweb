@@ -4,7 +4,7 @@ import Button from '@components/buttonTsx';
 import PasswordInputField from '@components/passwordInputField';
 import PasswordMonkey from '@components/monkeys/password';
 import MediaHeader from '@components/mediaHeader';
-import {toastNew} from '@components/toast';
+import {toast} from '@components/toast';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import focusWhenSettled from '@helpers/dom/focusWhenSettled';
@@ -25,7 +25,7 @@ import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
 import resetForgottenAccount from '@/pages/resetForgottenAccount';
-import tooManyAttempts from '@/pages/tooManyAttempts';
+import loginError from '@/pages/loginError';
 import whenDetached from '@helpers/dom/whenDetached';
 
 if(import.meta.hot) import.meta.hot.accept();
@@ -81,7 +81,8 @@ export default function PasswordCard(_props: {spec: Spec}) {
           return;
         }
 
-        toastNew({langPackKey: 'Error.AnError'});
+        console.error('auth.requestPasswordRecovery error:', err);
+        toast(loginError(err));
       }).finally(() => {
         resetLoading = false;
       });
@@ -190,15 +191,12 @@ export default function PasswordCard(_props: {spec: Spec}) {
       passwordInputField.input.classList.add('error');
       setNextKey('Login.Next');
 
-      const floodError = tooManyAttempts(err);
-      if(floodError) {
-        setErrorContent(floodError);
-      } else if(isPasswordRejected(err)) {
+      if(isPasswordRejected(err)) {
         setNextKey('PASSWORD_HASH_INVALID');
         passwordInput.select();
       } else {
         console.error('auth.checkPassword error:', err);
-        setErrorContent(i18n('Error.AnError'));
+        setErrorContent(loginError(err));
       }
 
       getState();

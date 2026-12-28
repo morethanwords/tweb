@@ -1,12 +1,16 @@
 // @vitest-environment ./src/tests/domEnv.ts
+import type {Mock} from 'vitest';
 import {Show, type Component} from 'solid-js';
 import '@helpers/peerIdPolyfill';
-import type {GlobalPrivacySettings} from '@layer';
+import type {GlobalPrivacySettings, PrivacyRule} from '@layer';
 import EventListenerBase from '@helpers/eventListenerBase';
 import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware} from '@helpers/middleware';
+import PrivacyType from '@appManagers/utils/privacy/privacyType';
 import noop from '@helpers/noop';
+import pause from '@helpers/schedulers/pause';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import toastError from '@components/toastError';
 
 vi.mock('@lib/apiManagerProxy', () => ({
   default: {
@@ -18,6 +22,7 @@ vi.mock('@lib/apiManagerProxy', () => ({
 vi.mock('@components/wrappers/localSticker', () => ({
   default: async() => ({container: document.createElement('div'), promise: Promise.resolve()})
 }));
+vi.mock('@components/toastError', () => ({default: vi.fn()}));
 vi.mock('@components/saveButton', () => ({
   default: (props: {hasChanges: boolean, onClick: () => void}) => (
     <Show when={props.hasChanges}>
@@ -71,7 +76,7 @@ beforeAll(async() => {
 
   rootScope.dispatchEvent = rootScope.dispatchEventSingle;
   await langPack.getCacheLangPackAndApply();
-  registerHotReloadGuard({Row, i18n, toastNew, rootScope, usePremium: () => () => true});
+  registerHotReloadGuard({Row, i18n, toastNew, rootScope, usePremium: () => () => true, tabs: {}} as any);
 }, 120_000);
 
 afterEach(() => {
@@ -90,17 +95,22 @@ function signIn(pFlags: GlobalPrivacySettings['pFlags'] = {}) {
   };
 
   const sent: GlobalPrivacySettings[] = [];
+  const refusing = {current: false};
+  const rule: {current: PrivacyRule} = {current: {_: 'privacyValueDisallowAll'}};
   const apiManager = {
     invokeApi: async(method: string, params: any) => {
       switch(method) {
         case 'account.getGlobalPrivacySettings':
           return structuredClone(account);
         case 'account.getPrivacy':
-          return {_: 'account.privacyRules', rules: [{_: 'privacyValueDisallowAll'}], users: [], chats: []};
+          return {_: 'account.privacyRules', rules: [rule.current], users: [], chats: []};
+        case 'account.setPrivacy':
+          return {_: 'account.privacyRules', rules: [rule.current], users: [], chats: []};
         case 'messages.getDefaultHistoryTTL':
           return {_: 'defaultHistoryTTL', period: 0};
         case 'account.setGlobalPrivacySettings':
           sent.push(params.settings);
+          if(refusing.current) throw {type: 'PREMIUM_ACCOUNT_REQUIRED', code: 403};
           return params.settings;
       }
 
@@ -130,7 +140,7 @@ function signIn(pFlags: GlobalPrivacySettings['pFlags'] = {}) {
   rootScope.managers = managers as any;
   rootScope.premium = true;
 
-  return {managers, sent, account};
+  return {managers, sent, account, refusing, rule};
 }
 
 type Session = ReturnType<typeof signIn>;
@@ -162,6 +172,11 @@ async function openTab(Screen: Component, payload: any, {managers}: Session) {
   };
 
   return {
+    tab,
+    click: (title: string) => {
+      const row = Array.from(content.querySelectorAll<HTMLElement>('.row')).find((row) => row.querySelector('.row-title')?.textContent === title);
+      row!.click();
+    },
     save: () => tab.header.querySelector('button')!.click(),
     isOn: (title: string) => input(title).checked,
     toggle: (title: string) => {
@@ -175,6 +190,15 @@ async function openTab(Screen: Component, payload: any, {managers}: Session) {
     }
   };
 }
+
+const openPrivacyAndSecurity = (session: Session) => {
+  const {apiManager, appPrivacyManager, appSeamlessLoginManager} = session.managers;
+  return openTab(PrivacyAndSecurity, {
+    appConfig: apiManager.getAppConfig(),
+    globalPrivacy: Promise.resolve(appPrivacyManager.getGlobalPrivacySettings()),
+    webAuthorizations: appSeamlessLoginManager.getWebAuthorizations()
+  }, session);
+};
 
 const expectTheRestKept = (sent: GlobalPrivacySettings[], pFlags: GlobalPrivacySettings['pFlags']) => {
   expect(sent).toHaveLength(1);
@@ -194,14 +218,40 @@ describe('a switch of the global privacy settings, saved', () => {
     expectTheRestKept(session.sent, {hide_read_marks: true});
   });
 
+  test('"Hide Read Time" stays on when the rules known here do not go with it and nothing is changed', async() => {
+    const session = signIn({hide_read_marks: true});
+    session.rule.current = {_: 'privacyValueAllowAll'};
+    const tab = await openTab(PrivacyLastSeen, await session.managers.appPrivacyManager.getGlobalPrivacySettings(), session);
+    await pause(0);
+    await tab.back();
+    expect(session.sent).toHaveLength(0);
+  });
+
+  test('"Hide Read Time" stays on when the last seen is opened to everybody', async() => {
+    const session = signIn({hide_read_marks: true});
+    const tab = await openTab(PrivacyLastSeen, await session.managers.appPrivacyManager.getGlobalPrivacySettings(), session);
+    await pause(0);
+    const everybody: HTMLInputElement = tab.tab.scrollable.querySelector(`input[type=radio][value="${PrivacyType.Everybody}"]`);
+    everybody.checked = true;
+    everybody.dispatchEvent(new Event('change', {bubbles: true}));
+    await tab.back();
+    expect(session.sent).toHaveLength(0);
+  });
+
+  test('"Hide Read Time" switched off stays off with the rules back at the ones it does not go with', async() => {
+    const session = signIn({hide_read_marks: true});
+    session.rule.current = {_: 'privacyValueAllowAll'};
+    const tab = await openTab(PrivacyLastSeen, await session.managers.appPrivacyManager.getGlobalPrivacySettings(), session);
+    await pause(0);
+    tab.toggle('Hide Read Time');
+    await tab.back();
+    expect(session.sent).toHaveLength(1);
+    expect(session.sent[0].pFlags.hide_read_marks).toBeFalsy();
+  });
+
   test('"Archive and Mute" keeps the rest of the settings', async() => {
     const session = signIn();
-    const {apiManager, appPrivacyManager, appSeamlessLoginManager} = session.managers;
-    const tab = await openTab(PrivacyAndSecurity, {
-      appConfig: apiManager.getAppConfig(),
-      globalPrivacy: appPrivacyManager.getGlobalPrivacySettings(),
-      webAuthorizations: appSeamlessLoginManager.getWebAuthorizations()
-    }, session);
+    const tab = await openPrivacyAndSecurity(session);
     tab.toggle('Archive and Mute');
     await tab.back();
     expectTheRestKept(session.sent, {archive_and_mute_new_noncontact_peers: true});
@@ -244,4 +294,75 @@ describe('a switch of the global privacy settings, saved', () => {
     expect(session.sent[0].pFlags.archive_and_mute_new_noncontact_peers).toBe(true);
     expect(session.sent[0].pFlags.keep_archived_unmuted).toBeFalsy();
   });
+});
+
+describe('a save of the global privacy settings the server refuses', () => {
+  const told = () => vi.mocked(toastError).mock.calls.map(([err]) => err?.type);
+
+  beforeEach(() => {
+    vi.mocked(toastError).mockClear();
+  });
+
+  test('lets its row open the screen again, with what is still in force', async() => {
+    const session = signIn();
+    const {tab, click} = await openPrivacyAndSecurity(session);
+    const opened: {open: Mock, eventListener: EventListenerBase<any>}[] = [];
+    tab.slider.createTab.mockImplementation(() => {
+      const subTab = {open: vi.fn(), eventListener: new EventListenerBase<any>()};
+      opened.push(subTab);
+      return subTab;
+    });
+
+    click('Who can see my Last Seen time?');
+    await vi.waitFor(() => expect(opened).toHaveLength(1));
+    const refused = Promise.reject({type: 'PREMIUM_ACCOUNT_REQUIRED'});
+    refused.catch(noop);
+    opened[0].eventListener.dispatchEvent('privacy', refused);
+
+    click('Who can see my Last Seen time?');
+    await vi.waitFor(() => expect(opened).toHaveLength(2));
+    expect(opened[1].open.mock.calls[0][0]).toMatchObject({pFlags: {display_gifts_button: true}});
+  });
+
+  test('is told of by the screen it was made on', async() => {
+    const session = signIn();
+    const tab = await openTab(PrivacyLastSeen, await session.managers.appPrivacyManager.getGlobalPrivacySettings(), session);
+    tab.toggle('Hide Read Time');
+    session.refusing.current = true;
+    await tab.back().catch(noop);
+
+    expect(session.sent).toHaveLength(1);
+    expect(told()).toEqual(['PREMIUM_ACCOUNT_REQUIRED']);
+  });
+
+  test('leaves the archive screen open', async() => {
+    const session = signIn();
+    const tab = await openTab(ArchiveSettings, undefined, session);
+    tab.tab.close = vi.fn();
+    await vi.waitFor(() => expect(tab.isOn('Always keep archived')).toBe(true));
+    tab.toggle('Always keep archived');
+    session.refusing.current = true;
+    tab.save();
+
+    await vi.waitFor(() => expect(told()).toEqual(['PREMIUM_ACCOUNT_REQUIRED']));
+    expect(tab.tab.close).not.toHaveBeenCalled();
+  });
+});
+
+test('the archive screen shows what was changed on another device since the settings were read here', async() => {
+  const session = signIn();
+  await session.managers.appPrivacyManager.getGlobalPrivacySettings();
+  session.account.pFlags.keep_archived_unmuted = undefined;
+  const tab = await openTab(ArchiveSettings, undefined, session);
+  await vi.waitFor(() => expect(tab.isOn('Always keep archived')).toBe(false));
+});
+
+test('Privacy and Security shows what was changed on another device since the settings were read here', async() => {
+  const session = signIn();
+  await session.managers.appPrivacyManager.getGlobalPrivacySettings();
+  session.account.pFlags.archive_and_mute_new_noncontact_peers = true;
+  const tab = await openPrivacyAndSecurity(session);
+  await vi.waitFor(() => expect(tab.isOn('Archive and Mute')).toBe(true));
+  await tab.back();
+  expect(session.sent).toHaveLength(0);
 });

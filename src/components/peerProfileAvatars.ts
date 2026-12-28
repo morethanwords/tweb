@@ -20,7 +20,7 @@ import SwipeHandler from '@components/swipeHandler';
 import openAvatarViewer from '@components/mediaViewer/openAvatarViewer';
 import Icon from '@components/icon';
 import apiManagerProxy from '@lib/apiManagerProxy';
-import {createEffect, createRoot} from 'solid-js';
+import {createEffect, createMemo, createRoot, on} from 'solid-js';
 import {usePeerProfileAppearance} from '@hooks/useProfileColors';
 import {getHexColorFromTelegramColor} from '@helpers/color';
 import wrapEmojiPattern from '@components/wrappers/emojiPattern';
@@ -75,7 +75,7 @@ export default class PeerProfileAvatars {
   private videoProgressRAF: number;
   private fold: () => void;
   private uploadInProgress: boolean;
-  private uploadPreloader: ProgressivePreloader;
+  private uploadPreloader?: ProgressivePreloader;
   private photosByElement = new WeakMap<HTMLElement, Photo.photo>();
   private fallbackPhotoId?: Photo.photo['id'];
   private fallbackAppended: boolean;
@@ -533,11 +533,12 @@ export default class PeerProfileAvatars {
         this.hideUploadProgress();
       });
 
-      createEffect(() => {
-        const entry = avatarUploads().get(this.peerId);
+      const entry = createMemo(() => avatarUploads().get(this.peerId));
+      createEffect(on(entry, (entry) => {
+        // * another upload may take the place of the one shown
+        this.hideUploadProgress();
         if(entry) this.showUploadProgress(entry.promise);
-        else this.hideUploadProgress();
-      });
+      }));
     });
   }
 
@@ -565,6 +566,7 @@ export default class PeerProfileAvatars {
     this.uploadInProgress = false;
     this.container.classList.remove('is-avatar-uploading');
     this.uploadPreloader?.detach();
+    this.uploadPreloader = undefined;
   }
 
   private startVideoProgressLoop() {

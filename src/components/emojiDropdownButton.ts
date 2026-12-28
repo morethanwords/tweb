@@ -3,6 +3,7 @@ import styles from '@components/emojiDropdownButton.module.scss';
 import {EmoticonsDropdown} from '@components/emoticonsDropdown';
 import EmojiTab from '@components/emoticonsDropdown/tabs/emoji';
 import InputField, {insertRichTextAsHTML} from '@components/inputField';
+import {FOCUS_TRAP_ATTACHED_ATTRIBUTE} from '@helpers/dom/focusTrap';
 import shouldApplyNight from '@helpers/dom/shouldApplyNight';
 import createListenerSetter from '@helpers/solid/createListenerSetter';
 import {MessageEntity} from '@layer';
@@ -78,6 +79,8 @@ export const useEmojiDropdown = ({
 
   emoticonsDropdown.attachButtonListener(element, createListenerSetter());
   emoticonsDropdown.getElement().classList.add(styles.EmoticonsDropdown);
+  // * a popup with the button in it lets the focus into the panel, which stands outside of it
+  emoticonsDropdown.getElement().setAttribute(FOCUS_TRAP_ATTACHED_ATTRIBUTE, '');
   emoticonsDropdown.addEventListener('open', () => {
     const night = shouldApplyNight(element);
     emoticonsDropdown.getElement().classList.toggle('night', night);

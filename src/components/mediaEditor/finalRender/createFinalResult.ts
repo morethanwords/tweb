@@ -3,13 +3,14 @@ import {unwrap} from 'solid-js/store';
 import {createPosterFromMedia} from '@helpers/createPoster';
 import {MediaSize} from '@helpers/mediaSize';
 import noop from '@helpers/noop';
+import {ObjectURLScope} from '@helpers/objectUrl';
 import detectVideoHasSound from '@helpers/video/detectVideoHasSound';
 import {logger} from '@lib/logger';
 import BrushPainter from '@components/mediaEditor/canvas/brushPainter';
 import {useCropOffset} from '@components/mediaEditor/canvas/useCropOffset';
 import {EditingMediaState, useMediaEditorContext} from '@components/mediaEditor/context';
 import {NumberPair} from '@components/mediaEditor/types';
-import {checkIfHasAnimatedStickers, cleanupWebGl, getDrawOptions, snapToAvailableQuality} from '@components/mediaEditor/utils';
+import {checkIfHasAnimatedStickers, cleanupWebGl, getDrawOptions, getQualitySide, snapToAvailableQuality} from '@components/mediaEditor/utils';
 import {draw} from '@components/mediaEditor/webgl/draw';
 import {initWebGL} from '@components/mediaEditor/webgl/initWebGL';
 import getResultSize from '@components/mediaEditor/finalRender/getResultSize';
@@ -47,6 +48,18 @@ export type MediaEditorFinalResult = {
 const log = logger('MediaEditor.createFinalResult');
 
 export async function createFinalResult(): Promise<MediaEditorFinalResult> {
+  const objectURLs = new ObjectURLScope();
+  try {
+    const result = await renderFinalResult(objectURLs);
+    Promise.resolve(result.getResult()).catch(noop).finally(() => objectURLs.dispose());
+    return result;
+  } catch(err) {
+    objectURLs.dispose();
+    throw err;
+  }
+}
+
+async function renderFinalResult(objectURLs: ObjectURLScope): Promise<MediaEditorFinalResult> {
   const context = useMediaEditorContext();
   if(!context) throw new Error('MediaEditorContext is not available');
   const {editorState, mediaState, mediaSrc, mediaType, canImageResultInGIF} = context;
@@ -68,7 +81,12 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
   });
   if(!gl) throw new Error('Failed to get WebGL context');
 
-  const payload = await initWebGL({gl, mediaSrc, mediaType, videoTime: mediaState.videoCropStart, waitToSeek: false});
+  // * the video is played while it is rendered, after the editor has closed and its opener has revoked `mediaSrc`:
+  // * the browser reads a big file as it plays, and would get no further than what it has read by then
+  const videoBlob = mediaType === 'video' ? await context.getMediaBlob() : undefined;
+  const renderSrc = videoBlob ? objectURLs.create(videoBlob) : mediaSrc;
+
+  const payload = await initWebGL({gl, mediaSrc: renderSrc, mediaType, videoTime: mediaState.videoCropStart, waitToSeek: false});
   if(!payload) {
     cleanupWebGl(gl);
     throw new Error('Failed to initialize WebGL');
@@ -77,7 +95,7 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
   const sourceWidth = editorState.renderingPayload?.media.width || payload.media.width;
   const sourceRatio = editorState.mediaRatio || (payload.media.width / payload.media.height);
 
-  const [, maxHeight] = getResultSize({
+  const maxSize = getResultSize({
     imageWidth: sourceWidth,
     newRatio: mediaState.currentImageRatio,
     scale: mediaState.scale,
@@ -86,7 +104,7 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
     cropOffset: cropOffset()
   });
 
-  const maxQuality = snapToAvailableQuality(maxHeight);
+  const maxQuality = snapToAvailableQuality(getQualitySide(maxSize, mediaType));
 
   let [scaledWidth, scaledHeight] = getResultSize({
     imageWidth: sourceWidth,
@@ -184,7 +202,10 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
   brushCanvas.width = scaledWidth;
   brushCanvas.height = scaledHeight;
 
-  const brushPainter = new BrushPainter({targetCanvas: brushCanvas, imageCanvas});
+  const brushPainter = new BrushPainter({
+    targetCanvas: brushCanvas,
+    imageCanvas
+  });
   brushPainter.saveLastLine();
   scaledLines.forEach((line) => brushPainter.drawLine(line));
 

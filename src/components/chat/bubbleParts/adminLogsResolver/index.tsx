@@ -277,12 +277,14 @@ const adminLogsMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>}
               name={isOut ? null : makeMessagePeerTitle(peerId)}
             >
               {wrapRichText(action.new_value)}
-              <Space amount='0.5rem' />
-              <Reply
-                colorPeerId={peerId}
-                title={i18n('AdminRecentActions.PreviousDescription')}
-                text={action.prev_value}
-              />
+              <Show when={action.prev_value}>
+                <Space amount='0.5rem' />
+                <Reply
+                  colorPeerId={peerId}
+                  title={i18n('AdminRecentActions.PreviousDescription')}
+                  text={action.prev_value}
+                />
+              </Show>
             </MinimalBubbleMessageContent>
           </>
         );
