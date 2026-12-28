@@ -71,11 +71,13 @@ globalThis.fixture = {replace: '\\uFFFD', label: 'client', pattern: /a\uFFFDb/, 
 let dir: string;
 let inlinedDir: string;
 let neighbourDir: string;
+let asciiDir: string;
 let bundle: string;
 let inlinedBundle: string;
 let neighbourBundle: string;
+let asciiBundle: string;
 
-async function buildFixture(source: string) {
+async function buildFixture(source: string, charset?: 'ascii') {
   const root = mkdtempSync(join(tmpdir(), 'check-bundle-mangling-'));
   writeFileSync(join(root, 'entry.js'), source);
   await build({
@@ -86,7 +88,7 @@ async function buildFixture(source: string) {
       outDir: join(root, 'out'),
       minify: true,
       sourcemap: true,
-      rolldownOptions: {input: join(root, 'entry.js'), output: {entryFileNames: 'bundle.js'}}
+      rolldownOptions: {input: join(root, 'entry.js'), output: {entryFileNames: 'bundle.js', charset}}
     }
   });
   return {root, code: readFileSync(join(root, 'out/bundle.js'), 'utf8')};
@@ -96,12 +98,14 @@ beforeAll(async() => {
   ({root: dir, code: bundle} = await buildFixture(SOURCE));
   ({root: inlinedDir, code: inlinedBundle} = await buildFixture(INLINED_SOURCE));
   ({root: neighbourDir, code: neighbourBundle} = await buildFixture(NEIGHBOUR_SOURCE));
+  ({root: asciiDir, code: asciiBundle} = await buildFixture(NEIGHBOUR_SOURCE, 'ascii'));
 }, 60_000);
 
 afterAll(() => {
   rmSync(dir, {recursive: true, force: true});
   rmSync(inlinedDir, {recursive: true, force: true});
   rmSync(neighbourDir, {recursive: true, force: true});
+  rmSync(asciiDir, {recursive: true, force: true});
 });
 
 function check(code: string, root = dir) {
@@ -194,4 +198,19 @@ test('fails a replacement character the source does not have: a literal that los
   const {status, output} = check(bundle.replace('`client`', '`cli\uFFFDnt`'));
   expect(status).toBe(1);
   expect(output).toContain('1 U+FFFD');
+});
+
+// the app's scripts are built in ASCII (`charset` in vite.config.ts), where a lost character is an escape
+test('tells a literal that lost its content in a script of ASCII alone', () => {
+  expect(asciiBundle, 'the fixture is not in ASCII').toMatch(/^[\x00-\x7f]+$/);
+  expect(check(asciiBundle, asciiDir).status).toBe(0);
+
+  // the escape is as long as the word, and the columns of the source map stay right
+  const word = check(asciiBundle.replace(/([`"'])client\1/, '$1\\uFFFD$1'), asciiDir);
+  expect(word.status).toBe(1);
+  expect(word.output).toContain('1 U+FFFD');
+
+  // an escaped backslash and five letters
+  expect(asciiBundle, 'the emoji is printed another way').toContain('\\u{1F600}');
+  expect(check(asciiBundle.replace('\\u{1F600}', '\\\\uFFFD'), asciiDir).status).toBe(0);
 });

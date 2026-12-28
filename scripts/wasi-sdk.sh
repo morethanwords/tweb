@@ -1,5 +1,5 @@
-# The wasi-sdk the vendored WebAssembly builds are made with (scripts/vendor-rnnoise,
-# scripts/vendor-opus-dred). Sourced by their build scripts from their work
+# The wasi-sdk the WebAssembly builds are made with (scripts/vendor-rnnoise,
+# scripts/vendor-opus-dred, scripts/aes-ige). Sourced by their build scripts from their work
 # directory: it puts the SDK there, checked against WASI_SDK_SHA256, once, and
 # sets SDK to its folder.
 WASI_SDK_VERSION=34

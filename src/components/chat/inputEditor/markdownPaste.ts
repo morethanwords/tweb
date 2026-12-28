@@ -469,7 +469,7 @@ export function parsePastedMarkdown(
   const parse: Parse = {marked: false, blocks: limits.maxBlocks, limits};
   const blocks = parseBlocks(text, parse, 0);
   // more than a message holds stays text (tdesktop cuts it, which loses the rest), as does what the server refuses: a
-  // paste is no reason for a message that cannot be sent
+  // paste is no reason for a message that cannot be sent. All but the size in bytes, which only the worker measures
   if(!parse.marked || !blocks.length || parse.blocks < 0 || !validateRichMessage(blocks, limits).valid) return;
   return richMessageOfBlocks(blocks);
 }

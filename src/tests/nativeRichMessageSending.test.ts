@@ -78,6 +78,22 @@ function makeReferencedRichMessage(): RichMessagePayload {
 }
 
 describe('native rich-message manager plumbing', () => {
+  test('refuses a message too large for a request, whose text alone is within the limit', async() => {
+    const {manager} = makeMessagesManager();
+    const {input} = makeRichMessage();
+    input.blocks = [{
+      _: 'pageBlockParagraph',
+      text: {
+        _: 'textUrl',
+        text: {_: 'textPlain', text: 'x'},
+        url: `https://example.com/${'x'.repeat(256 * 1024)}`,
+        webpage_id: 0
+      }
+    }];
+
+    expect((manager as any).getRichMessageValidation(input, {})).toMatchObject({valid: false, error: 'size'});
+  });
+
   test('does not let a stale full-page request overwrite a newer rich edit', async() => {
     const {invokeApi, manager} = makeMessagesManager();
     const staleRequest = deferredPromise<any>();

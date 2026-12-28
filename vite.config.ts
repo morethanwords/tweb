@@ -593,6 +593,10 @@ function buildTestProjects() {
 // past this many chunks, a lazy import's preload links cost more than they save (see build.modulePreload)
 const MODULE_PRELOAD_LIMIT = 100;
 
+// Chrome keeps a script's source at a byte a character only while every character fits in a byte: a few emoji and dashes
+// doubled nearly all of the app's code in memory, ~6 MB in the page and ~4 MB in its worker
+const SCRIPT_CHARSET = 'ascii';
+
 export default defineConfig({
   plugins: (isVITEST ? [
     ...createVitestPlugins(),
@@ -663,6 +667,7 @@ export default defineConfig({
     minify: NO_MINIFY ? false : undefined,
     rolldownOptions: {
       output: {
+        charset: SCRIPT_CHARSET,
         sourcemapIgnoreList: serverOptions.sourcemapIgnoreList
       }
     }
@@ -670,7 +675,8 @@ export default defineConfig({
   worker: {
     format: 'es',
     // a build makes the workers with these alone: the engine worker's QuickJS is this checkout's, and the workers import the sandbox bundle themselves
-    plugins: () => [widgetSandboxQuickjsPlugin(rootDir), widgetSandboxBundlesPlugin(rootDir), workerCodeCachePlugin()]
+    plugins: () => [widgetSandboxQuickjsPlugin(rootDir), widgetSandboxBundlesPlugin(rootDir), workerCodeCachePlugin()],
+    rolldownOptions: {output: {charset: SCRIPT_CHARSET}}
   },
   css: isVITEST ? {} : {
     devSourcemap: true,

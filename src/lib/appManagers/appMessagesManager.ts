@@ -79,6 +79,7 @@ import {
   resolveRichMessageLimits,
   validateRichMessage as validateRichMessageStructure
 } from '@appManagers/utils/richMessage/validateRichMessage';
+import getRichMessageSerializedSize from '@appManagers/utils/richMessage/getRichMessageSerializedSize';
 import resolveRichMessageMapAvailability from '@appManagers/utils/richMessage/resolveMapAvailability';
 import reactionsEqual from '@appManagers/utils/reactions/reactionsEqual';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
@@ -2529,7 +2530,7 @@ export class AppMessagesManager extends AppManager {
     appConfig: MTAppConfig,
     options?: RichMessageValidationOptions
   ) {
-    return validateRichMessageStructure(input, resolveRichMessageLimits(appConfig), options);
+    return validateRichMessageStructure(input, resolveRichMessageLimits(appConfig), options, getRichMessageSerializedSize(input.blocks));
   }
 
   private resolveRichMessagePostingState(appConfig: MTAppConfig): RichMessagePostingState {

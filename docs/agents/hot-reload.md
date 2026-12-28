@@ -33,7 +33,8 @@ needs from a top-level module (a constant, a pure function, a small component) m
 
 `src/tests/importGraphBudget.test.ts` is the ratchet: it fails when the largest import cycle, the modules whose edit
 reloads the page, or the hot updates that make a second instance of a singleton grow past
-`scripts/import-graph.budget.json`. `node scripts/import-graph.mjs` (`hmr`, `why <file>`, `hazards`, `funnels`,
+`scripts/import-graph.budget.json`, or when the page's start comes to load the MTProto schema (535 KB, the worker's:
+usually a page module importing a manager's util that serializes). `node scripts/import-graph.mjs` (`hmr`, `why <file>`, `hazards`, `funnels`,
 `tests`, `cycle` — see its header) shows what an edit reloads and why, and which import closed a cycle; lower the
 budget with `check --update` when the numbers shrink.
 

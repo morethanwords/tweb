@@ -159,9 +159,14 @@ function collectReferences(node, out, own = new Set()) {
 }
 
 const REPLACEMENT_SOURCE = String.raw`(?:\\u(?:fffd|\{fffd\})|\uFFFD)`;
+// as a chunk has it: the character itself, or its escape where the build writes ASCII alone (an escaped backslash before `ufffd` is text)
+const REPLACEMENT_PRINTED = /\uFFFD|(?<=(?<!\\)(?:\\\\)*)\\u(?:fffd|\{fffd\})/gi;
 const STRING_START = String.raw`(?:['"\`]|\})`;
 const STRING_END = String.raw`(?:['"\`]|\$\{)`;
 const REPLACEMENT_CONSTANT = new RegExp(String.raw`\b([A-Za-z_$][\w$]*)\s*=\s*(['"\`])${REPLACEMENT_SOURCE}\2`, 'gi');
+
+const hasReplacement = (code) => code.search(REPLACEMENT_PRINTED) !== -1;
+const unescapeUnicode = (code) => code.replace(/\\u(?:([\da-f]{4})|\{([\da-f]+)\})/gi, (_, unit, point) => String.fromCodePoint(parseInt(unit ?? point, 16)));
 
 function analyze(ast) {
   const reads = [];
@@ -182,7 +187,7 @@ function analyze(ast) {
       }
     }
 
-    if(node.type === 'Literal' && node.regex && node.raw.includes('\uFFFD')) {
+    if(node.type === 'Literal' && node.regex && hasReplacement(node.raw)) {
       replacementRegExps.push({start: node.start, end: node.end, raw: node.raw});
     }
 
@@ -406,19 +411,20 @@ function checkChunk(dir, file) {
   };
 
   let replacementCharacters = 0;
-  for(const match of code.matchAll(/\uFFFD/g)) {
+  for(const match of code.matchAll(REPLACEMENT_PRINTED)) {
     const string = replacementStrings.find(({start, end}) => start <= match.index && match.index < end);
     if(!string) {
       const regExp = replacementRegExps.find(({start, end}) => start <= match.index && match.index < end);
       const position = regExp && sourcePosition(segmentAt(regExp.start, true));
-      const authored = regExp ? !!position && position.content.startsWith(regExp.raw, position.offset) :
+      const authored = regExp ? !!position &&
+          unescapeUnicode(position.content.slice(position.offset, position.offset + regExp.raw.length * 2)).startsWith(unescapeUnicode(regExp.raw)) :
         new RegExp(REPLACEMENT_SOURCE, 'i').test(sourceAround(match.index));
       if(!authored) ++replacementCharacters;
       continue;
     }
 
-    // The minifier emits literal U+FFFD characters here, so their order in the emitted span matches the decoded string.
-    const index = [...string.value.matchAll(/\uFFFD/g)][[...code.slice(string.start, match.index).matchAll(/\uFFFD/g)].length]?.index;
+    // Every U+FFFD of the string is printed in one of these spellings, so their order in the emitted span matches the decoded string.
+    const index = [...string.value.matchAll(/\uFFFD/g)][[...code.slice(string.start, match.index).matchAll(REPLACEMENT_PRINTED)].length]?.index;
     if(index === undefined || !authoredInString(string, index)) ++replacementCharacters;
   }
   if(replacementCharacters) {

@@ -6,11 +6,15 @@ import {
   RichMessageLimits,
   validateRichMessage
 } from '@appManagers/utils/richMessage/validateRichMessage';
+import getRichMessageSerializedSize from '@appManagers/utils/richMessage/getRichMessageSerializedSize';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 
 const emptyText: RichText = {_: 'textEmpty'};
 const text = (value: string): RichText => ({_: 'textPlain', text: value});
 const paragraph = (value = ''): PageBlock => ({_: 'pageBlockParagraph', text: text(value)});
+const validateWithSize = (blocks: PageBlock[], limits?: RichMessageLimits) => (
+  validateRichMessage(blocks, limits, undefined, getRichMessageSerializedSize(blocks))
+);
 const richParagraph = (value: RichText): PageBlock => ({_: 'pageBlockParagraph', text: value});
 const caption = (value = ''): PageCaption => ({
   _: 'pageCaption',
@@ -515,18 +519,18 @@ describe('rich-message limits', () => {
 
   test('measures and enforces the serialized block-vector size', () => {
     const blocks = [paragraph('serialized')];
-    const serializedSize = measureRichMessage(blocks).serializedSize;
+    const serializedSize = getRichMessageSerializedSize(blocks);
     expect(serializedSize).toBeGreaterThan(0);
-    expect(validateRichMessage(
+    expect(validateWithSize(
       blocks,
       limits({serializedSizeLimit: serializedSize})
     )).toMatchObject({valid: true});
-    expect(validateRichMessage(
+    expect(validateWithSize(
       blocks,
       limits({serializedSizeLimit: serializedSize - 1})
     )).toMatchObject({error: 'size'});
 
-    const oversized = validateRichMessage([richParagraph({
+    const oversized = validateWithSize([richParagraph({
       _: 'textUrl',
       text: text('x'),
       url: `https://example.com/${'x'.repeat(256 * 1024)}`,
@@ -540,13 +544,13 @@ describe('rich-message limits', () => {
     // The vector, paragraph and textPlain add 20 bytes before the payload. TL strings are padded to four-byte words.
     const textAtLimit = 'x'.repeat(DEFAULT_RICH_MESSAGE_LIMITS.serializedSizeLimit - 20);
     const validationLimits = limits({lengthLimit: Number.MAX_SAFE_INTEGER});
-    const atLimit = validateRichMessage([paragraph(textAtLimit)], validationLimits);
+    const atLimit = validateWithSize([paragraph(textAtLimit)], validationLimits);
     expect(atLimit).toMatchObject({
       valid: true,
       metrics: {serializedSize: 256 * 1024}
     });
 
-    const overLimit = validateRichMessage([paragraph(`${textAtLimit}x`)], validationLimits);
+    const overLimit = validateWithSize([paragraph(`${textAtLimit}x`)], validationLimits);
     expect(overLimit).toMatchObject({
       error: 'size',
       metrics: {serializedSize: 256 * 1024 + 4}

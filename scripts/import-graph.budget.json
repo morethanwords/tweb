@@ -3,5 +3,6 @@
   "largestStaticCycle": 19,
   "reloadPage": 102,
   "dirtyPage": 0,
-  "hotInWorkers": 0
+  "hotInWorkers": 0,
+  "schemaAtStart": 0
 }

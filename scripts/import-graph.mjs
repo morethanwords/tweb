@@ -10,7 +10,9 @@
 //   node scripts/import-graph.mjs cycle [steps]        the largest import cycle and the modules that hold it together
 //   node scripts/import-graph.mjs edges [steps]        ...and the single import edges that hold it together
 //   node scripts/import-graph.mjs check [--update]     the ratchet: fails when the cycle, the reloads or the dirty
-//                                                      updates grew past scripts/import-graph.budget.json
+//                                                      updates grew past scripts/import-graph.budget.json,
+//                                                      or the page's start loads the MTProto schema (a page module that
+//                                                      imports mtproto/tl_utils, itself or through a manager's util)
 //   any of them with --cut a.ts,b.ts: what if those modules were imported only from the app's root
 
 import {parseAst} from 'vite';
@@ -34,6 +36,11 @@ const TEST_SKIP_DIRS = new Set(['node_modules', 'dist', '.claude', '.pnpm-store'
 // what a signed-in boot imports dynamically on its way to the chat list (recorded 2026-10-12), plus every dynamic import of bootstrapIm
 const BOOT_IMPORTS = ['src/pages/bootstrapIm.ts', 'src/pages/mountAuthFlow.tsx', 'src/components/chatTips/index.tsx',
   'src/lang.ts', 'src/langSign.ts', 'src/countries.ts', 'src/vendor/fastBlur.js'];
+
+// what the page loads before it shows the chats. The MTProto schema is the worker's: half a megabyte of code to the page, and
+// one import of a module with the serializer brings it all
+const START_ROOTS = [PAGE_ENTRY, 'src/pages/appTopLevel.ts'];
+const MTPROTO_SCHEMA = 'src/lib/mtproto/schema.ts';
 
 const CUT_ROOTS = new Set([PAGE_ENTRY, 'src/pages/bootstrapIm.ts', 'src/lib/solidjs/hotReloadGuardValue.ts', 'src/components/popupSandbox/index.ts']);
 let cutTo = new Set();
@@ -563,13 +570,18 @@ export async function measure() {
   const page = h.files.filter((f) => isAppModule(f) && !h.workerSide.has(f));
   const reload = reloading(h, {roots: [PAGE_ENTRY]});
   const dirty = dirtyUpdates(h);
+  const atStart = staticOnly(h.graph);
+  for(const file of [...START_ROOTS, MTPROTO_SCHEMA]) {
+    if(!h.graph.has(file)) throw new Error(`${file} has moved: the check of what the page's start loads guards nothing`);
+  }
   const inWorkers = new Set(h.workers.flatMap((w) => [...closure(h.graph, w)]));
   return {
     largestCycle: cycles(graph)[0].length,
     largestStaticCycle: cycles(staticOnly(graph))[0].length,
     reloadPage: page.filter((f) => reload.has(f)).length,
     dirtyPage: page.filter((f) => !reload.has(f) && dirty.has(f)).length,
-    hotInWorkers: [...inWorkers].filter((f) => isAppModule(f) && fs.readFileSync(f, 'utf8').includes('import.meta.hot')).length
+    hotInWorkers: [...inWorkers].filter((f) => isAppModule(f) && fs.readFileSync(f, 'utf8').includes('import.meta.hot')).length,
+    schemaAtStart: START_ROOTS.filter((root) => closure(atStart, root).has(MTPROTO_SCHEMA)).length
   };
 }
 

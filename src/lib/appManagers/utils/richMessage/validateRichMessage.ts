@@ -2,7 +2,6 @@ import hasRichTextContent from '@lib/richTextProcessor/hasRichTextContent';
 import {getRichTextFlatText} from '@lib/richMessage';
 import type {InlineButtonType, InputRichMessage, PageBlock, PageCaption, PageTableCell, PageTableRow, RichText} from '@layer';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
-import {TLSerialization} from '@lib/mtproto/tl_utils';
 import {SINGLE_EMOJI_REG_EXP} from '@lib/richTextProcessor';
 import {getOrderedListTypePresentation} from '@lib/richTextProcessor/orderedList';
 import measureTableGrid, {tableSpan} from '@lib/richTextProcessor/tableGrid';
@@ -639,23 +638,14 @@ function validateBlocksStructure(
   }
 }
 
-function serializedBlocksSize(blocks: PageBlock[]) {
-  try {
-    const serializer = new TLSerialization();
-    serializer.storeObject(blocks, 'Vector<PageBlock>', 'rich_message.blocks');
-    return serializer.getOffset();
-  } catch{
-    return Number.POSITIVE_INFINITY;
-  }
-}
-
 function sourceBlocks(source: RichMessageBlocksSource) {
   return Array.isArray(source) ? source : source.blocks;
 }
 
 export function measureRichMessage(
   source: RichMessageBlocksSource,
-  limits: RichMessageLimits = DEFAULT_RICH_MESSAGE_LIMITS
+  limits: RichMessageLimits = DEFAULT_RICH_MESSAGE_LIMITS,
+  serializedSize = 0
 ): RichMessageMetrics {
   const metrics: RichMessageMetrics = {
     textLength: 0,
@@ -664,7 +654,7 @@ export function measureRichMessage(
     mediaCount: 0,
     maxTableColumns: 0,
     tableConflict: false,
-    serializedSize: 0
+    serializedSize
   };
   const blocks = sourceBlocks(source);
   addBlocksMetrics(
@@ -673,17 +663,21 @@ export function measureRichMessage(
     metrics,
     tableColumnMeasurementLimit(limits.maxTableColumns)
   );
-  metrics.serializedSize = serializedBlocksSize(blocks);
   return metrics;
 }
 
+/**
+ * `serializedSize` is the caller's to give (`getRichMessageSerializedSize`) and goes unchecked without it: measuring it takes
+ * the whole MTProto schema, which the page does not load.
+ */
 export function validateRichMessage(
   source: RichMessageBlocksSource,
   limits: RichMessageLimits = DEFAULT_RICH_MESSAGE_LIMITS,
-  options: RichMessageValidationOptions = {}
+  options: RichMessageValidationOptions = {},
+  serializedSize?: number
 ): RichMessageValidationResult {
   const blocks = sourceBlocks(source);
-  const metrics = measureRichMessage(source, limits);
+  const metrics = measureRichMessage(source, limits, serializedSize);
   const structureError = !options.draft && !blocks.length ? 'empty' :
     validateBlocksStructure(blocks, options);
   const error: RichMessageLimitError | undefined = metrics.textLength > limits.lengthLimit ? 'length' :
