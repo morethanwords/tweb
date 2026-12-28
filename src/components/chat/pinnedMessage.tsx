@@ -3,6 +3,7 @@ import showPinMessagePopup from '@components/popups/unpinMessage';
 import PinnedMessageBorder from '@components/chat/pinnedMessageBorder';
 import {wrapReplyDivAndCaption} from '@components/chat/replyContainer';
 import rootScope from '@lib/rootScope';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import Chat from '@components/chat/chat';
 import ListenerSetter from '@helpers/listenerSetter';
 import {getHeavyAnimationPromise} from '@hooks/useHeavyAnimationCheck';
@@ -148,6 +149,9 @@ export default function createChatPinnedMessage(
   const [isMany, setIsMany] = createSignal(false);
   const [hasCustomActionButton, setHasCustomActionButton] = createSignal(false);
 
+  // * the list goes on into the group this one was made from: nothing is unpinned there any more, and its ids are not of this chat
+  const isPinnedHere = () => !!pinnedMid && (chat.getMessage(pinnedMid)?.peerId ?? chat.peerId) === chat.peerId;
+
   const menu = ButtonMenuToggle({
     buttonOptions: {ariaLabel: 'MultiAccount.More'},
     direction: 'bottom-right',
@@ -162,9 +166,11 @@ export default function createChatPinnedMessage(
       icon: 'unpin',
       text: 'UnpinMessage',
       onClick: () => {
+        // * the pins may have changed under the open menu, and no id here means all of them
+        if(!isPinnedHere()) return;
         showPinMessagePopup(chat.peerId, pinnedMid, true, undefined, getThreadId());
       },
-      verify: () => managers.appPeersManager.canPinMessage(chat.peerId)
+      verify: () => isPinnedHere() && managers.appPeersManager.canPinMessage(chat.peerId)
     }, {
       icon: 'eyecross',
       text: 'Popup.Unpin.HideTitle',
@@ -182,6 +188,7 @@ export default function createChatPinnedMessage(
   attachClickEvent(btnUnpin, async(e) => {
     cancelEvent(e);
     const canPin = await managers.appPeersManager.canPinMessage(chat.peerId);
+    if(canPin && !isPinnedHere()) return;
     showPinMessagePopup(
       chat.peerId,
       canPin ? pinnedMid : 0,
@@ -248,7 +255,19 @@ export default function createChatPinnedMessage(
     // reveals it once we know what to show. Revealing here would flash the
     // previous pin, or an empty plate when the last one was just removed.
     userHidden = false;
+    readPinsAnew();
+  });
 
+  // * pins changed during a long gap come with no update; a plate the user hid is left hidden
+  listenerSetter.add(rootScope)('history_reload', (peerId) => {
+    if(peerId === chat.peerId && !isStatic && !userHidden) readPinsAnew();
+  });
+
+  listenerSetter.add(rootScope)('state_cleared', () => {
+    if(!isStatic && !userHidden) readPinsAnew();
+  });
+
+  function readPinsAnew() {
     // Anchor at the pin being browsed only while the user walks the pin list (`locked` / `waitForScrollBottom`);
     // elsewhere the viewport decides. `waitForScrollBottom` can stay set at the end of the history, so read the viewport.
     const scrollable = chat.bubbles.scrollable;
@@ -271,7 +290,7 @@ export default function createChatPinnedMessage(
     } else {
       setCorrectIndex(0);
     }
-  });
+  }
 
   listenerSetter.add(rootScope)('peer_pinned_hidden', ({peerId, threadId}) => {
     if(peerId !== chat.peerId || (threadId || undefined) !== (getThreadId() || undefined)) return;
@@ -280,6 +299,11 @@ export default function createChatPinnedMessage(
   });
 
   const setPinnedMessageDebounced = debounce(() => _setPinnedMessage(), 100, true, true);
+
+  listenerSetter.add(rootScope)('message_edit', ({storageKey, peerId, mid}) => {
+    if(userHidden || mid !== pinnedMid || storageKey !== apiManagerProxy.getHistoryMessagesStorage(peerId) || chat.getMessage(mid)?.peerId !== peerId) return;
+    setPinnedMessageDebounced();
+  });
 
   function setCorrectIndex(lastScrollDirection?: number) {
     const bound = log.bindPrefix('setCorrectIndex');
@@ -593,7 +617,7 @@ export default function createChatPinnedMessage(
       // Flip the plate visible only after content (text + media) is in
       // the DOM — otherwise the user sees an empty plate for a paint
       // frame while wrapReplyDivAndCaption is still resolving.
-      if(!skipReveal) {
+      if(!skipReveal && !userHidden) {
         plateSetHidden(false);
       }
 

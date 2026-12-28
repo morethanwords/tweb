@@ -7,6 +7,7 @@ import {AppReactionsManager} from '@appManagers/appReactionsManager';
 import {MUTE_UNTIL} from '@appManagers/constants';
 import SlicedArray, {SliceEnd} from '@helpers/slicedArray';
 import deferred from '@/tests/helpers/deferred';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
 import flushTimers from '@/tests/helpers/flushTimers';
 import {makeMonoforumDialog, makeMonoforumDialogsStorage} from '@/tests/helpers/monoforumDialogs';
 import {stubModifyMessage} from '@/tests/helpers/modifyMessageStub';
@@ -87,7 +88,7 @@ function makeHarness(unreadReactionsCount: number) {
       callback(message);
       return message;
     },
-    getNotifyPeerSettings: () => Promise.resolve({muted: false, peerTypeNotifySettings: {show_previews: false}}),
+    getNotifyPeerSettings: () => Promise.resolve({muted: true, showPreview: true}),
     monoforumDialogsStorage: makeMonoforumDialogsStorage(),
     dialogsStorage: {
       getAnyDialog: () => dialog,
@@ -158,6 +159,16 @@ describe('unread reactions counter', () => {
     expect(getNotifyPeerSettings).toHaveBeenCalledTimes(1);
   });
 
+  test('a new reaction in a chat whose text is hidden is notified of all the same', async() => {
+    const {manager, message, update} = makeHarness(0);
+    message.reactions = undefined;
+    manager.getNotifyPeerSettings = () => Promise.resolve({muted: false, showPreview: false});
+    const getMessageReactionNotifySettings = vi.fn().mockResolvedValue(undefined);
+    manager.appNotificationsManager = {getMessageReactionNotifySettings};
+    manager.onUpdateMessageReactions(update(makeReactions(true)));
+    await vi.waitFor(() => expect(getMessageReactionNotifySettings).toHaveBeenCalledWith([peerId]));
+  });
+
   test('a new reaction put before read ones, the newest first, notifies of it', () => {
     const {manager, message, update} = makeHarness(0);
     const read = makeReactions(false).recent_reactions[0];
@@ -202,6 +213,7 @@ function makeChannelManager({channelId, messages, parent, thread, invokeApi, ...
     getDialogOnly: () => parent,
     dialogsStorage: {
       getAnyDialog: (_peerId: PeerId, threadId?: number) => threadId ? thread : parent,
+      getForumTopic: () => thread,
       prepareDialogUnreadCountModifying: () => () => {},
       setDialogToState: vi.fn()
     },
@@ -572,7 +584,9 @@ describe('reaction notifications', () => {
     failCommunityLookup?: boolean,
     isInitialSync?: boolean | (() => boolean),
     peerNotifySettings?: Record<string, PeerNotifySettings>,
-    reactionsNotifySettings?: ReactionsNotifySettings
+    reactionsNotifySettings?: ReactionsNotifySettings,
+    blockedUserIds?: Set<UserId>,
+    isProfileRefused?: boolean
   } = {}) {
     let syncDone = !options.syncDeferred;
     options.syncDeferred?.promise.then(() => {
@@ -675,10 +689,18 @@ describe('reaction notifications', () => {
     const appNotificationsManager = new AppNotificationsManager();
     Object.assign(appNotificationsManager as any, {
       rootScope: {dispatchEvent: vi.fn()},
+      timeManager: makeTimeManager(0),
       apiManager: {invokeApi},
       apiUpdatesManager: {saveUpdate: vi.fn()},
       appStateManager: {getState: () => Promise.resolve({notifySettings: {}}), pushToState: vi.fn()},
       appPeersManager,
+      appProfileManager: {
+        isUserBlocked: async(id: UserId) => {
+          if(options.isProfileRefused) throw {type: 'INTERNAL'};
+          return !!options.blockedUserIds?.has(id);
+        },
+        isUserKnownBlocked: (id: UserId) => !!options.blockedUserIds?.has(id)
+      },
       appChatsManager: {
         getChat: () => ({
           _: 'channel',
@@ -827,6 +849,43 @@ describe('reaction notifications', () => {
     h.sendReactionUpdate();
     await flushTimers();
     expect(h.routeNotification).not.toHaveBeenCalled();
+  });
+
+  test('is silent about a reaction from someone blocked or muted, and tells about the next one', async() => {
+    const both = {
+      ...makePeerReactions(true, reactorPeerId),
+      recent_reactions: [makePeerReaction(true, reactorPeerId, like), makePeerReaction(true, contactPeerId, like)]
+    };
+    // * a block known here stands when the profile could not be had
+    for(const isProfileRefused of [false, true]) {
+      const blocked = makeNotifyHarness({peerId: forumPeerId, blockedUserIds: new Set([reactorPeerId.toUserId()]), isProfileRefused});
+      blocked.sendReactionUpdate();
+      await flushTimers();
+      expect(blocked.routeNotification).not.toHaveBeenCalled();
+    }
+
+    const muted = makeNotifyHarness({peerId: forumPeerId});
+    muted.appNotificationsManager.savePeerSettings({
+      peerId: reactorPeerId,
+      settings: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}
+    });
+    muted.sendReactionUpdate(both);
+    await flushTimers();
+    expect(muted.routeNotification).toHaveBeenCalledTimes(1);
+    expect(muted.routeNotification.mock.calls[0][1].peerReaction.peer_id).toEqual({
+      _: 'peerUser',
+      user_id: contactPeerId.toUserId()
+    });
+  });
+
+  test('tells the notification to leave the sender out when reactions show no names', async() => {
+    const hidden = makeNotifyHarness({peerId: forumPeerId, reactionsNotifySettings: {...reactionsFromAll, show_previews: false}});
+    hidden.sendReactionUpdate();
+    const shown = makeNotifyHarness({peerId: forumPeerId});
+    shown.sendReactionUpdate();
+    await flushTimers();
+    expect(hidden.routeNotification.mock.calls[0][1].hideReactionSender).toBe(true);
+    expect(shown.routeNotification.mock.calls[0][1].hideReactionSender).toBe(false);
   });
 
   test('respects ReactionsNotifySettings (off, contacts, all, silent sound) and ignores own reactions', async() => {
@@ -995,4 +1054,3 @@ describe('reaction notifications', () => {
     expect(h.routeNotification).not.toHaveBeenCalled();
   });
 });
-

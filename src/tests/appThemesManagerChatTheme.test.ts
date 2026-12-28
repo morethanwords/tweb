@@ -327,6 +327,18 @@ describe('AppThemesManager.setChatWallPaper', () => {
     expect(refreshed).toEqual([ALICE.toPeerId(false)]);
   });
 
+  it('drops the other side\'s when there is none of one\'s own to go back to', async() => {
+    let asked = 0;
+    const {manager, calls} = makeManager({
+      fullUsers: {[ALICE]: {_: 'userFull', pFlags: {wallpaper_overridden: true}, wallpaper: paper(7)} as any},
+      setChatWallPaper: () => asked++ ? Promise.resolve({_: 'updates'}) : Promise.reject({type: 'WALLPAPER_NOT_FOUND'})
+    });
+
+    await manager.setChatWallPaper(ALICE.toPeerId(false), {revert: true});
+    const peer = {_: 'inputPeerUser', user_id: ALICE};
+    expect(calls.filter((call) => call.method === 'messages.setChatWallPaper').map((call) => call.params)).toEqual([{peer, revert: true}, {peer}]);
+  });
+
   it('lets the chat\'s next change go only once what the server has is fetched again after a refusal', async() => {
     let refused = true;
     const {manager, calls} = makeManager({

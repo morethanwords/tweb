@@ -30,7 +30,7 @@ import {replaceButtonIcon} from '@components/button';
 import I18n, {LangPackKey} from '@lib/langPack';
 import {toastNew} from '@components/toast';
 import {QUOTE_COLLAPSE_TOGGLE_CLASS} from '@components/chat/inputEditor/extensions/quotes';
-import onRichMessageInputTextPaste from '@components/richMessageInput/richPaste';
+import onRichMessageInputTextPaste, {hideStalePasteToast} from '@components/richMessageInput/richPaste';
 import './style.scss';
 
 type Selection = ReturnType<ChatInputEditor['captureSelection']>;
@@ -297,6 +297,7 @@ export class RichMessageInputController {
     this.media?.reconcile();
     this.toolbar.update();
     this.refreshAiVisibility();
+    hideStalePasteToast();
   }
 
   public cancelMedia() {this.media?.clear();}

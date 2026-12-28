@@ -247,6 +247,11 @@ export default class SidebarSlider {
   }
 
   public sliceTabsUntilTab(tabConstructor: SliderSuperTabConstructable, preserveTab: SliderSuperTab) {
+    // closed meanwhile: slicing would take the tab shown now too. One yet to open (it slices while rendering) has no entries
+    if(this.navigationItemsByTab.has(preserveTab) && !this.historyTabIds.includes(preserveTab)) {
+      return;
+    }
+
     for(let i = this.historyTabIds.length - 1; i >= 0; --i) {
       const tab = this.historyTabIds[i];
       if(tab === preserveTab) continue;

@@ -153,8 +153,10 @@ export type NotificationBuildMessageTaskPayload = {
   message: Message.message | Message.messageService,
   fwdCount?: number,
   peerReaction?: MessagePeerReaction,
-  peerTypeNotifySettings?: PeerNotifySettings,
+  hideReactionSender?: boolean,
+  showPreview?: boolean,
   noSound?: boolean,
+  ringtoneId?: DocId,
   accountNumber: ActiveAccountNumber,
   isOtherTabActive?: boolean
 };
@@ -1383,6 +1385,17 @@ class ApiManagerProxy extends MTProtoMessagePort {
     return this.allTabStates.length;
   }
 
+  /**
+   * Whether a message still waits for the server: it is kept in the worker's memory alone, its draft already gone. One
+   * that failed is not counted: it would ask at every close until it is deleted
+   */
+  public hasUnsentMessages() {
+    return Object.values(this.mirrors.messages).some((storage) => {
+      // * `pending` alone has also what is made to be looked at and never sent (`generateStandaloneOutgoingMessage`)
+      return Object.values(storage).some((message) => message?.pending && message.pFlags.is_outgoing && !message.error);
+    });
+  }
+
   public sendAllStates(loadedStates: Awaited<ReturnType<ApiManagerProxy['loadAllStates']>>) {
     const promises: Promise<any>[] = [];
     for(let i = 1; i <= 4; i++) {
@@ -1406,10 +1419,10 @@ class ApiManagerProxy extends MTProtoMessagePort {
     return cryptoMessagePort.invokeCrypto(method, ...args);
   }
 
+  // not the service worker's: it is one for all tabs, and one deactivated by an update would turn off the cache of the new ones
   public async toggleStorages(enabled: boolean, clearWrite: boolean) {
     await toggleStorages(enabled, clearWrite);
     this.invoke('toggleStorages', {enabled, clearWrite});
-    this.serviceMessagePort?.invokeVoid('toggleStorages', {enabled, clearWrite});
   }
 
   public async getMirror<T extends keyof Mirrors>(name: T) {

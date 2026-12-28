@@ -1483,10 +1483,7 @@ export default class DialogsStorage extends AppManager {
       if(isDialog) {
         pendingTopMsgKey = peerId;
       } else if(isForum) {
-        dialogKey = this.appMessagesIdsManager.generateMessageId(
-          (dialog as ForumTopic).id,
-          this.getDialogPeerId(dialog).toChatId()
-        );
+        dialogKey = this.getForumTopicId(peerId, (dialog as ForumTopic).id);
         pendingTopMsgKey = `${peerId}_${dialogKey}`;
       } else {
         dialogKey = getPeerId((dialog as SavedDialog).peer);
@@ -1794,7 +1791,8 @@ export default class DialogsStorage extends AppManager {
         threadId: topicId,
         draft: dialog.draft,
         cloud: true,
-        askedAt: draftsAskedAt
+        askedAt: draftsAskedAt,
+        topMessage: message
       });
     } else {
       dialog.savedPeerId = savedPeerId;

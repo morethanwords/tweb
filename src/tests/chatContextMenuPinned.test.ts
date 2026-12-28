@@ -8,6 +8,7 @@ import ChatContextMenu from '@components/chat/contextMenu';
 import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 import {setAppSettingsSilent} from '@stores/appSettings';
+import {getMiddleware} from '@helpers/middleware';
 import type {Message} from '@layer';
 
 const deleteMessages = vi.hoisted(() => vi.fn());
@@ -89,10 +90,11 @@ describe('the menu opened on the second item of an album, the first one of which
       bubbles: {contexts: new Map(), feedActions: {}},
       getMessageByPeer: (_: PeerId, mid: number) => messages.find((message) => message.mid === mid),
       getMidsByMid: async() => ALBUM,
+      getScreenMiddleware: () => getMiddleware().get(),
       sendReaction: vi.fn()
     } as any, {
       appMessagesManager: {getMessagesByGroupedId: async() => messages, canForward: async() => true},
-      appPeersManager: {getPeerUsername: async() => 'channel'}
+      appPeersManager: {getPeerUsername: async() => 'channel', isChannel: async() => true}
     } as any) as any;
     menu.init = vi.fn();
     menu.onContextMenu({target: bubble});

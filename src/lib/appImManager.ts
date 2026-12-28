@@ -1920,6 +1920,8 @@ export class AppImManager extends EventListenerBase<{
         return;
       } else if(e.altKey && (key === 'ArrowUp' || key === 'ArrowDown')) {
         cancelEvent(e);
+        // * held down, they would ask about the recording again and again
+        if(e.repeat && chat?.input?.recording) return;
         managers.dialogsStorage.getNextDialog(
           this.chat.peerId,
           key === 'ArrowDown',
@@ -1927,7 +1929,7 @@ export class AppImManager extends EventListenerBase<{
           appDialogsManager.xd?.getShownPeerIds()
         ).then((dialog) => {
           if(dialog) {
-            this.setPeer({peerId: dialog.peerId});
+            this.leaveRecording(() => this.setPeer({peerId: dialog.peerId}));
           }
         });
         return;
@@ -3106,8 +3108,14 @@ export class AppImManager extends EventListenerBase<{
     ];
   }
 
-  // leaving the page ends a call, stops what is playing and may cut off what `sendPendingPaid` has just sent, so the
-  // browser asks first - unless the app leaves it itself (a log out, a restart), which is not to be stayed on
+  /** Shortcuts and notifications open a chat past the recording's own guard of presses: asks first, as Desktop and iOS do */
+  public leaveRecording(open: () => unknown) {
+    if(!this.chat?.input?.recordingController?.preventsClose(open)) return open();
+  }
+
+  // leaving the page ends a call, stops what is playing, drops what is recorded, may cut off what `sendPendingPaid` has
+  // just sent and, with no other tab to keep the worker, loses a message not sent yet, so the browser asks first - unless
+  // the app leaves it itself (a log out, a restart), which is not to be stayed on
   private onBeforeUnload = (e: BeforeUnloadEvent) => {
     const hadPendingPaid = !!this.sendPendingPaid().length;
     if(appNavigationController.leaving) {
@@ -3115,7 +3123,8 @@ export class AppImManager extends EventListenerBase<{
     }
 
     const media = appMediaPlaybackController.getPlayingMedia();
-    if(callsController.wouldUnloadEndCall() || (media && !media.paused) || hadPendingPaid) {
+    if(callsController.wouldUnloadEndCall() || (media && !media.paused) || hadPendingPaid || this.chat?.input?.recording ||
+      (apiManagerProxy.getOpenTabsCount() <= 1 && apiManagerProxy.hasUnsentMessages())) {
       e.preventDefault();
       e.returnValue = ''; // * Chrome before 119 asks only when it is set
     }
@@ -4115,6 +4124,13 @@ export class AppImManager extends EventListenerBase<{
 
     const chat = apiManagerProxy.getChat(peerId.toChatId());
     return chat ? getChatMigratedTo(chat) : managers.appPeersManager.getPeerMigratedTo(peerId);
+  }
+
+  /** For a chat opened only after something loads: whether no other one, nor another account, was asked for meanwhile */
+  public askForPeer() {
+    const askedFor = ++this.peersAskedFor;
+    const session = getManagersSession(bindManagersToSession(this.managers));
+    return () => askedFor === this.peersAskedFor && !isSessionLeaving(session);
   }
 
   public async setPeer(options: Partial<ChatSetInnerPeerOptions> = {}, animate?: boolean): Promise<boolean | undefined> {

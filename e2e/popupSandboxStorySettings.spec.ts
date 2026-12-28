@@ -55,6 +55,16 @@ test('opens the existing contact picker and keeps an empty audience private', as
   await expect(settings.locator('.row-subtitle').getByRole('link', {name: /^1 person/})).toBeVisible();
 });
 
+test('people chosen for an audience make it the audience of the story', async({page}) => {
+  const settings = page.locator('.popup.active').filter({has: page.locator('[role="radiogroup"]')});
+  await expect(settings.getByRole('radio', {name: 'Everyone', exact: true})).toBeChecked();
+  await settings.getByRole('link', {name: /^edit list/}).last().click();
+  const picker = page.locator('.popup-forward.active');
+  await picker.locator('.chatlist-chat').filter({hasText: 'Alice Anderson'}).click();
+  await picker.getByRole('button', {name: /^save$/i}).click();
+  await expect(settings.getByRole('radio', {name: 'Selected Contacts', exact: true})).toBeChecked();
+});
+
 test('keeps the draft open after a failed save and allows retry', async({page}) => {
   await page.evaluate(() => window.popupSandbox.closePopups());
   await expect(page.locator('.popup.active')).toHaveCount(0);

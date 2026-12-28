@@ -20,6 +20,7 @@ const lastOffers = new WeakMap<HTMLElement, number>();
 // a toast of a paste, which the next paste's replaces: any other chat toast is not given way to (a paid message's,
 // whose Undo cancels a payment)
 let pasteToastHide: (() => void) | undefined;
+let pasteToastCheck: (() => void) | undefined;
 // the chat's toasts are drawn outside any live region: this one's words go to one that stays, as `toast()` has it
 let announcement: HTMLElement;
 
@@ -34,6 +35,9 @@ export type RichPasteContext = {
 };
 
 const isOfferTurn = (input: HTMLElement) => Date.now() - (lastOffers.get(input) ?? -OFFER_INTERVAL) >= OFFER_INTERVAL;
+
+/** For a change of the field no `input` event tells of: it is cleared as its message is sent */
+export const hideStalePasteToast = () => pasteToastCheck?.();
 
 /**
  * Text pasted into the composer, once it is in: a toast to take back the Markdown formatting it went in with, or to
@@ -114,7 +118,7 @@ export default function onRichMessageInputTextPaste(
       duration: TOAST_DURATION,
       onHide: () => {
         if(pasteToastHide === own) {
-          pasteToastHide = undefined;
+          pasteToastHide = pasteToastCheck = undefined;
           announcement.textContent = '';
         }
         input.removeEventListener('input', onInput);
@@ -122,5 +126,6 @@ export default function onRichMessageInputTextPaste(
       }
     }).hide;
     const own = pasteToastHide = shownChatToast();
+    pasteToastCheck = onInput;
   });
 }

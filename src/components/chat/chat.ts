@@ -34,6 +34,7 @@ import deferredPromise, {CancellablePromise, bindPromiseToDeferred} from '@helpe
 import {isDialog} from '@appManagers/utils/dialogs/isDialog';
 import getDialogKey from '@appManagers/utils/dialogs/getDialogKey';
 import getHistoryStorageKey, {getHistoryStorageType} from '@appManagers/utils/messages/getHistoryStorageKey';
+import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import isForwardOfForward from '@appManagers/utils/messages/isForwardOfForward';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {SendReactionOptions} from '@appManagers/appReactionsManager';
@@ -1305,6 +1306,8 @@ export default class Chat extends EventListenerBase<{
       this.peerIdSignal[1](this.peerId = peerId || NULL_PEER_ID);
       this.threadId = threadId;
       this.monoforumThreadId = monoforumThreadId;
+      // * the price of the chat before it, which the new one keeps until its own is known
+      this.starsAmount = undefined;
       // `onChangePeer` assigns `isForum` only after its await: set it here too, or the `chat_update` listener in bubbles resets the threadId of a just-created topic in a cold forum
       this.isForum = apiManagerProxy.isForum(this.peerId);
       this.isTemporaryThread = !!threadId && isTempId(threadId);
@@ -1651,9 +1654,29 @@ export default class Chat extends EventListenerBase<{
     return this.managers.appMessagesManager.canSendToPeer(this.peerId, this.threadId, action);
   }
 
+  /**
+   * A message replied to that has a peer of its own is in another chat or another topic. Its thread is not the one open here,
+   * unless a forum is shown as one list
+   */
+  public isReplyElsewhere(replyToPeerId: PeerId | undefined) {
+    return !!replyToPeerId && (replyToPeerId !== this.peerId || (this.isForum && !this.isAllMessagesForum));
+  }
+
+  /** A button stands in place of the field: to unblock the user, or to get Premium they ask for */
+  public get isUserUnreachable() {
+    return this.peerId.isUser() && !!(this.isUserBlocked || this.isPremiumRequired);
+  }
+
   /** The right to send is not enough while the input asks to join first: a reply from such a chat goes to another chat. */
-  public async canReplyHere() {
-    return !this.input.getJoinButtonType() && await this.canSend();
+  public async canReplyHere(message?: MyMessage) {
+    if(this.input.getJoinButtonType() || this.isUserUnreachable) {
+      return false;
+    }
+
+    // * the topics of a forum shown as one list may be closed each by itself
+    return message && this.isAllMessagesForum ?
+      this.managers.appMessagesManager.canSendToPeer(this.peerId, getMessageThreadId(message, {isForum: true})) :
+      this.canSend();
   }
 
   public isStartButtonNeeded() {

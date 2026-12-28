@@ -60,6 +60,7 @@ import {ActiveAccountNumber} from '@lib/accounts/types';
 import {AppManager} from '@appManagers/manager';
 import AppGiftsManager from '@appManagers/appGiftsManager';
 import AppSavedMusicManager from '@appManagers/appSavedMusicManager';
+import AppRingtonesManager from '@appManagers/appRingtonesManager';
 import AppGamesManager from '@appManagers/appGamesManager';
 import MonoforumDialogsStorage from '@lib/storages/monoforumDialogs';
 import AppPromoManager from '@appManagers/appPromoManager';
@@ -139,6 +140,7 @@ export function constructManagers(
     appGifsManager: new AppGifsManager,
     appGiftsManager: new AppGiftsManager,
     appSavedMusicManager: new AppSavedMusicManager,
+    appRingtonesManager: new AppRingtonesManager,
     appGamesManager: new AppGamesManager,
     monoforumDialogsStorage: new MonoforumDialogsStorage,
     appPromoManager: new AppPromoManager,

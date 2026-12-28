@@ -10,6 +10,7 @@ export function makeDraftSyncManager(managers: Record<string, unknown> = {}) {
     appMessagesManager: {getMessageByPeer: (): undefined => undefined, isEphemeralMessage: () => false},
     dialogsStorage: {getDialogOnly: () => ({top_message: 1})},
     drafts: {},
+    rootScope: {myId: 1},
     timeManager: {getServerTimeOffset: () => 0, getServerTime: () => Math.floor(Date.now() / 1000)},
     ...managers
   });

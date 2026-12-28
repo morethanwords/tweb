@@ -500,9 +500,9 @@ export class AppSidebarLeft extends SidebarSlider {
       },
       isSavedMessagesOpen: () => appImManager.chat.peerId === appImManager.myId,
       openSavedMessages: () => {
-        appImManager.setPeer({
+        appImManager.leaveRecording(() => appImManager.setPeer({
           peerId: appImManager.myId
-        });
+        }));
       }
     });
   }

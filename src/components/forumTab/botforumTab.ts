@@ -51,14 +51,7 @@ export class BotforumTab extends ForumTab {
     hotReloadGuard.appDialogsManager.setListClickListener({list, onFound: null, withContext: true});
     this.scrollable.append(list);
 
-
-    this.listenerSetter.add(rootScope)('history_reload', (peerId) => {
-      if(this.peerId !== peerId) {
-        return;
-      }
-
-      this.xd?.fullReset();
-    });
+    this.resetListAfterGap(true, () => this.updateDialogsCount());
 
     this.listenerSetter.add(rootScope)('user_update', (userId) => {
       if(this.peerId !== userId.toPeerId()) {

@@ -567,6 +567,91 @@ describe('Tiptap chat input editor: Media', () => {
     });
   });
 
+  test('a tracked media item is found after typing, a caption and an edit of its neighbour', () => {
+    const {editor} = mountEditor();
+    expect(editor.insertRichMedia([
+      {type: 'video', document: makeVideo(231)},
+      {type: 'video', document: makeVideo(232)}
+    ], {grouped: true})).toBe(true);
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    const place = () => {
+      let from = -1;
+      tiptap.state.doc.descendants((node, position) => {
+        if(node.type.name === 'richMedia') from = position;
+      });
+      return {activeIndex: 1, from, to: from + tiptap.state.doc.nodeAt(from)!.nodeSize};
+    };
+    const start = place();
+    const find = editor.trackRichMediaItem(start.from, 1);
+    expect(find()).toEqual(start);
+
+    tiptap.view.dispatch(tiptap.state.tr.insert(0, tiptap.schema.nodes.paragraph.create(null, tiptap.schema.text('Before'))));
+    const moved = place();
+    expect(moved.from).toBeGreaterThan(start.from);
+    expect(find()).toEqual(moved);
+
+    tiptap.view.dispatch(tiptap.state.tr.insertText('Caption', moved.from + 1));
+    expect(place().to).toBeGreaterThan(moved.to);
+    expect(find()).toEqual(place());
+
+    expect(editor.replaceRichMediaItem(moved.from, 0, {type: 'photo', photo: makePhoto(233)})).toBe(true);
+    expect(find()).toEqual(place());
+
+    expect(editor.addRichMediaItems(moved.from, 0, [{type: 'photo', photo: makePhoto(235)}])).toBe(true);
+    expect(find()).toEqual({...place(), activeIndex: 2});
+  });
+
+  test('a tracked media item is gone once deleted, even with the same video elsewhere, and back with Undo', () => {
+    const {editor} = mountEditor();
+    const video = makeVideo(234);
+    expect(editor.insertRichMedia([{type: 'video', document: video}])).toBe(true);
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    const {nodeSize} = tiptap.state.doc.firstChild!;
+    const find = editor.trackRichMediaItem(0, 0);
+    expect(find()).toEqual({activeIndex: 0, from: 0, to: nodeSize});
+
+    tiptap.view.dispatch(tiptap.state.tr.insert(
+      nodeSize,
+      tiptap.schema.nodeFromJSON(structuredClone(tiptap.state.doc.firstChild!.toJSON()))
+    ));
+    tiptap.view.dispatch(closeHistory(tiptap.state.tr.delete(0, nodeSize)));
+    expect(tiptap.state.doc.firstChild!.type.name).toBe('richMedia');
+    expect(find()).toBeUndefined();
+
+    expect(editor.undo()).toBe(true);
+    expect(find()).toEqual({activeIndex: 0, from: 0, to: nodeSize});
+  });
+
+  test('a tracked copy of a media item is not taken for the original', () => {
+    const {editor} = mountEditor();
+    expect(editor.insertRichMedia([{type: 'photo', photo: makePhoto(236)}])).toBe(true);
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    const original = tiptap.state.doc.firstChild!;
+    const {nodeSize} = original;
+    tiptap.view.dispatch(tiptap.state.tr.insert(nodeSize, original));
+    const find = editor.trackRichMediaItem(nodeSize, 0);
+    expect(find()).toEqual({activeIndex: 0, from: nodeSize, to: nodeSize * 2});
+
+    tiptap.view.dispatch(tiptap.state.tr.delete(0, nodeSize));
+    expect(find()).toBeUndefined();
+  });
+
+  test('a tracked video that came with a caption is found once a photo is added to it', () => {
+    const {editor} = mountEditor();
+    const caption = {_: 'pageCaption' as const, text: {_: 'textPlain' as const, text: 'Caption'}, credit: {_: 'textEmpty' as const}};
+    expect(editor.setRichMessage({
+      _: 'richMessage',
+      pFlags: {},
+      blocks: [{_: 'pageBlockVideo', pFlags: {}, video_id: 237, caption}],
+      documents: [makeVideo(237)],
+      photos: []
+    })).toBe(true);
+    const find = editor.trackRichMediaItem(0, 0);
+    expect(editor.addRichMediaItems(0, 0, [{type: 'photo', photo: makePhoto(238)}])).toBe(true);
+    expect(find()).toMatchObject({activeIndex: 0, from: 0});
+    expect((editor as TiptapEditorInternals).editor.state.doc.textContent).toBe('Caption');
+  });
+
   test('replaces only the active slideshow item and prunes its old resource', () => {
     const {editor} = mountEditor();
     const firstPhoto = makePhoto(221);
@@ -644,6 +729,31 @@ describe('Tiptap chat input editor: Media', () => {
     expect(attrs?.documents).toEqual([lastVideo]);
     expect(attrs?.previewUrl).toBe('');
     expect(attrs?.previewUrls).toEqual(['', 'blob:replacement', '']);
+  });
+
+  test.each([false, true])('an item edited under a spoiler stays under it, in an album: %s', (grouped) => {
+    const {editor} = mountEditor();
+    expect(editor.insertRichMedia([
+      {type: 'photo', photo: makePhoto(225), spoiler: true},
+      ...(grouped ? [{type: 'photo' as const, photo: makePhoto(226)}] : [])
+    ], {grouped})).toBe(true);
+    const {nodeSize} = (editor as TiptapEditorInternals).editor.state.doc.firstChild!;
+    expect(editor.beginRichMediaUpload({
+      action: 'replace',
+      activeIndex: 0,
+      id: 'edited',
+      items: [{fileName: 'edited.mp4', fileSize: 1, id: 'edited-0', mimeType: 'video/mp4', progress: 0, state: 'preparing', type: 'video'}],
+      previewUrls: ['blob:edited'],
+      selection: {from: 0, to: nodeSize, type: 'node'}
+    })).toBe(true);
+    expect(editor.completeRichMediaUpload('edited', [{type: 'video', document: makeVideo(227)}])).toBe(true);
+
+    const block = editor.getRichMessage().input.blocks[0] as PageBlock.pageBlockCollage | PageBlock.pageBlockVideo;
+    const items = block._ === 'pageBlockCollage' ? block.items : [block];
+    expect(items.map((item) => [item._, !!(item as PageBlock.pageBlockVideo).pFlags.spoiler])).toEqual([
+      ['pageBlockVideo', true],
+      ...(grouped ? [['pageBlockPhoto', false]] : [])
+    ]);
   });
 
   test('adds visual items after the active item while preserving the media layout and caption', () => {

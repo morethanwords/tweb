@@ -70,6 +70,7 @@ describe('the reply being typed', () => {
       chat: {type: ChatType.Chat, peerId, destroyMiddlewareHelper: {onDestroy: vi.fn()}},
       replyToPeerId,
       replyToMsgId: MID,
+      dropReply: (ChatInput.prototype as any).dropReply,
       clearHelper: vi.fn(),
       onMessageSent: vi.fn()
     };

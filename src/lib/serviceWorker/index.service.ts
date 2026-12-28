@@ -175,10 +175,6 @@ serviceMessagePort.addMultipleEventsListeners({
 
   notificationsClear: (accountNumber) => closeAllNotifications(undefined, accountNumber),
 
-  toggleStorages: ({enabled, clearWrite}) => {
-    CacheStorageController.toggleStorage(enabled, clearWrite);
-  },
-
   pushPing: (payload, source) => {
     onPing(payload, source);
   },

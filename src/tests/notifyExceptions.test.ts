@@ -3,9 +3,12 @@ import {AppProfileManager} from '@appManagers/appProfileManager';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import ApiManagerMethods from '@appManagers/apiManagerMethods';
 import {createDialogsStorage, makeDialog} from '@/tests/helpers/dialogsStorage';
+import {makeTimeManager, SERVER_NOW} from '@/tests/helpers/deviceClock';
+import {oneHourInSeconds as HOUR} from '@lib/constants';
 import outputPeer from '@/tests/helpers/outputPeer';
 import {reactionsFromAll} from '@/tests/helpers/reactions';
 import {PeerNotifySettings, ReactionsNotifySettings} from '@layer';
+import toInputPeerNotifySettings from '@appManagers/utils/notifications/toInputPeerNotifySettings';
 import '@helpers/peerIdPolyfill';
 
 const MUTE_UNTIL = 2147483647;
@@ -18,13 +21,14 @@ const discussionPeerId = (201 as ChatId).toPeerId(true);
 const inputNotifyPeer = (peerId: PeerId) => ({_: 'inputNotifyPeer', peer: {_: 'inputPeerMock', peerId}}) as any;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function createManager(options: {invokeApi?: (method: string, params: any) => any} = {}) {
+function createManager(options: {invokeApi?: (method: string, params: any) => any, serverTimeOffset?: number} = {}) {
   const manager = new AppNotificationsManager();
   const dispatchEvent = vi.fn();
   const saveUpdate = vi.fn((update: any) => (manager as any).onUpdateNotifySettings(update));
   const invokeApi = vi.fn(options.invokeApi || (() => Promise.resolve(true)));
   Object.assign(manager as any, {
     rootScope: {dispatchEvent},
+    timeManager: makeTimeManager(options.serverTimeOffset ?? 0),
     apiManager: {
       invokeApi: (...args: any[]) => Promise.resolve((invokeApi as any)(...args.slice(0, 2))),
       apiPromisesSingleProcess: {},
@@ -74,6 +78,32 @@ const exceptionsEvents = (dispatchEvent: ReturnType<typeof vi.fn>) => {
   return dispatchEvent.mock.calls.filter(([name]) => name === 'notify_exceptions').map(([, event]) => event);
 };
 
+describe('a chat muted for a time, by the server\'s clock', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function mutedUntil(muteUntil: number, skew: number) {
+    vi.useFakeTimers({now: (SERVER_NOW + skew) * 1000});
+    const {manager, saveUpdate} = createManager({serverTimeOffset: -skew});
+    manager.savePeerSettings({peerId: userPeerId, settings: {_: 'peerNotifySettings', mute_until: muteUntil}});
+    (manager as any).checkMuteUntil();
+    return {muted: manager.isPeerLocalMuted({peerId: userPeerId, respectType: false}), saveUpdate};
+  }
+
+  test('stays muted until it is over, with the device\'s three hours ahead', () => {
+    const {muted, saveUpdate} = mutedUntil(SERVER_NOW + HOUR, 3 * HOUR);
+    expect(muted).toBe(true);
+    expect(saveUpdate).not.toHaveBeenCalled();
+  });
+
+  test('sounds again once it is over, with the device\'s three hours behind', () => {
+    const {muted, saveUpdate} = mutedUntil(SERVER_NOW - HOUR, -3 * HOUR);
+    expect(muted).toBe(false);
+    expect(saveUpdate).toHaveBeenCalledExactlyOnceWith(notifyUpdate(userPeerId, {mute_until: 0}));
+  });
+});
+
 describe('notification exceptions', () => {
   test('the type\'s chats with their own mute_until, but neither one\'s own chat nor a deleted account', async() => {
     const later = Math.floor(Date.now() / 1000) + 3600;
@@ -95,8 +125,8 @@ describe('notification exceptions', () => {
     const exceptions = await manager.getNotifyExceptions('inputNotifyUsers');
     expect(invokeApi).toHaveBeenCalledWith('account.getNotifyExceptions', {peer: {_: 'inputNotifyUsers'}});
     expect(exceptions).toEqual([
-      {peerId: userPeerId, muted: true},
-      {peerId: (102 as UserId).toPeerId(false), muted: false}
+      {peerId: userPeerId, mutedUntil: later},
+      {peerId: (102 as UserId).toPeerId(false), mutedUntil: 0}
     ]);
     expect(manager.isPeerLocalMuted({peerId: userPeerId, respectType: false})).toBe(true);
     expect(saveUpdate).toHaveBeenCalledWith(notifyUpdate(userPeerId, {mute_until: later}));
@@ -115,13 +145,16 @@ describe('notification exceptions', () => {
     const newPeerId = (105 as UserId).toPeerId(false);
     saveUpdate(notifyUpdate(newPeerId, {mute_until: 0}));
     saveUpdate(notifyUpdate(groupPeerId, {mute_until: MUTE_UNTIL}));
+    const later = (Date.now() / 1000 | 0) + 3600;
+    saveUpdate(notifyUpdate(userPeerId, {mute_until: later}));
     saveUpdate(notifyUpdate(userPeerId, {mute_until: 0}));
     saveUpdate(notifyUpdate(newPeerId, {}));
 
     expect(exceptionsEvents(dispatchEvent)).toEqual([
-      {key: 'notifyUsers', exceptions: [{peerId: newPeerId, muted: false}, {peerId: userPeerId, muted: true}]},
-      {key: 'notifyUsers', exceptions: [{peerId: newPeerId, muted: false}, {peerId: userPeerId, muted: false}]},
-      {key: 'notifyUsers', exceptions: [{peerId: userPeerId, muted: false}]}
+      {key: 'notifyUsers', exceptions: [{peerId: newPeerId, mutedUntil: 0}, {peerId: userPeerId, mutedUntil: MUTE_UNTIL}]},
+      {key: 'notifyUsers', exceptions: [{peerId: newPeerId, mutedUntil: 0}, {peerId: userPeerId, mutedUntil: later}]},
+      {key: 'notifyUsers', exceptions: [{peerId: newPeerId, mutedUntil: 0}, {peerId: userPeerId, mutedUntil: 0}]},
+      {key: 'notifyUsers', exceptions: [{peerId: userPeerId, mutedUntil: 0}]}
     ]);
   });
 
@@ -389,6 +422,7 @@ describe('reset all notifications', () => {
 
 describe('an answer older than a change made here', () => {
   const otherPeerId = (107 as UserId).toPeerId(false);
+  const changed: ReactionsNotifySettings = {_: 'reactionsNotifySettings', sound: {_: 'notificationSoundDefault'}, show_previews: false};
 
   test('of the exceptions keeps what changed while it was out, and lists those chats as they are now', async() => {
     const {manager, release, saveUpdate} = withServer();
@@ -401,16 +435,14 @@ describe('an answer older than a change made here', () => {
     release('account.getNotifyExceptions');
 
     expect(await exceptions).toEqual([
-      {peerId: otherPeerId, muted: true},
-      {peerId: userPeerId, muted: false}
+      {peerId: otherPeerId, mutedUntil: MUTE_UNTIL},
+      {peerId: userPeerId, mutedUntil: 0}
     ]);
     expect(manager.isPeerLocalMuted({peerId: userPeerId, respectType: false})).toBe(false);
   });
 
   test('of the reactions settings keeps a change made while it was out', async() => {
     const {manager, release} = withServer();
-    const changed: ReactionsNotifySettings = {_: 'reactionsNotifySettings', sound: {_: 'notificationSoundDefault'}, show_previews: false};
-
     const asked = manager.getReactionsNotifySettings();
     const set = manager.setReactionsNotifySettings(changed);
     release('account.getReactionsNotifySettings');
@@ -490,26 +522,42 @@ describe('an answer older than a change made here', () => {
     expect(isMuted(otherPeerId)).toBe(true);
   });
 
-  test('a reaction\'s notification, as a message\'s, keeps the chat\'s sound off', async() => {
+  const createNotifyingManager = () => {
     const messagesManager = new AppMessagesManager() as any;
     const routeNotification = vi.fn();
     Object.assign(messagesManager, {
       appNotificationsManager: {routeNotification},
       getMessagePeer: () => userPeerId
     });
-    const notifySettings = {muted: false, soundOff: true, peerTypeNotifySettings: {_: 'peerNotifySettings', show_previews: true}};
+    return {messagesManager, routeNotification};
+  };
+
+  test('a reaction\'s notification, as a message\'s, keeps the chat\'s sound off', async() => {
+    const {messagesManager, routeNotification} = createNotifyingManager();
+    const notifySettings = {muted: false, soundOff: true, showPreview: true};
     const message = {_: 'message', mid: 1, pFlags: {out: true}};
 
     await messagesManager.notifyAboutMessage(message, {notifySettings, peerReaction: {_: 'messagePeerReaction'}});
     await messagesManager.notifyAboutMessage(message, {notifySettings});
     expect(routeNotification.mock.calls.map(([, payload]) => payload.noSound)).toEqual([true, true]);
-    expect(routeNotification.mock.calls[0][1].peerTypeNotifySettings).toBe(notifySettings.peerTypeNotifySettings);
+    expect(routeNotification.mock.calls[0][1].showPreview).toBe(true);
+  });
+
+  test('a chat\'s ringtone goes to the tab with its notification', async() => {
+    const {messagesManager, routeNotification} = createNotifyingManager();
+    const notifySettings = {muted: false, soundOff: false, ringtoneId: '9', showPreview: true};
+
+    await messagesManager.notifyAboutMessage({_: 'message', mid: 1, pFlags: {}}, {notifySettings});
+    expect(routeNotification.mock.calls[0][1]).toMatchObject({noSound: false, ringtoneId: '9'});
   });
 });
 
 describe('chat sound', () => {
   const setSettings = (manager: AppNotificationsManager, settings: any) => {
     Object.assign((manager as any).peerSettings, settings);
+  };
+  const isSoundOff = (manager: AppNotificationsManager, options: {peerId: PeerId, threadId?: number}) => {
+    return manager.getPeerLocalSound(options)?._ === 'notificationSoundNone';
   };
 
   test('off by the chat\'s own choice, by the topic\'s, or inherited from the type', () => {
@@ -527,14 +575,14 @@ describe('chat sound', () => {
       notifyChats: {_: 'peerNotifySettings', other_sound: {_: 'notificationSoundDefault'}}
     });
 
-    expect(manager.isPeerLocalSoundOff({peerId: userPeerId})).toBe(true);
-    expect(manager.isPeerLocalSoundOff({peerId: groupPeerId})).toBe(false);
-    expect(manager.isPeerLocalSoundOff({peerId: groupPeerId, threadId: 7})).toBe(true);
-    expect(manager.isPeerLocalSoundOff({peerId: groupPeerId, threadId: 8})).toBe(false);
-    expect(manager.isPeerLocalSoundOff({peerId: selfPeerId})).toBe(false);
+    expect(isSoundOff(manager, {peerId: userPeerId})).toBe(true);
+    expect(isSoundOff(manager, {peerId: groupPeerId})).toBe(false);
+    expect(isSoundOff(manager, {peerId: groupPeerId, threadId: 7})).toBe(true);
+    expect(isSoundOff(manager, {peerId: groupPeerId, threadId: 8})).toBe(false);
+    expect(isSoundOff(manager, {peerId: selfPeerId})).toBe(false);
 
     setSettings(manager, {notifyChats: {_: 'peerNotifySettings', other_sound: {_: 'notificationSoundNone'}}});
-    expect(manager.isPeerLocalSoundOff({peerId: groupPeerId, threadId: 8})).toBe(true);
+    expect(isSoundOff(manager, {peerId: groupPeerId, threadId: 8})).toBe(true);
   });
 
   test('switching it sends this client\'s sound and keeps it locally as the `other` one', async() => {
@@ -546,11 +594,11 @@ describe('chat sound', () => {
     await manager.setPeerSoundOff({peerId: userPeerId}, true);
     expect(invokeApi.mock.calls[0][1].settings).toMatchObject({mute_until: 0, sound: {_: 'notificationSoundNone'}});
     expect(saveUpdate.mock.calls[0][0].notify_settings).not.toHaveProperty('sound');
-    expect(manager.isPeerLocalSoundOff({peerId: userPeerId})).toBe(true);
+    expect(isSoundOff(manager, {peerId: userPeerId})).toBe(true);
 
     await manager.setPeerSoundOff({peerId: userPeerId}, false);
     expect(invokeApi.mock.calls[1][1].settings.sound).toEqual({_: 'notificationSoundDefault'});
-    expect(manager.isPeerLocalSoundOff({peerId: userPeerId})).toBe(false);
+    expect(isSoundOff(manager, {peerId: userPeerId})).toBe(false);
   });
 
   test('a comments thread, no forum\'s topic, reads and switches the chat\'s own: what playback reads', async() => {
@@ -559,7 +607,7 @@ describe('chat sound', () => {
     });
 
     const thread = {peerId: discussionPeerId, threadId: 9};
-    expect(await manager.isPeerSoundOff(thread)).toBe(false);
+    expect(await manager.getPeerSound(thread)).toBeUndefined();
     await manager.setPeerSoundOff(thread, true);
 
     expect(thread.threadId).toBe(9);
@@ -569,7 +617,139 @@ describe('chat sound', () => {
       peer: inputNotifyPeer(discussionPeerId),
       settings: expect.objectContaining({sound: {_: 'notificationSoundNone'}})
     });
-    expect(manager.isPeerLocalSoundOff(thread)).toBe(true);
+    expect(isSoundOff(manager, thread)).toBe(true);
+  });
+
+  test('that did not come is a failure for the one picking it, not the inherited one', async() => {
+    const {manager} = createManager({
+      invokeApi: (method, params: any) => {
+        if(method === 'account.getNotifySettings' && params.peer._ === 'inputNotifyPeer') throw {type: 'NETWORK_ERROR'};
+        return {_: 'peerNotifySettings'};
+      }
+    });
+
+    await expect(manager.getPeerSound({peerId: userPeerId})).rejects.toEqual({type: 'NETWORK_ERROR'});
+  });
+
+  test('a ringtone, the chat\'s own or the type\'s it inherits, is the one played: none, the default and a topic\'s own come first', () => {
+    const {manager} = createManager();
+    const ringtone = (id: string) => ({_: 'notificationSoundRingtone', id});
+    setSettings(manager, {
+      notifyPeer: {
+        [userPeerId]: {_: 'peerNotifySettings'},
+        [groupPeerId]: {_: 'peerNotifySettings', other_sound: ringtone('2')},
+        [discussionPeerId]: {_: 'peerNotifySettings', other_sound: {_: 'notificationSoundDefault'}}
+      },
+      notifyForumTopic: {
+        [groupPeerId + '_7']: {_: 'peerNotifySettings', other_sound: ringtone('3')},
+        [groupPeerId + '_8']: {_: 'peerNotifySettings'}
+      },
+      notifyUsers: {_: 'peerNotifySettings', other_sound: ringtone('1')},
+      notifyChats: {_: 'peerNotifySettings', other_sound: ringtone('4')}
+    });
+
+    expect(manager.getPeerLocalSound({peerId: userPeerId})).toEqual(ringtone('1'));
+    expect(manager.getPeerLocalSound({peerId: groupPeerId})).toEqual(ringtone('2'));
+    expect(manager.getPeerLocalSound({peerId: groupPeerId, threadId: 7})).toEqual(ringtone('3'));
+    expect(manager.getPeerLocalSound({peerId: groupPeerId, threadId: 8})).toEqual(ringtone('2'));
+    expect(manager.getPeerLocalSound({peerId: discussionPeerId})).toEqual({_: 'notificationSoundDefault'});
+    expect(manager.getPeerLocalSound({peerId: selfPeerId}), 'a reminder').toEqual(ringtone('1'));
+    expect(isSoundOff(manager, {peerId: groupPeerId})).toBe(false);
+  });
+
+  test('a chat\'s tone is its own sound, sent with the rest of its settings', async() => {
+    const {manager, invokeApi} = createManager();
+    setSettings(manager, {
+      notifyPeer: {[userPeerId]: {_: 'peerNotifySettings', mute_until: 5, show_previews: true}}
+    });
+
+    await manager.setPeerSound({peerId: userPeerId}, {_: 'notificationSoundRingtone', id: '9'});
+    expect(invokeApi.mock.calls[0][1]).toEqual({
+      peer: inputNotifyPeer(userPeerId),
+      settings: expect.objectContaining({mute_until: 5, show_previews: true, sound: {_: 'notificationSoundRingtone', id: '9'}})
+    });
+    expect(manager.getPeerLocalSound({peerId: userPeerId})).toEqual({_: 'notificationSoundRingtone', id: '9'});
+  });
+
+  test('settings go back to the server with this client\'s sounds, the rest as they are', () => {
+    const settings: PeerNotifySettings = {
+      _: 'peerNotifySettings',
+      mute_until: 0,
+      show_previews: true,
+      stories_muted: false,
+      ios_sound: {_: 'notificationSoundLocal', title: 'iOS', data: 'ios'},
+      other_sound: {_: 'notificationSoundRingtone', id: '9'},
+      stories_other_sound: {_: 'notificationSoundNone'}
+    };
+
+    expect(toInputPeerNotifySettings(settings)).toMatchObject({
+      _: 'inputPeerNotifySettings',
+      mute_until: 0,
+      show_previews: true,
+      stories_muted: false,
+      sound: {_: 'notificationSoundRingtone', id: '9'},
+      stories_sound: {_: 'notificationSoundNone'}
+    });
+    expect(settings._).toBe('peerNotifySettings');
+  });
+});
+
+test('the text is shown in a notification by the topic\'s own choice, then the chat\'s, then the type\'s', async() => {
+  const types = {
+    notifyUsers: {_: 'peerNotifySettings', show_previews: true},
+    notifyChats: {_: 'peerNotifySettings', show_previews: false},
+    notifyBroadcasts: {_: 'peerNotifySettings', show_previews: true}
+  };
+  const {manager} = createManager({
+    invokeApi: (_method, {peer}) => types[peer._.replace('inputN', 'n') as keyof typeof types] ?? {_: 'peerNotifySettings'}
+  });
+  Object.assign((manager as any).peerSettings, {
+    notifyPeer: {
+      [userPeerId]: {_: 'peerNotifySettings', show_previews: false},
+      [groupPeerId]: {_: 'peerNotifySettings', show_previews: true}
+    },
+    notifyForumTopic: {
+      [groupPeerId + '_7']: {_: 'peerNotifySettings', show_previews: false},
+      [groupPeerId + '_8']: {_: 'peerNotifySettings'}
+    },
+    ...types
+  });
+
+  const messagesManager = new AppMessagesManager() as any;
+  Object.assign(messagesManager, {
+    appNotificationsManager: manager,
+    appPeersManager: (manager as any).appPeersManager
+  });
+  const isShown = async(peerId: PeerId, threadId?: number) => (await messagesManager.getNotifyPeerSettings(peerId, threadId)).showPreview;
+
+  expect(await isShown(userPeerId)).toBe(false);
+  expect(await isShown(deletedPeerId)).toBe(true);
+  expect(await isShown(selfPeerId)).toBe(true);
+  expect(await isShown(groupPeerId)).toBe(true);
+  expect(await isShown(groupPeerId, 7)).toBe(false);
+  expect(await isShown(groupPeerId, 8)).toBe(true);
+  expect(await isShown(discussionPeerId)).toBe(false);
+});
+
+describe('the types\' settings kept from the last session', () => {
+  const setup = (answer: (type: string) => any) => {
+    const created = createManager({invokeApi: (_method, {peer}) => answer(peer._)});
+    Object.assign((created.manager as any).peerSettings, {
+      notifyUsers: {_: 'peerNotifySettings', show_previews: true},
+      notifyChats: {_: 'peerNotifySettings', show_previews: true},
+      notifyBroadcasts: {_: 'peerNotifySettings', show_previews: true}
+    });
+    return created;
+  };
+
+  test('that cannot be loaded leave a message its notification, without the text', async() => {
+    const {manager} = setup(() => Promise.reject({type: 'FLOOD_WAIT_90', code: 420}));
+    delete (manager as any).peerSettings.notifyUsers;
+    const messagesManager = new AppMessagesManager() as any;
+    Object.assign(messagesManager, {appNotificationsManager: manager, appPeersManager: (manager as any).appPeersManager});
+
+    await expect(messagesManager.getNotifyPeerSettings(userPeerId)).rejects.toMatchObject({type: 'FLOOD_WAIT_90'});
+    expect(await messagesManager.getNotifyPeerSettings(userPeerId, undefined, true)).toMatchObject({isUnknown: true, muted: false, showPreview: false});
   });
 });
 

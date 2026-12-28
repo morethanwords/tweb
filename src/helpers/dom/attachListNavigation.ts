@@ -28,7 +28,9 @@ export type ListNavigationOptions = {
   /** Every item that becomes the current one, the first included: for a field that names it in `aria-activedescendant` */
   onTargetChange?: (target: Element) => void,
   /** Tab moves on as usual rather than picks the current item */
-  ignoreTab?: boolean
+  ignoreTab?: boolean,
+  /** Enter with a modifier is left to the field: a composer breaks the line or sends, as in tdesktop */
+  plainEnterOnly?: boolean
 };
 
 export default function attachListNavigation({
@@ -43,7 +45,8 @@ export default function attachListNavigation({
   focusable,
   itemSelector,
   onTargetChange,
-  ignoreTab
+  ignoreTab,
+  plainEnterOnly
 }: ListNavigationOptions) {
   let waitForKeySet = waitForKey?.length ? new Set(waitForKey) : undefined;
   const keyNames = new Set(type === 'xy' ? AXIS_Y_KEYS.concat(AXIS_X_KEYS) : (type === 'x' ? AXIS_X_KEYS : AXIS_Y_KEYS));
@@ -140,6 +143,7 @@ export default function attachListNavigation({
       }
     }
     const key = e.key;
+    if(plainEnterOnly && key === 'Enter' && (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey)) return;
     if(!keyNames.has(key as any)) {
       if(key === 'Enter' || (focusable && key === ' ') || (!focusable && !ignoreTab && type !== 'xy' && key === 'Tab')) {
         cancelEvent(e);

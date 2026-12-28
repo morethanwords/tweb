@@ -33,6 +33,19 @@ test('a paid message said to be sent goes as the page is closed, which asks firs
   expect(send).toHaveBeenCalledOnce();
 });
 
+test('closing the page asks first while a voice or video message is recorded, and no longer after it', () => {
+  const input = {recording: true};
+  const {chats} = appImManager as any;
+  chats.push({input});
+  try {
+    expect(asksToStay()).toBe(true);
+    input.recording = false;
+    expect(asksToStay()).toBe(false);
+  } finally {
+    chats.pop();
+  }
+});
+
 test('stars said to be sent go as the page is closed, which asks first', () => {
   const send = vi.fn(() => void PENDING_PAID_REACTIONS.delete('post'));
   PENDING_PAID_REACTIONS.set('post', {send} as any);

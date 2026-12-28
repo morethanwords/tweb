@@ -3,6 +3,7 @@ import '@/tests/mocks/appImManagerUi';
 import {AppImManager} from '@lib/appImManager';
 import Modes from '@config/modes';
 import createElementFromMarkup from '@helpers/createElementFromMarkup';
+import flushTimers from '@/tests/helpers/flushTimers';
 
 const callbacks = vi.hoisted(() => [] as Array<(event: KeyboardEvent) => Promise<void>>);
 const browser = vi.hoisted(() => ({shown: false}));
@@ -22,6 +23,39 @@ afterEach(() => {
   Modes.a11y = false;
 });
 
+test('Alt+Down while a voice message is recorded opens the next chat only once the recording is discarded', async() => {
+  const {handler, host} = attachHandler();
+  const setPeer = vi.fn();
+  let discard: (() => void) | undefined;
+  Object.assign(host, {
+    managers: {dialogsStorage: {getNextDialog: async() => ({peerId: 5})}},
+    setPeer,
+    leaveRecording: AppImManager.prototype.leaveRecording
+  });
+  Object.assign(host.chat.input, {
+    recordingController: {preventsClose: (proceed: () => void) => !!(discard = proceed)}
+  });
+  const pressAltDown = async(repeat = false) => {
+    await press(handler, document.body, {key: 'ArrowDown', code: 'ArrowDown', altKey: true, repeat});
+    await flushTimers();
+  };
+
+  await pressAltDown();
+  expect(setPeer).not.toHaveBeenCalled();
+  discard!();
+  expect(setPeer).toHaveBeenCalledWith({peerId: 5});
+
+  discard = undefined;
+  Object.assign(host.chat.input, {recording: true});
+  await pressAltDown(true);
+  expect(discard, 'held down, it does not ask again').toBeUndefined();
+
+  setPeer.mockClear();
+  Object.assign(host.chat.input, {recording: false, recordingController: {preventsClose: () => false}});
+  await pressAltDown();
+  expect(setPeer).toHaveBeenCalledWith({peerId: 5});
+});
+
 function attachHandler() {
   const redirect = vi.fn();
   const input = document.createElement('div');
@@ -37,7 +71,7 @@ function attachHandler() {
   (AppImManager.prototype as unknown as {attachKeydownListener(): void}).attachKeydownListener.call(host);
   const handler = callbacks[callbacks.length - 1];
   expect(handler).toBeDefined();
-  return {handler, redirect, input, columnEl, chatInput: host.chat.input as typeof host.chat.input & {isFieldReplaced?: boolean}};
+  return {handler, host, redirect, input, columnEl, chatInput: host.chat.input as typeof host.chat.input & {isFieldReplaced?: boolean}};
 }
 
 const press = (handler: (event: KeyboardEvent) => Promise<void>, target: Element, init: Partial<KeyboardEvent>) =>

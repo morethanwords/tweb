@@ -22,6 +22,7 @@ import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {toastNew} from '@components/toast';
 import replaceContent from '@helpers/dom/replaceContent';
+import crossfadeContent, {STATUS_CROSSFADE_DURATION} from '@helpers/dom/crossfadeContent';
 import {ChatFull, Chat as MTChat, GroupCall, Dialog, InputGroupCall, Message, User, UserFull} from '@layer';
 import IS_GROUP_CALL_SUPPORTED from '@environment/groupCallSupport';
 import IS_CALL_SUPPORTED from '@environment/callSupport';
@@ -1068,7 +1069,9 @@ export default class ChatTopbar {
       const middleware = this.chat.bubbles.getMiddleware();
       if(!middleware() || !this.pinnedMessage) return;
 
-      this.pinnedMessage.setUserHidden(!!this.chat.appState.hiddenPinnedMessages[getPinnedMessagesKey(this.chat.peerId, this.chat.threadId || this.chat.monoforumThreadId)]);
+      // * the post over its comments has nothing to bring it back with once hidden
+      this.pinnedMessage.setUserHidden(this.chat.type !== ChatType.Discussion &&
+        !!this.chat.appState.hiddenPinnedMessages[getPinnedMessagesKey(this.chat.peerId, this.chat.threadId || this.chat.monoforumThreadId)]);
 
       if(isTopMessage) {
         this.pinnedMessage.unsetScrollDownListener();
@@ -1709,8 +1712,8 @@ export default class ChatTopbar {
     const middlewareHelper = getMiddleware();
     const middleware = middlewareHelper.get();
     const listenerSetter = new ListenerSetter();
-    const listenPeerTypings = (peerId: PeerId) => listenerSetter.add(rootScope)('peer_typings', ({peerId: _peerId}) => {
-      if(peerId === _peerId) {
+    const listenPeerTypings = (peerId: PeerId, threadId?: number) => listenerSetter.add(rootScope)('peer_typings', (event) => {
+      if(peerId === event.peerId && threadId === event.threadId) {
         setAuto();
       }
     });
@@ -1731,11 +1734,28 @@ export default class ChatTopbar {
         return () => replaceContent(this.subtitle, el.element);
       };
     } else if(this.chat.threadId) {
-      prepare = async() => {
-        const title = await wrapPeerTitle({peerId: this.peerId, dialog: true});
-        const span = i18n('TopicProfileStatus', [title]);
+      const {peerId, chat: {threadId}} = this;
 
-        return () => replaceContent(this.subtitle, span);
+      listenPeerTypings(peerId, threadId);
+
+      prepare = async(needClear) => {
+        // * a typing repeated every few seconds goes on in its element: a new one would start the animation over
+        const shown = needClear ? undefined : this.subtitle.querySelector<HTMLElement>(':scope > .peer-typing-container') || undefined;
+        const typing = await this.chat.appImManager.getPeerTyping(peerId, shown, threadId);
+        if(typing && typing === shown) return;
+
+        const content = typing || i18n('TopicProfileStatus', [await wrapPeerTitle({peerId, dialog: true})]);
+        return () => {
+          crossfadeContent(
+            this.subtitle,
+            content,
+            needClear ? 'replace' : shown || typing ? 'crossfade' : 'update',
+            {duration: STATUS_CROSSFADE_DURATION}
+          );
+
+          // * put in only when the whole chat is ready: the typing may be over by then
+          if(needClear && typing) setAuto();
+        };
       };
     } else if(this.chat.isMonoforum && this.chat.canManageDirectMessages && !this.chat.monoforumThreadId) {
       listenerSetter.add(rootScope)('monoforum_dialogs_update', ({dialogs}) => {

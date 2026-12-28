@@ -8,6 +8,7 @@ import type Chat from '@components/chat/chat';
 import type {BubbleElementAddons} from '@components/chat/types';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {logger} from '@lib/logger';
+import tabId from '@config/tabId';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import {getConferenceCallPeerIds} from '@lib/calls/helpers/conferenceCallAction';
 import BubbleGroups, {BubbleGroup, getReplyMarkupRows} from '@components/chat/bubbleGroups';
@@ -2022,7 +2023,7 @@ export default class ChatBubbles {
           this.chat.type === ChatType.Pinned ||
           this.chat.type === ChatType.Logs ||
           this.chat.selection.isSelecting ||
-          !this.chat.input.canTypePlain()
+          !this.chat.input.canReplyByGesture()
         ) {
           return;
         }
@@ -2060,7 +2061,7 @@ export default class ChatBubbles {
             return;
           }
 
-          this.chat.input.initMessageReply(this.chat.input.getChatInputReplyToFromMessage(message));
+          this.replyToMessage(message);
         }
       });
     } else if(IS_TOUCH_SUPPORTED) {
@@ -2072,7 +2073,7 @@ export default class ChatBubbles {
             this.chat.type === ChatType.Pinned ||
             this.chat.selection.isSelecting ||
             isRichMessageTableTarget(e.target) ||
-            !(await this.chat.canReplyHere())) {
+            this.chat.input.isEditInPlaceOfButton) {
             return false;
           }
 
@@ -2082,7 +2083,8 @@ export default class ChatBubbles {
             bubble.classList.contains('is-sending') ||
             !this.canReplyToBubble(bubble) ||
             isPagingSlideshowTarget(e.target) ||
-            isWidgetHorizontalDragTarget(e.target, getEvent(e).clientX)) {
+            isWidgetHorizontalDragTarget(e.target, getEvent(e).clientX) ||
+            !(await this.chat.canReplyHere(this.chat.getMessage(getBubbleFullMid(bubble)!)))) {
             return false;
           }
 
@@ -2092,8 +2094,8 @@ export default class ChatBubbles {
         onSwipe: (xDiff) => {
           controller.move(I18n.getIsRTL() ? -xDiff : xDiff);
         },
-        onReset: () => {
-          controller.reset();
+        onReset: (e) => {
+          controller.reset(e?.type === 'touchcancel');
         },
         listenerOptions: {capture: true}
       });
@@ -2178,7 +2180,10 @@ export default class ChatBubbles {
       cancelContextMenuOpening();
     };
 
-    const reset = () => {
+    // * a touch the browser takes away puts the message back without a reply, as on Android and iOS
+    const reset = (cancelled?: boolean) => {
+      if(cancelled) shouldReply = false;
+
       if(!started || !target) {
         target = swipeAvatar = undefined;
         return;
@@ -2219,7 +2224,7 @@ export default class ChatBubbles {
           const fullMid = getBubbleFullMid(_target);
           const message = fullMid ? this.chat.getMessage(fullMid) : undefined;
           if(message && !(isEphemeralMessage(message) && message.pFlags.out)) {
-            this.chat.input.initMessageReply(this.chat.input.getChatInputReplyToFromMessage(message));
+            this.replyToMessage(message);
           }
           shouldReply = false;
         }
@@ -2302,7 +2307,7 @@ export default class ChatBubbles {
           this.chat.type === ChatType.Pinned ||
           this.chat.type === ChatType.Logs ||
           this.chat.selection.isSelecting ||
-          !this.chat.input.canTypePlain() ||
+          !this.chat.input.canReplyByGesture() ||
           isRichMessageTableTarget(e.target) ||
           childCanScrollX(e.target as HTMLElement, !isRTL) ||
           isPagingSlideshowTarget(e.target)) {
@@ -2362,6 +2367,13 @@ export default class ChatBubbles {
 
       idle();
     }, {passive: false, capture: true});
+  }
+
+  private async replyToMessage(message: MyMessage) {
+    const middleware = this.getMiddleware();
+    if(await this.chat.canReplyHere(message) && middleware()) {
+      this.chat.input.initMessageReply(this.chat.input.getChatInputReplyToFromMessage(message));
+    }
   }
 
   private canReplyToBubble(bubble: HTMLElement) {
@@ -2608,6 +2620,19 @@ export default class ChatBubbles {
       });
     }));
 
+    const refreshInputOnRights = async(force?: boolean) => {
+      const middleware = this.getMiddleware();
+      const hadRights = this.chatInner.classList.contains('has-rights');
+      const hadPlainRights = this.chat.input.canSendPlain();
+      const [hasRights, hasPlainRights] = await Promise.all([
+        this.chat.canSend('send_messages'),
+        this.chat.canSend('send_plain')
+      ]);
+      if(middleware() && (force || hadRights !== hasRights || hadPlainRights !== hasPlainRights)) {
+        await refreshInput();
+      }
+    };
+
     this.listenerSetter.add(rootScope)('chat_update', async(chatId) => {
       const {peerId} = this;
       if(peerId !== chatId.toPeerId(true)) {
@@ -2616,22 +2641,14 @@ export default class ChatBubbles {
 
       const middleware = this.getMiddleware();
       const chat = this.chat.peer;
-      const hadRights = this.chatInner.classList.contains('has-rights');
-      const hadPlainRights = this.chat.input.canSendPlain();
       const {layoutMembership} = this;
       const membershipChanged = layoutMembership?.peerId === peerId && layoutMembership.action !== getChatMembershipAction(chat);
-      const [hasRights, hasPlainRights, canEmbedLinks] = await Promise.all([
-        this.chat.canSend('send_messages'),
-        this.chat.canSend('send_plain'),
-        this.chat.canSend('embed_links')
+      const [canEmbedLinks] = await Promise.all([
+        this.chat.canSend('embed_links'),
+        refreshInputOnRights(membershipChanged)
       ]);
       if(!middleware()) return;
 
-      if(hadRights !== hasRights || hadPlainRights !== hasPlainRights || membershipChanged) {
-        await refreshInput();
-      }
-
-      if(!middleware()) return;
       if((canEmbedLinks && !this.chat.input.willSendWebPage) || (!canEmbedLinks && this.chat.input.willSendWebPage)) {
         this.chat.input.lastUrl = '';
         this.chat.input.onMessageInput();
@@ -2640,6 +2657,20 @@ export default class ChatBubbles {
       if(!!(chat as MTChat.channel).pFlags.forum !== this.chat.isForum && this.chat.type === ChatType.Chat) {
         this.chat.peerId = 0;
         this.chat.appImManager.setPeer({peerId});
+      }
+    });
+
+    this.listenerSetter.add(rootScope)('peer_history_flush', ({peerId, isReloading}) => {
+      if(!isReloading || peerId !== this.peerId || isNonHistoryChatType(this.chat.type)) {
+        return;
+      }
+
+      this.forgetLoadedBottom();
+    });
+
+    this.listenerSetter.add(rootScope)('topic_closed', ({peerId, threadId}) => {
+      if(peerId === this.peerId && threadId === this.chat.threadId) {
+        refreshInputOnRights();
       }
     });
 
@@ -2826,12 +2857,22 @@ export default class ChatBubbles {
     return this.batchProcessor.queuePromise;
   }
 
+  /**
+   * After a gap the messages between the last one here and the next to come are not known: put right under it, the next would hide
+   * them for good, as the list goes on loading from its last message. Not `setLoaded`: it loads before the chat is read anew
+   */
+  private forgetLoadedBottom() {
+    this.scrollable.loadedAll.bottom = false;
+    this.updateScrolledDown();
+  }
+
   private async onHistoryReload() {
     // scheduled, welcome, admin log and static messages are not the chat's history: their ids asked for as the history's come back as other messages or none
     if(isNonHistoryChatType(this.chat.type)) {
       return;
     }
 
+    this.forgetLoadedBottom();
     const middleware = this.getMiddleware();
     const {peerId} = this;
     const wasLikeGroup = this.chat.isLikeGroup;
@@ -3968,6 +4009,11 @@ export default class ChatBubbles {
     }
 
     if(bubble.classList.contains('is-date') && findUpClassName(target, 'bubble-content')) {
+      // * the calendar goes through the history, which pinned and scheduled messages are not a list of
+      if(!this.chat.container.classList.contains('can-click-date')) {
+        return;
+      }
+
       if(bubble.classList.contains('is-fake')) {
         bubble = bubble.previousElementSibling as HTMLElement;
       }
@@ -3979,8 +4025,10 @@ export default class ChatBubbles {
       for(const timestamp in this.dateMessages) {
         const d = this.dateMessages[timestamp];
         if(d.div === bubble) {
-          const {peerId, threadId, monoforumThreadId} = this.chat;
-          const canDeleteDays = peerId.isUser() && !threadId && !monoforumThreadId;
+          const {type, savedReaction, peerId, threadId, monoforumThreadId} = this.chat;
+          // * the days are cleared in the whole history, so only a list showing all of it offers that
+          const canDeleteDays = type === ChatType.Chat && !savedReaction?.length &&
+            peerId.isUser() && !threadId && !monoforumThreadId;
           showDatePickerPopup({
             initDate: new Date(+timestamp),
             onPick: this.onDatePick,
@@ -4205,7 +4253,7 @@ export default class ChatBubbles {
     }
 
     const quoteDiv: HTMLElement = findUpClassName(target, 'quote-like-collapsable');
-    if(quoteDiv) {
+    if(quoteDiv && !getCodeBlockClickTarget(target)) {
       const isGood = onQuoteClick(e, quoteDiv, this.scrollable, () => this.createScrollSaver(true));
       if(isGood) {
         return;
@@ -7418,10 +7466,10 @@ export default class ChatBubbles {
 
     const chatId = peerId.toChatId();
     middleware.onClean(() => {
-      this.managers.apiUpdatesManager.unsubscribeFromChannelUpdates(chatId);
+      this.managers.apiUpdatesManager.unsubscribeFromChannelUpdates(chatId, tabId);
     });
 
-    this.managers.apiUpdatesManager.subscribeToChannelUpdates(chatId);
+    this.managers.apiUpdatesManager.subscribeToChannelUpdates(chatId, tabId);
   }
 
   private isHistoryRead() {
@@ -15098,11 +15146,12 @@ export default class ChatBubbles {
     const mirroredMaxId = historyStorage?.maxId;
     const useMirror = this.chat.type === ChatType.Chat && !threadId && !monoforumThreadId && !this.chat.isMonoforum &&
       historyStorage?.type === 'history' && !historyStorage.searchHistory &&
-      Number.isFinite(mirroredReadMaxId) && Number.isFinite(mirroredMaxId);
+      Number.isFinite(mirroredReadMaxId) && Number.isFinite(mirroredMaxId) &&
+      // * whether there are unread messages above an own one is the dialog's to say
+      !this.chat.getMessageByPeer(peerId, mirroredMaxId!)?.pFlags?.out;
     const readMaxId = useMirror ? getReadMaxIdIfUnread({
       readMaxId: mirroredReadMaxId!,
-      maxId: mirroredMaxId!,
-      topMessageOut: this.chat.getMessageByPeer(peerId, mirroredMaxId!)?.pFlags?.out
+      maxId: mirroredMaxId!
     }) : await this.managers.appMessagesManager.getReadMaxIdIfUnread(peerId, threadId || monoforumThreadId);
     if(!readMaxId || !middleware()) return;
 

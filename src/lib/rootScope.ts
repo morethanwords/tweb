@@ -1,4 +1,4 @@
-import type {Message, StickerSet, Update, NotifyPeer, PeerNotifySettings, PollResults, Poll, WebPage, GroupCall, GroupCallParticipant, ReactionCount, MessagePeerReaction, PhoneCall, Config, Reaction, AttachMenuBot, PeerSettings, StoryItem, PeerStories, SavedDialog, SavedReactionTag, InputSavedStarGift, LangPackDifference, StarsAmount, MessageEntity, HelpPromoData, StoriesStealthMode, StoryAlbum, GlobalPrivacySettings, ConnectedBot} from '@layer';
+import type {Message, StickerSet, Update, NotifyPeer, PeerNotifySettings, PollResults, Poll, WebPage, GroupCall, GroupCallParticipant, ReactionCount, MessagePeerReaction, PhoneCall, Config, Reaction, AttachMenuBot, PeerSettings, StoryItem, PeerStories, SavedDialog, SavedReactionTag, InputSavedStarGift, LangPackDifference, StarsAmount, MessageEntity, HelpPromoData, StoriesStealthMode, StoryAlbum, GlobalPrivacySettings, ConnectedBot, ReactionsNotifySettings} from '@layer';
 import type {Dialog, ForumTopic, MessagesStorageKey, MyEphemeralMessage, MyMessage} from '@appManagers/appMessagesManager';
 import type {MyDialogFilter} from '@lib/storages/filters';
 import type {AnyDialog, Folder} from '@lib/storages/dialogs';
@@ -62,6 +62,8 @@ export type BroadcastEvents = {
   'peer_typings': {peerId: PeerId, threadId?: number, typings: UserTyping[]},
   'peer_block': {peerId: PeerId, blocked?: boolean, blockedMyStoriesFrom?: boolean},
   'peer_title_edit': {peerId: PeerId, threadId?: number},
+  // the topic was closed or opened again
+  'topic_closed': {peerId: PeerId, threadId: number},
   'peer_deleted': PeerId,
   'widget_storage_delete': {accountNumber: ActiveAccountNumber, peerId?: PeerId, maxId?: number, mids?: number[]},
   'widget_storage_remap': {accountNumber: ActiveAccountNumber, peerId: PeerId, tempId: number, mid: number},
@@ -106,7 +108,7 @@ export type BroadcastEvents = {
   'ephemeral_send_error': {peerId: PeerId, retryId: number},
 
   'message_edit': {storageKey: MessagesStorageKey, peerId: PeerId, mid: number, message: MyMessage},
-  'peer_history_flush': {peerId: PeerId},
+  'peer_history_flush': {peerId: PeerId, isReloading?: boolean},
   'streamed_message_update': {draft: StreamedMessageDraft, message: Message.message, initial: boolean},
   'streamed_message_remove': {draft: StreamedMessageDraft, reason: StreamedMessageDraftRemovalReason},
   'streamed_message_finalize': {draft: StreamedMessageDraft, tempId: number, finalMessage: MyMessage},
@@ -186,6 +188,7 @@ export type BroadcastEvents = {
   'notify_peer_type_settings': {key: GlobalNotifySettingsKey, settings: PeerNotifySettings},
   'notify_exceptions': {key: GlobalNotifySettingsKey, exceptions: NotifyException[]},
   'notify_settings_reset': void,
+  'reactions_notify_settings': ReactionsNotifySettings,
 
   'notification_reset': string,
   'notification_cancel': `msg_${ActiveAccountNumber}_${PeerId}_${number}` |
@@ -296,6 +299,7 @@ export type BroadcastEvents = {
   'pinned_stargifts': {peerId: PeerId, gifts: InputSavedStarGift[]},
   'star_gift_list_update': {peerId: PeerId},
   'saved_music_update': {peerId: PeerId},
+  'saved_ringtones': MyDocument[],
   'star_gift_upgrade': {gift: MyStarGift, savedId?: Long, fromMsgId?: number},
 
   'insufficent_stars_for_message': {messageCount: number, requestId: number, invokeApiArgs: Parameters<ApiManager['invokeApi']>, reservedStars?: number, reservationId?: string};

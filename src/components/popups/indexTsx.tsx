@@ -271,7 +271,7 @@ const PopupElement = (props: {
           if(result) {
             Promise.resolve(result).then(() => {
               destroy();
-            });
+            }, noop); // * a confirmation declined rejects: the popup stays
             return false;
           }
         }

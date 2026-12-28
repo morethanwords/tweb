@@ -1,33 +1,53 @@
 import {GlobalNotifySettingsKey, SETTINGS_INIT} from '@config/state';
-import copy from '@helpers/object/copy';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import convertInputKeyToKey from '@helpers/string/convertInputKeyToKey';
-import {InputPeerNotifySettings, ReactionNotificationsFrom, ReactionsNotifySettings} from '@layer';
+import createOptimisticSave from '@helpers/createOptimisticSave';
+import {NotificationSound, ReactionNotificationsFrom, ReactionsNotifySettings} from '@layer';
+import showRingtonesPopup, {createSavedRingtones, wrapNotificationSoundName} from '@components/popups/ringtones';
 import {i18n, LangPackKey} from '@lib/langPack';
 import {MUTE_UNTIL} from '@appManagers/constants';
 import rootScope from '@lib/rootScope';
-import {createProxiedManagersForAccount} from '@lib/getProxiedManagers';
-import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import type {AppManagers} from '@lib/managers';
 import {useAppSettings} from '@stores/appSettings';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import RangeSettingSelector from '@components/rangeSettingSelector';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
-import {createEffect, createMemo, createSignal, getOwner, onCleanup, runWithOwner, Show} from 'solid-js';
+import {Accessor, createEffect, createMemo, createSignal, Show} from 'solid-js';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
+import classNames from '@helpers/string/classNames';
+import styles from '@components/sidebarLeft/tabs/notifications.module.scss';
 import Button from '@components/buttonTsx';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import noop from '@helpers/noop';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import IS_NOTIFICATION_SUPPORTED from '@environment/notificationSupport';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppNotificationsTab} from '@components/solidJsTabs/tabs';
-import type {NotifyException} from '@appManagers/appNotificationsManager';
+import type {NotifyException, NotifySettingsEdit} from '@appManagers/appNotificationsManager';
 import confirmationPopup from '@components/confirmationPopup';
 import createTypeNotifySettings, {InputNotifyKey} from '@components/sidebarLeft/tabs/notificationsTypeSettings';
 
-// Discard deferred edits before and after Reset All, and block their saves while it runs, so tab cleanup cannot write the old settings back.
+// Nothing is saved while Reset All runs, so that it cannot be followed by the old settings; the switches of the chats and of "Other" pressed meanwhile go back after it.
 type ResetState = {discards: Set<() => void>, pending: boolean};
+
+const useEditTypeNotifySettings = (inputKey: InputNotifyKey, reset: ResetState) => {
+  // not typed with the tab: the settings search would take the switches that save through this for other names of the tab
+  const [tab] = useSuperTab();
+
+  return (edit: NotifySettingsEdit) => {
+    if(reset.pending) {
+      return;
+    }
+
+    const {managers} = tab;
+    managers.appNotificationsManager.editTypeNotifySettings(inputKey, edit).catch((err: ApiError) => {
+      toastError(err, 'save notify settings error', managers);
+    });
+  };
+};
 
 const NotifySection = (props: {
   name: LangPackKey,
@@ -37,8 +57,9 @@ const NotifySection = (props: {
 }) => {
   const [enabled, setEnabled] = createSignal(true);
   const [showPreviews, setShowPreviews] = createSignal(true);
+  const [tab] = useSuperTab<typeof AppNotificationsTab>();
   const notifySettings = createTypeNotifySettings(props.inputKey);
-  const inputNotifyPeer = {_: props.inputKey};
+  const edit = useEditTypeNotifySettings(props.inputKey, props.reset);
   let saved: {enabled: boolean, showPreviews: boolean};
 
   createEffect(async() => {
@@ -62,43 +83,44 @@ const NotifySection = (props: {
     }
   });
 
-  onCleanup(() => {
-    if(
-      props.reset.pending ||
-      !saved ||
-      !notifySettings() ||
-      (enabled() === saved.enabled && showPreviews() === saved.showPreviews)
-    ) {
-      return;
-    }
-
-    const managers = createProxiedManagersForAccount(getCurrentAccount());
-    const inputSettings: InputPeerNotifySettings = copy(notifySettings()) as any;
-    inputSettings._ = 'inputPeerNotifySettings';
-    inputSettings.mute_until = enabled() ? 0 : MUTE_UNTIL;
-    inputSettings.show_previews = showPreviews();
-    managers.appNotificationsManager.updateNotifySettings(
-      inputNotifyPeer,
-      inputSettings
-    );
-  });
-
   const exceptions = createNotifyExceptions(props.inputKey);
+  const tone = createTone(tab.managers, () => notifySettings()?.other_sound, (sound) => edit({sound}));
 
   return (
     <Section name={props.name}>
       <Row>
         <Row.CheckboxFieldToggle>
-          <CheckboxFieldTsx checked={enabled()} onChange={setEnabled} toggle />
+          <CheckboxFieldTsx
+            checked={enabled()}
+            onChange={(value) => {
+              setEnabled(value);
+              edit({mute_until: value ? 0 : MUTE_UNTIL});
+            }}
+            toggle
+          />
         </Row.CheckboxFieldToggle>
         <Row.Title>{i18n(props.typeText)}</Row.Title>
       </Row>
       <Row>
         <Row.CheckboxFieldToggle>
-          <CheckboxFieldTsx checked={showPreviews()} onChange={setShowPreviews} toggle />
+          <CheckboxFieldTsx
+            checked={showPreviews()}
+            onChange={(value) => {
+              setShowPreviews(value);
+              edit({show_previews: value});
+            }}
+            toggle
+          />
         </Row.CheckboxFieldToggle>
         <Row.Title>{i18n('MessagePreview')}</Row.Title>
       </Row>
+      <Show when={enabled()}>
+        <Row clickable={() => notifySettings() && tone.open()}>
+          <Row.Title titleRight={notifySettings() && tone.name()} titleRightSecondary titleRightClass={classNames('text-overflow-no-wrap', styles.sound)}>
+            {i18n('Ringtones.Tone')}
+          </Row.Title>
+        </Row>
+      </Show>
       <Row clickable={() => exceptions.open()}>
         <Row.Title
           titleRight={<span>{exceptions.list()?.length || ''}</span>}
@@ -109,6 +131,19 @@ const NotifySection = (props: {
       </Row>
     </Section>
   );
+};
+
+const createTone = (
+  managers: AppManagers,
+  sound: Accessor<NotificationSound | undefined>,
+  onSave: (sound: NotificationSound) => void
+) => {
+  const ringtones = createSavedRingtones(managers, () => sound()?._ === 'notificationSoundRingtone');
+
+  return {
+    name: () => wrapNotificationSoundName(sound(), ringtones()),
+    open: () => showRingtonesPopup({sound: sound(), managers, onSave})
+  };
 };
 
 const createNotifyExceptions = (inputKey: InputNotifyKey) => {
@@ -131,13 +166,12 @@ const createNotifyExceptions = (inputKey: InputNotifyKey) => {
 };
 
 // `stories_muted`: false = all, absent = important only (server default), true = off.
-// Writes go out immediately, not batched on close like NotifySection, so a same-visit change to the sibling Private Chats section (shared inputNotifyUsers) copies the committed story flags.
 const StoriesNotifySection = (props: {reset: ResetState}) => {
   const [enabled, setEnabled] = createSignal(true);
   const [important, setImportant] = createSignal(true);
   const [showSender, setShowSender] = createSignal(true);
-  const inputNotifyPeer = {_: 'inputNotifyUsers'} as const;
-  const notifySettings = createTypeNotifySettings(inputNotifyPeer._);
+  const notifySettings = createTypeNotifySettings('inputNotifyUsers');
+  const edit = useEditTypeNotifySettings('inputNotifyUsers', props.reset);
 
   createEffect(() => {
     const _notifySettings = notifySettings();
@@ -151,39 +185,11 @@ const StoriesNotifySection = (props: {reset: ResetState}) => {
     setShowSender(!_notifySettings.stories_hide_sender);
   });
 
-  const save = () => {
-    const _notifySettings = notifySettings();
-    if(!_notifySettings || props.reset.pending) {
-      return;
+  const saveMuted = () => {
+    // the choice is made of two switches, one of which would still have its default
+    if(notifySettings()) {
+      edit({stories_muted: enabled() ? false : (important() ? undefined : true)});
     }
-
-    const storiesMuted = enabled() ? false : (important() ? undefined : true);
-    const hideSender = !showSender();
-    if(
-      storiesMuted === _notifySettings.stories_muted &&
-      hideSender === !!_notifySettings.stories_hide_sender
-    ) {
-      return;
-    }
-
-    const inputSettings: InputPeerNotifySettings = copy(_notifySettings) as any;
-    inputSettings._ = 'inputPeerNotifySettings';
-    if(storiesMuted === undefined) delete inputSettings.stories_muted;
-    else inputSettings.stories_muted = storiesMuted;
-    if(hideSender) inputSettings.stories_hide_sender = true;
-    else delete inputSettings.stories_hide_sender;
-    rootScope.managers.appNotificationsManager.updateNotifySettings(
-      inputNotifyPeer,
-      inputSettings
-    );
-    // Publish the change locally right away (not only after the server round-trip
-    // that updateNotifySettings awaits) so the sibling Private Chats NotifySection —
-    // which shares inputNotifyUsers and rewrites the whole object on tab-close —
-    // refreshes its snapshot before its cleanup can copy stale story flags over ours.
-    rootScope.managers.appNotificationsManager.generateLocalNotifySettingsUpdate(
-      inputNotifyPeer,
-      inputSettings
-    );
   };
 
   return (
@@ -194,7 +200,7 @@ const StoriesNotifySection = (props: {reset: ResetState}) => {
             checked={enabled()}
             onChange={(value) => {
               setEnabled(value);
-              save();
+              saveMuted();
             }}
             toggle
           />
@@ -208,7 +214,7 @@ const StoriesNotifySection = (props: {reset: ResetState}) => {
               checked={important()}
               onChange={(value) => {
                 setImportant(value);
-                save();
+                saveMuted();
               }}
               toggle
             />
@@ -223,7 +229,7 @@ const StoriesNotifySection = (props: {reset: ResetState}) => {
               checked={showSender()}
               onChange={(value) => {
                 setShowSender(value);
-                save();
+                edit({stories_hide_sender: value ? undefined : true});
               }}
               toggle
             />
@@ -244,6 +250,7 @@ const ReactionsNotifySection = (props: {reset: ResetState}) => {
   const [pollVotes, setPollVotes] = createSignal<ReactionsFrom>('off');
   const [showPreviews, setShowPreviews] = createSignal(true);
   const [settings, setSettings] = createSignal<ReactionsNotifySettings>();
+  const [tab] = useSuperTab<typeof AppNotificationsTab>();
 
   const fromToStr = (from?: ReactionNotificationsFrom): ReactionsFrom =>
     !from ? 'off' : (from._ === 'reactionNotificationsFromAll' ? 'all' : 'contacts');
@@ -263,20 +270,16 @@ const ReactionsNotifySection = (props: {reset: ResetState}) => {
     setShowPreviews(!!s.show_previews);
   });
 
-  const save = () => {
-    const s = settings();
-    if(!s || props.reset.pending) {
+  const save = (edit: Partial<ReactionsNotifySettings>) => {
+    if(!settings() || props.reset.pending) {
       return;
     }
 
-    rootScope.managers.appNotificationsManager.setReactionsNotifySettings({
-      _: 'reactionsNotifySettings',
-      sound: s.sound,
-      show_previews: showPreviews(),
-      messages_notify_from: strToFrom(messages()),
-      stories_notify_from: strToFrom(stories()),
-      poll_votes_notify_from: strToFrom(pollVotes())
-    }).then(setSettings);
+    const {managers} = tab;
+    managers.appNotificationsManager.editReactionsNotifySettings(edit).then(setSettings, (err: ApiError) => {
+      toastError(err, 'save reactions notify settings error', managers);
+      return managers.appNotificationsManager.getReactionsNotifySettings().then(setSettings);
+    }).catch(noop);
   };
 
   rootScope.managers.appNotificationsManager.getReactionsNotifySettings().then((s) => {
@@ -284,6 +287,8 @@ const ReactionsNotifySection = (props: {reset: ResetState}) => {
       setSettings(s);
     }
   });
+
+  subscribeOn(rootScope)('reactions_notify_settings', setSettings);
 
   subscribeOn(rootScope)('notify_settings_reset', () => {
     setSettings(undefined);
@@ -293,11 +298,12 @@ const ReactionsNotifySection = (props: {reset: ResetState}) => {
   const CategoryRows = (props: {
     title: LangPackKey,
     value: () => ReactionsFrom,
-    setValue: (v: ReactionsFrom) => void
+    setValue: (v: ReactionsFrom) => void,
+    field: 'messages_notify_from' | 'stories_notify_from' | 'poll_votes_notify_from'
   }) => {
     const set = (v: ReactionsFrom) => {
       props.setValue(v);
-      save();
+      save({[props.field]: strToFrom(v)});
     };
 
     return (
@@ -336,9 +342,9 @@ const ReactionsNotifySection = (props: {reset: ResetState}) => {
 
   return (
     <Section name="Reactions">
-      <CategoryRows title="ReactionsNotifyMessages" value={messages} setValue={setMessages} />
-      <CategoryRows title="ReactionsNotifyStories" value={stories} setValue={setStories} />
-      <CategoryRows title="ReactionsNotifyPollVotes" value={pollVotes} setValue={setPollVotes} />
+      <CategoryRows title="ReactionsNotifyMessages" value={messages} setValue={setMessages} field="messages_notify_from" />
+      <CategoryRows title="ReactionsNotifyStories" value={stories} setValue={setStories} field="stories_notify_from" />
+      <CategoryRows title="ReactionsNotifyPollVotes" value={pollVotes} setValue={setPollVotes} field="poll_votes_notify_from" />
       <Show when={messages() !== 'off' || stories() !== 'off' || pollVotes() !== 'off'}>
         <Row>
           <Row.CheckboxFieldToggle>
@@ -346,7 +352,7 @@ const ReactionsNotifySection = (props: {reset: ResetState}) => {
               checked={showPreviews()}
               onChange={(value) => {
                 setShowPreviews(value);
-                save();
+                save({show_previews: value});
               }}
               toggle
             />
@@ -359,9 +365,10 @@ const ReactionsNotifySection = (props: {reset: ResetState}) => {
 };
 
 const OtherSection = (props: {reset: ResetState}) => {
+  const [appSettings, setAppSettings] = useAppSettings();
   const [contactJoined, setContactJoined] = createSignal(true);
-  const owner = getOwner();
-  let saved: boolean;
+  const [tab] = useSuperTab<typeof AppNotificationsTab>();
+  let saved: boolean | undefined;
   const load = () => rootScope.managers.appNotificationsManager.getContactSignUpNotification().then((enabled) => {
     saved = enabled;
     setContactJoined(enabled);
@@ -373,15 +380,26 @@ const OtherSection = (props: {reset: ResetState}) => {
     }
   });
 
-  load().then(() => {
-    runWithOwner(owner, () => onCleanup(() => {
-      const _enabled = contactJoined();
-      if(!props.reset.pending && _enabled !== saved) {
-        rootScope.managers.appNotificationsManager.setContactSignUpNotification(!_enabled);
-      }
-    }));
-  });
+  const saveContactJoined = createOptimisticSave((enabled: boolean) => {
+    const {managers} = tab;
+    return managers.appNotificationsManager.setContactSignUpNotification(!enabled).then(() => {
+      saved = enabled;
+    }, (err: ApiError) => {
+      toastError(err, 'save contact sign up notification error', managers);
+      throw err;
+    });
+  }, setContactJoined);
 
+  const save = (enabled: boolean) => {
+    setContactJoined(enabled);
+    if(props.reset.pending || saved === undefined) {
+      return;
+    }
+
+    saveContactJoined(enabled, !enabled);
+  };
+
+  load();
   subscribeOn(rootScope)('notify_settings_reset', load);
 
   return (
@@ -390,11 +408,21 @@ const OtherSection = (props: {reset: ResetState}) => {
         <Row.CheckboxFieldToggle>
           <CheckboxFieldTsx
             checked={contactJoined()}
-            onChange={setContactJoined}
+            onChange={save}
             toggle
           />
         </Row.CheckboxFieldToggle>
         <Row.Title>{i18n('ContactJoined')}</Row.Title>
+      </Row>
+      <Row>
+        <Row.CheckboxFieldToggle>
+          <CheckboxFieldTsx
+            checked={appSettings.notifications.pinnedMessages}
+            onChange={(value) => setAppSettings('notifications', 'pinnedMessages', value)}
+            toggle
+          />
+        </Row.CheckboxFieldToggle>
+        <Row.Title>{i18n('PinnedMessages')}</Row.Title>
       </Row>
     </Section>
   );

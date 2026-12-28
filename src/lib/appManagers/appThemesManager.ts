@@ -246,6 +246,11 @@ export default class AppThemesManager extends AppManager {
       try {
         return await this.apiManager.invokeApi('messages.setChatWallPaper', params);
       } catch(err) {
+        // * nothing of one's own to go back to (as TDLib)
+        if(revert && (err as ApiError).type === 'WALLPAPER_NOT_FOUND') {
+          return this.apiManager.invokeApi('messages.setChatWallPaper', {peer});
+        }
+
         // * WALLPAPER_INVALID for a wallpaper uploaded a moment ago — seen once in a few tries
         if(!justUploaded || (err as ApiError).type !== 'WALLPAPER_INVALID' || attempt >= WALLPAPER_UPLOAD_RETRIES) {
           throw err;

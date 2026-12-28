@@ -60,3 +60,17 @@ test.each([
   expect(input.createReplyPicker).not.toHaveBeenCalled();
   expect(input.initMessageReply).toHaveBeenCalledWith({replyToMsgId: 10});
 });
+
+test.each([
+  ['closed', false],
+  ['open', true]
+])('a reply to a message of a topic that is %s, in the forum shown as messages, is typed here: %s', async(_, canSend) => {
+  const {menu, input, peerId, message} = setup({joined: true});
+  message.reply_to = {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: 7, reply_to_top_id: 7};
+  const canSendToPeer = vi.fn(async(_peerId: PeerId, threadId?: number) => threadId !== 7 || canSend);
+  Object.assign(input.chat, {isAllMessagesForum: true, managers: {appMessagesManager: {canSendToPeer}}});
+  await menu.onReplyClick();
+  expect(vi.mocked(input.initMessageReply).mock.calls).toHaveLength(canSend ? 1 : 0);
+  if(canSend) expect(input.createReplyPicker).not.toHaveBeenCalled();
+  else expect(input.createReplyPicker).toHaveBeenCalledWith({replyToMsgId: 10, replyToPeerId: peerId});
+});

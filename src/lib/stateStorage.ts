@@ -9,7 +9,8 @@ export default class StateStorage extends AppStorage<{
   chatPositions: {
     [peerId_threadId: string]: ChatSavedPosition
   },
-  drafts: AppDraftsManager['drafts']
+  drafts: AppDraftsManager['drafts'],
+  unsavedDrafts: AppDraftsManager['unsavedDrafts']
 } & State, AccountDatabase> {
   constructor(accountNumber: ActiveAccountNumber | 'old') {
     const db = accountNumber === 'old' ?

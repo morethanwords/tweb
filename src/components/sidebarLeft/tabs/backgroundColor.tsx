@@ -1,6 +1,6 @@
 import {For, onCleanup, onMount} from 'solid-js';
 import {blendWallpaperForTinted} from '@config/themePresets';
-import {hexaToRgba} from '@helpers/color';
+import {hexaToRgba, rgbIntToHex} from '@helpers/color';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import markGridCornerItem, {GRID_CORNER_CLASSES} from '@helpers/dom/markGridCornerItem';
@@ -44,7 +44,7 @@ const BackgroundColor = () => {
     const background = themeController.getThemeSettings(theme);
     const wallPaper = background?.wallpaper;
     const color = wallPaper?.settings?.background_color;
-    const target = color ? grid.querySelector(`.grid-item[data-color="#${color.toString(16).padStart(6, '0')}"]`) : null;
+    const target = color !== undefined ? grid.querySelector(`.grid-item[data-color="${rgbIntToHex(color)}"]`) : null;
     if(active === target) {
       return;
     }
@@ -110,16 +110,12 @@ const BackgroundColor = () => {
       const settings = themeController.getThemeSettings(theme);
       const color = settings?.wallpaper?.settings?.background_color;
 
-      const isColored = !!color && settings?.wallpaper?._ === 'wallPaperNoFile';
+      // showing the saved colour must not save it again: a tinted theme would blend it once more on every opening
+      colorPicker.setColor(color !== undefined ? rgbIntToHex(color) : '#cccccc');
+      colorPicker.onChange = onColorChange;
 
-      if(isColored) {
-        colorPicker.onChange = onColorChange;
-      }
-
-      colorPicker.setColor((color && '#' + color.toString(16)) || '#cccccc');
-
-      if(!isColored) {
-        colorPicker.onChange = onColorChange;
+      if(settings?.wallpaper?._ === 'wallPaperNoFile') {
+        setActive();
       }
     }, 0);
   });

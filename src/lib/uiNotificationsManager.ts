@@ -1,11 +1,13 @@
 import type {PushNotificationObject} from '@lib/serviceWorker/push';
+import type {ChatTarget} from '@components/chat/chatTarget';
+import {ChatType} from '@components/chat/chatType';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import wrapMessageForReply from '@components/wrappers/messageForReply';
 import {wrapGramTransferReactionText} from '@components/wallet/transferText';
 import {FontFamily} from '@config/font';
 import {getNotificationTag, NOTIFICATION_BADGE_PATH, NOTIFICATION_ICON_PATH} from '@config/notifications';
-import {IS_MOBILE} from '@environment/userAgent';
+import {IS_APPLE_MOBILE, IS_MOBILE} from '@environment/userAgent';
 import IS_VIBRATE_SUPPORTED from '@environment/vibrateSupport';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
@@ -17,6 +19,7 @@ import fixEmoji from '@lib/richTextProcessor/fixEmoji';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import getReactionEmoticon from '@appManagers/utils/reactions/getReactionEmoticon';
+import type {MyMessage} from '@appManagers/appMessagesManager';
 import isOwnScheduledMessage from '@appManagers/utils/messages/isOwnScheduledMessage';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {logger} from '@lib/logger';
@@ -39,6 +42,8 @@ import {StateSettings} from '@config/state';
 import {useAppSettings} from '@stores/appSettings';
 import {unwrap} from 'solid-js/store';
 import AudioAssetPlayer from '@helpers/audioAssetPlayer';
+import {ObjectURLScope} from '@helpers/objectUrl';
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import {createEffect, createRoot, on} from 'solid-js';
 import appNavigationController from '@components/appNavigationController';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -61,6 +66,7 @@ export type NotifyOptions = Partial<{
   noSound: boolean;
   /** the message was read while the notification was built: nothing is shown, or what is shown is closed */
   isCancelled: () => boolean;
+  ringtoneId: DocId;
 }>;
 
 export type NotificationSettings = StateSettings['notifications'];
@@ -90,6 +96,13 @@ function matchesCancelledRange(key: NotificationKey, accountNumber: ActiveAccoun
   return maxId !== undefined && +mid <= maxId;
 }
 
+/** The rest open the chat at its first unread message, as in tdesktop: at the newest one those above it would be read unseen */
+function opensAtMessage(message: MyMessage, isBroadcast: boolean, isOwnScheduled: boolean) {
+  // * the first unread of a channel's direct messages may be another person's
+  const isDirectMessage = message.peerId!.isAnyChat() && !!message.saved_peer_id;
+  return !isBroadcast && !!(isOwnScheduled || message.pFlags.out || isDirectMessage || (message.pFlags.mentioned && message.peerId!.isAnyChat()));
+}
+
 function wrapUserName(user: User.user) {
   let name = user.first_name || '';
   if(user.last_name) name += ' ' + user.last_name;
@@ -102,12 +115,21 @@ function getKeyAccountNumber(key: string) {
   return +key.split('_')[1] as ActiveAccountNumber;
 }
 
+const NOTIFICATION_HIDE_DELAY = 8000;
+// * not 0: Firefox lets a sound of no volume play where it refuses one that can be heard
+const PROBE_VOLUME = 0.001;
+
 export class UiNotificationsManager {
   private notificationsUiSupport: boolean;
   private notificationsShown: {[key: NotificationKey]: MyNotification | true};
   private notificationsQueue = createSerializedQueue();
   private notificationIndex: number;
   private soundsPlayed: {[tag: string]: number};
+  // * the files of the ringtones played, kept until the lock: they are small (ringtone_size_max) and few
+  private ringtoneURLs = new Map<DocId, Promise<string>>();
+  private ringtoneURLsScope = new ObjectURLScope();
+  private soundId = 0;
+  private soundAskedAt = 0;
   private vibrateSupport: boolean;
 
   private faviconElements: HTMLLinkElement[];
@@ -134,6 +156,8 @@ export class UiNotificationsManager {
   public accounts: Map<ActiveAccountNumber, Account>;
 
   private audioAssetPlayer: AudioAssetPlayer<Record<'notification', string>>;
+  // * of its own, for the default sound to stay loaded
+  private ringtonePlayer: AudioAssetPlayer<Record<'ringtone', string>> | undefined;
 
   private appSettings: StateSettings;
 
@@ -347,11 +371,37 @@ export class UiNotificationsManager {
       return hotReloadGuard.appImManager.openStoriesForPeer(peerId);
     }
 
-    return hotReloadGuard.appImManager.op({
+    let threadId = custom.topic_id ? +custom.topic_id || undefined : undefined;
+    if(threadId && peer._ === 'channel') {
+      // the server's push has its own id of the topic, the open chat has ours
+      threadId = await managers.appMessagesIdsManager.generateMessageId(threadId, peer.id);
+      if(isSessionLeaving(session)) return;
+    }
+
+    let lastMsgId = +custom.msg_id || undefined;
+    // * a forum's topic is found by the message
+    if(lastMsgId && (threadId || peer._ !== 'channel' || !peer.pFlags.forum)) {
+      const mid = await managers.appMessagesIdsManager.generateMessageId(lastMsgId, peer._ === 'channel' ? peer.id : undefined);
+      const message = await managers.appMessagesManager.getMessageByPeer(peerId, mid);
+      if(isSessionLeaving(session)) return;
+      // * a message that has not come yet is not counted as unread either: without it the chat would open at its end
+      if(message && !opensAtMessage(message, peer._ === 'channel' && !!peer.pFlags.broadcast, isOwnScheduledMessage(message, rootScope.myId))) lastMsgId = undefined;
+    }
+
+    const monoforumThreadId = custom.monoforum_thread_id?.toPeerId();
+    return this.openChat({peerId, threadId, monoforumThreadId}, () => hotReloadGuard.appImManager.op({
       peer,
-      lastMsgId: +custom.msg_id || undefined,
-      threadId: custom.topic_id ? +custom.topic_id || undefined : undefined
-    });
+      lastMsgId,
+      threadId,
+      monoforumThreadId
+    }));
+  }
+
+  private openChat(target: ChatTarget, open: () => unknown) {
+    const {appImManager} = hotReloadGuard;
+    const {chat} = appImManager;
+    if(chat && appImManager.isSamePeer(chat, {...target, type: ChatType.Chat})) return open();
+    return appImManager.leaveRecording(open);
   }
 
   public onPushConditionsChange = async() => {
@@ -391,8 +441,10 @@ export class UiNotificationsManager {
       message,
       fwdCount,
       peerReaction,
-      peerTypeNotifySettings,
+      hideReactionSender,
+      showPreview: isPreviewAllowed,
       noSound,
+      ringtoneId,
       isOtherTabActive,
       accountNumber
     } = payload;
@@ -406,10 +458,11 @@ export class UiNotificationsManager {
     let mid: number = initialMid;
     const isAnyChat = peerId.isAnyChat();
     const notification: NotifyOptions = {};
-    const [{peerString, peerTitle: chatTitle}, isForum = false, isBotforum = false] = await Promise.all([
+    const [{peerString, peerTitle: chatTitle}, isForum = false, isBotforum = false, isBroadcast = false] = await Promise.all([
       this.getNotificationPeer(account, peerId),
       isAnyChat && account.managers.appPeersManager.isForum(peerId),
-      !isAnyChat && account.managers.appPeersManager.isBotforum(peerId)
+      !isAnyChat && account.managers.appPeersManager.isBotforum(peerId),
+      isAnyChat && account.managers.appPeersManager.isBroadcast(peerId)
     ]);
     const self = !peerReaction && message._ === 'message' && message.pFlags.from_scheduled ?
       await account.managers.appUsersManager.getSelf() :
@@ -419,7 +472,7 @@ export class UiNotificationsManager {
     let wrappedMessage = false;
 
     const isLocked = PasscodeLockScreenController.getIsLocked();
-    const showPreview = peerTypeNotifySettings?.show_previews && !isLocked;
+    const showPreview = isPreviewAllowed && !isLocked;
 
     if(showPreview) {
       if(message._ === 'message' && message.fwd_from && fwdCount && fwdCount > 1) {
@@ -466,11 +519,12 @@ export class UiNotificationsManager {
     }
 
     // * a forum's reaction or forwards do not name who sent them
-    const namesSender = !isScheduled && isAnyChat && notificationFromPeerId !== peerId && (!isForum || wrappedMessage);
+    const namesSender = !isScheduled && !hideReactionSender && isAnyChat && notificationFromPeerId !== peerId && (!isForum || wrappedMessage);
     if(namesSender) {
       const senderTitle = await getPeerTitle({...peerTitleOptions, peerId: notificationFromPeerId, useManagers: true});
       if(!isForum) notification.title = senderTitle + ' @ ' + notification.title;
-      else if(wrappedMessage) notificationMessage = senderTitle + ': ' + notificationMessage;
+      // * most service messages name whoever did it themselves
+      else if(wrappedMessage && (message._ === 'message' || !notificationMessage.includes(senderTitle))) notificationMessage = senderTitle + ': ' + notificationMessage;
     }
 
     if(isScheduled) {
@@ -479,8 +533,17 @@ export class UiNotificationsManager {
 
     const isDifferentAccount = accountNumber !== getCurrentAccount();
 
+    // * who answers for a channel is written to by many: the click opens the one who wrote
+    const savedPeerId = message.saved_peer_id;
+    const monoforumThreadId = isAnyChat && savedPeerId && await account.managers.appPeersManager.canManageDirectMessages(peerId) ?
+      getPeerId(savedPeerId) :
+      undefined;
+
+    const opensMessage = opensAtMessage(message, isBroadcast, isScheduled);
     notification.onclick = () => {
-      this.openForAccount(accountNumber, () => hotReloadGuard.appImManager.setInnerPeer({peerId, lastMsgId: mid, threadId}));
+      this.openForAccount(accountNumber, () => {
+        this.openChat({peerId, threadId, monoforumThreadId}, () => hotReloadGuard.appImManager.setInnerPeer({peerId, lastMsgId: opensMessage ? mid : undefined, threadId, monoforumThreadId}));
+      });
     };
 
     notification.message = notificationMessage;
@@ -615,7 +678,14 @@ export class UiNotificationsManager {
   }
 
   /** A click on a notification of another account than the tab shows (decided at the click, the tab may have switched since) brings the tab over to that account first, as Desktop does; a call goes on through the switch. */
-  private async openForAccount(accountNumber: ActiveAccountNumber, open: () => void) {
+  private openForAccount(accountNumber: ActiveAccountNumber, open: () => unknown) {
+    const proceed = () => this.switchAndOpen(accountNumber, open);
+    if(accountNumber === getCurrentAccount()) return proceed();
+    // * the switch closes the chat a voice message may be recorded in
+    return hotReloadGuard.appImManager.leaveRecording(proceed);
+  }
+
+  private async switchAndOpen(accountNumber: ActiveAccountNumber, open: () => unknown) {
     // * what was clicked is shown: the sign-in of an account added over the app gives way to it
     hotReloadGuard.closeAddAccount?.();
     // * a switch under way would close what opened now: the click waits its turn behind it
@@ -896,7 +966,20 @@ export class UiNotificationsManager {
     const now = tsNow();
     let needsSystemSound = false;
     if(this.settings.volume > 0 && this.settings.sound && !data.noIncrement && !data.noSound) {
-      needsSystemSound = this.testSound(this.settings.volume) && this.audioAssetPlayer.dropUnheard();
+      const {volume} = this.settings;
+      const managers = this.accounts.get(pushData.accountNumber)?.managers;
+      // * iOS sets no volume from a page: the probe below would be heard in full before the ringtone
+      const ringtoneId = managers && !IS_APPLE_MOBILE && data.ringtoneId;
+      // * the default sound is loaded beforehand: all but silent, it tells at once, before the ringtone's file is here,
+      // * whether the browser lets a sound be heard, and lets a hidden tab that has played nothing yet load the ringtone
+      // * the player's own limit takes the probe for another sound: chats of different ones would cut each other off
+      const isAsked = now - this.soundAskedAt >= 1000 && this.testSound(ringtoneId ? PROBE_VOLUME : volume);
+      if(isAsked) this.soundAskedAt = now;
+      needsSystemSound = isAsked && this.audioAssetPlayer.dropUnheard();
+      if(ringtoneId && isAsked && !needsSystemSound) {
+        this.playRingtone({volume, ringtoneId, managers});
+      }
+
       if(data.tag) {
         this.soundsPlayed[data.tag] = now;
       }
@@ -1036,7 +1119,68 @@ export class UiNotificationsManager {
   }
 
   public testSound(volume: number) {
-    return this.audioAssetPlayer.playWithThrottle({name: 'notification', volume}, 1000);
+    const isPlayed = this.audioAssetPlayer.playWithThrottle({name: 'notification', volume}, 1000);
+    if(isPlayed) this.cancelSound();
+    return isPlayed;
+  }
+
+  /** Stops the ringtone that plays; one whose file is still coming plays nothing */
+  public cancelSound() {
+    ++this.soundId;
+    this.ringtonePlayer?.stop();
+  }
+
+  private getRingtoneURL(managers: AppManagers, ringtoneId: DocId) {
+    let promise = this.ringtoneURLs.get(ringtoneId);
+    if(promise) {
+      return promise;
+    }
+
+    promise = forgetFailedRequest(
+      managers.appRingtonesManager.getRingtoneFile(ringtoneId).then((blob) => {
+        if(!blob) {
+          throw new Error('no ringtone');
+        }
+
+        // * the lock has dropped the accounts' files meanwhile
+        if(this.ringtoneURLs.get(ringtoneId) !== promise) {
+          throw new Error('ringtone dropped');
+        }
+
+        return this.ringtoneURLsScope.create(blob);
+      }),
+      () => this.ringtoneURLs.get(ringtoneId),
+      () => this.ringtoneURLs.delete(ringtoneId)
+    );
+
+    this.ringtoneURLs.set(ringtoneId, promise);
+    return promise;
+  }
+
+  public playRingtone({volume, ringtoneId, managers}: {volume: number, ringtoneId: DocId, managers: AppManagers}) {
+    this.cancelSound();
+    // * a sound asked for later plays instead of this one, should this one's file come after it
+    const {soundId} = this;
+    const askedAt = tsNow();
+    // * its notification is hidden by the end of the delay
+    const isWanted = () => soundId === this.soundId && tsNow() - askedAt <= NOTIFICATION_HIDE_DELAY;
+    const playDefault = () => {
+      if(isWanted()) {
+        this.testSound(volume);
+      }
+    };
+    this.getRingtoneURL(managers, ringtoneId).then((src) => {
+      if(isWanted()) {
+        this.audioAssetPlayer.stop();
+        this.ringtonePlayer ??= new AudioAssetPlayer({ringtone: ''});
+        this.ringtonePlayer.play({name: 'ringtone', src, volume}, playDefault);
+      }
+    }, (err: ApiError) => {
+      // * the account session that asked is over (a switch of account): nothing is played over the next one
+      if(err?.type !== 'MIDDLEWARE') {
+        playDefault();
+      }
+    });
   }
 
   public async cancel(key: NotificationKey) {
@@ -1096,6 +1240,11 @@ export class UiNotificationsManager {
     webPushApiManager.hidePushNotifications();
     this.accounts.clear();
     this.soundsPlayed = {};
+    this.ringtoneURLs.clear();
+    this.ringtoneURLsScope.dispose();
+    // * one listened to in the picker plays in a tab whose notifications are stopped too
+    this.cancelSound();
+    this.ringtonePlayer?.unload();
     this.stop();
     this.topMessagesDeferred = deferredPromise<void>();
   }

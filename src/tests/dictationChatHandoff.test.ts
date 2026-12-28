@@ -16,7 +16,8 @@ describe('a hand-off of the draft stops the dictation first', () => {
       chat: {peerId: 1, threadId: undefined, type: 0, starsAmount: 0, getMessageSendingParams: () => ({})},
       editMsgId: undefined,
       isEphemeralComposerMode: () => false,
-      getAiSendStyle: (): undefined => undefined
+      getAiSendStyle: (): undefined => undefined,
+      getReplyTo: (): undefined => undefined
     } as unknown as ChatInput;
 
     createAiEditorContext(instance).capture();

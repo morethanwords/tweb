@@ -1,5 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {loadChatBubbles, makeChatLogMock} from '@/tests/helpers/chatBubbles';
+import {constructListeningChatBubbles, loadChatBubbles, makeChatLogMock} from '@/tests/helpers/chatBubbles';
 import {createSignal} from 'solid-js';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {getMiddleware} from '@helpers/middleware';
@@ -393,7 +393,8 @@ describe('chat history reload in history vs non-history chats', () => {
       },
       managers: {appMessagesManager: {reloadMessages}},
       middlewareHelper: getMiddleware(),
-      scrollable: {checkForTriggers: vi.fn()},
+      scrollable: {checkForTriggers: vi.fn(), loadedAll: {}},
+      updateScrolledDown: vi.fn(),
       bubbleGroups: {groups: []},
       getRenderedHistory: () => Object.keys(bubbles),
       getBubble: (peerId: PeerId, mid: number) => bubbles[makeFullMid(peerId, mid)],
@@ -470,6 +471,62 @@ describe('chat history reload in history vs non-history chats', () => {
   });
 });
 
+describe('a message that comes while the open chat, scrolled to its end, is read anew', () => {
+  const PEER_ID = -100;
+
+  function openChat() {
+    const {bubbles, listeners} = constructListeningChatBubbles(ChatBubbles, {
+      type: ChatType.Chat,
+      peerId: PEER_ID,
+      container: document.createElement('div'),
+      log: makeChatLogMock(),
+      threadId: undefined,
+      monoforumThreadId: undefined,
+      savedReaction: undefined,
+      setPeerPromise: undefined,
+      _isLikeGroup: () => new Promise(() => {}) // the chat is still being read anew
+    });
+    Object.assign(bubbles, {
+      scrolledDown: false,
+      getBubble: (): undefined => undefined,
+      renderGroupedItem: (): undefined => undefined,
+      updateHasMessages: vi.fn(),
+      performHistoryResult: vi.fn(async() => {})
+    });
+    bubbles.scrollable.loadedAll.bottom = true;
+
+    const receive = () => listeners.history_multiappend({_: 'message', peerId: PEER_ID, mid: 900, pFlags: {}});
+    const flush = (details: object) => listeners.peer_history_flush?.({peerId: PEER_ID, ...details});
+    const clearState = () => listeners.state_cleared();
+    return {bubbles, receive, flush, clearState};
+  }
+
+  test('is not put right under the last message known before the gap', () => {
+    const {bubbles, receive, flush} = openChat();
+    flush({isReloading: true});
+    receive();
+    expect(bubbles.performHistoryResult).not.toHaveBeenCalled();
+  });
+
+  test('is not put there either when all the chats are read anew', () => {
+    const {bubbles, receive, clearState} = openChat();
+    clearState();
+    receive();
+    expect(bubbles.performHistoryResult).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['nothing was flushed', undefined],
+    ['the history was only cleared', {}],
+    ['another chat is read anew', {isReloading: true, peerId: -200}]
+  ])('is put at the end as ever when %s', (_, details) => {
+    const {bubbles, receive, flush} = openChat();
+    if(details) flush(details);
+    receive();
+    expect(bubbles.performHistoryResult).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('chat unread delimiter', () => {
   const peerId = -10 as PeerId;
   const readMaxId = MESSAGE_ID_OFFSET + 4;
@@ -499,7 +556,6 @@ describe('chat unread delimiter', () => {
 
   test.each([
     {cursor: readMaxId, out: false, expected: true},
-    {cursor: readMaxId, out: true, expected: false},
     {cursor: maxId, out: false, expected: false},
     {cursor: maxId + 1, out: false, expected: false},
     {cursor: MESSAGE_ID_OFFSET, out: false, expected: false},
@@ -513,6 +569,14 @@ describe('chat unread delimiter', () => {
     expect(getReadMaxIdIfUnread).not.toHaveBeenCalled();
     expect(bubble.classList.contains('is-first-unread')).toBe(expected);
     if(expected) expect(harness.findFirstUnreadFullMid).toHaveBeenCalledExactlyOnceWith(cursor);
+  });
+
+  test('asks the manager when the top message is an own one: there may be unread ones above it', async() => {
+    const {harness, bubble, getReadMaxIdIfUnread} = makeHarness();
+    harness.chat.getMessageByPeer.mockReturnValue({pFlags: {out: true}});
+    await harness.setUnreadDelimiter();
+    expect(getReadMaxIdIfUnread).toHaveBeenCalledExactlyOnceWith(peerId, undefined);
+    expect(bubble.classList.contains('is-first-unread')).toBe(true);
   });
 
   test('uses the root history mirror for a forum without borrowing a topic cursor', async() => {

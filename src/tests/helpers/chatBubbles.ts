@@ -217,6 +217,20 @@ export function constructChatBubbles(ChatBubbles: ChatBubblesClass, chat: Record
   return new ChatBubbles(orAnything(chat) as any, managers as any);
 }
 
+/** Its bubbles with what they do on the app's events */
+export function constructListeningChatBubbles(ChatBubbles: ChatBubblesClass, chat: Record<string, any>) {
+  const {addEventListener} = moduleMocks.rootScope;
+  addEventListener.mockReset();
+  const bubbles: any = constructChatBubbles(ChatBubbles, chat);
+  bubbles.constructPeerHelpers();
+  const listeners: Record<string, (...args: any[]) => any> = {};
+  for(const [name, callback] of addEventListener.mock.calls as [string, any][]) {
+    listeners[name] = callback;
+  }
+
+  return {bubbles, listeners};
+}
+
 export function makeRenderMessageHarness(ChatBubbles: ChatBubblesClass, chat: any, fields: Record<string, any> = {}) {
   return Object.assign(Object.create(ChatBubbles.prototype), {chat, ...makeRenderState(), ...fields});
 }

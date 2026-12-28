@@ -29,6 +29,7 @@ import DialogsStorage from '@lib/storages/dialogs';
 import type {Dialog} from '@appManagers/appMessagesManager';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import deferred from './helpers/deferred';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
 
 const COMMUNITY_ID = 200 as ChatId;
 const COMMUNITY_PEER_ID = COMMUNITY_ID.toPeerId(true);
@@ -250,6 +251,7 @@ function createHarness(options: {
   const dispatchEvent = vi.fn();
   const requestPeersForKey = vi.fn();
   const savePinnedOrders = vi.fn();
+  const reindexPinnedDialogs = vi.fn();
   const getDialogOnly = vi.fn();
   const getContacts = vi.fn().mockResolvedValue([]);
   const searchContacts = vi.fn().mockResolvedValue({
@@ -321,7 +323,8 @@ function createHarness(options: {
     apiManager: {
       invokeApi,
       invokeApiSingleProcess,
-      getAppConfig
+      getAppConfig,
+      clearCache: vi.fn()
     },
     apiUpdatesManager: {
       processUpdateMessage,
@@ -457,6 +460,7 @@ function createHarness(options: {
       })
     },
     appNotificationsManager: {
+      timeManager: makeTimeManager(0),
       isMuted: AppNotificationsManager.prototype.isMuted,
       isPeerLocalMuted: vi.fn(() => false),
       getSettingsClock: () => 0
@@ -467,6 +471,7 @@ function createHarness(options: {
       getPinnedOrders: (folderId: number) => pinnedOrders[folderId] ||= [],
       savePinnedOrders,
       togglePinInOrder: DialogsStorage.prototype.togglePinInOrder,
+      reindexPinnedDialogs,
       getForumUnreadCount: vi.fn(),
       getDialogActivityDate: (dialog: Dialog) => {
         const message = (manager as any).appMessagesManager.getMessageByPeer(
@@ -564,6 +569,7 @@ function createHarness(options: {
     saveApiPeers,
     saveApiChat,
     savePinnedOrders,
+    reindexPinnedDialogs,
     setUserLinkedCommunityId,
     setChatLinkedCommunityId,
     mirrorInvokeVoid

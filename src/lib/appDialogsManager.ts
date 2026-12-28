@@ -1,7 +1,7 @@
 import type {MyDialogFilter} from '@lib/storages/filters';
 import type {Dialog, ForumTopic, MyMessage, RequestHistoryOptions, SavedDialog} from '@appManagers/appMessagesManager';
 import type {MyDocument} from '@appManagers/appDocsManager';
-import type {State} from '@config/state';
+import type {State, StateSettings} from '@config/state';
 import type {AnyDialog} from '@lib/storages/dialogs';
 import type {CustomEmojiRendererElement} from '@customEmoji/renderer';
 import PopupElementTsx from '@components/popups/indexTsx';
@@ -186,6 +186,12 @@ const TEST_TOP_NOTIFICATION = true ? undefined : (): ChatlistsChatlistUpdates =>
 
 
 const SELECTION_BY_LIST: WeakMap<HTMLElement, DialogsSelectionBase> = new WeakMap();
+
+const PLAYBACK_CHOICES: (keyof StateSettings['playbackParams'])[][] = [
+  ['volume', 'boost', 'muted'],
+  ['playbackRate', 'playbackRates'],
+  ['loop', 'round']
+];
 
 export class AppDialogsManager {
   public chatsContainer = document.getElementById('chatlist-container') as HTMLDivElement;
@@ -377,8 +383,13 @@ export class AppDialogsManager {
     // Persist the normalized params back: `setPlaybackParams` clamps a stale volume > 1 and moves the excess into the
     // voice-only `boost`, rewriting a corrupted stored value (e.g. 1.04) instead of waiting for a change.
     setAppSettings('playbackParams', appMediaPlaybackController.getPlaybackParams());
-    appMediaPlaybackController.addEventListener('playbackParams', (params) => {
-      setAppSettings('playbackParams', params);
+    appMediaPlaybackController.addEventListener('playbackParams', (params, changed) => {
+      // only what was changed here, with what makes one choice with it: the player does not follow the rest, which
+      // another tab may have changed since
+      PLAYBACK_CHOICES.find((keys) => keys.includes(changed))!.forEach((key) => {
+        // every save is told to all the tabs, and the volume is dragged
+        if(key === changed || params[key] !== appSettings.playbackParams[key]) setAppSettings('playbackParams', key, params[key]);
+      });
     });
 
     mediaSizes.addEventListener('resize', () => {
@@ -2155,6 +2166,12 @@ export class AppDialogsManager {
 
       const peer = apiManagerProxy.getPeer(peerId);
 
+      const openChatAfterTopics = async(openPeerId: PeerId) => {
+        const isStillWanted = appImManager.askForPeer();
+        await this.toggleForumTabByPeerId(peerId, showForum);
+        if(isStillWanted() && appImManager.chat?.peerId !== openPeerId && !mediaSizes.isLessThanFloatingLeftSidebar) openChat();
+      };
+
       const linkedChat = peer?._ === 'channel' && peer?.pFlags?.monoforum && peer?.linked_monoforum_id ?
         apiManagerProxy.getChat(peer.linked_monoforum_id) :
         undefined;
@@ -2166,16 +2183,12 @@ export class AppDialogsManager {
         !lastMsgId &&
         !e.shiftKey
       ) {
-        this.toggleForumTabByPeerId(peerId, showForum).then(() => {
-          if(appImManager.chat?.peerId?.toChatId() !== linkedChat?.id && !mediaSizes.isLessThanFloatingLeftSidebar) openChat();
-        });
+        openChatAfterTopics(linkedChat.id.toPeerId(true));
         return;
       }
 
       if(peer?._ === 'user' && peer?.pFlags?.bot_forum_view && !lastMsgId && !threadId && !elem.dataset.isAllChats && !e.shiftKey) {
-        this.toggleForumTabByPeerId(peerId, showForum).then(() => {
-          if(appImManager.chat?.peerId?.toUserId() !== peer.id && !mediaSizes.isLessThanFloatingLeftSidebar) openChat();
-        });
+        openChatAfterTopics(peerId);
         return;
       }
 

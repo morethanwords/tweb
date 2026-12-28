@@ -5,6 +5,7 @@ import deferred from '@/tests/helpers/deferred';
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   invokeVoid: vi.fn(),
+  toggleStorage: vi.fn(),
   getWindowClients: vi.fn(),
   listeners: {} as Record<string, (...args: any[]) => any>,
   onDisconnect: undefined as ((source: any) => void) | undefined,
@@ -72,7 +73,9 @@ vi.mock('@lib/serviceWorker/push', () => ({
   onShownNotification: () => {},
   resetPushAccounts: () => {}
 }));
-vi.mock('@lib/files/cacheStorage', () => ({default: class {}}));
+vi.mock('@lib/files/cacheStorage', () => ({default: class {
+  static toggleStorage = mocks.toggleStorage;
+}}));
 vi.mock('@lib/serviceWorker/clientAccounts', () => ({deleteClientAccount: () => {}, setClientAccount: () => {}}));
 vi.mock('@lib/serviceWorker/download', () => ({default: () => ({
   onDownloadFetch: () => {},
@@ -431,4 +434,10 @@ describe('the service worker\'s MTProto port, to a tab that stays', () => {
     expect(portsSentTo(tab)).toHaveLength(1);
     expect(getMtprotoMessagePort()).toBe(port);
   });
+});
+
+test('a tab of an older build, turning its storages off as it is deactivated, leaves the cache of the site on', async() => {
+  await startWorker();
+  mocks.listeners.toggleStorages?.({enabled: false, clearWrite: false}, tab);
+  expect(mocks.toggleStorage).not.toHaveBeenCalled();
 });

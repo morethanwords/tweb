@@ -325,6 +325,8 @@ export default class RichMediaUploads {
       toastNew({langPackKey: 'RichMessage.Error.InsertTargetChanged'});
       return false;
     }
+    // the item is what gets replaced, so typing elsewhere meanwhile does not make its place stale
+    const findItem = itemAction && editor.trackRichMediaItem(itemAction.from, itemAction.activeIndex);
     const entries = await Promise.all(files.map(async(inputFile) => {
       const file = normalizeRichMessageMediaFile(inputFile);
       const mimeType = getFileMimeType(file);
@@ -343,7 +345,7 @@ export default class RichMediaUploads {
 
     const allowed = await session.authorize(entries.map(({file, type}) => ({file, asFile: type === 'document'})));
     if(!allowed || !isCurrent()) return false;
-    if(!selectionIsCurrent()) {
+    if(findItem ? !findItem() : !selectionIsCurrent()) {
       toastNew({langPackKey: 'RichMessage.Error.InsertTargetChanged'});
       return false;
     }
@@ -394,26 +396,28 @@ export default class RichMediaUploads {
       releaseTaskPreviews();
       return false;
     }
-    if(!selectionIsCurrent()) {
+    const target = findItem?.();
+    if(findItem ? !target : !selectionIsCurrent()) {
       releaseTaskPreviews();
       toastNew({langPackKey: 'RichMessage.Error.InsertTargetChanged'});
       return false;
     }
     const uploadOptions = tasks.map((task) => ({
       action: itemAction?.action,
-      activeIndex: itemAction?.activeIndex,
+      activeIndex: target?.activeIndex,
       grouped: task.items.length > 1,
       id: task.id,
       items: this.presentation(task),
       previewUrls: task.items.map((item) => item.previewUrl),
-      selection
+      selection: target ? {from: target.from, to: target.to, type: 'node' as const} : selection
     }));
     const began = itemAction ?
       editor.beginRichMediaUpload(uploadOptions[0]) :
       editor.beginRichMediaUploads(uploadOptions);
     if(!began) {
       releaseTaskPreviews();
-      toastNew({langPackKey: 'Error.AnError'});
+      // * an album takes one upload at a time: another of its items is still being uploaded
+      toastNew({langPackKey: itemAction?.action === 'replace' ? 'RichMessage.Error.InsertTargetChanged' : 'Error.AnError'});
       return false;
     }
 

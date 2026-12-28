@@ -247,10 +247,15 @@ export const StorageQuota = (props: Props) => {
   const [cachedFilesSizes, cachedFilesSizesActions] = createResource(collectCachedFilesSizes);
   const [cachedVideoStreamChunksSize, cachedVideoStreamChunksSizeActions] = createResource(collectCachedVideoStreamChunksSize);
 
-  const [cacheTimeIdx, setCacheTimeIdx] = createSignal<number>(getInitialCacheTimeIdx(appSettings.cacheTTL));
-  const [cacheSizeIdx, setCacheSizeIdx] = createSignal<number>(getInitialCacheSizeIdx(appSettings.cacheSize, cacheSizeOptions));
+  // Only what was picked here is saved: the settings may be changed in another tab meanwhile, or lie between the options
+  const [pickedCacheTimeIdx, setPickedCacheTimeIdx] = createSignal<number>();
+  const [pickedCacheSizeIdx, setPickedCacheSizeIdx] = createSignal<number>();
+  const cacheTimeIdx = () => pickedCacheTimeIdx() ?? getInitialCacheTimeIdx(appSettings.cacheTTL);
+  const cacheSizeIdx = () => pickedCacheSizeIdx() ?? getInitialCacheSizeIdx(appSettings.cacheSize, cacheSizeOptions);
 
   const getFinalCacheTTL = () => {
+    if(pickedCacheTimeIdx() === undefined) return;
+
     const option = cacheTimeOptions[cacheTimeIdx()] || cacheTimeOptions[0];
     if(option.value === appSettings.cacheTTL) return;
 
@@ -258,6 +263,8 @@ export const StorageQuota = (props: Props) => {
   };
 
   const getFinalCacheSize = () => {
+    if(pickedCacheSizeIdx() === undefined) return;
+
     const option = cacheSizeOptions[cacheSizeIdx()] || lastItem(cacheSizeOptions);
     if(option.value === appSettings.cacheSize) return;
 
@@ -401,7 +408,7 @@ export const StorageQuota = (props: Props) => {
         textLeft={<I18nTsx key='StorageQuota.ClearCacheOlderThan' />}
         textRight={(idx) => cacheTimeOptions[idx]?.label()}
         value={cacheTimeIdx()}
-        onChange={setCacheTimeIdx}
+        onChange={setPickedCacheTimeIdx}
       />
 
       <Space amount='0.5rem' />
@@ -413,7 +420,7 @@ export const StorageQuota = (props: Props) => {
         textLeft={<I18nTsx key='StorageQuota.CacheSizeLimit' />}
         textRight={(idx) => cacheSizeOptions[idx]?.label()}
         value={cacheSizeIdx()}
-        onChange={setCacheSizeIdx}
+        onChange={setPickedCacheSizeIdx}
       />
 
       <Space amount='1rem' />

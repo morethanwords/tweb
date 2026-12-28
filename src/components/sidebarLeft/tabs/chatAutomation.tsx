@@ -23,6 +23,7 @@ import isSameUserId from '@helpers/isSameUserId';
 import useIsConfirmationNeededOnClose from '@hooks/useIsConfirmationNeededOnClose';
 import {BusinessBotRecipients, BusinessBotRights, ConnectedBot} from '@layer';
 import I18n, {i18n, join, LangPackKey} from '@lib/langPack';
+import rootScope from '@lib/rootScope';
 import {createEffect, createMemo, createSignal, For, on, onCleanup, Show} from 'solid-js';
 import {createStore} from 'solid-js/store';
 import {Portal} from 'solid-js/web';
@@ -335,6 +336,9 @@ function BotPermissions(props: {
     });
   };
 
+  // * changed from another tab or device
+  createEffect(on(() => ({...props.rights}), (rights) => syncRights(rights), {defer: true}));
+
   const setInert = (inert: boolean) => {
     nodes.forEach((node) => node.toggleAttribute('inert', inert));
   };
@@ -544,6 +548,8 @@ export default function ChatAutomationTab() {
       placeholder: 'SearchPlaceholder',
       type: 'privacy',
       takeOut: (peerIds, extras) => {
+        // * the mode was changed on another device meanwhile: the chats picked to be excluded would become the allowed ones
+        if(store.excludeSelected === editIncluded) return;
         const userIds = peerIds.map((peerId) => peerId.toUserId());
         if(excludeUsersOnly) {
           setStore('userIds', (primaryUserIds) => (
@@ -708,6 +714,23 @@ export default function ChatAutomationTab() {
     });
     return savePromise = promise;
   };
+
+  // * a chat the bot was removed from, or a right taken from it, while this screen is open must not come back with the next save
+  tab.listenerSetter.add(rootScope)('chat_automation_update', (bot) => {
+    const persisted = persistedState();
+    if(savePromise || !bot || !isSameUserId(bot.bot_id as UserId, persisted.botId)) return;
+
+    if(isSameUserId(store.botId, persisted.botId) && deepEqual(getRecipients(), getRecipients(persisted))) {
+      setStore(makeChatAutomationRecipientsDraft(bot.recipients));
+    }
+    const rights = makeRights(bot);
+    if(isSameUserId(store.botId, persisted.botId)) {
+      RIGHT_KEYS.forEach((key) => {
+        if(store.rights[key] === persisted.rights[key]) setStore('rights', key, rights[key]);
+      });
+    }
+    setPersistedState({...persisted, ...makeChatAutomationRecipientsDraft(bot.recipients), rights});
+  });
 
   const confirmClose = useIsConfirmationNeededOnClose({
     hasChanges,

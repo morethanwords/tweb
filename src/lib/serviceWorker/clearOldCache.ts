@@ -19,7 +19,6 @@ type ClearOldCacheInWatchedStoragesArgs = {
 
 type CollectedResponse = {
   request: Request;
-  response: Response;
   timeSeconds: number;
   size: number;
   storageName: WatchedCachedStorageName;
@@ -56,14 +55,9 @@ async function clearOldCacheInWatchedStorages({onStorageError}: ClearOldCacheInW
           await cache.delete(request);
         } else {
           const contentLength = parseInt(response.headers.get(HTTPHeaderNames.contentLength) ?? '') || 0;
-          totalSize += contentLength;
-
-          collectedForThisStorage.push({request, response, timeSeconds: cachedTimeSeconds, size: contentLength, storageName});
+          collectedForThisStorage.push({request, timeSeconds: cachedTimeSeconds, size: contentLength, storageName});
         }
-      });
-
-      // Pushes when all operations we're successful, otherwise nukes the whole storage (onStorageError)
-      collectedResponses.push(...collectedForThisStorage);
+      }, iterationTimeout);
     } catch(error) {
       caughtError = error;
     } finally {
@@ -75,6 +69,13 @@ async function clearOldCacheInWatchedStorages({onStorageError}: ClearOldCacheInW
         storageName,
         error: caughtError
       });
+      continue;
+    }
+
+    // * a scan out of time rejects with no error: only what it has seen counts, or the other storages would pay for the rest
+    for(const collectedResponse of collectedForThisStorage) {
+      collectedResponses.push(collectedResponse);
+      totalSize += collectedResponse.size;
     }
   }
 
@@ -132,6 +133,8 @@ const haveSmallerWarmup = false && DEBUG;
 
 const warmUpWaitTime = haveSmallerWarmup ? (3 * seconds) : (20 * seconds);
 const intervalTime = 10 * minutes;
+// * nobody waits for it, and a large storage takes longer than an ordinary operation may
+const iterationTimeout = 5 * minutes;
 
 export async function watchCacheStoragesLifetime(args: ClearOldCacheInWatchedStoragesArgs) {
   await pause(warmUpWaitTime);

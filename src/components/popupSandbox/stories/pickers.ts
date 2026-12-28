@@ -282,6 +282,24 @@ defineStories('Pickers', [
     }
   },
   {
+    // The account's own notification sounds; the second one has no file name, so it is named by kind and date
+    id: 'ringtones',
+    title: 'Notification sound picker',
+    managers: {
+      appRingtonesManager: {
+        getSavedRingtones: () => [
+          {_: 'document', id: '9101', file_name: 'Chime.mp3', type: 'audio', date: NOW - 86400, size: 24000, duration: 2},
+          {_: 'document', id: '9102', type: 'voice', date: NOW - 3600, size: 12000, duration: 3}
+        ],
+        getLimits: () => ({sizeMax: 300 * 1024, durationMax: 5, savedCountMax: 100})
+      }
+    },
+    open: async() => {
+      const {default: showRingtonesPopup} = await import('@components/popups/ringtones');
+      showRingtonesPopup({sound: {_: 'notificationSoundRingtone', id: '9101'}, onSave: noop});
+    }
+  },
+  {
     id: 'chatPreview',
     title: 'Chat preview (shift-click a dialog)',
     managers: {

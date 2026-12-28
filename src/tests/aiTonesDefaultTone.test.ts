@@ -7,7 +7,10 @@ const text = (value: string): TextWithEntities.textWithEntities => ({_: 'textWit
 function makeManager(invokeApi: (method: string, params: any) => Promise<any>) {
   const manager = new AiTonesManager();
   const invoke = vi.fn(invokeApi);
-  Object.assign(manager as any, {apiManager: {invokeApi: invoke}});
+  Object.assign(manager as any, {
+    apiManager: {invokeApi: invoke},
+    appMessagesManager: {getInputEntities: (): undefined => undefined}
+  });
   return {manager, invoke};
 }
 

@@ -502,7 +502,7 @@ export class AiTonesManager extends AppManager {
       }
 
       const result = await this.apiManager.invokeApi('messages.composeMessageWithAI', {
-        text,
+        text: {...text, entities: this.appMessagesManager.getInputEntities(text.entities) ?? []},
         emojify,
         translate_to_lang: translateTo,
         tone: toneInput,

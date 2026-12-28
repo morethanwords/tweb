@@ -112,6 +112,14 @@ describe('the boot snapshot handed over to the list on the screen', () => {
     snapshot.firstPage.mockClear();
   });
 
+  test('a chat\'s topics open beside it do not take the first load', async() => {
+    const appDialogsManager: Record<string, any> = {isFirstDialogsLoad: true};
+    const topics = await makeList(appDialogsManager);
+    topics.sortedList.virtualFilterId = (5 as ChatId).toPeerId(true);
+    await topics.loadDialogsInner({offsetIndex: 0, canFinish: () => true});
+    expect(appDialogsManager.isFirstDialogsLoad).toBe(true);
+  });
+
   test('a folder put before All Chats: its first page hands over, All\'s request called off does not', async() => {
     const appDialogsManager: Record<string, any> = {isFirstDialogsLoad: true};
     const [all, work] = [await makeList(appDialogsManager), await makeList(appDialogsManager)];

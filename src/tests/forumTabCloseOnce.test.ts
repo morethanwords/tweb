@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';
+import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';
 import rootScope from '@lib/rootScope';
 import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -37,6 +38,7 @@ import '@/tests/mocks/sidebars';
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: mocks.getChat, getUser: mocks.getUser}}));
 vi.mock('@components/autonomousDialogList/forumTopics', () => ({AutonomousForumTopicList: mocks.FakeList}));
 vi.mock('@components/autonomousDialogList/botforumTopics', () => ({AutonomousBotforumTopicList: mocks.FakeList}));
+vi.mock('@components/autonomousDialogList/monoforumThreads', () => ({AutonomousMonoforumThreadList: mocks.FakeList}));
 vi.mock('@components/sortedDialogList', () => ({default: mocks.FakeSortedList}));
 vi.mock('@components/forumTopicsSelection', () => ({default: mocks.FakeSelection}));
 vi.mock('@components/buttonMenuToggle', () => ({default: () => document.createElement('div')}));

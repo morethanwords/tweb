@@ -108,7 +108,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   play: (details: NonNullable<ReturnType<AppMediaPlaybackController['getPlayingDetails']>>) => void,
   singleMedia: (media?: HTMLMediaElement) => void,
   pause: () => void,
-  playbackParams: (params: ReturnType<AppMediaPlaybackController['getPlaybackParams']>) => void,
+  playbackParams: (params: ReturnType<AppMediaPlaybackController['getPlaybackParams']>, changed: keyof typeof params) => void,
   stop: () => void
 }> {
   private container: HTMLElement;
@@ -247,7 +247,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
             this.playbackRates[this.playingMediaType] = value as number;
           }
 
-          this.dispatchPlaybackParams();
+          this.dispatchEvent('playbackParams', this.getPlaybackParams(), key);
         }
       };
     });
@@ -268,10 +268,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     this.addEventListener('stop', () => {
       this.musicListenTracker.finish();
     });
-  }
-
-  private dispatchPlaybackParams() {
-    this.dispatchEvent('playbackParams', this.getPlaybackParams());
   }
 
   private getOrCreateMediaGain(media: HTMLMediaElement) {

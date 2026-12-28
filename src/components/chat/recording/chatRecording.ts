@@ -77,6 +77,7 @@ export default class ChatRecording {
   private recordingTarget: () => boolean;
   private targetGeneration = 0;
   private recordingNavigationItem: NavigationItem | undefined;
+  private discardPopup: ReturnType<typeof showPeerPopup> | undefined;
   private recordingModeMenu: ReturnType<typeof createContextMenu>;
   private voiceRecordingPanel: VoiceRecordingPanel;
   private videoRecordingPanel: VideoRecordingPanelHandle | undefined;
@@ -791,14 +792,24 @@ export default class ChatRecording {
     this.voiceRecordingPanel?.setTimer(this.formatRecordingTimer(VIDEO_RECORD_MAX_MS));
   }
 
-  private showDiscardVoicePopup() {
-    showPeerPopup('popup-cancel-record', {
+  /** Whether what is recorded would be lost by leaving the chat: it is asked about then, and `proceed` leaves once it is discarded */
+  public preventsClose(proceed: () => void) {
+    if(!this.active || this.recordStopRequested) return false;
+    this.showDiscardVoicePopup(proceed);
+    return true;
+  }
+
+  private showDiscardVoicePopup(proceed?: () => void) {
+    // * a notification can be clicked with the question open already
+    this.discardPopup?.hide();
+    this.discardPopup = showPeerPopup('popup-cancel-record', {
       titleLangKey: 'DiscardVoiceMessageTitle',
       descriptionLangKey: 'DiscardVoiceMessageDescription',
       buttons: [{
         langKey: 'DiscardVoiceMessageAction',
         callback: () => {
           simulateClickEvent(this.input.btnCancelRecord);
+          proceed?.();
         }
       }, {
         langKey: 'Continue',

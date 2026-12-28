@@ -1,4 +1,5 @@
 import safePlay from '@helpers/dom/safePlay';
+import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
 import {getOverlayRoot} from '@helpers/appWindow';
 import deepEqual from '@helpers/object/deepEqual';
 import tsNow from '@helpers/tsNow';
@@ -7,6 +8,8 @@ const ASSETS_PATH = 'assets/audio/';
 
 type PlayOptions<AssetMap extends Record<string, string>> = {
   name: keyof AssetMap,
+  /** a file of its own to play in the asset's place (a notification's ringtone) */
+  src?: string,
   loop?: boolean,
   volume?: number
 };
@@ -29,19 +32,20 @@ export default class AudioAssetPlayer<AssetMap extends Record<string, string>> {
     }
   }
 
-  public play(options: PlayOptions<AssetMap>) {
+  /** @param onFail the browser refused to play, the file is no sound, or another one was asked for meanwhile */
+  public play(options: PlayOptions<AssetMap>, onFail?: () => void) {
     ++this.tempId;
     this.assetName = options.name;
     this.lastOptions = options;
 
     try {
-      const audio = this.load(options.name);
+      const audio = this.load(options.name, options.src);
       audio.autoplay = true;
       audio.loop = options.loop ?? false;
       audio.volume = options.volume ?? 1;
       audio.setAttribute('name', options.name as string);
       AudioAssetPlayer.container.append(audio);
-      safePlay(audio);
+      safePlay(audio, onFail);
     } catch(e) {
       console.error('playSound', name, e);
     }
@@ -51,9 +55,8 @@ export default class AudioAssetPlayer<AssetMap extends Record<string, string>> {
    * Chromium puts off loading media in a hidden tab that has played nothing yet until the tab is shown: a sound meant
    * for a hidden tab is loaded while the tab can still be seen.
    */
-  public load(name: keyof AssetMap) {
+  public load(name: keyof AssetMap, src = ASSETS_PATH + this.assets[name]) {
     const audio = this.createAudio();
-    const src = ASSETS_PATH + this.assets[name];
     if(audio.getAttribute('src') === src && !audio.error) {
       audio.currentTime = 0;
     } else {
@@ -119,6 +122,12 @@ export default class AudioAssetPlayer<AssetMap extends Record<string, string>> {
     }
 
     this.audio.pause();
+  }
+
+  /** Stops and lets go of the file, which a revoked object URL alone does not */
+  public unload() {
+    this.stop();
+    if(this.audio) clearMediaElementSource(this.audio);
   }
 
   public cancelDelayedPlay() {

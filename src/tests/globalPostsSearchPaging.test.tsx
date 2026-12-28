@@ -10,7 +10,8 @@ import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 const mocks = vi.hoisted(() => ({
   getHistory: vi.fn(),
-  checkSearchPostsFlood: vi.fn()
+  checkSearchPostsFlood: vi.fn(),
+  showStarsPopup: vi.fn()
 }));
 
 vi.mock('@lib/rootScope', () => ({
@@ -44,7 +45,8 @@ beforeAll(async() => {
         return {dom: {containerEl}};
       },
       setListClickListener: () => {}
-    } as any
+    } as any,
+    showStarsPopup: mocks.showStarsPopup
   });
   wrapGlobalPostsSearch = (await import('@components/sidebarLeft/globalPostsSearch')).wrapGlobalPostsSearch;
 }, 60_000);

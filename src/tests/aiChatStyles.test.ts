@@ -57,6 +57,7 @@ async function setup(
       tickDraftsClock: () => ++clock,
       addMissedDialogs: () => readDrafts?.(manager)
     },
+    appMessagesManager: {getInputEntities: (): undefined => undefined},
     appPeersManager: {getInputPeerById: (peerId: PeerId) => ({_: 'inputPeerUser', user_id: peerId, access_hash: 0})},
     appUsersManager: {saveApiUsers: () => {}},
     appStateManager: {getState: async() => ({aiChatStyles: {}, aiSendStyles: {}, ...state}), pushToState},

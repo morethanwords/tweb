@@ -700,6 +700,18 @@ function stickerSendHost(host: any, getDoc: () => Promise<any> = async() => ({_:
   });
 }
 
+test('a sticker scheduled from the chat is not held back by slow mode, one sent now is', async() => {
+  const {host} = setup();
+  stickerSendHost(host);
+  host.showSlowModeTooltipIfNeeded = vi.fn(async({scheduled}: {scheduled?: boolean}) => !scheduled);
+  const sendFile = host.managers.appMessagesManager.sendFile = vi.fn();
+
+  expect(await host.sendMessageWithDocument({document: 7})).toBe(false);
+  host.scheduleDate = 1e10;
+  expect(await host.sendMessageWithDocument({document: 7})).toBe(true);
+  expect(sendFile).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({scheduleDate: 1e10}));
+});
+
 test('a sticker sent while the dictation listens ends the dictation before it goes, keeping its words', async() => {
   const {host, type, field} = setup();
   type('Hi how');

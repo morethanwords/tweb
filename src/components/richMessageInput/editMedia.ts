@@ -40,14 +40,11 @@ export default async function editRichMediaItem(
     getOpenMediaVideoPayload(action.media as Document.document);
   if(!payload && !action.previewUrl) return;
 
-  const target = editor.captureSelection();
-  const isCurrent = () => options.isCurrent() && editor.captureSelection().revision === target.revision;
-  target.from = action.from;
-  target.to = action.to;
-  target.type = 'node';
+  const {revision} = editor.captureSelection();
+  const findItem = editor.trackRichMediaItem(action.from, action.activeIndex);
   const middlewareHelper = contextMiddleware.create();
   const middleware = middlewareHelper.get();
-  const canOpen = () => middleware() && isCurrent();
+  const canOpen = () => middleware() && options.isCurrent() && editor.captureSelection().revision === revision;
   const objectURLs = new ObjectURLScope();
   const cleanup = () => {
     middlewareHelper.destroy();
@@ -150,21 +147,27 @@ export default async function editRichMediaItem(
     mediaType,
     onClose: cleanup,
     onEditFinish: async(result: Parameters<MediaEditorProps['onEditFinish']>[0]) => {
-      if(!isCurrent()) return;
+      if(!options.isCurrent()) return;
       try {
+        // a video takes about as long as it plays, and the message is typed on meanwhile
         const {blob} = await result.getResult();
-        if(!isCurrent()) return;
+        if(!options.isCurrent()) return;
+        const item = findItem();
+        if(!item) {
+          toastNew({langPackKey: 'RichMessage.Error.InsertTargetChanged'});
+          return;
+        }
+
         const file = new File([blob], fileName, {
           type: blob.type || mediaBlob.type
         });
-        await options.insert([file], target, {
+        await options.insert([file], {from: item.from, to: item.to, type: 'node'}, {
           action: 'replace',
-          activeIndex: action.activeIndex,
-          from: action.from,
-          to: action.to
+          ...item
         });
       } catch(error) {
         console.error('rich message media editor result error', error);
+        if(options.isCurrent()) toastNew({langPackKey: 'Error.AnError'});
       }
     },
     source

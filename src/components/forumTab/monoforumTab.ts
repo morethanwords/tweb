@@ -43,6 +43,7 @@ export class MonoforumTab extends ForumTab {
     this.scrollable.append(list);
     autonomousList.bindScrollable();
 
+    this.resetListAfterGap(true, () => this.updateDialogsCount(), true);
 
     this.listenerSetter.add(rootScope)('monoforum_dialogs_update', ({dialogs}) => {
       if(!dialogs.find(dialog => dialog.parentPeerId === this.peerId)) return;

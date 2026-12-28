@@ -3,7 +3,7 @@ import {AppDraftsManager} from '@appManagers/appDraftsManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import deferredPromise from '@helpers/cancellablePromise';
 import tsNow from '@helpers/tsNow';
-import type {InputRichMessage, Peer, Update} from '@layer';
+import type {InputRichMessage, Message, Peer, Update} from '@layer';
 import {draftMessage} from '@/tests/helpers/drafts';
 import {captureDraftUpdates} from '@/tests/helpers/draftUpdates';
 
@@ -11,7 +11,7 @@ const PEER_ID = (42 as UserId).toPeerId(false);
 const PEER = {_: 'peerUser', user_id: 42} as const;
 const RECONCILE_DELAY = 2000;
 
-async function setup({serverTimeLag = 0, monoforumId}: {serverTimeLag?: number, monoforumId?: PeerId} = {}) {
+async function setup({serverTimeLag = 0, monoforumId, store = {}}: {serverTimeLag?: number, monoforumId?: PeerId, store?: Record<string, unknown>} = {}) {
   const manager = new AppDraftsManager();
   const invokeApi = vi.fn(async(_method: string, _params?: unknown): Promise<unknown> => true);
   const updates = captureDraftUpdates();
@@ -37,10 +37,13 @@ async function setup({serverTimeLag = 0, monoforumId}: {serverTimeLag?: number, 
       isMonoforum: (peerId: PeerId) => peerId === monoforumId
     },
     monoforumDialogsStorage: {checkPreloadedDraft: () => {}},
-    appStateManager: {storage: {get: async() => ({}), set: () => {}}},
+    appStateManager: {storage: {
+      get: async(key: string) => store[key],
+      set: (values: Record<string, unknown>) => Object.assign(store, structuredClone(values))
+    }},
     dialogsStorage: {getDialogOnly: () => ({top_message: 1})},
     rootScope: {myId: (1 as UserId).toPeerId(false), dispatchEvent},
-    timeManager: {getServerTimeOffset: () => -serverTimeLag, getServerTime: () => tsNow(true) - serverTimeLag}
+    timeManager: {getServerTimeOffset: () => -serverTimeLag, getServerTime: () => tsNow(true) - serverTimeLag, toServerTime: (date: number) => date - serverTimeLag}
   });
 
   (manager as unknown as {after(): void}).after();
@@ -395,6 +398,43 @@ test('a draft put back takes the place of a reply left with no text', async() =>
   expect(text()).toBe('Taken');
 });
 
+describe('My Notes, the thread with oneself in Saved Messages', () => {
+  const ME = (1 as UserId).toPeerId(false);
+  const note = () => draftMessage({date: 0, message: 'A note'});
+
+  test('its draft is saved as Saved Messages\' own', async() => {
+    const {manager, invokeApi, dispatchEvent} = await setup();
+    await manager.syncDraft({peerId: ME, threadId: ME, localDraft: note()});
+    const [method, params] = invokeApi.mock.calls[0];
+    expect(method).toBe('messages.saveDraft');
+    expect(params).toMatchObject({message: 'A note'});
+    expect(params).not.toHaveProperty('reply_to');
+    expect(manager.getDraft(ME)?.message).toBe('A note');
+    expect(manager.getDraft(ME, ME)?.message).toBe('A note');
+    expect(dispatchEvent).toHaveBeenLastCalledWith('draft_updated', expect.objectContaining({peerId: ME, threadId: undefined}));
+  });
+
+  test('a send from it clears the draft of Saved Messages', async() => {
+    const {manager, dispatchEvent} = await setup();
+    await manager.syncDraft({peerId: ME, localDraft: note()});
+    manager.clearDraft({peerId: ME, threadId: ME});
+    expect(manager.getDraft(ME)).toBeUndefined();
+    expect(dispatchEvent).toHaveBeenLastCalledWith('draft_updated', expect.objectContaining({
+      peerId: ME,
+      threadId: undefined,
+      draft: undefined,
+      force: true
+    }));
+  });
+
+  test('another thread of Saved Messages is not taken for it', async() => {
+    const {manager} = await setup();
+    await manager.syncDraft({peerId: ME, localDraft: note()});
+    manager.clearDraft({peerId: ME, threadId: PEER_ID});
+    expect(manager.getDraft(ME)?.message).toBe('A note');
+  });
+});
+
 test('clears a monoforum thread\'s draft when the server says it is gone', async() => {
   const monoforumId = (200 as ChatId).toPeerId(true);
   const threadId = (7 as UserId).toPeerId(false);
@@ -420,4 +460,125 @@ test('clears a monoforum thread\'s draft when the server says it is gone', async
     monoforumThreadId: threadId,
     draft: undefined
   }));
+});
+
+describe('a draft typed with no network, after a reload', () => {
+  const TYPED_AFTER = 60e3;
+
+  async function reloadUnsaved(serverTimeLag = 0) {
+    const store: Record<string, unknown> = {};
+    const before = await setup({store, serverTimeLag});
+    const olderDate = tsNow(true);
+    await vi.advanceTimersByTimeAsync(TYPED_AFTER);
+    before.invokeApi.mockReturnValueOnce(deferredPromise<unknown>());
+    void before.save('Typed offline');
+    return {store, olderDate, after: await setup({store, serverTimeLag})};
+  }
+
+  test('stays over the older one the server has, whatever brings it', async() => {
+    const {olderDate, after: {manager, receive, read, text}} = await reloadUnsaved();
+    const draft = draftMessage({date: olderDate, message: 'Older'});
+
+    manager.saveDraft({peerId: PEER_ID, draft, cloud: true});
+    manager.saveDraft({peerId: PEER_ID, draft, cloud: true, askedAt: manager.getDraftsClock()});
+    manager.saveDraft({peerId: PEER_ID, draft: undefined, cloud: true, askedAt: manager.getDraftsClock()});
+    // * an earlier save of the same second
+    manager.saveDraft({peerId: PEER_ID, draft: draftMessage({date: tsNow(true), message: 'Older'}), cloud: true, askedAt: manager.getDraftsClock()});
+    receive('Older', olderDate);
+    await read().answer('Older', olderDate);
+    expect(text()).toBe('Typed offline');
+  });
+
+  test('stays when so much was missed that everything is read anew', async() => {
+    const {olderDate, after: {manager, text}} = await reloadUnsaved();
+    manager.clear();
+    manager.saveDraft({peerId: PEER_ID, draft: draftMessage({date: olderDate, message: 'Older'}), cloud: true, askedAt: manager.getDraftsClock()});
+    expect(text()).toBe('Typed offline');
+  });
+
+  test('gives way to a newer one from another session', async() => {
+    const {after: {receive, text}} = await reloadUnsaved();
+    receive('Newer', tsNow(true) + 5);
+    expect(text()).toBe('Newer');
+  });
+
+  test('goes when it was sent from another device meanwhile, and stays when something else was', async() => {
+    const same = 'Typed offline';
+    const mine = {pFlags: {out: true}};
+    // * Saved Messages carry no `out` flag
+    const inSaved = {pFlags: {}, fromId: (1 as UserId).toPeerId(false)};
+    for(const [message, left, sender, sentAfter, serverTimeLag] of [
+      [same, undefined, mine, 5, 0],
+      [same, undefined, inSaved, 5, 0],
+      ['Something else', same, mine, 5, 0],
+      [same, same, {pFlags: {}, fromId: PEER_ID}, 5, 0],
+      // * the draft's date is the server's, the message's is the device's
+      [same, undefined, mine, 5, -60],
+      [same, same, mine, -30, 60]
+    ] as const) {
+      const {after: {manager, text}} = await reloadUnsaved(serverTimeLag);
+      const topMessage = {_: 'message', ...sender, date: tsNow(true) + sentAfter, message} as Message.message;
+      manager.saveDraft({peerId: PEER_ID, draft: undefined, cloud: true, askedAt: manager.getDraftsClock(), topMessage});
+      expect(text()).toBe(left);
+    }
+  });
+
+  test('stays too when the server answered that it has not saved it', async() => {
+    const store: Record<string, unknown> = {};
+    const before = await setup({store});
+    before.invokeApi.mockResolvedValueOnce(false);
+    await before.save('Typed');
+    const {manager, text} = await setup({store});
+    manager.saveDraft({peerId: PEER_ID, draft: undefined, cloud: true, askedAt: manager.getDraftsClock()});
+    expect(text()).toBe('Typed');
+  });
+
+  test('goes to the server once its drafts are read, unless one of them is newer', async() => {
+    const sent = (invokeApi: {mock: {calls: unknown[][]}}) => invokeApi.mock.calls
+    .filter(([method]) => method === 'messages.saveDraft')
+    .map(([, params]) => (params as {message: string}).message);
+
+    const {olderDate, after} = await reloadUnsaved();
+    after.invokeApi.mockClear();
+    const reading = after.read();
+    expect(sent(after.invokeApi)).toEqual([]);
+    await reading.answer('Older', olderDate);
+    expect(sent(after.invokeApi)).toEqual(['Typed offline']);
+    // * it is the server's now: the next read finds nothing to send
+    await vi.advanceTimersByTimeAsync(0);
+    await after.manager.addMissedDialogs();
+    expect(sent(after.invokeApi)).toEqual(['Typed offline']);
+
+    const {after: outdated} = await reloadUnsaved();
+    outdated.invokeApi.mockClear();
+    await outdated.read().answer('Newer', tsNow(true) + 5);
+    expect(sent(outdated.invokeApi)).toEqual([]);
+    expect(outdated.text()).toBe('Newer');
+  });
+
+  test('is saved again when the same text is put back', async() => {
+    const {after: {invokeApi, save}} = await reloadUnsaved();
+    invokeApi.mockClear();
+    await save('Typed offline');
+    expect(invokeApi).toHaveBeenCalledTimes(1);
+  });
+
+  test('goes when another session clears the draft', async() => {
+    const {after: {updates, text}} = await reloadUnsaved();
+    updates.receive({peer: PEER, draft: {_: 'draftMessageEmpty'}});
+    expect(text()).toBeUndefined();
+  });
+
+  test('goes once sent, and once saved is the server\'s to replace', async() => {
+    const sent = await reloadUnsaved();
+    sent.after.manager.clearDraft({peerId: PEER_ID});
+    expect((await setup({store: sent.store})).text()).toBeUndefined();
+
+    const saved = await reloadUnsaved();
+    await saved.after.save('Typed offline, then on');
+    const {manager, text} = await setup({store: saved.store});
+    expect(text()).toBe('Typed offline, then on');
+    manager.saveDraft({peerId: PEER_ID, draft: undefined, cloud: true, askedAt: manager.getDraftsClock()});
+    expect(text()).toBeUndefined();
+  });
 });

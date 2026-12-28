@@ -6,7 +6,9 @@ export default function cancelImageEvents() {
   // document there, not the tab's) — else images become draggable and show the native context menu.
 
   bindActiveWindowListener((w) => w.document, 'dragstart', (e) => {
-    if((e.target as HTMLElement)?.tagName === 'IMG') {
+    const target = e.target as HTMLElement;
+    // * a row that is a link would be dragged by the browser instead of the selection or the order: no mouseup comes then
+    if(target?.tagName === 'IMG' || target?.closest?.('.chatlist-chat, .search-super.is-selecting .search-super-item')) {
       e.preventDefault();
       return false;
     }

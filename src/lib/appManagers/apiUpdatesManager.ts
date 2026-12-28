@@ -9,6 +9,7 @@ import {ConstructorDeclMap, Message, MessageFwdHeader, Peer, StarsAmount, Update
 import {LogTypes} from '@lib/logger';
 import assumeType from '@helpers/assumeType';
 import App from '@config/app';
+import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import filterUnique from '@helpers/array/filterUnique';
 import {AppManager} from '@appManagers/manager';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
@@ -94,7 +95,7 @@ class ApiUpdatesManager {
   private syncRetryDelay = SYNC_RETRY_MIN;
   private differenceRetry: number | undefined;
 
-  private subscriptions: {[channelId: ChatId]: {count: number, interval?: number}} = {};
+  private subscriptions: {[channelId: ChatId]: {tabIds: number[], interval?: number}} = {};
 
   private fulfilledReservedStars: FulfilledReservedStars = {};
 
@@ -1065,9 +1066,10 @@ class ApiUpdatesManager {
     });
   }
 
-  public subscribeToChannelUpdates(channelId: ChatId) {
-    const subscription = this.subscriptions[channelId] ??= {count: 0};
-    ++subscription.count;
+  /** A tab closed or reloaded with the chat open never unsubscribes: `unsubscribeTab` does it for it */
+  public subscribeToChannelUpdates(channelId: ChatId, tabId: number) {
+    const subscription = this.subscriptions[channelId] ??= {tabIds: []};
+    subscription.tabIds.push(tabId);
 
     const cb = () => {
       // a channel's difference starts from its pts: one not known yet (the dialog or the history is still on its
@@ -1082,15 +1084,24 @@ class ApiUpdatesManager {
     cb();
   }
 
-  public unsubscribeFromChannelUpdates(channelId: ChatId, force?: boolean) {
+  public unsubscribeFromChannelUpdates(channelId: ChatId, tabId: number) {
     const subscription = this.subscriptions[channelId];
-    if(!subscription?.interval || (--subscription.count && !force)) {
+    if(!subscription) {
       return;
     }
 
-    clearInterval(subscription.interval);
-    subscription.interval = undefined;
-    delete this.subscriptions[channelId];
+    indexOfAndSplice(subscription.tabIds, tabId);
+    if(!subscription.tabIds.length) {
+      clearInterval(subscription.interval);
+      delete this.subscriptions[channelId];
+    }
+  }
+
+  public unsubscribeTab(tabId: number) {
+    for(const channelId in this.subscriptions) {
+      const held = this.subscriptions[channelId].tabIds.filter((id) => id === tabId);
+      held.forEach(() => this.unsubscribeFromChannelUpdates(channelId as any as ChatId, tabId));
+    }
   }
 
   /** The version is kept as seen only when the message is there, or when the version has none (no file for it in any language): a start that stops on the way leaves the message for the next one. A tab may bring the version after the updates have started (the tabs share this worker), so this is asked again whenever one does (index.worker's `state`) */

@@ -11,6 +11,7 @@ import InputField from '@components/inputField';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
 import captureChatSending from '@components/chat/captureChatSending';
+import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
@@ -42,6 +43,7 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
   type Item = {id: number, existing: boolean, field: InputField, editor: ChatInputEditor};
 
   let openFocusField: HTMLElement | undefined;
+  let hasChanges: (() => boolean) | undefined;
 
   function Inner() {
     const context = usePopupContext();
@@ -170,7 +172,7 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
           const newItems = items().filter((v) => !v.existing);
 
           promise = managers.appMessagesManager.appendTodo({
-            peerId: chat.peerId,
+            peerId: editMessage.peerId!,
             mid: editMessage.mid,
             tasks: newItems.map((v, idx) => {
               const richValue = getRichValueWithCaret(v.field.input, true, false);
@@ -226,7 +228,7 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
             const sendingParams = await sending!.prepareParams(() => context.destroyed);
             if(!sendingParams) return;
 
-            context.hide();
+            context.destroy();
 
             managers.appMessagesManager.sendOther({
               ...sendingParams,
@@ -234,10 +236,7 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
             });
 
             const input = sending!.getInput();
-            if(input?.helperType === 'reply') {
-              input.clearHelper();
-            }
-
+            if(input?.helperType === 'reply') input.dropReply();
             input?.onMessageSent(false, false);
           }
         }
@@ -246,7 +245,7 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
           setPending(true);
           promise.then(() => {
             setPending(false);
-            context.hide();
+            context.destroy();
           }).catch(() => {
             setPending(false);
             toastNew({langPackKey: 'Error.AnError'});
@@ -268,6 +267,13 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
       } else {
         addItem();
       }
+
+      const getTexts = () => [_titleInput, ...items().map((item) => item.field)]
+      .map((field) => field.value.trim())
+      .filter(Boolean)
+      .join('\n');
+      const initialTexts = getTexts();
+      hasChanges = () => getTexts() !== initialTexts;
 
       setTitleInput(_titleInput);
     });
@@ -359,8 +365,25 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
     );
   }
 
+  const isConfirmationNeededOnClose = () => {
+    if(!hasChanges?.()) return false;
+
+    return confirmationPopup({
+      titleLangKey: 'CancelTodoAlertTitle',
+      descriptionLangKey: 'CancelTodoAlertText',
+      button: {
+        langKey: 'Discard',
+        isDanger: true
+      }
+    });
+  };
+
   createPopup(() => (
-    <PopupElement class={`${css.popup} popup-new-media`} initialFocus={() => openFocusField}>
+    <PopupElement
+      class={`${css.popup} popup-new-media`}
+      initialFocus={() => openFocusField}
+      isConfirmationNeededOnClose={isConfirmationNeededOnClose}
+    >
       <Inner />
     </PopupElement>
   ));

@@ -83,7 +83,7 @@ test('keeps the composer for channel comments that allow non-members to send', a
 
 test.each([
   {flags: {forum: undefined, join_to_send: true}, expected: 'join'},
-  {flags: {forum: undefined, join_request: true}, expected: 'request'}
+  {flags: {forum: undefined, join_to_send: true, join_request: true}, expected: 'request'}
 ] as const)('keeps $expected for channel comments requiring membership', ({flags, expected}) => {
   expect(setup({flags}).input.getJoinButtonType()).toBe(expected);
 });

@@ -4,6 +4,7 @@ import type {Message, PeerSettings} from '@layer';
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
+import flushTimers from '@/tests/helpers/flushTimers';
 import {render} from 'solid-js/web';
 import ejectBubble from '@components/chat/bubbles/ejectBubble';
 import {markMessageLinkEntity} from '@lib/richTextProcessor/filterDisabledEntities';
@@ -1419,6 +1420,48 @@ describe('chat generation detach and bubble ejection', () => {
 
     ejectBubble(secondBubble);
     chatDestroyMiddlewareHelper.destroy();
+  });
+});
+
+describe('a double click on a message', () => {
+  test.each([
+    ['starts a reply', true, 1],
+    ['starts none where the message takes no reply here, as in a closed topic', false, 0]
+  ])('a double click %s', async(_, canReply, replies) => {
+    const currentMessage = message();
+    const container = document.createElement('div');
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.dataset.mid = '' + currentMessage.mid;
+    bubble.dataset.peerId = '' + peerId;
+    container.append(bubble);
+    document.body.append(container);
+
+    const listenerSetter = new ListenerSetter();
+    const initMessageReply = vi.fn();
+    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+      container,
+      listenerSetter,
+      middlewareHelper: getMiddleware(),
+      feedActions: {attach: vi.fn()},
+      log: vi.fn(),
+      highlightBubble: vi.fn(),
+      chat: {
+        peerId,
+        type: 'chat',
+        contextMenu: {attachTo: vi.fn()},
+        selection: {isSelecting: false, attachListeners: vi.fn()},
+        input: {canReplyByGesture: () => true, getChatInputReplyToFromMessage: () => ({replyToMsgId: currentMessage.mid}), initMessageReply},
+        getMessage: () => currentMessage,
+        canReplyHere: async(replyTo: unknown) => replyTo === currentMessage && canReply
+      }
+    }) as any;
+    harness.attachContainerListeners();
+
+    bubble.dispatchEvent(new MouseEvent('dblclick', {bubbles: true, cancelable: true}));
+    await flushTimers();
+    expect(initMessageReply).toHaveBeenCalledTimes(replies);
+    listenerSetter.removeAll();
   });
 });
 

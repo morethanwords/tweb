@@ -7,6 +7,7 @@ import useIsConfirmationNeededOnClose from '@hooks/useIsConfirmationNeededOnClos
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import SaveButton from '@components/saveButton';
 import Section from '@components/section';
+import toastError from '@components/toastError';
 import SettingsTabLottieAnimation from '@components/settingsTabLottieAnimation';
 import RadioFieldTsx from '@components/radioFieldTsx';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
@@ -18,7 +19,7 @@ import applyAutoDeleteToChats from '@components/applyAutoDeleteToChats';
 
 
 const AutoDeleteMessages = () => {
-  const {Row, rootScope, HotReloadGuard, i18n} = useHotReloadGuard();
+  const {Row, HotReloadGuard, i18n} = useHotReloadGuard();
 
   const [tab] = useSuperTab<typeof AppMessagesAutoDeleteTab>();
 
@@ -29,8 +30,9 @@ const AutoDeleteMessages = () => {
   });
 
   const [period, setPeriod] = createSignal(initialPeriod);
+  const [savedPeriod, setSavedPeriod] = createSignal(initialPeriod);
 
-  const hasChanges = createMemo(() => period() !== initialPeriod);
+  const hasChanges = createMemo(() => period() !== savedPeriod());
 
   const options = createMemo(() => {
     const result = [...defaultOptions];
@@ -53,21 +55,32 @@ const AutoDeleteMessages = () => {
     return result;
   });
 
-  const saveSettings = wrapAsyncClickHandler(async() => {
+  const save = async() => {
     if(!hasChanges()) return;
 
+    const {managers} = tab;
+    const value = period();
     try {
-      await rootScope.managers.appPrivacyManager.setDefaultAutoDeletePeriod(period());
-      tab.payload.onSaved(period());
-    } finally {
+      await managers.appPrivacyManager.setDefaultAutoDeletePeriod(value);
+    } catch(err) {
+      toastError(err as ApiError, 'save auto-delete period error', managers);
+      return;
+    }
+
+    tab.payload.onSaved(value);
+    setSavedPeriod(value);
+    // another period picked meanwhile is still to be saved
+    if(!hasChanges()) {
       tab.close();
     }
-  });
+  };
+  const saveSettings = wrapAsyncClickHandler(save);
 
   tab.isConfirmationNeededOnClose = useIsConfirmationNeededOnClose({
     descriptionLangKey: 'UnsavedChangesDescription.Privacy',
     hasChanges,
-    saveAllSettings: saveSettings
+    // * not the button's, which skips a press while the period picked before is being saved: the screen closes over this one
+    saveAllSettings: save
   });
 
   const onOptionClick = (option: Option) => {

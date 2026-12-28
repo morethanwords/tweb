@@ -30,7 +30,7 @@ import {
   chatTableCellSpan
 } from '@components/chat/inputEditor/tableSchema';
 import {getEffectiveCodeBlockLanguage} from '@components/chat/inputEditor/codeLanguage';
-import {isNewRichMediaUpload} from '@components/chat/inputEditor/richMedia';
+import {isNewRichMediaUpload, withoutCaption} from '@components/chat/inputEditor/richMedia';
 import {
   BUTTON_ROW_NODE_NAME,
   MAX_BUTTONS_PER_ROW,
@@ -1389,7 +1389,8 @@ function richMediaToTiptap(
   return {
     type: 'richMedia',
     attrs: {
-      block,
+      // the caption is the node's content from here on, and `withoutCaption` keeps the object of a block that has none
+      block: block._ === 'pageBlockPhoto' || block._ === 'pageBlockVideo' ? withoutCaption(block) : block,
       captionCredit: block.caption.credit,
       photos,
       documents,

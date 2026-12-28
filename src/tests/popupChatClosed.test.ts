@@ -76,6 +76,7 @@ function makeChat() {
     isEphemeralComposerMode: () => false,
     paidMessageInterceptor: {prepareStarsForPayment: async(): Promise<undefined> => undefined},
     clearHelper: vi.fn(),
+    dropReply: vi.fn(),
     takeSendingParams: async(): Promise<object | undefined> => chat.getMessageSendingParams(),
     onMessageSent: vi.fn()
   };
@@ -122,6 +123,7 @@ describe.each(popups)('%s sent from its window', (_name, selector, open) => {
     await press(made.chat, () => leave(made));
     expect(sendOther).toHaveBeenCalledWith(expect.objectContaining({peerId: PEER_ID, replyToMsgId: REPLY_TO}));
     expect(made.input.clearHelper).not.toHaveBeenCalled();
+    expect(made.input.dropReply).not.toHaveBeenCalled();
     expect(made.input.onMessageSent).not.toHaveBeenCalled();
   });
 

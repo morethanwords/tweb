@@ -73,7 +73,7 @@ class PriceChangedInterceptor {
 
       const starsAmount = await this.getAndUpdateStarsAmountIfNecessary(peerId);
 
-      this.chat.updateStarsAmount(starsAmount);
+      if(peerId === this.chat.peerId) this.chat.updateStarsAmount(starsAmount);
 
       this.handleNewRepayRequest({
         starsAmount,

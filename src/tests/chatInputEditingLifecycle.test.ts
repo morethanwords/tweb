@@ -13,12 +13,13 @@ import type {AppManagers} from '@lib/managers';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
-const mocks = vi.hoisted(() => ({reply: vi.fn(), toast: vi.fn(), frames: [] as Array<() => void>}));
+const mocks = vi.hoisted(() => ({reply: vi.fn(), toast: vi.fn(), placeCaret: vi.fn(), frames: [] as Array<() => void>}));
 vi.mock('@helpers/schedulers', async(importOriginal) => ({
   ...await importOriginal<typeof import('@helpers/schedulers')>(),
   fastRaf: (callback: () => void) => mocks.frames.push(callback)
 }));
 vi.mock('@components/wrappers/messageForReply', () => ({default: mocks.reply}));
+vi.mock('@helpers/dom/placeCaretAtEnd', () => ({default: mocks.placeCaret}));
 vi.mock('@lib/richTextProcessor/wrapDraftText', () => ({default: () => document.createDocumentFragment()}));
 vi.mock('@components/toast', () => ({toast: mocks.toast, toastNew: mocks.toast}));
 
@@ -50,6 +51,11 @@ function setup(partial = false) {
     setMessageInputEditable: vi.fn((editable: boolean) => {}),
     updateMessageInputPlaceholder: vi.fn(() => ({oldKey: 'Message', oldArgs: []})),
     updateKeyboardPlaceholder: vi.fn(),
+    isFieldReplaced: false,
+    center: vi.fn(async() => {}),
+    isFieldDraft: () => true,
+    saveDraft: vi.fn(),
+    forgetWebPage: vi.fn(),
     editMsgId: undefined as number | undefined,
     editMessage: undefined as Message.message | undefined,
     restoreInputLock: undefined as (() => void) | undefined,
@@ -60,6 +66,7 @@ function setup(partial = false) {
     inputState: {set: vi.fn()},
     setCurrentHover: vi.fn(),
     saveDraftDebounced: vi.fn(),
+    asksToDiscardEdit: vi.fn((_onDiscard: () => void) => false),
     clearInput: vi.fn()
   };
   const input = host as unknown as ChatInput;
@@ -98,6 +105,20 @@ for(const stage of ['rich', 'reply', 'placeholder'] as const) for(const interrup
     expect(mocks.toast).not.toHaveBeenCalled();
   });
 }
+
+test('has the button in place of the field looked at again when an edit begins and when it is put away', async() => {
+  const {host, edit, cancel} = setup();
+  host.isFieldReplaced = true;
+  mocks.placeCaret.mockClear();
+  await edit();
+  expect(host.center).toHaveBeenCalledOnce();
+  await Promise.resolve();
+  expect(mocks.placeCaret).toHaveBeenCalledExactlyOnceWith(host.messageInput);
+  cancel();
+  expect(host.center).toHaveBeenCalledTimes(2);
+  cancel();
+  expect(host.center).toHaveBeenCalledTimes(2);
+});
 
 test('only opens the newest requested message', async() => {
   const pending = deferredPromise<RichMessage>();
@@ -462,7 +483,8 @@ test.each([
   ['reply', undefined, true],
   ['forward', undefined, true],
   ['edit', undefined, undefined],
-  ['reply', 'edit', undefined]
+  ['reply', 'edit', undefined],
+  [undefined, 'edit', undefined]
 ] as const)('a removed link preview under a new helper (%s after %s)', (type, helperType, kept) => {
   const input = Object.assign(Object.create(ChatInput.prototype), {
     noWebPage: true,
@@ -481,4 +503,105 @@ test.each([
   ChatInput.prototype.clearHelper.call(input, type, true);
   expect(input.noWebPage).toBe(kept);
   expect(input.lastUrl).toBe(kept ? 'https://telegram.org' : '');
+});
+
+describe('another message chosen while one is edited', () => {
+  function editing(typed: string) {
+    const read = vi.fn((_peerId: PeerId, _mid: number) => new Promise(() => {}));
+    const showDiscard = vi.fn((_onDiscard: () => void) => {});
+    const input = Object.assign(Object.create(ChatInput.prototype), {
+      chat: {peerId: 42, getMessage: () => ({_: 'message', mid: 2, peerId: 42, message: 'Other', pFlags: {}})},
+      helperType: 'edit',
+      editMsgId: 1,
+      editMessage: {_: 'message', message: 'Text', pFlags: {}},
+      getCurrentInputAsDraft: () => ({_: 'draftMessage', date: 1, message: typed, pFlags: {}}),
+      managers: {appMessagesManager: {getMessageByPeer: read}},
+      getReplyTo: (): undefined => undefined,
+      stopAiSendStyle: vi.fn(),
+      confirmDiscardEditing: showDiscard
+    });
+    return {input, read, showDiscard};
+  }
+
+  test('to be answered: a changed edit is dropped only once that is confirmed', () => {
+    const {input, read, showDiscard} = editing('Text, corrected');
+    void input.initMessageReply({replyToMsgId: 2});
+    expect(read).not.toHaveBeenCalled();
+    expect(showDiscard).toHaveBeenCalledTimes(1);
+
+    showDiscard.mock.calls[0][0]();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(showDiscard).toHaveBeenCalledTimes(1);
+  });
+
+  test('to be edited: the same', () => {
+    const {input, showDiscard} = editing('Text, corrected');
+    void input.initMessageEditing(2);
+    expect(input.stopAiSendStyle).not.toHaveBeenCalled();
+    expect(showDiscard).toHaveBeenCalledTimes(1);
+  });
+
+  test('nothing is asked over an edit with no changes, nor for a reply that comes by itself', () => {
+    const unchanged = editing('Text');
+    void unchanged.input.initMessageReply({replyToMsgId: 2});
+    const automatic = editing('Text, corrected');
+    void automatic.input.initMessageReply({replyToMsgId: 2}, true);
+    for(const {read, showDiscard} of [unchanged, automatic]) {
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(showDiscard).not.toHaveBeenCalled();
+    }
+  });
+});
+
+describe('what counts as a changed edit', () => {
+  const changed = (message: object, draft: object, field?: object) => (ChatInput.prototype as any).hasEditChanges.call({
+    helperType: 'edit',
+    editMessage: {message: 'Text', pFlags: {}, ...message},
+    getCurrentInputAsDraft: () => ({_: 'draftMessage', date: 1, message: 'Text', pFlags: {}, ...draft}),
+    ...field
+  });
+  const url = 'https://telegram.org';
+
+  test('not a message that replies to another, left as it is', () => {
+    expect(changed({reply_to: {_: 'messageReplyHeader', pFlags: {}, reply_to_msg_id: 7}}, {})).toBe(false);
+  });
+
+  test('not the preview the field gives by itself to a link sent without one', () => {
+    expect(changed({}, {media: {_: 'inputMediaWebPage', pFlags: {optional: true}, url}})).toBe(false);
+  });
+
+  test('not a caption above its media, nor the place chosen earlier for another link\'s preview', () => {
+    expect(changed({pFlags: {invert_media: true}, media: {_: 'messageMediaPhoto', pFlags: {}}}, {})).toBe(false);
+    expect(changed({media: {_: 'messageMediaPhoto', pFlags: {}}}, {pFlags: {invert_media: true}})).toBe(false);
+  });
+
+  test('not a preview still being looked up, but its place changed once it is there', () => {
+    const message = {pFlags: {invert_media: true}, media: {_: 'messageMediaWebPage', pFlags: {}, webpage: {_: 'webPage', pFlags: {}, url}}};
+    expect(changed(message, {}, {getWebPagePromise: Promise.resolve()})).toBe(false);
+    const media = {_: 'inputMediaWebPage', pFlags: {optional: true}, url};
+    expect(changed(message, {pFlags: {invert_media: true}, media}, {willSendWebPage: {_: 'webPage'}})).toBe(false);
+    expect(changed(message, {media}, {willSendWebPage: {_: 'webPage'}})).toBe(true);
+  });
+
+  test('a link put under the same text, but not one left as it is', () => {
+    const entities = () => [{_: 'messageEntityTextUrl', offset: 0, length: 4, url}];
+    expect(changed({}, {entities: entities(), media: {_: 'inputMediaWebPage', pFlags: {optional: true}, url}})).toBe(true);
+    expect(changed({entities: entities()}, {entities: entities()})).toBe(false);
+  });
+
+  test('another text, or a preview taken away', () => {
+    expect(changed({}, {message: 'Text!'})).toBe(true);
+    expect(changed({media: {_: 'messageMediaWebPage', pFlags: {}, webpage: {_: 'webPage', pFlags: {}, url}}}, {})).toBe(true);
+  });
+});
+
+test('a reply replaces an edit that shows a link preview', () => {
+  const stop = new Error('replaced');
+  const setTopInfo = (helperType: string | undefined) => ChatInput.prototype.setTopInfo.call(Object.assign(Object.create(ChatInput.prototype), {
+    helperType,
+    willSendWebPage: {_: 'webPage'},
+    clearHelper: () => {throw stop;}
+  }), {type: 'reply', callerFunc: () => {}, title: ''});
+  expect(() => setTopInfo('edit')).toThrow(stop);
+  expect(setTopInfo(undefined)).toBeUndefined();
 });

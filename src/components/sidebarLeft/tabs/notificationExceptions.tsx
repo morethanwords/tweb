@@ -11,6 +11,10 @@ import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppNotificationExceptionsTab, AppNotificationExceptionsTabPayload} from '@components/solidJsTabs/tabs';
 import type {IsPeerType} from '@appManagers/appPeersManager';
 import {i18n} from '@lib/langPack';
+import {formatDate} from '@helpers/date';
+import {makeDateFromTimestamp} from '@helpers/date/makeDateFromTimestamp';
+import tsNow from '@helpers/tsNow';
+import {oneYearInSeconds} from '@lib/constants';
 
 const PEER_TYPES: {[key in AppNotificationExceptionsTabPayload['inputKey']]: IsPeerType[]} = {
   inputNotifyUsers: ['isUser'],
@@ -24,8 +28,8 @@ const NotificationExceptions = () => {
   const {managers} = tab;
 
   const peerIds = createMemo(() => (exceptions() || []).map(({peerId}) => peerId));
-  const mutedPeerIds = createMemo(() => new Set(
-    (exceptions() || []).filter(({muted}) => muted).map(({peerId}) => peerId)
+  const mutedUntil = createMemo(() => new Map(
+    (exceptions() || []).map(({peerId, mutedUntil}) => [peerId, mutedUntil])
   ));
 
   const resetPeers = (peerIds: PeerId[]) => {
@@ -62,7 +66,10 @@ const NotificationExceptions = () => {
   };
 
   const ExceptionRow = (props: {peerId: PeerId}) => {
-    const muted = () => mutedPeerIds().has(props.peerId);
+    const until = () => mutedUntil().get(props.peerId) || 0;
+    const muted = () => !!until();
+    // * a mute for good is a date years ahead; Android too names no date beyond a year
+    const isForever = () => until() - tsNow(true) > oneYearInSeconds;
 
     return (
       <Row
@@ -92,7 +99,9 @@ const NotificationExceptions = () => {
           <PeerTitleTsx peerId={props.peerId} withIcons />
         </Row.Title>
         <Row.Subtitle>
-          {i18n(muted() ? 'NotificationsMuted' : 'NotificationsUnmuted')}
+          {muted() && !isForever() ?
+            i18n('NotificationsOffUntil', [formatDate(makeDateFromTimestamp(until()), {withTime: true, shortMonth: true})]) :
+            i18n(muted() ? 'NotificationsMuted' : 'NotificationsUnmuted')}
         </Row.Subtitle>
       </Row>
     );

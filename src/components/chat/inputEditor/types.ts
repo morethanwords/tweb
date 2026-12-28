@@ -25,6 +25,12 @@ export type ChatInputEditorSelection = {
   type?: 'all' | 'cell' | 'node'
 };
 
+export type ChatInputRichMediaItemPosition = {
+  activeIndex: number,
+  from: number,
+  to: number
+};
+
 export type ChatInputSelectedMath = {
   block: boolean,
   source: string
@@ -416,6 +422,11 @@ export interface ChatInputEditor {
     items: ChatInputRichMediaUploadItem[]
   ): boolean;
   updateLinkRange(from: number, to: number, url: string): boolean;
+  /**
+   * Finds the photo or video at `activeIndex` of the media block at `position` again after other changes of the
+   * document: where it is now, or undefined once it was deleted or changed itself.
+   */
+  trackRichMediaItem(position: number, activeIndex: number): () => ChatInputRichMediaItemPosition | undefined;
   updateSelectedMap(options: Partial<ChatInputMapOptions>): boolean;
   setTextWithEntities(text: string, entities?: MessageEntity[]): void;
   snapshot(): ChatInputEditorSnapshot;

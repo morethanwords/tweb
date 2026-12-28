@@ -5529,10 +5529,14 @@ export class AppMessagesManager extends AppManager {
     const isBroadcast = this.appPeersManager.isBroadcast(peerId);
     if(isBroadcast) {
       const chat = this.appPeersManager.getPeer(peerId) as Chat.channel;
-      if(chat.pFlags.signatures) {
-        const user = this.appUsersManager.getSelf();
-        const fullName = user.first_name + (user.last_name ? ' ' + user.last_name : '');
-        postAuthor = fullName;
+      const {sendAsPeerId} = options;
+      if(chat.pFlags.signatures && sendAsPeerId !== peerId) {
+        if(sendAsPeerId?.isAnyChat()) {
+          postAuthor = (this.appPeersManager.getPeer(sendAsPeerId) as Chat.channel).title;
+        } else {
+          const user = this.appUsersManager.getSelf();
+          postAuthor = user.first_name + (user.last_name ? ' ' + user.last_name : '');
+        }
       }
     }
 
@@ -6314,10 +6318,14 @@ export class AppMessagesManager extends AppManager {
     }
 
     const message = this.getMessageByPeer(peerId, maxId);
+    const dialog = threadId && this.appPeersManager.isMonoforum(peerId) ?
+      this.monoforumDialogsStorage.getDialogByParentIfExists(peerId, threadId) :
+      this.dialogsStorage.getAnyDialog(peerId, threadId) as Dialog | ForumTopic | undefined;
     return getReadMaxIdIfUnread({
       readMaxId,
       maxId,
-      topMessageOut: message?.pFlags?.out,
+      // * forwarded here without opening the chat, it reads none of the messages above it; one being sent is what the chat goes to
+      topMessageOut: message?.pFlags?.out && (isTempId(maxId) || !dialog?.unread_count),
       mergedThread: this.isMergedReadCursorThread(peerId, threadId)
     });
   }
@@ -7852,6 +7860,7 @@ export class AppMessagesManager extends AppManager {
     }
 
     const partly = minDate !== undefined || maxDate !== undefined;
+    const clearedTopMessage = this.getDialogOnly(peerId)?.top_message;
     return this.doFlushHistory({
       peerId,
       justClear,
@@ -7872,7 +7881,22 @@ export class AppMessagesManager extends AppManager {
 
       if(!threadOrSavedId) {
         this.cancelRepayRequestsOfPeer(peerId);
+        const dialog = justClear ? this.getDialogOnly(peerId) : undefined;
+        // * one that came while the history was being cleared stays, and so does its count: the server knows what is left
+        const hasNewMessage = !!dialog && dialog.top_message !== clearedTopMessage;
+        if(dialog && !hasNewMessage) {
+          // before the messages go: with no date of the last one the chat would go up the list
+          this.resetUnreadCounts(peerId, dialog);
+        }
+
         this.flushStoragesByPeerId(peerId);
+        if(hasNewMessage) {
+          this.reloadConversation(peerId);
+        } else {
+          // after the messages went: it saves the last one with the dialog
+          this.dialogsStorage.setDialogToState(dialog);
+        }
+
         // here, not in flushStoragesByPeerId: that one also runs when a channel only reloads (a deleted chat's go with
         // its dialog, dropDialogOnDeletion)
         if(justClear) {
@@ -7901,12 +7925,24 @@ export class AppMessagesManager extends AppManager {
     });
   }
 
-  public flushStoragesByPeerId(peerId: PeerId) {
+  private resetUnreadCounts(peerId: PeerId, dialog: Dialog) {
+    const releaseUnreadCount = this.dialogsStorage.prepareDialogUnreadCountModifying(dialog);
+    dialog.unread_count = dialog.unread_mentions_count = dialog.unread_reactions_count = dialog.unread_poll_votes_count = 0;
+    releaseUnreadCount();
+    this.modifyCachedMentions({peerId, add: false});
+    this.modifyCachedMentions({peerId, isReaction: true, add: false});
+    this.modifyCachedMentions({peerId, isPollVote: true, add: false});
+    this.dialogsStorage.processDialogForFilters(dialog);
+    this.rootScope.dispatchEvent('dialog_unread', {peerId, dialog});
+  }
+
+  /** `isReloading`: `history_reload` follows once the chat is read anew */
+  public flushStoragesByPeerId(peerId: PeerId, isReloading?: boolean) {
     this.forgetChannelTopMessagePreview(peerId);
     this.invalidateRichMessagesByPeerId(peerId);
     this.appTranslationsManager.resetPeerTranslations(peerId);
     this.clearStreamedMessageDraftsForPeer(peerId);
-    this.rootScope.dispatchEvent('peer_history_flush', {peerId});
+    this.rootScope.dispatchEvent('peer_history_flush', {peerId, isReloading});
 
     this.forgetAnchoredEphemeralsForPeer(peerId);
     const ephemeralIds = [...(this.ephemeralMidsByPeerId.get(peerId)?.keys() || [])];
@@ -11165,16 +11201,25 @@ export class AppMessagesManager extends AppManager {
   private async getNotifyPeerSettings(
     peerId: PeerId,
     threadId?: number,
-    ignoreMuteErrors?: boolean
+    ignoreErrors?: boolean
   ) {
     const inputNotifyPeer = this.appPeersManager.getInputNotifyPeerById({peerId, ignorePeerId: true, threadId});
-    const ensurePromise = this.appNotificationsManager.ensurePeerNotifySettings({peerId, threadId});
-    await (ignoreMuteErrors ? ensurePromise.catch(noop) : ensurePromise);
-    const peerTypeNotifySettings = await this.appNotificationsManager.getNotifySettings(inputNotifyPeer);
+    let isUnknown = false;
+    try {
+      await this.appNotificationsManager.ensurePeerNotifySettings({peerId, threadId});
+      await this.appNotificationsManager.getNotifySettings(inputNotifyPeer);
+    } catch(err) {
+      if(!ignoreErrors) throw err;
+      isUnknown = true;
+    }
+    const sound = this.appNotificationsManager.getPeerLocalSound({peerId, threadId});
     return {
+      /** Not all could be loaded: the rest goes by what is known here, and the text stays hidden */
+      isUnknown,
       muted: this.appNotificationsManager.isPeerLocalMuted({peerId, respectType: true, threadId}),
-      soundOff: this.appNotificationsManager.isPeerLocalSoundOff({peerId, threadId}),
-      peerTypeNotifySettings
+      soundOff: sound?._ === 'notificationSoundNone',
+      ringtoneId: sound?._ === 'notificationSoundRingtone' ? '' + sound.id : undefined,
+      showPreview: !isUnknown && this.appNotificationsManager.isPeerLocalPreviewShown({peerId, threadId})
     };
   }
 
@@ -11273,6 +11318,18 @@ export class AppMessagesManager extends AppManager {
     (update as any).ignoreExisting = true;
     set.add(update);
     this.scheduleHandleNewDialogs(peerId, threadOrSavedId);
+  }
+
+  /** The queues, of chats and of topics, these new messages wait in; without `channelPeerId` they are of private chats and basic groups, whose ids are shared */
+  private findQueuesAfterReload(mids: number[], channelPeerId?: PeerId) {
+    return Object.entries(this.newUpdatesAfterReloadToHandle).flatMap(([key, queue]) => {
+      const peerId = key.split('_')[0].toPeerId();
+      if(channelPeerId ? peerId !== channelPeerId : this.appPeersManager.isChannel(peerId)) return [];
+      const isWaiting = [...queue].some((update) => update._.startsWith('updateNew') && mids.includes(
+        this.appMessagesIdsManager.generateMessageId((update as Update.updateNewMessage).message.id, channelPeerId?.toChatId())
+      ));
+      return isWaiting ? [{peerId, queue}] : [];
+    });
   }
 
   private updateSlowModeOnNewMessage(message: MyMessage) {
@@ -12000,7 +12057,7 @@ export class AppMessagesManager extends AppManager {
 
     const threadId = this.getMessageForumThreadId(peerId, initial.message, explicitThreadId);
     const notifySettings = await this.getNotifyPeerSettings(peerId, threadId).catch(noop);
-    if(!notifySettings || notifySettings.muted || !notifySettings.peerTypeNotifySettings.show_previews) {
+    if(!notifySettings || notifySettings.muted) {
       return;
     }
 
@@ -12027,9 +12084,10 @@ export class AppMessagesManager extends AppManager {
       return;
     }
 
-    const soundOff = this.appNotificationsManager.isPeerLocalSoundOff({peerId, threadId}) || reactionNotify.soundOff;
+    const soundOff = this.appNotificationsManager.getPeerLocalSound({peerId, threadId})?._ === 'notificationSoundNone' || reactionNotify.soundOff;
     return this.notifyAboutMessage(latest.message, {
       peerReaction,
+      hideReactionSender: reactionNotify.hideSender,
       notifySettings: {
         ...notifySettings,
         soundOff
@@ -12930,6 +12988,12 @@ export class AppMessagesManager extends AppManager {
       this.appGroupCallsManager.onMessagesDeleted(mids);
     }
 
+    // * new ones that wait for their chat are saved once it has loaded, and deleted after that: one of ours still settles its bubble. The answer on its way may have them too
+    this.findQueuesAfterReload(mids, channelPeerId).forEach(({peerId, queue}) => {
+      queue.add(update);
+      this.reloadConversation(peerId);
+    });
+
     if(!peerId) {
       return new Set<number>();
     }
@@ -13155,7 +13219,7 @@ export class AppMessagesManager extends AppManager {
     if(!update.channel_id) return;
     const peerId = update.channel_id.toPeerId(true);
 
-    this.flushStoragesByPeerId(peerId);
+    this.flushStoragesByPeerId(peerId, true);
     Promise.all([
       this.reloadConversation(peerId)
     ]).then(() => {
@@ -14056,6 +14120,7 @@ export class AppMessagesManager extends AppManager {
   private async notifyAboutMessage(message: MyMessage, options: Partial<{
     fwdCount: number,
     peerReaction: MessagePeerReaction,
+    hideReactionSender: boolean,
     notifySettings: Awaited<ReturnType<AppMessagesManager['getNotifyPeerSettings']>>,
     // Capture this flag when the notification is queued because the initial sync may be over by the time it is routed.
     isInitialSync: boolean
@@ -14066,8 +14131,10 @@ export class AppMessagesManager extends AppManager {
       message,
       fwdCount: options.fwdCount,
       peerReaction: options.peerReaction,
-      peerTypeNotifySettings: options.notifySettings?.peerTypeNotifySettings,
-      noSound: options.notifySettings?.soundOff
+      hideReactionSender: options.hideReactionSender,
+      showPreview: options.notifySettings?.showPreview,
+      noSound: options.notifySettings?.soundOff,
+      ringtoneId: options.notifySettings?.ringtoneId
     }, options.isInitialSync);
   }
 

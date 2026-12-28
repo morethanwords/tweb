@@ -219,4 +219,36 @@ describe('SidebarSlider back history', () => {
     openTab(slider, profile);
     expect(slider.navigationItemsByTab.get(profile)).toEqual(navigations());
   });
+
+  describe('slicing down to Settings', () => {
+    class SettingsTab {
+      public resetShown = vi.fn();
+    }
+
+    it('leaves the tabs as they are when the tab it was asked for has been closed meanwhile', () => {
+      const settings = new SettingsTab();
+      const privacy = makeTab();
+      const twoStep = makeTab();
+      const slider = createRealSlider([settings, privacy, twoStep]);
+      slider.closeTab(twoStep);
+
+      slider.sliceTabsUntilTab(SettingsTab, twoStep);
+      expect(slider.historyTabIds).toEqual([settings, privacy]);
+      expect(navigations()).toHaveLength(2);
+    });
+
+    it('takes the tabs between them, for a tab open and for one about to open', () => {
+      const settings = new SettingsTab();
+      const privacy = makeTab();
+      const twoStep = makeTab();
+      const passwordSet = makeTab();
+      const slider = createRealSlider([settings, privacy, twoStep]);
+
+      slider.sliceTabsUntilTab(SettingsTab, twoStep);
+      expect(slider.historyTabIds).toEqual([settings, twoStep]);
+
+      slider.sliceTabsUntilTab(SettingsTab, passwordSet);
+      expect(slider.historyTabIds).toEqual([settings]);
+    });
+  });
 });

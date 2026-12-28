@@ -100,6 +100,10 @@ function setup(mode: 'legacy' | 'selection' | 'create' = 'legacy') {
     paidMessageInterceptor: undefined as undefined,
     Class: {sendMessageWithForward: send},
     setInputValue: vi.fn(),
+    forwarding: undefined as ChatInput['forwarding'],
+    suggestedPost: undefined as undefined,
+    getReplyTo: (): ReturnType<ChatInput['getReplyTo']> => undefined,
+    clearHelper: vi.fn(),
     getAiSendStyle: (): undefined => undefined,
     saveAiSendStyle: vi.fn(async() => true)
   };
@@ -189,6 +193,30 @@ for(const format of ['plain', 'rich'] as const) {
     expect(state.host.setInputValue).toHaveBeenCalledTimes(interruption === 'none' ? 1 : 0);
   });
 }
+
+test('a selected part of the draft can be applied, not sent in place of the whole', async() => {
+  const popup = await setup('selection').open();
+  expect(popup.onApply).toBeTypeOf('function');
+  expect(popup.onSend).toBeUndefined();
+  expect(popup.onSendRichMessage).toBeUndefined();
+});
+
+test.each([
+  ['a reply is not left for the next message', {}, 1],
+  ['a forward, under a reply too, still waits to be sent', {forwarding: true}, 0],
+  ['a reply set while the editor was open stays', {newReply: true}, 0],
+  ['a refused send leaves the reply', {refused: true}, 0]
+] as [string, {forwarding?: boolean, newReply?: boolean, refused?: boolean}, number][])('%s', async(_, {forwarding, newReply, refused}, cleared) => {
+  const state = setup();
+  state.host.getReplyTo = () => ({replyToMsgId: 5});
+  if(forwarding) state.host.forwarding = {[43 as PeerId]: [1]};
+  if(refused) state.send.mockResolvedValue(false);
+  const popup = await state.open();
+  if(newReply) state.host.getReplyTo = () => ({replyToMsgId: 6});
+  await popup.onSend!(text);
+  expect(state.send).toHaveBeenCalledOnce();
+  expect(state.host.clearHelper).toHaveBeenCalledTimes(cleared);
+});
 
 test('a paid chat is offered to keep the request, though the popup cannot send there', async() => {
   const state = setup();

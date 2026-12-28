@@ -2,6 +2,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {NewAuthorization} from '@components/sidebarLeft/newAuthorization';
+import flushTimers from '@/tests/helpers/flushTimers';
 
 const mocks = vi.hoisted(() => ({
   collapsed: false,
@@ -167,6 +168,19 @@ describe('new authorization notice', () => {
 
     expect(mocks.reset).toHaveBeenCalledWith(42);
     expect(mocks.createPopupTsx).toHaveBeenCalledOnce();
+  });
+
+  it('says nothing of a login that is gone already, ended from another device', async() => {
+    mocks.confirm.mockRejectedValue({type: 'HASH_INVALID'});
+    const container = document.createElement('div');
+    document.body.append(container);
+    dispose = render(() => <NewAuthorization authorization={authorization} total={1} />, container);
+
+    Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Yes, it’s me')!.click();
+    await flushTimers();
+
+    expect(mocks.confirm).toHaveBeenCalledWith(42);
+    expect(mocks.toastNew).not.toHaveBeenCalled();
   });
 
   it('explains why a fresh session cannot deny another authorization', async() => {

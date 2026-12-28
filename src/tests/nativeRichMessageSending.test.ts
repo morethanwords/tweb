@@ -861,7 +861,7 @@ describe('native rich-message manager plumbing', () => {
         appPhotosManager: {savePhoto: vi.fn((photo) => photo)},
         appStateManager: {
           storage: {
-            get: vi.fn().mockResolvedValue({}),
+            get: vi.fn(async() => ({})),
             set: vi.fn()
           }
         },

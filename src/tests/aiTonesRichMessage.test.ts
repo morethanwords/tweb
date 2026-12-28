@@ -1,5 +1,6 @@
 import {describe, expect, test, vi} from 'vitest';
 import {AiTonesManager} from '@appManagers/aiTonesManager';
+import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import type {InputRichMessage, RichMessage, TextWithEntities} from '@layer';
 
 const source: InputRichMessage.inputRichMessage = {
@@ -40,6 +41,11 @@ function makeManager(result: RichMessage.richMessage) {
     apiManager: {invokeApi},
     appMessagesManager: {
       resolveInputRichMessage: vi.fn((input) => input),
+      getInputEntities: AppMessagesManager.prototype.getInputEntities,
+      appUsersManager: {
+        getUser: (id: UserId) => ({_: 'user', id}),
+        getUserInput: (user_id: UserId) => ({_: 'inputUser', user_id, access_hash: '1'})
+      },
       assertRichMessage,
       invokeWithRichMessageReferenceRetry
     },
@@ -211,6 +217,24 @@ describe('rich AI compose transport', () => {
       },
       proofread: undefined
     });
+  });
+
+  test('names a mentioned person to the server the way a sent message does', async() => {
+    const {invokeApi, manager} = makeManager(undefined as unknown as RichMessage.richMessage);
+    const mention = {offset: 0, length: 8};
+
+    await manager.composeMessageWithAi({
+      text: {...legacyText, entities: [{_: 'messageEntityMentionName', ...mention, user_id: 7}]},
+      proofRead: true
+    });
+
+    expect(invokeApi).toHaveBeenCalledWith('messages.composeMessageWithAI', expect.objectContaining({
+      text: {...legacyText, entities: [{
+        _: 'inputMessageEntityMentionName',
+        ...mention,
+        user_id: {_: 'inputUser', user_id: 7, access_hash: '1'}
+      }]}
+    }));
   });
 
   test('supports a single-use prompt in the plain compose fallback', async() => {

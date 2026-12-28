@@ -1,3 +1,4 @@
+import styles from '@components/instantViewStyles';
 import Scrollable from '@components/scrollable';
 import animateSomethingWithScroll from '@helpers/animateSomethingWithScroll';
 import {requestAppWindowFrame} from '@helpers/appWindow';
@@ -135,9 +136,10 @@ export default function onQuoteClick(
   }
 
   // * any other control in it acts as itself (a rich quote holds buttons, details, code blocks, media): as in tdesktop,
-  // * the quote takes only a press nothing in it takes
+  // * the quote takes only a press nothing in it takes. A page copies its code; elsewhere only a chat does, which knows it
   const control = !anchor && target?.closest?.(QUOTE_CONTROL_SELECTOR);
-  if((control && quoteDiv.contains(control)) || (!anchor && target && getCodeBlockClickTarget(target))) {
+  const isPageCode = !anchor && target?.closest?.(`.${styles.InstantView}`) && getCodeBlockClickTarget(target);
+  if((control && quoteDiv.contains(control)) || isPageCode) {
     return false;
   }
 

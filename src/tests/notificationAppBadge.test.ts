@@ -1,8 +1,11 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
-import {FOLDER_ID_ALL} from '@appManagers/constants';
+import {FOLDER_ID_ALL, MESSAGE_ID_OFFSET} from '@appManagers/constants';
+import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {NOTIFICATION_ICON_PATH} from '@config/notifications';
+import {isSameChatTarget} from '@components/chat/chatTarget';
 import deferred from '@/tests/helpers/deferred';
+import flushTimers from '@/tests/helpers/flushTimers';
 import createNotificationImage from '@helpers/createNotificationImage';
 import {UiNotificationsManager} from '@lib/uiNotificationsManager';
 import idle from '@helpers/idleController';
@@ -13,13 +16,14 @@ import rootScope from '@lib/rootScope';
 import webPushApiManager from '@lib/webPushApiManager';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
+const badgeCounter = vi.hoisted(() => ({includeMuted: false, includeMutedFolders: true, countMessages: false}));
 vi.mock('@components/wrappers/getPeerTitle', () => ({
   default: async({peerId, threadId}: {peerId: PeerId, threadId?: number}) => threadId ? 'Topic' : peerId === -55 ? 'Group' : 'Alice'
 }));
 vi.mock('@components/wrappers/messageForReply', () => ({default: async() => 'Text'}));
 vi.mock('@helpers/createNotificationImage', () => ({default: vi.fn()}));
 vi.mock('@components/passcodeLock/passcodeLockScreenController', () => ({default: {getIsLocked: vi.fn(() => false)}}));
-vi.mock('@stores/appSettings', () => ({useAppSettings: () => [{notifications: {desktop: true}}]}));
+vi.mock('@stores/appSettings', () => ({useAppSettings: () => [{notifications: {desktop: true}, badgeCounter}]}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {
   setInterval: vi.fn(),
   clearInterval: vi.fn(),
@@ -100,6 +104,8 @@ test('a notification sounds by itself only when its own sound is due and cannot 
   const played = vi.spyOn(player, 'playWithThrottle').mockReturnValue(true);
   const dropped = vi.spyOn(player, 'dropUnheard').mockReturnValue(true);
   const notify = async(options = {}) => {
+    // * long after the one before it
+    (manager as any).soundAskedAt = 0;
     await manager.notify({title: 'Alice', silent: true, ...options}, {accountNumber: 1} as any);
     return shown.pop()!.options;
   };
@@ -246,15 +252,88 @@ test('a push delivered after a switch opens its topic on the original account, e
   const op = vi.fn();
   const switchAccount = vi.fn(async(number: ActiveAccountNumber) => {
     setCurrentAccount(number);
-    rootScope.managers = {appPeersManager: {getPeer: async(id: number) => id === -55 && peer}} as any;
+    rootScope.managers = {
+      appPeersManager: {getPeer: async(id: number) => id === -55 && peer},
+      appMessagesIdsManager: new AppMessagesIdsManager(),
+      appMessagesManager: {getMessageByPeer: async(): Promise<undefined> => undefined}
+    } as any;
     return true;
   });
-  registerHotReloadGuard({switchAccount, appImManager: {op} as any});
+  registerHotReloadGuard({switchAccount, appImManager: {op, leaveRecording: (open: () => void) => open()} as any});
   webPushApiManager.dispatchEvent('push_notification_click', {
     accountNumber: 2, user_id: 200, custom: {peerId: '-55', msg_id: '88', topic_id: '11'}
   } as any);
-  await vi.waitFor(() => expect(op).toHaveBeenCalledWith({peer, lastMsgId: 88, threadId: 11}));
+  await vi.waitFor(() => expect(op).toHaveBeenCalledWith({peer, lastMsgId: 88, threadId: MESSAGE_ID_OFFSET + 11}));
   expect(switchAccount).toHaveBeenCalledWith(2);
+});
+
+test.each<[string, string, string | undefined, boolean, string?]>([
+  ['another chat', '-66', '11', true],
+  ['another topic of the chat', '-55', '12', true],
+  ['the topic it is recorded in', '-55', '11', false],
+  ['that topic, its scheduled messages open', '-55', '11', true, 'scheduled']
+])('a push pressed while a voice message is recorded, of %s: opens it only once the recording is discarded', async(_, peerId, topic_id, asks, type = 'chat') => {
+  await start();
+  const op = vi.fn();
+  let discard: (() => void) | undefined;
+  rootScope.managers = {
+    appPeersManager: {getPeer: async() => ({_: 'channel', id: 55, pFlags: {forum: true}})},
+    appMessagesIdsManager: new AppMessagesIdsManager(),
+    appMessagesManager: {getMessageByPeer: async(): Promise<undefined> => undefined}
+  } as any;
+  registerHotReloadGuard({
+    appImManager: {
+      chat: {peerId: -55, threadId: MESSAGE_ID_OFFSET + 11, type},
+      isSamePeer: (a: any, b: any) => isSameChatTarget(a, b) && a.type === b.type,
+      leaveRecording: (open: () => void) => discard = open,
+      op
+    } as any
+  });
+  webPushApiManager.dispatchEvent('push_notification_click', {
+    accountNumber: 1, user_id: 100, custom: {peerId, msg_id: '88', topic_id}
+  } as any);
+  await flushTimers();
+  expect(op).toHaveBeenCalledTimes(asks ? 0 : 1);
+  discard?.();
+  expect(op).toHaveBeenCalledOnce();
+});
+
+test('a push of another account, pressed while a voice message is recorded, switches to it only once the recording is discarded', async() => {
+  await start();
+  const switchAccount = vi.fn(async() => false);
+  let discard: (() => void) | undefined;
+  registerHotReloadGuard({switchAccount, appImManager: {leaveRecording: (open: () => void) => void (discard = open)} as any});
+  webPushApiManager.dispatchEvent('push_notification_click', {accountNumber: 2, user_id: 200, custom: {peerId: '-55', msg_id: '88'}} as any);
+  await flushTimers();
+  expect(switchAccount).not.toHaveBeenCalled();
+  discard!();
+  await flushTimers();
+  expect(switchAccount).toHaveBeenCalledWith(2);
+});
+
+test.each([
+  ['a message already here', {_: 'user', id: 5, pFlags: {}}, {pFlags: {unread: true}}, {}, undefined],
+  ['a message that has not come yet', {_: 'user', id: 5, pFlags: {}}, undefined, {}, 88],
+  ['a mention in a group', {_: 'chat', id: 5, pFlags: {}}, {pFlags: {mentioned: true}}, {}, 88],
+  ['a direct message to a channel', {_: 'channel', id: 5, pFlags: {monoforum: true}}, {pFlags: {}, saved_peer_id: {_: 'peerUser', user_id: 8}}, {}, 88],
+  ['a post of a channel', {_: 'channel', id: 5, pFlags: {broadcast: true}}, {pFlags: {mentioned: true}}, {}, undefined],
+  ['a forum\'s message with no topic named', {_: 'channel', id: 5, pFlags: {forum: true}}, {pFlags: {}}, {}, 88],
+  ['a forum\'s message in its topic', {_: 'channel', id: 5, pFlags: {forum: true}}, {pFlags: {}}, {topic_id: '11'}, undefined]
+])('a pressed push of %s opens the chat where it is to be read from', async(_, peer, message, custom, lastMsgId) => {
+  await start();
+  const peerId = peer._ === 'user' ? 5 : -5;
+  const op = vi.fn();
+  rootScope.managers = {
+    appPeersManager: {getPeer: async() => peer},
+    appMessagesIdsManager: {generateMessageId: async(id: number) => id},
+    appMessagesManager: {getMessageByPeer: async() => message && {...message, peerId}}
+  } as any;
+  registerHotReloadGuard({appImManager: {op, leaveRecording: (open: () => void) => open()} as any});
+  webPushApiManager.dispatchEvent('push_notification_click', {
+    accountNumber: 1, user_id: 100, custom: {peerId: '' + peerId, msg_id: '88', ...custom}
+  } as any);
+  await vi.waitFor(() => expect(op).toHaveBeenCalled());
+  expect(op.mock.lastCall![0].lastMsgId).toBe(lastMsgId);
 });
 
 test('a browser still blinks while idle and sends unread chats to the web badge', async() => {

@@ -68,7 +68,7 @@ export default async function blockUserWithConfirmation(options: {
     reportSpam
   }) : Promise.all([
     reportSpam && managers.appMessagesManager.reportSpam(peerId),
-    isChecked('DeleteThisChat') && managers.appMessagesManager.flushHistory({peerId, justClear: false, revoke: true}),
+    isChecked('DeleteThisChat') && managers.appMessagesManager.flushHistory({peerId, justClear: false}),
     managers.appUsersManager.toggleBlock(peerId, true)
   ]);
 

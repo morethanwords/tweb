@@ -67,7 +67,7 @@ function previewHost() {
   const host = {
     messageInputEditor: mounted.editor,
     editMessage: undefined as undefined,
-    noWebPage: false,
+    noWebPage: false as boolean | undefined,
     lastUrl: '',
     getWebPagePromise: undefined as Promise<unknown> | undefined,
     willSendWebPage: null as unknown,
@@ -75,13 +75,151 @@ function previewHost() {
     chat: {canSend: async() => true},
     setTopInfo: vi.fn(() => document.createElement('div')),
     setCurrentHover: vi.fn(),
-    clearHelper: vi.fn()
+    clearHelper: vi.fn(),
+    dropWebPagePreview: (ChatInput.prototype as any).dropWebPagePreview,
+    // * the user's own refusal of the preview
+    onHelperCancel: vi.fn((): void => {
+      host.willSendWebPage = null;
+      host.noWebPage = true;
+    })
   };
   const process = () => (ChatInput.prototype as any).processWebPage.call(host, 'https://example.com', [
     {_: 'messageEntityUrl', offset: 0, length: 19}
   ]);
-  return {host, getWebPage, process};
+  const type = async(text: string) => {
+    mounted.editor.setTextWithEntities(text);
+    (ChatInput.prototype as any).processWebPage.call(host, text, linkEntities(text));
+    await host.getWebPagePromise;
+  };
+  return {host, getWebPage, process, type};
 }
+
+const linkEntities = (text: string) => Array.from(text.matchAll(/\S+\.\S+/g), ({0: url, index}) => (
+  {_: 'messageEntityUrl', offset: index, length: url.length}
+));
+
+describe('a preview gone by itself is not refused for the message', () => {
+  test('as the link grew into one without a page', async() => {
+    const {host, getWebPage, type} = previewHost();
+    await type('https://example.com');
+    expect(host.willSendWebPage).toBeTruthy();
+    getWebPage.mockResolvedValueOnce({_: 'webPageEmpty', id: '2'} as any);
+    await type('https://example.com/page');
+    expect(host.willSendWebPage).toBeNull();
+    expect(host.noWebPage).toBeUndefined();
+  });
+
+  test('as the link lost its protocol', async() => {
+    const {host, type} = previewHost();
+    await type('https://example.com');
+    await type('example.com');
+    expect(host.willSendWebPage).toBeNull();
+    expect(host.noWebPage).toBeUndefined();
+  });
+});
+
+test('a preview refused for a link comes back with another one, or once the text has no link', async() => {
+  const {host, getWebPage, type} = previewHost();
+  await type('https://example.com');
+  host.onHelperCancel();
+  await type('https://example.com and more');
+  expect(host.noWebPage).toBe(true);
+  expect(getWebPage).toHaveBeenCalledOnce();
+
+  // * the page is not here yet, and the message could go before it
+  void type('https://telegram.org');
+  expect(host.noWebPage).toBeUndefined();
+
+  host.onHelperCancel();
+  await type('no link');
+  expect(host.noWebPage).toBeUndefined();
+});
+
+describe('the preview of an edited message', () => {
+  const SENT = 'https://example.com';
+  const PAGE = 'https://www.example.com/';
+  const edit = () => {
+    const composer = previewHost();
+    composer.host.editMessage = {
+      _: 'message',
+      pFlags: {},
+      message: SENT,
+      entities: linkEntities(SENT),
+      media: {_: 'messageMediaWebPage', pFlags: {force_small_media: true}, webpage: {_: 'webPage', url: PAGE}}
+    } as any;
+    return {...composer, host: composer.host as any};
+  };
+
+  test('stays while its link does', async() => {
+    const {host, getWebPage, type} = edit();
+    await type(SENT + ' and more');
+    expect(getWebPage).toHaveBeenCalledExactlyOnceWith(PAGE);
+    expect(host.webPageOptions.smallMedia).toBe(true);
+  });
+
+  test('is of the new link once the link is replaced', async() => {
+    const {host, getWebPage, type} = edit();
+    await type('https://telegram.org');
+    expect(getWebPage).toHaveBeenCalledExactlyOnceWith('https://telegram.org');
+    expect(host.webPageOptions.smallMedia).toBeUndefined();
+  });
+
+  test('comes back with its link', async() => {
+    const {host, getWebPage, type} = edit();
+    await type(SENT);
+    await type('telegram.org');
+    expect(host.willSendWebPage).toBeNull();
+    await type(SENT);
+    expect(getWebPage).toHaveBeenLastCalledWith(PAGE);
+    expect(host.willSendWebPage).toBeTruthy();
+    expect(host.noWebPage).toBeUndefined();
+  });
+});
+
+describe('an edited message sent without a preview', () => {
+  const edit = (message: string) => {
+    const composer = previewHost();
+    composer.host.editMessage = {_: 'message', pFlags: {}, message, entities: linkEntities(message)} as any;
+    return composer;
+  };
+
+  test.each([
+    ['its text changed', 'https://example.com', 'https://example.com fixed'],
+    ['its link has no protocol, which the server previews by itself', 'example.com', 'example.com fixed'],
+    ['another link put after its own', 'https://example.com', 'https://example.com https://telegram.org'],
+    ['another link put before its own', 'https://example.com', 'https://telegram.org https://example.com'],
+    ['its link corrected', 'https://exmaple.com', 'https://example.com']
+  ])('stays without one: %s', async(_, sent, edited) => {
+    const {host, getWebPage, type} = edit(sent);
+    await type(edited);
+    expect(getWebPage).not.toHaveBeenCalled();
+    expect(host.noWebPage).toBe(true);
+  });
+
+  test('gets one for its first link', async() => {
+    const {host, getWebPage, type} = edit('no link');
+    await type('https://telegram.org');
+    expect(getWebPage).toHaveBeenCalledExactlyOnceWith('https://telegram.org');
+    expect(host.willSendWebPage).toBeTruthy();
+    expect(host.noWebPage).toBeUndefined();
+  });
+});
+
+test('the reply under a preview comes back when rich content suppresses the preview', async() => {
+  const {editor} = mounted;
+  const {host, process} = previewHost();
+  editor.setTextWithEntities('https://example.com');
+  process();
+  await host.getWebPagePromise;
+  const showReply = vi.fn();
+  Object.assign(host, {helperType: 'reply', helperFunc: showReply});
+  editor.setExpanded(true);
+  editor.toggleHeading(1);
+  process();
+  expect(host.willSendWebPage).toBeNull();
+  expect(showReply).toHaveBeenCalledOnce();
+  expect(host.clearHelper).not.toHaveBeenCalled();
+});
 
 test('plain URLs retain previews, rich content suppresses them, and returning to plain restores them', async() => {
   const {editor} = mounted;

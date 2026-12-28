@@ -4,7 +4,9 @@ import handleTabSwipe from '@helpers/dom/handleTabSwipe';
 import liteMode from '@helpers/liteMode';
 import safeAssign from '@helpers/object/safeAssign';
 import pause from '@helpers/schedulers/pause';
+import noop from '@helpers/noop';
 import {AppManagers} from '@lib/managers';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {logger} from '@lib/logger';
 import {AutonomousDialogListBase} from '@components/autonomousDialogList/base';
 import type {DialogsSelectionBase} from '@components/dialogsSelectionBase';
@@ -86,6 +88,46 @@ export class ForumTab extends SliderSuperTabEventable {
     this.listenerSetter.add(rootScope)('dialog_drop', (dialog) => {
       if(isDialog(dialog) && this.peerId === dialog.peerId) {
         this._close();
+      }
+    });
+  }
+
+  /**
+   * After a gap too long to catch up on, the worker drops what it kept of the list: it is read anew
+   * @param hasAllChatsRow the list begins with the pinned row of the whole chat
+   * @param isKeptOnReload the worker drops the list only with all the chats, not as this one is read anew
+   */
+  protected resetListAfterGap(hasAllChatsRow: boolean, onReset?: () => void, isKeptOnReload?: boolean) {
+    const reset = async(isDialogDropped: boolean) => {
+      const managers = bindManagersToSession(this.managers);
+      const middleware = this.middlewareHelper.get();
+      this.xd?.fullReset();
+      onReset?.();
+      if(!hasAllChatsRow) {
+        return;
+      }
+
+      // the reset took the row away too
+      if(isDialogDropped) {
+        await managers.appMessagesManager.reloadConversation(this.peerId).catch(noop);
+      }
+
+      if(middleware()) {
+        this.xd?.sortedList.addPinned(this.peerId);
+      }
+    };
+
+    this.listenerSetter.add(rootScope)('state_cleared', () => {
+      reset(true);
+    });
+
+    if(isKeptOnReload) {
+      return;
+    }
+
+    this.listenerSetter.add(rootScope)('history_reload', (peerId) => {
+      if(this.peerId === peerId) {
+        reset(false); // the worker has read the dialog again before it
       }
     });
   }

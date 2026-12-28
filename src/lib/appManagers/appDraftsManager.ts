@@ -6,6 +6,7 @@
  */
 
 import {MessageEntity, DraftMessage, MessagesSaveDraft, InputPeer, InputReplyTo, InputRichMessage, Update, Updates} from '@layer';
+import type {MyMessage} from '@appManagers/appMessagesManager';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyPhoto} from '@appManagers/appPhotosManager';
 import type {ReferenceContext} from '@lib/storages/references';
@@ -13,9 +14,12 @@ import tsNow from '@helpers/tsNow';
 import assumeType from '@helpers/assumeType';
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
+import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
 import draftsAreEqual from '@appManagers/utils/drafts/draftsAreEqual';
 import isObject from '@helpers/object/isObject';
+import pickKeys from '@helpers/object/pickKeys';
+import setBooleanFlag from '@helpers/object/setBooleanFlag';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import createSerializedQueue, {SerializedQueue} from '@helpers/createSerializedQueue';
 import ctx from '@environment/ctx';
@@ -63,6 +67,8 @@ const DRAFT_SYNC_RECONCILE_DELAY = 2000;
 
 export class AppDraftsManager extends AppManager {
   private drafts: {[peerIdAndThreadId: string]: MyDraftMessage};
+  /** Drafts the server has not taken yet: kept on disk, or the older one it has would replace them after a reload */
+  private unsavedDrafts: {[peerIdAndThreadId: string]: true} = {};
   private draftSyncId = 0;
   private draftSyncStates = new Map<string, DraftSyncState>();
   private draftSaves = new Map<string, DraftSaves>();
@@ -104,6 +110,12 @@ export class AppDraftsManager extends AppManager {
           return;
         }
 
+        // * a clear pushed with no date is of now: another session has just sent the draft or emptied it
+        const isClearedNow = draft._ === 'draftMessageEmpty' && !draft.date && askedAt === undefined;
+        if(!isClearedNow && this.keepsUnsavedDraft(key, draft)) {
+          return;
+        }
+
         this.saveDraft({
           peerId,
           threadId,
@@ -113,6 +125,10 @@ export class AppDraftsManager extends AppManager {
           askedAt
         });
       }
+    });
+
+    this.appStateManager.storage.get('unsavedDrafts').then((unsavedDrafts) => {
+      this.unsavedDrafts = unsavedDrafts || {};
     });
 
     this.appStateManager.storage.get('drafts').then((drafts) => {
@@ -138,11 +154,30 @@ export class AppDraftsManager extends AppManager {
       this.getAllDraftsResolved = false;
     }
 
-    this.drafts = {};
+    // * after a difference too long everything is read from the server anew: a draft it has not taken is here only
+    this.drafts = init ? {} : pickKeys(this.drafts, Object.keys(this.unsavedDrafts));
+    if(init) this.unsavedDrafts = {};
   };
 
   private getKey(peerId: PeerId, threadId?: number) {
     return '' + peerId + (threadId ? '_' + threadId : '');
+  }
+
+  private getKeyTarget(key: string): ClearDraftArgs {
+    const [strPeerId, strThreadId] = key.split('_');
+    const peerId = strPeerId.toPeerId();
+    // * a monoforum's draft is kept under the thread's peer, a forum's under the topic
+    const isMonoforum = !!strThreadId && this.appPeersManager.isMonoforum(peerId);
+    return {
+      peerId,
+      threadId: strThreadId && !isMonoforum ? +strThreadId : undefined,
+      monoforumThreadId: isMonoforum ? strThreadId.toPeerId() : undefined
+    };
+  }
+
+  /** My Notes, the thread with oneself in Saved Messages, has no draft of its own: it is Saved Messages', as on Android */
+  private getDraftThreadId(peerId: PeerId, threadId?: number) {
+    return threadId === peerId && peerId === this.rootScope.myId ? undefined : threadId;
   }
 
   private getUpdateDraftTarget(update: Update.updateDraftMessage) {
@@ -200,6 +235,25 @@ export class AppDraftsManager extends AppManager {
     return (draft?.date || 0) < saves.acceptAfter;
   }
 
+  /** Whether what is typed here and not saved yet is newer than what the server gives */
+  private keepsUnsavedDraft(key: string, draft: DraftMessage | undefined, topMessage?: MyMessage) {
+    const local = this.drafts[key];
+    // * dates are whole seconds: one of the same second may be this draft's own earlier save
+    if(!local || !this.unsavedDrafts[key] || (draft?.date || 0) > local.date) return false;
+    // * the page can be closed before the server says it has the draft, which is then sent from another device
+    const isSent = !!local.message && topMessage?._ === 'message' &&
+      isOwnMessage(topMessage, this.rootScope.myId) &&
+      this.timeManager.toServerTime(topMessage.date) >= local.date &&
+      topMessage.message === local.message.trim();
+    return !isSent;
+  }
+
+  private setDraftUnsaved(key: string, unsaved: boolean) {
+    if(!!this.unsavedDrafts[key] === unsaved) return;
+    setBooleanFlag(this.unsavedDrafts, key, unsaved);
+    this.appStateManager.storage.set({unsavedDrafts: this.unsavedDrafts});
+  }
+
   private scheduleDraftSyncReconcile(key: string, target: ClearDraftArgs) {
     this.draftSyncReconcileKeys.set(key, target);
     this.draftSyncReconcileTimeout ??= ctx.setTimeout(
@@ -227,7 +281,7 @@ export class AppDraftsManager extends AppManager {
   };
 
   public getDraft(peerId: PeerId, threadId?: number) {
-    return this.drafts[this.getKey(peerId, threadId)];
+    return this.drafts[this.getKey(peerId, this.getDraftThreadId(peerId, threadId))];
   }
 
   public addMissedDialogsOrVoid() {
@@ -252,7 +306,22 @@ export class AppDraftsManager extends AppManager {
           this.appMessagesManager.reloadConversation(peerId);
         }
       }
+
+      this.sendUnsavedDrafts();
     });
+  }
+
+  /**
+   * A draft the server had not taken before the page closed goes to it now, as tdesktop sends a local draft that differs
+   * from the cloud's. Only after its drafts are read: a newer one, written elsewhere meanwhile, has replaced it by then
+   */
+  private sendUnsavedDrafts() {
+    for(const key in this.unsavedDrafts) {
+      const draft = this.drafts[key];
+      // * a rich one is sent from what the field makes of it: without that it would go as an empty text
+      if(!draft || draft.rich_message || this.draftSyncStates.has(key)) continue;
+      Promise.resolve(this.syncDraft({...this.getKeyTarget(key), localDraft: draft})).catch(noop);
+    }
   }
 
   private requestAllDrafts(asked?: Map<string, ClearDraftArgs>) {
@@ -274,14 +343,15 @@ export class AppDraftsManager extends AppManager {
         // * it holds every draft there is: one asked for again that it leaves out was cleared (another session sent
         // * it, or emptied it), as a clear pushed then would say
         asked?.forEach((target, key) => {
-          // * a draft whose save failed is here only: the server not having it says nothing of it, and it is saved again
-          if(held.has(key) || !this.drafts[key] || this.draftSyncStates.get(key)?.status === 'failed') return;
+          if(held.has(key) || !this.drafts[key]) return;
           const draft: DraftMessage.draftMessageEmpty = {_: 'draftMessageEmpty'};
           if(this.skipCloudDraft(key, draft, askedAt)) {
             this.scheduleDraftSyncReconcile(key, target);
             return;
           }
 
+          // * a draft whose save failed is here only: the server not having it says nothing of it
+          if(this.unsavedDrafts[key]) return;
           this.saveDraft({...target, draft, notify: true, askedAt});
         });
       });
@@ -300,7 +370,9 @@ export class AppDraftsManager extends AppManager {
     notify,
     force,
     cloud,
-    askedAt
+    askedAt,
+    topMessage,
+    unsaved = false
   }: {
     peerId: PeerId,
     threadId?: number,
@@ -309,7 +381,9 @@ export class AppDraftsManager extends AppManager {
     notify?: boolean,
     force?: boolean,
     cloud?: boolean,
-    askedAt?: number
+    askedAt?: number,
+    topMessage?: MyMessage,
+    unsaved?: boolean
   }) {
     const key = this.getKey(peerId, monoforumThreadId || threadId);
     if(cloud && this.skipCloudDraft(key, apiDraft, askedAt)) {
@@ -318,6 +392,14 @@ export class AppDraftsManager extends AppManager {
         this.scheduleDraftSyncReconcile(key, {peerId, threadId, monoforumThreadId});
       }
 
+      return this.drafts[key];
+    }
+
+    // * one with no time it was asked at may be a dialog kept on disk, which holds this very draft: it says nothing of the server's
+    if(cloud && (askedAt === undefined ?
+      this.drafts[key] && this.unsavedDrafts[key] :
+      this.keepsUnsavedDraft(key, apiDraft, topMessage)
+    )) {
       return this.drafts[key];
     }
 
@@ -331,6 +413,7 @@ export class AppDraftsManager extends AppManager {
       delete this.drafts[key];
     }
 
+    this.setDraftUnsaved(key, !!draft && unsaved);
     this.appStateManager.storage.set({
       drafts: this.drafts
     });
@@ -422,6 +505,7 @@ export class AppDraftsManager extends AppManager {
   }
 
   public syncDraft({peerId, threadId, monoforumThreadId, localDraft, inputRichMessage, saveOnServer = true, force = false, onlyOverEmpty}: SyncDraftArgs) {
+    threadId = this.getDraftThreadId(peerId, threadId);
     const key = this.getKey(peerId, monoforumThreadId || threadId);
     const serverDraft = this.drafts[key];
     const isEqual = localDraft && serverDraft ? draftsAreEqual(serverDraft, localDraft) : serverDraft === localDraft;
@@ -432,7 +516,7 @@ export class AppDraftsManager extends AppManager {
     const syncState = this.draftSyncStates.get(key);
     if(
       isEqual &&
-      (!saveOnServer || syncState?.status !== 'failed')
+      (!saveOnServer || (syncState ? syncState.status !== 'failed' : !this.unsavedDrafts[key]))
     ) {
       // * the same draft on its way to the server: it is the server's once that save goes through
       return (saveOnServer && syncState?.saved) || true;
@@ -545,7 +629,8 @@ export class AppDraftsManager extends AppManager {
       monoforumThreadId,
       draft: draftObj,
       notify: true,
-      force
+      force,
+      unsaved: saveOnServer
     });
 
     if(saveOnServer) {
@@ -605,6 +690,7 @@ export class AppDraftsManager extends AppManager {
         endSave();
         if(this.draftSyncStates.get(key)?.id === syncId) {
           this.draftSyncStates.delete(key);
+          if(result === true) this.setDraftUnsaved(key, false);
         }
 
         return result === true;
@@ -658,15 +744,7 @@ export class AppDraftsManager extends AppManager {
       // * the server tells this session nothing: what it keeps goes as well, as Android does after the answer
       for(const key in cleared) {
         if(this.drafts[key] !== cleared[key]) continue;
-        const [strPeerId, strThreadId] = key.split('_');
-        const peerId = strPeerId.toPeerId();
-        // * a monoforum's draft is kept under the thread's peer, a forum's under the topic
-        const isMonoforum = !!strThreadId && this.appPeersManager.isMonoforum(peerId);
-        this.dropDraft({
-          peerId,
-          threadId: strThreadId && !isMonoforum ? +strThreadId : undefined,
-          monoforumThreadId: isMonoforum ? strThreadId.toPeerId() : undefined
-        });
+        this.dropDraft(this.getKeyTarget(key));
       }
     });
   }

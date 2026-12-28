@@ -83,7 +83,8 @@ export default class AutocompleteHelper extends EventListenerBase<{
       type: this.listType,
       onSelect: this.onSelect,
       once: true,
-      waitForKey: this.waitForKey
+      waitForKey: this.waitForKey,
+      plainEnterOnly: true
     });
 
     this.attach = attach;

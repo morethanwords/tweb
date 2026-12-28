@@ -79,8 +79,9 @@ export default BusinessChatLinksTab;
 
 async function editLinkMessage(
   managers: AppManagers,
+  save: (message: Pick<BusinessChatLinkDraft, 'message' | 'entities'>) => Promise<boolean>,
   link?: ChatLink
-): Promise<Pick<BusinessChatLinkDraft, 'message' | 'entities'> | undefined> {
+) {
   const {message_length_max: maxLength} = await managers.apiManager.getConfig();
   const inputField = new InputField({
     placeholder: 'BusinessLinksEnter',
@@ -98,13 +99,19 @@ async function editLinkMessage(
       titleLangKey: link ? 'BusinessLinkEditTitle' : 'BusinessLinkNewTitle',
       descriptionLangKey: 'BusinessLinksIntro',
       inputField,
-      button: {langKey: link ? 'Save' : 'Create'}
+      button: {
+        langKey: link ? 'Save' : 'Create',
+        // * refused, it leaves the popup up with the text
+        callback: async() => {
+          const {value, entities} = editor.getRichValue(true);
+          editor.setEditable(false); // what is typed while it is being saved would close with the popup
+          const isSaved = await save({message: value, entities});
+          if(!isSaved) editor.setEditable(true);
+          return isSaved;
+        }
+      }
     });
-    const {value, entities} = editor.getRichValue(true);
-    return {message: value, entities};
-  } catch{
-    return;
-  } finally {
+  } catch{} finally {
     editor.destroy();
   }
 }
@@ -144,19 +151,17 @@ function BusinessChatLinksList(props: {links: ChatLink[]}) {
   };
   const latest = (link: ChatLink) => links().find((item) => item.link === link.link) || link;
 
-  const create = async() => {
-    if(creating()) return;
-    const message = await editLinkMessage(managers);
-    if(!message) return;
-
+  const create = async(message: Pick<BusinessChatLinkDraft, 'message' | 'entities'>) => {
     setCreating(true);
     try {
       const link = await managers.appBusinessManager.createBusinessChatLink(message);
       setLinks((links) => [link, ...links]);
       toastNew({langPackKey: 'BusinessLinkSaved'});
+      return true;
     } catch(err) {
       console.error('createBusinessChatLink error:', err);
       toastNew({langPackKey: 'Error.AnError'});
+      return false;
     } finally {
       setCreating(false);
     }
@@ -167,15 +172,16 @@ function BusinessChatLinksList(props: {links: ChatLink[]}) {
     try {
       replaceLink(await managers.appBusinessManager.editBusinessChatLink(link.link, changes));
       if(savedLangKey) toastNew({langPackKey: savedLangKey});
+      return true;
     } catch(err) {
       console.error('editBusinessChatLink error:', err);
       toastNew({langPackKey: 'Error.AnError'});
+      return false;
     }
   };
 
-  const editMessage = async(link: ChatLink) => {
-    const message = await editLinkMessage(managers, latest(link));
-    if(message) edit(link, message, 'BusinessLinkSaved');
+  const editMessage = (link: ChatLink) => {
+    return editLinkMessage(managers, (message) => edit(link, message, 'BusinessLinkSaved'), latest(link));
   };
 
   const rename = async(link: ChatLink) => {
@@ -230,7 +236,7 @@ function BusinessChatLinksList(props: {links: ChatLink[]}) {
   return (
     <Section caption={simpleLinksCaption()}>
       <Show when={links().length < linksLimit()}>
-        <Row clickable={create} disabled={creating()}>
+        <Row clickable={() => editLinkMessage(managers, create)} disabled={creating()}>
           <Row.Icon icon="add" />
           <Row.Title class="primary">{i18n('BusinessLinksAdd')}</Row.Title>
         </Row>

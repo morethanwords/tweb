@@ -197,7 +197,10 @@ export default class CacheStorageController implements FileStorage {
     this.openDbPromise = undefined;
   }
 
-  public async minimalBlockingIterateResponses(callback: (args: MinimalBlockingIterateResponsesCallbackArgs) => void | Promise<void>) {
+  public async minimalBlockingIterateResponses(
+    callback: (args: MinimalBlockingIterateResponsesCallbackArgs) => void | Promise<void>,
+    timeout = minimalBlockingIterationTotalTimeout
+  ) {
     await this.waitToEnable();
 
     const batchSize = 10;
@@ -224,7 +227,7 @@ export default class CacheStorageController implements FileStorage {
           prevTime = now;
         }
       }
-    }, minimalBlockingIterationTotalTimeout);
+    }, timeout);
   }
 
   public async has(entryName: string) {

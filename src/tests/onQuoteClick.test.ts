@@ -1,5 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import onQuoteClick, {OWN_PRESS_CLASS, keepFoldCutControlsInert} from '@helpers/dom/onQuoteClick';
+import styles from '@components/instantViewStyles';
 import {RICH_TEXT_BUTTON_ATTRIBUTE} from '@lib/richTextProcessor/richTextButtons';
 
 function makeQuote(state: 'is-truncated' | 'is-expanded') {
@@ -83,12 +84,29 @@ describe('a link the fold of a folded quote cuts', () => {
   });
 });
 
-test('a control in a quote acts as itself: a button, a code block\'s header, media that takes its own press', () => {
+test('code in a quote folds and unfolds it where nothing copies the code: a caption, a translation, an ordinary post in News', () => {
+  const quote = makeQuote('is-truncated');
+  quote.innerHTML = '<code class="monospace-text">1<br>2<br>3<br>4</code>';
+  expect(press(quote, quote.querySelector('code')!)).toEqual({handled: true, prevented: true});
+  expect(quote.classList.contains('is-expanded')).toBe(true);
+});
+
+test('code in a quote of a page is copied by the page, and leaves the quote as it is', () => {
+  const quote = makeQuote('is-expanded');
+  quote.innerHTML = '<pre class="code"><div class="code-header"><span class="code-header-name">JS</span></div><code class="code-code">x</code></pre>';
+  const page = document.createElement('div');
+  page.className = styles.InstantView;
+  document.body.append(page);
+  page.append(quote);
+  expect(press(quote, quote.querySelector('.code-header-name')!)).toEqual({handled: false, prevented: false});
+  expect(quote.classList.contains('is-expanded')).toBe(true);
+});
+
+test('a control in a quote acts as itself: a button, media that takes its own press', () => {
   const quote = makeQuote('is-expanded');
   quote.insertAdjacentHTML('beforeend', '<button class="action">Press</button>' +
-    '<pre class="code"><div class="code-header"><span class="code-header-name">JS</span></div><code class="code-code">x</code></pre>' +
     `<div class="${OWN_PRESS_CLASS}"><div class="audio"><div class="audio-toggle"></div></div></div>`);
-  for(const selector of ['.action', '.code-header-name', '.audio-toggle']) {
+  for(const selector of ['.action', '.audio-toggle']) {
     expect(press(quote, quote.querySelector(selector)!)).toEqual({handled: false, prevented: false});
     expect(quote.classList.contains('is-expanded')).toBe(true);
   }

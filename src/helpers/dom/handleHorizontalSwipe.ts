@@ -46,8 +46,8 @@ export default function handleHorizontalSwipe(options: SwipeHandlerHorizontalOpt
       hadMove = true;
       return options.onSwipe(xDiff, yDiff, e);
     },
-    onReset: () => {
-      if(hadMove) options.onReset?.();
+    onReset: (e) => {
+      if(hadMove) options.onReset?.(e);
       cancelY = hadMove = false;
     },
     cancelEvent: false // cannot use cancelEvent on Safari iOS because scroll will be canceled too

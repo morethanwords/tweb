@@ -580,7 +580,18 @@ export default class AppAccountManager extends AppManager {
       }
 
       return result;
-    });
+    }, this.onAuthorizationError(hash));
+  }
+
+  /** `HASH_INVALID`: the session is gone already, ended from another device - nothing to ask about */
+  private onAuthorizationError(hash: string | number) {
+    return (err: ApiError): never => {
+      if(err.type === 'HASH_INVALID') {
+        this.removeUnconfirmedAuthorization(hash);
+      }
+
+      throw err;
+    };
   }
 
   public resetAuthorizations() {
@@ -612,7 +623,7 @@ export default class AppAccountManager extends AppManager {
       }
 
       return result;
-    });
+    }, this.onAuthorizationError(hash));
   }
 
   public confirmUnconfirmedAuthorization(hash: string | number) {

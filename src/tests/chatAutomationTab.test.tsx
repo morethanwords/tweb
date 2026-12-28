@@ -8,6 +8,7 @@ import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import getTextWidth from '@helpers/canvas/getTextWidth';
 import {ConnectedBot, User} from '@layer';
 import ListenerSetter from '@helpers/listenerSetter';
+import rootScope from '@lib/rootScope';
 import * as mocked1 from '@components/solidJsTabs/tabs';
 import * as mocked2 from '@lib/appDialogsManager';
 import * as mocked3 from '@lib/appImManager';
@@ -500,6 +501,75 @@ describe('ChatAutomationTab bot input', () => {
         users: [11, 12]
       })
     }));
+  });
+
+  it('does not give the bot back a chat it was removed from while the screen is open', async() => {
+    const updateConnectedBot = vi.fn().mockResolvedValue(undefined);
+    const container = mountTab(makeConnectedBot(), {appBusinessManager: {updateConnectedBot}});
+
+    rootScope.dispatchEventSingle('chat_automation_update', makeConnectedBot({
+      _: 'businessBotRecipients',
+      pFlags: {exclude_selected: true},
+      users: [30]
+    }));
+    const groups = [...container.querySelectorAll<HTMLElement>('.accordion-toggler')];
+    groups.find((element) => element.textContent.includes('ManageMessages'))!
+    .querySelector('label')!.lastElementChild!.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    await vi.advanceTimersByTimeAsync(0);
+    mocks.saveButtonProps.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(updateConnectedBot).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      recipients: expect.objectContaining({users: [30]})
+    }));
+    mocks.tab.listenerSetter.removeAll();
+  });
+
+  it('does not give the bot back a right taken from it while the screen is open, and keeps the one changed here', async() => {
+    const updateConnectedBot = vi.fn().mockResolvedValue(undefined);
+    const connectedBot = makeConnectedBot();
+    connectedBot.rights.pFlags = {reply: true, read_messages: true, transfer_stars: true};
+    const container = mountTab(connectedBot, {appBusinessManager: {updateConnectedBot}});
+    const groups = [...container.querySelectorAll<HTMLElement>('.accordion-toggler')];
+    const inputsOf = (title: string) => [...groups.find((element) => element.textContent.includes(title))!
+    .nextElementSibling!.querySelectorAll<HTMLInputElement>('input')];
+    const countStars = () => inputsOf('ManageGifts').filter((input) => input.checked).length;
+    expect(countStars()).toBe(1);
+
+    inputsOf('ManageMessages')[3].click();
+    await vi.advanceTimersByTimeAsync(0);
+    rootScope.dispatchEventSingle('chat_automation_update', makeConnectedBot());
+    expect(countStars()).toBe(0);
+    mocks.saveButtonProps.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(updateConnectedBot).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      rights: {_: 'businessBotRights', pFlags: {reply: true, read_messages: true, delete_sent_messages: true}}
+    }));
+    mocks.tab.listenerSetter.removeAll();
+  });
+
+  it('does not allow the chats picked to be excluded once the mode was changed elsewhere', async() => {
+    const updateConnectedBot = vi.fn().mockResolvedValue(undefined);
+    let picker: any;
+    const container = mountTab(makeConnectedBot({_: 'businessBotRecipients', pFlags: {exclude_selected: true}, users: [11]}), {
+      appBusinessManager: {updateConnectedBot}
+    }, {createTab: vi.fn(() => ({open: (options: any) => picker = options}))});
+    container.querySelector<HTMLElement>('[data-chat-automation-section="excluded-chats"] [role="button"]')!.click();
+
+    rootScope.dispatchEventSingle('chat_automation_update', makeConnectedBot({_: 'businessBotRecipients', pFlags: {}, users: [30]}));
+    picker.takeOut([(12).toPeerId(false)], new Set());
+    const groups = [...container.querySelectorAll<HTMLElement>('.accordion-toggler')];
+    groups.find((element) => element.textContent.includes('ManageMessages'))!
+    .querySelector('label')!.lastElementChild!.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    await vi.advanceTimersByTimeAsync(0);
+    mocks.saveButtonProps.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(updateConnectedBot).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      recipients: expect.objectContaining({users: [30]})
+    }));
+    mocks.tab.listenerSetter.removeAll();
   });
 
   it('applies grouped permissions atomically and keeps fixed permissions enabled', async() => {

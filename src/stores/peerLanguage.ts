@@ -12,6 +12,8 @@ import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 
 export const MIN_TOTAL_PROCESSED_MESSAGES = 8;
 export const MIN_FOREIGN_PERCENTAGE = 0.65;
+const MAX_UNKNOWN_PERCENTAGE = 0.65; // * as on Android
+const UNKNOWN_LANGUAGE = ''; // * the detector's answer to emoji and words too short to tell
 
 type TT = {
   messages: {[mid: number]: {
@@ -59,7 +61,7 @@ let _createStore: (() => void) | undefined = () => {
 
     createEffect(on(
       myLanguages,
-      (myLanguages) => batch(() => {
+      () => batch(() => {
         for(const peerId in state) {
           const current = state[peerId];
           if(!current) {
@@ -68,7 +70,7 @@ let _createStore: (() => void) | undefined = () => {
 
           let newTotalForeign = 0;
           for(const lang in current.languages) {
-            if(!myLanguages.has(lang as TranslatableLanguageISO)) {
+            if(isForeignLanguage(lang)) {
               newTotalForeign += current.languages[lang];
             }
           }
@@ -212,6 +214,10 @@ export function isMessageTracked(peerId: PeerId, mid: number, key = getMessageKe
   return !!untrack(() => state[peerId]?.messages[mid]) || processingMessages.has(key);
 }
 
+function isForeignLanguage(language: string) {
+  return language !== UNKNOWN_LANGUAGE && !myLanguages().has(language as TranslatableLanguageISO);
+}
+
 function updatePeerLanguage(peerId: PeerId) {
   const current = untrack(() => state[peerId]);
   if(!current) return;
@@ -220,7 +226,7 @@ function updatePeerLanguage(peerId: PeerId) {
   let count = language !== undefined ? current.languages[language] || 0 : 0;
   for(const lang in current.languages) {
     const nextCount = current.languages[lang] || 0;
-    if(nextCount > count) {
+    if(lang !== UNKNOWN_LANGUAGE && nextCount > count) {
       language = lang as TranslatableLanguageISO;
       count = nextCount;
     }
@@ -239,7 +245,7 @@ function removeMessageLanguage(peerId: PeerId, mid: number) {
 
   const {language} = entry;
   const languageCount = current.languages[language] || 0;
-  const isForeign = !myLanguages().has(language);
+  const isForeign = isForeignLanguage(language);
   batch(() => {
     setState(peerId, 'messages', {[mid]: undefined});
     setState(peerId, 'languages', {[language]: languageCount > 1 ? languageCount - 1 : undefined});
@@ -270,7 +276,7 @@ function addMessageLanguage(
     setState(peerId, 'messages', mid, {language, token});
     setState(peerId, 'languages', language, languageCount);
     setState(peerId, 'total', current.total + 1);
-    if(!myLanguages().has(language)) {
+    if(isForeignLanguage(language)) {
       setState(peerId, 'totalForeign', current.totalForeign + 1);
     }
     updatePeerLanguage(peerId);
@@ -353,11 +359,16 @@ export default function usePeerLanguage(peerId: () => PeerId, onlyIfForeign?: bo
       return assumed;
     }
 
-    if(onlyIfForeign && current && (current.totalForeign / current.total) < MIN_FOREIGN_PERCENTAGE) {
-      return assumed;
+    if(onlyIfForeign && current) {
+      const unknown = current.languages[UNKNOWN_LANGUAGE] || 0;
+      if(
+        unknown / current.total >= MAX_UNKNOWN_PERCENTAGE ||
+        current.totalForeign / (current.total - unknown) < MIN_FOREIGN_PERCENTAGE
+      ) {
+        return assumed;
+      }
     }
 
-    // '' when most messages are too short to tell theirs
-    return current?.language || assumed;
+    return current?.language ?? assumed;
   });
 }

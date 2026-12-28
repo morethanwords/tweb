@@ -591,7 +591,10 @@ const onTabDisconnect = (source: MessageEventSource) => {
   objectUrlRegistry.releaseSource(source);
   tabIntervals.releaseSource(source);
   const tabId = appTabsManager.getTabs().find((tab) => tab.source === source)?.state.id;
-  if(tabId !== undefined) appManagersManager.forEachMadeAccount((managers) => managers.apiFileManager.stopWaitingForTab(tabId));
+  if(tabId !== undefined) appManagersManager.forEachMadeAccount((managers) => {
+    managers.apiFileManager.stopWaitingForTab(tabId);
+    managers.apiUpdatesManager.unsubscribeTab(tabId);
+  });
   appTabsManager.deleteTab(source);
   autoLockControls.removeTab(source);
 };

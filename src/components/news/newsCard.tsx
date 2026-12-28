@@ -1025,7 +1025,8 @@ export function NewsExpandedPost(props: NewsPostProps) {
 }
 
 const NEWS_BUBBLE_OWN = 'a, button, .spoiler, [role="button"], .reply, .webpage, .document-container, .audio, ' +
-  'audio-element, .poll, poll-element, .reply-markup, .media-round, .attachment, .peer-title, .name, .factcheck, ' +
+  'audio-element, [data-poll-option-idx], [data-poll-viewer-idx], [contenteditable="true"], .reply-markup, ' +
+  '.media-round, .attachment, .peer-title, .name, .factcheck, ' +
   `.media-spoiler-container, .bubble [data-sticker-emoji], ${FOLDABLE_QUOTE_SELECTOR}`;
 
 type NewsAdProps = {

@@ -10,6 +10,7 @@ import ChatInput from '@components/chat/input';
 import deferredPromise from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
 import {getMiddleware} from '@helpers/middleware';
+import {toastNew} from '@components/toast';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
@@ -116,7 +117,7 @@ test('an audio prepared for an insertion that no longer applies lets its upload 
   }
 });
 
-test.each(['none', 'normal-close', 'peer', 'thread', 'edit', 'new-editor', 'destroy'] as const)(
+test.each(['none', 'normal-close', 'typed', 'deleted', 'failed', 'peer', 'thread', 'edit', 'new-editor', 'destroy'] as const)(
   'edited media result respects %s after rendering completes', async(interruption) => {
     const middleware = getMiddleware();
     const pending = deferredPromise<{blob: Blob}>();
@@ -124,11 +125,17 @@ test.each(['none', 'normal-close', 'peer', 'thread', 'edit', 'new-editor', 'dest
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(new Blob(['photo'], {type: 'image/jpeg'})));
     vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:editing-context');
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.mocked(toastNew).mockClear();
     const source = createSource();
+    let revision = 0;
+    let place: ReturnType<ReturnType<ChatInputEditor['trackRichMediaItem']>> = {activeIndex: 0, from: 1, to: 2};
     const host = Object.assign(Object.create(ChatInput.prototype), {
       chat: {peerId: 42, threadId: 1, middlewareHelper: middleware},
       editMsgId: undefined,
-      richMessageInput: {editor: {captureSelection: () => ({revision: 0, from: 1, to: 2, type: 'node'})}},
+      richMessageInput: {editor: {
+        captureSelection: () => ({revision, from: 1, to: 2, type: 'node'}),
+        trackRichMediaItem: () => () => place
+      }},
       inputValueGeneration: 0,
       insertMedia: vi.fn(async() => true)
     });
@@ -149,17 +156,39 @@ test.each(['none', 'normal-close', 'peer', 'thread', 'edit', 'new-editor', 'dest
     const animatedPreview = options.dontCreatePreview ? undefined : document.body.appendChild(document.createElement('img'));
     const task = options.onEditFinish({getResult: () => pending, animatedPreview});
     if(interruption === 'normal-close') options.onClose();
+    if(interruption === 'typed') {
+      ++revision;
+      place = {activeIndex: 0, from: 7, to: 8};
+    }
+    if(interruption === 'deleted') {
+      ++revision;
+      place = undefined;
+    }
     if(interruption === 'peer') host.chat.peerId = 43;
     if(interruption === 'thread') host.chat.threadId = 2;
     if(interruption === 'edit') host.editMsgId = 99;
     if(interruption === 'new-editor') host.richMessageInput.editor = {};
     if(interruption === 'destroy') middleware.destroy();
-    pending.resolve({blob: new Blob(['edited'], {type: 'image/jpeg'})});
+    if(interruption === 'failed') {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      pending.reject(new Error('encoding failed'));
+    } else {
+      pending.resolve({blob: new Blob(['edited'], {type: 'image/jpeg'})});
+    }
     try {
       await task;
       expect(host.insertMedia).toHaveBeenCalledTimes(
-        interruption === 'none' || interruption === 'normal-close' ? 1 : 0
+        ['none', 'normal-close', 'typed'].includes(interruption) ? 1 : 0
       );
+      if(interruption === 'typed') {
+        expect(host.insertMedia).toHaveBeenCalledWith(
+          [expect.any(File)],
+          {from: 7, to: 8, type: 'node'},
+          {action: 'replace', activeIndex: 0, from: 7, to: 8}
+        );
+      }
+      const toast = ({deleted: 'RichMessage.Error.InsertTargetChanged', failed: 'Error.AnError'} as Record<string, string>)[interruption];
+      expect(vi.mocked(toastNew).mock.calls).toEqual(toast ? [[{langPackKey: toast}]] : []);
       expect(animatedPreview?.isConnected ?? false).toBe(false);
     } finally {
       animatedPreview?.remove();
@@ -169,6 +198,57 @@ test.each(['none', 'normal-close', 'peer', 'thread', 'edit', 'new-editor', 'dest
     }
   }
 );
+
+test.each(['typed', 'deleted', 'uploading'] as const)('media replacing an item while the message is %s', async(change) => {
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:replacement');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  vi.mocked(toastNew).mockClear();
+  const permission = deferredPromise<boolean>();
+  let revision = 0;
+  let place: ReturnType<ReturnType<ChatInputEditor['trackRichMediaItem']>> = {activeIndex: 0, from: 1, to: 2};
+  const editor = {
+    captureSelection: () => ({revision}),
+    trackRichMediaItem: () => () => place,
+    // * refused while another item of the album is being uploaded
+    beginRichMediaUpload: vi.fn((_options: Parameters<ChatInputEditor['beginRichMediaUpload']>[0]) => change !== 'uploading')
+  };
+  const uploads = new RichMediaUploads({
+    getEditor: () => editor as unknown as ChatInputEditor,
+    isExpanded: () => true,
+    services: {
+      capture: () => ({
+        authorize: () => permission,
+        cancel: vi.fn(),
+        isCurrent: () => true,
+        prepare: vi.fn(),
+        upload: vi.fn()
+      })
+    }
+  });
+  vi.spyOn(uploads as any, 'run').mockResolvedValue(undefined);
+  const task = uploads.insert([
+    new File(['edited'], 'edited.jpg', {type: 'image/jpeg'})
+  ], {from: 1, to: 2, type: 'node', revision: 0}, {action: 'replace', activeIndex: 0, from: 1, to: 2});
+  ++revision;
+  place = change === 'deleted' ? undefined : {activeIndex: 1, from: 7, to: 8};
+  permission.resolve(true);
+  try {
+    expect(await task).toBe(change === 'typed');
+    if(change === 'typed') {
+      expect(editor.beginRichMediaUpload).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        action: 'replace',
+        activeIndex: 1,
+        selection: {from: 7, to: 8, type: 'node'}
+      }));
+      expect(toastNew).not.toHaveBeenCalled();
+    } else {
+      expect(editor.beginRichMediaUpload).toHaveBeenCalledTimes(change === 'deleted' ? 0 : 1);
+      expect(toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'RichMessage.Error.InsertTargetChanged'});
+    }
+  } finally {
+    uploads.destroy();
+  }
+});
 
 for(const stage of ['download', 'source'] as const) test.each([
   'none', 'peer', 'thread', 'edit', 'new-editor', 'new-value', 'document', 'destroy'
@@ -184,7 +264,10 @@ for(const stage of ['download', 'source'] as const) test.each([
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:opening-context');
   const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
   let revision = 0;
-  const editor = {captureSelection: () => ({revision, from: 1, to: 2, type: 'node'})};
+  const editor = {
+    captureSelection: () => ({revision, from: 1, to: 2, type: 'node'}),
+    trackRichMediaItem: () => () => ({activeIndex: 0, from: 1, to: 2})
+  };
   const host = Object.assign(Object.create(ChatInput.prototype), {
     chat: {peerId: 42, threadId: 1, middlewareHelper: middleware},
     richMessageInput: {editor},

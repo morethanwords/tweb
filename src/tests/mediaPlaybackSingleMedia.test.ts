@@ -102,3 +102,14 @@ describe('AppMediaPlaybackController.setSingleMedia', () => {
     expect(controller.go).toHaveBeenCalledWith(1);
   });
 });
+
+test('a change of the playback params names what was changed', async() => {
+  const {AppMediaPlaybackController} = await import('@components/appMediaPlaybackController');
+  const controller: any = new AppMediaPlaybackController();
+  controller.construct({});
+  const onChange = vi.fn();
+  controller.addEventListener('playbackParams', onChange);
+  controller.volume = 0.5;
+  controller.loop = true;
+  expect(onChange.mock.calls.map(([, changed]: any[]) => changed)).toEqual(['volume', 'loop']);
+});

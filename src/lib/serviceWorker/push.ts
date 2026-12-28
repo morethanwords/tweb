@@ -40,6 +40,7 @@ export type PushNotificationObject = {
     from_id?: string,
     msg_id: string,
     topic_id?: string | number,
+    monoforum_thread_id?: string,
     story_id?: string,
     peerId?: string,
     silent?: string

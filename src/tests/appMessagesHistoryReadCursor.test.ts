@@ -92,7 +92,9 @@ describe('inbox read cursor', () => {
     thread?: StorageSpec,
     isForum?: boolean,
     isBotforum?: boolean,
-    topMessageOut?: boolean
+    isMonoforum?: boolean,
+    topMessageOut?: boolean,
+    unreadCount?: number
   };
 
   function makeManager(options: ManagerOptions) {
@@ -113,8 +115,11 @@ describe('inbox read cursor', () => {
         isForum: () => !!options.isForum
       },
       appPeersManager: {
-        isBotforum: () => !!options.isBotforum
+        isBotforum: () => !!options.isBotforum,
+        isMonoforum: () => !!options.isMonoforum
       },
+      dialogsStorage: {getAnyDialog: () => options.isMonoforum ? undefined : {unread_count: options.unreadCount ?? 0}},
+      monoforumDialogsStorage: {getDialogByParentIfExists: () => ({unread_count: options.unreadCount ?? 0})},
       getHistoryStorage: (_peerId: PeerId, threadId?: number) => threadId ? threadStorage : chatStorage,
       getMessageByPeer: () => options.topMessageOut === undefined ?
         undefined :
@@ -188,6 +193,28 @@ describe('inbox read cursor', () => {
     it('reports an unknown cursor for a peer whose dialog has not been loaded', () => {
       const manager = makeManager({chat: {maxId: MESSAGE_ID_OFFSET + 40}});
       expect(manager.getInboxReadMaxId(PEER_ID)! >= 0).toBe(false);
+    });
+  });
+
+  describe('an own message on top', () => {
+    const chat = {readMaxId: MESSAGE_ID_OFFSET + 40, maxId: MESSAGE_ID_OFFSET + 90};
+
+    it('leaves the chat read when nothing is unread', () => {
+      expect(makeManager({chat, topMessageOut: true, unreadCount: 0}).getReadMaxIdIfUnread(PEER_ID)).toBe(0);
+    });
+
+    it('does not hide the unread messages above it', () => {
+      expect(makeManager({chat, topMessageOut: true, unreadCount: 50}).getReadMaxIdIfUnread(PEER_ID)).toBe(chat.readMaxId);
+    });
+
+    it('is what the chat goes to while it is being sent', () => {
+      const manager = makeManager({chat: {...chat, maxId: chat.maxId + 0.0001}, topMessageOut: true, unreadCount: 50});
+      expect(manager.getReadMaxIdIfUnread(PEER_ID)).toBe(0);
+    });
+
+    it('does not hide them in a conversation of a channel\'s direct messages', () => {
+      const manager = makeManager({chat, thread: chat, isMonoforum: true, topMessageOut: true, unreadCount: 2});
+      expect(manager.getReadMaxIdIfUnread(PEER_ID, THREAD_ID)).toBe(chat.readMaxId);
     });
   });
 

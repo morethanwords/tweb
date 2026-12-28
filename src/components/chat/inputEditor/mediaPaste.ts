@@ -1,17 +1,11 @@
-import type {ChatInputEditorSelection} from '@components/chat/inputEditor/types';
+import type {ChatInputEditorSelection, ChatInputRichMediaItemPosition} from '@components/chat/inputEditor/types';
 import type {Document, Photo} from '@layer';
 
-type RichMediaItemActionBase = {
-  activeIndex: number,
-  from: number,
-  to: number
-};
-
-export type RichMediaItemInsertAction = RichMediaItemActionBase & {
+export type RichMediaItemInsertAction = ChatInputRichMediaItemPosition & {
   action: 'add' | 'replace'
 };
 
-export type RichMediaItemEditAction = RichMediaItemActionBase & {
+export type RichMediaItemEditAction = ChatInputRichMediaItemPosition & {
   action: 'edit',
   grouped: boolean,
   media: Document.document | Photo.photo,

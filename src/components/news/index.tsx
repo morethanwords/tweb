@@ -635,7 +635,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     placeholder: 'News.Search',
     oldStyle: true,
     debounceTime: 400,
-    onChange: (value) => setQuery(value.trim())
+    onChange: (value) => changeQuery(value.trim())
   });
   inputSearch.container.classList.add(styles.searchInput);
   onCleanup(() => inputSearch.remove());
@@ -776,6 +776,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     }
 
     const offset = getOffsetTopIn(anchor, scrollable) - scrollable.scrollTop;
+    const wasExpanded = expanded();
     return Object.assign(() => {
       const same = liveCardOf(key);
       if(!same) {
@@ -784,7 +785,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
       const room = topRoom();
       scrollable.scrollTop = getOffsetTopIn(same, scrollable) -
-        (exact ? offset : Math.min(Math.max(offset, room), scrollable.clientHeight / 2));
+        (exact && wasExpanded === expanded() ? offset : Math.min(Math.max(offset, room), scrollable.clientHeight / 2));
       return true;
     }, {key});
   };
@@ -1263,7 +1264,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     const toExpanded = !expanded();
     const direction: NewsZoomDirection = toExpanded ? 'in' : 'out';
     const restoreAnchor = scrollable.scrollTop >= 1 ? captureFeedAnchor() : undefined;
-    tabAnchors.clear();
+    if(!query()) tabAnchors.clear();
 
     // Zoom the viewport, not the content. Scroll corrections as posts above grow would turn a content zoom into
     // a slide.
@@ -1392,12 +1393,29 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
   const tabAnchors = new Map<NewsTab, ReturnType<typeof captureFeedAnchor>>();
   subscribeOn(rootScope)('account_switched', () => tabAnchors.clear());
+  const leaveList = () => {
+    if(!query()) tabAnchors.set(tab(), scrollable.scrollTop >= 1 ? captureFeedAnchor(true) : undefined);
+  };
+  const showList = (change: () => void) => {
+    cancelAnimationByKey(scrollable);
+    scrollable.scrollTop = 0;
+    change();
+    const anchor = query() ? undefined : tabAnchors.get(tab());
+    anchor ? putBackFeedAnchor(anchor) : releaseScrollAnchor?.();
+  };
+  // Search results scroll in the tabs' own scrollable. Added shown again from its top would have everything unread
+  // counted as read.
+  const changeQuery = (value: string) => {
+    if(value === query()) return;
+    leaveList();
+    showList(() => setQuery(value));
+  };
   let tabSwitch = 0;
   const switchTab = async(next: NewsTab) => {
     const id = ++tabSwitch;
     const forward = tabIndex(next) > tabIndex(tab());
     const side = (forward ? -1 : 1) * (I18n.getIsRTL() ? -1 : 1) as 1 | -1;
-    if(!query()) tabAnchors.set(tab(), scrollable.scrollTop >= 1 ? captureFeedAnchor(true) : undefined);
+    leaveList();
 
     const away = slideAway(content, side);
     if(away) {
@@ -1408,11 +1426,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
       }
     }
 
-    cancelAnimationByKey(scrollable);
-    scrollable.scrollTop = 0;
-    setTab(next);
-    const anchor = query() ? undefined : tabAnchors.get(next);
-    anchor ? putBackFeedAnchor(anchor) : releaseScrollAnchor?.();
+    showList(() => setTab(next));
     slideArrive(content, -side as 1 | -1);
   };
 

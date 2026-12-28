@@ -542,6 +542,20 @@ describe('do not translate: the browser language', () => {
     dispose();
   });
 
+  test('emoji and words too short to tell neither name the chat\'s language nor hide it', async() => {
+    const peerId = 802 as PeerId;
+    setPeerLanguageLoaded(peerId);
+    const {accessor, dispose} = languageAccessor(peerId, true);
+
+    mocks.detectLanguage.mockImplementation(async(text) => (text.startsWith('hola') ? 'es' : '') as TranslatableLanguageISO);
+    await processMessages(peerId, 1, 10, (mid, index) => message(peerId, mid, index < 4 ? `hola ${mid}` : `ok ${mid}`));
+    expect(accessor()).toBe('es');
+
+    await processMessages(peerId, 11, 10, (mid) => message(peerId, mid, `ok ${mid}`));
+    expect(accessor()).toBeUndefined();
+    dispose();
+  });
+
   test('a message\'s menu offers no translation from the languages on the list shown, the default ones too', async() => {
     mocks.detectLanguage.mockResolvedValue('ru');
     expect(await detectLanguageForTranslation('привет')).toBeUndefined();

@@ -180,7 +180,8 @@ const createAiEditorButton = ({
       });
       if(!isCurrent()) return;
 
-      const canSendResult = canSend && !!session.send;
+      // * a part of the draft is rewritten in its place only: sent alone it would take the rest of the draft with it
+      const canSendResult = canSend && !!session.send && (!hasEditorSelection || editorSelection?.type === 'all');
       const canKeepSendStyle = canSend && !!session.saveSendStyle;
       const sendResult = async(
         text: LocalTextWithEntities,

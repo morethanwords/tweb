@@ -27,7 +27,8 @@ import {Message, Poll, Chat as MTChat, MessageEntity, MessageMedia, InputSticker
 import assumeType from '@helpers/assumeType';
 import showSponsoredPopup from '@components/popups/sponsored';
 import ListenerSetter from '@helpers/listenerSetter';
-import {getMiddleware, type Middleware} from '@helpers/middleware';
+import {getMiddleware, ignoreCancelled, type Middleware} from '@helpers/middleware';
+import middlewarePromise from '@helpers/middlewarePromise';
 import PeerTitle from '@components/peerTitle';
 import StackedAvatars from '@components/stackedAvatars';
 import {IS_APPLE, IS_MOBILE} from '@environment/userAgent';
@@ -552,6 +553,10 @@ export default class ChatContextMenu {
       pollOptionIdx = +pollOptionElement.dataset.pollOptionIdx;
     }
 
+    // * cancelled by the next menu, whose fields and listeners these are too, and by leaving the chat
+    this.cleanup();
+    const m = middlewarePromise(this.middleware.get(this.chat.getScreenMiddleware()));
+
     const prepareForMessage = async() => {
       const isSponsored = this.isSponsored = mid < 0;
       this.isSelectable = !!(bubble && this.chat.selection.canSelectBubble(bubble));
@@ -583,7 +588,7 @@ export default class ChatContextMenu {
 
       this.sponsoredMessage = isSponsored ? (bubble as any).message.sponsoredMessage : undefined;
 
-      const mids = avatar || messagePeerId === undefined ? [] : await this.chat.getMidsByMid(messagePeerId, mid);
+      const mids = avatar || messagePeerId === undefined ? [] : await m(this.chat.getMidsByMid(messagePeerId, mid));
       if(this.chat.selection.isSelecting && !contentWrapper && mid) {
         if(isSponsored) {
           return;
@@ -616,16 +621,17 @@ export default class ChatContextMenu {
       this.isSelected = messagePeerId !== undefined && this.chat.selection.isMidSelected(messagePeerId, this.mid);
       this.message = avatar ? undefined : (bubble as any).message || (messagePeerId !== undefined ? this.chat.getMessageByPeer(messagePeerId, this.mid) : undefined);
       const groupedId = (this.message as Message.message)?.grouped_id;
-      this.groupedMessages = groupedId ? await this.managers.appMessagesManager.getMessagesByGroupedId(groupedId) : undefined;
+      this.groupedMessages = groupedId ? await m(this.managers.appMessagesManager.getMessagesByGroupedId(groupedId)) : undefined;
       if(!groupedItem && this.groupedMessages) this.message = getMainGroupedMessage(this.groupedMessages);
       this.mainMessage = this.groupedMessages ? getMainGroupedMessage(this.groupedMessages) : this.message;
-      this.selectedMessages = this.chat.selection.isSelecting && !avatar ? await this.chat.selection.getSelectedMessages() : undefined;
-      this.noForwards = this.message && !isSponsored && !(await Promise.all((this.selectedMessages || [this.message]).map((message) => this.managers.appMessagesManager.canForward(message)))).every(Boolean);
+      this.selectedMessages = this.chat.selection.isSelecting && !avatar ? await m(this.chat.selection.getSelectedMessages()) : undefined;
+      this.noForwards = this.message && !isSponsored && !(await m(Promise.all((this.selectedMessages || [this.message]).map((message) => this.managers.appMessagesManager.canForward(message))))).every(Boolean);
       this.viewerPeerId = undefined;
       this.canOpenReactedList = undefined;
-      this.linkToMessage = await this.getUrlToMessage();
-      this.selectedMessagesText = await this.getSelectedMessagesText();
-      this.messageLanguage = await this.getMessageLanguage();
+      this.canViewReadTime = undefined;
+      this.linkToMessage = await m(this.getUrlToMessage());
+      this.selectedMessagesText = await m(this.getSelectedMessagesText());
+      this.messageLanguage = await m(this.getMessageLanguage());
       this.bubble = findUpClassName(e.target, 'bubble');
 
       if(checklistItemId) {
@@ -649,28 +655,30 @@ export default class ChatContextMenu {
     };
 
     const prepareForLog = async() => {
+      this.selectedMessagesText = undefined;
+      this.messageFromLog = undefined;
       const log = bubble && this.chat.bubbles.logsByBubble.get(bubble);
       if(!log) return;
       try {
-        const entry = await this.chat.bubbles.resolveAdminLog({
+        const entry = await m(this.chat.bubbles.resolveAdminLog({
           log,
           noJsx: true
-        });
+        }));
         if(!entry) return;
 
-        this.selectedMessagesText = await runWithHotReloadGuard(entry.getCopyText);
+        this.selectedMessagesText = await m(runWithHotReloadGuard(entry.getCopyText));
         this.messageFromLog = entry.type === 'default' ? entry.message : undefined;
       } catch{}
     };
 
     const openMenu = async() => {
       if(this.chat.type === ChatType.Logs) {
-        await prepareForLog();
+        await m(prepareForLog());
       } else {
-        await prepareForMessage();
+        await m(prepareForMessage());
       }
 
-      const initResult = await this.init();
+      const initResult = await this.init(m);
       if(!initResult) {
         return;
       }
@@ -712,7 +720,7 @@ export default class ChatContextMenu {
       reactionsCallbacks?.onAfterInit();
     };
 
-    openMenu();
+    openMenu().catch(ignoreCancelled);
   };
 
   private async openReactionContextMenu(
@@ -2132,19 +2140,18 @@ export default class ChatContextMenu {
     return getUniqueCustomEmojisFromMessage(this.getMessageWithText());
   }
 
-  private async init() {
-    this.cleanup();
+  private async init(m: ReturnType<typeof middlewarePromise>) {
     this.setButtons();
 
-    const filteredButtons = await this.filterButtons(this.buttons);
+    const filteredButtons = await m(this.filterButtons(this.buttons));
     if(!filteredButtons.length) {
       return;
     }
 
-    const element = this.element = await ButtonMenu({
+    const element = this.element = await m(ButtonMenu({
       buttons: filteredButtons,
       listenerSetter: this.listenerSetter
-    });
+    }));
     element.id = 'bubble-contextmenu';
     element.classList.add('contextmenu');
 
@@ -2301,7 +2308,7 @@ export default class ChatContextMenu {
       !this.reactionElement
     ) {
       const reactionsMessage = this.message._ === 'message' ?
-        await this.managers.appMessagesManager.getGroupsFirstMessage(this.message) :
+        await m(this.managers.appMessagesManager.getGroupsFirstMessage(this.message)) :
         this.message;
       reactionsMenuPosition = (IS_APPLE || IS_TOUCH_SUPPORTED) || true ? 'horizontal' : 'vertical';
       reactionsMenu = this.reactionsMenu = this.createReactionsMenu({
@@ -2310,7 +2317,7 @@ export default class ChatContextMenu {
         middleware: this.middleware.get(),
         close: () => contextMenuController.close()
       });
-      await reactionsMenu.init(reactionsMessage);
+      await m(reactionsMenu.init(reactionsMessage));
 
       menuPadding = ChatContextMenu.getReactionsMenuPadding(reactionsMenuPosition);
     }
@@ -2332,7 +2339,7 @@ export default class ChatContextMenu {
         this.getUniqueCustomEmojisFromMessage();
       const inputsPromise = this.emojiInputsPromise = deferredPromise();
 
-      await this.managers.appEmojiManager.getCachedCustomEmojiDocuments(docIds).then(async(docs) => {
+      await m(this.managers.appEmojiManager.getCachedCustomEmojiDocuments(docIds).then(async(docs) => {
         const p = async(docs: (Document.document | undefined)[]) => {
           const s: Map<StickerSet['id'], InputStickerSet.inputStickerSetID> = new Map();
           docs.forEach((doc) => {
@@ -2368,7 +2375,7 @@ export default class ChatContextMenu {
         } else {
           return p(docs);
         }
-      });
+      }));
     }
 
     // mount into the active window's body so a menu opened while popped out lands in the Document PiP window
@@ -2399,7 +2406,7 @@ export default class ChatContextMenu {
   private async canReplyFrom(message: MyMessage) {
     // * `bubbles.canForward` goes by the open chat's rules, not by those of the message's own
     if(this.chat.isOtherChatsSearch && message.peerId !== this.chat.peerId) return !this.noForwards;
-    return this.chat.bubbles.canForward(message) || await this.chat.canReplyHere();
+    return this.chat.bubbles.canForward(message) || await this.chat.canReplyHere(message);
   }
 
   private isHistoryMessage() {
@@ -2520,7 +2527,7 @@ export default class ChatContextMenu {
     const replyTo = this.chat.input.getChatInputReplyToFromMessage(message);
     if(pollAnswer) replyTo.replyToPollOption = pollAnswer.option;
 
-    if(!await this.chat.canReplyHere()) {
+    if(!await this.chat.canReplyHere(message)) {
       replyTo.replyToPeerId ??= peerId;
       this.chat.input.createReplyPicker(replyTo);
       return;
@@ -2812,7 +2819,7 @@ export default class ChatContextMenu {
   private async replyWithQuote(message: MyMessage, quote: ChatInputReplyTo['replyToQuote']) {
     const replyTo = this.chat.input.getChatInputReplyToFromMessage(message, quote);
 
-    if(!await this.chat.canReplyHere()) {
+    if(!await this.chat.canReplyHere(message)) {
       replyTo.replyToPeerId = message.peerId;
       this.chat.input.createReplyPicker(replyTo);
       return;

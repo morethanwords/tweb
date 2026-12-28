@@ -112,6 +112,7 @@ export type StateSettings = {
     desktop: boolean,
     sentMessageSound: boolean,
     suggested: boolean,
+    pinnedMessages: boolean,
     volume: number,
     novibrate?: boolean,
     nopreview?: boolean
@@ -493,6 +494,7 @@ export const SETTINGS_INIT: StateSettings = {
     desktop: true,
     sentMessageSound: true,
     suggested: false,
+    pinnedMessages: true,
     volume: 0.5
   },
   // * as the counters counted before there was a choice: the main one without the muted chats, the folders' with them

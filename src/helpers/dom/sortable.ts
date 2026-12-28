@@ -635,19 +635,10 @@ export default class Sortable {
     this.siblings = undefined;
     this.cancelled = false;
     this.released = false;
-    // * a touch the browser takes away (a system gesture, a scroll) ends the drag where it began: the swipe waits
-    // * for a touch's end only, and the next one's, a tap anywhere, would let it go where it was left
-    if(IS_TOUCH_SUPPORTED) {
-      this.list.ownerDocument.addEventListener('touchcancel', this.onGestureLost);
-    }
-
-    // * so does a menu opened meanwhile (from the keyboard too): the release is for it, and the swipes stop while it is
-    // * open. A window left and a second finger down end it as well, and a press still to become one (the constructor)
+    // * a menu opened meanwhile (from the keyboard too) ends the drag where it began: the release is for it, and the
+    // * swipes stop while it is open. A window left and a second finger down end it as well, and a press still to become
+    // * one (the constructor)
     contextMenuController.addEventListener('toggle', this.onMenuToggle);
-  };
-
-  private onGestureLost = () => {
-    this.cancel();
   };
 
   private onMenuToggle = (visible: boolean) => {
@@ -821,17 +812,16 @@ export default class Sortable {
   }
 
   private onReset = async(e?: Event) => {
-    this.list.ownerDocument.removeEventListener('touchcancel', this.onGestureLost);
     contextMenuController.removeEventListener('toggle', this.onMenuToggle);
     if(this.navigationItem) {
       appNavigationController.removeItem(this.navigationItem);
       this.navigationItem = undefined;
     }
     this.directionObserver?.disconnect();
-    // * only a release is a drop: not an end without one (a menu opened meanwhile, from the keyboard too, stops every
-    // * swipe), nor a touch that ends while another stays down - the swipe ends with whichever finger lifts first, one
-    // * down before the pick up too, which a hold does not see on every engine (onSecondTouch)
-    if(!e || (e as TouchEvent).touches?.length) {
+    // * only a release is a drop: not a touch taken away, nor an end without one (a menu opened meanwhile, from the
+    // * keyboard too, stops every swipe), nor a touch that ends while another stays down - the swipe ends with whichever
+    // * finger lifts first, one down before the pick up too, which a hold does not see on every engine (onSecondTouch)
+    if(!e || e.type === 'touchcancel' || (e as TouchEvent).touches?.length) {
       this.cancelled = true;
     }
 

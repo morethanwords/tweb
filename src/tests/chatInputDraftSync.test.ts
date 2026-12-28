@@ -476,6 +476,49 @@ test('keeps a rich draft out of a field that may not write rich text', async() =
   expect(syncDraft.mock.calls[0][0].localDraft!.message).toBe('My own text');
 });
 
+function setupSaved(threadId: number) {
+  const composer = setup();
+  const {host} = composer;
+  Object.assign(host.chat, {type: ChatType.Saved, threadId});
+  host.fieldOwner = {peerId: 42, threadId, monoforumThreadId: undefined};
+  return composer;
+}
+
+test('saves what is written in My Notes as it is left', () => {
+  const {host, editor, syncDraft} = setupSaved(42);
+  editor.setTextWithEntities('A note');
+  host.onPeerChanging(host.chat);
+  expect(syncDraft).toHaveBeenCalledTimes(1);
+  expect(syncDraft.mock.calls[0][0].localDraft!.message).toBe('A note');
+});
+
+test('brings the draft back into My Notes', async() => {
+  const {host, editor, flush} = setupSaved(42);
+  host.managers.appDraftsManager.getDraft = async() => richDraft('From the phone');
+  expect(await host.setDraft(undefined, false)).toBe(true);
+  flush();
+  expect(editor.getRichValue().value).toBe('From the phone');
+});
+
+test('a reply in the draft of My Notes names no thread: Saved Messages has none', () => {
+  const {host, syncDraft} = setupSaved(42);
+  host.replyToMsgId = 10;
+  host.saveDraft();
+  const replyTo = syncDraft.mock.calls[0][0].localDraft!.reply_to as InputReplyTo.inputReplyToMessage;
+  expect(replyTo.reply_to_msg_id).toBe(10);
+  expect(replyTo.top_msg_id).toBeUndefined();
+});
+
+test('another chat within Saved Messages neither saves nor takes a draft', async() => {
+  const {host, editor, syncDraft} = setupSaved(7);
+  host.managers.appDraftsManager.getDraft = async() => richDraft('Of Saved Messages');
+  expect(await host.setDraft(undefined, false)).toBe(false);
+  editor.setTextWithEntities('Not to be kept');
+  host.onPeerChanging(host.chat);
+  host.saveDraft();
+  expect(syncDraft).not.toHaveBeenCalled();
+});
+
 test('restores a draft into the editor the field settles on', async() => {
   const {host, editor, syncDraft, flush} = setup();
   let settle!: () => void;

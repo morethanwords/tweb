@@ -33,6 +33,7 @@ export type ReferenceContext =
   ReferenceContext.referenceContextStickerSearch |
   ReferenceContext.referenceContextStickerSearchQuery |
   ReferenceContext.referenceContextSavedMusic |
+  ReferenceContext.referenceContextRingtones |
   ReferenceContext.referenceContextDraft |
   ReferenceContext.referenceContextTranscriptionModels;
 
@@ -178,6 +179,10 @@ export namespace ReferenceContext {
     type: 'savedMusic',
     userId: UserId,
     docId: DocId
+  };
+
+  export type referenceContextRingtones = {
+    type: 'ringtones'
   };
 
   export type referenceContextDraft = {
@@ -383,6 +388,9 @@ export class ReferencesStorage extends AppManager {
 
       case 'transcriptionModels':
         return this.appTranscriptionModelsManager.getTranscriptionModels(context.version, true);
+
+      case 'ringtones':
+        return this.appRingtonesManager.requestSavedRingtones();
 
       default: {
         this.log.warn('not implemented context', context);

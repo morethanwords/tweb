@@ -1,5 +1,6 @@
 import {Chat} from '@layer';
 import {AppImManager} from '@lib/appImManager';
+import tabId from '@config/tabId';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope from '@lib/rootScope';
 import {AutonomousForumTopicList} from '@components/autonomousDialogList/forumTopics';
@@ -143,13 +144,7 @@ export class GroupForumTab extends ForumTab {
       }]
     });
 
-    this.listenerSetter.add(rootScope)('history_reload', (peerId) => {
-      if(this.peerId !== peerId) {
-        return;
-      }
-
-      autonomousList.fullReset();
-    });
+    this.resetListAfterGap(false);
 
     this.listenerSetter.add(rootScope)('chat_update', (chatId) => {
       if(this.peerId !== chatId.toPeerId(true)) {
@@ -172,9 +167,9 @@ export class GroupForumTab extends ForumTab {
     const middleware = this.middlewareHelper.get();
     const peerId = this.peerId;
 
-    managers.apiUpdatesManager.subscribeToChannelUpdates(this.peerId.toChatId());
+    managers.apiUpdatesManager.subscribeToChannelUpdates(this.peerId.toChatId(), tabId);
     middleware.onDestroy(() => {
-      this.managers.apiUpdatesManager.unsubscribeFromChannelUpdates(this.peerId.toChatId());
+      this.managers.apiUpdatesManager.unsubscribeFromChannelUpdates(this.peerId.toChatId(), tabId);
     });
 
     const peerTitlePromise = wrapPeerTitle({

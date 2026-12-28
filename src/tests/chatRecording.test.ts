@@ -204,6 +204,32 @@ test('a voice recording whose encoder breaks is discarded, and says why', async(
   expect(input.chatInput.classList.contains('is-locked')).toBe(false);
 });
 
+test('leaving the chat asks about what is recorded, and goes on only once it is discarded', async() => {
+  const ChatRecording = (await import('@components/chat/recording/chatRecording')).default;
+  const showPeerPopup = vi.mocked((await import('@components/popups/peer')).default);
+  showPeerPopup.mockClear();
+  const recording: any = new ChatRecording(createInput());
+  recording.recorder.stop = vi.fn();
+  const leave = vi.fn();
+  expect(recording.preventsClose(leave)).toBe(false);
+
+  recording.setRecording(true);
+  const hide = vi.fn();
+  showPeerPopup.mockReturnValue({show: vi.fn(), hide});
+  expect(recording.preventsClose(vi.fn())).toBe(true);
+  expect(recording.preventsClose(leave)).toBe(true);
+  expect(hide, 'the question asked before').toHaveBeenCalledOnce();
+  expect(leave).not.toHaveBeenCalled();
+  expect(recording.recorder.stop).not.toHaveBeenCalled();
+
+  showPeerPopup.mock.lastCall![1]!.buttons![0].callback!({} as MouseEvent);
+  expect(recording.recordCanceled).toBe(true);
+  expect(recording.recorder.stop).toHaveBeenCalledOnce();
+  expect(leave).toHaveBeenCalledOnce();
+  expect(recording.preventsClose(leave), 'stopping already').toBe(false);
+  showPeerPopup.mockReset();
+});
+
 test('a recording that does not start says so in words, and lets the composer go', async() => {
   const ChatRecording: any = (await import('@components/chat/recording/chatRecording')).default;
   const {toast, toastNew} = await import('@components/toast');

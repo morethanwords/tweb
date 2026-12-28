@@ -8,6 +8,9 @@ import createCommunityAvatarElement from '@components/communities/communityAvata
 import {createComponent} from 'solid-js';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import type {NotificationSound} from '@layer';
+import toastError from '@components/toastError';
+import {getServerTime, getServerTimeMs} from '@stores/serverTime';
 
 const ONE_HOUR = 3600;
 const FOREVER = -1;
@@ -61,19 +64,20 @@ export default function showMutePopup(
     langKey: 'ChatList.Context.Mute',
     callback: () => {
       if(time !== CUSTOM) {
-        mute(time === FOREVER ? MUTE_UNTIL : tsNow(true) + time);
+        mute(time === FOREVER ? MUTE_UNTIL : getServerTime() + time);
         return;
       }
 
       showDatePickerPopup({
-        initDate: new Date(),
+        initDate: new Date(getServerTimeMs()),
         addMinutes: true,
-        minDate: new Date(),
+        minDate: new Date(getServerTimeMs()),
+        now: getServerTimeMs,
         withTime: true,
         btnConfirmLangKey: 'ChatList.Context.Mute',
         onPick: (muteUntil) => {
           // Sending an elapsed timestamp would end an existing mute. A past time picked here only closes the picker, as on iOS.
-          if(muteUntil > tsNow(true)) {
+          if(muteUntil > getServerTime()) {
             mute(muteUntil);
           }
         }
@@ -82,13 +86,34 @@ export default function showMutePopup(
   }];
 
   const soundTarget = !communityId && peerId !== undefined ? {peerId, threadId} : undefined;
-  let soundOff = false;
+  let sound: NotificationSound | undefined;
+  let soundError: ApiError | undefined;
+  const onSoundError = (err: ApiError) => toastError(err, 'notification sound', managers);
   const soundLabel = soundTarget && new I18n.IntlElement();
   if(soundTarget && soundLabel) {
     buttons.push({
       text: soundLabel.element,
       callback: () => {
-        managers.appNotificationsManager.setPeerSoundOff(soundTarget, !soundOff);
+        managers.appNotificationsManager.setPeerSoundOff(soundTarget, sound?._ !== 'notificationSoundNone')
+        .catch(onSoundError);
+      }
+    }, {
+      langKey: 'Ringtones.SelectTone',
+      callback: async() => {
+        // * the picker would offer to save the default over the unknown tone
+        if(soundError) {
+          onSoundError(soundError);
+          return;
+        }
+
+        const {default: showRingtonesPopup} = await import('@components/popups/ringtones');
+        showRingtonesPopup({
+          sound,
+          managers,
+          onSave: (sound) => {
+            managers.appNotificationsManager.setPeerSound(soundTarget, sound).catch(onSoundError);
+          }
+        });
       }
     });
   }
@@ -109,11 +134,14 @@ export default function showMutePopup(
   });
 
   if(soundTarget && soundLabel) {
-    managers.appNotificationsManager.isPeerSoundOff(soundTarget)
-    .catch(() => false)
-    .then((off) => {
-      soundOff = !!off;
-      soundLabel.update({key: soundOff ? 'SoundOn' : 'SoundOff'});
+    managers.appNotificationsManager.getPeerSound(soundTarget)
+    .catch((err: ApiError) => {
+      soundError = err;
+      return undefined;
+    })
+    .then((_sound) => {
+      sound = _sound;
+      soundLabel.update({key: sound?._ === 'notificationSoundNone' ? 'SoundOn' : 'SoundOff'});
       popup.show();
     });
   }

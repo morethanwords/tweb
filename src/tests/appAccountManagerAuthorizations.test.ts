@@ -443,4 +443,20 @@ describe('unconfirmed authorizations', () => {
     expect(invokeApi).toHaveBeenCalledWith('account.resetAuthorization', {hash: 10});
     expect(manager.getUnconfirmedAuthorizations()).toEqual([]);
   });
+
+  it('drops the review of a session ended elsewhere, and keeps it after any other refusal', async() => {
+    const invokeApi = vi.fn();
+    const {manager, updateListeners} = await makeManager({invokeApi});
+    updateListeners.updateNewAuthorization!(makeUpdate(10, true));
+    updateListeners.updateNewAuthorization!(makeUpdate(20, true));
+
+    invokeApi.mockRejectedValueOnce({type: 'FRESH_RESET_AUTHORISATION_FORBIDDEN'});
+    await expect(manager.resetAuthorization(10)).rejects.toMatchObject({type: 'FRESH_RESET_AUTHORISATION_FORBIDDEN'});
+    expect(manager.getUnconfirmedAuthorizations()).toHaveLength(2);
+
+    invokeApi.mockRejectedValue({type: 'HASH_INVALID'});
+    await expect(manager.resetAuthorization(10)).rejects.toMatchObject({type: 'HASH_INVALID'});
+    await expect(manager.confirmUnconfirmedAuthorization(20)).rejects.toMatchObject({type: 'HASH_INVALID'});
+    expect(manager.getUnconfirmedAuthorizations()).toEqual([]);
+  });
 });

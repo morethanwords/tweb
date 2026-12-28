@@ -17,6 +17,8 @@ import {drawnByHand} from '@/tests/helpers/animationFrames';
 import {draftMessage} from '@/tests/helpers/drafts';
 import {makeDraftSyncManager} from '@/tests/helpers/draftSync';
 
+vi.mock('@components/wrappers/messageForReply', () => ({default: async() => document.createDocumentFragment()}));
+
 const SAVE_DELAY = 2500;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -42,9 +44,10 @@ function useComposersOverDrafts() {
     drawFrames();
   };
 
-  function mount({drafts = {}, isMonoforum = false, canWriteRich = true}: {
+  function mount({drafts = {}, isMonoforum = false, canManageDirectMessages = isMonoforum, canWriteRich = true}: {
     drafts?: Record<string, DraftMessage.draftMessage>,
     isMonoforum?: boolean,
+    canManageDirectMessages?: boolean,
     canWriteRich?: boolean
   } = {}) {
     const field = new InputField({withLinebreaks: true});
@@ -75,6 +78,7 @@ function useComposersOverDrafts() {
       chat: {
         type: ChatType.Chat,
         isMonoforum,
+        canManageDirectMessages,
         peerId: NULL_PEER_ID,
         container: document.createElement('div'),
         bubbles: {getMiddleware: (callback?: () => boolean) => listMiddleware.get(callback)}
@@ -153,8 +157,8 @@ const A = 42 as PeerId, B = 43 as PeerId, C = 44 as PeerId;
 const B_DRAFT = 'The draft of B';
 const {mount, settle} = useComposersOverDrafts();
 
-function setup(where: (peerId: PeerId) => ChatTarget = (peerId) => ({peerId}), isMonoforum = false) {
-  const composer = mount({drafts: {[draftKey(where(B))]: draftMessage({message: B_DRAFT})}, isMonoforum});
+function setup(where: (peerId: PeerId) => ChatTarget = (peerId) => ({peerId}), isMonoforum = false, canManageDirectMessages = isMonoforum) {
+  const composer = mount({drafts: {[draftKey(where(B))]: draftMessage({message: B_DRAFT})}, isMonoforum, canManageDirectMessages});
   const saves = () => composer.syncDraft.mock.calls.map(([{localDraft, peerId, threadId, monoforumThreadId}]) => {
     const key = draftKey({peerId, threadId, monoforumThreadId});
     return [A, B, C].findIndex((peerId) => draftKey(where(peerId)) === key) + ':' + ((localDraft as DraftMessage.draftMessage)?.message ?? '');
@@ -168,18 +172,19 @@ function setup(where: (peerId: PeerId) => ChatTarget = (peerId) => ({peerId}), i
   };
 }
 
-const PLACES: [string, (peerId: PeerId) => ChatTarget, boolean][] = [
-  ['chats', (peerId) => ({peerId}), false],
-  ['topics of one forum', (peerId) => ({peerId: A, threadId: peerId}), false],
-  ['threads of one channel\'s direct messages', (peerId) => ({peerId: A, monoforumThreadId: peerId}), true]
+const PLACES: [string, (peerId: PeerId) => ChatTarget, boolean, boolean][] = [
+  ['chats', (peerId) => ({peerId}), false, false],
+  ['topics of one forum', (peerId) => ({peerId: A, threadId: peerId}), false, false],
+  ['threads of one channel\'s direct messages', (peerId) => ({peerId: A, monoforumThreadId: peerId}), true, true],
+  ['a subscriber\'s direct messages with channels', (peerId) => ({peerId}), true, false]
 ];
 
-describe.each(PLACES)('%s', (_, where, isMonoforum) => {
+describe.each(PLACES)('%s', (_, where, ...rights) => {
   test.each([
     ['B left again at once', true],
     ['the save that waited in A came', false]
   ])('A\'s field is not saved for B, opened, when %s', async(_, leaveAgain) => {
-    const {open, go, type, saves} = setup(where, isMonoforum);
+    const {open, go, type, saves} = setup(where, ...rights);
     await open(A);
     type('Typed in A');
     go(B);
@@ -190,7 +195,7 @@ describe.each(PLACES)('%s', (_, where, isMonoforum) => {
   });
 
   test('Enter in A, still shown while B is opened, sends nothing: the text stays A\'s draft, and B sends its own once shown', async() => {
-    const {host, editor, go, layOut, open, type, saves} = setup(where, isMonoforum);
+    const {host, editor, go, layOut, open, type, saves} = setup(where, ...rights);
     const send = host.sendFieldMessage = vi.fn(async() => {});
     await open(A);
     type('Typed in A');
@@ -209,7 +214,7 @@ describe.each(PLACES)('%s', (_, where, isMonoforum) => {
   });
 
   test('a sticker, a GIF or an inline result picked in A, still shown while B is opened, does not go to B', async() => {
-    const {host, go, layOut, open} = setup(where, isMonoforum);
+    const {host, go, layOut, open} = setup(where, ...rights);
     await open(A);
     expect(host.handOffForQuickSend()).toBe(true);
     go(B);
@@ -219,8 +224,20 @@ describe.each(PLACES)('%s', (_, where, isMonoforum) => {
     expect(host.handOffForQuickSend()).toBe(true);
   });
 
+  test('a message sent to B from another tab leaves alone what is typed in A', async() => {
+    const {editor, open, type, saves, sentElsewhere} = setup(where, ...rights);
+    await open(A);
+    type('Typed in A');
+    sentElsewhere(where(B));
+    await settle();
+    expect(editor.getRichValue().value).toBe('Typed in A');
+    vi.advanceTimersByTime(SAVE_DELAY);
+    await flush();
+    expect(saves()).toEqual(['0:Typed in A']);
+  });
+
   test('B opened and left before its draft is back in the field keeps its draft', async() => {
-    const {holdDrafts, layOut, open, go, saves} = setup(where, isMonoforum);
+    const {holdDrafts, layOut, open, go, saves} = setup(where, ...rights);
     await open(A);
     go(B);
     const release = holdDrafts();
@@ -231,6 +248,15 @@ describe.each(PLACES)('%s', (_, where, isMonoforum) => {
     await settle();
     expect(saves()).toEqual([]);
   });
+});
+
+test('an answer typed over all the direct messages of a channel stays when a message goes to one of its threads from elsewhere', async() => {
+  const {editor, open, type, sentElsewhere} = mount({isMonoforum: true});
+  await open({peerId: A});
+  type('An answer to B');
+  sentElsewhere({peerId: A, monoforumThreadId: C});
+  await settle();
+  expect(editor.getRichValue().value).toBe('An answer to B');
 });
 
 test.each([
@@ -661,6 +687,50 @@ test.each([
   expect([...new Set(saves())]).toEqual(saved);
 });
 
+async function openSaved(threadId: number, type = ChatType.Saved) {
+  const composer = mount();
+  const {host, listeners, open} = composer;
+  host.chat.type = type;
+  await open({peerId: A, threadId});
+  return {
+    ...composer,
+    updateDraft: async(draft?: DraftMessage.draftMessage, force?: boolean) => {
+      listeners.get('draft_updated')!({peerId: A, draft, force});
+      await settle();
+    }
+  };
+}
+
+test.each([
+  ['', ChatType.Saved],
+  [' searched by a hashtag', ChatType.Search]
+])('the draft of Saved Messages, changed elsewhere, comes into My Notes%s', async(_, type) => {
+  const {editor, updateDraft} = await openSaved(A, type);
+  await updateDraft(draftMessage({message: 'From the phone'}));
+  expect(editor.getRichValue().value).toBe('From the phone');
+});
+
+test('a note sent leaves the next one, begun meanwhile, in the field', async() => {
+  const {host, editor, type, updateDraft} = await openSaved(A);
+  host.expectOwnDraftClears(1);
+  type('The next note');
+  await updateDraft(undefined, true);
+  expect(editor.getRichValue().value).toBe('The next note');
+});
+
+test('a note deleted is no longer replied to in My Notes', async() => {
+  const {host, listeners} = await openSaved(A);
+  host.replyToMsgId = 10;
+  listeners.get('history_delete')!({peerId: A, msgs: new Set([10])});
+  expect(host.replyToMsgId).toBeUndefined();
+});
+
+test('the draft of Saved Messages does not come into another chat within it', async() => {
+  const {editor, updateDraft} = await openSaved(B);
+  await updateDraft(draftMessage({message: 'From the phone'}));
+  expect(editor.getRichValue().value).toBe('');
+});
+
 test('the field of a chat opened is saved for it', async() => {
   const {editor, open, type, saves, go} = setup();
   await open(A);
@@ -696,6 +766,152 @@ test.each([
   expect(editor.getRichValue().value).toBe('Half of the edit');
 });
 
+describe('what was typed before an edit', () => {
+  const SENT = 'A sent message';
+
+  function editing(composer: ReturnType<typeof setup>) {
+    const {host, editor} = composer;
+    host.chat.getMessage = (mid: number) => ({_: 'message', pFlags: {}, mid, message: SENT});
+    host.getPlaceholderParams = async() => ({key: 'Message'});
+    // * the plate itself is not the test's: only what it does to the helper and the field
+    host.setTopInfo = ({type, callerFunc, input}: any) => {
+      host.clearHelper(type, true);
+      host.helperType = type;
+      host.helperFunc = callerFunc;
+      if(input !== undefined) host.setInputValue(input, true, true);
+    };
+    return async() => {
+      await host.initMessageEditing(5);
+      await settle();
+      expect(editor.getRichValue().value).toBe(SENT);
+    };
+  }
+
+  test.each([
+    ['the scheduled messages', ChatType.Scheduled, false],
+    ['Saved Messages by chat', ChatType.Saved, false],
+    ['all the direct messages of a channel', ChatType.Chat, true]
+  ])('comes back after it in %s, which keep no drafts, and is saved for none', async(_, chatType, isMonoforum) => {
+    const composer = setup(undefined, isMonoforum);
+    const {host, editor, open, type, saves} = composer;
+    const edit = editing(composer);
+    host.chat.type = chatType;
+    await open(A);
+    type('Typed before');
+    await edit();
+    // * another message edited in place of the first
+    await edit();
+
+    host.clearHelper();
+    await settle();
+    expect(editor.getRichValue().value).toBe('Typed before');
+    expect(saves()).toEqual([]);
+  });
+
+  test('comes back in a chat with drafts though the edit began before it was saved', async() => {
+    const composer = setup();
+    const {host, editor, open, type, saves, syncDraft} = composer;
+    const edit = editing(composer);
+    await open(A);
+    host.managers.appDraftsManager.getDraft.mockImplementation(async() => syncDraft.mock.calls[syncDraft.mock.calls.length - 1]?.[0].localDraft);
+    type('Typed before');
+    await edit();
+    vi.advanceTimersByTime(SAVE_DELAY);
+    await flush();
+
+    host.clearHelper();
+    await settle();
+    expect(editor.getRichValue().value).toBe('Typed before');
+    expect(saves()).toEqual(['0:Typed before']);
+  });
+
+  test('is not given to the chat opened over the edit', async() => {
+    const composer = setup();
+    const {host, editor, go, layOut, open, type} = composer;
+    const edit = editing(composer);
+    host.chat.type = ChatType.Scheduled;
+    await open(A);
+    type('Typed before');
+    await edit();
+
+    go(C);
+    host.chat.type = ChatType.Chat;
+    host.clearHelper();
+    await layOut();
+    await settle();
+    expect(editor.getRichValue().value).toBe('');
+  });
+});
+
+test('a sticker, a GIF or an inline result is not sent from an edit that stands in place of a button', async() => {
+  const {host, open} = setup();
+  await open(A);
+  Object.assign(host, {editMsgId: 5, isButtonNeeded: true});
+  expect(host.handOffForQuickSend()).toBe(false);
+  host.isButtonNeeded = false;
+  expect(host.handOffForQuickSend()).toBe(true);
+});
+
+test('a draft does not take the page of the link that was replaced while the next one\'s is loading', async() => {
+  const {host, open, type} = setup();
+  await open(A);
+  type('https://b.example');
+  host.willSendWebPage = {_: 'webPage', pFlags: {}, url: 'https://a.example'};
+  host.getWebPagePromise = Promise.resolve();
+  expect(host.getCurrentInputAsDraft().media).toBeUndefined();
+  host.getWebPagePromise = undefined;
+  expect(host.getCurrentInputAsDraft().media).toMatchObject({url: 'https://a.example'});
+});
+
+describe('the page put away before the typing pauses', () => {
+  const putAway = (listeners: Map<string, () => void>, event: string, hidden = true) => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden);
+    listeners.get(event)?.();
+  };
+
+  test.each(['visibilitychange', 'pagehide'])('what was typed is saved at once and once (%s)', async(event) => {
+    const {open, type, saves, listeners} = setup();
+    await open(A);
+    type('Typed to the last');
+    vi.advanceTimersByTime(SAVE_DELAY / 2);
+    expect(saves()).toEqual([]);
+    putAway(listeners, event);
+    expect(saves()).toEqual(['0:Typed to the last']);
+    vi.advanceTimersByTime(SAVE_DELAY);
+    expect(saves()).toEqual(['0:Typed to the last']);
+  });
+
+  test('nothing is saved with nothing typed, or on coming back', async() => {
+    const {open, type, saves, listeners} = setup();
+    await open(B);
+    putAway(listeners, 'visibilitychange');
+    type('Typed in B');
+    putAway(listeners, 'visibilitychange', false);
+    expect(saves()).toEqual([]);
+  });
+
+  test('a message being edited is not saved as a draft', async() => {
+    const {host, open, type, saves, listeners} = setup();
+    await open(A);
+    type('An edit');
+    host.editMsgId = 1;
+    putAway(listeners, 'visibilitychange');
+    expect(saves()).toEqual([]);
+  });
+});
+
+test.each(['history_delete', 'ephemeral_history_delete'])('a reply whose message is deleted leaves the preview of the link shown over it (%s)', async(event) => {
+  const {host, open, listeners} = setup();
+  await open(A);
+  const preview = {_: 'webPage', url: 'https://telegram.org'};
+  Object.assign(host, {helperType: 'reply', replyToMsgId: 10, willSendWebPage: preview});
+  host.clearHelper = vi.fn();
+  listeners.get(event)!({peerId: A, msgs: new Set([10])});
+  expect(host.replyToMsgId).toBeUndefined();
+  expect(host.willSendWebPage).toBe(preview);
+  expect(host.clearHelper).not.toHaveBeenCalled();
+});
+
 test('a message sent to the chat from another tab clears the field that holds no edit', async() => {
   const {host, editor, open, sentElsewhere} = setup();
   await open(A);
@@ -704,4 +920,56 @@ test('a message sent to the chat from another tab clears the field that holds no
   sentElsewhere({peerId: A});
   await settle();
   expect(host.onMessageSent).toHaveBeenCalledOnce();
+});
+
+describe('the direct messages of a channel in one chat', () => {
+  test('what a subscriber typed comes back with the chat, and what was sent does not', async() => {
+    const drafts: Record<string, DraftMessage.draftMessage> = {};
+    const {host, editor, open, type, syncDraft, sentElsewhere} = mount({drafts, isMonoforum: true, canManageDirectMessages: false});
+    syncDraft.mockImplementation(async({peerId, monoforumThreadId, localDraft}) => {
+      drafts[draftKey({peerId, monoforumThreadId})] = localDraft as DraftMessage.draftMessage;
+      return true;
+    });
+    host.onMessageSent = vi.fn();
+    const text = () => editor.getRichValue().value;
+
+    await open({peerId: A});
+    type('Not sent yet');
+    await open({peerId: B});
+    expect(text()).toBe('');
+    await open({peerId: A});
+    expect(text()).toBe('Not sent yet');
+
+    sentElsewhere({peerId: A});
+    await settle();
+    await open({peerId: B});
+    await open({peerId: A});
+    expect(text()).toBe('');
+  });
+
+  test('have no draft for an admin: it is the threads\' that have', async() => {
+    const {editor, open, go, type, saves} = setup(undefined, true);
+    await open(B);
+    expect(editor.getRichValue().value).toBe('');
+    type('To nobody in particular');
+    go(C);
+    expect(saves()).toEqual([]);
+  });
+
+  test.each([
+    ['a subscriber\'s draft names no thread', false, undefined],
+    ['an admin\'s draft names the thread', true, C]
+  ])('a reply in %s', async(_, canManageDirectMessages, thread) => {
+    const {host, editor, open} = setup(undefined, true, canManageDirectMessages);
+    await open(A);
+    if(canManageDirectMessages) host.chat.monoforumThreadId = C;
+    const message = {_: 'message', mid: 10, peerId: A, saved_peer_id: {_: 'peerUser', user_id: C}};
+    expect(host.getChatInputReplyToFromMessage(message).replyToMonoforumPeerId).toBe(thread);
+
+    // a draft of another session's may still name it
+    Object.assign(host, {replyToMsgId: 10, replyToMonoforumPeerId: C});
+    editor.setTextWithEntities('An answer');
+    expect(host.getCurrentInputAsDraft().reply_to).toMatchObject({reply_to_msg_id: 10});
+    expect(host.getCurrentInputAsDraft().reply_to.monoforum_peer_id).toBe(thread);
+  });
 });

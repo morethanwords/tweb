@@ -472,8 +472,18 @@
   }
 
   .chat[data-type="discussion"] & {
-    .pinned-container-close {
-      display: none !important;
+    // * with no button at the start the border would be cut by the round corner
+    .pinned-message-wrapper {
+      padding-inline-start: 1rem;
+    }
+
+    .pinned-message-menu {
+      display: none;
+    }
+
+    // * under a button of the post's own it stays: its box spaces the wrapper
+    &:not(.has-custom-action-button) .pinned-message-unpin {
+      display: none;
     }
   }
 }

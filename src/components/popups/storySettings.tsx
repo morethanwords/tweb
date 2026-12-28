@@ -88,7 +88,7 @@ export default function showStorySettingsPopup(props: {
     const keepCaption = () => settings.peerType === 'group' ? 'StorySettingsKeepGroupInfo' :
       settings.peerType === 'channel' ? 'StorySettingsKeepChannelInfo' : 'StorySettingsKeepInfo';
 
-    const editList = (list: AudienceOption['list'] | 'hideFrom', title: LangPackKey) => {
+    const editList = (list: AudienceOption['list'] | 'hideFrom', title: LangPackKey, option?: AudienceOption) => {
       if(saving()) return;
       showPickUserPopup({
         titleLangKey: title,
@@ -101,6 +101,10 @@ export default function showStorySettingsPopup(props: {
         onSelect: (chosen) => {
           const peerIds = chosen.map(({peerId}) => peerId);
           setSettings(list, peerIds);
+          // * people named for an audience are who it is shown to from now on (iOS)
+          if(option && (option.exclude || peerIds.length)) {
+            setSettings('privacyType', option.type);
+          }
         }
       });
     };
@@ -175,7 +179,7 @@ export default function showStorySettingsPopup(props: {
                         class="primary"
                         onClick={(event) => {
                           cancelEvent(event);
-                          editList(option.list, option.pickerTitle);
+                          editList(option.list, option.pickerTitle, option);
                         }}
                       >
                         {i18n('StoryPrivacyOptionDetail', [settings[option.list].length ?

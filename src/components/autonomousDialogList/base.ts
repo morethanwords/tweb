@@ -721,7 +721,8 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
   }
 
   protected async loadDialogsInner(args: LoadDialogsInnerArgs): Promise<SequentialCursorFetcherResult<number | undefined>> {
-    const isFirstLoad = this.appDialogsManager.isFirstDialogsLoad && !args.offsetIndex;
+    // * a chat's topics, open beside the app's list as all the chats are read anew, are not to take its first load
+    const isFirstLoad = this.appDialogsManager.isFirstDialogsLoad && !args.offsetIndex && this.sortedList.isMainList;
     if(isFirstLoad) {
       this.appDialogsManager.isFirstDialogsLoad = false;
     }

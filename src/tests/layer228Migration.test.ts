@@ -6,6 +6,7 @@ import {AppPeersManager} from '@appManagers/appPeersManager';
 import {AppProfileManager} from '@appManagers/appProfileManager';
 import {Chat, DataJSON, Updates, User} from '@layer';
 import '@helpers/peerIdPolyfill';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
 
 describe('layer 228 migration', () => {
   test('builds community dialog and notification inputs through peers manager', () => {
@@ -353,6 +354,7 @@ describe('layer 228 migration', () => {
       const saveUpdate = vi.fn();
       const manager = new AppNotificationsManager();
       Object.assign(manager as any, {
+        timeManager: makeTimeManager(0),
         apiUpdatesManager: {saveUpdate},
         appPeersManager: {getOutputPeer: vi.fn()},
         peerSettings: {

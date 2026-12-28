@@ -141,7 +141,10 @@ export function handleEmptyParagraphBackspaceAfterRichMedia(
   return true;
 }
 
-function withoutCaption(block: VisualRichMediaBlock): VisualRichMediaBlock {
+export function withoutCaption(block: VisualRichMediaBlock): VisualRichMediaBlock {
+  const {text, credit} = block.caption;
+  // the same object where there is nothing to take off: `trackRichMediaItem` finds an item by it
+  if(text._ === 'textEmpty' && credit._ === 'textEmpty') return block;
   return {...block, caption: emptyPageCaption()};
 }
 

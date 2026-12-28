@@ -63,6 +63,7 @@ import {
   richMediaItemBlock,
   richMediaSiblingInsertionPosition,
   ungroupRichMediaNode,
+  withoutCaption,
   withoutRichMediaUpload
 } from '@components/chat/inputEditor/richMedia';
 import {richMessageToPlainMessage, type DocumentRowBlock} from '@lib/richMessage';
@@ -119,6 +120,7 @@ import type {
   ChatInputOpaqueRichBlock,
   ChatInputPullquoteOptions,
   ChatInputRichMedia,
+  ChatInputRichMediaItemPosition,
   ChatInputRichMediaLayout,
   ChatInputRichMediaOptions,
   ChatInputRichMediaUploadItem,
@@ -638,7 +640,7 @@ function addedRichMediaNodeAttrs(
     ...currentItems.slice(0, activeIndex + 1),
     ...insertedItems,
     ...currentItems.slice(activeIndex + 1)
-  ].map((item) => ({...item, caption: emptyRichMediaCaption()}));
+  ].map(withoutCaption);
   const nextBlock: PageBlock.pageBlockCollage | PageBlock.pageBlockSlideshow = (
     block._ === 'pageBlockCollage' || block._ === 'pageBlockSlideshow'
   ) ? {
@@ -684,8 +686,7 @@ function replacedRichMediaNodeAttrs(
   activeIndex: number,
   media: ChatInputRichMedia
 ) {
-  const entry = visualRichMediaEntry(media);
-  if(node.type.name !== 'richMedia' || !entry) return;
+  if(node.type.name !== 'richMedia') return;
   const block = node.attrs.block as PageBlock | undefined;
   const currentItems = visualRichMediaItems(block);
   if(
@@ -695,6 +696,10 @@ function replacedRichMediaNodeAttrs(
     activeIndex < 0 ||
     activeIndex >= currentItems.length
   ) return;
+
+  // * what was hidden stays hidden, edited or replaced (tdesktop's `State::replaceBlockWithPreparedBlock`)
+  const entry = visualRichMediaEntry({...media, spoiler: media.spoiler ?? currentItems[activeIndex].pFlags.spoiler});
+  if(!entry) return;
 
   const items = currentItems.map((item, index) => (
     index === activeIndex ? entry.block : item
@@ -3364,6 +3369,30 @@ class TiptapChatInputEditor implements ChatInputEditor {
       {detail: {items, uploadId}}
     ) as ChatInputRichMediaUploadUpdateEvent);
     return true;
+  }
+
+  public trackRichMediaItem(position: number, activeIndex: number) {
+    const itemsOf = (node: ProseMirrorNode | null) => visualRichMediaItems(node?.attrs.block as PageBlock | undefined);
+    // Every edit makes new nodes along its path, but an item it does not touch stays the same object.
+    const item = itemsOf(this.editor.state.doc.nodeAt(position))?.[activeIndex];
+    const findAll = () => {
+      const found: ChatInputRichMediaItemPosition[] = [];
+      if(item) this.editor.state.doc.descendants((node, from) => {
+        if(node.type.name !== 'richMedia') return;
+        itemsOf(node)?.forEach((other, index) => {
+          if(other === item) found.push({activeIndex: index, from, to: from + node.nodeSize});
+        });
+        return false;
+      });
+      return found;
+    };
+    // A block copied by dragging shares the object with its copy: they are told apart by their order.
+    const all = findAll();
+    const order = all.findIndex((place) => place.from === position && place.activeIndex === activeIndex);
+    return () => {
+      const found = findAll();
+      return found.length === all.length ? found[order] : undefined;
+    };
   }
 
   public addRichMediaItems(

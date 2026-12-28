@@ -172,6 +172,8 @@ export function NewAuthorization(props: {
 
       return true;
     } catch(err) {
+      // * ended from another device: the notice goes with it
+      if((err as ApiError)?.type === 'HASH_INVALID') return true;
       toastNew({langPackKey: getAuthorizationErrorLangKey(err as ApiError)});
       return false;
     } finally {

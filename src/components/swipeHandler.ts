@@ -113,7 +113,7 @@ export default class SwipeHandler {
   private isMouseDown: boolean | undefined;
   public byMouse: boolean | undefined; // * the gesture, not the device: a laptop with a touch screen has both
   private tempId: number;
-  private endListener: Listener | undefined;
+  private endListeners: Listener[] = [];
 
   private hadMove: boolean;
   private eventUp: E | undefined;
@@ -254,6 +254,11 @@ export default class SwipeHandler {
     }
   }
 
+  private removeEndListeners() {
+    this.endListeners.forEach((listener) => this.listenerSetter.remove(listener));
+    this.endListeners = [];
+  }
+
   public reset = (e?: Event) => {
     this.log('reset');
 
@@ -264,10 +269,7 @@ export default class SwipeHandler {
       this.listenerSetter.removeManual(this.element.ownerDocument, 'touchmove', this.handleMove, this.touchMoveOptions);
     }
 
-    if(this.endListener) {
-      this.listenerSetter.remove(this.endListener);
-      this.endListener = undefined;
-    }
+    this.removeEndListeners();
 
     if(this.hadMove) {
       this.onReset?.(e);
@@ -323,14 +325,12 @@ export default class SwipeHandler {
 
     // Bind release before verification starts so a release during async verification cancels the gesture.
     // Bind the release listener to the element's CURRENT document, not at construction: a JSX element cloned from a <template> starts in the inert template document and would never see the release.
-    if(this.endListener) {
-      this.listenerSetter.remove(this.endListener);
-    }
-    // @ts-ignore
-    this.endListener = this.listenerSetter.add(this.element.ownerDocument)(
-      byMouse ? 'mouseup' : 'touchend',
-      this.reset
-    ) as any as Listener;
+    this.removeEndListeners();
+    // * a touch the browser takes away (a system gesture, a call) has no touchend
+    this.endListeners = (byMouse ? ['mouseup'] as const : ['touchend', 'touchcancel'] as const).map((type) => {
+      // @ts-ignore
+      return this.listenerSetter.add(this.element.ownerDocument)(type, this.reset) as any as Listener;
+    });
 
     const verifyResult = this.verifyTouchTarget?.(_e);
     if(verifyResult !== undefined) {

@@ -15,3 +15,8 @@ export function getFloodWaitTime(error: ApiError): Result {
 
   return waitTime ? {hasWaitTime: true, waitTime} : {hasWaitTime: false};
 }
+
+export function getFloodWaitMs(error: unknown) {
+  const flood = getFloodWaitTime(error as ApiError);
+  return flood.hasWaitTime ? flood.waitTime * 1000 : 0;
+}
