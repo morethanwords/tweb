@@ -1192,7 +1192,7 @@ export default class ChatBubbles {
       viewportHeight: () => this.chat.bubblesViewport.getBoundingClientRect().height,
       scrollToEnd: () => {
         const {container} = this.scrollable;
-        return Math.max(0, container.scrollHeight - container.clientHeight - container.scrollTop);
+        return Math.max(0, container.scrollHeight - container.clientHeight - container.scrollTop) + this.chat.getBottomRoomSlide().left;
       },
       observed: () => [this.scrollable.container, this.chatInner, this.paddingTop, this.paddingBottom].filter(Boolean)
     });
@@ -5934,6 +5934,7 @@ export default class ChatBubbles {
         return height;
       } : () => bubblesViewportRect.height,
       getElementPosition: ({elementRect}) => elementRect.top - bubblesViewportRect.top,
+      getShift: () => this.chat.getBottomRoomSlide().shift,
       fallbackToElementStartWhenCentering,
       startCallback: (dimensions) => {
         this.onScroll(true, dimensions);

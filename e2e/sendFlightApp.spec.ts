@@ -440,7 +440,7 @@ test.describe('a message sent from the composer', () => {
   async function findInPanel(page: Page, tab: 'stickers' | 'gifs') {
     await page.evaluate(() => (window as any).appImManager.chat.input.emoticonsDropdown.toggle(true));
     await page.locator(`.emoji-dropdown .emoji-tabs-${tab}`).click();
-    return page.waitForFunction((tab) => {
+    const cell = await page.waitForFunction((tab) => {
       const dropdown = document.querySelector('.emoji-dropdown');
       if(!dropdown) return;
       const panel = dropdown.getBoundingClientRect();
@@ -456,6 +456,8 @@ test.describe('a message sent from the composer', () => {
       const rect = cell?.getBoundingClientRect();
       return rect && {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
     }, tab, {timeout: 20_000}).then((handle) => handle.jsonValue(), (): {x: number, y: number} | undefined => undefined);
+    test.skip(!cell, `the account has nothing to send in its ${tab}`);
+    return cell!;
   }
 
   async function stopInPanel(page: Page, at: {x: number, y: number}): Promise<Moment> {
@@ -571,15 +573,37 @@ test.describe('a message sent from the composer', () => {
     test(`flies its own ${what} from the panel, still where it was chosen at, and lands it as it flew`, async({page}) => {
       await openSavedMessages(page);
       const cell = await findInPanel(page, tab);
-      test.skip(!cell, `the account has no ${what} to send`);
-      if(!cell) return;
-
       const moment = await stopInPanel(page, cell);
       await watchOwnFlight(page);
       await page.mouse.click(cell.x, cell.y);
       await expectOwnLanding(page, moment);
     });
   }
+
+  test('a sticker lands on its place in a narrow window, whose panel goes down under the composer meanwhile', async({page}) => {
+    await page.setViewportSize({width: 429, height: 611});
+    await openSavedMessages(page);
+    const cell = await findInPanel(page, 'stickers');
+    await page.waitForTimeout(700);
+    expect(await page.evaluate(() => document.querySelector('.emoji-dropdown')!.classList.contains('is-under'))).toBe(true);
+    await holdLanding(page);
+    await page.mouse.click(cell.x, cell.y);
+    await page.waitForFunction(() => !!(window as any).__land, null, {timeout: 10_000});
+    const {copy, place, left} = await page.evaluate(() => {
+      const w = window as any;
+      const flight = w.__flight, {container} = w.appImManager.chat.bubbles.scrollable;
+      return {
+        copy: flight.root.querySelector('[class*="_borrowed_"]').getBoundingClientRect().top as number,
+        place: flight.target.getBoundingClientRect().top as number,
+        left: container.scrollHeight - container.clientHeight - container.scrollTop as number
+      };
+    });
+    // before the landing: a flight that is over is not told the id the server gives its message
+    sent.push(await sentMid(page));
+    await page.evaluate(() => (window as any).__land());
+    expect(Math.abs(copy - place), `lands: ${copy} vs ${place}`).toBeLessThanOrEqual(1);
+    expect(left, 'the list is at its end').toBeLessThanOrEqual(1);
+  });
 
   test('flies its own big emoji, and lands them as they flew', async({page}) => {
     await openSavedMessages(page);

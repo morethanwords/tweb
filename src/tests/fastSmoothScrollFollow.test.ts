@@ -9,7 +9,7 @@ vi.mock('@helpers/schedulers', () => ({
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => true}}));
 vi.mock('@hooks/useHeavyAnimationCheck', () => ({dispatchHeavyAnimationEvent: (promise: Promise<any>) => promise}));
 
-import fastSmoothScroll from '@helpers/fastSmoothScroll';
+import fastSmoothScroll, {type ScrollOptions} from '@helpers/fastSmoothScroll';
 import {cancelAnimationByKey} from '@helpers/animation';
 
 const runFrame = () => frames.splice(0).forEach((callback) => callback());
@@ -226,6 +226,24 @@ describe('a scroll that follows its element', () => {
     expect(container.scrollTop).toBe(750);
   });
 
+  // what `change` does comes halfway
+  const scrollToEnd = (options: Partial<ScrollOptions> & {element: HTMLElement}, change: () => void) => withClock(async(runFrameAfter) => {
+    const scrolled = fastSmoothScroll({container, position: 'end', axis: 'y', forceDuration: 100, ...options});
+    await Promise.resolve();
+    runFrameAfter(50);
+    change();
+    runFrameAfter(60);
+    await scrolled;
+  });
+
+  it('goes to where the element is laid out, not to where a transform on its way draws it', async() => {
+    const layout = {viewport: 400, contentHeight: 2000, top: -282, size: 2000, scrollTop: 1400};
+    const scene = setup(layout);
+    container = scene.container;
+    await scrollToEnd({element: scene.element, getShift: () => layout.top}, () => layout.top = 0);
+    expect(container.scrollTop).toBe(1600);
+  });
+
   it.each([
     ['where that is by then', {contentHeight: 2142, size: 2142}, 2142 - 400],
     ['of a smaller screen, turned on the way', {viewport: 200, contentHeight: 1500, size: 1500}, 1500 - 200],
@@ -234,15 +252,8 @@ describe('a scroll that follows its element', () => {
     const layout = {viewport: 400, contentHeight, top: 0, size: 2000, scrollTop: 1500};
     const scene = setup(layout);
     container = scene.container;
-    await withClock(async(runFrameAfter) => {
-      // a chat's margin takes it a little past the end
-      const scrolled = fastSmoothScroll({container, element: scene.element, position: 'end', axis: 'y', margin: 4, forceDuration: 100});
-      await Promise.resolve();
-      runFrameAfter(50);
-      Object.assign(layout, change);
-      runFrameAfter(60);
-      await scrolled;
-    });
+    // a chat's margin takes it a little past the end
+    await scrollToEnd({element: scene.element, margin: 4}, () => Object.assign(layout, change));
     expect(container.scrollTop).toBe(expected);
   });
 });

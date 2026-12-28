@@ -7,10 +7,6 @@
   z-index: 3;
   pointer-events: none;
   contain: size layout style;
-
-  &.overPanel {
-    z-index: 5;
-  }
 }
 
 .flight,

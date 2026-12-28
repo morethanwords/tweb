@@ -46,6 +46,8 @@ export type ScrollOptions = {
   axis?: 'x' | 'y',
   getNormalSize?: ScrollGetNormalSizeCallback,
   getElementPosition?: ScrollGetElementPositionCallback,
+  /** Vertical only: how far the element is drawn, by a transform on its way, from where it is laid out: it is scrolled to the latter */
+  getShift?: () => number,
   fallbackToElementStartWhenCentering?: HTMLElement,
   startCallback?: (dimensions: ScrollStartCallbackDimensions) => void,
   transitionFunction?: (value: number) => number,
@@ -117,7 +119,13 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
   const elementScrollSizeKey = axis === 'y' ? 'scrollHeight' : 'offsetWidth'; // can use offsetWidth for X, since it's almost same as scrollWidth
   const scrollPositionKey = axis === 'y' ? 'scrollTop' : 'scrollLeft';
 
-  const elementRect = element.getBoundingClientRect();
+  const measure = (element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    const shift = options.getShift?.();
+    return shift ? new DOMRect(rect.x, rect.y - shift, rect.width, rect.height) : rect;
+  };
+
+  const elementRect = measure(element);
   const containerRect = container.getBoundingClientRect ? container.getBoundingClientRect() : document.body.getBoundingClientRect();
 
   const measureFocus = () => position === 'center' || position === 'nearest' ? options.getFocus?.() : undefined;
@@ -151,7 +159,7 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
         // * by the start it falls back to (a date group the element opens), but for a part to center: the element stays
         // * what a `follow` keeps to, its part measured again on the way
         const fallback = !focus && options.fallbackToElementStartWhenCentering;
-        path = (fallback && fallback !== element && isInDOM(fallback) ? getPosition(fallback.getBoundingClientRect()) : elementPosition) - margin;
+        path = (fallback && fallback !== element && isInDOM(fallback) ? getPosition(measure(fallback)) : elementPosition) - margin;
       }
 
       break;
@@ -171,7 +179,7 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
   const following = options.follow && axis === 'y';
   const getAlignedOffset = (focus?: ScrollFocus) => {
     const contentTop = container.getBoundingClientRect().top - container.scrollTop;
-    const rect = element.getBoundingClientRect();
+    const rect = measure(element);
     if(position === 'start') return rect.top - contentTop;
     if(position === 'end') return rect.bottom - contentTop;
     if(focus) {
@@ -182,7 +190,7 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
     const size = element[elementScrollSizeKey];
     if(size < containerSize) return rect.top - contentTop + (size - containerSize) / 2;
     const fallback = options.fallbackToElementStartWhenCentering;
-    const start = fallback && fallback !== element && isInDOM(fallback) ? fallback.getBoundingClientRect().top : rect.top;
+    const start = fallback && fallback !== element && isInDOM(fallback) ? measure(fallback).top : rect.top;
     return start - contentTop - margin;
   };
   const startOffset = following ? getAlignedOffset(focus) : 0;

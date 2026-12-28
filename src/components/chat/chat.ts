@@ -73,6 +73,7 @@ import hasRights from '@appManagers/utils/chats/hasRights';
 import {ChatType} from '@components/chat/chatType';
 import {setMediaSourceViewport} from '@components/mediaViewer/clipPath';
 import {animateSingle} from '@helpers/animation';
+import {lerp} from '@helpers/lerp';
 import {EASING_Y} from '@components/chat/bubbleShape';
 import {measureOutgoingMessageGradientCounterMove} from '@helpers/outgoingMessageGradient';
 import focusSearchInput from '@components/chat/focusSearchInput';
@@ -310,6 +311,7 @@ export default class Chat extends EventListenerBase<{
   private chatInputKeyboardPx = 0;
   private chatInputUnderPx = {keyboard: 0, emoticons: 0};
   private bottomRoomFinish: {[kind in 'keyboard' | 'panel']?: () => void} = {};
+  private bottomRoomMove: {inner: HTMLElement, animation: Animation, from: number, to: number} | undefined;
   private inputSurplusPx = 0;
   private bottomPanelSurplusPx: number | undefined;
   private pinnedFloatingHeightPx = 0;
@@ -411,8 +413,10 @@ export default class Chat extends EventListenerBase<{
         inner.animate([{translate: `0px ${from}px`}, {translate: `0px ${to}px`}], options),
         ...(moveGradient?.(options) || [])
       ];
+      const move = this.bottomRoomMove = {inner, animation: animations[0], from, to};
       finish = () => {
         this.bottomRoomFinish[kind] = undefined;
+        if(this.bottomRoomMove === move) this.bottomRoomMove = undefined;
         if(delta > 0) commit();
         animations.forEach((animation) => animation.cancel());
       };
@@ -422,6 +426,18 @@ export default class Chat extends EventListenerBase<{
     }
 
     this.bottomRoomFinish[kind] = finish;
+  }
+
+  /**
+   * While the list slides with the room under it: `shift` is how far it is drawn from where it is laid out, `left` how
+   * far up it has yet to slide (negative when down). A rect read meanwhile has the first in it
+   */
+  public getBottomRoomSlide() {
+    // the list of a chat opened meanwhile does not slide
+    if(!this.bottomRoomMove || this.bottomRoomMove.inner !== this.bubbles?.chatInner) return {shift: 0, left: 0};
+    const {animation, from, to} = this.bottomRoomMove;
+    const shift = lerp(from, to, animation.effect?.getComputedTiming().progress ?? 0);
+    return {shift, left: shift - to};
   }
 
   // not inherited (_chat.scss): a custom property set on the chat is recomputed for every element in it

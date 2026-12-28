@@ -91,6 +91,7 @@ export type SendFlightsHost = {
   composer: () => HTMLElement,
   canFly: () => boolean,
   viewportHeight: () => number,
+  /** How far up the list has yet to go to rest at its end, negative when it goes down */
   scrollToEnd: () => number,
   observed: () => Element[]
 };
@@ -509,6 +510,11 @@ function showMoment(element: HTMLElement, moment: Moment): Promise<unknown> {
   return Promise.race([shown, pause(MOMENT_WAIT)]).finally(() => observer?.disconnect());
 }
 
+function readOrigin(overlay: Element): Point {
+  const rect = overlay.getBoundingClientRect();
+  return {x: rect.left, y: rect.top};
+}
+
 export abstract class SendFlight {
   public root: HTMLElement;
   public done: boolean;
@@ -558,8 +564,7 @@ export abstract class SendFlight {
   }
 
   public hold() {
-    this.flights.mount(this);
-    this.origin = {...this.flights.origin};
+    this.origin = this.flights.mount(this);
     this.holdTimeout = window.setTimeout(() => this.abort(true), HOLD_TIMEOUT);
     this.place();
     for(const element of this.sourceHidden) {
@@ -633,7 +638,7 @@ export abstract class SendFlight {
   }
 
   protected sinceHeld(box: Box) {
-    const now = this.flights.readOrigin();
+    const now = readOrigin(this.root.parentElement!);
     const x = this.origin.x - now.x, y = this.origin.y - now.y;
     return moveBox(box, {left: x, right: x, top: y, bottom: y});
   }
@@ -778,7 +783,7 @@ export abstract class SendFlight {
     if(!this.target.isConnected) {
       this.abort(true);
     } else if(
-      (this.flights.host.scrollToEnd() < .5 && this.landingReady) ||
+      (Math.abs(this.flights.host.scrollToEnd()) < .5 && this.landingReady) ||
       performance.now() - this.arrivedAt > SETTLE_TIMEOUT
     ) {
       this.land();
@@ -1473,8 +1478,7 @@ const findMediaTarget = (selector: string) => (bubble: HTMLElement): FlightTarge
 };
 
 export default class SendFlights {
-  public origin: Point = {x: 0, y: 0};
-  private overlay: HTMLElement;
+  private overlays: {[parent in 'container' | 'composer']?: HTMLElement} = {};
   private holding: SendFlight[] = [];
   private shown: Set<SendFlight> = new Set();
 
@@ -1622,11 +1626,11 @@ export default class SendFlights {
   public mount(flight: SendFlight) {
     this.holding.push(flight);
     this.shown.add(flight);
+    const overlay = this.getOverlay(flight);
     // read before the copy is put in, while nothing is to be laid out
-    const overlay = this.getOverlay();
-    this.updateOrigin();
+    const origin = readOrigin(overlay);
     overlay.append(flight.root);
-    this.updateLayer();
+    return origin;
   }
 
   public forget(flight: SendFlight) {
@@ -1637,21 +1641,7 @@ export default class SendFlights {
 
     if(!flight.root.isConnected) {
       this.shown.delete(flight);
-      this.updateLayer();
     }
-  }
-
-  private updateLayer() {
-    this.overlay.classList.toggle(styles.overPanel, Array.from(this.shown).some((flight) => flight.overPanel));
-  }
-
-  public updateOrigin() {
-    this.origin = this.readOrigin();
-  }
-
-  public readOrigin(): Point {
-    const rect = this.overlay.getBoundingClientRect();
-    return {x: rect.left, y: rect.top};
   }
 
   private isOverChat(rect: Box) {
@@ -1660,18 +1650,20 @@ export default class SendFlights {
     return x >= container.left && x <= container.right && y >= container.top && y <= container.bottom;
   }
 
-  // put in the composer once and kept there, empty when nothing flies: putting it in lays the composer out again
-  private getOverlay() {
-    let {overlay} = this;
+  // put in once and kept there, empty when nothing flies: putting it in lays its parent out again. What flies out of the
+  // panel is not in the composer, which slides down with the panel under it and is back in its place once that is gone
+  private getOverlay({overPanel}: SendFlight) {
+    const key = overPanel ? 'container' : 'composer';
+    let overlay = this.overlays[key];
     if(!overlay) {
-      overlay = this.overlay = createPart(styles.overlay);
+      overlay = this.overlays[key] = createPart(styles.overlay);
       overlay.setAttribute('aria-hidden', 'true');
       overlay.inert = true;
     }
 
-    const composer = this.host.composer();
-    if(overlay.parentElement !== composer) {
-      composer.append(overlay);
+    const parent = this.host[key]();
+    if(overlay.parentElement !== parent) {
+      parent.append(overlay);
     }
 
     return overlay;
