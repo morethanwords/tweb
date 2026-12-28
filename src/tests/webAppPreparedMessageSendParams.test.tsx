@@ -12,7 +12,9 @@ const OTHER = -200 as PeerId;
 const CHANNEL = -300 as PeerId;
 
 const mocks = vi.hoisted(() => ({
-  sent: [] as Array<[PeerId, any]>
+  sent: [] as Array<[PeerId, any]>,
+  prepareStarsForPayment: vi.fn(),
+  PAYMENT_REJECTED: Symbol('rejected')
 }));
 
 vi.mock('@components/chat/bubbles/bubbleLayout', () => ({BubbleLayout: (): any => null}));
@@ -20,6 +22,10 @@ vi.mock('@components/chat/bubbles/fakeBubbles', () => ({FakeBubbles: (): any => 
 vi.mock('@components/peerTitleTsx', () => ({PeerTitleTsx: (): any => null}));
 vi.mock('@helpers/solid/i18n', () => ({I18nTsx: (): any => null}));
 vi.mock('@components/popups/pickUser', () => ({showPickUser2Popup: async() => CHOSEN}));
+vi.mock('@components/chat/paidMessagesInterceptor', () => ({
+  default: {prepareStarsForPayment: mocks.prepareStarsForPayment},
+  PAYMENT_REJECTED: mocks.PAYMENT_REJECTED
+}));
 vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: (managers: any) => managers}));
 
 let showWebAppPreparedMessagePopup: typeof import('@components/popups/webAppPreparedMessage')['default'];
@@ -31,6 +37,7 @@ beforeAll(async() => {
 
 beforeEach(() => {
   mocks.sent.length = 0;
+  mocks.prepareStarsForPayment.mockReset().mockResolvedValue(undefined);
   rootScope.managers = {
     appInlineBotsManager: {
       sendInlineResult: async(peerId: PeerId, _botId: BotId, _ids: string, options: any) => {
@@ -41,16 +48,17 @@ beforeEach(() => {
   } as any;
 });
 
-async function share(onScreen: PeerId) {
+async function pressShare(onScreen: PeerId, onFinish?: (error?: string) => void) {
   const chats = {
     [CHOSEN]: {peerId: CHOSEN, type: ChatType.Chat, getMessageSendingParams: () => ({sendAsPeerId: CHANNEL})},
     [OTHER]: {peerId: OTHER, type: ChatType.Chat, getMessageSendingParams: () => ({sendAsPeerId: 42, threadId: 77})}
   };
   let chat: any;
+  const setInnerPeer = vi.fn(async() => {
+    chat = chats[onScreen];
+  });
   registerHotReloadGuard({appImManager: {
-    setInnerPeer: async() => {
-      chat = chats[onScreen];
-    },
+    setInnerPeer,
     get chat() {
       return chat;
     },
@@ -59,13 +67,18 @@ async function share(onScreen: PeerId) {
 
   showWebAppPreparedMessagePopup({
     botId: 777 as BotId,
+    onFinish,
     message: makePreparedInlineMessage(
       {send_message: {_: 'botInlineMessageText', pFlags: {}, message: 'A shared message'}},
       [{_: 'inlineQueryPeerTypeChat'}]
     )
   });
 
-  expect(await popupElement.footerButton.callback()).toBe(true);
+  return {sent: await popupElement.footerButton.callback(), setInnerPeer};
+}
+
+async function share(onScreen: PeerId) {
+  expect((await pressShare(onScreen)).sent).toBe(true);
   expect(mocks.sent.map(([peerId]) => peerId)).toEqual([CHOSEN]);
   return mocks.sent[0][1];
 }
@@ -79,4 +92,22 @@ test('another chat on screen once the picked one opened lends it nothing', async
   const options = await share(OTHER);
   expect(options.sendAsPeerId).toBeUndefined();
   expect(options.threadId).toBeUndefined();
+});
+
+test('a chat that charges for messages gets it with the confirmed price', async() => {
+  const payment = {starsAmount: 50, canUndo: false};
+  mocks.prepareStarsForPayment.mockResolvedValue(payment);
+  const options = await share(CHOSEN);
+  expect(mocks.prepareStarsForPayment.mock.calls).toEqual([[{messageCount: 1, peerId: CHOSEN}]]);
+  expect(options.confirmedPaymentResult).toBe(payment);
+});
+
+test('a declined price sends nothing, opens no chat and leaves the popup to pick another', async() => {
+  mocks.prepareStarsForPayment.mockResolvedValue(mocks.PAYMENT_REJECTED);
+  const onFinish = vi.fn();
+  const {sent, setInnerPeer} = await pressShare(CHOSEN, onFinish);
+  expect(sent).toBe(false);
+  expect(setInnerPeer).not.toHaveBeenCalled();
+  expect(mocks.sent).toEqual([]);
+  expect(onFinish).not.toHaveBeenCalled();
 });

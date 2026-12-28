@@ -1212,11 +1212,13 @@ export class AppPollsManager extends AppManager {
 
     this.uploadingCancelCallbacks.set(pollId, cancelCallbacks);
 
-    Promise.all([
+    const uploaded = Promise.all([
       uploadingMedia.description?.deferred,
       uploadingMedia.explanation?.deferred,
       ...Array.from(uploadingMedia.pollOptions.values()).map(option => option.deferred)
-    ]).catch(() => {
+    ]);
+
+    uploaded.catch(() => {
       this.runUploadingCancelCallbacksForPoll(pollId);
     }).finally(() => {
       this.uploadingCancelCallbacks.delete(pollId);
@@ -1253,9 +1255,14 @@ export class AppPollsManager extends AppManager {
           messageCount: 1,
           paidStars: params.confirmedPaymentResult?.starsAmount || undefined,
           repayCallback: (override) => {
-            this.sendPollMessage({...params, ...override}, payload);
+            // * its pictures are the new copy's too
+            this.appMessagesManager.cancelPendingMessage(message.random_id, true);
+            this.sendPollMessage({...params, ...override}, payload).finally(() => {
+              this.appMessagesManager.releaseTemporaryMediaCache(message.media);
+            });
           },
-          reservationId: params.confirmedPaymentResult?.reservationId
+          reservationId: params.confirmedPaymentResult?.reservationId,
+          canResend: await uploaded.then(() => true, () => false)
         });
 
         this.appMessagesManager.toggleError(message, error, repayRequest);

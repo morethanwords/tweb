@@ -90,3 +90,40 @@ describe('Smart Glocal tokenize URL', () => {
     expect(getSmartGlocalTokenizeUrl(undefined, true)).toEqual('https://tgb-playground.smart-glocal.com/cds/v1/tokenize/card');
   });
 });
+
+describe('Postal code', () => {
+  const format = (country: string, value: string) => {
+    return formatValueByPattern(cardFormattingPatterns.postalCodeFromCountry.bind(null, country), value, {}, true);
+  };
+
+  test.each([
+    ['GB', 'SW1A 1AA'],
+    ['NL', '1012 AB'],
+    ['PT', '1000-001'],
+    ['DE', '10115'],
+    ['IR', '12345-67890'],
+    ['US', '94107']
+  ])('of %s is taken as it is written: %s', (country, value) => {
+    expect(format(country, value)).toMatchObject({value, autocorrectComplete: true});
+  });
+
+  test('is in capitals however it is typed', () => {
+    expect(format('GB', 'sw1a 1aa').value).toBe('SW1A 1AA');
+  });
+
+  test('is taken with the digits of any keyboard', () => {
+    expect(format('JP', '１５０-０００１').value).toBe('150-0001');
+    expect(format('SA', '١٢٣٤٥').value).toBe('12345');
+  });
+
+  test('is digits alone in the US', () => {
+    expect(format('US', 'a94107').value).toBe('94107');
+  });
+
+  test('is asked for only where there is one', () => {
+    expect(format('GB', '').autocorrectComplete).toBeFalsy();
+    expect(format('GB', ' - ').autocorrectComplete).toBeFalsy();
+    expect(format('GB', ' SW1A').value).toBe('SW1A');
+    expect(format('HK', '').autocorrectComplete).toBeTruthy();
+  });
+});

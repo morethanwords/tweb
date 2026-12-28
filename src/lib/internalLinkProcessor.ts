@@ -81,7 +81,9 @@ import splitBotLinkList from '@appManagers/utils/bots/splitBotLinkList';
 import {ChatType} from '@components/chat/chatType';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {paymentFinished} from '@components/popups/paymentHandle';
+import toastPaymentError from '@components/popups/toastPaymentError';
 import {appState} from '@stores/appState';
+import {PAYMENT_REJECTED, type ConfirmedPaymentResult} from '@components/chat/paidMessagesInterceptor';
 
 /** For a lookup whose failure is only a miss: any error is one but MIDDLEWARE, the end of the account session it was asked in - the flow stops there rather than go on as a miss on the account the tab shows now */
 const missUnlessSessionEnded = (err: ApiError): undefined => {
@@ -1749,10 +1751,7 @@ export class InternalLinkProcessor {
       return managers.appPaymentsManager.getPaymentForm(inputInvoice).then((paymentForm) => {
         return createPaymentPopup({inputInvoice, paymentForm});
       }, (err) => {
-        if((err as ApiError).type === 'SLUG_INVALID') {
-          toastNew({langPackKey: 'PaymentInvoiceLinkInvalid'});
-        }
-
+        toastPaymentError(err as ApiError, 'invoice link error', managers);
         throw err;
       });
     });
@@ -2080,11 +2079,16 @@ export class InternalLinkProcessor {
   };
 
   public processStarsTopupLink = async(link: InternalLink.InternalLinkStarsTopup) => {
-    const middlewareHelper = getMiddleware();
-    const balance = +(await prefetchStars(middlewareHelper.get()));
-    middlewareHelper.destroy();
+    let balance: number;
+    try {
+      balance = +(await prefetchStars());
+    } catch(err) {
+      toastError(err as ApiError, 'stars balance error');
+      return;
+    }
 
     const purpose = link.purpose || 'topup';
+    const onTopup = (stars: number) => toastNew({langPackKey: 'Stars.TopUp.Acquired', langPackArguments: [stars]});
 
     const itemPrice = +link.balance;
     if(balance >= itemPrice) {
@@ -2093,10 +2097,8 @@ export class InternalLinkProcessor {
         langPackArguments: [
           anchorCallback(() => {
             hideToast();
-            const popup = showStarsPopup({
-              onTopup: () => {
-                popup.hide();
-              },
+            showStarsPopup({
+              onTopup,
               purpose
             });
           })
@@ -2105,11 +2107,9 @@ export class InternalLinkProcessor {
       return;
     }
 
-    const popup = showStarsPopup({
+    showStarsPopup({
       itemPrice,
-      onTopup: () => {
-        popup.hide();
-      },
+      onTopup,
       purpose
     });
   };

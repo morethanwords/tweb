@@ -29,7 +29,11 @@ function setup(fail: {upload?: number[], cancel?: number[], uploadMedia?: number
     const send = async() => {
       if(fail.slow?.includes(idx)) await pause(10);
       if(fail.upload?.includes(idx)) throw {type: 'FILE_PART_INVALID'};
-      if(fail.cancel?.includes(idx)) throw {type: 'UPLOAD_CANCELED'};
+      if(fail.cancel?.includes(idx)) {
+        // * its pending record goes with it, as in cancelPendingMessage
+        delete (manager as any).pendingByRandomId[message.random_id!];
+        throw {type: 'UPLOAD_CANCELED'};
+      }
       return {_: 'inputMediaUploadedPhoto', file: {name: 'f' + idx}, pFlags: {}};
     };
     return {message, send} as any;
@@ -109,6 +113,28 @@ describe('an album with a file that cannot be sent', () => {
 
     expect(calls).toEqual([]);
     expect(messages.map((message) => message.error)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('the stars held for an album', () => {
+  test.each([
+    ['one file cancelled', {cancel: [1]}, 100],
+    ['every file cancelled', {cancel: [0, 1, 2]}, 300],
+    ['an upload failed', {upload: [1]}, 300],
+    ['all sent', {}, undefined]
+  ])('%s: what is not sent is let go', async(_name, fail, released) => {
+    const {manager} = setup(fail);
+
+    await manager.sendGrouped({
+      peerId,
+      sendFileDetails: files(3),
+      confirmedPaymentResult: {reservationId: 'held', starsAmount: 100, canUndo: true}
+    }).catch(() => {});
+    manager.sendQueuedPaidMessages(peerId);
+    await pause(0);
+
+    const {releaseReservedStars} = (manager as any).apiUpdatesManager;
+    expect(releaseReservedStars.mock.calls).toEqual(released ? [['held', released]] : []);
   });
 });
 

@@ -1,5 +1,6 @@
 import {Component, createSignal, JSX, onMount, Show} from 'solid-js';
 import {formatFullSentTime} from '@helpers/date';
+import formatStarsIncome from '@helpers/formatStarsIncome';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpAsChild from '@helpers/dom/findUpAsChild';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';

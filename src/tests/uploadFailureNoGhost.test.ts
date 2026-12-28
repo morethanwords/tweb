@@ -21,7 +21,7 @@ function setup(typed: () => unknown = () => undefined) {
   } as any);
   vi.spyOn(manager, 'beforeMessageSending').mockImplementation((message) => {
     pendingByRandomId[message.random_id!] = {peerId, tempId: message.mid};
-    void message.send!();
+    void message.send?.(); // * a payment that can be undone has the queue send it
     return undefined;
   });
   const cancelPendingMessage = vi.spyOn(manager, 'cancelPendingMessage').mockImplementation((randomId) => {
@@ -110,6 +110,44 @@ describe('a file whose upload stops', () => {
       message.error = {type: 'FILE_PART_INVALID'} as any;
     });
     expect(cancelPendingMessage).toHaveBeenCalledWith('1');
+  });
+});
+
+describe('the stars held for a file that is not sent are let go', () => {
+  const confirmedPaymentResult = {reservationId: 'held', starsAmount: 100, canUndo: true};
+  const released = (manager: ReturnType<typeof setup>['manager']) => (manager as any).apiUpdatesManager.releaseReservedStars.mock.calls;
+
+  test.each(['UPLOAD_CANCELED', 'FILE_PART_INVALID'])('its upload stopped by %s', async(type) => {
+    const {manager, upload} = setup();
+    await collectUnhandledRejections(async() => {
+      await manager.sendFile({peerId, file: new File(['x'], 'a.txt'), confirmedPaymentResult});
+      manager.sendQueuedPaidMessages(peerId);
+      upload.reject({type});
+      await pause(0);
+    });
+    expect(released(manager)).toEqual([['held', 100]]);
+  });
+
+  test('a photo refused for its dimensions', async() => {
+    const {manager, invokeApi, upload, onMessagesSendError} = setup();
+    vi.mocked(manager.makeDocumentAndMetaForSendingFile).mockReturnValue({
+      photo: {_: 'photo', id: '1', sizes: []},
+      apiFileName: 'a.jpg',
+      fileType: 'image/jpeg',
+      attachType: 'photo',
+      attributes: []
+    } as any);
+    const error = {type: 'PHOTO_INVALID_DIMENSIONS'};
+    invokeApi.mockRejectedValue(error);
+
+    await collectUnhandledRejections(async() => {
+      await manager.sendFile({peerId, file: new File(['x'], 'a.jpg'), isMedia: true, confirmedPaymentResult});
+      manager.sendQueuedPaidMessages(peerId);
+      upload.resolve({_: 'inputFile', id: '1', parts: 1, name: 'a.jpg', md5_checksum: ''});
+      await pause(0);
+    });
+    expect(onMessagesSendError).toHaveBeenCalledWith(expect.anything(), error, undefined);
+    expect(released(manager)).toEqual([['held', 100]]);
   });
 });
 

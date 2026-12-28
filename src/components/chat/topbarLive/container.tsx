@@ -7,7 +7,7 @@ import {AppManagers} from '@lib/managers';
 import Chat from '@components/chat/chat';
 import ChatTopbar from '@components/chat/topbar';
 import {NULL_PEER_ID} from '@appManagers/constants';
-import {ChatFull, GroupCall, InputGroupCall, Chat as MTChat} from '@layer';
+import {ChatFull, InputGroupCall, Chat as MTChat} from '@layer';
 import {useChat} from '@stores/peers';
 import {useFullPeer} from '@stores/fullPeers';
 import {i18n} from '@lib/langPack';
@@ -39,22 +39,19 @@ function LivePlateBody(props: {
       (c as MTChat.channel).pFlags.call_not_empty
     );
   });
+  // * read here, not in the fetcher: a full peer refreshed in place is the same object, only its `call` is new
+  const inputCall = () => (fullPeer() as ChatFull.channelFull)?.call;
   const [fullCall] = createResource(
-    fullPeer,
-    async(fullPeer) => {
-      const inputGroupCall = (fullPeer as ChatFull.channelFull)?.call;
-      if(!inputGroupCall) return;
-
+    inputCall,
+    async(inputGroupCall) => {
       const fullCall = await rootScope.managers.appGroupCallsManager.getGroupCallFull(
         (inputGroupCall as InputGroupCall.inputGroupCall).id
-      );
-      return fullCall && (fullCall as GroupCall.groupCall).pFlags.rtmp_stream ?
-        fullCall as GroupCall.groupCall :
-        undefined;
+      ).catch((): undefined => undefined);
+      return fullCall?._ === 'groupCall' && fullCall.pFlags.rtmp_stream ? fullCall : undefined;
     }
   );
   const shouldShow = createMemo(() => {
-    return !!(isCallActive() && currentCall.peerId() !== props.peerId() && fullCall());
+    return !!(isCallActive() && currentCall.peerId() !== props.peerId() && fullCall() && fullCall()!.id === (inputCall() as InputGroupCall.inputGroupCall)?.id);
   });
 
   subscribeOn(rootScope)('group_call_update', async(call) => {

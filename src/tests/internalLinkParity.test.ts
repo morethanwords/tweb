@@ -1280,7 +1280,10 @@ describe('invoice links', () => {
   });
 
   test.each([
-    ['SLUG_INVALID', 'PaymentInvoiceLinkInvalid']
+    ['INVOICE_ALREADY_PAID', 'PaymentAlreadyPaid'],
+    ['SUBSCRIPTION_ALREADY_ACTIVE', 'PaymentAlreadySubscribed'],
+    ['SLUG_INVALID', 'PaymentInvoiceLinkInvalid'],
+    ['BOT_INVALID', 'Error.AnError']
   ])('say why the form did not open: %s', async(type, langPackKey) => {
     mocks.getPaymentForm.mockRejectedValueOnce({type});
 

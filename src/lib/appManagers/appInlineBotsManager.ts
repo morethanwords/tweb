@@ -9,7 +9,7 @@ import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyPhoto} from '@appManagers/appPhotosManager';
 import type {MyTopPeer} from '@appManagers/appUsersManager';
 import type {AppMessagesManager} from '@appManagers/appMessagesManager';
-import {BotInlineResult, Document, GeoPoint, InputGeoPoint, MessageMedia, Photo} from '@layer';
+import {BotInlineResult, Document, GeoPoint, InputCheckPasswordSRP, InputGeoPoint, MessageMedia, Photo} from '@layer';
 import insertInDescendSortedArray from '@helpers/array/insertInDescendSortedArray';
 import {AppManager} from '@appManagers/manager';
 import getPhotoMediaInput from '@appManagers/utils/photos/getPhotoMediaInput';
@@ -117,7 +117,7 @@ export class AppInlineBotsManager extends AppManager {
     this.appDraftsManager.setDraft(peerId, threadId, message);
   }
 
-  public callbackButtonClick(peerId: PeerId, mid: number, data?: Uint8Array, game?: boolean) {
+  public callbackButtonClick(peerId: PeerId, mid: number, data?: Uint8Array, game?: boolean, password?: InputCheckPasswordSRP) {
     const message = this.appMessagesManager.getMessageByPeer(peerId, mid);
     // an anchored ephemeral message keeps the anchor mid, but its keyboard is the bot's: buttons answer by ephemeral id
     if(
@@ -125,7 +125,8 @@ export class AppInlineBotsManager extends AppManager {
       this.appMessagesManager.isEphemeralMessage(message) ||
       this.appMessagesManager.isAnchoredEphemeralMessage(message)
     ) {
-      if(game) {
+      // * the first press of a button that takes the password has none in it yet (`pressWithPassword`)
+      if(game || (password && password._ !== 'inputCheckPasswordEmpty')) {
         return Promise.resolve(undefined);
       }
 
@@ -140,7 +141,8 @@ export class AppInlineBotsManager extends AppManager {
       peer: this.appPeersManager.getInputPeerById(peerId),
       msg_id: getServerMessageId(mid)!,
       data,
-      game
+      game,
+      password
     }, {/* timeout: 1,  */stopTime: -1, noErrorBox: true});
   }
 
@@ -189,14 +191,11 @@ export class AppInlineBotsManager extends AppManager {
         entities: inlineResult.send_message.entities
       });
     } else {
-      let caption = '';
-      let widgetCaption: Parameters<AppMessagesManager['sendOther']>[0]['caption'];
+      let caption: Parameters<AppMessagesManager['sendOther']>[0]['caption'];
       let inputMedia: Parameters<AppMessagesManager['sendOther']>[0]['inputMedia'], messageMedia: MessageMedia | undefined;
       const sendMessage = inlineResult.send_message;
       switch(sendMessage._) {
         case 'botInlineMessageMediaAuto': {
-          caption = sendMessage.message;
-
           if(inlineResult.type === 'game') {
             let gamePhoto: Photo = {_: 'photoEmpty', id: 0};
             let gameDocument: Document | undefined;
@@ -221,6 +220,9 @@ export class AppInlineBotsManager extends AppManager {
             };
             break;
           }
+
+          caption = {message: sendMessage.message, entities: sendMessage.entities};
+          options.invertMedia = !!sendMessage.pFlags.invert_media;
 
           if(inlineResult._ === 'botInlineMediaResult') {
             const {document, photo} = inlineResult;
@@ -296,7 +298,7 @@ export class AppInlineBotsManager extends AppManager {
         // a widget sent from the results: the message shows it from the start, with its caption; its flags come with the
         // server's
         case 'botInlineMessageWidget': {
-          widgetCaption = {message: sendMessage.message, entities: sendMessage.entities};
+          caption = {message: sendMessage.message, entities: sendMessage.entities};
           options.invertMedia = !!sendMessage.pFlags.invert_media;
           messageMedia = {
             _: 'messageMediaWidget',
@@ -338,7 +340,7 @@ export class AppInlineBotsManager extends AppManager {
         };
       }
 
-      this.appMessagesManager.sendOther({...options, peerId, inputMedia, caption: widgetCaption});
+      this.appMessagesManager.sendOther({...options, peerId, inputMedia, caption});
     }
 
     return true;

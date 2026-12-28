@@ -1,18 +1,21 @@
 import tonePopupShellStyles from '@/scss/modulePartials/tonePopupShell.module.scss';
+import A11yButton from '@components/a11yButton';
 import {AutoHeight} from '@components/autoHeight';
 import EmojiDocumentIcon from '@components/emojiDocumentIcon';
 import {IconTsx} from '@components/iconTsx';
 import MediaHeader from '@components/mediaHeader';
 import PopupElement from '@components/popups/indexTsx';
-import ripple from '@components/ripple';
+import toastError from '@components/toastError';
 import Scrollable from '@components/scrollable2';
 import {Skeleton} from '@components/skeleton';
 import Space from '@components/space';
-import {keepMe} from '@helpers/keepMe';
+import Modes from '@config/modes';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {createMutation} from '@helpers/solid/createMutation';
 import {I18nTsx} from '@helpers/solid/i18n';
-import {AiComposeTone} from '@layer';
+import {AiComposeTone, AiComposeToneExample} from '@layer';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {LangPackKey} from '@lib/langPack';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {batch, createMemo, createResource, createSignal, Match, Show, Switch} from 'solid-js';
@@ -20,8 +23,6 @@ import {Transition} from 'solid-transition-group';
 import {CreatorLink} from '../creatorLink';
 import {useMaxSavedTones} from '../limits';
 import styles from './styles.module.scss';
-
-keepMe(ripple);
 
 
 export type ViewTonePopupProps = {
@@ -34,18 +35,31 @@ const ViewTonePopup = (props: ViewTonePopupProps) => {
   const {rootScope, toastNew, confirmationPopup, wrapRichText, useAppConfig, PeerTitleTsx, appImManager} = useHotReloadGuard();
 
   const appConfig = useAppConfig();
-  const maxNum = () => appConfig.aicompose_tone_examples_num || 3;
+  // * examples are numbered from 0, and the style comes with that one when it has any
+  const lastNum = () => (appConfig.aicompose_tone_examples_num || 3) - 1;
   const maxSavedTones = useMaxSavedTones();
 
   const [show, setShow] = createSignal(true);
+  let comparisonRef!: HTMLDivElement;
 
   const [docId, setDocId] = createSignal(props.tone.emoji_id);
-  const [exampleNum, setExampleNum] = createSignal(props.tone.example_english ? 1 : 0);
-  const [canFetch, setCanFetch] = createSignal(exampleNum() === 0);
+  const [exampleNum, setExampleNum] = createSignal(0);
+  const [canFetch, setCanFetch] = createSignal(!props.tone.example_english);
 
-  const [example] = createResource(
+  const [example] = createResource<AiComposeToneExample, number>(
     () => canFetch() ? exampleNum() : undefined,
-    (num) => rootScope.managers.aiTonesManager.fetchExample(props.tone, num),
+    (num, {value}) => {
+      const managers = bindManagersToSession(rootScope.managers);
+      return managers.aiTonesManager.fetchExample(props.tone, num).catch((err: ApiError) => {
+        toastError(err, 'fetch tone example error', managers);
+        // * the example shown before stays, and the next press asks for this one again, as tdesktop does
+        batch(() => {
+          setExampleNum(num - 1);
+          setCanFetch(false);
+        });
+        return value!;
+      });
+    },
     {initialValue: props.tone.example_english} as {}
   );
 
@@ -75,7 +89,7 @@ const ViewTonePopup = (props: ViewTonePopupProps) => {
   });
 
   const onAnotherExample = () => {
-    if(exampleNum() >= maxNum()) return;
+    if(example.loading || exampleNum() >= lastNum()) return;
     batch(() => {
       setExampleNum(exampleNum() + 1);
       setCanFetch(true);
@@ -103,11 +117,13 @@ const ViewTonePopup = (props: ViewTonePopupProps) => {
       <AutoHeight>
         <Transition name='fade-2' mode='outin'>
           <Show
-            when={example.state === 'ready' && (props.final ? example().to : example().from)}
+            when={example.state === 'ready' && (props.final ? example()?.to : example()?.from)}
             fallback={
-              <div class={styles.comparisonContentSkeletonWrapper}>
-                <Skeleton.Div secondary class={styles.comparisonContentSkeleton} />
-              </div>
+              <Show when={example.loading}>
+                <div class={styles.comparisonContentSkeletonWrapper}>
+                  <Skeleton.Div secondary class={styles.comparisonContentSkeleton} />
+                </div>
+              </Show>
             }
             keyed
           >
@@ -164,15 +180,24 @@ const ViewTonePopup = (props: ViewTonePopupProps) => {
 
         <Space amount='1rem' />
 
-        <div class={styles.comparison}>
+        <div ref={comparisonRef} class={styles.comparison} tabIndex={Modes.a11y ? -1 : undefined}>
           <div class={styles.comparisonHeader}>
             <I18nTsx key="AiEditor.ViewStyle.Before" />
-            <Transition name='fade-2'>
-              <Show when={exampleNum() < maxNum()}>
-                <div class={styles.anotherExampleButton} onClick={onAnotherExample} use:ripple>
+            <Transition
+              name='fade-2'
+              duration={200}
+              onAfterExit={() => Modes.a11y && refocusIfLost(comparisonRef, {focusVisible: false})}
+            >
+              <Show when={exampleNum() < lastNum()}>
+                <A11yButton
+                  ripple
+                  class={styles.anotherExampleButton}
+                  onClick={onAnotherExample}
+                  aria-disabled={example.loading}
+                >
                   <IconTsx icon="flip" />
                   <I18nTsx key="AiEditor.ViewStyle.AnotherExample" />
-                </div>
+                </A11yButton>
               </Show>
             </Transition>
           </div>

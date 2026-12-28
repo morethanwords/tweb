@@ -864,6 +864,10 @@ export class AppReactionsManager extends AppManager {
       this.appMessagesManager.getMessageByPeer(message.peerId, message.mid) as Message.message | undefined :
       undefined;
     if(!storedMessage || storedMessage.peerId === undefined || storedMessage.mid === undefined) {
+      if(reservationId) { // deleted before the stars were sent
+        this.apiUpdatesManager.releaseReservedStars(reservationId, count);
+      }
+
       return;
     }
 

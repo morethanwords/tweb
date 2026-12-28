@@ -33,12 +33,14 @@ import {
 } from '@components/wrappers/buttonTypes';
 import {copyUrlButtonAnchor, createUrlButtonAnchor} from '@components/wrappers/urlButtonAnchor';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 
 export type AnyKeyboardButton = KeyboardButton | KeyboardInlineButton;
 
 export type KeyboardButtonHandler = {
   text: DocumentFragment | HTMLElement,
-  onClick?: (e: Event) => void,
+  /** `false` is a press refused: nothing was sent */
+  onClick?: (e: Event) => unknown,
   icon?: Icon,
   as: 'button' | 'a',
   classNames: string[],
@@ -393,19 +395,32 @@ function getButtonTypeHandler({
         // for the user's next message. The text goes where the keyboard was shown: in a topic
         // that is the topic — without it a group's General gets it, and a bot's private chat with
         // topics opens a new one for it
-        result.onClick = () => {
+        result.onClick = async() => {
+          // * the next chat is on its way, and the keyboard is of the one being left
+          if(chat.input?.isSendHeldByOpening()) return false;
+          const managers = bindManagersToSession(rootScope.managers);
+          const {threadId} = chat;
           const ephemeralSnapshot = chat.input?.getEphemeralSendingSnapshot();
+          const answersEphemeral = !!messageMid && isEphemeralMessageId(messageMid);
+          // * slow mode does not hold what only the bot gets (tdesktop's wouldSend)
+          const isEphemeral = !!ephemeralSnapshot || answersEphemeral || chat.input?.getEphemeralCommandResolution(label).state !== 'none';
+          if(!isEphemeral && await chat.input?.showSlowModeTooltipIfNeeded()) return false;
+
           const replyToKeyboard = messageMid && (
-            isEphemeralMessageId(messageMid) ||
+            answersEphemeral ||
             (!ephemeralSnapshot && !peerId.isUser())
           ) ? {replyToMsgId: messageMid} : undefined;
-          rootScope.managers.appMessagesManager.sendText({
+          const confirmedPaymentResult = await chat.input?.prepareStarsForText(label, isEphemeral, peerId);
+          if(confirmedPaymentResult === PAYMENT_REJECTED) return false;
+
+          managers.appMessagesManager.sendText({
             ...ephemeralSnapshot,
             ...replyToKeyboard,
             peerId,
-            threadId: chat.threadId,
+            threadId,
             text: label,
-            noMarkdown: true
+            noMarkdown: true,
+            confirmedPaymentResult
           });
         };
       }
@@ -526,11 +541,17 @@ export default function wrapKeyboardButton(options: {
   const handler = getKeyboardButtonHandler(options);
   if(!handler) return;
 
-  const {onClick: _onClick} = options;
+  const {onClick: _onClick, button} = options;
+  const onClick = button.type._ === 'buttonTypeDefault' ?
+    // * the keyboard is still there while the text waits to be let through: a second press would ask for the price twice
+    wrapAsyncClickHandler(async(e: Event) => {
+      if(await handler.onClick?.(e) !== false) _onClick?.();
+    }) :
+    _onClick && ((e: Event) => (_onClick(), handler.onClick?.(e)));
   return ReplyMarkupLayout.Button({
     children: handler.text,
     class: classNames(...handler.classNames),
-    onClick: _onClick ? (e) => (_onClick(), handler.onClick?.(e)) : handler.onClick!,
+    onClick: onClick ?? handler.onClick!,
     icon: handler.icon,
     ref: (ref) => {
       handler.refCallbacks.forEach((cb) => cb(ref));

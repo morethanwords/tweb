@@ -1761,6 +1761,12 @@ export class AppUsersManager extends AppManager {
         } : {},
         saved_peer_id: this.appPeersManager.getOutputPeer(userId.toPeerId())
       });
+    } else if(!requirePayment) {
+      // * the chat's Remove Fee bar reads it from here each time the chat opens
+      this.appProfileManager.modifyCachedFullUser(userId, ({settings}) => {
+        if(!settings?.charge_paid_message_stars) return false;
+        delete settings.charge_paid_message_stars;
+      });
     }
 
     return result;

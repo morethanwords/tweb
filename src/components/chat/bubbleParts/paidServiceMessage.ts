@@ -18,7 +18,6 @@ export default function addPaidServiceMessage({isAnyGroup, bubble, message, our,
   assumeType<Message.message>(message);
 
   const paidStars = Number(message.paid_message_stars)
-  const repayRequest = message.repayRequest;
 
   if(paidStars && !isAnyGroup) return (async() => {
     bubble.classList.add('has-fake-service', 'is-forced-rounded');
@@ -30,7 +29,7 @@ export default function addPaidServiceMessage({isAnyGroup, bubble, message, our,
     const messageCount = groupedMessages?.length || 1;
     const totalStars = paidStars * messageCount;
 
-    const i18nElement = repayRequest ?
+    const i18nElement = message.error ?
       i18n('PaidMessages.FailedToPayForMessage', [messageCount, i18n('Stars', [totalStars])]) :
       our ?
         i18n('PaidMessages.YouPaidToSendMessages', [messageCount, i18n('Stars', [totalStars])]) :

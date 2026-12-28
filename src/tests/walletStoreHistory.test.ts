@@ -11,7 +11,7 @@ const fake = vi.hoisted(() => {
     getStatus: async() => ({presence: 'ready', date: Date.now(), state: {_: 'walletState', address: 'EQ-wallet', balance: '5000000000'}}),
     getCachedStatus: async(): Promise<any> => undefined,
     getRememberedStatus: async(): Promise<any> => undefined,
-    getRates: async(): Promise<any> => undefined,
+    getRates: async(): Promise<any> => ({rates: {}, date: 0}),
     getHistoryCache: async(): Promise<any> => undefined,
     getTransactions: (offset: string): Promise<Page> => new Promise<Page>((resolve) => pages.push({offset, resolve})),
     getNfts: async() => ({items: [] as any[], next_offset: ''}),
@@ -34,7 +34,7 @@ const fake = vi.hoisted(() => {
     resolvePendingSend: async(): Promise<any> => undefined
   };
 
-  return {pages, nft: nft as WalletNftItem, wallet, users, session};
+  return {pages, nft: nft as WalletNftItem, wallet, users, session, sendSettled: Promise.resolve()};
 });
 
 vi.mock('@lib/rootScope', () => ({default: {
@@ -53,9 +53,11 @@ vi.mock('@lib/wallet/stream', () => ({
   normalizeWalletHash: (hash: string) => hash
 }));
 vi.mock('@components/wallet/fiat', () => ({readWalletCurrency: () => 'USD', writeWalletCurrency: () => {}}));
-vi.mock('@components/wallet/sendAnimation', () => ({waitWalletSendSettled: async() => {}}));
+vi.mock('@components/wallet/sendAnimation', () => ({waitWalletSendSettled: () => fake.sendSettled}));
 
 import '@helpers/peerIdPolyfill';
+import deferredPromise from '@helpers/cancellablePromise';
+import {resetDocumentVisibility, setDocumentVisibility} from '@/tests/helpers/documentVisibility';
 import {createWalletStore, WalletStore} from '@components/wallet/store';
 import {getRecentRecipients} from '@components/wallet/recipient';
 
@@ -87,6 +89,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => {
   dispose?.();
   dispose = undefined;
+  fake.sendSettled = Promise.resolve();
   fake.pages.length = 0;
   Object.assign(fake.wallet, defaultWallet);
   Object.assign(fake.session, defaultSession);
@@ -121,6 +124,103 @@ describe('the wallet window\'s history', () => {
     store.history.loadMore();
     expect(fake.pages[2].offset).toBe('new-next');
   });
+});
+
+describe('a transfer still shown as sending', () => {
+  const sent = (id: string, date: number) => ({
+    ...transaction(id, date),
+    peer: {_: 'walletTransactionPeerAddress', address: 'EQ-recipient'}
+  }) as any as WalletTransaction;
+
+  it('is one row with its transaction until it ends, and hides no other transfer', async() => {
+    const now = Math.floor(Date.now() / 1000);
+    let store!: WalletStore;
+    dispose = createRoot((dispose) => {
+      store = createWalletStore();
+      return dispose;
+    });
+    await settle();
+    store.pending.add({id: 'send-1', nanograms: '1000000000', address: 'EQ-recipient', date: now * 1000, msgHash: 'msg-1'});
+    fake.pages.pop()!.resolve({transactions: [sent('new', now), sent('old', now - 600)], next_offset: ''});
+    await settle();
+    expect(store.history.items().map((item) => item.key)).toEqual(['pending_send-1', 'old']);
+
+    store.pending.update('send-1', {failed: true});
+    expect(store.history.items().map((item) => item.key)).toEqual(['pending_send-1', 'new', 'old']);
+  });
+
+  it('is one row as soon as the server says which of two transactions is its own', async() => {
+    const now = Math.floor(Date.now() / 1000);
+    let end!: () => void;
+    fake.sendSettled = new Promise<void>((resolve) => end = resolve);
+    const other = sent('other', now), own = sent('own', now);
+    const found = deferredPromise<{transactions: WalletTransaction[]}>();
+    fake.wallet.getTransactionsByMsgHash = () => found;
+    let store!: WalletStore;
+    dispose = createRoot((dispose) => {
+      store = createWalletStore();
+      return dispose;
+    });
+    await settle();
+    store.pending.add({id: 'send-1', nanograms: '1000000000', address: 'EQ-recipient', date: now * 1000, msgHash: 'msg-1'});
+    fake.pages.pop()!.resolve({transactions: [other, own], next_offset: ''});
+    await settle();
+    expect(store.history.items().map((item) => item.key)).toEqual(['pending_send-1', 'other', 'own']);
+
+    found.resolve({transactions: [own]});
+    await vi.waitFor(() => expect(store.history.items().map((item) => item.key)).toEqual(['pending_send-1', 'other']), {timeout: 5000});
+    end();
+    await settle();
+    expect(store.history.items().map((item) => item.key)).toEqual(['other', 'own']);
+  });
+
+  it('leaves the same transfer sent just before it on the list', async() => {
+    const now = Math.floor(Date.now() / 1000);
+    const first = sent('first', now - 5);
+    fake.wallet.getTransactionsByMsgHash = async() => ({transactions: [first]});
+    let store!: WalletStore;
+    dispose = createRoot((dispose) => {
+      store = createWalletStore();
+      return dispose;
+    });
+    await settle();
+    fake.pages.pop()!.resolve({transactions: [], next_offset: ''});
+    await settle();
+    const send = (id: string, msgHash?: string) => store.pending.add({id, nanograms: '1000000000', address: 'EQ-recipient', date: now * 1000, msgHash});
+    send('send-1', 'msg-1');
+    await vi.waitFor(() => expect(store.history.items().map((item) => item.key)).toEqual(['first']), {timeout: 5000});
+
+    send('send-2');
+    expect(store.history.items().map((item) => item.key)).toEqual(['pending_send-2', 'first']);
+  });
+});
+
+it('takes the new rate while the window stays open, and keeps the last one through a failure', async() => {
+  vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+  setDocumentVisibility('visible');
+  try {
+    fake.wallet.getRates = async() => ({rates: {USD: 1}, date: 1});
+    let store!: WalletStore;
+    dispose = createRoot((dispose) => {
+      store = createWalletStore();
+      return dispose;
+    });
+    await settle();
+    expect(store.fiatPerGram()).toBe(1);
+
+    fake.wallet.getRates = async() => ({rates: {USD: 2}, date: 2});
+    vi.advanceTimersByTime(5000);
+    await settle();
+    expect(store.fiatPerGram()).toBe(2);
+
+    fake.wallet.getRates = async() => {throw new Error('no network');};
+    vi.advanceTimersByTime(5000);
+    await settle();
+    expect(store.fiatPerGram()).toBe(2);
+  } finally {
+    resetDocumentVisibility();
+    vi.useRealTimers();
+  }
 });
 
 describe('the wallet the window draws from disk', () => {

@@ -30,7 +30,7 @@ import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import numberThousandSplitter, {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import {makeTime} from '@components/chat/utils';
 import {useAppConfig} from '@stores/appState';
-import {formatNanoton} from '@helpers/paymentsWrapCurrencyAmount';
+import {formatNanoton, NANOTON_DECIMALS} from '@helpers/nanoton';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {isWidgetRenderingEnabled} from '@lib/widgetSandbox/payload';
 import withTimeout from '@helpers/schedulers/withTimeout';

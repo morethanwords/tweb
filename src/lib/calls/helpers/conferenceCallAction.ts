@@ -1,5 +1,6 @@
 import {LangPackKey} from '@lib/langPack';
 import {MessageAction} from '@layer';
+import getPeerId from '@appManagers/utils/peers/getPeerId';
 
 export type ConferenceCallState = 'invitation' | 'active' | 'missed' | 'hangup';
 
@@ -11,6 +12,15 @@ export function getConferenceCallState(
   if(action.pFlags.missed) return 'missed';
   if(action.pFlags.active) return 'active';
   return 'invitation';
+}
+
+/** Everyone the call was with, oneself perhaps among them: `peerId` is the private chat its message is in. */
+export function getConferenceCallPeerIds(
+  action: MessageAction.messageActionConferenceCall,
+  peerId?: PeerId
+): PeerId[] {
+  const peerIds = [peerId, ...(action.other_participants || []).map((peer) => getPeerId(peer))];
+  return [...new Set(peerIds.filter((peerId): peerId is PeerId => !!peerId))];
 }
 
 // This label is shared by the call bubble and the plain-text previews in chat lists, replies and notifications.

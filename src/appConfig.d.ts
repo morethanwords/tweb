@@ -137,6 +137,7 @@ export interface MTAppConfig {
   message_primary_edited_date?:              boolean;
   message_typing_draft_ttl?:                 number;
   agent_bot_ids?:                            (number | string)[];
+  whitelisted_bots?:                         (number | string)[];
   stories_pinned_to_top_count_max?:          number;
   stars_paid_post_amount_max?:               number;
   stars_gifts_enabled?:                      boolean;
@@ -157,6 +158,7 @@ export interface MTAppConfig {
   stars_suggested_post_commission_permille?: number;
   stars_suggested_post_future_max?:          number;
   stars_suggested_post_future_min?:          number;
+  ton_suggested_post_commission_permille?:   number;
   web_app_allowed_protocols?:                string[];
   todo_item_length_max?:                     number;
   todo_items_max?:                           number;
@@ -167,6 +169,9 @@ export interface MTAppConfig {
   verify_age_country?:                       string;
   ton_usd_rate?:                             number;
   ton_topup_url?:                            string;
+  ton_stakedice_stake_amount_min?:           number;
+  ton_stakedice_stake_amount_max?:           number;
+  ton_stakedice_stake_suggested_amounts?:    number[];
   ton_blockchain_explorer_url?:              string;
   wallet_available?:                         boolean;
   wallet_transfer_min_nanos?:                number;

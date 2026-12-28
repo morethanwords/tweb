@@ -1,5 +1,5 @@
 import Icon from '@components/icon';
-import Currencies from '@config/currencies';
+import Currencies, {Currency} from '@config/currencies';
 import I18n from '@lib/langPack';
 import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
 import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
@@ -30,6 +30,16 @@ function number_format(number: any, decimals: any, dec_point: any, thousands_sep
 }
 
 export {GRAM_CURRENCY_SYMBOL, formatNanoton, nanotonToJsNumber, parseNanotonFromDecimal} from '@helpers/nanoton';
+
+/** A currency added to the server's list later than to ours is shown by its code */
+export function getCurrencyData(currency: string): Currency {
+  return Currencies[currency] ?? {
+    ...Currencies.USD,
+    symbol: currency,
+    native: currency,
+    space_between: true
+  };
+}
 
 /** What is paid or asked for: a price in TON is not rounded, as it is elsewhere */
 export function paymentsWrapExactPrice<T extends boolean = false>(amount: number | string, currency: string, plain?: T) {
@@ -70,10 +80,7 @@ export default function paymentsWrapCurrencyAmount<T extends boolean = false>(
 
   const isNegative = amount < 0;
 
-  const currencyData = Currencies[currency];
-  if(!currencyData) {
-    throw new Error('CURRENCY_WRAP_INVALID');
-  }
+  const currencyData = getCurrencyData(currency);
 
   const amountExp = amount / Math.pow(10, currencyData.exp);
 

@@ -28,6 +28,7 @@ import createMiddleware from '@helpers/solid/createMiddleware';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import canSharePreparedMessageTo from '@appManagers/utils/inlineBots/canSharePreparedMessageTo';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import PaidMessagesInterceptor, {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 
 export default function showWebAppPreparedMessagePopup(options: {
   message: MessagesPreparedInlineMessage.messagesPreparedInlineMessage,
@@ -60,6 +61,11 @@ export default function showWebAppPreparedMessagePopup(options: {
       return false;
     }
 
+    const confirmedPaymentResult = await PaidMessagesInterceptor.prepareStarsForPayment({messageCount: 1, peerId: chosenPeerId});
+    if(confirmedPaymentResult === PAYMENT_REJECTED) {
+      return false;
+    }
+
     const {appImManager} = hotReloadGuard;
     await appImManager.setInnerPeer({peerId: chosenPeerId});
     // * the chat on screen can be another one by now (a link opened meanwhile, a click): its sender, topic and reply
@@ -70,7 +76,8 @@ export default function showWebAppPreparedMessagePopup(options: {
     const sent = await managers.appInlineBotsManager.sendInlineResult(chosenPeerId, botId, queryAndResultIds, {
       inlineResult: message.result,
       ...(isChosenChat ? chat.getMessageSendingParams() : undefined),
-      clearDraft: true
+      clearDraft: true,
+      confirmedPaymentResult
     });
 
     if(!sent) {

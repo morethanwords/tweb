@@ -64,6 +64,9 @@ import {fileNameFromUserString} from '@helpers/string/bidiControls';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
 import playHapticFeedback from '@helpers/playHapticFeedback';
+import isPressedInFrame from '@helpers/dom/isPressedInFrame';
+import isWhitelistedBot from '@appManagers/utils/bots/isWhitelistedBot';
+import {useAppConfig} from '@stores/appState';
 
 const SANDBOX_ATTRIBUTES = [
   'allow-scripts',
@@ -144,6 +147,8 @@ export function getWebAppCacheKey(options: Partial<RequestWebViewOptions>, joinC
 
   return JSON.stringify(parts); // * a url holds '-' too: joined, it could pass for another key
 }
+
+const SECONDARY_BUTTON_POSITIONS = new Set<TelegramWebViewEventMap['web_app_setup_secondary_button']['position']>(['left', 'right', 'top', 'bottom']);
 
 const CONVERSATION_TYPES: Set<ChatType> = new Set([ChatType.Chat, ChatType.Discussion, ChatType.Saved]);
 
@@ -842,15 +847,16 @@ export default class WebApp {
       req_id
     };
 
-    if(this.isOnScreen() && this.attachMenuBot && !this.attachMenuBot.pFlags.inactive) try {
-      const permission = await navigator.permissions.query({
-        // @ts-ignore
-        name: 'clipboard-read'
-      });
-
-      if(permission.state === 'granted') {
-        result.data = await navigator.clipboard.readText();
-      }
+    // the browser's permission is the whole site's: without a press just made the app would read whatever is copied later
+    const {iframe} = this.telegramWebView;
+    // * the chat beside the app is in the same window: a press there is not the app's
+    const isPressed = isPressedInFrame(iframe) && this.body.contains(this.body.ownerDocument.activeElement);
+    const isTrusted = this.attachMenuBot && !this.attachMenuBot.pFlags.inactive ||
+      isWhitelistedBot(this.getPeerId().toUserId(), useAppConfig());
+    if(this.isOnScreen() && isPressed && isTrusted) try {
+      // * the browser asks for its own permission here, for as long as it has not been given
+      // * and lets only the window in focus read
+      result.data = await (iframe?.ownerDocument.defaultView ?? window).navigator.clipboard.readText();
     } catch(error) {
       console.error('clipboard read error', error);
     }
@@ -1354,7 +1360,11 @@ export default class WebApp {
       web_app_set_header_color: this.setHeaderColor,
       web_app_switch_inline_query: this.switchInlineQuery,
       web_app_setup_main_button: (opts) => this.setMainButtonState(opts),
-      web_app_setup_secondary_button: (opts) => this.setSecondaryButtonState(opts),
+      web_app_setup_secondary_button: (opts) => this.setSecondaryButtonState({
+        ...opts,
+        // * it becomes a class of the footer: any other word would put a class of the app's own on it
+        position: SECONDARY_BUTTON_POSITIONS.has(opts.position) ? opts.position : 'left'
+      }),
       web_app_setup_back_button: this.setupBackButton,
       web_app_setup_settings_button: this.setupSettingsButton,
       web_app_setup_closing_behavior: ({need_confirmation}) => this.isCloseConfirmationNeeded = !!need_confirmation,

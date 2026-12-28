@@ -505,7 +505,12 @@ export default class ReplyKeyboard extends EventListenerBase<{
 
     // * and is remembered so, as one the user closed, a persistent one too: a contact or a place sent by it is no text to
     // * mark it answered (`AppMessagesManager.mergeReplyKeyboard`), and it would open by itself again with the chat
-    const onClick = replyMarkup.pFlags?.single_use ? () => this.toggleByUser(false, false, true) : undefined;
+    // * only while its chat is on screen: a text waits to be let through before the keyboard goes
+    const {chat} = this.chatInput;
+    const key = chat.historyStorage?.key;
+    const onClick = replyMarkup.pFlags?.single_use ? () => {
+      if(chat.historyStorage?.key === key) this.toggleByUser(false, false, true);
+    } : undefined;
     const dispose = render(() => (
       <Scrollable
         class={ReplyKeyboard.BASE_CLASS + '-scrollable'}

@@ -172,7 +172,8 @@ export default class GifsMasonry {
   }
 
   public add(doc: MyDocument, appendTo = this.element) {
-    if(this.map.has(doc.id)) {
+    // * a cell of the caller's own is filled anyway, or a repeated GIF would leave it empty
+    if(appendTo === this.element && this.map.has(doc.id)) {
       return;
     }
 

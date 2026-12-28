@@ -68,6 +68,7 @@ const arc = (frame: (value: number) => Keyframe) => Array.from({length: 21}, (_,
 
 export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
   const wallet = useWallet();
+  const isCurrent = wallet.router.watchCurrent();
   const store = wallet.store;
   const address = () => store.friendlyAddress() || store.status().state?.address;
   const [layout, setLayout] = createSignal(receiveLayout(mediaSizes.isMobile ? getAppWindow().innerWidth : 420, windowHeight()));
@@ -332,6 +333,7 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
     setOpening(true);
     try {
       const session = await rootScope.managers.appWalletManager.createOnrampSession(value);
+      if(!isCurrent()) return;
       if(!session?.url || !wrapUrl(session.url).onclick) {
         throw new Error('wallet: the onramp link is not an app link');
       }
@@ -340,6 +342,7 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
       wallet.close();
       appImManager.openUrl(session.url);
     } catch(err) {
+      if(!isCurrent()) return;
       setOpening(false);
       showWalletAlert({title: 'Wallet.Receive.PurchaseFailedTitle', text: 'Wallet.Receive.PurchaseFailedText'});
     }

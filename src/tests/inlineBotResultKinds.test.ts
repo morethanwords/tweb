@@ -19,6 +19,7 @@ function makeManagers() {
       getPeerMigratedTo: (): PeerId | undefined => undefined,
       getInputPeerById: () => ({_: 'inputPeerUser', user_id: 42, access_hash: '1'})
     },
+    appPhotosManager: {getPhoto: (id: string) => ({_: 'photo', id})},
     apiManager: {invokeApiAfter},
     checkSendOptions: () => Promise.resolve({config: {}, appConfig: {}}),
     generateOutgoingMessage: () => message,
@@ -41,8 +42,14 @@ function makeManagers() {
     appGifsManager: {addRecentGif: noop}
   });
 
-  const pick = async(sendMessage: BotInlineMessage, options: {scheduleDate?: number, silent?: boolean} = {}) => {
-    const inlineResult: BotInlineResult.botInlineResult = {_: 'botInlineResult', id: 'r1', type: 'article', send_message: sendMessage};
+  const pick = async(
+    sendMessage: BotInlineMessage,
+    {inlineResult = {_: 'botInlineResult', id: 'r1', type: 'article', send_message: sendMessage}, ...options}: {
+      scheduleDate?: number,
+      silent?: boolean,
+      inlineResult?: BotInlineResult
+    } = {}
+  ) => {
     const sent = inlineBotsManager.sendInlineResult(PEER_ID, BOT_ID, 'q1_r1', {inlineResult, ...options});
     await vi.waitFor(() => expect(beforeMessageSending).toHaveBeenCalled());
     message.send();
@@ -88,5 +95,30 @@ describe('an inline bot result with no media of its own to draw', () => {
       query_id: 'q1',
       id: 'r1'
     }), expect.anything());
+  });
+});
+
+describe('a photo from an inline bot', () => {
+  it('shows its caption, formatted and placed as the bot asked, as soon as it is sent', async() => {
+    const {pick, message} = makeManagers();
+    const entities = [{_: 'messageEntityBold', offset: 0, length: 2}] as any;
+    const sendMessage: BotInlineMessage = {
+      _: 'botInlineMessageMediaAuto',
+      pFlags: {invert_media: true},
+      message: 'Hi',
+      entities
+    };
+
+    await pick(sendMessage, {inlineResult: {
+      _: 'botInlineMediaResult',
+      id: 'r1',
+      type: 'photo',
+      photo: {_: 'photo', id: '9', access_hash: '1', file_reference: new Uint8Array(), pFlags: {}, date: 1, sizes: [], dc_id: 2},
+      send_message: sendMessage
+    }});
+
+    expect(message.message).toBe('Hi');
+    expect(message.entities).toEqual(entities);
+    expect(message.pFlags.invert_media).toBe(true);
   });
 });

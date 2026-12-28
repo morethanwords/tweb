@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => {
 
   const listeners = new Map<string, Listener[]>();
   const unread = {count: 0};
+  const appSettings = {badgeCounter: {includeMuted: false, includeMutedFolders: true, countMessages: false}};
 
   const held: Array<() => void> = [];
   const holding = {on: false};
@@ -43,6 +44,7 @@ const mocks = vi.hoisted(() => {
   return {
     listeners,
     unread,
+    appSettings,
     held,
     holding,
     rootScope,
@@ -68,6 +70,11 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock('@lib/rootScope', () => ({default: mocks.rootScope}));
+vi.mock('@stores/appSettings', async() => {
+  const {createStore} = await import('solid-js/store');
+  const [appSettings] = createStore(structuredClone(mocks.appSettings));
+  return {appSettings};
+});
 
 async function openStore(filters: MyDialogFilter[]) {
   const useFolders = (await import('@stores/folders')).default;

@@ -1,4 +1,5 @@
 import type {Channel} from '@appManagers/appChatsManager';
+import watchMainUnreadBadge from '@helpers/watchMainUnreadBadge';
 import type {AppSidebarRight} from '@components/sidebarRight';
 import type Chat from '@components/chat/chat';
 import {LEFT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';
@@ -32,7 +33,7 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import groupCallsController from '@lib/calls/groupCallsController';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {makeMediaSize} from '@helpers/mediaSize';
-import {FOLDER_ID_ALL} from '@appManagers/constants';
+import {NULL_PEER_ID} from '@appManagers/constants';
 import formatNumber from '@helpers/number/formatNumber';
 import {modifyAckedPromise} from '@helpers/modifyAckedResult';
 import callbackify from '@helpers/callbackify';
@@ -93,6 +94,7 @@ export default class ChatTopbar {
   private btnBack: HTMLButtonElement;
   private backIcon: Icon = 'left';
   private btnBackBadge: HTMLElement;
+  private stopBackBadge?: () => void;
   private chatInfo: HTMLDivElement;
   private avatar: ReturnType<typeof avatarNew> | undefined;
   private avatarMiddlewareHelper: MiddlewareHelper | undefined;
@@ -992,15 +994,15 @@ export default class ChatTopbar {
       if(peerId === this.peerId) void this.updateWelcomeMoreButton();
     });
 
-    this.listenerSetter.add(rootScope)('folder_unread', (folder) => {
-      if(!this.btnBackBadge || folder.id !== FOLDER_ID_ALL) {
-        return;
-      }
-
-      const size = folder.unreadUnmutedPeerIds.size;
-      // * it is shown on handhelds only (`.back-unread-badge`): elsewhere a roll is for nobody
-      setBadgeCount(this.btnBackBadge, size, formatNumber(size, 1), mediaSizes.isMobile);
-    });
+    if(!this.chat.isPreview) {
+      const badge = watchMainUnreadBadge(this.managers, () => this.chat.appSettings.badgeCounter, (count) => {
+        // * it is shown on handhelds only (`.back-unread-badge`): elsewhere a roll is for nobody
+        setBadgeCount(this.btnBackBadge, count, formatNumber(count, 1), mediaSizes.isMobile);
+      });
+      this.stopBackBadge = badge.stop;
+      // * the chats unread by now have told of themselves before this chat was opened
+      badge.ask().catch(noop);
+    }
 
     this.listenerSetter.add(rootScope)('chat_update', (chatId) => {
       if(this.peerId === chatId.toPeerId(true)) {
@@ -1173,6 +1175,8 @@ export default class ChatTopbar {
   public cleanup() {
     if(!this.chat.peerId) {
       this.container.classList.add('hide');
+      // * an ad that comes after the chat is closed is not told as seen
+      this.plates?.sponsored.setPeerId(NULL_PEER_ID);
     }
 
     // * the chat may be opened again with its dialog gone: the mark is asked for anew

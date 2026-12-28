@@ -1,9 +1,10 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
+import pause from '@helpers/schedulers/pause';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {makeMonoforumDialogsStorage} from '@/tests/helpers/monoforumDialogs';
-import {makeUpdates} from '@/tests/helpers/messageSending';
+import {makeMessagesManager, makeUpdates, peerId as sendPeerId} from '@/tests/helpers/messageSending';
 import {makeOutgoingMessageManager, makeSuggestingInput} from '@/tests/helpers/suggestedPosts';
 import type {ChatFull} from '@layer';
 import {SERVER_NOW, restoreDeviceClock, skewDeviceClock} from '@/tests/helpers/serverClock';
@@ -36,6 +37,23 @@ describe('the next send date kept after one\'s own message', () => {
     const message = {_: 'message', peerId: CHAT_ID.toPeerId(true), pFlags: {out: true}, date: SERVER_NOW - offset};
     (manager as any).updateSlowModeOnNewMessage(message);
     expect(chatFull.slowmode_next_send_date).toBe(SERVER_NOW + SLOWMODE_SECONDS);
+  });
+});
+
+describe('a text the server confirms with its id and date alone', () => {
+  test.each([HOUR, -HOUR])('is dated by the device\'s clock, as every kept message (the server is %i s ahead)', async(offset) => {
+    const {manager, invokeApiAfter} = makeMessagesManager();
+    Object.assign(manager as any, {timeManager: makeTimeManager(offset)});
+    invokeApiAfter.mockResolvedValue({_: 'updateShortSentMessage', pFlags: {out: true}, id: 5, pts: 10, pts_count: 1, date: SERVER_NOW});
+
+    await manager.sendText({peerId: sendPeerId, text: 'aa', forceOrdinary: true});
+    await pause(0);
+
+    const {processLocalUpdate} = (manager as any).apiUpdatesManager;
+    expect(processLocalUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      _: 'updateNewMessage',
+      message: expect.objectContaining({id: 5, peerId: sendPeerId, date: SERVER_NOW - offset})
+    }));
   });
 });
 

@@ -27,6 +27,7 @@ import appDownloadManager from '@lib/appDownloadManager';
 import pause from '@helpers/schedulers/pause';
 import toArray from '@helpers/array/toArray';
 import ListenerSetter from '@helpers/listenerSetter';
+import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import {createSignal, JSX, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import MyShow from '@helpers/solid/myShow';

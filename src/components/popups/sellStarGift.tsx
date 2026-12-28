@@ -9,7 +9,7 @@ import Row from '@components/rowTsx';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import {I18nTsx} from '@helpers/solid/i18n';
-import {toastNew} from '@components/toast';
+import {toastGiftRefusal} from '@components/popups/toastGiftCooldown';
 import {StarsAmount} from '@layer';
 import {getSavedStarGiftInput} from '@appManagers/utils/gifts/inputStarGiftEquals';
 import paymentsWrapCurrencyAmount, {formatNanoton, nanotonToJsNumber, parseNanotonFromDecimal} from '@helpers/paymentsWrapCurrencyAmount';
@@ -121,8 +121,8 @@ export default async function showSellStarGiftPopup(options: {
         finished = true;
         options.onFinish?.(amount === null ? 'unlist' : 'list');
         setShow(false);
-      }).catch(() => {
-        toastNew({langPackKey: 'Error.AnError'});
+      }).catch((err: ApiError) => {
+        toastGiftRefusal(err, 'sell gift error', managers);
         setLoading(false);
       });
     };

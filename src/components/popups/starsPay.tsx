@@ -13,6 +13,7 @@ import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import {putPreloader} from '@components/putPreloader';
 import Table, {TablePeer, TableRow} from '@components/table';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import type {PopupPaymentOptions, PopupPaymentResult} from '@components/popups/payment';
 import paymentErrorLangKey from '@components/popups/paymentErrorLangKey';
 import {STARS_POPUP_KIND, getStarsTransactionTitleAndMedia} from '@components/popups/stars';
@@ -45,6 +46,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type AppMediaViewer from '@components/mediaViewer';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getServerTime} from '@stores/serverTime';
+import {refreshStars} from '@stores/stars';
 
 const TEST_FIRST_TIME = DEBUG && false;
 
@@ -142,7 +144,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
   const failPayment = (err: ApiError) => {
     result = 'failed';
     setPaying(false);
-    toastNew({langPackKey: paymentErrorLangKey(err?.type)});
+    toastError(err, 'stars payment error', managers, paymentErrorLangKey(err?.type));
     if(err) err.handled = true;
     if(popupClosed || !popupOpened) finishPayment();
   };
@@ -264,14 +266,23 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
           !subscription.pFlags.canceled
         );
       } else {
-        const balance = await managers.appPaymentsManager[isTon ? 'getStarsStatusTon' : 'getStarsStatus']();
+        const getStatus = () => managers.appPaymentsManager[isTon ? 'getStarsStatusTon' : 'getStarsStatus']();
+        let status = await getStatus();
+        const isShort = () => bigInt(status.balance.amount as number).lt(itemPrice);
+        // * more may have been bought on another device since the balance was asked for
+        if(isShort()) {
+          // * by the store: the top-up counts what is missing from its balance
+          await refreshStars(isTon);
+          status = await getStatus();
+        }
+
         // closed while the balance was asked for: nothing has been sent yet, and nothing is to be paid
         if(isClosed()) {
           cancelPayment();
           return;
         }
 
-        if(bigInt(balance.balance.amount as number).lt(itemPrice)) {
+        if(isShort()) {
           throw makeError('BALANCE_TOO_LOW');
         }
 
@@ -309,7 +320,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
             result = 'cancelled';
             finishPayment();
           },
-          purpose,
+          purpose: paidMedia ? 'media' : purpose,
           spendPurposePeerId: peerId
         });
       } else if(type === 'FORM_EXPIRED' && paymentForm && !retried && !isClosed()) {
@@ -448,7 +459,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
           confirmText = i18n('OK');
         } else if(chatInvite || paymentForm?.invoice.subscription_period) {
           confirmText = i18n('Stars.Subscribe.Button');
-          caption = <div class="popup-footer-caption">{i18n('Stars.Subscribe.Terms')}</div>;
+          caption = <div class="popup-footer-caption">{i18n('Stars.Subscription.Terms')}</div>;
         } else if(subscription && subscriptionPresentation) {
           const {expired} = subscriptionPresentation;
           isRenewOfExpired = !!expired;

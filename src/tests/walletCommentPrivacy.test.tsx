@@ -1,4 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
+import {createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
@@ -135,71 +136,76 @@ const settle = () => new Promise((resolve) => setTimeout(resolve));
 let dispose: (() => void) | undefined;
 let answer: (value: boolean) => void;
 
+function prepareAmountScreen() {
+  vi.useFakeTimers();
+  vi.stubGlobal('ResizeObserver', class {
+    public observe() {}
+    public disconnect() {}
+  });
+  vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(320);
+  fake.check = new Promise<boolean>((resolve) => answer = resolve);
+  fake.submit = vi.fn(async() => ({id: 'sent'}));
+  fake.prepareKey = vi.fn(async() => true);
+  fake.deviceMode = 'full';
+}
+
+function cleanUpAmountScreen() {
+  dispose?.();
+  dispose = undefined;
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+}
+
+async function mountAmountScreen() {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const [rate, setRate] = createSignal(2);
+  const store = {
+    status: () => ({presence: 'ready', date: 0, state: {balance: '10000000000'}}),
+    fiatPerGram: rate,
+    currency: () => 'USD',
+    config: () => ({minNanos: '1000000'}),
+    deviceMode: () => fake.deviceMode
+  };
+  const context = {store, router: {push: () => {}}, shown: () => true, close: () => {}} as any as WalletContextValue;
+  dispose = render(() => (
+    <WalletContext.Provider value={context}>
+      <WalletAmountScreen
+        params={{recipient: {address: 'EQ-recipient', bounce: true, userId: 42 as UserId}} as any}
+        active={() => true}
+      />
+    </WalletContext.Provider>
+  ), container);
+
+  fake.frame!(0);
+  await vi.advanceTimersByTimeAsync(0);
+
+  const query = <T extends HTMLElement>(selector: string) => container.querySelector<T>(selector)!;
+  const amount = query<HTMLInputElement>(`input[aria-label="${I18n.format('Wallet.SendAmountLabel', true)}"]`);
+  const comment = query<HTMLTextAreaElement>('[data-testid="comment"]');
+  return {
+    setRate,
+    toFiat: () => query<HTMLButtonElement>(`button[aria-label="${I18n.format('Wallet.SendSwitchCurrency', true)}"]`).click(),
+    type: (digits: string) => {
+      amount.value = digits;
+      amount.dispatchEvent(new Event('input', {bubbles: true}));
+    },
+    comment: (text: string) => {
+      comment.value = text;
+      comment.dispatchEvent(new Event('input', {bubbles: true}));
+    },
+    send: () => query<HTMLButtonElement>('[data-testid="send"]').click()
+  };
+}
+
 describe('a comment sent from the amount screen', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.stubGlobal('ResizeObserver', class {
-      public observe() {}
-      public disconnect() {}
-    });
-    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(320);
-    fake.check = new Promise<boolean>((resolve) => answer = resolve);
-    fake.submit = vi.fn(async() => ({id: 'sent'}));
-    fake.prepareKey = vi.fn(async() => true);
-    fake.deviceMode = 'full';
-  });
-
-  afterEach(() => {
-    dispose?.();
-    dispose = undefined;
-    document.body.replaceChildren();
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
-
-  async function mount() {
-    const container = document.createElement('div');
-    document.body.append(container);
-    const store = {
-      status: () => ({presence: 'ready', date: 0, state: {balance: '10000000000'}}),
-      fiatPerGram: () => 2,
-      currency: () => 'USD',
-      config: () => ({minNanos: '1000000'}),
-      deviceMode: () => fake.deviceMode
-    };
-    const context = {store, router: {push: () => {}}, shown: () => true, close: () => {}} as any as WalletContextValue;
-    dispose = render(() => (
-      <WalletContext.Provider value={context}>
-        <WalletAmountScreen
-          params={{recipient: {address: 'EQ-recipient', bounce: true, userId: 42 as UserId}} as any}
-          active={() => true}
-        />
-      </WalletContext.Provider>
-    ), container);
-
-    fake.frame!(0);
-    await vi.advanceTimersByTimeAsync(0);
-
-    const query = <T extends HTMLElement>(selector: string) => container.querySelector<T>(selector)!;
-    const amount = query<HTMLInputElement>(`input[aria-label="${I18n.format('Wallet.SendAmountLabel', true)}"]`);
-    const comment = query<HTMLTextAreaElement>('[data-testid="comment"]');
-    return {
-      toFiat: () => query<HTMLButtonElement>(`button[aria-label="${I18n.format('Wallet.SendSwitchCurrency', true)}"]`).click(),
-      type: (digits: string) => {
-        amount.value = digits;
-        amount.dispatchEvent(new Event('input', {bubbles: true}));
-      },
-      comment: (text: string) => {
-        comment.value = text;
-        comment.dispatchEvent(new Event('input', {bubbles: true}));
-      },
-      send: () => query<HTMLButtonElement>('[data-testid="send"]').click()
-    };
-  }
+  beforeEach(prepareAmountScreen);
+  afterEach(cleanUpAmountScreen);
 
   it('goes private when its check hangs', async() => {
-    const screen = await mount();
+    const screen = await mountAmountScreen();
     screen.toFiat();
     screen.type('5');
     screen.comment('For the tickets');
@@ -213,7 +219,7 @@ describe('a comment sent from the amount screen', () => {
   });
 
   it('is not sent public when the check answers so while the amount rolls into Grams', async() => {
-    const screen = await mount();
+    const screen = await mountAmountScreen();
     screen.toFiat();
     screen.type('5');
     screen.comment('For the tickets');
@@ -234,7 +240,7 @@ describe('a comment sent from the amount screen', () => {
     fake.deviceMode = 'viewer';
     let keyReady!: (value: boolean) => void;
     fake.prepareKey.mockImplementationOnce(() => new Promise<boolean>((resolve) => keyReady = resolve));
-    const screen = await mount();
+    const screen = await mountAmountScreen();
     screen.type('5');
     screen.comment('For the tickets');
     screen.send();
@@ -250,6 +256,63 @@ describe('a comment sent from the amount screen', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fake.submit).toHaveBeenCalledTimes(1);
     expect(fake.submit.mock.calls[0][1]).toMatchObject({comment: 'For the tickets', encryptComment: false});
+  });
+});
+
+describe('a rate that comes while a send is prepared', () => {
+  let keyReady: (value: boolean) => void;
+
+  beforeEach(() => {
+    prepareAmountScreen();
+    fake.deviceMode = 'viewer';
+    fake.prepareKey.mockImplementationOnce(() => new Promise<boolean>((resolve) => keyReady = resolve));
+  });
+
+  afterEach(cleanUpAmountScreen);
+
+  async function sendAndChangeRate() {
+    const screen = await mountAmountScreen();
+    screen.toFiat();
+    screen.type('5');
+    screen.send();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.prepareKey).toHaveBeenCalledTimes(1);
+    screen.setRate(4);
+    return screen;
+  }
+
+  it('does not change what is sent', async() => {
+    await sendAndChangeRate();
+    keyReady(true);
+    await vi.advanceTimersByTimeAsync(SWAP_SETTLE);
+    expect(fake.submit).toHaveBeenCalledTimes(1);
+    expect(fake.submit.mock.calls[0][1]).toMatchObject({nanograms: '2500000000'});
+  });
+
+  it('does not change what is sent once the comment turns out to be private', async() => {
+    fake.deviceMode = 'full';
+    const screen = await mountAmountScreen();
+    screen.toFiat();
+    screen.type('5');
+    screen.comment('For the tickets');
+    screen.send();
+    screen.setRate(4);
+    answer(true);
+    await vi.advanceTimersByTimeAsync(SWAP_SETTLE);
+    expect(fake.submit).toHaveBeenCalledTimes(1);
+    expect(fake.submit.mock.calls[0][1]).toMatchObject({nanograms: '2500000000', encryptComment: true});
+  });
+
+  it('counts for the next press when the key is not given', async() => {
+    const screen = await sendAndChangeRate();
+    keyReady(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.submit).not.toHaveBeenCalled();
+
+    screen.send();
+    await vi.advanceTimersByTimeAsync(SWAP_SETTLE);
+    expect(fake.submit).toHaveBeenCalledTimes(1);
+    expect(fake.submit.mock.calls[0][1]).toMatchObject({nanograms: '1250000000'});
   });
 });
 

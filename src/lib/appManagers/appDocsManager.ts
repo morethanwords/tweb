@@ -172,7 +172,7 @@ export class AppDocsManager extends AppManager {
           }
 
           doc.duration = attribute.duration;
-          doc.type = attribute.pFlags.voice && doc.mime_type === EXTENSION_MIME_TYPE_MAP.ogg ? 'voice' : 'audio';
+          doc.type = attribute.pFlags.voice ? 'voice' : 'audio';
           break;
         }
 

@@ -10,9 +10,7 @@ import {MessageAction, StarGift} from '@layer';
 import {getSavedStarGiftInput} from '@appManagers/utils/gifts/inputStarGiftEquals';
 import type {AppManagers} from '@lib/managers';
 import {toastNew} from '@components/toast';
-import toastError from '@components/toastError';
-import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
-import formatDuration from '@helpers/formatDuration';
+import toastGiftCooldown, {toastGiftRefusal} from '@components/popups/toastGiftCooldown';
 import RowTsx from '@components/rowTsx';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import {getCollectibleName} from '@appManagers/utils/gifts/getCollectibleName';
@@ -216,13 +214,6 @@ export function transferStarGiftConfirmationPopup(options: {
   })
 }
 
-function toastTransferLater(seconds: number) {
-  toastNew({
-    langPackKey: 'StarGiftTransferCooldown',
-    langPackArguments: [wrapFormattedDuration(formatDuration(seconds, 2))]
-  });
-}
-
 export default function transferStarGift(gift: MyStarGift, toPeerId?: PeerId, managers?: AppManagers): Promise<boolean> {
   const sessionManagers = managers ?? bindManagersToSession(rootScope.managers);
   if(isSessionLeaving(getManagersSession(sessionManagers))) {
@@ -238,7 +229,7 @@ export default function transferStarGift(gift: MyStarGift, toPeerId?: PeerId, ma
 
   const now = getServerTime();
   if(saved.can_transfer_at !== undefined && saved.can_transfer_at > now) {
-    toastTransferLater(saved.can_transfer_at - now);
+    toastGiftCooldown('StarGiftTransferCooldown', saved.can_transfer_at - now);
     return Promise.resolve(false);
   }
 
@@ -289,9 +280,7 @@ export default function transferStarGift(gift: MyStarGift, toPeerId?: PeerId, ma
           try {
             await sessionManagers.appGiftsManager.transferStarGift(input, peerId, gift.ownerId);
           } catch(err) {
-            const tooEarly = (err as ApiError).type?.match(/^STARGIFT_TRANSFER_TOO_EARLY_(\d+)$/);
-            if(!tooEarly) toastError(err as ApiError, 'transfer gift error', sessionManagers);
-            else if(!isSessionLeaving(getManagersSession(sessionManagers))) toastTransferLater(+tooEarly[1]);
+            toastGiftRefusal(err as ApiError, 'transfer gift error', sessionManagers);
             throw err;
           }
 

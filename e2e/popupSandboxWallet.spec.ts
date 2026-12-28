@@ -2,6 +2,8 @@ import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
 import {addFullScreenTarget, goFullScreen, openStory, preparePopupSandbox, withoutWebGL} from './popupSandbox.helpers';
 
+const SETTLED = 800;
+
 test.describe('wallet height transitions', () => {
   type HeightAnimation = {from: number, to: number};
 
@@ -57,8 +59,93 @@ test.describe('wallet height transitions', () => {
   });
 });
 
+test.describe('wallet answers that come after the person went on', () => {
+  const popups = (page: Page) => page.locator('.popup.active');
+  const screen = (page: Page, name: string) => page.locator(`.popup.active [data-screen="${name}"]:not([hidden])`);
+  const answer = (page: Page) => page.evaluate(() => (window as any).answerWallet());
+  // * the placeholder rows are of the same class, but no buttons
+  const transfers = (page: Page) => screen(page, 'main').locator('.transaction-row[role="button"]');
+
+  async function open(page: Page, story: string) {
+    await withoutWebGL(page);
+    await preparePopupSandbox(page, false);
+    expect(await openStory(page, story)).toBeNull();
+  }
+
+  /** The first transfer is a user's, whose address waits for `answerWallet`; the fourth an address's, whose owner waits for `answerWalletOwner` */
+  async function holdRecipients(page: Page) {
+    await page.evaluate(async() => {
+      const [{getMockManagers}, {walletSandboxAddress, walletSandboxPublicKey}] = await Promise.all([
+        window.e2eImport('/src/components/popupSandbox/environment.ts'),
+        window.e2eImport('/src/components/popupSandbox/fixtures.ts')
+      ]);
+      const answered = new Promise<void>((resolve) => (window as any).answerWallet = resolve);
+      const ownerAnswered = new Promise<void>((resolve) => (window as any).answerWalletOwner = resolve);
+      getMockManagers().override({appWalletManager: {
+        getUserAddress: async() => {
+          await answered;
+          return {_: 'walletUserAddress', pFlags: {}, address: walletSandboxAddress, public_key: walletSandboxPublicKey};
+        },
+        getAddressOwner: () => ownerAnswered
+      }});
+    });
+  }
+
+  async function openTransfer(page: Page, index: number) {
+    await transfers(page).nth(index).click();
+    await expect(popups(page)).toHaveCount(2);
+  }
+
+  async function sendFromTransfer(page: Page, index: number) {
+    await openTransfer(page, index);
+    await popups(page).last().getByRole('button', {name: 'Send', exact: true}).click();
+    await expect(popups(page)).toHaveCount(1);
+  }
+
+  test('a send from a transfer\'s details does not cover the screen gone to while its address was asked for', async({page}) => {
+    await open(page, 'wallet/main');
+    await holdRecipients(page);
+    await sendFromTransfer(page, 0);
+
+    await screen(page, 'main').locator('[class*="actions"] button').first().click();
+    await expect(screen(page, 'receive')).toBeVisible();
+    await answer(page);
+    await page.waitForTimeout(SETTLED);
+    await expect(page.locator('.popup.active [data-screen="amount"]')).toHaveCount(0);
+    await expect(screen(page, 'receive')).toBeVisible();
+  });
+
+  test('nor does it come under the details of another transfer', async({page}) => {
+    await open(page, 'wallet/main');
+    await holdRecipients(page);
+    await sendFromTransfer(page, 0);
+    await openTransfer(page, 3);
+
+    await answer(page);
+    await page.waitForTimeout(SETTLED);
+    await expect(page.locator('.popup.active [data-screen="amount"]')).toHaveCount(0);
+    await expect(popups(page)).toHaveCount(2);
+  });
+
+  test('of the sends from two transfers\' details the last one opens, whichever address comes first', async({page}) => {
+    await open(page, 'wallet/main');
+    await holdRecipients(page);
+    await sendFromTransfer(page, 0);
+    await sendFromTransfer(page, 3);
+
+    await answer(page);
+    await page.waitForTimeout(SETTLED);
+    await page.evaluate(() => (window as any).answerWalletOwner());
+    const address = await page.evaluate(async() => {
+      const {walletSandboxOtherAddress} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
+      return walletSandboxOtherAddress;
+    });
+    await expect(screen(page, 'amount').locator(`[aria-label="${address}"]`)).toBeVisible();
+    await expect(page.locator('.popup.active [data-screen="amount"]')).toHaveCount(1);
+  });
+});
+
 test.describe('wallet press hold guards', () => {
-  const SETTLED = 800;
   const RUN_STEP = 100;
   const RUN_AFTER = 12;
 

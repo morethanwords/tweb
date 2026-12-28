@@ -711,6 +711,27 @@ export default class DialogsStorage extends AppManager {
     };
   }
 
+  /**
+   * The folder's unread messages, a forum's those of its loaded topics. A chat with none, only marked as unread, counts
+   * as one (`Folder.unreadMessagesCount` leaves the forums out and does not tell the muted chats apart)
+   */
+  public getFolderUnreadMessagesCount(filterId: number, includeMuted: boolean) {
+    const {unreadPeerIds, unreadUnmutedPeerIds} = this.getFolder(filterId);
+    let count = 0;
+    for(const peerId of includeMuted ? unreadPeerIds : unreadUnmutedPeerIds) {
+      const dialog = this.getDialogOnly(peerId);
+      const topics = this.appPeersManager.isForum(peerId) && !dialog?.pFlags.view_forum_as_messages ?
+        this.getFolder(peerId).dialogs as ForumTopic[] :
+        [];
+      const messages = topics.length ?
+        topics.reduce((acc, topic) => acc + (includeMuted || this.isDialogUnmuted(topic) ? topic.unread_count : 0), 0) :
+        dialog?.unread_count;
+      count += messages || 1;
+    }
+
+    return count;
+  }
+
   public getCachedDialogs(skipMigrated?: boolean) {
     const arrays = Array.from(REAL_FOLDERS).map((folderId) => this.getFolderDialogs(folderId, skipMigrated));
     return ([] as AnyDialog[]).concat(...arrays) as Dialog[];

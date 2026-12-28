@@ -1,4 +1,5 @@
 import type {AppMessagesManager, MyInputMessagesFilter, MyMessage, RequestHistoryOptions} from '@appManagers/appMessagesManager';
+import Modes from '@config/modes';
 import {getOverlayRoot} from '@helpers/appWindow';
 import {DIALOG_LIST_ELEMENT_TAG, DialogDom} from '@components/dialogElement';
 import {logger} from '@lib/logger';

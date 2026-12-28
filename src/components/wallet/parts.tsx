@@ -359,11 +359,15 @@ function restoreKeyForComment(wallet: WalletContextValue, reopen: () => void) {
   });
 }
 
+let lastSendTo: object | undefined;
+
 export async function openWalletTransaction(
   wallet: WalletContextValue,
   item: {transaction?: WalletTransaction, pending?: WalletPendingTransfer},
   options: {decryptCommentOnOpen?: boolean} = {}
 ) {
+  // * these details take the place of the send waited for: its screen would come under them
+  lastSendTo = undefined;
   const store = wallet.store;
   const [{default: showWalletTransactionPopup}, {WalletCommentKeyError}] = await Promise.all([
     import('@components/wallet/transactionPopup'),
@@ -418,6 +422,11 @@ export async function openWalletTransaction(
     decryptCommentOnOpen: options.decryptCommentOnOpen,
     suggestFirstGrams: !options.decryptCommentOnOpen,
     sendTo: async(target) => {
+      // * the popup is closed by now and the address is asked for: whoever goes on to another screen, closes the window
+      // * or sends from another transfer meanwhile has chosen something else - this one's amount would come in its place
+      const press = lastSendTo = {};
+      const from = wallet.router.current();
+      const isLeft = () => lastSendTo !== press || !wallet.shown() || wallet.router.current() !== from;
       const [{resolveAddressRecipient, resolveUserRecipient}, {toastWalletError}] = await Promise.all([
         import('@components/wallet/recipient'),
         import('@components/wallet/send')
@@ -426,9 +435,9 @@ export async function openWalletTransaction(
         const recipient = target.userId ?
           await resolveUserRecipient(store, target.userId) :
           await resolveAddressRecipient(store, target.address || '', target.domain);
-        wallet.router.push('amount', {recipient});
+        if(!isLeft()) wallet.router.push('amount', {recipient});
       } catch(err) {
-        toastWalletError(err);
+        if(!isLeft()) toastWalletError(err);
       }
     },
     onLeave: wallet.close

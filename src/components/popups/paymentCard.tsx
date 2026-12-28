@@ -186,7 +186,6 @@ export function createCountryZipFields(country?: boolean, zip?: boolean) {
       postcodeInputField = new InputFieldCorrected({
         label: 'PaymentShippingZipPlaceholder',
         plainText: true,
-        inputMode: 'numeric',
         autocomplete: 'postal-code',
         formatMethod: (/* ...args */) => {
           const iso2 = countryInputField?.getSelected().country?.iso2;

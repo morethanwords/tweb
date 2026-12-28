@@ -1,7 +1,27 @@
+import rootScope from '@lib/rootScope';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {defineStories} from '../registry';
 import {botUser, paymentForm, selfUser, shippingOptions, validatedRequestedInfo} from '../fixtures';
 
 defineStories('Payments', [
+  {
+    id: 'payment/emojiStake',
+    title: 'Emoji stake',
+    open: async() => {
+      const {default: showEmojiStakePopup} = await import('@components/popups/emojiStake');
+      showEmojiStakePopup({
+        managers: bindManagersToSession(rootScope.managers),
+        info: {
+          _: 'messages.emojiGameDiceInfo',
+          game_hash: '',
+          prev_stake: '1500000000',
+          current_streak: 0,
+          params: [0, 300, 600, 1300, 1600, 2000, 20000]
+        },
+        onSubmit: async() => true
+      });
+    }
+  },
   {
     id: 'payment/methods',
     fixtureOnly: true,

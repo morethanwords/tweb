@@ -1,6 +1,10 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
+import {toastNew} from '@/tests/mocks/toastSpy';
+import {makePaymentForm} from '@/tests/mocks/paymentForm';
+import pause from '@helpers/schedulers/pause';
+import type {PopupPaymentResult} from '@components/popups/payment';
 
 // * the 3D star needs WebGL
 vi.mock('@components/popups/starsHero', () => ({
@@ -9,6 +13,12 @@ vi.mock('@components/popups/starsHero', () => ({
 }));
 // * the transactions under the packages
 vi.mock('@components/tabs', () => ({default: {Simple: (): any => undefined}}));
+
+const checkout = vi.hoisted(() => ({form: undefined as undefined | ReturnType<typeof makePaymentForm>}));
+vi.mock('@components/popups/payment', async(importOriginal) => ({
+  ...await importOriginal<typeof import('@components/popups/payment')>(),
+  createPaymentPopup: async() => checkout.form = makePaymentForm()
+}));
 
 let showStarsPopup: typeof import('@components/popups/stars')['default'];
 let rootScope: typeof import('@lib/rootScope')['default'];
@@ -30,6 +40,7 @@ beforeEach(() => {
       getStarsTopupOptions: async() => [50, 100, 150].map((stars) => ({
         _: 'starsTopupOption', pFlags: {}, stars, currency: 'USD', amount: stars * 2
       })),
+      getPaymentForm: async() => ({_: 'payments.paymentForm'}),
       getStarsSubscriptions: async() => ({subscriptions: [] as any[]}),
       getStarsTransactions: async() => ({history: [] as any[]})
     }

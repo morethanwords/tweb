@@ -198,25 +198,31 @@ export default function wrapDice(context: BubbleContext) {
       return res?.render as Promise<LottiePlayer> | undefined;
     });
 
-    context.releaseDice = async(value) => {
+    context.releaseDice = async(value, onSettled) => {
       context.releaseDice = undefined;
 
-      const doc = await getDocument(value);
-      attachmentDiv.dataset.docId = doc.id + '';
-      const player = await wrapSticker({
-        doc,
-        div: document.createElement('div'),
-        middleware: context.middleware,
-        play: false,
-        loop: false,
-        withThumb: false,
-        needFadeIn: false
-      }).then(({render}) => render as Promise<LottiePlayer>);
-      const ready = await lottieLoader.waitForFirstFrame(player).then(() => true, () => false);
+      const player = await getDocument(value).then((doc) => {
+        attachmentDiv.dataset.docId = doc.id + '';
+        return wrapSticker({
+          doc,
+          div: document.createElement('div'),
+          middleware: context.middleware,
+          group: 'none', // * played by hand: paused in a tab left meanwhile, it would never get to its last frame
+          play: false,
+          loop: false,
+          withThumb: false,
+          needFadeIn: false
+        });
+      }).then(({render}) => render as Promise<LottiePlayer>)
+      .then((player) => lottieLoader.waitForFirstFrame(player).then(() => player))
+      .catch(noop);
       if(!context.middleware()) return;
-      if(!ready) return; // * the result failed to load - keep rolling rather than swapping in a dead canvas
+      if(!player) { // * the result failed to load - keep rolling rather than swapping in a dead canvas
+        onSettled?.();
+        return;
+      }
 
-      const loopedPlayer = await loopedPlayerPromise;
+      const loopedPlayer = await loopedPlayerPromise.catch(noop);
       if(!context.middleware()) return;
 
       // * the roll's last frame is only known once its own load ack lands, and the server
@@ -231,7 +237,8 @@ export default function wrapDice(context: BubbleContext) {
         const rolling = loopedPlayer?.canvas[0];
         if(rolling?.parentNode) rolling.replaceWith(player.canvas[0]);
         else attachmentDiv.append(player.canvas[0]);
-        player.play();
+        if(onSettled) player.playToFrame({frame: player.maxFrame, callback: onSettled});
+        else player.play();
       };
 
       if(!loopedPlayer || loopedPlayer.maxFrame === undefined) { // * the roll never loaded - cut straight to the result

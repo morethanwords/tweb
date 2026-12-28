@@ -2,7 +2,6 @@
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {Component, createEffect, createMemo, createRoot, createSignal, For, JSX, Show, Signal} from 'solid-js';
 import {Dynamic} from 'solid-js/web';
-import Currencies from '@config/currencies';
 import {FontFamily, FontFull, FontSize, FontWeightBold} from '@config/font';
 import accumulate from '@helpers/array/accumulate';
 import {getAppWindow} from '@helpers/appWindow';
@@ -19,7 +18,7 @@ import makeError from '@helpers/makeError';
 import {makeMediaSize} from '@helpers/mediaSize';
 import noop from '@helpers/noop';
 import safeAssign from '@helpers/object/safeAssign';
-import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
+import paymentsWrapCurrencyAmount, {getCurrencyData} from '@helpers/paymentsWrapCurrencyAmount';
 import ScrollSaver from '@helpers/scrollSaver';
 import {AccountTmpPassword, Boost, ChatInvite, DocumentAttribute, InputInvoice, LabeledPrice, Message, MessageAction, MessageMedia, PaymentRequestedInfo, PaymentSavedCredentials, PaymentsPaymentForm, PaymentsPaymentReceipt, PaymentsValidatedRequestedInfo, PostAddress, ShippingOption, StarsSubscription, StarsTransaction, User, WebDocument} from '@layer';
 import {i18n, LangPackKey} from '@lib/langPack';
@@ -34,6 +33,7 @@ import {PeerTitleTsx} from '@components/peerTitleTsx';
 import {putPreloader} from '@components/putPreloader';
 import Row from '@components/rowTsx';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import wrapPhoto from '@components/wrappers/photo';
 import showPaymentCardPopup, {PaymentCardDetails, PaymentCardDetailsResult} from '@components/popups/paymentCard';
@@ -469,7 +469,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
         amount = Math.min(+amount, +invoice.max_tip_amount);
       }
       // * always with its hundredths, which the input reads back as such: a round amount in rials shows none otherwise
-      inputRightNumber.value = paymentsWrapCurrencyAmount(amount, currency, true, USE_NATIVE_SYMBOL, true, Currencies[currency]?.exp);
+      inputRightNumber.value = paymentsWrapCurrencyAmount(amount, currency, true, USE_NATIVE_SYMBOL, true, getCurrencyData(currency).exp);
       setTipAmount(amount);
     };
 
@@ -484,7 +484,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       setTip(isReceipt ? +((paymentForm as PaymentsPaymentReceipt.paymentsPaymentReceipt).tip_amount || 0) : 0);
     }
 
-    const currencyData = Currencies[currency];
+    const currencyData = getCurrencyData(currency);
     const symbolParts = [
       USE_NATIVE_SYMBOL ? currencyData.native || currencyData.symbol : currencyData.symbol,
       currencyData.space_between ? ' ' : ''
@@ -947,7 +947,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
             });
           }
         } catch(err) {
-          // nothing was paid, whatever comes next: callers take 'pending' for a payment on its way
           result = 'failed';
           const type = (err as ApiError).type;
           if(type === 'TMP_PASSWORD_INVALID') {
@@ -956,7 +955,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
             // * not a press on Pay: it is disabled until this one ends
             if(savedCredentials) await askPassword(savedCredentials);
           } else if(!(err as ApiError).handled) {
-            toastNew({langPackKey: paymentErrorLangKey(type)});
+            toastError(err as ApiError, 'payment error', managers, paymentErrorLangKey(type));
             (err as ApiError).handled = true;
           }
 

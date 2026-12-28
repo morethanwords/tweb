@@ -1,5 +1,4 @@
-import {Accessor, batch, createMemo, createReaction, createRoot, createSignal, onCleanup} from 'solid-js';
-import {Middleware} from '@helpers/middleware';
+import {Accessor, batch, createMemo, createRoot, createSignal, onCleanup, untrack} from 'solid-js';
 import useDynamicCachedValue from '@helpers/solid/useDynamicCachedValue';
 import rootScope, {BroadcastEventsListeners} from '@lib/rootScope';
 import formatStarsAmount from '@appManagers/utils/payments/formatStarsAmount';
@@ -16,7 +15,7 @@ const [tonBalance, setTonBalance] = createSignal<Long>();
 const [reservedTonBalance, setReservedTonBalance] = createSignal<number>(0);
 const [hasTonTransactions, setHasTonTransactions] = createSignal(false);
 
-const fetchStars = () => rootScope.managers.appPaymentsManager.getStarsStatus(true).then((starsStatus) => setStars(formatStarsAmount(starsStatus.balance)));
+const fetchStars = (overwrite = true) => rootScope.managers.appPaymentsManager.getStarsStatus(overwrite).then((starsStatus) => setStars(formatStarsAmount(starsStatus.balance)));
 const fetchTonBalance = () => rootScope.managers.appPaymentsManager.getStarsStatusTon(true).then((starsStatus) => {
   batch(() => {
     setTonBalance(starsStatus.balance.amount);
@@ -24,18 +23,20 @@ const fetchTonBalance = () => rootScope.managers.appPaymentsManager.getStarsStat
   });
 });
 
-export function prefetchStars(middleware: Middleware) {
-  return createRoot((dispose) => {
-    middleware.onClean(dispose);
-    const stars = useStars();
-    if(stars() !== undefined) {
-      return stars();
-    }
+/** For when there are too few: those bought on another device may not have reached this tab */
+export const refreshStars = (ton?: boolean) => (ton ? fetchTonBalance : fetchStars)().catch((err: ApiError) => {
+  // * the account is left: whoever waits must not go on with the next one's balance
+  if(err?.type === 'MIDDLEWARE') throw err;
+});
 
-    return new Promise<Long>((resolve) => {
-      createReaction(() => resolve(stars()))(stars);
-    });
-  });
+export async function prefetchStars() {
+  const stars = useStars();
+  // * NaN is a balance that is not loaded yet: the request `useStars` has made for it is joined
+  if(Number.isNaN(+untrack(stars))) {
+    await fetchStars(false);
+  }
+
+  return untrack(stars);
 }
 
 export {hasTonTransactions};

@@ -49,7 +49,8 @@ import {
   TextWithEntities,
   GlobalPrivacySettings,
   RichMessage,
-  InputMedia
+  InputMedia,
+  AttachMenuBot
 } from '@layer';
 import StickersHelper from '@components/chat/stickersHelper';
 import ChatInputPlate, {CHAT_INPUT_PLATE_SINGLE_CLASS} from '@components/chat/controlPlate';
@@ -1803,7 +1804,11 @@ export default class ChatInput {
           this.isWelcomeComposer ||
           this.editMsgId ||
           !canShowAttachMenuAction('attachBot', richMessageEditorExpanded)
-        ) ? [] : await this.managers.appAttachMenuBotsManager.getAttachMenuBots();
+        ) ? [] : await Promise.race([
+          // * with no connection there is no answer at all, and the files are chosen from this menu too
+          pause(30).then((): AttachMenuBot[] => []),
+          this.managers.appAttachMenuBotsManager.getAttachMenuBots().catch((): AttachMenuBot[] => [])
+        ]);
         const buttons = attachMenuButtons.filter((button) => (
           canShowAttachMenuAction(
             button.richMessageAction,
@@ -2852,6 +2857,19 @@ export default class ChatInput {
       void this.sendMessage(true, ephemeralReceiverId);
       onSend?.();
     });
+  }
+
+  /** The payment for a text sent past the field, by a press on it; what goes to a bot privately costs nothing */
+  public async prepareStarsForText(text: string, ephemeral: boolean, peerId: PeerId) {
+    if(ephemeral || (this.chat.peerId === peerId && this.getEphemeralCommandResolution(text).state !== 'none')) return;
+    return this.prepareStarsForMessage(peerId);
+  }
+
+  /** The chat may have gone to another one while slow mode was looked at: its price and trust are not `peerId`'s */
+  public prepareStarsForMessage(peerId: PeerId) {
+    return this.chat.peerId === peerId ?
+      this.paidMessageInterceptor.prepareStarsForPayment(1) :
+      PaidMessagesInterceptor.prepareStarsForPayment({messageCount: 1, peerId});
   }
 
   public canSendWhenOnline = async() => {
@@ -4459,6 +4477,10 @@ export default class ChatInput {
       return;
     }
 
+    if(!middleware() || await this.showSlowModeTooltipOnAttach()) {
+      return;
+    }
+
     const {openCreatePollPopup} = await import('@components/popups/createPoll');
 
     const supportedMediaTypes: SupportedMediaType[] = ['link'];
@@ -4522,7 +4544,7 @@ export default class ChatInput {
 
         void this.managers.appPollsManager.sendPollMessage(sendingParams, payload);
         const input = sending.getInput();
-        if(input?.helperType === 'reply') input.dropSentReply();
+        if(input?.helperType === 'reply') input.dropReply();
       }
     }, SolidJSHotReloadGuardProvider);
   }
@@ -7072,8 +7094,11 @@ export default class ChatInput {
     this.center(true);
   }
 
-  /** The reply went with something else than the text, which stays, and with it the preview of its link shown over the reply */
-  private dropSentReply() {
+  /**
+   * The reply went with something else than the text, or its message is gone: the text stays, and with it the preview of
+   * its link shown over the reply
+   */
+  public dropReply() {
     if(!this.willSendWebPage) {
       this.clearHelper();
       return;

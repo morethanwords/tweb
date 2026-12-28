@@ -100,6 +100,8 @@ export type WalletRates = {
 /** the server caches the chain balance for ~30 s, asking more often is wasted */
 const STATE_REFRESH_INTERVAL = 60e3;
 const RATES_REFRESH_INTERVAL = 5 * 60e3;
+const RATES_RETRY_INTERVAL = 30e3;
+const RATES_APP_CONFIG_INTERVAL = 3600e3;
 const USER_ADDRESS_TTL = 10 * 60e3;
 const TONCENTER_TIMEOUT = 15e3;
 /** the server holds a transfer for up to 30 s before it answers */
@@ -628,6 +630,17 @@ export default class AppWalletManager extends AppManager {
     }
   }
 
+  /** The price of a Gram is in the app config, which is otherwise asked for again only on `updateConfig`; tdesktop asks hourly */
+  private async getRatesAppConfig() {
+    const appConfig = await this.apiManager.getAppConfig();
+    if((Date.now() - (appConfig.cachedTime || 0)) < RATES_APP_CONFIG_INTERVAL) return appConfig;
+    try {
+      return await this.apiManager.getAppConfig(true);
+    } catch(err) {
+      return appConfig;
+    }
+  }
+
   public getRates(force?: boolean): Promise<WalletRates> {
     if(this.ratesPromise) {
       return this.ratesPromise;
@@ -638,18 +651,25 @@ export default class AppWalletManager extends AppManager {
     }
 
     return this.ratesPromise = Promise.all([
-      this.apiManager.getAppConfig(),
+      this.getRatesAppConfig(),
       this.apiManager.invokeApi('payments.getCurrencyRates').catch((): PaymentsCurrencyRates | undefined => undefined)
     ]).then(([appConfig, currencyRates]) => {
       const valid = (value: number) => Number.isFinite(value) && value > 0;
       const tonUsdRate = +(appConfig.ton_usd_rate ?? 0);
-      const usdPerGram = valid(tonUsdRate) ? tonUsdRate : 0;
+      const previous = this.rates?.rates;
+      const usdPerGram = valid(tonUsdRate) ? tonUsdRate : previous?.USD ?? 0;
       const rates: WalletRates['rates'] = {USD: usdPerGram};
+      // * a refused request or an answer without a currency takes none away: an amount may be being typed in it.
+      // * They are prices of a Gram, so they follow its new one
+      if(previous && valid(previous.USD)) for(const currency in previous) {
+        if(currency !== 'USD') rates[currency] = previous[currency] * (usdPerGram / previous.USD);
+      }
+
       currencyRates?.rates.forEach((rate) => {
         if(valid(rate.rate)) rates[rate.currency] = rate.rate * usdPerGram;
       });
 
-      return this.rates = {rates, date: Date.now()};
+      return this.rates = {rates, date: Date.now() - (currencyRates ? 0 : RATES_REFRESH_INTERVAL - RATES_RETRY_INTERVAL)};
     }).finally(() => {
       this.ratesPromise = undefined;
     });

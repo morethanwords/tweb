@@ -6,7 +6,7 @@ import {AppProfileManager} from '@appManagers/appProfileManager';
 import {SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';
 import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
 import type {ConfirmedPaymentResult} from '@components/chat/paidMessagesInterceptor';
-import type {Message, PaymentsStarsStatus, User} from '@layer';
+import type {InputMedia, Message, PaymentsStarsStatus, User} from '@layer';
 import apiError from '@/tests/helpers/apiError';
 import {makeUserSavingManager} from '@/tests/helpers/contactsManager';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
@@ -38,12 +38,13 @@ describe('A refused paid message', () => {
     const balance = makeStarsBalance();
     const dispatchEvent = vi.fn();
     const handler = new RepayRequestHandler({rootScope: {dispatchEvent} as any, apiUpdatesManager: balance.updates});
-    const refuse = (error: ApiError, reservationId: string | null = RESERVATION) => handler.tryRegisterRequest({
+    const refuse = (error: ApiError, reservationId: string | null = RESERVATION, canResend?: boolean) => handler.tryRegisterRequest({
       error,
       messageCount: 1,
       repayCallback: vi.fn(),
       paidStars: STARS,
-      reservationId: reservationId ?? undefined
+      reservationId: reservationId ?? undefined,
+      canResend
     });
 
     return {...balance, refuse, repayAsks: () => dispatchedEvents(dispatchEvent, 'insufficent_stars_for_message')};
@@ -56,7 +57,7 @@ describe('A refused paid message', () => {
   });
 
   it('gives back the stars held back for it, with nothing taken off the balance', () => {
-    expect(h.refuse(apiError('CHAT_WRITE_FORBIDDEN', 403))).toBeUndefined();
+    h.refuse(apiError('CHAT_WRITE_FORBIDDEN', 403));
 
     expect(h.balanceEvents()).toEqual([{balance: 100, fulfilledReservedStars: {[RESERVATION]: STARS}, ton: false}]);
   });
@@ -70,6 +71,24 @@ describe('A refused paid message', () => {
     expect(h.balanceEvents()).toEqual([]);
   });
 
+  it('refused for another reason can be sent again, with nobody asked to pay', () => {
+    expect(h.refuse(apiError('CHAT_WRITE_FORBIDDEN', 403))).toEqual({id: 1, messageCount: 1});
+
+    expect(h.repayAsks()).toEqual([]);
+  });
+
+  it('that cannot be sent again is only asked to be paid for', () => {
+    expect(h.refuse(apiError('CHAT_WRITE_FORBIDDEN', 403), RESERVATION, false)).toBeUndefined();
+    const error = RepayRequestHandler.attachInvokeArgsToError(apiError('ALLOW_PAYMENT_REQUIRED_20', 403), ['messages.sendMedia', {} as any]);
+    expect(h.refuse(error, RESERVATION, false)).toEqual({id: 1, messageCount: 1});
+  });
+
+  it('that may have gone is not offered to be sent again', () => {
+    expect(h.refuse(apiError('RANDOM_ID_DUPLICATE'))).toBeUndefined();
+    expect(h.refuse(new TypeError('of the answer') as any)).toBeUndefined();
+    expect(h.refuse(apiError('NETWORK_RESULT_UNREADABLE'))).toBeUndefined();
+  });
+
   it('held nothing back when it could not be undone', () => {
     h.refuse(apiError('MESSAGE_TOO_LONG'), null);
 
@@ -77,7 +96,10 @@ describe('A refused paid message', () => {
   });
 });
 
-describe('a message that costs', () => {
+describe.each([
+  ['for its price', () => apiError('ALLOW_PAYMENT_REQUIRED_20', 403)],
+  ['for another reason', () => apiError('CHAT_WRITE_FORBIDDEN', 403)]
+])('a message that costs, refused %s', (_reason, makeError) => {
   const SENT_AT = 1000;
   const typed = {_: 'draftMessage', message: 'next', date: SENT_AT - 1, pFlags: {}};
 
@@ -112,7 +134,8 @@ describe('a message that costs', () => {
       return undefined;
     });
     invokeApiAfter.mockImplementationOnce(async(method, params) => {
-      throw RepayRequestHandler.attachInvokeArgsToError(apiError('ALLOW_PAYMENT_REQUIRED_20', 403), [method, params]);
+      const error = makeError();
+      throw RepayRequestHandler.canHandleError(error) ? RepayRequestHandler.attachInvokeArgsToError(error, [method, params]) : error;
     });
 
     await send(manager).catch(noop);
@@ -160,6 +183,23 @@ describe('a message that costs', () => {
   });
 });
 
+test('a place refused can be sent again', async() => {
+  const inputMedia: InputMedia = {_: 'inputMediaGeoPoint', geo_point: {_: 'inputGeoPoint', lat: 1, long: 2}};
+  const {manager, invokeApiAfter} = makeMessagesManager();
+  const tryRegisterRequest = vi.fn();
+  Object.assign(manager as any, {repayRequestHandler: {tryRegisterRequest}});
+  vi.spyOn(manager as any, 'stripStaleEphemeralReply').mockImplementation(noop);
+  vi.mocked(manager.beforeMessageSending).mockImplementation((message) => {
+    message.send!().catch(noop);
+    return undefined;
+  });
+  invokeApiAfter.mockRejectedValue(apiError('INTERNAL', 500));
+
+  manager.sendOther({peerId: sendPeerId, inputMedia, forceOrdinary: true}).catch(noop);
+  await vi.waitFor(() => expect(tryRegisterRequest).toHaveBeenCalledOnce());
+  expect(tryRegisterRequest.mock.lastCall![0].canResend).toBe(true);
+});
+
 describe('a user whose messages start to cost', () => {
   const USER_ID = 10 as UserId;
 
@@ -195,6 +235,44 @@ describe('a user whose messages start to cost', () => {
     const {manager, user, getProfile} = setup(false);
     manager.saveApiUser(user(10));
     expect(getProfile).not.toHaveBeenCalled();
+  });
+});
+
+describe('a user who pays for writing to me', () => {
+  const USER_ID = 10 as UserId;
+
+  async function toggle(options: {requirePayment?: boolean} = {}) {
+    const {manager, invokeApi} = makeUserSavingManager();
+    invokeApi.mockResolvedValue(true);
+    const dispatchEvent = vi.fn();
+    const userFull = {
+      _: 'userFull',
+      id: USER_ID,
+      pFlags: {},
+      settings: {_: 'peerSettings', pFlags: {add_contact: true}, charge_paid_message_stars: 50}
+    };
+    Object.assign(manager as any, {
+      appStoriesManager: {saveApiPeerStories: noop},
+      appProfileManager: Object.assign(Object.create(AppProfileManager.prototype), {
+        usersFull: {[USER_ID]: userFull},
+        rootScope: {dispatchEvent}
+      })
+    });
+    manager.saveApiUser({_: 'user', id: USER_ID, access_hash: '1', first_name: 'Anna', pFlags: {}});
+    await manager.toggleNoPaidMessagesException({userId: USER_ID, ...options});
+    return {settings: userFull.settings, dispatchEvent};
+  }
+
+  it('is not shown as paying once the fee is removed, the rest of the bar kept', async() => {
+    const {settings, dispatchEvent} = await toggle();
+    expect(settings.charge_paid_message_stars).toBeUndefined();
+    expect(settings.pFlags).toEqual({add_contact: true});
+    expect(dispatchedEvents(dispatchEvent, 'user_full_update')).toEqual([USER_ID]);
+  });
+
+  it('stays shown as paying when the fee is charged again', async() => {
+    const {settings} = await toggle({requirePayment: true});
+    expect(settings.charge_paid_message_stars).toBe(50);
   });
 });
 

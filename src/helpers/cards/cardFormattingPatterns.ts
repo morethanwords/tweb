@@ -1,12 +1,14 @@
 import {IS_ANDROID} from '@environment/userAgent';
 import createArray from '@helpers/array/createArray';
 import cacheCallback from '@helpers/cacheCallback';
+import {fixLocalDigits} from '@helpers/string/buggedNumbers';
 import replaceNonNumber from '@helpers/string/replaceNonNumber';
 import {CARD_BRANDS, detectCardBrand} from '@helpers/cards/cardBrands';
-import patternCharacters from '@helpers/cards/patternCharacters';
+import patternCharacters, {type PatternCharacter} from '@helpers/cards/patternCharacters';
 
 const digit = patternCharacters.digit;
 const capitalCharacter = patternCharacters.capitalCharacter;
+const anyCharacter = patternCharacters.optionalPattern(/./);
 const spaceCharacter = patternCharacters.formattingCharacter(' ');
 const yearOptionalPattern = patternCharacters.optionalPattern(/\d\d/);
 const sixteenPattern = [digit, digit, digit, digit, spaceCharacter, digit, digit, digit, digit, digit, digit, spaceCharacter, digit, digit, digit, digit, digit];
@@ -66,11 +68,17 @@ const cardFormattingPatterns = {
       case 'CA':
         return IS_ANDROID ? null : [capitalCharacter, capitalCharacter, capitalCharacter, spaceCharacter, capitalCharacter, capitalCharacter, capitalCharacter];
       default:
-        const optionalDigits = createArray(10, patternCharacters.optionalPattern(/\d/));
+        // * letters too: SW1A 1AA, 1012 AB. They stay as typed on Android: its keyboards compose the word, and a field
+        // * rewritten meanwhile can double the letters
+        const character = (str: string) => {
+          str = fixLocalDigits(str);
+          return anyCharacter(IS_ANDROID ? str : str.toUpperCase());
+        };
+        const characters: ((str: string) => PatternCharacter)[] = createArray(12, character);
         if(requiredPostcodes.has(iso2)) {
-          optionalDigits[0] = digit;
+          characters[0] = (str) => ({...(/^[\s-]/.test(str) ? {result: '', consumed: 1} : character(str)), type: 'required'});
         }
-        return optionalDigits;
+        return characters;
     }
   })
 };

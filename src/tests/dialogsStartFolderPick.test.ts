@@ -11,6 +11,8 @@ import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
 import useFolders from '@stores/folders';
 import * as accounts from '@lib/accounts/getCurrentAccount';
+import {SETTINGS_INIT} from '@config/state';
+import {setAppSettingsSilent} from '@stores/appSettings';
 
 vi.mock('@lib/rootScope', () => ({
   default: {
@@ -83,6 +85,8 @@ vi.mock('@components/dialogElement', () => ({
 vi.mock('@lib/langPack', () => ({default: {format: (k: string) => k}, i18n: (k: string) => document.createTextNode(k), _i18n: vi.fn()}));
 
 import appDialogsManager from '@lib/appDialogsManager';
+
+setAppSettingsSilent('badgeCounter', SETTINGS_INIT.badgeCounter);
 
 const AppDialogsManager = appDialogsManager.constructor as any;
 

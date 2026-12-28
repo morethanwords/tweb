@@ -1,8 +1,7 @@
 import useSuggestedPostApproval from '@components/chat/bubbleParts/useSuggestedPostApproval';
 import {createSignal, Match, Switch} from 'solid-js';
-import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import {I18nTsx} from '@helpers/solid/i18n';
-import {Message} from '@layer';
+import {Message, StarsAmount} from '@layer';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import {getPaidPostTermHours} from '@helpers/paidPostTerm';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
@@ -20,7 +19,7 @@ if(import.meta.hot) import.meta.hot.accept();
 type Props = {
   peerId: PeerId;
   message: Message.message;
-  offeredStars?: number;
+  price?: StarsAmount;
   onFinish: () => void;
 };
 
@@ -29,7 +28,7 @@ const SuggestedPostAcceptWithTimePopupContent = defineSolidElement({
   component: (props: PassedProps<Props>) => {
     const [publishTimestamp, setPublishTimestamp] = createSignal<number>();
 
-    const {commission, formattedCommission} = useFormattedCommission();
+    const {formattedCommission, wrapPriceAfterCommission} = useFormattedCommission();
 
 
     let button!: HTMLButtonElement;
@@ -49,14 +48,14 @@ const SuggestedPostAcceptWithTimePopupContent = defineSolidElement({
 
       <div class={styles.Description}>
         <Switch>
-          <Match when={props.offeredStars}>
-            {(offeredStars) => (
+          <Match when={props.price}>
+            {(price) => (
               <I18nTsx
                 key='SuggestedPosts.AcceptOfferDescription.ForAdminPaid'
                 args={[
                   <PeerTitleTsx peerId={props.message.fromId ?? NULL_PEER_ID} />,
-                  <I18nTsx key='Stars' args={[numberThousandSplitterForStars(offeredStars() * commission())]} />,
-                  formattedCommission(),
+                  wrapPriceAfterCommission(price()),
+                  formattedCommission(price()),
                   getPaidPostTermHours() + ''
                 ]}
               />

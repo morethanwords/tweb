@@ -164,7 +164,8 @@ import {getWebAppCacheKey} from '@components/webApp';
 import {setMyPeerColor, setPeerColors} from '@appManagers/utils/peers/getPeerColorById';
 import {PENDING_PAID_MESSAGES} from '@components/chat/pendingUndoableMessage';
 import {PENDING_PAID_REACTIONS, savedReactionTags} from '@components/chat/reactions';
-import {setAppState, useAppState} from '@stores/appState';
+import {setAppState, useAppConfig, useAppState} from '@stores/appState';
+import isWhitelistedBot from '@appManagers/utils/bots/isWhitelistedBot';
 import rtmpCallsController, {RtmpCallInstance} from '@lib/calls/rtmpCallsController';
 import openRtmpCallViewer from '@lib/calls/openRtmpCallViewer';
 import {
@@ -1106,7 +1107,7 @@ export class AppImManager extends EventListenerBase<{
     if(
       options.ignoreConfirmedState ||
       options.showDisclaimer ||
-      !appState.confirmedWebViews.includes(options.botId)
+      !(appState.confirmedWebViews.includes(options.botId) || isWhitelistedBot(options.botId, useAppConfig()))
     ) {
       const haveWriteAccess = await this.confirmBotWebViewInner(options);
       await this.pushBotIdAsConfirmed(options.botId);

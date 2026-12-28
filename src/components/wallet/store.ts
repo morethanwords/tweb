@@ -16,6 +16,7 @@ import {isSameWalletAddress, isWalletPendingExpired, mergeWalletPending, WalletP
 import {absNanos, compareNanos} from '@components/wallet/format';
 import {readWalletCurrency, writeWalletCurrency} from '@components/wallet/fiat';
 import {waitWalletSendSettled} from '@components/wallet/sendAnimation';
+import {findSettledTransfer} from '@components/wallet/settledTransfer';
 import {getGramTransferFailure, getUnknownTransferVerdict} from '@lib/wallet/transferMessages';
 import {getAppWindow} from '@helpers/appWindow';
 import noop from '@helpers/noop';
@@ -141,6 +142,7 @@ export function createWalletStore() {
   // * the row wrappers are kept between recomputations: <For> re-mounts a row whose object changed, and a
   // * re-mounted "Sending" row would drop its flight
   let wrappers = new Map<string, WalletHistoryItem>();
+  const [settledTransfers, setSettledTransfers] = createSignal<ReadonlyMap<string, string>>(new Map());
   const pendingById = createMemo(() => new Map(pending().map((transfer) => [transfer.id, transfer])));
   const items: Accessor<WalletHistoryItem[]> = createMemo(() => {
     const next = new Map<string, WalletHistoryItem>();
@@ -163,7 +165,15 @@ export function createWalletStore() {
       next.set(key, value);
       return value;
     });
-    for(const transaction of shownTransactions()) {
+    const list = shownTransactions();
+    // * the row still "Sending" stands for its transaction until it ends: together they read as two transfers
+    const settled = new Set(settledTransfers().values());
+    const unclaimed = list.filter((transaction) => !settled.has(transaction.id));
+    const sending = new Set(pending().map((transfer) => {
+      return settledTransfers().get(transfer.id) || findSettledTransfer(unclaimed, transfer)?.id;
+    }));
+    for(const transaction of list) {
+      if(sending.has(transaction.id)) continue;
       out.push(wrap({key: transaction.id, transaction}));
     }
 
@@ -557,8 +567,6 @@ export function createWalletStore() {
     if(remote && !disposed && epoch === walletEpoch) adoptPending(remote);
   };
 
-  const settledTransfers: Map<string, string> = new Map();
-
   /**
    * A sent transfer is shown as "Sending" until the server finds the transaction its message made. The receipt
    * is the external message hash, not the transaction hash, so only the server can match them.
@@ -589,7 +597,7 @@ export function createWalletStore() {
         if(found.length) {
           // * the row plays its ending (stars, the gem into the icon) before the transaction takes its place
           sentTransactions.delete(msgHash);
-          settledTransfers.set(transfer.id, found[0].id);
+          setSettledTransfers((value) => new Map(value).set(transfer.id, found[0].id));
           await waitWalletSendSettled(transfer.id);
           if(disposed || epoch !== walletEpoch) return;
           removePending(transfer.id);
@@ -740,6 +748,11 @@ export function createWalletStore() {
   rootScope.addEventListener('wallet_status', onStatus);
   rootScope.addEventListener('wallet_transfer_sent', onTransferSent);
 
+  // * the manager asks the server again only once its answer is old
+  const refreshRates = () => managers.appWalletManager.getRates().then((value) => {
+    if(value.date !== rates()?.date) setRates(value);
+  }, noop);
+
   const tick = () => {
     if(getAppWindow().document.visibilityState !== 'visible') {
       return;
@@ -747,6 +760,7 @@ export function createWalletStore() {
 
     pruneStreamRows();
     refreshStatus();
+    refreshRates();
     if(Date.now() - historyDate > HISTORY_REFRESH_INTERVAL || pending().length) {
       refreshHead();
     }
@@ -766,7 +780,7 @@ export function createWalletStore() {
     });
   });
 
-  managers.appWalletManager.getRates().then(setRates, () => {});
+  refreshRates();
   managers.appWalletManager.getRememberedStatus().then((value) => {
     if(!value?.presence || value.presence === 'unknown' || disposed || status().presence !== 'unknown') return;
     if(value.date || !value.state) {
@@ -846,7 +860,7 @@ export function createWalletStore() {
       add: addPending,
       update: updatePending,
       remove: removePending,
-      settledAs: (id: string) => settledTransfers.get(id)
+      settledAs: (id: string) => settledTransfers().get(id)
     },
     dispose
   };

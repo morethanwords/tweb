@@ -113,6 +113,8 @@ export default class AppPaymentsManager extends AppManager {
     credentials: InputPaymentCredentials,
     tipAmount?: number
   ) {
+    // * a server error does not tell whether it was paid, so it is not sent again on its own (Android's
+    // * RequestFlagFailOnServerErrors)
     return this.apiManager.invokeApi('payments.sendPaymentForm', {
       form_id: formId,
       invoice,
@@ -120,7 +122,7 @@ export default class AppPaymentsManager extends AppManager {
       shipping_option_id: shippingOptionId,
       credentials,
       tip_amount: tipAmount || undefined
-    }).then(this.processPaymentResult);
+    }, {noRetry: true}).then(this.processPaymentResult);
   }
 
   public clearSavedInfo(info?: boolean, credentials?: boolean) {

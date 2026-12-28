@@ -9,7 +9,8 @@ import type {BubbleElementAddons} from '@components/chat/types';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {logger} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
-import BubbleGroups, {BubbleGroup} from '@components/chat/bubbleGroups';
+import {getConferenceCallPeerIds} from '@lib/calls/helpers/conferenceCallAction';
+import BubbleGroups, {BubbleGroup, getReplyMarkupRows} from '@components/chat/bubbleGroups';
 import createDateBubble from '@components/chat/dateBubble';
 import showDatePickerPopup from '@components/popups/datePicker';
 import confirmationPopup from '@components/confirmationPopup';
@@ -33,8 +34,8 @@ import LazyLoadQueue from '@components/lazyLoadQueue';
 import ListenerSetter from '@helpers/listenerSetter';
 import showChatToast from '@components/chat/chatToast';
 import {AudioElement, isAudioElement} from '@components/audio';
-import {ChannelParticipant, Chat as MTChat, ChatParticipant, Document, Game, Message, MessageEntity,  MessageMedia,  MessageReplyHeader, Photo, PhotoSize, ReactionCount, SponsoredMessage, User, UserFull, WebPage, WebPageAttribute, Reaction, DocumentAttribute, InputStickerSet, TextWithEntities, FactCheck, WebDocument, MessageExtendedMedia, PeerSettings, ForumTopic, MessageAction, StarGift} from '@layer';
-import {BOT_START_PARAM, BROADCAST_HISTORY_PAGE, NULL_PEER_ID, REPLIES_PEER_ID, SEND_WHEN_ONLINE_TIMESTAMP, SERVICE_PEER_ID, STARS_CURRENCY} from '@appManagers/constants';
+import {ChannelParticipant, Chat as MTChat, ChatParticipant, Document, Game, Message, MessageEntity,  MessageMedia,  MessageReplyHeader, Photo, PhotoSize, ReactionCount, SponsoredMessage, User, UserFull, WebPage, WebPageAttribute, Reaction, DocumentAttribute, InputStickerSet, TextWithEntities, FactCheck, WebDocument, MessageExtendedMedia, PeerSettings, ForumTopic, MessageAction, StarGift, KeyboardInlineButtonRow} from '@layer';
+import {BOT_START_PARAM, BROADCAST_HISTORY_PAGE, NULL_PEER_ID, REPLIES_PEER_ID, SEND_WHEN_ONLINE_TIMESTAMP, SERVICE_PEER_ID, STAKE_DICE_EMOTICON, STARS_CURRENCY} from '@appManagers/constants';
 import {FocusDirection, ScrollStartCallbackDimensions} from '@helpers/fastSmoothScroll';
 import useHeavyAnimationCheck, {getHeavyAnimationPromise, dispatchHeavyAnimationEvent, interruptHeavyAnimation} from '@hooks/useHeavyAnimationCheck';
 import {doubleRaf, fastRaf, fastRafPromise} from '@helpers/schedulers';
@@ -126,7 +127,10 @@ import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import noop from '@helpers/noop';
 import getGroupedText from '@appManagers/utils/messages/getGroupedText';
 import paymentsWrapCurrencyAmount, {GRAM_CURRENCY_SYMBOL, formatNanoton, nanotonToJsNumber} from '@helpers/paymentsWrapCurrencyAmount';
-import {createPaymentPopup} from '@components/popups/payment';
+import {createPaymentPopup, type PopupPaymentHandle} from '@components/popups/payment';
+import {paymentFinished} from '@components/popups/paymentHandle';
+import toastPaymentError from '@components/popups/toastPaymentError';
+import {NANOTON_DECIMALS} from '@helpers/nanoton';
 import isInDOM from '@helpers/dom/isInDOM';
 import getStickerEffectThumb from '@appManagers/utils/stickers/getStickerEffectThumb';
 import attachMediaPeekListeners, {getMediaPeekDocSource, getMessageMediaPeekSource} from '@components/mediaPeek';
@@ -278,6 +282,8 @@ import {setPeerColorToElement} from '@components/peerColors';
 import {showStarGiftOfferButtons, StarGiftOfferBubble, StarGiftOfferReplyMarkup} from '@components/chat/bubbles/starGiftOffer';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import wrapDice from '@components/chat/bubbleParts/dice';
+import offerDiceStake from '@components/chat/diceStake';
+import captureChatSending from '@components/chat/captureChatSending';
 import animateSomethingWithScroll from '@helpers/animateSomethingWithScroll';
 import onQuoteClick from '@helpers/dom/onQuoteClick';
 import showBoostPopup from '@components/popups/boost';
@@ -357,8 +363,13 @@ export type BubbleContext = {
   mediaRequiresMessageDiv: boolean,
   pollMessageContentControls?: Partial<PollMessageContentControls>,
   canTranslate?: boolean,
+  inlineButtonRows?: KeyboardInlineButtonRow[],
 
-  releaseDice?: (value: number) => void
+  releaseDice?: (value: number, onSettled?: () => void) => void
+};
+
+const getInlineButtonRows = (message: Message.message | Message.messageService) => {
+  return message._ === 'message' ? getReplyMarkupRows(message) : undefined;
 };
 
 export {makeFullMid, splitFullMid};
@@ -896,6 +907,7 @@ export default class ChatBubbles {
   }} = {};
 
   private solidMessageBodies = new Map<HTMLElement, Map<number, SolidMessageBodyEntry>>();
+  private paymentForms = new Map<FullMid, Promise<PopupPaymentHandle>>();
   private pendingStreamedMessageUpdates = new Map<FullMid, Message.message>();
   private pendingRerenders = new Map<FullMid, Omit<Parameters<ChatBubbles['safeRenderMessage']>[0], 'bubble'>>();
   private streamedMessageFinals = new Map<FullMid, StreamedMessageFinalMarker>();
@@ -1352,7 +1364,13 @@ export default class ChatBubbles {
         const context = this.contexts.get(bubble);
         if(context) {
           if(context.releaseDice) {
-            context.releaseDice(((message as Message.message).media as MessageMedia.messageMediaDice).value);
+            const {value, game_outcome} = (message as Message.message).media as MessageMedia.messageMediaDice;
+            // * what a stake came to is known only now, and is told once the dice has shown it
+            context.releaseDice(value, game_outcome && (() => {
+              const bubble = this.getBubble(fullMid);
+              const message = apiManagerProxy.getMessageFromStorage(storageKey, mid);
+              if(bubble && message) this.safeRenderMessage({message, reverse: true, bubble});
+            }));
           }
         }
 
@@ -1615,10 +1633,7 @@ export default class ChatBubbles {
       bubble.classList.remove('is-outgoing');
       this.setBubbleSendingStatus(bubble, 'error');
 
-      // * read in its chat's storage: a temporary id names no message on its own
-      const message = apiManagerProxy.getMessageFromStorage(storageKey, +bubble.dataset.mid!);
-      if(!message || !('repayRequest' in message) || !message.repayRequest) return;
-
+      // * nothing is paid for a message that was not sent, whatever the reason
       const serviceMsgText = bubble.querySelector('.service-msg-i18n-element');
       if(!serviceMsgText) return;
 
@@ -3900,6 +3915,23 @@ export default class ChatBubbles {
     this[readPromiseKey] = readPromise;
   }
 
+  /** One form a message until it ends: nothing comes back for a press that finds it open */
+  private async openPaymentForm(message: Message.message, isReceipt: boolean, paidMedia?: MessageMedia.messageMediaPaidMedia) {
+    const key = makeFullMid(message);
+    if(this.paymentForms.has(key)) return;
+
+    try {
+      const opening = this.managers.appPaymentsManager.getInputInvoiceByPeerId(message.peerId!, message.mid!).then((inputInvoice) => {
+        return createPaymentPopup({message, inputInvoice, isReceipt, paidMedia});
+      });
+
+      this.paymentForms.set(key, opening);
+      return await forgetSettledRequest(this.paymentForms, key, opening, opening.then(paymentFinished));
+    } catch(err) {
+      toastPaymentError(err as ApiError, 'payment form error', this.managers);
+    }
+  }
+
   public onBubblesClick = async(e: Event) => {
     if(this.chat.isPreview) return;
     let target = e.target as HTMLElement;
@@ -4075,21 +4107,8 @@ export default class ChatBubbles {
       const media = (message as Message.message).media;
       const paidMedia = media?._ === 'messageMediaPaidMedia' ? media : undefined;
 
-      let popup: Awaited<ReturnType<typeof createPaymentPopup>>;
-      try {
-        const inputInvoice = await this.managers.appPaymentsManager.getInputInvoiceByPeerId(message.peerId!, message.mid!);
-        popup = await createPaymentPopup({
-          message: message as Message.message,
-          inputInvoice,
-          isReceipt: buyButton.classList.contains('is-receipt'),
-          paidMedia
-        });
-      } catch(err) {
-        toastError(err as ApiError, 'payment form error');
-        return;
-      }
-
-      if(paidMedia) {
+      const popup = await this.openPaymentForm(message as Message.message, buyButton.classList.contains('is-receipt'), paidMedia);
+      if(popup && paidMedia) {
         popup.addEventListener('finish', async(result) => {
           if(result === 'paid') {
             showChatToast({
@@ -4285,12 +4304,7 @@ export default class ChatBubbles {
           if(target.classList.contains('is-receipt-link')) {
             const message = await this.managers.appMessagesManager.getMessageByPeer(peerId.toPeerId(), +mid);
             if(message) {
-              const inputInvoice = await this.managers.appPaymentsManager.getInputInvoiceByPeerId(message.peerId!, message.mid!);
-              createPaymentPopup({
-                message: message as Message.message,
-                inputInvoice,
-                isReceipt: true
-              });
+              this.openPaymentForm(message as Message.message, true);
             }
           } else if(target.classList.contains('is-game-link')) {
             const gameMessage = await this.managers.appMessagesManager.getMessageByPeer(peerId.toPeerId(), +mid);
@@ -11927,7 +11941,7 @@ export default class ChatBubbles {
             const s = document.createElement('span');
             s.append(
               Icon('gram_filled', 'inline-icon', 'text-text-bottom'),
-              formatNanoton(won ? outcome.ton_amount : outcome.stake_ton_amount)
+              formatNanoton(won ? outcome.ton_amount : outcome.stake_ton_amount, NANOTON_DECIMALS)
             );
 
             let content: HTMLElement;

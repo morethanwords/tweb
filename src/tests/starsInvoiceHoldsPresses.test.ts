@@ -79,3 +79,26 @@ test('a Stars invoice that came up under a press is not paid by it, and is by on
   payButton()!.click();
   await vi.waitFor(() => expect(sendStarsForm).toHaveBeenCalledTimes(1));
 });
+
+test('Stars missing for the media of a paid post are asked for as such', async() => {
+  document.body.replaceChildren();
+  const showStarsPopup = vi.fn();
+  const {registerHotReloadGuard} = await import('@lib/solidjs/hotReloadGuardProvider');
+  registerHotReloadGuard({showStarsPopup} as any);
+  getStarsStatus.mockResolvedValue(starsStatus(3));
+
+  showStarsPayPopup({
+    noShowIfStars: true,
+    paidMedia: {_: 'messageMediaPaidMedia', stars_amount: 25, extended_media: []},
+    inputInvoice: {_: 'inputInvoiceMessage', peer: {_: 'inputPeerSelf'}, msg_id: 1},
+    paymentForm: {
+      _: 'payments.paymentFormStars',
+      form_id: '5002',
+      bot_id: 777,
+      title: 'Media',
+      invoice: {currency: 'XTR', prices: [{_: 'labeledPrice', label: 'Stars', amount: 25}]}
+    } as any
+  });
+
+  await vi.waitFor(() => expect(showStarsPopup).toHaveBeenCalledWith(expect.objectContaining({itemPrice: 25, purpose: 'media'})));
+});

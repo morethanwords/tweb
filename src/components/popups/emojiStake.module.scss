@@ -1,0 +1,77 @@
+@use "../../scss/variables" as *;
+
+.popup {
+  --popup-min-width: 26.25rem;
+  --popup-max-width: 26.25rem;
+
+  // * the balance stands above the window
+  :global(.popup-container) {
+    overflow: visible;
+  }
+}
+
+.balance {
+  left: 50%;
+  top: -1rem;
+  transform: translate(-50%, -100%);
+}
+
+.returns {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  background-color: var(--border-color);
+  border-radius: $border-radius-medium;
+  overflow: hidden;
+  list-style: none;
+}
+
+.return {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding-block: 0.5rem;
+  background-color: var(--surface-color);
+  font-weight: var(--font-weight-bold);
+}
+
+.jackpot {
+  grid-column: span 2;
+}
+
+.faces {
+  display: flex;
+  gap: 0.125rem;
+  font-size: 1.5rem;
+}
+
+.face {
+  width: 1em;
+  height: 1em;
+  color: var(--primary-color);
+}
+
+.inlineFace {
+  vertical-align: text-bottom;
+}
+
+.presets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(5rem, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.preset:global(.btn-primary) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2rem;
+  padding: 0;
+  border-radius: 1rem;
+  background-color: rgba(var(--primary-color-rgb), .1);
+  font-size: var(--font-size-14);
+}

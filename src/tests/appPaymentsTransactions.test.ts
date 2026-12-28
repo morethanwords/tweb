@@ -22,6 +22,24 @@ function transaction(overrides: Partial<StarsTransaction> = {}): StarsTransactio
   };
 }
 
+describe('a payment by card', () => {
+  it('is not sent again on its own after a server error', async() => {
+    const manager = new AppPaymentsManager();
+    const error = {type: 'INTERNAL', code: 500};
+    const invokeApi = vi.fn().mockRejectedValue(error);
+    Object.assign(manager as any, {apiManager: {invokeApi}});
+
+    await expect(manager.sendPaymentForm(
+      {_: 'inputInvoiceSlug', slug: 'abc'}, '1', undefined, undefined,
+      {_: 'inputPaymentCredentials', pFlags: {}, data: {_: 'dataJSON', data: '{}'}}
+    )).rejects.toBe(error);
+
+    expect(invokeApi).toHaveBeenCalledExactlyOnceWith(
+      'payments.sendPaymentForm', expect.anything(), expect.objectContaining({noRetry: true})
+    );
+  });
+});
+
 function harness(history: StarsTransaction[]) {
   const status: PaymentsStarsStatus = {
     _: 'payments.starsStatus',

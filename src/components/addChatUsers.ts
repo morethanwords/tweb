@@ -21,6 +21,7 @@ import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUserna
 import getBotAdminRightsForChat from '@appManagers/utils/bots/getBotAdminRightsForChat';
 import confirmationPopup from '@components/confirmationPopup';
 import {openBotAdminEditor} from '@components/popups/addBotToChat';
+import PaidMessagesInterceptor, {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 
 /**
  * Offer the chat's link to those the server would not add. `managers` are the account's the members

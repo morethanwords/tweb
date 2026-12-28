@@ -1,9 +1,11 @@
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {InputInvoice, MessageMedia, PaymentsPaymentForm, Photo, Document, StarsTopupOption, StarsTransaction, StarsTransactionPeer, MessageExtendedMedia, ChatInvite, StarsSubscription, StarsGiftOption, InputStorePaymentPurpose, WebDocument} from '@layer';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
+import {I18nTsx} from '@helpers/solid/i18n';
 import Section from '@components/section';
 import {createMemo, createRoot, createSignal, For, JSX, Show, untrack} from 'solid-js';
 import paymentsWrapCurrencyAmount, {formatNanoton} from '@helpers/paymentsWrapCurrencyAmount';
+import {NANOTON_DECIMALS} from '@helpers/nanoton';
 import {createPaymentPopup, PopupPaymentHandle} from '@components/popups/payment';
 import useStars, {prefetchStars} from '@stores/stars';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
@@ -550,7 +552,11 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
       title = i18n('GiftStarsTitle');
     } else if(options.itemPrice) {
       if(options.ton) {
-        title = i18n('TonNeededTitle', [formatNanoton(starsNeeded().toString())]);
+        title = (
+          <Show when={starsNeeded().gt(0)} fallback={i18n('GramBalance')}>
+            <I18nTsx key="TonNeededTitle" args={[formatNanoton(starsNeeded().toString(), NANOTON_DECIMALS)]} />
+          </Show>
+        );
       } else {
         title = i18n('StarsNeededTitle', [starsNeeded().toJSNumber()]);
       }
@@ -676,6 +682,8 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
                           if(options.onTopup) {
                             hide();
                             options.onTopup(+option.stars);
+                          } else if(!options.giftPeerId) {
+                            toastNew({langPackKey: 'Stars.TopUp.Acquired', langPackArguments: [+option.stars]});
                           }
                         }
                       });
@@ -890,7 +898,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
         return avatar.node;
       })() : undefined,
       managers.apiManager.getAppConfig(),
-      options.itemPrice && prefetchStars(middleware)
+      options.itemPrice && !options.ton && prefetchStars()
     ]);
     if(!middleware()) return;
     options$ = topupOptions;

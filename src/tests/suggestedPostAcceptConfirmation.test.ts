@@ -1,9 +1,10 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
-import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 const mocks = vi.hoisted(() => ({
+  appConfig: {} as MTAppConfig,
   confirmationPopup: vi.fn(),
   canManageDirectMessages: vi.fn(),
   toggleSuggestedPostApproval: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('@lib/solidjs/hotReloadGuard', async(importOriginal) => {
           monoforumDialogsStorage: {toggleSuggestedPostApproval: mocks.toggleSuggestedPostApproval}
         }
       },
-      useAppConfig: () => ({})
+      useAppConfig: () => mocks.appConfig
     })
   };
 });
@@ -139,6 +140,41 @@ describe('a suggested post\'s Accept, by the subscriber who pays', () => {
 
     expect(mocks.toggleSuggestedPostApproval).not.toHaveBeenCalled();
     expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it('tells the channel what it gets after the commission, with no more than hundredths of a Star', async() => {
+    mocks.canManageDirectMessages.mockResolvedValue(true);
+    const {key, text} = await accept({_: 'starsAmount', amount: 1000, nanos: 0}, SCHEDULE_DATE);
+    expect(key).toBe('SuggestedPosts.AcceptOfferDescription.ForAdminPaid');
+    expect(text).toContain('| 850 Stars |');
+  });
+
+  it('tells the channel the Grams it gets after the commission', async() => {
+    mocks.canManageDirectMessages.mockResolvedValue(true);
+    const {key, text} = await accept({_: 'starsTonAmount', amount: 50_000_000_000}, SCHEDULE_DATE);
+    expect(key).toBe('SuggestedPosts.AcceptOfferDescription.ForAdminPaid');
+    expect(text).toContain('| 42.5 Grams | 85% |');
+  });
+
+  it.each<[StarsAmount, string]>([
+    [{_: 'starsAmount', amount: 9, nanos: 0}, '7.65 Stars'],
+    [{_: 'starsTonAmount', amount: 50_000_000_000}, '42.5 Grams']
+  ])('tells the same where the time is chosen', async(price, expected) => {
+    const content = new (await import('@components/chat/bubbleParts/suggestedPostAcceptWithTimePopup/content')).default;
+    content.feedProps({peerId: -5 as PeerId, message: {_: 'message', fromId: -6 as PeerId} as any, price, onFinish: () => {}});
+    document.body.append(content);
+    expect(content.textContent).toContain(expected);
+    content.remove();
+  });
+
+  it('takes a share of zero for what it is', async() => {
+    mocks.canManageDirectMessages.mockResolvedValue(true);
+    mocks.appConfig = {ton_suggested_post_commission_permille: 0} as MTAppConfig;
+    onTestFinished(() => {
+      mocks.appConfig = {} as MTAppConfig;
+    });
+    const {text} = await accept({_: 'starsTonAmount', amount: 50_000_000_000}, SCHEDULE_DATE);
+    expect(text).toContain('| 0% |');
   });
 
   it('asks only about publishing when the post is free', async() => {

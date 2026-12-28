@@ -1,6 +1,6 @@
 import {SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';
 import type {AppManagers} from '@lib/managers';
-import useStars, {reserveStars} from '@stores/stars';
+import useStars, {refreshStars, reserveStars} from '@stores/stars';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import rootScope from '@lib/rootScope';
 import {i18n} from '@lib/langPack';
@@ -172,20 +172,71 @@ export default class PaidMessagesInterceptor {
     return {starsAmount, canUndo: false};
   }
 
+  /**
+   * For one message to each of `peerIds`: one question about the whole sum, and a refusal is for all of them, as in
+   * the other clients. Those who charge come with what to pay them
+   */
+  public static async prepareStarsForPeers(
+    peerIds: PeerId[],
+    managers: AppManagers
+  ): Promise<Map<PeerId, ConfirmedPaymentResult> | typeof PAYMENT_REJECTED> {
+    const amounts = await Promise.all(peerIds.map((peerId) => managers.appPeersManager.getStarsAmount(peerId)));
+    const payments = new Map<PeerId, ConfirmedPaymentResult>();
+    amounts.forEach((starsAmount, idx) => {
+      if(starsAmount) payments.set(peerIds[idx], {starsAmount, canUndo: false});
+    });
+
+    if(payments.size === 1) {
+      const [[peerId, {starsAmount}]] = payments;
+      const result = await PaidMessagesInterceptor.checkIfUserReallyWantsToPay({peerId, messageCount: 1, starsAmount, withDontShowAgain: false});
+      if(result === UserConfirmationResult.Rejected) return PAYMENT_REJECTED;
+    } else if(payments.size) {
+      const totalStarsAmount = accumulate([...payments.values()].map(({starsAmount}) => starsAmount), 0);
+      if(!(await PaidMessagesInterceptor.hasStars(totalStarsAmount))) return PAYMENT_REJECTED;
+
+      try {
+        await confirmationPopup({
+          titleLangKey: 'ConfirmPayment',
+          descriptionLangKey: 'PaidMessages.UsersChargeWarning',
+          descriptionLangArgs: [payments.size, i18n('Stars', [totalStarsAmount])],
+          button: {
+            langKey: 'PaidMessages.PayForMessages',
+            langArgs: [payments.size]
+          }
+        });
+      } catch{
+        return PAYMENT_REJECTED;
+      }
+    }
+
+    return payments;
+  }
+
+  /** Offers to buy stars when there are too few of them */
+  private static async hasStars(totalStarsAmount: number, spendPurposePeerId?: PeerId) {
+    if(PaidMessagesInterceptor.starsBalance < totalStarsAmount) {
+      await refreshStars();
+    }
+
+    if(PaidMessagesInterceptor.starsBalance < totalStarsAmount) {
+      hotReloadGuard.showStarsPopup({spendPurposePeerId});
+      return false;
+    }
+
+    return true;
+  }
+
   private static async checkIfUserReallyWantsToPay({peerId, messageCount, starsAmount, withDontShowAgain}: PassedDownArgs & {withDontShowAgain: boolean}) {
+    const managers = bindManagersToSession(rootScope.managers);
     const totalStarsAmount = starsAmount * messageCount;
 
-    if(PaidMessagesInterceptor.starsBalance < totalStarsAmount)
-    {
-      hotReloadGuard.showStarsPopup({spendPurposePeerId: peerId});
-      return UserConfirmationResult.Rejected;
-    }
+    if(!(await PaidMessagesInterceptor.hasStars(totalStarsAmount, peerId))) return UserConfirmationResult.Rejected;
 
     let onNotShowAgain = noop;
 
     if(withDontShowAgain)
     {
-      const {trustedPaidMessagePrices = {}} = await rootScope.managers.appStateManager.getState();
+      const {trustedPaidMessagePrices = {}} = await managers.appStateManager.getState();
       const shouldShowWarning = !(trustedPaidMessagePrices[peerId] >= starsAmount);
 
       if(!shouldShowWarning) return UserConfirmationResult.Skipped;

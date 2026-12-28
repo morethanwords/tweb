@@ -51,6 +51,7 @@ describe('the name a document is saved under', () => {
     ['a GIF', 'video/mp4', 'a.hta', [video, animated], 'gif', /^a\.hta\.mp4$/],
     ['a track', 'audio/mpeg', 'a.exe', [track], 'audio', /^a\.exe\.mp3$/],
     ['a voice message', 'audio/ogg', 'audio.hta', [voice], 'voice', /^voice_[^.]*\.ogg$/],
+    ['a voice message that is not Ogg', 'audio/mpeg', 'voice.mp3', [voice], 'voice', /^voice_[^.]*\.mp3$/],
     ['a round message', 'video/mp4', 'round.bat', [round], 'round', /^round_[^.]*\.mp4$/],
     ['a voice message with no name', 'audio/ogg', undefined, [voice], 'voice', /^voice_[^.]*\.ogg$/],
     ['a round message with no name', 'video/mp4', undefined, [round], 'round', /^round_[^.]*\.mp4$/],

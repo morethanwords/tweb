@@ -116,6 +116,14 @@ export type StateSettings = {
     novibrate?: boolean,
     nopreview?: boolean
   },
+  // * what the unread counters count (Settings → Notifications → Badge Counter): `includeMuted` is for All chats, the
+  // * app's icon and the back button, `includeMutedFolders` for the other folders' tabs; messages in place of chats are
+  // * for the icon and the back button only
+  badgeCounter: {
+    includeMuted: boolean,
+    includeMutedFolders: boolean,
+    countMessages: boolean
+  },
   nightTheme?: boolean, // ! DEPRECATED
   timeFormat: 'h12' | 'h23',
   liteMode: {[key in LiteModeKey]: boolean},
@@ -486,6 +494,13 @@ export const SETTINGS_INIT: StateSettings = {
     sentMessageSound: true,
     suggested: false,
     volume: 0.5
+  },
+  // * as the counters counted before there was a choice: the main one without the muted chats, the folders' with them
+  // * (greyed when only muted ones are left), in chats
+  badgeCounter: {
+    includeMuted: false,
+    includeMutedFolders: true,
+    countMessages: false
   },
   timeFormat: getTimeFormat(),
   liteMode: {

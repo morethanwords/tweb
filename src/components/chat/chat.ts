@@ -46,7 +46,7 @@ import {useFullPeer, type PeerFull} from '@stores/fullPeers';
 import {useAppConfig, useAppState} from '@stores/appState';
 import callbackify from '@helpers/callbackify';
 import useIsNightTheme from '@hooks/useIsNightTheme';
-import useStars, {releaseReservedStars, reserveStars} from '@stores/stars';
+import useStars, {refreshStars, releaseReservedStars, reserveStars} from '@stores/stars';
 import {getPendingPaidReactionKey, PENDING_PAID_REACTION_SENT_ABORT_REASON, PENDING_PAID_REACTIONS, PendingPaidReaction} from '@components/chat/reactions';
 import showUndoablePaidTooltip, {paidReactionLangKeys} from '@components/chat/undoablePaidTooltip';
 import namedPromises from '@helpers/namedPromises';
@@ -173,6 +173,7 @@ export default class Chat extends EventListenerBase<{
   public isForum: boolean;
   public isAllMessagesForum: boolean;
   public isAnonymousSending: boolean;
+  private isRefreshingStars?: boolean;
   public isUserBlocked: boolean | undefined;
   public isPremiumRequired: boolean;
   public isMonoforum: boolean;

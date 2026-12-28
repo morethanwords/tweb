@@ -361,7 +361,12 @@ export function showAdReport(
   showReportAdPopup(
     'ad',
     (option) => rootScope.managers.appMessagesManager.reportSponsoredMessage(sponsoredMessage.random_id, option),
-    onAdHide
+    onAdHide,
+    (err) => {
+      if(err?.type !== 'PREMIUM_ACCOUNT_REQUIRED') return false;
+      hotReloadGuard.showPremiumPopup({feature: 'no_ads'});
+      return true;
+    }
   );
 }
 

@@ -28,9 +28,8 @@ import transferStarGift from '@components/popups/transferStarGift';
 import paymentsWrapCurrencyAmount, {paymentsWrapExactPrice} from '@helpers/paymentsWrapCurrencyAmount';
 import showBuyResaleGiftPopup, {getStarGiftResaleQuote} from '@components/popups/buyResaleGift';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
-import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
-import formatDuration from '@helpers/formatDuration';
 import showSellStarGiftPopup from '@components/popups/sellStarGift';
+import toastGiftCooldown, {toastGiftRefusal} from '@components/popups/toastGiftCooldown';
 import {getSavedStarGiftInput, inputStarGiftEquals} from '@appManagers/utils/gifts/inputStarGiftEquals';
 import confirmationPopup from '@components/confirmationPopup';
 import {getCollectibleName} from '@appManagers/utils/gifts/getCollectibleName';
@@ -1000,7 +999,13 @@ export default function showStarGiftInfoPopup(options: {
             langKey: 'StarGiftUnlistConfirm'
           }
         });
-        await context.managers.appGiftsManager.updateResalePrice(input, null);
+        try {
+          await context.managers.appGiftsManager.updateResalePrice(input, null);
+        } catch(err) {
+          toastGiftRefusal(err as ApiError, 'unlist gift error', context.managers);
+          return;
+        }
+
         createSnackbar({
           icon: 'tag_alt_crossed_filled',
           textElement: i18n('StarGiftResaleRemoved', [getCollectibleName(gift as StarGift.starGiftUnique)])
@@ -1010,10 +1015,7 @@ export default function showStarGiftInfoPopup(options: {
 
       const now = getServerTime();
       if(saved.can_resell_at !== undefined && saved.can_resell_at > now) {
-        toastNew({
-          langPackKey: 'StarGiftResaleCooldown',
-          langPackArguments: [wrapFormattedDuration(formatDuration(saved.can_resell_at - now, 2))]
-        });
+        toastGiftCooldown('StarGiftResaleCooldown', saved.can_resell_at - now);
         return
       }
 

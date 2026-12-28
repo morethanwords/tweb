@@ -19,6 +19,7 @@ import Modes from '@config/modes';
 import noop from '@helpers/noop';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
+import isPressedInFrame from '@helpers/dom/isPressedInFrame';
 import appNavigationController from '@components/appNavigationController';
 import {onBeforeAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import {toastNew} from '@components/toast';
@@ -329,9 +330,9 @@ export default function createPdfViewer(props: {
         }
         break;
 
-      // only right after the user pressed something: a frame that runs code of its own could ask for a link at any moment (it still has to get past the question). Pressed in the window the frame is in, a PiP window while the client is
+      // only right after the user pressed something, and it still has to get past the question
       case 'link':
-        if(typeof(message.url) === 'string' && (frameElement?.ownerDocument.defaultView ?? window).navigator.userActivation?.isActive !== false) {
+        if(typeof(message.url) === 'string' && isPressedInFrame(frameElement)) {
           safeWindowOpen(message.url, {masked: true});
         }
         break;

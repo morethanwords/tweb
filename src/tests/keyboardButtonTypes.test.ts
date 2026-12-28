@@ -27,7 +27,8 @@ const mocks = vi.hoisted(() => {
     callbackAnswer,
     callbackButtonClick: vi.fn(async() => callbackAnswer),
     switchInlineQuery: vi.fn(),
-    getPeerMigratedTo: vi.fn(async(_peerId: PeerId): Promise<PeerId | undefined> => undefined)
+    getPeerMigratedTo: vi.fn(async(_peerId: PeerId): Promise<PeerId | undefined> => undefined),
+    PAYMENT_REJECTED: Symbol('rejected')
   };
 });
 
@@ -35,6 +36,7 @@ vi.mock('@components/popups/pickUser', () => ({showPickUser3Popup: vi.fn()}));
 vi.mock('@components/popups/requestPeer', () => ({default: vi.fn()}));
 vi.mock('@components/popups/createBot', () => ({default: vi.fn()}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
+vi.mock('@components/chat/paidMessagesInterceptor', () => ({default: vi.fn(), PAYMENT_REJECTED: mocks.PAYMENT_REJECTED}));
 vi.mock('@components/toast', () => ({toast: vi.fn(), toastNew: mocks.toastNew}));
 vi.mock('@components/wrappers/customEmoji', () => ({default: vi.fn()}));
 vi.mock('@components/chat/bubbleParts/replyMarkupLayout', () => ({default: {Button: vi.fn()}}));
@@ -52,19 +54,22 @@ vi.mock('@lib/appImManager', () => ({default: {setInnerPeer: mocks.setInnerPeer}
 vi.mock('@components/sidebarRight', () => ({default: {toggleSidebar: mocks.toggleSidebar}}));
 
 let getKeyboardButtonHandler: typeof import('@components/wrappers/keyboardButton')['getKeyboardButtonHandler'];
+let wrapKeyboardButton: typeof import('@components/wrappers/keyboardButton')['default'];
+let ReplyMarkupLayout: typeof import('@components/chat/bubbleParts/replyMarkupLayout')['default'];
 let getRichPageButtonHandler: typeof import('@components/wrappers/keyboardButton')['getRichPageButtonHandler'];
 
 beforeAll(async() => {
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
   vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
-  ({getKeyboardButtonHandler, getRichPageButtonHandler} = await import('@components/wrappers/keyboardButton'));
+  ({default: ReplyMarkupLayout} = await import('@components/chat/bubbleParts/replyMarkupLayout'));
+  ({default: wrapKeyboardButton, getKeyboardButtonHandler, getRichPageButtonHandler} = await import('@components/wrappers/keyboardButton'));
 });
 
 function makeChat(threadId?: number, peerId = (5 as UserId).toPeerId(false)) {
   return {
     peerId,
     threadId,
-    input: {openPollCreation: vi.fn(), getEphemeralSendingSnapshot: (): undefined => undefined},
+    input: {isSendHeldByOpening: vi.fn(() => false), openPollCreation: vi.fn(), getEphemeralSendingSnapshot: (): undefined => undefined, getEphemeralCommandResolution: vi.fn(() => ({state: 'none'})), showSlowModeTooltipIfNeeded: vi.fn(async() => false), prepareStarsForText: vi.fn(async(): Promise<any> => undefined)},
     appImManager: {requestLocation: vi.fn(), requestPhone: vi.fn()}
   };
 }
@@ -183,7 +188,7 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
 
   const replyMarkup: ReplyMarkup.replyKeyboardMarkup = {_: 'replyKeyboardMarkup', pFlags: {}, rows: [], mid: 77};
 
-  test('a plain button sends its text to the topic, not to the chat', () => {
+  test('a plain button sends its text to the topic, not to the chat', async() => {
     const chat = makeChat(42);
     getKeyboardButtonHandler({
       button: replyButton({_: 'buttonTypeDefault'}, 'Hello'),
@@ -191,6 +196,7 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
       replyMarkup
     })!.onClick!(new MouseEvent('click'));
 
+    await pause(0);
     expect(mocks.sendText).toHaveBeenCalledWith({
       peerId: chat.peerId,
       threadId: 42,
@@ -199,7 +205,7 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
     });
   });
 
-  test('in a group a plain button answers the keyboard\'s message, for a bot that hears only what is meant for it', () => {
+  test('in a group a plain button answers the keyboard\'s message, for a bot that hears only what is meant for it', async() => {
     const chat = makeChat(42, (6 as ChatId).toPeerId(true));
     getKeyboardButtonHandler({
       button: replyButton({_: 'buttonTypeDefault'}, 'Hello'),
@@ -207,6 +213,7 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
       replyMarkup
     })!.onClick!(new MouseEvent('click'));
 
+    await pause(0);
     expect(mocks.sendText).toHaveBeenCalledWith({
       peerId: chat.peerId,
       threadId: 42,
@@ -214,6 +221,75 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
       text: 'Hello',
       noMarkdown: true
     });
+  });
+
+  test('a plain button of the chat being left sends nothing while the next one opens', async() => {
+    const chat = makeChat(42);
+    chat.input.isSendHeldByOpening.mockReturnValue(true);
+    getKeyboardButtonHandler({
+      button: replyButton({_: 'buttonTypeDefault'}, 'Hello'),
+      chat: chat as any,
+      replyMarkup
+    })!.onClick!(new MouseEvent('click'));
+
+    await pause(0);
+    expect(mocks.sendText).not.toHaveBeenCalled();
+  });
+
+  test('a plain button sends nothing while slow mode makes the user wait, as the field does', async() => {
+    const chat = makeChat(42, (6 as ChatId).toPeerId(true));
+    chat.input.showSlowModeTooltipIfNeeded.mockResolvedValue(true);
+    getKeyboardButtonHandler({
+      button: replyButton({_: 'buttonTypeDefault'}, 'Hello'),
+      chat: chat as any,
+      replyMarkup
+    })!.onClick!(new MouseEvent('click'));
+
+    await pause(0);
+    expect(chat.input.showSlowModeTooltipIfNeeded).toHaveBeenCalledOnce();
+    expect(mocks.sendText).not.toHaveBeenCalled();
+  });
+
+  test('a command only its bot gets is not held by slow mode', async() => {
+    const chat = makeChat(42, (6 as ChatId).toPeerId(true));
+    chat.input.showSlowModeTooltipIfNeeded.mockResolvedValue(true);
+    chat.input.getEphemeralCommandResolution.mockReturnValue({state: 'resolved'});
+    getKeyboardButtonHandler({
+      button: replyButton({_: 'buttonTypeDefault'}, '/secret'),
+      chat: chat as any,
+      replyMarkup
+    })!.onClick!(new MouseEvent('click'));
+
+    await pause(0);
+    expect(mocks.sendText).toHaveBeenCalledOnce();
+  });
+
+  test.each([[true, 0], [false, 1]])('a single-use keyboard goes only with a text that is sent (slow mode: %s)', async(waits, closed) => {
+    const chat = makeChat(42, (6 as ChatId).toPeerId(true));
+    chat.input.showSlowModeTooltipIfNeeded.mockResolvedValue(waits);
+    const close = vi.fn();
+    vi.mocked(ReplyMarkupLayout.Button).mockClear();
+    wrapKeyboardButton({button: replyButton({_: 'buttonTypeDefault'}, 'Hello'), chat: chat as any, replyMarkup, onClick: close});
+    vi.mocked(ReplyMarkupLayout.Button).mock.calls[0][0].onClick(new MouseEvent('click'));
+
+    await pause(0);
+    expect(close).toHaveBeenCalledTimes(closed);
+    expect(mocks.sendText).toHaveBeenCalledTimes(closed);
+  });
+
+  test.each([['a single-use', vi.fn()], ['a lasting', undefined]])('a second press of %s keyboard\'s button while the first one waits sends nothing', async(_, close) => {
+    const chat = makeChat(42, (6 as ChatId).toPeerId(true));
+    const slowMode = deferredPromise<boolean>();
+    chat.input.showSlowModeTooltipIfNeeded.mockReturnValue(slowMode);
+    vi.mocked(ReplyMarkupLayout.Button).mockClear();
+    wrapKeyboardButton({button: replyButton({_: 'buttonTypeDefault'}, 'Hello'), chat: chat as any, replyMarkup, onClick: close});
+    const {onClick} = vi.mocked(ReplyMarkupLayout.Button).mock.calls[0][0];
+    onClick(new MouseEvent('click'));
+    onClick(new MouseEvent('click'));
+    slowMode.resolve(false);
+
+    await pause(0);
+    expect(mocks.sendText).toHaveBeenCalledOnce();
   });
 
   test('a phone request shares the contact in the topic, answering the keyboard\'s message', () => {
@@ -225,6 +301,41 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
     })!.onClick!(new MouseEvent('click'));
 
     expect(chat.appImManager.requestPhone).toHaveBeenCalledWith({peerId: chat.peerId, threadId: 42, replyToMsgId: 77});
+  });
+});
+
+describe('a plain reply keyboard button in a chat that charges for messages', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const press = async(answer: unknown, ephemeralSnapshot?: object) => {
+    const chat: any = makeChat(42, (6 as ChatId).toPeerId(true));
+    chat.starsAmount = 50;
+    chat.input.getEphemeralSendingSnapshot = () => ephemeralSnapshot;
+    chat.input.prepareStarsForText = vi.fn(async() => answer);
+    const sent = getKeyboardButtonHandler({
+      button: replyButton({_: 'buttonTypeDefault'}, 'Hello'),
+      chat,
+      replyMarkup: {_: 'replyKeyboardMarkup', pFlags: {}, rows: [], mid: 77}
+    })!.onClick!(new MouseEvent('click'));
+    // * the topic gone to while the price is asked about is not the button's
+    chat.threadId = 43;
+    return {prepareStarsForText: chat.input.prepareStarsForText, sent: await sent};
+  };
+
+  test('sends its text with the price agreed to', async() => {
+    const payment = {starsAmount: 50, canUndo: false};
+    await press(payment);
+    expect(mocks.sendText).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({text: 'Hello', threadId: 42, confirmedPaymentResult: payment}));
+  });
+
+  test('sends nothing when the price is declined, and says so for the keyboard to stay', async() => {
+    expect((await press(mocks.PAYMENT_REJECTED)).sent).toBe(false);
+    expect(mocks.sendText).not.toHaveBeenCalled();
+  });
+
+  test('tells an ephemeral answer, which costs nothing, from one to pay for', async() => {
+    expect((await press(undefined, {ephemeral: true})).prepareStarsForText).toHaveBeenCalledWith('Hello', true, (6 as ChatId).toPeerId(true));
+    expect((await press(undefined)).prepareStarsForText).toHaveBeenCalledWith('Hello', false, (6 as ChatId).toPeerId(true));
   });
 });
 

@@ -3637,7 +3637,8 @@ export class AppMessagesManager extends AppManager {
           defineNotNumerableProperties(message, ['promise']);
           message.promise = promise;
 
-          newMessage.date = updates.date;
+          // * the copy is of a message saved already, whose date saveMessage leaves as it is
+          newMessage.date = updates.date - this.timeManager.getServerTimeOffset();
           newMessage.id = updates.id;
           newMessage.media = updates.media;
           newMessage.entities = updates.entities;
@@ -3645,6 +3646,13 @@ export class AppMessagesManager extends AppManager {
           this.wrapMessageEntities(newMessage);
           if(updates.pFlags.out) {
             newMessage.pFlags.out = true;
+          }
+
+          // * only a sent message is answered so: a scheduled one went at once (the person it waited for is online)
+          if(options.scheduleDate) {
+            delete newMessage.pFlags.is_scheduled;
+            delete newMessage.schedule_repeat_period;
+            delete newMessage.storageKey;
           }
 
           const {pts, pts_count} = updates;
@@ -3656,7 +3664,7 @@ export class AppMessagesManager extends AppManager {
           });
 
           this.apiUpdatesManager.processLocalUpdate({
-            _: options.scheduleDate ? 'updateNewScheduledMessage' : (isChannel ? 'updateNewChannelMessage' : 'updateNewMessage'),
+            _: isChannel ? 'updateNewChannelMessage' : 'updateNewMessage',
             message: newMessage,
             pts,
             pts_count
@@ -3685,6 +3693,7 @@ export class AppMessagesManager extends AppManager {
       }, (error: ApiError) => {
         const repayRequest = this.repayRequestHandler.tryRegisterRequest({
           error,
+          clearDraft: options.clearDraft,
           messageCount: 1,
           repayCallback: (override) => {
             this.cancelPendingMessage(message.random_id);
@@ -3795,7 +3804,8 @@ export class AppMessagesManager extends AppManager {
 
     let entities = options.entities || [];
     if(caption) {
-      [caption, entities] = parseMarkdown(caption, entities);
+      // * a copy: they are sent with the caption again as they came, and parseMarkdown moves the ones it is given
+      [caption, entities] = parseMarkdown(caption, copy(entities));
     }
 
     const mediaTempId = options.mediaTempId ?? message.id;
@@ -4168,12 +4178,14 @@ export class AppMessagesManager extends AppManager {
               error.type === 'PHOTO_SAVE_FILE_INVALID')) {
               // the server rejected the photo (e.g. oversized after editing): surface it on the bubble, nothing re-sends
               error.handled = true;
+              this.releaseUnsentStars(options.confirmedPaymentResult, 1);
               toggleError(error);
               throw error;
             }
 
             const repayRequest = this.repayRequestHandler.tryRegisterRequest({
               error,
+              clearDraft: options.clearDraft,
               messageCount: 1,
               paidStars,
               repayCallback: (override) => {
@@ -4188,7 +4200,9 @@ export class AppMessagesManager extends AppManager {
             toggleError(error, repayRequest);
             throw error;
           });
-        }, noop); // * an upload that failed or was canceled has called the send off itself
+        }, () => { // * an upload that failed or was canceled has called the send off itself
+          this.releaseUnsentStars(options.confirmedPaymentResult, 1);
+        });
 
         const messagePromise = message.promise as CancellablePromise<void>;
         sentDeferred.then(
@@ -4547,7 +4561,8 @@ export class AppMessagesManager extends AppManager {
     let caption = options.caption || '';
     let entities = options.entities || [];
     if(caption) {
-      [caption, entities] = parseMarkdown(caption, entities);
+      // * a copy: they are sent with the caption again as they came, and parseMarkdown moves the ones it is given
+      [caption, entities] = parseMarkdown(caption, copy(entities));
     }
 
     const sendEntities = this.getInputEntities(entities);
@@ -4681,6 +4696,7 @@ export class AppMessagesManager extends AppManager {
             })
           }).then((updates) => {
             this.apiUpdatesManager.processUpdateMessage(updates);
+            this.failUnsentMessages(results.map(({message}) => message), updates);
             this.apiUpdatesManager.processPaidMessageUpdate({
               paidStars,
               reservationId: options.confirmedPaymentResult?.reservationId
@@ -4690,6 +4706,7 @@ export class AppMessagesManager extends AppManager {
           }, (error: ApiError) => {
             const repayRequest = this.repayRequestHandler.tryRegisterRequest({
               error,
+              clearDraft: options.clearDraft,
               paidStars,
               messageCount: multiMedia.length,
               repayCallback: (override) => {
@@ -4907,7 +4924,8 @@ export class AppMessagesManager extends AppManager {
         options.scheduleDate ||
         inputMedia?._ === 'messageMediaPending' ||
         inputMedia?._ === 'inputMediaTodo' ||
-        inputMedia?._ === 'inputMediaPoll'
+        inputMedia?._ === 'inputMediaPoll' ||
+        inputMedia?._ === 'inputMediaStakeDice'
       ) {
         return;
       }
@@ -5050,10 +5068,12 @@ export class AppMessagesManager extends AppManager {
         break;
       }
 
-      case 'inputMediaDice': {
+      case 'inputMediaDice':
+      case 'inputMediaStakeDice': {
+        // * no `game_outcome` until the server gives one: a stake with nothing won yet is drawn as a lost one
         media = {
           _: 'messageMediaDice',
-          emoticon: inputMedia.emoticon,
+          emoticon: inputMedia._ === 'inputMediaDice' ? inputMedia.emoticon : STAKE_DICE_EMOTICON,
           value: 0
         };
         break;
@@ -16463,6 +16483,13 @@ export class AppMessagesManager extends AppManager {
     return this.apiManager.invokeApi('messages.reportSponsoredMessage', {
       random_id: randomId,
       option
+    }).then((result) => {
+      // * the ad reported or hidden is not shown again from the cache
+      if(result._ !== 'channels.sponsoredMessageReportResultChooseOption') {
+        this.apiManager.clearCache('messages.getSponsoredMessages', () => true);
+      }
+
+      return result;
     });
   }
 

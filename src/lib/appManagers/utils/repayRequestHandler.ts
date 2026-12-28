@@ -41,7 +41,7 @@ export type RepayRequest = {
 type RepayRequestCallback = (args: Pick<MessageSendingParams, 'confirmedPaymentResult' | 'clearServerDraft'> & {clearDraft: false}) => number | void;
 
 type ApiErrorWithInvokeArgs = ApiError & {
-  invokeApiArgs: InvokeApiArgs;
+  invokeApiArgs?: InvokeApiArgs;
 };
 
 
@@ -67,33 +67,34 @@ export default class RepayRequestHandler {
     };
   }
 
-  public tryRegisterRequest({error, messageCount, repayCallback, paidStars, reservationId}: HandleErrorArgs) {
+  public tryRegisterRequest({error, messageCount, repayCallback, clearDraft, paidStars, reservationId, canResend = true}: HandleErrorArgs) {
     assumeType<ApiErrorWithInvokeArgs>(error);
 
-    const requiredStars = RepayRequestHandler.canHandleError(error) && error.invokeApiArgs ?
-      +error.type.replace(INSUFFICIENT_STARS_FOR_MESSAGE_PREFIX, '') :
-      NaN;
-    if(isNaN(requiredStars)) {
+    const isPaymentAsked = RepayRequestHandler.canHandleError(error) && !!error.invokeApiArgs;
+    if(!isPaymentAsked && reservationId && paidStars) {
       // * nothing was paid, and the tab is not asked to pay again (which lets go of them itself): the stars it held
       // * back for the send are the user's again (a send that held none back lets go of nothing)
-      if(reservationId && paidStars) {
-        this.apiUpdatesManager.releaseReservedStars(reservationId, paidStars);
-      }
+      this.apiUpdatesManager.releaseReservedStars(reservationId, paidStars);
+    }
+
+    // * one that may have gone would be a second message, paid for twice: RANDOM_ID_DUPLICATE answers a copy of a request that has reached the server, and an error with no type or a NETWORK_ one is ours, made of its answer
+    if(!isPaymentAsked && (!canResend || !error.type || /DUPLICATE|^NETWORK_/.test(error.type))) {
       return;
     }
 
     const requestId = ++this.repayRequestsSeed;
     // * the first send emptied the composer: what is in it by now is the next message, and only the server may still keep the old draft
-    const clearServerDraft = (error.invokeApiArgs[1] as {clear_draft?: boolean}).clear_draft;
-    this.repayRequests.set(requestId, (override) => repayCallback({...override, clearDraft: false, clearServerDraft}) ?? messageCount);
+    this.repayRequests.set(requestId, (override) => repayCallback({...override, clearDraft: false, clearServerDraft: clearDraft}) ?? messageCount);
 
-    this.rootScope.dispatchEvent('insufficent_stars_for_message', {
-      messageCount,
-      requestId,
-      invokeApiArgs: error.invokeApiArgs,
-      reservedStars: reservationId ? paidStars : undefined,
-      reservationId
-    });
+    if(isPaymentAsked) {
+      this.rootScope.dispatchEvent('insufficent_stars_for_message', {
+        messageCount,
+        requestId,
+        invokeApiArgs: error.invokeApiArgs!,
+        reservedStars: reservationId ? paidStars : undefined,
+        reservationId
+      });
+    }
 
     return {
       id: requestId,

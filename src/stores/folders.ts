@@ -6,6 +6,7 @@ import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, REAL_FOLDERS} from '@appManagers/const
 import type {MyDialogFilter} from '@lib/storages/filters';
 import getFolderTabsOrder from '@appManagers/utils/dialogs/getFolderTabsOrder';
 import type {ReadingManagers} from '@lib/managers';
+import {appSettings} from '@stores/appSettings';
 
 export type StoredFolder = {
   id: number,
@@ -24,8 +25,10 @@ async function getNotificationCountForFilter(filterId: number, managers: Reading
     unreadMentionsCount
   } = await managers.dialogsStorage.getFolderUnreadCount(filterId);
 
+  const {includeMuted, includeMutedFolders} = appSettings.badgeCounter;
   return {
-    count: filterId === FOLDER_ID_ALL ? unreadUnmutedCount : unreadCount,
+    // * always in chats, as tdesktop's and Android's tabs: a sum of messages is for the main counter only
+    count: (filterId === FOLDER_ID_ALL ? includeMuted : includeMutedFolders) ? unreadCount : unreadUnmutedCount,
     muted: !unreadUnmutedCount && !!unreadCount && !unreadMentionsCount
   };
 }

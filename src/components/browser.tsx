@@ -41,6 +41,7 @@ import Section from '@components/section';
 import InputSearch from '@components/inputSearch';
 import rootScope from '@lib/rootScope';
 import {SimilarPeer} from '@components/chat/similarChannels';
+import filterUnique from '@helpers/array/filterUnique';
 import SearchIndex from '@lib/searchIndex';
 import {useUser} from '@stores/peers';
 import {Game, Message, Page, User} from '@layer';
@@ -59,6 +60,7 @@ import {copyTextToClipboard} from '@helpers/clipboard';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 import wrapTelegramRichText from '@lib/richTextProcessor/wrapTelegramRichText';
 import limitSymbols from '@helpers/string/limitSymbols';
+import noop from '@helpers/noop';
 import {toastNew} from '@components/toast';
 import pause from '@helpers/schedulers/pause';
 import assumeType from '@helpers/assumeType';
@@ -1380,6 +1382,7 @@ export async function openCatalogueInAppBrowser() {
   return createRoot((dispose) => {
     const [folded, setFolded] = createSignal(true);
     const [value, setValue] = createSignal('');
+    const [foundBotIds, setFoundBotIds] = createSignal<BotId[]>([]);
     const targets = new WeakMap<HTMLElement, BotId>;
     const searchIndex = new SearchIndex<BotId>({ignoreCase: true});
 
@@ -1428,14 +1431,39 @@ export async function openCatalogueInAppBrowser() {
       return botIds;
     };
 
+    let listedBotIds: BotId[] = [];
+    createEffect(on(value, (query) => {
+      setFoundBotIds((botIds) => botIds.length ? [] : botIds);
+      if(!query) {
+        return;
+      }
+
+      const SEARCH_LIMIT = 200;
+      bindManagersToSession(rootScope.managers).appUsersManager.searchContacts(query, SEARCH_LIMIT, 'bots').then(({my_results, results}) => {
+        if(value() !== query) {
+          return;
+        }
+
+        // * a bot with no main app has nothing to open from here
+        const botIds = [...my_results, ...results]
+        .filter((peerId) => peerId.isUser() && (useUser(peerId.toUserId()) as User.user | undefined)?.pFlags.bot_has_main_app)
+        .map((peerId) => peerId.toUserId())
+        .filter((botId) => !listedBotIds.includes(botId));
+        if(botIds.length) {
+          setFoundBotIds(processBotIds(botIds));
+        }
+      }, noop);
+    }));
+
     const search = (
       <Section name="MiniApps.AppsSearch" noShadow>
         <Loader
           loader={() => {
             const query = value();
+            const botIds = foundBotIds();
             return async() => {
               const result = searchIndex.search(query);
-              return [...result];
+              return listedBotIds = filterUnique([...result, ...botIds]);
             };
           }}
           render={render}
@@ -1568,6 +1596,11 @@ function Loader<T>(props: {
       }
 
       const onReady = () => {
+        // * what was asked for before may get its avatars after what is asked for now
+        if(loader() !== _loader) {
+          return;
+        }
+
         setRendered((v) => {
           if(first) {
             return [rendered];

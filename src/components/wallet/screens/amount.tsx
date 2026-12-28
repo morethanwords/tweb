@@ -494,6 +494,18 @@ export default function WalletAmountScreen(props: {
     renderAmount('type', false, false);
   };
 
+  // A rate that comes while a send is prepared waits: what is sent is what the pressed button said.
+  const followRate = () => {
+    if(!opened || arming || busy()) return;
+    if(converted && fiatMode()) {
+      entry = fiatEntry(nanos());
+      renderAmount('type', true);
+    }
+
+    syncNanos();
+    renderPill();
+  };
+
   const swap = () => {
     if(busy() || arming || !opened || !rate()) return;
     intro?.fastForward(clock.now());
@@ -565,6 +577,7 @@ export default function WalletAmountScreen(props: {
       }
 
       setBusy(false);
+      followRate();
       scene?.cancelCharge();
       if(isUserCancel(err)) return;
       if(errorType(err) === 'WALLET_KEY_MISSING') {
@@ -600,6 +613,7 @@ export default function WalletAmountScreen(props: {
         setChecking(false);
         if(canEncrypt() === undefined) setCanEncrypt(value);
         if(value) commit(keyReady);
+        followRate();
       });
       return;
     }
@@ -615,6 +629,7 @@ export default function WalletAmountScreen(props: {
         if(disposed) return;
         setChecking(false);
         if(ready) commit(true, armedPrivate);
+        followRate();
       });
       return;
     }
@@ -644,7 +659,9 @@ export default function WalletAmountScreen(props: {
       arming = true;
       armTimer = window.setTimeout(() => {
         arming = false;
-        if(!disposed && !wentPublic(armedPrivate)) send();
+        if(disposed) return;
+        if(!wentPublic(armedPrivate)) send();
+        followRate();
       }, SWAP_SETTLE * 1000);
       return;
     }
@@ -685,16 +702,7 @@ export default function WalletAmountScreen(props: {
     }, FEE_DEBOUNCE);
   }));
 
-  createEffect(on([rate, () => store.currency()], () => {
-    if(!opened) return;
-    if(converted && fiatMode()) {
-      entry = fiatEntry(nanos());
-      renderAmount('type', true);
-    }
-
-    syncNanos();
-    renderPill();
-  }, {defer: true}));
+  createEffect(on([rate, () => store.currency()], followRate, {defer: true}));
 
   const applyIntro = (frame: AmountIntroFrame | null) => {
     if(!frame) {

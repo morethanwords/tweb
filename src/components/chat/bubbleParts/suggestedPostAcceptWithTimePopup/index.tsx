@@ -1,4 +1,4 @@
-import {Message} from '@layer';
+import {Message, StarsAmount} from '@layer';
 import type SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import SuggestedPostAcceptWithTimePopupContent from '@components/chat/bubbleParts/suggestedPostAcceptWithTimePopup/content';
@@ -8,10 +8,10 @@ type Args = {
   peerId: PeerId;
   message: Message.message;
   HotReloadGuard: typeof SolidJSHotReloadGuardProvider;
-  offeredStars?: number;
+  price?: StarsAmount;
 };
 
-export default function showSuggestedPostAcceptWithTimePopup({peerId, message, offeredStars, HotReloadGuard}: Args) {
+export default function showSuggestedPostAcceptWithTimePopup({peerId, message, price, HotReloadGuard}: Args) {
   const [show, setShow] = createSignal(true);
 
   const content = new SuggestedPostAcceptWithTimePopupContent;
@@ -19,7 +19,7 @@ export default function showSuggestedPostAcceptWithTimePopup({peerId, message, o
   content.feedProps({
     peerId,
     message,
-    offeredStars,
+    price,
     onFinish: () => setShow(false)
   });
 

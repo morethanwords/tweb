@@ -55,3 +55,9 @@ export function wrapSlowModeLeftDuration(timeLeft: number) {
 export function wrapSingleUnitDuration(duration: number) {
   return wrapFormattedDuration(formatDuration(duration, 1));
 }
+
+/** One unit, rounded up: whoever is told of a shorter wait than it is comes back too early */
+export function wrapWaitDuration(duration: number) {
+  const unit = [7 * 86400, 86400, 3600, 60].find((unit) => duration >= unit) ?? 1;
+  return wrapSingleUnitDuration(Math.ceil(duration / unit) * unit);
+}

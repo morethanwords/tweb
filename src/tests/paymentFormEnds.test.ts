@@ -173,6 +173,80 @@ test('a card form taken back before it shows never shows, and ends cancelled; on
   expect(document.querySelector('.popup-payment.active')).toBeNull();
 });
 
+describe.each([
+  {currency: 'XTR', method: 'getStarsStatus'},
+  {currency: 'TON', method: 'getStarsStatusTon'}
+])('a purchase in $currency for which too little is known to be left', ({currency, method}) => {
+  const PRICE = 100;
+  const showStarsPopup = vi.fn();
+  let before: typeof rootScope.managers;
+  beforeEach(async() => {
+    before = rootScope.managers;
+    showStarsPopup.mockClear();
+    const {hotReloadGuard} = await import('@lib/solidjs/hotReloadGuardProvider');
+    Object.assign(hotReloadGuard, {showStarsPopup});
+  });
+  afterEach(() => {
+    rootScope.managers = before;
+  });
+
+  // * `known` is the balance the worker keeps, `server` the one it gets when it asks anew
+  function buy(known: number, server: number | Promise<number>, isCancelled?: () => boolean) {
+    mocks.content = Promise.resolve({title: document.createElement('span'), media: document.createElement('div')});
+    const getStatus = vi.fn(async(overwrite?: boolean) => {
+      if(overwrite) known = await server;
+      return {balance: {_: currency === 'TON' ? 'starsTonAmount' : 'starsAmount', amount: known, nanos: 0}};
+    });
+    const sendStarsForm = vi.fn(async() => ({}));
+    rootScope.managers = {appPaymentsManager: {[method]: getStatus, sendStarsForm}} as any;
+
+    const finish = vi.fn();
+    const handle = showStarsPayPopup({
+      paymentForm: {...starsForm, form_id: '5', invoice: {currency, prices: [{_: 'labeledPrice', label: '', amount: PRICE}]}},
+      inputInvoice,
+      noShowIfStars: true,
+      isCancelled
+    });
+    handle.addEventListener('finish', finish);
+    return {finish, getStatus, sendStarsForm};
+  }
+
+  test('goes through when more was bought on another device', async() => {
+    const {finish, sendStarsForm} = buy(PRICE - 1, PRICE);
+    await vi.waitFor(() => expect(finish).toHaveBeenCalledWith('paid'));
+
+    expect(sendStarsForm.mock.calls).toEqual([[inputInvoice, '5']]);
+    expect(showStarsPopup).not.toHaveBeenCalled();
+  });
+
+  test('offers a top-up when the server has no more either, for what is missing from its balance', async() => {
+    const {default: useStars} = await import('@stores/stars');
+    const {sendStarsForm} = buy(PRICE - 1, PRICE - 1);
+    const stars = useStars(currency === 'TON');
+    await vi.waitFor(() => expect(showStarsPopup).toHaveBeenCalledOnce());
+    expect(sendStarsForm).not.toHaveBeenCalled();
+
+    rootScope.dispatchEventSingle('stars_balance', {balance: 1, ton: currency === 'TON'});
+    expect(Number(stars())).toBe(1);
+    buy(1, PRICE - 2);
+    await vi.waitFor(() => expect(showStarsPopup).toHaveBeenCalledTimes(2));
+    expect(Number(stars())).toBe(PRICE - 2);
+  });
+
+  test('is not paid when it was taken back while the balance was asked for', async() => {
+    const server = deferred<number>();
+    let cancelled = false;
+    const {finish, getStatus, sendStarsForm} = buy(PRICE - 1, server.promise, () => cancelled);
+    await vi.waitFor(() => expect(getStatus).toHaveBeenCalledWith(true));
+    cancelled = true;
+    server.resolve(PRICE);
+    await vi.waitFor(() => expect(finish).toHaveBeenCalledWith('cancelled'));
+
+    expect(sendStarsForm).not.toHaveBeenCalled();
+    expect(showStarsPopup).not.toHaveBeenCalled();
+  });
+});
+
 test('an invoice of a subscription says it is paid every month', async() => {
   const title = document.createElement('span');
   mocks.content = Promise.resolve({title, media: document.createElement('div')});

@@ -79,7 +79,7 @@ function compareTimelineItems(item1: GroupItem, item2: GroupItem) {
   return compareBubbleTimelineKeys(item1.timelineKey, item2.timelineKey);
 }
 
-function getReplyMarkupRows(message: Message.message) {
+export function getReplyMarkupRows(message: Message.message) {
   const replyMarkup = message.reply_markup;
   return replyMarkup?._ === 'replyInlineMarkup' ? filterReplyMarkupRows(replyMarkup.rows) : [];
 }

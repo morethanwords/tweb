@@ -17,6 +17,7 @@ vi.mock('@lib/rootScope', () => ({
 }));
 
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
+vi.mock('@components/tooManyAttempts', () => ({default: () => {}}));
 vi.mock('@components/popups/reportAd', () => ({showProfilePhotoReport: mocks.showProfilePhotoReport}));
 
 import {getProfilePhotoActions, reportProfilePhoto, setMainProfilePhoto} from '@components/mediaViewer/profilePhotoActions';

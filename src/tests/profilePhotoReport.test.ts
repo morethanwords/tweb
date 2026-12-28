@@ -3,6 +3,8 @@ import '@helpers/peerIdPolyfill';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {AppProfileManager} from '@appManagers/appProfileManager';
 import {AppChatsManager} from '@appManagers/appChatsManager';
+import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import rootScope from '@lib/rootScope';
 
 const mocks = vi.hoisted(() => ({toastNew: vi.fn()}));
 
@@ -13,12 +15,13 @@ vi.mock('@helpers/preloadAnimatedEmojiSticker', () => ({default: vi.fn()}));
 
 let createProfilePhotoReport: typeof import('@components/popups/reportAd').createProfilePhotoReport;
 let showReportAdPopup: typeof import('@components/popups/reportAd').default;
+let showAdReport: typeof import('@components/popups/reportAd').showAdReport;
 
 beforeAll(async() => {
   // * the report popup's module brings the popup graph, which jsdom lacks the globals for
   stubBrowserGlobals();
-  ({createProfilePhotoReport, default: showReportAdPopup} = await import('@components/popups/reportAd'));
-});
+  ({createProfilePhotoReport, default: showReportAdPopup, showAdReport} = await import('@components/popups/reportAd'));
+}, 120_000); // * the popup's module graph, the first time it is transformed
 
 const photo = {
   _: 'photo',
@@ -92,6 +95,21 @@ describe('reporting a profile photo', () => {
     showReportAdPopup('photo', failed);
     await vi.waitFor(() => expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'}));
   });
+});
+
+test('an ad that only Premium takes away is answered with Premium, and stays', async() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  mocks.toastNew.mockClear();
+  const showPremiumPopup = vi.fn();
+  registerHotReloadGuard({showPremiumPopup});
+  rootScope.managers = {appMessagesManager: {
+    reportSponsoredMessage: vi.fn().mockRejectedValue({type: 'PREMIUM_ACCOUNT_REQUIRED'})
+  }} as any;
+  const onAdHide = vi.fn();
+  showAdReport({random_id: new Uint8Array([1])}, onAdHide);
+  await vi.waitFor(() => expect(showPremiumPopup).toHaveBeenCalledExactlyOnceWith({feature: 'no_ads'}));
+  expect(mocks.toastNew).not.toHaveBeenCalled();
+  expect(onAdHide).not.toHaveBeenCalled();
 });
 
 describe('setting a chat\'s earlier photo as its photo', () => {

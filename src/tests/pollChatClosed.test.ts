@@ -49,6 +49,7 @@ async function setup() {
         })
       })
     },
+    btnSendContainer: document.createElement('div'),
     replyToMsgId: REPLY_TO,
     sendSilent: true,
     sendAsPeerId: SEND_AS,
@@ -110,6 +111,14 @@ test('its window is not opened once the chat it was asked for in is left', async
   const opening = host.openPollCreation();
   host.chat.middlewareHelper.clean();
   await opening;
+  expect(createPollPopup).not.toHaveBeenCalled();
+});
+
+test('its window is not opened in slow mode: a poll made there could not be sent', async() => {
+  const {host} = await setup();
+  createPollPopup.mockClear();
+  host.showSlowModeTooltipIfNeeded = async() => true;
+  await host.openPollCreation();
   expect(createPollPopup).not.toHaveBeenCalled();
 });
 

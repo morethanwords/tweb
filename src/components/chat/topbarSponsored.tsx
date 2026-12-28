@@ -1,4 +1,4 @@
-import {Accessor, createEffect, createSignal, on, Show} from 'solid-js';
+import {Accessor, createEffect, createSignal, on, onCleanup, Show} from 'solid-js';
 import Modes from '@config/modes';
 import {AppManagers} from '@lib/managers';
 import {NULL_PEER_ID} from '@appManagers/constants';
@@ -26,6 +26,7 @@ import A11yButton from '@components/a11yButton';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import rootScope from '@lib/rootScope';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
+import noop from '@helpers/noop';
 
 export type ChatSponsoredPlate = TopbarPlateController & {
   setPeerId: (peerId: PeerId) => void
@@ -45,6 +46,8 @@ function SponsoredPlateBody(props: {
     props.setHidden(true);
   };
 
+  onCleanup(() => ++generation);
+
   subscribeOn(rootScope)('sponsored_messages_toggle', (enabled) => {
     ++generation;
     if(!enabled) hide();
@@ -53,7 +56,8 @@ function SponsoredPlateBody(props: {
   createEffect(on(props.peerId, (peerId$) => {
     hide();
     if(peerId$ === NULL_PEER_ID || !peerId$.isUser()) return;
-    if(!props.chat.isBot) return;
+    // * a preview has no plates on the page: an ad nobody sees is not asked for, nor told as seen
+    if(!props.chat.isBot || props.chat.isPreview) return;
 
     const requestGeneration = ++generation;
     props.managers.appMessagesManager.getSponsoredMessage(peerId$)
@@ -63,6 +67,7 @@ function SponsoredPlateBody(props: {
       if(m._ === 'messages.sponsoredMessages' && m.messages.length) {
         setMessage(m.messages[0]);
         props.setHidden(false);
+        props.managers.appMessagesManager.viewSponsoredMessage(m.messages[0].random_id).catch(noop);
       }
     });
   }));
@@ -89,7 +94,9 @@ function SponsoredPlateBody(props: {
                 buttons: getSponsoredMessageButtons({
                   message: m(),
                   handleReportAd: () => {
-                    showAdReport(m(), () => props.setHidden(false));
+                    const reported = m();
+                    // * another bot's chat may be open by the time the report is answered
+                    showAdReport(reported, () => message() === reported && hide());
                   },
                   handleCopy: () => {
                     copyTextToClipboard(m().message);

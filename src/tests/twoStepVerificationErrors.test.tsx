@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   tab: undefined as any,
   popupButtons: [] as any[],
   codeOptions: undefined as any,
+  toast: vi.fn(),
   toastNew: vi.fn(),
   preloaderRemove: vi.fn(),
   updateSettings: vi.fn()
@@ -45,7 +46,7 @@ vi.mock('@components/codeInputField', () => ({default: class {
 vi.mock('@components/sidebarLeft/tabs/2fa/forgotPasswordLink', () => ({ForgotPasswordLink: class {
   public container = document.createElement('div');
 }}));
-vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
+vi.mock('@components/toast', () => ({toast: mocks.toast, toastNew: mocks.toastNew}));
 vi.mock('@components/wrappers/stickerEmoji', () => ({default: () => {}}));
 vi.mock('@lib/solidjs/hotReloadGuard', () => ({
   useHotReloadGuard: () => ({lottieLoader: {loadAnimationAsAsset: () => {}}})
@@ -126,7 +127,7 @@ describe('two-step verification errors', () => {
     expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
   });
 
-  it('says that a recovery code has expired, and that anything else went wrong', async() => {
+  it('says that a recovery code has expired, and how long to wait after too many tries', async() => {
     const confirm = vi.fn();
     const mountCode = () => {
       const container = mount(TwoStepVerificationEmailConfirmation, {state: {pFlags: {}}, email: 'a@b.c', length: 6, forPasswordReset: true});
@@ -144,7 +145,8 @@ describe('two-step verification errors', () => {
     confirm.mockRejectedValue({type: 'FLOOD_WAIT_60'});
     mocks.codeOptions.onFill('123456');
     await flush();
-    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
+    expect(mocks.toast).toHaveBeenCalledTimes(1);
+    expect(mocks.toast.mock.calls[0][0].textContent).toContain('Login.Code.TooManyAttempts');
   });
 });
 
