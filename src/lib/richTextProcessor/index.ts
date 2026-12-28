@@ -54,7 +54,11 @@ export const USERNAME_REG_EXP = '[a-zA-Z\\d_]{5,32}';
 export const TIMESTAMP_REG_EXP = '(?:\\s|^)((?:(\\d{1,2}):(?:[0-5]?[0-9])|(?:\\d{1,2}|\\d{3,})):(?:[0-5][0-9]))(?:\\s|$)';
 export const BOT_COMMAND_REG_EXP = '\\/([a-zA-Z\\d_]{1,32})(?:@(' + USERNAME_REG_EXP + '))?(\\b|$)';
 const TAG_REG_EXP = '(?:#[' + ALPHA_NUMERIC_REG_EXP + ']{2,64}|\\$[A-Z]{1,8}(?![A-Z\\d_]))(?:@' + USERNAME_REG_EXP + ')?';
-export const FULL_REG_EXP = new RegExp('(^| )(@)(' + USERNAME_REG_EXP + ')|(' + URL_REG_EXP + ')|(\\n)|(' + emojiRegExp + ')|(^|[\\s\\(\\]])(' + TAG_REG_EXP + ')|(^|\\s)' + BOT_COMMAND_REG_EXP + '|' + TIMESTAMP_REG_EXP + '', 'i');
+// The name in an e-mail address with its `@`: words joined by one dot, hyphen or plus each. `URL_REG_EXP` takes letters and digits
+// alone, and read `ivan_petrov@example.com` from `petrov` on, another person's address. Behind this `@` stands no link or login.
+// `\b` and the look ahead for the `@` are there for speed: they let all other words go early.
+const EMAIL_NAME_REG_EXP_PART = '\\b(?=\\w[\\w.+-]{0,63}@)\\w+(?:[.+-]\\w+)*@(?![^\\s/.:@]*[:@])';
+export const FULL_REG_EXP = new RegExp('(^| )(@)(' + USERNAME_REG_EXP + ')|((?:' + EMAIL_NAME_REG_EXP_PART + ')?' + URL_REG_EXP + ')|(\\n)|(' + emojiRegExp + ')|(^|[\\s\\(\\]])(' + TAG_REG_EXP + ')|(^|\\s)' + BOT_COMMAND_REG_EXP + '|' + TIMESTAMP_REG_EXP + '', 'i');
 // A custom emoji stands over one emoji only; a stray U+FE0F after an emoji that already has the emoji look (`😀️`) still leaves it one.
 export const SINGLE_EMOJI_REG_EXP = new RegExp(`^(?:${emojiRegExp})\\ufe0f?$`);
 

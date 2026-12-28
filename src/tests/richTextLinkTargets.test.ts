@@ -117,6 +117,18 @@ describe('a rich text\'s phone and email', () => {
   });
 });
 
+describe('an email address in a bio, which comes with no entities', () => {
+  test.each([
+    'ivan_petrov@example.com',
+    'ivan.petrov@example.com',
+    'press-office@example.com'
+  ])('%s opens whole', (address) => {
+    const container = document.createElement('div');
+    container.append(wrapRichText(`Write to ${address}`, {whitelistedDomains: ['telegram.org']}));
+    expect(Array.from(container.querySelectorAll('a'), (a) => a.getAttribute('href'))).toEqual(['mailto:' + address]);
+  });
+});
+
 describe('a link far into a long text', () => {
   test('holds its own text only, whatever stands before it', () => {
     const url = 'https://link.example/';

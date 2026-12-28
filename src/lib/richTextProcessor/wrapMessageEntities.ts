@@ -8,7 +8,10 @@ export default function wrapMessageEntities(message: string, entities: MessageEn
   entities = entities.map((entity) => ({...entity}));
   message = fixEmoji(message, entities);
 
-  const myEntities = parseEntities(message);
+  // * the server's mark of an address can begin at its plus (`+c@d.com` of `a.b+c@d.com`, as TDLib reads it): no link of ours goes round it
+  const isLink = ({_}: MessageEntity) => _ === 'messageEntityEmail' || _ === 'messageEntityUrl';
+  const linkEnds = new Set(entities.filter(isLink).map(({offset, length}) => offset! + length!));
+  const myEntities = parseEntities(message).filter((entity) => !isLink(entity) || !linkEnds.has(entity.offset! + entity.length!));
   const totalEntities = mergeEntities(entities, myEntities); // ! only in this order, otherwise bold and emoji formatting won't work
   return {
     message,

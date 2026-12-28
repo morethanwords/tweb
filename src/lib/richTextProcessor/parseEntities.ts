@@ -11,6 +11,24 @@ import {MessageEntity} from '@layer';
 import checkBrackets from '@lib/richTextProcessor/checkBrackets';
 import getEmojiUnified from '@lib/richTextProcessor/getEmojiUnified';
 
+// Latin letters with accents, and the letters and marks of all scripts: `×` is none, nor is the end of `✉️` or `1️⃣`
+const ACCENTED_LETTER_REG_EXP = /[\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u036f\u1e00-\u1eff]/;
+const LETTER_OR_MARK_REG_EXP = /(?![\ufe0f\u20e3])[\p{L}\p{M}]/u;
+
+/**
+ * A found address without the word it is joined to. The pattern sees a word start behind any letter outside ASCII: it finds
+ * `Información-ivan@example.com` from the last `n` on, and `Почта_ivan@example.com` from the `_` on. Of several joined words only the
+ * last one is the name, as in `Thông-tin-ivan@example.com`.
+ */
+function dropWordBefore(email: string, characterBefore: string) {
+  const isInWord = (email[0] === '_' ? LETTER_OR_MARK_REG_EXP : ACCENTED_LETTER_REG_EXP).test(characterBefore);
+  if(!isInWord) return email;
+
+  return email
+  .replace(/^[a-z\d]*[._+-](?=[^_@])/i, '') // the rest of that word and the sign behind it
+  .replace(/^[^@]*[_+-](?=[^_@])/, ''); // the words between it and the last one
+}
+
 export default function parseEntities(text: string) {
   let match: RegExpExecArray | null;
   let raw = text;
@@ -29,10 +47,11 @@ export default function parseEntities(text: string) {
       });
     } else if(match[4]) {
       if(EMAIL_REG_EXP.test(match[4])) {
+        const email = dropWordBefore(match[4], text.charAt(matchIndex - 1));
         entities.push({
           _: 'messageEntityEmail',
-          offset: matchIndex,
-          length: match[4].length
+          offset: matchIndex + match[4].length - email.length,
+          length: email.length
         });
       } else {
         let url: string | undefined;
