@@ -37,14 +37,21 @@ export type WrapMessageForReplyOptions = Modify<WrapMessageActionTextOptions, {
   usingMids?: number[],
   withoutMediaType?: boolean,
   withoutMessageIcon?: boolean,
+  fullText?: boolean,
+  /** Only for the locally rendered, authenticated message history, never previews. */
+  forMessageHistory?: boolean,
   canTranslate?: boolean
 };
 
 export default async function wrapMessageForReply<T extends WrapMessageForReplyOptions>(
   options: T
 ): Promise<T['plain'] extends true ? string : DocumentFragment> {
+  // Explicit text from the displayed history renderer must survive grouped
+  // caption lookup and rich-media preview formatting. Other callers are unchanged.
+  const historyDisplayText = options.forMessageHistory ? options.text : undefined;
   let textMessage = options.text === undefined ? options.message as Message.message : undefined;
-  const content = getMessageForReplyContent(options.message, options.text);
+  const fullHistoryRich = !!(options.forMessageHistory && options.fullText);
+  const content = getMessageForReplyContent(options.message, options.text, fullHistoryRich);
   options.text = content.text;
   if(!options.plain && options.highlightWord) {
     options.highlightWord = options.highlightWord.trim();
@@ -101,7 +108,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
       return false;
     }
 
-    const summary = getMessageForReplyContent(message);
+    const summary = getMessageForReplyContent(message, undefined, fullHistoryRich);
     options.text = summary.text;
     entities = summary.entities;
     isRichPreview = summary.isRichPreview;
@@ -365,6 +372,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
       parts.splice(i, 0, ', ');
     }
 
+    if(historyDisplayText !== undefined) options.text = historyDisplayText;
     if(options.text && length) {
       parts.push(', ');
     }
@@ -387,24 +395,28 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
     entities = [];
     textMessage = undefined;
     isRichPreview = false;
+  } else if(historyDisplayText !== undefined) {
+    options.text = historyDisplayText;
   }
 
   if(options.text) {
     // a cut here would move no entity: the rich preview cuts itself, around its entities
-    if(!isRichPreview) options.text = limitSymbols(options.text, 100);
+    if(!isRichPreview && !options.fullText) options.text = limitSymbols(options.text, 100);
 
     entities ??= parseEntities(options.text);
 
     // Keep login codes hidden in notification previews too, as Desktop does.
     const {peerId: messagePeerId, fromId} = message as Message.message;
-    const loginCodeEntity = messagePeerId && fromId === messagePeerId && getLoginCodeEntity(messagePeerId, options.text);
+    const loginCodeEntity = !options.forMessageHistory && messagePeerId && fromId === messagePeerId && getLoginCodeEntity(messagePeerId, options.text);
     if(loginCodeEntity) {
       entities = [...entities, loginCodeEntity];
       sortEntities(entities);
     }
 
     if(plain) {
-      parts.push(wrapPlainText(options.text, entities));
+      // History reads the actual message text. Only the existing preview path
+      // applies the upstream preview formatting/masking.
+      parts.push(options.forMessageHistory ? options.text : wrapPlainText(options.text, entities));
     } else {
       let what: DocumentFragment | HTMLElement;
       if(options.canTranslate && options.middleware && messagePeerId !== undefined) {

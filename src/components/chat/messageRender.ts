@@ -559,7 +559,7 @@ export namespace MessageRender {
     const isReplacing = !bubbleContainer;
     const containerEl = bubbleContainer ?? bubble.querySelector<HTMLElement>('.bubble-content');
 
-    const currentReplyDiv = isReplacing ? containerEl?.querySelector<HTMLElement>('.reply') ?? null : null;
+    const currentReplyDiv = isReplacing ? containerEl?.querySelector<HTMLElement>('.reply[data-message-a11y-reply]') ?? null : null;
     const refresh = (replyRefreshes.get(bubble) ?? 0) + 1;
     if(currentReplyDiv) replyRefreshes.set(bubble, refresh);
     const replyTo = message.reply_to;
@@ -719,6 +719,7 @@ export namespace MessageRender {
         translatesMessage(chat.type, originalMessage as Message.message),
       loadPromises: replyLoadPromises
     });
+    container.setAttribute('data-message-a11y-reply', '');
     replySources.set(container, source);
 
     await fillPromise;
@@ -731,7 +732,7 @@ export namespace MessageRender {
         // * the quote shown by then: another refresh, asked for earlier, put in its own in place of the one this one
         // * started from; one asked for later puts in its own
         if(replyRefreshes.get(bubble) !== refresh) return;
-        const shown = containerEl?.querySelector<HTMLElement>('.reply') ?? currentReplyDiv;
+        const shown = containerEl?.querySelector<HTMLElement>('.reply[data-message-a11y-reply]') ?? currentReplyDiv;
         const saveClassNames = ['floating-part', 'mb-shorter'];
         const classList = shown.classList;
         saveClassNames.forEach((className) => {

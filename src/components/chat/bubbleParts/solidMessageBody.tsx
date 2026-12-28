@@ -49,6 +49,7 @@ export type CreateSolidMessageBodyOptions = {
   scrollToElement?: (element: HTMLElement) => void,
   onRichBubbleLayout?: (layout: RichMessageBubbleLayout) => void,
   onLayout?: (event: MessageTextLayoutEvent) => void,
+  onDisplayedTranslation?: (text: string | undefined) => void,
   onReveal?: (event: MessageTextRevealEvent) => void,
   onFinalized?: (event: MessageTextRevealEvent) => void
 };
@@ -132,6 +133,7 @@ function SolidMessageBody(props: {
   scrollToElement?: (element: HTMLElement) => void,
   onRichBubbleLayout?: (layout: RichMessageBubbleLayout) => void,
   onLayout?: (event: MessageTextLayoutEvent) => void,
+  onDisplayedTranslation?: (text: string | undefined) => void,
   onReveal?: (event: MessageTextRevealEvent) => void,
   onTextFinalized?: (event: MessageTextRevealEvent) => void
 }): JSX.Element {
@@ -317,6 +319,17 @@ function SolidMessageBody(props: {
     return translated?.kind === 'rich' ? translated : undefined;
   });
 
+  // Only the committed, revision-matched display is announced. Clears and
+  // late requests follow the same generation guard as the visual renderer.
+  if(props.onDisplayedTranslation) {
+    createEffect(() => {
+      const value = activeDisplay();
+      props.onDisplayedTranslation!(value?.kind === 'rich' ?
+        flattenRichMessageContent(value.value).text : value?.value.text);
+    });
+    onCleanup(() => props.onDisplayedTranslation!(undefined));
+  }
+
   const textSnapshot = createMemo(() => {
     const snapshot = props.snapshot();
     const translated = activeTextDisplay();
@@ -425,6 +438,7 @@ export function createSolidMessageBody(
         onRichBubbleLayout={options.onRichBubbleLayout}
         chat={options.chat}
         onLayout={options.onLayout}
+        onDisplayedTranslation={options.onDisplayedTranslation}
         onReveal={options.onReveal}
         onTextFinalized={(event) => {
           if(currentSnapshot.phase !== 'finalizing' || currentSnapshot.sourceRevision !== event.sourceRevision) return;

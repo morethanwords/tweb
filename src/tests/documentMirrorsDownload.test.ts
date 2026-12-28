@@ -4,6 +4,8 @@ import {fileInMessage, loadWrapDocument} from '@/tests/helpers/wrapDocumentFixtu
 import deferredPromise from '@helpers/cancellablePromise';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import getDownloadMediaDetails from '@appManagers/utils/download/getDownloadMediaDetails';
+import Modes from '@config/modes';
+import I18n from '@lib/langPack';
 
 vi.mock('@components/wrappers/photo', () => ({default: async() => ({images: {}})}));
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
@@ -58,5 +60,37 @@ describe('a file row showing a download started elsewhere', () => {
     await renderRow('13', {autoDownloadSize: Infinity});
     expect(downloadMedia).toHaveBeenCalledOnce();
     expect(downloadMedia.mock.calls[0][0].onlyAttach).toBeUndefined();
+  });
+});
+
+
+describe('accessible download progress on an actual file row', () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+    downloadMedia.mockClear();
+    Modes.a11y = false;
+  });
+
+  test.each(['completed', 'failed'] as const)('clears the focused progress status when a mirrored download is %s', async(outcome) => {
+    Modes.a11y = true;
+    const row = await renderRow('progress-' + outcome, {downloading: 'read'});
+    const icon = row.querySelector<HTMLElement>('.document-ico')!;
+    icon.focus();
+    const options = downloadMedia.mock.calls[downloadMedia.mock.calls.length - 1][0];
+    const {fileName} = getDownloadMediaDetails(options);
+    const total = options.media.size;
+    rootScope.dispatchEventSingle('download_progress', {fileName, done: total * 0.9, total, offset: 0});
+    expect(row.querySelector('[role="status"]')?.textContent).toBe(I18n.format('AccDescr.FileDownloadingProgress', true));
+    // Completion/failure should clear progress even when focus has moved to another message.
+    icon.blur();
+    const download = downloadMedia.mock.results[downloadMedia.mock.results.length - 1].value;
+    if(outcome === 'completed') download.resolve(new Blob());
+    else download.reject({type: 'DOWNLOAD_FAILED'});
+    await vi.waitFor(() => {
+      expect(row.querySelector('[role="status"]')).toBeNull();
+      expect(row.classList.contains('downloading')).toBe(false);
+      expect(row.dataset.a11yFileState).toBe(I18n.format(outcome === 'completed' ? 'AccDescr.FileTransferCompleted' : 'AccDescr.FileNotCached', true));
+      expect(icon.getAttribute('aria-label')).not.toContain(I18n.format('AccDescr.FileDownloadingProgress', true));
+    }, {timeout: 3000});
   });
 });

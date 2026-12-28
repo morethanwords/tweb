@@ -18,6 +18,7 @@ import {SolidJSHotReloadGuardContext} from '@lib/solidjs/hotReloadGuard';
 import {PollMessageContentPropsContext} from '@components/chat/bubbleParts/pollMessageContent/context';
 import {PollOption} from '@components/chat/bubbleParts/pollMessageContent/PollOption';
 import {getAnswers, moveFocusBetweenAnswers} from '@components/chat/bubbleParts/pollMessageContent/answerFocus';
+import {attachMessageNavigation} from '@components/chat/messageNavigation';
 import '@/tests/helpers/a11yLayer';
 import pressKey from '@/tests/helpers/pressKey';
 
@@ -128,20 +129,38 @@ describe('poll answers with the a11y layer', () => {
     expect(onToggle).not.toHaveBeenCalled();
   });
 
-  it('a voted answer stays focusable out of the tab order and says what it got', () => {
+  it('a voted answer remains in the tab order and says what it got without voting again', () => {
     const result = {voters: 3, percent: 75, peerIds: [] as PeerId[], chosen: true, correct: false};
     const {group, options, onToggle} = renderAnswers([{result}]);
 
     const count = Array.from(group.querySelectorAll('[aria-hidden="true"]')).find((element) => element.textContent === '3');
     expect(count).toBeTruthy();
     expect(count!.parentElement!.hasAttribute('aria-hidden')).toBe(false);
-    expect(options[0].getAttribute('tabindex')).toBe('-1');
+    expect(options[0].getAttribute('tabindex')).toBe('0');
     expect(options[0].getAttribute('aria-disabled')).toBe('true');
     expect(options[0].getAttribute('aria-checked')).toBe('true');
     const describedBy = options[0].getAttribute('aria-describedby');
     expect(describedBy).toBeTruthy();
     expect(document.getElementById(describedBy!)?.textContent).toBe('Chat.Poll.MembersVoted · 75%');
     pressKey(options[0], 'Enter');
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it('exposes quiz correctness only for visible results and never activates a read-only result', () => {
+    const answer = {voters: 3, percent: 75, peerIds: [] as PeerId[], chosen: true, correct: false};
+    const {options, onToggle} = renderAnswers([
+      {result: answer, hasCorrectAnswer: true},
+      {result: {...answer, chosen: false, correct: true}, hasCorrectAnswer: true},
+      {result: {...answer, chosen: false}, hasCorrectAnswer: true},
+      {result: answer, hasCorrectAnswer: true, hideResults: true}
+    ]);
+    expect(options.map(option => option.tabIndex)).toEqual([0, 0, 0, -1]);
+    const description = (option: HTMLElement) => document.getElementById(option.getAttribute('aria-describedby') || '')?.textContent;
+    expect(description(options[0])).toContain('AccDescrQuizIncorrectAnswer');
+    expect(description(options[1])).toContain('AccDescrQuizCorrectAnswer');
+    expect(description(options[2])).not.toContain('AccDescrQuiz');
+    expect(description(options[3])).toBeUndefined();
+    options.forEach(option => pressKey(option, 'Enter'));
     expect(onToggle).not.toHaveBeenCalled();
   });
 
@@ -198,4 +217,49 @@ describe('poll answers with the a11y layer', () => {
     expect(pressKey(options[0], 'ArrowDown').defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(options[0]);
   });
+});
+
+
+it('a mounted poll option reactivated by a remote retraction becomes tabbable only when its message is selected', async() => {
+  Modes.a11y = true;
+  const history = document.createElement('div');
+  const makeArticle = (mid: number) => {
+    const article = document.createElement('div');
+    article.className = 'bubble';
+    article.dataset.mid = String(mid);
+    article.setAttribute('role', 'article');
+    article.tabIndex = 0;
+    article.scrollIntoView = vi.fn();
+    history.append(article);
+    return article;
+  };
+  const previous = makeArticle(1);
+  const poll = makeArticle(2);
+  document.body.append(history);
+  const [result, setResult] = createSignal<Parameters<typeof PollOption>[0]['result']>({voters: 3, percent: 100, peerIds: [], chosen: true, correct: false});
+  disposers.push(render(() => (
+    <SolidJSHotReloadGuardContext.Provider value={{TranslatableMessageTsx: (props: any) => <span>{props.textWithEntities.text}</span>} as any}>
+      <PollMessageContentPropsContext.Provider value={{peerId: 1, isOutgoing: false} as any}>
+        <PollOption text={{text: 'Answer', entities: []}} checked={false} tabStop={false}
+          onToggle={() => {}} onFocus={() => {}} allowMultipleAnswers={false}
+          hasCorrectAnswer={false} votePending={false} result={result()} />
+      </PollMessageContentPropsContext.Provider>
+    </SolidJSHotReloadGuardContext.Provider>
+  ), poll));
+  const option = poll.querySelector<HTMLElement>('[role="radio"]')!;
+  const detach = attachMessageNavigation(history, false, vi.fn());
+  disposers.push(detach);
+  previous.focus();
+  expect(option.getAttribute('data-message-a11y-tabindex')).toBe('0');
+  setResult(undefined);
+  expect(option.getAttribute('data-message-a11y-tabindex')).toBe('-1');
+  await Promise.resolve();
+  expect(option.tabIndex).toBe(-1);
+  poll.focus();
+  expect(option.tabIndex).toBe(-1);
+  previous.focus();
+  setResult({voters: 1, percent: 100, peerIds: [], chosen: true, correct: false});
+  await Promise.resolve();
+  poll.focus();
+  expect(option.tabIndex).toBe(0);
 });

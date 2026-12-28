@@ -9,6 +9,9 @@ import Chat from '@components/chat/chat';
 import LazyLoadQueue from '@components/lazyLoadQueue';
 import TranslatableMessage from '@components/translatableMessage';
 import wrapDocument from '@components/wrappers/document';
+import {updateDocumentAccessibleName} from '@components/chat/messageNavigation';
+import Modes from '@config/modes';
+import {getMessageRestrictionReason} from '@appManagers/utils/messages/isMessageRestricted';
 import {Middleware} from '@helpers/middleware';
 
 export default async function wrapGroupedDocuments({
@@ -81,6 +84,10 @@ export default async function wrapGroupedDocuments({
       canTranscribeVoice,
       isOut
     });
+
+    if(Modes.a11y && mids.length > 1 && div.classList.contains('document') && !getMessageRestrictionReason(message)) {
+      updateDocumentAccessibleName(div, message.message || '');
+    }
 
     const container = document.createElement('div');
     container.classList.add('document-container');

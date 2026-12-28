@@ -7,6 +7,7 @@ import {getMiddleware} from '@helpers/middleware';
 import {FullMid, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import {ChatType} from '@components/chat/chatType';
+import Modes from '@config/modes';
 import {BubbleTimelineKey, compareBubbleTimelineKeys, makeBubbleTimelineKey} from '@components/chat/bubbleTimelineOrder';
 import {createPendingWidgetEditHandler} from '@components/chat/bubbleParts/widgetEdit';
 import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -1853,6 +1854,38 @@ describe('chat grouped edit store', () => {
     chat.type = type;
     listeners.replies_short_update({...album(false)[0], replies: {_: 'messageReplies', replies: 3, replies_pts: 1, pFlags: {}}});
     expect(bubbles.modifyBubble).toHaveBeenCalledTimes(times);
+  });
+
+  test.each([true, false])('passes a confirmed poll to the accessible summary only when enabled (%s)', (enabled) => {
+    const final = {_: 'message', peerId: PEER_ID, mid: 7, id: 7, pFlags: {out: true},
+      media: {_: 'messageMediaPoll', poll: {id: 'server'}, results: {}}};
+    const tempMessage = {...final, mid: 5, id: 5, pending: true,
+      media: {...final.media, poll: {id: 'temporary'}}};
+    const refresh = vi.fn();
+    const previous = Modes.a11y;
+    const previousRefresh = bubbles.accessibleMessageRefresh;
+    const previousCancel = bubbles.cancelPendingBubbleReplacement;
+    const previousIdentity = bubbles.updateSolidMessageBodyIdentity;
+    Modes.a11y = enabled;
+    bubbles.accessibleMessageRefresh = new WeakMap([[bubble, refresh]]);
+    bubbles.cancelPendingBubbleReplacement = () => ({bubble, cancelled: false});
+    bubbles.updateSolidMessageBodyIdentity = vi.fn();
+    try {
+      listeners.message_sent({
+        storageKey: chat.messagesStorageKey,
+        tempId: tempMessage.mid,
+        tempMessage,
+        mid: final.mid,
+        message: final
+      });
+      if(enabled) expect(refresh).toHaveBeenCalledExactlyOnceWith(final);
+      else expect(refresh).not.toHaveBeenCalled();
+    } finally {
+      Modes.a11y = previous;
+      bubbles.accessibleMessageRefresh = previousRefresh;
+      bubbles.cancelPendingBubbleReplacement = previousCancel;
+      bubbles.updateSolidMessageBodyIdentity = previousIdentity;
+    }
   });
 
   test('a sent album with no bubble of it in the chat is passed by, not read', () => {

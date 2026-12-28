@@ -1234,6 +1234,34 @@ describe('suspicious peer', () => {
     });
   });
 
+  test('desktop accessibility mode only advances the cumulative cursor through focused messages', async() => {
+    const Modes = (await import('@config/modes')).default;
+    const previousA11y = Modes.a11y;
+    Modes.a11y = true;
+    try {
+      const {harness, readHistory} = createHarness(USER_ID);
+      const bubble = makeMessageBubble(USER_ID, 100);
+      const later = makeMessageBubble(USER_ID, 120);
+      harness.chatInner = document.createElement('div');
+      harness.chatInner.append(bubble, later);
+      harness.getBubble = () => bubble;
+      harness.unreadedContent = new Map();
+      harness.unreaded.set(bubble, 100);
+      harness.unreaded.set(later, 120);
+      harness.scrollable.loadedAll.bottom = true;
+      harness.getRenderedHistory = () => [makeFullMid(USER_ID, 100)];
+      harness.onScrolledAllDown();
+      expect(readHistory).not.toHaveBeenCalled();
+      harness.onKeyboardMessageFocus(bubble);
+      await settle();
+      expect(readHistory).toHaveBeenCalledOnce();
+      expect(readHistory).toHaveBeenLastCalledWith(expect.objectContaining({peerId: USER_ID, maxId: 100}));
+      expect(harness.unreaded.has(later)).toBe(true);
+    } finally {
+      Modes.a11y = previousA11y;
+    }
+  });
+
   describe('the settings of a sender who is not a contact', () => {
     test('the plate never brought, after a jump cut it off, are asked for by the chat itself', async() => {
       vi.mocked(apiManagerProxy.getUser).mockReturnValue({_: 'user', id: USER_ID, pFlags: {}} as any);
