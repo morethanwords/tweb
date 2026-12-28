@@ -40,6 +40,7 @@ pnpm test:editor:e2e  # the composer in its fixture page: cursor, clipboard, upl
 pnpm test:editor:e2e:full  # the same in Firefox and WebKit too (~4 min)
 pnpm test:a11y     # Axe matrix, keyboard interop, contrast, media editor, stories (~2 min)
 pnpm test:a11y:full  # the same, with the story sweep in all four themes (~4 min; always on CI)
+pnpm test:sim      # the whole app, signed in, against a Telegram simulated on this machine: two people writing to each other, lost and repeated answers and updates; no account, no Internet; a video of every page (8-13 min on a busy machine; src/tests/sim/README.md)
 pnpm test:focus    # keyboard focus is VISIBLE — sandbox stories + the sign-in screens (~50 s)
 pnpm test:focus:app  # the same, for the signed-in client (needs PLAYWRIGHT_BASE_URL of a test-DC preview; refuses any other)
 pnpm test:a11y:app   # Axe past the login screen (needs PLAYWRIGHT_BASE_URL)
@@ -57,6 +58,7 @@ pnpm test:hot:app    # every module a signed-in boot loads, run again as a hot u
 
 Which suite covers which area (run in final review only if the change touches it):
 - `test:popups` / `test:a11y` / `test:focus`: popup sandbox and sign-in screens; their `:app` variants cover the signed-in client.
+- `test:sim`: sending, updates and the sign-in end to end (`lib/mtproto`, `apiUpdatesManager`, `appMessagesManager`), and the simulator itself (`src/tests/sim`).
 - `test:editor:e2e`: composer (`components/chat/inputEditor`, `richMessageInput`).
 - `test:peek:app`: hold-to-peek on photos (`components/mediaPeek`).
 - `test:idle:app`: profile column (`components/sidebarRight`).
@@ -98,10 +100,10 @@ Playwright suites run on `vite.e2e.config.ts` — the dev server without hot
 reload, so an edit made while a suite runs no longer reloads the page under it.
 Each suite's server listens on a port of its checkout's own (`e2e/ports.ts`), so
 the suites of different checkouts and worktrees run side by side.
-The sandbox suites (`test:popups`, `test:focus`, `test:a11y`) serve a content-hashed
+The sandbox suites (`test:popups`, `test:focus`, `test:a11y`) and `test:sim` serve a content-hashed
 cached static build (`scripts/e2e-static-server.mjs` → `tmp/e2e-dist/<hash>`,
 built with `vite.popups-e2e.config.ts` and `minify: false, sourcemap: false`),
-reused across all three suites and across spec-only edits/retries (~0.1 s startup,
+reused across them all and across spec-only edits/retries (~0.1 s startup,
 ~20 s after an edit of the app, with what the edit left alone taken from
 `tmp/dev-transform-cache`; ~50 MiB RAM instead of rebuilding a ~4.5 GiB in-memory
 `bundledDev` server on every run; `TWEB_E2E_STATIC=0` falls back to Vite `bundledDev`). A bundle has no

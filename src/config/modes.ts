@@ -7,6 +7,7 @@
 
 import type {TransportType} from '@lib/mtproto/dcConfigurator';
 
+import {SIM_PORT} from '@config/simulator';
 import {KEPT_FLAGS, KEPT_FLAGS_KEY, getKeptFlags, isBootSnapshotOn, isFlagInURL, isFlagOnWith, isTestDcMode, type KeptFlag} from '@config/flags';
 
 export {KEPT_FLAGS, getKeptFlags, isFlagInURL, type KeptFlag};
@@ -80,7 +81,7 @@ const Modes = {
   // not reported — the old leak-forever behaviour for shared media.
   noObjectUrlRevoke: isFlagOn('noObjectUrlRevoke'),
   noWorker: isFlagOn('noWorker') || !!import.meta.env.VITE_NO_WORKER,
-  multipleTransports: !!(import.meta.env.VITE_MTPROTO_AUTO && import.meta.env.VITE_MTPROTO_HAS_HTTP && import.meta.env.VITE_MTPROTO_HAS_WS) && !isFlagOn('noMultipleTransports'),
+  multipleTransports: !((import.meta.env.DEV || import.meta.env.VITE_E2E) && SIM_PORT) && !!(import.meta.env.VITE_MTPROTO_AUTO && import.meta.env.VITE_MTPROTO_HAS_HTTP && import.meta.env.VITE_MTPROTO_HAS_WS) && !isFlagOn('noMultipleTransports'),
   pfs: !isFlagOn('noPfs'),
   opusDred: !isFlagOn('noOpusDred'),
   a11y: isFlagOn('a11y'),
@@ -90,7 +91,7 @@ const Modes = {
 };
 
 if(import.meta.env.VITE_MTPROTO_HAS_HTTP) {
-  const httpOnly = Modes.http = isFlagOn('http');
+  const httpOnly = Modes.http = !((import.meta.env.DEV || import.meta.env.VITE_E2E) && SIM_PORT) && isFlagOn('http');
   if(httpOnly) {
     Modes.multipleTransports = false;
   }

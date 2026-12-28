@@ -1,0 +1,120 @@
+import {readFileSync} from 'node:fs';
+import {addPhoto} from '../src/tests/sim/index.ts';
+import {postStory} from '../src/tests/sim/methods/stories.ts';
+import {bubble, composer, expect, openIn, sendText, test} from './sim.helpers';
+
+const USERS = {me: {contacts: ['bob']}, bob: {contacts: ['me']}, carol: {}};
+
+test('reactions come, go out and are taken back', async({simWorld}) => {
+  const world = await simWorld({users: USERS, messages: [{from: 'me', to: 'bob', text: 'Seven?'}, {from: 'bob', to: 'me', text: 'Seven!'}]});
+  const page = await openIn(world, 'Bob');
+  const react = (id: number, ...emoticons: string[]) =>
+    world.as('bob', 'messages.sendReaction', {peer: 'me', msg_id: id, reaction: emoticons.map((emoticon) => ({_: 'reactionEmoji', emoticon}))});
+  const mine = world.lastId('bob', 'me') - 1;
+  react(mine, '👍');
+  await expect(bubble(page, 'Seven?').locator('.reaction')).toHaveCount(1);
+  react(mine);
+  await expect(bubble(page, 'Seven?').locator('.reaction')).toHaveCount(0);
+
+  const given = () => {
+    const [update] = world.as('bob', 'messages.getMessagesReactions', {peer: 'me', id: [world.lastId('bob', 'me')]}).updates;
+    return update?.reactions.results.map(({count}: any) => count) ?? [];
+  };
+  await bubble(page, 'Seven!').locator('.message').hover();
+  await page.locator('.bubble-hover-reaction[data-loaded]').click();
+  await expect.poll(given).toEqual([1]);
+  await expect(bubble(page, 'Seven!').locator('.reaction.is-chosen')).toHaveCount(1);
+  await bubble(page, 'Seven!').locator('.reaction').click();
+  await expect.poll(given).toEqual([]);
+  await expect(bubble(page, 'Seven!').locator('.reaction')).toHaveCount(0);
+});
+
+test('a poll is voted in, counted and closed', async({simWorld}) => {
+  const world = await simWorld({
+    users: USERS, groups: {trip: {title: 'Trip', creator: 'carol', members: ['me', 'bob']}}, messages: [{from: 'carol', to: 'trip', text: 'So?'}]
+  });
+  const page = await openIn(world, 'Trip');
+  const text = (value: string) => ({_: 'textWithEntities', text: value, entities: [] as any[]});
+  const option = (idx: number) => new Uint8Array([48 + idx]);
+  const poll = {
+    _: 'poll', id: '0', hash: '0', pFlags: {creator: true}, question: text('Where to?'),
+    answers: ['Rome', 'Oslo'].map((name, idx) => ({_: 'pollAnswer', text: text(name), option: option(idx)}))
+  };
+  world.as('carol', 'messages.sendMedia', {peer: 'trip', message: '', media: {_: 'inputMediaPoll', poll}});
+  const shown = bubble(page, 'Where to?');
+  await shown.getByRole('radio', {name: 'Rome'}).click();
+  await expect(shown).toContainText('100%');
+  world.as('bob', 'messages.sendVote', {peer: 'trip', msg_id: world.lastId('bob', 'trip'), options: [option(1)]});
+  await expect(shown.getByText('50%')).toHaveCount(2);
+
+  const id = world.lastId('carol', 'trip');
+  const [sent] = world.as('carol', 'messages.getHistory', {peer: 'trip', limit: 1}).messages;
+  world.as('carol', 'messages.editMessage', {peer: 'trip', id, media: {
+    _: 'inputMediaPoll', poll: {...sent.media.poll, pFlags: {...sent.media.poll.pFlags, closed: true}}
+  }});
+  await expect(shown).toContainText(/final results/i);
+});
+
+test('who may not write has no composer until they may again', async({simWorld}) => {
+  const world = await simWorld({
+    users: USERS, channels: {club: {title: 'Club', creator: 'carol', members: ['me', 'bob']}}, messages: [{from: 'carol', to: 'club', text: 'Welcome'}]
+  });
+  const page = await openIn(world, 'Club');
+  const {_: _peer, ...channel} = world.input('carol', 'club') as any;
+  const restrict = (pFlags: {[right: string]: true}) => world.as('carol', 'channels.editBanned', {
+    channel: {_: 'inputChannel', ...channel}, participant: world.input('carol', 'me'), banned_rights: {_: 'chatBannedRights', pFlags, until_date: 0}
+  });
+  await expect(composer(page)).toHaveCount(1);
+  restrict({send_messages: true, send_plain: true});
+  await expect(composer(page)).toHaveCount(0);
+  restrict({});
+  await sendText(page, 'Thank you');
+  await expect.poll(() => world.texts('me', 'club')).toEqual(['Welcome', 'Thank you']);
+});
+
+test('a group made a supergroup goes on with the same history', async({simWorld}) => {
+  const world = await simWorld({
+    users: USERS, groups: {trip: {title: 'Trip', creator: 'carol', members: ['me', 'bob']}}, messages: [{from: 'carol', to: 'trip', text: 'Before'}]
+  });
+  const page = await openIn(world, 'Trip');
+  world.as('carol', 'messages.migrateChat', {chat_id: world.ids.trip});
+  const {groups, channels} = world.dc.server.world;
+  const channelId = groups.get(world.ids.trip)!.migratedTo!;
+  // the page has gone over to the new chat
+  await expect(page).toHaveURL(new RegExp(`#-${channelId}$`));
+  await expect(bubble(page, 'Before')).toBeVisible();
+  await sendText(page, 'After');
+  await expect.poll(() => [...channels.get(channelId)!.messages.values()].map(({content}) => content.text).filter(Boolean)).toEqual(['After']);
+  await expect(bubble(page, 'After')).toBeVisible();
+  await expect(bubble(page, 'Before')).toBeVisible();
+  // one chat in the list and not two
+  await expect(page.locator('.chatlist-chat', {has: page.locator('.peer-title', {hasText: 'Trip'})})).toHaveCount(1);
+});
+
+test('a story is seen, liked and gone when its author takes it back', async({simWorld}) => {
+  const world = await simWorld({users: USERS});
+  const bytes = new Uint8Array(readFileSync('public/assets/img/android-chrome-512x512.png'));
+  const media = addPhoto(world.dc.server, {bytes, width: 512, height: 512});
+  const id = postStory(world.dc.server.world, {owner: world.key('bob'), media, caption: 'From the mountains'});
+  const page = await world.open('me');
+  const ring = page.locator('[class*="ListItem_"]', {hasText: 'Bob'}).first();
+  await expect(ring).toBeVisible({timeout: 90_000});
+  const shown = page.locator('[class*="ViewerStory_"]', {hasText: 'From the mountains'}).first();
+  // the first click unfolds the row, one after that opens the story
+  await expect(async() => {
+    if(!await shown.isVisible()) await ring.click({timeout: 2000});
+    await expect(shown).toBeVisible({timeout: 2000});
+  }).toPass();
+
+  const views = () => world.as('bob', 'stories.getStoryViewsList', {peer: 'bob', id, offset: '', limit: 10});
+  // the like first: a photo is shown for five seconds
+  await page.locator('.btn-reaction').click({timeout: 5000});
+  await expect.poll(() => views().count).toBe(1);
+  await expect.poll(() => views().reactions_count).toBe(1);
+
+  await page.keyboard.press('Escape');
+  await expect(shown).toBeHidden();
+  await expect(ring).toBeVisible();
+  world.as('bob', 'stories.deleteStories', {peer: 'bob', id: [id]});
+  await expect(ring).toHaveCount(0);
+});

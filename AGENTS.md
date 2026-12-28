@@ -126,5 +126,5 @@ Never write or keep prose that retells the code, field restatements, file-walkth
 ## Running Tests
 
 - Unit tests: `node_modules/.bin/vitest run <files>` (fast targeted) or `pnpm test` (full suite, queues in `test-queue.sh`).
-- Sandbox E2E suites (`pnpm test:popups`, `pnpm test:a11y`, `pnpm test:focus`) serve a content-hashed cached static build (`scripts/e2e-static-server.mjs` → `tmp/e2e-dist/<hash>`, ~0.1 s warm start, ~50 MiB RAM; `TWEB_E2E_STATIC=0` falls back to Vite `bundledDev`, `TWEB_E2E_BUNDLED=0` serves raw modules). Use `window.e2eImport('/src/…')` with literal whole paths in `e2e/` specs.
+- Sandbox E2E suites (`pnpm test:popups`, `pnpm test:a11y`, `pnpm test:focus`) and `pnpm test:sim` (the signed-in app against a simulated Telegram, `src/tests/sim/README.md`) serve a content-hashed cached static build (`scripts/e2e-static-server.mjs` → `tmp/e2e-dist/<hash>`, ~0.1 s warm start, ~50 MiB RAM; `TWEB_E2E_STATIC=0` falls back to Vite `bundledDev`, `TWEB_E2E_BUNDLED=0` serves raw modules). Use `window.e2eImport('/src/…')` with literal whole paths in `e2e/` specs.
 - All Playwright suites, flags (`A11Y_*`, `POPUPS_*`, `FOCUS_*`, `RTL_STORIES`), `:app` test-DC preview workflow, and agent skill/command wiring: `docs/agents/testing-and-tooling.md`.

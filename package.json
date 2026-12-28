@@ -18,6 +18,7 @@
     "test:ephemeral-bot": "node ./src/tests/fixtures/ephemeralBot/bot.mjs",
     "test:lottie": "playwright test e2e/lottie*.spec.ts",
     "test:calls": "playwright test e2e/callNoiseSuppression.spec.ts e2e/callOpusDred.spec.ts",
+    "test:sim": "playwright test --config=playwright.sim.config.ts",
     "test:workers": "playwright test --config=playwright.workers.config.ts",
     "test:popups": "playwright test --config=playwright.popups.config.ts",
     "test:popups:full": "POPUPS_ALL_ENGINES=1 playwright test --config=playwright.popups.config.ts",

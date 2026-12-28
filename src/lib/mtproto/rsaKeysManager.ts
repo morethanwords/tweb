@@ -8,6 +8,7 @@
 import {TLSerialization} from '@lib/mtproto/tl_utils';
 import cryptoWorker from '@lib/crypto/cryptoMessagePort';
 import Modes from '@config/modes';
+import {SIM_PORT, SIM_RSA_KEY} from '@config/simulator';
 import bytesFromHex from '@helpers/bytes/bytesFromHex';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import bigInt from 'big-integer';
@@ -39,6 +40,10 @@ export class RSAKeysManager {
   constructor() {
     if(Modes.test) {
       this.publisKeysHex = this.testPublicKeysHex;
+    }
+
+    if((import.meta.env.DEV || import.meta.env.VITE_E2E) && SIM_PORT) {
+      this.publisKeysHex = [SIM_RSA_KEY];
     }
   }
 

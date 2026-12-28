@@ -10,7 +10,7 @@
     // "checkJs": true,                       /* Report errors in .js files. */
     "jsx": "preserve",                        /* Specify JSX code generation: 'preserve', 'react-native', or 'react'. */
     "jsxImportSource": "solid-js",
-    // "allowImportingTsExtensions": false,
+    "allowImportingTsExtensions": true,       /* src/tests/sim runs in bare Node as well, which needs the extension */
     // "declaration": true,                   /* Generates corresponding '.d.ts' file. */
     // "declarationMap": true,                /* Generates a sourcemap for each corresponding '.d.ts' file. */
     "sourceMap": true,                        /* Generates corresponding '.map' file. */

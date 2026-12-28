@@ -17,6 +17,7 @@ import {DcId} from '@types';
 import {getEnvironment} from '@environment/utils';
 import SocketProxied from '@lib/mtproto/transports/socketProxied';
 import isValidDcId from '@lib/mtproto/isValidDcId';
+import {SIM_PORT} from '@config/simulator';
 
 export type TransportType = 'websocket' | 'https' | 'http';
 export type ConnectionType = 'client' | 'download' | 'upload';
@@ -54,6 +55,8 @@ export function constructTelegramWebSocketUrl(_dcId: DcId, connectionType: Conne
   }
 
   const dcId = assertValidDcId(_dcId);
+  if((import.meta.env.DEV || import.meta.env.VITE_E2E) && SIM_PORT) return `ws://127.0.0.1:${SIM_PORT}/dc${dcId}/${connectionType}`;
+
   const suffix = getTelegramConnectionSuffix(connectionType);
   const path = connectionType !== 'client' ? 'apiws' + TEST_SUFFIX + (premium ? PREMIUM_SUFFIX : '') : ('apiws' + TEST_SUFFIX);
   const chosenServer = SOCKET_ORIGIN ?

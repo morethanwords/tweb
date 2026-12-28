@@ -95,6 +95,8 @@ const getStateFingerprint = (s: typeof seed): string | undefined => {
 
 // Mirrors seedLocalStorage() from src/tests/api/harness.ts for the browser: every value JSON.stringify'd, as LocalStorageController writes it.
 const seedScript = `(function(){
+  // the simulator's own site (src/config/simulator.ts) knows no real account
+  if(/\\.sim\\.localhost$/.test(location.hostname)) return;
   try {
     var s = ${JSON.stringify(seed)};
     var dc = s.dcId;
@@ -154,6 +156,7 @@ const seedScript = `(function(){
   }
 })();` + (seed2 ? `
 (function(){
+  if(/\\.sim\\.localhost$/.test(location.hostname)) return;
   try {
     var s = ${JSON.stringify(seed2)};
     var dc = s.dcId;

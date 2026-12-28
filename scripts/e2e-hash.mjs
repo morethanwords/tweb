@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const SKIP_DIRS = new Set(['node_modules', '.git']);
+// only specs and Node import the simulated server: an edit of it builds nothing again
+const SKIP_PATHS = new Set(['src/tests/sim']);
 const SKIP_FILE_RE = /(?:\.(?:test|spec)\.[cm]?[jt]sx?|\.module\.d\.scss\.ts|^\.DS_Store)$/;
 const E2E_IMPORT_RE = /['"`](\/(?:src|e2e\/fixtures)\/[\w./-]+\.(?:tsx?|scss))['"`]/g;
 export const VITE_CONFIG_FILES = ['vite.config.ts', 'vite.e2e.config.ts', 'vite.popups-e2e.config.ts'];
@@ -34,12 +36,13 @@ export function namedE2eModules(rootDir) {
   return [...named].filter((modulePath) => fs.existsSync(path.resolve(rootDir, modulePath.slice(1)))).sort();
 }
 
-function walkFiles(dir, out) {
+function walkFiles(rootDir, dir, out) {
   if(!fs.existsSync(dir)) return;
   const entries = fs.readdirSync(dir, {withFileTypes: true}).sort((a, b) => a.name.localeCompare(b.name));
   for(const entry of entries) {
     if(entry.isDirectory()) {
-      if(!SKIP_DIRS.has(entry.name)) walkFiles(path.join(dir, entry.name), out);
+      const full = path.join(dir, entry.name);
+      if(!SKIP_DIRS.has(entry.name) && !SKIP_PATHS.has(path.relative(rootDir, full).replace(/\\/g, '/'))) walkFiles(rootDir, full, out);
     } else if(entry.isFile() && !SKIP_FILE_RE.test(entry.name)) {
       out.push(path.join(dir, entry.name));
     }
@@ -66,8 +69,8 @@ export function computeE2eHash(rootDir, canaryPort = '', env = process.env) {
       if(entry.isFile() && /\.[cm]?[jt]s$/.test(entry.name)) files.push(path.join(scriptsDir, entry.name));
     }
   }
-  walkFiles(path.join(rootDir, 'src'), files);
-  walkFiles(path.join(rootDir, 'e2e', 'fixtures'), files);
+  walkFiles(rootDir, path.join(rootDir, 'src'), files);
+  walkFiles(rootDir, path.join(rootDir, 'e2e', 'fixtures'), files);
 
   for(const full of files) {
     const rel = path.relative(rootDir, full).replace(/\\/g, '/');
