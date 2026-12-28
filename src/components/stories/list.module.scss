@@ -139,19 +139,4 @@
   pointer-events: none;
   position: relative;
   height: 0;
-  opacity: 1;
-  visibility: visible;
-
-  :global(.is-search-active) & {
-    opacity: 0;
-    visibility: hidden;
-
-    @include animation-level-global(1) {
-      transition-delay: 0s, .15s;
-    }
-  }
-
-  @include animation-level-global(1) {
-    transition: opacity .15s ease, visibility 0s;
-  }
 }

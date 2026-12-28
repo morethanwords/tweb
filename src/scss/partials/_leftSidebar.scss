@@ -112,6 +112,35 @@
       width: auto;
       min-height: 0;
       margin-inline: .5rem;
+      // * the chats go under it, and a focused field has no colour of its own
+      z-index: 1;
+      border-radius: var(--border-radius);
+      background-color: var(--surface-color);
+    }
+  }
+
+  // * with no folder tabs over them, the chats go under the search's field and fade out there, as they do under the tabs
+  body:not(.has-horizontal-folders) &:not(.is-collapsed) .item-main {
+    --field-overlap: #{$input-search-height};
+
+    > .sidebar-content {
+      margin-top: calc(var(--field-overlap) * -1);
+    }
+
+    .chatlist-overlay:before {
+      content: " ";
+      position: absolute;
+      top: calc(var(--field-overlap) * -1);
+      inset-inline: 0;
+      z-index: -1;
+      height: calc(var(--field-overlap) + var(--field-gap));
+      background: linear-gradient(var(--surface-color), transparent);
+      pointer-events: none;
+    }
+
+    // * the list's padding pushes it down, and at the end of the list it would go below the column
+    .folders-scrollable > .scrollable-thumb-container {
+      transform: translateY(calc((var(--field-overlap) + var(--field-gap)) * -1));
     }
   }
 
@@ -162,6 +191,11 @@
           display: none;
         }
       }
+    }
+
+    // * no field over the list, no gap under it
+    #folders-container {
+      --field-gap: 0px;
     }
 
     // Burger in collapsed mode. With the folders sidebar it takes the search trigger's slot (hidden via `display: none`, not
@@ -288,7 +322,7 @@
       }
     }
 
-    &.has-forum-open {
+    &.has-forum-open .item-main:not(.is-search-active) {
       body.has-folders-sidebar & .main-search-sidebar-header {
         pointer-events: none;
         opacity: 0;
@@ -349,7 +383,7 @@
 
   .chatlist-overlay {
     position: absolute;
-    top: 0;
+    top: var(--field-overlap);
     inset-inline: 0;
     // above anything the list lifts (a row being dragged, the checkbox of a selected one): the list scrolls under this panel
     z-index: 3;
@@ -399,9 +433,29 @@
   }
 
   .item-main {
-    // * the search's results stand this far under the field, on the column's own colour
-    --offset-top: .5rem;
+    // * the chats and the search's results stand this far under the field, on the column's own colour
+    --field-gap: .5rem;
+    // * how much of the column's content is under the field
+    --field-overlap: 0px;
     background-color: var(--surface-color);
+
+    // * the search takes the place of the stories and of a forum open beside the chats, which come back after it
+    > .stories-list,
+    > .topics-slider {
+      @include animation-level(1) {
+        transition: opacity .15s ease, visibility 0s;
+      }
+    }
+
+    &.is-search-active > .stories-list,
+    &.is-search-active > .topics-slider {
+      opacity: 0;
+      visibility: hidden;
+
+      @include animation-level(1) {
+        transition-delay: 0s, .15s;
+      }
+    }
 
     .input-search {
       .selector-user {
@@ -490,7 +544,10 @@
       position: absolute;
       border-bottom: none !important;
       transition: transform var(--tabs-transition);
-      padding-top: var(--chatlist-overlay-height, 0);
+      // * what is over the top of the list: the search's field, the panels
+      $inset: calc(var(--field-overlap) + max(var(--chatlist-overlay-height), var(--field-gap)));
+      padding-top: $inset;
+      scroll-padding-top: $inset;
 
       .has-pending-suggestion &,
       .has-unconfirmed-authorization &,
@@ -503,12 +560,12 @@
       }
     }
 
+    .dialogs-placeholder-canvas {
+      top: calc(var(--field-overlap) + var(--field-gap));
+    }
+
     .has-horizontal-folders & {
       height: calc(100% - var(--scrollable-size));
-
-      .dialogs-placeholder-canvas {
-        top: .5rem;
-      }
     }
   }
 
@@ -725,12 +782,13 @@
 }
 
 #search-container {
+  --search-top: calc(var(--field-overlap) + var(--field-gap));
   display: flex;
-  top: var(--offset-top) !important;
+  top: var(--search-top) !important;
   background-color: var(--background-color);
   flex-direction: column;
   width: 100%;
-  height: calc(100% - var(--offset-top, 0px));
+  height: calc(100% - var(--search-top));
   overflow: hidden;
   position: absolute;
   left: 0;
@@ -740,7 +798,7 @@
   .search-super {
     --super-offset: 1rem;
     // * what the results have to fill: the column under its header, the search's field and the gap over them
-    --super-height: calc(var(--100vh-inset) - #{$header-height} - #{$input-search-height} - var(--offset-top) - var(--super-offset));
+    --super-height: calc(var(--100vh-inset) - #{$header-height} - #{$input-search-height} - var(--field-gap) - var(--super-offset));
     top: 1rem;
 
     &-tabs-scrollable {
@@ -1267,9 +1325,7 @@
 
 .is-forum-visible {
   .can-have-forum {
-    .row-row,
-    .input-search,
-    .sidebar-header__title {
+    .row-row {
       opacity: 0;
       pointer-events: none;
     }
@@ -1287,9 +1343,7 @@
 
   &.backwards {
     .can-have-forum {
-      .row-row,
-      .input-search,
-      .sidebar-header__title {
+      .row-row {
         opacity: 1;
       }
 
@@ -1305,9 +1359,7 @@
 
   &.animating {
     .can-have-forum {
-      .row-row,
-      .input-search,
-      .sidebar-header__title {
+      .row-row {
         transition: opacity var(--transition-standard-in);
       }
 
@@ -1322,9 +1374,7 @@
 
     &.backwards {
       .can-have-forum {
-        .row-row,
-        .input-search,
-        .sidebar-header__title {
+        .row-row {
           transition: opacity var(--transition-standard-out);
         }
       }
@@ -1477,13 +1527,10 @@
   }
 }
 
-.sidebar-lock-button {
-  margin-inline-start: 0 !important;
-  &-icon {
-    position: relative;
-    width: 1.5rem;
-    height: 1.5rem;
-  }
+.sidebar-lock-button-icon {
+  position: relative;
+  width: 1.5rem;
+  height: 1.5rem;
 }
 
 .sponsored-peer-chip {

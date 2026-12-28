@@ -2023,6 +2023,9 @@ export class AppDialogsManager {
 
     let lastActiveListElement: HTMLElement | undefined;
 
+    // * a chat that was looked for is shown, its forum open already included; a row of the chat list closes it too
+    const showForum = onFound ? true : undefined;
+
     const setPeerFunc = (openInner ? appImManager.setInnerPeer : appImManager.setPeer).bind(appImManager);
 
     const findAvatarWithStories = (target: EventTarget | null) => {
@@ -2130,7 +2133,7 @@ export class AppDialogsManager {
         const isFromRightSidebar = appSidebarRight.sidebarEl.contains(elem);
         this.toggleForumTabByPeerId(
           peerId,
-          isFromRightSidebar ? true : undefined,
+          isFromRightSidebar ? true : showForum,
           false
         );
         return;
@@ -2162,14 +2165,14 @@ export class AppDialogsManager {
         !lastMsgId &&
         !e.shiftKey
       ) {
-        this.toggleForumTabByPeerId(peerId).then(() => {
+        this.toggleForumTabByPeerId(peerId, showForum).then(() => {
           if(appImManager.chat?.peerId?.toChatId() !== linkedChat?.id && !mediaSizes.isLessThanFloatingLeftSidebar) openChat();
         });
         return;
       }
 
       if(peer?._ === 'user' && peer?.pFlags?.bot_forum_view && !lastMsgId && !threadId && !elem.dataset.isAllChats && !e.shiftKey) {
-        this.toggleForumTabByPeerId(peerId).then(() => {
+        this.toggleForumTabByPeerId(peerId, showForum).then(() => {
           if(appImManager.chat?.peerId?.toUserId() !== peer.id && !mediaSizes.isLessThanFloatingLeftSidebar) openChat();
         });
         return;
@@ -2177,7 +2180,7 @@ export class AppDialogsManager {
 
       const isForum = !!elem.querySelector('.is-forum');
       if(isForum && !e.shiftKey && !lastMsgId) {
-        this.toggleForumTabByPeerId(peerId, undefined, false);
+        this.toggleForumTabByPeerId(peerId, showForum, false);
         return;
       }
 

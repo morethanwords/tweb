@@ -112,7 +112,9 @@ body.is-dragging {
     pointer-events: none;
   }
 
-  #folders-container .chatlist-chat {
+  // * the search's field too: the chats go under it, and a file dropped on it is not for the one behind
+  #folders-container .chatlist-chat,
+  .main-search-row .input-search {
     pointer-events: all;
   }
 }
