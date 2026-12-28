@@ -59,7 +59,7 @@ import Icon from '@components/icon';
 import {ChatInputReplyTo} from '@components/chat/input';
 import {makeFullMid} from '@components/chat/bubbles';
 import AppStatisticsTab from '@components/sidebarRight/tabs/statistics';
-import {ChatType, isHistoryMessage, translatesOthersMessage} from './chatType';
+import {ChatType, isHistoryMessage, showsWholeAlbums, translatesOthersMessage} from './chatType';
 import {canEditMessageMediaWithEditor, getEditMediaLangKey} from './editMessageMedia';
 import {formatFullSentTime} from '@helpers/date';
 import showToggleReadDatePopup from '@components/popups/toggleReadDate';
@@ -604,7 +604,7 @@ export default class ChatContextMenu {
       this.avatarElement = avatar;
 
       // a rich message's collage items have no mid of their own (`+undefined` left no message at all): the menu is the whole message's
-      const groupedItem = findUpClassName(target, 'grouped-item');
+      const groupedItem = findUpClassName(target, 'grouped-item') || (showsWholeAlbums(this.chat.type) ? undefined : bubble);
       const groupedItemMid = groupedItem?.dataset.mid ? +groupedItem.dataset.mid : undefined;
       this.isTargetAGroupedItem = !!groupedItemMid;
       this.mid = groupedItemMid || mid;
@@ -932,7 +932,7 @@ export default class ChatContextMenu {
         icon: 'tag_crossed',
         text: 'SavedTagRemoveTag',
         onClick: () => {
-          this.chat.sendReaction({message: this.message, reaction: reactionCount.reaction});
+          this.chat.sendReaction({message: this.mainMessage, reaction: reactionCount.reaction});
         },
         verify: () => true,
         danger: true
@@ -1255,7 +1255,7 @@ export default class ChatContextMenu {
           this.message,
           this.target || undefined,
           this.contentNoForwards,
-          this.chat.container
+          this.chat.bubbles.container
         ),
       keepOpen: true
     }, {
@@ -1426,7 +1426,7 @@ export default class ChatContextMenu {
         ChatContextMenu.onDownloadClick(
           this.message,
           this.contentNoForwards,
-          this.chat.container
+          this.chat.bubbles.container
         ),
       verify: () => this.richMedia ?
         !this.contentNoForwards :
@@ -1434,7 +1434,7 @@ export default class ChatContextMenu {
           this.message,
           this.target || undefined,
           this.contentNoForwards,
-          this.chat.container
+          this.chat.bubbles.container
         )
     }, {
       icon: 'stickers',
@@ -1520,13 +1520,13 @@ export default class ChatContextMenu {
       onClick: () => this.selectedMessages && ChatContextMenu.onDownloadClick(
         this.selectedMessages,
         this.noForwards,
-        this.chat.container
+        this.chat.bubbles.container
       ),
       verify: () => !!this.selectedMessages && ChatContextMenu.canDownload(
         this.selectedMessages,
         undefined,
         this.noForwards,
-        this.chat.container
+        this.chat.bubbles.container
       ),
       withSelection: true
     }, {
@@ -1594,7 +1594,7 @@ export default class ChatContextMenu {
       verify: () => this.peerId !== undefined &&
         !this.peerId.isUser() &&
         !isEphemeralMessage(this.message) &&
-        (!!(this.message as Message.message).reactions?.recent_reactions?.length || this.managers.appMessagesManager.canViewMessageReadParticipants(this.message)),
+        (!!(this.mainMessage as Message.message).reactions?.recent_reactions?.length || this.managers.appMessagesManager.canViewMessageReadParticipants(this.mainMessage)),
       notDirect: () => true,
       localName: 'views'
     }, {
@@ -2070,7 +2070,6 @@ export default class ChatContextMenu {
     }
 
     let hasTarget = !withTarget || !!IS_TOUCH_SUPPORTED;
-    const spoiler = withTarget && findUpClassName(withTarget, MEDIA_SPOILER_CLASS);
 
     if(isGoodType && withTarget) {
       hasTarget ||= !!(findUpClassName(withTarget, 'document') ||
@@ -2079,15 +2078,10 @@ export default class ChatContextMenu {
         findUpClassName(withTarget, 'media-photo') ||
         findUpClassName(withTarget, 'media-video') ||
         findUpClassName(withTarget, 'video-no-thumbnail') ||
-        spoiler);
+        findUpClassName(withTarget, MEDIA_SPOILER_CLASS));
     }
 
-    // * a spoiler hides the media from the eyes only, but 18+ is not saved until it is shown, as on Android.
-    // * The one clicked is asked itself: for an album's item among the pinned messages `message` is the album's first
-    if(spoiler?.dataset.isSensitive) {
-      return false;
-    }
-
+    // * a spoiler hides the media from the eyes only, but 18+ is not saved until it is shown, as on Android
     if(container) {
       const element = container.querySelector<HTMLElement>(
         `[data-peer-id="${message.peerId}"][data-mid="${message.mid}"]`
@@ -2130,7 +2124,7 @@ export default class ChatContextMenu {
   }
 
   private getMessageWithText() {
-    return (this.groupedMessages && getGroupedText(this.groupedMessages)) || this.message;
+    return (showsWholeAlbums(this.chat.type) && this.groupedMessages && getGroupedText(this.groupedMessages)) || this.message;
   }
 
   private getUniqueCustomEmojisFromMessage() {
@@ -2193,11 +2187,11 @@ export default class ChatContextMenu {
           });
         }
       } else {
-        const reactions = (this.message as Message.message).reactions;
+        const reactions = (this.mainMessage as Message.message).reactions;
         const recentReactions = reactions?.recent_reactions;
         const isViewingReactions = !!recentReactions?.length;
         const peerId = this.peerId;
-        const participantsCount = peerId !== undefined && await this.managers.appMessagesManager.canViewMessageReadParticipants(this.message) ?
+        const participantsCount = peerId !== undefined && await this.managers.appMessagesManager.canViewMessageReadParticipants(this.mainMessage) ?
           ((await this.managers.appPeersManager.getPeer(peerId)) as MTChat.chat).participants_count :
           undefined;
         const reactedLength = reactions ? reactions.results.reduce((acc, r) => acc + r.count, 0) : 0;
@@ -2238,7 +2232,7 @@ export default class ChatContextMenu {
         i18nElem.element.style.visibility = 'hidden';
         i18nElem.element.style[avatarsPaddingSide] = isViewingReactions ? PADDING_PER_AVATAR * Math.min(MAX_AVATARS, recentReactions.length) + 'rem' : '1rem';
         const middleware = this.middleware.get();
-        this.managers.appMessagesManager.getMessageReactionsListAndReadParticipants(this.message as Message.message).then((result) => {
+        this.managers.appMessagesManager.getMessageReactionsListAndReadParticipants(this.mainMessage as Message.message).then((result) => {
           if(!middleware()) {
             return;
           }

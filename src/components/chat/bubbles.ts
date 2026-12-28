@@ -189,7 +189,7 @@ import anchorCallback from '@helpers/dom/anchorCallback';
 import SimilarChannels from '@components/chat/similarChannels';
 import clearMessageId from '@appManagers/utils/messageId/clearMessageId';
 import refuseScheduledAction from './refuseScheduledAction';
-import {ChatType, getNonHistoryStore, isHistoryMessage, isNonHistoryChatType, translatesOthersMessage, translatesOwnMessage} from './chatType';
+import {ChatType, getNonHistoryStore, isHistoryMessage, isNonHistoryChatType, showsWholeAlbums, translatesOthersMessage, translatesOwnMessage} from './chatType';
 import {isSavedDialog} from '@appManagers/utils/dialogs/isDialog';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import isForwardOfForward from '@appManagers/utils/messages/isForwardOfForward';
@@ -4852,7 +4852,7 @@ export default class ChatBubbles {
 
   private renderGroupedItem(message: MyMessage) {
     const groupedId = (message as Message.message).grouped_id;
-    if(!groupedId || this.chat.type === ChatType.Pinned) {
+    if(!groupedId || !showsWholeAlbums(this.chat.type)) {
       return;
     }
 
@@ -4887,7 +4887,7 @@ export default class ChatBubbles {
   }
 
   private onGroupedEdit({peerId, messages, deletedMids}: BroadcastEvents['grouped_edit']) {
-    if(peerId !== this.peerId || !this.isOfShownStore(messages[0])) {
+    if(peerId !== this.peerId || !this.isOfShownStore(messages[0]) || !showsWholeAlbums(this.chat.type)) {
       return;
     }
 
@@ -9103,7 +9103,7 @@ export default class ChatBubbles {
     let groupedMids: number[] | undefined, reactionsMessage: Message.message | Message.messageService | undefined;
     const groupedMessages = groupedId ? apiManagerProxy.getMessagesByGroupedId(groupedId) : undefined;
 
-    const groupedMustBeRenderedFull = this.chat.type !== ChatType.Pinned;
+    const groupedMustBeRenderedFull = showsWholeAlbums(this.chat.type);
 
     if(groupedId && groupedMessages && groupedMustBeRenderedFull) {
       groupedMids = groupedMessages.map((message) => message.mid!);

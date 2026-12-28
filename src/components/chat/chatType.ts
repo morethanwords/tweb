@@ -31,6 +31,11 @@ export function isNonHistoryChatType(type: ChatType) {
   return type === ChatType.Scheduled || type === ChatType.Logs || type === ChatType.Static || type === ChatType.Welcome;
 }
 
+/** The pinned messages show each of an album's items as a message of its own: some of them may not be pinned */
+export function showsWholeAlbums(type: ChatType) {
+  return type !== ChatType.Pinned;
+}
+
 export function getNonHistoryStore(type: ChatType, message: Message.message) {
   if(type === ChatType.Scheduled || message.pFlags.is_scheduled) return ChatType.Scheduled;
   if(isNonHistoryChatType(type)) return type;

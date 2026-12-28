@@ -1837,6 +1837,12 @@ describe('chat grouped edit store', () => {
     expect(bubbles.rerenderGroupedBubble).toHaveBeenCalledWith(bubble, makeFullMid(PEER_ID, 5), messages[0]);
   });
 
+  test('the pinned messages do not put what is left of an album in the place of its deleted item', () => {
+    chat.type = ChatType.Pinned;
+    listeners.grouped_edit({peerId: PEER_ID, groupedId: '1', deletedMids: [5], messages: album(false).slice(1)});
+    expect(bubbles.rerenderGroupedBubble).not.toHaveBeenCalled();
+  });
+
   test.each([
     [ChatType.Chat, true],
     [ChatType.Scheduled, false],
@@ -2047,8 +2053,6 @@ describe('a non-autoplay video without a thumbnail', () => {
     attachment.classList.remove('video-no-thumbnail');
     expect(canDownload(spoiler)).toBe(isOffered);
     attachment.classList.add('video-no-thumbnail');
-    // among the pinned messages an album's item is asked about by the album's first message, which may not be there
-    expect(ChatContextMenu.canDownload({...message, mid: 2}, spoiler, false, document.body)).toBe(isOffered);
 
     removeSpoiler(spoiler);
     expect(canDownload(attachment)).toBe(true);
