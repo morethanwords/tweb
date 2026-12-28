@@ -37,6 +37,72 @@ beforeAll(async() => {
   Chat = (await import('@components/chat/chat')).default;
 }, 120_000);
 
+describe('an empty chat with a bot', () => {
+  const PEER_ID = 5 as PeerId;
+
+  async function open({profile, cached = false, type = ChatType.Chat}: {profile: Promise<any>, cached?: boolean, type?: ChatType}) {
+    const renderLocal = vi.fn(async(message: any) => message);
+    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+      log: makeChatLogMock(),
+      scrollable: {loadedAll: {top: false, bottom: false}, onScroll: () => {}},
+      chat: {peerId: PEER_ID, type, isBot: true, getHistoryStorage: () => ({count: 0})},
+      bubbles: {},
+      bubbleGroups: {itemsArr: []},
+      sponsoredMessagesAvailable: [],
+      loadEphemeralHistory: async() => {},
+      updateGoDownVisibility: () => {},
+      shouldShowBotforumNewTopic: () => false,
+      getRenderedLength: () => 0,
+      getMiddleware: () => () => true,
+      managers: {acknowledged: {appProfileManager: {getProfile: async() => ({cached, result: profile})}}},
+      generateLocalFirstMessage: async(service: boolean, fill?: (message: any) => void) => {
+        const message = {service};
+        fill?.(message);
+        return message;
+      },
+      processLocalMessageRender: renderLocal
+    });
+
+    await Promise.all([harness.setLoaded('top', true), harness.setLoaded('bottom', true)]);
+    return () => renderLocal.mock.calls.map(([message]) => message.service ? 'stub' : message.message);
+  }
+
+  test.each([true, false])('shows the description alone (profile cached: %s)', async(cached) => {
+    const profile = deferred<any>();
+    if(cached) profile.resolve({bot_info: {description: 'What I do'}});
+    const rendered = await open({profile: profile.promise, cached});
+
+    if(!cached) {
+      expect(rendered()).toEqual([]);
+      profile.resolve({bot_info: {description: 'What I do'}});
+    }
+
+    await pause(0);
+    expect(rendered()).toEqual(['What I do']);
+  });
+
+  test.each([ChatType.Scheduled, ChatType.Search])('keeps the stub of its own in a view that is not the chat itself (%s)', async(type) => {
+    const rendered = await open({profile: Promise.resolve({bot_info: {description: 'What I do'}}), cached: true, type});
+
+    await pause(0);
+    expect(rendered()).toEqual(['stub']);
+  });
+
+  test('shows the usual stub once the bot turns out to have no description', async() => {
+    const rendered = await open({profile: Promise.resolve({bot_info: {}})});
+
+    await pause(0);
+    expect(rendered()).toEqual(['stub']);
+  });
+
+  test('is not left blank when the profile does not come', async() => {
+    const rendered = await open({profile: Promise.reject({type: 'NETWORK_ERROR'})});
+
+    await pause(0);
+    expect(rendered()).toEqual(['stub']);
+  });
+});
+
 test('a Mini App opened from the chat stops dictation before opening', async() => {
   const calls: string[] = [];
   const harness = Object.assign(Object.create(Chat.prototype), {

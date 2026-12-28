@@ -42,7 +42,7 @@ import {addSameOriginForForeignPage, isWebPageUrl} from '@lib/richTextProcessor/
 import {IconTsx} from '@components/iconTsx';
 import GenericTable, {GenericTableCell, GenericTableRow} from '@components/genericTable';
 import {SolidJSHotReloadGuardContextValue, useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
-import {formatDate, formatFullSentTime} from '@helpers/date';
+import {formatFullSentTime} from '@helpers/date';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpAnchorWithin from '@helpers/dom/findUpAnchorWithin';
 import cancelEvent from '@helpers/dom/cancelEvent';
@@ -710,12 +710,12 @@ function Caption(props: {caption: PageCaption, quote?: (part: string) => (() => 
     <Show when={!isPageCaptionEmpty(props.caption)}>
       <div class={classNames(styles.Padding, styles.Caption)}>
         <Show when={!isRichTextEmpty(props.caption.text)}>
-          <div class={styles.CaptionText}>
+          <div class={styles.CaptionText} dir="auto">
             <RichTextRenderer text={props.caption.text} quote={props.quote?.('caption')} />
           </div>
         </Show>
         <Show when={!isRichTextEmpty(props.caption.credit)}>
-          <div class={styles.CaptionCredit}>
+          <div class={styles.CaptionCredit} dir="auto">
             <RichTextRenderer text={props.caption.credit} quote={props.quote?.('credit')} />
           </div>
         </Show>
@@ -1688,23 +1688,23 @@ function Block(props: {
     }
     case 'pageBlockAuthorDate':
       return (
-        <div
-          class={classNames(
-            styles.Padding,
-            styles.AuthorDate,
-            'secondary'
-          )}
-        >
-          <Show when={!isRichTextEmpty(block.author)}>
-            <span dir="auto"><RichTextRenderer text={block.author} /></span>
-            {` • `}
-          </Show>
-          <span dir="auto">
-            {block.published_date ?
-              formatFullSentTime(block.published_date, true) :
-              formatDate(new Date())}
-          </span>
-        </div>
+        <Show when={!isRichTextEmpty(block.author) || block.published_date}>
+          <div
+            class={classNames(
+              styles.Padding,
+              styles.AuthorDate,
+              'secondary'
+            )}
+          >
+            <Show when={!isRichTextEmpty(block.author)}>
+              <span dir="auto"><RichTextRenderer text={block.author} /></span>
+              {block.published_date ? ` • ` : undefined}
+            </Show>
+            <Show when={block.published_date}>
+              <span dir="auto">{formatFullSentTime(block.published_date, true)}</span>
+            </Show>
+          </div>
+        </Show>
       );
     case 'pageBlockAnchor':
       return (
@@ -1922,9 +1922,9 @@ function Block(props: {
             <Row.Title class="text-bold">
               <RichTextRenderer text={{_: 'textPlain', text: block.author}} />
             </Row.Title>
-            <Row.Subtitle>
-              {formatFullSentTime(block.date, true)}
-            </Row.Subtitle>
+            <Show when={block.date}>
+              <Row.Subtitle>{formatFullSentTime(block.date, true)}</Row.Subtitle>
+            </Show>
             <Row.Media size="abitbigger">
               <Show when={authorPhoto()}>
                 {(photo) => (
@@ -1941,6 +1941,7 @@ function Block(props: {
           </Row>
           <div class={styles.BlockContainer}>
             <StablePageBlocks blocks={block.blocks} paddings={props.paddings + 1} />
+            <CaptionC caption={block.caption} />
           </div>
         </div>
       );

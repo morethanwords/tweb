@@ -81,6 +81,7 @@ function makeManager(options: {premium: boolean, rich: boolean, widget?: boolean
       isBotforum: vi.fn().mockReturnValue(false),
       isChannel: vi.fn().mockReturnValue(false)
     },
+    pendingByRandomId: {},
     repayRequestHandler: {tryRegisterRequest: vi.fn()},
     rootScope: {premium: options.premium},
     log: vi.fn()
@@ -254,4 +255,28 @@ describe('forward at a time', () => {
 
     expect(invokeApiAfter.mock.calls[0][1].video_timestamp).toBeUndefined();
   });
+});
+
+test('a forwarded reply to a message forwarded along with it stays in the topic it is sent to', async() => {
+  const {manager, outgoingMessages} = makeManager({premium: false, rich: false});
+  const source = makeSourceMessage(false);
+  const messages = new Map<number, Message.message>([
+    [7, source],
+    [8, {...source, id: 8, mid: 8, reply_to: {_: 'messageReplyHeader', pFlags: {}, reply_to_msg_id: 7}}]
+  ]);
+  let tempId = 0;
+  vi.mocked(manager.getMessageByPeer).mockImplementation((_, mid) => messages.get(mid!));
+  vi.mocked(manager.generateOutgoingMessage).mockImplementation(() => {
+    const id = --tempId;
+    const message = {
+      _: 'message', id, mid: id, pFlags: {}, date: 1, message: '', random_id: '' + id,
+      reply_to: {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: 77}
+    } as any;
+    outgoingMessages.push(message);
+    return message;
+  });
+
+  await manager.forwardMessages({peerId: targetPeerId, threadId: 77, fromPeerId: sourcePeerId, mids: [7, 8]});
+
+  expect(outgoingMessages[1].reply_to).toMatchObject({reply_to_msg_id: -1, reply_to_top_id: 77, pFlags: {forum_topic: true}});
 });

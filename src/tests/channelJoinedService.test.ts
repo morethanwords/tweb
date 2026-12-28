@@ -2,13 +2,14 @@ import '@helpers/peerIdPolyfill';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {makeChannelIds} from '@/tests/helpers/channelIds';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
 import {logger, LogTypes} from '@lib/logger';
 import {Message} from '@layer';
 
 const {channelId, peerId, idsManager, mid} = makeChannelIds();
 const JOINED_AT = 35;
 
-function setup() {
+function setup(serverTimeOffset = 0) {
   const mirror = vi.fn();
   vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid: mirror} as any);
 
@@ -29,7 +30,8 @@ function setup() {
       getChat: () => ({_: 'channel', id: channelId, date: JOINED_AT, pFlags: {broadcast: true}}),
       isInChat: () => true
     },
-    rootScope: {dispatchEvent: vi.fn()}
+    rootScope: {dispatchEvent: vi.fn()},
+    timeManager: makeTimeManager(serverTimeOffset)
   });
   vi.spyOn(manager, 'getMigration').mockReturnValue(undefined);
   vi.spyOn(manager, 'getDialogOnly').mockReturnValue(undefined);
@@ -44,7 +46,7 @@ function setup() {
 
   const page = (ids: number[]) => {
     const messages = ids.map((id) => {
-      const message = {_: 'message', id: mid(id), mid: mid(id), peerId, date: id * 10, message: '', pFlags: {}} as any as Message.message;
+      const message = {_: 'message', id: mid(id), mid: mid(id), peerId, date: id * 10 - serverTimeOffset, message: '', pFlags: {}} as any as Message.message;
       manager.setMessageToStorage(manager.getHistoryMessagesStorage(peerId), message);
       return message;
     });
@@ -84,6 +86,16 @@ describe('"You joined this channel"', () => {
     const joinedCall = historyCalls.findIndex((key) => key.endsWith('splice'));
     expect(pageCall).not.toBe(-1);
     expect(joinedCall).toBeGreaterThan(pageCall);
+  });
+
+  test.each([10, -10])('stands where the account joined with the server\'s clock %i s ahead of the device\'s', (serverTimeOffset) => {
+    const {manager, historyStorage, merge} = setup(serverTimeOffset);
+
+    merge([5, 4, 3, 2]);
+
+    const joinedMid = historyStorage.channelJoinedMid;
+    expect([...historyStorage.history.first]).toEqual([mid(5), mid(4), joinedMid, mid(3), mid(2)]);
+    expect(manager.getMessageByPeer(peerId, joinedMid!)!.date, 'saveMessages gets the server\'s date').toBe(JOINED_AT);
   });
 
   test('is put into the history once', () => {

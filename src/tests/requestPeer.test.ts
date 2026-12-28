@@ -1,8 +1,10 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {installLocalStrings} from '@/tests/helpers/localLangPack';
-import type {ButtonType, Chat, ChatAdminRights, RequestPeerType} from '@layer';
+import {makeSupergroup} from '@/tests/helpers/supergroup';
+import type {ButtonType, Chat, ChatAdminRights, RequestPeerType, User} from '@layer';
 import {i18n} from '@lib/langPack';
+import {REPLIES_PEER_ID, SERVICE_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 
 const mocks = vi.hoisted(() => ({
   pick: vi.fn(),
@@ -78,6 +80,14 @@ function askedText() {
   const {descriptionLangKey, descriptionLangArgs} = mocks.confirm.mock.calls[0][0];
   return i18n(descriptionLangKey, descriptionLangArgs).textContent;
 }
+
+test('a bot asking for a person is offered neither deleted accounts nor the service ones', async() => {
+  await select({_: 'requestPeerTypeUser'}, []);
+  const {filterPeerTypeBy} = mocks.pick.mock.calls[0][0];
+  const user = (id: number, pFlags: User.user['pFlags'] = {}) => ({_: 'user', id, pFlags} as User.user);
+  expect([user(5), user(6, {deleted: true}), user(SERVICE_PEER_ID), user(REPLIES_PEER_ID), user(VERIFICATION_CODES_BOT_ID)].map((peer) => filterPeerTypeBy(peer)))
+  .toEqual([true, false, false, false, false]);
+});
 
 describe('the question before a chat is sent to a bot', () => {
   test('a channel the bot asks admin rights in says the bot becomes its admin, and with which rights', async() => {

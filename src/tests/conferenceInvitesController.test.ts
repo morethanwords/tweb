@@ -21,6 +21,9 @@ vi.mock('@lib/appImManager', () => ({
   default: appImManagerMock
 }));
 
+const isLeastIdleTab = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@lib/apiManagerProxy', () => ({default: {isLeastIdleTab}}));
+
 const audioAsset = vi.hoisted(() => ({
   play: vi.fn(),
   stop: vi.fn(),
@@ -181,6 +184,14 @@ describe('ConferenceInvitesController', () => {
     expect(instance.connectionState).toBe(CALL_STATE.PENDING);
     expect(audioAsset.play).toHaveBeenCalledWith({name: 'incoming', loop: true});
     expect(declineConferenceCallInvite).not.toHaveBeenCalled();
+  });
+
+  it('sounds in the least idle tab alone, and is shown in every one', async() => {
+    isLeastIdleTab.mockReturnValueOnce(false);
+    await receive(makeInvite());
+
+    expect(rung).toHaveLength(1);
+    expect(audioAsset.play).not.toHaveBeenCalled();
   });
 
   it('stays silent for invitations that are not a pending incoming call', async() => {

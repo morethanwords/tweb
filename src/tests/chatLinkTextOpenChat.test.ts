@@ -24,6 +24,7 @@ function makeHost(openPeerId: PeerId, openThreadId?: number) {
     managers: {appDraftsManager: {setDraft: vi.fn()}},
     chat,
     chats: [chat],
+    peersAskedFor: 0,
     isSamePeer: prototype.isSamePeer,
     getPeerMigratedTo: (): undefined => undefined,
     appChatBackground: {getReadyPromise: () => Promise.resolve()},

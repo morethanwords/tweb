@@ -1,8 +1,22 @@
-import {canEditMessageMediaWithEditor} from '@components/chat/editMessageMedia';
+// @vitest-environment ./src/tests/domEnv.ts
+import {canEditMessageMediaWithEditor, createVideoSource} from '@components/chat/editMessageMedia';
 import {MAX_EDITABLE_VIDEO_SIZE} from '@components/mediaEditor/support';
+import withTimeout from '@helpers/schedulers/withTimeout';
 import {Document, Message, Photo} from '@layer';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 
+const videoSize = vi.hoisted(() => ({width: 0}));
+vi.mock('@helpers/onMediaLoad', () => ({default: () => Promise.resolve()}));
+vi.mock('@helpers/dom/createVideo', () => ({default: () => {
+  const video = document.createElement('video');
+  Object.defineProperty(video, 'videoWidth', {value: videoSize.width});
+  // * a video with no picture never has a frame to tell of
+  video.requestVideoFrameCallback = (callback) => {
+    if(videoSize.width) queueMicrotask(() => callback(0, {} as VideoFrameCallbackMetadata));
+    return 1;
+  };
+  return video;
+}}));
 
 function photoMessage(sizes: Photo.photo['sizes'] = [{_: 'photoSize', type: 'y', w: 1280, h: 720, size: 100}]) {
   return {
@@ -23,6 +37,17 @@ function documentMessage(document: Partial<Document.document>) {
     }
   } as Message.message;
 }
+
+describe('createVideoSource', () => {
+  it.each([
+    ['with a picture opens', 640, 'opened'],
+    ['with no picture fails instead of never answering', 0, 'failed']
+  ])('a video %s', async(_, width, expected) => {
+    videoSize.width = width;
+    const source = createVideoSource('blob:video');
+    expect(await withTimeout(source.then(() => 'opened', () => 'failed'), 1000, 'still waiting')).toBe(expected);
+  });
+});
 
 describe('canEditMessageMediaWithEditor', () => {
   it('accepts photos and playable videos', () => {

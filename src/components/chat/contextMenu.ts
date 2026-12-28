@@ -7,6 +7,7 @@ import showDeleteMessagesPopup from '@components/popups/deleteMessages';
 import showPinMessagePopup from '@components/popups/unpinMessage';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import showSendNowPopup from '@components/popups/sendNow';
+import toastError from '@components/toastError';
 import {toastNew} from '@components/toast';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import findUpClassName from '@helpers/dom/findUpClassName';
@@ -2639,7 +2640,7 @@ export default class ChatContextMenu {
       toastNew({
         langPackKey: text ? 'FactCheckEdited' : 'FactCheckDeleted'
       });
-    });
+    }, (err: ApiError) => toastError(err, 'fact check error', this.managers));
   };
 
   /**

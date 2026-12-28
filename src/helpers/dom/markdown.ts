@@ -4,6 +4,7 @@ import {MarkdownType} from '@helpers/dom/getRichElementValue';
 import isSelectionEmpty from '@helpers/dom/isSelectionEmpty';
 import {getChatInputEditor} from '@components/chat/inputEditor/registry';
 import openCreateLinkPopupForInput from '@components/popups/createLinkForInput';
+import {matchNonMetaKey} from '@helpers/shortcutListener';
 import {IS_APPLE} from '@environment/userAgent';
 
 /** Formatting is applied by the editor mounted on the input (every formattable field mounts one), so there is no second implementation to keep in step. */
@@ -31,17 +32,19 @@ export function isEditorShortcutModifier(e: KeyboardEvent) {
   return (IS_APPLE ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey;
 }
 
-const FORMAT_KEYS: {[code: string]: MarkdownType} = {
-  'KeyB': 'bold',
-  'KeyI': 'italic',
-  'KeyU': 'underline',
-  'KeyS': 'strikethrough',
-  'KeyK': 'link'
+const FORMAT_KEYS: {[letter: string]: MarkdownType} = {
+  'b': 'bold',
+  'i': 'italic',
+  'u': 'underline',
+  's': 'strikethrough',
+  'k': 'link'
 };
 
 export function handleMarkdownShortcut(input: HTMLElement, e: KeyboardEvent) {
-  const markdownType = FORMAT_KEYS[e.code];
-  if(!markdownType || !isEditorShortcutModifier(e)) return;
+  if(!isEditorShortcutModifier(e)) return;
+  const letter = Object.keys(FORMAT_KEYS).find((letter) => matchNonMetaKey(e, letter));
+  if(!letter) return;
+  const markdownType = FORMAT_KEYS[letter];
   const selection = input.ownerDocument.defaultView?.getSelection();
   if(!selection || isSelectionEmpty(selection)) return;
 

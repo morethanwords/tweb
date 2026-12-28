@@ -3,7 +3,7 @@ import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatInput from '@components/chat/input';
 import showNewMediaPopup, {getCurrentNewMediaPopup} from '@components/popups/newMedia';
-import PopupElement from '@components/popups/indexTsx';
+import PopupElement, {destroyPopups} from '@components/popups/indexTsx';
 import {ChatType} from '@components/chat/chatType';
 import {getChatInputEditor} from '@components/chat/inputEditor/registry';
 import {getMiddleware} from '@helpers/middleware';
@@ -13,6 +13,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import LIMIT_DEFAULTS from '@config/limitDefaults';
 import rootScope from '@lib/rootScope';
 import {setAccountLocking, setAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
+import clearPopups from '@/tests/helpers/clearPopups';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
@@ -111,7 +112,8 @@ describe.each(leaves)('a media popup whose chat is %s under it', (_how, leave) =
     ['a chat', {type: ChatType.Chat}, undefined, true],
     ['a search in it', {type: ChatType.Search}, undefined, true],
     ['the scheduled messages', {type: ChatType.Scheduled}, undefined, false],
-    ['all the direct messages of a channel', {type: ChatType.Chat, isMonoforum: true}, undefined, false],
+    ['all the direct messages of a channel, for its admin', {type: ChatType.Chat, isMonoforum: true, canManageDirectMessages: true}, undefined, false],
+    ['a subscriber\'s direct messages with a channel', {type: ChatType.Chat, isMonoforum: true, canManageDirectMessages: false}, undefined, true],
     ['an edit', {type: ChatType.Chat}, 10, false]
   ])('goes too, its text to the draft of its own chat (%s)', async(_name, chatFields, editMsgId, isDraft) => {
     const {host, chat, syncDraft, open} = openOverDraft('words', {...chatFields, threadId: 5});
@@ -220,6 +222,20 @@ test('a media popup cancelled leaves a newer draft that has taken the field mean
   expect(host.setDraft).not.toHaveBeenCalled();
 });
 
+test('a file over the limit among others is told of over the window, once it is shown', async() => {
+  await clearPopups(destroyPopups);
+  showLimitPopup.mockClear();
+  const {chat} = openOverDraft();
+  const huge = Object.defineProperty(new File(['x'], 'huge.mp4', {type: 'video/mp4'}), 'size', {value: 5e9});
+  let shownUnder: boolean | undefined;
+  showLimitPopup.mockImplementationOnce(() => {
+    shownUnder = !!document.querySelector('.popup-new-media.active');
+  });
+  showNewMediaPopup(chat, [new File(['x'], 'a.txt', {type: 'text/plain'}), huge], 'document');
+  await vi.waitFor(() => expect(showLimitPopup).toHaveBeenCalledTimes(1), {timeout: 5000});
+  expect(shownUnder).toBe(true);
+});
+
 test.each([
   ['without Premium', false, LIMIT_DEFAULTS.upload_max_fileparts_default],
   ['with Premium', true, LIMIT_DEFAULTS.upload_max_fileparts_premium]
@@ -251,4 +267,34 @@ test.each([
   // * an empty file beside it does not hide it
   popup!.addFiles([makeFile('empty.mp4', 0), makeFile('huge-too.mp4', 5e9)]);
   expectRefused(true);
+});
+
+describe('a media popup that replaces the media of a message', () => {
+  const editMessage = {_: 'message', mid: 10, peerId: 1, pFlags: {}, message: 'words', media: {_: 'messageMediaPhoto', pFlags: {}}};
+
+  test('goes when that message is deleted, and leaves none of its text', async() => {
+    const {host, chat, open} = openOverDraft();
+    Object.assign(host, {editMsgId: 10, editMessage, appImManager: {chat}});
+    await openWithField(open);
+
+    // * what the end of an edit does to the field, told apart from what the popup gives back
+    const order: string[] = [];
+    host.setDraft.mockImplementation(() => order.push('text back'));
+    host.onMessageSent = () => order.push('edit over');
+    host.onEditedMessageDeleted();
+    expect(getCurrentNewMediaPopup()).toBeUndefined();
+    expect(order).toEqual(['text back', 'edit over']);
+    await vi.advanceTimersByTimeAsync(1e3);
+  });
+
+  test('stays when the message was being edited in a chat under the one shown', async() => {
+    const {host, open} = openOverDraft();
+    Object.assign(host, {editMsgId: 10, editMessage, appImManager: {chat: {}}, onMessageSent: vi.fn()});
+    const {handle, close} = await openWithField(open);
+
+    host.onEditedMessageDeleted();
+    expect(getCurrentNewMediaPopup()).toBe(handle);
+    expect(host.onMessageSent).toHaveBeenCalledOnce();
+    await close();
+  });
 });

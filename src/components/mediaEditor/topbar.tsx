@@ -46,15 +46,15 @@ export default function Topbar(props: {onClose: () => void; onFinish: () => void
   onMount(() => {
     ripple(doneButton);
 
-    // * Ctrl+Y redoes off a Mac only: there it yanks in the text being typed
-    const combos = ['Ctrl+KeyZ', 'Ctrl+Shift+KeyZ', ...(IS_APPLE ? [] : ['Ctrl+KeyY'])];
+    // * Ctrl+Y redoes off a Mac only: there Cmd+Y is the browser's
+    const combos = ['mod+z', 'mod+shift+z', ...(IS_APPLE ? [] : ['mod+y'])];
     const removeListener = addShortcutListener(combos, (combo, event) => {
       if(isTargetAnInput(event.target as HTMLElement)) {
         return;
       }
 
       event.preventDefault();
-      if(combo === 'Ctrl+KeyZ') {
+      if(combo === 'mod+z') {
         onUndo();
       } else {
         onRedo();

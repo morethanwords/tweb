@@ -32,6 +32,10 @@
   border-radius: 16px;
   line-height: 2.25rem;
   width: unset;
+
+  &Inactive {
+    opacity: var(--disabled-opacity);
+  }
 }
 
 // a bare `hr` is `display: none !important` globally — the duration block draws its own separator

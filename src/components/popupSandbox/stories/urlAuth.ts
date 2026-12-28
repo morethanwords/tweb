@@ -14,7 +14,7 @@ const managers: ManagerHandlers = {
   }
 };
 
-const openLogin = async(request: Partial<UrlAuthResult.urlAuthResultRequest>) => {
+const openLogin = async(request: Partial<UrlAuthResult.urlAuthResultRequest> & Pick<UrlAuthResult.urlAuthResultRequest, 'bot'>) => {
   const sessionManagers = bindManagersToSession(rootScope.managers);
   const {default: showUrlAuthPopup} = await import('@components/popups/urlAuth');
   void showUrlAuthPopup({
@@ -23,7 +23,6 @@ const openLogin = async(request: Partial<UrlAuthResult.urlAuthResultRequest>) =>
     request: {
       _: 'urlAuthResultRequest',
       pFlags: {},
-      bot: botUser,
       domain: 'example.com',
       browser: 'Firefox 140',
       platform: 'Windows',
@@ -40,7 +39,7 @@ defineStories('Login confirmation', [
     title: 'Log in to a site that also wants to write',
     fixtureOnly: true,
     managers,
-    open: () => openLogin({pFlags: {request_write_access: true}})
+    open: () => openLogin({bot: botUser, pFlags: {request_write_access: true}})
   },
   {
     id: 'urlAuth/app',
@@ -48,6 +47,7 @@ defineStories('Login confirmation', [
     fixtureOnly: true,
     managers,
     open: () => openLogin({
+      bot: botUser,
       pFlags: {is_app: true, request_phone_number: true},
       match_codes: ['🐳', '🍓', '🚀']
     })
@@ -58,6 +58,7 @@ defineStories('Login confirmation', [
     fixtureOnly: true,
     managers,
     open: () => openLogin({
+      bot: botUser,
       pFlags: {match_codes_first: true},
       match_codes: ['17', '42', '88']
     })

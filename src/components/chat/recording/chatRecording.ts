@@ -498,7 +498,12 @@ export default class ChatRecording {
     };
     const isEphemeral = !!sendingParams.ephemeral;
     this.pinnedEphemeralSendingParams = undefined;
-    const duration = this.getRecordingElapsedMs() / 1000 | 0;
+    // * the clock goes on while the device sleeps, the recording does not
+    const elapsedMs = this.getRecordingElapsedMs();
+    const recordedMs: number = this.recordingType === 'video' ?
+      Math.min(elapsedMs, VIDEO_RECORD_MAX_MS) :
+      this.recorder?.recordedMs ?? elapsedMs;
+    const duration = recordedMs / 1000 | 0;
     const isPaid = !!input.chat.starsAmount;
     const middleware = input.chat.middlewareHelper.get();
     const composerState = () => [input.isInputEmpty(), input.helperType, input.replyToMsgId].join();
@@ -763,6 +768,18 @@ export default class ChatRecording {
       fastRaf(r);
     };
     r();
+
+    // frames stop in a hidden tab, the recording does not. It comes once, so a bit late: the clock may be behind the timer
+    setTimeout(() => {
+      if(
+        this.active &&
+        !this.recordPaused &&
+        this.recordingType === 'video' &&
+        this.getRecordingElapsedMs() >= VIDEO_RECORD_MAX_MS
+      ) {
+        this.reachVideoLimit();
+      }
+    }, VIDEO_RECORD_MAX_MS - this.getRecordingElapsedMs() + 100);
   }
 
   // Match iOS at the duration cap by leaving the clip paused for preview, send or discard.
@@ -1158,11 +1175,16 @@ export default class ChatRecording {
     if(this.getRecordingElapsedMs() < RECORD_MIN_TIME) {
       this.onCancelRecordClick();
     } else if(this.input.chat.type === ChatType.Scheduled) {
-      if(!this.recordPaused) this.onPauseToggleClick();
-      this.input.scheduleSending(() => this.finishRecordingFromMenu());
+      this.scheduleRecording();
     } else {
       this.sendRecording();
     }
+  }
+
+  /** Paused while the date is picked: what is said meanwhile is not for the message */
+  public scheduleRecording() {
+    if(!this.recordPaused) this.onPauseToggleClick();
+    this.input.scheduleSending(() => this.finishRecordingFromMenu());
   }
 
   private dictateInstead(restriction: 'rights' | 'privacy'): boolean {

@@ -723,6 +723,8 @@
 
   &HasHeight {
     height: var(--height) !important;
+    // most embeds cannot scroll (no allow_scrolling): what the cap of the media cuts off could not be reached
+    max-height: none;
   }
 }
 

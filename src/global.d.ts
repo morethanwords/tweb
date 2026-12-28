@@ -268,6 +268,7 @@ declare global {
     | 'GROUPCALL_JOIN_MISSING'
     | `SLOWMODE_WAIT_${number}`
     | 'BALANCE_TOO_LOW'
+    | 'GAME_HASH_INVALID'
     | 'FORM_EXPIRED'
     | `FLOOD_PREMIUM_WAIT_${number}`
     | 'STORY_ID_TOO_MANY'
@@ -305,6 +306,7 @@ declare global {
     | 'ACCESS_DENIED'
     | 'CHANNEL_PUBLIC_GROUP_NA'
     | 'USER_BANNED_IN_CHANNEL'
+    | 'PEER_FLOOD'
     | 'CHANNEL_INVALID'
     | 'CHANNEL_ALREADY_LINKED'
     | 'COMMUNITY_REQUEST_CREATED'

@@ -46,6 +46,7 @@ import ButtonCorner from '@components/buttonCorner';
 import deferSideEffect from '@helpers/solid/deferSideEffect';
 import A11yButton from '@components/a11yButton';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
 
 import {createSearchLoader, createParticipantsLoader, type SearchType} from './topbarSearchLoaders';
 export {createSearchLoader, createParticipantsLoader};
@@ -584,6 +585,10 @@ export default function TopbarSearch(props: {
   </div>);
   b?.after(inputSearchTools);
 
+  const {chat} = props;
+  const openedIn = getChatTarget(chat);
+  const isChatLeft = () => !isSameChatTarget(chat, openedIn);
+
   const updateChatSearchContext = (searchType: SearchType, query?: string) => {
     hotReloadGuard.appImManager.chat.setMessageId({
       query: searchType && query || undefined,
@@ -596,7 +601,8 @@ export default function TopbarSearch(props: {
   };
 
   createEffect<Partial<{searchType: SearchType, query: string}> | undefined>((prev) => {
-    if(props.noList) return;
+    // * typing is debounced: the chat may go to another one before the search in it is closed
+    if(props.noList || isChatLeft()) return;
 
     prev ||= {};
     const {peerId, threadId} = props;
@@ -609,8 +615,10 @@ export default function TopbarSearch(props: {
     const _reaction = !isSender ? reaction() : undefined;
     const _searchType = searchType();
 
-    if(_searchType && !query) {
+    // * where to look is asked of a hashtag alone: any other text goes back to the search in this chat
+    if(_searchType && !_isHashtag) {
       setSearchType();
+      props.onSearchTypeChange?.();
       updateChatSearchContext(undefined, undefined);
       return;
     }
@@ -979,7 +987,12 @@ export default function TopbarSearch(props: {
     }
 
     deferSideEffect(() => {
-      hotReloadGuard.appImManager.chat.setMessageId({
+      // * the search ends with its chat left too: the one open by now has no tag of ours to drop
+      if(hotReloadGuard.appImManager.chat !== chat || isChatLeft()) {
+        return;
+      }
+
+      chat.setMessageId({
         lastMsgId: undefined,
         lastMsgPeerId: undefined,
         mediaTimestamp: undefined,

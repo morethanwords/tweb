@@ -24,6 +24,7 @@ function setup(createForumTopic: () => Promise<any>) {
     appMessagesIdsManager: {generateMessageId: (id: number) => id},
     dialogsStorage: {
       setTemporaryForumTopic: () => dumpTemporaryTopic,
+      getForumTopic: vi.fn(),
       getForumTopicById: vi.fn().mockResolvedValue(undefined)
     },
     rootScope: {dispatchEvent: vi.fn()}
@@ -60,6 +61,15 @@ function setup(createForumTopic: () => Promise<any>) {
 }
 
 describe('a topic of a bot\'s forum', () => {
+  test('built from the updates is not asked for by id, where one this new can come as deleted', async() => {
+    const {manager, create} = setup(async() => ({_: 'updates', updates: [{_: 'updateMessageID', id: 5}]}));
+    const {getForumTopic, getForumTopicById} = (manager as any).dialogsStorage;
+    getForumTopic.mockImplementation((_peerId: PeerId, topicId: number) => topicId === 5 ? {_: 'forumTopic', id: 5} : undefined);
+    await create();
+    expect(getForumTopicById).not.toHaveBeenCalled();
+    expect((manager as any).rootScope.dispatchEvent).toHaveBeenCalledWith('botforum_pending_topic_created', expect.objectContaining({newId: 5}));
+  });
+
   test('a text still preparing when the topic is made takes its permanent thread id', async() => {
     const {manager, create} = setup(async() => ({_: 'updates', updates: [{_: 'updateMessageID', id: 5}]}));
     const created = create();

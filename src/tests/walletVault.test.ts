@@ -131,6 +131,54 @@ describe('WalletVault', () => {
     expect(Array.from(await other.readSecret('b'))).toEqual([2]);
   }, 30e3);
 
+  describe('fifteen minutes on by the clock, the timer held up by the device\'s sleep', () => {
+    const MINUTE = 60e3;
+    const sleep = (ms: number) => {
+      const wokenAt = Date.now() + ms;
+      vi.spyOn(Date, 'now').mockReturnValue(wokenAt);
+    };
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('asks for the passcode again', async() => {
+      const vault = new WalletVault(777008);
+      await vault.create({kind: 'passcode', passcode: '1111'});
+      await vault.storeSecret('a', new Uint8Array([1]));
+
+      sleep(14 * MINUTE);
+      expect(Array.from(await vault.readSecret('a'))).toEqual([1]);
+
+      sleep(MINUTE);
+      await expect(vault.readSecret('a')).rejects.toBeInstanceOf(WalletVaultLockedError);
+      expect(vault.isUnlocked()).toBe(false);
+      expect(await vault.unlockSilently()).toBe(false);
+      expect(await vault.unlock('1111')).toBe(true);
+      expect(Array.from(await vault.readSecret('a'))).toEqual([1]);
+    }, 30e3);
+
+    it('lets a read begun before finish', async() => {
+      const vault = new WalletVault(777009);
+      await vault.create({kind: 'passcode', passcode: '1111'});
+      await vault.storeSecret('a', new Uint8Array([1]));
+
+      const reading = vault.readSecret('a');
+      sleep(15 * MINUTE);
+      expect(vault.isUnlocked()).toBe(false);
+      expect(Array.from(await reading)).toEqual([1]);
+    }, 30e3);
+
+    it('opens a vault without a passcode with nothing asked', async() => {
+      const vault = new WalletVault(777010);
+      await vault.create({kind: 'device'});
+      await vault.storeSecret('a', new Uint8Array([1]));
+
+      sleep(15 * MINUTE);
+      expect(await vault.unlockSilently()).toBe(true);
+      expect(Array.from(await vault.readSecret('a'))).toEqual([1]);
+    }, 30e3);
+  });
+
   it('leaves no account\'s key behind when every account is logged out at once', async() => {
     const vaults = [new WalletVault(777006), new WalletVault(777007)];
     for(const vault of vaults) {

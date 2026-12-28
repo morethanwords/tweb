@@ -397,6 +397,71 @@ test.describe('panoramas, animations and send races', () => {
     await closeStory(page, {surface: undefined});
   });
 
+  for(const [what, name] of [['with sound alone', 'sandbox-sound.mp4'], ['that cannot be played', 'sandbox-broken.mp4']]) {
+    test(`a video ${what} is shown and sent as a file, beside a photo sent as one`, async({page}) => {
+      const popup = await openPaidPhoto(page);
+      await page.evaluate(async({name, hasSound}) => {
+        const {getCurrentNewMediaPopup} = await window.e2eImport('/src/components/popups/newMedia.tsx');
+        // the browser tells what a file is by its bytes: a second of silence in a .wav plays under any name
+        const sampleRate = 8000, bytes = new ArrayBuffer(44 + sampleRate * 2), view = new DataView(bytes);
+        const writeText = (offset: number, text: string) => [...text].forEach((char, idx) => view.setUint8(offset + idx, char.charCodeAt(0)));
+        writeText(0, 'RIFF');
+        view.setUint32(4, bytes.byteLength - 8, true);
+        writeText(8, 'WAVEfmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, sampleRate, true);
+        view.setUint32(28, sampleRate * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeText(36, 'data');
+        view.setUint32(40, sampleRate * 2, true);
+        getCurrentNewMediaPopup().addFiles([new File([hasSound ? bytes : 'not a video'], name, {type: 'video/mp4'})]);
+      }, {name, hasSound: name === 'sandbox-sound.mp4'});
+
+      await expectFileBesidePhoto(popup, name);
+
+      const sent = (await sendGrouped(page, 2)).map(({files}) => files.map(({name, isMedia}) => ({name, isMedia})));
+      expect(sent).toEqual([
+        [{name: 'sandbox-photo.jpg', isMedia: true}],
+        [{name, isMedia: false}]
+      ]);
+
+      await closeStory(page, {surface: undefined});
+    });
+  }
+
+  test('a priced photo whose price comes off while its date is picked is not sent free', async({page}) => {
+    await preparePopupSandbox(page, false);
+    await page.evaluate(async() => {
+      const {chatStub} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
+      chatStub.input.scheduleSending = (onPick: () => void) => new Promise<void>((resolve) => {
+        (window as any).pickDate = () => (onPick(), resolve());
+      });
+    });
+    expect(await openStory(page, 'newMedia/paidPhoto')).toBeNull();
+    const popup = page.locator('.popup-new-media.active');
+    await expect(popup.locator('.popup-item-media')).toHaveCount(1);
+    await putBehindPrice(page, popup);
+    await addHeldBackAnimation(page, 'sandbox-animation.webp');
+
+    await popup.locator('.simple-message-input-confirm').click({button: 'right'});
+    await page.locator('.btn-menu.active .btn-menu-item').filter({hasText: 'Schedule Message'}).click();
+    await page.waitForFunction(() => (window as any).pickDate);
+    await page.evaluate(() => (window as any).releaseAddedImage());
+    await expectPriceTakenOff(page, popup);
+
+    await page.evaluate(() => {
+      window.popupSandbox.calls().splice(0);
+      (window as any).pickDate();
+    });
+    await page.waitForTimeout(500);
+    expect(await getSentGroups(page)).toEqual([]);
+    await expect(popup).toHaveCount(1);
+    await closeStory(page, {surface: undefined});
+  });
+
   test('an animated WebP is shown and sent as a file, a still one as a photo', async({page}) => {
     await preparePopupSandbox(page, false);
     expect(await openStory(page, 'newMedia/animatedWebp')).toBeNull();

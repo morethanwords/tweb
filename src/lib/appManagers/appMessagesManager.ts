@@ -14,7 +14,8 @@ import LazyLoadQueueBase from '@components/lazyLoadQueueBase';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import tsNow from '@helpers/tsNow';
 import bytesToHex from '@helpers/bytes/bytesToHex';
-import {nextRandomUint, randomLong} from '@helpers/random';
+import bigInt from 'big-integer';
+import {nextRandomUint, randomBytes, randomLong} from '@helpers/random';
 import {BotCommand, Chat, ChatFull, Dialog as MTDialog, DocumentAttribute, EphemeralMessage, EphemeralSendMessage, InputMedia, InputMessage, InputMessageReadMetric, InputSingleMedia, Message, MessageAction, MessageEntity, MessageFwdHeader, MessageMedia, MessageReplies, MessageReplyHeader, MessagesBotCallbackAnswer, MessagesDialogs, MessagesFilter, MessagesMessages, MethodDeclMap, PageBlock, PeerNotifySettings, PhotoSize, SendMessageAction, Update, Photo, Updates, ReplyMarkup, InputPeer, InputPhoto, InputDocument, WebPage, GeoPoint, InputChannel, InputDialogPeer, ReactionCount, MessagePeerReaction, MessagesSearchCounter, Peer, MessageReactions, Document, InputFile, Reaction, ForumTopic as MTForumTopic, MessagesForumTopics, MessagesGetReplies, MessagesGetHistory, MessagesAffectedHistory, MessagesAffectedMessages, MessagesTranscribedAudio, ReadParticipantDate, WebDocument, MessagesSearch, MessagesSearchGlobal, InputReplyTo, MessagesSendMessage, MessagesSendMedia, MessagesGetSavedHistory, MessagesSavedDialogs, SavedDialog as MTSavedDialog, User, MissingInvitee, TextWithEntities, ChannelsSearchPosts, FactCheck, SponsoredMessage, MessagesSponsoredMessages, InputGroupCall, TodoItem, TodoCompletion, SearchPostsFlood, MessagesDeleteSavedHistory, ChannelsDeleteParticipantHistory, MessagesDeleteHistory, MessagesDeleteTopicHistory, RichMessage, RichText} from '@layer';
 import type {InputRichMessage, StarsAmount} from '@layer';
 import {ArgumentTypes, InvokeApiOptions, Modify} from '@types';
@@ -26,7 +27,7 @@ import {MyDocument} from '@appManagers/appDocsManager';
 import {MyPhoto} from '@appManagers/appPhotosManager';
 import DEBUG from '@config/debug';
 import SlicedArray, {Slice, SliceEnd} from '@helpers/slicedArray';
-import {BROADCAST_HISTORY_PAGE, CHANNEL_CUTOFF_RETRY_LIMIT, EPHEMERAL_MESSAGE_ID_OFFSET, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, GENERAL_TOPIC_ID, HIDDEN_PEER_ID, MESSAGES_ALBUM_MAX_SIZE, MUTE_UNTIL, NULL_PEER_ID, REAL_FOLDERS, REAL_FOLDER_ID, REPLIES_HIDDEN_CHANNEL_ID, REPLIES_PEER_ID, SEND_WHEN_ONLINE_TIMESTAMP, SERVICE_PEER_ID, TEST_NO_SAVED, THUMB_TYPE_FULL, TOPIC_COLORS} from '@appManagers/constants';
+import {BROADCAST_HISTORY_PAGE, CHANNEL_CUTOFF_RETRY_LIMIT, EPHEMERAL_MESSAGE_ID_OFFSET, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, GENERAL_TOPIC_ID, HIDDEN_PEER_ID, MESSAGES_ALBUM_MAX_SIZE, MUTE_UNTIL, NULL_PEER_ID, REAL_FOLDERS, REAL_FOLDER_ID, REPLIES_HIDDEN_CHANNEL_ID, REPLIES_PEER_ID, SEND_WHEN_ONLINE_TIMESTAMP, SERVICE_PEER_ID, STAKE_DICE_EMOTICON, TEST_NO_SAVED, THUMB_TYPE_FULL, TOPIC_COLORS} from '@appManagers/constants';
 import {getMiddleware} from '@helpers/middleware';
 import assumeType from '@helpers/assumeType';
 import copy from '@helpers/object/copy';
@@ -157,6 +158,8 @@ const DELIVERY_REPORT_DELAY = 100;
 const DELIVERY_REPORTS_PER_REQUEST = 50;
 
 const SUGGESTED_POST_MIN_THRESHOLD_SECONDS = 60;
+// * tdesktop's kRequestTimeLimit of its scheduled messages
+const SCHEDULED_MESSAGES_FRESH_FOR = 60e3;
 
 export function getSuggestedPostScheduleDate(timestamp: number | undefined, serverTime: number) {
   return timestamp && timestamp >= serverTime + SUGGESTED_POST_MIN_THRESHOLD_SECONDS ? timestamp : undefined;
@@ -322,6 +325,8 @@ export type MessagesStorage = Map<number, Message.message | Message.messageServi
 export type MessagesStorageType = 'scheduled' | 'history' | 'grouped' | 'logs' | 'welcome' | 'hint';
 export type MessagesStorageKey = `${PeerId}_${MessagesStorageType}`;
 
+const STAKE_DICE_SEED_LENGTH = 32;
+
 type PendingAfterMsg = Partial<InvokeApiOptions & {
   afterMessageId: string,
   messageId: string
@@ -429,7 +434,9 @@ export type MessageSendingParams = Partial<{
   ephemeralReceiverId: UserId,       // ! FOR INNER USE ONLY
   forceOrdinary: boolean,             // ! FOR INNER USE ONLY
   /** layer 229: a chat's welcome message — an ephemeral template new members are sent. INNER USE ONLY */
-  welcome: boolean
+  welcome: boolean,
+  /** the topic being made for these messages. INNER USE ONLY */
+  newBotforumTopic: NewBotforumTopic
 }>;
 
 export type MessageForwardParams = MessageSendingParams & {
@@ -566,6 +573,15 @@ export type SendContactArgs = {
 type GenerateTopicCreatedServiceMessageArgs = {
   peerId: PeerId,
   title: string
+};
+
+type NewBotforumTopic = {
+  newId?: number,
+  tempId: number,
+  beforeMessageSendCallbacks: Array<() => void>,
+  queuedMessages: Message.message[],
+  /** Settles once the messages queued for the topic have gone, rejects when it could not be made */
+  made: CancellablePromise<void>
 };
 
 type CreateBotforumTopicArgs = {
@@ -716,7 +732,7 @@ export class AppMessagesManager extends AppManager {
   private groupedMessagesStorage: {[groupId: string]: MessagesStorage};
   private scheduledMessagesStorage: {[peerId: PeerId]: MessagesStorage};
   // A scheduled send can populate the storage before the server list arrives, so storage presence alone cannot mark it loaded.
-  private scheduledMessagesLoaded = new WeakSet<MessagesStorage>();
+  private scheduledMessagesLoaded = new WeakMap<MessagesStorage, number>();
   private welcomeMessagesStorage: {[peerId: PeerId]: MessagesStorage};
   private welcomeMessagesHashes: Map<PeerId, Long>;
   private logsMessagesStorage: {[peerId: PeerId]: MessagesStorage};
@@ -764,12 +780,7 @@ export class AppMessagesManager extends AppManager {
     }
   } = {};
 
-  private pendingNewBotforumTopics: Record<PeerId, {
-    newId?: number;
-    tempId: number;
-    beforeMessageSendCallbacks: Array<() => void>;
-    queuedMessages: Message.message[];
-  }> = {};
+  private pendingNewBotforumTopics: Record<PeerId, NewBotforumTopic> = {};
   private failedBotforumTopics: Map<FullMid, ApiError> = new Map();
 
   public sendSmthLazyLoadQueue = new LazyLoadQueueBase(10);
@@ -1036,7 +1047,8 @@ export class AppMessagesManager extends AppManager {
         dialog.draft = draft;
 
         let drop = false;
-        if(!draft && !getServerMessageId(dialog.top_message)) {
+        // * a message on its way has no server id yet, and its chat stays listed
+        if(!draft && !dialog.top_message) {
           this.dialogsStorage.dropDialog(peerId);
           drop = true;
         } else {
@@ -2382,6 +2394,27 @@ export class AppMessagesManager extends AppManager {
     };
   }
 
+  /** Puts the freshest reference known here into the media of an existing file; returns what renews it once the server refuses it */
+  private prepareFileReference(
+    media: Parameters<AppMessagesManager['sendOther']>[0]['inputMedia']
+  ): PendingAfterMsg['renewFileReference'] {
+    const inputFile = media?._ === 'inputMediaDocument' || media?._ === 'inputMediaPhoto' ? media.id : undefined;
+    if(inputFile?._ !== 'inputDocument' && inputFile?._ !== 'inputPhoto') {
+      return;
+    }
+
+    // Use the worker's file-reference bytes. Refreshes update them in place, while the tab's copy can stay stale.
+    const kept = inputFile._ === 'inputDocument' ?
+      this.appDocsManager.getDoc(inputFile.id) :
+      this.appPhotosManager.getPhoto(inputFile.id);
+    if(kept?.file_reference) {
+      inputFile.file_reference = kept.file_reference;
+    }
+
+    const usedHex = bytesToHex(inputFile.file_reference);
+    return () => this.apiFileManager.renewReference(inputFile, usedHex);
+  }
+
   private refreshInputRichMessageReferences(input: InputRichMessage.inputRichMessage) {
     type InputReference = InputDocument.inputDocument | InputPhoto.inputPhoto;
     const inputsByReference = new Map<InputReference['file_reference'], InputReference[]>();
@@ -3146,14 +3179,23 @@ export class AppMessagesManager extends AppManager {
     if(!pending) return;
 
     pending.canceled = true;
-    const pendingMessage = this.getMessageByPeer(message.peerId!, message.mid!);
-    if(pendingMessage?._ === 'message') {
-      this.releaseTemporaryMediaCache(pendingMessage.media);
-    }
-
-    this.runTempUpdateForMessageEdit(pending.originalMessage);
-
+    // * a scheduled message can have the id of one in the history
+    const pendingMessage = message.pFlags.is_scheduled ?
+      this.getScheduledMessageByPeer(message.peerId!, message.mid!) :
+      this.getMessageByPeer(message.peerId!, message.mid!);
     this.pendingEditingMessages.delete(key);
+    // * deleted meanwhile, or a scheduled one has gone: it is not to come back
+    if(pendingMessage?._ !== 'message') return;
+
+    this.releaseTemporaryMediaCache(pendingMessage.media);
+    // * edited elsewhere meanwhile: that is what it is now
+    if(pendingMessage.edit_date !== pending.originalMessage.edit_date) return;
+
+    // * only what the edit changed goes back: the reactions and views that came meanwhile stay
+    const restored: Message.message = {...pendingMessage, pFlags: {...pendingMessage.pFlags}};
+    this.applyMessageContent(restored, this.captureMessageContent(pending.originalMessage));
+    delete restored.uploadingFileName;
+    this.runTempUpdateForMessageEdit(restored);
   }
 
   // With noPending, a terminal transcription failure resolves to empty text. Transport and flood-wait errors still reject.
@@ -3458,7 +3500,7 @@ export class AppMessagesManager extends AppManager {
     if(
       !richMessage &&
       !options.splitPart &&
-      // * a dice is sent as media, which carries no terms
+      // * in a suggested post it stays text: the terms of a dice could not be changed later
       !options.suggestedPost &&
       appConfig.emojies_send_dice?.includes(text.trim()) &&
       !options.entities.some((entity) => entity._ === 'messageEntityCustomEmoji')
@@ -3573,9 +3615,9 @@ export class AppMessagesManager extends AppManager {
         };
 
         // * an expired file reference is renewed and the send goes once more within the same request, which a later send in the chat waits for
-        if(inputRichMessage?._ === 'inputRichMessage') {
-          sentRequestOptions.renewFileReference = () => this.refreshInputRichMessageReferences(inputRichMessage);
-        }
+        sentRequestOptions.renewFileReference = inputRichMessage?._ === 'inputRichMessage' ?
+          () => this.refreshInputRichMessageReferences(inputRichMessage) :
+          this.prepareFileReference(media);
 
         apiPromise = this.apiManager.invokeApiAfter(
           richMessage || (!options.webPage && !media) ? 'messages.sendMessage' : 'messages.sendMedia',
@@ -4739,7 +4781,8 @@ export class AppMessagesManager extends AppManager {
       return inputSingleMedia;
     });
 
-    const inputsPromise = Promise.all(promises).then((rawInputs) => {
+    // * the album waits for the topic being made for it: until then `replyTo` names a temporary message
+    const inputsPromise = Promise.all([Promise.all(promises), options.newBotforumTopic?.made]).then(([rawInputs]) => {
       const inputs = rawInputs.filter((input): input is InputSingleMedia => !!input);
       if(!inputs.length) {
         return;
@@ -4767,6 +4810,13 @@ export class AppMessagesManager extends AppManager {
       throw error;
     });
 
+    // * the stars were held for every file, and those left out of the album are not paid for
+    const paidMessages = isSingleMessageForAlbum ? 1 : results.length;
+    inputsPromise.then(
+      (inputs) => this.releaseUnsentStars(options.confirmedPaymentResult, paidMessages - (inputs?.length ?? 0)),
+      () => this.releaseUnsentStars(options.confirmedPaymentResult, paidMessages)
+    );
+
     const sendInputs = (inputs: InputSingleMedia[] | undefined) => inputs && invoke(inputs);
     if(options.confirmedPaymentResult?.canUndo) {
       // * queued at once, as a single file is: the time to undo runs from the confirmation
@@ -4780,14 +4830,37 @@ export class AppMessagesManager extends AppManager {
     return inputsPromise.then(sendInputs);
   }
 
-  public sendContact({peerId, threadId, replyToMsgId, contactPeerId, monoforumThreadId, confirmedPaymentResult}: SendContactArgs) {
+  private releaseUnsentStars(payment: MessageSendingParams['confirmedPaymentResult'], messageCount: number) {
+    if(payment?.reservationId && payment.starsAmount && messageCount) {
+      this.apiUpdatesManager.releaseReservedStars(payment.reservationId, payment.starsAmount * messageCount);
+    }
+  }
+
+  public sendContact({contactPeerId, monoforumThreadId, ...options}: SendContactArgs) {
     return this.sendOther({
-      peerId,
-      threadId,
-      replyToMsgId,
-      inputMedia: this.appUsersManager.getContactMediaInput(contactPeerId),
       replyToMonoforumPeerId: monoforumThreadId,
-      confirmedPaymentResult
+      ...options,
+      inputMedia: this.appUsersManager.getContactMediaInput(contactPeerId)
+    });
+  }
+
+  public getEmojiGameInfo() {
+    return this.apiManager.invokeApiSingle('messages.getEmojiGameInfo');
+  }
+
+  /** `stake` is in nanotons; with none at stake it is an ordinary throw. */
+  public sendStakeDice({stake, gameHash, ...options}: MessageSendingParams & {stake: string, gameHash: string}) {
+    return this.sendOther({
+      ...options,
+      inputMedia: bigInt(stake).isZero() ? {
+        _: 'inputMediaDice',
+        emoticon: STAKE_DICE_EMOTICON
+      } : {
+        _: 'inputMediaStakeDice',
+        game_hash: gameHash,
+        ton_amount: stake,
+        client_seed: randomBytes(STAKE_DICE_SEED_LENGTH)
+      }
     });
   }
 
@@ -5029,23 +5102,11 @@ export class AppMessagesManager extends AppManager {
         }, sentRequestOptions);
       } else {
         // * an expired reference is renewed and the media sent once more within the same request, which a later send in the chat waits for
-        const inputFile = inputMedia?._ === 'inputMediaDocument' || inputMedia?._ === 'inputMediaPhoto' ? inputMedia.id : undefined;
-        if(inputFile?._ === 'inputDocument' || inputFile?._ === 'inputPhoto') {
-          // Use the worker's file-reference bytes. Refreshes update them in place, while the tab's copy can stay stale.
-          const kept = inputFile._ === 'inputDocument' ?
-            this.appDocsManager.getDoc(inputFile.id) :
-            this.appPhotosManager.getPhoto(inputFile.id);
-          if(kept?.file_reference) {
-            inputFile.file_reference = kept.file_reference;
-          }
+        sentRequestOptions.renewFileReference = this.prepareFileReference(inputMedia);
 
-          const usedHex = bytesToHex(inputFile.file_reference);
-          sentRequestOptions.renewFileReference = () => this.apiFileManager.renewReference(inputFile, usedHex);
-        }
-
-        apiPromise = this.apiManager.invokeApiAfter('messages.sendMedia', {
+        const sendMedia = (media: InputMedia) => this.apiManager.invokeApiAfter('messages.sendMedia', {
           peer: this.appPeersManager.getInputPeerById(peerId),
-          media: inputMedia as InputMedia,
+          media,
           random_id: message.random_id!,
           reply_to: options.replyTo,
           message: message.message,
@@ -5056,8 +5117,29 @@ export class AppMessagesManager extends AppManager {
           silent: options.silent,
           send_as: sendAs,
           update_stickersets_order: options.updateStickersetOrder,
-          allow_paid_stars: paidStars
+          allow_paid_stars: paidStars,
+          suggested_post: message.suggested_post
         }, sentRequestOptions);
+
+        apiPromise = sendMedia(inputMedia as InputMedia);
+        if(inputMedia?._ === 'inputMediaStakeDice') {
+          apiPromise = apiPromise.catch(async(error: ApiError) => {
+            if(error.type !== 'GAME_HASH_INVALID') throw error;
+
+            const info = await this.getEmojiGameInfo().catch(noop);
+            // * deleted meanwhile: the Grams are not spent on a message its sender took back
+            const isPending = !!this.pendingByRandomId[message.random_id!];
+            if(info?._ !== 'messages.emojiGameDiceInfo' || !isPending) throw error;
+
+            delete sentRequestOptions.afterMessageId;
+            // * the seed goes with the hash it was made for: the server must not know it before it commits to a new one
+            return sendMedia({
+              ...inputMedia,
+              game_hash: info.game_hash,
+              client_seed: randomBytes(STAKE_DICE_SEED_LENGTH)
+            });
+          });
+        }
       }
 
       this.pendingAfterMsgs[peerId] = sentRequestOptions;
@@ -5078,14 +5160,26 @@ export class AppMessagesManager extends AppManager {
         });
         promise.resolve();
       }, (error: ApiError) => {
+        if(inputMedia?._ === 'inputMediaStakeDice') {
+          // * never offered to be sent again: that button would not name the stake, and the first one may have been taken
+          this.releaseUnsentStars(options.confirmedPaymentResult, 1);
+          // * unpaid, it is not kept as failed: the tab says what it lacked
+          if(error.type === 'BALANCE_TOO_LOW' || RepayRequestHandler.canHandleError(error)) this.cancelPendingMessage(message.random_id);
+          else toggleError(error);
+          promise.reject(error);
+          throw error;
+        }
+
         const repayRequest = this.repayRequestHandler.tryRegisterRequest({
           error,
+          clearDraft: options.clearDraft,
           paidStars,
           messageCount: 1,
           repayCallback: (override) => {
             this.cancelPendingMessage(message.random_id);
             this.sendOther({...options, ...override});
           },
+          canResend: !noOutgoingMessage,
           reservationId: options.confirmedPaymentResult?.reservationId
         });
         toggleError(error, repayRequest);
@@ -6622,11 +6716,17 @@ export class AppMessagesManager extends AppManager {
       const replyToMessageIdx = replyToMid !== undefined ? mids.indexOf(replyToMid) : -1;
       if(replyToMid && replyToMessageIdx !== -1) {
         const newReplyToMid = newMids[replyToMessageIdx];
+        const topicHeader = message.reply_to as MessageReplyHeader.messageReplyHeader | undefined;
         message.reply_to = {
           _: 'messageReplyHeader',
           reply_to_msg_id: newReplyToMid,
           pFlags: {}
         };
+
+        if(topicHeader?.pFlags?.forum_topic) {
+          message.reply_to.pFlags.forum_topic = true;
+          message.reply_to.reply_to_top_id = topicHeader.reply_to_top_id ?? topicHeader.reply_to_msg_id;
+        }
       }
 
       keys.forEach((key) => {
@@ -6708,19 +6808,31 @@ export class AppMessagesManager extends AppManager {
       throw err;
     }
 
+    // Resolved now, not inside `send()`: a forward waits for its topic, and a paid one for the user
+    // to confirm it, by which time an ephemeral message may already be gone from the storage.
+    const forwardIds = mids.map((mid) => (options.fromEphemeral ?
+      (this.getMessageByPeer(fromPeerId, mid) as MyEphemeralMessage).ephemeral_id :
+      getServerMessageId(mid)
+    ));
+
+    if(options.newBotforumTopic) {
+      try {
+        await options.newBotforumTopic.made;
+      } catch(err) {
+        this.releaseUnsentStars(options.confirmedPaymentResult, newMessages.length);
+        this.onMessagesSendError(newMessages, err as ApiError);
+        throw err;
+      }
+
+      options.threadId = options.replyToMsgId = options.newBotforumTopic.newId;
+    }
+
     const sentRequestOptions: PendingAfterMsg = {};
     if(this.pendingAfterMsgs[peerId]) {
       sentRequestOptions.afterMessageId = this.pendingAfterMsgs[peerId].messageId;
     }
 
     const paidStars = options.confirmedPaymentResult ? options.confirmedPaymentResult?.starsAmount * mids.length : undefined;
-
-    // Resolved now, not inside `send()`: a paid forward is queued and only sent once the user
-    // confirms, by which time an ephemeral message may already be gone from the storage.
-    const forwardIds = mids.map((mid) => (options.fromEphemeral ?
-      (this.getMessageByPeer(fromPeerId, mid) as MyEphemeralMessage).ephemeral_id :
-      getServerMessageId(mid)
-    ));
 
     const send = () => this.apiManager.invokeApiAfter('messages.forwardMessages', {
       from_peer: this.appPeersManager.getInputPeerById(fromPeerId),
@@ -6746,6 +6858,7 @@ export class AppMessagesManager extends AppManager {
     }, sentRequestOptions).then((updates) => {
       this.log('forwardMessages updates:', updates);
       this.apiUpdatesManager.processUpdateMessage(updates);
+      this.failUnsentMessages(newMessages, updates);
       this.apiUpdatesManager.processPaidMessageUpdate({
         paidStars,
         reservationId: options.confirmedPaymentResult?.reservationId
@@ -6756,7 +6869,8 @@ export class AppMessagesManager extends AppManager {
         messageCount: newMessages.length,
         paidStars,
         repayCallback: (override) => {
-          const refusedMids = this.takeRefusedBack(newMessages, mids);
+          // * what was deleted since from the chat it is forwarded from cannot go
+          const refusedMids = this.takeRefusedBack(newMessages, mids).filter((mid) => this.getMessageByPeer(fromPeerId, mid));
           this.forwardMessagesInner({...options, ...override, mids: refusedMids});
           return refusedMids.length;
         },
@@ -6920,6 +7034,24 @@ export class AppMessagesManager extends AppManager {
         }
       }
     });
+  }
+
+  /** The server names the messages it did send and gives no error for the others (as tdlib's ForwardMessagesQuery) */
+  private failUnsentMessages(messages: Message.message[], updates: Updates) {
+    if(updates._ !== 'updates' && updates._ !== 'updatesCombined') {
+      return;
+    }
+
+    const sent = new Set<string>();
+    for(const update of updates.updates) {
+      if(update._ === 'updateMessageID') sent.add('' + update.random_id);
+    }
+
+    const unsent = messages.filter(({random_id}) => random_id && this.pendingByRandomId[random_id] && !sent.has('' + random_id));
+    if(unsent.length) {
+      this.onMessagesSendError(unsent, makeError('MESSAGE_ID_INVALID'));
+      this.rootScope.dispatchEvent('messages_pending');
+    }
   }
 
   private onMessageModification(message: MyMessage, storage?: MessagesStorage | MessagesStorageKey) {
@@ -8153,6 +8285,9 @@ export class AppMessagesManager extends AppManager {
 
     message.peerId = peerId;
     if(peerId === myId/*  && !message.from_id && !message.fwd_from */) {
+      // * nobody else is to play what is in Saved Messages
+      delete message.pFlags.media_unread;
+
       if(isMessage && !message.saved_peer_id) {
         let savedPeerId: PeerId | undefined;
         if(!fwdHeader) {
@@ -9555,6 +9690,13 @@ export class AppMessagesManager extends AppManager {
     return !keyboardMessage || message.date > keyboardMessage.date;
   }
 
+  private updateMaxOutId(historyStorage: HistoryStorage, mid: number) {
+    // ephemeral mids are random and above the history's: they would make every later single-use keyboard look answered
+    if(!isEphemeralMessageId(mid) && (!historyStorage.maxOutId || mid > historyStorage.maxOutId)) {
+      historyStorage.maxOutId = mid;
+    }
+  }
+
   public mergeReplyKeyboard(historyStorage: HistoryStorage, message: Message.messageService | Message.message) {
     if(!message) {
       return false;
@@ -9587,6 +9729,17 @@ export class AppMessagesManager extends AppManager {
         return false;
       }
 
+      // * a bot takes off its own keyboard only (TDLib, tdesktop)
+      const fromId = this.appPeersManager.getPeerId(message.from_id || message.peer_id);
+      if(
+        messageReplyMarkup._ === 'replyKeyboardHide' &&
+        lastReplyMarkup &&
+        lastReplyMarkup._ !== 'replyKeyboardHide' &&
+        lastReplyMarkup.fromId !== fromId
+      ) {
+        return false;
+      }
+
       if(historyStorage.maxOutId &&
         mid < historyStorage.maxOutId &&
         (messageReplyMarkup as ReplyMarkup.replyKeyboardMarkup | ReplyMarkup.replyKeyboardForceReply).pFlags.single_use) {
@@ -9595,7 +9748,7 @@ export class AppMessagesManager extends AppManager {
 
       messageReplyMarkup.mid = mid;
       if(messageReplyMarkup._ !== 'replyKeyboardHide') {
-        messageReplyMarkup.fromId = this.appPeersManager.getPeerId(message.from_id || message.peer_id);
+        messageReplyMarkup.fromId = fromId;
       }
 
       historyStorage.replyMarkup = messageReplyMarkup;
@@ -9621,20 +9774,19 @@ export class AppMessagesManager extends AppManager {
           };
           return true;
         }
-      } else if(
-        // ephemeral mids are random and above the history's: they would make every later single-use keyboard look answered
-        !isEphemeralMessageId(mid) &&
-        (!historyStorage.maxOutId || mid > historyStorage.maxOutId)
-      ) {
-        historyStorage.maxOutId = mid;
+      } else {
+        this.updateMaxOutId(historyStorage, mid);
       }
     }
 
     assumeType<Message.messageService>(message);
-    if(message.action?._ === 'messageActionChatDeleteUser' &&
+    const {action} = message;
+    // * a bot that left by itself is the same to the server: `messageActionChatLeave` is our own name for it (saveMessage)
+    if((action?._ === 'messageActionChatDeleteUser' || action?._ === 'messageActionChatLeave') &&
       (lastReplyMarkup ?
-        message.action.user_id === (lastReplyMarkup as ReplyMarkup.replyKeyboardMarkup).fromId :
-        this.appUsersManager.isBot(message.action.user_id)
+        action.user_id === (lastReplyMarkup as ReplyMarkup.replyKeyboardMarkup).fromId &&
+          this.isAfterReplyMarkup(message, lastReplyMarkup) :
+        this.appUsersManager.isBot(action.user_id!)
       )
     ) {
       historyStorage.replyMarkup = {
@@ -10765,6 +10917,8 @@ export class AppMessagesManager extends AppManager {
       return;
     }
 
+    // * kept messages are dated by the device's clock
+    const localDate = date - this.timeManager.getServerTimeOffset();
     const slices = slice ? [slice] : historyStorage.history.slices;
     for(const slice of slices) {
       let newerMessage: Message | undefined, olderMessage: Message | undefined;
@@ -10777,7 +10931,7 @@ export class AppMessagesManager extends AppManager {
           continue;
         }
 
-        if(message.date >= date) {
+        if(message.date >= localDate) {
           newerMessage = message;
         } else {
           olderMessage = message;
@@ -11283,7 +11437,8 @@ export class AppMessagesManager extends AppManager {
     this.pendingNewBotforumTopics[peerId] = {
       tempId,
       beforeMessageSendCallbacks,
-      queuedMessages
+      queuedMessages,
+      made: deferredPromise()
     };
 
     const temporaryTopic = this.generateTemporaryTopic(message);
@@ -11292,6 +11447,7 @@ export class AppMessagesManager extends AppManager {
     this.rootScope.dispatchEvent('botforum_pending_topic_created', {peerId, tempId});
 
     const pendingTopic = this.pendingNewBotforumTopics[peerId];
+    pendingTopic.made.catch(noop);
     const finish = () => {
       dumpTemporaryTopic();
       if(this.pendingNewBotforumTopics[peerId] === pendingTopic) {
@@ -11306,15 +11462,26 @@ export class AppMessagesManager extends AppManager {
       storage: this.getHistoryMessagesStorage(peerId)
     };
 
-    let updates: Updates;
     try {
-      updates = await this.apiManager.invokeApi('messages.createForumTopic', {
+      const updates = await this.apiManager.invokeApi('messages.createForumTopic', {
         peer: this.appPeersManager.getInputPeerById(peerId),
         title,
         icon_color: iconColor,
         random_id: randomId,
         title_missing: true
       });
+
+      const messageIdUpdate = 'updates' in updates && updates.updates.find((update) => update._ === 'updateMessageID');
+      if(!messageIdUpdate) {
+        throw makeError('CHANNEL_FORUM_MISSING');
+      }
+
+      pendingTopic.newId = this.appMessagesIdsManager.generateMessageId(messageIdUpdate.id);
+      this.apiUpdatesManager.processUpdateMessage(updates);
+      // * the updates have built it already, and asked for by id a topic this new can come as a deleted one
+      if(!this.dialogsStorage.getForumTopic(peerId, pendingTopic.newId)) {
+        await this.dialogsStorage.getForumTopicById(peerId, pendingTopic.newId);
+      }
     } catch(error) {
       // * the topic is not made: what waited for it fails, and the next send makes a topic anew
       this.log.error('botforum topic error:', error);
@@ -11324,19 +11491,10 @@ export class AppMessagesManager extends AppManager {
       this.onMessagesSendError(queuedMessages, error as ApiError);
       this.rootScope.dispatchEvent('messages_pending');
       this.rootScope.dispatchEvent('botforum_pending_topic_failed', {peerId, tempId});
+      pendingTopic.made.reject(error as ApiError);
       return;
     }
 
-    if(updates._ === 'updates') {
-      const messageIdUpdate = updates.updates.find((update) => update._ === 'updateMessageID');
-      if(messageIdUpdate) {
-        pendingTopic.newId = this.appMessagesIdsManager.generateMessageId(messageIdUpdate.id);
-      }
-    }
-
-    this.apiUpdatesManager.processUpdateMessage(updates);
-
-    await this.dialogsStorage.getForumTopicById(peerId, pendingTopic.newId);
     this.rootScope.dispatchEvent('botforum_pending_topic_created', {peerId, tempId, newId: pendingTopic.newId});
 
     finish();
@@ -11347,6 +11505,7 @@ export class AppMessagesManager extends AppManager {
       if(pending) pending.threadId = pendingTopic.newId;
       message.send?.();
     });
+    pendingTopic.made.resolve();
   }
 
   private generateTemporaryTopic(message: ReturnType<AppMessagesManager['generateTopicCreatedServiceMessage']> & Pick<Message.messageService, 'peerId'>): MTForumTopic.forumTopic {
@@ -11399,6 +11558,15 @@ export class AppMessagesManager extends AppManager {
         this.dropGramTransferDraft(String(randomId));
       }
 
+      return;
+    }
+
+    // * flushed with the history while it was being sent, and already back with the reloaded one: its update is an old one
+    // * by then and is skipped (tdesktop checks for `existing` here too)
+    const {storage, tempId} = pendingData;
+    const sent = storage.type === 'history' && !this.getMessageFromStorage(storage, tempId) && this.getMessageByPeer(peerId, mid);
+    if(sent) {
+      this.finalizePendingMessage(randomId, sent);
       return;
     }
 
@@ -11555,7 +11723,8 @@ export class AppMessagesManager extends AppManager {
     }
 
     const fromId = message.fromId;
-    if(fromId && fromId.isUser() && !message.pFlags.out && message.from_id) {
+    // * a private chat's message names no sender, and neither does one in Saved Messages, whose `fromId` is the forwarded author
+    if(fromId && fromId.isUser() && !message.pFlags.out && (message.from_id || fromId === peerId)) {
       if(!(message as Message.message).pFlags.offline) {
         this.appUsersManager.forceUserOnline(fromId, message.date);
       }
@@ -11564,12 +11733,18 @@ export class AppMessagesManager extends AppManager {
         _: 'sendMessageCancelAction'
       };
 
+      // * a reply in an ordinary group is of a thread, which the typing of it did not name
+      const topMsgId = threadId && this.appProfileManager.getPeerTypings(peerId, threadId)?.some(({userId}) => userId === fromId) ?
+        getServerMessageId(threadId) :
+        undefined;
+
       let update: Update.updateUserTyping | Update.updateChatUserTyping | Update.updateChannelUserTyping;
       if(peerId.isUser()) {
         update = {
           _: 'updateUserTyping',
           action,
-          user_id: fromId
+          user_id: fromId,
+          top_msg_id: topMsgId
         };
       } else if(this.appPeersManager.isChannel(peerId)) {
         update = {
@@ -11577,7 +11752,7 @@ export class AppMessagesManager extends AppManager {
           action,
           channel_id: peerId.toChatId(),
           from_id: this.appPeersManager.getOutputPeer(fromId),
-          top_msg_id: threadId ? getServerMessageId(threadId) : undefined
+          top_msg_id: topMsgId
         };
       } else {
         update = {
@@ -13091,10 +13266,11 @@ export class AppMessagesManager extends AppManager {
     // * a video sent to a big channel at once: the server schedules it itself till it is processed (tdesktop applyConvertToScheduledOnSend)
     const fullMid = makeFullMid(peerId, mid);
     const randomId = this.pendingByMessageId[fullMid];
-    if(randomId && this.pendingByRandomId[randomId]?.storage.type === 'history') {
+    const pending = randomId ? this.pendingByRandomId[randomId] : undefined;
+    if(pending?.storage.type === 'history') {
       delete this.pendingByMessageId[fullMid];
       this.cancelPendingMessage(String(randomId), true);
-      this.rootScope.dispatchEvent('sent_to_scheduled', {peerId, isVideoProcessing: !!(message as Message.message).pFlags.video_processing_pending});
+      this.rootScope.dispatchEvent('sent_to_scheduled', {peerId, threadId: pending.threadId, isVideoProcessing: !!(message as Message.message).pFlags.video_processing_pending});
     }
 
     const storage = this.scheduledMessagesStorage[peerId];
@@ -13528,14 +13704,16 @@ export class AppMessagesManager extends AppManager {
     const tempMessage = this.getMessageFromStorage(storage, tempId);
     if(tempMessage) {
       this.updateMessageContextForDeletion(tempMessage, true, finalMessage.mid);
-      delete finalMessage.pFlags.is_outgoing;
-      delete finalMessage.pending;
-      delete finalMessage.error;
-      delete finalMessage.random_id;
-      delete finalMessage.send;
-      if(finalMessage._ === 'message') {
-        delete finalMessage.pFlags.currentlyTyping;
-      }
+    }
+
+    // * after a short confirmation it is a copy of the temporary one, which can be flushed by now
+    delete finalMessage.pFlags.is_outgoing;
+    delete finalMessage.pending;
+    delete finalMessage.error;
+    delete finalMessage.random_id;
+    delete finalMessage.send;
+    if(finalMessage._ === 'message') {
+      delete finalMessage.pFlags.currentlyTyping;
     }
 
     this.rootScope.dispatchEvent('messages_pending');
@@ -13886,7 +14064,12 @@ export class AppMessagesManager extends AppManager {
     if(this.appPeersManager.isMonoforum(peerId)) return;
 
     const storage = this.getScheduledMessagesStorage(peerId);
-    if(storage.size && this.scheduledMessagesLoaded.has(storage)) {
+    const loadedAt = this.scheduledMessagesLoaded.get(storage);
+    if(storage.size && loadedAt !== undefined) {
+      if(Date.now() - loadedAt >= SCHEDULED_MESSAGES_FRESH_FOR) {
+        this.refreshScheduledMessages(peerId, storage).catch(noop);
+      }
+
       return [...storage.keys()];
     }
 
@@ -13900,12 +14083,71 @@ export class AppMessagesManager extends AppManager {
 
         const storage = this.getScheduledMessagesStorage(peerId);
         this.saveMessages(historyResult.messages, {storage, isScheduled: true});
-        this.scheduledMessagesLoaded.add(storage);
+        this.scheduledMessagesLoaded.set(storage, Date.now());
         return [...storage.keys()];
       }
 
       return [];
     });
+  }
+
+  public async getScheduledMessagesOfThread(peerId: PeerId, threadId?: number) {
+    const mids = await this.getScheduledMessages(peerId);
+    if(!threadId) return mids;
+
+    return mids?.filter((mid) => {
+      const message = this.getScheduledMessageByPeer(peerId, mid);
+      return !!message && this.getMessageForumThreadId(peerId, message) === threadId;
+    });
+  }
+
+  // * updates of scheduled messages have no pts: the ones missed while offline are not in the difference
+  private async refreshScheduledMessages(peerId: PeerId, storage: MessagesStorage) {
+    const known = new Map([...storage].filter(([mid]) => !isTempId(mid)));
+    const historyResult = await this.apiManager.invokeApiSingle('messages.getScheduledHistory', {
+      peer: this.appPeersManager.getInputPeerById(peerId),
+      hash: ''
+    });
+    if(this.scheduledMessagesStorage[peerId] !== storage) {
+      return;
+    }
+
+    this.scheduledMessagesLoaded.set(storage, Date.now());
+    // * no hash was sent: only an empty list is "not modified" then
+    const messages = historyResult._ === 'messages.messagesNotModified' ? [] : historyResult.messages as Message.message[];
+    if(historyResult._ !== 'messages.messagesNotModified') this.appPeersManager.saveApiPeers(historyResult);
+
+    const received = new Set<number>();
+    const channelId = this.appPeersManager.isChannel(peerId) ? peerId.toChatId() : undefined;
+    messages.forEach((message) => {
+      const mid = this.appMessagesIdsManager.generateMessageId(message.id, channelId);
+      received.add(mid);
+
+      const old = known.get(mid) as Message.message | undefined;
+      // * sent, deleted or edited while the request was on its way, or an edit still uploading: newer than the answer
+      if(storage.get(mid) !== old || this.pendingEditingMessages.has(makeFullMid(peerId, mid))) {
+        return;
+      }
+
+      // * the official clients tell the server the same two dates of each to learn whether the list has changed. A stored
+      // * date is off by the clock difference measured when it was saved, which drifts: times are set to the minute
+      if(
+        !old ||
+        old.edit_date !== message.edit_date ||
+        (old.date !== message.date && Math.abs(this.timeManager.toServerTime(old.date) - message.date) >= 30)
+      ) {
+        this.onUpdateNewScheduledMessage({_: 'updateNewScheduledMessage', message});
+      }
+    });
+
+    const gone = [...known.keys()].filter((mid) => storage.has(mid) && !received.has(mid));
+    if(gone.length) {
+      this.onUpdateDeleteScheduledMessages({
+        _: 'updateDeleteScheduledMessages',
+        peer: this.appPeersManager.getOutputPeer(peerId),
+        messages: gone.map((mid) => getServerMessageId(mid)!)
+      });
+    }
   }
 
   public async reloadScheduledMessage(peerId: PeerId, mid: number) {
@@ -14632,9 +14874,25 @@ export class AppMessagesManager extends AppManager {
       historyStorage.count = this.getHistoryStorageCountFromResult(historyStorage, historyResult, options, isTopEnd && isBottomEnd);
     }
 
-    if(!inputFilter && peerId) for(let i = 0, length = messages.length; i < length; ++i) {
-      const message = messages[i] as MyMessage;
-      if(this.mergeReplyKeyboard(historyStorage, message)) {
+    if(!inputFilter && peerId) {
+      // * the last message is merged with its dialog, before the page: its hide is judged anew, after the keyboards older than it
+      const {replyMarkup} = historyStorage;
+      if(replyMarkup?._ === 'replyKeyboardHide' && messages.some((message) => message.mid === replyMarkup.mid)) {
+        historyStorage.replyMarkup = undefined;
+      }
+
+      // * known before the keyboard is met: one for a single use is spent by a phone number shared with its button, too
+      if(!historyStorage.replyMarkup) for(const message of messages as MyMessage[]) {
+        if(message.pFlags?.out) this.updateMaxOutId(historyStorage, message.mid!);
+      }
+
+      // * from the oldest, as they came: a hide met before the keyboards older than it would not tell whose it takes off
+      let replyMarkupChanged = false;
+      for(let i = messages.length - 1; i >= 0; --i) {
+        replyMarkupChanged = this.mergeReplyKeyboard(historyStorage, messages[i] as MyMessage) || replyMarkupChanged;
+      }
+
+      if(replyMarkupChanged) {
         this.rootScope.dispatchEvent('history_reply_markup', {peerId});
       }
     }
@@ -15872,7 +16130,12 @@ export class AppMessagesManager extends AppManager {
 
   private dispatchGroupedEdit(groupedId: string, storage: MessagesStorage, deletedMids?: number[]) {
     const mids = this.getMidsByGroupedId(groupedId);
-    const messages = mids.map((mid) => this.getMessageFromStorage(storage, mid)) as Message.message[];
+    // * those of an album being sent that have been confirmed are kept by their new ids
+    const messages = mids.map((mid) => this.getMessageFromStorage(storage, mid) as Message.message).filter(Boolean);
+    if(!messages.length) {
+      return;
+    }
+
     this.rootScope.dispatchEvent('grouped_edit', {
       peerId: messages[0].peerId!,
       groupedId,

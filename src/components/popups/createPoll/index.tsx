@@ -8,13 +8,14 @@ import SimpleFormField from '@components/simpleFormField';
 import Space from '@components/space';
 import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import {toastNew} from '@components/toast';
+import setAriaDisabled from '@helpers/dom/setAriaDisabled';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 import {I18nTsx} from '@helpers/solid/i18n';
 import classNames from '@helpers/string/classNames';
 import I18n from '@lib/langPack';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import type SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
-import {createSignal, onCleanup, Setter, Show} from 'solid-js';
+import {createEffect, createSignal, onCleanup, Setter, Show} from 'solid-js';
 import PopupElement, {createPopup, useSnitchedPopupContext} from '../indexTsx';
 import {supportedDescriptionFormattingTypes} from './config';
 import {EmojiButtonWithOpacity as EmojiDropdownButton} from './emojiButtonWithOpacity';
@@ -30,7 +31,7 @@ import {
 } from './storeContext';
 import styles from './styles.module.scss';
 import {useCreatePollLimits} from './useCreatePollLimits';
-import {createFormFieldClickHandler, getFinalPayload, hasMeaningfulChanges, interactableClass, useCanSubmit, useSupportsMedia, useVisibleOptionsLeft, validateCountryRestriction} from './utils';
+import {createFormFieldClickHandler, getFinalPayload, hasMeaningfulChanges, interactableClass, usePollProblem, useSupportsMedia, useVisibleOptionsLeft, validateCountryRestriction, validateEndTime} from './utils';
 
 
 type CreatePollPopupProps = {
@@ -76,6 +77,8 @@ export const CreatePollPopup = (props: CreatePollPopupProps) => {
       countriesElement()
     )) return;
 
+    if(!validateEndTime(context.store)) return;
+
     if(await props.onSubmit(getFinalPayload(context), isDiscarded) === false) return;
     popupContext()?.destroy();
   });
@@ -103,7 +106,13 @@ export const CreatePollPopup = (props: CreatePollPopupProps) => {
 const Header = (props: {
   onSubmit: () => void;
 }) => {
-  const canSubmit = useCanSubmit();
+  const problem = usePollProblem();
+
+  const onClick = () => {
+    const langPackKey = problem();
+    if(!langPackKey) return props.onSubmit();
+    if(langPackKey !== true) toastNew({langPackKey});
+  };
 
   return (
     <PopupElement.Header>
@@ -113,7 +122,12 @@ const Header = (props: {
         <I18nTsx key='NewPoll' />
       </PopupElement.Title>
 
-      <Button class={styles.confirmButton} primaryFilled onClick={props.onSubmit} disabled={!canSubmit()}>
+      <Button
+        ref={(element: HTMLElement) => createEffect(() => setAriaDisabled(element, !!problem()))}
+        class={classNames(styles.confirmButton, problem() && styles.confirmButtonInactive)}
+        primaryFilled
+        onClick={onClick}
+      >
         <I18nTsx key='Create' />
       </Button>
     </PopupElement.Header>

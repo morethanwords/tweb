@@ -903,7 +903,18 @@ namespace I18n {
   }
 
   const cachedDateTimeFormats: Map<string, Intl.DateTimeFormat> = new Map();
+  let cachedFormatsOffset: number | undefined;
+  // * a formatter keeps the time zone it was made in, while Date follows the device to another one
+  function dropFormatsOfOtherTimeZone() {
+    const offset = new Date().getTimezoneOffset();
+    if(cachedFormatsOffset !== offset) {
+      cachedFormatsOffset = offset;
+      cachedDateTimeFormats.clear();
+    }
+  }
+
   export function getDateTimeFormat(options: Intl.DateTimeFormatOptions = {}) {
+    dropFormatsOfOtherTimeZone();
     const json = JSON.stringify(options);
     let dateTimeFormat = cachedDateTimeFormats.get(json);
     if(!dateTimeFormat) {
@@ -950,6 +961,7 @@ namespace I18n {
   }
 
   function formatTimeString(date: Date) {
+    dropFormatsOfOtherTimeZone();
     // Reuse the serialized options key to avoid JSON.stringify on every timestamp.
     const dateTimeFormat = cachedDateTimeFormats.get(TIME_STRING_OPTIONS_JSON) || getDateTimeFormat(TIME_STRING_OPTIONS);
     let timeStrings = timeStringsCache.get(dateTimeFormat);

@@ -1278,9 +1278,11 @@ type AppAddMembersTabPayload = {
   channelParticipantsPeerId?: PeerId;
   peerLoader?: AppAddMembersPeerLoader;
   exceptSelf?: boolean;
+  excludePeerIds?: Set<PeerId>;
   filterPeerTypeBy?: IsPeerType[] | FilterPeerTypeByFunc;
   limit?: number;
   limitCallback?: () => void;
+  onInviteViaLink?: () => Promise<void>;
   attachToPromise?: (promise: Promise<any>) => void;
 };
 

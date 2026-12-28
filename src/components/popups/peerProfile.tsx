@@ -20,15 +20,20 @@ export default async function showPeerProfilePopup(options: {
   try {
     const {default: AppSharedMediaTab} = await import('@components/sidebarRight/tabs/sharedMediaTab');
 
-    const onPeerChanging = () => popup.close();
+    const close = () => popup.close();
     const {appImManager} = hotReloadGuard;
     const popup = showSliderPopup({
       managers,
       navigationType: 'profile-popup',
       hidden: true,
-      onClose: () => appImManager.removeEventListener('peer_changing', onPeerChanging)
+      onClose: () => {
+        appImManager.removeEventListener('peer_changing', close);
+        appImManager.removeEventListener('web_app_opened', close);
+      }
     });
-    appImManager.addEventListener('peer_changing', onPeerChanging);
+    appImManager.addEventListener('peer_changing', close);
+    // * an app under a popup is out of reach, and its questions are refused as those of one out of sight
+    appImManager.addEventListener('web_app_opened', close);
 
     try {
       await AppSharedMediaTab.open(popup.slider, options.peerId, {

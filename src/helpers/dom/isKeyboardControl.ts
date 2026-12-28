@@ -1,4 +1,5 @@
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
+import {matchNonMetaKey} from '@helpers/shortcutListener';
 
 export default function isKeyboardControl(element: HTMLElement) {
   // `[role="link"]` sits next to `a[href]` on purpose: an element that stands in
@@ -14,7 +15,7 @@ export default function isKeyboardControl(element: HTMLElement) {
  * focused — handed over from the page, it breaks the line twice, once as the copy the field gets and once by itself. */
 export function keepsKeyFromComposer(event: KeyboardEvent) {
   return (isModifierKey(event) && event.key !== 'Shift') ||
-    (event.code === 'KeyC' && (event.ctrlKey || event.metaKey)) ||
+    ((event.ctrlKey || event.metaKey) && matchNonMetaKey(event, 'c')) ||
     (event.key === 'Insert' && event.ctrlKey);
 }
 

@@ -1,4 +1,4 @@
-import {filterCountries} from '@components/countryInputField';
+import {filterCountries, foldCountryName} from '@components/countryInputField';
 import RowTsx from '@components/rowTsx';
 import {toastNew} from '@components/toast';
 import getPollCountryName from '@helpers/getPollCountryName';
@@ -68,9 +68,9 @@ export default function showPickCountryPopup(options: ShowPickCountryPopupOption
     getMoreCustom: async(q) => {
       let filtered = filterCountries(q, options.excludeVirtual);
       if(options.naming === 'poll') {
-        const normalizedQuery = q.trim().toLowerCase();
+        const normalizedQuery = foldCountryName(q.trim());
         const matchesPollName = filterCountries('', options.excludeVirtual)
-        .filter((country) => getCountryName(country.iso2).toLowerCase().includes(normalizedQuery));
+        .filter((country) => foldCountryName(getCountryName(country.iso2)).includes(normalizedQuery));
         filtered = [...new Map([...filtered, ...matchesPollName].map((country) => [country.iso2, country])).values()]
         .sort((a, b) => getCountryName(a.iso2).localeCompare(getCountryName(b.iso2)));
       }

@@ -1,3 +1,4 @@
+import {getChatTarget} from '@components/chat/chatTarget';
 import rootScope from '@lib/rootScope';
 import {LangPackKey} from '@lib/langPack';
 import {copyTextToClipboard} from '@helpers/clipboard';
@@ -62,7 +63,7 @@ export function shareToPeers(options: ShareToPeersOptions) {
       const single = chosen[0];
 
       if(!isMulti && options.openAfter) {
-        hotReloadGuard.appImManager.setInnerPeer({peerId: single.peerId});
+        hotReloadGuard.appImManager.setInnerPeer(getChatTarget(single));
         return;
       }
 

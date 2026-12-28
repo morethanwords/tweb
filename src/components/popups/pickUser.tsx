@@ -21,6 +21,7 @@ import cancelEvent from '@helpers/dom/cancelEvent';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import createTopPeersList from '@components/topPeersList';
+import filterAsync from '@helpers/array/filterAsync';
 import findAndSplice from '@helpers/array/findAndSplice';
 import FoldersTabs from '@components/foldersTabs';
 import {observeResize} from '@components/resizeObserver';
@@ -50,6 +51,8 @@ export type PopupPickUserOptions = Modify<ConstructorParameters<typeof AppSelect
   appendTo?: never,
   managers?: AppManagers,
   onSelect?: (chosen: PopupPickUserSelectedItem[]) => Promise<void> | void,
+  /** A chat listed but refused when chosen: `false` leaves it unselected, the caller says why */
+  canSelect?: (peerId: PeerId) => boolean,
   onClose?: () => void,
   onCloseAfterTimeout?: () => void,
   middleware?: never,
@@ -203,8 +206,16 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     setMultiSelectMode(sel.multiSelect);
   };
 
+  // * the open list holds the whole choice: the one of topics hands it over on the way back
+  const getOpenSelector = () => canGoBack() ? forumSelector : selector;
+
   const enableMultiSelect = () => {
-    (canGoBack() ? forumSelector : selector)?.setMultiSelectMode('enabled');
+    getOpenSelector()?.setMultiSelectMode('enabled');
+  };
+
+  const deselect = (keys: PopupPickUserSelectedItem['key'][]) => {
+    // * a selector keeps a chat as a number, and only a topic as text
+    getOpenSelector()?.removeBatch(keys.map((key) => key.isPeerId() ? key.toPeerId() : key));
   };
 
   const onBackClick = () => {
@@ -233,12 +244,11 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     isMonoforum: boolean
   }) => {
     const sel = selector;
-    if(!sel) return;
+    if(!sel || forumNavigationItem) return;
     const fsMiddlewareHelper = middleware.create();
     const fsMiddleware = fsMiddlewareHelper.get();
     const deferred = deferredPromise<void>();
     let offsetIndex: number | undefined, lastQuery: string | undefined, firstRender = true;
-    const selected = sel.getSelected();
     const fs = forumSelector = new AppSelectPeers({
       middleware: fsMiddleware,
       appendTo: tabsContainer,
@@ -250,6 +260,7 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
       peerType: ['custom'],
       onChange: (length, changes) => {
         changes.forEach(({key, add}) => onSingleSelect(fs, key, add));
+        options.onChange?.(length, changes);
       },
       getMoreCustom: async(q, middleware) => {
         if(lastQuery !== q) {
@@ -280,13 +291,22 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
         }
 
         offsetIndex = getDialogIndex(result.dialogs[result.dialogs.length - 1]);
+        // * a search in a forum not loaded in full never says it is over
+        const isEnd = result.isEnd || !result.dialogs.length;
 
-        return {
-          result: _isMonoforum ?
-            result.dialogs.map((dialog) => dialog.peerId) as any :
-            result.dialogs.map((forumTopic) => (forumTopic as ForumTopic.forumTopic).id),
-          isEnd: result.isEnd
-        };
+        if(_isMonoforum) {
+          return {result: result.dialogs.map((dialog) => dialog.peerId) as any, isEnd};
+        }
+
+        // * a closed topic takes messages only from those who may reopen it
+        const topics = await filterAsync(result.dialogs as ForumTopic.forumTopic[], (topic) => {
+          return !topic.pFlags.closed || managers.dialogsStorage.canManageTopic(topic);
+        });
+        if(!middleware()) {
+          return {result: [], isEnd: false};
+        }
+
+        return {result: topics.map((topic) => topic.id), isEnd};
       },
       renderResultsFunc: async(threadIds, append) => {
         const middleware = fs.middlewareHelperLoader.get();
@@ -307,7 +327,8 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
           return;
         }
 
-        elements.forEach((element) => {
+        // * a press on a row sends at once, there is nothing to tick
+        if(fs.multiSelect !== 'disabled') elements.forEach((element) => {
           const sel = fs.selected.has(element.dataset.peerId ?? '');
           element.prepend(fs.checkbox(sel, undefined, element.querySelector<HTMLElement>('.peer-title, .row-title') || undefined));
         });
@@ -316,12 +337,9 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
       onFirstRender: () => {
         deferred.resolve();
       },
-      noSearch: _isMonoforum && !selected.length
+      noSearch: _isMonoforum && !sel.getSelected().length
     });
 
-    fs.setMultiSelectMode(sel.multiSelect);
-    trackMultiSelectMode(fs);
-    fs.addInitial(selected);
     fs.container.classList.add('tabs-tab');
     fs.container.middlewareHelper = fsMiddlewareHelper;
     if(_isMonoforum && fs.selectorSearch) {
@@ -330,8 +348,21 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
 
     await deferred;
 
+    // * a forum was pressed again while this one was loading: the last press opens
+    if(forumSelector !== fs || !fsMiddleware()) {
+      fsMiddlewareHelper.destroy();
+      fs.container.remove();
+      return;
+    }
+
+    // * only now: chats could be chosen in the other list while this one was loading
+    fs.setMultiSelectMode(sel.multiSelect);
+    trackMultiSelectMode(fs);
+    fs.addInitial(sel.getSelected());
     setCanGoBack(true);
     transition?.(fs.container);
+    // * the first page came while the list was hidden, and short of closed topics it may leave nothing to scroll for the next one
+    fs.checkForTriggers();
     const navigationItem: NavigationItem = forumNavigationItem = {
       type: 'popup',
       onPop: () => {
@@ -650,6 +681,10 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     get middleware() {
       return middleware;
     },
+    getSelected() {
+      return selected;
+    },
+    deselect,
     hide() {
       setShow(false);
     },
@@ -779,7 +814,6 @@ export function showSharingPickerPopup(options: {
   excludeMonoforums?: PopupPickUserOptions['excludeMonoforums'],
   excludeBotforums?: PopupPickUserOptions['excludeBotforums'],
   exceptSelf?: PopupPickUserOptions['exceptSelf'],
-  useTopics?: PopupPickUserOptions['useTopics'],
   placeholder?: LangPackKey,
   selfPresence?: LangPackKey,
   multiSelect?: PopupPickUserOptions['multiSelect'],
@@ -794,6 +828,7 @@ export function showSharingPickerPopup(options: {
   return showPickUserPopup({
     titleLangKey: 'ShareWith',
     showTopPeers: true,
+    useTopics: true,
     // Multi-select renders an unlabeled footer button as an empty bar, so give it a Send label by default.
     footerButtonProps: {langKey: 'Send'},
     ...options,

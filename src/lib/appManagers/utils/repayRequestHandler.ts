@@ -24,8 +24,12 @@ type HandleErrorArgs = {
   error: ApiError;
   messageCount: number;
   repayCallback: RepayRequestCallback;
+  /** Whether the refused send was to clear the draft */
+  clearDraft?: boolean;
   paidStars?: number;
   reservationId?: string;
+  /** `false` for one whose files did not upload, or that has no message in the chat to send again from */
+  canResend?: boolean;
 };
 
 export type RepayRequest = {

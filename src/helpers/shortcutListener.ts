@@ -4,9 +4,10 @@ import isModKeyPressed from '@helpers/dom/isModKeyPressed';
 
 const positionKeyRegexp = /^key[a-zA-Z]$/i;
 const latinLetterRegexp = /^[a-z]$/i;
-const nonLatinLetterRegexp = /^(?!\p{Script=Latin})\p{L}$/u;
+// * a Thai key types a vowel sign, an Arabic one two letters; the Turkish ı is Latin, but no letter of a shortcut
+const nonLatinLetterRegexp = /^(?:ı|(?:(?!\p{Script=Latin})[\p{L}\p{M}])+)$/u;
 
-function matchNonMetaKey(event: KeyboardEvent, key: string) {
+export function matchNonMetaKey(event: KeyboardEvent, key: string) {
   if(positionKeyRegexp.test(key)) return event.code.toLowerCase() === key.toLowerCase();
 
   if(event.key.toLowerCase() === key.toLowerCase()) return true;

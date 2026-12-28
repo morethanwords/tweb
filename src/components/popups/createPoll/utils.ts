@@ -1,9 +1,11 @@
+import {refuseScheduleTimeInPast} from '@components/popups/scheduleSendingPopup';
 import type InputField from '@components/inputField';
 import lastItem from '@helpers/array/lastItem';
 import {createMemo} from 'solid-js';
 import {unwrap} from 'solid-js/store';
 import {AttachedMedia, CreatePollContextValue, CreatePollPayload, CreatePollStore, FinalizedAttachedMedia, StorePollOption, SupportedMediaType, useCreatePollContext} from './storeContext';
 import {useCreatePollLimits} from './useCreatePollLimits';
+import type {LangPackKey} from '@lib/langPack';
 import smoothScrollBehavior from '@helpers/dom/smoothScrollBehavior';
 
 
@@ -15,34 +17,33 @@ type CreatePollValidationLimits = {
   maxQuestionLength: number;
 };
 
-export const canSubmitPoll = (store: CreatePollStore, limits: CreatePollValidationLimits) => {
-  if(!store.question) return false;
-  if(store.question.length > limits.maxQuestionLength) return false;
-  if(store.description.length > limits.maxDescriptionLength) return false;
+/** What to tell the user, or `true` when the field at fault says it itself. Empty options are no obstacle: `getFinalPayload` drops them */
+export const getPollProblem = (store: CreatePollStore, limits: CreatePollValidationLimits): LangPackKey | true | undefined => {
+  if(!store.question.trim()) return 'NewPoll.QuestionNeeded';
+  if(store.question.length > limits.maxQuestionLength) return true;
+  if(store.description.length > limits.maxDescriptionLength) return true;
 
-  const trimmedOptions = [...store.pollOptions];
-  if(!checkOptionHasValue(lastItem(trimmedOptions))) trimmedOptions.pop();
+  const options = store.pollOptions.filter(checkOptionHasValue);
+  if(options.length < 2) return 'NewPoll.OptionsNeeded';
+  if(options.some((option) => !option.text.trim())) return 'NewPoll.OptionTextNeeded';
+  if(options.length > limits.maxOptions) return true;
+  if(options.some((option) => option.text.length > limits.maxOptionLength)) return true;
+  if(new Set(options.map((option) => option.text.trim())).size !== options.length) return true;
+  if(store.hasCorrectAnswer && !options.some((option) => option.checked)) return 'NewPoll.CorrectOptionNeeded';
+  if(store.hasCorrectAnswer && store.explanation.length > limits.maxExplanationLength) return true;
 
-  if(trimmedOptions.length < 2) return false;
-  if(trimmedOptions.some((option) => !option.text)) return false;
-  if(store.pollOptions.some((option) => option.attachment?.type === 'pending')) return false;
-  if(store.descriptionAttachment?.type === 'pending') return false;
-  if(store.explanationAttachment?.type === 'pending') return false;
-
-  if(store.pollOptions.length > limits.maxOptions) return false;
-  if(store.pollOptions.some((option) => option.text.length > limits.maxOptionLength)) return false;
-  if(new Set(store.pollOptions.map((option) => option.text)).size !== store.pollOptions.length) return false;
-  if(store.hasCorrectAnswer && !store.pollOptions.some((option) => option.checked)) return false;
-  if(store.hasCorrectAnswer && store.explanation.length > limits.maxExplanationLength) return false;
-
-  return true;
+  if(
+    options.some((option) => option.attachment?.type === 'pending') ||
+    store.descriptionAttachment?.type === 'pending' ||
+    store.explanationAttachment?.type === 'pending'
+  ) return 'NewPoll.MediaUploading';
 };
 
-export const useCanSubmit = () => {
+export const usePollProblem = () => {
   const {store} = useCreatePollContext();
   const {maxOptions, maxQuestionLength, maxDescriptionLength, maxOptionLength, maxExplanationLength} = useCreatePollLimits();
 
-  return createMemo(() => canSubmitPoll(store, {
+  return createMemo(() => getPollProblem(store, {
     maxDescriptionLength: maxDescriptionLength(),
     maxExplanationLength: maxExplanationLength(),
     maxOptionLength: maxOptionLength(),
@@ -83,6 +84,10 @@ export const validateCountryRestriction = (
   countriesElement?.scrollIntoView({behavior: smoothScrollBehavior(), block: 'center'});
   return false;
 };
+
+export const validateEndTime = (store: CreatePollStore) => (
+  !store.durationLimited || store.timeLimit?.type !== 'timestamp' || !refuseScheduleTimeInPast(store.timeLimit.timestamp)
+);
 
 const finalizeAttachment = (attachment: AttachedMedia | undefined): FinalizedAttachedMedia | undefined => {
   if(!attachment || attachment.type === 'pending') return undefined;
@@ -155,7 +160,17 @@ export const useSupportsMedia = () => {
 };
 
 export const checkOptionHasValue = (option: StorePollOption | undefined) => {
-  return !!option?.text || !!option?.attachment;
+  return !!option?.text.trim() || !!option?.attachment;
+};
+
+/** The options with `lines` put after the one at `index`, as many as there is room for; the empty last one gives its place */
+export const addPastedOptions = (options: StorePollOption[], index: number, lines: string[], maxOptions: number) => {
+  const kept = options.length - 1 > index && !checkOptionHasValue(lastItem(options)) ? options.slice(0, -1) : options;
+  const added = lines.slice(0, Math.max(0, maxOptions - kept.length)).map((text): StorePollOption => ({text, entities: []}));
+  return {
+    options: [...kept.slice(0, index + 1), ...added, ...kept.slice(index + 1)],
+    lastAdded: index + added.length
+  };
 };
 
 export const interactableClass = 'form-field-clickable';

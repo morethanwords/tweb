@@ -32,6 +32,7 @@ export const SEND_WHEN_ONLINE_TIMESTAMP = 0x7FFFFFFE;
 export const SERVER_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/bmp', 'image/gif']);
 export const STARS_CURRENCY = 'XTR';
 export const TON_CURRENCY = 'TON';
+export const STAKE_DICE_EMOTICON = '🎲';
 // tdesktop AppConfig::giftResaleNanoTonMax() / giftResaleStarsMax()
 export const STARGIFT_RESALE_DEFAULT_TON_MAX = 1_000_000_000_000_000;
 export const STARGIFT_RESALE_DEFAULT_STARS_MAX = 35_000;

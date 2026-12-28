@@ -8,6 +8,14 @@ const load = async(userAgent: string) => {
   return import('@environment/userAgent');
 };
 
+test.each([
+  ['a Chromebook', `Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) ${CHROME}`, false],
+  ['a Mac', `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${CHROME}`, true]
+])('emoji are drawn by the system on Apple alone: %s', async(_, userAgent, expected) => {
+  await load(userAgent);
+  expect((await import('@environment/emojiSupport')).default).toBe(expected);
+});
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });

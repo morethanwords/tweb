@@ -6,6 +6,8 @@ import {IconTsx} from '@components/iconTsx';
 import SimpleFormField from '@components/simpleFormField';
 import styles from '@components/chat/suggestPostPopup/commonStyles.module.scss';
 import showDatePickerPopup from '@components/popups/datePicker';
+import {oneMonthInSeconds} from '@lib/constants';
+import {useAppConfig} from '@stores/appState';
 import {getServerTimeMs} from '@stores/serverTime';
 
 
@@ -31,9 +33,14 @@ const PublishTimeField = (props: Props) => {
     const minDate = new Date(minTimeDate);
     minDate.setHours(0, 0, 0, 0);
 
+    // * the picker bounds days, not times: the last one is the last that is allowed to its end
+    const maxDate = new Date(now + (useAppConfig().stars_suggested_post_future_max ?? oneMonthInSeconds) * 1000);
+    maxDate.setDate(maxDate.getDate() - 1);
+
     showDatePickerPopup({
       initDate: new Date(minTimeDate),
       minDate,
+      maxDate,
       minTimeDate,
       now: getServerTimeMs,
       withTime: true,

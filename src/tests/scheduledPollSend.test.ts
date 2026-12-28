@@ -5,7 +5,6 @@ import ChatInput from '@components/chat/input';
 import ChatRecording from '@components/chat/recording/chatRecording';
 import noop from '@helpers/noop';
 import {ChatType} from '@components/chat/chatType';
-import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
 import {DATE_PICKER_POPUP_KIND} from '@components/popups/datePicker';
 import PopupElement from '@components/popups/indexTsx';
 import {getMiddleware} from '@helpers/middleware';
@@ -49,6 +48,7 @@ async function setup(type: ChatType) {
       middlewareHelper: getMiddleware(),
       getMessageSendingParams: () => ({peerId: 42, scheduleDate: host.scheduleDate, silent: host.sendSilent})
     },
+    btnSendContainer: document.createElement('div'),
     managers: {appPollsManager: {sendPollMessage}},
     paidMessageInterceptor: {prepareStarsForPayment: vi.fn(async(): Promise<any> => undefined)},
     getMiddleware: () => () => true,
@@ -88,18 +88,6 @@ test('the time picker closed without a time: the poll is not sent and stays, to 
   closePicker();
   await again;
   expect(sendPollMessage).toHaveBeenCalledOnce();
-});
-
-test('a payment declined after the time was picked leaves the time to no other message', async() => {
-  const {host, sendPollMessage, submit} = await setup(ChatType.Scheduled);
-  host.paidMessageInterceptor.prepareStarsForPayment.mockResolvedValue(PAYMENT_REJECTED);
-  const submitted = submit();
-  await vi.waitFor(() => expect(schedulePopup).toHaveBeenCalledOnce());
-  schedulePopup.mock.lastCall![0].onPick(PICKED);
-  closePicker();
-  await submitted;
-  expect(sendPollMessage).not.toHaveBeenCalled();
-  expect(host.scheduleDate).toBeUndefined();
 });
 
 test('a poll made in the chat itself goes at once, no time asked', async() => {

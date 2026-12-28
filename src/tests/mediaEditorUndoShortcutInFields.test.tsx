@@ -65,3 +65,9 @@ test('Ctrl+Z anywhere else undoes the editor\'s step', () => {
   expect(mediaState.history).toHaveLength(0);
   expect(mediaState.redoHistory).toHaveLength(1);
 });
+
+test('Ctrl+Z undoes on a layout that has Z elsewhere', () => {
+  const mediaState = mount();
+  expect(pressKey(document.body, 'z', {code: 'KeyY', ctrlKey: true}).defaultPrevented).toBe(true);
+  expect(mediaState.history).toHaveLength(0);
+});

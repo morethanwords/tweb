@@ -42,7 +42,7 @@ describe('forum conversion: a topic-create update applies the new topic locally'
     };
   }
 
-  function fireTopicCreate(channelId: number, topicServerId: number, title: string) {
+  function fireTopicCreate(channelId: number, topicServerId: number, title: string, fields: object = {}) {
     const idsManager: any = getClient().managers.appMessagesIdsManager;
     getClient().managers.apiUpdatesManager.processLocalUpdate({
       _: 'updateNewChannelMessage',
@@ -56,7 +56,8 @@ describe('forum conversion: a topic-create update applies the new topic locally'
           title,
           icon_color: 0x6FB9F0
         },
-        pFlags: {}
+        pFlags: {},
+        ...fields
       }
     } as any);
     return idsManager.generateMessageId(topicServerId, channelId);
@@ -73,6 +74,27 @@ describe('forum conversion: a topic-create update applies the new topic locally'
     const topic = getClient().managers.dialogsStorage.getForumTopic(peerId as PeerId, encodedTopicId);
     expect(topic).toBeDefined();
     expect((topic as any)?.title).toBe('Control Topic');
+  });
+
+  test.each([
+    {who: 'the account itself', channelId: 990000103, out: true, my: true, unread: 0},
+    {who: 'somebody else', channelId: 990000104, out: undefined, my: false, unread: 1}
+  ])('a topic created by $who can be managed by its author alone', ({channelId, out, my, unread}) => {
+    const peerId = -channelId;
+    makeMegagroup(channelId, 'Forum', true);
+    injectRootDialog(peerId, channelId);
+
+    // * an update by somebody not known here is not applied at all
+    getClient().managers.appUsersManager.saveApiUsers([{_: 'user', id: 1, access_hash: '0', first_name: 'User', pFlags: {}} as any]);
+    const from_id = {_: 'peerUser', user_id: 1};
+    const encodedTopicId = fireTopicCreate(channelId, 43, 'Topic', {from_id, pFlags: out ? {out} : {}});
+
+    const {dialogsStorage} = getClient().managers;
+    const topic = dialogsStorage.getForumTopic(peerId as PeerId, encodedTopicId)!;
+    expect(topic.from_id).toEqual(from_id);
+    expect(topic.unread_count).toBe(unread);
+    expect(topic.read_inbox_max_id).toBe(out ? encodedTopicId : 0);
+    expect(dialogsStorage.canManageTopic(topic)).toBe(my);
   });
 
   test('bug: topic-create arriving while the forum flag is still stale-false is still applied', () => {

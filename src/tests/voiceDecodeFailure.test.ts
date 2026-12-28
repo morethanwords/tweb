@@ -93,8 +93,10 @@ function setup(prepareStarsForPayment = async(): Promise<any> => undefined, star
     draft: () => input.isInputEmpty = () => false,
     reply: () => Object.assign(input, {helperType: 'reply', replyToMsgId: 5})
   };
-  return {recorded, sendRecording, sendFile, onMessageSent, expectOwnDraftClears, input, leave, begin};
+  return {recording, recorded, sendRecording, sendFile, onMessageSent, expectOwnDraftClears, input, leave, begin};
 }
+
+const HOUR = 3600e3;
 
 describe('a recorded voice message', () => {
   test('is sent as recorded when it cannot be decoded for its preview', async() => {
@@ -107,6 +109,15 @@ describe('a recorded voice message', () => {
     expect(onMessageSent).toHaveBeenCalledWith(true, true, false, DICTATION_TURN, false);
     expect(options.clearDraft).toBe(true);
     expect(mocks.setKeepAlive).toHaveBeenLastCalledWith(false);
+  });
+
+  test('is as long as its sound, not as the hour the device slept through it', async() => {
+    const {recording, sendRecording} = setup();
+    mocks.decode.mockRejectedValue('timeout');
+    Object.assign(recording, {recordAccumulatedMs: 0, recordPaused: false, recordStartTime: Date.now() - HOUR});
+    Object.assign(mocks.recorder!, {recordedMs: 20e3});
+
+    expect((await sendRecording()).duration).toBe(20);
   });
 
   test('is sent with its WAV for the preview when it is decoded', async() => {
@@ -258,6 +269,16 @@ describe('a recorded round video', () => {
     expect(sendFile).toHaveBeenCalledOnce();
     expect(sendFile.mock.calls[0][0].clearDraft).toBe(false);
     expect(input.onMessageSent).toHaveBeenCalledWith(true, true, false, DICTATION_TURN, false);
+  });
+
+  test('is no longer than the minute it may last, though the device slept through it for an hour', async() => {
+    mocks.video = true;
+    const {recording, sendFile} = setup();
+    Object.assign(recording, {recordingType: 'video', recordAccumulatedMs: 0, recordPaused: false, recordStartTime: Date.now() - HOUR});
+
+    await mocks.videoRecorder!.ondataavailable!(new Blob(['round'], {type: 'video/mp4'}));
+
+    expect(sendFile.mock.calls[0][0].duration).toBe(60);
   });
 
   test.each([

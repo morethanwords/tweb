@@ -24,7 +24,7 @@ export async function createPasskey() {
   }
 }
 
-export default function showPasskeyPopup(onCreation?: (passkey: Passkey) => void) {
+export default function showPasskeyPopup(onCreation?: (passkey: Passkey) => void, isLimitReached?: boolean) {
   showFeatureDetailsPopup({
     rows: [
       {icon: 'key', title: i18n('Passkey.Row1.Title'), subtitle: i18n('Passkey.Row1.Subtitle')},
@@ -37,7 +37,7 @@ export default function showPasskeyPopup(onCreation?: (passkey: Passkey) => void
     },
     title: i18n('Passkey.Title'),
     subtitle: i18n('Passkey.Subtitle'),
-    buttons: IS_WEB_AUTHN_SUPPORTED ? [{
+    buttons: IS_WEB_AUTHN_SUPPORTED && !isLimitReached ? [{
       text: i18n('Passkey.Create'),
       onClick: async(close) => {
         try {
@@ -54,7 +54,7 @@ export default function showPasskeyPopup(onCreation?: (passkey: Passkey) => void
       isCancel: true,
       isSecondary: true
     }] : [{
-      text: i18n('Passkey.Unsupported'),
+      text: i18n(IS_WEB_AUTHN_SUPPORTED ? 'OK' : 'Passkey.Unsupported'),
       isCancel: true
     }]
   });

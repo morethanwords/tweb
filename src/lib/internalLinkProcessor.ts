@@ -152,19 +152,21 @@ export class InternalLinkProcessor {
   private tagSearchVersion = 0;
   private sendingConfirmPhoneCode = false;
 
-  public showUsernameResolveError(err: ApiError) {
+  public showUsernameResolveError(err: ApiError, managers?: object) {
     if(err.type === 'USERNAME_NOT_OCCUPIED') {
       toastNew({langPackKey: 'NoUsernameFound'});
     } else if(err.type === 'USERNAME_INVALID') {
       toastNew({langPackKey: 'Alert.UserDoesntExists'});
+    } else {
+      toastError(err, 'resolve username error', managers);
     }
   }
 
-  public async resolveLinkUsername(username: string, managers: TabManagers | AppManagers = this.managers) {
+  public async resolveLinkUsername(username: string, managers: TabManagers | AppManagers = bindManagersToSession(this.managers)) {
     try {
       return await managers.appUsersManager.resolveUsername(username);
     } catch(err) {
-      this.showUsernameResolveError(err as ApiError);
+      this.showUsernameResolveError(err as ApiError, managers);
     }
   }
 
@@ -274,18 +276,19 @@ export class InternalLinkProcessor {
 
         const search = parseChatSpecificTag(hashtag);
         const version = ++this.tagSearchVersion;
+        const managers = bindManagersToSession(this.managers);
         return searchByTag({
           query: search.query + ' ',
           username: search.username,
           activateSearch: (query) => appImManager.chat.initSearch({query, focus: true}),
-          resolveUsername: (username) => this.managers.appUsersManager.resolveUsername(username),
+          resolveUsername: (username) => managers.appUsersManager.resolveUsername(username),
           openPeer: (peer) => appImManager.setInnerPeer({
             peerId: peer.id.toPeerId(peer._ !== 'user')
           }),
           isCurrent: () => version === this.tagSearchVersion,
           onResolveError: (err) => {
             appImManager.chat.resetSearch();
-            this.showUsernameResolveError(err as ApiError);
+            this.showUsernameResolveError(err as ApiError, managers);
           }
         });
       }
@@ -1468,8 +1471,7 @@ export class InternalLinkProcessor {
     try {
       chosen = await showSharingPicker2Popup({
         chatRightsActions: ['send_games'],
-        exceptSelf: true,
-        useTopics: true
+        exceptSelf: true
       });
 
       await confirmationPopup({
@@ -1494,8 +1496,8 @@ export class InternalLinkProcessor {
       botId: bot.id,
       shortName
     }).catch((err: ApiError) => {
-      // no message stands for the game until the server sends it, so the chat cannot show that it failed: said here, as tdesktop does; a slow mode wait has its own popup (appImManager)
-      if(err?.type === 'MIDDLEWARE' || err?.type?.startsWith('SLOWMODE_WAIT')) {
+      // no message stands for the game until the server sends it, so the chat cannot show that it failed: said here, as tdesktop does; what has its own popup (showSendError) is said already
+      if(err?.type === 'MIDDLEWARE' || err?.type === 'PEER_FLOOD' || err?.type === 'USER_BANNED_IN_CHANNEL' || err?.type?.startsWith('SLOWMODE_WAIT')) {
         return;
       }
 
@@ -1762,26 +1764,75 @@ export class InternalLinkProcessor {
     return forgetSettledRequest(invoicesBySlug, slug, opening, ended);
   };
 
+  /**
+   * The chat on screen now, for a Mini App to be launched from it later: the app is given the chat its link was pressed
+   * in, wherever the person is by then (as in tdesktop)
+   */
+  private launchWebAppFromHere() {
+    const params = appImManager.chat.getMessageSendingParams();
+    return (options: Partial<RequestWebViewOptions>) => appImManager.chat.openWebApp(options, params);
+  }
+
+  /** The same for a chat that was just being opened for the app: the person may have opened another one meanwhile */
+  private launchWebAppFrom(peerId: PeerId) {
+    return appImManager.chat.peerId === peerId ?
+      this.launchWebAppFromHere() :
+      (options: Partial<RequestWebViewOptions>) => appImManager.chat.openWebApp(options, {peerId});
+  }
+
   public processAttachMenuBotLink = async(link: InternalLink.InternalLinkAttachMenuBot) => {
+    const managers = bindManagersToSession(this.managers);
+    let launchWebApp = this.launchWebAppFromHere();
     const botUsername = link.attach || link.domain || (link.nestedLink as InternalLink.InternalLinkMessage).domain;
-    const user = await this.managers.appUsersManager.resolveUserByUsername(botUsername).catch((): undefined => undefined);
+    let user: User.user | undefined;
+    let error: ApiError | undefined;
+    try {
+      user = await managers.appUsersManager.resolveUserByUsername(botUsername);
+    } catch(err) {
+      missUnlessSessionEnded(err as ApiError);
+      error = err as ApiError;
+    }
+
+    // * the chat the app is launched for is of the account the link was pressed in
+    if(isSessionLeaving(getManagersSession(managers))) return;
 
     let processInternalLinkResult: any;
     if(link.attach !== undefined && link.nestedLink) {
       processInternalLinkResult = this.processInternalLink(link.nestedLink);
     }
 
-    if(!user) {
-      toastNew({langPackKey: 'Alert.UserDoesntExists'});
+    if(error) {
+      this.showUsernameResolveError(error, managers);
       return;
     }
 
-    if(!user.pFlags.bot_attach_menu) {
+    // only a bot has an app: a link naming anyone else opens their chat, as tdesktop does
+    if(link.attach === undefined && link.nestedLink && !user?.pFlags.bot) {
+      return this.processInternalLink(link.nestedLink);
+    }
+
+    if(!user?.pFlags.bot_attach_menu) {
       toastNew({langPackKey: 'BotCantAddToAttachMenu'});
       return;
     }
 
-    processInternalLinkResult && await processInternalLinkResult;
+    if(processInternalLinkResult) {
+      await processInternalLinkResult;
+      const {domain, comment} = link.nestedLink as InternalLink.InternalLinkMessage;
+      // a link to a phone number has no name, and one to a comment opens another chat, the discussion
+      if(domain && !comment) {
+        const peer = await managers.appUsersManager.resolveUsername(domain).catch(missUnlessSessionEnded);
+        // it names nobody, which has been said by now: there is no chat for the app
+        if(!peer) {
+          return;
+        }
+
+        launchWebApp = this.launchWebAppFrom(peer.id.toPeerId(peer._ !== 'user'));
+      } else {
+        launchWebApp = this.launchWebAppFromHere();
+      }
+    }
+
     const attachMenuBot = await appImManager.toggleBotInAttachMenu(user.id, true);
 
     if(link.choose) {
@@ -1802,21 +1853,29 @@ export class InternalLinkProcessor {
 
       const chosenPeerId = await showPickUser3Popup(filteredTypes);
       await appImManager.setInnerPeer({peerId: chosenPeerId});
+      launchWebApp = this.launchWebAppFrom(chosenPeerId);
     }
 
-    appImManager.chat.openWebApp({attachMenuBot, startParam: link.startattach});
+    launchWebApp({attachMenuBot, startParam: link.startattach});
   };
 
   public processWebAppLink = async(link: InternalLink.InternalLinkWebApp) => {
     const managers = bindManagersToSession(this.managers);
+    const launchWebApp = this.launchWebAppFromHere();
     if(link.referer && !await this.useReferer(link.domain, link.referer, managers)) {
       return;
     }
 
-    const user = await managers.appUsersManager.resolveUserByUsername(link.domain).catch((): undefined => undefined);
-    if(!user) {
-      toastNew({langPackKey: 'Alert.UserDoesntExists'});
+    let user: User.user | undefined;
+    try {
+      user = await managers.appUsersManager.resolveUserByUsername(link.domain);
+    } catch(err) {
+      this.showUsernameResolveError(err as ApiError, managers);
       return;
+    }
+
+    if(!user?.pFlags.bot) {
+      return appImManager.openUsername({userName: link.domain});
     }
 
     const botId = user.id;
@@ -1842,7 +1901,7 @@ export class InternalLinkProcessor {
 
       if(!(await confirmIfMasked())) return;
 
-      appImManager.chat.openWebApp({
+      launchWebApp({
         ...commonOptions,
         main: true
       });
@@ -1880,7 +1939,7 @@ export class InternalLinkProcessor {
       });
     }
 
-    appImManager.chat.openWebApp({
+    launchWebApp({
       ...commonOptions,
       attachMenuBot,
       writeAllowed: haveWriteAccess,
@@ -1912,23 +1971,17 @@ export class InternalLinkProcessor {
   public processStoryLink = async(link: InternalLink.InternalLinkStory) => {
     const managers = bindManagersToSession(this.managers);
     const target = getEventTargetElement(window.event);
-    const bubble = target && findUpClassName(target, 'bubble');
+    // a link in the message's text, or in the card's own, may name another story than the card shows
+    const isPressOnCard = !!target?.closest('a, .webpage')?.classList.contains('webpage');
+    const bubble = isPressOnCard && findUpClassName(target, 'bubble');
     if(bubble && bubble.classList.contains('story')) {
       const media = bubble.querySelector('.media-container')?.querySelector<HTMLElement>('img, video');
       if(media) simulateClickEvent(media);
       return;
     }
 
-    let peer: User.user | Chat;
-    try {
-      peer = await managers.appUsersManager.resolveUsername(link.domain);
-    } catch(err) {
-      if((err as ApiError).type === 'USERNAME_NOT_OCCUPIED') {
-        toastNew({langPackKey: 'NoUsernameFound'});
-      } else {
-        console.error(err);
-      }
-
+    const peer = await this.resolveLinkUsername(link.domain, managers);
+    if(!peer) {
       return;
     }
 

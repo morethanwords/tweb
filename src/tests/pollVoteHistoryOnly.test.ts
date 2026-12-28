@@ -7,6 +7,8 @@ import {usePollMutations} from '@components/chat/bubbleParts/pollMessageContent/
 const managers = vi.hoisted(() => ({
   appPollsManager: {sendVote: vi.fn(async() => {}), addPollAnswer: vi.fn(async() => {})}
 }));
+const toastNew = vi.hoisted(() => vi.fn());
+vi.mock('@components/toast', () => ({toastNew}));
 vi.mock('@lib/solidjs/hotReloadGuard', () => ({useHotReloadGuard: () => ({rootScope: {managers}})}));
 
 beforeEach(() => vi.clearAllMocks());
@@ -45,4 +47,15 @@ test.each([
   await answer(pFlags as Record<string, boolean>, isRegularSurface);
   expect(managers.appPollsManager.sendVote).not.toHaveBeenCalled();
   expect(managers.appPollsManager.addPollAnswer).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['POLL_ANSWERS_TOO_MUCH', 'NewPoll.MaxOptions'],
+  ['POLL_ANSWER_DUPLICATE', 'Chat.Poll.OptionDuplicate'],
+  ['MESSAGE_POLL_CLOSED', 'Chat.Poll.OptionClosed'],
+  ['CHAT_WRITE_FORBIDDEN', 'Error.AnError']
+])('an option the server refuses is said: %s', async(type, langPackKey) => {
+  managers.appPollsManager.addPollAnswer.mockRejectedValueOnce({type});
+  await expect(answer({}, true)).rejects.toEqual({type});
+  expect(toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey});
 });

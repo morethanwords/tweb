@@ -2,6 +2,7 @@ import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {Message} from '@layer';
 import pause from '@helpers/schedulers/pause';
+import {answerSending} from '@/tests/helpers/messageSending';
 
 const peerId = (-77 as ChatId).toPeerId(true);
 
@@ -43,13 +44,17 @@ function setup(fail: {upload?: number[], cancel?: number[], uploadMedia?: number
       return {_: 'messageMediaPhoto', pFlags: {}, photo: {_: 'photo', id: '' + (100 + idx), access_hash: '0', file_reference: new Uint8Array(), sizes: []}};
     }
 
+    if(method === 'messages.sendMultiMedia') {
+      return answerSending(params.multi_media.map(({random_id}: any) => random_id));
+    }
+
     return undefined;
   });
 
   Object.assign(manager as any, {
     log: Object.assign(vi.fn(), {bindPrefix: () => Object.assign(vi.fn(), {error: vi.fn()})}),
     apiManager: {invokeApi},
-    apiUpdatesManager: {processUpdateMessage: vi.fn(), processPaidMessageUpdate: vi.fn()},
+    apiUpdatesManager: {processUpdateMessage: vi.fn(), processPaidMessageUpdate: vi.fn(), releaseReservedStars: vi.fn()},
     appPeersManager: {
       getPeerMigratedTo: (): PeerId | undefined => undefined,
       getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: 77, access_hash: '0'})

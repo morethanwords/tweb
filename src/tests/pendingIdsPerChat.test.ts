@@ -288,6 +288,7 @@ test.each([['with', true], ['without', false]])('a message sent at once that the
     return [message];
   });
   pend(groupPeerId, '1');
+  (manager as any).pendingByRandomId['1'].threadId = 7;
 
   (manager as any).onUpdateMessageId({_: 'updateMessageID', id: 5, random_id: '1'});
   const message = {_: 'message', id: 5, peer_id: {_: 'peerChannel', channel_id: 77}, pFlags: {out: true, video_processing_pending: true}, date: 0, message: ''};
@@ -296,7 +297,7 @@ test.each([['with', true], ['without', false]])('a message sent at once that the
   expect(manager.getMessageByPeer(groupPeerId, TEMP_ID)).toBeUndefined();
   expect((manager as any).pendingByRandomId).toEqual({});
   expect(processLocalUpdate).toHaveBeenCalledWith(expect.objectContaining({_: 'updateDeleteChannelMessages', messages: [TEMP_ID]}));
-  expect(dispatchEvent).toHaveBeenCalledWith('sent_to_scheduled', {peerId: groupPeerId, isVideoProcessing: true});
+  expect(dispatchEvent).toHaveBeenCalledWith('sent_to_scheduled', {peerId: groupPeerId, threadId: 7, isVideoProcessing: true});
   const names = dispatchEvent.mock.calls.map(([name]) => name);
   expect(names).not.toContain('message_sent');
   expect(names.includes('scheduled_new')).toBe(isLoaded);

@@ -1,3 +1,5 @@
+import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import {createDelayed} from '@helpers/solid/createDelayed';
 import {createMutation} from '@helpers/solid/createMutation';
 import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
@@ -7,6 +9,19 @@ import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {Accessor} from 'solid-js';
 import {unwrap} from 'solid-js/store';
 import {NewOptionValues} from './utils';
+
+function showAddOptionError(err: ApiError) {
+  const type: string = err?.type ?? '';
+  if(type === 'POLL_ANSWERS_TOO_MUCH') {
+    toastNew({langPackKey: 'NewPoll.MaxOptions'});
+  } else if(type === 'POLL_ANSWER_DUPLICATE') {
+    toastNew({langPackKey: 'Chat.Poll.OptionDuplicate'});
+  } else if(type.includes('POLL_CLOSE')) {
+    toastNew({langPackKey: 'Chat.Poll.OptionClosed'});
+  } else {
+    toastError(err, 'add poll option error');
+  }
+}
 
 type UsePollMutationsArgs = {
   getOverridenMessage: Accessor<Message.message>;
@@ -67,7 +82,7 @@ export function usePollMutations({
 
   const delayedSendVotePending = createDelayed(sendVoteMutation.isPending, false, value => value ? 100 : -1);
 
-  const addOptionMutation = createMutation(async() => {
+  const addOptionMutation = createMutation<void, ApiError>(async() => {
     const {text, entities, attachment} = unwrap(newOption);
     if(isShowingResult() || !text || attachment?.type === 'pending') return;
     const message = getOverridenMessage();
@@ -100,6 +115,8 @@ export function usePollMutations({
     }
 
     onSuccess();
+  }, {
+    onError: showAddOptionError
   });
 
   const wrappedAddOption = wrapAsyncClickHandler(addOptionMutation.mutateAsync);

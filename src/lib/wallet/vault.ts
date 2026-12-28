@@ -395,6 +395,7 @@ export default class WalletVault {
   private deviceKey: CryptoKey | undefined;
   private deviceKeyId: string | undefined;
   private retentionTimeout: number | undefined;
+  private unlockedUntil = 0;
   /** bumped on every lock: work that started before it must not store what it unwrapped */
   public epoch = 0;
 
@@ -429,6 +430,11 @@ export default class WalletVault {
   }
 
   public isUnlocked() {
+    // * the timer stands still while the device sleeps
+    if(this.deviceKey && Date.now() >= this.unlockedUntil) {
+      this.lock();
+    }
+
     return !!this.deviceKey;
   }
 
@@ -626,6 +632,7 @@ export default class WalletVault {
 
     this.deviceKey = key;
     this.deviceKeyId = keyId;
+    this.unlockedUntil = Date.now() + RETENTION;
     clearTimeout(this.retentionTimeout);
     this.retentionTimeout = self.setTimeout(() => this.lock(), RETENTION);
     return true;
@@ -708,11 +715,11 @@ export default class WalletVault {
   }
 
   private requireKey() {
-    if(!this.deviceKey) {
+    if(!this.isUnlocked()) {
       throw new WalletVaultLockedError();
     }
 
-    return this.deviceKey;
+    return this.deviceKey!;
   }
 
   private async requireCurrentKey() {

@@ -65,7 +65,9 @@ const LINK_OVERRIDES = {
   'profile-photo': 'AppEditProfileTab',
   'privacy/forwards': 'AppPrivacyForwardMessagesTab',
   'privacy/voice': 'AppPrivacyVoicesTab',
-  'privacy/messages': 'AppPrivacyMessagesTab'
+  'privacy/messages': 'AppPrivacyMessagesTab',
+  'privacy/gifts': 'AppPrivacyGiftsTab',
+  'privacy/saved-music': 'AppPrivacySavedMusicTab'
 };
 
 const LINK_HIGHLIGHTS = {
@@ -83,6 +85,7 @@ const LINK_HIGHLIGHTS = {
   'privacy/passcode/change': 'PasscodeLock.ChangePasscode',
   'privacy/passcode/auto-lock': 'PasscodeLock.AutoLock',
   'privacy/messages/set-price': 'PaidMessages.SetPrice',
+  'privacy/auto-delete/set-custom': 'AutoDeleteMessages.SetOtherTime',
   'appearance/themes': 'ColorTheme',
   'appearance/stickers-and-emoji/emoji/suggest': 'GeneralSettings.EmojiPrediction'
 };

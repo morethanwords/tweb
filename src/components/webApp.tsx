@@ -1317,7 +1317,7 @@ export default class WebApp {
         }
 
         this.giveWay();
-        hotReloadGuard.appImManager.openUrl(getWebViewTgLink(path_full));
+        hotReloadGuard.appImManager.openUrl(getWebViewTgLink(path_full), true);
       },
       web_app_open_invoice: ({slug}) => {
         if(!this.isOnScreen()) {

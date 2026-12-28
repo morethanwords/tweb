@@ -1,8 +1,15 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {AppPollsManager} from '@appManagers/appPollsManager';
 import {CreatePollContextValue, CreatePollStore} from '@components/popups/createPoll/storeContext';
-import {canSubmitPoll, getFinalPayload, validateCountryRestriction} from '@components/popups/createPoll/utils';
+import {getFinalPayload, getPollProblem, validateCountryRestriction, validateEndTime} from '@components/popups/createPoll/utils';
 import {MessageEntity, Poll, PollAnswer, PollAnswerVoters, PollResults} from '@layer';
+
+const toastNew = vi.hoisted(() => {
+  // * what the popups load as they are imported
+  vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
+  return vi.fn();
+});
+vi.mock('@components/toast', () => ({toast: vi.fn(), toastNew}));
 
 // * full animations, so the scroll to the restriction glides
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => true}}));
@@ -68,19 +75,43 @@ const makeAnswerResult = (
   voters
 });
 
+const LIMITS = {
+  maxDescriptionLength: 2048,
+  maxExplanationLength: 200,
+  maxOptionLength: 100,
+  maxOptions: 12,
+  maxQuestionLength: 255
+};
+
+const makeOptions = (...texts: string[]) => texts.map((text) => ({text, entities: [] as MessageEntity[]}));
+
+describe('what a poll lacks', () => {
+  test.each<[string, Partial<CreatePollStore>, ReturnType<typeof getPollProblem>]>([
+    ['nothing', {pollOptions: makeOptions('One', 'Two', '')}, undefined],
+    ['nothing, with spaces in the field after the last option', {pollOptions: makeOptions('One', 'Two', ' ')}, undefined],
+    ['a question', {question: ''}, 'NewPoll.QuestionNeeded'],
+    ['a question of more than spaces', {question: '  '}, 'NewPoll.QuestionNeeded'],
+    ['a second option', {pollOptions: makeOptions('One', '')}, 'NewPoll.OptionsNeeded'],
+    ['a second option of more than spaces', {pollOptions: makeOptions('One', ' ')}, 'NewPoll.OptionsNeeded'],
+    ['a second option, the first one skipped', {pollOptions: makeOptions('', 'Two', '')}, 'NewPoll.OptionsNeeded'],
+    ['the text of an option with media', {pollOptions: [...makeOptions('One', 'Two'), {text: '', entities: [], attachment: {type: 'sticker', docId: '1'}}]}, 'NewPoll.OptionTextNeeded'],
+    ['media that is ready', {descriptionAttachment: {type: 'pending'}}, 'NewPoll.MediaUploading'],
+    ['the correct option', {hasCorrectAnswer: true}, 'NewPoll.CorrectOptionNeeded'],
+    ['options that differ in more than a space', {pollOptions: makeOptions('One', 'One ')}, true],
+    ['a shorter question', {question: 'a'.repeat(256)}, true],
+    ['a shorter option', {pollOptions: makeOptions('One', 'a'.repeat(101))}, true]
+  ])('%s', (_name, overrides, problem) => {
+    expect(getPollProblem(makeStore(overrides), LIMITS)).toBe(problem);
+  });
+});
+
 describe('poll restrictions', () => {
   test('keeps Create enabled, then reports and scrolls to an empty country restriction', () => {
     const store = makeStore({limitByCountry: true});
     const onError = vi.fn();
     const scrollIntoView = vi.fn();
 
-    expect(canSubmitPoll(store, {
-      maxDescriptionLength: 2048,
-      maxExplanationLength: 200,
-      maxOptionLength: 100,
-      maxOptions: 12,
-      maxQuestionLength: 255
-    })).toBe(true);
+    expect(getPollProblem(store, LIMITS)).toBeUndefined();
     expect(validateCountryRestriction(
       store,
       true,
@@ -117,6 +148,17 @@ describe('poll restrictions', () => {
       limitByCountry: false,
       countriesIso2: []
     });
+  });
+
+  test.each<[string, Partial<CreatePollStore>, boolean]>([
+    ['an end still ahead', {durationLimited: true, timeLimit: {type: 'timestamp', timestamp: 1e10}}, true],
+    ['an end that came while the poll was being written', {durationLimited: true, timeLimit: {type: 'timestamp', timestamp: 1000}}, false],
+    ['a duration, counted from the sending', {durationLimited: true, timeLimit: {type: 'duration', duration: 60}}, true],
+    ['a passed end that was switched off', {durationLimited: false, timeLimit: {type: 'timestamp', timestamp: 1000}}, true]
+  ])('%s: the poll can be created: %s', (_name, overrides, expected) => {
+    toastNew.mockClear();
+    expect(validateEndTime(makeStore(overrides))).toBe(expected);
+    expect(toastNew).toHaveBeenCalledTimes(expected ? 0 : 1);
   });
 
   test('merges sparse min results by option without losing full-result state', () => {

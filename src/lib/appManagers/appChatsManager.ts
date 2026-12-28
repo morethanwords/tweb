@@ -31,6 +31,7 @@ import {getStickerSetInputById} from '@lib/appManagers/utils/stickers/getSticker
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
 import isChannelInNews from '@appManagers/utils/chats/isChannelInNews';
+import canManageDirectMessages from '@appManagers/utils/chats/canManageDirectMessages';
 import KeyedQueue from '@appManagers/utils/keyedQueue';
 import type {ForumLayout} from '@appManagers/utils/chats/getForumLayout';
 
@@ -599,13 +600,7 @@ export class AppChatsManager extends AppManager {
   }
 
   public canManageDirectMessages(chatId: ChatId) {
-    let chat = this.getChat(chatId);
-    if(chat?._ !== 'channel') return false;
-
-    if(chat?.pFlags?.monoforum && chat?.linked_monoforum_id) chat = this.getChat(chat.linked_monoforum_id);
-    if(chat?._ !== 'channel') return false;
-
-    return !!(chat.admin_rights?.pFlags?.manage_direct_messages);
+    return canManageDirectMessages(chatId, (chatId) => this.getChat(chatId));
   }
 
   /** Nothing when the server does not say. */

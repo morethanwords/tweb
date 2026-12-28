@@ -50,12 +50,17 @@ describe('messages refused together and paid for again', () => {
   }
 
   async function forward() {
-    const {manager, invokeApiAfter, forwarded} = makeForwardingManager(fromPeerId, [1, 2, 3]);
+    const originals = [1, 2, 3];
+    const {manager, invokeApiAfter, forwarded} = makeForwardingManager(fromPeerId, originals);
     const h = harness(manager);
     invokeApiAfter.mockRejectedValueOnce(refusal);
     await manager.forwardMessages({peerId, fromPeerId, mids: [1, 2, 3]}).catch(noop);
 
-    return {...h, again: () => forwarded()[1]};
+    return {
+      ...h,
+      deleteOriginals: (...mids: number[]) => mids.forEach((mid) => originals.splice(originals.indexOf(mid), 1)),
+      again: () => forwarded()[1]
+    };
   }
 
   test('an album goes without the file deleted since, and costs as much less', async() => {
@@ -78,14 +83,24 @@ describe('messages refused together and paid for again', () => {
     expect(again().multi_media[0].message).toBe('');
   });
 
-  test('a forward goes without the message deleted since, and costs as much less', async() => {
-    const {deleteMessage, payAgain, again} = await forward();
-    deleteMessage(1);
-    expect(await payAgain()).toBe(2);
+  test.each<[string, (sent: Awaited<ReturnType<typeof forward>>) => void]>([
+    ['the message', ({deleteMessage}) => deleteMessage(1)],
+    ['the message whose original was', ({deleteOriginals}) => deleteOriginals(2)]
+  ])('a forward goes without %s deleted since, and costs as much less', async(_name, deleteOne) => {
+    const sent = await forward();
+    deleteOne(sent);
+    expect(await sent.payAgain()).toBe(2);
 
-    expect(again().id).toEqual([1, 3]);
-    expect(again().random_id).toHaveLength(2);
-    expect(again().allow_paid_stars).toBe(PRICE * 2);
+    expect(sent.again().id).toEqual([1, 3]);
+    expect(sent.again().random_id).toHaveLength(2);
+    expect(sent.again().allow_paid_stars).toBe(PRICE * 2);
+  });
+
+  test('a forward whose originals were all deleted since is not sent, and costs nothing', async() => {
+    const {deleteOriginals, payAgain, again} = await forward();
+    deleteOriginals(1, 2, 3);
+    expect(await payAgain()).toBe(0);
+    expect(again()).toBeUndefined();
   });
 
   test.each([['an album', album], ['a forward', forward]])('%s with nothing deleted goes whole', async(_name, send) => {

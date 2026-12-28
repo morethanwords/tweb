@@ -1,3 +1,4 @@
+import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
 import {AnimationItemGroup} from '@components/animationIntersector';
 import {AppMediaViewerStaticTargetType} from '@components/mediaViewer/static';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
@@ -465,7 +466,10 @@ export const PollMessageContent =
           fromId: props.message.fromId ?? props.peerId,
           timestamp: props.message.date,
           peerId: props.message.peerId ?? props.peerId,
-          mid: props.message.mid
+          // * what is forwarded by it: under the id of a scheduled message the chat has another one, and a message on its way has none
+          mid: isRegularPollMessage(props.message, props.isRegularSurface) && !isLocalMessage(props.message) ?
+            props.message.mid :
+            undefined
         };
       };
 

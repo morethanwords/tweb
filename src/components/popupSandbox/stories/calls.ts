@@ -1,6 +1,7 @@
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
+import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import CALL_STATE from '@lib/calls/callState';
 import type {AvailableReaction, Document, GroupCall, GroupCallParticipant, GroupCallParticipantVideo, MessageEntity, TextWithEntities} from '@layer';
@@ -603,6 +604,21 @@ defineStories('Calls', [
         participantPeerIds: [ctx.peer('private'), ctx.peer('bot')],
         participantsCount: 5
       }).catch(() => {});
+    }
+  },
+  {
+    id: 'call/conferenceOver',
+    fixtureOnly: true,
+    title: 'A conference that is over: a new one with its people',
+    open: async(ctx) => {
+      const {default: pickConferenceInvitees} = await import('@components/groupCall/pickConferenceInvitees');
+      void pickConferenceInvitees({
+        managers: rootScope.managers as any,
+        accountNumber: getCurrentAccount(),
+        excludePeerIds: [],
+        occupiedSlots: 1,
+        againPeerIds: videoChatUsers.slice(0, 2).map((user) => user.id.toPeerId())
+      }).then((peerIds) => (window as any).conferenceOverPicked = peerIds);
     }
   },
   {

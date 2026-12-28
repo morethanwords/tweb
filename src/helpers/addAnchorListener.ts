@@ -41,6 +41,7 @@ type InternalLinkAnchorType =
   | 'contact'
   | 'proxy'
   | 'socks'
+  | 'webproxy'
   | 'confirmphone'
   | 'unknownDeepLink'
   | 'sendgrams'

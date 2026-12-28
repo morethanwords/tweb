@@ -1,5 +1,6 @@
 import bigInt from 'big-integer';
 import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
+import isBirthdayOnDate from '@helpers/date/isBirthdayOnDate';
 import {Birthday, Chat, InputInvoice, Message, StarGift, StarGiftAttribute, StarGiftAttributeId, TextWithEntities, User} from '@layer';
 import {MyPremiumGiftOption, MyStarGift} from '@appManagers/appGiftsManager';
 import {STARS_CURRENCY} from '@appManagers/constants';
@@ -97,7 +98,7 @@ function isBirthdayNearby(birthday?: Birthday) {
   return [-1, 0, 1].some((offset) => {
     const date = new Date(now);
     date.setDate(date.getDate() + offset);
-    return birthday.day === date.getDate() && birthday.month === date.getMonth() + 1;
+    return isBirthdayOnDate(birthday, date);
   });
 }
 

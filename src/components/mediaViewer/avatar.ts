@@ -9,7 +9,7 @@ import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import overlayAvatarVideoOnMover from '@components/mediaViewer/avatarVideo';
 import {i18n} from '@lib/langPack';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
-import {getPeerProfilePhotoActions, reportProfilePhoto, setMainProfilePhoto} from '@components/mediaViewer/profilePhotoActions';
+import {getPeerProfilePhotoActions, isPeerCurrentPhoto, reportProfilePhoto, setMainProfilePhoto} from '@components/mediaViewer/profilePhotoActions';
 import noop from '@helpers/noop';
 
 type AppMediaViewerAvatarTargetType = {element?: HTMLElement | null, photoId: Photo.photo['id'], photo?: Photo.photo};
@@ -17,6 +17,7 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
   public peerId: PeerId;
   protected btnMenuDelete: ButtonMenuItemOptionsVerifiable;
   private canDeletePromise: Promise<boolean>;
+  private canDeletePhoto = false;
   private videoAvatarCleanup?: () => void;
   private fallbackPhotoId?: Photo.photo['id'];
   private photoActions: ReturnType<typeof getPeerProfilePhotoActions>;
@@ -59,7 +60,7 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
       className: 'danger',
       text: 'Delete',
       onClick: this.onDeleteClick,
-      verify: () => this.getCanDelete()
+      verify: () => this.canDeletePhoto
     }], [btnMenuSetMain, btnMenuReport]);
 
     this.setListeners();
@@ -179,7 +180,9 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
     }
 
     if(this.isAskedTooLate()) return;
-    this.buttons.delete.classList.toggle('hide', !canDelete);
+    // * only one's own earlier photos are deleted by id: for anyone else it takes off the current one, whichever is open
+    this.canDeletePhoto = canDelete && (this.peerId === rootScope.myId || isPeerCurrentPhoto(this.peerId, photo.id));
+    this.buttons.delete.classList.toggle('hide', !this.canDeletePhoto);
     this.photoActions = getPeerProfilePhotoActions({
       peerId: this.peerId,
       photoId: photo.id,

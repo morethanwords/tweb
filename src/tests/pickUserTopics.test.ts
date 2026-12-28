@@ -1,9 +1,12 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
+import type {ForumTopic} from '@layer';
 
 const mocks = vi.hoisted(() => ({
-  selectors: [] as any[]
+  selectors: [] as any[],
+  firstRender: undefined as Promise<void> | undefined,
+  topics: [] as any[]
 }));
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
@@ -24,6 +27,7 @@ vi.mock('@components/appSelectPeers', async(importOriginal) => {
       multiSelectWasHidden: options.multiSelect === 'hidden',
       onChange: options.onChange,
       press: (peerId: PeerId) => options.onSelect(peerId, true, {isTrusted: true}),
+      load: () => options.getMoreCustom('', () => true),
       checkForTriggers: vi.fn(),
       loadFirst: vi.fn(),
       clearInput: vi.fn(),
@@ -31,12 +35,12 @@ vi.mock('@components/appSelectPeers', async(importOriginal) => {
     });
     mocks.selectors.push(selector);
     // * as the real one does, not before it is constructed
-    Promise.resolve().then(() => options.onFirstRender());
+    (mocks.firstRender ?? Promise.resolve()).then(() => options.onFirstRender());
     return selector;
   }};
 });
 
-import showPickUserPopup from '@components/popups/pickUser';
+import showPickUserPopup, {showSharingPickerPopup} from '@components/popups/pickUser';
 import PopupElement from '@components/popups/indexTsx';
 import apiManagerProxy from '@lib/apiManagerProxy';
 
@@ -51,7 +55,8 @@ const managers = {
     isMonoforum: async(peerId: PeerId) => peerId === DIRECT_MESSAGES
   },
   dialogsStorage: {
-    getDialogs: async() => ({dialogs: [] as any[], isEnd: true})
+    getDialogs: async() => ({dialogs: mocks.topics, isEnd: true}),
+    canManageTopic: async(topic: ForumTopic.forumTopic) => !!topic.pFlags.my
   },
   monoforumDialogsStorage: {
     getDialogs: async() => ({dialogs: [] as any[], isEnd: true})
@@ -73,7 +78,8 @@ function goBack() {
 }
 
 beforeEach(() => {
-  mocks.selectors.length = 0;
+  mocks.selectors.length = mocks.topics.length = 0;
+  mocks.firstRender = undefined;
   PopupElement.MANAGERS = managers;
   Object.assign(apiManagerProxy, {
     isForum: (peerId: PeerId) => peerId === FORUM,
@@ -124,4 +130,96 @@ test('a choice of one that was refused does not go along with the next one', asy
   await vi.waitFor(() => expect(last().getSelected()).toEqual([]));
   last().addBatch([PERSON]);
   await vi.waitFor(() => expect(sent).toEqual([[`${FRIEND}`], [`${PERSON}`]]));
+});
+
+test.each([
+  ['in the list of chats', false],
+  ['with a forum\'s topics open', true]
+])('who was sent to leaves the choice, and the others stay for another try (%s)', async(_, isTopicsOpen) => {
+  const {handle, onSelect} = pick();
+  const chats = last();
+  const topic = `${FORUM}_5`, otherTopic = `${FORUM}_6`;
+  chats.addBatch([FRIEND, PERSON]);
+  const topics = await openList(chats, FORUM);
+  topics.addBatch([topic, otherTopic]);
+  if(!isTopicsOpen) goBack();
+
+  handle.deselect([`${FRIEND}`, topic]);
+  expect((isTopicsOpen ? topics : chats).getSelected()).toEqual([PERSON, otherTopic]);
+  await handle.finalize();
+  expect(new Set(onSelect.mock.calls[0][0].map(({key}: {key: string}) => key))).toEqual(new Set([`${PERSON}`, otherTopic]));
+});
+
+test('a chat chosen while a forum\'s topics were loading is in the choice shown with them, and can leave it', async() => {
+  const {handle} = pick();
+  const chats = last();
+  chats.addBatch([FRIEND]);
+  let show!: () => void;
+  mocks.firstRender = new Promise((resolve) => show = resolve);
+
+  const opening = openList(chats, FORUM);
+  await vi.waitFor(() => expect(mocks.selectors.length).toBe(2));
+  chats.addBatch([PERSON]);
+  chats.removeBatch([FRIEND]);
+  show();
+
+  const topics = await opening;
+  expect(topics.getSelected()).toEqual([PERSON]);
+  handle.deselect([`${PERSON}`]);
+  expect(handle.getSelected()).toEqual([]);
+});
+
+test('a forum pressed twice while its topics load opens one list of them, left by one step back', async() => {
+  const {handle} = pick();
+  const chats = last();
+  let show!: () => void;
+  mocks.firstRender = new Promise((resolve) => show = resolve);
+  chats.press(FORUM);
+  chats.press(FORUM);
+  await vi.waitFor(() => expect(mocks.selectors.length).toBe(3));
+  show();
+
+  const isInTopics = () => !!document.querySelector('.popup-forward .animated-close-icon.state-back');
+  await vi.waitFor(() => expect(isInTopics()).toBe(true));
+  const [, first, topics] = mocks.selectors;
+  await vi.waitFor(() => expect(first.container.isConnected).toBe(false));
+  topics.addBatch([`${FORUM}_5`]);
+  goBack();
+  expect(isInTopics()).toBe(false);
+  expect(handle.getSelected()).toMatchObject([{peerId: FORUM, threadId: 5}]);
+});
+
+test('a search that finds no more topics is over, though the forum is not loaded in full', async() => {
+  vi.spyOn(managers.dialogsStorage, 'getDialogs').mockResolvedValue({dialogs: [], isEnd: false});
+  pick();
+  await expect((await openList(last(), FORUM)).load()).resolves.toEqual({result: [], isEnd: true});
+});
+
+test('what is chosen among a forum\'s topics is told of at once', async() => {
+  const onChange = vi.fn();
+  const {handle} = pick({onChange});
+
+  const topics = await openList(last(), FORUM);
+  topics.addBatch([`${FORUM}_5`]);
+  expect(onChange).toHaveBeenLastCalledWith(1, [{key: `${FORUM}_5`, add: true}]);
+  expect(handle.getSelected()).toMatchObject([{peerId: FORUM, threadId: 5}]);
+});
+
+test('a closed topic is offered only to those who may reopen it', async() => {
+  const topic = (id: number, pFlags: ForumTopic.forumTopic['pFlags']) => ({_: 'forumTopic', id, pFlags} as ForumTopic.forumTopic);
+  mocks.topics.push(topic(1, {}), topic(2, {closed: true}), topic(3, {closed: true, my: true}));
+  pick();
+
+  const topics = await openList(last(), FORUM);
+  await expect(topics.load()).resolves.toEqual({result: [1, 3], isEnd: true});
+});
+
+test('sharing into a forum asks for its topic', async() => {
+  const onSelect = vi.fn();
+  // * without the top peers: their place is by the search field, which the selector here has not
+  showSharingPickerPopup({onSelect, showTopPeers: false} as Parameters<typeof showSharingPickerPopup>[0]);
+
+  (await openList(last(), FORUM)).addBatch([`${FORUM}_5`]);
+  await vi.waitFor(() => expect(onSelect).toHaveBeenCalled());
+  expect(onSelect.mock.calls[0][0]).toMatchObject([{peerId: FORUM, threadId: 5}]);
 });

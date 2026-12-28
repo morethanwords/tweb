@@ -91,6 +91,8 @@ export async function createVideoSource(url: string, middleware?: Middleware) {
   });
 
   await onMediaLoad(video);
+  // * no picture (sound alone in an .mp4, a codec the browser lacks): no frame would ever come
+  if(!video.videoWidth) throw new Error('video has no picture');
 
   await deferred;
 

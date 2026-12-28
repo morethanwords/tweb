@@ -26,7 +26,7 @@ import getChatMembersString from '@components/wrappers/getChatMembersString';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
 import {ChannelParticipant, ChannelParticipantsFilter, ChannelsChannelParticipants, Chat, ChatFull, ChatParticipant, User} from '@layer';
 import canSendToUser from '@appManagers/utils/users/canSendToUser';
-import hasRights from '@appManagers/utils/chats/hasRights';
+import hasRights, {isSendRight} from '@appManagers/utils/chats/hasRights';
 import getDialogIndex from '@appManagers/utils/dialogs/getDialogIndex';
 import Section, {appendSectionContent, SectionName, SectionOptions, SectionParts} from '@components/section';
 import classNames from '@helpers/string/classNames';
@@ -847,7 +847,8 @@ export default class AppSelectPeers {
   private async filterByRights(peerId: PeerId) {
     const peer = apiManagerProxy.getPeer(peerId);
     if(peerId.isUser()) {
-      return this.chatRightsActions[0] !== 'send_plain' || canSendToUser(peer as User.user);
+      const isSending = this.chatRightsActions.some(isSendRight);
+      return !isSending || canSendToUser(peer as User.user);
     } else if(this.chatRightsActions.every((action) => hasRights(peer as Chat.chat, action))) {
       return true;
     }
@@ -1020,9 +1021,7 @@ export default class AppSelectPeers {
       return;
     }
 
-    if(isEnd) {
-      this.loadedWhat.custom = true;
-    }
+    this.loadedWhat.custom = !!isEnd;
   }
 
   checkForTriggers = () => {

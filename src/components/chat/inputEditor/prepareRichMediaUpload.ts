@@ -3,6 +3,7 @@ import {MAX_EDITABLE_VIDEO_SIZE} from '@components/mediaEditor/support';
 import {IS_MOV_SUPPORTED} from '@environment/videoSupport';
 import photoUploadPreparation, {encodePreparedPhoto} from '@helpers/canvas/photoUploadPreparation';
 import getFileMimeType from '@helpers/files/getFileMimeType';
+import getKnownDuration from '@helpers/getKnownDuration';
 import getGifDuration from '@helpers/getGifDuration';
 import gifToVideo, {canConvertGifToVideo} from '@helpers/gifToVideo';
 import movToVideo, {isConvertibleMov} from '@helpers/movToVideo';
@@ -81,7 +82,7 @@ async function prepareVideo(file: File): Promise<SendFileDetails> {
     await onMediaLoad(video);
     return {
       file,
-      duration: Math.floor(video.duration),
+      duration: Math.floor(getKnownDuration(video.duration)),
       height: video.videoHeight,
       width: video.videoWidth
     };

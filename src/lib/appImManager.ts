@@ -104,12 +104,13 @@ import {CallAccount, captureCallAccount, showCallAccount} from '@lib/calls/callA
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import groupCallsController from '@lib/calls/groupCallsController';
 import {chooseGroupCallJoinAs, confirmGroupCallJoin} from '@components/groupCall/joinAs';
+import pickConferenceInvitees, {getConferenceFreeSlots} from '@components/groupCall/pickConferenceInvitees';
 import showConferenceJoinPopup from '@components/call/conferenceJoinPopup';
 import conferenceInvitesController from '@lib/calls/conferenceInvitesController';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import callsController from '@lib/calls/callsController';
 import preloadCallAssets from '@lib/calls/helpers/preloadCallAssets';
-import getConferenceInviteErrorLangKey from '@lib/calls/conferenceInviteError';
+import getConferenceInviteErrorLangKey, {isConferenceInviteInvalidError} from '@lib/calls/conferenceInviteError';
 import {groupCallToInput} from '@lib/calls/helpers/groupCallUpdates';
 import sameInputGroupCall from '@lib/calls/helpers/sameInputGroupCall';
 import getFilesFromEvent from '@helpers/files/getFilesFromEvent';
@@ -295,6 +296,8 @@ export type JoinConferenceOptions = {
   confirmed?: boolean,
   /** The confirmation names who invited us, as tdesktop names the message's sender (window_session_controller.cpp:1023) */
   inviterPeerId?: PeerId,
+  /** Who the call was with: once it is over, or nobody is left in it, a new one with them is offered, as on Android */
+  peerIds?: PeerId[],
   /** A ringing invitation's account, which the tab may no longer show; the tab's when left out */
   account?: CallAccount
 };
@@ -349,6 +352,7 @@ export class AppImManager extends EventListenerBase<{
   peer_leaving_canceled: (chat: Chat) => void,
   peer_ready: (chat: Chat) => void,
   tab_changing: (tabId: number) => void,
+  web_app_opened: () => void,
   premium_toggle: (premium: boolean) => void
 }> {
   public columnEl = document.getElementById('column-center') as HTMLDivElement;
@@ -379,6 +383,7 @@ export class AppImManager extends EventListenerBase<{
 
   private joinChatFlowsByQueryId = new Map<string, JoinChatFlow>();
   private callTransitions = callTransitionCoordinator;
+  private isOfferingConference = false;
 
   private topbarCall: TopbarCallController;
   private chatAudio: ChatAudioController;
@@ -799,15 +804,27 @@ export class AppImManager extends EventListenerBase<{
         const {accountNumber} = options;
         const {peerId} = options.message;
         const managers = createProxiedManagersForAccount(accountNumber);
-        const isForum = await managers.appPeersManager.isForum(peerId);
+        const [isForum, isBotforum] = await Promise.all([
+          managers.appPeersManager.isForum(peerId),
+          managers.appPeersManager.isBotforum(peerId)
+        ]);
+        const isColumnShown = this.isChatColumnShown();
         // * a chat opened whole has our scheduled message in sight, whatever thread or saved dialog it is in;
         // * on the screen of scheduled ones this also keeps "Send Now" quiet
-        const isInSight = !options.peerReaction && !this.chat.threadId && this.isChatColumnShown() && isOwnScheduledMessage(options.message, rootScope.myId);
-        const threadId = isInSight ? undefined : getMessageThreadId(options.message, {isForum});
+        const isInSight = !options.peerReaction && !this.chat.threadId && !this.chat.monoforumThreadId && isColumnShown && isOwnScheduledMessage(options.message, rootScope.myId);
+        const threadId = isInSight ? undefined : getMessageThreadId(options.message, {isForum, isBotforum});
 
         if(isNotificationOfOpenChat(
-          {accountNumber, peerId, threadId},
-          {accountNumber: getCurrentAccount(), peerId: this.chat.peerId, threadId: this.chat.threadId, idle: idleController.isIdle}
+          {accountNumber, peerId, threadId, hasTopics: isForum || isBotforum},
+          {
+            accountNumber: getCurrentAccount(),
+            peerId: this.chat.peerId,
+            type: this.chat.type,
+            threadId: this.chat.threadId,
+            monoforumThreadId: this.chat.monoforumThreadId,
+            // * on a phone the chat gone back from is still the current one
+            idle: idleController.isIdle || !isColumnShown
+          }
         )) {
           return;
         }
@@ -854,15 +871,7 @@ export class AppImManager extends EventListenerBase<{
         return;
       }
 
-      const currentTab = apiManagerProxy.getTabState();
-      const accountOtherTabs = apiManagerProxy.getAllTabStates().filter((tab) =>
-        tab.accountNumber === currentTab.accountNumber &&
-        tab.id !== currentTab.id
-      );
-      if(
-        !currentTab.idleStartTime ||
-        accountOtherTabs.every((tab) => (tab.idleStartTime || Infinity) < currentTab.idleStartTime)
-      ) {
+      if(apiManagerProxy.isLeastIdleTab()) {
         this.audioAssetPlayer.playWithThrottle({name: 'message_sent', volume: 0.2}, 300);
       }
     });
@@ -1485,12 +1494,13 @@ export class AppImManager extends EventListenerBase<{
       if(link) safeWindowOpen(link);
       return !!link;
     };
-    // a request the server refused opens the link all the same, as tdesktop does (but for an account left meanwhile)
+    // a request the server refused opens the link all the same, as tdesktop does (but for an account left meanwhile).
+    // A login agreed to from a link and refused does not: the site would open as if it had gone through
     const onRefused = (open: () => void, isRequest?: boolean) => (err: ApiError) => {
       // an expired link still opens from a button when the login could not even be asked for
       if(err?.type === 'URL_EXPIRED' && !(isRequest && mid)) {
         if(!isSessionLeaving(session)) toastNew({langPackKey: 'BotAuthLoggedInFailNoDomain'});
-      } else if(isLaunchUrl) {
+      } else if(isLaunchUrl || !(isRequest || mid)) {
         toastError(err, 'url auth', managers);
       } else if(err?.type !== 'MIDDLEWARE') {
         open();
@@ -1505,7 +1515,7 @@ export class AppImManager extends EventListenerBase<{
       }
 
       const isAccepted = acceptedResult._ === 'urlAuthResultAccepted';
-      if(isLaunchUrl && !isAccepted) {
+      if(!mid && !isAccepted) {
         toastError(undefined, 'url auth not accepted', managers);
         return;
       }
@@ -1621,7 +1631,7 @@ export class AppImManager extends EventListenerBase<{
           return;
         }
 
-        // the link opens whatever the answer, as tdesktop's UrlAuthBox does: a refusal, or the question asked again,
+        // a button's link opens whatever the answer, as tdesktop's UrlAuthBox does: a refusal, or the question asked again,
         // opens it as it is
         return managers.appSeamlessLoginManager.acceptUrlAuth(
           url,
@@ -2365,21 +2375,14 @@ export class AppImManager extends EventListenerBase<{
     });
   }
 
-  public openUsername(options: {
+  public async openUsername(options: {
     userName: string
   } & Omit<ChatSetPeerOptions, 'peerId'>) {
     const {userName} = options;
-    return this.managers.appUsersManager.resolveUsername(userName).then((peer) => {
-      return this.op({
-        peer,
-        ...options
-      });
-    }, (err: ApiError) => {
-      if(err.type === 'USERNAME_NOT_OCCUPIED') {
-        toastNew({langPackKey: 'NoUsernameFound'});
-      } else if(err.type === 'USERNAME_INVALID') {
-        toastNew({langPackKey: 'Alert.UserDoesntExists'});
-      }
+    const peer = await internalLinkProcessor.resolveLinkUsername(userName, bindManagersToSession(this.managers));
+    return peer && this.op({
+      peer,
+      ...options
     });
   }
 
@@ -2654,11 +2657,13 @@ export class AppImManager extends EventListenerBase<{
   }
 
   /** The conference-call counterpart of `joinGroupCall` and the single policy entry point: it owns the support gate, the leave-current-call confirmation, the same-call short-circuit and the dead-link error UX, so the link/anchor sites stay dumb */
-  public joinConference(input: InputGroupCall, options?: JoinConferenceOptions): Promise<void> {
+  public async joinConference(input: InputGroupCall, options: JoinConferenceOptions = {}): Promise<void> {
     preloadCallAssets();
     // the account it is joined on: the tab can switch to another while this waits its turn
-    options = {...options, account: options?.account ?? captureCallAccount(this.managers)};
-    return this.callTransitions.run(() => this.joinConferenceInternal(input, options));
+    const account = options.account ?? captureCallAccount(this.managers);
+    const isOver = await this.callTransitions.run(() => this.joinConferenceInternal(input, {...options, account}));
+    // out of the queue, where an incoming call to answer would wait for the people to be picked
+    if(isOver && options.peerIds) await this.offerNewConference(account, options.peerIds);
   }
 
   /** `invite` seeds it with people the way tdesktop's `startOrJoinConferenceCall({.invite})` does: the call is created first and each person is then called into it, one server verdict per person. `confirm` is what the New Call screen turns off: picking people there IS the confirmation */
@@ -2724,7 +2729,27 @@ export class AppImManager extends EventListenerBase<{
     await showConferenceInviteResultToast(result);
   }
 
-  private async joinConferenceInternal(input: InputGroupCall, options?: JoinConferenceOptions): Promise<void> {
+  private async offerNewConference(account: CallAccount, againPeerIds: PeerId[]) {
+    // * the second press of a double one
+    if(this.isOfferingConference) return;
+    this.isOfferingConference = true;
+    const peerIds = await pickConferenceInvitees({
+      managers: account.managers,
+      accountNumber: account.accountNumber,
+      excludePeerIds: [account.myId],
+      occupiedSlots: 1,
+      againPeerIds
+    }).finally(() => {
+      this.isOfferingConference = false;
+    });
+    if(peerIds) {
+      const invite = peerIds.map((peerId) => ({peerId}));
+      await this.callTransitions.run(() => this.createConferenceInternal(account, {invite, confirm: false}));
+    }
+  }
+
+  /** @returns whether the call turned out to be over */
+  private async joinConferenceInternal(input: InputGroupCall, options?: JoinConferenceOptions): Promise<boolean | void> {
     if(!IS_GROUP_CALL_SUPPORTED) {
       toastNew({langPackKey: 'ConferenceCall.Unsupported'});
       return;
@@ -2742,22 +2767,31 @@ export class AppImManager extends EventListenerBase<{
     // resolve that has to happen anyway brings them along.
     let participantPeerIds: PeerId[] = [];
     let participantsCount = 0;
+    let isOver = false;
     if(input._ !== 'inputGroupCall') {
       try {
         const preview = await account.managers.appGroupCallsManager.resolveConferenceCallPreview(input);
         const resolved = preview.call;
         if(resolved._ === 'groupCallDiscarded') {
-          toastNew({langPackKey: 'InviteExpired'});
+          isOver = true;
+        } else {
+          canonicalInput = groupCallToInput(resolved);
+          participantPeerIds = preview.participantPeerIds;
+          participantsCount = resolved.participants_count;
+        }
+      } catch(err) {
+        this.log.error('resolveConferenceCall failed', err);
+        isOver = isConferenceInviteInvalidError(err);
+        if(!isOver) {
+          toastNew({langPackKey: getConferenceInviteErrorLangKey(err)});
           return;
         }
-        canonicalInput = groupCallToInput(resolved);
-        participantPeerIds = preview.participantPeerIds;
-        participantsCount = resolved.participants_count;
-      } catch(err) {
-        toastNew({langPackKey: getConferenceInviteErrorLangKey(err)});
-        this.log.error('resolveConferenceCall failed', err);
-        return;
       }
+    }
+
+    if(isOver) {
+      if(!options?.peerIds) toastNew({langPackKey: 'InviteExpired'});
+      return true;
     }
 
     // Don't rejoin a call we're already in: the Join affordances (pinned bar, web-page preview, invite service message)
@@ -2772,6 +2806,17 @@ export class AppImManager extends EventListenerBase<{
       canonicalInput._ === 'inputGroupCall' && currentCallInput &&
       sameInputGroupCall(canonicalInput, currentCallInput)) {
       showOngoingCall(currentCall);
+      return;
+    }
+
+    // * nobody is left in it: a new one, as on Android. After the check above: the server may have dropped us from a call that is reconnecting here
+    if(options?.peerIds && !participantsCount && !participantPeerIds.length) {
+      return true;
+    }
+
+    const {conference_call_size_limit: sizeLimit} = await account.managers.apiManager.getAppConfig();
+    if(!getConferenceFreeSlots(sizeLimit, participantsCount)) {
+      toastNew({langPackKey: 'ConferenceCall.Full'});
       return;
     }
 
@@ -4062,7 +4107,7 @@ export class AppImManager extends EventListenerBase<{
   }
 
   /** The page mirrors the chat already, so no round trip to the worker before the chat starts opening (on a busy main thread it waits for a whole frame). A peer the page does not know asks the worker */
-  private getPeerMigratedTo(peerId: PeerId, managers: ReadingManagers = this.managers) {
+  private getPeerMigratedTo(peerId: PeerId, managers: ReadingManagers) {
     if(!peerId || peerId.isUser()) {
       return;
     }
@@ -4078,7 +4123,8 @@ export class AppImManager extends EventListenerBase<{
     }
 
     const managers = bindManagersToSession(this.managers);
-    const askedFor = options.peerId ? ++this.peersAskedFor : this.peersAskedFor;
+    // a chat closed because it was deleted is nobody's going elsewhere
+    const askedFor = options.isDeleting ? this.peersAskedFor : ++this.peersAskedFor;
     options.peerId ??= NULL_PEER_ID;
     options.peerId = await this.getPeerMigratedTo(options.peerId, managers) || options.peerId;
 
@@ -4089,24 +4135,8 @@ export class AppImManager extends EventListenerBase<{
       options.newsVisit = undefined;
     }
 
-    if(peerId && options.stack) {
-      const peer = apiManagerProxy.getPeer(peerId);
-      const isMin = peer && (peer as User.user).pFlags.min;
-      if(isMin && peerId.isUser()) {
-        await managers.appUsersManager.getApiUsers([{
-          _: 'inputUserFromMessage',
-          msg_id: getServerMessageId(options.stack.mid) ?? 0,
-          peer: await managers.appPeersManager.getInputPeerById(options.stack.peerId),
-          user_id: peerId.toUserId()
-        }]);
-      } else if(isMin) {
-        await managers.appChatsManager.resolveChannel({
-          _: 'inputChannelFromMessage',
-          msg_id: getServerMessageId(options.stack.mid) ?? 0,
-          peer: await managers.appPeersManager.getInputPeerById(options.stack.peerId),
-          channel_id: peerId.toChatId()
-        });
-      }
+    if(peerId && askedFor !== this.peersAskedFor) {
+      return false;
     }
 
     const chat = this.chat;
@@ -4226,13 +4256,46 @@ export class AppImManager extends EventListenerBase<{
     }
   }
 
+  private async loadMinPeer(managers: AppManagers, peerId: PeerId, stack: NonNullable<ChatSetPeerOptions['stack']>) {
+    const peer = apiManagerProxy.getPeer(peerId);
+    const isMin = peer && (peer as User.user).pFlags.min;
+    if(isMin && peerId.isUser()) {
+      await managers.appUsersManager.getApiUsers([{
+        _: 'inputUserFromMessage',
+        msg_id: getServerMessageId(stack.mid) ?? 0,
+        peer: await managers.appPeersManager.getInputPeerById(stack.peerId),
+        user_id: peerId.toUserId()
+      }]);
+    } else if(isMin) {
+      await managers.appChatsManager.resolveChannel({
+        _: 'inputChannelFromMessage',
+        msg_id: getServerMessageId(stack.mid) ?? 0,
+        peer: await managers.appPeersManager.getInputPeerById(stack.peerId),
+        channel_id: peerId.toChatId()
+      });
+    }
+  }
+
   public async setInnerPeer(options: ChatSetInnerPeerOptions) {
     let {peerId} = options;
     if(peerId === NULL_PEER_ID || !peerId) {
       return;
     }
 
-    peerId = options.peerId = await this.getPeerMigratedTo(peerId) || peerId;
+    const managers = bindManagersToSession(this.managers);
+    const askedFor = ++this.peersAskedFor;
+    peerId = options.peerId = await this.getPeerMigratedTo(peerId, managers) || peerId;
+    // before the new chat is made: given up after that, it would stay the current one, empty and unseen
+    if(options.stack) {
+      await this.loadMinPeer(managers, peerId, options.stack);
+    }
+
+    if(askedFor !== this.peersAskedFor) {
+      return;
+    }
+
+    // `setPeer` counts it itself: one opening is one asked for (`openAfterLock` relies on it)
+    --this.peersAskedFor;
 
     if(!options.type) {
       if(options.threadId) {
@@ -4298,9 +4361,10 @@ export class AppImManager extends EventListenerBase<{
     });
   }
 
-  public openScheduled(peerId: PeerId) {
+  public openScheduled(peerId: PeerId, threadId?: number) {
     this.setInnerPeer({
       peerId,
+      threadId,
       type: ChatType.Scheduled
     });
   }

@@ -86,6 +86,55 @@ test('a round video let go because its chat went while the camera was asked for 
   }
 });
 
+describe('a round video recorded in a hidden tab, where no frame comes', () => {
+  function record() {
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']});
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    onTestFinished(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+    const recording = Object.assign(Object.create(ChatRecording.prototype), {
+      active: true,
+      recordingType: 'video',
+      recordPaused: false,
+      recordAccumulatedMs: 0,
+      recordStartTime: Date.now(),
+      videoLimitReached: false,
+      onVideoPauseToggleClick: vi.fn(() => {
+        recording.recordAccumulatedMs += Date.now() - recording.recordStartTime;
+        recording.recordPaused = true;
+      })
+    });
+    recording.startVideoRecordingTimerLoop();
+    return recording;
+  }
+
+  test('stops at a minute', async() => {
+    const recording = record();
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(recording.onVideoPauseToggleClick).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(recording.onVideoPauseToggleClick).toHaveBeenCalledOnce();
+  });
+
+  test('stops at a minute of what was recorded, a pause not counted', async() => {
+    const recording = record();
+    await vi.advanceTimersByTimeAsync(20_000);
+    recording.onVideoPauseToggleClick();
+    await vi.advanceTimersByTimeAsync(30_000);
+    recording.recordPaused = false;
+    recording.recordStartTime = Date.now();
+    recording.startVideoRecordingTimerLoop();
+    recording.onVideoPauseToggleClick.mockClear();
+
+    await vi.advanceTimersByTimeAsync(39_000);
+    expect(recording.onVideoPauseToggleClick).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(recording.onVideoPauseToggleClick).toHaveBeenCalledOnce();
+  });
+});
+
 describe('a round video sent after its waits', () => {
   function recorded(options: {starsAmount?: number} = {}) {
     const chatMiddleware = getMiddleware();

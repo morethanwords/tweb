@@ -127,6 +127,23 @@ describe('the editor leaves the browser its shortcuts', () => {
     expect(editor.getRichValue(true, false).entities.map((it) => it._)).toEqual([entity]);
   });
 
+  // * Dvorak types its letters elsewhere: C is on KeyI, X on KeyB
+  test.each([
+    ['Ctrl+C on Dvorak, copying', 'KeyI', 'c', {ctrlKey: true}],
+    ['Ctrl+X on Dvorak, cutting', 'KeyB', 'x', {ctrlKey: true}],
+    ['Ctrl+R on Colemak, reloading', 'KeyS', 'r', {ctrlKey: true}]
+  ] as Press[])('leaves %s', (...shortcut) => {
+    expectLeftAlone(shortcut, true);
+  });
+
+  test('formats a selection by the letter of the layout, and by its place on a non-Latin one', () => {
+    for(const [code, key] of [['KeyN', 'b'], ['KeyB', 'и']]) {
+      const {editor, input} = mount(true);
+      expect(press(input, [key, code, key, {ctrlKey: true}])).toBe(true);
+      expect(editor.getRichValue(true, false).entities.map((it) => it._)).toEqual(['messageEntityBold']);
+    }
+  });
+
   test('on a Mac, formats a selection on Cmd+B', () => {
     appleEnv.isApple = true;
     const {editor, input} = mount(true);

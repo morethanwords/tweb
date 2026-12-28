@@ -1,6 +1,7 @@
 import '@helpers/peerIdPolyfill';
 import {createDraftsManager} from '@/tests/helpers/draftUpdates';
 import {draftMessage} from '@/tests/helpers/drafts';
+import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 
 const USER_ID = (42 as UserId).toPeerId(false);
 const FORUM_ID = (100 as ChatId).toPeerId(true);
@@ -43,15 +44,38 @@ test('tells a topic\'s and a monoforum thread\'s drafts apart when it says they 
 
   await manager.clearAllDrafts();
 
-  const cleared = dispatchEvent.mock.calls
-  .filter(([name]) => name === 'draft_updated')
-  .map(([, {peerId, threadId, monoforumThreadId, draft}]) => ({peerId, threadId, monoforumThreadId, draft}));
+  const cleared = dispatchedEvents(dispatchEvent, 'draft_updated')
+  .map(({peerId, threadId, monoforumThreadId, draft}) => ({peerId, threadId, monoforumThreadId, draft}));
   expect(cleared).toEqual(expect.arrayContaining([
     {peerId: USER_ID, threadId: undefined, monoforumThreadId: undefined, draft: undefined},
     {peerId: FORUM_ID, threadId: TOPIC_ID, monoforumThreadId: undefined, draft: undefined},
     {peerId: MONOFORUM_ID, threadId: undefined, monoforumThreadId: MONOFORUM_THREAD_ID, draft: undefined}
   ]));
   expect(cleared).toHaveLength(3);
+});
+
+describe('a message sent as a reply into a channel\'s direct messages', () => {
+  async function send(canManageDirectMessages: boolean) {
+    const {manager, dispatchEvent} = await setup();
+    Object.assign((manager as any).appPeersManager, {canManageDirectMessages: () => canManageDirectMessages});
+    manager.saveDraft({peerId: MONOFORUM_ID, draft: draftMessage({message: 'The chat\'s'})});
+    dispatchEvent.mockClear();
+    manager.clearDraft({peerId: MONOFORUM_ID, monoforumThreadId: MONOFORUM_THREAD_ID});
+    return {manager, cleared: dispatchedEvents(dispatchEvent, 'draft_updated')};
+  }
+
+  test('clears the draft of the chat for a subscriber, whose thread is the whole chat', async() => {
+    const {manager, cleared} = await send(false);
+    expect(manager.getDraft(MONOFORUM_ID)).toBeUndefined();
+    expect(cleared).toEqual([expect.objectContaining({peerId: MONOFORUM_ID, monoforumThreadId: undefined, draft: undefined, force: true})]);
+  });
+
+  test('clears the draft of its thread alone for an admin', async() => {
+    const {manager, cleared} = await send(true);
+    expect(manager.getDraft(MONOFORUM_ID, MONOFORUM_THREAD_ID as number)).toBeUndefined();
+    expect(manager.getDraft(MONOFORUM_ID)?.message).toBe('The chat\'s');
+    expect(cleared).toEqual([expect.objectContaining({peerId: MONOFORUM_ID, monoforumThreadId: MONOFORUM_THREAD_ID, draft: undefined, force: true})]);
+  });
 });
 
 test('keeps a draft saved while the clear was on its way', async() => {

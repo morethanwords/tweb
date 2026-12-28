@@ -29,6 +29,7 @@ vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/mediaViewer/avatarVideo', () => ({default: vi.fn()}));
 vi.mock('@components/mediaViewer/profilePhotoActions', () => ({
   getPeerProfilePhotoActions: ({photoId}: {photoId: string}) => ({photoId}),
+  isPeerCurrentPhoto: (_peerId: PeerId, photoId: string) => photoId === 'b',
   reportProfilePhoto: vi.fn(),
   setMainProfilePhoto: vi.fn()
 }));

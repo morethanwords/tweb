@@ -672,6 +672,8 @@ export class AppDraftsManager extends AppManager {
   }
 
   public clearDraft({peerId, threadId, monoforumThreadId}: ClearDraftArgs) {
+    // * a subscriber's reply names his thread of the channel's direct messages, while his draft is the chat's own
+    if(monoforumThreadId && !this.appPeersManager.canManageDirectMessages(peerId)) monoforumThreadId = undefined;
     if(threadId) {
       const emptyDraft: DraftMessage.draftMessageEmpty = {_: 'draftMessageEmpty'};
       this.syncDraft({peerId, threadId, monoforumThreadId, localDraft: emptyDraft as any, saveOnServer: false, force: true});

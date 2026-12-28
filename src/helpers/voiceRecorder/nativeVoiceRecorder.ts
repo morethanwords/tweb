@@ -194,6 +194,10 @@ export default class NativeVoiceRecorder {
     return this.audioContext?.sampleRate || this.config.encoderSampleRate;
   }
 
+  public get recordedMs() {
+    return this.encoderTimestampUs / 1000;
+  }
+
   public dropKeptSamples() {
     this.kept = undefined;
     this.keptLength = 0;

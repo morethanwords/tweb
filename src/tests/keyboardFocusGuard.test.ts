@@ -47,3 +47,11 @@ it('leaves a modifier pressed alone on the page, but lets Shift bring the compos
   expect(keepsKeyFromComposer(new KeyboardEvent('keydown', {key: 'Shift', shiftKey: true}))).toBe(false);
   expect(keepsKeyFromComposer(new KeyboardEvent('keydown', {key: 'Enter', shiftKey: true}))).toBe(false);
 });
+
+it('leaves copying to the page on any layout', () => {
+  const press = (key: string, code: string) => keepsKeyFromComposer(new KeyboardEvent('keydown', {key, code, ctrlKey: true}));
+  expect(press('c', 'KeyC')).toBe(true);
+  expect(press('с', 'KeyC')).toBe(true); // * Cyrillic
+  expect(press('c', 'KeyI')).toBe(true); // * Dvorak
+  expect(press('j', 'KeyC')).toBe(false);
+});

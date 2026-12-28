@@ -74,6 +74,25 @@ describe('settings search index', () => {
     }
   });
 
+  it.each([
+    ['privacy/auto-delete', 'AppMessagesAutoDeleteTab', undefined],
+    ['privacy/auto-delete/set-custom', 'AppMessagesAutoDeleteTab', 'AutoDeleteMessages.SetOtherTime'],
+    ['privacy/passkey', 'AppPrivacyAndSecurityTab', 'Privacy.Passkeys'],
+    ['privacy/passkey/create', 'AppPrivacyAndSecurityTab', 'Privacy.Passkeys'],
+    ['privacy/gifts', 'AppPrivacyGiftsTab', undefined],
+    ['privacy/gifts/show-icon', 'AppPrivacyGiftsTab', 'Privacy.GiftsShowIcon'],
+    ['privacy/gifts/accepted-types', 'AppPrivacyGiftsTab', 'Privacy.GiftsAcceptedTypes'],
+    ['privacy/gifts/never', 'AppPrivacyGiftsTab', 'PrivacySettingsController.NeverAllow'],
+    ['privacy/gifts/always', 'AppPrivacyGiftsTab', 'PrivacySettingsController.AlwaysAllow'],
+    ['privacy/saved-music', 'AppPrivacySavedMusicTab', undefined],
+    ['privacy/saved-music/never', 'AppPrivacySavedMusicTab', 'PrivacySettingsController.NeverAllow'],
+    ['privacy/saved-music/always', 'AppPrivacySavedMusicTab', 'PrivacySettingsController.AlwaysAllow']
+  ])('opens tg://settings/%s where it is', (path, sectionId, highlight) => {
+    const link = generated.links.find((link) => link.path === path);
+    expect(link?.sectionId).toBe(sectionId);
+    expect(link?.highlight).toBe(highlight);
+  });
+
   it('points every link at a section that can open it', () => {
     const seen = new Set<string>();
     for(const link of generated.links) {

@@ -55,6 +55,7 @@ import overlayCounter from '@helpers/overlayCounter';
 import contextMenuController from '@helpers/contextMenuController';
 import appDownloadManager from '@lib/appDownloadManager';
 import noop from '@helpers/noop';
+import {concealVideo} from '@components/wrappers/mediaSpoiler';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {toastNew} from '@components/toast';
 import clamp from '@helpers/number/clamp';
@@ -1014,6 +1015,18 @@ export default class AppMediaViewerBase<
   public async closeWhenIdle() {
     await this.whenIdle();
     return this.close();
+  }
+
+  private watchPip(video: HTMLVideoElement) {
+    const pipListeners = appMediaPlaybackController.setPictureInPicture(video);
+    // * a viewer opened since has taken the place of this one in `window.appMediaViewer`, where the closing of the app looks
+    const close = () => {
+      void this.closeWhenIdle().catch(noop);
+      // * the browser keeps the window, with the last frame, for a video with no source and out of the page
+      concealVideo(video);
+    };
+    pipListeners.add(rootScope)('app_locked', close);
+    pipListeners.add(rootScope)('account_switched', close);
   }
 
   public close(e?: MouseEvent) {
@@ -2319,6 +2332,7 @@ export default class AppMediaViewerBase<
                 return;
               }
 
+              if(!pip) (window as any).appMediaViewer = this;
               const mover = this.moversContainer.lastElementChild as HTMLElement;
               mover.style.opacity = pip ? '0' : '';
               this.toggleWholeActive(!pip);
@@ -2336,7 +2350,7 @@ export default class AppMediaViewerBase<
                   this.releaseSingleMedia?.(false);
                   this.releaseSingleMedia = undefined;
 
-                  appMediaPlaybackController.setPictureInPicture(video);
+                  this.watchPip(video);
                 } else {
                   setSingleMedia();
                 }

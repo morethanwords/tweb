@@ -653,6 +653,7 @@ describe('AppMessagesManager streamed drafts', () => {
       updateMessageContextForInserting: vi.fn(),
       updateChatBackgroundOnNewMessage: vi.fn(),
       appUsersManager: {forceUserOnline: vi.fn()},
+      appProfileManager: {getPeerTypings: (): undefined => undefined},
       apiUpdatesManager: {processLocalUpdate: vi.fn()}
     });
     harness.manager.appPeersManager.isForum = () => false;

@@ -2,6 +2,7 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, test, vi, type Mock} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';
+import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import pause from '@helpers/schedulers/pause';
 import {startAccountSwitch, switchAccountOnCall} from '@/tests/helpers/accountSwitch';
 import apiError from '@/tests/helpers/apiError';
@@ -9,16 +10,22 @@ import {makePaymentForm} from '@/tests/mocks/paymentForm';
 import {registerAccountBinder} from '@lib/accounts/bindManagersToAccount';
 
 const mocks = vi.hoisted(() => ({
+  getUser: vi.fn(),
   toastNew: vi.fn(),
   setInnerPeer: vi.fn(),
   openUsername: vi.fn(),
   op: vi.fn(),
   getChat: vi.fn(),
+  hasChat: vi.fn(),
+  getChannelFull: vi.fn(),
+  checkChatlistInvite: vi.fn(),
   resolveChannel: vi.fn(),
   showSharingPicker2Popup: vi.fn(),
   showPickUser3Popup: vi.fn(),
   toggleBotInAttachMenu: vi.fn(),
   openWebApp: vi.fn(),
+  stopDictationForHandOff: vi.fn(),
+  chat: undefined as any,
   confirmationPopup: vi.fn(),
   wrapPeerTitle: vi.fn(),
   showPeerPopup: vi.fn(),
@@ -72,6 +79,7 @@ vi.mock('@components/popups/pickUser', () => ({
 }));
 vi.mock('@components/popups/stickers', () => ({default: vi.fn()}));
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew, hideToast: vi.fn()}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {getUser: mocks.getUser}}));
 vi.mock('@lib/appImManager', () => ({
   default: {
     setInnerPeer: mocks.setInnerPeer,
@@ -84,7 +92,10 @@ vi.mock('@lib/appImManager', () => ({
     toggleBotInAttachMenu: mocks.toggleBotInAttachMenu,
     confirmBotWebView: mocks.confirmBotWebView,
     confirmBotWebViewInner: mocks.confirmBotWebViewInner,
-    chat: {openWebApp: mocks.openWebApp},
+    openWebApp: mocks.openWebApp,
+    get chat() {
+      return mocks.chat;
+    },
     getStackFromElement: (): undefined => undefined
   }
 }));
@@ -110,6 +121,7 @@ vi.mock('@components/popups/birthday', () => ({default: vi.fn(), saveMyBirthday:
 vi.mock('@components/popups/addBotToChat', () => ({default: vi.fn()}));
 vi.mock('@components/popups/inviteToBot', () => ({default: mocks.showInviteToBotPopup}));
 vi.mock('@components/bankCardMenu', () => ({default: vi.fn()}));
+vi.mock('@components/phoneMenu', () => ({default: vi.fn()}));
 vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: mocks.wrapPeerTitle}));
 vi.mock('@lib/richTextProcessor/wrapRichText', () => ({
@@ -137,7 +149,9 @@ beforeAll(async() => {
       isBotforum: () => false,
       getUser: (): undefined => undefined
     },
-    appChatsManager: {getChat: mocks.getChat, resolveChannel: mocks.resolveChannel},
+    appProfileManager: {getChannelFull: mocks.getChannelFull},
+    filtersStorage: {checkChatlistInvite: mocks.checkChatlistInvite},
+    appChatsManager: {getChat: mocks.getChat, hasChat: mocks.hasChat, resolveChannel: mocks.resolveChannel},
     apiManager: {getDeepLinkInfo: mocks.getDeepLinkInfo},
     appAttachMenuBotsManager: {getBotApp: mocks.getBotApp},
     appGamesManager: {shareGame: mocks.shareGame},
@@ -148,9 +162,31 @@ beforeAll(async() => {
   windowFunctions = Object.keys(window).filter((key) => !before.has(key) && typeof (window as any)[key] === 'function');
 });
 
+const PRESSED_IN = (50 as ChatId).toPeerId(true);
+const GONE_TO = (51 as ChatId).toPeerId(true);
+
+beforeEach(() => {
+  const chat = mocks.chat = {
+    peerId: PRESSED_IN,
+    threadId: 5,
+    input: {stopDictationForHandOff: mocks.stopDictationForHandOff},
+    getMessageSendingParams: () => ({peerId: chat.peerId, threadId: chat.threadId}),
+    // as `Chat.openWebApp`: with the chat's params at the time of the call, unless it is given others
+    openWebApp: (options: object, params?: object) => {
+      mocks.stopDictationForHandOff();
+      return mocks.openWebApp({...options, ...(params ?? chat.getMessageSendingParams())});
+    }
+  };
+});
+
 afterEach(() => {
   vi.clearAllMocks();
 });
+
+/** A `Chat` goes to another peer in place (`Chat.setPeer`) */
+function goTo(peerId: PeerId) {
+  Object.assign(mocks.chat, {peerId, threadId: undefined});
+}
 
 function click(handler: string, href: string, text?: string) {
   const a = document.createElement('a');
@@ -289,8 +325,10 @@ describe('proxy links', () => {
     ['https://t.me/proxy/?server=1.2.3.4&port=443&secret=ee00', 'proxy'],
     ['https://telegram.me/Proxy?server=1.2.3.4&port=443&secret=ee00', 'proxy'],
     ['https://t.me/socks?server=1.2.3.4&port=1080&user=a&pass=b', 'socks'],
+    ['https://t.me/webproxy?server=example.com&secret=ab', 'webproxy'],
     ['tg://proxy?server=1.2.3.4&port=443&secret=ee00', 'tg_proxy'],
     ['tg://socks?server=1.2.3.4&port=1080', 'tg_socks'],
+    ['tg://webproxy?server=example.com&secret=ab', 'tg_webproxy'],
     ['tg://resolve?domain=telegrampassport&bot_id=1&scope=%7B%7D&public_key=k&nonce=n', 'tg_resolve']
   ])('say %s is not for the web, not resolve a username', async(href, handler) => {
     const {default: wrapUrl} = await import('@lib/richTextProcessor/wrapUrl');
@@ -492,12 +530,52 @@ describe('attach-menu bot links', () => {
     };
     mocks.toggleBotInAttachMenu.mockResolvedValue(attachMenuBot);
     mocks.showPickUser3Popup.mockResolvedValue(PEER_ID);
+    mocks.setInnerPeer.mockImplementationOnce(async({peerId}: {peerId: PeerId}) => goTo(peerId));
     await click(handler, href);
 
     expect(mocks.resolveUserByUsername).toHaveBeenCalledWith('somebot');
     expect(mocks.showPickUser3Popup).toHaveBeenCalledWith(['users', 'groups']);
     expect(mocks.setInnerPeer).toHaveBeenCalledWith({peerId: PEER_ID});
-    expect(mocks.openWebApp).toHaveBeenCalledWith({attachMenuBot, startParam: 'go'});
+    expect(mocks.openWebApp).toHaveBeenCalledWith({attachMenuBot, startParam: 'go', peerId: PEER_ID, threadId: undefined});
+  });
+
+  describe('of a link to a chat', () => {
+    const HREF = 'https://t.me/durov?attach=menubot&startattach=go';
+    const LINKED = PEER_ID;
+    const GONE_TO = (777).toPeerId();
+    const attachMenuBot = {_: 'attachMenuBot', bot_id: BOT_ID, pFlags: {}};
+
+    beforeEach(() => {
+      mocks.resolveUserByUsername.mockResolvedValue(MENU_BOT);
+      mocks.toggleBotInAttachMenu.mockResolvedValue(attachMenuBot);
+    });
+
+    test.each([
+      ['opened', LINKED],
+      ['given up for another', GONE_TO]
+    ])('open the app for that chat, %s', async(_, peerId) => {
+      mocks.resolveUsername.mockResolvedValue({_: 'channel', id: 100, pFlags: {}});
+      mocks.openUsername.mockImplementationOnce(async() => goTo(peerId));
+      await click('im', HREF);
+
+      expect(mocks.openWebApp).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({attachMenuBot, startParam: 'go', peerId: LINKED}));
+    });
+
+    test('open the app for the discussion a link to a comment opens', async() => {
+      mocks.resolveUsername.mockResolvedValue({_: 'channel', id: 100, pFlags: {}});
+      mocks.openUsername.mockImplementationOnce(async() => goTo(GONE_TO));
+      await click('im', 'https://t.me/durov/5?comment=7&attach=menubot&startattach=go');
+
+      expect(mocks.openWebApp).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({startParam: 'go', peerId: GONE_TO}));
+    });
+
+    test('open no app when nobody has the name', async() => {
+      mocks.resolveUsername.mockResolvedValue(undefined);
+      await click('im', HREF);
+
+      expect(mocks.openUsername).toHaveBeenCalledOnce();
+      expect(mocks.openWebApp).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -593,6 +671,24 @@ describe('mini app links', () => {
     expect(mocks.openWebApp).toHaveBeenCalledWith(expect.objectContaining({attachMenuBot: ATTACH_MENU_BOT, startParam: 'ref'}));
   });
 
+  test.each<[string, string, Mock, unknown]>([
+    ['its main app', 'https://t.me/menubot?startapp=ref', mocks.resolveUserByUsername, {...MENU_BOT, pFlags: {...MENU_BOT.pFlags, bot_has_main_app: true}}],
+    ['a named app', 'https://t.me/menubot/pay?startapp=ref', mocks.getBotApp, {_: 'messages.botApp', pFlags: {}, app: {_: 'botApp', id: '1'}}],
+    ['an attachment menu app', 'https://t.me/menubot?startattach=ref', mocks.toggleBotInAttachMenu, ATTACH_MENU_BOT]
+  ])('launch %s from the chat its link was pressed in, though the person has gone to another', async(_, href, lookup, answer) => {
+    arrange(MENU_BOT);
+    lookup.mockImplementation(async() => {
+      goTo(GONE_TO);
+      return answer;
+    });
+    await click('im', href, href);
+
+    expect(mocks.chat.peerId).toBe(GONE_TO);
+    expect(mocks.stopDictationForHandOff).toHaveBeenCalledOnce();
+    expect(mocks.openWebApp).toHaveBeenCalledOnce();
+    expect(mocks.openWebApp).toHaveBeenCalledWith(expect.objectContaining({startParam: 'ref', peerId: PRESSED_IN, threadId: 5}));
+  });
+
   test('ask for the main app of a hidden link, and keep the answer for the launch', async() => {
     arrange({_: 'user', id: BOT_ID, pFlags: {bot: true, bot_has_main_app: true}});
     mocks.confirmBotWebView.mockRejectedValue(undefined);
@@ -639,7 +735,7 @@ describe('game links', () => {
 
     await processor.processInternalLink({_: INTERNAL_LINK_TYPE.MESSAGE, domain: 'gamebot', game: 'tetris'});
 
-    expect(mocks.showSharingPicker2Popup).toHaveBeenCalledWith({chatRightsActions: ['send_games'], exceptSelf: true, useTopics: true});
+    expect(mocks.showSharingPicker2Popup).toHaveBeenCalledWith({chatRightsActions: ['send_games'], exceptSelf: true});
     expect(mocks.confirmationPopup.mock.calls[0][0]).toMatchObject({
       descriptionLangKey: 'SendGameToText',
       descriptionLangArgs: [title]
@@ -701,6 +797,8 @@ describe('game links', () => {
 
   test.each([
     ['a slow mode wait, which has its own popup', {type: 'SLOWMODE_WAIT_30'}],
+    ['a limit for spam, which has its own popup', {type: 'PEER_FLOOD'}],
+    ['a ban from public groups, which has its own popup', {type: 'USER_BANNED_IN_CHANNEL'}],
     ['the end of the account session', MIDDLEWARE]
   ])('say nothing more for %s', async(_, error) => {
     await shareConfirmed(() => mocks.shareGame.mockRejectedValue(error));
@@ -776,6 +874,23 @@ describe('invite links the server refuses', () => {
       throw BROKEN;
     });
     await openInvite();
+    expect(mocks.toastNew).not.toHaveBeenCalled();
+  });
+});
+
+describe('folder links the server refuses', () => {
+  const openFolder = () => expect(click('addlist', 'https://t.me/addlist/AbCd')).resolves.toBeUndefined();
+
+  test.each([
+    ['has expired', apiError('INVITE_SLUG_EXPIRED'), 'SharedFolder.Link.Expired']
+  ])('say so when the answer to the link %s', async(_, error, langPackKey) => {
+    await expectRefusalSaid(mocks.checkChatlistInvite, error, openFolder, langPackKey);
+    expect(mocks.checkChatlistInvite).toHaveBeenCalledWith('AbCd');
+  });
+
+  test('say nothing of the link when the failure is not a refusal of it', async() => {
+    mocks.checkChatlistInvite.mockRejectedValue(apiError('INTERNAL', 500));
+    await expect(click('addlist', 'https://t.me/addlist/AbCd')).rejects.toMatchObject({type: 'INTERNAL'});
     expect(mocks.toastNew).not.toHaveBeenCalled();
   });
 });
@@ -973,6 +1088,146 @@ describe('links naming a username nobody has', () => {
   });
 });
 
+describe('links whose username could not be looked up', () => {
+  const LINKS: [string, string, Mock][] = [
+    ['boost', 'https://t.me/boost/durov', mocks.resolveUsername],
+    ['im', 'https://t.me/durov/s/5', mocks.resolveUsername],
+    ['im', 'https://t.me/somebot/pay', mocks.resolveUserByUsername],
+    ['im', 'https://t.me/somebot?startattach=go', mocks.resolveUserByUsername]
+  ];
+  const FAILURE = apiError('INTERNAL_SERVER_ERROR', 500);
+
+  test.each(LINKS)('%s: say of %s that something went wrong, not that nobody has the name', async(handler, href, lookup) => {
+    lookup.mockRejectedValue(FAILURE);
+    await click(handler, href);
+
+    expect(mocks.toastNew.mock.calls).toEqual([[{langPackKey: 'Error.AnError'}]]);
+    expect(mocks.openUsername).not.toHaveBeenCalled();
+  });
+
+  test.each(LINKS)('%s: say nothing of %s once its account session is over', async(handler, href, lookup) => {
+    lookup.mockRejectedValue(MIDDLEWARE);
+    await Promise.resolve(click(handler, href)).catch(noop);
+
+    startAccountSwitch();
+    lookup.mockRejectedValue(FAILURE);
+    await click(handler, href);
+
+    expect(mocks.toastNew).not.toHaveBeenCalled();
+    expect(mocks.openUsername).not.toHaveBeenCalled();
+  });
+});
+
+describe('app links naming no bot', () => {
+  const PERSON = {_: 'user', id: USER_ID, pFlags: {}};
+
+  // * the lookup of a user answers a channel's name with nobody
+  test.each([
+    ['a channel', undefined, 'im', 'https://t.me/durov/word'],
+    ['a person', PERSON, 'im', 'https://t.me/durov/word'],
+    ['a channel', undefined, 'im', 'https://t.me/durov?startapp=ref'],
+    ['a channel', undefined, 'tg_resolve', 'tg://resolve?domain=durov&appname=word'],
+    ['a channel', undefined, 'im', 'https://t.me/durov?startattach=go']
+  ])('open the chat of %s', async(_, user, handler, href) => {
+    mocks.resolveUserByUsername.mockResolvedValue(user);
+    await click(handler, href);
+
+    expect(mocks.openUsername).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({userName: 'durov'}));
+    expect(mocks.getBotApp).not.toHaveBeenCalled();
+    expect(mocks.toastNew).not.toHaveBeenCalled();
+  });
+
+  test('say what ?attach= names is no bot for the menu, in the chat the link opens', async() => {
+    mocks.resolveUserByUsername.mockResolvedValue(undefined);
+    await click('im', 'https://t.me/durov?attach=somechannel');
+
+    expect(mocks.openUsername).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({userName: 'durov'}));
+    expect(mocks.toastNew.mock.calls).toEqual([[{langPackKey: 'BotCantAddToAttachMenu'}]]);
+  });
+});
+
+describe('story links in a message that shows a story', () => {
+  async function press(selector: string) {
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble story';
+    bubble.innerHTML = `
+      <a class="in-text" href="https://t.me/durov/s/7"></a>
+      <a class="webpage" href="https://t.me/durov/s/5">
+        <div class="media-container"><img></div>
+        <div class="webpage-text"></div>
+      </a>`;
+    // * the parser takes no link inside a link, the app puts one there
+    const inCard = document.createElement('a');
+    inCard.className = 'in-card';
+    inCard.href = 'https://t.me/durov/s/7';
+    bubble.querySelector('.webpage-text')!.append(inCard);
+    const onMediaClick = vi.fn((e: Event) => e.stopPropagation());
+    bubble.querySelector('img')!.addEventListener(CLICK_EVENT_NAME, onMediaClick);
+
+    mocks.resolveUsername.mockResolvedValue({_: 'user', id: USER_ID, pFlags: {}});
+    mocks.getStoryById.mockResolvedValue({_: 'storyItem', id: 7});
+
+    let opening: unknown;
+    const pressed = bubble.querySelector<HTMLElement>(selector)!;
+    bubble.addEventListener('click', (e) => {
+      e.preventDefault();
+      opening = (window as any).im(pressed.closest('a'));
+    });
+    document.body.append(bubble);
+    try {
+      pressed.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+      await opening;
+    } finally {
+      bubble.remove();
+    }
+
+    return onMediaClick;
+  }
+
+  test.each([
+    ['the text', '.in-text'],
+    ['the card\'s own text', '.in-card']
+  ])('open the story a link in %s names', async(_, selector) => {
+    const onMediaClick = await press(selector);
+
+    expect(onMediaClick).not.toHaveBeenCalled();
+    expect(mocks.getStoryById).toHaveBeenCalledWith(USER_ID.toPeerId(false), 7);
+  });
+
+  test('open the card\'s story from its picture for a press on the card', async() => {
+    const onMediaClick = await press('.webpage-text');
+
+    expect(onMediaClick).toHaveBeenCalledOnce();
+    expect(mocks.getStoryById).not.toHaveBeenCalled();
+  });
+});
+
+describe('links to a channel\'s direct messages', () => {
+  const MONOFORUM_ID = 1000000002 as ChatId;
+  const LINKED = {...CHANNEL, linked_monoforum_id: MONOFORUM_ID};
+
+  test('open the channel itself when it takes no direct messages', async() => {
+    mocks.resolveUsername.mockResolvedValue(CHANNEL);
+    await click('im', 'https://t.me/durov?direct');
+
+    expect(mocks.openUsername).toHaveBeenCalledWith(expect.objectContaining({userName: 'durov'}));
+    expect(mocks.setInnerPeer).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['is refused', () => mocks.getChannelFull.mockRejectedValueOnce({type: 'CHANNEL_PRIVATE'})],
+    ['comes without it', () => mocks.getChannelFull.mockResolvedValueOnce({_: 'channelFull'})]
+  ])('open the channel itself when the full info that brings their chat %s', async(_, setUp) => {
+    mocks.resolveUsername.mockResolvedValue(LINKED);
+    mocks.hasChat.mockResolvedValue(false);
+    setUp();
+    await click('im', 'https://t.me/durov?direct');
+
+    expect(mocks.openUsername).toHaveBeenCalledWith(expect.objectContaining({userName: 'durov'}));
+    expect(mocks.setInnerPeer).not.toHaveBeenCalled();
+  });
+});
+
 describe('invoice links', () => {
   const link = (slug: string) => ({_: INTERNAL_LINK_TYPE.INVOICE, slug} as Parameters<Processor['processInvoiceLink']>[0]);
 
@@ -1022,6 +1277,25 @@ describe('invoice links', () => {
     await expect(processor.processInvoiceLink(link('failed'))).rejects.toMatchObject({type: 'SLUG_INVALID'});
     await processor.processInvoiceLink(link('failed'));
     expect(mocks.createPaymentPopup).toHaveBeenCalledOnce();
+  });
+
+  test.each([
+    ['SLUG_INVALID', 'PaymentInvoiceLinkInvalid']
+  ])('say why the form did not open: %s', async(type, langPackKey) => {
+    mocks.getPaymentForm.mockRejectedValueOnce({type});
+
+    await expect(processor.processInvoiceLink(link('refused'))).rejects.toMatchObject({type});
+    expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey});
+  });
+
+  test('say nothing of the account the tab is leaving', async() => {
+    mocks.getPaymentForm.mockImplementationOnce(async() => {
+      startAccountSwitch();
+      throw apiError('INVOICE_ALREADY_PAID');
+    });
+
+    await expect(processor.processInvoiceLink(link('left'))).rejects.toMatchObject({type: 'INVOICE_ALREADY_PAID'});
+    expect(mocks.toastNew).not.toHaveBeenCalled();
   });
 });
 

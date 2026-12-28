@@ -39,6 +39,11 @@ describe('shortcut listener', () => {
       expect(press(SEARCH, {key, code: 'KeyF', ctrlKey: true}), key).toEqual({fired: ['mod+f'], prevented: true});
     }
 
+    // * a Thai vowel sign, two Arabic letters of one key, the Turkish ı
+    for(const key of ['ิ', 'لا', 'ı']) {
+      expect(press(SEARCH, {key, code: 'KeyF', ctrlKey: true}).fired, key).toEqual(['mod+f']);
+    }
+
     expect(press(SEARCH, {key: 'а', code: 'KeyF', altKey: true}).fired).toEqual(['alt+f']);
 
     appleEnv.isApple = true;

@@ -98,6 +98,8 @@ const PasskeysTab = () => {
     });
   };
 
+  const isLimitReached = () => tab.payload.passkeys.length >= (appConfig.passkeys_account_passkeys_max ?? 0);
+
   createEffect(() => {
     if(!tab.payload.passkeys.length && !IS_WEB_AUTHN_SUPPORTED) {
       tab.close();
@@ -108,7 +110,7 @@ const PasskeysTab = () => {
     <Section
       class={styles.container}
       caption="Privacy.Passkeys.Caption"
-      captionArgs={[anchorCallback(() => showPasskeyPopup(onCreation))]}
+      captionArgs={[anchorCallback(() => showPasskeyPopup(onCreation, isLimitReached()))]}
     >
       <MediaHeader>
         <MediaHeader.Sticker name="key" size={100} />
@@ -118,12 +120,7 @@ const PasskeysTab = () => {
         <For each={tab.payload.passkeys}>
           {PasskeyItem}
         </For>
-        <Show
-          when={
-            IS_WEB_AUTHN_SUPPORTED &&
-            tab.payload.passkeys.length < (appConfig.passkeys_account_passkeys_max ?? 0)
-          }
-        >
+        <Show when={IS_WEB_AUTHN_SUPPORTED && !isLimitReached()}>
           <Button
             text="Privacy.Passkey.Create"
             primaryTransparent

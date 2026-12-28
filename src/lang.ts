@@ -2364,6 +2364,9 @@ const lang = {
   'AddAnExplanationInfo': 'Users will see this text after choosing the wrong answer, good for educational purposes.',
   'AccDescrQuizExplanation': 'Explanation',
   'PhoneCopied': 'Phone copied to clipboard',
+  'NumberNotOnTelegram': 'This number is not on Telegram',
+  'PublicPollCantForward': 'Sorry, polls with visible votes can\'t be forwarded to channels.',
+  'TodoCantForward': 'Sorry, checklists can\'t be forwarded to channels.',
   // a bank card number in a message, clicked (Android's key, tdesktop's text)
   'CopyCardNumber': 'Copy Card Number',
   'CardNumberCopied': 'Card number copied to clipboard',
@@ -5410,6 +5413,8 @@ const lang = {
     'one_value': 'You can add up to %1$d participant to a call.',
     'other_value': 'You can add up to %1$d participants to a call.'
   },
+  'ConferenceCall.Inactive.Title': 'Start Group Call',
+  'ConferenceCall.Inactive.Text': 'This call is no longer active. You can start a new one.',
   'ConferenceCall.NewCall.Title': 'New Call',
   'ConferenceCall.NewCall.Create': 'Create',
   'ConferenceCall.NewCall.Add': 'Add',
@@ -5432,6 +5437,10 @@ const lang = {
     'other_value': '**%2$@**, **%3$@** and **%1$d** other people already joined this call.'
   },
   'ConferenceCall.Join.Button': 'Join Group Call',
+  'ConferenceCall.Full': 'This call has reached the participants limit.',
+  'ConferenceCall.End.Title': 'Leave group call',
+  'ConferenceCall.End.Text': 'Are you sure you want to leave this group call?',
+  'ConferenceCall.End.Third': 'End group call',
   'ConferenceCall.Title': 'Encrypted call',
   'ConferenceCall.Unsupported': 'Encrypted group calls are not supported in this browser. Open this call in a supported Telegram app.',
   'ConferenceCall.Migrating': 'Switching to encrypted group call…',
@@ -5471,6 +5480,8 @@ const lang = {
   'Chat.Poll.EndsIn': 'ends in %s',
   'Chat.Poll.OptionAdded': '%s added **%s** to the poll',
   'Chat.Poll.OptionAddedMe': 'You added **%s** to the poll',
+  'Chat.Poll.OptionDuplicate': 'This option already exists.',
+  'Chat.Poll.OptionClosed': 'This poll has been closed.',
   'Chat.Poll.OptionDeleted': '%s deleted **%s** from the poll',
   'Chat.Poll.OptionDeletedMe': 'You deleted **%s** from the poll',
   'Chat.Poll.ReplyToOption': 'Reply to Poll Option',
@@ -7015,6 +7026,11 @@ const lang = {
     'other_value': 'You can add %d more options'
   },
   'NewPoll.MaxOptions': 'You have added the maximum amount of options',
+  'NewPoll.QuestionNeeded': 'Please enter a question.',
+  'NewPoll.OptionsNeeded': 'Please enter at least two options.',
+  'NewPoll.OptionTextNeeded': 'Please enter a text for every option.',
+  'NewPoll.CorrectOptionNeeded': 'Please choose the correct answer.',
+  'NewPoll.MediaUploading': 'Poll media is still uploading...',
   'NewPoll.CouldNotCreate': 'Could not create poll',
 
   'PollStats.Title': 'Poll Stats',

@@ -4,7 +4,10 @@ import {MOUNT_CLASS_TO} from '@config/debug';
 import {normalizeUrlProtocol} from '@lib/richTextProcessor/matchUrlProtocol';
 import matchTelegramUrlHost, {matchUrlHost, TELESCOPE_LINK_HOST} from '@lib/richTextProcessor/matchTelegramUrlHost';
 
-export const PROXY_LINK_TYPES = ['proxy', 'socks'] as const;
+export const PROXY_LINK_TYPES = ['proxy', 'socks', 'webproxy'] as const;
+
+/** What has a page on t.me and no screen here: the words are reserved, so nobody has the username they spell. Without its tail or query one is read as before */
+const WEB_PAGE_PATH_REG_EXP = /^(?:(?:bg|addtheme|setlanguage|login|auction|newbot)\/[^/?]|iv\/?\?.)/i;
 
 export const UNDRAWN_TEXT_ANCHOR_ATTRIBUTE = 'data-undrawn-text';
 

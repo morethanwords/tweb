@@ -1,5 +1,6 @@
 import showPickUserPopup, {createCopyLinkFooter} from '@components/popups/pickUser';
 import createInviteViaLinkRow from '@components/groupCall/inviteViaLinkRow';
+import {i18n} from '@lib/langPack';
 import {toastNew} from '@components/toast';
 import type {AppManagers} from '@lib/managers';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
@@ -43,6 +44,8 @@ export default async function pickConferenceInvitees(options: {
   accountNumber: ActiveAccountNumber,
   excludePeerIds: PeerId[],
   occupiedSlots: number,
+  /** A call that is over: these people are picked for a new one. */
+  againPeerIds?: PeerId[],
   onInviteViaLink?: () => void,
   onCopyLink?: () => void
 }): Promise<PeerId[] | undefined> {
@@ -52,7 +55,13 @@ export default async function pickConferenceInvitees(options: {
     return;
   }
 
-  const appConfig = await options.managers.apiManager.getAppConfig();
+  const {againPeerIds, managers} = options;
+  const excludePeerIds = new Set([...options.excludePeerIds, ...CONFERENCE_SERVICE_PEER_IDS]);
+  const candidates = againPeerIds?.filter((peerId) => !excludePeerIds.has(peerId)) ?? [];
+  const [appConfig, areRegular] = await Promise.all([
+    managers.apiManager.getAppConfig(),
+    Promise.all(candidates.map((peerId) => managers.appPeersManager.isRegularUser(peerId)))
+  ]);
   if(isSessionLeaving(session)) {
     return;
   }
@@ -63,26 +72,31 @@ export default async function pickConferenceInvitees(options: {
     return;
   }
 
+  const initial = againPeerIds && candidates.filter((_, idx) => areRegular[idx]).slice(0, freeSlots);
   return new Promise<PeerId[] | undefined>((resolve) => {
     const footer = options.onCopyLink ? createCopyLinkFooter({
       confirmLangKey: 'ConferenceCall.Invite.Button',
       copy: options.onCopyLink,
       confirm: () => popup.finalize()
-    }) : {footerButtonProps: {langKey: 'ConferenceCall.Invite.Button' as const}};
+    }) : {footerButtonProps: {langKey: againPeerIds ? 'ConferenceCall.Create.Button' as const : 'ConferenceCall.Invite.Button' as const}};
 
     const popup = showPickUserPopup({
-      titleLangKey: 'ConferenceCall.Invite.Title',
+      titleLangKey: againPeerIds ? 'ConferenceCall.Inactive.Title' : 'ConferenceCall.Invite.Title',
+      initial,
+      // * rows for those who are in no chat and no contacts: a chip alone cannot be removed from the keyboard
+      prependPeerIds: initial,
       peerType: ['dialogs', 'contacts'],
       ...footer,
       placeholder: 'Search',
       exceptSelf: true,
       multiSelect: true,
       managers: options.managers,
-      excludePeerIds: new Set([...options.excludePeerIds, ...CONFERENCE_SERVICE_PEER_IDS]),
+      excludePeerIds,
       filterPeerTypeBy: ['isRegularUser'],
       onSelect: (chosen) => {
         const peerIds = chosen.map(({peerId}) => peerId);
-        if(!peerIds.length) return;
+        // * a new call can be started with nobody and shared by its link, as in tdesktop
+        if(!peerIds.length && !againPeerIds) return;
         resolve(peerIds);
       },
       onClose: () => resolve(undefined)
@@ -90,6 +104,13 @@ export default async function pickConferenceInvitees(options: {
 
     // `setLimit(0)` would mean no limit: a full call never gets here
     popup.selector?.setLimit(freeSlots, showConferenceLimitToast);
+
+    if(againPeerIds) {
+      const caption = document.createElement('div');
+      caption.classList.add('sidebar-left-section-caption');
+      caption.append(i18n('ConferenceCall.Inactive.Text'));
+      popup.selector?.section.content.prepend(caption);
+    }
 
     const {onInviteViaLink} = options;
     if(onInviteViaLink) popup.selector?.section.content.prepend(createInviteViaLinkRow({

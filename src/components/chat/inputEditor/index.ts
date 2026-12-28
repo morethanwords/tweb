@@ -23,6 +23,7 @@ import {
   instantViewStyles
 } from '@components/instantViewFormatting';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
+import {matchNonMetaKey} from '@helpers/shortcutListener';
 import {handleMarkdownShortcut, isEditorShortcutModifier} from '@helpers/dom/markdown';
 import type {MarkdownType} from '@helpers/dom/getRichElementValue';
 import classNames from '@helpers/string/classNames';
@@ -1888,7 +1889,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
           // The browser's and the system's keys stay theirs: what is taken here is Ctrl (Cmd on a Mac) and a
           // letter alone, and only where it does something — a field without links leaves Ctrl+K to the
           // browser's search
-          if(event.code === 'KeyK' && isEditorShortcutModifier(event) && this.requestLinkEditor()) {
+          if(isEditorShortcutModifier(event) && matchNonMetaKey(event, 'k') && this.requestLinkEditor()) {
             event.preventDefault();
             return true;
           }

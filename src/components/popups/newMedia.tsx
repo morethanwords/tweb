@@ -13,6 +13,7 @@ import type {ChatRights} from '@appManagers/appChatsManager';
 import PopupElement, {createPopup, PopupContextValue, usePopupContext} from './indexTsx';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
 import SendContextMenu, {mountSendMenu} from '@components/chat/sendContextMenu';
 import {createPosterFromMedia, createPosterFromVideo} from '@helpers/createPoster';
@@ -34,6 +35,7 @@ import getGifDuration from '@helpers/getGifDuration';
 import gifToVideo, {canConvertGifToVideo, canConvertGifToVideoSync} from '@helpers/gifToVideo';
 import movToVideo, {getMaxUploadSize, isConvertibleMov, MovVideoInfo} from '@helpers/movToVideo';
 import getFileMimeType, {normalizeFileMimeType} from '@helpers/files/getFileMimeType';
+import getKnownDuration from '@helpers/getKnownDuration';
 import deferredPromise from '@helpers/cancellablePromise';
 import {ObjectURLScope} from '@helpers/objectUrl';
 import noop from '@helpers/noop';
@@ -232,14 +234,16 @@ export async function canSendNewMedia({peerId, onlyVisible, threadId}: {peerId?:
 
 // The server rejects empty upload parts, so a zero-byte attachment cannot be sent. A file over the account's limit
 // fails only once its message is in the chat, which takes the message and its caption away without a word.
-function dropUnsendableFiles(files: File[]) {
+function dropUnsendableFiles(files: File[], onTooLarge = (warn: () => void) => warn()) {
   const maxSize = getMaxUploadSize();
   const empty = files.find(({size}) => !size);
   const tooLarge = files.filter(({size}) => size > maxSize);
 
   if(tooLarge.length) {
     const premiumMaxSize = getMaxUploadSize(true);
-    void hotReloadGuard.showLimitPopup('uploadFileParts', undefined, tooLarge.every(({size}) => size > premiumMaxSize));
+    onTooLarge(() => {
+      void hotReloadGuard.showLimitPopup('uploadFileParts', undefined, tooLarge.every(({size}) => size > premiumMaxSize));
+    });
   }
 
   if(empty) {
@@ -296,6 +300,8 @@ export default function showNewMediaPopup(
   const listenerSetter = new ListenerSetter();
   const actionsMenuListenerSetter = new ListenerSetter();
   const closeCallbacks: (() => void)[] = [];
+
+  const opensForEditing = isEditing();
 
   const btnConfirm = document.createElement('button');
   btnConfirm.classList.add('btn-primary', 'btn-color-primary');
@@ -383,6 +389,7 @@ export default function showNewMediaPopup(
     toastNew({langPackKey: 'Ephemeral.SingleAttachment'});
   }
 
+  let warnOfTooLarge: (() => void) | undefined;
   const files: File[] = filterUnique(dropUnsendableFiles(inputFiles.map((inputFile) => {
     // The {file, editResult} wrapper is the only variant carrying a `file` field; everything else
     // is a plain File. Cross-realm-safe (a Document PiP window's File isn't `instanceof` the main File).
@@ -392,9 +399,10 @@ export default function showNewMediaPopup(
     const file = normalizeFileMimeType(inputFile.file);
     pendingEditResults.set(file, inputFile.editResult);
     return file;
-  })));
+  }), (warn) => warnOfTooLarge = warn));
 
   if(inputFiles.length && !files.length) {
+    warnOfTooLarge?.();
     return;
   }
 
@@ -1398,6 +1406,17 @@ export default function showNewMediaPopup(
   });
 
   async function performSend(force = false) {
+    // sent already: it can be pressed until it has faded away
+    if(context.destroyed) {
+      return;
+    }
+
+    // the message whose media was to be replaced has been deleted: sent now, the new one would be posted as a message of its own
+    if(opensForEditing && !isEditing()) {
+      toastNew({langPackKey: 'MessageNotFound'});
+      return;
+    }
+
     // * the file to send doesn't exist yet, or what it goes as is not known yet: sent now, an animation would go as a
     // * photo, and the price it takes off once known would be gone after the priced photos had gone
     if(fileConversions.size || pendingAnimationChecks.size) {
@@ -1559,12 +1578,14 @@ export default function showNewMediaPopup(
       sendingParams.ephemeralReceiverId = undefined;
     }
 
-    const messageCount = length + +(!!caption.trim() && messagesCount(batch) > 1);
+    const groupsCount = messagesCount(batch);
+    const messageCount = length + +(!!caption.trim() && groupsCount > 1);
     const preparedPaymentResult = !isEphemeral && !input.editMsgId ?
       await input.paidMessageInterceptor.prepareStarsForPayment(messageCount) :
       undefined;
     if(preparedPaymentResult === PAYMENT_REJECTED) return;
-    if(context.destroyed) {
+    // * a video that turned out to be a file meanwhile leaves the album: its caption would go as one message more than paid for
+    if(context.destroyed || messagesCount(batch) !== groupsCount) {
       input.paidMessageInterceptor.takeBackPayment(preparedPaymentResult, messageCount);
       return;
     }
@@ -1625,6 +1646,8 @@ export default function showNewMediaPopup(
             isMedia: notPhotoFiles.has(sendFileParams[0].file) ? undefined : isMedia
           },
           sendFileDetails: d[0]
+        }).catch((err: ApiError) => {
+          if(err?.type !== 'UPLOAD_CANCELED') toastError(err, 'edit message media error', context.managers);
         });
 
         chat.input.onMessageSent();
@@ -1919,7 +1942,7 @@ export default function showNewMediaPopup(
 
         params.width = currentEditResult.width;
         params.height = currentEditResult.height;
-        params.duration = video.duration;
+        params.duration = getKnownDuration(video.duration);
         params.isAnimated = canVideoBeAnimated({
           noSound: !result.hasSound,
           size: result.blob.size,
@@ -1935,7 +1958,8 @@ export default function showNewMediaPopup(
         };
       }
     } else if(isVideo) {
-      const video = createVideo({middleware: params.middlewareHelper.get()});
+      const middleware = params.middlewareHelper.get();
+      const video = createVideo({middleware});
       video.src = params.objectURL = params.objectURLs.create(file);
       video.autoplay = true;
       video.controls = false;
@@ -1955,13 +1979,19 @@ export default function showNewMediaPopup(
         error = err;
       }
 
-      params.width = video.videoWidth;
-      params.height = video.videoHeight;
-      params.duration = Math.floor(video.duration);
+      // * no picture (a codec the browser lacks, sound alone), so neither a size nor a frame to send it with: it goes as
+      // * a file. An item laid out anew meanwhile has lost its source, which says nothing of the file
+      if(middleware() && (error || !video.videoWidth || !video.videoHeight)) {
+        return attachNotPhoto(params);
+      }
 
       if(error) {
         throw error;
       }
+
+      params.width = video.videoWidth;
+      params.height = video.videoHeight;
+      params.duration = Math.floor(getKnownDuration(video.duration));
 
       const audioDecodedByteCount = (video as any).webkitAudioDecodedByteCount;
       if(audioDecodedByteCount !== undefined && !params.isAnimated) {
@@ -2938,12 +2968,17 @@ export default function showNewMediaPopup(
     return Promise.all([mediaSortable, ...filesSortables].map((sortable) => sortable?.cancel()));
   }
 
-  async function scheduleSend(...args: Parameters<typeof chat.input.scheduleSending>) {
+  async function scheduleSend(...[onPick, ...args]: Parameters<typeof chat.input.scheduleSending>) {
+    const {stars} = willAttach;
     // Hold the order before the scheduler checks whether Send When Online is available. The picker may open after that lookup.
     ++sendsUnderWay;
     cancelDrags();
     try {
-      await chat.input.scheduleSending(...args);
+      await chat.input.scheduleSending(() => {
+        // * the price came off while the date was picked (a video turned out to be a file): nothing goes free unasked
+        if(willAttach.stars === stars) onPick?.();
+        else chat.input.resetSendingFlags();
+      }, ...args);
     } finally {
       --sendsUnderWay;
     }
@@ -3493,9 +3528,8 @@ export default function showNewMediaPopup(
     addFiles,
     setStarsAmount,
     appendDrops,
-    hide: () => {
-      setShow(false);
-    }
+    // * at once: through `show` it would take two frames, and a hidden tab has none
+    hide: () => context.hide()
   };
 
   function Inner() {
@@ -3557,6 +3591,8 @@ export default function showNewMediaPopup(
       // focusing a field raises the keyboard over the media.
       initialFocus={() => IS_TOUCH_SUPPORTED ? undefined : messageInputField?.input}
       show={show()}
+      // * over this window: Escape takes away the one shown last
+      onShow={() => warnOfTooLarge?.()}
       containerProps={{ref: (element) => containerEl = element}}
       onClose={() => {
         closeCallbacks.splice(0).forEach((callback) => callback());

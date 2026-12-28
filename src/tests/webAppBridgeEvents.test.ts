@@ -24,7 +24,7 @@ let DEVICEMOTION_TIMEOUT: number;
 beforeAll(async() => {
   registerHotReloadGuard({
     internalLinkProcessor: {processInvoiceLink: mocks.processInvoiceLink} as any,
-    appImManager: {openUrl: (url: string) => mocks.steps.push('open ' + url)} as any
+    appImManager: {openUrl: (url: string, newWindowIfNoClick?: boolean) => mocks.steps.push((newWindowIfNoClick ? 'open ' : 'open in the app only ') + url)} as any
   });
   WebApp = await importWebApp();
   ({DEVICEMOTION_TIMEOUT} = await import('@components/webApp'));

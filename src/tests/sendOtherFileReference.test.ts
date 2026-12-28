@@ -83,3 +83,22 @@ describe('an existing file sent as it is (sendOther)', () => {
     expect(sent().options.renewFileReference).toBeUndefined();
   });
 });
+
+describe('changes suggested to a post with a file (sendText)', () => {
+  it.each([
+    ['document', {_: 'messageMediaDocument', pFlags: {}, document: {_: 'document', id: DOC_ID, access_hash: '1', file_reference: [1, 2, 3]}}],
+    ['photo', {_: 'messageMediaPhoto', pFlags: {}, photo: {_: 'photo', id: '800', access_hash: '1', file_reference: [1, 2, 3], sizes: []}}]
+  ])('a %s goes again with a fresh reference when the server refuses the old one', async(_name, media) => {
+    const {manager, refreshReference, sent} = setup();
+    refreshReference.mockResolvedValueOnce([4, 5, 6]);
+    vi.spyOn(manager, 'getMessageByPeer').mockReturnValue({_: 'message', mid: 5, media} as any);
+
+    await manager.sendText({peerId, text: 'ab', suggestedPost: {changeMid: 5}, forceOrdinary: true});
+
+    const {method, params, options} = sent();
+    expect(method).toBe('messages.sendMedia');
+    expect(options.renewFileReference).toBeTypeOf('function');
+    expect(await options.renewFileReference!()).toBe(true);
+    expect([...params.media.id.file_reference]).toEqual([4, 5, 6]);
+  });
+});

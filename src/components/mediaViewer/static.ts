@@ -33,7 +33,8 @@ export default class AppMediaViewerStatic extends AppMediaViewerBase<never, 'for
       {
         icon: 'forward',
         text: 'Forward',
-        onClick: this.onForwardClick
+        onClick: this.onForwardClick,
+        verify: () => !!this.target?.mid
       }, {
         icon: 'download',
         text: 'MediaViewer.Context.Download',
@@ -118,5 +119,7 @@ export default class AppMediaViewerStatic extends AppMediaViewerBase<never, 'for
         mid: rest.mid
       });
     }
+
+    this.buttons.forward.classList.toggle('hide', !rest.mid);
   }
 }

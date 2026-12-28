@@ -71,6 +71,7 @@ import {AckedResult} from '@lib/superMessagePort';
 import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import {ChatType} from '@components/chat/chatType';
+import {type ChatTarget, getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
 import {setMediaSourceViewport} from '@components/mediaViewer/clipPath';
 import {animateSingle} from '@helpers/animation';
 import {lerp} from '@helpers/lerp';
@@ -241,7 +242,8 @@ export default class Chat extends EventListenerBase<{
    */
   private backgroundHidden = false;
 
-  public ignoreSearchCleaning: boolean | undefined;
+  /** The chat whose own change of view must leave its search open. A copy: this chat may go to another one first */
+  private searchKeptFor: ChatTarget | undefined;
   /** what is searched for right now, for a hot update to open it again */
   public openSearch: Parameters<Chat['initSearch']>[0];
 
@@ -1000,7 +1002,7 @@ export default class Chat extends EventListenerBase<{
             scrollSaver.restore();
           },
           onSearchTypeChange: () => {
-            this.ignoreSearchCleaning = true;
+            this.searchKeptFor = getChatTarget(this);
           }
         })) as HTMLElement;
         this.topbar.container.append(topbarSearch);
@@ -1057,8 +1059,9 @@ export default class Chat extends EventListenerBase<{
     this.selection?.cleanup();
     this.priceChangedInterceptor?.cleanup();
 
-    if(this.ignoreSearchCleaning) this.ignoreSearchCleaning = undefined;
-    else this.searchSignal?.(undefined);
+    const {searchKeptFor} = this;
+    this.searchKeptFor = undefined;
+    if(!searchKeptFor || !isSameChatTarget(searchKeptFor, this)) this.searchSignal?.(undefined);
   }
 
   public get ownsBackground() {
@@ -1779,10 +1782,10 @@ export default class Chat extends EventListenerBase<{
     return peerId.isUser() && canGiftPremium && !isPremiumPurchaseBlocked;
   }
 
-  public async openWebApp(options: Partial<RequestWebViewOptions>) {
+  public async openWebApp(options: Partial<RequestWebViewOptions>, sendingParams = this.getMessageSendingParams()) {
     // A Mini App covers the composer without triggering its viewer overlay handling.
     this.input?.stopDictationForHandOff();
-    Object.assign(options, this.getMessageSendingParams());
+    Object.assign(options, sendingParams);
     options.peerId ??= this.peerId;
     return this.appImManager.openWebApp(options);
   }

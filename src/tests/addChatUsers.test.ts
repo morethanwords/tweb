@@ -57,6 +57,7 @@ vi.mock('@lib/rootScope', () => {
     },
     appProfileManager: {
       getProfile: mocks.getProfile,
+      getCachedFullChat: async(): Promise<undefined> => undefined,
       getChatInviteLink: async() => ''
     }
   };

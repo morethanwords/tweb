@@ -2,6 +2,7 @@
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatInput from '@components/chat/input';
+import {ChatType} from '@components/chat/chatType';
 import type {AppManagers} from '@lib/managers';
 import {SERVER_NOW, restoreDeviceClock, skewDeviceClock} from '@/tests/helpers/serverClock';
 import {oneHourInSeconds as HOUR} from '@lib/constants';
@@ -12,7 +13,7 @@ vi.mock('@components/tooltip', async(importOriginal) => ({
   default: mocks.tooltip
 }));
 
-function setup(chat: Record<string, unknown>, chatFull: object = {slowmode_next_send_date: 1e12}, hasOutgoingMessage = true) {
+function setup(chat: Record<string, unknown>, chatFull: object = {slowmode_next_send_date: 1e12}, hasOutgoingMessage = true, params: {scheduled?: boolean, sendingFew?: boolean, textOverflow?: boolean} = {}) {
   const managers = {
     appChatsManager: {getChat: vi.fn(async() => chat), isRestrictionLiftedByBoosts: vi.fn(async() => false)},
     appMessagesManager: {hasOutgoingMessage: vi.fn(async() => hasOutgoingMessage)},
@@ -24,7 +25,8 @@ function setup(chat: Record<string, unknown>, chatFull: object = {slowmode_next_
     peerId: (-5) as PeerId,
     managers: managers as unknown as AppManagers,
     element,
-    emoticonsDropdown: {setIgnoreMouseOut: vi.fn()} as any
+    emoticonsDropdown: {setIgnoreMouseOut: vi.fn()} as any,
+    ...params
   });
 }
 
@@ -55,5 +57,28 @@ describe('slow mode by the server\'s clock', () => {
   test('lets it go once the server\'s clock is past it, with the device\'s an hour behind', async() => {
     skewDeviceClock(-HOUR);
     expect(await holdsBack(SERVER_NOW - SLOWMODE_SECONDS)).toBe(false);
+  });
+});
+
+describe('a scheduled message in slow mode', () => {
+  const schedule = (params = {}) => setup({pFlags: {slowmode_enabled: true}}, undefined, true, {scheduled: true, ...params});
+
+  test('does not wait for the countdown, nor for a message on its way', async() => {
+    expect(await schedule()).toBe(false);
+  });
+
+  test('is still one message at a time', async() => {
+    expect(await schedule({sendingFew: true})).toBe(true);
+    expect(await schedule({textOverflow: true})).toBe(true);
+  });
+
+  test('is what the scheduled messages\' own field sends', () => {
+    const scheduledOf = (type: ChatType, scheduleDate?: number) => ChatInput.prototype.getDefaultParamsForSlowModeTooltip.call({
+      chat: {type, peerId: -5},
+      scheduleDate
+    } as unknown as ChatInput).scheduled;
+    expect(scheduledOf(ChatType.Scheduled)).toBe(true);
+    expect(scheduledOf(ChatType.Chat, SERVER_NOW)).toBe(true);
+    expect(scheduledOf(ChatType.Chat)).toBe(false);
   });
 });

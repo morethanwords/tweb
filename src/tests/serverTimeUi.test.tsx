@@ -5,7 +5,7 @@ import type * as PublishTimeFieldModule from '@components/chat/suggestPostPopup/
 import type * as PostsSearch from '@components/sidebarLeft/globalPostsSearch';
 import pause from '@helpers/schedulers/pause';
 import type {SearchPostsFlood} from '@layer';
-import {oneHourInSeconds as HOUR} from '@lib/constants';
+import {oneDayInSeconds as DAY, oneHourInSeconds as HOUR} from '@lib/constants';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {restoreDeviceClock, SERVER_NOW, skewDeviceClock} from '@/tests/helpers/serverClock';
 
@@ -25,7 +25,8 @@ let PublishTimeField: typeof PublishTimeFieldModule.default;
 
 beforeAll(async() => {
   stubBrowserGlobals();
-  const {default: rootScope} = await import('@lib/rootScope');
+  const [{default: rootScope}, {setAppStateSilent}] = await Promise.all([import('@lib/rootScope'), import('@stores/appState')]);
+  setAppStateSilent({appConfig: {}});
   rootScope.managers = {appMessagesManager: {
     checkSearchPostsFlood: async() => mocks.flood,
     getHistory: async(): Promise<never> => {
@@ -93,6 +94,22 @@ describe('suggested post publish time picker on the server\'s clock', () => {
     const {minTimeDate, now} = openPicker();
     expect(minTimeDate.getTime() / 1000).toBe(SERVER_NOW + 10 * 60);
     expect(now?.()).toBe(SERVER_NOW * 1000);
+  });
+
+  test.each([
+    ['31 days unless the server says otherwise', undefined, 31],
+    ['as many days as the server says', 10 * DAY, 10]
+  ])('any time of the last day offered is within the term: %s', async(_, stars_suggested_post_future_max, days) => {
+    const {setAppStateSilent} = await import('@stores/appState');
+    setAppStateSilent('appConfig', {stars_suggested_post_future_max});
+    try {
+      skewDeviceClock(DAY);
+      const lastDayEnd = new Date(openPicker().maxDate).setHours(24, 0, 0, 0) / 1000;
+      expect(lastDayEnd).toBeLessThanOrEqual(SERVER_NOW + days * DAY);
+      expect(lastDayEnd).toBeGreaterThan(SERVER_NOW + (days - 1) * DAY);
+    } finally {
+      setAppStateSilent('appConfig', {});
+    }
   });
 
   test('the earliest time offered is ten minutes ahead to the millisecond', () => {

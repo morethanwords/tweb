@@ -16,6 +16,8 @@ import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAcco
 import apiManagerProxy from '@lib/apiManagerProxy';
 import type {AppManagers} from '@lib/managers';
 import hasRights from '@appManagers/utils/chats/hasRights';
+import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
+import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import getBotAdminRightsForChat from '@appManagers/utils/bots/getBotAdminRightsForChat';
 import confirmationPopup from '@components/confirmationPopup';
 import {openBotAdminEditor} from '@components/popups/addBotToChat';
@@ -193,6 +195,11 @@ export default async function addChatUsers({
   const isChannel = await managers.appChatsManager.isChannel(id);
   const isBroadcast = await managers.appChatsManager.isBroadcast(id);
 
+  // * only a basic group's members are known in full; of an older version they may name one who has left
+  const chatFull = await managers.appProfileManager.getCachedFullChat(id);
+  const members = chatFull?._ === 'chatFull' && chatFull.participants._ === 'chatParticipants' ? chatFull.participants : undefined;
+  const participants = members && members.version === (apiManagerProxy.getChat(id) as Chat.chat)?.version ? members.participants : [];
+
   const showConfirmation = async(peerIds: PeerId[], callback: (e: MouseEvent, checked?: PopupPeerButtonCallbackCheckboxes) => void) => {
     let titleLangKey: LangPackKey, titleLangArgs: FormatterArguments | undefined,
       descriptionLangKey: LangPackKey, descriptionLangArgs: FormatterArguments,
@@ -287,10 +294,27 @@ export default async function addChatUsers({
     });
   };
 
+  // * as in Android: a public channel is found by its name, its private link is not offered
+  const chat = apiManagerProxy.getChat(id) as Chat.channel;
+  const canInviteViaLink = hasRights(chat, 'invite_links') && !(isBroadcast && getPeerActiveUsernames(chat).length);
+
   const tab = slider.createTab(hotReloadGuard.tabs.AppAddMembersTab);
+  const shareInviteLink = async() => {
+    const isLive = tab.middlewareHelper.get();
+    try {
+      const url = await managers.appProfileManager.getChatInviteLink(id);
+      const {default: shareUrlToPeers} = await import('@components/popups/shareUrl');
+      if(!isLive()) return;
+      shareUrlToPeers({url, multiSelect: true, toastKey: 'InviteLinkSentSingle', toastKeyForMany: 'InviteLinkSentMany'});
+    } catch(err) {
+      if(isLive()) toastError(err as ApiError, 'chat invite link failed', managers);
+    }
+  };
+
   tab.open({
     type: 'channel',
     skippable,
+    excludePeerIds: new Set(participants.map(getParticipantPeerId)),
     takeOut: (peerIds) => {
       if(isBroadcast && peerIds.some((peerId) => (apiManagerProxy.getUser(peerId.toUserId()) as User.user)?.pFlags?.bot)) {
         // * the button waits while it goes, so that a second press does not offer the bot again; the tab stays
@@ -300,14 +324,15 @@ export default async function addChatUsers({
 
       showConfirmation(peerIds, (e, checked) => {
         const promise = isChannel ?
-          rootScope.managers.appChatsManager.inviteToChannel(id, peerIds) :
-          rootScope.managers.appChatsManager.addChatUser(id, peerIds, checked?.size ? undefined : 0);
-        promise.then((missingInvitees) => handleMissingInvitees(id, missingInvitees), onError);
+          managers.appChatsManager.inviteToChannel(id, peerIds) :
+          managers.appChatsManager.addChatUser(id, peerIds, checked?.size ? undefined : 0);
+        promise.then((missingInvitees) => handleMissingInvitees(id, missingInvitees, managers), onError);
         tab.payload.attachToPromise?.(promise);
       });
 
       return false;
     },
+    onInviteViaLink: canInviteViaLink ? shareInviteLink : undefined,
     title: isBroadcast ? 'ChannelAddSubscribers' : 'GroupAddMembers',
     placeholder: 'SendMessageTo'
   });

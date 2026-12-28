@@ -2,7 +2,8 @@
 import {toastNew} from '@/tests/mocks/toastSpy';
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
-import {afterEach, describe, expect, test, vi} from 'vitest';
+import {afterEach, describe, expect, onTestFinished, test, vi} from 'vitest';
+import type {Message} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   datePicker: vi.fn()
@@ -14,7 +15,10 @@ import ChatInput from '@components/chat/input';
 import {ChatType} from '@components/chat/chatType';
 import showScheduleSendingPopup from '@components/popups/scheduleSendingPopup';
 import {SEND_WHEN_ONLINE_TIMESTAMP} from '@appManagers/constants';
+import idleController from '@helpers/idleController';
+import ListenerSetter from '@helpers/listenerSetter';
 import tsNow from '@helpers/tsNow';
+import rootScope from '@lib/rootScope';
 import {oneHourInSeconds as HOUR} from '@lib/constants';
 import confirmPicker from '@/tests/helpers/confirmPicker';
 import {SERVER_NOW, restoreDeviceClock, skewDeviceClock} from '@/tests/helpers/serverClock';
@@ -73,6 +77,74 @@ describe('scheduling a message for a time already gone', () => {
     host.setScheduleTimestamp(SEND_WHEN_ONLINE_TIMESTAMP, callback);
     expect(callback).toHaveBeenCalledTimes(2);
     expect(host.scheduleDate).toBe(SEND_WHEN_ONLINE_TIMESTAMP);
+  });
+});
+
+describe('the scheduled messages of a topic', () => {
+  const PEER_ID = 42;
+  const TOPIC_ID = 77;
+  const cases: [string, {isForum?: boolean, isBotforum?: boolean, threadId?: number}, number | undefined][] = [
+    ['a topic of a forum: that topic\'s', {isForum: true, threadId: TOPIC_ID}, TOPIC_ID],
+    ['a topic with a bot: that topic\'s', {isBotforum: true, threadId: TOPIC_ID}, TOPIC_ID],
+    ['the comments to a post: the whole group\'s', {threadId: TOPIC_ID}, undefined],
+    ['a chat with no topics: all', {}, undefined]
+  ];
+
+  function makeInput(chatFields: typeof cases[number][1]) {
+    const openScheduled = vi.fn();
+    const chat = {type: ChatType.Chat, peerId: PEER_ID, ...chatFields};
+    const button = document.createElement('button');
+    button.classList.add('hide');
+    const listenerSetter = new ListenerSetter();
+    const host = Object.assign(Object.create(ChatInput.prototype), {
+      chat,
+      appImManager: {openScheduled, chat, isChatColumnShown: () => true},
+      getMiddleware: () => () => true,
+      createButtonIcon: () => button,
+      listenerSetter
+    });
+    onTestFinished(() => listenerSetter.removeAll());
+    return {host, button, openScheduled};
+  }
+
+  test.each(cases)('are opened once one is scheduled from %s', async(_, chat, threadId) => {
+    const {host, openScheduled} = makeInput(chat);
+    host.setScheduleTimestamp(tsNow(true) + 3600, () => {});
+    await vi.waitFor(() => expect(openScheduled).toHaveBeenCalled());
+    expect(openScheduled.mock.calls.map(([peerId, threadId]) => [peerId, threadId])).toEqual([[PEER_ID, threadId]]);
+  });
+
+  test.each(cases)('are opened when the server schedules a video itself, from %s', (_, chat, threadId) => {
+    const {host, openScheduled} = makeInput(chat);
+    idleController.isIdle = false;
+    host.constructScheduledButton();
+    rootScope.dispatchEventSingle('sent_to_scheduled', {peerId: PEER_ID, threadId, isVideoProcessing: true});
+    expect(openScheduled.mock.calls.map(([peerId, threadId]) => [peerId, threadId])).toEqual([[PEER_ID, threadId]]);
+  });
+
+  test('are neither opened nor given a button in the topic gone to while the server schedules a video of another one', () => {
+    const {host, button, openScheduled} = makeInput({isForum: true, threadId: TOPIC_ID});
+    idleController.isIdle = false;
+    host.constructScheduledButton();
+    rootScope.dispatchEventSingle('sent_to_scheduled', {peerId: PEER_ID, threadId: TOPIC_ID + 1, isVideoProcessing: true});
+    expect(openScheduled).not.toHaveBeenCalled();
+    expect(button.classList.contains('hide')).toBe(true);
+  });
+
+  test('get their button in a topic for a message of that topic, not of another one', () => {
+    const {host, button} = makeInput({isForum: true, threadId: TOPIC_ID});
+    host.constructScheduledButton();
+    const schedule = (topicId: number) => rootScope.dispatchEventSingle('scheduled_new', {
+      _: 'message',
+      peerId: PEER_ID,
+      pFlags: {},
+      reply_to: {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: topicId}
+    } as Message.message);
+
+    schedule(TOPIC_ID + 1);
+    expect(button.classList.contains('hide')).toBe(true);
+    schedule(TOPIC_ID);
+    expect(button.classList.contains('hide')).toBe(false);
   });
 });
 

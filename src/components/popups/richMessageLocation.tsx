@@ -1,3 +1,4 @@
+import {toastNew} from '@components/toast';
 import ButtonIcon from '@components/buttonIcon';
 import {createGeoPin} from '@components/geoPin';
 import InputField from '@components/inputField';
@@ -134,6 +135,7 @@ class RichMessageLocationContent {
       }, () => {
         if(this.destroyed) return;
         currentLocation.disabled = false;
+        toastNew({langPackKey: 'ShareYouLocationUnable'});
       }, {
         enableHighAccuracy: false,
         maximumAge: 60_000,

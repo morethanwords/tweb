@@ -15,6 +15,7 @@ import contextMenuController from '@helpers/contextMenuController';
 import {createPosterFromVideo} from '@helpers/createPoster';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
 import createVideo from '@helpers/dom/createVideo';
+import getKnownDuration from '@helpers/getKnownDuration';
 import noop from '@helpers/noop';
 import {ObjectURLScope} from '@helpers/objectUrl';
 import onMediaLoad from '@helpers/onMediaLoad';
@@ -209,7 +210,7 @@ export const MediaAttachment = (props: {
       blob: file,
       width: probeVideo.videoWidth,
       height: probeVideo.videoHeight,
-      duration: probeVideo.duration,
+      duration: getKnownDuration(probeVideo.duration),
       isAnimated,
       hasSound,
       thumb: {
@@ -573,7 +574,7 @@ export const MediaAttachment = (props: {
       blob: resultPayload.blob,
       width: editorResult.width,
       height: editorResult.height,
-      duration: probeVideo.duration,
+      duration: getKnownDuration(probeVideo.duration),
       isAnimated,
       hasSound: resultPayload.hasSound,
       thumb: {
@@ -665,7 +666,7 @@ export const MediaAttachment = (props: {
       blob: resultPayload.blob,
       width: editorResult.width,
       height: editorResult.height,
-      duration: probeVideo.duration,
+      duration: getKnownDuration(probeVideo.duration),
       isAnimated,
       hasSound: resultPayload.hasSound,
       thumb: {

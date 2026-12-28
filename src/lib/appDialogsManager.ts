@@ -118,6 +118,7 @@ import {ForumTab} from '@components/forumTab/forumTab';
 import findForumTabByPeerId from '@components/forumTab/findForumTabByPeerId';
 import shouldOpenForumAsNavigationTab from '@components/forumTab/communityOpenMode';
 import isCommunityChat from '@appManagers/utils/communities/isCommunity';
+import canManageDirectMessages from '@appManagers/utils/chats/canManageDirectMessages';
 import {getCommunityPeerSubtitle} from '@components/communities/communityPeerStatus';
 import {fillForumTabRegister} from '@components/forumTab/fillRegister';
 import LazyLoadQueue from '@components/lazyLoadQueue';
@@ -2316,7 +2317,9 @@ export class AppDialogsManager {
     const {draft} = dialog as Dialog;
     const peerId = dialog.peerId!;
     const peer = apiManagerProxy.getPeer(peerId);
-    const isMonoforumParent = peer?._ === 'channel' && peer.pFlags?.monoforum;
+    // * the drafts of a channel's direct messages are its threads' for an admin; a subscriber's is the chat's own
+    const isMonoforumParent = peer?._ === 'channel' && peer.pFlags?.monoforum &&
+      canManageDirectMessages(peer.id, (chatId) => apiManagerProxy.getChat(chatId));
     let lastMessage: Message.message | Message.messageService | undefined = _lastMessage || undefined;
 
     if(!lastMessage) {

@@ -1,8 +1,9 @@
 import {ButtonType, ChatAdminRights, RequestPeerType, Chat as MTChat} from '@layer';
-import {ChatRights} from '@appManagers/appChatsManager';
+import {SERVICE_PEER_ID} from '@appManagers/constants';
 import {BotAdminRight} from '@appManagers/utils/bots/constants';
 import getBotExistingAdminRights from '@appManagers/utils/bots/getBotExistingAdminRights';
 import hasRights from '@appManagers/utils/chats/hasRights';
+import canSendToUser from '@appManagers/utils/users/canSendToUser';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {i18n, join, LangPackKey} from '@lib/langPack';
@@ -124,6 +125,10 @@ export default async function selectRequestPeers({
         return false;
       }
 
+      if(!canSendToUser(peer) || peer.id.toPeerId() === SERVICE_PEER_ID) {
+        return false;
+      }
+
       if(peerType.bot !== undefined && peerType.bot !== !!peer.pFlags.bot) {
         return false;
       }
@@ -170,6 +175,10 @@ export default async function selectRequestPeers({
         return false;
       }
 
+      if((peer as MTChat.chat).pFlags.deactivated) {
+        return false;
+      }
+
       if(peerType.pFlags.creator && !(peer as MTChat.chat).pFlags.creator) {
         return false;
       }
@@ -183,12 +192,9 @@ export default async function selectRequestPeers({
         return false;
       }
 
-      if(peerType.user_admin_rights) {
-        for(const action in peerType.user_admin_rights.pFlags) {
-          if(!hasRights(peer as MTChat.channel, action as ChatRights)) {
-            return false;
-          }
-        }
+      const {pFlags: {creator}, admin_rights: adminRights} = peer as MTChat.channel;
+      if(peerType.user_admin_rights && !creator && !holdsAdminRights(adminRights, peerType.user_admin_rights)) {
+        return false;
       }
 
       if((peerType as RequestPeerType.requestPeerTypeChat).pFlags.bot_participant) {

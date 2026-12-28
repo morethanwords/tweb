@@ -68,10 +68,10 @@ describe('widget actions (docs/sdk-v1.md §5.2)', () => {
     showPeerPopup.mock.calls[1][1].onCloseAfterTimeout();
   });
 
-  test('a t.me link goes to the app\'s own handling; ready does nothing on the web', async() => {
+  test('a t.me link goes to the app\'s own handling, or to a new tab without any; ready does nothing on the web', async() => {
     handleWidgetAction({kind: 'openTelegramLink', url: 'https://t.me/durov'});
     handleWidgetAction({kind: 'ready'});
-    await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith('https://t.me/durov'));
+    await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith('https://t.me/durov', true));
     expect(showPeerPopup).not.toHaveBeenCalled();
   });
 

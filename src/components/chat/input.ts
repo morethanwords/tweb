@@ -31,6 +31,7 @@ import ChatRecording from '@components/chat/recording/chatRecording';
 import {ButtonMenuItemOptions, ButtonMenuItemOptionsVerifiable, ButtonMenuSync} from '@components/buttonMenu';
 import emoticonsDropdown, {EmoticonsDropdown} from '@components/emoticonsDropdown';
 import showNewMediaPopup, {getCurrentNewMediaPopup} from '@components/popups/newMedia';
+import isBirthdayOnDate from '@helpers/date/isBirthdayOnDate';
 import {toast, toastNew} from '@components/toast';
 import {
   MessageEntity,
@@ -179,6 +180,7 @@ import {showReplyPickerPopup} from '@components/popups/pickUser';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {isSavedDialog} from '@appManagers/utils/dialogs/isDialog';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
+import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import forwardKeepsAuthor from '@appManagers/utils/messages/forwardKeepsAuthor';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import showTooltip from '@components/tooltip';
@@ -313,6 +315,20 @@ export type ChatInputReplyTo = Pick<MessageSendingParams, 'replyToMsgId' | 'repl
 const CLASS_NAME = 'chat-input';
 const PEER_EXCEPTIONS = new Set<ChatType>([ChatType.Scheduled, ChatType.Stories, ChatType.Saved, ChatType.Welcome]);
 const DRAFT_CHAT_TYPES = new Set<ChatType>([ChatType.Chat, ChatType.Discussion, ChatType.Search]);
+
+const getLinks = (text: string, entities: MessageEntity[] = []) => entities
+.filter((entity): entity is MessageEntity.messageEntityUrl | MessageEntity.messageEntityTextUrl => (
+  entity._ === 'messageEntityUrl' || entity._ === 'messageEntityTextUrl'
+))
+.map((entity) => {
+  const isTextUrl = entity._ === 'messageEntityTextUrl';
+  const url = isTextUrl ? entity.url : text.slice(entity.offset, entity.offset + entity.length);
+  return {url, isLookedUp: isTextUrl || url.includes('http://') || url.includes('https://')};
+});
+
+/** Of Saved Messages shown as chats, the only one with a field: its draft is Saved Messages' own, as on Android (`computeDraftThreadId`) */
+const isMyNotes = ({type, peerId, threadId}: TypedChatTarget) => threadId === peerId && (type === ChatType.Saved || type === ChatType.Search);
+const hasNoDraft = (chat: TypedChatTarget) => PEER_EXCEPTIONS.has(chat.type!) && !isMyNotes(chat);
 
 type WatchDownloadProgressArgs<T> = {
   getDownloadPromise: () => DownloadBlob;
@@ -1165,15 +1181,22 @@ export default class ChatInput {
     }
   }
 
+  /** The topic whose scheduled messages are shown and written; comments have no list of their own */
+  private getScheduledThreadId() {
+    const {isForum, isBotforum, threadId} = this.chat;
+    return isForum || isBotforum ? threadId : undefined;
+  }
+
   private constructScheduledButton() {
     this.btnScheduled = this.createButtonIcon('schedule btn-scheduled float hide', {noRipple: true, ariaLabel: 'ScheduledMessages'});
 
     attachClickEvent(this.btnScheduled, (e) => {
-      this.appImManager.openScheduled(this.chat.peerId);
+      this.appImManager.openScheduled(this.chat.peerId, this.getScheduledThreadId());
     }, {listenerSetter: this.listenerSetter});
 
-    const onScheduled = ({peerId}: {peerId?: PeerId}) => {
-      if(this.chat.peerId !== peerId) {
+    const onScheduled = (peerId?: PeerId, threadId?: number) => {
+      const scheduledThreadId = this.getScheduledThreadId();
+      if(this.chat.peerId !== peerId || (scheduledThreadId && threadId !== scheduledThreadId)) {
         return false;
       }
 
@@ -1181,16 +1204,19 @@ export default class ChatInput {
       return true;
     };
 
-    this.listenerSetter.add(rootScope)('scheduled_new', onScheduled);
+    this.listenerSetter.add(rootScope)('scheduled_new', (message) => {
+      const {isForum, isBotforum} = this.chat;
+      onScheduled(message.peerId, getMessageThreadId(message, {isForum, isBotforum}));
+    });
 
-    this.listenerSetter.add(rootScope)('sent_to_scheduled', ({peerId, isVideoProcessing}) => {
+    this.listenerSetter.add(rootScope)('sent_to_scheduled', ({peerId, threadId, isVideoProcessing}) => {
       const {appImManager} = this;
-      if(!onScheduled({peerId}) || this.chat.type !== ChatType.Chat || appImManager.chat !== this.chat ||
+      if(!onScheduled(peerId, threadId) || this.chat.type !== ChatType.Chat || appImManager.chat !== this.chat ||
         !appImManager.isChatColumnShown() || idleController.isIdle) {
         return;
       }
 
-      appImManager.openScheduled(peerId);
+      appImManager.openScheduled(peerId, this.getScheduledThreadId());
       if(isVideoProcessing) toastNew({langPackKey: 'ScheduledVideoProcessing'});
     });
 
@@ -1199,7 +1225,7 @@ export default class ChatInput {
         return;
       }
 
-      this.managers.appMessagesManager.getScheduledMessages(this.chat.peerId).then((value) => {
+      this.managers.appMessagesManager.getScheduledMessagesOfThread(this.chat.peerId, this.getScheduledThreadId()).then((value) => {
         this.btnScheduled.classList.toggle('hide', !value?.length);
       });
     });
@@ -1621,8 +1647,12 @@ export default class ChatInput {
       icon: 'note',
       text: 'SharedMusicTab2',
       onClick: async() => {
-        this.stopDictationForHandOff();
         const middleware = this.chat.middlewareHelper.get();
+        if(!this.ephemeralComposer && !(await this.canAttach('send_audios')) || !middleware()) {
+          return;
+        }
+
+        this.stopDictationForHandOff();
         const {default: showMusicSearchPopup} = await import('@components/popups/musicSearch');
         if(!middleware()) return;
         showMusicSearchPopup({chat: this.chat});
@@ -1736,12 +1766,9 @@ export default class ChatInput {
           return;
         }
 
-        if(this.chat.peerId.isAnyChat()) {
-          const action: ChatRights = 'send_polls';
-          if(!(await this.chat.canSend(action))) {
-            toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[action]!});
-            return;
-          }
+        const middleware = this.chat.middlewareHelper.get();
+        if(!(await this.canAttach('send_polls')) || !middleware()) {
+          return;
         }
 
         if(!rootScope.premium) {
@@ -1756,7 +1783,7 @@ export default class ChatInput {
         this.stopDictationForHandOff();
         showChecklistPopup({chat: this.chat});
       },
-      verify: () => !this.editMsgId && !this.chat.isMonoforum && !this.ephemeralComposer && !this.isWelcomeComposer
+      verify: () => !this.editMsgId && !this.chat.isBroadcast && !this.chat.isMonoforum && !this.ephemeralComposer && !this.isWelcomeComposer
     }];
 
     const attachMenuButtons = this.attachMenuButtons.slice();
@@ -1927,7 +1954,7 @@ export default class ChatInput {
         }
       },
       onScheduleClick: menuSend(() => {
-        if(this.recording) this.scheduleSending(() => this.recordingController.finishRecordingFromMenu());
+        if(this.recording) this.recordingController.scheduleRecording();
         else this.scheduleSending(undefined);
       }),
       onSendWhenOnlineClick: menuSend(() => {
@@ -2166,7 +2193,7 @@ export default class ChatInput {
 
     this.listenerSetter.add(rootScope)('welcome_messages_delete', ({peerId, mids}) => {
       if(!this.isWelcomeComposer || peerId !== this.chat.peerId) return;
-      if(this.editMsgId !== undefined && mids.includes(this.editMsgId)) this.onMessageSent();
+      if(this.editMsgId !== undefined && mids.includes(this.editMsgId)) this.onEditedMessageDeleted();
       void this.updateWelcomeMessagesLimit();
     });
 
@@ -2185,6 +2212,8 @@ export default class ChatInput {
     });
 
     this.listenerSetter.add(rootScope)('draft_updated', ({peerId, threadId, monoforumThreadId, draft, force}) => {
+      if(isMyNotes(this.chat) && this.chat.peerId === peerId) threadId ??= this.chat.threadId;
+
       // a message that left the field is on its way: what is there now is the next message's, for neither its
       // draft clear nor a draft saved before it went to touch
       if(this.takeOwnDraftUpdate(peerId, threadId, monoforumThreadId, !!draft, force)) {
@@ -2201,13 +2230,7 @@ export default class ChatInput {
 
       // the clear of a send made in another tab: a message being edited here is no draft, and is saved nowhere
       if(!draft && force && this.editMsgId !== undefined) return;
-      // We don't have draft functionality when in the global monoforum chat, but we still need to clear the input right after sending the message
-      if(!draft && force && this.chat.peerId === peerId && this.chat.isMonoforum) {
-        this.setDraft(draft, true, force);
-        return;
-      }
-
-      if(!isSameChatTarget(this.chat, {peerId, threadId, monoforumThreadId}) || PEER_EXCEPTIONS.has(this.chat.type)) return;
+      if(!isSameChatTarget(this.chat, {peerId, threadId, monoforumThreadId}) || hasNoDraft(this.chat)) return;
       // a forced clear is our OWN send completing (clearDraft: true): what was still to be saved went with it, and
       // it clears the field whatever it holds - otherwise the input never clears after sending while typing. Any
       // other draft takes the field only while it holds what the server has (`canTakeDraftFromElsewhere`)
@@ -2234,7 +2257,7 @@ export default class ChatInput {
 
     this.listenerSetter.add(rootScope)('scheduled_delete', ({peerId, mids}) => {
       if(this.chat.type === ChatType.Scheduled && this.chat.peerId === peerId && this.editMsgId !== undefined && mids.includes(this.editMsgId)) {
-        this.onMessageSent();
+        this.onEditedMessageDeleted();
       }
     });
 
@@ -2385,10 +2408,7 @@ export default class ChatInput {
       !initialEphemeralSnapshot &&
       !richMediaInsertSelection &&
       !this.editMessage &&
-      await this.showSlowModeTooltipIfNeeded({
-      element: this.attachMenu,
-      container: this.btnSendContainer.parentElement
-      })
+      await this.showSlowModeTooltipOnAttach()
     ) {
       return;
     }
@@ -2866,7 +2886,7 @@ export default class ChatInput {
         }
 
         PopupElementTsx.getPopups(STICKERS_POPUP_KIND).forEach((popup) => popup.hide());
-        this.appImManager.openScheduled(this.chat.peerId);
+        this.appImManager.openScheduled(this.chat.peerId, this.getScheduledThreadId());
       }, 0);
     }
   }
@@ -3094,9 +3114,12 @@ export default class ChatInput {
     return !this.editMsgId && DRAFT_CHAT_TYPES.has(this.chat.type) && !this.isMonoforumParent();
   }
 
-  /** All the direct messages of a channel in one chat: each of its threads has a draft of its own, and it has none */
+  /**
+   * All the direct messages of a channel in one chat, as its admin sees them: each of its threads has a draft of its
+   * own, and it has none. A subscriber has a single thread, which is the chat itself, with the chat's draft
+   */
   private isMonoforumParent() {
-    return this.chat.isMonoforum && !this.chat.monoforumThreadId;
+    return this.chat.isMonoforum && this.chat.canManageDirectMessages && !this.chat.monoforumThreadId;
   }
 
   /** For a group that became a supergroup: its own draft can no longer be opened */
@@ -3118,7 +3141,7 @@ export default class ChatInput {
     if(
       !owner ||
       !this.chat.peerId ||
-      PEER_EXCEPTIONS.has(this.chat.type) ||
+      hasNoDraft(this.chat) ||
       this.isMonoforumParent()
     ) {
       return;
@@ -3552,7 +3575,7 @@ export default class ChatInput {
       this.chat?.canSend('send_plain') || true,
       this.getNeededFakeContainer(startParam),
       modifyAckedPromise(this.managers.acknowledged.appProfileManager.getProfileByPeerId(peerId)),
-      btnScheduled && !this.chat.threadId ? modifyAckedPromise(this.managers.acknowledged.appMessagesManager.getScheduledMessages(peerId)) : undefined,
+      btnScheduled && (!this.chat.threadId || this.getScheduledThreadId()) ? modifyAckedPromise(this.managers.acknowledged.appMessagesManager.getScheduledMessagesOfThread(peerId, this.getScheduledThreadId())) : undefined,
       sendAs ? (sendAs.setPeerId(peerId), sendAs.updateManual(true)) : undefined,
       wrapPeerTitle({peerId, onlyFirstName: true}),
       this.chat.isPremiumRequiredToContact(),
@@ -3847,12 +3870,11 @@ export default class ChatInput {
     const allDisallowed = !!disallowed && !!disallowed.disallow_unlimited_stargifts &&
       !!disallowed.disallow_limited_stargifts &&
       !!disallowed.disallow_unique_stargifts &&
-      !!disallowed.disallow_premium_gifts &&
-      !!disallowed.disallow_stargifts_from_channels;
+      !!disallowed.disallow_premium_gifts;
     if(allDisallowed) return false;
     const ownDisplay = !!globalPrivacy?.pFlags.display_gifts_button;
     const peerDisplay = !!userFull.pFlags.display_gifts_button;
-    return ownDisplay || peerDisplay;
+    return ownDisplay || peerDisplay || (!!userFull.birthday && isBirthdayOnDate(userFull.birthday, new Date()));
   }
 
   private async updateGiftButtonVisibility() {
@@ -4651,12 +4673,14 @@ export default class ChatInput {
     const canUseNativeRichMessage = !this.editMessage || !editMedia || editMedia._ === 'messageMediaWebPage';
     if(canUseNativeRichMessage && this.messageInputEditor?.getMode() === 'rich' && !this.messageInputEditor.isEmpty()) {
       const hadWebPage = !!(this.lastUrl || this.willSendWebPage || this.getWebPagePromise);
+      const hidReply = !!this.willSendWebPage && this.helperType === 'reply';
       this.lastUrl = '';
       this.getWebPagePromise = undefined;
       this.willSendWebPage = null;
       this.noWebPage = true;
       // Suppressing a nested link preview must leave its edit or reply helper in place.
       if(hadWebPage && !this.helperType) this.clearHelper();
+      else if(hidReply) this.helperFunc?.();
       return;
     }
 
@@ -4665,61 +4689,64 @@ export default class ChatInput {
     const webPageUrl = messageMedia?._ === 'inputMediaWebPage' ?
       messageMedia.url :
       ((messageMedia as MessageMedia.messageMediaWebPage)?.webpage as WebPage.webPage)?.url;
-    const urlEntities: Array<MessageEntity.messageEntityUrl | MessageEntity.messageEntityTextUrl> =
-      (!messageMedia || webPageUrl) &&
-      entities.filter((e) => e._ === 'messageEntityUrl' || e._ === 'messageEntityTextUrl') as any;
-    if(!urlEntities?.length) {
+    const links = !messageMedia || webPageUrl ? getLinks(richValue, entities) : [];
+    if(!links.length) {
+      // * one left by rich content that was here would keep the preview of the next link away
+      delete this.noWebPage;
       if(this.lastUrl) {
         this.lastUrl = '';
-        delete this.noWebPage;
-        this.willSendWebPage = null;
-
-        if(this.helperType) {
-          this.helperFunc?.();
-        } else {
-          this.clearHelper();
-        }
+        this.dropWebPagePreview();
       }
 
       return;
     }
 
-    let foundUrl = webPageUrl;
-    if(!foundUrl) for(const entity of urlEntities) {
-      let url: string;
-      if(entity._ === 'messageEntityTextUrl') {
-        url = entity.url;
-      } else {
-        url = richValue.slice(entity.offset, entity.offset + entity.length);
+    const messageUrls = message ?
+      getLinks(message.message, (message as Message.message).totalEntities ?? message.entities).map(({url}) => url) :
+      [];
+    // * the page's own URL often differs from the link it was made from: whether that link is still here is told by the
+    // * message's text
+    const previewedUrl = webPageUrl && messageUrls.includes(webPageUrl) ? webPageUrl : messageUrls[0];
+    const oldWebPage = !previewedUrl || links.some(({url}) => url === previewedUrl) ? webPageUrl : undefined;
+    const typedUrl = links.find(({isLookedUp}) => isLookedUp)?.url;
+    const foundUrl = oldWebPage || typedUrl;
+    // * a draft is there only as it is put into the field, and what is typed next is compared by its link.
+    // * The server previews a link without a protocol by itself: closing its preview is remembered all the same
+    // * The page may be of a link that is not the first: it goes with that one
+    const isOldWebPageLink = oldWebPage && (this.editMessage || links.some(({url}) => url === oldWebPage));
+    const url = (isOldWebPageLink && oldWebPage) || typedUrl || links[0].url;
 
-        if(!(url.includes('http://') || url.includes('https://'))) {
-          continue;
-        }
-      }
-
-      foundUrl = url;
-      break;
-    }
-
-    if(this.lastUrl === foundUrl) {
+    // * a draft put back with its preview closed keeps it so, and a message sent with a link and no preview gets none
+    // * from an edit (as Android)
+    const isPreviewClosed = this.processingDraftMessage ?
+      this.processingDraftMessage.pFlags.no_webpage :
+      this.editMessage && !messageMedia && messageUrls.length;
+    if(isPreviewClosed) {
+      this.lastUrl = url;
+      this.getWebPagePromise = undefined;
+      this.noWebPage = true;
+      // * the plate's return to an edit is asynchronous and clears the choice: the cancel sets it again after that
+      if(this.willSendWebPage) this.onHelperCancel();
       return;
     }
 
+    if(this.lastUrl === url) {
+      return;
+    }
+
+    this.lastUrl = url;
+    delete this.noWebPage;
     if(!foundUrl) {
-      if(this.willSendWebPage) {
-        this.onHelperCancel();
-      }
-
+      this.getWebPagePromise = undefined;
+      if(this.willSendWebPage) this.dropWebPagePreview();
       return;
     }
 
-    this.lastUrl = foundUrl;
-    const oldWebPage = webPageUrl;
     const promise = this.getWebPagePromise = Promise.all([
       this.managers.appWebPagesManager.getWebPage(foundUrl),
       this.chat.canSend('embed_links')
     ]).then(([webPage, canEmbedLinks]) => {
-      if(this.getWebPagePromise !== promise || this.lastUrl !== foundUrl) return;
+      if(this.getWebPagePromise !== promise || this.lastUrl !== url) return;
       this.getWebPagePromise = undefined;
       if(webPage?._  === 'webPage' && canEmbedLinks) {
         const newReply = this.setTopInfo({
@@ -4752,9 +4779,21 @@ export default class ChatInput {
           } : {})
         };
       } else if(this.willSendWebPage) {
-        this.onHelperCancel();
+        this.dropWebPagePreview();
       }
     });
+  }
+
+  /** It went by itself, the user has not refused it: the server may still add one */
+  private dropWebPagePreview() {
+    delete this.noWebPage;
+    this.willSendWebPage = null;
+
+    if(this.helperType) {
+      this.helperFunc?.();
+    } else {
+      this.clearHelper();
+    }
   }
 
   public insertAtCaret(insertText: string, insertEntity?: MessageEntity, isHelper = true, replaceText?: string) {
@@ -5039,14 +5078,18 @@ export default class ChatInput {
     container,
     sendingFew,
     textOverflow,
+    scheduled,
+    chat: knownChat,
     emoticonsDropdown: _emoticonsDropdown
   }: {
     peerId: PeerId,
     managers: AppManagers,
+    chat?: MTChat,
     element: HTMLElement,
     container?: HTMLElement | null,
     sendingFew?: boolean,
     textOverflow?: boolean,
+    scheduled?: boolean,
     emoticonsDropdown?: EmoticonsDropdown
   }) {
     if(peerId.isUser()) {
@@ -5055,7 +5098,7 @@ export default class ChatInput {
 
     _emoticonsDropdown ??= emoticonsDropdown;
     const chatId = peerId.toChatId();
-    const chat = await managers.appChatsManager.getChat(chatId) as MTChat.channel;
+    const chat = (knownChat || await managers.appChatsManager.getChat(chatId)) as MTChat.channel;
 
     if(!chat.pFlags.slowmode_enabled || chat.pFlags.creator || chat.admin_rights) {
       return false;
@@ -5066,6 +5109,8 @@ export default class ChatInput {
       textElement = i18n('SlowmodeSendErrorTooLong');
     } else if(sendingFew) {
       textElement = i18n('SlowmodeSendError');
+    } else if(scheduled) { // * goes out later: only what no slow mode lets through at once is refused, as tdesktop
+      return false;
     } else if(await managers.appMessagesManager.hasOutgoingMessage(peerId)) {
       textElement = i18n('SlowmodeSendError');
     } else {
@@ -5105,7 +5150,8 @@ export default class ChatInput {
     return {
       element: this.btnSendContainer,
       peerId: this.chat.peerId,
-      managers: this.managers
+      managers: this.managers,
+      scheduled: this.chat.type === ChatType.Scheduled || !!this.scheduleDate
     };
   }
 
@@ -5114,6 +5160,26 @@ export default class ChatInput {
       ...this.getDefaultParamsForSlowModeTooltip(),
       ...options
     });
+  }
+
+  private showSlowModeTooltipOnAttach() {
+    const {peerId} = this.chat;
+    return this.showSlowModeTooltipIfNeeded({
+      // * Safari opens the picker only while the click is being handled, which a trip to the worker outlasts
+      chat: peerId.isAnyChat() ? apiManagerProxy.getChat(peerId.toChatId()) : undefined,
+      element: this.attachMenu,
+      container: this.btnSendContainer.parentElement
+    });
+  }
+
+  /** Asked before the attachment is made: what is refused after it is lost */
+  private async canAttach(action: ChatRights) {
+    if(this.chat.peerId.isAnyChat() && !(await this.chat.canSend(action))) {
+      toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[action]!});
+      return false;
+    }
+
+    return !(await this.showSlowModeTooltipOnAttach());
   }
 
   private onBtnSendClick = async(e: Event) => {
@@ -5647,6 +5713,12 @@ export default class ChatInput {
     this.onMessageSent2?.(composerTaken);
   }
 
+  private onEditedMessageDeleted() {
+    // * with no message to edit the window would send its media as a new one. It goes first: the text it gives back is the deleted message's
+    if(this.appImManager.chat === this.chat) getCurrentNewMediaPopup()?.hide();
+    this.onMessageSent();
+  }
+
   private pushRecentEmoji(totalEntities: MessageEntity[]) {
     let nextOffset = 0;
     const emojiEntities: (MessageEntity.messageEntityEmoji | MessageEntity.messageEntityCustomEmoji)[] = totalEntities.filter((entity) => {
@@ -5790,7 +5862,8 @@ export default class ChatInput {
     if(immediateChecks && await this.showSlowModeTooltipIfNeeded({
       ...slowModeParams,
       sendingFew: messageCount > 1,
-      textOverflow
+      textOverflow,
+      scheduled: !!sendingParams.scheduleDate
     })) return false;
 
     let preparedPaymentResult: Awaited<ReturnType<PaidMessagesInterceptor['prepareStarsForPayment']>>;
@@ -6629,7 +6702,8 @@ export default class ChatInput {
         undefined,
       changeMid: message.mid,
       hasMedia: !!(message.media && makeMessageMediaInputForSuggestedPost(message.media)),
-      monoforumThreadId
+      // * a subscriber's thread is the chat itself, and so is its draft
+      monoforumThreadId: this.chat.canManageDirectMessages ? monoforumThreadId : undefined
     };
 
     this.setTopInfo({
@@ -6814,7 +6888,8 @@ export default class ChatInput {
     if(
       message?._ === 'message' &&
       message?.saved_peer_id &&
-      this.chat.isMonoforum
+      this.chat.isMonoforum &&
+      this.chat.canManageDirectMessages
     ) {
       result.replyToMonoforumPeerId = getPeerId(message.saved_peer_id);
     }
@@ -7370,6 +7445,7 @@ export default class ChatInput {
       return;
     }
 
+    const {editMsgId} = this;
     const media = this.editMessage.media;
 
     const mediaElement = await this.tryGetEditMediaElementFromChat();
@@ -7469,6 +7545,14 @@ export default class ChatInput {
       },
       onEditFinish: async(result) => {
         finished = true;
+        // deleted while it was being edited: the popup would send it as a new message
+        if(this.editMsgId !== editMsgId) {
+          result.animatedPreview?.remove();
+          result.cancel?.();
+          toastNew({langPackKey: 'MessageNotFound'});
+          return;
+        }
+
         showNewMediaPopup(this.chat, [
           {
             file: new File([mediaBlob], payload.fileName, {type: mediaBlob.type}),

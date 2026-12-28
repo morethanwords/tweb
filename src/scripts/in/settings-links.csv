@@ -79,6 +79,18 @@ tg://settings/privacy/messages/remove-fee,Chat List > Hamburger > Settings > Pri
 tg://settings/privacy/invites,Chat List > Hamburger > Settings > Privacy and Security > Who can add me
 tg://settings/privacy/invites/never,Chat List > Hamburger > Settings > Privacy and Security > Who can add me > Exceptions > Never
 tg://settings/privacy/invites/always,Chat List > Hamburger > Settings > Privacy and Security > Who can add me > Exceptions > Always
+tg://settings/privacy/auto-delete,Chat List > Hamburger > Settings > Privacy and Security > Auto-Delete Messages
+tg://settings/privacy/auto-delete/set-custom,Chat List > Hamburger > Settings > Privacy and Security > Auto-Delete Messages > Set Custom Time
+tg://settings/privacy/passkey,Chat List > Hamburger > Settings > Privacy and Security > Passkeys
+tg://settings/privacy/passkey/create,Chat List > Hamburger > Settings > Privacy and Security > Passkeys > Create Passkey
+tg://settings/privacy/gifts,Chat List > Hamburger > Settings > Privacy and Security > Gifts
+tg://settings/privacy/gifts/show-icon,Chat List > Hamburger > Settings > Privacy and Security > Gifts > Show Gift Icon in Chats
+tg://settings/privacy/gifts/accepted-types,Chat List > Hamburger > Settings > Privacy and Security > Gifts > Accepted Gift Types
+tg://settings/privacy/gifts/never,Chat List > Hamburger > Settings > Privacy and Security > Gifts > Exceptions > Never
+tg://settings/privacy/gifts/always,Chat List > Hamburger > Settings > Privacy and Security > Gifts > Exceptions > Always
+tg://settings/privacy/saved-music,Chat List > Hamburger > Settings > Privacy and Security > Saved Music
+tg://settings/privacy/saved-music/never,Chat List > Hamburger > Settings > Privacy and Security > Saved Music > Exceptions > Never
+tg://settings/privacy/saved-music/always,Chat List > Hamburger > Settings > Privacy and Security > Saved Music > Exceptions > Always
 tg://settings/privacy/data-settings/delete-cloud-drafts,Chat List > Hamburger > Settings > Privacy and Security > Delete all cloud drafts
 tg://settings/privacy/data-settings/clear-payment-info,Chat List > Hamburger > Settings > Privacy and Security > Clear Payment and Shipping Info
 tg://settings/privacy/archive-and-mute,Chat List > Hamburger > Settings > Privacy and Security > Archive and Mute

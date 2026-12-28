@@ -987,6 +987,7 @@ export default class ChatBubbles {
   private finishActiveLadder?: () => void;
   private onLadderGroupsMounted?: () => void;
   private emptyPlaceholderBubble?: HTMLElement;
+  private isBotDescriptionPending?: boolean;
 
   private viewsMids: Set<FullMid> = new Set();
   private sendViewCountersDebounced: () => Promise<void>;
@@ -6480,6 +6481,7 @@ export default class ChatBubbles {
     this.ladderAppearance = undefined;
     this.attachPlaceholderOnRender = undefined;
     this.emptyPlaceholderBubble = undefined;
+    this.isBotDescriptionPending = undefined;
     this.previousStickyDate = undefined;
     this.peerSettings = undefined;
     this.testPeerNonContactState = undefined;
@@ -13484,7 +13486,7 @@ export default class ChatBubbles {
         };
       });
     } else if(this.chat.type === ChatType.Scheduled) {
-      return this.managers.acknowledged.appMessagesManager.getScheduledMessages(this.peerId).then((ackedResult) => {
+      return this.managers.acknowledged.appMessagesManager.getScheduledMessagesOfThread(this.peerId, this.chat.threadId).then((ackedResult) => {
         return {
           cached: ackedResult.cached,
           result: Promise.resolve(ackedResult.result).then((mids) => {
@@ -14458,7 +14460,8 @@ export default class ChatBubbles {
         return this.renderBotforumPlaceholder();
       }
 
-      if(side === 'top' && value && this.chat.isBot && !this.chat.threadId) {
+      // * the scheduled messages, the pinned ones and a search have stubs of their own
+      if(side === 'top' && value && this.chat.isBot && !this.chat.threadId && this.chat.type === ChatType.Chat) {
         return this.renderBotPlaceholder();
       }
 
@@ -14605,6 +14608,13 @@ export default class ChatBubbles {
     const _log = this.log.bindPrefix('bot placeholder');
 
     const middleware = this.getMiddleware();
+    // * the empty chat's stub has the local id of the description: drawn first, it would keep the description out
+    this.isBotDescriptionPending = true;
+    const onNoDescription = () => {
+      this.isBotDescriptionPending = false;
+      return this.checkIfEmptyPlaceholderNeeded();
+    };
+
     const result = await this.managers.acknowledged.appProfileManager.getProfile(this.peerId.toUserId());
     _log('getting profile, cached:', result.cached);
     const processPromise = result.result.then(async(userFull) => {
@@ -14615,7 +14625,7 @@ export default class ChatBubbles {
       const botInfo = userFull.bot_info;
       if(!botInfo?.description) {
         _log.warn('no description');
-        return this.checkIfEmptyPlaceholderNeeded();
+        return onNoDescription();
       }
 
       const message = await this.generateLocalFirstMessage(false, (message) => {
@@ -14632,8 +14642,16 @@ export default class ChatBubbles {
       const renderPromise = this.processLocalMessageRender(message, !result.cached).then(() => {
         _log('done');
       });
+      this.isBotDescriptionPending = false;
 
       return {renderPromise};
+    }).catch((err: ApiError) => {
+      if(!middleware()) {
+        return;
+      }
+
+      _log.error('no profile', err);
+      return onNoDescription();
     });
 
     if(!result.cached) {
@@ -14728,6 +14746,7 @@ export default class ChatBubbles {
       !this.pendingEphemeralHistory &&
       !this.hasRenderedEphemeralMessages() &&
       this.emptyPlaceholderBubble === undefined &&
+      !this.isBotDescriptionPending &&
       !shouldShowUnknownUserPlaceholder(this.peerSettings) &&
       (!this.chat.isBotforum || this.chat.canManageBotforumTopics) &&
       (

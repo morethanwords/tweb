@@ -57,7 +57,7 @@ const pressButton = (host: ReturnType<typeof makeHost>, button: object = BUTTON)
   return prototype.handleUrlAuth.call(host, button);
 };
 
-async function logIn(acceptUrlAuth: () => Promise<UrlAuthResult>, button = BUTTON) {
+async function logIn(acceptUrlAuth: () => Promise<UrlAuthResult>, button: object = BUTTON) {
   const host = makeHost(async() => request, acceptUrlAuth);
   mocks.confirmationPopup.mockResolvedValueOnce([true, false]).mockRejectedValue(new Error('cancelled'));
   await pressButton(host, button);
@@ -82,6 +82,20 @@ describe('a login button the user agreed to', () => {
     });
 
     expect(mocks.safeWindowOpen).toHaveBeenCalledWith(URL);
+  });
+
+  test.each([
+    ['refuses it', async(): Promise<UrlAuthResult> => {
+      throw {type: 'URL_INVALID'};
+    }],
+    ['has none to offer any more', noLogin],
+    ['asks again', async() => request]
+  ])('of a link does not open the site when the server %s, and says so', async(_, acceptUrlAuth) => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    await logIn(acceptUrlAuth, LINK);
+
+    expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+    expect(toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
   });
 
   test('opens its own link when the server asks again, instead of asking the user again', async() => {

@@ -97,6 +97,11 @@ vi.mock('@lib/solidjs/hotReloadGuard', () => ({
       language: mocks.translationLanguage
     }),
     wrapEmojiText: (value: string) => value,
+    Row: Object.assign((props: any) => props.children, {
+      Title: (props: any) => props.children,
+      Subtitle: (props: any) => props.children,
+      Media: (props: any) => props.children
+    }),
     PhotoTsx: (props: any) => {
       const element = document.createElement('div');
       element.style.width = '120px';
@@ -275,6 +280,37 @@ describe('Instant View lists', () => {
     expect(orderedItems[0].querySelector(`.${instantViewStyles.ListItemNumber}`)?.textContent).toBe('A. ');
     expect(orderedItems[1].querySelector(`.${instantViewStyles.ListItemNumber}`)?.textContent).toBe('B. ');
     expect(orderedItems.every((item) => !!item.querySelector(taskCheckboxSelector))).toBe(true);
+  });
+
+  test('an article with no date of publication names its author alone, not today', () => {
+    dispose = mountBlocks(container, [{_: 'pageBlockAuthorDate', author: text('Author'), published_date: 0}]);
+    expect(container.textContent!.trim()).toBe('Author');
+  });
+
+  test('an article with neither an author nor a date has no empty line for them', () => {
+    dispose = mountBlocks(container, [{_: 'pageBlockAuthorDate', author: {_: 'textEmpty'}, published_date: 0}]);
+    expect(container.querySelector('.secondary')).toBeNull();
+  });
+
+  test('the author given to an article later is shown', () => {
+    const [shown, setShown] = createSignal(page([{_: 'pageBlockAuthorDate', author: {_: 'textEmpty'}, published_date: 0}]));
+    dispose = render(() => <InstantViewBlocks webPageId={0} page={shown()} openNewPage={() => {}} collapse={() => {}} />, container);
+    setShown(page([{_: 'pageBlockAuthorDate', author: text('Author'), published_date: 0}]));
+    expect(container.textContent!.trim()).toBe('Author');
+  });
+
+  test('a post put into an article shows its caption, and no date when it has none', () => {
+    dispose = mountBlocks(container, [{
+      _: 'pageBlockEmbedPost',
+      url: '',
+      webpage_id: 0,
+      author_photo_id: 0,
+      author: 'Author',
+      date: 0,
+      blocks: [{_: 'pageBlockParagraph', text: text('The post')}],
+      caption: {_: 'pageCaption', text: text('The caption'), credit: {_: 'textEmpty'}}
+    }]);
+    expect(container.textContent).toMatch(/^\s*Author\s*The post\s*The caption\s*$/);
   });
 
   test('uses the shared preformatted wrapper geometry for code headers', () => {

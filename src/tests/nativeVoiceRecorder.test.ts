@@ -136,6 +136,19 @@ describe('NativeVoiceRecorder context and sample buffering', () => {
       (FakeEncoder.prototype as any).encode = () => {};
     });
 
+    it('tells how much sound it took, pauses left out', async() => {
+      const recorder: any = new NativeVoiceRecorder();
+      await recorder.start();
+      const second = () => recorder.workletNode.port.onmessage({data: new Float32Array(48000)});
+      second();
+      await recorder.pause();
+      second();
+      recorder.resume();
+      second();
+      await recorder.stop();
+      expect(recorder.recordedMs).toBe(2000);
+    });
+
     it('records at once, nothing waited for', async() => {
       const recorder = new NativeVoiceRecorder();
       recorder.keepSamples = true;

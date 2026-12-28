@@ -1,3 +1,4 @@
+import isBirthdayOnDate from '@helpers/date/isBirthdayOnDate';
 import ctx from '@environment/ctx';
 import clamp from '@helpers/number/clamp';
 import {Birthday, HelpPromoData} from '@layer';
@@ -29,10 +30,6 @@ export interface ContactBirthdaysState {
 
 function getLocalDayKey(date: Date) {
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-}
-
-function isBirthdayOnDate(birthday: Birthday, date: Date) {
-  return birthday.day === date.getDate() && birthday.month === date.getMonth() + 1;
 }
 
 export default class AppPromoManager extends AppManager {

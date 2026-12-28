@@ -5,6 +5,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
+import {canSendGiftToPeer} from '@appManagers/utils/messages/getGiftMessageSendAction';
 import type {MyTopPeer} from '@appManagers/appUsersManager';
 import tsNow from '@helpers/tsNow';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
@@ -1460,7 +1461,11 @@ export class AppProfileManager extends AppManager {
 
   public canGiftPremium(userId: UserId) {
     const user = this.appUsersManager.getUser(userId);
-    if(user?.pFlags?.premium || user?.pFlags?.bot_forum_view) {
+    if(
+      user?.pFlags?.premium ||
+      !canSendGiftToPeer(user, this.rootScope.myId) ||
+      this.getCachedFullUser(userId)?.disallowed_gifts?.pFlags.disallow_premium_gifts
+    ) {
       return false;
     }
 

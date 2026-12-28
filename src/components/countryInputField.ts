@@ -17,6 +17,7 @@ import {getCountryEmoji} from '@vendor/emoji';
 import InputField, {InputFieldOptions, InputFieldValue} from '@components/inputField';
 import Scrollable from '@components/scrollable';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
+import removeAccents from '@helpers/string/removeAccents';
 
 let countries: HelpCountry.helpCountry[];
 const instances = new WeakRefSet<CountryInputField>();
@@ -38,10 +39,13 @@ let init: (() => void) | undefined = () => {
 const VIRTUAL_COUNTRIES = new Set(['FT']);
 let countryOptionsIdSeed = 0;
 
+/** Case goes first: `removeAccents` folds `Ə` to `e` but keeps `ə`, so the two would not meet */
+export const foldCountryName = (name: string) => removeAccents(name.toLowerCase());
+
 export function filterCountries(value: string, excludeVirtual?: boolean) {
   init?.();
 
-  value = value.toLowerCase();
+  value = foldCountryName(value);
   const filtered = countries.filter((c) => {
     if(excludeVirtual && VIRTUAL_COUNTRIES.has(c.iso2)) {
       return false;
@@ -60,7 +64,7 @@ export function filterCountries(value: string, excludeVirtual?: boolean) {
       }
     }
 
-    const good = names.some((str) => str.toLowerCase().indexOf(value) !== -1);
+    const good = names.some((str) => foldCountryName(str).includes(value));
     return good;
   });
 

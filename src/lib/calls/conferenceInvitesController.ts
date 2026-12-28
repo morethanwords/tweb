@@ -12,6 +12,7 @@ import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId'
 import {FullMid, makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {TabManagers} from '@lib/managers';
 import {logger} from '@lib/logger';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope from '@lib/rootScope';
 import CALL_STATE from '@lib/calls/callState';
 import callsController from '@lib/calls/callsController';
@@ -290,7 +291,7 @@ export class ConferenceInvitesController extends EventListenerBase<{
       this.missedHistory.add(instance);
     }
 
-    this.audioAsset.play({name: 'incoming', loop: true});
+    if(apiManagerProxy.isLeastIdleTab()) this.audioAsset.play({name: 'incoming', loop: true});
     preloadCallAssets();
 
     const ringOut = window.setTimeout(() => {

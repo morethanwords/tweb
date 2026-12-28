@@ -25,6 +25,7 @@ import IS_SHARED_WORKER_SUPPORTED from '@environment/sharedWorkerSupport';
 import {IS_SAFARI} from '@environment/userAgent';
 import toggleStorages from '@helpers/toggleStorages';
 import idleController from '@helpers/idleController';
+import compareTabsByLastUse from '@appManagers/utils/tabs/compareTabsByLastUse';
 import ServiceMessagePort, {tellServiceWorker} from '@lib/serviceWorker/serviceMessagePort';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import {makeWorkerURL} from '@helpers/setWorkerProxy';
@@ -1425,8 +1426,14 @@ class ApiManagerProxy extends MTProtoMessagePort {
     return this.getMirror('state');
   }
 
-  public getAllTabStates() {
-    return [...this.allTabStates];
+  /** The tab of its account in use, or the one left last: what every tab hears of sounds or shows in this one alone */
+  public isLeastIdleTab() {
+    const {tabState} = this;
+    return this.allTabStates.every((tab) =>
+      tab.accountNumber !== tabState.accountNumber ||
+      tab.id === tabState.id ||
+      compareTabsByLastUse(tabState, tab) < 0
+    );
   }
 
   public getCacheContext(
@@ -1660,10 +1667,6 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
   public updateTabStateIdle(idle: boolean) {
     this.updateTabState('idleStartTime', idle ? Date.now() : 0);
-  }
-
-  public getTabState() {
-    return this.tabState;
   }
 
   private onMirrorTask = (payload: MirrorTaskPayload, source?: MessageEventSource) => {

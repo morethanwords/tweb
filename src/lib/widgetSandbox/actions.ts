@@ -28,7 +28,7 @@ function openLink(url: string) {
 }
 
 function openTelegramLink(url: string) {
-  hotReloadGuard.appImManager.openUrl(url);
+  hotReloadGuard.appImManager.openUrl(url, true);
 }
 
 export function handleWidgetAction(action: WidgetAction) {

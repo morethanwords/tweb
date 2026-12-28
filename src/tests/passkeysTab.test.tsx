@@ -11,7 +11,9 @@ const mocks = vi.hoisted(() => ({
   rows: [] as Array<{element: HTMLElement, contextMenu: {buttons: Array<{text: string, onClick: () => Promise<void>}>}}>,
   confirmationPopup: vi.fn(),
   toastNew: vi.fn(),
-  deletePasskey: vi.fn()
+  deletePasskey: vi.fn(),
+  showPasskeyPopup: vi.fn(),
+  captionArgs: [] as any[]
 }));
 
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({
@@ -19,7 +21,10 @@ vi.mock('@components/solidJsTabs/superTabProvider', () => ({
 }));
 
 vi.mock('@components/section', () => ({
-  default: (props: {children: JSX.Element}) => <div class="section">{props.children}</div>
+  default: (props: {children: JSX.Element, captionArgs: any[]}) => {
+    mocks.captionArgs = props.captionArgs;
+    return <div class="section">{props.children}</div>;
+  }
 }));
 
 vi.mock('@components/mediaHeader', () => {
@@ -33,9 +38,10 @@ vi.mock('@components/buttonTsx', () => ({
   default: (props: {text: string}) => <button>{props.text}</button>
 }));
 
-vi.mock('@components/popups/passkey', () => ({default: vi.fn(), createPasskey: vi.fn()}));
+vi.mock('@components/popups/passkey', () => ({default: mocks.showPasskeyPopup, createPasskey: vi.fn()}));
 vi.mock('@environment/webAuthn', () => ({default: true}));
 vi.mock('@stores/appState', () => ({useAppConfig: () => ({passkeys_account_passkeys_max: 5})}));
+vi.mock('@helpers/dom/anchorCallback', () => ({default: (callback: () => void) => callback}));
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: (managers: any) => managers}));
 
@@ -131,5 +137,16 @@ describe('passkeys tab', () => {
 
     expect(titles(container)).toEqual(['Laptop']);
     expect(mocks.toastNew).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [4, false],
+    [5, true]
+  ])('with %i passkeys of 5, "Learn more" knows whether another can be made as the button does', (count, isLimitReached) => {
+    const container = mount(Array.from({length: count}, (_, index) => passkey('' + index, 'Key')));
+
+    expect(!container.querySelector('button')).toBe(isLimitReached);
+    mocks.captionArgs[0]();
+    expect(mocks.showPasskeyPopup).toHaveBeenCalledWith(expect.any(Function), isLimitReached);
   });
 });

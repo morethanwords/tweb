@@ -1,6 +1,6 @@
 import {User} from '@layer';
-import {REPLIES_PEER_ID} from '@appManagers/constants';
+import {REPLIES_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 
 export default function canSendToUser(user: User.user) {
-  return !!(user && !user.pFlags.deleted && user.id.toPeerId() !== REPLIES_PEER_ID);
+  return !!(user && !user.pFlags.deleted && ![REPLIES_PEER_ID, VERIFICATION_CODES_BOT_ID].includes(user.id.toPeerId()));
 }

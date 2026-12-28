@@ -1,4 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
+import '@helpers/peerIdPolyfill';
 import '@/tests/mocks/chatInputIntegrationUi';
 import RichMediaUploads from '@components/richMessageInput/media';
 import editRichMediaItem from '@components/richMessageInput/editMedia';

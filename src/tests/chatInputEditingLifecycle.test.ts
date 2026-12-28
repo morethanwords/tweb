@@ -351,6 +351,22 @@ test.each([
   } finally {sending.restore();}
 });
 
+test.each([
+  ['is not held back by slow mode', 1e10, 1],
+  ['sent now is', undefined, 0]
+])('a text scheduled from the chat %s', async(_, scheduleDate, sent) => {
+  const sending = setupSending();
+  sending.slowMode.mockImplementation(async({scheduled}) => !scheduled);
+  try {
+    await ChatInput.sendMessageWithForward({
+      ...sending.options,
+      sendingParams: {...sending.options.sendingParams, scheduleDate},
+      text: {text: 'Later'}
+    });
+    expect(sending.sendText).toHaveBeenCalledTimes(sent);
+  } finally {sending.restore();}
+});
+
 test('keeps the submitted forwarding selection stable while preparation waits', async() => {
   const sending = setupSending();
   const pending = deferredPromise<{message_length_max: number}>();

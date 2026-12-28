@@ -6,6 +6,7 @@ import {setEnvironment} from '@environment/utils';
 import {Document, InputPeer, Message, Updates} from '@layer';
 import {logger, LogTypes} from '@lib/logger';
 import type {ApiFileManager} from '@appManagers/apiFileManager';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
 
 export function makeDocumentMakingManager(managers: Record<string, unknown> = {}) {
   setEnvironment({
@@ -26,6 +27,12 @@ export const inputPeer: InputPeer.inputPeerUser = {
   user_id: 42,
   access_hash: '1'
 };
+
+/** The server's answer that names the messages it has sent */
+export const answerSending = (randomIds: string[]): Updates.updates => ({
+  ...makeUpdates(),
+  updates: randomIds.map((random_id, idx) => ({_: 'updateMessageID', id: 200 + idx, random_id}))
+});
 
 export function makeUpdates(): Updates.updates {
   return {
@@ -53,8 +60,10 @@ export function makeMessagesManager() {
     apiUpdatesManager: {
       processLocalUpdate: vi.fn(),
       processPaidMessageUpdate: vi.fn(),
-      processUpdateMessage: vi.fn()
+      processUpdateMessage: vi.fn(),
+      releaseReservedStars: vi.fn()
     },
+    pendingByRandomId: {},
     appPeersManager: {
       getInputPeerById: () => inputPeer,
       getPeerMigratedTo: (): PeerId | undefined => undefined,
@@ -63,6 +72,7 @@ export function makeMessagesManager() {
     },
     appUsersManager: {isBot: () => false},
     repayRequestHandler: {tryRegisterRequest: vi.fn()},
+    timeManager: makeTimeManager(0),
     appProfileManager: {isEphemeralBotCommand: vi.fn().mockReturnValue(false)},
     rootScope: {dispatchEvent: vi.fn(), premium: true}
   });

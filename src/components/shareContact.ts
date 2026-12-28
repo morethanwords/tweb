@@ -24,14 +24,14 @@ export default function shareContact(contactPeerId: PeerId) {
 
       const send = () => {
         managers.appMessagesManager.sendContact({peerId, threadId, contactPeerId, confirmedPaymentResult: preparedPaymentResult, monoforumThreadId});
-        hotReloadGuard.appImManager.setInnerPeer({peerId, threadId});
+        hotReloadGuard.appImManager.setInnerPeer({peerId, threadId, monoforumThreadId});
       };
 
       if(!preparedPaymentResult) {
         await confirmationPopup({
           titleLangKey: 'SendMessageTitle',
           descriptionLangKey: 'SendContactToGroupText',
-          descriptionLangArgs: [new PeerTitle({peerId, dialog: true}).element],
+          descriptionLangArgs: [new PeerTitle({peerId, threadId: threadId ?? monoforumThreadId, dialog: true}).element],
           peerId,
           button: {langKey: 'Send'}
         });
