@@ -1,0 +1,300 @@
+@use "../shared" as *;
+
+// * The chat list as a rail: what it looks like once it is down to its avatars - the column
+// * collapsed, or a forum's topics shown beside it. The rail is of the page's background colour and
+// * what stands over it (the topics) keeps the surface's, the open chat is marked by a pill on the
+// * rail's edge instead of a row of the accent colour, and the forum whose topics are shown is a tab
+// * joined to them. Nothing in the rail moves when it comes: the avatars stay where the list has them.
+
+$rail-avatar-size: 54px;
+$rail-pill-width: 4px;
+$rail-fillet: .625rem;
+// * the same time as `--layer-transition`, which everything of the rail moves by: the compose
+// * button changes place at its half
+$rail-duration: .2s;
+
+$rail-collapsed: '#column-left.is-collapsed:not(.has-open-tabs)';
+$rail-forum: '#column-left.is-forum-visible:not(.backwards)';
+// * a collapsed list is the rail already when the topics are asked for, a while before they come:
+// * it stays one all along, and the topics are beside it at once, shown by the column as it widens
+$rail-collapsed-forum: '#column-left.is-collapsed.has-forum-open:not(.has-real-tabs)';
+
+// * the pill on the rail's edge: out of sight it stands a step outside the column
+@mixin -rail-pill($shown) {
+  @if $shown {
+    opacity: 1;
+    transform: translate(0, -50%);
+  } @else {
+    opacity: 0;
+    transform: translate(calc(#{$rail-pill-width} * -1 * var(--reflect)), -50%);
+  }
+}
+
+#column-left {
+  // * the surface's colour for what stands over the rail, which takes `--surface-color` for itself
+  --rail-panel-color: var(--surface-color);
+  // * where a row starts in the column, and how much of the column the rail takes: the avatar
+  // * stands in the middle of it, as far from the topics as from the column's edge
+  --rail-row-start: .5rem;
+  --rail-width: 5.5rem;
+  --rail-gutter: calc((var(--rail-width) - #{$rail-avatar-size}) / 2);
+
+  &.is-collapsed {
+    --rail-row-start: 0px;
+    --rail-width: var(--sidebar-collapsed-width);
+  }
+}
+
+#{$rail-collapsed},
+#{$rail-collapsed-forum},
+#{$rail-forum} {
+  .item-main {
+    --surface-color: var(--background-color);
+  }
+
+  .topics-slider {
+    --surface-color: var(--rail-panel-color);
+  }
+
+  #chatlist-container .chatlist-chat {
+    --background: transparent !important;
+    // * the pill stands on the column's edge, outside a row that starts off it
+    overflow: visible;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset-inline-start: calc(var(--rail-row-start) * -1);
+      // * the avatar's middle, which a row with folder tags does not share
+      top: 2.25rem;
+      width: $rail-pill-width;
+      height: 1.25rem;
+      border-start-end-radius: $rail-pill-width;
+      border-end-end-radius: $rail-pill-width;
+      background-color: var(--primary-color);
+      pointer-events: none;
+      @include -rail-pill(false);
+
+      @include animation-level-transition(
+        opacity var(--layer-transition),
+        height var(--layer-transition),
+        transform var(--layer-transition)
+      );
+    }
+
+    @include hover() {
+      &::after {
+        @include -rail-pill(true);
+      }
+    }
+
+    &.menu-open::after,
+    &.is-dragover::after,
+    &.active::after {
+      @include -rail-pill(true);
+    }
+
+    &.active::after {
+      height: 2.5rem;
+    }
+
+    // * the rail comes with a chat open: its pill comes in as it would for a chat opened in the rail
+    @starting-style {
+      &.active::after {
+        @include -rail-pill(false);
+      }
+    }
+
+    // * the row is of the accent colour no more, so what turned over for it turns back
+    &.active {
+      .avatar-badge {
+        background-color: var(--chatlist-status-color) !important;
+        color: #fff;
+      }
+
+      &.is-muted .avatar-badge,
+      &.no-unmuted-topic .avatar-badge {
+        background-color: var(--secondary-color) !important;
+      }
+
+      .dialog-avatar.is-online:after {
+        background-color: var(--avatar-online-color);
+        border-color: var(--surface-color);
+      }
+    }
+
+    // * its ring is cut out of the row's colour, and the row has none here
+    .avatar-badge {
+      border-color: var(--surface-color);
+    }
+  }
+}
+
+// * the forum whose topics are shown: a tab of the topics' colour that runs under them, rounded at
+// * its start, and rounded into them above and below
+#{$rail-collapsed-forum} #chatlist-container .chatlist-chat.is-forum-open,
+#{$rail-forum} #chatlist-container .chatlist-chat.is-forum-open {
+  --background: var(--rail-panel-color) !important;
+
+  .avatar-badge {
+    border-color: var(--rail-panel-color);
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset-block: -$rail-fillet;
+    inset-inline-start: calc(var(--rail-width) - var(--rail-row-start) - #{$rail-fillet});
+    width: $rail-fillet;
+    background:
+      radial-gradient(circle at 0 0, transparent calc(#{$rail-fillet} - .5px), var(--rail-panel-color) $rail-fillet) top / 100% $rail-fillet no-repeat,
+      radial-gradient(circle at 0 100%, transparent calc(#{$rail-fillet} - .5px), var(--rail-panel-color) $rail-fillet) bottom / 100% $rail-fillet no-repeat;
+    // * the gradients are drawn from the left: mirrored with the line
+    transform: scaleX(var(--reflect));
+    pointer-events: none;
+  }
+}
+
+// * a collapsed list's rows start at the column's edge and are square: the tab stands off it
+#{$rail-collapsed-forum} #chatlist-container .chatlist-chat.is-forum-open {
+  border-start-start-radius: $border-radius-big;
+  border-end-start-radius: $border-radius-big;
+  box-shadow: inset calc(5px * var(--reflect)) 0 0 var(--surface-color);
+}
+
+// * what stood over the list has no room in the rail: the list goes up into its place. A collapsed
+// * list keeps its own, which is already as narrow as the rail
+#column-left.is-forum-visible:not(.backwards):not(.is-collapsed) {
+  .chatlist-overlay {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  #folders-container .folders-scrollable {
+    padding-top: 0;
+  }
+
+  // * over the avatars, as in a collapsed list
+  .left-sidebar-burger {
+    transform: translateX(calc(.5rem * var(--reflect)));
+  }
+}
+
+#column-left.is-forum-visible.animating {
+  .item-main,
+  .connection-status-bottom,
+  #chatlist-container .chatlist {
+    @include animation-level(1) {
+      transition: background-color var(--layer-transition);
+    }
+  }
+
+  #chatlist-container .chatlist-chat.active,
+  #chatlist-container .chatlist-chat.is-forum-open {
+    @include animation-level(1) {
+      transition: background-color var(--layer-transition);
+    }
+  }
+
+  .chatlist-overlay {
+    @include animation-level(1) {
+      transition: opacity var(--layer-transition);
+    }
+  }
+
+  #folders-container .folders-scrollable {
+    @include animation-level(2) {
+      transition: padding-top var(--layer-transition);
+    }
+  }
+
+  .left-sidebar-burger {
+    @include animation-level(2) {
+      transition: transform var(--layer-transition);
+    }
+  }
+}
+
+// * the row that was the tab has lost its mark by the time the topics leave: it keeps the colour
+// * until the rail around it has turned into the same one
+#column-left.is-forum-visible.backwards.animating:not(.is-collapsed) #chatlist-container .chatlist-chat:not(.active) {
+  @include animation-level(1) {
+    transition: background-color 0s linear $rail-duration;
+  }
+}
+
+// * The compose button is one of the rail's items while the topics are shown: at the rail's end, of
+// * a forum's shape. A collapsed list has none, and gets it for as long as the topics are there
+#{$rail-forum} #new-menu,
+#column-left.is-collapsed.is-forum-visible #new-menu {
+  display: flex !important;
+  bottom: var(--rail-gutter);
+  inset-inline-end: calc(100% - var(--rail-width) + var(--rail-gutter));
+  border-radius: var(--avatar-border-radius-forum);
+  // * a neutral that stands off the rail in a light theme as well, where the filled grey is the rail's own
+  background-color: var(--light-filled-secondary-text-color);
+  background-color: color-mix(in srgb, var(--secondary-text-color) 15%, var(--background-color));
+  color: var(--primary-color);
+
+  @include hover() {
+    background-color: var(--primary-color);
+    color: #fff;
+  }
+}
+
+#{$rail-forum}:not(.animating) #new-menu {
+  @include animation-level(1) {
+    transition: transform var(--btn-corner-transition), background-color $rail-duration, color $rail-duration !important;
+  }
+}
+
+// * it fades out where it is and in where it goes, in the time the topics take to come or leave:
+// * everything that tells the two places apart changes at once, at the half, while it is not seen
+#column-left.is-forum-visible.animating:not(.is-collapsed) #new-menu {
+  @include animation-level(1) {
+    transition: all 0s linear #{$rail-duration * .5} !important;
+    animation: chatlist-rail-compose-swap $rail-duration linear;
+  }
+}
+
+#column-left.is-collapsed.is-forum-visible.animating #new-menu {
+  @include animation-level(1) {
+    animation: fade-in-opacity var(--layer-transition);
+  }
+}
+
+#column-left.is-collapsed.is-forum-visible.backwards.animating #new-menu {
+  @include animation-level(1) {
+    animation: fade-in-backwards-opacity var(--layer-transition) forwards;
+  }
+}
+
+@keyframes chatlist-rail-compose-swap {
+  50% {
+    opacity: 0;
+  }
+}
+
+// * the button stands on a strip of the rail's colour, which the avatars go behind
+#column-left.is-forum-visible .sidebar-content.can-have-forum::before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: 0;
+  z-index: 1;
+  width: var(--rail-width);
+  height: calc(#{$rail-avatar-size} + var(--rail-gutter) * 2);
+  background-color: var(--background-color);
+
+  @include animation-level(1) {
+    transition: opacity var(--layer-transition);
+  }
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+#column-left.is-forum-visible.backwards .sidebar-content.can-have-forum::before {
+  opacity: 0;
+}
