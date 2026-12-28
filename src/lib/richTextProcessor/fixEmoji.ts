@@ -30,7 +30,11 @@ export default function fixEmoji(text: string, entities?: MessageEntity[]) {
   return text;
 }
 
+export function removeEmojiPresentation(text: string) {
+  return text.replace(/\ufe0f/g, '');
+}
+
 // * convert '❤️' to '❤' for server compatibility
 export function cleanEmoji(emoji: string) {
-  return removeEmojiTone(emoji.replace(/️/g, ''));
+  return removeEmojiTone(removeEmojiPresentation(emoji));
 }

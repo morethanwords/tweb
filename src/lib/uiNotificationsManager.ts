@@ -10,12 +10,13 @@ import IS_VIBRATE_SUPPORTED from '@environment/vibrateSupport';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
 import tsNow from '@helpers/tsNow';
-import {Reaction, User} from '@layer';
+import {User} from '@layer';
 import I18n, {FormatterArguments, LangPackKey} from '@lib/langPack';
 import singleInstance from '@lib/singleInstance';
 import fixEmoji from '@lib/richTextProcessor/fixEmoji';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
+import getReactionEmoticon from '@appManagers/utils/reactions/getReactionEmoticon';
 import isOwnScheduledMessage from '@appManagers/utils/messages/isOwnScheduledMessage';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {logger} from '@lib/logger';
@@ -426,7 +427,7 @@ export class UiNotificationsManager {
       } else {
         notificationMessage = await wrapMessageForReply({message, plain: true, managers: account.managers, compact: 'notification'});
 
-        const emoticon = await this.getReactionEmoticon(account.managers, peerReaction?.reaction);
+        const emoticon = await getReactionEmoticon(account.managers, peerReaction?.reaction);
         if(emoticon && message._ === 'messageService' && message.action._ === 'messageActionGramTransfer') {
           notificationMessage = wrapGramTransferReactionText(fixEmoji(emoticon), message.action);
         } else if(emoticon) {
@@ -574,7 +575,7 @@ export class UiNotificationsManager {
 
     const [{peerString, peerTitle}, emoticon, self] = await Promise.all([
       this.getNotificationPeer(account, peerId),
-      this.getReactionEmoticon(account.managers, reaction),
+      getReactionEmoticon(account.managers, reaction),
       account.managers.appUsersManager.getSelf()
     ]);
 
@@ -697,17 +698,6 @@ export class UiNotificationsManager {
       title: '',
       accountNumber
     });
-  }
-
-  private async getReactionEmoticon(managers: AppManagers, reaction?: Reaction) {
-    if(reaction?._ === 'reactionEmoji') {
-      return reaction.emoticon;
-    }
-
-    if(reaction?._ === 'reactionCustomEmoji') {
-      const doc = await managers.appEmojiManager.getCustomEmojiDocument(reaction.document_id);
-      return doc?.stickerEmojiRaw;
-    }
   }
 
   private constructAndStartNotificationManagerFor(accountNumber: ActiveAccountNumber) {

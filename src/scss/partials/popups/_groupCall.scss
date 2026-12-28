@@ -166,6 +166,10 @@
     pointer-events: none;
   }
 
+  > .emoji-animation {
+    z-index: 3;
+  }
+
   &-message {
     display: flex;
     align-items: flex-start;
@@ -207,6 +211,17 @@
       overflow-wrap: anywhere;
       // the custom emoji of a `.spoilers-container` go under its spoilers, not under the message's background
       isolation: isolate;
+
+      .is-reaction {
+        --reaction-offset: -.625rem;
+        display: inline-block;
+        position: relative;
+
+        // the reaction's own animation plays in its place
+        &.is-regular.has-animation > :first-child {
+          opacity: 0;
+        }
+      }
     }
 
     &-name {
@@ -215,6 +230,41 @@
 
     &-error {
       opacity: .8;
+    }
+
+    &-input {
+      display: contents;
+    }
+
+    // Right over the field, which is empty while they are there and so of one height, and over the buttons, as in the desktop app
+    &-reactions {
+      position: absolute;
+      inset-inline: .5rem;
+      bottom: 4.25rem;
+      z-index: 2;
+      display: flex;
+      justify-content: center;
+      // a click beside them goes to the buttons
+      pointer-events: none;
+
+      .btn-menu-reactions-container {
+        position: relative;
+        inset: auto;
+        margin: 0;
+        visibility: hidden;
+        transform: none;
+
+        // the buttons under them are not taken before there is something to see
+        &.is-visible {
+          opacity: 1;
+          visibility: visible;
+          pointer-events: auto;
+        }
+      }
+
+      .btn-menu-reactions-bubble {
+        display: none;
+      }
     }
 
     &-field {
@@ -772,12 +822,18 @@
       bottom: 7.875rem;
     }
 
+    // over the middle of the buttons, which have no captions here to cover
+    .group-call-message-reactions {
+      bottom: 5.4375rem;
+    }
+
     &.is-right-column-shown {
       .group-call-buttons {
         transform: translateX(calc(var(--gc-right-column-width) / -2 * var(--reflect)));
       }
 
       .group-call-messages,
+      .group-call-message-reactions,
       .group-call-message-field {
         inset-inline-end: calc(var(--gc-right-column-width) + .5rem);
       }

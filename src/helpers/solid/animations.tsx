@@ -1,7 +1,8 @@
-import {Accessor, For, JSX, Show} from 'solid-js';
+import {Accessor, children, createComputed, createRenderEffect, createSignal, For, JSX, Show} from 'solid-js';
 import {Dynamic} from 'solid-js/web';
 import {AnimationList} from '@helpers/solid/animationList';
 import {CROSS_FADE_KEYFRAMES, getAnimatedOptions} from '@helpers/dom/crossfadeContent';
+import blurActiveElement from '@helpers/dom/blurActiveElement';
 import classNames from '@helpers/string/classNames';
 
 type AnimationType = 'cross-fade' | 'grow-width' | 'grow-height';
@@ -61,6 +62,45 @@ export default function Animated(props: {
     >
       {props.children}
     </Dynamic>
+  );
+}
+
+type AnimatedShowProps = Pick<Parameters<typeof AnimationList>[0], 'children' | 'animationOptions' | 'keyframes'> & {when: boolean};
+
+/** A `Show` whose content is there till it has left, out of reach: an editor or a player, disposed of at once, would leave empty */
+export function AnimatedShow(props: AnimatedShowProps) {
+  const [mounted, setMounted] = createSignal(false);
+  createComputed(() => props.when && setMounted(true));
+
+  return (
+    <Show when={mounted()}>
+      <AnimatedShowContent {...props} onAfterExit={() => setMounted(props.when)} />
+    </Show>
+  );
+}
+
+function AnimatedShowContent(props: AnimatedShowProps & {onAfterExit: () => void}) {
+  const content = children(() => props.children);
+  // * before the effects of the content, which may take the focus as it comes back
+  createRenderEffect(() => {
+    const inert = !props.when;
+    (content.toArray() as HTMLElement[]).forEach((element) => {
+      const {ownerDocument} = element;
+      if(inert && element.contains(ownerDocument.activeElement)) blurActiveElement(ownerDocument);
+      element.inert = inert;
+    });
+  });
+
+  return (
+    <AnimationList
+      animationOptions={props.animationOptions}
+      keyframes={props.keyframes}
+      mode="add-remove"
+      appear
+      onAfterExit={props.onAfterExit}
+    >
+      {props.when && content()}
+    </AnimationList>
   );
 }
 

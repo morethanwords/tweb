@@ -2,6 +2,9 @@ import type {PeerAvailableReactions} from '@appManagers/appReactionsManager';
 import Button from '@components/button';
 import Modes from '@config/modes';
 import {attachPickerGrid} from '@helpers/dom/attachListNavigation';
+import focusInput from '@helpers/dom/focusInput';
+import {getMovedFocusOptions, isFocusWithinOrLost} from '@helpers/dom/focusTrap';
+import {isKeyOfFocusedControl, keepsKeyFromComposer} from '@helpers/dom/isKeyboardControl';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {IS_MOBILE, IS_SAFARI} from '@environment/userAgent';
 import filterUnique from '@helpers/array/filterUnique';
@@ -13,7 +16,6 @@ import cloneDOMRect from '@helpers/dom/cloneDOMRect';
 import bindDisposablePicker from '@components/emoticonsDropdown/bindDisposablePicker';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
-import {getOverlayRoot} from '@helpers/appWindow';
 import ListenerSetter from '@helpers/listenerSetter';
 import liteMode from '@helpers/liteMode';
 import {Middleware, getMiddleware} from '@helpers/middleware';
@@ -34,6 +36,7 @@ import wrapSticker from '@components/wrappers/sticker';
 import {i18n} from '@lib/langPack';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import contextMenuController from '@helpers/contextMenuController';
+import {getMenuMountTarget} from '@helpers/positionMenu';
 import callbackify from '@helpers/callbackify';
 import partition from '@helpers/array/partition';
 import getReactionDocId from '@appManagers/utils/reactions/getReactionDocId';
@@ -78,6 +81,7 @@ export class ChatReactionsMenu {
   private isTags?: boolean;
   private isEffects?: boolean;
   private night?: boolean;
+  private takesFocus?: boolean;
   private reactions: Reaction[];
   private availableReactions: AvailableReaction[];
   private noPacks: boolean;
@@ -100,7 +104,9 @@ export class ChatReactionsMenu {
     isTags?: boolean,
     isEffects?: boolean,
     description?: HTMLElement,
-    night?: boolean
+    night?: boolean,
+    /** For a strip over a field with the focus: the full list takes it, for what is typed over the list to go to its search, not to the field */
+    takesFocus?: boolean
   }) {
     this.managers = options.managers;
     this.middlewareHelper = options.middleware ? options.middleware.create() : getMiddleware();
@@ -114,6 +120,7 @@ export class ChatReactionsMenu {
     this.isTags = options.isTags;
     this.isEffects = options.isEffects;
     this.night = options.night;
+    this.takesFocus = options.takesFocus;
 
     this.middlewareHelper.get().onDestroy(() => {
       this.listenerSetter.removeAll();
@@ -471,7 +478,7 @@ export class ChatReactionsMenu {
       // Mount into the active app window's body (a function so it resolves lazily at open time):
       // while the client is popped into a Document PiP window the reactions menu lives there, so a
       // hardcoded main-`document.body` would render this emoji picker into the now-background tab.
-      customParentElement: getOverlayRoot,
+      customParentElement: () => getMenuMountTarget(this.container),
       getOpenPosition: () => openPosition
     });
 
@@ -493,12 +500,34 @@ export class ChatReactionsMenu {
     this.onFinish(deferred);
     // * on its way out, however it goes: a pick destroys it before it is closed, and the trap, the pick
     // * waited for and the handle to it must not outlive it
+    const opener = this.takesFocus ? this.container.ownerDocument.activeElement as HTMLElement : undefined;
+    // * where there is no keyboard on the screen to bring up
+    const field = IS_TOUCH_SUPPORTED ? undefined : opener;
     bindDisposablePicker(emoticonsDropdown, {
+      returnFocusTo: opener,
       onClose: () => {
         if(this.expanded === emoticonsDropdown) this.expanded = undefined;
         deferred.resolve(undefined);
+        // * Escape takes the focus away right after this, and the chat's composer takes what is typed with none
+        if(field) queueMicrotask(() => {
+          if(isFocusWithinOrLost(emoticonsDropdown.getElement())) field.focus();
+        });
       }
     });
+
+    if(field) {
+      const element = emoticonsDropdown.getElement();
+      element.tabIndex = -1;
+      emoticonsDropdown.addEventListener('openAfterLayout', () => element.focus(getMovedFocusOptions()), {once: true});
+      // * the search is given the focus only for a key: with it, it hides the tabs
+      element.addEventListener('keydown', (e) => {
+        const input = element.querySelector<HTMLElement>('.emoticons-search-input');
+        if(!input || e.target === input || ['Escape', 'Tab'].includes(e.key) || keepsKeyFromComposer(e) || isKeyOfFocusedControl(e)) return;
+        // the chat's composer takes what is typed anywhere else
+        e.stopPropagation();
+        focusInput(input, e);
+      });
+    }
 
     emoticonsDropdown.onButtonClick();
   };

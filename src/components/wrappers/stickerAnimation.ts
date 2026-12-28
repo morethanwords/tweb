@@ -12,10 +12,18 @@ import LottiePlayer from '@lib/lottie/lottiePlayer';
 import Scrollable from '@components/scrollable';
 import wrapSticker from '@components/wrappers/sticker';
 
-export const emojiAnimationContainer = document.createElement('div');
+export const emojiAnimationContainer: HTMLElement = document.createElement('div');
 emojiAnimationContainer.classList.add('emoji-animation-container');
 
 const NO_UNMOUNT = false;
+
+/** Where the target is in what the animation stands in */
+export function getAnimationTargetRect(target: HTMLElement, container = emojiAnimationContainer) {
+  const rect = target.getBoundingClientRect();
+  if(container === emojiAnimationContainer) return rect;
+  const {left, top} = container.getBoundingClientRect();
+  return new DOMRect(rect.left - left, rect.top - top, rect.width, rect.height);
+}
 
 export default function wrapStickerAnimation({
   size,
@@ -36,6 +44,7 @@ export default function wrapStickerAnimation({
   textColor,
   animation: preparedAnimation,
   noOffscreen,
+  container = emojiAnimationContainer,
   addOffsetX: _addOffsetX = 0,
   addOffsetY: _addOffsetY = 0
 }: {
@@ -57,6 +66,8 @@ export default function wrapStickerAnimation({
   textColor?: string,
   animation?: MaybePromise<LottiePlayer>,
   noOffscreen?: boolean,
+  /** What it stands in, over the whole app if not given: a panel that may be in full screen has to hold its own */
+  container?: HTMLElement,
   addOffsetX?: number,
   addOffsetY?: number
 }) {
@@ -158,7 +169,7 @@ export default function wrapStickerAnimation({
       return;
     }
 
-    rect ??= target.getBoundingClientRect();
+    rect ??= getAnimationTargetRect(target, container);
     placedBy = rect;
     animationDiv.style.translate = '';
 
@@ -199,7 +210,7 @@ export default function wrapStickerAnimation({
     animationDiv.classList.add('is-relative');
     target.parentElement?.append(animationDiv);
   } else {
-    emojiAnimationContainer.append(animationDiv);
+    container.append(animationDiv);
   }
 
   const follow = (rect: DOMRect) => {

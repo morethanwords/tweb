@@ -808,6 +808,7 @@ export default function showGroupCallPopup() {
                 findUpClassName(target, 'group-call-button') ||
                 findUpClassName(target, 'btn-icon') ||
                 findUpClassName(target, 'group-call-message-field') ||
+                findUpClassName(target, 'group-call-message-reactions') ||
                 findUpClassName(target, 'group-call-message') ||
                 findUpClassName(target, 'group-call-video-tile') ||
                 isFullScreen()) {
@@ -852,7 +853,7 @@ export default function showGroupCallPopup() {
         {videoGrid.stage}
         {videoGrid.flight}
         <Show when={messagesEnabled()}>
-          <GroupCallMessages instance={instance} />
+          <GroupCallMessages instance={instance} effectsContainer={() => containerEl} />
         </Show>
         {buttonsContainer}
         <GroupCallMessageField

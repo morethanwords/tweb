@@ -66,7 +66,8 @@ import liteMode from '@helpers/liteMode';
 import Icon from '@components/icon';
 import {ChatReactionsMenu} from '@components/chat/reactionsMenu';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
-import ReactionElement from '@components/chat/reaction';
+import ReactionElement, {REACTION_EFFECT_SIZES} from '@components/chat/reaction';
+import {reactionToMessage} from '@components/chat/reactionMessage';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import reactionsEqual from '@appManagers/utils/reactions/reactionsEqual';
@@ -1140,17 +1141,10 @@ const Stories = (props: {
       return;
     }
 
-    const sizes = params.sizes ?? {
-      genericEffect: 26,
-      genericEffectSize: 100,
-      size: 22 + 18,
-      effectSize: 80
-    };
-
     ReactionElement.fireAroundAnimation({
       middleware: params.fireSame ? currentStoryMiddleware : createMiddleware().get(),
       reaction,
-      sizes,
+      sizes: params.sizes ?? REACTION_EFFECT_SIZES,
       stickerContainer: params.target,
       cache: params.fireSame ? {} : params.target as any,
       textColor: params.textColor
@@ -1244,21 +1238,9 @@ const Stories = (props: {
     const peerId = props.state.peerId;
     const storyId = currentStory().id;
     const reaction = await _reaction;
-    if(!reaction || (reaction._ !== 'reactionEmoji' && reaction._ !== 'reactionCustomEmoji')) {
+    const message = await reactionToMessage(reaction, managers);
+    if(!reaction || !message) {
       return;
-    }
-
-    let text: string | undefined, entities: MessageEntity[] = [];
-    if(reaction._ === 'reactionCustomEmoji') {
-      const doc = await managers.appEmojiManager.getCustomEmojiDocument(reaction.document_id);
-      text = doc?.stickerEmojiRaw;
-      if(!text) {
-        return;
-      }
-
-      entities = [{_: 'messageEntityCustomEmoji', offset: 0, length: text.length, document_id: reaction.document_id}];
-    } else {
-      text = reaction.emoticon;
     }
 
     blurActiveElement();
@@ -1269,7 +1251,7 @@ const Stories = (props: {
 
     const result = await ChatInput.sendMessageWithForward({
       sendingParams: {...input.chat.getMessageSendingParams(), replyToStoryId: storyId},
-      text: {text, entities},
+      text: message,
       chatType: ChatType.Stories,
       slowModeParams: input.getDefaultParamsForSlowModeTooltip(),
       paidMessageInterceptor: input.paidMessageInterceptor

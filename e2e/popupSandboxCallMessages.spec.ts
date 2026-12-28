@@ -4,10 +4,26 @@ import {openStory, preparePopupSandbox, widenGroupCall} from './popupSandbox.hel
 
 const messages = (page: Page) => page.locator('.group-call-message');
 const messageButton = (page: Page) => page.locator('.group-call-buttons').getByRole('button', {name: 'Message', exact: true});
+const enterFullScreen = async(page: Page) => {
+  await page.locator('.popup-group-call').getByRole('button', {name: 'Enter full screen'}).first().dispatchEvent('click');
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+};
 
 const box = async(page: Page, selector: string) => (await page.locator(selector).boundingBox())!;
 
+// Playwright's Linux WebKit crashes in seconds with a few animated stickers playing, on an empty page too
+const noReactions = (browserName: string) => browserName === 'webkit';
+
 test.describe('messages of a video chat', () => {
+  test.beforeEach(async({page, browserName}) => {
+    if(!noReactions(browserName)) return;
+    await page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
+      const style = document.createElement('style');
+      style.textContent = '.group-call-message-reactions {display: none !important}';
+      document.head.append(style);
+    }));
+  });
+
   test('one written in the field is sent on Enter, shown, and leaves the list', async({page}) => {
     await preparePopupSandbox(page, false);
     expect(await openStory(page, 'call/groupCallMessages')).toBeNull();
@@ -185,9 +201,82 @@ test.describe('messages of a video chat', () => {
     };
 
     await format();
-    await page.locator('.popup-group-call').getByRole('button', {name: 'Enter full screen'}).first().dispatchEvent('click');
-    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    await enterFullScreen(page);
     await format();
+  });
+
+  test('the reactions are there while the field is empty, and the one picked is sent as a message', async({page, browserName}) => {
+    test.skip(noReactions(browserName), 'the reactions crash it');
+    await page.setViewportSize({width: 1280, height: 900});
+    await preparePopupSandbox(page, false);
+    expect(await openStory(page, 'call/groupCallMessagesVideos')).toBeNull();
+    const reactions = page.locator('.group-call-message-reactions .is-visible');
+    const fire = reactions.getByRole('button', {name: '🔥', exact: true});
+    const effect = page.locator('.group-call > .emoji-animation');
+    await messageButton(page).dispatchEvent('click');
+    await expect(fire).toBeVisible();
+    await page.keyboard.type('x');
+    await expect(reactions).toHaveCount(0);
+    await page.keyboard.press('Backspace');
+    await expect(fire).toBeVisible();
+    // back before they have left
+    await page.keyboard.type('x');
+    await page.keyboard.press('Backspace');
+    await expect(async() => {
+      const message = (await messages(page).last().boundingBox())!, strip = (await reactions.boundingBox())!, field = (await box(page, '.group-call-message-field'));
+      expect(message.y + message.height).toBeLessThanOrEqual(strip.y);
+      expect(strip.y + strip.height).toBeLessThanOrEqual(field.y);
+      expect(field.y - strip.y - strip.height).toBeLessThanOrEqual(9);
+    }).toPass({timeout: 5000});
+
+    // they cover the buttons: a click beside them, or a message sent, takes them away, and the field stays
+    const field = page.locator('.group-call-message-field');
+    await page.locator('.popup-group-call .popup-header').first().click();
+    await expect(reactions).toHaveCount(0);
+    await field.locator('[contenteditable]').first().click();
+    await expect(fire).toBeVisible();
+    await page.keyboard.type('x');
+    await expect(reactions).toHaveCount(0);
+    // not for a moment either
+    await page.evaluate(() => {
+      new MutationObserver((mutations, observer) => {
+        if(!document.querySelector('.group-call-message-reactions')) return;
+        document.body.dataset.reactionsShown = '1';
+        observer.disconnect();
+      }).observe(document.body, {childList: true, subtree: true});
+    });
+    await page.keyboard.press('Enter');
+    await expect(messages(page)).toHaveCount(5);
+    await page.waitForTimeout(300);
+    await expect(page.locator('body[data-reactions-shown]')).toHaveCount(0);
+    await expect(field).toHaveCount(1);
+    await expect(messages(page)).toHaveCount(4);
+    await page.locator('.popup-group-call .popup-header').first().click();
+    await field.locator('[contenteditable]').first().click();
+
+    // its effect is in the panel, which is all that full screen shows
+    await enterFullScreen(page);
+    await fire.click();
+    await expect(messages(page)).toHaveCount(5);
+    // an image or, where the system draws its own emoji, a text
+    const sent = messages(page).last().locator('.is-reaction');
+    await expect(sent.getByAltText('🔥').or(sent.getByText('🔥')).first()).toBeAttached();
+    await expect(field).toHaveCount(0);
+    await expect(reactions).toHaveCount(0);
+    await expect(effect).toHaveCount(1);
+    await expect(effect).toHaveCount(0);
+
+    // nor has it one while the list is scrolled away from it
+    await expect(messages(page)).toHaveCount(4);
+    await page.addStyleTag({content: '.group-call-messages {max-height: 4rem !important;}'});
+    const list = page.locator('.group-call-messages');
+    await list.evaluate((element) => element.scrollTo(0, -element.scrollHeight));
+    expect(await list.evaluate((element) => element.scrollTop)).toBeLessThan(-20);
+    await messageButton(page).dispatchEvent('click');
+    await fire.click();
+    await expect(messages(page)).toHaveCount(5);
+    await page.waitForTimeout(600);
+    expect(await effect.count()).toBe(0);
   });
 
   test('a spoiler can be opened', async({page}) => {
@@ -203,16 +292,18 @@ test.describe('messages of a video chat', () => {
     await expect(text).toHaveCSS('opacity', '1');
   });
 
-  test('the field gives the focus back to its button (a11y)', async({page}) => {
+  test('the field gives the focus back to its button (a11y)', async({page, browserName}) => {
     await preparePopupSandbox(page, false, {a11y: true});
     expect(await openStory(page, 'call/groupCallMessages')).toBeNull();
     const field = page.locator('.group-call-message-field');
-    for(const from of ['field', 'send button']) {
+    for(const from of ['field', 'send button', 'reaction']) {
+      if(from === 'reaction' && noReactions(browserName)) continue;
       await messageButton(page).focus();
       await page.keyboard.press('Enter');
       await expect(field.locator('[contenteditable]').first()).toBeFocused();
       if(from === 'send button') await field.getByRole('button', {name: 'Send', exact: true}).focus();
-      await page.keyboard.press('Escape');
+      if(from === 'reaction') await page.locator('.group-call-message-reactions').getByRole('button', {name: '🔥', exact: true}).focus();
+      await page.keyboard.press(from === 'reaction' ? 'Enter' : 'Escape');
       await expect(field).toHaveCount(0);
       await expect(messageButton(page)).toBeFocused();
     }

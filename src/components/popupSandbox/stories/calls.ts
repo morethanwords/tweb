@@ -3,13 +3,15 @@ import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import CALL_STATE from '@lib/calls/callState';
-import type {GroupCall, GroupCallParticipant, GroupCallParticipantVideo, MessageEntity, TextWithEntities} from '@layer';
+import type {AvailableReaction, Document, GroupCall, GroupCallParticipant, GroupCallParticipantVideo, MessageEntity, TextWithEntities} from '@layer';
 import type {GroupCallChatMessage} from '@appManagers/appGroupCallMessagesManager';
 import type {GroupCallId} from '@appManagers/appGroupCallsManager';
 import type {GroupCallPendingInvitesSnapshot} from '@lib/calls/pendingInvites';
 import {defineStories, PopupStory} from '../registry';
 import type {PopupStoryContext} from '../context';
-import {videoChatUsers} from '../fixtures';
+import {animatedStickerDocument, videoChatUsers} from '../fixtures';
+import availableReactionToReaction from '@appManagers/utils/reactions/availableReactionToReaction';
+import lottieLoader, {LottieAssetName} from '@lib/lottie/lottieLoader';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const FINGERPRINT: [string, string, string, string] = ['🐶', '🌴', '🎩', '🍎'];
@@ -95,6 +97,37 @@ type GroupCallStoryOptions = {
 const sandboxMessagesGroupCall: GroupCall.groupCall = {
   ...sandboxGroupCall,
   pFlags: {can_change_join_muted: true, messages_enabled: true, can_change_messages_enabled: true}
+};
+
+const REACTION_ANIMATIONS: Record<DocId, LottieAssetName> = {'9311': 'Diamond', '9312': 'StarReactionEffect1'};
+const reactionDocument = (id: DocId): Document.document => ({...animatedStickerDocument, id, access_hash: id});
+const sandboxReactions = ['👍', '❤', '🔥', '🎉', '😁', '😱', '😢', '🙏'].map((reaction): AvailableReaction => ({
+  _: 'availableReaction',
+  pFlags: {},
+  reaction,
+  title: reaction,
+  static_icon: reactionDocument('9311'),
+  appear_animation: reactionDocument('9311'),
+  select_animation: reactionDocument('9311'),
+  activate_animation: reactionDocument('9311'),
+  effect_animation: reactionDocument('9312'),
+  around_animation: reactionDocument('9312'),
+  center_icon: reactionDocument('9311')
+}));
+
+const sandboxReactionManagers = {
+  appReactionsManager: {
+    getAvailableReactionsByMessage: () => ({
+      type: 'chatReactionsAll' as const,
+      reactions: sandboxReactions.map(availableReactionToReaction)
+    }),
+    getRecentReactions: () => []
+  },
+  apiFileManager: {
+    downloadMedia: ({media}: {media: Document.document}) => {
+      return fetch(lottieLoader.makeAssetUrl(REACTION_ANIMATIONS[media.id] ?? 'Diamond')).then((response) => response.blob());
+    }
+  }
 };
 
 function sandboxCallMessages(ctx: PopupStoryContext) {
@@ -306,7 +339,7 @@ function groupCallStory(id: string, title: string, options: GroupCallStoryOption
           exportGroupCallInvite: () => 'https://t.me/call/sandbox-video-chat',
           getPendingInvites: options.pendingInvites ? sandboxPendingInvites : sandboxNoPendingInvites
         },
-        ...(options.messages ? {appGroupCallMessagesManager: sandboxCallMessages(ctx)} : {})
+        ...(options.messages ? {appGroupCallMessagesManager: sandboxCallMessages(ctx), ...sandboxReactionManagers} : {})
       };
     },
     open: async(ctx) => {
@@ -317,6 +350,9 @@ function groupCallStory(id: string, title: string, options: GroupCallStoryOption
           import('@components/groupCall')
         ]);
 
+      // over a signed-in app these are its own reactions
+      const mirrors = apiManagerProxy['mirrors'], {availableReactions} = mirrors;
+      if(options.messages) mirrors.availableReactions = sandboxReactions;
       const media = sandboxStreams(false);
       const instance = new GroupCallInstance({
         id: sandboxGroupCall.id,
@@ -388,6 +424,7 @@ function groupCallStory(id: string, title: string, options: GroupCallStoryOption
       showGroupCallPopup();
 
       return () => {
+        mirrors.availableReactions = availableReactions;
         rootScope.removeEventListener('group_call_participant', onParticipant);
         groupCallsController.setCurrentGroupCall(undefined);
         instance.cleanup();

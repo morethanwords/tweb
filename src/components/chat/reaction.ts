@@ -8,7 +8,7 @@ import rootScope from '@lib/rootScope';
 import SetTransition from '@components/singleTransition';
 import StackedAvatars from '@components/stackedAvatars';
 import wrapSticker from '@components/wrappers/sticker';
-import wrapStickerAnimation from '@components/wrappers/stickerAnimation';
+import wrapStickerAnimation, {getAnimationTargetRect} from '@components/wrappers/stickerAnimation';
 import LottiePlayer from '@lib/lottie/lottiePlayer';
 import {fastRaf} from '@helpers/schedulers';
 import sequentialDom from '@helpers/sequentialDom';
@@ -273,6 +273,25 @@ export function warmUpReactionEffect(availableReaction: AvailableReaction) {
 const GENERIC_EFFECT_SIZE = 100;
 const GENERIC_EFFECT_STICKER_SIZE = 26;
 const FLIGHT_SOURCE_SIZE = 100;
+
+function getEffectSizes(type: ReactionLayoutType) {
+  let add = 0;
+  if(type === ReactionLayoutType.Inline) {
+    add = 14;
+  } else if(type === ReactionLayoutType.Block || type === ReactionLayoutType.Tag) {
+    add = 18;
+  }
+
+  return {
+    genericEffect: GENERIC_EFFECT_STICKER_SIZE,
+    genericEffectSize: GENERIC_EFFECT_SIZE,
+    size: REACTIONS_SIZE[type] + add,
+    effectSize: 80
+  };
+}
+
+/** The effect of a reaction with no element of its own */
+export const REACTION_EFFECT_SIZES = getEffectSizes(ReactionLayoutType.Block);
 
 function getReactionStickerDoc(reaction: Reaction, managers: ReadingManagers) {
   if(reaction._ === 'reactionEmoji') {
@@ -1063,13 +1082,6 @@ export default class ReactionElement extends HTMLElement {
    * `followUntil`: till when the reaction may move (its message shown changing), which the effect around keeps to
    */
   public fireAroundAnimation(waitPromise?: Promise<any>, landingPromise?: Promise<any>, followUntil?: Promise<any>) {
-    let add = 0;
-    if(this.type === ReactionLayoutType.Inline) {
-      add = 14;
-    } else if(this.type === ReactionLayoutType.Block || this.type === ReactionLayoutType.Tag) {
-      add = 18;
-    }
-
     return ReactionElement?.fireAroundAnimation({
       waitPromise,
       landingPromise,
@@ -1079,12 +1091,7 @@ export default class ReactionElement extends HTMLElement {
       reaction: this.reactionCount?.reaction,
       stickerContainer: this.stickerContainer,
       managers: this.managers,
-      sizes: {
-        genericEffect: GENERIC_EFFECT_STICKER_SIZE,
-        genericEffectSize: GENERIC_EFFECT_SIZE,
-        size: REACTIONS_SIZE[this.type] + add,
-        effectSize: 80
-      },
+      sizes: getEffectSizes(this.type),
       scrollable: hotReloadGuard.appImManager.chat.bubbles.scrollable
     });
   }
@@ -1108,7 +1115,9 @@ export default class ReactionElement extends HTMLElement {
       effectSize: number
     },
     textColor?: string,
-    scrollable?: Scrollable
+    scrollable?: Scrollable,
+    /** see `wrapStickerAnimation` */
+    container?: HTMLElement
   }) {
     if(options.cache?.hasAroundAnimation || !liteMode.isAvailable('effects_reactions')) {
       return;
@@ -1159,7 +1168,8 @@ export default class ReactionElement extends HTMLElement {
         play: false,
         managers,
         middleware: options.middleware,
-        scrollable: options.scrollable
+        scrollable: options.scrollable,
+        container: options.container
       } : undefined;
 
       const aroundWrap = assetName || !aroundParams ? undefined : wrapStickerAnimation({
@@ -1443,7 +1453,7 @@ export default class ReactionElement extends HTMLElement {
             const follow = () => {
               let rect: DOMRect;
               sequentialDom.measure(() => {
-                if(!removed) rect = options.stickerContainer.getBoundingClientRect();
+                if(!removed) rect = getAnimationTargetRect(options.stickerContainer, options.container);
               });
               sequentialDom.mutate(() => {
                 if(removed) return;

@@ -76,7 +76,7 @@ import {AttachMenuBot, EmojiStatus, User} from '@layer';
 import {Middleware, MiddlewareHelper} from '@helpers/middleware';
 import wrapEmojiStatus from '@components/wrappers/emojiStatus';
 import {makeMediaSize} from '@helpers/mediaSize';
-import ReactionElement from '@components/chat/reaction';
+import ReactionElement, {REACTION_EFFECT_SIZES} from '@components/chat/reaction';
 import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import AccountController from '@lib/accounts/accountController';
 import {MAX_ACCOUNTS, MAX_ACCOUNTS_FREE} from '@lib/accounts/constants';
@@ -322,12 +322,7 @@ export class AppSidebarLeft extends SidebarSlider {
           _: 'reactionCustomEmoji',
           document_id: emojiStatus.document_id
         },
-        sizes: {
-          genericEffect: 26,
-          genericEffectSize: 100,
-          size: 22 + 18,
-          effectSize: 80
-        },
+        sizes: REACTION_EFFECT_SIZES,
         stickerContainer: statusBtnIcon,
         cache: statusBtnIcon as any,
         textColor: 'primary-color'
