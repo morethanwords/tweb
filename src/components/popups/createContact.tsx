@@ -84,7 +84,7 @@ export default function showCreateContactPopup(prefill?: {
       });
       setAvatarNode(editPeer.avatarElem.node);
 
-      attachClickEvent(confirmBtn, onConfirm, {listenerSetter});
+      attachClickEvent(confirmBtn, onConfirm, {listenerSetter, pressOnClick: true});
       context.setBtnConfirmOnEnter(confirmBtn);
 
       if(prefill) {

@@ -1,4 +1,4 @@
-import {expect, type Page, type Request} from '@playwright/test';
+import {expect, type Locator, type Page, type Request} from '@playwright/test';
 import {test} from './workerContext';
 import {closeStory, openStory, preparePopupSandbox, trackBrowserErrors} from './popupSandbox.helpers';
 import type {PaymentRequestedInfo, PaymentsPaymentForm} from '@layer';
@@ -159,6 +159,19 @@ test.describe('payment checkout', () => {
     });
   }
 
+  async function submitPassword(page: Page, checkout: Locator, press: 'click' | 'tap' = 'click') {
+    await checkout.locator('.popup-footer-button')[press]();
+    return answerPassword(page, press);
+  }
+
+  async function answerPassword(page: Page, press: 'click' | 'tap' = 'click') {
+    const confirmation = page.locator('.popup-payment-card-confirmation.active');
+    await expect(confirmation).toBeVisible();
+    await confirmation.locator('input.input-field-input[type="password"]').pressSequentially('password');
+    await confirmation.locator('.popup-footer-button')[press]();
+    return confirmation;
+  }
+
   async function overridePassword(page: Page, held?: boolean) {
     await page.evaluate(async(held) => {
       const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
@@ -262,11 +275,7 @@ test.describe('payment checkout', () => {
     const methodRow = checkout.locator('.payment-item-method-row');
     await expect(methodRow).toContainText('1111');
 
-    await checkout.locator('.popup-footer-button').click();
-    const confirmation = page.locator('.popup-payment-card-confirmation.active');
-    await expect(confirmation).toBeVisible();
-    await confirmation.locator('input.input-field-input[type="password"]').pressSequentially('password');
-    await confirmation.locator('.popup-footer-button').click();
+    const confirmation = await submitPassword(page, checkout);
     const toast = page.locator('.toast');
     await expect(toast).toContainText('Sorry, the payment was declined.');
     await expect(confirmation).toHaveCount(0);
@@ -434,10 +443,7 @@ test.describe('payment checkout', () => {
     const checkout = await openCheckout(page, {invoiceFlags: {}, savedCredentials: SAVED_CARD});
     const pay = checkout.locator('.popup-footer-button');
 
-    await pay.click();
-    const confirmation = page.locator('.popup-payment-card-confirmation.active');
-    await confirmation.locator('input.input-field-input[type="password"]').pressSequentially('password');
-    await confirmation.locator('.popup-footer-button').click();
+    const confirmation = await submitPassword(page, checkout);
     await expect.poll(() => page.evaluate(() => !!window.answerHeldPasswordCheck)).toBe(true);
 
     await confirmation.locator('.popup-close').click();
@@ -449,6 +455,91 @@ test.describe('payment checkout', () => {
     await pay.click();
     await expect(confirmation).toBeVisible();
     expect(await payments(page)).toEqual([]);
+  });
+
+  test('a password the server no longer takes is asked for again, and pays', async({page}) => {
+    await overridePassword(page);
+    await page.evaluate(async() => {
+      const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
+      const errors = ['TMP_PASSWORD_INVALID', 'PAYMENT_FAILED'];
+      getMockManagers().override({appPaymentsManager: {sendPaymentForm: () => {
+        throw {type: errors.shift()};
+      }}});
+    });
+    const checkout = await openCheckout(page, {invoiceFlags: {}, savedCredentials: SAVED_CARD});
+
+    await submitPassword(page, checkout);
+    await expect.poll(async() => (await payments(page)).length).toBe(1);
+    await answerPassword(page);
+    await expect(page.locator('.toast')).toContainText('Sorry, the payment was declined.');
+    expect(await payments(page)).toHaveLength(2);
+  });
+
+  test('Enter on a suggested tip reached by Tab chooses the tip, and pays after one chosen with a mouse', async({page}) => {
+    await overridePassword(page);
+    const checkout = await openCheckout(page, {invoiceFlags: {}, savedCredentials: SAVED_CARD});
+    const tip = checkout.locator('.payment-item-tips-tip').first();
+    // the field takes the caret to its end, and the focus with it, a moment after it is focused
+    await expect(async() => {
+      await checkout.locator('.payment-item-prices input').focus();
+      await page.keyboard.press('Tab');
+      await expect(tip).toBeFocused({timeout: 300});
+    }).toPass();
+    await page.keyboard.press('Enter');
+    await expect(tip).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.popup-payment-card-confirmation')).toHaveCount(0);
+
+    const other = checkout.locator('.payment-item-tips-tip').nth(1);
+    await other.click();
+    await expect(other).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.popup-payment-card-confirmation.active')).toBeVisible();
+    await expect(other).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('another card chosen while the password is about to be asked for again is not paid with', async({page}) => {
+    await overridePassword(page);
+    const checkout = await openCheckout(page, {
+      invoiceFlags: {},
+      nativeParams: {publishable_key: 'pk_test_sandbox'},
+      savedCredentials: SAVED_CARD
+    });
+    await page.evaluate(async() => {
+      const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
+      getMockManagers().override({
+        appPaymentsManager: {sendPaymentForm: () => {
+          throw {type: 'TMP_PASSWORD_INVALID'};
+        }},
+        passwordManager: {getState: () => new Promise((resolve) => {
+          window.answerHeldPasswordCheck = () => resolve({_: 'account.password', pFlags: {has_password: true}, hint: ''});
+        })}
+      });
+    });
+
+    await submitPassword(page, checkout);
+    await expect.poll(() => page.evaluate(() => !!window.answerHeldPasswordCheck)).toBe(true);
+    await expect(checkout.locator('.popup-footer-button')).toBeDisabled();
+
+    await checkout.locator('.payment-item-method-row').click();
+    await fillCardForm(page);
+    await page.evaluate(() => window.answerHeldPasswordCheck());
+    await expect(checkout.locator('.popup-footer-button')).toBeEnabled();
+    await expect(page.locator('.popup-payment-card-confirmation')).toHaveCount(0);
+    expect(await payments(page)).toHaveLength(1);
+  });
+
+  test.describe('on a touch screen', () => {
+    test.use({freshContext: true, hasTouch: true});
+
+    test('the password of the saved card pays, with no second press on Pay', async({page}) => {
+      await overridePassword(page);
+      await overrideManagers(page, 'refusePayment');
+      const checkout = await openCheckout(page, {invoiceFlags: {}, savedCredentials: SAVED_CARD});
+
+      await submitPassword(page, checkout, 'tap');
+      await expect(page.locator('.toast')).toContainText('Sorry, the payment was declined.');
+      expect(await payments(page)).toHaveLength(1);
+    });
   });
 
   test('Pay hands over only the saved information the invoice asks for', async({page}) => {

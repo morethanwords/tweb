@@ -275,7 +275,7 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
     onMount(() => {
       attachClickEvent(btnConfirmEl, () => {
         handleConfirm?.();
-      }, {listenerSetter});
+      }, {listenerSetter, pressOnClick: true});
       context.setBtnConfirmOnEnter(btnConfirmEl);
     });
 

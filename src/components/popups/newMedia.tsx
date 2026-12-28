@@ -453,7 +453,7 @@ export default function showNewMediaPopup(
     const canSendVideos = !!canSend.send_videos;
     const canSendDocs = !!canSend.send_docs;
 
-    attachClickEvent(btnConfirm, () => send(), {listenerSetter});
+    attachClickEvent(btnConfirm, () => send(), {listenerSetter, pressOnClick: true});
 
     const btnMenu = ButtonMenuToggle({
       listenerSetter,

@@ -15,3 +15,14 @@ export async function closePopups() {
   await settlePopups();
   vi.useRealTimers();
 }
+
+/** A popup answers Enter only while it is drawn, and jsdom lays nothing out */
+export function countPopupsAsDrawn() {
+  beforeAll(() => {
+    Element.prototype.checkVisibility = () => true;
+  });
+
+  afterAll(() => {
+    delete (Element.prototype as Partial<Element>).checkVisibility;
+  });
+}

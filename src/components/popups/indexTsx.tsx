@@ -23,12 +23,13 @@ import Button from '@components/buttonTsx';
 import {putPreloader} from '@components/putPreloader';
 import Scrollable, {ScrollableContextValue} from '@components/scrollable2';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import simulateEvent from '@helpers/dom/dispatchEvent';
 import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
 import isSendShortcutPressed, {isSendShortcutLeft} from '@helpers/dom/isSendShortcutPressed';
 import noop from '@helpers/noop';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
 import Modes from '@config/modes';
+import {IS_APPLE_MOBILE, IS_MOBILE} from '@environment/userAgent';
 import createFocusTrap, {FocusTrap, refocusIfLost} from '@helpers/dom/focusTrap';
 import isKeyboardControl from '@helpers/dom/isKeyboardControl';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
@@ -320,6 +321,12 @@ const PopupElement = (props: {
         if(initialFocus && isTargetAnInput(initialFocus)) placeCaretAtEnd(initialFocus);
       }
 
+      // * told as the focus comes: by the next key Chromium takes a button pressed with a mouse for :focus-visible too
+      let reachedByKey: EventTarget | undefined;
+      element.addEventListener('focusin', ({target}) => {
+        reachedByKey = (target as HTMLElement).matches(':focus-visible') ? target! : undefined;
+      });
+
       const handleKeydown = (e: KeyboardEvent) => {
         const btnConfirm = value.btnConfirmOnEnter;
         if(destroyed() || (e.defaultPrevented && !isSendShortcutLeft(e)) || isImeKeyEvent(e) || e.repeat || !btnConfirm ||
@@ -338,6 +345,17 @@ const PopupElement = (props: {
           return;
         }
 
+        // * a button of the popup reached by Tab (Cancel, Close, a tip at the checkout) answers Enter itself, without the
+        // * layer too. Not one pressed with a mouse, which keeps the focus: Enter after a chosen tip pays
+        if(target === reachedByKey && target !== btnConfirm && target.matches('button, a[href]')) {
+          return;
+        }
+
+        // * the on-screen keyboard of a phone or an iPad is often put away with Enter (a search, "Done")
+        if((IS_MOBILE || IS_APPLE_MOBILE) && !confirmShortcutIsSendShortcut && isTargetAnInput(target)) {
+          return;
+        }
+
         // * only a popup on screen is answered: not one where nothing of it is drawn, nor one covered by what is
         // * in full screen (leaving it takes the browser a moment). Asked of the key that confirms alone: it lays the
         // * page out, and a key typed into the popup's field would pay for it
@@ -346,7 +364,8 @@ const PopupElement = (props: {
           return;
         }
 
-        simulateClickEvent(btnConfirm);
+        // * not simulateClickEvent: on a touch screen that is a mousedown, and a popup's buttons listen to `click`
+        simulateEvent(btnConfirm, 'click');
         cancelEvent(e);
       };
 

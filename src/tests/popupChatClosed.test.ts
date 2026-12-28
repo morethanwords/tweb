@@ -5,7 +5,7 @@ import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 import clearPopups from '@/tests/helpers/clearPopups';
 import ListenerSetter from '@helpers/listenerSetter';
-import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import simulateEvent from '@helpers/dom/dispatchEvent';
 import {ChatType} from '@components/chat/chatType';
 import {toastNew} from '@components/toast';
 
@@ -92,6 +92,9 @@ const popups: [string, string, (chat: any) => Promise<void>][] = [
   ['a new checklist', '.popup-header .btn-primary:not([disabled])', async(chat) => (await import('@components/popups/checklist')).default({chat})]
 ];
 
+// jsdom counts as a touch screen, where a press is both
+const tap = (element: HTMLElement) => ['mousedown', 'click'].forEach((name) => simulateEvent(element, name));
+
 describe.each(popups)('%s sent from its window', (_name, selector, open) => {
   const pressOnly = async(chat: any, before: () => void) => {
     await open(chat);
@@ -101,7 +104,7 @@ describe.each(popups)('%s sent from its window', (_name, selector, open) => {
       return element!;
     }, 5000);
     before();
-    simulateClickEvent(target);
+    tap(target);
   };
   const press = async(chat: any, before: () => void) => {
     await pressOnly(chat, before);
@@ -149,7 +152,7 @@ describe.each(popups)('%s sent from its window', (_name, selector, open) => {
     expect(PopupElement.POPUPS[0].destroyed).toBe(false);
 
     takeSendingParams.mockResolvedValue({peerId: PEER_ID, scheduleDate: 1e10});
-    simulateClickEvent(document.querySelector<HTMLElement>(selector)!);
+    tap(document.querySelector<HTMLElement>(selector)!);
     await vi.waitFor(() => expect(sendOther).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({scheduleDate: 1e10})));
   });
 

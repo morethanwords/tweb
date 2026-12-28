@@ -10,7 +10,7 @@ import {ChatSetPeerOptions} from '@lib/appImManager';
 import rootScope from '@lib/rootScope';
 import PeerTitle from '@components/peerTitle';
 import shareUrlToPeers from '@components/popups/shareUrl';
-import {simulateClickEvent} from '@helpers/dom/clickEvent';
+import simulateEvent from '@helpers/dom/dispatchEvent';
 import toggleDisability from '@helpers/dom/toggleDisability';
 import {toastNew} from '@components/toast';
 import toastError from '@components/toastError';
@@ -61,7 +61,7 @@ export async function applyGiftCode(slug: string, button: HTMLElement, hide: () 
           formatFullSentTime(timestamp),
           anchorCallback(() => {
             if(button.element) {
-              simulateClickEvent(button.element);
+              simulateEvent(button.element, 'click');
             }
             hide();
             shareGiftLink('https://t.me/giftcode/' + slug);
