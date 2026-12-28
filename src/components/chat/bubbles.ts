@@ -1192,7 +1192,12 @@ export default class ChatBubbles {
       viewportHeight: () => this.chat.bubblesViewport.getBoundingClientRect().height,
       scrollToEnd: () => {
         const {container} = this.scrollable;
-        return Math.max(0, container.scrollHeight - container.clientHeight - container.scrollTop) + this.chat.getBottomRoomSlide().left;
+        // the room under the list takes a while to shrink with the composer, and the list goes down with it
+        const shrinking = [this.paddingBottom, this.agentAnswerRoom].reduce((sum, room) => {
+          return room?.isConnected ? sum + room.offsetHeight - (parseFloat(room.style.height) || 0) : sum;
+        }, 0);
+        return Math.max(0, container.scrollHeight - container.clientHeight - container.scrollTop) -
+          Math.max(0, shrinking) + this.chat.getBottomRoomSlide().left;
       },
       observed: () => [this.scrollable.container, this.chatInner, this.paddingTop, this.paddingBottom].filter(Boolean)
     });
