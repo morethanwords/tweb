@@ -9,6 +9,7 @@ const topic = (state: Partial<TopicSelectionState> = {}): TopicSelectionState =>
   hidden: false,
   general: false,
   canManage: true,
+  canPin: true,
   canDelete: true,
   ...state
 });
@@ -36,7 +37,7 @@ describe('getTopicsSelectionActions', () => {
   });
 
   it('does not offer what we may not manage', () => {
-    const actions = getTopicsSelectionActions([topic({canManage: false})]);
+    const actions = getTopicsSelectionActions([topic({canManage: false, canPin: false})]);
     expect(actions.pin).toBeUndefined();
     expect(actions.close).toBeUndefined();
     expect(actions.hide).toBeUndefined();

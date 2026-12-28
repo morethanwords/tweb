@@ -9,6 +9,7 @@ import confirmationPopup from '@components/confirmationPopup';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import {DialogElement} from '@components/dialogElement';
@@ -93,11 +94,12 @@ const ChatRequests: Component = () => {
       setPendingCount(0);
       const peerIds = new Set([...importersMap.keys(), ...dialogElements.keys()]);
       reset();
+      // Before the rows go: the last one gone would ask for the next page by itself
+      selector.reload();
       for(const peerId of peerIds) {
         selector.deletePeerId(peerId);
       }
       dialogElements.clear();
-      selector.reload();
     };
 
     const bulkSection = wrapSolidComponent(() => (
@@ -149,10 +151,12 @@ const ChatRequests: Component = () => {
         await managers.appChatsManager.hideChatJoinRequest(chatId, peerId, add);
         ++changedLength;
         setPendingCount((count) => Math.max(0, count - 1));
+        // Before its row goes: that can ask for the next page, which starts from the last importer left
+        deleteImporter(peerId);
         selector.deletePeerId(peerId);
         dialogElements.delete(peerId);
-        deleteImporter(peerId);
       } catch(err) {
+        toastError(err as ApiError, 'join request error', managers);
         toggle();
       }
     }, {listenerSetter: tab.listenerSetter});

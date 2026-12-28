@@ -1,4 +1,6 @@
 import {Component, createSignal} from 'solid-js';
+import Modes from '@config/modes';
+import noop from '@helpers/noop';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import {Chat, ChatFull, ExportedChatInvite} from '@layer';
@@ -13,6 +15,7 @@ import {i18n} from '@lib/langPack';
 import showPeerPopup from '@components/popups/peer';
 import ButtonCorner from '@components/buttonCorner';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
 import toggleDisability from '@helpers/dom/toggleDisability';
 import rootScope from '@lib/rootScope';
 import Section from '@components/section';
@@ -33,7 +36,8 @@ import toastError from '@components/toastError';
 const ChatType: Component = () => {
   const [tab] = useSuperTab<typeof AppChatTypeTab>();
   const promiseCollector = usePromiseCollector();
-  const {apiManagerProxy} = useHotReloadGuard();
+  const {apiManagerProxy, showLimitPopup} = useHotReloadGuard();
+  const middleware = tab.middlewareHelper.get();
   const {chatId, chatFull} = tab.payload;
 
   promiseCollector.collect((async() => {
@@ -59,7 +63,9 @@ const ChatType: Component = () => {
     tab.title.replaceChildren(i18n(isBroadcast ? 'ChannelType' : 'GroupType'));
 
     const publicContainer = document.createElement('div');
-    let joinRequestSection: HTMLElement;
+    let joinRequestSection: HTMLElement | undefined;
+    // * not for a private basic group: approval alone would turn it into a supergroup for good
+    const canHaveJoinRequests = () => isBroadcast || !!linkedChatId || privacySignal[0]() === 'public' || chat._ === 'channel';
     let onChange = () => {};
     const onPrivacyChange = (value: 'private' | 'public') => {
       privacySignal[1](value);
@@ -69,11 +75,10 @@ const ChatType: Component = () => {
       a[0].forEach((container) => container.classList.remove('hide'));
       a[1].forEach((container) => container.classList.add('hide'));
 
-      onChange();
+      joinRequestSection?.classList.toggle('hide', !canHaveJoinRequests());
 
-      if(joinRequestSection && !linkedChatId && !isBroadcast) {
-        joinRequestSection.classList.toggle('hide', value !== 'public');
-      }
+      // * last: it may take the choice back to private
+      onChange();
     };
 
     const section = wrapSolidComponent(() => (
@@ -100,7 +105,15 @@ const ChatType: Component = () => {
       }
     });
 
-    const inviteLinkSignal = createSignal((chatFull.exported_invite as ExportedChatInvite.chatInviteExported).link);
+    const inviteLinkSignal = createSignal((chatFull.exported_invite as ExportedChatInvite.chatInviteExported | undefined)?.link ?? '');
+    if(!inviteLinkSignal[0]()) {
+      // * a chat may have none yet: it is made while the screen is already of use
+      tab.managers.appProfileManager.getChatInviteLink(chatId).then((link) => {
+        inviteLinkSignal[1](link);
+      }, (err: ApiError) => {
+        toastError(err, 'chat invite link error', tab.managers);
+      });
+    }
 
     const btnRevoke = Button('btn-primary btn-transparent danger', {icon: 'delete', text: 'RevokeLink'});
 
@@ -127,7 +140,9 @@ const ChatType: Component = () => {
       <Section>
         <Row
           clickable={() => {
-            copyTextToClipboard(inviteLinkSignal[0]());
+            const link = inviteLinkSignal[0]();
+            if(!link) return;
+            copyTextToClipboard(link);
             toastNew({langPackKey: 'LinkCopied'});
           }}
         >
@@ -160,14 +175,21 @@ const ChatType: Component = () => {
     onChange = () => {
       changedPrivacy = privacySignal[0]() === 'private' ? isPublicNow() : canSaveLink();
       changedJoinToSend = !isBroadcast && joinToSendSignal[0]() !== originalJoinToSend;
-      // * a private group hides the switch: what it has there is neither changed nor lost by saving
-      changedJoinRequest = joinRequestSignal[0]() !== originalJoinRequest &&
-        (isBroadcast || !!linkedChatId || privacySignal[0]() === 'public');
+      // * where the switch is hidden, what it has is neither changed nor lost by saving
+      changedJoinRequest = joinRequestSignal[0]() !== originalJoinRequest && canHaveJoinRequests();
       applyBtn.classList.toggle('is-visible', changedPrivacy || changedJoinToSend || changedJoinRequest);
 
       const {error} = linkInputField;
       const isPurchase = error?.type === 'USERNAME_PURCHASE_AVAILABLE';
       setUsername(isPurchase ? linkInputField.getValue() : '');
+
+      if(error?.type === 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH' && privacySignal[0]() === 'public' && originalPrivacy === 'private' && middleware()) {
+        linkInputField.error = undefined;
+        onPrivacyChange('private');
+        // * the link field had the focus and is hidden now: the popup gives it back to what is focused as it opens
+        if(Modes.a11y) section.querySelector<HTMLInputElement>('input:checked')?.focus({preventScroll: true});
+        showLimitPopup('links');
+      }
     };
 
     const linkInputField = new UsernameInputField({
@@ -221,8 +243,7 @@ const ChatType: Component = () => {
     // * none for a private chat; an empty one drops the chat's own link only, the collectible ones stay
     const getUsername = () => privacySignal[0]() === 'public' ? linkInputField.getValue() : undefined;
 
-    const changePrivacy = async() => {
-      const username = getUsername();
+    const changePrivacy = async(username: string | undefined) => {
       const channelId = await tab.managers.appChatsManager.migrateChat(chatId);
       if(username === undefined) {
         return tab.managers.appChatsManager.makeChannelPrivate(channelId);
@@ -231,8 +252,7 @@ const ChatType: Component = () => {
       }
     };
 
-    const confirmChangingPrivacy = async() => {
-      const username = getUsername();
+    const confirmChangingPrivacy = async(username: string | undefined) => {
       if(username === undefined) {
         const chat = apiManagerProxy.getChat(chatId);
         const wasUsername = getPeerEditableUsername(chat as Chat.channel) || getPeerActiveUsernames(chat as Chat.channel)[0];
@@ -248,28 +268,67 @@ const ChatType: Component = () => {
       }
     };
 
+    // * the links already given out keep their own setting unless told otherwise, as in tdesktop
+    const askApplyToInvites = async(enabled: boolean) => {
+      if(chat._ !== 'channel') return false;
+      // * who may not see the links is not asked about them
+      const invites = await tab.managers.appChatInvitesManager.getAdminsWithInvites(chatId).catch(noop);
+      const count = invites ? invites.admins.reduce((sum, admin) => sum + admin.invites_count, 0) : 0;
+      if(!count) return false;
+      // * the screen was closed meanwhile: the same as the question closed
+      if(!middleware()) return Promise.reject();
+
+      return confirmationPopup({
+        titleLangKey: 'JoinRequest.ApplyToInvites.Title',
+        descriptionLangKey: enabled ?
+          (isBroadcast ? 'JoinRequest.ApplyToInvites.EnableChannel' : 'JoinRequest.ApplyToInvites.EnableGroup') :
+          (isBroadcast ? 'JoinRequest.ApplyToInvites.DisableChannel' : 'JoinRequest.ApplyToInvites.DisableGroup'),
+        descriptionLangArgs: [count],
+        button: {langKey: 'Apply'},
+        cancelButton: {langKey: 'JoinRequest.ApplyToInvites.Skip'},
+        rejectWithReason: true
+      }).then(() => true, (reason) => reason === 'canceled' ? false : Promise.reject());
+    };
+
     attachClickEvent(applyBtn, async() => {
-      if(changedPrivacy) {
-        await confirmChangingPrivacy();
+      // * public with no link to save: nothing is saved by halves, as in tdesktop
+      if(
+        privacySignal[0]() === 'public' &&
+        !canSaveLink() &&
+        (!getPeerActiveUsernames(chat as Chat.channel).length || linkInputField.isChanged())
+      ) {
+        if(!linkInputField.getValue()) linkInputField.setError('Link.Invalid');
+        linkInputField.input.focus();
+        return;
+      }
+
+      // * as they are at the press: the form can still be changed while the questions and the requests go on
+      const username = getUsername();
+      const joinToSendValue = joinToSendSignal[0](), joinRequestValue = joinRequestSignal[0]();
+      const isPrivacyChanged = changedPrivacy, isJoinToSendChanged = changedJoinToSend, isJoinRequestChanged = changedJoinRequest;
+
+      if(isPrivacyChanged) {
+        await confirmChangingPrivacy(username);
       }
 
       const unsetLoader = setButtonLoader(applyBtn);
       try {
-        if(changedPrivacy) {
-          await changePrivacy();
+        const applyToInvites = isJoinRequestChanged && await askApplyToInvites(joinRequestValue);
+
+        if(isPrivacyChanged) {
+          await changePrivacy(username);
         }
 
-        if(changedJoinToSend || changedJoinRequest) {
-          const joinToSendValue = joinToSendSignal[0]();
-          const joinRequestValue = joinRequestSignal[0]();
+        if(isJoinToSendChanged || isJoinRequestChanged) {
           const callbacks = [
-            changedJoinToSend && (() => tab.managers.appChatsManager.toggleJoinToSend(
+            isJoinToSendChanged && (() => tab.managers.appChatsManager.toggleJoinToSend(
               chatId,
               joinToSendValue
             )),
-            changedJoinRequest && (() => tab.managers.appChatsManager.toggleJoinRequest(
+            isJoinRequestChanged && (() => tab.managers.appChatsManager.toggleJoinRequest(
               chatId,
-              joinRequestValue
+              joinRequestValue,
+              {applyToInvites}
             ))
           ].filter((callback): callback is () => Promise<void> => !!callback);
 
@@ -281,10 +340,15 @@ const ChatType: Component = () => {
         tab.close();
       } catch(err) {
         unsetLoader();
-        // * nothing is thrown when the "too many channels" popup is closed
-        if(err) toastError(err as ApiError, 'changePrivacy error', tab.managers);
+        // * the busy button could not keep the focus, nor the question about the links give it back
+        if(Modes.a11y) refocusIfLost(applyBtn);
+        if((err as ApiError)?.type === 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH') {
+          showLimitPopup('links');
+        } else if(err) { // * nothing is thrown when a popup is closed: "too many channels", the question about the links
+          toastError(err as ApiError, 'changePrivacy error', tab.managers);
+        }
       }
-    }, {listenerSetter: tab.listenerSetter});
+    }, {listenerSetter: tab.listenerSetter, cancelMouseDown: true});
 
     tab.scrollable.append(section, privateSection, publicContainer);
 
@@ -292,8 +356,7 @@ const ChatType: Component = () => {
     let originalJoinToSend = false, originalJoinRequest = false;
     {
       const canToggleJoinRequest = () => {
-        if(isBroadcast) return true;
-        return linkedChatId ? joinToSendSignal[0]() : privacySignal[0]() === 'public';
+        return linkedChatId && !isBroadcast ? joinToSendSignal[0]() : canHaveJoinRequests();
       };
 
       const toggleJoinRequestVisibility = () => {
@@ -310,7 +373,6 @@ const ChatType: Component = () => {
         // * an unsaved choice stays: saving a new username brings this update before the switches are sent
         if(!isJoinToSendTouched) joinToSendSignal[1](originalJoinToSend);
         if(!isJoinRequestTouched) joinRequestSignal[1](originalJoinRequest);
-        toggleJoinRequestVisibility();
         onChange();
       };
 

@@ -3,7 +3,9 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 
 const sortableMock = vi.hoisted(() => ({args: undefined as any}));
-const reorderUsernames = vi.hoisted(() => vi.fn());
+const getPeer = vi.hoisted(() => vi.fn());
+const reorderUsernames = vi.hoisted(() => vi.fn((): Promise<void> => Promise.resolve()));
+const toastError = vi.hoisted(() => vi.fn());
 
 vi.mock('@helpers/solid/createSortableList', () => ({
   createSortableList: (args: any) => {
@@ -30,7 +32,7 @@ vi.mock('@helpers/listenerSetter', () => ({
 vi.mock('@lib/rootScope', () => ({
   default: {
     managers: {
-      appPeersManager: {getPeer: vi.fn()},
+      appPeersManager: {getPeer},
       appUsernamesManager: {reorderUsernames}
     }
   }
@@ -60,6 +62,7 @@ vi.mock('@components/rowTsx', () => {
 });
 
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
+vi.mock('@components/toastError', () => ({default: toastError}));
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({default: () => null as any, hotReloadGuard: {}}));
 
 vi.mock('@helpers/dom/placeCaretAtEnd', () => ({default: vi.fn()}));

@@ -92,6 +92,36 @@ describe('forum getForumTopicById only blacklists topics the server says are del
     expect(await client.managers.dialogsStorage.getForumTopicById(peerId, encodedTopicId)).toBeUndefined();
     expect(byIdCalls).toBe(1);
   });
+
+  test('a topic of the list the server reports as deleted leaves the list', async() => {
+    const CHANNEL_ID = 700000006;
+    const {client, peerId} = setupForumChannel(CHANNEL_ID, 'Forum deleted topic of the list test');
+    const fixture = makeForumTopicsFixture({channelId: CHANNEL_ID, totalTopics: 3, serverPage: 100, firstDate: 1700000000});
+    const serverTopicId = fixture.topicIdAt(1);
+    (client.apiManager as any).invokeApi = (method: string, params: any, opts: any) => {
+      if(method === 'messages.getForumTopics') return Promise.resolve(fixture.makePage(0));
+      if(method === 'messages.getForumTopicsByID') {
+        return Promise.resolve({...deletedForumTopics(), topics: [{_: 'forumTopicDeleted', id: serverTopicId}]});
+      }
+      return baseInvoke(method as any, params, opts);
+    };
+
+    const storage = client.managers.dialogsStorage;
+    await loadWholeTopicList(storage, peerId);
+    const topicId = client.managers.appMessagesIdsManager.generateMessageId(serverTopicId, CHANNEL_ID);
+    expect(storage.getForumTopic(peerId, topicId)).toBeDefined();
+    const search = async() => (await storage.getDialogs({query: 'topic', filterId: peerId, limit: 20})).dialogs;
+    expect(await search()).toHaveLength(3);
+    const dropped = vi.fn();
+    client.managers.rootScope.addEventListener('dialog_drop', dropped);
+
+    expect(await storage.getForumTopicById(peerId, topicId)).toBeUndefined();
+    client.managers.rootScope.removeEventListener('dialog_drop', dropped);
+    expect(storage.getForumTopic(peerId, topicId)).toBeUndefined();
+    expect(storage.getFolderDialogs(peerId, false)).toHaveLength(2);
+    expect(await search()).toHaveLength(2);
+    expect(dropped.mock.calls.map(([topic]) => topic.id)).toEqual([topicId]);
+  });
 });
 
 describe('forum topic list paging', () => {

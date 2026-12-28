@@ -1,8 +1,9 @@
+import toastError from '@components/toastError';
 import {Component, onCleanup, onMount} from 'solid-js';
 import {MissingInvitee} from '@layer';
 import InputField from '@components/inputField';
 import AvatarEdit, {AvatarEditPayload} from '@components/avatarEdit';
-import {saveChatAvatar} from '@components/communities/communityEditState';
+import {saveNewChatAvatar} from '@components/communities/communityEditState';
 import I18n, {i18n} from '@lib/langPack';
 import ButtonCorner from '@components/buttonCorner';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
@@ -38,7 +39,7 @@ const NewGroup: Component = () => {
 
   const {peerIds, isGeoChat = false, onCreate, openAfter = true, title, asChannel = false} = tab.payload;
 
-  let uploadAvatar: AvatarEditPayload | null = null;
+  let uploadAvatar: AvatarEditPayload | undefined;
   let userLocationCoords: {lat: number, long: number};
   let userLocationAddress: string;
   let nextBtn: HTMLButtonElement;
@@ -134,7 +135,7 @@ const NewGroup: Component = () => {
         };
         promise = handleChannelsTooMuch(() => tab.managers.appChatsManager.createChannel(options))
         .then(async(chatId) => {
-          if(uploadAvatar) saveChatAvatar(tab.managers, chatId, uploadAvatar);
+          if(uploadAvatar) saveNewChatAvatar(tab.managers, chatId, uploadAvatar);
 
           const missingInvitees = peerIds.length ?
             await tab.managers.appChatsManager.inviteToChannel(chatId, peerIds) :
@@ -165,7 +166,7 @@ const NewGroup: Component = () => {
         }
 
         promise = promise.then((result) => {
-          if(uploadAvatar) saveChatAvatar(tab.managers, result.chatId, uploadAvatar);
+          if(uploadAvatar) saveNewChatAvatar(tab.managers, result.chatId, uploadAvatar);
 
           return result;
         });
@@ -178,11 +179,12 @@ const NewGroup: Component = () => {
 
       promise.then(async({chatId, missingInvitees}) => {
         await onCreate?.(chatId);
+        if(!tab.slider.getHistory().includes(tab)) return; // * left before the answer: nothing opens over where the user is now
         tab.close();
         if(openAfter) appImManager.setInnerPeer({peerId: chatId.toPeerId(true)});
         handleMissingInvitees(chatId, missingInvitees);
       }).catch((err) => {
-        console.error('createGroup error', err);
+        if(err) toastError(err, 'createGroup error', tab.managers); // none when the limit popup was closed
         toggle();
       });
     }, {listenerSetter: tab.listenerSetter});
@@ -253,8 +255,7 @@ const NewGroup: Component = () => {
   });
 
   onCleanup(() => {
-    avatarEdit.clear();
-    uploadAvatar = null;
+    avatarEdit.clear(); // * `uploadAvatar` stays: a group still being created takes it when the answer comes
   });
 
   return null;

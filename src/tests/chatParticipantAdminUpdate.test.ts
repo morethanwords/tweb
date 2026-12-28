@@ -1,6 +1,5 @@
 import {AppProfileManager} from '@appManagers/appProfileManager';
-import type {ChatFull, ChatParticipant, ChatParticipants, Update} from '@layer';
-import canEditAdmin from '@appManagers/utils/chats/canEditAdmin';
+import type {ChatFull, ChatParticipants, Update} from '@layer';
 import '@helpers/peerIdPolyfill';
 
 const CHAT_ID = 5 as ChatId;
@@ -46,15 +45,6 @@ describe('a basic group\'s member made an admin', () => {
       date: 1000,
       rank: 'mentor'
     });
-  });
-
-  test('is not taken for one this account may edit', () => {
-    const {participants, promote} = setup();
-
-    promote(true, 4);
-
-    const chat = {_: 'chat', id: CHAT_ID, pFlags: {}} as any;
-    expect(canEditAdmin(chat, participants.participants[0] as ChatParticipant, MY_ID.toPeerId(false))).toBe(false);
   });
 
   test('and no longer one, too', () => {

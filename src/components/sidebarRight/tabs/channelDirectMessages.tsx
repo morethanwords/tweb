@@ -4,6 +4,7 @@ import StarRangeInput from '@components/sidebarLeft/tabs/privacy/messages/starsR
 import useStarsCommissionAndWithdrawalPrice from '@components/sidebarLeft/tabs/privacy/messages/useStarsCommissionAndWithdrawalPrice';
 import type {AppDirectMessagesTab} from '@components/solidJsTabs';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
+import toastError from '@components/toastError';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import useIsConfirmationNeededOnClose from '@hooks/useIsConfirmationNeededOnClose';
 import {i18n} from '@lib/langPack';
@@ -15,7 +16,7 @@ import {Transition} from 'solid-transition-group';
 
 const ChannelDirectMessages = () => {
   const [tab] = useSuperTab<typeof AppDirectMessagesTab>();
-  const {apiManagerProxy, rootScope, Row} = useHotReloadGuard();
+  const {apiManagerProxy, Row} = useHotReloadGuard();
 
   const chat = tab.payload.chat;
   if(!chat) return <></>;
@@ -35,30 +36,40 @@ const ChannelDirectMessages = () => {
   let isSaving = false;
 
   async function saveSettings() {
-    if(isSaving) return;
+    if(isSaving) return false;
     isSaving = true;
 
     try {
-      await rootScope.managers.appChatsManager.updateChannelPaidMessagesPrice(
+      await tab.managers.appChatsManager.updateChannelPaidMessagesPrice(
         chat.id,
         enabled() ? stars() : 0,
         enabled()
       );
-      tab.close();
+      return true;
+    } catch(err) {
+      toastError(err as ApiError, 'direct messages save error', tab.managers);
+      return false;
     } finally {
       isSaving = false;
     }
   }
 
+  const onSaveClick = async() => {
+    if(await saveSettings()) tab.close();
+  };
+
   tab.isConfirmationNeededOnClose = useIsConfirmationNeededOnClose({
-    saveAllSettings: saveSettings,
+    saveAllSettings: async() => {
+      if(!await saveSettings()) throw new Error('DIRECT_MESSAGES_NOT_SAVED');
+    },
     hasChanges,
-    descriptionLangKey: 'UnsavedChangesDescription.Channel'
+    descriptionLangKey: 'UnsavedChangesDescription.Channel',
+    waitForSave: true
   });
 
   return <>
     <Portal mount={tab.header}>
-      <SaveButton hasChanges={hasChanges()} onClick={() => void saveSettings()} />
+      <SaveButton hasChanges={hasChanges()} onClick={onSaveClick} />
     </Portal>
 
     <Section caption='ChannelDirectMessages.Settings.SwitchLabelCaption'>

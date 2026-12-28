@@ -9,6 +9,7 @@ import type {ChatRights} from '@appManagers/appChatsManager';
 import rootScope from '@lib/rootScope';
 import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import canEditAdmin from '@appManagers/utils/chats/canEditAdmin';
 import {ChatPermissions} from '@components/sidebarRight/tabs/groupPermissions/sharedPermissions';
@@ -61,6 +62,7 @@ export async function confirmDeleteMegagroupMessages(ctx: DeleteMegagroupContext
   const deleteOriginReactions = !!ctx.reaction &&
     byPeers.get(ctx.reaction.participantPeerId)?.has('deleteReactions');
   const {restricting, managers} = ctx;
+  const onError = (err: ApiError) => toastError(err, 'moderation error', managers);
   for(const [fromId, actions] of byPeers) {
     if(actions.has('communityBan')) {
       const communityId = await getCommunityId(managers, peerId);
@@ -110,6 +112,8 @@ export async function confirmDeleteMegagroupMessages(ctx: DeleteMegagroupContext
         } : {})
       }));
     }
+
+    Promise.all(promises).catch(onError);
   }
 
   if(ctx.reaction && !deleteOriginReactions && ctx.reaction.message.mid !== undefined) {
@@ -118,11 +122,11 @@ export async function confirmDeleteMegagroupMessages(ctx: DeleteMegagroupContext
       mid: ctx.reaction.message.mid,
       participantPeerId: ctx.reaction.participantPeerId,
       knownReaction: ctx.reaction.knownReaction
-    });
+    }).catch(onError);
   }
 
   if(ctx.messages.length) {
-    managers.appMessagesManager.deleteMessages(peerId, mids, true);
+    managers.appMessagesManager.deleteMessages(peerId, mids, true).catch(onError);
   }
 
   ctx.onConfirm?.();

@@ -14,6 +14,7 @@ import {setAppSettings} from '@stores/appSettings';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import {DynamicVirtualList} from '@components/dynamicVirtualList';
 import ripple from '@components/ripple';
+import Section from '@components/section';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {type AppAdminRecentActionsTab} from '@components/solidJsTabs/tabs';
 import {limitPeerTitleSymbols} from '@components/sidebarRight/tabs/adminRecentActions/constants';
@@ -105,6 +106,9 @@ const AdminRecentActionsTab = () => {
     if(!lastLog) return;
 
     const newLogs = await fetchLogs(lastLog.id);
+    // the filter changed meanwhile: this page neither continues the new list nor says where it ends
+    if(lastItem(logs()) !== lastLog) return;
+
     if(!newLogs.length) {
       reachedTheEnd = true;
       return;
@@ -286,6 +290,9 @@ const AdminRecentActionsTab = () => {
         />
       </Show>
     </Transition>
+    <Show when={logs().length && !committedFilters()}>
+      <Section noContent caption={tab.payload.isBroadcast ? 'EventLogInfoDetailChannel' : 'EventLogInfoDetail'} />
+    </Show>
   </>;
 };
 

@@ -5,6 +5,8 @@ import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import {Chat, ChatFull} from '@layer';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import {i18n} from '@lib/langPack';
+import toastError from '@components/toastError';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import addChatUsers from '@components/addChatUsers';
 import AppSelectPeers from '@components/appSelectPeers';
 import ButtonCorner from '@components/buttonCorner';
@@ -42,26 +44,44 @@ const ChatMembers: Component = () => {
       });
     }, {listenerSetter: tab.listenerSetter});
 
-    const participantsCount = (chat as Chat.chat).participants_count;
+    // a channel object may come without the count
+    const participantsCount = channelFull?.participants_count ?? (chat as Chat.chat).participants_count;
+    const areHidden = !!channelFull?.pFlags?.participants_hidden;
+    // the group has to be big enough to hide them, not to show them again
     const canHideMembers = !isBroadcast &&
-      participantsCount >= ((await tab.managers.apiManager.getAppConfig()).hidden_members_group_size_min || 0) &&
-      hasRights(chat, 'just_admin');
+      hasRights(chat, chat._ === 'chat' ? 'change_type' : 'ban_users') &&
+      (
+        areHidden ||
+        participantsCount >= ((await tab.managers.apiManager.getAppConfig()).hidden_members_group_size_min || 0)
+      );
 
     const {selector: _selector, loadPromise} = createSelectorForParticipants({
       appendTo: tab.content,
       managers: tab.managers,
       middleware: tab.middlewareHelper.get(),
       peerId: chatId.toPeerId(true),
-      channelParticipantsUpdateFilter: (participant) => !!participant
+      channelParticipantsUpdateFilter: (participant) => !!participant,
+      onSelect: async(peerId) => {
+        const {appImManager, appSidebarLeft, appSidebarRight} = hotReloadGuard;
+        const {slider} = tab;
+        if(slider !== appSidebarLeft) {
+          // the right column keeps its tabs over the profile of the next chat, and the list is of the group being left;
+          // a profile in a popup goes with it, and what is not saved there would be lost unasked
+          const profile = appSidebarRight.sharedMediaTab;
+          const closed = await (profile && slider.getHistory().includes(profile) ? slider.closeTabsUntilTab(profile) : slider.closeAllTabsNaturally());
+          if(!closed) return;
+        }
+
+        appImManager.setInnerPeer({peerId});
+      }
     });
 
     selector = _selector;
 
     if(canHideMembers) {
-      const checked = !!channelFull?.pFlags?.participants_hidden;
-      const hiddenSignal = createSignal(checked);
+      const hiddenSignal = createSignal(areHidden);
       const [busy, setBusy] = createSignal(false);
-      let confirmedHidden = checked;
+      let confirmedHidden = areHidden;
 
       const onHiddenChange = (hidden: boolean) => {
         if(hidden === confirmedHidden) {
@@ -75,7 +95,7 @@ const ChatMembers: Component = () => {
           confirmedHidden = hidden;
         })
         .catch((err) => {
-          console.error('toggleParticipantsHidden error', err);
+          if(err) toastError(err, 'toggleParticipantsHidden error', tab.managers);
           hiddenSignal[1](previous);
         })
         .finally(() => setBusy(false));

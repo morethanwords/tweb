@@ -71,6 +71,14 @@ describe('member tags', () => {
     it('an admin\'s: only when that admin is mine to edit', () => {
       expect(canEditMemberTag(makeSupergroup({admin: {manage_ranks: true}}), OTHER_ID, MY_ID, admin)).toBe(false);
       expect(canEditMemberTag(makeSupergroup({creator: true}), OTHER_ID, MY_ID, admin)).toBe(true);
+      expect(canEditMemberTag(makeSupergroup({admin: {manage_ranks: true}}), OTHER_ID, MY_ID, {...admin, pFlags: {can_edit: true}})).toBe(true);
+    });
+
+    it('a basic group\'s admin\'s: when I have added them', () => {
+      const chat = {_: 'chat', id: 1, title: 'Group', pFlags: {}, admin_rights: {_: 'chatAdminRights', pFlags: {manage_ranks: true}}} as any;
+      const addedBy = (inviter_id: number) => ({_: 'chatParticipantAdmin', user_id: OTHER_ID, inviter_id, date: 0}) as const;
+      expect(canEditMemberTag(chat, OTHER_ID, MY_ID, addedBy(MY_ID))).toBe(true);
+      expect(canEditMemberTag(chat, OTHER_ID, MY_ID, addedBy(300))).toBe(false);
     });
   });
 

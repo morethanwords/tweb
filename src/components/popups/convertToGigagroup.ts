@@ -2,6 +2,7 @@ import createDescriptionFeatures from '@components/popups/descriptionFeatures';
 import rootScope from '@lib/rootScope';
 import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 export default async function showConvertToGigagroupPopup(chatId: ChatId) {
@@ -32,7 +33,11 @@ export default async function showConvertToGigagroupPopup(chatId: ChatId) {
     return;
   }
 
-  const config = await managers.apiManager.getConfig();
-  await managers.appChatsManager.convertToGigagroup(chatId);
-  toastNew({langPackKey: 'BroadcastGroupConvertDone', langPackArguments: [config.megagroup_size_max]});
+  try {
+    const config = await managers.apiManager.getConfig();
+    await managers.appChatsManager.convertToGigagroup(chatId);
+    toastNew({langPackKey: 'BroadcastGroupConvertDone', langPackArguments: [config.megagroup_size_max]});
+  } catch(err) {
+    toastError(err as ApiError, 'convert to gigagroup error', managers);
+  }
 }

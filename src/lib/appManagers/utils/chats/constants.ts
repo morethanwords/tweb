@@ -10,6 +10,7 @@ export const CHAT_LEGACY_ADMIN_RIGHTS: ChatAdminRights = {
     'pin_messages': true,
     'manage_call': true,
     'other': true,
-    'manage_topics': true
+    'manage_topics': true,
+    'manage_welcome_messages': true
   }
 };

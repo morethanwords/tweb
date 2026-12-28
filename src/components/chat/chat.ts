@@ -2003,7 +2003,7 @@ export default class Chat extends EventListenerBase<{
 
   public toggleChatIfMedium() {
     if(mediaSizes.activeScreen === ScreenSize.medium && document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME)) {
-      this.appImManager.setPeer({peerId: this.peerId});
+      this.appImManager.selectTab(APP_TABS.CHAT);
       return true;
     }
 

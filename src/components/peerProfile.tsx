@@ -579,6 +579,14 @@ PeerProfile.SubtitleStatus = () => {
           refetch();
         }
       });
+    } else {
+      subscribeOn(rootScope)('peer_full_update', (updatedPeerId) => {
+        if(context.peerId !== updatedPeerId) return;
+        // * the status is not redrawn while the number of those online is still on its way: it is asked for first
+        rootScope.managers.appProfileManager.getOnlines(updatedPeerId.toChatId()).catch(noop).then(() => {
+          if(middleware()) refetch();
+        });
+      });
     }
 
     const interval = window.setInterval(() => refetch(), 60e3);

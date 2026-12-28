@@ -1,4 +1,5 @@
 import '@helpers/peerIdPolyfill';
+import pause from '@helpers/schedulers/pause';
 import {SliceEnd} from '@helpers/slicedArray';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {AppMessagesManager, MessagesStorage} from '@appManagers/appMessagesManager';
@@ -385,6 +386,101 @@ describe('scheduled messages partial storage', () => {
     expect(invokeApiSingle).toHaveBeenCalledTimes(1);
   });
 
+  test('gives a topic its own scheduled messages only', async() => {
+    const {manager} = setup();
+    Object.assign((manager as any).appPeersManager, {isForum: () => true, isBotforum: () => false});
+    const message = (id: number, topicId: number) => ({
+      _: 'message', id, mid: id, pFlags: {}, reply_to: {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: topicId}
+    }) as any;
+    const storage = manager.getScheduledMessagesStorage(PEER_ID);
+    storage.set(5, message(5, 77));
+    storage.set(6, message(6, 78));
+
+    expect(await manager.getScheduledMessagesOfThread(PEER_ID, 77)).toEqual([5]);
+    expect(await manager.getScheduledMessagesOfThread(PEER_ID)).toEqual(expect.arrayContaining([1, 2, 5, 6]));
+  });
+
+  describe('a list opened again a minute later', () => {
+    const msg = (id: number, message = 'text', date = 1000) => ({_: 'message', id, pFlags: {}, message, date});
+
+    async function reopen(answer: object[] | undefined, whileAsking?: (storage: MessagesStorage) => void, before: any[] = [msg(1), msg(2)]) {
+      const {manager, invokeApiSingle} = setup();
+      const dispatchEvent = vi.fn();
+      Object.assign(manager as any, {
+        rootScope: {dispatchEvent},
+        appPeersManager: {
+          ...(manager as any).appPeersManager,
+          isChannel: () => true,
+          saveApiPeers: () => {},
+          getPeerId: () => PEER_ID,
+          getOutputPeer: () => ({_: 'peerChannel', channel_id: 100})
+        },
+        appMessagesIdsManager: {generateMessageId: (id: number) => id},
+        // * this computer's clock is 100 seconds behind the server's
+        timeManager: {toServerTime: (time: number) => time + 100},
+        pendingEditingMessages: new Map()
+      });
+      vi.spyOn(manager as any, 'getMessagePeer').mockReturnValue(PEER_ID);
+      vi.spyOn(manager as any, 'checkPendingMessage').mockReturnValue(undefined);
+      vi.spyOn(manager as any, 'releaseEditedMessageRichMedia').mockReturnValue(false);
+      vi.spyOn(manager as any, 'handleEditedMessage').mockImplementation(() => {});
+      vi.spyOn(manager as any, 'handleDeletedMessages').mockImplementation((_peerId: any, storage: any, mids: any) => {
+        mids.forEach((mid: number) => storage.delete(mid));
+      });
+      vi.mocked(manager.saveMessages).mockImplementation((messages: any[], {storage}: any) => {
+        messages.forEach((message) => storage.set(message.mid = message.id, Object.assign(message, {peerId: PEER_ID, date: message.date - 100})));
+        return messages;
+      });
+      invokeApiSingle.mockResolvedValueOnce({_: 'messages.messages', messages: before as any, users: [], chats: []});
+
+      const now = vi.spyOn(Date, 'now').mockReturnValue(1e12);
+      await manager.getScheduledMessages(PEER_ID);
+      const storage = manager.getScheduledMessagesStorage(PEER_ID);
+      storage.set(0.5, {_: 'message', id: 0.5} as any);
+      invokeApiSingle.mockImplementationOnce(async() => {
+        await Promise.resolve();
+        whileAsking?.(storage);
+        return answer ? {_: 'messages.messages', messages: answer as any, users: [], chats: []} : {_: 'messages.messagesNotModified'} as any;
+      });
+
+      now.mockReturnValue(1e12 + 61e3);
+      await manager.getScheduledMessages(PEER_ID);
+      now.mockRestore();
+      await pause(0);
+      expect(invokeApiSingle).toHaveBeenCalledTimes(2);
+      return {storage, events: dispatchEvent.mock.calls.map(([name, {mid, mids, id}]) => [name, mids ?? mid ?? id])};
+    }
+
+    test('loses what is no longer there and gains what is new', async() => {
+      const {storage, events} = await reopen([msg(2), msg(3)]);
+      expect([...storage.keys()].sort()).toEqual([0.5, 2, 3]);
+      expect(events).toEqual([['scheduled_new', 3], ['scheduled_delete', [1]]]);
+    });
+
+    test('takes over an edited one and one moved to another time, and redraws nothing else', async() => {
+      expect((await reopen([msg(1), msg(2)])).events).toEqual([]);
+      expect((await reopen([msg(1), {...msg(2, 'edited'), edit_date: 900}])).events).toEqual([['message_edit', 2]]);
+      expect((await reopen([msg(1), msg(2, 'text', 1060)])).events).toEqual([['message_edit', 2]]);
+    });
+
+    test('is empty once the server has none, and says so by "not modified"', async() => {
+      const {storage, events} = await reopen(undefined);
+      expect([...storage.keys()]).toEqual([0.5]);
+      expect(events).toEqual([['scheduled_delete', [1, 2]]]);
+    });
+
+    test('an answer late for an edit or a deletion does not undo it', async() => {
+      const edited = {...msg(2, 'newer'), mid: 2};
+      const {storage, events} = await reopen([msg(1), msg(2)], (storage) => {
+        storage.delete(1);
+        storage.set(2, edited as any);
+      });
+      expect(storage.has(1)).toBe(false);
+      expect(storage.get(2)).toBe(edited);
+      expect(events).toEqual([]);
+    });
+  });
+
   test('finishes a scheduled send whose message the list brought first', async() => {
     const {manager} = setup();
     const dispatchEvent = vi.fn();
@@ -450,7 +546,7 @@ describe('scheduled send failures and cancellations', () => {
       tempMids: {},
       appMessagesIdsManager: new AppMessagesIdsManager(),
       apiUpdatesManager: {processLocalUpdate},
-      appPeersManager: {isChannel: () => false, isBroadcast: () => false, isMonoforum: () => false, isBotforum: () => false},
+      appPeersManager: {isChannel: () => false, isBroadcast: () => false, isMonoforum: () => false, isForum: () => false, isBotforum: () => false},
       appChatsManager: {isForum: () => false},
       rootScope: {dispatchEvent}
     });

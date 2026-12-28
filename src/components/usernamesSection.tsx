@@ -38,11 +38,20 @@ export default function UsernamesSection(props: {
   const listenerSetter = new ListenerSetter();
   let list!: HTMLDivElement;
 
-  listenerSetter.add(rootScope)('peer_title_edit', async({peerId}) => {
-    if(peerId !== props.peerId) return;
-
+  const takeFromPeer = async() => {
     const peer = await managers.appPeersManager.getPeer(props.peerId);
     setUsernames(cloneUsernames((peer as User.user).usernames));
+  };
+
+  // * already so, as changed on another device: no failure, as in TDLib
+  const isRefusal = (err: ApiError) => err.type !== 'USERNAME_NOT_MODIFIED' && err.type !== 'CHAT_NOT_MODIFIED';
+
+  const sayRefusal = (err: ApiError, logPrefix: string) => {
+    if(isRefusal(err)) toastError(err, logPrefix, managers);
+  };
+
+  listenerSetter.add(rootScope)('peer_title_edit', ({peerId}) => {
+    if(peerId === props.peerId) takeFromPeer();
   });
 
   const sortable = createSortableList({
@@ -55,6 +64,9 @@ export default function UsernamesSection(props: {
       managers.appUsernamesManager.reorderUsernames({
         peerId: props.peerId,
         order: nextActiveUsernames.map((username) => username.username)
+      }).catch((err: ApiError) => {
+        if(isRefusal(err)) takeFromPeer();
+        sayRefusal(err, 'reorder usernames error');
       });
     }
   });
@@ -151,7 +163,7 @@ export default function UsernamesSection(props: {
           button: {langKey: 'OK', isCancel: true}
         }).catch(noop);
       } else {
-        console.error('turn username error', err);
+        sayRefusal(err, 'turn username error');
       }
     });
   };

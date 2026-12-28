@@ -44,7 +44,10 @@ export function canEditMemberTag(
   }
 
   return hasRights(group, 'manage_ranks') &&
-    (!isParticipantAdmin(participant) || canEditAdmin(chat, participant, myId));
+    (!isParticipantAdmin(participant) ||
+      canEditAdmin(chat, participant, myId) ||
+      // * a basic group's admin added by me is mine to tag, though not to edit (Android)
+      (participant._ === 'chatParticipantAdmin' && participant.inviter_id === myId.toUserId()));
 }
 
 /**

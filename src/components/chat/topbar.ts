@@ -39,6 +39,7 @@ import formatNumber from '@helpers/number/formatNumber';
 import {modifyAckedPromise} from '@helpers/modifyAckedResult';
 import callbackify from '@helpers/callbackify';
 import confirmationPopup from '@components/confirmationPopup';
+import toastError from '@components/toastError';
 import noop from '@helpers/noop';
 import clearHistoryWithConfirmation from '@components/clearHistory';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
@@ -204,7 +205,7 @@ export default class ChatTopbar {
         onOpen: async(e, element) => {
           const deleteButton = this.deleteChatBtnMenuOptions;
           if(deleteButton?.element) {
-            const deleteButtonText = await this.managers.appPeersManager.getDeleteButtonText(this.chat.monoforumThreadId || this.peerId);
+            const deleteButtonText = this.isTopicOpen() ? 'Delete' : await this.managers.appPeersManager.getDeleteButtonText(this.chat.monoforumThreadId || this.peerId);
             deleteButton.element.lastChild?.replaceWith(i18n(deleteButtonText));
           }
 
@@ -439,6 +440,11 @@ export default class ChatTopbar {
       !!(await this.managers.appMessagesManager.getDialogOnly(this.peerId));
   }
 
+  /** The menu's delete is then the topic's, not the group's */
+  private isTopicOpen() {
+    return this.chat.type === ChatType.Chat && !!this.chat.threadId;
+  }
+
   private verifyIfCanDeleteChat = async() => {
     if(this.chat.isMonoforum) {
       const chat = this.chat.peer;
@@ -446,6 +452,12 @@ export default class ChatTopbar {
     }
 
     if(this.chat.type === ChatType.Saved) return true;
+
+    if(this.isTopicOpen()) {
+      const {managers} = this;
+      const topic = await managers.dialogsStorage.getForumTopic(this.peerId, this.chat.threadId!);
+      return !!topic && (await managers.dialogsStorage.getTopicRights(topic)).canDelete;
+    }
 
     return (
       this.chat.type === ChatType.Chat &&
@@ -738,7 +750,7 @@ export default class ChatTopbar {
           return;
         }
 
-        const cb = () => this.managers.appProfileManager.toggleNoForwards(this.peerId, true);
+        const cb = () => this.toggleNoForwards(this.peerId, true);
         if(this.chat.appSettings.seenTooltips.noForwards) {
           cb();
         } else {
@@ -772,7 +784,7 @@ export default class ChatTopbar {
           });
         }
 
-        this.managers.appProfileManager.toggleNoForwards(peerId, false);
+        this.toggleNoForwards(peerId, false);
       },
       verify: async() => {
         if(!this.peerId.isUser() || this.peerId === rootScope.myId || this.chat.isBot) return false;
@@ -1131,7 +1143,7 @@ export default class ChatTopbar {
       peerId: this.peerId,
       managers: this.managers,
       appImManager: this.chat.appImManager
-    }).finally(() => {
+    }).catch((err: ApiError) => toastError(err, 'join chat error', this.managers)).finally(() => {
       if(!middleware()) {
         return;
       }
@@ -1849,6 +1861,16 @@ export default class ChatTopbar {
         }
       });
 
+      if(peerId.isAnyChat()) {
+        listenerSetter.add(rootScope)('peer_full_update', (updatedPeerId) => {
+          if(peerId !== updatedPeerId) return;
+          // * the status is not redrawn while the number of those online is still on its way: it is asked for first
+          this.managers.appProfileManager.getOnlines(peerId.toChatId()).catch(noop).then(() => {
+            if(middleware()) setAuto();
+          });
+        });
+      }
+
       const interval = window.setInterval(() => setAuto(), 60e3);
 
       middleware.onDestroy(() => {
@@ -1878,6 +1900,13 @@ export default class ChatTopbar {
       prepare,
       destroy: () => middlewareHelper.destroy()
     };
+  }
+
+  private toggleNoForwards(peerId: PeerId, enabled: boolean) {
+    const {managers} = this;
+    managers.appProfileManager.toggleNoForwards(peerId, enabled).catch((err: ApiError) => {
+      toastError(err, 'toggle no forwards error', managers);
+    });
   }
 
   private async createAutoDeleteSubmenu() {

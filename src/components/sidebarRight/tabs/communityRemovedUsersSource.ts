@@ -163,9 +163,7 @@ export default async function createCommunityRemovedUsersSource(options: {
         communityId,
         manager: participantsManager,
         filter: (q) => ({_: 'channelParticipantsKicked', q}),
-        onParticipant: (participantId, participant) => {
-          selector.participants.set(participantId, participant);
-        },
+        getParticipants: () => selector.participants,
         limit: COMMUNITY_PARTICIPANTS_PAGE_SIZE
       });
       const result = createSelectorForTab({

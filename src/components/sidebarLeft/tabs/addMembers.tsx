@@ -3,6 +3,8 @@ import {setButtonLoader} from '@components/putPreloader';
 import ButtonCorner from '@components/buttonCorner';
 import Button from '@components/button';
 import Section from '@components/section';
+import createInviteViaLinkRow from '@components/groupCall/inviteViaLinkRow';
+import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import {unwrapSolidElement} from '@helpers/solid/wrapSolidComponent';
 import {i18n} from '@lib/langPack';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
@@ -140,6 +142,17 @@ const AddMembersTab = () => {
     } else {
       selector.scrollable.append(categoriesSection);
     }
+  }
+
+  if(onInviteViaLink) {
+    const row = createInviteViaLinkRow({
+      middleware: tab.middlewareHelper.get(),
+      onClick: wrapAsyncClickHandler(onInviteViaLink)
+    });
+    // a section of its own: the list's is hidden while it has no one to show
+    const section = unwrapSolidElement(<Section noDelimiter>{row}</Section>) as HTMLElement;
+    selector.scrollable.container.lastElementChild?.before(section);
+    selector.onSearchChange = (query) => section.classList.toggle('hide', !!query);
   }
 
   const initialPeerIds = selectedPeerIds || [];

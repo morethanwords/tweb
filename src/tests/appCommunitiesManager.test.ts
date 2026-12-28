@@ -1562,6 +1562,23 @@ describe('AppCommunitiesManager protocol routing', () => {
     );
   });
 
+  test('a member list kept from before an unban is not given again', async() => {
+    const {manager, invokeApi} = createHarness();
+    invokeApi.mockResolvedValue(true);
+
+    await manager.toggleParticipantBanned({
+      communityId: COMMUNITY_ID,
+      participantId: USER_PEER_ID,
+      unban: true
+    });
+
+    const {clearCache} = (manager as any).apiManager;
+    expect(clearCache).toHaveBeenCalledExactlyOnceWith('channels.getParticipants', expect.any(Function));
+    const [[, isDropped]] = clearCache.mock.calls;
+    expect(isDropped({channel: {channel_id: COMMUNITY_ID}})).toBe(true);
+    expect(isDropped({channel: {channel_id: +COMMUNITY_ID + 1}})).toBe(false);
+  });
+
   test('increments an omitted zero removed-users count after banning', async() => {
     const {manager, invokeApi} = createHarness();
     const fullCommunity = saveFullCommunity(manager, makeFullCommunity());

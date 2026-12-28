@@ -561,13 +561,10 @@ type DoFlushHistoryArgs = {
   recursion?: boolean
 };
 
-export type SendContactArgs = {
+export type SendContactArgs = MessageSendingParams & {
   peerId: PeerId,
-  threadId?: number,
-  replyToMsgId?: number,
   monoforumThreadId?: PeerId,
-  contactPeerId: PeerId,
-  confirmedPaymentResult?: ConfirmedPaymentResult
+  contactPeerId: PeerId
 };
 
 type GenerateTopicCreatedServiceMessageArgs = {
@@ -7132,11 +7129,16 @@ export class AppMessagesManager extends AppManager {
       return;
     }
 
-    const threadId = getMessageThreadId(message);
-    const searchStorages = this.searchesStorage[message.peerId!];
+    const peerId = message.peerId!;
+    const searchStorages = this.searchesStorage[peerId];
     if(!searchStorages) {
       return;
     }
+
+    const threadId = getMessageThreadId(message, {
+      isForum: this.appPeersManager.isForum(peerId),
+      isBotforum: this.appPeersManager.isBotforum(peerId)
+    });
 
     const context = this.getReferenceContextByMessage(message, true);
     const contextSearchStorages = context?.searchStorages;
@@ -9557,7 +9559,6 @@ export class AppMessagesManager extends AppManager {
         return {};
       }
 
-      const canManage = this.dialogsStorage.canManageTopic(topic);
       states.push({
         unread: !!topic.unread_count,
         muted: this.appNotificationsManager.isPeerLocalMuted({peerId, threadId: topicId, respectType: true}),
@@ -9565,8 +9566,7 @@ export class AppMessagesManager extends AppManager {
         closed: !!topic.pFlags.closed,
         hidden: !!topic.pFlags.hidden,
         general: topicId === GENERAL_TOPIC_ID,
-        canManage,
-        canDelete: canManage && topicId !== GENERAL_TOPIC_ID
+        ...this.dialogsStorage.getTopicRights(topic)
       });
     }
 
@@ -11446,7 +11446,7 @@ export class AppMessagesManager extends AppManager {
     });
   }
 
-  public async createForumTopic(options: {
+  public createForumTopic(options: {
     peerId: PeerId,
     title: string,
     iconColor: number,
@@ -11455,16 +11455,13 @@ export class AppMessagesManager extends AppManager {
     const {peerId, title, iconColor, iconEmojiId} = options;
 
     const channelId = peerId.isUser() ? undefined : peerId.toChatId();
-    const channelFull = channelId ? await this.appProfileManager.getChannelFull(channelId) : undefined;
-    const sendAsInputPeer = channelFull?.default_send_as && this.appPeersManager.getInputPeerById(this.appPeersManager.getPeerId(channelFull.default_send_as));
 
     return this.apiManager.invokeApi('messages.createForumTopic', {
       peer: this.appPeersManager.getInputPeerById(peerId),
       title,
       icon_color: iconColor,
       icon_emoji_id: iconEmojiId,
-      random_id: randomLong(),
-      send_as: sendAsInputPeer
+      random_id: randomLong()
     }).then((updates) => {
       this.apiUpdatesManager.processUpdateMessage(updates);
 
@@ -16283,6 +16280,16 @@ export class AppMessagesManager extends AppManager {
       details.batch.set(key, getElementCallback ? getElementCallback() : undefined);
       this.batchUpdatesDebounced();
     }
+  }
+
+  /** A pin made or taken off while the updates were skipped (`channelDifferenceTooLong`) is known only from the full chat */
+  public showChangedPinnedMessage(peerId: PeerId, mid: number) {
+    this.appStateManager.getState().then((state) => {
+      const hiddenMid = state.hiddenPinnedMessages[getPinnedMessagesKey(peerId)];
+      if(hiddenMid && hiddenMid !== mid) {
+        this.resetPinnedMessagesCache(peerId, [mid], true);
+      }
+    });
   }
 
   private resetPinnedMessagesCache(peerId: PeerId, mids: number[], pinned: boolean) {

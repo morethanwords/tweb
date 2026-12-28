@@ -127,11 +127,13 @@ export class InviteLink {
   }
 
   public copyLink = (url: string = this.url) => {
+    if(!url) return;
     copyTextToClipboard(url);
     toastNew({langPackKey: 'LinkCopied'});
   };
 
   public shareLink = (url: string = this.url) => {
+    if(!url) return;
     shareUrlToPeers({url, openAfter: true});
   };
 }

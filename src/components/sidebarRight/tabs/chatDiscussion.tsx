@@ -12,6 +12,7 @@ import Button from '@components/buttonTsx';
 import Section from '@components/section';
 import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {handleChannelsTooMuch} from '@components/popups/channelsTooMuch';
@@ -29,7 +30,7 @@ const ChatDiscussion: Component = () => {
 
   let linkedChatId: ChatId | undefined = tab.payload.linkedChatId;
   let isBroadcast: boolean;
-  let canChangeInfo: boolean;
+  let canLink: boolean;
 
   let stickerContainer!: HTMLDivElement;
   let btnUnlink!: HTMLElement;
@@ -43,9 +44,16 @@ const ChatDiscussion: Component = () => {
   const [unlinkText, setUnlinkText] = createSignal<LangPackKey>();
 
   const setDiscussionGroup = async(id: ChatId, groupId: ChatId) => {
-    return handleChannelsTooMuch(() => {
-      return tab.managers.appChatsManager.setDiscussionGroup(id, groupId);
-    });
+    try {
+      await handleChannelsTooMuch(() => {
+        return tab.managers.appChatsManager.setDiscussionGroup(id, groupId);
+      });
+      return true;
+    } catch(err) {
+      // the closed popup about too many channels rejects with nothing
+      if(err) toastError(err as ApiError, 'setDiscussionGroup error', tab.managers);
+      return false;
+    }
   };
 
   const onCreateGroup = async() => {
@@ -80,13 +88,8 @@ const ChatDiscussion: Component = () => {
     });
 
     const toggle = toggleDisability([btnUnlink], true);
-    try {
-      await setDiscussionGroup(isBroadcast ? chatId : _linkedChatId, 0);
-    } catch(err) {
-
-    }
-
-    if(!isBroadcast) {
+    const unlinked = await (isBroadcast ? setDiscussionGroup(chatId, 0) : setDiscussionGroup(0, chatId));
+    if(unlinked && !isBroadcast) {
       tab.close();
       return;
     }
@@ -108,7 +111,7 @@ const ChatDiscussion: Component = () => {
       ]);
 
       isBroadcast = _isBroadcast;
-      canChangeInfo = hasRights(chat, 'change_info');
+      canLink = hasRights(chat, isBroadcast ? 'change_info' : 'pin_messages');
 
       tab.title.replaceChildren(i18n(isBroadcast ? 'DiscussionController.Channel.Title' : 'DiscussionController.Group.Title'));
       tab.container.classList.add('chat-folders-container', 'chat-discussion-container');
@@ -141,7 +144,7 @@ const ChatDiscussion: Component = () => {
           return;
         }
 
-        if(busy) {
+        if(busy || !canLink) {
           return;
         }
 
@@ -190,11 +193,7 @@ const ChatDiscussion: Component = () => {
         });
 
         busy = true;
-        try {
-          await setDiscussionGroup(chatId, peerId.toChatId());
-        } catch(err) {
-          console.error('setDiscussionGroup error', err);
-        }
+        await setDiscussionGroup(chatId, peerId.toChatId());
         busy = false;
       }, {listenerSetter: tab.listenerSetter});
 
@@ -254,6 +253,7 @@ const ChatDiscussion: Component = () => {
         await setCaption();
 
         if(!isBroadcast) {
+          setUnlinkHidden(!canLink);
           return;
         }
 
@@ -265,8 +265,8 @@ const ChatDiscussion: Component = () => {
           const _chatId = el.dataset.peerId.toChatId();
           el.classList.toggle('hide', linkedChatId ? linkedChatId !== _chatId : false);
         });
-        setUnlinkHidden(!linkedChatId || !canChangeInfo);
-        setCreateGroupHidden(!!linkedChatId || !canChangeInfo);
+        setUnlinkHidden(!linkedChatId || !canLink);
+        setCreateGroupHidden(!!linkedChatId || !canLink);
       };
 
       tab.listenerSetter.add(rootScope)('dialog_migrate', ({migrateFrom, migrateTo}) => {

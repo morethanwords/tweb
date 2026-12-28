@@ -2292,6 +2292,9 @@ export class AppCommunitiesManager extends AppManager {
       throw error;
     }
 
+    // the kept pages still hold the list as it was before
+    this.appProfileManager.clearChannelParticipantsCache(communityId);
+
     if(!this.isCommunityDataCurrent(communityId, generation)) {
       return;
     }

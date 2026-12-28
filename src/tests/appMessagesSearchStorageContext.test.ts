@@ -9,6 +9,7 @@ vi.mock('@lib/mainWorker/mainMessagePort', () => ({
 }));
 
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
+import {GENERAL_TOPIC_ID} from '@appManagers/constants';
 
 const PEER_ID = 1000001 as PeerId;
 const FILTER = {_: 'inputMessagesFilterPhotoVideo'} as const;
@@ -41,8 +42,8 @@ function createManager() {
   return manager;
 }
 
-function loadSearch(manager: any, mids: number[]) {
-  const options = {peerId: PEER_ID, inputFilter: FILTER, searchType: 'cached'};
+function loadSearch(manager: any, mids: number[], threadId?: number) {
+  const options = {peerId: PEER_ID, threadId, inputFilter: FILTER, searchType: 'cached'};
   const storage = manager.getSearchStorage(options);
   manager.mergeHistoryResult({
     ...options,
@@ -82,5 +83,15 @@ describe('cached search and the messages a request brought into it', () => {
     manager.updateMessageContext(withoutMedia);
 
     expect(Array.from(storage.history.first)).toEqual([26205, 26203]);
+  });
+
+  it('takes a new message of a forum\'s General into the list of General', () => {
+    const manager = createManager();
+    manager.appPeersManager.isForum = () => true;
+    const storage = loadSearch(manager, [26205, 26204], GENERAL_TOPIC_ID);
+
+    manager.updateMessageContextForInserting(photoMessage(26206));
+
+    expect(Array.from(storage.history.first)).toEqual([26206, 26205, 26204]);
   });
 });

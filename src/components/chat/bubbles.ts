@@ -12536,9 +12536,10 @@ export default class ChatBubbles {
         !isHidden &&
         !fwdFromId
       ) {
-        const postAuthor = hasPostAuthor && (message as Message.message).post_author;
+        // * an anonymous admin writes as the group, with their title for a signature
+        const postAuthor = message.fromId === message.peerId && (message as Message.message).post_author;
         if(postAuthor) {
-          this.wrapTitleAndRank(firstElement, message, {rank: postAuthor});
+          this.wrapTitleAndRank(firstElement, message as Message.message, {rank: postAuthor});
         } else {
           const processRank = () => {
             this.wrapTitleAndRank(firstElement, message as Message.message, this.getMessageRank(message as Message.message));

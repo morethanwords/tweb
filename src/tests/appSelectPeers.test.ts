@@ -1,8 +1,9 @@
 // @vitest-environment ./src/tests/domEnv.ts
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, test, vi} from 'vitest';
 import deferredPromise from '@helpers/cancellablePromise';
 import {getMiddleware} from '@helpers/middleware';
 import '@helpers/peerIdPolyfill';
+import {REPLIES_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 
 const mocks = vi.hoisted(() => ({
   addDialogNew: vi.fn()
@@ -23,6 +24,7 @@ vi.mock('@richTextProcessor/wrapEmojiText', () => ({default: vi.fn()}));
 vi.mock('@helpers/dom/createContextMenu', () => ({default: vi.fn()}));
 
 import AppSelectPeers from '@components/appSelectPeers';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import * as mocked1 from '@lib/appDialogsManager';
 import * as mocked2 from '@components/popups/premium';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -331,6 +333,8 @@ describe('selector channel members paging', () => {
       pendingLists: new Set(),
       renderedPeerIds: new Set(),
       processPlaceholderOnResults: vi.fn(),
+      checkForTriggers: vi.fn(),
+      scrollable: {onScroll: vi.fn()},
       renderResultsFunc: vi.fn(async(peerIds: PeerId[], append?: boolean) => {
         for(const peerId of peerIds) {
           if(excluded.has(peerId) || list.querySelector(`[data-peer-id="${peerId}"]`)) continue;
@@ -458,6 +462,36 @@ describe('selector channel members paging', () => {
     expect(rows()).toEqual(range(1, 200));
   });
 
+  it('goes on to the next page as the rows of the first one are taken out, and says the list is empty only at its end', async() => {
+    const {selector, rows} = makeSelector([]);
+    const pages = [range(1, 2), range(3, 3)];
+    const getMoreCustom = vi.fn(async() => ({result: pages.shift()!, isEnd: !pages.length}));
+    const saidEmpty = vi.fn();
+    Object.assign(selector, {
+      peerType: ['custom'],
+      loadedWhat: {custom: false},
+      middlewareHelperLoader: getMiddleware(),
+      getMoreCustom,
+      processPlaceholderOnResults: () => {
+        if(!rows().length) saidEmpty();
+      }
+    });
+    await selector.getMoreResults();
+    expect(rows()).toEqual(range(1, 2));
+
+    selector.deletePeerId((1).toPeerId());
+    expect(selector.scrollable.onScroll).toHaveBeenCalledOnce();
+
+    selector.deletePeerId((2).toPeerId());
+    await vi.waitFor(() => expect(rows()).toEqual(range(3, 3)));
+    expect(saidEmpty).not.toHaveBeenCalled();
+
+    await selector.promise;
+    selector.deletePeerId((3).toPeerId());
+    expect(saidEmpty).toHaveBeenCalledOnce();
+    expect(getMoreCustom).toHaveBeenCalledTimes(2);
+  });
+
   it('does not count the answer of a search typed over', async() => {
     const {selector} = makeSelector(range(1, 5), new Set(range(1, 5)));
     const answer = deferredPromise<any>();
@@ -470,6 +504,51 @@ describe('selector channel members paging', () => {
     expect(selector.channelParticipantsSkipped.size).toBe(0);
     expect(selector.loadedWhat.channelParticipants).toBe(false);
     expect(selector.renderResultsFunc).not.toHaveBeenCalled();
+  });
+});
+
+describe('people offered in a selector', () => {
+  afterEach(() => {
+    delete (apiManagerProxy as any).getPeer;
+  });
+
+  it.each([
+    [['send_plain'], [true, false, false, false]],
+    [['send_photos'], [true, false, false, false]],
+    [['send_docs', 'send_plain'], [true, false, false, false]],
+    [['embed_links'], [true, false, false, false]],
+    [['change_info'], [true, true, true, true]]
+  ])('to do %o: deleted accounts, Replies and Verification Codes are left out only where a message is sent', async(chatRightsActions, offered) => {
+    const users: {[id: number]: any} = {
+      5: {_: 'user', id: 5, pFlags: {}},
+      6: {_: 'user', id: 6, pFlags: {deleted: true}},
+      [REPLIES_PEER_ID]: {_: 'user', id: REPLIES_PEER_ID, pFlags: {}},
+      [VERIFICATION_CODES_BOT_ID]: {_: 'user', id: VERIFICATION_CODES_BOT_ID, pFlags: {}}
+    };
+    Object.assign(apiManagerProxy, {getPeer: (peerId: PeerId) => users[peerId]});
+    const selector = Object.assign(Object.create(AppSelectPeers.prototype), {chatRightsActions});
+
+    expect(await Promise.all([5, 6, REPLIES_PEER_ID, VERIFICATION_CODES_BOT_ID].map((id) => selector.filterByRights(id.toPeerId())))).toEqual(offered);
+  });
+});
+
+describe('a page all of whose rows are left out is not the end of the list', () => {
+  const make = (overrides: object) => Object.assign(Object.create(AppSelectPeers.prototype), {
+    canLoadContacts: () => true,
+    getTempId: () => ({middleware: () => true}),
+    renderResultsFunc: vi.fn(),
+    query: '',
+    loadedWhat: {},
+    ...overrides
+  });
+
+  test('of a list of its own', async() => {
+    const getMoreCustom = vi.fn().mockResolvedValueOnce({result: [], isEnd: false}).mockResolvedValueOnce({result: [], isEnd: true});
+    const selector = make({peerType: ['custom'], getMoreCustom});
+    await selector._getMoreCustom();
+    expect(selector.loadedWhat).toEqual({custom: false});
+    await selector._getMoreCustom();
+    expect(selector.loadedWhat).toEqual({custom: true});
   });
 });
 

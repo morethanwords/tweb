@@ -4,10 +4,14 @@ import {ChannelParticipant, Chat, ChatParticipant} from '@layer';
 import SidebarSlider from '@components/slider';
 import rootScope from '@lib/rootScope';
 import canEditAdmin from '@appManagers/utils/chats/canEditAdmin';
+import hasRights from '@appManagers/utils/chats/hasRights';
 import {Middleware} from '@helpers/middleware';
 import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
-import {handleMissingInvitees} from '@components/addChatUsers';
+import {handleMissingInvitees, showAddMembersError} from '@components/addChatUsers';
+import confirmMemberRemoval from '@components/confirmMemberRemoval';
+import toastError from '@components/toastError';
 import {isParticipantAdmin, isParticipantCreator} from '@lib/appManagers/utils/chats/isParticipantAdmin';
+import {isMemberParticipant} from '@appManagers/utils/chats/isBannedParticipant';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {canEditMemberTag} from '@appManagers/utils/chats/memberTag';
 import openEditMemberTag from '@components/memberTag/openEditMemberTag';
@@ -80,26 +84,29 @@ export default function createParticipantContextMenu(options: {
       text: isBroadcast ? 'AddToChannel' : 'AddToGroup',
       onClick: () => {
         if(isBanned) {
-          rootScope.managers.appChatsManager.addToChat(chatId, participantPeerId)
+          const managers = bindManagersToSession(rootScope.managers);
+          managers.appChatsManager.addToChat(chatId, participantPeerId)
           .then((missingInvitees) => {
-            handleMissingInvitees(chatId, missingInvitees);
+            handleMissingInvitees(chatId, missingInvitees, managers);
+          }, (err: ApiError) => {
+            if(err?.type !== 'MIDDLEWARE') showAddMembersError(err, isBroadcast);
           });
         }
       },
-      verify: () => {
-        if(bannedParticipantAdapter || !isBanned) {
-          return false;
-        }
-
-        return true;
-      }
+      verify: () => !bannedParticipantAdapter &&
+        isBanned &&
+        participantPeerId.isUser() &&
+        hasRights(chat, 'invite_users')
     }, {
       icon: 'promote',
       text: 'SetAsAdmin',
       onClick: () => openPermissions(true),
       verify: () => !bannedParticipantAdapter &&
         canManageAdmins &&
-        !isParticipantAdmin(participant)
+        !isParticipantAdmin(participant) &&
+        participantPeerId.isUser() &&
+        // * someone removed comes back with it, which takes the right to unban too
+        (canChangePermissions || isMemberParticipant(participant as ChannelParticipant))
     }, {
       icon: 'admin',
       text: 'EditAdminRights',
@@ -116,7 +123,9 @@ export default function createParticipantContextMenu(options: {
       text: 'KickFromSupergroup',
       onClick: () => openPermissions(false),
       verify: () => !bannedParticipantAdapter &&
-        canChangePermissions && (
+        canChangePermissions &&
+        // * a channel's subscriber has nothing to restrict; a basic group turns into a supergroup first, by its owner alone
+        (chat._ === 'chat' ? !!chat.pFlags.creator : !isBroadcast && !chat.pFlags.gigagroup) && (
         participant._ === 'channelParticipant' ||
         participant._ === 'chatParticipant' ||
         (participant._ === 'channelParticipantBanned' && !participant.pFlags.left)
@@ -133,7 +142,8 @@ export default function createParticipantContextMenu(options: {
             );
           }
 
-          rootScope.managers.appChatsManager.editBanned(
+          const managers = bindManagersToSession(rootScope.managers);
+          managers.appChatsManager.editBanned(
             chatId,
             participant,
             {
@@ -141,7 +151,7 @@ export default function createParticipantContextMenu(options: {
               pFlags: {},
               until_date: 0
             }
-          );
+          ).catch((err: ApiError) => toastError(err, 'unban error', managers));
         }
       },
       verify: () => {
@@ -154,11 +164,23 @@ export default function createParticipantContextMenu(options: {
     }, {
       icon: 'delete',
       text: 'KickFromGroup',
-      onClick: () => {
-        rootScope.managers.appChatsManager.kickFromChat(chatId, participantPeerId);
+      onClick: async() => {
+        const managers = bindManagersToSession(rootScope.managers);
+        // * the menu may be opened on someone else while the question is up
+        const peerId = participantPeerId;
+        try {
+          await confirmMemberRemoval(chatId, peerId, isBroadcast, isParticipantAdmin(participant));
+        } catch{
+          return;
+        }
+
+        managers.appChatsManager.kickFromChat(chatId, peerId).catch((err: ApiError) => {
+          toastError(err, 'kick error', managers);
+        });
       },
       verify: () => !bannedParticipantAdapter &&
-        canChangePermissions &&
+        // * a basic group's member may take out whom they have added
+        (canChangePermissions || (participant._ === 'chatParticipant' && participant.inviter_id === rootScope.myId.toUserId())) &&
         participantPeerId !== rootScope.myId &&
         !isParticipantCreator(participant) &&
         (!isParticipantAdmin(participant) || canEditAdmin(chat, participant, rootScope.myId)) &&
@@ -193,7 +215,7 @@ export default function createParticipantContextMenu(options: {
           managers.appChatsManager.getChat(chatId) as Promise<typeof chat>,
           managers.appChatsManager.isBroadcast(chatId),
           managers.appChatsManager.hasRights(chatId, 'change_permissions'),
-          managers.appChatsManager.hasRights(chatId, 'change_permissions')
+          managers.appChatsManager.hasRights(chatId, 'add_admins')
         ]);
       }
 

@@ -6,6 +6,8 @@ import rootScope from '@lib/rootScope';
 import confirmationPopup from '@components/confirmationPopup';
 import showPickUserPopup from '@components/popups/pickUser';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
+import getAddMembersErrorLangKey from '@components/addMembersErrorLangKey';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import type {AddBotToChatScope} from '@appManagers/utils/bots/getBotAddToChatScope';
 import canOpenAdminEditor from '@appManagers/utils/chats/canOpenAdminEditor';

@@ -142,7 +142,7 @@ const managers = {
   },
   dialogsStorage: {
     getAnyDialog: async(id: PeerId) => mocks.dialogs.get(+id),
-    canManageTopic: async() => false
+    getTopicRights: async() => ({canManage: false, canPin: false, canDelete: false})
   },
   filtersStorage: {
     getDialogFilters: mocks.getDialogFilters

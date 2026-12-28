@@ -208,6 +208,31 @@ describe('chat administrators source', () => {
     .toHaveBeenCalledWith(chatId, false);
   });
 
+  it('offers anti-spam by the count of the full info, and leaves it to a group that has shrunk', async() => {
+    const antiSpamOf = async(chat: object, full: object) => {
+      tab.managers.appChatsManager.getChat.mockResolvedValue({_: 'channel', id: chatId, pFlags: {megagroup: true}, ...chat});
+      tab.managers.appChatsManager.isBroadcast.mockResolvedValue(false);
+      tab.managers.appProfileManager.getChatFull.mockResolvedValue({_: 'channelFull', pFlags: {}, ...full});
+      return (await createChatAdministratorsSource({tab, chatId, middleware: (() => true) as any})).antiSpam;
+    };
+
+    expect(await antiSpamOf({}, {participants_count: 100})).toMatchObject({checked: false});
+    expect(await antiSpamOf({}, {participants_count: 99})).toBeUndefined();
+    expect(await antiSpamOf({participants_count: 100}, {})).toMatchObject({checked: false});
+    expect(await antiSpamOf({participants_count: 50}, {participants_count: 50, pFlags: {antispam: true}})).toMatchObject({checked: true});
+  });
+
+  it('leaves anti-spam of a basic group to its owner: it turns the group into a supergroup', async() => {
+    tab.managers.appChatsManager.getChat.mockResolvedValue({_: 'chat', id: chatId, pFlags: {}, participants_count: 100});
+    tab.managers.appChatsManager.isBroadcast.mockResolvedValue(false);
+    tab.managers.appProfileManager.getChatFull.mockResolvedValue({_: 'chatFull', pFlags: {}});
+    const antiSpam = async() => (await createChatAdministratorsSource({tab, chatId, middleware: (() => true) as any})).antiSpam;
+    expect(await antiSpam()).toMatchObject({disabled: false});
+
+    mocks.hasRights.mockImplementation((_chat: unknown, action: string) => action === 'delete_messages');
+    expect(await antiSpam()).toMatchObject({disabled: true});
+  });
+
   const makeSource = (chat?: object) => {
     if(chat) {
       tab.managers.appChatsManager.getChat.mockResolvedValue({id: chatId, participants_count: 1, ...chat});

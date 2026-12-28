@@ -5,6 +5,7 @@ import appDownloadManager from '@lib/appDownloadManager';
 import rootScope from '@lib/rootScope';
 import AppMediaViewerBase from '@components/mediaViewer/base';
 import confirmationPopup from '@components/confirmationPopup';
+import toastError from '@components/toastError';
 import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import overlayAvatarVideoOnMover from '@components/mediaViewer/avatarVideo';
 import {i18n} from '@lib/langPack';

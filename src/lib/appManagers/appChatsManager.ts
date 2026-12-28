@@ -12,6 +12,7 @@ import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticip
 import {AppManager} from '@appManagers/manager';
 import hasRights, {isSendRight} from '@appManagers/utils/chats/hasRights';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
+import ignoreChatNotModified from '@appManagers/utils/chats/ignoreChatNotModified';
 import {isMemberParticipant} from '@appManagers/utils/chats/isBannedParticipant';
 import {AppStoragesManager} from '@appManagers/appStoragesManager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
@@ -537,7 +538,12 @@ export class AppChatsManager extends AppManager {
     return this.apiManager.invokeApi('messages.editChatDefaultBannedRights', {
       peer: this.appPeersManager.getInputPeerById(id.toPeerId(true)),
       banned_rights
-    }).then(this.onChatUpdated.bind(this, id));
+    }).then(this.onChatUpdated.bind(this, id)).catch((err: ApiError) => {
+      ignoreChatNotModified(err);
+      // * the server has them already, so no update brings them: left old here, putting the old ones back would be skipped above
+      chat.default_banned_rights = banned_rights;
+      this.onChatChanged(chat);
+    });
   }
 
   public updateChannelPaidMessagesPrice(id: ChatId, stars: number, directMessagesEnabled?: boolean) {
@@ -545,7 +551,7 @@ export class AppChatsManager extends AppManager {
       broadcast_messages_allowed: directMessagesEnabled,
       channel: this.getChannelInput(id),
       send_paid_messages_stars: stars
-    }).then(this.onChatUpdated.bind(this, id));
+    }).then(this.onChatUpdated.bind(this, id)).catch(ignoreChatNotModified);
   }
 
   public isChannel(id: ChatId) {
@@ -1237,11 +1243,12 @@ export class AppChatsManager extends AppManager {
       promoted_by: this.appUsersManager.getSelf().id,
       user_id: userId,
       rank,
-      pFlags: {}
+      pFlags: {can_edit: true}
     } : {
       _: 'channelParticipant',
       date: timestamp,
-      user_id: userId
+      user_id: userId,
+      rank: rank || undefined
     };
     const update = this.generateUpdateChannelParticipant({
       chatId: id,
@@ -1691,7 +1698,7 @@ export class AppChatsManager extends AppManager {
         channel: this.getChannelInput(channelId),
         enabled,
         ...params
-      }).then((forceInvalidation ? this.onChatUpdatedForce : this.onChatUpdated).bind(this, channelId));
+      }).then((forceInvalidation ? this.onChatUpdatedForce : this.onChatUpdated).bind(this, channelId)).catch(ignoreChatNotModified);
     });
   }
 
@@ -1708,7 +1715,7 @@ export class AppChatsManager extends AppManager {
       channel: this.getChannelInput(id),
       signatures_enabled: enabled,
       profiles_enabled: profiles
-    }).then(this.onChatUpdated.bind(this, id));
+    }).then(this.onChatUpdated.bind(this, id)).catch(ignoreChatNotModified);
   }
 
   public toggleJoinToSend(chatId: ChatId, enabled: boolean) {
@@ -1718,22 +1725,20 @@ export class AppChatsManager extends AppManager {
   /**
    * `guardBotId` hands join requests to a guard bot (`user.pFlags.bot_guard`), which greets new
    * members in its own mini app; `clearGuardBot` gives them back to the admins.
+   * `applyToInvites` brings the links already given out to the new value.
    */
   public toggleJoinRequest(chatId: ChatId, enabled: boolean, options?: {
     guardBotId?: BotId,
-    clearGuardBot?: boolean
+    clearGuardBot?: boolean,
+    applyToInvites?: boolean
   }) {
-    const {guardBotId, clearGuardBot} = options || {};
+    const {guardBotId, clearGuardBot, applyToInvites} = options || {};
     const guardBot: InputUser | undefined = clearGuardBot ?
       {_: 'inputUserEmpty'} :
       (guardBotId ? this.appUsersManager.getUserInput(guardBotId) : undefined);
 
     return this.migrateChat(chatId).then((channelId) => {
-      return this.apiManager.invokeApi('channels.toggleJoinRequest', {
-        channel: this.getChannelInput(channelId),
-        enabled,
-        guard_bot: guardBot
-      }).then((updates) => {
+      const saveGuardBot = () => {
         if(guardBot) {
           this.appProfileManager.modifyCachedFullChat<ChatFull.channelFull>(channelId, (channelFull) => {
             const newGuardBotId = clearGuardBot ? undefined : guardBotId;
@@ -1744,8 +1749,19 @@ export class AppChatsManager extends AppManager {
             channelFull.guard_bot_id = newGuardBotId;
           });
         }
+      };
 
+      return this.apiManager.invokeApi('channels.toggleJoinRequest', {
+        channel: this.getChannelInput(channelId),
+        enabled,
+        apply_to_invites: applyToInvites,
+        guard_bot: guardBot
+      }).then((updates) => {
+        saveGuardBot();
         return this.onChatUpdated(channelId, updates);
+      }, (err: ApiError) => {
+        ignoreChatNotModified(err);
+        saveGuardBot();
       });
     });
   }
@@ -1795,12 +1811,13 @@ export class AppChatsManager extends AppManager {
     });
   }
 
+  /** To unlink, the other side is 0: an admin of the chat it is asked from may have no rights in the other one */
   public async setDiscussionGroup(id: ChatId, groupId: ChatId) {
     if(this.getChat(groupId) && !this.isChannel(groupId)) {
       groupId = await this.migrateChat(groupId);
     }
 
-    if(groupId) {
+    if(id && groupId) {
       const channelFull = await this.appProfileManager.getChannelFull(groupId);
       if(channelFull.pFlags.hidden_prehistory) {
         await this.togglePreHistoryHidden(groupId, false);
@@ -1810,22 +1827,17 @@ export class AppChatsManager extends AppManager {
     return this.apiManager.invokeApi('channels.setDiscussionGroup', {
       broadcast: this.getChannelInput(id),
       group: this.getChannelInput(groupId)
+    }).catch((err: ApiError) => {
+      // already so on the server, by another device
+      if(err.type !== 'LINK_NOT_MODIFIED') throw err;
     }).then(() => {
-      const channelFull = this.appProfileManager.getCachedFullChat(id) as ChatFull.channelFull | undefined;
-      const newOrWasGroupId = groupId || channelFull?.linked_chat_id;
-      const groupChannelFull = newOrWasGroupId ?
-        this.appProfileManager.getCachedFullChat(newOrWasGroupId) as ChatFull.channelFull | undefined :
-        undefined;
-      if(channelFull) {
-        channelFull.linked_chat_id = groupId;
-      }
-
-      if(groupChannelFull) {
-        groupChannelFull.linked_chat_id = id;
-      }
-
-      if(channelFull) this.rootScope.dispatchEvent('chat_full_update', id);
-      if(groupChannelFull && newOrWasGroupId) this.rootScope.dispatchEvent('chat_full_update', newOrWasGroupId);
+      const wasLinkedId = (this.appProfileManager.getCachedFullChat(id || groupId) as ChatFull.channelFull | undefined)?.linked_chat_id;
+      const links = id && groupId ? [[id, groupId], [groupId, id]] : [[id || groupId], [wasLinkedId]];
+      links.forEach(([chatId, linkedId]) => {
+        if(chatId) this.appProfileManager.modifyCachedFullChat<ChatFull.channelFull>(chatId, (chatFull) => {
+          chatFull.linked_chat_id = linkedId;
+        });
+      });
     });
   }
 
@@ -1834,7 +1846,11 @@ export class AppChatsManager extends AppManager {
     return this.apiManager.invokeApi('channels.toggleSlowMode', {
       channel: this.getChannelInput(id),
       seconds
-    }).then(this.onChatUpdated.bind(this, id));
+    }).then(this.onChatUpdated.bind(this, id)).catch(ignoreChatNotModified).then(() => {
+      this.appProfileManager.modifyCachedFullChat<ChatFull.channelFull>(id, (chatFull) => {
+        chatFull.slowmode_seconds = seconds || undefined;
+      });
+    });
   }
 
   public hideChatJoinRequest(chatId: ChatId, userId: UserId, approved: boolean) {
@@ -2002,7 +2018,11 @@ export class AppChatsManager extends AppManager {
     return this.apiManager.invokeApi('channels.setBoostsToUnblockRestrictions', {
       channel: this.getChannelInput(id),
       boosts: boosts ?? 0
-    }).then(this.onChatUpdatedForce.bind(this, id));
+    }).then(this.onChatUpdatedForce.bind(this, id)).catch(ignoreChatNotModified).then(() => {
+      this.appProfileManager.modifyCachedFullChat<ChatFull.channelFull>(id, (chatFull) => {
+        chatFull.boosts_unrestrict = boosts || undefined;
+      });
+    });
   }
 
   private onUpdateChannelParticipant = (update: Update.updateChannelParticipant) => {

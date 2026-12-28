@@ -49,6 +49,7 @@ vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 import {banParticipantFromCommunity, confirmDeleteMegagroupMessages, getModerateOptionsFor, isGroupOwnAuthor} from '@components/popups/deleteMegagroupMessagesActions';
 import CheckboxFields, {CheckboxFieldsField} from '@components/checkboxFields';
 import ListenerSetter from '@helpers/listenerSetter';
+import {toastNew} from '@components/toast';
 import '@helpers/peerIdPolyfill';
 
 const chatPeerId = (100 as ChatId).toPeerId(true);
@@ -79,7 +80,7 @@ function field(action: string, peerId: PeerId, checked: boolean) {
 describe('PopupDeleteMegagroupMessages moderation actions', () => {
   it('deletes checked participant reactions, ignores unchecked/meta fields, and still deletes selected messages', async() => {
     const deleteParticipantReactions = vi.fn().mockResolvedValue(undefined);
-    const deleteMessages = vi.fn();
+    const deleteMessages = vi.fn(async() => {});
     const doFlushHistory = vi.fn().mockResolvedValue(undefined);
     const reportSpamMessages = vi.fn().mockResolvedValue(undefined);
     const kickFromChannel = vi.fn().mockResolvedValue(undefined);
@@ -121,6 +122,21 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 
+  it('says that the server refused to delete the reactions', async() => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    vi.mocked(toastNew).mockClear();
+    await confirmDeleteMegagroupMessages({
+      fields: [field('deleteReactions', selectedPeerId, true)],
+      messages,
+      managers: {
+        appReactionsManager: {deleteParticipantReactions: () => Promise.reject({type: 'CHAT_ADMIN_REQUIRED'})},
+        appMessagesManager: {deleteMessages: vi.fn(async() => {})}
+      }
+    } as any);
+
+    await vi.waitFor(() => expect(toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'Error.AnError'}));
+  });
+
   it('reports each sender with the messages of that sender only', async() => {
     const reportSpamMessages = vi.fn().mockResolvedValue(undefined);
     const otherPeerId = uncheckedPeerId;
@@ -137,7 +153,7 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
       restricting: false,
       managers: {
         appReactionsManager: {},
-        appMessagesManager: {deleteMessages: vi.fn(), doFlushHistory: vi.fn(), reportSpamMessages},
+        appMessagesManager: {deleteMessages: vi.fn(async() => {}), doFlushHistory: vi.fn(), reportSpamMessages},
         appChatsManager: {}
       }
     };
@@ -152,7 +168,7 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
     const deleteParticipantReaction = vi.fn().mockResolvedValue(undefined);
     const deleteParticipantReactions = vi.fn().mockResolvedValue(undefined);
     const reportParticipantReaction = vi.fn().mockResolvedValue(undefined);
-    const deleteMessages = vi.fn();
+    const deleteMessages = vi.fn(async() => {});
     const onConfirm = vi.fn();
     const popup = {
       fields: [
@@ -204,7 +220,7 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
   it('deletes all participant reactions without deleting the message in reaction mode', async() => {
     const deleteParticipantReaction = vi.fn().mockResolvedValue(undefined);
     const deleteParticipantReactions = vi.fn().mockResolvedValue(undefined);
-    const deleteMessages = vi.fn();
+    const deleteMessages = vi.fn(async() => {});
     const onConfirm = vi.fn();
     const popup = {
       fields: [field('deleteReactions', selectedPeerId, true)],
@@ -270,7 +286,7 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
           reportParticipantReaction
         },
         appMessagesManager: {
-          deleteMessages: vi.fn(),
+          deleteMessages: vi.fn(async() => {}),
           doFlushHistory: vi.fn(),
           reportSpamMessages
         },
@@ -314,7 +330,7 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
           reportParticipantReaction
         },
         appMessagesManager: {
-          deleteMessages: vi.fn(),
+          deleteMessages: vi.fn(async() => {}),
           doFlushHistory: vi.fn(),
           reportSpamMessages
         },

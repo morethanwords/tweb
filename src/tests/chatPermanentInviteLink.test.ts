@@ -1,5 +1,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
+import deferredPromise from '@helpers/cancellablePromise';
 import type {ChatFull, ExportedChatInvite} from '@layer';
 import {AppProfileManager} from '@appManagers/appProfileManager';
 import AppChatInvitesManager from '@appManagers/appChatInvitesManager';
@@ -14,7 +15,7 @@ const invite = (link: string): ExportedChatInvite.chatInviteExported => ({
   date: 0
 });
 
-function setup(exportedInvite?: ExportedChatInvite) {
+function setup(exportedInvite?: ExportedChatInvite, listed: ExportedChatInvite[] = []) {
   const full = {_: 'channelFull', id: CHAT_ID, pFlags: {}, exported_invite: exportedInvite} as ChatFull.channelFull;
   const invokeApi = vi.fn().mockResolvedValue(invite('https://t.me/+new'));
   const dispatchEvent = vi.fn();
@@ -23,6 +24,7 @@ function setup(exportedInvite?: ExportedChatInvite) {
     getChatFull: async() => full,
     apiManager: makeApiManagerMethods((method, params) => invokeApi(method, params)),
     appPeersManager: {getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: CHAT_ID, access_hash: 0})},
+    appChatInvitesManager: {getExportedChatInvites: async() => ({invites: listed})},
     rootScope: {dispatchEvent}
   }) as AppProfileManager;
 
@@ -55,10 +57,31 @@ describe('a chat\'s permanent invite link', () => {
     expectPermanentExport(invokeApi);
   });
 
+  it('is the listed one when the full chat came without it: making another would revoke it', async() => {
+    const revoked = {...invite('https://t.me/+revoked'), pFlags: {permanent: true, revoked: true}} as ExportedChatInvite;
+    const {manager, full, invokeApi} = setup(undefined, [revoked, {...invite('https://t.me/+more'), pFlags: {}}, invite('https://t.me/+listed')]);
+    await expect(manager.getChatInviteLink(CHAT_ID)).resolves.toBe('https://t.me/+listed');
+    expect(invokeApi).not.toHaveBeenCalled();
+    expect((full.exported_invite as ExportedChatInvite.chatInviteExported).link).toBe('https://t.me/+listed');
+  });
+
   it('is made once for asks that overlap, so neither revokes the link the other hands out', async() => {
     const {manager, invokeApi} = setup();
     await expect(Promise.all([manager.getChatInviteLink(CHAT_ID), manager.getChatInviteLink(CHAT_ID)]))
     .resolves.toEqual(['https://t.me/+new', 'https://t.me/+new']);
+    expect(invokeApi).toHaveBeenCalledTimes(1);
+  });
+
+  it('is the one made while the list was on its way to a second ask', async() => {
+    const {manager, invokeApi} = setup();
+    const late = deferredPromise<{invites: ExportedChatInvite[]}>();
+    (manager as any).appChatInvitesManager.getExportedChatInvites = vi.fn(async() => ({invites: []})).mockReturnValueOnce(late as any);
+    const second = manager.getChatInviteLink(CHAT_ID);
+    await manager.getChatInviteLink(CHAT_ID);
+    invokeApi.mockResolvedValue(invite('https://t.me/+another'));
+    late.resolve({invites: []});
+
+    await expect(second).resolves.toBe('https://t.me/+new');
     expect(invokeApi).toHaveBeenCalledTimes(1);
   });
 });

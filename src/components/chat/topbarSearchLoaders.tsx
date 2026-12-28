@@ -6,6 +6,7 @@ import {ChannelsChannelParticipants, Message, Reaction} from '@layer';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {createLoadableList} from '@helpers/solid/createLoadableList';
 import {Middleware} from '@helpers/middleware';
+import filterUnique from '@helpers/array/filterUnique';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import RowTsx from '@components/rowTsx';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
@@ -136,12 +137,13 @@ export const createSearchLoader = (options: TopbarSearchLoadOptions) => {
 
 export const createParticipantsLoader = (options: TopbarSearchLoadOptions) => {
   const {middleware, rowsMiddleware, peerId, query} = options;
+  const limit = 30;
   let offset = 0;
   const loadMore = async() => {
     const result = await rootScope.managers.appProfileManager.getParticipants({
       id: peerId.toChatId(),
       filter: {_: 'channelParticipantsSearch', q: query},
-      limit: 30,
+      limit,
       offset,
       forMessagesSearch: true
     });
@@ -149,7 +151,10 @@ export const createParticipantsLoader = (options: TopbarSearchLoadOptions) => {
       return;
     }
 
-    const peerIds = result.participants.map(getParticipantPeerId);
+    // * the manager puts the group and me on top of every page they are not in: they are neither new rows nor a part
+    // * of the server's offset
+    const {values} = f();
+    const peerIds = filterUnique(result.participants.map(getParticipantPeerId)).filter((peerId) => !values.includes(peerId));
     const promises = peerIds.map(async(peerId) => {
       const title = await wrapPeerTitle({peerId});
       const peer = apiManagerProxy.getPeer(peerId);
@@ -177,10 +182,10 @@ export const createParticipantsLoader = (options: TopbarSearchLoadOptions) => {
     }
 
     setF((value) => {
-      value.count = (result as ChannelsChannelParticipants.channelsChannelParticipants).count ?? peerIds.length;
-      const newLength = value.values.push(...peerIds);
-      offset = newLength;
-      if(newLength >= value.count) {
+      value.values.push(...peerIds);
+      value.count = (result as ChannelsChannelParticipants.channelsChannelParticipants).count ?? value.values.length;
+      offset += limit;
+      if(offset >= value.count || !peerIds.length) {
         value.loadMore = undefined;
       }
 

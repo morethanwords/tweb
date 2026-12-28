@@ -281,6 +281,7 @@ describe('layer 228 migration', () => {
   test('keeps ordinary pending join request updates in the chat join request UI', async() => {
     const handlePendingJoinRequestsUpdate = vi.fn().mockReturnValue(false);
     const hideChatJoinRequests = {[-100]: true};
+    const chatFull = {_: 'channelFull', requests_pending: 1, recent_requesters: [1]};
     const pushToState = vi.fn();
     const dispatchEvent = vi.fn();
     const manager = new AppChatInvitesManager();
@@ -289,6 +290,12 @@ describe('layer 228 migration', () => {
       appStateManager: {
         getState: vi.fn().mockResolvedValue({hideChatJoinRequests}),
         pushToState
+      },
+      appProfileManager: {
+        modifyCachedFullChat: (chatId: ChatId, modify: (full: any) => void) => {
+          expect(chatId).toBe(100);
+          modify(chatFull);
+        }
       },
       rootScope: {dispatchEvent}
     });
@@ -301,6 +308,8 @@ describe('layer 228 migration', () => {
 
     await (manager as any).onUpdatePendingJoinRequests(update);
 
+    // what the chat is opened with next time
+    expect(chatFull).toMatchObject({requests_pending: 2, recent_requesters: [1, 2]});
     expect(hideChatJoinRequests).not.toHaveProperty('-100');
     expect(pushToState).toHaveBeenCalledWith(
       'hideChatJoinRequests',

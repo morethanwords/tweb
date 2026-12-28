@@ -9,11 +9,12 @@ import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getServerTime} from '@stores/serverTime';
 
+/** Rejects with nothing when the person closed the limit popup, or cancelled a confirmation of `getPromise`'s own */
 export async function handleChannelsTooMuch(getPromise: () => Promise<any>) {
   try {
     return await getPromise();
   } catch(err) {
-    if((err as ApiError).type === 'CHANNELS_TOO_MUCH') {
+    if((err as ApiError | undefined)?.type === 'CHANNELS_TOO_MUCH') {
       await showChannelsTooMuchPopup();
       return handleChannelsTooMuch(getPromise);
     }

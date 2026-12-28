@@ -20,6 +20,7 @@ export type TopicSelectionState = {
   hidden: boolean,
   general: boolean,
   canManage: boolean,
+  canPin: boolean,
   canDelete: boolean
 };
 
@@ -37,16 +38,18 @@ export default function getTopicsSelectionActions(topics: TopicSelectionState[])
     if(topic.muted) ++muted;
     if(topic.canDelete) ++canDelete;
 
+    // * a hidden topic is out of the list's order and out of its own state: it is neither pinned
+    // * nor closed until it is shown again
+    if(topic.canPin && !topic.hidden) {
+      if(topic.pinned) ++canUnpin;
+      else ++canPin;
+    }
+
     if(!topic.canManage) {
       continue;
     }
 
-    // * a hidden topic is out of the list's order and out of its own state: it is neither pinned
-    // * nor closed until it is shown again
     if(!topic.hidden) {
-      if(topic.pinned) ++canUnpin;
-      else ++canPin;
-
       if(topic.closed) ++closed;
       else ++open;
     }

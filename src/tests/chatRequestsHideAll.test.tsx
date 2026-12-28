@@ -3,6 +3,7 @@ import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
+import {CLICK_EVENT_NAME, simulateClickEvent} from '@helpers/dom/clickEvent';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 const mocks = vi.hoisted(() => ({
@@ -58,7 +59,7 @@ const CHAT_ID = 100 as ChatId;
 const REQUESTERS = [(1 as UserId).toPeerId(false), (2 as UserId).toPeerId(false)];
 
 let dispose: VoidFunction;
-let hideAllChatJoinRequests: ReturnType<typeof vi.fn>;
+let hideAllChatJoinRequests: ReturnType<typeof vi.fn>, hideChatJoinRequest: ReturnType<typeof vi.fn>;
 
 beforeEach(async() => {
   const container = document.createElement('div');
@@ -68,9 +69,10 @@ beforeEach(async() => {
     reload: vi.fn()
   };
   hideAllChatJoinRequests = vi.fn().mockResolvedValue(undefined);
+  hideChatJoinRequest = vi.fn();
   mocks.tab = {
     payload: CHAT_ID,
-    managers: {appChatsManager: {isBroadcast: async() => false, hideAllChatJoinRequests}},
+    managers: {appChatsManager: {isBroadcast: async() => false, hideAllChatJoinRequests, hideChatJoinRequest}},
     container: document.createElement('div'),
     title: document.createElement('div'),
     content: document.createElement('div'),
@@ -121,6 +123,27 @@ test('accepts all after a confirmation, then empties the list', async() => {
   expect(findRow('JoinRequestAcceptAll')).toBeUndefined();
   expect(mocks.selector.reload).toHaveBeenCalledOnce();
   expect(mocks.loader.reset.mock.invocationCallOrder[0]).toBeLessThan(mocks.selector.reload.mock.invocationCallOrder[0]);
+  // * a row taken out with no load on its way asks for the next page
+  expect(mocks.selector.reload.mock.invocationCallOrder[0]).toBeLessThan(mocks.selector.deletePeerId.mock.invocationCallOrder[0]);
+});
+
+const acceptFirst = (hideChatJoinRequest: () => Promise<void>) => {
+  mocks.tab.managers.appChatsManager.hideChatJoinRequest = hideChatJoinRequest;
+  const row = document.createElement('div');
+  row.classList.add('chatlist-chat');
+  row.dataset.peerId = '' + REQUESTERS[0];
+  mocks.selectorOptions.processElementAfter(REQUESTERS[0], {container: row, toggleDisability: () => vi.fn()});
+  mocks.selector.scrollable.container.append(row);
+  const button = row.querySelector('button')!;
+  button.classList.add('btn-color-primary');
+  button.dispatchEvent(new MouseEvent(CLICK_EVENT_NAME, {bubbles: true}));
+};
+
+test('an answered request is no more the place the next page starts from by the time its row goes', async() => {
+  acceptFirst(async() => {});
+  await vi.waitFor(() => expect(mocks.selector.deletePeerId).toHaveBeenCalledExactlyOnceWith(REQUESTERS[0]));
+  expect(mocks.loader.deleteImporter).toHaveBeenCalledExactlyOnceWith(REQUESTERS[0]);
+  expect(mocks.loader.deleteImporter.mock.invocationCallOrder[0]).toBeLessThan(mocks.selector.deletePeerId.mock.invocationCallOrder[0]);
 });
 
 test('the selector takes a row out of the list still shown while a search is on its way too', async() => {
@@ -199,4 +222,22 @@ test('a cancelled confirmation sends nothing; a refusal keeps the list', async()
   expect(mocks.selector.deletePeerId).not.toHaveBeenCalled();
   expect(mocks.selector.reload).not.toHaveBeenCalled();
   expect(findRow('JoinRequestDismissAll')).toBeDefined();
+});
+
+test('a refused answer to one request is said, and the request stays', async() => {
+  hideChatJoinRequest.mockRejectedValueOnce({type: 'CHAT_ADMIN_REQUIRED'});
+  const enable = vi.fn();
+  const row = document.createElement('div');
+  row.classList.add('chatlist-chat');
+  row.dataset.peerId = '' + REQUESTERS[0];
+  mocks.selectorOptions.processElementAfter(REQUESTERS[0], {container: row, toggleDisability: () => enable});
+  mocks.selector.scrollable.container.append(row);
+  const button = row.querySelector('button')!;
+  button.classList.add('btn-color-primary');
+  simulateClickEvent(button);
+
+  await vi.waitFor(() => expect(enable).toHaveBeenCalledOnce());
+  expect(hideChatJoinRequest).toHaveBeenCalledExactlyOnceWith(CHAT_ID, REQUESTERS[0], true);
+  expect(mocks.toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'Error.AnError'});
+  expect(mocks.selector.deletePeerId).not.toHaveBeenCalled();
 });

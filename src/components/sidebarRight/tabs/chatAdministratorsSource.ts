@@ -6,7 +6,7 @@ import showPickUserPopup from '@components/popups/pickUser';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import canOpenAdminEditor from '@appManagers/utils/chats/canOpenAdminEditor';
 import {isParticipantAdmin} from '@appManagers/utils/chats/isParticipantAdmin';
-import type {Chat, ChatFull} from '@layer';
+import type {Chat} from '@layer';
 import {toastNew} from '@components/toast';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import type {Middleware} from '@helpers/middleware';
@@ -35,16 +35,24 @@ export default async function createChatAdministratorsSource(options: {
     tab.managers.apiManager.getAppConfig()
   ]);
 
-  const canSeeAntiSpam = !isBroadcast &&
-    chat.participants_count !== undefined &&
-    appConfig.telegram_antispam_group_size_min !== undefined &&
-    chat.participants_count >= appConfig.telegram_antispam_group_size_min;
+  const channelFull = chatFull._ === 'channelFull' ? chatFull : undefined;
+  const isAntiSpamOn = !!channelFull?.pFlags.antispam;
+  // either of the two may come without the count
+  const participantsCount = channelFull?.participants_count ?? chat.participants_count ?? 0;
+  // the group has to be big enough to turn it on, not to turn it off
+  const canSeeAntiSpam = !isBroadcast && (
+    isAntiSpamOn || (
+      appConfig.telegram_antispam_group_size_min !== undefined &&
+      participantsCount >= appConfig.telegram_antispam_group_size_min
+    )
+  );
 
   return {
     canAddAdmins: hasRights(chat, 'add_admins'),
     antiSpam: canSeeAntiSpam ? {
-      checked: !!(chatFull as ChatFull.channelFull)?.pFlags?.antispam,
-      disabled: !hasRights(chat, 'delete_messages'),
+      checked: isAntiSpamOn,
+      // * a basic group turns into a supergroup first, by its owner alone
+      disabled: !hasRights(chat, chat._ === 'chat' ? 'change_type' : 'delete_messages'),
       toggle: (checked) => handleChannelsTooMuch(() => {
         return tab.managers.appChatsManager.toggleAntiSpam(chatId, checked);
       })

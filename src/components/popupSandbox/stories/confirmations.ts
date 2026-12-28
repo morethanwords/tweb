@@ -44,6 +44,14 @@ const transferOwnershipStory = (peer: 'supergroup' | 'channel', refusal: string)
 
 defineStories('Confirmations', [
   {
+    id: 'spamLimit',
+    title: 'A message refused: the account is limited for spam',
+    open: async() => {
+      const {showSpamLimit} = await import('@components/showSendError');
+      showSpamLimit('SendError.MutualContactsOnly');
+    }
+  },
+  {
     id: 'peer/basic',
     title: 'PopupPeer — title + description',
     open: async(ctx) => {

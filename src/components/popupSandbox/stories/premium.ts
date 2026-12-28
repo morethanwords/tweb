@@ -28,6 +28,14 @@ defineStories('Premium & Stars', [
     }
   },
   {
+    id: 'limit/links',
+    title: 'Limit reached — public links',
+    open: async(ctx) => {
+      const {default: showLimitPopup} = await import('@components/popups/limit');
+      await showLimitPopup('links');
+    }
+  },
+  {
     id: 'limit/fileSize',
     title: 'Limit reached — a file too large to send',
     open: async(ctx) => {

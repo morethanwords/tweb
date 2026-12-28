@@ -5,6 +5,22 @@ import InputField, {InputFieldOptions, InputState} from '@components/inputField'
 import {isUsernameValid} from '@lib/richTextProcessor/validators';
 import {AppManagers} from '@lib/managers';
 
+/** The name typed after `head`, whatever the edit left of it: a paste over the whole field, a full link, a character erased from it */
+function stripHead(value: string, head: string) {
+  // * one character is a name begun over the whole field, "t" too
+  if(!value || (value.length > 1 && head.startsWith(value))) {
+    return '';
+  }
+
+  const index = value.lastIndexOf(head);
+  if(index !== -1) {
+    return value.slice(index + head.length);
+  }
+
+  const isCut = [...head].some((_, idx) => value.startsWith(head.slice(0, idx) + head.slice(idx + 1)));
+  return isCut ? value.slice(head.length - 1) : value;
+}
+
 export class UsernameInputField extends InputField {
   private checkUsernamePromise: Promise<any> | undefined;
   private checkUsernameDebounced: (username: string) => void;
@@ -53,7 +69,7 @@ export class UsernameInputField extends InputField {
   public getValue() {
     let value = this.value;
     if(this.options.head) {
-      value = value.slice(this.options.head.length);
+      value = stripHead(value, this.options.head);
       this.setValueSilently(this.options.head + value);
     }
 
@@ -84,14 +100,24 @@ export class UsernameInputField extends InputField {
 
       this.error = err;
       switch(err.type) {
+        case 'USERNAME_OCCUPIED':
         case 'USERNAME_PURCHASE_AVAILABLE': {
           this.setError(this.options.takenText);
           break;
         }
 
-        case 'USERNAME_INVALID':
-        default: {
+        case 'USERNAME_INVALID': {
           this.setError(this.options.invalidText);
+          break;
+        }
+
+        case 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH': {
+          this.setError('LimitReached');
+          break;
+        }
+
+        default: {
+          this.setError('Error.AnError');
           break;
         }
       }

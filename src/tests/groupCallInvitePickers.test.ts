@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   confirm: true as boolean,
   onQuestion: undefined as (() => void) | undefined,
   hidden: 0,
+  showAddMembersError: vi.fn(),
   handleMissingInvitees: vi.fn().mockResolvedValue(undefined)
 }));
 
@@ -38,7 +39,7 @@ vi.mock('@components/confirmationPopup', () => ({
   }
 }));
 vi.mock('@components/addChatUsers', () => ({
-  getAddMembersErrorLangKey: (err: ApiError) => err.type === 'USER_PRIVACY_RESTRICTED' ? 'InviteToGroupError' : 'Error.AnError',
+  showAddMembersError: mocks.showAddMembersError,
   handleMissingInvitees: mocks.handleMissingInvitees
 }));
 vi.mock('@components/wrappers/peerTitle', () => ({
@@ -386,7 +387,7 @@ describe('video chat non-members and Invite Members picker', () => {
     mocks.confirm = true;
     mocks.onQuestion = undefined;
     mocks.hidden = 0;
-    mocks.toastNew.mockClear();
+    mocks.showAddMembersError.mockClear();
     mocks.handleMissingInvitees.mockClear();
   });
 
@@ -490,7 +491,7 @@ describe('video chat non-members and Invite Members picker', () => {
       await promise;
       expect(mocks.confirmations[0].descriptionLangKey).toBe('VoiceChat.Invite.AddToGroup.Some');
       expect(mocks.confirmations[0].button.langKey).toBe('Add');
-      expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'InviteToGroupError'});
+      expect(mocks.showAddMembersError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({type: 'USER_PRIVACY_RESTRICTED'}), false);
       expect(invite).toHaveBeenCalledWith([5, 6]);
     });
 

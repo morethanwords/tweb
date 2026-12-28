@@ -1,15 +1,18 @@
+import toastError from '@components/toastError';
 import {onCleanup, onMount} from 'solid-js';
 import InputField from '@components/inputField';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import AvatarEdit, {AvatarEditPayload} from '@components/avatarEdit';
 import ButtonCorner from '@components/buttonCorner';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
+import isImeKeyEvent from '@helpers/dom/isImeKeyEvent';
+import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import Section from '@components/section';
 import addChatUsers from '@components/addChatUsers';
 import {handleChannelsTooMuch} from '@components/popups/channelsTooMuch';
 import type {AppChatsManager} from '@lib/appManagers/appChatsManager';
 import toggleDisability from '@helpers/dom/toggleDisability';
-import {saveChatAvatar} from '@components/communities/communityEditState';
+import {saveNewChatAvatar} from '@components/communities/communityEditState';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import type {AppNewChannelTab} from '@components/solidJsTabs/tabs';
@@ -19,7 +22,7 @@ const NewChannel = () => {
   const {appImManager, appSidebarLeft} = useHotReloadGuard();
   const {onCreate, openAfter = true} = tab.payload;
 
-  let uploadAvatar: AvatarEditPayload | null = null;
+  let uploadAvatar: AvatarEditPayload | undefined;
   let nameField!: InputField;
   let descField!: InputField;
   let nextBtn: HTMLButtonElement;
@@ -52,9 +55,10 @@ const NewChannel = () => {
       };
       handleChannelsTooMuch(() => tab.managers.appChatsManager.createChannel(options))
       .then(async(channelId) => {
-        if(uploadAvatar) saveChatAvatar(tab.managers, channelId, uploadAvatar);
+        if(uploadAvatar) saveNewChatAvatar(tab.managers, channelId, uploadAvatar);
 
         await onCreate?.(channelId);
+        if(!tab.slider.getHistory().includes(tab)) return; // * left before the answer: nothing opens over where the user is now
         if(!openAfter) {
           tab.close();
           return;
@@ -68,18 +72,23 @@ const NewChannel = () => {
           skippable: true
         });
       }).catch((err) => {
-        console.error('createChannel error', err);
+        if(err) toastError(err, 'createChannel error', tab.managers); // none when the limit popup was closed
         toggle();
       });
     }, {listenerSetter: tab.listenerSetter});
 
     nameField.input.addEventListener('input', onLengthChange);
     descField.input.addEventListener('input', onLengthChange);
+
+    nameField.input.addEventListener('keydown', (e) => {
+      if(e.key !== 'Enter' || isImeKeyEvent(e) || nameField.isEmpty()) return;
+      e.preventDefault(); // * or the same press breaks the line in the description
+      placeCaretAtEnd(descField.input, true);
+    });
   });
 
   onCleanup(() => {
-    avatarEdit.clear();
-    uploadAvatar = null;
+    avatarEdit.clear(); // * `uploadAvatar` stays: a channel still being created takes it when the answer comes
   });
 
   return (

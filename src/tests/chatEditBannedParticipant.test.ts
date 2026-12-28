@@ -46,6 +46,15 @@ const removed: ChannelParticipant.channelParticipantBanned = {
   banned_rights: rights({view_messages: true})
 };
 
+it('an admin dismissed keeps their tag', async() => {
+  const {manager, lastUpdate} = setup();
+  Object.assign(manager, {onChatUpdatedForce: () => {}, appUsersManager: {getSelf: () => ({id: MY_ID}), getUserInput: () => ({_: 'inputUser', user_id: USER_ID, access_hash: 0})}});
+  await manager.editAdmin(CHAT_ID, member, {_: 'chatAdminRights', pFlags: {}}, 'dev');
+
+  expect((manager as any).apiManager.invokeApi).toHaveBeenCalledExactlyOnceWith('channels.editAdmin', expect.objectContaining({rank: 'dev'}));
+  expect(lastUpdate().new_participant).toMatchObject({_: 'channelParticipant', user_id: USER_ID, rank: 'dev'});
+});
+
 describe('an admin\'s change of a member\'s restrictions', () => {
   it('lifting them leaves a member, with their tag and the date they came', async() => {
     const {manager, lastUpdate} = setup();

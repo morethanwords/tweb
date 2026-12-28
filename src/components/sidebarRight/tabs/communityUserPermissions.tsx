@@ -5,6 +5,7 @@ import {isParticipantCreator}
 from '@appManagers/utils/chats/isParticipantAdmin';
 import Button from '@components/button';
 import confirmationPopup from '@components/confirmationPopup';
+import toastError from '@components/toastError';
 import useCommunityTabGuard
 from '@components/communities/useCommunityTabGuard';
 import {handleChannelsTooMuch} from '@components/popups/channelsTooMuch';
@@ -265,7 +266,7 @@ const CommunityUserPermissions: Component = () => {
           tab.close();
         } catch(error) {
           toggle();
-          throw error;
+          if(error) toastError(error as ApiError, 'dismiss community admin error', tab.managers);
         }
       }, {listenerSetter: tab.listenerSetter});
       tab.scrollable.append(wrapSolidComponent(() => (

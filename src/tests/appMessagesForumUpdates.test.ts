@@ -47,6 +47,24 @@ describe('forum: editing a topic', () => {
   });
 });
 
+test('forum: a topic is created without a send_as, as tdesktop, iOS and Android do, and without asking for the group first', async() => {
+  const {peerId} = makeChannelIds(1000 as ChatId);
+  const manager = new AppMessagesManager();
+  const invokeApi = vi.fn((_method: string, _params: any) => Promise.resolve({...makeUpdates(), updates: [{_: 'updateNewChannelMessage', message: {id: 7}}]}));
+  const getChannelFull = vi.fn(async() => ({default_send_as: {_: 'peerChannel', channel_id: 2000}}));
+  Object.assign(manager as any, {
+    apiManager: {invokeApi},
+    apiUpdatesManager: {processUpdateMessage: vi.fn()},
+    appProfileManager: {getChannelFull},
+    appMessagesIdsManager: {generateMessageId: (id: number) => id},
+    appPeersManager: {getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: 1000, access_hash: '0'}), getPeerId}
+  });
+
+  expect(await manager.createForumTopic({peerId, title: 'News', iconColor: 1})).toBe(7);
+  expect(invokeApi.mock.calls[0][1]).not.toHaveProperty('send_as');
+  expect(getChannelFull).not.toHaveBeenCalled();
+});
+
 describe('AppMessagesManager and updateEditForumTopic', () => {
   const channelId = 5 as ChatId;
   const peerId = channelId.toPeerId(true);

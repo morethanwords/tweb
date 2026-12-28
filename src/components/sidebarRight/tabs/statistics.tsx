@@ -34,6 +34,7 @@ import createContextMenu from '@helpers/dom/createContextMenu';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {avatarNew} from '@components/avatarNew';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
+import createStatisticsTopPeersMenu from '@components/sidebarRight/tabs/statisticsTopPeersMenu';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -504,6 +505,13 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
 
           const chatlist = hotReloadGuard.appDialogsManager.createChatList();
           chatlist.append(...topPeers.splice(0, 10).map(({container}) => container));
+          createStatisticsTopPeersMenu({
+            listenTo: chatlist,
+            chatId: this.chatId,
+            slider: this.slider,
+            managers: bindManagersToSession(this.managers),
+            middleware: this.middlewareHelper.get()
+          });
           const [moreButton, setMoreButton] = createSignal<JSX.Element>(!!topPeers.length && MoreButton({
             count: topPeers.length,
             callback: () => {

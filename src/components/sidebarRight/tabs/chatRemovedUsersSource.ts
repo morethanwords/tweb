@@ -1,8 +1,14 @@
 import type AppSelectPeers from '@components/appSelectPeers';
+import confirmMemberRemoval from '@components/confirmMemberRemoval';
 import createParticipantContextMenu
 from '@helpers/dom/createParticipantContextMenu';
 import showPickUserPopup from '@components/popups/pickUser';
+import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
+import rootScope from '@lib/rootScope';
+import canEditAdmin from '@appManagers/utils/chats/canEditAdmin';
 import hasRights from '@appManagers/utils/chats/hasRights';
+import {isParticipantAdmin, isParticipantCreator} from '@appManagers/utils/chats/isParticipantAdmin';
 import type {Chat} from '@layer';
 import type {Middleware} from '@helpers/middleware';
 import {createSelectorForParticipants} from './participantsSelector';
@@ -50,13 +56,24 @@ export default async function createChatRemovedUsersSource(options: {
         titleLangKey: 'RemovedUsers',
         peerType: ['channelParticipants'],
         peerId,
-        onSelect: (chosen) => {
+        onSelect: async(chosen) => {
           const peerId = chosen[0].peerId;
           const participant = popup.selector?.participants.get(peerId);
-          return tab.managers.appChatsManager.kickFromChat(
+          // * a refusal and a "no" leave the list open, to choose another
+          const isAdmin = isParticipantAdmin(participant);
+          if(isAdmin && (isParticipantCreator(participant) || !canEditAdmin(chat, participant, rootScope.myId))) {
+            toastNew({langPackKey: 'AddBannedErrorAdmin'});
+            throw new Error('not allowed to demote');
+          }
+
+          await confirmMemberRemoval(chatId, peerId, isBroadcast, isAdmin);
+          await tab.managers.appChatsManager.kickFromChat(
             chatId,
             participant ?? peerId
-          );
+          ).catch((err: ApiError) => {
+            toastError(err, 'kick error', tab.managers);
+            throw err;
+          });
         },
         placeholder: 'SearchPlaceholder'
       });

@@ -43,7 +43,8 @@ export function makeMessageMediaInput(media: MessageMedia): InputMedia | undefin
 export function makeMessageMediaInputForSuggestedPost(media: MessageMedia) {
   if(media && (
     media._ === 'messageMediaPhoto' && media.photo?._ === 'photo' ||
-    media._ === 'messageMediaDocument' && media.document?._ === 'document'
+    media._ === 'messageMediaDocument' && media.document?._ === 'document' ||
+    media._ === 'messageMediaContact'
   )) {
     return makeMessageMediaInput(media);
   }

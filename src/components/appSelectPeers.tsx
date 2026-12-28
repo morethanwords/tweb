@@ -664,8 +664,17 @@ export default class AppSelectPeers {
     this.renderedPeerIds.delete(peerId);
     this.channelParticipantsSkipped.delete(peerId);
 
-    if(!this.promise) {
+    if(this.promise) {
+      return;
+    }
+
+    // Rows taken out at the top fire no scroll event, the only other thing that asks for the next page.
+    // Measured anew: after scrolling back up the triggers alone would still hold the end of the list for left behind
+    if(this.getRowCount()) {
       this.processPlaceholderOnResults();
+      this.scrollable.onScroll();
+    } else {
+      this.getMoreResults();
     }
   }
 

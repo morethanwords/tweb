@@ -657,11 +657,32 @@ const ChatInviteLinks: Component = () => {
       middleware.onDestroy(() => observer.disconnect());
     };
 
-    const loadLinksPromise = Promise.all([p.invites, p.invitesRevoked]).then(([chatInvites, chatInvitesRevoked]) => {
+    const getPrimaryInvite = async(invites: ChatInvite[]): Promise<ChatInvite | undefined> => {
       if(adminId) {
-        primaryInvite = chatInvites.invites[0] as ChatInvite;
-      } else if(!usernames.length && chatFull._ !== 'communityFull') {
-        primaryInvite = chatFull.exported_invite as ChatInvite;
+        return invites[0];
+      }
+
+      if(usernames.length || chatFull._ === 'communityFull') {
+        return;
+      }
+
+      if(chatFull.exported_invite) {
+        return chatFull.exported_invite as ChatInvite;
+      }
+
+      try {
+        await tab.managers.appProfileManager.getChatInviteLink(chatId);
+        const updatedFull = await tab.managers.appProfileManager.getChatFull(chatId);
+        return updatedFull._ === 'communityFull' ? undefined : updatedFull.exported_invite as ChatInvite;
+      } catch(err) {
+        toastError(err as ApiError, 'primary invite link error', tab.managers);
+      }
+    };
+
+    const loadLinksPromise = Promise.all([p.invites, p.invitesRevoked]).then(async([chatInvites, chatInvitesRevoked]) => {
+      primaryInvite = await getPrimaryInvite(chatInvites.invites as ChatInvite[]);
+      if(!middleware()) {
+        return;
       }
 
       const mainInvite = primaryInvite || usernames[0];

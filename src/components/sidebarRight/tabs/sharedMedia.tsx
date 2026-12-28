@@ -26,6 +26,7 @@ import createButtonMenuCheckboxFilters from '@components/buttonMenuCheckboxFilte
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import type AppSharedMediaTab from '@components/sidebarRight/tabs/sharedMediaTab';
+import searchMembersButton from '@components/sidebarRight/tabs/searchMembersButton';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import {toastNew} from '@components/toast';
@@ -529,6 +530,7 @@ const SharedMedia: Component = () => {
       },
       verify: () => tab.peerId === rootScope.myId && tab.isFirst
     },
+    searchMembersButton(tab),
     {
       checkboxField: mediaFilterCheckboxFields.photos,
       text: 'AutoDownloadPhotos',

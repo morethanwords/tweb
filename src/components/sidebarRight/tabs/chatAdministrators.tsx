@@ -7,6 +7,7 @@ import useCommunityTabGuard
 from '@components/communities/useCommunityTabGuard';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
+import toastError from '@components/toastError';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import getParticipantPeerId
 from '@appManagers/utils/chats/getParticipantPeerId';
@@ -171,7 +172,7 @@ const ChatAdministrators: Component = () => {
     try {
       await antiSpam.toggle(checked);
     } catch(error) {
-      console.error('toggleAntiSpam error', error);
+      if(error) toastError(error as ApiError, 'toggleAntiSpam error', tab.managers);
       setAntiSpamChecked(previousChecked);
     }
   };

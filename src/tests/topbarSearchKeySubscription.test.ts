@@ -9,10 +9,13 @@ import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {createParticipantsLoader, createSearchLoader} from '@components/chat/topbarSearchLoaders';
 import messagePage from '@/tests/helpers/messagePage';
 
-vi.mock('@components/avatarNew', () => ({default: {}}));
-vi.mock('@components/wrappers/peerTitle', () => ({default: {}}));
-vi.mock('@components/rowTsx', () => ({default: {}}));
-vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
+vi.mock('@components/avatarNew', () => import('@/tests/mocks/avatarNew'));
+vi.mock('@components/wrappers/peerTitle', () => ({default: async() => document.createElement('span')}));
+vi.mock('@components/rowTsx', () => {
+  const Row = () => document.createElement('a');
+  return {default: Object.assign(Row, {Title: Row, Media: Row})};
+});
+vi.mock('@lib/apiManagerProxy', () => ({default: {getPeer: () => ({_: 'user'})}}));
 
 registerHotReloadGuard({
   appDialogsManager: {
@@ -134,6 +137,36 @@ test('a page of members that failed is asked for again', async() => {
   await loader().loadMore!();
 
   expect(getParticipants).toHaveBeenCalledTimes(2);
+
+  dispose();
+});
+
+test('every member is listed once, though the group and me come on top of each page', async() => {
+  const members = Array.from({length: 60}, (_, i) => ({_: 'channelParticipant', user_id: 100 + i, date: 0}));
+  const group = {_: 'channelParticipant', user_id: 0, date: 0, peer: {_: 'peerChannel', channel_id: 7}};
+  const me = {_: 'channelParticipant', user_id: 1, date: 0};
+  const getParticipants = vi.fn(async({offset, limit}: {offset: number, limit: number}) => ({
+    _: 'channels.channelParticipants',
+    count: members.length,
+    participants: [me, group, me, ...members.slice(offset, offset + limit)],
+    chats: [] as any[],
+    users: [] as any[]
+  }));
+  rootScope.managers = {appProfileManager: {getParticipants}} as any;
+
+  const {loader, dispose} = mountLoader((chat) => createParticipantsLoader({...chat, query: ''}));
+  for(let i = 0; i < 5 && loader().loadMore; ++i) {
+    await loader().loadMore!();
+  }
+
+  expect(loader().values).toEqual([
+    (1).toPeerId(false),
+    (7).toPeerId(true),
+    ...members.map(({user_id}) => user_id.toPeerId(false))
+  ]);
+  expect(loader().rendered).toHaveLength(loader().values.length);
+  expect(getParticipants.mock.calls.map(([{offset}]) => offset)).toEqual([0, 30]);
+  expect(loader().loadMore).toBeUndefined();
 
   dispose();
 });

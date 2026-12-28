@@ -35,9 +35,7 @@ export default async function createCommunityAdministratorsSource(options: {
         communityId,
         manager: tab.managers.appProfileManager,
         filter: (q) => ({_: 'channelParticipantsAdmins', q}),
-        onParticipant: (participantId, participant) => {
-          selector.participants.set(participantId, participant);
-        },
+        getParticipants: () => selector.participants,
         limit: COMMUNITY_PARTICIPANTS_PAGE_SIZE
       });
       const result = createSelectorForTab({

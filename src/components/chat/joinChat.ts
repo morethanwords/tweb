@@ -8,7 +8,7 @@ import rootScope from '@lib/rootScope';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 
-/** `verifying` defers the outcome to a guard bot's web view. `handled` means the refusal was already shown. */
+/** `verifying` defers the outcome to a guard bot's web view. `handled` means nothing is left to say: the refusal was shown, or the limit popup closed. */
 export default async function joinChat(options: {
   peerId: PeerId,
   managers: AppManagers,
@@ -37,6 +37,8 @@ export default async function joinChat(options: {
 
     return 'joined' as const;
   } catch(error) {
+    if(!error) return 'handled' as const;
+
     const chat = apiManagerProxy.getChat(chatId);
     const isBroadcast = (
       chat?._ === 'channel' ||

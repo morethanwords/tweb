@@ -2,6 +2,7 @@ import ReplyMarkupLayout from '@components/chat/bubbleParts/replyMarkupLayout';
 import ServiceBubbleDescription from '@components/chat/bubbles/serviceBubbleDescription';
 import Chat from '@components/chat/chat';
 import Icon from '@components/icon';
+import toastError from '@components/toastError';
 import {Message} from '@layer';
 import {i18n, LangPackKey} from '@lib/langPack';
 
@@ -38,7 +39,7 @@ export function NoForwardsRequestReplyMarkup(props: {
       props.message.peerId ?? props.chat.peerId,
       !accept,
       props.message.mid
-    );
+    ).catch((err: ApiError) => toastError(err, 'toggle no forwards error', props.chat.managers));
   };
 
   return (

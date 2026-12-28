@@ -41,6 +41,7 @@ import {isChatPhotoMessage} from '@appManagers/utils/messages/filterMessagesByIn
 import {setButtonLoader} from '@components/putPreloader';
 import copyMessageMediaWithFeedback from '@components/copyMessageMediaWithFeedback';
 import {canEditMessageMediaWithEditor, getEditMediaLangKey} from '@components/chat/editMessageMedia';
+import toastError from '@components/toastError';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import AlbumThumbs, {AlbumThumbItem, ALBUM_THUMBS_CLASSNAME, getAlbumThumbsHeight} from '@components/mediaViewer/albumThumbs';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -312,7 +313,13 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
         return;
       }
 
-      await managers.appChatsManager.editPhoto(target.peerId.toChatId());
+      try {
+        await managers.appChatsManager.editPhoto(target.peerId.toChatId());
+      } catch(err) {
+        toastError(err as ApiError, 'delete chat photo error', managers);
+        return;
+      }
+
       this.target = {element: this.content.media} as any;
       this.close();
       return;

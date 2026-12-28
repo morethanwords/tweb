@@ -52,6 +52,7 @@ import whichChild from '@helpers/dom/whichChild';
 import singleInstance from '@lib/singleInstance';
 import {hideToast, toast, toastNew} from '@components/toast';
 import toastError from '@components/toastError';
+import showSendError from '@components/showSendError';
 import getOAuthUrl from '@lib/richTextProcessor/getOAuthUrl';
 import debounce from '@helpers/schedulers/debounce';
 import pause from '@helpers/schedulers/pause';
@@ -174,7 +175,6 @@ import {
   shouldInsertRichMediaFiles
 } from '@components/chat/inputEditor/mediaPaste';
 import useProfileColors from '@hooks/useProfileColors';
-import {wrapSlowModeLeftDuration} from '@components/wrappers/wrapDuration';
 import type {FullMid} from '@appManagers/utils/messages/fullMid';
 import getSelectedNodes from '@helpers/dom/getSelectedNodes';
 import showChatToast from '@components/chat/chatToast';
@@ -605,21 +605,7 @@ export class AppImManager extends EventListenerBase<{
 
     rootScope.addEventListener('peer_typings', (event) => this.onPeerTypings(event));
 
-    rootScope.addEventListener('message_error', ({peerId, error}) => {
-      if(error.type.includes('SLOWMODE_WAIT')) {
-        const time = +(error.type.split('_').pop() ?? '');
-        confirmationPopup({
-          titleLangKey: 'Slowmode',
-          peerId,
-          descriptionLangKey: 'SlowModeHint',
-          descriptionLangArgs: [wrapSlowModeLeftDuration(time)],
-          button: {
-            langKey: 'OK',
-            isCancel: true
-          }
-        });
-      }
-    });
+    rootScope.addEventListener('message_error', showSendError);
 
     rootScope.addEventListener('ephemeral_send_error', ({retryId}) => {
       const retry = anchorCallback(() => {
@@ -4214,9 +4200,12 @@ export class AppImManager extends EventListenerBase<{
       }
     } else if(chatIndex > 0 && chat.peerId && !isSamePeer) {
       const spliced = this.chats.splice(1, this.chats.length - 1);
-      if(this.chat.peerId === peerId) {
+      // * another topic of the chat under is another chat
+      if(this.isSamePeer(this.chat, options as any)) {
         if('newsVisit' in options) this.chat.newsVisit = options.newsVisit;
         this.spliceChats(0, true, true, spliced);
+        if(options.lastMsgId) return this.setPeer(options);
+        if(document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME)) this.selectTab(APP_TABS.CHAT, animate);
         return;
       } else {
         const ret = this.setPeer(options);
@@ -4226,7 +4215,8 @@ export class AppImManager extends EventListenerBase<{
     }
 
     // a chat whose opening did not finish still has the last one's parts: `Chat.setPeer` opens it anew
-    if(isSamePeer && chat.peerChanged !== false && mediaSizes.activeScreen <= ScreenSize.medium && document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME)) {
+    // * shown again as it was left, unless a message of it is asked for
+    if(isSamePeer && !options.lastMsgId && chat.peerChanged !== false && mediaSizes.activeScreen <= ScreenSize.medium && document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME)) {
       if('newsVisit' in options) chat.newsVisit = options.newsVisit;
       this.selectTab(APP_TABS.CHAT, animate);
       return false;

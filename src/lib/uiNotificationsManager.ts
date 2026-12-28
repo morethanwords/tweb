@@ -574,6 +574,7 @@ export class UiNotificationsManager {
         custom: {
           msg_id: '' + mid,
           topic_id: threadId,
+          monoforum_thread_id: monoforumThreadId ? '' + monoforumThreadId : undefined,
           peerId: '' + peerId
         }
       });

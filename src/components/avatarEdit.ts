@@ -2,13 +2,14 @@ import toastError from '@components/toastError';
 import Icon from '@components/icon';
 import {getOverlayRoot} from '@helpers/appWindow';
 import {animateImageToTarget} from '@helpers/animateImageToTarget';
-import type {CancellablePromise} from '@helpers/cancellablePromise';
+import deferredPromise, {bindPromiseToDeferred, type CancellablePromise} from '@helpers/cancellablePromise';
 import {createImageAndURLFromBlob} from '@helpers/createImageAndURLFromBlob';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import Button from '@components/button';
 import Modes from '@config/modes';
 import {getFileAndOpenEditor} from '@helpers/getFileAndOpenEditor';
 import {revokeObjectURL} from '@helpers/objectUrl';
+import makeError from '@helpers/makeError';
 import type {InputFile, Photo} from '@layer';
 import type {AppManagers, TabManagers} from '@lib/managers';
 import appDownloadManager from '@lib/appDownloadManager';
@@ -16,7 +17,9 @@ import getFileNameForUpload from '@helpers/getFileNameForUpload';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import chooseProfileVideoSize from '@appManagers/utils/photos/chooseProfileVideoSize';
 import rootScope from '@lib/rootScope';
+import {isAvatarUploadCanceled} from '@stores/avatarUpload';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {bindManagersToOwnAccount, getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {render} from 'solid-js/web';
 import {MediaEditorFinalResult} from './mediaEditor/finalRender/createFinalResult';
 import RenderProgressCircle from './mediaEditor/renderProgressCircle';
@@ -36,13 +39,30 @@ type Options = {
   isAlive?: () => boolean;
 };
 
-function uploadBlob(blob: Blob, fileName?: string, managers?: AppManagers | TabManagers) {
-  if(!managers) {
-    return appDownloadManager.upload(blob, fileName);
-  }
+// Under a name of its own each time: a cancel goes by the name, and that of the upload before it may still be on its way.
+function uploadBlob(blob: Blob, managers: AppManagers | TabManagers = rootScope.managers) {
+  const fileName = getFileNameForUpload(blob);
+  const {apiFileManager} = bindManagersToOwnAccount(managers);
+  return appDownloadManager.upload(blob, fileName, apiFileManager.upload({file: blob, fileName}));
+}
 
-  fileName ??= getFileNameForUpload(blob);
-  return appDownloadManager.upload(blob, fileName, managers.apiFileManager.upload({file: blob, fileName}));
+// The upload of a file still being rendered: it starts once the file is there, unless cancelled before that.
+function uploadWhenRendered(rendered: Promise<Blob>, managers: AppManagers | TabManagers) {
+  const deferred = deferredPromise<InputFile>();
+  let upload: CancellablePromise<InputFile> | undefined;
+  deferred.cancel = () => {
+    if(upload) upload.cancel?.();
+    else deferred.reject(makeError('UPLOAD_CANCELED'));
+  };
+
+  rendered.then((blob) => {
+    if(deferred.isRejected) return;
+    upload = uploadBlob(blob, managers);
+    upload.addNotifyListener((...args) => deferred.notifyAll?.(...args));
+    bindPromiseToDeferred(upload, deferred);
+  }, (err) => deferred.reject(err));
+
+  return deferred;
 }
 
 // video_start_ts (the cover frame) in seconds relative to the *trimmed* clip
@@ -57,31 +77,33 @@ function computeVideoStartTs(editorResult: MediaEditorFinalResult): number {
   return Math.min(Math.max(0, coverSec - trimStartSec), clipLengthSec);
 }
 
-export async function mediaEditorResultToAvatarPayload(
+async function mediaEditorResultToAvatarPayload(
   editorResult: MediaEditorFinalResult,
-  namePrefix = 'avatar',
-  managers?: AppManagers
+  managers: AppManagers
 ): Promise<AvatarEditPayload | undefined> {
   const resultPayload = await editorResult.getResult();
-  const upload = (blob: Blob, fileName: string) => uploadBlob(blob, fileName, managers);
+  const upload = (blob: Blob) => uploadBlob(blob, managers);
 
   if(editorResult.isVideo) {
     const thumb = resultPayload.thumb;
     if(!thumb) return undefined;
     const videoStartTs = computeVideoStartTs(editorResult);
     return {
-      file: () => upload(thumb.blob, namePrefix + '-cover.jpg'),
-      video: () => upload(resultPayload.blob, namePrefix + '.mp4'),
+      file: () => upload(thumb.blob),
+      video: () => upload(resultPayload.blob),
       videoStartTs
     };
   }
 
   return {
-    file: () => upload(resultPayload.blob, namePrefix + '.jpg')
+    file: () => upload(resultPayload.blob)
   };
 }
 
 type AvatarUploadMode = 'self' | 'fallback' | {userId: UserId; suggest?: boolean};
+
+// The photo under way for each place it can be set to: one chosen after it cancels it, else the slower of the two would stay.
+const replaceUploads: Map<string, () => void> = new Map();
 
 async function handleAvatarEditorResult(opts: {
   result: MediaEditorFinalResult;
@@ -91,15 +113,38 @@ async function handleAvatarEditorResult(opts: {
   onUploaded?: () => void;
   onUploadFailed?: (err: ApiError) => void;
 }) {
-  const {result, managers, mode} = opts;
+  const {result, mode} = opts;
+  const session = getManagersSession(opts.managers);
+  const managers = bindManagersToOwnAccount(opts.managers);
   result.animatedPreview?.remove();
 
-  const namePrefix = mode === 'self' ? 'avatar' :
-    mode === 'fallback' ? 'fallback' :
-    (mode.suggest ? 'suggest' : 'personal');
+  const place = session.accountNumber + '_' + (typeof(mode) === 'string' ? mode : `${mode.userId}_${mode.suggest ? 'suggest' : 'personal'}`);
+  let isReplaced = false, cancel = result.cancel;
+  const replace = () => {
+    isReplaced = true;
+    cancel?.();
+  };
+  replaceUploads.get(place)?.();
+  replaceUploads.set(place, replace);
+  const forget = () => {
+    if(replaceUploads.get(place) === replace) replaceUploads.delete(place);
+  };
 
-  const payload = await mediaEditorResultToAvatarPayload(result, namePrefix, managers);
-  if(!payload) return;
+  let payload: AvatarEditPayload | undefined;
+  try {
+    payload = await mediaEditorResultToAvatarPayload(result, managers);
+  } catch(err) {
+    forget();
+    if(isReplaced) return;
+    if(opts.onUploadFailed) opts.onUploadFailed(err as ApiError);
+    else toastError(err as ApiError, 'avatar render error:', opts.managers);
+    return;
+  }
+
+  if(!payload || isReplaced) {
+    forget();
+    return;
+  }
 
   const filePromise = payload.file();
   const videoPromise = payload.video?.();
@@ -107,20 +152,15 @@ async function handleAvatarEditorResult(opts: {
   const progressSource = videoPromise || filePromise;
   const fileCancel = filePromise.cancel?.bind(filePromise);
   const videoCancel = videoPromise?.cancel?.bind(videoPromise);
-  progressSource.cancel = () => {
+  cancel = progressSource.cancel = () => {
     fileCancel?.();
     videoCancel?.();
   };
   opts.onUploadStart?.(progressSource);
 
-  let file: InputFile, video: InputFile | undefined;
   try {
-    [file, video] = await Promise.all([filePromise, videoPromise]);
-  } catch{
-    return;
-  }
-
-  try {
+    const [file, video] = await Promise.all([filePromise, videoPromise]);
+    if(isReplaced) return;
     if(mode === 'self') {
       await managers.appProfileManager.uploadProfilePhoto({
         file, video, videoStartTs: payload.videoStartTs
@@ -139,11 +179,15 @@ async function handleAvatarEditorResult(opts: {
       });
     }
   } catch(err) {
-    if(!opts.onUploadFailed) throw err;
-    opts.onUploadFailed(err as ApiError);
+    if(isAvatarUploadCanceled(err as ApiError)) return;
+    if(opts.onUploadFailed) opts.onUploadFailed(err as ApiError);
+    else toastError(err as ApiError, 'avatar upload error:', opts.managers);
     return;
+  } finally {
+    forget();
   }
-  opts.onUploaded?.();
+
+  if(!isSessionLeaving(session)) opts.onUploaded?.();
 }
 
 export function pickAvatarAndUpload(opts: {
@@ -244,8 +288,13 @@ export default class AvatarEdit {
   public container: HTMLElement;
   private canvas: HTMLCanvasElement;
   private icon: HTMLSpanElement;
+  private choice: AvatarChoice = {};
 
-  constructor(onChange: (payload: AvatarEditPayload) => void, options?: Options) {
+  /**
+   * A video is given to `onChange` while it is still being rendered: its uploads wait for the render, and fail with it.
+   * `onChange` then gets the choice the canvas shows, or `undefined` when there is none.
+   */
+  constructor(onChange: (payload: AvatarEditPayload | undefined) => void, options?: Options) {
     // a native button only with the keyboard layer: it takes the focus on click
     this.container = Button('avatar-edit', {noRipple: true, ariaLabel: 'AccDescr.EditAvatar', asDiv: !Modes.a11y});
 
@@ -265,6 +314,7 @@ export default class AvatarEdit {
         onFinish: ({editorResult}) => {
           finishFromResult({
             result: editorResult,
+            choice: this.choice,
             onChange,
             canvas: this.canvas,
             managers: options?.managers
@@ -275,21 +325,31 @@ export default class AvatarEdit {
   }
 
   public clear() {
+    this.choice.removePreview?.();
+    this.choice.removePreview = this.choice.drawn = undefined;
     const ctx = this.canvas.getContext('2d');
     ctx?.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
 }
 
+type AvatarChoice = {
+  // What the canvas shows: a video gets there once it is rendered.
+  drawn?: AvatarEditPayload;
+  // The latest video's preview. It lies over the whole app, so it does not go with the screen.
+  removePreview?: () => void;
+};
+
 type FinishFromResultArgs = {
   result: MediaEditorFinalResult;
   canvas: HTMLCanvasElement;
-  onChange: (payload: AvatarEditPayload) => void;
+  choice: AvatarChoice;
+  onChange: (payload: AvatarEditPayload | undefined) => void;
   managers?: Options['managers'];
 };
 
-async function finishFromResult({result: editorResult, canvas, onChange, managers}: FinishFromResultArgs) {
+async function finishFromResult({result: editorResult, canvas, choice, onChange, managers}: FinishFromResultArgs) {
   if(editorResult.isVideo) {
-    await finishFromVideoResult({editorResult, canvas, onChange, managers});
+    await finishFromVideoResult({result: editorResult, canvas, choice, onChange, managers});
     return;
   }
 
@@ -321,9 +381,11 @@ async function finishFromResult({result: editorResult, canvas, onChange, manager
   }
   revokeObjectURL(imgResult.url);
 
+  choice.removePreview?.();
+  choice.removePreview = undefined;
   // Doing this now prevents the avatar blinking to the old one
-  onChange({
-    file: () => uploadBlob(resultPayload.blob, undefined, managers)
+  onChange(choice.drawn = {
+    file: () => uploadBlob(resultPayload.blob, managers)
   });
 
   await animatedImg.animate({
@@ -336,42 +398,57 @@ async function finishFromResult({result: editorResult, canvas, onChange, manager
   animatedImg.remove();
 }
 
-async function finishFromVideoResult({
-  editorResult,
-  canvas,
-  onChange,
-  managers
-}: {
-  editorResult: MediaEditorFinalResult;
-  canvas: HTMLCanvasElement;
-  onChange: (payload: AvatarEditPayload) => void;
-  managers?: Options['managers'];
-}) {
+async function finishFromVideoResult({result: editorResult, canvas, choice, onChange, managers}: FinishFromResultArgs) {
   const sessionManagers = managers ?? bindManagersToSession(rootScope.managers);
   const animatedImg = editorResult.animatedPreview;
   let ringCleanup: (() => void) | undefined;
+  const removePreview = () => {
+    ringCleanup?.();
+    animatedImg?.remove();
+  };
+  // Another choice, or the screen closing, takes the preview away.
+  const isChosen = () => choice.removePreview === removePreview;
+
+  choice.removePreview?.();
+  choice.removePreview = removePreview;
   if(animatedImg) {
     await animateImageToTarget({animatedImg, target: canvas, targetIsRound: true}).promise;
+    if(!isChosen()) return;
     ringCleanup = spawnAvatarProgressRing(animatedImg, editorResult.creationProgress);
   }
 
-  let resultPayload: Awaited<ReturnType<MediaEditorFinalResult['getResult']>> | undefined;
+  const rendered = (async() => {
+    const {thumb, blob} = await editorResult.getResult();
+    if(!thumb) throw new Error('The video avatar has no cover');
+    return {cover: thumb.blob, video: blob};
+  })();
+
+  const payload: AvatarEditPayload = {
+    file: () => uploadWhenRendered(rendered.then(({cover}) => cover), sessionManagers),
+    video: () => uploadWhenRendered(rendered.then(({video}) => video), sessionManagers),
+    videoStartTs: computeVideoStartTs(editorResult)
+  };
+  onChange(payload);
+
+  let cover: Blob;
   try {
-    resultPayload = await editorResult.getResult();
+    ({cover} = await rendered);
   } catch(err) {
     toastError(err as ApiError, 'avatar video render error', sessionManagers);
-  }
-
-  if(!resultPayload?.thumb) {
-    ringCleanup?.();
-    animatedImg?.remove();
+    if(isChosen()) {
+      removePreview();
+      onChange(choice.drawn);
+    }
     return;
   }
 
-  const {thumb, blob} = resultPayload;
-  const videoStartTs = computeVideoStartTs(editorResult);
+  const thumbImg = await createImageAndURLFromBlob(cover);
+  if(!isChosen()) {
+    if(thumbImg.ok) revokeObjectURL(thumbImg.url);
+    return;
+  }
 
-  const thumbImg = await createImageAndURLFromBlob(thumb.blob);
+  choice.drawn = payload;
   if(thumbImg.ok) {
     const [width, height] = snapToViewport(1, editorResult.width, editorResult.height);
     [canvas.width, canvas.height] = [width, height];
@@ -383,12 +460,6 @@ async function finishFromVideoResult({
     }
     revokeObjectURL(thumbImg.url);
   }
-
-  onChange({
-    file: () => uploadBlob(thumb.blob, 'cover.jpg', managers),
-    video: () => uploadBlob(blob, 'avatar.mp4', managers),
-    videoStartTs
-  });
 
   ringCleanup?.();
   if(animatedImg) {

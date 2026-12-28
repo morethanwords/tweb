@@ -17,6 +17,7 @@ import filterUnique from '@helpers/array/filterUnique';
 import {resolveElements} from '@solid-primitives/refs';
 import liteMode from '@helpers/liteMode';
 import {hideToast, toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import {wrapLeftDuration} from '@components/wrappers/wrapDuration';
 import {IconTsx} from '@components/iconTsx';
 import rootScope from '@lib/rootScope';
@@ -246,14 +247,14 @@ export default async function showReassignBoostPopup(
       try {
         const slots = selected().map((myBoost) => myBoost.slot);
         const uniquePeers = filterUnique(selected().map(getBoostPeerId));
-        await rootScope.managers.appBoostsManager.applyBoost(peerId, slots);
+        await managers.appBoostsManager.applyBoost(peerId, slots);
         setShow(false);
         toastNew({
           langPackKey: 'BoostingReassignedFromPlural',
           langPackArguments: [slots.length, i18n('BoostingFromOtherChannel', [uniquePeers.length])]
         });
       } catch(err) {
-        console.error('error replacing boosts', err);
+        toastError(err as ApiError, 'error replacing boosts', managers);
       }
       setProcessing(false);
       return false;

@@ -1,6 +1,6 @@
 import type {InputCheckPasswordSRP} from '@layer';
 import type {AppManagers} from '@lib/managers';
-import {getAddMembersErrorLangKey} from '@components/addChatUsers';
+import getAddMembersErrorLangKey from '@components/addMembersErrorLangKey';
 import confirmationPopup from '@components/confirmationPopup';
 import showPasswordCheckError, {isPasswordCheckError} from '@components/popups/passwordCheckError';
 import settledPasswordPopup from '@components/popups/settledPasswordPopup';
@@ -24,8 +24,6 @@ function getTransferErrorLangKey(err: ApiError, isBroadcast: boolean): LangPackK
     case 'PARTICIPANT_MISSING':
     case 'USER_NOT_PARTICIPANT': return 'OwnershipTransfer.Error.NotMember';
     case 'CHAT_CREATOR_REQUIRED': return 'OwnershipTransfer.Error.NotOwner';
-    case 'ADMINS_TOO_MUCH': return isBroadcast ? 'OwnershipTransfer.Error.AdminsChannel' : 'OwnershipTransfer.Error.AdminsGroup';
-    case 'USER_CHANNELS_TOO_MUCH': return 'OwnershipTransfer.Error.UserChats';
     case 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH': return 'OwnershipTransfer.Error.UserPublicChats';
     case 'CHANNELS_ADMIN_LOCATED_TOO_MUCH': return 'OwnershipTransfer.Error.UserLocatedChats';
   }

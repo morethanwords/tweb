@@ -1,4 +1,5 @@
 // @vitest-environment ./src/tests/domEnv.ts
+import '@helpers/peerIdPolyfill';
 import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
@@ -43,6 +44,7 @@ vi.mock('@components/wrappers/peerTitle', () => ({
 }));
 
 import type {StarsAmount} from '@layer';
+import {reconcilePeer} from '@stores/peers';
 import {FormatterArguments, i18n} from '@lib/langPack';
 
 let SuggestedPostReplyMarkupContent: typeof import('@components/chat/bubbleParts/suggestedPostReplyMarkupContent').default;
@@ -182,5 +184,53 @@ describe('a suggested post\'s Accept, by the subscriber who pays', () => {
 
     expect(key).toBe('SuggestedPosts.AcceptOfferDescription.ForSubscriber');
     expect(text).toBe('Crypto');
+  });
+});
+
+describe('a suggested post\'s buttons', () => {
+  const MONOFORUM_ID = 5 as ChatId, CHANNEL_ID = 6 as ChatId;
+
+  beforeAll(async() => {
+    stubBrowserGlobals();
+    applyLocalLangPack();
+    SuggestedPostReplyMarkupContent = (await import('@components/chat/bubbleParts/suggestedPostReplyMarkupContent')).default;
+  }, 120e3);
+
+  const setAdminRights = (pFlags: Record<string, true>) => {
+    reconcilePeer(CHANNEL_ID.toPeerId(true), {_: 'channel', id: CHANNEL_ID, pFlags: {broadcast: true}, admin_rights: {_: 'chatAdminRights', pFlags}} as any);
+  };
+
+  function buttonsFor(canManageDirectMessages: boolean, adminRights: Record<string, true>, laterRights?: Record<string, true>) {
+    reconcilePeer(MONOFORUM_ID.toPeerId(true), {_: 'channel', id: MONOFORUM_ID, pFlags: {monoforum: true}, linked_monoforum_id: CHANNEL_ID} as any);
+    setAdminRights(adminRights);
+    const element = new SuggestedPostReplyMarkupContent;
+    element.feedProps({
+      chat: {peerId: MONOFORUM_ID.toPeerId(true), canManageDirectMessages} as any,
+      message: {_: 'message', mid: 10, peerId: MONOFORUM_ID.toPeerId(true), suggested_post: {_: 'suggestedPost', pFlags: {}}} as any
+    });
+    document.body.append(element);
+    if(laterRights) setAdminRights(laterRights);
+    const buttons = [...element.querySelectorAll('.reply-markup-button')];
+    const texts = buttons.map((button) => button.querySelector('.i18n')!.textContent);
+    const lastClasses = buttons[buttons.length - 1].className;
+    element.remove();
+    return {texts, lastClasses};
+  }
+
+  const ALL = ['Reject', 'Accept', 'Suggest Changes'];
+
+  it.each([
+    ['an admin who may post in the channel', true, {manage_direct_messages: true, post_messages: true}, ALL],
+    ['an admin who may only answer direct messages', true, {manage_direct_messages: true}, ['Reject']],
+    ['the subscriber', false, {}, ALL]
+  ] as [string, boolean, Record<string, true>, string[]][])('for %s', (_, canManage, rights, expected) => {
+    const {texts, lastClasses} = buttonsFor(canManage, rights);
+    expect(texts).toEqual(expected);
+    expect(lastClasses).toContain('is-last');
+  });
+
+  it('follow the right to post, given while the post is on the screen', () => {
+    const rights = {manage_direct_messages: true} as const;
+    expect(buttonsFor(true, rights, {...rights, post_messages: true}).texts).toEqual(ALL);
   });
 });

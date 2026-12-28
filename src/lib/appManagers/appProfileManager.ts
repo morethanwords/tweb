@@ -13,9 +13,11 @@ import {ChannelParticipantsFilter, ChannelsChannelParticipants, ChannelParticipa
 import SearchIndex from '@lib/searchIndex';
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
+import ignoreChatNotModified from '@appManagers/utils/chats/ignoreChatNotModified';
 import getPhotoInput from '@appManagers/utils/photos/getPhotoInput';
 import {applyChatParticipantRank} from '@appManagers/utils/chats/memberTag';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
+import findPermanentInvite from '@appManagers/utils/chats/findPermanentInvite';
 import filterParticipantsByQuery from '@appManagers/utils/chats/filterParticipantsByQuery';
 import ctx from '@environment/ctx';
 import {ReferenceContext} from '@lib/storages/references';
@@ -258,13 +260,15 @@ export class AppProfileManager extends AppManager {
     if('pinned_msg_id' in fullPeer && fullPeer.pinned_msg_id) {
       fullPeer.pinned_msg_id = this.appMessagesIdsManager.generateMessageId(
         fullPeer.pinned_msg_id,
-        isUser ? undefined : peerId.toChatId()
+        fullPeer._ === 'channelFull' ? peerId.toChatId() : undefined
       );
       if(
         fullPeer._ === 'channelFull' &&
         this.appMessagesManager.isMessageIdUnavailableByChannelCutoff(peerId, fullPeer.pinned_msg_id)
       ) {
         delete fullPeer.pinned_msg_id;
+      } else {
+        this.appMessagesManager.showChangedPinnedMessage(peerId, fullPeer.pinned_msg_id);
       }
     }
 
@@ -739,6 +743,23 @@ export class AppProfileManager extends AppManager {
       return chatFull.exported_invite.link;
     }
 
+    if(!force) {
+      // * the full chat may come without the permanent link there is, and making one would revoke that
+      const {invites} = await this.appChatInvitesManager.getExportedChatInvites({chatId: id});
+      const permanentInvite = findPermanentInvite(invites);
+      if(permanentInvite) {
+        this.setCachedChatInvite(id, permanentInvite);
+        return permanentInvite.link;
+      }
+
+      // * another ask may have made one while the list was on its way
+      const cachedFull = await this.getChatFull(id);
+      const madeInvite = cachedFull._ !== 'communityFull' && cachedFull.exported_invite;
+      if(madeInvite && madeInvite._ === 'chatInviteExported') {
+        return madeInvite.link;
+      }
+    }
+
     // * the permanent link made anew: without the flag the server only adds one more link and the old one keeps working.
     // * Overlapping asks share one request, or the second would revoke the link the first hands out
     return this.apiManager.invokeApiSingle('messages.exportChatInvite', {
@@ -1113,8 +1134,12 @@ export class AppProfileManager extends AppManager {
     });
   }
 
-  public invalidateChannelParticipants(id: ChatId) {
+  public clearChannelParticipantsCache(id: ChatId) {
     this.apiManager.clearCache('channels.getParticipants', (params) => (params.channel as InputChannel.inputChannel).channel_id === id);
+  }
+
+  public invalidateChannelParticipants(id: ChatId) {
+    this.clearChannelParticipantsCache(id);
 
     if(!this.getCachedFullChat(id)) {
       return;
@@ -1672,7 +1697,7 @@ export class AppProfileManager extends AppManager {
       const participant = participants[i] as ChatParticipant.chatParticipant;
       if(participant.user_id === update.user_id) {
         // * the update says only who is an admin: who added the member and when stay (the administrators list shows
-        // * that inviter as the one who promoted, and canEditAdmin goes by it), and so does the member tag
+        // * that inviter as the one who promoted, the tag is theirs to edit), and so does the member tag
         participants[i] = {
           _: update.is_admin ? 'chatParticipantAdmin' : 'chatParticipant',
           user_id: update.user_id,
@@ -1693,7 +1718,7 @@ export class AppProfileManager extends AppManager {
 
   public applyParticipantRank(chatId: ChatId, userId: UserId, rank: string, version?: number) {
     if(this.appChatsManager.isChannel(chatId)) {
-      this.apiManager.clearCache('channels.getParticipants', (params) => (params.channel as InputChannel.inputChannel).channel_id === chatId);
+      this.clearChannelParticipantsCache(chatId);
     } else {
       let result: ReturnType<typeof applyChatParticipantRank> | undefined;
       this.modifyCachedFullChat(chatId, (chatFull) => {
@@ -2067,6 +2092,6 @@ export class AppProfileManager extends AppManager {
       } else {
         this.apiUpdatesManager.processUpdateMessage(updates);
       }
-    });
+    }).catch(ignoreChatNotModified);
   }
 }

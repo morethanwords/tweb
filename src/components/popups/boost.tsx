@@ -16,6 +16,7 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import showReassignBoostPopup from '@components/popups/reassignBoost';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import type {BoostReason} from '@components/openBoosts';
 import {createEffect, createSignal, For, JSX, onCleanup} from 'solid-js';
 import {getMiddleware} from '@helpers/middleware';
@@ -141,10 +142,11 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
       );
     };
 
-    const handleErrorType = (type: ErrorType) => {
+    const handleError = (err: ApiError) => {
+      const {type} = err;
       if(type === 'PREMIUM_ACCOUNT_REQUIRED') {
         showPremiumNeeded();
-      } else if(type.includes('FLOOD_WAIT')) {
+      } else if(type?.includes('FLOOD_WAIT')) {
         const wait = +type.split('_')[2];
         confirmationPopup({
           titleLangKey: 'CantBoostTooOften',
@@ -164,6 +166,8 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
             isCancel: true
           }
         });
+      } else {
+        toastError(err, 'boost error', managers);
       }
     };
 
@@ -210,7 +214,12 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
         }
 
         await managers.appBoostsManager.applyBoost(peerId, [availableBoost.slot]);
+      } catch(err) {
+        if(err) handleError(err as ApiError);
+        return false;
+      }
 
+      try {
         const [nextBoosts, nextStatus] = await Promise.all([
           managers.appBoostsManager.getMyBoosts(),
           managers.appBoostsManager.getBoostsStatus(peerId)
@@ -220,7 +229,7 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
         setBoosts(nextBoosts);
         setStatus(nextStatus);
       } catch(err) {
-        handleErrorType((err as ApiError).type);
+        console.error('boost refresh error', err);
       }
 
       return false;

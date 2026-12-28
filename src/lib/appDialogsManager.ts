@@ -2100,6 +2100,8 @@ export class AppDialogsManager {
 
       const openChat = () => setPeerFunc({
         ...chat,
+        // * the chat itself, not its pinned or scheduled messages that may be open over it
+        type: threadId && chat.peerId === rootScope.myId ? ChatType.Saved : ChatType.Chat,
         lastMsgId,
         highlight: searchQuery ? {type: 'search', query: searchQuery} : undefined
       });

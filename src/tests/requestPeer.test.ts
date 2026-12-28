@@ -198,6 +198,37 @@ describe('the chats offered to a bot that asks for admin rights', () => {
     return filterPeerTypeBy(chat);
   }
 
+  async function filterByOwnRights(...flags: Parameters<typeof rights>) {
+    mocks.pick.mockResolvedValue([]);
+    await selectRequestPeers({
+      button: button({_: 'requestPeerTypeChat', pFlags: {}, user_admin_rights: rights(...flags)}),
+      requestingPeerId: BOT_PEER_ID
+    });
+    return mocks.pick.mock.calls[0][0].filterPeerTypeBy;
+  }
+
+  test('for a right asked of the user, only a group whose admin has it, not one where every member does', async() => {
+    const filterPeerTypeBy = await filterByOwnRights('invite_users');
+    expect(filterPeerTypeBy(makeSupergroup())).toBe(false);
+    expect(filterPeerTypeBy(makeSupergroup({admin: {ban_users: true}}))).toBe(false);
+    expect(filterPeerTypeBy(makeSupergroup({admin: {invite_users: true}}))).toBe(true);
+    expect(filterPeerTypeBy(makeSupergroup({creator: true}))).toBe(true);
+  });
+
+  test('a group that is closed is not offered, even to its owner', async() => {
+    const filterPeerTypeBy = await filterByOwnRights('invite_users');
+    const group = {_: 'chat', id: 100, title: 'Team', pFlags: {creator: true}} as any as Chat.chat;
+    expect(filterPeerTypeBy(group)).toBe(true);
+    group.pFlags.deactivated = true;
+    expect(filterPeerTypeBy(group)).toBe(false);
+  });
+
+  test('for no right in particular, a group whose admin the user is', async() => {
+    const filterPeerTypeBy = await filterByOwnRights('other');
+    expect(filterPeerTypeBy(makeSupergroup())).toBe(false);
+    expect(filterPeerTypeBy(makeSupergroup({admin: {ban_users: true}}))).toBe(true);
+  });
+
   test('its owner\'s channel', async() => {
     expect(await offered(rights('post_messages', 'add_admins'), channel({creator: true}))).toBe(true);
   });

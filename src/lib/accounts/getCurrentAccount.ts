@@ -1,6 +1,7 @@
 import {getCurrentAccountFromURL} from '@lib/accounts/getCurrentAccountFromURL';
-import {getSessionOf} from '@lib/accounts/bindManagersToAccount';
+import bindManagersToAccount, {getSessionOf} from '@lib/accounts/bindManagersToAccount';
 import {ActiveAccountNumber} from '@lib/accounts/types';
+import type {AppManagers, TabManagers} from '@lib/managers';
 
 export type AccountSession = {
   readonly accountNumber: ActiveAccountNumber,
@@ -20,6 +21,13 @@ export function getAccountSession(): AccountSession {
 /** The account session `managers` are of, when they are a session's own (bindManagersToSession), or else the tab's now. */
 export function getManagersSession(managers: object): AccountSession {
   return getSessionOf(managers) ?? getAccountSession();
+}
+
+/** For what must be finished in the account it was begun in, even if the tab switches to another one meanwhile: an upload, a save. */
+export function bindManagersToOwnAccount(managers: TabManagers | AppManagers): AppManagers;
+export function bindManagersToOwnAccount<T extends object>(managers: T): T;
+export function bindManagersToOwnAccount(managers: object) {
+  return bindManagersToAccount(managers, getManagersSession(managers).accountNumber);
 }
 
 export function setCurrentAccount(accountNumber: ActiveAccountNumber) {

@@ -1,6 +1,9 @@
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
+import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
+import {AppProfileManager} from '@appManagers/appProfileManager';
 import {FOLDER_ID_ALL} from '@appManagers/constants';
+import pause from '@helpers/schedulers/pause';
 import {Message, Update} from '@layer';
 import {createDialogsStorage, makeDialog} from '@/tests/helpers/dialogsStorage';
 import outputPeer from '@/tests/helpers/outputPeer';
@@ -77,6 +80,42 @@ describe('pinned messages cache invalidation', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(Object.keys(hiddenPinnedMessages)).toEqual([`${OTHER_PEER_ID}`]);
+  });
+
+  it.each([
+    ['newer', 200],
+    ['older', 50]
+  ])('shows a hidden plate again once the full chat names a pin %s than the hidden one', async(_name, mid) => {
+    const {manager, dispatchEvent, hiddenPinnedMessages} = makeManager();
+    const profileManager = Object.assign(new AppProfileManager() as any, {
+      appMessagesManager: manager,
+      appMessagesIdsManager: {generateMessageId: (id: number) => id},
+      rootScope: {dispatchEvent: vi.fn()}
+    });
+    const receiveFullChat = async(pinned_msg_id: number) => {
+      profileManager.saveFullPeer(PEER_ID, {_: 'channelFull', id: PEER_ID.toChatId(), pFlags: {}, pinned_msg_id});
+      await pause(0);
+    };
+
+    await receiveFullChat(100);
+    expect(hiddenPinnedMessages[PEER_ID]).toBe(100);
+
+    await receiveFullChat(mid);
+    expect(hiddenPinnedMessages[PEER_ID]).toBeUndefined();
+    expect(dispatchEvent).toHaveBeenCalledExactlyOnceWith('peer_pinned_messages', {peerId: PEER_ID, mids: [mid], pinned: true});
+  });
+
+  it('keeps the plate of a basic group hidden while the full chat names the same pin', async() => {
+    const {manager, dispatchEvent, hiddenPinnedMessages} = makeManager();
+    const profileManager = Object.assign(new AppProfileManager() as any, {
+      appMessagesManager: manager,
+      appMessagesIdsManager: new AppMessagesIdsManager(),
+      rootScope: {dispatchEvent: vi.fn()}
+    });
+    profileManager.saveFullPeer(PEER_ID, {_: 'chatFull', id: PEER_ID.toChatId(), pFlags: {}, pinned_msg_id: 100});
+    await pause(0);
+    expect(hiddenPinnedMessages[PEER_ID]).toBe(100);
+    expect(dispatchEvent).not.toHaveBeenCalled();
   });
 
   it('leaves the cache alone for other peers when flushing storages', () => {

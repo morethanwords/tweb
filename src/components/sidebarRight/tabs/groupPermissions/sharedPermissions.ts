@@ -18,6 +18,7 @@ import throttle from '@helpers/schedulers/throttle';
 import {PopupPeerButton} from '@components/popups/peer';
 import noop from '@helpers/noop';
 import confirmationPopup, {ConfirmationPopupRejectReason} from '@components/confirmationPopup';
+import toastError from '@components/toastError';
 import toggleDisability from '@helpers/dom/toggleDisability';
 import {isParticipantCreator} from '@lib/appManagers/utils/chats/isParticipantAdmin';
 import {CHAT_LEGACY_ADMIN_RIGHTS} from '@lib/appManagers/utils/chats/constants';
@@ -174,18 +175,6 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
   protected defaultBannedRights: ChatAdminRights;
   protected restrictionText: LangPackKey;
 
-  protected static CHAT_LEGACY_ADMIN_RIGHTS: ChatAdminRights = {
-    _: 'chatAdminRights',
-    pFlags: {
-      change_info: true,
-      delete_messages: true,
-      ban_users: true,
-      invite_users: true,
-      pin_messages: true,
-      manage_call: true
-    }
-  };
-
   constructor(private options: {
     chatId: ChatId,
     listenerSetter: ListenerSetter,
@@ -198,6 +187,8 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
     fields?: AdministratorRightsCheckboxFieldsField[],
     canGrant?: (right: ChatRights) => boolean,
     preserveUnhandledRights?: boolean,
+    /** What the admin has now, when `rights` offers more than that: a right with no box is kept, never given */
+    existingRights?: ChatAdminRights,
     isBot?: boolean
   }) {
     super({
@@ -215,6 +206,9 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
     const isBroadcast = !!(chat as Chat.channel)?.pFlags.broadcast;
     const isForum = !!(chat as Chat.channel)?.pFlags.forum;
     const rights = this.rights = options.rights ?? (options.participant ? options.participant.admin_rights : undefined);
+
+    // * an admin gives only what is their own, not what every member has (desktop, Android)
+    const ownRights = chat?.pFlags.creator ? undefined : chat?.admin_rights;
 
     const manageMessagesNested: AdministratorRightsCheckboxFieldsField[] | undefined = isBroadcast ? [
       {flags: ['post_messages'], text: 'EditAdminPostMessages'},
@@ -251,7 +245,8 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
       isBroadcast && {flags: ['invite_users'], text: 'Channel.EditAdmin.PermissionInviteSubscribers'},
       isBroadcast && {flags: ['manage_direct_messages'], text: 'Channel.EditAdmin.ManageDirectMessages'},
       !isBroadcast && {flags: ['anonymous'], text: 'EditAdminSendAnonymously', checked: rights ? undefined : false},
-      {flags: ['add_admins'], text: 'EditAdminAddAdmins', checked: rights ? undefined : isCreator}
+      {flags: ['add_admins'], text: 'EditAdminAddAdmins', checked: rights ? undefined : isCreator},
+      isBroadcast && {flags: ['ban_users'], text: 'EditAdminBanUsers'}
     ];
 
     const map: {[action in ChatRights]?: AdministratorRightsCheckboxFieldsField} = {};
@@ -263,7 +258,7 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
       map[mainFlag] = info;
       info.checked ??= options.canGrant ?
         !!rights?.pFlags[mainFlag as keyof ChatAdminRights['pFlags']] :
-        hasRights(chat, mainFlag, rights);
+        hasRights(chat, mainFlag, rights ?? ownRights);
     });
 
     const manageMessagesParent = map[manageMessagesNestedKey];
@@ -290,7 +285,7 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
         info.restrictionText = 'EditAdminCantEdit';
       } else if(options.canGrant ?
         !options.canGrant(mainFlag) :
-        (isCreator && !CREATOR_EXCEPTIONS.has(mainFlag as ChatRights)) || !hasRights(chat, mainFlag)
+        (isCreator && !CREATOR_EXCEPTIONS.has(mainFlag as ChatRights)) || !hasRights(chat, mainFlag, ownRights)
       ) {
         info.restrictionText = 'EditCantEditPermissions';
       }
@@ -320,7 +315,7 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
     let rights: ChatAdminRights = {
       _: 'chatAdminRights',
       pFlags: this.options.preserveUnhandledRights ?
-        {...this.rights?.pFlags} :
+        {...(this.options.existingRights ?? this.rights)?.pFlags} :
         {}
     };
 
@@ -347,16 +342,17 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
       rights.pFlags.manage_linked_peers = true;
     }
 
-    if(
-      this.options.chat?._ === 'chat' &&
-      deepEqual(rights, ChatAdministratorRights.CHAT_LEGACY_ADMIN_RIGHTS)
-    ) {
-      rights = CHAT_LEGACY_ADMIN_RIGHTS;
-    }
-
     // Keep the participant an administrator even when every visible right is
     // disabled. An actually empty rights object is reserved for dismissal.
     rights.pFlags.other = true;
+
+    // a basic group's form has no switch for the topics
+    if(
+      this.options.chat?._ === 'chat' &&
+      deepEqual({...rights, pFlags: {...rights.pFlags, manage_topics: true}}, CHAT_LEGACY_ADMIN_RIGHTS)
+    ) {
+      rights = CHAT_LEGACY_ADMIN_RIGHTS;
+    }
 
     return rights;
   }
@@ -365,11 +361,12 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
 type CreateSolidTabStateProps = {
   tab: SliderSuperTab,
   save: () => Promise<any>,
+  getErrorLangKey?: (err: ApiError) => LangPackKey,
   alwaysShowSave?: boolean,
   unsavedConfirmationProps?: Partial<Pick<Parameters<typeof confirmationPopup>[0], 'titleLangKey' | 'descriptionLangKey' | 'button'>>
 };
 
-export const createSolidTabState = <StateStore extends object>({tab, save, alwaysShowSave, unsavedConfirmationProps = {}}: CreateSolidTabStateProps) => createRoot((dispose) => {
+export const createSolidTabState = <StateStore extends object>({tab, save, getErrorLangKey, alwaysShowSave, unsavedConfirmationProps = {}}: CreateSolidTabStateProps) => createRoot((dispose) => {
   tab.middlewareHelper.get().onDestroy(dispose);
 
   const initialState: StateStore = {} as any;
@@ -407,6 +404,11 @@ export const createSolidTabState = <StateStore extends object>({tab, save, alway
       tab.close();
     } catch(err) {
       setSaving(false);
+      // * a confirmation cancelled inside `save` rejects with nothing
+      if(err) {
+        toastError(err as ApiError, 'tab save error', tab.managers, getErrorLangKey?.(err as ApiError));
+      }
+
       throw err;
     }
   };
@@ -459,6 +461,7 @@ export const createSolidTabState = <StateStore extends object>({tab, save, alway
       Object.assign(initialState, state);
     },
 
+    saved: initialState as Readonly<StateStore>,
     store,
     set,
     saveIcon,

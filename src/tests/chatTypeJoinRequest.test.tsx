@@ -4,6 +4,7 @@ import {toastNew} from '@/tests/mocks/toastSpy';
 import type {Chat, ChatFull, Username} from '@layer';
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
+import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import simulateEvent from '@helpers/dom/dispatchEvent';
@@ -15,6 +16,8 @@ const {mirroredChats, apiManagerProxy} = vi.hoisted(() => {
   return {mirroredChats, apiManagerProxy: {getChat: (id: ChatId) => mirroredChats[id]}};
 });
 vi.mock('@lib/apiManagerProxy', () => ({default: apiManagerProxy}));
+const {showLimitPopup, confirmationPopup} = vi.hoisted(() => ({showLimitPopup: vi.fn(), confirmationPopup: vi.fn()}));
+vi.mock('@components/confirmationPopup', () => ({default: confirmationPopup}));
 
 let ChatType: typeof import('@components/sidebarRight/tabs/chatType')['default'];
 let renderSolidJSTab: typeof import('@components/solidJsTabs/scaffoldSolidJSTab')['renderSolidJSTab'];
@@ -23,7 +26,7 @@ beforeAll(async() => {
   stubBrowserGlobals();
   ChatType = (await import('@components/sidebarRight/tabs/chatType')).default;
   ({renderSolidJSTab} = await import('@components/solidJsTabs/scaffoldSolidJSTab'));
-  (await import('@lib/solidjs/hotReloadGuardProvider')).registerHotReloadGuard({apiManagerProxy} as any);
+  (await import('@lib/solidjs/hotReloadGuardProvider')).registerHotReloadGuard({apiManagerProxy, showLimitPopup} as any);
 }, 60_000);
 
 let dispose: VoidFunction;
@@ -31,11 +34,17 @@ afterEach(() => {
   dispose?.();
   document.body.replaceChildren();
   toastNew.mockClear();
+  showLimitPopup.mockClear();
+  confirmationPopup.mockReset();
 });
 
 const CHAT_ID = 300 as ChatId;
 
-async function open(chat: Partial<Chat.channel>) {
+async function open(chat: Partial<Chat.channel>, {invites = [], linkedChatId, getChatInviteLink}: {
+  linkedChatId?: ChatId,
+  invites?: number[] | Promise<number[]>,
+  getChatInviteLink?: () => Promise<string>
+} = {}) {
   mirroredChats[CHAT_ID] = {
     _: 'channel',
     id: CHAT_ID,
@@ -51,7 +60,10 @@ async function open(chat: Partial<Chat.channel>) {
     id: CHAT_ID,
     pFlags: {},
     about: '',
-    exported_invite: {_: 'chatInviteExported', pFlags: {permanent: true}, link: 'https://t.me/+link', admin_id: 1, date: 0}
+    linked_chat_id: linkedChatId,
+    exported_invite: getChatInviteLink ?
+      undefined :
+      {_: 'chatInviteExported', pFlags: {permanent: true}, link: 'https://t.me/+link', admin_id: 1, date: 0}
   } as ChatFull.channelFull;
 
   const appChatsManager = {
@@ -70,13 +82,16 @@ async function open(chat: Partial<Chat.channel>) {
 
   const appProfileManager = {
     getCachedFullChat: async() => chatFull,
+    getChatInviteLink,
     toggleNoForwards: vi.fn()
   };
 
   const content = document.body.appendChild(document.createElement('div'));
   const tab = {
     payload: {chatId: CHAT_ID, chatFull},
-    managers: {appChatsManager, appProfileManager},
+    managers: {appChatsManager, appProfileManager, appChatInvitesManager: {
+      getAdminsWithInvites: async() => ({admins: (await invites).map((invites_count) => ({invites_count}))})
+    }},
     container: document.createElement('div'),
     title: document.createElement('div'),
     content,
@@ -102,6 +117,10 @@ async function open(chat: Partial<Chat.channel>) {
     approvalOn: getSwitch('ChannelSettingsJoinRequest').checked,
     saveShown: canSave(),
     canSave,
+    content,
+    leave: () => tab.middlewareHelper.destroy(),
+    close: tab.close,
+    pressSave: () => simulateClickEvent(saveButton),
     save: async() => {
       simulateClickEvent(saveButton);
       await vi.waitFor(() => expect(tab.close).toHaveBeenCalled());
@@ -146,13 +165,13 @@ describe('a group\'s type screen', () => {
     expect(shown.canSave()).toBe(true);
   });
 
-  test('has no approval switch for a private group', async() => {
-    const shown = await open({});
-    expect(shown).toMatchObject({approvalShown: false, saveShown: false});
+  test('has the approval switch for a private supergroup, on when it was turned on elsewhere', async() => {
+    const shown = await open({pFlags: {join_request: true}});
+    expect(shown).toMatchObject({approvalShown: true, approvalOn: true, saveShown: false});
   });
 
-  test('leaves the approval of a private group, turned on elsewhere, as it is', async() => {
-    const shown = await open({pFlags: {join_request: true}});
+  test('has no approval switch for a private basic group, which it would turn into a supergroup', async() => {
+    const shown = await open({_: 'chat'} as any);
     expect(shown).toMatchObject({approvalShown: false, saveShown: false});
   });
 
@@ -164,11 +183,21 @@ describe('a group\'s type screen', () => {
     shown.getSwitch('ChannelSettingsJoinRequest').click();
     await shown.save();
     expect(shown.appChatsManager.updateUsername).toHaveBeenCalledWith(CHAT_ID, 'newgroup');
-    expect(shown.appChatsManager.toggleJoinRequest).toHaveBeenCalledExactlyOnceWith(CHAT_ID, true);
+    expect(shown.appChatsManager.toggleJoinRequest).toHaveBeenCalledExactlyOnceWith(CHAT_ID, true, {applyToInvites: false});
   });
 
-  test('does not turn the approval on for a group left private', async() => {
-    const shown = await open({});
+  test('leaves alone the approval of a channel\'s discussion group, hidden while anyone may write there', async() => {
+    const shown = await open({pFlags: {join_request: true}}, {linkedChatId: 400 as ChatId});
+    expect(shown).toMatchObject({approvalShown: false, approvalOn: true, saveShown: false});
+    shown.getSwitch('ChannelSettingsJoinToSend').click();
+    expect(shown.getSwitch('ChannelSettingsJoinRequest').checked).toBe(true);
+    await shown.save();
+    expect(shown.appChatsManager.toggleJoinToSend).toHaveBeenCalledExactlyOnceWith(CHAT_ID, true);
+    expect(shown.appChatsManager.toggleJoinRequest).not.toHaveBeenCalled();
+  });
+
+  test('does not turn the approval on for a basic group left private', async() => {
+    const shown = await open({_: 'chat'} as any);
     shown.choose('public');
     shown.getSwitch('ChannelSettingsJoinRequest').click();
     shown.choose('private');
@@ -182,7 +211,7 @@ describe('a group\'s type screen', () => {
     updateChat({title: 'Renamed'});
     expect(shown.getSwitch('ChannelSettingsJoinRequest').checked).toBe(true);
     await shown.save();
-    expect(shown.appChatsManager.toggleJoinRequest).toHaveBeenCalledWith(CHAT_ID, true);
+    expect(shown.appChatsManager.toggleJoinRequest).toHaveBeenCalledWith(CHAT_ID, true, {applyToInvites: false});
   });
 
   test('follows the approval another admin turned on when it was not touched here', async() => {
@@ -241,5 +270,136 @@ describe('a group\'s type screen', () => {
     const shown = await open({usernames});
     shown.typeLink('');
     expect(shown.canSave()).toBe(false);
+  });
+
+  test.each([
+    ['a supergroup', {}],
+    ['a basic group', {_: 'chat'} as any]
+  ])('saves nothing of %s made public without a link', async(_, chat) => {
+    const shown = await open(chat);
+    shown.choose('public');
+    shown.getSwitch('ChannelSettingsJoinRequest').click();
+    shown.pressSave();
+    await pause(0);
+    expect(shown.appChatsManager.toggleJoinRequest).not.toHaveBeenCalled();
+    expect(shown.close).not.toHaveBeenCalled();
+    expect(shown.content.querySelector('.input-field-input.error')).not.toBeNull();
+  });
+
+  test('saves nothing of a link changed since it was checked', async() => {
+    const shown = await open({_: 'chat'} as any);
+    shown.choose('public');
+    shown.typeLink('newgroup');
+    await vi.waitFor(() => expect(shown.canSave()).toBe(true));
+    shown.appChatsManager.checkUsername.mockReturnValue(new Promise(() => {}));
+    shown.typeLink('newgroup1');
+    shown.pressSave();
+    await pause(0);
+    expect(shown.appChatsManager.migrateChat).not.toHaveBeenCalled();
+    expect(shown.appChatsManager.updateUsername).not.toHaveBeenCalled();
+    expect(shown.close).not.toHaveBeenCalled();
+  });
+
+  test('tells of the limit when the link is saved', async() => {
+    const shown = await open({});
+    shown.choose('public');
+    shown.typeLink('newgroup');
+    await vi.waitFor(() => expect(shown.canSave()).toBe(true));
+    shown.appChatsManager.updateUsername.mockRejectedValue({type: 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH'});
+    shown.pressSave();
+    await vi.waitFor(() => expect(showLimitPopup).toHaveBeenCalledExactlyOnceWith('links'));
+    expect(toastNew).not.toHaveBeenCalled();
+    expect(shown.close).not.toHaveBeenCalled();
+  });
+
+  test('tells of the limit of public links and goes back to private', async() => {
+    const shown = await open({});
+    shown.appChatsManager.checkUsername.mockRejectedValue({type: 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH'});
+    shown.choose('public');
+    shown.typeLink('newgroup');
+    await vi.waitFor(() => expect(showLimitPopup).toHaveBeenCalledExactlyOnceWith('links'));
+    expect(shown.content.querySelector<HTMLInputElement>('input[type=radio][value=private]')!.checked).toBe(true);
+    expect(shown.content.querySelector('input[name=group-public-link]')!.closest('.hide')).not.toBeNull();
+  });
+
+  test('says nothing of the limit once the screen was left', async() => {
+    const checked = deferredPromise<boolean>();
+    const shown = await open({});
+    shown.appChatsManager.checkUsername.mockReturnValue(checked);
+    shown.choose('public');
+    shown.typeLink('newgroup');
+    await vi.waitFor(() => expect(shown.appChatsManager.checkUsername).toHaveBeenCalled());
+    shown.leave();
+    checked.reject({type: 'CHANNELS_ADMIN_PUBLIC_TOO_MUCH'});
+    await pause(0);
+    expect(showLimitPopup).not.toHaveBeenCalled();
+  });
+
+  test('opens for a group that has no invite link yet, and shows the link once it is made', async() => {
+    const made = deferredPromise<string>();
+    const {content} = await open({}, {getChatInviteLink: () => made});
+    expect(content.textContent).toContain('MegaPublic');
+    made.resolve('https://t.me/+made');
+    await vi.waitFor(() => expect(content.textContent).toContain('https://t.me/+made'));
+  });
+
+  describe('asks about the links already given out', () => {
+    const turnOn = async(invites: number[] | Promise<number[]>, chat: Partial<Chat.channel> = {}) => {
+      const shown = await open(chat, {invites});
+      shown.getSwitch('ChannelSettingsJoinRequest').click();
+      return shown;
+    };
+
+    test.each([
+      ['told to', () => Promise.resolve(), true],
+      ['told not to', () => Promise.reject('canceled'), false]
+    ])('and changes them only as answered: %s', async(_, answer, applyToInvites) => {
+      confirmationPopup.mockImplementationOnce(answer);
+      const shown = await turnOn([2, 1]);
+      await shown.save();
+      expect(confirmationPopup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({descriptionLangArgs: [3], rejectWithReason: true}));
+      expect(shown.appChatsManager.toggleJoinRequest).toHaveBeenCalledExactlyOnceWith(CHAT_ID, true, {applyToInvites});
+    });
+
+    test('and saves nothing when closed unanswered', async() => {
+      confirmationPopup.mockImplementationOnce(() => Promise.reject('closed'));
+      const shown = await turnOn([1]);
+      shown.pressSave();
+      await vi.waitFor(() => expect(confirmationPopup).toHaveBeenCalled());
+      await pause(0);
+      expect(shown.appChatsManager.toggleJoinRequest).not.toHaveBeenCalled();
+      expect(shown.close).not.toHaveBeenCalled();
+      expect(toastNew).not.toHaveBeenCalled();
+      expect(shown.content.querySelector<HTMLButtonElement>('.btn-corner')!.disabled).toBe(false);
+    });
+
+    test('and saves what was there at the press, not what was chosen while the links were counted', async() => {
+      const counted = deferredPromise<number[]>();
+      const shown = await turnOn(counted, {username: 'publicgroup'});
+      shown.pressSave();
+      shown.choose('private');
+      counted.resolve([]);
+      await vi.waitFor(() => expect(shown.close).toHaveBeenCalled());
+      expect(shown.appChatsManager.makeChannelPrivate).not.toHaveBeenCalled();
+      expect(shown.appChatsManager.toggleJoinRequest).toHaveBeenCalledExactlyOnceWith(CHAT_ID, true, {applyToInvites: false});
+    });
+
+    test('but not over what is open once the screen was left, and saves nothing', async() => {
+      const counted = deferredPromise<number[]>();
+      const shown = await turnOn(counted);
+      shown.pressSave();
+      shown.leave();
+      counted.resolve([1]);
+      await pause(0);
+      expect(confirmationPopup).not.toHaveBeenCalled();
+      expect(shown.appChatsManager.toggleJoinRequest).not.toHaveBeenCalled();
+    });
+
+    test('unless there are none', async() => {
+      const shown = await turnOn([0]);
+      await shown.save();
+      expect(confirmationPopup).not.toHaveBeenCalled();
+      expect(shown.appChatsManager.toggleJoinRequest).toHaveBeenCalledExactlyOnceWith(CHAT_ID, true, {applyToInvites: false});
+    });
   });
 });

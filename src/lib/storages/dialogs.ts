@@ -37,6 +37,7 @@ import {BroadcastEvents} from '@lib/rootScope';
 import assumeType from '@helpers/assumeType';
 import makeError from '@helpers/makeError';
 import callbackify from '@helpers/callbackify';
+import hasOwnAdminRight from '@appManagers/utils/chats/hasOwnAdminRight';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {isDialog, isSavedDialog, isForumTopic, isTopicSkipped} from '@appManagers/utils/dialogs/isDialog';
 import getDialogKey from '@appManagers/utils/dialogs/getDialogKey';
@@ -2488,12 +2489,6 @@ export default class DialogsStorage extends AppManager {
       }
 
       const topicId = this.getForumTopicId(peerId, topic.id);
-      // * a forum not opened yet too: what the topic kept on disk goes, and nothing asks for it again (as tdesktop's
-      // * Forum::applyTopicDeleted)
-      if(this.getForumTopicsCache(peerId).topics.has(topicId)) {
-        this.dropDialogWithEvent(peerId, topicId);
-      }
-
       let deleted = deletedByPeer.get(peerId);
       if(!deleted) deletedByPeer.set(peerId, deleted = []);
       deleted.push(topicId);
@@ -2507,8 +2502,16 @@ export default class DialogsStorage extends AppManager {
 
   /** `deletedTopics` is a permanent in-memory blacklist: only a topic the server answered with as `forumTopicDeleted` goes in, never one an error or a missing record left unknown (a new one may not be queryable by id yet) */
   private markForumTopicsDeleted(peerId: PeerId, cache: ReturnType<DialogsStorage['getForumTopicsCache']>, topicIds: number[]) {
-    topicIds.forEach((topicId) => cache.deletedTopics.add(topicId));
+    topicIds.forEach((topicId) => {
+      // * a forum not opened yet too: what the topic kept on disk goes, and nothing asks for it again (as tdesktop's
+      // * Forum::applyTopicDeleted)
+      cache.deletedTopics.add(topicId);
+      if(topicId !== GENERAL_TOPIC_ID && cache.topics.has(topicId)) {
+        this.dropDialogWithEvent(peerId, topicId);
+      }
+    });
     if(topicIds.length) {
+      this.cachedResults.query = '';
       this.appMessagesManager.deleteKeptOfMessages(peerId, {topics: topicIds});
     }
   }
@@ -2598,8 +2601,28 @@ export default class DialogsStorage extends AppManager {
 
     if(!peerId.isAnyChat()) return false;
 
-    const chatId = peerId.toChatId();
-    return ((this.appChatsManager.getChat(chatId) as Chat.channel).admin_rights ? this.appChatsManager.hasRights(chatId, 'manage_topics') : false);
+    return this.canManageAllTopics(peerId.toChatId());
+  }
+
+  private canManageAllTopics(chatId: ChatId) {
+    // * asked of admins only: a member's 'manage_topics' is the right to make topics
+    return hasOwnAdminRight(this.appChatsManager.getChat(chatId), 'manage_topics');
+  }
+
+  /** What a topic's menu may offer. Pinning takes the admin's right even for one's own topic, deleting takes the right to delete messages */
+  public getTopicRights(topic: ForumTopic) {
+    const canManage = this.canManageTopic(topic);
+    const {peerId} = topic;
+    const isChat = !!peerId?.isAnyChat();
+    return {
+      canManage,
+      canPin: canManage && (!isChat || this.canManageAllTopics(peerId!.toChatId())),
+      // * one still being made has no id at the server yet
+      canDelete: topic.id !== GENERAL_TOPIC_ID && !isTempId(topic.id) && (
+        !!topic.pFlags.my ||
+        (isChat ? this.appChatsManager.hasRights(peerId!.toChatId(), 'delete_messages') : canManage)
+      )
+    };
   }
 
   public canReopenTopic(peerId: PeerId, threadId: number) {

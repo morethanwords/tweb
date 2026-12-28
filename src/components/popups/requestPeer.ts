@@ -18,7 +18,8 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 const COMMON_CHATS_LIMIT = 100;
 
 function holdsAdminRights(held: ChatAdminRights | undefined, wanted: ChatAdminRights) {
-  return !!held && (Object.keys(wanted.pFlags) as BotAdminRight[]).every((right) => !wanted.pFlags[right] || held.pFlags[right]);
+  // * any admin has `other`, whether or not the server says it beside the other rights (tdlib)
+  return !!held && (Object.keys(wanted.pFlags) as BotAdminRight[]).every((right) => !wanted.pFlags[right] || right === 'other' || held.pFlags[right]);
 }
 
 function canGrantBotAdminRights(chat: MTChat.chat | MTChat.channel, rights: ChatAdminRights) {

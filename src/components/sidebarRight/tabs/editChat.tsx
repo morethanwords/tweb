@@ -12,6 +12,7 @@ import {
 } from 'solid-js';
 import {Portal} from 'solid-js/web';
 import {ChatRights} from '@appManagers/appChatsManager';
+import hasOwnAdminRight from '@appManagers/utils/chats/hasOwnAdminRight';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import getParticipantsCount from '@appManagers/utils/chats/getParticipantsCount';
 import getForumLayout, {ForumLayout} from '@appManagers/utils/chats/getForumLayout';
@@ -180,11 +181,22 @@ function EditChatForm(props: {
   const canChangePermissions = () => hasRights(chat(), 'change_permissions');
   const canToggleForum = () => hasRights(chat(), 'toggle_forum');
   const canChangeInfo = () => hasRights(chat(), 'change_info');
+  // * the reactions and the emoji pack take the admin's own right, not one every member has (tdesktop)
+  const hasOwnChangeInfo = () => hasOwnAdminRight(chat(), 'change_info');
   const canDeleteChat = () => hasRights(chat(), 'delete_chat');
   const canPostMessages = () => hasRights(chat(), 'post_messages');
   const canManageInviteLinks = () => hasRights(chat(), 'invite_links');
-  const canInviteUsers = () => hasRights(chat(), 'invite_users');
   const linkedChatId = () => channelFull()?.linked_chat_id;
+  const isPublic = () => !!channel() && !!getPeerActiveUsernames(channel()!)[0];
+  // the history of a forum and of a public, linked or located group is always open to new members
+  const canChangeHistoryVisibility = () => channel() ?
+    isMegagroup() &&
+      canChangePermissions() &&
+      !isForum() &&
+      !isPublic() &&
+      !linkedChatId() &&
+      channelFull()?.location?._ !== 'channelLocation' :
+    canChangeType();
   const linkedCommunityId = () => channel()?.linked_community_id?.toChatId();
   const activeReactionEmoticons = props.data.availableReactions
     .filter((reaction) => !reaction.pFlags.inactive)
@@ -210,14 +222,14 @@ function EditChatForm(props: {
       !isBroadcast();
   });
   const showDiscussion = createMemo(() => {
-    return isAdmin() && (isBroadcast() || !!linkedChatId());
+    return isAdmin() && (!!linkedChatId() || (isBroadcast() && canChangeInfo()));
   });
   const isMegagroup = () => !!channel()?.pFlags.megagroup;
   const showGroupStickers = createMemo(() => {
     return isMegagroup() && !!channelFull()?.pFlags?.can_set_stickers;
   });
   const showGroupEmojiPack = createMemo(() => {
-    return isMegagroup() && canChangeInfo() && isAdmin();
+    return isMegagroup() && hasOwnChangeInfo();
   });
   const emojiPackRequiredLevel = () => props.data.appConfig.group_emoji_stickers_level_min ?? 0;
   const emojiPackLevelMissing = createMemo(() => {
@@ -229,8 +241,7 @@ function EditChatForm(props: {
   const hasMainSettings = createMemo(() => {
     return canChangeType() ||
       canManageInviteLinks() ||
-      (canInviteUsers() && isAdmin()) ||
-      (canChangeInfo() && isAdmin()) ||
+      hasOwnChangeInfo() ||
       (canChangePermissions() && !isBroadcast() && !isBroadcastGroup()) ||
       showDiscussion() ||
       (isAdmin() && isChannel()) ||
@@ -241,7 +252,7 @@ function EditChatForm(props: {
       return 'ForumToggleDescription';
     }
 
-    if(isAdmin()) {
+    if(isBroadcast() ? showDiscussion() : isAdmin()) {
       return 'DiscussionInfo';
     }
   });
@@ -447,7 +458,7 @@ function EditChatForm(props: {
       });
     } catch(error) {
       setTopics(!value);
-      console.error('toggleForum error', error);
+      if(error) toastError(error as ApiError, 'toggleForum error', tab.managers);
     } finally {
       setTopicsBusy(false);
     }
@@ -513,7 +524,7 @@ function EditChatForm(props: {
       await tab.managers.appChatsManager.toggleAutotranslation(chatId(), value);
     } catch(error) {
       setAutotranslation(!value);
-      console.error('toggleAutotranslation error', error);
+      toastError(error as ApiError, 'toggleAutotranslation error', tab.managers);
     } finally {
       setAutotranslationBusy(false);
     }
@@ -526,7 +537,7 @@ function EditChatForm(props: {
       await tab.managers.appChatsManager.toggleSignatures(chatId(), value, profiles);
     } catch(error) {
       setSignMessages(!value);
-      console.error('toggleSignatures error', error);
+      toastError(error as ApiError, 'toggleSignatures error', tab.managers);
     } finally {
       setSignaturesBusy(false);
     }
@@ -537,7 +548,7 @@ function EditChatForm(props: {
       await tab.managers.appChatsManager.toggleSignatures(chatId(), signMessages(), value);
     } catch(error) {
       setShowProfiles(!value);
-      console.error('toggle signature profiles error', error);
+      toastError(error as ApiError, 'toggle signature profiles error', tab.managers);
     } finally {
       setSignaturesBusy(false);
     }
@@ -550,7 +561,7 @@ function EditChatForm(props: {
       });
     } catch(error) {
       setShowChatHistory(!value);
-      console.error('togglePreHistoryHidden error:', error);
+      if(error) toastError(error as ApiError, 'togglePreHistoryHidden error:', tab.managers);
     } finally {
       setHistoryBusy(false);
     }
@@ -696,15 +707,10 @@ function EditChatForm(props: {
             }}>
               <Row.Icon icon="lock_filled" />
               <Row.Title>{i18n(isBroadcast() ? 'ChannelType' : 'GroupType')}</Row.Title>
-              <Row.Subtitle>{i18n((() => {
-                const currentChannel = channel();
-                const isPublic = !!currentChannel && !!getPeerActiveUsernames(currentChannel)[0];
-                if(isBroadcast()) {
-                  return isPublic ? 'TypePublic' : 'TypePrivate';
-                }
-
-                return isPublic ? 'TypePublicGroup' : 'TypePrivateGroup';
-              })())}</Row.Subtitle>
+              <Row.Subtitle>{i18n(isBroadcast() ?
+                (isPublic() ? 'TypePublic' : 'TypePrivate') :
+                (isPublic() ? 'TypePublicGroup' : 'TypePrivateGroup')
+              )}</Row.Subtitle>
             </Row>
           </Show>
 
@@ -721,7 +727,7 @@ function EditChatForm(props: {
             </Row>
           </Show>
 
-          <Show when={canInviteUsers() && isAdmin() && !!chatFull().requests_pending}>
+          <Show when={canManageInviteLinks() && !!chatFull().requests_pending}>
             <Row clickable={() => {
               tab.slider.createTab(hotReloadGuard.tabs.AppChatRequestsTab).open(chatId());
             }}>
@@ -731,7 +737,7 @@ function EditChatForm(props: {
             </Row>
           </Show>
 
-          <Show when={canChangeInfo() && isAdmin()}>
+          <Show when={hasOwnChangeInfo()}>
             <Row clickable={() => {
               tab.slider.createTab(hotReloadGuard.tabs.AppChatReactionsTab).open({chatId: chatId()});
             }}>
@@ -957,7 +963,7 @@ function EditChatForm(props: {
         </Section>
       </Show>
 
-      <Show when={!isBroadcast() && canChangeType()}>
+      <Show when={canChangeHistoryVisibility()}>
         <Section>
           <Row disabled={historyBusy()}>
             <Row.CheckboxFieldToggle>

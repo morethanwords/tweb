@@ -2,7 +2,7 @@ import {Chat, ChatFull, StickerSet} from '@layer';
 import ListenerSetter from '@helpers/listenerSetter';
 import rootScope from '@lib/rootScope';
 import getGroupStickerSet from '@appManagers/utils/chats/getGroupStickerSet';
-import hasRights from '@appManagers/utils/chats/hasRights';
+import hasOwnAdminRight from '@appManagers/utils/chats/hasOwnAdminRight';
 import type {ReadingManagers} from '@lib/managers';
 
 /** Not the set's id: the same set may sit in the user's own list, and the install / delete / reorder events address those by id. */
@@ -70,12 +70,11 @@ export default class GroupSetController {
     ]);
 
     const set = getGroupStickerSet(chatFull, this.options.isEmoji);
-    // `change_info` alone reads a plain member's default rights and answers true for anyone: establish admin-ness first (tdesktop's canEditEmoji).
+    // The admin's own `change_info`, not one every member has (tdesktop's canEditEmoji).
     // Only a supergroup can carry a pack
     const canEdit = this.options.isEmoji ?
       !!(chat as Chat.channel).pFlags?.megagroup &&
-        hasRights(chat, 'just_admin') &&
-        hasRights(chat, 'change_info') :
+        hasOwnAdminRight(chat, 'change_info') :
       !!(chatFull as ChatFull.channelFull)?.pFlags?.can_set_stickers;
 
     if(!set) {

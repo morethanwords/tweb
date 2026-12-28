@@ -58,7 +58,7 @@ vi.mock('@components/popups/pickUser', () => ({
     mocks.pickers.push(options);
   }
 }));
-vi.mock('@components/addChatUsers', () => ({getAddMembersErrorLangKey: () => 'Error.AnError'}));
+vi.mock('@components/addMembersErrorLangKey', () => ({default: () => 'Error.AnError'}));
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: async() => document.createElement('span')}));
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({

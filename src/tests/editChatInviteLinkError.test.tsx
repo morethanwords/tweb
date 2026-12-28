@@ -82,14 +82,17 @@ const unmount = () => {
   document.body.replaceChildren();
 };
 
-const mount = async({invite, isBroadcast = false}: {invite?: any, isBroadcast?: boolean} = {}) => {
+const mount = async({invite, isBroadcast = false, chat = {}}: {invite?: any, isBroadcast?: boolean, chat?: any} = {}) => {
   unmount();
   exportChatInvite = vi.fn();
   editExportedChatInvite = vi.fn().mockResolvedValue({_: 'messages.exportedChatInvite', invite});
   mocks.tab = {
     payload: {chatId: 100 as ChatId, invite},
     managers: {
-      appChatsManager: {isBroadcast: async() => isBroadcast},
+      appChatsManager: {
+        isBroadcast: async() => isBroadcast,
+        getChat: async() => ({_: 'channel', pFlags: {}, ...chat})
+      },
       apiManager: {getAppConfig: async() => ({})},
       appChatInvitesManager: {exportChatInvite, editExportedChatInvite}
     },
@@ -201,6 +204,54 @@ describe('an edit of a link that asks an admin to approve each join', () => {
   });
 });
 
+describe('a new link of a group', () => {
+  // A group has no paid links: the approval is the only switch
+  const approveSwitch = () => {
+    const switches = mocks.tab.content.querySelectorAll('input[type="checkbox"]');
+    expect(switches).toHaveLength(1);
+    return switches[0] as HTMLInputElement;
+  };
+
+  test('can ask an admin to approve each join', async() => {
+    await mount();
+    exportChatInvite.mockResolvedValue({_: 'chatInviteExported', link: 'https://t.me/+x'});
+    expect(approveSwitch().disabled).toBe(false);
+    approveSwitch().click();
+    simulateClickEvent(confirmButton());
+
+    await vi.waitFor(() => expect(exportChatInvite).toHaveBeenCalled());
+    expect(exportChatInvite.mock.calls[0][0]).toMatchObject({requestNeeded: true, usageLimit: 0});
+  });
+
+  test.each([
+    ['cannot in a public group anybody can write to', {}, true],
+    ['can in a public group that approves everybody', {join_request: true}, false],
+    ['can in a public group one has to join to write', {join_to_send: true}, false]
+  ])('%s', async(_, pFlags, locked) => {
+    await mount({chat: {username: 'public', pFlags}});
+    expect(approveSwitch().disabled).toBe(locked);
+    expect(mocks.tab.content.textContent.includes('InviteLink.AdminApproval.PublicGroup')).toBe(locked);
+  });
+});
+
+test('of a link with a subscription only the name can be edited', async() => {
+  const invite = {
+    _: 'chatInviteExported',
+    link: 'https://t.me/+x',
+    title: 'Club',
+    pFlags: {},
+    subscription_pricing: {_: 'starsSubscriptionPricing', period: 2592000, amount: 500}
+  };
+  await mount({isBroadcast: true, invite});
+  const ranges = [...mocks.tab.content.querySelectorAll('input[type="range"]')] as HTMLElement[];
+  expect(ranges).toHaveLength(2);
+  expect(ranges.every((range) => range.closest('.hide'))).toBe(true);
+
+  simulateClickEvent(confirmButton());
+  await vi.waitFor(() => expect(mocks.tab.close).toHaveBeenCalled());
+  expect(editExportedChatInvite).toHaveBeenCalledExactlyOnceWith({chatId: 100, link: invite.link, title: 'Club'});
+});
+
 test('saving an invite link that was not touched keeps its whole usage limit', async() => {
   vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({font: '', measureText: () => ({width: 10})} as any);
   const invite = {_: 'chatInviteExported', link: 'https://t.me/+x', usage_limit: 10, usage: 7};
@@ -210,6 +261,60 @@ test('saving an invite link that was not touched keeps its whole usage limit', a
 
   await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
   expect(editExportedChatInvite.mock.calls[0][0]).toMatchObject({link: invite.link, usageLimit: invite.usage_limit});
+});
+
+describe('a number of uses typed in', () => {
+  const invite = {_: 'chatInviteExported', pFlags: {}, link: 'https://t.me/+x', usage_limit: 50};
+  const title = () => Array.from((mocks.tab.content as HTMLElement).querySelectorAll<HTMLElement>('.row'))
+  .find((row) => row.textContent.includes('EditInvitation.NumberOfUsers'))!.querySelector<HTMLElement>('.row-title-right')!;
+  const type = (value: string) => {
+    const field = title().querySelector('input')!;
+    field.value = value;
+    field.dispatchEvent(new Event('input', {bubbles: true}));
+    return field;
+  };
+  const savedLimit = async() => {
+    simulateClickEvent(confirmButton());
+    await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
+    return editExportedChatInvite.mock.calls[0][0].usageLimit;
+  };
+
+  beforeEach(async() => {
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({font: '', measureText: () => ({width: 10})} as any);
+    await mount({invite});
+  });
+
+  test.each([
+    ['20000', 20000],
+    ['۱۲', 12],
+    ['1000000', 99999]
+  ])('%s is saved as %d', async(typed, usageLimit) => {
+    type(typed);
+    expect(await savedLimit()).toBe(usageLimit);
+  });
+
+  test.each(['', '0'])('and erased or a zero is saved as no limit: "%s"', async(typed) => {
+    type(typed);
+    expect(await savedLimit()).toBe(0);
+  });
+
+  test('and erased is shown as no limit once the field is left', () => {
+    type('').dispatchEvent(new FocusEvent('focusout', {bubbles: true}));
+    expect(title().textContent).toBe('EditInvitation.Unlimited');
+    expect(title().querySelector('input')).toBeNull();
+  });
+
+  test('and erased leaves the field empty for another number, pressed again or not', async() => {
+    const field = type('');
+    field.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
+    expect(title().contains(field)).toBe(true);
+    expect(field.value).toBe('');
+
+    type('7');
+    type('70');
+    expect(title().contains(field)).toBe(true);
+    expect(await savedLimit()).toBe(70);
+  });
 });
 
 describe('the expiry, by the server\'s clock', () => {

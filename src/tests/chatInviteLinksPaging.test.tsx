@@ -12,7 +12,8 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 const mocks = vi.hoisted(() => ({
   collected: undefined as Promise<void> | undefined,
-  tab: undefined as any
+  tab: undefined as any,
+  contextMenu: undefined as any
 }));
 
 vi.mock('@components/solidJsTabs/promiseCollector', () => ({
@@ -21,7 +22,25 @@ vi.mock('@components/solidJsTabs/promiseCollector', () => ({
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({
   useSuperTab: () => [mocks.tab]
 }));
-vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({hotReloadGuard: {tabs: {}}}));
+vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
+  hotReloadGuard: {
+    tabs: {},
+    appDialogsManager: {
+      createChatList: () => document.createElement('ul'),
+      addDialogNew: ({peerId, container}: {peerId: PeerId, container: HTMLElement}) => {
+        const listEl = document.createElement('a');
+        listEl.classList.add('chatlist-chat');
+        listEl.dataset.peerId = '' + peerId;
+        container.append(listEl);
+        return {
+          dom: {listEl, titleSpan: document.createElement('span'), lastMessageSpan: document.createElement('span')},
+          toggleDisability: () => () => {},
+          remove: () => listEl.remove()
+        };
+      }
+    }
+  }
+}));
 vi.mock('@lib/lottie/lottieLoader', () => ({
   default: {loadAnimationFromURLManually: vi.fn(), waitForFirstFrame: async() => {}}
 }));
@@ -33,7 +52,21 @@ vi.mock('@lib/langPack', async() => ({
 }));
 vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: (text: string) => text}));
 vi.mock('@lib/richTextProcessor/wrapPlainText', () => ({default: (text: string) => text}));
-vi.mock('@helpers/dom/createContextMenu', () => ({default: () => {}}));
+vi.mock('@helpers/dom/createContextMenu', () => ({
+  default: (options: any) => {
+    mocks.contextMenu = options;
+  }
+}));
+vi.mock('@helpers/date', async(importOriginal) => ({
+  ...await importOriginal<object>(),
+  formatFullSentTime: () => document.createElement('span')
+}));
+vi.mock('@components/appSelectPeers', () => ({default: class {}}));
+vi.mock('@components/sidebarRight/tabs/statistics', () => ({
+  MoreButton: (props: {count: number, callback: () => void}) => (
+    <button class="show-more" onClick={() => props.callback()}>{props.count}</button>
+  )
+}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/toastError', () => ({default: vi.fn()}));
 vi.mock('@components/button', () => ({default: () => document.createElement('button')}));
@@ -49,6 +82,7 @@ vi.mock('@components/sidebarLeft/tabs/inviteLink', () => ({
     constructor(public options: any) {}
     public setUrl(url: string) {
       this.url = url;
+      this.container.dataset.url = url;
     }
   }
 }));
@@ -247,7 +281,11 @@ describe('the invite links tab', () => {
   };
   let pages: ReturnType<typeof pagesOnDemand>;
 
-  const open = async(invites: MessagesExportedChatInvites, invitesRevoked: MessagesExportedChatInvites) => {
+  const open = async(
+    invites: MessagesExportedChatInvites,
+    invitesRevoked: MessagesExportedChatInvites,
+    appProfileManager?: object
+  ) => {
     container = document.createElement('div');
     document.body.append(container);
     scrollable = {
@@ -267,12 +305,13 @@ describe('the invite links tab', () => {
           invites: Promise.resolve(invites),
           invitesRevoked: Promise.resolve(invitesRevoked),
           adminsInvites: false,
-          chatFull: Promise.resolve({_: 'channelFull', exported_invite: invite(0)})
+          chatFull: Promise.resolve({_: 'channelFull', exported_invite: appProfileManager ? undefined : invite(0)})
         }
       },
       managers: {
         appChatsManager: {getChat: async() => ({_: 'channel', id: CHAT_ID})},
-        appChatInvitesManager: {getExportedChatInvites: pages.getExportedChatInvites}
+        appChatInvitesManager: {getExportedChatInvites: pages.getExportedChatInvites},
+        appProfileManager
       },
       container: document.createElement('div'),
       scrollable,
@@ -354,6 +393,26 @@ describe('the invite links tab', () => {
     expect(sectionLinks('InviteLinks.Additional')).toEqual(links(range(1, 3)));
   });
 
+  const mainLink = () => container.querySelector<HTMLElement>('[data-url]')?.dataset.url;
+
+  test('a chat that comes without its main link shows the one it is asked for, once', async() => {
+    const permanent: ChatInvite = {...invite(9), pFlags: {permanent: true}};
+    const getChatInviteLink = vi.fn(async() => permanent.link);
+    await open(page([invite(1), permanent]), page([]), {
+      getChatInviteLink,
+      getChatFull: async() => ({_: 'channelFull', exported_invite: permanent})
+    });
+    expect(getChatInviteLink).toHaveBeenCalledExactlyOnceWith(CHAT_ID);
+    expect(mainLink()).toBe(permanent.link);
+    expect(sectionLinks('InviteLinks.Additional')).toEqual(links([invite(1)]));
+  });
+
+  test('the tab still opens when the main link cannot be made', async() => {
+    const getChatInviteLink = vi.fn().mockRejectedValue({type: 'CHAT_ADMIN_REQUIRED'});
+    await open(page([invite(1)]), page([]), {getChatInviteLink, getChatFull: vi.fn()});
+    expect(sectionLinks('InviteLinks.Additional')).toEqual(links([invite(1)]));
+  });
+
   test('a second press while the screen of a link is there opens no other one', async() => {
     await open(page([invite(0), ...range(1, 3)]), page([]));
     let close: VoidFunction;
@@ -379,5 +438,97 @@ describe('the invite links tab', () => {
     await open(page([invite(0), ...range(1, 3)]), page(range(1001, 1002, true)));
     expect(scrollable.onScrolledBottom).toBeUndefined();
     expect(ManualIntersectionObserverMock.instances).toEqual([]);
+  });
+});
+
+describe('the requests to join by one link', () => {
+  let ChatInviteLinkTab: typeof import('@components/sidebarRight/tabs/chatInviteLink')['default'];
+  beforeAll(async() => {
+    stubBrowserGlobals();
+    ChatInviteLinkTab = (await import('@components/sidebarRight/tabs/chatInviteLink')).default;
+  }, 60_000);
+
+  let dispose: VoidFunction;
+  let container: HTMLElement;
+  let getChatInviteImporters: ReturnType<typeof vi.fn>;
+
+  const userIds = (from: number, to: number) => Array.from({length: to - from + 1}, (_, i) => from + i);
+  const importer = (userId: number) => ({_: 'chatInviteImporter', pFlags: {requested: true}, user_id: userId, date: 100000 - userId});
+
+  // * the server gives those still waiting, after the one named as the offset
+  const open = async(requested: number) => {
+    let waiting = userIds(1, requested);
+    getChatInviteImporters = vi.fn().mockImplementation(async({offsetUserId = 0, limit}: {offsetUserId?: number, limit: number}) => ({
+      count: waiting.length,
+      importers: waiting.filter((userId) => userId > offsetUserId).slice(0, limit).map(importer)
+    }));
+    container = document.createElement('div');
+    document.body.append(container);
+    mocks.tab = {
+      payload: {chatId: CHAT_ID, chatInvite: {...invite(1), requested}, menuButtons: [], actions: {}},
+      managers: {
+        appChatsManager: {
+          isBroadcast: async() => false,
+          hideChatJoinRequest: async(_chatId: ChatId, peerId: PeerId) => {
+            waiting = waiting.filter((userId) => userId !== +peerId);
+          }
+        },
+        appChatInvitesManager: {getChatInviteImporters}
+      },
+      container: document.createElement('div'),
+      scrollable: {container, append: (...nodes: Node[]) => container.append(...nodes)},
+      middlewareHelper: getMiddleware(),
+      listenerSetter: new ListenerSetter()
+    };
+    dispose = render(() => <ChatInviteLinkTab />, document.createElement('div'));
+    await mocks.collected;
+  };
+
+  const rows = () => [...mocks.contextMenu.listenTo.children] as HTMLElement[];
+  const shown = () => rows().map((row) => +row.dataset.peerId!);
+  const moreButton = () => container.querySelector<HTMLElement>('.show-more');
+  const accept = async(row: HTMLElement) => {
+    mocks.contextMenu.findElement({target: row});
+    await mocks.contextMenu.buttons[0].onClick();
+  };
+
+  afterEach(() => {
+    dispose?.();
+    mocks.tab?.middlewareHelper.destroy();
+    document.body.replaceChildren();
+  });
+
+  test('those past the first page come by a button that says how many are left', async() => {
+    await open(PAGE + 20);
+    expect(shown()).toEqual(userIds(1, PAGE));
+    expect(moreButton()?.textContent).toBe('20');
+
+    moreButton()!.click();
+    await vi.waitFor(() => expect(shown()).toEqual(userIds(1, PAGE + 20)));
+    expect(getChatInviteImporters).toHaveBeenLastCalledWith(expect.objectContaining({
+      link: invite(1).link,
+      requested: true,
+      offsetDate: importer(PAGE).date,
+      offsetUserId: PAGE
+    }));
+    await vi.waitFor(() => expect(moreButton()).toBeNull());
+    expect(getChatInviteImporters).toHaveBeenCalledTimes(2);
+  });
+
+  test('those past the first page come by themselves once everyone in it is answered', async() => {
+    await open(PAGE + 20);
+    for(const row of rows()) {
+      await accept(row);
+    }
+
+    await vi.waitFor(() => expect(shown()).toEqual(userIds(PAGE + 1, PAGE + 20)));
+    await vi.waitFor(() => expect(moreButton()).toBeNull());
+    expect(getChatInviteImporters).toHaveBeenCalledTimes(2);
+  });
+
+  test('a page that holds them all has no button', async() => {
+    await open(PAGE);
+    expect(shown()).toEqual(userIds(1, PAGE));
+    expect(moreButton()).toBeNull();
   });
 });

@@ -7,7 +7,10 @@ import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import shake from '@helpers/dom/shake';
 import formatDuration from '@helpers/formatDuration';
 import clamp from '@helpers/number/clamp';
+import {fixLocalDigits} from '@helpers/string/buggedNumbers';
+import replaceNonNumber from '@helpers/string/replaceNonNumber';
 import {i18n, LangPackKey} from '@lib/langPack';
+import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import ButtonCorner from '@components/buttonCorner';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import InputField, {InputState} from '@components/inputField';
@@ -29,6 +32,9 @@ import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import {getServerTime, getServerTimeMs} from '@stores/serverTime';
 import {makeDateFromTimestamp} from '@helpers/date/makeDateFromTimestamp';
 
+// tdlib's member_limit of an invite link
+const MAX_USAGE_LIMIT = 99999;
+
 export function findClosestDifference(array: Array<number>, difference: number) {
   const differences = array.map((value, idx) => {
     return {idx, diff: Math.abs(value - difference)};
@@ -41,6 +47,8 @@ const EditChatInviteLink: Component = () => {
   const [tab] = useSuperTab<typeof AppEditChatInviteLinkTab>();
   const promiseCollector = usePromiseCollector();
   const {chatId, invite} = tab.payload;
+  // Only the name of such a link can be edited, as in tdlib
+  const isSubscription = !!invite?.subscription_pricing;
 
   let nameInputField!: InputField;
   let usersLimitSelector: RangeStepsSelector<number | undefined>;
@@ -54,17 +62,16 @@ const EditChatInviteLink: Component = () => {
   const [paidLink, setPaidLink] = createSignal(false);
   const [paidLinkDisabled, setPaidLinkDisabled] = createSignal(false);
   const [approveNewMembers, setApproveNewMembers] = createSignal(false);
-  const [approveDisabled, setApproveDisabled] = createSignal(false);
-  const [approveCaption, setApproveCaption] = createSignal<JSX.Element>();
+  const [approveLocked, setApproveLocked] = createSignal<LangPackKey>();
+  const approveCaption = () => approveLocked() ||
+    (paidLink() ? 'InviteLink.AdminApproval.Disabled' : 'ApproveNewMembersDescription');
   const [usersLimitHidden, setUsersLimitHidden] = createSignal(false);
 
   const onPaidLinkChange = (checked: boolean) => {
-    setApproveDisabled(checked);
     if(checked) {
       setApproveNewMembers(false);
       setUsersLimitHidden(false);
     }
-    setApproveCaption(i18n(checked ? 'InviteLink.AdminApproval.Disabled' : 'ApproveNewMembersDescription'));
     paidWrapper()?.classList.toggle('hide', !checked);
   };
 
@@ -111,10 +118,12 @@ const EditChatInviteLink: Component = () => {
           const result = await tab.managers.appChatInvitesManager.editExportedChatInvite({
             chatId,
             link: invite.link,
-            expireDate: expireDate === invite.expire_date ? undefined : expireDate,
-            requestNeeded,
             title,
-            usageLimit
+            ...(!isSubscription && {
+              expireDate: expireDate === invite.expire_date ? undefined : expireDate,
+              requestNeeded,
+              usageLimit
+            })
           });
 
           chatInvite = result.invite as ChatInvite;
@@ -142,8 +151,21 @@ const EditChatInviteLink: Component = () => {
       nameInputField.setOriginalValue(invite.title);
     }
 
-    const isBroadcastChat = await tab.managers.appChatsManager.isBroadcast(chatId);
-    const appConfig = await tab.managers.apiManager.getAppConfig();
+    const [isBroadcastChat, chat, appConfig] = await Promise.all([
+      tab.managers.appChatsManager.isBroadcast(chatId),
+      tab.managers.appChatsManager.getChat(chatId),
+      tab.managers.apiManager.getAppConfig()
+    ]);
+
+    // Anybody joins a public chat through its own link, unless the chat itself takes everybody by approval
+    if(
+      chat._ === 'channel' &&
+      getPeerActiveUsernames(chat).length &&
+      !chat.pFlags.join_request &&
+      !chat.pFlags.join_to_send
+    ) {
+      setApproveLocked(isBroadcastChat ? 'InviteLink.AdminApproval.PublicChannel' : 'InviteLink.AdminApproval.PublicGroup');
+    }
 
     if(isBroadcastChat) {
       const wrapper = document.createElement('div');
@@ -154,9 +176,9 @@ const EditChatInviteLink: Component = () => {
         middleware: tab.middlewareHelper.get(),
         onValue: (stars) => {
           if(stars) paidLinkInputField?.setState(InputState.Neutral);
-          const rate = appConfig.stars_usd_sell_rate_x1000;
+          const rate = appConfig.stars_usd_withdraw_rate_x1000;
           rightLabel.replaceChildren(...(stars && rate ? [
-            i18n('InviteLink.Subscription.Price', ['$' + (rate / 1000 * stars / 100).toFixed(2)])
+            i18n('InviteLink.Subscription.Price', [formatStarsIncome(stars, rate)])
           ] : []));
         }
       });
@@ -172,12 +194,11 @@ const EditChatInviteLink: Component = () => {
 
       setIsBroadcast(true);
 
-      const value = !!invite?.subscription_pricing;
-      setPaidLink(value);
-      onPaidLinkChange(value);
+      setPaidLink(isSubscription);
+      onPaidLinkChange(isSubscription);
 
-      if(value) {
-        paidLinkInputField.value = '' + invite.subscription_pricing?.amount;
+      if(isSubscription) {
+        paidLinkInputField.value = '' + invite!.subscription_pricing!.amount;
       }
 
       if(invite) {
@@ -274,17 +295,24 @@ const EditChatInviteLink: Component = () => {
       const [numberTitle, setNumberTitle] = createSignal<JSX.Element>(i18n('EditInvitation.Unlimited'));
 
       const onInput = () => {
-        let originalValue = inputRightNumber.value;
-        const isEmpty = !originalValue.trim();
-        originalValue = originalValue.replace(/\D/g, '');
-
-        const value = clamp(isEmpty ? 0 : +originalValue, stepValues[0], 9999);
-        if(!isEmpty) inputRightNumber.value = '' + value;
+        const number = +replaceNonNumber(fixLocalDigits(inputRightNumber.value));
         ignoreNextSet = true;
+        // An erased limit or a zero is no limit, as in Android; the field stays, at its width, for another number to be typed
+        if(!number) {
+          input.value = '';
+          range.setSteps(steps, steps.length - 1);
+          return;
+        }
+
+        const value = clamp(number, stepValues[0], MAX_USAGE_LIMIT);
+        inputRightNumber.value = '' + value;
         setCustomNumber(value);
       };
 
       tab.listenerSetter.add(input)('input', onInput);
+      tab.listenerSetter.add(input)('focusout', () => {
+        if(!input.value) setNumber();
+      });
 
       const setCustomNumber = (value: number) => {
         const closest = findClosestDifference(stepValues, value);
@@ -331,7 +359,7 @@ const EditChatInviteLink: Component = () => {
       usersLimitContent.append(range.container, row);
 
       tab.listenerSetter.add(row)('mousedown', (e) => {
-        if(!range.value) {
+        if(numberTitle() !== input) {
           setCustomNumber(stepValues[0]);
         }
 
@@ -341,7 +369,6 @@ const EditChatInviteLink: Component = () => {
       });
     }
 
-    // Preserve approval on a group link created by another client even when this editor offers no switch.
     if(invite) {
       const value = !!invite.pFlags?.request_needed;
       setApproveNewMembers(value);
@@ -379,24 +406,24 @@ const EditChatInviteLink: Component = () => {
           </Row>
           {paidWrapper()}
         </Section>
-        <Section caption={approveCaption()}>
-          <Row>
-            <Row.CheckboxFieldToggle>
-              <CheckboxFieldTsx
-                signal={[approveNewMembers, setApproveNewMembers]}
-                toggle
-                disabled={approveDisabled()}
-                onChange={onApproveNewMembersChange}
-              />
-            </Row.CheckboxFieldToggle>
-            <Row.Title>{i18n('ApproveNewMembers')}</Row.Title>
-          </Row>
-        </Section>
       </Show>
-      <Section name="LimitByPeriod" caption="TimeLimitHelp">
+      <Section caption={approveCaption()}>
+        <Row>
+          <Row.CheckboxFieldToggle>
+            <CheckboxFieldTsx
+              signal={[approveNewMembers, setApproveNewMembers]}
+              toggle
+              disabled={!!approveLocked() || paidLink()}
+              onChange={onApproveNewMembersChange}
+            />
+          </Row.CheckboxFieldToggle>
+          <Row.Title>{i18n('ApproveNewMembers')}</Row.Title>
+        </Row>
+      </Section>
+      <Section name="LimitByPeriod" caption="TimeLimitHelp" classList={{hide: isSubscription}}>
         <div ref={timePeriodContent} />
       </Section>
-      <Section name="LimitNumberOfUses" caption="UsesLimitHelp" classList={{hide: usersLimitHidden()}}>
+      <Section name="LimitNumberOfUses" caption="UsesLimitHelp" classList={{hide: usersLimitHidden() || isSubscription}}>
         <div ref={usersLimitContent} />
       </Section>
     </>

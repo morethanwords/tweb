@@ -60,7 +60,7 @@ export default class DialogsContextMenu {
   private threadId?: number;
   private monoforumParentPeerId?: PeerId;
   private dialog?: AnyDialog | MonoforumDialog;
-  private canManageTopics?: boolean;
+  private topicRights?: Awaited<ReturnType<TabManagers['dialogsStorage']['getTopicRights']>>;
   private canDelete = false;
   private canRemoveFromCommunity = false;
   private communityId?: ChatId;
@@ -125,7 +125,7 @@ export default class DialogsContextMenu {
           this.options.useDialogFolder || this.options.recentSearch ?
             (dialog && isDialog(dialog) ? dialog.folder_id ?? 0 : 0) :
             hotReloadGuard.appDialogsManager.filterId;
-        this.canManageTopics = dialog && isForumTopic(dialog) ? await managers.dialogsStorage.canManageTopic(dialog) : undefined;
+        this.topicRights = dialog && isForumTopic(dialog) ? await managers.dialogsStorage.getTopicRights(dialog) : undefined;
         this.canDelete = await this.checkIfCanDelete();
         this.canRemoveFromCommunity = !!communityId &&
           canRemoveCommunityPeer(
@@ -152,7 +152,7 @@ export default class DialogsContextMenu {
         this.filterId =
         this.threadId =
         this.monoforumParentPeerId =
-        this.canManageTopics = undefined;
+        this.topicRights = undefined;
         this.canRemoveFromCommunity = false;
         this.communityId = undefined;
         this.communityDialog = undefined;
@@ -289,7 +289,7 @@ export default class DialogsContextMenu {
           return !dialog.pFlags.pinned;
         }
 
-        if(this.threadId && !this.canManageTopics) {
+        if(this.threadId && !this.topicRights?.canPin) {
           return false;
         }
 
@@ -316,7 +316,7 @@ export default class DialogsContextMenu {
           return !!dialog.pFlags.pinned;
         }
 
-        if(this.threadId && !this.canManageTopics) {
+        if(this.threadId && !this.topicRights?.canPin) {
           return false;
         }
 
@@ -413,21 +413,21 @@ export default class DialogsContextMenu {
       text: 'Hide',
       onClick: this.onHideTopicClick,
       verify: () => {
-        return !!this.canManageTopics && (this.dialog as ForumTopic.forumTopic).id === GENERAL_TOPIC_ID;
+        return !!this.topicRights?.canManage && (this.dialog as ForumTopic.forumTopic).id === GENERAL_TOPIC_ID;
       }
     } : undefined, {
       icon: 'lock',
       text: 'CloseTopic',
       onClick: this.onToggleTopicClick,
       verify: () => {
-        return !!this.peerId && !apiManagerProxy.isBotforum(this.peerId) && !!this.canManageTopics && !(this.dialog as ForumTopic.forumTopic).pFlags.closed;
+        return !!this.peerId && !apiManagerProxy.isBotforum(this.peerId) && !!this.topicRights?.canManage && !(this.dialog as ForumTopic.forumTopic).pFlags.closed;
       }
     }, {
       icon: 'lockoff',
       text: 'RestartTopic',
       onClick: this.onToggleTopicClick,
       verify: () => {
-        return !!this.canManageTopics && !!(this.dialog as ForumTopic.forumTopic).pFlags.closed;
+        return !!this.topicRights?.canManage && !!(this.dialog as ForumTopic.forumTopic).pFlags.closed;
       }
     }, {
       icon: 'dollar_circle',
@@ -558,11 +558,7 @@ export default class DialogsContextMenu {
         return true;
       }
 
-      if(!this.canManageTopics) {
-        return false;
-      }
-
-      return (dialog as ForumTopic.forumTopic).id !== GENERAL_TOPIC_ID;
+      return !!this.topicRights?.canDelete;
     }
 
     return true;

@@ -1,3 +1,4 @@
+import partition from '@helpers/array/partition';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {Chat, MissingInvitee, User} from '@layer';
 import {FormatterArguments, LangPackKey, i18n, join} from '@lib/langPack';
@@ -9,6 +10,8 @@ import showPickUserPopup from '@components/popups/pickUser';
 import SidebarSlider from '@components/slider';
 import {toastNew} from '@components/toast';
 import toastError from '@components/toastError';
+import getAddMembersErrorLangKey from '@components/addMembersErrorLangKey';
+import {showSpamLimit} from '@components/showSendError';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -38,20 +41,41 @@ export async function handleMissingInvitees(
     return;
   }
 
-  let inviteLink: string;
+  // * a toast would stand over the next account
+  const canShow = () => isLive() && !isSessionLeaving(getManagersSession(managers));
+
+  let canShareLink: boolean, inviteLink: string;
   try {
-    inviteLink = await managers.appProfileManager.getChatInviteLink(chatId);
+    canShareLink = await managers.appChatsManager.hasRights(chatId, 'invite_links');
+    if(canShareLink) inviteLink = await managers.appProfileManager.getChatInviteLink(chatId);
   } catch(err) {
-    // * not an admin: the server will not export the link (CHAT_ADMIN_REQUIRED) - nothing to offer, but it is said -
-    // * unless the account is on its way out, where the toast would stand over the next one
-    if(isLive() && !isSessionLeaving(getManagersSession(managers))) {
+    // * no link, nothing to offer, but it is said
+    if(canShow()) {
       toastError(err as ApiError, 'chat invite link failed');
     }
 
     return;
   }
 
-  if(!isLive()) return;
+  if(!canShow()) return;
+  if(!canShareLink) {
+    // * Premium can still add some of them, and is offered below for those alone
+    const [premiumInvitees, linkInvitees] = partition(missingInvitees, (invitee) => !!invitee.pFlags.premium_would_allow_invite);
+    const {length} = linkInvitees;
+    if(length) {
+      const who = length > 1 ? length : await wrapPeerTitle({peerId: linkInvitees[0].user_id.toPeerId(false)});
+      if(!canShow()) return;
+      toastNew({
+        langPackKey: 'InviteViaLink.CantShare',
+        langPackArguments: [length, who],
+        duration: 10000
+      });
+    }
+
+    if(!premiumInvitees.length) return;
+    missingInvitees = premiumInvitees;
+  }
+
   const premiumRequireIds: Set<PeerId> = new Set();
   const canInviteAsPremiumIds: Set<PeerId> = new Set();
   const missingInviteeIds = missingInvitees.map((invitee) => {
@@ -75,7 +99,7 @@ export async function handleMissingInvitees(
 
   if(!isLive()) return;
 
-  const cantSendMessages = premiumRequireIds.size === missingInviteeIds.length;
+  const cantSendMessages = !canShareLink || premiumRequireIds.size === missingInviteeIds.length;
 
   const onPremiumClick = () => {
     hotReloadGuard.showPremiumPopup();
@@ -104,10 +128,16 @@ export async function handleMissingInvitees(
           return;
         }
 
+        const payments = await PaidMessagesInterceptor.prepareStarsForPeers(peerIds, managers);
+        if(!isLive()) return;
+        // * nothing went to anyone: the offer stays, and those who charge can be left out of it
+        if(payments === PAYMENT_REJECTED) throw new Error('the price was declined');
+
         peerIds.forEach((peerId) => {
           managers.appMessagesManager.sendText({
             peerId,
-            text: inviteLink
+            text: inviteLink,
+            confirmedPaymentResult: payments.get(peerId)
           });
         });
 
@@ -122,7 +152,11 @@ export async function handleMissingInvitees(
       initial,
       headerSearch: false,
       noSearch: true,
-      footerButtonProps: {ref: (element) => footerButton = element},
+      footerButtonProps: {
+        ref: (element) => footerButton = element,
+        // * waited for, so that a declined price leaves the picker open
+        callback: () => popup.finalize()
+      },
       chatRightsActions: ['send_messages'],
       autoHeight: cantSendMessages,
       managers
@@ -171,15 +205,13 @@ export async function handleMissingInvitees(
   }
 }
 
-export function getAddMembersErrorLangKey(err: ApiError, isBroadcast: boolean): LangPackKey {
-  switch(err?.type) {
-    case 'USER_PRIVACY_RESTRICTED': return isBroadcast ? 'InviteToChannelError' : 'InviteToGroupError';
-    case 'USER_BOT': return 'CantAddBotAsAdmin';
-    case 'BOTS_TOO_MUCH': return isBroadcast ? 'ChannelUserCantBot' : 'GroupUserCantBot';
-    case 'YOU_BLOCKED_USER': return 'YouBlockedUser';
-    case 'USER_KICKED': return 'AddUserErrorBlacklisted';
-    default: return 'Error.AnError';
+export function showAddMembersError(err: ApiError, isBroadcast: boolean) {
+  if(err?.type === 'PEER_FLOOD') {
+    showSpamLimit('AddMembersError.MutualContactsOnly');
+    return;
   }
+
+  toastError(err, 'add members error', undefined, getAddMembersErrorLangKey(err, isBroadcast));
 }
 
 export default async function addChatUsers({
@@ -264,7 +296,7 @@ export default async function addChatUsers({
       return;
     }
 
-    toastNew({langPackKey: getAddMembersErrorLangKey(err, isBroadcast)});
+    showAddMembersError(err, isBroadcast);
   };
 
   // * a channel takes a bot as an admin only (the server would answer USER_BOT): nothing is sent, as in

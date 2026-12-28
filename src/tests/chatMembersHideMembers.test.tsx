@@ -6,9 +6,17 @@ import '@helpers/peerIdPolyfill';
 const mocks = vi.hoisted(() => ({
   collected: undefined as Promise<void> | undefined,
   disposes: [] as VoidFunction[],
+  selectorOptions: undefined as any,
+  setInnerPeer: vi.fn(),
+  sidebarLeft: {},
+  sidebarRight: {sharedMediaTab: undefined as any, getHistory: vi.fn(), closeTabsUntilTab: vi.fn(), closeAllTabsNaturally: vi.fn()},
   tab: undefined as any,
+  rights: [] as string[],
+  toastError: vi.fn(),
   toggleParticipantsHidden: vi.fn()
 }));
+
+vi.mock('@components/toastError', () => ({default: mocks.toastError}));
 
 vi.mock('@components/solidJsTabs/promiseCollector', () => ({
   usePromiseCollector: () => ({
@@ -73,7 +81,8 @@ vi.mock('@components/checkboxFieldTsx', async() => {
 });
 
 vi.mock('@components/sidebarRight/tabs/participantsSelector', () => ({
-  createSelectorForParticipants: () => {
+  createSelectorForParticipants: (options: any) => {
+    mocks.selectorOptions = options;
     const container = document.createElement('div');
     container.append(document.createElement('div'));
     const selector = {
@@ -86,6 +95,10 @@ vi.mock('@components/sidebarRight/tabs/participantsSelector', () => ({
     mocks.tab.content.append(container);
     return {selector, loadPromise: Promise.resolve()};
   }
+}));
+
+vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
+  hotReloadGuard: {appImManager: {setInnerPeer: mocks.setInnerPeer}, appSidebarLeft: mocks.sidebarLeft, appSidebarRight: mocks.sidebarRight}
 }));
 
 vi.mock('@components/popups/channelsTooMuch', () => ({
@@ -113,7 +126,7 @@ vi.mock('@helpers/dom/createParticipantContextMenu', () => ({
 }));
 
 vi.mock('@appManagers/utils/chats/hasRights', () => ({
-  default: () => true
+  default: (_chat: unknown, action: string) => mocks.rights.includes(action)
 }));
 
 vi.mock('@lib/langPack', () => ({
@@ -131,6 +144,7 @@ describe('ChatMembers Hide Members', () => {
     vi.clearAllMocks();
     mocks.disposes = [];
     mocks.collected = undefined;
+    mocks.rights = ['just_admin', 'ban_users'];
     participantsHidden = false;
     container = document.createElement('div');
     const content = document.createElement('div');
@@ -170,7 +184,7 @@ describe('ChatMembers Hide Members', () => {
         })
       },
       payload: 42 as ChatId,
-      slider: {}
+      slider: mocks.sidebarLeft
     };
   });
 
@@ -203,10 +217,30 @@ describe('ChatMembers Hide Members', () => {
     ]);
   });
 
+  it('is not offered to an admin who may not ban', async() => {
+    mocks.rights = ['just_admin'];
+    expect(await renderTab()).toBeNull();
+  });
+
+  it('can be taken back in a group that has become too small for it, and not turned on', async() => {
+    mocks.tab.managers.apiManager.getAppConfig.mockResolvedValue({hidden_members_group_size_min: 1000});
+    expect(await renderTab()).toBeNull();
+    dispose!();
+
+    participantsHidden = true;
+    expect((await renderTab())?.checked).toBe(true);
+  });
+
+  it('is offered by the size of the full info when the chat comes without one', async() => {
+    mocks.tab.managers.appChatsManager.getChat.mockResolvedValue({_: 'channel', id: 42 as ChatId, pFlags: {}});
+    mocks.tab.managers.appProfileManager.getChannelFull.mockResolvedValue({_: 'channelFull', pFlags: {}, participants_count: 500});
+    expect(await renderTab()).not.toBeNull();
+  });
+
   it('rolls back to the last confirmed value when saving fails', async() => {
     participantsHidden = true;
-    mocks.toggleParticipantsHidden.mockRejectedValueOnce(new Error('failed'));
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = new Error('failed');
+    mocks.toggleParticipantsHidden.mockRejectedValueOnce(error);
     const input = await renderTab();
 
     input.checked = false;
@@ -214,7 +248,41 @@ describe('ChatMembers Hide Members', () => {
     await vi.waitFor(() => expect(input.checked).toBe(true));
 
     expect(mocks.toggleParticipantsHidden).toHaveBeenCalledWith(42, false);
-    expect(consoleError).toHaveBeenCalled();
-    consoleError.mockRestore();
+    expect(mocks.toastError.mock.calls.map(([err]) => err)).toEqual([error]);
+  });
+
+  it('opens the chat with a member whose row is clicked', async() => {
+    await renderTab();
+    mocks.selectorOptions.onSelect(7 as PeerId, true);
+    expect(mocks.setInnerPeer).toHaveBeenCalledExactlyOnceWith({peerId: 7});
+  });
+
+  it('leaves the profile on top of the right column for the chat opened from there', async() => {
+    const profile = {};
+    mocks.sidebarRight.sharedMediaTab = profile;
+    mocks.sidebarRight.getHistory.mockReturnValue([profile, {}]);
+    mocks.sidebarRight.closeTabsUntilTab.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    mocks.tab.slider = mocks.sidebarRight;
+    await renderTab();
+
+    await mocks.selectorOptions.onSelect(7 as PeerId, true);
+    expect(mocks.sidebarRight.closeTabsUntilTab).toHaveBeenCalledWith(profile);
+    expect(mocks.setInnerPeer).toHaveBeenCalledTimes(1);
+
+    // * a screen under the list keeps its unsaved changes
+    await mocks.selectorOptions.onSelect(8 as PeerId, true);
+    expect(mocks.setInnerPeer).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the profile opened in a popup, unless something there is not saved', async() => {
+    mocks.sidebarRight.sharedMediaTab = {};
+    const closeAllTabsNaturally = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    mocks.tab.slider = {getHistory: () => [{}, {}], closeAllTabsNaturally};
+    await renderTab();
+
+    await mocks.selectorOptions.onSelect(7 as PeerId, true);
+    expect(mocks.setInnerPeer).not.toHaveBeenCalled();
+    await mocks.selectorOptions.onSelect(7 as PeerId, true);
+    expect(mocks.setInnerPeer).toHaveBeenCalledExactlyOnceWith({peerId: 7});
   });
 });

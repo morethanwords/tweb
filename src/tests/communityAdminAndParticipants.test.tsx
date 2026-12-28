@@ -942,6 +942,30 @@ describe('shared RemovedUsers tab', () => {
     expect(mocks.selector.deletePeerId).toHaveBeenCalledWith(participantId);
   });
 
+  it('goes on from the last one still removed after some of those shown are let back in', async() => {
+    let removed = Array.from({length: 60}, (_, i) => (i + 1).toPeerId(false));
+    getParticipants.mockImplementation(async({offset, limit}: {offset: number, limit: number}) => ({
+      _: 'channels.channelParticipants',
+      count: removed.length,
+      participants: removed.slice(offset, offset + limit).map(makeBannedParticipant),
+      chats: [],
+      users: []
+    }));
+    toggleParticipantBanned.mockImplementation(async(options: {participantId: PeerId}) => {
+      removed = removed.filter((peerId) => peerId !== options.participantId);
+    });
+    await renderTab();
+
+    const everyone = removed;
+    const loadMore = () => mocks.tabSelectorOptions.getMoreCustom('', () => true);
+    await expect(loadMore()).resolves.toEqual({result: everyone.slice(0, 50), isEnd: false});
+    for(const peerId of everyone.slice(0, 10)) {
+      await mocks.contextMenuOptions.bannedParticipantAdapter.unban(peerId, mocks.selector.participants.get(peerId));
+    }
+
+    await expect(loadMore()).resolves.toEqual({result: everyone.slice(50), isEnd: true});
+  });
+
   it('preserves the existing chat Removed Users path', async() => {
     mocks.tab.payload = {chatId};
     mocks.tab.managers.appChatsManager.getChat.mockResolvedValue({

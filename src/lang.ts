@@ -551,6 +551,7 @@ const lang = {
     'other_value': '%d exceptions'
   },
   'Permissions.RemoveFromGroup': 'Are you sure you want to remove **%s** from the group?',
+  'Permissions.RemoveAdmin': '**%s** is an admin and will lose their admin rights. Are you sure you want to remove them?',
   'PWA.Install': 'Install App',
   'PictureInPicture': 'Picture-in-Picture',
   'Link.Available': 'Link is available',
@@ -1340,6 +1341,8 @@ const lang = {
   'InviteLink.Observe.Fee.Title': '%s / month x %d',
   'InviteLink.Observe.Fee.Subtitle': 'You get approximately %s monthly',
   'InviteLink.AdminApproval.Disabled': 'You can\'t enable admin approval for links that require a monthly fee.',
+  'InviteLink.AdminApproval.PublicGroup': 'This option is unavailable because anyone can join and send messages through the public group link.',
+  'InviteLink.AdminApproval.PublicChannel': 'This option is unavailable because anyone can join the channel through the public channel link.',
   'InviteLinks.Description': 'You can create additional invite links that are limited by time, number of users, or require a paid subscription.',
   'Stars.Subscribe.Title': 'Subscribe to the Channel',
   'Stars.Subscribe.Description': 'Do you want to subscribe for **%s** for **%s** per month?',
@@ -1501,6 +1504,10 @@ const lang = {
   'InviteViaLink.LinkShared': {
     'one_value': 'Link shared with **%2$s**',
     'other_value': 'Link shared with **%d users**'
+  },
+  'InviteViaLink.CantShare': {
+    'one_value': '**%2$s** can only be invited via link, but you don\'t have permission to share invite links to this group.',
+    'other_value': '**%d users** can only be invited via link, but you don\'t have permission to share invite links to this group.'
   },
   // 'InviteToGroupLeftError': 'Sorry, if a person is no longer part of a group, you need to add each other to your respective contact lists to be able to add them back.\n\nNote that they could still join via the group\'s invite link as long as they are not in the Removed users list.',
   'InviteViaLink.Premium': 'Upgrade to Premium',
@@ -2440,6 +2447,7 @@ const lang = {
   'ChannelPermissions': 'Permissions',
   'ChannelPermissionsHeader': 'What can members of this group do?',
   'ChannelAddException': 'Add Exception',
+  'UserRestrictions.RestrictAdminConfirm': 'This user is an admin. Are you sure you want to go ahead and restrict them?',
   'ChannelBlockedUsers': 'Removed users',
   'NoBlockedUsers': 'No removed users',
   'UserRestrictions': 'User Permissions',
@@ -2691,6 +2699,12 @@ const lang = {
   'GroupUserCantBot': 'Sorry, too many bots in this group.',
   'YouBlockedUser': 'Sorry, you can\'t add this user or bot to groups because you\'ve blocked them. Please unblock to proceed.',
   'AddUserErrorBlacklisted': 'Sorry, you can\'t add this user because they are in the Removed Users list and you can\'t unban them.',
+  'GroupUserAddLimit': 'Sorry, this group is full.',
+  'ChannelUserAddLimit': 'Sorry, you can only add the first 200 members to a channel. Note that an unlimited number of people may join via the channel\'s link.',
+  'GroupUserLeftError': 'Sorry, if a person is no longer part of a group, you need to be in their Telegram contacts in order to add them back.\n\nNote that they can still join via the group\'s invite link as long as they are not in the Removed Users list.',
+  'ChannelUserLeftError': 'Sorry, if a person is no longer part of a channel, you need to be in their Telegram contacts in order to add them back.\n\nNote that they could still join via the channel\'s invite link as long as they are not in the Removed users list.',
+  'UserRestricted': 'Sorry, you are not allowed to do this.',
+  'AddMembersError.MutualContactsOnly': 'Sorry, you can only add mutual contacts to groups at the moment.',
   'AddMembersAlertTitle': 'Add %1$s',
   'AddOneMemberAlertTitle': 'Add member',
   'AddMembersAlertNamesText': 'Are you sure you want to add %1$s to **%2$s**?',
@@ -3198,6 +3212,12 @@ const lang = {
   'LimitReachedSharedFolderInvites': 'You have reached the limit of **%1$d** links. You can double the limit to **%2$d** links by subscribing to **Telegram Premium**.',
   'LimitReachedSharedFolderInvitesPremium': 'You have reached the limit of **%1$d** links.',
   'LimitReachedSharedFolderInvitesLocked': 'You have reached the limit of **%1$d** links. We are working to let you increase this limit in the future.',
+  'LimitReachedPublicLinks': 'You have reserved too many public links. Try revoking the link from an older group or channel, or upgrade to **Telegram Premium** to double the limit to **%2$d** public links.',
+  'LimitReachedPublicLinksPremium': 'You have reserved too many public links. Try revoking the link from an older group or channel.',
+  'LimitReachedPublicLinksLocked': 'You have reserved too many public links. Try revoking the link from an older group or channel. We are working to let you increase this limit in the future.',
+  'LimitReachedSharedFolders': 'You can only have %1$d shareable folders.\nUpgrade to **Telegram Premium** to increase this limit to **%2$d**.',
+  'LimitReachedSharedFoldersPremium': 'You can only have %1$d shareable folders. Try deleting one of your shareable folders.',
+  'LimitReachedSharedFoldersLocked': 'You can only have %1$d shareable folders. We are working to let you increase this limit in the future.',
   'FwdMessageToSavedMessages': 'Message forwarded to **Saved Messages**.',
   'FwdMessagesToSavedMessages': 'Messages forwarded to **Saved Messages**.',
   'FwdMessageTo': 'Message forwarded to %s.',
@@ -3883,6 +3903,7 @@ const lang = {
   'TopAdmins': 'Top admins',
   'TopMembers': 'Top members',
   'TopInviters': 'Top inviters',
+  'StatisticSearchUserHistory': 'View Messages',
   'StoryStatistics': 'Story Statistics',
   'PostStatistics': 'Post Statistics',
   'ViewStatistics': 'View Statistics',
@@ -4072,6 +4093,24 @@ const lang = {
   'ChannelSettingsJoinRequest': 'Approve new members',
   'ChannelSettingsJoinRequestChannel': 'Approve new subscribers',
   'ChannelSettingsJoinRequestInfo': 'Turn this on if you want users to join only after they are approved by an admin.',
+  'JoinRequest.ApplyToInvites.Title': 'Apply to existing invite links',
+  'JoinRequest.ApplyToInvites.EnableGroup': {
+    'one_value': 'Also enable **Approve New Members** for **%d existing invite link** in this group?',
+    'other_value': 'Also enable **Approve New Members** for **%d existing invite links** in this group?'
+  },
+  'JoinRequest.ApplyToInvites.EnableChannel': {
+    'one_value': 'Also enable **Approve New Subscribers** for **%d existing invite link** in this channel?',
+    'other_value': 'Also enable **Approve New Subscribers** for **%d existing invite links** in this channel?'
+  },
+  'JoinRequest.ApplyToInvites.DisableGroup': {
+    'one_value': 'Also disable **Approve New Members** for **%d existing invite link** in this group?',
+    'other_value': 'Also disable **Approve New Members** for **%d existing invite links** in this group?'
+  },
+  'JoinRequest.ApplyToInvites.DisableChannel': {
+    'one_value': 'Also disable **Approve New Subscribers** for **%d existing invite link** in this channel?',
+    'other_value': 'Also disable **Approve New Subscribers** for **%d existing invite links** in this channel?'
+  },
+  'JoinRequest.ApplyToInvites.Skip': 'Don\'t Apply',
   'GroupRequestApproved': 'Your request to join the group was approved',
   'GroupRequestApprovedChannel': 'Your request to join the channel was approved',
   'GroupRequestDeclined': 'Your request to join the group was declined.',
@@ -4279,6 +4318,9 @@ const lang = {
   'ActionSetWallpaperForThisChatBoth': '%s set a new wallpaper for this chat',
   'ActionSetSameWallpaperForThisChat': '%s set your wallpaper as their own for this chat',
   'ActionSetWallpaperForThisChatSelfBoth': 'You set a new wallpaper for %s and you',
+  'SendError.MutualContactsOnly': 'Sorry, you can only send messages to mutual contacts at the moment.',
+  'SendError.PublicGroups': 'Sorry, you are currently restricted from posting to public groups.',
+  'SendError.ScheduledLimit': 'Sorry, you can\'t schedule more than 100 messages.',
   'SlowModeHint': 'Slow Mode is active. You can send\nyour next message in %1$s.',
   'SlowmodeSendError': 'Slow Mode is active. You can\'t send more than one message at once.',
   'SlowmodeSelectSendError': 'Slow Mode is enabled. You can\'t select more items.',
@@ -6679,6 +6721,8 @@ const lang = {
   'RecentActions': 'Recent Actions',
   'FilterActions': 'Filter Actions',
   'CompactDiffView': 'Compact / Diff View',
+  'EventLogInfoDetail': 'This is a list of all service actions taken by the group\'s members and admins in the last 48 hours.',
+  'EventLogInfoDetailChannel': 'This is a list of all service actions taken by the channel\'s admins in the last 48 hours.',
 
   'AdminRecentActionMessage.ChangeTitleChannel': 'Changed channel title',
   'AdminRecentActionMessage.ChangeTitleGroup': 'Changed group title',

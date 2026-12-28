@@ -1,11 +1,32 @@
 import {Chat, ChatAdminRights, ChatBannedRights} from '@layer';
 import {ChatRights} from '@appManagers/appChatsManager';
 import combineParticipantBannedRights from '@appManagers/utils/chats/combineParticipantBannedRights';
+import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 
 // * what a member sends: the rights a group's restrictions take away, and the member's boosts can give back
 export const isSendRight = (action: ChatRights) => action === 'embed_links' || action.startsWith('send_');
 
 const NO_BANS: ChatBannedRights = {_: 'chatBannedRights', pFlags: {}, until_date: 0};
+
+// * an admin not given one of these rights still has it where the whole group does (tdlib's apply_restrictions,
+// * desktop's amRestricted). In a public group no member pins or changes its info, whatever its restrictions say (desktop)
+function isGrantedToEveryone(chat: Chat.chat | Chat.channel, action: ChatRights) {
+  const defaultBans = chat.default_banned_rights;
+  if(!defaultBans || (chat as Chat.channel).pFlags.broadcast) {
+    return false;
+  }
+
+  switch(action) {
+    case 'pin_messages':
+    case 'change_info':
+      return !defaultBans.pFlags[action] && !(chat as Chat.channel).pFlags.has_geo && !getPeerActiveUsernames(chat).length;
+    case 'invite_users':
+    case 'manage_topics':
+      return !defaultBans.pFlags[action];
+    default:
+      return false;
+  }
+}
 
 /**
  * Check the user's ability to do an action in chat
@@ -63,6 +84,9 @@ export default function hasRights(
   }
 
   const isAdmin = rights._ === 'chatAdminRights';
+  if(isAdmin && isCheckingRightsForSelf && chat._ !== 'community' && isGrantedToEveryone(chat, action)) {
+    return true;
+  }
 
   switch(action) {
     case 'embed_links':

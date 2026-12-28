@@ -177,7 +177,8 @@ import {setBadgeCount} from '@helpers/setBadgeContent';
 import createBadge from '@helpers/createBadge';
 import deepEqual from '@helpers/object/deepEqual';
 import MarkupTooltip from '@components/chat/markupTooltip';
-import {showReplyPickerPopup} from '@components/popups/pickUser';
+import showPickUserPopup, {showReplyPickerPopup} from '@components/popups/pickUser';
+import {canShareContact} from '@components/shareContact';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {isSavedDialog} from '@appManagers/utils/dialogs/isDialog';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
@@ -215,6 +216,7 @@ import {canEditMessageMediaWithEditor, getEditMediaLangKey, getOpenMediaPayload,
 import pause from '@helpers/schedulers/pause';
 import {Middleware, getMiddleware, MiddlewareHelper} from '@helpers/middleware';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {createAutoDeleteIcon} from '@components/autoDeleteIcon';
 import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
 import {LocalTextWithEntities, LocalTextWithOptionalEntities} from '@types';
@@ -1763,6 +1765,11 @@ export default class ChatInput {
         if(this.editMsgId || this.ephemeralComposer || this.isWelcomeComposer) return false;
         return (!this.chat.isMonoforum && this.chat.peerId.isAnyChat()) || this.chat.isBot || this.chat.peerId === rootScope.myId;
       }
+    }, {
+      icon: 'user',
+      text: 'AttachContact',
+      onClick: () => this.shareContacts(),
+      verify: () => this.canShareContacts()
     }, {
       icon: 'checkround',
       richMessageAction: 'standaloneChecklist',
@@ -4496,6 +4503,70 @@ export default class ChatInput {
     import('@components/wallet').then(({default: showWalletPopup}) => showWalletPopup({send: {userId}, fromChat: true}));
   }
 
+  private canShareContacts() {
+    if(this.editMsgId || this.ephemeralComposer || this.isWelcomeComposer) return false;
+    // the server counts a contact as text
+    return this.chat.canSend('send_plain');
+  }
+
+  private shareContacts() {
+    this.stopDictationForHandOff();
+
+    const {peerId, type} = this.chat;
+    const sending = captureChatSending(this.chat);
+    const managers = bindManagersToSession(rootScope.managers);
+    let closed = false;
+
+    const send = async(contactPeerIds: PeerId[]) => {
+      if(await sending.getInput()?.isSendingConfirmed() === false) return false;
+
+      const sendingParams = await sending.prepareParams(() => closed, contactPeerIds.length);
+      if(!sendingParams) return false;
+
+      for(const contactPeerId of contactPeerIds) {
+        managers.appMessagesManager.sendContact({...sendingParams, peerId, contactPeerId});
+      }
+
+      const input = sending.getInput();
+      input?.onMessageSent(false, !!input.suggestedPost);
+      if(input?.helperType === 'reply') input.dropReply();
+      return true;
+    };
+
+    let btnSend: HTMLElement;
+    const popup = showPickUserPopup({
+      titleLangKey: 'Contacts',
+      placeholder: 'Search',
+      peerType: ['contacts'],
+      filterPeerTypeBy: (peer) => canShareContact((peer as User.user).id.toPeerId(false)),
+      multiSelect: true,
+      managers,
+      onClose: () => closed = true,
+      footerButtonProps: {
+        langKey: 'Send',
+        ref: (element) => btnSend = element,
+        // the picker stays open while nothing can be sent from it
+        callback: async() => {
+          const contactPeerIds = (popup.selector?.getSelected() || []) as PeerId[];
+          if(!contactPeerIds.length || type !== ChatType.Scheduled && await ChatInput.showSlowModeTooltipIfNeeded({
+            peerId,
+            managers,
+            sendingFew: contactPeerIds.length > 1,
+            element: btnSend,
+            container: btnSend.parentElement
+          })) {
+            return false;
+          }
+
+          return send(contactPeerIds);
+        }
+      }
+    });
+
+    // * every message of a suggested post would be an offer of its own, at the full price
+    if(this.suggestedPost) popup.selector?.setLimit(1, noop);
+  }
+
   /**
    * The attach menu's Poll, and a bot keyboard asking for one (layer 229's `buttonTypeRequestPoll`),
    * whose `quiz` fixes which kind of poll it will be.
@@ -6041,14 +6112,7 @@ export default class ChatInput {
           ...sendingParams,
           fromPeerId: fromPeerId.toPeerId(),
           mids
-        }).catch(async(err: ApiError) => {
-          if(err.type === 'VOICE_MESSAGES_FORBIDDEN') {
-            toastNew({
-              langPackKey: 'Chat.SendVoice.PrivacyError',
-              langPackArguments: [await wrapPeerTitle({peerId: sendingParams.peerId})]
-            });
-          }
-        });
+        }).catch(noop); // * said on `message_error` (showSendError)
       }
     }
 

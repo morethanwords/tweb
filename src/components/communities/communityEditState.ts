@@ -1,7 +1,9 @@
 import type {CommunityAddMode} from '@appManagers/utils/communities/communityAddMode';
 import type {AvatarEditPayload} from '@components/avatarEdit';
 import type {AppManagers} from '@lib/managers';
-import noop from '@helpers/noop';
+import {bindManagersToOwnAccount} from '@lib/accounts/getCurrentAccount';
+import {isAvatarUploadCanceled, uploadAvatarOf} from '@stores/avatarUpload';
+import toastError from '@components/toastError';
 
 export const COMMUNITY_TITLE_MAX_LENGTH = 128;
 
@@ -75,12 +77,18 @@ export async function saveCurrentCommunityAvatar<TFile>(options: {
   }
 }
 
-export function saveChatAvatar(managers: Pick<AppManagers, 'appChatsManager'>, chatId: ChatId, payload: AvatarEditPayload) {
-  return saveCurrentCommunityAvatar({
-    getPayload: () => payload,
-    save: (upload) => managers.appChatsManager.editPhoto(chatId, upload),
-    clear: noop
-  });
+export async function saveChatAvatar(managers: Pick<AppManagers, 'appChatsManager'>, chatId: ChatId, payload: AvatarEditPayload) {
+  const {appChatsManager} = bindManagersToOwnAccount(managers);
+  try {
+    await appChatsManager.editPhoto(chatId, await uploadAvatarOf(chatId.toPeerId(true), payload));
+  } catch(err) {
+    if(!isAvatarUploadCanceled(err as ApiError)) throw err;
+  }
+}
+
+/** The chat is there already, whatever becomes of its photo */
+export function saveNewChatAvatar(managers: AppManagers, chatId: ChatId, payload: AvatarEditPayload) {
+  saveChatAvatar(managers, chatId, payload).catch((err) => toastError(err as ApiError, 'new chat photo error', managers));
 }
 
 export type CommunityCreateState<TVisibility> = {

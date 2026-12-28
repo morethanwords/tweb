@@ -8,7 +8,8 @@ import {LangPackKey, i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import Button from '@components/button';
 import confirmationPopup from '@components/confirmationPopup';
-import {toastNew} from '@components/toast';
+import confirmMemberRemoval from '@components/confirmMemberRemoval';
+import getAddMembersErrorLangKey from '@components/addMembersErrorLangKey';
 import InputField from '@components/inputField';
 import Section from '@components/section';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
@@ -19,6 +20,7 @@ import {
   createSolidTabState
 } from '@components/sidebarRight/tabs/groupPermissions/sharedPermissions';
 import {isParticipantAdmin, isParticipantCreator, participantAdminPredicates} from '@lib/appManagers/utils/chats/isParticipantAdmin';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import copy from '@helpers/object/copy';
 import deepEqual from '@helpers/object/deepEqual';
 import {handleChannelsTooMuch} from '@components/popups/channelsTooMuch';
@@ -72,6 +74,10 @@ const ChatUserPermissions: Component = () => {
   }>({
     tab,
     save: () => handleChannelsTooMuch(saveCallback),
+    getErrorLangKey: (err) => getAddMembersErrorLangKey(
+      err,
+      !!(apiManagerProxy.getChat(chatId) as Chat.channel)?.pFlags?.broadcast
+    ),
     unsavedConfirmationProps: {},
     alwaysShowSave: !!(
       addingBot?.existingAdmin &&
@@ -147,6 +153,9 @@ const ChatUserPermissions: Component = () => {
         rights: editingAdmin ? initialAdminRights : undefined,
         chat,
         canEdit: _canEditAdmin,
+        // a group's story rights have no box here and would be taken away by any save
+        preserveUnhandledRights: isAdmin && isChannel,
+        existingRights: existingAdminRights,
         isBot: !!user?.pFlags.bot
       };
 
@@ -324,8 +333,6 @@ const ChatUserPermissions: Component = () => {
         }
 
         const peerId = userId.toPeerId(false);
-        // `rejectWithReason` keeps a cancel from rejecting with `undefined`, which the
-        // `handleChannelsTooMuch` wrapper around the save would then read `.type` off
         if(currentGuardBotId) {
           await confirmationPopup({
             titleLangKey: 'GuardBotReplaceTitle',
@@ -338,8 +345,7 @@ const ChatUserPermissions: Component = () => {
               langKey: 'GuardBotReplaceUse',
               langArgs: [await wrapPeerTitle({peerId})]
             },
-            peerId,
-            rejectWithReason: true
+            peerId
           });
 
           return;
@@ -352,8 +358,7 @@ const ChatUserPermissions: Component = () => {
           button: {
             langKey: 'GuardBotEnable'
           },
-          peerId,
-          rejectWithReason: true
+          peerId
         });
       };
 
@@ -364,21 +369,14 @@ const ChatUserPermissions: Component = () => {
           return;
         }
 
-        try {
-          if(checkboxField.checked) {
-            await tab.managers.appChatsManager.toggleJoinRequest(chatId, true, {guardBotId: userId});
-          } else {
-            await tab.managers.appChatsManager.toggleJoinRequest(
-              chatId,
-              !!(chat as Chat.channel).pFlags.join_request,
-              {clearGuardBot: true}
-            );
-          }
-        } catch(err) {
-          // the admin rights are already saved by now, so a rejected guard change would otherwise
-          // pass silently — the server refuses a bot it does not consider a guard bot at all
-          toastNew({langPackKey: 'Error.AnError'});
-          throw err;
+        if(checkboxField.checked) {
+          await tab.managers.appChatsManager.toggleJoinRequest(chatId, true, {guardBotId: userId});
+        } else {
+          await tab.managers.appChatsManager.toggleJoinRequest(
+            chatId,
+            !!(chat as Chat.channel).pFlags.join_request,
+            {clearGuardBot: true}
+          );
         }
       };
     }
@@ -457,7 +455,8 @@ const ChatUserPermissions: Component = () => {
 
         const transferOwnership = async() => {
           if(!await showTransferOwnershipPopup({chatId, userId, managers: tab.managers})) {
-            throw new Error('ownership not transferred');
+            // * keeps the tab open, with nothing to say: the popup has said what went wrong
+            return Promise.reject();
           }
         };
 
@@ -494,7 +493,8 @@ const ChatUserPermissions: Component = () => {
           chatId,
           participant,
           {_: 'chatAdminRights', pFlags: {}},
-          ''
+          // * an empty one would take the member's tag off
+          (participant as ChannelParticipant.channelParticipantAdmin).rank
         );
 
         attachClickEvent(btn, () => {
@@ -587,18 +587,7 @@ const ChatUserPermissions: Component = () => {
       const btnDelete = Button('btn-primary btn-transparent danger', {icon: 'deleteuser', text: 'UserRestrictionsBlock'});
 
       const kickFromChat = async() => {
-        const peerId = userId.toPeerId();
-        await confirmationPopup({
-          peerId: chatId.toPeerId(true),
-          descriptionLangKey: 'Permissions.RemoveFromGroup',
-          descriptionLangArgs: [await wrapPeerTitle({peerId: peerId})],
-          titleLangKey: 'ChannelBlockUser',
-          button: {
-            langKey: 'Remove',
-            isDanger: true
-          }
-        });
-
+        await confirmMemberRemoval(chatId, userId.toPeerId(), isBroadcast);
         await tab.managers.appChatsManager.kickFromChat(chatId, participant);
       };
 

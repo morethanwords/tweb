@@ -1,7 +1,6 @@
 import showPickUserPopup from '@components/popups/pickUser';
 import confirmationPopup from '@components/confirmationPopup';
-import {getAddMembersErrorLangKey, handleMissingInvitees} from '@components/addChatUsers';
-import {toastNew} from '@components/toast';
+import {handleMissingInvitees, showAddMembersError} from '@components/addChatUsers';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import type {SelectStageHeader} from '@components/appSelectPeers';
 import type {AppManagers} from '@lib/managers';
@@ -75,7 +74,7 @@ export function getVideoChatInvitees(
 function showAddErrors(errors: ApiError[]) {
   const refusals = errors.filter((err) => err?.type !== 'MIDDLEWARE');
   if(refusals.length) {
-    toastNew({langPackKey: getAddMembersErrorLangKey(refusals[0], false)});
+    showAddMembersError(refusals[0], false);
   }
 }
 

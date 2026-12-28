@@ -46,6 +46,13 @@ const a = {
     descriptionLocked: 'LimitReachedSharedFolderInvitesLocked',
     icon: 'limit_link'
   },
+  chatlistsJoined: {
+    title: 'LimitReached',
+    description: 'LimitReachedSharedFolders',
+    descriptionPremium: 'LimitReachedSharedFoldersPremium',
+    descriptionLocked: 'LimitReachedSharedFoldersLocked',
+    icon: 'limit_folders'
+  },
   savedPin: PIN_LIMIT,
   channels: {
     title: 'LimitReached',
@@ -53,6 +60,13 @@ const a = {
     descriptionPremium: 'LimitReachedCommunitiesPremium',
     descriptionLocked: 'LimitReachedCommunitiesLocked',
     icon: 'limit_chat_filled'
+  },
+  links: {
+    title: 'LimitReached',
+    description: 'LimitReachedPublicLinks',
+    descriptionPremium: 'LimitReachedPublicLinksPremium',
+    descriptionLocked: 'LimitReachedPublicLinksLocked',
+    icon: 'limit_link'
   },
   uploadFileParts: {
     title: 'LimitReached',

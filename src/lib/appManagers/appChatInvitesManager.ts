@@ -1,5 +1,6 @@
 import Modes from '@config/modes';
 import {ChatInvite, DataJSON, InputUser, StarsSubscriptionPricing, Update, Updates} from '@layer';
+import type {AppChatFull} from '@appManagers/appProfileManager';
 import {AppManager} from '@appManagers/manager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {STARS_MONTHLY_PERIOD} from '@appManagers/utils/payments/starsSubscription';
@@ -34,6 +35,12 @@ export default class AppChatInvitesManager extends AppManager {
     if(this.appCommunitiesManager.handlePendingJoinRequestsUpdate(update)) {
       return;
     }
+
+    // The event below reaches only the chat open now: any other one is opened by its cached full chat
+    this.appProfileManager.modifyCachedFullChat<AppChatFull>(peerId.toChatId(), (chatFull) => {
+      chatFull.requests_pending = update.requests_pending;
+      chatFull.recent_requesters = update.recent_requesters;
+    });
 
     const state = await this.appStateManager.getState();
     delete state.hideChatJoinRequests[peerId];

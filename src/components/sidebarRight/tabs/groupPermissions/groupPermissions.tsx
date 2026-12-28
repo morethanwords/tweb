@@ -7,6 +7,10 @@ import ScrollableLoader from '@helpers/scrollableLoader';
 import {ChannelParticipant, Chat, ChatBannedRights, ChatFull, ChatParticipant} from '@layer';
 import {DialogDom, DIALOG_LIST_ELEMENT_TAG} from '@components/dialogElement';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
+import canEditAdmin from '@appManagers/utils/chats/canEditAdmin';
+import {isParticipantAdmin} from '@appManagers/utils/chats/isParticipantAdmin';
+import confirmationPopup from '@components/confirmationPopup';
+import {toastNew} from '@components/toast';
 import {i18n, join, LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import showPickUserPopup from '@components/popups/pickUser';
@@ -14,6 +18,7 @@ import RowTsx from '@components/rowTsx';
 import Section from '@components/section';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import apiManagerProxy from '@lib/apiManagerProxy';
+import getChatMigratedTo from '@appManagers/utils/peers/getChatMigratedTo';
 import RangeStepsSelector from '@components/rangeStepsSelector';
 import formatDuration from '@helpers/formatDuration';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
@@ -55,6 +60,10 @@ const GroupPermissions: Component = () => {
     }
   });
 
+  // * slow mode and exceptions turn a basic group into a supergroup, which its owner alone may do
+  const initialChat = apiManagerProxy.getChat(chatId);
+  const canUseSupergroupFeatures = initialChat._ !== 'chat' || !!initialChat.pFlags.creator;
+
   let permissionsContent!: HTMLDivElement;
   let slowmodeContent!: HTMLDivElement;
   let exceptionsAdd!: HTMLDivElement;
@@ -78,14 +87,12 @@ const GroupPermissions: Component = () => {
       }
     }, tab.managers);
 
-    let savedRights = chatPermissions.takeOut();
-    solidState.setInitial({rights: savedRights});
+    solidState.setInitial({rights: chatPermissions.takeOut()});
 
     saveCallbacks.push(async() => {
       const rights = chatPermissions.takeOut();
-      if(deepEqual(rights, savedRights)) return;
+      if(deepEqual(rights, solidState.saved.rights)) return;
       await tab.managers.appChatsManager.editChatDefaultBannedRights(chatId, rights);
-      savedRights = rights;
       solidState.setSaved({rights});
     });
 
@@ -109,17 +116,18 @@ const GroupPermissions: Component = () => {
 
       tab.middlewareHelper.get().onDestroy(() => void dispose());
 
-      saveCallbacks.push(() => {
+      saveCallbacks.push(async() => {
         const {stars} = solidState.store;
 
-        if(stars === undefined || initialStars === stars) return;
-        return tab.managers.appChatsManager.updateChannelPaidMessagesPrice(chat.id, stars);
+        if(stars === undefined || solidState.saved.stars === stars) return;
+        await tab.managers.appChatsManager.updateChannelPaidMessagesPrice(chat.id, stars);
+        solidState.setSaved({stars});
       });
     }
 
     const chatFull = await tab.managers.appProfileManager.getChatFull(chatId);
 
-    {
+    if(canUseSupergroupFeatures) {
       let lastValue: number;
       const range: RangeStepsSelector<number> = new RangeStepsSelector({
         generateStep: (value) => {
@@ -165,13 +173,13 @@ const GroupPermissions: Component = () => {
 
       slowmodeContent.append(range.container);
 
-      saveCallbacks.push(() => {
+      saveCallbacks.push(async() => {
         const {value} = range;
-        if(value !== initialValue) {
-          return handleChannelsTooMuch(() => {
-            return tab.managers.appChatsManager.toggleSlowMode(chatId, value);
-          });
-        }
+        if(value === solidState.saved.slowModeSeconds) return;
+        await handleChannelsTooMuch(() => {
+          return tab.managers.appChatsManager.toggleSlowMode(chatId, value);
+        });
+        solidState.setSaved({slowModeSeconds: value});
       });
     }
 
@@ -188,16 +196,17 @@ const GroupPermissions: Component = () => {
       tab.middlewareHelper.get().onDestroy(dispose);
       setBoostersElement(element);
 
-      saveCallbacks.push(() => {
+      saveCallbacks.push(async() => {
         const {boostsUnrestrict} = solidState.store;
-        if(initialBoosts === boostsUnrestrict) {
+        if(solidState.saved.boostsUnrestrict === boostsUnrestrict) {
           return;
         }
 
-        return tab.managers.appChatsManager.setBoostsToUnblockRestrictions(
+        await tab.managers.appChatsManager.setBoostsToUnblockRestrictions(
           chatId,
           boostsUnrestrict
         );
+        solidState.setSaved({boostsUnrestrict});
       });
     }
 
@@ -223,7 +232,7 @@ const GroupPermissions: Component = () => {
       }
     }
 
-    {
+    if(canUseSupergroupFeatures) {
       let addExceptionSubtitle!: HTMLDivElement;
       const addExceptionRow = wrapSolidComponent(() => (
         <RowTsx clickable={() => {
@@ -252,6 +261,24 @@ const GroupPermissions: Component = () => {
           try {
             participant = await tab.managers.appProfileManager.getParticipant(chatId, peerId);
           } catch(err) {
+            return;
+          }
+        }
+
+        // the server demotes an admin once they are restricted
+        if(isParticipantAdmin(participant)) {
+          if(!canEditAdmin(apiManagerProxy.getChat(chatId), participant, rootScope.myId)) {
+            toastNew({langPackKey: 'AddBannedErrorAdmin'});
+            return;
+          }
+
+          try {
+            await confirmationPopup({
+              managers: tab.managers,
+              descriptionLangKey: 'UserRestrictions.RestrictAdminConfirm',
+              button: {langKey: 'OK'}
+            });
+          } catch{
             return;
           }
         }
@@ -317,7 +344,14 @@ const GroupPermissions: Component = () => {
         setSubtitle(dialogElement.dom, participant);
       };
 
+      // the subtitle of a row carries the peer id of the admin who restricted
+      const getRow = (peerId: PeerId) => list.querySelector(`:scope > [data-peer-id="${peerId}"]`);
+
       tab.listenerSetter.add(rootScope)('chat_participant', (update) => {
+        // * the first exception turns a basic group into a supergroup, and is said under that one's id
+        const isOurs = update.channel_id === chatId || update.channel_id.toPeerId(true) === getChatMigratedTo(apiManagerProxy.getChat(chatId));
+        if(!isOurs) return;
+
         const newParticipant = update.new_participant as ChannelParticipant.channelParticipantBanned;
         const prevParticipant = update.prev_participant;
         const peerId = update.user_id.toPeerId(false);
@@ -330,16 +364,15 @@ const GroupPermissions: Component = () => {
           participants.delete(peerId);
         }
 
-        const li = list.querySelector(`[data-peer-id="${peerId}"]`);
+        const li = getRow(peerId);
         if(needAdd) {
           if(!li) {
             add(newParticipant, false);
+            if(prevParticipant?._ !== 'channelParticipantBanned') {
+              ++exceptionsCount;
+            }
           } else {
             setSubtitle((li as any).dialogElement.dom, newParticipant);
-          }
-
-          if(prevParticipant?._ !== 'channelParticipantBanned') {
-            ++exceptionsCount;
           }
         } else {
           if(li) {
@@ -372,11 +405,14 @@ const GroupPermissions: Component = () => {
               limit: LOAD_COUNT,
               offset: list.childElementCount
             }).then((res) => {
-              for(const participant of res.participants) {
-                add(participant as ChannelParticipant.channelParticipantBanned, true);
+              // the restriction that turned the group into a supergroup also comes as an update, before this answer or after it
+              for(const participant of res.participants as ChannelParticipant.channelParticipantBanned[]) {
+                if(!getRow(getPeerId(participant.peer))) {
+                  add(participant, true);
+                }
               }
 
-              exceptionsCount = res.count;
+              exceptionsCount = Math.max(res.count, list.childElementCount);
               setLength();
 
               return res.participants.length < LOAD_COUNT || res.count === list.childElementCount;
@@ -393,12 +429,16 @@ const GroupPermissions: Component = () => {
         setLength();
 
         tab.listenerSetter.add(rootScope)('dialog_migrate', ({migrateFrom, migrateTo}) => {
-          if(chatId === migrateFrom) {
-            chatId = migrateTo;
+          if(chatId.toPeerId(true) === migrateFrom) {
+            chatId = migrateTo.toChatId();
             setLoader();
           }
         });
       }
+    } else {
+      tab.listenerSetter.add(rootScope)('dialog_migrate', ({migrateFrom, migrateTo}) => {
+        if(chatId.toPeerId(true) === migrateFrom) chatId = migrateTo.toChatId();
+      });
     }
   };
 
@@ -414,19 +454,23 @@ const GroupPermissions: Component = () => {
         <div ref={permissionsContent} />
       </Section>
       {chargeElement()}
-      <Section name="Slowmode" caption={slowmodeCaption()}>
-        <div ref={slowmodeContent} />
-      </Section>
+      <Show when={canUseSupergroupFeatures}>
+        <Section name="Slowmode" caption={slowmodeCaption()}>
+          <div ref={slowmodeContent} />
+        </Section>
+      </Show>
       {boostersElement()}
       <Show when={convertRow()}>
         <Section name="BroadcastGroup" caption="BroadcastGroupConvertInfo">
           {convertRow()}
         </Section>
       </Show>
-      <Section name="PrivacyExceptions">
-        <div ref={exceptionsAdd} />
-        <div ref={exceptionsList} class="chatlist-container" />
-      </Section>
+      <Show when={canUseSupergroupFeatures}>
+        <Section name="PrivacyExceptions">
+          <div ref={exceptionsAdd} />
+          <div ref={exceptionsList} class="chatlist-container" />
+        </Section>
+      </Show>
     </>
   );
 };
