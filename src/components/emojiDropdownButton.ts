@@ -3,6 +3,7 @@ import styles from '@components/emojiDropdownButton.module.scss';
 import {EmoticonsDropdown} from '@components/emoticonsDropdown';
 import EmojiTab from '@components/emoticonsDropdown/tabs/emoji';
 import InputField, {insertRichTextAsHTML} from '@components/inputField';
+import shouldApplyNight from '@helpers/dom/shouldApplyNight';
 import createListenerSetter from '@helpers/solid/createListenerSetter';
 import {MessageEntity} from '@layer';
 import {getMessageEntityForEmojiWithDocId} from '@lib/richTextProcessor/getMessageEntityFromDocIdOrEmoji';
@@ -77,7 +78,11 @@ export const useEmojiDropdown = ({
 
   emoticonsDropdown.attachButtonListener(element, createListenerSetter());
   emoticonsDropdown.getElement().classList.add(styles.EmoticonsDropdown);
-  emoticonsDropdown.setTextColor('primary-text-color');
+  emoticonsDropdown.addEventListener('open', () => {
+    const night = shouldApplyNight(element);
+    emoticonsDropdown.getElement().classList.toggle('night', night);
+    emoticonsDropdown.setTextColor(night ? 'white' : 'primary-text-color');
+  });
 
   onCleanup(() => {
     emoticonsDropdown?.hideAndDestroy();

@@ -41,6 +41,9 @@ export type HostRequest =
   | {kind: 'setSsrcUsers'; id: number; args: {
       entries: Array<[number, bigint]>;
     }}
+  // A text message of the call, under the keys and the seqno of its media.
+  | {kind: 'encryptMessage'; id: number; args: {data: Uint8Array}}
+  | {kind: 'decryptMessage'; id: number; args: {fromUserId: bigint; data: Uint8Array}}
   | {kind: 'opusDredSetup'; id: number; args: {assets: OpusDredAssets; setup: OpusDredSetup}}
   | {kind: 'opusDredUpdate'; id: number; args: OpusDredSendUpdate}
   | {kind: 'opusDredReport'; id: number}
@@ -96,6 +99,8 @@ export interface RequestResultMap {
   receiveInbound: ReceiveInboundResult;
   getStatus: CallStatusSnapshot;
   setSsrcUsers: void;
+  encryptMessage: Uint8Array;
+  decryptMessage: Uint8Array;
   opusDredSetup: void;
   opusDredUpdate: void;
   opusDredReport: OpusDredReport;

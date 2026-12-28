@@ -371,3 +371,12 @@ export async function goFullScreen(page: Page) {
   await page.click('#go-full-screen');
   await page.waitForFunction(() => document.fullscreenElement === window.fullScreenTarget);
 }
+
+export async function widenGroupCall(page: Page) {
+  const {x, y, width, height} = (await page.locator('.popup-group-call > .movable-element-resize-handler-side-e').boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 320, y + height / 2, {steps: 8});
+  await page.mouse.up();
+  await expect(page.locator('.group-call')).toHaveClass(/is-big-layout/);
+}

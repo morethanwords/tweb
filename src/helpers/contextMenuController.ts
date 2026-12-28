@@ -1,8 +1,7 @@
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
-import findUpClassName from '@helpers/dom/findUpClassName';
 import mediaSizes from '@helpers/mediaSizes';
 import OverlayClickHandler from '@helpers/overlayClickHandler';
-import overlayCounter from '@helpers/overlayCounter';
+import shouldApplyNight from '@helpers/dom/shouldApplyNight';
 import pause from '@helpers/schedulers/pause';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import createFocusTrap, {FocusTrap} from '@helpers/dom/focusTrap';
@@ -275,12 +274,6 @@ class ContextMenuController extends OverlayClickHandler {
     }
   }
 
-  protected shouldApplyNight(triggerElement?: HTMLElement) {
-    if(overlayCounter.isDarkOverlayActive) return true;
-    const nightAncestor = triggerElement && findUpClassName(triggerElement, 'night');
-    return !!nightAncestor && nightAncestor !== document.documentElement;
-  }
-
   public openBtnMenu(
     element: HTMLElement,
     onClose?: () => void,
@@ -288,7 +281,7 @@ class ContextMenuController extends OverlayClickHandler {
     activateFocus = !IS_TOUCH_SUPPORTED || !!triggerElement?.matches(':focus-visible'),
     initialFocus?: HTMLElement
   ) {
-    if(this.shouldApplyNight(triggerElement)) {
+    if(shouldApplyNight(triggerElement)) {
       element.classList.add('night');
     }
 
@@ -349,7 +342,7 @@ class ContextMenuController extends OverlayClickHandler {
         onClose?.();
       }
     });
-    if(this.shouldApplyNight(triggerElement)) {
+    if(shouldApplyNight(triggerElement)) {
       element.classList.add('night');
     }
     element.classList.add('active', 'was-open');

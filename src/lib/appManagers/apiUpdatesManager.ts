@@ -56,11 +56,14 @@ type StreamedMessageDraftDifferenceState = {
 };
 
 const SYNC_DELAY = 6;
-/** Have no pts of their own, and what waits for them waits for good: a call, a message just scheduled, an own vote */
+/** Have no pts of their own, and what waits for them waits for good: a call, its messages, a message just scheduled, an own vote */
 const APPLIED_DURING_SYNC: Set<Update['_']> = new Set([
   'updateMessageID',
   'updatePhoneCall',
   'updatePhoneCallSignalingData',
+  'updateGroupCallMessage',
+  'updateGroupCallEncryptedMessage',
+  'updateDeleteGroupCallMessages',
   'updateNewScheduledMessage',
   'updateDeleteScheduledMessages',
   'updateMessagePoll'

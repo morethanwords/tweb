@@ -1053,6 +1053,20 @@ describe('AppGroupCallsManager participant fetch generations and versions', () =
     expect(cachedCall.pFlags.join_muted).toBe(true);
   });
 
+  it('keeps what this account may do in a call over an update that is the same for everyone', () => {
+    const manager = makeManager({apiResponse: buildUpdatesReply(null)});
+    const call = activeGroupCall('min-call', 'hash');
+    call.pFlags = {creator: true, can_change_messages_enabled: true, messages_enabled: true};
+    manager.saveGroupCall(call);
+
+    manager.saveGroupCall({...activeGroupCall('min-call', 'hash'), version: 2, pFlags: {min: true}});
+    expect(manager.getGroupCall('min-call')).toMatchObject({pFlags: {creator: true, can_change_messages_enabled: true}});
+    expect((manager.getGroupCall('min-call') as GroupCall.groupCall).pFlags.messages_enabled).toBeUndefined();
+
+    manager.saveGroupCall({...activeGroupCall('min-call', 'hash'), version: 3, pFlags: {}});
+    expect((manager.getGroupCall('min-call') as GroupCall.groupCall).pFlags).toEqual({});
+  });
+
   it('does not invalidate the main participant generation for presentation join or leave', async() => {
     const id = 'presentation-generation-call';
     const call: InputGroupCall.inputGroupCall = {

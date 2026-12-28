@@ -205,7 +205,7 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
         onValue: setQuery,
         onFocusChange: setFocused,
         onGroup: groupFetcher ? setGroup : undefined,
-        categoryColor: 'primary-text-color'
+        categoryColor: () => this.textColor() === 'white' ? 'white' : 'primary-text-color'
       });
     }, searchContainer);
   }

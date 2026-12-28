@@ -5,11 +5,17 @@ $header-height: 3.625rem;
 $row-height: 2.75rem;
 $pill-top: $header-height + ($row-height - badge.$pill-height) * .5;
 $header-pill-top: ($header-height - badge.$pill-height) * .5;
-// from the panel's inline end: padding (1.5rem), the buttons there (2.5rem each) and a little air; keyed by what the panel's class adds
-$header-pill-ends: (
-  '': 1.5rem + 2 * 2.5rem + .25rem,
-  '.is-full-screen': 1.5rem + 2.5rem + .25rem
+// how many buttons there are at the panel's inline end; keyed by what the panel's class adds
+$header-buttons: (
+  '': 2,
+  '.has-header-settings': 3,
+  '.is-full-screen': 1,
+  '.is-full-screen.has-header-settings': 2
 );
+// from that end: padding (1.5rem), the buttons (2.5rem each) and a little air
+@function header-pill-end($buttons) {
+  @return 1.5rem + $buttons * 2.5rem + .25rem;
+}
 $pill-max-width: 16.5rem;
 $header-title-min-width: 4rem;
 
@@ -20,9 +26,9 @@ $header-title-min-width: 4rem;
 // In a wide panel the track moves by the panel's own width: to the participants' column while it is shown, to the header's inline
 // end once hidden (where the pill's half-width shift `-card` brings it up to the buttons), in step with the column's slide.
 .encryption-badge-track {
-  @each $panel, $end in $header-pill-ends {
+  @each $panel, $buttons in $header-buttons {
     .group-call.is-big-layout#{$panel}:not(.is-right-column-shown) .encryption-badge:not(.is-expanded) > & {
-      translate: calc((50% - #{$end}) * var(--reflect)) ($header-pill-top - $pill-top);
+      translate: calc((50% - #{header-pill-end($buttons)}) * var(--reflect)) ($header-pill-top - $pill-top);
     }
   }
 
@@ -42,9 +48,9 @@ $header-title-min-width: 4rem;
     --encryption-badge-max-width: #{$pill-max-width};
   }
 
-  @each $panel, $end in $header-pill-ends {
+  @each $panel, $buttons in $header-buttons {
     .group-call.is-big-layout#{$panel}:not(.is-right-column-shown) & {
-      --encryption-badge-max-width: min(#{$pill-max-width}, calc(100% - #{6rem + $header-title-min-width + $end}));
+      --encryption-badge-max-width: min(#{$pill-max-width}, calc(100% - #{6rem + $header-title-min-width + header-pill-end($buttons)}));
     }
   }
 }
@@ -70,9 +76,9 @@ $header-title-min-width: 4rem;
     margin-inline-end: auto;
   }
 
-  @each $panel, $end in $header-pill-ends {
+  @each $panel, $buttons in $header-buttons {
     &.is-big-layout#{$panel}:not(.is-right-column-shown) > .group-call-header .group-call-header-info {
-      max-width: max(#{$header-title-min-width}, calc(100% - #{3rem + $end + $pill-max-width}));
+      max-width: max(#{$header-title-min-width}, calc(100% - #{3rem + header-pill-end($buttons) + $pill-max-width}));
     }
   }
 }

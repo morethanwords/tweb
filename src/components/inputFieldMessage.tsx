@@ -1,5 +1,6 @@
 import type {AnimationItemGroup} from '@components/animationIntersector';
 import Button from '@components/buttonTsx';
+import type {MarkupTooltipTypes} from '@components/chat/markupTooltip';
 import attachPlainMessageEditor from '@components/chat/inputEditor/plainField';
 import createEmojiDropdownButton from '@components/emojiDropdownButton';
 import {EmoticonsDropdown} from '@components/emoticonsDropdown';
@@ -28,6 +29,7 @@ type InputFieldMessageProps = {
   name?: string,
   withLinebreaks?: boolean,
   maxLength?: number,
+  canHaveFormatting?: MarkupTooltipTypes[],
   animationGroup?: AnimationItemGroup,
   listenerSetter?: ListenerSetter,
   onScroll?: () => void,
@@ -40,6 +42,8 @@ type InputFieldMessageProps = {
   ai?: AiEditorContext,
   /** The popup sends on the send shortcut (`confirmShortcutIsSendShortcut`), so it breaks no line here. */
   sendOnShortcut?: boolean,
+  /** Where the emoji dropdown opens: what is in full screen shows only what is inside it. */
+  overlayRoot?: () => HTMLElement
 };
 
 const InputFieldMessage = (props: InputFieldMessageProps) => {
@@ -50,7 +54,8 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
     placeholder: props.placeholder ?? 'PreviewSender.CaptionPlaceholder',
     name: props.name ?? 'message',
     withLinebreaks: props.withLinebreaks ?? true,
-    maxLength: props.maxLength
+    maxLength: props.maxLength,
+    canHaveFormatting: props.canHaveFormatting
   });
 
   const additionalClass = 'simple-message-input';
@@ -177,7 +182,7 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
     inputField,
     class: additionalClass + '-emoji',
     animationGroup: props.animationGroup,
-    customParentElement: getOverlayRoot,
+    customParentElement: () => (props.overlayRoot ?? getOverlayRoot)(),
     onEmoticonsDropdown: (dropdown) => {
       emoticonsDropdown = dropdown;
       emoticonsDropdown.getElement().style.transformOrigin = 'var(--transform-origin-inline-start) 100%';

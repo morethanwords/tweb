@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
+import rootScope from '@lib/rootScope';
 import GroupCallInstance from '@lib/calls/groupCallInstance';
 
 const CALL_ID = 'delivery-test' as any;
@@ -322,6 +323,43 @@ describe('deliverE2eChainBlocks', () => {
     await vi.waitFor(() => expect(sendConferenceCallBroadcast).toHaveBeenCalled());
 
     expect(sendConferenceCallBroadcast.mock.calls.map(([, bytes]) => bytes[0])).toEqual([2]);
+    instance.cleanup();
+  });
+
+  it('sends a message encrypted and gives back the ones it could decrypt', async() => {
+    const {instance} = makeAttachedWorkerInstance();
+    const managers = instance.managers as any;
+    managers.appGroupCallMessagesManager = {
+      sendEncryptedMessage: vi.fn(async() => {}),
+      addDecryptedMessage: vi.fn(async() => {})
+    };
+    const encrypted = Uint8Array.of(9);
+    const decrypted = Uint8Array.of(7);
+    const encryptMessage = vi.fn(async(_data: Uint8Array) => encrypted);
+    const decryptMessage = vi.fn(async(_userId: bigint, data: Uint8Array) => {
+      if(data[0] === 0) throw new Error('unknown sender');
+      return decrypted;
+    });
+    Object.assign((instance as any).e2e, {encryptMessage, decryptMessage});
+
+    const text = {_: 'textWithEntities' as const, text: 'hi', entities: [] as any[]};
+    await instance.sendMessage(text);
+    expect(JSON.parse(new TextDecoder().decode(encryptMessage.mock.calls[0][0]))).toMatchObject({message: {text: 'hi'}});
+    expect(managers.appGroupCallMessagesManager.sendEncryptedMessage).toHaveBeenCalledWith(CALL_ID, text, encrypted);
+
+    const push = (callId: string, byte: number) => rootScope.dispatchEventSingle('group_call_encrypted_message', {
+      callId,
+      fromId: 5 as PeerId,
+      data: Uint8Array.of(byte)
+    });
+    push('another', 1);
+    push(CALL_ID as string, 0);
+    push(CALL_ID as string, 1);
+    await vi.waitFor(() => {
+      expect(managers.appGroupCallMessagesManager.addDecryptedMessage).toHaveBeenCalledWith(CALL_ID, 5, decrypted);
+    });
+    expect(decryptMessage).toHaveBeenCalledTimes(2);
+    expect(managers.appGroupCallMessagesManager.addDecryptedMessage).toHaveBeenCalledTimes(1);
     instance.cleanup();
   });
 

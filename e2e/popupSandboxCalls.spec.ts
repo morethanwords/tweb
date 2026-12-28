@@ -1,6 +1,6 @@
 import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
-import {nextFrames, openStory, preparePopupSandbox} from './popupSandbox.helpers';
+import {nextFrames, openStory, preparePopupSandbox, widenGroupCall} from './popupSandbox.helpers';
 
 declare global {
   interface Window {
@@ -114,13 +114,7 @@ test.describe('group call and conference', () => {
     await page.evaluate((dir) => window.popupSandbox.setDirection(dir), dir);
     expect(await openStory(page, 'call/conference')).toBeNull();
     const panel = page.locator('.group-call');
-    const handle = page.locator('.popup-group-call > .movable-element-resize-handler-side-e');
-    const box = (await handle.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 320, box.y + box.height / 2, {steps: 8});
-    await page.mouse.up();
-    await expect(panel).toHaveClass(/is-big-layout/);
+    await widenGroupCall(page);
     await panel.locator('> .group-call-header .popup-close').click();
     await expect(panel).toHaveCount(0);
 

@@ -1,5 +1,6 @@
 import {appendAudioTrailer, stripAudioTrailer} from './audioTrailer';
 import {normalizeSsrc} from '@lib/calls/utils';
+import {E2E_MAIN_CHANNEL_ID} from '@lib/calls/constants';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import noop from '@helpers/noop';
 import {E2eCall} from './call';
@@ -181,6 +182,14 @@ async function handle(req: HostRequest): Promise<unknown> {
       decryptErrFrames.clear();
       return undefined;
     }
+
+    case 'encryptMessage':
+      if(!call) throw new Error('encryptMessage: not initialized');
+      return call.encrypt(E2E_MAIN_CHANNEL_ID, req.args.data, 0);
+
+    case 'decryptMessage':
+      if(!call) throw new Error('decryptMessage: not initialized');
+      return call.decrypt(req.args.fromUserId, E2E_MAIN_CHANNEL_ID, req.args.data);
 
     case 'opusDredSetup':
       opusDred.load(req.args.assets);

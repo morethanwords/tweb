@@ -565,6 +565,18 @@ describe('group call pending invitations', () => {
       return {instance, appGroupCallsManager, changes};
     }
 
+    it('sends a message as the one just picked, while our row still shows the one before', async() => {
+      const {instance} = makeInstance(false);
+      const sendMessage = vi.fn(async(..._args: any[]) => {});
+      (instance.managers as any).appGroupCallMessagesManager = {sendMessage};
+      const channelPeerId = (77 as ChatId).toPeerId(true);
+      instance.participant = {_: 'groupCallParticipant', pFlags: {self: true}, peer: {_: 'peerUser', user_id: 5}, date: 1, source: 1};
+      instance.joinAsPeerId = channelPeerId;
+      const text = {_: 'textWithEntities' as const, text: 'hi', entities: [] as any[]};
+      await instance.sendMessage(text);
+      expect(sendMessage).toHaveBeenCalledWith(CALL_ID, text, channelPeerId);
+    });
+
     it('shows what the store already has, in order, with the actions a conference allows', async() => {
       const {instance, changes} = makeInstance(true, {
         groupCallId: CALL_ID,

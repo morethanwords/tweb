@@ -87,6 +87,14 @@ export class EncryptWorkerHost extends EventListenerBase<HostEvents> {
     return this.invoke('getStatus');
   }
 
+  public encryptMessage(data: Uint8Array): Promise<RequestResultMap['encryptMessage']> {
+    return this.invoke('encryptMessage', {data});
+  }
+
+  public decryptMessage(fromUserId: bigint, data: Uint8Array): Promise<RequestResultMap['decryptMessage']> {
+    return this.invoke('decryptMessage', {fromUserId, data});
+  }
+
   public setupOpusDred(setup: Extract<HostRequest, {kind: 'opusDredSetup'}>['args']): Promise<void> {
     return this.invoke('opusDredSetup', setup);
   }

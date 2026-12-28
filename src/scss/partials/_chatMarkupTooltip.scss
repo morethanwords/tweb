@@ -171,6 +171,7 @@
 		&.active {
 			color: #fff !important;
 			background-color: var(--primary-color) !important;
+			--focus-ring-color: #fff;
 		}
 	}
 

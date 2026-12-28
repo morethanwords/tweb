@@ -16,7 +16,8 @@ import clamp from '@helpers/number/clamp';
 import getMarkupInSelection from '@helpers/dom/getMarkupInSelection';
 import {applyMarkdown} from '@helpers/dom/markdown';
 import findUpClassName from '@helpers/dom/findUpClassName';
-import overlayCounter from '@helpers/overlayCounter';
+import {getMenuMountTarget} from '@helpers/positionMenu';
+import shouldApplyNight from '@helpers/dom/shouldApplyNight';
 import type showDatePickerPopup from '@components/popups/datePicker';
 import {getChatInputEditor} from '@components/chat/inputEditor/registry';
 import type {ChatInputEditorSelection} from '@components/chat/inputEditor/types';
@@ -224,12 +225,7 @@ export default class MarkupTooltip {
     rootScope.addEventListener('language_apply', updateLabels);
     attachClickEvent(this.aiButton, (event) => {
       cancelEvent(event);
-      const wrapper = findUpClassName(this.input, 'new-message-wrapper');
-      const editorButton = wrapper?.querySelector<HTMLElement>(
-        '.chat-input-ai-editor-button'
-      );
-      if(editorButton) editorButton.click();
-      else this.input?.focus();
+      this.getAiEditorButton()?.click();
       this.hide();
     });
 
@@ -339,6 +335,13 @@ export default class MarkupTooltip {
     this.savedEditorSelection = editor.captureSelection();
   }
 
+  /** The field's own, the message's or a caption's: not every field has one */
+  private getAiEditorButton() {
+    const row = findUpClassName(this.input, 'new-message-wrapper') ||
+      findUpClassName(this.input, 'simple-message-input-container');
+    return row?.querySelector<HTMLElement>('.chat-input-ai-editor-button');
+  }
+
   public hide() {
     this.input = undefined;
     this.savedEditorSelection = undefined;
@@ -354,6 +357,9 @@ export default class MarkupTooltip {
       this.hideTimeout = undefined;
       this.scrollContainer.scrollLeft = 0;
       this.container.classList.add('hide');
+      // not left in what was in full screen, which it would keep alive
+      const root = getOverlayRoot();
+      if(this.container.parentElement !== root) root.append(this.container);
     }, 200);
   }
 
@@ -505,7 +511,12 @@ export default class MarkupTooltip {
       return;
     }
 
-    this.container.classList.toggle('night', overlayCounter.isDarkOverlayActive);
+    const root = getMenuMountTarget(this.input);
+    if(this.container.parentElement !== root) root.append(this.container);
+    const night = shouldApplyNight(this.input);
+    this.container.classList.toggle('night', night);
+    // that of the field, which may differ from the night theme's
+    this.container.style.setProperty('--primary-color', night ? getComputedStyle(this.input).getPropertyValue('--primary-color') : null);
 
     this.setActiveMarkupButton();
 
@@ -534,7 +545,7 @@ export default class MarkupTooltip {
       'superscript'
     ] as const).some((type) => !hiddenTypes.has(type));
 
-    const aiAvailable = this.input.classList.contains('input-message-input');
+    const aiAvailable = !!this.getAiEditorButton();
     this.aiButton.classList.toggle('hide', !aiAvailable);
     this.aiDelimiter.classList.toggle(
       'hide',

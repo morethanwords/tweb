@@ -150,6 +150,8 @@ export class EmoticonsDropdown extends DropdownHover {
     safeAssign(this, options);
 
     [this.textColor, this._setTextColor] = createSignal(EMOJI_TEXT_COLOR);
+    // a tab loads its search categories before the first opening, in the colour of its dropdown
+    options.tabsToRender?.forEach((tab) => (tab as EmojiTab).emoticonsDropdown = this);
 
     this.listenerSetter = new ListenerSetter();
     this.isStandalone = !!options?.tabsToRender;

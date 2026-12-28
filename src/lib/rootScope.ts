@@ -216,6 +216,8 @@ export type BroadcastEvents = {
   'choosing_sticker': boolean
 
   'group_call_update': GroupCall,
+  'group_call_messages': {callId: GroupCallId},
+  'group_call_encrypted_message': {callId: GroupCallId, fromId: PeerId, data: Uint8Array},
   'group_call_participant': {groupCallId: GroupCallId, participant: GroupCallParticipant},
   'group_call_pending_invites': GroupCallPendingInvitesSnapshot,
 

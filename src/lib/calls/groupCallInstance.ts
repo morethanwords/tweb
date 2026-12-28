@@ -4,10 +4,10 @@ import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import safeAssign from '@helpers/object/safeAssign';
 import pause from '@helpers/schedulers/pause';
 import throttle from '@helpers/schedulers/throttle';
-import {GroupCall, GroupCallParticipant, InputGroupCall} from '@layer';
+import {GroupCall, GroupCallParticipant, InputGroupCall, TextWithEntities} from '@layer';
 import {logger} from '@lib/logger';
 import {NULL_PEER_ID} from '@appManagers/constants';
-import rootScope from '@lib/rootScope';
+import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import CallInstanceBase, {DEFAULT_OUTPUT_AUDIO_STATE, OutputAudioState, TryAddTrackOptions} from '@lib/calls/callInstanceBase';
 import SpeakingDetector from '@lib/calls/helpers/speakingDetector';
 import GroupCallConnectionInstance from '@lib/calls/groupCallConnectionInstance';
@@ -19,6 +19,7 @@ import getScreenStream from '@lib/calls/helpers/getScreenStream';
 import getStream from '@lib/calls/helpers/getStream';
 import getVideoConstraints from '@lib/calls/helpers/getVideoConstraints';
 import {findGroupCallChainUpdate, getUpdatesList, groupCallToInput} from '@lib/calls/helpers/groupCallUpdates';
+import {serializeGroupCallMessage} from '@lib/calls/e2e/groupCallMessage';
 import stopTrack, {stopStreamTracks} from '@lib/calls/helpers/stopTrack';
 import localConferenceDescription, {ConferenceEntry} from '@lib/calls/localConferenceDescription';
 import {WebRTCLineType} from '@lib/calls/sdpBuilder';
@@ -38,6 +39,7 @@ import {GROUP_CALL_PARTICIPANTS_LOAD_LIMIT, UNMUTE_INTENT_TTL_MS} from '@lib/cal
 import {fromTelegramSource, normalizeSsrc} from '@lib/calls/utils';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import tsNow from '@helpers/tsNow';
+import {randomLong} from '@helpers/random';
 import notifyAllowedToSpeak from '@components/groupCall/allowedToSpeakCue';
 import {GroupCallPendingInvite, GroupCallPendingInvitesSnapshot, PendingInvitesMirror, toGroupCallPendingInvite} from '@lib/calls/pendingInvites';
 import OpusDredCall from '@lib/calls/opusDred/opusDredCall';
@@ -178,6 +180,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
   public participant: GroupCallParticipant;
   // Who a legacy video chat shows us as when not the account: a channel we speak as. Every main join and rejoin asks for it.
   public joinAsPeerId?: PeerId;
+  /** Written in the message field and not sent */
+  public messageDraft?: TextWithEntities;
   // The speaker invite of the link the video chat was joined by, handed over by every main join and rejoin
   // (tdesktop GroupCall::_joinHash); rejoinWithInviteHash sets it while the call goes on.
   public inviteHash?: string;
@@ -422,6 +426,10 @@ export default class GroupCallInstance extends CallInstanceBase<{
       rootScope.removeEventListener('group_call_chain_blocks', this.chainBlocksListener);
       this.chainBlocksListener = undefined;
     }
+    if(this.encryptedMessageListener) {
+      rootScope.removeEventListener('group_call_encrypted_message', this.encryptedMessageListener);
+      this.encryptedMessageListener = undefined;
+    }
     this.membersWithAccess.clear();
     this.rosterCheckedUserIds.clear();
     this.leftSinceRoster.clear();
@@ -561,6 +569,28 @@ export default class GroupCallInstance extends CallInstanceBase<{
       });
     };
     rootScope.addEventListener('group_call_chain_blocks', this.chainBlocksListener);
+
+    this.encryptedMessageListener = ({callId, fromId, data}) => {
+      if(String(callId) !== String(this.id) || !this.e2e || !fromId.isUser()) return;
+      this.e2e.decryptMessage(BigInt(fromId.toUserId()), data).then((decrypted) => {
+        return this.managers.appGroupCallMessagesManager.addDecryptedMessage(this.id, fromId, decrypted);
+      }).catch((err) => {
+        this.log.warn('conference message dropped', {fromId}, err);
+      });
+    };
+    rootScope.addEventListener('group_call_encrypted_message', this.encryptedMessageListener);
+  }
+
+  /** A text message to everyone in the call, as the one picked to take part in it, before our row says so too */
+  public async sendMessage(text: TextWithEntities): Promise<void> {
+    const {managers, id} = this;
+    if(!this.isConference) {
+      return managers.appGroupCallMessagesManager.sendMessage(id, text, this.joinAsPeerId ?? this.myId);
+    }
+
+    if(!this.e2e) throw new Error('Conference encryption worker is gone');
+    const encrypted = await this.e2e.encryptMessage(serializeGroupCallMessage(randomLong(), text));
+    return managers.appGroupCallMessagesManager.sendEncryptedMessage(id, text, encrypted);
   }
 
   public activateE2e(): Promise<void> {
@@ -1493,6 +1523,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   // order, and next_offset is the authoritative index after the last block of a batch.
   private e2eDeliveryQueue = createSerializedQueue();
   private chainBlocksListener: ((payload: {callId: GroupCallId; subChainId: number; blocks: Uint8Array[]; nextOffset: number}) => void) | undefined;
+  private encryptedMessageListener: ((payload: BroadcastEvents['group_call_encrypted_message']) => void) | undefined;
 
   private isValidE2eChainBatch(
     subChainId: number,

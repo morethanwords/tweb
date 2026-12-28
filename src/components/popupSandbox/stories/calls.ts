@@ -1,8 +1,10 @@
 import noop from '@helpers/noop';
+import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import CALL_STATE from '@lib/calls/callState';
-import type {GroupCall, GroupCallParticipant, GroupCallParticipantVideo} from '@layer';
+import type {GroupCall, GroupCallParticipant, GroupCallParticipantVideo, MessageEntity, TextWithEntities} from '@layer';
+import type {GroupCallChatMessage} from '@appManagers/appGroupCallMessagesManager';
 import type {GroupCallId} from '@appManagers/appGroupCallsManager';
 import type {GroupCallPendingInvitesSnapshot} from '@lib/calls/pendingInvites';
 import {defineStories, PopupStory} from '../registry';
@@ -86,8 +88,51 @@ type GroupCallStoryOptions = {
   presentation?: boolean,
   conference?: 'verified' | 'syncing',
   pendingInvites?: boolean,
-  rejoining?: true | 'unlisted'
+  rejoining?: true | 'unlisted',
+  messages?: true
 };
+
+const sandboxMessagesGroupCall: GroupCall.groupCall = {
+  ...sandboxGroupCall,
+  pFlags: {can_change_join_muted: true, messages_enabled: true, can_change_messages_enabled: true}
+};
+
+function sandboxCallMessages(ctx: PopupStoryContext) {
+  const date = Math.floor(Date.now() / 1000);
+  const plain = (text: string, entities: MessageEntity[] = []) => ({_: 'textWithEntities' as const, text, entities});
+  const messages: GroupCallChatMessage[] = ([
+    {key: 1, fromId: ctx.peer('private'), date, text: plain('Can everyone hear me?')},
+    {key: 2, fromId: ctx.peer('bot'), date, text: plain('Loud and clear, and here is a longer one that has to wrap onto a second line of the panel 👍', [
+      {_: 'messageEntityBold', offset: 0, length: 14},
+      {_: 'messageEntitySpoiler', offset: 28, length: 12}
+    ])},
+    {key: 3, fromId: ctx.peer('private'), date, text: plain('שלום לכולם')},
+    {key: 4, fromId: ctx.peer('self'), date, text: plain('This one did not go through'), failed: true}
+  ] as GroupCallChatMessage[]).map((message) => ({...message, encrypted: true}));
+
+  const changed = () => rootScope.dispatchEvent('group_call_messages', {callId: sandboxGroupCall.id});
+  return {
+    getMessages: () => messages.slice(),
+    sendMessage: async(_callId: GroupCallId, text: TextWithEntities) => {
+      const message: GroupCallChatMessage = {
+        key: messages.length + 1,
+        fromId: ctx.peer('self'),
+        date,
+        text,
+        encrypted: true,
+        pending: true
+      };
+      messages.push(message);
+      changed();
+      await pause(500);
+      messages[messages.indexOf(message)] = {...message, pending: undefined};
+      changed();
+      await pause(3000);
+      messages.pop();
+      changed();
+    }
+  };
+}
 
 function sandboxNoPendingInvites(groupCallId: GroupCallId): GroupCallPendingInvitesSnapshot {
   return {groupCallId, revision: 0, invites: []};
@@ -245,6 +290,7 @@ async function openCall(options: CallStoryOptions) {
 }
 
 function groupCallStory(id: string, title: string, options: GroupCallStoryOptions = {}): Omit<PopupStory, 'group'> {
+  const groupCall = options.messages ? sandboxMessagesGroupCall : sandboxGroupCall;
   return {
     id,
     fixtureOnly: true,
@@ -255,11 +301,12 @@ function groupCallStory(id: string, title: string, options: GroupCallStoryOption
         appGroupCallsManager: {
           getCachedParticipants: () => roster.cached,
           getGroupCallParticipants: () => ({participants: roster.participants, isEnd: true}),
-          getGroupCall: () => sandboxGroupCall,
-          getGroupCallFull: () => sandboxGroupCall,
+          getGroupCall: () => groupCall,
+          getGroupCallFull: () => groupCall,
           exportGroupCallInvite: () => 'https://t.me/call/sandbox-video-chat',
           getPendingInvites: options.pendingInvites ? sandboxPendingInvites : sandboxNoPendingInvites
-        }
+        },
+        ...(options.messages ? {appGroupCallMessagesManager: sandboxCallMessages(ctx)} : {})
       };
     },
     open: async(ctx) => {
@@ -290,7 +337,7 @@ function groupCallStory(id: string, title: string, options: GroupCallStoryOption
           }
         } as any
       });
-      instance.groupCall = sandboxGroupCall;
+      instance.groupCall = groupCall;
       if(options.rejoining !== 'unlisted') instance.participant = roster.self;
       instance.joined = true;
       if(options.conference) {
@@ -554,7 +601,10 @@ defineStories('Calls', [
   groupCallStory('call/groupCallVideos', 'Video chat — five cameras', {videos: 4, selfVideo: true}),
   groupCallStory('call/groupCallCrowd', 'Video chat — nine cameras', {videos: 8, selfVideo: true}),
   groupCallStory('call/groupCallScreencast', 'Video chat — a pinned screencast', {videos: 2, presentation: true}),
+  groupCallStory('call/groupCallMessages', 'Video chat — messages', {messages: true}),
+  groupCallStory('call/groupCallMessagesVideos', 'Video chat — messages over five cameras', {videos: 4, selfVideo: true, messages: true}),
   groupCallStory('call/conference', 'Conference — the encryption key', {videos: 1, conference: 'verified'}),
+  groupCallStory('call/conferenceMessages', 'Conference — messages', {videos: 1, conference: 'verified', messages: true}),
   groupCallStory('call/conferenceSyncing', 'Conference — agreeing on the key', {conference: 'syncing'}),
   groupCallStory('call/conferenceRejoining', 'Conference — rejoining after the connection was lost', {conference: 'verified', rejoining: true}),
   groupCallStory('call/conferenceRejoiningUnlisted', 'Conference — rejoining before it was listed', {conference: 'verified', rejoining: 'unlisted'}),

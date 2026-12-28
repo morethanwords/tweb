@@ -71,6 +71,8 @@ function getCallEventCallId(name: string, args: any[]): string | number | undefi
       return payload?.id;
     case 'call_signaling':
     case 'group_call_chain_blocks':
+    case 'group_call_messages':
+    case 'group_call_encrypted_message':
       return payload?.callId;
     case 'group_call_participant':
     case 'group_call_pending_invites':

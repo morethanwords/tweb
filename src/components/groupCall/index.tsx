@@ -1,3 +1,4 @@
+import appNavigationController from '@components/appNavigationController';
 import PopupElement, {createPopup, PopupContext} from '@components/popups/indexTsx';
 import {GROUP_CALL_POPUP_KIND, isGroupCallPopupShown} from '@components/groupCall/popupKind';
 import {hexToRgb} from '@helpers/color';
@@ -17,6 +18,9 @@ import GroupCallTitleElement from '@components/groupCall/title';
 import requestGroupCallLeave from '@components/groupCall/requestLeave';
 import {addFullScreenListener, cancelFullScreen, isFullScreen, requestFullScreen} from '@helpers/dom/fullScreen';
 import ControlsHover from '@helpers/dom/controlsHover';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
+import {getOverlayRoot} from '@helpers/appWindow';
+import Modes from '@config/modes';
 import disableTransition from '@helpers/dom/disableTransition';
 import {MovableState} from '@components/movableElement';
 import animationIntersector from '@components/animationIntersector';
@@ -31,7 +35,7 @@ import classNames from '@helpers/string/classNames';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import themeController from '@helpers/themeController';
 import groupCallsController from '@lib/calls/groupCallsController';
-import {createEffect, createSignal, on, onCleanup, onMount, untrack, useContext} from 'solid-js';
+import {createEffect, createSignal, on, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
 import FingerprintBadge from '@components/conferenceCall/fingerprintBadge';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import showCallSettingsPopup from '@components/call/settingsPopup';
@@ -56,6 +60,7 @@ import {
   GroupCallInviteKind,
   inviteIntoGroupCall
 } from '@components/groupCall/inviteParticipants';
+import {GroupCallMessageField, GroupCallMessages} from '@components/groupCall/messages';
 import {GroupCallParticipantsActions} from '@components/groupCall/participantsSection';
 import {GROUP_CALL_STAGE_GAP} from '@components/groupCall/videoLayout';
 
@@ -151,6 +156,10 @@ export default function showGroupCallPopup() {
   const [isBigLayout, setIsBigLayout] = createSignal(false);
   const [isRightColumnShown, setIsRightColumnShown] = createSignal(true);
   const [showControls, setShowControls] = createSignal(false);
+  const [isMessaging, setIsMessaging] = createSignal(false);
+  const [messagesEnabled, setMessagesEnabled] = createSignal(false);
+  // six buttons do not fit the narrow panel: the settings go to the header, where other clients keep them
+  const settingsInHeader = () => messagesEnabled() && IS_SCREEN_SHARING_SUPPORTED;
 
   let containerEl!: HTMLDivElement;
 
@@ -160,6 +169,7 @@ export default function showGroupCallPopup() {
   let btnExitFullScreen: HTMLButtonElement;
   let btnShowColumn: HTMLButtonElement;
   let btnMute: HTMLButtonElement;
+  let btnMessage: HTMLButtonElement;
   let buttonsContainer: HTMLDivElement;
   let movablePanel: MovablePanel;
   let groupCallTitle: GroupCallTitleElement;
@@ -245,6 +255,10 @@ export default function showGroupCallPopup() {
       animationIntersector.checkAnimations2(isFullNow);
 
       themeController.setThemeColor(isFullNow ? '#000000' : undefined);
+
+      // an emoji panel stays where it was opened, which may be outside of the call's one now
+      const dropdown = appNavigationController.findItemByType('dropdown');
+      if(dropdown) appNavigationController.backByItem(dropdown.item, dropdown.index);
     }
   };
 
@@ -584,6 +598,34 @@ export default function showGroupCallPopup() {
 
     groupCallMicrophoneIcon = new GroupCallMicrophoneIcon();
 
+    // the participants' column covers the end of the panel's header, and has one of its own
+    const [btnSettings, btnSettings2] = Array.from({length: 2}, () => {
+      const button = ButtonIcon('settings_filled');
+      setCallButtonLabel(button, 'CallSettings.Title');
+      listenerSetter.add(button)('click', onMoreClick);
+      return button;
+    });
+    newHeaderInfo.after(btnSettings2);
+    createEffect(() => {
+      const inHeader = settingsInHeader();
+      btnSettings.classList.toggle('hide', !inHeader || (isBigLayout() && isRightColumnShown()));
+      btnSettings2.classList.toggle('hide', !inHeader);
+    });
+
+    createEffect(() => {
+      if(!messagesEnabled()) setIsMessaging(false);
+    });
+
+    const onMessageClick = async() => {
+      const open = !isMessaging() && await showCallAccount(instance.accountNumber);
+      setIsMessaging(open && messagesEnabled());
+    };
+
+    createEffect(() => {
+      buttonsContainer.classList.toggle('show-controls', showControls() || isMessaging());
+      updateBlobsVisibility();
+    });
+
     buttonsContainer = (
       <div
         class={className + '-buttons'}
@@ -624,12 +666,24 @@ export default function showGroupCallPopup() {
         >
           {groupCallMicrophoneIcon.container}
         </CallButton>
-        <CallButton
-          class={className}
-          label="CallSettings.Title"
-          icon="settings_filled"
-          onClick={onMoreClick}
-        />
+        <Show when={messagesEnabled()}>
+          <CallButton
+            class={className}
+            ref={(button) => btnMessage = button}
+            label="Message"
+            icon="message_filled"
+            pressed={isMessaging()}
+            onClick={onMessageClick}
+          />
+        </Show>
+        <Show when={!settingsInHeader()}>
+          <CallButton
+            class={className}
+            label="CallSettings.Title"
+            icon="settings_filled"
+            onClick={onMoreClick}
+          />
+        </Show>
         <CallButton
           class={className}
           label="VoiceChat.Leave"
@@ -644,7 +698,7 @@ export default function showGroupCallPopup() {
       microphoneBlobs?.setHidden(
         !instance.participant ||
         instance.state === GROUP_CALL_STATE.CONNECTING ||
-        (untrack(isBigLayout) && !untrack(showControls))
+        (untrack(isBigLayout) && !untrack(showControls) && !untrack(isMessaging))
       );
     };
 
@@ -672,6 +726,8 @@ export default function showGroupCallPopup() {
       setSharingScreen(instance.isSharingScreen);
       setMediaReady(instance.isMediaRuntimeReady);
       setRejoining(instance.isRejoining);
+
+      setMessagesEnabled(groupCall?._ === 'groupCall' && !!groupCall.pFlags.messages_enabled && !groupCall.pFlags.rtmp_stream);
 
       // before the server lists us the microphone is what capture says, not blank; the label names the next action, so the button has no pressed state
       const {participant} = instance;
@@ -727,12 +783,10 @@ export default function showGroupCallPopup() {
       controlsHover.setup({
         element: videoGrid.stage,
         listenerSetter,
-        showOnLeaveToClassName: className + '-buttons'
+        showOnLeaveToClassName: [className + '-buttons', className + '-message']
       });
       listenerSetter.add(controlsHover)('toggleControls', (show: boolean) => {
         setShowControls(show);
-        buttonsContainer.classList.toggle('show-controls', show);
-        updateBlobsVisibility();
       });
 
       microphoneBlobs = new GroupCallMicrophoneBlobs(btnMute.offsetWidth / 2 || 27, () => {
@@ -753,6 +807,8 @@ export default function showGroupCallPopup() {
               if(findUpClassName(target, 'chatlist') ||
                 findUpClassName(target, 'group-call-button') ||
                 findUpClassName(target, 'btn-icon') ||
+                findUpClassName(target, 'group-call-message-field') ||
+                findUpClassName(target, 'group-call-message') ||
                 findUpClassName(target, 'group-call-video-tile') ||
                 isFullScreen()) {
                 return false;
@@ -784,6 +840,7 @@ export default function showGroupCallPopup() {
             // * in front of the title: the participants column covers the end of the header in a wide call
             btnRecording,
             headerInfo,
+            btnSettings,
             btnFullScreen,
             btnShowColumn
           ].filter(Boolean)}
@@ -794,7 +851,20 @@ export default function showGroupCallPopup() {
         </PopupElement.Body>
         {videoGrid.stage}
         {videoGrid.flight}
+        <Show when={messagesEnabled()}>
+          <GroupCallMessages instance={instance} />
+        </Show>
         {buttonsContainer}
+        <GroupCallMessageField
+          instance={instance}
+          open={isMessaging()}
+          onClose={() => {
+            setIsMessaging(false);
+            if(Modes.a11y) refocusIfLost(btnMessage);
+          }}
+          overlayRoot={() => isFull() ? containerEl : getOverlayRoot()}
+          onHeight={(height) => containerEl.style.setProperty('--gc-message-field-height', height + 'px')}
+        />
       </>
     );
   }
@@ -832,6 +902,7 @@ export default function showGroupCallPopup() {
         isBigLayout() && 'is-big-layout',
         isRightColumnShown() && 'is-right-column-shown',
         showControls() && 'show-controls',
+        settingsInHeader() && 'has-header-settings',
         instance.e2e && 'is-conference'
       )}
       containerProps={{ref: (element) => containerEl = element}}

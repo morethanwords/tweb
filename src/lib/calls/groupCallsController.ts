@@ -1193,6 +1193,7 @@ export class GroupCallsController extends EventListenerBase<{
       this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
       joinedSuccessfully = true;
       if(isRecovery) {
+        createdInstance.messageDraft = opts.replacing?.messageDraft;
         // the call on the screen as connecting goes first, then this one takes its place (topbarCall)
         opts.replacing?.endConferenceRejoin();
         this.setCurrentGroupCall(createdInstance, true);

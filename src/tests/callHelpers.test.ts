@@ -105,6 +105,8 @@ describe('callAccount', () => {
     expect(takesCallEvent('group_call_participant', [{groupCallId: 700}], other)).toBe(true);
     expect(takesCallEvent('group_call_update', [{id: '700'}], other)).toBe(true);
     expect(takesCallEvent('group_call_chain_blocks', [{callId: '700'}], shown)).toBe(false);
+    expect(takesCallEvent('group_call_messages', [{callId: '700'}], shown)).toBe(false);
+    expect(takesCallEvent('group_call_encrypted_message', [{callId: 700}], other)).toBe(true);
     expect(takesCallEvent('group_call_update', [{id: '701'}], other)).toBeUndefined();
     expect(takesCallEvent('history_append', [{peerId: 1}], other)).toBeUndefined();
 

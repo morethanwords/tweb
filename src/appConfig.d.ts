@@ -8,6 +8,8 @@ export interface MTAppConfig {
   stickers_emoji_cache_time?:                number;
   groupcall_video_participants_max?:         number;
   conference_call_size_limit?:               number;
+  group_call_message_ttl?:                   number;
+  group_call_message_length_limit?:          number;
   youtube_pip?:                              string;
   qr_login_camera?:                          boolean;
   qr_login_code?:                            string;

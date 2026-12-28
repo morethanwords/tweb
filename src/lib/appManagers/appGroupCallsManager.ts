@@ -65,6 +65,8 @@ const MAX_CONFERENCE_ROSTER_PAGES = 20;
 const MAX_RTMP_STATE_MIGRATIONS = 3;
 // Match tdesktop's `kMaxInvitePerSlice` for `phone.inviteToGroupCall`.
 const MAX_INVITES_PER_REQUEST = 10;
+// what a `min` call leaves out, being the same for everyone (Android's TlUtils.applyGroupCallUpdate)
+const VIEWER_FLAGS = ['creator', 'can_change_join_muted', 'can_start_video', 'can_change_messages_enabled'] as const;
 
 // a `min` row carries no muted_by_you / volume for THIS viewer: keep the local ones (replacing the row wholesale reset a local mute and volume)
 function keepPersonalFieldsFromCachedParticipant(cached: GroupCallParticipant, min: GroupCallParticipant) {
@@ -620,6 +622,11 @@ export class AppGroupCallsManager extends AppManager {
     }
     if(call._ === 'groupCallDiscarded' && oldCall?._ !== 'groupCallDiscarded') {
       this.invalidateParticipantFetches(call.id);
+    }
+    if(call._ === 'groupCall' && call.pFlags.min && oldCall?._ === 'groupCall') {
+      for(const flag of VIEWER_FLAGS) {
+        if(oldCall.pFlags[flag]) call.pFlags[flag] = true;
+      }
     }
     const shouldUpdate = call._ !== 'inputGroupCall' && (!oldCall || oldCall._ !== 'groupCallDiscarded');
     if(oldCall) {
@@ -1307,12 +1314,14 @@ export class AppGroupCallsManager extends AppManager {
 
   public async toggleGroupCallSettings(id: GroupCallId, options: {
     joinMuted?: boolean,
-    resetInviteHash?: boolean
+    resetInviteHash?: boolean,
+    messagesEnabled?: boolean
   }) {
     const updates = await this.apiManager.invokeApi('phone.toggleGroupCallSettings', {
       call: this.getGroupCallInput(id),
       join_muted: options.joinMuted,
-      reset_invite_hash: options.resetInviteHash
+      reset_invite_hash: options.resetInviteHash,
+      messages_enabled: options.messagesEnabled
     });
 
     this.apiUpdatesManager.processUpdateMessage(updates);

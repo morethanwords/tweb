@@ -1,6 +1,6 @@
 import noop from '@helpers/noop';
 import createUpdatesManager from '@/tests/helpers/updatesManager';
-import {Updates} from '@layer';
+import {Update, Updates} from '@layer';
 
 const channelId = 50 as ChatId;
 
@@ -44,6 +44,27 @@ describe('a message sent while the account catches up', () => {
     manager.processUpdateMessage(sentToChannel);
 
     expect(saved.map((update) => update._)).toEqual(['updateMessageID', 'updateNewChannelMessage']);
+  });
+
+  test('the messages of a call come and go meanwhile', () => {
+    const {manager, saved} = setup();
+    const call = {_: 'inputGroupCall' as const, id: '100', access_hash: '1'};
+    const updates: Update[] = [
+      {_: 'updateGroupCallMessage', call, message: {
+        _: 'groupCallMessage',
+        pFlags: {},
+        id: 1,
+        from_id: {_: 'peerUser', user_id: 5},
+        date: 2,
+        message: {_: 'textWithEntities', text: 'hi', entities: []}
+      }},
+      {_: 'updateGroupCallEncryptedMessage', call, from_id: {_: 'peerUser', user_id: 5}, encrypted_message: new Uint8Array()},
+      {_: 'updateDeleteGroupCallMessages', call, messages: [1]}
+    ];
+
+    updates.forEach((update) => manager.processUpdateMessage({_: 'updateShort', date: 2, update} as Updates.updateShort));
+
+    expect(saved).toEqual(updates);
   });
 
   test('other updates of the account still wait for the difference', () => {

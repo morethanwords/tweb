@@ -22,6 +22,7 @@ import type {AppDocsManager} from '@appManagers/appDocsManager';
 import type {AppDraftsManager} from '@appManagers/appDraftsManager';
 import type {AppEmojiManager} from '@appManagers/appEmojiManager';
 import type {AppGroupCallsManager} from '@appManagers/appGroupCallsManager';
+import type AppGroupCallMessagesManager from '@appManagers/appGroupCallMessagesManager';
 import type {AppInlineBotsManager} from '@appManagers/appInlineBotsManager';
 import type {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import type {AppMessagesManager} from '@appManagers/appMessagesManager';
@@ -83,6 +84,7 @@ export class AppManager {
   protected apiUpdatesManager: ApiUpdatesManager;
   protected appAvatarsManager: AppAvatarsManager;
   protected appGroupCallsManager: AppGroupCallsManager;
+  protected appGroupCallMessagesManager: AppGroupCallMessagesManager;
   protected appCallsManager: AppCallsManager;
   protected appReactionsManager: AppReactionsManager;
   protected appMessagesManager: AppMessagesManager;

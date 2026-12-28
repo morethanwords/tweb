@@ -41,7 +41,13 @@
 .group-call {
   --call-button-margin: 1.25rem;
   --gc-tile-radius: #{$border-radius-medium};
+  --gc-buttons-bottom: 1.3125rem;
+  // the open message field's, set by the panel: the buttons and the messages rise over it, by what the room under them lacks
+  --gc-message-field-height: 0px;
+  --gc-message-field-shift: max(0px, var(--gc-message-field-height) + .5rem - var(--gc-buttons-bottom));
   --gc-column-transition: transform var(--transition-standard-in);
+  // not `hidden`, which the browser still scrolls: to the message field, opened again while it is on its way out under the edge
+  overflow: clip;
   width: 100%;
   height: 100%;
   padding: 0 .5rem;
@@ -52,9 +58,13 @@
     right: 0;
     bottom: 0;
     left: 0;
-    height: 9rem;
+    height: calc(9rem + var(--gc-message-field-shift));
     background: linear-gradient(180deg, transparent 0%, color-mix(in srgb, var(--gc-background-color) 65%, transparent) 48.54%, var(--gc-background-color) 100%);
     pointer-events: none;
+
+    @include animation-level(2) {
+      transition: height var(--transition-standard-in);
+    }
   }
 
   &-header {
@@ -120,14 +130,109 @@
     }
   }
 
+  &-buttons,
+  &-messages {
+    translate: 0 calc(var(--gc-message-field-shift) * -1);
+
+    @include animation-level(2) {
+      transition: translate var(--transition-standard-in);
+    }
+  }
+
   &-buttons {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     position: absolute;
-    bottom: 1.3125rem;
+    bottom: var(--gc-buttons-bottom);
     align-self: center;
     z-index: 1;
+  }
+
+  &-messages {
+    position: absolute;
+    inset-inline: .5rem;
+    bottom: 7.5rem;
+    z-index: 1;
+    display: flex;
+    // keeps the newest message in view as the list grows
+    flex-direction: column-reverse;
+    max-height: 40%;
+    padding-top: 1rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    mask-image: linear-gradient(to bottom, transparent, #000 1rem);
+    // a click between the messages goes to what is under them
+    pointer-events: none;
+  }
+
+  &-message {
+    display: flex;
+    align-items: flex-start;
+    gap: .375rem;
+    max-width: 24rem;
+    padding: .25rem;
+    padding-inline-end: .625rem;
+    border-radius: .875rem;
+    background-color: rgba(43, 51, 59, .9);
+    color: #fff;
+    font-size: .875rem;
+    line-height: 1.25rem;
+    pointer-events: auto;
+
+    @include animation-level(1) {
+      transition: opacity var(--transition-standard-in);
+    }
+
+    &.is-pending {
+      opacity: .6;
+    }
+
+    &.is-failed {
+      background-color: color-mix(in srgb, var(--danger-color) 55%, #000);
+    }
+
+    &-wrapper {
+      display: flex;
+      justify-content: center;
+      padding-top: .375rem;
+    }
+
+    &-avatar {
+      flex: 0 0 auto;
+    }
+
+    &-text {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      // the custom emoji of a `.spoilers-container` go under its spoilers, not under the message's background
+      isolation: isolate;
+    }
+
+    &-name {
+      font-weight: var(--font-weight-bold);
+    }
+
+    &-error {
+      opacity: .8;
+    }
+
+    &-field {
+      --selection-background-color: rgba(var(--primary-color-rgb), .4);
+      // the ring is inside the button, which is as blue
+      --focus-ring-color: #fff;
+      position: absolute;
+      inset-inline: .5rem;
+      bottom: 0;
+      z-index: 2;
+      max-width: 26rem;
+      margin-inline: auto;
+      padding-bottom: .75rem;
+
+      .simple-message-input-container {
+        margin: 0;
+      }
+    }
   }
 
   &-button {
@@ -486,7 +591,7 @@
       border-radius: inherit;
       height: auto;
       padding-top: .25rem;
-      padding-bottom: 7.5rem;
+      padding-bottom: calc(7.5rem + var(--gc-message-field-shift));
 
       &:not(.scrolled-start) {
         mask-image: linear-gradient(to bottom, transparent, #000 1rem);
@@ -548,6 +653,7 @@
   }
 
   &.is-big-layout {
+    --gc-buttons-bottom: 2.5rem;
     background-color: #000;
 
     &:after {
@@ -572,6 +678,18 @@
 
     .group-call-header-subtitle {
       display: none;
+    }
+
+    // a third button in the column's header leaves the participant count little room
+    &.has-header-settings:not(.is-full-screen) > .popup-body .group-call-header {
+      &-info {
+        margin-inline-start: .5rem;
+      }
+
+      &-title {
+        padding-inline-end: 0;
+        font-size: var(--font-size-16);
+      }
     }
 
     // The participants column slides with a transform (its width never changes) and the stage tiles make room with theirs. A
@@ -604,13 +722,12 @@
 
     .group-call-buttons {
       padding: .75rem;
-      bottom: 2.5rem;
 
       .group-call-button-text {
         display: none;
       }
 
-      @include animation-level-transition(opacity var(--transition-standard-in), var(--gc-column-transition));
+      @include animation-level-transition(opacity var(--transition-standard-in), var(--gc-column-transition), translate var(--transition-standard-in));
 
       &:before {
         position: absolute;
@@ -651,9 +768,18 @@
       }
     }
 
+    .group-call-messages {
+      bottom: 7.875rem;
+    }
+
     &.is-right-column-shown {
       .group-call-buttons {
         transform: translateX(calc(var(--gc-right-column-width) / -2 * var(--reflect)));
+      }
+
+      .group-call-messages,
+      .group-call-message-field {
+        inset-inline-end: calc(var(--gc-right-column-width) + .5rem);
       }
 
       .popup-container {

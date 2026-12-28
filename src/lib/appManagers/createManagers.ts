@@ -11,6 +11,7 @@ import {AppDocsManager} from '@appManagers/appDocsManager';
 import {AppDraftsManager} from '@appManagers/appDraftsManager';
 import {AppEmojiManager} from '@appManagers/appEmojiManager';
 import {AppGroupCallsManager} from '@appManagers/appGroupCallsManager';
+import AppGroupCallMessagesManager from '@appManagers/appGroupCallMessagesManager';
 import {AppInlineBotsManager} from '@appManagers/appInlineBotsManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
@@ -94,6 +95,7 @@ export function constructManagers(
     apiUpdatesManager: new ApiUpdatesManager,
     appAvatarsManager: new AppAvatarsManager,
     appGroupCallsManager: new AppGroupCallsManager,
+    appGroupCallMessagesManager: new AppGroupCallMessagesManager,
     appCallsManager: new AppCallsManager,
     appReactionsManager: new AppReactionsManager,
     appMessagesManager: new AppMessagesManager,

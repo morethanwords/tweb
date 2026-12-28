@@ -1,4 +1,4 @@
-import {createSignal, onMount, Show} from 'solid-js';
+import {createSignal, onMount, Setter, Show} from 'solid-js';
 import PopupElement, {createPopup, useSnitchedPopupContext} from '@components/popups/indexTsx';
 import Section from '@components/section';
 import Row from '@components/rowTsx';
@@ -65,6 +65,15 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
 
     const [joinMuted, setJoinMuted] = createSignal(
       !!(groupCallInstance?.groupCall as GroupCall.groupCall)?.pFlags?.join_muted
+    );
+    const canChangeMessages = (call?: GroupCall) => {
+      return call?._ === 'groupCall' && !!call.pFlags.can_change_messages_enabled && !call.pFlags.rtmp_stream;
+    };
+    const [canToggleMessages, setCanToggleMessages] = createSignal(
+      canChangeMessages(groupCallInstance?.groupCall as GroupCall)
+    );
+    const [messagesEnabled, setMessagesEnabled] = createSignal(
+      !!(groupCallInstance?.groupCall as GroupCall.groupCall)?.pFlags?.messages_enabled
     );
     const [shareInviteBusy, setShareInviteBusy] = createSignal(false);
     const isVideoChat = !!groupCallInstance && !groupCallInstance.e2e;
@@ -173,6 +182,8 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
       subscribeOn(rootScope)('group_call_update', (call) => {
         if(call.id !== groupCallInstance.id) return;
         setJoinMuted(!!(call as GroupCall.groupCall)?.pFlags?.join_muted);
+        setCanToggleMessages(canChangeMessages(call as GroupCall));
+        setMessagesEnabled(!!(call as GroupCall.groupCall)?.pFlags?.messages_enabled);
       });
     }
 
@@ -187,15 +198,16 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
       });
     };
 
-    const onToggleMuteNewParticipants = (checked: boolean) => {
+    const toggleSetting = (name: 'joinMuted' | 'messagesEnabled', setValue: Setter<boolean>) => (checked: boolean) => {
       if(!groupCallInstance) return;
-      setJoinMuted(checked);
+      setValue(checked);
       groupCallInstance.managers.appGroupCallsManager.toggleGroupCallSettings(
         groupCallInstance.id,
-        {joinMuted: checked}
+        {[name]: checked}
       ).catch((err) => {
-        setJoinMuted(!checked);
+        setValue(!checked);
         console.error('toggleGroupCallSettings failed', err);
+        toastNew({langPackKey: 'Error.AnError'});
       });
     };
 
@@ -329,11 +341,23 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
                     <CheckboxFieldTsx
                       toggle
                       checked={joinMuted()}
-                      onChange={onToggleMuteNewParticipants}
+                      onChange={toggleSetting('joinMuted', setJoinMuted)}
                     />
                   </Row.CheckboxFieldToggle>
                   <Row.Title>{i18n('CallSettings.MuteNewParticipants')}</Row.Title>
                 </Row>
+                <Show when={canToggleMessages()}>
+                  <Row>
+                    <Row.CheckboxFieldToggle>
+                      <CheckboxFieldTsx
+                        toggle
+                        checked={messagesEnabled()}
+                        onChange={toggleSetting('messagesEnabled', setMessagesEnabled)}
+                      />
+                    </Row.CheckboxFieldToggle>
+                    <Row.Title>{i18n('CallSettings.EnableMessages')}</Row.Title>
+                  </Row>
+                </Show>
               </Section>
             </Show>
 
