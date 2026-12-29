@@ -21,6 +21,7 @@ import type {EnhanceControl} from '@components/chat/dictation/enhance/control';
 import AiRewriteEffect from '@components/chat/aiRewriteEffect';
 import getAiEditorRequest from '@components/richMessageInput/aiRequest';
 import {toastNew} from '@components/toast';
+import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import appNavigationController, {type NavigationItem} from '@components/appNavigationController';
 import Modes from '@config/modes';
 import getAudioConstraints from '@lib/calls/helpers/getAudioConstraints';
@@ -456,6 +457,14 @@ export default class ComposerDictation {
     }
 
     this.stream = stream;
+    // * what plays would be heard as the person's words: it waits for as long as the microphone is held, as for a recording
+    const releaseMediaPlayback = appMediaPlaybackController.setSingleMedia();
+    this.disposeMicrophone = () => {
+      microphone.dispose();
+      // * what the person turned on meanwhile goes on: the song from before would play over it
+      if(appMediaPlaybackController.getPlayingMedia()) appMediaPlaybackController.toggleSwitchers(true);
+      else releaseMediaPlayback();
+    };
     this.plan = plan;
     const {effect} = this;
     this.spokenLang = lang;

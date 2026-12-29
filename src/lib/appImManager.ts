@@ -20,7 +20,7 @@ import {bindActiveWindowListener, getAppWindow, getOverlayRoot} from '@helpers/a
 import {logger, LogTypes} from '@lib/logger';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import Chat, {ChatSearchKeys} from '@components/chat/chat';
-import {ChatType, getMessageChatType} from '@components/chat/chatType';
+import {ChatType, getMessageChatType, isConversationChatType} from '@components/chat/chatType';
 import getBubbleFullMid from '@components/chat/getBubbleFullMid';
 import showNewMediaPopup, {canSendNewMedia, getCurrentNewMediaPopup} from '@components/popups/newMedia';
 import MarkupTooltip from '@components/chat/markupTooltip';
@@ -3072,7 +3072,7 @@ export class AppImManager extends EventListenerBase<{
   }
 
   public saveChatPosition(chat: Chat) {
-    if(!([ChatType.Chat, ChatType.Discussion, ChatType.Saved] as ChatType[]).includes(chat.type) || !chat.peerId) {
+    if(!isConversationChatType(chat.type) || !chat.peerId) {
       return;
     }
 
@@ -3106,7 +3106,7 @@ export class AppImManager extends EventListenerBase<{
   }
 
   public getChatSavedPosition(chat: Chat): ChatSavedPosition | undefined {
-    if(!([ChatType.Chat, ChatType.Discussion, ChatType.Saved] as ChatType[]).includes(chat.type) || !chat.peerId) {
+    if(!isConversationChatType(chat.type) || !chat.peerId) {
       return;
     }
 

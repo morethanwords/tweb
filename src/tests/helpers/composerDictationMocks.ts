@@ -3,6 +3,12 @@ export {createToastMock as toast} from '@/tests/mocks/toast';
 
 export const getStream = () => ({default: vi.fn()});
 
+export const mediaPlayback = () => ({default: {
+  setSingleMedia: vi.fn(() => vi.fn()),
+  getPlayingMedia: vi.fn((): HTMLMediaElement | undefined => undefined),
+  toggleSwitchers: vi.fn()
+}});
+
 const availabilityListeners = new Set<() => void>();
 export const changeSpeechAvailability = () => availabilityListeners.forEach((listener) => listener());
 

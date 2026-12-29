@@ -7,6 +7,7 @@ import {createDictationSubmenu, getDictationLanguageButtons} from '@components/c
 import {getAppWindow} from '@helpers/appWindow';
 import {DEFAULT_MENU_WINDOW_MARGIN} from '@helpers/positionMenu';
 import {toastNew} from '@components/toast';
+import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import contextMenuController from '@helpers/contextMenuController';
 import getStream from '@lib/calls/helpers/getStream';
 import pause from '@helpers/schedulers/pause';
@@ -22,6 +23,7 @@ vi.mock('@helpers/appWindow', async(importOriginal) => {
 });
 vi.mock('@components/toast', async() => (await import('@/tests/helpers/composerDictationMocks')).toast());
 vi.mock('@lib/calls/helpers/getStream', async() => (await import('@/tests/helpers/composerDictationMocks')).getStream());
+vi.mock('@components/appMediaPlaybackController', async() => (await import('@/tests/helpers/composerDictationMocks')).mediaPlayback());
 vi.mock('@lib/dictation/speechAvailability', async() => (await import('@/tests/helpers/composerDictationMocks')).speechAvailability());
 vi.mock('@components/chat/dictation/askDictationViaGoogle', () => ({default: vi.fn()}));
 vi.mock('@lib/dictation/tinyasr', async() => (await import('@/tests/helpers/composerDictationMocks')).tinyAsr());
@@ -541,6 +543,52 @@ describe('dictation: the composer button', () => {
     const {recognition} = await startListening();
     expect(recognition).toBeUndefined();
     expect(toastKeys()).toEqual(['NoMicrophoneAccess']);
+  });
+
+  describe('what plays (a song, a voice message)', () => {
+    const {setSingleMedia} = appMediaPlaybackController;
+    const release = vi.fn();
+
+    beforeEach(() => {
+      release.mockReset();
+      vi.mocked(setSingleMedia).mockReset().mockReturnValue(release);
+    });
+
+    test.each([
+      ['Stop', ({button, recognition}: Awaited<ReturnType<typeof startListening>>) => {
+        button.click();
+        recognition.end();
+      }],
+      ['a cancel', ({dictation}: Awaited<ReturnType<typeof startListening>>) => dictation.cancel()],
+      ['the recognizer failing', ({recognition}: Awaited<ReturnType<typeof startListening>>) => recognition.fail('network')],
+      ['the composer going', ({middlewareHelper}: Awaited<ReturnType<typeof startListening>>) => middlewareHelper.destroy()]
+    ])('waits while it listens, and is given back once by %s', async(_, end) => {
+      const context = await startListening();
+      expect(setSingleMedia).toHaveBeenCalledOnce();
+      expect(setSingleMedia).toHaveBeenCalledWith();
+      context.recognition.emit([['hello', true]]);
+      expect(release).not.toHaveBeenCalled();
+      end(context);
+      expect(release).toHaveBeenCalledOnce();
+      expect(release).toHaveBeenCalledWith();
+      context.dictation.cancel();
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    test('is not given back over what was turned on meanwhile', async() => {
+      const {dictation} = await startListening();
+      vi.mocked(appMediaPlaybackController.getPlayingMedia).mockReturnValueOnce(document.createElement('audio'));
+      dictation.cancel();
+      expect(release).not.toHaveBeenCalled();
+      expect(appMediaPlaybackController.toggleSwitchers).toHaveBeenCalledExactlyOnceWith(true);
+    });
+
+    test('plays on where the microphone is denied', async() => {
+      vi.mocked(getStream).mockRejectedValue(Object.assign(new Error('denied'), {name: 'NotAllowedError'}));
+      await startListening();
+      expect(toastKeys()).toEqual(['NoMicrophoneAccess']);
+      expect(setSingleMedia).not.toHaveBeenCalled();
+    });
   });
 
   test('says when it is under way and when it is over, each way it ends (a story waits while it is)', async() => {

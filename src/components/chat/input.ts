@@ -1358,6 +1358,26 @@ export default class ChatInput {
       }
     });
     this.listenerSetter.add(rootScope)('language_change', () => void this.dictation.refresh());
+    this.stopDictationOnCalls().catch(noop);
+  }
+
+  /** What is said in a call is not for the draft. An incoming one only ringing stops nothing: it may be left unanswered */
+  private async stopDictationOnCalls() {
+    const middleware = this.middlewareHelper.get();
+    // * the app has them loaded: imported on demand only to stay out of the composer's import graph
+    const [{default: callsController}, {default: groupCallsController}] = await Promise.all([
+      import('@lib/calls/callsController'),
+      import('@lib/calls/groupCallsController')
+    ]);
+    if(!middleware()) return;
+
+    this.listenerSetter.add(callsController)('accepting', () => this.stopDictationForHandOff());
+    this.listenerSetter.add(callsController)('instance', ({instance}) => {
+      if(instance.isOutgoing) this.stopDictationForHandOff();
+    });
+    this.listenerSetter.add(groupCallsController)('instance', (_groupCall, isRecovery) => {
+      if(!isRecovery) this.stopDictationForHandOff();
+    });
   }
 
   public isDictationAvailable() {

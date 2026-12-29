@@ -13,7 +13,7 @@ import getAttachMenuBotIcon from '@appManagers/utils/attachMenuBots/getAttachMen
 import I18n, {i18n} from '@lib/langPack';
 import Modes from '@config/modes';
 import {LEFT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';
-import {ChatType} from '@components/chat/chatType';
+import {isConversationChatType} from '@components/chat/chatType';
 import {EmojiTextTsx} from '@lib/richTextProcessor/wrapEmojiText';
 import wrapEmojiTextSpan from '@lib/richTextProcessor/wrapEmojiTextSpan';
 import rootScope from '@lib/rootScope';
@@ -151,8 +151,6 @@ export function getWebAppCacheKey(options: Partial<RequestWebViewOptions>, joinC
 }
 
 const SECONDARY_BUTTON_POSITIONS = new Set<TelegramWebViewEventMap['web_app_setup_secondary_button']['position']>(['left', 'right', 'top', 'bottom']);
-
-const CONVERSATION_TYPES: Set<ChatType> = new Set([ChatType.Chat, ChatType.Discussion, ChatType.Saved]);
 
 export default class WebApp {
   private telegramWebView: TelegramWebView;
@@ -737,7 +735,7 @@ export default class WebApp {
       return;
     }
     const {chat} = appImManager;
-    const isInSight = chat?.peerId === peerId && chat.threadId === threadId && CONVERSATION_TYPES.has(chat.type) &&
+    const isInSight = chat?.peerId === peerId && chat.threadId === threadId && isConversationChatType(chat.type) &&
       appImManager.isChatColumnShown() && !document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME);
     if(!isInSight) {
       await appImManager.setInnerPeer({peerId, threadId});

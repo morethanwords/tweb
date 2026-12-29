@@ -76,6 +76,7 @@ vi.mock('@components/toast', () => {
   };
 });
 vi.mock('@lib/calls/helpers/getStream', () => ({default: vi.fn()}));
+vi.mock('@components/appMediaPlaybackController', async() => (await import('@/tests/helpers/composerDictationMocks')).mediaPlayback());
 vi.mock('@lib/dictation/speechAvailability', () => ({
   isSpeechToTextAllowed: vi.fn(() => true),
   isOnDeviceSpeechAvailable: () => true,

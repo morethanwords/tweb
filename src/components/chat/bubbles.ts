@@ -200,7 +200,7 @@ import anchorCallback from '@helpers/dom/anchorCallback';
 import SimilarChannels from '@components/chat/similarChannels';
 import clearMessageId from '@appManagers/utils/messageId/clearMessageId';
 import refuseScheduledAction from './refuseScheduledAction';
-import {ChatType, getNonHistoryStore, isHistoryMessage, isNonHistoryChatType, showsWholeAlbums, translatesOthersMessage, translatesOwnMessage} from './chatType';
+import {ChatType, getNonHistoryStore, isConversationChatType, isHistoryMessage, isNonHistoryChatType, showsWholeAlbums, translatesOthersMessage, translatesOwnMessage} from './chatType';
 import {isSavedDialog} from '@appManagers/utils/dialogs/isDialog';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import isForwardOfForward from '@appManagers/utils/messages/isForwardOfForward';
@@ -1211,7 +1211,7 @@ export default class ChatBubbles {
       canFly: () => this.scrolledDown &&
         this.scrollable.loadedAll.bottom &&
         !this.chat.isPreview &&
-        [ChatType.Chat, ChatType.Discussion, ChatType.Saved].includes(this.chat.type) &&
+        isConversationChatType(this.chat.type) &&
         !this.container.classList.contains('is-selecting'),
       viewportHeight: () => this.chat.bubblesViewport.getBoundingClientRect().height,
       scrollToEnd: () => {
@@ -4525,6 +4525,11 @@ export default class ChatBubbles {
             this.peerId :
             message.peerId!;
 
+        if(this.isReplyToOwnList(replyTo)) {
+          await this.goToOwnListReply(makeFullMid(replyToPeerId, replyToMid));
+          return;
+        }
+
         if(this.chat.type === ChatType.Discussion && !this.chat.isForum) {
           ({peerId: replyToPeerId, mid: replyToMid} = await this.getDiscussionReplyTarget(replyToPeerId, replyToMid));
         }
@@ -4549,6 +4554,7 @@ export default class ChatBubbles {
         }
 
         const replyQuote = replyTo.pFlags.quote && getReplyQuote(replyTo);
+        const isOtherChat = this.chat.type === ChatType.News || this.chat.isOtherChatsSearch;
         this.chat.appImManager.setInnerPeer({
           ...additionalSetPeerProps,
           peerId: replyToPeerId,
@@ -4560,9 +4566,9 @@ export default class ChatBubbles {
             offset: replyQuote.offset,
             source: replyQuote.rich && getRichQuoteFlatText(replyQuote.rich)
           } : undefined,
-          type: this.chat.type === ChatType.Logs || this.chat.type === ChatType.News ? undefined : this.chat.type,
-          threadId: this.chat.type === ChatType.News ? undefined : this.chat.threadId,
-          monoforumThreadId: this.chat.type === ChatType.News ? undefined : this.chat.monoforumThreadId
+          type: isConversationChatType(this.chat.type) ? this.chat.type : undefined,
+          threadId: isOtherChat ? undefined : this.chat.threadId,
+          monoforumThreadId: isOtherChat ? undefined : this.chat.monoforumThreadId
         });
 
         return;
@@ -4840,7 +4846,7 @@ export default class ChatBubbles {
         peerId: pressedNewsBubble ? message.peerId! : isOtherChatsSearch ? NULL_PEER_ID : this.peerId,
         monoforumThreadId: isOtherChatsSearch ? undefined : this.chat.monoforumThreadId,
         inputFilter: {_: documentDiv ? 'inputMessagesFilterDocument' : 'inputMessagesFilterPhotoVideo'},
-        useSearch: this.chat.type !== ChatType.Scheduled && !isSingleMedia && !isOtherChatsSearch,
+        useSearch: !isNonHistoryChatType(this.chat.type) && !isSingleMedia && !isOtherChatsSearch,
         skipSensitive,
         isScheduled: this.chat.type === ChatType.Scheduled
       })
@@ -7365,6 +7371,22 @@ export default class ChatBubbles {
     });
   }
 
+  /** Scheduled messages have ids of their own: in the history the same one is another message's */
+  private isReplyToOwnList(replyTo?: MessageReplyHeader) {
+    return replyTo?._ === 'messageReplyHeader' && this.chat.type === ChatType.Scheduled && !!replyTo.pFlags.reply_to_scheduled;
+  }
+
+  private async goToOwnListReply(fullMid: FullMid, timestamp?: number) {
+    const middleware = this.getMiddleware();
+    const mounted = await this.getMountedBubble(fullMid);
+    if(!mounted || !middleware()) return;
+
+    const [target] = this.getJumpTargets(mounted.bubble, fullMid);
+    this.scrollToBubble(mounted.bubble, 'center');
+    this.highlightBubble(target);
+    if(timestamp !== undefined) this.playMediaWithTimestamp(target, timestamp);
+  }
+
   public playMediaWithTimestamp(element: HTMLElement, timestamp: number) {
     const bubble = findUpClassName(element, 'bubble');
     const groupedItem = findUpClassName(element, 'grouped-item');
@@ -7391,12 +7413,21 @@ export default class ChatBubbles {
     const replyToPeerId = bubble.dataset.replyToPeerId?.toPeerId();
     const replyToMid = +(bubble.dataset.replyToMid ?? 0);
     if(replyToPeerId && replyToMid) {
-      if(replyToPeerId === this.peerId) {
+      const replyTo = (this.chat.getMessage(getBubbleFullMid(bubble)!) as Message.message)?.reply_to;
+      if(this.isReplyToOwnList(replyTo)) {
+        this.goToOwnListReply(makeFullMid(replyToPeerId, replyToMid), timestamp).catch(noop);
+        return;
+      }
+
+      const isSamePeer = replyToPeerId === this.peerId;
+      if(isSamePeer && isConversationChatType(this.chat.type)) {
         this.chat.setMessageId({lastMsgId: replyToMid, mediaTimestamp: timestamp});
       } else {
         this.chat.appImManager.setInnerPeer({
           stack: this.chat.appImManager.getStackFromElement(bubble),
           peerId: replyToPeerId,
+          threadId: isSamePeer ? this.chat.threadId : undefined,
+          monoforumThreadId: isSamePeer ? this.chat.monoforumThreadId : undefined,
           lastMsgId: replyToMid,
           mediaTimestamp: timestamp
         });
@@ -11448,7 +11479,7 @@ export default class ChatBubbles {
                   inputFilter: {_: 'inputMessagesFilterRoundVoice'},
                   threadId: this.chat.threadId,
                   monoforumThreadId: this.chat.monoforumThreadId,
-                  useSearch: !(message as Message.message).pFlags.is_scheduled,
+                  useSearch: isHistoryMessage(this.chat.type, message as Message.message) && !this.chat.isOtherChatsSearch,
                   isScheduled: (message as Message.message).pFlags.is_scheduled
                 } : undefined,
                 noInfo: message.mid !== undefined && message.mid <= 0,
@@ -11485,7 +11516,7 @@ export default class ChatBubbles {
                 inputFilter: {_: doc.type === 'voice' ? 'inputMessagesFilterRoundVoice' : 'inputMessagesFilterMusic'},
                 threadId: this.chat.threadId,
                 monoforumThreadId: this.chat.monoforumThreadId,
-                useSearch: !(message as Message.message).pFlags.is_scheduled,
+                useSearch: isHistoryMessage(this.chat.type, message as Message.message) && !this.chat.isOtherChatsSearch,
                 isScheduled: (message as Message.message).pFlags.is_scheduled
               } : undefined,
               sizeType: 'documentName',

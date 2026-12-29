@@ -36,6 +36,11 @@ export function showsWholeAlbums(type: ChatType) {
   return type !== ChatType.Pinned;
 }
 
+/** Where messages are read and written, not a list of some of them */
+export function isConversationChatType(type: ChatType) {
+  return type === ChatType.Chat || type === ChatType.Discussion || type === ChatType.Saved;
+}
+
 export function getNonHistoryStore(type: ChatType, message: Message.message) {
   if(type === ChatType.Scheduled || message.pFlags.is_scheduled) return ChatType.Scheduled;
   if(isNonHistoryChatType(type)) return type;

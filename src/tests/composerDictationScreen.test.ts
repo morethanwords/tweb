@@ -20,6 +20,7 @@ import {SILENCE_HOLD} from '@components/chat/dictation/liveTextSend';
 
 vi.mock('@components/toast', async() => (await import('@/tests/helpers/composerDictationMocks')).toast());
 vi.mock('@lib/calls/helpers/getStream', async() => (await import('@/tests/helpers/composerDictationMocks')).getStream());
+vi.mock('@components/appMediaPlaybackController', async() => (await import('@/tests/helpers/composerDictationMocks')).mediaPlayback());
 vi.mock('@lib/dictation/speechAvailability', async() => (await import('@/tests/helpers/composerDictationMocks')).speechAvailability());
 vi.mock('@lib/dictation/tinyasr', async() => (await import('@/tests/helpers/composerDictationMocks')).tinyAsr());
 const enhanceControls: {element: HTMLElement, reset: ReturnType<typeof vi.fn>, refresh: ReturnType<typeof vi.fn>, leave: ReturnType<typeof vi.fn>, dispose: ReturnType<typeof vi.fn>, target: any}[] = [];

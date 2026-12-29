@@ -9,8 +9,11 @@ import showNewMediaPopup from '@components/popups/newMedia';
 import PopupElement from '@components/popups/indexTsx';
 import createStoryDictationFocus, {isStoryHeldByReply} from '@components/stories/dictationFocus';
 import {toastNew} from '@components/toast';
+import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware} from '@helpers/middleware';
 import Modes from '@config/modes';
+import callsController from '@lib/calls/callsController';
+import groupCallsController from '@lib/calls/groupCallsController';
 import {leaveWindows, moveAppWith, tabAndWindow} from '@/tests/helpers/appWindowFrame';
 
 const recordingDictation = vi.hoisted(() => ({available: true, start: vi.fn()}));
@@ -18,6 +21,8 @@ const recordingMenus = vi.hoisted(() => [] as {buttons: {text: string, onClick: 
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 vi.mock('@components/toast', async() => (await import('@/tests/mocks/toast')).createToastMock());
+vi.mock('@lib/calls/callsController', async() => ({default: new (await import('@helpers/eventListenerBase')).default()}));
+vi.mock('@lib/calls/groupCallsController', async() => ({default: new (await import('@helpers/eventListenerBase')).default()}));
 vi.mock('@helpers/dom/createContextMenu', () => ({
   default: vi.fn((options: any) => {
     recordingMenus.push(options);
@@ -270,6 +275,57 @@ describe('chat input dictation cancellation and hand-off', () => {
         spy.mockRestore();
       }
     });
+  });
+});
+
+describe('a call while the composer dictates', () => {
+  const calls = callsController as any;
+  const groupCalls = groupCallsController as any;
+
+  async function setup() {
+    const host = Object.assign(Object.create(ChatInput.prototype), {
+      dictation: {stopForHandOff: vi.fn()},
+      listenerSetter: new ListenerSetter(),
+      middlewareHelper: getMiddleware()
+    }) as any;
+    onTestFinished(() => host.listenerSetter.removeAll());
+    await host.stopDictationOnCalls();
+    return {host, stop: host.dictation.stopForHandOff as ReturnType<typeof vi.fn>};
+  }
+
+  test('an incoming one stops it, the words kept, once it is answered - not while it only rings', async() => {
+    const {stop} = await setup();
+    const instance = {isOutgoing: false};
+    calls.dispatchEvent('instance', {instance, hasCurrent: false});
+    expect(stop).not.toHaveBeenCalled();
+    calls.dispatchEvent('accepting', instance);
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  test('one the person makes stops it at once', async() => {
+    const {stop} = await setup();
+    calls.dispatchEvent('instance', {instance: {isOutgoing: true}, hasCurrent: false});
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  test('a video chat joined stops it; the same one only reconnecting does not', async() => {
+    const {stop} = await setup();
+    groupCalls.dispatchEvent('instance', {}, true);
+    expect(stop).not.toHaveBeenCalled();
+    groupCalls.dispatchEvent('instance', {}, false);
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  test('a composer gone hears no calls, one gone before it began to listen included', async() => {
+    const {host, stop} = await setup();
+    host.listenerSetter.removeAll();
+    const listening = host.stopDictationOnCalls();
+    host.middlewareHelper.destroy();
+    await listening;
+    calls.dispatchEvent('accepting', {});
+    calls.dispatchEvent('instance', {instance: {isOutgoing: true}, hasCurrent: false});
+    groupCalls.dispatchEvent('instance', {}, false);
+    expect(stop).not.toHaveBeenCalled();
   });
 });
 

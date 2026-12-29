@@ -326,6 +326,9 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         if(preloader?.preloader && preloader.preloader.classList.contains('manual')) {
           preloader.onClick();
         }
+
+        // * given up by a press on the ring, or failed: there is nothing to play
+        preloader?.promise?.catch(() => globalVideo.pause());
       };
 
       const onPaused = () => {
@@ -364,7 +367,8 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       attachClickEvent(canvas, (e) => {
         cancelEvent(e);
 
-        if(preloader && !preloader.detached) {
+        // * one on its way plays once it is here: a press on the ring itself is what gives it up
+        if(preloader && !preloader.detached && !(preloader.isBusy() && preloader.promise)) {
           preloader.onClick();
         }
 

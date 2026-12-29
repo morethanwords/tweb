@@ -3,6 +3,7 @@ import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBu
 import {getMiddleware} from '@helpers/middleware';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {constructPlaybackController} from '@/tests/helpers/playbackController';
+import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import '@helpers/peerIdPolyfill';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {Message} from '@layer';
@@ -56,7 +57,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-async function renderRound(message: Message.message) {
+async function renderRound(message: Message.message, options: Partial<Parameters<typeof wrapVideo>[0]> = {}) {
   const row = getMiddleware();
   const container = document.createElement('div');
   document.body.append(container);
@@ -73,7 +74,8 @@ async function renderRound(message: Message.message) {
     onlyPreview: true,
     autoDownload: {video: 0} as any,
     middleware: row.get(),
-    onGlobalMedia: (media) => globalVideo = media
+    onGlobalMedia: (media) => globalVideo = media,
+    ...options
   });
 
   return {row, container, canvas: container.querySelector('canvas'), globalVideo: () => globalVideo};
@@ -98,6 +100,36 @@ test('a round\'s row that went no longer draws the video it played', async() => 
   second.globalVideo().dispatchEvent(new Event('play'));
 
   expect(animateSingle.mock.calls.map(([, canvas]) => canvas)).toEqual([second.canvas]);
+});
+
+test.each([
+  ['on its way waits for it, to play', false],
+  ['not loaded by itself starts loading it, to play', true]
+])('a press on a round %s', async(_, isManual) => {
+  // * the stubbed proxy answers everything with one function: nothing is downloaded, the rest as it was
+  const {getCacheContext} = (await import('@lib/apiManagerProxy')).default as any;
+  getCacheContext.mockImplementation((media?: MyDocument) => media?._ === 'document' ? {} : undefined);
+  const {container, canvas, globalVideo} = await renderRound(roundMessage(), {
+    onlyPreview: false,
+    canAutoplay: true,
+    lazyLoadQueue: {push: vi.fn()} as any
+  });
+  getCacheContext.mockReset();
+  const {preloader} = container as any;
+  const cancel = vi.fn(), load = vi.fn();
+  preloader.construct();
+  preloader.detached = false;
+  preloader.setDownloadFunction(load);
+  if(isManual) preloader.setManual();
+  else preloader.promise = {cancel};
+
+  const play = vi.spyOn(globalVideo(), 'play').mockResolvedValue(undefined);
+  vi.spyOn(globalVideo(), 'pause').mockReturnValue(undefined);
+  simulateClickEvent(canvas!);
+
+  expect(cancel).not.toHaveBeenCalled();
+  expect(load).toHaveBeenCalledTimes(isManual ? 1 : 0);
+  expect(play).toHaveBeenCalledTimes(1);
 });
 
 test('a round sent after its row went wires nothing up', async() => {

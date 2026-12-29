@@ -71,7 +71,7 @@ import {getHeavyAnimationPromise} from '@hooks/useHeavyAnimationCheck';
 import {AckedResult} from '@lib/superMessagePort';
 import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import hasRights from '@appManagers/utils/chats/hasRights';
-import {ChatType} from '@components/chat/chatType';
+import {ChatType, isConversationChatType} from '@components/chat/chatType';
 import {type ChatTarget, getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
 import {setMediaSourceViewport} from '@components/mediaViewer/clipPath';
 import {animateSingle} from '@helpers/animation';
@@ -1545,7 +1545,7 @@ export default class Chat extends EventListenerBase<{
 
       if(this.container) {
         this.container.dataset.type = this.type === ChatType.Search ? 'chat' : this.type;
-        this.container.classList.toggle('can-click-date', [ChatType.Chat, ChatType.Discussion, ChatType.Saved].includes(this.type));
+        this.container.classList.toggle('can-click-date', isConversationChatType(this.type));
         this.toggleBubblelessClasses();
       }
 
